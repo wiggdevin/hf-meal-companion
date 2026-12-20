@@ -1,38 +1,25 @@
-/**
- * One canonical unit per sample type (spec §7). Storage is kilograms; the dashboard converts to
- * pounds at render time (contracts §2). An unrecognised unit throws: a silent pass-through would
- * store pounds in a kilogram column and no later code could tell.
- */
+// Canonical unit conversions for health samples; unknown units throw rather than passing through.
 import type { SampleType } from "@/lib/health/contract";
 
 export const LB_PER_KG = 2.2046226218;
 export type WeightUnit = "lb" | "kg";
 const KCAL_PER_KJ = 4.184;
-
 const CANONICAL: Record<SampleType, string> = {
   body_mass: "kg", step_count: "count", active_energy: "kcal", basal_energy: "kcal",
-  sleep_asleep: "min", sleep_in_bed: "min", resting_heart_rate: "bpm", hrv_sdnn: "ms",
-  readiness_score: "score",
+  sleep_asleep: "min", sleep_in_bed: "min", resting_heart_rate: "bpm", hrv_sdnn: "ms", readiness_score: "score",
+};
+const CONVERSIONS: Record<string, Record<string, number>> = {
+  kg: { lb: 1 / LB_PER_KG, lbs: 1 / LB_PER_KG, g: 1 / 1000 },
+  min: { h: 60, hr: 60, hour: 60, hours: 60, s: 1 / 60, sec: 1 / 60, seconds: 1 / 60 },
+  kcal: { kj: 1 / KCAL_PER_KJ, kilojoules: 1 / KCAL_PER_KJ },
+  ms: { s: 1000, sec: 1000 },
 };
 
-/**
- * Pounds to the kilograms the column stores, at three decimals (T8 §2). Three, not six: a typed
- * weigh-in is a number the user read off a scale to one decimal of a pound, and `170` and `170.0` must
- * produce the same stored value on any device.
- */
-export function lbToKg(lb: number): number {
-  return Math.round((lb / LB_PER_KG) * 1000) / 1000;
-}
-
-export function kgToLb(kg: number): number {
-  return kg * LB_PER_KG;
-}
-
-export function formatWeight(kg: number | null, unit: WeightUnit): string {
-  if (kg === null || !Number.isFinite(kg)) return "—";
-  const value = unit === "lb" ? kgToLb(kg) : kg;
-  return `${Math.round(value * 10) / 10} ${unit}`;
-}
+const round6 = (v: number) => Math.round(v * 1e6) / 1e6;
+export const lbToKg = (lb: number): number => Math.round((lb / LB_PER_KG) * 1000) / 1000;
+export const kgToLb = (kg: number): number => kg * LB_PER_KG;
+export const formatWeight = (kg: number | null, unit: WeightUnit): string =>
+  kg === null || !Number.isFinite(kg) ? "—" : `${Math.round((unit === "lb" ? kgToLb(kg) : kg) * 10) / 10} ${unit}`;
 
 export function canonicalUnit(type: SampleType): string {
   const unit = CANONICAL[type];
@@ -40,35 +27,10 @@ export function canonicalUnit(type: SampleType): string {
   return unit;
 }
 
-/** Six decimal places: enough for grams of body mass, short of float noise in a dedupe comparison. */
-function round6(v: number): number {
-  return Math.round(v * 1e6) / 1e6;
-}
-
-export function toCanonical(type: SampleType, value: number, unit: string):
-    { value: number; unit: string } {
-  const target = canonicalUnit(type);
-  const from = unit.trim();
+export function toCanonical(type: SampleType, value: number, unit: string): { value: number; unit: string } {
+  const [target, from] = [canonicalUnit(type), unit.trim()];
   if (from === target) return { value: round6(value), unit: target };
-
-  const lower = from.toLowerCase();
-  if (target === "kg") {
-    if (lower === "lb" || lower === "lbs") return { value: round6(value / LB_PER_KG), unit: target };
-    if (lower === "g") return { value: round6(value / 1000), unit: target };
-  }
-  if (target === "min") {
-    if (lower === "h" || lower === "hr" || lower === "hour" || lower === "hours") {
-      return { value: round6(value * 60), unit: target };
-    }
-    if (lower === "s" || lower === "sec" || lower === "seconds") {
-      return { value: round6(value / 60), unit: target };
-    }
-  }
-  if (target === "kcal" && (lower === "kj" || lower === "kilojoules")) {
-    return { value: round6(value / KCAL_PER_KJ), unit: target };
-  }
-  if (target === "ms" && (lower === "s" || lower === "sec")) {
-    return { value: round6(value * 1000), unit: target };
-  }
+  const factor = CONVERSIONS[target]?.[from.toLowerCase()];
+  if (factor !== undefined) return { value: round6(value * factor), unit: target };
   throw new Error(`unknown unit "${unit}" for ${type}`);
 }

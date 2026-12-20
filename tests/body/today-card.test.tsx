@@ -1,364 +1,177 @@
-/**
- * T11a — Body data formatting and the tab bar.
- *
- * Vitest runs in the Node environment and React Testing Library is not installed (Sol harness), so
- * every assertion here is a static render or a pure helper: the four values with their sources, the
- * empty state, the tap-through href, the tab-bar gate, and the tri-state capability cache.
- * The 320 px five-target check stays a manual phone gate — it is not asserted here (Sol, T11a).
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import BodyTodayCardView, { type TodayCardRow } from "@/components/BodyTodayCard";
+import BodyTodayCardView, { asOfText, sleepText, todayCardRows, type TodayCardRow } from "@/components/BodyTodayCard";
 import TabBar, { tabBarLayout } from "@/components/TabBar";
-import {
-  BODY_CAPABILITY_KEY, probeBodyCapability, readBodyCapability, resetBodyCapabilityForTests,
-} from "@/lib/health/capability";
+import { BODY_CAPABILITY_KEY, probeBodyCapability, readBodyCapability, resetBodyCapabilityForTests } from "@/lib/health/capability";
 import { shouldProbeBody } from "@/lib/health/capability-client";
 import { fetchDaily } from "@/lib/health-client";
+import { applyDays, INITIAL_TODAY_BODY, pickDay, viewedDate } from "@/lib/health/today-card";
 import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
 import type { DailyHealthRow } from "@/lib/health/contract";
+import { expectText, healthRow, jsonRes, makeEstimate, TEST_UID } from "./_fixtures";
 
-vi.mock("next/navigation", () => ({
-  usePathname: vi.fn(() => "/"),
-  useRouter: () => ({ push: vi.fn() }),
-}));
+vi.mock("next/navigation", () => ({ usePathname: vi.fn(() => "/"), useRouter: () => ({ push: vi.fn() }) }));
 
-const DAY: DailyHealthRow = {
-  local_date: "2026-09-15", steps: 1300, active_kcal: 96, sleep_minutes: 444,
-  body_mass_kg: 57.6, resting_heart_rate: 47, hrv_sdnn: 45, readiness_score: 78,
-  sources: ["Apple Watch", "Withings"],
+const DAY: DailyHealthRow = healthRow("2026-09-15", {
+  steps: 1300, active_kcal: 96, sleep_minutes: 444, body_mass_kg: 57.6,
+  resting_heart_rate: 47, hrv_sdnn: 45, readiness_score: 78, sources: ["Apple Watch", "Withings"],
   provenance: {
     step_count: { kind: "health_auto_export", end: "2026-09-15T22:30:00Z" },
     active_energy: { kind: "apple_health_shortcut", end: "2026-09-15T23:30:00Z" },
     sleep_asleep: { kind: "oura", end: "2026-09-15T12:00:00Z" },
     body_mass: { kind: "manual", end: "2026-09-15T11:12:00Z" },
   },
-};
+});
+const ESTIMATE = makeEstimate("estimating", {
+  localDate: "2026-09-15", tdeeKcal: 1820, qualifiedDays: 24, weighInCount: 24,
+  engineVersion: "v1", profileTdeeKcal: undefined, learningDaysRemaining: undefined, activityContext: undefined,
+});
+const plain = (m: string) => m.replaceAll("<!-- -->", "");
+const mockStorage = (map: Map<string, string>) => ({
+  getItem: (k: string) => map.get(k) ?? null,
+  setItem: (k: string, v: string) => { map.set(k, v); },
+  removeItem: (k: string) => { map.delete(k); },
+});
 
-function store(): Map<string, string> {
-  return new Map<string, string>();
-}
-
-let session: Map<string, string> = store();
-let local: Map<string, string> = store();
-
-/** `useNarrowViewport`, `useBodyCapability` and the daily cache touch these globals in the browser. */
-function stubBrowserGlobals(): void {
-  vi.stubGlobal("localStorage", {
-    getItem: (k: string) => local.get(k) ?? null,
-    setItem: (k: string, v: string) => { local.set(k, v); },
-    removeItem: (k: string) => { local.delete(k); },
-  });
-  vi.stubGlobal("sessionStorage", {
-    getItem: (k: string) => session.get(k) ?? null,
-    setItem: (k: string, v: string) => { session.set(k, v); },
-    removeItem: (k: string) => { session.delete(k); },
-  });
-  vi.stubGlobal("window", {
-    sessionStorage: globalThis.sessionStorage,
-    localStorage: globalThis.localStorage,
-    matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }),
-  });
-  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "unavailable" }), { status: 503 })));
-}
+let session = new Map<string, string>();
+let local = new Map<string, string>();
 
 beforeEach(() => {
-  session = store();
-  local = store();
-  stubBrowserGlobals();
+  session = new Map();
+  local = new Map();
+  const [ls, ss] = [mockStorage(local), mockStorage(session)];
+  vi.stubGlobal("localStorage", ls);
+  vi.stubGlobal("sessionStorage", ss);
+  vi.stubGlobal("window", {
+    sessionStorage: ss, localStorage: ls,
+    matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }),
+  });
+  vi.stubGlobal("fetch", vi.fn(async () => jsonRes({ error: "unavailable" }, 503)));
   resetBodyCapabilityForTests();
-  // The probe asks as the ready account (PR #248 review r3 #1).
   unbindAccount();
-  markAccountReady(bindAccount("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"));
-  /* The card prints a local wall-clock time; pin the zone so the exact strings are deterministic. */
+  markAccountReady(bindAccount(TEST_UID));
   vi.stubEnv("TZ", "UTC");
 });
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); resetBodyCapabilityForTests(); });
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-  resetBodyCapabilityForTests();
-});
-
-/** React SSR separates adjacent text nodes with `<!-- -->`; assertions want the text she reads. */
-function plain(markup: string): string {
-  return markup.replaceAll("<!-- -->", "");
-}
-
-describe("todayCardRows", () => {
-  it("lists the viewed day's steps, device energy, sleep and weight in that order", async () => {
-    const { todayCardRows } = await import("@/components/BodyTodayCard");
+describe("todayCardRows and formatting", () => {
+  it("lists ordered rows, honours units, omits missing values, and handles pre-T11 provenance", () => {
     const rows = todayCardRows(DAY);
-    expect(rows.map((r) => r.key))
-      .toEqual(["step_count", "active_energy", "sleep_asleep", "body_mass"]);
-    expect(rows[0].value).toBe("1,300 steps");
-    expect(rows[0].source).toBe("Apple Health");
+    expect(rows.map((r) => r.key)).toEqual(["step_count", "active_energy", "sleep_asleep", "body_mass"]);
+    expect(rows[0]).toMatchObject({ value: "1,300 steps", source: "Apple Health" });
     expect(rows[1]).toMatchObject({ label: "Device active energy", value: "96 kcal",
       meta: "Device estimate · not added to your food target" });
-    expect(rows[2].value).toBe("7:24");
-    expect(rows[2].source).toBe("Oura");
-    expect(rows[3].value).toBe("127 lb");
-    expect(rows[3].source).toBe("Typed in");
-  });
+    expect(rows[2]).toMatchObject({ value: "7:24", source: "Oura" });
+    expect(rows[3]).toMatchObject({ value: "127 lb", source: "Typed in" });
+    const row: TodayCardRow = rows[0];
+    expect(Object.keys(row).sort()).toEqual(["asOf", "key", "label", "meta", "source", "value"]);
+    expect(todayCardRows(DAY, "kg").find((r) => r.key === "body_mass")?.value).toMatch(/^\d+(?:\.\d+)? kg$/);
+    expect(todayCardRows({ ...DAY, steps: null, active_kcal: null }).some((r) => /step_count|active_energy/.test(r.key))).toBe(false);
+    expect(todayCardRows(healthRow("2026-09-15"))).toEqual([]);
 
-  it("shows weight in the account's unit (OD20)", async () => {
-    const { todayCardRows } = await import("@/components/BodyTodayCard");
-    const kg = todayCardRows(DAY, "kg").find((r) => r.key === "body_mass");
-    expect(kg?.value).toMatch(/ kg$/);
-    expect(kg?.value).not.toMatch(/lb/);
-  });
+    for (const [m, s] of [[444, "7:24"], [425, "7:05"], [60, "1:00"], [59, "0:59"], [0, "0:00"]] as const) expect(sleepText(m)).toBe(s);
+    for (const [iso, s] of [["2026-09-15T22:30:00Z", "10:30 PM"], ["2026-09-15T09:05:00Z", "9:05 AM"],
+      ["2026-09-15T00:07:00Z", "12:07 AM"], [null, "—"], ["not a time", "—"]] as const) expect(asOfText(iso)).toBe(s);
 
-  it("omits missing steps and device energy instead of substituting trend copy", async () => {
-    const { todayCardRows } = await import("@/components/BodyTodayCard");
-    const rows = todayCardRows({ ...DAY, steps: null, active_kcal: null });
-    expect(rows.some((row) => row.key === "step_count")).toBe(false);
-    expect(rows.some((row) => row.key === "active_energy")).toBe(false);
-  });
-
-  it("spells sleep as h:mm with zero-padded minutes", async () => {
-    const { sleepText } = await import("@/components/BodyTodayCard");
-    expect(sleepText(444)).toBe("7:24");
-    expect(sleepText(425)).toBe("7:05");
-    expect(sleepText(60)).toBe("1:00");
-    expect(sleepText(59)).toBe("0:59");
-    expect(sleepText(0)).toBe("0:00");
-  });
-
-  it("prints the exact local as-of time, and em dash when it cannot be read", async () => {
-    const { asOfText } = await import("@/components/BodyTodayCard");
-    expect(asOfText("2026-09-15T22:30:00Z")).toBe("10:30 PM");
-    expect(asOfText("2026-09-15T09:05:00Z")).toBe("9:05 AM");
-    expect(asOfText("2026-09-15T00:07:00Z")).toBe("12:07 AM");
-    expect(asOfText(null)).toBe("—");
-    expect(asOfText("not a time")).toBe("—");
-  });
-
-  it("has no rows for a day with nothing recorded", async () => {
-    const { todayCardRows } = await import("@/components/BodyTodayCard");
-    expect(todayCardRows({
-      local_date: "2026-09-15", steps: null, active_kcal: null, sleep_minutes: null,
-      body_mass_kg: null, resting_heart_rate: null, hrv_sdnn: null, readiness_score: null,
-      sources: [], provenance: {},
-    })).toEqual([]);
-  });
-
-  it("still lists the values of a day that carries no provenance at all (pre-T11 row)", async () => {
-    const { todayCardRows } = await import("@/components/BodyTodayCard");
-    const legacy = { local_date: "2026-09-15", steps: 1300, active_kcal: 96, sleep_minutes: 444,
-      body_mass_kg: 57.6, resting_heart_rate: null, hrv_sdnn: null, readiness_score: null,
-      sources: ["Oura"],
-      provenance: undefined as unknown as DailyHealthRow["provenance"] };
-    const rows = todayCardRows(legacy);
-    expect(rows.map((r) => r.key)).toEqual(["step_count", "active_energy", "sleep_asleep", "body_mass"]);
-    expect(rows[0]).toMatchObject({ asOf: null, source: "Other" });
+    const legacy = { ...DAY, resting_heart_rate: null, hrv_sdnn: null, readiness_score: null,
+      sources: ["Oura"], provenance: undefined as unknown as DailyHealthRow["provenance"] };
+    const legacyRows = todayCardRows(legacy);
+    expect(legacyRows.map((r) => r.key)).toEqual(["step_count", "active_energy", "sleep_asleep", "body_mass"]);
+    expect(legacyRows[0]).toMatchObject({ asOf: null, source: "Other" });
   });
 });
 
 describe("BodyTodayCard", () => {
-  it("is loaded: it renders the four values with a source glyph, the source name and an"
-    + " as-of time", () => {
+  it("renders loaded, empty, loading, profile error, and offline states with sources, as-of times, glass shell, neutral glyphs", () => {
     const markup = renderToStaticMarkup(<BodyTodayCardView day={DAY} />);
-    expect(markup).toContain("1,300 steps");
-    expect(markup).toContain("7:24");
-    expect(markup).toContain('<span class="kcal font-semibold tabular-nums">96</span> kcal');
-    expect(markup).toContain("Device estimate · not added to your food target");
-    expect(markup).toContain("127 lb");
-    expect(markup).toContain("Apple Health");
-    expect(markup).toContain("Oura");
-    expect(markup).toContain("Typed in");
-    expect(markup).toContain("as of ");
+    expectText(markup, [
+      "1,300 steps", "7:24", '<span class="kcal font-semibold tabular-nums">96</span> kcal',
+      "Device estimate · not added to your food target", "127 lb", "Apple Health", "Oura",
+      "Typed in", "as of ", 'href="/train"', "tap", "shell", "surface", "<svg",
+    ], ["#c96f4a", "#8b7bb8", "#6f7f57", "#c9a24a", "--color-gauge-", "Offline"]);
+    expectText(plain(markup), ["Apple Health · as of 10:30 PM", "Device estimate · not added to your food target",
+      "Oura · as of 12:00 PM", "Typed in · as of 11:12 AM"]);
+
+    expectText(renderToStaticMarkup(<BodyTodayCardView day={null} />),
+      ["No body data yet — connect a source in Settings."], ["as of "]);
+    expectText(renderToStaticMarkup(<BodyTodayCardView day={null} loading />),
+      ["Loading…"], ["No body data yet — connect a source in Settings."]);
+    expectText(renderToStaticMarkup(<BodyTodayCardView day={DAY} profileError />),
+      ["Couldn&#x27;t read your profile — open Train"], ["Still learning your burn"]);
+    expectText(plain(renderToStaticMarkup(<BodyTodayCardView day={DAY} offline fetchedAt="2026-09-15T14:00:00Z" />)),
+      ["Offline", "last synced"]);
+    expect(plain(renderToStaticMarkup(<BodyTodayCardView day={DAY} stale />))).toContain("Offline");
   });
 
-  it("reads each row's source and as-of time exactly", () => {
-    const markup = plain(renderToStaticMarkup(<BodyTodayCardView day={DAY} />));
-    expect(markup).toContain("Apple Health · as of 10:30 PM");
-    expect(markup).toContain("Device estimate · not added to your food target");
-    expect(markup).toContain("Oura · as of 12:00 PM");
-    expect(markup).toContain("Typed in · as of 11:12 AM");
-  });
-
-  it("is a link to Train and honours the 44 px tap target", () => {
-    const markup = renderToStaticMarkup(<BodyTodayCardView day={DAY} />);
-    expect(markup).toContain('href="/train"');
-    expect(markup).toContain("tap");
-  });
-
-  it("sits on the contracted glass: a shell wrapped around a surface", () => {
-    const markup = renderToStaticMarkup(<BodyTodayCardView day={DAY} />);
-    expect(markup).toContain("shell");
-    expect(markup).toContain("surface");
-  });
-
-  it("draws each source as a neutral linear glyph, never one of the four gauge colours", () => {
-    const markup = renderToStaticMarkup(<BodyTodayCardView day={DAY} />);
-    expect(markup).toContain("<svg");
-    // DESIGN.md reserves clay, river, moss and honey for the macro gauges.
-    // Colours are tokens now (design Motion step 1), so check the gauge token names as well.
-    for (const gauge of ["#c96f4a", "#8b7bb8", "#6f7f57", "#c9a24a", "--color-gauge-"]) {
-      expect(markup).not.toContain(gauge);
-    }
-  });
-
-  it("shows the real empty state when there is no day and no metric", () => {
-    const markup = renderToStaticMarkup(<BodyTodayCardView day={null} />);
-    expect(markup).toContain("No body data yet — connect a source in Settings.");
-    expect(markup).not.toContain("as of ");
-  });
-
-  // The fetch has not settled yet: this must read as neutral loading, never the confident
-  // "no source connected" claim, which would be a false negative for someone who has one.
-  it("shows a neutral loading line, not the empty-state claim, while the fetch is in flight", () => {
-    const markup = renderToStaticMarkup(<BodyTodayCardView day={null} loading />);
-    expect(markup).not.toContain("No body data yet — connect a source in Settings.");
-    expect(markup).toContain("Loading…");
-  });
-
-  // Finding 6: the fallback line must not read as "still learning" when the profile read itself
-  // failed. No button here — the card is already a link to /train, where the retry lives.
-  it("says the profile error — the profile could not be read — instead of 'still learning'", () => {
-    const markup = renderToStaticMarkup(<BodyTodayCardView day={DAY} profileError />);
-    expect(markup).toContain("Couldn&#x27;t read your profile — open Train");
-    expect(markup).not.toContain("Still learning your burn");
-  });
-
-  // gap-body-dashboard-11: a stale cached row or estimate must not render as if it were current.
-  it("shows an offline notice with the last-synced time when the row is a stale cached copy", () => {
-    const markup = plain(renderToStaticMarkup(
-      <BodyTodayCardView day={DAY} offline fetchedAt="2026-09-15T14:00:00Z" />,
-    ));
-    expect(markup).toContain("Offline");
-    expect(markup).toContain("last synced");
-  });
-
-  it("shows the same notice when only the burn estimate is a stale cached copy", () => {
-    const markup = plain(renderToStaticMarkup(<BodyTodayCardView day={DAY} stale />));
-    expect(markup).toContain("Offline");
-  });
-
-  it("prints no offline notice at all for a live row and a fresh estimate", () => {
-    const markup = renderToStaticMarkup(<BodyTodayCardView day={DAY} />);
-    expect(markup).not.toContain("Offline");
-  });
-
-  /**
-   * P1 (second audit): a response cached by the pre-T11 build has no `provenance`, and an
-   * intermittent failure serves it back. Rendering it must not index into undefined.
-   */
-  it("renders a day cached before T11, with no provenance, instead of throwing", async () => {
+  it("renders a day cached before T11 without provenance instead of throwing", async () => {
     unbindAccount();
-    const h = bindAccount("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
-    local.set(`smc:u:${h.userId}:health_daily`, JSON.stringify({ fetchedAt: "2026-09-15T14:00:00Z",
+    const h = bindAccount(TEST_UID);
+    local.set(`smc:u:${h.userId}:health_daily`, JSON.stringify({
+      fetchedAt: "2026-09-15T14:00:00Z",
       response: { days: [{ local_date: "2026-09-15", steps: 1300, active_kcal: 96,
-        sleep_minutes: 444, body_mass_kg: 57.6, sources: ["Oura"] }], sources: [] } }));
+        sleep_minutes: 444, body_mass_kg: 57.6, sources: ["Oura"] }], sources: [] },
+    }));
     vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); }));
-
-    const out = await fetchDaily(h, "2026-09-15", "2026-09-15");
-    const row = out.response!.days[0];
-
+    const row = (await fetchDaily(h, "2026-09-15", "2026-09-15")).response!.days[0];
     let markup = "";
     expect(() => { markup = renderToStaticMarkup(<BodyTodayCardView day={row} />); }).not.toThrow();
     expect(row.provenance).toEqual({});
-    expect(plain(markup)).toContain("1,300 steps");
-    expect(plain(markup)).toContain("Other · as of —");
+    expectText(plain(markup), ["1,300 steps", "Other · as of —"]);
   });
 });
 
-describe("the body capability cache", () => {
-  it("is unknown until a probe, enabled on an authoritative 200 and cached for the session", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+describe("capability cache, TabBar, and today-card state", () => {
+  it("caches 200/503, skips /sign-in, and retries after 401 or network error", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonRes({})));
     expect(readBodyCapability()).toBe("unknown");
     expect(await probeBodyCapability()).toBe("enabled");
-    expect(session.get(BODY_CAPABILITY_KEY)).toBe("enabled");
-    expect(readBodyCapability()).toBe("enabled");
+    expect([session.get(BODY_CAPABILITY_KEY), readBodyCapability()]).toEqual(["enabled", "enabled"]);
     expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
-  });
-
-  it("is disabled on a 503, and neither a 401 nor a network error decides anything", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "unavailable" }), { status: 503 })));
-    expect(await probeBodyCapability()).toBe("disabled");
-    expect(readBodyCapability()).toBe("disabled");
 
     resetBodyCapabilityForTests();
     session.clear();
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 401 })));
-    expect(await probeBodyCapability()).toBe("unknown");
-    expect(readBodyCapability()).toBe("unknown");
+    vi.stubGlobal("fetch", vi.fn(async () => jsonRes({ error: "unavailable" }, 503)));
+    expect([await probeBodyCapability(), readBodyCapability()]).toEqual(["disabled", "disabled"]);
 
-    resetBodyCapabilityForTests();
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); }));
-    expect(await probeBodyCapability()).toBe("unknown");
-    expect(session.has(BODY_CAPABILITY_KEY)).toBe(false);
+    for (const mock of [
+      vi.fn().mockResolvedValueOnce(jsonRes({}, 401)).mockResolvedValueOnce(jsonRes({})),
+      vi.fn().mockRejectedValueOnce(new TypeError("offline")).mockResolvedValueOnce(jsonRes({})),
+    ]) {
+      resetBodyCapabilityForTests();
+      session.clear();
+      vi.stubGlobal("fetch", mock);
+      expect([await probeBodyCapability(), readBodyCapability(), session.has(BODY_CAPABILITY_KEY)])
+        .toEqual(["unknown", "unknown", false]);
+      expect(await probeBodyCapability()).toBe("enabled");
+      expect(mock).toHaveBeenCalledTimes(2);
+    }
+    expect([shouldProbeBody("/sign-in"), shouldProbeBody("/"), shouldProbeBody(null)]).toEqual([false, true, true]);
   });
 
-  it("never probes on /sign-in (the tab bar renders outside AuthGate)", () => {
-    expect(shouldProbeBody("/sign-in")).toBe(false);
-    expect(shouldProbeBody("/")).toBe(true);
-    expect(shouldProbeBody(null)).toBe(true);
-  });
-
-  it("retries after a 401 instead of freezing on unknown for the whole session", async () => {
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response("{}", { status: 401 }))
-      .mockResolvedValueOnce(new Response("{}", { status: 200 }));
-    vi.stubGlobal("fetch", fetchMock);
-
-    expect(await probeBodyCapability()).toBe("unknown");
-    expect(await probeBodyCapability()).toBe("enabled");
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
-
-  it("retries after a network error instead of freezing on unknown", async () => {
-    const fetchMock = vi.fn()
-      .mockRejectedValueOnce(new TypeError("offline"))
-      .mockResolvedValueOnce(new Response("{}", { status: 200 }));
-    vi.stubGlobal("fetch", fetchMock);
-
-    expect(await probeBodyCapability()).toBe("unknown");
-    expect(readBodyCapability()).toBe("unknown");
-    expect(await probeBodyCapability()).toBe("enabled");
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe("TabBar", () => {
-  // The dock is rendered as the server would: drop this file's partial window stub so motion
-  // takes its server path instead of treating the fake as a browser.
-  beforeEach(() => { vi.stubGlobal("window", undefined); });
-
-  function tabBar(capability: "unknown" | "enabled" | "disabled") {
-    return renderToStaticMarkup(<TabBar bodyCapability={capability} />);
-  }
-
-  function hrefs(markup: string): string[] {
-    return [...markup.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
-  }
-
-  it("keeps the same four capsule destinations while capability state resolves", async () => {
-    const on = hrefs(tabBar("enabled"));
+  it("keeps four labelled tabs across capability states and enforces pure date transitions", () => {
+    vi.stubGlobal("window", undefined);
+    const bar = (c: "unknown" | "enabled" | "disabled") => renderToStaticMarkup(<TabBar bodyCapability={c} />);
+    const hrefs = (m: string) => [...m.matchAll(/href="([^"]+)"/g)].map((x) => x[1]);
+    const on = hrefs(bar("enabled"));
     expect(on).toEqual(["/", "/shop", "/train", "/community"]);
-    expect(hrefs(tabBar("disabled"))).toEqual(on);
-    expect(hrefs(tabBar("unknown"))).toEqual(on);
-  });
+    expect([hrefs(bar("disabled")), hrefs(bar("unknown"))]).toEqual([on, on]);
+    expectText(bar("disabled"), [">Today</span>", ">Train</span>"]);
+    expect([tabBarLayout(320, 4).compact, tabBarLayout(360, 4).compact, tabBarLayout(320, 4).columns]).toEqual([true, false, 4]);
 
-  it("labels every tab without changing the item count", () => {
-    const off = tabBar("disabled");
-    expect(off).toContain(">Today</span>");
-    expect(off).toContain(">Train</span>");
-    expect(hrefs(off)).toHaveLength(4);
-  });
-
-  it("keeps every label below 360 px and tightens the slot padding instead", () => {
-    expect(tabBarLayout(320, 4).compact).toBe(true);
-    expect(tabBarLayout(360, 4).compact).toBe(false);
-    expect(tabBarLayout(320, 4).columns).toBe(4);
-  });
-});
-
-describe("TodayCardRow (type guard)", () => {
-  it("is shaped as label/value/source/asOf", async () => {
-    const { todayCardRows } = await import("@/components/BodyTodayCard");
-    const row: TodayCardRow = todayCardRows(DAY)[0];
-    expect(Object.keys(row).sort()).toEqual(["asOf", "key", "label", "meta", "source", "value"]);
+    const r = (d: string) => healthRow(d, { steps: 1 });
+    expect(pickDay([r("2026-09-14"), r("2026-09-15"), r("2026-09-16")], "2026-09-15")?.local_date).toBe("2026-09-15");
+    expect([pickDay([r("2026-09-14"), r("2026-09-16")], "2026-09-15"), pickDay([], "2026-09-15"), pickDay(null, "2026-09-15")])
+      .toEqual([null, null, null]);
+    const live = applyDays(INITIAL_TODAY_BODY, "2026-09-15", [r("2026-09-14"), r("2026-09-15")]);
+    expect(live).toMatchObject({ row: { local_date: "2026-09-15" }, loading: false, offline: false, fetchedAt: null });
+    expect(live.days).toHaveLength(2);
+    expect(viewedDate(live, "2026-09-15")).toBe(live);
+    const settled = { ...applyDays(INITIAL_TODAY_BODY, "2026-09-15", [r("2026-09-15")], true, "2026-09-15T08:00:00Z"),
+      estimate: ESTIMATE, stale: true };
+    expect(settled).toMatchObject({ offline: true, fetchedAt: "2026-09-15T08:00:00Z" });
+    expect(viewedDate(settled, "2026-09-16")).toMatchObject({
+      row: null, loading: true, days: [], estimate: ESTIMATE, offline: false, fetchedAt: null, stale: true,
+    });
+    expect(applyDays(INITIAL_TODAY_BODY, "2026-09-15", [r("2026-09-10")])).toMatchObject({ row: null, loading: false });
   });
 });

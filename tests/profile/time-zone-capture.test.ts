@@ -1,90 +1,51 @@
+/** Browser time-zone capture and sync contract tests. */
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, describe, expect, it } from "vitest";
+import type { AccountHandle } from "@/lib/device/account";
 import { defaultStore, loadStore, saveStoreFor } from "@/lib/store";
 import { applyServerUserSettings } from "@/lib/sync/client";
 import { allOps, getRow, putRow } from "@/lib/sync/idb";
-import { captureTimeZone, resolvedTimeZone } from "@/lib/sync/settings";
 import { USER_SETTINGS_KEY } from "@/lib/sync/outbox";
+import { captureTimeZone, resolvedTimeZone } from "@/lib/sync/settings";
 import { settingsProfileFromRow, settingsProfileToRow } from "@/lib/sync/user-settings";
 import { resetTestAccount } from "@/tests/helpers/account";
-import type { AccountHandle } from "@/lib/device/account";
 
-let h: AccountHandle;
-
-/**
- * D1 §6.4. The server default is UTC and nothing in code names a region — the zone an account
- * keeps is the zone its own first device reported, captured on the first authenticated online
- * open and queued through the ordinary settings-intent path.
- */
-describe("capturing the browser time zone", () => {
-  beforeEach(async () => {
+describe("browser time-zone capture and sync", () => {
+  let h: AccountHandle;
+  const reset = async () => {
     globalThis.indexedDB = new IDBFactory();
     h = await resetTestAccount();
     saveStoreFor(h, defaultStore(), { silent: true });
-  });
+  };
+  beforeEach(reset);
 
-  it("queues exactly one intent, for the zone alone", async () => {
+  it("queues one zone intent, preserves existing choice, treats blank as unset, and syncs store", async () => {
     expect(await captureTimeZone(h, "Europe/Lisbon")).toBe(true);
-
-    const ops = await allOps(h);
-    expect(ops).toHaveLength(1);
-    expect(ops[0]).toMatchObject({ entity: "user_settings", entity_id: USER_SETTINGS_KEY });
-    expect(ops[0].payload).toEqual({ time_zone: "Europe/Lisbon" });
-    expect(await getRow(h, "user_settings", USER_SETTINGS_KEY))
-      .toMatchObject({ time_zone: "Europe/Lisbon" });
-  });
-
-  it("leaves a zone the account already chose alone, so a second device cannot rewrite it", async () => {
+    expect((await allOps(h))[0])
+      .toMatchObject({ entity: "user_settings", entity_id: USER_SETTINGS_KEY, payload: { time_zone: "Europe/Lisbon" } });
+    expect([await getRow(h, "user_settings", USER_SETTINGS_KEY), await captureTimeZone(h, "Europe/Lisbon"), (await allOps(h)).length])
+      .toEqual([expect.objectContaining({ time_zone: "Europe/Lisbon" }), false, 1]);
+    await reset();
     await putRow(h, "user_settings", USER_SETTINGS_KEY, { time_zone: "Europe/Lisbon", rev: 4 });
-
-    expect(await captureTimeZone(h, "America/Denver")).toBe(false);
-    expect(await allOps(h)).toHaveLength(0);
-    expect(await getRow(h, "user_settings", USER_SETTINGS_KEY))
-      .toMatchObject({ time_zone: "Europe/Lisbon" });
-  });
-
-  it("treats a blank stored zone as no zone", async () => {
+    expect([await captureTimeZone(h, "America/Denver"), (await allOps(h)).length, await getRow(h, "user_settings", USER_SETTINGS_KEY)])
+      .toEqual([false, 0, expect.objectContaining({ time_zone: "Europe/Lisbon" })]);
     await putRow(h, "user_settings", USER_SETTINGS_KEY, { time_zone: "   ", rev: 4 });
-
-    expect(await captureTimeZone(h, "Asia/Tokyo")).toBe(true);
-    expect((await allOps(h))[0].payload).toEqual({ time_zone: "Asia/Tokyo" });
-  });
-
-  it("is idempotent: a repeated open queues nothing more", async () => {
-    await captureTimeZone(h, "Asia/Tokyo");
-    expect(await captureTimeZone(h, "Asia/Tokyo")).toBe(false);
-    expect(await allOps(h)).toHaveLength(1);
-  });
-
-  it("reads the browser's own zone, and falls back to UTC rather than to a region", () => {
+    expect([await captureTimeZone(h, "Asia/Tokyo"), (await allOps(h))[0].payload]).toEqual([true, { time_zone: "Asia/Tokyo" }]);
     const zone = resolvedTimeZone();
-    expect(typeof zone).toBe("string");
-    expect(zone.length).toBeGreaterThan(0);
-    expect(zone).not.toBe("America/New_York");
-  });
-
-  it("JA-007: a synced row puts the saved zone in the settings the Profile page reads", async () => {
-    expect(loadStore().settings.timeZone).toBeUndefined(); // not read yet: never "none saved"
+    await reset();
+    expect([typeof zone, zone.length > 0, zone !== "America/New_York", loadStore().settings.timeZone])
+      .toEqual(["string", true, true, undefined]);
     await applyServerUserSettings(h, { time_zone: "Europe/Lisbon", rev: 4 });
     expect(loadStore().settings.timeZone).toBe("Europe/Lisbon");
     await applyServerUserSettings(h, { time_zone: null, rev: 5 });
     expect(loadStore().settings.timeZone).toBeNull();
-  });
-
-  it("JA-007: Profile names a zone captured on this phone at once, and a pull that predates it keeps it", async () => {
-    await applyServerUserSettings(h, { time_zone: null, rev: 4 });
-    expect(loadStore().settings.timeZone).toBeNull();
     await captureTimeZone(h, "Europe/Lisbon");
     expect(loadStore().settings.timeZone).toBe("Europe/Lisbon");
-    await applyServerUserSettings(h, { time_zone: null, rev: 5 }); // the capture is still queued
+    await applyServerUserSettings(h, { time_zone: null, rev: 6 });
     expect(loadStore().settings.timeZone).toBe("Europe/Lisbon");
-  });
-
-  it("round-trips through the user_settings profile mapping the sync row uses", () => {
-    expect(settingsProfileToRow({ ...settingsProfileFromRow({ time_zone: null }),
-      timeZone: "Europe/Lisbon" })).toMatchObject({ time_zone: "Europe/Lisbon" });
-    expect(settingsProfileFromRow({ time_zone: "Europe/Lisbon" }).timeZone)
-      .toBe("Europe/Lisbon");
+    expect(settingsProfileToRow({ ...settingsProfileFromRow({ time_zone: null }), timeZone: "Europe/Lisbon" }))
+      .toMatchObject({ time_zone: "Europe/Lisbon" });
+    expect(settingsProfileFromRow({ time_zone: "Europe/Lisbon" }).timeZone).toBe("Europe/Lisbon");
   });
 });

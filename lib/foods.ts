@@ -1,175 +1,53 @@
-/** Account-owned foods and the meal compiler that sizes them to a slot target. */
-
 import { macroKcal, roundToServing, SERVING_STEP } from "./scaling";
 import type { DayType, FoodComponent, Macros, Meal, SlotId } from "./types";
-
 export type FoodRole = "protein" | "carb" | "fat";
 export type FoodStatus = "eats" | "avoid" | "neutral";
 export type FoodUnit = FoodComponent["unit"];
 export type MacroKey = "protein" | "carbs" | "fat";
-
-/** The nutrient code each `perUnit` macro is stored under (`user_foods.per_100g`, snapshots). */
 export const MACRO_NUTRIENT_CODES = { protein: "protein", carbs: "carbohydrate", fat: "fat_total" } as const;
-
 export type Food = {
-  id: string;
-  name: string;
-  role: FoodRole;
-  unit: FoodUnit;
-  /** Macros for ONE unit. */
-  perUnit: { protein: number; carbs: number; fat: number };
-  /**
-   * Energy for ONE unit as the source measured it — reported, else calculated (the one energy
-   * rule, lib/nutrients/energy.ts) — when the food's row carries it (W004, audit A156). Absent:
-   * the energy is derived from `perUnit` (4/4/9). Read it through `foodKcalPerUnit`.
-   */
-  kcalPerUnit?: number;
-  /** True when the stored row records no nutrition at all, so a zero `perUnit` means unknown, not
-   *  zero calories (lib/foods/display.ts). Absent means the numbers are the food's own. */
-  nutritionUnknown?: boolean;
-  /**
-   * Macros the stored row never measured (W004 review): `perUnit` reads them as 0 for arithmetic,
-   * and every writer leaves their codes out rather than storing that 0 as a measurement
-   * (`omitUnmeasured`). Absent: every macro is the food's own.
-   */
-  unmeasured?: readonly MacroKey[];
-  status: FoodStatus;
-  note?: string;
-  noCook?: boolean;
-  updatedAt: string;
-  /** Present when this account row was created from a catalog result. */
-  catalogFoodId?: number;
+  id: string; name: string; role: FoodRole; unit: FoodUnit; perUnit: { protein: number; carbs: number; fat: number };
+  kcalPerUnit?: number; nutritionUnknown?: boolean; unmeasured?: readonly MacroKey[];
+  status: FoodStatus; note?: string; noCook?: boolean; updatedAt: string; catalogFoodId?: number;
 };
-
-/**
- * One unit's energy: the measured `kcalPerUnit` when the food has a usable one, else 4 P + 4 C + 9 F
- * from its macros. Alcohol energy is in no macro, so a drink logged without its measured energy
- * would count about an eighth of it (W004, audit A156).
- */
-export function foodKcalPerUnit(food: Pick<Food, "perUnit" | "kcalPerUnit">): number {
-  const measured = food.kcalPerUnit;
-  return typeof measured === "number" && Number.isFinite(measured) && measured >= 0
-    ? measured : macroKcal(food.perUnit);
-}
-
-/**
- * The food with new per-unit macros. Measured energy belongs to the numbers it was measured with:
- * an edit that changes any macro drops it, so the energy follows the user's own numbers.
- */
+export type Picks = { protein: Food | null; carb: Food | null; fat: Food | null };
+export const ROLE_LABELS: Record<FoodRole, string> = { protein: "Protein", carb: "Carbs", fat: "Fats" };
+export const UNIT_LABELS: Record<FoodUnit, string> = {
+  oz: "oz", cup: "cup", tbsp: "tbsp", tsp: "tsp", whole: "each", pouch: "pouch", can: "can", g: "g", ml: "ml",
+};
+const AVOID_WORDS = /\b(hate|hated|hurt|sick|tired|bloat|bloated|flare|pain|nausea|cramps|gassy|awful|never again)\b/i;
+const COMPOSE_PREFIX = "compose:", KCAL_TOLERANCE = 0.1, MAX_POOL = 120;
+export const foodKcalPerUnit = (food: Pick<Food, "perUnit" | "kcalPerUnit">): number =>
+  typeof food.kcalPerUnit === "number" && Number.isFinite(food.kcalPerUnit) && food.kcalPerUnit >= 0 ? food.kcalPerUnit : macroKcal(food.perUnit);
 export function withPerUnit(food: Food, perUnit: Food["perUnit"]): Food {
-  const same = food.perUnit.protein === perUnit.protein && food.perUnit.carbs === perUnit.carbs
-    && food.perUnit.fat === perUnit.fat;
-  if (same) return { ...food, perUnit };
-  // The user's own numbers replace every macro, so none of them stays unmeasured either.
-  const { kcalPerUnit: _dropped, unmeasured: _unmeasured, ...rest } = food;
-  void _dropped;
-  void _unmeasured;
+  if (food.perUnit.protein === perUnit.protein && food.perUnit.carbs === perUnit.carbs && food.perUnit.fat === perUnit.fat) return { ...food, perUnit };
+  const { kcalPerUnit: _k, unmeasured: _u, ...rest } = food; void _k; void _u;
   return { ...rest, perUnit };
 }
-
-/** A nutrient map without the codes of the food's unmeasured macros: never a stored 0 for them. */
-export function omitUnmeasured<T extends Partial<Record<string, number>>>(
-  food: Pick<Food, "unmeasured">, values: T,
-): T {
+export function omitUnmeasured<T extends Partial<Record<string, number>>>(food: Pick<Food, "unmeasured">, values: T): T {
   if (!food.unmeasured?.length) return values;
   const drop = new Set<string>(food.unmeasured.map((key) => MACRO_NUTRIENT_CODES[key]));
   return Object.fromEntries(Object.entries(values).filter(([code]) => !drop.has(code))) as T;
 }
-
-/**
- * An account food's own numbers for ONE of its units, when it has any (t17 gap 1): the facts the
- * user entered, needed exactly when the unit weight is unknown and per-100 g cannot be had. The
- * log item's `per_unit` and the `user_foods.per_unit` column (E2E-1) both carry this map.
- */
 export function accountPerUnit(food: Food): Partial<Record<string, number>> | undefined {
-  if (food.nutritionUnknown) return undefined;
   const { protein, carbs, fat } = food.perUnit;
-  if (![protein, carbs, fat].every((n) => Number.isFinite(n) && n >= 0)) return undefined;
-  const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
-  return omitUnmeasured(food, { energy_kcal: round4(foodKcalPerUnit(food)), protein: round4(protein),
-    carbohydrate: round4(carbs), fat_total: round4(fat) });
+  if (food.nutritionUnknown || ![protein, carbs, fat].every((n) => Number.isFinite(n) && n >= 0)) return undefined;
+  const r4 = (n: number) => Math.round(n * 10_000) / 10_000;
+  return omitUnmeasured(food, { energy_kcal: r4(foodKcalPerUnit(food)), protein: r4(protein), carbohydrate: r4(carbs), fat_total: r4(fat) });
 }
-
-export const ROLE_LABELS: Record<FoodRole, string> = {
-  protein: "Protein",
-  carb: "Carbs",
-  fat: "Fats",
-};
-
-export const UNIT_LABELS: Record<FoodUnit, string> = {
-  oz: "oz",
-  cup: "cup",
-  tbsp: "tbsp",
-  tsp: "tsp",
-  whole: "each",
-  pouch: "pouch",
-  can: "can",
-  g: "g",
-  ml: "ml",
-};
-
-export function bannedReason(name: string): string | null {
-  return name.trim() ? null : "Enter a food name.";
-}
-
-/**
- * Does a note suggest that this food caused a problem? Word-bounded and case-insensitive
- * (so "painting" is not "pain"), a fixed list rather than a model call — one
- * person's vocabulary is enough. Deliberately simple about negation: "not
- * tired at all" matches. The offer is only ever a suggestion.
- */
-const AVOID_WORDS =
-  /\b(hate|hated|hurt|sick|tired|bloat|bloated|flare|pain|nausea|cramps|gassy|awful|never again)\b/i;
-
-export function noteSuggestsAvoid(note: string): boolean {
-  return AVOID_WORDS.test(note);
-}
-
-/**
- * Move a food to Avoid without deleting its note or other account-owned data.
- */
-export function foodToAvoid(food: Food): Food {
-  return { ...food, status: "avoid" };
-}
-
-/** The change the one-tap offer makes after a bad note (F-03). */
-export function applyAvoidOffer(food: Food): Food {
-  return foodToAvoid(food);
-}
-
-export function slugify(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/(^-|-$)/g, "");
-}
-
+export const bannedReason = (name: string): string | null => (name.trim() ? null : "Enter a food name.");
+export const noteSuggestsAvoid = (note: string): boolean => AVOID_WORDS.test(note);
+export const foodToAvoid = (food: Food): Food => ({ ...food, status: "avoid" });
+export const applyAvoidOffer = foodToAvoid;
+export const slugify = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 export function eatsByRole(foods: Record<string, Food>): Record<FoodRole, Food[]> {
   const out: Record<FoodRole, Food[]> = { protein: [], carb: [], fat: [] };
-  for (const f of Object.values(foods)) {
-    if (f.status === "eats") out[f.role].push(f);
-  }
-  for (const role of Object.keys(out) as FoodRole[]) {
-    out[role].sort((a, b) => a.name.localeCompare(b.name));
-  }
+  for (const f of Object.values(foods)) if (f.status === "eats") out[f.role].push(f);
+  for (const role of Object.keys(out) as FoodRole[]) out[role].sort((a, b) => a.name.localeCompare(b.name));
   return out;
 }
-
-// ---------------------------------------------------------------- compose
-
-export type Picks = { protein: Food | null; carb: Food | null; fat: Food | null };
-
-const COMPOSE_PREFIX = "compose:";
-
-export function composeId(picks: Picks): string {
-  return `${COMPOSE_PREFIX}${picks.protein?.id ?? "-"}+${picks.carb?.id ?? "-"}+${picks.fat?.id ?? "-"}`;
-}
-
-export function isComposeId(id: string): boolean {
-  return id.startsWith(COMPOSE_PREFIX);
-}
-
-/** Resolve a compose id back to picks. Null if any named food is not `eats`. */
+export const composeId = (picks: Picks): string => `${COMPOSE_PREFIX}${picks.protein?.id ?? "-"}+${picks.carb?.id ?? "-"}+${picks.fat?.id ?? "-"}`;
+export const isComposeId = (id: string): boolean => id.startsWith(COMPOSE_PREFIX);
 export function picksFromId(id: string, foods: Record<string, Food>): Picks | null {
   if (!isComposeId(id)) return null;
   const parts = id.slice(COMPOSE_PREFIX.length).split("+");
@@ -177,40 +55,17 @@ export function picksFromId(id: string, foods: Record<string, Food>): Picks | nu
   const resolve = (fid: string, role: FoodRole): Food | null | undefined => {
     if (fid === "-") return null;
     const f = foods[fid];
-    if (!f || f.status !== "eats" || f.role !== role) return undefined;
-    return f;
+    return f && f.status === "eats" && f.role === role ? f : undefined;
   };
-  const protein = resolve(parts[0], "protein");
-  const carb = resolve(parts[1], "carb");
-  const fat = resolve(parts[2], "fat");
-  if (protein === undefined || carb === undefined || fat === undefined) return null;
-  return { protein, carb, fat };
+  const [protein, carb, fat] = [resolve(parts[0], "protein"), resolve(parts[1], "carb"), resolve(parts[2], "fat")];
+  return protein === undefined || carb === undefined || fat === undefined ? null : { protein, carb, fat };
 }
-
 export function componentFor(f: Food, qty: number): FoodComponent {
   if (!f.role) throw new Error("A meal component needs a food role");
-  const protein = Math.round(f.perUnit.protein * qty);
-  const carbs = Math.round(f.perUnit.carbs * qty);
-  const fat = Math.round(f.perUnit.fat * qty);
-  return {
-    name: f.name,
-    qty,
-    unit: f.unit,
-    role: f.role,
-    macros: { protein, carbs, fat, kcal: macroKcal({ protein, carbs, fat }) },
-  };
+  const protein = Math.round(f.perUnit.protein * qty), carbs = Math.round(f.perUnit.carbs * qty), fat = Math.round(f.perUnit.fat * qty);
+  return { name: f.name, qty, unit: f.unit, role: f.role, macros: { protein, carbs, fat, kcal: macroKcal({ protein, carbs, fat }) } };
 }
-
-/** The calorie tolerance a plate may go over its target by (lib/meals/size.ts fitsTarget: 10 %). */
-const KCAL_TOLERANCE = 0.1;
-
-/**
- * The added fat's quantity. A positive need is served, rounded to a serving — never dropped
- * because it is smaller than half a step (audit N1). Every step of it must keep the plate inside
- * its calorie tolerance (review round 6): the serving steps down one step at a time until it fits,
- * and when even one step does not, the fat is left off and the remaining need stands for the
- * fit checks (fitsTarget, the shortfall notices) to report.
- */
+/** Step added fat down until total plate energy stays within KCAL_TOLERANCE. */
 function fatServing(qty: number, unit: FoodUnit, fits: (qty: number) => boolean): number {
   if (!(qty > 0)) return 0;
   const step = SERVING_STEP[unit];
@@ -220,27 +75,13 @@ function fatServing(qty: number, unit: FoodUnit, fits: (qty: number) => boolean)
   }
   return 0;
 }
-
-/**
- * Size three foods to a slot target. Protein and carb are each sized from
- * their own target alone — so a calorie change never moves the chicken
- * (PRD acceptance 13) — and the fat is filled net of what both already
- * brought, so a fatty protein means less added oil, not more. The few grams
- * of protein a carb carries land on top; over is fine, under is not.
- * Components are listed protein first for a predictable plate summary.
- */
 export function composeMeal(slot: SlotId, target: Macros, picks: Picks): Meal {
   let have = { protein: 0, carbs: 0, fat: 0 };
   const sized: Partial<Record<FoodRole, FoodComponent>> = {};
   const add = (c: FoodComponent) => {
     sized[c.role as FoodRole] = c;
-    have = {
-      protein: have.protein + c.macros.protein,
-      carbs: have.carbs + c.macros.carbs,
-      fat: have.fat + c.macros.fat,
-    };
+    have = { protein: have.protein + c.macros.protein, carbs: have.carbs + c.macros.carbs, fat: have.fat + c.macros.fat };
   };
-
   if (picks.carb && picks.carb.perUnit.carbs > 0) {
     const qty = roundToServing(target.carbs / picks.carb.perUnit.carbs, picks.carb.unit);
     if (qty > 0) add(componentFor(picks.carb, qty));
@@ -250,90 +91,29 @@ export function composeMeal(slot: SlotId, target: Macros, picks: Picks): Meal {
     if (qty > 0) add(componentFor(picks.protein, qty));
   }
   if (picks.fat && picks.fat.perUnit.fat > 0) {
-    const need = Math.max(0, target.fat - have.fat);
     const fat = picks.fat;
-    const fits = (qty: number) => {
-      const extra = componentFor(fat, qty).macros;
-      return macroKcal({ protein: have.protein + extra.protein, carbs: have.carbs + extra.carbs,
-        fat: have.fat + extra.fat }) <= target.kcal * (1 + KCAL_TOLERANCE);
-    };
-    const qty = fatServing(need / fat.perUnit.fat, fat.unit, fits);
+    const qty = fatServing(Math.max(0, target.fat - have.fat) / fat.perUnit.fat, fat.unit, (q) => {
+      const extra = componentFor(fat, q).macros;
+      return macroKcal({ protein: have.protein + extra.protein, carbs: have.carbs + extra.carbs, fat: have.fat + extra.fat }) <= target.kcal * (1 + KCAL_TOLERANCE);
+    });
     if (qty > 0) add(componentFor(fat, qty));
   }
   const components = [sized.protein, sized.carb, sized.fat].filter(Boolean) as FoodComponent[];
-
-  // Name only what is actually on the plate — a fat that rounded to zero
-  // (four eggs already cover the fat target) must not be promised.
-  const names = components.map((c) => shortName(c.name));
-  const name =
-    names.length === 0
-      ? "Nothing picked yet"
-      : names.length === 1
-        ? names[0]
-        : `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
-
+  const names = components.map((c) => c.name.split(",")[0].trim());
+  const name = names.length === 0 ? "Nothing picked yet" : names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} & ${names[names.length - 1]}`;
   const allNoCook = [picks.protein, picks.carb, picks.fat].every((f) => !f || f.noCook);
-
   return {
-    id: composeId(picks),
-    name,
-    slot,
-    components,
-    macros: { ...have, kcal: macroKcal(have) },
-    prepMinutes: allNoCook ? 5 : 20,
-    tags: allNoCook ? ["low-fibre", "no-cook"] : ["low-fibre"],
+    id: composeId(picks), name, slot, components, macros: { ...have, kcal: macroKcal(have) },
+    prepMinutes: allNoCook ? 5 : 20, tags: allNoCook ? ["low-fibre", "no-cook"] : ["low-fibre"],
   };
 }
-
-function shortName(name: string): string {
-  return name.split(",")[0].trim();
-}
-
-// ------------------------------------------------------------- rotation pool
-
-const MAX_POOL = 120;
-
-/**
- * The day-by-day sequence for a meal slot: index i takes protein i mod P,
- * carb i mod C, fat i mod F. With pool sizes that are not multiples of each
- * other, every role changes every day and the full combination cycles slowly.
- *
- * All three roles must be present. Missing account foods produce no automatic meal.
- */
-export function rotationPool(
-  dayType: DayType,
-  slot: SlotId,
-  target: Macros,
-  foods: Record<string, Food>
-): Meal[] {
-  const by = eatsByRole(foods);
-  const proteinPool = by.protein;
-  const carbPool = by.carb;
-  const fatPool = by.fat;
-  const P = proteinPool.length;
-  const C = carbPool.length;
-  const F = fatPool.length;
-  const cycle = lcm(lcm(Math.max(P, 1), Math.max(C, 1)), Math.max(F, 1));
-  const n = Math.min(cycle, MAX_POOL);
-  if (P === 0 || C === 0 || F === 0) return [];
-
-  const out: Meal[] = [];
-  for (let i = 0; i < n; i++) {
-    out.push(
-      composeMeal(slot, target, {
-        protein: P ? proteinPool[i % P] : null,
-        carb: C ? carbPool[i % C] : null,
-        fat: F ? fatPool[i % F] : null,
-      })
-    );
-  }
+const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+const lcm = (a: number, b: number): number => (a * b) / gcd(a, b);
+export function rotationPool(dayType: DayType, slot: SlotId, target: Macros, foods: Record<string, Food>): Meal[] {
   void dayType;
-  return out;
-}
-
-function gcd(a: number, b: number): number {
-  return b === 0 ? a : gcd(b, a % b);
-}
-function lcm(a: number, b: number): number {
-  return (a * b) / gcd(a, b);
+  const { protein: P, carb: C, fat: F } = eatsByRole(foods);
+  if (!P.length || !C.length || !F.length) return [];
+  return Array.from({ length: Math.min(lcm(lcm(P.length, C.length), F.length), MAX_POOL) }, (_, i) => composeMeal(slot, target, {
+    protein: P[i % P.length], carb: C[i % C.length], fat: F[i % F.length],
+  }));
 }

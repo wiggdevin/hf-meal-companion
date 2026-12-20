@@ -3,12 +3,7 @@ import { recipeCostCopy } from "@/lib/shopping/recipe-cost-wire";
 import { formatMoney } from "@/lib/shopping/labels";
 import { recipeProteinValue } from "@/lib/shopping/value";
 
-/**
- * A recipe's price on its card (Phase 20 1a, D7): "$X per serving" with the whole-package batch
- * cost apart, "Partial: n of m priced", or "Price unknown". Absent `cost` (price book off, or the
- * price read failed) draws nothing. With the serving's protein, a fully priced recipe also shows
- * its cost per 30 g protein (1b B3, D4).
- */
+/** Price line for a recipe card (per serving, per 30 g protein, and optional batch cost). */
 export default function RecipeCostLine({ cost, protein = null }: { cost?: RecipeCostWire; protein?: number | null }) {
   if (!cost) return null;
   const { headline, batch } = recipeCostCopy(cost);

@@ -1,98 +1,55 @@
-/**
- * Fast logging (2026-11-21): a `/log` link opens the right capture straight away.
- *
- * `/log?mode=…&slot=…` (manifest shortcuts) redirects to Today as `/?log=…`. Today reads that, removes
- * it from the address bar, and opens the capture. A method that is switched off falls back to
- * something that is on, never to a dead sheet. Offline, Today's shell can be served at `/log` itself.
- */
-import { describe, expect, it } from "vitest";
-import {
-  logRedirectPath, parseLogIntent, resolveLogIntent, slotOnDay, withoutLogIntent,
-} from "@/lib/log/log-intent";
+/** Fast logging (2026-11-21): `/log` redirects, intent parsing/fallback, route guard, and manifest shortcuts. */
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { logRedirectPath, parseLogIntent, resolveLogIntent, slotOnDay, withoutLogIntent } from "@/lib/log/log-intent";
 
-describe("logRedirectPath (the /log route)", () => {
-  it("sends a known mode and slot to Today", () => {
-    expect(logRedirectPath({ mode: "voice", slot: "meal-2" })).toBe("/?log=voice&slot=meal-2");
+const redirect = vi.fn((to: string) => { throw new Error(`REDIRECT ${to}`); });
+vi.mock("next/navigation", () => ({ redirect: (to: string) => redirect(to) }));
+
+describe("log-intent, /log route & manifest", () => {
+  it("redirects, parses, strips parameters, checks slots, and resolves fallbacks", () => {
+    const day = [{ slot: "meal-1" as const }, { slot: "meal-2" as const }];
+    const all = { methods: ["text", "voice", "label", "photo"] as const, scan: true };
+    expect([
+      logRedirectPath({ mode: "voice", slot: "meal-2" }), logRedirectPath({ mode: "fax", slot: "lunch" }),
+      logRedirectPath({ mode: "photo", slot: "<script>" }), logRedirectPath({ mode: "photo", shared: "1" }),
+      logRedirectPath({ mode: ["barcode", "text"] }),
+      parseLogIntent("?log=photo&slot=meal-3"), parseLogIntent("?d=2026-11-21"), parseLogIntent(""),
+      parseLogIntent("?log=open"), parseLogIntent("?log=nonsense&slot=nope"),
+      parseLogIntent("?mode=voice&slot=meal-2", "/log"), parseLogIntent("", "/log"),
+      withoutLogIntent("?d=2026-11-21&log=voice&slot=meal-1"), withoutLogIntent("?log=voice"),
+      withoutLogIntent("?mode=voice&slot=meal-1&d=2026-11-21", "/log"),
+      slotOnDay("meal-2", day), slotOnDay("meal-6", day), slotOnDay(null, day),
+    ]).toEqual([
+      "/?log=voice&slot=meal-2", "/?log=open", "/?log=photo", "/?log=photo", "/?log=barcode",
+      { mode: "photo", slot: "meal-3" }, null, null, { mode: null, slot: null }, { mode: null, slot: null },
+      { mode: "voice", slot: "meal-2" }, { mode: null, slot: null },
+      { pathname: "/", search: "?d=2026-11-21" }, { pathname: "/", search: "" }, { pathname: "/", search: "?d=2026-11-21" },
+      "meal-2", null, null,
+    ]);
+    for (const m of all.methods) expect(resolveLogIntent(m, all)).toEqual({ kind: "capture", method: m });
+    expect([
+      resolveLogIntent("barcode", all), resolveLogIntent("voice", { methods: ["text"], scan: false }),
+      resolveLogIntent("voice", { methods: [], scan: false }), resolveLogIntent("photo", { methods: ["text"], scan: true }),
+      resolveLogIntent("barcode", { methods: ["text"], scan: false }), resolveLogIntent(null, all),
+    ]).toEqual([{ kind: "scan" }, { kind: "capture", method: "text" },
+      { kind: "sheet" }, { kind: "sheet" }, { kind: "sheet" }, { kind: "sheet" }]);
   });
 
-  it("drops an unknown mode or slot instead of passing it on", () => {
-    expect(logRedirectPath({ mode: "fax", slot: "lunch" })).toBe("/?log=open");
-    expect(logRedirectPath({ mode: "photo", slot: "<script>" })).toBe("/?log=photo");
-  });
-
-  it("forwards no shared flag (there is no share target)", () => {
-    expect(logRedirectPath({ mode: "photo", shared: "1" })).toBe("/?log=photo");
-  });
-
-  it("reads the first value of a repeated parameter", () => {
-    expect(logRedirectPath({ mode: ["barcode", "text"] })).toBe("/?log=barcode");
-  });
-});
-
-describe("parseLogIntent (Today)", () => {
-  it("reads the mode and the slot", () => {
-    expect(parseLogIntent("?log=photo&slot=meal-3")).toEqual({ mode: "photo", slot: "meal-3" });
-  });
-
-  it("is null when the address carries no log request", () => {
-    expect(parseLogIntent("?d=2026-11-21")).toBeNull();
-    expect(parseLogIntent("")).toBeNull();
-  });
-
-  it("opens the log sheet for an unknown or bare mode", () => {
-    expect(parseLogIntent("?log=open")).toEqual({ mode: null, slot: null });
-    expect(parseLogIntent("?log=nonsense&slot=nope")).toEqual({ mode: null, slot: null });
-  });
-
-  it("reads /log's own parameters when the shell is served at /log (offline)", () => {
-    expect(parseLogIntent("?mode=voice&slot=meal-2", "/log")).toEqual({ mode: "voice", slot: "meal-2" });
-    expect(parseLogIntent("", "/log")).toEqual({ mode: null, slot: null });
-  });
-});
-
-describe("withoutLogIntent", () => {
-  it("removes only the log parameters", () => {
-    expect(withoutLogIntent("?d=2026-11-21&log=voice&slot=meal-1")).toEqual({ pathname: "/", search: "?d=2026-11-21" });
-    expect(withoutLogIntent("?log=voice")).toEqual({ pathname: "/", search: "" });
-  });
-
-  it("moves an address at /log back to Today", () => {
-    expect(withoutLogIntent("?mode=voice&slot=meal-1&d=2026-11-21", "/log")).toEqual({ pathname: "/", search: "?d=2026-11-21" });
-  });
-});
-
-describe("slotOnDay", () => {
-  const day = [{ slot: "meal-1" as const }, { slot: "meal-2" as const }];
-
-  it("keeps a slot the day's layout has", () => {
-    expect(slotOnDay("meal-2", day)).toBe("meal-2");
-  });
-
-  it("drops a slot the day does not have (a rest day with fewer meals)", () => {
-    expect(slotOnDay("meal-6", day)).toBeNull();
-    expect(slotOnDay(null, day)).toBeNull();
-  });
-});
-
-describe("resolveLogIntent", () => {
-  const all = { methods: ["text", "voice", "label", "photo"] as const, scan: true };
-
-  it("opens the named capture when its method is on", () => {
-    expect(resolveLogIntent("voice", all)).toEqual({ kind: "capture", method: "voice" });
-    expect(resolveLogIntent("photo", all)).toEqual({ kind: "capture", method: "photo" });
-    expect(resolveLogIntent("label", all)).toEqual({ kind: "capture", method: "label" });
-    expect(resolveLogIntent("text", all)).toEqual({ kind: "capture", method: "text" });
-    expect(resolveLogIntent("barcode", all)).toEqual({ kind: "scan" });
-  });
-
-  it("falls back from voice to text, the box that carries the dictation mic", () => {
-    expect(resolveLogIntent("voice", { methods: ["text"], scan: false })).toEqual({ kind: "capture", method: "text" });
-  });
-
-  it("opens the log sheet when the method or the scanner is off", () => {
-    expect(resolveLogIntent("voice", { methods: [], scan: false })).toEqual({ kind: "sheet" });
-    expect(resolveLogIntent("photo", { methods: ["text"], scan: true })).toEqual({ kind: "sheet" });
-    expect(resolveLogIntent("barcode", { methods: ["text"], scan: false })).toEqual({ kind: "sheet" });
-    expect(resolveLogIntent(null, all)).toEqual({ kind: "sheet" });
+  it("guards /log with middleware, has no share route, and declares manifest shortcuts", async () => {
+    const { default: LogPage } = await import("@/app/log/page");
+    await expect(LogPage({ searchParams: Promise.resolve({ mode: "barcode", slot: "meal-4" }) }))
+      .rejects.toThrow("REDIRECT /?log=barcode&slot=meal-4");
+    expect(fs.existsSync(path.resolve(__dirname, "../../../app/log/share"))).toBe(false);
+    const mw = fs.readFileSync(path.resolve(__dirname, "../../../middleware.ts"), "utf8");
+    const matcher = /matcher: \["([^"]+)"\]/.exec(mw)?.[1]?.replace(/\\\\/g, "\\");
+    expect(new RegExp(`^${matcher}$`).test("/log")).toBe(true);
+    const manifest = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../public/manifest.webmanifest"), "utf8"));
+    expect(Object.fromEntries(manifest.shortcuts.map((s: { url: string; name: string }) => [s.url, s.name]))).toEqual({
+      "/log?mode=voice": "Log by voice", "/log?mode=photo": "Photo of a meal", "/log?mode=barcode": "Scan a barcode",
+    });
+    for (const s of manifest.shortcuts) expect(s.icons?.[0]?.src).toMatch(/^\/icon-/);
+    expect(manifest.share_target).toBeUndefined();
   });
 });

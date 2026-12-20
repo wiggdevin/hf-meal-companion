@@ -4,142 +4,67 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { clearOnboardingDraft, loadOnboardingDraft, onboardingTargetRequestId, saveOnboardingDraft } from "./draft-store";
+import { ACCOUNT_A, ACCOUNT_B } from "@/tests/helpers/coloc/components/Onboarding/_test-helpers";
 
-beforeEach(() => {
-  (globalThis as { indexedDB: IDBFactory }).indexedDB = new IDBFactory();
-  bindAccount("11111111-1111-4111-8111-111111111111");
-});
-
-afterEach(() => {
-  vi.restoreAllMocks();
-  unbindAccount();
-});
+const reloadStore = async () => {
+  vi.resetModules(); (await import("@/lib/device/account")).bindAccount(ACCOUNT_A);
+  return import("./draft-store");
+};
+const resetIdb = () => { (globalThis as { indexedDB: IDBFactory }).indexedDB = new IDBFactory(); };
+beforeEach(() => { resetIdb(); bindAccount(ACCOUNT_A); });
+afterEach(() => { vi.restoreAllMocks(); unbindAccount(); });
 
 describe("onboarding draft store", () => {
-  it("round-trips a saved draft", async () => {
+  it("round-trips, overwrites, isolates accounts, clears, requires account, and tolerates missing IDB", async () => {
     expect(await loadOnboardingDraft()).toBeNull();
     await saveOnboardingDraft({ beat: "facts", settings: { goal: "recomp", heightCm: 170 } });
-    const loaded = await loadOnboardingDraft();
-    expect(loaded?.beat).toBe("facts");
-    expect(loaded?.settings).toEqual({ goal: "recomp", heightCm: 170 });
-    expect(typeof loaded?.savedAt).toBe("string");
-  });
-
-  it("overwrites the previous draft on a later save", async () => {
-    await saveOnboardingDraft({ beat: "facts", settings: { goal: "recomp" } });
+    const l = await loadOnboardingDraft();
+    expect([l?.beat, l?.settings, typeof l?.savedAt]).toEqual(["facts", { goal: "recomp", heightCm: 170 }, "string"]);
     await saveOnboardingDraft({ beat: "foods", settings: { goal: "recomp", heightCm: 180 } });
-    const loaded = await loadOnboardingDraft();
-    expect(loaded?.beat).toBe("foods");
-    expect(loaded?.settings.heightCm).toBe(180);
-  });
-
-  it("clears the draft", async () => {
-    await saveOnboardingDraft({ beat: "facts", settings: {} });
-    await clearOnboardingDraft();
-    expect(await loadOnboardingDraft()).toBeNull();
-  });
-
-  // GPT-6 Sol round-1 BLOCK: a single shared "current" key let a second account on the same
-  // browser resume, and overwrite, the first account's draft.
-  it("keeps one account's draft invisible to, and un-overwritten by, a second account", async () => {
-    await saveOnboardingDraft({ beat: "reward", settings: { goal: "lose_fat", heightCm: 165 } });
-    unbindAccount();
-    bindAccount("22222222-2222-4222-8222-222222222222");
-    expect(await loadOnboardingDraft()).toBeNull();
+    expect(await loadOnboardingDraft()).toMatchObject({ beat: "foods", settings: { heightCm: 180 } });
+    unbindAccount(); bindAccount(ACCOUNT_B); expect(await loadOnboardingDraft()).toBeNull();
     await saveOnboardingDraft({ beat: "facts", settings: { goal: "maintain" } });
-
-    unbindAccount();
-    bindAccount("11111111-1111-4111-8111-111111111111");
-    const loaded = await loadOnboardingDraft();
-    expect(loaded?.beat).toBe("reward");
-    expect(loaded?.settings.heightCm).toBe(165);
+    unbindAccount(); bindAccount(ACCOUNT_A); expect(await loadOnboardingDraft()).toMatchObject({ beat: "foods" });
+    await clearOnboardingDraft(); expect(await loadOnboardingDraft()).toBeNull();
+    unbindAccount(); await saveOnboardingDraft({ beat: "facts", settings: { goal: "recomp" } });
+    expect(await loadOnboardingDraft()).toBeNull();
+    const orig = globalThis.indexedDB; delete (globalThis as { indexedDB?: IDBFactory }).indexedDB;
+    try {
+      await expect(saveOnboardingDraft({ beat: "facts", settings: {} })).resolves.toBeUndefined();
+      await expect(loadOnboardingDraft()).resolves.toBeNull();
+      await expect(clearOnboardingDraft()).resolves.toBeUndefined();
+    } finally { (globalThis as { indexedDB: IDBFactory }).indexedDB = orig; }
   });
 
-  it("never saves or loads a draft with no account bound", async () => {
-    unbindAccount();
+  it("expires drafts past 21 days (keeps inside 21 days) and retains pending target request id", async () => {
+    const DAY = 24 * 60 * 60 * 1000;
     await saveOnboardingDraft({ beat: "facts", settings: { goal: "recomp" } });
-    expect(await loadOnboardingDraft()).toBeNull();
-  });
-
-  it("never throws when IndexedDB is unavailable", async () => {
-    const original = globalThis.indexedDB;
-    // Simulating a private window / disabled IndexedDB.
-    delete (globalThis as { indexedDB?: IDBFactory }).indexedDB;
-    await expect(saveOnboardingDraft({ beat: "facts", settings: {} })).resolves.toBeUndefined();
-    await expect(loadOnboardingDraft()).resolves.toBeNull();
-    await expect(clearOnboardingDraft()).resolves.toBeUndefined();
-    (globalThis as { indexedDB: IDBFactory }).indexedDB = original;
-  });
-});
-
-describe("draft expiry (W150)", () => {
-  const DAY = 24 * 60 * 60 * 1000;
-  afterEach(() => { vi.useRealTimers(); });
-
-  it("treats a draft older than 21 days as missing and deletes it", async () => {
-    await saveOnboardingDraft({ beat: "facts", settings: { goal: "recomp" } });
-    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 22 * DAY);
-    expect(await loadOnboardingDraft()).toBeNull();
-    vi.restoreAllMocks();
-    expect(await loadOnboardingDraft()).toBeNull();
-  });
-
-  it("keeps a draft just inside 21 days", async () => {
-    await saveOnboardingDraft({ beat: "facts", settings: {} });
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 20 * DAY);
     expect((await loadOnboardingDraft())?.beat).toBe("facts");
-  });
-
-  it("keeps a pending target request id through expiry, without the beat or answers", async () => {
-    const id = await onboardingTargetRequestId("k1");
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 22 * DAY);
+    expect(await loadOnboardingDraft()).toBeNull();
+    vi.restoreAllMocks(); expect(await loadOnboardingDraft()).toBeNull();
+    resetIdb(); const id = await onboardingTargetRequestId("k1");
     await saveOnboardingDraft({ beat: "reward", settings: { goal: "recomp" } });
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 30 * DAY);
-    expect(await loadOnboardingDraft()).toBeNull();
-    vi.restoreAllMocks();
-    // A reload (nothing held in memory) still gets the same id for the same request.
-    vi.resetModules();
-    (await import("@/lib/device/account")).bindAccount("11111111-1111-4111-8111-111111111111");
-    const reloaded = await import("./draft-store");
-    expect(await reloaded.onboardingTargetRequestId("k1")).toBe(id);
+    expect(await loadOnboardingDraft()).toBeNull(); vi.restoreAllMocks();
+    expect(await (await reloadStore()).onboardingTargetRequestId("k1")).toBe(id);
   });
-});
 
-// GPT-6 Sol BLOCK (onb2-p0): the save's one target request id survives a failed attempt, a
-// reload and the beat autosave, and a changed request gets a new one.
-describe("the onboarding save's target request id", () => {
-  it("is the same id for the same request, after a reload and an autosave", async () => {
-    const { onboardingTargetRequestId } = await import("./draft-store");
+  it("keeps target request id across reload, autosave, and midnight; rotates on key change/clear", async () => {
     const first = await onboardingTargetRequestId("request-a");
     expect(first).toMatch(/^[0-9a-f-]{36}$/);
     await saveOnboardingDraft({ beat: "facts", settings: { goal: "recomp" } });
     expect((await loadOnboardingDraft())?.targetRequest).toEqual({ id: first, key: "request-a" });
-    vi.resetModules(); // a reload: nothing held in memory
-    (await import("@/lib/device/account")).bindAccount("11111111-1111-4111-8111-111111111111");
-    const reloaded = await import("./draft-store");
-    expect(await reloaded.onboardingTargetRequestId("request-a")).toBe(first);
-  });
-
-  it("is a new id for a changed request, and the draft's clear forgets it", async () => {
-    const { onboardingTargetRequestId, clearOnboardingDraft: clear } = await import("./draft-store");
-    const a = await onboardingTargetRequestId("request-a");
-    const b = await onboardingTargetRequestId("request-b");
-    expect(b).not.toBe(a);
-    await clear();
-    expect(await onboardingTargetRequestId("request-b")).not.toBe(b);
-  });
-
-  it("keeps the same id for a retry after midnight (final Sol review BLOCK)", async () => {
+    expect(await (await reloadStore()).onboardingTargetRequestId("request-a")).toBe(first);
+    const b = await onboardingTargetRequestId("request-b"); expect(b).not.toBe(first);
+    await clearOnboardingDraft(); expect(await onboardingTargetRequestId("request-b")).not.toBe(b);
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
-      const { onboardingTargetRequestId, onboardingTargetRequestKey } = await import("./draft-store");
-      const state = { goal: "lose_fat", heightCm: 170 };
-      const safety = { pregnancy: null, clinicianDiet: false, conditionText: null };
-      vi.setSystemTime(new Date("2026-10-08T23:59:50"));
-      const before = await onboardingTargetRequestId(onboardingTargetRequestKey(state, safety));
-      vi.setSystemTime(new Date("2026-10-09T00:00:10"));
-      expect(await onboardingTargetRequestId(onboardingTargetRequestKey(state, safety))).toBe(before);
-    } finally {
-      vi.useRealTimers();
-    }
+      const { onboardingTargetRequestId: idFor, onboardingTargetRequestKey: keyFor } = await import("./draft-store");
+      const key = keyFor({ goal: "lose_fat", heightCm: 170 }, { pregnancy: null, clinicianDiet: false, conditionText: null });
+      vi.setSystemTime(new Date("2026-10-08T23:59:50")); const before = await idFor(key);
+      vi.setSystemTime(new Date("2026-10-09T00:00:10")); expect(await idFor(key)).toBe(before);
+    } finally { vi.useRealTimers(); }
   });
 });

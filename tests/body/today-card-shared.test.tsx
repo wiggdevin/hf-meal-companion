@@ -1,7 +1,4 @@
 // @vitest-environment jsdom
-/**
- * Health Overview Orbit (2026-09-30): Today reads the viewed day's body data once for the orbit.
- */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, renderHook } from "@testing-library/react";
 import { resetTestAccount } from "@/tests/helpers/account";
@@ -21,21 +18,12 @@ vi.mock("@/lib/estimator-client", async (orig) => ({
 }));
 vi.mock("@/lib/body-profile-client", () => ({ useBodyProfile: () => ({ state: null, error: null }) }));
 
-beforeEach(async () => {
-  await resetTestAccount();
-  calls.daily.mockClear();
-  calls.expenditure.mockClear();
-});
+beforeEach(async () => { await resetTestAccount(); calls.daily.mockClear(); calls.expenditure.mockClear(); });
 afterEach(cleanup);
-
 describe("shared Today body read", () => {
-  it("fetches nothing while disabled", () => {
+  it("fetches nothing while disabled and fetches once when enabled", () => {
     renderHook(() => useTodayBody("2026-09-30", false));
-    expect(calls.daily).not.toHaveBeenCalled();
-    expect(calls.expenditure).not.toHaveBeenCalled();
-  });
-
-  it("fetches once when enabled", () => {
+    expect([calls.daily.mock.calls.length, calls.expenditure.mock.calls.length]).toEqual([0, 0]);
     renderHook(() => useTodayBody("2026-09-30", true));
     expect(calls.daily).toHaveBeenCalledTimes(1);
   });

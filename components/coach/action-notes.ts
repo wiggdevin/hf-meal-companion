@@ -1,33 +1,14 @@
 import { USED_BEFORE } from "@/lib/coach/apply-shared";
 import { NUTRITION_UNCHECKED_COPY } from "@/lib/nutrition-display";
-
-export type CoachActionStatus =
-  | "proposed" | "pending" | "applied" | "failed" | "undoing" | "undone" | "dismissed";
-/** Reuses the server's copy for the same outcome (lib/server/coach-undo.ts, "already_undone"). */
+export type CoachActionStatus = "proposed" | "pending" | "applied" | "failed" | "undoing" | "undone" | "dismissed";
 export const ALREADY_UNDONE_COPY = "This was already undone.";
-/** An applied card's status word: a card used before did nothing new this time (JG-012). */
-export const appliedLabel = (notices: readonly string[]) => notices.includes(USED_BEFORE) ? "Done before" : "Done";
-
-/**
- * CoachActionCard's body notes, by status: an applied save's notices plus "nutrition not fully
- * checked" when relevant (t23 #7). An undone entry's one line: `already` is every other action
- * kind's shared "this tap did not freshly undo anything" copy (t23 #8); `reason` on an "undone"
- * entry says something more specific instead — today, only a taste record
- * (components/coach/use-coach-undo.ts) — and wins when both are given. Every kind that never sets
- * `reason` on "undone" keeps exactly today's ALREADY_UNDONE_COPY output, unchanged.
- */
+export const appliedLabel = (notices: readonly string[]) => (notices.includes(USED_BEFORE) ? "Done before" : "Done");
 export function actionCardNotes(args: {
-  status: CoachActionStatus; already: boolean; reason?: string;
-  notices: readonly string[]; nutritionUnchecked: boolean;
+  status: CoachActionStatus; already: boolean; reason?: string; notices: readonly string[]; nutritionUnchecked: boolean;
 }): string[] {
-  // A gated action (lib/coach/actions/confirm.ts) the user has not confirmed changed nothing.
-  // `reason`: why it asks again after an apply found it gated, or what replaced it.
   const why = args.reason ? [args.reason] : [];
   if (args.status === "proposed") return [...why, "Nothing has changed yet."];
   if (args.status === "dismissed") return [...why, "Nothing was changed."];
-  if (args.status === "applied") {
-    return [...args.notices, ...(args.nutritionUnchecked ? [NUTRITION_UNCHECKED_COPY] : [])];
-  }
-  if (args.status === "undone" && (args.already || args.reason)) return [args.reason ?? ALREADY_UNDONE_COPY];
-  return [];
+  if (args.status === "applied") return [...args.notices, ...(args.nutritionUnchecked ? [NUTRITION_UNCHECKED_COPY] : [])];
+  return args.status === "undone" && (args.already || args.reason) ? [args.reason ?? ALREADY_UNDONE_COPY] : [];
 }

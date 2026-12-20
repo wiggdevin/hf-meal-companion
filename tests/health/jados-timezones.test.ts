@@ -1,286 +1,224 @@
-/**
- * JADOS 05a / 06 audit (Lane E): a session lands on the account day it happened. Covers a session
- * across local midnight, a travel zone change with a delayed import, both 2027 US DST transitions
- * (derived from Intl, not hard-coded), the MCP log's default zone and the day-progress fraction.
- * The "right day" for a past record is the local date where it happened (stated assumption).
- */
+import { randomUUID } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { localDateOf, rollUpDay } from "@/lib/health/daily";
 import { normalizeHealthKit, normalizeWorkouts } from "@/lib/health/normalize";
-import { workoutMinutes } from "@/lib/health/workouts";
+import { summarizeWorkouts, workoutCreateSchema, workoutMinutes } from "@/lib/health/workouts";
 import { computeLiquidDynamicNutrition } from "@/lib/nutrition/liquid-dynamic";
+import { HttpError } from "@/lib/server/auth";
 import { dayProgress } from "@/lib/server/dynamic-nutrition";
 import { applyIngest } from "@/lib/server/health-ingest";
-import { listWorkouts } from "@/lib/server/workouts";
+import { applySessionOps, createSession, getSession, listSessions } from "@/lib/server/training-sessions";
+import { listWorkouts, updateWorkout } from "@/lib/server/workouts";
+import { trainingOpSchema, trainingStartSchema } from "@/lib/training/schema";
 import {
   HEALTHKIT_V2_STRENGTH_SESSION, USER_ID, callMcpTool, fakeClient, liquidInput, migrationText, workoutRow,
 } from "@/tests/fixtures/jados-health";
+import { TrainingDb } from "@/tests/fixtures/jados-health/training-db";
+import { NY_TZ as NY } from "./_daily_harness";
 
-const NY = "America/New_York";
-const LA = "America/Los_Angeles";
-
-/** The UTC offset of `zone` at `ms`, in minutes, read from Intl ("GMT-5" → -300). */
+const ROOT = path.resolve(__dirname, "../.."), LA = "America/Los_Angeles";
+const iso = (ms: number) => new Date(ms).toISOString();
+const wkClient = (row: ReturnType<typeof workoutRow>) => fakeClient(() => ({ data: [row], error: null })).client;
+const ae = (value: number, start_time: string, end_time: string, vendor_sample_id: string) =>
+  ({ type: "active_energy", value, unit: "kcal", start_time, end_time, vendor_sample_id, device_label: "Watch" });
 function offsetMinutes(zone: string, ms: number): number {
   const name = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "shortOffset" })
     .formatToParts(new Date(ms)).find((p) => p.type === "timeZoneName")!.value;
-  const m = /GMT([+-]\d+)?(?::(\d+))?/.exec(name)!;
-  const h = Number(m[1] ?? 0);
+  const m = /GMT([+-]\d+)?(?::(\d+))?/.exec(name)!, h = Number(m[1] ?? 0);
   return h * 60 + Math.sign(h) * Number(m[2] ?? 0);
 }
-
-/** Every instant in `year` where `zone`'s offset changes, found by hourly scan then bisection. */
-function transitions(zone: string, year: number): { at: number; before: number; after: number }[] {
+function transitions(zone: string, year: number) {
   const out: { at: number; before: number; after: number }[] = [];
-  const end = Date.UTC(year + 1, 0, 1);
-  for (let t = Date.UTC(year, 0, 1); t < end; t += 3_600_000) {
-    const a = offsetMinutes(zone, t);
-    const b = offsetMinutes(zone, t + 3_600_000);
+  for (let t = Date.UTC(year, 0, 1); t < Date.UTC(year + 1, 0, 1); t += 3_600_000) {
+    const a = offsetMinutes(zone, t), b = offsetMinutes(zone, t + 3_600_000);
     if (a === b) continue;
-    let lo = t;
-    let hi = t + 3_600_000;
-    while (hi - lo > 60_000) {
-      const mid = lo + (hi - lo) / 2;
-      if (offsetMinutes(zone, mid) === a) lo = mid; else hi = mid;
-    }
+    let lo = t, hi = t + 3_600_000;
+    while (hi - lo > 60_000) { const mid = (lo + hi) / 2; if (offsetMinutes(zone, mid) === a) lo = mid; else hi = mid; }
     out.push({ at: hi, before: a, after: b });
   }
   return out;
 }
-
 const [spring, fall] = transitions(NY, 2027);
-const iso = (ms: number) => new Date(ms).toISOString();
+const listed = async (id: string, start_time: string, end_time: string, tz: string, day: string) =>
+  (await listWorkouts(wkClient(workoutRow({ id, start_time, end_time, tz })), USER_ID, day, day)).map((w) => w.id);
+const httpError = async (p: Promise<unknown>) => {
+  try { await p; } catch (e) { if (e instanceof HttpError) return e; throw e; }
+  throw new Error("expected an HttpError");
+};
+const shared = () => {
+  const db = new TrainingDb(), client = db.client(USER_ID);
+  const at = (m: number) => new Date(Date.parse("2027-03-10T18:00:00.000Z") + m * 60_000);
+  const start = (kind: "lift" | "run", origin: "web" | "ios", m = 0) =>
+    trainingStartSchema.parse({ id: randomUUID(), kind, origin, tz: NY, startedAt: at(m).toISOString() });
+  const op = (m: number, body: Record<string, unknown>) =>
+    trainingOpSchema.parse({ opId: randomUUID(), at: at(m).toISOString(), ...body });
+  return { db, client, at, start, op };
+};
 
-/** A listWorkouts client whose one stored row is `row` (filters are the server's job). */
-function workoutsClient(row: ReturnType<typeof workoutRow>) {
-  return fakeClient(() => ({ data: [row], error: null })).client;
-}
-
-describe("2027 US DST transitions (derived from Intl)", () => {
-  it("finds exactly two: spring forward on 2027-03-14 and fall back on 2027-11-07", () => {
+describe("2027 US DST transitions, dayProgress (JE-007), and midnight", () => {
+  it("handles DST transitions, 60m sessions, spring HK energy, and local-midnight split", async () => {
     expect([spring, fall].map((t) => localDateOf(iso(t.at), NY))).toEqual(["2027-03-14", "2027-11-07"]);
-    expect(spring).toMatchObject({ before: -300, after: -240 });
-    expect(fall).toMatchObject({ before: -240, after: -300 });
-  });
-
-  it("a session across spring forward (01:30 EST → 03:30 EDT) is 60 minutes, filed on 2027-03-14", async () => {
-    const start = iso(spring.at - 30 * 60_000);
-    const end = iso(spring.at + 30 * 60_000);
-    expect(workoutMinutes({ start, end })).toBe(60);
-    const client = workoutsClient(workoutRow({ id: "w-spring", start_time: start, end_time: end, tz: NY }));
-    expect((await listWorkouts(client, USER_ID, "2027-03-14", "2027-03-14")).map((w) => w.id)).toEqual(["w-spring"]);
-    expect(await listWorkouts(client, USER_ID, "2027-03-13", "2027-03-13")).toEqual([]);
-  });
-
-  it("a session across fall back (01:30 EDT → 01:30 EST) is 60 minutes, filed on 2027-11-07", async () => {
-    const start = iso(fall.at - 30 * 60_000);
-    const end = iso(fall.at + 30 * 60_000);
-    expect(workoutMinutes({ start, end })).toBe(60);
-    const client = workoutsClient(workoutRow({ id: "w-fall", start_time: start, end_time: end, tz: NY }));
-    expect((await listWorkouts(client, USER_ID, "2027-11-07", "2027-11-07")).map((w) => w.id)).toEqual(["w-fall"]);
-  });
-
-  it("HealthKit energy samples either side of the spring gap land on 2027-03-14, once each", () => {
-    const { samples } = normalizeHealthKit({ samples: [
-      { type: "active_energy", value: 40, unit: "kcal", start_time: iso(spring.at - 30 * 60_000),
-        end_time: iso(spring.at), vendor_sample_id: "FIXTURE-AE-DST-1", device_label: "Watch" },
-      { type: "active_energy", value: 45, unit: "kcal", start_time: iso(spring.at),
-        end_time: iso(spring.at + 30 * 60_000), vendor_sample_id: "FIXTURE-AE-DST-2", device_label: "Watch" },
-    ] }, NY);
-    const day = rollUpDay(samples, NY);
-    expect(day).toMatchObject({ local_date: "2027-03-14", active_kcal: 85 });
-  });
-});
-
-describe("dayProgress on a DST day (JE-007)", () => {
-  // 03:00 EDT on 2027-03-14 is 2 real hours into a 23-hour day; 01:30 EST (second pass) on
-  // 2027-11-07 is 2.5 real hours into a 25-hour day.
-  const springNow = new Date(spring.at);
-  const fallNow = new Date(fall.at + 30 * 60_000);
-
-  it("JE-007 dayProgress is elapsed real time over the day's real length on spring forward (2/23)", () => {
-    expect(dayProgress("2027-03-14", NY, springNow)).toBeCloseTo(120 / 1380, 6);
-  });
-
-  it("JE-007 dayProgress is elapsed real time over the day's real length on fall back (2.5/25)", () => {
-    expect(dayProgress("2027-11-07", NY, fallNow)).toBeCloseTo(150 / 1500, 6);
-  });
-
-  it("an ordinary day is unaffected, and past/future dates return 1 and 0", () => {
-    expect(dayProgress("2027-03-10", NY, new Date("2027-03-10T17:00:00.000Z"))).toBeCloseTo(720 / 1440, 6);
-    expect(dayProgress("2027-03-09", NY, new Date("2027-03-10T17:00:00.000Z"))).toBe(1);
-    expect(dayProgress("2027-03-11", NY, new Date("2027-03-10T17:00:00.000Z"))).toBe(0);
-  });
-});
-
-describe("a session across local midnight", () => {
-  // 23:30 EST on 2027-03-12 → 00:30 EST on 2027-03-13.
-  const start = "2027-03-13T04:30:00.000Z";
-  const end = "2027-03-13T05:30:00.000Z";
-
-  it("the workout is filed once, on the day it started", async () => {
-    const client = workoutsClient(workoutRow({ id: "w-midnight", start_time: start, end_time: end, tz: NY }));
-    expect((await listWorkouts(client, USER_ID, "2027-03-12", "2027-03-12")).map((w) => w.id)).toEqual(["w-midnight"]);
-    expect(await listWorkouts(client, USER_ID, "2027-03-13", "2027-03-13")).toEqual([]);
-  });
-
-  it("its HealthKit energy splits by sample: each half counts once, on its own day", () => {
-    const { samples } = normalizeHealthKit({ samples: [
-      { type: "active_energy", value: 160, unit: "kcal", start_time: start, end_time: "2027-03-13T05:00:00.000Z",
-        vendor_sample_id: "FIXTURE-AE-MID-1", device_label: "Watch" },
-      { type: "active_energy", value: 150, unit: "kcal", start_time: "2027-03-13T05:00:00.000Z", end_time: end,
-        vendor_sample_id: "FIXTURE-AE-MID-2", device_label: "Watch" },
-    ] }, NY);
-    const byDay = Object.groupBy(samples, (s) => localDateOf(s.start_time, s.tz));
-    expect(rollUpDay(byDay["2027-03-12"]!, NY).active_kcal).toBe(160);
-    expect(rollUpDay(byDay["2027-03-13"]!, NY).active_kcal).toBe(150);
-  });
-
-  it("Liquid adds nothing for the synced session on the day its energy is already counted", () => {
-    const out = computeLiquidDynamicNutrition(liquidInput({
-      date: "2027-03-12", asOf: "2027-03-13T05:30:00.000Z",
+    expect([spring, fall]).toMatchObject([{ before: -300, after: -240 }, { before: -240, after: -300 }]);
+    for (const [id, tr, day, prev] of [["w-spring", spring, "2027-03-14", "2027-03-13"], ["w-fall", fall, "2027-11-07"]] as const) {
+      const start = iso(tr.at - 30 * 60_000), end = iso(tr.at + 30 * 60_000);
+      expect([workoutMinutes({ start, end }), await listed(id, start, end, NY, day)]).toEqual([60, [id]]);
+      if (prev) expect(await listed(id, start, end, NY, prev)).toEqual([]);
+    }
+    expect(rollUpDay(normalizeHealthKit({ samples: [
+      ae(40, iso(spring.at - 30 * 60_000), iso(spring.at), "FIXTURE-AE-DST-1"),
+      ae(45, iso(spring.at), iso(spring.at + 30 * 60_000), "FIXTURE-AE-DST-2"),
+    ] }, NY).samples, NY)).toMatchObject({ local_date: "2027-03-14", active_kcal: 85 });
+    const start = "2027-03-13T04:30:00.000Z", mid = "2027-03-13T05:00:00.000Z", end = "2027-03-13T05:30:00.000Z";
+    expect([await listed("w-midnight", start, end, NY, "2027-03-12"), await listed("w-midnight", start, end, NY, "2027-03-13")])
+      .toEqual([["w-midnight"], []]);
+    const byDay = Object.groupBy(normalizeHealthKit({ samples: [
+      ae(160, start, mid, "FIXTURE-AE-MID-1"), ae(150, mid, end, "FIXTURE-AE-MID-2"),
+    ] }, NY).samples, (s) => localDateOf(s.start_time, s.tz));
+    expect([rollUpDay(byDay["2027-03-12"]!, NY).active_kcal, rollUpDay(byDay["2027-03-13"]!, NY).active_kcal]).toEqual([160, 150]);
+    expect(computeLiquidDynamicNutrition(liquidInput({ date: "2027-03-12", asOf: end,
       todayWorkouts: [{ modality: "strength", start, end, activeKcal: 310, rpe: null, source: "apple_healthkit" }],
-      todayActiveEnergy: { kcal: 160, coverage: "intervals", windows: [{ start, end: "2027-03-13T05:00:00.000Z" }] },
-    }));
-    expect(out.exercise.addedKcal).toBe(0);
+      todayActiveEnergy: { kcal: 160, coverage: "intervals", windows: [{ start, end: mid }] } })).exercise.addedKcal).toBe(0);
   });
+
+  it.each([
+    ["2027-03-14", new Date(spring.at), 120 / 1380], ["2027-11-07", new Date(fall.at + 30 * 60_000), 150 / 1500],
+    ["2027-03-10", new Date("2027-03-10T17:00:00.000Z"), 720 / 1440],
+    ["2027-03-09", new Date("2027-03-10T17:00:00.000Z"), 1], ["2027-03-11", new Date("2027-03-10T17:00:00.000Z"), 0],
+  ])("JE-007 dayProgress(%s) = %f", (date, now, exp) => expect(dayProgress(date, NY, now)).toBeCloseTo(exp, 6));
 });
 
-describe("travel and a delayed import (JE-005, needs owner ruling)", () => {
-  // Recorded at 00:30 EST on 2027-03-11 in New York; the phone next syncs after landing in LA.
-  // The raw body goes through applyIngest, the real server entry; its RPC arguments are recorded.
-  const recorded = { vendor_workout_id: "FIXTURE-WK-TRAVEL", modality: "endurance" as const,
+describe("travel/delayed import (JE-005) & MCP zones (JE-006, JE-012)", () => {
+  const rec = { vendor_workout_id: "FIXTURE-WK-TRAVEL", modality: "endurance" as const,
     start_time: "2027-03-11T05:30:00.000Z", end_time: "2027-03-11T06:15:00.000Z", active_kcal: 280 };
-  const delayedBody = { ...HEALTHKIT_V2_STRENGTH_SESSION, tz: LA, sent_at: "2027-03-11T23:00:00.000Z",
-    samples: [{ type: "active_energy", value: 280, unit: "kcal", start_time: recorded.start_time,
-      end_time: recorded.end_time, vendor_sample_id: "FIXTURE-AE-TRAVEL", device_label: "Watch" }],
-    workouts: [recorded] };
-
-  type IngestRow = { start_time: string; end_time: string; tz: string; vendor_updated_at?: string };
-  async function ingestDelayed(): Promise<{ workout: IngestRow; sample: IngestRow }> {
-    const { client, calls } = fakeClient((table) => table === "rpc:health_ingest_record_v2"
+  const body = { ...HEALTHKIT_V2_STRENGTH_SESSION, tz: LA, sent_at: "2027-03-11T23:00:00.000Z",
+    samples: [ae(280, rec.start_time, rec.end_time, "FIXTURE-AE-TRAVEL")], workouts: [rec] };
+  type Row = { start_time: string; end_time: string; tz: string; vendor_updated_at?: string };
+  async function ingest() {
+    const { client, calls } = fakeClient((t) => t === "rpc:health_ingest_record_v2"
       ? { data: [{ event_id: "e1", is_new: true, accepted: 1, updated: 0, skipped: 0,
-          workouts_written: 1, workouts_skipped: 0, deleted: 0 }], error: null }
-      : { data: null, error: null });
-    const result = await applyIngest(client, { id: "src-hk", userId: USER_ID, kind: "apple_healthkit" },
-      delayedBody, new Date(delayedBody.sent_at));
-    expect(result.status).toBe("applied");
-    const call = calls.find((c) => c.table === "rpc:health_ingest_record_v2");
-    const params = call?.args[0] as { p_workouts: IngestRow[]; p_samples: IngestRow[] };
-    return { workout: params.p_workouts[0], sample: params.p_samples[0] };
+        workouts_written: 1, workouts_skipped: 0, deleted: 0 }], error: null } : { data: null, error: null });
+    expect((await applyIngest(client, { id: "src-hk", userId: USER_ID, kind: "apple_healthkit" },
+      body, new Date(body.sent_at))).status).toBe("applied");
+    const p = calls.find((c) => c.table === "rpc:health_ingest_record_v2")?.args[0] as { p_workouts: Row[]; p_samples: Row[] };
+    return { w: p.p_workouts[0], s: p.p_samples[0] };
   }
 
-  it("pins today's value: applyIngest stamps the workout and its sample with the payload's sync-time zone", async () => {
-    const { workout, sample } = await ingestDelayed();
-    expect([workout.tz, sample.tz]).toEqual([LA, LA]);
-  });
-
-  it("pins today's value: with no vendor timestamp, both records take sent_at, so every re-send reads as newer", async () => {
-    const { workout, sample } = await ingestDelayed();
-    expect([workout.vendor_updated_at, sample.vendor_updated_at]).toEqual([delayedBody.sent_at, delayedBody.sent_at]);
-  });
-
-  it("pins today's value: the delayed workout is filed under 2027-03-10, the day before it happened", async () => {
-    const { workout: w } = await ingestDelayed();
-    const client = workoutsClient(workoutRow({ id: "w-travel", start_time: w.start_time, end_time: w.end_time, tz: w.tz }));
-    expect((await listWorkouts(client, USER_ID, "2027-03-10", "2027-03-10")).map((x) => x.id)).toEqual(["w-travel"]);
+  it("JE-005 pins sync-time zone/sent_at/2027-03-10 filing and static upsert rules", async () => {
+    const { w, s } = await ingest();
+    expect([w.tz, s.tz, w.vendor_updated_at, s.vendor_updated_at]).toEqual([LA, LA, body.sent_at, body.sent_at]);
+    expect(await listed("w-travel", w.start_time, w.end_time, w.tz, "2027-03-10")).toEqual(["w-travel"]);
+    expect(migrationText("20270113090100_health_ingest_v2.sql")).toMatch(/do update\s+set[^;]*\btz = excluded\.tz/);
+    expect(normalizeWorkouts([{ ...rec }], LA, "2027-03-12T00:00:00.000Z")[0].vendor_updated_at).toBe("2027-03-12T00:00:00.000Z");
+    const set = /on conflict \(user_id, source_id, dedupe_key\) do update\s+set([\s\S]*?)where/i
+      .exec(migrationText("20261230091000_health_ingest_record.sql"))?.[1] ?? "";
+    expect([/value = excluded\.value/, /start_time = excluded\.start_time/, /\btz = excluded\.tz/].every((re) => re.test(set))).toBe(true);
   });
 
   it.fails("JE-005 a workout imported after travel stays on the local day it was recorded (2027-03-11)", async () => {
-    const { workout: w } = await ingestDelayed();
-    const client = workoutsClient(workoutRow({ id: "w-travel", start_time: w.start_time, end_time: w.end_time, tz: w.tz }));
-    expect((await listWorkouts(client, USER_ID, "2027-03-11", "2027-03-11")).map((x) => x.id)).toEqual(["w-travel"]);
+    const { w } = await ingest();
+    expect(await listed("w-travel", w.start_time, w.end_time, w.tz, "2027-03-11")).toEqual(["w-travel"]);
   });
 
   it.fails("JE-005 energy imported after travel stays on the local day it was recorded (2027-03-11)", async () => {
-    const { sample: s } = await ingestDelayed();
+    const { s } = await ingest();
     expect(localDateOf(s.start_time, s.tz)).toBe("2027-03-11");
   });
 
-  it("static (not executed against Postgres): a newer re-send overwrites the stored zone of a workout and of a sample", () => {
-    const workoutUpsert = migrationText("20270113090100_health_ingest_v2.sql");
-    expect(workoutUpsert).toMatch(/do update\s+set[^;]*\btz = excluded\.tz/);
-    // normalizeWorkouts falls back to sent_at, so every re-send reads as newer and passes the gate.
-    expect(normalizeWorkouts([{ ...recorded }], LA, "2027-03-12T00:00:00.000Z")[0].vendor_updated_at)
-      .toBe("2027-03-12T00:00:00.000Z");
-    // The live health_ingest_apply is the 20261230091000 redefinition (A095), not 20261013090200.
-    const sampleUpsert = migrationText("20261230091000_health_ingest_record.sql");
-    const set = /on conflict \(user_id, source_id, dedupe_key\) do update\s+set([\s\S]*?)where/i.exec(sampleUpsert)?.[1] ?? "";
-    expect(set).toMatch(/value = excluded\.value/);
-    expect(set).toMatch(/start_time = excluded\.start_time/);
-    expect(set).toMatch(/\btz = excluded\.tz/);
-  });
-});
-
-describe("the MCP log_workout zone (JE-006)", () => {
-  // 20:00 EST on 2027-03-10 for an account whose stored zone is New York; the agent omits tz.
-  const args = {
-    requestId: "workout-1",
-    modality: "strength",
-    start: "2027-03-11T01:00:00.000Z",
-    end: "2027-03-11T01:45:00.000Z",
-  };
-
-  function accountClient() {
-    return fakeClient((table, mine) => {
-      if (table === "user_settings") return { data: { time_zone: NY }, error: null };
-      const insert = mine.find((c) => c.op === "insert")?.args[0] as Record<string, string> | undefined;
-      return { data: insert ? workoutRow({ id: "w-mcp", start_time: insert.start_time,
-        end_time: insert.end_time, tz: insert.tz }) : null, error: null };
-    });
-  }
-
-  it("JE-006 a log_workout with no tz takes the account's stored zone, not UTC", async () => {
-    const db = accountClient();
-    await callMcpTool(db.client, "log_workout", args);
-    const insert = db.calls.find((c) => c.op === "insert")!.args[0] as { tz: string; start_time: string };
-    expect(insert.tz).toBe(NY);
-    expect(localDateOf(insert.start_time, insert.tz)).toBe("2027-03-10");
-  });
-
-  it("JE-006 a failed zone read saves nothing and reports an error instead of filing under UTC", async () => {
-    const db = fakeClient((table) => table === "user_settings"
-      ? { data: null, error: { message: "timeout" } } : { data: null, error: null });
-    const out = await callMcpTool(db.client, "log_workout", args);
-    expect(out.isError).toBe(true);
-    expect(db.calls.some((c) => c.op === "insert")).toBe(false);
-  });
-
-  it("JE-006 falls back to UTC with a warning only when the account has no stored zone", async () => {
+  it("JE-006 & JE-012 apply account zone, fail closed on read error, and warn on UTC fallback", async () => {
+    const wArgs = { requestId: "workout-1", modality: "strength",
+      start: "2027-03-11T01:00:00.000Z", end: "2027-03-11T01:45:00.000Z" };
+    const sArgs = { requestId: "sleep-1", start: "2027-03-11T04:00:00.000Z", end: "2027-03-11T12:00:00.000Z" };
+    const dbFor = (settings: { data: unknown; error: unknown }, row: (ins?: Record<string, string>) => unknown) =>
+      fakeClient((t, mine) => t === "user_settings" ? settings
+        : { data: row(mine.find((c) => c.op === "insert")?.args[0] as Record<string, string> | undefined), error: null });
+    const wRow = (ins?: Record<string, string>) =>
+      ins ? workoutRow({ id: "w-mcp", start_time: ins.start_time, end_time: ins.end_time, tz: ins.tz }) : null;
+    const ny = dbFor({ data: { time_zone: NY }, error: null }, wRow);
+    await callMcpTool(ny.client, "log_workout", wArgs);
+    const ins = ny.calls.find((c) => c.op === "insert")!.args[0] as { tz: string; start_time: string };
+    expect([ins.tz, localDateOf(ins.start_time, ins.tz)]).toEqual([NY, "2027-03-10"]);
+    const fail = dbFor({ data: null, error: { message: "timeout" } }, () => null);
+    expect([(await callMcpTool(fail.client, "log_workout", wArgs)).isError, fail.calls.some((c) => c.op === "insert")])
+      .toEqual([true, false]);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const db = fakeClient((table, mine) => {
-        if (table === "user_settings") return { data: { time_zone: null }, error: null };
-        const insert = mine.find((c) => c.op === "insert")?.args[0] as Record<string, string> | undefined;
-        return { data: insert ? workoutRow({ id: "w-mcp", start_time: insert.start_time,
-          end_time: insert.end_time, tz: insert.tz }) : null, error: null };
-      });
-      await callMcpTool(db.client, "log_workout", args);
-      expect((db.calls.find((c) => c.op === "insert")!.args[0] as { tz: string }).tz).toBe("UTC");
+      const none = dbFor({ data: { time_zone: null }, error: null }, wRow);
+      await callMcpTool(none.client, "log_workout", wArgs);
+      expect((none.calls.find((c) => c.op === "insert")!.args[0] as { tz: string }).tz).toBe("UTC");
       expect(warn).toHaveBeenCalledWith(expect.stringMatching(/mcp log_workout.*UTC/));
-    } finally {
-      warn.mockRestore();
-    }
+    } finally { warn.mockRestore(); }
+    const log = async (settings: { data: unknown; error: unknown }, extra = {}) => {
+      const db = dbFor(settings, () => ({ id: "s-1", start_time: sArgs.start, end_time: sArgs.end }));
+      const out = await callMcpTool(db.client, "log_sleep", { ...sArgs, ...extra });
+      return { failed: out.isError === true,
+        savedOn: (db.calls.find((c) => c.op === "insert")?.args[0] as { local_date: string } | undefined)?.local_date };
+    };
+    const acct = { data: { time_zone: NY }, error: null };
+    expect([await log(acct), await log(acct, { tz: "Asia/Tokyo" }), await log({ data: null, error: { message: "timeout" } })])
+      .toEqual([{ failed: false, savedOn: "2027-03-10" }, { failed: false, savedOn: "2027-03-11" },
+        { failed: true, savedOn: undefined }]);
   });
 });
 
-describe("the MCP log_sleep zone (JE-012)", () => {
-  // 23:00 EST on 2027-03-10 to 07:00 EST; the agent omits tz. In UTC the night starts on 2027-03-11.
-  const args = { requestId: "sleep-1", start: "2027-03-11T04:00:00.000Z", end: "2027-03-11T12:00:00.000Z" };
-  const log = async (settings: { data: unknown; error: unknown }, extra = {}) => {
-    const db = fakeClient((table) => table === "user_settings" ? settings
-      : { data: { id: "s-1", start_time: args.start, end_time: args.end }, error: null });
-    const out = await callMcpTool(db.client, "log_sleep", { ...args, ...extra });
-    const insert = db.calls.find((c) => c.op === "insert")?.args[0] as { local_date: string } | undefined;
-    return { failed: out.isError === true, savedOn: insert?.local_date };
-  };
-
-  it("JE-012 a log_sleep with no tz is filed on the account's own day; a named zone still wins", async () => {
-    const account = { data: { time_zone: NY }, error: null };
-    expect(await log(account)).toEqual({ failed: false, savedOn: "2027-03-10" });
-    expect(await log(account, { tz: "Asia/Tokyo" })).toEqual({ failed: false, savedOn: "2027-03-11" });
+describe("GAP-01/02/03 & concurrent session edits", () => {
+  it("GAP-01 resumes across devices, blocks concurrent start (409), and validates one-tap end", async () => {
+    const { db, client, at, start, op } = shared();
+    const phone = start("lift", "ios");
+    await createSession(client, USER_ID, phone, [op(10, { type: "pause" })], at(10));
+    expect((await listSessions(client, USER_ID)).active)
+      .toMatchObject({ id: phone.id, origin: "ios", tz: NY, status: "paused", endedAt: null });
+    await applySessionOps(client, USER_ID, phone.id, [op(40, { type: "resume" }), op(60, { type: "finish" })], at(60));
+    expect([db.sessions(USER_ID).length, db.workouts(USER_ID).length]).toEqual([1, 1]);
+    expect(summarizeWorkouts(await listWorkouts(client, USER_ID, "2027-03-10", "2027-03-10")))
+      .toMatchObject({ sessions: 1, minutes: 30 });
+    const c = shared();
+    await createSession(c.client, USER_ID, c.start("lift", "ios"), [], c.at(0));
+    const e = await httpError(createSession(c.client, USER_ID, c.start("lift", "web", 1), [], c.at(1)));
+    expect([e.status, e.code, c.db.sessions(USER_ID).length]).toEqual([409, "active_session", 1]);
+    const base = { modality: "strength", start: "2027-03-10T18:00:00.000Z", tz: NY };
+    expect([workoutCreateSchema.safeParse(base).success,
+      workoutCreateSchema.safeParse({ ...base, end: base.start }).success,
+      workoutCreateSchema.safeParse({ ...base, end: "2027-03-10T19:00:00.000Z" }).success]).toEqual([false, false, true]);
   });
 
-  it("JE-012 a failed zone read saves no night and reports an error", async () => {
-    expect(await log({ data: null, error: { message: "timeout" } })).toEqual({ failed: true, savedOn: undefined });
+  it("GAP-02/03 stores lift details & manual runs, and keeps recording APIs out of MealCompanion", async () => {
+    const { client, at, start, op } = shared();
+    const s = start("lift", "web"), setId = randomUUID(), suggestion = { load: 62.5, unit: "kg", reps: 8 };
+    await createSession(client, USER_ID, s, [
+      op(1, { type: "set_add", setId, exercise: "Squat", fields: { suggestion } }),
+      op(3, { type: "set_complete", setId, baseRev: 1, actual: { load: 60, unit: "kg", reps: 5, rpe: 8 }, restSeconds: 120 }),
+    ], at(3));
+    const stored = await getSession(client, USER_ID, s.id);
+    expect(stored.sets[0]).toMatchObject({ done: true, load: 60, unit: "kg", reps: 5, rpe: 8, suggestion });
+    expect(stored.rest).toMatchObject({ endsAt: at(5).toISOString() });
+    for (const [m, details] of [[0, { distanceM: 5000 }], [60, undefined]] as const) {
+      await createSession(client, USER_ID, start("run", "web", m),
+        [op(m + 28, { type: "finish", baseRev: 1, details })], at(m + 28));
+    }
+    expect((await listWorkouts(client, USER_ID, "2027-03-10", "2027-03-10")).map((w) =>
+      [w.modality, w.distanceM, w.activeKcal, w.source])).toEqual([["endurance", null, null, "manual"],
+      ["endurance", 5000, null, "manual"]]);
+    const swift = readdirSync(path.join(ROOT, "apple/MealCompanion"), { recursive: true, encoding: "utf8" })
+      .filter((f) => f.endsWith(".swift")).map((f) => path.join(ROOT, "apple/MealCompanion", f))
+      .filter((f) => /HKWorkoutSession|HKLiveWorkoutBuilder|HKWorkoutRouteBuilder|CLLocationManager|BGTaskScheduler/
+        .test(readFileSync(f, "utf8")));
+    expect(swift).toEqual([]);
+    expect(readFileSync(path.join(ROOT, "apple/MealCompanion/Apps/iOS/Info.plist"), "utf8"))
+      .not.toMatch(/UIBackgroundModes|NSLocation/);
+  });
+
+  it.each([
+    ["stale rev", { id: "w-1", rev: 2 }, { rev: 1, rpe: 7 }, [409, "stale"]],
+    ["same-rev race loser", { id: "w-1", rev: 1 }, { rev: 1, rpe: 8 }, [409, "stale"]],
+    ["vendor-owned HK field", { id: "w-hk", source_id: "src-hk", active_kcal: 350,
+      health_sources: { kind: "apple_healthkit" } }, { rev: 1, activeKcal: 500 }, [422, "vendor_owned"]],
+  ])("rejects concurrent edit: %s", async (_, rowOver, patch, expected) => {
+    const stored = workoutRow({ start_time: "2027-03-10T18:00:00.000Z", end_time: "2027-03-10T19:00:00.000Z", ...rowOver });
+    const client = fakeClient((_t, mine) =>
+      mine.some((c) => c.op === "update") ? { data: null, error: null } : { data: stored, error: null }).client;
+    const e = await httpError(updateWorkout(client, USER_ID, stored.id, patch));
+    expect([e.status, e.code]).toEqual(expected);
   });
 });

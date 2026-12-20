@@ -1,20 +1,7 @@
-/**
- * One IndexedDB readwrite transaction over a favorites entity, the outbox and the meta store, for
- * the writes that must land together or not at all: a favorite's mirror row and its op (a tombstone
- * written before its delete op is a delete the server never hears of), and the per-account indexes
- * a saved meal keeps beside them. Reads made through the context see this transaction's own state,
- * so a read-modify-write here cannot interleave with another tab's.
- *
- * The callback may await ONLY the context's requests (IndexedDB keeps the transaction alive across
- * them). A throw aborts the whole transaction. The handle is checked before every write.
- */
 import { assertCurrent, type AccountHandle } from "@/lib/device/account";
-import {
-  META_STORE, OUTBOX_SEQ_KEY, OUTBOX_STORE, openAccountDb, outboxRow,
-} from "@/lib/sync/idb";
+import { META_STORE, OUTBOX_SEQ_KEY, OUTBOX_STORE, openAccountDb, outboxRow } from "@/lib/sync/idb";
 import { announceQueued } from "@/lib/sync/outbox";
 import type { Entity, SyncOp } from "@/lib/sync/types";
-
 export type FavoritesTx = {
   get(key: string): Promise<Record<string, unknown> | undefined>;
   getAll(): Promise<Record<string, unknown>[]>;
@@ -22,10 +9,8 @@ export type FavoritesTx = {
   getMeta<T>(key: string): Promise<T | undefined>;
   putMeta(key: string, value: unknown): Promise<void>;
   deleteMeta(key: string): Promise<void>;
-  /** Queue an op in this transaction; its op must name this transaction's entity. */
   enqueue(op: SyncOp): Promise<void>;
 };
-
 export async function favoritesTx<T>(
   h: AccountHandle, entity: Entity, fn: (tx: FavoritesTx) => Promise<T>, now: number = Date.now(),
 ): Promise<T> {

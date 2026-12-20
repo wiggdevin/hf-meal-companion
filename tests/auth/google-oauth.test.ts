@@ -1,448 +1,143 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { resetRateLimits, setRateLimitStore } from "@/lib/server/ratelimit";
 import { callbackErrorText } from "@/app/auth/callback/errors";
 
-const auth = {
-  signInWithOAuth: vi.fn(),
-  setSession: vi.fn(),
-  exchangeCodeForSession: vi.fn(),
-};
-
+const auth = { signInWithOAuth: vi.fn(), setSession: vi.fn(), exchangeCodeForSession: vi.fn() };
 vi.mock("@/lib/supabase/server", async (load) => {
   const real = await load<typeof import("@/lib/supabase/server")>();
-  return {
-    ...real,
-    createRequestClient: vi.fn((req: Request) => ({
-      auth: {
-        signInWithOAuth: async (args: unknown) => {
-          const result = await auth.signInWithOAuth(args);
-          if (!result.error && result.data?.url) {
-            real.recordCookies(req, [
-              { name: "sb-test-auth-token-code-verifier", value: "verifier-cookie", options: { path: "/" } },
-            ]);
-          }
-          return result;
-        },
-        setSession: async (args: unknown) => {
-          const result = await auth.setSession(args);
-          if (!result.error) {
-            real.recordCookies(req, [
-              { name: "sb-test-auth-token", value: "session-cookie", options: { path: "/" } },
-            ]);
-          }
-          return result;
-        },
-        exchangeCodeForSession: (code: string) => auth.exchangeCodeForSession(code),
-      },
-    })),
-  };
+  const set = (req: Request, name: string, value: string) => real.recordCookies(req, [{ name, value, options: { path: "/" } }]);
+  return { ...real, createRequestClient: vi.fn((req: Request) => ({ auth: {
+    signInWithOAuth: async (a: unknown) => {
+      const r = await auth.signInWithOAuth(a);
+      if (!r.error && r.data?.url) set(req, "sb-test-auth-token-code-verifier", "verifier-cookie"); return r;
+    },
+    setSession: async (a: unknown) => {
+      const r = await auth.setSession(a); if (!r.error) set(req, "sb-test-auth-token", "session-cookie"); return r;
+    },
+    exchangeCodeForSession: (code: string) => auth.exchangeCodeForSession(code),
+  } })) };
 });
-
 const { createRequestClient } = await import("@/lib/supabase/server");
 const { SIGN_IN_LIMIT } = await import("@/lib/server/sign-in");
-const { GET: googleStartRoute } = await import("@/app/api/auth/google/route");
-const { POST: pkceExchangeRoute } = await import("@/app/api/auth/exchange/route");
-const { GET: authCallbackRoute } = await import("@/app/auth/callback/route");
-
-const VALID_CHALLENGE = "a".repeat(43);
-const VALID_VERIFIER = "b".repeat(43);
-const SUPABASE_URL = "https://project-ref.supabase.co";
-const SUPABASE_KEY = "sb_publishable_test_key";
-
-const originalSupabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const originalSupabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-
-function jsonPost(path: string, body: unknown, opts: { ip?: string; contentType?: string } = {}): Request {
-  const headers: Record<string, string> = { "content-type": opts.contentType ?? "application/json" };
-  if (opts.ip) headers["x-real-ip"] = opts.ip;
-  return new Request(`https://app.test${path}`, {
-    method: "POST",
-    headers,
-    body: typeof body === "string" ? body : JSON.stringify(body),
-  });
-}
-
-describe("Google OAuth start (GET /api/auth/google)", () => {
-  beforeEach(() => {
-    process.env.NEXT_PUBLIC_SUPABASE_URL = SUPABASE_URL;
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = SUPABASE_KEY;
-    setRateLimitStore(null);
-    resetRateLimits();
-    vi.mocked(createRequestClient).mockClear();
-    auth.signInWithOAuth.mockReset();
-    auth.setSession.mockReset();
-    auth.exchangeCodeForSession.mockReset();
-  });
-
-  afterEach(() => {
-    process.env.NEXT_PUBLIC_SUPABASE_URL = originalSupabaseUrl;
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = originalSupabaseKey;
-    vi.restoreAllMocks();
-  });
-
-  it("starts web Google OAuth, applies PKCE cookies, and sets no-store", async () => {
-    auth.signInWithOAuth.mockResolvedValue({
-      data: { url: `${SUPABASE_URL}/auth/v1/authorize?provider=google&state=abc` },
-      error: null,
-    });
-
-    const res = await googleStartRoute(
-      new Request("https://app.test/api/auth/google?next=%2Ftoday", { headers: { "x-real-ip": "198.51.100.1" } }),
-    );
-
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe(`${SUPABASE_URL}/auth/v1/authorize?provider=google&state=abc`);
-    expect(res.headers.get("set-cookie")).toContain("sb-test-auth-token-code-verifier=verifier-cookie");
-    expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(auth.signInWithOAuth).toHaveBeenCalledWith({
-      provider: "google",
-      options: {
-        redirectTo: "https://app.test/auth/callback?next=%2Ftoday",
-        skipBrowserRedirect: true,
-      },
-    });
-  });
-
-  it("sanitizes off-origin next paths in web Google OAuth", async () => {
-    auth.signInWithOAuth.mockResolvedValue({
-      data: { url: `${SUPABASE_URL}/auth/v1/authorize?provider=google` },
-      error: null,
-    });
-
-    await googleStartRoute(
-      new Request("https://app.test/api/auth/google?next=//evil.test/phish", { headers: { "x-real-ip": "198.51.100.2" } }),
-    );
-
-    expect(auth.signInWithOAuth).toHaveBeenCalledWith({
-      provider: "google",
-      options: {
-        redirectTo: "https://app.test/auth/callback?next=%2F",
-        skipBrowserRedirect: true,
-      },
-    });
-  });
-
-  it("redirects web callers to /sign-in?error=oauth_unavailable when Supabase returns an error or no URL", async () => {
-    auth.signInWithOAuth.mockResolvedValue({ data: { url: null }, error: { message: "provider disabled" } });
-
-    const res = await googleStartRoute(
-      new Request("https://app.test/api/auth/google", { headers: { "x-real-ip": "198.51.100.3" } }),
-    );
-
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("https://app.test/sign-in?error=oauth_unavailable");
-    expect(res.headers.get("cache-control")).toBe("no-store");
-  });
-
-  it("redirects native callers directly to Supabase authorize with S256 PKCE challenge and omits prompt", async () => {
-    const res = await googleStartRoute(
-      new Request(`https://app.test/api/auth/google?native=1&code_challenge=${VALID_CHALLENGE}`, {
-        headers: { "x-real-ip": "198.51.100.4" },
-      }),
-    );
-
-    expect(res.status).toBe(302);
-    expect(res.headers.get("cache-control")).toBe("no-store");
-    const target = new URL(res.headers.get("location")!);
-    expect(target.origin).toBe(SUPABASE_URL);
-    expect(target.pathname).toBe("/auth/v1/authorize");
-    expect(target.searchParams.get("provider")).toBe("google");
-    expect(target.searchParams.get("redirect_to")).toBe("https://app.test/auth/callback?native=1");
-    expect(target.searchParams.get("code_challenge")).toBe(VALID_CHALLENGE);
-    expect(target.searchParams.get("code_challenge_method")).toBe("s256");
-    expect(target.searchParams.has("prompt")).toBe(false);
-    expect(createRequestClient).not.toHaveBeenCalled();
-  });
-
-  it("rejects native requests with missing or invalid code_challenge", async () => {
-    for (const bad of ["", "too-short", `${"a".repeat(42)}!`]) {
-      const res = await googleStartRoute(
-        new Request(`https://app.test/api/auth/google?native=1&code_challenge=${encodeURIComponent(bad)}`, {
-          headers: { "x-real-ip": "198.51.100.5" },
-        }),
-      );
-      expect(res.status).toBe(302);
-      expect(res.headers.get("location")).toBe("mealcompanion://auth/callback?error=invalid_request");
-      expect(res.headers.get("cache-control")).toBe("no-store");
+const [{ GET: googleStart }, { POST: pkceExchange }, { GET: authCallback }] = [
+  await import("@/app/api/auth/google/route"), await import("@/app/api/auth/exchange/route"), await import("@/app/auth/callback/route")];
+const [CHALLENGE, VERIFIER] = ["a".repeat(43), "b".repeat(43)];
+const [SB_URL, SB_KEY] = ["https://project-ref.supabase.co", "sb_publishable_test_key"];
+const [origUrl, origKey] = [process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY];
+const [NATIVE_START, NATIVE_CB, AUTH_URL, CODE] = [`/api/auth/google?native=1&code_challenge=${CHALLENGE}`,
+  "mealcompanion://auth/callback", `${SB_URL}/auth/v1/authorize`, { code: "abc", codeVerifier: VERIFIER }];
+const getReq = (path: string, ip?: string) => new Request(`https://app.test${path}`, ip ? { headers: { "x-real-ip": ip } } : undefined);
+const [start, cb] = [(p: string, ip: string) => googleStart(getReq(p, ip)), (p: string, ip?: string) => authCallback(getReq(p, ip))];
+const ex = (body: unknown, ip: string, ct = "application/json") => pkceExchange(new Request("https://app.test/api/auth/exchange", {
+  method: "POST", headers: { "content-type": ct, "x-real-ip": ip }, body: typeof body === "string" ? body : JSON.stringify(body) }));
+const tokRes = (body: unknown, status = 200) =>
+  new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const expectRedir = (res: Response, loc: string, noStore = true) => {
+  expect([res.status, res.headers.get("location")]).toEqual([302, loc]);
+  if (noStore) expect(res.headers.get("cache-control")).toBe("no-store");
+};
+const mockOAuthOk = (url = `${AUTH_URL}?provider=google`) => auth.signInWithOAuth.mockResolvedValue({ data: { url }, error: null });
+beforeEach(() => {
+  Object.assign(process.env, { NEXT_PUBLIC_SUPABASE_URL: SB_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: SB_KEY });
+  setRateLimitStore(null); resetRateLimits(); vi.mocked(createRequestClient).mockClear(); Object.values(auth).forEach((f) => f.mockReset());
+});
+afterEach(() => {
+  process.env.NEXT_PUBLIC_SUPABASE_URL = origUrl; process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = origKey; vi.restoreAllMocks();
+});
+it.each([["/api/auth/google?next=%2Ftoday", "198.51.100.1", "next=%2Ftoday", true],
+  ["/api/auth/google?next=//evil.test/phish", "198.51.100.2", "next=%2F", false]])(
+  "GET /api/auth/google web start %s sanitizes next and sets PKCE cookie", async (path, ip, query, checkCookie) => {
+    const [url, res] = [`${AUTH_URL}?provider=google&state=abc`,
+      (mockOAuthOk(`${AUTH_URL}?provider=google&state=abc`), await start(path, ip))];
+    if (checkCookie) {
+      expectRedir(res, url); expect(res.headers.get("set-cookie")).toContain("sb-test-auth-token-code-verifier=verifier-cookie");
     }
+    expect(auth.signInWithOAuth).toHaveBeenCalledWith({
+      provider: "google", options: { redirectTo: `https://app.test/auth/callback?${query}`, skipBrowserRedirect: true } });
   });
-
-  it("redirects native requests to service_unavailable when NEXT_PUBLIC_SUPABASE_URL is missing", async () => {
-    delete process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const res = await googleStartRoute(
-      new Request(`https://app.test/api/auth/google?native=1&code_challenge=${VALID_CHALLENGE}`, {
-        headers: { "x-real-ip": "198.51.100.6" },
-      }),
-    );
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("mealcompanion://auth/callback?error=service_unavailable");
-    expect(res.headers.get("cache-control")).toBe("no-store");
-  });
-
-  it("enforces the oauth rate limit (2x SIGN_IN_LIMIT) for both web and native", async () => {
-    auth.signInWithOAuth.mockResolvedValue({
-      data: { url: `${SUPABASE_URL}/auth/v1/authorize?provider=google` },
-      error: null,
-    });
-
-    for (let i = 0; i < SIGN_IN_LIMIT * 2; i += 1) {
-      const res = await googleStartRoute(
-        new Request("https://app.test/api/auth/google", { headers: { "x-real-ip": "198.51.100.7" } }),
-      );
-      expect(res.status).toBe(302);
-      expect(res.headers.get("location")).toContain("/auth/v1/authorize");
-    }
-
-    const webLimited = await googleStartRoute(
-      new Request("https://app.test/api/auth/google", { headers: { "x-real-ip": "198.51.100.7" } }),
-    );
-    expect(webLimited.status).toBe(302);
-    expect(webLimited.headers.get("location")).toBe("https://app.test/sign-in?error=rate_limited");
-    expect(webLimited.headers.get("cache-control")).toBe("no-store");
-
-    const nativeLimited = await googleStartRoute(
-      new Request(`https://app.test/api/auth/google?native=1&code_challenge=${VALID_CHALLENGE}`, {
-        headers: { "x-real-ip": "198.51.100.7" },
-      }),
-    );
-    expect(nativeLimited.status).toBe(302);
-    expect(nativeLimited.headers.get("location")).toBe("mealcompanion://auth/callback?error=rate_limited");
-    expect(nativeLimited.headers.get("cache-control")).toBe("no-store");
-    expect(auth.signInWithOAuth).toHaveBeenCalledTimes(SIGN_IN_LIMIT * 2);
-  });
-
-  it("fails closed to service_unavailable if the limiter store throws", async () => {
+it("GET /api/auth/google native start redirects directly to authorize with S256 PKCE and no prompt", async () => {
+  const res = await start(NATIVE_START, "198.51.100.4"); const target = new URL(res.headers.get("location")!);
+  expect([res.status, res.headers.get("cache-control"), target.origin + target.pathname, Object.fromEntries(target.searchParams),
+    target.searchParams.has("prompt"), vi.mocked(createRequestClient).mock.calls.length]).toEqual([302, "no-store", AUTH_URL,
+    { provider: "google", redirect_to: "https://app.test/auth/callback?native=1", code_challenge: CHALLENGE,
+      code_challenge_method: "s256" }, false, 0]);
+});
+it.each<[string, string, string, () => void]>([
+  ["/api/auth/google", "198.51.100.3", "https://app.test/sign-in?error=oauth_unavailable",
+    () => auth.signInWithOAuth.mockResolvedValue({ data: { url: null }, error: { message: "provider disabled" } })],
+  ["/api/auth/google?native=1&code_challenge=", "198.51.100.5", `${NATIVE_CB}?error=invalid_request`, () => {}],
+  ["/api/auth/google?native=1&code_challenge=too-short", "198.51.100.5", `${NATIVE_CB}?error=invalid_request`, () => {}],
+  [`/api/auth/google?native=1&code_challenge=${encodeURIComponent(`${"a".repeat(42)}!`)}`, "198.51.100.5",
+    `${NATIVE_CB}?error=invalid_request`, () => {}],
+  [NATIVE_START, "198.51.100.6", `${NATIVE_CB}?error=service_unavailable`, () => { delete process.env.NEXT_PUBLIC_SUPABASE_URL; }],
+  [NATIVE_START, "198.51.100.8", `${NATIVE_CB}?error=service_unavailable`, () => {
     setRateLimitStore({ hit: async () => { throw new Error("limiter down"); } });
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-
-    const res = await googleStartRoute(
-      new Request(`https://app.test/api/auth/google?native=1&code_challenge=${VALID_CHALLENGE}`, {
-        headers: { "x-real-ip": "198.51.100.8" },
-      }),
-    );
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("mealcompanion://auth/callback?error=service_unavailable");
-    expect(res.headers.get("cache-control")).toBe("no-store");
-  });
+  }],
+])("GET /api/auth/google maps failure on %s to %s", async (p, ip, loc, arrange) => { arrange(); expectRedir(await start(p, ip), loc); });
+it("GET /api/auth/google enforces 2x SIGN_IN_LIMIT for web and native", async () => {
+  mockOAuthOk();
+  for (let i = 0; i < SIGN_IN_LIMIT * 2; i += 1) {
+    const r = await start("/api/auth/google", "198.51.100.7");
+    expect([r.status, r.headers.get("location")?.includes("/auth/v1/authorize")]).toEqual([302, true]);
+  }
+  expectRedir(await start("/api/auth/google", "198.51.100.7"), "https://app.test/sign-in?error=rate_limited");
+  expectRedir(await start(NATIVE_START, "198.51.100.7"), `${NATIVE_CB}?error=rate_limited`);
+  expect(auth.signInWithOAuth).toHaveBeenCalledTimes(SIGN_IN_LIMIT * 2);
 });
-
-describe("Native PKCE exchange (POST /api/auth/exchange)", () => {
-  beforeEach(() => {
-    process.env.NEXT_PUBLIC_SUPABASE_URL = SUPABASE_URL;
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = SUPABASE_KEY;
-    setRateLimitStore(null);
-    resetRateLimits();
-    vi.mocked(createRequestClient).mockClear();
-    auth.setSession.mockReset();
-  });
-
-  afterEach(() => {
-    process.env.NEXT_PUBLIC_SUPABASE_URL = originalSupabaseUrl;
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = originalSupabaseKey;
-    vi.restoreAllMocks();
-  });
-
-  it("exchanges the PKCE code, calls setSession, sets cookies, and returns ok + userId", async () => {
+it.each([["user-from-session", "user-from-session", "203.0.113.1"], [null, "user-from-token", "203.0.113.2"]])(
+  "POST /api/auth/exchange sets session and resolves userId (%s -> %s)", async (sessionUser, expectedId, ip) => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({
-        access_token: "at-123",
-        refresh_token: "rt-456",
-        user: { id: "user-from-token" },
-      }), { status: 200, headers: { "content-type": "application/json" } }),
-    );
-    auth.setSession.mockResolvedValue({ data: { user: { id: "user-from-session" } }, error: null });
-
-    const res = await pkceExchangeRoute(
-      jsonPost("/api/auth/exchange", { code: "auth-code-1", codeVerifier: VALID_VERIFIER }, { ip: "203.0.113.1" }),
-    );
-
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, userId: "user-from-session" });
-    expect(res.headers.get("set-cookie")).toContain("sb-test-auth-token=session-cookie");
-    expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [calledUrl, calledInit] = fetchMock.mock.calls[0];
-    expect(String(calledUrl)).toBe(`${SUPABASE_URL}/auth/v1/token?grant_type=pkce`);
-    expect(calledInit?.method).toBe("POST");
-    expect(calledInit?.headers).toEqual({ "content-type": "application/json", apikey: SUPABASE_KEY });
-    expect(JSON.parse(String(calledInit?.body))).toEqual({
-      auth_code: "auth-code-1",
-      code_verifier: VALID_VERIFIER,
-    });
+      tokRes({ access_token: "at-123", refresh_token: "rt-456", user: { id: "user-from-token" } }));
+    auth.setSession.mockResolvedValue({ data: { user: sessionUser ? { id: sessionUser } : null }, error: null });
+    const res = await ex({ code: "auth-code-1", codeVerifier: VERIFIER }, ip);
+    expect([res.status, await res.json(), res.headers.get("set-cookie")?.includes("sb-test-auth-token=session-cookie"),
+      res.headers.get("cache-control")]).toEqual([200, { ok: true, userId: expectedId }, true, "no-store"]);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect([String(url), init?.method, init?.headers, JSON.parse(String(init?.body))]).toEqual([
+      `${SB_URL}/auth/v1/token?grant_type=pkce`, "POST", { "content-type": "application/json", apikey: SB_KEY },
+      { auth_code: "auth-code-1", code_verifier: VERIFIER }]);
     expect(auth.setSession).toHaveBeenCalledWith({ access_token: "at-123", refresh_token: "rt-456" });
   });
-
-  it("falls back to token payload user.id when setSession returns no user object", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({
-        access_token: "at-123",
-        refresh_token: "rt-456",
-        user: { id: "user-from-token" },
-      }), { status: 200, headers: { "content-type": "application/json" } }),
-    );
-    auth.setSession.mockResolvedValue({ data: { user: null }, error: null });
-
-    const res = await pkceExchangeRoute(
-      jsonPost("/api/auth/exchange", { code: "auth-code-1", codeVerifier: VALID_VERIFIER }, { ip: "203.0.113.2" }),
-    );
-
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, userId: "user-from-token" });
-  });
-
-  it("rejects non-JSON requests with 415", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch");
-    const res = await pkceExchangeRoute(
-      jsonPost("/api/auth/exchange", { code: "abc", codeVerifier: VALID_VERIFIER }, {
-        ip: "203.0.113.3",
-        contentType: "text/plain",
-      }),
-    );
-    expect(res.status).toBe(415);
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("rejects invalid body shapes or unexpected keys with 400", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch");
-    for (const body of [
-      { code: "", codeVerifier: VALID_VERIFIER },
-      { code: "abc", codeVerifier: "short" },
-      { code: "abc", codeVerifier: VALID_VERIFIER, extra: true },
-    ]) {
-      const res = await pkceExchangeRoute(jsonPost("/api/auth/exchange", body, { ip: "203.0.113.4" }));
-      expect(res.status).toBe(400);
-      expect((await res.json()).error).toBe("bad_request");
-    }
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("maps token endpoint 5xx and network failures to 502 auth_unavailable", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new TypeError("network down"));
-
-    const netRes = await pkceExchangeRoute(
-      jsonPost("/api/auth/exchange", { code: "abc", codeVerifier: VALID_VERIFIER }, { ip: "203.0.113.5" }),
-    );
-    expect(netRes.status).toBe(502);
-    expect((await netRes.json()).error).toBe("auth_unavailable");
-
-    fetchMock.mockResolvedValueOnce(new Response("upstream error", { status: 503 }));
-    const fiveXxRes = await pkceExchangeRoute(
-      jsonPost("/api/auth/exchange", { code: "abc", codeVerifier: VALID_VERIFIER }, { ip: "203.0.113.5" }),
-    );
-    expect(fiveXxRes.status).toBe(502);
-    expect((await fiveXxRes.json()).error).toBe("auth_unavailable");
-  });
-
-  it("maps token endpoint 429 to 429 auth_rate_limited and 4xx / missing tokens to 400 exchange_failed", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch");
-
-    fetchMock.mockResolvedValueOnce(new Response("slow down", { status: 429 }));
-    const limitedRes = await pkceExchangeRoute(
-      jsonPost("/api/auth/exchange", { code: "abc", codeVerifier: VALID_VERIFIER }, { ip: "203.0.113.6" }),
-    );
-    expect(limitedRes.status).toBe(429);
-    expect((await limitedRes.json()).error).toBe("auth_rate_limited");
-
-    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 }));
-    const badCodeRes = await pkceExchangeRoute(
-      jsonPost("/api/auth/exchange", { code: "abc", codeVerifier: VALID_VERIFIER }, { ip: "203.0.113.6" }),
-    );
-    expect(badCodeRes.status).toBe(400);
-    expect((await badCodeRes.json()).error).toBe("exchange_failed");
-
-    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ access_token: "only-one" }), { status: 200 }));
-    const incompleteRes = await pkceExchangeRoute(
-      jsonPost("/api/auth/exchange", { code: "abc", codeVerifier: VALID_VERIFIER }, { ip: "203.0.113.6" }),
-    );
-    expect(incompleteRes.status).toBe(400);
-    expect((await incompleteRes.json()).error).toBe("exchange_failed");
-  });
-
-  it("enforces IP rate limiting on /api/auth/exchange", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-      new Response(JSON.stringify({ access_token: "at", refresh_token: "rt", user: { id: "u1" } }), { status: 200 }),
-    );
-    auth.setSession.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
-
-    for (let i = 0; i < SIGN_IN_LIMIT; i += 1) {
-      const res = await pkceExchangeRoute(
-        jsonPost("/api/auth/exchange", { code: "abc", codeVerifier: VALID_VERIFIER }, { ip: "203.0.113.7" }),
-      );
-      expect(res.status).toBe(200);
-    }
-
-    const blocked = await pkceExchangeRoute(
-      jsonPost("/api/auth/exchange", { code: "abc", codeVerifier: VALID_VERIFIER }, { ip: "203.0.113.7" }),
-    );
-    expect(blocked.status).toBe(429);
-    expect((await blocked.json()).error).toBe("rate_limited");
-    expect(fetchMock).toHaveBeenCalledTimes(SIGN_IN_LIMIT);
-  });
+it("POST /api/auth/exchange rejects non-JSON (415) and invalid bodies (400) before fetch", async () => {
+  const fetchMock = vi.spyOn(globalThis, "fetch"); expect((await ex(CODE, "203.0.113.3", "text/plain")).status).toBe(415);
+  for (const body of [{ ...CODE, code: "" }, { ...CODE, codeVerifier: "short" }, { ...CODE, extra: true }]) {
+    const res = await ex(body, "203.0.113.4"); expect([res.status, (await res.json()).error]).toEqual([400, "bad_request"]);
+  }
+  expect(fetchMock).not.toHaveBeenCalled();
 });
-
-describe("Auth callback OAuth & native handoff (GET /auth/callback)", () => {
-  beforeEach(() => {
-    setRateLimitStore(null);
-    resetRateLimits();
-    vi.mocked(createRequestClient).mockClear();
-    auth.exchangeCodeForSession.mockReset();
-  });
-
-  it("redirects native callback with code directly to mealcompanion:// without calling exchangeCodeForSession", async () => {
-    const res = await authCallbackRoute(
-      new Request("https://app.test/auth/callback?native=1&code=pkce-code-123"),
-    );
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("mealcompanion://auth/callback?code=pkce-code-123");
-    expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(auth.exchangeCodeForSession).not.toHaveBeenCalled();
-    expect(createRequestClient).not.toHaveBeenCalled();
-  });
-
-  it("maps native callback errors and missing code to mealcompanion://auth/callback?error=...", async () => {
-    const denied = await authCallbackRoute(new Request("https://app.test/auth/callback?native=1&error=access_denied"));
-    expect(denied.status).toBe(302);
-    expect(denied.headers.get("location")).toBe("mealcompanion://auth/callback?error=oauth_denied");
-    expect(denied.headers.get("cache-control")).toBe("no-store");
-
-    const otherErr = await authCallbackRoute(new Request("https://app.test/auth/callback?native=1&error=server_error"));
-    expect(otherErr.status).toBe(302);
-    expect(otherErr.headers.get("location")).toBe("mealcompanion://auth/callback?error=oauth_unavailable");
-
-    const noCode = await authCallbackRoute(new Request("https://app.test/auth/callback?native=1"));
-    expect(noCode.status).toBe(302);
-    expect(noCode.headers.get("location")).toBe("mealcompanion://auth/callback?error=missing_code");
-  });
-
-  it("redirects native callback to mealcompanion://auth/callback?error=rate_limited once limited", async () => {
-    for (let i = 0; i < 20; i += 1) {
-      await authCallbackRoute(
-        new Request("https://app.test/auth/callback?native=1&code=c", { headers: { "x-real-ip": "192.0.2.50" } }),
-      );
-    }
-    const limited = await authCallbackRoute(
-      new Request("https://app.test/auth/callback?native=1&code=c", { headers: { "x-real-ip": "192.0.2.50" } }),
-    );
-    expect(limited.status).toBe(302);
-    expect(limited.headers.get("location")).toBe("mealcompanion://auth/callback?error=rate_limited");
-    expect(limited.headers.get("cache-control")).toBe("no-store");
-  });
-
-  it("maps web OAuth provider errors to /sign-in?error=oauth_denied or oauth_unavailable", async () => {
-    const denied = await authCallbackRoute(new Request("https://app.test/auth/callback?error=access_denied"));
-    expect(denied.status).toBe(302);
-    expect(denied.headers.get("location")).toBe("https://app.test/sign-in?error=oauth_denied");
-
-    const unavailable = await authCallbackRoute(new Request("https://app.test/auth/callback?error=temporarily_unavailable"));
-    expect(unavailable.status).toBe(302);
-    expect(unavailable.headers.get("location")).toBe("https://app.test/sign-in?error=oauth_unavailable");
-  });
-
-  it("exposes copy for oauth_unavailable and oauth_denied in CALLBACK_ERRORS", () => {
-    expect(callbackErrorText("oauth_unavailable")).toBe(
-      "Google sign-in is not available right now. Use email or password instead.",
-    );
-    expect(callbackErrorText("oauth_denied")).toBe("Google sign-in was cancelled.");
-  });
+it.each<[string, () => Response | Promise<never>, number, string, string]>([
+  ["network", () => Promise.reject(new TypeError("network down")), 502, "auth_unavailable", "203.0.113.5"],
+  ["5xx", () => new Response("upstream error", { status: 503 }), 502, "auth_unavailable", "203.0.113.5"],
+  ["429", () => new Response("slow down", { status: 429 }), 429, "auth_rate_limited", "203.0.113.6"],
+  ["400", () => tokRes({ error: "invalid_grant" }, 400), 400, "exchange_failed", "203.0.113.6"],
+  ["missing tokens", () => tokRes({ access_token: "only-one" }), 400, "exchange_failed", "203.0.113.6"],
+])("POST /api/auth/exchange maps token endpoint %s to %d %s", async (_l, reply, status, error, ip) => {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(globalThis, "fetch").mockImplementationOnce(() => Promise.resolve(reply()));
+  const res = await ex(CODE, ip); expect([res.status, (await res.json()).error]).toEqual([status, error]);
+});
+it("POST /api/auth/exchange enforces IP rate limiting", async () => {
+  const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+    tokRes({ access_token: "at", refresh_token: "rt", user: { id: "u1" } }));
+  auth.setSession.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
+  for (let i = 0; i < SIGN_IN_LIMIT; i += 1) expect((await ex(CODE, "203.0.113.7")).status).toBe(200);
+  const blocked = await ex(CODE, "203.0.113.7");
+  expect([blocked.status, (await blocked.json()).error, fetchMock.mock.calls.length]).toEqual([429, "rate_limited", SIGN_IN_LIMIT]);
+});
+it("GET /auth/callback handles native handoff, error mapping, rate limiting, and CALLBACK_ERRORS copy", async () => {
+  expectRedir(await cb("/auth/callback?native=1&code=pkce-code-123"), `${NATIVE_CB}?code=pkce-code-123`);
+  expect([auth.exchangeCodeForSession, createRequestClient].every((fn) => !vi.mocked(fn).mock.calls.length)).toBe(true);
+  for (const [path, loc, noStore] of [["/auth/callback?native=1&error=access_denied", `${NATIVE_CB}?error=oauth_denied`, true],
+    ["/auth/callback?native=1&error=server_error", `${NATIVE_CB}?error=oauth_unavailable`, false],
+    ["/auth/callback?native=1", `${NATIVE_CB}?error=missing_code`, false],
+    ["/auth/callback?error=access_denied", "https://app.test/sign-in?error=oauth_denied", false],
+    ["/auth/callback?error=temporarily_unavailable", "https://app.test/sign-in?error=oauth_unavailable", false]] as const) {
+    expectRedir(await cb(path), loc, noStore);
+  }
+  for (let i = 0; i < 20; i += 1) await cb("/auth/callback?native=1&code=c", "192.0.2.50");
+  expectRedir(await cb("/auth/callback?native=1&code=c", "192.0.2.50"), `${NATIVE_CB}?error=rate_limited`);
+  const [ok, denied] = [callbackErrorText("oauth_unavailable"), callbackErrorText("oauth_denied")];
+  expect([ok, denied])
+    .toEqual(["Google sign-in is not available right now. Use email or password instead.", "Google sign-in was cancelled."]);
 });

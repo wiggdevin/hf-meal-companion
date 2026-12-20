@@ -1,480 +1,325 @@
 // @vitest-environment jsdom
-
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import TabBar from "@/components/TabBar";
-import { clearCoachDockText, useCoachDockSubmit } from "@/components/coach/use-dock-submit";
+import TabBar, { isTypingField, tabBarLayout } from "@/components/TabBar";
+import { BUBBLE, COMPACT_SPLIT, SPLIT } from "@/components/dock/dock-motion";
+import { TABS, tabSlots } from "@/components/dock/TabCapsule";
+import { clearCoachDockText, COACH_DOCK_SUBMIT_EVENT, useCoachDockSubmit } from "@/components/coach/use-dock-submit";
 import { useDockIntents, type DockIntent } from "@/components/coach/attachments/dock-handoff";
 import { useBroadcastDockComposerState, type DockComposerState } from "@/components/coach/use-dock-composer-state";
 import { COMPOSER_OFFLINE_COPY } from "@/lib/coach/chat-state";
+import { PERMISSION_COPY } from "@/lib/coach/dictation";
 import type { SpeechHandlers } from "@/lib/coach/speech-api";
 import { announceSettingsChanged } from "@/lib/settings-events";
 import { loadStore, saveStore } from "@/lib/store";
 
-/** Stands in for CoachShell broadcasting its own composer state (the hook's real production
- *  path) rather than crafting the window event by hand — a render this file's own `cleanup()`
- *  (RTL's, run in `afterEach`) tears down, resetting the broadcast exactly as unmounting
- *  CoachShell does. */
-function Broadcaster({ state }: { state: DockComposerState }) {
-  useBroadcastDockComposerState(state);
-  return null;
-}
-function broadcastDockState(state: DockComposerState) {
-  return render(<Broadcaster state={state} />);
-}
-
-const speech = vi.hoisted(() => ({ handlers: [] as SpeechHandlers[] }));
+const defaultCaps = () => ({ coach: true, scan: true, captureMethods: ["photo"] as string[] });
+const state = vi.hoisted(() => ({
+  path: "/coach", push: vi.fn(), replace: vi.fn(), handlers: [] as SpeechHandlers[],
+  caps: { coach: true, scan: true, captureMethods: ["photo"] as string[] }, weightUnit: null as "lb" | "kg" | null,
+}));
 vi.mock("@/lib/coach/speech-api", () => ({
   micAvailable: () => true,
-  startListening: (handlers: SpeechHandlers) => {
-    speech.handlers.push(handlers);
-    return { stop: vi.fn(), abort: vi.fn() };
-  },
+  startListening: (h: SpeechHandlers) => { state.handlers.push(h); return { stop: vi.fn(), abort: vi.fn() }; },
 }));
-
-const nav = vi.hoisted(() => ({ path: "/coach", push: vi.fn(), replace: vi.fn() }));
 vi.mock("next/navigation", () => ({
-  usePathname: () => nav.path,
-  useRouter: () => ({ push: nav.push, replace: nav.replace }),
+  usePathname: () => state.path, useRouter: () => ({ push: state.push, replace: state.replace }),
 }));
-
-// The chat overlay's own conversation reaches the network; here it is only the surface that
-// opens (U22, 2026-10-04: the dock's ask opens the chat over the page instead of routing).
 vi.mock("@/components/dock/ChatOverlay", () => ({
   default: ({ scope }: { scope: unknown }) =>
     <div role="dialog" aria-label="Chat with JADOS" data-scope={JSON.stringify(scope)} />,
 }));
+vi.mock("@/components/CapabilitiesProvider", () => ({ useCapabilities: () => state.caps }));
+vi.mock("@/lib/store", async (orig) => {
+  const actual = await orig<typeof import("@/lib/store")>();
+  return { ...actual, loadStore: () => {
+    const s = actual.loadStore();
+    return state.weightUnit ? { ...s, settings: { ...s.settings, weightUnit: state.weightUnit } } : s;
+  } };
+});
 
-/** A stand-in for a mounted chat: it takes the dock's event and says so, as useCoachDockSubmit
- *  and useDockIntents do, so nothing is parked for a later test. */
+const has = (name: string | RegExp) => Boolean(btn(name));
+const dlg = () => screen.getByRole("dialog", { name: "Chat with JADOS" });
+const qDlg = () => screen.queryByRole("dialog", { name: "Chat with JADOS" });
+const expanded = () => btn("Attach").getAttribute("aria-expanded");
+const pickPhoto = (container: HTMLElement, name: string) => {
+  const file = new File(["x"], name, { type: "image/jpeg" });
+  fireEvent.change(container.querySelector<HTMLInputElement>('input[type="file"][capture]')!, { target: { files: [file] } });
+  return file;
+};
+const Broadcaster = ({ s }: { s: DockComposerState }) => (useBroadcastDockComposerState(s), null);
+const broadcast = (s: DockComposerState) => render(<Broadcaster s={s} />);
+const field = () => screen.getByRole("searchbox", { name: "Ask JADOS" }) as HTMLTextAreaElement;
+const form = () => field().closest("form")!;
+const btn = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
+const qBtn = (name: string | RegExp) => screen.queryByRole("button", { name });
+const click = (name: string | RegExp) => fireEvent.click(btn(name));
+const typeAsk = (value: string) => fireEvent.change(field(), { target: { value } });
+const openTray = () => (click("Attach"), within(screen.getByRole("group", { name: "Add to your question" })));
+const openWeigh = () => { click("Attach"); click("Weigh in"); };
+const trayLabels = (t: ReturnType<typeof within>) => t.getAllByRole("button").map((b: HTMLElement) => b.getAttribute("aria-label"));
+const weightBox = () => screen.getByRole("textbox", { name: /Weight in/ }) as HTMLInputElement;
+const qWeight = () => screen.queryByRole("textbox", { name: /Weight in/ });
+const mount = (path = "/coach") => { state.path = path; return render(<TabBar />); };
+const mountOpen = (path = "/") => { const u = mount(path); click("Ask JADOS"); return u; };
+const frame = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
+const UNAVAIL = "JADOS is unavailable right now. Try again in a minute.";
+
 function listen<T>(type: string, take: (detail: T) => void): () => void {
-  const receive = (event: Event) => {
-    const detail = (event as CustomEvent<T & { received?: boolean }>).detail;
-    detail.received = true;
-    take(detail);
-  };
+  const receive = (e: Event) => { const d = (e as CustomEvent<T & { received?: boolean }>).detail; d.received = true; take(d); };
   window.addEventListener(type, receive);
   return () => window.removeEventListener(type, receive);
 }
-
-// Camera and Upload follow the server's photo capture flag; the barcode capability is read by the
-// chat's own receiver (U18: no Scan tile).
-vi.mock("@/components/CapabilitiesProvider", () => ({
-  useCapabilities: () => ({ coach: true, scan: true, captureMethods: ["photo"] }),
-}));
+const sent: string[] = [];
+const onSubmit = (e: Event) => { sent.push((e as CustomEvent<{ text: string }>).detail.text); };
 
 afterEach(() => {
-  // cleanup() unmounts every Broadcaster this file rendered too, which resets the dock-composer-
-  // state broadcast exactly as unmounting CoachShell does — nothing leaks into the next test.
-  cleanup();
-  clearCoachDockText();
-  speech.handlers.length = 0;
-  nav.path = "/coach";
-  nav.push.mockReset();
+  cleanup(); clearCoachDockText(); sent.length = 0; window.removeEventListener(COACH_DOCK_SUBMIT_EVENT, onSubmit);
+  delete document.body.dataset.typing; state.handlers.length = 0; state.path = "/coach"; state.caps = defaultCaps();
+  state.weightUnit = null; state.push.mockReset(); state.replace.mockReset(); vi.unstubAllGlobals(); vi.restoreAllMocks();
 });
-
-const field = () => screen.getByRole("searchbox", { name: "Ask JADOS" }) as HTMLTextAreaElement;
-const form = () => field().closest("form")!;
 
 describe("the JADOS bubble on /coach", () => {
-  it("says nothing about thinking while the transcript above shows the turn, and carries no spark logo", () => {
-    broadcastDockState({ disabled: true, scanDisabled: false, offline: false, thinking: true });
-    render(<TabBar />);
-    // The transcript's own line and the header mark say it; the field keeps its placeholder (Kimi K5).
-    expect(document.querySelector("[data-dock-thinking]")).toBeNull();
-    expect(screen.queryByText(/is thinking/)).toBeNull();
-    expect(field().placeholder).toBe("Ask JADOS");
-    // No spark before the words (owner, 2026-10-04): the field's only glyphs are its controls'.
-    const glyphs = form().querySelectorAll("svg");
-    for (const svg of Array.from(glyphs)) expect(svg.closest("button")).not.toBeNull();
+  it("hides thinking copy and spark logo, starts stretched with capsule folded", () => {
+    broadcast({ disabled: true, scanDisabled: false, offline: false, thinking: true }); mount();
+    expect([document.querySelector("[data-dock-thinking]"), screen.queryByText(/is thinking/), field().placeholder,
+      form().hasAttribute("inert"), has("Attach"), has("Show all tabs")]).toEqual([null, null, "Ask JADOS", false, true, true]);
+    for (const svg of Array.from(form().querySelectorAll("svg"))) expect(svg.closest("button")).not.toBeNull();
   });
 
-  it("starts stretched into the composer with the capsule folded beside it", () => {
-    render(<TabBar />);
-    expect(form().hasAttribute("inert")).toBe(false);
-    expect(screen.getByRole("button", { name: "Attach" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Show all tabs" })).toBeTruthy();
+  it("keeps Record+Send at draft end, collapses when caret moves, clears after blur, and clears on Escape", async () => {
+    mount(); expect([has("Record message"), qBtn("Send message")]).toEqual([true, null]);
+    typeAsk("Is rice okay tonight?");
+    expect([has("Record message"), has("Send message"), qBtn("Clear text")]).toEqual([true, true, null]);
+    click("Send message"); expect(field().value).toBe("");
+    typeAsk("Add oats"); field().setSelectionRange(0, 0); fireEvent.select(field());
+    expect([qBtn("Record message"), has("Send")]).toEqual([null, true]);
+    await waitFor(() => expect(qBtn("Send message")).toBeNull());
+    fireEvent.blur(field()); click("Clear text");
+    expect([field().value, has("Record message")]).toEqual(["", true]);
+    await waitFor(() => expect(qBtn("Clear text")).toBeNull());
+    typeAsk("liquid glass"); fireEvent.keyDown(field(), { key: "Escape" }); expect(field().value).toBe("");
   });
 
-  it("keeps Record beside a distinct Send while the caret sits at the draft's end", () => {
-    // Grok audit 2026-10-02, finding 1: readyToSend used to be `hasText && !listening`, so the
-    // dock's one control became Send the instant the box held anything — a dictated transcript
-    // could never be appended to. Restored from the old composer (components/coach/Composer.tsx):
-    // typing leaves the caret at the end, so Record stays put and a reachable Send sits beside it.
-    render(<TabBar />);
-    expect(screen.getByRole("button", { name: "Record message" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Send message" })).toBeNull();
-
-    fireEvent.change(field(), { target: { value: "Is rice okay tonight?" } });
-    expect(screen.getByRole("button", { name: "Record message" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Send message" })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-    expect(field().value).toBe("");
-  });
-
-  it("collapses to one Send control once the caret leaves the draft's end", async () => {
-    render(<TabBar />);
-    fireEvent.change(field(), { target: { value: "Add oats" } });
-    const box = field();
-    box.setSelectionRange(0, 0);
-    fireEvent.select(box);
-
-    expect(screen.queryByRole("button", { name: "Record message" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
-    // The distinct Send button exits on its own spring (AnimatePresence); it leaves the document
-    // once that settles.
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Send message" })).toBeNull());
-  });
-
-  it("lets Record come back after a dictated transcript lands, so more speech can be appended", () => {
-    render(<TabBar />);
-    fireEvent.click(screen.getByRole("button", { name: "Record message" }));
+  it("dictates into field, locks read-only, shows permission notice, and restores Record on refocus", () => {
+    mount(); expect(field().readOnly).toBe(false); click("Record message"); expect(field().readOnly).toBe(true);
     const listening = document.querySelector('[data-dock-assistant] [data-expression="listen"]');
-    expect(listening).toBeTruthy();
-    expect(listening?.closest("button")).toBeNull();
-    expect(screen.getByRole("button", { name: "Attach" })).toBeTruthy();
-    act(() => speech.handlers[0].onSegment({ text: "add avocado", final: true }));
-    fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
-    act(() => speech.handlers[0].onEnd());
-
-    // Landing a transcript (not an active edit) leaves the single control as Send.
+    expect([Boolean(listening), listening?.closest("button"), has("Attach")]).toEqual([true, null, true]);
+    act(() => state.handlers[0].onSegment({ text: "add avocado", final: true }));
     expect(field().value).toBe("add avocado");
-    expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Record message" })).toBeNull();
-
-    // Tapping back into the field to keep speaking must bring Record back, with Send beside it.
-    fireEvent.focus(field());
-    expect(screen.getByRole("button", { name: "Record message" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Send message" })).toBeTruthy();
+    click("Stop recording"); act(() => state.handlers[0].onEnd());
+    expect([field().readOnly, has("Send"), qBtn("Record message")]).toEqual([false, true, null]);
+    fireEvent.focus(field()); expect([has("Record message"), has("Send message")]).toEqual([true, true]);
+    click("Record message"); act(() => state.handlers.at(-1)!.onError("not-allowed"));
+    expect(screen.getByRole("status").textContent).toBe(PERMISSION_COPY);
   });
 
-  it("clears the text from its own control", async () => {
-    render(<TabBar />);
-    fireEvent.change(field(), { target: { value: "never mind" } });
-    // While typing at the end Send shows and Clear steps aside (UI audit 2026-10-18: four round
-    // controls left the text ~18 px at 320); once the field is left, Clear is back.
-    expect(screen.queryByRole("button", { name: "Clear text" })).toBeNull();
-    fireEvent.blur(field());
-    fireEvent.click(screen.getByRole("button", { name: "Clear text" }));
-    expect(field().value).toBe("");
-    expect(screen.getByRole("button", { name: "Record message" })).toBeTruthy();
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Clear text" })).toBeNull());
+  it("opens attach tray, hands camera photo to coach, routes Chat/draft, and handles weigh-in unit events", () => {
+    let intent: unknown = null; let received = "";
+    const stopA = listen<DockIntent>("coach:dock-attach", (d) => { intent = { kind: d.kind, file: d.file }; });
+    const stopS = listen<{ text: string }>("coach:dock-submit", (d) => { received = d.text; });
+    const { container } = mount(); const tray = openTray();
+    expect([btn("Hide attach options").getAttribute("aria-expanded"), trayLabels(tray)])
+      .toEqual(["true", ["Take a photo", "Upload a photo", "Weigh in", "Open chat"]]);
+    click("Take a photo"); const photo = pickPhoto(container, "label.jpg");
+    expect([intent, expanded()]).toEqual([{ kind: "photo", file: photo }, "false"]);
+    openTray(); click("Open chat"); expect([expanded(), document.activeElement]).toEqual(["false", field()]);
+    typeAsk("Swap bread for a tortilla"); openTray(); click("Open chat");
+    expect([received, field().value]).toEqual(["Swap bread for a tortilla", ""]);
+    received = ""; typeAsk("Swap bread for a tortilla"); fireEvent.submit(form());
+    expect([received, field().value]).toEqual(["Swap bread for a tortilla", ""]);
+    received = ""; openWeigh();
+    expect([weightBox().getAttribute("aria-label"), qBtn(/Send weigh-in/), received]).toEqual(["Weight in lb", null, ""]);
+    const s = loadStore(); saveStore({ ...s, settings: { ...s.settings, weightUnit: "kg" } }, { silent: true });
+    act(() => announceSettingsChanged()); expect(weightBox().getAttribute("aria-label")).toBe("Weight in kg");
+    saveStore({ ...s, settings: { ...s.settings, weightUnit: "lb" } }, { silent: true });
+    expect(state.push).not.toHaveBeenCalled(); stopA(); stopS();
   });
 
-  it("grows the attach tray from + and hands a camera photo to the coach page", () => {
-    let intent: unknown = null;
-    const stop = listen<DockIntent>("coach:dock-attach", (detail) => { intent = { kind: detail.kind, file: detail.file }; });
-    const { container } = render(<TabBar />);
-    fireEvent.click(screen.getByRole("button", { name: "Attach" }));
-    expect(screen.getByRole("button", { name: "Hide attach options" }).getAttribute("aria-expanded")).toBe("true");
-    const tiles = screen.getByRole("group", { name: "Add to your question" });
-    expect(within(tiles).getAllByRole("button").map((b) => b.getAttribute("aria-label")))
-      .toEqual(["Take a photo", "Upload a photo", "Weigh in", "Open chat"]);
-    fireEvent.click(screen.getByRole("button", { name: "Take a photo" }));
-    const photo = new File(["x"], "label.jpg", { type: "image/jpeg" });
-    fireEvent.change(container.querySelector<HTMLInputElement>('input[type="file"][capture]')!, { target: { files: [photo] } });
-    expect(intent).toEqual({ kind: "photo", file: photo });
-    expect(nav.push).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Attach" }).getAttribute("aria-expanded")).toBe("false");
-    stop();
-  });
-
-  it("closes the tray and returns focus to the composer when Chat is tapped already on /coach", () => {
-    render(<TabBar />);
-    fireEvent.click(screen.getByRole("button", { name: "Attach" }));
-    fireEvent.click(screen.getByRole("button", { name: "Open chat" }));
-    expect(nav.push).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Attach" }).getAttribute("aria-expanded")).toBe("false");
-    expect(document.activeElement).toBe(field());
-  });
-
-  it("hands a typed draft to the coach turn pipeline when Chat is tapped on /coach", () => {
-    let received = "";
-    const stop = listen<{ text: string }>("coach:dock-submit", (detail) => { received = detail.text; });
-    render(<TabBar />);
-
-    fireEvent.change(field(), { target: { value: "Swap bread for a tortilla" } });
-    fireEvent.click(screen.getByRole("button", { name: "Attach" }));
-    fireEvent.click(screen.getByRole("button", { name: "Open chat" }));
-
-    expect(received).toBe("Swap bread for a tortilla");
-    expect(field().value).toBe("");
-    expect(nav.push).not.toHaveBeenCalled();
-    stop();
-  });
-
-  // U19 (2026-10-04): a weigh-in is logged directly (WeighInField.test.tsx); only its follow-ups ask.
-  it("sends a weigh-in follow-up through the same turn pipeline as typed text", async () => {
-    let received = "";
-    const stop = listen<{ text: string }>("coach:dock-submit", (detail) => { received = detail.text; });
-    render(<TabBar />);
-    fireEvent.click(screen.getByRole("button", { name: "Attach" }));
-    fireEvent.click(screen.getByRole("button", { name: "Weigh in" }));
-    expect(screen.getByRole("textbox", { name: "Weight in lb" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Send weigh-in/ })).toBeNull();
-    stop();
-    expect(received).toBe("");
-  });
-
-  // W060: a unit switched from chat reaches a weigh-in field that is already open.
-  it("re-reads the weight unit when the coach changes it while the weigh-in field is open", () => {
-    render(<TabBar />);
-    fireEvent.click(screen.getByRole("button", { name: "Attach" }));
-    fireEvent.click(screen.getByRole("button", { name: "Weigh in" }));
-    expect(screen.getByRole("textbox", { name: "Weight in lb" })).toBeTruthy();
-    const store = loadStore();
-    saveStore({ ...store, settings: { ...store.settings, weightUnit: "kg" } }, { silent: true });
-    act(() => { announceSettingsChanged(); });
-    expect(screen.getByRole("textbox", { name: "Weight in kg" })).toBeTruthy();
-    saveStore({ ...store, settings: { ...store.settings, weightUnit: "lb" } }, { silent: true });
-  });
-
-  it("carries the turn's own pending/success glow onto the field's one control", () => {
-    // The page composer had a separate Send button to show this; the dock's CoachMic is the only
-    // control, so it has to carry the glow (and the aria-label announcement) itself.
-    render(<TabBar />);
-    fireEvent.change(field(), { target: { value: "Swap bread for a tortilla" } });
-    // Grok audit 2026-10-02, finding 1 restored the caret-sensitive toggle, so right after typing
-    // (caret at the end) CoachMic itself reads as Record; it is CoachMic's own feedback state,
-    // tracked by this stable attribute rather than its name, that carries the glow regardless.
-    const send = form().querySelector("[data-composer-main]") as HTMLButtonElement;
-
-    const broadcast = broadcastDockState({ disabled: false, scanDisabled: false, offline: false,
-      sendFeedbackState: "pending", sendFeedbackClassName: "feedback-control" });
-    expect(send.getAttribute("aria-label")).toBe("Sending message");
-    expect(send.className).toContain("feedback-control");
-    expect((send as HTMLButtonElement).disabled).toBe(true);
-
-    act(() => broadcast.rerender(<Broadcaster state={{ disabled: false, scanDisabled: false,
-      offline: false, sendFeedbackState: "success", sendFeedbackClassName: "feedback-control" }} />));
-    expect(screen.getByRole("button", { name: "Message sent" })).toBe(send);
-  });
-
-  it("keeps showing send feedback once the real send has already cleared the draft", () => {
-    // DeepSeek audit 2026-10-02, finding 1: CoachMic used to gate the glow on `mode === "send"`,
-    // which `use-composer-input`'s own `send()` flips to "record" the moment it clears the box —
-    // before CoachShell's async turn ever reaches "pending". Submitting for real (not just typing)
-    // is what exposes the gap a hand-set draft cannot.
-    render(<TabBar />);
-    fireEvent.change(field(), { target: { value: "Swap bread for a tortilla" } });
-    fireEvent.submit(form());
-    expect(field().value).toBe("");
+  it.each([false, true])("carries pending/success send feedback onto CoachMic (submitted=%s)", (submitted) => {
+    mount(); typeAsk("Swap bread for a tortilla");
+    if (submitted) { fireEvent.submit(form()); expect(field().value).toBe(""); }
     const control = form().querySelector("[data-composer-main]") as HTMLButtonElement;
-
-    const broadcast = broadcastDockState({ disabled: false, scanDisabled: false, offline: false,
+    const b = broadcast({ disabled: false, scanDisabled: false, offline: false,
       sendFeedbackState: "pending", sendFeedbackClassName: "feedback-control" });
-    expect(control.getAttribute("data-feedback-state")).toBe("pending");
-    expect(control.getAttribute("aria-label")).toBe("Sending message");
-    expect(control.disabled).toBe(true);
-
-    act(() => broadcast.rerender(<Broadcaster state={{ disabled: false, scanDisabled: false,
-      offline: false, sendFeedbackState: "success", sendFeedbackClassName: "feedback-control" }} />));
-    expect(control.getAttribute("aria-label")).toBe("Message sent");
+    expect([control.getAttribute("aria-label"), control.disabled]).toEqual(["Sending message", true]);
+    if (submitted) expect(control.getAttribute("data-feedback-state")).toBe("pending");
+    else expect(control.className).toContain("feedback-control");
+    act(() => b.rerender(<Broadcaster s={{ disabled: false, scanDisabled: false, offline: false,
+      sendFeedbackState: "success", sendFeedbackClassName: "feedback-control" }} />));
+    expect(btn("Message sent")).toBe(control);
   });
 
-  it("keeps the typed draft when the coach declines the dock submission", () => {
-    // DeepSeek audit 2026-10-02, finding 2: AssistantField's submitText always returned true, so
-    // the box cleared even when CoachShell's send() bailed early (restoring, typing, disabled, or
-    // the "ask about another conversation" intercept). useCoachDockSubmit's callback result now
-    // travels back onto the dock-submit event so the field only clears on a real acceptance.
-    render(<TabBar />);
-    function Coach() {
-      useCoachDockSubmit(() => false, true);
-      return null;
-    }
-    render(<Coach />);
-
-    fireEvent.change(field(), { target: { value: "What about my other conversation?" } });
-    fireEvent.submit(form());
-
-    expect(field().value).toBe("What about my other conversation?");
+  it.each([[false, "Other?", "Other?"], [true, "Salmon?", ""]])("accept=%s controls draft clear", (acc, typed, after) => {
+    mount(); render((() => { const C = () => (useCoachDockSubmit(() => acc, true), null); return <C />; })());
+    typeAsk(typed); fireEvent.submit(form()); expect(field().value).toBe(after);
   });
 
-  it("clears the typed draft once the coach accepts the dock submission", () => {
-    render(<TabBar />);
-    function Coach() {
-      useCoachDockSubmit(() => true, true);
-      return null;
-    }
-    render(<Coach />);
-
-    fireEvent.change(field(), { target: { value: "What goes with salmon?" } });
-    fireEvent.submit(form());
-
-    expect(field().value).toBe("");
-  });
-
-  it("disables the field, the tray, and shows the offline copy", () => {
-    render(<TabBar />);
-    const broadcast = broadcastDockState({ disabled: true, scanDisabled: false, offline: true });
-
-    expect(field().disabled).toBe(true);
-    expect(field().placeholder).toBe(COMPOSER_OFFLINE_COPY);
-    fireEvent.click(screen.getByRole("button", { name: "Attach" }));
-    expect((screen.getByRole("button", { name: "Take a photo" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Weigh in" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Open chat" }) as HTMLButtonElement).disabled).toBe(false);
-
-    act(() => broadcast.rerender(<Broadcaster
-      state={{ disabled: false, scanDisabled: false, offline: false }} />));
-    expect(field().disabled).toBe(false);
-    expect(field().placeholder).toBe("Ask JADOS");
-  });
-
-  it("brings the capsule back from the folded icon and shrinks the field to its bubble", () => {
-    render(<TabBar />);
-    fireEvent.click(screen.getByRole("button", { name: "Show all tabs" }));
-    expect(form().hasAttribute("inert")).toBe(true);
-    expect(screen.getByRole("button", { name: "Ask JADOS" })).toBeTruthy();
-    for (const label of ["Shop", "Train", "Community"]) {
-      expect(screen.getByRole("link", { name: label })).toBeTruthy();
-    }
-  });
-
-  it("submits the dock query to the coach turn pipeline", () => {
-    let received = "";
-    const stop = listen<{ text: string }>("coach:dock-submit", (detail) => { received = detail.text; });
-    render(<TabBar />);
-
-    fireEvent.change(field(), { target: { value: "Swap bread for a tortilla" } });
-    fireEvent.submit(form());
-
-    expect(received).toBe("Swap bread for a tortilla");
-    expect(field().value).toBe("");
-    expect(nav.push).not.toHaveBeenCalled();
-    stop();
-  });
-
-  it("clears the current query on Escape", () => {
-    render(<TabBar />);
-    fireEvent.change(field(), { target: { value: "liquid glass" } });
-    fireEvent.keyDown(field(), { key: "Escape" });
-    expect(field().value).toBe("");
-  });
-
-  it("puts voice dictation directly into the dock field for review", () => {
-    render(<TabBar />);
-    fireEvent.click(screen.getByRole("button", { name: "Record message" }));
-    act(() => speech.handlers[0].onSegment({ text: "add avocado", final: true }));
-    expect(field().value).toBe("add avocado");
+  it("disables field/tray offline, recovers online, and unfolds capsule on Show all tabs", () => {
+    mount(); const b = broadcast({ disabled: true, scanDisabled: false, offline: true });
+    expect([field().disabled, field().placeholder]).toEqual([true, COMPOSER_OFFLINE_COPY]);
+    openTray();
+    expect([btn("Take a photo").disabled, btn("Weigh in").disabled, btn("Open chat").disabled]).toEqual([true, true, false]);
+    act(() => b.rerender(<Broadcaster s={{ disabled: false, scanDisabled: false, offline: false }} />));
+    expect([field().disabled, field().placeholder]).toEqual([false, "Ask JADOS"]);
+    click("Show all tabs"); expect([form().hasAttribute("inert"), has("Ask JADOS")]).toEqual([true, true]);
+    for (const label of ["Shop", "Train", "Community"]) expect(screen.getByRole("link", { name: label })).toBeTruthy();
   });
 });
 
-describe("the JADOS bubble on every other screen", () => {
-  it("rests as a bubble and stretches into a focused field when tapped", () => {
-    nav.path = "/";
-    render(<TabBar />);
-    expect(form().hasAttribute("inert")).toBe(true);
-    expect(screen.getByRole("link", { name: "Train" })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "Ask JADOS" }));
-    expect(form().hasAttribute("inert")).toBe(false);
-    expect(document.activeElement).toBe(field());
-    expect(screen.getByRole("button", { name: "Show all tabs" })).toBeTruthy();
+describe("the JADOS bubble away from /coach and coach-off", () => {
+  it("rests as a bubble, expands/focuses on tap, ignores disabled broadcast, and handles Escape layers", () => {
+    mount("/"); expect([form().hasAttribute("inert"), Boolean(screen.getByRole("link", { name: "Train" }))]).toEqual([true, true]);
+    click("Ask JADOS");
+    expect([form().hasAttribute("inert"), document.activeElement, has("Show all tabs")]).toEqual([false, field(), true]);
+    fireEvent.keyDown(field(), { key: "Escape" }); expect(form().hasAttribute("inert")).toBe(true);
+    cleanup(); mountOpen("/foods"); broadcast({ disabled: true, scanDisabled: true, offline: true });
+    expect([field().disabled, field().placeholder]).toEqual([false, "Ask JADOS"]);
+    typeAsk("keep me"); openTray(); fireEvent.keyDown(field(), { key: "Escape" });
+    expect([expanded(), field().value]).toEqual(["false", "keep me"]);
   });
 
-  it("opens the chat over the page with the question, page-scoped, and hands it over once the chat can send", () => {
-    nav.path = "/foods";
-    const { unmount } = render(<TabBar />);
-    fireEvent.click(screen.getByRole("button", { name: "Ask JADOS" }));
-    fireEvent.change(field(), { target: { value: "What goes with salmon?" } });
-    fireEvent.submit(form());
-    expect(nav.push).not.toHaveBeenCalled();
-    const overlay = screen.getByRole("dialog", { name: "Chat with JADOS" });
-    expect(JSON.parse(overlay.getAttribute("data-scope")!)).toEqual({ kind: "page", page: "foods" });
-    unmount();
+  it.each([false, true])("hands a typed draft to the page-scoped chat overlay (viaTray=%s)", (viaTray) => {
+    const { unmount } = mountOpen("/foods"); typeAsk("What goes with salmon?");
+    if (viaTray) { openTray(); click("Open chat"); } else fireEvent.submit(form());
+    expect(state.push).not.toHaveBeenCalled();
+    if (!viaTray) expect(JSON.parse(dlg().getAttribute("data-scope")!)).toEqual({ kind: "page", page: "foods" });
+    else expect(dlg()).toBeTruthy();
+    unmount(); const got: string[] = [];
+    const Coach = ({ ready }: { ready: boolean }) => (useCoachDockSubmit((t) => { got.push(t); }, ready), null);
+    const c = render(<Coach ready={false} />); expect(got).toEqual([]);
+    c.rerender(<Coach ready />); expect(got).toEqual(["What goes with salmon?"]);
+    c.rerender(<Coach ready />); expect(got).toHaveLength(1);
+  });
 
-    const sent: string[] = [];
-    function Coach({ ready }: { ready: boolean }) {
-      useCoachDockSubmit((text) => { sent.push(text); }, ready);
-      return null;
+  it("keeps a meal photo in the overlay and opens chat from the attach tray", () => {
+    const { container, unmount } = mountOpen("/"); openTray(); click("Take a photo");
+    const photo = pickPhoto(container, "plate.jpg");
+    expect([state.push.mock.calls.length, Boolean(dlg())]).toEqual([0, true]);
+    unmount(); const got: DockIntent[] = [];
+    render((() => { const C = () => (useDockIntents((i) => { got.push(i); }, true), null); return <C />; })());
+    expect(got).toEqual([{ kind: "photo", file: photo }]);
+    cleanup(); mountOpen("/foods"); openTray(); click("Open chat");
+    expect([state.push.mock.calls.length, Boolean(dlg()), expanded()]).toEqual([0, true, "false"]);
+  });
+
+  it.each([["/coach", "how much protein is left today?"], ["/", "what should I eat for dinner"]])(
+    "with coach off on %s, keeps draft and shows unavailable", (path, text) => {
+      state.caps = { coach: false, scan: false, captureMethods: ["photo"] };
+      window.addEventListener(COACH_DOCK_SUBMIT_EVENT, onSubmit);
+      if (path === "/coach") mount(path); else mountOpen(path);
+      typeAsk(text); fireEvent.keyDown(field(), { key: "Enter" });
+      expect([field().value, sent, screen.getByRole("status").textContent]).toEqual([text, [], UNAVAIL]);
+      if (path !== "/coach") expect(qDlg()).toBeNull();
+    },
+  );
+
+  it("with coach off offers only Weigh in, gates photo tiles, omits Scan, and stacks tiles", () => {
+    state.caps = { coach: false, scan: false, captureMethods: ["photo"] }; mountOpen("/");
+    expect([trayLabels(openTray()), qDlg()]).toEqual([["Weigh in"], null]);
+    cleanup(); state.caps = { coach: true, scan: true, captureMethods: [] }; mount();
+    expect(trayLabels(openTray())).toEqual(["Weigh in", "Open chat"]);
+    cleanup(); state.caps = defaultCaps(); mount(); const tray = openTray();
+    expect([trayLabels(tray), tray.queryByRole("button", { name: "Scan" }),
+      document.querySelector<HTMLInputElement>('input[type="file"][capture]')?.getAttribute("capture")])
+      .toEqual([["Take a photo", "Upload a photo", "Weigh in", "Open chat"], null, "environment"]);
+    for (const tile of tray.getAllByRole("button")) expect(tile.className.split(/\s+/)).toContain("flex-col");
+  });
+
+  it("re-reads weightUnit, keeps typed weight across close/reopen, and resets after fold", async () => {
+    state.weightUnit = "lb"; mount(); openWeigh(); expect(weightBox().getAttribute("aria-label")).toBe("Weight in lb");
+    fireEvent.change(weightBox(), { target: { value: "181.4" } }); click("Close weigh-in");
+    expect(document.activeElement).toBe(btn("Attach")); await waitFor(() => expect(qWeight()).toBeNull());
+    state.weightUnit = "kg"; openWeigh();
+    expect([weightBox().getAttribute("aria-label"), weightBox().value]).toEqual(["Weight in kg", "181.4"]);
+    fireEvent.keyDown(field(), { key: "Escape" }); await waitFor(() => expect(qWeight()).toBeNull());
+    cleanup(); mountOpen("/"); openWeigh(); expect(qWeight()).toBeTruthy();
+    click("Show all tabs"); expect(form().hasAttribute("inert")).toBe(true);
+    await waitFor(() => expect(qWeight()).toBeNull()); click("Ask JADOS");
+    await waitFor(() => expect(qWeight()).toBeNull()); expect(expanded()).toBe("false");
+  });
+});
+
+const LABEL_PX: Record<string, Record<string, number>> = {
+  "Schibsted Grotesk": { Today: 35.16, Shop: 29.5, Train: 29.18, Community: 66.33 },
+  "Space Grotesk": { Today: 35.1, Shop: 29.76, Train: 28.19, Community: 66.25 },
+  Inter: { Today: 35.53, Shop: 29.95, Train: 29.27, Community: 67.14 },
+};
+
+describe("tab label widths and typing step-aside", () => {
+  function dockAt(viewport: number) {
+    const row = Math.min(viewport - 32, 416);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: row, height: 64 } as DOMRect);
+    mount("/community");
+    const capsule = row - (tabBarLayout(viewport, TABS.length).compact ? COMPACT_SPLIT : SPLIT) - BUBBLE;
+    return { capsule, tabs: TABS.map((t) => {
+      const link = screen.getByRole("link", { name: t.label });
+      const target = Number.parseFloat(link.parentElement!.style.width);
+      return { label: t.label, target, text: target - (link.className.split(" ").includes("px-1") ? 8 : 0) };
+    }) };
+  }
+
+  it.each([320, 344, 359, 360, 375, 390, 430, 768])("shows all four names at %i px on >=44 px targets", (vp) => {
+    const { capsule, tabs } = dockAt(vp);
+    for (const { label, target, text } of tabs) {
+      expect(target, label).toBeGreaterThanOrEqual(44);
+      for (const [face, widths] of Object.entries(LABEL_PX)) expect(text, `${label} in ${face}`).toBeGreaterThan(widths[label] + 1);
     }
-    const coach = render(<Coach ready={false} />);
-    expect(sent).toEqual([]);
-    coach.rerender(<Coach ready />);
-    expect(sent).toEqual(["What goes with salmon?"]);
-    coach.rerender(<Coach ready />);
-    expect(sent).toHaveLength(1);
+    expect(tabs.reduce((sum, t) => sum + t.target, 0)).toBeLessThanOrEqual(capsule - 12 + 0.01);
   });
 
-  it("keeps a meal photo picked on another screen on that screen, in the chat over it", () => {
-    nav.path = "/";
-    const { container, unmount } = render(<TabBar />);
-    fireEvent.click(screen.getByRole("button", { name: "Ask JADOS" }));
-    fireEvent.click(screen.getByRole("button", { name: "Attach" }));
-    fireEvent.click(screen.getByRole("button", { name: "Take a photo" }));
-    const camera = container.querySelector<HTMLInputElement>('input[type="file"][capture]')!;
-    const photo = new File(["x"], "plate.jpg", { type: "image/jpeg" });
-    fireEvent.change(camera, { target: { files: [photo] } });
-    expect(nav.push).not.toHaveBeenCalled();
-    expect(screen.getByRole("dialog", { name: "Chat with JADOS" })).toBeTruthy();
-    unmount();
-
-    const received: DockIntent[] = [];
-    function Coach() { useDockIntents((intent) => { received.push(intent); }, true); return null; }
-    render(<Coach />);
-    expect(received).toEqual([{ kind: "photo", file: photo }]);
-  });
-
-  it("opens the chat over the page when Chat is tapped in the attach tray", () => {
-    nav.path = "/foods";
-    render(<TabBar />);
-    fireEvent.click(screen.getByRole("button", { name: "Ask JADOS" }));
-    fireEvent.click(screen.getByRole("button", { name: "Attach" }));
-    fireEvent.click(screen.getByRole("button", { name: "Open chat" }));
-    expect(nav.push).not.toHaveBeenCalled();
-    expect(screen.getByRole("dialog", { name: "Chat with JADOS" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Attach" }).getAttribute("aria-expanded")).toBe("false");
-  });
-
-  it("carries a typed draft to the chat over the page when Chat is tapped instead of Send", () => {
-    nav.path = "/foods";
-    const { unmount } = render(<TabBar />);
-    fireEvent.click(screen.getByRole("button", { name: "Ask JADOS" }));
-    fireEvent.change(field(), { target: { value: "What goes with salmon?" } });
-    fireEvent.click(screen.getByRole("button", { name: "Attach" }));
-    fireEvent.click(screen.getByRole("button", { name: "Open chat" }));
-    expect(screen.getByRole("dialog", { name: "Chat with JADOS" })).toBeTruthy();
-    unmount();
-
-    const sent: string[] = [];
-    function Coach({ ready }: { ready: boolean }) {
-      useCoachDockSubmit((text) => { sent.push(text); }, ready);
-      return null;
+  it("reflows slots on resize, marks current tab, keeps equal shares, and compacts below 360 px", () => {
+    const observers = new Set<() => void>();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private notify: () => void) {}
+      observe() { observers.add(this.notify); }
+      disconnect() { observers.delete(this.notify); }
+      unobserve() {}
+    });
+    let row = 416;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => ({ width: row, height: 64 } as DOMRect));
+    mount("/community");
+    const capsule = document.querySelector<HTMLElement>("[data-dock-capsule]")!;
+    const chat = document.querySelector<HTMLElement>("[data-dock-assistant]")!;
+    for (const vp of [320, 390, 360, 359, 320]) {
+      row = vp - 32;
+      act(() => observers.forEach((n) => n()));
+      expect([capsule.style.flexGrow, chat.style.flexGrow, chat.style.flexBasis]).toEqual(["1", "0", "64px"]);
+      let right = 0;
+      for (const { label } of TABS) {
+        const slot = screen.getByRole("link", { name: label }).parentElement!;
+        const [x, w] = [Number.parseFloat(slot.style.left), Number.parseFloat(slot.style.width)];
+        expect(x + 0.01).toBeGreaterThanOrEqual(right);
+        expect(w).toBeGreaterThanOrEqual(44);
+        right = x + w;
+      }
+      expect(right).toBeCloseTo(row - BUBBLE - (vp < 360 ? COMPACT_SPLIT : SPLIT) - 6);
     }
-    const coach = render(<Coach ready={false} />);
-    expect(sent).toEqual([]);
-    coach.rerender(<Coach ready />);
-    expect(sent).toEqual(["What goes with salmon?"]);
+    expect(TABS.map((t) => t.label)).toEqual(["Today", "Shop", "Train", "Community"]);
+    expect(screen.getAllByRole("link", { current: "page" }).map((l) => l.textContent)).toEqual(["Community"]);
+    expect(new Set(tabSlots(400, [80, 80, undefined, undefined]).map((s) => s.w)).size).toBe(1);
+    expect(tabSlots(6 * 2 + 44 * 3 + 50, [undefined, undefined, undefined, 80], 0).map((s) => s.w)).toEqual([44, 44, 44, 50]);
+    expect([tabBarLayout(320, 4).compact, tabBarLayout(390, 4).compact]).toEqual([true, false]);
   });
 
-  it("puts the tray away on Escape before touching the text", () => {
-    render(<TabBar />);
-    fireEvent.change(field(), { target: { value: "keep me" } });
-    fireEvent.click(screen.getByRole("button", { name: "Attach" }));
-    fireEvent.keyDown(field(), { key: "Escape" });
-    expect(screen.getByRole("button", { name: "Attach" }).getAttribute("aria-expanded")).toBe("false");
-    expect(field().value).toBe("keep me");
+  it("steps aside for page fields (waiting for mouseUp), ignores its own ask field, and checks input types", async () => {
+    state.path = "/";
+    render(<><input aria-label="Weight" /><button type="button">Complete set 2</button><TabBar /></>);
+    const button = btn("Complete set 2");
+    act(() => screen.getByLabelText("Weight").focus());
+    expect(document.body.dataset.typing).toBe("field");
+    await act(async () => {
+      fireEvent.pointerDown(button); fireEvent.pointerUp(button); fireEvent.mouseDown(button);
+      button.focus(); await frame(); await frame();
+    });
+    expect(document.body.dataset.typing).toBe("field");
+    await act(async () => { fireEvent.mouseUp(button); await frame(); });
+    expect(document.body.dataset.typing).toBeUndefined();
+    act(() => screen.getByRole("searchbox", { name: /^Ask / }).focus());
+    expect(document.body.dataset.typing).toBeUndefined();
+    const box = document.createElement("input"); box.type = "checkbox";
+    expect([isTypingField(document.createElement("input")), isTypingField(box),
+      isTypingField(document.createElement("textarea")), isTypingField(document.createElement("button"))])
+      .toEqual([true, false, true, false]);
   });
-
-  it("folds back when Escape is pressed on an empty field", () => {
-    nav.path = "/";
-    render(<TabBar />);
-    fireEvent.click(screen.getByRole("button", { name: "Ask JADOS" }));
-    fireEvent.keyDown(field(), { key: "Escape" });
-    expect(form().hasAttribute("inert")).toBe(true);
-  });
-
-  it("ignores the coach's disabled broadcast away from /coach", () => {
-    nav.path = "/foods";
-    render(<TabBar />);
-    fireEvent.click(screen.getByRole("button", { name: "Ask JADOS" }));
-
-    broadcastDockState({ disabled: true, scanDisabled: true, offline: true });
-
-    expect(field().disabled).toBe(false);
-    expect(field().placeholder).toBe("Ask JADOS");
-  });
-
 });

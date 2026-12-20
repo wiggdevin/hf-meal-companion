@@ -1,105 +1,63 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { accountHandle, bindAccount, unbindAccount } from "@/lib/device/account";
-import { defaultStore } from "@/lib/store";
-import type { SeedDependencies } from "./starter-seed";
-import { remoteHasFoods as readRemoteHistory, seedZeroFoodAccount } from "./starter-seed";
-import { persistStarterSelection } from "./starter-client";
+import { TEST_USER } from "@/tests/helpers/account";
+import type { persistStarterSelection } from "./starter-client";
+import { remoteHasFoods as readRemoteHistory, seedZeroFoodAccount, type SeedDependencies } from "./starter-seed";
+import { EMPTY_RULES, makeFood, targetStore } from "@/tests/helpers/coloc/lib/foods/_harness";
 
 const remoteReads = vi.hoisted(() => ({ tables: [] as string[] }));
-vi.mock("@/lib/supabase/client", () => ({ browserClient: () => ({
-  from: (table: string) => {
-    remoteReads.tables.push(table);
-    return { select: () => ({ eq: () => ({ limit: async () => ({
-      data: table === "user_foods" ? [{ id: "deleted-starter" }] : [], error: null,
-    }) }) }) };
-  },
-}) }));
-
-const profile = { avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [], conditions: [], notes: null };
-const owner = "11111111-1111-4111-8111-111111111111";
+vi.mock("@/lib/supabase/client", () => ({ browserClient: () => ({ from: (t: string) => {
+  remoteReads.tables.push(t);
+  return { select: () => ({ eq: () => ({ limit: async () =>
+    ({ data: t === "user_foods" ? [{ id: "deleted-starter" }] : [], error: null }) }) }) }; } }) }));
 afterEach(() => unbindAccount());
-
 function setup() {
-  bindAccount(owner);
-  const store = defaultStore();
-  store.settings = { ...store.settings, onboardedAt: "2026-09-26T12:00:00Z",
-    ruleReviewReady: true, activeTargetProfile: { revision: 1,
-      training: { kcal: 2100, protein: 140, carbs: 245, fat: 62 },
-      rest: { kcal: 2100, protein: 140, carbs: 245, fat: 62 },
-      pins: { trainingKcal: null, restKcal: null, proteinG: null } } };
-  const marker = new Map<string, string>();
-  const persist = vi.fn(async (..._args: Parameters<typeof persistStarterSelection>) => 1);
+  bindAccount(TEST_USER); const [store, marker] = [targetStore(2100, 62), new Map<string, string>()];
+  const persist = vi.fn(async (..._a: Parameters<typeof persistStarterSelection>) => 1);
   const remoteHasFoods = vi.fn(async (): Promise<boolean | null> => false);
   const deps: SeedDependencies = { store: () => store, remoteHasFoods, persist,
-    storage: { getItem: (key) => marker.get(key) ?? null,
-      setItem: (key, value) => { marker.set(key, value); } } };
-  return { store, persist, remoteHasFoods, marker, deps };
+    storage: { getItem: (k) => marker.get(k) ?? null, setItem: (k, v) => { marker.set(k, v); } } };
+  return { store, persist, remoteHasFoods, marker, deps, seed: (r = EMPTY_RULES) => seedZeroFoodAccount(r, [], deps) };
 }
-
 describe("zero-food starter seed", () => {
-  it("treats a soft-deleted server food as account history on a second device", async () => {
-    bindAccount(owner);
-    remoteReads.tables.length = 0;
-    expect(await readRemoteHistory(accountHandle())).toBe(true);
-    expect(remoteReads.tables).toEqual(["user_foods", "user_food_prefs"]);
+  it.each([
+    ["treats soft-deleted server food as history on a second device", async () => {
+      bindAccount(TEST_USER); remoteReads.tables.length = 0;
+      expect([await readRemoteHistory(accountHandle()), remoteReads.tables]).toEqual([true, ["user_foods", "user_food_prefs"]]); }],
+    ["seeds one account once with a visible suggestion note", async () => {
+      const { seed, persist, remoteHasFoods } = setup();
+      expect([await seed(), await seed(), remoteHasFoods.mock.calls.length, persist.mock.calls.length,
+        persist.mock.calls[0]?.[3]]).toEqual([true, false, 1, 1, "suggested"]); }],
+    ["fails closed for unreviewed account or uncertain remote rows", async () => {
+      const { seed, store, persist, remoteHasFoods } = setup(); store.settings.ruleReviewReady = false;
+      expect([await seed(), remoteHasFoods.mock.calls.length]).toEqual([false, 0]);
+      store.settings.ruleReviewReady = true;
+      for (const r of [null, true]) { remoteHasFoods.mockResolvedValue(r); expect(await seed()).toBe(false); }
+      expect(persist).not.toHaveBeenCalled(); }],
+  ])("%s", async (_n, fn) => { await fn(); });
+  it.each([
+    ["never auto-seeds when rules leave no starter", () => setup(), { ...EMPTY_RULES, avoid_food_ref_ids: ["ref-x"] }],
+    ["never seeds over current local choices", () => {
+      const ctx = setup();
+      ctx.store.foods.own = makeFood("own", { name: "My lunch", unit: "g", perUnit: { protein: 1, carbs: 0, fat: 0 } });
+      return ctx;
+    }, EMPTY_RULES],
+  ])("%s", async (_l, build, rules) => {
+    const { seed, persist, remoteHasFoods } = build();
+    expect([await seed(rules), persist.mock.calls.length, rules === EMPTY_RULES ? remoteHasFoods.mock.calls.length : 0])
+      .toEqual([false, 0, 0]);
   });
-  it("seeds one account once with a visible suggestion note and does not repeat", async () => {
-    const { deps, persist, remoteHasFoods } = setup();
-    expect(await seedZeroFoodAccount(profile, [], deps)).toBe(true);
-    expect(await seedZeroFoodAccount(profile, [], deps)).toBe(false);
-    expect(remoteHasFoods).toHaveBeenCalledTimes(1);
-    expect(persist).toHaveBeenCalledTimes(1);
-    expect(persist.mock.calls[0]?.[3]).toBe("suggested");
-  });
-
-  it("fails closed for an unreviewed account or uncertain remote rows", async () => {
-    const { deps, store, persist, remoteHasFoods } = setup();
-    store.settings.ruleReviewReady = false;
-    expect(await seedZeroFoodAccount(profile, [], deps)).toBe(false);
-    expect(remoteHasFoods).not.toHaveBeenCalled();
-    store.settings.ruleReviewReady = true;
-    remoteHasFoods.mockResolvedValue(null);
-    expect(await seedZeroFoodAccount(profile, [], deps)).toBe(false);
-    remoteHasFoods.mockResolvedValue(true);
-    expect(await seedZeroFoodAccount(profile, [], deps)).toBe(false);
-    expect(persist).not.toHaveBeenCalled();
-  });
-
-  it("stays strict: an account whose rules leave no starter is never auto-seeded, and relaxed onboarding minimums do not apply", async () => {
-    const { deps, persist } = setup();
-    // A peanut-avoid with an unmatchable ref leaves no starter; onboarding would let the person
-    // finish with nothing, but auto-seeding must not write anything on that relaxed footing.
-    const holding = { ...profile, avoid_food_ref_ids: ["ref-x"] };
-    expect(await seedZeroFoodAccount(holding, [], deps)).toBe(false);
-    expect(persist).not.toHaveBeenCalled();
-  });
-
-  it("never seeds over current local choices", async () => {
-    const { deps, store, remoteHasFoods } = setup();
-    store.foods.own = { id: "own", name: "My lunch", role: "protein", unit: "g",
-      perUnit: { protein: 1, carbs: 0, fat: 0 }, status: "eats", updatedAt: "2026-09-26" };
-    expect(await seedZeroFoodAccount(profile, [], deps)).toBe(false);
-    expect(remoteHasFoods).not.toHaveBeenCalled();
-  });
-
-  it("resumes a partial same-device seed without resetting an existing reviewed choice", async () => {
-    const { deps, store, marker, remoteHasFoods } = setup();
-    const persist = vi.fn(async (..._args: Parameters<typeof persistStarterSelection>) => {
-      if (persist.mock.calls.length === 1) {
-        store.foods.partial = { id: "partial", name: "Chicken breast, roasted", role: "protein",
-          unit: "oz", perUnit: { protein: 8, carbs: 0, fat: 1 }, status: "avoid",
-          updatedAt: "2026-09-27" };
-        throw new Error("interrupted after first food");
-      }
-      return 1;
-    });
-    deps.persist = persist;
-    await expect(seedZeroFoodAccount(profile, [], deps)).rejects.toThrow(/interrupted/);
-    expect([...marker.values()]).toEqual(["pending"]);
-    expect(await seedZeroFoodAccount(profile, [], deps)).toBe(true);
-    expect(remoteHasFoods).toHaveBeenCalledTimes(1);
-    expect([...marker.values()]).toEqual(["complete"]);
-    expect(store.foods.partial.status).toBe("avoid");
+  it("resumes a partial same-device seed without resetting a reviewed choice", async () => {
+    const { seed, deps, store, marker, remoteHasFoods } = setup();
+    deps.persist = vi.fn(async (..._a: Parameters<typeof persistStarterSelection>) => {
+      if ((deps.persist as ReturnType<typeof vi.fn>).mock.calls.length === 1) {
+        store.foods.partial = makeFood("partial", { name: "Chicken breast, roasted",
+          perUnit: { protein: 8, carbs: 0, fat: 1 }, status: "avoid" });
+        throw new Error("interrupted after first food"); }
+      return 1; });
+    await expect(seed()).rejects.toThrow(/interrupted/);
+    expect([[...marker.values()], await seed(), remoteHasFoods.mock.calls.length, [...marker.values()], store.foods.partial.status])
+      .toEqual([["pending"], true, 1, ["complete"], "avoid"]);
   });
 });

@@ -1,327 +1,113 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { facetRow, HASH_A, HASH_B, JUDGED_AT } from "./_helpers";
 
 vi.mock("server-only", () => ({}));
-
-const db = vi.hoisted(() => ({
-  adminClient: vi.fn(),
-  eq: vi.fn(),
-  from: vi.fn(),
-  in: vi.fn(),
-  or: vi.fn(),
-  order: vi.fn(),
-  range: vi.fn(),
-  response: { data: [] as unknown[], error: null as null | { message: string } },
-  select: vi.fn(),
-}));
-
+const db = vi.hoisted(() => ({ adminClient: vi.fn(), eq: vi.fn(), from: vi.fn(), in: vi.fn(), or: vi.fn(),
+  order: vi.fn(), range: vi.fn(), select: vi.fn(), response: { data: [] as unknown[], error: null as null | { message: string } } }));
 vi.mock("@/lib/server/admin", () => ({ adminClient: db.adminClient }));
 
-const { chunkPairFilters, FACET_FILTER_MAX_CHARS, facetCacheKey, readFacets } =
-  await import("@/lib/foods/facets");
+const { chunkPairFilters, FACET_FILTER_MAX_CHARS, facetCacheKey: ck, readFacets } = await import("@/lib/foods/facets");
 const { OCCASION_RUBRIC_VERSION, RUBRIC_VERSION } = await import("@/lib/foods/facet-questions");
-const HASH_A = `\\x${"a".repeat(64)}`;
-const HASH_B = `\\x${"b".repeat(64)}`;
-
-/** Lets a per-test `.or()` answer take the paged read's `.order()`/`.range()` tail. */
-function paged<T extends object>(query: T): T {
-  const chain: T = Object.assign(query, { order: () => chain, range: () => chain });
-  return chain;
-}
+const K1 = { foodKey: "catalog_revision:1", inputHash: HASH_A };
+const K1B = { foodKey: "catalog_revision:1", inputHash: HASH_B };
+const K2B = { foodKey: "catalog_revision:2", inputHash: HASH_B };
+const paged = <T extends object>(q: T): T => { const c: T = Object.assign(q, { order: () => c, range: () => c }); return c; };
+const makeKeys = (fmt: (i: number) => string) =>
+  Array.from({ length: 160 }, (_, i) => ({ foodKey: fmt(i), inputHash: `\\x${i.toString(16).padStart(64, "0")}` }));
+const rowsFor = (keys: { foodKey: string; inputHash: string }[], filter: string) =>
+  keys.filter((k) => filter.includes(`"${k.foodKey}"`)).map((k) => facetRow({ food_key: k.foodKey, input_hash: k.inputHash }));
+const readWith = async (data: unknown[], keys = [K1], facets?: string[], error: null | { message: string } = null) => {
+  db.response = { data, error };
+  return readFacets(keys, facets as Parameters<typeof readFacets>[1]);
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
   db.response = { data: [], error: null };
-  const query = {
-    eq: db.eq,
-    in: db.in,
-    or: db.or,
-    order: db.order,
-    range: db.range,
-    then: (resolve: (value: typeof db.response) => unknown) => Promise.resolve(db.response).then(resolve),
-  };
-  db.eq.mockReturnValue(query);
-  db.in.mockReturnValue(query);
-  db.or.mockReturnValue(query);
-  db.order.mockReturnValue(query);
-  db.range.mockReturnValue(query);
-  db.select.mockReturnValue(query);
+  const q = { eq: db.eq, in: db.in, or: db.or, order: db.order, range: db.range,
+    then: (res: (v: typeof db.response) => unknown) => Promise.resolve(db.response).then(res) };
+  for (const fn of [db.eq, db.in, db.or, db.order, db.range, db.select]) fn.mockReturnValue(q);
   db.from.mockReturnValue({ select: db.select });
   db.adminClient.mockReturnValue({ from: db.from });
 });
+afterEach(() => vi.restoreAllMocks());
 
 describe("readFacets", () => {
-  it("uses a supplied target client instead of the process-global admin", async () => {
-    const target = { from: db.from } as unknown as Parameters<typeof readFacets>[2];
-    const result = await readFacets([{ foodKey: "catalog_revision:1", inputHash: HASH_A }],
-      ["human_food"], target);
-    expect(result.errors).toBe(0);
+  it("uses a supplied client and skips the DB for empty requests", async () => {
+    expect((await readFacets([K1], ["human_food"], { from: db.from } as unknown as Parameters<typeof readFacets>[2])).errors).toBe(0);
     expect(db.from).toHaveBeenCalledWith("food_facets");
+    expect((await readFacets([])).errors).toBe(0);
     expect(db.adminClient).not.toHaveBeenCalled();
   });
 
-  it("returns matching cached rows in a Map without making a provider call", async () => {
+  it("returns cached rows without fetch and normalises hex/base64 hashes and timestamps", async () => {
     const fetch = vi.spyOn(globalThis, "fetch");
-    db.response.data = [
-      { food_key: "catalog_revision:1", input_hash: HASH_A, facet: "human_food",
-        rubric_version: 1, p: "0.998", judged_at: "2026-09-19T12:00:00.000Z" },
-      { food_key: "catalog_revision:1", input_hash: HASH_A, facet: "breakfast_fit",
-        rubric_version: 2, p: 0.75, judged_at: "2026-09-19T12:01:00.000Z" },
-    ];
-
-    const result = await readFacets([{ foodKey: "catalog_revision:1", inputHash: HASH_A }]);
-
-    expect(result).toBeInstanceOf(Map);
-    expect(result.errors).toBe(0);
-    expect(result.get(facetCacheKey({ foodKey: "catalog_revision:1", inputHash: HASH_A }))).toEqual({
-      human_food: { p: 0.998, rubricVersion: 1, judgedAt: "2026-09-19T12:00:00.000Z" },
-      breakfast_fit: { p: 0.75, rubricVersion: 2, judgedAt: "2026-09-19T12:01:00.000Z" },
-    });
+    const r1 = await readWith([facetRow({ p: "0.998" }),
+      facetRow({ facet: "breakfast_fit", rubric_version: 2, p: 0.75, judged_at: "2026-09-19T12:01:00.000Z" })]);
+    expect([r1 instanceof Map, r1.errors, r1.get(ck(K1))]).toEqual([true, 0, {
+      human_food: { p: 0.998, rubricVersion: 1, judgedAt: JUDGED_AT },
+      breakfast_fit: { p: 0.75, rubricVersion: 2, judgedAt: "2026-09-19T12:01:00.000Z" } }]);
     expect(db.in).toHaveBeenCalledWith("rubric_version", [RUBRIC_VERSION, OCCASION_RUBRIC_VERSION]);
     expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it("never returns a rubric-v1 occasion row as a current (v2) judgment", async () => {
-    db.response.data = [
-      { food_key: "catalog_revision:1", input_hash: HASH_A, facet: "breakfast_fit",
-        rubric_version: 1, p: 0.99, judged_at: "2026-09-19T12:00:00.000Z" },
-      { food_key: "catalog_revision:1", input_hash: HASH_A, facet: "contains_gluten",
-        rubric_version: 2, p: 0.99, judged_at: "2026-09-19T12:00:00.000Z" },
-    ];
-    const result = await readFacets([{ foodKey: "catalog_revision:1", inputHash: HASH_A }],
-      ["breakfast_fit", "contains_gluten"]);
-    expect([...result]).toEqual([]);
-    expect(result.errors).toBe(0);
-  });
-
-  it("treats stale rubric versions and input hashes as clean misses", async () => {
-    db.response.data = [
-      { food_key: "catalog_revision:1", input_hash: HASH_B, facet: "human_food",
-        rubric_version: 1, p: 0.99, judged_at: "2026-09-19T12:00:00.000Z" },
-      { food_key: "catalog_revision:1", input_hash: HASH_A, facet: "human_food",
-        rubric_version: 2, p: 0.98, judged_at: "2026-09-19T12:00:00.000Z" },
-    ];
-    const result = await readFacets(
-      [{ foodKey: "catalog_revision:1", inputHash: HASH_A }], ["human_food"],
-    );
-    expect([...result.entries()]).toEqual([]);
-    expect(result.errors).toBe(0);
-  });
-
-  it("keeps judgments for two hashes of the same food under distinct cache keys", async () => {
-    db.response.data = [
-      { food_key: "catalog_revision:1", input_hash: HASH_A, facet: "human_food",
-        rubric_version: 1, p: 0.9, judged_at: "2026-09-19T12:00:00.000Z" },
-      { food_key: "catalog_revision:1", input_hash: HASH_B, facet: "human_food",
-        rubric_version: 1, p: 0.7, judged_at: "2026-09-19T12:01:00.000Z" },
-    ];
-
-    const result = await readFacets([
-      { foodKey: "catalog_revision:1", inputHash: HASH_A },
-      { foodKey: "catalog_revision:1", inputHash: HASH_B },
-    ], ["human_food"]);
-
-    expect(result.get(facetCacheKey({ foodKey: "catalog_revision:1", inputHash: HASH_A }))
-      ?.human_food?.p).toBe(0.9);
-    expect(result.get(facetCacheKey({ foodKey: "catalog_revision:1", inputHash: HASH_B }))
-      ?.human_food?.p).toBe(0.7);
-    expect(result.size).toBe(2);
-  });
-
-  it("queries and returns only the two requested food and hash pairs", async () => {
-    db.response.data = [
-      { food_key: "catalog_revision:1", input_hash: HASH_A, facet: "human_food",
-        rubric_version: 1, p: 0.9, judged_at: "2026-09-19T12:00:00.000Z" },
-      { food_key: "catalog_revision:2", input_hash: HASH_B, facet: "human_food",
-        rubric_version: 1, p: 0.8, judged_at: "2026-09-19T12:00:00.000Z" },
-      { food_key: "catalog_revision:1", input_hash: HASH_B, facet: "human_food",
-        rubric_version: 1, p: 0.2, judged_at: "2026-09-19T12:00:00.000Z" },
-      { food_key: "catalog_revision:2", input_hash: HASH_A, facet: "human_food",
-        rubric_version: 1, p: 0.1, judged_at: "2026-09-19T12:00:00.000Z" },
-    ];
-
-    const result = await readFacets([
-      { foodKey: "catalog_revision:1", inputHash: HASH_A },
-      { foodKey: "catalog_revision:2", inputHash: HASH_B },
-    ], ["human_food"]);
-
-    expect([...result.keys()]).toEqual([
-      facetCacheKey({ foodKey: "catalog_revision:1", inputHash: HASH_A }),
-      facetCacheKey({ foodKey: "catalog_revision:2", inputHash: HASH_B }),
-    ]);
-    expect(db.or).toHaveBeenCalledOnce();
-    const pairFilter = String(db.or.mock.calls[0][0]);
-    expect(pairFilter).toContain(
-      `and(food_key.eq."catalog_revision:1",input_hash.eq."\\\\x${"a".repeat(64)}")`,
-    );
-    expect(pairFilter).toContain(
-      `and(food_key.eq."catalog_revision:2",input_hash.eq."\\\\x${"b".repeat(64)}")`,
-    );
-    expect(pairFilter).not.toContain(
-      `and(food_key.eq."catalog_revision:1",input_hash.eq."\\\\x${"b".repeat(64)}")`,
-    );
-    expect(pairFilter).not.toContain(
-      `and(food_key.eq."catalog_revision:2",input_hash.eq."\\\\x${"a".repeat(64)}")`,
-    );
-  });
-
-  it("drops a key with any malformed row and counts the error (t18 r2)", async () => {
-    db.response.data = [
-      { food_key: "user_food:u1:2", input_hash: HASH_A, facet: "contains_gluten",
-        rubric_version: 1, p: 0.91, judged_at: "2026-09-19T12:00:00.000Z" },
-      { food_key: "user_food:u1:2", input_hash: HASH_A, facet: "contains_dairy",
-        rubric_version: 1, p: "wrong", judged_at: "2026-09-19T12:00:00.000Z" },
-    ];
-    const result = await readFacets(
-      [{ foodKey: "user_food:u1:2", inputHash: HASH_A }],
-      ["contains_gluten", "contains_dairy"],
-    );
-    // A malformed contains_dairy beside a good contains_gluten must not read as "no dairy".
-    const key = { foodKey: "user_food:u1:2", inputHash: HASH_A };
-    expect(result.get(facetCacheKey(key))).toBeUndefined();
-    expect(result.failed(key)).toBe(true);
-    expect(result.errors).toBe(1);
-  });
-
-  it("leaves every malformed probability unknown and counts each error", async () => {
-    db.response.data = [null, "x", 1.5, -0.1].map((p, index) => ({
-      food_key: "catalog_revision:1",
-      input_hash: HASH_A,
-      facet: ["human_food", "breakfast_fit", "lunch_fit", "dinner_fit"][index],
-      rubric_version: index === 0 ? 1 : 2,
-      p,
-      judged_at: "2026-09-19T12:00:00.000Z",
-    }));
-
-    const result = await readFacets(
-      [{ foodKey: "catalog_revision:1", inputHash: HASH_A }],
-      ["human_food", "breakfast_fit", "lunch_fit", "dinner_fit"],
-    );
-
-    expect([...result]).toEqual([]);
-    expect(result.errors).toBe(4);
-  });
-
-  it("normalises bytea hex and base64 hashes plus string and Date timestamps", async () => {
     const base64Hash = Buffer.from("a".repeat(64), "hex").toString("base64");
-    db.response.data = [
-      { food_key: "catalog_revision:1", input_hash: HASH_A.toUpperCase(), facet: "human_food",
-        rubric_version: 1, p: 0.9, judged_at: "2026-09-19T06:00:00-06:00" },
-      { food_key: "catalog_revision:1", input_hash: base64Hash, facet: "breakfast_fit",
-        rubric_version: 2, p: 0.8, judged_at: new Date("2026-09-19T12:01:00.000Z") },
-    ];
-
-    const result = await readFacets(
-      [{ foodKey: "catalog_revision:1", inputHash: HASH_A }],
-      ["human_food", "breakfast_fit"],
-    );
-
-    expect(result.errors).toBe(0);
-    expect(result.get(facetCacheKey({ foodKey: "catalog_revision:1", inputHash: HASH_A })))
-      .toEqual({
-        human_food: { p: 0.9, rubricVersion: 1, judgedAt: "2026-09-19T12:00:00.000Z" },
-        breakfast_fit: { p: 0.8, rubricVersion: 2, judgedAt: "2026-09-19T12:01:00.000Z" },
-      });
+    const r2 = await readWith([facetRow({ input_hash: HASH_A.toUpperCase(), judged_at: "2026-09-19T06:00:00-06:00" }),
+      facetRow({ input_hash: base64Hash, facet: "breakfast_fit", rubric_version: 2, p: 0.8,
+        judged_at: new Date("2026-09-19T12:01:00.000Z") })], [K1], ["human_food", "breakfast_fit"]);
+    expect([r2.errors, r2.get(ck(K1))]).toEqual([0, {
+      human_food: { p: 0.9, rubricVersion: 1, judgedAt: JUDGED_AT },
+      breakfast_fit: { p: 0.8, rubricVersion: 2, judgedAt: "2026-09-19T12:01:00.000Z" } }]);
   });
-
-  it("never throws when the cache read fails", async () => {
-    db.response.error = { message: "database unavailable" };
-    const failed = await readFacets([{ foodKey: "catalog_revision:1", inputHash: HASH_A }]);
-    expect([...failed]).toEqual([]);
-    expect(failed.errors).toBe(1);
-
+  it("drops stale rubrics/hashes, isolates pairs, and rejects malformed rows or errors", async () => {
+    const miss1 = await readWith([facetRow({ facet: "breakfast_fit", p: 0.99 }),
+      facetRow({ facet: "contains_gluten", rubric_version: 2, p: 0.99 })], [K1], ["breakfast_fit", "contains_gluten"]);
+    const miss2 = await readWith([facetRow({ input_hash: HASH_B, p: 0.99 }),
+      facetRow({ rubric_version: 2, p: 0.98 })], [K1], ["human_food"]);
+    expect([[...miss1], miss1.errors, [...miss2], miss2.errors]).toEqual([[], 0, [], 0]);
+    const two = await readWith([facetRow({ p: 0.9 }), facetRow({ input_hash: HASH_B, p: 0.7 })], [K1, K1B], ["human_food"]);
+    expect([two.size, two.get(ck(K1))?.human_food?.p, two.get(ck(K1B))?.human_food?.p]).toEqual([2, 0.9, 0.7]);
+    const paired = await readWith([facetRow(), facetRow({ food_key: K2B.foodKey, input_hash: HASH_B, p: 0.8 }),
+      facetRow({ input_hash: HASH_B, p: 0.2 }), facetRow({ food_key: K2B.foodKey, p: 0.1 })], [K1, K2B], ["human_food"]);
+    const f = String(db.or.mock.calls.at(-1)?.[0]);
+    const c = (fk: string, h: string) => `and(food_key.eq."${fk}",input_hash.eq."\\\\x${h.repeat(64)}")`;
+    expect([[...paired.keys()], f.includes(c("catalog_revision:1", "a")), f.includes(c("catalog_revision:2", "b")),
+      f.includes(c("catalog_revision:1", "b")), f.includes(c("catalog_revision:2", "a"))])
+      .toEqual([[ck(K1), ck(K2B)], true, true, false, false]);
+    const badKey = { foodKey: "user_food:u1:2", inputHash: HASH_A };
+    const partial = await readWith([facetRow({ food_key: badKey.foodKey, facet: "contains_gluten", p: 0.91 }),
+      facetRow({ food_key: badKey.foodKey, facet: "contains_dairy", p: "wrong" })], [badKey], ["contains_gluten", "contains_dairy"]);
+    const facets = ["human_food", "breakfast_fit", "lunch_fit", "dinner_fit"];
+    const malformed = await readWith([null, "x", 1.5, -0.1].map((p, i) =>
+      facetRow({ facet: facets[i], rubric_version: i === 0 ? 1 : 2, p })), [K1], facets);
+    const errored = await readWith([facetRow({ p: 0.8 })], [K1], undefined, { message: "partial response" });
+    const unavailable = await readWith([], [K1], undefined, { message: "database unavailable" });
     db.adminClient.mockImplementation(() => { throw new Error("missing environment"); });
-    const threw = await readFacets([{ foodKey: "catalog_revision:1", inputHash: HASH_A }]);
-    expect([...threw]).toEqual([]);
-    expect(threw.errors).toBe(1);
+    const threw = await readFacets([K1]);
+    expect([partial.get(ck(badKey)), partial.failed(badKey), partial.errors, [...malformed], malformed.errors,
+      errored.get(ck(K1)), errored.failed(K1), errored.errors, [...unavailable], unavailable.errors, [...threw], threw.errors])
+      .toEqual([undefined, true, 1, [], 4, undefined, true, 1, [], 1, [], 1]);
   });
-
-  it("drops rows returned alongside a cache error and reports the key failed (t18 r2)", async () => {
-    db.response = {
-      data: [{ food_key: "catalog_revision:1", input_hash: HASH_A, facet: "human_food",
-        rubric_version: 1, p: 0.8, judged_at: "2026-09-19T12:00:00.000Z" }],
-      error: { message: "partial response" },
-    };
-    const key = { foodKey: "catalog_revision:1", inputHash: HASH_A };
-    const result = await readFacets([key]);
-    expect(result.get(facetCacheKey(key))).toBeUndefined();
-    expect(result.failed(key)).toBe(true);
-    expect(result.errors).toBe(1);
-  });
-
-  it("splits a large Eats list (>150 keys) into bounded requests and keeps every answer", async () => {
-    const keys = Array.from({ length: 160 }, (_, index) => ({
-      foodKey: `user_food:00000000-0000-4000-8000-${String(index).padStart(12, "0")}:3`,
-      inputHash: `\\x${index.toString(16).padStart(64, "0")}`,
-    }));
-    const rowsFor = (filter: string) => keys
-      .filter((key) => filter.includes(`"${key.foodKey}"`))
-      .map((key) => ({ food_key: key.foodKey, input_hash: key.inputHash, facet: "human_food",
-        rubric_version: 1, p: 0.9, judged_at: "2026-09-19T12:00:00.000Z" }));
-    db.or.mockImplementation((filter: string) => paged({
-      then: (resolve: (value: typeof db.response) => unknown) =>
-        Promise.resolve({ data: rowsFor(filter), error: null }).then(resolve),
-    }));
-
-    const result = await readFacets(keys, ["human_food"]);
-
-    expect(result.errors).toBe(0);
-    expect(result.size).toBe(160);
-    expect(db.or.mock.calls.length).toBeGreaterThan(1);
-    const sent = db.or.mock.calls.map(([filter]) => String(filter));
-    for (const filter of sent) {
-      expect(encodeURIComponent(filter).length).toBeLessThanOrEqual(FACET_FILTER_MAX_CHARS);
-    }
-    // Every key is asked for exactly once across the chunks.
-    expect(sent.join(",").match(/and\(food_key/g)).toHaveLength(160);
-  });
-
-  it("counts and logs a failed chunk without dropping answers from the others", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const keys = Array.from({ length: 160 }, (_, index) => ({
-      foodKey: `catalog_revision:${100_000 + index}`,
-      inputHash: `\\x${index.toString(16).padStart(64, "0")}`,
-    }));
-    let call = 0;
-    db.or.mockImplementation((filter: string) => {
-      call += 1;
-      const first = call === 1;
-      const rows = keys.filter((key) => filter.includes(`"${key.foodKey}"`))
-        .map((key) => ({ food_key: key.foodKey, input_hash: key.inputHash, facet: "human_food",
-          rubric_version: 1, p: 0.9, judged_at: "2026-09-19T12:00:00.000Z" }));
-      return paged({
-        then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
-          (first ? Promise.reject(new TypeError("fetch failed")) : Promise.resolve({ data: rows, error: null }))
-            .then(resolve, reject),
-      });
-    });
-
-    const result = await readFacets(keys, ["human_food"]);
-
-    expect(call).toBeGreaterThan(1);
-    expect(result.errors).toBe(1);
-    expect(result.size).toBeGreaterThan(0);
-    expect(result.size).toBeLessThan(160);
-    // Every key is either answered or reported failed with no judgments, never both.
-    for (const key of keys) {
-      const failed = result.failed(key);
-      expect(failed ? result.get(facetCacheKey(key)) : "ok").toBe(failed ? undefined : "ok");
-    }
-    expect(keys.filter((key) => result.failed(key)).length).toBe(160 - result.size);
-    expect(warn).toHaveBeenCalledWith("[facets] cache read failed",
-      expect.objectContaining({ message: "fetch failed" }));
-    warn.mockRestore();
-  });
-
-  it("chunks pair filters by encoded size, never splitting a single clause", () => {
-    expect(chunkPairFilters([])).toEqual([]);
+  it("splits >150 keys into bounded chunks, isolates failed chunks, and never splits one clause", async () => {
     const big = "x".repeat(50);
-    expect(chunkPairFilters([big, big, big], 60)).toEqual([[big], [big], [big]]);
-    expect(chunkPairFilters(["a", "b", "c"], 100)).toEqual([["a", "b", "c"]]);
-  });
-
-  it("does not touch the database for an empty request", async () => {
-    const result = await readFacets([]);
-    expect(result.errors).toBe(0);
-    expect(db.adminClient).not.toHaveBeenCalled();
+    expect([chunkPairFilters([]), chunkPairFilters([big, big, big], 60), chunkPairFilters(["a", "b", "c"], 100)])
+      .toEqual([[], [[big], [big], [big]], [["a", "b", "c"]]]);
+    const keys = makeKeys((i) => `user_food:00000000-0000-4000-8000-${String(i).padStart(12, "0")}:3`);
+    db.or.mockImplementation((f: string) => paged({
+      then: (res: (v: typeof db.response) => unknown) => Promise.resolve({ data: rowsFor(keys, f), error: null }).then(res) }));
+    const ok = await readFacets(keys, ["human_food"]);
+    const sent = db.or.mock.calls.map(([f]) => String(f));
+    expect([ok.errors, ok.size, sent.length > 1]).toEqual([0, 160, true]);
+    for (const f of sent) expect(encodeURIComponent(f).length).toBeLessThanOrEqual(FACET_FILTER_MAX_CHARS);
+    expect(sent.join(",").match(/and\(food_key/g)).toHaveLength(160);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const catKeys = makeKeys((i) => `catalog_revision:${100_000 + i}`);
+    let call = 0;
+    db.or.mockImplementation((f: string) => paged({ then: (res: (v: unknown) => unknown, rej: (r: unknown) => unknown) =>
+      (++call === 1 ? Promise.reject(new TypeError("fetch failed")) : Promise.resolve({ data: rowsFor(catKeys, f), error: null }))
+        .then(res, rej) }));
+    const partial = await readFacets(catKeys, ["human_food"]);
+    expect([call > 1, partial.errors, partial.size > 0 && partial.size < 160]).toEqual([true, 1, true]);
+    for (const k of catKeys) expect(partial.failed(k) ? partial.get(ck(k)) : "ok").toBe(partial.failed(k) ? undefined : "ok");
+    expect(catKeys.filter((k) => partial.failed(k)).length).toBe(160 - partial.size);
+    expect(warn).toHaveBeenCalledWith("[facets] cache read failed", expect.objectContaining({ message: "fetch failed" }));
   });
 });

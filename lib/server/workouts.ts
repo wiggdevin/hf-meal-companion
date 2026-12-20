@@ -1,308 +1,169 @@
-/**
- * Workouts and hand-logged sleep on the server (Lane 4). Every call takes the caller's RLS client
- * and filters on the owner's `user_id` as well, so a row from another account is never read or
- * changed even if a policy were wrong. Nothing here deletes a row: removal stamps `deleted_at`.
- *
- * A HealthKit workout's time, modality and energy belong to HealthKit; an edit may only set its
- * RPE or note (VENDOR_EDITABLE_FIELDS). An edit or delete names the `rev` it saw and loses to a
- * newer one (409 `stale`), the same rule the sync op log uses.
- */
+/** Workouts and manual sleep store (caller RLS + explicit user_id; soft deletes via `deleted_at`). */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { HttpError } from "@/lib/server/auth";
-import { addIsoDays } from "@/lib/server/account-day";
-import { localDateOf } from "@/lib/health/daily";
-import {
-  MAX_WORKOUT_MINUTES, VENDOR_EDITABLE_FIELDS, type ManualSleep, type SleepCreate, type Workout,
-  type WorkoutCreate, type WorkoutPatch,
-} from "@/lib/health/workouts";
 import type { WorkoutModality } from "@/lib/health/contract";
+import { localDateOf } from "@/lib/health/daily";
+import { MAX_WORKOUT_MINUTES, VENDOR_EDITABLE_FIELDS, type ManualSleep, type SleepCreate, type Workout, type WorkoutCreate, type WorkoutPatch } from "@/lib/health/workouts";
+import { addIsoDays } from "@/lib/server/account-day";
+import { HttpError } from "@/lib/server/auth";
+import { failDb, finiteNum, isMissingSchema, ok, toIso } from "@/lib/server/training-shared";
 
 export const MAX_RANGE_DAYS = 92;
-const WORKOUT_COLUMNS = "id, source_id, request_id, modality, title, start_time, end_time, tz, active_kcal, "
-  + "distance_m, avg_hr_bpm, rpe, notes, rev, health_sources(kind)";
-const SLEEP_COLUMNS = "id, local_date, start_time, end_time, duration_minutes, quality, notes, rev";
-const TRAINING_REQ_PREFIX = "training:";
-
-type WorkoutRow = { id: string; source_id: string | null; request_id?: string | null; modality: string;
-  title: string | null; start_time: string; end_time: string; tz: string; active_kcal: number | string | null;
-  distance_m: number | string | null; avg_hr_bpm: number | string | null; rpe: number | null;
-  notes: string | null; rev: number; health_sources: { kind: string } | null };
-type LinkRow = { session_id: string; workout_id: string; status: "linked" | "unlinked" };
-type SleepRow = { id: string; local_date: string; start_time: string; end_time: string;
-  duration_minutes: number; quality: number | null; notes: string | null; rev: number };
-
-/**
- * JG-011: a request id belongs to one entry. A retry gets the stored row back; another entry under
- * the same id is refused, because answering with the first one would lose the second silently. A row
- * changed since it was saved (`rev` above 1) no longer shows what was asked, so it replays.
- */
-function refuseReusedId(row: { start_time: string; end_time: string; rev: number },
-  input: { start: string; end: string }, sameKind: boolean): void {
-  const same = sameKind && Date.parse(row.start_time) === Date.parse(input.start)
-    && Date.parse(row.end_time) === Date.parse(input.end);
-  if (row.rev === 1 && !same) {
-    throw new HttpError(409, "idempotency_conflict", "This request id was already used for another entry. Use a new one.");
-  }
-}
-
-const num = (v: number | string | null): number | null => {
-  if (v === null) return null;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : null;
+const UNAVAILABLE = "Workouts are not available yet.", TRAINING_REQ_PREFIX = "training:";
+const WORKOUT_COLS = "id, source_id, request_id, modality, title, start_time, end_time, tz, active_kcal, distance_m, avg_hr_bpm, rpe, notes, rev, health_sources(kind)";
+const SLEEP_COLS = "id, local_date, start_time, end_time, duration_minutes, quality, notes, rev";
+const PATCH_COLS = { modality: "modality", title: "title", start: "start_time", end: "end_time", activeKcal: "active_kcal", rpe: "rpe", notes: "notes" } as const;
+type WorkoutRow = {
+  id: string; source_id: string | null; request_id?: string | null; modality: string; title: string | null;
+  start_time: string; end_time: string; tz: string; active_kcal: number | string | null; distance_m: number | string | null;
+  avg_hr_bpm: number | string | null; rpe: number | null; notes: string | null; rev: number; health_sources: { kind: string } | null;
 };
-
-function toWorkout(row: WorkoutRow): Workout {
-  return { id: row.id, modality: row.modality as WorkoutModality, title: row.title,
-    start: new Date(row.start_time).toISOString(), end: new Date(row.end_time).toISOString(),
-    tz: row.tz, activeKcal: num(row.active_kcal), distanceM: num(row.distance_m),
-    avgHrBpm: num(row.avg_hr_bpm), rpe: row.rpe, notes: row.notes,
-    source: row.source_id === null ? "manual" : row.health_sources?.kind ?? "unknown", rev: row.rev };
-}
-
-function toSleep(row: SleepRow): ManualSleep {
-  return { id: row.id, localDate: String(row.local_date).slice(0, 10),
-    start: new Date(row.start_time).toISOString(), end: new Date(row.end_time).toISOString(),
-    minutes: row.duration_minutes, quality: row.quality, notes: row.notes };
-}
-
-/** A missing table (the migration has not reached this database) is a 503, never a 500 leak. */
-function failed(what: string, error: { code?: string; message: string }): never {
-  if (error.code === "42P01" || error.code === "PGRST205") {
-    throw new HttpError(503, "unavailable", "Workouts are not available yet.");
-  }
-  throw new Error(`${what}: ${error.message}`);
-}
-
+type LinkRow = { session_id: string; workout_id: string; status: "linked" | "unlinked" };
+type SleepRow = { id: string; local_date: string; start_time: string; end_time: string; duration_minutes: number; quality: number | null; notes: string | null; rev: number };
+const q = <T,>(res: { data: T; error: { code?: string; message?: string } | null }, what: string) => ok(res, what, UNAVAILABLE);
+const fail = (what: string, error: { code?: string; message: string }): never => failDb(what, error, UNAVAILABLE);
+const stale = () => new HttpError(409, "stale", "This workout changed. Refresh and try again.");
+const chunksOf = <T,>(items: T[], size = 150) => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
+const sessionIdOf = (r: Pick<WorkoutRow, "source_id" | "request_id">) =>
+  r.source_id === null && typeof r.request_id === "string" && r.request_id.startsWith(TRAINING_REQ_PREFIX) ? r.request_id.slice(TRAINING_REQ_PREFIX.length) : null;
+const isLinkRow = (r: unknown): r is LinkRow => typeof r === "object" && r !== null
+  && typeof (r as Record<string, unknown>).session_id === "string" && typeof (r as Record<string, unknown>).workout_id === "string"
+  && ((r as Record<string, unknown>).status === "linked" || (r as Record<string, unknown>).status === "unlinked");
+const toWorkout = (r: WorkoutRow): Workout => ({
+  id: r.id, modality: r.modality as WorkoutModality, title: r.title, start: toIso(r.start_time), end: toIso(r.end_time), tz: r.tz,
+  activeKcal: finiteNum(r.active_kcal), distanceM: finiteNum(r.distance_m), avgHrBpm: finiteNum(r.avg_hr_bpm),
+  rpe: r.rpe, notes: r.notes, source: r.source_id === null ? "manual" : r.health_sources?.kind ?? "unknown", rev: r.rev,
+});
+const toSleep = (r: SleepRow): ManualSleep => ({
+  id: r.id, localDate: String(r.local_date).slice(0, 10), start: toIso(r.start_time), end: toIso(r.end_time),
+  minutes: r.duration_minutes, quality: r.quality, notes: r.notes,
+});
 export function checkRange(from: string, to: string): void {
   const span = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000;
-  if (!(span >= 0) || span > MAX_RANGE_DAYS) {
-    throw new HttpError(400, "bad_request", `from..to must be 0 to ${MAX_RANGE_DAYS} days.`);
-  }
+  if (!(span >= 0) || span > MAX_RANGE_DAYS) throw new HttpError(400, "bad_request", `from..to must be 0 to ${MAX_RANGE_DAYS} days.`);
 }
-
-const sessionIdOf = (row: Pick<WorkoutRow, "source_id" | "request_id">): string | null =>
-  row.source_id === null && typeof row.request_id === "string" && row.request_id.startsWith(TRAINING_REQ_PREFIX)
-    ? row.request_id.slice(TRAINING_REQ_PREFIX.length) : null;
-
-const isLinkRow = (r: unknown): r is LinkRow => typeof r === "object" && r !== null
-  && typeof (r as Record<string, unknown>).session_id === "string"
-  && typeof (r as Record<string, unknown>).workout_id === "string"
-  && ((r as Record<string, unknown>).status === "linked" || (r as Record<string, unknown>).status === "unlinked");
-
-function chunksOf<T>(items: T[], size = 150): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
-  return out;
+/** Refuse reusing a request id for a different entry while still at rev 1 (JG-011). */
+async function replayByRequestId<R extends { start_time: string; end_time: string; rev: number }>(
+  client: SupabaseClient, table: string, cols: string, userId: string, requestId: string, input: { start: string; end: string }, sameKind: (row: R) => boolean,
+): Promise<R> {
+  const { data, error } = await client.from(table).select(cols).eq("user_id", userId).eq("request_id", requestId).maybeSingle();
+  if (error || !data) fail(`${table} replay`, error ?? { message: "no row" });
+  const row = data as unknown as R;
+  const same = sameKind(row) && Date.parse(row.start_time) === Date.parse(input.start) && Date.parse(row.end_time) === Date.parse(input.end);
+  if (row.rev === 1 && !same) throw new HttpError(409, "idempotency_conflict", "This request id was already used for another entry. Use a new one.");
+  return row;
 }
-
 async function readImportLinks(client: SupabaseClient, userId: string, rows: WorkoutRow[]): Promise<LinkRow[]> {
   const sessionIds = [...new Set(rows.map(sessionIdOf).filter((id): id is string => id !== null))];
   const importIds = [...new Set(rows.filter((r) => r.source_id !== null).map((r) => r.id))];
-  if (sessionIds.length === 0 && importIds.length === 0) return [];
-  const queries = [
-    ...chunksOf(sessionIds).map((ids) => client.from("training_import_links")
-      .select("session_id, workout_id, status").eq("user_id", userId).in("session_id", ids)),
-    ...chunksOf(importIds).map((ids) => client.from("training_import_links")
-      .select("session_id, workout_id, status").eq("user_id", userId).in("workout_id", ids)),
-  ];
-  const results = await Promise.all(queries);
+  if (!sessionIds.length && !importIds.length) return [];
+  const fetchLinks = (col: "session_id" | "workout_id", ids: string[]) => chunksOf(ids).map((b) =>
+    client.from("training_import_links").select("session_id, workout_id, status").eq("user_id", userId).in(col, b));
   const seen = new Map<string, LinkRow>();
-  for (const { data, error } of results) {
-    if (error) {
-      if (error.code === "42P01" || error.code === "PGRST205") return [];
-      failed("training_import_links read", error);
-    }
-    for (const item of data ?? []) {
-      if (isLinkRow(item)) seen.set(`${item.session_id}:${item.workout_id}`, item);
-    }
+  for (const { data, error } of await Promise.all([...fetchLinks("session_id", sessionIds), ...fetchLinks("workout_id", importIds)])) {
+    if (error) { if (isMissingSchema(error.code)) return []; fail("training_import_links read", error); }
+    for (const item of data ?? []) if (isLinkRow(item)) seen.set(`${item.session_id}:${item.workout_id}`, item);
   }
   return [...seen.values()];
 }
-
-/** Live workouts whose start falls on a local date in [from, to] (each row's own zone). */
-export async function listWorkouts(client: SupabaseClient, userId: string, from: string, to: string):
-    Promise<Workout[]> {
-  const { data, error } = await client.from("health_workouts").select(WORKOUT_COLUMNS)
-    .eq("user_id", userId).is("deleted_at", null)
+export async function listWorkouts(client: SupabaseClient, userId: string, from: string, to: string): Promise<Workout[]> {
+  const rows = (q(await client.from("health_workouts").select(WORKOUT_COLS).eq("user_id", userId).is("deleted_at", null)
     .gte("start_time", `${addIsoDays(from, -1)}T00:00:00Z`).lt("start_time", `${addIsoDays(to, 2)}T00:00:00Z`)
-    .order("start_time", { ascending: false }).limit(1000);
-  if (error) failed("health_workouts read", error);
-  const rows = (data ?? []) as unknown as WorkoutRow[];
+    .order("start_time", { ascending: false }).limit(1000), "health_workouts read") ?? []) as unknown as WorkoutRow[];
+  const inRange = (w: Workout) => { const d = localDateOf(w.start, w.tz); return d >= from && d <= to; };
   const links = await readImportLinks(client, userId, rows);
-  if (links.length === 0) {
-    return rows.map(toWorkout).filter((w) => {
-      const date = localDateOf(w.start, w.tz);
-      return date >= from && date <= to;
-    });
-  }
-
-  const liveImportIds = new Set(rows.filter((r) => r.source_id !== null).map((r) => r.id));
+  if (!links.length) return rows.map(toWorkout).filter(inRange);
+  const liveImports = new Set(rows.filter((r) => r.source_id !== null).map((r) => r.id));
   const manualBySession = new Map<string, Pick<WorkoutRow, "rpe" | "active_kcal">>();
-  for (const r of rows) {
-    const sid = sessionIdOf(r);
-    if (sid !== null) manualBySession.set(sid, r);
-  }
-  const activeLinks = links.filter((l) => l.status === "linked");
-  const missingImports = [...new Set(activeLinks.map((l) => l.workout_id).filter((id) => !liveImportIds.has(id)))];
-  if (missingImports.length > 0) {
-    for (const ids of chunksOf(missingImports)) {
-      const extra = await client.from("health_workouts").select("id, source_id")
-        .eq("user_id", userId).in("id", ids).is("deleted_at", null);
-      if (extra.error) failed("health_workouts link check", extra.error);
-      for (const r of (extra.data ?? []) as { id: string; source_id: string | null }[]) {
-        if (r.source_id !== null) liveImportIds.add(r.id);
-      }
+  for (const r of rows) { const sid = sessionIdOf(r); if (sid !== null) manualBySession.set(sid, r); }
+  const fetchChunks = async <T,>(ids: string[], col: string, sel: string, what: string): Promise<T[]> => {
+    const out: T[] = [];
+    for (const b of chunksOf([...new Set(ids)])) {
+      const res = q(await client.from("health_workouts").select(sel).eq("user_id", userId).in(col, b).is("deleted_at", null), what);
+      out.push(...((res ?? []) as unknown as T[]));
     }
+    return out;
+  };
+  const active = links.filter((l) => l.status === "linked");
+  const missingImports = active.map((l) => l.workout_id).filter((id) => !liveImports.has(id));
+  for (const r of await fetchChunks<{ id: string; source_id: string | null }>(missingImports, "id", "id, source_id", "health_workouts link check")) {
+    if (r.source_id !== null) liveImports.add(r.id);
   }
-  const missingManuals = [...new Set(activeLinks
-    .filter((l) => liveImportIds.has(l.workout_id) && !manualBySession.has(l.session_id))
-    .map((l) => `${TRAINING_REQ_PREFIX}${l.session_id}`))];
-  if (missingManuals.length > 0) {
-    for (const reqIds of chunksOf(missingManuals)) {
-      const extra = await client.from("health_workouts").select("request_id, source_id, rpe, active_kcal")
-        .eq("user_id", userId).in("request_id", reqIds).is("deleted_at", null);
-      if (extra.error) failed("health_workouts manual fallback", extra.error);
-      for (const r of (extra.data ?? []) as Pick<WorkoutRow, "request_id" | "source_id" | "rpe" | "active_kcal">[]) {
-        const sid = sessionIdOf(r);
-        if (sid !== null) manualBySession.set(sid, r);
-      }
-    }
+  const missingManuals = active.filter((l) => liveImports.has(l.workout_id) && !manualBySession.has(l.session_id))
+    .map((l) => `${TRAINING_REQ_PREFIX}${l.session_id}`);
+  for (const r of await fetchChunks<Pick<WorkoutRow, "request_id" | "source_id" | "rpe" | "active_kcal">>(
+    missingManuals, "request_id", "request_id, source_id, rpe, active_kcal", "health_workouts manual fallback",
+  )) {
+    const sid = sessionIdOf(r); if (sid !== null) manualBySession.set(sid, r);
   }
-
-  const suppressedSessions = new Set<string>();
-  const linkedSessionByWorkout = new Map<string, string>();
-  for (const l of activeLinks) {
-    if (!liveImportIds.has(l.workout_id)) continue;
-    suppressedSessions.add(l.session_id);
-    linkedSessionByWorkout.set(l.workout_id, l.session_id);
-  }
-  const unlinkedBySession = new Map<string, string[]>();
+  const suppressed = new Set<string>(), linkedByWorkout = new Map<string, string>(), unlinkedBySession = new Map<string, string[]>();
   for (const l of links) {
-    if (l.status !== "unlinked") continue;
-    const list = unlinkedBySession.get(l.session_id) ?? [];
-    list.push(l.workout_id);
-    unlinkedBySession.set(l.session_id, list);
+    if (l.status === "linked" && liveImports.has(l.workout_id)) { suppressed.add(l.session_id); linkedByWorkout.set(l.workout_id, l.session_id); }
+    else if (l.status === "unlinked") unlinkedBySession.set(l.session_id, [...(unlinkedBySession.get(l.session_id) ?? []), l.workout_id]);
   }
-
   return rows.flatMap((row) => {
     const sid = sessionIdOf(row);
-    if (sid !== null && suppressedSessions.has(sid)) return [];
-    const workout = toWorkout(row);
-    const linkedSession = row.source_id !== null ? linkedSessionByWorkout.get(row.id) : undefined;
-    if (linkedSession !== undefined) {
-      const manual = manualBySession.get(linkedSession);
-      if (manual) {
-        workout.rpe = workout.rpe ?? manual.rpe;
-        workout.activeKcal = workout.activeKcal ?? num(manual.active_kcal);
-      }
-    }
-    if (sid !== null) {
-      const unlinked = unlinkedBySession.get(sid);
-      if (unlinked && unlinked.length > 0) workout.unlinkedWorkoutIds = unlinked;
-    }
-    const date = localDateOf(workout.start, workout.tz);
-    return date >= from && date <= to ? [workout] : [];
+    if (sid !== null && suppressed.has(sid)) return [];
+    const workout = toWorkout(row), manual = row.source_id !== null ? manualBySession.get(linkedByWorkout.get(row.id) ?? "") : undefined;
+    if (manual) { workout.rpe = workout.rpe ?? manual.rpe; workout.activeKcal = workout.activeKcal ?? finiteNum(manual.active_kcal); }
+    const unlinked = sid !== null ? unlinkedBySession.get(sid) : undefined;
+    if (unlinked?.length) workout.unlinkedWorkoutIds = unlinked;
+    return inRange(workout) ? [workout] : [];
   });
 }
-
-export async function createWorkout(client: SupabaseClient, userId: string, input: WorkoutCreate):
-    Promise<Workout> {
+export async function createWorkout(client: SupabaseClient, userId: string, input: WorkoutCreate): Promise<Workout> {
   const { data, error } = await client.from("health_workouts").insert({
-    user_id: userId, source_id: null, modality: input.modality, title: input.title ?? null,
-    start_time: input.start, end_time: input.end, tz: input.tz, active_kcal: input.activeKcal ?? null,
-    rpe: input.rpe ?? null, notes: input.notes ?? null,
-    ...(input.requestId !== undefined ? { request_id: input.requestId } : {}),
-  }).select(WORKOUT_COLUMNS).single();
+    user_id: userId, source_id: null, modality: input.modality, title: input.title ?? null, start_time: input.start, end_time: input.end,
+    tz: input.tz, active_kcal: input.activeKcal ?? null, rpe: input.rpe ?? null, notes: input.notes ?? null, ...(input.requestId !== undefined ? { request_id: input.requestId } : {}),
+  }).select(WORKOUT_COLS).single();
   if (error?.code === "23505" && input.requestId) {
-    const again = await client.from("health_workouts").select(WORKOUT_COLUMNS)
-      .eq("user_id", userId).eq("request_id", input.requestId).maybeSingle();
-    if (again.error || !again.data) failed("health_workouts replay", again.error ?? { message: "no row" });
-    const stored = again.data as unknown as WorkoutRow;
-    refuseReusedId(stored, input, stored.modality === input.modality);
-    return toWorkout(stored);
+    return toWorkout(await replayByRequestId<WorkoutRow>(
+      client, "health_workouts", WORKOUT_COLS, userId, input.requestId, input, (r) => r.modality === input.modality,
+    ));
   }
-  if (error) failed("health_workouts insert", error);
+  if (error) fail("health_workouts insert", error);
   return toWorkout(data as unknown as WorkoutRow);
 }
-
 async function liveWorkout(client: SupabaseClient, userId: string, id: string): Promise<WorkoutRow> {
-  const { data, error } = await client.from("health_workouts").select(WORKOUT_COLUMNS)
-    .eq("user_id", userId).eq("id", id).is("deleted_at", null).maybeSingle();
-  if (error) failed("health_workouts read", error);
+  const data = q(await client.from("health_workouts").select(WORKOUT_COLS).eq("user_id", userId).eq("id", id).is("deleted_at", null).maybeSingle(), "health_workouts read");
   if (!data) throw new HttpError(404, "not_found", "Workout not found.");
   return data as unknown as WorkoutRow;
 }
-
-export async function updateWorkout(client: SupabaseClient, userId: string, id: string,
-  patch: WorkoutPatch): Promise<Workout> {
+export async function updateWorkout(client: SupabaseClient, userId: string, id: string, patch: WorkoutPatch): Promise<Workout> {
   const row = await liveWorkout(client, userId, id);
-  if (row.rev !== patch.rev) throw new HttpError(409, "stale", "This workout changed. Refresh and try again.");
-  const { rev: _rev, ...fields } = patch;
-  const named = Object.keys(fields).filter((k) => fields[k as keyof typeof fields] !== undefined);
+  if (row.rev !== patch.rev) throw stale();
+  const { rev: _rev, ...fields } = patch, named = Object.keys(fields).filter((k) => fields[k as keyof typeof fields] !== undefined);
   if (row.source_id !== null && named.some((k) => !(VENDOR_EDITABLE_FIELDS as readonly string[]).includes(k))) {
     throw new HttpError(422, "vendor_owned", "Only effort and notes can change on a synced workout.");
   }
-  const start = fields.start ?? row.start_time;
-  const end = fields.end ?? row.end_time;
+  const start = fields.start ?? row.start_time, end = fields.end ?? row.end_time;
   if (!(Date.parse(end) > Date.parse(start))) throw new HttpError(422, "invalid", "End must be after start.");
-  if ((fields.start !== undefined || fields.end !== undefined)
-    && Date.parse(end) - Date.parse(start) > MAX_WORKOUT_MINUTES * 60_000) {
+  if ((fields.start !== undefined || fields.end !== undefined) && Date.parse(end) - Date.parse(start) > MAX_WORKOUT_MINUTES * 60_000) {
     throw new HttpError(422, "invalid", "Workout length must be 1,440 minutes or less.");
   }
   const update: Record<string, unknown> = { rev: row.rev + 1, updated_at: new Date().toISOString() };
-  if (fields.modality !== undefined) update.modality = fields.modality;
-  if (fields.title !== undefined) update.title = fields.title;
-  if (fields.start !== undefined) update.start_time = fields.start;
-  if (fields.end !== undefined) update.end_time = fields.end;
-  if (fields.activeKcal !== undefined) update.active_kcal = fields.activeKcal;
-  if (fields.rpe !== undefined) update.rpe = fields.rpe;
-  if (fields.notes !== undefined) update.notes = fields.notes;
-  const { data, error } = await client.from("health_workouts").update(update)
-    .eq("user_id", userId).eq("id", id).eq("rev", row.rev).is("deleted_at", null)
-    .select(WORKOUT_COLUMNS).maybeSingle();
-  if (error) failed("health_workouts update", error);
-  if (!data) throw new HttpError(409, "stale", "This workout changed. Refresh and try again.");
+  for (const [k, col] of Object.entries(PATCH_COLS)) if (fields[k as keyof typeof PATCH_COLS] !== undefined) update[col] = fields[k as keyof typeof PATCH_COLS];
+  const data = q(await client.from("health_workouts").update(update).eq("user_id", userId).eq("id", id)
+    .eq("rev", row.rev).is("deleted_at", null).select(WORKOUT_COLS).maybeSingle(), "health_workouts update");
+  if (!data) throw stale();
   return toWorkout(data as unknown as WorkoutRow);
 }
-
-export async function deleteWorkout(client: SupabaseClient, userId: string, id: string, rev: number | null):
-    Promise<void> {
+export async function deleteWorkout(client: SupabaseClient, userId: string, id: string, rev: number | null): Promise<void> {
   const row = await liveWorkout(client, userId, id);
-  if (rev !== null && row.rev !== rev) throw new HttpError(409, "stale", "This workout changed. Refresh and try again.");
+  if (rev !== null && row.rev !== rev) throw stale();
   const now = new Date().toISOString();
-  const { data, error } = await client.from("health_workouts")
-    .update({ deleted_at: now, updated_at: now, rev: row.rev + 1 })
-    .eq("user_id", userId).eq("id", id).eq("rev", row.rev).is("deleted_at", null).select("id");
-  if (error) failed("health_workouts delete", error);
-  if (!data || data.length === 0) throw new HttpError(409, "stale", "This workout changed. Refresh and try again.");
+  const data = q(await client.from("health_workouts").update({ deleted_at: now, updated_at: now, rev: row.rev + 1 })
+    .eq("user_id", userId).eq("id", id).eq("rev", row.rev).is("deleted_at", null).select("id"), "health_workouts delete");
+  if (!data?.length) throw stale();
 }
-
-/** Hand-logged nights filed under the local date each BEGAN, the rule every sleep source uses. */
-export async function listManualSleep(client: SupabaseClient, userId: string, from: string, to: string):
-    Promise<ManualSleep[]> {
-  const { data, error } = await client.from("manual_sleep_logs").select(SLEEP_COLUMNS)
-    .eq("user_id", userId).is("deleted_at", null).gte("local_date", from).lte("local_date", to)
-    .order("local_date", { ascending: false }).limit(200);
-  if (error) failed("manual_sleep_logs read", error);
-  return ((data ?? []) as SleepRow[]).map(toSleep);
-}
-
-/** Idempotent on `requestId`: a retried save returns the row the first one wrote. */
-export async function createManualSleep(client: SupabaseClient, userId: string, input: SleepCreate):
-    Promise<ManualSleep> {
-  const minutes = Math.round((Date.parse(input.end) - Date.parse(input.start)) / 60_000);
+export const listManualSleep = async (client: SupabaseClient, userId: string, from: string, to: string): Promise<ManualSleep[]> =>
+  ((q(await client.from("manual_sleep_logs").select(SLEEP_COLS).eq("user_id", userId).is("deleted_at", null)
+    .gte("local_date", from).lte("local_date", to).order("local_date", { ascending: false }).limit(200), "manual_sleep_logs read") ?? []) as SleepRow[]).map(toSleep);
+export async function createManualSleep(client: SupabaseClient, userId: string, input: SleepCreate): Promise<ManualSleep> {
   const { data, error } = await client.from("manual_sleep_logs").insert({
-    user_id: userId, local_date: localDateOf(input.start, input.tz), start_time: input.start,
-    end_time: input.end, duration_minutes: minutes, quality: input.quality ?? null,
-    notes: input.notes ?? null, request_id: input.requestId,
-  }).select(SLEEP_COLUMNS).single();
-  if (error?.code === "23505") {
-    const again = await client.from("manual_sleep_logs").select(SLEEP_COLUMNS)
-      .eq("user_id", userId).eq("request_id", input.requestId).maybeSingle();
-    if (again.error || !again.data) failed("manual_sleep_logs replay", again.error ?? { message: "no row" });
-    refuseReusedId(again.data as SleepRow, input, true);
-    return toSleep(again.data as SleepRow);
-  }
-  if (error) failed("manual_sleep_logs insert", error);
+    user_id: userId, local_date: localDateOf(input.start, input.tz), start_time: input.start, end_time: input.end,
+    duration_minutes: Math.round((Date.parse(input.end) - Date.parse(input.start)) / 60_000), quality: input.quality ?? null, notes: input.notes ?? null, request_id: input.requestId,
+  }).select(SLEEP_COLS).single();
+  if (error?.code === "23505") return toSleep(await replayByRequestId<SleepRow>(client, "manual_sleep_logs", SLEEP_COLS, userId, input.requestId, input, () => true));
+  if (error) fail("manual_sleep_logs insert", error);
   return toSleep(data as SleepRow);
 }

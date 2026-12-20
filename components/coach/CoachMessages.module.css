@@ -1,80 +1,15 @@
-/* Airy message hierarchy (Blueprint §4.1):
- * - User turns: right-aligned dark-glass bubble (max 80%).
- * - Dash turns: no cramped box — plain text on the ground with a 24 px orb marker on line 1.
- * - Mono source line below where present. */
-
-.turn {
-  display: flex;
-  width: 100%;
-  min-width: 0;
-}
-
-.turnMine {
-  justify-content: flex-end;
-}
-
-.turnTheirs {
-  justify-content: flex-start;
-  align-items: flex-start;
-  gap: 10px;
-}
-
-.orbMarker {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  margin-top: 2px;
-}
-
-.userBubble {
-  min-width: 0;
-  max-width: 80%;
-}
-
-.dashBody {
-  min-width: 0;
-  flex: 1;
-}
-
-.mine {
-  background: rgb(28 29 33 / 0.78);
-  color: #f4f4f6;
-  border: 1px solid rgb(255 255 255 / 0.14);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-  border-radius: 20px 20px 6px 20px;
-  font: 500 15px/1.44 var(--dash-text, var(--font-text-face, sans-serif));
-}
-
-html[data-ground="white"] .mine {
-  background: rgb(20 22 26 / 0.88);
-  color: #ffffff;
-  border-color: rgb(11 12 14 / 0.14);
-}
-
-.theirs {
-  padding: 2px 0;
-  color: var(--color-charcoal, #f4f4f6);
-  font: 400 16px/1.52 var(--dash-text, var(--font-text-face, sans-serif));
-}
-
-/* On its way: crisp outline of the bubble it becomes, keeping contrast above 4.5:1. */
-.pending {
-  background: rgb(var(--primary-rgb) / 0.1);
-  color: var(--color-charcoal);
-  border: 1px solid rgb(var(--primary-rgb) / 0.42);
-}
-
-.sourceLine {
-  display: block;
-  margin-top: 8px;
-  font-family: var(--dash-mono, var(--font-mono, monospace));
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.03em;
-  line-height: 1.35;
-  color: var(--color-text-muted, #a5a6a9);
-}
+.turn { display: flex; width: 100%; min-width: 0; }
+.turnMine { justify-content: flex-end; }
+.turnTheirs { justify-content: flex-start; align-items: flex-start; gap: 10px; }
+.orbMarker { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-top: 2px; }
+.userBubble { min-width: 0; max-width: 80%; }
+.dashBody { min-width: 0; flex: 1; }
+.mine { background: rgb(28 29 33 / 0.78); color: #f4f4f6; border: 1px solid rgb(255 255 255 / 0.14);
+  backdrop-filter: blur(14px); border-radius: 20px 20px 6px 20px;
+  font: 500 15px/1.44 var(--dash-text, var(--font-text-face, sans-serif)); }
+html[data-ground="white"] .mine { background: rgb(20 22 26 / 0.88); color: #ffffff; border-color: rgb(11 12 14 / 0.14); }
+.theirs { padding: 2px 0; color: var(--color-charcoal, #f4f4f6);
+  font: 400 16px/1.52 var(--dash-text, var(--font-text-face, sans-serif)); }
+.pending { background: rgb(var(--primary-rgb) / 0.1); color: var(--color-charcoal); border: 1px solid rgb(var(--primary-rgb) / 0.42); }
+.sourceLine { display: block; margin-top: 8px; font-family: var(--dash-mono, var(--font-mono, monospace));
+  font-size: 11px; font-weight: 500; letter-spacing: 0.03em; line-height: 1.35; color: var(--color-text-muted, #a5a6a9); }

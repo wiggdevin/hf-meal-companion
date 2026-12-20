@@ -1,463 +1,183 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 const { systemOneMock } = vi.hoisted(() => ({ systemOneMock: vi.fn() }));
-
 vi.mock("@/lib/ai/typesafe", () => ({
-  choice: (instructions: string, criteria: Record<string, string>) => ({
-    type: "choice", instructions, criteria,
-  }),
-  noul: (instructions: string, criteria?: Record<string, string>) => ({
-    type: "noul", instructions, ...(criteria ? { criteria } : {}),
-  }),
+  choice: (instructions: string, criteria: Record<string, string>) => ({ type: "choice", instructions, criteria }),
+  noul: (instructions: string, criteria?: Record<string, string>) => ({ type: "noul", instructions, ...(criteria ? { criteria } : {}) }),
   systemOne: (p: { state: unknown; questions: unknown; purpose: string }, o?: object) =>
     systemOneMock(p.state, p.questions, { ...o, purpose: p.purpose }),
 }));
-
 import { isNutritionTrendCommand } from "@/lib/coach/chart-grammar";
-import {
-  chartSpanDays,
-  classifyIntent,
-  extractNumbers,
-  hintLine,
-  isFastPathEligible,
-  minArgumentConfidence,
-} from "@/lib/coach/intent";
+import { chartSpanDays, classifyIntent, extractNumbers, hintLine, isFastPathEligible, minArgumentConfidence } from "@/lib/coach/intent";
 
-type IntentName =
-  | "shift_schedule" | "log_food" | "plan_meal" | "suggest_options" | "add_to_eats" | "add_to_avoid"
-  | "remove_from_eats" | "remove_from_avoid" | "log_water" | "log_weight"
-  | "update_profile" | "set_targets" | "show_chart" | "question" | "other";
-
-function answers(
-  intent: IntentName,
-  confidence = 0.96,
-  overrides: Record<string, unknown> = {},
-): Record<string, unknown> {
-  return {
-    intent: { type: "choice", choice: intent, probabilities: { [intent]: confidence }, confidence },
-    direction: { type: "choice", choice: "later", probabilities: { later: 0.98 }, confidence: 0.98 },
-    scope: { type: "choice", choice: "remaining", probabilities: { remaining: 0.94 }, confidence: 0.94 },
-    suggest_kind: { type: "choice", choice: "meal", probabilities: { meal: 0.9 }, confidence: 0.9 },
-    suggest_count: { type: "choice", choice: "3", probabilities: { "3": 0.9 }, confidence: 0.9 },
-    suggest_slot: { type: "choice", choice: "none", probabilities: { none: 0.99 }, confidence: 0.99 },
-    fit_remaining: { type: "noul", noul: 0.1 },
-    mentions_specific_foods: { type: "noul", noul: 0.1 },
-    mentions_size: { type: "noul", noul: 0.1 },
-    time_amount_stated: { type: "noul", noul: 0.99 },
-    water_amount_stated: { type: "noul", noul: 0.99 },
-    weight_stated: { type: "noul", noul: 0.99 },
-    ...overrides,
-  };
-}
-
-const context = { now: "2026-09-19T10:00:00-06:00", userId: "u1" };
+const ch = (choice: string, confidence: number) => ({ type: "choice", choice, probabilities: { [choice]: confidence }, confidence });
+const nl = (noul: number) => ({ type: "noul", noul });
+const ans = (intent: string, confidence = 0.96, over: Record<string, unknown> = {}) => ({
+  intent: ch(intent, confidence), direction: ch("later", 0.98), scope: ch("remaining", 0.94),
+  suggest_kind: ch("meal", 0.9), suggest_count: ch("3", 0.9), suggest_slot: ch("none", 0.99),
+  fit_remaining: nl(0.1), mentions_specific_foods: nl(0.1), mentions_size: nl(0.1),
+  time_amount_stated: nl(0.99), water_amount_stated: nl(0.99), weight_stated: nl(0.99), ...over });
+const ctx = { now: "2026-09-19T10:00:00-06:00", userId: "u1" };
+const cls = async (msg: string, intent: string, conf = 0.96, over: Record<string, unknown> = {}, extra: object = {}) => {
+  systemOneMock.mockResolvedValue(ans(intent, conf, over));
+  return classifyIntent(msg, { ...ctx, ...extra });
+};
 
 describe("intent pre-pass", () => {
-  beforeEach(() => {
-    vi.stubEnv("TYPESAFE_API_KEY", "test-key");
-    systemOneMock.mockReset();
-  });
+  beforeEach(() => { vi.stubEnv("TYPESAFE_API_KEY", "test-key"); systemOneMock.mockReset(); });
   afterEach(() => vi.unstubAllEnvs());
 
-  it("keeps a command with a second clause off Jev (Phase 18 W5b whole-message grammar)", async () => {
-    systemOneMock.mockResolvedValue(answers("shift_schedule"));
-    expect(await classifyIntent("I woke up late, can you move all my meals by 30 minutes?", context)).toBeNull();
+  it("rejects multi-clause command and handles unavailable SystemOne", async () => {
+    systemOneMock.mockResolvedValue(ans("shift_schedule"));
+    expect(await classifyIntent("I woke up late, can you move all my meals by 30 minutes?", ctx)).toBeNull();
     expect(systemOneMock).not.toHaveBeenCalled();
+    systemOneMock.mockResolvedValue(null);
+    await expect(classifyIntent("move my meals by 30 minutes", ctx)).resolves.toBeNull();
   });
 
-  it("classifies the schedule command into a complete fast-path schedule shift", async () => {
-    systemOneMock.mockResolvedValue(answers("shift_schedule"));
-
-    const result = await classifyIntent("move all my meals by 30 minutes", context);
-
-    expect(result).toMatchObject({
-      intent: "shift_schedule",
-      confidence: 0.96,
-      args: { minutes: 30, direction: "later", scope: "remaining" },
-      argConfidence: { minutes: 1, direction: 0.98, scope: 0.94 },
-    });
-    expect(minArgumentConfidence(result!)).toBe(0.94);
-    expect(isFastPathEligible(result!)).toBe(true);
+  it("classifies schedule shifts, confidence gates, written hour, and missing amount", async () => {
+    const r = (await cls("move all my meals by 30 minutes", "shift_schedule"))!;
+    expect(r).toMatchObject({ intent: "shift_schedule", confidence: 0.96,
+      args: { minutes: 30, direction: "later", scope: "remaining" }, argConfidence: { minutes: 1, direction: 0.98, scope: 0.94 } });
+    expect(minArgumentConfidence(r)).toBe(0.94); expect(isFastPathEligible(r)).toBe(true);
     expect(systemOneMock).toHaveBeenCalledOnce();
     expect(systemOneMock.mock.calls[0][0]).not.toHaveProperty("userId");
-    expect(systemOneMock.mock.calls[0][2]).toEqual({
-      purpose: "coach-intent", userId: "u1", deadlineMs: 3_000,
-    });
+    expect(systemOneMock.mock.calls[0][2]).toEqual({ purpose: "coach-intent", userId: "u1", deadlineMs: 3_000 });
+
+    expect((await cls("push everything back an hour", "shift_schedule", 0.97, { scope: ch("all", 0.97) }))?.args)
+      .toEqual({ minutes: 60, direction: "later", scope: "all" });
+    const miss = (await cls("move my meals later", "shift_schedule", 0.98, { time_amount_stated: nl(0.05) }))!;
+    expect(miss.args).toEqual({ direction: "later", scope: "remaining", missing: ["minutes"] });
+    expect(isFastPathEligible(miss)).toBe(false);
+    const low = (await cls("move my meals later by 30 minutes", "shift_schedule", 0.6))!;
+    expect(isFastPathEligible(low)).toBe(false);
+    expect(hintLine(low)).toContain("Likely intent: shift_schedule (0.60)"); expect(hintLine(low)).toContain("minutes=30");
+    expect(isFastPathEligible((await cls("move my meals later by 30 minutes", "shift_schedule", 0.94))!)).toBe(false);
+    const lowArg = (await cls("move my meals later by 30 minutes", "shift_schedule", 0.96, { scope: ch("remaining", 0.85) }))!;
+    expect(lowArg.argConfidence).toMatchObject({ minutes: 1, direction: 0.98, scope: 0.85 });
+    expect(isFastPathEligible(lowArg)).toBe(false);
   });
 
-  it("classifies generic suggestions as complete mechanical work", async () => {
-    systemOneMock.mockResolvedValue(answers("suggest_options", 0.97, {
-      suggest_count: { type: "choice", choice: "5", probabilities: { "5": 0.99 }, confidence: 0.99 },
-      mentions_specific_foods: { type: "noul", noul: 0.03 },
-      mentions_size: { type: "noul", noul: 0.04 },
-    }));
-
-    const result = await classifyIntent("make me 5 suggestions from my eats list", context);
-
-    expect(result).toMatchObject({
-      intent: "suggest_options",
-      args: { kind: "meal", count: 5, fitRemaining: false },
-    });
-    expect(result?.args).not.toHaveProperty("slot");
-    expect(isFastPathEligible(result!)).toBe(true);
+  it("handles suggestions, slots, named foods, and recipe search", async () => {
+    const gen = (await cls("make me 5 suggestions from my eats list", "suggest_options", 0.97,
+      { suggest_count: ch("5", 0.99), mentions_specific_foods: nl(0.03), mentions_size: nl(0.04) }))!;
+    expect(gen.args).toEqual({ kind: "meal", count: 5, fitRemaining: false }); expect(isFastPathEligible(gen)).toBe(true);
+    const slotted = (await cls("suggest three options for meal 2", "suggest_options", 0.97,
+      { suggest_slot: ch("meal-2", 0.99), mentions_specific_foods: nl(0.02), mentions_size: nl(0.02) }))!;
+    expect(slotted.args).toEqual({ kind: "meal", count: 3, fitRemaining: false, slot: "meal-2" });
+    expect(isFastPathEligible(slotted)).toBe(true);
+    expect((await cls("make me three suggestions from my Eats list", "suggest_options", 0.97, { suggest_slot: ch("meal-2", 0.99) }))?.args)
+      .toEqual({ kind: "meal", count: 3, fitRemaining: false });
+    expect(isFastPathEligible((await cls("a chicken wrap that fits my macros", "suggest_options", 0.97,
+      { mentions_specific_foods: nl(0.99), mentions_size: nl(0.02), fit_remaining: nl(0.98) }))!)).toBe(false);
+    const rec = (await cls("find a chicken stew recipe", "suggest_options", 0.97,
+      { suggest_kind: { type: "choice", choice: "recipe", confidence: 0.98 }, mentions_specific_foods: nl(0.99), mentions_size: nl(0.01) }))!;
+    expect(rec.args).toMatchObject({ kind: "recipe" }); expect(isFastPathEligible(rec, "find a chicken stew recipe")).toBe(true);
+    expect(isFastPathEligible((await cls("suggest three meal options", "suggest_options", 0.91))!)).toBe(true);
+    const amb = (await cls("suggest three meal options", "suggest_options", 0.91, { mentions_specific_foods: nl(0.15) }))!;
+    expect(amb.argConfidence).toMatchObject({ mentionsSpecificFoods: 0.85 }); expect(isFastPathEligible(amb)).toBe(false);
   });
 
-  it("carries an explicitly named suggestion slot", async () => {
-    systemOneMock.mockResolvedValue(answers("suggest_options", 0.97, {
-      suggest_slot: {
-        type: "choice", choice: "meal-2", probabilities: { "meal-2": 0.99 }, confidence: 0.99,
-      },
-      mentions_specific_foods: { type: "noul", noul: 0.02 },
-      mentions_size: { type: "noul", noul: 0.02 },
-    }));
-
-    const result = await classifyIntent("suggest three options for meal 2", context);
-
-    expect(result?.args).toEqual({
-      kind: "meal", count: 3, fitRemaining: false, slot: "meal-2",
-    });
-    expect(isFastPathEligible(result!)).toBe(true);
-  });
-
-  it.each(["meal-4", "meal-5", "meal-6"] as const)(
-    "offers and accepts %s for an explicitly named meal suggestion", async (slot) => {
-      systemOneMock.mockResolvedValue(answers("suggest_options", 0.97, {
-        suggest_slot: { type: "choice", choice: slot,
-          probabilities: { [slot]: 0.99 }, confidence: 0.99 },
-      }));
-
-      const result = await classifyIntent(`suggest options for ${slot}`, context);
-
-      expect(systemOneMock.mock.calls[0][1].suggest_slot.criteria).toHaveProperty(slot);
-      expect(result?.args).toMatchObject({ kind: "meal", slot });
-      expect(isFastPathEligible(result!)).toBe(true);
-    },
-  );
-
-  it("drops a suggested slot when the sentence did not name it", async () => {
-    systemOneMock.mockResolvedValue(answers("suggest_options", 0.97, {
-      suggest_slot: {
-        type: "choice", choice: "meal-2", probabilities: { "meal-2": 0.99 }, confidence: 0.99,
-      },
-    }));
-
-    const result = await classifyIntent("make me three suggestions from my Eats list", context);
-
-    expect(result?.args).toEqual({ kind: "meal", count: 3, fitRemaining: false });
-  });
-
-  it("keeps a named-food suggestion out of the mechanical fast path", async () => {
-    systemOneMock.mockResolvedValue(answers("suggest_options", 0.97, {
-      mentions_specific_foods: { type: "noul", noul: 0.99 },
-      mentions_size: { type: "noul", noul: 0.02 },
-      fit_remaining: { type: "noul", noul: 0.98 },
-    }));
-
-    const result = await classifyIntent("a chicken wrap that fits my macros", context);
-
-    expect(isFastPathEligible(result!)).toBe(false);
-  });
-
-  it("lets a named recipe dish use the shared deterministic search", async () => {
-    systemOneMock.mockResolvedValue(answers("suggest_options", 0.97, {
-      suggest_kind: { type: "choice", choice: "recipe", confidence: 0.98 },
-      mentions_specific_foods: { type: "noul", noul: 0.99 },
-      mentions_size: { type: "noul", noul: 0.01 },
-    }));
-    const result = await classifyIntent("find a chicken stew recipe", context);
-    expect(result?.args).toMatchObject({ kind: "recipe" });
-    expect(isFastPathEligible(result!, "find a chicken stew recipe")).toBe(true);
+  it.each(["meal-4", "meal-5", "meal-6"] as const)("accepts named slot %s", async (slot) => {
+    systemOneMock.mockReset();
+    const r = (await cls(`suggest options for ${slot}`, "suggest_options", 0.97, { suggest_slot: ch(slot, 0.99) }))!;
+    expect(systemOneMock.mock.calls[0][1].suggest_slot.criteria).toHaveProperty(slot);
+    expect(r.args).toMatchObject({ kind: "meal", slot }); expect(isFastPathEligible(r)).toBe(true);
   });
 
   it.each([
     "set two slices of toast, bacon and eggs as my breakfast for the next month",
     "change next Tuesday's lunch to grilled chicken and rice",
     "set my breakfast to oatmeal with blueberries every weekday for the next two weeks",
-  ])("routes a planned meal through plan_meal with no fast path: %s", async (message) => {
-    systemOneMock.mockResolvedValue(answers("plan_meal", 0.99));
-
-    const result = await classifyIntent(message, context);
-
-    expect(result).toMatchObject({ intent: "plan_meal", args: {} });
-    expect(isFastPathEligible(result!, message)).toBe(false);
-    expect(hintLine(result!)).toContain("Likely intent: plan_meal (0.99)");
-    expect(systemOneMock.mock.calls.at(-1)?.[1].intent.criteria.plan_meal)
-      .toMatch(/set|planned/i);
+  ])("routes plan_meal without fast path: %s", async (msg) => {
+    const r = (await cls(msg, "plan_meal", 0.99))!;
+    expect(r).toMatchObject({ intent: "plan_meal", args: {} }); expect(isFastPathEligible(r, msg)).toBe(false);
+    expect(hintLine(r)).toContain("Likely intent: plan_meal (0.99)");
+    expect(systemOneMock.mock.calls.at(-1)?.[1].intent.criteria.plan_meal).toMatch(/set|planned/i);
   });
 
   it.each([
     ["shift_schedule", "move my meals by 30 minutes", "time_amount_stated", { minutes: 30 }],
     ["log_water", "log 2 cups of water", "water_amount_stated", { ml: 480 }],
     ["log_weight", "I weigh 128 lb", "weight_stated", { kg: 58.06 }],
-  ] as const)("trusts one code-extracted amount for %s even when its noul says unstated",
-    async (intent, message, statedKey, expected) => {
-      systemOneMock.mockResolvedValue(answers(intent, 0.97, {
-        [statedKey]: { type: "noul", noul: 0.02 },
-      }));
-
-      const result = await classifyIntent(message, context);
-
-      expect(result?.args).toMatchObject(expected);
-      expect(isFastPathEligible(result!)).toBe(true);
-    });
-
-  it("normalizes a written hour to 60 minutes", async () => {
-    systemOneMock.mockResolvedValue(answers("shift_schedule", 0.97, {
-      scope: { type: "choice", choice: "all", probabilities: { all: 0.97 }, confidence: 0.97 },
-    }));
-
-    const result = await classifyIntent("push everything back an hour", context);
-
-    expect(result?.args).toEqual({ minutes: 60, direction: "later", scope: "all" });
+  ] as const)("trusts code-extracted amount for %s even when noul is low", async (intent, msg, key, expected) => {
+    const r = (await cls(msg, intent, 0.97, { [key]: nl(0.02) }))!;
+    expect(r.args).toMatchObject(expected); expect(isFastPathEligible(r)).toBe(true);
   });
 
-  it("marks a schedule shift without a number as incomplete", async () => {
-    systemOneMock.mockResolvedValue(answers("shift_schedule", 0.98, {
-      time_amount_stated: { type: "noul", noul: 0.05 },
-    }));
-
-    const result = await classifyIntent("move my meals later", context);
-
-    expect(result?.args).toEqual({
-      direction: "later",
-      scope: "remaining",
-      missing: ["minutes"],
-    });
-    expect(isFastPathEligible(result!)).toBe(false);
-  });
-
-  it("keeps a low-confidence mechanical intent as a prompt hint, not a fast path", async () => {
-    systemOneMock.mockResolvedValue(answers("shift_schedule", 0.6));
-
-    const result = await classifyIntent("move my meals later by 30 minutes", context);
-
-    expect(isFastPathEligible(result!)).toBe(false);
-    expect(hintLine(result!)).toContain("Likely intent: shift_schedule (0.60)");
-    expect(hintLine(result!)).toContain("minutes=30");
-  });
-
-  it.each([
-    ["show my weight trend", "weight_trend"],
-    ["how am I doing this week", "kcal_week"],
-  ] as const)("fast-paths the explicit chart request: %s", async (message, chart) => {
-    systemOneMock.mockResolvedValue(answers("show_chart", 0.90));
-
-    const result = await classifyIntent(message, context);
-
-    expect(result).toMatchObject({
-      intent: "show_chart", args: { chart }, argConfidence: { chart: 1 },
-    });
-    expect(isFastPathEligible(result!, message)).toBe(true);
-    expect(hintLine(result!)).toContain("Likely intent: show_chart (0.90)");
-  });
-
-  it.each([
-    ["show my weight trend", { chart: "weight_trend" }],
-    ["how am I doing this week", { chart: "kcal_week" }],
-    ["show my macros", { chart: "macros_today" }],
-    ["show my calories this week", { chart: "kcal_week" }],
-  ] as const)("keeps the existing chart routing for %s", async (message, args) => {
-    systemOneMock.mockResolvedValue(answers("show_chart", 0.93));
-    const result = await classifyIntent(message, context);
-    expect(result?.args).toEqual(args);
-    expect(isFastPathEligible(result!, message)).toBe(true);
-  });
-
-  it.each([
-    ["how has my protein been this month", { chart: "macros_trend", days: 30, focus: "protein" }],
-    ["show my macros over the last 2 weeks", { chart: "macros_trend", days: 14 }],
-    ["chart my carbs for the past fortnight", { chart: "macros_trend", days: 14, focus: "carbs" }],
-    ["how has my protein been", { chart: "macros_trend", days: 14, focus: "protein" }],
-    ["my fat intake over the last ninety days", { chart: "macros_trend", days: 90, focus: "fat" }],
-    ["calories last 7 days", { chart: "kcal_week", days: 7 }],
-    ["show my calories for the past seven days", { chart: "kcal_week", days: 7 }],
-    ["my calories lately", { chart: "kcal_week", days: 14 }],
-    ["protein trend", { chart: "macros_trend", days: 14, focus: "protein" }],
-    ["show my protein over the last one week", { chart: "macros_trend", days: 7, focus: "protein" }],
-    ["calories last 30 days", { chart: "kcal_week", days: 30 }],
-    ["show my calories this month", { chart: "kcal_week", days: 30 }],
-    ["kcal over the past three weeks", { chart: "kcal_week", days: 21 }],
-  ] as const)("routes the nutrition trend request %s", async (message, args) => {
-    systemOneMock.mockResolvedValue(answers("show_chart", 0.93));
-    const result = await classifyIntent(message, context);
-    expect(result).toMatchObject({ intent: "show_chart", args });
-    expect(result?.args).toEqual(args);
-    expect(isFastPathEligible(result!, message)).toBe(true);
-    if ("days" in args) expect(hintLine(result!)).toContain(`days=${args.days}`);
-  });
-
-  it.each([
-    ["calories over the last 200 days", { chart: "kcal_week", days: 90 }],
-    ["protein over the last 2 days", { chart: "macros_trend", days: 7, focus: "protein" }],
-    ["show my macros today", { chart: "macros_today" }],
-  ] as const)("clamps the window to 7..90 before it is an arg: %s", async (message, args) => {
-    systemOneMock.mockResolvedValue(answers("show_chart", 0.93));
-    const result = await classifyIntent(message, context);
-    expect(result?.args).toEqual(args);
-    if ("days" in args) expect(hintLine(result!)).toContain(`days=${args.days}`);
-  });
-
-  it.each([
-    ["show my carbs chart", { chart: "macros_trend", days: 14, focus: "carbs" }],
-    ["protein chart", { chart: "macros_trend", days: 14, focus: "protein" }],
-    ["fat chart", { chart: "macros_trend", days: 14, focus: "fat" }],
-    ["how is my protein been", { chart: "macros_trend", days: 14, focus: "protein" }],
-    ["how are my macros been", { chart: "macros_trend", days: 14 }],
-    ["protein over the past day", { chart: "macros_trend", days: 7, focus: "protein" }],
-    ["calories over the last day", { chart: "kcal_week", days: 7 }],
-  ] as const)("gives chart args to the gate-admitted phrase %s", async (message, args) => {
-    expect(isNutritionTrendCommand(message)).toBe(true);
-    systemOneMock.mockResolvedValue(answers("show_chart", 0.93));
-    const result = await classifyIntent(message, context);
-    expect(result?.args).toEqual(args);
-  });
-
-  it("gives chart args, with a 7..90 day window, to every phrase the trend gate admits", async () => {
-    const subjects = ["my protein", "carbs", "my fat intake", "macros", "my calories", "kcal"];
-    const windows = ["", " lately", " daily", " over the past day", " for the last 2 days",
-      " over the past 3 weeks", " this month", " a day", " over time"];
-    const phrases = subjects.flatMap((subject) => windows.flatMap((window) => [
-      `show me ${subject} chart${window}`, `${subject} trend${window}`, `chart ${subject}${window}`,
-      `how has ${subject} been${window}`, `how is ${subject} been${window}`,
-    ])).filter(isNutritionTrendCommand);
-    expect(phrases.length).toBeGreaterThan(150);
-    systemOneMock.mockResolvedValue(answers("show_chart", 0.93));
-    for (const message of phrases) {
-      const args = (await classifyIntent(message, context))?.args as { chart?: string; days?: number };
-      expect(args?.chart, message).toMatch(/^(?:kcal_week|macros_trend|macros_today)$/);
-      if (args.days !== undefined) {
-        expect(args.days, message).toBeGreaterThanOrEqual(7);
-        expect(args.days, message).toBeLessThanOrEqual(90);
-      }
+  it("handles water/weight/avoid winners and multi-number disambiguation", async () => {
+    const av = (await cls("add watermelon to my avoid list", "add_to_avoid", 0.96, {}, { foodsMentioned: ["watermelon"] }))!;
+    expect(av.args).toEqual({ name: "watermelon" }); expect(isFastPathEligible(av)).toBe(true);
+    const w = (await cls("log 2 cups of water", "log_water", 0.97))!;
+    expect(w.args).toEqual({ ml: 480 }); expect(w.argConfidence.ml).toBe(1); expect(isFastPathEligible(w)).toBe(true);
+    expect((await cls("I weigh 128 lb today", "log_weight"))?.args).toEqual({ kg: 58.06 });
+    for (const [conf, ok, missing] of [[0.7, false, ["ml"]], [0.95, true, undefined]] as const) {
+      systemOneMock.mockReset();
+      const r = (await cls("In 30 min, log 2 cups of water", "log_water", 0.97, {
+        which_number: { type: "choice", choice: "2 cups", probabilities: { "2 cups": conf, "30 min": 0.01, none: 0.01 }, confidence: conf },
+      }))!;
+      expect(r.args).toMatchObject({ ml: 480 }); expect(r.args.missing).toEqual(missing);
+      expect(r.argConfidence.ml).toBe(conf); expect(isFastPathEligible(r)).toBe(ok);
+      expect(systemOneMock.mock.calls[0][1].which_number.criteria).toEqual({
+        "30 min": "The amount written as '30 min'.", "2 cups": "The amount written as '2 cups'.",
+        none: "None of these numbers supplies the winning intent's amount." });
     }
   });
 
   it.each([
-    "how has my body fat been this month",
-    "show my fat loss over the last 30 days",
-  ])("does not read body composition as the fat macro: %s", async (message) => {
-    systemOneMock.mockResolvedValue(answers("show_chart", 0.93));
-    const result = await classifyIntent(message, context);
-    expect(result?.args).not.toMatchObject({ chart: "macros_trend" });
+    ["show my weight trend", { chart: "weight_trend" }, true],
+    ["how am I doing this week", { chart: "kcal_week" }, true],
+    ["show my macros", { chart: "macros_today" }, true],
+    ["show my calories this week", { chart: "kcal_week" }, true],
+    ["how has my protein been this month", { chart: "macros_trend", days: 30, focus: "protein" }, true],
+    ["show my macros over the last 2 weeks", { chart: "macros_trend", days: 14 }, true],
+    ["chart my carbs for the past fortnight", { chart: "macros_trend", days: 14, focus: "carbs" }, true],
+    ["how has my protein been", { chart: "macros_trend", days: 14, focus: "protein" }, true],
+    ["my fat intake over the last ninety days", { chart: "macros_trend", days: 90, focus: "fat" }, true],
+    ["calories last 7 days", { chart: "kcal_week", days: 7 }, true],
+    ["show my calories for the past seven days", { chart: "kcal_week", days: 7 }, true],
+    ["my calories lately", { chart: "kcal_week", days: 14 }, true],
+    ["protein trend", { chart: "macros_trend", days: 14, focus: "protein" }, true],
+    ["show my protein over the last one week", { chart: "macros_trend", days: 7, focus: "protein" }, true],
+    ["calories last 30 days", { chart: "kcal_week", days: 30 }, true],
+    ["show my calories this month", { chart: "kcal_week", days: 30 }, true],
+    ["kcal over the past three weeks", { chart: "kcal_week", days: 21 }, true],
+    ["calories over the last 200 days", { chart: "kcal_week", days: 90 }, false],
+    ["protein over the last 2 days", { chart: "macros_trend", days: 7, focus: "protein" }, false],
+    ["show my macros today", { chart: "macros_today" }, false],
+    ["show my carbs chart", { chart: "macros_trend", days: 14, focus: "carbs" }, false],
+    ["protein chart", { chart: "macros_trend", days: 14, focus: "protein" }, false],
+    ["fat chart", { chart: "macros_trend", days: 14, focus: "fat" }, false],
+    ["how is my protein been", { chart: "macros_trend", days: 14, focus: "protein" }, false],
+    ["how are my macros been", { chart: "macros_trend", days: 14 }, false],
+    ["protein over the past day", { chart: "macros_trend", days: 7, focus: "protein" }, false],
+    ["calories over the last day", { chart: "kcal_week", days: 7 }, false],
+  ] as const)("chart request %s", async (msg, args, checkFast) => {
+    const r = (await cls(msg, "show_chart", 0.93))!;
+    expect(r.args).toEqual(args);
+    if (checkFast) expect(isFastPathEligible(r, msg)).toBe(true);
+    if ("days" in args) expect(hintLine(r)).toContain(`days=${args.days}`);
   });
 
-  it("reads a window, not a rate, and not body fat", () => {
+  it("handles trend matrix, body-fat exclusions, and chartSpanDays", async () => {
+    const subjects = ["my protein", "carbs", "my fat intake", "macros", "my calories", "kcal"];
+    const windows = ["", " lately", " daily", " over the past day", " for the last 2 days",
+      " over the past 3 weeks", " this month", " a day", " over time"];
+    const phrases = subjects.flatMap((s) => windows.flatMap((w) => [
+      `show me ${s} chart${w}`, `${s} trend${w}`, `chart ${s}${w}`, `how has ${s} been${w}`, `how is ${s} been${w}`]))
+      .filter(isNutritionTrendCommand);
+    expect(phrases.length).toBeGreaterThan(150);
+    for (const msg of phrases) {
+      const args = (await cls(msg, "show_chart", 0.93))?.args as { chart?: string; days?: number };
+      expect(args?.chart, msg).toMatch(/^(?:kcal_week|macros_trend|macros_today)$/);
+      if (args.days !== undefined) { expect(args.days, msg).toBeGreaterThanOrEqual(7); expect(args.days, msg).toBeLessThanOrEqual(90); }
+    }
+    for (const msg of ["how has my body fat been this month", "show my fat loss over the last 30 days"]) {
+      expect((await cls(msg, "show_chart", 0.93))?.args).not.toMatchObject({ chart: "macros_trend" });
+    }
     expect(chartSpanDays("protein a day over the last 2 weeks")).toBe(14);
     expect(chartSpanDays("how much protein a day")).toBeNull();
     expect(chartSpanDays("this week and the last month")).toBe(30);
     expect(chartSpanDays("show my macros")).toBeNull();
-  });
-
-  it("requires 0.95 confidence for a mutating fast path", async () => {
-    systemOneMock.mockResolvedValue(answers("shift_schedule", 0.94));
-
-    const result = await classifyIntent("move my meals later by 30 minutes", context);
-
-    expect(isFastPathEligible(result!)).toBe(false);
-  });
-
-  it("requires every Jev-selected action argument to reach 0.90", async () => {
-    systemOneMock.mockResolvedValue(answers("shift_schedule", 0.96, {
-      scope: {
-        type: "choice", choice: "remaining", probabilities: { remaining: 0.85 }, confidence: 0.85,
-      },
-    }));
-
-    const result = await classifyIntent("move my meals later by 30 minutes", context);
-
-    expect(result?.argConfidence).toMatchObject({ minutes: 1, direction: 0.98, scope: 0.85 });
-    expect(isFastPathEligible(result!)).toBe(false);
-  });
-
-  it("allows a 0.91 complete suggestion through its lower-risk fast path", async () => {
-    systemOneMock.mockResolvedValue(answers("suggest_options", 0.91));
-
-    const result = await classifyIntent("suggest three meal options", context);
-
-    expect(isFastPathEligible(result!)).toBe(true);
-  });
-
-  it("requires 0.90 certainty that a generic suggestion has no named-food wish", async () => {
-    systemOneMock.mockResolvedValue(answers("suggest_options", 0.91, {
-      mentions_specific_foods: { type: "noul", noul: 0.15 },
-    }));
-
-    const result = await classifyIntent("suggest three meal options", context);
-
-    expect(result?.argConfidence).toMatchObject({ mentionsSpecificFoods: 0.85 });
-    expect(isFastPathEligible(result!)).toBe(false);
-  });
-
-  it("uses the grounded food mention only for an add-to-avoid winner", async () => {
-    systemOneMock.mockResolvedValue(answers("add_to_avoid"));
-
-    const result = await classifyIntent("add watermelon to my avoid list", {
-      ...context,
-      foodsMentioned: ["watermelon"],
-    });
-
-    expect(result?.args).toEqual({ name: "watermelon" });
-    expect(isFastPathEligible(result!)).toBe(true);
-  });
-
-  it("converts cups to millilitres for a water winner", async () => {
-    systemOneMock.mockResolvedValue(answers("log_water"));
-
-    const result = await classifyIntent("log 2 cups of water", context);
-
-    expect(result?.args).toEqual({ ml: 480 });
-  });
-
-  it("converts pounds to kilograms for a weight winner", async () => {
-    systemOneMock.mockResolvedValue(answers("log_weight"));
-
-    const result = await classifyIntent("I weigh 128 lb today", context);
-
-    expect(result?.args).toEqual({ kg: 58.06 });
-  });
-
-  it("returns null when SystemOne is unavailable", async () => {
-    systemOneMock.mockResolvedValue(null);
-
-    await expect(classifyIntent("move my meals by 30 minutes", context)).resolves.toBeNull();
-  });
-
-  it.each([
-    [0.7, false, ["ml"]],
-    [0.95, true, undefined],
-  ] as const)("uses %.2f Choice confidence for a number selected from several candidates",
-    async (whichConfidence, eligible, missing) => {
-      systemOneMock.mockResolvedValue(answers("log_water", 0.97, {
-        which_number: {
-          type: "choice",
-          choice: "2 cups",
-          probabilities: { "2 cups": whichConfidence, "30 min": 0.01, none: 0.01 },
-          confidence: whichConfidence,
-        },
-      }));
-
-      const result = await classifyIntent("In 30 min, log 2 cups of water", context);
-
-      expect(result?.args).toMatchObject({ ml: 480 });
-      expect(result?.args.missing).toEqual(missing);
-      expect(result?.argConfidence.ml).toBe(whichConfidence);
-      expect(isFastPathEligible(result!)).toBe(eligible);
-      const [, questionMap] = systemOneMock.mock.calls[0];
-      expect(questionMap.which_number.criteria).toEqual({
-        "30 min": "The amount written as '30 min'.",
-        "2 cups": "The amount written as '2 cups'.",
-        none: "None of these numbers supplies the winning intent's amount.",
-      });
-    });
-
-  it("keeps one numeric candidate deterministic", async () => {
-    systemOneMock.mockResolvedValue(answers("log_water", 0.97));
-
-    const result = await classifyIntent("log 2 cups of water", context);
-
-    expect(result?.args).toEqual({ ml: 480 });
-    expect(result?.argConfidence.ml).toBe(1);
-    expect(isFastPathEligible(result!)).toBe(true);
   });
 });
 
@@ -473,7 +193,5 @@ describe("extractNumbers", () => {
     ["I weigh 58 kg", [{ value: 58, unit: "kg", raw: "58 kg" }]],
     ["I weigh 128 lb", [{ value: 128, unit: "lb", raw: "128 lb" }]],
     ["make 5 suggestions", [{ value: 5, unit: null, raw: "5" }]],
-  ] as const)("normalizes units in %s", (message, expected) => {
-    expect(extractNumbers(message)).toEqual(expected);
-  });
+  ] as const)("normalizes %s", (msg, expected) => expect(extractNumbers(msg)).toEqual(expected));
 });

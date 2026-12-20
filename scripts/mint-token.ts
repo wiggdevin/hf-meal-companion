@@ -1,54 +1,24 @@
-/**
- * Mint one personal access token for an explicit account id and print it once.
- *
- *   pnpm exec tsx scripts/mint-token.ts --user-id <uuid> "Codex CLI" read
- *   (needs the Supabase URL and service-role key named in .env.example)
- *
- * Only the SHA-256 hash reaches the database. The raw token is shown once and
- * never again — put it in ZS Vault straight away.
- */
-
+/** Mint one PAT for an explicit account id (SHA-256 hash stored; raw token printed once). */
 import { adminClient } from "@/lib/server/admin";
 import { mintToken, toBytea } from "@/lib/server/tokens";
 import { TOKEN_SCOPES } from "@/lib/mcp/scopes";
 
-const ALLOWED_SCOPES = new Set<string>(TOKEN_SCOPES);
+const ALLOWED = new Set<string>(TOKEN_SCOPES);
 
 async function main(): Promise<void> {
   const [flag, userId, label, ...scopes] = process.argv.slice(2);
   if (flag !== "--user-id" || !userId || !label) {
-    console.error('usage: mint-token.ts --user-id <uuid> "<label>" [scope ...]');
-    process.exit(1);
+    throw new Error('usage: mint-token.ts --user-id <uuid> "<label>" [scope ...]');
   }
-
-  const wanted = scopes.length > 0 ? scopes : ["read"];
-  for (const scope of wanted) {
-    if (!ALLOWED_SCOPES.has(scope)) {
-      console.error(`Unknown scope "${scope}". Use ${TOKEN_SCOPES.join(", ")}.`);
-      process.exit(1);
-    }
-  }
-
+  const wanted = scopes.length ? scopes : ["read"];
+  const bad = wanted.find((s) => !ALLOWED.has(s));
+  if (bad) throw new Error(`Unknown scope "${bad}". Use ${TOKEN_SCOPES.join(", ")}.`);
   const { raw, hash } = mintToken();
-  const { data, error } = await adminClient()
-    .from("api_tokens")
-    .insert({ label, user_id: userId, token_hash: toBytea(hash), scopes: wanted })
-    .select("id")
-    .single();
-
-  if (error) {
-    console.error(`Insert failed: ${error.message}`);
-    process.exit(1);
-  }
-
-  console.log(`token id: ${data.id}`);
-  console.log(`label:    ${label}`);
-  console.log(`scopes:   ${wanted.join(" ")}`);
-  console.log(`token:    ${raw}`);
-  console.log("Shown once. Store it now; the database holds only the hash.");
+  const { data, error } = await adminClient().from("api_tokens")
+    .insert({ label, user_id: userId, token_hash: toBytea(hash), scopes: wanted }).select("id").single();
+  if (error) throw new Error(`Insert failed: ${error.message}`);
+  console.log(`token id: ${data.id}\nlabel:    ${label}\nscopes:   ${wanted.join(" ")}\ntoken:    ${raw}\n`
+    + "Shown once. Store it now; the database holds only the hash.");
 }
 
-main().catch((e: unknown) => {
-  console.error(e instanceof Error ? e.message : String(e));
-  process.exit(1);
-});
+main().catch((e: unknown) => { console.error(e instanceof Error ? e.message : String(e)); process.exit(1); });

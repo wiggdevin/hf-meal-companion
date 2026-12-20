@@ -2,28 +2,10 @@ import { describe, expect, it } from "vitest";
 import { sectionFor } from "./section";
 
 describe("sectionFor", () => {
-  it("maps each tab root to its section hue", () => {
-    expect(sectionFor("/")).toBe("today");
-    expect(sectionFor("/body")).toBe("body");
-    expect(sectionFor("/foods")).toBe("foods");
-    expect(sectionFor("/coach")).toBe("coach");
-    expect(sectionFor("/settings")).toBe("settings");
-  });
-
-  it("keeps a sub-route in its section", () => {
-    expect(sectionFor("/foods/123")).toBe("foods");
-    expect(sectionFor("/settings/targets")).toBe("settings");
-  });
-
-  it("folds recipes and scan into foods, onboarding into settings and week into today", () => {
-    expect(sectionFor("/recipes")).toBe("foods");
-    expect(sectionFor("/scan")).toBe("foods");
-    expect(sectionFor("/week")).toBe("today");
-    expect(sectionFor("/onboarding")).toBe("settings");
-  });
-
-  it("falls back to today for anything else", () => {
-    expect(sectionFor("/sign-in")).toBe("today");
-    expect(sectionFor("/foodsy")).toBe("today");
-  });
+  it.each([
+    ["maps each tab", [["/", "today"], ["/body", "body"], ["/foods", "foods"], ["/coach", "coach"], ["/settings", "settings"]]],
+    ["sub-routes", [["/foods/123", "foods"], ["/settings/targets", "settings"]]],
+    ["folded routes", [["/recipes", "foods"], ["/scan", "foods"], ["/week", "today"], ["/onboarding", "settings"]]],
+    ["fallback", [["/sign-in", "today"], ["/foodsy", "today"]]],
+  ] as const)("%s", (_n, pairs) => pairs.forEach(([p, s]) => expect(sectionFor(p)).toBe(s)));
 });

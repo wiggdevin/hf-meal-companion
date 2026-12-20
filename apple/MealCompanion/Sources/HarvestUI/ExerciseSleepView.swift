@@ -1,186 +1,111 @@
 import SwiftUI
 import MealCore
 
-/// Workouts and sleep from Apple Health (iPhone and Watch), plus manual workout entry anywhere.
-public struct ExerciseSleepView: SwiftUI.View {
+public struct ExerciseSleepView: View {
+    private struct FormState {
+        var modality: WorkoutModality = .strength; var minutes = 45; var kcal = ""
+        var kcalError: String?; var showSignIn = false
+    }
     @Bindable var model: CompanionModel
-    @State private var modality: WorkoutModality = .strength
-    @State private var minutes = 45
-    @State private var kcal = ""
-    @State private var kcalError: String?
-    @State private var showSignIn = false
-
+    @State private var s = FormState()
     public init(model: CompanionModel) { self.model = model }
-
-    public var body: some SwiftUI.View {
-        List {
-            if model.sessionNeedsReauth {
-                Section {
-                    ReauthPromptBanner(pendingCount: model.pendingCount) {
-                        showSignIn = true
-                    }
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                }
-            }
-            if !model.conflictMutations.isEmpty {
-                Section {
-                    ConflictPromptBanner(model: model)
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                }
-            }
+    public var body: some View {
+        #if os(iOS)
+        let navTitle = "Activity"
+        #else
+        let navTitle = "Exercise & Sleep"
+        #endif
+        return List {
+            SyncPromptSections(model: model, onSignIn: { s.showSignIn = true })
             Section("Apple Health") {
                 if model.health.isAvailable {
-                    Button {
-                        Task { await model.requestHealthAccess() }
-                    } label: {
-                        SwiftUI.Text("Allow Apple Health access")
-                            .accessibleTouchTarget()
-                    }
-                    .accessibilityHint("Requests permission to read workouts and sleep from Apple Health")
-                    Button {
-                        Task { await model.syncHealth() }
-                    } label: {
-                        SwiftUI.Text("Sync now")
-                            .accessibleTouchTarget()
-                    }
-                    .accessibilityHint("Syncs recent Apple Health workouts and sleep to JADOS")
+                    Button { Task { await model.requestHealthAccess() } } label: {
+                        Text("Allow Apple Health access").accessibleTouchTarget()
+                    }.accessibilityHint("Requests permission to read workouts and sleep from Apple Health")
+                    Button { Task { await model.syncHealth() } } label: {
+                        Text("Sync now").accessibleTouchTarget()
+                    }.accessibilityHint("Syncs recent Apple Health workouts and sleep to JADOS")
                 } else {
-                    SwiftUI.Text("Apple Health is on iPhone and Apple Watch. On this Mac, log workouts by hand.")
+                    Text("Apple Health is on iPhone and Apple Watch. On this Mac, log workouts by hand.")
                         .foregroundStyle(HarvestTheme.textMuted)
                 }
-                if let status = model.healthStatus {
-                    SwiftUI.Text(status).typeStyle(HarvestTokens.Typography.bodySm).foregroundStyle(HarvestTheme.textSecondary)
+                if let s = model.healthStatus {
+                    Text(s).typeStyle(HarvestTheme.T.bodySm).foregroundStyle(HarvestTheme.textSecondary)
                 }
             }
             Section("Last night") {
-                if let sleep = model.snapshot.sleep, let asleep = sleep.asleepMinutes,
-                   let asleepText = Self.hours(asleep) {
-                    LabeledContent("Asleep", value: asleepText)
-                        .accessibilityElement(children: .combine)
-                    if let inBed = sleep.inBedMinutes, let inBedText = Self.hours(inBed) {
-                        LabeledContent("In bed", value: inBedText)
-                            .accessibilityElement(children: .combine)
+                if let sleep = model.snapshot.sleep, let asleep = sleep.asleepMinutes, let asleepText = Self.hours(asleep) {
+                    LabeledContent("Asleep", value: asleepText).accessibilityElement(children: .combine)
+                    if let inBed = sleep.inBedMinutes, let t = Self.hours(inBed) {
+                        LabeledContent("In bed", value: t).accessibilityElement(children: .combine)
                     }
-                    if let rhr = sleep.restingHeartRate, let rhrInt = WorkoutValidation.safeDisplayInt(rhr, min: 0, max: 300) {
-                        LabeledContent("Resting heart rate", value: "\(rhrInt) bpm")
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("Resting heart rate")
-                            .accessibilityValue("\(rhrInt) beats per minute")
+                    if let rhr = sleep.restingHeartRate, let v = WorkoutValidation.safeDisplayInt(rhr, min: 0, max: 300) {
+                        metricRow("Resting heart rate", "\(v) bpm", "Resting heart rate", "\(v) beats per minute")
                     }
-                    if let hrv = sleep.hrvSdnn, let hrvInt = WorkoutValidation.safeDisplayInt(hrv, min: 0, max: 1000) {
-                        LabeledContent("HRV (SDNN)", value: "\(hrvInt) ms")
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("Heart rate variability")
-                            .accessibilityValue("\(hrvInt) milliseconds")
+                    if let hrv = sleep.hrvSdnn, let v = WorkoutValidation.safeDisplayInt(hrv, min: 0, max: 1000) {
+                        metricRow("HRV (SDNN)", "\(v) ms", "Heart rate variability", "\(v) milliseconds")
                     }
-                    SwiftUI.Text("Short sleep never lowers your food.")
-                        .typeStyle(HarvestTokens.Typography.bodySm).foregroundStyle(HarvestTheme.textMuted)
-                } else {
-                    SwiftUI.Text("No sleep recorded.").foregroundStyle(HarvestTheme.textMuted)
-                }
+                    Text("Short sleep never lowers your food.")
+                        .typeStyle(HarvestTheme.T.bodySm).foregroundStyle(HarvestTheme.textMuted)
+                } else { Text("No sleep recorded.").foregroundStyle(HarvestTheme.textMuted) }
             }
             Section("Log a workout") {
-                Picker("Type", selection: $modality) {
-                    ForEach(WorkoutModality.allCases, id: \.self) { SwiftUI.Text(Self.title($0)).tag($0) }
+                Picker("Type", selection: $s.modality) {
+                    ForEach(WorkoutModality.allCases, id: \.self) { Text(Self.title($0)).tag($0) }
                 }
-                Stepper("\(minutes) min", value: $minutes, in: 5...300, step: 5)
-                    .accessibilityLabel("Workout duration")
-                    .accessibilityValue("\(minutes) minutes")
-                TextField("Active kcal (optional)", text: $kcal)
-                    .accessibilityLabel("Active calories, optional")
-                if let kcalError {
-                    SwiftUI.Text(kcalError)
-                        .typeStyle(HarvestTokens.Typography.bodySm)
-                        .foregroundStyle(HarvestTheme.redInk)
-                        .accessibilityLabel("Error: \(kcalError)")
+                Stepper("\(s.minutes) min", value: $s.minutes, in: 5...300, step: 5)
+                    .accessibilityLabel("Workout duration").accessibilityValue("\(s.minutes) minutes")
+                TextField("Active kcal (optional)", text: $s.kcal).accessibilityLabel("Active calories, optional")
+                if let err = s.kcalError {
+                    Text(err).typeStyle(HarvestTheme.T.bodySm).foregroundStyle(HarvestTheme.redInk)
+                        .accessibilityLabel("Error: \(err)")
                 }
                 Button("Log workout") {
-                    switch WorkoutValidation.parseActiveKcal(kcal) {
-                    case .success(let validKcal):
-                        kcalError = nil
-                        Task { await model.logWorkout(modality: modality, minutes: minutes, kcal: validKcal) }
-                        kcal = ""
-                    case .failure(let error):
-                        kcalError = error.description
+                    switch WorkoutValidation.parseActiveKcal(s.kcal) {
+                    case .success(let v):
+                        s.kcalError = nil; s.kcal = ""
+                        Task { await model.logWorkout(modality: s.modality, minutes: s.minutes, kcal: v) }
+                    case .failure(let err): s.kcalError = err.description
                     }
-                }
-                .buttonStyle(PillButtonStyle())
-                .accessibilityHint("Saves this workout to your JADOS log")
+                }.buttonStyle(PillButtonStyle()).accessibilityHint("Saves this workout to your JADOS log")
             }
             Section("Recent workouts") {
                 if model.snapshot.workouts.isEmpty {
-                    SwiftUI.Text("None in the last week.").foregroundStyle(HarvestTheme.textMuted)
+                    Text("None in the last week.").foregroundStyle(HarvestTheme.textMuted)
                 }
-                ForEach(model.snapshot.workouts) { workout in
-                    let dateText = workout.start.formatted(date: .abbreviated, time: .shortened)
-                    let mins = WorkoutValidation.safeDisplayInt(workout.minutes, min: 0, max: WorkoutValidation.maxMinutes) ?? 0
-                    let activeKcal = workout.activeKcal.flatMap {
-                        WorkoutValidation.safeDisplayInt($0, min: 0, max: Int(WorkoutValidation.maxKcal))
-                    }
+                ForEach(model.snapshot.workouts) { w in
+                    let dateText = w.start.formatted(date: .abbreviated, time: .shortened)
+                    let mins = WorkoutValidation.safeDisplayInt(w.minutes, min: 0, max: WorkoutValidation.maxMinutes) ?? 0
+                    let active = w.activeKcal.flatMap { WorkoutValidation.safeDisplayInt($0, min: 0, max: Int(WorkoutValidation.maxKcal)) }
                     AdaptiveRow(spacing: HarvestTheme.S.xs) {
                         VStack(alignment: .leading) {
-                            SwiftUI.Text(Self.title(workout.modality)).typeStyle(HarvestTokens.Typography.labelMd)
-                            SwiftUI.Text(dateText)
-                                .typeStyle(HarvestTokens.Typography.bodySm).foregroundStyle(HarvestTheme.textMuted)
+                            Text(Self.title(w.modality)).typeStyle(HarvestTheme.T.labelMd)
+                            Text(dateText).typeStyle(HarvestTheme.T.bodySm).foregroundStyle(HarvestTheme.textMuted)
                         }
                     } trailing: {
-                        SwiftUI.Text(Self.workoutDetail(workout))
-                            .typeStyle(HarvestTokens.Typography.bodySm).monospacedDigit()
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(
-                        HarvestAccessibility.workoutRowSummary(
-                            modalityTitle: Self.title(workout.modality),
-                            dateText: dateText,
-                            minutes: mins,
-                            activeKcal: activeKcal
-                        )
-                    )
+                        Text(Self.workoutDetail(w)).typeStyle(HarvestTheme.T.bodySm).monospacedDigit()
+                    }.accessibilityElement(children: .ignore).accessibilityLabel(HarvestAccessibility.workoutRowSummary(
+                        modalityTitle: Self.title(w.modality), dateText: dateText, minutes: mins, activeKcal: active))
                 }
             }
-        }
-        #if os(iOS)
-        .navigationTitle("Activity")
-        .toolbarTitleDisplayMode(.inline)
-        #else
-        .navigationTitle("Exercise & Sleep")
-        #endif
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                SettingsToolbarButton(model: model)
-            }
-        }
-        .sheet(isPresented: $showSignIn) {
-            SignInView(
-                model: model,
-                dismissLabel: "Cancel",
-                onDismiss: { showSignIn = false },
-                onSignedIn: { showSignIn = false }
-            )
-        }
+        }.harvestNav(navTitle, settings: model).signInSheet($s.showSignIn, model: model)
     }
-
-    static func workoutDetail(_ workout: WorkoutRecord) -> String {
-        let mins = WorkoutValidation.safeDisplayInt(workout.minutes, min: 0, max: WorkoutValidation.maxMinutes) ?? 0
-        if let kcal = workout.activeKcal,
-           let kcalInt = WorkoutValidation.safeDisplayInt(kcal, min: 0, max: Int(WorkoutValidation.maxKcal)) {
-            return "\(mins) min · \(kcalInt) kcal"
+    private func metricRow(_ label: String, _ value: String, _ a11yLabel: String, _ a11yValue: String) -> some View {
+        LabeledContent(label, value: value).accessibilityElement(children: .ignore)
+            .accessibilityLabel(a11yLabel).accessibilityValue(a11yValue)
+    }
+    static func workoutDetail(_ w: WorkoutRecord) -> String {
+        let mins = WorkoutValidation.safeDisplayInt(w.minutes, min: 0, max: WorkoutValidation.maxMinutes) ?? 0
+        if let kcal = w.activeKcal, let v = WorkoutValidation.safeDisplayInt(kcal, min: 0, max: Int(WorkoutValidation.maxKcal)) {
+            return "\(mins) min · \(v) kcal"
         }
         return "\(mins) min"
     }
-
-    static func title(_ modality: WorkoutModality) -> String {
-        switch modality {
-        case .strength: "Strength"
-        case .endurance: "Endurance"
-        case .hiit: "HIIT"
-        case .recovery: "Recovery"
-        case .other: "Other"
+    static func title(_ m: WorkoutModality) -> String {
+        switch m {
+        case .strength: "Strength"; case .endurance: "Endurance"; case .hiit: "HIIT"; case .recovery: "Recovery"; case .other: "Other"
         }
     }
-
     static func hours(_ minutes: Double) -> String? {
         guard let m = WorkoutValidation.safeDisplayInt(minutes, min: 0, max: 24 * 60) else { return nil }
         return "\(m / 60) h \(m % 60) min"

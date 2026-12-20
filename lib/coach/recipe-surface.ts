@@ -1,15 +1,4 @@
-/**
- * Guidance for a turn from the Foods page recipe widget (`surface: "recipes"`). It rides in the
- * transcript just before the user's message, only on that surface, so the system prompt (and its
- * golden test) stays byte-identical for every other turn.
- *
- * The owner's asks this block is written for (2026-10-03): "I feel like Italian, is there anything
- * I can have without going over?", "I really want steak", "a friend is coming over and cooking
- * lasagna, how much can I eat?", "it's cold outside, any hearty soup recipes?".
- *
- * Pure. No I/O.
- */
-
+// Transcript-tail guidance for the Foods page recipe widget (keeps the system prompt byte-identical).
 import type { CoachSurface } from "@/lib/coach/types";
 
 export const RECIPE_SURFACE_GUIDANCE: readonly string[] = [
@@ -32,7 +21,5 @@ export const RECIPE_SURFACE_GUIDANCE: readonly string[] = [
   "- Emit NO actions on this surface. The widget logs only when the person taps Log it.",
 ];
 
-/** The transcript lines a turn's surface adds; none for Coach chat or the Plan sheet. */
-export function surfaceGuidance(surface: CoachSurface | undefined): readonly string[] {
-  return surface === "recipes" ? [RECIPE_SURFACE_GUIDANCE.join("\n")] : [];
-}
+export const surfaceGuidance = (surface: CoachSurface | undefined): readonly string[] =>
+  surface === "recipes" ? [RECIPE_SURFACE_GUIDANCE.join("\n")] : [];

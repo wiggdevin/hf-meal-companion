@@ -1,24 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { CONDITION_RULES } from "@/lib/policy/condition-rules";
 import { evaluatePolicy } from "@/lib/policy/constraints";
-import { TEST_PROFILE as DEFAULT_PROFILE } from "@/tests/helpers/constraint-profile";
 import { advisoryFlags, enforcedFlags, PREFERENCE_FLAGS } from "@/lib/profile/onboarding-state";
+import { TEST_PROFILE } from "@/tests/helpers/constraint-profile";
+import { policyEv } from "./_helpers";
 
 describe("condition and onboarding policy boundaries", () => {
-  it("keeps the v1 condition table empty and diagnoses no dietary rule", () => {
+  it("keeps CONDITION_RULES empty and all real app preferences enforced", () => {
+    const ev = policyEv({ allergenTags: [], category: [], onEatsList: true });
     expect(CONDITION_RULES).toEqual([]);
-    const evidence = {
-      foodRefId: null,
-      allergenTags: [],
-      category: [],
-      onEatsList: true,
-      onAvoidList: false,
-    };
-    const withDiagnosis = { ...DEFAULT_PROFILE, conditions: ["ulcerative colitis"] };
-    expect(evaluatePolicy(withDiagnosis, evidence)).toEqual(evaluatePolicy(DEFAULT_PROFILE, evidence));
-  });
-
-  it("makes every real app preference enforced and none advisory", () => {
+    expect(evaluatePolicy({ ...TEST_PROFILE, conditions: ["ulcerative colitis"] }, ev))
+      .toEqual(evaluatePolicy(TEST_PROFILE, ev));
     expect(enforcedFlags()).toEqual(PREFERENCE_FLAGS);
     expect(advisoryFlags()).toEqual([]);
   });

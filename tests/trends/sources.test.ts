@@ -1,44 +1,62 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
-import { beforeEach, describe, expect, it } from "vitest";
-import { bindAccount, unbindAccount } from "@/lib/device/account";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { bindAccount, unbindAccount, type AccountHandle } from "@/lib/device/account";
+import { fetchDaily, readCachedDaily, writeCachedDaily } from "@/lib/health-client";
 import { closeAllAccountDbs, putRow } from "@/lib/sync/idb";
 import { USER_SETTINGS_KEY } from "@/lib/sync/outbox";
-import { hasHealthField, readWaterGoal, readWaterWindow } from "@/lib/trends/sources";
+import { hasHealthField, readHealthWindow, readWaterGoal, readWaterWindow } from "@/lib/trends/sources";
+import { healthRow } from "./fixtures";
 
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
-beforeEach(async () => {
-  await closeAllAccountDbs();
-  unbindAccount();
-  globalThis.indexedDB = new IDBFactory();
-});
+describe("trend sources and health window", () => {
+  const CACHED = { days: [healthRow("2026-09-15", { steps: 1300, active_kcal: 96, sleep_minutes: 444,
+    body_mass_kg: 57.6, resting_heart_rate: 47, hrv_sdnn: 45, readiness_score: 78 })], sources: [] };
+  const FRESH = { days: [{ ...CACHED.days[0], local_date: "2026-10-18", sleep_minutes: 400 }], sources: [] };
+  const store = new Map<string, string>();
+  let h: AccountHandle;
 
-describe("trend sources", () => {
-  it("reads stored cups for the window only, keeping 0 and skipping a deleted row", async () => {
-    const h = bindAccount(A);
-    await putRow(h, "water_log", "2026-10-17", { local_date: "2026-10-17", cups: 0, rev: 1 });
-    await putRow(h, "water_log", "2026-10-18", { local_date: "2026-10-18", cups: 6, rev: 2 });
-    await putRow(h, "water_log", "2026-10-16", { local_date: "2026-10-16", cups: 4, rev: 1, deleted_at: "x" });
-    await putRow(h, "water_log", "2026-01-01", { local_date: "2026-01-01", cups: 9, rev: 1 });
-    const cups = await readWaterWindow(h, ["2026-10-16", "2026-10-17", "2026-10-18", "2026-10-19"]);
-    expect([...(cups ?? new Map()).entries()]).toEqual([["2026-10-17", 0], ["2026-10-18", 6]]);
+  beforeEach(async () => {
+    await closeAllAccountDbs(); store.clear(); unbindAccount(); globalThis.indexedDB = new IDBFactory();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); }, removeItem: (k: string) => { store.delete(k); } });
+    h = bindAccount(A);
   });
+  afterEach(() => vi.unstubAllGlobals());
 
-  it("resolves the water goal per day type from the settings row, and none without a row", async () => {
-    const h = bindAccount(A);
+  it("reads window cups (keeping 0, skipping deleted), resolves water goal, and checks health fields", async () => {
+    for (const [d, cups, extra] of [["2026-10-17", 0, {}], ["2026-10-18", 6, { rev: 2 }],
+      ["2026-10-16", 4, { deleted_at: "x" }], ["2026-01-01", 9, {}]] as const) {
+      await putRow(h, "water_log", d, { local_date: d, cups, rev: 1, ...extra });
+    }
+    expect([...((await readWaterWindow(h, ["2026-10-16", "2026-10-17", "2026-10-18", "2026-10-19"])) ?? new Map()).entries()])
+      .toEqual([["2026-10-17", 0], ["2026-10-18", 6]]);
     expect(await readWaterGoal(h)).toBeNull();
-    await putRow(h, "user_settings", USER_SETTINGS_KEY, { water_goal_cups_training: 10, water_goal_cups_rest: 8,
-      diet_prefs: { flags: [], water: { goalMode: "manual" } } });
+    await putRow(h, "user_settings", USER_SETTINGS_KEY,
+      { water_goal_cups_training: 10, water_goal_cups_rest: 8, diet_prefs: { flags: [], water: { goalMode: "manual" } } });
     const goal = await readWaterGoal(h);
-    expect(goal?.("2026-10-18", "rest")).toBe(8);
-    expect(goal?.("2026-10-18", "training-10")).toBe(10);
+    const row = healthRow("d", { active_kcal: 120 });
+    expect([goal?.("2026-10-18", "rest"), goal?.("2026-10-18", "training-10"),
+      hasHealthField([row], "active_kcal"), hasHealthField([row], "sleep_minutes")]).toEqual([8, 10, true, false]);
   });
 
-  it("knows whether a source carries a measure", () => {
-    const row = { local_date: "d", steps: null, active_kcal: 120, sleep_minutes: null, body_mass_kg: null,
-      sources: [], resting_heart_rate: null, hrv_sdnn: null, readiness_score: null, provenance: {} };
-    expect(hasHealthField([row], "active_kcal")).toBe(true);
-    expect(hasHealthField([row], "sleep_minutes")).toBe(false);
+  it("never overwrites cache on cache:false, returns null on 503/offline, and keeps default caching", async () => {
+    writeCachedDaily(h, CACHED, new Date("2026-09-15T14:00:00Z"));
+    const ok = vi.fn(async () => new Response(JSON.stringify(FRESH), { status: 200 }));
+    expect([(await fetchDaily(h, "2026-09-22", "2026-10-19", { cache: false, fetchImpl: ok })).response?.days[0].local_date,
+      readCachedDaily(h)?.response]).toEqual(["2026-10-18", CACHED]);
+    for (const [impl, wantFetch, wantWindow] of [
+      [() => new Response(JSON.stringify({ error: "unavailable" }), { status: 503 }),
+        { response: null, fetchedAt: null, offline: false, disabled: true }, { status: "off" }],
+      [() => { throw new TypeError("offline"); },
+        { response: null, fetchedAt: null, offline: true, disabled: false }, { status: "unavailable" }],
+    ] as const) {
+      const f = vi.fn(async () => impl());
+      expect([await fetchDaily(h, "2026-09-22", "2026-10-19", { cache: false, fetchImpl: f }),
+        await readHealthWindow(h, "2026-09-22", "2026-10-19", { fetchImpl: f })]).toEqual([wantFetch, wantWindow]);
+    }
+    await fetchDaily(h, "2026-10-18", "2026-10-18", { fetchImpl: ok });
+    expect(readCachedDaily(h)?.response).toEqual(FRESH);
   });
 });

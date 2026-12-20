@@ -1,65 +1,73 @@
-import { describe, expect, it } from "vitest";
-import { eligibleLocalFoodIds, eligibleLocalMarks } from "./eligible-client";
-import type { Food } from "@/lib/foods";
+import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { accountHandle, bindAccount, unbindAccount } from "@/lib/device/account";
+import { loadStore, saveStore } from "@/lib/store";
+import { allOps, getRow, putRow } from "@/lib/sync/idb";
+import { resetTestAccount } from "@/tests/helpers/account";
+import { eligibleLocalFoodIds, eligibleLocalMarks, loadEligibleLocalFoodIds } from "./eligible-client";
+import { canHideFood, hideFood, unhideFood } from "./hide-client";
+import { ruleMarkFromWire } from "./rule-mark-wire";
+import { makeFood } from "@/tests/helpers/coloc/lib/foods/_harness";
 
-const food = (id: string, status: Food["status"] = "eats"): Food => ({
-  id, name: id, role: "protein", unit: "oz", perUnit: { protein: 10, carbs: 0, fat: 1 },
-  status, updatedAt: "2026-09-27",
-});
-
-describe("local rule marks for Eats the server did not clear", () => {
-  it("maps each excluded ref onto its local food; a blocked ref wins over an unknown one", () => {
-    const foods = { pb: food("pb"), oat: food("oat"), safe: food("safe"), gone: food("gone", "avoid") };
-    const refs = Object.fromEntries(Object.keys(foods).map((id) =>
-      [id, { userRefId: `u-${id}`, catalogRefId: id === "pb" ? "c-pb" : undefined,
-        syncedAt: "2026-10-05", status: "eats" as const, note: null }]));
-    const marks = eligibleLocalMarks(foods, refs, [
-      { refId: "c-pb", verdict: "unknown", reason: "cannot be checked for peanut." },
-      { refId: "u-pb", verdict: "blocked", reason: "has peanut, which your rules exclude." },
-      { refId: "u-oat", verdict: "unknown", reason: "cannot be checked for gluten." },
-      { refId: "u-gone", verdict: "blocked", reason: "is on your Avoid list." },
-    ], new Set(["safe"]));
-    expect(Object.fromEntries(marks)).toEqual({
-      pb: { verdict: "blocked", reason: "has peanut, which your rules exclude." },
-      oat: { verdict: "unknown", reason: "cannot be checked for gluten." },
-    });
-  });
-});
-
-describe("local food eligibility projection", () => {
+const ref = (userRefId: string, catalogRefId?: string) =>
+  ({ userRefId, catalogRefId, syncedAt: "2026-09-27", status: "eats" as const, note: null });
+const refsFor = (ids: string[], cat?: string) =>
+  Object.fromEntries(ids.map((id) => [id, ref(`u-${id}`, id === cat ? `c-${id}` : undefined)]));
+const none = { eligibleRefIds: [] as string[], eligibleFoodIds: [] as string[], eligibleCatalogFoodIds: [] as number[] };
+describe("eligible-client", () => {
+  const m = (refId: string, verdict: "blocked" | "unknown", reason: string) => ({ refId, verdict, reason });
+  afterEach(() => { vi.unstubAllGlobals(); unbindAccount(); });
+  it("maps excluded refs onto local foods; blocked wins over unknown", () => {
+    const foods = { pb: makeFood("pb"), oat: makeFood("oat"), safe: makeFood("safe"), gone: makeFood("gone", { status: "avoid" }) };
+    const marks = eligibleLocalMarks(foods, refsFor(Object.keys(foods), "pb"), [
+      m("c-pb", "unknown", "cannot be checked for peanut."), m("u-pb", "blocked", "has peanut, which your rules exclude."),
+      m("u-oat", "unknown", "cannot be checked for gluten."), m("u-gone", "blocked", "is on your Avoid list.")], new Set(["safe"]));
+    expect(Object.fromEntries(marks)).toEqual({ pb: { verdict: "blocked", reason: "has peanut, which your rules exclude." },
+      oat: { verdict: "unknown", reason: "cannot be checked for gluten." } }); });
   it("allows only account-verified IDs and every mapped ref", () => {
-    const foods = { safe: food("safe"), mixed: food("mixed"), unseen: food("unseen"),
-      avoided: food("avoided", "avoid") };
-    const refs = Object.fromEntries(Object.keys(foods).map((id) =>
-      [id, { userRefId: `u-${id}`, catalogRefId: id === "mixed" ? "c-mixed" : undefined,
-        syncedAt: "2026-09-27", status: "eats" as const, note: null }]));
-    const result = eligibleLocalFoodIds(foods, refs, {
-      eligibleRefIds: ["u-safe", "u-mixed", "u-avoided"], eligibleFoodIds: [],
-      eligibleCatalogFoodIds: [],
-    });
-    expect([...result]).toEqual(["safe"]);
+    const foods = { safe: makeFood("safe"), mixed: makeFood("mixed"), unseen: makeFood("unseen"),
+      avoided: makeFood("avoided", { status: "avoid" }) };
+    expect([...eligibleLocalFoodIds(foods, refsFor(Object.keys(foods), "mixed"),
+      { ...none, eligibleRefIds: ["u-safe", "u-mixed", "u-avoided"] })]).toEqual(["safe"]); });
+  it.each([
+    ["unsynced starter named like eligible", makeFood("starter:tofu-firm", { name: "Tofu" }), {}, none, []],
+    ["starter after account-owned ref verified", makeFood("starter:tofu-firm"),
+      { "starter:tofu-firm": ref("own-ref") }, { ...none, eligibleRefIds: ["own-ref"] }, ["starter:tofu-firm"]],
+    ["catalog-linked row without refs", makeFood("food-own", { catalogFoodId: 42 }), {},
+      { ...none, eligibleFoodIds: ["food-own"], eligibleCatalogFoodIds: [42] }, []],
+  ])("%s", (_l, f, refs, allowed, exp) => expect([...eligibleLocalFoodIds({ [f.id]: f }, refs, allowed)]).toEqual(exp));
+  it("gives pending historical rule review an actionable message", async () => {
+    const acct = bindAccount("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(
+      { error: "rule_review_required", message: "Review your existing food rules." }, { status: 409 })));
+    await expect(loadEligibleLocalFoodIds(acct, {}))
+      .rejects.toThrow("Review your existing food rules in Settings before swapping meals.");
   });
-
-  it("keeps an unsynced starter out even when its name resembles an eligible food", () => {
-    const starter = { ...food("starter:tofu-firm"), name: "Tofu" };
-    expect(eligibleLocalFoodIds({ [starter.id]: starter }, {}, {
-      eligibleRefIds: [], eligibleFoodIds: [], eligibleCatalogFoodIds: [],
-    }).size).toBe(0);
-  });
-
-  it("admits a starter after its account-owned ref is verified", () => {
-    const starter = food("starter:tofu-firm");
-    expect([...eligibleLocalFoodIds({ [starter.id]: starter }, {
-      [starter.id]: { userRefId: "own-ref", syncedAt: "2026-09-27",
-        status: "eats", note: null },
-    }, { eligibleRefIds: ["own-ref"], eligibleFoodIds: [], eligibleCatalogFoodIds: [] })])
-      .toEqual([starter.id]);
-  });
-
-  it("withholds a catalog-linked row without refs even when its user ID is allowed", () => {
-    const linked = { ...food("food-own"), catalogFoodId: 42 };
-    expect(eligibleLocalFoodIds({ [linked.id]: linked }, {}, {
-      eligibleRefIds: [], eligibleFoodIds: [linked.id], eligibleCatalogFoodIds: [42],
-    }).size).toBe(0);
+});
+describe("ruleMarkFromWire and hide-client", () => {
+  const ID = "22222222-2222-4222-8222-222222222222";
+  const rice = makeFood(ID, { name: "Rice", role: "carb", unit: "g", perUnit: { protein: 0, carbs: 1, fat: 0 },
+    status: "neutral", note: "hurt on 9/12", updatedAt: "2026-10-01T00:00:00.000Z" });
+  const blocked = { verdict: "blocked", reason: "Peanut sauce has peanut, which your rules exclude." };
+  const unknown = { verdict: "unknown", reason: "Checking against your updated food rules." };
+  const bad = [null, undefined, "blocked", {}, { verdict: "allowed", reason: "x" },
+    { verdict: "blocked" }, { verdict: "unknown", reason: "  " }, { verdict: "blocked", reason: 3 }];
+  beforeEach(async () => { await resetTestAccount(); globalThis.indexedDB = new IDBFactory();
+    saveStore({ ...loadStore(), foods: { [ID]: rice } }); });
+  it.each([
+    ["keeps blocked/unknown verdicts, strips extras", [blocked, { ...unknown, extra: 1 }], [blocked, unknown]],
+    ["reads null, absent and malformed marks as null", bad, bad.map(() => null)],
+  ])("%s", (_l, input, exp) => expect(input.map(ruleMarkFromWire)).toEqual(exp));
+  it("does nothing for a food with no synced row", async () => expect(
+    [await canHideFood(rice), await hideFood(rice), Boolean(loadStore().foods[ID])]).toEqual([false, false, true]));
+  it("queues delete/restore and updates store on hide then unhide", async () => {
+    const h = accountHandle(); await putRow(h, "user_foods", ID, { id: ID, name: "Rice", rev: 3, deleted_at: null });
+    expect([await canHideFood(rice), await hideFood(rice), loadStore().foods[ID]]).toEqual([true, true, undefined]);
+    const hidden = await getRow(h, "user_foods", ID);
+    expect([hidden?.rev, Boolean(hidden?.deleted_at), await unhideFood(rice)]).toEqual([4, true, true]);
+    expect(loadStore().foods[ID]).toMatchObject({ name: "Rice", note: "hurt on 9/12", status: "neutral" });
+    expect((await allOps(h)).map((o) => [o.entity, o.kind, o.base_rev]))
+      .toEqual([["user_foods", "delete", 3], ["user_foods", "restore", 4]]);
   });
 });

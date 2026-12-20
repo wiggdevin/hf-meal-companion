@@ -1,269 +1,134 @@
-import { withCoachSaveTurn } from "@/tests/helpers/coach-save-turn";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nextBestAction, type NextActionFlags } from "@/lib/coach/next-action";
 import { runTurn } from "@/lib/server/coach-turn";
+import { emptyPorts, fakeDb, type Write } from "./_w4c2_db";
 
-beforeEach(() => {
-  vi.stubEnv("COACH_ENABLED", "1");
-  vi.stubEnv("TYPESAFE_API_KEY", "");
-});
-afterEach(() => { vi.unstubAllEnvs(); });
+beforeEach(() => { vi.stubEnv("COACH_ENABLED", "1"); vi.stubEnv("TYPESAFE_API_KEY", ""); });
+afterEach(() => vi.unstubAllEnvs());
 
+const NONE: NextActionFlags = { hasUnloggedMealToday: false, hasPendingProfileConfirmation: false,
+  hasUncheckedLabelFood: false, hasSuggestionsAvailable: false };
 const REQ = { threadId: null, messageId: "3f1b1a2c-0000-4000-8000-000000000099", text: "" };
-
-/** Same minimal Supabase double used by the coach turn fixtures: a table-name-keyed recorder with the four
- *  chains runTurn uses. */
-function db(tables: Record<string, unknown[]>, writes: { rows: { table: string; row: unknown }[] }) {
-  const api = (table: string) => {
-    const chain: Record<string, unknown> = {};
-    Object.assign(chain, {
-      select: () => chain, eq: () => chain, neq: () => chain, lte: () => chain,
-      in: () => chain, is: () => chain, gte: () => chain, order: () => chain, limit: () => chain,
-      maybeSingle: async () => ({ data: (tables[table] ?? [])[0] ?? null, error: null }),
-      single: async () => ({ data: (tables[table] ?? [])[0] ?? null, error: null }),
-      then: (resolve: (v: { data: unknown[]; error: null }) => unknown) =>
-        Promise.resolve({ data: tables[table] ?? [], error: null }).then(resolve),
-      insert: (row: unknown) => { writes.rows.push({ table, row }); return chain; },
-      update: (row: unknown) => { writes.rows.push({ table, row }); return chain; },
-    });
-    return chain;
-  };
-  return withCoachSaveTurn({ from: (t: string) => api(t), rpc: async () => ({ data: [], error: null }) }) as never;
-}
-
-const ports = {
-  dayTotals: async () => ({ local_date: "2026-09-11", nutrients: [] }),
-  weekTotals: async () => [],
+const REF = "3f1b1a2c-0000-4000-8000-00000000001a";
+const riceHit = (allergenTags?: string[]) => [{ foodRefId: REF, name: "rice", brand: null,
+  kcalPer100g: 130, prefStatus: "eats" as const, ...(allergenTags ? { allergenTags } : {}) }];
+const ports = emptyPorts({ dayTotals: async () => ({ local_date: "2026-09-11", nutrients: [] }),
   activeTargets: async () => ({ kcal_train: 2200, protein_g: 135 }),
-  latestEstimate: async () => ({ status: "burn_in", tdeeKcal: null }),
-  searchFoods: async () => [{ foodRefId: "3f1b1a2c-0000-4000-8000-00000000001a", name: "rice",
-    brand: null, kcalPer100g: 130, prefStatus: "eats" as const }],
-  getConstraints: async () => ({}),
-  recentGut: async () => [],
-  newDraftId: () => "draft-1",
+  searchFoods: async () => riceHit(), getConstraints: async () => ({}) });
+const blocks = (writes: Write[]) => (writes.filter((w) => w.table === "coach_messages").at(-1)!.row as
+  { tool_calls: { blocks: { kind: string; action?: string }[] } }).tool_calls.blocks;
+const turn = async (text: string, generate: unknown, deps: Record<string, unknown> = {}, extraReq: object = {}) => {
+  const db = fakeDb({ saveTurn: true });
+  const res = await runTurn(db.client, db.client, "u1", { ...REQ, text, ...extraReq },
+    { generate: generate as never, ports, logEntryExists: async () => true, now: () => 0, newId: () => "id-1", ...deps });
+  return { res, db, blocks: blocks(db.writes) };
 };
+const verified = { ...ports, searchFoods: async () => riceHit([]) };
+const finalOf = (text: string, extra: object = {}) => vi.fn().mockResolvedValueOnce({ kind: "final", text, ...extra });
 
-const logged = { logEntryExists: async () => true };
-
-function assistantBlocks(writes: { rows: { table: string; row: unknown }[] }) {
-  const row = writes.rows.filter((w) => w.table === "coach_messages").at(-1)!
-    .row as { tool_calls: { blocks: { kind: string; action?: string }[] } };
-  return row.tool_calls.blocks;
-}
+describe("nextBestAction ranking & tie-breaker", () => {
+  it.each<[Partial<NextActionFlags>, string | null]>([
+    [{}, null],
+    [{ hasSuggestionsAvailable: true }, "pick_suggestion"],
+    [{ hasUnloggedMealToday: true, hasPendingProfileConfirmation: true, hasUncheckedLabelFood: true, hasSuggestionsAvailable: true }, "confirm_rule"],
+    [{ hasUnloggedMealToday: true, hasUncheckedLabelFood: true }, "check_label"],
+    [{ hasUnloggedMealToday: true, hasSuggestionsAvailable: true }, "log_meal"],
+    [{ hasPendingProfileConfirmation: true, hasSuggestionsAvailable: true }, "confirm_rule"],
+  ])("ranks %o -> %s", async (over, kind) => {
+    const res = await nextBestAction({ ...NONE, ...over });
+    expect(res?.kind ?? null).toBe(kind);
+    if (kind === "pick_suggestion") expect(res).toEqual({ kind, label: "Pick from your suggestions" });
+  });
+  it("calls Jev only on confirm_rule/check_label tie with safe fallback", async () => {
+    const never = vi.fn(); await nextBestAction({ ...NONE, hasUnloggedMealToday: true }, never); expect(never).not.toHaveBeenCalled();
+    const tie: NextActionFlags = { ...NONE, hasUnloggedMealToday: true, hasPendingProfileConfirmation: true, hasUncheckedLabelFood: true };
+    const pick = vi.fn().mockResolvedValue("check_label");
+    expect((await nextBestAction(tie, pick))?.kind).toBe("check_label");
+    expect(pick).toHaveBeenCalledWith(["confirm_rule", "check_label"]);
+    for (const fn of [undefined, vi.fn().mockResolvedValue(null), vi.fn().mockResolvedValue("pick_suggestion")]) {
+      expect((await nextBestAction(tie, fn))?.kind).toBe("confirm_rule");
+    }
+    await expect(nextBestAction(tie, vi.fn().mockRejectedValue(new Error("timeout"))))
+      .resolves.toEqual({ kind: "confirm_rule", label: "Confirm this rule" });
+  });
+});
 
 describe("runTurn — next-action chip (§6, slice 7)", () => {
-  it.each([true, false])("proposes check_label for an unresolved suggestion (logged=%s)", async (exists) => {
-    // No evidence this turn: the named suggestion carries no foodRefId, so checkItem reads it
-    // unverified, and check_label outranks pick_suggestion and log_meal for the same
-    // turn. This is the ranker doing its job, not a bug — see the isolated case below.
-    const generate = vi.fn().mockResolvedValueOnce({
-      kind: "final", text: "Rice would fit well.",
-      suggestions: [{ name: "rice", grams: 150 }],
-    });
-    const writes = { rows: [] as { table: string; row: unknown }[] };
-    await runTurn(db({}, writes), db({}, writes), "u1", { ...REQ, text: "what should I eat" },
-      { generate: generate as never, ports, logEntryExists: async () => exists,
-        now: () => 0, newId: () => "id-1" });
-    const blocks = assistantBlocks(writes);
-    expect(blocks).toContainEqual(expect.objectContaining({
-      kind: "next_action_chip", action: "check_label",
-    }));
+  it.each([true, false])("proposes check_label (unresolved) and pick/log (verified) for logged=%s", async (exists) => {
+    const r1 = await turn("what should I eat", finalOf("Rice would fit well.", { suggestions: [{ name: "rice", grams: 150 }] }),
+      { logEntryExists: async () => exists });
+    expect(r1.blocks).toContainEqual(expect.objectContaining({ kind: "next_action_chip", action: "check_label" }));
+    const g2 = vi.fn().mockResolvedValueOnce({ kind: "tool", calls: [{ name: "search_foods", args: { query: "rice" } }] })
+      .mockResolvedValueOnce({ kind: "final", text: "Rice would fit well.", suggestions: [{ name: "rice", grams: 150 }] });
+    const r2 = await turn("what should I eat", g2, { ports: verified, logEntryExists: async () => exists });
+    expect(r2.blocks).toContainEqual(expect.objectContaining({
+      kind: "next_action_chip", action: exists ? "pick_suggestion" : "log_meal" }));
   });
 
-  it.each([true, false])("chooses the next action for a verified suggestion (logged=%s)", async (exists) => {
-    const generate = vi.fn()
-      .mockResolvedValueOnce({ kind: "tool",
-        calls: [{ name: "search_foods", args: { query: "rice" } }] })
-      .mockResolvedValueOnce({
-        kind: "final", text: "Rice would fit well.",
-        suggestions: [{ name: "rice", grams: 150 }],
-      });
-    const writes = { rows: [] as { table: string; row: unknown }[] };
-    const verifiedPorts = {
-      ...ports,
-      searchFoods: async () => [{
-        foodRefId: "3f1b1a2c-0000-4000-8000-00000000001a", name: "rice", brand: null,
-        kcalPer100g: 130, prefStatus: "eats" as const, allergenTags: [] as string[],
-      }],
-    };
-    await runTurn(db({}, writes), db({}, writes), "u1", { ...REQ, text: "what should I eat" },
-      { generate: generate as never, ports: verifiedPorts, logEntryExists: async () => exists,
-        now: () => 0, newId: () => "id-1" });
-    const blocks = assistantBlocks(writes);
-    expect(blocks).toContainEqual(expect.objectContaining({
-      kind: "next_action_chip", action: exists ? "pick_suggestion" : "log_meal",
-    }));
+  it("omits pick_suggestion on log turns echoing logged food or composed ideas", async () => {
+    const g1 = vi.fn().mockResolvedValueOnce({ kind: "tool", calls: [{ name: "search_foods", args: { query: "rice" } }] })
+      .mockResolvedValueOnce({ kind: "final", text: "Logged 1 g of rice.", suggestions: [{ name: "Rice", grams: 1 }],
+        actions: [{ kind: "log_meal", date: "2026-09-11", slot: "meal-1", items: [{ name: "rice", grams: 1 }] }] });
+    const r1 = await turn("log 1 g of rice", g1, { ports: verified });
+    expect(r1.blocks).not.toContainEqual(expect.objectContaining({ kind: "next_action_chip", action: "pick_suggestion" }));
+    const idea = { wish: "rice", slot: null, items: [{ name: "rice", foodRefId: REF, catalogFoodRevisionId: 1, grams: 150,
+      kcalPer100g: 130, proteinPer100g: 2.7, carbsPer100g: 28, fatPer100g: 0.3,
+      macros: { kcal: 195, protein: 4, carbs: 42, fat: 0 }, verdict: "allowed" as const }],
+    totals: { kcal: 195, protein: 4, carbs: 42, fat: 0 }, target: { kcal: 195, protein: 4, carbs: 42, fat: 0 },
+    flagged: [], fitsTarget: true };
+    const g2 = vi.fn().mockResolvedValueOnce({ kind: "tool", calls: [{ name: "compose_meal", args: { wish: "rice" } }] })
+      .mockResolvedValueOnce({ kind: "final", text: "Logged 150 g of rice.",
+        actions: [{ kind: "log_meal", date: "2026-09-11", slot: "meal-1", items: [{ name: "rice", grams: 150 }] }] });
+    const r2 = await turn("log 150 g of rice", g2, { ports: { ...verified, compose: async () => idea } });
+    expect(r2.blocks.some((b) => b.kind === "food_ideas")).toBe(true);
+    expect(r2.blocks).not.toContainEqual(expect.objectContaining({ kind: "next_action_chip", action: "pick_suggestion" }));
   });
 
-  // Weak-spot audit 2026-11-17 item 5: a log turn's echoed items are not suggestions to pick.
-  it("offers no pick_suggestion chip when the only cards echo what was just logged", async () => {
-    const generate = vi.fn()
-      .mockResolvedValueOnce({ kind: "tool",
-        calls: [{ name: "search_foods", args: { query: "rice" } }] })
-      .mockResolvedValueOnce({
-        kind: "final", text: "Logged 1 g of rice.",
-        actions: [{ kind: "log_meal", date: "2026-09-11", slot: "meal-1",
-          items: [{ name: "rice", grams: 1 }] }],
-        suggestions: [{ name: "Rice", grams: 1 }],
-      });
-    const writes = { rows: [] as { table: string; row: unknown }[] };
-    const verifiedPorts = {
-      ...ports,
-      searchFoods: async () => [{
-        foodRefId: "3f1b1a2c-0000-4000-8000-00000000001a", name: "rice", brand: null,
-        kcalPer100g: 130, prefStatus: "eats" as const, allergenTags: [] as string[],
-      }],
-    };
-    await runTurn(db({}, writes), db({}, writes), "u1", { ...REQ, text: "log 1 g of rice" },
-      { generate: generate as never, ports: verifiedPorts, ...logged,
-        now: () => 0, newId: () => "id-1" });
-    const blocks = assistantBlocks(writes);
-    expect(blocks).not.toContainEqual(expect.objectContaining({
-      kind: "next_action_chip", action: "pick_suggestion",
-    }));
-  });
-
-  // Sol review 2026-11-18: an idea card built on a turn that logged the meal is not a next pick.
-  it("offers no pick_suggestion chip for idea cards on a turn that logged a meal", async () => {
-    const REF = "3f1b1a2c-0000-4000-8000-00000000001a";
-    const idea = { wish: "rice", slot: null, items: [{ name: "rice", foodRefId: REF,
-      catalogFoodRevisionId: 1, grams: 150, kcalPer100g: 130, proteinPer100g: 2.7,
-      carbsPer100g: 28, fatPer100g: 0.3, macros: { kcal: 195, protein: 4, carbs: 42, fat: 0 },
-      verdict: "allowed" as const }], totals: { kcal: 195, protein: 4, carbs: 42, fat: 0 },
-      target: { kcal: 195, protein: 4, carbs: 42, fat: 0 }, flagged: [], fitsTarget: true };
-    const generate = vi.fn()
-      .mockResolvedValueOnce({ kind: "tool", calls: [{ name: "compose_meal", args: { wish: "rice" } }] })
-      .mockResolvedValueOnce({
-        kind: "final", text: "Logged 150 g of rice.",
-        actions: [{ kind: "log_meal", date: "2026-09-11", slot: "meal-1",
-          items: [{ name: "rice", grams: 150 }] }],
-      });
-    const writes = { rows: [] as { table: string; row: unknown }[] };
-    const verifiedPorts = {
-      ...ports,
-      compose: async () => idea,
-      searchFoods: async () => [{
-        foodRefId: REF, name: "rice", brand: null,
-        kcalPer100g: 130, prefStatus: "eats" as const, allergenTags: [] as string[],
-      }],
-    };
-    await runTurn(db({}, writes), db({}, writes), "u1", { ...REQ, text: "log 150 g of rice" },
-      { generate: generate as never, ports: verifiedPorts as never, ...logged,
-        now: () => 0, newId: () => "id-1" });
-    const blocks = assistantBlocks(writes);
-    expect(blocks.some((b) => (b as { kind?: string }).kind === "food_ideas")).toBe(true);
-    expect(blocks).not.toContainEqual(expect.objectContaining({
-      kind: "next_action_chip", action: "pick_suggestion",
-    }));
-  });
-
-  it("adds no chip when nothing in turn state is eligible", async () => {
-    const generate = vi.fn().mockResolvedValueOnce({ kind: "final", text: "Sounds good." });
-    const writes = { rows: [] as { table: string; row: unknown }[] };
-    await runTurn(db({}, writes), db({}, writes), "u1", { ...REQ, text: "just checking in" },
-      { generate: generate as never, ports, ...logged, now: () => 0, newId: () => "id-1" });
-    const blocks = assistantBlocks(writes);
-    expect(blocks.some((b) => b.kind === "next_action_chip")).toBe(false);
-  });
-
-  it("adds no chip on an abort — a re-ask is not a moment for a generic next step", async () => {
-    const generate = vi.fn().mockResolvedValueOnce({ kind: "abort", reason: "max_tool_calls" });
-    const writes = { rows: [] as { table: string; row: unknown }[] };
-    const logEntryExists = vi.fn().mockResolvedValue(false);
-    await runTurn(db({}, writes), db({}, writes), "u1", { ...REQ, text: "what should I eat" },
-      { generate: generate as never, ports, logEntryExists,
-        now: () => 0, newId: () => "id-1" });
-    const blocks = assistantBlocks(writes);
-    expect(blocks.some((b) => b.kind === "next_action_chip")).toBe(false);
-    expect(logEntryExists).not.toHaveBeenCalled();
-  });
-
-  it("adds no chip when the tool loop ends on a non-final step", async () => {
-    const generate = vi.fn()
-      .mockResolvedValueOnce({ kind: "final", text: "I logged your meal." })
-      .mockResolvedValue({ kind: "tool", calls: [{ name: "get_day",
-        args: { date: "2026-10-05" } }] });
-    const writes = { rows: [] as { table: string; row: unknown }[] };
-    const logEntryExists = vi.fn().mockResolvedValue(false);
-    const result = await runTurn(db({}, writes), db({}, writes), "u1",
-      { ...REQ, text: "log my lunch" }, {
-        generate: generate as never, ports, logEntryExists,
-        classifyIntent: async () => null as never,
-        verifyReply: async () => ({ flagged: true, p: null }),
-        now: () => 0, newId: () => "id-1",
-      });
-    expect(generate).toHaveBeenCalledTimes(11);
-    expect(result.messages.at(-1)?.content).toMatch(/pin that one down/);
-    expect(assistantBlocks(writes)).toEqual([]);
-    expect(logEntryExists).not.toHaveBeenCalled();
-  });
-
-  it("returns the assistant reply when the log existence read fails", async () => {
-    const generate = vi.fn().mockResolvedValue({ kind: "final", text: "Sounds good." });
+  it("omits chip when ineligible, aborted, non-final, or log read fails", async () => {
+    expect((await turn("just checking in", finalOf("Sounds good."))).blocks.some((b) => b.kind === "next_action_chip")).toBe(false);
+    const read2 = vi.fn().mockResolvedValue(false);
+    const r2 = await turn("what should I eat", vi.fn().mockResolvedValueOnce({ kind: "abort", reason: "max_tool_calls" }),
+      { logEntryExists: read2 });
+    expect(r2.blocks.some((b) => b.kind === "next_action_chip")).toBe(false); expect(read2).not.toHaveBeenCalled();
+    const read3 = vi.fn().mockResolvedValue(false);
+    const g3 = vi.fn().mockResolvedValueOnce({ kind: "final", text: "I logged your meal." })
+      .mockResolvedValue({ kind: "tool", calls: [{ name: "get_day", args: { date: "2026-10-05" } }] });
+    const r3 = await turn("log my lunch", g3, { logEntryExists: read3, classifyIntent: async () => null,
+      verifyReply: async () => ({ flagged: true, p: null }) });
+    expect(g3).toHaveBeenCalledTimes(11); expect(r3.res.messages.at(-1)?.content).toMatch(/pin that one down/);
+    expect(r3.blocks).toEqual([]); expect(read3).not.toHaveBeenCalled();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const writes = { rows: [] as { table: string; row: unknown }[] };
-    const result = await runTurn(db({}, writes), db({}, writes), "u1",
-      { ...REQ, text: "just checking in" },
-      { generate: generate as never, ports,
-        logEntryExists: async () => { throw new Error("private read detail"); },
-        now: () => 0, newId: () => "id-1" });
-    expect(result.messages.at(-1)?.content).toBe("Sounds good.");
-    expect(assistantBlocks(writes)).toEqual([]);
-    expect(warn).toHaveBeenCalledWith("coach log entry read failed", { userId: "u1" });
-    expect(warn).toHaveBeenCalledTimes(1);
+    const r4 = await turn("just checking in", vi.fn().mockResolvedValue({ kind: "final", text: "Sounds good." }),
+      { logEntryExists: async () => { throw new Error("private read detail"); } });
+    expect(r4.res.messages.at(-1)?.content).toBe("Sounds good."); expect(r4.blocks).toEqual([]);
+    expect(warn).toHaveBeenCalledWith("coach log entry read failed", { userId: "u1" }); expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
   });
 
-  it.each([[false, true], [true, false]])(
-    "shows the log_meal chip only when the day has no live entry (%s)",
-    async (exists, shouldShow) => {
-      const generate = vi.fn().mockResolvedValue({ kind: "final", text: "Sounds good." });
-      const writes = { rows: [] as { table: string; row: unknown }[] };
-      const logEntryExists = vi.fn().mockResolvedValue(exists);
-      const client = db({}, writes);
-      const result = await runTurn(client, db({}, writes), "u1",
-        { ...REQ, text: "just checking in", now: "2026-10-06T05:30:00.000Z",
-          tz: "America/Denver" },
-        { generate: generate as never, ports, logEntryExists, now: () => 0,
-          newId: () => "id-1" });
-      const chips = result.messages.at(-1)?.blocks?.filter((b) => b.kind === "next_action_chip")
-        ?? [];
-      expect(chips.some((chip) => chip.kind === "next_action_chip"
-        && chip.action === "log_meal" && chip.label === "Log your next meal"))
-        .toBe(shouldShow);
-      expect(logEntryExists).toHaveBeenCalledWith(client, "u1", "2026-10-05",
-        expect.any(AbortSignal));
-    });
+  it.each([[false, true], [true, false]])("shows log_meal chip only with no live entry (%s)", async (exists, show) => {
+    const read = vi.fn().mockResolvedValue(exists);
+    const r = await turn("just checking in", vi.fn().mockResolvedValue({ kind: "final", text: "Sounds good." }),
+      { logEntryExists: read }, { now: "2026-10-06T05:30:00.000Z", tz: "America/Denver" });
+    const chips = r.res.messages.at(-1)?.blocks?.filter((b) => b.kind === "next_action_chip") ?? [];
+    expect(chips.some((c) => c.kind === "next_action_chip" && c.action === "log_meal" && c.label === "Log your next meal")).toBe(show);
+    expect(read).toHaveBeenCalledWith(r.db.client, "u1", "2026-10-05", expect.any(AbortSignal));
+  });
 
-  it("aborts an in-flight log read when the reply deadline expires", async () => {
-    vi.useFakeTimers();
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  it("aborts in-flight log read when reply deadline expires", async () => {
+    vi.useFakeTimers(); const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
-      const writes = { rows: [] as { table: string; row: unknown }[] };
-      const aborted = vi.fn();
-      let started!: () => void;
-      const readStarted = new Promise<void>((resolve) => { started = resolve; });
-      const turn = runTurn(db({}, writes), db({}, writes), "u1",
-        { ...REQ, text: "just checking in" }, {
-          generate: vi.fn().mockResolvedValue({ kind: "final", text: "Sounds good." }) as never,
-          ports, now: () => 0, newId: () => "id-1", replyDeadlineMs: 100,
-          logEntryExists: async (_client, _userId, _date, signal) => {
-            started();
-            return new Promise<boolean>((_resolve, reject) => {
-              signal?.addEventListener("abort", () => {
-                aborted(); reject(new Error("request aborted"));
-              }, { once: true });
-            });
-          },
-        });
-      await readStarted;
-      await vi.advanceTimersByTimeAsync(101);
-      await turn;
-      expect(aborted).toHaveBeenCalledTimes(1);
-      expect(assistantBlocks(writes)).toEqual([]);
-      expect(warn).not.toHaveBeenCalled();
-    } finally {
-      warn.mockRestore();
-      vi.useRealTimers();
-    }
+      const aborted = vi.fn(); let started!: () => void;
+      const ready = new Promise<void>((r) => { started = r; });
+      const p = turn("just checking in", vi.fn().mockResolvedValue({ kind: "final", text: "Sounds good." }), {
+        replyDeadlineMs: 100, logEntryExists: async (_c: unknown, _u: string, _d: string, sig?: AbortSignal) => {
+          started();
+          return new Promise<boolean>((_r, rej) => sig?.addEventListener("abort", () => {
+            aborted(); rej(new Error("request aborted"));
+          }, { once: true }));
+        },
+      });
+      await ready; await vi.advanceTimersByTimeAsync(101);
+      expect((await p).blocks).toEqual([]); expect(aborted).toHaveBeenCalledTimes(1); expect(warn).not.toHaveBeenCalled();
+    } finally { warn.mockRestore(); vi.useRealTimers(); }
   });
 });

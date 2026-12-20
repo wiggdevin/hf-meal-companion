@@ -1,167 +1,110 @@
-import { randomBytes } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { openOauth, sealOauth } from "@/lib/server/crypto";
+import { openOauth } from "@/lib/server/crypto";
 import { accessTokenFor, completeOura, ouraAuthorizeUrl, pullTwoDays } from "@/lib/server/oura";
+import { chainOf, dbOk, jsonRes, sealPair, stubOuraEnv, tokenRes } from "./_oura_harness";
 
-const KEY = randomBytes(32).toString("base64");
+beforeEach(stubOuraEnv);
+function connectDb(stateRow: { user_id: string } | null, existing: { id: string } | null = null) {
+  const updateRow = vi.fn((_r: unknown) => chainOf(() => dbOk({ id: existing?.id })));
+  const insertRow = vi.fn((_r: unknown) => chainOf(() => dbOk({ id: "src-new" })));
+  const admin = { from: vi.fn((t: string) => t === "oauth_states" ? { update: () => chainOf(() => dbOk(stateRow)) }
+    : { select: () => chainOf(() => dbOk(existing)), update: updateRow, insert: insertRow }) } as never;
+  return { admin, updateRow, insertRow };
+}
+type Write = { data: unknown; error: unknown };
+function tokenStore(initial: string, writes: (Write | "apply")[] = [], counts = { accepted: 0, updated: 0, skipped: 0 }) {
+  const state = { oauth: initial as string | null, writes: 0 };
+  const eqOauth = vi.fn((_c: string, exp: string, row: { oauth: string }) => ({ select: async () => {
+    const s = writes[state.writes++];
+    if (s && s !== "apply") return s;
+    if (state.oauth !== exp) return { data: [], error: null };
+    state.oauth = row.oauth; return { data: [{ id: "src" }], error: null };
+  } }));
+  const from = vi.fn((t: string) => t === "user_settings" ? { select: () => chainOf(() => dbOk({ time_zone: "America/New_York" })) }
+    : { select: () => chainOf(() => dbOk(state.oauth ? { oauth: state.oauth } : null)),
+      update: (r: { oauth: string }) => ({ eq: () => ({ eq: (c: string, e: string) => eqOauth(c, e, r) }) }) });
+  const rpc = vi.fn(async (n: string) => dbOk(n === "health_ingest_event" ? [{ id: "ev-o", is_new: true }] : [counts]));
+  return { admin: { from, rpc } as never, state, rpc, eqOauth };
+}
 
-beforeEach(() => {
-  vi.stubEnv("HEALTH_TOKEN_KEY", KEY);
-  vi.stubEnv("OURA_CLIENT_ID", "cid");
-  vi.stubEnv("OURA_CLIENT_SECRET", "secret");
-  vi.stubEnv("OURA_REDIRECT_URI", "https://app.test/api/health/oura/callback");
-});
+describe("Oura server", () => {
+  const row = (oauth: string) => ({ id: "src", user_id: "u", oauth });
+  const fresh = () => vi.fn(async (_u: RequestInfo | URL, _i?: RequestInit) => tokenRes("at1", "rt1"));
 
-describe("ouraAuthorizeUrl", () => {
-  it("carries client_id, redirect_uri, scope and state and no secret", () => {
-    const url = new URL(ouraAuthorizeUrl("abc"));
-    expect(url.origin + url.pathname).toBe("https://cloud.ouraring.com/oauth/authorize");
-    expect(url.searchParams.get("client_id")).toBe("cid");
-    expect(url.searchParams.get("response_type")).toBe("code");
-    expect(url.searchParams.get("scope")).toBe("daily personal");
-    expect(url.searchParams.get("state")).toBe("abc");
-    expect(url.search).not.toContain("secret");
-  });
-});
-
-describe("completeOura", () => {
-  function stubAdmin(stateRow: { user_id: string } | null, existing: { id: string } | null = null) {
-    const consume = vi.fn().mockResolvedValue({ data: stateRow, error: null });
-    const lookup = vi.fn().mockResolvedValue({ data: existing, error: null });
-    const updateRow = vi.fn((_row: unknown) => ({ eq: () => ({ eq: () => ({ select: () =>
-      ({ single: vi.fn().mockResolvedValue({ data: { id: existing?.id }, error: null }) }) }) }) }));
-    const insertRow = vi.fn((_row: unknown) => ({ select: () =>
-      ({ single: vi.fn().mockResolvedValue({ data: { id: "src-new" }, error: null }) }) }));
-    const order = () => ({ order, limit: () => ({ maybeSingle: lookup }) });
-    return { admin: { from: vi.fn((table: string) => table === "oauth_states"
-        ? { update: () => ({ eq: () => ({ is: () => ({ gt: () => ({ select: () =>
-            ({ maybeSingle: consume }) }) }) }) }) }
-        : { select: () => ({ eq: () => ({ eq: () => ({ order }) }) }),
-          update: updateRow, insert: insertRow }) } as never,
-      consume, updateRow, insertRow };
-  }
-
-  const tokenFetch = () => vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
-    new Response(JSON.stringify({ access_token: "at", refresh_token: "rt", expires_in: 86400,
-      scope: "daily personal" }), { status: 200 }));
-
-  it("inserts a new source on the first connect", async () => {
-    const { admin, insertRow, updateRow } = stubAdmin({ user_id: "user-1" });
-    const result = await completeOura(admin, { state: "good", code: "c" },
-      { fetchFn: tokenFetch() });
-    expect(result).toEqual({ sourceId: "src-new", userId: "user-1" });
-    expect(insertRow).toHaveBeenCalledWith(expect.objectContaining({ user_id: "user-1",
-      kind: "oura", revoked_at: null }));
-    expect(updateRow).not.toHaveBeenCalled();
-  });
-
-  it("reuses the account's existing source on a reconnect and clears its revocation", async () => {
-    const { admin, insertRow, updateRow } = stubAdmin({ user_id: "user-1" }, { id: "src-o" });
-    const result = await completeOura(admin, { state: "good", code: "c" },
-      { fetchFn: tokenFetch() });
-    expect(result).toEqual({ sourceId: "src-o", userId: "user-1" });
-    expect(updateRow).toHaveBeenCalledWith(expect.objectContaining({ revoked_at: null }));
-    expect(insertRow).not.toHaveBeenCalled();
-  });
-
-  it("400s an unknown, consumed or expired state and writes nothing", async () => {
-    const { admin, insertRow, updateRow } = stubAdmin(null);
-    await expect(completeOura(admin, { state: "nope", code: "c" }))
-      .rejects.toMatchObject({ status: 400, code: "bad_state" });
-    expect(insertRow).not.toHaveBeenCalled();
-    expect(updateRow).not.toHaveBeenCalled();
-  });
-
-  it("exchanges the code server-side and stores only a sealed token", async () => {
-    const { admin, insertRow } = stubAdmin({ user_id: "user-1" });
-    const fetchFn = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({ access_token: "at",
-      refresh_token: "rt", expires_in: 86400, scope: "daily personal" }), { status: 200 }));
-    await completeOura(admin, { state: "good", code: "c" }, { fetchFn });
-    const sent = String((fetchFn.mock.calls[0][1] as RequestInit).body);
-    expect(sent).toContain("client_secret=secret");
-    const stored = insertRow.mock.calls[0][0] as { oauth: string };
-    expect(stored.oauth).not.toContain("access_token");
-    expect(openOauth(stored.oauth).access_token).toBe("at");
-  });
-
-  it("502s a failed exchange", async () => {
-    const { admin } = stubAdmin({ user_id: "user-1" });
-    const fetchFn = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response("nope", { status: 400 }));
-    await expect(completeOura(admin, { state: "good", code: "c" }, { fetchFn }))
+  it("builds authorize URL without secret and handles completeOura connect/reconnect/errors", async () => {
+    const u = new URL(ouraAuthorizeUrl("abc"));
+    expect([u.origin + u.pathname, ...["client_id", "response_type", "scope", "state"].map((k) => u.searchParams.get(k)),
+      u.search.includes("secret")]).toEqual(["https://cloud.ouraring.com/oauth/authorize", "cid", "code", "daily personal", "abc", false]);
+    const first = connectDb({ user_id: "user-1" }), fetchFn = vi.fn(async (_u: RequestInfo | URL, _i?: RequestInit) => tokenRes());
+    expect(await completeOura(first.admin, { state: "good", code: "c" }, { fetchFn })).toEqual({ sourceId: "src-new", userId: "user-1" });
+    const stored = first.insertRow.mock.calls[0][0] as { oauth: string };
+    expect([String((fetchFn.mock.calls[0][1] as RequestInit).body).includes("client_secret=secret"),
+      stored.oauth.includes("access_token"), openOauth(stored.oauth).access_token, first.insertRow.mock.calls[0][0],
+      first.updateRow.mock.calls.length]).toEqual([true, false, "at",
+      expect.objectContaining({ user_id: "user-1", kind: "oura", revoked_at: null }), 0]);
+    const again = connectDb({ user_id: "user-1" }, { id: "src-o" });
+    expect(await completeOura(again.admin, { state: "good", code: "c" }, { fetchFn })).toEqual({ sourceId: "src-o", userId: "user-1" });
+    expect([again.updateRow.mock.calls[0][0], again.insertRow.mock.calls.length])
+      .toEqual([expect.objectContaining({ revoked_at: null }), 0]);
+    const bad = connectDb(null);
+    await expect(completeOura(bad.admin, { state: "nope", code: "c" })).rejects.toMatchObject({ status: 400, code: "bad_state" });
+    expect([bad.insertRow, bad.updateRow].map((f) => f.mock.calls.length)).toEqual([0, 0]);
+    const failFetch = vi.fn(async () => new Response("nope", { status: 400 }));
+    await expect(completeOura(connectDb({ user_id: "user-1" }).admin, { state: "good", code: "c" }, { fetchFn: failFetch }))
       .rejects.toMatchObject({ status: 502, code: "exchange_failed" });
   });
-});
 
-describe("accessTokenFor", () => {
-  const sealed = (expiresAt: string) => sealOauth({ access_token: "at", refresh_token: "rt",
-    expires_at: expiresAt, scope: "daily personal" }, Buffer.from(KEY, "base64"));
+  it("rotates tokens via CAS, pulls two days in account zone, deduplicates 401 refreshes, and retries writes", async () => {
+    const now = new Date("2026-09-15T14:00:00Z");
+    expect(await accessTokenFor({ from: vi.fn() } as never, row(sealPair("at", "rt", "2026-09-15T23:00:00Z")), { now })).toBe("at");
+    const old = sealPair("at", "rt", "2026-09-15T14:01:00Z"), rot = tokenStore(old), rotFetch = fresh();
+    expect(await accessTokenFor(rot.admin, row(old), { fetchFn: rotFetch, now })).toBe("at1");
+    expect(rot.eqOauth).toHaveBeenCalledWith("oauth", old, expect.anything());
+    expect(String((rotFetch.mock.calls[0][1] as RequestInit).body)).toContain("grant_type=refresh_token");
 
-  it("returns the stored token when it is not near expiry", async () => {
-    const admin = { from: vi.fn() } as never;
-    const token = await accessTokenFor(admin, { id: "s", user_id: "u",
-      oauth: sealed("2026-09-15T23:00:00Z") }, { now: new Date("2026-09-15T14:00:00Z") });
-    expect(token).toBe("at");
-  });
-
-  it("rotates the refresh token in one compare-and-swap update", async () => {
-    const select = vi.fn().mockResolvedValue({ data: [{ id: "s" }], error: null });
-    const eqOauth = vi.fn(() => ({ select }));
-    const update = vi.fn(() => ({ eq: () => ({ eq: eqOauth }) }));
-    const admin = { from: vi.fn(() => ({ update })) } as never;
-    const old = sealed("2026-09-15T14:01:00Z");
-    const fetchFn = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({ access_token: "at2",
-      refresh_token: "rt2", expires_in: 86400, scope: "daily personal" }), { status: 200 }));
-
-    const token = await accessTokenFor(admin, { id: "s", user_id: "u", oauth: old },
-      { fetchFn, now: new Date("2026-09-15T14:00:00Z") });
-    expect(token).toBe("at2");
-    // The old sealed value is the CAS key, so a concurrent refresh cannot win twice.
-    expect(eqOauth).toHaveBeenCalledWith("oauth", old);
-    expect(String(fetchFn.mock.calls[0][1] && (fetchFn.mock.calls[0][1] as RequestInit).body))
-      .toContain("grant_type=refresh_token");
-  });
-});
-
-describe("pullTwoDays", () => {
-  it("requests the previous two local days and applies through the RPCs", async () => {
-    // Far-future expiry: pullTwoDays reads the real clock, and a token sealed to expire on a fixed
-    // date turned this test red the morning that date arrived (2026-09-16). Expiry is the
-    // refresh test's job above; this one is about the two-day window.
-    const sealedRow = sealOauth({ access_token: "at", refresh_token: "rt",
-      expires_at: "2099-01-01T00:00:00Z", scope: "daily personal" }, Buffer.from(KEY, "base64"));
-    const rpc = vi.fn(async (name: string) => name === "health_ingest_event"
-      ? { data: [{ id: "ev-o", is_new: true }], error: null }
-      : { data: [{ accepted: 4, updated: 0, skipped: 2 }], error: null });
-    const admin = { rpc, from: vi.fn((table: string) => table === "user_settings"
-      ? { select: () => ({ eq: () => ({ maybeSingle: async () =>
-        ({ data: { time_zone: "America/New_York" }, error: null }) }) }) }
-      : { select: () => ({ eq: () => ({ eq: () => ({ is: () => ({ maybeSingle: async () =>
-        ({ data: { oauth: sealedRow }, error: null }) }) }) }) }) }) } as never;
-    const fetchFn = vi.fn(async (url: string | URL | Request) => {
-      const path = String(url);
-      if (path.includes("daily_activity")) {
-        return new Response(JSON.stringify({ data: [{ id: "a1", day: "2026-09-14", steps: 9000,
-          active_calories: 400 }] }), { status: 200 });
-      }
-      if (path.includes("daily_readiness")) {
-        return new Response(JSON.stringify({ data: [{ id: "r1", day: "2026-09-14", score: 70 }] }),
-          { status: 200 });
-      }
-      return new Response(JSON.stringify({ data: [{ id: "s1", day: "2026-09-14",
-        bedtime_start: "2026-09-13T23:00:00Z", bedtime_end: "2026-09-14T07:00:00Z",
-        total_sleep_duration: 26640, time_in_bed: 29160 }] }), { status: 200 });
+    const pull = tokenStore(sealPair(), [], { accepted: 4, updated: 0, skipped: 2 });
+    const pullFetch = vi.fn(async (url: string | URL | Request) => {
+      const p = String(url);
+      if (p.includes("daily_activity")) return jsonRes({ data: [{ id: "a1", day: "2026-09-14", steps: 9000, active_calories: 400 }] });
+      if (p.includes("daily_readiness")) return jsonRes({ data: [{ id: "r1", day: "2026-09-14", score: 70 }] });
+      return jsonRes({ data: [{ id: "s1", day: "2026-09-14", bedtime_start: "2026-09-13T23:00:00Z",
+        bedtime_end: "2026-09-14T07:00:00Z", total_sleep_duration: 26640, time_in_bed: 29160 }] });
     });
-
-    const out = await pullTwoDays(admin, { id: "src-o", user_id: "user-1", oauth: sealedRow },
-      "2026-09-15", { fetchFn });
-
-    expect(out).toEqual({ inserted: 4, updated: 0, skipped: 2 });
-    expect(String(fetchFn.mock.calls[0][0])).toContain("start_date=2026-09-13");
-    expect(String(fetchFn.mock.calls[0][0])).toContain("end_date=2026-09-15");
-    // W025: sleep and readiness are dated in the account's zone, not UTC.
-    const applied = rpc.mock.calls.find((c) => c[0] === "health_ingest_apply") as unknown as
+    expect(await pullTwoDays(pull.admin, row(pull.state.oauth!), "2026-09-15", { fetchFn: pullFetch }))
+      .toEqual({ inserted: 4, updated: 0, skipped: 2 });
+    const q = String(pullFetch.mock.calls[0][0]);
+    const applied = pull.rpc.mock.calls.find((c) => c[0] === "health_ingest_apply") as unknown as
       [string, { p_samples: { type: string; tz: string }[] }];
-    const sleep = applied[1].p_samples.filter((x) => x.type === "sleep_asleep");
-    expect(sleep.map((x) => x.tz)).toEqual(["America/New_York"]);
+    expect([q.includes("start_date=2026-09-13"), q.includes("end_date=2026-09-15"),
+      applied[1].p_samples.filter((x) => x.type === "sleep_asleep").map((x) => x.tz)]).toEqual([true, true, ["America/New_York"]]);
+
+    const store = tokenStore(sealPair("at0", "rt0")); let exchanges = 0;
+    const f401 = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).includes("/oauth/token")) {
+        expect(String(init?.body)).toContain("refresh_token=rt0"); return tokenRes(`at${++exchanges}`, `rt${exchanges}`);
+      }
+      return new Headers(init?.headers).get("authorization") === "Bearer at0" ? new Response("", { status: 401 }) : jsonRes({ data: [] });
+    });
+    await pullTwoDays(store.admin, row(store.state.oauth!), "2026-09-15", { fetchFn: f401 });
+    expect([exchanges, openOauth(store.state.oauth!).refresh_token]).toEqual([1, "rt1"]);
+
+    const other = tokenStore(sealPair("at0", "rt0")), stale = other.state.oauth!, unused = vi.fn();
+    other.state.oauth = sealPair("fresh", "rt9");
+    expect([await accessTokenFor(other.admin, row(stale), { fetchFn: unused, force: true }), unused.mock.calls.length])
+      .toEqual(["fresh", 0]);
+    const fail = { data: null, error: { message: "boom" } };
+    for (const [exp, writes, swap, want] of [
+      ["2026-09-15T14:01:00Z", [{ data: [], error: null }], sealPair("winner", "rtw"), "winner"],
+      ["2099-01-01T00:00:00Z", [fail, "apply"], null, "at1"],
+    ] as [string, (Write | "apply")[], string | null, string][]) {
+      const s = tokenStore(sealPair("at0", "rt0", exp), writes), passed = s.state.oauth!;
+      if (swap) s.state.oauth = swap;
+      expect(await accessTokenFor(s.admin, row(passed), { fetchFn: fresh(), now, force: !swap })).toBe(want);
+      if (!swap) expect(openOauth(s.state.oauth!).refresh_token).toBe("rt1");
+    }
+    const dead = tokenStore(sealPair("at0", "rt0"), [fail, fail]);
+    await expect(accessTokenFor(dead.admin, row(dead.state.oauth!), { fetchFn: fresh(), force: true }))
+      .rejects.toMatchObject({ status: 500, code: "token_store_failed" });
+    expect(dead.state.writes).toBe(2);
   });
 });

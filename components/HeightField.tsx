@@ -2,115 +2,39 @@
 
 import Chip from "@/components/ui/Chip";
 import { createContext, useContext, useId, useState } from "react";
-import {
-  CM_MAX,
-  CM_MIN,
-  FEET_MAX,
-  FEET_MIN,
-  INCHES_MAX,
-  INCHES_MIN,
-  cmToFtIn,
-  ftInToCm,
-  isValidCm,
-  isValidFtIn,
-  type HeightUnit,
-} from "@/lib/units/height";
+import { CM_MAX, CM_MIN, FEET_MAX, FEET_MIN, INCHES_MAX, INCHES_MIN, cmToFtIn, ftInToCm, isValidCm, isValidFtIn, type HeightUnit } from "@/lib/units/height";
 
-/** Opt-in default for fields that commit a valid draft on every keystroke (onboarding). */
 export const CommitWhileTyping = createContext(false);
-
-export type HeightFieldProps = {
-  valueCm: number | null;
-  unit: HeightUnit;
-  onChange: (cm: number | null) => void;
-  onUnitChange: (unit: HeightUnit) => void;
-  /** Commit a valid draft at once instead of on blur. Defaults to the CommitWhileTyping context. */
-  commitWhileTyping?: boolean;
-};
-
+type HeightFieldProps = { valueCm: number | null; unit: HeightUnit; onChange: (cm: number | null) => void; onUnitChange: (unit: HeightUnit) => void; commitWhileTyping?: boolean };
 const INPUT = "well min-h-11 min-w-0 bg-transparent px-3 text-body text-charcoal tabular-nums outline-none placeholder:text-muted";
-
-function drafts(valueCm: number | null): { cm: string; ft: string; inches: string } {
-  if (valueCm === null) return { cm: "", ft: "", inches: "" };
-  const imperial = cmToFtIn(valueCm);
-  return { cm: String(Math.round(valueCm * 10) / 10), ft: String(imperial.ft),
-    inches: String(imperial.in) };
-}
-
-type DisplayState = ReturnType<typeof drafts> & {
-  valueCm: number | null;
-  unit: HeightUnit;
-  error: string | null;
+const displayState = (valueCm: number | null, unit: HeightUnit) => {
+  const imp = valueCm === null ? null : cmToFtIn(valueCm);
+  return { cm: valueCm === null ? "" : String(Math.round(valueCm * 10) / 10), ft: imp ? String(imp.ft) : "", inches: imp ? String(imp.in) : "", valueCm, unit, error: null as string | null };
 };
 
-function displayState(valueCm: number | null, unit: HeightUnit): DisplayState {
-  return { ...drafts(valueCm), valueCm, unit, error: null };
-}
-
-export default function HeightField({ valueCm, unit, onChange, onUnitChange,
-  commitWhileTyping }: HeightFieldProps) {
-  const id = useId();
-  const contextLive = useContext(CommitWhileTyping);
-  const live = commitWhileTyping ?? contextLive;
+export default function HeightField({ valueCm, unit, onChange, onUnitChange, commitWhileTyping }: HeightFieldProps) {
+  const id = useId(), contextLive = useContext(CommitWhileTyping), live = commitWhileTyping ?? contextLive;
   const [edited, setEdited] = useState(() => displayState(valueCm, unit));
-  const display = edited.valueCm === valueCm && edited.unit === unit
-    ? edited
-    : displayState(valueCm, unit);
+  const display = edited.valueCm === valueCm && edited.unit === unit ? edited : displayState(valueCm, unit);
 
-  function editCm(raw: string): void {
-    if (raw.trim() === "") {
-      setEdited({ ...display, cm: raw, error: null, ...(live ? { valueCm: null } : {}) });
-      if (live) onChange(null);
-      return;
-    }
+  const apply = (next: typeof display, empty: boolean, parsed: number | null, err: string) => {
+    if (empty || parsed !== null) { setEdited({ ...next, error: null, ...(live ? { valueCm: parsed } : {}) }); if (live) onChange(parsed); return; }
+    setEdited({ ...next, error: err, ...(live ? { valueCm: null } : {}) }); if (live && valueCm !== null) onChange(null);
+  };
+  const editCm = (raw: string) => {
     const cm = Number(raw);
-    if (!isValidCm(cm)) {
-      setEdited({ ...display, cm: raw, error: `Enter ${CM_MIN} to ${CM_MAX} cm.`,
-        ...(live ? { valueCm: null } : {}) });
-      if (live && valueCm !== null) onChange(null);
-      return;
-    }
-    const rounded = Math.round(cm * 10) / 10;
-    // Live: the box keeps what was typed while the parent echoes the committed value back.
-    setEdited({ ...display, cm: raw, error: null, ...(live ? { valueCm: rounded } : {}) });
-    if (live) onChange(rounded);
-  }
-
-  function commitCm(): void {
-    if (display.cm.trim() === "") { onChange(null); return; }
-    const cm = Number(display.cm);
-    if (isValidCm(cm)) onChange(Math.round(cm * 10) / 10);
-  }
-
-  function editImperial(key: "ft" | "inches", raw: string): void {
-    const next = { ...display, [key]: raw };
-    if (next.ft.trim() === "" && next.inches.trim() === "") {
-      setEdited({ ...next, error: null, ...(live ? { valueCm: null } : {}) });
-      if (live) onChange(null);
-      return;
-    }
-    const ft = Number(next.ft);
-    const inches = Number(next.inches);
-    const cm = ftInToCm(ft, inches);
-    if (!isValidFtIn(ft, inches) || !isValidCm(cm)) {
-      setEdited({ ...next, ...(live ? { valueCm: null } : {}),
-        error: `Enter ${FEET_MIN} to ${FEET_MAX} feet and ${INCHES_MIN} to ${INCHES_MAX} inches, within ${CM_MAX} cm.` });
-      if (live && valueCm !== null) onChange(null);
-      return;
-    }
-    setEdited({ ...next, error: null, ...(live ? { valueCm: cm } : {}) });
-    if (live) onChange(cm);
-  }
-
-  function commitImperial(): void {
-    if (display.ft.trim() === "" && display.inches.trim() === "") {
-      onChange(null); return;
-    }
-    const ft = Number(display.ft);
-    const inches = Number(display.inches);
-    const cm = ftInToCm(ft, inches);
-    if (isValidFtIn(ft, inches) && isValidCm(cm)) onChange(cm);
-  }
+    apply({ ...display, cm: raw }, !raw.trim(), isValidCm(cm) ? Math.round(cm * 10) / 10 : null, `Enter ${CM_MIN} to ${CM_MAX} cm.`);
+  };
+  const editImp = (key: "ft" | "inches", raw: string) => {
+    const next = { ...display, [key]: raw }, ft = Number(next.ft), inc = Number(next.inches), cm = ftInToCm(ft, inc);
+    apply(next, !next.ft.trim() && !next.inches.trim(), isValidFtIn(ft, inc) && isValidCm(cm) ? cm : null,
+      `Enter ${FEET_MIN} to ${FEET_MAX} feet and ${INCHES_MIN} to ${INCHES_MAX} inches, within ${CM_MAX} cm.`);
+  };
+  const commitCm = () => { if (!display.cm.trim()) return onChange(null); const cm = Number(display.cm); if (isValidCm(cm)) onChange(Math.round(cm * 10) / 10); };
+  const commitImp = () => {
+    if (!display.ft.trim() && !display.inches.trim()) return onChange(null);
+    const ft = Number(display.ft), inc = Number(display.inches), cm = ftInToCm(ft, inc); if (isValidFtIn(ft, inc) && isValidCm(cm)) onChange(cm);
+  };
 
   return (
     <fieldset aria-label="Height" className="m-0 flex min-w-0 flex-col gap-2.5 border-0 p-0">
@@ -121,25 +45,17 @@ export default function HeightField({ valueCm, unit, onChange, onUnitChange,
       </div>
       {unit === "ft_in" ? (
         <div className="grid grid-cols-2 gap-3">
-          <label htmlFor={`${id}-ft`} className="flex min-w-0 flex-col gap-1.5 text-tiny text-muted">
-            Feet
-            <input id={`${id}-ft`} type="text" aria-label="Feet" inputMode="numeric" value={display.ft}
-              placeholder="ft" onChange={(event) => editImperial("ft", event.target.value)}
-              onBlur={commitImperial} className={INPUT} />
-          </label>
-          <label htmlFor={`${id}-in`} className="flex min-w-0 flex-col gap-1.5 text-tiny text-muted">
-            Inches
-            <input id={`${id}-in`} type="text" aria-label="Inches" inputMode="numeric" value={display.inches}
-              placeholder="in" onChange={(event) => editImperial("inches", event.target.value)}
-              onBlur={commitImperial} className={INPUT} />
-          </label>
+          {([["ft", "Feet", "ft", display.ft], ["inches", "Inches", "in", display.inches]] as const).map(([key, label, ph, val]) => (
+            <label key={key} htmlFor={`${id}-${ph}`} className="flex min-w-0 flex-col gap-1.5 text-tiny text-muted">{label}
+              <input id={`${id}-${ph}`} type="text" aria-label={label} inputMode="numeric" value={val} placeholder={ph}
+                onChange={(e) => editImp(key, e.target.value)} onBlur={commitImp} className={INPUT} />
+            </label>
+          ))}
         </div>
       ) : (
-        <label htmlFor={`${id}-cm`} className="flex min-w-0 flex-col gap-1.5 text-tiny text-muted">
-          Centimetres
-          <input id={`${id}-cm`} type="text" aria-label="Height in centimetres" inputMode="numeric"
-            value={display.cm} placeholder="cm" onChange={(event) => editCm(event.target.value)}
-            onBlur={commitCm} className={INPUT} />
+        <label htmlFor={`${id}-cm`} className="flex min-w-0 flex-col gap-1.5 text-tiny text-muted">Centimetres
+          <input id={`${id}-cm`} type="text" aria-label="Height in centimetres" inputMode="numeric" value={display.cm}
+            placeholder="cm" onChange={(e) => editCm(e.target.value)} onBlur={commitCm} className={INPUT} />
         </label>
       )}
       {display.error && <p role="alert" className="m-0 text-caption text-alert">{display.error}</p>}

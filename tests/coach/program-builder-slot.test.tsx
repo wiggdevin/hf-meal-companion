@@ -4,41 +4,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import CoachHeader from "@/components/coach/CoachHeader";
 import ProgramBuilderSlot from "@/components/coach/ProgramBuilderSlot";
 import Coach, { ProteinChart } from "@/components/jados/Coach";
-import {
-  OPEN_PROGRAM_BUILDER_EVENT,
-  clearBuilderSession,
-  extractSourceTitle,
-  isProgramBuilderIntent,
-  readBuilderSession,
-  splitSourceLine,
-  writeBuilderSession,
-} from "@/lib/coach/program-intent";
+import { clearBuilderSession, extractSourceTitle, isProgramBuilderIntent, OPEN_PROGRAM_BUILDER_EVENT,
+  readBuilderSession, splitSourceLine, writeBuilderSession } from "@/lib/coach/program-intent";
 
-afterEach(() => {
-  cleanup();
-  clearBuilderSession();
-  vi.restoreAllMocks();
-});
+afterEach(() => { cleanup(); clearBuilderSession(); vi.restoreAllMocks(); });
 
 describe("program-intent helpers", () => {
-  it("detects local program builder intent without matching unrelated prompts", () => {
-    expect(isProgramBuilderIntent("Build a training program for me")).toBe(true);
-    expect(isProgramBuilderIntent("Can you make a 3 day workout plan?")).toBe(true);
-    expect(isProgramBuilderIntent("Create a beginner routine")).toBe(true);
-    expect(isProgramBuilderIntent("Find a dinner under $8")).toBe(false);
-    expect(isProgramBuilderIntent("How much protein did I eat today?")).toBe(false);
-  });
-
-  it("extracts and splits Source · lines for the header pill and mono footer", () => {
-    const handoff = "Adapt this workout.\n\nSource · Hill day · week 4\n4×800m repeats";
-    expect(extractSourceTitle(handoff)).toBe("Hill day · week 4");
-    expect(splitSourceLine("Here is a swap.\n\nSource · @ari.moves · Salmon rice bowl")).toEqual({
-      body: "Here is a swap.",
-      sourceLine: "Source · @ari.moves · Salmon rice bowl",
-    });
-  });
-
-  it("keeps builder session state isolated by thread id", () => {
+  it("detects intent, parses Source lines, and isolates session by thread id", () => {
+    for (const s of ["Build a training program for me", "Can you make a 3 day workout plan?", "Create a beginner routine"]) {
+      expect(isProgramBuilderIntent(s)).toBe(true);
+    }
+    for (const s of ["Find a dinner under $8", "How much protein did I eat today?"]) expect(isProgramBuilderIntent(s)).toBe(false);
+    expect(extractSourceTitle("Adapt this workout.\n\nSource · Hill day · week 4\n4×800m repeats")).toBe("Hill day · week 4");
+    expect(splitSourceLine("Here is a swap.\n\nSource · @ari.moves · Salmon rice bowl"))
+      .toEqual({ body: "Here is a swap.", sourceLine: "Source · @ari.moves · Salmon rice bowl" });
     writeBuilderSession("thread-a", { open: true, done: false, undone: false, source: { title: "Hill day" } });
     expect(readBuilderSession("thread-a").open).toBe(true);
     expect(readBuilderSession("thread-b").open).toBe(false);
@@ -47,175 +26,69 @@ describe("program-intent helpers", () => {
 });
 
 describe("ProgramBuilderSlot", () => {
-  it("renders nothing while closed and makes zero network writes", () => {
+  it("stays empty when closed and renders open inline builder, done, and undone states with zero writes", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
-    const { container } = render(
-      <ProgramBuilderSlot threadId="t-1" open={false} onDone={vi.fn()} onClose={vi.fn()} />,
-    );
-    expect(container.innerHTML).toBe("");
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
+    const { container } = render(<ProgramBuilderSlot threadId="t-1" open={false} onDone={vi.fn()} onClose={vi.fn()} />);
+    expect(container.innerHTML).toBe(""); expect(fetchSpy).not.toHaveBeenCalled(); cleanup();
 
-  it("mounts the lazy-loaded inline builder when open with zero writes before confirm", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
     const onClose = vi.fn();
-    render(
-      <ProgramBuilderSlot
-        threadId="t-1"
-        open
-        source={{ title: "Hill day · week 4" }}
-        onDone={vi.fn()}
-        onClose={onClose}
-      />,
-    );
+    render(<ProgramBuilderSlot threadId="t-1" open source={{ title: "Hill day · week 4" }} onDone={vi.fn()} onClose={onClose} />);
+    expect((await screen.findByRole("region", { name: "Build a training program" })).getAttribute("data-program-builder-variant")).toBe("inline");
+    expect(screen.getByText(/Viewing · Hill day · week 4/)).toBeTruthy(); expect(fetchSpy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Close" })); expect(onClose).toHaveBeenCalledOnce(); cleanup();
 
-    const section = await screen.findByRole("region", { name: "Build a training program" });
-    expect(section.getAttribute("data-program-builder-variant")).toBe("inline");
-    expect(screen.getByText(/Viewing · Hill day · week 4/)).toBeTruthy();
-    expect(fetchSpy).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(onClose).toHaveBeenCalledOnce();
-  });
-
-  it("shows the result card when done and supports undo", () => {
     const onUndo = vi.fn();
-    render(
-      <ProgramBuilderSlot
-        threadId="t-1"
-        open
-        done
-        onDone={vi.fn()}
-        onUndo={onUndo}
-        onClose={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByText("✓ Weekly program")).toBeTruthy();
-    expect(screen.getByText("Added to your week")).toBeTruthy();
+    render(<ProgramBuilderSlot threadId="t-1" open done onDone={vi.fn()} onUndo={onUndo} onClose={vi.fn()} />);
+    expect(screen.getByText("✓ Weekly program")).toBeTruthy(); expect(screen.getByText("Added to your week")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Open in Train/ }).getAttribute("href")).toBe("/train");
+    fireEvent.click(screen.getByRole("button", { name: "Undo change" })); expect(onUndo).toHaveBeenCalledOnce(); cleanup();
 
-    fireEvent.click(screen.getByRole("button", { name: "Undo change" }));
-    expect(onUndo).toHaveBeenCalledOnce();
-  });
-
-  it("shows confirmation copy when undone and offers build again", () => {
     const onReopen = vi.fn();
-    render(
-      <ProgramBuilderSlot
-        threadId="t-1"
-        open
-        undone
-        onDone={vi.fn()}
-        onReopen={onReopen}
-        onClose={vi.fn()}
-      />,
-    );
-
+    render(<ProgramBuilderSlot threadId="t-1" open undone onDone={vi.fn()} onReopen={onReopen} onClose={vi.fn()} />);
     expect(screen.getByText("Change undone")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Build again" }));
-    expect(onReopen).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Build again" })); expect(onReopen).toHaveBeenCalledOnce();
   });
 });
 
-describe("Coach empty state and Round 3 header", () => {
-  it("shows 4 prompt tiles without studio expression controls and opens builder on tap", async () => {
-    const send = vi.fn(() => true);
-    const events: Event[] = [];
-    const listener = (event: Event) => { events.push(event); };
+describe("Coach empty state, ProteinChart, and CoachHeader", () => {
+  it("renders 4 prompt tiles opening builder on tap, --h chart vars, and dynamic header states", async () => {
+    const send = vi.fn(() => true); const events: Event[] = [];
+    const listener = (e: Event) => { events.push(e); };
     window.addEventListener(OPEN_PROGRAM_BUILDER_EVENT, listener);
-
     try {
       render(<Coach tz="UTC" send={send} disabled={false} />);
-
       expect(screen.queryByRole("group", { name: "Preview Dash expressions" })).toBeNull();
       expect(screen.getByText("What caught your eye?")).toBeTruthy();
-
-      const buildTile = screen.getByRole("button", { name: /Build a training program/ });
-      expect(buildTile.className).toContain("min-h-11");
-      expect(screen.getByRole("button", { name: /Read today's log/ })).toBeTruthy();
-      expect(screen.getByRole("button", { name: /Find a dinner under \$8/ })).toBeTruthy();
-      expect(screen.getByRole("button", { name: /Check your protein/ })).toBeTruthy();
-
-      fireEvent.click(buildTile);
-      await waitFor(() => expect(events).toHaveLength(1));
-      expect(send).not.toHaveBeenCalled();
-
+      const build = screen.getByRole("button", { name: /Build a training program/ });
+      expect(build.className).toContain("min-h-11");
+      for (const re of [/Read today's log/, /Find a dinner under \$8/, /Check your protein/]) {
+        expect(screen.getByRole("button", { name: re })).toBeTruthy();
+      }
+      fireEvent.click(build); await waitFor(() => expect(events).toHaveLength(1)); expect(send).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", { name: /Check your protein/ }));
       expect(send).toHaveBeenCalledWith("How much protein have I logged today?");
-    } finally {
-      window.removeEventListener(OPEN_PROGRAM_BUILDER_EVENT, listener);
-    }
-  });
+    } finally { window.removeEventListener(OPEN_PROGRAM_BUILDER_EVENT, listener); }
+    cleanup();
 
-  it("sets ProteinChart bar height via --h custom property instead of inline height", () => {
-    const { container } = render(
-      <ProteinChart
-        week={[
-          { date: "2026-12-11", label: "F", value: 120 },
-          { date: "2026-12-12", label: "S", value: 160 },
-        ]}
-      />,
-    );
+    const { container } = render(<ProteinChart week={[{ date: "2026-12-11", label: "F", value: 120 },
+      { date: "2026-12-12", label: "S", value: 160 }]} />);
     const bars = container.querySelectorAll<HTMLElement>(".protein-bar");
-    expect(bars).toHaveLength(2);
-    expect(bars[0].style.height).toBe("");
-    expect(bars[0].style.getPropertyValue("--h")).toBe("48px");
-    expect(bars[1].style.getPropertyValue("--h")).toBe("64px");
-  });
+    expect(bars).toHaveLength(2); expect(bars[0].style.height).toBe("");
+    expect(bars[0].style.getPropertyValue("--h")).toBe("48px"); expect(bars[1].style.getPropertyValue("--h")).toBe("64px");
+    cleanup();
 
-  it("drives dynamic state titles, source glass-pill removal, and new-thread control in CoachHeader", () => {
-    const onNewThread = vi.fn();
-    const onRemoveSource = vi.fn();
-    const onBack = vi.fn();
-
-    const { rerender } = render(
-      <CoachHeader
-        variant="page"
-        scope={{ kind: "global" }}
-        thinking={false}
-        onBack={onBack}
-        onNewThread={onNewThread}
-      />,
-    );
+    const [onNewThread, onRemoveSource, onBack] = [vi.fn(), vi.fn(), vi.fn()];
+    const { rerender } = render(<CoachHeader variant="page" scope={{ kind: "global" }} thinking={false} onBack={onBack} onNewThread={onNewThread} />);
     expect(screen.getByRole("heading", { name: "Dash" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(onBack).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole("button", { name: "New thread" }));
-    expect(onNewThread).toHaveBeenCalledOnce();
-
-    rerender(
-      <CoachHeader
-        variant="page"
-        scope={{ kind: "global" }}
-        thinking={false}
-        source="Salmon rice bowl"
-        onRemoveSource={onRemoveSource}
-      />,
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Back" })); expect(onBack).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "New thread" })); expect(onNewThread).toHaveBeenCalledOnce();
+    rerender(<CoachHeader variant="page" scope={{ kind: "global" }} thinking={false} source="Salmon rice bowl" onRemoveSource={onRemoveSource} />);
     expect(screen.getByRole("heading", { name: "Looking at this" })).toBeTruthy();
     expect(screen.getByText("Viewing · Salmon rice bowl")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Remove source" }));
-    expect(onRemoveSource).toHaveBeenCalledOnce();
-
-    rerender(
-      <CoachHeader
-        variant="page"
-        scope={{ kind: "global" }}
-        thinking
-        source="Salmon rice bowl"
-      />,
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Remove source" })); expect(onRemoveSource).toHaveBeenCalledOnce();
+    rerender(<CoachHeader variant="page" scope={{ kind: "global" }} thinking source="Salmon rice bowl" />);
     expect(screen.getByRole("heading", { name: "Thinking…" })).toBeTruthy();
-
-    rerender(
-      <CoachHeader
-        variant="page"
-        scope={{ kind: "global" }}
-        thinking={false}
-        doneLabel="Done"
-      />,
-    );
+    rerender(<CoachHeader variant="page" scope={{ kind: "global" }} thinking={false} doneLabel="Done" />);
     expect(screen.getByRole("heading", { name: "Done" })).toBeTruthy();
   });
 });

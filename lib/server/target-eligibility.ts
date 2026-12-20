@@ -1,31 +1,17 @@
-/**
- * The server's read of an account's pace holds (lib/profile/rate-eligibility.ts; question set
- * §8b G1–G3). Every target write path reads this itself — the targets route, the profile
- * recompute, a pinned (authored) revision and the weekly proposal — so a Settings edit, a coach
- * `update_profile` or an old phone can never set a loss or gain pace for a held account.
- *
- * Two owner-scoped reads (explicit `user_id`): the constraint row's `conditions` and the
- * account's stored dietary-profile ids and sources. A failed read throws: a target is never
- * written on the guess that the account has no hold.
- */
+/** Owner-scoped read of pace holds and stored birth year; any failed read throws (fail closed). */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
 import { chunk, fetchAllRows } from "@/lib/server/paged-read";
 import { targetEligibility, type TargetEligibility } from "@/lib/profile/rate-eligibility";
 
-type ConditionsRow = { conditions: unknown } | null;
-type ProfileRow = { profile_id: unknown; source: unknown };
+type ProfileRef = { profileId: string; source: string | null };
+type ProfileRow = { user_id: string; profile_id: unknown; source: unknown };
+const stringList = (raw: unknown): string[] => Array.isArray(raw) ? raw.filter((v): v is string => typeof v === "string") : [];
+const asProfileRef = (r: { profile_id: unknown; source: unknown }): ProfileRef =>
+  ({ profileId: r.profile_id as string, source: typeof r.source === "string" ? r.source : null });
 
-type SettingsRow = { birth_year: unknown } | null;
-
-/**
- * `onDate` (YYYY-MM-DD, the date the revision takes effect) is required: the STORED birth year is
- * judged on it, so a request that supplies its own adult birth year (a direct derive) or none at
- * all (a pinned revision) still builds nothing for an account whose stored year is under 18.
- */
-export async function readTargetEligibility(
-  client: SupabaseClient, userId: string, onDate: string,
-): Promise<TargetEligibility> {
+/** Judges stored birth year and holds on `onDate` so request bodies can never bypass them. */
+export async function readTargetEligibility(client: SupabaseClient, userId: string, onDate: string): Promise<TargetEligibility> {
   const [constraints, profiles, settings] = await Promise.all([
     client.from("constraint_profiles").select("conditions").eq("user_id", userId).maybeSingle(),
     client.from("user_dietary_profiles").select("profile_id, source").eq("user_id", userId),
@@ -34,58 +20,36 @@ export async function readTargetEligibility(
   if (constraints.error || profiles.error || settings.error) {
     throw new HttpError(503, "eligibility_unavailable", "Could not read the account's health answers.");
   }
-  const raw = (constraints.data as ConditionsRow)?.conditions;
-  const conditions = Array.isArray(raw) ? raw.filter((item): item is string => typeof item === "string")
-    : [];
-  const rows = Array.isArray(profiles.data) ? profiles.data as ProfileRow[] : [];
-  const birthYear = (settings.data as SettingsRow)?.birth_year;
+  const rows = Array.isArray(profiles.data) ? profiles.data as Omit<ProfileRow, "user_id">[] : [];
+  const birthYear = (settings.data as { birth_year: unknown } | null)?.birth_year;
   return targetEligibility({
-    conditions,
-    onDate,
-    birthYear: typeof birthYear === "number" ? birthYear : null,
-    profiles: rows.filter((row) => typeof row.profile_id === "string").map((row) => ({
-      profileId: row.profile_id as string,
-      source: typeof row.source === "string" ? row.source : null,
-    })),
+    conditions: stringList((constraints.data as { conditions: unknown } | null)?.conditions),
+    onDate, birthYear: typeof birthYear === "number" ? birthYear : null,
+    profiles: rows.filter((r) => typeof r.profile_id === "string").map(asProfileRef),
   });
 }
 
-/**
- * The accounts among `userIds` that may show a weight figure to other people on `onDate`: not a
- * minor and under no hold (an eating-disorder answer included). Service-role read, for the social
- * routes. Any failed page throws; the caller then shows no weight figure at all.
- */
-export async function readWeightSharingAllowed(
-  admin: SupabaseClient, userIds: readonly string[], onDate: string,
-): Promise<Set<string>> {
+/** Service-role batch check for social routes: accounts allowed to show a weight figure on `onDate`. */
+export async function readWeightSharingAllowed(admin: SupabaseClient, userIds: readonly string[], onDate: string): Promise<Set<string>> {
   const ids = [...new Set(userIds)];
-  const conditions = new Map<string, string[]>();
-  const birthYears = new Map<string, number>();
-  const profiles = new Map<string, { profileId: string; source: string | null }[]>();
+  const conditions = new Map<string, string[]>(), birthYears = new Map<string, number>(), profiles = new Map<string, ProfileRef[]>();
+  const page = <T>(table: string, cols: string, batch: string[], extraOrder?: string) =>
+    fetchAllRows<T>((from, to) => {
+      const q = admin.from(table).select(cols).in("user_id", batch).order("user_id");
+      return (extraOrder ? q.order(extraOrder) : q).range(from, to) as PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
+    });
   for (const batch of chunk(ids)) {
     const [constraintRows, settingsRows, profileRows] = await Promise.all([
-      fetchAllRows<{ user_id: string; conditions: unknown }>((from, to) => admin.from("constraint_profiles")
-        .select("user_id, conditions").in("user_id", batch).order("user_id").range(from, to)),
-      fetchAllRows<{ user_id: string; birth_year: unknown }>((from, to) => admin.from("user_settings")
-        .select("user_id, birth_year").in("user_id", batch).order("user_id").range(from, to)),
-      fetchAllRows<{ user_id: string; profile_id: string; source: string | null }>((from, to) =>
-        admin.from("user_dietary_profiles").select("user_id, profile_id, source").in("user_id", batch)
-          .order("user_id").order("profile_id").range(from, to)),
+      page<{ user_id: string; conditions: unknown }>("constraint_profiles", "user_id, conditions", batch),
+      page<{ user_id: string; birth_year: unknown }>("user_settings", "user_id, birth_year", batch),
+      page<ProfileRow>("user_dietary_profiles", "user_id, profile_id, source", batch, "profile_id"),
     ]);
-    for (const row of constraintRows) {
-      if (Array.isArray(row.conditions)) {
-        conditions.set(row.user_id, row.conditions.filter((c): c is string => typeof c === "string"));
-      }
-    }
-    for (const row of settingsRows) if (typeof row.birth_year === "number") birthYears.set(row.user_id, row.birth_year);
-    for (const row of profileRows) {
-      profiles.set(row.user_id, [...profiles.get(row.user_id) ?? [], { profileId: row.profile_id, source: row.source }]);
-    }
+    for (const r of constraintRows) if (Array.isArray(r.conditions)) conditions.set(r.user_id, stringList(r.conditions));
+    for (const r of settingsRows) if (typeof r.birth_year === "number") birthYears.set(r.user_id, r.birth_year);
+    for (const r of profileRows) profiles.set(r.user_id, [...profiles.get(r.user_id) ?? [], asProfileRef(r)]);
   }
   return new Set(ids.filter((id) => {
-    const { minor, holds } = targetEligibility({
-      conditions: conditions.get(id), birthYear: birthYears.get(id) ?? null, onDate, profiles: profiles.get(id),
-    });
+    const { minor, holds } = targetEligibility({ conditions: conditions.get(id), birthYear: birthYears.get(id) ?? null, onDate, profiles: profiles.get(id) });
     return !minor && holds.length === 0;
   }));
 }

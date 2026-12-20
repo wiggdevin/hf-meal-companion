@@ -1,101 +1,63 @@
 import Foundation
 import MealCore
-
-/// A client for the server's streamable-HTTP MCP endpoint (`/api/mcp`, Bearer MCP token).
-/// It accepts both a JSON reply and an SSE reply, and carries `Mcp-Session-Id` when the server sets one.
 public actor MCPHTTPClient {
     public static let protocolVersion = "2025-06-18"
-    private let baseURL: URL
-    private let transport: any HTTPTransport
-    private let token: @Sendable () throws -> String?
-    private var sessionId: String?
-    private var nextId = 1
-    private var initialized = false
-
+    private let baseURL: URL, transport: any HTTPTransport, token: @Sendable () throws -> String?
+    private var sessionId: String?, nextId = 1, initialized = false
     public init(baseURL: URL, transport: any HTTPTransport, token: @escaping @Sendable () throws -> String?) {
-        self.baseURL = baseURL
-        self.transport = transport
-        self.token = token
+        (self.baseURL, self.transport, self.token) = (baseURL, transport, token)
     }
-
     public func initialize() async throws -> JSONValue {
-        let result = try await rpc("initialize", params: [
-            "protocolVersion": .string(Self.protocolVersion),
-            "capabilities": [:],
+        let res = try await rpc("initialize", params: [
+            "protocolVersion": .string(Self.protocolVersion), "capabilities": [:],
             "clientInfo": ["name": "meal-companion-native", "version": "1.0"],
         ])
-        try await notify("notifications/initialized")
-        initialized = true
-        return result
-    }
-
+        _ = try await transport.send(try request(["jsonrpc": "2.0", "method": "notifications/initialized"]))
+        initialized = true; return res }
     public func listTools() async throws -> [JSONValue] {
-        try await ensureInitialized()
-        return try await rpc("tools/list", params: [:])["tools"]?.arrayValue ?? []
-    }
-
-    /// Calls a tool and returns its first text content parsed as JSON (or as a string).
+        try await ensureInit(); return try await rpc("tools/list", params: [:])["tools"]?.arrayValue ?? [] }
     public func callTool(_ name: String, arguments: JSONValue = [:]) async throws -> JSONValue {
-        try await ensureInitialized()
-        let result = try await rpc("tools/call", params: ["name": .string(name), "arguments": arguments])
-        let text = result["content"]?.arrayValue?.first { $0["type"]?.stringValue == "text" }?["text"]?.stringValue ?? ""
-        if result["isError"]?.boolValue == true {
+        try await ensureInit()
+        let res = try await rpc("tools/call", params: ["name": .string(name), "arguments": arguments])
+        let text = res["content"]?.arrayValue?.first { $0["type"]?.stringValue == "text" }?["text"]?.stringValue ?? ""
+        if res["isError"]?.boolValue == true {
             if text.contains("not found") || text.contains("Unknown tool") { throw MealAPIError.notDeployed("MCP tool \(name)") }
             throw MealAPIError.http(status: 200, code: "tool_error", message: String(text.prefix(300)))
         }
         return (try? JSONValue.parse(text)) ?? .string(text)
     }
-
-    private func ensureInitialized() async throws {
-        if !initialized { _ = try await initialize() }
-    }
-
+    private func ensureInit() async throws { if !initialized { _ = try await initialize() } }
     private func request(_ body: JSONValue) throws -> URLRequest {
-        guard let token = try token(), !token.isEmpty else { throw MealAPIError.notSignedIn(.mcp) }
-        var request = URLRequest(url: baseURL.appending(path: MealEndpoint.mcp.path))
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue(Self.protocolVersion, forHTTPHeaderField: "MCP-Protocol-Version")
-        if let sessionId { request.setValue(sessionId, forHTTPHeaderField: "Mcp-Session-Id") }
-        request.httpBody = body.data()
-        return request
-    }
-
-    private func notify(_ method: String) async throws {
-        _ = try await transport.send(try request(["jsonrpc": "2.0", "method": .string(method)]))
-    }
-
+        guard let tok = try token(), !tok.isEmpty else { throw MealAPIError.notSignedIn(.mcp) }
+        var req = URLRequest(url: baseURL.appending(path: MealEndpoint.mcp.path)); req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+        req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
+        req.setValue(Self.protocolVersion, forHTTPHeaderField: "MCP-Protocol-Version")
+        if let sessionId { req.setValue(sessionId, forHTTPHeaderField: "Mcp-Session-Id") }
+        req.httpBody = body.data(); return req }
     private func rpc(_ method: String, params: JSONValue) async throws -> JSONValue {
-        let id = nextId
-        nextId += 1
-        let response = try await transport.send(try request([
+        let id = nextId; nextId += 1
+        let res = try await transport.send(try request([
             "jsonrpc": "2.0", "id": .number(Double(id)), "method": .string(method), "params": params,
         ]))
-        if let session = response.header("Mcp-Session-Id") { sessionId = session }
-        guard (200..<300).contains(response.status) else {
-            if response.status == 401 { throw MealAPIError.http(status: 401, code: "mcp_http", message: "MCP token rejected") }
-            throw MealAPIError.http(status: response.status, code: "mcp_http", message: "MCP request failed")
+        if let sid = res.header("Mcp-Session-Id") { sessionId = sid }
+        guard (200..<300).contains(res.status) else {
+            throw MealAPIError.http(status: res.status, code: "mcp_http",
+                                    message: res.status == 401 ? "MCP token rejected" : "MCP request failed")
         }
-        let message = try Self.decodeReply(response, id: id)
-        if let error = message["error"] {
-            throw MealAPIError.http(status: 200, code: "jsonrpc_\(error["code"]?.intValue ?? 0)",
-                                    message: error["message"]?.stringValue ?? "MCP error")
+        let msg = try Self.decodeReply(res, id: id)
+        if let err = msg["error"] {
+            throw MealAPIError.http(status: 200, code: "jsonrpc_\(err["code"]?.intValue ?? 0)",
+                                    message: err["message"]?.stringValue ?? "MCP error")
         }
-        return message["result"] ?? .null
-    }
-
-    /// A reply is plain JSON or an SSE stream whose `data:` frames carry JSON-RPC messages.
-    static func decodeReply(_ response: HTTPResponse, id: Int) throws -> JSONValue {
-        let text = String(decoding: response.body, as: UTF8.self)
-        let isSSE = (response.header("Content-Type") ?? "").contains("text/event-stream")
-        let candidates: [JSONValue] = isSSE
-            ? SSEParser.frames(text).compactMap { try? JSONValue.parse($0.data) }
-            : [try JSONValue.parse(text)]
-        guard let message = candidates.first(where: { $0["id"]?.intValue == id }) else {
+        return msg["result"] ?? .null }
+    static func decodeReply(_ res: HTTPResponse, id: Int) throws -> JSONValue {
+        let text = String(decoding: res.body, as: UTF8.self)
+        let list = (res.header("Content-Type") ?? "").contains("text/event-stream")
+            ? SSEParser.frames(text).compactMap { try? JSONValue.parse($0.data) } : [try JSONValue.parse(text)]
+        guard let msg = list.first(where: { $0["id"]?.intValue == id }) else {
             throw MealAPIError.decoding("no JSON-RPC reply for id \(id)")
         }
-        return message
-    }
+        return msg }
 }

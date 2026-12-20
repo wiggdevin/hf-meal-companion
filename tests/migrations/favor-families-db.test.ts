@@ -1,151 +1,72 @@
-/**
- * Phase 18 D6 Favor on the real migrated schema (migration 20261215090000; SUPABASE_TEST_DB_URL):
- * `favor_family_sets` returns set_food_membership's exact family set, and `favor_food_families`
- * locks, re-checks the account rules and evidence versions, the exact ref sets, Avoid and the judged
- * allowed ids, then writes all or nothing. A rule change that commits on another connection first
- * answers rules_changed with nothing written; a ref minted after a Favor does not inherit `eats`,
- * and a second Favor writes it (W029, migration 20261231110100).
- */
+/** Phase 18 D6 Favor on the migrated schema (20261215090000, W029 20261231110100; local-only). */
 import "../tenancy/local-only";
 import { afterAll, describe, expect, it } from "vitest";
 import { HAS_DB, runSql } from "../helpers/supabase";
 import { account, asUser, background, dropAccounts, evidence, rules, userFood } from "../helpers/world-db";
+import { privSql } from "./_mig-a-helpers";
 
-type Outcome = { status: string; favored?: string[]; written?: string[]; family?: string; rules_rev?: number };
-
-const sets = (user: string, families: string[]) => JSON.parse(runSql(`select public.favor_family_sets('${user}',
-  array[${families.map((f) => `'${f}'`).join(",")}]::text[])`)) as { name: string; name_norm: string; ref_ids: string[] }[];
-
-function favorSql(user: string, keyFamily: string, families: { name_norm: string; ref_ids: string[] }[], allowed: string[],
-  rulesRev: number, evidenceRev: number): string {
-  return `select public.favor_food_families('${user}', '${keyFamily}', '${JSON.stringify(families)}'::jsonb,
-    array[${allowed.map((id) => `'${id}'`).join(",")}]::uuid[], ${rulesRev}, ${evidenceRev})`;
-}
-
-const favor = (...args: Parameters<typeof favorSql>) => JSON.parse(runSql(favorSql(...args))) as Outcome;
-
-const state = (user: string) => runSql(`select coalesce(json_agg(row_to_json(m) order by m.name_norm), '[]')
-  from (select name_norm, status, rev, favor_rev from public.food_membership_revisions where user_id = '${user}') m`)
-  + runSql(`select coalesce(json_agg(row_to_json(p) order by p.food_ref_id), '[]')
-  from (select food_ref_id, status, rev from public.user_food_prefs where user_id = '${user}') p`);
-
-/** Two own foods of one family, and the plan the server would send for it. */
-function kiwi(user: string) {
-  const gold = userFood(user, "Kiwi, gold");
-  const green = userFood(user, "Kiwi, green");
-  const [set] = sets(user, ["kiwi"]);
-  return { gold, green, set, ids: [gold.refId, green.refId].sort() };
-}
+type Out = { status: string; favored?: string[]; written?: string[]; family?: string; rules_rev?: number };
+const [P, Q] = ["public.", runSql];
+const arr = (xs: string[], t: string) => `array[${xs.map((x) => `'${x}'`).join(",")}]::${t}[]`;
+const sets = (u: string, fs: string[]) =>
+  JSON.parse(Q(`select ${P}favor_family_sets('${u}',${arr(fs, "text")})`)) as { name: string; name_norm: string; ref_ids: string[] }[];
+const favor = (u: string, key: string, fs: { name_norm: string; ref_ids: string[] }[], all: string[], r: number, e: number) =>
+  JSON.parse(Q(`select ${P}favor_food_families('${u}','${key}','${JSON.stringify(fs)}'::jsonb,${arr(all, "uuid")},${r},${e})`)) as Out;
+const fk = (u: string, refIds: string[], o: { key?: string; all?: string[]; r?: number; e?: number } = {}) =>
+  favor(u, o.key ?? "kiwi", [{ name_norm: "kiwi", ref_ids: refIds }], o.all ?? refIds, o.r ?? rules(u), o.e ?? evidence());
+const state = (u: string) => Q(`select coalesce(json_agg(row_to_json(m) order by m.name_norm),'[]') from ` +
+  `(select name_norm,status,rev,favor_rev from ${P}food_membership_revisions where user_id='${u}') m`) +
+  Q(`select coalesce(json_agg(row_to_json(p) order by p.food_ref_id),'[]') from ` +
+    `(select food_ref_id,status,rev from ${P}user_food_prefs where user_id='${u}') p`);
+const kiwi = (u: string) => { const [g1, g2] = [userFood(u, "Kiwi, gold"), userFood(u, "Kiwi, green")];
+  return { set: sets(u, ["kiwi"])[0], ids: [g1.refId, g2.refId].sort() }; };
 
 describe.skipIf(!HAS_DB)("favor_food_families on the migrated schema (Phase 18 D6)", () => {
   afterAll(dropAccounts);
-
-  it("reads the family set set_food_membership writes, owner-scoped", () => {
-    const a = account();
-    const b = account();
-    const { set, ids } = kiwi(a);
-    userFood(b, "Kiwi, B canary");
-    expect(set).toEqual({ name: "kiwi", name_norm: "kiwi", ref_ids: ids });
-    expect(sets(a, ["Kiwi, anything"])[0].ref_ids).toEqual(ids);
-  });
-
-  it("writes the captured set, marks favor_rev, and moves the rules clock once", () => {
-    const a = account();
-    const { ids } = kiwi(a);
-    const before = rules(a);
-    expect(favor(a, "kiwi", [{ name_norm: "kiwi", ref_ids: ids }], ids, before, evidence()))
-      .toEqual({ status: "ok", favored: ["kiwi"], written: ["kiwi"] });
-    expect(JSON.parse(runSql(`select row_to_json(m) from (select status, rev, favor_rev from public.food_membership_revisions
-      where user_id = '${a}' and name_norm = 'kiwi') m`))).toEqual({ status: "eats", rev: 1, favor_rev: 1 });
-    expect(runSql(`select string_agg(status, ',' order by food_ref_id) from public.user_food_prefs where user_id = '${a}'`))
-      .toBe("eats,eats");
-    expect(rules(a)).toBe(before + 1);
-    // Already eats: favored again, nothing written.
-    const after = state(a);
-    expect(favor(a, "kiwi", [{ name_norm: "kiwi", ref_ids: ids }], ids, rules(a), evidence()))
-      .toEqual({ status: "ok", favored: ["kiwi"], written: [] });
-    expect(state(a)).toBe(after);
-  });
-
-  it("a rule change committed on another connection first: rules_changed, nothing written", async () => {
-    const a = account();
-    const { ids } = kiwi(a);
-    const captured = rules(a);
-    const ev = evidence();
-    // The rule transaction holds the clock row while the Favor transaction waits for it.
-    const rule = background(`begin; update public.constraint_profiles set avoid_allergens = '{milk}', rev = rev + 1
-      where user_id = '${a}'; select pg_sleep(1); commit;`);
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    const before = state(a);
-    const out = favor(a, "kiwi", [{ name_norm: "kiwi", ref_ids: ids }], ids, captured, ev);
-    expect((await rule).code).toBe(0);
-    expect(out).toEqual({ status: "rules_changed", rules_rev: captured + 1, evidence_rev: ev });
-    expect(state(a)).toBe(before);
-    // Committed before the Favor even starts: the same.
-    runSql(`update public.constraint_profiles set notes = 'moved', rev = rev + 1 where user_id = '${a}'`);
-    expect(favor(a, "kiwi", [{ name_norm: "kiwi", ref_ids: ids }], ids, captured + 1, ev).status).toBe("rules_changed");
-    expect(state(a)).toBe(before);
-  });
-
-  it("a changed family write set, a ref outside the judged ids, or an Avoid: rejected, nothing written", () => {
-    const a = account();
-    const { ids } = kiwi(a);
-    const plan = [{ name_norm: "kiwi", ref_ids: ids }];
-    const red = userFood(a, "Kiwi, red");
-    const before = state(a);
-    expect(favor(a, "kiwi", plan, ids, rules(a), evidence())).toEqual({ status: "set_changed", family: "kiwi" });
-    const all = [...ids, red.refId].sort();
-    expect(favor(a, "kiwi", [{ name_norm: "kiwi", ref_ids: all }], ids, rules(a), evidence()))
-      .toEqual({ status: "not_allowed", family: "kiwi" });
-    runSql(`insert into public.food_membership_revisions (user_id, name_norm, status, rev) values ('${a}', 'kiwis', 'avoid', 1)`);
-    expect(favor(a, "kiwis", [{ name_norm: "kiwi", ref_ids: all }], all, rules(a), evidence()))
-      .toEqual({ status: "avoid", family: "kiwis" });
-    runSql(`insert into public.user_food_prefs (user_id, food_ref_id, status) values ('${a}', '${red.refId}', 'avoid')`);
-    const avoided = state(a);
-    expect(favor(a, "kiwi", [{ name_norm: "kiwi", ref_ids: all }], all, rules(a), evidence()))
-      .toEqual({ status: "avoid", family: "kiwi" });
-    expect(state(a)).toBe(avoided);
-    expect(before).not.toBe(avoided);
-  });
-
-  it("is all or nothing across families: one failing family writes none", () => {
-    const a = account();
-    const { ids } = kiwi(a);
-    const fig = userFood(a, "Fig, dried");
-    const before = state(a);
-    expect(favor(a, "kiwi", [{ name_norm: "fig", ref_ids: [fig.refId] }, { name_norm: "kiwi", ref_ids: [ids[0]] }],
-      [fig.refId, ...ids], rules(a), evidence())).toEqual({ status: "set_changed", family: "kiwi" });
-    expect(state(a)).toBe(before);
-    expect(favor(a, "kiwi", [{ name_norm: "fig", ref_ids: [fig.refId] }, { name_norm: "kiwi", ref_ids: ids }],
-      [fig.refId, ...ids], rules(a), evidence())).toMatchObject({ status: "ok", favored: ["fig", "kiwi"] });
-  });
-
-  it("a ref minted after a Favor does not inherit eats; a later ordinary mark restores the backfill", () => {
-    const a = account();
-    const { ids } = kiwi(a);
-    favor(a, "kiwi", [{ name_norm: "kiwi", ref_ids: ids }], ids, rules(a), evidence());
+  it("reads family sets, writes favor_rev once, rejects races/invalid sets, skips post-Favor backfill, service_role only", async () => {
+    const [a, b] = [account(), account()];
+    const { set, ids } = kiwi(a); userFood(b, "Kiwi, B canary");
+    expect([set, sets(a, ["Kiwi, anything"])[0].ref_ids]).toEqual([{ name: "kiwi", name_norm: "kiwi", ref_ids: ids }, ids]);
+    const r0 = rules(a);
+    expect(fk(a, ids, { r: r0 })).toEqual({ status: "ok", favored: ["kiwi"], written: ["kiwi"] });
+    expect(JSON.parse(Q(`select row_to_json(m) from (select status,rev,favor_rev from ${P}food_membership_revisions ` +
+      `where user_id='${a}' and name_norm='kiwi') m`))).toEqual({ status: "eats", rev: 1, favor_rev: 1 });
+    expect(Q(`select string_agg(status,',' order by food_ref_id) from ${P}user_food_prefs where user_id='${a}'`)).toBe("eats,eats");
+    expect(r0 + 1).toBe(rules(a));
+    const after = state(a); expect([fk(a, ids), state(a)]).toEqual([{ status: "ok", favored: ["kiwi"], written: [] }, after]);
     const mint = (name: string) => {
-      const food = runSql(`insert into public.user_foods (user_id, name, kind) values ('${a}', '${name}', 'custom') returning id`)
-        .split("\n")[0];
-      const ref = /[0-9a-f-]{36}/.exec(asUser(a, `select public.get_or_create_food_ref('${a}', 'user', null, '${food}')`))![0];
-      return runSql(`select coalesce((select status from public.user_food_prefs where user_id = '${a}'
-        and food_ref_id = '${ref}'), 'none')`);
+      const f = Q(`insert into ${P}user_foods (user_id,name,kind) values ('${a}','${name}','custom') returning id`).split("\n")[0];
+      const ref = /[0-9a-f-]{36}/.exec(asUser(a, `select ${P}get_or_create_food_ref('${a}','user',null,'${f}')`))![0];
+      return Q(`select coalesce((select status from ${P}user_food_prefs where user_id='${a}' and food_ref_id='${ref}'),'none')`);
     };
-    expect(mint("Kiwi, baby")).toBe("none");
-    // W029 (A038, migration 20261231110100): a second Favor writes the ref the first could not judge.
-    const [again] = sets(a, ["kiwi"]);
-    expect(favor(a, "kiwi", [again], again.ref_ids, rules(a), evidence()))
-      .toEqual({ status: "ok", favored: ["kiwi"], written: ["kiwi"] });
-    expect(runSql(`select count(*) from public.user_food_prefs where user_id = '${a}' and status = 'eats'`)).toBe("3");
-    runSql(`select public.set_food_membership('${a}', 'kiwi', 'eats', null, 5)`);
-    expect(mint("Kiwi, hardy")).toBe("eats");
-  });
-
-  it("only the service role may call either function", () => {
-    const a = account();
-    expect(() => asUser(a, `select public.favor_family_sets('${a}', array['kiwi']::text[])`)).toThrow();
-    expect(() => asUser(a, `select public.favor_food_families('${a}', 'kiwi', '[]'::jsonb, '{}'::uuid[], 0, 0)`)).toThrow();
-    expect(runSql(`select has_function_privilege('authenticated',
-      'public.favor_food_families(uuid,text,jsonb,uuid[],bigint,bigint)', 'execute')`)).toBe("f");
+    expect([mint("Kiwi, baby"), favor(a, "kiwi", sets(a, ["kiwi"]), sets(a, ["kiwi"])[0].ref_ids, rules(a), evidence())])
+      .toEqual(["none", { status: "ok", favored: ["kiwi"], written: ["kiwi"] }]);
+    expect(Q(`select count(*) from ${P}user_food_prefs where user_id='${a}' and status='eats'`)).toBe("3");
+    Q(`select ${P}set_food_membership('${a}','kiwi','eats',null,5)`); expect(mint("Kiwi, hardy")).toBe("eats");
+    expect(() => asUser(a, `select ${P}favor_family_sets('${a}', array['kiwi']::text[])`)).toThrow();
+    expect(() => asUser(a, `select ${P}favor_food_families('${a}','kiwi','[]'::jsonb,'{}'::uuid[],0,0)`)).toThrow();
+    expect(Q(`select ${privSql("authenticated", "favor_food_families(uuid,text,jsonb,uuid[],bigint,bigint)", "execute")}`))
+      .toBe("f");
+    const c = account();
+    const [{ ids: cIds }, cap, ev] = [kiwi(c), rules(c), evidence()];
+    const rule = background(`begin; update ${P}constraint_profiles set avoid_allergens='{milk}',rev=rev+1 where user_id='${c}'; ` +
+      "select pg_sleep(1); commit;");
+    await new Promise((r) => setTimeout(r, 300));
+    const c0 = state(c); const out = fk(c, cIds, { r: cap, e: ev });
+    expect([(await rule).code, out, state(c)]).toEqual([0, { status: "rules_changed", rules_rev: cap + 1, evidence_rev: ev }, c0]);
+    Q(`update ${P}constraint_profiles set notes='moved',rev=rev+1 where user_id='${c}'`);
+    expect([fk(c, cIds, { r: cap + 1, e: ev }).status, state(c)]).toEqual(["rules_changed", c0]);
+    const cRed = userFood(c, "Kiwi, red"); const all = [...cIds, cRed.refId].sort();
+    expect([fk(c, cIds), fk(c, all, { all: cIds })])
+      .toEqual([{ status: "set_changed", family: "kiwi" }, { status: "not_allowed", family: "kiwi" }]);
+    Q(`insert into ${P}food_membership_revisions (user_id,name_norm,status,rev) values ('${c}','kiwis','avoid',1)`);
+    expect(fk(c, all, { key: "kiwis" })).toEqual({ status: "avoid", family: "kiwis" });
+    Q(`insert into ${P}user_food_prefs (user_id,food_ref_id,status) values ('${c}','${cRed.refId}','avoid')`);
+    const av = state(c); expect([fk(c, all), state(c), c0 !== av]).toEqual([{ status: "avoid", family: "kiwi" }, av, true]);
+    const d = account(); const [{ ids: dIds }, dFig] = [kiwi(d), userFood(d, "Fig, dried")]; const d0 = state(d);
+    const plan = (kIds: string[]) => favor(d, "kiwi", [{ name_norm: "fig", ref_ids: [dFig.refId] }, { name_norm: "kiwi", ref_ids: kIds }],
+      [dFig.refId, ...dIds], rules(d), evidence());
+    expect([plan([dIds[0]]), state(d)]).toEqual([{ status: "set_changed", family: "kiwi" }, d0]);
+    expect(plan(dIds)).toMatchObject({ status: "ok", favored: ["fig", "kiwi"] });
   });
 });

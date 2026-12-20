@@ -1,13 +1,7 @@
-import { requireUser } from "@/lib/server/auth";
-import { jsonError } from "@/lib/server/http";
 import { rebalanceAccessEnabled } from "@/lib/server/rebalance-access";
-
+import { requireUser, privateRoute } from "@/app/api/shopping/_route";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export async function GET(req: Request): Promise<Response> {
-  try {
-    const { userId } = await requireUser(req);
-    return Response.json({ enabled: rebalanceAccessEnabled(userId) },
-      { headers: { "Cache-Control": "private, no-store" } });
-  } catch (error) { return jsonError(error); }
-}
+export const GET = (req: Request) => privateRoute(async () => ({
+  enabled: rebalanceAccessEnabled((await requireUser(req)).userId),
+}));

@@ -1,66 +1,17 @@
-/* The dock's chat overlay (U22 + Round 3 ink sheet, Blueprint §4.2): a full-height ink sheet with
-   28 px top radius and grab handle rising above the dock over a charcoal scrim. */
-
-.root {
-  position: fixed;
-  inset: 0;
-  /* Above every page layer (the tallest is 30), below the dock (40), which stays the composer, and
-     below modal sheets (60) a chat may open. */
-  z-index: 35;
-}
-
+/* Dock chat overlay (Round 3 ink sheet, Blueprint §4.2). */
+.root { position: fixed; inset: 0; z-index: 35; }
 .scrim {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  background: var(--color-scrim);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
-  -webkit-tap-highlight-color: transparent;
+  position: absolute; inset: 0; width: 100%; background: var(--color-scrim);
+  backdrop-filter: blur(8px); -webkit-tap-highlight-color: transparent;
 }
-
-/* Full-height Round 3 ink sheet with 28 px top radius, stopping above the dock and keyboard. */
 .card {
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  max-width: 420px;
-  margin-inline: auto;
-  top: calc(var(--safe-top) + 8px);
-  bottom: calc(var(--safe-bottom) + 84px + var(--dock-lift, 0px));
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border-radius: 28px 28px 24px 24px;
-  background: var(--dash-paper, #0e0f0c);
-  color: #f4f4f6;
-  border: 1px solid rgb(255 255 255 / 0.14);
-  box-shadow: var(--shadow-float);
-  transform-origin: 50% 100%;
-  overscroll-behavior: contain;
+  position: absolute; left: 8px; right: 8px; max-width: 420px; margin-inline: auto;
+  top: calc(var(--safe-top) + 8px); bottom: calc(var(--safe-bottom) + 84px + var(--dock-lift, 0px));
+  display: flex; flex-direction: column; overflow: hidden; border-radius: 28px 28px 24px 24px;
+  background: var(--dash-paper, #0e0f0c); color: #f4f4f6; border: 1px solid rgb(255 255 255 / 0.14);
+  box-shadow: var(--shadow-float); transform-origin: 50% 100%; overscroll-behavior: contain;
 }
-
-.grabHandle {
-  flex: none;
-  width: 38px;
-  height: 4px;
-  margin: 10px auto 2px;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.24);
-}
-
-.content {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  flex-direction: column;
-}
-
-.head {
-  padding: 10px 12px 12px 14px;
-  border-bottom: 1px solid rgb(255 255 255 / 0.1);
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .scrim { -webkit-backdrop-filter: none; backdrop-filter: none; }
-}
+.grabHandle { flex: none; width: 38px; height: 4px; margin: 10px auto 2px; border-radius: 999px; background: rgb(255 255 255 / 0.24); }
+.content { display: flex; min-height: 0; flex: 1; flex-direction: column; }
+.head { padding: 10px 12px 12px 14px; border-bottom: 1px solid rgb(255 255 255 / 0.1); }
+@media (prefers-reduced-transparency: reduce) { .scrim { backdrop-filter: none; } }

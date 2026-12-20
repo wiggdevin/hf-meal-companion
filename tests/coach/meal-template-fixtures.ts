@@ -1,33 +1,20 @@
-/**
- * A realistic Eats list for the meal-template tests (2026-10-03 owner report), per 100 g from
- * USDA SR Legacy rounded: proteins that suit breakfast and dinner, starches, vegetables, fats and
- * fruit, so a card can only look right by choosing well.
- */
+// Realistic Eats list shared by meal-template and sibling coach tests (per 100 g, USDA rounded).
 import { vi } from "vitest";
 import type { FoodHit } from "@/lib/coach/executors";
+import type { MealClockPorts } from "@/lib/coach/meal-type";
 import type { SuggestPorts } from "@/lib/coach/suggest";
 import { suggestionFoodIdentity } from "@/lib/coach/suggest-policy";
-import type { MealClockPorts } from "@/lib/coach/meal-type";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
 
-export const OPEN_PROFILE: ConstraintProfile = {
-  avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [],
-};
-
+export const OPEN_PROFILE: ConstraintProfile = { avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [] };
 let n = 0;
-export function food(
-  name: string, per100: [number, number, number, number], over: Partial<FoodHit> = {},
-): FoodHit {
+export function food(name: string, per100: [number, number, number, number], over: Partial<FoodHit> = {}): FoodHit {
   n += 1;
-  const [kcal, protein, carbs, fat] = per100;
-  return {
-    foodRefId: `5a1b1a2c-0000-4000-8000-${String(n).padStart(12, "0")}`, name, brand: null,
-    kcalPer100g: kcal, proteinPer100g: protein, carbsPer100g: carbs, fatPer100g: fat,
-    prefStatus: "eats", catalogFoodRevisionId: n, allergenTags: [], category: [], portionGrams: 100,
-    ...over,
-  };
+  const [kcalPer100g, proteinPer100g, carbsPer100g, fatPer100g] = per100;
+  return { foodRefId: `5a1b1a2c-0000-4000-8000-${String(n).padStart(12, "0")}`, name, brand: null,
+    kcalPer100g, proteinPer100g, carbsPer100g, fatPer100g, prefStatus: "eats",
+    catalogFoodRevisionId: n, allergenTags: [], category: [], portionGrams: 100, ...over };
 }
-
 export const F = {
   scallopsSea: food("Scallops, sea, cooked", [111, 20.5, 5.4, 0.8]),
   scallopsBay: food("Scallops, bay, cooked", [111, 20.5, 5.4, 0.8]),
@@ -51,41 +38,28 @@ export const F = {
   oil: food("Oil, olive", [884, 0, 0, 100], { portionGrams: 14 }),
   almonds: food("Almonds", [579, 21, 22, 50], { portionGrams: 28 }),
 };
-
 export const PROTEINS = [F.scallopsBay, F.scallopsSea, F.chicken, F.salmon, F.cod, F.steak, F.eggs, F.yogurt];
-
-/** A 5-meal day (2200 kcal) and a 3-meal day (2400 kcal), one slot each. */
 export const FIVE_MEAL = { kcal: 440, protein: 35, carbs: 45, fat: 13 };
 export const THREE_MEAL = { kcal: 800, protein: 60, carbs: 85, fat: 24 };
-
-export function searchOver(foods: readonly FoodHit[]) {
-  return vi.fn(async (_userId: string, query: string, limit = 3) => foods
-    .filter((hit) => hit.name.toLowerCase() === query.toLowerCase()).slice(0, limit));
-}
-
-export function suggestPorts(options: {
-  foods?: FoodHit[]; anchors?: FoodHit[]; target: typeof FIVE_MEAL; clock?: string | null;
-  profile?: ConstraintProfile;
+export const searchOver = (foods: readonly FoodHit[]) =>
+  vi.fn(async (_u: string, q: string, limit = 3) => foods.filter((h) => h.name.toLowerCase() === q.toLowerCase()).slice(0, limit));
+export function suggestPorts(opts: {
+  foods?: FoodHit[]; anchors?: FoodHit[]; target: typeof FIVE_MEAL; clock?: string | null; profile?: ConstraintProfile;
 }): SuggestPorts & MealClockPorts {
-  const foods = options.foods ?? Object.values(F);
-  const anchors = options.anchors ?? PROTEINS.filter((hit) => foods.includes(hit));
+  const foods = opts.foods ?? Object.values(F);
+  const anchors = opts.anchors ?? PROTEINS.filter((h) => foods.includes(h));
   return {
-    userId: "u1", profile: options.profile ?? OPEN_PROFILE, target: async () => options.target,
-    eatsNames: async () => foods.map((hit) => hit.name),
-    eatsAnchors: async () => anchors.map((hit) => hit.name),
-    searchFoods: searchOver(foods),
-    systemOne: async () => null,
-    slotClock: async () => options.clock ?? null,
-    suggestionEvidence: async (_userId, items) => ({
+    userId: "u1", profile: opts.profile ?? OPEN_PROFILE, target: async () => opts.target,
+    eatsNames: async () => foods.map((h) => h.name), eatsAnchors: async () => anchors.map((h) => h.name),
+    searchFoods: searchOver(foods), systemOne: async () => null, slotClock: async () => opts.clock ?? null,
+    suggestionEvidence: async (_u, items) => ({
       status: "ready", preferenceFlags: [],
       byIdentity: Object.fromEntries(items.map((item) => {
-        const hit = foods.find((row) => row.foodRefId === item.foodRefId);
+        const hit = foods.find((r) => r.foodRefId === item.foodRefId);
         return [suggestionFoodIdentity(item), {
-          allergenTags: hit?.allergenTags ?? [], policyCategories: [], noCook: null, onEatsList: true,
-          onAvoidList: false, role: "protein" as const, foodName: hit?.name ?? null, foodBrand: null,
-          packaged: false, ingredientsText: "",
-          facets: { human_food: { p: 1, rubricVersion: 1, judgedAt: "2026-09-20T00:00:00Z" } },
-        }];
+          allergenTags: hit?.allergenTags ?? [], policyCategories: [], noCook: null, onEatsList: true, onAvoidList: false,
+          role: "protein" as const, foodName: hit?.name ?? null, foodBrand: null, packaged: false, ingredientsText: "",
+          facets: { human_food: { p: 1, rubricVersion: 1, judgedAt: "2026-09-20T00:00:00Z" } } }];
       })),
     }),
   };

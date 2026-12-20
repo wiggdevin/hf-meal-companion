@@ -2,30 +2,24 @@ import type { EvidenceByName } from "@/lib/coach/policy";
 import { catalogNameMatches } from "@/lib/coach/food-names";
 
 type Entry = EvidenceByName[string];
-const key = (name: string) => name.normalize("NFKD").replace(/[̀-ͯ]/g, "")
-  .toLowerCase().trim().replace(/\s+/g, " ");
+const key = (name: string) => name.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().trim().replace(/\s+/g, " ");
 
-export function unknownFoodEvidence(onAvoidList = false): Entry {
-  return { foodRefId: null, catalogFoodRevisionId: null, allergenTags: null, category: null,
-    onEatsList: false, onAvoidList, ambiguous: true };
-}
+export const unknownFoodEvidence = (onAvoidList = false): Entry => ({
+  foodRefId: null, catalogFoodRevisionId: null, allergenTags: null, category: null,
+  onEatsList: false, onAvoidList, ambiguous: true,
+});
 
 function combine(entries: Entry[]): Entry {
-  const ids = new Set(entries.map((entry) => entry.foodRefId).filter(Boolean));
-  const avoided = entries.some((entry) => entry.onAvoidList);
-  const revisions = new Set(entries.map((entry) => entry.catalogFoodRevisionId).filter((id) => id != null));
-  const tags = new Set(entries.filter((entry) => entry.allergenTags != null)
-    .map((entry) => JSON.stringify([...entry.allergenTags!].sort())));
-  if (ids.size > 1 || revisions.size > 1 || tags.size > 1 || entries.some((entry) => entry.ambiguous)) {
-    return unknownFoodEvidence(avoided);
-  }
-  return { ...entries.at(-1)!, onAvoidList: avoided };
+  const avoided = entries.some((e) => e.onAvoidList);
+  const ids = new Set(entries.map((e) => e.foodRefId).filter(Boolean));
+  const revs = new Set(entries.map((e) => e.catalogFoodRevisionId).filter((id) => id != null));
+  const tags = new Set(entries.filter((e) => e.allergenTags != null).map((e) => JSON.stringify([...e.allergenTags!].sort())));
+  return ids.size > 1 || revs.size > 1 || tags.size > 1 || entries.some((e) => e.ambiguous)
+    ? unknownFoodEvidence(avoided) : { ...entries.at(-1)!, onAvoidList: avoided };
 }
 
-/** One normalized name can never borrow facts from a different resolved identity. */
 export function foodEvidenceFor(evidence: EvidenceByName, name: string): Entry | undefined {
-  const entries = Object.entries(evidence).filter(([held]) =>
-    catalogNameMatches(held, name)).map(([, value]) => value);
+  const entries = Object.entries(evidence).filter(([held]) => catalogNameMatches(held, name)).map(([, v]) => v);
   return entries.length ? combine(entries) : undefined;
 }
 
@@ -38,8 +32,6 @@ export function recordFoodEvidence(evidence: EvidenceByName, name: string, entry
 
 export function mergeFoodEvidence(...sources: EvidenceByName[]): EvidenceByName {
   const merged: EvidenceByName = {};
-  for (const source of sources) for (const [name, entry] of Object.entries(source)) {
-    recordFoodEvidence(merged, name, entry);
-  }
+  for (const source of sources) for (const [name, entry] of Object.entries(source)) recordFoodEvidence(merged, name, entry);
   return merged;
 }

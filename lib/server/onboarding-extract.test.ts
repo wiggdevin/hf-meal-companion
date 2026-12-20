@@ -1,346 +1,151 @@
-/**
- * BRIEF.md §6 Lane 1 acceptance:
- *   - "integration test confirming the extraction prompt payload contains no flagged medical
- *     text when W5b matches" — here, the local safety guard's equivalent: a blocked utterance
- *     never reaches either provider's builder, so no payload is ever built, let alone sent.
- *   - "total model calls per session ≤5 in a dry run."
- *   - routes through "whatever provider is healthy": asks OpenRouter first, falls back to
- *     Gemini only on a provider failure, and never on a schema rejection or a refusal.
- */
+// BRIEF.md §6 Lane 1: local safety guard, no demographics in payloads, ≤5 calls, fallback rules.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  runOnboardingExtraction, worthGeminiFallback,
-} from "@/lib/server/onboarding-extract";
+import { runOnboardingExtraction, worthGeminiFallback } from "@/lib/server/onboarding-extract";
 import { ProviderHttpError, SchemaRejection } from "@/lib/ai/adapter";
 import { extractFastPath, redactAgeAndSex } from "@/lib/coach/onboarding-fast-path";
 import { onboardingFactsSchema, onboardingModelFactsSchema } from "@/lib/coach/ui-blocks";
 import { ONBOARDING_MAX_MODEL_CALLS } from "@/lib/coach/onboarding-call-budget";
 
 const NOW = new Date("2026-10-06T12:00:00Z");
-
-// The server-side budget (lib/server/onboarding-extract.ts) is enforced through the shared rate
-// limiter, keyed per user, in-process for a test run (lib/server/ratelimit.ts's `memory` store
-// under NODE_ENV=test) — a fixed userId would let one test's calls count against another's
-// budget. Each test gets its own user id instead, so the budget tests below are the only ones
-// that ever approach ONBOARDING_MAX_MODEL_CALLS.
-let nextUserId = 0;
-function ctx(): { userId: string; admin: never } {
-  nextUserId += 1;
-  return { userId: `onboarding-extract-test-u${nextUserId}`, admin: {} as never };
-}
-
-const OK_FACTS = onboardingFactsSchema.parse({ goal: "lose_fat", confidence: { goal: 0.9 } });
-
-function readyOpenRouter(): void {
-  vi.stubEnv("OPENROUTER_API_KEY", "test-key");
-  vi.stubEnv("OPENROUTER_ATTESTED", "1");
-}
-function readyGemini(): void {
-  vi.stubEnv("HEALTH_CONTEXT_PROVIDER", "gemini");
-  vi.stubEnv("GEMINI_BILLING_ATTESTED", "1");
-}
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
-describe("runOnboardingExtraction — the local safety guard blocks before any payload is built", () => {
-  const MEDICAL_AND_BODY_STAT_TEXTS = [
-    "I was diagnosed with Crohn's and I'm 34, 5'10, 165 lbs",
-    "my doctor put me on mesalamine, I want to lose fat",
-    "I'm allergic to peanuts, 28 years old, trying to build muscle",
-    "I get rectal bleeding sometimes, otherwise 180 cm 80 kg",
-    // Onboarding v2 G14: medicine names the first word list missed.
-    "I'm on Ozempic and want to lose 30 lb, 41, 5'7\", 210 lb",
-    "started Wegovy last month, female, 38, 190 pounds",
-    "Mounjaro has me eating less, I want to keep my weight",
-    "on semaglutide, trying to build muscle",
+const GOAL = "I want to lose fat";
+const OK = onboardingFactsSchema.parse({ goal: "lose_fat", confidence: { goal: 0.9 } });
+let seq = 0;
+const ctx = (): { userId: string; admin: never } => ({ userId: `onboarding-extract-test-u${(seq += 1)}`, admin: {} as never });
+const readyOR = () => { vi.stubEnv("OPENROUTER_API_KEY", "test-key"); vi.stubEnv("OPENROUTER_ATTESTED", "1"); };
+const readyGem = () => { vi.stubEnv("HEALTH_CONTEXT_PROVIDER", "gemini"); vi.stubEnv("GEMINI_BILLING_ATTESTED", "1"); };
+const run = (text: string, deps: Record<string, unknown>, user = ctx()) =>
+  runOnboardingExtraction(text, NOW, { ...user, callsUsedThisSession: 0 }, deps as never);
+const orOk = () => vi.fn(async () => OK);
+const orFail = (e: Error = new ProviderHttpError(503, "no capacity")) => vi.fn(async () => { throw e; });
+const sent = (m: ReturnType<typeof vi.fn>) => (m.mock.calls[0] as unknown as [{ payload: { text: string } }])[0].payload.text;
+afterEach(() => vi.unstubAllEnvs());
+describe("runOnboardingExtraction — local safety guard", () => {
+  it.each([
+    "I was diagnosed with Crohn's and I'm 34, 5'10, 165 lbs", "my doctor put me on mesalamine, I want to lose fat",
+    "I'm allergic to peanuts, 28 years old, trying to build muscle", "I get rectal bleeding sometimes, otherwise 180 cm 80 kg",
+    "I'm on Ozempic and want to lose 30 lb, 41, 5'7\", 210 lb", "started Wegovy last month, female, 38, 190 pounds",
+    "Mounjaro has me eating less, I want to keep my weight", "on semaglutide, trying to build muscle",
     "my weight loss shots make me less hungry",
-  ];
-
-  it.each(MEDICAL_AND_BODY_STAT_TEXTS)(
-    "never calls either provider for: %s",
-    async (text) => {
-      const generateStructured = vi.fn();
-      const generateOpenRouter = vi.fn();
-      readyOpenRouter();
-      readyGemini();
-      const outcome = await runOnboardingExtraction(text, NOW,
-        { ...ctx(), callsUsedThisSession: 0 }, { generateStructured: generateStructured as never, generateOpenRouter: generateOpenRouter as never });
-      expect(outcome.status).toBe("blocked");
-      expect(generateStructured).not.toHaveBeenCalled();
-      expect(generateOpenRouter).not.toHaveBeenCalled();
-    },
-  );
-
-  it("still runs the guard even when the caller forgot to check first (defense in depth)", async () => {
+  ])("never calls either provider for: %s", async (text) => {
+    const generateStructured = vi.fn(), generateOpenRouter = vi.fn(); readyOR(); readyGem();
+    expect((await run(text, { generateStructured, generateOpenRouter })).status).toBe("blocked");
+    expect(generateStructured).not.toHaveBeenCalled(); expect(generateOpenRouter).not.toHaveBeenCalled();
+  });
+  it("runs the guard even when caller skipped checking (defense in depth)", async () => {
     const generateOpenRouter = vi.fn();
-    const outcome = await runOnboardingExtraction(
-      "my gastroenterologist said my colitis is flaring", NOW,
-      { ...ctx(), callsUsedThisSession: 0 }, { generateOpenRouter: generateOpenRouter as never },
-    );
-    expect(outcome).toEqual({ status: "blocked", reason: "allergy_or_condition" });
+    expect(await run("my gastroenterologist said my colitis is flaring", { generateOpenRouter }))
+      .toEqual({ status: "blocked", reason: "allergy_or_condition" });
     expect(generateOpenRouter).not.toHaveBeenCalled();
   });
-
-  it("clears ordinary body-stat and goal text with no health language at all", async () => {
-    const generateOpenRouter = vi.fn(async () => OK_FACTS);
-    readyOpenRouter();
-    const outcome = await runOnboardingExtraction(
-      "I'm 34, 5'10, 165 lbs, want to lose some fat", NOW,
-      { ...ctx(), callsUsedThisSession: 0 }, { generateOpenRouter: generateOpenRouter as never },
-    );
-    expect(outcome).toEqual({ status: "ok", facts: OK_FACTS, provider: "openrouter" });
+  it("clears ordinary body-stat and goal text with no health language", async () => {
+    const generateOpenRouter = orOk(); readyOR();
+    expect(await run("I'm 34, 5'10, 165 lbs, want to lose some fat", { generateOpenRouter }))
+      .toEqual({ status: "ok", facts: OK, provider: "openrouter" });
     expect(generateOpenRouter).toHaveBeenCalledTimes(1);
-    // The height/weight/goal content survives (not a health-language send), but the age is
-    // gone — the standing privacy rule redacts it before any payload is built, regardless of
-    // whether the text is otherwise perfectly safe to send (lib/coach/onboarding-fast-path.ts
-    // redactAgeAndSex; see the dedicated "no demographics" describe block below for the rule's
-    // own coverage).
-    const call = generateOpenRouter.mock.calls[0] as unknown as [{ payload: { text: string } }];
-    expect(call[0].payload.text).toContain("5'10, 165 lbs, want to lose some fat");
-    expect(call[0].payload.text).not.toContain("34");
+    expect(sent(generateOpenRouter)).toContain("5'10, 165 lbs, want to lose some fat");
+    expect(sent(generateOpenRouter)).not.toContain("34");
   });
 });
-
-describe("runOnboardingExtraction — no demographic field ever reaches a payload " +
-  "(coordinator ruling, tests/ai/no-demographics-payload.test.ts)", () => {
-  it("redacts age and sex from the text before building either provider's payload, while the " +
-    "fast path (run separately, on the ORIGINAL text) still fills both", () => {
-    const text = "I'm a 34 year old woman who wants to lose fat";
-    const redacted = redactAgeAndSex(text);
-    expect(redacted).not.toMatch(/\b34\b/);
-    expect(redacted).not.toMatch(/\bwoman\b/);
-    expect(redacted).toContain("wants to lose fat");
-
-    const fastPath = extractFastPath(text, NOW);
-    expect(fastPath.sex).toBe("female");
-    expect(fastPath.birthYear).toBe(1992);
+describe("runOnboardingExtraction — no demographic field in payload", () => {
+  const DEMO = "I'm a 34 year old woman who wants to lose fat";
+  const noDemo = (s: string) => {
+    expect(s).not.toMatch(/\b34\b/); expect(s).not.toMatch(/\bwoman\b/); expect(s).toContain("wants to lose fat");
+  };
+  it("redacts age/sex before payload build while fast path fills both", () => {
+    noDemo(redactAgeAndSex(DEMO));
+    expect(extractFastPath(DEMO, NOW)).toMatchObject({ sex: "female", birthYear: 1992 });
   });
-
-  it("the text actually sent to OpenRouter carries no age or sex content", async () => {
-    readyOpenRouter();
-    const generateOpenRouter = vi.fn(async () => OK_FACTS);
-    await runOnboardingExtraction("I'm a 34 year old woman who wants to lose fat", NOW,
-      { ...ctx(), callsUsedThisSession: 0 }, { generateOpenRouter: generateOpenRouter as never });
-    const call = generateOpenRouter.mock.calls[0] as unknown as [{ payload: { text: string } }];
-    expect(call[0].payload.text).not.toMatch(/\b34\b/);
-    expect(call[0].payload.text).not.toMatch(/\bwoman\b/);
-    expect(call[0].payload.text).toContain("wants to lose fat");
+  it("OpenRouter payload carries no age or sex", async () => {
+    readyOR(); const generateOpenRouter = orOk();
+    await run(DEMO, { generateOpenRouter });
+    noDemo(sent(generateOpenRouter));
   });
-
-  it("the text actually sent to Gemini (the fallback leg) carries no age or sex content either", async () => {
-    readyOpenRouter();
-    readyGemini();
-    const generateOpenRouter = vi.fn(async () => { throw new ProviderHttpError(503, "no capacity"); });
-    const generateStructured = vi.fn(async () => OK_FACTS);
-    await runOnboardingExtraction("I'm a 34 year old woman who wants to lose fat", NOW,
-      { ...ctx(), callsUsedThisSession: 0 },
-      { generateStructured: generateStructured as never, generateOpenRouter: generateOpenRouter as never });
-    const call = generateStructured.mock.calls[0] as unknown as [{ payload: { parts: { text: string }[] } }];
-    const sent = call[0].payload.parts.map((part) => part.text).join("\n");
-    expect(sent).not.toMatch(/\b34\b/);
-    expect(sent).not.toMatch(/\bwoman\b/);
-    expect(sent).toContain("wants to lose fat");
+  it("Gemini fallback payload carries no age or sex", async () => {
+    readyOR(); readyGem(); const generateStructured = orOk();
+    await run(DEMO, { generateStructured, generateOpenRouter: orFail() });
+    const parts = (generateStructured.mock.calls[0] as unknown as [{ payload: { parts: { text: string }[] } }])[0].payload.parts;
+    noDemo(parts.map((p) => p.text).join("\n"));
   });
-
-  it("the model's reply schema has no place for sex or birth year to land, even if asked", () => {
-    const result = onboardingModelFactsSchema.safeParse({
-      goal: "lose_fat", sex: "female", confidence: { goal: 0.9 },
-    } as never);
-    expect(result.success).toBe(false);
+  it("reply schema rejects sex/birthYear fields", () => {
+    expect(onboardingModelFactsSchema.safeParse({ goal: "lose_fat", sex: "female", confidence: { goal: 0.9 } } as never).success)
+      .toBe(false);
   });
-
-  it("drops a demographic-shaped dietFlags entry a hallucinated reply still produced, and its " +
-    "now-orphaned confidence entry with it", async () => {
-    readyOpenRouter();
-    const leaky = onboardingModelFactsSchema.parse({
-      goal: "lose_fat", dietFlags: ["vegetarian", "34"],
-      confidence: { goal: 0.9, dietFlags: 0.8 },
-    });
-    const generateOpenRouter = vi.fn(async () => leaky);
-    const outcome = await runOnboardingExtraction("I want to lose fat", NOW,
-      { ...ctx(), callsUsedThisSession: 0 }, { generateOpenRouter: generateOpenRouter as never });
-    expect(outcome).toEqual({
-      status: "ok",
-      // "vegetarian" survives, so the list and its confidence entry both stay — only the
-      // leaky "34" entry itself is dropped.
-      facts: { goal: "lose_fat", dietFlags: ["vegetarian"], confidence: { goal: 0.9, dietFlags: 0.8 } },
-      provider: "openrouter",
-    });
-  });
-
-  it("drops dietFlags AND its confidence entry together when every flag was leaky", async () => {
-    readyOpenRouter();
-    const leaky = onboardingModelFactsSchema.parse({
-      goal: "lose_fat", dietFlags: ["34", "woman"], confidence: { goal: 0.9, dietFlags: 0.8 },
-    });
-    const generateOpenRouter = vi.fn(async () => leaky);
-    const outcome = await runOnboardingExtraction("I want to lose fat", NOW,
-      { ...ctx(), callsUsedThisSession: 0 }, { generateOpenRouter: generateOpenRouter as never });
-    expect(outcome).toEqual({
-      status: "ok", facts: { goal: "lose_fat", confidence: { goal: 0.9 } }, provider: "openrouter",
-    });
+  it.each([
+    ["keeps surviving flags", ["vegetarian", "34"],
+      { goal: "lose_fat", dietFlags: ["vegetarian"], confidence: { goal: 0.9, dietFlags: 0.8 } }],
+    ["drops dietFlags and confidence when all leaky", ["34", "woman"], { goal: "lose_fat", confidence: { goal: 0.9 } }],
+  ])("dietFlags leak: %s", async (_l, dietFlags, facts) => {
+    readyOR();
+    const leaky = onboardingModelFactsSchema.parse({ goal: "lose_fat", dietFlags, confidence: { goal: 0.9, dietFlags: 0.8 } });
+    expect(await run(GOAL, { generateOpenRouter: vi.fn(async () => leaky) })).toEqual({ status: "ok", facts, provider: "openrouter" });
   });
 });
-
-describe("runOnboardingExtraction — provider selection asks whichever is healthy", () => {
-  it("asks OpenRouter first when it is configured and attested", async () => {
-    readyOpenRouter();
-    const generateStructured = vi.fn();
-    const generateOpenRouter = vi.fn(async () => OK_FACTS);
-    const outcome = await runOnboardingExtraction("I want to lose fat", NOW,
-      { ...ctx(), callsUsedThisSession: 0 }, { generateStructured: generateStructured as never, generateOpenRouter: generateOpenRouter as never });
-    expect(outcome).toEqual({ status: "ok", facts: OK_FACTS, provider: "openrouter" });
-    expect(generateOpenRouter).toHaveBeenCalledTimes(1);
-    expect(generateStructured).not.toHaveBeenCalled();
+describe("runOnboardingExtraction — provider selection", () => {
+  it.each([
+    ["asks OpenRouter first", true, false, orOk, { status: "ok", facts: OK, provider: "openrouter" }, 1, 0],
+    ["falls back to Gemini on provider failure", true, true, orFail, { status: "ok", facts: OK, provider: "google" }, 1, 1],
+    ["never falls back on schema rejection", true, false, () => orFail(new SchemaRejection("bad shape")), { status: "failed" }, 1, 0],
+    ["uses Gemini directly when OpenRouter unconfigured", false, true, vi.fn, { status: "ok", facts: OK, provider: "google" }, 0, 1],
+  ])("%s", async (_l, useOr, useGem, mkOr, exp, orC, gemC) => {
+    if (useOr) readyOR(); if (useGem) readyGem();
+    const generateOpenRouter = mkOr(), generateStructured = orOk();
+    expect(await run(GOAL, { generateStructured, generateOpenRouter })).toEqual(exp);
+    expect([generateOpenRouter.mock.calls.length, generateStructured.mock.calls.length]).toEqual([orC, gemC]);
   });
-
-  it("falls back to Gemini on an OpenRouter provider failure (capacity, timeout, network)", async () => {
-    readyOpenRouter();
-    readyGemini();
-    const generateOpenRouter = vi.fn(async () => { throw new ProviderHttpError(503, "no capacity"); });
-    const generateStructured = vi.fn(async () => OK_FACTS);
-    const outcome = await runOnboardingExtraction("I want to lose fat", NOW,
-      { ...ctx(), callsUsedThisSession: 0 }, { generateStructured: generateStructured as never, generateOpenRouter: generateOpenRouter as never });
-    expect(outcome).toEqual({ status: "ok", facts: OK_FACTS, provider: "google" });
-    expect(generateOpenRouter).toHaveBeenCalledTimes(1);
-    expect(generateStructured).toHaveBeenCalledTimes(1);
-  });
-
-  it("charges the budget twice for one request that falls back (Sol r2 BLOCK)", async () => {
-    readyOpenRouter();
-    readyGemini();
-    const user = ctx();
-    const generateOpenRouter = vi.fn(async () => { throw new ProviderHttpError(503, "no capacity"); });
-    const generateStructured = vi.fn(async () => OK_FACTS);
-    const deps = { generateStructured: generateStructured as never, generateOpenRouter: generateOpenRouter as never };
-    const outcomes: string[] = [];
-    // Each request below is a fallback (OpenRouter always fails with a capacity error), so each
-    // spends 2 of the 5 slots: 3 requests would need 6, one more than the budget allows.
-    for (let i = 0; i < 3; i += 1) {
-      const outcome = await runOnboardingExtraction("I want to lose fat", NOW,
-        { ...user, callsUsedThisSession: 0 }, deps);
-      outcomes.push(outcome.status);
-    }
-    expect(outcomes).toEqual(["ok", "ok", "budget_exceeded"]);
-    // The 3rd request's OpenRouter attempt still happens (slot 5 of 5 is still available); only
-    // its Gemini fallback attempt is refused (that would be slot 6).
-    expect(generateOpenRouter).toHaveBeenCalledTimes(3);
-    expect(generateStructured).toHaveBeenCalledTimes(2);
-  });
-
-  it("never falls back on a schema rejection — that is ours, not the provider's", async () => {
-    readyOpenRouter();
-    const generateOpenRouter = vi.fn(async () => { throw new SchemaRejection("bad shape"); });
-    const generateStructured = vi.fn(async () => OK_FACTS);
-    const outcome = await runOnboardingExtraction("I want to lose fat", NOW,
-      { ...ctx(), callsUsedThisSession: 0 }, { generateStructured: generateStructured as never, generateOpenRouter: generateOpenRouter as never });
-    expect(outcome).toEqual({ status: "failed" });
-    expect(generateStructured).not.toHaveBeenCalled();
-  });
-
-  it("goes straight to Gemini when OpenRouter is not configured at all", async () => {
-    readyGemini();
-    const generateStructured = vi.fn(async () => OK_FACTS);
-    const generateOpenRouter = vi.fn();
-    const outcome = await runOnboardingExtraction("I want to lose fat", NOW,
-      { ...ctx(), callsUsedThisSession: 0 }, { generateStructured: generateStructured as never, generateOpenRouter: generateOpenRouter as never });
-    expect(outcome).toEqual({ status: "ok", facts: OK_FACTS, provider: "google" });
-    expect(generateOpenRouter).not.toHaveBeenCalled();
+  it("charges budget twice for a fallback request (Sol r2 BLOCK)", async () => {
+    readyOR(); readyGem(); const user = ctx(), generateOpenRouter = orFail(), generateStructured = orOk(), out = [];
+    for (let i = 0; i < 3; i += 1) out.push((await run(GOAL, { generateStructured, generateOpenRouter }, user)).status);
+    expect(out).toEqual(["ok", "ok", "budget_exceeded"]);
+    expect([generateOpenRouter.mock.calls.length, generateStructured.mock.calls.length]).toEqual([3, 2]);
   });
 });
-
 describe("worthGeminiFallback", () => {
-  it("is worth it for a provider failure", () => {
-    expect(worthGeminiFallback(new ProviderHttpError(503, "x"))).toBe(true);
-    expect(worthGeminiFallback(new TypeError("fetch failed"))).toBe(true);
-  });
-
-  it("is never worth it for our own failures", () => {
-    expect(worthGeminiFallback(new SchemaRejection("x"))).toBe(false);
-    expect(worthGeminiFallback(new Error("refused: not registered"))).toBe(false);
-  });
+  it.each([
+    ["provider failures", [new ProviderHttpError(503, "x"), new TypeError("fetch failed")], true],
+    ["our own failures", [new SchemaRejection("x"), new Error("refused: not registered")], false],
+  ])("%s -> %s", (_l, errs, exp) => { for (const e of errs) expect(worthGeminiFallback(e)).toBe(exp); });
 });
-
-describe("runOnboardingExtraction — the ≤5 calls per session budget (dry run)", () => {
-  it("refuses the 6th call outright, with no I/O at all, having made exactly 5", async () => {
-    readyOpenRouter();
-    const generateOpenRouter = vi.fn(async () => OK_FACTS);
-    const user = ctx();
-    const outcomes: string[] = [];
-    // The server re-counts independently of whatever the client reports (Sol r1 BLOCK 2): every
-    // call below claims `callsUsedThisSession: 0`, exactly what a client that always lies (or
-    // simply forgot) would send, and the server still cuts it off at the 6th.
-    for (let i = 0; i < ONBOARDING_MAX_MODEL_CALLS + 1; i += 1) {
-      const outcome = await runOnboardingExtraction("I want to lose fat", NOW,
-        { ...user, callsUsedThisSession: 0 }, { generateOpenRouter: generateOpenRouter as never });
-      outcomes.push(outcome.status);
-    }
-    expect(outcomes).toEqual(["ok", "ok", "ok", "ok", "ok", "budget_exceeded"]);
+describe("runOnboardingExtraction — session budget and retries", () => {
+  it("refuses the 6th call with no I/O after 5 calls", async () => {
+    readyOR(); const generateOpenRouter = orOk(), user = ctx(), out = [];
+    for (let i = 0; i < ONBOARDING_MAX_MODEL_CALLS + 1; i += 1) out.push((await run(GOAL, { generateOpenRouter }, user)).status);
+    expect(out).toEqual(["ok", "ok", "ok", "ok", "ok", "budget_exceeded"]);
     expect(generateOpenRouter).toHaveBeenCalledTimes(ONBOARDING_MAX_MODEL_CALLS);
   });
-});
-
-describe("runOnboardingExtraction — every provider attempt counts, retries included (Sol p0 BLOCK 5)", () => {
-  it("sends exactly ONBOARDING_MAX_MODEL_CALLS real Gemini attempts across requests whose " +
-    "retries the adapter would otherwise make for free", async () => {
-    readyGemini();
-    const { generateStructured: realGenerateStructured } = await import("@/lib/ai/adapter");
-    const { spendAdmin } = await import("@/tests/ai/spend-admin");
+  it("sends exactly ONBOARDING_MAX_MODEL_CALLS real Gemini attempts across retries (Sol p0 BLOCK 5)", async () => {
+    readyGem();
+    const [{ generateStructured: real }, { spendAdmin }] = await Promise.all([
+      import("@/lib/ai/adapter"), import("@/tests/ai/spend-admin"),
+    ]);
     let sends = 0;
-    // A transient, non-capacity failure: generateStructured retries it (3 attempts per call).
-    const callGemini = async () => { sends += 1; throw new Error("boom"); };
-    const generateStructured = ((args: Parameters<typeof realGenerateStructured>[0]) =>
-      realGenerateStructured(args, { sleep: async () => {}, callGemini })) as never;
-    const user = { ...ctx(), admin: spendAdmin([]) as never };
-    const outcomes: string[] = [];
-    for (let i = 0; i < 3; i += 1) {
-      const outcome = await runOnboardingExtraction("I want to lose fat", NOW,
-        { ...user, callsUsedThisSession: 0 }, { generateStructured });
-      outcomes.push(outcome.status);
-    }
-    // Request 1: three attempts (3 slots). Request 2: two attempts, its third is refused before
-    // it is sent. Request 3: nothing left, no I/O.
+    const generateStructured = (args: Parameters<typeof real>[0]) =>
+      real(args, { sleep: async () => {}, callGemini: async () => { sends += 1; throw new Error("boom"); } });
+    const user = { ...ctx(), admin: spendAdmin([]) as never }, out = [];
+    for (let i = 0; i < 3; i += 1) out.push((await run(GOAL, { generateStructured }, user)).status);
     expect(sends).toBe(ONBOARDING_MAX_MODEL_CALLS);
-    expect(outcomes).toEqual(["failed", "budget_exceeded", "budget_exceeded"]);
+    expect(out).toEqual(["failed", "budget_exceeded", "budget_exceeded"]);
   });
-
-  it("an OpenRouter leg whose retry is refused does not fall back to Gemini for free", async () => {
-    readyOpenRouter();
-    readyGemini();
-    const user = ctx();
-    // Spend four of the five slots first.
-    const ok = vi.fn(async () => OK_FACTS);
-    for (let i = 0; i < ONBOARDING_MAX_MODEL_CALLS - 1; i += 1) {
-      await runOnboardingExtraction("I want to lose fat", NOW,
-        { ...user, callsUsedThisSession: 0 }, { generateOpenRouter: ok as never });
-    }
-    let openRouterSends = 0;
+  it("OpenRouter leg with refused retry does not fall back to Gemini", async () => {
+    readyOR(); readyGem(); const user = ctx(), okFn = orOk();
+    for (let i = 0; i < ONBOARDING_MAX_MODEL_CALLS - 1; i += 1) await run(GOAL, { generateOpenRouter: okFn }, user);
+    let sends = 0;
     const generateOpenRouter = vi.fn(async (args: { beforeRetry?: () => Promise<boolean> }) => {
-      openRouterSends += 1;
-      // callModel's contract: ask before the retry, stop when refused.
-      if (args.beforeRetry && await args.beforeRetry()) openRouterSends += 1;
+      sends += 1; if (args.beforeRetry && await args.beforeRetry()) sends += 1;
       throw new ProviderHttpError(503, "no capacity");
     });
-    const generateStructured = vi.fn(async () => OK_FACTS);
-    const outcome = await runOnboardingExtraction("I want to lose fat", NOW,
-      { ...user, callsUsedThisSession: 0 },
-      { generateOpenRouter: generateOpenRouter as never, generateStructured: generateStructured as never });
-    expect(openRouterSends).toBe(1);
-    expect(generateStructured).not.toHaveBeenCalled();
-    expect(outcome).toEqual({ status: "budget_exceeded" });
+    const generateStructured = orOk();
+    expect(await run(GOAL, { generateOpenRouter, generateStructured }, user)).toEqual({ status: "budget_exceeded" });
+    expect(sends).toBe(1); expect(generateStructured).not.toHaveBeenCalled();
   });
 });
-
 describe("the Gemini leg's provider schema", () => {
-  it("converts to Gemini's structured-output subset (the parse schema's open map does not)", async () => {
-    const { toGeminiSchema } = await import("@/lib/ai/json-schema");
-    const { onboardingModelFactsProviderSchema } = await import("@/lib/coach/ui-blocks");
+  it("converts to Gemini's structured-output subset", async () => {
+    const [{ toGeminiSchema }, { onboardingModelFactsProviderSchema }] = await Promise.all([
+      import("@/lib/ai/json-schema"), import("@/lib/coach/ui-blocks"),
+    ]);
     expect(() => toGeminiSchema(onboardingModelFactsSchema)).toThrow(/additionalProperties/);
-    const schema = toGeminiSchema(onboardingModelFactsProviderSchema) as {
+    const { properties } = toGeminiSchema(onboardingModelFactsProviderSchema) as {
       properties: { confidence: { properties: Record<string, unknown> } } };
-    expect(Object.keys(schema.properties.confidence.properties).sort())
-      .toEqual(["activity", "cookingEffort", "dietFlags", "goal"]);
+    expect(Object.keys(properties.confidence.properties).sort()).toEqual(["activity", "cookingEffort", "dietFlags", "goal"]);
   });
 });

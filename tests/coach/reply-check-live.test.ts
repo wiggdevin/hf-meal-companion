@@ -1,540 +1,246 @@
 import { describe, expect, it, vi } from "vitest";
 import { isReask } from "@/lib/coach/reask";
-import {
-  checkReplyLive, hasActiveHardRules, startReplyScan, type ReplyCheckPorts, type ReplyScanInput,
-} from "@/lib/server/reply-check";
+import { checkItem } from "@/lib/coach/policy";
+import { checkReply } from "@/lib/coach/reply-check";
+import { hasActiveHardRules } from "@/lib/server/reply-check";
 import { candidatePhrases, hitNamesPhrase, lexiconMentions } from "@/lib/coach/reply-mentions";
-import { EMPTY_PROFILE } from "@/lib/policy/constraints";
+import { EMPTY_PROFILE, type ConstraintProfile } from "@/lib/policy/constraints";
 import { TEST_PROFILE } from "@/tests/helpers/constraint-profile";
 import type { FoodHit } from "@/lib/coach/executors";
 import type { ProfileRuleSet } from "@/lib/policy/profiles/hard-rules";
-import { ruleId } from "@/lib/policy/profiles/types";
+import { ruleId, type RuleItem } from "@/lib/policy/profiles/types";
+import { allowedHit, evEntry, foodHit, liveCheck, noAvoid, noRules, refId, scanNow,
+  type LiveCheckInput } from "./_w4c3_reply_harness";
 
-const REF = (n: number) => `3f1b1a2c-0000-4000-8000-00000000000${n}`;
-const hit = (over: Partial<FoodHit> & { name: string }): FoodHit => ({
-  foodRefId: REF(1), brand: null, kcalPer100g: 100,
-  prefStatus: null, allergenTags: null, category: null, ...over,
+const base = (over: Partial<LiveCheckInput> = {}): LiveCheckInput => ({
+  userId: "u1", text: "How about that for today?", named: [], draft: null, actions: [], evidence: {}, profile: EMPTY_PROFILE, ...over,
 });
-const allowedHit = (name: string, over: Partial<FoodHit> = {}) => hit({
-  name, allergenTags: [], prefStatus: "eats", checkedAllergens: ["gluten", "dairy", "apple"], ...over,
-});
-
-type Input = Parameters<typeof checkReplyLive>[0] & Pick<ReplyScanInput, "userId" | "blockFoods">;
-const baseInput = (over: Partial<Input> = {}): Input => ({
-  userId: "u1", text: "How about that for today?", named: [], draft: null, actions: [],
-  evidence: {}, profile: EMPTY_PROFILE, ...over,
-});
-const live = (input: Input, ports: ReplyCheckPorts, budgetMs = 1_000) =>
-  checkReplyLive(input, startReplyScan(input, ports, Date.now() + budgetMs));
+const live = (over: Partial<LiveCheckInput>, ports: Parameters<typeof liveCheck>[1], ms?: number) => liveCheck(base(over), ports, ms);
 const FISH = { ...EMPTY_PROFILE, avoid_allergens: ["fish"] };
+const DAIRY = { ...EMPTY_PROFILE, avoid_allergens: ["dairy"] };
+const PREGNANT = { ...EMPTY_PROFILE, conditions: ["pregnant"] };
+const PREG_ID = { ...EMPTY_PROFILE, profileIds: ["pregnancy"] };
+const ruleProf = (kind: "ingredient" | "guidance", text: string) => ({
+  ...EMPTY_PROFILE, custom_rules: [{ id: "11111111-1111-4111-8111-111111111111", kind, text }] });
+const CILANTRO = ruleProf("ingredient", "cilantro"), GUIDANCE = ruleProf("guidance", "smaller dinners");
+const noSearch = () => vi.fn(async () => [] as FoodHit[]);
+const ports = (searchFoods: (u: string, q: string) => Promise<FoodHit[]>) =>
+  ({ searchFoods: vi.fn(searchFoods), hasAvoidFoods: noAvoid, profileRules: noRules });
+const tuna = () => [foodHit({ name: "Tuna, light, canned", allergenTags: ["fish"], checkedAllergens: ["fish"] })];
 
-describe("hasActiveHardRules", () => {
-  it("is false for a profile with nothing to avoid", () => {
-    expect(hasActiveHardRules(EMPTY_PROFILE)).toBe(false);
-  });
+describe("hasActiveHardRules & condition / custom / guidance rules", () => {
+  it.each<[string, ConstraintProfile, boolean]>([
+    ["empty", EMPTY_PROFILE, false], ["TEST_PROFILE", TEST_PROFILE, true],
+    ["avoid_food_ref_ids", { ...EMPTY_PROFILE, avoid_food_ref_ids: ["x"] }, true],
+    ["banned_categories", { ...EMPTY_PROFILE, banned_categories: ["simple_sugars"] }, true],
+    ["condition", PREGNANT, true], ["ingredient rule", CILANTRO, true],
+    ["blank condition", { ...EMPTY_PROFILE, conditions: ["  "] }, false],
+    ["pregnancy profileId", PREG_ID, true], ["guidance rule", GUIDANCE, false],
+  ])("%s -> %s", (_l, p, exp) => expect(hasActiveHardRules(p)).toBe(exp));
 
-  it("is true once any hard list carries an entry", () => {
-    expect(hasActiveHardRules(TEST_PROFILE)).toBe(true);
-    expect(hasActiveHardRules({ ...EMPTY_PROFILE, avoid_food_ref_ids: ["x"] })).toBe(true);
-    expect(hasActiveHardRules({ ...EMPTY_PROFILE, banned_categories: ["simple_sugars"] })).toBe(true);
-  });
-});
-
-describe("hasActiveHardRules: conditions and custom rules (AI-5)", () => {
-  const PREGNANT = { ...EMPTY_PROFILE, conditions: ["pregnant"] };
-  const CILANTRO = { ...EMPTY_PROFILE, custom_rules: [
-    { id: "11111111-1111-4111-8111-111111111111", kind: "ingredient" as const, text: "cilantro" }] };
-
-  it("is true for a stated condition or a custom rule, false for a blank condition", () => {
-    expect(hasActiveHardRules(PREGNANT)).toBe(true);
-    expect(hasActiveHardRules(CILANTRO)).toBe(true);
-    expect(hasActiveHardRules({ ...EMPTY_PROFILE, conditions: ["  "] })).toBe(false);
-  });
-
-  it("scans and replaces unverified tuna advice for an account whose only rule is a condition", async () => {
-    const searchFoods = vi.fn(async () => [hit({ name: "Tuna, light, canned", allergenTags: ["fish"],
-      checkedAllergens: ["fish"] })]);
-    const text = "Try canned tuna for lunch today.";
-    const checked = await live(baseInput({ text, profile: PREGNANT }),
-      { searchFoods, hasAvoidFoods: async () => false, profileRules: async () => null });
-    expect(searchFoods).toHaveBeenCalled();
-    expect(checked.replaced).toBeDefined();
-    expect(checked.content).not.toBe(text);
-  });
-
-  it("scans and replaces advice naming an ingredient a custom rule excludes", async () => {
-    const searchFoods = vi.fn(async () => []);
-    const text = "Try grilled chicken with fresh cilantro salsa.";
-    const checked = await live(baseInput({ text, profile: CILANTRO }),
-      { searchFoods, hasAvoidFoods: async () => false, profileRules: async () => null });
-    expect(searchFoods).toHaveBeenCalled();
-    expect(checked.replaced).toBeDefined();
-    expect(checked.content).not.toBe(text);
-  });
-
-  it("replaces advice naming an excluded ingredient even when the catalog checks every food", async () => {
-    const searchFoods = vi.fn(async (_userId: string, query: string) => /cilantro/i.test(query)
-      ? [allowedHit("Cilantro, fresh", { prefStatus: null, checkedAllergens: [] })]
-      : [allowedHit("Chicken breast, grilled", { foodRefId: REF(2), prefStatus: null, checkedAllergens: [] })]);
-    const text = "Try grilled chicken with fresh cilantro.";
-    const checked = await live(baseInput({ text, profile: CILANTRO }),
-      { searchFoods, hasAvoidFoods: async () => false, profileRules: async () => null });
-    expect(checked.replaced).toBeDefined();
-    expect(checked.content).toContain("matches your rule");
-  });
-
-  // #303 (fail closed, owner-accepted 2026-12-08): with a custom ingredient rule, a whole food with
-  // no complete label is unverified, so the scan holds it and offers Eats instead of passing it.
-  it("holds an unverified food in a reply for a custom-rule account", async () => {
-    const searchFoods = vi.fn(async () => [allowedHit("Oats, rolled", { prefStatus: null,
-      checkedAllergens: [] })]);
-    const text = "Try rolled oats for breakfast.";
-    const checked = await live(baseInput({ text, profile: CILANTRO }),
-      { searchFoods, hasAvoidFoods: async () => false, profileRules: async () => null });
-    expect(checked.replaced?.by).toBe("reply_scan");
-    expect(checked.replaced?.held?.every((h) => h.offerEats)).toBe(true);
-  });
-
-  it("leaves a clean reply alone for a condition-only account", async () => {
-    const searchFoods = vi.fn(async () => [allowedHit("Oats, rolled", { prefStatus: null,
-      checkedAllergens: [] })]);
-    const text = "Try rolled oats for breakfast.";
-    const checked = await live(baseInput({ text, profile: PREGNANT }),
-      { searchFoods, hasAvoidFoods: async () => false, profileRules: async () => null });
-    expect(checked.replaced).toBeUndefined();
-    expect(checked.content).toBe(text);
+  it("replaces unverified advice for conditions/custom rules, holds #303, fails open on guidance", async () => {
+    for (const [profile, text, impl] of [
+      [PREGNANT, "Try canned tuna for lunch today.", async () => tuna()],
+      [PREG_ID, "Try canned tuna for lunch today.", async () => tuna()],
+      [CILANTRO, "Try grilled chicken with fresh cilantro salsa.", async () => []],
+    ] as const) {
+      const p = ports(impl); const r = await live({ text, profile }, p);
+      expect([p.searchFoods.mock.calls.length > 0, r.replaced !== undefined, r.content !== text]).toEqual([true, true, true]);
+    }
+    const cil = await live({ text: "Try grilled chicken with fresh cilantro.", profile: CILANTRO },
+      ports(async (_u, q) => /cilantro/i.test(q)
+        ? [allowedHit("Cilantro, fresh", { prefStatus: null, checkedAllergens: [] })]
+        : [allowedHit("Chicken breast, grilled", { foodRefId: refId(2), prefStatus: null, checkedAllergens: [] })]));
+    expect([cil.replaced !== undefined, cil.content.includes("matches your rule")]).toEqual([true, true]);
+    const oatP = ports(async () => [allowedHit("Oats, rolled", { prefStatus: null, checkedAllergens: [] })]);
+    const oatText = "Try rolled oats for breakfast.";
+    const custom = await live({ text: oatText, profile: CILANTRO }, oatP);
+    expect([custom.replaced?.by, custom.replaced?.held?.every((h) => h.offerEats)]).toEqual(["reply_scan", true]);
+    const cond = await live({ text: oatText, profile: PREGNANT }, oatP);
+    expect([cond.replaced, cond.content]).toEqual([undefined, oatText]);
+    const g = await live({ text: "Thanks.", profile: GUIDANCE }, ports(async () => { throw new Error("catalog unavailable"); }));
+    expect([g.replaced, g.content]).toEqual([undefined, "Thanks."]);
   });
 });
 
-describe("hasActiveHardRules: pregnancy profile and guidance rules (review of #301)", () => {
-  const PREGNANCY_PROFILE = { ...EMPTY_PROFILE, profileIds: ["pregnancy"] };
-  const GUIDANCE = { ...EMPTY_PROFILE, custom_rules: [
-    { id: "11111111-1111-4111-8111-111111111111", kind: "guidance" as const, text: "smaller dinners" }] };
-
-  it("scans and replaces unverified tuna advice for a pregnancy profile with no other rule", async () => {
-    expect(hasActiveHardRules(PREGNANCY_PROFILE)).toBe(true);
-    const searchFoods = vi.fn(async () => [hit({ name: "Tuna, light, canned", allergenTags: ["fish"],
-      checkedAllergens: ["fish"] })]);
-    const text = "Try canned tuna for lunch today.";
-    const checked = await live(baseInput({ text, profile: PREGNANCY_PROFILE }),
-      { searchFoods, hasAvoidFoods: async () => false, profileRules: async () => null });
-    expect(searchFoods).toHaveBeenCalled();
-    expect(checked.replaced).toBeDefined();
-  });
-
-  it("does not treat a guidance rule as a hard rule: a plain thanks survives a catalog failure", async () => {
-    expect(hasActiveHardRules(GUIDANCE)).toBe(false);
-    const searchFoods = vi.fn(async () => { throw new Error("catalog unavailable"); });
-    const checked = await live(baseInput({ text: "Thanks.", profile: GUIDANCE }),
-      { searchFoods, hasAvoidFoods: async () => false, profileRules: async () => null });
-    expect(checked.replaced).toBeUndefined();
-    expect(checked.content).toBe("Thanks.");
-  });
-});
-
-describe("reply mentions", () => {
-  it("finds every lexicon food however long the reply, longest match first", () => {
+describe("reply mentions & live scan core", () => {
+  it("finds lexicon foods anywhere, bounds sweep, and matches hits by head only", () => {
     const filler = Array.from({ length: 30 }, (_, i) => `wordnum${i}`).join(" ");
     expect(lexiconMentions(`${filler} and then grilled salmon with chicken breast.`))
       .toEqual(expect.arrayContaining(["grilled salmon", "chicken breast"]));
-    expect(lexiconMentions("Two eggs")).toEqual(["egg"]);
-    expect(lexiconMentions("Drink some water on those dates.")).toEqual([]);
-  });
-
-  it("keeps the best-effort sweep bounded and free of stopwords", () => {
+    expect([lexiconMentions("Two eggs"), lexiconMentions("Drink some water on those dates.")]).toEqual([["egg"], []]);
     const words = Array.from({ length: 40 }, (_, i) => `wordnum${i}`).join(" ");
     expect(candidatePhrases(words, new Set()).length).toBeLessThanOrEqual(6);
     expect(candidatePhrases("You could try some natto with lunch.", new Set())).toContain("natto");
     expect(candidatePhrases("You could try some natto.", new Set())).not.toContain("you");
+    expect([["Salmon, Atlantic, farmed, cooked", "salmon"], ["Eggs, whole, raw", "egg"], ["Breakfast burrito", "breakfast"],
+      ["rice", "rice pudding"], ["Yogurt bowl", "yogurt"], ["Rice, white, cooked", "rice"]]
+      .map(([a, b]) => hitNamesPhrase(a, b))).toEqual([true, true, false, false, false, true]);
   });
 
-  it("matches a catalog hit by its head, never by a longer dish name", () => {
-    expect(hitNamesPhrase("Salmon, Atlantic, farmed, cooked", "salmon")).toBe(true);
-    expect(hitNamesPhrase("Eggs, whole, raw", "egg")).toBe(true);
-    expect(hitNamesPhrase("Breakfast burrito", "breakfast")).toBe(false);
-  });
-});
-
-describe("checkReplyLive — no hard rules", () => {
-  it("never calls the catalog search and leaves the reply untouched", async () => {
-    const searchFoods = vi.fn();
-    const profileRules = vi.fn(async () => null);
-    const text = "Salmon would be a great choice for dinner tonight.";
-    const result = await live(baseInput({ text }), { searchFoods, profileRules });
-    expect(profileRules).toHaveBeenCalledWith("u1");
-    expect(searchFoods).not.toHaveBeenCalled();
-    expect(result.content).toBe(text);
-  });
-});
-
-/** Owner ruling 2026-10-02: religious and other profile hard rules fail safe. A rules read that
- *  errors or never answers cannot prove the account has none, so the reply re-asks. */
-describe("checkReplyLive — an unreadable profile-rule read", () => {
-  const text = "Salmon would be a great choice for dinner tonight.";
-
-  it("re-asks when the rules read fails, even with no legacy rule", async () => {
-    const profileRules = vi.fn(async () => { throw new Error("db down"); });
-    const result = await live(baseInput({ text }), { searchFoods: vi.fn(), profileRules });
-    expect(isReask(result.content)).toBe(true);
-  });
-
-  it("re-asks when the rules read never answers inside the scan's budget", async () => {
-    const profileRules = vi.fn(() => new Promise<null>(() => {}));
-    const result = await live(baseInput({ text }), { searchFoods: vi.fn(), profileRules }, 50);
-    expect(isReask(result.content)).toBe(true);
-  });
-});
-
-describe("checkReplyLive — free-text-only replies (R7)", () => {
-  it("re-asks when the prose names a food whose catalog row blocks, matched by its head", async () => {
-    const searchFoods = vi.fn(async (_u: string, query: string) => query === "salmon"
-      ? [hit({ name: "Salmon, Atlantic, farmed, cooked", allergenTags: ["fish"] })] : []);
-    const result = await live(baseInput({ text: "Salmon tonight.", profile: FISH }),
-      { searchFoods });
-    expect(isReask(result.content)).toBe(true);
-    expect(result.textChecks).toEqual([expect.objectContaining({ name: "salmon", verdict: "blocked" })]);
-  });
-
-  it("re-asks when a lexicon food has no catalog match at all", async () => {
-    const searchFoods = vi.fn(async () => [] as FoodHit[]);
-    const result = await live(baseInput({ text: "A bit of arugula on the side.", profile: TEST_PROFILE }),
-      { searchFoods });
-    expect(isReask(result.content)).toBe(true);
-    expect(result.textChecks.map((c) => c.name)).toEqual(["arugula"]);
-  });
-
-  it("re-asks when the catalog row has no checked id", async () => {
-    const searchFoods = vi.fn(async () => [hit({ name: "Quinoa, cooked", foodRefId: null })]);
-    const result = await live(baseInput({ text: "Quinoa works well.", profile: TEST_PROFILE }),
-      { searchFoods });
-    expect(isReask(result.content)).toBe(true);
-  });
-
-  it("checks a food named late in a long reply", async () => {
-    const searchFoods = vi.fn(async (_u: string, query: string) => query === "salmon"
-      ? [hit({ name: "Salmon, raw", allergenTags: ["fish"] })] : []);
-    const text = "Great work staying consistent this week with breakfast lunch snacks timing "
-      + "hydration sleep and walking, and for dinner tonight try salmon.";
-    const result = await live(baseInput({ text, profile: FISH }), { searchFoods });
-    expect(isReask(result.content)).toBe(true);
-  });
-
-  it("does not re-ask when the resolved food is allowed", async () => {
-    const searchFoods = vi.fn(async (_u: string, query: string) =>
-      query === "rice" ? [allowedHit("Rice, white, cooked")] : []);
-    const text = "Some plain rice with dinner tonight.";
-    const result = await live(baseInput({ text, profile: TEST_PROFILE }), { searchFoods });
-    expect(result.content).toBe(text);
-    expect(result.textChecks).toEqual([]);
-  });
-
-  it("does not treat ordinary prose with no catalog match as a food mention", async () => {
-    const searchFoods = vi.fn(async () => [] as FoodHit[]);
-    const text = "That sounds like a solid plan for today, let's keep going.";
-    const result = await live(baseInput({ text, profile: TEST_PROFILE }), { searchFoods });
-    expect(result.content).toBe(text);
-  });
-});
-
-describe("checkReplyLive — fails closed on its own deadline and errors", () => {
-  it("re-asks when a search rejects", async () => {
-    const searchFoods = vi.fn(async () => { throw new Error("catalog 503"); });
-    const result = await live(baseInput({ text: "Try salmon.", profile: FISH }), { searchFoods });
-    expect(isReask(result.content)).toBe(true);
-    expect(result.textChecks).toEqual([expect.objectContaining({ reason: "reply_check_incomplete" })]);
-  });
-
-  it("re-asks at its own deadline instead of waiting for a slow search", async () => {
-    const searchFoods = vi.fn(() => new Promise<FoodHit[]>(() => undefined));
-    const started = Date.now();
-    const result = await live(baseInput({ text: "Try salmon.", profile: FISH }), { searchFoods }, 50);
-    expect(Date.now() - started).toBeLessThan(500);
-    expect(isReask(result.content)).toBe(true);
-  });
-
-  it("passes a reply with no hard rules even when a search would fail", async () => {
-    const searchFoods = vi.fn(async () => { throw new Error("catalog 503"); });
-    const text = "Try salmon.";
-    expect((await live(baseInput({ text }), { searchFoods })).content).toBe(text);
-  });
-});
-
-describe("checkReplyLive — mixed replies (blocks + prose)", () => {
-  it("combines an already-evidenced blocked food with a separately live-resolved one", async () => {
-    const evidence = {
-      pizza: { foodRefId: REF(2), allergenTags: ["dairy"], category: null,
-        onEatsList: false, onAvoidList: false },
-    };
-    const searchFoods = vi.fn(async () => [] as FoodHit[]);
-    const result = await live(baseInput({
-      text: "Pizza tonight, and maybe a little arugula on the side.", evidence, profile: TEST_PROFILE,
-    }), { searchFoods });
-    expect(isReask(result.content)).toBe(true);
-    expect(result.textChecks.map((c) => c.name).sort()).toEqual(["arugula", "pizza"]);
-  });
-
-  it("uses a suggestion's searched id instead of searching again", async () => {
-    const searchFoods = vi.fn(async () => [] as FoodHit[]);
-    const text = "Chicken breast fits your targets well today.";
-    const result = await live(baseInput({
-      text, profile: TEST_PROFILE,
-      named: [{ name: "chicken breast", foodRefId: REF(3) }],
-      evidence: { "chicken breast": { foodRefId: REF(3), allergenTags: [], category: [],
-        onEatsList: true, onAvoidList: false, checkedAllergens: ["gluten", "dairy", "apple"] } },
-    }), { searchFoods });
-    expect(searchFoods).not.toHaveBeenCalledWith("u1", "chicken breast", expect.anything());
-    expect(result.content).toBe(text);
-  });
-
-  it("re-asks when a suggestion's id came only from the model", async () => {
-    const searchFoods = vi.fn(async () => [] as FoodHit[]);
-    const result = await live(baseInput({
-      text: "Here is an idea.", profile: TEST_PROFILE,
-      named: [{ name: "chicken breast", foodRefId: REF(3) }],
-    }), { searchFoods });
-    expect(isReask(result.content)).toBe(true);
-    expect(result.textChecks).toEqual([expect.objectContaining({ reason: "unchecked_id" })]);
-  });
-});
-
-/** 2026-10-17 rerun item 2: only a food held as unchecked, with nothing against it, may be offered. */
-describe("startReplyScan — offerEats", () => {
-  const scanOf = (input: Input) => startReplyScan(input, { searchFoods: vi.fn(async () => [] as FoodHit[]) },
-    Date.now() + 1_000);
-
-  it("marks a model-only card nothing rules out", async () => {
-    const result = await scanOf(baseInput({ text: "Here is an idea.", profile: FISH,
-      named: [{ name: "watermelon", foodRefId: REF(3) }] }));
-    expect(result.failing).toEqual([{ name: "watermelon", reason: "unchecked_id", offerEats: true }]);
-  });
-
-  it("never marks a model-only card whose name a rule blocks", async () => {
-    const result = await scanOf(baseInput({ text: "Here is an idea.", profile: FISH,
-      named: [{ name: "salmon", foodRefId: REF(3) }] }));
-    // Policy already blocks the card by its name, so it is checked, not unchecked; never offered.
-    expect(result.failing.some((f) => f.offerEats)).toBe(false);
-  });
-
-  it("never marks anything when the scan did not finish", async () => {
-    const searchFoods = vi.fn(async () => { throw new Error("down"); });
-    const result = await startReplyScan(baseInput({ text: "Have some natto and watermelon.",
-      profile: FISH, named: [{ name: "watermelon", foodRefId: REF(3) }] }), { searchFoods },
-    Date.now() + 1_000);
-    expect(result.complete).toBe(false);
-    expect(result.failing.some((f) => f.offerEats)).toBe(false);
-  });
-});
-
-describe("checkReplyLive — cards policy already blocked (§6 block ids first, Phase 7)", () => {
-  const DAIRY_REF = REF(5);
-  const NO_DAIRY = { ...EMPTY_PROFILE, avoid_allergens: ["dairy"], avoid_food_ref_ids: [DAIRY_REF] };
-  const yoghurt = { name: "yoghurt", foodRefId: DAIRY_REF, grams: 200 };
-  const noSearch = () => vi.fn(async () => [] as FoodHit[]);
-
-  it("resolves a card through the draft block's catalog id, not as a model-only id", async () => {
-    const result = await live(baseInput({
-      text: "Here is what I found.", profile: NO_DAIRY, named: [yoghurt],
-      blockFoods: [{ name: "yoghurt", foodRefId: DAIRY_REF }],
-    }), { searchFoods: noSearch() });
-    expect(result.content).toBe("Here is what I found.");
-    expect(result.suggestions).toEqual([expect.objectContaining({ name: "yoghurt", verdict: "blocked" })]);
-    expect(result.textChecks).toEqual([]);
-  });
-
-  it("treats a model id that policy already blocks as checked: the card recommends nothing", async () => {
-    const result = await live(baseInput({ text: "Here is what I found.", profile: NO_DAIRY, named: [yoghurt] }),
-      { searchFoods: noSearch() });
-    expect(result.content).toBe("Here is what I found.");
-    expect(result.textChecks).toEqual([]);
-  });
-
-  it("keeps the blocked card, with its reason, when the prose names it and the reply re-asks", async () => {
-    const result = await live(baseInput({
-      text: "Yoghurt is not one for today.", profile: NO_DAIRY, named: [yoghurt],
-      blockFoods: [{ name: "yoghurt", foodRefId: DAIRY_REF }],
-    }), { searchFoods: noSearch() });
-    expect(isReask(result.content)).toBe(true);
-    expect(result.suggestions).toHaveLength(1);
-    expect(result.suggestions[0]).toMatchObject({ name: "yoghurt", verdict: "blocked" });
-    expect(result.suggestions[0].reason).toBeTruthy();
-    expect(result.textChecks.map((c) => c.reason)).not.toContain("unchecked_id");
-  });
-
-  it("drops every card that is not blocked from a re-ask", async () => {
-    const result = await live(baseInput({
-      text: "Yoghurt or a little arugula.", profile: NO_DAIRY,
-      named: [yoghurt, { name: "rice", foodRefId: null }],
-      evidence: { rice: { foodRefId: REF(6), allergenTags: [], category: [], onEatsList: true,
-        onAvoidList: false, checkedAllergens: ["dairy"] } },
-    }), { searchFoods: noSearch() });
-    expect(isReask(result.content)).toBe(true);
-    expect(result.suggestions.map((s) => [s.name, s.verdict])).toEqual([["yoghurt", "blocked"]]);
-  });
-});
-
-describe("checkReplyLive — confirmed profile hard rules (§6 row 5)", () => {
-  const rules: ProfileRuleSet = { asOf: new Date(), items: [{
-    id: ruleId("halal", "pork"), profileId: "halal", facet: "pork", strength: "never",
-    hardBasis: "religious", evidenceStrength: "user_rule", confirmation: "confirmed", expiresAt: null,
-  }] };
-  const bacon = hit({ name: "Bacon, cooked", foodRefId: REF(4), catalogFoodRevisionId: 44 });
-
-  it("blocks on the food's own name with no legacy rule at all, whatever a cache says (W2c)", async () => {
-    const foodEvidence = vi.fn(async () => new Map([[REF(4), { foodName: "Bacon, cooked" }]]));
-    const result = await live(baseInput({ text: "Add bacon to breakfast." }), {
-      searchFoods: vi.fn(async () => [bacon]), profileRules: async () => rules, foodEvidence,
-    });
-    expect(isReask(result.content)).toBe(true);
-    expect(result.textChecks).toEqual([expect.objectContaining({ name: "bacon", reason: "rule:pork" })]);
-    expect(foodEvidence).toHaveBeenCalledWith("u1", [{ foodRefId: REF(4), catalogFoodRevisionId: 44 }]);
-  });
-
-  it("keeps the reply when the food's stored evidence rules the facet out; no Jev tag runs", async () => {
-    const broccoli = hit({ name: "Broccoli, raw", foodRefId: REF(5), catalogFoodRevisionId: 55 });
-    const text = "Add broccoli to dinner.";
-    const result = await live(baseInput({ text }), {
-      searchFoods: vi.fn(async () => [broccoli]), profileRules: async () => rules,
-      foodEvidence: async () => new Map([[REF(5), { foodName: "Broccoli, raw" }]]),
-    });
-    expect(result.content).toBe(text);
-  });
-
-  it("re-asks when the facet stays unknown, and when the evidence read fails", async () => {
-    // A sausage may or may not be pork: its name alone decides nothing.
-    const mystery = hit({ name: "Sausage, cooked", foodRefId: REF(8), catalogFoodRevisionId: 88 });
-    const text = "Add sausage to breakfast.";
-    const unknown = await live(baseInput({ text }), {
-      searchFoods: vi.fn(async () => [mystery]), profileRules: async () => rules,
-      foodEvidence: async () => new Map([[REF(8), { foodName: "Sausage, cooked" }]]),
-    });
-    expect(isReask(unknown.content)).toBe(true);
-    const failed = await live(baseInput({ text }), {
-      searchFoods: vi.fn(async () => [mystery]), profileRules: async () => rules,
-      foodEvidence: async () => { throw new Error("read failed"); },
-    });
-    expect(failed.content).not.toBe(text);
-  });
-
-  // 2026-10-02 DeepSeek audit (finding #6): a food the user says they ATE is their own record, not
-  // advice — "Log one medium banana for my snack" used to have its log_meal action and reply BOTH
-  // replaced by the re-ask, just because the prose scan found "banana" with an unknown pork facet.
-  // log_meal already marks items of its own via log-policy notices; a food that is one of THIS
-  // turn's logged items is exempt from the prose check here, by name or by its grounded foodRefId.
-  const banana = hit({ name: "Banana, raw", foodRefId: REF(7), catalogFoodRevisionId: 77 });
-  const bananaLogMeal = {
-    actionId: "a1", kind: "log_meal" as const, date: "2026-09-20", slot: "snack" as const, flagged: [],
-    items: [{ name: "banana", grams: 118, foodRefId: REF(7), catalogFoodRevisionId: 77,
-      kcalPer100g: 89, proteinPer100g: 1.1, carbsPer100g: 22.8, fatPer100g: 0.3,
-      verdict: "allowed" as const }],
-  };
-  const bananaEvidence = { [banana.name]: { foodRefId: REF(7), catalogFoodRevisionId: 77,
-    allergenTags: [], category: [], onEatsList: true, onAvoidList: false } };
-
-  it("keeps the reply and the log_meal action when the only unresolved food is the one being logged", async () => {
-    const result = await live(baseInput({
-      text: "Logged 118 g of banana as a snack.", actions: [bananaLogMeal], evidence: bananaEvidence,
-    }), {
-      searchFoods: vi.fn(async () => [banana]), profileRules: async () => rules,
-      foodEvidence: async () => new Map(),
-    });
-    expect(result.content).toBe("Logged 118 g of banana as a snack.");
-    expect(result.actions).toEqual([bananaLogMeal]);
-  });
-
-  it("keeps a mirror card of the logged food, with no id or with the logged id", async () => {
-    for (const card of [{ name: "banana" }, { name: "banana", foodRefId: REF(7) }]) {
-      const result = await live(baseInput({ text: "Logged 118 g of banana as a snack.",
-        actions: [bananaLogMeal], named: [card], evidence: bananaEvidence }), {
-        searchFoods: vi.fn(async () => [banana]), profileRules: async () => rules,
-        foodEvidence: async () => new Map(),
-      });
-      expect(result.content).toBe("Logged 118 g of banana as a snack.");
+  it("skips search with no rules and re-asks on unreadable rules, error, or deadline", async () => {
+    const sf = vi.fn(), pr = vi.fn(noRules), t = "Salmon would be a great choice for dinner tonight.";
+    expect((await live({ text: t }, { searchFoods: sf, profileRules: pr })).content).toBe(t);
+    expect([pr.mock.calls, sf.mock.calls.length]).toEqual([[["u1"]], 0]);
+    expect((await live({ text: "Try salmon." },
+      { searchFoods: vi.fn(async () => { throw new Error("catalog 503"); }) })).content).toBe("Try salmon.");
+    for (const [fn, ms] of [[() => Promise.reject(new Error("db down")), 1_000],
+      [() => new Promise<null>(() => {}), 50]] as const) {
+      expect(isReask((await live({ text: t }, { searchFoods: vi.fn(), profileRules: fn }, ms)).content)).toBe(true);
     }
+    const err = await live({ text: "Try salmon.", profile: FISH },
+      { searchFoods: vi.fn(async () => { throw new Error("catalog 503"); }) });
+    expect([isReask(err.content), err.textChecks]).toEqual([true, [expect.objectContaining({ reason: "reply_check_incomplete" })]]);
+    const started = Date.now();
+    const slow = await live({ text: "Try salmon.", profile: FISH },
+      { searchFoods: vi.fn(() => new Promise<FoodHit[]>(() => undefined)) }, 50);
+    expect([Date.now() - started < 500, isReask(slow.content)]).toEqual([true, true]);
   });
 
-  // Grok audit round 12: a card named like the log but holding another food's id is advice.
-  it("judges a card named like the logged food that carries a different id", async () => {
-    const result = await live(baseInput({ text: "Logged 118 g of banana as a snack.",
-      actions: [bananaLogMeal], evidence: bananaEvidence,
-      named: [{ name: "banana", foodRefId: bacon.foodRefId! }] }), {
-      searchFoods: vi.fn(async () => [banana]), profileRules: async () => rules,
-      foodEvidence: async () => new Map(),
-    });
-    expect(isReask(result.content)).toBe(true);
+  const longSalmon = "Great work staying consistent this week with breakfast lunch snacks timing "
+    + "hydration sleep and walking, and for dinner tonight try salmon.";
+  it.each<[string, string, ConstraintProfile, FoodHit[], boolean, unknown]>([
+    ["blocked head", "Salmon tonight.", FISH, [foodHit({ name: "Salmon, Atlantic, farmed, cooked", allergenTags: ["fish"] })],
+      true, [expect.objectContaining({ name: "salmon", verdict: "blocked" })]],
+    ["no match", "A bit of arugula on the side.", TEST_PROFILE, [], true, [expect.objectContaining({ name: "arugula" })]],
+    ["null ref", "Quinoa works well.", TEST_PROFILE, [foodHit({ name: "Quinoa, cooked", foodRefId: null })], true, null],
+    ["late food", longSalmon, FISH, [foodHit({ name: "Salmon, raw", allergenTags: ["fish"] })], true, null],
+    ["allowed rice", "Some plain rice with dinner tonight.", TEST_PROFILE, [allowedHit("Rice, white, cooked")], false, []],
+    ["ordinary prose", "That sounds like a solid plan for today, let's keep going.", TEST_PROFILE, [], false, null],
+  ])("free-text R7: %s", async (_l, text, profile, hits, reask, expChecks) => {
+    const r = await live({ text, profile },
+      { searchFoods: vi.fn(async (_u, q) => hits.filter((h) => h.name.toLowerCase().includes(q.toLowerCase()))) });
+    expect(isReask(r.content)).toBe(reask);
+    if (!reask) expect(r.content).toBe(text);
+    if (expChecks !== null) expect(r.textChecks).toEqual(expChecks);
   });
 
-  it("control: a SUGGESTED food (not logged) with an unknown facet still re-asks", async () => {
-    const result = await live(baseInput({
-      text: "You could also try bacon with that.", actions: [bananaLogMeal],
-    }), {
-      searchFoods: vi.fn(async (_u: string, q: string) => q === "bacon" ? [bacon] : []),
-      profileRules: async () => rules, foodEvidence: async () => new Map(),
-    });
-    expect(isReask(result.content)).toBe(true);
-    expect(result.actions).toEqual([]);
+  it("handles mixed blocks, reused/model-only ids, offerEats, and already-blocked cards", async () => {
+    const p = { searchFoods: noSearch() };
+    const pizzaEv = { pizza: evEntry({ foodRefId: refId(2), allergenTags: ["dairy"], onEatsList: false }) };
+    const mixed = await live({ text: "Pizza tonight, and maybe a little arugula on the side.",
+      evidence: pizzaEv, profile: TEST_PROFILE }, p);
+    expect([isReask(mixed.content), mixed.textChecks.map((c) => c.name).sort()]).toEqual([true, ["arugula", "pizza"]]);
+    const sf = noSearch(), okText = "Chicken breast fits your targets well today.";
+    expect((await live({ text: okText, profile: TEST_PROFILE, named: [{ name: "chicken breast", foodRefId: refId(3) }],
+      evidence: { "chicken breast": evEntry({ foodRefId: refId(3), checkedAllergens: ["gluten", "dairy", "apple"] }) },
+    }, { searchFoods: sf })).content).toBe(okText);
+    expect(sf).not.toHaveBeenCalledWith("u1", "chicken breast", expect.anything());
+    const modelOnly = await live({ text: "Here is an idea.", profile: TEST_PROFILE,
+      named: [{ name: "chicken breast", foodRefId: refId(3) }] }, p);
+    expect([isReask(modelOnly.content), modelOnly.textChecks]).toEqual([true, [expect.objectContaining({ reason: "unchecked_id" })]]);
+    expect((await scanNow(base({ text: "Here is an idea.", profile: FISH,
+      named: [{ name: "watermelon", foodRefId: refId(3) }] }), p)).failing)
+      .toEqual([{ name: "watermelon", reason: "unchecked_id", offerEats: true }]);
+    expect((await scanNow(base({ text: "Here is an idea.", profile: FISH,
+      named: [{ name: "salmon", foodRefId: refId(3) }] }), p)).failing.some((f) => f.offerEats)).toBe(false);
+    const inc = await scanNow(base({ text: "Have some natto and watermelon.", profile: FISH,
+      named: [{ name: "watermelon", foodRefId: refId(3) }] }),
+    { searchFoods: vi.fn(async () => { throw new Error("down"); }) });
+    expect([inc.complete, inc.failing.some((f) => f.offerEats)]).toEqual([false, false]);
+    const NO_DAIRY = { ...EMPTY_PROFILE, avoid_allergens: ["dairy"], avoid_food_ref_ids: [refId(5)] };
+    const yoghurt = { name: "yoghurt", foodRefId: refId(5), grams: 200 };
+    const viaBlock = await live({ text: "Here is what I found.", profile: NO_DAIRY,
+      named: [yoghurt], blockFoods: [{ name: "yoghurt", foodRefId: refId(5) }] }, p);
+    expect([viaBlock.content, viaBlock.textChecks, viaBlock.suggestions]).toEqual([
+      "Here is what I found.", [], [expect.objectContaining({ name: "yoghurt", verdict: "blocked" })]]);
+    const viaPol = await live({ text: "Here is what I found.", profile: NO_DAIRY, named: [yoghurt] }, p);
+    expect([viaPol.content, viaPol.textChecks]).toEqual(["Here is what I found.", []]);
+    const reask = await live({ text: "Yoghurt is not one for today.", profile: NO_DAIRY,
+      named: [yoghurt], blockFoods: [{ name: "yoghurt", foodRefId: refId(5) }] }, p);
+    expect([isReask(reask.content), Boolean(reask.suggestions[0]?.reason), reask.textChecks.map((c) => c.reason)])
+      .toEqual([true, true, expect.not.arrayContaining(["unchecked_id"])]);
+    expect(reask.suggestions).toMatchObject([{ name: "yoghurt", verdict: "blocked" }]);
+    const drop = await live({ text: "Yoghurt or a little arugula.", profile: NO_DAIRY,
+      named: [yoghurt, { name: "rice", foodRefId: null }],
+      evidence: { rice: evEntry({ foodRefId: refId(6), checkedAllergens: ["dairy"] }) } }, p);
+    expect([isReask(drop.content), drop.suggestions.map((s) => [s.name, s.verdict])]).toEqual([true, [["yoghurt", "blocked"]]]);
   });
 });
 
-/**
- * 2026-10-02 DeepSeek audit, round 4. #2: the scan waited for grounding before it started its own
- * catalog searches, so a slow grounding spent the scan's whole budget and a good turn became a
- * re-ask. #3: a rejected sweep search read as "no match", where every other rejected search
- * re-asks (§9 R7).
- */
-describe("checkReplyLive — round-4 audit", () => {
-  const DAIRY = { ...EMPTY_PROFILE, avoid_allergens: ["dairy"] };
-  const later = <T>(ms: number, value: T) => new Promise<T>((r) => setTimeout(() => r(value), ms));
+describe("confirmed profile hard rules & round-4 audit", () => {
+  const mkRule = (hardBasis: RuleItem["hardBasis"], confirmation: RuleItem["confirmation"]): RuleItem => ({
+    id: ruleId("p", "pork"), profileId: "p", facet: "pork", strength: "never", hardBasis, evidenceStrength: null, confirmation,
+    expiresAt: null });
+  const porkEv = { "Pork chop": evEntry({ foodRefId: "ref-1" }), "House special": evEntry({ foodRefId: "ref-2" }) };
+  const verdictFor = (items: RuleItem[], name: keyof typeof porkEv = "Pork chop") => {
+    const profile: ConstraintProfile = { avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [],
+      profileRules: { items, asOf: new Date("2026-09-25T00:00:00.000Z") } };
+    const r = checkReply({ text: `Try the ${name.toLowerCase()}.`, named: [{ name, foodRefId: porkEv[name].foodRefId }],
+      draft: null, actions: [], evidence: porkEv, profile });
+    return { profile, verdict: r.suggestions[0]?.verdict ?? r.textChecks.find((x) => x.name === name)?.verdict };
+  };
+  const rules: ProfileRuleSet = { asOf: new Date(), items: [{ ...mkRule("religious", "confirmed"),
+    id: ruleId("halal", "pork"), profileId: "halal", evidenceStrength: "user_rule" }] };
+  const bacon = foodHit({ name: "Bacon, cooked", foodRefId: refId(4), catalogFoodRevisionId: 44 });
+  const banana = foodHit({ name: "Banana, raw", foodRefId: refId(7), catalogFoodRevisionId: 77 });
+  const bananaLog = { actionId: "a1", kind: "log_meal" as const, date: "2026-09-20", slot: "snack" as const, flagged: [],
+    items: [{ name: "banana", grams: 118, foodRefId: refId(7), catalogFoodRevisionId: 77,
+      kcalPer100g: 89, proteinPer100g: 1.1, carbsPer100g: 22.8, fatPer100g: 0.3, verdict: "allowed" as const }] };
+  const bananaEv = { [banana.name]: evEntry({ foodRefId: refId(7), catalogFoodRevisionId: 77 }) };
 
-  it("runs its catalog searches while grounding settles, not after it", async () => {
-    const searchFoods = vi.fn(async (_u: string, phrase: string) => later(350, [allowedHit(phrase)]));
-    const input = { ...baseInput({ text: "Try rice with lunch.", profile: DAIRY }),
-      groundedLogged: later(350, { names: new Set<string>(), refs: new Set<string>() }) };
-    const result = await live(input, { searchFoods }, 600);
-    expect(searchFoods).toHaveBeenCalled();
-    expect(result.content).toBe("Try rice with lunch.");
+  it("checks pure/live confirmed rules and logged-food exemptions", async () => {
+    const conf = verdictFor([mkRule("religious", "confirmed")]);
+    expect([conf.verdict, verdictFor([mkRule("religious", "confirmed")], "House special").verdict,
+      verdictFor([mkRule("user_confirmed_safety", "unconfirmed")]).verdict,
+      checkItem({ ...porkEv["Pork chop"], name: "Pork chop", grams: null }, conf.profile).verdict])
+      .toEqual(["blocked", "unverified", "allowed", "allowed"]);
+    const fe = vi.fn(async () => new Map([[refId(4), { foodName: "Bacon, cooked" }]]));
+    const hitB = await live({ text: "Add bacon to breakfast." },
+      { searchFoods: vi.fn(async () => [bacon]), profileRules: async () => rules, foodEvidence: fe });
+    expect([isReask(hitB.content), hitB.textChecks]).toEqual([true, [expect.objectContaining({ name: "bacon", reason: "rule:pork" })]]);
+    expect(fe).toHaveBeenCalledWith("u1", [{ foodRefId: refId(4), catalogFoodRevisionId: 44 }]);
+    const broc = foodHit({ name: "Broccoli, raw", foodRefId: refId(5), catalogFoodRevisionId: 55 });
+    const myst = foodHit({ name: "Sausage, cooked", foodRefId: refId(8), catalogFoodRevisionId: 88 });
+    expect((await live({ text: "Add broccoli to dinner." }, { searchFoods: vi.fn(async () => [broc]),
+      profileRules: async () => rules, foodEvidence: async () => new Map([[refId(5), { foodName: "Broccoli, raw" }]]) })).content)
+      .toBe("Add broccoli to dinner.");
+    expect(isReask((await live({ text: "Add sausage to breakfast." }, { searchFoods: vi.fn(async () => [myst]),
+      profileRules: async () => rules, foodEvidence: async () => new Map([[refId(8), { foodName: "Sausage, cooked" }]]) })).content))
+      .toBe(true);
+    expect((await live({ text: "Add sausage to breakfast." }, { searchFoods: vi.fn(async () => [myst]),
+      profileRules: async () => rules, foodEvidence: async () => { throw new Error("read failed"); } })).content)
+      .not.toBe("Add sausage to breakfast.");
+    const bP = { searchFoods: vi.fn(async () => [banana]), profileRules: async () => rules, foodEvidence: async () => new Map() };
+    const bText = "Logged 118 g of banana as a snack.";
+    const logged = await live({ text: bText, actions: [bananaLog], evidence: bananaEv }, bP);
+    expect([logged.content, logged.actions]).toEqual([bText, [bananaLog]]);
+    for (const card of [{ name: "banana" }, { name: "banana", foodRefId: refId(7) }]) {
+      expect((await live({ text: bText, actions: [bananaLog], named: [card], evidence: bananaEv }, bP)).content).toBe(bText);
+    }
+    expect(isReask((await live({ text: bText, actions: [bananaLog], evidence: bananaEv,
+      named: [{ name: "banana", foodRefId: bacon.foodRefId! }] }, bP)).content)).toBe(true);
+    const ctrl = await live({ text: "You could also try bacon with that.", actions: [bananaLog] },
+      { searchFoods: vi.fn(async (_u, q) => q === "bacon" ? [bacon] : []),
+        profileRules: async () => rules, foodEvidence: async () => new Map() });
+    expect([isReask(ctrl.content), ctrl.actions]).toEqual([true, []]);
   });
 
-  it("re-asks when a sweep phrase's search is rejected", async () => {
-    const searchFoods = vi.fn(async (_u: string, phrase: string) => {
-      if (phrase.includes("zorbleberry")) throw new Error("503");
-      return [allowedHit(phrase)];
+  it("round-4: parallel grounding/search, rejected sweep, word-sharing advice, bound confirmation", async () => {
+    const later = <T,>(ms: number, v: T) => new Promise<T>((r) => setTimeout(() => r(v), ms));
+    const sf = vi.fn(async (_u: string, p: string) => later(350, [allowedHit(p)]));
+    const par = await live({ text: "Try rice with lunch.", profile: DAIRY,
+      groundedLogged: later(350, { names: new Set<string>(), refs: new Set<string>() }) }, { searchFoods: sf }, 600);
+    expect([sf.mock.calls.length > 0, par.content]).toEqual([true, "Try rice with lunch."]);
+    const sweepSf = vi.fn(async (_u: string, p: string) => {
+      if (p.includes("zorbleberry")) throw new Error("503");
+      return [allowedHit(p)];
     });
-    const input = baseInput({ text: "You could try zorbleberry with lunch?", profile: DAIRY });
-    const result = await live(input, { searchFoods });
-    expect(searchFoods.mock.calls.some(([, p]) => String(p).includes("zorbleberry"))).toBe(true);
-    expect(isReask(result.content)).toBe(true);
-  });
-
-  /** Grok audit round 6 (BLOCK, rejected with this evidence): a phrase is held by a card only
-   *  when the card's own name or head names it, never a longer dish ("rice" never holds "rice
-   *  pudding"), so a held phrase whose card was logged IS the logged food. Any other phrase is
-   *  searched and judged even when it shares a word with the logged card. */
-  it("holds a phrase only for the card it names: a longer dish is never swallowed", () => {
-    expect(hitNamesPhrase("rice", "rice pudding")).toBe(false);
-    expect(hitNamesPhrase("Yogurt bowl", "yogurt")).toBe(false);
-    expect(hitNamesPhrase("Rice, white, cooked", "rice")).toBe(true);
-  });
-
-  it("searches and judges an advised food that shares a word with the logged card", async () => {
-    const searchFoods = vi.fn(async (_u: string, phrase: string) =>
-      [hit({ name: phrase, foodRefId: REF(7), allergenTags: ["dairy"] })]);
-    const input = { ...baseInput({ text: "Try the yogurt bowls again tomorrow.", profile: DAIRY,
-      named: [{ name: "Yogurt bowl", foodRefId: REF(8) }] }),
-      groundedLogged: Promise.resolve({ names: new Set(["yogurt bowl"]), refs: new Set([REF(8)]) }) };
-    const result = await live(input, { searchFoods });
-    expect(searchFoods).toHaveBeenCalled();
-    expect(isReask(result.content)).toBe(true);
-  });
-
-  it("exempts only a quantified confirmation bound to the actual logged ref and lookup", async () => {
-    const searchFoods = vi.fn(async (_u: string, phrase: string) =>
-      [hit({ name: phrase, foodRefId: REF(8), allergenTags: ["dairy"] })]);
-    const input = { ...baseInput({ text: "Logged 150 g of yogurt bowl.", profile: DAIRY,
-      named: [{ name: "Yogurt bowl", foodRefId: REF(8) }], evidence: { "Yogurt bowl": {
-        foodRefId: REF(8), allergenTags: ["dairy"], category: [], onEatsList: true, onAvoidList: false,
-      } } }), groundedLogged: Promise.resolve({ names: new Set(["yogurt bowl"]), refs: new Set([REF(8)]),
-        items: [{ name: "Yogurt bowl", foodRefId: REF(8), grams: 150 }] }) };
-    const result = await startReplyScan(input, { searchFoods }, Date.now() + 1000);
-    expect(result.failing).toEqual([]);
+    const sweep = await live({ text: "You could try zorbleberry with lunch?", profile: DAIRY }, { searchFoods: sweepSf });
+    expect([sweepSf.mock.calls.some(([, p]) => String(p).includes("zorbleberry")), isReask(sweep.content)]).toEqual([true, true]);
+    const yogSf = (id: string) => vi.fn(async (_u: string, p: string) =>
+      [foodHit({ name: p, foodRefId: id, allergenTags: ["dairy"] })]);
+    const advSf = yogSf(refId(7));
+    expect(isReask((await live({ text: "Try the yogurt bowls again tomorrow.", profile: DAIRY,
+      named: [{ name: "Yogurt bowl", foodRefId: refId(8) }],
+      groundedLogged: Promise.resolve({ names: new Set(["yogurt bowl"]), refs: new Set([refId(8)]) }) },
+    { searchFoods: advSf })).content)).toBe(true);
+    expect(advSf).toHaveBeenCalled();
+    expect((await scanNow(base({ text: "Logged 150 g of yogurt bowl.", profile: DAIRY,
+      named: [{ name: "Yogurt bowl", foodRefId: refId(8) }],
+      evidence: { "Yogurt bowl": evEntry({ foodRefId: refId(8), allergenTags: ["dairy"] }) },
+      groundedLogged: Promise.resolve({ names: new Set(["yogurt bowl"]), refs: new Set([refId(8)]),
+        items: [{ name: "Yogurt bowl", foodRefId: refId(8), grams: 150 }] }) }), { searchFoods: yogSf(refId(8)) })).failing)
+      .toEqual([]);
   });
 });

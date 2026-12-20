@@ -1,133 +1,23 @@
-/* Round 3 Dash header strip (Blueprint §4.1): back ‹, 32 px Dash orb avatar + dynamic state title,
-   scope metadata, trailing actions, and ↺ new-thread control. Every colour is a token. */
-
-.wrap {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.orb {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-}
-
-.iconBtn {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 999px;
-  border: 1px solid rgb(255 255 255 / 0.14);
-  background: rgb(255 255 255 / 0.06);
-  color: inherit;
-  cursor: pointer;
-}
-
-.iconBtn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-html[data-ground="white"] .iconBtn {
-  border-color: rgb(11 12 14 / 0.12);
-  background: rgb(11 12 14 / 0.04);
-}
-
-.titles {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.actions {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-}
-
-/* The name and the scope truncate rather than paint over the buttons beside them (320-360 px). */
-.title {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding-block: 4px;
-  margin-block: -4px;
-}
-
-@media (max-width: 359px) {
-  .head:not(.compact) .title { font-size: 20px; }
-}
-
-.scope {
-  display: inline-flex;
-  align-self: flex-start;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  min-height: 18px;
-  color: var(--color-text-muted);
-  white-space: nowrap;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  font-family: var(--dash-mono, var(--font-mono, monospace));
-  font-size: 10px;
-  font-weight: 600;
-}
-
-.scopeLabel {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.scopeDot {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 9999px;
-  background: var(--dash-hot, var(--color-text-primary));
-}
-
-.scopeDot[data-thinking="true"] {
-  animation: mark-pulse 1.2s ease-in-out infinite;
-}
-
-@keyframes mark-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
-}
-
-.count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  margin-left: 6px;
-  padding: 0 6px;
-  border-radius: 9999px;
-  background: rgb(var(--ink-rgb) / 0.08);
-  font-variant-numeric: tabular-nums;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .scopeDot[data-thinking="true"] { animation: none; }
-}
+.wrap,.titles { display: flex; flex-direction: column; min-width: 0; }
+.head,.actions { display: flex; align-items: center; }
+.head { gap: 10px; min-width: 0; }
+.titles { flex: 1; gap: 3px; }
+.actions { display: inline-flex; flex: none; gap: 6px; }
+.orb,.iconBtn,.count { display: inline-flex; flex: none; align-items: center; justify-content: center; }
+.orb { width: 32px; height: 32px; }
+.iconBtn { width: 44px; height: 44px; border-radius: 999px; cursor: pointer; color: inherit;
+  border: 1px solid rgb(255 255 255 / 0.14); background: rgb(255 255 255 / 0.06); }
+.iconBtn:disabled { opacity: 0.45; cursor: not-allowed; }
+html[data-ground="white"] .iconBtn { border-color: rgb(11 12 14 / 0.12); background: rgb(11 12 14 / 0.04); }
+.title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-block: 4px; margin-block: -4px; }
+@media (max-width: 359px) { .head:not(.compact) .title { font-size: 20px; } }
+.scope { display: inline-flex; align-self: flex-start; align-items: center; gap: 6px; max-width: 100%; min-height: 18px;
+  color: var(--color-text-muted); white-space: nowrap; text-transform: uppercase; letter-spacing: 0.1em;
+  font-family: var(--dash-mono, var(--font-mono, monospace)); font-size: 10px; font-weight: 600; }
+.scopeLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.scopeDot { flex: none; width: 6px; height: 6px; border-radius: 9999px; background: var(--dash-hot, var(--color-text-primary)); }
+.scopeDot[data-thinking="true"] { animation: mark-pulse 1.2s ease-in-out infinite; }
+@keyframes mark-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+.count { min-width: 20px; height: 20px; margin-left: 6px; padding: 0 6px; border-radius: 9999px;
+  background: rgb(var(--ink-rgb) / 0.08); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .scopeDot[data-thinking="true"] { animation: none; } }

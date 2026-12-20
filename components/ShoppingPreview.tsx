@@ -1,116 +1,95 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Button from "@/components/ui/Button";
-import { identityKey } from "@/lib/shopping/aggregate";
-import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
-import type { IngredientIdentity, ShoppingLine, ShoppingPeriod } from "@/lib/shopping/types";
-import type { ShoppingPreviewResult } from "@/lib/shopping/preview-contract";
-import { displayAmount } from "@/lib/recipes/preview-display";
 import Notice from "@/components/ui/Notice";
 import RuleMark from "@/components/ui/RuleMark";
 import { ProteinShort } from "@/components/nutrition/MacroText";
 import { proteinShortGrams } from "@/lib/nutrition-display";
+import { displayAmount } from "@/lib/recipes/preview-display";
 import { sameRuleMark } from "@/lib/rule-mark";
-import { meterWords } from "@/lib/shopping/pricing";
+import { identityKey } from "@/lib/shopping/aggregate";
 import { formatMoney, mealLabel, shoppingDate, shoppingRange } from "@/lib/shopping/labels";
+import { meterWords } from "@/lib/shopping/pricing";
+import type { AcceptedRecipeSelection, ShoppingPreviewResult } from "@/lib/shopping/preview-contract";
 import { isCookedUnknownRaw } from "@/lib/shopping/purchase-form";
+import type { IngredientIdentity, ShoppingLine, ShoppingPeriod } from "@/lib/shopping/types";
 
 export type ShoppingPreviewData = {
-  period: ShoppingPeriod;
-  lines: ShoppingLine[];
-  issues: string[];
-  blockingIssues?: string[];
-  unmetPins: string[];
-  choices?: AcceptedRecipeSelection[];
-  windows?: ShoppingPreviewResult["windows"];
-  replenishment?: ShoppingPreviewResult["replenishment"];
-  unfilledSlots?: ShoppingPreviewResult["unfilledSlots"];
-  proposedAdditions?: string[];
-  compromise?: string[];
-  price?: ShoppingPreviewResult["price"];
-  /** Price book on: the store-neutral summary; its words replace the line under the list. */
-  priceSummary?: ShoppingPreviewResult["priceSummary"];
-  /** The adapter owns revision and idempotency checks. */
-  accept: () => Promise<void>;
+  period: ShoppingPeriod; lines: ShoppingLine[]; issues: string[]; blockingIssues?: string[]; unmetPins: string[];
+  choices?: AcceptedRecipeSelection[]; windows?: ShoppingPreviewResult["windows"]; replenishment?: ShoppingPreviewResult["replenishment"];
+  unfilledSlots?: ShoppingPreviewResult["unfilledSlots"]; proposedAdditions?: string[]; compromise?: string[];
+  price?: ShoppingPreviewResult["price"]; priceSummary?: ShoppingPreviewResult["priceSummary"]; accept: () => Promise<void>;
 };
 
-function amount(line: ShoppingLine): string {
-  if (line.buyGrams !== null) return `${displayAmount(line.buyGrams)} g to buy`;
-  if (line.needGrams !== null) return `${displayAmount(line.needGrams)} g needed · package amount to buy unknown`;
-  if (isCookedUnknownRaw(line)) return "raw weight unknown (cooked in recipe)";
-  return "purchase amount unknown";
-}
-/** Grams still to buy: the pack-rounded amount, else need less confirmed stock (as aggregateShopping). */
-function netBuy(line: ShoppingLine): number | null {
-  return line.buyGrams ?? (line.needGrams === null ? null : Math.max(0, line.needGrams - (line.confirmedStockGrams ?? 0)));
-}
-/** JD-006: the same need with less pantry stock leaves more to buy, so a bought mark comes off. */
-function reopened(old: ShoppingLine, next: ShoppingLine): boolean {
-  const [before, after] = [netBuy(old), netBuy(next)];
-  return before !== null && after !== null && after > before;
-}
-function lineKey(line: ShoppingLine): string {
-  return line.origin === "plan" && line.identity ? `plan:${identityKey(line.identity)}` : `row:${line.id}`;
+const amount = (line: ShoppingLine) => line.buyGrams !== null ? `${displayAmount(line.buyGrams)} g to buy`
+  : line.needGrams !== null ? `${displayAmount(line.needGrams)} g needed · package amount to buy unknown`
+    : isCookedUnknownRaw(line) ? "raw weight unknown (cooked in recipe)" : "purchase amount unknown";
+const netBuy = (line: ShoppingLine) => line.buyGrams ?? (line.needGrams === null ? null : Math.max(0, line.needGrams - (line.confirmedStockGrams ?? 0)));
+const reopened = (old: ShoppingLine, next: ShoppingLine) => { const [b, a] = [netBuy(old), netBuy(next)]; return b !== null && a !== null && a > b; };
+const lineKey = (line: ShoppingLine) => (line.origin === "plan" && line.identity ? `plan:${identityKey(line.identity)}` : `row:${line.id}`);
+
+function ListBlock({ title, items, alert, footer }: { title: string; items: readonly ReactNode[]; alert?: boolean; footer?: ReactNode }) {
+  if (!items.length) return null;
+  const content = <>
+    <h3 className="mb-1 text-sm font-semibold">{title}</h3>
+    <ul className="m-0 list-disc pl-5 text-sm">{items.map((item, i) => <li key={i}>{item}</li>)}</ul>
+    {footer}
+  </>;
+  return alert ? <div role="alert">{content}</div> : <section>{content}</section>;
 }
 
 export default function ShoppingPreview({ current, basket, confirmedPantry = [], preview, onAccepted, onCancel }: {
-  current: ShoppingLine[]; basket?: IngredientIdentity[]; confirmedPantry?: IngredientIdentity[]; preview: ShoppingPreviewData; onAccepted: () => void; onCancel: () => void;
+  current: ShoppingLine[]; basket?: IngredientIdentity[]; confirmedPantry?: IngredientIdentity[];
+  preview: ShoppingPreviewData; onAccepted: () => void; onCancel: () => void;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const oldById = new Map(current.map((line) => [lineKey(line), line]));
-  const nextById = new Map(preview.lines.map((line) => [lineKey(line), line]));
-  const added = preview.lines.filter((line) => !oldById.has(lineKey(line)));
-  const amountsChanged = (old: ShoppingLine, line: ShoppingLine) =>
-    old.needGrams !== line.needGrams || old.buyGrams !== line.buyGrams || old.checked !== line.checked;
-  // A line whose rule mark moved is a change too: a line newly off the rules must be seen before Accept.
-  const changed = preview.lines.filter((line) => {
-    const old = oldById.get(lineKey(line));
-    return old && (amountsChanged(old, line) || !sameRuleMark(old.ruleMark, line.ruleMark));
-  });
-  const removed = current.filter((line) => !nextById.has(lineKey(line)));
+  const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
+  const oldById = new Map(current.map((l) => [lineKey(l), l])), nextById = new Map(preview.lines.map((l) => [lineKey(l), l]));
+  const added = preview.lines.filter((l) => !oldById.has(lineKey(l)));
+  const amountsChanged = (old: ShoppingLine, l: ShoppingLine) => old.needGrams !== l.needGrams || old.buyGrams !== l.buyGrams || old.checked !== l.checked;
+  const changed = preview.lines.filter((l) => { const old = oldById.get(lineKey(l)); return old && (amountsChanged(old, l) || !sameRuleMark(old.ruleMark, l.ruleMark)); });
+  const removed = current.filter((l) => !nextById.has(lineKey(l)));
   const preservationIssues = current.flatMap((line) => {
     const next = nextById.get(lineKey(line));
-    if (!next && (line.origin === "manual" || line.checked || line.note))
-      return [`${line.name}: a manual item, bought mark or note would be lost.`];
+    if (!next && (line.origin === "manual" || line.checked || line.note)) return [`${line.name}: a manual item, bought mark or note would be lost.`];
     if (next && next.note !== line.note) return [`${line.name}: a note would change.`];
-    if (next && line.checked && !next.checked && (next.needGrams ?? 0) <= (line.needGrams ?? 0) && !reopened(line, next))
+    if (next && line.checked && !next.checked && (next.needGrams ?? 0) <= (line.needGrams ?? 0) && !reopened(line, next)) {
       return [`${line.name}: a bought mark would reset without increased need.`];
+    }
     return [];
   });
-  const allowed = new Set([...(basket ?? current.filter((line) => line.identity).map((line) => line.identity!)),
-    ...confirmedPantry].map(identityKey));
+  const allowed = new Set([...(basket ?? current.filter((l) => l.identity).map((l) => l.identity!)), ...confirmedPantry].map(identityKey));
   const lockIssues = preview.period.lockMode === "none" ? [] : preview.lines
-    .filter((line) => line.origin === "plan" && line.identity && !allowed.has(identityKey(line.identity)))
-    .map((line) => `${line.name}: outside the selected basket and confirmed pantry.`);
+    .filter((l) => l.origin === "plan" && l.identity && !allowed.has(identityKey(l.identity)))
+    .map((l) => `${l.name}: outside the selected basket and confirmed pantry.`);
   const blockingIssues = [...new Set([...(preview.blockingIssues ?? []), ...preservationIssues, ...lockIssues])];
   const reopenedNotes = current.flatMap((line) => {
     const next = nextById.get(lineKey(line));
-    if (!next || !line.checked || next.checked || !reopened(line, next)) return [];
-    return [`${line.name}: the bought mark comes off. Less of it is confirmed in the pantry, so there is ${displayAmount(netBuy(next)! - netBuy(line)!)} g more to buy.`];
+    return next && line.checked && !next.checked && reopened(line, next)
+      ? [`${line.name}: the bought mark comes off. Less of it is confirmed in the pantry, so there is ${displayAmount(netBuy(next)! - netBuy(line)!)} g more to buy.`] : [];
   });
-  const notes = [...new Set([...reopenedNotes, ...preview.issues])].filter((issue) => !preview.compromise?.includes(issue));
+  const notes = [...new Set([...reopenedNotes, ...preview.issues])].filter((i) => !preview.compromise?.includes(i));
+  const price = preview.price;
+
   async function accept() {
     setBusy(true); setError(null);
     try { await preview.accept(); onAccepted(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "The plan changed. Refresh and preview again."); }
     finally { setBusy(false); }
   }
+
   return <section className="shell" aria-label="Plan and shopping preview"><div className="surface flex flex-col gap-3 p-4">
     <h2 className="m-0 text-title font-semibold">Review the list change</h2>
     <p className="ground-muted m-0 text-sm">Nothing changes until you accept. Your own items, ticks and notes are kept.</p>
-    {blockingIssues.length > 0 && <div role="alert"><h3 className="mb-1 text-sm font-semibold">Fix these before accepting</h3>
-      <ul className="m-0 list-disc pl-5 text-sm">{blockingIssues.map((issue, index) => <li key={index}>{issue}</li>)}</ul>
-      <p className="ground-muted m-0 mt-1 text-sm">Change the meals, ingredients or list above, then preview again. Or keep the current plan.</p></div>}
-    {notes.length > 0 && <div><h3 className="mb-1 text-sm font-semibold">Estimates and notes</h3>
-      <ul className="m-0 list-disc pl-5 text-sm">{notes.map((issue, index) => <li key={index}>{issue}</li>)}</ul></div>}
-    {preview.unmetPins.length > 0 && <div role="alert"><h3 className="mb-1 text-sm font-semibold">Pins not met</h3>
-      <ul className="m-0 list-disc pl-5 text-sm">{preview.unmetPins.map((pin, index) => <li key={index}>{pin}</li>)}</ul></div>}
+    <ListBlock alert title="Fix these before accepting" items={blockingIssues}
+      footer={<p className="ground-muted m-0 mt-1 text-sm">Change the meals, ingredients or list above, then preview again. Or keep the current plan.</p>} />
+    <ListBlock title="Estimates and notes" items={notes} />
+    <ListBlock alert title="Pins not met" items={preview.unmetPins} />
     {preview.choices && <section aria-label="Meal choices"><h3 className="mb-1 text-sm font-semibold">Meal choices</h3>
-      <ul className="m-0 list-disc pl-5 text-sm">{preview.choices.map((choice, index) => <li key={`${choice.localDate}:${choice.slotId}:${index}`}>
-        {shoppingDate(choice.localDate)} · {mealLabel(choice.slotId)}: {choice.recipeName} · {displayAmount(choice.servingFraction, 2)} serving{choice.servingFraction === 1 ? "" : "s"}
-        {proteinShortGrams(choice.proteinGapGrams) !== null && <>{" · "}<ProteinShort gap={choice.proteinGapGrams} /></>}</li>)}</ul></section>}
+      <ul className="m-0 list-disc pl-5 text-sm">{preview.choices.map((c, i) => <li key={`${c.localDate}:${c.slotId}:${i}`}>
+        {shoppingDate(c.localDate)} · {mealLabel(c.slotId)}: {c.recipeName} · {displayAmount(c.servingFraction, 2)} serving{c.servingFraction === 1 ? "" : "s"}
+        {proteinShortGrams(c.proteinGapGrams) !== null && <> · <ProteinShort gap={c.proteinGapGrams} /></>}
+      </li>)}</ul></section>}
     {(preview.replenishment?.length ?? 0) > 1 && <section aria-label="Weekly shopping needs">
       <h3 className="mb-1 text-sm font-semibold">Weekly shopping needs</h3>
       {preview.replenishment?.map((entry) => <div key={entry.window.startDate}>
@@ -119,41 +98,31 @@ export default function ShoppingPreview({ current, basket, confirmedPantry = [],
           const line = preview.lines.find((item) => item.id === part.lineId);
           return <li key={part.lineId}>{line?.name ?? "Ingredient"}: {part.needGrams === null ? "need unknown" : `${displayAmount(part.needGrams)} g needed`}
             {" · "}{part.buyGrams === null ? "package amount to buy unknown" : `${displayAmount(part.buyGrams)} g to buy`}
-            {part.checked ? " · already marked bought" : ""}
-            {line?.ruleMark && <> <RuleMark mark={line.ruleMark} variant="tag" className="align-middle" /></>}</li>;
+            {part.checked ? " · already marked bought" : ""}{line?.ruleMark && <> <RuleMark mark={line.ruleMark} variant="tag" className="align-middle" /></>}</li>;
         })}</ul>
       </div>)}
       <p className="ground-muted m-0 text-sm">Each week shows its own need and proposed purchase amount.</p>
     </section>}
-    {(preview.proposedAdditions?.length ?? 0) > 0 && <section><h3 className="mb-1 text-sm font-semibold">Proposed ingredients</h3>
-      <ul className="m-0 list-disc pl-5 text-sm">{preview.proposedAdditions?.map((item, index) => <li key={index}>{item}</li>)}</ul></section>}
-    {(preview.unfilledSlots?.length ?? 0) > 0 && <section role="alert"><h3 className="mb-1 text-sm font-semibold">Meals this plan cannot fill</h3>
-      <ul className="m-0 list-disc pl-5 text-sm">{preview.unfilledSlots?.map((slot) =>
-        <li key={`${slot.localDate}:${slot.slotId}`}>{shoppingDate(slot.localDate)} · {mealLabel(slot.slotId)}: {slot.reasons.join("; ")}</li>)}</ul></section>}
-    {(preview.compromise?.length ?? 0) > 0 && <section><h3 className="mb-1 text-sm font-semibold">Plan tradeoffs</h3>
-      <ul className="m-0 list-disc pl-5 text-sm">{preview.compromise?.map((item, index) => <li key={index}>{item}</li>)}</ul></section>}
+    <ListBlock title="Proposed ingredients" items={preview.proposedAdditions ?? []} />
+    <ListBlock alert title="Meals this plan cannot fill" items={(preview.unfilledSlots ?? []).map((s) => `${shoppingDate(s.localDate)} · ${mealLabel(s.slotId)}: ${s.reasons.join("; ")}`)} />
+    <ListBlock title="Plan tradeoffs" items={preview.compromise ?? []} />
     <div className="grid grid-cols-3 gap-2 text-sm"><span>Add {added.length}</span><span>Change {changed.length}</span><span>Remove {removed.length}</span></div>
-    {added.length > 0 && <section><h3 className="mb-1 text-sm font-semibold">Added</h3><ul className="m-0 list-disc pl-5 text-sm">{added.map((line) => <li key={line.id}>{line.name} · {amount(line)}
-      <RuleMark mark={line.ruleMark} className="mt-1 flex-wrap" /></li>)}</ul></section>}
-    {changed.length > 0 && <section><h3 className="mb-1 text-sm font-semibold">Changed</h3><ul className="m-0 list-disc pl-5 text-sm">{changed.map((line) => {
-        const old = oldById.get(lineKey(line))!;
-        return <li key={line.id}>{line.name} · {amountsChanged(old, line) ? `${amount(old)} → ${amount(line)}` : amount(line)}
-          {old.ruleMark && !line.ruleMark ? " · no longer marked against your food rules" : ""}
-          <RuleMark mark={line.ruleMark} className="mt-1 flex-wrap" /></li>;
-      })}</ul></section>}
-    {removed.length > 0 && <section><h3 className="mb-1 text-sm font-semibold">Removed</h3><ul className="m-0 list-disc pl-5 text-sm">{removed.map((line) => <li key={line.id}>{line.name}
-      <RuleMark mark={line.ruleMark} className="mt-1 flex-wrap" /></li>)}</ul></section>}
-    {preview.priceSummary
-      ? <p className="ground-muted m-0 text-sm">{meterWords(preview.priceSummary)}</p>
-      : <p className="ground-muted m-0 text-sm">{preview.price?.estimatedCheckoutAmount !== null
-      && preview.price?.estimatedCheckoutAmount !== undefined && preview.price.pricedLines === preview.price.requiredLines
-      ? `Estimated total: ${formatMoney(preview.price.estimatedCheckoutAmount, preview.price.currency ?? null)}.`
-      : `Prices aren't available yet (${preview.price?.pricedLines ?? 0} of ${preview.price?.requiredLines ?? preview.lines.length} items priced), so there is no total.`}
-      {preview.price?.budgetMet === null || preview.price?.budgetMet === undefined
-        ? "" : preview.price.budgetMet ? " Within your budget." : " Over your budget."}</p>}
-    <div className="flex flex-wrap gap-2"><Button variant="primary" disabled={busy || blockingIssues.length > 0}
-      onClick={() => void accept()}>{busy ? "Accepting…" : "Accept plan and list"}</Button>
-      <Button disabled={busy} onClick={onCancel}>Keep current plan</Button></div>
+    <ListBlock title="Added" items={added.map((l) => <span key={l.id}>{l.name} · {amount(l)}<RuleMark mark={l.ruleMark} className="mt-1 flex-wrap" /></span>)} />
+    <ListBlock title="Changed" items={changed.map((l) => {
+      const old = oldById.get(lineKey(l))!;
+      return <span key={l.id}>{l.name} · {amountsChanged(old, l) ? `${amount(old)} → ${amount(l)}` : amount(l)}{old.ruleMark && !l.ruleMark ? " · no longer marked against your food rules" : ""}<RuleMark mark={l.ruleMark} className="mt-1 flex-wrap" /></span>;
+    })} />
+    <ListBlock title="Removed" items={removed.map((l) => <span key={l.id}>{l.name}<RuleMark mark={l.ruleMark} className="mt-1 flex-wrap" /></span>)} />
+    <p className="ground-muted m-0 text-sm">{preview.priceSummary ? meterWords(preview.priceSummary) : <>
+      {price?.estimatedCheckoutAmount != null && price.pricedLines === price.requiredLines
+        ? `Estimated total: ${formatMoney(price.estimatedCheckoutAmount, price.currency ?? null)}.`
+        : `Prices aren't available yet (${price?.pricedLines ?? 0} of ${price?.requiredLines ?? preview.lines.length} items priced), so there is no total.`}
+      {price?.budgetMet == null ? "" : price.budgetMet ? " Within your budget." : " Over your budget."}
+    </>}</p>
+    <div className="flex flex-wrap gap-2">
+      <Button variant="primary" disabled={busy || blockingIssues.length > 0} onClick={() => void accept()}>{busy ? "Accepting…" : "Accept plan and list"}</Button>
+      <Button disabled={busy} onClick={onCancel}>Keep current plan</Button>
+    </div>
     {error && <Notice tone="error" title={error} />}
   </div></section>;
 }

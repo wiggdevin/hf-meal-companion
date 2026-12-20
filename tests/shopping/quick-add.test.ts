@@ -1,115 +1,146 @@
+// Quick-add, list text round-trip, preservation, current period, focus rules, preview contracts, and ingredient choices.
 import { describe, expect, it } from "vitest";
+import { realCalendarDate } from "@/components/ShoppingControls";
+import { favoriteIngredientOption } from "@/components/ShoppingIngredientPicker";
+import { FOOD_DB } from "@/lib/food-db";
+import { compareLists, currentShoppingPeriod } from "@/lib/shopping/current";
+import { coverageOf, defaultFocusEnd, endOfLocalDay, FOCUS_DEFAULT_DAYS, FOCUS_MAX_DAYS, focusKeysFrom,
+  focusRankingOn, isUsedLine, lineActiveOn, lineBoxEnd, maxFocusEnd, pantryActiveOn, pantryAmountCounts,
+  shoppingFocusActive } from "@/lib/shopping/focus";
+import { preserveEditedLines } from "@/lib/shopping/preserve";
+import { recipePreviewBody, shoppingPreviewBody } from "@/lib/shopping/preview-contract";
 import { boughtName, listAsText, parseListText, parseQuickAdd, planQuickAdd, quickAddParts } from "@/lib/shopping/quick-add";
-import type { ShoppingLine } from "@/lib/shopping/types";
+import { shopLine } from "./_s2_plan";
 
-const line = (over: Partial<ShoppingLine> & { name: string }): ShoppingLine => ({
-  id: over.name, periodId: "p", origin: "manual", identity: null, category: "manual", needGrams: null,
-  confirmedStockGrams: null, buyGrams: null, packageGrams: null, purchaseConversionStatus: "unknown",
-  sources: [], pinned: false, checked: false, note: null, revision: 1, ...over,
-});
+const list = (id: string, startDate: string, endDate: string, updatedAt?: string) => ({ id, startDate, endDate, updatedAt });
+const core = (name: string, over = {}) => shopLine({ name, origin: "plan", category: "core", ...over });
+const draft = { startDate: "2026-10-01", endDate: "2026-10-07", timezone: "America/Denver",
+  people: 1, mealCoverage: ["dinner"], mode: "balanced", effort: "standard",
+  maxActiveMinutes: null, variety: "balanced", budgetAmount: null, currency: null, locale: null, lockMode: "none" };
 
-describe("parseQuickAdd", () => {
-  it("splits commas, semicolons and new lines into items, keeping each item's own words", () => {
-    expect(parseQuickAdd("2 avocados, eggs; oat milk\nmac and cheese")).toEqual(
-      ["2 avocados", "eggs", "oat milk", "mac and cheese"]);
-  });
-
-  it("drops blanks, trims, and keeps one of each item whatever its case", () => {
-    expect(parseQuickAdd(" eggs ,, Eggs , ,bread ")).toEqual(["eggs", "bread"]);
-  });
-
-  it("skips an item already on the list", () => {
-    expect(parseQuickAdd("eggs, milk", [line({ name: "Eggs" })])).toEqual(["milk"]);
-  });
-
-  it("caps one add at twenty items of at most 160 characters", () => {
-    const many = Array.from({ length: 30 }, (_, i) => `item ${i}`).join(",");
-    expect(parseQuickAdd(many)).toHaveLength(20);
-    expect(parseQuickAdd("x".repeat(200))[0]).toHaveLength(160);
-  });
-
-  it("reads a line copied out of a list as the food alone, so its Avoid mark still matches", () => {
+describe("quick-add, list text, preservation, current period, contracts, choices, and focus rules", () => {
+  it("parses quick-add, boughtName, and flat/store-grouped list text round-trip (JD-011)", () => {
     const rows = ["☐ broccoli — raw weight unknown", "☐ Rice, white, cooked — 360 g (2 × 180 g pack)",
       "☑ Tofu (Off your rules: Tofu has soy, which your rules exclude.)"];
     const names = ["broccoli", "Rice, white, cooked", "Tofu"];
-    expect(parseQuickAdd(rows.join("\n"))).toEqual(names);
-    // A one-row box drops or replaces the line breaks of a paste.
-    expect(parseQuickAdd(rows.join(" "))).toEqual(names);
-    expect(parseQuickAdd(rows.join(""))).toEqual(names);
-    expect(parseQuickAdd("broccoli — raw weight unknown, eggs")).toEqual(["broccoli", "eggs"]);
-    expect(parseQuickAdd(rows.join("\n"), [line({ name: "Broccoli" })])).toEqual(names.slice(1));
+    const { items, rest } = planQuickAdd(Array.from({ length: 22 }, (_, i) => `☐ Rice, kind ${i}`).join("\n"));
+    expect([parseQuickAdd("2 avocados, eggs; oat milk\nmac and cheese"), parseQuickAdd(" eggs ,, Eggs , ,bread "),
+      parseQuickAdd("eggs, milk", [shopLine({ name: "Eggs" })]),
+      parseQuickAdd(Array.from({ length: 30 }, (_, i) => `item ${i}`).join(",")).length,
+      parseQuickAdd("x".repeat(200))[0].length, ...["\n", " ", ""].map((s) => parseQuickAdd(rows.join(s))),
+      parseQuickAdd("broccoli — raw weight unknown, eggs"), parseQuickAdd(rows.join("\n"), [shopLine({ name: "Broccoli" })]),
+      items.length, quickAddParts(rest).map((p) => p.name),
+      ["Sirloin steak, cooked", "Canned salmon, drained", "Banana, medium", "Fat, beef tallow",
+        "Avocado, Hass, peeled, raw", "Sweet potato, peeled & cooked"].map(boughtName)])
+      .toEqual([["2 avocados", "eggs", "oat milk", "mac and cheese"], ["eggs", "bread"], ["milk"], 20, 160,
+        names, names, names, ["broccoli", "eggs"], names.slice(1), 20, ["Rice, kind 20", "Rice, kind 21"],
+        ["Sirloin steak", "Canned salmon", "Banana", "Fat, beef tallow", "Avocado, Hass", "Sweet potato"]]);
+    expect(listAsText("Shopping 2 Oct – 8 Oct", [core("Rice", { buyGrams: 400 }),
+      shopLine({ name: "Eggs", checked: true }), shopLine({ name: "Oat milk" })]))
+      .toBe("Shopping 2 Oct – 8 Oct\n\n☐ Rice — 400 g\n☐ Oat milk\n\nIn cart\n☑ Eggs");
+    const text = listAsText("Week 1", [core("Chickpeas", { buyGrams: 1000, packageGrams: 500, storePlaceId: "s-harbor" }),
+      core("Olive oil", { buyGrams: 500, checked: true, storePlaceId: "s-harbor" }),
+      core("Carrots", { buyGrams: 250, storePlaceId: "s-cedar" }), shopLine({ name: "Dish soap" })],
+    { stores: [{ placeId: "s-harbor", name: "Harbor Market" }, { placeId: "s-cedar", name: "Cedar Grocer" }] });
+    expect(text).toBe(["Week 1", "", "Cedar Grocer", "☐ Carrots — 250 g", "", "Harbor Market",
+      "☐ Chickpeas — 1000 g (2 × 500 g packs)", "☑ Olive oil — 500 g", "", "No store", "☐ Dish soap"].join("\n"));
+    expect(parseListText(text)).toEqual({ title: "Week 1", items: [
+      { name: "Carrots", checked: false, grams: 250, unit: "g", packs: null, packageGrams: null, store: "Cedar Grocer" },
+      { name: "Chickpeas", checked: false, grams: 1000, unit: "g", packs: 2, packageGrams: 500, store: "Harbor Market" },
+      { name: "Olive oil", checked: true, grams: 500, unit: "g", packs: null, packageGrams: null, store: "Harbor Market" },
+      { name: "Dish soap", checked: false, grams: null, unit: null, packs: null, packageGrams: null, store: null }] });
+    const rawLines = [shopLine({ name: "Chickpeas", buyGrams: 500, storePlaceId: "ChIJ-raw-place-id" }), shopLine({ name: "Dish soap" })];
+    const grouped = listAsText("Week 1", rawLines, { stores: [{ placeId: "s-other", name: "Other" }] });
+    expect([listAsText("Week 1", rawLines), listAsText("Week 1", rawLines, { stores: [] }), grouped.includes("ChIJ"), grouped])
+      .toEqual(["Week 1\n\n☐ Chickpeas — 500 g\n☐ Dish soap", "Week 1\n\n☐ Chickpeas — 500 g\n☐ Dish soap",
+        false, "Week 1\n\nNo store\n☐ Chickpeas — 500 g\n☐ Dish soap"]);
   });
 
-  it("keeps a copied name with commas whole while it waits in the box", () => {
-    const many = Array.from({ length: 22 }, (_, i) => `☐ Rice, kind ${i}`).join("\n");
-    const { items, rest } = planQuickAdd(many);
-    expect(items).toHaveLength(20);
-    expect(quickAddParts(rest).map((part) => part.name)).toEqual(["Rice, kind 20", "Rice, kind 21"]);
-  });
-});
-
-describe("boughtName", () => {
-  it("names what you buy, not how it is cooked", () => {
-    expect(["Sirloin steak, cooked", "Canned salmon, drained", "Banana, medium", "Fat, beef tallow",
-      "Avocado, Hass, peeled, raw", "Sweet potato, peeled & cooked"].map(boughtName))
-      .toEqual(["Sirloin steak", "Canned salmon", "Banana", "Fat, beef tallow", "Avocado, Hass", "Sweet potato"]);
-  });
-});
-
-describe("listAsText", () => {
-  it("lists what is still to buy first, with amounts, then what is in the cart", () => {
-    const text = listAsText("Shopping 2 Oct – 8 Oct", [
-      line({ name: "Rice", origin: "plan", category: "core", buyGrams: 400 }),
-      line({ name: "Eggs", checked: true }),
-      line({ name: "Oat milk" }),
-    ]);
-    expect(text).toBe("Shopping 2 Oct – 8 Oct\n\n☐ Rice — 400 g\n☐ Oat milk\n\nIn cart\n☑ Eggs");
-  });
-
-  it("JD-011 groups by store, keeps pack/gram units and checked quantities, and round-trips", () => {
-    const stores = [
-      { placeId: "s-harbor", name: "Harbor Market" },
-      { placeId: "s-cedar", name: "Cedar Grocer" },
-    ];
-    const text = listAsText("Week 1", [
-      line({ name: "Chickpeas", origin: "plan", category: "core", buyGrams: 1000, packageGrams: 500, storePlaceId: "s-harbor" }),
-      line({ name: "Olive oil", origin: "plan", category: "core", buyGrams: 500, checked: true, storePlaceId: "s-harbor" }),
-      line({ name: "Carrots", origin: "plan", category: "core", buyGrams: 250, storePlaceId: "s-cedar" }),
-      line({ name: "Dish soap" }),
-    ], { stores });
-    expect(text).toBe([
-      "Week 1",
-      "",
-      "Cedar Grocer",
-      "☐ Carrots — 250 g",
-      "",
-      "Harbor Market",
-      "☐ Chickpeas — 1000 g (2 × 500 g packs)",
-      "☑ Olive oil — 500 g",
-      "",
-      "No store",
-      "☐ Dish soap",
-    ].join("\n"));
-    expect(parseListText(text)).toEqual({
-      title: "Week 1",
-      items: [
-        { name: "Carrots", checked: false, grams: 250, unit: "g", packs: null, packageGrams: null, store: "Cedar Grocer" },
-        { name: "Chickpeas", checked: false, grams: 1000, unit: "g", packs: 2, packageGrams: 500, store: "Harbor Market" },
-        { name: "Olive oil", checked: true, grams: 500, unit: "g", packs: null, packageGrams: null, store: "Harbor Market" },
-        { name: "Dish soap", checked: false, grams: null, unit: null, packs: null, packageGrams: null, store: null },
-      ],
-    });
+  it("preserves edits, picks current period, validates preview contracts, and maps favorite choices", () => {
+    const old = [core("bought", { checked: true }), core("pinned", { pinned: true }),
+      core("noted", { note: "Look for large tins" }), core("plain")];
+    const removed = preserveEditedLines(old, []);
+    const [same, manual] = [core("same", { checked: true, note: "Keep" }), shopLine({ name: "soap" })];
+    expect([removed.retained.map((r) => r.id), removed.lines.every((r) => r.retained), "retained" in old[0],
+      preserveEditedLines([same], [same, manual])])
+      .toEqual([["bought", "pinned", "noted"], true, false, { retained: [], lines: [same, manual] }]);
+    const lists = [list("wide", "2026-10-01", "2026-10-31", "2026-10-02T00:00:00Z"),
+      list("week-old", "2026-10-15", "2026-10-21", "2026-10-15T00:00:00Z"),
+      list("week-new", "2026-10-15", "2026-10-21", "2026-10-16T00:00:00Z"),
+      list("future", "2026-10-25", "2026-10-31", "2026-10-20T00:00:00Z")];
+    expect([currentShoppingPeriod(lists, "2026-10-19")?.id,
+      currentShoppingPeriod([list("past", "2026-09-01", "2026-09-07")], "2026-10-19"),
+      currentShoppingPeriod([], "2026-10-19"),
+      compareLists(list("a", "2026-10-15", "2026-10-21"), list("b", "2026-10-15", "2026-10-21", "2026-10-16T00:00:00Z"))])
+      .toEqual(["week-new", null, null, 1]);
+    const periodId = "550e8400-e29b-41d4-a716-446655440000";
+    expect([{ date: "2026-02-30", slotId: "meal-1" }, { date: "2026-10-01", slotId: "pouches-pre" },
+      { date: "2026-10-01", slotId: "meal-1", servingFraction: 2.1 }].map((b) => recipePreviewBody.safeParse(b).success))
+      .toEqual([false, false, false]);
+    expect([{ draft, basket: [] }, { periodId, expectedRevision: 2, draft, basket: [] },
+      { draft: { ...draft, endDate: "2026-11-07" }, basket: [] }, { draft: { ...draft, timezone: "not/a-zone" }, basket: [] },
+      { periodId, draft, basket: [] },
+      { draft, basket: Array(101).fill({ foodRefId: periodId, catalogFoodRevisionId: null, purchaseState: "raw", variantKey: "raw" }) },
+      { draft, basket: [{ foodRefId: null, foodDbId: null, catalogFoodRevisionId: null, purchaseState: "raw", variantKey: "raw" }] }]
+      .map((b) => shoppingPreviewBody.safeParse(b).success)).toEqual([true, true, false, false, false, false, false]);
+    const food = FOOD_DB[0];
+    expect([favoriteIngredientOption({ kind: "food", name: food.name, foodRefId: "11111111-1111-4111-8111-111111111111" }),
+      favoriteIngredientOption({ kind: "recipe", name: food.name }), realCalendarDate("2026-02-30"), realCalendarDate("2026-09-27")])
+      .toEqual([expect.objectContaining({ source: "favorite",
+        identity: expect.objectContaining({ foodDbId: food.id, foodRefId: null, purchaseState: "raw", variantKey: "raw" }) }),
+      null, false, true]);
   });
 
-  it("never prints a raw store id: no saved stores keeps the flat list, an unknown id goes to No store", () => {
-    const lines = [
-      line({ name: "Chickpeas", buyGrams: 500, storePlaceId: "ChIJ-raw-place-id" }),
-      line({ name: "Dish soap" }),
-    ];
-    expect(listAsText("Week 1", lines)).toBe("Week 1\n\n☐ Chickpeas — 500 g\n☐ Dish soap");
-    expect(listAsText("Week 1", lines, { stores: [] })).toBe("Week 1\n\n☐ Chickpeas — 500 g\n☐ Dish soap");
-    const grouped = listAsText("Week 1", lines, { stores: [{ placeId: "s-other", name: "Other" }] });
-    expect(grouped).not.toContain("ChIJ");
-    expect(grouped).toBe("Week 1\n\nNo store\n☐ Chickpeas — 500 g\n☐ Dish soap");
+  it("enforces shopping focus time boxes, pantry/window rules, coverage, zones, and ranking (W11)", () => {
+    const p = { startDate: "2026-10-01", endDate: "2026-10-05" };
+    const [checked, uncheckedPlan, uncheckedManual] = [{ checked: true, origin: "manual" as const },
+      { checked: false, origin: "plan" as const }, { checked: false, origin: "manual" as const }];
+    const [now, start, at] = [new Date("2026-10-05T12:00:00.000Z"), new Date("2026-10-05T00:00:00.000Z"), "2026-10-02T15:00:00.000Z"];
+    expect([isUsedLine({ checked: true, origin: "plan" }), isUsedLine(uncheckedManual), isUsedLine(uncheckedPlan),
+      lineBoxEnd(p), lineBoxEnd({ startDate: "2026-10-01", endDate: "2026-10-25" }),
+      ...["2026-09-30", "2026-10-01", "2026-10-08", "2026-10-09"].map((d) => lineActiveOn(checked, p, d)),
+      ...["2026-10-01", "2026-10-09"].map((d) => lineActiveOn(uncheckedManual, p, d)),
+      ...["2026-09-30", "2026-10-01", "2026-10-05", "2026-10-08", "2026-10-09"].map((d) => lineActiveOn(uncheckedPlan, p, d)),
+      ...["2026-09-30", "2026-10-01", "2026-10-15", "2026-10-16"]
+        .map((d) => pantryActiveOn({ confirmedAt: "2026-10-01T09:00:00.000Z" }, d)),
+      ...[null, undefined, "not a date", "2026-10-05T11:59:59.999Z", "2026-10-05T12:00:00.001Z",
+        "2026-12-01T00:00:00.000Z"].map((u) => shoppingFocusActive(u, now)),
+      defaultFocusEnd(start, "2026-10-12"), defaultFocusEnd(start, null), maxFocusEnd(start),
+      isUsedLine(uncheckedPlan, true), lineActiveOn(uncheckedPlan, p, "2026-10-03", true),
+      lineActiveOn(uncheckedPlan, p, "2026-10-09", true), ...[0, "0", "0.0000", null, undefined, 0.5].map(pantryAmountCounts)])
+      .toEqual([true, true, false, "2026-10-08", "2026-10-22", false, true, true, false, true, false,
+        false, false, false, false, false, false, true, true, false, false, false, false, false, true, true,
+        "2026-10-12T23:59:59.999Z", new Date(start.getTime() + FOCUS_DEFAULT_DAYS * 86_400_000).toISOString(),
+        new Date(start.getTime() + FOCUS_MAX_DAYS * 86_400_000).toISOString(),
+        true, true, false, false, false, false, true, true, true]);
+    const used = new Set(["chicken breast", "rice"]);
+    expect([coverageOf([{ key: "chicken breast", kcal: 300 }, { key: "broccoli", kcal: 100 }], used),
+      coverageOf([{ key: "chicken breast", kcal: 250 }, { key: "rice", kcal: 250 }], used),
+      coverageOf([{ key: "broccoli", kcal: 100 }], used), coverageOf([], used),
+      coverageOf([{ key: "chicken breast", kcal: 0 }], used),
+      focusKeysFrom({ periods: [], lines: [], checkedWindowLineIds: new Set(), zone: "UTC",
+        pantry: [{ name: "Rice", confirmedAt: at, confirmedGrams: 0 },
+          { name: "Oats", confirmedAt: at, confirmedGrams: null }, { name: "Beans", confirmedAt: at }] }),
+      focusKeysFrom({ periods: [{ id: "p1", ...p }],
+        lines: [{ id: "l1", periodId: "p1", name: "Chicken  Breast", checked: false, origin: "plan" },
+          { id: "l2", periodId: "p1", name: "Rice", checked: false, origin: "plan" },
+          { id: "l3", periodId: "gone", name: "Tofu", checked: true, origin: "manual" }],
+        checkedWindowLineIds: new Set(["l1"]), pantry: [{ name: "Oats", confirmedAt: at }], zone: "UTC" })])
+      .toEqual([0.75, 1, 0, 0, 0,
+        [{ key: "beans", from: "2026-10-02", to: "2026-10-16" }, { key: "oats", from: "2026-10-02", to: "2026-10-16" }],
+        [{ key: "chicken breast", from: "2026-10-01", to: "2026-10-08" }, { key: "oats", from: "2026-10-02", to: "2026-10-16" }]]);
+    const [la, state, items] = [{ confirmedAt: "2026-10-02T03:00:00.000Z" },
+      { until: "2026-10-10T23:59:59.999Z", keys: [{ key: "rice", from: "2026-10-01", to: "2026-10-08" }] },
+      [{ key: "rice", kcal: 100 }]];
+    expect([pantryActiveOn(la, "2026-10-01", "America/Los_Angeles"), pantryActiveOn(la, "2026-10-01", "UTC"),
+      endOfLocalDay("2026-10-12", "America/Los_Angeles"), endOfLocalDay("2026-10-12", "Asia/Tokyo"),
+      defaultFocusEnd(start, "2026-10-12", "America/Los_Angeles"), focusRankingOn(null, "2026-10-05", now, "UTC"),
+      focusRankingOn({ until: null, keys: state.keys }, "2026-10-05", now, "UTC"),
+      focusRankingOn({ ...state, until: "2026-10-05T11:00:00.000Z" }, "2026-10-05", now, "UTC"),
+      focusRankingOn(state, "2026-10-11", now, "UTC"), focusRankingOn(state, "2026-10-08", now, "UTC")?.coverageOf(items),
+      focusRankingOn(state, "2026-10-09", now, "UTC")?.coverageOf(items)])
+      .toEqual([true, false, "2026-10-13T06:59:59.999Z", "2026-10-12T14:59:59.999Z", "2026-10-13T06:59:59.999Z",
+        undefined, undefined, undefined, undefined, 1, 0]);
+    expect(focusRankingOn(state, "2026-10-08", now, "UTC")?.id).not.toBe(focusRankingOn(state, "2026-10-09", now, "UTC")?.id);
   });
 });

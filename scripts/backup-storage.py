@@ -1,131 +1,95 @@
 #!/usr/bin/env python3
 """Back up private media bytes with a manifest; never print credentials or object names."""
-import argparse
-import datetime as dt
-import hashlib
-import json
-import os
+import argparse, datetime as dt, hashlib, json, os, re, shutil, subprocess, tempfile, urllib.parse, urllib.request, uuid
 from pathlib import Path
-import re
-import shutil
-import subprocess
-import tempfile
-import urllib.parse
-import urllib.request
-import uuid
 
-PRODUCTION_REF = 'fivatgdpuenszxxnijpc'
-FORMAT = 'smc-storage-v1'
-
+PRODUCTION_REF, FORMAT, MAX_BYTES = 'fivatgdpuenszxxnijpc', 'smc-storage-v1', 128 * 1024 * 1024
+RUN_NAME = re.compile(r'\d{4}-\d{2}-\d{2}T\d{6}Z-storage-[a-f0-9]{8}')
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
+    def redirect_request(self, req, fp, code, msg, headers, newurl): return None
 
+def http(method, url, headers, body=None, content_type='application/json', timeout=60, max_bytes=None):
+    data = body if isinstance(body, bytes) or body is None else json.dumps(body).encode()
+    req = urllib.request.Request(url, data=data, method=method, headers={**headers, 'Content-Type': content_type})
+    with urllib.request.build_opener(NoRedirect).open(req, timeout=timeout) as resp:
+        raw = resp.read() if max_bytes is None else resp.read(max_bytes + 1)
+    if max_bytes is not None and len(raw) > max_bytes:
+        raise ValueError('Storage response exceeds the backup size limit')
+    return raw
 
 def request(url, headers, body=None):
-    data = None if body is None else json.dumps(body).encode()
-    req = urllib.request.Request(url, data=data, headers={**headers, 'Content-Type': 'application/json'})
-    with urllib.request.build_opener(NoRedirect).open(req, timeout=60) as response:
-        data = response.read(128 * 1024 * 1024 + 1)
-    if len(data) > 128 * 1024 * 1024:
-        raise ValueError('Storage response exceeds the backup size limit')
-    return data
-
+    return http('POST' if body is not None else 'GET', url, headers, body, max_bytes=MAX_BYTES)
 
 def credentials():
     url = os.environ.get('SUPABASE_URL', f'https://{PRODUCTION_REF}.supabase.co').rstrip('/')
-    parsed = urllib.parse.urlsplit(url)
-    if not ((parsed.scheme == 'https' and parsed.hostname == f'{PRODUCTION_REF}.supabase.co') or
-            (parsed.scheme == 'http' and parsed.hostname in {'127.0.0.1', 'localhost'} and parsed.port == 54331)):
-        raise ValueError('Storage source must be the configured app project or isolated QA service')
-    if parsed.path or parsed.query or parsed.fragment or parsed.username:
-        raise ValueError('Storage source must be a bare origin')
-    key = os.environ.get('SUPABASE_SERVICE_ROLE_KEY')
-    if not key:
-        if parsed.hostname != f'{PRODUCTION_REF}.supabase.co':
-            raise ValueError('Local QA requires its own service key')
-        token = os.environ.get('SUPABASE_ACCESS_TOKEN')
-        if not token:
-            token = subprocess.run([str(Path.home() / 'bin/zsvault'), 'get', 'supabase_access_token'],
-                                   capture_output=True, text=True, check=True).stdout.strip()
+    p = urllib.parse.urlsplit(url)
+    prod = p.scheme == 'https' and p.hostname == f'{PRODUCTION_REF}.supabase.co'
+    qa = p.scheme == 'http' and p.hostname in {'127.0.0.1', 'localhost'} and p.port == 54331
+    if not (prod or qa): raise ValueError('Storage source must be the configured app project or isolated QA service')
+    if p.path or p.query or p.fragment or p.username: raise ValueError('Storage source must be a bare origin')
+    if not (key := os.environ.get('SUPABASE_SERVICE_ROLE_KEY')):
+        if not prod: raise ValueError('Local QA requires its own service key')
+        tok = os.environ.get('SUPABASE_ACCESS_TOKEN') or subprocess.run(
+            [str(Path.home() / 'bin/zsvault'), 'get', 'supabase_access_token'],
+            capture_output=True, text=True, check=True).stdout.strip()
         keys = json.loads(request(f'https://api.supabase.com/v1/projects/{PRODUCTION_REF}/api-keys',
-                                  {'Authorization': f'Bearer {token}'}))
-        key = next(item['api_key'] for item in keys if item['name'] == 'service_role')
-    return url + '/storage/v1', {'Authorization': f'Bearer {key}', 'apikey': key}
-
+                                  {'Authorization': f'Bearer {tok}'}))
+        key = next(i['api_key'] for i in keys if i['name'] == 'service_role')
+    return f'{url}/storage/v1', {'Authorization': f'Bearer {key}', 'apikey': key}
 
 def inventory(base, headers, bucket):
-    result = []
-    pending = ['']
+    result, pending = [], ['']
     while pending:
-        prefix = pending.pop()
-        offset = 0
+        prefix, offset = pending.pop(), 0
         while True:
-            rows = json.loads(request(f'{base}/object/list/{bucket}', headers,
-                                      {'prefix': prefix, 'limit': 1000, 'offset': offset,
-                                       'sortBy': {'column': 'name', 'order': 'asc'}}))
-            if not isinstance(rows, list):
-                raise ValueError('Invalid storage listing')
-            for row in rows:
-                name = f"{prefix}/{row['name']}".lstrip('/')
-                if not row.get('id'):
-                    pending.append(name)
+            body = {'prefix': prefix, 'limit': 1000, 'offset': offset, 'sortBy': {'column': 'name', 'order': 'asc'}}
+            rows = json.loads(request(f'{base}/object/list/{bucket}', headers, body))
+            if not isinstance(rows, list): raise ValueError('Invalid storage listing')
+            for r in rows:
+                name = f"{prefix}/{r['name']}".lstrip('/')
+                if not r.get('id'): pending.append(name)
                 else:
-                    result.append({'name': name, 'id': row['id'], 'updated_at': row.get('updated_at'),
-                                   'size': row.get('metadata', {}).get('size'),
-                                   'content_type': row.get('metadata', {}).get('mimetype')})
+                    m = r.get('metadata', {})
+                    result.append({'name': name, 'id': r['id'], 'updated_at': r.get('updated_at'),
+                                   'size': m.get('size'), 'content_type': m.get('mimetype')})
             if len(result) + len(pending) > 10000 or len(prefix.split('/')) > 32:
                 raise ValueError('Storage inventory exceeds the supported backup bound')
-            if len(rows) < 1000:
-                break
+            if len(rows) < 1000: break
             offset += 1000
-    return sorted(result, key=lambda item: item['name'])
-
+    return sorted(result, key=lambda i: i['name'])
 
 def verify(directory):
     directory = Path(directory)
     manifest = json.loads((directory / 'manifest.json').read_text())
-    if manifest.get('format') != FORMAT:
-        raise ValueError('Unsupported storage backup')
+    if manifest.get('format') != FORMAT: raise ValueError('Unsupported storage backup')
     total = 0
-    for entry in manifest['objects']:
-        digest = entry['sha256']
-        if not re.fullmatch('[a-f0-9]{64}', digest):
-            raise ValueError('Invalid content hash')
-        path = directory / 'objects' / digest
-        if path.is_symlink():
-            raise ValueError('Backup objects cannot be symlinks')
+    for e in manifest['objects']:
+        if not re.fullmatch('[a-f0-9]{64}', digest := e['sha256']): raise ValueError('Invalid content hash')
+        if (path := directory / 'objects' / digest).is_symlink(): raise ValueError('Backup objects cannot be symlinks')
         data = path.read_bytes()
-        if len(data) != entry['bytes'] or hashlib.sha256(data).hexdigest() != digest:
+        if len(data) != e['bytes'] or hashlib.sha256(data).hexdigest() != digest:
             raise ValueError('Storage backup checksum mismatch')
         total += len(data)
     return {'objects': len(manifest['objects']), 'bytes': total}
 
-
 def durable_write(path, data):
-    with path.open("wb") as stream:
-        stream.write(data)
-        stream.flush()
-        os.fsync(stream.fileno())
-
+    with path.open('wb') as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
 
 def sync_directory(path):
-    descriptor = os.open(path, os.O_RDONLY)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
-
+    fd = os.open(path, os.O_RDONLY)
+    try: os.fsync(fd)
+    finally: os.close(fd)
 
 def backup(destination):
     os.umask(0o077)
-    destination = Path(destination)
-    destination.mkdir(parents=True, exist_ok=True, mode=0o700)
-    base, headers = credentials()
-    bucket = 'media'
-    before = inventory(base, headers, bucket)
-    stage = Path(tempfile.mkdtemp(prefix='.storage-', dir=destination))
+    dest = Path(destination)
+    dest.mkdir(parents=True, exist_ok=True, mode=0o700)
+    base, headers, bucket = *credentials(), 'media'
+    before, stage = inventory(base, headers, bucket), Path(tempfile.mkdtemp(prefix='.storage-', dir=dest))
     try:
         (stage / 'objects').mkdir(mode=0o700)
         objects = []
@@ -138,42 +102,30 @@ def backup(destination):
             objects.append({**item, 'bucket': bucket, 'sha256': digest, 'bytes': len(data)})
         if before != inventory(base, headers, bucket):
             raise ValueError('Storage inventory changed during backup; retry for a stable copy')
-        durable_write(stage / 'manifest.json', (json.dumps({'format': FORMAT, 'source': base,
-            'taken_at': dt.datetime.now(dt.timezone.utc).isoformat(), 'objects': objects}, indent=2) + '\n').encode())
+        now = dt.datetime.now(dt.timezone.utc)
+        manifest = {'format': FORMAT, 'source': base, 'taken_at': now.isoformat(), 'objects': objects}
+        durable_write(stage / 'manifest.json', (json.dumps(manifest, indent=2) + '\n').encode())
         sync_directory(stage / 'objects')
         sync_directory(stage)
-        result = verify(stage)
-        name = dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H%M%SZ') + '-storage-' + uuid.uuid4().hex[:8]
-        final = destination / name
+        result, final = verify(stage), dest / f"{now:%Y-%m-%dT%H%M%SZ}-storage-{uuid.uuid4().hex[:8]}"
         stage.rename(final)
-        sync_directory(destination)
-        result['directory'] = str(final)
-        # Retain only this script's completed runs. Never touch older SQL or other directories.
-        runs = sorted((p for p in destination.iterdir() if p != final and p.is_dir() and not p.is_symlink()
-                       and re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{6}Z-storage-[a-f0-9]{8}', p.name)),
-                      key=lambda p: p.stat().st_mtime_ns, reverse=True)
+        sync_directory(dest)
+        runs = sorted((p for p in dest.iterdir() if p != final and p.is_dir() and not p.is_symlink()
+                       and RUN_NAME.fullmatch(p.name)), key=lambda p: p.stat().st_mtime_ns, reverse=True)
         for old in runs[13:]:
-            if json.loads((old / 'manifest.json').read_text()).get('format') == FORMAT:
-                shutil.rmtree(old)
-        return result
+            if json.loads((old / 'manifest.json').read_text()).get('format') == FORMAT: shutil.rmtree(old)
+        return {**result, 'directory': str(final)}
     finally:
-        if stage.exists():
-            shutil.rmtree(stage)
-
+        if stage.exists(): shutil.rmtree(stage)
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--verify', type=Path)
-    parser.add_argument('--dest', type=Path, default=Path.home() / 'Backups/supabase/meal-companion')
-    args = parser.parse_args()
-    try:
-        result = verify(args.verify) if args.verify else backup(args.dest)
-        print(json.dumps({'ok': True, **result}))
-    except Exception as error:
-        # API/libpq/subprocess exceptions can contain sensitive paths or headers.
-        print(json.dumps({'ok': False, 'error': type(error).__name__}))
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--verify', type=Path)
+    p.add_argument('--dest', type=Path, default=Path.home() / 'Backups/supabase/meal-companion')
+    args = p.parse_args()
+    try: print(json.dumps({'ok': True, **(verify(args.verify) if args.verify else backup(args.dest))}))
+    except Exception as err:
+        print(json.dumps({'ok': False, 'error': type(err).__name__}))
         raise SystemExit(1)
 
-
-if __name__ == '__main__':
-    main()
+if __name__ == '__main__': main()

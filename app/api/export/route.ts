@@ -1,62 +1,62 @@
-import { flattenMeals, type MealRow } from "@/lib/server/export-meals";
-/**
- * GET /api/export?kind=…&format=…
- *
- * Phase 0 shape for weight: one page per `page`, buffered.
- * Phase 2 shape for meals, progress, recipes, favorites and water: `from`/`to`/`cursor`/`limit`,
- * streamed through a ReadableStream so a 12,000-row log never lands in one array at the route
- * boundary. architecture §4.6, §5 (60/day and 10/hour per user).
- */
-
+/** GET /api/export?kind=…&format=… — buffered Phase 0 export for weight, streamed paging for all other kinds. */
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { csvDocument, toCsv } from "@/lib/export/csv";
 import { HttpError, requireUser } from "@/lib/server/auth";
-import { jsonError } from "@/lib/server/http";
-import { isCalendarDate } from "@/lib/server/validate";
+import { FAVORITE_COLUMNS, favoriteRowValues, MEAL_COLUMNS, mealRowValues, PROGRESS_COLUMNS, progressRowValues, RECIPE_COLUMNS,
+  recipeRowValues, streamFavorites, streamMeals, streamProgress, streamRecipes, streamWater, WATER_COLUMNS, waterRowValues,
+  type ExportOpts } from "@/lib/server/export";
+import { BODY_DATA_COLUMNS, BODY_PROFILE_COLUMNS, bodyDataRowValues, bodyProfileRowValues, streamBodyData,
+  streamBodyProfile } from "@/lib/server/export-body";
+import { flattenMeals, type MealRow } from "@/lib/server/export-meals";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { requestIp } from "@/lib/server/request-ip";
-import { FAVORITE_COLUMNS, favoriteRowValues, MEAL_COLUMNS, mealRowValues, PROGRESS_COLUMNS,
-  progressRowValues, RECIPE_COLUMNS, recipeRowValues, streamFavorites, streamMeals,
-  streamProgress, streamRecipes, streamWater, WATER_COLUMNS, waterRowValues,
-  type ExportOpts } from "@/lib/server/export";
-// T11b: export.ts is over the house line limit, so the two body kinds are imported directly.
-import { BODY_DATA_COLUMNS, BODY_PROFILE_COLUMNS, bodyDataRowValues, bodyProfileRowValues,
-  streamBodyData, streamBodyProfile } from "@/lib/server/export-body";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { isCalendarDate } from "@/lib/server/validate";
+import { runRoute } from "@/app/api/_api-route-a";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const PAGE_SIZE = 1000;
 const MAX_LIMIT = 5000;
-const STREAMED = new Set(["meals", "progress", "recipes", "favorites", "water", "body-profile",
-  "body-data"]);
-type StreamKind = "meals" | "progress" | "recipes" | "favorites" | "water" | "body-profile"
-  | "body-data";
+const CONTINUATIONS_PER_HOUR = 70;
+const NEXT_CURSOR_HEADER = "x-export-next-cursor";
+const NOTICE_LINES_HEADER = "x-export-notice-lines";
 
-// The buffered `page=` map keeps only the two kinds that are still Phase 0 shaped. `recipes`,
-// `favorites` and `water` move to the streamed path above (contracts §3: "same paging").
+type StreamPage<R> = { rows: R[]; notices: string[]; next_cursor: string | null };
+type Streamer<R = never> = {
+  columns: string[];
+  run: (client: SupabaseClient, userId: string, opts: ExportOpts) => Promise<StreamPage<R>>;
+  values: (row: R) => (string | number | null)[];
+};
+
+const makeStreamer = <R,>(columns: string[], run: Streamer<R>["run"], values: Streamer<R>["values"]): Streamer<unknown> =>
+  ({ columns, run, values } as unknown as Streamer<unknown>);
+
+const STREAMERS = {
+  meals: makeStreamer(MEAL_COLUMNS, streamMeals, mealRowValues),
+  progress: makeStreamer(PROGRESS_COLUMNS, streamProgress, progressRowValues),
+  recipes: makeStreamer(RECIPE_COLUMNS, streamRecipes, recipeRowValues),
+  favorites: makeStreamer(FAVORITE_COLUMNS, streamFavorites, favoriteRowValues),
+  water: makeStreamer(WATER_COLUMNS, streamWater, waterRowValues),
+  "body-profile": makeStreamer(BODY_PROFILE_COLUMNS, streamBodyProfile, bodyProfileRowValues),
+  "body-data": makeStreamer(BODY_DATA_COLUMNS, streamBodyData, bodyDataRowValues),
+} satisfies Record<string, Streamer<unknown>>;
+type StreamKind = keyof typeof STREAMERS;
+
 type Kind = "meals" | "weight";
-
-const SOURCES: Record<
-  Kind,
-  { from: string; select: string; order: string; columns: string[]; tombstoned?: boolean }
-> = {
+const SOURCES: Record<Kind, { from: string; select: string; order: string; columns: string[]; tombstoned?: boolean }> = {
   meals: {
-    from: "log_entries",
-    select: "id, local_date, tz, eaten_at, slot, method, note, deleted_at, " +
-      "log_items(seq, qty, unit, grams, food_ref_id, snapshot)",
-    order: "eaten_at", tombstoned: true,
+    from: "log_entries", order: "eaten_at", tombstoned: true,
+    select: "id, local_date, tz, eaten_at, slot, method, note, deleted_at, log_items(seq, qty, unit, grams, food_ref_id, snapshot)",
     columns: ["id", "local_date", "tz", "eaten_at", "slot", "method", "note", "seq", "qty",
       "unit", "grams", "food_ref_id", "energy_kcal", "protein_g", "carbohydrate_g", "fat_g"],
   },
   weight: {
-    // weigh_ins (architecture.md §2.1) has no tz column.
-    from: "weigh_ins", select: "id, local_date, start_time, value, unit", order: "start_time",
+    from: "weigh_ins", order: "start_time",
+    select: "id, local_date, start_time, value, unit",
     columns: ["id", "local_date", "start_time", "value", "unit"],
   },
 };
-
-type Row = Record<string, unknown>;
 
 function dateParam(url: URL, name: string): string | undefined {
   const raw = url.searchParams.get(name);
@@ -64,7 +64,6 @@ function dateParam(url: URL, name: string): string | undefined {
   if (!isCalendarDate(raw)) throw new HttpError(422, "bad_request", `malformed ${name}`);
   return raw;
 }
-
 function limitParam(url: URL): number {
   const raw = url.searchParams.get("limit");
   if (raw === null) return MAX_LIMIT;
@@ -74,111 +73,46 @@ function limitParam(url: URL): number {
   }
   return value;
 }
-
-// finding 45: a streamed CSV export otherwise looks byte-identical whether it carries the user's whole
-// history or silently stopped partway through it. `csvDocument` already appends a trailing `#`
-// comment line for the ODbL notice, so a truncated page reuses that same mechanism.
-// W012 (A086): the cursor used to live only in the JSON body, so a CSV page could say it was cut
-// short but never be continued. The notice now names the cursor, and two headers carry it for the
-// phone: `x-export-next-cursor` (absent on the last page) and `x-export-notice-lines`, the count of
-// trailing `#` lines, so a client joining pages strips exactly those and never a data line.
-const NEXT_CURSOR_HEADER = "x-export-next-cursor";
-const NOTICE_LINES_HEADER = "x-export-notice-lines";
-
-function truncationNotice(cursor: string): string {
-  return `Export truncated: more rows exist. Re-request with cursor=${cursor} to get the rest.`;
-}
-
-function csvResponse(kind: string, opts: ExportOpts, header: string[],
-  rows: readonly (string | number | null)[][], notices: string[],
-  nextCursor: string | null): Response {
-  const allNotices = nextCursor ? [...notices, truncationNotice(nextCursor)] : notices;
+function csvResponse(
+  kind: string, opts: ExportOpts, header: string[], rows: readonly (string | number | null)[][],
+  notices: string[], nextCursor: string | null,
+): Response {
+  const allNotices = nextCursor
+    ? [...notices, `Export truncated: more rows exist. Re-request with cursor=${nextCursor} to get the rest.`] : notices;
   const body = new ReadableStream<Uint8Array>({
-    start(controller) {
-      const encoder = new TextEncoder();
-      controller.enqueue(encoder.encode(csvDocument(header, rows, allNotices)));
-      controller.close();
-    },
+    start(controller) { controller.enqueue(new TextEncoder().encode(csvDocument(header, rows, allNotices))); controller.close(); },
   });
-  const from = opts.from ?? "all";
-  const to = opts.to ?? "all";
   const headers = new Headers({
-    "content-type": "text/csv; charset=utf-8",
-    "content-disposition": `attachment; filename="meal-companion-${kind}-${from}-${to}.csv"`,
-    [NOTICE_LINES_HEADER]: String(allNotices.length) });
+    "content-type": "text/csv; charset=utf-8", [NOTICE_LINES_HEADER]: String(allNotices.length),
+    "content-disposition": `attachment; filename="meal-companion-${kind}-${opts.from ?? "all"}-${opts.to ?? "all"}.csv"`,
+  });
   if (nextCursor) headers.set(NEXT_CURSOR_HEADER, nextCursor);
   return new Response(body, { headers });
 }
-
-async function streamed(kind: StreamKind, client: SupabaseClient, userId: string,
-  url: URL): Promise<Response> {
+function checkFormat(url: URL): "csv" | "json" {
   const format = url.searchParams.get("format") ?? "json";
-  if (format !== "csv" && format !== "json") {
-    throw new HttpError(400, "bad_request", "unknown format");
-  }
-  const opts: ExportOpts = { from: dateParam(url, "from"), to: dateParam(url, "to"),
-    limit: limitParam(url), cursor: url.searchParams.get("cursor") ?? undefined };
-
-  if (kind === "meals") {
-    const page = await streamMeals(client, userId, opts);
-    if (format === "json") return Response.json(page);
-    return csvResponse(kind, opts, MEAL_COLUMNS, page.rows.map(mealRowValues), page.notices,
-      page.next_cursor);
-  }
-  if (kind === "recipes") {
-    const page = await streamRecipes(client, userId, opts);
-    if (format === "json") return Response.json(page);
-    return csvResponse(kind, opts, RECIPE_COLUMNS, page.rows.map(recipeRowValues), page.notices,
-      page.next_cursor);
-  }
-  if (kind === "favorites") {
-    const page = await streamFavorites(client, userId, opts);
-    if (format === "json") return Response.json(page);
-    return csvResponse(kind, opts, FAVORITE_COLUMNS, page.rows.map(favoriteRowValues),
-      page.notices, page.next_cursor);
-  }
-  if (kind === "water") {
-    const page = await streamWater(client, userId, opts);
-    if (format === "json") return Response.json(page);
-    return csvResponse(kind, opts, WATER_COLUMNS, page.rows.map(waterRowValues), page.notices,
-      page.next_cursor);
-  }
-  if (kind === "body-profile") {
-    const page = await streamBodyProfile(client, userId, opts);
-    if (format === "json") return Response.json(page);
-    return csvResponse(kind, opts, BODY_PROFILE_COLUMNS, page.rows.map(bodyProfileRowValues),
-      page.notices, page.next_cursor);
-  }
-  if (kind === "body-data") {
-    const page = await streamBodyData(client, userId, opts);
-    if (format === "json") return Response.json(page);
-    return csvResponse(kind, opts, BODY_DATA_COLUMNS, page.rows.map(bodyDataRowValues),
-      page.notices, page.next_cursor);
-  }
-  const page = await streamProgress(client, userId, opts);
-  if (format === "json") return Response.json(page);
-  return csvResponse(kind, opts, PROGRESS_COLUMNS, page.rows.map(progressRowValues), page.notices,
-    page.next_cursor);
+  if (format !== "csv" && format !== "json") throw new HttpError(400, "bad_request", "unknown format");
+  return format;
 }
-
-// W012 review (Sol WARN): the phone downloads a long log as one first request plus up to seven
-// cursor continuations (`MAX_EXPORT_PAGES` in lib/export-client.ts). Counted against the 10/hour
-// export budget, one download spent 8 of the 10, so a second download or a retry got 429 partway
-// and saved nothing. A continuation of a streamed kind counts against its own buckets instead,
-// sized for ten full downloads an hour; the first request of each download keeps the old limits.
-const CONTINUATIONS_PER_HOUR = 70;
-
-function isContinuation(url: URL): boolean {
-  return STREAMED.has(url.searchParams.get("kind") ?? "") && Boolean(url.searchParams.get("cursor"));
+async function streamed(kind: StreamKind, client: SupabaseClient, userId: string, url: URL): Promise<Response> {
+  const format = checkFormat(url), streamer = STREAMERS[kind];
+  const opts: ExportOpts = {
+    from: dateParam(url, "from"), to: dateParam(url, "to"),
+    limit: limitParam(url), cursor: url.searchParams.get("cursor") ?? undefined,
+  };
+  const page = await streamer.run(client, userId, opts);
+  return format === "json" ? Response.json(page)
+    : csvResponse(kind, opts, streamer.columns, page.rows.map(streamer.values), page.notices, page.next_cursor);
 }
 
 export async function GET(req: Request): Promise<Response> {
-  try {
+  return runRoute(async () => {
     const url = new URL(req.url);
-    const continued = isContinuation(url);
+    const kind = url.searchParams.get("kind") ?? "";
+    const continued = kind in STREAMERS && Boolean(url.searchParams.get("cursor"));
     const ip = requestIp(req);
-    if (continued) await enforceRateLimit(`export:ip:cursor:${ip}`, CONTINUATIONS_PER_HOUR, 3600);
-    else await enforceRateLimit(`export:ip:${ip}`, 60, 3600);
+    await enforceRateLimit(continued ? `export:ip:cursor:${ip}` : `export:ip:${ip}`,
+      continued ? CONTINUATIONS_PER_HOUR : 60, 3600);
     const { userId, client } = await requireUser(req);
     if (continued) {
       await enforceRateLimit(`export:user:cursor:${userId}`, CONTINUATIONS_PER_HOUR, 3600);
@@ -186,36 +120,20 @@ export async function GET(req: Request): Promise<Response> {
       await enforceRateLimit(`export:user:day:${userId}`, 60, 86400);
       await enforceRateLimit(`export:user:hour:${userId}`, 10, 3600);
     }
+    if (kind in STREAMERS) return await streamed(kind as StreamKind, client, userId, url);
 
-    const kind = url.searchParams.get("kind") ?? "";
-    if (STREAMED.has(kind)) {
-      return await streamed(kind as StreamKind, client, userId, url);
-    }
-
-    const format = url.searchParams.get("format") ?? "json";
-    const page = Number(url.searchParams.get("page") ?? "0");
     if (!(kind in SOURCES)) throw new HttpError(400, "bad_request", "unknown kind");
-    if (format !== "csv" && format !== "json") {
-      throw new HttpError(400, "bad_request", "unknown format");
-    }
+    const format = checkFormat(url);
+    const page = Number(url.searchParams.get("page") ?? "0");
     if (!Number.isInteger(page) || page < 0) {
       throw new HttpError(400, "bad_request", "page must be a non-negative integer");
     }
-
     const source = SOURCES[kind as Kind];
     const from = page * PAGE_SIZE;
-    // finding 65: `source.order` alone (e.g. weigh_ins.start_time) is not unique, so two rows
-    // sharing a timestamp have no guaranteed stable order across two separate `.range()` calls.
-    // `id` is a unique tie-breaker on every source here.
-    let query = client
-      .from(source.from)
-      .select(source.select)
-      .order(source.order, { ascending: true })
-      .order("id", { ascending: true })
+    // `id` breaks timestamp ties so range pages stay stable.
+    let query = client.from(source.from).select(source.select)
+      .order(source.order, { ascending: true }).order("id", { ascending: true })
       .range(from, from + PAGE_SIZE);
-    // log_entries and recipes are tombstoned, never deleted (architecture.md
-    // §3.7). An export that carried the tombstones would hand the user's back rows the user
-    // deleted, so they are filtered out here.
     if (source.tombstoned) query = query.is("deleted_at", null);
     const { data, error } = await query;
     if (error) throw new HttpError(500, "internal", error.message);
@@ -223,18 +141,10 @@ export async function GET(req: Request): Promise<Response> {
     const raw = (data ?? []) as unknown as MealRow[];
     const hasMore = raw.length > PAGE_SIZE;
     const pageRows = hasMore ? raw.slice(0, PAGE_SIZE) : raw;
-    const rows = kind === "meals" ? flattenMeals(pageRows) : (pageRows as Row[]);
-
-    if (format === "json") {
-      return Response.json({ rows, next_page: hasMore ? page + 1 : null });
-    }
-    return new Response(toCsv(rows, source.columns), {
-      headers: {
-        "content-type": "text/csv; charset=utf-8",
-        "content-disposition": `attachment; filename="${kind}-page-${page}.csv"`,
-      },
-    });
-  } catch (e) {
-    return jsonError(e);
-  }
+    const rows = kind === "meals" ? flattenMeals(pageRows) : (pageRows as Record<string, unknown>[]);
+    if (format === "json") return Response.json({ rows, next_page: hasMore ? page + 1 : null });
+    return new Response(toCsv(rows, source.columns), { headers: {
+      "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${kind}-page-${page}.csv"`,
+    } });
+  });
 }

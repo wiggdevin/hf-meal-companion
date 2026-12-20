@@ -1,20 +1,8 @@
 import "server-only";
-
-/**
- * Confirmed taste chips (Phase 18 W5b-2): the two RPCs of migration 20261220090000 on the caller's
- * own session client. `taste_chips_confirm` and `taste_chips_undo` run in one transaction each, under
- * the user_settings lock every settings writer takes; the database decides what was added and what
- * an Undo removes, from its receipt only. Nothing here computes or trusts a key list from the phone
- * beyond the request it validates.
- *
- * Dark behind `TASTE_CHIPS_ENABLED` (the routes answer 404 while it is unset).
- */
+// Transactional taste-chip RPCs on the caller's session client (dark behind TASTE_CHIPS_ENABLED).
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { HttpError } from "@/lib/server/auth";
-import {
-  TASTE_CONFIRM_ERRORS as E, type TasteConfirmRequest, type TasteConfirmResult, type TasteKeys,
-  type TasteUndoResult,
-} from "@/lib/profile/taste-confirm";
+import { TASTE_CONFIRM_ERRORS as E, type TasteConfirmRequest, type TasteConfirmResult, type TasteKeys, type TasteUndoResult } from "@/lib/profile/taste-confirm";
+import { callTasteRpc, isSettingsRow, settingsRefusals, type TasteRpcConfig } from "@/lib/server/taste-shared";
 
 type Keys = { dislikes?: unknown; cuisines?: unknown } | null | undefined;
 type RpcAnswer = {
@@ -22,72 +10,36 @@ type RpcAnswer = {
   gone?: Keys; undone_at?: string | null; settings?: unknown;
 };
 
-const strings = (value: unknown): string[] =>
-  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
-const keysOf = (value: Keys): TasteKeys => ({ dislikes: strings(value?.dislikes), cuisines: strings(value?.cuisines) });
-const isRow = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value) && typeof (value as { rev?: unknown }).rev === "number";
+const strings = (v: unknown): string[] => Array.isArray(v) ? v.filter((i): i is string => typeof i === "string") : [];
+const keysOf = (v: Keys): TasteKeys => ({ dislikes: strings(v?.dislikes), cuisines: strings(v?.cuisines) });
+const BASE_CFG: Omit<TasteRpcConfig, "failedMsg"> = {
+  badRequest: E.badRequest, badRequestMsg: "Those chips cannot be saved.", failed: E.failed,
+  refusals: {
+    ...settingsRefusals(E),
+    action_conflict: [409, E.actionConflict, "That confirmation was already used for other chips."],
+    unknown_proposal: [404, E.unknownProposal, "That suggestion is no longer available."],
+    chip_not_proposed: [422, E.chipNotProposed, "That chip was not one the coach suggested."],
+    not_found: [404, E.unknownAction, "No such confirmation."],
+  },
+};
 
-/** A database refusal that names a malformed request (22023) is the caller's 400; the rest are ours. */
-function rpcError(error: { code?: string } | null, message: string): HttpError {
-  if (error?.code === "22023") return new HttpError(400, E.badRequest, "Those chips cannot be saved.");
-  return new HttpError(502, E.failed, message, { cause: error });
-}
-
-function refusal(status: string | undefined): HttpError | null {
-  switch (status) {
-    case "action_conflict":
-      return new HttpError(409, E.actionConflict, "That confirmation was already used for other chips.");
-    case "settings_not_synced":
-      return new HttpError(409, E.settingsNotSynced, "Your settings have not reached the server yet. Try again after it syncs.");
-    case "settings_unreadable":
-      return new HttpError(409, E.settingsUnreadable, "Your saved preferences could not be read, so nothing was changed.");
-    case "unknown_proposal":
-      return new HttpError(404, E.unknownProposal, "That suggestion is no longer available.");
-    case "chip_not_proposed":
-      return new HttpError(422, E.chipNotProposed, "That chip was not one the coach suggested.");
-    case "not_found":
-      return new HttpError(404, E.unknownAction, "No such confirmation.");
-    default:
-      return null;
-  }
-}
-
-export async function confirmTasteChips(client: SupabaseClient, userId: string,
-  body: TasteConfirmRequest): Promise<TasteConfirmResult> {
-  const { data, error } = await client.rpc("taste_chips_confirm", {
-    p_user_id: userId, p_action_id: body.actionId, p_source: body.source,
-    p_dislikes: body.dislikes, p_cuisines: body.cuisines, p_coach: body.coach ?? null,
-  });
-  if (error) throw rpcError(error, "Those chips did not save. Try again.");
-  const answer = data as RpcAnswer | null;
-  const refused = refusal(answer?.status);
-  if (refused) throw refused;
-  if ((answer?.status !== "applied" && answer?.status !== "existing") || !isRow(answer.settings)) {
-    throw new HttpError(502, E.failed, "Those chips did not save. Try again.", { cause: answer });
-  }
-  return {
-    status: answer.status, actionId: String(answer.action_id ?? body.actionId),
-    added: keysOf(answer.added), present: keysOf(answer.present), capped: keysOf(answer.capped),
-    undoneAt: typeof answer.undone_at === "string" ? answer.undone_at : null,
-    settings: answer.settings,
-  };
-}
-
-export async function undoTasteChips(client: SupabaseClient, userId: string,
-  actionId: string): Promise<TasteUndoResult> {
-  const { data, error } = await client.rpc("taste_chips_undo", { p_user_id: userId, p_action_id: actionId });
-  if (error) throw rpcError(error, "Undo did not save. Try again.");
-  const answer = data as RpcAnswer | null;
-  const refused = refusal(answer?.status);
-  if (refused) throw refused;
-  if ((answer?.status !== "undone" && answer?.status !== "already_undone")
-    || typeof answer.undone_at !== "string" || (answer.settings !== null && !isRow(answer.settings))) {
-    throw new HttpError(502, E.failed, "Undo did not save. Try again.", { cause: answer });
-  }
-  return {
-    status: answer.status, actionId: String(answer.action_id ?? actionId),
-    removed: keysOf(answer.removed), gone: keysOf(answer.gone), undoneAt: answer.undone_at,
-    settings: answer.settings === null ? null : answer.settings as Record<string, unknown>,
-  };
-}
+export const confirmTasteChips = (client: SupabaseClient, userId: string, body: TasteConfirmRequest): Promise<TasteConfirmResult> =>
+  callTasteRpc<RpcAnswer, TasteConfirmResult>(
+    client, "taste_chips_confirm",
+    { p_user_id: userId, p_action_id: body.actionId, p_source: body.source, p_dislikes: body.dislikes, p_cuisines: body.cuisines, p_coach: body.coach ?? null },
+    { ...BASE_CFG, failedMsg: "Those chips did not save. Try again." },
+    (a) => (a.status === "applied" || a.status === "existing") && isSettingsRow(a.settings) ? {
+      status: a.status, actionId: String(a.action_id ?? body.actionId), added: keysOf(a.added),
+      present: keysOf(a.present), capped: keysOf(a.capped), undoneAt: typeof a.undone_at === "string" ? a.undone_at : null, settings: a.settings,
+    } : null,
+  );
+export const undoTasteChips = (client: SupabaseClient, userId: string, actionId: string): Promise<TasteUndoResult> =>
+  callTasteRpc<RpcAnswer, TasteUndoResult>(
+    client, "taste_chips_undo", { p_user_id: userId, p_action_id: actionId },
+    { ...BASE_CFG, failedMsg: "Undo did not save. Try again." },
+    (a) => (a.status === "undone" || a.status === "already_undone") && typeof a.undone_at === "string"
+      && (a.settings === null || isSettingsRow(a.settings)) ? {
+      status: a.status, actionId: String(a.action_id ?? actionId), removed: keysOf(a.removed),
+      gone: keysOf(a.gone), undoneAt: a.undone_at, settings: a.settings === null ? null : a.settings as Record<string, unknown>,
+    } : null,
+  );

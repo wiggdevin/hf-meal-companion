@@ -1,0 +1,137 @@
+"use client";
+import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode,
+  type RefObject } from "react";
+import { Icon } from "@/components/jados/Kit";
+import { dismissSheet, pullSheet, tapFeedback } from "@/components/jados/phone-motion";
+import Button from "@/components/ui/Button";
+import { currentAccountOrNull, isCurrent, onAccountGone, type AccountHandle } from "@/lib/device/account";
+import { loadStore } from "@/lib/store";
+import { readTrainingPrefs, type DistanceUnit } from "@/lib/training/device-prefs";
+import { movementArtSrc } from "@/lib/training/movement-guide";
+import { WEEKDAY_LABELS, WEEKDAY_SHORT, type ProgramDoc } from "@/lib/training/program-builder";
+import { commitProgram, undoProgramCommit, type ProgramUndoReceipt } from "@/lib/training/program-client";
+import type { Equipment } from "@/lib/training/strength-program";
+
+export const H3_CLS = "m-0 text-body font-semibold text-charcoal outline-none";
+export const LIST_CLS = "m-0 flex list-none flex-col divide-y divide-hairline p-0";
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export const equipLabel = (eq: Equipment) => (eq === "dumbbells" ? "Dumbbells" : "Bodyweight");
+export const preferredDistance = (h: AccountHandle): DistanceUnit =>
+  readTrainingPrefs(h).distanceUnit ?? (loadStore().settings.weightUnit === "kg" ? "km" : "mi");
+export const AccountGate = ({ h, children }: { h: AccountHandle; children: ReactNode }) =>
+  useSyncExternalStore(onAccountGone, () => isCurrent(h), () => true) ? <Fragment key={`${h.userId}:${h.epoch}`}>{children}</Fragment> : null;
+export const StatusLine = ({ text, quiet = false }: { text: string; quiet?: boolean }) =>
+  <p role="status" className={quiet || !text ? "sr-only" : "m-0 text-caption text-muted"}>{text}</p>;
+export const AlertLine = ({ text }: { text: string }) => <p role="alert" className="m-0 text-caption text-alert">{text}</p>;
+export const Aside = ({ children }: { children: ReactNode }) => <p className="m-0 text-caption text-muted">{children}</p>;
+export const BtnRow = ({ children }: { children: ReactNode }) => <div className="flex flex-wrap gap-2">{children}</div>;
+export const Stack = ({ gap = 3, children }: { gap?: 1 | 2 | 3 | 4; children: ReactNode }) =>
+  <div className={`flex flex-col gap-${gap}`}>{children}</div>;
+export const Figure = ({ label, value }: { label: string; value: string }) =>
+  <div className="flex min-w-0 items-baseline justify-between gap-3 py-2">
+    <dt className="text-caption text-muted">{label}</dt><dd className="m-0 break-words text-right text-body text-charcoal">{value}</dd></div>;
+export const StatCell = ({ label, value, valueClass = "numeral m-0 text-body text-charcoal" }: {
+  label: string; value: ReactNode; valueClass?: string;
+}) => <div className="flex flex-col gap-0.5"><dt className="text-tiny text-muted">{label}</dt><dd className={valueClass}>{value}</dd></div>;
+export const RowText = ({ title, meta, basis = "basis-40" }: { title: string; meta: string; basis?: string }) =>
+  <div className={`flex min-w-0 flex-1 ${basis} flex-col gap-0.5`}>
+    <span className="break-words text-body font-semibold text-charcoal">{title}</span>
+    <span className="break-words text-caption text-muted">{meta}</span></div>;
+export const MovementArt = ({ exercise, size = "md", decorative = false, className = "" }: {
+  exercise: string; size?: "sm" | "md" | "lg" | "stage"; decorative?: boolean; className?: string;
+}) => <span className={`art-mask train-art-${size} ${className}`.trim()}
+  style={{ "--art": `url("${movementArtSrc(exercise)}")` } as CSSProperties}
+  role={decorative ? undefined : "img"} aria-label={decorative ? undefined : `${exercise} movement illustration`}
+  aria-hidden={decorative ? true : undefined} />;
+export const TimerRing = ({ progress, children }: { progress: number; children: ReactNode }) =>
+  <div className="timer-ring" style={{ "--p": progress } as CSSProperties}>
+    <svg viewBox="0 0 104 104" aria-hidden="true"><circle className="timer-ring-track" cx="52" cy="52" r={46} />
+      <circle className="timer-ring-progress" cx="52" cy="52" r={46} /></svg>
+    <div className="timer-ring-readout">{children}</div></div>;
+export const TraceSvg = ({ paths, width, height, label, className = "" }: {
+  paths: readonly string[]; width: number; height: number; label: string; className?: string;
+}) => <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label}
+  className={`block h-auto w-full text-charcoal ${className}`.trim()} fill="none">
+  {paths.map((d, i) => <path key={i} data-segment={i} d={d} fill="none" stroke="currentColor"
+    strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />)}</svg>;
+export const CuesList = ({ cues, className = "gap-1" }: { cues: readonly string[]; className?: string }) =>
+  <ol className={`m-0 flex list-decimal flex-col pl-5 text-caption text-charcoal ${className}`}>
+    {cues.map((c) => <li key={c}>{c}</li>)}</ol>;
+export const OptionPills = <T extends string | number>({ label, options, value, onChange }: {
+  label: string; options: readonly { value: T; label: string }[]; value: T; onChange: (v: T) => void;
+}) => <div className="train-pill-group" role="group" aria-label={label}>{options.map((o) => (
+  <button key={String(o.value)} type="button" className="train-day-chip min-h-11"
+    aria-pressed={value === o.value} onClick={() => onChange(o.value)}>{o.label}</button>))}</div>;
+export const WeekdayStrip = ({ label, activeWord, weekdays, onToggle }: {
+  label: string; activeWord: string; weekdays: readonly number[]; onToggle: (wd: number) => void;
+}) => <div className="train-week-strip" role="group" aria-label={label}>{WEEKDAY_LABELS.map((letter, i) => {
+  const active = weekdays.includes(i);
+  return <button key={i} type="button" className="train-weekday-pill min-h-11"
+    aria-label={`${WEEKDAY_SHORT[i]} ${active ? activeWord : "rest day"}`}
+    aria-pressed={active} onClick={() => onToggle(i)}>{letter}</button>;
+})}</div>;
+export function SheetDialog({ title, titleId, onClose, dataVariant, children }: {
+  title: string; titleId?: string; onClose?: () => void; dataVariant?: string; children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { const d = ref.current; if (d && !d.open) try { d.showModal(); } catch { /* jsdom */ } }, []);
+  return <dialog ref={ref} open className="pass-sheet" aria-modal="true" aria-labelledby={titleId}
+    onClose={onClose} onClick={(e) => { if (e.target === ref.current) dismissSheet(ref.current); }}>
+    <div className="sheet train-sheet" data-program-builder-variant={dataVariant}>
+      <div className="sheetTitle" data-pull-handle="" onPointerDown={pullSheet}><span id={titleId}>{title}</span>
+        <button type="button" aria-label="Close" className="min-h-11 min-w-11" onClick={onClose}><Icon name="x" /></button></div>
+      {children}</div></dialog>;
+}
+export const ProgramResult = ({ doc, body, primaryLabel, onPrimary, onUndo, doneAction }: {
+  doc: ProgramDoc; body: string; primaryLabel?: string; onPrimary?: () => void; onUndo: () => void; doneAction?: ReactNode;
+}) => <Stack>
+  <p role="status" className="train-success-overline m-0">{`✓ Weekly program · ${doc.schedule.count} days × ${doc.weeks} weeks`}</p>
+  <p className="m-0 text-body text-charcoal">{body}</p>
+  <BtnRow>{primaryLabel && onPrimary && <Button variant="primary" size="lg" onClick={onPrimary}>{primaryLabel}</Button>}
+    <Button variant="secondary" onClick={onUndo}>Undo change</Button>{doneAction}</BtnRow></Stack>;
+export function useProgramCommit(handleProp?: AccountHandle | null) {
+  const [committing, setCommitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<ProgramUndoReceipt | null>(null);
+  const [undoNotice, setUndoNotice] = useState<string | null>(null);
+  const commit = async (doc: ProgramDoc, onCommitted?: (saved: ProgramDoc) => void) => {
+    const owner = handleProp ?? currentAccountOrNull();
+    if (!owner) { setError("Sign in to add a program to your week."); return false; }
+    setCommitting(true); setError(null); setUndoNotice(null); tapFeedback("select");
+    const res = await commitProgram(owner, doc); setCommitting(false);
+    if (res.state === "committed") { setReceipt(res.receipt); onCommitted?.(res.doc); return true; }
+    setError(res.message); return false;
+  };
+  const undo = async (onUndone: () => void) => {
+    const owner = handleProp ?? currentAccountOrNull(); if (!owner || !receipt) return;
+    const res = await undoProgramCommit(owner, receipt); setUndoNotice(res.message); setReceipt(null); onUndone();
+  };
+  return { committing, error, undoNotice, commit, undo };
+}
+export function useFocusSwap(
+  active: boolean, enterRef: RefObject<HTMLElement | null>, returnTarget?: RefObject<HTMLElement | null> | (() => HTMLElement | null),
+) {
+  const was = useRef(false);
+  useEffect(() => {
+    if (active) enterRef.current?.focus();
+    else if (was.current) (typeof returnTarget === "function" ? returnTarget() : returnTarget?.current)?.focus();
+    was.current = active;
+  }, [active, enterRef, returnTarget]);
+}
+export function useStepFocus(step: string) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const moved = useRef(false);
+  useEffect(() => { if (moved.current) heading.current?.focus(); moved.current = false; }, [step]);
+  return { heading, markMoved: () => { moved.current = true; } };
+}
+export function useAbortSlot(h: AccountHandle) {
+  const mounted = useRef(true); const seq = useRef(0); const ctrl = useRef<AbortController | null>(null);
+  const cancel = useCallback(() => { seq.current += 1; ctrl.current?.abort(); ctrl.current = null; }, []);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; cancel(); }; }, [cancel]);
+  const begin = useCallback(() => {
+    ctrl.current?.abort(); const next = new AbortController(); ctrl.current = next; const id = ++seq.current;
+    return { signal: next.signal, alive: () => mounted.current && isCurrent(h) && id === seq.current,
+      done: () => { if (ctrl.current === next) ctrl.current = null; } };
+  }, [h]);
+  return { begin, cancel, isMounted: () => mounted.current };
+}

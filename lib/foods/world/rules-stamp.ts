@@ -1,14 +1,3 @@
-/**
- * JG-002: what the server judged a Dash answer's foods under, sent with the answer and checked by
- * the phone when the person taps (lib/coach/plan-food-recheck.ts). Both counters, because a rule
- * moves only `rulesVersion` and a corrected label moves only `evidenceVersion`; and the next
- * instant a dated rule opens, closes or expires, because that moves neither.
- *
- * `ruleBoundaryAt` is null when no dated rule is coming. A stamp whose boundary is missing or does
- * not parse is no stamp at all: the person is asked to ask again.
- *
- * Pure. No I/O.
- */
 import { parseRulesToken, type RulesToken } from "@/lib/foods/world/freshness";
 
 export type RulesStamp = RulesToken & Readonly<{ ruleBoundaryAt: string | null }>;

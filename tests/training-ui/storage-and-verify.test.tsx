@@ -1,0 +1,194 @@
+// @vitest-environment jsdom
+/** JADOS 05a: slow/failing IDB storage and verify-round regressions. Synthetic data only. */
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  addLater, at, button, chooseExercise, clock, confirm, db, DIST, elapsed, FAILED, figures, gone, held, inputVal,
+  isDisabled, lift, live, net, noText, onOther, openBehind, openTrain, patchMeta, record, reopen, restLeft, runForm,
+  SAVED, seedRun, sees, sets, setUp, signal, spoil, STALE, sync, tap, type, USER_ID, wait,
+} from "./_harness";
+
+type Written = { queue: { type: string }[] }[];
+const disk = vi.hoisted(() => ({
+  write: null as ((entries: { queue: { type: string }[] }[]) => Promise<void> | void) | null,
+  fail: null as "read" | "write" | null,
+}));
+vi.mock("@/lib/sync/idb", async (original) => {
+  const real = await original<typeof import("@/lib/sync/idb")>();
+  const broken = (what: "read" | "write", key: string) => {
+    if (key === "training_sessions" && disk.fail === what) throw new DOMException("no room", "QuotaExceededError");
+  };
+  const getMeta = (async (on: never, key: string) => { broken("read", key); return real.getMeta(on, key); }) as typeof real.getMeta;
+  const putMeta: typeof real.putMeta = async (on, key, value) => {
+    broken("write", key); if (key === "training_sessions") await disk.write?.(value as Written);
+    return real.putMeta(on, key, value);
+  };
+  return { ...real, getMeta, putMeta };
+});
+setUp({ quiet: true });
+beforeEach(() => { disk.write = null; disk.fail = null; });
+const has = (entries: Written, opType: string) => entries.some((e) => e.queue.some((q) => q.type === opType));
+const failing = (opType: string) => {
+  disk.write = (entries) => { if (has(entries, opType)) throw new DOMException("no room", "QuotaExceededError"); };
+};
+const settled = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
+function holding(opType: string) {
+  let open: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => { open = resolve; });
+  disk.write = async (entries) => { if (has(entries, opType)) await gate; };
+  return { release: async () => { disk.write = null; open(); await settled(); } };
+}
+const failTap = async (opType: string, btn: string, check: () => Promise<void> | void) => {
+  failing(opType); await tap(btn); await sees(FAILED); await check(); disk.write = null; await tap(btn);
+};
+const SECOND = 1 / 60;
+const HOUR = 60;
+
+describe("slow and failing storage", () => {
+  beforeEach(() => { net.signal = "offline"; });
+  it.each([
+    ["two taps at once are one set, however long the first write takes", false, "set_add", "Complete set 1",
+      async (b: HTMLElement) => { fireEvent.click(b); fireEvent.click(b); await settled(); clock(5 * SECOND); },
+      async () => { await button("Complete set 2"); expect(await sets()).toHaveLength(1); }],
+    ["two sets more than a second apart both count, each at the time of its own tap", false, "set_add", "Complete set 1",
+      async (b: HTMLElement) => { fireEvent.click(b); await settled(); clock(1.5 * SECOND); fireEvent.click(b); clock(8 * SECOND); },
+      async () => {
+        await button("Complete set 3"); const t = [at(0).toISOString(), at(1.5 * SECOND).toISOString()];
+        expect([(await sets()).map((s) => s.addedAt), (await sets()).map((s) => s.doneAt)]).toEqual([t, t]);
+      }],
+    ["two taps at once on a set added for later complete it once", true, "set_complete", "Complete Set 1 of Squat",
+      async (b: HTMLElement) => { fireEvent.click(b); fireEvent.click(b); clock(5 * SECOND); },
+      async () => {
+        await gone("Not done"); expect(screen.queryByRole("alert")).toBeNull();
+        expect((await live()).history.filter((e) => e.op.type === "set_complete")).toHaveLength(1);
+      }],
+  ])("%s", async (_, later, opType, label, actFn, check) => {
+    await lift(); if (later) await addLater("60", "5", false); else await figures("60", "5");
+    const btn = await button(label); const write = holding(opType);
+    await actFn(btn); await write.release(); await check();
+  });
+  it.each([
+    ["figures typed while the last set is being stored are kept, on the screen and after a restart",
+      async () => { await figures("60", "5"); }, async () => { type("Reps", "8"); },
+      async () => {
+        await button("Complete set 2"); expect([inputVal("Weight"), inputVal("Reps")]).toEqual(["60", "8"]);
+        await reopen(); await button("Complete set 2"); expect([inputVal("Weight"), inputVal("Reps")]).toEqual(["60", "8"]);
+      }],
+    ["the next exercise, opened while the last set is being stored, stays open",
+      async () => undefined, () => tap("Next exercise"),
+      async () => expect(screen.queryByRole("button", { name: "Use this exercise" })).not.toBeNull()],
+  ])("%s", async (_, prep, mid, check) => {
+    await lift(); await prep(); const write = holding("set_complete");
+    await tap("Complete set 1"); await settled(); await mid(); await write.release(); await check();
+  });
+  it.each([
+    ["leaves nothing of a completed set when write fails, and the next tap records it whole",
+      async () => { await lift(); await figures("60", "5"); }, "set_complete", "Complete set 1",
+      async () => expect([await sets(), inputVal("Reps")]).toEqual([[], "5"]),
+      async () => {
+        await button("Complete set 2"); expect(await sets()).toMatchObject([{ load: 60, reps: 5, done: true }]);
+        expect(await restLeft()).toBe("1:30");
+      }],
+    ["leaves nothing of a logged run when write fails, and what was typed stays",
+      async () => { await runForm(); type("Minutes", "30"); }, "finish", "Save run",
+      async () => expect([await held(), inputVal("Minutes")]).toEqual([[], "30"]),
+      async () => { await sees("Not sent yet"); expect((await held()).map((e) => e.session.status)).toEqual(["finished"]); }],
+    ["is not announced as a recorded set when write fails",
+      async () => { await lift(); await tap("Add it for later"); await button("Complete Set 1 of Squat"); },
+      "set_complete", "Complete Set 1 of Squat", () => noText(/^Set recorded/), () => sees(/^Set recorded/)],
+    ["Skip rest says that it did not work",
+      async () => { await lift(); await tap("Complete set 1"); await restLeft(); },
+      "rest_clear", "Skip rest", async () => expect(await restLeft()).toBe("1:30"), () => gone(FAILED)],
+    ["+30 s, add 30 seconds of rest says that it did not work",
+      async () => { await lift(); await tap("Complete set 1"); await restLeft(); },
+      "rest_start", "+30 s, add 30 seconds of rest", async () => expect(await restLeft()).toBe("1:30"), () => gone(FAILED)],
+  ])("%s", async (_, prep, opType, label, onFail, onOk) => {
+    await prep(); await failTap(opType, label, onFail); await onOk();
+  });
+  it("is not announced as a pause or a resume when write fails", async () => {
+    await lift(); await failTap("pause", "Pause", () => noText("Paused.")); await sees("Paused."); clock(1);
+    failing("resume"); await tap("Resume"); await sees(FAILED); noText("Resumed.");
+  });
+  it("the state of the disk is the test's own: the real storage still answers", async () => {
+    await lift(); await waitFor(async () => expect(await held()).toHaveLength(1));
+  });
+});
+
+describe("verify-round regressions", () => {
+  it.each([["Finish lift", "Finish this lift?"], ["Discard lift", "Discard this lift?"]])(
+    "%s: the sheet is in no card, which would keep it under the cards after it", async (name, title) => {
+      await lift(); await tap(name);
+      expect((await screen.findByRole("dialog", { name: title })).closest(".shell, .surface")).toBeNull();
+    });
+  it("a run left open for more than a day is not finished while its distance can't be read", async () => {
+    await seedRun(); clock(25 * HOUR); await openTrain(); await tap("km");
+    type("Time it ended", "14:00"); type(DIST, "six"); expect(await isDisabled("Finish at this time")).toBe(true);
+    type(DIST, "7"); await tap("Finish at this time");
+    await waitFor(() => expect(db.workouts(USER_ID)).toMatchObject([{ distance_m: 7000 }]));
+  });
+  it("a lift left open ends at the time given, also when another device had a pause in it", async () => {
+    await lift(); await sees(SAVED); const { id } = await live();
+    await signal("offline"); clock(2 * HOUR); await onOther(id, { type: "pause" }, 2 * HOUR);
+    clock(4 * HOUR); await onOther(id, { type: "resume" }, 4 * HOUR);
+    clock(25 * HOUR); await record(id, { type: "pause" }); await reopen();
+    const { startedAt, tz } = await live(); const end = new Date(Date.parse(startedAt) + HOUR * 60_000);
+    type("Time it ended", end.toLocaleTimeString("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit" }));
+    await tap("Finish at this time"); await waitFor(async () => expect((await live()).status).toBe("finished"));
+    await signal("online");
+    await waitFor(() => expect(db.workouts(USER_ID)).toMatchObject([{ start_time: startedAt, end_time: end.toISOString() }]));
+  });
+  it.each([
+    ["an open correction at the same rev does not put the old figures back",
+      async () => { await gone("Save set"); await tap("Correct Set 1 of Squat"); await button("Save set"); },
+      async () => {
+        fireEvent.change(screen.getAllByLabelText("Weight")[0], { target: { value: "70" } });
+        await tap("Save set"); await sees(STALE); expect((await live()).sets).toMatchObject([{ load: 60, reps: 9 }]);
+      }],
+    ["completing the row at the same rev never completes figures it did not show", async () => undefined, async () => {
+      await tap("Complete Set 1 of Squat"); await sees(STALE);
+      expect((await live()).sets).toMatchObject([{ reps: 9, done: false }]);
+    }],
+  ])("%s", async (_, then, check) => {
+    await lift(); await addLater("60", "5", false);
+    await waitFor(() => expect(db.sessions(USER_ID)[0].sets).toHaveLength(1));
+    await sees(SAVED); const { id, sets: [set] } = await live();
+    net.signal = "offline"; await tap("Correct Set 1 of Squat");
+    fireEvent.change(screen.getAllByLabelText("Reps")[0], { target: { value: "6" } });
+    await tap("Save set"); await sees("60 lb, 6 reps"); await then();
+    await act(async () => { await sync(); await live(); });
+    await onOther(id, { type: "set_update", setId: set.id, baseRev: 1, patch: { reps: 9 } });
+    net.signal = "online"; await sync(); await openBehind();
+    expect((await live()).sets).toMatchObject([{ reps: 9, rev: 2 }]); await check();
+  });
+  it.each([
+    ["once the clock has caught up, a start corrected elsewhere shows as less time again", async () => {
+      await wait(10); await wait(5); expect(elapsed()).toBe("10:00"); await wait(12);
+      await onOther((await live()).id, { type: "details", baseRev: 1, patch: { startedAt: at(4).toISOString() } }, 12);
+      await wait(12); await waitFor(() => expect(elapsed()).toBe("8:00"));
+    }],
+    ["a discard the account took, with no room here to clear the copy, is not called a missing connection", async () => {
+      spoil(); await openBehind(); await reopen(); await tap("Discard this session");
+      disk.fail = "write"; await confirm("Discard");
+      await sees(/It is discarded in your account, but this phone could not remove its copy/);
+    }],
+    ["a refused correction stored without its figures still shows", async () => {
+      await patchMeta(() => ({ conflicts: [{ code: "stale", op: { type: "details", opId: "1" } }] }));
+      await reopen(); await sees("Not saved to your account: a correction to the session's details");
+    }],
+  ])("%s", async (_, run) => { await lift(); await sees(SAVED); await run(); });
+  it("the number first shown, typed in the other unit, is a new distance", async () => {
+    await seedRun(); await openTrain(); await tap("km"); type(DIST, "7"); await tap("mi"); type(DIST, "6");
+    expect(inputVal(DIST)).toBe("6");
+  });
+  it("what waited is sent once the storage can be read again", async () => {
+    await signal("offline"); await lift(); disk.fail = "read"; net.signal = "online"; net.requests.length = 0;
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    await sees("This phone's storage can't be read"); disk.fail = null;
+    await tap("Try again"); await sees(SAVED); expect(db.sessions(USER_ID)).toHaveLength(1);
+  });
+  it("the keyboard goes to the fields of the next set, and to the name of the next exercise", async () => {
+    await openTrain(); await tap("Start lift"); await chooseExercise("Squat");
+    await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Next: set 1"));
+    await tap("Next exercise"); await waitFor(() => expect(document.activeElement?.id).toBe("exercise-name"));
+  });
+});

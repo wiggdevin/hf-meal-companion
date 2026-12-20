@@ -1,69 +1,39 @@
 // @vitest-environment jsdom
-/**
- * Grok verify, 2026-10-05: "Type it from the label" saves the food and logs a serving through the
- * durable commit. Two taps before the sheet closes must add (and log) it once.
- */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { __resetScrollLockForTests } from "@/lib/dom/scroll-lock";
 import { TEST_USER } from "@/tests/helpers/account";
+import { deferred, NOOP } from "./_ui_fixtures";
+import { btn, clickBtn, draw, typeIn } from "./_ui_helpers";
 
 const { default: AddFoodSheet } = await import("@/components/AddFoodSheet");
-
+const addLabel = "Add to my foods";
+const openAndFill = (onAdd = vi.fn()) => {
+  draw(<AddFoodSheet existing={{}} startCustom onAdd={onAdd} onClose={NOOP} />);
+  typeIn(screen.getByLabelText("Food name"), "Protein bar");
+  typeIn(screen.getByLabelText("Protein g"), "20");
+  return onAdd;
+};
 beforeEach(() => { unbindAccount(); bindAccount(TEST_USER); });
 afterEach(() => { cleanup(); __resetScrollLockForTests(); vi.restoreAllMocks(); });
 
-function fill() {
-  fireEvent.change(screen.getByLabelText("Food name"), { target: { value: "Protein bar" } });
-  fireEvent.change(screen.getByLabelText("Protein g"), { target: { value: "20" } });
-}
-
-it("adds a typed label food once however fast it is tapped", () => {
-  const onAdd = vi.fn();
-  render(<AddFoodSheet existing={{}} startCustom onAdd={onAdd} onClose={() => undefined} />);
-  fill();
-  const add = screen.getByRole("button", { name: "Add to my foods" });
-  fireEvent.click(add);
-  fireEvent.click(add);
-  expect(onAdd).toHaveBeenCalledTimes(1);
-});
-
-it("adds again once the form changes", () => {
-  const onAdd = vi.fn();
-  render(<AddFoodSheet existing={{}} startCustom onAdd={onAdd} onClose={() => undefined} />);
-  fill();
-  fireEvent.click(screen.getByRole("button", { name: "Add to my foods" }));
-  fireEvent.change(screen.getByLabelText("Food name"), { target: { value: "Protein bar, chocolate" } });
-  fireEvent.click(screen.getByRole("button", { name: "Add to my foods" }));
-  expect(onAdd).toHaveBeenCalledTimes(2);
-});
-
-it("keeps the typed draft open after a refused label log, says why, and lets it be sent again", async () => {
-  const onAdd = vi.fn()
-    .mockResolvedValueOnce("The server would not take that one. Try again.")
-    .mockResolvedValueOnce(undefined);
-  render(<AddFoodSheet existing={{}} startCustom onAdd={onAdd} onClose={() => undefined} />);
-  fill();
-  fireEvent.click(screen.getByRole("button", { name: "Add to my foods" }));
-  await screen.findByText("The server would not take that one. Try again.");
-  // The draft is still there, unchanged, and the same tap sends it again.
+it("adds a typed label food once per double tap, again on edit, retries on refusal, and blocks in flight", async () => {
+  let onAdd = openAndFill();
+  clickBtn(addLabel); clickBtn(addLabel); expect(onAdd).toHaveBeenCalledTimes(1);
+  typeIn(screen.getByLabelText("Food name"), "Protein bar, chocolate");
+  clickBtn(addLabel); expect(onAdd).toHaveBeenCalledTimes(2);
+  const msg = "The server would not take that one. Try again.";
+  onAdd = openAndFill(vi.fn().mockResolvedValueOnce(msg).mockResolvedValueOnce(undefined));
+  clickBtn(addLabel); await screen.findByText(msg);
   expect((screen.getByLabelText("Food name") as HTMLInputElement).value).toBe("Protein bar");
-  fireEvent.click(screen.getByRole("button", { name: "Add to my foods" }));
-  await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(2));
+  clickBtn(addLabel); await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(2));
   expect(onAdd.mock.calls[1][0]).toMatchObject({ name: "Protein bar" });
-  await waitFor(() => expect(screen.queryByText("The server would not take that one. Try again.")).toBeNull());
-});
-
-it("blocks a second tap while the label log is still in flight", async () => {
-  let answer: (refusal: string | void) => void = () => undefined;
-  const onAdd = vi.fn(() => new Promise<string | void>((resolve) => { answer = resolve; }));
-  render(<AddFoodSheet existing={{}} startCustom onAdd={onAdd} onClose={() => undefined} />);
-  fill();
-  const add = screen.getByRole("button", { name: "Add to my foods" });
-  fireEvent.click(add);
-  fireEvent.click(add);
-  await act(async () => { answer(undefined); });
-  fireEvent.click(add);
-  expect(onAdd).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(screen.queryByText(msg)).toBeNull());
+  const reply = deferred<string | void>();
+  onAdd = openAndFill(vi.fn(() => reply.promise));
+  const add = btn(addLabel);
+  fireEvent.click(add); fireEvent.click(add);
+  await act(async () => reply.resolve(undefined));
+  fireEvent.click(add); expect(onAdd).toHaveBeenCalledTimes(1);
 });

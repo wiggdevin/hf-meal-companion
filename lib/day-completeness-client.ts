@@ -1,12 +1,6 @@
 "use client";
-
 import { accountFetch, accountJson, currentAccountOrNull } from "@/lib/device/account";
 import type { DayCompletenessState } from "@/lib/day-completeness";
-
-/**
- * W142: ask whether the viewed day looks short of a meal. Every failure (offline, a slow answer,
- * a signed-out phone, an account change) is false: no nudge, and the mark goes ahead.
- */
 export async function fetchDayNudge(state: DayCompletenessState): Promise<boolean> {
   const account = currentAccountOrNull();
   if (!account) return false;

@@ -1,154 +1,79 @@
-/**
- * #21 structural fix: a log item records, when written, whether it is a serving of a partly
- * measured recipe — so completing the recipe later never rewrites history. The DB case replays the
- * migration inside a rolled-back transaction on the LOCAL stack only; nothing is applied.
- */
-// Refuses any non-local database before anything else runs.
+// #21 fix (20261210090400): log_items record nutrition_partial/recipe_rev at write time.
 import "../tenancy/local-only";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { HAS_BRANCH, HAS_DB, ensureUser, runSql } from "../helpers/supabase";
+import { HAS_BRANCH, HAS_DB, ensureUser } from "../helpers/supabase";
+import { ins, migPair, sqlCode, tx } from "./_mig-b-helpers";
 
 const NAME = "20261210090400_log_item_recipe_partial";
-const read = (p: string) => readFileSync(path.join(process.cwd(), p), "utf8");
-const UP = read(`supabase/migrations/${NAME}.sql`);
-const DOWN = read(`supabase/migrations/down/${NAME}.down.sql`);
-const sqlOnly = (text: string) => text.split("\n").filter((l) => !l.trimStart().startsWith("--")).join("\n");
-
+const [UP, DOWN] = migPair(`${NAME}.sql`);
 describe(`${NAME}.sql`, () => {
   it("carries a stashed flag only for the same food and the same snapshot", () => {
     expect(UP).toContain("(v_carry::jsonb->>'f') = new.food_ref_id::text");
     expect(UP).toContain("(v_carry::jsonb->>'s') = md5(coalesce(new.snapshot, '{}'::jsonb)::text)");
   });
-
   it("adds two nullable columns and never touches _sync_upsert", () => {
     expect(UP).toContain("add column if not exists nutrition_partial boolean");
     expect(UP).toContain("add column if not exists recipe_rev integer");
-    expect(sqlOnly(UP)).not.toMatch(/function\s+(public\.)?_sync_upsert/);
+    expect(sqlCode(UP)).not.toMatch(/function\s+(public\.)?_sync_upsert/);
   });
-
   it("revokes every helper from client roles", () => {
     for (const fn of ["_log_item_recipe_partial(uuid, uuid)", "_log_item_carry_key(uuid)",
       "_log_item_stash_partial()", "_log_item_judge_partial()"]) {
       expect(UP).toContain(`revoke all on function public.${fn} from public, anon, authenticated;`);
     }
   });
-
   it("down drops what up adds and grants nothing", () => {
-    for (const part of ["log_items_judge_partial", "log_items_stash_partial", "nutrition_partial",
-      "recipe_rev"]) expect(DOWN).toContain(part);
-    expect(sqlOnly(DOWN)).not.toMatch(/grant/i);
+    for (const p of ["log_items_judge_partial", "log_items_stash_partial", "nutrition_partial", "recipe_rev"]) expect(DOWN).toContain(p);
+    expect(sqlCode(DOWN)).not.toMatch(/grant/i);
   });
 });
-
-const UF = "7a5e0000-0000-4000-8000-000000000001";
-const REF = "7a5e0000-0000-4000-8000-000000000002";
-const ENTRY = "7a5e0000-0000-4000-8000-000000000003";
-const ITEM = "7a5e0000-0000-4000-8000-000000000004";
-const ITEM2 = "7a5e0000-0000-4000-8000-000000000005";
-const UF_PLAIN = "7a5e0000-0000-4000-8000-000000000006";
-const REF_PLAIN = "7a5e0000-0000-4000-8000-000000000007";
-const UF_EMPTY = "7a5e0000-0000-4000-8000-000000000008";
-const REF_EMPTY = "7a5e0000-0000-4000-8000-000000000009";
-const ENTRY2 = "7a5e0000-0000-4000-8000-00000000000a";
-const ITEM3 = "7a5e0000-0000-4000-8000-00000000000b";
-
-function op(owner: string, kind: "create" | "update", baseRev: number | null, note: string,
-  items: { id: string; seq: number }[]): string {
-  const payload = { note, media_ref: null, eaten_at: "2041-01-01T12:00:00Z", tz: "UTC",
-    local_date: "2041-01-01", slot: "snack", method: "search",
-    items: items.map((item) => ({ ...item, qty: 1, unit: "g", food_ref_id: REF, grams: 100,
-      snapshot: null, food_revision_id: null, portion_id: null, was_edited: false, confidence: null })) };
-  const body = { op_id: crypto.randomUUID(), entity: "log_entries", entity_id: ENTRY, kind,
-    base_rev: baseRev, client_ts: "2041-01-01T12:00:00Z", payload };
-  return `select 'op:' || (apply_sync_op('${owner}', '${JSON.stringify(body)}'::jsonb)->>'status');`;
-}
-function opFor(owner: string, entry: string, kind: "create" | "update", baseRev: number | null,
-  note: string, items: { id: string; seq: number; food_ref_id: string }[]): string {
-  const payload = { note, media_ref: null, eaten_at: "2041-01-02T12:00:00Z", tz: "UTC",
-    local_date: "2041-01-02", slot: "snack", method: "search",
-    items: items.map((item) => ({ ...item, qty: 1, unit: "g", grams: 100, snapshot: null,
-      food_revision_id: null, portion_id: null, was_edited: false, confidence: null })) };
-  const body = { op_id: crypto.randomUUID(), entity: "log_entries", entity_id: entry, kind,
-    base_rev: baseRev, client_ts: "2041-01-02T12:00:00Z", payload };
-  return `select 'op:' || (apply_sync_op('${owner}', '${JSON.stringify(body)}'::jsonb)->>'status');`;
-}
-const emptyFlag = (label: string, id: string) =>
-  `select '${label}:' || coalesce(nutrition_partial::text, 'null') || ':' || coalesce(recipe_rev::text, 'null')`
-  + ` || ':' || coalesce(snapshot::text, 'null') from public.log_items where id = '${id}';`;
-const flag = (label: string, id: string) =>
-  `select '${label}:' || coalesce(nutrition_partial::text, 'null') || ':' || coalesce(recipe_rev::text, 'null')`
-  + ` from public.log_items where id = '${id}';`;
-
+const [UF, REF, ENTRY, ITEM, ITEM2, UF_PLAIN, REF_PLAIN, UF_EMPTY, REF_EMPTY, ENTRY2, ITEM3] =
+  ["1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b"].map((h) => `7a5e0000-0000-4000-8000-00000000000${h}`);
+const op = (o: string, entry: string, kind: "create" | "update", rev: number | null, note: string,
+  items: { id: string; seq: number; food_ref_id?: string }[], day = "01") => {
+  const ts = `2041-01-${day}T12:00:00Z`;
+  const body = { op_id: crypto.randomUUID(), entity: "log_entries", entity_id: entry, kind, base_rev: rev, client_ts: ts,
+    payload: { note, media_ref: null, eaten_at: ts, tz: "UTC", local_date: `2041-01-${day}`, slot: "snack", method: "search",
+      items: items.map((i) => ({ ...i, food_ref_id: i.food_ref_id ?? REF, qty: 1, unit: "g", grams: 100,
+        snapshot: null, food_revision_id: null, portion_id: null, was_edited: false, confidence: null })) } };
+  return `select 'op:' || (apply_sync_op('${o}', '${JSON.stringify(body)}'::jsonb)->>'status');`;
+};
+const flag = (l: string, id: string, snap = false) => `select '${l}:' || coalesce(nutrition_partial::text, 'null') || ':' || ` +
+  `coalesce(recipe_rev::text, 'null')${snap ? " || ':' || coalesce(snapshot::text, 'null')" : ""} from public.log_items ` +
+  `where id = '${id}';`;
+const seedR = (uf: string, ref: string, o: string, name: string, p100: string, nut: string) => [
+  ins("public.user_foods", "id, user_id, name, kind, per_100g", `'${uf}', '${o}', '${name}', 'recipe', '${p100}'`),
+  ins("public.food_refs", "id, kind, user_food_id", `'${ref}', 'user', '${uf}'`),
+  ins("public.recipes", "id, user_id, name, servings, rev", `'${uf}', '${o}', '${name}', 1, 1`),
+  ins("public.recipe_revisions", "recipe_id, rev, nutrients_per_serving", `'${uf}', 1, '${nut}'`)];
+const bumpR = (uf: string, p100: string, nut: string) => [`update public.recipes set rev = 2 where id = '${uf}';`,
+  ins("public.recipe_revisions", "recipe_id, rev, nutrients_per_serving", `'${uf}', 2, '${nut}'`),
+  `update public.user_foods set per_100g = '${p100}' where id = '${uf}';`];
 describe.skipIf(!(HAS_DB && HAS_BRANCH))("the recorded partial flag on the local stack", () => {
   it("records partial at write, keeps it when the recipe is later completed, and ignores a client flip", async () => {
-    const owner = (await ensureUser("a")).id;
-    const out = runSql(["begin;", UP,
-      `insert into public.user_foods (id, user_id, name, kind, per_100g)
-         values ('${UF}', '${owner}', 'Half stew', 'recipe', '{"energy_kcal": 50}');`,
-      `insert into public.food_refs (id, kind, user_food_id) values ('${REF}', 'user', '${UF}');`,
-      `insert into public.recipes (id, user_id, name, servings, rev) values ('${UF}', '${owner}', 'Half stew', 1, 1);`,
-      `insert into public.recipe_revisions (recipe_id, rev, nutrients_per_serving)
-         values ('${UF}', 1, '{"energy_kcal": 50, "coverage": 0.5}');`,
-      op(owner, "create", null, "first", [{ id: ITEM, seq: 0 }]),
-      flag("created", ITEM),
-      // The recipe is completed: revision 2 at coverage 1, and the twin's numbers move.
-      `update public.recipes set rev = 2 where id = '${UF}';`,
-      `insert into public.recipe_revisions (recipe_id, rev, nutrients_per_serving)
-         values ('${UF}', 2, '{"energy_kcal": 100, "coverage": 1}');`,
-      `update public.user_foods set per_100g = '{"energy_kcal": 100}' where id = '${UF}';`,
-      // A note edit replaces the items wholesale; the untouched item keeps its frozen snapshot.
-      op(owner, "update", 1, "second", [{ id: ITEM, seq: 0 }, { id: ITEM2, seq: 1 }]),
-      flag("kept", ITEM), flag("new", ITEM2),
-      `update public.log_items set nutrition_partial = false, recipe_rev = 9 where id = '${ITEM}';`,
-      flag("flipped", ITEM),
-      // The item's snapshot is recomputed under the completed revision: new numbers, judged afresh.
-      `update public.log_items set snapshot = public.compute_item_snapshot(food_ref_id, grams)
-         where id = '${ITEM}';`,
-      flag("recomputed", ITEM),
-      // Same item id, same snapshot bytes, a DIFFERENT food: judged afresh, never inherited.
-      `insert into public.user_foods (id, user_id, name, kind, per_100g)
-         values ('${UF_PLAIN}', '${owner}', 'Plain rice', 'custom', '{"energy_kcal": 130}');`,
-      `insert into public.food_refs (id, kind, user_food_id) values ('${REF_PLAIN}', 'user', '${UF_PLAIN}');`,
-      `do $$ declare v_snap jsonb; begin
-         select snapshot into v_snap from public.log_items where id = '${ITEM}';
-         delete from public.log_items where id = '${ITEM}';
-         insert into public.log_items (id, entry_id, seq, qty, unit, food_ref_id, grams, snapshot)
-           values ('${ITEM}', '${ENTRY}', 0, 1, 'g', '${REF_PLAIN}', 100, v_snap);
-       end $$;`,
-      flag("swapped", ITEM),
-      // Review round 9: a recipe with NOTHING measured logs an empty snapshot, partial. After the
-      // recipe gains nutrition, a note-only edit must leave that serving exactly as logged.
-      `insert into public.user_foods (id, user_id, name, kind, per_100g)
-         values ('${UF_EMPTY}', '${owner}', 'Unmeasured stew', 'recipe', '{}');`,
-      `insert into public.food_refs (id, kind, user_food_id) values ('${REF_EMPTY}', 'user', '${UF_EMPTY}');`,
-      `insert into public.recipes (id, user_id, name, servings, rev) values ('${UF_EMPTY}', '${owner}', 'Unmeasured stew', 1, 1);`,
-      `insert into public.recipe_revisions (recipe_id, rev, nutrients_per_serving) values ('${UF_EMPTY}', 1, '{"coverage": 0}');`,
-      opFor(owner, ENTRY2, "create", null, "plain", [{ id: ITEM3, seq: 0, food_ref_id: REF_EMPTY }]),
-      emptyFlag("empty_logged", ITEM3),
-      `update public.recipes set rev = 2 where id = '${UF_EMPTY}';`,
-      `insert into public.recipe_revisions (recipe_id, rev, nutrients_per_serving) values ('${UF_EMPTY}', 2, '{"energy_kcal": 300, "coverage": 1}');`,
-      `update public.user_foods set per_100g = '{"energy_kcal": 300}' where id = '${UF_EMPTY}';`,
-      opFor(owner, ENTRY2, "update", 1, "note only", [{ id: ITEM3, seq: 0, food_ref_id: REF_EMPTY }]),
-      emptyFlag("empty_after_note", ITEM3),
-      `select 'client_exec:' || bool_or(has_function_privilege('authenticated', p.oid, 'execute')
-         or has_function_privilege('anon', p.oid, 'execute'))
-         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-        where n.nspname = 'public' and p.proname like '\\_log\\_item\\_%';`,
-      "rollback;"].join("\n"));
-    const lines = out.split("\n");
-    expect(lines.filter((line) => line.startsWith("op:"))).toEqual(
-      ["op:applied", "op:applied", "op:applied", "op:applied"]);
-    expect(lines).toContain("created:true:1");
-    expect(lines).toContain("kept:true:1");
-    expect(lines).toContain("new:false:2");
-    expect(lines).toContain("flipped:true:1");
-    expect(lines).toContain("recomputed:false:2");
-    expect(lines).toContain("swapped:null:null");
-    expect(lines).toContain("empty_logged:true:1:{}");
-    expect(lines).toContain("empty_after_note:true:1:{}");
-    // The RPC manifest (tests/tenancy/rpc-matrix.test.ts) stays clean: no client role executes them.
-    expect(lines).toContain("client_exec:false");
+    const o = (await ensureUser("a")).id;
+    const lines = tx(UP, ...seedR(UF, REF, o, "Half stew", '{"energy_kcal": 50}', '{"energy_kcal": 50, "coverage": 0.5}'),
+      op(o, ENTRY, "create", null, "first", [{ id: ITEM, seq: 0 }]), flag("created", ITEM),
+      ...bumpR(UF, '{"energy_kcal": 100}', '{"energy_kcal": 100, "coverage": 1}'),
+      op(o, ENTRY, "update", 1, "second", [{ id: ITEM, seq: 0 }, { id: ITEM2, seq: 1 }]), flag("kept", ITEM), flag("new", ITEM2),
+      `update public.log_items set nutrition_partial = false, recipe_rev = 9 where id = '${ITEM}';`, flag("flipped", ITEM),
+      `update public.log_items set snapshot = public.compute_item_snapshot(food_ref_id, grams) where id = '${ITEM}';`,
+      flag("recomputed", ITEM), ins("public.user_foods", "id, user_id, name, kind, per_100g",
+        `'${UF_PLAIN}', '${o}', 'Plain rice', 'custom', '{"energy_kcal": 130}'`),
+      ins("public.food_refs", "id, kind, user_food_id", `'${REF_PLAIN}', 'user', '${UF_PLAIN}'`),
+      `do $$ declare v_snap jsonb; begin select snapshot into v_snap from public.log_items where id = '${ITEM}'; ` +
+        `delete from public.log_items where id = '${ITEM}'; insert into public.log_items ` +
+        `(id, entry_id, seq, qty, unit, food_ref_id, grams, snapshot) values ('${ITEM}', '${ENTRY}', 0, 1, 'g', ` +
+        `'${REF_PLAIN}', 100, v_snap); end $$;`, flag("swapped", ITEM),
+      ...seedR(UF_EMPTY, REF_EMPTY, o, "Unmeasured stew", "{}", '{"coverage": 0}'),
+      op(o, ENTRY2, "create", null, "plain", [{ id: ITEM3, seq: 0, food_ref_id: REF_EMPTY }], "02"), flag("empty_logged", ITEM3, true),
+      ...bumpR(UF_EMPTY, '{"energy_kcal": 300}', '{"energy_kcal": 300, "coverage": 1}'),
+      op(o, ENTRY2, "update", 1, "note only", [{ id: ITEM3, seq: 0, food_ref_id: REF_EMPTY }], "02"),
+      flag("empty_after_note", ITEM3, true), `select 'client_exec:' || bool_or(has_function_privilege('authenticated', ` +
+        `p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute')) from pg_proc p join pg_namespace n on ` +
+        `n.oid = p.pronamespace where n.nspname = 'public' and p.proname like '\\_log\\_item\\_%';`).split("\n");
+    expect(lines.filter((l) => l.startsWith("op:"))).toEqual(["op:applied", "op:applied", "op:applied", "op:applied"]);
+    for (const r of ["created:true:1", "kept:true:1", "new:false:2", "flipped:true:1", "recomputed:false:2",
+      "swapped:null:null", "empty_logged:true:1:{}", "empty_after_note:true:1:{}", "client_exec:false"]) expect(lines).toContain(r);
   });
 });

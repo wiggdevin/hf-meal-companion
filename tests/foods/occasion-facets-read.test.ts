@@ -1,138 +1,72 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
+import type { Rec } from "./_priors_helpers";
 
 vi.mock("server-only", () => ({}));
-
 const { warmFoodCacheKey } = await import("@/lib/foods/facet-keys");
 const { catalogWarmFood } = await import("@/lib/foods/catalog-ingredients");
-const { OCCASION_RUBRIC_VERSION, RUBRIC_VERSION } = await import("@/lib/foods/facet-vocabulary");
+const { OCCASION_RUBRIC_VERSION: V2, RUBRIC_VERSION: V1 } = await import("@/lib/foods/facet-vocabulary");
 const { occasionFacetEvidence } = await import("@/lib/server/occasion-facets");
 const { withFacetPrior } = await import("@/lib/meals/facet-affinity");
 const { affinity } = await import("@/lib/meals/affinity");
-
-type Row = Record<string, unknown>;
-
-/** A fake PostgREST client: `.in()` and `.eq()` filter rows; `.or()` and `.select()` pass through. */
-function fakeDb(tables: Record<string, Row[]>) {
+function fakeDb(tables: Record<string, Rec[]>) {
   const reads: string[] = [];
-  const from = (table: string) => {
-    reads.push(table);
-    let rows = [...(tables[table] ?? [])];
-    const chain: Record<string, unknown> = {
-      select: () => chain,
-      or: () => chain,
-      order: () => chain,
-      range: () => chain,
-      eq: (column: string, value: unknown) => { rows = rows.filter((row) => row[column] === value); return chain; },
-      is: (column: string, value: unknown) => { rows = rows.filter((row) => (row[column] ?? null) === value); return chain; },
-      in: (column: string, values: unknown[]) => { rows = rows.filter((row) => values.includes(row[column])); return chain; },
-      then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(resolve),
-    };
-    return chain;
+  const from = (t: string) => {
+    reads.push(t); let rows = [...(tables[t] ?? [])];
+    const ch: Rec = { select: () => ch, or: () => ch, order: () => ch, range: () => ch,
+      eq: (c: string, v: unknown) => { rows = rows.filter((r) => r[c] === v); return ch; },
+      is: (c: string, v: unknown) => { rows = rows.filter((r) => (r[c] ?? null) === v); return ch; },
+      in: (c: string, vs: unknown[]) => { rows = rows.filter((r) => vs.includes(r[c])); return ch; },
+      then: (res: (v: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(res) };
+    return ch;
   };
   return { client: { from } as unknown as SupabaseClient, reads };
 }
-
-const OPEN = { open: true as const, rubricVersion: OCCASION_RUBRIC_VERSION, calibrationId: "cal-1",
+const OPEN = { open: true as const, rubricVersion: V2, calibrationId: "cal-1",
   thresholds: { breakfast: 0.6, lunch: 0.5, dinner: 0.5, snack: 0.7 } };
-
-const USER_FOOD = { id: "food-1", kind: "user_food" as const, userFoodId: "food-1" };
-const USER_FOOD_ROW = { id: "food-1", user_id: "user-a", rev: 3, name: "Moi moi", brand: null,
+const UF = { id: "food-1", kind: "user_food" as const, userFoodId: "food-1" };
+const UR = { id: "food-1", user_id: "user-a", rev: 3, name: "Moi moi", brand: null,
   ingredients_text: "black-eyed peas, pepper, onion", deleted_at: null };
-const CATALOG_FOOD = { id: "catalog:77", kind: "catalog" as const, catalogFoodId: 77 };
-const REVISION = { id: 9001, description: "Congee, plain", brand: null, category: "Cereal Grains",
+const CF = { id: "catalog:77", kind: "catalog" as const, catalogFoodId: 77 };
+const REV = { id: 9001, description: "Congee, plain", brand: null, category: "Cereal Grains",
   prep_state: "cooked", catalog_ingredients: [], catalog_portions: [] };
-
-function facetRows(key: { foodKey: string; inputHash: string }, version: number, p: Record<string, number>): Row[] {
-  return Object.entries(p).map(([facet, value]) => ({ food_key: key.foodKey, input_hash: key.inputHash, facet,
-    rubric_version: version, p: value, judged_at: "2026-10-05T00:00:00.000Z" }));
-}
-
-const userKey = warmFoodCacheKey({ identity: { kind: "user_food", id: "food-1", rev: 3 }, name: USER_FOOD_ROW.name,
-  brand: null, ingredientsText: USER_FOOD_ROW.ingredients_text });
-const catalogKey = warmFoodCacheKey(catalogWarmFood(REVISION));
-
-describe("occasionFacetEvidence: the snapshot's facets source", () => {
-  it("abstains without touching the database while the calibration gate is shut", async () => {
-    const db = fakeDb({});
-    const result = await occasionFacetEvidence(db.client, "user-a", [USER_FOOD, CATALOG_FOOD],
-      { gate: { open: false, reason: "no stored calibration report" } });
-    expect(result).toEqual({ status: "abstain", reason: "no stored calibration report", hashPart: "abstain",
-      scores: {}, errors: 0 });
-    expect(db.reads).toEqual([]);
+const fRows = (k: { foodKey: string; inputHash: string }, v: number, p: Record<string, number>): Rec[] =>
+  Object.entries(p).map(([f, val]) => ({ food_key: k.foodKey, input_hash: k.inputHash, facet: f, rubric_version: v, p: val,
+    judged_at: "2026-10-05T00:00:00.000Z" }));
+const uKey = warmFoodCacheKey({ identity: { kind: "user_food", id: "food-1", rev: 3 },
+  name: UR.name, brand: null, ingredientsText: UR.ingredients_text }), cKey = warmFoodCacheKey(catalogWarmFood(REV));
+describe("occasionFacetEvidence", () => {
+  it("abstains without DB reads while shut/unset, and maps v2 rows above threshold", async () => {
+    const empty = fakeDb({}), off = { open: false as const, reason: "no stored calibration report" };
+    expect(await occasionFacetEvidence(empty.client, "user-a", [UF, CF], { gate: off }))
+      .toEqual({ status: "abstain", reason: off.reason, hashPart: "abstain", scores: {}, errors: 0 });
+    expect([(await occasionFacetEvidence(empty.client, "user-a", [UF])).status, empty.reads]).toEqual(["abstain", []]);
+    const db = fakeDb({ catalog_food_revisions: [REV], user_foods: [UR], food_facets: [
+      ...fRows(uKey, V2, { breakfast_fit: 0.8, lunch_fit: 0.9, dinner_fit: 0.3, snack_fit: 0.2 }),
+      ...fRows(cKey, V2, { breakfast_fit: 0.95, lunch_fit: 0.1, dinner_fit: 0.1, snack_fit: 0.1 })] });
+    const res = await occasionFacetEvidence(db.client, "user-a", [UF, CF],
+      { gate: OPEN, activeRevisionsByFood: async () => new Map([[77, [9001]]]) });
+    expect(res).toMatchObject({ status: "open", hashPart: "facets:cal-1", errors: 0 });
+    const { scores: sc } = res;
+    expect([Object.keys(sc["food-1"]).sort(), Object.keys(sc["catalog:77"])]).toEqual([["breakfast", "lunch"], ["breakfast"]]);
+    expect(sc["food-1"].breakfast).toBeGreaterThan(0.5);
   });
-
-  it("abstains by default (no stored calibration)", async () => {
-    const db = fakeDb({});
-    const result = await occasionFacetEvidence(db.client, "user-a", [USER_FOOD]);
-    expect(result.status).toBe("abstain");
-    expect(db.reads).toEqual([]);
-  });
-
-  it("maps v2 rows above the threshold to scores and abstains below it", async () => {
-    const db = fakeDb({
-      food_facets: [
-        ...facetRows(userKey, OCCASION_RUBRIC_VERSION, { breakfast_fit: 0.8, lunch_fit: 0.9, dinner_fit: 0.3, snack_fit: 0.2 }),
-        ...facetRows(catalogKey, OCCASION_RUBRIC_VERSION, { breakfast_fit: 0.95, lunch_fit: 0.1, dinner_fit: 0.1, snack_fit: 0.1 }),
-      ],
-      catalog_food_revisions: [REVISION],
-      user_foods: [USER_FOOD_ROW],
-    });
-    const result = await occasionFacetEvidence(db.client, "user-a", [USER_FOOD, CATALOG_FOOD], {
-      gate: OPEN, activeRevisionsByFood: async () => new Map([[77, [9001]]]),
-    });
-    expect(result.status).toBe("open");
-    expect(result.hashPart).toBe("facets:cal-1");
-    expect(result.errors).toBe(0);
-    expect(Object.keys(result.scores["food-1"]).sort()).toEqual(["breakfast", "lunch"]);
-    expect(result.scores["food-1"].breakfast).toBeGreaterThan(0.5);
-    expect(Object.keys(result.scores["catalog:77"])).toEqual(["breakfast"]);
-  });
-
-  it("never reads a v1 occasion row as a v2 judgment (re-warmed, not reinterpreted)", async () => {
-    const db = fakeDb({
-      user_foods: [USER_FOOD_ROW],
-      food_facets: facetRows(userKey, RUBRIC_VERSION, { breakfast_fit: 0.99, lunch_fit: 0.99, dinner_fit: 0.99, snack_fit: 0.99 }),
-    });
-    const result = await occasionFacetEvidence(db.client, "user-a", [USER_FOOD], { gate: OPEN });
-    expect(result.scores).toEqual({});
-  });
-
-  it("ignores rows for another input (an edited food has a new key) and abstains for unresolved foods", async () => {
-    const stale = { ...userKey, inputHash: `\\x${"0".repeat(64)}` };
-    const db = fakeDb({ user_foods: [USER_FOOD_ROW],
-      food_facets: facetRows(stale, OCCASION_RUBRIC_VERSION, { breakfast_fit: 0.99 }) });
-    const result = await occasionFacetEvidence(db.client, "user-a", [USER_FOOD, CATALOG_FOOD], {
-      gate: OPEN, activeRevisionsByFood: async () => new Map(),
-    });
-    expect(result.scores).toEqual({});
-  });
-
-  it("feeds the ladder below curated: a facet lifts only a food curated does not know", async () => {
-    const db = fakeDb({ user_foods: [USER_FOOD_ROW],
-      food_facets: facetRows(userKey, OCCASION_RUBRIC_VERSION, { breakfast_fit: 0.8 }) });
-    const { scores } = await occasionFacetEvidence(db.client, "user-a", [USER_FOOD], { gate: OPEN });
-    const moiMoi = { id: "food-1", name: "Moi moi", role: "protein" as const, unit: "g" as const,
+  it("ignores v1/stale/unowned/deleted rows, feeds ladder below curated, and counts catalog errors", async () => {
+    for (const [uid, r, facets] of [
+      ["user-a", UR, fRows(uKey, V1, { breakfast_fit: 0.99, lunch_fit: 0.99, dinner_fit: 0.99, snack_fit: 0.99 })],
+      ["user-a", UR, fRows({ ...uKey, inputHash: `\\x${"0".repeat(64)}` }, V2, { breakfast_fit: 0.99 })],
+      ["user-b", UR, fRows(uKey, V2, { breakfast_fit: 0.9 })],
+      ["user-a", { ...UR, deleted_at: "2026-10-01" }, fRows(uKey, V2, { breakfast_fit: 0.9 })],
+    ] as const) expect((await occasionFacetEvidence(fakeDb({ user_foods: [r], food_facets: facets }).client, uid, [UF, CF],
+      { gate: OPEN, activeRevisionsByFood: async () => new Map() })).scores).toEqual({});
+    const { scores } = await occasionFacetEvidence(fakeDb({ user_foods: [UR],
+      food_facets: fRows(uKey, V2, { breakfast_fit: 0.8 }) }).client, "user-a", [UF], { gate: OPEN });
+    const moi = { id: "food-1", name: "Moi moi", role: "protein" as const, unit: "g" as const,
       perUnit: { protein: 0.07, carbs: 0.1, fat: 0.03 }, status: "eats" as const, updatedAt: "" };
-    const lifted = withFacetPrior(affinity(moiMoi, "breakfast"), scores["food-1"]?.breakfast, "breakfast");
-    expect(lifted.source).toBe("facets");
-    const tuna = { ...moiMoi, id: "tuna", name: "Tuna, canned in water" };
-    expect(withFacetPrior(affinity(tuna, "breakfast"), 0.85, "breakfast").source).toBe("curated");
-  });
-
-  it("gives no evidence for a user food the account does not own, or one that is deleted", async () => {
-    const rows = facetRows(userKey, OCCASION_RUBRIC_VERSION, { breakfast_fit: 0.9 });
-    const other = fakeDb({ user_foods: [USER_FOOD_ROW], food_facets: rows });
-    expect((await occasionFacetEvidence(other.client, "user-b", [USER_FOOD], { gate: OPEN })).scores).toEqual({});
-    const deleted = fakeDb({ user_foods: [{ ...USER_FOOD_ROW, deleted_at: "2026-10-01" }], food_facets: rows });
-    expect((await occasionFacetEvidence(deleted.client, "user-a", [USER_FOOD], { gate: OPEN })).scores).toEqual({});
-  });
-
-  it("counts a failed catalog read as an error and abstains for those foods", async () => {
-    const db = fakeDb({});
-    const result = await occasionFacetEvidence(db.client, "user-a", [CATALOG_FOOD], {
-      gate: OPEN, activeRevisionsByFood: async () => { throw new Error("db down"); },
-    });
-    expect(result).toMatchObject({ status: "open", scores: {}, errors: 1 });
+    expect(withFacetPrior(affinity(moi, "breakfast"), scores["food-1"]?.breakfast, "breakfast").source).toBe("facets");
+    expect(withFacetPrior(affinity({ ...moi, id: "tuna", name: "Tuna, canned in water" }, "breakfast"), 0.85, "breakfast").source)
+      .toBe("curated");
+    expect(await occasionFacetEvidence(fakeDb({}).client, "user-a", [CF], { gate: OPEN,
+      activeRevisionsByFood: async () => { throw new Error("db down"); } })).toMatchObject({ status: "open", scores: {}, errors: 1 });
   });
 });

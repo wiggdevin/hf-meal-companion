@@ -1,307 +1,308 @@
 // @vitest-environment jsdom
-/**
- * D1 §1: the gate is a four-state machine and `unknown` never renders children.
- *
- * The baseline walkthrough caught Today on screen 304 ms after sign-in, before the onboarding
- * read had answered (lanes/W1/baseline.md step 1), because `applySession` set "in" from the
- * session alone. So the render case here is not "does it redirect" — it is "does any Today DOM
- * exist at any point before the disposition is known", which is what the fixture child asserts.
- */
+// D1 §1 four-state gate machine + Phase 9 §0.1 device bind/adopt/reload boundary.
 import "fake-indexeddb/auto";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const navigation = vi.hoisted(() => ({ pathname: "/", replace: vi.fn() }));
-const supabase = vi.hoisted(() => ({ client: null as unknown }));
-
-vi.mock("next/navigation", () => ({
-  usePathname: () => navigation.pathname,
-  useRouter: () => ({ replace: navigation.replace }),
-}));
-vi.mock("@/lib/supabase/client", () => ({ browserClient: () => supabase.client }));
-vi.mock("@/lib/sync/settings", () => ({ captureTimeZone: vi.fn(async () => true) }));
-vi.mock("@/components/ActivityMismatchPrompt", () => ({
-  ActivityPromptProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-}));
-/** Phase 9 §0.1 seams: adoption and the sign-out notice's count are driven per test. */
-const device = vi.hoisted(() => ({
+const nav = vi.hoisted(() => { const replace = vi.fn(); return { pathname: "/", replace, router: { replace } }; });
+const supa = vi.hoisted(() => ({ client: null as unknown }));
+const dev = vi.hoisted(() => ({
   adopt: vi.fn(async (_h: unknown) => ({ copied: 0, heldOps: 0 })),
-  pending: vi.fn(async (_id: string): Promise<unknown> => ({ ops: 0 })),
-  reload: vi.fn(),
+  pending: vi.fn(async (_id: string): Promise<unknown> => ({ ops: 0 })), reload: vi.fn(),
 }));
-vi.mock("@/lib/device/legacy-adoption", () => ({ adoptLegacyDevice: (h: unknown) => device.adopt(h) }));
-vi.mock("@/lib/device/forget", () => ({
-  touchAccount: vi.fn(),
-  pendingWork: (id: string) => device.pending(id),
-  pendingTotal: (w: unknown) => (w === "unknown" ? null
-    : Object.values(w as Record<string, number>).reduce((a, b) => a + b, 0)),
-}));
-
-import AuthGate, {
-  DISPOSITION_CACHE_PREFIX,
-  clearCachedDisposition,
-  dispositionCacheKey,
-  gateRedirect,
-  gateView,
-  readCachedDisposition,
-  resolveGate,
-  writeCachedDisposition,
-} from "@/components/AuthGate";
-import { captureTimeZone } from "@/lib/sync/settings";
-import { grantAllLocks, newPage } from "@/tests/helpers/new-page";
-import { __setBootDeps } from "@/lib/device/boot";
-import { __setDepartureDeps } from "@/lib/device/departure";
-
-const AFTER_CUTOVER = "2026-09-21T12:00:00.000Z";
-const BEFORE_CUTOVER = "2026-09-19T10:00:00.000Z";
-
-type Row = { first_opened_at?: unknown; onboarded_at?: unknown } | null;
-
-type Session = { user: { id: string } } | null;
 const auth = vi.hoisted(() => ({
   listener: null as ((event: string, session: unknown) => void) | null,
   signOut: vi.fn(async () => ({ error: null })),
 }));
 
-function client(session: Session, row: Row | "fail") {
+vi.mock("next/navigation", () => ({ usePathname: () => nav.pathname, useRouter: () => nav.router }));
+vi.mock("@/lib/supabase/client", () => ({ browserClient: () => supa.client }));
+vi.mock("@/lib/sync/settings", () => ({ captureTimeZone: vi.fn(async () => true) }));
+vi.mock("@/components/ActivityMismatchPrompt", () => ({
+  ActivityPromptProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+vi.mock("@/lib/device/legacy-adoption", () => ({ adoptLegacyDevice: (h: unknown) => dev.adopt(h) }));
+vi.mock("@/lib/device/forget", () => ({
+  touchAccount: vi.fn(), pendingWork: (id: string) => dev.pending(id),
+  pendingTotal: (w: unknown) => (w === "unknown" ? null : Object.values(w as Record<string, number>).reduce((a, b) => a + b, 0)),
+}));
+
+import AuthGate, {
+  DISPOSITION_CACHE_PREFIX, clearCachedDisposition, dispositionCacheKey, gateRedirect,
+  gateView, readCachedDisposition, resolveGate, writeCachedDisposition,
+} from "@/components/AuthGate";
+import { captureTimeZone } from "@/lib/sync/settings";
+import { currentAccountOrNull, isAccountReady, isCurrent, onAccountReady, type AccountHandle } from "@/lib/device/account";
+import { __setBootDeps } from "@/lib/device/boot";
+import { __setDepartureDeps } from "@/lib/device/departure";
+import { addExtra, loadStore } from "@/lib/store";
+import { grantAllLocks, newPage } from "@/tests/helpers/new-page";
+import { expectContains } from "./_helpers";
+
+const AFTER = "2026-09-21T12:00:00.000Z";
+const BEFORE = "2026-09-19T10:00:00.000Z";
+const DONE = { first_opened_at: BEFORE, onboarded_at: AFTER };
+const CACHE = { disposition: "none" as const, firstOpenedAt: BEFORE, onboardedAt: AFTER };
+const USER_A = { user: { id: "user-a" } };
+const USER_B = { user: { id: "user-b" } };
+
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => { resolve = r; });
+  return { promise, resolve };
+}
+function client(initial: { user: { id: string } } | null, row: Record<string, unknown> | null | "fail") {
+  let session = initial;
   return {
     auth: {
       getSession: async () => ({ data: { session } }),
-      onAuthStateChange: (fn: (event: string, session: unknown) => void) => {
+      onAuthStateChange: (fn: (event: string, s: unknown) => void) => {
         auth.listener = fn;
         return { data: { subscription: { unsubscribe: () => { auth.listener = null; } } } };
       },
-      signOut: auth.signOut,
+      signOut: async () => { session = null; return auth.signOut(); },
     },
-    from: () => ({
-      select: () => ({
-        maybeSingle: async () =>
-          row === "fail" ? { data: null, error: new Error("offline") } : { data: row },
-      }),
-    }),
+    from: () => ({ select: () => ({
+      maybeSingle: async () => row === "fail" ? { data: null, error: new Error("offline") } : { data: row },
+    }) }),
   };
 }
 
-let container: HTMLDivElement;
+let box: HTMLDivElement;
+const todayEl = () => box.querySelector("[data-testid='today']");
+const btn = (label: string) => [...box.querySelectorAll("button")].find((b) => b.textContent === label)!;
+const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+const quiet = () => act(async () => { await new Promise((r) => setTimeout(r, 150)); });
+const withMounted = async (fn: (markupBefore: string) => Promise<void>) => {
+  const root = createRoot(box);
+  let markupBefore = "";
+  try {
+    await act(async () => { root.render(<AuthGate><main data-testid="today">Today</main></AuthGate>); markupBefore = box.innerHTML; });
+    await fn(markupBefore);
+  } finally { await act(async () => { root.unmount(); }); }
+};
+const resetPage = async () => {
+  await newPage(null);
+  __setBootDeps({ reload: dev.reload });
+  __setDepartureDeps({ reload: dev.reload });
+};
 
 beforeEach(async () => {
-  navigation.pathname = "/";
-  navigation.replace.mockClear();
-  vi.mocked(captureTimeZone).mockClear();
-  await newPage(null); // every test is a fresh page (reload boundary)
-  grantAllLocks();
-  device.reload.mockReset();
-  __setBootDeps({ reload: device.reload });
-  __setDepartureDeps({ reload: device.reload });
-  device.adopt.mockReset().mockResolvedValue({ copied: 0, heldOps: 0 });
-  device.pending.mockReset().mockResolvedValue({ ops: 0 });
-  auth.signOut.mockClear();
-  auth.listener = null;
-  localStorage.clear();
-  container = document.createElement("div");
-  document.body.append(container);
+  nav.pathname = "/"; nav.replace.mockClear(); vi.mocked(captureTimeZone).mockClear();
+  await resetPage(); grantAllLocks(); dev.reload.mockReset();
+  dev.adopt.mockReset().mockResolvedValue({ copied: 0, heldOps: 0 });
+  dev.pending.mockReset().mockResolvedValue({ ops: 0 });
+  auth.signOut.mockClear(); auth.listener = null; localStorage.clear();
+  box = document.createElement("div"); document.body.append(box);
 });
+afterEach(() => { box.remove(); vi.restoreAllMocks(); });
 
-afterEach(() => {
-  container.remove();
-});
+describe("gateView, gateRedirect, cache, and resolveGate", () => {
+  it.each([
+    ["unknown", "/", false, true, false, "shell"], ["unknown", "/onboarding", false, true, false, "shell"],
+    ["unknown", "/", true, true, false, "blocked"], ["onboarding", "/onboarding", false, true, false, "children"],
+    ["onboarding", "/", false, true, false, "shell"], ["in", "/onboarding", false, true, false, "shell"],
+    ["in", "/", false, true, false, "children"], ["out", "/", false, true, false, "signed-out"],
+    ["in", "/", false, false, false, "shell"], ["onboarding", "/onboarding", false, false, false, "shell"],
+    ["in", "/", false, false, true, "adoption-failed"], ["out", "/", false, false, false, "signed-out"],
+  ] as const)("gateView(%s, %s, %s, %s, %s) -> %s", (s, p, b, r, f, out) => { expect(gateView(s, p, b, r, f)).toBe(out); });
 
-async function mount(): Promise<{ markupBeforeRead: string; root: ReturnType<typeof createRoot> }> {
-  const root = createRoot(container);
-  let markupBeforeRead = "";
-  await act(async () => {
-    root.render(<AuthGate><main data-testid="today">Today</main></AuthGate>);
-    markupBeforeRead = container.innerHTML;
-  });
-  return { markupBeforeRead, root };
-}
-
-describe("gateView", () => {
-  it("never renders children while the disposition is unknown", () => {
-    expect(gateView("unknown", "/", false, true)).toBe("shell");
-    expect(gateView("unknown", "/onboarding", false, true)).toBe("shell");
-    expect(gateView("unknown", "/", true, true)).toBe("blocked");
-  });
-
-  it("renders the onboarding route only in the onboarding state", () => {
-    expect(gateView("onboarding", "/onboarding", false, true)).toBe("children");
-    expect(gateView("onboarding", "/", false, true)).toBe("shell");
-    expect(gateView("in", "/onboarding", false, true)).toBe("shell");
-    expect(gateView("in", "/", false, true)).toBe("children");
-    expect(gateView("out", "/", false, true)).toBe("signed-out");
-  });
-
-  it("renders no account screen before this device is ready (audit plan r2 finding 3)", () => {
-    expect(gateView("in", "/", false, false)).toBe("shell");
-    expect(gateView("onboarding", "/onboarding", false, false)).toBe("shell");
-    expect(gateView("in", "/", false, false, true)).toBe("adoption-failed");
-    expect(gateView("out", "/", false, false)).toBe("signed-out");
-  });
-});
-
-describe("gateRedirect", () => {
-  it("sends a forced account to onboarding from any other protected path", () => {
-    expect(gateRedirect("onboarding", "/")).toBe("/onboarding");
-    expect(gateRedirect("onboarding", "/week")).toBe("/onboarding");
-    expect(gateRedirect("onboarding", "/onboarding")).toBeNull();
-  });
-
-  it("releases a finished account off the onboarding route", () => {
-    expect(gateRedirect("in", "/onboarding")).toBe("/");
-    expect(gateRedirect("in", "/")).toBeNull();
-    expect(gateRedirect("unknown", "/")).toBeNull();
-    expect(gateRedirect("out", "/onboarding")).toBeNull();
-  });
-});
-
-describe("the account-scoped disposition cache", () => {
-  it("keys every entry by the authenticated user id", () => {
+  it("handles redirects, per-user cache validation, and resolveGate cache rules", () => {
+    expect([
+      gateRedirect("onboarding", "/"), gateRedirect("onboarding", "/week"), gateRedirect("onboarding", "/onboarding"),
+      gateRedirect("in", "/onboarding"), gateRedirect("in", "/"), gateRedirect("unknown", "/"), gateRedirect("out", "/onboarding"),
+    ]).toEqual(["/onboarding", "/onboarding", null, "/", null, null, null]);
     expect(dispositionCacheKey("user-a")).toBe(`${DISPOSITION_CACHE_PREFIX}user-a`);
-    writeCachedDisposition("user-a", {
-      disposition: "none", firstOpenedAt: BEFORE_CUTOVER, onboardedAt: AFTER_CUTOVER,
-    });
-    expect(readCachedDisposition("user-a")?.disposition).toBe("none");
-    expect(readCachedDisposition("user-b")).toBeNull();
-  });
-
-  it("clears only the account it is given", () => {
-    writeCachedDisposition("user-a", {
-      disposition: "force", firstOpenedAt: AFTER_CUTOVER, onboardedAt: null,
-    });
-    writeCachedDisposition("user-b", {
-      disposition: "none", firstOpenedAt: BEFORE_CUTOVER, onboardedAt: AFTER_CUTOVER,
-    });
+    writeCachedDisposition("user-a", { disposition: "force", firstOpenedAt: AFTER, onboardedAt: null });
+    writeCachedDisposition("user-b", CACHE);
+    expect([readCachedDisposition("user-a")?.disposition, readCachedDisposition("user-b")?.disposition]).toEqual(["force", "none"]);
     clearCachedDisposition("user-a");
-    expect(readCachedDisposition("user-a")).toBeNull();
-    expect(readCachedDisposition("user-b")?.disposition).toBe("none");
-  });
-
-  it("refuses a stored value that is not a disposition", () => {
+    expect([readCachedDisposition("user-a"), readCachedDisposition("user-b")?.disposition]).toEqual([null, "none"]);
     localStorage.setItem(dispositionCacheKey("user-a"), JSON.stringify({ disposition: "maybe" }));
     expect(readCachedDisposition("user-a")).toBeNull();
-  });
-});
 
-describe("resolveGate", () => {
-  it("caches only a successful server read", () => {
-    const absent = resolveGate(null, null);
-    expect(absent).toEqual({
-      status: "resolved", disposition: "force",
-      cache: { disposition: "force", firstOpenedAt: null, onboardedAt: null },
+    expect(resolveGate(null, null)).toEqual({
+      status: "resolved", disposition: "force", cache: { disposition: "force", firstOpenedAt: null, onboardedAt: null },
     });
-    const finished = resolveGate(
-      { first_opened_at: AFTER_CUTOVER, onboarded_at: AFTER_CUTOVER }, null,
-    );
-    expect(finished).toEqual({
-      status: "resolved", disposition: "none",
-      cache: { disposition: "none", firstOpenedAt: AFTER_CUTOVER, onboardedAt: AFTER_CUTOVER },
+    expect(resolveGate({ first_opened_at: AFTER, onboarded_at: AFTER }, null)).toEqual({
+      status: "resolved", disposition: "none", cache: { disposition: "none", firstOpenedAt: AFTER, onboardedAt: AFTER },
     });
-  });
-
-  it("falls back to this account's cache when the read failed, and writes nothing", () => {
-    expect(resolveGate(undefined, {
-      disposition: "none", firstOpenedAt: BEFORE_CUTOVER, onboardedAt: AFTER_CUTOVER,
-    })).toEqual({ status: "resolved", disposition: "none", cache: null });
-    expect(resolveGate(undefined, {
-      disposition: "force", firstOpenedAt: AFTER_CUTOVER, onboardedAt: null,
-    })).toEqual({ status: "resolved", disposition: "force", cache: null });
-  });
-
-  it("stays fail-closed when the read failed and this account has no cache", () => {
+    expect(resolveGate(undefined, CACHE)).toEqual({ status: "resolved", disposition: "none", cache: null });
+    expect(resolveGate(undefined, { disposition: "force", firstOpenedAt: AFTER, onboardedAt: null }))
+      .toEqual({ status: "resolved", disposition: "force", cache: null });
     expect(resolveGate(undefined, null)).toEqual({ status: "blocked" });
   });
 });
 
-describe("<AuthGate> for a row-less account", () => {
-  it("shows the neutral shell and no Today DOM, before and after the read", async () => {
-    supabase.client = client({ user: { id: "user-a" } }, null);
-    const { markupBeforeRead, root } = await mount();
+describe("<AuthGate> states", () => {
+  it("shows only shell for row-less account, renders /onboarding, handles offline cache, signed-out, and invite", async () => {
+    supa.client = client(USER_A, null);
+    await withMounted(async (before) => {
+      expect(before).not.toContain('data-testid="today"');
+      expect(todayEl()).toBeNull();
+      expect(box.textContent).toContain("Setting up this device");
+      expect(nav.replace).toHaveBeenCalledWith("/onboarding");
+      expect(readCachedDisposition("user-a")?.disposition).toBe("force");
+      expect(captureTimeZone).toHaveBeenCalled();
+    });
+    nav.pathname = "/onboarding"; nav.replace.mockClear();
+    await withMounted(async () => { expect(todayEl()).not.toBeNull(); expect(nav.replace).not.toHaveBeenCalled(); });
 
-    expect(markupBeforeRead).not.toContain("data-testid=\"today\"");
-    expect(container.querySelector("[data-testid='today']")).toBeNull();
-    expect(container.textContent).toContain("Setting up this device");
-    expect(navigation.replace).toHaveBeenCalledWith("/onboarding");
-    expect(readCachedDisposition("user-a")?.disposition).toBe("force");
-    expect(captureTimeZone).toHaveBeenCalled();
+    nav.pathname = "/"; localStorage.clear(); vi.mocked(captureTimeZone).mockClear();
+    supa.client = client(USER_A, "fail");
+    await withMounted(async () => {
+      expect(todayEl()).toBeNull();
+      expectContains(box.textContent ?? "", ["Connect once to finish setting up this device", "Retry", "Sign out"]);
+      expect(captureTimeZone).not.toHaveBeenCalled();
+    });
+    writeCachedDisposition("user-b", CACHE);
+    await withMounted(async () => {
+      expect(todayEl()).toBeNull();
+      expect(box.textContent).toContain("Connect once to finish setting up this device");
+    });
+    writeCachedDisposition("user-a", CACHE);
+    await withMounted(async () => { expect(todayEl()).not.toBeNull(); });
 
-    await act(async () => { root.unmount(); });
-  });
-
-  it("renders the onboarding route itself once the gate is in onboarding", async () => {
-    navigation.pathname = "/onboarding";
-    supabase.client = client({ user: { id: "user-a" } }, null);
-    const { root } = await mount();
-
-    expect(container.querySelector("[data-testid='today']")).not.toBeNull();
-    expect(navigation.replace).not.toHaveBeenCalled();
-
-    await act(async () => { root.unmount(); });
+    await resetPage(); supa.client = client(null, null);
+    await withMounted(async () => { expect(todayEl()).toBeNull(); expect(box.textContent).toContain("Signed out"); });
+    await resetPage(); supa.client = client(USER_A, { first_opened_at: BEFORE, onboarded_at: null });
+    await withMounted(async () => {
+      expect(todayEl()).not.toBeNull(); expect(nav.replace).not.toHaveBeenCalled();
+      expect(readCachedDisposition("user-a")?.disposition).toBe("invite");
+    });
   });
 });
 
-describe("<AuthGate> offline", () => {
-  it("fails closed with Retry and Sign out when nothing is cached", async () => {
-    supabase.client = client({ user: { id: "user-a" } }, "fail");
-    const { root } = await mount();
+describe("<AuthGate> binds, adopts and readies the account (Phase 9 §0.1)", () => {
+  it("readies only after adoption, preserves handle on refresh, and freezes/reloads on switch to B", async () => {
+    const adoption = deferred<{ copied: number; heldOps: number }>();
+    dev.adopt.mockReturnValue(adoption.promise);
+    const ready = vi.fn(); const stop = onAccountReady(ready);
+    supa.client = client(USER_A, DONE);
+    await withMounted(async () => {
+      await flush();
+      expect([currentAccountOrNull()?.userId, todayEl(), box.textContent?.includes("Setting up this device")])
+        .toEqual(["user-a", null, true]);
+      expect(ready).not.toHaveBeenCalled();
+      await act(async () => { adoption.resolve({ copied: 0, heldOps: 0 }); }); await flush();
+      expect(ready).toHaveBeenCalledWith(expect.objectContaining({ userId: "user-a" }));
+      expect(todayEl()).not.toBeNull();
+      stop();
 
-    expect(container.querySelector("[data-testid='today']")).toBeNull();
-    expect(container.textContent).toContain("Connect once to finish setting up this device");
-    expect(container.textContent).toContain("Retry");
-    expect(container.textContent).toContain("Sign out");
-    expect(captureTimeZone).not.toHaveBeenCalled();
+      const a = currentAccountOrNull() as AccountHandle;
+      await act(async () => { auth.listener?.("TOKEN_REFRESHED", USER_A); }); await flush();
+      expect(isCurrent(a)).toBe(true); expect(dev.reload).not.toHaveBeenCalled();
 
-    await act(async () => { root.unmount(); });
+      supa.client = client(USER_B, DONE);
+      await act(async () => { auth.listener?.("SIGNED_IN", USER_B); });
+      expect([isAccountReady(), todayEl()]).toEqual([false, null]);
+      expect(currentAccountOrNull()?.userId).not.toBe("user-b");
+      await quiet();
+      expect([isCurrent(a), currentAccountOrNull()]).toEqual([false, null]);
+      expect(dev.adopt).not.toHaveBeenCalledWith(expect.objectContaining({ userId: "user-b" }));
+      expect(dev.reload).toHaveBeenCalledTimes(1); expect(auth.signOut).not.toHaveBeenCalled();
+    });
   });
 
-  it("lets the same account in on a cached completed disposition", async () => {
-    writeCachedDisposition("user-a", {
-      disposition: "none", firstOpenedAt: BEFORE_CUTOVER, onboardedAt: AFTER_CUTOVER,
+  it("blocks on double adoption failure (Retry reloads), and signs out immediately or with unsynced notice", async () => {
+    dev.adopt.mockRejectedValue(new Error("QuotaExceededError"));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    supa.client = client(USER_A, DONE);
+    await withMounted(async () => {
+      await flush();
+      expect(dev.adopt).toHaveBeenCalledTimes(2);
+      expect(box.textContent).toContain("This phone could not finish the update.");
+      expect(todayEl()).toBeNull();
+      await act(async () => { btn("Retry").click(); }); await flush();
+      expect(dev.reload).toHaveBeenCalledTimes(1); expect(dev.adopt).toHaveBeenCalledTimes(2);
     });
-    supabase.client = client({ user: { id: "user-a" } }, "fail");
-    const { root } = await mount();
 
-    expect(container.querySelector("[data-testid='today']")).not.toBeNull();
-    await act(async () => { root.unmount(); });
+    await resetPage(); dev.reload.mockClear(); dev.pending.mockResolvedValue({ ops: 2, logRecords: 0 });
+    await withMounted(async () => {
+      await flush();
+      await act(async () => { btn("Sign out").click(); }); await flush();
+      expect(box.textContent).toContain("2 changes are not synced yet. They stay on this phone and send when you sign in again.");
+      expect(box.querySelector('p[role="status"]')?.textContent).toContain("2 changes are not synced yet.");
+      expect(auth.signOut).not.toHaveBeenCalled();
+      const anyway = btn("Sign out anyway");
+      await act(async () => { anyway.click(); anyway.click(); }); await quiet();
+      expect(auth.signOut).toHaveBeenCalledTimes(1); expect(dev.reload).toHaveBeenCalledTimes(1);
+    });
+    await resetPage(); dev.pending.mockResolvedValue({ ops: 0 }); auth.signOut.mockClear(); dev.reload.mockClear();
+    supa.client = client(USER_A, DONE);
+    await withMounted(async () => {
+      await flush();
+      await act(async () => { btn("Sign out").click(); }); await quiet();
+      expect(auth.signOut).toHaveBeenCalledTimes(1); expect(dev.reload).toHaveBeenCalledTimes(1);
+    });
   });
 
-  it("never reads another account's cache", async () => {
-    writeCachedDisposition("user-b", {
-      disposition: "none", firstOpenedAt: BEFORE_CUTOVER, onboardedAt: AFTER_CUTOVER,
+  it("holds reload on storage quota failure, persists cache across A -> B -> A, checks writer lock, and ignores late session", async () => {
+    supa.client = client(USER_A, DONE);
+    await withMounted(async () => {
+      await flush();
+      const real = Storage.prototype.setItem;
+      const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, k: string, v: string) {
+        if (k === "smc:u:user-a:store") throw new DOMException("full", "QuotaExceededError");
+        return real.call(this, k, v);
+      });
+      addExtra("2026-09-22", { id: "unsaved", name: "Soup", kcal: 100 } as never);
+      supa.client = client(USER_B, DONE);
+      await act(async () => { auth.listener?.("SIGNED_IN", USER_B); }); await quiet();
+      expect(box.textContent).toContain("Changes on this phone could not be saved yet.");
+      expect([todayEl(), currentAccountOrNull()]).toEqual([null, null]);
+      expect(dev.reload).not.toHaveBeenCalled();
+      full.mockRestore();
+      await act(async () => { btn("Retry").click(); }); await quiet();
+      expect(dev.reload).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(localStorage.getItem("smc:u:user-a:store")!).days["2026-09-22"].extras[0].id).toBe("unsaved");
     });
-    supabase.client = client({ user: { id: "user-a" } }, "fail");
-    const { root } = await mount();
 
-    expect(container.querySelector("[data-testid='today']")).toBeNull();
-    expect(container.textContent).toContain("Connect once to finish setting up this device");
-    await act(async () => { root.unmount(); });
-  });
-});
-
-describe("<AuthGate> signed out", () => {
-  it("shows the signed-out card and clears this device's account cache", async () => {
-    writeCachedDisposition("user-a", {
-      disposition: "none", firstOpenedAt: BEFORE_CUTOVER, onboardedAt: AFTER_CUTOVER,
+    await resetPage(); localStorage.clear(); dev.reload.mockClear(); supa.client = client(USER_A, DONE);
+    await withMounted(async () => {
+      await flush();
+      addExtra("2026-09-22", { id: "a-meal", name: "Soup", kcal: 100 } as never);
+      supa.client = client(USER_B, DONE);
+      await act(async () => { auth.listener?.("SIGNED_IN", USER_B); }); await quiet();
+      expect(dev.reload).toHaveBeenCalledTimes(1);
     });
-    supabase.client = client(null, null);
-    const { root } = await mount();
-
-    expect(container.querySelector("[data-testid='today']")).toBeNull();
-    expect(container.textContent).toContain("Signed out");
-    await act(async () => { root.unmount(); });
-  });
-});
-
-describe("<AuthGate> for a grandfathered account", () => {
-  it("enters directly with no onboarding redirect", async () => {
-    supabase.client = client({ user: { id: "user-a" } }, {
-      first_opened_at: BEFORE_CUTOVER, onboarded_at: null,
+    await resetPage(); supa.client = client(USER_A, "fail");
+    await withMounted(async () => {
+      await flush();
+      expect(todayEl()).not.toBeNull();
+      expect(loadStore().days["2026-09-22"]?.extras?.map((e) => e.id)).toEqual(["a-meal"]);
     });
-    const { root } = await mount();
 
-    expect(container.querySelector("[data-testid='today']")).not.toBeNull();
-    expect(navigation.replace).not.toHaveBeenCalled();
-    expect(readCachedDisposition("user-a")?.disposition).toBe("invite");
-    await act(async () => { root.unmount(); });
+    await resetPage(); localStorage.clear(); vi.mocked(captureTimeZone).mockClear();
+    Object.defineProperty(navigator, "locks", {
+      value: { request: async (_n: string, _o: unknown, cb: (l: unknown) => unknown) => cb(null) }, configurable: true,
+    });
+    try {
+      supa.client = client(USER_A, DONE);
+      await withMounted(async () => {
+        await flush();
+        expect(box.textContent).toContain("JADOS is open in another tab.");
+        expect(todayEl()).toBeNull();
+        expect(localStorage.getItem("meal-companion:onboarding-disposition:user-a")).toBeNull();
+        expect(Object.keys(localStorage).filter((k) => k.startsWith("smc:u:"))).toEqual([]);
+        expect(captureTimeZone).not.toHaveBeenCalled();
+      });
+    } finally { grantAllLocks(); }
+
+    await resetPage(); localStorage.clear(); dev.reload.mockClear();
+    const late = deferred<{ data: { session: { user: { id: string } } | null } }>();
+    const base = client(null, DONE); let calls = 0;
+    const getSession = () => (calls++ === 0
+      ? late.promise : Promise.resolve({ data: { session: USER_B } }));
+    supa.client = { ...base, auth: { ...base.auth, getSession } };
+    await withMounted(async () => {
+      await act(async () => { auth.listener?.("SIGNED_IN", USER_B); }); await flush();
+      expect(currentAccountOrNull()?.userId).toBe("user-b");
+      await act(async () => { late.resolve({ data: { session: USER_A } }); }); await flush();
+      expect(currentAccountOrNull()?.userId).toBe("user-b");
+      expect(dev.reload).not.toHaveBeenCalled();
+      expect(localStorage.getItem("meal-companion:onboarding-disposition:user-a")).toBeNull();
+    });
   });
 });

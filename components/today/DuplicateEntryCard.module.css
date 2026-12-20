@@ -1,74 +1,14 @@
-/* Today's "Logged twice?" card (architecture §3.7): a small CardFrame (12 px padding, 16 px corners)
-   with one title, one line, one primary and one text action (UI makeover §3.3). The two entries sit
-   in one inset panel split by the card hairline (cards brief §2.5); tokens only. */
-
-/* The height animation clips; the clip box reaches past the card by the reach of its drop
-   (--shadow-card), and the negative margins give that room back, so the shadow is never cut. */
-.frame {
-  overflow: hidden;
-  padding: 0 16px 32px;
-  margin: 0 -16px -32px;
-}
-
-/* The card's title row: the copy glyph, then the words. */
-.title {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.icon {
-  flex-shrink: 0;
-  color: var(--color-muted);
-}
-
+/* Duplicate entry review card (DuplicateEntryCard.tsx). */
+.frame { overflow: hidden; padding: 0 16px 32px; margin: 0 -16px -32px; }
+.title { display: inline-flex; align-items: center; gap: 8px; }
+.icon { flex-shrink: 0; color: var(--color-muted); }
 .entries {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-radius: var(--radius-md);
-  /* The inset step under the card (DESIGN.md §Elevation): one shade down, the card hairline. */
-  background: var(--grad-card-inset);
-  border: 1px solid var(--hairline-card);
+  display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none;
+  border-radius: var(--radius-md); background: var(--grad-card-inset); border: 1px solid var(--hairline-card);
 }
-
-.entry {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 8px;
-  min-height: 44px;
-  padding: 10px 12px;
-}
-
-.entry + .entry {
-  border-top: 1px solid var(--hairline-card);
-}
-
-.time {
-  color: var(--color-graphite);
-  font-weight: 600;
-}
-
-.foods {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--color-charcoal);
-}
-
-.kcal {
-  color: var(--color-muted);
-  white-space: nowrap;
-}
-
-.actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-  width: 100%;
-}
+.entry { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: baseline; gap: 8px; min-height: 44px; padding: 10px 12px; }
+.entry + .entry { border-top: 1px solid var(--hairline-card); }
+.time { color: var(--color-graphite); font-weight: 600; }
+.foods { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-charcoal); }
+.kcal { color: var(--color-muted); white-space: nowrap; }
+.actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; width: 100%; }

@@ -1,399 +1,130 @@
-/**
- * T11b: the two body kinds of `/api/export` — `body-profile` (the four formula inputs) and
- * `body-data` (the rolled-up daily rows, RHR, HRV and readiness included). Sol audit finding 10:
- * the route is exercised by calling `GET`, never by grepping its source. `requireUser` is mocked
- * here so JSON, CSV and the 401 all run without a preview branch; the cross-user case runs against
- * a branch in `tests/export/cross-user.test.ts`.
- *
- * Third round (Sol audit finding 2): `body-data` no longer reads the SQL `daily_health` view — that
- * view sums overlapping Watch and phone activity and takes the sleep maximum, so it is not the
- * canonical roll-up. It reads raw `health_samples` and rolls them up through the shared
- * `mergedDays` → `rollUpDay` path, and this file proves the export equals the dashboard on a day
- * with exactly those overlaps.
- */
+/** T11b: `/api/export` `body-profile` and `body-data`; proves raw `health_samples` roll up via `mergedDays`. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireUser } from "@/lib/server/auth";
 import { resetRateLimits } from "@/lib/server/ratelimit";
+import { expectJson, exportReq, makeExportDb, type DbRow } from "./_helpers";
 
-// lib/server/export-body.ts imports "server-only"; the marker package is stubbed, never the module.
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/server/auth", async (orig) => ({
-  ...(await orig<typeof import("@/lib/server/auth")>()), requireUser: vi.fn() }));
-
+vi.mock("@/lib/server/auth", async (orig) => ({ ...(await orig<typeof import("@/lib/server/auth")>()), requireUser: vi.fn() }));
 const { BODY_DATA_COLUMNS, BODY_PROFILE_COLUMNS, bodyDataRowValues, bodyProfileRowValues,
   streamBodyData, streamBodyProfile } = await import("@/lib/server/export-body");
 const { mergedDays } = await import("@/lib/server/health-daily");
 const { GET } = await import("../../app/api/export/route");
-
-const user = vi.mocked(requireUser);
-const USER_ID = "user-1";
-const TZ = "America/New_York";
-
-describe("the body-profile export columns", () => {
-  it("names the four profile fields and the body-fat provenance, in order, and nothing else", () => {
-    // W012 (B259): the provenance columns of migration 20261028090000 travel with the value.
+const user = vi.mocked(requireUser), USER_ID = "user-1", TZ = "America/New_York";
+const settingsClient = (row: DbRow | null) => {
+  const { client, calls } = makeExportDb({ user_settings: row ? [row] : [] });
+  return { client, selected: () => calls.map((c) => c.selectCols) };
+};
+const healthClient = (rows: DbRow[]) => makeExportDb({ health_samples: rows }, { orCols: ["start_time", "id"] });
+const runData = (rows: DbRow[], opts: Parameters<typeof streamBodyData>[2] = { limit: 100 }) =>
+  streamBodyData(healthClient(rows).client, USER_ID, opts);
+let nextId = 0;
+const smp = (t: string, v: number, u: string, s: string, e: string, dev: string, kind: string, tz = TZ): DbRow => ({
+  id: `00000000-0000-4000-8000-${String(nextId++).padStart(12, "0")}`, user_id: USER_ID, type: t, value: v,
+  unit: u, start_time: s, end_time: e, tz, device_label: dev, health_sources: { kind },
+});
+// Watch + phone share 1h of steps/active energy; Apple sleep > Oura; fractional RHR/HRV; latest readiness.
+const DAY_ROWS: DbRow[] = ([
+  ["step_count", 1000, "count", "17:00", "18:00", "Apple Watch", "health_auto_export"],
+  ["step_count", 600, "count", "17:30", "18:30", "My iPhone", "apple_health_shortcut"],
+  ["active_energy", 300, "kcal", "17:00", "18:00", "Apple Watch", "health_auto_export"],
+  ["active_energy", 120, "kcal", "17:30", "18:30", "My iPhone", "apple_health_shortcut"],
+  ["sleep_asleep", 500, "min", "04:00", "12:20", "Apple Watch", "health_auto_export"],
+  ["sleep_asleep", 444, "min", "04:30", "11:54", "Oura", "oura"],
+  ["resting_heart_rate", 52.5, "bpm", "06:00", "06:05", "Oura", "oura"],
+  ["resting_heart_rate", 47.4, "bpm", "06:30", "06:35", "Oura", "oura"],
+  ["hrv_sdnn", 40.5, "ms", "06:00", "06:05", "Oura", "oura"],
+  ["hrv_sdnn", 50.25, "ms", "06:30", "06:35", "Oura", "oura"],
+  ["readiness_score", 82, "score", "11:00", "11:00", "Oura", "oura"],
+  ["readiness_score", 70, "score", "12:00", "12:05", "Oura", "oura"],
+  ["body_mass", 57.6, "kg", "11:12", "11:12", "Withings", "manual"],
+] as const).map(([t, v, u, s, e, d, k]) => smp(t, v, u, `2026-09-15T${s}:00Z`, `2026-09-15T${e}:00Z`, d, k));
+const EXPECTED_DAY = { local_date: "2026-09-15", steps: 1300, active_kcal: 360, sleep_minutes: 444,
+  body_mass_kg: 57.6, resting_heart_rate: 47.4, hrv_sdnn: 45.375, readiness_score: 70 };
+const stepDays = (days: number[]) => days.map((n) =>
+  smp("step_count", n * 100, "count", `2026-09-0${n}T17:00:00Z`, `2026-09-0${n}T18:00:00Z`, "Apple Watch", "health_auto_export"));
+describe("body-profile and body-data export", () => {
+  const prof = { height_cm: 165, birth_year: 1996, sex: "female", body_fat_pct: 25,
+    body_fat_source: "inbody", body_fat_measured_on: "2026-09-20" };
+  it("streams body-profile columns with provenance, nulls, and empty rows", async () => {
     expect(BODY_PROFILE_COLUMNS).toEqual(["height_cm", "birth_year", "sex", "body_fat_pct",
       "body_fat_source", "body_fat_measured_on"]);
-  });
-
-  it("maps a row into column order and leaves a cleared field null", () => {
-    expect(bodyProfileRowValues({ height_cm: 165, birth_year: 1996, sex: "female",
-      body_fat_pct: 25, body_fat_source: "dexa", body_fat_measured_on: "2026-09-01" }))
+    expect(bodyProfileRowValues({ ...prof, body_fat_source: "dexa", body_fat_measured_on: "2026-09-01" }))
       .toEqual([165, 1996, "female", 25, "dexa", "2026-09-01"]);
-    expect(bodyProfileRowValues({ height_cm: null, birth_year: null, sex: null,
-      body_fat_pct: null, body_fat_source: null, body_fat_measured_on: null }))
-      .toEqual([null, null, null, null, null, null]);
+    expect(bodyProfileRowValues({ height_cm: null, birth_year: null, sex: null, body_fat_pct: null,
+      body_fat_source: null, body_fat_measured_on: null })).toEqual([null, null, null, null, null, null]);
+    const { client, selected } = settingsClient({ user_id: "u1", ...prof });
+    expect(await streamBodyProfile(client, "u1", { limit: 1000 })).toEqual({ rows: [prof], next_cursor: null, notices: [] });
+    expect(selected()).toEqual(["height_cm, birth_year, sex, body_fat_pct, body_fat_source, body_fat_measured_on"]);
+    const noProv = settingsClient({ user_id: "u1", height_cm: 165, birth_year: 1996, sex: "female", body_fat_pct: 25 });
+    expect((await streamBodyProfile(noProv.client, "u1", { limit: 1000 })).rows[0])
+      .toMatchObject({ body_fat_pct: 25, body_fat_source: null, body_fat_measured_on: null });
+    expect((await streamBodyProfile(settingsClient(null).client, "u1", { limit: 1000 })).rows).toEqual([]);
   });
-});
-
-describe("streamBodyProfile", () => {
-  it("returns one row of the profile fields with the body-fat provenance, and no cursor", async () => {
-    const { client, selected } = settingsClient({ user_id: "u1", height_cm: 165, birth_year: 1996,
-      sex: "female", body_fat_pct: 25, body_fat_source: "inbody",
-      body_fat_measured_on: "2026-09-20" });
-    const page = await streamBodyProfile(client, "u1", { limit: 1000 });
-    expect(selected).toEqual(
-      ["height_cm, birth_year, sex, body_fat_pct, body_fat_source, body_fat_measured_on"]);
-    expect(page).toEqual({ rows: [{ height_cm: 165, birth_year: 1996, sex: "female",
-      body_fat_pct: 25, body_fat_source: "inbody", body_fat_measured_on: "2026-09-20" }],
-    next_cursor: null, notices: [] });
-  });
-
-  it("exports a value with no recorded provenance as null provenance", async () => {
-    const { client } = settingsClient({ user_id: "u1", height_cm: 165, birth_year: 1996,
-      sex: "female", body_fat_pct: 25 });
-    const page = await streamBodyProfile(client, "u1", { limit: 1000 });
-    expect(page.rows[0]).toMatchObject({ body_fat_pct: 25, body_fat_source: null,
-      body_fat_measured_on: null });
-  });
-
-  it("returns an empty page for a user with no settings row", async () => {
-    const { client } = settingsClient(null);
-    expect((await streamBodyProfile(client, "u1", { limit: 1000 })).rows).toEqual([]);
-  });
-});
-
-describe("the body-data kind", () => {
-  it("carries the two heart metrics and readiness, in column order", () => {
+  it("carries heart/readiness columns and matches dashboard roll-up", async () => {
     expect(BODY_DATA_COLUMNS).toEqual(["local_date", "steps", "active_kcal", "sleep_minutes",
       "body_mass_kg", "resting_heart_rate", "hrv_sdnn", "readiness_score"]);
-    expect(bodyDataRowValues({ local_date: "2026-09-11", steps: 1300, active_kcal: 96,
-      sleep_minutes: null, body_mass_kg: 57.6, resting_heart_rate: 47, hrv_sdnn: 45,
-      readiness_score: 70 })).toEqual(["2026-09-11", 1300, 96, null, 57.6, 47, 45, 70]);
-  });
-
-  it("rolls the raw samples up exactly as the dashboard does, overlaps and all", async () => {
+    expect(bodyDataRowValues({ local_date: "2026-09-11", steps: 1300, active_kcal: 96, sleep_minutes: null,
+      body_mass_kg: 57.6, resting_heart_rate: 47, hrv_sdnn: 45, readiness_score: 70 }))
+      .toEqual(["2026-09-11", 1300, 96, null, 57.6, 47, 45, 70]);
     const { client, calls } = healthClient(DAY_ROWS);
-    const page = await streamBodyData(client, USER_ID, { from: "2026-09-15", to: "2026-09-15",
-      limit: 100 });
-
-    // The point of the finding: the numbers come from the shared roll-up, not the SQL view.
-    expect(calls.every((call) => call.table === "health_samples")).toBe(true);
-    const dashboard = await mergedDays(healthClient(DAY_ROWS).client, USER_ID, "2026-09-15",
-      "2026-09-15");
-    expect(page.rows).toEqual([{
-      local_date: dashboard[0].local_date, steps: dashboard[0].steps,
-      active_kcal: dashboard[0].active_kcal, sleep_minutes: dashboard[0].sleep_minutes,
-      body_mass_kg: dashboard[0].body_mass_kg,
-      resting_heart_rate: dashboard[0].resting_heart_rate, hrv_sdnn: dashboard[0].hrv_sdnn,
-      readiness_score: dashboard[0].readiness_score }]);
-
-    // …and the values themselves: Watch preferred over the overlapping phone hour, Oura sleep over
-    // the longer Apple one, RHR the minimum, HRV the mean, readiness the day's latest sample.
-    expect(page.rows[0]).toEqual(EXPECTED_DAY);
-    expect(page.rows[0].steps).not.toBe(1600);        // the view would sum both step samples
-    expect(page.rows[0].sleep_minutes).not.toBe(500); // the view would take the maximum
+    const page = await streamBodyData(client, USER_ID, { from: "2026-09-15", to: "2026-09-15", limit: 100 });
+    expect(calls.every((c) => c.table === "health_samples")).toBe(true);
+    const [d] = await mergedDays(healthClient(DAY_ROWS).client, USER_ID, "2026-09-15", "2026-09-15");
+    expect(page.rows).toEqual([{ local_date: d.local_date, steps: d.steps, active_kcal: d.active_kcal,
+      sleep_minutes: d.sleep_minutes, body_mass_kg: d.body_mass_kg, resting_heart_rate: d.resting_heart_rate,
+      hrv_sdnn: d.hrv_sdnn, readiness_score: d.readiness_score }]);
+    expect([page.rows[0], page.rows[0].steps === 1600, page.rows[0].sleep_minutes === 500]).toEqual([EXPECTED_DAY, false, false]);
   });
-
-  it("drops days with no observation instead of exporting empty rows", async () => {
-    const rows = [sample("step_count", 100, "count", "2026-09-01T17:00:00Z",
-      "2026-09-01T18:00:00Z", "Apple Watch", "health_auto_export"),
-    sample("step_count", 200, "count", "2026-09-03T17:00:00Z", "2026-09-03T18:00:00Z",
-      "Apple Watch", "health_auto_export")];
-    const page = await streamBodyData(healthClient(rows).client, USER_ID, { limit: 10 });
-    expect(page.rows.map((r) => [r.local_date, r.steps]))
-      .toEqual([["2026-09-01", 100], ["2026-09-03", 200]]);
-  });
-
-  it("pages by the last local_date, asking for the next day on", async () => {
-    const rows = [1, 2, 3].map((n) => sample("step_count", n * 100, "count",
-      `2026-09-0${n}T17:00:00Z`, `2026-09-0${n}T18:00:00Z`, "Apple Watch", "health_auto_export"));
-
-    const first = await streamBodyData(healthClient(rows).client, USER_ID, { limit: 2 });
-    expect(first.rows.map((r) => r.local_date)).toEqual(["2026-09-01", "2026-09-02"]);
-    expect(first.next_cursor).toBe("2026-09-02");
-
-    const second = await streamBodyData(healthClient(rows).client, USER_ID,
-      { limit: 2, cursor: first.next_cursor! });
-    expect(second.rows.map((r) => r.local_date)).toEqual(["2026-09-03"]);
-    expect(second.next_cursor).toBeNull();
-
-    // The end of her data is the end of the export, whatever the caller's window says.
-    const past = await streamBodyData(healthClient(rows).client, USER_ID,
-      { limit: 2, cursor: "2026-09-30" });
-    expect(past).toEqual({ rows: [], notices: [], next_cursor: null });
-  });
-
-  it("returns an empty page for a user with no samples at all", async () => {
-    const page = await streamBodyData(healthClient([]).client, USER_ID, { limit: 10 });
-    expect(page).toEqual({ rows: [], notices: [], next_cursor: null });
-  });
-
-  // T11b finding 2, on the export itself: the day's samples exceed PostgREST's 1,000-row cap, and
-  // the export has to carry the whole day rather than the first thousand rows of it.
-  it("exports a dense day past the 1,000-row cap", async () => {
-    const dense = Array.from({ length: 1250 }, (_, n) => sample("step_count", 1, "count",
-      new Date(Date.parse("2026-09-15T04:00:00Z") + n * 60_000).toISOString(),
-      new Date(Date.parse("2026-09-15T04:01:00Z") + n * 60_000).toISOString(),
+  it("drops empty days, pages by local_date, and handles dense days, timezones and bad cursors", async () => {
+    expect((await runData(stepDays([1, 3]), { limit: 10 })).rows.map((r) => [r.local_date, r.steps]))
+      .toEqual([["2026-09-01", 100], ["2026-09-03", 300]]);
+    expect(await runData([], { limit: 10 })).toEqual({ rows: [], notices: [], next_cursor: null });
+    const rows = stepDays([1, 2, 3]), p1 = await runData(rows, { limit: 2 });
+    const p2 = await runData(rows, { limit: 2, cursor: p1.next_cursor! });
+    expect([p1.rows.map((r) => r.local_date), p1.next_cursor]).toEqual([["2026-09-01", "2026-09-02"], "2026-09-02"]);
+    expect([p2.rows.map((r) => r.local_date), p2.next_cursor]).toEqual([["2026-09-03"], null]);
+    expect(await runData(rows, { limit: 2, cursor: "2026-09-30" })).toEqual({ rows: [], notices: [], next_cursor: null });
+    const t0 = Date.parse("2026-09-15T04:00:00Z");
+    const dense = Array.from({ length: 1250 }, (_, n) => smp("step_count", 1, "count",
+      new Date(t0 + n * 60_000).toISOString(), new Date(t0 + (n + 1) * 60_000).toISOString(),
       "Apple Watch", "health_auto_export"));
-    const page = await streamBodyData(healthClient(dense).client, USER_ID, { limit: 100 });
-    expect(page.rows).toEqual([{ ...EXPECTED_DAY, steps: 1250, active_kcal: null,
-      sleep_minutes: null, body_mass_kg: null, resting_heart_rate: null, hrv_sdnn: null,
-      readiness_score: null }]);
-  });
-
-  // T11b finding 3: the span came from the earliest and latest UTC samples, so a second timezone
-  // whose samples sit on a different LOCAL date fell outside the window — here the two boundary
-  // days are 14 and 15 September, and BOTH have to survive.
-  it("keeps both boundary days when her samples change timezone", async () => {
-    const rows = [
-      sample("step_count", 100, "count", "2026-09-15T00:30:00Z", "2026-09-15T00:40:00Z",
+    expect((await runData(dense)).rows).toEqual([{ ...EXPECTED_DAY, steps: 1250, active_kcal: null,
+      sleep_minutes: null, body_mass_kg: null, resting_heart_rate: null, hrv_sdnn: null, readiness_score: null }]);
+    const tzRows = [
+      smp("step_count", 100, "count", "2026-09-15T00:30:00Z", "2026-09-15T00:40:00Z",
         "Apple Watch", "health_auto_export", "Asia/Tokyo"),
-      sample("step_count", 200, "count", "2026-09-15T01:00:00Z", "2026-09-15T01:10:00Z",
-        "Apple Watch", "health_auto_export", "America/Los_Angeles"),
-    ];
-    const page = await streamBodyData(healthClient(rows).client, USER_ID, { limit: 100 });
-    expect(page.rows.map((row) => [row.local_date, row.steps]))
-      .toEqual([["2026-09-14", 200], ["2026-09-15", 100]]);
-  });
-
-  // T11b finding 4: a cursor and `from` are both floors on the window, so a page carrying both
-  // starts at the later one — like every other export kind, which applies both filters.
-  it("starts at the later of `from` and the day after the cursor", async () => {
-    const rows = [1, 2, 3, 4].map((n) => sample("step_count", n * 100, "count",
-      `2026-09-0${n}T17:00:00Z`, `2026-09-0${n}T18:00:00Z`, "Apple Watch", "health_auto_export"));
-
-    const fromWins = await streamBodyData(healthClient(rows).client, USER_ID,
-      { from: "2026-09-03", limit: 10, cursor: "2026-09-01" });
-    expect(fromWins.rows.map((r) => r.local_date)).toEqual(["2026-09-03", "2026-09-04"]);
-
-    const cursorWins = await streamBodyData(healthClient(rows).client, USER_ID,
-      { from: "2026-09-01", limit: 10, cursor: "2026-09-02" });
-    expect(cursorWins.rows.map((r) => r.local_date)).toEqual(["2026-09-03", "2026-09-04"]);
-  });
-
-  it("rejects a malformed cursor instead of asking the database for it", async () => {
-    await expect(streamBodyData(healthClient([]).client, USER_ID, { limit: 10, cursor: "tomorrow" }))
-      .rejects.toMatchObject({ status: 400 });
+      smp("step_count", 200, "count", "2026-09-15T01:00:00Z", "2026-09-15T01:10:00Z",
+        "Apple Watch", "health_auto_export", "America/Los_Angeles")];
+    expect((await runData(tzRows)).rows.map((r) => [r.local_date, r.steps])).toEqual([["2026-09-14", 200], ["2026-09-15", 100]]);
+    const four = stepDays([1, 2, 3, 4]);
+    expect([(await runData(four, { from: "2026-09-03", limit: 10, cursor: "2026-09-01" })).rows.map((r) => r.local_date),
+      (await runData(four, { from: "2026-09-01", limit: 10, cursor: "2026-09-02" })).rows.map((r) => r.local_date)])
+      .toEqual([["2026-09-03", "2026-09-04"], ["2026-09-03", "2026-09-04"]]);
+    await expect(runData([], { limit: 10, cursor: "tomorrow" })).rejects.toMatchObject({ status: 400 });
   });
 });
-
 describe("GET /api/export?kind=body-data", () => {
   beforeEach(() => {
     resetRateLimits();
-    user.mockReset().mockResolvedValue({ userId: USER_ID,
-      client: healthClient(DAY_ROWS).client });
+    user.mockReset().mockResolvedValue({ userId: USER_ID, client: healthClient(DAY_ROWS).client });
   });
-
-  it("401s without a session", async () => {
-    const { HttpError } = await vi.importActual<typeof import("@/lib/server/auth")>
-      ("@/lib/server/auth");
+  it.each(["body-data", "body-profile"])("401s %s without a session", async (kind) => {
+    const { HttpError } = await vi.importActual<typeof import("@/lib/server/auth")>("@/lib/server/auth");
     user.mockRejectedValue(new HttpError(401, "unauthorized"));
-    const res = await GET(request("body-data", "json"));
-    expect(res.status).toBe(401);
-    await expect(res.json()).resolves.toMatchObject({ error: "unauthorized" });
+    expect(await expectJson(await GET(exportReq(`kind=${kind}&format=json`)), 401)).toMatchObject({ error: "unauthorized" });
   });
-
-  it("401s the body-profile kind without a session", async () => {
-    const { HttpError } = await vi.importActual<typeof import("@/lib/server/auth")>
-      ("@/lib/server/auth");
-    user.mockRejectedValue(new HttpError(401, "unauthorized"));
-    const res = await GET(request("body-profile", "json"));
-    expect(res.status).toBe(401);
-    await expect(res.json()).resolves.toMatchObject({ error: "unauthorized" });
-  });
-
-  it("returns the rolled-up days, heart metrics and readiness, as JSON", async () => {
-    const res = await GET(request("body-data", "json"));
-    expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toEqual({ rows: [EXPECTED_DAY], next_cursor: null,
-      notices: [] });
-  });
-
-  it("returns the same rows as CSV, with the heart and readiness columns in the header", async () => {
-    const res = await GET(request("body-data", "csv"));
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toContain("text/csv");
-    expect(res.headers.get("content-disposition")).toContain("meal-companion-body-data-");
-    expect(await res.text()).toBe(
-      "local_date,steps,active_kcal,sleep_minutes,body_mass_kg,resting_heart_rate,hrv_sdnn,"
-      + "readiness_score\r\n2026-09-15,1300,360,444,57.6,47.4,45.375,70\r\n");
-  });
-
-  it("still serves the body-profile kind through the same route", async () => {
-    user.mockResolvedValue({ userId: USER_ID,
-      client: settingsClient({ height_cm: 165, birth_year: 1996, sex: "female",
-        body_fat_pct: 25 }).client });
-    const res = await GET(request("body-profile", "json"));
-    expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toMatchObject({ rows: [{ height_cm: 165, birth_year: 1996,
-      sex: "female", body_fat_pct: 25 }] });
+  it("returns JSON and CSV with heart/readiness columns, and still serves body-profile", async () => {
+    expect(await expectJson(await GET(exportReq("kind=body-data&format=json")), 200))
+      .toEqual({ rows: [EXPECTED_DAY], next_cursor: null, notices: [] });
+    const csv = await GET(exportReq("kind=body-data&format=csv"));
+    expect([csv.status, csv.headers.get("content-type")?.includes("text/csv"),
+      csv.headers.get("content-disposition")?.includes("meal-companion-body-data-")]).toEqual([200, true, true]);
+    expect(await csv.text()).toBe(
+      "local_date,steps,active_kcal,sleep_minutes,body_mass_kg,resting_heart_rate,hrv_sdnn,readiness_score\r\n"
+      + "2026-09-15,1300,360,444,57.6,47.4,45.375,70\r\n");
+    const row = { height_cm: 165, birth_year: 1996, sex: "female", body_fat_pct: 25 };
+    user.mockResolvedValue({ userId: USER_ID, client: settingsClient({ user_id: USER_ID, ...row }).client });
+    expect(await expectJson(await GET(exportReq("kind=body-profile&format=json")), 200)).toMatchObject({ rows: [row] });
   });
 });
-
-function request(kind: string, format: string): Request {
-  return new Request(`https://app.test/api/export?kind=${kind}&format=${format}`);
-}
-
-/** The subset of the PostgREST builder `streamBodyProfile` uses. */
-function settingsClient(row: Record<string, unknown> | null) {
-  const selected: string[] = [];
-  const q = {
-    select(columns: string) { selected.push(columns); return q; },
-    eq: () => q,
-    maybeSingle: async () => ({ data: row, error: null }),
-  };
-  return { client: { from: () => q } as unknown as SupabaseClient, selected };
-}
-
-/** One `health_samples` row, as the join with `health_sources` returns it. */
-type SampleRow = { id: string; user_id: string; type: string; value: number; unit: string;
-  start_time: string; end_time: string; tz: string; device_label: string;
-  health_sources: { kind: string } };
-
-/** The raw read orders by `(start_time, id)`, so every fixture row needs a stable unique id. */
-let nextId = 0;
-
-function sample(type: string, value: number, unit: string, start: string, end: string,
-    deviceLabel: string, kind: string, tz: string = TZ): SampleRow {
-  return { id: `00000000-0000-4000-8000-${String(nextId++).padStart(12, "0")}`,
-    user_id: USER_ID, type, value, unit, start_time: start, end_time: end, tz,
-    device_label: deviceLabel, health_sources: { kind } };
-}
-
-/**
- * One day with every overlap the audit named: a Watch and a phone that share an hour of steps and
- * active energy, an Apple sleep sample longer than Oura's, two RHR samples, two HRV samples and two
- * readiness scores. The SQL view would answer 1600 steps and 500 sleep minutes; the roll-up answers
- * 1300 and 444.
- */
-const DAY_ROWS: SampleRow[] = [
-  sample("step_count", 1000, "count", "2026-09-15T17:00:00Z", "2026-09-15T18:00:00Z",
-    "Apple Watch", "health_auto_export"),
-  sample("step_count", 600, "count", "2026-09-15T17:30:00Z", "2026-09-15T18:30:00Z",
-    "My iPhone", "apple_health_shortcut"),
-  sample("active_energy", 300, "kcal", "2026-09-15T17:00:00Z", "2026-09-15T18:00:00Z",
-    "Apple Watch", "health_auto_export"),
-  sample("active_energy", 120, "kcal", "2026-09-15T17:30:00Z", "2026-09-15T18:30:00Z",
-    "My iPhone", "apple_health_shortcut"),
-  sample("sleep_asleep", 500, "min", "2026-09-15T04:00:00Z", "2026-09-15T12:20:00Z",
-    "Apple Watch", "health_auto_export"),
-  // Both start after 04:00Z, i.e. after local midnight in New York — a 03:00Z start would bucket
-  // the Oura night into 14 Sep (lib/health/daily.ts localDateOf).
-  sample("sleep_asleep", 444, "min", "2026-09-15T04:30:00Z", "2026-09-15T11:54:00Z",
-    "Oura", "oura"),
-  // Eighth round, finding 4: fractional heart values, so the export has to prove it carries the
-  // number the watch reported rather than the whole number the old roll-up rounded it to.
-  sample("resting_heart_rate", 52.5, "bpm", "2026-09-15T06:00:00Z", "2026-09-15T06:05:00Z",
-    "Oura", "oura"),
-  sample("resting_heart_rate", 47.4, "bpm", "2026-09-15T06:30:00Z", "2026-09-15T06:35:00Z",
-    "Oura", "oura"),
-  sample("hrv_sdnn", 40.5, "ms", "2026-09-15T06:00:00Z", "2026-09-15T06:05:00Z", "Oura", "oura"),
-  sample("hrv_sdnn", 50.25, "ms", "2026-09-15T06:30:00Z", "2026-09-15T06:35:00Z", "Oura", "oura"),
-  sample("readiness_score", 82, "score", "2026-09-15T11:00:00Z", "2026-09-15T11:00:00Z",
-    "Oura", "oura"),
-  sample("readiness_score", 70, "score", "2026-09-15T12:00:00Z", "2026-09-15T12:05:00Z",
-    "Oura", "oura"),
-  sample("body_mass", 57.6, "kg", "2026-09-15T11:12:00Z", "2026-09-15T11:12:00Z",
-    "Withings", "manual"),
-];
-
-const EXPECTED_DAY = { local_date: "2026-09-15", steps: 1300, active_kcal: 360,
-  sleep_minutes: 444, body_mass_kg: 57.6, resting_heart_rate: 47.4, hrv_sdnn: 45.375,
-  readiness_score: 70 };
-
-type Filter = { op: "eq" | "gte" | "gt" | "lte" | "lt"; column: string; value: unknown };
-type Call = { table: string; select: string; filters: Filter[];
-  order: { column: string; ascending: boolean }[]; limit?: number; offset?: number;
-  /** The keyset continuation `rawSamples` sends: strictly after this `(start_time, id)`. */
-  after?: { time: string; id: string } };
-
-/** PostgREST stops a response at `max_rows` (supabase/config.toml), silently. */
-const MAX_ROWS = 1000;
-
-function compare(a: unknown, b: unknown, op: Filter["op"], column: string): boolean {
-  if (column === "start_time" || column === "local_date") {
-    const [x, y] = [String(a), String(b)];
-    if (op === "eq") return x === y;
-    if (op === "gte") return x >= y;
-    if (op === "gt") return x > y;
-    if (op === "lte") return x <= y;
-    return x < y;
-  }
-  if (op === "eq") return String(a) === String(b);
-  throw new Error(`unsupported filter ${op} on ${column}`);
-}
-
-/**
- * The builder the real PostgREST client has, over an in-memory `health_samples` table: every
- * filter, order and limit is applied for real, so `sampleSpan` and `mergedDays` see the same rows
- * a branch would return.
- */
-function healthClient(rows: SampleRow[]) {
-  const calls: Call[] = [];
-  const from = (table: string) => {
-    const call: Call = { table, select: "", filters: [], order: [] };
-    calls.push(call);
-    const q = {
-      select(columns: string) { call.select = columns; return q; },
-      eq(column: string, value: unknown) { call.filters.push({ op: "eq", column, value }); return q; },
-      gte(column: string, value: unknown) { call.filters.push({ op: "gte", column, value }); return q; },
-      gt(column: string, value: unknown) { call.filters.push({ op: "gt", column, value }); return q; },
-      lte(column: string, value: unknown) { call.filters.push({ op: "lte", column, value }); return q; },
-      lt(column: string, value: unknown) { call.filters.push({ op: "lt", column, value }); return q; },
-      order(column: string, options?: { ascending?: boolean }) {
-        call.order.push({ column, ascending: options?.ascending !== false });
-        return q;
-      },
-      limit(n: number) { call.limit = n; return q; },
-      range(from: number, to: number) { call.offset = from; call.limit = to - from + 1; return q; },
-      or(filter: string) { call.after = keysetOf(filter); return q; },
-      then<T>(resolve: (value: { data: SampleRow[]; error: null }) => T) {
-        return Promise.resolve({ data: select(rows, call), error: null }).then(resolve);
-      },
-    };
-    return q;
-  };
-  return { client: { from } as unknown as SupabaseClient, calls };
-}
-
-/** `start_time.gt.<t>,and(start_time.eq.<t>,id.gt.<id>)` — the one continuation `rawSamples` sends. */
-function keysetOf(filter: string): { time: string; id: string } {
-  const match = /^start_time\.gt\.([^,]+),and\(start_time\.eq\.([^,]+),id\.gt\.([^)]+)\)$/
-    .exec(filter);
-  if (!match) throw new Error(`unsupported or() continuation: ${filter}`);
-  return { time: match[2], id: match[3] };
-}
-
-function select(rows: SampleRow[], call: Call): SampleRow[] {
-  let out = rows.filter((row) => call.filters.every((filter) =>
-    compare((row as unknown as Record<string, unknown>)[filter.column], filter.value, filter.op,
-      filter.column)));
-  if (call.after) {
-    const { time, id } = call.after;
-    out = out.filter((row) => {
-      const at = String(row.start_time), key = String(row.id);
-      return at > time || (at === time && key > id);
-    });
-  }
-  for (const { column, ascending } of [...call.order].reverse()) {
-    out = [...out].sort((a, b) => {
-      const x = String((a as unknown as Record<string, string>)[column] ?? "");
-      const y = String((b as unknown as Record<string, string>)[column] ?? "");
-      return ascending ? x.localeCompare(y) : y.localeCompare(x);
-    });
-  }
-  const offset = call.offset ?? 0;
-  return out.slice(offset, offset + Math.min(call.limit ?? MAX_ROWS, MAX_ROWS));
-}

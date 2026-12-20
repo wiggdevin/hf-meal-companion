@@ -1,340 +1,540 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import CommunityTop from "@/components/jados/CommunityTop";
 import Discover from "@/components/jados/Discover";
+import { Kit, Runner } from "@/components/jados/Kit";
 import ClubsPanel from "@/components/social/ClubsPanel";
-import CommunityFeed from "@/components/social/CommunityFeed";
-import CommunityFeedFilters from "@/components/social/CommunityFeedFilters";
-import CommunityGateHero from "@/components/social/CommunityGateHero";
-import CommunityMemberSheets from "@/components/social/CommunityMemberSheets";
+import CommentsSheet from "@/components/social/CommentsSheet";
+import { OPT_IN_RULES_LINE } from "@/components/social/CommunityOptInCard";
 import type { CommunitySegment } from "@/components/social/CommunitySegments";
+import MessagesSheet from "@/components/social/MessagesSheet";
+import PostComposerSheet from "@/components/social/PostComposerSheet";
+import PostMediaCard from "@/components/social/PostMediaCard";
 import PrivateLearningView from "@/components/social/PrivateLearningView";
 import ProfilePanel, { LeaveCommunityControl } from "@/components/social/ProfilePanel";
-import { useCommunityWorkspace } from "@/components/social/useCommunityWorkspace";
+import ReportSheet, { type ReportTarget } from "@/components/social/ReportSheet";
+import { getCircles, getSocialFeed, getSocialMe, interactPost, isAdultRequiredError, isSocialRevocationError, onSocialRevocation,
+  socialErrMsg, SocialApiError, withdrawSocialPost, type FeedTab, type SocialMeResponse } from "@/components/social/social-client";
+import { readStashedTribePreference } from "@/components/social/tribe-preference";
 import Button, { buttonClasses } from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
+import Chip from "@/components/ui/Chip";
+import EmptyState from "@/components/ui/EmptyState";
 import Notice from "@/components/ui/Notice";
 import PageTitle from "@/components/ui/PageTitle";
+import SearchField from "@/components/ui/SearchField";
+import Tag from "@/components/ui/Tag";
 import { lazySheet, useIdlePreload } from "@/components/ui/lazy-sheet";
-import { currentAccountOrNull } from "@/lib/device/account";
+import { currentAccountOrNull, onAccountGone, onAccountReady, type AccountHandle } from "@/lib/device/account";
+import type { SocialCircle, SocialPostView, SocialProfilePublic, Tribe } from "@/lib/social/types";
 
-const OptInSheet = lazySheet(
-  () => import("@/components/social/OptInSheet"),
-  "Join JADOS Community",
-);
-const GATE_LAZY_SHEETS = [OptInSheet];
+const OptInSheet = lazySheet(() => import("@/components/social/OptInSheet"), "Join JADOS Community");
+const AdaptRecipeSheet = lazySheet(() => import("@/components/social/AdaptRecipeSheet"), "Adapt for me");
+const LAZY_SHEETS = [OptInSheet, AdaptRecipeSheet];
+const EMPTY_CONSENTS = { weight_milestone: false, avg_meal_cost: false, active_streak: false };
+const QUICK_CIRCLES = [
+  { slug: "la-lunches", label: "Healthy Lunches in LA" }, { slug: "under-8-meals", label: "Under $8 Meals" },
+  { slug: "fitness-routines", label: "Fitness Routines" }, { slug: "high-protein-recipes", label: "High-Protein Recipes" },
+] as const;
+const FEED_TABS = [
+  { id: "for_you", label: "For You" }, { id: "sweet", label: "Sweet (Sugar)" },
+  { id: "salty", label: "Salty (Salt)" }, { id: "following", label: "Following" },
+] as const;
+const SAMPLES = [
+  { id: "sample-bowl", title: "Salmon rice bowl", meta: "$7.40 · 42 g protein", image: "/meal-art/salmon.webp" },
+  { id: "sample-run", title: "Hill intervals · 30 min", meta: "Eastside Run Club" },
+  { id: "sample-oats", title: "Overnight berry oats", meta: "$3.20 · Sugar tribe", image: "/meal-art/oats-porridge.webp" },
+] as const;
+type SheetState =
+  | null
+  | { kind: "optIn" | "composer" }
+  | { kind: "comments" | "adapt"; post: SocialPostView }
+  | { kind: "dm"; post: SocialPostView | null; recipient: SocialProfilePublic | null }
+  | { kind: "report"; target: ReportTarget };
+type AccountState = {
+  me: SocialMeResponse | null; loading: boolean; error: string | null;
+  accessError: string | null; leftNotice: string | null; minorLocked: boolean;
+};
+const INIT_ACCT: AccountState = { me: null, loading: true, error: null, accessError: null, leftNotice: null, minorLocked: false };
+type FeedState = {
+  posts: SocialPostView[]; nextCursor: string | null; loadingMore: boolean;
+  settledKey: string | null; error: string | null; errorKind: "initial" | "more";
+};
+const INIT_FEED: FeedState = {
+  posts: [], nextCursor: null, loadingMore: false, settledKey: null, error: null, errorKind: "initial",
+};
+type FilterState = { section: "feed" | "discover" | "clubs"; tab: FeedTab; circle: string | null; search: string };
+function feedParams(f: FilterState) {
+  const t = f.search.trim(), isTag = t.startsWith("#") || t.includes("-"), isUnder8 = /^under\s*\$?8/i.test(t);
+  return {
+    filter: f.tab, circle: f.circle ?? (isUnder8 ? "under-8-meals" : undefined),
+    city: t && !isTag && !isUnder8 ? t : undefined,
+    tag: t && !isUnder8 && isTag ? (t.startsWith("#") ? t.slice(1) : t).toLowerCase() : undefined,
+  };
+}
+
+function GateHero({ onJoin }: { onJoin: () => void }) {
+  return (
+    <section className="community-gate" aria-labelledby="community-gate-heading" data-testid="community-gate-hero">
+      <h2 id="community-gate-heading" className="sr-only">Join JADOS Community</h2>
+      <Kit screen="community">
+        <div className="media-card community-gate-hero">
+          <div className="media-card-bg" aria-hidden="true"><Runner /></div>
+          <span className="media-card-layer community-gate-overline">JADOS / COMMUNITY · 18+</span>
+          <div className="media-card-layer community-gate-copy">
+            <h3 className="community-gate-title">Cook, train and share with your circle.</h3>
+            <p className="community-gate-note">Opt in to post and follow. Private planning stays private.</p>
+            <button type="button" className="community-gate-cta min-h-11" onClick={onJoin}>Join the community</button>
+          </div>
+        </div>
+      </Kit>
+      <p className="community-gate-rules">{OPT_IN_RULES_LINE}</p>
+      <div className="community-sample-rail" aria-hidden="true" data-testid="community-sample-rail">
+        {SAMPLES.map((item) => (
+          <div key={item.id} className="community-sample-card">
+            {"image" in item ? (
+              // eslint-disable-next-line @next/next/no-img-element -- local static sample art
+              <img src={item.image} alt="" className="community-sample-card-bg" />
+            ) : (
+              <div className="community-sample-card-bg"><Kit screen="community"><Runner /></Kit></div>
+            )}
+            <span className="community-sample-badge">Sample</span>
+            <div className="community-sample-meta"><strong>{item.title}</strong><span>{item.meta}</span></div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 export default function CommunityWorkspace() {
-  const ws = useCommunityWorkspace();
+  const [acct, setAcct] = useState<AccountState>(INIT_ACCT);
+  const [tribe, setTribe] = useState<Tribe>("sweet");
+  const [circles, setCircles] = useState<SocialCircle[]>([]);
+  const [feed, setFeed] = useState<FeedState>(INIT_FEED);
+  const [actionErr, setActionErr] = useState<{ msg: string; adaptPost?: SocialPostView } | null>(null);
+  const [filter, setFilter] = useState<FilterState>({ section: "feed", tab: "for_you", circle: null, search: "" });
+  const [savedOnly, setSavedOnly] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
+  const [sheet, setSheet] = useState<SheetState>(null);
+  const [sessionEpoch, setSessionEpoch] = useState(0);
+  const [activePostId, setActivePostId] = useState<string | null>(null);
+
+  const epochRef = useRef(0);
+  const feedEpochRef = useRef(0);
+  const mountedRef = useRef(true);
   const leftNoticeRef = useRef<HTMLDivElement | null>(null);
-  useIdlePreload(GATE_LAZY_SHEETS);
+  const cardRefs = useRef(new Map<string, HTMLElement>());
+
+  useIdlePreload(LAZY_SHEETS);
+  useEffect(() => { if (acct.leftNotice) leftNoticeRef.current?.focus(); }, [acct.leftNotice]);
+
+  const { me } = acct;
+  const canLoadFeed = Boolean(me?.adultVerified && me.socialOptedIn && me.hasProfile);
+  const feedKey = `${filter.tab}:${filter.circle ?? ""}:${filter.search.trim()}`;
+  const feedLoading = canLoadFeed && feed.settledKey !== feedKey;
+  const visiblePosts = savedOnly ? feed.posts.filter((p) => p.viewerSaved) : feed.posts;
+  const isMember = Boolean(canLoadFeed && me?.profile && !acct.minorLocked);
+  const currentPostId = visiblePosts.some((p) => p.id === activePostId) ? activePostId : (visiblePosts[0]?.id ?? null);
 
   useEffect(() => {
-    if (ws.leftNotice) leftNoticeRef.current?.focus();
-  }, [ws.leftNotice]);
+    if (typeof IntersectionObserver === "undefined" || visiblePosts.length === 0) return;
+    const io = new IntersectionObserver((entries) => {
+      let bestId: string | null = null;
+      let bestRatio = 0;
+      for (const e of entries) {
+        const id = (e.target as HTMLElement).dataset.postId;
+        if (id && e.isIntersecting && e.intersectionRatio >= bestRatio) { bestId = id; bestRatio = e.intersectionRatio; }
+      }
+      if (bestId) setActivePostId(bestId);
+    }, { threshold: [0.55, 0.75] });
+    for (const el of cardRefs.current.values()) io.observe(el);
+    return () => io.disconnect();
+  }, [visiblePosts]);
 
-  const activeSegment: CommunitySegment =
-    ws.section === "clubs"
-      ? "clubs"
-      : ws.section === "discover"
-        ? "discover"
-        : ws.tab === "following"
-          ? "following"
-          : "for_you";
+  const clearSocial = useCallback(() => {
+    setSessionEpoch(++epochRef.current);
+    feedEpochRef.current += 1;
+    setFeed(INIT_FEED); setActionErr(null); setCircles([]);
+    setFilter((p) => ({ ...p, section: "feed" }));
+    setShowProfile(false); setSavedOnly(false); setSheet(null);
+  }, []);
 
-  function handleSelectSegment(next: CommunitySegment) {
-    if (next === "clubs" || next === "discover") {
-      ws.setSection(next);
-      return;
+  const handleRevoke = useCallback((error: SocialApiError) => {
+    clearSocial();
+    const isAdult = isAdultRequiredError(error);
+    setAcct((p) => ({
+      me: p.me && {
+        ...p.me,
+        adultVerified: isAdult ? false : p.me.adultVerified,
+        socialOptedIn: error.code === "social_opt_in_required" ? false : p.me.socialOptedIn,
+        hasProfile: false, profile: null, avatarUrl: null, badges: [],
+      },
+      loading: false, error: null, accessError: error.message, leftNotice: p.leftNotice,
+      minorLocked: isAdult ? true : p.minorLocked,
+    }));
+  }, [clearSocial]);
+
+  const handleLeft = useCallback(() => {
+    clearSocial();
+    setAcct((p) => ({
+      ...p,
+      me: p.me && {
+        ...p.me, socialOptedIn: false, hasProfile: false, profile: null, avatarUrl: null, consents: EMPTY_CONSENTS, badges: [],
+      },
+      loading: false, error: null, accessError: null,
+      leftNotice: "You left the community. Nothing was deleted — you can come back any time.",
+    }));
+  }, [clearSocial]);
+
+  const applyMe = useCallback((data: SocialMeResponse) => {
+    const active = Boolean(data.adultVerified && data.socialOptedIn && data.hasProfile && data.profile);
+    if (!active) clearSocial();
+    setAcct((p) => ({
+      me: data, loading: false, error: null, accessError: null,
+      leftNotice: active ? null : p.leftNotice, minorLocked: active ? false : p.minorLocked,
+    }));
+    const nextTribe = data.profile?.tribe ?? data.tribe ?? readStashedTribePreference();
+    if (nextTribe) setTribe(nextTribe);
+    if (active) {
+      const epoch = epochRef.current;
+      void getCircles().then((r) => { if (epochRef.current === epoch) setCircles(r.circles); }).catch(() => {});
     }
-    ws.setSection("feed");
-    const targetTab = next === "following" ? "following" : "for_you";
-    if (ws.tab !== targetTab) {
-      ws.resetFeedState();
-      ws.setTab(targetTab);
+  }, [clearSocial]);
+
+  const fetchAccount = useCallback(async (account: AccountHandle | null, isLive: () => boolean = () => true) => {
+    if (!account) { if (isLive()) setAcct((p) => ({ ...p, loading: false })); return; }
+    const epoch = epochRef.current;
+    try {
+      const data = await getSocialMe();
+      if (isLive() && epochRef.current === epoch) applyMe(data);
+    } catch (c) {
+      if (isLive() && epochRef.current === epoch && !isSocialRevocationError(c)) {
+        setAcct((p) => ({ ...p, loading: false, error: socialErrMsg(c, "Could not load JADOS Community.") }));
+      }
+    } finally { if (isLive()) setAcct((p) => ({ ...p, loading: false })); }
+  }, [applyMe]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    let live = true;
+    const isLive = () => live;
+    const unrevoke = onSocialRevocation((e) => { if (live) handleRevoke(e); });
+    const existing = currentAccountOrNull();
+    if (existing) void fetchAccount(existing, isLive);
+    const unready = onAccountReady((h) => { void fetchAccount(h, isLive); });
+    const ungone = onAccountGone(() => { clearSocial(); setAcct({ ...INIT_ACCT, loading: false }); });
+    return () => { live = false; mountedRef.current = false; unrevoke(); unready(); ungone(); };
+  }, [clearSocial, fetchAccount, handleRevoke]);
+
+  const fetchFeed = useCallback(async (cursor?: string, isLive = () => mountedRef.current) => {
+    if (!canLoadFeed || (cursor && (feed.loadingMore || feedLoading))) return;
+    const epoch = cursor ? feedEpochRef.current : ++feedEpochRef.current;
+    if (cursor) setFeed((p) => ({ ...p, loadingMore: true, error: null }));
+    try {
+      const res = await getSocialFeed({ ...feedParams(filter), ...(cursor ? { cursor } : {}) });
+      if (!isLive() || feedEpochRef.current !== epoch) return;
+      setFeed((p) => ({
+        posts: cursor ? [...p.posts, ...res.items.filter((x) => !p.posts.some((y) => y.id === x.id))] : res.items,
+        nextCursor: res.nextCursor ?? null, loadingMore: false,
+        settledKey: cursor ? p.settledKey : feedKey, error: null, errorKind: "initial",
+      }));
+    } catch (c) {
+      if (!isLive() || feedEpochRef.current !== epoch) return;
+      setFeed((p) => ({
+        ...p, loadingMore: false, settledKey: cursor ? p.settledKey : feedKey,
+        errorKind: cursor ? "more" : "initial",
+        error: socialErrMsg(c, cursor ? "Could not load more posts." : "Could not load feed."),
+      }));
+    }
+  }, [canLoadFeed, feed.loadingMore, feedLoading, filter, feedKey]);
+
+  useEffect(() => {
+    if (!canLoadFeed) return;
+    let live = true;
+    void fetchFeed(undefined, () => live);
+    return () => { live = false; };
+  }, [canLoadFeed, filter.tab, filter.circle, filter.search]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const patchPosts = (fn: (prev: SocialPostView[]) => SocialPostView[]) => setFeed((p) => ({ ...p, posts: fn(p.posts) }));
+  const patchPost = (id: string, patch: Partial<SocialPostView>) =>
+    patchPosts((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+
+  async function runOpt(apply: () => void, req: () => Promise<unknown>, rollback: () => void, fb: string, adapt?: SocialPostView) {
+    const epoch = feedEpochRef.current;
+    setActionErr(null); apply();
+    try { await req(); } catch (c) {
+      if (feedEpochRef.current !== epoch) return;
+      rollback();
+      const canAdapt = adapt && c instanceof SocialApiError && (c.code === "recipe_policy_blocked" || c.code === "recipe_unverified");
+      setActionErr({ msg: socialErrMsg(c, fb), adaptPost: canAdapt ? adapt : undefined });
     }
   }
+
+  const updateFilter = (patch: Partial<FilterState>, reset = false) => {
+    if (reset) {
+      feedEpochRef.current += 1;
+      setFeed((p) => ({ ...INIT_FEED, settledKey: p.settledKey }));
+      setActionErr(null);
+    }
+    setFilter((p) => ({ ...p, ...patch }));
+  };
+
+  const activeSeg: CommunitySegment =
+    filter.section !== "feed" ? filter.section : filter.tab === "following" ? "following" : "for_you";
+  const selectSeg = (next: CommunitySegment) => {
+    if (next === "clubs" || next === "discover") { updateFilter({ section: next }); return; }
+    const tab = next === "following" ? "following" : "for_you";
+    updateFilter({ section: "feed", tab }, filter.tab !== tab);
+  };
+
+  const onLike = (post: SocialPostView) => {
+    const liked = !post.viewerLiked;
+    void runOpt(
+      () => patchPost(post.id, { viewerLiked: liked, likeCount: Math.max(0, post.likeCount + (liked ? 1 : -1)) }),
+      () => interactPost(post.id, { action: liked ? "like" : "unlike" }),
+      () => patchPost(post.id, { viewerLiked: post.viewerLiked, likeCount: post.likeCount }),
+      "Could not update like.",
+    );
+  };
+  const onSave = (post: SocialPostView) => {
+    if (post.viewerSaved || !post.recipePayload?.ingredients?.length) return;
+    void runOpt(
+      () => patchPost(post.id, { viewerSaved: true, saveCount: post.saveCount + 1 }),
+      () => interactPost(post.id, { action: "save_recipe" }),
+      () => patchPost(post.id, { viewerSaved: post.viewerSaved, saveCount: post.saveCount }),
+      "Could not save recipe.", post,
+    );
+  };
+  const onFollow = (post: SocialPostView) => {
+    const next = !post.author.isFollowing;
+    const id = post.author.publicProfileId;
+    const set = (v: boolean) => patchPosts((ps) => ps.map((p) => (
+      p.author.publicProfileId === id ? { ...p, author: { ...p.author, isFollowing: v } } : p
+    )));
+    void runOpt(
+      () => set(next), () => interactPost(post.id, { action: next ? "follow" : "unfollow" }),
+      () => set(Boolean(post.author.isFollowing)), "Could not update follow status.",
+    );
+  };
+  const onBlock = (post: SocialPostView) => {
+    const snap = feed.posts;
+    void runOpt(
+      () => patchPosts((ps) => ps.filter((p) => p.author.publicProfileId !== post.author.publicProfileId)),
+      () => interactPost(post.id, { action: "block" }), () => patchPosts(() => snap), "Could not block account.",
+    );
+  };
+  const onWithdraw = (post: SocialPostView) => {
+    const idx = feed.posts.findIndex((p) => p.id === post.id);
+    void runOpt(
+      () => {
+        patchPosts((ps) => ps.filter((p) => p.id !== post.id));
+        if (sheet && "post" in sheet && sheet.post?.id === post.id) setSheet(null);
+        if (actionErr?.adaptPost?.id === post.id) setActionErr(null);
+      },
+      () => withdrawSocialPost(post.id),
+      () => patchPosts((ps) => {
+        if (ps.some((p) => p.id === post.id)) return ps;
+        const n = [...ps]; n.splice(idx >= 0 ? Math.min(idx, n.length) : 0, 0, post); return n;
+      }),
+      "Could not withdraw post.",
+    );
+  };
+
+  const closeSheet = () => setSheet(null);
+  const scrollTop = () => window.scrollTo({ top: 0 });
+  const getEpoch = useCallback(() => epochRef.current, []);
+  const circleChips = circles.length > 0 ? circles.map((c) => ({ slug: c.slug, label: c.name })) : QUICK_CIRCLES;
 
   return (
     <MotionConfig reducedMotion="user">
       <main className="community-workspace-main mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-12">
-        {ws.isMember ? (
-          <h1 className="sr-only">JADOS Community</h1>
-        ) : (
-          <PageTitle
-            eyebrow="Just A Dash Of Sugar · Just A Dash Of Salt"
-            title="JADOS Community"
-          />
+        {isMember ? <h1 className="sr-only">JADOS Community</h1> : (
+          <PageTitle eyebrow="Just A Dash Of Sugar · Just A Dash Of Salt" title="JADOS Community" />
         )}
-
-        {ws.meError && (
+        {acct.error && (
           <Notice
-            tone="error"
-            title={ws.meError}
+            tone="error" title={acct.error}
             action={{
               label: "Retry",
-              onClick: () => {
-                ws.setMeLoading(true);
-                void ws.fetchAccountSocial(currentAccountOrNull());
-              },
+              onClick: () => { setAcct((p) => ({ ...p, loading: true })); void fetchAccount(currentAccountOrNull()); },
             }}
           />
         )}
-
-        {ws.accessError && <Notice tone="error" title={ws.accessError} />}
-
-        {ws.leftNotice && (
+        {acct.accessError && <Notice tone="error" title={acct.accessError} />}
+        {acct.leftNotice && (
           <div ref={leftNoticeRef} tabIndex={-1} className="outline-none">
-            <Notice tone="info" title={ws.leftNotice} onDismiss={() => ws.setLeftNotice(null)} />
+            <Notice tone="info" title={acct.leftNotice} onDismiss={() => setAcct((p) => ({ ...p, leftNotice: null }))} />
           </div>
         )}
-
-        {ws.meLoading && !ws.me && (
-          <div className="shell" role="status" aria-label="Loading JADOS Community">
-            <div className="community-skeleton-hero" />
-          </div>
+        {acct.loading && !me && (
+          <div className="shell" role="status" aria-label="Loading JADOS Community"><div className="community-skeleton-hero" /></div>
         )}
 
-        {!ws.meLoading && ws.minorLocked && (
+        {!acct.loading && !isMember && (
           <>
-            <CardFrame as="section" size="md" title="18+ Community" meta="Private planning stays active">
-              <p className="m-0 pt-2 text-body-md text-graphite">
-                Private planning stays active — JADOS Community requires 18+.
-              </p>
-            </CardFrame>
-            <PrivateLearningView eyebrow="Private learning · Zero social access" />
-          </>
-        )}
-
-        {!ws.meLoading && !ws.minorLocked && !ws.isMember && (
-          <>
-            <CommunityGateHero onJoinClick={() => ws.setOptInOpen(true)} />
-            <PrivateLearningView eyebrow="Private learning · No opt-in needed" />
-          </>
-        )}
-
-        {!ws.meLoading && !ws.isMember && ws.me?.socialOptedIn && (
-          <CardFrame as="section" size="md" title="Community membership" meta="Your account is still opted in">
-            <div className="mt-3">
-              <LeaveCommunityControl onLeft={ws.handleCommunityLeft} />
-            </div>
-          </CardFrame>
-        )}
-
-        {!ws.meLoading && !ws.minorLocked && !ws.isMember && (
-          <AnimatePresence>
-            {ws.optInOpen && (
-              <OptInSheet
-                tribe={ws.tribe}
-                onTribeChange={ws.setTribe}
-                getSessionEpoch={ws.getSessionEpoch}
-                onMinorLocked={() => ws.setMinorLocked(true)}
-                onClearAccessError={() => ws.setAccessError(null)}
-                onJoined={ws.applySocialMe}
-                onRefetchAccount={ws.fetchAccountSocial}
-                onClose={() => ws.setOptInOpen(false)}
-              />
+            {acct.minorLocked ? (
+              <CardFrame as="section" size="md" title="18+ Community" meta="Private planning stays active">
+                <p className="m-0 pt-2 text-body-md text-graphite">Private planning stays active — JADOS Community requires 18+.</p>
+              </CardFrame>
+            ) : <GateHero onJoin={() => setSheet({ kind: "optIn" })} />}
+            <PrivateLearningView
+              eyebrow={acct.minorLocked ? "Private learning · Zero social access" : "Private learning · No opt-in needed"}
+            />
+            {me?.socialOptedIn && (
+              <CardFrame as="section" size="md" title="Community membership" meta="Your account is still opted in">
+                <div className="mt-3"><LeaveCommunityControl onLeft={handleLeft} /></div>
+              </CardFrame>
             )}
-          </AnimatePresence>
+            {!acct.minorLocked && (
+              <AnimatePresence>
+                {sheet?.kind === "optIn" && (
+                  <OptInSheet
+                    tribe={tribe} onTribeChange={setTribe} getSessionEpoch={getEpoch}
+                    onMinorLocked={() => setAcct((p) => ({ ...p, minorLocked: true }))}
+                    onClearAccessError={() => setAcct((p) => ({ ...p, accessError: null }))}
+                    onJoined={applyMe} onRefetchAccount={fetchAccount} onClose={closeSheet}
+                  />
+                )}
+              </AnimatePresence>
+            )}
+          </>
         )}
 
-        {ws.isMember && ws.me && (
+        {isMember && me && (
           <>
             <CommunityTop
-              posts={ws.visiblePosts}
-              me={ws.me.profile}
-              saved={ws.savedOnly}
-              activeSegment={activeSegment}
-              onSelectSegment={handleSelectSegment}
-              messages={() => {
-                ws.setDmPost(null);
-                ws.setDmRecipient(null);
-                ws.setDmOpen(true);
-              }}
-              create={() => ws.setComposerOpen(true)}
-              profile={() => {
-                ws.setShowProfile((prev) => !prev);
-                window.scrollTo({ top: 0 });
-              }}
-              discover={() => {
-                ws.setSection("discover");
-                window.scrollTo({ top: 0 });
-              }}
-              following={() => handleSelectSegment("following")}
-              showSaved={() => {
-                ws.setSection("feed");
-                ws.setSavedOnly((prev) => !prev);
-                window.scrollTo({ top: 0 });
-              }}
+              posts={visiblePosts} me={me.profile} saved={savedOnly} activeSegment={activeSeg} onSelectSegment={selectSeg}
+              messages={() => setSheet({ kind: "dm", post: null, recipient: null })}
+              create={() => setSheet({ kind: "composer" })}
+              profile={() => { setShowProfile((p) => !p); scrollTop(); }}
+              discover={() => { updateFilter({ section: "discover" }); scrollTop(); }}
+              following={() => selectSeg("following")}
+              showSaved={() => { updateFilter({ section: "feed" }); setSavedOnly((p) => !p); scrollTop(); }}
             />
-
             <div className="community-train-row">
-              <Link
-                href="/train"
-                className={buttonClasses({ variant: "ghost", size: "md" })}
-              >
-                1-to-1 activity shares on Train
-              </Link>
+              <Link href="/train" className={buttonClasses({ variant: "ghost", size: "md" })}>1-to-1 activity shares on Train</Link>
             </div>
-
-            {ws.savedOnly && (
-              <Button variant="secondary" onClick={() => ws.setSavedOnly(false)}>
-                Saved in this feed · Show all
-              </Button>
-            )}
-
-            {ws.showProfile && (
+            {savedOnly && <Button variant="secondary" onClick={() => setSavedOnly(false)}>Saved in this feed · Show all</Button>}
+            {showProfile && (
               <ProfilePanel
-                key={ws.sessionEpoch}
-                me={ws.me}
-                circles={ws.circles}
-                onSaved={(updated) => {
-                  if (ws.getSessionEpoch() !== ws.sessionEpoch) return;
-                  ws.applySocialMe(updated);
-                }}
-                onCircleToggled={(circleId, joined) => {
-                  ws.setCircles((prev) => prev.map((c) => (c.id === circleId ? { ...c, joined } : c)));
-                }}
-                onLeft={ws.handleCommunityLeft}
-                onClose={() => ws.setShowProfile(false)}
+                key={sessionEpoch} me={me} circles={circles}
+                onSaved={(u) => { if (getEpoch() === sessionEpoch) applyMe(u); }}
+                onCircleToggled={(id, joined) => setCircles((p) => p.map((c) => (c.id === id ? { ...c, joined } : c)))}
+                onLeft={handleLeft} onClose={() => setShowProfile(false)}
               />
             )}
 
-            {ws.section === "clubs" ? (
+            {filter.section === "clubs" ? (
               <ClubsPanel
-                viewerHandle={ws.me.profile?.handle ?? null}
-                onReportClub={(club) =>
-                  ws.setReportTarget({
-                    targetKind: "club",
-                    targetId: club.id,
-                    label: `club "${club.name}"`,
-                  })
-                }
+                viewerHandle={me.profile?.handle ?? null}
+                onReportClub={(c) => setSheet({
+                  kind: "report", target: { targetKind: "club", targetId: c.id, label: `club "${c.name}"` },
+                })}
               />
-            ) : ws.section === "discover" ? (
+            ) : filter.section === "discover" ? (
               <Discover
-                posts={ws.visiblePosts}
+                posts={visiblePosts}
                 onSelectPost={(post) => {
-                  ws.setSection("feed");
-                  requestAnimationFrame(() => {
-                    document.getElementById(`post-${post.id}`)?.scrollIntoView({ block: "center" });
-                  });
+                  updateFilter({ section: "feed" });
+                  requestAnimationFrame(() => document.getElementById(`post-${post.id}`)?.scrollIntoView({ block: "center" }));
                 }}
               />
             ) : (
               <>
-                {ws.actionError && (
+                {actionErr && (
                   <Notice
-                    tone="error"
-                    title={ws.actionError}
-                    action={
-                      ws.actionErrorAdaptPost
-                        ? {
-                            label: "Adapt for me",
-                            onClick: () => {
-                              const target = ws.actionErrorAdaptPost;
-                              ws.setActionError(null);
-                              ws.setActionErrorAdaptPost(null);
-                              ws.setAdaptPost(target);
-                            },
-                          }
-                        : undefined
-                    }
-                    onDismiss={() => {
-                      ws.setActionError(null);
-                      ws.setActionErrorAdaptPost(null);
-                    }}
+                    tone="error" title={actionErr.msg} onDismiss={() => setActionErr(null)}
+                    action={actionErr.adaptPost ? {
+                      label: "Adapt for me",
+                      onClick: () => { const p = actionErr.adaptPost!; setActionErr(null); setSheet({ kind: "adapt", post: p }); },
+                    } : undefined}
                   />
                 )}
-
-                {ws.feedError && (
+                {feed.error && (
                   <Notice
-                    tone="error"
-                    title={ws.feedError}
+                    tone="error" title={feed.error}
                     action={{
                       label: "Try again",
                       onClick: () => {
-                        if (ws.feedErrorKind === "more" && ws.nextCursor) {
-                          void ws.handleLoadMore();
-                        } else {
-                          ws.setSettledFeedKey(null);
-                          void ws.fetchFeed();
-                        }
+                        if (feed.errorKind === "more" && feed.nextCursor) void fetchFeed(feed.nextCursor);
+                        else { setFeed((p) => ({ ...p, settledKey: null })); void fetchFeed(); }
                       },
                     }}
                   />
                 )}
-
-                <CommunityFeed
-                  posts={ws.visiblePosts}
-                  afterFirst={
-                    ws.tab !== "following" ? (
-                      <CommunityFeedFilters
-                        profile={ws.me.profile}
-                        tab={ws.tab}
-                        circles={ws.circles}
-                        activeCircle={ws.activeCircle}
-                        searchQuery={ws.searchQuery}
-                        onTabChange={(next) => {
-                          if (next !== ws.tab) {
-                            ws.resetFeedState();
-                            ws.setTab(next);
-                          }
-                        }}
-                        onCircleToggle={(slug) => {
-                          ws.resetFeedState();
-                          ws.setActiveCircle((prev) => (prev === slug ? null : slug));
-                        }}
-                        onSearchChange={(value) => {
-                          ws.resetFeedState();
-                          ws.setSearchQuery(value);
-                        }}
+                <div
+                  className="flex snap-y snap-mandatory flex-col overflow-y-auto"
+                  data-testid="community-feed" aria-label="JADOS Community feed"
+                >
+                  {filter.tab !== "following" && (
+                    <div className="flex flex-col gap-2" id="feed-filters">
+                      {me.profile && (
+                        <Tag tone={me.profile.tribe === "sweet" ? "yellow" : "olive"}>
+                          {me.profile.tribe === "sweet" ? "Sugar" : "Salt"}
+                        </Tag>
+                      )}
+                      <div role="group" aria-label="Feed filter" className="pill-in flex gap-1 rounded-full p-1">
+                        {FEED_TABS.map((i) => (
+                          <Chip key={i.id} selected={filter.tab === i.id} onClick={() => updateFilter({ tab: i.id }, filter.tab !== i.id)}>
+                            {i.label}
+                          </Chip>
+                        ))}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Circles">
+                        {circleChips.map((c) => (
+                          <Chip
+                            key={c.slug} selected={filter.circle === c.slug}
+                            onClick={() => updateFilter({ circle: filter.circle === c.slug ? null : c.slug }, true)}
+                          >
+                            {c.label}
+                          </Chip>
+                        ))}
+                      </div>
+                      <SearchField
+                        id="community-search" label="Search city or tag" value={filter.search}
+                        onValueChange={(search) => updateFilter({ search }, true)}
+                        placeholder='Search city or tag (e.g. "LA", "under $8")'
                       />
-                    ) : undefined
-                  }
-                  loading={ws.feedLoading}
-                  viewerProfileId={ws.me.profile?.publicProfileId ?? null}
-                  onLike={(post) => { void ws.handleLike(post); }}
-                  onSaveRecipe={(post) => { void ws.handleSaveRecipe(post); }}
-                  onAdaptRecipe={(post) => {
-                    ws.setActionError(null);
-                    ws.setActionErrorAdaptPost(null);
-                    ws.setAdaptPost(post);
-                  }}
-                  onOpenComments={(post) => ws.setCommentPost(post)}
-                  onShareDm={(post) => {
-                    ws.setDmPost(post);
-                    ws.setDmRecipient(post.author);
-                    ws.setDmOpen(true);
-                  }}
-                  onToggleFollow={(post) => { void ws.handleFollow(post); }}
-                  onBlock={(post) => { void ws.handleBlock(post); }}
-                  onReport={(post) =>
-                    ws.setReportTarget({
-                      targetKind: "post",
-                      targetId: post.id,
-                      label: `post by @${post.author.handle}`,
-                    })
-                  }
-                  onWithdraw={(post) => { void ws.handleWithdraw(post); }}
-                  onTagClick={(clickedTag) => {
-                    ws.resetFeedState();
-                    ws.setSearchQuery(clickedTag);
-                  }}
-                  onCreatePost={() => ws.setComposerOpen(true)}
-                />
-
-                {ws.nextCursor && !ws.feedLoading && (
+                    </div>
+                  )}
+                  {visiblePosts.length === 0 && (feedLoading ? (
+                    <div className="flex flex-col gap-3 px-4" role="status" aria-label="Loading posts">
+                      <div className="community-skeleton-hero" />
+                    </div>
+                  ) : (
+                    <EmptyState
+                      title="No posts in this view yet"
+                      body="Share a meal, under-$8 find, recipe, or routine to kick off this circle."
+                      action={<Button variant="primary" size="md" onClick={() => setSheet({ kind: "composer" })}>Create first post</Button>}
+                    />
+                  ))}
+                  {visiblePosts.map((post) => (
+                    <PostMediaCard
+                      key={post.id} post={post} active={post.id === currentPostId}
+                      viewerProfileId={me.profile?.publicProfileId ?? null}
+                      onLike={onLike} onSaveRecipe={onSave}
+                      onAdaptRecipe={(p) => { setActionErr(null); setSheet({ kind: "adapt", post: p }); }}
+                      onOpenComments={(p) => setSheet({ kind: "comments", post: p })}
+                      onShareDm={(p) => setSheet({ kind: "dm", post: p, recipient: p.author })}
+                      onToggleFollow={onFollow} onBlock={onBlock} onWithdraw={onWithdraw}
+                      onReport={(p) => setSheet({
+                        kind: "report", target: { targetKind: "post", targetId: p.id, label: `post by @${p.author.handle}` },
+                      })}
+                      onTagClick={(search) => updateFilter({ search }, true)}
+                      registerRef={(el) => { if (el) cardRefs.current.set(post.id, el); else cardRefs.current.delete(post.id); }}
+                    />
+                  ))}
+                </div>
+                {feed.nextCursor && !feedLoading && (
                   <div className="flex justify-center pt-1">
                     <Button
-                      variant="secondary"
-                      size="md"
-                      disabled={ws.loadingMore}
-                      status={ws.loadingMore ? "pending" : "idle"}
-                      onClick={() => { void ws.handleLoadMore(); }}
+                      variant="secondary" size="md" disabled={feed.loadingMore}
+                      status={feed.loadingMore ? "pending" : "idle"}
+                      onClick={() => { void fetchFeed(feed.nextCursor ?? undefined); }}
                     >
                       Load more
                     </Button>
@@ -343,27 +543,39 @@ export default function CommunityWorkspace() {
               </>
             )}
 
-            <CommunityMemberSheets
-              defaultTribe={ws.me.profile?.tribe ?? "sweet"}
-              defaultCity={ws.me.profile?.city ?? ""}
-              composerOpen={ws.composerOpen}
-              onCloseComposer={() => ws.setComposerOpen(false)}
-              commentPost={ws.commentPost}
-              onCloseComments={() => ws.setCommentPost(null)}
-              adaptPost={ws.adaptPost}
-              onCloseAdapt={() => ws.setAdaptPost(null)}
-              dmOpen={ws.dmOpen}
-              dmPost={ws.dmPost}
-              dmRecipient={ws.dmRecipient}
-              onCloseDm={() => {
-                ws.setDmOpen(false);
-                ws.setDmPost(null);
-                ws.setDmRecipient(null);
-              }}
-              reportTarget={ws.reportTarget}
-              onCloseReport={() => ws.setReportTarget(null)}
-              setPosts={ws.setPosts}
-            />
+            <AnimatePresence>
+              {sheet?.kind === "composer" && (
+                <PostComposerSheet
+                  defaultTribe={me.profile?.tribe ?? "sweet"} defaultCity={me.profile?.city ?? ""}
+                  onClose={closeSheet} onPublished={(c) => patchPosts((ps) => [c, ...ps])}
+                />
+              )}
+              {sheet?.kind === "comments" && (
+                <CommentsSheet
+                  post={sheet.post} onClose={closeSheet}
+                  onCommentAdded={(id) => patchPosts((ps) => ps.map((p) => (p.id === id ? { ...p, commentCount: p.commentCount + 1 } : p)))}
+                />
+              )}
+              {sheet?.kind === "adapt" && (
+                <AdaptRecipeSheet
+                  key={sheet.post.id} post={sheet.post} onClose={closeSheet}
+                  onSaved={(id) => patchPosts((ps) => ps.map((p) => (
+                    p.id === id && !p.viewerSaved ? { ...p, viewerSaved: true, saveCount: p.saveCount + 1 } : p
+                  )))}
+                />
+              )}
+              {sheet?.kind === "dm" && (
+                <MessagesSheet initialSharedPost={sheet.post} initialRecipient={sheet.recipient} onClose={closeSheet} />
+              )}
+              {sheet?.kind === "report" && (
+                <ReportSheet
+                  target={sheet.target} onClose={closeSheet}
+                  onSubmitted={() => {
+                    if (sheet.target.targetKind === "post") patchPosts((ps) => ps.filter((p) => p.id !== sheet.target.targetId));
+                  }}
+                />
+              )}
+            </AnimatePresence>
           </>
         )}
       </main>

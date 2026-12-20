@@ -1,61 +1,20 @@
-/* Onboarding v2 beats: the one chip the question-set beats share. The resting fill is the shell's
-   `CHIP_FILL` recipe (Porcelain: a white tile with an ink hairline on the porcelain ground); the
-   chosen chip takes the ink primary fill with white text and a check, so the choice never rests on
-   colour alone. Every chip is at least 48px tall. */
 .chip {
-  min-height: 48px;
-  border-radius: 9999px;
-  padding: 0 18px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  background: var(--color-surface);
-  box-shadow: 0 0 0 1px rgb(var(--ink-rgb) / 0.16);
+  min-height: 48px; border-radius: 9999px; padding: 0 18px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  background: var(--color-surface); box-shadow: 0 0 0 1px rgb(var(--ink-rgb) / 0.16);
   transition: background-color var(--dur-spring-snappy) var(--ease-spring-snappy),
-    box-shadow var(--dur-spring-snappy) var(--ease-spring-snappy),
-    transform var(--dur-spring-snappy) var(--ease-spring-snappy);
+    box-shadow var(--dur-spring-snappy) var(--ease-spring-snappy), transform var(--dur-spring-snappy) var(--ease-spring-snappy);
 }
-.chip:active {
-  transform: scale(0.97);
+.chip:active { transform: scale(0.97); }
+@media (prefers-reduced-motion: reduce) { .chip { transition: none; } .chip:active { transform: none; } }
+.chip:focus-visible { outline: none; box-shadow: 0 0 0 1px rgb(var(--ink-rgb) / 0.16), 0 0 0 3px rgb(var(--ink-rgb) / 0.55); }
+.chip[aria-pressed="true"], .chip[aria-checked="true"] {
+  background: var(--grad-ink); box-shadow: 0 0 0 1px rgb(var(--ink-rgb) / 0.55); color: var(--color-on-primary);
 }
-@media (prefers-reduced-motion: reduce) {
-  .chip { transition: none; }
-  .chip:active { transform: none; }
-}
-.chip:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 1px rgb(var(--ink-rgb) / 0.16), 0 0 0 3px rgb(var(--ink-rgb) / 0.55);
-}
-.chip[aria-pressed="true"],
-.chip[aria-checked="true"] {
-  background: var(--grad-ink);
-  box-shadow: 0 0 0 1px rgb(var(--ink-rgb) / 0.55);
-  color: var(--color-on-primary);
-}
-.chip[aria-pressed="true"]:focus-visible,
-.chip[aria-checked="true"]:focus-visible {
+.chip[aria-pressed="true"]:focus-visible, .chip[aria-checked="true"]:focus-visible {
   box-shadow: 0 0 0 1px rgb(var(--ink-rgb) / 0.55), 0 0 0 4px var(--color-on-primary);
 }
-.chip:disabled {
-  opacity: 0.5;
-}
-.check {
-  width: 16px;
-  height: 16px;
-  flex: none;
-}
-/* A full-width chip may wrap to two lines (the GLP-1 brand list): it grows, keeps a 24px corner
-   instead of the pill curve eating the second line, and its check sits on the first line. */
-.block {
-  width: 100%;
-  justify-content: flex-start;
-  align-items: flex-start;
-  padding: 12px 18px;
-  border-radius: 24px;
-  text-align: left;
-  line-height: 24px;
-}
-.block .check {
-  margin-top: 4px;
-}
+.chip:disabled { opacity: 0.5; }
+.check { width: 16px; height: 16px; flex: none; }
+.block { width: 100%; justify-content: flex-start; align-items: flex-start; padding: 12px 18px; border-radius: 24px; text-align: left; line-height: 24px; }
+.block .check { margin-top: 4px; }

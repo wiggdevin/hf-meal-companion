@@ -6,8 +6,7 @@ vi.mock("@/lib/resolve", () => ({
   dayHasPartialNutrition: (day: ResolvedDay) => day.extras.some((entry) => entry.nutritionPartial === true),
   resolveDay: (_store: Store, date: string, _water = 0, eligible?: ReadonlySet<string>): ResolvedDay => {
     calls.args.push({ date, eligible });
-    const eaten = date === "2026-09-29";
-    const partial = date === "2026-09-30";
+    const [eaten, partial] = [date === "2026-09-29", date === "2026-09-30"];
     return {
       date, dayType: "rest", isFloorDay: false, targets: { kcal: 2000, protein: 150, carbs: 200, fat: 70 },
       slots: [{ slot: "meal-1", time: "08:00", label: "Breakfast", meal: { name: "Oats" } as ResolvedSlot["meal"],
@@ -18,117 +17,72 @@ vi.mock("@/lib/resolve", () => ({
     };
   },
 }));
-
 const { nextMeal, nextStep, weekSummary } = await import("@/lib/today/board");
 const { dayHeading } = await import("@/lib/today/calendar");
-
-function slot(partial: Partial<ResolvedSlot> & Pick<ResolvedSlot, "slot" | "time">): ResolvedSlot {
-  return { label: partial.slot, meal: { name: `Meal ${partial.slot}` } as ResolvedSlot["meal"], components: [],
-    macros: { kcal: 400.4, protein: 30.6, carbs: 40, fat: 10 }, eaten: false, ...partial };
-}
-
-describe("nextMeal", () => {
-  const slots = [slot({ slot: "meal-1", time: "08:00" }), slot({ slot: "meal-2", time: "12:30" }),
-    slot({ slot: "meal-3", time: "18:00" })];
-
-  it("points at the next uneaten meal still ahead today, rounding its figures", () => {
-    expect(nextMeal(slots, 11 * 60)).toMatchObject({ slot: "meal-2", time: "12:30", kcal: 400, protein: 31 });
-  });
-
-  it("keeps a meal up to two hours past its time, then moves on", () => {
-    expect(nextMeal(slots, 9 * 60 + 30)?.slot).toBe("meal-1");
-    expect(nextMeal(slots, 10 * 60 + 30)?.slot).toBe("meal-2");
-  });
-
-  it("falls back to the earliest open meal when everything later is eaten, and to null when all are", () => {
-    const late = slots.map((s) => (s.slot === "meal-1" ? s : { ...s, eaten: true }));
-    expect(nextMeal(late, 22 * 60)?.slot).toBe("meal-1");
-    expect(nextMeal(slots.map((s) => ({ ...s, eaten: true })), 8 * 60)).toBeNull();
-  });
-
-  it("skips unplanned slots and ignores the clock on other days", () => {
-    expect(nextMeal([slot({ slot: "meal-1", time: "08:00", meal: null }), ...slots.slice(1)], null)?.slot).toBe("meal-2");
-  });
+const slot = (p: Partial<ResolvedSlot> & Pick<ResolvedSlot, "slot" | "time">): ResolvedSlot => ({
+  label: p.slot, meal: { name: `Meal ${p.slot}` } as ResolvedSlot["meal"], components: [],
+  macros: { kcal: 400.4, protein: 30.6, carbs: 40, fat: 10 }, eaten: false, ...p,
 });
-
-describe("weekSummary", () => {
-  it("resolves the viewed week with Today's verified plan inputs and counts days on plan honestly", () => {
-    calls.args.length = 0;
-    const eligible = new Set(["tofu"]);
-    const week = weekSummary({} as Store, "2026-10-01", "2026-10-01", eligible);
-    expect(calls.args.map((call) => call.date)).toEqual(
-      ["2026-09-28", "2026-09-29", "2026-09-30", "2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04"]);
-    expect(calls.args.every((call) => call.eligible === eligible)).toBe(true);
-    expect(week.days.map((day) => day.letter).join("")).toBe("MTWTFSS");
-    expect(week.elapsed).toBe(4);
-    expect(week.onPlan).toBe(1);
-    expect(week.averageKcal).toBe(500);
-    expect(week.days.find((day) => day.isToday)?.date).toBe("2026-10-01");
-  });
-
-  it("marks a day holding a partly measured recipe serving, and only that day (#21)", () => {
-    const week = weekSummary({} as Store, "2026-10-01", "2026-10-01");
-    expect(week.days.filter((day) => day.partial).map((day) => day.date)).toEqual(["2026-09-30"]);
-  });
-
-  it("calls the week's average partial only when a day counted in it is partial", () => {
-    // The partial day logged no measured calories: it is not in the average, so the average is whole.
-    const whole = weekSummary({} as Store, "2026-10-01", "2026-10-01");
-    expect(whole.averageKcal).toBe(500);
-    expect(whole.averagePartial).toBe(false);
-    calls.partialKcal = 300;
-    try {
-      const partial = weekSummary({} as Store, "2026-10-01", "2026-10-01");
-      expect(partial.averageKcal).toBe(400);
-      expect(partial.averagePartial).toBe(true);
-    } finally { calls.partialKcal = 0; }
-  });
-
-  it("has no partial average when nothing is logged", () => {
-    const week = weekSummary({} as Store, "2026-10-15", "2026-10-15");
-    expect(week.averageKcal).toBeNull();
-    expect(week.averagePartial).toBe(false);
-  });
-});
-
-describe("nextStep", () => {
-  const next = { slot: "meal-2" as const, label: "Meal 2", name: "Oats", time: "12:30", kcal: 400, protein: 30, image: null };
-
-  it("names one plain step for today, from what the face already shows", () => {
-    expect(nextStep({ when: "today", planned: 3, next, water: { cups: 2, goal: 8 } })).toBe("Tick each meal once you've had it.");
-    expect(nextStep({ when: "today", planned: 3, next, water: { cups: 0, goal: 8 } })).toBe("No water yet today. Tap the cup to log some.");
-    expect(nextStep({ when: "today", planned: 3, next: null })).toBe("Every meal is in. Mark the day fully logged when you're done.");
-  });
-
-  it("never reads unread water as none", () => {
-    expect(nextStep({ when: "today", planned: 3, next })).toBe("Tick each meal once you've had it.");
-    expect(nextStep({ when: "today", planned: 3, next, water: { cups: 0, goal: 0 } })).toBe("Tick each meal once you've had it.");
-  });
-
-  it("speaks to a past day, a future day and a day with nothing planned", () => {
-    expect(nextStep({ when: "past", planned: 3, next })).toBe("Tick the meals you had so this day counts.");
-    expect(nextStep({ when: "past", planned: 3, next: null })).toBe("Mark this day fully logged if nothing else went in.");
-    expect(nextStep({ when: "future", planned: 3, next })).toBe("Coming up. Tap a meal below to change it.");
-    expect(nextStep({ when: "future", planned: 0, next: null })).toBe("Nothing is planned for this day yet.");
-    expect(nextStep({ when: "today", planned: 0, next: null })).toBe("Nothing is planned. Tap + to log what you have.");
-  });
-
-  it("never tells anyone to eat", () => {
-    const lines = (["today", "past", "future"] as const).flatMap((when) => [0, 3].flatMap((planned) =>
-      [next, null].map((n) => nextStep({ when, planned, next: n, water: { cups: 0, goal: 8 } }))));
-    for (const line of lines) expect(line).not.toMatch(/\beat\b|\beat more\b|should/i);
-  });
-});
-
-describe("dayHeading", () => {
-  it("names today, yesterday and tomorrow, and other days by weekday", () => {
-    expect(dayHeading("2026-10-01", "2026-10-01")).toEqual({ title: "Today", subtitle: "Thursday 1 October", short: "Thu 1 Oct" });
-    expect(dayHeading("2026-09-30", "2026-10-01")).toEqual({ title: "Yesterday", subtitle: "Wednesday 30 September", short: "Wed 30 Sep" });
-    expect(dayHeading("2026-10-02", "2026-10-01")).toEqual({ title: "Tomorrow", subtitle: "Friday 2 October", short: "Fri 2 Oct" });
-    expect(dayHeading("2026-10-05", "2026-10-01")).toEqual({ title: "Monday", subtitle: "5 October", short: "5 Oct" });
-  });
-
-  it("adds the year only outside the current one", () => {
-    expect(dayHeading("2027-01-04", "2026-10-01").subtitle).toBe("4 January 2027");
-  });
+const slots = [slot({ slot: "meal-1", time: "08:00" }), slot({ slot: "meal-2", time: "12:30" }), slot({ slot: "meal-3", time: "18:00" })];
+const ws = (d = "2026-10-01", e?: ReadonlySet<string>) => weekSummary({} as Store, d, d, e);
+const next = { slot: "meal-2" as const, label: "Meal 2", name: "Oats", time: "12:30", kcal: 400, protein: 30, image: null };
+describe("nextMeal, weekSummary, nextStep & dayHeading", () => {
+  it.each<[string, () => void]>([
+    ["nextMeal points at next uneaten meal, rounded", () =>
+      expect(nextMeal(slots, 660)).toMatchObject({ slot: "meal-2", time: "12:30", kcal: 400, protein: 31 })],
+    ["nextMeal keeps meal up to 2h past time", () =>
+      expect([nextMeal(slots, 570)?.slot, nextMeal(slots, 630)?.slot]).toEqual(["meal-1", "meal-2"])],
+    ["nextMeal falls back to earliest open, or null", () => {
+      expect(nextMeal(slots.map((s) => (s.slot === "meal-1" ? s : { ...s, eaten: true })), 1320)?.slot).toBe("meal-1");
+      expect(nextMeal(slots.map((s) => ({ ...s, eaten: true })), 480)).toBeNull();
+    }],
+    ["nextMeal skips unplanned slots and ignores clock", () =>
+      expect(nextMeal([slot({ slot: "meal-1", time: "08:00", meal: null }), ...slots.slice(1)], null)?.slot).toBe("meal-2")],
+    ["weekSummary resolves viewed week with eligible set", () => {
+      calls.args.length = 0; const eligible = new Set(["tofu"]); const w = ws("2026-10-01", eligible);
+      expect(calls.args.map((c) => c.date))
+        .toEqual(["2026-09-28", "2026-09-29", "2026-09-30", "2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04"]);
+      expect(calls.args.every((c) => c.eligible === eligible)).toBe(true);
+      expect([w.days.map((d) => d.letter).join(""), w.elapsed, w.onPlan, w.averageKcal, w.days.find((d) => d.isToday)?.date])
+        .toEqual(["MTWTFSS", 4, 1, 500, "2026-10-01"]);
+    }],
+    ["weekSummary marks only partial recipe day (#21)", () =>
+      expect(ws().days.filter((d) => d.partial).map((d) => d.date)).toEqual(["2026-09-30"])],
+    ["weekSummary marks average partial only when counted", () => {
+      const whole = ws(); expect([whole.averageKcal, whole.averagePartial]).toEqual([500, false]);
+      calls.partialKcal = 300;
+      try { const p = ws(); expect([p.averageKcal, p.averagePartial]).toEqual([400, true]); } finally { calls.partialKcal = 0; }
+    }],
+    ["weekSummary has no partial average when empty", () => {
+      const w = ws("2026-10-15"); expect([w.averageKcal, w.averagePartial]).toEqual([null, false]);
+    }],
+    ["nextStep names one plain step for today", () => expect([
+      nextStep({ when: "today", planned: 3, next, water: { cups: 2, goal: 8 } }),
+      nextStep({ when: "today", planned: 3, next, water: { cups: 0, goal: 8 } }), nextStep({ when: "today", planned: 3, next: null }),
+    ]).toEqual(["Tick each meal once you've had it.", "No water yet today. Tap the cup to log some.",
+      "Every meal is in. Mark the day fully logged when you're done."])],
+    ["nextStep never reads unread water as none", () => expect([
+      nextStep({ when: "today", planned: 3, next }), nextStep({ when: "today", planned: 3, next, water: { cups: 0, goal: 0 } }),
+    ]).toEqual(["Tick each meal once you've had it.", "Tick each meal once you've had it."])],
+    ["nextStep speaks to past, future and empty days", () => expect([
+      nextStep({ when: "past", planned: 3, next }), nextStep({ when: "past", planned: 3, next: null }),
+      nextStep({ when: "future", planned: 3, next }), nextStep({ when: "future", planned: 0, next: null }),
+      nextStep({ when: "today", planned: 0, next: null }),
+    ]).toEqual(["Tick the meals you had so this day counts.", "Mark this day fully logged if nothing else went in.",
+      "Coming up. Tap a meal below to change it.", "Nothing is planned for this day yet.",
+      "Nothing is planned. Tap + to log what you have."])],
+    ["nextStep never tells anyone to eat", () => {
+      for (const when of ["today", "past", "future"] as const) for (const planned of [0, 3]) for (const n of [next, null]) {
+        expect(nextStep({ when, planned, next: n, water: { cups: 0, goal: 8 } })).not.toMatch(/\beat\b|\beat more\b|should/i);
+      }
+    }],
+    ["dayHeading names today, yesterday, tomorrow, weekdays", () => expect([
+      dayHeading("2026-10-01", "2026-10-01"), dayHeading("2026-09-30", "2026-10-01"),
+      dayHeading("2026-10-02", "2026-10-01"), dayHeading("2026-10-05", "2026-10-01"),
+    ]).toEqual([{ title: "Today", subtitle: "Thursday 1 October", short: "Thu 1 Oct" },
+      { title: "Yesterday", subtitle: "Wednesday 30 September", short: "Wed 30 Sep" },
+      { title: "Tomorrow", subtitle: "Friday 2 October", short: "Fri 2 Oct" },
+      { title: "Monday", subtitle: "5 October", short: "5 Oct" }])],
+    ["dayHeading adds year only outside current one", () => expect(dayHeading("2027-01-04", "2026-10-01").subtitle).toBe("4 January 2027")],
+  ])("%s", (_n, fn) => fn());
 });

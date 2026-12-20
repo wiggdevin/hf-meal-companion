@@ -1,305 +1,219 @@
-/**
- * Audit 2026-10-10, W011 slice 2: the outbox and the pull must never let one write of this
- * phone, or one pulled row, overwrite another write that is still on its way.
- *
- * - A165: a second op on the same row was aimed at the revision only its own predecessor could
- *   produce. Sent in one batch, a predecessor refused because another device wrote the row let the
- *   successor's compare-and-swap pass against THAT device's revision, and the phone's stale row
- *   went over it.
- * - A138: the answer to an older op wrote its payload over the mirror while a newer op was queued,
- *   so the next tap built on the older count.
- * - A164: a pulled echo of an applied op did the same from the pull side.
- * - A168: a pulled change skipped because an op was queued was lost for good when that op then
- *   settled without reading the row back (`duplicate`).
- *
- * Every case drives the real outbox and pull against tests/helpers/fake-sync-server.ts.
- */
+// W011 slice 2 (A165, A138, A164, A168), A141/B091 (plan days), B014/A139/A077 (notes), A078 (re-star).
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pullChanges, pushOutbox } from "@/lib/sync/client";
-import {
-  allOps, getRow, mealSnapshotEpoch, settleSnapshotForget, snapshotInputWrites,
-} from "@/lib/sync/idb";
+import { allOps, getRow, mealSnapshotEpoch, settleSnapshotForget, snapshotInputWrites } from "@/lib/sync/idb";
 import { applyResult, enqueueWithRow } from "@/lib/sync/outbox";
 import { listFavorites, setFavorite } from "@/lib/favorites-client";
 import type { OpResult } from "@/lib/sync/types";
 import { addCups } from "@/lib/water-client";
 import { saveExtraNote } from "@/lib/log-note-client";
-import { savePlanDay } from "@/lib/plan-day-client";
+import { saveItemOverride, savePlanDay, saveSlotNote, saveSwap, toggleFloorDay } from "@/lib/plan-day-client";
 import { addExtra, getDay } from "@/lib/store";
 import { resetLiveCommits } from "@/lib/log/live-commits";
-import { resetTestAccount } from "@/tests/helpers/account";
 import { FakeSyncServer } from "@/tests/helpers/fake-sync-server";
 import { device, onDevice } from "@/tests/helpers/sync-devices";
 import type { AccountHandle } from "@/lib/device/account";
-import type { LoggedFood } from "@/lib/types";
+import type { SlotOverride } from "@/lib/types";
+import { DAY, EMPTY_FOODS, EMPTY_PLAN_DAY, logNoteFixture, mockLogBrowserClient } from "./_fixtures";
+import { applyElsewhere, freshSync, syncPass } from "./_harness";
 
-let server: FakeSyncServer;
-let h: AccountHandle;
+let server: FakeSyncServer; let h: AccountHandle;
+vi.mock("@/lib/sync/food-refs", () => ({ loadAccountFoodSnapshot: async () => EMPTY_FOODS }));
+vi.mock("@/lib/supabase/client", () => ({ browserClient: () => mockLogBrowserClient((id) => server.row("log_entries", id)) }));
 
-vi.mock("@/lib/sync/food-refs", () => ({
-  loadAccountFoodSnapshot: async () => ({ foods: [], prefs: [], refs: [] }),
-}));
-
-vi.mock("@/lib/supabase/client", () => ({
-  browserClient: () => ({
-    auth: { getClaims: async () => ({ data: { claims: { sub: "user-a" } } }) },
-    from: () => ({ select: () => ({ eq: (_column: string, id: string) => ({
-      maybeSingle: async () => ({ data: server.row("log_entries", id) ?? null, error: null }),
-    }) }) }),
-  }),
-}));
-
-const DAY = "2026-10-09";
-
-/** One sync pass, a couple of minutes after the last: past any op's backoff. */
-async function pass(): Promise<void> {
-  vi.setSystemTime(Date.now() + 120_000);
-  await pullChanges(h, undefined, { fetchFn: server.fetch });
-  await pushOutbox(h, { fetchFn: server.fetch });
-}
-
-/** Another device's write, straight to the server at its current revision. */
-function elsewhere(entity: "water_log" | "plan_days" | "log_entries" | "gut_log", key: string,
-  change: Record<string, unknown>): void {
-  const row = server.row(entity, key)!;
-  const result = server.apply({ op_id: crypto.randomUUID(), entity, entity_id: key,
-    kind: "update", base_rev: Number(row.rev), payload: { ...row, ...change },
-    client_ts: new Date().toISOString() });
-  expect(result.status).toBe("applied");
-}
-
+const reset = async () => {
+  h = await freshSync({ fakeDate: true }); resetLiveCommits();
+  server = new FakeSyncServer(); await onDevice(device());
+};
+const pass = (n = 1) => syncPass(h, server, n);
+const elsewhere = (entity: "water_log" | "plan_days" | "log_entries" | "gut_log", key: string, c: Record<string, unknown>) =>
+  applyElsewhere(server, entity, key, c);
+const seedWater = async (c: number) => { server.seed("water_log", DAY, { local_date: DAY, cups: c }); await pass(); };
 const cups = async () => Number((await getRow(h, "water_log", DAY))?.cups);
+const note = logNoteFixture();
+const FAVORITE_REF = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
-beforeEach(async () => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  h = await resetTestAccount();
-  resetLiveCommits();
-  server = new FakeSyncServer();
-  await onDevice(device());
-});
-
+beforeEach(reset);
 afterEach(() => { vi.useRealTimers(); });
 
-describe("water taps while a push is on the wire (A138)", () => {
-  it("keeps the newer tap when the older one's answer arrives", async () => {
-    server.seed("water_log", DAY, { local_date: DAY, cups: 4 });
-    await pass();
-    await addCups(DAY, 1);
+describe("water taps, echoes & holds (A138, A164, A168)", () => {
+  it("keeps a newer tap across in-flight push answer and concurrent settle (A138)", async () => {
+    await seedWater(4); await addCups(DAY, 1);
     server.duringPush = async () => { await addCups(DAY, 1); };
-    await pass();
-    // The first tap's answer must not put 5 back over the 6 the second tap shows.
-    expect(await cups()).toBe(6);
-    await addCups(DAY, 1);
-    await pass();
-    await pass();
-    expect(server.row("water_log", DAY)?.cups).toBe(7);
-    expect(await allOps(h)).toEqual([]);
+    await pass(); expect(await cups()).toBe(6);
+    await addCups(DAY, 1); await pass(2); expect([server.row("water_log", DAY)?.cups, await allOps(h)]).toEqual([7, []]);
+
+    await reset(); await seedWater(4); await addCups(DAY, 1);
+    const [op] = await allOps(h); const applied = server.apply(op) as Extract<OpResult, { status: "applied" }>;
+    await Promise.all([applyResult(h, applied, op), addCups(DAY, 1)]);
+    expect(await cups()).toBe(6); await pass(); expect(server.row("water_log", DAY)?.cups).toBe(6);
+  });
+  it("never rolls back past a queued tap on a pulled echo (A164)", async () => {
+    await seedWater(3); await addCups(DAY, 1); await pass(); await addCups(DAY, 1);
+    server.nextPush = "down"; await pass(); expect(await cups()).toBe(5);
+    await addCups(DAY, 1); await pass(2); expect(server.row("water_log", DAY)?.cups).toBe(6);
+  });
+  it("re-reads held changes after duplicate settle, including after a failed pull (A168)", async () => {
+    server.seed("plan_days", DAY, EMPTY_PLAN_DAY(DAY));
+    await pass(); await savePlanDay(DAY, { floorDay: true }); server.nextPush = "lost"; await pass();
+    elsewhere("plan_days", DAY, { swaps: { "meal-1": "oats" } }); await pass(2);
+    expect([await allOps(h), getDay(DAY)?.swaps?.["meal-1"]]).toEqual([[], "oats"]);
+    expect(await getRow(h, "plan_days", DAY)).toMatchObject({ rev: 3, floor_day: true, swaps: { "meal-1": "oats" } });
+
+    await seedWater(3); await addCups(DAY, 1); server.nextPush = "lost"; await pass();
+    elsewhere("water_log", DAY, { cups: 9 }); await pass();
+    server.nextPull = "down"; await expect(pullChanges(h, undefined, { fetchFn: server.fetch })).rejects.toThrow();
+    await pass(); expect(await getRow(h, "water_log", DAY)).toMatchObject({ rev: 3, cups: 9 });
   });
 });
 
-describe("a pulled echo while a later tap is queued (A164)", () => {
-  it("never rolls the mirror back past the queued tap", async () => {
-    server.seed("water_log", DAY, { local_date: DAY, cups: 3 });
-    await pass();
-    await addCups(DAY, 1);
-    await pass(); // applied as rev 2; its echo is in the feed
-    await addCups(DAY, 1); // 5, queued
-    server.nextPush = "down";
-    await pass(); // the pull meets the echo of 4 while 5 is still queued
-    expect(await cups()).toBe(5);
-    await addCups(DAY, 1);
-    await pass();
-    await pass();
-    expect(server.row("water_log", DAY)?.cups).toBe(6);
+describe("per-row queuing, folding, echoes & snapshot epoch (A165, WARN 3, A077)", () => {
+  it("never lets a second note edit undo a remote move; sends one op per row oldest-first", async () => {
+    server.seed("log_entries", note.entryId, note.entry); addExtra(DAY, note.card);
+    await pass(); await saveExtraNote(DAY, note.entryId, "felt fine"); await saveExtraNote(DAY, note.entryId, "felt fine, then good");
+    elsewhere("log_entries", note.entryId, { local_date: "2026-10-10", slot: "meal-1", eaten_at: "2026-10-10T12:00:00.000Z" });
+    await pass(4); expect(await allOps(h)).toEqual([]);
+    expect(server.row("log_entries", note.entryId)).toMatchObject({
+      local_date: "2026-10-10", slot: "meal-1", eaten_at: "2026-10-10T12:00:00.000Z", note: "felt fine, then good",
+    });
+    await reset(); await seedWater(1); await addCups(DAY, 1); await addCups(DAY, 1);
+    await pass(); expect(server.received.map((op) => op.base_rev)).toEqual([1]);
+    await pass(); expect([server.received.map((op) => op.base_rev), server.row("water_log", DAY)?.cups]).toEqual([[1, 2], 3]);
   });
-});
-
-describe("a change skipped for a queued op, then a lost answer (A168)", () => {
-  it("re-reads another device's change to the day once the op settles as a duplicate", async () => {
-    server.seed("plan_days", DAY, { local_date: DAY, day_type_override: null, floor_day: false,
-      swaps: {}, slot_notes: {}, item_overrides: {}, eaten_slots: {} });
-    await pass();
-    await savePlanDay(DAY, { floorDay: true });
-    server.nextPush = "lost"; // committed as rev 2; the phone never hears
-    await pass();
-    elsewhere("plan_days", DAY, { swaps: { "meal-1": "oats" } }); // the tablet, rev 3
-    await pass(); // pull skips both (op queued); the re-push answers duplicate
-    await pass(); // the skipped change is read again
-    expect(await allOps(h)).toEqual([]);
-    expect(await getRow(h, "plan_days", DAY)).toMatchObject({ rev: 3, floor_day: true,
-      swaps: { "meal-1": "oats" } });
-    expect(getDay(DAY)?.swaps?.["meal-1"]).toBe("oats");
-  });
-
-  it("does the same for an entity with no plan projection", async () => {
-    server.seed("water_log", DAY, { local_date: DAY, cups: 3 });
-    await pass();
-    await addCups(DAY, 1);
-    server.nextPush = "lost";
-    await pass();
-    elsewhere("water_log", DAY, { cups: 9 });
-    await pass();
-    await pass();
-    expect(await getRow(h, "water_log", DAY)).toMatchObject({ rev: 3, cups: 9 });
-  });
-});
-
-describe("two queued writes to one row, and another device in between (A165)", () => {
-  const ENTRY_ID = "aaaaaaaa-1111-4111-8111-111111111111";
-  const ITEM = { id: "bbbbbbbb-2222-4222-8222-222222222222", entry_id: ENTRY_ID, seq: 1,
-    food_ref_id: "cccccccc-3333-4333-8333-333333333333", qty: 1, unit: "g", grams: 150,
-    snapshot: {} };
-  const CARD: LoggedFood = { id: ENTRY_ID, foodId: "rice", name: "Rice", portionLabel: "150 g",
-    qty: 1, grams: 150, macros: { kcal: 195, protein: 4, carbs: 42, fat: 0.4 },
-    at: "2026-10-09T17:00:00.000Z" };
-
-  it("never lets the second note edit undo another device's move", async () => {
-    server.seed("log_entries", ENTRY_ID, { id: ENTRY_ID, local_date: DAY, tz: "UTC",
-      slot: "meal-2", method: "search", eaten_at: CARD.at, note: null, items: [ITEM] });
-    addExtra(DAY, CARD);
-    await pass();
-    // Offline: two edits of her note.
-    await saveExtraNote(DAY, ENTRY_ID, "felt fine");
-    await saveExtraNote(DAY, ENTRY_ID, "felt fine, then good");
-    // The coach on the tablet moves the meal to lunch the next day.
-    elsewhere("log_entries", ENTRY_ID, { local_date: "2026-10-10", slot: "meal-1",
-      eaten_at: "2026-10-10T12:00:00.000Z" });
-    for (let i = 0; i < 4; i += 1) await pass();
-
-    expect(await allOps(h)).toEqual([]);
-    expect(server.row("log_entries", ENTRY_ID)).toMatchObject({ local_date: "2026-10-10",
-      slot: "meal-1", eaten_at: "2026-10-10T12:00:00.000Z", note: "felt fine, then good" });
-  });
-
-  it("sends one op per row per push, the oldest first", async () => {
-    server.seed("water_log", DAY, { local_date: DAY, cups: 1 });
-    await pass();
-    await addCups(DAY, 1);
-    await addCups(DAY, 1);
-    await pass();
-    expect(server.received.map((op) => op.base_rev)).toEqual([1]);
-    await pass();
-    expect(server.received.map((op) => op.base_rev)).toEqual([1, 2]);
-    expect(server.row("water_log", DAY)?.cups).toBe(3);
-  });
-
-  it("folds every queued edit of the row into one rebase, so the older never lands last", async () => {
+  it("folds queued gut_log and note edits into one rebase", async () => {
     const ID = "dddddddd-4444-4444-8444-444444444444";
     server.seed("gut_log", ID, { id: ID, local_date: DAY, state: "fine", note: null });
-    await pass();
-    const row = (await getRow(h, "gut_log", ID))!;
-    elsewhere("gut_log", ID, { note: "after the gym" }); // rev 2, before the phone's edits land
-    vi.setSystemTime(Date.now() + 1_000);
-    await enqueueWithRow(h, { ...row, state: "iffy", rev: 2 }, { op_id: crypto.randomUUID(),
-      entity: "gut_log", entity_id: ID, kind: "update", base_rev: 1,
-      payload: { id: ID, local_date: DAY, state: "iffy" }, client_ts: new Date().toISOString() });
-    vi.setSystemTime(Date.now() + 1_000);
-    await enqueueWithRow(h, { ...row, state: "flare", rev: 3 }, { op_id: crypto.randomUUID(),
-      entity: "gut_log", entity_id: ID, kind: "update", base_rev: 2,
-      payload: { id: ID, local_date: DAY, state: "flare" }, client_ts: new Date().toISOString() });
+    await pass(); const row = (await getRow(h, "gut_log", ID))!;
+    elsewhere("gut_log", ID, { note: "after the gym" });
+    for (const [state, base_rev, rev] of [["iffy", 1, 2], ["flare", 2, 3]] as const) {
+      vi.setSystemTime(Date.now() + 1_000);
+      await enqueueWithRow(h, { ...row, state, rev }, { op_id: crypto.randomUUID(), entity: "gut_log",
+        entity_id: ID, kind: "update", base_rev, payload: { id: ID, local_date: DAY, state }, client_ts: new Date().toISOString() });
+    }
+    await pass(); expect(await allOps(h)).toHaveLength(1);
+    expect((await allOps(h))[0]).toMatchObject({ base_rev: 2, payload: { state: "flare", note: "after the gym" } });
+    await pass(); expect([await allOps(h), server.row("gut_log", ID)]).toMatchObject([[], { state: "flare", note: "after the gym" }]);
 
-    await pass();
-    // Refused once, and re-aimed as ONE op carrying her latest edit, ahead of nothing older.
-    const queued = await allOps(h);
-    expect(queued).toHaveLength(1);
-    expect(queued[0]).toMatchObject({ base_rev: 2, payload: { state: "flare", note: "after the gym" } });
-    await pass();
-
-    expect(await allOps(h)).toEqual([]);
-    expect(server.row("gut_log", ID)).toMatchObject({ state: "flare", note: "after the gym" });
+    const f = logNoteFixture("abababab-7777-4777-8777-777777777777");
+    server.seed("log_entries", f.entryId, f.entry); addExtra(DAY, f.card);
+    await pass(); await saveExtraNote(DAY, f.entryId, "felt fine"); await saveExtraNote(DAY, f.entryId, "felt fine, then good");
+    vi.setSystemTime(Date.now() + 1_000); elsewhere("log_entries", f.entryId, { note: "a bit heavy" });
+    await pass(4); expect(await allOps(h)).toEqual([]);
+    expect(String(server.row("log_entries", f.entryId)?.note).split("\n").sort()).toEqual(["a bit heavy", "felt fine, then good"]);
   });
-});
-
-describe("the review of W011 slice 2 (Sol, 2026-10-10)", () => {
-  it("keeps a released hold's change when the first pull after it fails (A168, BLOCK 1)", async () => {
-    server.seed("water_log", DAY, { local_date: DAY, cups: 3 });
-    await pass();
-    await addCups(DAY, 1);
-    server.nextPush = "lost";
-    await pass();
-    elsewhere("water_log", DAY, { cups: 9 });
-    await pass(); // held; the re-push answers duplicate and the queue empties
-    server.nextPull = "down";
-    await expect(pullChanges(h, undefined, { fetchFn: server.fetch })).rejects.toThrow();
-    await pass();
-    expect(await getRow(h, "water_log", DAY)).toMatchObject({ rev: 3, cups: 9 });
-  });
-
-  it("holds a pulled delete echo while a re-star is queued (A164, BLOCK 2)", async () => {
-    const REF = "eeeeeeee-5555-4555-8555-555555555555";
-    await setFavorite("food", REF, true, { name: "Rice" }, h);
-    await pass();
-    await pass();
-    await setFavorite("food", REF, false, undefined, h);
-    await pushOutbox(h, { fetchFn: server.fetch }); // the unstar lands; its echo is not pulled yet
-    await setFavorite("food", REF, true, undefined, h); // a restore, queued
-    await pullChanges(h, undefined, { fetchFn: server.fetch }); // meets the old delete echo
+  it("holds a pulled delete echo while a re-star is queued & bumps snapshot epoch on writes/holds", async () => {
+    const [REF, ID] = ["eeeeeeee-5555-4555-8555-555555555555", "ffffffff-6666-4666-8666-666666666666"];
+    await setFavorite("food", REF, true, { name: "Rice" }, h); await pass(2);
+    await setFavorite("food", REF, false, undefined, h); await pushOutbox(h, { fetchFn: server.fetch });
+    await setFavorite("food", REF, true, undefined, h); await pullChanges(h, undefined, { fetchFn: server.fetch });
     expect(await getRow(h, "favorites_foods", REF)).toMatchObject({ deleted_at: null });
-    // Her last word is "not starred": the unstar must queue, and win.
-    await setFavorite("food", REF, false, undefined, h);
-    for (let i = 0; i < 3; i += 1) await pass();
-    expect(await allOps(h)).toEqual([]);
-    expect(server.row("favorites_foods", REF)?.deleted_at).toBeTruthy();
-    expect((await listFavorites()).map((row) => row.id)).not.toContain(REF);
-  });
+    await setFavorite("food", REF, false, undefined, h); await pass(3);
+    expect([await allOps(h), server.row("favorites_foods", REF)?.deleted_at]).toEqual([[], expect.any(String)]);
+    expect((await listFavorites()).map((r) => r.id)).not.toContain(REF);
 
-  it("forgets the meal snapshot on a pulled snapshot input, written or held (WARN 3)", async () => {
-    const ID = "ffffffff-6666-4666-8666-666666666666";
     server.seed("user_foods", ID, { id: ID, name: "Rice" });
     const before = snapshotInputWrites(h.userId);
     await pullChanges(h, undefined, { fetchFn: server.fetch });
     expect(snapshotInputWrites(h.userId)).toBeGreaterThan(before);
-    await settleSnapshotForget(h);
-    const epoch = await mealSnapshotEpoch(h);
-
+    await settleSnapshotForget(h); const epoch = await mealSnapshotEpoch(h);
     const row = (await getRow(h, "user_foods", ID))!;
-    await enqueueWithRow(h, { ...row, name: "Brown rice" }, { op_id: crypto.randomUUID(),
-      entity: "user_foods", entity_id: ID, kind: "update", base_rev: 1,
-      payload: { id: ID, name: "Brown rice" }, client_ts: new Date().toISOString() });
-    await settleSnapshotForget(h);
-    const queued = await mealSnapshotEpoch(h);
-    expect(queued).toBeGreaterThan(epoch);
+    await enqueueWithRow(h, { ...row, name: "Brown rice" }, { op_id: crypto.randomUUID(), entity: "user_foods",
+      entity_id: ID, kind: "update", base_rev: 1, payload: { id: ID, name: "Brown rice" }, client_ts: new Date().toISOString() });
+    await settleSnapshotForget(h); const queued = await mealSnapshotEpoch(h); expect(queued).toBeGreaterThan(epoch);
     server.apply({ op_id: crypto.randomUUID(), entity: "user_foods", entity_id: ID, kind: "update",
       base_rev: 1, payload: { name: "White rice" }, client_ts: new Date().toISOString() });
-    await pullChanges(h, undefined, { fetchFn: server.fetch }); // held
-    await settleSnapshotForget(h);
+    await pullChanges(h, undefined, { fetchFn: server.fetch }); await settleSnapshotForget(h);
     expect(await mealSnapshotEpoch(h)).toBeGreaterThan(queued);
   });
+});
 
-  it("never settles an older answer over a tap made while it settles (A138, WARN 5)", async () => {
-    server.seed("water_log", DAY, { local_date: DAY, cups: 4 });
-    await pass();
-    await addCups(DAY, 1); // 5, queued
-    const [op] = await allOps(h);
-    const result = server.apply(op) as Extract<OpResult, { status: "applied" }>;
-    await Promise.all([applyResult(h, result, op), addCups(DAY, 1)]);
-    expect(await cups()).toBe(6);
-    await pass();
-    expect(server.row("water_log", DAY)?.cups).toBe(6);
+describe("plan_days merge (A141, B091, WARN 4), two-device notes (B014, A139, A077) & re-star (A078)", () => {
+  const later = () => vi.setSystemTime(Date.now() + 60_000);
+  const serverDay = () => server.row("plan_days", DAY)!;
+  const leftovers = (title: string): SlotOverride => ({ baseMealId: null, title, followPlan: false,
+    components: [{ name: title, qty: 1, unit: "whole", role: "free", macros: { kcal: 400, protein: 30, carbs: 40, fat: 12 } }] });
+  const seedPair = async (entity: "plan_days" | "log_entries", id: string, row: Record<string, unknown>, init?: () => void) => {
+    server.seed(entity, id, row); const [phone, tablet] = [device(), device()];
+    for (const d of [phone, tablet]) { await onDevice(d); init?.(); await pass(); }
+    return { phone, tablet };
+  };
+  const racePlan = async (pEdit: () => Promise<unknown>, tEdit: () => Promise<unknown>) => {
+    await reset(); const pair = await seedPair("plan_days", DAY, EMPTY_PLAN_DAY(DAY));
+    await onDevice(pair.phone); await pEdit(); later();
+    await onDevice(pair.tablet); await tEdit(); await pass();
+    await onDevice(pair.phone); await pass(2); return pair;
+  };
+  it("merges Floor Day + swaps, overrides, same-slot winner, slot notes, and sends delta+base_fields", async () => {
+    const { tablet } = await racePlan(async () => { await toggleFloorDay(DAY); await saveSwap(DAY, "meal-1", "oats"); },
+      () => saveSwap(DAY, "meal-2", "eggs"));
+    const merged = { floorDay: true, swaps: { "meal-1": "oats", "meal-2": "eggs" } };
+    expect([await allOps(h), Object.keys(serverDay().item_overrides as object).sort(), getDay(DAY)])
+      .toMatchObject([[], ["meal-1", "meal-2"], merged]);
+    expect(serverDay()).toMatchObject({ floor_day: true, swaps: merged.swaps });
+    await onDevice(tablet); await pass(); expect(getDay(DAY)).toMatchObject(merged);
+
+    await racePlan(() => saveItemOverride(DAY, "meal-1", leftovers("Leftover chili")),
+      () => saveItemOverride(DAY, "meal-3", leftovers("Pad thai")));
+    const ov = serverDay().item_overrides as Record<string, { title?: string }>;
+    expect([ov["meal-1"]?.title, ov["meal-3"]?.title, getDay(DAY)?.itemOverrides?.["meal-3"]?.title])
+      .toEqual(["Leftover chili", "Pad thai", "Pad thai"]);
+
+    await racePlan(() => saveSwap(DAY, "meal-1", "oats"), () => saveSwap(DAY, "meal-1", "eggs"));
+    expect([serverDay().swaps, getDay(DAY)?.swaps]).toEqual([{ "meal-1": "eggs" }, { "meal-1": "eggs" }]);
+
+    await reset(); const pair = await seedPair("plan_days", DAY, EMPTY_PLAN_DAY(DAY));
+    await onDevice(pair.phone); await saveSwap(DAY, "meal-1", "oats"); later();
+    await onDevice(pair.tablet); await saveSwap(DAY, "meal-1", "eggs"); await pass(); later();
+    await onDevice(pair.phone); await toggleFloorDay(DAY); await pass(2);
+    expect(serverDay()).toMatchObject({ floor_day: true, swaps: { "meal-1": "eggs" } });
+
+    await racePlan(() => saveSlotNote(DAY, "meal-2", "ate half"), () => saveSlotNote(DAY, "meal-2", "skipped the rice"));
+    expect(serverDay().slot_notes).toEqual({ "meal-2": "ate half\nskipped the rice" });
+
+    await reset(); const { phone } = await seedPair("plan_days", DAY, EMPTY_PLAN_DAY(DAY));
+    await onDevice(phone); await toggleFloorDay(DAY);
+    expect((await allOps(h))[0]).toMatchObject({ payload: { local_date: DAY, floor_day: true }, base_fields: { floor_day: false } });
   });
+  it("keeps both phones' notes once each, rewrites whole, and keeps clears cleared", async () => {
+    const serverNote = () => server.row("log_entries", note.entryId)?.note;
+    const mirrorNote = async () => (await getRow(h, "log_entries", note.entryId))?.note;
+    const cardNote = () => getDay(DAY)?.extras?.find((e) => e.id === note.entryId)?.note;
+    const moved = () => elsewhere("log_entries", note.entryId, { eaten_at: "2026-10-09T18:30:00.000Z" });
+    const seedNotes = () => seedPair("log_entries", note.entryId, note.entry, () => addExtra(DAY, note.card));
 
-  it("folds two queued note edits into one rebase against another device's note (A077, WARN 6)", async () => {
-    const ENTRY_ID = "abababab-7777-4777-8777-777777777777";
-    const card: LoggedFood = { id: ENTRY_ID, foodId: "rice", name: "Rice", portionLabel: "150 g",
-      qty: 1, grams: 150, macros: { kcal: 195, protein: 4, carbs: 42, fat: 0.4 },
-      at: "2026-10-09T17:00:00.000Z" };
-    server.seed("log_entries", ENTRY_ID, { id: ENTRY_ID, local_date: DAY, tz: "UTC",
-      slot: "meal-2", method: "search", eaten_at: card.at, note: null,
-      items: [{ id: "cdcdcdcd-8888-4888-8888-888888888888", entry_id: ENTRY_ID, seq: 1,
-        food_ref_id: "efefefef-9999-4999-8999-999999999999", qty: 1, unit: "g", grams: 150,
-        snapshot: {} }] });
-    addExtra(DAY, card);
-    await pass();
-    await saveExtraNote(DAY, ENTRY_ID, "felt fine");
-    await saveExtraNote(DAY, ENTRY_ID, "felt fine, then good");
-    vi.setSystemTime(Date.now() + 1_000);
-    elsewhere("log_entries", ENTRY_ID, { note: "a bit heavy" });
-    for (let i = 0; i < 4; i += 1) await pass();
+    const p1 = await seedNotes();
+    await onDevice(p1.phone); await saveExtraNote(DAY, note.entryId, "felt fine");
+    await onDevice(p1.tablet); await saveExtraNote(DAY, note.entryId, "a bit heavy"); await pass();
+    expect(serverNote()).toBe("a bit heavy");
+    await onDevice(p1.phone); await pass(); moved(); await pass(3);
+    expect([await allOps(h), serverNote(), await mirrorNote(), cardNote()])
+      .toEqual([[], "felt fine\na bit heavy", "felt fine\na bit heavy", "felt fine\na bit heavy"]);
+    await onDevice(p1.tablet); await pass(); expect(await mirrorNote()).toBe("felt fine\na bit heavy");
 
-    expect(await allOps(h)).toEqual([]);
-    const lines = String(server.row("log_entries", ENTRY_ID)?.note).split("\n");
-    // Both sides' current notes, and never the rewrite she replaced.
-    expect([...lines].sort()).toEqual(["a bit heavy", "felt fine, then good"]);
+    const noteCases = [
+      ["felt fine, then good", "felt fine, then good", "felt fine, then good"],
+      ["", null, undefined],
+    ] as const;
+    for (const [next, expSrv, expCard] of noteCases) {
+      await reset(); const p = await seedNotes();
+      await onDevice(p.phone); await saveExtraNote(DAY, note.entryId, "felt fine"); await pass();
+      if (next) expect(serverNote()).toBe("felt fine");
+      await saveExtraNote(DAY, note.entryId, next); moved(); await pass(2);
+      expect([await allOps(h), serverNote(), cardNote()]).toEqual([[], expSrv, expCard]);
+      if (next) expect(server.row("log_entries", note.entryId)?.eaten_at).toBe("2026-10-09T18:30:00.000Z");
+      else { await onDevice(p.tablet); await pass(); expect(await mirrorNote()).toBeNull(); }
+    }
+  });
+  it("re-aims a re-star create as restore and restores the server row", async () => {
+    await setFavorite("food", FAVORITE_REF, true, { name: "Rice" }, h); await pass();
+    await setFavorite("food", FAVORITE_REF, false, undefined, h); await pass(2);
+    expect(await getRow(h, "favorites_foods", FAVORITE_REF)).toBeUndefined();
+    expect(server.row("favorites_foods", FAVORITE_REF)?.deleted_at).toBeTruthy();
+    expect(await setFavorite("food", FAVORITE_REF, true, { name: "Rice" }, h)).toBe(true); await pass();
+    expect((await allOps(h))[0]).toMatchObject({ entity: "favorites_foods", entity_id: FAVORITE_REF, kind: "restore", base_rev: 2 });
+    expect(await getRow(h, "favorites_foods", FAVORITE_REF)).toMatchObject({ deleted_at: null, rev: 2 });
+    await pass(); expect(server.row("favorites_foods", FAVORITE_REF)).toMatchObject({ deleted_at: null, rev: 3 });
+    expect([await allOps(h), (await listFavorites()).map((r) => r.id)]).toEqual([[], [FAVORITE_REF]]);
   });
 });

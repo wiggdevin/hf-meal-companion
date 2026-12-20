@@ -1,0 +1,193 @@
+/** Real public/sw.js sandboxed in vm: API offline, /log offline, reload fallback, escaped assets, /train precache, and no tab-driving. */
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { describe, expect, it, vi } from "vitest";
+import { reloadTarget } from "@/lib/device/departure";
+
+const SW_SOURCE = fs.readFileSync(path.resolve(__dirname, "../../public/sw.js"), "utf8");
+const ORIGIN = "https://hf.example";
+const offlineFetch = async () => { throw new TypeError("Failed to fetch"); };
+type Handler = (event: unknown) => void;
+type WindowClient = { id: string; url: string; navigate: ReturnType<typeof vi.fn>; postMessage: ReturnType<typeof vi.fn> };
+
+function loadSw(opts: {
+  fetch?: (req: string | { url: string }) => Promise<Response>;
+  cached?: Record<string, string>;
+  cacheKeys?: string[];
+  windows?: WindowClient[];
+} = {}) {
+  const store = new Map<string, Response>(Object.entries(opts.cached ?? {}).map(([k, v]) => [k, new Response(v, { status: 200 })]));
+  const put: string[] = [];
+  const deleted: string[] = [];
+  const keyOf = (req: string | { url: string }) => new URL(typeof req === "string" ? req : req.url, ORIGIN).pathname;
+  const cache = {
+    put: async (req: string | { url: string }, res: Response) => { const k = keyOf(req); put.push(k); store.set(k, res); },
+    match: async (req: string | { url: string }) => store.get(keyOf(req)),
+  };
+  const caches = {
+    open: async () => cache,
+    match: (req: string | { url: string }) => cache.match(req),
+    keys: async () => opts.cacheKeys ?? ["hf-shell-v2"],
+    delete: async (k: string) => { deleted.push(k); return true; },
+  };
+  const clients = { claim: vi.fn(async () => {}), matchAll: vi.fn(async () => opts.windows ?? []) };
+  const listeners: Record<string, Handler> = {};
+  const self = { addEventListener: (t: string, fn: Handler) => { listeners[t] = fn; },
+    location: { origin: ORIGIN }, skipWaiting: vi.fn(), clients };
+  vm.runInContext(SW_SOURCE, vm.createContext({ self, caches, fetch: opts.fetch ?? offlineFetch, URL, URLSearchParams, Response, Promise, console }));
+  return { listeners, store, put, deleted, clients, self };
+}
+
+const dispatchFetch = (listeners: Record<string, Handler>, url: string, mode = "same-origin") => {
+  let out: Promise<Response> | undefined;
+  listeners.fetch({ request: { method: "GET", url, mode }, respondWith: (p: Promise<Response>) => { out = p; } });
+  return out!;
+};
+const runEvent = async (listeners: Record<string, Handler>, type: string) => {
+  let done: Promise<unknown> = Promise.resolve();
+  listeners[type]({ waitUntil: (p: Promise<unknown>) => { done = p; } });
+  return done;
+};
+const redirectRes = (body = "<sign-in>") => Object.defineProperty(new Response(body, { status: 200 }), "redirected", { value: true });
+const win = (id: string, url: string): WindowClient => ({ id, url, navigate: vi.fn(async () => undefined), postMessage: vi.fn() });
+
+describe("SW /api/ and /log offline handling", () => {
+  it("never serves a stale cached /api/ response when a later fetch fails", async () => {
+    const url = `${ORIGIN}/api/health/daily?from=2026-09-15&to=2026-09-15`;
+    let calls = 0;
+    const { listeners } = loadSw({ fetch: async () => (++calls === 1 ? Response.json({ fresh: true }) : Promise.reject(new TypeError("offline"))) });
+    expect((await dispatchFetch(listeners, url)).status).toBe(200);
+    await expect(dispatchFetch(listeners, url)).rejects.toThrow();
+  });
+
+  it.each([
+    ["online passthrough", async () => new Response("", { status: 307 }), `${ORIGIN}/log?mode=voice`, 307, null],
+    ["offline known params", offlineFetch, `${ORIGIN}/log?mode=voice&slot=meal-2`, 302, `${ORIGIN}/?log=voice&slot=meal-2`],
+    ["offline strips unknown params", offlineFetch, `${ORIGIN}/log?mode=evil&slot=%3Cscript%3E`, 302, `${ORIGIN}/?log=open`],
+  ])("/log navigation: %s", async (_label, fetch, url, status, location) => {
+    const res = await dispatchFetch(loadSw({ fetch }).listeners, url, "navigate");
+    expect(res.status).toBe(status);
+    if (location) expect(res.headers.get("location")).toBe(location);
+  });
+});
+
+describe("SW offline reload, /train precache, and art cache-first", () => {
+  it("serves cached page on reload or falls back to '/' shell", async () => {
+    const { listeners } = loadSw({ cached: { "/": "<shell>", "/foods": "<foods page>" } });
+    expect(await (await dispatchFetch(listeners, `${ORIGIN}/foods`, "navigate")).text()).toBe("<foods page>");
+    expect(await (await dispatchFetch(listeners, `${ORIGIN}/settings`, "navigate")).text()).toBe("<shell>");
+  });
+
+  it("pre-caches /train, its HTML/flight/dynamic chunks, and skips redirected /train", async () => {
+    let online = true;
+    const trainHtml = '<html><script src="/_next/static/chunks/train-page.js"></script>'
+      + '<script>self.__next_f.push([1,"\\"/_next/static/chunks/train-area.js\\""])</script></html>';
+    const routes: Record<string, string> = {
+      "/": '<html><script src="/_next/static/chunks/app-root.js"></script></html>',
+      "/train": trainHtml,
+      "/_next/static/chunks/app-root.js": "// root",
+      "/_next/static/chunks/train-page.js": "// train page",
+      "/_next/static/chunks/train-area.js": 'const chunks=["static/chunks/account-training-abc.js","/_next/static/chunks/sessions-client-def.js"];',
+      "/_next/static/chunks/account-training-abc.js": "// AccountTraining",
+      "/_next/static/chunks/sessions-client-def.js": "// sessions-client",
+    };
+    const { listeners, store } = loadSw({ fetch: async (req) => {
+      if (!online) throw new TypeError("Failed to fetch");
+      const p = new URL(typeof req === "string" ? req : req.url, ORIGIN).pathname;
+      return p in routes ? new Response(routes[p]) : new Response("missing", { status: 404 });
+    } });
+    await runEvent(listeners, "install");
+    for (const k of ["/train", "/_next/static/chunks/train-page.js", "/_next/static/chunks/train-area.js",
+      "/_next/static/chunks/account-training-abc.js", "/_next/static/chunks/sessions-client-def.js"]) expect(store.has(k)).toBe(true);
+    online = false;
+    expect(await (await dispatchFetch(listeners, `${ORIGIN}/train`, "navigate")).text()).toBe(trainHtml);
+    expect(await (await dispatchFetch(listeners, `${ORIGIN}/_next/static/chunks/account-training-abc.js`)).text()).toBe("// AccountTraining");
+    expect(await (await dispatchFetch(listeners, `${ORIGIN}/_next/static/chunks/sessions-client-def.js`)).text()).toBe("// sessions-client");
+
+    const redir = loadSw({ fetch: async (req) => {
+      const p = new URL(typeof req === "string" ? req : req.url, ORIGIN).pathname;
+      return p === "/train" ? redirectRes() : new Response("<html>root</html>");
+    } });
+    await runEvent(redir.listeners, "install");
+    expect([redir.store.has("/"), redir.store.has("/train")]).toEqual([true, false]);
+  });
+
+  it("caches /training-art/ and /jados/ SVGs cache-first", async () => {
+    let fetches = 0;
+    const { listeners } = loadSw({ fetch: async () => (++fetches, new Response("<svg/>", { headers: { "Content-Type": "image/svg+xml" } })) });
+    for (const [p, expected] of [["/training-art/goblet-squat.svg", 1], ["/training-art/goblet-squat.svg", 1],
+      ["/jados/symbols.svg", 2], ["/jados/symbols.svg", 2]] as const) {
+      expect((await dispatchFetch(listeners, `${ORIGIN}${p}`)).status).toBe(200);
+      expect(fetches).toBe(expected);
+    }
+  });
+});
+
+describe("SW shell install and escaped flight URLs", () => {
+  const HTML = '<!DOCTYPE html><html><head><link rel="stylesheet" href="/_next/static/css/app.css"/>'
+    + '<script src="/_next/static/chunks/webpack-1a2b.js"></script></head><body>'
+    + '<script>self.__next_f.push([1,"2:I[\\"(app)\\",[\\"/_next/static/chunks/webpack-1a2b.js\\",'
+    + '\\"/_next/static/chunks/lazy-9f8e.js\\"],\\"default\\"]\\n"])</script></body></html>';
+  const ASSETS = ["/_next/static/css/app.css", "/_next/static/chunks/webpack-1a2b.js", "/_next/static/chunks/lazy-9f8e.js"];
+
+  it("caches escaped flight chunks without bogus backslash URLs, and tolerates missing icons", async () => {
+    const requested: string[] = [];
+    const ok = loadSw({ fetch: async (req) => {
+      const url = (typeof req === "string" ? req : req.url).replace(/\\/g, "/");
+      requested.push(url);
+      if (url === "/") return new Response(HTML);
+      if (url.endsWith(".png")) throw new TypeError("Failed to fetch");
+      return ASSETS.includes(url) ? new Response("x") : new Response("missing", { status: url.endsWith("/") ? 308 : 404 });
+    } });
+    await expect(runEvent(ok.listeners, "install")).resolves.toBeDefined();
+    expect(requested.filter((u) => u.includes("/_next/static/")).sort()).toEqual([...ASSETS].sort());
+    expect(requested.some((u) => u.endsWith(".js/") || u.includes("\\"))).toBe(false);
+    for (const u of ["/", ...ASSETS]) expect(ok.put).toContain(u);
+  });
+
+  it.each([
+    ["root throws", (u: string) => (u === "/" ? Promise.reject(new TypeError("Failed to fetch")) : Promise.resolve(new Response("ok")))],
+    ["root 500", (u: string) => Promise.resolve(new Response("", { status: u === "/" ? 500 : 200 }))],
+    ["root redirected", (u: string) => Promise.resolve(u === "/" ? redirectRes() : new Response(ASSETS.includes(u) ? "x" : "ok"))],
+    ["missing chunk", (u: string) => Promise.resolve(u === "/" ? new Response(HTML) : u.includes("lazy") ? new Response("", { status: 404 }) : new Response("x"))],
+  ])("fails install on %s and leaves '/' uncached", async (_label, fetch) => {
+    const sw = loadSw({ fetch: (req) => fetch(typeof req === "string" ? req : req.url) });
+    await expect(runEvent(sw.listeners, "install")).rejects.toBeTruthy();
+    expect(sw.put).not.toContain("/");
+  });
+
+  it("picks departure reloadTarget based on cache availability", async () => {
+    const cached = (urls: string[]) => async (u: string) => (urls.includes(new URL(u, ORIGIN).pathname) ? new Response("") : undefined);
+    expect(await reloadTarget(`${ORIGIN}/foods`, cached(["/", "/foods"]))).toBe(`${ORIGIN}/foods`);
+    expect(await reloadTarget(`${ORIGIN}/settings`, cached(["/"]))).toBe("/");
+    expect(await reloadTarget(`${ORIGIN}/settings`, async () => { throw new Error("x"); })).toBe("/");
+    expect(await reloadTarget(`${ORIGIN}/settings`, null)).toBe(`${ORIGIN}/settings`);
+  });
+});
+
+describe("SW v3 never drives open tabs", () => {
+  it("activates without claiming or messaging windows and deletes only old caches", async () => {
+    const a = win("a", `${ORIGIN}/`), b = win("b", `${ORIGIN}/foods`);
+    const { listeners, clients, deleted } = loadSw({ cacheKeys: ["hf-shell-v5", "hf-shell-v6"], windows: [a, b] });
+    await runEvent(listeners, "activate");
+    expect(deleted).toEqual(["hf-shell-v5"]);
+    expect(clients.claim).not.toHaveBeenCalled();
+    for (const w of [a, b]) { expect(w.navigate).not.toHaveBeenCalled(); expect(w.postMessage).not.toHaveBeenCalled(); }
+  });
+
+  it("waits on install and skips waiting only on explicit SKIP_WAITING message", async () => {
+    const a = win("a", `${ORIGIN}/`);
+    const { listeners, self, clients } = loadSw({ windows: [a] });
+    await runEvent(listeners, "install").catch(() => undefined);
+    expect(self.skipWaiting).not.toHaveBeenCalled();
+    for (const data of [undefined, null, "SKIP_WAITING", { type: "RELOAD" }, { kind: "SKIP_WAITING" }]) listeners.message({ data });
+    expect(self.skipWaiting).not.toHaveBeenCalled();
+    listeners.message({ data: { type: "SKIP_WAITING" } });
+    expect(self.skipWaiting).toHaveBeenCalledTimes(1);
+    expect(clients.claim).not.toHaveBeenCalled();
+    expect(clients.matchAll).not.toHaveBeenCalled();
+    expect(a.navigate).not.toHaveBeenCalled();
+    expect(a.postMessage).not.toHaveBeenCalled();
+  });
+});

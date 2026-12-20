@@ -1,522 +1,300 @@
 import { describe, expect, it } from "vitest";
-import { aggregateShopping, identityKey, type RecipeUse } from "@/lib/shopping/aggregate";
+import { identityKey } from "@/lib/shopping/aggregate";
+import { groupByStore, storeOfLine } from "@/lib/shopping/by-store";
 import { haveKeys } from "@/lib/shopping/cook-from-have";
 import { pantryActiveOn } from "@/lib/shopping/focus";
-import { planShoppingPeriod } from "@/lib/shopping/planner";
 import { preserveEditedLines } from "@/lib/shopping/preserve";
-import { priceList } from "@/lib/shopping/pricing";
+import { lineCost, meterWords, pickQuote, STALE_AFTER_DAYS } from "@/lib/shopping/pricing";
 import { listAsText, parseListText } from "@/lib/shopping/quick-add";
-import { pantryNearExpiry, pantrySavings } from "@/lib/shopping/value";
+import { periodDraft } from "@/lib/shopping/validation";
+import { lineValue, pantryNearExpiry, pantrySavings } from "@/lib/shopping/value";
+import { suggestionToOffer } from "@/lib/shopping/walk-order";
 import {
-  STORE_HARBOR,
-  SYNTHETIC_ACCOUNT_ID,
-  SYNTHETIC_AS_OF,
-  SYNTHETIC_OTHER_ACCOUNT_ID,
-  syntheticCandidate,
-  syntheticIdentity,
-  syntheticIdentityFor,
-  syntheticIngredient,
-  syntheticLine,
-  syntheticManualLine,
-  syntheticPantryItem,
-  syntheticPeriod,
-  syntheticQuote,
-  syntheticRecipe,
-  syntheticWindow,
-} from "../fixtures/jados-shopping/basket-fixture";
+  AS_OF, BASE_DRAFT, CEDAR, HARBOR, SYNTHETIC_ACCOUNT_ID, SYNTHETIC_OTHER_ACCOUNT_ID, VALLEY,
+  aggSynthetic as agg, cand, controlledMultiStoreFixture, dinnerUse, idOf, ing, pantryItem,
+  planSynthetic as plan, priceAt, sLine as line, sManual as manual, sPeriod as period,
+  sQuote as quote, sRecipe as recipe, sWin as win,
+} from "./_s1_fixtures";
 
-describe("JADOS shopping: manual lines survive regeneration", () => {
-  it("preserves manual lines across planShoppingPeriod and preserveEditedLines while ignoring other periods", () => {
-    const manualSame = syntheticManualLine({
-      id: "m-keep",
-      periodId: "period-synthetic-01",
-      name: "Dish soap",
-      checked: true,
-      note: "unscented",
-      storePlaceId: STORE_HARBOR.placeId,
-    });
-    const manualOther = syntheticManualLine({
-      id: "m-other-period",
-      periodId: "period-other",
-      name: "Other week item",
-    });
-    const removedEditedPlan = syntheticLine({
-      id: "old-plan-noted",
-      periodId: "period-synthetic-01",
-      origin: "plan",
-      name: "Black beans",
-      identity: syntheticIdentity("ref-black-beans"),
-      note: "low sodium",
-      checked: false,
-    });
+const chickpeasId = idOf("ref-chickpeas");
+const cKey = identityKey(chickpeasId);
 
-    const preview = planShoppingPeriod({
-      period: syntheticPeriod(),
+describe("JADOS shopping: regeneration, pantry uncertainty & diner scaling", () => {
+  it("preserves manual lines across regeneration and never subtracts uncertain/foreign/stale pantry", () => {
+    const mKeep = manual({
+      id: "m-keep", name: "Dish soap", checked: true, note: "unscented", storePlaceId: HARBOR.placeId,
+    });
+    const mOther = manual({ id: "m-other-period", periodId: "period-other", name: "Other week item" });
+    const removed = line({
+      id: "old-plan-noted", name: "Black beans", identity: idOf("ref-black-beans"), note: "low sodium",
+    });
+    const preview = plan({
       slots: [{ localDate: "2026-12-14", slotId: "meal-3", targetKcal: 500, targetProtein: 35 }],
-      candidates: [syntheticCandidate()],
-      basket: [],
-      pins: [],
-      aggregate: {
-        identityFor: syntheticIdentityFor,
-        existingLines: [manualSame, manualOther, removedEditedPlan],
-      },
+      candidates: [cand()], aggregate: { existingLines: [mKeep, mOther, removed] },
     });
-
     expect(preview.shopping.lines.find((l) => l.id === "m-keep")).toMatchObject({
-      origin: "manual",
-      name: "Dish soap",
-      checked: true,
-      note: "unscented",
-      storePlaceId: STORE_HARBOR.placeId,
+      origin: "manual", name: "Dish soap", checked: true, note: "unscented", storePlaceId: HARBOR.placeId,
     });
     expect(preview.shopping.lines.find((l) => l.id === "m-other-period")).toBeUndefined();
+    const kept = preserveEditedLines([mKeep, removed], preview.shopping.lines);
+    expect([kept.retained.map((l) => l.id), kept.lines.find((l) => l.id === "old-plan-noted")?.retained,
+      kept.lines.filter((l) => l.id === "m-keep").length]).toEqual([["old-plan-noted"], true, 1]);
 
-    const preserved = preserveEditedLines([manualSame, removedEditedPlan], preview.shopping.lines);
-    expect(preserved.retained.map((l) => l.id)).toEqual(["old-plan-noted"]);
-    expect(preserved.lines.find((l) => l.id === "old-plan-noted")?.retained).toBe(true);
-    expect(preserved.lines.filter((l) => l.id === "m-keep")).toHaveLength(1);
-  });
-});
+    const ungrounded = {
+      foodRefId: null, foodDbId: null, catalogFoodRevisionId: null,
+      purchaseState: "as_purchased" as const, variantKey: "chickpeas",
+    };
+    const res = agg([dinnerUse()], {
+      pantry: [
+        pantryItem({ id: "p-null", confirmedGrams: null }),
+        pantryItem({ id: "p-photo", identity: ungrounded, confirmedGrams: 500, source: "photo" }),
+        pantryItem({ id: "p-foreign", userId: SYNTHETIC_OTHER_ACCOUNT_ID, confirmedGrams: 500 }),
+      ],
+    });
+    expect(res.lines.find((l) => l.name === "Chickpeas")).toMatchObject({ needGrams: 400, confirmedStockGrams: 0 });
 
-describe("JADOS shopping: uncertain pantry stock is asked about, not subtracted", () => {
-  const use: RecipeUse = {
-    recipe: syntheticRecipe(),
-    localDate: "2026-12-14",
-    slotId: "meal-3",
-    servingsConsumed: 2,
-    batchId: "b1",
-  };
+    const day12 = pantryItem({ confirmedAt: "2026-11-30T12:00:00Z", confirmedGrams: 250 });
+    const day15 = pantryItem({ confirmedAt: "2026-11-27T12:00:00Z", confirmedGrams: 250 });
+    expect([pantryNearExpiry(day12, AS_OF, "UTC"), pantryActiveOn(day12, AS_OF, "UTC"),
+      pantryNearExpiry(day15, AS_OF, "UTC"), pantryActiveOn(day15, AS_OF, "UTC"),
+      haveKeys({ lines: [], pantry: [day15], today: AS_OF, zone: "UTC" }).size]).toEqual([true, true, false, false, 0]);
 
-  it("never subtracts unconfirmed (null grams), photo-ungrounded, or another account's pantry rows", () => {
-    const unconfirmed = syntheticPantryItem({
-      id: "p-unconfirmed",
-      name: "Chickpeas",
-      identity: syntheticIdentity("ref-chickpeas"),
-      confirmedGrams: null,
+    const stale = pantryItem({
+      id: "p-stale-30d", userId: SYNTHETIC_ACCOUNT_ID, confirmedGrams: 300, confirmedAt: "2026-11-12T12:00:00Z",
     });
-    const photoUngrounded = syntheticPantryItem({
-      id: "p-photo",
-      name: "Chickpeas",
-      identity: {
-        foodRefId: null,
-        foodDbId: null,
-        catalogFoodRevisionId: null,
-        purchaseState: "as_purchased",
-        variantKey: "chickpeas",
-      },
-      confirmedGrams: 500,
-      source: "photo",
-    });
-    const foreignAccount = syntheticPantryItem({
-      id: "p-foreign",
-      userId: SYNTHETIC_OTHER_ACCOUNT_ID,
-      name: "Chickpeas",
-      identity: syntheticIdentity("ref-chickpeas"),
-      confirmedGrams: 500,
-    });
-
-    const result = aggregateShopping(syntheticPeriod(), [use], {
-      identityFor: syntheticIdentityFor,
-      pantry: [unconfirmed, photoUngrounded, foreignAccount],
-    });
-    const chickpeas = result.lines.find((l) => l.name === "Chickpeas")!;
-    expect(chickpeas.needGrams).toBe(400);
-    expect(chickpeas.confirmedStockGrams).toBe(0);
+    expect(pantryNearExpiry(stale, AS_OF, "UTC")).toBe(false);
+    const sRes = agg([dinnerUse()], { pantry: [stale] });
+    const cp = sRes.lines.find((l) => l.name === "Chickpeas")!;
+    expect([cp.confirmedStockGrams, cp.pantryCheck?.staleGrams, cp.pantryCheck?.confirmedAt])
+      .toEqual([0, 300, "2026-11-12T12:00:00Z"]);
+    expect(cp.pantryCheck?.prompt).toContain("Still have Chickpeas?");
+    expect(sRes.issues).toContain(cp.pantryCheck?.prompt);
   });
 
-  it("asks 'Still have it?' on days 11-14 and expires pantry from cook-from-have and focus after day 14", () => {
-    const day12 = syntheticPantryItem({ confirmedAt: "2026-11-30T12:00:00Z", confirmedGrams: 250 });
-    const day15 = syntheticPantryItem({ confirmedAt: "2026-11-27T12:00:00Z", confirmedGrams: 250 });
-    expect(pantryNearExpiry(day12, SYNTHETIC_AS_OF, "UTC")).toBe(true);
-    expect(pantryActiveOn(day12, SYNTHETIC_AS_OF, "UTC")).toBe(true);
-    expect(pantryNearExpiry(day15, SYNTHETIC_AS_OF, "UTC")).toBe(false);
-    expect(pantryActiveOn(day15, SYNTHETIC_AS_OF, "UTC")).toBe(false);
+  it("scales 2->4 diners with fixed personal portions, splits batches, and supports JD-009 per-meal diners", () => {
+    const dSlot = [{ localDate: "2026-12-14", slotId: "meal-3", targetKcal: 750, targetProtein: 50 }];
+    const packages = [{ identity: chickpeasId, grams: 500 }];
+    const two = plan({ period: period({ people: 2 }), slots: dSlot, candidates: [cand()], aggregate: { packages } });
+    const four = plan({ period: period({ people: 4 }), slots: dSlot, candidates: [cand()], aggregate: { packages } });
+    expect([two.choices[0], four.choices[0]]).toEqual([
+      expect.objectContaining({ servingFraction: 1.5, proteinGapGrams: 2.5, servingsConsumed: 3 }),
+      expect.objectContaining({ servingFraction: 1.5, proteinGapGrams: 2.5, servingsConsumed: 6 }),
+    ]);
+    expect(two.shopping.lines.find((l) => l.name === "Chickpeas")).toMatchObject({ needGrams: 600, buyGrams: 1000 });
+    expect(four.shopping.lines.find((l) => l.name === "Chickpeas")).toMatchObject({ needGrams: 1200, buyGrams: 1500 });
 
-    const activeHave = haveKeys({ lines: [], pantry: [day15], today: SYNTHETIC_AS_OF, zone: "UTC" });
-    expect(activeHave.size).toBe(0);
-  });
-
-  it("JD-005 asks about stale pantry stock (>14 days old) instead of silently subtracting it", () => {
-    // Pantry item confirmed 30 days ago is expired for focus and cook-from-have and no longer
-    // shown in StillHaveIt (days 11-14 only), so aggregateShopping must ask instead of subtracting.
-    const staleStock = syntheticPantryItem({
-      id: "p-stale-30d",
-      userId: SYNTHETIC_ACCOUNT_ID,
-      name: "Chickpeas",
-      identity: syntheticIdentity("ref-chickpeas"),
-      confirmedGrams: 300,
-      confirmedAt: "2026-11-12T12:00:00Z",
-    });
-    expect(pantryNearExpiry(staleStock, SYNTHETIC_AS_OF, "UTC")).toBe(false);
-
-    const result = aggregateShopping(syntheticPeriod(), [use], {
-      identityFor: syntheticIdentityFor,
-      pantry: [staleStock],
-    });
-    const chickpeas = result.lines.find((l) => l.name === "Chickpeas")!;
-    // Expected under JADOS 04: uncertain/stale stock is not subtracted without reconfirmation.
-    expect(chickpeas.confirmedStockGrams).toBe(0);
-    expect(chickpeas.pantryCheck).toMatchObject({
-      staleGrams: 300,
-      confirmedAt: "2026-11-12T12:00:00Z",
-    });
-    expect(chickpeas.pantryCheck?.prompt).toContain("Still have Chickpeas?");
-    expect(result.issues).toContain(chickpeas.pantryCheck?.prompt);
-  });
-});
-
-describe("JADOS shopping: dinner scaled 2->4 servings (personal portions separate from diners)", () => {
-  it("keeps personal servingFraction and protein gap fixed while doubling basket quantities from 2 to 4 diners", () => {
-    // Recipe: 2 servings per batch, 500 kcal & 35 g protein per serving, 400 g chickpeas per batch.
-    // Personal dinner target: 750 kcal & 50 g protein -> personal servingFraction = 1.5 (52.5 g protein).
-    const dinnerSlot = { localDate: "2026-12-14", slotId: "meal-3", targetKcal: 750, targetProtein: 50 };
-    const packages = [{ identity: syntheticIdentity("ref-chickpeas"), grams: 500 }];
-
-    const twoDiners = planShoppingPeriod({
-      period: syntheticPeriod({ people: 2 }),
-      slots: [dinnerSlot],
-      candidates: [syntheticCandidate()],
-      basket: [],
-      pins: [],
-      aggregate: { identityFor: syntheticIdentityFor, packages },
-    });
-    const fourDiners = planShoppingPeriod({
-      period: syntheticPeriod({ people: 4 }),
-      slots: [dinnerSlot],
-      candidates: [syntheticCandidate()],
-      basket: [],
-      pins: [],
-      aggregate: { identityFor: syntheticIdentityFor, packages },
-    });
-
-    // Personal portion and personal protein fit never change when diners double from 2 to 4.
-    expect(twoDiners.choices[0].servingFraction).toBe(1.5);
-    expect(fourDiners.choices[0].servingFraction).toBe(1.5);
-    expect(twoDiners.choices[0].proteinGapGrams).toBe(2.5);
-    expect(fourDiners.choices[0].proteinGapGrams).toBe(2.5);
-
-    // Basket quantities scale cleanly for 2 -> 4 diners and round up by 500 g pack.
-    expect(twoDiners.choices[0].servingsConsumed).toBe(3);
-    expect(fourDiners.choices[0].servingsConsumed).toBe(6);
-    expect(twoDiners.shopping.lines.find((l) => l.name === "Chickpeas")).toMatchObject({
-      needGrams: 600,
-      buyGrams: 1000,
-    });
-    expect(fourDiners.shopping.lines.find((l) => l.name === "Chickpeas")).toMatchObject({
-      needGrams: 1200,
-      buyGrams: 1500,
-    });
-  });
-
-  it("splits shared batch reuse when scaling diners exceeds recipe batch yield", () => {
-    const fourServingRecipe = syntheticCandidate({ servings: 4 });
-    const slots = [
+    const bSlots = [
       { localDate: "2026-12-14", slotId: "meal-3", targetKcal: 500 },
       { localDate: "2026-12-15", slotId: "meal-3", targetKcal: 500 },
     ];
-    // At 2 diners (2 servings/night), 2 nights fit in 1 batch of 4 servings.
-    const two = planShoppingPeriod({
-      period: syntheticPeriod({ people: 2 }),
-      slots,
-      candidates: [fourServingRecipe],
-      basket: [],
-      pins: [],
-      aggregate: { identityFor: syntheticIdentityFor },
-    });
-    expect(two.choices[0].batchId).toBe(two.choices[1].batchId);
+    const b2 = plan({ period: period({ people: 2 }), slots: bSlots, candidates: [cand({ servings: 4 })] });
+    const b4 = plan({ period: period({ people: 4 }), slots: bSlots, candidates: [cand({ servings: 4 })] });
+    expect(b2.choices[0].batchId).toBe(b2.choices[1].batchId);
+    expect(b4.choices[0].batchId).not.toBe(b4.choices[1].batchId);
 
-    // At 4 diners (4 servings/night), 2 nights require 2 separate batches (4 + 4 > 4).
-    const four = planShoppingPeriod({
-      period: syntheticPeriod({ people: 4 }),
-      slots,
-      candidates: [fourServingRecipe],
-      basket: [],
-      pins: [],
-      aggregate: { identityFor: syntheticIdentityFor },
+    const oats = cand({
+      recipeId: "recipe-oats", revisionId: "recipe-oats-v1", name: "Oat bowl", dishTags: ["breakfast"], servings: 1,
+      ingredients: [ing({ seq: 1, name: "Oats", foodRefId: "ref-oats", purchaseGrams: 80 })],
     });
-    expect(four.choices[0].batchId).not.toBe(four.choices[1].batchId);
+    const dinner = cand({ dishTags: ["dinner"] });
+    const day = (d: string) => [
+      { localDate: d, slotId: "meal-1", targetKcal: 500, occasion: "breakfast" as const },
+      { localDate: d, slotId: "meal-3", targetKcal: 500, occasion: "dinner" as const },
+    ];
+    const single = plan({
+      period: period({ people: 1, mealCoverage: ["breakfast", "dinner"], mealPeople: { dinner: 4 } }),
+      slots: day("2026-12-14"), candidates: [oats, dinner],
+    });
+    expect([
+      single.choices.find((c) => c.slotId === "meal-1")!.servingsConsumed,
+      single.choices.find((c) => c.slotId === "meal-3")!.servingsConsumed,
+      single.shopping.lines.find((l) => l.name === "Oats")?.needGrams,
+      single.shopping.lines.find((l) => l.name === "Chickpeas")?.needGrams,
+    ]).toEqual([1, 4, 80, 800]);
+
+    const m = manual({ id: "m-sparkling", name: "Sparkling water", storePlaceId: HARBOR.placeId });
+    const saved = line({ id: "l-chickpeas-saved", storePlaceId: HARBOR.placeId });
+    const multi = plan({
+      period: period({ people: 2, mealCoverage: ["breakfast", "dinner"], mealPeople: { dinner: 4 } }),
+      slots: [...day("2026-12-14"), ...day("2026-12-15")], candidates: [oats, dinner],
+      aggregate: { existingLines: [saved, m] },
+    });
+    expect([multi.choices.filter((c) => c.slotId === "meal-1").map((c) => c.servingsConsumed),
+      multi.choices.filter((c) => c.slotId === "meal-3").map((c) => c.servingsConsumed),
+      multi.shopping.lines.find((l) => l.name === "Oats")?.needGrams]).toEqual([[2, 2], [4, 4], 320]);
+    expect(multi.shopping.lines.find((l) => l.id === "l-chickpeas-saved"))
+      .toMatchObject({ needGrams: 1600, storePlaceId: HARBOR.placeId });
+    expect(multi.shopping.lines.find((l) => l.id === "m-sparkling"))
+      .toMatchObject({ origin: "manual", name: "Sparkling water", storePlaceId: HARBOR.placeId });
   });
+});
 
-  it("JD-009 scales dinner from 2 to 4 diners independently of breakfast in a multi-meal period", () => {
-    const oats = syntheticCandidate({
-      recipeId: "recipe-oats",
-      revisionId: "recipe-oats-v1",
-      name: "Oat bowl",
-      dishTags: ["breakfast"],
-      servings: 1,
-      ingredients: [syntheticIngredient({ seq: 1, name: "Oats", foodRefId: "ref-oats", purchaseGrams: 80 })],
+describe("JADOS shopping: checked rows, reopen on growth (JD-006) & export round-trip (JD-011)", () => {
+  it("avoids double counting, reopens on need/pantry changes (JD-006), and exports JD-011 text", () => {
+    const l = line({ id: "l-chickpeas", needGrams: 1200, confirmedStockGrams: 200, checked: true });
+    const w1 = win("w1", "l-chickpeas", 600, {
+      windowStartDate: "2026-12-14", windowEndDate: "2026-12-20", confirmedStockGrams: 200, checked: true,
     });
-    const dinner = syntheticCandidate({ dishTags: ["dinner"] });
+    const w2 = win("w2", "l-chickpeas", 600, { windowStartDate: "2026-12-21", windowEndDate: "2026-12-27" });
+    const q = quote({ key: cKey, amount: 3 });
+    expect(priceAt([l], [q], { budget: 20, windows: [w1, w2] }))
+      .toMatchObject({ estimatedCheckoutAmount: 9, inCartAmount: 3 });
+    expect(pantrySavings({ lines: [l], windows: [w1, w2], quotes: [q], currency: "USD", asOf: AS_OF })).toBeNull();
 
-    // Dinner for 4 while breakfast stays 1 (via optional mealPeople override on the period).
-    const plan = planShoppingPeriod({
-      period: syntheticPeriod({
-        people: 1,
-        mealCoverage: ["breakfast", "dinner"],
-        mealPeople: { dinner: 4 },
-      }),
-      slots: [
-        { localDate: "2026-12-14", slotId: "meal-1", targetKcal: 500, occasion: "breakfast" },
-        { localDate: "2026-12-14", slotId: "meal-3", targetKcal: 500, occasion: "dinner" },
+    const [use1, use2] = [dinnerUse("2026-12-14", "b1"), dinnerUse("2026-12-17", "b2")];
+    const checked = agg([use1]).lines.map((row) => ({ ...row, checked: true }));
+    const same = agg([use1], { existingLines: checked });
+    expect([same.lines.every((r) => r.checked), same.diff.every((d) => d.additionalNeedGrams === 0)]).toEqual([true, true]);
+    const exp = agg([use1, use2], { existingLines: checked });
+    const cp = exp.lines.find((r) => r.name === "Chickpeas")!;
+    expect([cp.checked, exp.diff.find((d) => d.lineId === cp.id)?.additionalNeedGrams]).toEqual([false, 400]);
+
+    const ings = [ing({ seq: 1, name: "Chickpeas", foodRefId: "ref-chickpeas", purchaseGrams: 700 })];
+    const use = dinnerUse("2026-12-14", "b1", recipe({ ingredients: ings }));
+    const [packs, p] = [[{ identity: chickpeasId, grams: 500 }], [pantryItem({ confirmedGrams: 300 })]];
+    const bought = { ...agg([use], { packages: packs, pantry: p }).lines[0], checked: true };
+    expect(bought).toMatchObject({ needGrams: 700, confirmedStockGrams: 300, buyGrams: 500, checked: true });
+    expect(agg([use], { packages: packs, pantry: [], existingLines: [bought] }).lines[0])
+      .toMatchObject({ buyGrams: 1000, checked: false });
+    const boughtNoPack = { ...agg([use], { pantry: p }).lines[0], checked: true };
+    expect(agg([use], { pantry: [], existingLines: [boughtNoPack] }).lines[0])
+      .toMatchObject({ buyGrams: null, checked: false });
+
+    const candidate = cand({ ingredients: ings });
+    const planned = plan({ candidates: [candidate], aggregate: { pantry: p } });
+    const w0 = planned.replenishment[0].lines[0];
+    const cw = win("w-checked", w0.lineId, w0.needGrams, {
+      confirmedStockGrams: w0.confirmedStockGrams, buyGrams: w0.buyGrams, checked: true,
+    });
+    const replanned = plan({
+      candidates: [candidate], existingPurchaseWindows: [cw],
+      aggregate: { pantry: [], existingLines: planned.shopping.lines.map((r) => ({ ...r, checked: true })) },
+    });
+    expect(replanned.replenishment[0].lines[0].checked).toBe(false);
+
+    const exported = listAsText("Synthetic week", [
+      line({ id: "l1", needGrams: 800, buyGrams: 1000, packageGrams: 500, storePlaceId: HARBOR.placeId }),
+      line({ id: "l2", name: "Olive oil", needGrams: 250, buyGrams: 500, checked: true, storePlaceId: HARBOR.placeId }),
+    ], { stores: [HARBOR] });
+    for (const s of [HARBOR.name, "1000 g (2 × 500 g packs)", "500 g"]) expect(exported).toContain(s);
+    expect(parseListText(exported)).toEqual({
+      title: "Synthetic week",
+      items: [
+        { name: "Chickpeas", checked: false, grams: 1000, unit: "g", packs: 2, packageGrams: 500, store: HARBOR.name },
+        { name: "Olive oil", checked: true, grams: 500, unit: "g", packs: null, packageGrams: null, store: HARBOR.name },
       ],
-      candidates: [oats, dinner],
-      basket: [],
-      pins: [],
-      aggregate: { identityFor: syntheticIdentityFor },
-    });
-
-    const breakfastChoice = plan.choices.find((c) => c.slotId === "meal-1")!;
-    const dinnerChoice = plan.choices.find((c) => c.slotId === "meal-3")!;
-    expect(dinnerChoice.servingsConsumed).toBe(4);
-    expect(breakfastChoice.servingsConsumed).toBe(1);
-    expect(plan.shopping.lines.find((l) => l.name === "Oats")?.needGrams).toBe(80);
-    expect(plan.shopping.lines.find((l) => l.name === "Chickpeas")?.needGrams).toBe(800);
-
-    // Dinner for 4 and breakfast for 2 over several days; regeneration keeps per-meal diners,
-    // store assignments and hand-added lines.
-    const manual = syntheticManualLine({
-      id: "m-sparkling",
-      name: "Sparkling water",
-      storePlaceId: STORE_HARBOR.placeId,
-    });
-    const priorChickpeas = syntheticLine({
-      id: "l-chickpeas-saved",
-      name: "Chickpeas",
-      identity: syntheticIdentity("ref-chickpeas"),
-      storePlaceId: STORE_HARBOR.placeId,
-    });
-    const multiDay = planShoppingPeriod({
-      period: syntheticPeriod({
-        people: 2,
-        mealCoverage: ["breakfast", "dinner"],
-        mealPeople: { dinner: 4 },
-      }),
-      slots: [
-        { localDate: "2026-12-14", slotId: "meal-1", targetKcal: 500, occasion: "breakfast" },
-        { localDate: "2026-12-14", slotId: "meal-3", targetKcal: 500, occasion: "dinner" },
-        { localDate: "2026-12-15", slotId: "meal-1", targetKcal: 500, occasion: "breakfast" },
-        { localDate: "2026-12-15", slotId: "meal-3", targetKcal: 500, occasion: "dinner" },
-      ],
-      candidates: [oats, dinner],
-      basket: [],
-      pins: [],
-      aggregate: { identityFor: syntheticIdentityFor, existingLines: [priorChickpeas, manual] },
-    });
-    expect(multiDay.choices.filter((c) => c.slotId === "meal-1").map((c) => c.servingsConsumed)).toEqual([2, 2]);
-    expect(multiDay.choices.filter((c) => c.slotId === "meal-3").map((c) => c.servingsConsumed)).toEqual([4, 4]);
-    expect(multiDay.shopping.lines.find((l) => l.name === "Oats")?.needGrams).toBe(320);
-    expect(multiDay.shopping.lines.find((l) => l.name === "Chickpeas")).toMatchObject({
-      id: "l-chickpeas-saved",
-      needGrams: 1600,
-      storePlaceId: STORE_HARBOR.placeId,
-    });
-    expect(multiDay.shopping.lines.find((l) => l.id === "m-sparkling")).toMatchObject({
-      origin: "manual",
-      name: "Sparkling water",
-      storePlaceId: STORE_HARBOR.placeId,
     });
   });
 });
 
-describe("JADOS shopping: checked rows not double counted & export round-trip check", () => {
-  it("never double counts checked lines or checked monthly purchase windows in totals, in-cart or savings", () => {
-    const chickpeasId = syntheticIdentity("ref-chickpeas");
-    const line = syntheticLine({
-      id: "l-chickpeas",
-      name: "Chickpeas",
-      identity: chickpeasId,
-      needGrams: 1200,
-      confirmedStockGrams: 200,
-      checked: true, // parent line checked, but monthly windows control week-by-week cart state
+describe("JADOS shopping: quotes & store persistence (JD-002, JD-003, JD-007, JD-010)", () => {
+  it("excludes stale/missing/unknown quotes, honors readComplete: false, JD-003 storePlaceId, and priceMode", () => {
+    const pepperId = idOf("ref-bell-pepper", { foodDbId: "bell-pepper-red" });
+    const lines = [
+      line({ id: "l-fresh", needGrams: 1000, confirmedStockGrams: 500 }),
+      line({ id: "l-stale", name: "Red bell pepper", identity: pepperId, needGrams: 300, confirmedStockGrams: 150 }),
+      line({ id: "l-missing", name: "Olive oil", identity: idOf("ref-olive-oil", { foodDbId: "olive-oil" }),
+        needGrams: 200, confirmedStockGrams: 100 }),
+      manual({ id: "l-manual-unknown", name: "Wax paper" }),
+    ];
+    const quotes = [
+      quote({ id: "q-fresh", key: cKey, amount: 4, observedAt: "2026-12-10T10:00:00Z" }),
+      quote({ id: "q-stale", key: identityKey(pepperId), basis: "each", amount: 1.5, quantity: 1,
+        unit: "each", gramsPerUnit: null, observedAt: "2026-11-11T10:00:00Z" }),
+    ];
+    expect(STALE_AFTER_DAYS).toBe(30);
+    expect(pickQuote(quotes, { key: identityKey(pepperId), currency: "USD", asOf: AS_OF, itemGrams: 119 }))
+      .toEqual({ quote: null, staleOnly: true, incompatible: false });
+    const under = priceAt(lines, quotes, { budget: 25 });
+    expect(under).toMatchObject({
+      requiredLines: 4, pricedLines: 1, unpricedLines: 3, staleLines: 1,
+      knownSubtotal: 4, estimatedCheckoutAmount: null, budgetMet: null, overBudgetAtLeast: null,
     });
-    const w1 = syntheticWindow("w1", "l-chickpeas", 600, {
-      windowStartDate: "2026-12-14", windowEndDate: "2026-12-20", confirmedStockGrams: 200, checked: true,
-    });
-    const w2 = syntheticWindow("w2", "l-chickpeas", 600, {
-      windowStartDate: "2026-12-21", windowEndDate: "2026-12-27", confirmedStockGrams: 0, checked: false,
-    });
-    const quote = syntheticQuote({
-      key: identityKey(chickpeasId),
-      basis: "package",
-      amount: 3,
-      quantity: 500,
-      unit: "g",
-      gramsPerUnit: 500,
-    });
+    expect(meterWords(under)).toBe("Known so far $4.00 of $25.00 · 3 not priced · any store");
+    const over = priceAt(lines, quotes, { budget: 3 });
+    expect(over).toMatchObject({ estimatedCheckoutAmount: null, budgetMet: null, overBudgetAtLeast: 1 });
+    expect(meterWords(over)).toBe("Over budget by at least $1.00 · 1 of 4 priced · any store");
+    expect(pantrySavings({ lines, quotes, currency: "USD", asOf: AS_OF }))
+      .toEqual({ amount: 4, pricedLines: 1, unpricedLines: 2 });
+    const partial = priceAt([line({ id: "l1", needGrams: 500 })], [quote({ key: cKey, amount: 3 })],
+      { budget: 10, readComplete: false });
+    expect(partial).toMatchObject({ estimatedCheckoutAmount: null, budgetMet: null, knownSubtotal: 3 });
+    expect(meterWords(partial)).toContain("list not fully read");
 
-    // w1 net = 400 g -> 1 pack ($3), checked; w2 net = 600 g -> 2 packs ($6), unchecked.
-    // Total trip = $9, inCart = $3 (not $9, even though line.checked is true).
-    const summary = priceList({
-      period: { currency: "USD", budgetAmount: 20 },
-      lines: [line],
-      windows: [w1, w2],
-      quotes: [quote],
-      asOf: SYNTHETIC_AS_OF,
-      readComplete: true,
+    const eggId = idOf("ref-eggs", { foodDbId: "egg-whole-large" });
+    const l = line({
+      id: "l-harbor-eggs", name: "Eggs", identity: eggId,
+      needGrams: 500, confirmedStockGrams: 250, storePlaceId: HARBOR.placeId,
     });
-    expect(summary.estimatedCheckoutAmount).toBe(9);
-    expect(summary.inCartAmount).toBe(3);
+    const eggQ = [
+      quote({ id: "q-harbor", key: identityKey(eggId), storeId: HARBOR.placeId, storeName: HARBOR.name,
+        amount: 6, observedAt: "2026-12-09T10:00:00Z" }),
+      quote({ id: "q-cedar-newer", key: identityKey(eggId), storeId: CEDAR.placeId, storeName: CEDAR.name,
+        amount: 4, observedAt: "2026-12-11T10:00:00Z" }),
+    ];
+    expect(lineCost({ line: l, quotes: eggQ, currency: "USD", asOf: AS_OF })).toMatchObject({ quoteId: "q-harbor", amount: 6 });
+    const sum = priceAt([l], eggQ);
+    expect([sum.lineCost[l.id].quoteId, sum.estimatedCheckoutAmount]).toEqual(["q-harbor", 6]);
+    expect(lineValue({ line: l, quotes: eggQ, currency: "USD", asOf: AS_OF }).per100g).toBeCloseTo(1.2, 6);
+    expect(lineCost({ line: l, quotes: eggQ, currency: "USD", storeId: CEDAR.placeId, asOf: AS_OF }))
+      .toMatchObject({ quoteId: "q-cedar-newer", amount: 4 });
 
-    // Pantry savings skips already-checked w1 (which held the 200 g stock) so checked rows are not
-    // double counted into open savings.
-    expect(pantrySavings({ lines: [line], windows: [w1, w2], quotes: [quote], currency: "USD", asOf: SYNTHETIC_AS_OF }))
-      .toBeNull();
+    for (const mode of ["simple", "balanced"] as const) expect(periodDraft.safeParse({ ...BASE_DRAFT, mode }).success).toBe(true);
+    for (const pm of ["save_money", "balanced", "premium"] as const) {
+      expect(periodDraft.safeParse({ ...BASE_DRAFT, priceMode: pm }).success).toBe(true);
+    }
+    expect(periodDraft.safeParse({ ...BASE_DRAFT, priceMode: "invalid" }).success).toBe(false);
+    const fx = controlledMultiStoreFixture();
+    expect([
+      priceAt(fx.lines, fx.quotes, { storeId: HARBOR.placeId, strictStore: true, priceMode: "premium" }).estimatedCheckoutAmount,
+      priceAt(fx.lines, fx.quotes, { storeId: VALLEY.placeId, strictStore: true, priceMode: "save_money" }).estimatedCheckoutAmount,
+    ]).toEqual([16.5, 13.25]);
   });
 
-  it("reports only additionalNeedGrams and reopens checked plan lines when need increases", () => {
-    const use1: RecipeUse = {
-      recipe: syntheticRecipe(), localDate: "2026-12-14", slotId: "meal-3", servingsConsumed: 2, batchId: "b1",
+  it("rejects stale/$0/manual in legacy pricing (JD-010) and persists store assignments (JD-002, JD-007)", () => {
+    const use = dinnerUse("2026-12-14", "b1", recipe({ ingredients: [recipe().ingredients[0]] }));
+    const mUnpriced = manual({ id: "m1", name: "Unpriced manual item" });
+    for (const [amount, observedAt, existingLines] of [
+      [0, "2020-01-01", [mUnpriced]], [4, "2026-12-10", [mUnpriced]], [4, "2026-11-10", []], [0, "2026-12-11", []],
+    ] as [number, string, ReturnType<typeof line>[]][]) {
+      expect(agg([use], {
+        asOf: AS_OF, existingLines,
+        prices: [{ identity: chickpeasId, packageGrams: 500, amount, currency: "USD",
+          locale: "US-SYNTH", source: "manual", observedAt }],
+      }, period({ budgetAmount: 20 })).price).toMatchObject({ estimatedCheckoutAmount: null, budgetMet: null });
+    }
+
+    const m = manual({ id: "manual-foil", name: "Parchment paper", storePlaceId: CEDAR.placeId, note: "unbleached" });
+    expect(agg([dinnerUse()], { existingLines: [m] }).lines.find((r) => r.id === "manual-foil"))
+      .toMatchObject({ origin: "manual", storePlaceId: CEDAR.placeId, note: "unbleached" });
+    const assigned = {
+      ...agg([dinnerUse("2026-12-14", "b1")]).lines.find((r) => r.name === "Chickpeas")!,
+      id: "a1000000-0000-4000-8000-000000000001", storePlaceId: HARBOR.placeId, note: "dry bag",
     };
-    const use2: RecipeUse = {
-      recipe: syntheticRecipe(), localDate: "2026-12-17", slotId: "meal-3", servingsConsumed: 2, batchId: "b2",
-    };
-    const first = aggregateShopping(syntheticPeriod(), [use1], { identityFor: syntheticIdentityFor });
-    const checkedExisting = first.lines.map((l) => ({ ...l, checked: true }));
+    expect(agg([dinnerUse("2026-12-14", "b1"), dinnerUse("2026-12-17", "b2")], { existingLines: [assigned] })
+      .lines.find((r) => r.name === "Chickpeas"))
+      .toMatchObject({ id: assigned.id, storePlaceId: HARBOR.placeId, note: "dry bag" });
 
-    const same = aggregateShopping(syntheticPeriod(), [use1], {
-      identityFor: syntheticIdentityFor,
-      existingLines: checkedExisting,
-    });
-    expect(same.lines.every((l) => l.checked)).toBe(true);
-    expect(same.diff.every((d) => d.additionalNeedGrams === 0)).toBe(true);
+    const gLines = [
+      manual({ id: "m1", name: "Apples", storePlaceId: HARBOR.placeId }),
+      manual({ id: "m2", name: "Oat milk", storePlaceId: CEDAR.placeId }),
+      manual({ id: "m3", name: "Removed store item", storePlaceId: "osm:node/deleted" }),
+    ];
+    expect(groupByStore(gLines, [HARBOR, CEDAR], () => "pantry").map((g) => g.label))
+      .toEqual(["Cedar Grocer", "Harbor Market", "No store"]);
+    expect([storeOfLine(gLines[0], [HARBOR, CEDAR])?.placeId, storeOfLine(gLines[2], [HARBOR, CEDAR])])
+      .toEqual([HARBOR.placeId, null]);
+    expect([suggestionToOffer(CEDAR, CEDAR.aisleOrder), CEDAR.aisleOrder]).toEqual([
+      { order: CEDAR.suggestedOrder, suggestedAt: CEDAR.suggestedAt }, ["frozen", "pantry", "produce"],
+    ]);
 
-    const expanded = aggregateShopping(syntheticPeriod(), [use1, use2], {
-      identityFor: syntheticIdentityFor,
-      existingLines: checkedExisting,
-    });
-    const chickpeas = expanded.lines.find((l) => l.name === "Chickpeas")!;
-    expect(chickpeas.checked).toBe(false);
-    expect(expanded.diff.find((d) => d.lineId === chickpeas.id)?.additionalNeedGrams).toBe(400);
-  });
-
-  it("JD-006 reopens a checked plan line when removing a pantry item increases net buy quantity", () => {
-    // JADOS A3 scenario: user had 300 g chickpeas in pantry, bought and checked the remaining 400 g
-    // (buyGrams: 500 g), then removed the pantry item so net jumps from 400 g (1 pack = 500 g)
-    // to 700 g (2 packs = 1000 g). The checked line must reopen.
-    const use: RecipeUse = {
-      recipe: syntheticRecipe({
-        ingredients: [
-          syntheticIngredient({ seq: 1, name: "Chickpeas", foodRefId: "ref-chickpeas", purchaseGrams: 700 }),
-        ],
-      }),
-      localDate: "2026-12-14",
-      slotId: "meal-3",
-      servingsConsumed: 2,
-      batchId: "b1",
-    };
-    const packs = [{ identity: syntheticIdentity("ref-chickpeas"), grams: 500 }];
-    const withPantry = aggregateShopping(syntheticPeriod(), [use], {
-      identityFor: syntheticIdentityFor,
-      packages: packs,
-      pantry: [syntheticPantryItem({ confirmedGrams: 300 })],
-    });
-    const bought = { ...withPantry.lines[0], checked: true };
-    expect(bought).toMatchObject({ needGrams: 700, confirmedStockGrams: 300, buyGrams: 500, checked: true });
-
-    // User removes the 300 g pantry item -> net increases from 400 g (1 pack = 500 g) to 700 g (2 packs = 1000 g).
-    const afterPantryRemoved = aggregateShopping(syntheticPeriod(), [use], {
-      identityFor: syntheticIdentityFor,
-      packages: packs,
-      pantry: [],
-      existingLines: [bought],
-    });
-    expect(afterPantryRemoved.lines[0].buyGrams).toBe(1000);
-    expect(afterPantryRemoved.lines[0].checked).toBe(false);
-
-    // Packageless path (matching SQL accept where buyGrams is null): removing pantry grows net 400 -> 700 g.
-    const noPackWithPantry = aggregateShopping(syntheticPeriod(), [use], {
-      identityFor: syntheticIdentityFor,
-      pantry: [syntheticPantryItem({ confirmedGrams: 300 })],
-    });
-    const boughtNoPack = { ...noPackWithPantry.lines[0], checked: true };
-    const noPackAfterRemoved = aggregateShopping(syntheticPeriod(), [use], {
-      identityFor: syntheticIdentityFor,
-      pantry: [],
-      existingLines: [boughtNoPack],
-    });
-    expect(noPackAfterRemoved.lines[0].buyGrams).toBeNull();
-    expect(noPackAfterRemoved.lines[0].checked).toBe(false);
-
-    // Weekly purchase windows also reopen when pantry removal increases net buy quantity.
-    const candidate = syntheticCandidate({
-      ingredients: [
-        syntheticIngredient({ seq: 1, name: "Chickpeas", foodRefId: "ref-chickpeas", purchaseGrams: 700 }),
-      ],
-    });
-    const plannedWithPantry = planShoppingPeriod({
-      period: syntheticPeriod(),
-      slots: [{ localDate: "2026-12-14", slotId: "meal-3", targetKcal: 500 }],
-      candidates: [candidate],
-      basket: [],
-      pins: [],
-      aggregate: { identityFor: syntheticIdentityFor, pantry: [syntheticPantryItem({ confirmedGrams: 300 })] },
-    });
-    const w0 = plannedWithPantry.replenishment[0].lines[0];
-    const checkedWindow = syntheticWindow("w-checked", w0.lineId, w0.needGrams, {
-      confirmedStockGrams: w0.confirmedStockGrams,
-      buyGrams: w0.buyGrams,
-      checked: true,
-    });
-    const replannedNoPantry = planShoppingPeriod({
-      period: syntheticPeriod(),
-      slots: [{ localDate: "2026-12-14", slotId: "meal-3", targetKcal: 500 }],
-      candidates: [candidate],
-      basket: [],
-      pins: [],
-      aggregate: {
-        identityFor: syntheticIdentityFor,
-        pantry: [],
-        existingLines: plannedWithPantry.shopping.lines.map((l) => ({ ...l, checked: true })),
-      },
-      existingPurchaseWindows: [checkedWindow],
-    });
-    expect(replannedNoPantry.replenishment[0].lines[0].checked).toBe(false);
-  });
-
-  it("JD-011 preserves store groups, units and checked quantities in 04a exported text", () => {
-    // JADOS 04a release condition: "Round-trip quantities, store groups and units."
-    const open = syntheticLine({
-      id: "l1",
-      name: "Chickpeas",
-      needGrams: 800,
-      buyGrams: 1000,
-      packageGrams: 500,
-      storePlaceId: STORE_HARBOR.placeId,
-    });
-    const checked = syntheticLine({
-      id: "l2",
-      name: "Olive oil",
-      needGrams: 250,
-      buyGrams: 500,
-      checked: true,
-      storePlaceId: STORE_HARBOR.placeId,
-    });
-    const exported = listAsText("Synthetic week", [open, checked], { stores: [STORE_HARBOR] });
-    expect(exported).toContain(STORE_HARBOR.name);
-    expect(exported).toContain("1000 g (2 × 500 g packs)");
-    expect(exported).toContain("500 g"); // checked item quantity retained for round-trip
-    expect(parseListText(exported)).toEqual({
-      title: "Synthetic week",
-      items: [
-        {
-          name: "Chickpeas",
-          checked: false,
-          grams: 1000,
-          unit: "g",
-          packs: 2,
-          packageGrams: 500,
-          store: STORE_HARBOR.name,
-        },
-        {
-          name: "Olive oil",
-          checked: true,
-          grams: 500,
-          unit: "g",
-          packs: null,
-          packageGrams: null,
-          store: STORE_HARBOR.name,
-        },
-      ],
-    });
+    const { lines, quotes } = controlledMultiStoreFixture();
+    expect(priceAt(lines, quotes, { storeId: CEDAR.placeId, strictStore: true }))
+      .toMatchObject({ pricedLines: 2, unpricedLines: 1, knownSubtotal: 7, estimatedCheckoutAmount: null });
+    expect(priceAt(lines, quotes, { storeId: VALLEY.placeId, strictStore: true }).estimatedCheckoutAmount).toBe(13.25);
+    const fb = priceAt(lines, quotes, { storeId: CEDAR.placeId });
+    expect(fb).toMatchObject({ pricedLines: 3, unpricedLines: 0, estimatedCheckoutAmount: 14 });
+    expect(fb.lineCost["l-oil"].quoteId).toBe("q-harbor-oil");
+    expect(priceAt(lines, quotes, { storeId: CEDAR.placeId, strictStore: false })).toEqual(fb);
   });
 });

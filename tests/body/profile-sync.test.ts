@@ -1,225 +1,173 @@
-/**
- * T11b: the shared body-profile read, and two writes that must both survive.
- *
- * Sol audit finding 3 — every consumer of the profile (Settings' fields, the estimator card, Today's
- * line) reads through `useBodyProfile()`, which reloads on the existing `SYNCED_EVENT` and on the
- * `BODY_PROFILE_CHANGED_EVENT` a save fires; a save must therefore reach a SECOND consumer, not only
- * the form that made it. Finding 7 — mirror row and outbox op commit together, and a rejected
- * enqueue must leave the stored row untouched and let the form show its retry.
- *
- * Fourth round: finding 1 — every writer of the `user_settings` row (this save, water's `setGoal`,
- * a sync pull) goes through ONE atomic read-modify-write, so a whole-row payload can never carry a
- * column value another writer has already replaced. Third round: finding 6 — a rejected read is a
- * retryable error state, never a profile that reads as "not set" forever.
- *
- * The compare-and-swap server and the settlement cases it drives live in
- * `tests/body/settings-settlement.test.ts` — this file was 424 lines, over the 400-line limit.
- */
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { allOps, getRow, putRow } from "@/lib/sync/idb";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 import type { BodyProfile } from "@/lib/tdee";
-import {
-  listenForSyncStatusRefresh, loadSyncStatus, SyncCard, type SyncStatusState,
-} from "@/components/SyncStatus";
+import { listenForSyncStatusRefresh, loadSyncStatus, SyncCard, type SyncStatusState } from "@/components/SyncStatus";
 import { resetTestAccount } from "@/tests/helpers/account";
 import type { AccountHandle } from "@/lib/device/account";
 
-let h: AccountHandle;
-
-/** Flipped per test; read by the mocked idb read below. */
 const flags = vi.hoisted(() => ({ failRead: false }));
-
-/** The read half of the same idea: a rejected IndexedDB read must reach the consumer as an error. */
 vi.mock("@/lib/sync/idb", async (orig) => {
   const actual = await orig<typeof import("@/lib/sync/idb")>();
-  return { ...actual,
+  return {
+    ...actual,
     getRow: vi.fn(async (...args: Parameters<typeof actual.getRow>) => {
       if (flags.failRead) throw new Error("read failed");
       return actual.getRow(...args);
-    }) };
+    }),
+  };
 });
 
 const { pendingCount } = await import("@/lib/sync/outbox");
-const { BODY_PROFILE_CHANGED_EVENT, loadBodyProfile, saveBodyProfile, subscribeBodyProfile } =
-  await import("@/lib/body-profile-client");
+const {
+  BODY_PROFILE_CHANGED_EVENT, loadBodyProfile, profileFromRow, saveBodyProfile, subscribeBodyProfile,
+} = await import("@/lib/body-profile-client");
 const { EMPTY_BODY_PROFILE } = await import("@/lib/tdee");
 
-/** A consumer of the shared read: what a hook's `setProfile` and error flag would receive. */
-function consumer(): { seen: BodyProfile[]; errors: unknown[]; stop: () => void; retry: () => void } {
+const PULLED_ROW = {
+  rev: 3, first_opened_at: "2026-09-01T00:00:00.000Z", training_kcal: 2400, rest_kcal: 2100,
+  water_goal_cups_training: 8, water_goal_cups_rest: 7, height_cm: 165, birth_year: 1996, sex: "female", body_fat_pct: 25,
+};
+const EXPECTED: BodyProfile = { heightCm: 165, birthYear: 1996, sex: "female", bodyFatPct: 25 };
+let h: AccountHandle;
+const put = (row: Record<string, unknown>) => putRow(h, "user_settings", "settings", row);
+const get = () => getRow(h, "user_settings", "settings");
+const consumer = () => {
   const seen: BodyProfile[] = [];
   const errors: unknown[] = [];
-  const sub = subscribeBodyProfile((profile) => seen.push(profile),
-    (error) => errors.push(error));
+  const sub = subscribeBodyProfile((p) => seen.push(p), (e) => errors.push(e));
   return { seen, errors, stop: sub.stop, retry: sub.retry };
-}
+};
 
-describe("the shared body-profile read", () => {
-  beforeEach(async () => {
-    flags.failRead = false;
-    globalThis.indexedDB = new IDBFactory();
-    h = await resetTestAccount();
-  });
+beforeEach(async () => {
+  flags.failRead = false;
+  globalThis.indexedDB = new IDBFactory();
+  h = await resetTestAccount();
+});
+afterEach(() => { vi.unstubAllGlobals(); });
 
-  it("updates a second consumer after a save — no reload, no re-read by the saver", async () => {
-    const a = consumer();
-    const b = consumer();
-    await vi.waitFor(() => expect(a.seen).toHaveLength(1));
-    await vi.waitFor(() => expect(b.seen).toHaveLength(1));
+describe("profile row reading, validation, and shared subscription", () => {
+  it("maps valid columns, reads absent/null rows as empty, and enforces strict ranges", async () => {
+    await expect(loadBodyProfile()).resolves.toEqual(EMPTY_BODY_PROFILE);
+    for (const row of [{ rev: 1, water_goal_cups: 8 },
+      { rev: 2, height_cm: null, birth_year: null, sex: null, body_fat_pct: null }]) {
+      await put(row);
+      await expect(loadBodyProfile()).resolves.toEqual(EMPTY_BODY_PROFILE);
+    }
+    await put(PULLED_ROW);
+    await expect(loadBodyProfile()).resolves.toEqual(EXPECTED);
 
-    await saveBodyProfile({ height_cm: 165, birth_year: 1996, sex: "female", body_fat_pct: 25 });
-    await vi.waitFor(() => expect(b.seen.at(-1)?.heightCm).toBe(165));
-    expect(a.seen.at(-1)?.heightCm).toBe(165);
-    a.stop();
-    b.stop();
-  });
+    const year = new Date().getFullYear();
+    expect(profileFromRow({ height_cm: 50, birth_year: 1900, sex: "female", body_fat_pct: 3 }))
+      .toEqual({ heightCm: 50, birthYear: 1900, sex: "female", bodyFatPct: 3 });
+    expect(profileFromRow({ height_cm: 260, birth_year: year, sex: "male", body_fat_pct: 70 }))
+      .toEqual({ heightCm: 260, birthYear: year, sex: "male", bodyFatPct: 70 });
+    for (const bad of [{ height_cm: 49 }, { height_cm: 261 }, { height_cm: true }, { height_cm: "165" },
+      { birth_year: 1899 }, { birth_year: year + 1 }, { birth_year: 1996.5 },
+      { sex: "other" }, { sex: true }, { body_fat_pct: 2 }, { body_fat_pct: 71 }, { body_fat_pct: false }]) {
+      expect(() => profileFromRow(bad)).toThrow();
+    }
 
-  it("re-reads the row when a sync pull settles on the existing event", async () => {
-    const page = new EventTarget();
-    vi.stubGlobal("window", page);
-    const { seen, stop } = consumer();
-    await vi.waitFor(() => expect(seen).toHaveLength(1));
-    expect(seen.at(-1)).toEqual(EMPTY_BODY_PROFILE);
-
-    // A pull writes the row into IndexedDB and then announces itself. The consumer must notice.
-    await putRow(h, "user_settings", "settings", { height_cm: 170, birth_year: 1996, sex: "female",
-      body_fat_pct: 25 });
-    page.dispatchEvent(new Event(SYNCED_EVENT));
-    await vi.waitFor(() => expect(seen.at(-1)?.heightCm).toBe(170));
-    stop();
-    vi.unstubAllGlobals();
-  });
-
-  // Finding 6: the hook starts at `{ profile: null, error: null }`, which renders exactly like
-  // "nothing stored yet". A rejected read must therefore be an error the surface can retry.
-  it("reports a rejected read and recovers on retry, instead of reading as an empty profile", async () => {
-    flags.failRead = true;
-    const { seen, errors, retry, stop } = consumer();
+    await put({ ...PULLED_ROW, height_cm: 300 });
+    await expect(loadBodyProfile()).rejects.toThrow(/height_cm/);
+    const { seen, errors, stop } = consumer();
     await vi.waitFor(() => expect(errors).toHaveLength(1));
-    expect(seen).toHaveLength(0);                  // a failed read never invents a profile
-    expect(errors[0]).toBeInstanceOf(Error);
-
-    flags.failRead = false;
-    await putRow(h, "user_settings", "settings", { height_cm: 170, birth_year: 1996, sex: "female",
-      body_fat_pct: 25 });
-    retry();
-    await vi.waitFor(() => expect(seen.at(-1)?.heightCm).toBe(170));
-    expect(errors.at(-1)).toBeNull();              // the retry clears the error state
+    expect(seen).toHaveLength(0);
     stop();
   });
 
-  it("fires the named body-profile-changed event after a successful save", async () => {
+  it("updates subscribers on save and SYNCED_EVENT, and merges concurrent saves", async () => {
     const page = new EventTarget();
     vi.stubGlobal("window", page);
     const heard: string[] = [];
     page.addEventListener(BODY_PROFILE_CHANGED_EVENT, () => heard.push("changed"));
+    const a = consumer();
+    const b = consumer();
+    await vi.waitFor(() => { expect(a.seen).toHaveLength(1); expect(b.seen).toHaveLength(1); });
+    expect(a.seen[0]).toEqual(EMPTY_BODY_PROFILE);
 
-    await saveBodyProfile({ height_cm: 165 });
-    expect(heard).toEqual(["changed"]);
-    expect((await loadBodyProfile()).heightCm).toBe(165);
-    vi.unstubAllGlobals();
-  });
-});
-
-describe("two saves at once", () => {
-  beforeEach(async () => {
-    flags.failRead = false;
-    globalThis.indexedDB = new IDBFactory();
-    h = await resetTestAccount();
-  });
-
-  // Finding 1: a save reads the whole row, merges its patch and writes the whole row back. Two
-  // fields edited in quick succession (height, then birth year) used to read the same rev and the
-  // later write erased the earlier field. Both writes now commit through one atomic path, so both
-  // survive.
-  it("keeps both fields when two distinct-field saves are in flight together", async () => {
-    await Promise.all([
-      saveBodyProfile({ height_cm: 165 }),
-      saveBodyProfile({ birth_year: 1996 }),
-    ]);
-
-    const row = await getRow(h, "user_settings", "settings");
-    expect(row?.height_cm).toBe(165);
-    expect(row?.birth_year).toBe(1996);
-    // One op, not two: `user_settings` is a single whole-row entity, so the outbox holds at most
-    // one pending op for it and the second save's intent merges into the first's payload (T11b
-    // seventh round). The mirror is what proves both fields survived the race.
+    await Promise.all([saveBodyProfile({ height_cm: 165 }), saveBodyProfile({ birth_year: 1996 })]);
+    await vi.waitFor(() => expect(b.seen.at(-1)?.heightCm).toBe(165));
+    expect(a.seen.at(-1)?.heightCm).toBe(165);
+    expect(heard).toEqual(["changed", "changed"]);
+    expect(await get()).toMatchObject({ height_cm: 165, birth_year: 1996 });
     expect(await pendingCount(h)).toBe(1);
     expect((await allOps(h))[0].payload).toMatchObject({ height_cm: 165, birth_year: 1996 });
     expect((await loadBodyProfile()).heightCm).toBe(165);
+
+    const beforeSync = a.seen.length;
+    await put({ ...PULLED_ROW, rev: 4, height_cm: 170 });
+    page.dispatchEvent(new Event(SYNCED_EVENT));
+    await vi.waitFor(() => expect(a.seen).toHaveLength(beforeSync + 1));
+    expect(a.seen.at(-1)).toEqual({ ...EXPECTED, heightCm: 170 });
+    expect(a.errors.every((e) => e === null)).toBe(true);
+    a.stop();
+    b.stop();
+  });
+
+  it.each([
+    ["rejected getRow", () => { flags.failRead = true; return () => { flags.failRead = false; }; }],
+    ["unavailable indexedDB", () => {
+      const prev = globalThis.indexedDB;
+      globalThis.indexedDB = undefined as unknown as IDBFactory;
+      return () => { globalThis.indexedDB = prev; };
+    }],
+  ])("surfaces %s as a retryable error and recovers on retry", async (_label, breakRead) => {
+    const restore = breakRead();
+    const { seen, errors, retry, stop } = consumer();
+    await vi.waitFor(() => expect(errors).toHaveLength(1));
+    expect(seen).toHaveLength(0);
+    expect(errors[0]).toBeInstanceOf(Error);
+    restore();
+    await put({ ...PULLED_ROW, height_cm: 170 });
+    retry();
+    await vi.waitFor(() => expect(seen.at(-1)?.heightCm).toBe(170));
+    expect(errors.at(-1)).toBeNull();
+    stop();
   });
 });
 
 describe("honest offline sync status", () => {
-  beforeEach(async () => {
-    flags.failRead = false;
-    globalThis.indexedDB = new IDBFactory();
-    h = await resetTestAccount();
-  });
-
-  it("reads the cached session and local queue without requiring the network", async () => {
-    await saveBodyProfile({ height_cm: 165 });
+  it("reads cached session offline and preserves mirror and pending generation across reload", async () => {
+    await saveBodyProfile({ height_cm: 165, birth_year: 1996 });
     const offlineClient = {
       auth: {
         getUser: async () => { throw new TypeError("offline"); },
-        getSession: async () => ({ data: { session: {
-          user: { email: "synthetic@example.test" },
-        } } }),
+        getSession: async () => ({ data: { session: { user: { email: "synthetic@example.test" } } } }),
       },
     };
+    await expect(loadSyncStatus(offlineClient)).resolves.toMatchObject({ email: "synthetic@example.test", pending: 1 });
 
-    await expect(loadSyncStatus(offlineClient)).resolves.toMatchObject({
-      email: "synthetic@example.test",
-      pending: 1,
-    });
-  });
-
-  it("keeps the mirror and exact pending generation across an offline reload", async () => {
-    await saveBodyProfile({ height_cm: 165, birth_year: 1996 });
     const before = (await allOps(h))[0];
     expect(before).toBeDefined();
     h = await resetTestAccount();
-
-    expect(await getRow(h, "user_settings", "settings")).toMatchObject({
-      height_cm: 165, birth_year: 1996,
-    });
-    const after = (await allOps(h))[0];
-    expect(after).toMatchObject({
-      op_id: before.op_id,
-      generation: before.generation,
-      base_rev: before.base_rev,
-      payload: before.payload,
+    expect(await get()).toMatchObject({ height_cm: 165, birth_year: 1996 });
+    expect((await allOps(h))[0]).toMatchObject({
+      op_id: before.op_id, generation: before.generation, base_rev: before.base_rev, payload: before.payload,
     });
   });
 
-  it("refreshes as soon as a local profile save makes the displayed queue stale", () => {
+  it("refreshes on BODY_PROFILE_CHANGED_EVENT and renders retrying/no-session labels", () => {
     const target = new EventTarget();
     const refresh = vi.fn();
     const stop = listenForSyncStatusRefresh(target, refresh);
     target.dispatchEvent(new Event(BODY_PROFILE_CHANGED_EVENT));
     expect(refresh).toHaveBeenCalledOnce();
     stop();
-  });
 
-  it("labels a manual recovery attempt as retrying after a failed sync", () => {
-    const state: SyncStatusState = {
+    const retrying: SyncStatusState = {
       email: "synthetic@example.test", pending: 1, lastSync: null,
       error: "some changes could not be sent", syncing: true, loaded: true,
     };
-    const markup = renderToStaticMarkup(createElement(SyncCard, { state, onSync: () => {} }));
-    expect(markup).toContain("Retrying…");
-    expect(markup).not.toContain("height_cm");
-  });
-
-  it("still exposes a queued local change when no session is available", () => {
-    const state: SyncStatusState = {
-      email: null, pending: 1, lastSync: null, error: null, syncing: false, loaded: true,
-    };
-    const markup = renderToStaticMarkup(createElement(SyncCard, { state, onSync: () => {} }));
-    expect(markup).toContain("1 change waiting to send");
+    const html = renderToStaticMarkup(createElement(SyncCard, { state: retrying, onSync: () => {} }));
+    expect(html).toContain("Retrying…");
+    expect(html).not.toContain("height_cm");
+    const signedOut: SyncStatusState = { ...retrying, email: null, error: null, syncing: false };
+    expect(renderToStaticMarkup(createElement(SyncCard, { state: signedOut, onSync: () => {} })))
+      .toContain("1 change waiting to send");
   });
 });

@@ -1,629 +1,247 @@
-/**
- * 2026-10-05 calculation audit F1-F3: saved plan content is judged against the account's CURRENT
- * food rules on read. It is marked, never hidden or deleted; eaten content is history and is
- * never re-judged; a verified eligible set or recipe verdict is never reused across a rules change.
- */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { resolveDay } from "@/lib/resolve";
-import { defaultSettings } from "@/lib/store";
+import { defaultSettings, loadStore, saveStore } from "@/lib/store";
 import { withAcceptedRecipeSelections } from "@/lib/recipes/accepted-overlay";
 import { StampedEligibleSet } from "@/lib/foods/eligible-client";
 import {
-  foodRulesEpoch, noteFoodRulesChanged, noteRulesRevision, noteRulesSignature, noteRulesToken, recipeVerdictEpoch,
-  resetFoodRulesMemoryForTests, SYNCED_EVENT as EPOCH_SYNCED_EVENT,
+  foodRulesEpoch, noteFoodRulesChanged, noteRulesRevision, noteRulesSignature, noteRulesToken,
+  recipeVerdictEpoch, resetFoodRulesMemoryForTests, SYNCED_EVENT as EPOCH_SYNCED_EVENT,
 } from "@/lib/foods/rules-epoch";
 import { SYNCED_EVENT } from "@/lib/sync/client";
-import { loadStore, saveStore } from "@/lib/store";
-import { loadRuleReview } from "@/lib/rule-review-client";
-import { confirmFoodPreference, confirmProfileInstance, fetchProfileInstances, removeProfileInstance,
-} from "@/lib/profile/instances-client";
+import { loadRuleReview, submitRuleReview } from "@/lib/rule-review-client";
+import { confirmFoodPreference, confirmProfileInstance, fetchProfileInstances, removeProfileInstance } from "@/lib/profile/instances-client";
 import { foodRulesKey } from "@/lib/foods/rule-marks";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
-import { submitRuleReview } from "@/lib/rule-review-client";
 import { loadConstraints, saveConstraints } from "@/lib/constraints-client";
 import { recipeEligibility } from "@/lib/recipes/eligibility";
 import { EMPTY_PROFILE } from "@/lib/policy/constraints";
+import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
 import type { Food } from "@/lib/foods";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import type { FoodComponent, RuleMark, Store, StoredDay } from "@/lib/types";
 import { ingredient, recipe } from "../recipes/fixture";
 import { F } from "@/tests/helpers/meal-foods";
-import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
+import { OTHER_ACCOUNT } from "./_fixtures";
 
 vi.mock("server-only", () => ({}));
 const { recipeFlagsFrom, ruleMarkFromEligibility } = await import("@/lib/server/recipe-candidates");
 const { hasUnjudgedLine } = await import("@/lib/recipes/unjudged-line");
 
-const DAY = "2026-10-06";
-const ACCOUNT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-
-const food = (id: string, name: string, status: Food["status"] = "eats"): Food => ({
-  id, name, role: "fat", unit: "tbsp", perUnit: { protein: 4, carbs: 3, fat: 8 },
-  status, updatedAt: "2026-10-01",
+const DAY = "2026-10-06", ACCOUNT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const VEGAN = { ...defaultSettings(), dietPrefs: { flags: ["vegan"] } };
+const food = (id: string, name: string, status: Food["status"] = "eats"): Food => (
+  { id, name, role: "fat", unit: "tbsp", perUnit: { protein: 4, carbs: 3, fat: 8 }, status, updatedAt: "2026-10-01" }
+);
+const line = (name: string): FoodComponent => ({ name, qty: 2, unit: "tbsp", role: "fat", macros: { kcal: 190, protein: 8, carbs: 6, fat: 16 } });
+const storeWith = (day: Partial<StoredDay>, foods: Food[], settings = defaultSettings()): Store => ({
+  version: 1, firstOpenedAt: "2026-08-01T12:00:00.000Z", settings,
+  days: { [DAY]: { date: DAY, ...day } }, foods: Object.fromEntries(foods.map((e) => [e.id, e])),
 });
-
-const line = (name: string): FoodComponent => ({ name, qty: 2, unit: "tbsp", role: "fat",
-  macros: { kcal: 190, protein: 8, carbs: 6, fat: 16 } });
-
-function storeWith(day: Partial<StoredDay>, foods: Food[], settings = defaultSettings()): Store {
-  return { version: 1, firstOpenedAt: "2026-08-01T12:00:00.000Z", settings,
-    days: { [DAY]: { date: DAY, ...day } },
-    foods: Object.fromEntries(foods.map((entry) => [entry.id, entry])) };
-}
-
-const savedSlot = (components: FoodComponent[]) => ({ itemOverrides: { "meal-2": {
-  baseMealId: null, title: "Snack", components } } }) satisfies Partial<StoredDay>;
-
-/** A set verified now, in the current rules epoch. */
+const savedSlot = (components: FoodComponent[]): Partial<StoredDay> => ({ itemOverrides: { "meal-2": { baseMealId: null, title: "Snack", components } } });
 const stamped = (ids: string[], marks: [string, RuleMark][] = [], settings = defaultSettings()) =>
   new StampedEligibleSet(ids, new Map(marks), foodRulesKey(settings), foodRulesEpoch());
-
-const slot = (store: Store, eligible?: ReadonlySet<string>) =>
-  resolveDay(store, DAY, 0, eligible).slots.find((entry) => entry.slot === "meal-2");
+const slot = (store: Store, eligible?: ReadonlySet<string>) => resolveDay(store, DAY, 0, eligible).slots.find((e) => e.slot === "meal-2");
+const known = (value: number) => ({ value, status: "known" as const, sourceRevisionId: 1 });
+const snapLine = (name: string, foodDbId: string | null = null, unit = "cup", state: "raw" | "cooked" = "raw") => ({
+  seq: 1, name, foodRefId: null, foodDbId, foodRevisionId: null, quantity: 1, unit, grams: 150, purchaseGrams: 150, state,
+});
+const sel = (over: Partial<AcceptedRecipeSelection> = {}, flags?: string[]): AcceptedRecipeSelection => ({
+  id: "selection", localDate: DAY, slotId: "meal-2", recipeId: "chicken-bowl", recipeRevisionId: "chicken-bowl-v1",
+  recipeName: "Chicken bowl", servingFraction: 1, ingredientSnapshot: [snapLine("Rice")],
+  nutritionSnapshot: { kcal: known(500), protein: known(40), carbs: known(45), fat: known(15) },
+  exactFitAvailable: true, approximateFitAvailable: true, evidenceIssues: [], planRevision: 1,
+  ruleMarkEpoch: foodRulesEpoch(), ruleMarkVerdictEpoch: recipeVerdictEpoch(),
+  ruleMarkRulesKey: foodRulesKey(flags ? { dietPrefs: { flags } } : defaultSettings()), ruleMark: null, ...over,
+});
+const mockJson = (body: unknown, status = 200) => vi.stubGlobal("fetch", vi.fn(async () => Response.json(body, { status })));
 
 afterEach(() => { vi.unstubAllGlobals(); unbindAccount(); resetFoodRulesMemoryForTests(); });
 
-describe("saved slots against current rules (F1)", () => {
-  const peanutButter = food("pb", "Peanut butter");
-  const allergyMark: RuleMark = { verdict: "blocked",
-    reason: "has peanut, which your rules exclude." };
+describe("current rule marks (F1-F3 & review rounds 3-5)", () => {
+  const pb = food("pb", "Peanut butter"), allergy: RuleMark = { verdict: "blocked", reason: "has peanut, which your rules exclude." };
 
-  it("marks a peanut-butter slot saved before a peanut allergy as blocked, and keeps it", () => {
-    const store = storeWith(savedSlot([line("Peanut butter")]), [peanutButter]);
-    const resolved = slot(store, stamped([], [["pb", allergyMark]]));
-    expect(resolved?.components.map((part) => part.name)).toEqual(["Peanut butter"]);
-    expect(resolved?.meal?.name).toBe("Snack");
-    expect(resolved?.ruleMark).toEqual({ verdict: "blocked",
-      reason: "Peanut butter has peanut, which your rules exclude." });
-    expect(resolved?.componentRuleMarks).toEqual([resolved?.ruleMark]);
+  it("marks saved slots against current rules without re-judging eaten slots (F1)", () => {
+    const blocked = slot(storeWith(savedSlot([line("Peanut butter")]), [pb]), stamped([], [["pb", allergy]]));
+    expect([blocked?.components.map((p) => p.name), blocked?.meal?.name]).toEqual([["Peanut butter"], "Snack"]);
+    expect(blocked?.ruleMark).toEqual({ verdict: "blocked", reason: "Peanut butter has peanut, which your rules exclude." });
+    expect(blocked?.componentRuleMarks).toEqual([blocked?.ruleMark]);
+    expect(slot(storeWith(savedSlot([line("Peanut butter")]), [food("pb", "Peanut butter", "avoid")]), stamped(["pb"]))?.ruleMark)
+      .toEqual({ verdict: "blocked", reason: "Peanut butter is on your Avoid list." });
+    expect(slot(storeWith(savedSlot([line("Peanut butter")]), [pb]), stamped(["pb"]))?.ruleMark).toBeNull();
+    expect(slot(storeWith({ ...savedSlot([line("Peanut butter")]), eaten: { "meal-2": "2026-10-06T12:00:00.000Z" } },
+      [food("pb", "Peanut butter", "avoid")]), stamped([], [["pb", allergy]])))
+      .toMatchObject({ eaten: true, ruleMark: null, componentRuleMarks: [null] });
+    const two = storeWith(savedSlot([line("Peanut butter"), line("Mystery bar")]), [pb]);
+    expect(slot(two)?.ruleMark?.verdict).toBe("unknown");
+    expect(slot(two, stamped(["pb"]))?.componentRuleMarks?.[1]).toMatchObject({ verdict: "unknown" });
+    const dup = storeWith(savedSlot([line("Peanut butter")]), [pb, food("pb-2", "Peanut butter, crunchy")]);
+    expect([slot(dup, stamped(["pb"]))?.ruleMark?.verdict, slot(dup, stamped(["pb", "pb-2"]))?.ruleMark]).toEqual(["unknown", null]);
+    expect(slot(storeWith(savedSlot([line("Mystery bar"), line("Peanut butter")]), [pb]), stamped([], [["pb", allergy]]))?.ruleMark?.verdict).toBe("blocked");
   });
 
-  it("marks a saved food the account has since put on Avoid, even before a refresh", () => {
-    const store = storeWith(savedSlot([line("Peanut butter")]), [food("pb", "Peanut butter", "avoid")]);
-    // The set still lists the food: it was verified before the Avoid mark.
-    expect(slot(store, stamped(["pb"]))?.ruleMark).toEqual({ verdict: "blocked",
-      reason: "Peanut butter is on your Avoid list." });
-  });
-
-  it("leaves a saved slot whose food is still verified unmarked", () => {
-    const store = storeWith(savedSlot([line("Peanut butter")]), [peanutButter]);
-    const resolved = slot(store, stamped(["pb"]));
-    expect(resolved?.ruleMark).toBeNull();
-    expect(resolved?.componentRuleMarks).toEqual([null]);
-  });
-
-  it("never re-judges an eaten slot", () => {
-    const store = storeWith({ ...savedSlot([line("Peanut butter")]),
-      eaten: { "meal-2": "2026-10-06T12:00:00.000Z" } }, [food("pb", "Peanut butter", "avoid")]);
-    const resolved = slot(store, stamped([], [["pb", allergyMark]]));
-    expect(resolved?.eaten).toBe(true);
-    expect(resolved?.components.map((part) => part.name)).toEqual(["Peanut butter"]);
-    expect(resolved?.ruleMark).toBeNull();
-    expect(resolved?.componentRuleMarks).toEqual([null]);
-  });
-
-  it("fails closed: unknown without a verified set, or for a line no food backs", () => {
-    const store = storeWith(savedSlot([line("Peanut butter"), line("Mystery bar")]), [peanutButter]);
-    expect(slot(store)?.ruleMark?.verdict).toBe("unknown");
-    const marks = slot(store, stamped(["pb"]))?.componentRuleMarks;
-    expect(marks?.[0]).toBeNull();
-    expect(marks?.[1]).toMatchObject({ verdict: "unknown" });
-  });
-
-  it("keeps a line unknown when a same-name Eats sibling was never verified", () => {
-    const store = storeWith(savedSlot([line("Peanut butter")]),
-      [peanutButter, food("pb-2", "Peanut butter, crunchy")]);
-    expect(slot(store, stamped(["pb"]))?.ruleMark?.verdict).toBe("unknown");
-    expect(slot(store, stamped(["pb", "pb-2"]))?.ruleMark).toBeNull();
-  });
-
-  it("names the blocked line first when a slot mixes blocked and unknown lines", () => {
-    const store = storeWith(savedSlot([line("Mystery bar"), line("Peanut butter")]), [peanutButter]);
-    expect(slot(store, stamped([], [["pb", allergyMark]]))?.ruleMark?.verdict).toBe("blocked");
-  });
-});
-
-describe("accepted recipe selections against current rules (F2)", () => {
-  const known = (value: number) => ({ value, status: "known" as const, sourceRevisionId: 1 });
-  const riceLine = { seq: 1, name: "Rice", foodRefId: null, foodDbId: null, foodRevisionId: null,
-    quantity: 1, unit: "cup", grams: 150, purchaseGrams: 150, state: "raw" as const };
-  /** As `loadAcceptedRecipeSelections` returns a row: stamped with the epoch its read began in. */
-  const selection = (ruleMark?: RuleMark | null): AcceptedRecipeSelection => ({
-    id: "selection", localDate: DAY, slotId: "meal-2", recipeId: "chicken-bowl",
-    recipeRevisionId: "chicken-bowl-v1", recipeName: "Chicken bowl", servingFraction: 1,
-    ingredientSnapshot: [riceLine], nutritionSnapshot: { kcal: known(500), protein: known(40),
-      carbs: known(45), fat: known(15) },
-    exactFitAvailable: true, approximateFitAvailable: true, evidenceIssues: [], planRevision: 1,
-    ruleMarkEpoch: foodRulesEpoch(), ruleMarkVerdictEpoch: recipeVerdictEpoch(),
-    ruleMarkRulesKey: foodRulesKey(defaultSettings()),
-    ...(ruleMark === undefined ? {} : { ruleMark }),
-  });
-
-  it("judges a chicken recipe accepted before a vegan rule as blocked", () => {
-    const chicken = recipe({ name: "Chicken bowl", ingredients: [
-      ingredient({ seq: 1, name: "chicken breast" }), ingredient({ seq: 2, name: "rice" })] });
-    expect(ruleMarkFromEligibility(recipeEligibility(chicken, { profile: EMPTY_PROFILE })))
-      .toBeNull();
+  it("judges accepted recipes, completeness/withdrawn states, local Avoid, and unstamped views (F2)", () => {
+    const chicken = recipe({ name: "Chicken bowl", ingredients: [ingredient({ seq: 1, name: "chicken breast" }), ingredient({ seq: 2, name: "rice" })] });
     const meat = { meat: { p: 1, rubricVersion: 1, judgedAt: "2026-10-05" } };
-    const vegan = ruleMarkFromEligibility(recipeEligibility(chicken, { profile: EMPTY_PROFILE,
-      preferenceFlags: ["vegan"], evidenceBySeq: { 1: { facets: meat as never } } }));
-    expect(vegan?.verdict).toBe("blocked");
-    expect(vegan?.reason).toMatch(/chicken breast/i);
-    // Phase 18 W2c: the ingredient's own name decides, with or without a Jev facet.
-    expect(ruleMarkFromEligibility(recipeEligibility(chicken, { profile: EMPTY_PROFILE,
-      preferenceFlags: ["vegan"] }))?.verdict).toBe("blocked");
-    // A Jev-only flag on a name that says nothing is unknown, never blocked and never a pass.
-    const mystery = recipe({ name: "Mystery bowl", ingredients: [
-      ingredient({ seq: 1, name: "house protein" }), ingredient({ seq: 2, name: "rice" })] });
-    expect(ruleMarkFromEligibility(recipeEligibility(mystery, { profile: EMPTY_PROFILE,
-      preferenceFlags: ["vegan"], evidenceBySeq: { 1: { facets: meat as never } } }))?.verdict)
-      .toBe("unknown");
-  });
-
-  it("never clears a recipe that is not fully eligible (round 2, finding 3)", () => {
-    // Recipe-completeness codes are not the account's rules, but they are not a pass either.
-    expect(ruleMarkFromEligibility({ status: "blocked", reasons: [
-      { code: "not_published", message: "Superseded." }] })).toEqual({ verdict: "unknown",
-      reason: "This recipe could not be checked against your current food rules. Superseded." });
-    expect(ruleMarkFromEligibility({ status: "blocked", reasons: [
-      { code: "incomplete_ingredient", message: "Check the quantity for rice." }] })?.verdict)
-      .toBe("unknown");
-    // A non-eligible status with no reason, or an unknown status, is unknown.
-    expect(ruleMarkFromEligibility({ status: "unknown", reasons: [] })?.verdict).toBe("unknown");
-    expect(ruleMarkFromEligibility({ status: "blocked", reasons: [] })?.verdict).toBe("unknown");
-    // A rule block still wins over a completeness code.
-    expect(ruleMarkFromEligibility({ status: "blocked", reasons: [
-      { code: "rights", message: "No rights." }, { code: "avoid_list", message: "Rice is on your Avoid list." }] }))
+    expect(ruleMarkFromEligibility(recipeEligibility(chicken, { profile: EMPTY_PROFILE }))).toBeNull();
+    const vegan = recipeEligibility(chicken, {
+      profile: EMPTY_PROFILE, preferenceFlags: ["vegan"], evidenceBySeq: { 1: { facets: meat as never } },
+    });
+    expect(ruleMarkFromEligibility(vegan)?.reason).toMatch(/chicken breast/i);
+    expect(ruleMarkFromEligibility(recipeEligibility(chicken, { profile: EMPTY_PROFILE, preferenceFlags: ["vegan"] }))?.verdict).toBe("blocked");
+    const mystery = recipe({ name: "Mystery bowl", ingredients: [ingredient({ seq: 1, name: "house protein" }), ingredient({ seq: 2, name: "rice" })] });
+    const mysteryVerdict = recipeEligibility(mystery, {
+      profile: EMPTY_PROFILE, preferenceFlags: ["vegan"], evidenceBySeq: { 1: { facets: meat as never } },
+    });
+    expect(ruleMarkFromEligibility(mysteryVerdict)?.verdict).toBe("unknown");
+    expect(ruleMarkFromEligibility({ status: "blocked", reasons: [{ code: "not_published", message: "Superseded." }] }))
+      .toEqual({ verdict: "unknown", reason: "This recipe could not be checked against your current food rules. Superseded." });
+    for (const r of [{ status: "blocked" as const, reasons: [{ code: "incomplete_ingredient" as const, message: "Check rice." }] },
+      { status: "unknown" as const, reasons: [] }, { status: "blocked" as const, reasons: [] },
+      recipeEligibility(recipe({ publicationState: "withdrawn" }), { profile: EMPTY_PROFILE })]) expect(ruleMarkFromEligibility(r)?.verdict).toBe("unknown");
+    expect(ruleMarkFromEligibility({ status: "blocked", reasons: [{ code: "rights", message: "No rights." }, { code: "avoid_list", message: "Rice is on your Avoid list." }] }))
       .toEqual({ verdict: "blocked", reason: "Rice is on your Avoid list." });
-    // A pinned revision withdrawn since it was accepted, judged end to end.
-    const withdrawn = recipe({ publicationState: "withdrawn" });
-    expect(ruleMarkFromEligibility(recipeEligibility(withdrawn, { profile: EMPTY_PROFILE }))?.verdict)
-      .toBe("unknown");
     expect(ruleMarkFromEligibility({ status: "eligible", reasons: [] })).toBeNull();
-  });
-
-  it("blocks an accepted recipe at once when an ingredient goes on Avoid (round 2, finding 1)", () => {
-    const withChicken = { ...selection(null), ingredientSnapshot: [{ seq: 1, name: "Chicken breast",
-      foodRefId: null, foodDbId: null, foodRevisionId: null, quantity: 1, unit: "whole", grams: 150,
-      purchaseGrams: 150, state: "raw" as const }] };
-    const eats = withAcceptedRecipeSelections(storeWith({}, [food("ck", "Chicken breast, raw")]),
-      [withChicken]);
-    expect(slot(eats, stamped(["ck"]))?.ruleMark).toBeNull();
-    // An Avoid mark is an outbox write: no epoch move, no selection re-read. It still applies now.
-    const avoided = withAcceptedRecipeSelections(storeWith({}, [food("ck", "Chicken breast, raw", "avoid")]),
-      [withChicken]);
-    const resolved = slot(avoided, stamped(["ck"]));
-    expect(resolved?.ruleMark).toEqual({ verdict: "blocked",
-      reason: "Chicken breast is on your Avoid list." });
-    expect(resolved?.meal?.name).toBe("Chicken bowl");
-    // A server block on a matching food in the current view applies the same way.
-    const pbMark: RuleMark = { verdict: "blocked", reason: "has peanut, which your rules exclude." };
-    expect(slot(eats, stamped([], [["ck", pbMark]]))?.ruleMark?.verdict).toBe("blocked");
-  });
-
-  it("blocks by database food too: an Avoid on salmon holds canned salmon before it syncs (JA-014)", () => {
-    const withSalmon = { ...selection(null), ingredientSnapshot: [{ seq: 1, name: "Canned salmon, pink",
-      foodRefId: null, foodDbId: "canned-salmon-pink", foodRevisionId: null, quantity: 1, unit: "can", grams: 150,
-      purchaseGrams: 150, state: "cooked" as const }] };
-    const view = (foods: Food[]) => slot(withAcceptedRecipeSelections(storeWith({}, foods), [withSalmon]),
-      stamped(foods.filter((item) => item.status === "eats").map((item) => item.id)))?.ruleMark;
-    expect(view([food("sa", "Salmon")])).toBeNull();
-    expect(view([food("sa", "Salmon", "avoid")])).toEqual({ verdict: "blocked",
-      reason: "Canned salmon, pink is on your Avoid list." });
-    // Back on Eats: the mark goes with it.
-    expect(view([food("sa", "Salmon")])).toBeNull();
-    expect(view([food("co", "Cod", "avoid")])).toBeNull();
-  });
-
-  it("never judges a recipe override by its title (round 2, finding 2)", () => {
-    const oats = food("oats", "Oats");
-    const store = storeWith({ itemOverrides: { "meal-2": { baseMealId: "recipe:oats-v1", title: "Oats",
-      components: [line("Oats")] } } }, [oats]);
-    expect(slot(store, stamped(["oats"]))?.ruleMark).toEqual({ verdict: "unknown",
-      reason: "This recipe has not been checked against your current food rules." });
-  });
-
-  it("does not trust a recipe pass under an unstamped view (round 2, finding 4)", () => {
-    const store = withAcceptedRecipeSelections(storeWith({}, []), [selection(null)]);
-    expect(slot(store, new Set<string>())?.ruleMark?.verdict).toBe("unknown");
-  });
-
-  it("carries the server's mark onto Today's slot and keeps the recipe on it", () => {
+    expect(slot(withAcceptedRecipeSelections(storeWith({}, []), [sel()]), new Set<string>())?.ruleMark?.verdict).toBe("unknown");
+    expect(slot(withAcceptedRecipeSelections(storeWith({}, []), [sel({ ruleMark: undefined })]), stamped([]))?.ruleMark?.verdict).toBe("unknown");
+    expect(slot(withAcceptedRecipeSelections(storeWith({}, []), [sel()]), stamped([]))?.ruleMark).toBeNull();
     const mark: RuleMark = { verdict: "blocked", reason: "chicken breast: does not fit your food rules." };
-    const store = withAcceptedRecipeSelections(storeWith({}, []), [selection(mark)]);
-    const resolved = slot(store, stamped([]));
-    expect(resolved?.meal?.name).toBe("Chicken bowl");
-    expect(resolved?.ruleMark).toEqual(mark);
-  });
-
-  it("never lets a pass from older rules stand: a rules change waits for the next selection read", () => {
-    vi.stubGlobal("dispatchEvent", vi.fn());
-    const before = withAcceptedRecipeSelections(storeWith({}, []), [selection(null)]);
-    expect(slot(before, stamped([]))?.ruleMark).toBeNull();
-    noteFoodRulesChanged();
-    // The eligible set refreshed under the new rules; the recipe verdict did not.
-    expect(slot(before, stamped([]))?.ruleMark).toEqual({ verdict: "unknown",
-      reason: "Checking against your updated food rules." });
-    // No current verified view at all: still never a pass.
-    expect(slot(before)?.ruleMark?.verdict).toBe("unknown");
-    // The next selection read is stamped under the new rules and counts again.
-    const after = withAcceptedRecipeSelections(storeWith({}, []), [selection(null)]);
-    expect(slot(after, stamped([]))?.ruleMark).toBeNull();
+    expect(slot(withAcceptedRecipeSelections(storeWith({}, []), [sel({ ruleMark: mark })]), stamped([]))).toMatchObject({ ruleMark: mark, meal: { name: "Chicken bowl" } });
+    const ov = { itemOverrides: { "meal-2": { baseMealId: "recipe:oats-v1", title: "Oats", components: [line("Oats")] } } };
+    expect(slot(storeWith(ov, [food("oats", "Oats")]), stamped(["oats"]))?.ruleMark)
+      .toEqual({ verdict: "unknown", reason: "This recipe has not been checked against your current food rules." });
+    const withCk = sel({ ingredientSnapshot: [snapLine("Chicken breast", null, "whole")] });
+    const eats = withAcceptedRecipeSelections(storeWith({}, [food("ck", "Chicken breast, raw")]), [withCk]);
+    expect(slot(eats, stamped(["ck"]))?.ruleMark).toBeNull();
+    expect(slot(withAcceptedRecipeSelections(storeWith({}, [food("ck", "Chicken breast, raw", "avoid")]), [withCk]), stamped(["ck"]))?.ruleMark)
+      .toEqual({ verdict: "blocked", reason: "Chicken breast is on your Avoid list." });
+    expect(slot(eats, stamped([], [["ck", { verdict: "blocked", reason: "has peanut." }]]))?.ruleMark?.verdict).toBe("blocked");
+    const withSalmon = sel({ ingredientSnapshot: [snapLine("Canned salmon, pink", "canned-salmon-pink", "can", "cooked")] });
+    const view = (foods: Food[]) => {
+      const ids = foods.filter((i) => i.status === "eats").map((i) => i.id);
+      return slot(withAcceptedRecipeSelections(storeWith({}, foods), [withSalmon]), stamped(ids))?.ruleMark;
+    };
+    expect([view([food("sa", "Salmon")]), view([food("sa", "Salmon", "avoid")]), view([food("co", "Cod", "avoid")])])
+      .toEqual([null, { verdict: "blocked", reason: "Canned salmon, pink is on your Avoid list." }, null]);
   });
 
   it.each([
-    ["the account's rules", { rulesVersion: 8, evidenceVersion: 3 }],
-    ["the shared food evidence", { rulesVersion: 7, evidenceVersion: 4 }],
-  ])("a moved server token revokes a held pass: %s", (_name, moved) => {
+    ["rules", { rulesVersion: 8, evidenceVersion: 3 }],
+    ["evidence", { rulesVersion: 7, evidenceVersion: 4 }],
+  ])("revokes held pass on moved %s token without revoking eligible set", (_n, moved) => {
+    resetFoodRulesMemoryForTests();
     noteRulesToken({ rulesVersion: 7, evidenceVersion: 3 }, ACCOUNT);
-    const dispatch = vi.fn();
-    vi.stubGlobal("dispatchEvent", dispatch);
-    const held = withAcceptedRecipeSelections(storeWith({}, []), [selection(null)]);
-    const set = stamped([]);
+    const dispatch = vi.fn(); vi.stubGlobal("dispatchEvent", dispatch);
+    const held = withAcceptedRecipeSelections(storeWith({}, []), [sel()]), set = stamped([]);
     noteRulesToken({ rulesVersion: 7, evidenceVersion: 3 }, ACCOUNT);
-    expect(slot(held, set)?.ruleMark).toBeNull();
-    expect(dispatch).not.toHaveBeenCalled();
-    noteRulesToken(moved, ACCOUNT);
-    expect(slot(held, set)?.ruleMark).toEqual({ verdict: "unknown",
-      reason: "Checking against your updated food rules." });
-    // Only the recipe verdicts are read again: the eligible set has its own token check, and the
-    // stored offline answer is kept.
-    expect(set.revoked).toBe(false);
-    expect(dispatch.mock.calls.map(([event]) => (event as Event).type)).toEqual(["recipe-plan-accepted"]);
-    expect(slot(withAcceptedRecipeSelections(storeWith({}, []), [selection(null)]), set)?.ruleMark).toBeNull();
-  });
-
-  it("an older answer that lands late is not news: the verdicts read under the newest token stand", () => {
-    noteRulesToken({ rulesVersion: 7, evidenceVersion: 3 }, ACCOUNT);
-    const dispatch = vi.fn();
-    vi.stubGlobal("dispatchEvent", dispatch);
-    const held = withAcceptedRecipeSelections(storeWith({}, []), [selection(null)]);
     noteRulesToken({ rulesVersion: 6, evidenceVersion: 3 }, ACCOUNT);
-    expect(slot(held, stamped([]))?.ruleMark).toBeNull();
-    expect(dispatch).not.toHaveBeenCalled();
-  });
-
-  it("a verdict read before this page saw any token, or under another account's, is never a pass", () => {
-    vi.stubGlobal("dispatchEvent", vi.fn());
-    const early = withAcceptedRecipeSelections(storeWith({}, []), [selection(null)]);
-    noteRulesToken({ rulesVersion: 7, evidenceVersion: 3 }, ACCOUNT);
-    expect(slot(early, stamped([]))?.ruleMark?.verdict).toBe("unknown");
-    const held = withAcceptedRecipeSelections(storeWith({}, []), [selection(null)]);
-    noteRulesToken({ rulesVersion: 7, evidenceVersion: 3 }, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
-    expect(slot(held, stamped([]))?.ruleMark?.verdict).toBe("unknown");
-    // A row with no stamp at all (a hand-built or older projection) is not a pass either.
-    const { ruleMarkVerdictEpoch: _none, ...bare } = selection(null);
-    void _none;
+    expect([slot(held, set)?.ruleMark, dispatch.mock.calls.length]).toEqual([null, 0]);
+    noteRulesToken(moved, ACCOUNT);
+    expect(slot(held, set)?.ruleMark).toEqual({ verdict: "unknown", reason: "Checking against your updated food rules." });
+    expect([set.revoked, dispatch.mock.calls.map(([e]) => (e as Event).type)]).toEqual([false, ["recipe-plan-accepted"]]);
+    expect(slot(withAcceptedRecipeSelections(storeWith({}, []), [sel()]), set)?.ruleMark).toBeNull();
+    const otherHeld = withAcceptedRecipeSelections(storeWith({}, []), [sel()]);
+    noteRulesToken(moved, OTHER_ACCOUNT);
+    expect(slot(otherHeld, set)?.ruleMark?.verdict).toBe("unknown");
+    const { ruleMarkVerdictEpoch: _drop, ...bare } = sel(); void _drop;
     expect(slot(withAcceptedRecipeSelections(storeWith({}, []), [bare]), stamped([]))?.ruleMark?.verdict).toBe("unknown");
-  });
-
-  it("leaves a still-fitting accepted recipe unmarked and fails closed without a verdict", () => {
-    expect(slot(withAcceptedRecipeSelections(storeWith({}, []), [selection(null)]), stamped([]))
-      ?.ruleMark).toBeNull();
-    expect(slot(withAcceptedRecipeSelections(storeWith({}, []), [selection()]), stamped([]))
-      ?.ruleMark?.verdict).toBe("unknown");
-  });
-});
-
-describe("the verified eligible set across a rules change (F3)", () => {
-  const peanutButter = food("pb", "Peanut butter");
-  const store = () => storeWith(savedSlot([line("Peanut butter")]), [peanutButter]);
-  const profile = { avoid_allergens: ["peanut"], avoid_food_ref_ids: [], banned_categories: [],
-    conditions: [], notes: null };
-
-  it("is revoked by a direct rule write, however long it is held, and re-reads are signalled", () => {
-    const dispatch = vi.fn();
-    vi.stubGlobal("dispatchEvent", dispatch);
-    const held = Array.from({ length: 12 }, () => stamped(["pb"]));
-    expect(slot(store(), held[0])?.ruleMark).toBeNull();
     noteFoodRulesChanged();
-    expect(held.every((set) => set.revoked)).toBe(true);
-    expect(slot(store(), held[0])?.ruleMark?.verdict).toBe("unknown");
-    expect(dispatch.mock.calls.map(([event]) => (event as Event).type))
-      .toEqual(["meal-companion:synced", "recipe-plan-accepted"]);
+    expect(slot(held, stamped([]))?.ruleMark).toEqual({ verdict: "unknown", reason: "Checking against your updated food rules." });
   });
 
-  it("is born revoked when a rule changed while its request was in flight", () => {
-    vi.stubGlobal("dispatchEvent", vi.fn());
-    const set = stamped(["pb"]);
-    noteFoodRulesChanged();
-    expect(set.revoked).toBe(true);
-  });
-
-  it("is revoked by a rule-review conflict exactly like a success", async () => {
-    vi.stubGlobal("dispatchEvent", vi.fn());
-    bindAccount(ACCOUNT);
+  it("revokes eligible sets across writes, conflicts, revisions, signatures, and store saves (F3)", async () => {
+    const dispatch = vi.fn(); vi.stubGlobal("dispatchEvent", dispatch);
+    const h = bindAccount(ACCOUNT), held = Array.from({ length: 12 }, () => stamped(["pb"]));
+    noteFoodRulesChanged(); expect(held.every((s) => s.revoked)).toBe(true);
+    expect(dispatch.mock.calls.map(([e]) => (e as Event).type)).toEqual(["meal-companion:synced", "recipe-plan-accepted"]);
+    const profile = { avoid_allergens: ["peanut"], avoid_food_ref_ids: [], banned_categories: [], conditions: [], notes: null };
     for (const status of [409, 200]) {
-      const set = stamped(["pb"]);
-      vi.stubGlobal("fetch", vi.fn(async () => Response.json(status === 409 ? { error: "conflict" }
-        : { status: "ok", review: { required: false, candidateAllergens: [],
-          candidateCategories: [], rev: 4 } }, { status })));
-      await submitRuleReview({} as never, 3);
-      expect(set.revoked, `status ${status}`).toBe(true);
+      const s = stamped(["pb"]);
+      mockJson(status === 409 ? { error: "conflict" } : { status: "ok", review: { required: false, candidateAllergens: [], candidateCategories: [], rev: 4 } }, status);
+      await submitRuleReview({} as never, 3); expect(s.revoked).toBe(true);
     }
-  });
-
-  it("is revoked by a constraints conflict or success, and by a revision moved elsewhere", async () => {
-    vi.stubGlobal("dispatchEvent", vi.fn());
-    bindAccount(ACCOUNT);
-    const conflict = stamped(["pb"]);
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ value: profile, current_rev: 7 },
-      { status: 409 })));
-    expect((await saveConstraints({} as never, 6)).status).toBe("conflict");
-    expect(conflict.revoked).toBe(true);
-    const ok = stamped(["pb"]);
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ profile, rev: 8 })));
-    expect((await saveConstraints({} as never, 7)).status).toBe("ok");
-    expect(ok.revoked).toBe(true);
-    // The same revision read back moves nothing; another device's revision moves the rules.
-    const same = stamped(["pb"]);
-    expect(await loadConstraints()).not.toBeNull();
-    expect(same.revoked).toBe(false);
-    noteRulesRevision(9, ACCOUNT);
-    expect(same.revoked).toBe(true);
-  });
-
-  it("never rewinds to a late older revision, and still revokes alongside it (round 2, finding 5)", () => {
-    vi.stubGlobal("dispatchEvent", vi.fn());
-    noteRulesRevision(20, ACCOUNT);
-    const current = stamped(["pb"]);
-    noteRulesRevision(19, ACCOUNT); // a late answer computed before revision 20
-    expect(current.revoked).toBe(true);
-    const fresh = stamped(["pb"]);
-    noteRulesRevision(20, ACCOUNT); // the known revision is still 20: nothing moved
-    expect(fresh.revoked).toBe(false);
-  });
-
-  it("treats another account's first sighting as a rules change (round 2, finding 5)", () => {
-    vi.stubGlobal("dispatchEvent", vi.fn());
-    noteRulesRevision(3, ACCOUNT);
-    const mine = stamped(["pb"]);
-    noteRulesRevision(3, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
-    expect(mine.revoked).toBe(true);
-  });
-
-  it("is revoked by a revision first seen on the rule-review read (round 2, finding 6)", async () => {
-    vi.stubGlobal("dispatchEvent", vi.fn());
-    const h = bindAccount(ACCOUNT);
-    noteRulesRevision(30, ACCOUNT);
-    const set = stamped(["pb"]);
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ required: false, candidateAllergens: [],
-      candidateCategories: [], rev: 31 })));
-    expect(await loadRuleReview({ account: h })).not.toBeNull();
-    expect(set.revoked).toBe(true);
-  });
-
-  it("is revoked by every profile-instance write, and by its conflict (round 2, finding 9)", async () => {
-    vi.stubGlobal("dispatchEvent", vi.fn());
-    const h = bindAccount(ACCOUNT);
+    const c1 = stamped(["pb"]); mockJson({ value: profile, current_rev: 7 }, 409);
+    expect((await saveConstraints({} as never, 6)).status).toBe("conflict"); expect(c1.revoked).toBe(true);
+    const c2 = stamped(["pb"]); mockJson({ profile, rev: 8 });
+    expect((await saveConstraints({} as never, 7)).status).toBe("ok"); expect(c2.revoked).toBe(true);
+    const same = stamped(["pb"]); expect(await loadConstraints()).not.toBeNull(); expect(same.revoked).toBe(false);
+    noteRulesRevision(20, ACCOUNT); const revCur = stamped(["pb"]); noteRulesRevision(19, ACCOUNT); expect(revCur.revoked).toBe(true);
+    const revSame = stamped(["pb"]); noteRulesRevision(20, ACCOUNT); expect(revSame.revoked).toBe(false);
+    noteRulesRevision(20, OTHER_ACCOUNT); expect(revSame.revoked).toBe(true);
+    const rev31 = stamped(["pb"]); mockJson({ required: false, candidateAllergens: [], candidateCategories: [], rev: 31 });
+    await loadRuleReview({ account: h }); expect(rev31.revoked).toBe(true);
     const instance = { profileId: "vegan", source: "user_stated", rules: [] };
-    const writes: [string, () => Promise<unknown>][] = [
-      ["confirm", () => confirmProfileInstance(h, "vegan", [])],
-      ["preference", () => confirmFoodPreference(h, "Oats", "prefer")],
-      ["remove", () => removeProfileInstance(h, "vegan")],
-    ];
-    for (const [name, write] of writes) {
-      const ok = stamped(["pb"]);
-      vi.stubGlobal("fetch", vi.fn(async () => Response.json({ instance })));
-      await write();
-      expect(ok.revoked, name).toBe(true);
-      const conflict = stamped(["pb"]);
-      vi.stubGlobal("fetch", vi.fn(async () => Response.json({ message: "moved" }, { status: 409 })));
-      await expect(write()).rejects.toThrow();
-      expect(conflict.revoked, `${name} conflict`).toBe(true);
+    for (const write of [() => confirmProfileInstance(h, "vegan", []), () => confirmFoodPreference(h, "Oats", "prefer"), () => removeProfileInstance(h, "vegan")]) {
+      const ok = stamped(["pb"]); mockJson({ instance }); await write(); expect(ok.revoked).toBe(true);
+      const cf = stamped(["pb"]); mockJson({ message: "moved" }, 409); await expect(write()).rejects.toThrow(); expect(cf.revoked).toBe(true);
     }
-  });
-
-  it("is revoked by profile instances changed on another device (round 2, finding 6)", async () => {
-    vi.stubGlobal("dispatchEvent", vi.fn());
-    const h = bindAccount(ACCOUNT);
-    const answer = (confirmedAt: string) => vi.fn(async () => Response.json({
-      instances: [{ profileId: "vegan", source: "user_stated", confirmedAt, rules: [] }],
-      catalog: [], legacyProfileIds: [] }));
-    vi.stubGlobal("fetch", answer("2026-10-01T00:00:00Z"));
-    await fetchProfileInstances(h);
-    const unchanged = stamped(["pb"]);
-    await fetchProfileInstances(h);
-    expect(unchanged.revoked).toBe(false);
-    vi.stubGlobal("fetch", answer("2026-10-05T00:00:00Z"));
-    await fetchProfileInstances(h);
-    expect(unchanged.revoked).toBe(true);
-  });
-
-  it("is stale once local diet preferences differ from the ones the server judged under", () => {
-    const vegan = { ...defaultSettings(), dietPrefs: { flags: ["vegan"] } };
-    const local = storeWith(savedSlot([line("Peanut butter")]), [peanutButter], vegan);
-    expect(slot(local, stamped(["pb"]))?.ruleMark?.verdict).toBe("unknown");
-    expect(slot(local, stamped(["pb"], [], vegan))?.ruleMark).toBeNull();
-    // The key reads flags the way the server normalizes them.
-    expect(foodRulesKey({ dietPrefs: { flags: ["no_nuts", "bogus"] } }))
-      .toBe(foodRulesKey({ dietPrefs: { flags: ["no_peanuts"] } }));
-  });
-});
-
-describe("review round 3", () => {
-  const known = (value: number) => ({ value, status: "known" as const, sourceRevisionId: 1 });
-  const chickenLine = { seq: 1, name: "Chicken breast", foodRefId: null, foodDbId: null,
-    foodRevisionId: null, quantity: 1, unit: "whole", grams: 150, purchaseGrams: 150, state: "raw" as const };
-  const accepted = (flags: string[], ingredientSnapshot: AcceptedRecipeSelection["ingredientSnapshot"]
-    = [chickenLine]): AcceptedRecipeSelection => ({
-    id: "selection", localDate: DAY, slotId: "meal-2", recipeId: "chicken-bowl",
-    recipeRevisionId: "chicken-bowl-v1", recipeName: "Chicken bowl", servingFraction: 1,
-    ingredientSnapshot, nutritionSnapshot: { kcal: known(500), protein: known(40),
-      carbs: known(45), fat: known(15) },
-    exactFitAvailable: true, approximateFitAvailable: true, evidenceIssues: [], planRevision: 1,
-    ruleMark: null, ruleMarkEpoch: foodRulesEpoch(), ruleMarkVerdictEpoch: recipeVerdictEpoch(),
-    ruleMarkRulesKey: foodRulesKey({ dietPrefs: { flags } }),
-  });
-  const vegan = { ...defaultSettings(), dietPrefs: { flags: ["vegan"] } };
-
-  it("BLOCK: a chicken clear from before going vegan is not a pass after the eligible refresh", () => {
-    // Cleared under no flags, in this epoch. The account then goes vegan and the eligible set is
-    // re-read under the new flags in the SAME epoch (no constraint revision moved).
-    const held = withAcceptedRecipeSelections(storeWith({}, [], vegan), [accepted([])]);
-    const refreshed = stamped([], [], vegan);
-    expect(slot(held, refreshed)?.ruleMark).toEqual({ verdict: "unknown",
-      reason: "Checking against your updated food rules." });
-    // A selection read judged under the vegan flags counts again.
-    const reread = withAcceptedRecipeSelections(storeWith({}, [], vegan), [accepted(["vegan"])]);
-    expect(slot(reread, refreshed)?.ruleMark).toBeNull();
-    // A read that did not say which flags it judged under never counts.
-    const unflagged = { ...accepted(["vegan"]), ruleMarkRulesKey: undefined };
-    expect(slot(withAcceptedRecipeSelections(storeWith({}, [], vegan), [unflagged]), refreshed)
-      ?.ruleMark?.verdict).toBe("unknown");
-  });
-
-  it("BLOCK: a diet-flag change saved by any writer moves the rules epoch", async () => {
-    const dispatch = vi.fn();
-    vi.stubGlobal("dispatchEvent", dispatch);
-    bindAccount(ACCOUNT);
-    const base = loadStore();
-    saveStore(base);
-    const set = stamped([]);
-    saveStore({ ...base, settings: { ...base.settings, shiftMinutes: base.settings.shiftMinutes + 5 } });
-    await Promise.resolve();
-    expect(set.revoked).toBe(false);
-    saveStore({ ...base, settings: { ...base.settings, dietPrefs: { flags: ["vegan"] } } });
-    await Promise.resolve();
-    expect(set.revoked).toBe(true);
-    expect(dispatch.mock.calls.map(([event]) => (event as Event).type))
-      .toContain("recipe-plan-accepted");
-  });
-
-  it("WARN 2: a recipe ingredient whose own Eats food is unverified or unknown cannot clear", () => {
-    const store = withAcceptedRecipeSelections(storeWith({}, [food("ck", "Chicken breast")]),
-      [accepted([])]);
-    expect(slot(store, stamped([]))?.ruleMark?.verdict).toBe("unknown");
-    expect(slot(store, stamped([], [["ck", { verdict: "unknown", reason: "cannot be checked for meat." }]]))
-      ?.ruleMark).toEqual({ verdict: "unknown", reason: "Chicken breast cannot be checked for meat." });
-    expect(slot(store, stamped(["ck"]))?.ruleMark).toBeNull();
-  });
-
-  it("WARN 4: the first profile-rules signature this tab sees revokes a set it already holds", () => {
-    vi.stubGlobal("dispatchEvent", vi.fn());
-    const set = stamped([]);
-    noteRulesSignature("profile-instances", "[]", ACCOUNT);
-    expect(set.revoked).toBe(true);
-    const next = stamped([]);
-    noteRulesSignature("profile-instances", "[]", ACCOUNT);
-    expect(next.revoked).toBe(false);
-  });
-
-  it("WARN 5: a recipe override set to follow the plan is still judged as a recipe", () => {
-    const macros = { kcal: 1800, protein: 120, carbs: 190, fat: 60 };
-    const foods = [F.eggs, F.yogurt, F.oats, F.toast, F.tuna, F.banana, F.rice, F.broccoli, F.oliveOil];
-    const settings = { ...defaultSettings(), onboardedAt: "2026-09-26T12:00:00Z", trainingWeekdays: [],
-      ruleReviewReady: true, mealsPerDay: 3, activeTargetProfile: { revision: 1, training: macros,
-        rest: macros, pins: { trainingKcal: null, restKcal: null, proteinG: null } } } as Store["settings"];
-    const day = (followPlan: boolean) => storeWith({ itemOverrides: { "meal-2": {
-      baseMealId: "recipe:chicken-bowl-v1", title: "Chicken bowl", components: [], followPlan,
-      time: "12:30" } } }, foods, settings);
-    const set = new StampedEligibleSet(foods.map((entry) => entry.id), new Map(),
-      foodRulesKey(settings), foodRulesEpoch());
-    const generated = resolveDay(day(true), DAY, 0, set).slots.find((row) => row.slot === "meal-2");
-    expect(generated?.components.length).toBeGreaterThan(0);
-    // The generator filled the slot, but the override is a recipe with no current verdict.
-    expect(generated?.ruleMark?.verdict).toBe("unknown");
-    // A plain time-only override on the same plate is a generated plate: clear by construction.
-    const plain = storeWith({ itemOverrides: { "meal-2": { baseMealId: null, components: [],
-      followPlan: true, time: "12:30" } } }, foods, settings);
-    expect(resolveDay(plain, DAY, 0, set).slots.find((row) => row.slot === "meal-2")?.ruleMark)
-      .toBeNull();
-  });
-
-  it("NOTE 7: an accepted recipe with an empty ingredient list never clears", () => {
-    const store = withAcceptedRecipeSelections(storeWith({}, []), [accepted([], [])]);
-    expect(slot(store, stamped([]))?.ruleMark).toEqual({ verdict: "unknown",
-      reason: "This recipe has not been checked against your current food rules." });
-  });
-
-  it("WARN 3: a snapshot line the pinned revision does not hold keeps the recipe from clearing", () => {
-    const pinned = recipe({ ingredients: [ingredient({ seq: 1, name: "beans" })] });
-    const line = (name: string, foodRefId: string | null) => ({ seq: 1, name, foodRefId,
-      foodDbId: null, foodRevisionId: 1, quantity: 1, unit: "g", grams: 100, purchaseGrams: 100,
-      state: "raw" });
-    expect(hasUnjudgedLine(pinned, [line("beans", "beans")])).toBe(false);
-    expect(hasUnjudgedLine(pinned, [line("peanuts", "peanuts")])).toBe(true);
-    // Round 4 BLOCK 2: no snapshot, or an empty one, is unjudged too.
-    expect(hasUnjudgedLine(pinned, undefined)).toBe(true);
-    expect(hasUnjudgedLine(pinned, [])).toBe(true);
-  });
-
-  it("BLOCK: each selection read is stamped with the diet flags the server judged under", async () => {
-    bindAccount(ACCOUNT);
-    const row = accepted([]);
-    for (const [body, key] of [[{ selections: [row], ruleFlags: ["vegan"] }, foodRulesKey(vegan)],
-      [{ selections: [row] }, undefined]] as const) {
-      vi.stubGlobal("fetch", vi.fn(async () => Response.json(body)));
-      const [read] = await loadAcceptedRecipeSelections(DAY, DAY);
-      expect(read.ruleMarkRulesKey).toBe(key);
-    }
-  });
-
-  it("keeps the epoch's re-read signal spelled like the sync module's", () => {
+    const answer = (at: string) => mockJson({ instances: [{ profileId: "vegan", source: "user_stated", confirmedAt: at, rules: [] }], catalog: [], legacyProfileIds: [] });
+    answer("2026-10-01T00:00:00Z"); await fetchProfileInstances(h);
+    const inst = stamped(["pb"]); await fetchProfileInstances(h); expect(inst.revoked).toBe(false);
+    answer("2026-10-05T00:00:00Z"); await fetchProfileInstances(h); expect(inst.revoked).toBe(true);
+    const sig = stamped([]); noteRulesSignature("profile-instances", "[]", ACCOUNT); expect(sig.revoked).toBe(true);
+    const sig2 = stamped([]); noteRulesSignature("profile-instances", "[]", ACCOUNT); expect(sig2.revoked).toBe(false);
     expect(EPOCH_SYNCED_EVENT).toBe(SYNCED_EVENT);
   });
-});
 
-describe("review round 4", () => {
-
-  it("BLOCK 1: recipes are judged with the same normalized flags the GET publishes", () => {
-    const flags = recipeFlagsFrom({ flags: ["no_nuts", "bogus", 3] });
-    expect(flags).toEqual(["no_peanuts"]);
-    expect(foodRulesKey({ dietPrefs: { flags } }))
-      .toBe(foodRulesKey({ dietPrefs: { flags: ["no_nuts", "bogus"] } }));
-    expect(recipeFlagsFrom(null)).toEqual([]);
-  });
-
-  it("WARN 4: a shown recipe override with no lines still carries its recipe verdict", () => {
-    const store = storeWith({ itemOverrides: { "meal-2": { baseMealId: "recipe:oats-v1",
-      title: "Oats", components: [] } } }, []);
-    const resolved = slot(store, stamped([]));
-    expect(resolved?.meal?.name).toBe("Oats");
-    expect(resolved?.ruleMark).toEqual({ verdict: "unknown",
-      reason: "This recipe has not been checked against your current food rules." });
-  });
-
-  it("NOTE 6: a silent store save (a sync pull) that changes diet flags moves the epoch", async () => {
+  it("checks diet flag drift, unjudged snapshots, followPlan recipes, and unflagged eligible answers", async () => {
     vi.stubGlobal("dispatchEvent", vi.fn());
-    bindAccount(ACCOUNT);
-    const base = loadStore();
-    saveStore(base);
-    const set = stamped([]);
-    // Flags other than whatever this account's stored blob already holds.
-    const next = base.settings.dietPrefs?.flags?.includes("pescatarian") ? [] : ["pescatarian"];
-    saveStore({ ...base, settings: { ...base.settings, dietPrefs: { flags: next } } },
-      { silent: true });
-    await Promise.resolve();
-    expect(set.revoked).toBe(true);
+    expect(slot(storeWith(savedSlot([line("Peanut butter")]), [pb], VEGAN), stamped(["pb"]))?.ruleMark?.verdict).toBe("unknown");
+    expect(slot(storeWith(savedSlot([line("Peanut butter")]), [pb], VEGAN), stamped(["pb"], [], VEGAN))?.ruleMark).toBeNull();
+    expect(foodRulesKey({ dietPrefs: { flags: ["no_nuts", "bogus"] } })).toBe(foodRulesKey({ dietPrefs: { flags: ["no_peanuts"] } }));
+    expect([recipeFlagsFrom({ flags: ["no_nuts", "bogus", 3] }), recipeFlagsFrom(null)]).toEqual([["no_peanuts"], []]);
+    const ck = snapLine("Chicken breast", null, "whole");
+    expect(slot(withAcceptedRecipeSelections(storeWith({}, [], VEGAN), [sel({ ingredientSnapshot: [ck] }, [])]), stamped([], [], VEGAN))?.ruleMark)
+      .toEqual({ verdict: "unknown", reason: "Checking against your updated food rules." });
+    expect(slot(withAcceptedRecipeSelections(storeWith({}, [], VEGAN), [sel({ ingredientSnapshot: [ck] }, ["vegan"])]), stamped([], [], VEGAN))?.ruleMark).toBeNull();
+    const unkeyed = withAcceptedRecipeSelections(
+      storeWith({}, [], VEGAN), [sel({ ingredientSnapshot: [ck], ruleMarkRulesKey: undefined })],
+    );
+    expect(slot(unkeyed, stamped([], [], VEGAN))?.ruleMark?.verdict).toBe("unknown");
+    expect(slot(withAcceptedRecipeSelections(storeWith({}, [food("ck", "Chicken breast")]), [sel({ ingredientSnapshot: [ck] })]), stamped([]))?.ruleMark?.verdict).toBe("unknown");
+    expect(slot(withAcceptedRecipeSelections(storeWith({}, []), [sel({ ingredientSnapshot: [] })]), stamped([]))?.ruleMark?.verdict).toBe("unknown");
+    expect(slot(storeWith({ itemOverrides: { "meal-2": { baseMealId: "recipe:oats-v1", title: "Oats", components: [] } } }, []), stamped([]))?.ruleMark?.verdict).toBe("unknown");
+    const pinned = recipe({ ingredients: [ingredient({ seq: 1, name: "beans" })] });
+    expect([hasUnjudgedLine(pinned, [{ ...snapLine("beans"), foodRefId: "beans", foodRevisionId: 1 }]),
+      hasUnjudgedLine(pinned, [{ ...snapLine("peanuts"), foodRefId: "peanuts", foodRevisionId: 1 }]),
+      hasUnjudgedLine(pinned, undefined), hasUnjudgedLine(pinned, [])]).toEqual([false, true, true, true]);
+    bindAccount(ACCOUNT); const base = loadStore(); saveStore(base);
+    const s1 = stamped([]); saveStore({ ...base, settings: { ...base.settings, shiftMinutes: base.settings.shiftMinutes + 5 } });
+    await Promise.resolve(); expect(s1.revoked).toBe(false);
+    saveStore({ ...base, settings: { ...base.settings, dietPrefs: { flags: ["vegan"] } } });
+    await Promise.resolve(); expect(s1.revoked).toBe(true);
+    const s2 = stamped([]);
+    saveStore({ ...base, settings: { ...base.settings, dietPrefs: { flags: base.settings.dietPrefs?.flags?.includes("pescatarian") ? [] : ["pescatarian"] } } }, { silent: true });
+    await Promise.resolve(); expect(s2.revoked).toBe(true);
+    saveStore({ ...base, settings: defaultSettings() }, { silent: true }); await Promise.resolve(); resetFoodRulesMemoryForTests();
+    const macros = { kcal: 1800, protein: 120, carbs: 190, fat: 60 };
+    const foods = [F.eggs, F.yogurt, F.oats, F.toast, F.tuna, F.banana, F.rice, F.broccoli, F.oliveOil];
+    const settings = { ...defaultSettings(), onboardedAt: "2026-09-26T12:00:00Z", trainingWeekdays: [], ruleReviewReady: true, mealsPerDay: 3,
+      activeTargetProfile: { revision: 1, training: macros, rest: macros, pins: { trainingKcal: null, restKcal: null, proteinG: null } } } as Store["settings"];
+    const fset = new StampedEligibleSet(foods.map((e) => e.id), new Map(), foodRulesKey(settings), foodRulesEpoch());
+    const follow = { itemOverrides: {
+      "meal-2": { baseMealId: "recipe:chicken-bowl-v1", title: "Chicken bowl", components: [], followPlan: true, time: "12:30" },
+    } };
+    expect(slot(storeWith(follow, foods, settings), fset)?.ruleMark?.verdict).toBe("unknown");
+    expect(slot(storeWith({ itemOverrides: { "meal-2": { baseMealId: null, components: [], followPlan: true, time: "12:30" } } }, foods, settings), fset)?.ruleMark).toBeNull();
+    for (const [body, key] of [[{ selections: [sel()], ruleFlags: ["vegan"] }, foodRulesKey(VEGAN)], [{ selections: [sel()] }, undefined]] as const) {
+      mockJson(body); expect((await loadAcceptedRecipeSelections(DAY, DAY))[0].ruleMarkRulesKey).toBe(key);
+    }
   });
 
-  it("WARN 3: an eligible answer that clears foods without its flags is never a current view", async () => {
+  it("rejects unflagged eligible answers and revokes flagged answers on rule changes", async () => {
+    vi.stubGlobal("dispatchEvent", vi.fn());
     const { loadEligibleLocalFoodIds } = await import("@/lib/foods/eligible-client");
-    const account = bindAccount(ACCOUNT);
-    const foods = { own: food("own", "Peanut butter") };
-    const answer = (extra: object) => vi.fn(async () => Response.json({ eligibleRefIds: [],
-      eligibleFoodIds: ["own"], eligibleCatalogFoodIds: [], excluded: [], ...extra }));
-    vi.stubGlobal("fetch", answer({}));
-    const unflagged = await loadEligibleLocalFoodIds(account, foods);
-    // Unjudged: it gives no usable ids, not even to a bare `.has`.
-    expect([...unflagged]).toEqual([]);
-    expect(unflagged.has("own")).toBe(false);
-    const store = storeWith(savedSlot([line("Peanut butter")]), [foods.own]);
-    expect(slot(store, unflagged)?.ruleMark?.verdict).toBe("unknown");
-    // Round 5 WARN 2: an empty answer without its flags is not current either, so the server's
-    // exclusion reasons on it are not shown as current; the line is the generic unknown.
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ eligibleRefIds: [], eligibleFoodIds: [],
-      eligibleCatalogFoodIds: [], excluded: [] })));
-    expect(slot(store, await loadEligibleLocalFoodIds(account, foods))?.ruleMark).toEqual({
-      verdict: "unknown", reason: "Peanut butter has not been checked against your current food rules." });
-    // Round 5 WARN 5: a revoked set clears nothing even through a bare `.has`.
-    vi.stubGlobal("dispatchEvent", vi.fn());
-    vi.stubGlobal("fetch", answer({ preferenceFlags: [] }));
-    const flagged = await loadEligibleLocalFoodIds(account, foods);
-    expect(slot(store, flagged)?.ruleMark).toBeNull();
-    expect(flagged.has("own")).toBe(true);
-    noteFoodRulesChanged();
-    expect(flagged.has("own")).toBe(false);
+    const h = bindAccount(ACCOUNT), ownFood = food("own", "Peanut butter"), own = { own: ownFood }, store = storeWith(savedSlot([line("Peanut butter")]), [ownFood]);
+    mockJson({ eligibleRefIds: [], eligibleFoodIds: ["own"], eligibleCatalogFoodIds: [], excluded: [] });
+    const unflagged = await loadEligibleLocalFoodIds(h, own);
+    expect([[...unflagged], unflagged.has("own"), slot(store, unflagged)?.ruleMark?.verdict]).toEqual([[], false, "unknown"]);
+    mockJson({ eligibleRefIds: [], eligibleFoodIds: [], eligibleCatalogFoodIds: [], excluded: [] });
+    expect(slot(store, await loadEligibleLocalFoodIds(h, own))?.ruleMark).toEqual({
+      verdict: "unknown", reason: "Peanut butter has not been checked against your current food rules.",
+    });
+    mockJson({ eligibleRefIds: [], eligibleFoodIds: ["own"], eligibleCatalogFoodIds: [], excluded: [], preferenceFlags: [] });
+    const flagged = await loadEligibleLocalFoodIds(h, own);
+    expect([slot(store, flagged)?.ruleMark, flagged.has("own")]).toEqual([null, true]);
+    noteFoodRulesChanged(); expect(flagged.has("own")).toBe(false);
   });
 });

@@ -9,800 +9,367 @@ import { resolveAccountDay } from "@/lib/server/account-day";
 import { resetTestAccount } from "@/tests/helpers/account";
 import type { ProfileSettings } from "@/lib/sync/user-settings";
 import type { AccountHandle } from "@/lib/device/account";
+import { deferred, expectAppliedToken, localNoon, stubLocalStorage, useTz } from "./_w4c1_helpers";
 
 const mocks = vi.hoisted(() => ({
-  mutateUserSettings: vi.fn(),
-  latestWeighInKg: vi.fn(),
-  persistTargetSet: vi.fn(),
-  persistTarget: vi.fn(),
-  restoreTarget: vi.fn(),
+  mutateUserSettings: vi.fn(), latestWeighInKg: vi.fn(),
+  persistTargetSet: vi.fn(), persistTarget: vi.fn(), restoreTarget: vi.fn(),
 }));
-
-vi.mock("@/lib/sync/outbox", () => ({
-  mutateUserSettings: mocks.mutateUserSettings,
-  USER_SETTINGS_KEY: "settings",
-}));
-vi.mock("@/lib/targets/client", async (original) => ({
-  ...(await original<typeof import("@/lib/targets/client")>()),
+vi.mock("@/lib/sync/outbox", () => ({ mutateUserSettings: mocks.mutateUserSettings, USER_SETTINGS_KEY: "settings" }));
+vi.mock("@/lib/targets/client", async (orig) => ({
+  ...(await orig<typeof import("@/lib/targets/client")>()),
   persistDerivedTargetRevision: mocks.persistTarget,
   persistDerivedTargetRevisionSet: mocks.persistTargetSet,
   restoreTargetRevisionOnline: mocks.restoreTarget,
 }));
-vi.mock("@/lib/today/water-and-weight", () => ({
-  latestWeighInKg: mocks.latestWeighInKg,
-}));
+vi.mock("@/lib/today/water-and-weight", () => ({ latestWeighInKg: mocks.latestWeighInKg }));
 
-import { applySetTargets, applyUpdateProfile, targetPredecessorFor, undoSettingsAction }
-  from "@/lib/coach/apply-profile";
-const actualTargetsClient = await vi.importActual<typeof import("@/lib/targets/client")>(
-  "@/lib/targets/client",
-);
+import { applySetTargets, applyUpdateProfile, targetPredecessorFor, undoSettingsAction } from "@/lib/coach/apply-profile";
+const actualTargets = await vi.importActual<typeof import("@/lib/targets/client")>("@/lib/targets/client");
 
-/**
- * The server's restore (lib/server/targets.ts restoreTargetRevision) writes a NEW row: the old
- * revision's numbers, effective on the restore date, with the next rev. The phone makes the
- * revision in force today current, so a mock must answer the way the server does.
- */
-function restoresAs(revision: TargetRevision, rev = 99): void {
-  mocks.restoreTarget.mockImplementationOnce(async (_id: string, effectiveFrom: string) => ({
-    ...revision, revision: rev, effectiveFrom,
-    inputs: { ...revision.inputs, effectiveDate: effectiveFrom },
+const DAYS = [1, 3, 4, 5];
+const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const FULL = {
+  sex: "female" as const, birthYear: 1992, heightCm: 165, weightKg: 58.1,
+  activityLevel: "moderate" as const, goal: "maintain" as const, trainingWeekdays: DAYS,
+};
+const mkRev = (s: Settings, today: string, id: number, rev: number, src?: "manual"): TargetRevision => ({
+  ...deriveTargetRevision({ settings: s, latestWeighInKg: null, today, trainingWeekdays: DAYS, ...(src ? { source: src } : {}) }),
+  id: uid(id), revision: rev,
+});
+const restoresAs = (r: TargetRevision, rev = 99) => mocks.restoreTarget.mockImplementationOnce(
+  async (_id: string, effectiveFrom: string) => ({
+    ...r, revision: rev, effectiveFrom, inputs: { ...r.inputs, effectiveDate: effectiveFrom },
   }));
+const sameNums = (r: TargetRevision) => ({ training: r.training, rest: r.rest, pins: r.pins, revision: 99 });
+const getS = () => loadStore().settings;
+const seed = (s: Partial<Settings>) => saveStore({ ...loadStore(), settings: { ...getS(), ...s } }, { silent: true });
+const seedRev = (extra: Partial<Settings> = {}, today = "2026-09-18", id = 8, rev = 8, src?: "manual") => {
+  const base = { ...getS(), ...FULL, ...extra };
+  const approved = mkRev(base, today, id, rev, src);
+  seed({ ...base, activeTargetProfile: approved });
+  return { base, approved };
+};
+const pAct = (fields: Partial<Extract<CoachAction, { kind: "update_profile" }>>) =>
+  ({ kind: "update_profile" as const, actionId: "profile", flagged: [], ...fields });
+const tAct = (id: string, dayType: "training" | "rest" | "both", pins: { kcal?: number | null; proteinG?: number | null }) =>
+  ({ kind: "set_targets" as const, actionId: id, flagged: [], dayType, ...pins });
+const lastCall = () => mocks.persistTargetSet.mock.calls.at(-1)?.[0];
+const derivedS = () => lastCall()?.settings as Settings;
+const withDate = (r: TargetRevision, id: number, rev: number, d: string) =>
+  ({ ...r, id: uid(id), revision: rev, effectiveFrom: d, inputs: { ...r.inputs, effectiveDate: d } });
+
+function serverDerives(revision: number) {
+  const bodies: Array<Record<string, unknown> & { effectiveFrom: string }> = [];
+  const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => {
+    const body = JSON.parse(String(init?.body)) as {
+      effectiveFrom: string; latestWeighInKg: number | null; trainingWeekdays: number[]; settings: Settings;
+    };
+    bodies.push(body);
+    const rev = deriveTargetRevision({
+      settings: { ...defaultStore().settings, ...body.settings, trainingWeekdays: body.trainingWeekdays },
+      latestWeighInKg: body.latestWeighInKg, today: body.effectiveFrom, trainingWeekdays: body.trainingWeekdays, source: "manual",
+    });
+    return Response.json({ revision: { ...rev, id: uid(revision), revision } });
+  });
+  mocks.persistTargetSet.mockImplementationOnce((i, o) => actualTargets.persistDerivedTargetRevisionSet(i, o));
+  return { fetchImpl, bodies };
 }
 
-function sameNumbers(revision: TargetRevision) {
-  return { training: revision.training, rest: revision.rest, pins: revision.pins, revision: 99 };
-}
-
-let values: Map<string, string>;
 let h: AccountHandle;
-
-function profileAction(fields: Partial<Extract<CoachAction, { kind: "update_profile" }>>):
-  Extract<CoachAction, { kind: "update_profile" }> {
-  return { kind: "update_profile", actionId: "profile", flagged: [], ...fields };
-}
-
-function completeProfile() {
-  return {
-    sex: "female" as const,
-    birthYear: 1992,
-    heightCm: 165,
-    weightKg: 58.1,
-    activityLevel: "moderate" as const,
-    goal: "maintain" as const,
-    trainingWeekdays: [1, 3, 4, 5],
-  };
-}
-
 beforeEach(async () => {
   vi.clearAllMocks();
-  // A failed test can leave a queued `restoresAs` answer behind; never let it leak into the next.
   mocks.restoreTarget.mockReset();
   h = await resetTestAccount();
   mocks.mutateUserSettings.mockImplementation(async (_h, mutate) => mutate({ rev: 1 }).result);
   mocks.latestWeighInKg.mockReturnValue(null);
-  mocks.persistTarget.mockImplementation(async (input) => ({
-    ...deriveTargetRevision(input),
-    id: "00000000-0000-4000-8000-000000000001",
-    revision: 2,
-  }));
-  mocks.persistTargetSet.mockImplementation(async (input, options) => {
-    const revision = {
-      ...deriveTargetRevision(input),
-      id: "00000000-0000-4000-8000-000000000001",
-      revision: 2,
-    };
-    if (!options?.predecessor) return { revision };
-    const prior = options.predecessor.input;
-    return {
-      revision,
-      // `operation: "ramp"` is deleted (design §5.1): every predecessor derives.
-      predecessor: {
-        ...deriveTargetRevision(prior),
-        id: "00000000-0000-4000-8000-000000000000",
-        revision: 1,
-      },
-    };
+  mocks.persistTarget.mockImplementation(async (i) => ({ ...deriveTargetRevision(i), id: uid(1), revision: 2 }));
+  mocks.persistTargetSet.mockImplementation(async (i, o) => {
+    const revision = { ...deriveTargetRevision(i), id: uid(1), revision: 2 };
+    return o?.predecessor
+      ? { revision, predecessor: { ...deriveTargetRevision(o.predecessor.input), id: uid(0), revision: 1 } }
+      : { revision };
   });
-  values = new Map();
-  vi.stubGlobal("localStorage", {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => { values.set(key, value); },
-    removeItem: (key: string) => { values.delete(key); },
-  });
+  stubLocalStorage();
   __resetStoreCache();
   saveStore(defaultStore(), { silent: true });
 });
 
-/**
- * Target writes stamped with the wrong calendar day: these four once failed whenever the machine's
- * local date differed from the UTC date, because a write with no zone dated its revision by UTC
- * while the phone resolves the revision in force on its LOCAL day. They run once at the real
- * clock and once in a fixed US evening below.
- */
-// Noon on the phone's own calendar day, so the local-day rule names the same date in every zone.
-function localNoon(date: string): Date {
-  const [y, m, d] = date.split("-").map(Number);
-  return new Date(y, m - 1, d, 12);
-}
-
 const localDayCases: ReadonlyArray<readonly [string, () => Promise<void>]> = [
   ["undoes a profile update and re-enqueues the restored profile snapshot", async () => {
-    const initial = loadStore();
-    const priorSettings: Settings = { ...initial.settings,
-      sex: "female", birthYear: 1992, heightCm: 165, weightKg: 55,
-      activityLevel: "moderate" as const, goal: "maintain" as const,
-    };
-    const approved = { ...deriveTargetRevision({ settings: priorSettings,
-      latestWeighInKg: null, today: "2026-09-18", trainingWeekdays: [1, 3, 4, 5] }),
-      id: "00000000-0000-4000-8000-000000000008", revision: 8 };
-    saveStore({ ...initial, settings: { ...priorSettings, activeTargetProfile: approved } },
-      { silent: true });
+    const { approved } = seedRev({ weightKg: 55 });
     restoresAs(approved);
-
-    const applied = await applyUpdateProfile(profileAction({ weightKg: 58.1 }),
-      { now: localNoon("2026-09-19") });
-    if (applied.status !== "applied" || applied.token.kind !== "update_profile") {
-      throw new Error("expected profile token");
-    }
-    await undoSettingsAction(applied.token);
-
-    expect(loadStore().settings).toMatchObject({ weightKg: 55,
-      activeTargetProfile: sameNumbers(approved) });
+    const res = await applyUpdateProfile(pAct({ weightKg: 58.1 }), { now: localNoon("2026-09-19") });
+    await undoSettingsAction(expectAppliedToken(res, "update_profile"));
+    expect(getS()).toMatchObject({ weightKg: 55, activeTargetProfile: sameNums(approved) });
     expect(mocks.mutateUserSettings).toHaveBeenCalledTimes(2);
   }],
-
   ["sets the selected kcal pin without changing resolved protein", async () => {
-    const initial = loadStore();
-    saveStore({ ...initial, settings: { ...initial.settings, ...completeProfile() } },
-      { silent: true });
-    // A saved revision is the only source of numbers now, so seed one before reading.
-    const seededRevision = {
-      ...deriveTargetRevision({
-        settings: { ...loadStore().settings, ...completeProfile() },
-        latestWeighInKg: null, today: "2026-09-19", trainingWeekdays: [1, 3, 4, 5],
-      }),
-      id: "00000000-0000-4000-8000-000000000002",
-      revision: 1,
-    };
-    const seeded = loadStore();
-    saveStore({ ...seeded, settings: { ...seeded.settings, activeTargetProfile: seededRevision } },
-      { silent: true });
-    const before = resolveTargets("training-10", loadStore().settings)!.macros.protein;
-    await applySetTargets({
-      kind: "set_targets", actionId: "targets", flagged: [], dayType: "training", kcal: 2300,
-    });
-    const settings = loadStore().settings;
-    expect(settings.trainingKcal).toBe(2300);
-    expect(settings.restKcal).toBeNull();
-    expect(resolveTargets("training-10", settings)!.macros.protein).toBe(before);
+    seedRev({}, "2026-09-19", 2, 1);
+    const before = resolveTargets("training-10", getS())!.macros.protein;
+    await applySetTargets(tAct("targets", "training", { kcal: 2300 }));
+    expect(getS()).toMatchObject({ trainingKcal: 2300, restKcal: null });
+    expect(resolveTargets("training-10", getS())!.macros.protein).toBe(before);
     expect(mocks.mutateUserSettings).toHaveBeenCalledOnce();
     expect(mocks.persistTargetSet).toHaveBeenCalledWith(
-      expect.objectContaining({ source: "manual" }),
-      expect.objectContaining({ fetchImpl: undefined }));
+      expect.objectContaining({ source: "manual" }), expect.objectContaining({ fetchImpl: undefined }));
   }],
-
   ["treats null as an explicit pin clear and persists the cleared revision", async () => {
-    const initial = loadStore();
-    const previousSettings = { ...initial.settings, ...completeProfile(),
-      trainingKcal: 2300, restKcal: 1900, proteinG: 140,
-    };
-    const previousRevision = { ...deriveTargetRevision({ settings: previousSettings,
-      latestWeighInKg: null, today: "2026-09-18", trainingWeekdays: [1, 3, 4, 5],
-      source: "manual" }), id: "00000000-0000-4000-8000-000000000008", revision: 8 };
-    saveStore({ ...initial, settings: { ...previousSettings,
-      activeTargetProfile: previousRevision } }, { silent: true });
-    let requestBody: Record<string, unknown> | undefined;
-    const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => {
-      requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      const body = requestBody as {
-        effectiveFrom: string;
-        latestWeighInKg: number | null;
-        trainingWeekdays: number[];
-        settings: Settings;
-      };
-      const revision = deriveTargetRevision({
-        settings: { ...defaultStore().settings, ...body.settings,
-          trainingWeekdays: body.trainingWeekdays },
-        latestWeighInKg: body.latestWeighInKg,
-        today: body.effectiveFrom,
-        trainingWeekdays: body.trainingWeekdays,
-        source: "manual",
-      });
-      return Response.json({ revision: { ...revision,
-        id: "00000000-0000-4000-8000-000000000009", revision: 9 } });
-    });
-    mocks.persistTargetSet.mockImplementationOnce((input, options) =>
-      actualTargetsClient.persistDerivedTargetRevisionSet(input, options));
-
-    await applySetTargets({
-      kind: "set_targets", actionId: "clear-targets", flagged: [],
-      dayType: "both", kcal: null, proteinG: null,
-    }, { fetchImpl });
-
-    expect(loadStore().settings).toMatchObject({
-      trainingKcal: null, restKcal: null, proteinG: null,
-    });
-    const persistedInput = mocks.persistTargetSet.mock.calls.at(-1)?.[0];
-    if (!persistedInput) throw new Error("expected persisted target input");
-    expect(persistedInput?.settings).toMatchObject({
-      trainingKcal: null, restKcal: null, proteinG: null,
-    });
-    expect(requestBody).toMatchObject({
-      operation: "derive",
-      settings: { trainingKcal: null, restKcal: null, proteinG: null },
-    });
-    const expected = deriveTargetRevision(persistedInput);
-    expect(resolveTargets("training-10", loadStore().settings)!.macros)
-      .toEqual(expected.training);
-    expect(resolveTargets("rest", loadStore().settings)!.macros).toEqual(expected.rest);
+    seedRev({ trainingKcal: 2300, restKcal: 1900, proteinG: 140 }, "2026-09-18", 8, 8, "manual");
+    const { fetchImpl, bodies } = serverDerives(9);
+    const cleared = { trainingKcal: null, restKcal: null, proteinG: null };
+    await applySetTargets(tAct("clear-targets", "both", { kcal: null, proteinG: null }), { fetchImpl });
+    expect(getS()).toMatchObject(cleared);
+    expect(lastCall()?.settings).toMatchObject(cleared);
+    expect(bodies.at(-1)).toMatchObject({ operation: "derive", settings: cleared });
+    const expected = deriveTargetRevision(lastCall()!);
+    expect(resolveTargets("training-10", getS())!.macros).toEqual(expected.training);
+    expect(resolveTargets("rest", getS())!.macros).toEqual(expected.rest);
   }],
-
   ["undo restores the prior Settings snapshot including activeTargetProfile", async () => {
-    const initial = loadStore();
-    const base = { ...initial.settings, ...completeProfile(), trainingKcal: 2100 };
-    const approved = { ...deriveTargetRevision({ settings: base,
-      latestWeighInKg: null, today: "2026-09-18", trainingWeekdays: [1, 3, 4, 5] }),
-      id: "00000000-0000-4000-8000-000000000008", revision: 8 };
-    saveStore({ ...initial, settings: { ...initial.settings,
-      ...base, activeTargetProfile: approved,
-    } }, { silent: true });
+    const { approved } = seedRev({ trainingKcal: 2100 });
     restoresAs(approved);
-    const applied = await applySetTargets({
-      kind: "set_targets", actionId: "targets-undo", flagged: [],
-      dayType: "both", kcal: 2300, proteinG: 140,
-    });
-    if (applied.status !== "applied"
-      || (applied.token.kind !== "set_targets" && applied.token.kind !== "update_profile")) {
-      throw new Error("expected settings token");
-    }
-    const afterApply = loadStore();
-    saveStore({ ...afterApply, settings: { ...afterApply.settings, heightCm: 180 } },
-      { silent: true });
-    await undoSettingsAction(applied.token);
-    expect(loadStore().settings).toMatchObject({
-      trainingKcal: 2100, restKcal: null, proteinG: null,
-      activeTargetProfile: sameNumbers(approved), heightCm: 180,
+    const token = expectAppliedToken(await applySetTargets(tAct("targets-undo", "both", { kcal: 2300, proteinG: 140 })), "set_targets");
+    seed({ heightCm: 180 });
+    await undoSettingsAction(token);
+    expect(getS()).toMatchObject({
+      trainingKcal: 2100, restKcal: null, proteinG: null, activeTargetProfile: sameNums(approved), heightCm: 180,
     });
   }],
 ];
 
 describe("profile and target actions", () => {
   it("derives activeTargetProfile after an update completes the profile", async () => {
-    const initial = loadStore();
-    saveStore({ ...initial, settings: { ...initial.settings,
-      sex: "female", birthYear: 1992, heightCm: 165,
-      activityLevel: "moderate", goal: "maintain",
-    } }, { silent: true });
-    await applyUpdateProfile(profileAction({ weightKg: 58.1 }),
-      { now: localNoon("2026-09-19") });
-    expect(loadStore().settings.activeTargetProfile).toMatchObject({
-      training: { protein: 105 }, rest: { protein: 105 },
-    });
+    const { weightKg: _w, trainingWeekdays: _d, ...partial } = FULL;
+    seed(partial);
+    await applyUpdateProfile(pAct({ weightKg: 58.1 }), { now: localNoon("2026-09-19") });
+    expect(getS().activeTargetProfile).toMatchObject({ training: { protein: 105 }, rest: { protein: 105 } });
     expect(mocks.mutateUserSettings).toHaveBeenCalledTimes(1);
   });
 
   it("does not derive targets while the profile is incomplete", async () => {
-    await applyUpdateProfile(profileAction({ heightCm: 165 }),
-      { now: localNoon("2026-09-19") });
-    expect(loadStore().settings.heightCm).toBe(165);
-    expect(loadStore().settings.activeTargetProfile).toBeUndefined();
+    await applyUpdateProfile(pAct({ heightCm: 165 }), { now: localNoon("2026-09-19") });
+    expect(getS().heightCm).toBe(165);
+    expect(getS().activeTargetProfile).toBeUndefined();
   });
 
-  // The four local-day cases live in `localDayCases` so they also run in a US evening.
   for (const [name, run] of localDayCases) it(name, run);
 
   it("undo restores the previous server revision before replacing the local cache", async () => {
-    const initial = loadStore();
-    const previous = {
-      ...deriveTargetRevision({ settings: { ...initial.settings, ...completeProfile() },
-        latestWeighInKg: null, today: "2026-09-18", trainingWeekdays: [1, 3, 4, 5] }),
-      id: "00000000-0000-4000-8000-000000000009",
-      revision: 8,
-    };
-    saveStore({ ...initial, settings: { ...initial.settings, ...completeProfile(),
-      activeTargetProfile: previous,
-    } }, { silent: true });
-    const restored = { ...previous, id: "00000000-0000-4000-8000-000000000010", revision: 10,
-      effectiveFrom: "2026-09-20", inputs: { ...previous.inputs, effectiveDate: "2026-09-20" } };
+    const { approved: prev } = seedRev({}, "2026-09-18", 9, 8);
+    const restored = withDate(prev, 10, 10, "2026-09-20");
     mocks.restoreTarget.mockResolvedValueOnce(restored);
-
-    const applied = await applySetTargets({
-      kind: "set_targets", actionId: "targets-server-undo", flagged: [],
-      dayType: "training", kcal: 2300,
-    }, { now: localNoon("2026-09-19") });
-    if (applied.status !== "applied" || applied.token.kind !== "set_targets") {
-      throw new Error("expected settings token");
-    }
-    await undoSettingsAction(applied.token, {
-      now: localNoon("2026-09-20"),
-    });
-
-    expect(mocks.restoreTarget).toHaveBeenCalledWith(
-      previous.id,
-      "2026-09-20",
-      undefined,
-      h,
-    );
-    expect(loadStore().settings.activeTargetProfile).toEqual(restored);
-    expect(loadStore().settings.trainingKcal).toBeNull();
+    const res = await applySetTargets(tAct("targets-server-undo", "training", { kcal: 2300 }), { now: localNoon("2026-09-19") });
+    await undoSettingsAction(expectAppliedToken(res, "set_targets"), { now: localNoon("2026-09-20") });
+    expect(mocks.restoreTarget).toHaveBeenCalledWith(prev.id, "2026-09-20", undefined, h);
+    expect(getS().activeTargetProfile).toEqual(restored);
+    expect(getS().trainingKcal).toBeNull();
   });
 
   it("creates a derived predecessor before the first profile revision so Undo has authority", async () => {
-    const initial = loadStore();
-    saveStore({ ...initial, settings: { ...initial.settings,
-      // Complete but unsaved: no `activeTargetProfile.id` yet, so this write is
-      // the account's first revision and its predecessor derives from the prior
-      // numbers (design §5.4 — an incomplete prior has none to restore).
-      sex: "female", birthYear: 1992, heightCm: 165, weightKg: 57.4,
-      activityLevel: "moderate", goal: "maintain", trainingWeekdays: [1, 3, 4, 5],
-    } }, { silent: true });
-    const applied = await applyUpdateProfile(profileAction({ weightKg: 58.1 }),
-      { now: localNoon("2026-09-19") });
-    if (applied.status !== "applied" || applied.token.kind !== "update_profile") {
-      throw new Error("expected profile token");
-    }
+    seed({ ...FULL, weightKg: 57.4 });
+    const token = expectAppliedToken(
+      await applyUpdateProfile(pAct({ weightKg: 58.1 }), { now: localNoon("2026-09-19") }), "update_profile");
     expect(mocks.persistTargetSet).toHaveBeenCalledOnce();
     expect(mocks.persistTargetSet).toHaveBeenCalledWith(expect.any(Object), {
-      fetchImpl: undefined,
-      predecessor: expect.objectContaining({ operation: "derive" }),
-      account: h,
+      fetchImpl: undefined, predecessor: expect.objectContaining({ operation: "derive" }), account: h,
     });
-    expect(applied.token.previous.activeTargetProfile?.id)
-      .toBe("00000000-0000-4000-8000-000000000000");
-    const prior = applied.token.previous.activeTargetProfile;
-    if (!prior || typeof prior.revision !== "number" || !prior.source || !prior.effectiveFrom
-      || !prior.pins || !prior.inputs) throw new Error("expected predecessor revision");
-    mocks.restoreTarget.mockResolvedValueOnce({
-      ...prior,
-      id: "00000000-0000-4000-8000-000000000011",
-      revision: 3,
-      effectiveFrom: "2026-09-20",
-      inputs: { ...prior.inputs, effectiveDate: "2026-09-20" },
-    });
-
-    await undoSettingsAction(applied.token, {
-      now: localNoon("2026-09-20"),
-    });
-    expect(mocks.restoreTarget).toHaveBeenCalledWith(
-      "00000000-0000-4000-8000-000000000000", "2026-09-20", undefined, h);
+    const prior = token.previous.activeTargetProfile!;
+    expect(prior.id).toBe(uid(0));
+    mocks.restoreTarget.mockResolvedValueOnce(withDate(prior as TargetRevision, 11, 3, "2026-09-20"));
+    await undoSettingsAction(token, { now: localNoon("2026-09-20") });
+    expect(mocks.restoreTarget).toHaveBeenCalledWith(uid(0), "2026-09-20", undefined, h);
   });
 
   it("does not publish a predecessor when the atomic first-write request fails", async () => {
-    const initial = loadStore();
-    saveStore({ ...initial, settings: { ...initial.settings,
-      // Complete but unsaved: no `activeTargetProfile.id` yet, so this write is
-      // the account's first revision and its predecessor derives from the prior
-      // numbers (design §5.4 — an incomplete prior has none to restore).
-      sex: "female", birthYear: 1992, heightCm: 165, weightKg: 57.4,
-      activityLevel: "moderate", goal: "maintain", trainingWeekdays: [1, 3, 4, 5],
-    } }, { silent: true });
+    seed({ ...FULL, weightKg: 57.4 });
     mocks.persistTargetSet.mockRejectedValueOnce(new Error("targets unavailable"));
-
-    await expect(applyUpdateProfile(profileAction({ weightKg: 58.1 }), {
-      now: localNoon("2026-09-19"),
-    })).rejects.toThrow("targets unavailable");
-
-    expect(loadStore().settings.activeTargetProfile).toBeUndefined();
+    await expect(applyUpdateProfile(pAct({ weightKg: 58.1 }), { now: localNoon("2026-09-19") }))
+      .rejects.toThrow("targets unavailable");
+    expect(getS().activeTargetProfile).toBeUndefined();
     expect(mocks.persistTarget).not.toHaveBeenCalled();
     expect(mocks.mutateUserSettings).not.toHaveBeenCalled();
   });
 
   it("marks update_profile manual when an existing pin remains in force", async () => {
-    const initial = loadStore();
-    saveStore({ ...initial, settings: { ...initial.settings, ...completeProfile(),
-      trainingKcal: 2200,
-    } }, { silent: true });
-
-    await applyUpdateProfile(profileAction({ heightCm: 166 }), {
-      now: localNoon("2026-09-19"),
-    });
-
-    expect(mocks.persistTargetSet).toHaveBeenCalledWith(expect.objectContaining({
-      source: "manual",
-      settings: expect.objectContaining({ trainingKcal: 2200 }),
-    }), expect.any(Object));
+    seed({ ...FULL, trainingKcal: 2200 });
+    await applyUpdateProfile(pAct({ heightCm: 166 }), { now: localNoon("2026-09-19") });
+    expect(mocks.persistTargetSet).toHaveBeenCalledWith(
+      expect.objectContaining({ source: "manual", settings: expect.objectContaining({ trainingKcal: 2200 }) }), expect.any(Object));
   });
 
   it("uses the newest phone weigh-in for profile and target recomputes", async () => {
-    const initial = loadStore();
-    const settings = { ...initial.settings, ...completeProfile() };
-    const authority = { ...deriveTargetRevision({ settings, latestWeighInKg: null,
-      today: "2026-09-18", trainingWeekdays: [1, 3, 4, 5] }),
-      id: "00000000-0000-4000-8000-000000000008", revision: 8 };
-    saveStore({ ...initial, settings: { ...settings, activeTargetProfile: authority } },
-      { silent: true });
+    seedRev();
     mocks.latestWeighInKg.mockReturnValue(57.25);
-
-    await applySetTargets({ kind: "set_targets", actionId: "latest-weight", flagged: [],
-      dayType: "training", kcal: 2300 },
-    { now: localNoon("2026-09-19") });
-
-    expect(mocks.persistTargetSet).toHaveBeenLastCalledWith(expect.objectContaining({
-      latestWeighInKg: 57.25,
-    }), expect.objectContaining({ fetchImpl: undefined }));
+    await applySetTargets(tAct("latest-weight", "training", { kcal: 2300 }), { now: localNoon("2026-09-19") });
+    expect(mocks.persistTargetSet).toHaveBeenLastCalledWith(
+      expect.objectContaining({ latestWeighInKg: 57.25 }), expect.objectContaining({ fetchImpl: undefined }));
   });
 });
 
 describe("target writes in a US evening, when the local date is behind the UTC date", () => {
-  // 19:30 on 2026-10-05 in Denver is 01:30 on 2026-10-06 in UTC.
-  const EVENING = new Date("2026-10-06T01:30:00.000Z");
-  let savedTz: string | undefined;
-
-  beforeEach(() => {
-    savedTz = process.env.TZ;
-    process.env.TZ = "America/Denver";
-    vi.useFakeTimers({ toFake: ["Date"], now: EVENING });
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-    if (savedTz === undefined) delete process.env.TZ;
-    else process.env.TZ = savedTz;
-  });
-
+  useTz("America/Denver", new Date("2026-10-06T01:30:00.000Z"));
   it("runs with the local date behind the UTC date", () => {
-    expect(new Date().getDate()).toBe(5);
-    expect(new Date().toISOString().slice(0, 10)).toBe("2026-10-06");
+    expect([new Date().getDate(), new Date().toISOString().slice(0, 10)]).toEqual([5, "2026-10-06"]);
   });
-
   for (const [name, run] of localDayCases) it(name, run);
 
-  it("dates a set_targets revision and its Undo restore by the local day, not the UTC day", async () => {
-    const initial = loadStore();
-    const base = { ...initial.settings, ...completeProfile() };
-    const approved = { ...deriveTargetRevision({ settings: base,
-      latestWeighInKg: null, today: "2026-09-18", trainingWeekdays: [1, 3, 4, 5] }),
-      id: "00000000-0000-4000-8000-000000000008", revision: 8 };
-    saveStore({ ...initial, settings: { ...base, activeTargetProfile: approved } },
-      { silent: true });
+  it("dates set_targets, Undo restore and update_profile by the local day", async () => {
+    const { approved } = seedRev();
     restoresAs(approved);
-
-    const applied = await applySetTargets({
-      kind: "set_targets", actionId: "evening", flagged: [], dayType: "training", kcal: 2300,
-    });
-    expect(mocks.persistTargetSet.mock.calls.at(-1)?.[0]).toMatchObject({ today: "2026-10-05" });
-    expect(loadStore().settings.activeTargetProfile?.effectiveFrom).toBe("2026-10-05");
-    if (applied.status !== "applied" || applied.token.kind !== "set_targets") {
-      throw new Error("expected set_targets token");
-    }
-    await undoSettingsAction(applied.token);
+    const res = await applySetTargets(tAct("evening", "training", { kcal: 2300 }));
+    expect(lastCall()).toMatchObject({ today: "2026-10-05" });
+    expect(getS().activeTargetProfile?.effectiveFrom).toBe("2026-10-05");
+    await undoSettingsAction(expectAppliedToken(res, "set_targets"));
     expect(mocks.restoreTarget.mock.calls.at(-1)?.[1]).toBe("2026-10-05");
-  });
-
-  it("dates an update_profile revision by the local day, not the UTC day", async () => {
-    const initial = loadStore();
-    saveStore({ ...initial, settings: { ...initial.settings, ...completeProfile() } },
-      { silent: true });
-    await applyUpdateProfile(profileAction({ weightKg: 60 }));
-    expect(mocks.persistTargetSet.mock.calls.at(-1)?.[0]).toMatchObject({ today: "2026-10-05" });
-    expect(loadStore().settings.activeTargetProfile?.effectiveFrom).toBe("2026-10-05");
+    seed(FULL);
+    await applyUpdateProfile(pAct({ weightKg: 60 }));
+    expect(lastCall()).toMatchObject({ today: "2026-10-05" });
+    expect(getS().activeTargetProfile?.effectiveFrom).toBe("2026-10-05");
   });
 });
 
 describe("write and resolve agree: a Los Angeles device on an Auckland account", () => {
-  // 23:30 on 2026-10-05 in Los Angeles is 19:30 on 2026-10-06 in Auckland and 06:30 UTC.
-  const NOW = new Date("2026-10-06T06:30:00.000Z");
   const AUCKLAND = "Pacific/Auckland";
-  let savedTz: string | undefined;
-
-  beforeEach(() => {
-    savedTz = process.env.TZ;
-    process.env.TZ = "America/Los_Angeles";
-    vi.useFakeTimers({ toFake: ["Date"], now: NOW });
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-    if (savedTz === undefined) delete process.env.TZ;
-    else process.env.TZ = savedTz;
-  });
-
-  function seedAucklandAccount() {
-    const initial = loadStore();
-    // The pull (lib/sync/client.ts) spreads the mirrored `user_settings.time_zone` into Settings.
-    const zone: Pick<ProfileSettings, "timeZone"> = { timeZone: AUCKLAND };
-    const base: Settings = { ...initial.settings, ...completeProfile(), ...zone };
-    const approved = { ...deriveTargetRevision({ settings: base,
-      latestWeighInKg: null, today: "2026-09-18", trainingWeekdays: [1, 3, 4, 5] }),
-      id: "00000000-0000-4000-8000-000000000008", revision: 8 };
-    saveStore({ ...initial, settings: { ...base, activeTargetProfile: approved } },
-      { silent: true });
-    return { base, approved };
-  }
-
-  /** Answer like the server: derive from the posted body, dated by its `effectiveFrom`. */
-  function serverDerives(revision: number) {
-    const bodies: Array<{ effectiveFrom: string }> = [];
-    const fetchImpl = vi.fn<typeof fetch>(async (_url, init) => {
-      const body = JSON.parse(String(init?.body)) as {
-        effectiveFrom: string; latestWeighInKg: number | null;
-        trainingWeekdays: number[]; settings: Settings;
-      };
-      bodies.push(body);
-      return Response.json({ revision: { ...deriveTargetRevision({
-        settings: { ...defaultStore().settings, ...body.settings,
-          trainingWeekdays: body.trainingWeekdays },
-        latestWeighInKg: body.latestWeighInKg, today: body.effectiveFrom,
-        trainingWeekdays: body.trainingWeekdays, source: "manual",
-      }), id: `00000000-0000-4000-8000-00000000000${revision}`, revision } });
-    });
-    mocks.persistTargetSet.mockImplementationOnce((input, options) =>
-      actualTargetsClient.persistDerivedTargetRevisionSet(input, options));
-    return { fetchImpl, bodies };
-  }
+  useTz("America/Los_Angeles", new Date("2026-10-06T06:30:00.000Z"));
+  const seedAk = () => seedRev({ timeZone: AUCKLAND } as Partial<Settings> & Pick<ProfileSettings, "timeZone">);
 
   it("dates a new pin by the device day and keeps it in force there, then Undo restores it", async () => {
-    const { approved } = seedAucklandAccount();
+    const { approved } = seedAk();
     const { fetchImpl, bodies } = serverDerives(9);
-    // The coach passes the account's zone; it never dates a target.
-    const applied = await applySetTargets({
-      kind: "set_targets", actionId: "travel", flagged: [], dayType: "training", kcal: 2300,
-    }, { tz: AUCKLAND, fetchImpl });
-
+    const res = await applySetTargets(tAct("travel", "training", { kcal: 2300 }), { tz: AUCKLAND, fetchImpl });
     expect(bodies.at(-1)?.effectiveFrom).toBe("2026-10-05");
-    const settings = loadStore().settings;
-    expect(settings.activeTargetProfile).toMatchObject({
-      revision: 9, effectiveFrom: "2026-10-05", pins: { trainingKcal: 2300 },
-    });
-    expect(settings.trainingKcal).toBe(2300);
-    // Today resolves to the new pinned revision's numbers (macro rounding moves kcal a little).
-    expect(resolveTargets("training-10", settings)!.macros)
-      .toEqual(settings.activeTargetProfile?.training);
-
+    expect(getS().activeTargetProfile).toMatchObject({ revision: 9, effectiveFrom: "2026-10-05", pins: { trainingKcal: 2300 } });
+    expect(getS().trainingKcal).toBe(2300);
+    expect(resolveTargets("training-10", getS())!.macros).toEqual(getS().activeTargetProfile?.training);
     restoresAs(approved);
-    if (applied.status !== "applied" || applied.token.kind !== "set_targets") {
-      throw new Error("expected set_targets token");
-    }
-    await undoSettingsAction(applied.token, { tz: AUCKLAND });
+    await undoSettingsAction(expectAppliedToken(res, "set_targets"), { tz: AUCKLAND });
     expect(mocks.restoreTarget.mock.calls.at(-1)?.[1]).toBe("2026-10-05");
-    expect(loadStore().settings.activeTargetProfile).toMatchObject({
-      revision: 99, effectiveFrom: "2026-10-05", pins: approved.pins,
-    });
+    expect(getS().activeTargetProfile).toMatchObject({ revision: 99, effectiveFrom: "2026-10-05", pins: approved.pins });
   });
 
-  it("dates the derived predecessor by the same device day as the write", () => {
-    const { base } = seedAucklandAccount();
+  it("dates the derived predecessor by device day, or captured day on a paired write", () => {
+    const { base } = seedAk();
     expect(targetPredecessorFor(base, { tz: AUCKLAND })?.input.today).toBe("2026-10-05");
     expect(targetPredecessorFor(base, {})?.input.today).toBe("2026-10-05");
-  });
-
-  it("a paired write dates its predecessor by the write's own captured day, whatever the clock says", () => {
-    const { base } = seedAucklandAccount();
     expect(targetPredecessorFor(base, {}, "2026-10-04")?.input.today).toBe("2026-10-04");
   });
 });
 
 describe("deferred server responses crossing local midnight (round 3 regression)", () => {
-  let savedTz: string | undefined;
+  useTz("UTC");
+  afterEach(() => vi.useRealTimers());
 
-  beforeEach(() => {
-    savedTz = process.env.TZ;
-    process.env.TZ = "UTC";
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-    if (savedTz === undefined) delete process.env.TZ;
-    else process.env.TZ = savedTz;
-  });
-
-  /** A current revision in force well before midnight, plus one another write already pinned for tomorrow. */
-  function seedWithFutureRevision() {
-    const initial = loadStore();
-    const base = { ...initial.settings, ...completeProfile() };
-    const current = { ...deriveTargetRevision({ settings: base, latestWeighInKg: null,
-      today: "2026-09-18", trainingWeekdays: [1, 3, 4, 5] }),
-      id: "00000000-0000-4000-8000-000000000008", revision: 8 };
-    const nextDay = { ...deriveTargetRevision({ settings: base, latestWeighInKg: null,
-      today: "2026-10-06", trainingWeekdays: [1, 3, 4, 5] }),
-      id: "00000000-0000-4000-8000-000000000009", revision: 9 };
-    saveStore({ ...initial, settings: { ...base, activeTargetProfile: current,
-      targetHistory: [current, nextDay], targetHistorySince: current.effectiveFrom } },
-      { silent: true });
-    return { base, current, nextDay };
+  function seedFuture() {
+    const base = { ...getS(), ...FULL };
+    const [current, nextDay] = [mkRev(base, "2026-09-18", 8, 8), mkRev(base, "2026-10-06", 9, 9)];
+    seed({ ...base, activeTargetProfile: current, targetHistory: [current, nextDay], targetHistorySince: current.effectiveFrom });
+    return { current, nextDay };
   }
 
-  it("set_targets: a response landing after midnight projects the day it lands on, not the day it was sent", async () => {
+  it.each(["set_targets", "undo"] as const)("%s landing after midnight projects the landing day", async (mode) => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-05T23:59:59.000Z") });
-    const { nextDay } = seedWithFutureRevision();
-
-    let resolveFn!: (value: { revision: TargetRevision }) => void;
-    mocks.persistTargetSet.mockImplementationOnce(() => new Promise((resolve) => { resolveFn = resolve; }));
-
-    const applyPromise = applySetTargets({
-      kind: "set_targets", actionId: "midnight", flagged: [], dayType: "training", kcal: 2300,
-    });
-    await vi.waitFor(() => expect(mocks.persistTargetSet).toHaveBeenCalled());
-    // The request itself is still dated the day it was actually sent.
-    expect(mocks.persistTargetSet.mock.calls.at(-1)?.[0]).toMatchObject({ today: "2026-10-05" });
-
+    const { current, nextDay } = seedFuture();
+    const wait = mode === "set_targets" ? deferred<{ revision: TargetRevision }>() : deferred<TargetRevision>();
+    if (mode === "set_targets") mocks.persistTargetSet.mockImplementationOnce(() => wait.promise);
+    else mocks.restoreTarget.mockImplementationOnce(() => wait.promise);
+    const pending = mode === "set_targets"
+      ? applySetTargets(tAct("midnight", "training", { kcal: 2300 }))
+      : undoSettingsAction({ kind: "set_targets", previous: { ...getS(), activeTargetProfile: current }, fields: ["activeTargetProfile"] });
+    await vi.waitFor(() => expect(mode === "set_targets" ? mocks.persistTargetSet : mocks.restoreTarget).toHaveBeenCalled());
+    expect(mode === "set_targets" ? lastCall()?.today : mocks.restoreTarget.mock.calls.at(-1)?.[1]).toBe("2026-10-05");
     vi.setSystemTime(new Date("2026-10-06T00:00:05.000Z"));
-    resolveFn({ revision: { ...nextDay, revision: 10, effectiveFrom: "2026-10-05",
-      id: "00000000-0000-4000-8000-000000000010",
-      inputs: { ...nextDay.inputs, effectiveDate: "2026-10-05" } } });
-    await applyPromise;
-
-    const settings = loadStore().settings;
-    // The cache projects whatever is in force the moment the write actually landed — the day
-    // after, where another write had already pinned a revision — never the day it was sent.
-    expect(settings.activeTargetProfile?.id).toBe(nextDay.id);
-    expect(settings.activeTargetProfile).toEqual(targetRevisionOn(settings, "2026-10-06"));
-  });
-
-  it("undo: a restore landing after midnight projects the day it lands on, not the day it was sent", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-05T23:59:59.000Z") });
-    const { current, nextDay } = seedWithFutureRevision();
-    let resolveFn!: (value: TargetRevision) => void;
-    mocks.restoreTarget.mockImplementationOnce(() => new Promise((resolve) => { resolveFn = resolve; }));
-
-    const token = { kind: "set_targets" as const,
-      previous: { ...loadStore().settings, activeTargetProfile: current },
-      fields: ["activeTargetProfile" as const] };
-    const undoPromise = undoSettingsAction(token);
-    await vi.waitFor(() => expect(mocks.restoreTarget).toHaveBeenCalled());
-    // The restore request itself is still dated the day Undo was actually tapped.
-    expect(mocks.restoreTarget.mock.calls.at(-1)?.[1]).toBe("2026-10-05");
-
-    vi.setSystemTime(new Date("2026-10-06T00:00:05.000Z"));
-    resolveFn({ ...current, revision: 11, effectiveFrom: "2026-10-05",
-      id: "00000000-0000-4000-8000-000000000011",
-      inputs: { ...current.inputs, effectiveDate: "2026-10-05" } });
-    await undoPromise;
-
-    const settings = loadStore().settings;
-    expect(settings.activeTargetProfile?.id).toBe(nextDay.id);
-    expect(settings.activeTargetProfile).toEqual(targetRevisionOn(settings, "2026-10-06"));
+    if (mode === "set_targets") {
+      (wait as ReturnType<typeof deferred<{ revision: TargetRevision }>>).resolve({ revision: withDate(nextDay, 10, 10, "2026-10-05") });
+    } else (wait as ReturnType<typeof deferred<TargetRevision>>).resolve(withDate(current, 11, 11, "2026-10-05"));
+    await pending;
+    expect(getS().activeTargetProfile?.id).toBe(nextDay.id);
+    expect(getS().activeTargetProfile).toEqual(targetRevisionOn(getS(), "2026-10-06"));
   });
 });
 
-// t24b: the phone's own day comes first, so a travelling phone never sees a revision dated after
-// the day it dated the edit by; the account's stored zone dates a request that carries no day, and
-// the server falls to the UTC day only when neither the account nor the request has a usable zone
-// (lib/server/account-day.ts `resolveAccountDay`).
 describe("t24b: account zone versus device zone", () => {
-  it("a device travelling away from the account's saved zone (user_settings.time_zone) keeps its own day", () => {
-    // Auckland has already turned Oct 6; a phone travelling in Denver is still on Oct 5.
-    const now = new Date("2026-10-06T05:30:00Z");
-    expect(resolveAccountDay({ purpose: "t", storedZone: "Pacific/Auckland",
-      clientDay: "2026-10-05", now })).toEqual({ date: "2026-10-05", zone: null, source: "client_day" });
-    expect(resolveAccountDay({ purpose: "t", storedZone: "Pacific/Auckland", now }))
-      .toEqual({ date: "2026-10-06", zone: "Pacific/Auckland", source: "account_zone" });
-  });
+  const now = new Date("2026-10-06T05:30:00Z");
+  it.each([
+    [{ purpose: "t", storedZone: "Pacific/Auckland", clientDay: "2026-10-05", now },
+      { date: "2026-10-05", zone: null, source: "client_day" }],
+    [{ purpose: "t", storedZone: "Pacific/Auckland", now }, { date: "2026-10-06", zone: "Pacific/Auckland", source: "account_zone" }],
+    [{ purpose: "activeProfile", now }, { date: "2026-10-06", zone: "UTC", source: "utc_last_resort" }],
+  ])("resolves %j to %j", (input, expected) => expect(resolveAccountDay(input)).toEqual(expected));
 
-  it("server activeProfile/activeTargets callers fall back to the UTC day only when neither the account nor the request carries a usable zone", () => {
-    const now = new Date("2026-10-06T05:30:00Z");
-    expect(resolveAccountDay({ purpose: "activeProfile", now }))
-      .toEqual({ date: "2026-10-06", zone: "UTC", source: "utc_last_resort" });
-    expect(resolveAccountDay({ purpose: "activeProfile", requestZone: "Pacific/Auckland", now }).source)
-      .toBe("request_zone");
-    expect(resolveAccountDay({ purpose: "activeProfile", storedZone: "Pacific/Auckland", now }).source)
-      .toBe("account_zone");
+  it("prefers request_zone and account_zone over utc_last_resort", () => {
+    expect(resolveAccountDay({ purpose: "activeProfile", requestZone: "Pacific/Auckland", now }).source).toBe("request_zone");
+    expect(resolveAccountDay({ purpose: "activeProfile", storedZone: "Pacific/Auckland", now }).source).toBe("account_zone");
   });
 });
 
-describe("body-fat provenance on the profile path (step C)", () => {
-  const scanned = { ...completeProfile(), bodyFatPct: 24, bodyFatSource: "dexa" as const,
-    bodyFatMeasuredOn: "2026-09-01" };
+describe("body-fat provenance (step C) and goal rate (step D)", () => {
+  const scanned = { ...FULL, bodyFatPct: 24, bodyFatSource: "dexa" as const, bodyFatMeasuredOn: "2026-09-01" };
+  const losing = { ...FULL, goal: "lose_fat" as const, goalRateBpWeek: -25 };
   const now = new Date("2026-09-22T18:00:00Z");
 
-  function seed(settings: Partial<Settings>): void {
-    saveStore({ ...defaultStore(), settings: { ...defaultStore().settings, ...settings } },
-      { silent: true });
-  }
-  const derivedSettings = () => mocks.persistTargetSet.mock.calls.at(-1)?.[0].settings as Settings;
-
-  it("derives from Mifflin when a new value arrives without a source", async () => {
+  it("derives from Mifflin on bare value edit and restores scan label on Undo", async () => {
     seed(scanned);
-    await applyUpdateProfile(profileAction({ bodyFatPct: 30 }), { now });
-    expect(derivedSettings()).toMatchObject({ bodyFatPct: 30, bodyFatSource: null,
-      bodyFatMeasuredOn: null });
-    expect(loadStore().settings).toMatchObject({ bodyFatSource: null, bodyFatMeasuredOn: null });
+    const res = await applyUpdateProfile(pAct({ bodyFatPct: 30 }), { now });
+    expect(derivedS()).toMatchObject({ bodyFatPct: 30, bodyFatSource: null, bodyFatMeasuredOn: null });
+    expect(getS()).toMatchObject({ bodyFatSource: null, bodyFatMeasuredOn: null });
+    expect(expectAppliedToken(res, "update_profile").fields)
+      .toEqual(expect.arrayContaining(["bodyFatPct", "bodyFatSource", "bodyFatMeasuredOn"]));
   });
 
   it("derives from the picked scan when the source arrives on its own", async () => {
     seed({ ...scanned, bodyFatSource: null, bodyFatMeasuredOn: null });
-    await applyUpdateProfile(profileAction({ bodyFatSource: "inbody",
-      bodyFatMeasuredOn: "2026-09-10" }), { now });
-    expect(derivedSettings()).toMatchObject({ bodyFatPct: 24, bodyFatSource: "inbody",
-      bodyFatMeasuredOn: "2026-09-10" });
+    await applyUpdateProfile(pAct({ bodyFatSource: "inbody", bodyFatMeasuredOn: "2026-09-10" }), { now });
+    expect(derivedS()).toMatchObject({ bodyFatPct: 24, bodyFatSource: "inbody", bodyFatMeasuredOn: "2026-09-10" });
   });
 
-  it("restores the scan label with the value on Undo", async () => {
-    seed(scanned);
-    const result = await applyUpdateProfile(profileAction({ bodyFatPct: 30 }), { now });
-    if (result.status !== "applied") throw new Error(result.status);
-    expect(result.token).toMatchObject({ fields: expect.arrayContaining(["bodyFatPct",
-      "bodyFatSource", "bodyFatMeasuredOn"]) });
-  });
-});
-
-describe("goal rate on the profile path (step D)", () => {
-  const losing = { ...completeProfile(), goal: "lose_fat" as const, goalRateBpWeek: -25 };
-  const now = new Date("2026-09-22T18:00:00Z");
-
-  function seed(settings: Partial<Settings>): void {
-    saveStore({ ...defaultStore(), settings: { ...defaultStore().settings, ...settings } },
-      { silent: true });
-  }
-  const derivedSettings = () => mocks.persistTargetSet.mock.calls.at(-1)?.[0].settings as Settings;
-
-  it("keeps the confirmed rate through an unrelated edit", async () => {
-    seed(losing);
-    await applyUpdateProfile(profileAction({ weightKg: 57 }), { now });
-    expect(derivedSettings()).toMatchObject({ goal: "lose_fat", goalRateBpWeek: -25 });
+  it.each([
+    ["keeps confirmed rate on unrelated edit", losing, { weightKg: 57 }, { goal: "lose_fat", goalRateBpWeek: -25 }, null],
+    ["never fills in unconfirmed rate", { ...losing, goalRateBpWeek: null }, { weightKg: 57 },
+      { goal: "lose_fat", goalRateBpWeek: null }, 0],
+  ])("%s", async (_label, initial, patch, expected, inputRate) => {
+    seed(initial);
+    await applyUpdateProfile(pAct(patch), { now });
+    expect(derivedS()).toMatchObject(expected);
+    if (inputRate !== null) expect(getS().activeTargetProfile?.inputs?.goalRateBpWeek).toBe(inputRate);
   });
 
   it("gives a changed goal its default rate and lets Undo bring the old one back", async () => {
-    const prior = { ...deriveTargetRevision({ settings: { ...defaultStore().settings, ...losing },
-      latestWeighInKg: null, today: "2026-09-18", trainingWeekdays: [1, 3, 4, 5] }),
-      id: "00000000-0000-4000-8000-000000000008", revision: 8 };
-    seed({ ...losing, activeTargetProfile: prior });
+    const { approved: prior } = seedRev({ goal: "lose_fat", goalRateBpWeek: -25 });
     restoresAs(prior);
-    const result = await applyUpdateProfile(profileAction({ goal: "gain_muscle" }), { now });
-    expect(derivedSettings()).toMatchObject({ goal: "gain_muscle", goalRateBpWeek: 20 });
-    expect(loadStore().settings.activeTargetProfile?.inputs?.goalRateBpWeek).toBe(20);
-    if (result.status !== "applied" || result.token.kind !== "update_profile") {
-      throw new Error("expected a profile token");
-    }
-    expect(result.token.fields).toEqual(expect.arrayContaining(["goal", "goalRateBpWeek"]));
-    await undoSettingsAction(result.token, { now });
-    expect(loadStore().settings).toMatchObject({ goal: "lose_fat", goalRateBpWeek: -25,
-      activeTargetProfile: sameNumbers(prior) });
-  });
-
-  it("never fills in a rate for an account that has not confirmed one", async () => {
-    seed({ ...losing, goalRateBpWeek: null });
-    await applyUpdateProfile(profileAction({ weightKg: 57 }), { now });
-    expect(derivedSettings()).toMatchObject({ goal: "lose_fat", goalRateBpWeek: null });
-    expect(loadStore().settings.activeTargetProfile?.inputs?.goalRateBpWeek).toBe(0);
+    const res = await applyUpdateProfile(pAct({ goal: "gain_muscle" }), { now });
+    expect(derivedS()).toMatchObject({ goal: "gain_muscle", goalRateBpWeek: 20 });
+    expect(getS().activeTargetProfile?.inputs?.goalRateBpWeek).toBe(20);
+    const token = expectAppliedToken(res, "update_profile");
+    expect(token.fields).toEqual(expect.arrayContaining(["goal", "goalRateBpWeek"]));
+    await undoSettingsAction(token, { now });
+    expect(getS()).toMatchObject({ goal: "lose_fat", goalRateBpWeek: -25, activeTargetProfile: sameNums(prior) });
   });
 });
 
 describe("floor refusals on a target write (W060)", () => {
   const SENTENCE = "That is less than your minimum of 140 g of protein a day. Choose 140 g or more.";
-  const floorError = async () => {
-    const { TargetFloorError } = await import("@/lib/targets/refusal");
-    return new TargetFloorError("protein", "training", 140, SENTENCE);
-  };
-  const seedComplete = () => {
-    const initial = loadStore();
-    saveStore({ ...initial, settings: { ...initial.settings, ...completeProfile() } },
-      { silent: true });
-  };
+  const floorError = async () => new (await import("@/lib/targets/refusal")).TargetFloorError("protein", "training", 140, SENTENCE);
 
-  it("lets a refused pin reach the caller with the server's sentence and changes nothing", async () => {
-    seedComplete();
-    const before = loadStore().settings;
+  it.each([
+    ["pin", () => applySetTargets(tAct("pin", "both", { proteinG: 60 })), true],
+    ["profile change", () => applyUpdateProfile(pAct({ weightKg: 120 })), false],
+  ])("lets a refused %s reach the caller and changes nothing", async (_label, run, checkNoMutate) => {
+    seed(FULL);
+    const before = getS();
     mocks.persistTargetSet.mockRejectedValueOnce(await floorError());
-    await expect(applySetTargets({ kind: "set_targets", actionId: "pin", flagged: [],
-      dayType: "both", proteinG: 60 })).rejects.toThrow(SENTENCE);
-    expect(loadStore().settings).toEqual(before);
-    expect(mocks.mutateUserSettings).not.toHaveBeenCalled();
-  });
-
-  it("lets a refused profile change reach the caller and keeps the old profile", async () => {
-    seedComplete();
-    const before = loadStore().settings;
-    mocks.persistTargetSet.mockRejectedValueOnce(await floorError());
-    await expect(applyUpdateProfile(profileAction({ weightKg: 120 }))).rejects.toThrow(SENTENCE);
-    expect(loadStore().settings).toEqual(before);
+    await expect(run()).rejects.toThrow(SENTENCE);
+    expect(getS()).toEqual(before);
+    if (checkNoMutate) expect(mocks.mutateUserSettings).not.toHaveBeenCalled();
   });
 
   it("undo that the server refuses names the sentence and restores nothing", async () => {
-    seedComplete();
-    const applied = await applySetTargets({ kind: "set_targets", actionId: "pin", flagged: [],
-      dayType: "both", kcal: 2300 });
-    if (applied.status !== "applied" || applied.token.kind !== "set_targets") {
-      throw new Error("expected a set_targets token");
-    }
-    const withRevision = { ...applied.token, previous: { ...applied.token.previous,
-      activeTargetProfile: { ...deriveTargetRevision({ settings: loadStore().settings,
-        latestWeighInKg: null, today: "2026-09-18", trainingWeekdays: [1, 3, 4, 5] }),
-      id: "00000000-0000-4000-8000-000000000008", revision: 8 } } };
-    const during = loadStore().settings;
+    seed(FULL);
+    const token = expectAppliedToken(await applySetTargets(tAct("pin", "both", { kcal: 2300 })), "set_targets");
+    const withRev = { ...token, previous: { ...token.previous, activeTargetProfile: mkRev(getS(), "2026-09-18", 8, 8) } };
+    const during = getS();
     mocks.restoreTarget.mockRejectedValueOnce(await floorError());
-    await expect(undoSettingsAction(withRevision)).rejects.toThrow(`Couldn't undo this: ${SENTENCE}`);
-    expect(loadStore().settings).toEqual(during);
+    await expect(undoSettingsAction(withRev)).rejects.toThrow(`Couldn't undo this: ${SENTENCE}`);
+    expect(getS()).toEqual(during);
   });
 });

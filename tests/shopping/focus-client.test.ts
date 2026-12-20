@@ -1,211 +1,111 @@
 // @vitest-environment jsdom
-/**
- * Phase 18 W11 (D7), Sol r2 BLOCK fix: a failed refresh must never resurrect a focus state a
- * later write already changed, and reads/writes must apply in ticket order, never call order
- * (lib/shopping/focus-client.ts). Covers the three required regressions: a failed refresh right
- * after a successful "off" write, two GETs that resolve out of order, and a write that resolves
- * while an older GET is still in flight.
- */
+/** Phase 18 W11 (D7) & W024: ticket-ordered focus-client updates and immediate pantry focus refresh. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { bindAccount, unbindAccount, type AccountHandle } from "@/lib/device/account";
+import { accountHandle, bindAccount, unbindAccount, type AccountHandle } from "@/lib/device/account";
+import { confirmPantryForLine, removePantryItem } from "@/lib/shopping-client";
+import { forgetShoppingFocus, heldShoppingFocus, holdShoppingFocus, refreshShoppingFocus, writeShoppingFocus }
+  from "@/lib/shopping/focus-client";
+import { confirmPantryPhoto } from "@/lib/shopping/pantry-photo-client";
+import type { ShoppingLine } from "@/lib/shopping/types";
 import { TEST_USER } from "@/tests/helpers/account";
-import {
-  forgetShoppingFocus, heldShoppingFocus, holdShoppingFocus, refreshShoppingFocus, writeShoppingFocus,
-} from "@/lib/shopping/focus-client";
-
+import { pantryRow } from "./_s2_plan";
 let handle: AccountHandle;
-
-beforeEach(() => {
-  unbindAccount();
-  handle = bindAccount(TEST_USER);
-  forgetShoppingFocus();
-});
-afterEach(() => { vi.unstubAllGlobals(); unbindAccount(); forgetShoppingFocus(); });
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-}
-
-/** A fetch response the test resolves or rejects itself, later. */
-function deferredResponse(): { promise: Promise<Response>; resolve: (body: unknown, status?: number) => void;
-  reject: (error: unknown) => void } {
-  let settle!: (value: Response) => void;
-  let fail!: (error: unknown) => void;
-  const promise = new Promise<Response>((res, rej) => { settle = res; fail = rej; });
-  return {
-    promise,
-    resolve: (body, status = 200) => settle(json(body, status)),
-    reject: (error) => fail(error),
-  };
-}
-
-/** Stubs `fetch` to answer each call in order with the given response or deferred promise. */
-function queueFetch(...answers: Array<Response | Promise<Response>>): ReturnType<typeof vi.fn> {
-  const queue = [...answers];
-  const fn = vi.fn(() => {
-    const next = queue.shift();
-    if (!next) throw new Error("no more mock fetch responses queued");
-    return Promise.resolve(next);
-  });
-  vi.stubGlobal("fetch", fn);
-  return fn;
-}
-
-async function flush(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  await new Promise((resolve) => setTimeout(resolve, 0));
-}
-
 const ON = { until: "2099-01-01T00:00:00.000Z", keys: [] };
-
-describe("focus-client: a failed refresh after a successful off-write", () => {
-  it("never resurrects the old focus", async () => {
+const OFF = { until: null, keys: [] };
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const def = () => {
+  let resolve!: (v: Response) => void, reject!: (e: unknown) => void;
+  const promise = new Promise<Response>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve: (body: unknown) => resolve(json(body)), reject };
+};
+const defs = (n: number) => Array.from({ length: n }, def);
+const queue = (...answers: Array<Response | Promise<Response>>) => vi.stubGlobal("fetch", vi.fn(() => {
+  const next = answers.shift();
+  if (!next) throw new Error("no more mock fetch responses queued");
+  return Promise.resolve(next);
+}));
+const flush = async () => { for (let i = 0; i < 2; i += 1) await new Promise((r) => setTimeout(r, 0)); };
+const until = () => heldShoppingFocus(TEST_USER)?.until ?? null;
+beforeEach(() => { unbindAccount(); handle = bindAccount(TEST_USER); forgetShoppingFocus(); });
+afterEach(() => { vi.unstubAllGlobals(); unbindAccount(); forgetShoppingFocus(); });
+describe("focus-client ticket ordering and W024 pantry refresh", () => {
+  it("never resurrects old focus after a failed refresh or out-of-order GETs", async () => {
     holdShoppingFocus(TEST_USER, ON);
-    const getFailure = deferredResponse();
-    queueFetch(json({ actionId: "a1", until: null, previous: ON.until }), getFailure.promise);
-
-    const answer = await writeShoppingFocus(handle, false);
-    expect(answer.until).toBeNull();
-    // The write's own answer already cleared the cache — before the forced refresh even settles.
-    expect(heldShoppingFocus(TEST_USER)).toBeNull();
-
-    getFailure.reject(new Error("network down"));
+    const [getFail] = defs(1);
+    queue(json({ actionId: "a1", until: null, previous: ON.until }), getFail.promise);
+    expect([(await writeShoppingFocus(handle, false)).until, until()]).toEqual([null, null]);
+    getFail.reject(new Error("network down"));
     await flush();
-    // The failed refresh is fail-safe (no focus), and in any case cannot resurrect the old "on".
-    expect(heldShoppingFocus(TEST_USER)).toBeNull();
+    expect(until()).toBeNull();
+    const [d1, d2] = defs(2);
+    queue(d1.promise, d2.promise);
+    const [r1, r2] = [refreshShoppingFocus(handle, true), refreshShoppingFocus(handle, true)];
+    d2.resolve({ until: "2026-11-01T00:00:00.000Z", keys: [{ key: "rice", from: "2026-10-07", to: "2026-10-07" }] });
+    await r2;
+    const after2 = until();
+    d1.resolve(ON);
+    await r1;
+    expect([after2, until()]).toEqual(["2026-11-01T00:00:00.000Z", "2026-11-01T00:00:00.000Z"]);
   });
-});
 
-describe("focus-client: out-of-order GETs", () => {
-  it("keeps the newer read even when the older one resolves later", async () => {
-    const first = deferredResponse();
-    const second = deferredResponse();
-    queueFetch(first.promise, second.promise);
-
-    const run1 = refreshShoppingFocus(handle, true);
-    const run2 = refreshShoppingFocus(handle, true);
-
-    second.resolve({ until: "2026-11-01T00:00:00.000Z", keys: [{ key: "rice", from: "2026-10-07", to: "2026-10-07" }] });
-    await run2;
-    expect(heldShoppingFocus(TEST_USER)?.until).toBe("2026-11-01T00:00:00.000Z");
-
-    first.resolve(ON);
-    await run1;
-    // The older ticket's answer must not overwrite the newer one that already landed.
-    expect(heldShoppingFocus(TEST_USER)?.until).toBe("2026-11-01T00:00:00.000Z");
-  });
-});
-
-describe("focus-client: two writes resolving out of order", () => {
-  it("keeps the later-started write's choice even when it returns first", async () => {
-    const aPost = deferredResponse();
-    const bPost = deferredResponse();
-    const bRefresh = deferredResponse();
-    const aRefresh = deferredResponse();
-    queueFetch(aPost.promise, bPost.promise, bRefresh.promise, aRefresh.promise);
-
-    // A starts first (lower ticket), B starts second (higher ticket) while A is still in flight.
-    const writeA = writeShoppingFocus(handle, true);
-    const writeB = writeShoppingFocus(handle, false);
-
-    // B returns first.
+  it("keeps writes and concurrent reads in ticket order across all interleavings", async () => {
+    const [aPost, bPost, bRef, aRef] = defs(4);
+    queue(aPost.promise, bPost.promise, bRef.promise, aRef.promise);
+    const [wA, wB] = [writeShoppingFocus(handle, true), writeShoppingFocus(handle, false)];
     bPost.resolve({ actionId: "b1", until: null, previous: null });
-    await writeB;
-    expect(heldShoppingFocus(TEST_USER)).toBeNull();
-
-    // A returns after — its "on" answer started earlier, so it must not overwrite B's choice.
+    await wB;
+    const afterB = until();
     aPost.resolve({ actionId: "a1", until: ON.until, previous: null });
-    await writeA;
-    expect(heldShoppingFocus(TEST_USER)).toBeNull();
-
-    // Both writes' own forced refreshes agree with "off" — they settle in whichever order, and
-    // neither changes the picture, so this only re-confirms B's choice stands.
-    bRefresh.resolve({ until: null, keys: [] });
-    aRefresh.resolve({ until: null, keys: [] });
-    await flush();
-    expect(heldShoppingFocus(TEST_USER)?.until ?? null).toBeNull();
+    await wA;
+    const afterA = until();
+    bRef.resolve(OFF); aRef.resolve(OFF); await flush();
+    expect([afterB, afterA, until()]).toEqual([null, null, null]);
+    const [staleGet, post, postRef] = defs(3);
+    queue(staleGet.promise, post.promise, postRef.promise);
+    const [rd, wr] = [refreshShoppingFocus(handle, true), writeShoppingFocus(handle, false)];
+    post.resolve({ actionId: "w1", until: null, previous: ON.until }); await wr;
+    const afterWr = until();
+    staleGet.resolve(ON); await rd;
+    const afterStale = until();
+    postRef.resolve(OFF); await flush();
+    expect([afterWr, afterStale, until()]).toEqual([null, null, null]);
+    const [stale2, ref2] = defs(2);
+    queue(stale2.promise, json({ actionId: "a2", until: null, previous: ON.until }), ref2.promise);
+    const inFlight = refreshShoppingFocus(handle, true);
+    const ans = (await writeShoppingFocus(handle, false)).until;
+    const afterAns = until();
+    stale2.resolve(ON); await inFlight;
+    const afterStale2 = until();
+    ref2.resolve(OFF); await flush();
+    expect([ans, afterAns, afterStale2, until()]).toEqual([null, null, null, null]);
+    const [p3, g3, r3] = defs(3);
+    queue(p3.promise, g3.promise, r3.promise);
+    const [w3, rd3] = [writeShoppingFocus(handle, true), refreshShoppingFocus(handle, true)];
+    g3.resolve({ until: "2026-12-01T00:00:00.000Z", keys: [] }); await rd3;
+    const afterRd3 = until();
+    p3.resolve({ actionId: "w2", until: ON.until, previous: null }); await w3;
+    const afterW3 = until();
+    r3.resolve(ON); await flush();
+    expect([afterRd3, afterW3, until()]).toEqual(["2026-12-01T00:00:00.000Z", "2026-12-01T00:00:00.000Z", ON.until]);
   });
-});
-
-describe("focus-client: concurrent read started before a write", () => {
-  it("never lets the stale read overwrite the write, however the two resolve", async () => {
-    const staleGet = deferredResponse();
-    const post = deferredResponse();
-    const postRefresh = deferredResponse();
-    queueFetch(staleGet.promise, post.promise, postRefresh.promise);
-
-    // The read starts first (lower ticket); the write starts after it, while it is still in flight.
-    const read = refreshShoppingFocus(handle, true);
-    const write = writeShoppingFocus(handle, false);
-
-    // The write's own POST answers first.
-    post.resolve({ actionId: "w1", until: null, previous: ON.until });
-    await write;
-    expect(heldShoppingFocus(TEST_USER)).toBeNull();
-
-    // The older read resolves afterward with a stale "on" state — must not win.
-    staleGet.resolve(ON);
-    await read;
-    expect(heldShoppingFocus(TEST_USER)).toBeNull();
-
-    postRefresh.resolve({ until: null, keys: [] });
-    await flush();
-    expect(heldShoppingFocus(TEST_USER)?.until ?? null).toBeNull();
-  });
-});
-
-describe("focus-client: concurrent read started after a write but resolving first", () => {
-  it("lets the newer read's answer stand over the older write's answer", async () => {
-    const post = deferredResponse();
-    const get = deferredResponse();
-    const postRefresh = deferredResponse();
-    queueFetch(post.promise, get.promise, postRefresh.promise);
-
-    // The write starts first (lower ticket); the read starts after it, while the write is still
-    // in flight, and resolves before the write does.
-    const write = writeShoppingFocus(handle, true);
-    const read = refreshShoppingFocus(handle, true);
-
-    get.resolve({ until: "2026-12-01T00:00:00.000Z", keys: [] });
-    await read;
-    expect(heldShoppingFocus(TEST_USER)?.until).toBe("2026-12-01T00:00:00.000Z");
-
-    // The write's own answer started earlier, so even though it resolves after, it must not
-    // overwrite the newer read that already landed.
-    post.resolve({ actionId: "w2", until: ON.until, previous: null });
-    await write;
-    expect(heldShoppingFocus(TEST_USER)?.until).toBe("2026-12-01T00:00:00.000Z");
-
-    // The write's own forced refresh is minted only after the write's round trip completes — a
-    // genuinely later operation than the concurrent read above — so it is allowed to replace the
-    // read's answer with its own newer one.
-    postRefresh.resolve(ON);
-    await flush();
-    expect(heldShoppingFocus(TEST_USER)?.until).toBe(ON.until);
-  });
-});
-
-describe("focus-client: write-then-stale-GET", () => {
-  it("keeps the write's answer when an older in-flight GET resolves afterward", async () => {
-    const staleGet = deferredResponse();
-    const writeRefresh = deferredResponse();
-    queueFetch(staleGet.promise, json({ actionId: "a2", until: null, previous: ON.until }), writeRefresh.promise);
-
-    // A GET that started before the write (lower ticket), left unresolved for now.
-    const inFlightGet = refreshShoppingFocus(handle, true);
-
-    const answer = await writeShoppingFocus(handle, false);
-    expect(answer.until).toBeNull();
-    expect(heldShoppingFocus(TEST_USER)).toBeNull();
-
-    // The stale GET, started before the write, now resolves with an old "on" state.
-    staleGet.resolve(ON);
-    await inFlightGet;
-    expect(heldShoppingFocus(TEST_USER)).toBeNull();
-
-    writeRefresh.resolve({ until: null, keys: [] });
-    await flush();
-    // The write's own forced refresh may now land for real; it still reports focus off.
-    expect(heldShoppingFocus(TEST_USER)?.until ?? null).toBeNull();
+  const item = pantryRow("rice", { id: "p1", userId: TEST_USER, confirmedGrams: 200,
+    confirmedAt: "2026-10-05T12:00:00Z", revision: 2 });
+  it.each([
+    ["set to 0 g", () => confirmPantryForLine({ name: "rice", identity: item.identity } as ShoppingLine, 0)],
+    ["removed", () => removePantryItem(item)],
+    ["photo confirmed", () => confirmPantryPhoto(accountHandle(), "req-1", [{ name: "rice", grams: null }])],
+  ])("re-reads focus after a pantry row is %s", async (_label, act) => {
+    const send = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/shopping/focus")) return json({ until: null, active: false, keys: [] });
+      if (url === "/api/shopping/pantry") return json(!init?.method || init.method === "GET"
+        ? { items: [item] } : { item: { ...item, confirmedGrams: 0, revision: 3 } });
+      if (url.startsWith("/api/shopping/pantry/")) return json({ deleted: true });
+      if (url === "/api/pantry/photo/confirm") return json({ items: [], failed: [] });
+      throw new Error(`unexpected ${url}`);
+    });
+    vi.stubGlobal("fetch", send);
+    await act();
+    await vi.waitFor(() => expect(send.mock.calls.filter(([u]) => String(u).startsWith("/api/shopping/focus"))).toHaveLength(1));
   });
 });

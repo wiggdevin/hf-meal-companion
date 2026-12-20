@@ -1,6 +1,5 @@
 import { Icon } from "./Kit";
 
-/** All totals come from the same optimistic rows as the shopping checklist. */
 export default function CartProgress({ total, done }: { total: number; done: number }) {
   if (!total) return null;
   const remaining = total - done;

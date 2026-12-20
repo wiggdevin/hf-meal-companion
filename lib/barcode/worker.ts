@@ -1,19 +1,9 @@
-/**
- * The decoder, off the main thread. The camera loop in BarcodeScanSheet posts an ImageData every
- * 150 ms and gets back whatever zxing found; the quorum rule decides when that is trustworthy.
- *
- * The .wasm is served from /zxing/ (copied out of node_modules by scripts/copy-zxing-wasm.mjs on
- * postinstall, never committed, never fetched from a CDN), so the scanner works offline and the
- * CSP needs no third-party origin (spec "Client changes").
- */
+/** Off-main-thread barcode decoder serving zxing wasm from `/zxing/` (no CDN). */
 import { prepareZXingModule, readBarcodes } from "zxing-wasm/reader";
 import { SCAN_FORMATS, type ScanReply, type ScanRequest } from "@/lib/barcode/client";
 
 prepareZXingModule({
-  overrides: {
-    locateFile: (path: string, prefix: string) =>
-      path.endsWith(".wasm") ? `/zxing/${path}` : `${prefix}${path}`,
-  },
+  overrides: { locateFile: (path: string, prefix: string) => (path.endsWith(".wasm") ? `/zxing/${path}` : `${prefix}${path}`) },
 });
 
 self.addEventListener("message", (event: MessageEvent<ScanRequest>) => {

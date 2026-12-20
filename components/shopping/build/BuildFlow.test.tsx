@@ -2,24 +2,15 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Food } from "@/lib/foods";
-
 const fx = vi.hoisted(() => ({
   foods: {} as Record<string, Food>,
   settings: { countryCode: "US", mealsPerDay: 3, dietPrefs: null } as Record<string, unknown>,
-  ranked: false,
-  accept: vi.fn(),
-  rename: vi.fn(),
-  addLine: vi.fn(),
-  preview: vi.fn(),
-  create: vi.fn(),
+  ranked: false, accept: vi.fn(), rename: vi.fn(), addLine: vi.fn(), preview: vi.fn(), create: vi.fn(),
 }));
 const account = { userId: "u1", epoch: 1 };
-
 vi.mock("@/lib/device/account", () => ({
-  AccountChanged: class AccountChanged extends Error {},
-  currentAccountOrNull: () => account,
-  onAccountReady: () => () => {},
-  onAccountGone: () => () => {},
+  AccountChanged: class AccountChanged extends Error {}, currentAccountOrNull: () => account,
+  onAccountReady: () => () => {}, onAccountGone: () => () => {},
 }));
 vi.mock("@/lib/store", () => ({ loadStore: () => ({ foods: fx.foods, settings: fx.settings }) }));
 vi.mock("@/lib/favorites-client", () => ({ listFavorites: async () => [{ kind: "food", id: "r9", name: "Greek yogurt", sort: 1 }] }));
@@ -37,227 +28,117 @@ vi.mock("@/lib/shopping/build-rank-client", () => ({
 }));
 vi.mock("@/lib/shopping-client", () => ({
   listPantry: async () => [{ name: "Oats" }],
-  createShoppingPeriod: (...args: unknown[]) => fx.create(...args),
-  previewShopping: (...args: unknown[]) => fx.preview(...args),
-  acceptShopping: (...args: unknown[]) => fx.accept(...args),
-  addManualShoppingLine: (...args: unknown[]) => fx.addLine(...args),
+  createShoppingPeriod: (...a: unknown[]) => fx.create(...a), previewShopping: (...a: unknown[]) => fx.preview(...a),
+  acceptShopping: (...a: unknown[]) => fx.accept(...a), addManualShoppingLine: (...a: unknown[]) => fx.addLine(...a),
 }));
-vi.mock("@/lib/shopping/list-client", () => ({ renameShoppingPeriod: (...args: unknown[]) => fx.rename(...args) }));
-
+vi.mock("@/lib/shopping/list-client", () => ({ renameShoppingPeriod: (...a: unknown[]) => fx.rename(...a) }));
 import BuildListCard, { listLocale } from "@/components/shopping/BuildListCard";
-
-function food(id: string, name: string, status: Food["status"]): Food {
-  return { id, name, role: "protein", unit: "g", perUnit: { protein: 1, carbs: 0, fat: 0 }, status,
-    updatedAt: "2026-10-01T00:00:00Z" } as Food;
-}
-const choice = (date: string, slotId: string, recipeId: string, recipeName: string) => ({
-  localDate: date, slotId, recipeId, recipeName,
-  nutritionSnapshot: { kcal: { value: 520, status: "measured" }, protein: { value: 31.6, status: "measured" } } });
-
+const food = (id: string, name: string, status: Food["status"]) => ({
+  id, name, role: "protein", unit: "g", perUnit: { protein: 1, carbs: 0, fat: 0 }, status, updatedAt: "2026-10-01T00:00:00Z",
+}) as Food;
+const choice = (slotId: string, recipeId: string, recipeName: string) => ({
+  localDate: "2026-10-20", slotId, recipeId, recipeName,
+  nutritionSnapshot: { kcal: { value: 520, status: "measured" }, protein: { value: 31.6, status: "measured" } },
+});
+const click = (n: string | RegExp) => act(async () => { fireEvent.click(screen.getByRole("button", { name: n })); });
+const go = async (...steps: string[]) => { for (const s of steps) await click(s); };
+const open = async () => { render(<BuildListCard />); await click("Start"); };
+const toSave = () => go("Skip", "Yes to the rest", "Next: meals", "Yes to the rest", "Next: stores", "Skip", "Save list");
+const has = (...xs: (string | RegExp)[]) => xs.forEach((x) => expect(screen.getByText(x)).toBeTruthy());
+const withEvents = async (names: string[], run: (events: string[]) => Promise<void>) => {
+  const events: string[] = [];
+  const onEv = (e: Event) => events.push(`${e.type}${(e as CustomEvent).detail?.periodId ? `:${(e as CustomEvent).detail.periodId}` : ""}`);
+  names.forEach((n) => window.addEventListener(n, onEv));
+  try { await run(events); } finally { names.forEach((n) => window.removeEventListener(n, onEv)); }
+};
+const NO_RECIPES = new Error("No recipes fit these days.");
 beforeEach(() => {
   fx.foods = { eggs: food("eggs", "Eggs", "eats"), lentils: food("lentils", "Lentils", "eats"),
     peanuts: food("peanuts", "Peanuts", "avoid"), milk: food("milk", "Milk", "eats"), tofu: food("tofu", "Tofu", "eats") };
   fx.ranked = false;
   fx.preview.mockReset().mockResolvedValue({ previewId: "p1", blockingIssues: [],
-    choices: [choice("2026-10-20", "meal-1", "r1", "Shakshuka"), choice("2026-10-20", "meal-3", "r2", "Dal")] });
+    choices: [choice("meal-1", "r1", "Shakshuka"), choice("meal-3", "r2", "Dal")] });
   fx.accept.mockReset().mockResolvedValue({ period: { id: "period-1", revision: 1 }, lines: [] });
   fx.rename.mockReset().mockResolvedValue({ id: "period-1", revision: 2 });
   fx.addLine.mockReset().mockResolvedValue({});
   fx.create.mockReset().mockResolvedValue({ id: "period-9", revision: 1 });
 });
 afterEach(cleanup);
-
-async function openFlow() {
-  render(<BuildListCard />);
-  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Start" })); });
-}
-const click = async (name: string | RegExp) => {
-  await act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
-};
-
 describe("BuildListCard", () => {
-  it("collapsed with Start: one olive card, its title and one line", () => {
+  it("collapsed with Start, opens the flow in place on Budget/USD, discards on Close, retains currency", async () => {
     const { container } = render(<BuildListCard />);
     expect(screen.getByRole("heading", { name: "Have AI build my list" })).toBeTruthy();
-    expect(screen.getByText("Pick foods and meals, yes or no.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Start" })).toBeTruthy();
-    expect(container.querySelector(".card-olive")).not.toBeNull();
-  });
-
-  it("opens the flow in place on the Budget step with USD for a U.S. account", async () => {
-    await openFlow();
-    expect(screen.getByText("Step 1 of 5 · Budget")).toBeTruthy();
-    expect(screen.getByText("Budget for this list?")).toBeTruthy();
-    expect(screen.getByText("Your list total tracks against this target once prices are recorded.")).toBeTruthy();
+    has("Pick foods and meals, yes or no."); expect(container.querySelector(".card-olive")).not.toBeNull();
+    await click("Start");
+    has("Step 1 of 5 · Budget", "Budget for this list?", "Your list total tracks against this target once prices are recorded.");
     expect(screen.getByRole("button", { name: "USD" }).getAttribute("aria-pressed")).toBe("true");
-  });
-
-  it("keeps the chosen currency in the draft when the budget amount is blank", async () => {
-    await openFlow();
-    await click("CAD");
-    await click("Next");
-    await click("Yes to the rest");
-    await click("Next: meals");
+    await go("Skip", "Close without saving", "Start");
+    has("Step 1 of 5 · Budget"); expect(fx.accept).not.toHaveBeenCalled();
+    await go("CAD", "Next", "Yes to the rest", "Next: meals");
     expect(fx.preview.mock.calls[0][0].draft).toMatchObject({ budgetAmount: null, currency: "CAD" });
   });
-
-  it("closes and discards everything with Close", async () => {
-    await openFlow();
-    await click("Skip");
-    await click("Close without saving");
-    expect(screen.getByRole("button", { name: "Start" })).toBeTruthy();
-    await click("Start");
-    expect(screen.getByText("Step 1 of 5 · Budget")).toBeTruthy();
-    expect(fx.accept).not.toHaveBeenCalled();
-  });
-
-  it("saved: walks foods and meals, saves one titled list and announces it", async () => {
-    const events: string[] = [];
-    const onSaved = (event: Event) => events.push(`${event.type}:${(event as CustomEvent).detail?.periodId ?? ""}`);
-    window.addEventListener("shopping-list-saved", onSaved);
-    window.addEventListener("recipe-plan-accepted", onSaved);
-    await openFlow();
-    await click("Skip");
-    // Avoid and pantry foods are never offered. The build makes its own list, so no open list's
-    // lines are taken off the deck; a recipe ingredient named only in the catalog cache is kept.
-    const deck = screen.getByRole("group", { name: "Foods for your list" });
-    expect(within(deck).getByText("1 of 8")).toBeTruthy();
-    expect(screen.getByText("In your usual order")).toBeTruthy();
-    expect(screen.queryByText("Peanuts")).toBeNull();
-    expect(within(deck).getByRole("heading", { name: "Eggs" })).toBeTruthy();
-    await click("Yes to Eggs");
-    await click("No to Lentils");
-    await click("Yes to the rest");
-    expect(screen.getByText("7 of 8 foods on your list.")).toBeTruthy();
-    await click("Next: meals");
-    expect(fx.preview).toHaveBeenCalledTimes(1);
-    expect(fx.preview.mock.calls[0][0].draft.mealCoverage).toEqual(["meal-1", "meal-2", "meal-3"]);
-    expect(screen.getByText(/520 kcal · P 32 g/)).toBeTruthy();
-    await click("Yes to Shakshuka");
-    await click("No to Dal");
-    fx.preview.mockResolvedValueOnce({ previewId: "p2", blockingIssues: [],
-      choices: [choice("2026-10-20", "meal-1", "r1", "Shakshuka"), choice("2026-10-20", "meal-3", "r3", "Pasta")] });
-    await click("Find other meals");
-    expect(fx.preview.mock.calls[1][0].excludeRecipeIds).toEqual(["r2"]);
-    await click("Yes to Pasta");
-    await click("Next: stores");
-    await click("Skip");
-    expect(screen.getByText("7 items · 2 meals")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("List name"), { target: { value: "Sunday shop" } });
-    expect(fx.accept).not.toHaveBeenCalled();
-    await click("Save list");
-    expect(fx.accept).toHaveBeenCalledTimes(1);
-    // Every write is bound to the account the save started under.
-    expect(fx.accept).toHaveBeenCalledWith("p2", expect.any(String), account);
-    expect(fx.rename).toHaveBeenCalledWith("period-1", "Sunday shop", 1, expect.any(String), account);
-    expect(fx.addLine).toHaveBeenCalledWith("period-1", expect.any(String), expect.any(String), account);
-    expect(fx.addLine).toHaveBeenCalledTimes(7);
-    expect(events).toEqual(["recipe-plan-accepted:", "shopping-list-saved:period-1"]);
-    expect(screen.getByText("List saved. It's open below.")).toBeTruthy();
-    window.removeEventListener("shopping-list-saved", onSaved);
-    window.removeEventListener("recipe-plan-accepted", onSaved);
-  });
-
-  it("offers Finish saving after a failure following the accept", async () => {
-    fx.addLine.mockRejectedValue(new Error("offline"));
-    await openFlow();
-    await click("Skip");
-    await click("Yes to the rest");
-    await click("Next: meals");
-    await click("Yes to the rest");
-    await click("Next: stores");
-    await click("Skip");
-    await click("Save list");
-    expect(screen.getByText("Your list is saved, but a few things did not finish.")).toBeTruthy();
-    fx.addLine.mockResolvedValue({});
-    await click("Finish saving");
-    expect(fx.accept).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("List saved. It's open below.")).toBeTruthy();
-  });
-
-  it("announces a list saved part-way only when the flow is closed, and Close waits for the save", async () => {
-    const events: string[] = [];
-    const onSaved = (event: Event) => events.push(event.type);
-    window.addEventListener("shopping-list-saved", onSaved);
-    let finish: () => void = () => {};
-    fx.addLine.mockImplementation(() => new Promise((_resolve, reject) => { finish = () => reject(new Error("offline")); }));
-    await openFlow();
-    await click("Skip");
-    await click("Yes to the rest");
-    await click("Next: meals");
-    await click("Yes to the rest");
-    await click("Next: stores");
-    await click("Skip");
-    await click("Save list");
-    expect((screen.getByRole("button", { name: "Close without saving" }) as HTMLButtonElement).disabled).toBe(true);
-    fx.addLine.mockRejectedValue(new Error("offline"));
-    await act(async () => { finish(); });
-    expect(screen.getByText("Your list is saved, but a few things did not finish.")).toBeTruthy();
-    expect(events).toEqual([]);
-    await click("Close");
-    expect(events).toEqual(["shopping-list-saved"]);
-    window.removeEventListener("shopping-list-saved", onSaved);
-  });
-
-  it("saves just the foods when the meals cannot be planned", async () => {
-    fx.preview.mockRejectedValue(new Error("No recipes fit these days."));
-    await openFlow();
-    await click("Skip");
-    await click("Yes to the rest");
-    await click("Next: meals");
-    expect(screen.getByText("Meals couldn't be planned.")).toBeTruthy();
-    expect(screen.getByText("8 foods go on the list.")).toBeTruthy();
-    await click("Save just your foods");
-    await click("Skip");
-    expect(screen.getByText("8 items · no meals")).toBeTruthy();
-    await click("Save list");
+  it("walks foods/meals, replaces recipes, leaves list saved with title, and emits events", () =>
+    withEvents(["shopping-list-saved", "recipe-plan-accepted"], async (events) => {
+      await open(); await click("Skip");
+      const deck = screen.getByRole("group", { name: "Foods for your list" });
+      expect([Boolean(within(deck).getByText("1 of 8")), Boolean(within(deck).getByRole("heading", { name: "Eggs" }))])
+        .toEqual([true, true]);
+      has("In your usual order", "1 recipe ingredient could not be named on this phone, so it is not shown.");
+      expect(screen.queryByText("Peanuts")).toBeNull();
+      await go("Yes to Eggs", "Back"); has("1 of 8");
+      await go("Back", "Skip", "Yes to Eggs", "No to Lentils", "Yes to the rest"); has("7 of 8 foods on your list.");
+      await click("Next: meals"); expect(fx.preview).toHaveBeenCalledTimes(1);
+      expect(fx.preview.mock.calls[0][0].draft.mealCoverage).toEqual(["meal-1", "meal-2", "meal-3"]);
+      has(/520 kcal · P 32 g/); await go("Yes to Shakshuka", "No to Dal");
+      fx.preview.mockResolvedValueOnce({ previewId: "p2", blockingIssues: [],
+        choices: [choice("meal-1", "r1", "Shakshuka"), choice("meal-3", "r3", "Pasta")] });
+      await click("Find other meals"); expect(fx.preview.mock.calls[1][0].excludeRecipeIds).toEqual(["r2"]);
+      await go("Yes to Pasta", "Next: stores", "Skip"); has("7 items · 2 meals");
+      fireEvent.change(screen.getByLabelText("List name"), { target: { value: "Sunday shop" } });
+      expect(fx.accept).not.toHaveBeenCalled(); await click("Save list");
+      expect(fx.accept).toHaveBeenCalledExactlyOnceWith("p2", expect.any(String), account);
+      expect(fx.rename).toHaveBeenCalledWith("period-1", "Sunday shop", 1, expect.any(String), account);
+      expect(fx.addLine).toHaveBeenCalledWith("period-1", expect.any(String), expect.any(String), account);
+      expect(fx.addLine).toHaveBeenCalledTimes(7);
+      expect(events).toEqual(["recipe-plan-accepted", "shopping-list-saved:period-1"]);
+      has("List saved. It's open below.");
+    }));
+  it("recovers partial saves with Finish saving and defers event until Close", () =>
+    withEvents(["shopping-list-saved"], async (events) => {
+      let fail!: () => void;
+      fx.addLine.mockImplementation(() => new Promise((_r, rej) => { fail = () => rej(new Error("offline")); }));
+      await open(); await toSave();
+      expect((screen.getByRole("button", { name: "Close without saving" }) as HTMLButtonElement).disabled).toBe(true);
+      fx.addLine.mockRejectedValue(new Error("offline")); await act(async () => { fail(); });
+      has("Your list is saved, but a few things did not finish."); expect(events).toEqual([]);
+      fx.addLine.mockResolvedValue({}); await click("Finish saving");
+      expect(fx.accept).toHaveBeenCalledTimes(1); has("List saved. It's open below.");
+    }));
+  it("emits partial-save event when closed instead of finished", () =>
+    withEvents(["shopping-list-saved"], async (events) => {
+      fx.addLine.mockRejectedValue(new Error("offline")); await open(); await toSave(); await click("Close");
+      expect(events).toEqual(["shopping-list-saved:period-1"]);
+    }));
+  it("handles meal-plan failure (retry days or foods-only save) and AI ranked badge", async () => {
+    fx.preview.mockRejectedValueOnce(NO_RECIPES);
+    await open(); await go("Skip", "Yes to the rest", "Next: meals");
+    has("Meals couldn't be planned.", "8 foods go on the list.");
+    await go("Change days or meals", "Plan these days");
+    expect(fx.preview).toHaveBeenCalledTimes(2);
+    expect(await screen.findByRole("button", { name: "Yes to Shakshuka" })).toBeTruthy(); cleanup();
+    fx.preview.mockRejectedValue(NO_RECIPES);
+    await open(); await go("Skip", "Yes to the rest", "Next: meals", "Save just your foods", "Skip");
+    has("8 items · no meals"); await click("Save list");
     expect(fx.accept).not.toHaveBeenCalled();
     expect(fx.create).toHaveBeenCalledWith(expect.objectContaining({ title: "Weekly shop" }), expect.any(String), account);
-    expect(fx.addLine).toHaveBeenCalledTimes(8);
-    expect(fx.rename).not.toHaveBeenCalled();
-  });
-
-  it("offers a change of days or meals when the meals cannot be planned", async () => {
-    fx.preview.mockRejectedValueOnce(new Error("No recipes fit these days."));
-    await openFlow();
-    await click("Skip");
-    await click("Yes to the rest");
-    await click("Next: meals");
-    await click("Change days or meals");
-    await click("Plan these days");
-    expect(fx.preview).toHaveBeenCalledTimes(2);
-    expect(await screen.findByRole("button", { name: "Yes to Shakshuka" })).toBeTruthy();
-  });
-
-  it("says how many recipe ingredients could not be named", async () => {
-    await openFlow();
-    await click("Skip");
-    expect(screen.getByText("1 recipe ingredient could not be named on this phone, so it is not shown.")).toBeTruthy();
-  });
-
-  it("shows AI ranked only when Jev ranked the deck", async () => {
-    fx.ranked = true;
-    await openFlow();
-    await click("Skip");
-    expect(screen.getByText("AI ranked")).toBeTruthy();
-    expect(screen.queryByText("In your usual order")).toBeNull();
-  });
-
-  it("goes Back a card and a step", async () => {
-    await openFlow();
-    await click("Skip");
-    await click("Yes to Eggs");
-    expect(screen.getByText("2 of 8")).toBeTruthy();
-    await click("Back");
-    expect(screen.getByText("1 of 8")).toBeTruthy();
-    await click("Back");
-    expect(screen.getByText("Step 1 of 5 · Budget")).toBeTruthy();
+    expect([fx.addLine.mock.calls.length, fx.rename.mock.calls.length]).toEqual([8, 0]); cleanup();
+    fx.ranked = true; await open(); await click("Skip");
+    has("AI ranked"); expect(screen.queryByText("In your usual order")).toBeNull();
   });
 });
-
 describe("listLocale", () => {
   afterEach(() => window.localStorage.clear());
-  it("reads only the Shopping area, cut to 80 characters", () => {
+  it("reads only the Shopping area, trimmed and capped at 80 chars", () => {
     window.localStorage.setItem("shopping-build-area:u1", "Mission District");
     expect(listLocale("u1")).toBeNull();
     window.localStorage.setItem("shopping-location:u1", ` ${"a".repeat(120)} `);

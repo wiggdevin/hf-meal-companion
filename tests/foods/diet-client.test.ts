@@ -1,76 +1,46 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
-const mocked = vi.hoisted(() => ({
+const m = vi.hoisted(() => ({
   fetch: vi.fn(), mutate: vi.fn(), flush: vi.fn(), sync: vi.fn(), loadStore: vi.fn(), saveStore: vi.fn(),
   assert: vi.fn(), account: { userId: "account-a", epoch: 1 },
 }));
 vi.mock("@/lib/device/account", () => ({
-  accountHandle: () => mocked.account,
-  accountFetch: mocked.fetch,
-  accountJson: async (_handle: unknown, response: Response) => response.json(),
-  assertCurrent: mocked.assert,
+  accountHandle: () => m.account, accountFetch: m.fetch,
+  accountJson: async (_h: unknown, res: Response) => res.json(), assertCurrent: m.assert,
 }));
-vi.mock("@/lib/store", () => ({ loadStore: mocked.loadStore, saveStore: mocked.saveStore }));
-vi.mock("@/lib/sync/outbox", () => ({ mutateUserSettings: mocked.mutate,
-  USER_SETTINGS_KEY: "user_settings" }));
-vi.mock("@/lib/sync/client", () => ({ flushOutboxNow: mocked.flush, syncOnce: mocked.sync }));
-
+vi.mock("@/lib/store", () => ({ loadStore: m.loadStore, saveStore: m.saveStore }));
+vi.mock("@/lib/sync/outbox", () => ({ mutateUserSettings: m.mutate, USER_SETTINGS_KEY: "user_settings" }));
+vi.mock("@/lib/sync/client", () => ({ flushOutboxNow: m.flush, syncOnce: m.sync }));
 import { saveDiet } from "@/lib/foods/diet-client";
 
-beforeEach(() => {
-  for (const mock of [mocked.fetch, mocked.mutate, mocked.flush, mocked.sync, mocked.loadStore,
-    mocked.saveStore, mocked.assert]) mock.mockReset();
-  mocked.mutate.mockImplementation(async (_h, edit) => edit({ rev: 4,
-    diet_prefs: { flags: ["vegan"], lifestyle: { cookingEffort: "balanced" } } }));
-  mocked.loadStore.mockReturnValue({ settings: { dietPrefs: {
-    flags: ["vegan"], lifestyle: { cookingEffort: "minimal" },
-  } } });
-  mocked.fetch.mockResolvedValueOnce(Response.json({ dietPrefs: { flags: ["vegan"],
-    lifestyle: { cookingEffort: "minimal" } }, rev: 4 }))
-    .mockResolvedValueOnce(Response.json({ dietPrefs: { flags: ["vegetarian"],
-      lifestyle: { cookingEffort: "minimal" } }, rev: 5 }));
-  mocked.flush.mockResolvedValue(true);
-});
+const DIET = { flags: ["vegan"], lifestyle: { cookingEffort: "minimal" } };
+const reset = () => {
+  Object.values(m).forEach((v) => { if (vi.isMockFunction(v)) v.mockReset(); });
+  m.mutate.mockImplementation(async (_h, edit) => edit({
+    rev: 4, diet_prefs: { flags: ["vegan"], lifestyle: { cookingEffort: "balanced" } },
+  }));
+  m.loadStore.mockReturnValue({ settings: { dietPrefs: DIET } });
+  m.fetch.mockResolvedValueOnce(Response.json({ dietPrefs: DIET, rev: 4 }))
+    .mockResolvedValueOnce(Response.json({ dietPrefs: { ...DIET, flags: ["vegetarian"] }, rev: 5 }));
+  m.flush.mockResolvedValue(true);
+};
+beforeEach(reset);
 
-describe("diet confirmation", () => {
-  it("folds the field into the shared settings outbox and verifies persisted flags", async () => {
-    const result = await saveDiet(["vegetarian"], 4);
-    expect(mocked.mutate).toHaveBeenCalledWith(mocked.account, expect.any(Function));
-    const queued = mocked.mutate.mock.results[0].value;
-    expect((await queued).op.payload.diet_prefs).toEqual({
-      flags: ["vegetarian"], lifestyle: { cookingEffort: "minimal" },
-    });
-    expect((await queued).op.payload).toEqual({ diet_prefs: {
-      flags: ["vegetarian"], lifestyle: { cookingEffort: "minimal" },
-    } });
-    expect(mocked.flush).toHaveBeenCalledWith(mocked.account);
-    expect(mocked.sync).toHaveBeenCalledWith(mocked.account);
-    expect(mocked.saveStore).toHaveBeenCalledOnce();
-    expect(result.rev).toBe(5);
-    expect(mocked.fetch).toHaveBeenCalledTimes(2);
-  });
-
-  it("does not claim a queued write was saved", async () => {
-    mocked.flush.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-    await expect(saveDiet(["vegetarian"], 4)).rejects.toThrow("queued");
-    expect(mocked.saveStore).not.toHaveBeenCalled();
-  });
-
-  it("rejects a stale editor revision before queuing", async () => {
-    await expect(saveDiet(["vegetarian"], 3)).rejects.toThrow("changed elsewhere");
-    expect(mocked.mutate).not.toHaveBeenCalled();
-  });
-
-  it("refuses to edit while an older settings intent remains queued", async () => {
-    mocked.flush.mockResolvedValue(false);
-    await expect(saveDiet(["vegetarian"], 4)).rejects.toThrow("Pending profile changes");
-    expect(mocked.mutate).not.toHaveBeenCalled();
-  });
-
-  it("does not update the phone projection after an account switch", async () => {
-    mocked.assert.mockImplementationOnce(() => undefined)
-      .mockImplementationOnce(() => { throw new Error("The account changed"); });
-    await expect(saveDiet(["vegetarian"], 4)).rejects.toThrow("account changed");
-    expect(mocked.saveStore).not.toHaveBeenCalled();
-  });
+it("saveDiet folds flags into settings outbox and rejects stale, queued, or switched saves", async () => {
+  const res = await saveDiet(["vegetarian"], 4);
+  expect(m.mutate).toHaveBeenCalledWith(m.account, expect.any(Function));
+  expect((await m.mutate.mock.results[0].value).op.payload)
+    .toEqual({ diet_prefs: { flags: ["vegetarian"], lifestyle: { cookingEffort: "minimal" } } });
+  expect(m.flush).toHaveBeenCalledWith(m.account); expect(m.sync).toHaveBeenCalledWith(m.account);
+  expect([m.saveStore.mock.calls.length, res.rev, m.fetch.mock.calls.length]).toEqual([1, 5, 2]);
+  for (const [setup, rev, msg, noMut] of [
+    [() => m.flush.mockResolvedValueOnce(true).mockResolvedValueOnce(false), 4, "queued", false],
+    [() => {}, 3, "changed elsewhere", true], [() => m.flush.mockResolvedValue(false), 4, "Pending profile changes", true],
+    [() => m.assert.mockImplementationOnce(() => undefined).mockImplementationOnce(() => {
+      throw new Error("The account changed");
+    }), 4, "account changed", false],
+  ] as const) {
+    reset(); setup(); await expect(saveDiet(["vegetarian"], rev)).rejects.toThrow(msg);
+    expect(m.saveStore).not.toHaveBeenCalled(); if (noMut) expect(m.mutate).not.toHaveBeenCalled();
+  }
 });

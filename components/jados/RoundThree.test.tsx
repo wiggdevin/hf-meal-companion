@@ -9,145 +9,134 @@ import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/accou
 import { loggedRange, macroShares } from "@/lib/today/jados";
 import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
 import { useCoachDockSubmit, clearCoachDockText } from "@/components/coach/use-dock-submit";
+import PostLike from "./PostLike";
+import { dismissSheet, pullSheet, tapFeedback } from "./phone-motion";
 import Basket, { BasketLink } from "./Basket";
 import AskDash from "./AskDash";
 import FirstRun from "./FirstRun";
 import Training from "./Training";
 import Widgets from "./Widgets";
-
 vi.mock("next/link", () => ({
   default: ({ children, onNavigate, href }: {
     children: ReactNode; onNavigate?: (event: { preventDefault: () => void }) => void; href: string;
   }) => <a href={href} onClick={(e) => { e.preventDefault(); onNavigate?.(e); }}>{children}</a>,
 }));
-
-const recipe = {
-  revisionId: "abc", name: "Rice bowl", publicationState: "published", servings: 2,
-  source: { rightsKind: "original" }, eligibility: { status: "eligible" },
-  ingredients: [
-    { seq: 1, name: "Rice", quantity: 100, grams: 100, unit: "g", required: true },
-    { seq: 2, name: "Carrot", quantity: 40, grams: 40, unit: "g", required: true },
-    { seq: 3, name: "Basil", quantity: 6, grams: 6, unit: "g", required: false },
-  ],
-} as RecipeCandidate;
-
-beforeEach(() => {
-  unbindAccount();
-  markAccountReady(bindAccount("12345678-aaaa-4000-8111-123456789012"));
+const tap = (n: string | RegExp) => fireEvent.click(screen.getByRole("button", { name: n }));
+const txt = (s: string | RegExp) => screen.getByText(s);
+const noTxt = (s: string | RegExp) => expect(screen.queryByText(s)).toBeNull();
+const phone = (reduce = false, isNativeIOS = true) => {
+  const feedback = vi.fn(); vi.stubGlobal("jadasNative", { isNativeIOS, feedback });
+  vi.stubGlobal("matchMedia", () => ({ matches: reduce })); return feedback;
+};
+const makeDialog = () => {
+  const dialog = document.createElement("dialog"); dialog.open = true; dialog.close = vi.fn();
+  const sheet = dialog.appendChild(document.createElement("div")); sheet.className = "sheet"; return { dialog, sheet };
+};
+const switchAccount = (id: string) => act(() => { unbindAccount(); markAccountReady(bindAccount(id)); });
+afterEach(() => { cleanup(); clearCoachDockText(); unbindAccount(); localStorage.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+describe("phone interactions", () => {
+  it("gives haptic feedback only once a tap flips liked state", () => {
+    const feedback = phone(); const toggle = vi.fn();
+    const { rerender } = render(<PostLike count={3} liked={false} toggle={toggle} />);
+    fireEvent.click(screen.getByRole("button"));
+    expect(toggle).toHaveBeenCalledOnce(); expect(feedback).not.toHaveBeenCalled();
+    rerender(<PostLike count={4} liked toggle={toggle} />); expect(feedback).toHaveBeenCalledWith("light");
+    rerender(<PostLike count={5} liked toggle={toggle} />); expect(feedback).toHaveBeenCalledOnce();
+  });
+  it("skips motion on reduced motion/web, keeps native haptics, and awaits one exit", async () => {
+    for (const native of [false, true]) {
+      const feedback = phone(native, native); const { dialog, sheet } = makeDialog();
+      sheet.animate = vi.fn(); tapFeedback("select"); dismissSheet(dialog);
+      expect(dialog.close).toHaveBeenCalledOnce(); expect(feedback).toHaveBeenCalledTimes(native ? 1 : 0);
+      expect(sheet.animate).not.toHaveBeenCalled();
+    }
+    phone(); const { dialog, sheet } = makeDialog();
+    sheet.animate = vi.fn().mockReturnValue({ finished: Promise.resolve(), cancel: vi.fn() });
+    dismissSheet(dialog); dismissSheet(dialog); expect(dialog.close).not.toHaveBeenCalled();
+    await Promise.resolve();
+    expect([sheet.animate, dialog.close].map((fn) => (fn as ReturnType<typeof vi.fn>).mock.calls.length)).toEqual([1, 1]);
+  });
+  it("ignores controls and cancelled pulls, closes on committed downward drag", () => {
+    phone(true);
+    const { container } = render(
+      <dialog open><div className="sheet"><div onPointerDown={pullSheet}>Title<button type="button">Close</button></div></div></dialog>,
+    );
+    const dialog = container.querySelector("dialog")!; dialog.close = vi.fn();
+    Object.defineProperty(container.querySelector(".sheet")!, "offsetHeight", { value: 480 });
+    const title = txt("Title"); title.setPointerCapture = vi.fn();
+    const ptr = (el: Element, type: string, clientY: number) =>
+      fireEvent(el, Object.assign(new MouseEvent(type, { bubbles: true, clientY }), { pointerId: 3, isPrimary: true }));
+    ptr(screen.getByRole("button"), "pointerdown", 0); expect(title.setPointerCapture).not.toHaveBeenCalled();
+    for (const type of ["pointercancel", "pointerup"]) {
+      ptr(title, "pointerdown", 20); ptr(title, "pointermove", 190); ptr(title, type, 190);
+      expect(dialog.close).toHaveBeenCalledTimes(type === "pointercancel" ? 0 : 1);
+    }
+  });
 });
-afterEach(() => {
-  cleanup();
-  clearCoachDockText();
-  unbindAccount();
-  localStorage.clear();
-  vi.restoreAllMocks();
-});
-
 describe("Round 3 live actions", () => {
-  function openBasket() {
-    const add = vi.fn(async () => {});
-    render(<><BasketLink recipe={recipe} /><Basket lines={[]} pantry={[{ name: "Rice", confirmedGrams: 110 } as PantryItem]} add={add} /></>);
-    fireEvent.click(screen.getByRole("link", { name: "Review basket" }));
-    return add;
-  }
-
-  it("stages a recipe, recalculates servings and saves only checked amounts", async () => {
-    const add = openBasket();
-    expect(screen.getByText(/Rice · 50 g · In pantry/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "More servings" }));
-    expect(add).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Add 1 to list" }));
-    expect(add).toHaveBeenCalledWith(["Carrot · 40 g"]);
-    await waitFor(() => expect(screen.queryByText("2 servings")).toBeNull());
-  });
-
-  it("stops a staged recipe after Avoid changes and discards the draft across accounts", () => {
-    const add = openBasket();
+  const recipe = {
+    revisionId: "abc", name: "Rice bowl", publicationState: "published", servings: 2,
+    source: { rightsKind: "original" }, eligibility: { status: "eligible" },
+    ingredients: [{ seq: 1, name: "Rice", quantity: 100, grams: 100, unit: "g", required: true },
+      { seq: 2, name: "Carrot", quantity: 40, grams: 40, unit: "g", required: true },
+      { seq: 3, name: "Basil", quantity: 6, grams: 6, unit: "g", required: false }],
+  } as RecipeCandidate;
+  const openBasket = () => {
+    const add = vi.fn(async () => {}), p = [{ name: "Rice", confirmedGrams: 110 } as PantryItem];
+    render(<><BasketLink recipe={recipe} /><Basket lines={[]} pantry={p} add={add} /></>);
+    fireEvent.click(screen.getByRole("link", { name: "Review basket" })); return add;
+  };
+  beforeEach(() => switchAccount("12345678-aaaa-4000-8111-123456789012"));
+  it("stages basket, recalculates servings, and handles Avoid/account switch/blocked sources", async () => {
+    const add = openBasket(); expect(txt(/Rice · 50 g · In pantry/)).toBeTruthy();
+    tap("More servings"); expect(add).not.toHaveBeenCalled();
+    tap("Add 1 to list"); expect(add).toHaveBeenCalledWith(["Carrot · 40 g"]);
+    await waitFor(() => noTxt("2 servings")); cleanup();
+    const guarded = openBasket();
     act(() => { window.dispatchEvent(new CustomEvent("recipe-avoid-changed", { detail: "Rice" })); });
-    expect(screen.getByRole("alert").textContent).toContain("rules changed");
-    expect(screen.queryByText("Add 1 to list")).toBeNull();
-    act(() => { unbindAccount(); markAccountReady(bindAccount("other-account")); });
-    expect(screen.queryByText("Rice bowl")).toBeNull();
-    expect(add).not.toHaveBeenCalled();
-  });
-
-  it("does not offer a basket for blocked or link-only source material", () => {
+    expect(screen.getByRole("alert").textContent).toContain("rules changed"); noTxt("Add 1 to list");
+    switchAccount("other-account"); noTxt("Rice bowl"); expect(guarded).not.toHaveBeenCalled(); cleanup();
     render(<><BasketLink recipe={{ ...recipe, eligibility: { status: "blocked", reasons: [] } }} />
       <BasketLink recipe={{ ...recipe, source: { ...recipe.source, rightsKind: "link_only" } }} /></>);
     expect(screen.queryByRole("link")).toBeNull();
   });
-
-  it("shows onboarding once per account and leaves the existing form accessible", () => {
+  it("shows FirstRun once per account and never sends detached AskDash source", async () => {
     const first = render(<FirstRun><p>Profile step</p></FirstRun>);
-    fireEvent.click(screen.getByRole("button", { name: "Get started" }));
-    fireEvent.click(screen.getByRole("button", { name: "Set my goal" }));
-    expect(screen.getByText("Profile step")).toBeTruthy();
-    first.unmount();
-    render(<FirstRun><p>Continue profile</p></FirstRun>);
-    expect(screen.getByText("Continue profile")).toBeTruthy();
-    act(() => { unbindAccount(); markAccountReady(bindAccount("other-account")); });
-    expect(screen.getByRole("button", { name: "Get started" })).toBeTruthy();
-  });
-
-  it("never sends a detached post with a question", async () => {
-    const send = vi.fn();
-    function Inbox() { useCoachDockSubmit(send); return null; }
+    tap("Get started"); tap("Set my goal"); expect(txt("Profile step")).toBeTruthy(); first.unmount();
+    render(<FirstRun><p>Continue profile</p></FirstRun>); expect(txt("Continue profile")).toBeTruthy();
+    switchAccount("other-account"); expect(screen.getByRole("button", { name: "Get started" })).toBeTruthy(); cleanup();
+    const send = vi.fn(); function Inbox() { useCoachDockSubmit(send); return null; }
     HTMLDialogElement.prototype.showModal = function () { this.open = true; };
     HTMLDialogElement.prototype.close = function () { this.open = false; };
     const ask = render(<CapabilitiesProvider value={{ coach: true, scan: false, captureMethods: [] }}>
-      <AskDash title="Original title" context="Private text" flow="basket" />
-    </CapabilitiesProvider>);
-    fireEvent.click(screen.getByRole("button", { name: "Ask Dash" }));
-    fireEvent.click(screen.getByRole("button", { name: "Workout" }));
-    expect(screen.getByText("Plan a training week")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Basket" }));
-    expect(screen.queryByText("Plan a training week")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Remove source" }));
+      <AskDash title="Original title" context="Private text" flow="basket" /></CapabilitiesProvider>);
+    tap("Ask Dash"); tap("Workout"); expect(txt("Plan a training week")).toBeTruthy();
+    tap("Basket"); noTxt("Plan a training week"); tap("Remove source");
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "What can I make?" } });
-    fireEvent.click(screen.getByRole("link", { name: /Send to Dash/ }));
-    ask.unmount();
-    render(<Inbox />);
-    await waitFor(() => expect(send).toHaveBeenCalledWith("What can I make?"));
-    expect(send).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("link", { name: /Send to Dash/ })); ask.unmount(); render(<Inbox />);
+    await waitFor(() => expect(send).toHaveBeenCalledExactlyOnceWith("What can I make?"));
   });
-
-  it("previews four weeks, allows a replacement, and can undo without logging a session", () => {
-    render(<Training source="Hill day" />);
-    fireEvent.click(screen.getByText("Plan a training week"));
-    fireEvent.click(screen.getByText("4 days"));
-    fireEvent.click(screen.getByRole("button", { name: "Next training week" }));
-    expect(screen.getByText("Week 2 of 4")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Save schedule" }));
-    expect(screen.getByText("Saved in Train on this device")).toBeTruthy();
-    fireEvent.click(screen.getByText("Undo"));
-    expect(screen.getByText("Save schedule")).toBeTruthy();
-  });
-
-  it("keeps readings hidden in the Lock Screen preview until explicitly shown", () => {
+  it("supports training preview/undo and hides Lock Screen readings until shown", () => {
+    render(<Training source="Hill day" />); fireEvent.click(txt("Plan a training week")); fireEvent.click(txt("4 days"));
+    tap("Next training week"); expect(txt("Week 2 of 4")).toBeTruthy();
+    tap("Save schedule"); expect(txt("Saved in Train on this device")).toBeTruthy();
+    fireEvent.click(txt("Undo")); expect(txt("Save schedule")).toBeTruthy(); cleanup();
     render(<Widgets row={null} minutes={45} protein={98} partial={false} next={null}
       onWater={vi.fn()} onPlan={vi.fn()} onScore={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Lock Screen preview" }));
-    expect(screen.queryByText("98 g")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Show readings" }));
-    expect(screen.getByText("98 g")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Hide readings" }));
-    expect(screen.queryByText("98 g")).toBeNull();
+    tap("Lock Screen preview"); noTxt("98 g"); tap("Show readings"); expect(txt("98 g")).toBeTruthy();
+    tap("Hide readings"); noTxt("98 g");
   });
 });
-
 describe("nutrition readings", () => {
-  it("rounds the calorie shares to a full circle and leaves empty readings blank", () => {
-    expect(macroShares({ kcal: 1440, protein: 98, carbs: 172, fat: 40 })).toEqual([27, 48, 25]);
-    expect(macroShares({ kcal: 0, protein: 0, carbs: 0, fat: 0 })).toEqual([]);
-    expect(macroShares({ kcal: 108, protein: 9, carbs: 9, fat: 4 })).toEqual([34, 33, 33]);
-  });
-  it("does not average missing dates as zero and carries through partial nutrition", () => {
+  it("computes calorie shares and skips missing dates in loggedRange", () => {
+    expect([[1440, 98, 172, 40], [0, 0, 0, 0], [108, 9, 9, 4]]
+      .map(([kcal, protein, carbs, fat]) => macroShares({ kcal, protein, carbs, fat })))
+      .toEqual([[27, 48, 25], [], [34, 33, 33]]);
     const day = { date: "2026-12-12", consumed: { kcal: 800, protein: 33, fat: 12, carbs: 115 },
       extras: [{ nutritionPartial: true }], slots: [] } as unknown as ResolvedDay;
-    const store = { days: {} } as Store;
     const live = { accepted: null, recipeAccessEnabled: false, ruleReviewReady: true };
-    const range = loggedRange("Week", day, store, live);
-    expect(range).toMatchObject({ count: 1, partial: true, macros: { protein: 33, kcal: 800 } });
-    expect(loggedRange("Month", { ...day, extras: [] }, store, live).count).toBe(0);
+    expect(loggedRange("Week", day, { days: {} } as Store, live))
+      .toMatchObject({ count: 1, partial: true, macros: { protein: 33, kcal: 800 } });
+    expect(loggedRange("Month", { ...day, extras: [] }, { days: {} } as Store, live).count).toBe(0);
   });
 });

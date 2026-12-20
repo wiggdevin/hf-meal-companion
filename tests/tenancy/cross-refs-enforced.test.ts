@@ -1,287 +1,132 @@
-/**
- * Phase 9 spec 3.2: a row one account owns must not reference a row another account owns.
- * PR #247 (tests/tenancy/cross-refs.json) found 21 open cases: an insert and an update through
- * each of ten references, plus a coach message filed under another account's user_id. Migration
- * 20261103090100 closes them at the database, so every writer is covered: the signed-in client
- * (PostgREST), the SECURITY DEFINER sync RPC and the service role. PR #250 review r1 added the four
- * server-written references (health ingest and target proposals), which the service role writes.
- *
- * For each reference this suite proves that A's cross-account write is refused and the row does
- * not change, and that A's same-owner write (and a shared catalog food, or null where the column
- * allows it) still lands. It also proves normal sync of the same entities still applies, and that
- * plan_days has no client DELETE (spec 3 declares select, insert and update only).
- */
 // Refuses any non-local database before anything else runs (PR #247 review r9).
 import "./local-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  HAS_BRANCH, ensureUser, resetUser, userClient, type TestUser,
-} from "../helpers/supabase";
+import { HAS_BRANCH, ensureUser, resetUser, userClient, type TestUser } from "../helpers/supabase";
 import { seedCatalogFood } from "../log/fixtures";
 import { admin, hex, must, nextDate, one, seedOwned, type Owned } from "./xref-fixtures";
 
 type Row = Record<string, unknown>;
-
-/** One reference: the table, the column, how to build a row owned by `o`, and its key. */
 type Ref = {
-  name: string; table: string; column: string;
-  target: (o: Owned) => string;
+  name: string; table: string; column: string; target: (o: Owned) => string;
   row: (u: TestUser, o: Owned, ref: string | null, n: number) => Row;
-  key: (row: Row) => Row;
-  /** Extra same-owner values that must stay accepted (a catalog food ref, or null). */
-  shared?: (catalogRef: string) => (string | null)[];
-  /** False for server-written tables (select-only for the client): the service role writes. */
-  clientWrites?: false;
+  key: (r: Row) => Row; shared?: (c: string) => (string | null)[]; clientWrites?: false;
 };
-
-const REFS: Ref[] = [
-  { name: "log_items.food_ref_id", table: "log_items", column: "food_ref_id",
-    target: (o) => o.foodRef,
-    row: (_u, o, ref, n) => ({ id: crypto.randomUUID(), entry_id: o.entry, seq: n, qty: 1,
-      unit: "g", food_ref_id: ref, grams: 10, snapshot: {} }),
-    key: (r) => ({ id: r.id }), shared: (c) => [c] },
-  { name: "favorites_meal_items.food_ref_id", table: "favorites_meal_items", column: "food_ref_id",
-    target: (o) => o.foodRef,
-    row: (_u, o, ref, n) => ({ meal_id: o.meal, seq: n, food_ref_id: ref, grams: 10 }),
-    key: (r) => ({ meal_id: r.meal_id, seq: r.seq }), shared: (c) => [c] },
-  { name: "recipe_items.food_ref_id", table: "recipe_items", column: "food_ref_id",
-    target: (o) => o.foodRef,
-    row: (_u, o, ref, n) => ({ recipe_revision_id: o.revision, seq: n, qty: 1, unit: "g",
-      food_ref_id: ref, grams: 10 }),
-    key: (r) => ({ recipe_revision_id: r.recipe_revision_id, seq: r.seq }), shared: (c) => [c] },
-  { name: "user_food_prefs.food_ref_id", table: "user_food_prefs", column: "food_ref_id",
-    target: (o) => o.foodRef,
-    row: (u, _o, ref) => ({ user_id: u.id, food_ref_id: ref, status: "eats" }),
-    key: (r) => ({ user_id: r.user_id, food_ref_id: r.food_ref_id }), shared: (c) => [c] },
-  { name: "favorites_foods.food_ref_id", table: "favorites_foods", column: "food_ref_id",
-    target: (o) => o.foodRef,
-    row: (u, _o, ref) => ({ user_id: u.id, food_ref_id: ref }),
-    key: (r) => ({ user_id: r.user_id, food_ref_id: r.food_ref_id }), shared: (c) => [c] },
-  { name: "favorites_recipes.recipe_id", table: "favorites_recipes", column: "recipe_id",
-    target: (o) => o.recipe,
-    row: (u, _o, ref) => ({ user_id: u.id, recipe_id: ref }),
-    key: (r) => ({ user_id: r.user_id, recipe_id: r.recipe_id }) },
-  { name: "duplicate_group_members.entry_id", table: "duplicate_group_members", column: "entry_id",
-    target: (o) => o.entry,
-    row: (_u, o, ref) => ({ group_id: o.group, entry_id: ref }),
-    key: (r) => ({ group_id: r.group_id, entry_id: r.entry_id }) },
-  { name: "duplicate_groups.merged_into_entry_id", table: "duplicate_groups",
-    column: "merged_into_entry_id", target: (o) => o.entry,
-    row: (u, _o, ref) => ({ id: crypto.randomUUID(), user_id: u.id, local_date: "2026-11-03",
-      slot: "meal1", fingerprint: `\\x${Buffer.from(crypto.randomUUID()).toString("hex")}`,
-      merged_into_entry_id: ref }),
-    key: (r) => ({ id: r.id }), shared: () => [null] },
-  { name: "media_objects.entry_id", table: "media_objects", column: "entry_id",
-    target: (o) => o.entry,
-    row: (u, _o, ref) => ({ path: `media/${u.id}/${crypto.randomUUID()}.jpg`, user_id: u.id,
-      kind: "image", bytes: 1, entry_id: ref }),
-    key: (r) => ({ path: r.path }), shared: () => [null] },
-  // Server-written tables: the client may only select them, so the service role is the writer.
-  // An assistant coach row (the only kind with an ai_call_id) is server-written since W018.
-  { name: "coach_messages.ai_call_id", table: "coach_messages", column: "ai_call_id",
-    target: (o) => o.aiCall, clientWrites: false,
-    row: (u, o, ref, n) => ({ thread_id: o.thread, user_id: u.id, role: "assistant", seq: n,
-      ai_call_id: ref }),
-    key: (r) => ({ thread_id: r.thread_id, seq: r.seq }), shared: () => [null] },
-  { name: "ingest_events.source_id", table: "ingest_events", column: "source_id",
-    target: (o) => o.source, clientWrites: false,
-    row: (u, _o, ref) => ({ id: crypto.randomUUID(), user_id: u.id, status: "applied",
-      source_id: ref, payload_hash: hex() }),
-    key: (r) => ({ id: r.id }) },
-  { name: "health_samples.source_id", table: "health_samples", column: "source_id",
-    target: (o) => o.source, clientWrites: false,
-    row: (u, _o, ref, n) => sample(u, ref, null, n),
-    key: (r) => ({ id: r.id }) },
-  { name: "health_samples.ingest_event_id", table: "health_samples", column: "ingest_event_id",
-    target: (o) => o.event, clientWrites: false,
-    row: (u, o, ref, n) => sample(u, o.source, ref, n),
-    key: (r) => ({ id: r.id }), shared: () => [null] },
-  { name: "target_proposals.based_on_estimate_id", table: "target_proposals",
-    column: "based_on_estimate_id", target: (o) => o.estimate, clientWrites: false,
-    row: (u, _o, ref) => ({ id: crypto.randomUUID(), user_id: u.id, proposed: {},
-      status: "rejected", week_start: nextDate(), based_on_estimate_id: ref }),
-    key: (r) => ({ id: r.id }), shared: () => [null] },
-];
-
-function sample(u: TestUser, source: string | null, event: string | null, n: number): Row {
-  const start = new Date(Date.UTC(2026, 10, 3, 0, n)).toISOString();
+const uid = () => crypto.randomUUID();
+const def = (name: string, target: Ref["target"], key: Ref["key"], row: Ref["row"], opts: Pick<Ref, "shared" | "clientWrites"> = {}) =>
+  ({ name, table: name.split(".")[0], column: name.split(".")[1], target, key, row, ...opts });
+const sample = (u: TestUser, source_id: string | null, ingest_event_id: string | null, n: number): Row => {
+  const t = new Date(Date.UTC(2026, 10, 3, 0, n)).toISOString();
   return { id: crypto.randomUUID(), user_id: u.id, type: "step_count", value: n, unit: "count",
-    source_id: source, ingest_event_id: event, start_time: start, end_time: start, tz: "UTC" };
-}
-
+    source_id, ingest_event_id, start_time: t, end_time: t, tz: "UTC" };
+};
+const [idK, ucK] = [(r: Row) => ({ id: r.id }), (c: string) => (r: Row) => ({ user_id: r.user_id, [c]: r[c] })];
+const [srv, srvN] = [{ clientWrites: false as const }, { clientWrites: false as const, shared: () => [null] }];
+const defFood = (name: string, key: Ref["key"], row: Ref["row"]) => def(name, (o) => o.foodRef, key, row, { shared: (c) => [c] });
+const defEntry = (name: string, key: Ref["key"], row: Ref["row"], shared?: Ref["shared"]) =>
+  def(name, (o) => o.entry, key, row, shared ? { shared } : {});
+const REFS: Ref[] = [
+  defFood("log_items.food_ref_id", idK, (_u, o, ref, n) =>
+    ({ id: uid(), entry_id: o.entry, seq: n, qty: 1, unit: "g", food_ref_id: ref, grams: 10, snapshot: {} })),
+  defFood("favorites_meal_items.food_ref_id", (r) => ({ meal_id: r.meal_id, seq: r.seq }),
+    (_u, o, ref, n) => ({ meal_id: o.meal, seq: n, food_ref_id: ref, grams: 10 })),
+  defFood("recipe_items.food_ref_id", (r) => ({ recipe_revision_id: r.recipe_revision_id, seq: r.seq }),
+    (_u, o, ref, n) => ({ recipe_revision_id: o.revision, seq: n, qty: 1, unit: "g", food_ref_id: ref, grams: 10 })),
+  defFood("user_food_prefs.food_ref_id", ucK("food_ref_id"), (u, _o, ref) => ({ user_id: u.id, food_ref_id: ref, status: "eats" })),
+  defFood("favorites_foods.food_ref_id", ucK("food_ref_id"), (u, _o, ref) => ({ user_id: u.id, food_ref_id: ref })),
+  def("favorites_recipes.recipe_id", (o) => o.recipe, ucK("recipe_id"), (u, _o, ref) => ({ user_id: u.id, recipe_id: ref })),
+  defEntry("duplicate_group_members.entry_id", (r) => ({ group_id: r.group_id, entry_id: r.entry_id }),
+    (_u, o, ref) => ({ group_id: o.group, entry_id: ref })),
+  defEntry("duplicate_groups.merged_into_entry_id", idK, (u, _o, ref) =>
+    ({ id: uid(), user_id: u.id, local_date: "2026-11-03", slot: "meal1", fingerprint: hex(), merged_into_entry_id: ref }), () => [null]),
+  defEntry("media_objects.entry_id", (r) => ({ path: r.path }), (u, _o, ref) =>
+    ({ path: `media/${u.id}/${uid()}.jpg`, user_id: u.id, kind: "image", bytes: 1, entry_id: ref }), () => [null]),
+  def("coach_messages.ai_call_id", (o) => o.aiCall, (r) => ({ thread_id: r.thread_id, seq: r.seq }),
+    (u, o, ref, n) => ({ thread_id: o.thread, user_id: u.id, role: "assistant", seq: n, ai_call_id: ref }), srvN),
+  def("ingest_events.source_id", (o) => o.source, idK,
+    (u, _o, ref) => ({ id: uid(), user_id: u.id, status: "applied", source_id: ref, payload_hash: hex() }), srv),
+  def("health_samples.source_id", (o) => o.source, idK, (u, _o, ref, n) => sample(u, ref, null, n), srv),
+  def("health_samples.ingest_event_id", (o) => o.event, idK, (u, o, ref, n) => sample(u, o.source, ref, n), srvN),
+  def("target_proposals.based_on_estimate_id", (o) => o.estimate, idK, (u, _o, ref) =>
+    ({ id: uid(), user_id: u.id, proposed: {}, status: "rejected", week_start: nextDate(), based_on_estimate_id: ref }), srvN), ];
 describe.skipIf(!HAS_BRANCH)("the database refuses rows that reference another account's rows", () => {
-  let a: TestUser;
-  let b: TestUser;
-  let asA: SupabaseClient;
-  let ownA: Owned;
-  let ownB: Owned;
-  let catalogRef: string;
-  let seq = 100;
+  let [a, b, asA] = [{} as TestUser, {} as TestUser, {} as SupabaseClient];
+  let [ownA, ownB, catalogRef, seq] = [{} as Owned, {} as Owned, "", 100];
   const next = () => (seq += 1);
-
+  const stored = async (r: Ref, row: Row) =>
+    (await must(admin().from(r.table).select("*").match(r.key(row)).maybeSingle(), `read ${r.table}`)) as Row | null;
+  const clear = async (r: Ref) => {
+    let q = admin().from(r.table).delete().in(r.column, [r.target(ownA), r.target(ownB), catalogRef]);
+    if (r.table === "ingest_events") q = q.not("id", "in", `(${ownA.event},${ownB.event})`);
+    await must(q, `clear ${r.table}`);
+  };
   beforeAll(async () => {
     [a, b] = await Promise.all([ensureUser("a"), ensureUser("b")]);
     await Promise.all([resetUser(a.id), resetUser(b.id)]);
-    asA = await userClient(a);
-    [ownA, ownB] = await Promise.all([seedOwned(a, "a"), seedOwned(b, "b")]);
-    catalogRef = (await seedCatalogFood(admin(), a.id, { sourceId: "p9-xref-rice",
-      description: "Rice, xref", per100g: { energy_kcal: 130 } })).foodRefId;
+    [asA, ownA, ownB] = await Promise.all([userClient(a), seedOwned(a, "a"), seedOwned(b, "b")]);
+    catalogRef = (await seedCatalogFood(admin(), a.id,
+      { sourceId: "p9-xref-rice", description: "Rice, xref", per100g: { energy_kcal: 130 } })).foodRefId;
   });
-
   afterAll(async () => {
     await Promise.all([resetUser(a.id), resetUser(b.id)]);
     await admin().from("media_objects").delete().in("user_id", [a.id, b.id]);
   });
-
-  async function stored(r: Ref, row: Row): Promise<Row | null> {
-    const found = await must(admin().from(r.table).select("*").match(r.key(row)).maybeSingle(),
-      `read ${r.table}`);
-    return found as Row | null;
-  }
-
-  /** Drop rows left by an earlier case, since several tables are keyed on the reference itself. */
-  async function clear(r: Ref): Promise<void> {
-    let query = admin().from(r.table).delete()
-      .in(r.column, [r.target(ownA), r.target(ownB), catalogRef]);
-    // The seeded events share the seeded sources; keep them, the sample cases reference them.
-    if (r.table === "ingest_events") query = query.not("id", "in", `(${ownA.event},${ownB.event})`);
-    await must(query, `clear ${r.table}`);
-  }
-
-  for (const r of REFS) {
-    const writer = () => (r.clientWrites === false ? admin() : asA);
-
-    it(`${r.name}: A's insert that references B's row is refused`, async () => {
+  it.each(REFS)("$name: refuses cross-account writes, accepts same-owner and shared", async (r) => {
+    const writer = r.clientWrites === false ? admin() : asA;
+    for (const c of [writer, admin()]) {
       await clear(r);
-      const row = r.row(a, ownA, r.target(ownB), next());
-      const { error } = await writer().from(r.table).insert(row);
-      expect(error).not.toBeNull();
-      expect(await stored(r, row)).toBeNull();
-    });
-
-    it(`${r.name}: A cannot repoint her row at B's row`, async () => {
-      await clear(r);
-      const row = r.row(a, ownA, r.target(ownA), next());
-      await must(writer().from(r.table).insert(row), `seed ${r.table}`);
-      const { error } = await writer().from(r.table).update({ [r.column]: r.target(ownB) })
-        .match(r.key(row));
-      expect(error).not.toBeNull();
-      expect((await stored(r, row))?.[r.column]).toBe(r.target(ownA));
-    });
-
-    it(`${r.name}: the service role cannot write the cross-account reference either`, async () => {
-      await clear(r);
-      const row = r.row(a, ownA, r.target(ownB), next());
-      const { error } = await admin().from(r.table).insert(row);
-      expect(error).not.toBeNull();
-      expect(await stored(r, row)).toBeNull();
-    });
-
-    it(`${r.name}: A's same-owner and shared references still land`, async () => {
-      await clear(r);
-      for (const ref of [r.target(ownA), ...(r.shared?.(catalogRef) ?? [])]) {
-        const row = r.row(a, ownA, ref, next());
-        await must(writer().from(r.table).insert(row), `insert ${r.table} → ${String(ref)}`);
-        expect((await stored(r, row))?.[r.column]).toBe(ref);
-      }
-    });
-  }
-
-  describe("coach_messages.user_id must be the thread owner", () => {
-    it("A cannot file a message in her thread under B's user_id", async () => {
-      const row = { thread_id: ownA.thread, user_id: b.id, role: "user", seq: next(), content: "x" };
-      const { error } = await asA.from("coach_messages").insert(row);
-      expect(error).not.toBeNull();
-      expect(await must(admin().from("coach_messages").select("id")
-        .match({ thread_id: ownA.thread, seq: row.seq }), "read")).toEqual([]);
-    });
-
-    it("A cannot move her message to B's user_id", async () => {
-      const row = { thread_id: ownA.thread, user_id: a.id, role: "user", seq: next(), content: "x" };
-      await must(asA.from("coach_messages").insert(row), "seed message");
-      const { error } = await asA.from("coach_messages").update({ user_id: b.id })
-        .match({ thread_id: ownA.thread, seq: row.seq });
-      expect(error).not.toBeNull();
-      const kept = await one(admin().from("coach_messages").select("user_id")
-        .match({ thread_id: ownA.thread, seq: row.seq }).single(), "read");
-      expect(kept.user_id).toBe(a.id);
-    });
-
-    it("the service role cannot file a message whose user_id is not the thread owner", async () => {
-      const { error } = await admin().from("coach_messages").insert(
-        { thread_id: ownA.thread, user_id: b.id, role: "assistant", seq: next(), content: "x" });
-      expect(error).not.toBeNull();
-    });
-  });
-
-  describe("sync of the same entities", () => {
-    async function op(entity: string, entityId: string, payload: Row) {
-      return asA.rpc("apply_sync_op", { p_user_id: a.id, p_op: { op_id: crypto.randomUUID(),
-        entity, entity_id: entityId, kind: "create", base_rev: null, payload,
-        client_ts: new Date().toISOString() } });
+      const bad = r.row(a, ownA, r.target(ownB), next());
+      expect((await c.from(r.table).insert(bad)).error).not.toBeNull();
+      expect(await stored(r, bad)).toBeNull();
     }
-    beforeAll(async () => {
-      for (const r of REFS) await clear(r);
-    });
-    const item = (ref: string) => ({ seq: 1, qty: 1, unit: "g", food_ref_id: ref, grams: 50 });
-
-    it("applies ops whose references are A's own rows or shared catalog foods", async () => {
-      const ops: [string, string, Row][] = [
-        ["user_food_prefs", ownA.foodRef, { status: "eats" }],
-        ["favorites_foods", catalogRef, {}],
-        ["favorites_recipes", ownA.recipe, {}],
-        ["log_entries", crypto.randomUUID(), { eaten_at: "2026-11-03T12:00:00Z", tz: "UTC",
-          local_date: "2026-11-03", slot: "meal2", method: "search",
-          items: [item(ownA.foodRef), { ...item(catalogRef), seq: 2 }] }],
-        ["recipes", crypto.randomUUID(), { name: "xref tray", servings: 2,
-          items: [item(ownA.foodRef), { ...item(catalogRef), seq: 2 }] }],
-        ["favorites_meals", crypto.randomUUID(), { name: "xref meal",
-          items: [{ seq: 1, food_ref_id: ownA.foodRef, grams: 20 }] }],
-        ["duplicate_groups", crypto.randomUUID(), { local_date: "2026-11-03", slot: "meal1",
-          fingerprint: Buffer.from(crypto.randomUUID()).toString("hex"), state: "merged",
-          merged_into_entry_id: ownA.entry }],
-      ];
-      for (const [entity, key, payload] of ops) {
-        const { data, error } = await op(entity, key, payload);
-        expect([entity, error]).toEqual([entity, null]);
-        expect([entity, (data as { status: string }).status]).toEqual([entity, "applied"]);
-      }
-    });
-
-    it("refuses ops that reference B's rows", async () => {
-      const ops: [string, string, Row][] = [
-        ["user_food_prefs", ownB.foodRef, { status: "eats" }],
-        ["favorites_foods", ownB.foodRef, {}],
-        ["favorites_recipes", ownB.recipe, {}],
-        ["log_entries", crypto.randomUUID(), { eaten_at: "2026-11-03T12:00:00Z", tz: "UTC",
-          local_date: "2026-11-03", slot: "meal3", method: "search", items: [item(ownB.foodRef)] }],
-        ["recipes", crypto.randomUUID(), { name: "xref steal", servings: 1,
-          items: [item(ownB.foodRef)] }],
-        ["favorites_meals", crypto.randomUUID(), { name: "xref steal",
-          items: [{ seq: 1, food_ref_id: ownB.foodRef, grams: 20 }] }],
-        ["duplicate_groups", crypto.randomUUID(), { local_date: "2026-11-03", slot: "meal1",
-          fingerprint: Buffer.from(crypto.randomUUID()).toString("hex"), state: "merged",
-          merged_into_entry_id: ownB.entry }],
-      ];
-      for (const [entity, key, payload] of ops) {
-        const { error } = await op(entity, key, payload);
-        expect([entity, error?.code]).toEqual([entity, "42501"]);
-      }
-      const leaked = await must(admin().from("log_items").select("id")
-        .eq("food_ref_id", ownB.foodRef), "read log_items");
-      expect(leaked).toEqual([]);
-    });
+    await clear(r);
+    const seedRow = r.row(a, ownA, r.target(ownA), next());
+    await must(writer.from(r.table).insert(seedRow), `seed ${r.table}`);
+    expect((await writer.from(r.table).update({ [r.column]: r.target(ownB) }).match(r.key(seedRow))).error).not.toBeNull();
+    expect((await stored(r, seedRow))?.[r.column]).toBe(r.target(ownA));
+    await clear(r);
+    for (const ref of [r.target(ownA), ...(r.shared?.(catalogRef) ?? [])]) {
+      const ok = r.row(a, ownA, ref, next());
+      await must(writer.from(r.table).insert(ok), `insert ${r.table} → ${String(ref)}`);
+      expect((await stored(r, ok))?.[r.column]).toBe(ref);
+    }
   });
-
-  describe("plan_days has no client delete", () => {
-    it("A cannot delete her own plan day through the table", async () => {
-      await must(asA.from("plan_days").insert({ user_id: a.id, local_date: "2026-11-03" }),
-        "seed plan day");
-      await asA.from("plan_days").delete().match({ user_id: a.id, local_date: "2026-11-03" });
-      const kept = await must(admin().from("plan_days").select("local_date")
-        .match({ user_id: a.id, local_date: "2026-11-03" }), "read plan day");
-      expect(kept).toHaveLength(1);
-    });
+  it("coach_messages.user_id must match thread owner; plan_days has no client delete", async () => {
+    const bad = { thread_id: ownA.thread, user_id: b.id, role: "user", seq: next(), content: "x" };
+    expect((await asA.from("coach_messages").insert(bad)).error).not.toBeNull();
+    expect(await must(admin().from("coach_messages").select("id").match({ thread_id: ownA.thread, seq: bad.seq }), "r")).toEqual([]);
+    const own = { thread_id: ownA.thread, user_id: a.id, role: "user", seq: next(), content: "x" };
+    await must(asA.from("coach_messages").insert(own), "seed message");
+    expect((await asA.from("coach_messages").update({ user_id: b.id }).match({ thread_id: ownA.thread, seq: own.seq })).error)
+      .not.toBeNull();
+    expect((await one(admin().from("coach_messages").select("user_id")
+      .match({ thread_id: ownA.thread, seq: own.seq }).single(), "read")).user_id).toBe(a.id);
+    expect((await admin().from("coach_messages").insert(
+      { thread_id: ownA.thread, user_id: b.id, role: "assistant", seq: next(), content: "x" })).error).not.toBeNull();
+    await must(asA.from("plan_days").insert({ user_id: a.id, local_date: "2026-11-03" }), "seed plan day");
+    await asA.from("plan_days").delete().match({ user_id: a.id, local_date: "2026-11-03" });
+    expect(await must(admin().from("plan_days").select("local_date")
+      .match({ user_id: a.id, local_date: "2026-11-03" }), "read plan day")).toHaveLength(1);
+  });
+  it("sync applies A/catalog ops and refuses ops referencing B's rows", async () => {
+    for (const r of REFS) await clear(r);
+    const op = (entity: string, entity_id: string, payload: Row) => asA.rpc("apply_sync_op", {
+      p_user_id: a.id, p_op: { op_id: crypto.randomUUID(), entity, entity_id, kind: "create", base_rev: null,
+        payload, client_ts: new Date().toISOString() } });
+    const item = (ref: string) => ({ seq: 1, qty: 1, unit: "g", food_ref_id: ref, grams: 50 });
+    const ops = (o: Owned, favRef: string, slot: string, extra?: Row[]): [string, string, Row][] => [
+      ["user_food_prefs", o.foodRef, { status: "eats" }], ["favorites_foods", favRef, {}], ["favorites_recipes", o.recipe, {}],
+      ["log_entries", crypto.randomUUID(), { eaten_at: "2026-11-03T12:00:00Z", tz: "UTC", local_date: "2026-11-03", slot,
+        method: "search", items: [item(o.foodRef), ...(extra ?? [])] }],
+      ["recipes", crypto.randomUUID(), { name: "xref", servings: extra ? 2 : 1, items: [item(o.foodRef), ...(extra ?? [])] }],
+      ["favorites_meals", crypto.randomUUID(), { name: "xref meal", items: [{ seq: 1, food_ref_id: o.foodRef, grams: 20 }] }],
+      ["duplicate_groups", crypto.randomUUID(), { local_date: "2026-11-03", slot: "meal1",
+        fingerprint: Buffer.from(crypto.randomUUID()).toString("hex"), state: "merged", merged_into_entry_id: o.entry }], ];
+    for (const [e, k, p] of ops(ownA, catalogRef, "meal2", [{ ...item(catalogRef), seq: 2 }])) {
+      const { data, error } = await op(e, k, p);
+      expect([e, error, (data as { status: string }).status]).toEqual([e, null, "applied"]);
+    }
+    for (const [e, k, p] of ops(ownB, ownB.foodRef, "meal3")) expect([e, (await op(e, k, p)).error?.code]).toEqual([e, "42501"]);
+    expect(await must(admin().from("log_items").select("id").eq("food_ref_id", ownB.foodRef), "read log_items")).toEqual([]);
   });
 });

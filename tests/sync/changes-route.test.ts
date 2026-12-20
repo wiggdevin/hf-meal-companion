@@ -1,93 +1,68 @@
+import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { pullChanges } from "@/lib/sync/client";
+import { getCursor, getRow } from "@/lib/sync/idb";
 import type { ChangeRow } from "@/lib/sync/types";
+import { EMPTY_FOODS, waterChange } from "./_fixtures";
+import { freshSync } from "./_harness";
 
-const rpc = vi.fn();
-const requireUser = vi.fn();
-const enforceRateLimit = vi.fn();
-
+const m = vi.hoisted(() => ({ rpc: vi.fn(), requireUser: vi.fn(), enforceRateLimit: vi.fn(), loadAccountFoodSnapshot: vi.fn() }));
+vi.mock("@/lib/sync/food-refs", () => ({ loadAccountFoodSnapshot: m.loadAccountFoodSnapshot }));
 vi.mock("@/lib/server/auth", async () => {
   const actual = await vi.importActual<typeof import("@/lib/server/auth")>("@/lib/server/auth");
-  return { ...actual, requireUser: (req: Request) => requireUser(req) };
+  return { ...actual, requireUser: (req: Request) => m.requireUser(req) };
 });
-vi.mock("@/lib/server/ratelimit", () => ({
-  enforceRateLimit: (...args: unknown[]) => enforceRateLimit(...args),
-}));
+vi.mock("@/lib/server/ratelimit", () => ({ enforceRateLimit: (...args: unknown[]) => m.enforceRateLimit(...args) }));
 
 const { GET } = await import("@/app/api/sync/changes/route");
 const { HttpError } = await import("@/lib/server/auth");
-
-const change = (seq: number): ChangeRow => ({
-  seq, entity: "water_log", entity_key: "2026-09-11", rev: seq, op: "update",
-  at: "2026-09-11T10:00:00.000Z", current: { local_date: "2026-09-11", cups: seq },
-});
-
-const get = (query: string) => GET(new Request(`https://x.test/api/sync/changes${query}`));
+const get = (q: string) => GET(new Request(`https://x.test/api/sync/changes${q}`));
 
 beforeEach(() => {
-  rpc.mockReset().mockResolvedValue({ data: [], error: null });
-  enforceRateLimit.mockReset().mockResolvedValue(undefined);
-  requireUser.mockReset().mockResolvedValue({ userId: "u1", client: { rpc } });
+  m.rpc.mockReset().mockResolvedValue({ data: [], error: null });
+  m.enforceRateLimit.mockReset().mockResolvedValue(undefined);
+  m.requireUser.mockReset().mockResolvedValue({ userId: "u1", client: { rpc: m.rpc } });
+  m.loadAccountFoodSnapshot.mockReset().mockResolvedValue(EMPTY_FOODS);
 });
 
-describe("GET /api/sync/changes", () => {
-  it("returns 401 with no session", async () => {
-    requireUser.mockRejectedValue(new HttpError(401, "unauthorized"));
+describe("GET /api/sync/changes & byte-capped pull (W045)", () => {
+  it("401s without session, rate-limits 60/min/user, validates params, defaults/clamps limits", async () => {
+    m.requireUser.mockRejectedValueOnce(new HttpError(401, "unauthorized"));
     expect((await get("?since=0")).status).toBe(401);
+    await get("?since=0"); expect(m.enforceRateLimit).toHaveBeenCalledWith("sync:changes:u1", 60, 60, "fail_open");
+    for (const q of ["?since=yesterday", "?since=-1", "?since=0&limit=lots"]) {
+      const r = await get(q); expect(r.status).toBe(400);
+      if (q === "?since=yesterday") await expect(r.json()).resolves.toMatchObject({ error: "bad_request" });
+    }
+    await get(""); expect(m.rpc).toHaveBeenCalledWith("sync_changes", { p_user_id: "u1", p_since: 0, p_limit: 500 });
+    await get("?since=7&limit=9000"); expect(m.rpc).toHaveBeenLastCalledWith("sync_changes", { p_user_id: "u1", p_since: 7, p_limit: 500 });
   });
-
-  it("rate-limits 60 a minute per user", async () => {
-    await get("?since=0");
-    expect(enforceRateLimit).toHaveBeenCalledWith("sync:changes:u1", 60, 60, "fail_open");
+  it.each<[string, string, ChangeRow[], number[], number, boolean]>([
+    ["full page", "?since=7&limit=2", [waterChange(8), waterChange(9)], [8, 9], 9, true],
+    ["past byte cap (W045)", "?since=7&limit=50", [8, 9, 10, 11].map((s) =>
+      waterChange(s, "2026-09-11", s, { current: { note: "x".repeat(700_000) } })), [8, 9], 9, true],
+    ["first row past cap still advances", "?since=7&limit=50",
+      [waterChange(8, "2026-09-11", 8, { current: { note: "é".repeat(1_200_000) } }), waterChange(9)], [8], 8, true],
+    ["short page under cap", "?since=7&limit=50", [waterChange(8), waterChange(9)], [8, 9], 9, false],
+    ["empty page keeps cursor", "?since=7", [], [], 7, false],
+  ])("%s", async (_l, q, rows, seqs, next_cursor, has_more) => {
+    m.rpc.mockResolvedValue({ data: rows, error: null });
+    const body = await (await get(q)).json();
+    expect([body.changes.map((c: ChangeRow) => c.seq), body]).toMatchObject([seqs, { next_cursor, has_more }]);
   });
-
-  it("rejects a non-numeric since, a negative since and a non-numeric limit", async () => {
-    const res = await get("?since=yesterday");
-    expect(res.status).toBe(400);
-    await expect(res.json()).resolves.toMatchObject({ error: "bad_request" });
-    expect((await get("?since=-1")).status).toBe(400);
-    expect((await get("?since=0&limit=lots")).status).toBe(400);
-  });
-
-  it("defaults since to 0 and limit to 500, and clamps limit to 500", async () => {
-    await get("");
-    expect(rpc).toHaveBeenCalledWith("sync_changes", { p_user_id: "u1", p_since: 0, p_limit: 500 });
-    await get("?since=7&limit=9000");
-    expect(rpc).toHaveBeenLastCalledWith("sync_changes", { p_user_id: "u1", p_since: 7, p_limit: 500 });
-  });
-
-  it("reports next_cursor as the last seq and has_more when the page is full", async () => {
-    rpc.mockResolvedValue({ data: [change(8), change(9)], error: null });
-    const body = await (await get("?since=7&limit=2")).json();
-    expect(body).toMatchObject({ next_cursor: 9, has_more: true });
-    expect(body.changes).toHaveLength(2);
-  });
-
-  it("cuts a page past the byte cap at its last whole row, with has_more (W045)", async () => {
-    const big = (seq: number): ChangeRow => ({ ...change(seq), current: { note: "x".repeat(700_000) } });
-    rpc.mockResolvedValue({ data: [big(8), big(9), big(10), big(11)], error: null });
-    const body = await (await get("?since=7&limit=50")).json();
-    expect(body.changes.map((c: ChangeRow) => c.seq)).toEqual([8, 9]);
-    expect(body).toMatchObject({ next_cursor: 9, has_more: true });
-  });
-
-  it("always sends the first row, even one past the cap, so the cursor moves", async () => {
-    const huge: ChangeRow = { ...change(8), current: { note: "é".repeat(1_200_000) } };
-    rpc.mockResolvedValue({ data: [huge, change(9)], error: null });
-    const body = await (await get("?since=7&limit=50")).json();
-    expect(body.changes.map((c: ChangeRow) => c.seq)).toEqual([8]);
-    expect(body).toMatchObject({ next_cursor: 8, has_more: true });
-  });
-
-  it("leaves a short page under the cap whole, with has_more false", async () => {
-    rpc.mockResolvedValue({ data: [change(8), change(9)], error: null });
-    const body = await (await get("?since=7&limit=50")).json();
-    expect(body).toMatchObject({ next_cursor: 9, has_more: false });
-    expect(body.changes).toHaveLength(2);
-  });
-
-  it("keeps the caller's cursor when the page is empty", async () => {
-    await expect((await get("?since=7")).json()).resolves.toMatchObject({
-      changes: [], next_cursor: 7, has_more: false,
-    });
+  it("reads a byte-capped change feed to the end across cut pages, each row once", async () => {
+    const h = await freshSync({ store: true });
+    const feed = Array.from({ length: 6 }, (_, i) => waterChange(i + 1, `2026-10-0${i + 1}`, i + 1,
+      { op: "create", current: { local_date: `2026-10-0${i + 1}`, cups: i + 1, rev: 1, pad: "x".repeat(700_000) } }));
+    m.rpc.mockImplementation(async (_n: string, a: { p_since: number; p_limit: number }) =>
+      ({ data: feed.filter((c) => c.seq > a.p_since).slice(0, a.p_limit), error: null }));
+    const sinces: number[] = [];
+    const fetchFn = (async (url: string, init?: RequestInit) => {
+      sinces.push(Number(new URL(url, "https://x.test").searchParams.get("since")));
+      return GET(new Request(new URL(url, "https://x.test"), init));
+    }) as unknown as typeof fetch;
+    expect(await pullChanges(h, undefined, { fetchFn })).toMatchObject({ applied: 6, cursor: 6, hasMore: false, pages: 3 });
+    expect([sinces, await getCursor(h), m.rpc.mock.calls.map(([, a]) => a.p_since)]).toEqual([[0, 2, 4], 6, [0, 2, 4]]);
+    for (const row of feed) expect(await getRow(h, "water_log", row.entity_key)).toMatchObject({ cups: row.seq });
   });
 });

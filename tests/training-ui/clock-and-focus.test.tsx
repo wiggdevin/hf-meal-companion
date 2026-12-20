@@ -1,101 +1,173 @@
 // @vitest-environment jsdom
-/** JADOS 05a: a clock that is set back, the hour that comes twice, and where the keyboard is. Synthetic data only. */
+/** JADOS 05a: clock/DST changes, focus, saved week, watch-import linking, manual runs and session review. Synthetic data only. */
 import { screen, waitFor } from "@testing-library/react";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { USER_ID } from "@/tests/fixtures/jados-health";
-import { at, op, T0 } from "@/tests/fixtures/jados-health/training";
-import { clock, db, elsewhere, held } from "@/tests/fixtures/jados-health/training-devices";
+import { describe, expect, it } from "vitest";
+import { writeAccountItem } from "@/lib/device/account-storage";
+import { summarizeWorkouts } from "@/lib/health/workouts";
+import { listWorkouts } from "@/lib/server/workouts";
+import { SCHEDULE_KEY } from "@/lib/training/schedule";
 import {
-  button, elapsed, lift, openTrain, restLeft, sees, setUpScreen, tap, type, wait,
-} from "@/tests/fixtures/jados-health/training-screen";
+  addSet, at, button, clock, DAY, db, discardHere, DIST, editSet, EFFORT, elapsed, finishedLift, finishLift, h, held, inputVal,
+  lift, liquid, live, net, noBtn, noText, onOther, openTrain, OTHER_USER, recorded, reopen, restLeft, runForm, SAVED, sees,
+  setUp, signal, tap, type, until, USER_ID, wait, waitWorkouts,
+} from "./_harness";
 
-const zone = process.env.TZ;
-beforeAll(() => { process.env.TZ = "America/New_York"; });
-afterAll(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
-setUpScreen();
+setUp({ ny: true });
 
-describe("the clock of the phone is set back", () => {
-  it("the rest is never longer than it was set to, and the active time never runs backwards", async () => {
-    await lift();
-    await wait(10);
-    await tap("Complete set 1");
+describe("clock set back, DST and focus", () => {
+  it("rest is never longer than set, and active time never runs backwards", async () => {
+    await lift(); await wait(10); await tap("Complete set 1");
     expect([elapsed(), await restLeft()]).toEqual(["10:00", "1:30"]);
-    await wait(5);
-    expect([elapsed(), await restLeft()]).toEqual(["10:00", "1:30"]);
-    await wait(7);
-    expect(elapsed()).toBe("10:00");
-    await wait(12);
-    expect(elapsed()).toBe("12:00");
+    await wait(5); expect([elapsed(), await restLeft()]).toEqual(["10:00", "1:30"]);
+    await wait(7); expect(elapsed()).toBe("10:00"); await wait(12); expect(elapsed()).toBe("12:00");
   });
-
-  it("30 seconds more are added to what is shown", async () => {
-    await lift();
-    await wait(10);
-    await tap("Complete set 1");
-    await restLeft();
-    await wait(5);
-    await tap("+30 s, add 30 seconds of rest");
+  it("adds 30 seconds of rest to what is shown", async () => {
+    await lift(); await wait(10); await tap("Complete set 1"); await restLeft();
+    await wait(5); await tap("+30 s, add 30 seconds of rest");
     await waitFor(async () => expect(await restLeft()).toBe("2:00"));
-    expect((await held())[0].session.rest).toMatchObject({ seconds: 120 });
+    expect((await live()).rest).toMatchObject({ seconds: 120 });
   });
-
   it("a later start given on another device still shows as less time", async () => {
-    await lift();
-    await sees("Saved to your account.");
-    await wait(10);
-    expect(elapsed()).toBe("10:00");
-    const { id } = (await held())[0].session;
-    await elsewhere(id, op({ type: "details", baseRev: 1, patch: { startedAt: at(4).toISOString() } }, at(10)));
-    await wait(10);
-    await waitFor(() => expect(elapsed()).toBe("6:00"));
+    await lift(); await sees(SAVED); await wait(10); expect(elapsed()).toBe("10:00");
+    await onOther((await live()).id, { type: "details", baseRev: 1, patch: { startedAt: at(4).toISOString() } }, 10);
+    await wait(10); await waitFor(() => expect(elapsed()).toBe("6:00"));
   });
-});
-
-describe("a run logged in the hour that comes twice", () => {
-  const until = (iso: string) => (Date.parse(iso) - T0) / 60_000;
-  const SECOND_HALF_PAST_ONE = "2027-11-07T06:30:20Z";
-  async function log(ended?: string) {
-    clock(until(SECOND_HALF_PAST_ONE));
-    await openTrain();
-    await tap("Log run");
-    await button("Save run");
-    expect((screen.getByLabelText("Ended at") as HTMLInputElement).value).toBe("01:30");
-    type("Minutes", "10");
-    if (ended) type("Ended at", ended);
-    await tap("Save run");
-    await waitFor(() => expect(db.workouts(USER_ID)).toHaveLength(1));
-    return db.workouts(USER_ID)[0].end_time;
-  }
-
-  it("the end it offers is the moment the form was opened", async () => {
-    expect(await log()).toBe("2027-11-07T06:30:00.000Z");
+  it("spring: an hour that does not exist is not training time", async () => {
+    clock(until("2027-03-14T06:30:00Z")); await lift();
+    await wait(until("2027-03-14T07:30:00Z")); expect(elapsed()).toBe("1:00:00");
+    await tap("Complete set 1"); expect(await restLeft()).toBe("1:30");
+    await reopen(); expect([elapsed(), await restLeft()]).toEqual(["1:00:00", "1:30"]);
+    await finishLift(until("2027-03-14T07:30:00Z"));
+    expect([recorded("Time"), recorded("Active time")]).toEqual(["1:30 AM to 3:30 AM", "1 h"]);
   });
-  it("a typed time is the last one that has been", async () => {
-    expect(await log("01:15")).toBe("2027-11-07T06:15:00.000Z");
+  it("autumn: the hour that comes twice counts twice, and a rest across it keeps its length", async () => {
+    clock(until("2027-11-07T05:59:30Z")); await lift(); await tap("Complete set 1"); await restLeft();
+    await wait(until("2027-11-07T06:00:30Z")); expect([elapsed(), await restLeft()]).toEqual(["1:00", "0:30"]);
   });
-  it("and the first one when the second has not come yet", async () => {
-    expect(await log("01:45")).toBe("2027-11-07T05:45:00.000Z");
-  });
-});
-
-describe("where the keyboard is", () => {
-  it("goes into the run form when it opens and back to its button when it closes, never on a first visit", async () => {
-    await openTrain();
-    await button("Log run");
-    expect(document.activeElement).toBe(document.body);
-    await tap("Log run");
-    const heading = await screen.findByRole("heading", { name: "Log a run" });
+  it("focus enters the run form on open, returns on close or save, never on first visit", async () => {
+    await openTrain(); await button("Log run"); expect(document.activeElement).toBe(document.body);
+    await tap("Log run"); const heading = await screen.findByRole("heading", { name: "Log a run" });
     await waitFor(() => expect(heading.contains(document.activeElement)).toBe(true));
-    await tap("Cancel");
+    await tap("Cancel"); await waitFor(() => expect(document.activeElement?.textContent).toBe("Log run"));
+    await tap("Log run"); await button("Save run"); type("Minutes", "30"); await tap("Save run");
     await waitFor(() => expect(document.activeElement?.textContent).toBe("Log run"));
   });
+});
 
-  it("comes back as well after a run was saved", async () => {
-    await openTrain();
-    await tap("Log run");
-    await button("Save run");
-    type("Minutes", "30");
-    await tap("Save run");
-    await waitFor(() => expect(document.activeElement?.textContent).toBe("Log run"));
+describe("saved training week", () => {
+  const plan = (start: string) => writeAccountItem(h, SCHEDULE_KEY, JSON.stringify({ start, count: 3, name: "Upper body" }));
+  it("starts a saved week day under its name, keeping plain Start lift unnamed", async () => {
+    plan("2027-03-01"); await openTrain(); await tap("Start Upper body"); await sees("Upper body");
+    await waitFor(() => expect(db.sessions(USER_ID)).toMatchObject([{ title: "Upper body", kind: "lift" }]));
+    await discardHere("Discard lift"); await tap("Start lift"); await button("Finish lift");
+    expect((await held()).find((e) => e.session.status === "active")?.session.details.title).toBeNull();
+  });
+  it.each([["between training days", "2027-03-02"], ["finished 4-week plan", "2027-01-25"], ["not begun", "2027-03-11"]])(
+    "%s offers no plan", async (_, start) => { plan(start); await openTrain(); await button("Start lift"); noBtn(/Upper body/); });
+});
+
+describe("manual runs (including DST jump and double hour)", () => {
+  it.each([
+    ["spring jump keeps real length", "2027-03-14T16:00:00Z", null, [], [["Minutes", "45"], ["Ended at", "03:15"]],
+      { start_time: "2027-03-14T06:30:00.000Z", end_time: "2027-03-14T07:15:00.000Z" }, null],
+    ["double hour default offer", "2027-11-07T06:30:20Z", "01:30", [], [["Minutes", "10"]],
+      { end_time: "2027-11-07T06:30:00.000Z" }, null],
+    ["double hour last occurrence", "2027-11-07T06:30:20Z", "01:30", [], [["Minutes", "10"], ["Ended at", "01:15"]],
+      { end_time: "2027-11-07T06:15:00.000Z" }, null],
+    ["double hour first occurrence", "2027-11-07T06:30:20Z", "01:30", [], [["Minutes", "10"], ["Ended at", "01:45"]],
+      { end_time: "2027-11-07T05:45:00.000Z" }, null],
+    ["earlier today with distance/length/end", null, null, ["km"],
+      [[DIST, "5,2"], ["Minutes", "28"], ["Seconds", "30"], ["Ended at", "09:15"]],
+      { modality: "endurance", distance_m: 5200, rpe: null, active_kcal: null,
+        start_time: "2027-03-10T13:46:30.000Z", end_time: "2027-03-10T14:15:00.000Z", tz: "America/New_York" },
+      ["5.2 km", "28 min 30 s", "Unknown", "Unknown"]],
+    ["miles stored accurately and unit remembered", null, null, ["mi"], [[DIST, "3.1"], ["Minutes", "30"]],
+      { distance_m: 4988.97 }, null],
+    ["only length keeps distance unknown", null, null, [], [["Minutes", "30"]], { distance_m: null }, ["Unknown"]],
+    ["yesterday evening", null, null, ["Yesterday"], [["Hours", "1"], ["Ended at", "19:00"]],
+      { start_time: "2027-03-09T23:00:00.000Z", end_time: "2027-03-10T00:00:00.000Z" }, null],
+  ] as const)("%s", async (_, atIso, defEnd, taps, fields, expected, review) => {
+    if (atIso) clock(until(atIso));
+    await runForm(); if (defEnd) expect(inputVal("Ended at")).toBe(defEnd);
+    for (const btn of taps) await tap(btn); for (const [label, val] of fields) type(label, val);
+    await tap("Save run"); await waitWorkouts(); expect(db.workouts(USER_ID)[0]).toMatchObject(expected);
+    if (review) {
+      await tap(/Run.*Mar 10/); await waitFor(() => expect(recorded("Distance")).toBe(review[0]));
+      if (review.length > 1) expect(["Active time", "Effort", "Active energy"].map(recorded)).toEqual(review.slice(1));
+    }
+    if ((taps as readonly string[]).includes("mi")) {
+      await reopen(); await tap("Log run"); expect((await button("mi")).getAttribute("aria-pressed")).toBe("true");
+    }
+  });
+  it("refuses no length, future time, and >1 day in words without storing", async () => {
+    await runForm(); await tap("Save run"); await sees("Enter how long the run took.");
+    type("Minutes", "30"); type("Ended at", "23:00"); await tap("Save run"); await sees("That end time has not come yet.");
+    type("Hours", "24"); await tap("Save run"); await sees("A run can be one day at most."); expect(await held()).toEqual([]);
+  });
+  it("keeps offline run, marks it, and sends later", async () => {
+    await openTrain(); await signal("offline"); await tap("Log run"); type("Minutes", "30");
+    await tap("Save run"); await sees("Not sent yet"); expect(db.sessions(USER_ID)).toEqual([]);
+    await signal("online"); await waitWorkouts(); await waitFor(() => noText("Not sent yet"));
+  });
+});
+
+describe("finished lift review and watch-import linking", () => {
+  const imp = (user: string, vendorId: string, modality: "hiit" | "endurance" | "recovery", kcal: number, s: number, e: number) =>
+    db.importWorkout(user, { vendorId, modality, activeKcal: kcal,
+      start: at(s).toISOString(), end: at(e).toISOString(), tz: "America/New_York" });
+  it.each([
+    ["shows recorded figures with unknown values honest", async () => {
+      expect(["Active time", "Sets done", "Effort", "Active energy"].map(recorded)).toEqual(["45 min", "1", "Unknown", "Unknown"]);
+      await sees("60 lb, 5 reps"); noText(/\b0 kcal/);
+      await waitFor(() => expect(db.workouts(USER_ID)).toMatchObject([{ modality: "strength", active_kcal: null, rpe: null }]));
+    }],
+    ["stores details correction and sends only changed fields", async () => {
+      await tap("Correct details"); type(EFFORT, "7"); type("Ended at", "13:40"); await tap("Save details");
+      await waitFor(() => expect(recorded("Effort")).toBe("7 of 10")); expect(recorded("Active time")).toBe("40 min");
+      await waitFor(() => expect(db.workouts(USER_ID)[0]).toMatchObject({ rpe: 7, end_time: "2027-03-10T18:40:00.000Z" }));
+      const lastOp = (await live()).history.at(-1)?.op as { type: string; patch: object };
+      expect(lastOp).toMatchObject({ type: "details", patch: { rpe: 7, endedAt: "2027-03-10T18:40:00.000Z" } });
+      expect(Object.keys(lastOp.patch)).toEqual(["rpe", "endedAt"]);
+    }],
+    ["refuses an end before the start in words", async () => {
+      await tap("Correct details"); type("Ended at", "12:00"); await tap("Save details");
+      await sees(/The end has to be after the start/); expect(recorded("Active time")).toBe("45 min");
+    }],
+    ["lets a set be corrected after finish", async () => {
+      await tap("Correct Set 1 of Squat"); await editSet("Weight", "65"); await sees("65 lb, 5 reps");
+      await waitFor(() => expect(db.sessions(USER_ID)[0].sets).toMatchObject([{ load: 65 }]));
+    }],
+    ["lists after restart and explains offline open failure", async () => {
+      await sees(SAVED); await reopen("tablet"); await button(/Lift.*Mar 10/);
+      await signal("offline"); await tap(/Lift.*Mar 10/); await sees(/can't be opened without a connection/);
+      await signal("online"); await tap(/Lift.*Mar 10/); await sees("60 lb, 5 reps"); await tap("Close");
+      await button("Start lift"); expect(net.requests.some((r) => /^GET \/api\/training\/sessions\/.+/.test(r))).toBe(true);
+    }],
+  ])("%s", async (_, run) => { await lift(); await addSet(); await finishLift(45, /1 set is done/); await run(); });
+  it("a lift left open for more than a day asks when it really ended", async () => {
+    await lift(); await tap("Complete set 1"); await button("Complete set 2");
+    clock(60 * 30); await reopen(); await sees(/open for more than a day/); noBtn("Finish lift");
+    type("Time it ended", "14:00"); await tap("Finish at this time"); await button("Correct details");
+    expect(recorded("Active time")).toBe("1 h");
+  });
+  it("lists same-account unlinked imports within a day; link counts once and unlink brings it back", async () => {
+    imp(USER_ID, "WK-WATCH-1", "hiit", 310, 0, 50); imp(USER_ID, "WK-TOO-FAR", "endurance", 400, -48 * 60, -47 * 60);
+    imp(OTHER_USER, "WK-OTHER", "recovery", 150, 0, 30); await finishedLift(45, true);
+    await waitFor(() => expect(db.sessions(USER_ID)[0]?.status).toBe("finished"));
+    const count = () => listWorkouts(db.client(USER_ID), USER_ID, DAY, DAY);
+    expect(summarizeWorkouts(await count()).sessions).toBe(2);
+    await tap("Link a watch workout"); await sees("Intervals · 50 min"); await sees("1:00 PM");
+    noText(/Cardio/); noText(/Mobility/); await tap("Link Intervals, 50 min, 1:00 PM");
+    await sees("Linked watch workout"); await button("Unlink"); const linked = await count();
+    expect(summarizeWorkouts(linked)).toMatchObject({ sessions: 1, minutes: 50, kcal: 310 });
+    expect(liquid(linked, DAY).exercise).toMatchObject({ sessions: 1, minutes: 50, addedKcal: 310 });
+    await reopen("tablet"); await tap(/Lift.*Mar 10/); await sees("Linked watch workout");
+    await tap("Unlink"); await button("Link a watch workout"); expect(summarizeWorkouts(await count()).sessions).toBe(2);
+    await tap("Link a watch workout"); await sees("Intervals · 50 min");
+  });
+  it("offline import-link says it needs a connection and never queues anything", async () => {
+    imp(USER_ID, "WK-OFFLINE", "hiit", 310, 0, 50); await finishedLift(45, true); await button("Link a watch workout");
+    await signal("offline"); await tap("Link a watch workout"); await sees(/needs a connection/i);
+    noBtn(/^Link (?!a watch)/); await waitFor(async () => expect((await held())[0].sync).toBe("synced"));
   });
 });

@@ -1,178 +1,124 @@
-/**
- * Owner ask 2026-10-02: the reply's own "Added apple and oat milk to your list." confirmation is
- * not advice and must not trip the hard-rule scan. Audits 2026-10-02 (Grok, DeepSeek, BLOCK): the
- * item NAMES are not exempt — a reply that also recommends the food is still judged. Only a
- * sentence that is nothing but the confirmation is set aside (lib/coach/shopping-confirmation.ts).
- * DeepSeek audit round 9 (HIGH): the item itself is still judged, so a food that definitely clashes
- * with a hard rule never goes on the list unremarked.
- */
 import { describe, expect, it } from "vitest";
 import { isReask } from "@/lib/coach/reask";
 import { checkReply, loggedFoodIdentities } from "@/lib/coach/reply-check";
-import {
-  checkReplyLive, startReplyScan, type ReplyCheckPorts, type ReplyScanInput,
-} from "@/lib/server/reply-check";
+import { foodEvidenceFor, recordFoodEvidence } from "@/lib/coach/food-evidence";
+import { withoutShoppingConfirmations, withoutShoppingMirrors } from "@/lib/coach/shopping-confirmation";
+import { EMPTY_PROFILE } from "@/lib/policy/constraints";
+import type { EvidenceByName } from "@/lib/coach/policy";
 import type { FoodHit } from "@/lib/coach/executors";
 import { TEST_PROFILE } from "@/tests/helpers/constraint-profile";
+import { evEntry, foodHit, liveCheck, noRules, refId, scanNow } from "./_w4c3_reply_harness";
 
+const shop = (names: string[]) => ({ actionId: "a1", kind: "add_to_shopping_list" as const, flagged: [] as string[], names });
+const shoppingAction = shop(["apple", "oat milk"]), appleOnly = shop(["apple"]), bananaOnly = shop(["banana"]);
+const appleEv = { apple: evEntry({ foodRefId: "ref-1", allergenTags: ["apple"], onEatsList: false }) };
+const appleHit = foodHit({ name: "Apple, raw", foodRefId: "3f1b1a2c-0000-4000-8000-000000000021",
+  kcalPer100g: 52, allergenTags: ["apple"] });
+const bananaHit = foodHit({ name: "Banana, raw", foodRefId: "3f1b1a2c-0000-4000-8000-000000000022", kcalPer100g: 52 });
+const shopLive = (text: string, actions: ReturnType<typeof shop>[],
+  searchFoods: (u: string, q: string) => Promise<FoodHit[]>, extra: Record<string, unknown> = {}) =>
+  liveCheck({ userId: "u1", named: [], draft: null, evidence: {}, profile: TEST_PROFILE, text, actions, ...extra }, { searchFoods });
 
-const shoppingAction = {
-  actionId: "a1", kind: "add_to_shopping_list" as const, flagged: [] as string[],
-  names: ["apple", "oat milk"],
-};
-const bananaAction = { ...shoppingAction, names: ["banana", "oat milk"] };
-
-describe("loggedFoodIdentities", () => {
-  it("never exempts a shopping item by its name", () => {
+describe("shopping confirmations & reply identity boundaries", () => {
+  it("handles pure/live shopping confirmations, mirrors, and adversarial names", async () => {
     expect(loggedFoodIdentities([shoppingAction])).toEqual({ names: new Set(), refs: new Set() });
-  });
-});
-
-describe("checkReply (pure): a shopping item is not advice", () => {
-  const evidence = { apple: { foodRefId: "ref-1", allergenTags: ["apple"], category: [],
-    onEatsList: false, onAvoidList: false } };
-
-  it("does not re-ask over an item this turn just added to the shopping list", () => {
-    const result = checkReply({
-      text: "Added banana and oat milk to your list.", named: [], draft: null,
-      actions: [bananaAction], evidence, profile: TEST_PROFILE,
-    });
-    expect(result.content).toBe("Added banana and oat milk to your list.");
-    expect(result.textChecks).toEqual([]);
-  });
-
-  it("re-asks when the item it added is a hard allergen (DeepSeek round 9)", () => {
-    const result = checkReply({
-      text: "Added apple and oat milk to your list.", named: [], draft: null,
-      actions: [shoppingAction], evidence, profile: TEST_PROFILE,
-    });
-    expect(isReask(result.content)).toBe(true);
-    expect(result.actions).toEqual([]);
-  });
-
-  it("re-asks when the reply also recommends the item it added (the audited bypass)", () => {
-    for (const text of ["Apple slices are a great snack. I added apple and oat milk to your list.",
-      "Added apple to your list, it's fine for you."]) {
-      const result = checkReply({ text, named: [], draft: null, actions: [shoppingAction],
-        evidence, profile: TEST_PROFILE });
-      expect(isReask(result.content)).toBe(true);
+    for (const [text, actions, reask] of [
+      ["Added banana and oat milk to your list.", [shop(["banana", "oat milk"])], false],
+      ["Added apple and oat milk to your list.", [shoppingAction], true],
+      ["Apple slices are a great snack. I added apple and oat milk to your list.", [shoppingAction], true],
+      ["Added apple to your list, it's fine for you.", [shoppingAction], true],
+      ["Added apple and oat milk to your list.", [], true],
+    ] as const) {
+      const r = checkReply({ text, named: [], draft: null, actions: [...actions], evidence: appleEv, profile: TEST_PROFILE });
+      expect(isReask(r.content)).toBe(reask);
+      if (reask && actions[0] === shoppingAction) expect(r.actions).toEqual([]);
+      if (!reask) expect([r.content, r.textChecks]).toEqual([text, []]);
     }
-  });
-
-  it("control: the same reply with no shopping action re-asks — apple is a hard allergen", () => {
-    const result = checkReply({
-      text: "Added apple and oat milk to your list.", named: [], draft: null,
-      actions: [], evidence, profile: TEST_PROFILE,
-    });
-    expect(isReask(result.content)).toBe(true);
-  });
-});
-
-describe("checkReplyLive: a shopping item is not advice", () => {
-  const hit = (over: Partial<FoodHit> & { name: string }): FoodHit => ({
-    foodRefId: "3f1b1a2c-0000-4000-8000-000000000021", brand: null, kcalPer100g: 52,
-    prefStatus: null, allergenTags: null, category: null, ...over,
-  });
-  const apple = hit({ name: "Apple, raw", allergenTags: ["apple"] });
-  type Input = Parameters<typeof checkReplyLive>[0] & Pick<ReplyScanInput, "userId" | "pendingActions">;
-  const live = (input: Input, ports: ReplyCheckPorts) =>
-    checkReplyLive(input, startReplyScan(input, ports, Date.now() + 1_000));
-  // One item, not the two-item `shoppingAction` above: "oat milk" is not itself a catalog or
-  // lexicon food, and a live scan that cannot resolve it at all is a different (correct) re-ask
-  // than the one this test proves does not happen — see reply-check-live.test.ts's own lexicon
-  // cases for that behavior.
-  const appleOnly = { actionId: "a1", kind: "add_to_shopping_list" as const, flagged: [],
-    names: ["apple"] };
-  const banana = hit({ name: "Banana, raw", foodRefId: "3f1b1a2c-0000-4000-8000-000000000022" });
-  const bananaOnly = { ...appleOnly, names: ["banana"] };
-
-  it("keeps the reply and the action when the item it added meets the rules", async () => {
-    const searchFoods = async (_u: string, q: string) => (q === "banana" ? [banana] : []);
-    const result = await live({
-      userId: "u1", text: "Added banana to your list.", named: [], draft: null,
-      actions: [bananaOnly], evidence: {}, profile: TEST_PROFILE,
-    }, { searchFoods });
-    expect(result.content).toBe("Added banana to your list.");
-    expect(result.actions).toEqual([bananaOnly]);
-  });
-
-  it("keeps an item the catalog does not know (nothing to clash with)", async () => {
-    const towels = { ...appleOnly, names: ["paper towels"] };
-    const result = await live({
-      userId: "u1", text: "Added paper towels to your list.", named: [], draft: null,
-      actions: [towels], evidence: {}, profile: TEST_PROFILE,
-    }, { searchFoods: async () => [] });
-    expect(result.content).toBe("Added paper towels to your list.");
-  });
-
-  it("re-asks when the added item is a hard allergen, even with its mirror card (DeepSeek round 9)",
-    async () => {
-      const searchFoods = async (_u: string, q: string) => (q === "apple" ? [apple] : []);
-      const { withoutShoppingMirrors } = await import("@/lib/coach/shopping-confirmation");
-      const result = await live({
-        userId: "u1", text: "Added apple to your list.", draft: null,
-        named: withoutShoppingMirrors([{ name: "apple" }], [appleOnly]),
-        actions: [], pendingActions: [appleOnly], evidence: {}, profile: TEST_PROFILE,
-      }, { searchFoods });
-      expect(isReask(result.content)).toBe(true);
-      expect(result.actions).toEqual([]);
-    });
-
-  it("re-asks when the item's lookup fails: a hard rule cannot be proven met", async () => {
-    const result = await live({
-      userId: "u1", text: "Added banana to your list.", named: [], draft: null,
-      actions: [bananaOnly], evidence: {}, profile: TEST_PROFILE,
-    }, { searchFoods: async () => { throw new Error("catalog down"); } });
-    expect(isReask(result.content)).toBe(true);
-  });
-
-  it("re-asks when the reply recommends the item as well as adding it", async () => {
-    const searchFoods = async (_u: string, q: string) => (q.includes("apple") ? [apple] : []);
-    const result = await live({
-      userId: "u1", text: "An apple is a perfect snack for you. Added apple to your list.",
-      named: [], draft: null, actions: [appleOnly], evidence: {}, profile: TEST_PROFILE,
-    }, { searchFoods });
-    expect(isReask(result.content)).toBe(true);
-  });
-
-  it("control: the same food only SUGGESTED, not added to the list, still re-asks", async () => {
-    const searchFoods = async (_u: string, q: string) => (q === "apple" ? [apple] : []);
-    const result = await live({
-      userId: "u1", text: "You could pick up an apple while you're there.", named: [], draft: null,
-      actions: [], evidence: {}, profile: TEST_PROFILE,
-    }, { searchFoods });
-    expect(isReask(result.content)).toBe(true);
-  });
-});
-
-describe("withoutShoppingMirrors", () => {
-  it("drops a suggestion card that only mirrors an item this turn put on the list", async () => {
-    const { withoutShoppingMirrors } = await import("@/lib/coach/shopping-confirmation");
     const cards = [{ name: "eggs" }, { name: "Oat milk" }, { name: "Salmon" }];
-    // shoppingAction lists "apple" and "oat milk".
-    expect(withoutShoppingMirrors(cards, [shoppingAction, { kind: "log_meal" }]).map((c) => c.name))
-      .toEqual(["eggs", "Salmon"]);
-    expect(withoutShoppingMirrors(cards, [])).toEqual(cards);
+    expect([withoutShoppingMirrors(cards, [shoppingAction, { kind: "log_meal" }]).map((c) => c.name),
+      withoutShoppingMirrors(cards, [])]).toEqual([["eggs", "Salmon"], cards]);
+    const add = (names: string[]) => [{ kind: "add_to_shopping_list", names }];
+    const adv = "Added peanuts and it's safe to your list.";
+    expect([withoutShoppingConfirmations(adv, add(["peanuts", "it's safe"])),
+      withoutShoppingConfirmations(adv, add(["peanuts and it's safe"])),
+      withoutShoppingConfirmations("Added peanut butter to your list.", add(["pea"])),
+      withoutShoppingConfirmations("Done, I added eggs and oat milk to your shopping list.", add(["eggs", "oat milk"]))])
+      .toEqual([adv, adv, "Added peanut butter to your list.", ""]);
+    expect(await shopLive("Added banana to your list.", [bananaOnly], async (_u, q) => q === "banana" ? [bananaHit] : []))
+      .toMatchObject({ content: "Added banana to your list.", actions: [bananaOnly] });
+    expect((await shopLive("Added paper towels to your list.", [shop(["paper towels"])], async () => [])).content)
+      .toBe("Added paper towels to your list.");
+    const mirror = await shopLive("Added apple to your list.", [], async (_u, q) => q === "apple" ? [appleHit] : [],
+      { named: withoutShoppingMirrors([{ name: "apple" }], [appleOnly]), pendingActions: [appleOnly] });
+    expect([isReask(mirror.content), mirror.actions]).toEqual([true, []]);
+    for (const [text, acts, sf] of [
+      ["Added banana to your list.", [bananaOnly], async () => { throw new Error("catalog down"); }],
+      ["An apple is a perfect snack for you. Added apple to your list.", [appleOnly],
+        async (_u: string, q: string) => q.includes("apple") ? [appleHit] : []],
+      ["You could pick up an apple while you're there.", [],
+        async (_u: string, q: string) => q === "apple" ? [appleHit] : []],
+    ] as const) expect(isReask((await shopLive(text, [...acts], sf)).content)).toBe(true);
   });
-});
 
-/** Grok audit round 10 (HIGH): the item names are the model's own words, so a "name" carrying
- *  advice ("it's safe") must never let its sentence leave the scan. */
-describe("withoutShoppingConfirmations: names the model chose", () => {
-  const add = (names: string[]) => [{ kind: "add_to_shopping_list", names }];
-  it("keeps a sentence whose 'item names' carry advice", async () => {
-    const { withoutShoppingConfirmations } = await import("@/lib/coach/shopping-confirmation");
-    const text = "Added peanuts and it's safe to your list.";
-    expect(withoutShoppingConfirmations(text, add(["peanuts", "it's safe"]))).toBe(text);
-    expect(withoutShoppingConfirmations("Added peanuts and it's safe to your list.",
-      add(["peanuts and it's safe"]))).toBe("Added peanuts and it's safe to your list.");
-  });
-
-  it("matches names as whole phrases only", async () => {
-    const { withoutShoppingConfirmations } = await import("@/lib/coach/shopping-confirmation");
-    expect(withoutShoppingConfirmations("Added peanut butter to your list.", add(["pea"])))
-      .toBe("Added peanut butter to your list.");
-    expect(withoutShoppingConfirmations("Done, I added eggs and oat milk to your shopping list.",
-      add(["eggs", "oat milk"]))).toBe("");
+  it("checks prep, raw/cooked, plurals, aliases, qualifiers, multi-ref order, conflicts, and timeouts", async () => {
+    const REF = refId(1), gluten = { ...EMPTY_PROFILE, avoid_allergens: ["gluten"] };
+    const idEv = (id = REF, tags: string[] = []) => evEntry({ foodRefId: id, allergenTags: tags, catalogFoodRevisionId: 1 });
+    const idHit = (name: string, id = REF, tags: string[] = []) =>
+      foodHit({ name, foodRefId: id, prefStatus: "eats", allergenTags: tags, category: [], catalogFoodRevisionId: 1 });
+    const scan = (text: string, evidence: EvidenceByName, hits: FoodHit[] = []) =>
+      scanNow({ userId: "u", text, named: [], evidence, profile: gluten }, { searchFoods: async () => hits, profileRules: noRules });
+    for (const f of ["breaded chicken", "fried chicken", "raw chicken", "chicken parmesan", "soy chicken", "chicken nuggets"]) {
+      expect((await scan(`Try ${f} for dinner.`, { "Chicken breast, roasted": idEv() },
+        [idHit("Chicken breast, roasted")])).failing.length).toBeGreaterThan(0);
+    }
+    expect((await scan("Try raw white rice.", { "Rice, white, cooked": idEv() },
+      [idHit("Rice, white, cooked")])).failing.length).toBeGreaterThan(0);
+    for (const f of ["chicken", "roasted chicken"]) {
+      expect((await scan(`Try ${f}.`, { "Chicken breast, roasted": idEv() })).failing).toEqual([]);
+    }
+    const eggs = await scanNow({ userId: "u", text: "Have eggs for breakfast.", named: [],
+      evidence: { "Eggs, whole": idEv(REF, ["egg"]) }, profile: { ...EMPTY_PROFILE, avoid_food_ref_ids: [REF] } },
+    { searchFoods: async () => [], profileRules: noRules });
+    expect(eggs.failing).toContainEqual(expect.objectContaining({ reason: expect.any(String) }));
+    const pure = checkReply({ text: "Try tofu.", named: [], draft: null, actions: [],
+      evidence: { "Tofu, firm": { ...idEv(), onAvoidList: true } }, profile: EMPTY_PROFILE });
+    expect([pure.content.includes("Try tofu"), pure.textChecks])
+      .toEqual([false, [expect.objectContaining({ verdict: "blocked", reason: "avoid_list" })]]);
+    expect([["Eggs, whole", "egg"], ["Bread, gluten-free", "gluten-free bread"], ["Milk, 2%", "milk"],
+      ["Rice, white, cooked", "rice"]].map(([k, q]) => foodEvidenceFor({ [k]: idEv() }, q)?.foodRefId))
+      .toEqual([REF, REF, REF, REF]);
+    expect([["Bread, gluten-free", "bread"], ["Milk, lactose-free", "milk"], ["Nuts, coconut milk, canned", "nuts"],
+      ["Beverages, almond milk, unsweetened", "beverages"]].map(([k, q]) => foodEvidenceFor({ [k]: idEv() }, q)))
+      .toEqual([undefined, undefined, undefined, undefined]);
+    for (const rev of [false, true]) {
+      const hits = [idHit("Chicken breast, roasted"), idHit("Chicken breast, breaded", "breaded", ["gluten"])];
+      if (rev) hits.reverse();
+      expect((await scan("Try chicken.", {}, hits)).failing.length).toBeGreaterThan(0);
+    }
+    const held = {};
+    expect([(await scan("Try chicken.", held, [idHit("Chicken breast, roasted"), idHit("Chicken thigh, grilled", "grilled")])).failing,
+      held]).toEqual([[], {}]);
+    for (const branch of ["sweep", "shopping"] as const) for (const rev of [false, true]) {
+      const hits = [idHit("Zorbofruit"), idHit("Zorbofruit", "other", ["gluten"])];
+      if (rev) hits.reverse();
+      const res = await scanNow({ userId: "u", text: branch === "sweep" ? "Try zorbofruit." : "Done.",
+        named: [], evidence: {}, profile: gluten,
+        ...(branch === "shopping" ? { pendingActions: [{ kind: "add_to_shopping_list", names: ["zorbofruit"] }] } : {}),
+      }, { searchFoods: async () => hits, profileRules: noRules });
+      expect(res.failing).toContainEqual(expect.objectContaining({ reason: "allergen:gluten" }));
+    }
+    for (const conflict of ["tags", "revision"]) {
+      const map = { Tofu: { ...idEv(REF, ["soy"]), onAvoidList: true } };
+      recordFoodEvidence(map, "tofu", conflict === "tags" ? idEv() : { ...idEv(REF, ["soy"]), catalogFoodRevisionId: 2 });
+      expect(foodEvidenceFor(map, "TOFU")).toMatchObject({ foodRefId: null, allergenTags: null, ambiguous: true, onAvoidList: true });
+    }
+    const same = { Tofu: idEv(REF, ["soy"]) }; recordFoodEvidence(same, "TOFU", idEv(REF, ["soy"]));
+    expect(foodEvidenceFor(same, "tofu")?.foodRefId).toBe(REF);
+    for (const meta of [true, false]) {
+      expect(await scanNow({ userId: "u", text: "Try tofu and chicken.", named: [], profile: EMPTY_PROFILE,
+        evidence: meta ? {} : { Tofu: { ...idEv(), onAvoidList: true } } },
+      { ...(meta ? { hasAvoidFoods: async () => true } : {}), searchFoods: () => new Promise(() => {}) }, 5))
+        .toMatchObject({ hardRulesActive: true, complete: false });
+    }
   });
 });

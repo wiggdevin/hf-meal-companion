@@ -1,26 +1,18 @@
 import { z } from "zod";
-import { HttpError } from "@/lib/server/auth";
-import { requireRecipeUser } from "@/lib/server/recipe-access";
-import { jsonError, readJson } from "@/lib/server/http";
-import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { markShoppingItems } from "@/lib/server/shopping-rule-marks";
 import { createLineOnce } from "@/lib/shopping/repository";
 import { id, lineDraft, requestId } from "@/lib/shopping/validation";
-
+import { assertId, readJson, enforceRateLimit, requireRecipeUser, noStoreRoute } from "@/app/api/shopping/_route";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const Body = z.object({ requestId, line: lineDraft });
-export async function POST(req: Request,
-  context: { params: Promise<{ id: string }> }): Promise<Response> {
-  try {
+export async function POST(req: Request, context: { params: Promise<{ id: string }> }): Promise<Response> {
+  return noStoreRoute(async () => {
     const { client, userId } = await requireRecipeUser(req);
     await enforceRateLimit(`shopping-lines:${userId}`, 60, 60);
-    const periodId = (await context.params).id;
-    if (!id.safeParse(periodId).success) throw new HttpError(400, "bad_request", "Invalid period ID.");
+    const periodId = assertId(id, (await context.params).id, "Invalid period ID.");
     const body = await readJson(req, Body, 30_000);
-    // Never refused for a rule: the line is saved and comes back with its current-rule mark.
     const saved = await createLineOnce(client, userId, periodId, body.line, body.requestId);
-    const [line] = await markShoppingItems(client, userId, [saved.line]);
-    return Response.json({ line, created: saved.created }, { status: 201, headers: { "Cache-Control": "no-store" } });
-  } catch (error) { return jsonError(error); }
+    return { line: (await markShoppingItems(client, userId, [saved.line]))[0], created: saved.created };
+  }, 201);
 }

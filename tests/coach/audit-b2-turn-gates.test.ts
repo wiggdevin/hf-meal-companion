@@ -1,296 +1,161 @@
-/**
- * 2026-10-03 audit (b1/b2): the server, not only the prompt, holds two lines.
- * - A recipe-widget turn applies no coach action, on the model path as well as the fast path.
- * - skip_slot clears a meal only as the explicit yes to a skip offered on an earlier turn; never on
- *   the offer turn (the one that ran preview_skip), and never without an offer.
- * The model is a mock: no provider is called.
- */
-import type { CoachScope } from "@/lib/coach/types";
+/** 2026-10-03 audit (b1/b2) and W018/W088: skip/scope/recipe gates and service-role coach writes. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { runTurn } from "@/tests/coach/fixtures/run-turn";
+import type { CoachAction } from "@/lib/coach/actions";
+import type { CoachScope } from "@/lib/coach/types";
+import { startPersistedCoachSanity } from "@/lib/server/coach-sanity";
+import { persist, storedTurn, type MessageRow } from "@/lib/server/coach-threads";
+import { fastPathAction } from "@/lib/server/coach-turn/fast-path-copy";
+import { RECIPE_WIDGET_NO_WRITE } from "@/lib/server/coach-turn/final-step";
 import { claimsSkip, confirmsSkip, gateSkips, isExplicitYes, offeredSkip, SKIP_NOT_CONFIRMED }
   from "@/lib/server/coach-turn/skip-gate";
-import { RECIPE_WIDGET_NO_WRITE } from "@/lib/server/coach-turn/final-step";
-import { fastPathAction } from "@/lib/server/coach-turn/fast-path-copy";
-import type { CoachAction } from "@/lib/coach/actions";
+import { emptyCoachPorts, makeFakeDb, runFakeTurn } from "./_w4c1_db";
 
-/** A filtering client double, as in tests/recipes-hub/recipe-surface.test.ts. */
-function db(tables: Record<string, Record<string, unknown>[]>) {
-  const from = (table: string) => {
-    const filters: Record<string, unknown> = {};
-    let limit = 1000;
-    const result = () => ({ data: (tables[table] ?? []).filter((row) => Object.entries(filters)
-      .every(([field, value]) => row[field] === value
-        || (field === "deleted_at" && value === null && row[field] === undefined))).slice(0, limit),
-    error: null });
-    const chain = {
-      select: () => chain,
-      eq: (field: string, value: unknown) => { filters[field] = value; return chain; },
-      is: (field: string, value: unknown) => { filters[field] = value; return chain; },
-      gte: () => chain, lte: () => chain, order: () => chain, in: () => chain, neq: () => chain,
-      limit: (n: number) => { limit = n; return chain; },
-      maybeSingle: async () => ({ data: result().data[0] ?? null, error: null }),
-      single: async () => ({ data: result().data[0] ?? null, error: null }),
-      insert: (row: Record<string, unknown>) => { (tables[table] ??= []).push(row); return chain; },
-      update: () => chain,
-      then: (resolve: (v: unknown) => unknown) => Promise.resolve(result()).then(resolve),
-    };
-    return chain;
-  };
-  return { from, rpc: async () => ({ data: [], error: null }) } as never;
-}
-
-const ports = {
-  dayTotals: async () => ({ local_date: "2026-09-20", nutrients: [] }),
-  weekTotals: async () => [],
-  activeTargets: async () => ({ kcal_train: 2200, protein_g: 135 }),
-  latestEstimate: async () => ({ status: "burn_in", tdeeKcal: null }),
-  searchFoods: async () => [],
-  getConstraints: async () => ({ avoid_allergens: [] }),
-  recentGut: async () => [],
-  newDraftId: () => "draft-1",
-  skipPreview: async () => ({ ok: true, freedKcal: 520 }),
-};
-
+const ports = { ...emptyCoachPorts, dayTotals: async () => ({ local_date: "2026-09-20", nutrients: [] }),
+  skipPreview: async () => ({ ok: true, freedKcal: 520 }) };
 const skip = (slot = "meal-5") => ({ kind: "skip_slot", date: "2026-09-19", slot });
 const THREAD = "3f1b1a2c-0000-4000-8000-0000000002a0";
 const OFFER = "Want me to skip Meal 5? Its ~520 kcal would move into Meal 4.";
-
-describe("the skip gate", () => {
-  const action = (slot: string) => ({ ...skip(slot), actionId: "a1", flagged: [] }) as unknown as CoachAction;
-
-  it("reads an explicit yes, and a yes that is really a no", () => {
-    for (const text of ["yes", "Yes please", "ok", "sure, do it", "Skip and rebalance", "skip it"]) {
-      expect(isExplicitYes(text)).toBe(true);
-    }
-    for (const text of ["no", "Leave my plan", "maybe later", "yes, leave my plan", "what would it do?",
-      "I'll skip dinner tonight probably"]) {
-      expect(isExplicitYes(text)).toBe(false);
-    }
-  });
-
-  it("finds the offer only for the slot it named", () => {
-    expect(offeredSkip(OFFER, "meal-5")).toBe(true);
-    expect(offeredSkip(OFFER, "meal-4")).toBe(false);
-    expect(offeredSkip("Meal 5 looks good.", "meal-5")).toBe(false);
-    expect(offeredSkip(null, "meal-5")).toBe(false);
-  });
-
-  it("keeps a confirmed skip, drops one on the offer turn, without an offer, or without a yes", () => {
-    const base = { actions: [action("meal-5")], userText: "yes", lastCoachMessage: OFFER, previewedThisTurn: false };
-    expect(gateSkips(base)).toEqual({ actions: base.actions, dropped: false });
-    expect(gateSkips({ ...base, previewedThisTurn: true }).dropped).toBe(true);
-    expect(gateSkips({ ...base, lastCoachMessage: null }).dropped).toBe(true);
-    expect(gateSkips({ ...base, userText: "hmm, not sure" }).dropped).toBe(true);
-    expect(gateSkips({ ...base, actions: [action("meal-2")] }).dropped).toBe(true);
-  });
+const water = { kind: "log_water", numericArgs: [480] };
+const shiftIntent = { intent: "shift_schedule", confidence: 0.97,
+  args: { minutes: 30, direction: "later", scope: "remaining" }, argConfidence: {}, raw: {} };
+const msg = (role: "user" | "assistant", id: string, seq: number, user = "u1"): MessageRow => ({
+  id, thread_id: THREAD, user_id: user, role, content: role, seq, tool_calls: [],
+  policy_checks: [], deflected: false, model_id: null, ai_call_id: null,
 });
 
-describe("the skip gate, re-audit r1 #2/#3", () => {
+describe("skip gate & service-role coach writes", () => {
   const action = (slot: string) => ({ ...skip(slot), actionId: "a1", flagged: [] }) as unknown as CoachAction;
 
-  it("does not read advice against a skip, or a statement about one, as an offer", () => {
-    expect(offeredSkip("Don't skip Meal 2. It carries your protein.", "meal-2")).toBe(false);
-    expect(offeredSkip("I would not skip Meal 2 today?", "meal-2")).toBe(false);
-    expect(offeredSkip("Skipping Meal 2 will leave you short. Want a snack?", "meal-2")).toBe(false);
-  });
-
-  it("reads the prompt's offer forms", () => {
-    expect(offeredSkip("Skip Meal 5 and move its ~520 kcal into Meal 4? Meal 4 becomes ~900 kcal.", "meal-5"))
-      .toBe(true);
-    expect(offeredSkip("I can skip Meal 5 and move its kcal into Meal 4. Want that?", "meal-5")).toBe(true);
-    expect(offeredSkip("If you're not hungry, want me to skip Meal 5?", "meal-5")).toBe(true);
-    expect(offeredSkip("I can skip Meal 5 and move its kcal into Meal 4.", "meal-5")).toBe(false);
-  });
-
-  it("takes no yes that is taken back, a bare please, or a yes that names another meal", () => {
-    for (const text of ["yeah no", "yes but wait", "Please log a chicken salad", "ok, not now"]) {
-      expect(isExplicitYes(text)).toBe(false);
+  it("classifies yes, retractions, claims, offers, confirmations, and fast-path skips", () => {
+    for (const t of ["yes", "Yes please", "ok", "sure, do it", "Skip and rebalance", "skip it"]) expect(isExplicitYes(t)).toBe(true);
+    for (const t of ["no", "Leave my plan", "maybe later", "yes, leave my plan", "what would it do?",
+      "I'll skip dinner tonight probably", "yeah no", "yes but wait", "Please log a chicken salad", "ok, not now"]) {
+      expect(isExplicitYes(t)).toBe(false);
     }
-    expect(confirmsSkip("Yes please", "meal-5", OFFER)).toBe(true);
-    expect(confirmsSkip("Skip and rebalance, and log 2 gummy worms", "meal-5", OFFER)).toBe(true);
-    expect(confirmsSkip("yes, no problem", "meal-5", OFFER)).toBe(true);
-    expect(confirmsSkip("yes skip meal 2", "meal-5", OFFER)).toBe(false);
-    expect(confirmsSkip("skip lunch instead", "meal-5", OFFER)).toBe(false);
+    for (const [text, slot, ok] of [
+      [OFFER, "meal-5", true], [OFFER, "meal-4", false], ["Meal 5 looks good.", "meal-5", false], [null, "meal-5", false],
+      ["Don't skip Meal 2. It carries your protein.", "meal-2", false], ["I would not skip Meal 2 today?", "meal-2", false],
+      ["Skipping Meal 2 will leave you short. Want a snack?", "meal-2", false],
+      ["Skip Meal 5 and move its ~520 kcal into Meal 4? Meal 4 becomes ~900 kcal.", "meal-5", true],
+      ["I can skip Meal 5 and move its kcal into Meal 4. Want that?", "meal-5", true],
+      ["If you're not hungry, want me to skip Meal 5?", "meal-5", true],
+      ["I can skip Meal 5 and move its kcal into Meal 4.", "meal-5", false],
+      ["Skipping Meal 2 will leave you short?", "meal-2", false], ["Skip Meal 2. Want a snack?", "meal-2", false],
+      ["Skipping Meal 2 will leave you short? Want a snack?", "meal-2", false],
+      ["Skip Meal 2 and move its kcal into Meal 3?", "meal-2", true],
+    ] as const) expect(offeredSkip(text, slot)).toBe(ok);
     const dinner = "Want me to skip dinner (Meal 5)? Its ~520 kcal would move into Meal 4.";
-    expect(confirmsSkip("yes, skip dinner", "meal-5", dinner)).toBe(true);
-    expect(confirmsSkip("yes, skip lunch", "meal-5", dinner)).toBe(false);
+    for (const [text, offer, ok] of [
+      ["Yes please", OFFER, true], ["Skip and rebalance, and log 2 gummy worms", OFFER, true], ["yes, no problem", OFFER, true],
+      ["yes skip meal 2", OFFER, false], ["skip lunch instead", OFFER, false], ["yes, skip dinner", dinner, true],
+      ["yes, skip lunch", dinner, false], ["yes, skip lunch", OFFER, false], ["yeah, skip breakfast", OFFER, false], ["yes", OFFER, true],
+    ] as const) expect(confirmsSkip(text, "meal-5", offer)).toBe(ok);
+    const base = { actions: [action("meal-5")], userText: "yes", lastCoachMessage: OFFER, previewedThisTurn: false };
+    expect(gateSkips(base)).toEqual({ actions: base.actions, dropped: false });
+    for (const bad of [{ previewedThisTurn: true }, { lastCoachMessage: null }, { userText: "hmm, not sure" },
+      { actions: [action("meal-2")] }, { actions: [action("meal-2")], userText: "Yes.", lastCoachMessage: "Don't skip Meal 2." }]) {
+      expect(gateSkips({ ...base, ...bad }).dropped).toBe(true);
+    }
+    expect([claimsSkip("Skipped Meal 5 and logged 2 gummy worms."), claimsSkip("Meal 5 has been skipped."),
+      claimsSkip("Want me to skip Meal 5?")]).toEqual([true, true, false]);
+    expect(fastPathAction({ intent: "skip_slot", confidence: 1, args: { date: "2026-09-19", slot: "meal-5" },
+      argConfidence: {}, raw: {} } as never, "2026-09-19")).toBeNull();
   });
 
-  it("names a different meal even when the offer used no meal word (2026-10-05 audit, BLOCKER 2)", () => {
-    // OFFER never says "lunch", "dinner", etc. — only "Meal 5" — so "skip lunch" is not a yes to it.
-    expect(confirmsSkip("yes, skip lunch", "meal-5", OFFER)).toBe(false);
-    expect(confirmsSkip("yeah, skip breakfast", "meal-5", OFFER)).toBe(false);
-    // A bare yes, with no meal word at all, still confirms.
-    expect(confirmsSkip("yes", "meal-5", OFFER)).toBe(true);
-  });
-
-  it("does not read a statement that merely mentions skipping as an offer (2026-10-05 audit, MAJOR 3)", () => {
-    expect(offeredSkip("Skipping Meal 2 will leave you short?", "meal-2")).toBe(false);
-    expect(offeredSkip("Skipping Meal 2 will leave you short? Want a snack?", "meal-2")).toBe(false);
-    // An imperative offer at the sentence's own start is still read as an offer.
-    expect(offeredSkip("Skip Meal 2 and move its kcal into Meal 3?", "meal-2")).toBe(true);
-  });
-
-  it("requires the imperative's own sentence to end in '?' (2026-10-06 re-audit, MAJOR 3 regression)", () => {
-    // An imperative statement followed by an unrelated question is not an offer: the message
-    // ending in "?" must not launder a "Skip Meal 2." that itself ends in a period.
-    expect(offeredSkip("Skip Meal 2. Want a snack?", "meal-2")).toBe(false);
-    // Both previously-required cases still hold.
-    expect(offeredSkip("Skip Meal 2 and move its kcal into Meal 3?", "meal-2")).toBe(true);
-    expect(offeredSkip("Skipping Meal 2 will leave you short?", "meal-2")).toBe(false);
-  });
-
-  it("drops the skip a yes answers when the coach advised against it", () => {
-    const base = { actions: [action("meal-2")], userText: "Yes.", lastCoachMessage: "Don't skip Meal 2.",
-      previewedThisTurn: false };
-    expect(gateSkips(base).dropped).toBe(true);
-  });
-
-  it("reads a skip claim", () => {
-    expect(claimsSkip("Skipped Meal 5 and logged 2 gummy worms.")).toBe(true);
-    expect(claimsSkip("Meal 5 has been skipped.")).toBe(true);
-    expect(claimsSkip("Want me to skip Meal 5?")).toBe(false);
-  });
-
-  it("never takes a skip on the fast path", () => {
-    const result = { intent: "skip_slot", confidence: 1, args: { date: "2026-09-19", slot: "meal-5" },
-      argConfidence: {}, raw: {} };
-    expect(fastPathAction(result as never, "2026-09-19")).toBeNull();
+  it("routes persist, storedTurn, and sanity write-backs through the service role (W018/W088)", async () => {
+    const user = makeFakeDb(); const calls: string[] = [];
+    const admin = makeFakeDb({ rpc: async (fn) => { calls.push(String(fn)); return { data: [{ id: "q", seq: 1 }, { id: "a", seq: 2 }],
+      error: null }; } });
+    await persist(user.client, THREAD, [msg("user", "q", 1), msg("assistant", "a", 2)], null, undefined, "chat", admin.client);
+    expect([calls, user.writes]).toEqual([["coach_save_turn"], []]);
+    for (const rows of [[msg("assistant", "a", 2)], [msg("assistant", "a", 2), msg("user", "q", 1)],
+      [msg("user", "q", 1, "u2"), msg("assistant", "a", 2)]]) {
+      const [u, a] = [makeFakeDb(), makeFakeDb()];
+      await expect(persist(u.client, THREAD, rows, null, undefined, "chat", a.client)).rejects.toMatchObject({ status: 500 });
+      expect([...u.writes, ...a.writes]).toEqual([]);
+    }
+    const old = new Date(Date.now() - 10 * 60_000).toISOString();
+    const session = makeFakeDb({ tables: { coach_messages: [
+      { id: "q", thread_id: THREAD, user_id: "u1", role: "user", content: "hi", seq: 1, created_at: old }] } });
+    const adminIns = makeFakeDb({ tables: { coach_messages: [] } });
+    const replay = await storedTurn(session.client, adminIns.client, "u1", "q", { provider: "gemini", modelId: "" });
+    expect(replay?.messages.at(-1)).toMatchObject({ role: "assistant", seq: 2 });
+    expect([session.writes, adminIns.writes.map((w) => w.table), adminIns.tables.coach_messages.length])
+      .toEqual([[], ["coach_messages"], 1]);
+    const adminPatch = makeFakeDb({ tables: { coach_messages: [] } });
+    await startPersistedCoachSanity(adminPatch.client, "u1", "a", {
+      actions: [{ kind: "log_meal", items: [{ sanity: { status: "pending", warnings: [] } }] }],
+    }, AbortSignal.timeout(1_000), { check: async () => ({ status: "ok", warnings: [] }) as never,
+      schedule: (t) => { void t(); } }).settled;
+    expect([adminPatch.writes.map((w) => w.table), adminPatch.tables.coach_messages.length]).toEqual([["coach_messages"], 0]);
   });
 });
 
 describe("a model turn's actions at the gates", () => {
   beforeEach(() => { vi.stubEnv("COACH_ENABLED", "1"); vi.stubEnv("TYPESAFE_API_KEY", ""); });
   afterEach(() => vi.unstubAllEnvs());
-
-  async function turn(text: string, final: Record<string, unknown>,
-    options: { surface?: "recipes"; history?: boolean; preview?: boolean; id: string; intent?: unknown;
-      scope?: CoachScope }) {
-    const tables: Record<string, Record<string, unknown>[]> = options.history ? {
-      coach_threads: [{ id: THREAD, user_id: "u1", kind: "chat", summary: null }],
-      coach_messages: [
-        { thread_id: THREAD, role: "user", content: "Office tonight, I'll just crash.", seq: 1, tool_calls: null },
-        { thread_id: THREAD, role: "assistant", content: OFFER, seq: 2, tool_calls: null },
-      ],
-    } : {};
+  const turn = (text: string, final: Record<string, unknown>, opts: {
+    surface?: "recipes"; history?: boolean; preview?: boolean; id: string; intent?: unknown; scope?: CoachScope;
+  }) => {
+    const uid = `u-${opts.id}`;
+    const db = makeFakeDb({ tables: opts.history ? {
+      coach_threads: [{ id: THREAD, user_id: uid, kind: "chat", summary: null }],
+      coach_messages: [{ thread_id: THREAD, role: "user", content: "Office tonight, I'll just crash.", seq: 1, tool_calls: null },
+        { thread_id: THREAD, role: "assistant", content: OFFER, seq: 2, tool_calls: null }],
+    } : {} });
     const generate = vi.fn();
-    if (options.preview) {
-      generate.mockResolvedValueOnce({ kind: "tool",
-        calls: [{ name: "preview_skip", args: { date: "2026-09-19", slot: "meal-5" } }] });
+    if (opts.preview) {
+      generate.mockResolvedValueOnce({ kind: "tool", calls: [{ name: "preview_skip", args: { date: "2026-09-19", slot: "meal-5" } }] });
     }
     generate.mockResolvedValue(final);
-    return runTurn(db(tables), db(tables), "u1", {
-      threadId: options.history ? THREAD : null,
-      messageId: `3f1b1a2c-0000-4000-8000-0000000002${options.id}`, text,
-      now: "2026-09-19T10:00:00-06:00", tz: "America/Denver",
-      ...(options.surface ? { surface: options.surface } : {}),
-      ...(options.scope ? { scope: options.scope } : {}),
-    }, { classifyIntent: vi.fn().mockResolvedValue(options.intent ?? null) as never, generate: generate as never,
-      ports, now: () => 0, newId: () => `3f1b1a2c-0000-4000-8000-0000000003${options.id}` });
-  }
+    return runFakeTurn(db.client, uid, {
+      threadId: opts.history ? THREAD : null, messageId: `3f1b1a2c-0000-4000-8000-0000000002${opts.id}`,
+      text, now: "2026-09-19T10:00:00-06:00", tz: "America/Denver",
+      ...(opts.surface ? { surface: opts.surface } : {}), ...(opts.scope ? { scope: opts.scope } : {}),
+    }, { classifyIntent: vi.fn().mockResolvedValue(opts.intent ?? null) as never, generate: generate as never,
+      ports, now: () => 0, newId: () => `3f1b1a2c-0000-4000-8000-0000000003${opts.id}` });
+  };
+  const fin = (text: string, actions: unknown[]) => ({ kind: "final", text, actions });
+  const foods = { kind: "page", page: "foods" } as CoachScope;
 
-  it("drops every model action on the recipe widget", async () => {
-    const result = await turn("log 2 cups of water", { kind: "final", text: "About 1 slice fits.",
-      actions: [{ kind: "log_water", numericArgs: [480] }] }, { surface: "recipes", id: "11" });
-    expect(result.actions).toEqual([]);
-  });
-
-  it("still applies the same action in Coach chat", async () => {
-    const result = await turn("log 2 cups of water", { kind: "final", text: "Logged 2 cups (16 oz) of water.",
-      actions: [{ kind: "log_water", numericArgs: [480] }] }, { id: "12" });
-    expect(result.actions).toMatchObject([{ kind: "log_water", ml: 480 }]);
-  });
-
-  it("refuses a skip_slot emitted on the turn that ran preview_skip", async () => {
-    const result = await turn("I'll be at the office tonight, skip dinner", { kind: "final",
-      text: "Skipped Meal 5.", actions: [skip()] }, { preview: true, id: "13" });
-    expect(result.actions).toEqual([]);
-    expect(result.messages.at(-1)?.content).toContain(SKIP_NOT_CONFIRMED);
-  });
-
-  it("refuses a skip_slot with no offer before it", async () => {
-    const result = await turn("yes", { kind: "final", text: "Skipped Meal 5.", actions: [skip()] }, { id: "14" });
-    expect(result.actions).toEqual([]);
-  });
-
-  it("replaces a recipe-widget reply that claims a write, even one ending in a question", async () => {
-    const result = await turn("log this dinner", { kind: "final", text: "I've logged that dinner. Want another?",
-      actions: [{ kind: "log_water", numericArgs: [480] }] }, { surface: "recipes", id: "16" });
-    expect(result.actions).toEqual([]);
-    expect(result.messages.at(-1)?.content).toBe(RECIPE_WIDGET_NO_WRITE);
-  });
-
-  it("keeps a recipe-widget reply that claims nothing", async () => {
-    const result = await turn("how much fits?", { kind: "final", text: "About 1 slice fits.", actions: [] },
-      { surface: "recipes", id: "17" });
-    expect(result.messages.at(-1)?.content).toContain("About 1 slice fits.");
-  });
-
-  // Scoped AI input (lib/coach/scope.ts): the same gates, per scope.
-  it("drops an action the page does not own (Foods page, log_water)", async () => {
-    const result = await turn("log 2 cups of water", { kind: "final", text: "That belongs on Today.",
-      actions: [{ kind: "log_water", numericArgs: [480] }] },
-    { id: "31", scope: { kind: "page", page: "foods" } });
-    expect(result.actions).toEqual([]);
-  });
-
-  it("says where a dropped action belongs instead of asking for it again (audit P18)", async () => {
-    const result = await turn("log 2 cups of water", { kind: "final", text: "Logged 2 cups of water.",
-      actions: [{ kind: "log_water", numericArgs: [480] }] },
-    { id: "35", scope: { kind: "page", page: "foods" } });
-    expect(result.actions).toEqual([]);
-    const content = result.messages.at(-1)?.content ?? "";
-    expect(content).toBe("I did not do that: it cannot be done from the Foods page. "
-      + "Ask on Today or Body or the main coach.");
-    expect(content).not.toMatch(/amounts once more/);
-  });
-
-  it("applies an action the page owns (Body page, log_water)", async () => {
-    const result = await turn("log 2 cups of water", { kind: "final", text: "Logged 2 cups (16 oz) of water.",
-      actions: [{ kind: "log_water", numericArgs: [480] }] },
-    { id: "32", scope: { kind: "page", page: "body", date: "2026-09-19" } });
-    expect(result.actions).toMatchObject([{ kind: "log_water", ml: 480 }]);
-  });
-
-  it("a meal card drops actions outside its slot kinds", async () => {
-    const result = await turn("log 2 cups of water", { kind: "final", text: "Ask the main coach.",
-      actions: [{ kind: "log_water", numericArgs: [480] }] },
-    { id: "33", scope: { kind: "component", slotId: "meal-2", date: "2026-09-19" } });
-    expect(result.actions).toEqual([]);
-  });
-
-  it("takes no out-of-scope mutating fast path (Foods page, shift_schedule)", async () => {
-    const intent = { intent: "shift_schedule", confidence: 0.97,
-      args: { minutes: 30, direction: "later", scope: "remaining" }, argConfidence: {}, raw: {} };
-    const result = await turn("move my meals 30 minutes later", { kind: "final",
-      text: "That is a Today change.", actions: [] },
-    { id: "34", intent, scope: { kind: "page", page: "foods" } });
-    expect(result.fastPath).toBeUndefined();
-    expect(result.actions).toEqual([]);
-  });
-
-  it("takes no mutating fast path on the recipe widget", async () => {
-    const intent = { intent: "shift_schedule", confidence: 0.97,
-      args: { minutes: 30, direction: "later", scope: "remaining" }, argConfidence: {}, raw: {} };
-    const result = await turn("move my meals 30 minutes later", { kind: "final", text: "Here is a recipe.",
-      actions: [] }, { surface: "recipes", id: "18", intent });
-    expect(result.actions).toEqual([]);
-    expect(result.fastPath).toBeFalsy();
-  });
-
-  it("does not leave a dropped skip claimed in a reply that ends in a question", async () => {
-    const result = await turn("yeah no", { kind: "final", text: "Skipped Meal 5 and logged 2 cups. Anything else?",
-      actions: [skip(), { kind: "log_water", numericArgs: [480] }] }, { history: true, id: "19" });
-    expect(result.actions).toMatchObject([{ kind: "log_water" }]);
-    const content = result.messages.at(-1)?.content ?? "";
-    expect(content).toContain(SKIP_NOT_CONFIRMED);
-    expect(content).not.toContain("Skipped Meal 5");
-  });
-
-  it("applies a skip_slot that answers the earlier offer with a yes", async () => {
-    const result = await turn("Skip and rebalance", { kind: "final", text: "Skipped Meal 5.",
-      actions: [skip()] }, { history: true, id: "15" });
-    expect(result.actions).toMatchObject([{ kind: "skip_slot", slot: "meal-5", date: "2026-09-19" }]);
+  it("enforces recipe, chat, skip, and scope gates across turns and fast paths", async () => {
+    const cases: [string, ReturnType<typeof fin>, Parameters<typeof turn>[2], unknown[], string | null][] = [
+      ["log 2 cups of water", fin("About 1 slice fits.", [water]), { surface: "recipes", id: "11" }, [], null],
+      ["log 2 cups of water", fin("Logged 2 cups (16 oz) of water.", [water]), { id: "12" }, [{ kind: "log_water", ml: 480 }], null],
+      ["I'll be at the office tonight, skip dinner", fin("Skipped Meal 5.", [skip()]), { preview: true, id: "13" }, [],
+        SKIP_NOT_CONFIRMED],
+      ["yes", fin("Skipped Meal 5.", [skip()]), { id: "14" }, [], null],
+      ["log this dinner", fin("I've logged that dinner. Want another?", [water]), { surface: "recipes", id: "16" }, [],
+        RECIPE_WIDGET_NO_WRITE],
+      ["how much fits?", fin("About 1 slice fits.", []), { surface: "recipes", id: "17" }, [], "About 1 slice fits."],
+      ["log 2 cups of water", fin("That belongs on Today.", [water]), { id: "31", scope: foods }, [], null],
+      ["log 2 cups of water", fin("Logged 2 cups of water.", [water]), { id: "35", scope: foods }, [],
+        "I did not do that: it cannot be done from the Foods page. Ask on Today or Body or the main coach."],
+      ["log 2 cups of water", fin("Logged 2 cups (16 oz) of water.", [water]),
+        { id: "32", scope: { kind: "page", page: "body", date: "2026-09-19" } }, [{ kind: "log_water", ml: 480 }], null],
+      ["log 2 cups of water", fin("Ask the main coach.", [water]),
+        { id: "33", scope: { kind: "component", slotId: "meal-2", date: "2026-09-19" } }, [], null],
+      ["Skip and rebalance", fin("Skipped Meal 5.", [skip()]), { history: true, id: "15" },
+        [{ kind: "skip_slot", slot: "meal-5", date: "2026-09-19" }], null],
+    ];
+    for (const [text, final, opts, actions, reply] of cases) {
+      const res = await turn(text, final, opts);
+      expect(res.actions).toMatchObject(actions);
+      const content = res.messages.at(-1)?.content ?? "";
+      if (reply) expect(content).toContain(reply);
+      if (opts.id === "35") expect(content).not.toMatch(/amounts once more/);
+      if (opts.id === "16") expect(content).toBe(RECIPE_WIDGET_NO_WRITE);
+    }
+    const fFast = await turn("move my meals 30 minutes later", fin("That is a Today change.", []),
+      { id: "34", intent: shiftIntent, scope: foods });
+    expect([fFast.fastPath, fFast.actions]).toEqual([undefined, []]);
+    const rFast = await turn("move my meals 30 minutes later", fin("Here is a recipe.", []),
+      { surface: "recipes", id: "18", intent: shiftIntent });
+    expect(rFast.actions).toEqual([]); expect(rFast.fastPath).toBeFalsy();
+    const mixed = await turn("yeah no", fin("Skipped Meal 5 and logged 2 cups. Anything else?", [skip(), water]),
+      { history: true, id: "19" });
+    expect(mixed.actions).toMatchObject([{ kind: "log_water" }]);
+    expect(mixed.messages.at(-1)?.content ?? "").toContain(SKIP_NOT_CONFIRMED);
+    expect(mixed.messages.at(-1)?.content ?? "").not.toContain("Skipped Meal 5");
   });
 });

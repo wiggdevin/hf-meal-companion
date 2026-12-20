@@ -2,91 +2,73 @@ import { avoidedLine, localAvoids } from "@/lib/recipes/local-avoid";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import type { FoodComponent, Macros, SlotId, Store, StoredDay } from "@/lib/types";
 
-const macroKeys = ["kcal", "protein", "carbs", "fat"] as const;
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  if (value && typeof value === "object") return `{${Object.entries(value)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`).join(",")}}`;
-  return JSON.stringify(value) ?? "undefined";
-}
-function baselineMutationId(value: unknown): string | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const id = (value as { mutationId?: unknown }).mutationId;
-  return typeof id === "string" ? id : null;
-}
-/** Projection-only fields: never part of the captured slot, so a re-projection still matches. */
+const MACRO_KEYS = ["kcal", "protein", "carbs", "fat"] as const;
 const VERDICT_KEYS = ["ruleMark", "ruleMarkEpoch", "ruleMarkVerdictEpoch", "ruleMarkRulesKey"] as const;
 const PROJECTION_KEYS = [...VERDICT_KEYS, "ruleIngredients", "ruleAvoided"] as const;
-function withoutProjection<T extends object>(value: T): T {
-  const copy = { ...value } as Record<string, unknown>;
-  for (const key of PROJECTION_KEYS) delete copy[key];
+
+function canonical(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
+  if (v && typeof v === "object") {
+    return `{${Object.entries(v).sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, x]) => `${JSON.stringify(k)}:${canonical(x)}`).join(",")}}`;
+  }
+  return JSON.stringify(v) ?? "undefined";
+}
+const baselineMutationId = (v: unknown) =>
+  v && typeof v === "object" && !Array.isArray(v) && typeof (v as { mutationId?: unknown }).mutationId === "string"
+    ? (v as { mutationId: string }).mutationId : null;
+function withoutProjection<T extends object>(v: T): T {
+  const copy = { ...v } as Record<string, unknown>;
+  for (const k of PROJECTION_KEYS) delete copy[k];
   return copy as T;
 }
-function foodOverride(value: unknown): unknown {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
-  const { time: _time, mutationId: _mutationId, ...food } = withoutProjection(value as Record<string, unknown>);
-  void _time; void _mutationId;
+function foodOverride(v: unknown): unknown {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return v;
+  const { time: _t, mutationId: _m, ...food } = withoutProjection(v as Record<string, unknown>);
+  void _t; void _m;
   return food;
 }
 
-/** Read-only phone projection. The separate server selection survives old full-row sync writes. */
-export function withAcceptedRecipeSelections(store: Store,
-  selections: readonly AcceptedRecipeSelection[]): Store {
+/** Read-only phone projection of accepted recipe selections over the local store. */
+export function withAcceptedRecipeSelections(store: Store, selections: readonly AcceptedRecipeSelection[]): Store {
   const days = { ...store.days };
   const avoids = localAvoids(store.foods);
-  for (const selection of selections) {
-    const slot = selection.slotId as SlotId;
+  for (const sel of selections) {
+    const slot = sel.slotId as SlotId;
     if (!/^meal-[1-6]$/.test(slot)) continue;
-    const values = macroKeys.map((key) => selection.nutritionSnapshot[key]?.value);
-    if (values.some((value) => value === null || value === undefined || !Number.isFinite(value))) {
-      continue; // Never display a missing macro as zero.
-    }
-    const macros = Object.fromEntries(macroKeys.map((key, index) => [key, values[index]])) as Macros;
-    const original: StoredDay = days[selection.localDate] ?? { date: selection.localDate };
-    // An eaten snapshot is historical fact. A new plan does not rewrite it.
+    const vals = MACRO_KEYS.map((k) => sel.nutritionSnapshot[k]?.value);
+    if (vals.some((v) => v == null || !Number.isFinite(v))) continue;
+    const macros = Object.fromEntries(MACRO_KEYS.map((k, i) => [k, vals[i]])) as Macros;
+    const original: StoredDay = days[sel.localDate] ?? { date: sel.localDate };
     if (original.eaten?.[slot]) continue;
     const prior = original.itemOverrides?.[slot];
-    // A new identical clear or swap-clear has new intent, even if its meal
-    // content matches the captured pre-accept slot byte for byte.
-    if (prior?.mutationId && prior.mutationId !== baselineMutationId(selection.baselineOverride)) {
-      continue;
-    }
-    // A changed local replacement, clear, or swap wins. Only the exact
-    // pre-accept slot captured in the selection can be reconciled here.
+    const baseMut = baselineMutationId(sel.baselineOverride);
+    if (prior?.mutationId && prior.mutationId !== baseMut) continue;
     if (original.swaps?.[slot] || (prior && !prior.followPlan)) {
-      const sameMarkedIntent = prior?.mutationId
-        && prior.mutationId === baselineMutationId(selection.baselineOverride);
-      const captured = selection.acceptedAt
-        && (sameMarkedIntent || !original.updatedAt
-          || Date.parse(original.updatedAt) <= Date.parse(selection.acceptedAt))
-        && canonical(original.swaps?.[slot] ?? null) === canonical(selection.baselineSwap ?? null)
-        && canonical(foodOverride(prior ?? null))
-          === canonical(foodOverride(selection.baselineOverride ?? null));
+      const sameIntent = prior?.mutationId && prior.mutationId === baseMut;
+      const captured = sel.acceptedAt
+        && (sameIntent || !original.updatedAt || Date.parse(original.updatedAt) <= Date.parse(sel.acceptedAt))
+        && canonical(original.swaps?.[slot] ?? null) === canonical(sel.baselineSwap ?? null)
+        && canonical(foodOverride(prior ?? null)) === canonical(foodOverride(sel.baselineOverride ?? null));
       if (!captured) continue;
     }
-    const components: FoodComponent[] = [
-      { name: selection.recipeName, qty: selection.servingFraction,
-        unit: "whole", role: "free", macros },
-    ];
-    // The server's current-rules verdict rides on the projection (F2); a prior mark never does.
-    const base = withoutProjection(prior ?? {});
-    // Every ingredient name, so resolveDay can apply a live Avoid mark at once (F2, round 2).
-    const ruleIngredients = Array.isArray(selection.ingredientSnapshot)
-      ? selection.ingredientSnapshot.map((line) => line?.name)
-        .filter((name): name is string => typeof name === "string") : undefined;
-    // resolveDay reads the names alone; the shared check also knows the family of the database food
-    // and the marks with no Foods row yet (lib/recipes/local-avoid.ts).
-    const ruleAvoided = avoidedLine(selection.ingredientSnapshot, avoids);
-    days[selection.localDate] = { ...original, itemOverrides: {
-      ...original.itemOverrides, [slot]: { ...base,
-        baseMealId: `recipe:${selection.recipeRevisionId}`, title: selection.recipeName,
-        components, followPlan: false, cleared: false, removed: false,
-        ...Object.fromEntries(VERDICT_KEYS.filter((key) => selection[key] !== undefined)
-          .map((key) => [key, selection[key]])),
-        ...(ruleIngredients ? { ruleIngredients } : {}),
-        ...(ruleAvoided !== undefined ? { ruleAvoided } : {}) },
-    } };
+    const components: FoodComponent[] = [{ name: sel.recipeName, qty: sel.servingFraction, unit: "whole", role: "free", macros }];
+    const ruleIngredients = Array.isArray(sel.ingredientSnapshot)
+      ? sel.ingredientSnapshot.map((l) => l?.name).filter((n): n is string => typeof n === "string") : undefined;
+    const ruleAvoided = avoidedLine(sel.ingredientSnapshot, avoids);
+    days[sel.localDate] = {
+      ...original,
+      itemOverrides: {
+        ...original.itemOverrides,
+        [slot]: {
+          ...withoutProjection(prior ?? {}), baseMealId: `recipe:${sel.recipeRevisionId}`,
+          title: sel.recipeName, components, followPlan: false, cleared: false, removed: false,
+          ...Object.fromEntries(VERDICT_KEYS.filter((k) => sel[k] !== undefined).map((k) => [k, sel[k]])),
+          ...(ruleIngredients ? { ruleIngredients } : {}),
+          ...(ruleAvoided !== undefined ? { ruleAvoided } : {}),
+        },
+      },
+    };
   }
   return { ...store, days };
 }

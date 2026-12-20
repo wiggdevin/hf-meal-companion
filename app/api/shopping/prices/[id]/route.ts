@@ -1,22 +1,12 @@
-import { HttpError } from "@/lib/server/auth";
-import { jsonError } from "@/lib/server/http";
-import { deleteQuote, assertPriceBookEnabled } from "@/lib/server/price-book";
-import { requireRecipeUser } from "@/lib/server/recipe-access";
-import { enforceRateLimit } from "@/lib/server/ratelimit";
+import { assertPriceBookEnabled, deleteQuote } from "@/lib/server/price-book";
 import { id } from "@/lib/shopping/validation";
-
+import { assertId, enforceRateLimit, requireRecipeUser, noStoreRoute } from "@/app/api/shopping/_route";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-export async function DELETE(req: Request,
-  context: { params: Promise<{ id: string }> }): Promise<Response> {
-  try {
-    const { userId } = await requireRecipeUser(req);
-    assertPriceBookEnabled();
-    await enforceRateLimit(`shopping-prices:${userId}`, 60, 60);
-    const quoteId = (await context.params).id;
-    if (!id.safeParse(quoteId).success) throw new HttpError(400, "bad_request", "Invalid price ID.");
-    await deleteQuote(userId, quoteId);
-    return Response.json({ deleted: true }, { headers: { "Cache-Control": "no-store" } });
-  } catch (error) { return jsonError(error); }
-}
+export const DELETE = (req: Request, context: { params: Promise<{ id: string }> }) => noStoreRoute(async () => {
+  const { userId } = await requireRecipeUser(req);
+  assertPriceBookEnabled();
+  await enforceRateLimit(`shopping-prices:${userId}`, 60, 60);
+  await deleteQuote(userId, assertId(id, (await context.params).id, "Invalid price ID."));
+  return { deleted: true };
+});

@@ -1,77 +1,32 @@
-/**
- * Card manifest shard `shopping` (owner: W7; docs/plans/2026-10-19-ui-makeover.md §8).
- * Shopping lists, their line cards and the Today shopping card.
- *
- * Data, not a test: `tests/cards/manifest.ts` concatenates every shard into `CARD_MANIFEST`, and
- * `tests/cards/inventory.test.ts` reads it. No wildcard and no orphan allowlist, here as there.
- */
-import type { CardManifestEntry } from "../manifest";
-
+import { card as c, type CardManifestEntry } from "../manifest";
+const R0 = "tests/shop/card-budget.test.tsx", R1 = "tests/shopping/ui.test.tsx", D = "components/shopping/";
 export const SHOPPING_CARDS: CardManifestEntry[] = [
-  { path: "components/today/ShoppingTodayCard.tsx", card: "ShoppingTodayCard",
-    states: ["to buy", "off", "no list"],
-    renderTest: "tests/today/shopping-today-card.test.tsx" },
-  { path: "components/ShoppingLineCard.tsx", card: "ShoppingLineCard",
-    states: ["rounded shopping amounts", "readable meal source references"],
-    renderTest: "tests/shopping/ui.test.tsx" },
-  { path: "components/ShoppingPurchaseWindowCard.tsx", card: "ShoppingPurchaseWindowCard",
-    states: ["persisted weekly Buy", "saves a check"],
-    renderTest: "tests/shopping/ui.test.tsx" },
-  { path: "components/shopping/SavedListsSheet.tsx", card: "SavedListsSheet",
-    states: ["starts a new named list", "renames a list", "confirms before deleting"],
-    renderTest: "tests/shopping/saved-list-switcher.test.tsx" },
-  // Phase 20 1b S5/B4: the Pantry panel, rendered through ShoppingView.
-  { path: "components/shopping/PantryPanel.tsx", card: "PantryPanel",
-    states: ["says what confirmed stock saved", "re-confirms one as it is", "says so when the re-confirm fails"],
-    renderTest: "tests/shopping/value-ui.test.tsx" },
-  // Phase 20 2a S7: the per-store Section order sheet, rendered through ShopMode.
-  { path: "components/shopping/SectionOrderSheet.tsx", card: "SectionOrderSheet",
-    states: ["moves sections with up and down buttons", "resets to the default order",
-      "says when another device changed the store"],
-    renderTest: "tests/shopping/walk-order.test.tsx" },
-  // JADOS 04a JD-007: on-demand store comparison sheet, rendered through ShoppingList.
-  { path: "components/shopping/StoreCompareSheet.tsx", card: "StoreCompareSheet",
-    states: ["not open by default", "calls a store cheapest", "Current store", "no saved stores",
-      "one store", "no prices", "stale prices", "mixed currency", "off", "failed read",
-      "assigning a chosen store fails"],
-    renderTest: "tests/shopping/store-compare-ui.test.tsx" },
-  // JADOS 04a JD-011: on-demand share preview sheet, rendered through ShoppingList.
-  { path: "components/shopping/SharePreviewSheet.tsx", card: "SharePreviewSheet",
-    states: ["opens a preview first", "leaves out rule marks", "toggles rule marks",
-      "falls back to clipboard", "clipboard failure"],
-    renderTest: "tests/shopping/share-preview-ui.test.tsx" },
-  // JADOS 04a A4: nearby lunch & saved home/travel areas panel, rendered through ShoppingView.
-  { path: "components/shopping/NearbyLunchPanel.tsx", card: "NearbyLunchPanel",
-    states: ["denied location manual fallback", "independent home/travel area save & erase",
-      "honest fallback"],
-    renderTest: "tests/shopping/jados-nearby-lunch.test.ts" },
-  // JADOS 04b: on-demand retailer handoff sheet, rendered through ShoppingList.
-  { path: "components/shopping/RetailerHandoffSheet.tsx", card: "RetailerHandoffSheet",
-    states: ["explicit non-order warning", "matched/uncovered breakdown", "unsupported channel"],
-    renderTest: "tests/shopping/jados-modes-areas-handoff.test.ts" },
-  // Blueprint Track 2: Budget overview card, Budget sheet, Store card, and lazy Shop sheets.
-  { path: "components/shopping/BudgetOverviewCard.tsx", card: "BudgetOverviewCard",
-    states: ["under budget", "near budget", "over budget", "no target presets", "no prices empty state"],
-    renderTest: "tests/shop/card-budget.test.tsx" },
-  { path: "components/shopping/BudgetSheet.tsx", card: "BudgetSheet",
-    states: ["target presets", "custom target", "mode deltas", "top cost drivers"],
-    renderTest: "tests/shop/card-budget.test.tsx" },
-  { path: "components/shopping/StoreCard.tsx", card: "StoreCard",
-    states: ["estimated total", "favorite toggle", "Set as my store", "Directions"],
-    renderTest: "tests/shop/card-budget.test.tsx" },
-  { path: "components/shopping/PickSheet.tsx", card: "PickSheet",
-    states: ["PickSheet"],
-    renderTest: "tests/shop/card-budget.test.tsx" },
-  { path: "components/shopping/IdeasSheet.tsx", card: "IdeasSheet",
-    states: ["IdeasSheet"],
-    renderTest: "tests/shop/card-budget.test.tsx" },
-  { path: "components/shopping/PlanSheet.tsx", card: "PlanSheet",
-    states: ["PlanSheet"],
-    renderTest: "tests/shop/card-budget.test.tsx" },
-  { path: "components/shopping/PantryPhotoSheet.tsx", card: "PantryPhotoSheet",
-    states: ["PantryPhotoSheet"],
-    renderTest: "tests/shop/card-budget.test.tsx" },
-  { path: "components/shopping/NearbyLunchSheet.tsx", card: "NearbyLunchSheet",
-    states: ["NearbyLunchSheet"],
-    renderTest: "tests/shop/card-budget.test.tsx" },
+  c("components/today/ShoppingTodayCard.tsx", "ShoppingTodayCard", "tests/today/shopping-today-card.test.tsx", "to buy", "off",
+    "no list"),
+  c("components/ShoppingLineCard.tsx", "ShoppingLineCard", R1, "rounded shopping amounts", "readable meal source references"),
+  c("components/ShoppingPurchaseWindowCard.tsx", "ShoppingPurchaseWindowCard", R1, "persisted weekly Buy", "saves a check"),
+  c(D + "SavedListsSheet.tsx", "SavedListsSheet", "tests/shopping/saved-list-switcher.test.tsx", "starts a new named list",
+    "renames a list", "confirms before deleting"),
+  c(D + "PantryPanel.tsx", "PantryPanel", "tests/shopping/value-ui.test.tsx", "says what confirmed stock saved",
+    "re-confirms one as it is", "says so when the re-confirm fails"),
+  c(D + "SectionOrderSheet.tsx", "SectionOrderSheet", "tests/shopping/walk-order.test.tsx", "moves sections with up and down buttons",
+    "resets to the default order", "says when another device changed the store"),
+  c(D + "StoreCompareSheet.tsx", "StoreCompareSheet", "tests/shopping/store-compare-ui.test.tsx", "not open by default",
+    "calls a store cheapest", "Current store", "no saved stores", "one store", "no prices", "stale prices", "mixed currency", "off",
+    "failed read", "assigning a chosen store fails"),
+  c(D + "SharePreviewSheet.tsx", "SharePreviewSheet", "tests/shopping/share-preview-ui.test.tsx", "opens a preview first",
+    "leaves out rule marks", "toggles rule marks", "falls back to clipboard", "clipboard failure"),
+  c(D + "NearbyLunchPanel.tsx", "NearbyLunchPanel", "tests/shopping/jados-nearby-lunch.test.ts", "denied location manual fallback",
+    "independent home/travel area save & erase", "honest fallback"),
+  c(D + "RetailerHandoffSheet.tsx", "RetailerHandoffSheet", "tests/shopping/jados-modes-areas-handoff.test.ts",
+    "explicit non-order warning", "matched/uncovered breakdown", "unsupported channel"),
+  c(D + "BudgetOverviewCard.tsx", "BudgetOverviewCard", R0, "under budget", "near budget", "over budget", "no target presets",
+    "no prices empty state"),
+  c(D + "BudgetSheet.tsx", "BudgetSheet", R0, "target presets", "custom target", "mode deltas", "top cost drivers"),
+  c(D + "StoreCard.tsx", "StoreCard", R0, "estimated total", "favorite toggle", "Set as my store", "Directions"),
+  c(D + "PickSheet.tsx", "PickSheet", R0, "PickSheet"),
+  c(D + "IdeasSheet.tsx", "IdeasSheet", R0, "IdeasSheet"),
+  c(D + "PlanSheet.tsx", "PlanSheet", R0, "PlanSheet"),
+  c(D + "PantryPhotoSheet.tsx", "PantryPhotoSheet", R0, "PantryPhotoSheet"),
+  c(D + "NearbyLunchSheet.tsx", "NearbyLunchSheet", R0, "NearbyLunchSheet"),
 ];

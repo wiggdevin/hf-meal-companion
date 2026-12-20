@@ -1,16 +1,10 @@
 // @vitest-environment jsdom
-/**
- * Render spec for the Lane 4 Body cards (tests/cards/manifest/body.ts): Liquid Dynamic Nutrition,
- * Exercise, and Sleep & recovery. Every state is a function of props, so a static render is the
- * whole card.
- */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { SYNCED_EVENT } from "@/lib/sync/client";
-import LiquidDynamicCard, { formatDelta, macroRows, type LiquidDynamicCardProps }
-  from "@/components/body/LiquidDynamicCard";
+import LiquidDynamicCard, { formatDelta, macroRows, type LiquidDynamicCardProps } from "@/components/body/LiquidDynamicCard";
 import NativeAppleHealthCard from "@/components/body/NativeAppleHealthCard";
 import { useLiquidBody } from "@/components/body/useLiquidBody";
 import ExerciseSection, { parseKcal, type ExerciseSectionProps } from "@/components/body/ExerciseSection";
@@ -18,10 +12,10 @@ import SleepRecoveryCard, { hoursText, type SleepRecoveryCardProps } from "@/com
 import { COPY } from "@/lib/nutrition/liquid-dynamic";
 import type { LiquidDynamicResult } from "@/lib/nutrition/liquid-dynamic-types";
 import type { SleepNight, Workout } from "@/lib/health/workouts";
+import { expectText, jsonRes, TEST_UID } from "./_fixtures";
 
 const BASE = { kcal: 2000, protein: 140, carbs: 200, fat: 70 };
 const UP = { kcal: 2200, protein: 140, carbs: 250, fat: 70 };
-
 const RESULT: LiquidDynamicResult = {
   version: "liquid-1.0.0", date: "2026-09-15", status: "active", mode: "balanced", baseline: BASE,
   dynamic: UP, delta: { kcal: 200, protein: 0, carbs: 50, fat: 0 }, band: { low: 2100, high: 2300 },
@@ -32,224 +26,104 @@ const RESULT: LiquidDynamicResult = {
   drivers: [{ kind: "exercise", label: "Strength session", deltaKcal: 200, detail: "45 min, logged here" }],
   summary: "A strength day: more carbs to refuel.",
 };
-
 const PREFS = { enabled: true, mode: "balanced" as const, weeklyRebalance: true };
-
-function card(props: Partial<LiquidDynamicCardProps> = {}): string {
-  return renderToStaticMarkup(<LiquidDynamicCard result={RESULT} status="ready" offline={false} fetchedAt={null}
+const WORKOUT: Workout = {
+  id: "w1", modality: "strength", title: null, start: "2026-09-15T21:00:00.000Z",
+  end: "2026-09-15T21:45:00.000Z", tz: "UTC", activeKcal: 310, distanceM: null, avgHrBpm: null,
+  rpe: 7, notes: null, source: "apple_healthkit", rev: 1,
+};
+const NIGHT: SleepNight = {
+  date: "2026-09-14", minutes: 444, source: "oura", hrv: 45, rhr: 48, readiness: 81, manual: null,
+};
+const ok = async () => true;
+const card = (props: Partial<LiquidDynamicCardProps> = {}) => renderToStaticMarkup(
+  <LiquidDynamicCard result={RESULT} status="ready" offline={false} fetchedAt={null}
     preferences={PREFS} saving={false} onChange={() => {}} onRetry={() => {}} {...props} />);
+const exercise = (props: Partial<ExerciseSectionProps> = {}) => renderToStaticMarkup(
+  <ExerciseSection workouts={[WORKOUT]} offline={false} loading={false} onLog={ok} onDelete={ok} onRpe={ok} {...props} />);
+const sleep = (props: Partial<SleepRecoveryCardProps> = {}) => renderToStaticMarkup(
+  <SleepRecoveryCard nights={[NIGHT]} today="2026-09-15" recovery="primed" offline={false} loading={false} onLog={ok} {...props} />);
+
+function mockLiquidFetch(opts: { shouldFail?: () => boolean; onPost?: (init?: RequestInit) => Response } = {}) {
+  return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes("/api/health/workouts") && init?.method === "POST" && opts.onPost) return opts.onPost(init);
+    if (url.includes("/api/nutrition/dynamic/preferences")) return jsonRes(PREFS);
+    if (url.includes("/api/nutrition/dynamic")) {
+      return opts.shouldFail?.() ? jsonRes({ error: "rate_limit_unavailable" }, 503) : jsonRes(RESULT);
+    }
+    if (url.includes("/api/health/workouts")) return jsonRes({ workouts: [] });
+    if (url.includes("/api/health/sleep")) return jsonRes({ nights: [] });
+    return new Response("{}", { status: 404 });
+  });
 }
 
-const WORKOUT: Workout = { id: "w1", modality: "strength", title: null, start: "2026-09-15T21:00:00.000Z",
-  end: "2026-09-15T21:45:00.000Z", tz: "UTC", activeKcal: 310, distanceM: null, avgHrBpm: null, rpe: 7,
-  notes: null, source: "apple_healthkit", rev: 1 };
-
-function exercise(props: Partial<ExerciseSectionProps> = {}): string {
-  const ok = async () => true;
-  return renderToStaticMarkup(<ExerciseSection workouts={[WORKOUT]} offline={false} loading={false}
-    onLog={ok} onDelete={ok} onRpe={ok} {...props} />);
-}
-
-const NIGHT: SleepNight = { date: "2026-09-14", minutes: 444, source: "oura", hrv: 45, rhr: 48, readiness: 81,
-  manual: null };
-
-function sleep(props: Partial<SleepRecoveryCardProps> = {}): string {
-  return renderToStaticMarkup(<SleepRecoveryCard nights={[NIGHT]} today="2026-09-15" recovery="primed" offline={false}
-    loading={false} onLog={async () => true} {...props} />);
-}
-
-describe("LiquidDynamicCard", () => {
-  it("loading: says it is reading today", () => {
-    expect(card({ result: null, status: "loading" })).toContain("Reading today");
-  });
-
-  it("error: offers a retry and never renders stale active numbers even if result is passed", () => {
-    const emptyErr = card({ result: null, status: "error" });
-    expect(emptyErr).toContain("Try again");
-    const staleErr = card({ result: RESULT, status: "error" });
-    expect(staleErr).toContain("Try again");
-    expect(staleErr).not.toContain("2,200 kcal");
-    expect(staleErr).not.toContain("Plan 2,000 kcal");
-    expect(staleErr).not.toContain("Balanced");
-  });
-
-  it("needs profile: one line and no numbers", () => {
-    const html = card({ result: { ...RESULT, status: "needs_profile", baseline: null, dynamic: null,
-      delta: null, band: null, summary: COPY.needsProfile } });
-    expect(html).toContain(COPY.needsProfile);
-    expect(html).not.toContain("kcal");
-  });
-
-  it("held: neutral copy, no numbers, no toggle and no mode", () => {
-    const html = card({ result: { ...RESULT, status: "held", baseline: null, dynamic: null, delta: null, band: null,
-      week: { days: [], rollKcal: 0, loggedDays: 0 }, drivers: [], summary: COPY.held } });
-    expect(html).toContain(COPY.held);
-    expect(html).not.toMatch(/kcal|Turn on|Turn off|Balanced|Why today/);
-  });
-
-  it("off preview: the overlay is labelled a preview with a turn-on switch", () => {
-    const html = card({ preferences: { ...PREFS, enabled: false }, result: { ...RESULT, status: "off",
+describe("LiquidDynamicCard, ExerciseSection, and SleepRecoveryCard", () => {
+  it.each([
+    ["loading", { result: null, status: "loading" as const }, ["Reading today"], []],
+    ["error empty", { result: null, status: "error" as const }, ["Try again"], []],
+    ["error hides stale active", { result: RESULT, status: "error" as const },
+      ["Try again"], ["2,200 kcal", "Plan 2,000 kcal", "Balanced"]],
+    ["needs profile", { result: { ...RESULT, status: "needs_profile" as const, baseline: null, dynamic: null,
+      delta: null, band: null, summary: COPY.needsProfile } }, [COPY.needsProfile], ["kcal"]],
+    ["held", { result: { ...RESULT, status: "held" as const, baseline: null, dynamic: null, delta: null,
+      band: null, week: { days: [], rollKcal: 0, loggedDays: 0 }, drivers: [], summary: COPY.held } },
+      [COPY.held], [/kcal|Turn on|Turn off|Balanced|Why today/]],
+    ["off preview", { preferences: { ...PREFS, enabled: false }, result: { ...RESULT, status: "off" as const,
       dynamic: null, delta: null, band: null, summary: COPY.off,
-      preview: { dynamic: UP, delta: RESULT.delta!, band: RESULT.band! } } });
-    expect(html).toContain("Preview");
-    expect(html).toContain("Turn on daily adjustments");
-    expect(html).not.toContain("Why today adjusted");
-  });
+      preview: { dynamic: UP, delta: RESULT.delta!, band: RESULT.band! } } },
+      ["Preview", "Turn on daily adjustments"], ["Why today adjusted"]],
+    ["active", {}, ["Plan 2,000 kcal", "2,200 kcal", "bg-gauge-protein", "1 of 2 days logged",
+      "Why today adjusted", "Turn off daily adjustments"], []],
+    ["offline", { offline: true, fetchedAt: new Date().toISOString() }, ["Offline"], []],
+  ])("LiquidDynamicCard %s", (_name, props, present, absent) => { expectText(card(props), present, absent); });
 
-  it("active: baseline beside the day's figure, the week strip and the why", () => {
-    const html = card();
-    expect(html).toContain("Plan 2,000 kcal");
-    expect(html).toContain("2,200 kcal");
-    expect(html).toContain("bg-gauge-protein");
-    expect(html).toContain("1 of 2 days logged");
-    expect(html).toContain("Why today adjusted");
-    expect(html).toContain("Turn off daily adjustments");
-  });
+  it("checks macro helpers, ExerciseSection populated/empty/loading/offline, and SleepRecoveryCard populated states (JE-019)", () => {
+    expect(macroRows(BASE, UP).find((r) => r.key === "kcal")).toMatchObject({ delta: 200, width: 100 });
+    expect([formatDelta(-50, "kcal"), formatDelta(0, "g")]).toEqual(["−50 kcal", "no change"]);
 
-  it("offline: shows the age of the cached answer", () => {
-    expect(card({ offline: true, fetchedAt: new Date().toISOString() })).toContain("Offline");
-  });
-
-  it("helpers: rows scale to the larger figure and deltas carry a sign", () => {
-    const rows = macroRows(BASE, UP);
-    expect(rows.find((r) => r.key === "kcal")).toMatchObject({ delta: 200, width: 100 });
-    expect(formatDelta(-50, "kcal")).toBe("−50 kcal");
-    expect(formatDelta(0, "g")).toBe("no change");
-  });
-});
-
-describe("ExerciseSection", () => {
-  it("loading: before the first read", () => {
     expect(exercise({ workouts: null, loading: true })).toContain("Loading your sessions");
-  });
+    expectText(exercise({ workouts: [] }), ["No sessions this week", "Log a session"]);
+    expectText(exercise(), ["1</span> session", "Apple Health", "Remove session"]);
+    expectText(exercise({ workouts: [{ ...WORKOUT, activeKcal: null }] }), ["—</span> kcal"], ["0</span> kcal"]);
+    expect(exercise({ workouts: [{ ...WORKOUT, activeKcal: 0 }] })).toContain("0</span> kcal");
+    expectText(exercise({ offline: true }), ["Offline"], ["Log a session"]);
+    expect([parseKcal("250"), parseKcal(""), parseKcal("-3"), parseKcal("abc")]).toEqual([250, null, null, null]);
 
-  it("empty: no sessions this week, with the logger", () => {
-    const html = exercise({ workouts: [] });
-    expect(html).toContain("No sessions this week");
-    expect(html).toContain("Log a session");
-  });
-
-  it("populated: the week summary, a source badge and the recent list", () => {
-    const html = exercise();
-    expect(html).toContain("1</span> session");
-    expect(html).toContain("Apple Health");
-    expect(html).toContain("Remove session");
-  });
-
-  it("renders unknown week energy as an em dash, never 0, and keeps a measured zero as 0", () => {
-    const unknownHtml = exercise({ workouts: [{ ...WORKOUT, activeKcal: null }] });
-    expect(unknownHtml).toContain("—</span> kcal");
-    expect(unknownHtml).not.toContain("0</span> kcal");
-    const zeroHtml = exercise({ workouts: [{ ...WORKOUT, activeKcal: 0 }] });
-    expect(zeroHtml).toContain("0</span> kcal");
-  });
-
-  it("offline: the cached list without the logger", () => {
-    const html = exercise({ offline: true });
-    expect(html).toContain("Offline");
-    expect(html).not.toContain("Log a session");
-  });
-
-  it("kcal entry accepts whole numbers in range only", () => {
-    expect(parseKcal("250")).toBe(250);
-    expect(parseKcal("")).toBeNull();
-    expect(parseKcal("-3")).toBeNull();
-    expect(parseKcal("abc")).toBeNull();
-  });
-});
-
-describe("SleepRecoveryCard", () => {
-  it("loading: before the first read", () => {
     expect(sleep({ nights: null, loading: true })).toContain("Loading your nights");
-  });
-
-  it("empty: no nights this week, with the hand log", () => {
-    const html = sleep({ nights: [], recovery: null });
-    expect(html).toContain("No sleep recorded");
-    expect(html).toContain("No read yet");
-  });
-
-  it("populated: last night, HRV, heart rate, readiness and the badge", () => {
-    const html = sleep();
-    expect(html).toContain(hoursText(444));
-    expect(html).toContain("45 ms");
-    expect(html).toContain("48 bpm");
-    expect(html).toContain("Primed");
-    expect(html).toContain("never lowers what you eat");
-  });
-
-  it("only calls a night last night when it began yesterday or today (JE-019)", () => {
-    expect(sleep()).toContain("Last night · Oura");
+    expectText(sleep({ nights: [], recovery: null }), ["No sleep recorded", "No read yet"]);
+    expectText(sleep(), [hoursText(444), "45 ms", "48 bpm", "Primed", "never lowers what you eat", "Last night · Oura"]);
     expect(sleep({ today: "2026-09-14" })).toContain("Last night · Oura");
-    const old = sleep({ today: "2026-09-16" });
-    expect(old).toContain("Night of Mon, Sep 14 · Oura");
-    expect(old).not.toContain("Last night ·");
-  });
-
-  it("offline: the cached nights without the hand log", () => {
-    const html = sleep({ offline: true });
-    expect(html).toContain("Offline");
-    expect(html).not.toContain("Log last night");
+    expectText(sleep({ today: "2026-09-16" }), ["Night of Mon, Sep 14 · Oura"], ["Last night ·"]);
+    expectText(sleep({ offline: true }), ["Offline"], ["Log last night"]);
   });
 });
 
-describe("useLiquidBody refresh failures", () => {
-  afterEach(() => {
-    cleanup();
-    unbindAccount();
-    localStorage.clear();
-    vi.restoreAllMocks();
-  });
+describe("useLiquidBody and NativeAppleHealthCard", () => {
+  afterEach(() => { cleanup(); unbindAccount(); localStorage.clear(); delete window.jadasNative; vi.restoreAllMocks(); });
 
   it("clears stale active dynamic state on a transient 503 refresh failure", async () => {
-    bindAccount("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+    bindAccount(TEST_UID);
     let failDynamic = false;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url.includes("/api/nutrition/dynamic/preferences")) {
-        return new Response(JSON.stringify(PREFS), { status: 200, headers: { "content-type": "application/json" } });
-      }
-      if (url.includes("/api/nutrition/dynamic")) {
-        if (failDynamic) {
-          return new Response(JSON.stringify({ error: "rate_limit_unavailable" }),
-            { status: 503, headers: { "content-type": "application/json" } });
-        }
-        return new Response(JSON.stringify(RESULT), { status: 200, headers: { "content-type": "application/json" } });
-      }
-      if (url.includes("/api/health/workouts")) {
-        return new Response(JSON.stringify({ workouts: [] }), { status: 200, headers: { "content-type": "application/json" } });
-      }
-      if (url.includes("/api/health/sleep")) {
-        return new Response(JSON.stringify({ nights: [] }), { status: 200, headers: { "content-type": "application/json" } });
-      }
-      return new Response("{}", { status: 404 });
-    });
-
+    mockLiquidFetch({ shouldFail: () => failDynamic });
     const { result } = renderHook(() => useLiquidBody());
     await waitFor(() => expect(result.current.dynamicStatus).toBe("ready"));
     expect(result.current.dynamic?.value?.dynamic?.kcal).toBe(2200);
-
     failDynamic = true;
     await act(async () => { window.dispatchEvent(new Event(SYNCED_EVENT)); });
     await waitFor(() => expect(result.current.dynamicStatus).toBe("error"));
     expect(result.current.dynamic).toBeNull();
   });
 
-  it("JE-003 a second tap after a lost answer re-sends the same workout, and the next log is a new one", async () => {
-    bindAccount("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
-    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
-      { status, headers: { "content-type": "application/json" } });
+  it("JE-003 re-sends the same workout after a lost answer, then generates a new requestId", async () => {
+    bindAccount(TEST_UID);
     const posts: { requestId: string; start: string; end: string }[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url.includes("/api/health/workouts") && init?.method === "POST") {
-        posts.push(JSON.parse(String(init.body)));
+    mockLiquidFetch({
+      onPost: (init) => {
+        posts.push(JSON.parse(String(init?.body)));
         if (posts.length === 1) throw new TypeError("the answer was lost");
-        return json({ workout: WORKOUT });
-      }
-      if (url.includes("/api/health/workouts")) return json({ workouts: [] });
-      if (url.includes("/api/health/sleep")) return json({ nights: [] });
-      return json(url.includes("preferences") ? PREFS : RESULT);
+        return jsonRes({ workout: WORKOUT });
+      },
     });
     const { result } = renderHook(() => useLiquidBody());
     await waitFor(() => expect(result.current.dynamicStatus).toBe("ready"));
@@ -261,42 +135,24 @@ describe("useLiquidBody refresh failures", () => {
     expect(posts[2].requestId).not.toBe(posts[0].requestId);
   });
 
-  it("NativeAppleHealthCard hidden on web renders nothing without the iOS bridge", () => {
-    const { container } = render(<NativeAppleHealthCard />);
+  it("renders NativeAppleHealthCard hidden on web, ready actions, connected, and syncing events on iOS", async () => {
+    const { container, unmount } = render(<NativeAppleHealthCard />);
     expect(container.firstChild).toBeNull();
-  });
-
-  it("NativeAppleHealthCard ready state connects and syncs through the iOS bridge", () => {
-    const authorizeHealth = vi.fn();
-    const syncHealth = vi.fn();
-    const getHealthStatus = vi.fn();
+    unmount();
+    const [authorizeHealth, syncHealth, getHealthStatus] = [vi.fn(), vi.fn(), vi.fn()];
     window.jadasNative = { isNativeIOS: true, authorizeHealth, syncHealth, getHealthStatus };
-    try {
-      render(<NativeAppleHealthCard />);
-      expect(screen.getByText("Apple Health")).toBeTruthy();
-      expect(getHealthStatus).toHaveBeenCalledTimes(1);
-      fireEvent.click(screen.getByRole("button", { name: "Connect Apple Health" }));
-      expect(authorizeHealth).toHaveBeenCalledTimes(1);
-      fireEvent.click(screen.getByRole("button", { name: "Sync now" }));
-      expect(syncHealth).toHaveBeenCalledTimes(1);
-    } finally {
-      delete window.jadasNative;
-    }
-  });
-
-  it("NativeAppleHealthCard connected and syncing states reflect native HealthKit events", async () => {
-    window.jadasNative = { isNativeIOS: true, getHealthStatus: vi.fn() };
-    try {
-      render(<NativeAppleHealthCard />);
-      await act(async () => {
-        window.dispatchEvent(new CustomEvent("jadas:health-status", {
-          detail: { authorized: true, syncing: true, status: "Syncing…" },
-        }));
-      });
-      expect(screen.getByText("Connected")).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Syncing…" })).toBeTruthy();
-    } finally {
-      delete window.jadasNative;
-    }
+    render(<NativeAppleHealthCard />);
+    expect(screen.getByText("Apple Health")).toBeTruthy();
+    expect(getHealthStatus).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Connect Apple Health" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sync now" }));
+    expect([authorizeHealth.mock.calls.length, syncHealth.mock.calls.length]).toEqual([1, 1]);
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("jadas:health-status", {
+        detail: { authorized: true, syncing: true, status: "Syncing…" },
+      }));
+    });
+    expect(screen.getByText("Connected")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Syncing…" })).toBeTruthy();
   });
 });

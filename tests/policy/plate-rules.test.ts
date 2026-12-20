@@ -1,8 +1,4 @@
-/**
- * Phase 18 W2b, acceptance 8: the meal-level kosher rule (lib/policy/plate-rules.ts). A kosher
- * account's plate is rejected when it holds deterministic meat beside deterministic dairy, and when
- * any food's meat or dairy evidence is unknown. Evidence is deterministic only; no Jev input exists.
- */
+/** Phase 18 W2b acceptance 8: meal-level kosher meat+dairy rule (deterministic evidence only). */
 import { describe, expect, it } from "vitest";
 import { clearanceName, deriveItem, type UniverseItem } from "@/lib/foods/universe/derive";
 import { UNIVERSE } from "@/lib/foods/universe/manifest";
@@ -11,78 +7,48 @@ import { checkPlateRules, plateFoodEvidence, type PlateFoodEvidence } from "@/li
 const food = (foodName: string, extra: Parameters<typeof plateFoodEvidence>[0] = {}) =>
   plateFoodEvidence({ foodName, ...extra });
 
-describe("plate food evidence", () => {
-  it.each([
-    ["Chicken breast", { meat: "present", dairy: "absent" }],
-    ["Beef", { meat: "present", dairy: "absent" }],
-    ["Cheddar", { meat: "absent", dairy: "present" }],
-    ["Milk", { meat: "absent", dairy: "present" }],
-    ["Salmon", { meat: "absent", dairy: "absent" }],
-    ["Rice", { meat: "absent", dairy: "absent" }],
-    ["Broccoli", { meat: "absent", dairy: "absent" }],
-    ["Eggs", { meat: "absent", dairy: "absent" }],
-    ["Mystery stew", { meat: "unknown", dairy: "unknown" }],
-  ] as const)("%s", (name, expected) => {
-    expect(food(name)).toEqual(expected);
-  });
-
-  it("reads meat and dairy words in the ingredient text", () => {
+describe("plate food evidence and kosher meat/dairy rule", () => {
+  it("classifies meat/dairy evidence and enforces kosher plates including across universe pairs/triples", () => {
+    for (const [n, exp] of [
+      ["Chicken breast", { meat: "present", dairy: "absent" }], ["Beef", { meat: "present", dairy: "absent" }],
+      ["Cheddar", { meat: "absent", dairy: "present" }], ["Milk", { meat: "absent", dairy: "present" }],
+      ["Salmon", { meat: "absent", dairy: "absent" }], ["Rice", { meat: "absent", dairy: "absent" }],
+      ["Broccoli", { meat: "absent", dairy: "absent" }], ["Eggs", { meat: "absent", dairy: "absent" }],
+      ["Mystery stew", { meat: "unknown", dairy: "unknown" }],
+    ] as const) expect(food(n), n).toEqual(exp);
     expect(food("House special", { ingredientsText: "rice, chicken broth, salt" }).meat).toBe("present");
     expect(food("House special", { ingredientsText: "pasta, butter, salt" }).dairy).toBe("present");
-  });
-});
-
-describe("kosher: meat with dairy (W2b acceptance 8)", () => {
-  const kosher = ["kosher"] as const;
-
-  it.each([
-    ["chicken with cheddar", ["Chicken breast", "Cheddar"]],
-    ["beef with milk", ["Beef", "Milk"]],
-    ["turkey, rice and butter", ["Turkey", "Rice", "Butter"]],
-    ["a meat dish cooked in cream", ["Rice", "House special"], { ingredientsText: "lamb, cream, salt" }],
-  ] as const)("rejects %s", (_label, names, extra?) => {
-    const foods = names.map((name, i) => food(name, i === names.length - 1 ? extra ?? {} : {}));
-    expect(checkPlateRules([...kosher], foods)).toEqual({ ok: false, rule: "kosher_meat_dairy", reason: "meat_with_dairy" });
-  });
-
-  it.each([
-    ["a stew of unknown make-up", ["Mystery stew", "Rice"]],
-    ["one unproven side beside meat", ["Chicken breast", "Sauce"]],
-    ["one unproven side beside dairy", ["Yogurt", "Granola bar"]],
-  ] as const)("rejects %s as unproven", (_label, names) => {
-    expect(checkPlateRules([...kosher], names.map((name) => food(name))))
-      .toEqual({ ok: false, rule: "kosher_meat_dairy", reason: "unproven" });
-  });
-
-  it.each([
-    ["meat without dairy", ["Chicken breast", "Rice", "Broccoli"]],
-    ["dairy without meat", ["Yogurt", "Banana"]],
-    ["fish and dairy (fish is pareve)", ["Salmon", "Milk"]],
-  ] as const)("allows %s", (_label, names) => {
-    expect(checkPlateRules([...kosher], names.map((name) => food(name)))).toEqual({ ok: true });
-  });
-
-  it("does not apply without the kosher flag", () => {
+    for (const [names, extra] of [
+      [["Chicken breast", "Cheddar"]], [["Beef", "Milk"]], [["Turkey", "Rice", "Butter"]],
+      [["Rice", "House special"], { ingredientsText: "lamb, cream, salt" }],
+    ] as [string[], Parameters<typeof plateFoodEvidence>[0]?][]) {
+      const foods = names.map((n, i) => food(n, i === names.length - 1 ? extra ?? {} : {}));
+      expect(checkPlateRules(["kosher"], foods))
+        .toEqual({ ok: false, rule: "kosher_meat_dairy", reason: "meat_with_dairy" });
+    }
+    for (const names of [["Mystery stew", "Rice"], ["Chicken breast", "Sauce"], ["Yogurt", "Granola bar"]]) {
+      expect(checkPlateRules(["kosher"], names.map((n) => food(n))))
+        .toEqual({ ok: false, rule: "kosher_meat_dairy", reason: "unproven" });
+    }
+    for (const names of [["Chicken breast", "Rice", "Broccoli"], ["Yogurt", "Banana"], ["Salmon", "Milk"]]) {
+      expect(checkPlateRules(["kosher"], names.map((n) => food(n)))).toEqual({ ok: true });
+    }
     expect(checkPlateRules(["vegetarian"], [food("Chicken breast"), food("Cheddar")])).toEqual({ ok: true });
     expect(checkPlateRules([], [food("Mystery stew")])).toEqual({ ok: true });
-  });
 
-  it("over every pair and triple drawn from the universe, no accepted plate mixes or leaves a gap", () => {
-    const items = UNIVERSE.map(deriveItem).filter((item): item is UniverseItem => item !== null);
-    const evidence = items.map((item) => plateFoodEvidence({ foodName: item.row.sr,
-      wholeFoodName: clearanceName(item.row) }));
+    const ev = UNIVERSE.map(deriveItem).filter((i): i is UniverseItem => i !== null)
+      .map((i) => plateFoodEvidence({ foodName: i.row.sr, wholeFoodName: clearanceName(i.row) }));
     let accepted = 0;
     const check = (plate: PlateFoodEvidence[]) => {
-      const verdict = checkPlateRules(["kosher"], plate);
-      const mixes = plate.some((f) => f.meat === "present") && plate.some((f) => f.dairy === "present");
+      const mix = plate.some((f) => f.meat === "present") && plate.some((f) => f.dairy === "present");
       const gap = plate.some((f) => f.meat === "unknown" || f.dairy === "unknown");
-      expect(verdict.ok).toBe(!mixes && !gap);
-      if (verdict.ok) accepted += 1;
+      expect(checkPlateRules(["kosher"], plate).ok).toBe(!mix && !gap);
+      if (!mix && !gap) accepted += 1;
     };
-    for (let i = 0; i < evidence.length; i += 1) {
-      for (let j = i + 1; j < evidence.length; j += 7) {
-        check([evidence[i], evidence[j]]);
-        check([evidence[i], evidence[j], evidence[(i + j) % evidence.length]]);
+    for (let i = 0; i < ev.length; i += 1) {
+      for (let j = i + 1; j < ev.length; j += 7) {
+        check([ev[i], ev[j]]);
+        check([ev[i], ev[j], ev[(i + j) % ev.length]]);
       }
     }
     expect(accepted).toBeGreaterThan(0);

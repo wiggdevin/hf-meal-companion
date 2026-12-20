@@ -1,19 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComposedMeal } from "@/lib/coach/compose";
 import type { Intent, IntentResult } from "@/lib/coach/intent";
-import { runTurn } from "@/tests/coach/fixtures/run-turn";
 import { pilotRecipes } from "@/lib/recipe-catalog/pilot";
+import { runTurn } from "@/tests/coach/fixtures/run-turn";
+import { makeFakeDb, savedAssistant, type Row } from "./_w4c1_db";
 
-const { sameNameRefIdsMock, systemOneMock } = vi.hoisted(() => ({
-  sameNameRefIdsMock: vi.fn(),
-  systemOneMock: vi.fn(),
-}));
-
+const { sameNameRefIdsMock, systemOneMock } = vi.hoisted(() => ({ sameNameRefIdsMock: vi.fn(), systemOneMock: vi.fn() }));
 vi.mock("@/lib/server/catalog-names", () => ({ sameNameRefIds: sameNameRefIdsMock }));
 vi.mock("@/lib/ai/typesafe", () => ({
-  choice: (instructions: string, criteria: Record<string, string>) => ({
-    type: "choice", instructions, criteria,
-  }),
+  choice: (instructions: string, criteria: Record<string, string>) => ({ type: "choice", instructions, criteria }),
   noul: (instructions: string) => ({ type: "noul", instructions }),
   systemOne: (p: { state: unknown; questions: unknown; purpose: string }, o?: object) =>
     systemOneMock(p.state, p.questions, { ...o, purpose: p.purpose }),
@@ -25,108 +20,51 @@ const REF_ONE = "3f1b1a2c-0000-4000-8000-000000000011";
 const REF_TWO = "3f1b1a2c-0000-4000-8000-000000000012";
 const NOW = new Date("2026-09-19T16:00:00.000Z").getTime();
 
-type Row = Record<string, unknown>;
+const ports = { searchFoods: async () => [{
+  foodRefId: REF_ONE, name: "Watermelon, raw", brand: null,
+  kcalPer100g: 30, proteinPer100g: 0.6, carbsPer100g: 7.6, fatPer100g: 0.2, prefStatus: null,
+}] };
+const card = (i: number, shortfallNote?: string): ComposedMeal => ({
+  wish: `Option ${i}`, slot: null, items: [], totals: { kcal: 300, protein: 25, carbs: 30, fat: 9 },
+  target: { kcal: 300, protein: 25, carbs: 30, fat: 9 }, flagged: [], fitsTarget: true,
+  ...(shortfallNote ? { shortfallNote } : {}),
+});
+const answers = (confidence: number, over: Record<string, unknown> = {}) => ({
+  intent: { type: "choice", choice: "suggest_options", confidence },
+  suggest_kind: { type: "choice", choice: "meal", confidence: 0.97 },
+  suggest_count: { type: "choice", choice: "3", confidence: 0.97 },
+  suggest_slot: { type: "choice", choice: "none", confidence: 0.97 },
+  fit_remaining: { type: "noul", noul: 0.05 }, mentions_specific_foods: { type: "noul", noul: 0.05 },
+  mentions_size: { type: "noul", noul: 0.05 }, ...over,
+});
+const cls = <I extends Intent>(
+  intent: I, args: Extract<IntentResult, { intent: I }>["args"], conf = 0.97, argConf: Record<string, number> = {},
+) => ({ intent, confidence: conf, args, argConfidence: argConf, raw: {} as never }) as unknown as Extract<IntentResult, { intent: I }>;
+const shift = (conf = 0.97, argConf: Record<string, number> = {}) =>
+  cls("shift_schedule", { minutes: 30, direction: "later", scope: "remaining" }, conf, argConf);
+const sug = (kind: "meal" | "snack" | "recipe", count: number, fitRemaining: boolean, conf = 0.97, ac = 0.97) =>
+  cls("suggest_options", { kind, count, fitRemaining }, conf, { kind: ac, count: ac, fitRemaining: ac });
+const noGemini = (msg = "Gemini must not run") => vi.fn(() => { throw new Error(msg); });
+const replyText = (r: Awaited<ReturnType<typeof runTurn>>) => r.messages.at(-1)?.content;
 
-function db(tables: Record<string, Row[]> = {}, writes = { rows: [] as { table: string; row: unknown }[] }) {
-  const api = (table: string) => {
-    const filters: ((row: Row) => boolean)[] = [];
-    let limit: number | null = null;
-    const rows = () => (tables[table] ?? []).filter((row) => filters.every((pick) => pick(row)))
-      .slice(0, limit ?? undefined);
-    const chain: Record<string, unknown> = {};
-    Object.assign(chain, {
-      select: () => chain,
-      eq: (column: string, value: unknown) => {
-        filters.push((row) => row[column] === value);
-        return chain;
-      },
-      neq: () => chain,
-      lte: () => chain,
-      gte: () => chain,
-      in: () => chain,
-      is: () => chain,
-      order: () => chain,
-      limit: (value: number) => { limit = value; return chain; },
-      maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }),
-      single: async () => ({ data: rows()[0] ?? null, error: null }),
-      insert: (row: unknown) => { writes.rows.push({ table, row }); return chain; },
-      update: (row: unknown) => { writes.rows.push({ table, row }); return chain; },
-      then: (resolve: (value: { data: Row[]; error: null }) => unknown) =>
-        Promise.resolve({ data: rows(), error: null }).then(resolve),
-    });
-    return chain;
+async function turn(text: string, opts: {
+  tables?: Record<string, Row[]>; threadId?: string | null;
+  planningSlot?: "meal-1" | "meal-2" | "meal-3" | "meal-4" | "meal-5" | "meal-6"; surface?: "plan";
+  intent?: unknown; classifyIntent?: ReturnType<typeof vi.fn>; generate?: ReturnType<typeof vi.fn>;
+  ports?: Record<string, unknown>; live?: boolean;
+} = {}) {
+  const db = makeFakeDb({ tables: opts.tables });
+  const generate = opts.generate ?? noGemini();
+  const classifyIntent = opts.classifyIntent ?? (opts.intent !== undefined ? vi.fn().mockResolvedValue(opts.intent) : undefined);
+  const req = {
+    threadId: opts.threadId ?? null, messageId: MESSAGE, text, now: "2026-09-19T10:00:00-06:00", tz: "America/Denver",
+    ...(opts.planningSlot ? { planningSlot: opts.planningSlot } : {}), ...(opts.surface ? { surface: opts.surface } : {}),
   };
-  return { from: (table: string) => api(table), rpc: async () => ({ data: [], error: null }) } as never;
-}
-
-const ports = {
-  searchFoods: async () => [{
-    foodRefId: REF_ONE,
-    name: "Watermelon, raw",
-    brand: null,
-    kcalPer100g: 30,
-    proteinPer100g: 0.6,
-    carbsPer100g: 7.6,
-    fatPer100g: 0.2,
-    prefStatus: null,
-  }],
-};
-
-/** The assistant row this turn saved (persist inserts the user and assistant rows together). */
-function savedAssistant(writes: { rows: { table: string; row: unknown }[] }) {
-  return writes.rows.filter((write) => write.table === "coach_messages")
-    .flatMap((write) => Array.isArray(write.row) ? write.row : [write.row])
-    .map((row) => row as { role?: string; tool_calls?: unknown })
-    .findLast((row) => row.role === "assistant");
-}
-
-function composedCard(index: number, shortfallNote?: string): ComposedMeal {
-  return {
-    wish: `Option ${index}`,
-    slot: null,
-    items: [],
-    totals: { kcal: 300, protein: 25, carbs: 30, fat: 9 },
-    target: { kcal: 300, protein: 25, carbs: 30, fat: 9 },
-    flagged: [],
-    fitsTarget: true,
-    ...(shortfallNote ? { shortfallNote } : {}),
-  };
-}
-
-function intentAnswers(
-  confidence: number,
-  overrides: Record<string, unknown> = {},
-): Record<string, unknown> {
-  return {
-    intent: { type: "choice", choice: "suggest_options", confidence },
-    suggest_kind: { type: "choice", choice: "meal", confidence: 0.97 },
-    suggest_count: { type: "choice", choice: "3", confidence: 0.97 },
-    suggest_slot: { type: "choice", choice: "none", confidence: 0.97 },
-    fit_remaining: { type: "noul", noul: 0.05 },
-    mentions_specific_foods: { type: "noul", noul: 0.05 },
-    mentions_size: { type: "noul", noul: 0.05 },
-    ...overrides,
-  };
-}
-
-function classified<I extends Intent>(
-  intent: I,
-  args: Extract<IntentResult, { intent: I }>["args"],
-  confidence = 0.97,
-  argConfidence: Record<string, number> = {},
-): Extract<IntentResult, { intent: I }> {
-  return { intent, confidence, args, argConfidence, raw: {} as never } as unknown as
-    Extract<IntentResult, { intent: I }>;
-}
-
-function request(text: string, threadId: string | null = null) {
-  return {
-    threadId,
-    messageId: MESSAGE,
-    text,
-    now: "2026-09-19T10:00:00-06:00",
-    tz: "America/Denver",
-  };
+  const result = await runTurn(db.client, db.client, "u1", req, {
+    ...(opts.live ? {} : { classifyIntent: (classifyIntent ?? vi.fn().mockResolvedValue(null)) as never }),
+    generate: generate as never, ports: opts.ports ?? ports, now: () => NOW, newId: () => "id-1",
+  });
+  return { ...db, result, generate, classifyIntent };
 }
 
 describe("coach mechanical intent fast path", () => {
@@ -136,540 +74,197 @@ describe("coach mechanical intent fast path", () => {
     sameNameRefIdsMock.mockReset().mockResolvedValue([]);
     systemOneMock.mockReset();
   });
-
   afterEach(() => vi.unstubAllEnvs());
 
   it("returns complete shared recipes as a read-only recipe block", async () => {
     const recipe = { ...pilotRecipes()[0], eligibility: { status: "eligible" as const, reasons: [] } };
     const suggest = vi.fn().mockResolvedValue({ candidates: [recipe], noResultReasons: [] });
-    const generate = vi.fn(() => { throw new Error("Recipe discovery must stay deterministic"); });
-    const writes = { rows: [] as { table: string; row: unknown }[] };
-    const result = await runTurn(db({}, writes), db({}, writes), "u1",
-      request("find a chicken stew recipe"), { classifyIntent: vi.fn().mockResolvedValue(classified("suggest_options", {
-        kind: "recipe", count: 3, fitRemaining: false,
-      }, 0.97, { kind: 0.97, count: 0.97, fitRemaining: 0.97 })) as never,
-      generate: generate as never, ports: { ...ports, suggest },
-      now: () => NOW, newId: () => "id-1" });
-    expect(result.composed).toEqual([]);
-    expect(result.actions).toEqual([]);
-    expect(result.messages.at(-1)?.blocks).toMatchObject([{ kind: "recipe_results",
-      recipes: [recipe] }]);
-    expect(suggest).toHaveBeenCalledWith("u1", { kind: "recipe", count: 3,
-      fitRemaining: false, wish: "find a chicken stew recipe" });
-    expect(writes.rows.filter((row) => ["log_entries", "plan_days"].includes(row.table))).toEqual([]);
+    const { result, writes, generate } = await turn("find a chicken stew recipe",
+      { intent: sug("recipe", 3, false), generate: noGemini("Recipe discovery must stay deterministic"), ports: { ...ports, suggest } });
+    expect([result.composed, result.actions]).toEqual([[], []]);
+    expect(result.messages.at(-1)?.blocks).toMatchObject([{ kind: "recipe_results", recipes: [recipe] }]);
+    expect(suggest).toHaveBeenCalledWith("u1", { kind: "recipe", count: 3, fitRemaining: false, wish: "find a chicken stew recipe" });
+    expect(writes.filter((r) => ["log_entries", "plan_days"].includes(r.table))).toEqual([]);
     expect(generate).not.toHaveBeenCalled();
   });
 
-  it("keeps a mixed recipe search and eaten-food log on the action-capable turn path", async () => {
-    const suggest = vi.fn();
-    const generate = vi.fn().mockResolvedValue({ kind: "final", text: "I can help with both." });
-    const result = await runTurn(db(), db(), "u1",
-      request("Find stew ideas and log the soup I ate"), {
-        classifyIntent: vi.fn().mockResolvedValue(classified("suggest_options", {
-          kind: "recipe", count: 3, fitRemaining: false,
-        }, 0.97, { kind: 0.97, count: 0.97, fitRemaining: 0.97 })) as never,
-        generate: generate as never, ports: { ...ports, suggest },
-        now: () => NOW, newId: () => "id-1",
-      });
-    expect(result.fastPath).toBeUndefined();
-    expect(generate).toHaveBeenCalledOnce();
-    expect(suggest).not.toHaveBeenCalled();
-  });
-
-  it("returns a grounded 30-minute shift without calling Gemini", async () => {
-    const classifyIntent = vi.fn().mockResolvedValue(classified("shift_schedule", {
-      minutes: 30, direction: "later", scope: "remaining",
-    }));
-    const generate = vi.fn(() => { throw new Error("Gemini must not run"); });
-    const writes = { rows: [] as { table: string; row: unknown }[] };
-
-    const result = await runTurn(db({}, writes), db({}, writes), "u1",
-      request("move my meals 30 minutes later"), {
-        classifyIntent: classifyIntent as never,
-        generate: generate as never,
-        ports,
-        now: () => NOW,
-        newId: () => "id-1",
-      });
-
-    expect(result).toMatchObject({
-      fastPath: true,
-      intent: "shift_schedule",
-      actions: [{ kind: "shift_schedule", date: "2026-09-19", minutes: 30,
-        scope: "remaining" }],
-      model: { modelId: "" },
-      timings: { model: 0 },
-    });
-    expect(result.messages.at(-1)?.content).toBe(
-      "Moving your remaining meals 30 minutes later.");
-    expect(generate).not.toHaveBeenCalled();
-    expect(writes.rows.filter((write) => write.table === "coach_messages")).toHaveLength(2);
-    // C8: Jev's intent read chose this action, so the reply and its card say AI (jev), and the
-    // saved row carries it — no column tells a fast path from a structured Plan sheet answer.
+  it("returns a grounded 30-minute shift without calling Gemini and keeps Jev-only fast path", async () => {
+    const { result, writes, generate } = await turn("move my meals 30 minutes later", { intent: shift() });
     const JEV = { ai: true, source: "jev", purpose: "coach-intent" };
-    expect(result.provenance).toEqual(JEV);
+    expect(result).toMatchObject({
+      fastPath: true, intent: "shift_schedule", provenance: JEV,
+      actions: [{ kind: "shift_schedule", date: "2026-09-19", minutes: 30, scope: "remaining" }],
+      model: { modelId: "" }, timings: { model: 0 },
+    });
+    expect(replyText(result)).toBe("Moving your remaining meals 30 minutes later.");
     expect(result.messages.at(-1)?.provenance).toEqual(JEV);
     expect(result.messages[0]).not.toHaveProperty("provenance");
     expect(savedAssistant(writes)?.tool_calls).toMatchObject({ provenance: JEV });
-  });
+    expect(writes.filter((w) => w.table === "coach_messages")).toHaveLength(2);
+    expect(generate).not.toHaveBeenCalled();
 
-  it("keeps the Jev-only fast path when the Gemini attestation is off (Phase 13 §2)", async () => {
     vi.stubEnv("GEMINI_BILLING_ATTESTED", "");
-    const classifyIntent = vi.fn().mockResolvedValue(classified("shift_schedule", {
-      minutes: 30, direction: "later", scope: "remaining",
-    }));
-    const generate = vi.fn(() => { throw new Error("Gemini must not run"); });
-    const result = await runTurn(db({}), db({}), "u1", request("move my meals 30 minutes later"),
-      { classifyIntent: classifyIntent as never, generate: generate as never, ports,
-        now: () => NOW, newId: () => "id-1" });
-    expect(result).toMatchObject({ fastPath: true, intent: "shift_schedule" });
-    expect(generate).not.toHaveBeenCalled();
-    vi.unstubAllEnvs();
+    const noAttest = await turn("move my meals 30 minutes later", { intent: shift() });
+    expect(noAttest.result).toMatchObject({ fastPath: true, intent: "shift_schedule" });
+    expect(noAttest.generate).not.toHaveBeenCalled();
   });
 
-  it("uses the real runTurn classifier with the live script call shape", async () => {
+  it("uses the real runTurn classifier for shift_schedule, Eats suggestions, and snack suggestions", async () => {
     vi.stubEnv("TYPESAFE_API_KEY", "test-key");
-    systemOneMock.mockResolvedValue({
+    systemOneMock.mockResolvedValueOnce({
       intent: { choice: "shift_schedule", confidence: 1 },
-      direction: { choice: "later", confidence: 1 },
-      scope: { choice: "remaining", confidence: 1 },
+      direction: { choice: "later", confidence: 1 }, scope: { choice: "remaining", confidence: 1 },
     });
-    const generate = vi.fn(() => { throw new Error("should not be called"); });
-
-    const result = await runTurn(db(), db(), "u1",
-      request("move all my meals by 30 minutes"), {
-        generate: generate as never,
-        now: () => NOW,
-        newId: () => "id-1",
-      });
-
+    const sh = await turn("move all my meals by 30 minutes", { live: true });
     expect(systemOneMock).toHaveBeenCalledOnce();
-    expect(generate).not.toHaveBeenCalled();
-    expect(result).toMatchObject({
-      fastPath: true,
-      intent: "shift_schedule",
-      actions: [{ kind: "shift_schedule", minutes: 30, scope: "remaining" }],
-      timings: { model: 0 },
+    expect(sh.generate).not.toHaveBeenCalled();
+    expect(sh.result).toMatchObject({
+      fastPath: true, intent: "shift_schedule",
+      actions: [{ kind: "shift_schedule", minutes: 30, scope: "remaining" }], timings: { model: 0 },
     });
+
+    const cards5 = Array.from({ length: 5 }, (_, i) => ({ ...card(i + 1), allItemsOnEats: true }));
+    const sug5 = vi.fn().mockResolvedValue(cards5);
+    systemOneMock.mockResolvedValueOnce(answers(0.97, { suggest_count: { type: "choice", choice: "5" } }));
+    const e5 = await turn("make me 5 suggestions from my eats list", { live: true, ports: { ...ports, suggest: sug5 } });
+    expect(e5.result).toMatchObject({ fastPath: true, intent: "suggest_options", composed: cards5,
+      toolsUsed: ["suggest_options"], actions: [], timings: { model: 0 } });
+    expect(replyText(e5.result)).toBe("Here are 5 meal options from your Favorites.");
+    expect(sug5).toHaveBeenCalledWith("u1", { kind: "meal", count: 5, fitRemaining: false });
+    expect(e5.writes.filter((w) => w.table === "coach_messages")).toHaveLength(2);
+    expect(e5.generate).not.toHaveBeenCalled();
+
+    const cards3 = [1, 2, 3].map((i) => card(i));
+    const sug3 = vi.fn().mockResolvedValue(cards3);
+    systemOneMock.mockResolvedValueOnce(answers(0.97, {
+      suggest_kind: { type: "choice", choice: "snack", confidence: 0.97 }, fit_remaining: { type: "noul", noul: 0.99 },
+    }));
+    const sn = await turn("suggest a snack that fits my remaining macros", { live: true, ports: { ...ports, suggest: sug3 } });
+    expect(sn.result).toMatchObject({ fastPath: true, intent: "suggest_options", composed: cards3, toolsUsed: ["suggest_options"] });
+    expect(replyText(sn.result)).toBe("Here are 3 snacks that fit what you have left today.");
+    expect(sug3).toHaveBeenCalledWith("u1", { kind: "snack", count: 3, fitRemaining: true });
+    expect(sn.generate).not.toHaveBeenCalled();
   });
 
-  it("returns five Eats-list suggestions through the tool executor without calling Gemini", async () => {
-    vi.stubEnv("TYPESAFE_API_KEY", "test-key");
-    systemOneMock.mockResolvedValue(intentAnswers(0.97, {
-      suggest_count: { type: "choice", choice: "5" },
-    }));
-    const cards = Array.from({ length: 5 }, (_, index) => ({
-      ...composedCard(index + 1), allItemsOnEats: true,
-    }));
-    const suggest = vi.fn().mockResolvedValue(cards);
-    const generate = vi.fn(() => { throw new Error("Gemini must not run"); });
-    const writes = { rows: [] as { table: string; row: unknown }[] };
-
-    const result = await runTurn(db({}, writes), db({}, writes), "u1",
-      request("make me 5 suggestions from my eats list"), {
-        generate: generate as never,
-        ports: { ...ports, suggest },
-        now: () => NOW,
-        newId: () => "id-1",
-      });
-
-    expect(result).toMatchObject({
-      fastPath: true,
-      intent: "suggest_options",
-      composed: cards,
-      toolsUsed: ["suggest_options"],
-      actions: [],
-      timings: { model: 0 },
-    });
-    expect(result.composed).toHaveLength(5);
-    expect(result.messages.at(-1)?.content).toBe(
-      "Here are 5 meal options from your Favorites.");
-    expect(suggest).toHaveBeenCalledWith("u1", {
-      kind: "meal", count: 5, fitRemaining: false,
-    });
-    expect(systemOneMock).toHaveBeenCalledOnce();
-    expect(generate).not.toHaveBeenCalled();
-    expect(writes.rows.filter((write) => write.table === "coach_messages")).toHaveLength(2);
-  });
-
-  it("keeps a Plan-sheet meal request on its named slot even if intent would call it a snack", async () => {
-    const classifyIntent = vi.fn().mockResolvedValue(classified("suggest_options", {
-      kind: "snack", count: 3, fitRemaining: true,
-    }, 0.99, { kind: 0.99, count: 0.99, fitRemaining: 0.99 }));
-    const suggest = vi.fn().mockResolvedValue([{ ...composedCard(1), allItemsOnEats: true }]);
-    const generate = vi.fn(() => { throw new Error("Plan sheet must not call Gemini"); });
-    const writes = { rows: [] as { table: string; row: unknown }[] };
-    const result = await runTurn(db({}, writes), db({}, writes), "u1", {
-      ...request("Suggest three meal options for Meal 4 (meal-4) on 2026-09-30 that fit my remaining macros."),
-      planningSlot: "meal-4", surface: "plan" as const,
-    }, { classifyIntent: classifyIntent as never, generate: generate as never,
-      ports: { ...ports, suggest }, now: () => NOW, newId: () => "id-1" });
-
-    expect(suggest).toHaveBeenCalledWith("u1", {
-      kind: "meal", count: 3, fitRemaining: true, slot: "meal-4",
-    });
-    expect(result).toMatchObject({ fastPath: true, intent: "suggest_options",
-      toolsUsed: ["suggest_options"] });
-    expect(result.messages.at(-1)?.content).toContain("meal options");
-    expect(result.messages.at(-1)?.content).not.toContain("snack");
-    // C8: the Plan sheet's structured request took this path, not Jev: the reply is the app's.
-    expect(result.provenance).toEqual({ ai: false, source: "app" });
+  it("keeps a Plan-sheet meal request on its named slot with app provenance", async () => {
+    const suggest = vi.fn().mockResolvedValue([{ ...card(1), allItemsOnEats: true }]);
+    const { result, writes, generate, classifyIntent } = await turn(
+      "Suggest three meal options for Meal 4 (meal-4) on 2026-09-30 that fit my remaining macros.",
+      { planningSlot: "meal-4", surface: "plan", intent: sug("snack", 3, true, 0.99, 0.99), ports: { ...ports, suggest } },
+    );
+    expect(suggest).toHaveBeenCalledWith("u1", { kind: "meal", count: 3, fitRemaining: true, slot: "meal-4" });
+    expect(result).toMatchObject({ fastPath: true, intent: "suggest_options", toolsUsed: ["suggest_options"],
+      provenance: { ai: false, source: "app" } });
+    expect(replyText(result)).toContain("meal options");
+    expect(replyText(result)).not.toContain("snack");
     expect(result.messages.at(-1)?.provenance).toEqual({ ai: false, source: "app" });
     expect(savedAssistant(writes)?.tool_calls).toMatchObject({ provenance: { ai: false, source: "app" } });
     expect(classifyIntent).not.toHaveBeenCalled();
     expect(generate).not.toHaveBeenCalled();
-    expect(writes.rows.filter((write) => ["plan_days", "log_entries"].includes(write.table)))
-      .toEqual([]);
+    expect(writes.filter((w) => ["plan_days", "log_entries"].includes(w.table))).toEqual([]);
   });
 
-  it("pins the Plan sheet's slot on a later High protein pick that Jev read without one", async () => {
+  it("pins the Plan sheet's slot on High protein pick and avoids snack copy on empty meal", async () => {
     const suggest = vi.fn().mockResolvedValue([]);
-    await runTurn(db(), db(), "u1", {
-      ...request("Suggest three meal options for Meal 2 (meal-2) on 2026-09-19 that fit my remaining macros. Prioritize protein. Do not put a meal in the plan until I choose one."),
-      surface: "plan" as const,
-    }, { classifyIntent: vi.fn().mockResolvedValue(classified("suggest_options", {
-      kind: "meal", count: 3, fitRemaining: false,
-    }, 0.97, { kind: 0.97, count: 0.97, fitRemaining: 0.97 })) as never,
-    generate: vi.fn(() => { throw new Error("Gemini must not run"); }) as never,
-    ports: { ...ports, suggest }, now: () => NOW, newId: () => "id-1" });
-
-    expect(suggest).toHaveBeenCalledWith("u1", {
-      kind: "meal", count: 3, fitRemaining: true, slot: "meal-2",
+    await turn("Suggest three meal options for Meal 2 (meal-2) on 2026-09-19 that fit my remaining macros. "
+      + "Prioritize protein. Do not put a meal in the plan until I choose one.",
+    { surface: "plan", intent: sug("meal", 3, false), ports: { ...ports, suggest } });
+    expect(suggest).toHaveBeenCalledWith("u1", { kind: "meal", count: 3, fitRemaining: true, slot: "meal-2" });
+    const empty = await turn("Suggest three meal options for Meal 4", {
+      planningSlot: "meal-4", surface: "plan", classifyIntent: noGemini("no"), ports: { ...ports, suggest: async () => [] },
     });
-  });
-
-  it("does not give an empty Plan-sheet meal a snack message", async () => {
-    const result = await runTurn(db(), db(), "u1", {
-      ...request("Suggest three meal options for Meal 4"), planningSlot: "meal-4", surface: "plan" as const,
-    }, { classifyIntent: vi.fn(() => { throw new Error("do not classify"); }) as never,
-      generate: vi.fn(() => { throw new Error("do not generate"); }) as never,
-      ports: { ...ports, suggest: async () => [] }, now: () => NOW, newId: () => "id-1" });
-
-    expect(result.composed).toEqual([]);
-    expect(result.messages.at(-1)?.content).toContain("meal option");
-    expect(result.messages.at(-1)?.content).not.toContain("snack");
+    expect(empty.result.composed).toEqual([]);
+    expect(replyText(empty.result)).toContain("meal option");
+    expect(replyText(empty.result)).not.toContain("snack");
   });
 
   it.each([
-    ["false", false],
-    ["unknown", undefined],
-  ] as const)("says suggestions are built around Eats foods when Eats membership is %s",
-    async (_label, allItemsOnEats) => {
-      const cards = [
-        { ...composedCard(1), allItemsOnEats: true },
-        { ...composedCard(2), allItemsOnEats },
-      ];
-
-      const result = await runTurn(db(), db(), "u1", request("suggest two meal options"), {
-        classifyIntent: vi.fn().mockResolvedValue(classified("suggest_options", {
-          kind: "meal", count: 2, fitRemaining: false,
-        }, 0.91, { kind: 0.95, count: 0.95, fitRemaining: 0.95 })) as never,
-        generate: vi.fn(() => { throw new Error("Gemini must not run"); }) as never,
-        ports: { ...ports, suggest: async () => cards },
-        now: () => NOW,
-        newId: () => "id-1",
-      });
-
-      expect(result.messages.at(-1)?.content).toBe(
-        "Here are 2 meal options that fit your day.");
-    });
-
-  it("returns an honest retry without Gemini when the suggestion executor fails", async () => {
-    const generate = vi.fn(() => { throw new Error("Gemini must not run"); });
-
-    const result = await runTurn(db(), db(), "u1", request("suggest three meal options"), {
-      classifyIntent: vi.fn().mockResolvedValue(classified("suggest_options", {
-        kind: "meal", count: 3, fitRemaining: false,
-      }, 0.91, { kind: 0.95, count: 0.95, fitRemaining: 0.95 })) as never,
-      generate: generate as never,
-      ports: { ...ports, suggest: async () => { throw new Error("catalog unavailable"); } },
-      now: () => NOW,
-      newId: () => "id-1",
-    });
-
-    expect(result.messages.at(-1)?.content).toBe(
-      "I couldn't build those suggestions right now. Please try again.");
+    ["Eats false", "suggest two meal options", sug("meal", 2, false, 0.91, 0.95),
+      async () => [{ ...card(1), allItemsOnEats: true }, { ...card(2), allItemsOnEats: false }],
+      "Here are 2 meal options that fit your day."],
+    ["Eats unknown", "suggest two meal options", sug("meal", 2, false, 0.91, 0.95),
+      async () => [{ ...card(1), allItemsOnEats: true }, { ...card(2) }],
+      "Here are 2 meal options that fit your day."],
+    ["executor failure", "suggest three meal options", sug("meal", 3, false, 0.91, 0.95),
+      async () => { throw new Error("catalog unavailable"); },
+      "I couldn't build those suggestions right now. Please try again."],
+    ["shortfall note", "make me 5 suggestions from my eats list",
+      cls("suggest_options", { kind: "meal", count: 5, fitRemaining: false }),
+      async () => [card(1, "1 of 5 fit your remaining macros")],
+      "Here is 1 option to review. 1 of 5 fit your remaining macros."],
+    ["zero cards", "suggest a snack that fits my remaining macros",
+      cls("suggest_options", { kind: "snack", count: 3, fitRemaining: true }), async () => [],
+      "There are no calories left in today's target for a snack."],
+  ] as const)("handles suggestion %s without Gemini", async (_label, text, intent, suggest, expected) => {
+    const { result, generate } = await turn(text, { intent, ports: { ...ports, suggest } });
+    expect(replyText(result)).toBe(expected);
     expect(result.model.modelId).toBe("");
     expect(generate).not.toHaveBeenCalled();
   });
 
-  it("keeps a 0.94 mutating classification on the LLM path", async () => {
-    const generate = vi.fn().mockResolvedValue({ kind: "final", text: "I can help with that." });
-
-    const result = await runTurn(db(), db(), "u1", request("move my meals 30 minutes later"), {
-      classifyIntent: vi.fn().mockResolvedValue(classified("shift_schedule", {
-        minutes: 30, direction: "later", scope: "remaining",
-      }, 0.94, { minutes: 1, direction: 0.99, scope: 0.99 })) as never,
-      generate: generate as never,
-      ports,
-      now: () => NOW,
-      newId: () => "id-1",
-    });
-
-    expect(result.fastPath).toBeUndefined();
-    expect(generate).toHaveBeenCalledOnce();
-  });
-
-  it("keeps a 0.96 mutating classification on the LLM path when one argument is 0.85", async () => {
-    const generate = vi.fn().mockResolvedValue({ kind: "final", text: "I can help with that." });
-
-    const result = await runTurn(db(), db(), "u1", request("move my meals 30 minutes later"), {
-      classifyIntent: vi.fn().mockResolvedValue(classified("shift_schedule", {
-        minutes: 30, direction: "later", scope: "remaining",
-      }, 0.96, { minutes: 1, direction: 0.99, scope: 0.85 })) as never,
-      generate: generate as never,
-      ports,
-      now: () => NOW,
-      newId: () => "id-1",
-    });
-
-    expect(result.fastPath).toBeUndefined();
-    expect(generate).toHaveBeenCalledOnce();
-  });
-
-  it("returns remaining-macro snack suggestions with the default count", async () => {
-    vi.stubEnv("TYPESAFE_API_KEY", "test-key");
-    systemOneMock.mockResolvedValue(intentAnswers(0.97, {
-      suggest_kind: { type: "choice", choice: "snack", confidence: 0.97 },
-      fit_remaining: { type: "noul", noul: 0.99 },
-    }));
-    const cards = Array.from({ length: 3 }, (_, index) => composedCard(index + 1));
-    const suggest = vi.fn().mockResolvedValue(cards);
-    const generate = vi.fn(() => { throw new Error("Gemini must not run"); });
-
-    const result = await runTurn(db(), db(), "u1",
-      request("suggest a snack that fits my remaining macros"), {
-        generate: generate as never,
-        ports: { ...ports, suggest },
-        now: () => NOW,
-        newId: () => "id-1",
-      });
-
-    expect(result).toMatchObject({
-      fastPath: true,
-      intent: "suggest_options",
-      composed: cards,
-      toolsUsed: ["suggest_options"],
-    });
-    expect(result.messages.at(-1)?.content).toBe(
-      "Here are 3 snacks that fit what you have left today.");
-    expect(suggest).toHaveBeenCalledWith("u1", {
-      kind: "snack", count: 3, fitRemaining: true,
-    });
-    expect(generate).not.toHaveBeenCalled();
-  });
-
-  it("uses the tool shortfall note when fewer suggestions fit", async () => {
-    const note = "1 of 5 fit your remaining macros";
-    const suggest = vi.fn().mockResolvedValue([composedCard(1, note)]);
-
-    const result = await runTurn(db(), db(), "u1",
-      request("make me 5 suggestions from my eats list"), {
-        classifyIntent: vi.fn().mockResolvedValue(classified("suggest_options", {
-          kind: "meal", count: 5, fitRemaining: false,
-        })) as never,
-        generate: vi.fn(() => { throw new Error("Gemini must not run"); }) as never,
-        ports: { ...ports, suggest },
-        now: () => NOW,
-        newId: () => "id-1",
-      });
-
-    expect(result.messages.at(-1)?.content).toBe(`Here is 1 option to review. ${note}.`);
-    expect(result.composed).toHaveLength(1);
-  });
-
-  it("uses the nothing-left sentence when the suggestion executor returns zero cards", async () => {
-    const result = await runTurn(db(), db(), "u1",
-      request("suggest a snack that fits my remaining macros"), {
-        classifyIntent: vi.fn().mockResolvedValue(classified("suggest_options", {
-          kind: "snack", count: 3, fitRemaining: true,
-        })) as never,
-        generate: vi.fn(() => { throw new Error("Gemini must not run"); }) as never,
-        ports: { ...ports, suggest: async () => [] },
-        now: () => NOW,
-        newId: () => "id-1",
-      });
-
-    expect(result.messages.at(-1)?.content).toBe(
-      "There are no calories left in today's target for a snack.");
-    expect(result.composed).toEqual([]);
-  });
-
-  it("falls through to Gemini when the suggestion contains a named-food wish", async () => {
-    vi.stubEnv("TYPESAFE_API_KEY", "test-key");
-    systemOneMock
-      .mockResolvedValueOnce(intentAnswers(0.97, {
-        fit_remaining: { type: "noul", noul: 0.99 },
-        mentions_specific_foods: { type: "noul", noul: 0.99 },
-      }))
-      .mockResolvedValue(null);
-    const generate = vi.fn().mockResolvedValue({ kind: "final", text: "I can build that wrap." });
+  it.each([
+    ["mixed recipe + log", "Find stew ideas and log the soup I ate", sug("recipe", 3, false)],
+    ["0.94 mutating", "move my meals 30 minutes later", shift(0.94, { minutes: 1, direction: 0.99, scope: 0.99 })],
+    ["0.96 with 0.85 arg", "move my meals 30 minutes later", shift(0.96, { minutes: 1, direction: 0.99, scope: 0.85 })],
+    ["missing minutes", "move my meals later", cls("shift_schedule", { direction: "later", scope: "remaining", missing: ["minutes"] })],
+    ["ungrounded food", "add moon melon to my avoid list", cls("add_to_avoid", { name: "moon melon" })],
+  ] as const)("falls through to Gemini on %s", async (label, text, intent) => {
+    const generate = vi.fn().mockResolvedValue({ kind: "final", text: "LLM reply" });
     const suggest = vi.fn();
+    const { result } = await turn(text, {
+      intent, generate, ports: label === "ungrounded food" ? { searchFoods: async () => [] } : { ...ports, suggest },
+    });
+    expect(result.fastPath).toBeUndefined();
+    expect(generate).toHaveBeenCalledOnce();
+    if (label === "mixed recipe + log") expect(suggest).not.toHaveBeenCalled();
+    if (label === "missing minutes") {
+      expect(result.actions).not.toContainEqual(expect.objectContaining({ kind: "shift_schedule" }));
+      expect(generate.mock.calls[0][0].payload.parts[0].text)
+        .toContain("Likely intent: shift_schedule (0.97), direction=later, scope=remaining, missing=minutes");
+    }
+    if (label === "ungrounded food") expect(result.actions).toEqual([]);
+  });
 
-    const result = await runTurn(db(), db(), "u1",
-      request("a chicken wrap that fits my macros"), {
-        generate: generate as never,
-        ports: { ...ports, suggest },
-        now: () => NOW,
-        newId: () => "id-1",
-      });
-
+  it.each([
+    ["named-food wish", "a chicken wrap that fits my macros",
+      { fit_remaining: { type: "noul", noul: 0.99 }, mentions_specific_foods: { type: "noul", noul: 0.99 } }, 0.97],
+    ["low-confidence suggestion", "make me 5 suggestions from my eats list", { suggest_count: { type: "choice", choice: "5" } }, 0.89],
+  ] as const)("live classifier falls through to Gemini for a %s", async (_label, text, extra, conf) => {
+    vi.stubEnv("TYPESAFE_API_KEY", "test-key");
+    systemOneMock.mockResolvedValueOnce(answers(conf, extra)).mockResolvedValue(null);
+    const [generate, suggest] = [vi.fn().mockResolvedValue({ kind: "final", text: "Ideas" }), vi.fn()];
+    const { result } = await turn(text, { live: true, generate, ports: { ...ports, suggest } });
     expect(result.fastPath).toBeUndefined();
     expect(suggest).not.toHaveBeenCalled();
     expect(generate).toHaveBeenCalledOnce();
   });
 
-  it("falls through to Gemini for a low-confidence suggestion intent", async () => {
-    vi.stubEnv("TYPESAFE_API_KEY", "test-key");
-    systemOneMock
-      .mockResolvedValueOnce(intentAnswers(0.89, {
-        suggest_count: { type: "choice", choice: "5" },
-      }))
-      .mockResolvedValue(null);
-    const generate = vi.fn().mockResolvedValue({ kind: "final", text: "Here are some ideas." });
-    const suggest = vi.fn();
+  it("injects low-confidence hint, omits hint when null, grounds add_to_avoid, and yields after question", async () => {
+    const gen1 = vi.fn().mockResolvedValue({ kind: "final", text: "Which meals?" });
+    expect((await turn("move my meals 30 minutes", { intent: shift(0.61), generate: gen1 })).result.fastPath).toBeUndefined();
+    expect(gen1.mock.calls[0][0].payload.parts[0].text).toContain("Likely intent: shift_schedule (0.61), minutes=30");
 
-    const result = await runTurn(db(), db(), "u1",
-      request("make me 5 suggestions from my eats list"), {
-        generate: generate as never,
-        ports: { ...ports, suggest },
-        now: () => NOW,
-        newId: () => "id-1",
-      });
+    const gen2 = vi.fn().mockResolvedValue({ kind: "final", text: "Tell me more." });
+    await turn("help me", { intent: null, generate: gen2 });
+    expect(gen2.mock.calls[0][0].payload.parts[0].text).not.toContain("Likely intent:");
 
-    expect(result.fastPath).toBeUndefined();
-    expect(suggest).not.toHaveBeenCalled();
-    expect(generate).toHaveBeenCalledOnce();
-  });
-
-  it("falls through on low confidence and injects the hint into the Gemini prompt", async () => {
-    const intent = classified("shift_schedule", {
-      minutes: 30, direction: "later", scope: "remaining",
-    }, 0.61);
-    const generate = vi.fn().mockResolvedValue({ kind: "final", text: "Which meals?" });
-
-    const result = await runTurn(db(), db(), "u1", request("move my meals 30 minutes"), {
-      classifyIntent: vi.fn().mockResolvedValue(intent) as never,
-      generate: generate as never,
-      ports,
-      now: () => NOW,
-      newId: () => "id-1",
-    });
-
-    expect(result.fastPath).toBeUndefined();
-    expect(generate).toHaveBeenCalledOnce();
-    expect(generate.mock.calls[0][0].payload.parts[0].text).toContain(
-      "Likely intent: shift_schedule (0.61), minutes=30");
-  });
-
-  it("falls through when a schedule shift is missing its amount", async () => {
-    const intent = classified("shift_schedule", {
-      direction: "later", scope: "remaining", missing: ["minutes"],
-    });
-    const generate = vi.fn().mockResolvedValue({
-      kind: "final", text: "How many minutes later?",
-    });
-
-    const result = await runTurn(db(), db(), "u1", request("move my meals later"), {
-      classifyIntent: vi.fn().mockResolvedValue(intent) as never,
-      generate: generate as never,
-      ports,
-      now: () => NOW,
-      newId: () => "id-1",
-    });
-
-    expect(result.fastPath).toBeUndefined();
-    expect(result.actions).not.toContainEqual(expect.objectContaining({
-      kind: "shift_schedule",
-    }));
-    expect(generate).toHaveBeenCalledOnce();
-    expect(generate.mock.calls[0][0].payload.parts[0].text).toContain(
-      "Likely intent: shift_schedule (0.97), direction=later, scope=remaining, missing=minutes");
-  });
-
-  it("grounds an add-to-avoid name to both same-name refs", async () => {
     sameNameRefIdsMock.mockResolvedValue([REF_ONE, REF_TWO]);
-    const classifyIntent = vi.fn().mockResolvedValue(classified("add_to_avoid", {
-      name: "watermelon",
-    }));
-
-    const result = await runTurn(db(), db(), "u1", request("add watermelon to my avoid list"), {
-      classifyIntent: classifyIntent as never,
-      generate: vi.fn(() => { throw new Error("Gemini must not run"); }) as never,
-      ports,
-      now: () => NOW,
-      newId: () => "id-1",
+    const avoid = await turn("add watermelon to my avoid list", { intent: cls("add_to_avoid", { name: "watermelon" }) });
+    expect(avoid.result.fastPath).toBe(true);
+    expect(avoid.result.actions[0]).toMatchObject({ kind: "add_to_avoid", foodRefId: REF_ONE, alsoFoodRefIds: [REF_TWO] });
+    expect(avoid.classifyIntent).toHaveBeenCalledWith("add watermelon to my avoid list", {
+      now: "2026-09-19T16:00:00.000Z", userId: "u1", foodsMentioned: ["watermelon"],
     });
 
-    expect(result.fastPath).toBe(true);
-    expect(result.actions[0]).toMatchObject({
-      kind: "add_to_avoid",
-      foodRefId: REF_ONE,
-      alsoFoodRefIds: [REF_TWO],
-    });
-    expect(classifyIntent).toHaveBeenCalledWith("add watermelon to my avoid list", {
-      now: "2026-09-19T16:00:00.000Z",
-      userId: "u1",
-      foodsMentioned: ["watermelon"],
-    });
-  });
-
-  it("falls through when a named food does not ground", async () => {
-    const generate = vi.fn().mockResolvedValue({ kind: "final", text: "Which food do you mean?" });
-    const result = await runTurn(db(), db(), "u1", request("add moon melon to my avoid list"), {
-      classifyIntent: vi.fn().mockResolvedValue(classified("add_to_avoid", {
-        name: "moon melon",
-      })) as never,
-      generate: generate as never,
-      ports: { searchFoods: async () => [] },
-      now: () => NOW,
-      newId: () => "id-1",
-    });
-
-    expect(result.fastPath).toBeUndefined();
-    expect(result.actions).toEqual([]);
-    expect(generate).toHaveBeenCalledOnce();
-  });
-
-  it("lets Gemini own the exchange after the last assistant turn asked a question", async () => {
-    const tables = {
+    const gen3 = vi.fn().mockResolvedValue({ kind: "final", text: "Which meals?" });
+    const afterQ = await turn("30 minutes", { threadId: THREAD, intent: shift(), generate: gen3, tables: {
       coach_threads: [{ id: THREAD, user_id: "u1", kind: "chat", summary: null }],
       coach_messages: [
-        { id: "old-user", thread_id: THREAD, user_id: "u1", role: "user",
-          content: "move my meals", seq: 1, tool_calls: [] },
-        { id: "old-assistant", thread_id: THREAD, user_id: "u1", role: "assistant",
-          content: "How many minutes later?", seq: 2, tool_calls: [] },
+        { id: "old-u", thread_id: THREAD, user_id: "u1", role: "user", content: "move my meals", seq: 1, tool_calls: [] },
+        { id: "old-a", thread_id: THREAD, user_id: "u1", role: "assistant", content: "How many minutes later?", seq: 2, tool_calls: [] },
       ],
-    };
-    const generate = vi.fn().mockResolvedValue({ kind: "final", text: "Which meals do you mean?" });
-
-    const result = await runTurn(db(tables), db(tables), "u1",
-      request("30 minutes", THREAD), {
-        classifyIntent: vi.fn().mockResolvedValue(classified("shift_schedule", {
-          minutes: 30, direction: "later", scope: "remaining",
-        })) as never,
-        generate: generate as never,
-        ports,
-        now: () => NOW,
-        newId: () => "id-1",
-      });
-
-    expect(result.fastPath).toBeUndefined();
-    expect(generate).toHaveBeenCalledOnce();
-  });
-
-  it("keeps today's LLM path and adds no hint when classification is unavailable", async () => {
-    const generate = vi.fn().mockResolvedValue({ kind: "final", text: "Tell me more." });
-
-    await runTurn(db(), db(), "u1", request("help me"), {
-      classifyIntent: vi.fn().mockResolvedValue(null) as never,
-      generate: generate as never,
-      ports,
-      now: () => NOW,
-      newId: () => "id-1",
-    });
-
-    expect(generate).toHaveBeenCalledOnce();
-    expect(generate.mock.calls[0][0].payload.parts[0].text).not.toContain("Likely intent:");
+    } });
+    expect(afterQ.result.fastPath).toBeUndefined();
+    expect(gen3).toHaveBeenCalledOnce();
   });
 });

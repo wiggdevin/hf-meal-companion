@@ -1,45 +1,19 @@
+// Types-only module so client code can import suggestion evidence shapes without server graphs.
 import type { FoodFacetJudgments } from "@/lib/foods/facets";
 import type { StoredAllergenEvidence } from "@/lib/policy/allergens";
 import type { FacetOutcome, PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
 
 export type StoredMealRole = "protein" | "carb" | "fat";
 export type SuggestionFoodEvidence = {
-  allergenTags: string[] | null;
-  /** Phase 13 §5: stored evidence per allergen for this revision, and this user's checks. */
-  allergenEvidence?: Readonly<Record<string, StoredAllergenEvidence>>;
-  checkedAllergens?: readonly string[];
-  ingredientsText?: string | null;
-  /** Whether `ingredientsText` is a genuine label, not a custom food's own text. */
-  ingredientsTextIsLabel?: boolean;
-  foodName?: string | null;
-  /** 2026-10-02: the food's own brand, for lib/policy/whole-foods.ts's whole-food clearance. */
-  foodBrand?: string | null;
-  /**
-   * 2026-10-02 DeepSeek audit (F2, MED): true for a branded/OFF catalog row or a stored
-   * "label_scan" user food — packaged by definition, whether or not `foodBrand` above is set.
-   */
-  packaged?: boolean;
-  policyCategories: string[] | null;
-  facets: FoodFacetJudgments;
-  /** Phase 18 W2c: a verified bundled starter's curated outcomes (lib/foods/starter-evidence.ts),
-   *  the only facet-shaped evidence a rule decision reads. */
+  allergenTags: string[] | null; allergenEvidence?: Readonly<Record<string, StoredAllergenEvidence>>;
+  checkedAllergens?: readonly string[]; ingredientsText?: string | null; ingredientsTextIsLabel?: boolean;
+  foodName?: string | null; foodBrand?: string | null; packaged?: boolean;
+  policyCategories: string[] | null; facets: FoodFacetJudgments;
   attestedFacets?: Readonly<Partial<Record<string, FacetOutcome>>>;
-  noCook: boolean | null;
-  onEatsList: boolean;
-  onAvoidList: boolean;
-  role: StoredMealRole | null;
+  noCook: boolean | null; onEatsList: boolean; onAvoidList: boolean; role: StoredMealRole | null;
 };
-
-/** What the suggestion verdict reads about the account (defined here, a types-only module, so the
- *  shared verdict stays importable from client code without the coach's server-side graph). */
 export type SuggestionEvidence = {
-  status: "ready" | "unavailable";
-  preferenceFlags: PolicyPreferenceFlag[];
+  status: "ready" | "unavailable"; preferenceFlags: PolicyPreferenceFlag[];
   byIdentity: Record<string, SuggestionFoodEvidence>;
 };
-
-/** The three fields of a composed item the verdict reads (lib/coach/compose.ts `ComposedItem`). */
-export type VerdictItem = {
-  foodRefId: string; catalogFoodRevisionId: number | null;
-  verdict: "allowed" | "blocked" | "unverified";
-};
+export type VerdictItem = { foodRefId: string; catalogFoodRevisionId: number | null; verdict: "allowed" | "blocked" | "unverified" };

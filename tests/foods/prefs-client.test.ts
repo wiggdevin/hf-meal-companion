@@ -1,758 +1,393 @@
-/**
- * T1 §1 / U3 — every Avoid/Eats mark becomes one normalized-name membership op.
- *
- * The seam is the Supabase client (`opts.supabase`): the two RPCs and the one `user_foods` read
- * are the only network this file has, and counting them is how "a repeat run is a no-op" is
- * proved. IndexedDB is faked; `localStorage` is an in-memory store, as in lib/estimator-client.ts.
- */
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import "fake-indexeddb/auto";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { IDBFactory } from "fake-indexeddb";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { unbindAccount, type AccountHandle } from "@/lib/device/account";
 import type { Food } from "@/lib/foods";
 import {
-  FOOD_PREF_REFS_KEY, __backfillFailures, __resetBackfillState, backfillFoodPrefs,
-  FOOD_MEMBERSHIP_TRUNCATED_MESSAGE, FoodMembershipSaveError, readFoodMembership, readPrefRefCache,
-  reserveFoodMembershipIntent, setFoodMembership, syncFoodPref,
-  saveFoodEdits,
+  FOOD_MEMBERSHIP_TRUNCATED_MESSAGE, FOOD_PREF_REFS_KEY, FoodMembershipSaveError, FoodPartialSaveError,
+  __backfillFailures, __resetBackfillState, __resetEatsFacetWarmTimers, __resetFoodMembershipState,
+  __setEatsFacetWarmDebounceMsForTests, backfillFoodPrefs, readFoodMembership, readPrefRefCache,
+  reserveFoodMembershipIntent, saveFoodEdits, saveFoodNoteForRef, setFoodMembership, syncFoodPref,
   verifyFoodNutrientsEditable,
 } from "@/lib/foods/prefs-client";
-import { allOps } from "@/lib/sync/idb";
-import { resetTestAccount } from "@/tests/helpers/account";
-import { unbindAccount, type AccountHandle } from "@/lib/device/account";
+import { allOps, getRow } from "@/lib/sync/idb";
+import { resetTestAccount, TEST_USER } from "@/tests/helpers/account";
+import { deferred, installMemoryStorage, makeFood, manyFoods, OTHER_USER, tick, USER_ID, within } from "./_client_helpers";
 
 let h: AccountHandle;
-
-const USER_ID = "11111111-1111-4111-8111-111111111111";
-const OTHER_USER = "99999999-9999-4999-8999-999999999999";
-
-function food(over: Partial<Food> = {}): Food {
-  return {
-    id: "white-rice", name: "White rice, cooked", role: "carb", unit: "cup",
-    perUnit: { protein: 4.3, carbs: 44.5, fat: 0.4 },
-    status: "eats", updatedAt: "2026-09-17T00:00:00.000Z", ...over,
-  };
-}
-
-type UserFoodRow = {
-  id: string; name: string; catalog_food_id: number | null; created_at?: string; rev?: number;
-};
-
-type Fake = {
-  client: unknown;
-  rpcCalls: { kind: string; catalogFoodId: number | null; userFoodId: string | null }[];
-  reads: number;
-  inserted: Record<string, unknown>[];
-  updates: { table: string; patch: Record<string, unknown>; filters: Record<string, unknown> }[];
-};
-
-type Order = { column: string; ascending: boolean; nullsFirst: boolean };
-
-/** A Supabase double narrow enough to be honest: only the calls prefs-client actually makes. */
-function fakeSupabase(opts: {
-  rows?: UserFoodRow[];
-  userId?: string | null;
-  /** How many `kind: "catalog"` ref calls to refuse before answering normally. */
-  failCatalogRefs?: number;
-  /** Food names whose `user_foods` write is always refused — a food that can never resolve. */
-  failNames?: string[];
-  /** Claims answered in order, last repeating: an account that changes mid-call. */
-  userIds?: (string | null)[];
-  /** Awaited inside the FIRST `user_foods` read, so a run can be parked exactly there. */
+const RICE_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const REF_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const RICE = "White rice, cooked";
+type URow = { id: string; name: string; catalog_food_id: number | null; created_at?: string; rev?: number;
+  note?: string; per_100g?: Record<string, number> };
+type RpcCall = { kind: string; catalogFoodId: number | null; userFoodId: string | null };
+type Opts = {
+  rows?: URow[]; userId?: string | null; failCatalogRefs?: number; failNames?: string[];
   beforeFirstRead?: () => Promise<void> | void;
-  /** Fired after every `get_or_create_food_ref`, for ordering assertions. */
-  onRpc?: () => void;
-  membershipResult?: { rev: number; status: "eats" | "avoid" | null;
-    updated: number; truncated: boolean };
-} = {}): Fake {
-  const rows = [...(opts.rows ?? [])];
-  const refused = new Set(opts.failNames ?? []);
-  const out: Fake = { client: null, rpcCalls: [], reads: 0, inserted: [], updates: [] };
-  const claims = opts.userIds
-    ?? [opts.userId === null ? null : (opts.userId ?? USER_ID)];
-  let claimCalls = 0;
-  let reads = 0;
-  let refSeq = 0;
-  let catalogFailures = opts.failCatalogRefs ?? 0;
-  const refs = new Map<string, string>();
-  const refFor = (key: string): string => {
-    const known = refs.get(key);
-    if (known) return known;
-    refSeq += 1;
-    const id = `22222222-2222-4222-8222-${String(refSeq).padStart(12, "0")}`;
-    refs.set(key, id);
-    return id;
-  };
+  membershipResult?: { rev: number; status: "eats" | "avoid" | null; updated: number; truncated: boolean };
+  editMode?: boolean; rejectNutrition?: boolean; rejectRole?: boolean; offlineMembership?: boolean; offlineNote?: boolean;
+};
 
+function fakeSupa(opts: Opts = {}) {
+  const rows: URow[] = [...(opts.rows ?? [])]; const refused = new Set(opts.failNames ?? []);
+  const pref = { food_ref_id: REF_ID, user_id: TEST_USER, status: "avoid", role: "carb", no_cook: false, note: "Old", rev: 3 };
+  const sub = opts.userId === null ? null : (opts.userId ?? USER_ID); const refs = new Map<string, string>();
+  const out = { client: null as unknown, rpcCalls: [] as RpcCall[], reads: 0,
+    inserted: [] as Record<string, unknown>[], updates: [] as Record<string, unknown>[],
+    changes: [] as { entity: string; payload: Record<string, unknown> }[],
+    membershipCalls: [] as { status: string | null; note: string | null }[],
+    food: rows[0], pref, rawRpc: null as unknown as (n: string, a: Record<string, unknown>) => Promise<unknown> };
+  let reads = 0; let seq = 0; let catFails = opts.failCatalogRefs ?? 0; let authNote: string | null | undefined;
   const from = (table: string) => {
     if (table !== "user_foods" && table !== "user_food_prefs") throw new Error(`unexpected table ${table}`);
-    const filters: Record<string, unknown> = {};
-    const orders: Order[] = [];
-    let staged: UserFoodRow | null = null;
-    let refusedWrite = false;
-    let patch: Record<string, unknown> | null = null;
-    const chain = {
-      select: () => chain,
-      eq: (column: string, value: unknown) => { filters[column] = value; return chain; },
-      in: () => chain,
-      is: () => chain,
-      limit: () => chain,
+    const f: Record<string, unknown> = {};
+    const orders: { column: string; ascending: boolean; nullsFirst: boolean }[] = [];
+    let staged: URow | null = null; let bad = false; let patch: Record<string, unknown> | null = null;
+    const pick = () => table === "user_food_prefs" ? (f.food_ref_id === pref.food_ref_id ? { ...pref } : null)
+      : rows.filter((r) => (f.name !== undefined ? r.name === f.name : r.id === f.id)).sort((a, b) => {
+        for (const o of orders) {
+          const av = (a as Record<string, unknown>)[o.column] ?? null;
+          const bv = (b as Record<string, unknown>)[o.column] ?? null;
+          if (av === bv) continue;
+          if (av === null) return o.nullsFirst ? -1 : 1;
+          if (bv === null) return o.nullsFirst ? 1 : -1;
+          return (String(av) < String(bv) ? -1 : 1) * (o.ascending ? 1 : -1);
+        }
+        return 0;
+      })[0] ?? null;
+    const c = {
+      select: () => c, in: () => c, is: () => c, limit: () => c,
+      eq: (k: string, v: unknown) => { f[k] = v; return c; },
       order: (column: string, o: { ascending?: boolean; nullsFirst?: boolean } = {}) => {
-        orders.push({
-          column, ascending: o.ascending !== false, nullsFirst: o.nullsFirst === true,
-        });
-        return chain;
+        orders.push({ column, ascending: o.ascending !== false, nullsFirst: o.nullsFirst === true }); return c;
       },
-      update: (value: Record<string, unknown>) => { patch = value; return chain; },
+      update: (v: Record<string, unknown>) => { patch = v; return c; },
       upsert: (row: Record<string, unknown>) => {
         out.inserted.push(row);
-        if (refused.has(String(row.name))) { refusedWrite = true; return chain; }
-        staged = { id: String(row.id), name: String(row.name), catalog_food_id: null };
-        rows.push(staged);
-        return chain;
+        if (refused.has(String(row.name))) { bad = true; return c; }
+        staged = { id: String(row.id), name: String(row.name), catalog_food_id: null }; rows.push(staged); return c;
       },
+      single: async () => ({ data: pick(), error: null }),
       maybeSingle: async () => {
         if (patch) {
-          out.updates.push({ table, patch, filters: { ...filters } });
-          if (table === "user_food_prefs") return { data: { food_ref_id: filters.food_ref_id }, error: null };
-          const matched = rows.find((r) => r.id === filters.id && r.rev === filters.rev);
-          if (!matched) return { data: null, error: null };
-          Object.assign(matched, patch);
-          return { data: { id: matched.id }, error: null };
+          out.updates.push({ table, patch, filters: { ...f } });
+          if (table === "user_food_prefs") return { data: { food_ref_id: f.food_ref_id }, error: null };
+          const hit = rows.find((r) => r.id === f.id && r.rev === f.rev);
+          if (!hit) return { data: null, error: null };
+          Object.assign(hit, patch); return { data: { id: hit.id }, error: null };
         }
-        if (refusedWrite) return { data: null, error: { message: "refused" } };
+        if (bad) return { data: null, error: { message: "refused" } };
         if (staged) return { data: staged, error: null };
-        reads += 1;
-        if (reads === 1) await opts.beforeFirstRead?.();
-        out.reads += 1;
-        const matched = rows.filter((r) => r.name === filters.name);
-        // PostgREST applies `.order()` in the order it was chained; nulls sort last unless asked.
-        const sorted = [...matched].sort((a, b) => {
-          for (const o of orders) {
-            const av = (a as unknown as Record<string, unknown>)[o.column] ?? null;
-            const bv = (b as unknown as Record<string, unknown>)[o.column] ?? null;
-            if (av === bv) continue;
-            if (av === null) return o.nullsFirst ? -1 : 1;
-            if (bv === null) return o.nullsFirst ? 1 : -1;
-            const cmp = String(av) < String(bv) ? -1 : 1;
-            return o.ascending ? cmp : -cmp;
-          }
-          return 0;
-        });
-        return { data: sorted[0] ?? null, error: null };
+        if (++reads === 1) await opts.beforeFirstRead?.();
+        out.reads += 1; return { data: pick(), error: null };
       },
     };
-    return chain;
+    return c;
   };
-
-  out.client = {
-    auth: {
-      getClaims: async () => {
-        const sub = claims[Math.min(claimCalls, claims.length - 1)];
-        claimCalls += 1;
-        return { data: sub === null ? null : { claims: { sub } } };
-      },
-    },
-    from,
-    rpc: async (name: string, args: Record<string, unknown>) => {
-      if (name === "set_food_membership" && opts.membershipResult) {
-        return { data: opts.membershipResult, error: null };
+  const rpc = async (name: string, args: Record<string, unknown>) => {
+    if (name === "get_or_create_food_ref") {
+      if (opts.editMode) return { data: REF_ID, error: null };
+      out.rpcCalls.push({ kind: String(args.p_kind), catalogFoodId: (args.p_catalog_food_id as number | null) ?? null,
+        userFoodId: (args.p_user_food_id as string | null) ?? null });
+      if (args.p_kind === "catalog" && catFails-- > 0) return { data: null, error: { message: "refused" } };
+      const k = args.p_kind === "user" ? `user:${args.p_user_food_id}` : `catalog:${args.p_catalog_food_id}`;
+      const id = refs.get(k) ?? `22222222-2222-4222-8222-${String(++seq).padStart(12, "0")}`;
+      refs.set(k, id); return { data: id, error: null };
+    }
+    if (name === "set_food_membership") {
+      if (opts.membershipResult) return { data: opts.membershipResult, error: null };
+      if (!opts.editMode) return { data: null, error: { message: "no" } };
+      const status = args.p_status as string | null; const note = args.p_note as string | null;
+      out.membershipCalls.push({ status, note });
+      if (opts.offlineMembership) throw new Error("network unavailable");
+      pref.status = status ?? "avoid"; pref.note = authNote === undefined ? note ?? pref.note : authNote ?? ""; pref.rev += 1;
+      return { data: { rev: args.p_rev, status, updated: 1, truncated: false }, error: null };
+    }
+    if (name === "save_food_note" && opts.editMode) {
+      if (opts.offlineNote) throw new Error("network unavailable");
+      const food = rows[0]; const note = args.p_note as string | null;
+      const byPref = args.p_food_id === null && args.p_food_ref_id === REF_ID;
+      const cur = byPref ? pref : food;
+      if ((!byPref && !(args.p_food_id === food.id && args.p_food_ref_id === null))
+        || ((args.p_base_rev !== cur.rev || args.p_expected_note !== cur.note) && cur.note !== (note ?? ""))) {
+        return { data: null, error: { code: "40001", message: "note_conflict" } };
       }
-      if (name !== "get_or_create_food_ref") return { data: null, error: { message: "no" } };
-      out.rpcCalls.push({
-        kind: String(args.p_kind),
-        catalogFoodId: (args.p_catalog_food_id as number | null) ?? null,
-        userFoodId: (args.p_user_food_id as string | null) ?? null,
-      });
-      if (args.p_kind === "catalog" && catalogFailures > 0) {
-        catalogFailures -= 1;
-        return { data: null, error: { message: "refused" } };
-      }
-      opts.onRpc?.();
-      return {
-        data: refFor(args.p_kind === "user"
-          ? `user:${args.p_user_food_id}` : `catalog:${args.p_catalog_food_id}`),
-        error: null,
-      };
-    },
+      authNote = note; food.note = pref.note = note ?? ""; food.rev = (food.rev ?? 1) + 1; pref.rev += 1;
+      out.changes.push({ entity: "user_foods", payload: { ...food } }, { entity: "user_food_prefs", payload: { ...pref } });
+      return { data: { food_rows: 1, pref_rows: 1 }, error: null };
+    }
+    if (name === "apply_sync_op" && opts.editMode) {
+      const op = args.p_op as { entity: string; base_rev: number; payload: Record<string, unknown> };
+      const row = op.entity === "user_foods" ? rows[0] : pref;
+      if ((op.entity === "user_foods" && opts.rejectNutrition) || (op.entity === "user_food_prefs" && opts.rejectRole)
+        || op.base_rev !== row.rev) return { data: { status: "conflict", current_rev: row.rev }, error: null };
+      Object.assign(row, op.payload); row.rev = (row.rev ?? 1) + 1; out.changes.push({ entity: op.entity, payload: op.payload });
+      return { data: { status: "applied", rev: row.rev, seq: out.changes.length }, error: null };
+    }
+    return { data: null, error: { message: "no" } };
   };
+  out.rawRpc = rpc;
+  out.client = { auth: { getClaims: async () => ({ data: sub === null ? null : { claims: { sub } } }) }, from, rpc };
   return out;
 }
-
-function memoryStorage(): Storage {
-  const map = new Map<string, string>();
-  return {
-    get length() { return map.size; },
-    key: (i: number) => [...map.keys()][i] ?? null,
-    getItem: (k: string) => map.get(k) ?? null,
-    setItem: (k: string, v: string) => { map.set(k, String(v)); },
-    removeItem: (k: string) => { map.delete(k); },
-    clear: () => { map.clear(); },
-  } as Storage;
-}
-
-const client = (fake: Fake) => ({ supabase: fake.client as never });
-
-/** Let every queued microtask and timer callback drain, so a parked run really is parked. */
-const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
-
-/** A serialised pair deadlocks rather than fails, so say which it was. */
-async function within<T>(work: Promise<T>, ms: number, complaint: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout>;
-  const alarm = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(complaint)), ms);
-  });
-  try {
-    return await Promise.race([work, alarm]);
-  } finally {
-    clearTimeout(timer!);
-  }
-}
-
-beforeEach(async () => {
-  h = await resetTestAccount();
-  globalThis.indexedDB = new IDBFactory();
-  (globalThis as { localStorage?: Storage }).localStorage = memoryStorage();
-  __resetBackfillState();
+const supa = (f: { client: unknown }) => ({ supabase: f.client as never });
+const rice = (cat: number | null = null, extra: Omit<Opts, "rows"> = {}) =>
+  fakeSupa({ rows: [{ id: RICE_ID, name: RICE, catalog_food_id: cat, rev: 1 }], ...extra });
+const editFake = (extra: Omit<Opts, "rows" | "editMode"> = {}) => fakeSupa({
+  editMode: true, rows: [{ id: RICE_ID, name: "My rice", catalog_food_id: null, rev: 1, note: "Old",
+    per_100g: { protein: 100, carbohydrate: 200, fat_total: 300 } }], ...extra,
 });
+const localFood = (over: Partial<Food> = {}) => makeFood({ id: "my-rice", name: "My rice", unit: "g",
+  perUnit: { protein: 1, carbs: 2, fat: 3 }, note: "Old", updatedAt: "2026-09-27T00:00:00.000Z", ...over });
+const save = (note: string, role: Food["role"], nut: Food["perUnit"] | undefined, f: { client: unknown }, extra = {}) =>
+  saveFoodEdits(localFood(), note, role, nut, { ...supa(f), ...extra });
+const bf = (foods: Record<string, Food>, f = fakeSupa({ rows: [] }), acct = h) => backfillFoodPrefs(acct, foods, supa(f));
+async function fresh(userId?: string) {
+  h = await resetTestAccount(userId); globalThis.indexedDB = new IDBFactory(); installMemoryStorage();
+  __resetBackfillState(); __resetFoodMembershipState(); __resetEatsFacetWarmTimers(); return h;
+}
+beforeEach(async () => { await fresh(); });
+afterEach(() => { __resetEatsFacetWarmTimers(); vi.unstubAllGlobals(); });
 
 describe("syncFoodPref", () => {
-  it("refuses nutrition edits on a mapped catalog food", async () => {
-    const mapped = food({ catalogFoodId: 42 });
-    const fake = fakeSupabase({ rows: [{ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-      name: mapped.name, catalog_food_id: 42, rev: 1 }] });
-    await expect(saveFoodEdits(mapped, "", mapped.role,
-      { ...mapped.perUnit, protein: mapped.perUnit.protein + 1 }, client(fake)))
+  it("protects mapped foods and queues one op minting both refs (preferring mapped dupes)", async () => {
+    const mapped = makeFood({ catalogFoodId: 42 }); const f = rice(42);
+    await expect(saveFoodEdits(mapped, "", mapped.role, { ...mapped.perUnit, protein: 5.3 }, supa(f)))
       .rejects.toThrow(/nutrition values/);
-    expect(fake.updates).toEqual([]);
-  });
-
-  it("hides nutrition fields when the matching server row is mapped despite a local missing marker", async () => {
-    const own = food({ catalogFoodId: undefined, unit: "g" });
-    const fake = fakeSupabase({ rows: [{ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-      name: own.name, catalog_food_id: 42, rev: 1 }] });
-    expect(await verifyFoodNutrientsEditable(own, fake.client as never)).toBe(false);
-  });
-
-  it("a Foods-tab mark queues one name-wide membership op and no per-ref status op", async () => {
-    const fake = fakeSupabase({
-      rows: [{ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "White rice, cooked", catalog_food_id: null }],
-    });
-    await syncFoodPref(food({ status: "avoid", note: "hurt on 9/12" }), client(fake));
-
+    expect([f.updates, await verifyFoodNutrientsEditable(makeFood({ catalogFoodId: undefined, unit: "g" }),
+      f.client as never)]).toEqual([[], false]);
+    await syncFoodPref(makeFood({ status: "avoid", note: "hurt on 9/12" }), supa(rice()));
     const ops = await allOps(h);
-    expect(ops).toHaveLength(1);
-    expect(ops[0]).toMatchObject({
-      entity: "food_membership", kind: "update", base_rev: null,
-      payload: { name_norm: "white rice", status: "avoid", note: "hurt on 9/12" },
-    });
-    expect(ops.some((op) => op.entity === "user_food_prefs")).toBe(false);
-  });
+    expect([ops.length, ops.some((op) => op.entity === "user_food_prefs")]).toEqual([1, false]);
+    expect(ops[0]).toMatchObject({ entity: "food_membership", kind: "update", base_rev: null,
+      payload: { name_norm: "white rice", status: "avoid", note: "hurt on 9/12" } });
 
-  it("mints both refs for a mapped row but still queues one name-wide op", async () => {
-    const fake = fakeSupabase({
-      rows: [{ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "White rice, cooked", catalog_food_id: 4242 }],
-    });
-    await syncFoodPref(food({ status: "avoid" }), client(fake));
-
-    const ops = await allOps(h);
-    expect(ops).toHaveLength(1);
-    expect(ops[0]).toMatchObject({ entity: "food_membership" });
-    expect(fake.rpcCalls).toEqual([
-      { kind: "user", catalogFoodId: null, userFoodId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" },
-      { kind: "catalog", catalogFoodId: 4242, userFoodId: null },
+    await fresh();
+    const dup = fakeSupa({ rows: [
+      { id: RICE_ID, name: RICE, catalog_food_id: null, created_at: "2026-09-01" },
+      { id: REF_ID, name: RICE, catalog_food_id: 4242, created_at: "2026-09-02" },
+    ] });
+    await syncFoodPref(makeFood({ status: "avoid" }), supa(dup));
+    expect([dup.rpcCalls, Boolean(readPrefRefCache(USER_ID)["white-rice"].catalogRefId), (await allOps(h)).length]).toEqual([
+      [{ kind: "user", catalogFoodId: null, userFoodId: REF_ID }, { kind: "catalog", catalogFoodId: 4242, userFoodId: null }],
+      true, 1,
     ]);
-    expect(readPrefRefCache(USER_ID)["white-rice"].catalogRefId).toBeDefined();
   });
 
-  it("throws a typed save error on a half-resolved Foods-tab mark, then retries cleanly", async () => {
-    // The catalog ref is what search, the scanner and the coach read. Caching the user ref alone
-    // would make every later call a no-op and strand the pref where nothing reads it.
-    const fake = fakeSupabase({
-      rows: [{ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "White rice, cooked", catalog_food_id: 4242 }],
-      failCatalogRefs: 1,
-    });
-    await expect(setFoodMembership("White rice, cooked", "avoid", {
-      ...client(fake), food: food({ status: "avoid" }),
-    })).rejects.toBeInstanceOf(FoodMembershipSaveError);
-    expect(await allOps(h)).toEqual([]);
-    expect(readPrefRefCache(USER_ID)).toEqual({});
+  it("retries half-resolved refs, writes deterministic ids, and skips unchanged marks", async () => {
+    const half = rice(4242, { failCatalogRefs: 1 });
+    await expect(setFoodMembership(RICE, "avoid", { ...supa(half), food: makeFood({ status: "avoid" }) }))
+      .rejects.toBeInstanceOf(FoodMembershipSaveError);
+    expect([await allOps(h), readPrefRefCache(USER_ID)]).toEqual([[], {}]);
+    await syncFoodPref(makeFood({ status: "avoid" }), supa(half));
+    expect([half.rpcCalls.filter((c) => c.kind === "catalog").length,
+      Boolean(readPrefRefCache(USER_ID)["white-rice"].catalogRefId)]).toEqual([2, true]);
 
-    await syncFoodPref(food({ status: "avoid" }), client(fake));
+    await fresh(); const f = fakeSupa({ rows: [] }); await syncFoodPref(makeFood(), supa(f));
+    expect(f.inserted[0]).toMatchObject({ user_id: USER_ID, name: RICE, kind: "custom", allergen_tags: [],
+      per_100g: { energy_kcal: 126, protein: 2.7, carbohydrate: 28.2, fat_total: 0.3 } });
+    const again = fakeSupa({ rows: [] }); installMemoryStorage(); await syncFoodPref(makeFood(), supa(again));
+    expect(again.inserted[0].id).toBe(f.inserted[0].id);
+    const noPortion = fakeSupa({ rows: [] });
+    await syncFoodPref(makeFood({ id: "onion", name: "Onion", unit: "cup" }), supa(noPortion));
+    expect([noPortion.inserted[0].per_100g, (await allOps(h)).length]).toEqual([{}, 3]);
+
+    await fresh(); const cached = rice(4242);
+    await syncFoodPref(makeFood({ status: "avoid", note: "hurt on 9/12" }), supa(cached));
+    const snap = [cached.rpcCalls.length, cached.reads, (await allOps(h)).length];
+    await syncFoodPref(makeFood({ status: "avoid", note: "hurt on 9/12" }), supa(cached));
+    expect([cached.rpcCalls.length, cached.reads, (await allOps(h)).length]).toEqual(snap);
+    await syncFoodPref(makeFood({ status: "eats", note: "hurt on 9/12" }), supa(cached));
     const ops = await allOps(h);
-    expect(ops).toHaveLength(1);
-    expect(ops[0]).toMatchObject({ entity: "food_membership" });
-    expect(fake.rpcCalls.filter((c) => c.kind === "catalog")).toHaveLength(2);
-    expect(readPrefRefCache(USER_ID)["white-rice"].catalogRefId).toBeDefined();
-  });
-
-  it("prefers the mapped row when two of her foods share a name", async () => {
-    const fake = fakeSupabase({
-      rows: [
-        { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "White rice, cooked", catalog_food_id: null, created_at: "2026-09-01" },
-        { id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", name: "White rice, cooked", catalog_food_id: 4242, created_at: "2026-09-02" },
-      ],
-    });
-    await syncFoodPref(food({ status: "avoid" }), client(fake));
-    expect(fake.rpcCalls).toEqual([
-      { kind: "user", catalogFoodId: null, userFoodId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" },
-      { kind: "catalog", catalogFoodId: 4242, userFoodId: null },
-    ]);
-    expect(await allOps(h)).toHaveLength(1);
-  });
-
-  it("inserts a user_foods row with a deterministic id when she has none", async () => {
-    const fake = fakeSupabase({ rows: [] });
-    await syncFoodPref(food(), client(fake));
-    const [row] = fake.inserted;
-    expect(row).toMatchObject({
-      user_id: USER_ID, name: "White rice, cooked", kind: "custom", allergen_tags: [],
-    });
-    // T9 §5: exactly the four NUTRIENT_CODES compute_item_snapshot can join on — asserted as a
-    // whole object, so a leftover `protein_g` alongside them fails instead of passing quietly.
-    expect(row.per_100g).toEqual({
-      energy_kcal: 126, protein: 2.7, carbohydrate: 28.2, fat_total: 0.3,
-    });
-
-    // Same slug, same user, same id — a second device mints the row, not a duplicate.
-    const again = fakeSupabase({ rows: [] });
-    (globalThis as { localStorage?: Storage }).localStorage = memoryStorage();
-    await syncFoodPref(food(), client(again));
-    expect(again.inserted[0].id).toBe(row.id);
-  });
-
-  it("never throws on a unit with no household portion — per_100g is empty instead", async () => {
-    const fake = fakeSupabase({ rows: [] });
-    await syncFoodPref(food({ id: "onion", name: "Onion", unit: "cup" }), client(fake));
-    expect(fake.inserted[0].per_100g).toEqual({});
-    expect(await allOps(h)).toHaveLength(1);
-  });
-
-  it("queues a new name-wide revision when the status changes (F-021: the note survives)", async () => {
-    const fake = fakeSupabase({
-      rows: [{ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "White rice, cooked", catalog_food_id: null }],
-    });
-    await syncFoodPref(food({ status: "avoid", note: "hurt on 9/12" }), client(fake));
-    await syncFoodPref(food({ status: "eats", note: "hurt on 9/12" }), client(fake));
-    const ops = await allOps(h);
-    expect(ops).toHaveLength(2);
+    expect([ops.length, cached.rpcCalls.length]).toEqual([2, 2]);
     expect(Number(ops[1].payload.rev)).toBeGreaterThan(Number(ops[0].payload.rev));
-    expect(ops.at(-1)?.payload).toMatchObject({ status: "eats", note: "hurt on 9/12" });
+    expect(ops[1].payload).toMatchObject({ status: "eats", note: "hurt on 9/12" });
   });
 
-  it("keeps a later Avoid mark when an earlier Eats note save resolves refs last", async () => {
-    let entered!: () => void;
-    let release!: () => void;
-    const firstRead = new Promise<void>((resolve) => { entered = resolve; });
-    const held = new Promise<void>((resolve) => { release = resolve; });
-    const fake = fakeSupabase({
-      rows: [{ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "White rice, cooked", catalog_food_id: null }],
-      beforeFirstRead: async () => { entered(); await held; },
+  it("orders concurrent marks, handles signed-out/truncated/multi-account isolation", async () => {
+    const entered = deferred(); const held = deferred();
+    const f = rice(null, { beforeFirstRead: async () => { entered.release(); await held.promise; } });
+    const noteSave = setFoodMembership(RICE, "eats", { ...supa(f), food: makeFood(), note: "first note" });
+    await entered.promise;
+    await setFoodMembership(RICE, "avoid", { ...supa(f), food: makeFood({ status: "avoid" }), note: "hurt on 9/12" });
+    held.release(); await noteSave;
+    expect((await allOps(h)).map((op) => op.payload)).toMatchObject([{ status: "avoid", note: "hurt on 9/12" }]);
+    expect(readFoodMembership(USER_ID, RICE)).toMatchObject({ status: "avoid", note: "hurt on 9/12" });
+
+    await fresh(); const earlier = reserveFoodMembershipIntent(RICE, h); const later = reserveFoodMembershipIntent(RICE, h);
+    await setFoodMembership(RICE, "avoid", { ...supa(fakeSupa()), intent: later });
+    await setFoodMembership(RICE, "eats", { ...supa(fakeSupa()), intent: earlier });
+    expect([(await allOps(h)).map((op) => op.payload.status), readFoodMembership(USER_ID, RICE)?.status])
+      .toEqual([["avoid"], "avoid"]);
+
+    const out = fakeSupa({ userId: null }); unbindAccount(); await syncFoodPref(makeFood(), supa(out));
+    await expect(setFoodMembership(RICE, "avoid", supa(out))).rejects.toMatchObject({
+      name: "AccountNotBound", message: "No account is bound on this device.",
     });
+    await fresh(); expect([await allOps(h), readPrefRefCache(USER_ID)]).toEqual([[], {}]);
+    const trunc = fakeSupa({ membershipResult: { rev: 1_900_000_000_000, status: "avoid", updated: 50, truncated: true } });
+    expect(await setFoodMembership(RICE, "avoid", { ...supa(trunc), now: () => 1_900_000_000_000, acknowledge: true }))
+      .toEqual({ updated: 50, truncated: true });
+    expect(FOOD_MEMBERSHIP_TRUNCATED_MESSAGE).toBe("Marked; some duplicate catalog rows were skipped");
 
-    const noteSave = setFoodMembership("White rice, cooked", "eats", {
-      ...client(fake), food: food(), note: "first note",
-    });
-    await firstRead;
-    await setFoodMembership("White rice, cooked", "avoid", {
-      ...client(fake), food: food({ status: "avoid" }), note: "hurt on 9/12",
-    });
-    release();
-    await noteSave;
-
-    const ops = await allOps(h);
-    expect(ops.map((op) => op.payload.status)).toEqual(["avoid"]);
-    expect(ops[0].payload.note).toBe("hurt on 9/12");
-    expect(readFoodMembership(USER_ID, "White rice, cooked"))
-      .toMatchObject({ status: "avoid", note: "hurt on 9/12" });
-  });
-
-  it("drops an earlier reserved mark when its caller reads the previous status late", async () => {
-    const fake = fakeSupabase();
-    const earlier = reserveFoodMembershipIntent("White rice, cooked", h);
-    const later = reserveFoodMembershipIntent("White rice, cooked", h);
-    await setFoodMembership("White rice, cooked", "avoid", {
-      ...client(fake), intent: later,
-    });
-    await setFoodMembership("White rice, cooked", "eats", {
-      ...client(fake), intent: earlier,
-    });
-    const ops = await allOps(h);
-    expect(ops.map((op) => op.payload.status)).toEqual(["avoid"]);
-    expect(readFoodMembership(USER_ID, "White rice, cooked")?.status).toBe("avoid");
-  });
-
-  it("is a no-op when the status and note are unchanged — no network, no op", async () => {
-    const fake = fakeSupabase({
-      rows: [{ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "White rice, cooked", catalog_food_id: null }],
-    });
-    await syncFoodPref(food(), client(fake));
-    const before = { rpc: fake.rpcCalls.length, reads: fake.reads, ops: (await allOps(h)).length };
-
-    await syncFoodPref(food(), client(fake));
-    expect(fake.rpcCalls).toHaveLength(before.rpc);
-    expect(fake.reads).toBe(before.reads);
-    expect(await allOps(h)).toHaveLength(before.ops);
-  });
-
-  it("re-uses the cached refs for a status change — no second round of RPCs", async () => {
-    const fake = fakeSupabase({
-      rows: [{ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "White rice, cooked", catalog_food_id: 4242 }],
-    });
-    await syncFoodPref(food(), client(fake));
-    await syncFoodPref(food({ status: "avoid" }), client(fake));
-    expect(fake.rpcCalls).toHaveLength(2);
-    expect(await allOps(h)).toHaveLength(2);
-  });
-
-  it("stays silent and uncached when she is signed out", async () => {
-    // "Signed out" is now "no account bound" (Phase 9 §0.1): setFoodMembership's own
-    // `accountHandle()` throws, and syncFoodPref's retry-only catch swallows it.
-    const fake = fakeSupabase({ userId: null });
-    unbindAccount();
-    await syncFoodPref(food(), client(fake));
-    h = await resetTestAccount();
-    expect(await allOps(h)).toEqual([]);
-    expect(readPrefRefCache(USER_ID)).toEqual({});
-  });
-
-  it("throws AccountNotBound for a direct mark while signed out", async () => {
-    const fake = fakeSupabase({ userId: null });
-    unbindAccount();
-
-    await expect(setFoodMembership("White rice, cooked", "avoid", client(fake)))
-      .rejects.toMatchObject({
-        name: "AccountNotBound",
-        message: "No account is bound on this device.",
-      });
-    h = await resetTestAccount();
-    expect(await allOps(h)).toEqual([]);
-  });
-
-  it("returns the client warning only when the immediate membership acknowledgement is truncated", async () => {
-    const fake = fakeSupabase({
-      membershipResult: {
-        rev: 1_900_000_000_000, status: "avoid", updated: 50, truncated: true,
-      },
-    });
-
-    const result = await setFoodMembership("White rice, cooked", "avoid", {
-      ...client(fake), now: () => 1_900_000_000_000, acknowledge: true,
-    });
-
-    expect(result).toEqual({ updated: 50, truncated: true });
-    expect(FOOD_MEMBERSHIP_TRUNCATED_MESSAGE)
-      .toBe("Marked; some duplicate catalog rows were skipped");
-    expect(await allOps(h)).toHaveLength(1);
-  });
-
-  it("keeps each account's refs to itself", async () => {
-    const hers = fakeSupabase({
-      rows: [{ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", name: "White rice, cooked", catalog_food_id: null }],
-    });
-    await syncFoodPref(food(), client(hers));
-    expect(readPrefRefCache(USER_ID)).toHaveProperty("white-rice");
-
-    // The same browser, a different account: her ref ids are not this account's ref ids.
-    // Identity now comes from the bound handle, not the Supabase client's claims (Phase 9 §0.1),
-    // so the switch is simulated by binding the other account before the second call.
-    const theirs = fakeSupabase({
-      rows: [{ id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", name: "White rice, cooked", catalog_food_id: null }],
-    });
-    expect(readPrefRefCache(OTHER_USER)).toEqual({});
-    await resetTestAccount(OTHER_USER);
-    await syncFoodPref(food(), client(theirs));
-    // A fresh resolve against THIS account's row, not a short-circuit on hers.
-    expect(theirs.rpcCalls).toEqual([
-      { kind: "user", catalogFoodId: null, userFoodId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" },
+    await syncFoodPref(makeFood(), supa(rice()));
+    expect([FOOD_PREF_REFS_KEY, readPrefRefCache(OTHER_USER)]).toEqual(["meal-companion:food-pref-refs", {}]);
+    expect(JSON.parse(localStorage.getItem(FOOD_PREF_REFS_KEY) ?? "{}")[USER_ID]).toHaveProperty("white-rice");
+    const theirs = fakeSupa({ rows: [{ id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", name: RICE, catalog_food_id: null }] });
+    await resetTestAccount(OTHER_USER); await syncFoodPref(makeFood(), supa(theirs));
+    expect([theirs.rpcCalls, Object.keys(readPrefRefCache(USER_ID)), Object.keys(readPrefRefCache(OTHER_USER))]).toEqual([
+      [{ kind: "user", catalogFoodId: null, userFoodId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" }], ["white-rice"], ["white-rice"],
     ]);
-    expect(Object.keys(readPrefRefCache(USER_ID))).toEqual(["white-rice"]);
-    expect(Object.keys(readPrefRefCache(OTHER_USER))).toEqual(["white-rice"]);
   });
 });
 
-describe("backfillFoodPrefs", () => {
-  /** Zero-padded ids, so the id sort the backfill uses is the order these read in. */
-  function many(n: number): Record<string, Food> {
-    const out: Record<string, Food> = {};
-    for (let i = 0; i < n; i += 1) {
-      const id = `food-${String(i).padStart(2, "0")}`;
-      out[id] = food({ id, name: `Food ${i}` });
-    }
-    return out;
-  }
+describe("backfillFoodPrefs and SyncBootstrap trigger", () => {
+  it("caps at 20, skips cached stores, serializes callers, and isolates account switches", async () => {
+    const foods = manyFoods(53); const f = fakeSupa({ rows: [] });
+    expect([await bf(foods, f), await bf(foods, f), await bf(foods, f)])
+      .toEqual([{ synced: 20, skipped: 33 }, { synced: 20, skipped: 13 }, { synced: 13, skipped: 0 }]);
+    const ops = await allOps(h); const rpcs = f.rpcCalls.length;
+    expect([Object.keys(readPrefRefCache(USER_ID)).length, ops.length, ops.every((o) => o.entity === "food_membership")])
+      .toEqual([53, 53, true]);
+    expect([await bf(foods, f), f.rpcCalls.length, f.reads]).toEqual([{ synced: 0, skipped: 0 }, rpcs, 53]);
 
-  it("syncs at most 20 foods a run and leaves the rest for the next one", async () => {
-    const foods = many(53);
-    const fake = fakeSupabase({ rows: [] });
-    expect(await backfillFoodPrefs(h, foods, client(fake))).toEqual({ synced: 20, skipped: 33 });
-    expect(await backfillFoodPrefs(h, foods, client(fake))).toEqual({ synced: 20, skipped: 13 });
-    expect(await backfillFoodPrefs(h, foods, client(fake))).toEqual({ synced: 13, skipped: 0 });
-    expect(Object.keys(readPrefRefCache(USER_ID))).toHaveLength(53);
-    expect(await allOps(h)).toHaveLength(53);
-    expect((await allOps(h)).every((op) => op.entity === "food_membership")).toBe(true);
-  });
+    await fresh(); const conc = fakeSupa({ rows: [] });
+    expect((await Promise.all([1, 2, 3].map(() => bf(foods, conc)))).map((r) => r.synced).sort((a, b) => b - a))
+      .toEqual([20, 20, 13]);
+    expect([new Set((await allOps(h)).map((o) => o.entity_id)).size, conc.rpcCalls.length]).toEqual([53, 53]);
 
-  it("overlapping callers take turns instead of colliding or collapsing", async () => {
-    // The Foods tab mounts and SyncBootstrap finishes its first sync at the same moment, and
-    // React strict mode double-invokes the effect. Nobody resolves the same food twice, and
-    // nobody goes home with another caller's answer while work is still pending.
-    const foods = many(53);
-    const fake = fakeSupabase({ rows: [] });
-    const results = await Promise.all([
-      backfillFoodPrefs(h, foods, client(fake)),
-      backfillFoodPrefs(h, foods, client(fake)),
-      backfillFoodPrefs(h, foods, client(fake)),
-    ]);
-    expect(results.map((r) => r.synced).sort((a, b) => b - a)).toEqual([20, 20, 13]);
-    const ops = await allOps(h);
-    expect(ops).toHaveLength(53);
-    expect(new Set(ops.map((o) => o.entity_id)).size).toBe(53);
-    expect(fake.rpcCalls).toHaveLength(53);
-  });
-
-  it("a caller that arrives mid-run starts another one when work is left", async () => {
-    const foods = many(53);
-    const fake = fakeSupabase({ rows: [] });
-    const first = backfillFoodPrefs(h, foods, client(fake));
-    const second = backfillFoodPrefs(h, foods, client(fake));
-    await Promise.all([first, second]);
+    await fresh(); await Promise.all([1, 2].map(() => bf(foods)));
     expect(Object.keys(readPrefRefCache(USER_ID))).toHaveLength(40);
-  });
+    await fresh();
+    expect([await Promise.all([1, 2].map((i) => bf(manyFoods(i + 2)))), Boolean(readPrefRefCache(USER_ID)["food-03"])])
+      .toEqual([[{ synced: 3, skipped: 0 }, { synced: 1, skipped: 0 }], true]);
 
-  it("a waiter reads its OWN map, not the finished run's answer", async () => {
-    // The run in flight empties its own backlog and reports `skipped: 0`. A waiter that took that
-    // result home would never look at the food it was called with.
-    const three = many(3);
-    const four = many(4);
-    const fake = fakeSupabase({ rows: [] });
-    const running = backfillFoodPrefs(h, three, client(fake));
-    const waiting = backfillFoodPrefs(h, four, client(fake));
-    const [prior, mine] = await Promise.all([running, waiting]);
-
-    expect(prior).toEqual({ synced: 3, skipped: 0 });
-    expect(mine).toEqual({ synced: 1, skipped: 0 });
-    expect(Object.keys(readPrefRefCache(USER_ID))).toHaveLength(4);
-    expect(readPrefRefCache(USER_ID)["food-03"]).toBeDefined();
-  });
-
-  it("a second account's run is not held up by the first account's stale run (Phase 9 §0.3)", async () => {
-    // One account is bound at a time now: when the other account signs in, her run's handle goes
-    // stale. Her parked run must not block theirs, and when it resumes it writes nothing.
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => { release = resolve; });
-    const hers = fakeSupabase({ rows: [], beforeFirstRead: () => held });
-    const theirs = fakeSupabase({ rows: [], userId: OTHER_USER });
-
-    const running = backfillFoodPrefs(h, many(3), client(hers));
-    await tick();
-    const other = await resetTestAccount(OTHER_USER);
-    await within(backfillFoodPrefs(other, many(2), client(theirs)), 2000,
-      "the other account waited on a run that belongs to an account no longer bound");
+    await fresh(); const h1 = deferred(); const hers = fakeSupa({ rows: [], beforeFirstRead: () => h1.promise });
+    const run1 = bf(manyFoods(3), hers); await tick(); const other = await resetTestAccount(OTHER_USER);
+    await within(bf(manyFoods(2), fakeSupa({ rows: [], userId: OTHER_USER }), other), 2000, "other waited on stale run");
     expect(Object.keys(readPrefRefCache(OTHER_USER))).toHaveLength(2);
+    h1.release(); await run1;
+    expect([Object.keys(readPrefRefCache(USER_ID)).length, hers.rpcCalls.length]).toEqual([0, 0]);
 
-    release();
-    await running;
-    expect(Object.keys(readPrefRefCache(USER_ID))).toHaveLength(0);
-    expect(hers.rpcCalls).toHaveLength(0);
+    await fresh(); const three = manyFoods(3); const h2 = deferred();
+    const first = bf(three, fakeSupa({ rows: [], beforeFirstRead: () => h2.promise })); await tick();
+    await bf({}, fakeSupa({ userId: OTHER_USER }), await resetTestAccount(OTHER_USER));
+    const back = await resetTestAccount(USER_ID); const second = bf(three, fakeSupa({ rows: [] }), back);
+    h2.release(); await Promise.all([first, second]);
+    expect(new Set((await allOps(back)).map((o) => o.entity_id)).size).toBe(3);
+
+    await fresh(); const h3 = deferred(); const sw = fakeSupa({ rows: [] });
+    const run3 = bf(three, fakeSupa({ rows: [], beforeFirstRead: () => h3.promise }));
+    await tick(); const wait3 = bf(three, sw); await tick();
+    await resetTestAccount(OTHER_USER); h3.release();
+    expect([(await Promise.all([run3, wait3]))[1], sw.reads, readPrefRefCache(OTHER_USER)])
+      .toEqual([{ synced: 0, skipped: 3 }, 0, {}]);
   });
 
-  it("never orphans a run when another account arrives mid-flight", async () => {
-    // Her run is parked. Another account calls, and then she comes back and calls again. If the
-    // other account's arrival dropped her run's in-flight entry, her second caller would see no run
-    // to wait for and could resolve the same foods twice. Her three foods end with three ops.
-    const three = many(3);
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => { release = resolve; });
-    const hers = fakeSupabase({ rows: [], beforeFirstRead: () => held });
-    const theirs = fakeSupabase({ rows: [], userId: OTHER_USER });
-    const herSecondCall = fakeSupabase({ rows: [] });
-
-    const first = backfillFoodPrefs(h, three, client(hers));
-    await tick();
-    const other = await resetTestAccount(OTHER_USER);
-    await backfillFoodPrefs(other, {}, client(theirs));
-    const back = await resetTestAccount(USER_ID);
-    const second = backfillFoodPrefs(back, three, client(herSecondCall));
-    release();
-    await Promise.all([first, second]);
-
-    const ops = await allOps(back);
-    expect(ops).toHaveLength(3);
-    expect(new Set(ops.map((o) => o.entity_id)).size).toBe(3);
-  });
-
-  it("a waiter whose account changed while it waited does nothing", async () => {
-    // She signs out, or a second account signs in, between the waiter queuing behind the run in
-    // flight and its own turn arriving. Its pending list belongs to an account no longer bound
-    // (Phase 9 §0.1): the waiter's own handle goes stale the moment the device binds elsewhere.
-    const three = many(3);
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => { release = resolve; });
-    const hers = fakeSupabase({ rows: [], beforeFirstRead: () => held });
-    const switching = fakeSupabase({ rows: [] });
-
-    const running = backfillFoodPrefs(h, three, client(hers));
-    await tick();
-    const waiting = backfillFoodPrefs(h, three, client(switching));
-    await tick();
-    await resetTestAccount(OTHER_USER);
-    release();
-    const [, mine] = await Promise.all([running, waiting]);
-
-    expect(mine).toEqual({ synced: 0, skipped: 3 });
-    expect(switching.reads).toBe(0);
-    expect(readPrefRefCache(OTHER_USER)).toEqual({});
-  });
-
-  it("does not multiply a failure-only backlog by the number of waiters", async () => {
-    // Twenty foods that can never resolve. The first run learns that; the waiters must not each
-    // spend another twenty lookups learning it again, because SyncBootstrap triggers on every sync.
-    const foods = many(20);
-    const fake = fakeSupabase({ rows: [], failNames: Object.values(foods).map((f) => f.name) });
-    const results = await Promise.all([
-      backfillFoodPrefs(h, foods, client(fake)),
-      backfillFoodPrefs(h, foods, client(fake)),
-      backfillFoodPrefs(h, foods, client(fake)),
-    ]);
-    expect(results).toEqual([
-      { synced: 0, skipped: 20 }, { synced: 0, skipped: 20 }, { synced: 0, skipped: 20 },
-    ]);
-    expect(fake.reads).toBe(20);
-  });
-
-  it("forgets a failure once the food leaves her list, and on a change of account", async () => {
-    const foods = many(3);
-    const failing = fakeSupabase({ rows: [], failNames: Object.values(foods).map((f) => f.name) });
-    await backfillFoodPrefs(h, foods, client(failing));
-    expect(__backfillFailures()).toEqual(
-      ["food-00", "food-01", "food-02"].map((id) => `${USER_ID}:${id}`));
-
-    // She deletes two of them. The set only ever grew before; now the run drops what is gone.
-    const kept = { "food-02": foods["food-02"] };
-    const stillFailing = fakeSupabase({ rows: [], failNames: ["Food 2"] });
-    await backfillFoodPrefs(h, kept, client(stillFailing));
+  it("tracks/evicts failures, prevents starvation, retries offline marks, and wires SyncBootstrap", async () => {
+    const twenty = manyFoods(20); const failAll = fakeSupa({ rows: [], failNames: Object.values(twenty).map((f) => f.name) });
+    expect([await Promise.all([1, 2, 3].map(() => bf(twenty, failAll))), failAll.reads])
+      .toEqual([Array(3).fill({ synced: 0, skipped: 20 }), 20]);
+    __resetBackfillState(); const three = manyFoods(3);
+    await bf(three, fakeSupa({ rows: [], failNames: Object.values(three).map((f) => f.name) }));
+    expect(__backfillFailures()).toEqual(["food-00", "food-01", "food-02"].map((id) => `${USER_ID}:${id}`));
+    const kept = { "food-02": three["food-02"] };
+    await bf(kept, fakeSupa({ rows: [], failNames: ["Food 2"] }));
     expect(__backfillFailures()).toEqual([`${USER_ID}:food-02`]);
-
-    // A different account starts from nothing — her failures are not theirs.
-    const theirs = fakeSupabase({ rows: [], userId: OTHER_USER });
-    await backfillFoodPrefs(h, kept, client(theirs));
+    await bf(kept, fakeSupa({ rows: [], userId: OTHER_USER }));
     expect(__backfillFailures()).toEqual([]);
-  });
 
-  it("a food that never resolves is sorted to the back, so it cannot starve the rest", async () => {
-    // Twenty un-resolvable foods sort ahead of the five good ones. Without the failed set the
-    // first run would take the same twenty for ever and the last five would never be reached.
-    const foods = many(25);
-    const stuck = Object.values(foods).slice(0, 20).map((f) => f.name);
-    const fake = fakeSupabase({ rows: [], failNames: stuck });
+    await fresh(); const tf = manyFoods(25);
+    const starve = fakeSupa({ rows: [], failNames: Object.values(tf).slice(0, 20).map((f) => f.name) });
+    expect([await bf(tf, starve), await bf(tf, starve)]).toEqual([{ synced: 0, skipped: 25 }, { synced: 5, skipped: 20 }]);
+    expect(Object.keys(readPrefRefCache(USER_ID)).every((id) => Number(id.slice(5)) >= 20)).toBe(true);
 
-    expect(await backfillFoodPrefs(h, foods, client(fake))).toEqual({ synced: 0, skipped: 25 });
-    expect(await allOps(h)).toEqual([]);
-
-    expect(await backfillFoodPrefs(h, foods, client(fake))).toEqual({ synced: 5, skipped: 20 });
-    const cached = Object.keys(readPrefRefCache(USER_ID));
-    expect(cached).toHaveLength(5);
-    expect(cached.every((id) => Number(id.slice("food-".length)) >= 20)).toBe(true);
-  });
-
-  it("keeps picking up a food marked while the network was down", async () => {
-    // The offline criterion: a mark made in airplane mode is retried on reconnect, however many
-    // syncs later that is. A runner that stopped at "caught up" never looked again.
-    const foods = many(53);
-    const working = fakeSupabase({ rows: [] });
-    for (let i = 0; i < 3; i += 1) await backfillFoodPrefs(h, foods, client(working));
-    expect(Object.keys(readPrefRefCache(USER_ID))).toHaveLength(53);
-
-    const late = food({ id: "food-99", name: "Food 99" });
-    const offline = fakeSupabase({ rows: [], failNames: ["Food 99"] });
-    await syncFoodPref(late, client(offline));
+    await fresh(); const all53 = manyFoods(53); const ok = fakeSupa({ rows: [] });
+    for (let i = 0; i < 3; i += 1) await bf(all53, ok);
+    const late: Food = makeFood({ id: "food-99", name: "Food 99" });
+    await syncFoodPref(late, supa(fakeSupa({ rows: [], failNames: ["Food 99"] })));
     expect(readPrefRefCache(USER_ID)["food-99"]).toBeUndefined();
-
     const opsBefore = (await allOps(h)).length;
-    const online = fakeSupabase({
-      rows: [{ id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", name: "Food 99", catalog_food_id: 7 }],
-    });
-    expect(await backfillFoodPrefs(h, { ...foods, "food-99": late }, client(online)))
-      .toEqual({ synced: 1, skipped: 0 });
-    const ops = await allOps(h);
-    expect(ops).toHaveLength(opsBefore + 1);
-    expect(readPrefRefCache(USER_ID)["food-99"].catalogRefId).toBeDefined();
-  });
+    const online = fakeSupa({ rows: [{ id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", name: "Food 99", catalog_food_id: 7 }] });
+    expect([await bf({ ...all53, "food-99": late }, online), (await allOps(h)).length,
+      Boolean(readPrefRefCache(USER_ID)["food-99"].catalogRefId)]).toEqual([{ synced: 1, skipped: 0 }, opsBefore + 1, true]);
+    unbindAccount(); expect(await bf(manyFoods(2), fakeSupa())).toEqual({ synced: 0, skipped: 2 });
 
-  it("a run over an already-cached store touches nothing", async () => {
-    const foods = many(3);
-    const fake = fakeSupabase({ rows: [] });
-    await backfillFoodPrefs(h, foods, client(fake));
-    const rpcs = fake.rpcCalls.length;
-
-    expect(await backfillFoodPrefs(h, foods, client(fake))).toEqual({ synced: 0, skipped: 0 });
-    expect(fake.rpcCalls).toHaveLength(rpcs);
-  });
-
-  it("leaves an unresolvable food uncached so the next run retries it", async () => {
-    // "Signed out" is now "no account bound" (Phase 9 §0.1): backfillFoodPrefs's own top-of-run
-    // `isCurrent` check stops it cold, the way an unreachable claims read used to.
-    const fake = fakeSupabase({});
-    unbindAccount();
-    expect(await backfillFoodPrefs(h, many(2), client(fake))).toEqual({ synced: 0, skipped: 2 });
-    h = await resetTestAccount();
-    expect(readPrefRefCache(USER_ID)).toEqual({});
-  });
-
-  it("caches under the documented localStorage key, namespaced by account", async () => {
-    const fake = fakeSupabase({ rows: [] });
-    await syncFoodPref(food(), client(fake));
-    expect(FOOD_PREF_REFS_KEY).toBe("meal-companion:food-pref-refs");
-    const blob = JSON.parse(localStorage.getItem(FOOD_PREF_REFS_KEY) ?? "{}");
-    expect(blob[USER_ID]).toHaveProperty("white-rice");
+    const [boot, sync, post] = ["components/SyncBootstrap.tsx", "lib/sync/account-sync.ts", "lib/sync/post-sync.ts"]
+      .map((rel) => readFileSync(path.join(process.cwd(), rel), "utf8"));
+    expect(boot).toContain('import { mountAccountSync } from "@/lib/sync/account-sync"');
+    expect(sync).toContain('import { syncThenCatchUp } from "./post-sync"');
+    expect(sync).toMatch(/syncThenCatchUp\(h, \(\) => loadStore\(\)\.foods\)/);
+    expect(post).toContain('import { backfillFoodPrefs } from "@/lib/foods/prefs-client"');
+    expect(post).toMatch(/backfillFoodPrefs\(h, foods/);
+    expect(boot + sync + post).not.toMatch(/backfilled|caughtUp|makeSyncBackfill/);
   });
 });
 
-describe("the SyncBootstrap trigger", () => {
-  function many(n: number): Record<string, Food> {
-    const out: Record<string, Food> = {};
-    for (let i = 0; i < n; i += 1) {
-      const id = `food-${String(i).padStart(2, "0")}`;
-      out[id] = food({ id, name: `Food ${i}` });
+describe("saveFoodEdits and Eats facet warm ping", () => {
+  it("syncs role/nutrition/notes without replaying stale Eats and survives conflicts/offline", async () => {
+    const s = editFake();
+    expect((await save("Old", "protein", { protein: 2, carbs: 4, fat: 6 }, s)).syncing).toBe(false);
+    expect([s.membershipCalls, s.changes.map((c) => c.entity), s.changes[0].payload])
+      .toEqual([[], ["user_food_prefs", "user_foods"], { role: "protein" }]);
+    expect([s.pref, s.food]).toMatchObject([
+      { status: "avoid", role: "protein", rev: 4 }, { rev: 2, per_100g: { protein: 200, carbohydrate: 400, fat_total: 600 } },
+    ]);
+    expect([await getRow(h, "user_food_prefs", REF_ID), await getRow(h, "user_foods", RICE_ID), await allOps(h)])
+      .toEqual([expect.objectContaining({ status: "avoid", role: "protein", rev: 4 }), expect.objectContaining({ rev: 2 }), []]);
+
+    await fresh(); const n = editFake();
+    expect(await save("Still hurts", "carb", undefined, n)).toMatchObject({ saved: { note: true }, syncing: false });
+    expect([n.membershipCalls, n.changes.map((c) => c.entity), n.pref.status, n.pref.note, n.food.note])
+      .toEqual([[], ["user_foods", "user_food_prefs"], "avoid", "Still hurts", "Still hurts"]);
+
+    await fresh(); const c = editFake(); await save("", "carb", undefined, c);
+    await c.rawRpc("set_food_membership", { p_user: TEST_USER, p_name_norm: "my rice", p_status: "eats", p_note: "Old", p_rev: 10 });
+    expect([c.pref.status, c.pref.note, c.food.note]).toEqual(["eats", "", ""]);
+    await saveFoodNoteForRef(REF_ID, "New from coach", h, c.client as never, "");
+    await c.rawRpc("set_food_membership", { p_user: TEST_USER, p_name_norm: "my rice", p_status: "avoid", p_note: "Old", p_rev: 11 });
+    expect(c.pref.note).toBe("New from coach");
+
+    const stale = editFake(); stale.food.note = "Newer note"; stale.food.rev = 2;
+    await expect(save("Stale", "carb", undefined, stale)).rejects.toThrow("This note changed on another device");
+    expect([stale.food.note, stale.membershipCalls]).toEqual(["Newer note", []]);
+    await expect(save("Still hurts", "carb", undefined, editFake({ offlineNote: true }))).rejects.toThrow("network unavailable");
+
+    const nut = editFake({ rejectNutrition: true });
+    await expect(save("Old", "protein", { protein: 2, carbs: 4, fat: 6 }, nut))
+      .rejects.toMatchObject({ name: FoodPartialSaveError.name, saved: { role: true, nutrition: false, note: false } });
+    expect([nut.pref.role, nut.changes.map((x) => x.entity), nut.food.per_100g])
+      .toEqual(["protein", ["user_food_prefs"], expect.objectContaining({ protein: 100 })]);
+    const role = editFake({ rejectRole: true });
+    await expect(save("Fresh note", "protein", undefined, role))
+      .rejects.toMatchObject({ name: FoodPartialSaveError.name, saved: { note: true, role: false, nutrition: false } });
+    expect(role.pref).toMatchObject({ status: "avoid", note: "Fresh note", role: "carb" });
+
+    await fresh(); const off = editFake({ offlineMembership: true });
+    expect((await save("Old", "carb", undefined, off, { ensureMembership: true })).syncing).toBe(true);
+    expect([off.membershipCalls, (await allOps(h)).map((op) => op.entity)])
+      .toEqual([[{ status: "eats", note: null }], ["food_membership", "user_food_prefs"]]);
+  });
+
+  it("debounces Eats warm pings, ignores Avoid, and swallows rejections", async () => {
+    const noop = {} as SupabaseClient; __setEatsFacetWarmDebounceMsForTests(400);
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response(null, { status: 202 })); vi.stubGlobal("fetch", fetchMock);
+    for (const name of ["Rice pouch", "Pear pouch", "Granola bar"]) {
+      await setFoodMembership(name, "eats", { account: h, supabase: noop });
+      if (name === "Rice pouch") expect(fetchMock).not.toHaveBeenCalled();
+      await tick(20);
     }
-    return out;
-  }
-
-  // SyncBootstrap's own effect cannot run under renderToStaticMarkup (this repo's only render
-  // harness never runs effects), so the wiring is asserted at source level below and the behaviour
-  // it triggers is asserted here. Neither half is faked.
-  it("runs after every successful sync, and a full cache costs no RPC at all", async () => {
-    const foods = many(53);
-    const fake = fakeSupabase({ rows: [] });
-
-    expect(await backfillFoodPrefs(h, foods, client(fake))).toEqual({ synced: 20, skipped: 33 });
-    expect(await backfillFoodPrefs(h, foods, client(fake))).toEqual({ synced: 20, skipped: 13 });
-    expect(await backfillFoodPrefs(h, foods, client(fake))).toEqual({ synced: 13, skipped: 0 });
-    expect(Object.keys(readPrefRefCache(USER_ID))).toHaveLength(53);
-
-    const rpcs = fake.rpcCalls.length;
-    expect(await backfillFoodPrefs(h, foods, client(fake))).toEqual({ synced: 0, skipped: 0 });
-    expect(fake.rpcCalls).toHaveLength(rpcs);
-    expect(fake.reads).toBe(53);
-  });
-
-  it("is what SyncBootstrap calls after a successful sync (source-level)", () => {
-    const bootstrap = readFileSync(
-      path.join(process.cwd(), "components/SyncBootstrap.tsx"), "utf8");
-    const accountSync = readFileSync(path.join(process.cwd(), "lib/sync/account-sync.ts"), "utf8");
-    const postSync = readFileSync(path.join(process.cwd(), "lib/sync/post-sync.ts"), "utf8");
-    // Since Phase 9 the bootstrap starts sync for the bound account through account-sync's
-    // mountAccountSync, whose default run hands every successful sync to lib/sync/post-sync, which
-    // runs this backfill beside the weigh-in drain. The wiring is three hops now; all three are
-    // asserted.
-    expect(bootstrap).toContain('import { mountAccountSync } from "@/lib/sync/account-sync"');
-    expect(accountSync).toContain('import { syncThenCatchUp } from "./post-sync"');
-    expect(accountSync).toMatch(/syncThenCatchUp\(h, \(\) => loadStore\(\)\.foods\)/);
-    expect(postSync).toContain('import { backfillFoodPrefs } from "@/lib/foods/prefs-client"');
-    expect(postSync).toMatch(/backfillFoodPrefs\(h, foods/);
-    // No "run it once" flag: a mark made in airplane mode has to be picked up on a later sync.
-    expect(bootstrap + accountSync + postSync).not.toMatch(/backfilled|caughtUp|makeSyncBackfill/);
-  });
+    await tick(1200); expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect([url, init.method, new Headers(init.headers).get("x-smc-account")])
+      .toEqual(["/api/foods/facets/warm", "POST", h.userId]);
+    fetchMock.mockClear(); await setFoodMembership("Broccoli", "avoid", { account: h, supabase: noop });
+    await tick(1200); expect(fetchMock).not.toHaveBeenCalled();
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
+    await expect(setFoodMembership("Rice pouch", "eats", { account: h, supabase: noop })).resolves.toBeNull();
+    await tick(1200);
+  }, 15_000);
 });

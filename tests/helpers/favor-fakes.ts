@@ -1,133 +1,87 @@
-/**
- * Phase 18 D6 Favor doubles over the taste fixture's tables (tests/helpers/taste-fixture.ts):
- * - a session client that reads no `food_membership_revisions` row, so the plan is proved to use the
- *   declared owner-filtered read and never the session client for marks;
- * - `favor_family_sets` and `favor_food_families` (migration 20261215090000) modelled in memory:
- *   the same family selection, version check, preflight and all-or-nothing write. The SQL itself is
- *   proved on a migrated database by tests/migrations/favor-families-db.test.ts.
- */
+/** Phase 18 D6 Favor doubles modelling `favor_family_sets` and `favor_food_families` in memory. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { baseFoodName } from "@/lib/foods/base-name";
-import {
-  membershipReader, type FavorOutcome, type FavorWrite,
-} from "@/lib/server/membership-revisions";
-import type { FavorPorts } from "@/lib/server/taste-favor";
+import { membershipReader, type FavorOutcome, type FavorWrite } from "@/lib/server/membership-revisions";
 import type { TastePorts } from "@/lib/server/taste-admission";
+import type { FavorPorts } from "@/lib/server/taste-favor";
 import { fakeDb, type Row } from "@/tests/helpers/occasion-fake-db";
-
 export type FavorCall = { userId: string; write: FavorWrite };
-
-/** The family of a ref as the database names it, or null. */
-function familyOfRef(tables: Record<string, Row[]>, userId: string, refId: unknown): string | null {
-  const ref = tables.food_refs.find((row) => row.id === refId);
+const findPref = (t: Record<string, Row[]>, u: string, id: unknown) =>
+  t.user_food_prefs.find((p) => p.user_id === u && p.food_ref_id === id);
+const findMark = (t: Record<string, Row[]>, u: string, fam: string) =>
+  t.food_membership_revisions.find((m) => m.user_id === u && m.name_norm === fam);
+function familyOfRef(t: Record<string, Row[]>, u: string, refId: unknown): string | null {
+  const ref = t.food_refs.find((r) => r.id === refId);
   if (!ref) return null;
   const name = ref.kind === "user"
-    ? tables.user_foods.find((food) => food.id === ref.user_food_id && food.user_id === userId && !food.deleted_at)?.name
-    : tables.catalog_food_revisions.find((rev) => rev.catalog_food_id === ref.catalog_food_id && rev.is_active)?.description;
+    ? t.user_foods.find((f) => f.id === ref.user_food_id && f.user_id === u && !f.deleted_at)?.name
+    : t.catalog_food_revisions.find((rev) => rev.catalog_food_id === ref.catalog_food_id && rev.is_active)?.description;
   return typeof name === "string" ? baseFoodName(name) || null : null;
 }
-
-/** `_favor_family_refs`: own refs by owner, then catalog refs by last use, 50 in all; sorted. */
-export function familyRefs(tables: Record<string, Row[]>, userId: string, family: string): string[] {
-  const own = tables.food_refs.filter((ref) => ref.kind === "user" && tables.user_foods.some((food) =>
-    food.id === ref.user_food_id && food.user_id === userId && !food.deleted_at
-    && baseFoodName(String(food.name)) === family)).map((ref) => String(ref.id)).sort();
-  const used = (id: unknown) => String(tables.user_food_prefs.find((pref) => pref.user_id === userId
-    && pref.food_ref_id === id)?.updated_at ?? "");
-  const catalog = tables.food_refs.filter((ref) => ref.kind === "catalog" && tables.catalog_food_revisions.some((rev) =>
-    rev.catalog_food_id === ref.catalog_food_id && rev.is_active && baseFoodName(String(rev.description)) === family))
+export function familyRefs(t: Record<string, Row[]>, u: string, family: string): string[] {
+  const own = t.food_refs.filter((r) => r.kind === "user" && t.user_foods.some((f) =>
+    f.id === r.user_food_id && f.user_id === u && !f.deleted_at
+    && baseFoodName(String(f.name)) === family)).map((r) => String(r.id)).sort();
+  const used = (id: unknown) => String(findPref(t, u, id)?.updated_at ?? "");
+  const catalog = t.food_refs.filter((r) => r.kind === "catalog" && t.catalog_food_revisions.some((rev) =>
+    rev.catalog_food_id === r.catalog_food_id && rev.is_active && baseFoodName(String(rev.description)) === family))
     .sort((a, b) => used(b.id).localeCompare(used(a.id)) || String(a.id).localeCompare(String(b.id)))
-    .slice(0, Math.max(50 - own.length, 0)).map((ref) => String(ref.id));
+    .slice(0, Math.max(50 - own.length, 0)).map((r) => String(r.id));
   return [...own, ...catalog].sort();
 }
-
-export function clockOf(tables: Record<string, Row[]>, userId: string): number {
-  return Number(tables.account_rules_clock.find((row) => row.user_id === userId)?.rules_rev ?? 0);
+export const clockOf = (t: Record<string, Row[]>, u: string): number =>
+  Number(t.account_rules_clock.find((r) => r.user_id === u)?.rules_rev ?? 0);
+export function bumpClock(t: Record<string, Row[]>, u: string): void {
+  const row = t.account_rules_clock.find((r) => r.user_id === u);
+  if (row) row.rules_rev = Number(row.rules_rev) + 1; else t.account_rules_clock.push({ user_id: u, rules_rev: 1 });
 }
-
-export function bumpClock(tables: Record<string, Row[]>, userId: string): void {
-  const row = tables.account_rules_clock.find((r) => r.user_id === userId);
-  if (row) row.rules_rev = Number(row.rules_rev) + 1;
-  else tables.account_rules_clock.push({ user_id: userId, rules_rev: 1 });
-}
-
-function familyAvoided(tables: Record<string, Row[]>, userId: string, family: string): boolean {
-  return tables.food_membership_revisions.some((m) => m.user_id === userId && m.name_norm === family && m.status === "avoid")
-    || tables.user_food_prefs.some((pref) => pref.user_id === userId && pref.status === "avoid"
-      && familyOfRef(tables, userId, pref.food_ref_id) === family);
-}
-
-/** `favor_food_families`: version check, preflight of every family, then the captured ids. */
-export function favorFamilies(tables: Record<string, Row[]>, userId: string, write: FavorWrite): FavorOutcome {
-  const rules = clockOf(tables, userId);
-  if (rules !== write.rulesVersion || Number(tables.evidence_clock[0].evidence_rev) !== write.evidenceVersion) {
+const familyAvoided = (t: Record<string, Row[]>, u: string, fam: string) => findMark(t, u, fam)?.status === "avoid"
+  || t.user_food_prefs.some((p) => p.user_id === u && p.status === "avoid" && familyOfRef(t, u, p.food_ref_id) === fam);
+export function favorFamilies(t: Record<string, Row[]>, u: string, write: FavorWrite): FavorOutcome {
+  const rules = clockOf(t, u);
+  if (rules !== write.rulesVersion || Number(t.evidence_clock[0].evidence_rev) !== write.evidenceVersion) {
     return { status: "rules_changed", rulesVersion: rules };
   }
-  if (write.keyFamily && familyAvoided(tables, userId, write.keyFamily)) return { status: "avoid", family: write.keyFamily };
-  const toWrite: { family: string; refIds: string[] }[] = [];
-  const toFill: { family: string; refIds: string[] }[] = [];
+  if (write.keyFamily && familyAvoided(t, u, write.keyFamily)) return { status: "avoid", family: write.keyFamily };
+  const [toWrite, toFill]: { family: string; refIds: string[] }[][] = [[], []];
   const favored: string[] = [];
   for (const { name_norm: family, ref_ids: refIds } of [...write.families].sort((a, b) => a.name_norm.localeCompare(b.name_norm))) {
-    const current = familyRefs(tables, userId, family);
+    const current = familyRefs(t, u, family);
     if (!current.length || current.join() !== [...refIds].sort().join()) return { status: "set_changed", family };
-    if (familyAvoided(tables, userId, family) || tables.user_food_prefs.some((pref) => pref.user_id === userId
-      && pref.status === "avoid" && current.includes(String(pref.food_ref_id)))) return { status: "avoid", family };
+    if (familyAvoided(t, u, family) || t.user_food_prefs.some((p) =>
+      p.user_id === u && p.status === "avoid" && current.includes(String(p.food_ref_id)))) return { status: "avoid", family };
     if (current.some((id) => !write.allowed.includes(id))) return { status: "not_allowed", family };
-    const mark = tables.food_membership_revisions.find((m) => m.user_id === userId && m.name_norm === family);
-    const missing = current.filter((id) => !tables.user_food_prefs.some((pref) => pref.user_id === userId
-      && pref.food_ref_id === id && pref.status === "eats"));
-    // W029 (migration 20261231110100): an `eats` mark is favored only when every ref carries it.
-    if (mark?.status === "eats" && !missing.length) favored.push(family);
-    else if (mark?.status === "eats") toFill.push({ family, refIds: missing });
-    else toWrite.push({ family, refIds: current });
+    const mark = findMark(t, u, family);
+    const missing = current.filter((id) => findPref(t, u, id)?.status !== "eats");
+    if (mark?.status === "eats" && !missing.length) favored.push(family); // W029: every ref must carry eats
+    else (mark?.status === "eats" ? toFill : toWrite).push({ family, refIds: mark?.status === "eats" ? missing : current });
   }
-  for (const { family, refIds } of toFill) {
-    for (const id of refIds) tables.user_food_prefs.push({ user_id: userId, food_ref_id: id, status: "eats" });
-    favored.push(family);
-  }
+  const setEats = (id: string) => {
+    const p = findPref(t, u, id);
+    if (p) p.status = "eats"; else t.user_food_prefs.push({ user_id: u, food_ref_id: id, status: "eats" });
+  };
+  for (const { family, refIds } of toFill) { refIds.forEach(setEats); favored.push(family); }
   for (const { family, refIds } of toWrite) {
-    let mark = tables.food_membership_revisions.find((m) => m.user_id === userId && m.name_norm === family);
-    if (!mark) tables.food_membership_revisions.push(mark = { user_id: userId, name_norm: family, rev: 0 });
-    const rev = Number(mark.rev) + 1;
-    Object.assign(mark, { status: "eats", rev, favor_rev: rev });
-    for (const id of refIds) {
-      const pref = tables.user_food_prefs.find((row) => row.user_id === userId && row.food_ref_id === id);
-      if (pref) pref.status = "eats";
-      else tables.user_food_prefs.push({ user_id: userId, food_ref_id: id, status: "eats" });
-    }
-    favored.push(family);
+    let mark = findMark(t, u, family);
+    if (!mark) t.food_membership_revisions.push(mark = { user_id: u, name_norm: family, rev: 0 });
+    Object.assign(mark, { status: "eats", rev: Number(mark.rev) + 1, favor_rev: Number(mark.rev) + 1 });
+    refIds.forEach(setEats); favored.push(family);
   }
-  if (toWrite.length || toFill.length) bumpClock(tables, userId);
+  if (toWrite.length || toFill.length) bumpClock(t, u);
   return { status: "ok", favored, written: [...toWrite, ...toFill].map(({ family }) => family) };
 }
-
-/** A session client that reads no `food_membership_revisions` row (see the header). */
+/** Session client returning no `food_membership_revisions` rows. */
 export function sessionClient(tables: Record<string, Row[]>): SupabaseClient {
-  const fake = fakeDb(tables).client;
-  const hidden = fakeDb({ food_membership_revisions: [] }).client;
+  const [fake, hidden] = [fakeDb(tables).client, fakeDb({ food_membership_revisions: [] }).client];
   const from = fake.from.bind(fake);
-  (fake as unknown as { from: unknown }).from = (table: string) =>
-    table === "food_membership_revisions" ? hidden.from(table) : from(table);
+  (fake as unknown as { from: unknown }).from = (t: string) => (t === "food_membership_revisions" ? hidden.from(t) : from(t));
   return fake;
 }
-
-/** Favor ports over the tables; `calls` records every write. */
-export function favorPorts(tables: Record<string, Row[]>, taste: TastePorts): FavorPorts & { calls: FavorCall[] } {
-  tables.food_membership_revisions ??= [];
-  tables.account_rules_clock ??= [];
-  tables.evidence_clock ??= [{ id: 1, evidence_rev: 500 }];
+export function favorPorts(t: Record<string, Row[]>, taste: TastePorts): FavorPorts & { calls: FavorCall[] } {
+  t.food_membership_revisions ??= []; t.account_rules_clock ??= []; t.evidence_clock ??= [{ id: 1, evidence_rev: 500 }];
   const calls: FavorCall[] = [];
-  return {
-    calls,
-    taste,
-    // The declared owner-filtered service-role read, here over the unfiltered tables.
-    memberships: membershipReader(() => fakeDb(tables).client),
-    familySets: async (userId, families) => new Map(families.map((family) => [family, familyRefs(tables, userId, family)])),
-    write: async (userId, write) => {
-      calls.push({ userId, write });
-      return favorFamilies(tables, userId, write);
-    },
-    clock: async (_client, userId) => ({ rulesVersion: clockOf(tables, userId),
-      evidenceVersion: Number(tables.evidence_clock[0].evidence_rev) }),
-  };
+  return { calls, taste, memberships: membershipReader(() => fakeDb(t).client),
+    familySets: async (u, fams) => new Map(fams.map((f) => [f, familyRefs(t, u, f)])),
+    write: async (u, w) => { calls.push({ userId: u, write: w }); return favorFamilies(t, u, w); },
+    clock: async (_c, u) => ({ rulesVersion: clockOf(t, u), evidenceVersion: Number(t.evidence_clock[0].evidence_rev) }) };
 }

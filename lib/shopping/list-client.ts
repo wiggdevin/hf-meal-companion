@@ -1,67 +1,29 @@
-/**
- * Saved-list management on the phone: rename and delete a shopping period (UI makeover W7,
- * docs/plans/2026-10-19-ui-makeover.md §7.2). Both go through the period routes with the
- * commit deadline (`accountFetch`'s budget), on the revision the caller last saw; a repeat with the same `requestId`
- * after a lost answer is answered as done.
- */
 import { accountFetch, accountHandle, accountJson, type AccountHandle } from "@/lib/device/account";
 import { ShoppingRequestFailed, ShoppingStaleRevision } from "@/lib/shopping-client";
+import { jsonInit } from "@/lib/shopping/client-http";
+import { money } from "@/lib/shopping/shared";
 import type { PriceMode, ShoppingPeriod } from "@/lib/shopping/types";
 
-function periodPath(id: string): string {
-  return `/api/shopping/periods/${encodeURIComponent(id)}`;
-}
-
-async function send<T>(path: string, method: "PATCH" | "DELETE", value: unknown,
-  h: AccountHandle = accountHandle()): Promise<T> {
-  const res = await accountFetch(h, path, { method, cache: "no-store",
-    headers: { "content-type": "application/json" }, body: JSON.stringify(value) },
-  { budget: "commit" });
+const periodPath = (id: string) => `/api/shopping/periods/${encodeURIComponent(id)}`;
+async function send<T>(path: string, method: "PATCH" | "DELETE", value: unknown, h: AccountHandle = accountHandle()): Promise<T> {
+  const res = await accountFetch(h, path, jsonInit(method, value), { budget: "commit" });
   if (!res.ok) {
     if (res.status === 409) throw new ShoppingStaleRevision();
-    throw new ShoppingRequestFailed(res.status === 404 ? "This list is gone. Refresh your lists."
-      : `That didn't save (${res.status}). Try again.`, res.status);
+    throw new ShoppingRequestFailed(res.status === 404 ? "This list is gone. Refresh your lists." : `That didn't save (${res.status}). Try again.`, res.status);
   }
   return accountJson<T>(h, res);
 }
+const patchPeriodField = async (id: string, expectedRevision: number, requestId: string, patch: Record<string, unknown>, h?: AccountHandle) =>
+  (await send<{ period: ShoppingPeriod }>(periodPath(id), "PATCH", { expectedRevision, requestId, patch }, h)).period;
 
-/** Renames a list (`null` clears its title), on the revision the caller last saw. */
-export async function renameShoppingPeriod(id: string, title: string | null,
-  expectedRevision: number, requestId: string, h?: AccountHandle): Promise<ShoppingPeriod> {
-  const trimmed = title === null ? null : title.trim() || null;
-  const answer = await send<{ period: ShoppingPeriod }>(periodPath(id), "PATCH",
-    { expectedRevision, requestId, patch: { title: trimmed } }, h);
-  return answer.period;
-}
-
-/** Sets the list's currency (Shop mode asks for it before the first price, spec D11). */
-export async function setShoppingPeriodCurrency(id: string, currency: string,
-  expectedRevision: number, requestId: string, h?: AccountHandle): Promise<ShoppingPeriod> {
-  const answer = await send<{ period: ShoppingPeriod }>(periodPath(id), "PATCH",
-    { expectedRevision, requestId, patch: { currency: currency.trim().toUpperCase() } }, h);
-  return answer.period;
-}
-
-/** Sets the list's price mode (`save_money` | `balanced` | `premium`), on the revision last seen. */
-export async function setShoppingPeriodPriceMode(id: string, priceMode: PriceMode,
-  expectedRevision: number, requestId: string, h?: AccountHandle): Promise<ShoppingPeriod> {
-  const answer = await send<{ period: ShoppingPeriod }>(periodPath(id), "PATCH",
-    { expectedRevision, requestId, patch: { priceMode } }, h);
-  return answer.period;
-}
-
-/** Sets or clears the list's weekly budget target (`null` clears it), on the revision last seen. */
-export async function setShoppingPeriodBudget(id: string, budgetAmount: number | null,
-  expectedRevision: number, requestId: string, h?: AccountHandle): Promise<ShoppingPeriod> {
-  const normalized = budgetAmount === null ? null : Math.round(budgetAmount * 100) / 100;
-  const answer = await send<{ period: ShoppingPeriod }>(periodPath(id), "PATCH",
-    { expectedRevision, requestId, patch: { budgetAmount: normalized } }, h);
-  return answer.period;
-}
-
-/** Deletes a list, on the revision the caller last saw. */
-export async function deleteShoppingPeriod(id: string, expectedRevision: number,
-  requestId: string, h?: AccountHandle): Promise<void> {
-  // A held delete passes the account it was made under, never the one bound when it is sent.
+export const renameShoppingPeriod = (id: string, title: string | null, expectedRevision: number, requestId: string, h?: AccountHandle) =>
+  patchPeriodField(id, expectedRevision, requestId, { title: title === null ? null : title.trim() || null }, h);
+export const setShoppingPeriodCurrency = (id: string, currency: string, expectedRevision: number, requestId: string, h?: AccountHandle) =>
+  patchPeriodField(id, expectedRevision, requestId, { currency: currency.trim().toUpperCase() }, h);
+export const setShoppingPeriodPriceMode = (id: string, priceMode: PriceMode, expectedRevision: number, requestId: string, h?: AccountHandle) =>
+  patchPeriodField(id, expectedRevision, requestId, { priceMode }, h);
+export const setShoppingPeriodBudget = (id: string, budgetAmount: number | null, expectedRevision: number, requestId: string, h?: AccountHandle) =>
+  patchPeriodField(id, expectedRevision, requestId, { budgetAmount: budgetAmount === null ? null : money(budgetAmount) }, h);
+export async function deleteShoppingPeriod(id: string, expectedRevision: number, requestId: string, h?: AccountHandle): Promise<void> {
   await send<{ deleted: true }>(periodPath(id), "DELETE", { expectedRevision, requestId }, h);
 }

@@ -2,73 +2,49 @@
 
 import { useEffect, useState } from "react";
 import CatalogRecipeResults from "@/components/CatalogRecipeResults";
-import GlassSelect from "@/components/ui/GlassSelect";
-import { getCatalogRecipe, RecipeSearchError, searchCatalogRecipes } from "@/lib/recipe-catalog-client";
-import { recipesJudgedNow, useRecipeReader } from "@/lib/recipes/recipe-freshness";
-import { currentAccountOrNull, onAccountGone, onAccountReady, type AccountHandle } from "@/lib/device/account";
-import type { RecipeCandidate, RecipeSearch } from "@/lib/recipe-catalog/types";
 import Button from "@/components/ui/Button";
 import Disclosure from "@/components/ui/Disclosure";
+import GlassSelect from "@/components/ui/GlassSelect";
 import Notice from "@/components/ui/Notice";
 import SearchField from "@/components/ui/SearchField";
-import RecipeFilterChips from "@/components/RecipeFilterChips";
-import { anyChip, carriesQuery, chipResults, NO_CHIPS, priceChipShown, withChips, type RecipeChips } from "@/lib/recipes/filter-chips";
+import { currentAccountOrNull, onAccountGone, onAccountReady, type AccountHandle } from "@/lib/device/account";
 import { formatUnknownError } from "@/lib/errors/user-message";
+import { getCatalogRecipe, RecipeSearchError, searchCatalogRecipes } from "@/lib/recipe-catalog-client";
+import type { RecipeCandidate, RecipeSearch } from "@/lib/recipe-catalog/types";
+import { anyChip, carriesQuery, CHIP_LABELS, chipResults, CUISINE_CHIPS, NO_CHIPS, priceChipShown, withChips, type RecipeChips } from "@/lib/recipes/filter-chips";
+import { recipesJudgedNow, useRecipeReader } from "@/lib/recipes/recipe-freshness";
 
-type Found = { recipes: RecipeCandidate[]; limitations: string[];
-  /** False when no recipe carries every searched word: `recipes` is the closest match, not exact. */
-  exactMatch: boolean;
-  /** A search's answer says whether any recipe carried a USD cost (the R4 price chip); a favorite opened says nothing. */
-  priceSeen?: boolean };
+type Found = { recipes: RecipeCandidate[]; limitations: string[]; exactMatch: boolean; priceSeen?: boolean };
 type Filters = { cuisine: string; maxMinutes: string; effort: "any" | "none" | "minimal"; chips: RecipeChips };
+const EMPTY_FILTERS: Filters = { cuisine: "", maxMinutes: "", effort: "any", chips: NO_CHIPS };
+const EMPTY_RESULTS = { recipes: [] as RecipeCandidate[], limitations: [] as string[], exactMatch: true, epoch: null as number | null };
 
 export default function RecipeDiscovery({ initialDate, initialSlotId, onPlanned }: {
   initialDate?: string; initialSlotId?: string; onPlanned?: () => void;
 } = {}) {
   const [account, setAccount] = useState<AccountHandle | null>(() => currentAccountOrNull());
-  const [resultEpoch, setResultEpoch] = useState<number | null>(null);
-  const [draft, setDraft] = useState("");
-  const [cuisine, setCuisine] = useState("");
-  const [maxMinutes, setMaxMinutes] = useState("");
-  const [effort, setEffort] = useState<"any" | "none" | "minimal">("any");
-  const [chips, setChips] = useState<RecipeChips>(NO_CHIPS);
-  const [priceShown, setPriceShown] = useState(false);
-  const [query, setQuery] = useState("");
-  const [recipes, setRecipes] = useState<RecipeCandidate[]>([]);
-  const [limitations, setLimitations] = useState<string[]>([]);
-  // False when the last landed search found no exact match: "No exact match, closest recipes".
-  const [exactMatch, setExactMatch] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [errorCode, setErrorCode] = useState<string | null>(null);
-  // Whether the last search carried a filter, so an empty answer can offer to drop them.
+  const [draft, setDraft] = useState(""), [query, setQuery] = useState("");
+  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  const [results, setResults] = useState(EMPTY_RESULTS);
+  const [priceShown, setPriceShown] = useState(false), [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null), [errorCode, setErrorCode] = useState<string | null>(null);
   const [filtered, setFiltered] = useState(false);
-  // One reader (lib/recipes/recipe-freshness.ts): a search or an opened favorite aborts the read
-  // before it and only the newest lands; a rule change reads the shown results again.
   const { reader, stale } = useRecipeReader<Found>({
-    apply: (result) => {
-      setRecipes(result.recipes); setLimitations(result.limitations); setExactMatch(result.exactMatch);
-      if (result.priceSeen !== undefined) {
-        setPriceShown(result.priceSeen);
-        // No usable price in the answer: a price filter left on would only hide every recipe.
-        if (!result.priceSeen) setChips((now) => (now.cheap ? { ...now, cheap: false } : now));
+    apply: (r) => {
+      setResults({ recipes: r.recipes, limitations: r.limitations, exactMatch: r.exactMatch, epoch: currentAccountOrNull()?.epoch ?? null });
+      if (r.priceSeen !== undefined) {
+        setPriceShown(r.priceSeen);
+        if (!r.priceSeen) setFilters((f) => (f.chips.cheap ? { ...f, chips: { ...f.chips, cheap: false } } : f));
       }
-      setResultEpoch(currentAccountOrNull()?.epoch ?? null);
     },
-    judged: (result) => recipesJudgedNow(result.recipes),
+    judged: (r) => recipesJudgedNow(r.recipes),
   });
-  /** A read for the account bound when it was asked: one that lands after a switch never applies. */
   const forAccount = (h: AccountHandle, load: (signal: AbortSignal) => Promise<Found>) => (signal: AbortSignal) =>
-    load(signal).then((result) => {
-      if (currentAccountOrNull()?.epoch !== h.epoch) throw new Error("Account changed.");
-      return result;
-    });
+    load(signal).then((r) => { if (currentAccountOrNull()?.epoch !== h.epoch) throw new Error("Account changed."); return r; });
   useEffect(() => {
     const clear = () => {
-      reader.clear();
-      setRecipes([]); setLimitations([]); setExactMatch(true); setQuery(""); setDraft(""); setResultEpoch(null);
-      setChips(NO_CHIPS); setPriceShown(false);
-      setBusy(false); setError(null); setErrorCode(null);
+      reader.clear(); setResults(EMPTY_RESULTS); setQuery(""); setDraft("");
+      setFilters((f) => ({ ...f, chips: NO_CHIPS })); setPriceShown(false); setBusy(false); setError(null); setErrorCode(null);
     };
     const ready = onAccountReady((next) => { clear(); setAccount(next); });
     const gone = onAccountGone(() => { clear(); setAccount(null); });
@@ -79,112 +55,89 @@ export default function RecipeDiscovery({ initialDate, initialSlotId, onPlanned 
       const recipeId = (event as CustomEvent<unknown>).detail;
       if (typeof recipeId !== "string" || !account) return;
       setBusy(true); setError(null);
-      void reader.read(forAccount(account, (signal) => getCatalogRecipe(recipeId, signal)
-        .then((recipe) => ({ recipes: [recipe], limitations: [], exactMatch: true })))).then((outcome) => {
-        if (outcome.status === "superseded") return;
-        setBusy(false);
-        if (outcome.status === "failed") {
-          setError(formatUnknownError(outcome.error, { subject: "Favorite recipe", fallback: "Favorite recipe could not load." }));
-          return;
-        }
-        const name = outcome.value.recipes[0]?.name ?? "";
-        setDraft(name); setQuery(name);
-      });
+      void reader.read(forAccount(account, (sig) => getCatalogRecipe(recipeId, sig).then((r) => ({ recipes: [r], limitations: [], exactMatch: true }))))
+        .then((outcome) => {
+          if (outcome.status === "superseded") return;
+          setBusy(false);
+          if (outcome.status === "failed") {
+            setError(formatUnknownError(outcome.error, { subject: "Favorite recipe", fallback: "Favorite recipe could not load." })); return;
+          }
+          const name = outcome.value.recipes[0]?.name ?? ""; setDraft(name); setQuery(name);
+        });
     };
     window.addEventListener("catalog-recipe-open", open);
     return () => window.removeEventListener("catalog-recipe-open", open);
   }, [account, reader]);
-  /**
-   * The one search path: the form's submit (Enter, or the keyboard's Search key) lands here. The
-   * field is the shared lookup field (input tier 1, 2026-10-04): a magnifier and a clear, no send.
-   * `filters` lets Reset search with the cleared values before React has re-rendered them.
-   */
-  async function submitSearch(filters: Filters = { cuisine, maxMinutes, effort, chips }) {
-    const { cuisine, maxMinutes, effort, chips } = filters;
+  async function submitSearch(nextFilters: Filters = filters) {
     if (!account) return;
-    if (maxMinutes.trim() && (!Number.isSafeInteger(Number(maxMinutes)) || Number(maxMinutes) < 1)) {
-      setError("Max minutes must be a whole number of at least 1.");
-      setErrorCode(null);
-      return;
+    if (nextFilters.maxMinutes.trim() && (!Number.isSafeInteger(Number(nextFilters.maxMinutes)) || Number(nextFilters.maxMinutes) < 1)) {
+      setError("Max minutes must be a whole number of at least 1."); setErrorCode(null); return;
     }
     const next = draft.trim();
-    setBusy(true); setError(null); setErrorCode(null); setQuery(next || "All recipes");
-    setRecipes([]); setExactMatch(true); setResultEpoch(null);
-    setFiltered(Boolean(cuisine.trim() || maxMinutes.trim() || effort !== "any" || anyChip(chips)));
-    const search: RecipeSearch = withChips({ query: next, limit: 3,
-      ...(cuisine.trim() ? { cuisine: cuisine.trim() } : {}),
-      ...(maxMinutes ? { maxMinutes: Number(maxMinutes) } : {}),
-      ...(effort !== "any" ? { effort } : {}),
-    }, chips);
-    const outcome = await reader.read(forAccount(account, (signal) => searchCatalogRecipes(search, signal)
-      .then((response) => {
-        const priceSeen = priceChipShown(response.recipes);
-        // Without a usable price the price chip cannot filter: show the pool as it came.
-        const active = priceSeen ? chips : { ...chips, cheap: false };
-        const shown = chipResults(response.recipes, active, 3).slice(0, 3);
-        // The server judged exactness on the whole pool; the price chip then removed recipes from it.
-        const exact = active.cheap ? carriesQuery(shown, next) : response.exactMatch ?? true;
-        return { recipes: shown, limitations: response.limitations, exactMatch: exact, priceSeen };
-      })));
+    setBusy(true); setError(null); setErrorCode(null); setQuery(next || "All recipes"); setResults(EMPTY_RESULTS);
+    setFiltered(Boolean(nextFilters.cuisine.trim() || nextFilters.maxMinutes.trim() || nextFilters.effort !== "any" || anyChip(nextFilters.chips)));
+    const search: RecipeSearch = withChips({
+      query: next, limit: 3, ...(nextFilters.cuisine.trim() ? { cuisine: nextFilters.cuisine.trim() } : {}),
+      ...(nextFilters.maxMinutes ? { maxMinutes: Number(nextFilters.maxMinutes) } : {}),
+      ...(nextFilters.effort !== "any" ? { effort: nextFilters.effort } : {}),
+    }, nextFilters.chips);
+    const outcome = await reader.read(forAccount(account, (sig) => searchCatalogRecipes(search, sig).then((response) => {
+      const seen = priceChipShown(response.recipes), active = seen ? nextFilters.chips : { ...nextFilters.chips, cheap: false };
+      const shown = chipResults(response.recipes, active, 3).slice(0, 3);
+      return { recipes: shown, limitations: response.limitations, exactMatch: active.cheap ? carriesQuery(shown, next) : (response.exactMatch ?? true), priceSeen: seen };
+    })));
     if (outcome.status === "superseded") return;
     setBusy(false);
     if (outcome.status === "failed") {
-      const cause = outcome.error;
-      setError(formatUnknownError(cause, { subject: "Recipes", fallback: "Recipes could not load." }));
-      setErrorCode(cause instanceof RecipeSearchError ? cause.code : null);
+      setError(formatUnknownError(outcome.error, { subject: "Recipes", fallback: "Recipes could not load." }));
+      setErrorCode(outcome.error instanceof RecipeSearchError ? outcome.error.code : null);
     }
   }
-  function resetFilters() {
-    const cleared: Filters = { cuisine: "", maxMinutes: "", effort: "any", chips: NO_CHIPS };
-    setCuisine(cleared.cuisine); setMaxMinutes(cleared.maxMinutes); setEffort(cleared.effort); setChips(NO_CHIPS);
-    void submitSearch(cleared);
-  }
-  const showResults = query && !busy && !error && resultEpoch === account?.epoch;
-  const reset = <Button variant="ghost" size="sm" className="-ml-3 self-start" onClick={resetFilters}>Reset filters</Button>;
+  const update = (patch: Partial<Filters>, run = false) => {
+    const next = { ...filters, ...patch }; setFilters(next); if (run) void submitSearch(next);
+  };
+  const chipKeys = (Object.keys(CHIP_LABELS) as (keyof RecipeChips)[]).filter((k) => k !== "cheap" || priceShown);
+  const chip = (label: string, on: boolean, onClick: () => void) => (
+    <Button key={label} size="sm" aria-pressed={on} variant={on ? "primary" : "secondary"} disabled={!account} className="shrink-0" onClick={onClick}>{label}</Button>
+  );
+  const showResults = query && !busy && !error && results.epoch === account?.epoch;
+  const reset = <Button variant="ghost" size="sm" className="-ml-3 self-start" onClick={() => { setFilters(EMPTY_FILTERS); void submitSearch(EMPTY_FILTERS); }}>Reset filters</Button>;
   return <section id="discover-recipes" className="flex flex-col gap-3" aria-label="Find recipes">
-    <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); void submitSearch(); }}>
-      <SearchField size="lg" value={draft} onValueChange={setDraft} label="Recipe dish or ingredient"
-        placeholder="Dish or ingredient" aria-busy={busy || undefined} />
-      <RecipeFilterChips chips={chips} cuisine={cuisine} priceShown={priceShown} disabled={!account}
-        onChips={(next) => { setChips(next); void submitSearch({ cuisine, maxMinutes, effort, chips: next }); }}
-        onCuisine={(next) => { setCuisine(next); void submitSearch({ cuisine: next, maxMinutes, effort, chips }); }} />
+    <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void submitSearch(); }}>
+      <SearchField size="lg" value={draft} onValueChange={setDraft} label="Recipe dish or ingredient" placeholder="Dish or ingredient" aria-busy={busy || undefined} />
+      <div role="group" aria-label="Quick filters" className="-m-1.5 flex min-w-0 gap-2 overflow-x-auto overscroll-x-contain p-1.5">
+        {chipKeys.map((key) => chip(CHIP_LABELS[key], filters.chips[key], () => update({ chips: { ...filters.chips, [key]: !filters.chips[key] } }, true)))}
+        {CUISINE_CHIPS.map((name) => {
+          const on = filters.cuisine.trim().toLowerCase() === name.toLowerCase();
+          return chip(name, on, () => update({ cuisine: on ? "" : name }, true));
+        })}
+      </div>
       {busy && <p role="status" className="ground-muted m-0 px-1 text-sm">Finding recipes…</p>}
-    <Disclosure variant="row" size="sm" title="Recipe filters" bodyClassName="pb-2 text-sm">
-      <div>
-      <div data-filter-row className="grid grid-cols-3 gap-2">
-        <label className="min-w-0 text-sm">Cuisine<input className="well mt-1 min-h-11 w-full min-w-0 px-2" value={cuisine}
-          onChange={(event) => setCuisine(event.target.value)} /></label>
-        <label className="min-w-0 text-sm">Max minutes<input type="number" min="1" className="well mt-1 min-h-11 w-full min-w-0 px-2"
-          value={maxMinutes} onChange={(event) => setMaxMinutes(event.target.value)} /></label>
-        <div className="min-w-0 text-sm"><span>Cooking effort</span><GlassSelect aria-label="Cooking effort" className="mt-1"
-          value={effort} onChange={(value) => {
-            const next = value as typeof effort;
-            setEffort(next);
-            // A pick has no Enter key: once a search has run, it searches again at once.
-            if (query) void submitSearch({ cuisine, maxMinutes, effort: next, chips });
-          }}
-          options={[{ value: "any", label: "Any" }, { value: "none", label: "No cooking" }, { value: "minimal", label: "Minimal" }]} /></div>
-      </div>
-      <Button type="submit" className="mt-2" disabled={busy}>Apply filters</Button>
-      <p className="ground-muted m-0 mt-2 text-sm">Avoided foods stay out of recipe results.</p>
-      </div>
-    </Disclosure>
+      <Disclosure variant="row" size="sm" title="Recipe filters" bodyClassName="pb-2 text-sm">
+        <div>
+          <div data-filter-row className="grid grid-cols-3 gap-2">
+            <label className="min-w-0 text-sm">Cuisine<input className="well mt-1 min-h-11 w-full min-w-0 px-2" value={filters.cuisine} onChange={(e) => update({ cuisine: e.target.value })} /></label>
+            <label className="min-w-0 text-sm">Max minutes<input type="number" min="1" className="well mt-1 min-h-11 w-full min-w-0 px-2" value={filters.maxMinutes} onChange={(e) => update({ maxMinutes: e.target.value })} /></label>
+            <div className="min-w-0 text-sm"><span>Cooking effort</span><GlassSelect aria-label="Cooking effort" className="mt-1" value={filters.effort}
+              onChange={(v) => update({ effort: v as Filters["effort"] }, Boolean(query))}
+              options={[{ value: "any", label: "Any" }, { value: "none", label: "No cooking" }, { value: "minimal", label: "Minimal" }]} /></div>
+          </div>
+          <Button type="submit" className="mt-2" disabled={busy}>Apply filters</Button>
+          <p className="ground-muted m-0 mt-2 text-sm">Avoided foods stay out of recipe results.</p>
+        </div>
+      </Disclosure>
     </form>
     {error && <Notice tone="error" title={error} />}
     {errorCode === "rule_review_required" && <a href="/foods#avoids" className="tap min-h-11 self-start text-sm underline">Review food rules in Avoids</a>}
     {errorCode === "conflicting_filters" && reset}
-    {/* An empty filtered answer is not an error: it says so and offers the way back out. */}
-    {showResults && filtered && recipes.length === 0 ? <div className="flex flex-col gap-2">
+    {showResults && filtered && !results.recipes.length ? <div className="flex flex-col gap-2">
       <Notice tone="neutral" title="No recipes match these filters. Reset them to see every recipe your rules allow." />
-      {limitations.length > 0 && <ul className="ground-muted m-0 list-disc pl-5 text-sm">
-        {limitations.map((reason, index) => <li key={index}>{reason}</li>)}</ul>}
+      {results.limitations.length > 0 && <ul className="ground-muted m-0 list-disc pl-5 text-sm">{results.limitations.map((r, i) => <li key={i}>{r}</li>)}</ul>}
       {reset}
     </div> : showResults && <div className="flex flex-col gap-2">
-      {/* O4a: ranking never filters, so a search with no exact match still shows its closest recipes. */}
-      {!exactMatch && recipes.length > 0 && <Notice tone="neutral" title="No exact match, closest recipes" />}
-      <CatalogRecipeResults stale={stale}
-        blockId={`foods:${query}`} sourceEpoch={resultEpoch} recipes={recipes} limitations={limitations}
-        initialDate={initialDate} initialSlotId={initialSlotId} onPlanned={onPlanned} />
+      {!results.exactMatch && results.recipes.length > 0 && <Notice tone="neutral" title="No exact match, closest recipes" />}
+      <CatalogRecipeResults stale={stale} blockId={`foods:${query}`} sourceEpoch={results.epoch ?? undefined} recipes={results.recipes}
+        limitations={results.limitations} initialDate={initialDate} initialSlotId={initialSlotId} onPlanned={onPlanned} />
     </div>}
   </section>;
 }

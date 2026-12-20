@@ -1,120 +1,185 @@
 import { describe, expect, it } from "vitest";
-import type { Food } from "./foods";
-import { dayNutrientTotals, entryMacros, resolveDay, snapshotMacros } from "./resolve";
-import { defaultSettings } from "./store";
-import type { FoodComponent, LoggedFood, Store } from "./types";
+import { comp, m, makeExtra, makeFood } from "@/tests/helpers/coloc/lib/_domain-helpers";
+import { getMealOptions } from "./meals";
+import {
+  dayNutrientTotals, entryMacros, frozenEatenShare, planningSlotTarget, resolveDay,
+  scaledSlotTarget, snapshotMacros,
+} from "./resolve";
+import { defaultSettings, defaultStore } from "./store";
+import type { ConsumedRecipeSnapshot, FoodComponent, LoggedFood, ResolvedDay, SlotId, SlotOverride, Store, StoredDay } from "./types";
 
-const DATE = "2026-09-07";
-const targets = {
-  revision: 3,
-  training: { kcal: 2100, protein: 130, carbs: 220, fat: 78 },
-  rest: { kcal: 1800, protein: 130, carbs: 150, fat: 76 },
-  pins: { trainingKcal: null, restKcal: null, proteinG: null },
-};
-
-function food(id: string, role: Food["role"], perUnit: Food["perUnit"]): Food {
-  return { id, name: id, role, unit: "g", perUnit, status: "eats",
-    updatedAt: "2026-09-20T12:00:00Z" };
-}
-
-function store(options: { withTargets?: boolean; withFoods?: boolean } = {}): Store {
-  return {
-    version: 1,
-    firstOpenedAt: "2026-09-20T12:00:00Z",
-    settings: {
-      ...defaultSettings(),
-      trainingWeekdays: [1],
-      activeTargetProfile: options.withTargets ? targets : null,
-    },
-    days: {},
-    foods: options.withFoods ? {
-      protein: food("protein", "protein", { protein: 0.25, carbs: 0, fat: 0.04 }),
-      carb: food("carb", "carb", { protein: 0.02, carbs: 0.28, fat: 0 }),
-      fat: food("fat", "fat", { protein: 0, carbs: 0, fat: 0.2 }),
-    } : {},
-  };
-}
-
-describe("resolveDay authority and empty slots", () => {
-  it("returns every scheduled slot empty and no targets for a fresh account", () => {
-    const day = resolveDay(store(), DATE);
-    expect(day.targets).toBeNull();
-    expect(day.slots).toHaveLength(3);
-    expect(day.slots.every((slot) => slot.meal === null)).toBe(true);
-    expect(day.slots.every((slot) => slot.components.length === 0)).toBe(true);
-    expect(day.slots.every((slot) => slot.macros.kcal === 0 && !slot.eaten)).toBe(true);
-  });
-
-  it("does not rotate foods when the target revision is missing", () => {
-    expect(resolveDay(store({ withFoods: true }), DATE).slots.every((slot) => slot.meal === null))
-      .toBe(true);
-  });
-
-  it("keeps every slot empty when targets exist but the account has no foods", () => {
-    const day = resolveDay(store({ withTargets: true }), DATE);
-    expect(day.targets).toEqual(targets.training);
-    expect(day.slots.every((slot) => slot.meal === null)).toBe(true);
-  });
-
-  it("materializes an explicit plan override without account foods or targets", () => {
-    const value = store();
-    const component: FoodComponent = { name: "Catalog rice", qty: 150, unit: "g", role: "carb",
-      macros: { kcal: 190, protein: 4, carbs: 42, fat: 0 } };
-    value.days[DATE] = { date: DATE, itemOverrides: { "meal-1": {
-      baseMealId: null, title: "Rice bowl", components: [component],
-    } } };
-    const slot = resolveDay(value, DATE).slots.find((item) => item.slot === "meal-1");
-    expect(slot).toMatchObject({ meal: { name: "Rice bowl" }, components: [component],
-      macros: component.macros });
-  });
-
-  it("adds logged extras to consumed totals even without targets", () => {
-    const value = store();
-    value.days[DATE] = { date: DATE, extras: [{
-      id: "e1", foodId: "banana", name: "Banana", portionLabel: "1", qty: 1, grams: 118,
-      macros: { kcal: 105, protein: 1, carbs: 27, fat: 0 }, at: "2026-09-20T12:00:00Z",
-    }] };
-    expect(resolveDay(value, DATE).consumed).toEqual({ kcal: 105, protein: 1, carbs: 27, fat: 0 });
-  });
+const D = "2026-09-07";
+const AT = "2026-09-07T12:00:00Z";
+const TARGETS = { revision: 3, training: m(2100, 130, 220, 78), rest: m(1800, 130, 150, 76),
+  pins: { trainingKcal: null, restKcal: null, proteinG: null } };
+const EVEN = { revision: 1, training: m(1800, 120, 180, 60), rest: m(1800, 120, 180, 60) };
+const [SHARE, AFTER] = [m(600, 40, 60, 20), m(550, 37.5, 55, 17.5)];
+const cooked = comp("My saved rice", 1, "cup", "carb", m(200, 5, 40, 2));
+const burrito = comp("Chicken burrito bowl", 1, "whole", "free", m(700, 45, 70, 25));
+const snap: ConsumedRecipeSnapshot = { baseMealId: "recipe:burrito", title: "Chicken burrito bowl", components: [burrito] };
+const ov = (components: FoodComponent[], extra: Partial<SlotOverride> = {}): SlotOverride =>
+  ({ baseMealId: null, components, ...extra });
+const riceOv = ov([cooked], { title: "My rice" });
+const slotOf = (day: ResolvedDay, id: SlotId) => day.slots.find((s) => s.slot === id);
+const st = (s: Store, slot: SlotId) => scaledSlotTarget(s, D, "rest", slot);
+const pt = (s: Store, slot: SlotId) => planningSlotTarget(s, D, "rest", slot);
+const makeStore = (o: { targets?: boolean, foods?: boolean } = {}): Store => ({
+  version: 1, firstOpenedAt: "2026-09-20T12:00:00Z", days: {},
+  settings: { ...defaultSettings(), trainingWeekdays: [1], activeTargetProfile: o.targets ? TARGETS : null },
+  foods: o.foods ? { p: makeFood("p", "protein"), c: makeFood("c", "carb"), f: makeFood("f", "fat") } : {},
 });
+const layout = (n: number, day: Partial<StoredDay> = {}, profile = EVEN): Store => {
+  const s = defaultStore();
+  s.settings.mealsPerDay = n;
+  s.settings.activeTargetProfile = profile;
+  s.days[D] = { date: D, ...day };
+  return s;
+};
+const nut = (amount: number | null, unit: string) => ({
+  amount, unit, basis: "per_100g" as const, source: "fdc_sr_legacy", source_version: "2026-04", revision_id: 910,
+});
+const snapEntry = makeExtra("e1", {
+  foodId: "catalog:41", name: "Food", portionLabel: "140 g", qty: 140, grams: 140,
+  macros: m(9999, 9999, 9999, 9999), at: "2026-09-11T18:00:00.000Z",
+  items: [{ id: "i1", foodId: "catalog:41", seq: 1, food_ref_id: "uuid-1", grams: 140, qty: 140, unit: "g",
+    name: "Food", portionLabel: "140 g", macros: m(9999, 9999, 9999, 9999),
+    snapshot: { energy_kcal: nut(231, "kcal"), protein: nut(43.4, "g"),
+      carbohydrate: nut(0, "g"), fat_total: nut(5, "g"), iron: nut(1.5, "mg") } }],
+}) as LoggedFood;
 
-function nutrient(amount: number | null, unit: string) {
-  return { amount, unit, basis: "per_100g" as const, source: "fdc_sr_legacy",
-    source_version: "2026-04", revision_id: 910 };
-}
-
-const snapshotEntry = {
-  id: "e1", foodId: "catalog:41", name: "Food", portionLabel: "140 g", qty: 140,
-  grams: 140, macros: { kcal: 9999, protein: 9999, carbs: 9999, fat: 9999 },
-  at: "2026-09-11T18:00:00.000Z",
-  items: [{
-    id: "i1", seq: 1, food_ref_id: "uuid-1", grams: 140, qty: 140, unit: "g",
-    name: "Food", portionLabel: "140 g", macros: { kcal: 9999, protein: 9999, carbs: 9999, fat: 9999 },
-    snapshot: { energy_kcal: nutrient(231, "kcal"), protein: nutrient(43.4, "g"),
-      carbohydrate: nutrient(0, "g"), fat_total: nutrient(5, "g"), iron: nutrient(1.5, "mg") },
-  }],
-} as unknown as LoggedFood;
-
-describe("logged nutrient resolution", () => {
-  it("prefers frozen item snapshots", () => {
-    expect(snapshotMacros(snapshotEntry.items)).toEqual({ kcal: 231, protein: 43.4, carbs: 0, fat: 5 });
-    expect(entryMacros(snapshotEntry).kcal).toBe(231);
+describe("resolveDay authority, nutrients, and layout", () => {
+  it.each<[string, { targets?: boolean, foods?: boolean }, boolean]>([
+    ["fresh account has empty slots and no targets", {}, false],
+    ["missing target revision does not rotate foods", { foods: true }, false],
+    ["targets without account foods keep slots empty", { targets: true }, true],
+  ])("%s", (_l, opts, hasT) => {
+    const day = resolveDay(makeStore(opts), D);
+    expect(day.targets).toEqual(hasT ? TARGETS.training : null);
+    if (!opts.targets && !opts.foods) expect(day.slots).toHaveLength(3);
+    expect(day.slots.every((s) => !s.meal && !s.components.length && !s.macros.kcal && !s.eaten)).toBe(true);
   });
 
-  it("totals non-macro nutrients", () => {
-    const value = store();
-    value.days[DATE] = { date: DATE, extras: [snapshotEntry] };
-    expect(dayNutrientTotals(resolveDay(value, DATE)).get("iron")?.amount).toBe(1.5);
-  });
+  it.each<[string, () => void]>([
+    ["materializes explicit override without foods/targets", () => {
+      const s = makeStore();
+      const rice = comp("Catalog rice", 150, "g", "carb", m(190, 4, 42, 0));
+      s.days[D] = { date: D, itemOverrides: { "meal-1": ov([rice], { title: "Rice bowl" }) } };
+      expect(slotOf(resolveDay(s, D), "meal-1"))
+        .toMatchObject({ meal: { name: "Rice bowl" }, components: [rice], macros: rice.macros });
+    }],
+    ["adds logged extras without targets", () => {
+      const s = makeStore();
+      s.days[D] = { date: D, extras: [makeExtra("e1", { foodId: "banana", name: "Banana", grams: 118, macros: m(105, 1, 27, 0) })] };
+      expect(resolveDay(s, D).consumed).toEqual(m(105, 1, 27, 0));
+    }],
+    ["prefers frozen item snapshots", () =>
+      expect([snapshotMacros(snapEntry.items), entryMacros(snapEntry).kcal]).toEqual([m(231, 43.4, 0, 5), 231])],
+    ["totals non-macro nutrients", () => {
+      const s = makeStore();
+      s.days[D] = { date: D, extras: [snapEntry] };
+      expect(dayNutrientTotals(resolveDay(s, D)).get("iron")?.amount).toBe(1.5);
+    }],
+    ["counts every logged item for coverage (#22)", () => {
+      const s = makeStore();
+      s.days[D] = { date: D, extras: [snapEntry,
+        { ...snapEntry, id: "e2", items: [{ ...snapEntry.items![0], id: "i2", snapshot: {} }] }] };
+      const t = dayNutrientTotals(resolveDay(s, D));
+      expect(t.get("energy_kcal")).toMatchObject({ amount: 231, itemsWithValue: 1, itemsTotal: 2, coverage: 0.5 });
+      expect(t.get("iron")?.coverage).toBe(0.5);
+    }],
+    ["shows only meal slots and keeps authored content", () => {
+      const day = resolveDay(layout(4, { itemOverrides: { "meal-2": riceOv } }), D);
+      expect([day.slots.map((s) => s.slot), day.slots[1].meal?.name, day.slots.filter((s) => s.meal).length])
+        .toEqual([["meal-1", "meal-2", "meal-3", "meal-4"], "My rice", 1]);
+    }],
+    ["splits remaining targets after a fixed user meal", () => {
+      const s = layout(4, { itemOverrides: { "meal-2": riceOv } },
+        { revision: 1, training: m(2400, 160, 260, 80), rest: m(2000, 160, 160, 80) });
+      const day = resolveDay(s, D);
+      expect([day.slots.length, scaledSlotTarget(s, D, day.dayType, "meal-1"), scaledSlotTarget(s, D, day.dayType, "meal-2")])
+        .toEqual([4, m(600, 155 / 3, (1800 - 4 * 155 - 9 * 78) / 4 / 3, 26), undefined]);
+    }],
+    ["includes added third meal and excludes removed meal", () =>
+      expect(resolveDay(layout(2, { itemOverrides: {
+        "meal-3": ov([], { added: true, time: "21:00" }), "meal-1": ov([], { removed: true }),
+      } }), D).slots.map((sl) => sl.slot)).toEqual(["meal-2", "meal-3"])],
+    ["resizes generated meals around a cleared card", () => {
+      const s = layout(3, { itemOverrides: { "meal-2": ov([]) } });
+      expect([st(s, "meal-1")?.kcal, st(s, "meal-2"), pt(s, "meal-1")?.kcal, pt(s, "meal-2")])
+        .toEqual([900, undefined, 900, SHARE]);
+    }],
+    ["reserves cleared slot planning share after authored meal", () => {
+      const s = layout(4, { itemOverrides: { "meal-1": riceOv, "meal-4": ov([], { cleared: true }) } });
+      expect([st(s, "meal-4"), pt(s, "meal-4")]).toEqual([undefined, m(1600 / 3, 115 / 3, 140 / 3, 58 / 3)]);
+    }],
+    ["assigns default times to added meals missing time", () => {
+      const day = resolveDay(layout(3, { itemOverrides: {
+        "meal-4": ov([], { added: true }), "meal-5": ov([], { added: true }),
+      } }), D);
+      expect([slotOf(day, "meal-4")?.time, slotOf(day, "meal-5")?.time]).toEqual(["21:00", "21:30"]);
+    }],
+    ["shows and totals only explicitly recorded historical rituals", () => {
+      const s = defaultStore();
+      const coffee = getMealOptions("rest", "coffee")[0];
+      s.days[D] = { date: D, eaten: { coffee: "2026-09-07T14:00:00Z", "hot-chocolate": "2026-09-07T23:00:00Z" },
+        itemOverrides: { "hot-chocolate": ov([cooked], { title: "My drink" }) } };
+      const day = resolveDay(s, D);
+      expect(day.slots.map((sl) => sl.slot)).toContain("coffee");
+      expect([slotOf(day, "hot-chocolate")?.meal?.name, day.consumed.kcal])
+        .toEqual(["My drink", coffee.macros.kcal + cooked.macros.kcal]);
+      expect(resolveDay(s, "2026-09-08").slots.some((sl) => sl.slot === "coffee" || sl.slot === "hot-chocolate")).toBe(false);
+    }],
+    ["keeps saved historical ritual visible with 0 unlogged kcal", () => {
+      const s = defaultStore();
+      s.days[D] = { date: D, itemOverrides: { "post-refuel": ov([cooked], { title: "My smoothie" }) } };
+      const day = resolveDay(s, D);
+      expect([slotOf(day, "post-refuel")?.meal?.name, day.consumed.kcal]).toEqual(["My smoothie", 0]);
+    }],
+    ["keeps authored meal beyond a lower meal-count choice", () => {
+      const day = resolveDay(layout(2, { itemOverrides: {
+        "meal-4": ov([cooked], { title: "Saved fourth meal" }), "meal-5": ov([], { time: "20:00" }),
+      } }), D);
+      expect([day.slots.map((sl) => sl.slot), slotOf(day, "meal-4")?.meal?.name])
+        .toEqual([["meal-1", "meal-2", "meal-4"], "Saved fourth meal"]);
+    }],
+  ])("%s", (_l, run) => run());
 
-  it("counts every logged item for coverage, as the server's daily_totals does (#22)", () => {
-    const value = store();
-    const empty = { ...snapshotEntry, id: "e2", items: [{ ...snapshotEntry.items![0], id: "i2",
-      snapshot: {} }] } as unknown as LoggedFood;
-    value.days[DATE] = { date: DATE, extras: [snapshotEntry, empty] };
-    const totals = dayNutrientTotals(resolveDay(value, DATE));
-    // Server: items_with_value 1, items_total 2 -> coverage 0.5 (it was 1.0 on the phone).
-    expect(totals.get("energy_kcal")).toMatchObject({ amount: 231, itemsWithValue: 1, itemsTotal: 2, coverage: 0.5 });
-    expect(totals.get("iron")?.coverage).toBe(0.5);
+  describe("eaten recipe slot edits", () => {
+    it("sizes other slots by edited meal, not stale snapshot", () => {
+      const s = layout(3, { eaten: { "meal-2": AT }, consumedSlots: { "meal-2": snap },
+        itemOverrides: { "meal-2": { baseMealId: "recipe:burrito", title: "Side salad", components: [cooked], followPlan: false } } });
+      expect([st(s, "meal-1"), st(s, "meal-2"), pt(s, "meal-2")]).toEqual([m(800, 57.5, 70, 29), undefined, undefined]);
+    });
+
+    const rtComp = { ...burrito, macros: { ...burrito.macros, kcal: 700 + 1e-9 } };
+    it.each<[string, SlotOverride]>([
+      ["unrelated pre-existing override", ov([cooked], { title: "My rice", followPlan: false })],
+      ["matching override", snap],
+      ["cleared override", { baseMealId: "recipe:burrito", components: [], cleared: true }],
+      ["stale followPlan override", ov([], { followPlan: true, time: "19:00" })],
+      ["harmless float round-trip", { ...snap, components: [rtComp] }],
+    ])("reserves eaten recipe snapshot with %s", (_l, o) =>
+      expect(st(layout(3, { eaten: { "meal-2": AT }, consumedSlots: { "meal-2": snap }, itemOverrides: { "meal-2": o } }), "meal-1"))
+        .toEqual(AFTER));
+
+    it("ignores consumedSlots snapshot on uneaten slot", () => {
+      const s = layout(3, { consumedSlots: { "meal-2": snap } });
+      expect([st(s, "meal-2") !== undefined, st(s, "meal-1")]).toEqual([true, SHARE]);
+    });
+
+    it.each<[string, typeof snap | undefined, string | null]>([
+      ["recipe snapshot cleared afterward", snap, "recipe:burrito"],
+      ["no recipe snapshot at all", undefined, null],
+    ])("offers no planning share for eaten slot with %s", (_l, consumed, baseMealId) =>
+      expect(pt(layout(3, { eaten: { "meal-2": AT }, consumedSlots: consumed ? { "meal-2": consumed } : undefined,
+        itemOverrides: { "meal-2": { baseMealId, components: [], cleared: true } } }), "meal-2")).toBeUndefined());
+
+    it.each<[string, SlotOverride | undefined]>([
+      ["no override", undefined],
+      ["followPlan shell", ov([], { followPlan: true, time: "19:00" })],
+    ])("keeps even share for eaten generated meal with %s", (_l, o) => {
+      const s = layout(3, { eaten: { "meal-2": AT }, itemOverrides: o ? { "meal-2": o } : undefined });
+      expect([frozenEatenShare(s, D, "rest", "meal-2"), st(s, "meal-2"), st(s, "meal-1")]).toEqual([SHARE, undefined, SHARE]);
+    });
   });
 });

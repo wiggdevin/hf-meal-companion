@@ -2,253 +2,157 @@ import { jevConfigured } from "@/lib/ai/provider-env";
 import type { Answers, ChoiceAnswer } from "@/lib/ai/jev-types";
 import { baseQuestions } from "@/lib/coach/intent-questions";
 import { mayReachJev } from "@/lib/profile/taste-safety";
-export { intentQuestions } from "@/lib/coach/intent-questions";
 import type { Intent as BaseIntent } from "@/lib/coach/intent-types";
 import type { SlotId } from "@/lib/coach/types";
 import { ACTION_SPECS, actionSpecFor, type ActionIntentArgs } from "@/lib/coach/actions";
-import {
-  choiceConfidence, FAST_PATH_ARGUMENT_CONFIDENCE, type MissingArgs,
-} from "@/lib/coach/intent-args";
-import { extractNumbers } from "@/lib/coach/intent-numbers";
-import {
-  chartSpanDays, clampTrendDays, focusMacro, isThisWeekOnly, mentionsMacro, OPEN_TREND_DAYS, OVER_TIME,
-} from "@/lib/coach/chart-grammar";
-export { extractNumbers } from "@/lib/coach/intent-numbers";
+import { choiceConfidence, FAST_PATH_ARGUMENT_CONFIDENCE, type ExtractedNumber, type MissingArgs } from "@/lib/coach/intent-args";
+import { chartSpanDays, clampTrendDays, focusMacro, isThisWeekOnly, mentionsMacro, OPEN_TREND_DAYS, OVER_TIME } from "@/lib/coach/chart-grammar";
 
+export { intentQuestions } from "@/lib/coach/intent-questions";
+export { chartSpanDays } from "@/lib/coach/chart-grammar";
+export { FAST_PATH_ARGUMENT_CONFIDENCE, type ExtractedNumber } from "@/lib/coach/intent-args";
 export type { Intent } from "@/lib/coach/intent-types";
-type ClassifiedIntent = BaseIntent | "show_chart";
 
-/**
- * These are conservative launch thresholds, not permanent truth. Revisit them only after at least
- * 100 eligible production turns have privacy-safe outcome telemetry to review.
- */
+type ClassifiedIntent = BaseIntent | "show_chart";
 export const FAST_PATH_CONFIDENCE_MUTATING = 0.95;
 export const FAST_PATH_CONFIDENCE_SUGGEST = 0.90;
-export { FAST_PATH_ARGUMENT_CONFIDENCE, type ExtractedNumber } from "@/lib/coach/intent-args";
 export const UNSURE_FLOOR = 0.5;
 export const MECHANICAL_INTENTS: readonly ClassifiedIntent[] = [
-  // Deterministic composition code plus optional Jev ranking; no generative model is involved.
-  "suggest_options",
-  "show_chart",
-  // Every action kind with a no-Gemini path: its spec's `fastPath` (lib/coach/actions/<kind>.ts).
+  "suggest_options", "show_chart",
   ...ACTION_SPECS.flatMap((spec) => (spec.fastPath ? [spec.kind as ClassifiedIntent] : [])),
 ];
 
-type IntentArgs = ActionIntentArgs & {
-  log_food: MissingArgs & { foodsMentioned?: string[] };
-  plan_meal: MissingArgs;
-  suggest_options: MissingArgs & {
-    kind: "meal" | "snack" | "recipe";
-    count: number;
-    fitRemaining: boolean;
-    slot?: SlotId;
-  };
-  update_profile: MissingArgs;
-  set_targets: MissingArgs;
-  use_shopping_list: MissingArgs;
-  show_chart: MissingArgs & {
-    chart?: "weight_trend" | "macros_today" | "kcal_week" | "macros_trend";
-    days?: number;
-    focus?: "protein" | "carbs" | "fat";
-  };
-  question: MissingArgs;
-  other: MissingArgs;
+const UNIT = "minutes?|mins?|min|hours?|hrs?|hr|h|cups?|ml|oz|kg|lbs?|pounds?", NUM = "\\d+(?:\\.\\d+)?", ONE = "an?|one";
+const UNIT_MAP: Record<string, NonNullable<ExtractedNumber["unit"]>> = {
+  minute: "min", minutes: "min", min: "min", mins: "min", m: "min",
+  hour: "hour", hours: "hour", hr: "hour", hrs: "hour", h: "hour",
+  cup: "cup", cups: "cup", ml: "ml", oz: "oz", kg: "kg", lb: "lb", lbs: "lb", pound: "lb", pounds: "lb",
 };
-
-type RawIntentAnswers = Answers<ReturnType<typeof baseQuestions>> & {
-  which_number?: ChoiceAnswer<Record<string, string>>;
-};
-
-type IntentResultFor<I extends ClassifiedIntent> = {
-  [K in I]: {
-    intent: K;
-    confidence: number;
-    args: IntentArgs[K];
-    /** Confidence for every action-determining argument; deterministic parses are recorded as 1. */
-    argConfidence: Record<string, number>;
-    raw: RawIntentAnswers;
+const unitOf = (raw: string | undefined): ExtractedNumber["unit"] => UNIT_MAP[(raw ?? "").toLowerCase()] ?? null;
+const amount = (word: string) => (/^(?:an?|one)$/i.test(word) ? 1 : Number.parseFloat(word));
+type NumRead = { value: number; unit: ExtractedNumber["unit"] } | null;
+// Most-specific compound patterns first so claimed spans are never re-parsed.
+const NUM_PATTERNS: readonly { re: RegExp; read: (m: RegExpExecArray) => NumRead }[] = [
+  { re: new RegExp(`\\b(${NUM}\\s*|(?:${ONE})\\s+)-?\\s*(?:hours?|hrs?|hr|h)\\s*(?:and\\s+)?(\\d+)\\s*(?:minutes?|mins?|min|m)\\b`, "gi"), read: (m) => ({ value: amount(m[1].trim()) * 60 + Number(m[2]), unit: "min" }) },
+  { re: new RegExp(`\\b(\\d+)\\s+(\\d+)\\s*/\\s*(\\d+)(?:\\s*-?\\s*(${UNIT}))?\\b`, "gi"), read: (m) => (Number(m[3]) === 0 ? null : { value: Number(m[1]) + Number(m[2]) / Number(m[3]), unit: unitOf(m[4]) }) },
+  { re: new RegExp(`\\b(${NUM}|${ONE})\\s+(?:and\\s+a\\s+half\\s+(${UNIT})|(${UNIT})\\s+and\\s+a\\s+half)\\b`, "gi"), read: (m) => ({ value: amount(m[1]) + 0.5, unit: unitOf(m[2] ?? m[3]) }) },
+  { re: new RegExp(`\\b(\\d+)\\s*/\\s*(\\d+)(?:\\s*-?\\s*(${UNIT}))?\\b`, "gi"), read: (m) => (Number(m[2]) === 0 ? null : { value: Number(m[1]) / Number(m[2]), unit: unitOf(m[3]) }) },
+  { re: /\bhalf\s+an?\s+hour\b/gi, read: () => ({ value: 30, unit: "min" }) },
+  { re: new RegExp(`\\bhalf\\s+(?:an?\\s+)?(${UNIT})\\b`, "gi"), read: (m) => ({ value: 0.5, unit: unitOf(m[1]) }) },
+  { re: /\ban\s+hour\b/gi, read: () => ({ value: 1, unit: "hour" }) },
+  { re: /\ba\s+cup\b/gi, read: () => ({ value: 1, unit: "cup" }) },
+  { re: new RegExp(`\\b(${NUM})(?:(?:\\s*-\\s*|\\s+)(${UNIT}))?\\b`, "gi"), read: (m) => ({ value: Number.parseFloat(m[1]), unit: unitOf(m[2]) }) },
+];
+export function extractNumbers(message: string): ExtractedNumber[] {
+  const claimed: { start: number; end: number }[] = [], found: (ExtractedNumber & { at: number })[] = [];
+  for (const { re, read } of NUM_PATTERNS) {
+    for (const match of message.matchAll(re)) {
+      const start = match.index, end = start + match[0].length;
+      if (claimed.some((span) => start < span.end && end > span.start)) continue;
+      const value = read(match as RegExpExecArray);
+      if (value !== null && Number.isFinite(value.value)) { claimed.push({ start, end }); found.push({ ...value, raw: match[0], at: start }); }
+    }
   }
+  return found.sort((a, b) => a.at - b.at).map(({ value, unit, raw }) => ({ value, unit, raw }));
+}
+
+type IntentArgs = ActionIntentArgs & {
+  log_food: MissingArgs & { foodsMentioned?: string[] }; plan_meal: MissingArgs;
+  suggest_options: MissingArgs & { kind: "meal" | "snack" | "recipe"; count: number; fitRemaining: boolean; slot?: SlotId };
+  update_profile: MissingArgs; set_targets: MissingArgs; use_shopping_list: MissingArgs;
+  show_chart: MissingArgs & { chart?: "weight_trend" | "macros_today" | "kcal_week" | "macros_trend"; days?: number; focus?: "protein" | "carbs" | "fat" };
+  question: MissingArgs; other: MissingArgs;
+};
+type RawIntentAnswers = Answers<ReturnType<typeof baseQuestions>> & { which_number?: ChoiceAnswer<Record<string, string>> };
+type IntentResultFor<I extends ClassifiedIntent> = {
+  [K in I]: { intent: K; confidence: number; args: IntentArgs[K]; argConfidence: Record<string, number>; raw: RawIntentAnswers };
 }[I];
 export type IntentResult<I extends BaseIntent = BaseIntent> = IntentResultFor<I>;
 export type ClassifiedIntentResult<I extends ClassifiedIntent = ClassifiedIntent> = IntentResultFor<I>;
-
-function result<I extends ClassifiedIntent>(
-  intent: I,
-  confidence: number,
-  args: IntentArgs[I],
-  argConfidence: Record<string, number>,
-  raw: RawIntentAnswers,
-): ClassifiedIntentResult<I> {
-  return { intent, confidence, args, argConfidence, raw } as ClassifiedIntentResult<I>;
-}
-
-/** A Noul is a probability, so certainty is its distance from the undecided middle. */
-function noulConfidence(answer: { noul?: number } | undefined): number {
-  const value = answer?.noul;
-  return typeof value === "number" ? Math.max(value, 1 - value) : 0;
-}
-
-export { chartSpanDays } from "@/lib/coach/chart-grammar";
+export type IntentFallbackReason = "none" | "below_threshold" | "missing_arg" | "grounding" | "jev_down" | "clarifying";
+const noulConfidence = (a: { noul?: number } | undefined) => (typeof a?.noul === "number" ? Math.max(a.noul, 1 - a.noul) : 0);
 
 function chartArgs(message: string): IntentArgs["show_chart"] {
   if (/\b(?:weight|weigh[- ]?in|body mass)\b/i.test(message)) return { chart: "weight_trend" };
-  const span = chartSpanDays(message);
-  // Clamped before it becomes an arg or a hint: a chart window is always 7..90 days.
-  const days = span === null ? null : clampTrendDays(span, OPEN_TREND_DAYS);
-  const overTime = OVER_TIME.test(message);
+  const span = chartSpanDays(message), days = span === null ? null : clampTrendDays(span, OPEN_TREND_DAYS), overTime = OVER_TIME.test(message);
   if (mentionsMacro(message)) {
-    const focus = focusMacro(message);
-    const withFocus = focus ? { focus } : {};
+    const focus = focusMacro(message), withFocus = focus ? { focus } : {};
     if (days !== null) return { chart: "macros_trend", days, ...withFocus };
     if (overTime) return { chart: "macros_trend", days: OPEN_TREND_DAYS, ...withFocus };
     if (/\bmacros?\b/i.test(message)) return { chart: "macros_today" };
-    // One macro with no window ("protein chart", "show my carbs chart"): the open two weeks.
     if (focus) return { chart: "macros_trend", days: OPEN_TREND_DAYS, focus };
   }
   if (/\b(?:week|weekly|calories|calorie|kcal)\b/i.test(message)) {
-    // Only "this week" keeps the original last seven logged days; "last 7 days" is 7 calendar days.
-    if (isThisWeekOnly(message)) return { chart: "kcal_week" };
-    if (days !== null) return { chart: "kcal_week", days };
-    if (overTime) return { chart: "kcal_week", days: OPEN_TREND_DAYS };
-    return { chart: "kcal_week" };
+    return isThisWeekOnly(message) ? { chart: "kcal_week" } : days !== null ? { chart: "kcal_week", days } : overTime ? { chart: "kcal_week", days: OPEN_TREND_DAYS } : { chart: "kcal_week" };
   }
   return { missing: ["chart"] };
 }
-
-function namesSlot(message: string, slot: SlotId): boolean {
-  const pattern: Record<SlotId, RegExp> = {
-    coffee: /\bcoffee\b/i,
-    "pouches-pre": /\b(?:pre[- ]training(?: carbs?)?|pouches?)\b/i,
-    "post-refuel": /\b(?:post[- ](?:training|workout)(?: refuel)?|refuel)\b/i,
-    "meal-1": /\b(?:meal\s*(?:1|one)|first meal|breakfast)\b/i,
-    "meal-2": /\b(?:meal\s*(?:2|two)|second meal|lunch)\b/i,
-    "meal-3": /\b(?:meal\s*(?:3|three)|third meal|dinner)\b/i,
-    "meal-4": /\b(?:meal[-\s]*(?:4|four)|fourth meal)\b/i,
-    "meal-5": /\b(?:meal[-\s]*(?:5|five)|fifth meal)\b/i,
-    "meal-6": /\b(?:meal[-\s]*(?:6|six)|sixth meal)\b/i,
-    "hot-chocolate": /\bhot chocolate\b/i,
-  };
-  return pattern[slot].test(message);
-}
+const SLOT_PATTERNS: Record<SlotId, RegExp> = {
+  coffee: /\bcoffee\b/i, "pouches-pre": /\b(?:pre[- ]training(?: carbs?)?|pouches?)\b/i, "post-refuel": /\b(?:post[- ](?:training|workout)(?: refuel)?|refuel)\b/i,
+  "meal-1": /\b(?:meal\s*(?:1|one)|first meal|breakfast)\b/i, "meal-2": /\b(?:meal\s*(?:2|two)|second meal|lunch)\b/i, "meal-3": /\b(?:meal\s*(?:3|three)|third meal|dinner)\b/i,
+  "meal-4": /\b(?:meal[-\s]*(?:4|four)|fourth meal)\b/i, "meal-5": /\b(?:meal[-\s]*(?:5|five)|fifth meal)\b/i, "meal-6": /\b(?:meal[-\s]*(?:6|six)|sixth meal)\b/i,
+  "hot-chocolate": /\bhot chocolate\b/i,
+};
 
 export async function classifyIntent(
-  message: string,
-  ctx: { now: string; userId?: string; foodsMentioned?: string[] },
+  message: string, ctx: { now: string; userId?: string; foodsMentioned?: string[] },
 ): Promise<ClassifiedIntentResult | null> {
-  if (!jevConfigured()) return null;
-  // Phase 18 W5b (D9, Sol r1 BLOCK 2): a rule, symptom or unsure taste statement never reaches Jev;
-  // the turn takes the model path, as when Jev is down.
-  if (!mayReachJev(message)) return null;
-  const modules = await Promise.all([import("@/lib/ai/typesafe"), import("@/lib/ai/payloads")])
-    .catch((error: unknown) => {
-      const reason = error instanceof Error ? error.message : "unknown import failure";
-      console.warn(`[coach] intent skipped: TypeSafe module unavailable (${reason.slice(0, 200)})`);
-      return null;
-    });
+  if (!jevConfigured() || !mayReachJev(message)) return null;
+  const modules = await Promise.all([import("@/lib/ai/typesafe"), import("@/lib/ai/payloads")]).catch((error: unknown) => {
+    console.warn(`[coach] intent skipped: TypeSafe module unavailable (${(error instanceof Error ? error.message : "unknown").slice(0, 200)})`);
+    return null;
+  });
   if (!modules) return null;
-  const [typesafe, payloads] = modules;
-  const numbers = extractNumbers(message);
+  const [typesafe, payloads] = modules, numbers = extractNumbers(message);
   const answers = await typesafe.systemOne(payloads.intentPayload({
-    message, now: ctx.now, numbers,
-    ...(ctx.foodsMentioned ? { foodsMentioned: ctx.foodsMentioned } : {}),
+    message, now: ctx.now, numbers, ...(ctx.foodsMentioned ? { foodsMentioned: ctx.foodsMentioned } : {}),
   }), { userId: ctx.userId, deadlineMs: 3_000 });
   if (!answers) return null;
-
-  const raw = answers as RawIntentAnswers;
-  const intent = raw.intent.choice;
-  const confidence = raw.intent.confidence;
-
+  const raw = answers as RawIntentAnswers, intent = raw.intent.choice, confidence = raw.intent.confidence;
+  const out = <I extends ClassifiedIntent>(i: I, args: IntentArgs[I], argConfidence: Record<string, number>) =>
+    ({ intent: i, confidence, args, argConfidence, raw }) as ClassifiedIntentResult<I>;
   switch (intent) {
     case "log_food":
-      return result(intent, confidence, {
-        ...(ctx.foodsMentioned?.length ? { foodsMentioned: ctx.foodsMentioned } : {}),
-      }, ctx.foodsMentioned?.length ? { foodsMentioned: 1 } : {}, raw);
+      return out(intent, ctx.foodsMentioned?.length ? { foodsMentioned: ctx.foodsMentioned } : {}, ctx.foodsMentioned?.length ? { foodsMentioned: 1 } : {});
     case "suggest_options": {
       const slot = raw.suggest_slot?.choice;
-      const parsedCount = numbers.some((candidate) => candidate.unit === null
-        && candidate.value === Number(raw.suggest_count.choice));
-      return result(intent, confidence, {
-        kind: raw.suggest_kind.choice,
-        count: Number(raw.suggest_count.choice),
-        fitRemaining: raw.fit_remaining.noul > UNSURE_FLOOR,
-        ...(slot && slot !== "none" && namesSlot(message, slot) ? { slot } : {}),
-      }, {
-        kind: choiceConfidence(raw.suggest_kind),
-        count: parsedCount ? 1 : choiceConfidence(raw.suggest_count),
-        fitRemaining: noulConfidence(raw.fit_remaining),
-        mentionsSpecificFoods: noulConfidence(raw.mentions_specific_foods),
-        mentionsSize: noulConfidence(raw.mentions_size),
-        ...(slot && slot !== "none" && namesSlot(message, slot) ? { slot: 1 } : {}),
-      }, raw);
+      const namedSlot = slot && slot !== "none" && SLOT_PATTERNS[slot].test(message) ? slot : undefined;
+      const parsedCount = numbers.some((c) => c.unit === null && c.value === Number(raw.suggest_count.choice));
+      return out(intent, { kind: raw.suggest_kind.choice, count: Number(raw.suggest_count.choice), fitRemaining: raw.fit_remaining.noul > UNSURE_FLOOR, ...(namedSlot ? { slot: namedSlot } : {}) }, {
+        kind: choiceConfidence(raw.suggest_kind), count: parsedCount ? 1 : choiceConfidence(raw.suggest_count),
+        fitRemaining: noulConfidence(raw.fit_remaining), mentionsSpecificFoods: noulConfidence(raw.mentions_specific_foods),
+        mentionsSize: noulConfidence(raw.mentions_size), ...(namedSlot ? { slot: 1 } : {}),
+      });
     }
     case "show_chart": {
       const args = chartArgs(message);
-      return result(intent, confidence, args,
-        args.chart ? { chart: 1, ...(args.days !== undefined ? { days: 1 } : {}),
-          ...(args.focus !== undefined ? { focus: 1 } : {}) } : {}, raw);
+      return out(intent, args, args.chart ? { chart: 1, ...(args.days !== undefined ? { days: 1 } : {}), ...(args.focus !== undefined ? { focus: 1 } : {}) } : {});
     }
-    case "update_profile":
-    case "set_targets":
-    case "plan_meal":
-    case "question":
-    case "other":
-      return result(intent, confidence, {}, {}, raw);
+    case "update_profile": case "set_targets": case "plan_meal": case "question": case "other": return out(intent, {}, {});
     default: {
-      // Every other intent is an action kind whose spec reads its own arguments.
-      const read = actionSpecFor(intent)?.intent?.extract({
-        numbers, raw, message, ...(ctx.foodsMentioned ? { foodsMentioned: ctx.foodsMentioned } : {}),
-      }) ?? { args: {}, argConfidence: {} };
-      return result(intent, confidence, read.args as IntentArgs[typeof intent], read.argConfidence, raw);
+      const read = actionSpecFor(intent)?.intent?.extract({ numbers, raw, message, ...(ctx.foodsMentioned ? { foodsMentioned: ctx.foodsMentioned } : {}) }) ?? { args: {}, argConfidence: {} };
+      return out(intent, read.args as IntentArgs[typeof intent], read.argConfidence);
     }
   }
 }
 
 const SUGGESTION_SIZE_RE = /\b(?:small|light|large|big|mini|single|double|half[- ]size|\d+(?:\.\d+)?\s*(?:kcal|calories?|g|grams?|oz|ounces?|servings?))\b/i;
 const SPECIFIC_SUGGESTION_RE = /^\s*(?:(?:please\s+)?(?:suggest|make|give|build)(?:\s+me)?\s+)?(?:a|an)\s+(?!(?:meal|snack|recipe|few|couple)\b)/i;
-
-function suggestionHasWish(value: IntentResult<"suggest_options">, message: string): boolean {
-  // The shared recipe catalog accepts a dish query directly. A named dish is the input to this
-  // read-only search, unlike composed meal wishes that need another model turn to interpret.
-  if (value.args.kind === "recipe") return false;
-  return (value.raw.mentions_specific_foods?.noul ?? 0) > UNSURE_FLOOR
-    || (value.raw.mentions_size?.noul ?? 0) > UNSURE_FLOOR
-    || SUGGESTION_SIZE_RE.test(message)
-    || SPECIFIC_SUGGESTION_RE.test(message);
-}
-
-export function isFastPathEligible(value: ClassifiedIntentResult, message = ""): boolean {
-  return MECHANICAL_INTENTS.includes(value.intent)
-    && value.confidence >= (value.intent === "suggest_options" || value.intent === "show_chart"
-      ? FAST_PATH_CONFIDENCE_SUGGEST : FAST_PATH_CONFIDENCE_MUTATING)
-    && minArgumentConfidence(value) >= FAST_PATH_ARGUMENT_CONFIDENCE
-    && !(value.args.missing?.length)
-    && (value.intent !== "suggest_options" || !suggestionHasWish(value, message));
-}
-
-export function minArgumentConfidence(value: ClassifiedIntentResult): number {
-  const confidences = Object.values(value.argConfidence ?? {});
-  return confidences.length === 0 ? 1 : Math.min(...confidences);
-}
-
-export type IntentFallbackReason = "none" | "below_threshold" | "missing_arg" | "grounding"
-  | "jev_down" | "clarifying";
-
+const suggestionHasWish = (v: IntentResult<"suggest_options">, message: string) =>
+  v.args.kind !== "recipe" && ((v.raw.mentions_specific_foods?.noul ?? 0) > UNSURE_FLOOR || (v.raw.mentions_size?.noul ?? 0) > UNSURE_FLOOR || SUGGESTION_SIZE_RE.test(message) || SPECIFIC_SUGGESTION_RE.test(message));
+export const minArgumentConfidence = (v: ClassifiedIntentResult) => {
+  const c = Object.values(v.argConfidence ?? {});
+  return c.length === 0 ? 1 : Math.min(...c);
+};
 export function intentFallbackReason(value: ClassifiedIntentResult, message = ""): IntentFallbackReason {
   if (!MECHANICAL_INTENTS.includes(value.intent)) return "clarifying";
   if (value.args.missing?.length) return "missing_arg";
-  const threshold = value.intent === "suggest_options" || value.intent === "show_chart"
-    ? FAST_PATH_CONFIDENCE_SUGGEST : FAST_PATH_CONFIDENCE_MUTATING;
-  if (value.confidence < threshold || minArgumentConfidence(value) < FAST_PATH_ARGUMENT_CONFIDENCE) {
-    return "below_threshold";
-  }
-  if (value.intent === "suggest_options" && suggestionHasWish(value, message)) return "clarifying";
-  return "none";
+  const threshold = value.intent === "suggest_options" || value.intent === "show_chart" ? FAST_PATH_CONFIDENCE_SUGGEST : FAST_PATH_CONFIDENCE_MUTATING;
+  if (value.confidence < threshold || minArgumentConfidence(value) < FAST_PATH_ARGUMENT_CONFIDENCE) return "below_threshold";
+  return value.intent === "suggest_options" && suggestionHasWish(value, message) ? "clarifying" : "none";
 }
-
+export const isFastPathEligible = (value: ClassifiedIntentResult, message = "") => intentFallbackReason(value, message) === "none";
 export function hintLine(value: ClassifiedIntentResult): string {
-  const detail = Object.entries(value.args).map(([key, item]) =>
-    `${key}=${Array.isArray(item) ? item.join("|") : String(item)}`);
-  return `Likely intent: ${value.intent} (${value.confidence.toFixed(2)})${
-    detail.length ? `, ${detail.join(", ")}` : ""
-  }.`;
+  const detail = Object.entries(value.args).map(([k, v]) => `${k}=${Array.isArray(v) ? v.join("|") : String(v)}`);
+  return `Likely intent: ${value.intent} (${value.confidence.toFixed(2)})${detail.length ? `, ${detail.join(", ")}` : ""}.`;
 }

@@ -1,242 +1,67 @@
-/**
- * Online-only commerce guard (JADOS 04c / 04d).
- *
- * Checkout submissions, automatic replenishment mandate changes, and reward redemptions
- * NEVER queue offline and NEVER auto-retry when a device reconnects. An offline tap fails
- * immediately with "Not sent", and any retry after an ambiguous network drop requires an
- * explicit server state check first so duplicate orders, charges, or grants cannot happen.
- */
-
+// Online-only commerce guard: never queues offline or auto-retries without server reconciliation.
 export const COMMERCE_ACTION_KINDS = [
-  "checkout_submit",
-  "checkout_retry",
-  "mandate_create",
-  "mandate_update",
-  "mandate_revoke",
-  "redemption_submit",
+  "checkout_submit", "checkout_retry", "mandate_create", "mandate_update", "mandate_revoke", "redemption_submit",
 ] as const;
-
 export type CommerceActionKind = (typeof COMMERCE_ACTION_KINDS)[number];
-
 export type CommerceServerState =
-  | { status: "not_found" }
-  | { status: "already_accepted"; orderOrMandateId: string }
-  | { status: "completed"; orderOrMandateId: string }
-  | { status: "unknown" };
-
+  | { status: "not_found" } | { status: "unknown" }
+  | { status: "already_accepted" | "completed"; orderOrMandateId: string };
 export type MandateCachedStatus = {
-  mandateId: string;
-  label: string;
-  state: "active" | "paused" | "revoked";
-  lastSyncedAt: string;
-  revokeOnlinePath: string;
+  mandateId: string; label: string; state: "active" | "paused" | "revoked"; lastSyncedAt: string; revokeOnlinePath: string;
 };
-
 export type CommerceGuardResult<T> =
-  | {
-      status: "sent";
-      kind: CommerceActionKind;
-      idempotencyKey: string;
-      data: T;
-      queuedOffline: false;
-      autoRetryScheduled: false;
-    }
-  | {
-      status: "reconciled";
-      kind: CommerceActionKind;
-      idempotencyKey: string;
-      serverState: Extract<CommerceServerState, { status: "already_accepted" | "completed" }>;
-      message: string;
-      queuedOffline: false;
-      autoRetryScheduled: false;
-    }
-  | {
-      status: "not_sent";
-      kind: CommerceActionKind;
-      idempotencyKey: string;
-      reason: "offline" | "state_check_required" | "ambiguous_outcome";
-      message: string;
-      queuedOffline: false;
-      autoRetryScheduled: false;
-      requiresStateCheckBeforeRetry: boolean;
-    };
-
-export const OFFLINE_NOT_SENT_MESSAGE =
-  "Not sent. You are offline — checkout, replenishment mandates, and redemptions require a live connection and never queue for automatic retry.";
-
-export const AMBIGUOUS_OUTCOME_MESSAGE =
-  "Not sent — connection was interrupted before the server confirmed. Check current status before retrying.";
-
-export const STATE_CHECK_REQUIRED_MESSAGE =
-  "Not sent — current server state must be checked before retrying this request.";
-
-/** Determines whether the device currently reports an active network connection. */
-export function isDeviceOnline(override?: boolean): boolean {
-  if (typeof override === "boolean") return override;
-  if (typeof navigator !== "undefined" && typeof navigator.onLine === "boolean") {
-    return navigator.onLine;
-  }
-  return true;
-}
-
+  | { status: "sent"; kind: CommerceActionKind; idempotencyKey: string; data: T; queuedOffline: false; autoRetryScheduled: false }
+  | { status: "reconciled"; kind: CommerceActionKind; idempotencyKey: string; serverState: Extract<CommerceServerState, { status: "already_accepted" | "completed" }>; message: string; queuedOffline: false; autoRetryScheduled: false }
+  | { status: "not_sent"; kind: CommerceActionKind; idempotencyKey: string; reason: "offline" | "state_check_required" | "ambiguous_outcome"; message: string; queuedOffline: false; autoRetryScheduled: false; requiresStateCheckBeforeRetry: boolean };
 export type ExecuteCommerceActionInput<T> = {
-  kind: CommerceActionKind;
-  idempotencyKey: string;
-  /** Optional explicit connectivity flag (for tests or caller-observed online state). */
-  online?: boolean;
-  /** True when retrying a key whose previous outcome was unknown or interrupted. */
-  isRetry?: boolean;
-  /** Required before retrying an ambiguous action: queries current server state first. */
+  kind: CommerceActionKind; idempotencyKey: string; online?: boolean; isRetry?: boolean;
   checkServerState?: (idempotencyKey: string) => Promise<CommerceServerState>;
-  /** Executes the live server request exactly once when online and safe to proceed. */
   send: (idempotencyKey: string) => Promise<T>;
 };
 
-/**
- * Executes an online-only commerce action with fail-closed offline refusal and mandatory
- * server-state reconciliation before any retry. Never queues offline and never schedules
- * background or reconnect retries.
- */
-export async function executeOnlineOnlyCommerceAction<T>(
-  input: ExecuteCommerceActionInput<T>,
-): Promise<CommerceGuardResult<T>> {
+export const OFFLINE_NOT_SENT_MESSAGE = "Not sent. You are offline — checkout, replenishment mandates, and redemptions require a live connection and never queue for automatic retry.";
+export const AMBIGUOUS_OUTCOME_MESSAGE = "Not sent — connection was interrupted before the server confirmed. Check current status before retrying.";
+export const STATE_CHECK_REQUIRED_MESSAGE = "Not sent — current server state must be checked before retrying this request.";
+
+export const isDeviceOnline = (override?: boolean): boolean =>
+  typeof override === "boolean" ? override
+    : typeof navigator !== "undefined" && typeof navigator.onLine === "boolean" ? navigator.onLine : true;
+
+export async function executeOnlineOnlyCommerceAction<T>(input: ExecuteCommerceActionInput<T>): Promise<CommerceGuardResult<T>> {
   const key = input.idempotencyKey.trim();
-  if (!key) {
-    throw new RangeError("Commerce actions require a stable idempotencyKey.");
-  }
-
-  if (!isDeviceOnline(input.online)) {
-    return {
-      status: "not_sent",
-      kind: input.kind,
-      idempotencyKey: key,
-      reason: "offline",
-      message: OFFLINE_NOT_SENT_MESSAGE,
-      queuedOffline: false,
-      autoRetryScheduled: false,
-      requiresStateCheckBeforeRetry: false,
-    };
-  }
-
-  const needsReconciliation = input.isRetry === true || input.kind === "checkout_retry";
-  if (needsReconciliation) {
-    if (!input.checkServerState) {
-      return {
-        status: "not_sent",
-        kind: input.kind,
-        idempotencyKey: key,
-        reason: "state_check_required",
-        message: STATE_CHECK_REQUIRED_MESSAGE,
-        queuedOffline: false,
-        autoRetryScheduled: false,
-        requiresStateCheckBeforeRetry: true,
-      };
+  if (!key) throw new RangeError("Commerce actions require a stable idempotencyKey.");
+  const base = { kind: input.kind, idempotencyKey: key, queuedOffline: false as const, autoRetryScheduled: false as const };
+  const notSent = (reason: "offline" | "state_check_required" | "ambiguous_outcome", message: string, requiresStateCheckBeforeRetry: boolean): CommerceGuardResult<T> =>
+    ({ ...base, status: "not_sent", reason, message, requiresStateCheckBeforeRetry });
+  if (!isDeviceOnline(input.online)) return notSent("offline", OFFLINE_NOT_SENT_MESSAGE, false);
+  if (input.isRetry === true || input.kind === "checkout_retry") {
+    if (!input.checkServerState) return notSent("state_check_required", STATE_CHECK_REQUIRED_MESSAGE, true);
+    let state: CommerceServerState;
+    try { state = await input.checkServerState(key); } catch { return notSent("state_check_required", STATE_CHECK_REQUIRED_MESSAGE, true); }
+    if (state.status === "already_accepted" || state.status === "completed") {
+      return { ...base, status: "reconciled", serverState: state, message: "Already processed on the server; no duplicate request was sent." };
     }
-
-    let serverState: CommerceServerState;
-    try {
-      serverState = await input.checkServerState(key);
-    } catch {
-      return {
-        status: "not_sent",
-        kind: input.kind,
-        idempotencyKey: key,
-        reason: "state_check_required",
-        message: STATE_CHECK_REQUIRED_MESSAGE,
-        queuedOffline: false,
-        autoRetryScheduled: false,
-        requiresStateCheckBeforeRetry: true,
-      };
-    }
-
-    if (serverState.status === "already_accepted" || serverState.status === "completed") {
-      return {
-        status: "reconciled",
-        kind: input.kind,
-        idempotencyKey: key,
-        serverState,
-        message: "Already processed on the server; no duplicate request was sent.",
-        queuedOffline: false,
-        autoRetryScheduled: false,
-      };
-    }
-
-    if (serverState.status !== "not_found") {
-      return {
-        status: "not_sent",
-        kind: input.kind,
-        idempotencyKey: key,
-        reason: "state_check_required",
-        message: STATE_CHECK_REQUIRED_MESSAGE,
-        queuedOffline: false,
-        autoRetryScheduled: false,
-        requiresStateCheckBeforeRetry: true,
-      };
-    }
+    if (state.status !== "not_found") return notSent("state_check_required", STATE_CHECK_REQUIRED_MESSAGE, true);
   }
-
-  try {
-    const data = await input.send(key);
-    return {
-      status: "sent",
-      kind: input.kind,
-      idempotencyKey: key,
-      data,
-      queuedOffline: false,
-      autoRetryScheduled: false,
-    };
-  } catch {
-    return {
-      status: "not_sent",
-      kind: input.kind,
-      idempotencyKey: key,
-      reason: "ambiguous_outcome",
-      message: AMBIGUOUS_OUTCOME_MESSAGE,
-      queuedOffline: false,
-      autoRetryScheduled: false,
-      requiresStateCheckBeforeRetry: true,
-    };
-  }
+  try { return { ...base, status: "sent", data: await input.send(key) }; }
+  catch { return notSent("ambiguous_outcome", AMBIGUOUS_OUTCOME_MESSAGE, true); }
 }
 
-/**
- * Stateful online-only session helper that tracks ambiguous keys (requiring state-check before
- * retry) and holds read-only last-known mandate status for offline display. Reconnection alone
- * performs ZERO sends.
- */
 export function createOnlineCommerceGuard() {
   const ambiguousKeys = new Set<string>();
   const lastKnownMandates = new Map<string, MandateCachedStatus>();
-
   return {
-    /** Offline display helper: remembers last known mandate status + online revocation route. */
-    rememberMandateStatus(status: MandateCachedStatus): void {
-      lastKnownMandates.set(status.mandateId, { ...status });
-    },
-    getLastKnownMandateStatus(mandateId: string): MandateCachedStatus | null {
-      return lastKnownMandates.get(mandateId) ?? null;
-    },
-    needsStateCheck(idempotencyKey: string): boolean {
-      const normalized = idempotencyKey.trim();
-      return normalized.length > 0 && ambiguousKeys.has(normalized);
-    },
-    /** Reconnect hook: strictly a no-op that guarantees zero automatic sends on reconnect. */
-    onReconnect(): { autoSubmitted: 0; pendingRetryCount: 0 } {
-      return { autoSubmitted: 0, pendingRetryCount: 0 };
-    },
+    rememberMandateStatus: (status: MandateCachedStatus) => { lastKnownMandates.set(status.mandateId, { ...status }); },
+    getLastKnownMandateStatus: (mandateId: string) => lastKnownMandates.get(mandateId) ?? null,
+    needsStateCheck: (key: string) => Boolean(key.trim() && ambiguousKeys.has(key.trim())),
+    onReconnect: () => ({ autoSubmitted: 0 as const, pendingRetryCount: 0 as const }),
     async run<T>(input: ExecuteCommerceActionInput<T>): Promise<CommerceGuardResult<T>> {
-      const normalizedKey = input.idempotencyKey.trim();
-      const mustReconcile = input.isRetry === true || (normalizedKey.length > 0 && ambiguousKeys.has(normalizedKey));
+      const idempotencyKey = input.idempotencyKey.trim();
       const result = await executeOnlineOnlyCommerceAction({
-        ...input,
-        idempotencyKey: normalizedKey,
-        isRetry: mustReconcile,
+        ...input, idempotencyKey, isRetry: input.isRetry === true || Boolean(idempotencyKey && ambiguousKeys.has(idempotencyKey)),
       });
-      if (result.status === "not_sent" && result.requiresStateCheckBeforeRetry) {
-        ambiguousKeys.add(result.idempotencyKey);
-      } else if (result.status === "sent" || result.status === "reconciled") {
-        ambiguousKeys.delete(result.idempotencyKey);
-      }
+      if (result.status === "not_sent" && result.requiresStateCheckBeforeRetry) ambiguousKeys.add(result.idempotencyKey);
+      else if (result.status === "sent" || result.status === "reconciled") ambiguousKeys.delete(result.idempotencyKey);
       return result;
     },
   };

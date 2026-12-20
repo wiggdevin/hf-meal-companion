@@ -1,19 +1,5 @@
-.calorie {
-  display: inline-flex;
-  gap: 5px;
-  align-items: baseline;
-}
-.kcalUnit {
-  font: 600 11px var(--dash-mono);
-  letter-spacing: .04em;
-  text-transform: uppercase;
-}
-.eatenZone[data-eaten="false"] {
-  background: var(--dash-hot);
-  color: var(--jados-ink);
-}
-.eatenZone[data-eaten="true"] {
-  background: var(--jados-ink);
-  color: white;
-}
+.calorie { display: inline-flex; gap: 5px; align-items: baseline; }
+.kcalUnit { font: 600 11px var(--dash-mono); letter-spacing: .04em; text-transform: uppercase; }
+.eatenZone[data-eaten="false"] { background: var(--dash-hot); color: var(--jados-ink); }
+.eatenZone[data-eaten="true"] { background: var(--jados-ink); color: white; }
 .tick { stroke: var(--jados-ink); }

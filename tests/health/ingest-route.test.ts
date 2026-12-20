@@ -1,196 +1,138 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { resetRateLimits } from "@/lib/server/ratelimit";
-import { resolveSourceByToken } from "@/lib/server/health-tokens";
 import { applyIngest } from "@/lib/server/health-ingest";
+import { resolveSourceByToken } from "@/lib/server/health-tokens";
+import { resetRateLimits } from "@/lib/server/ratelimit";
+import { dbOk, postReq } from "./_oura_harness";
 
 vi.mock("@/lib/server/health-tokens", async (orig) => ({
-  ...(await orig<typeof import("@/lib/server/health-tokens")>()),
-  resolveSourceByToken: vi.fn(),
+  ...(await orig<typeof import("@/lib/server/health-tokens")>()), resolveSourceByToken: vi.fn(),
 }));
 vi.mock("@/lib/server/health-ingest", async (orig) => ({
-  ...(await orig<typeof import("@/lib/server/health-ingest")>()),
-  applyIngest: vi.fn(),
+  ...(await orig<typeof import("@/lib/server/health-ingest")>()), applyIngest: vi.fn(),
 }));
 vi.mock("@/lib/server/admin", () => ({ adminClient: () => ({}) }));
-
 const { POST } = await import("@/app/api/health/ingest/route");
-const resolve = vi.mocked(resolveSourceByToken);
-const apply = vi.mocked(applyIngest);
-
-const BODY = { source_kind: "apple_health_shortcut", sent_at: new Date().toISOString(),
-  tz: "America/New_York", samples: [] };
-
-function post(body: unknown, token = "smh_live", extra: Record<string, string> = {}): Request {
-  return new Request("https://app.test/api/health/ingest", { method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...extra },
-    body: JSON.stringify(body) });
-}
+const [resolve, apply] = [vi.mocked(resolveSourceByToken), vi.mocked(applyIngest)];
+const SRC = { id: "src-1", userId: "user-1", kind: "apple_health_shortcut" };
+const BODY = { source_kind: "apple_health_shortcut", sent_at: new Date().toISOString(), tz: "America/New_York", samples: [] };
+const post = (body: unknown, token = "smh_live") => postReq("/api/health/ingest", body, { authorization: `Bearer ${token}` });
 
 describe("POST /api/health/ingest", () => {
   beforeEach(() => {
-    resetRateLimits();
-    vi.stubEnv("HEALTH_INGEST_ENABLED", "1");
-    resolve.mockReset().mockResolvedValue({ id: "src-1", userId: "user-1",
-      kind: "apple_health_shortcut" });
-    apply.mockReset().mockResolvedValue({ event_id: "ev-1", status: "applied", accepted: 1,
-      updated: 0, skipped: 0, rejected: [] });
+    resetRateLimits(); vi.stubEnv("HEALTH_INGEST_ENABLED", "1"); resolve.mockReset().mockResolvedValue(SRC);
+    apply.mockReset().mockResolvedValue({ event_id: "ev-1", status: "applied", accepted: 1, updated: 0, skipped: 0, rejected: [] });
   });
-
-  it.each(["", "0", "false"])("503s when the flag is %j, before any token lookup", async (flag) => {
+  it.each(["", "0", "false"])("503s when flag is %j before token lookup", async (flag) => {
     vi.stubEnv("HEALTH_INGEST_ENABLED", flag);
-    expect((await POST(post(BODY))).status).toBe(503);
-    expect(resolve).not.toHaveBeenCalled();
+    expect([(await POST(post(BODY))).status, resolve.mock.calls.length]).toEqual([503, 0]);
   });
-
-  it("401s a revoked or unknown token before reading user data", async () => {
-    resolve.mockResolvedValue(null);
-    expect((await POST(post(BODY))).status).toBe(401);
-    expect(apply).not.toHaveBeenCalled();
-  });
-
-  it("413s a body over 2 MB without calling applyIngest", async () => {
+  it("401s bad tokens, 413s >2 MB bodies, and passes valid requests to applyIngest", async () => {
+    resolve.mockResolvedValueOnce(null); expect((await POST(post(BODY))).status).toBe(401);
     const big = { ...BODY, samples: [{ type: "step_count", value: 1, unit: "count",
       start_time: BODY.sent_at, end_time: BODY.sent_at, device_label: "x".repeat(3_000_000) }] };
-    expect((await POST(post(big))).status).toBe(413);
-    expect(apply).not.toHaveBeenCalled();
-  });
-
-  it("429s the 31st request in an hour for the same token", async () => {
-    for (let i = 0; i < 30; i += 1) await POST(post(BODY));
-    expect((await POST(post(BODY))).status).toBe(429);
-  });
-
-  // gap-privileged-boundary-6: the pre-identity key is a hash of the raw, unverified bearer
-  // token, so a caller who sends a fresh fabricated token on every request gets a brand-new
-  // rate-limit key each time and the 30/hour ceiling never engages, letting every request reach
-  // resolveSourceByToken's DB lookup. The limiter must also key on something the caller cannot
-  // freely choose, so a flood of distinct fabricated tokens from the same source is still throttled.
-  it("429s the 31st request in an hour when each uses a different fabricated token from the same source", async () => {
-    for (let i = 0; i < 30; i += 1) await POST(post(BODY, `fake-token-${i}`));
-    const res = await POST(post(BODY, "fake-token-30"));
-    expect(res.status).toBe(429);
-    expect(resolve.mock.calls.length).toBeLessThan(31);
-  });
-
-  it("passes the parsed body through and returns applyIngest's response", async () => {
+    expect([(await POST(post(big))).status, apply.mock.calls.length]).toEqual([413, 0]);
     const res = await POST(post(BODY));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ event_id: "ev-1", status: "applied" });
-    expect(apply.mock.calls[0][1]).toEqual({ id: "src-1", userId: "user-1",
-      kind: "apple_health_shortcut" });
+    expect([res.status, await res.json(), apply.mock.calls[0][1]])
+      .toEqual([200, expect.objectContaining({ event_id: "ev-1", status: "applied" }), SRC]);
+  });
+  it.each(["same", "distinct"])("429s the 31st request/hour for %s tokens", async (mode) => {
+    const tok = (i: number) => (mode === "same" ? "smh_live" : `fake-token-${i}`);
+    for (let i = 0; i < 30; i += 1) await POST(post(BODY, tok(i)));
+    expect((await POST(post(BODY, tok(30)))).status).toBe(429);
+    if (mode === "distinct") expect(resolve.mock.calls.length).toBeLessThan(31);
   });
 });
 
-describe("applyIngest", async () => {
-  const { applyIngest: real } = await vi.importActual<typeof import("@/lib/server/health-ingest")>(
-    "@/lib/server/health-ingest");
-  const source = { id: "src-1", userId: "user-1", kind: "apple_health_shortcut" };
-  const now = new Date("2026-09-15T14:00:00Z");
-
-  function stubAdmin(eventId: string, status: string,
-      counts = { accepted: 1, updated: 0, skipped: 0 }) {
-    const rpc = vi.fn(async (name: string) => {
-      if (name === "set_health_source_time_zone") return { data: null, error: null };
-      if (name !== "health_ingest_record") throw new Error(`unexpected rpc ${name}`);
-      const isNew = status !== "duplicate";
-      return { data: [{ event_id: eventId, is_new: isNew,
-        ...(isNew ? counts : { accepted: 0, updated: 0, skipped: 0 }) }], error: null };
-    });
-    return { rpc } as never;
-  }
-
-  /**
-   * The database as one transaction per call (migration 20261230091000): a payload hash is
-   * remembered only when its apply committed, and a failed apply leaves nothing behind.
-   */
-  function transactionalAdmin(failures: number) {
-    const committed = new Map<string, string>();
-    let left = failures;
+describe("applyIngest and timezone boundaries", async () => {
+  const { applyIngest: real } = await vi.importActual<typeof import("@/lib/server/health-ingest")>("@/lib/server/health-ingest");
+  const [now, tzNow] = [new Date("2026-09-15T14:00:00Z"), new Date("2026-09-20T14:00:00Z")];
+  const step = (over: Record<string, unknown> = {}) => ({ type: "step_count", value: 812, unit: "count",
+    start_time: "2026-09-15T12:00:00Z", end_time: "2026-09-15T13:00:00Z", ...over });
+  const sc = (over: Record<string, unknown> = {}) => ({
+    source_kind: "apple_health_shortcut", sent_at: "2026-09-15T14:00:30Z", tz: "America/New_York", samples: [step()], ...over,
+  });
+  const row = (date: string, qty: number, source = "Apple Watch") => ({ date, qty, source });
+  const haeSrc = { id: "src-1", userId: "user-1", kind: "health_auto_export" };
+  const tzOf = (rpc: ReturnType<typeof vi.fn>) =>
+    (rpc.mock.calls.find(([n]) => n === "health_ingest_record")![1].p_samples as { tz: string }[])[0].tz;
+  function mockDb(opts: { ctx?: { source_time_zone: string | null; user_time_zone: string | null };
+    tzError?: unknown; failures?: number; status?: string; eventId?: string } = {}) {
+    const committed = new Map<string, string>(); let left = opts.failures ?? 0;
     const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
-      if (name === "set_health_source_time_zone") return { data: null, error: null };
+      if (name === "health_ingest_time_zone_context") return dbOk([opts.ctx ?? { source_time_zone: "UTC", user_time_zone: null }]);
+      if (name === "set_health_source_time_zone") return { data: null, error: opts.tzError ?? null };
       if (name !== "health_ingest_record") throw new Error(`unexpected rpc ${name}`);
       const hash = String(args.p_payload_hash);
-      const prior = committed.get(hash);
-      if (prior) {
-        return { data: [{ event_id: prior, is_new: false, accepted: 0, updated: 0, skipped: 0 }],
-          error: null };
+      if (opts.status === "duplicate" || committed.has(hash)) {
+        return dbOk([{ event_id: committed.get(hash) ?? opts.eventId ?? "ev-1", is_new: false, accepted: 0, updated: 0, skipped: 0 }]);
       }
-      if (left > 0) {
-        left -= 1;
-        return { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } };
-      }
-      const id = `ev-${committed.size + 1}`;
-      committed.set(hash, id);
-      return { data: [{ event_id: id, is_new: true,
-        accepted: (args.p_samples as unknown[]).length, updated: 0, skipped: 0 }], error: null };
+      if (left-- > 0) return { data: null, error: { code: "57014", message: "statement timeout" } };
+      const event_id = opts.eventId ?? `ev-${committed.size + 1}`; committed.set(hash, event_id);
+      return dbOk([{ event_id, is_new: true, accepted: (args.p_samples as unknown[]).length, updated: 0, skipped: 0 }]);
     });
     return { value: { rpc } as never, rpc };
   }
 
-  const body = (over: Record<string, unknown> = {}) => ({ source_kind: "apple_health_shortcut",
-    sent_at: "2026-09-15T14:00:30Z", tz: "America/New_York", samples: [
-      { type: "step_count", value: 812, unit: "count", start_time: "2026-09-15T12:00:00Z",
-        end_time: "2026-09-15T13:00:00Z" }], ...over });
-
-  it("409s a payload outside the replay window", async () => {
-    await expect(real(stubAdmin("ev-1", "applied"), source, body({ sent_at: "2026-09-15T13:30:00Z" }), now))
-      .rejects.toMatchObject({ status: 409, code: "replayed" });
+  it.each([
+    [sc({ sent_at: "2026-09-15T13:30:00Z" }), { status: 409, code: "replayed" }],
+    [sc({ source_kind: "health_auto_export" }), { status: 403, code: "wrong_source_kind" }],
+    [{ hello: "world" }, { status: 422, code: "unprocessable" }],
+  ])("rejects invalid payload with %o", async (payload, err) => {
+    await expect(real(mockDb().value, SRC, payload, now)).rejects.toMatchObject(err);
   });
 
-  it("403s when the payload's source_kind is not the source row's kind", async () => {
-    await expect(real(stubAdmin("ev-1", "applied"), source, body({ source_kind: "health_auto_export" }), now))
-      .rejects.toMatchObject({ status: 403, code: "wrong_source_kind" });
+  it("handles duplicates, single RPC (A009/A081), retry-after-failure, and rejected samples", async () => {
+    const dup = mockDb({ status: "duplicate" });
+    expect(await real(dup.value, SRC, sc(), now))
+      .toEqual({ event_id: "ev-1", status: "duplicate", accepted: 0, updated: 0, skipped: 0, rejected: [] });
+    expect(dup.rpc.mock.calls.map(([n]) => n)).not.toContain("health_ingest_apply");
+    const one = mockDb(); await real(one.value, SRC, sc(), now);
+    expect(one.rpc.mock.calls.filter(([n]) => n !== "set_health_source_time_zone")).toHaveLength(1);
+    expect(one.rpc).toHaveBeenCalledWith("health_ingest_record", expect.objectContaining({
+      p_user_id: "user-1", p_source_id: "src-1", p_samples: [expect.objectContaining({ type: "step_count", value: 812 })] }));
+    for (const old of ["health_ingest_event", "health_ingest_apply"]) expect(one.rpc).not.toHaveBeenCalledWith(old, expect.anything());
+    const tx = mockDb({ failures: 1 }), log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try { await expect(real(tx.value, SRC, sc(), now)).rejects.toMatchObject({ status: 500, code: "internal" }); }
+    finally { log.mockRestore(); }
+    expect([await real(tx.value, SRC, sc(), now), await real(tx.value, SRC, sc(), now)]).toMatchObject([
+      { event_id: "ev-1", status: "applied", accepted: 1 }, { event_id: "ev-1", status: "duplicate", accepted: 0 }]);
+    const out = await real(mockDb({ eventId: "ev-2" }).value, SRC, sc({ samples: [step(), step({ value: 1, unit: "furlong" })] }), now);
+    expect([out.accepted, out.rejected]).toEqual([1, [{ index: 1, reason: "schema: unit" }]]);
   });
 
-  it("422s an envelope zod failure", async () => {
-    await expect(real(stubAdmin("ev-1", "applied"), source, { hello: "world" }, now))
-      .rejects.toMatchObject({ status: 422, code: "unprocessable" });
-  });
-
-  it("returns duplicate and applies nothing on a repeated payload", async () => {
-    const admin = stubAdmin("ev-1", "duplicate");
-    const out = await real(admin, source, body(), now);
-    expect(out).toEqual({ event_id: "ev-1", status: "duplicate", accepted: 0, updated: 0,
-      skipped: 0, rejected: [] });
-    const rpc = (admin as unknown as { rpc: ReturnType<typeof vi.fn> }).rpc;
-    expect(rpc.mock.calls.map(([name]) => name)).not.toContain("health_ingest_apply");
-  });
-
-  it("records the event and applies the samples in one RPC, never two (A009, A081)", async () => {
-    const db = transactionalAdmin(0);
-    await real(db.value, source, body(), now);
-    expect(db.rpc.mock.calls.filter(([name]) => name !== "set_health_source_time_zone"))
-      .toHaveLength(1);
-    expect(db.rpc).toHaveBeenCalledWith("health_ingest_record", expect.objectContaining({
-      p_user_id: "user-1", p_source_id: "src-1",
-      p_samples: [expect.objectContaining({ type: "step_count", value: 812 })] }));
-    expect(db.rpc).not.toHaveBeenCalledWith("health_ingest_event", expect.anything());
-    expect(db.rpc).not.toHaveBeenCalledWith("health_ingest_apply", expect.anything());
-  });
-
-  it("500s a failed apply, and the identical retry applies instead of answering duplicate", async () => {
-    const db = transactionalAdmin(1);
-    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  it("enforces Shortcut/HAE timezones, 8-day freshness, and stale folded row indices (A012)", async () => {
+    const failure = { code: "XX000", message: "database unavailable" }, failDb = mockDb({ tzError: failure });
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const denver = sc({ sent_at: "2026-09-20T08:00:00-06:00", tz: "America/Denver", samples: [
+      step({ value: 1000, start_time: "2026-09-19T00:00:00-06:00", end_time: "2026-09-20T00:00:00-06:00" }),
+    ] });
     try {
-      await expect(real(db.value, source, body(), now))
-        .rejects.toMatchObject({ status: 500, code: "internal" });
-    } finally {
-      logged.mockRestore();
-    }
-    const retry = await real(db.value, source, body(), now);
-    expect(retry).toMatchObject({ event_id: "ev-1", status: "applied", accepted: 1 });
-    const resend = await real(db.value, source, body(), now);
-    expect(resend).toMatchObject({ event_id: "ev-1", status: "duplicate", accepted: 0 });
-  });
-
-  it("lists a malformed sample in rejected and still applies the rest", async () => {
-    const admin = stubAdmin("ev-2", "applied");
-    const out = await real(admin, source, body({ samples: [
-      { type: "step_count", value: 812, unit: "count", start_time: "2026-09-15T12:00:00Z",
-        end_time: "2026-09-15T13:00:00Z" },
-      { type: "step_count", value: 1, unit: "furlong", start_time: "2026-09-15T12:00:00Z",
-        end_time: "2026-09-15T13:00:00Z" }] }), now);
-    expect(out.rejected).toEqual([{ index: 1, reason: "schema: unit" }]);
-    expect(out.accepted).toBe(1);
+      expect([await real(failDb.value, SRC, denver, tzNow), tzOf(failDb.rpc)])
+        .toEqual([expect.objectContaining({ status: "applied", accepted: 1 }), "America/Denver"]);
+      expect(log).toHaveBeenCalledWith("health source time zone update failed", { sourceId: "src-1", error: failure });
+    } finally { log.mockRestore(); }
+    const bad = mockDb();
+    await expect(real(bad.value, SRC, sc({ sent_at: "2026-09-20T08:00:00-06:00", tz: "Mars/Olympus_Mons", samples: [] }), tzNow))
+      .rejects.toMatchObject({ status: 422, code: "invalid_time_zone" });
+    expect(bad.rpc).not.toHaveBeenCalled();
+    const auth = mockDb({ ctx: { source_time_zone: "America/New_York", user_time_zone: "America/Chicago" } });
+    await real(auth.value, SRC, denver, tzNow);
+    expect(auth.rpc).toHaveBeenCalledWith("set_health_source_time_zone",
+      { p_user_id: "user-1", p_source_id: "src-1", p_time_zone: "America/Denver" });
+    expect(tzOf(auth.rpc)).toBe("America/Denver");
+    const zDb = mockDb({ ctx: { source_time_zone: null, user_time_zone: "America/Denver" } });
+    await real(zDb.value, haeSrc, { data: { metrics: [{ name: "step_count", units: "count",
+      data: [row("2026-09-19 00:00:00 -0600", 6200)] }] } }, tzNow);
+    expect(zDb.rpc).toHaveBeenCalledWith("health_ingest_time_zone_context", { p_user_id: "user-1", p_source_id: "src-1" });
+    expect(tzOf(zDb.rpc)).toBe("America/Denver");
+    const stale = (index: number) => ({ index, reason: "sample outside the 8-day freshness window" });
+    const fresh = await real(mockDb().value, haeSrc, { data: { metrics: [{ name: "step_count", units: "count",
+      data: [row("2026-09-13 14:00:00 +0000", 6200), row("2026-09-11 13:59:59 +0000", 6100)] }] } }, tzNow);
+    const folded = await real(mockDb().value, haeSrc, { data: { metrics: [
+      { name: "weight_&_body_mass", units: "kg", data: [row("2026-09-19 07:00:00 +0000", 80.1, "Withings")] },
+      { name: "step_count", units: "count", data: [row("2026-09-19 09:00:00 +0000", 800), row("2026-09-01 09:00:00 +0000", 300),
+        row("2026-09-19 10:00:00 +0000", 900), row("2026-09-01 10:00:00 +0000", 400)] },
+    ] } }, tzNow);
+    expect([[fresh.accepted, fresh.rejected], [folded.accepted, folded.rejected]]).toEqual([[1, [stale(1)]], [2, [stale(2), stale(4)]]]);
   });
 });

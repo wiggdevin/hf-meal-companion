@@ -2,7 +2,6 @@ const CANDIDATE_ALLERGENS = ["gluten", "dairy", "apple"] as const;
 const CANDIDATE_CATEGORIES = [
   "raw_cruciferous", "raw_leafy_greens", "onion_garlic", "beans", "simple_sugars",
 ] as const;
-
 export type RuleLists = { avoid_allergens: string[]; banned_categories: string[] };
 export type RuleReviewStatus = {
   required: boolean;
@@ -14,8 +13,6 @@ export type RuleChoices = {
   allergens: Record<string, RuleChoice>;
   categories: Record<string, RuleChoice>;
 };
-
-/** Never infer a user's intent from the old backfill or from updated_at. */
 export function reviewStatus(
   reviewRequired: boolean, reviewedAt: string | null, rules: RuleLists,
 ): RuleReviewStatus {
@@ -26,12 +23,9 @@ export function reviewStatus(
     rules.avoid_allergens.includes(key));
   const candidateCategories = CANDIDATE_CATEGORIES.filter((key) =>
     rules.banned_categories.includes(key));
-  // Keep the marker authoritative if a direct data edit emptied the arrays after migration.
   return { required: true,
     candidateAllergens, candidateCategories };
 }
-
-/** Every candidate needs an explicit Keep or Remove; unrelated rules are retained verbatim. */
 export function applyRuleChoices(
   rules: RuleLists, status: RuleReviewStatus, choices: RuleChoices,
 ): RuleLists {

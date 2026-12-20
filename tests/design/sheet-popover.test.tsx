@@ -1,16 +1,14 @@
 /** @vitest-environment jsdom */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Sheet from "@/components/Sheet";
 import { __resetScrollLockForTests } from "@/lib/dom/scroll-lock";
+import { readText } from "./_helpers";
 
-afterEach(() => {
-  cleanup();
-  __resetScrollLockForTests();
-});
+afterEach(() => { cleanup(); __resetScrollLockForTests(); });
+const showSheet = (title = "Pick", subtitle?: string, onClose = () => {}, child = <p>Body</p>) =>
+  render(<Sheet title={title} subtitle={subtitle} onClose={onClose}>{child}</Sheet>);
 
 function Opener() {
   const [open, setOpen] = useState(false);
@@ -22,7 +20,7 @@ function Opener() {
 
 describe("Sheet modal pop-up (2026-10-03: no bottom sheets)", () => {
   it("renders a card with no drag handle and no bottom placement", () => {
-    render(<Sheet title="Edit meal" subtitle="Lunch" onClose={() => {}}><p>Body</p></Sheet>);
+    showSheet("Edit meal", "Lunch");
     const dialog = screen.getByRole("dialog", { name: "Edit meal" });
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(dialog.querySelector(".sheet-handle")).toBeNull();
@@ -34,18 +32,14 @@ describe("Sheet modal pop-up (2026-10-03: no bottom sheets)", () => {
     expect(screen.getByText("Lunch")).toBeTruthy();
     expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(2);
   });
-
   it("sets its title in the display face, like every screen title (Kimi K1, 2026-10-04)", () => {
-    render(<Sheet title="Conversations" onClose={() => {}}><p>Body</p></Sheet>);
+    showSheet("Conversations");
     expect(screen.getByRole("heading", { name: "Conversations", level: 2 }).className).toMatch(/\bfont-display\b/);
   });
-
   it("centres the card when nothing opened it", () => {
-    render(<Sheet title="Pick" onClose={() => {}}><p>Body</p></Sheet>);
-    expect(screen.getByRole("dialog").querySelector("[data-popover-side]")?.getAttribute("data-popover-side"))
-      .toBe("center");
+    showSheet();
+    expect(screen.getByRole("dialog").querySelector("[data-popover-side]")?.getAttribute("data-popover-side")).toBe("center");
   });
-
   it("anchors to the button that opened it and returns focus there on close", () => {
     render(<Opener />);
     const trigger = screen.getByRole("button", { name: "Open picker" });
@@ -53,36 +47,29 @@ describe("Sheet modal pop-up (2026-10-03: no bottom sheets)", () => {
       height: 44, x: 40, y: 100, toJSON: () => ({}) });
     trigger.focus();
     fireEvent.click(trigger);
-    const card = screen.getByRole("dialog").querySelector<HTMLElement>(".sheet-surface");
-    expect(card?.getAttribute("data-popover-side")).toBe("below");
-    // The card's first focusable control takes focus; Escape closes and focus goes back.
+    expect(screen.getByRole("dialog").querySelector<HTMLElement>(".sheet-surface")?.getAttribute("data-popover-side")).toBe("below");
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Close");
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(trigger);
   });
-
   it("closes on a tap outside and locks background scroll while open", () => {
     const onClose = vi.fn();
-    const view = render(<Sheet title="Pick" onClose={onClose}><p>Body</p></Sheet>);
+    const view = showSheet("Pick", undefined, onClose);
     expect(document.body.style.overflow).toBe("hidden");
-    const scrim = screen.getByRole("dialog").querySelector<HTMLElement>(".sheet-popover-scrim");
-    fireEvent.click(scrim!);
+    fireEvent.click(screen.getByRole("dialog").querySelector<HTMLElement>(".sheet-popover-scrim")!);
     expect(onClose).toHaveBeenCalledOnce();
     view.unmount();
     expect(document.body.style.overflow).toBe("");
   });
-
   it("keeps Tab inside the card", () => {
-    render(<Sheet title="Pick" onClose={() => {}}><button type="button">Only choice</button></Sheet>);
-    const last = screen.getByRole("button", { name: "Only choice" });
-    last.focus();
+    showSheet("Pick", undefined, () => {}, <button type="button">Only choice</button>);
+    screen.getByRole("button", { name: "Only choice" }).focus();
     fireEvent.keyDown(document, { key: "Tab" });
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Close");
   });
-
   it("styles the surface as a rounded card on every corner, with no handle rule left", () => {
-    const css = readFileSync(join(process.cwd(), "app/globals.css"), "utf8");
+    const css = readText("app/globals.css");
     const surface = /\.sheet-surface\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
     expect(surface).toMatch(/border-radius:\s*28px;/);
     expect(surface).not.toMatch(/border-bottom:\s*0/);

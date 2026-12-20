@@ -1,123 +1,97 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CoachMessageView } from "@/lib/coach/message-view";
+import type { LogDraftBlockV1 } from "@/lib/coach/ui-blocks";
+import { btn, click, draftBlock, hasText, noRole, noText } from "@/tests/coach/_w4c1_b3_helpers";
+import { deferred } from "@/tests/coach/_w4c1_helpers";
+import { captureProposal } from "@/tests/coach/editors/fixtures";
 
 const confirmProfileInstance = vi.fn();
 const confirmFoodPreference = vi.fn();
+const seen = vi.hoisted(() => [] as Array<{ block: LogDraftBlockV1; used?: boolean }>);
 vi.mock("@/lib/profile/instances-client", () => ({
   confirmProfileInstance: (...a: unknown[]) => confirmProfileInstance(...a),
   confirmFoodPreference: (...a: unknown[]) => confirmFoodPreference(...a),
 }));
-
+vi.mock("@/components/coach/blocks", () => ({
+  renderBlock: (block: LogDraftBlockV1, ctx: { rerunAsLabel: () => void; rerunAsLabelUsed?: boolean }) => {
+    seen.push({ block, used: ctx.rerunAsLabelUsed });
+    return <button type="button" disabled={ctx.rerunAsLabelUsed} onClick={ctx.rerunAsLabel}>This was a nutrition label</button>;
+  },
+}));
 const { bindAccount, unbindAccount } = await import("@/lib/device/account");
-const { default: DietaryProfileProposalBlock } = await import("@/components/coach/blocks/dietary_profile");
+const { default: Block } = await import("@/components/coach/blocks/dietary_profile");
 const { hydrateDietaryProfileProposal, hydrateFoodPreferenceProposal } =
   await import("@/lib/coach/blocks/hydrate-dietary-profile");
 const { profileSummary } = await import("@/lib/policy/profiles/catalog-summary");
-
-afterEach(cleanup);
+const { CoachMessageExtras } = await import("@/components/CoachChat");
+const show = (id: string, summary = profileSummary(id)!) =>
+  render(<Block block={hydrateDietaryProfileProposal("blk1", summary)} />);
+afterEach(() => { cleanup(); seen.length = 0; });
 beforeEach(() => {
   confirmProfileInstance.mockReset().mockResolvedValue({ profileId: "vegan", rules: [] });
   confirmFoodPreference.mockReset().mockResolvedValue({ profileId: "food_preferences", rules: [] });
-  unbindAccount();
-  bindAccount("u1");
+  unbindAccount(); bindAccount("u1");
 });
 
-describe("DietaryProfileProposalBlock (chat confirm card)", () => {
-  it("never writes on render — nothing applied silently", () => {
-    const block = hydrateDietaryProfileProposal("blk1", profileSummary("vegan")!);
-    const view = render(<DietaryProfileProposalBlock block={block} />);
+describe("DietaryProfileProposalBlock and label rerun state", () => {
+  it("never writes on render or dismiss, and confirms profile allergies only after resolve with vibrate", async () => {
+    const vegan = show("vegan");
     expect(confirmProfileInstance).not.toHaveBeenCalled();
-    expect(view.container.querySelector('[data-block-id="blk1"]')?.getAttribute("style"))
+    expect(vegan.container.querySelector('[data-block-id="blk1"]')?.getAttribute("style"))
       .toContain("var(--color-feedback-pending)");
-  });
+    click("Not now"); expect(confirmProfileInstance).not.toHaveBeenCalled(); cleanup();
 
-  it("confirms only after the profile reaches the server", async () => {
     const vibrate = vi.fn(() => true);
     Object.defineProperty(window.navigator, "vibrate", { configurable: true, value: vibrate });
-    let settle!: () => void;
-    confirmProfileInstance.mockReturnValue(new Promise<void>((resolve) => { settle = resolve; }));
-    const block = hydrateDietaryProfileProposal("blk1", profileSummary("allergy_peanut")!);
-    const view = render(<DietaryProfileProposalBlock block={block} />);
-    fireEvent.click(screen.getByText("Yes, add this"));
-
-    expect(view.container.querySelector('[data-block-id="blk1"]')
-      ?.getAttribute("data-feedback-state")).toBe("pending");
-    expect(vibrate).not.toHaveBeenCalled();
-    await act(async () => settle());
-
-    expect(view.container.querySelector('[data-block-id="blk1"]')
-      ?.getAttribute("data-feedback-state")).toBe("success");
-    expect(vibrate).toHaveBeenCalledTimes(1);
+    const req = deferred<void>(); confirmProfileInstance.mockReturnValue(req.promise);
+    const view = show("allergy_peanut");
+    const state = () => view.container.querySelector('[data-block-id="blk1"]')?.getAttribute("data-feedback-state");
+    click("Yes, add this"); expect([state(), vibrate.mock.calls.length]).toEqual(["pending", 0]);
+    await act(async () => req.resolve()); expect([state(), vibrate.mock.calls.length]).toEqual(["success", 1]);
+    const [h, pid, conf] = confirmProfileInstance.mock.calls[0];
+    expect([h.userId, pid, conf]).toEqual(["u1", "allergy_peanut", [{ facet: "contains_peanut", confirmed: true }]]);
   });
 
-  it("a profile-level profile (a named allergy) confirms on the primary tap", async () => {
-    const block = hydrateDietaryProfileProposal("blk1", profileSummary("allergy_peanut")!);
-    render(<DietaryProfileProposalBlock block={block} />);
-    fireEvent.click(screen.getByText("Yes, add this"));
-    await waitFor(() => expect(confirmProfileInstance).toHaveBeenCalled());
-    const [handle, profileId, confirmations] = confirmProfileInstance.mock.calls[0];
-    expect(handle.userId).toBe("u1");
-    expect(profileId).toBe("allergy_peanut");
-    expect(confirmations).toEqual([{ facet: "contains_peanut", confirmed: true }]);
-  });
-
-  it("an item-level religious profile (halal) shows each hard rule with its own Confirm", async () => {
-    const block = hydrateDietaryProfileProposal("blk4", profileSummary("halal")!);
-    render(<DietaryProfileProposalBlock block={block} />);
-    expect(screen.queryByText("Yes, add this")).toBeNull();
-    expect(screen.getByText("Not now")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm pork" }));
+  it("enforces per-item confirms for halal/g6pd_deficiency, excludes medical facets, and routes preferences", async () => {
+    show("halal"); noText("Yes, add this"); hasText("Not now"); click("Confirm pork");
     await waitFor(() => expect(confirmProfileInstance).toHaveBeenCalledTimes(1));
     expect(confirmProfileInstance.mock.calls[0][2]).toEqual([{ facet: "pork", confirmed: true }]);
-    // The other two stay to be tapped one by one.
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Confirm pork" })).toBeNull());
-    expect(screen.getByRole("button", { name: "Confirm alcohol" })).toBeTruthy();
-  });
+    await waitFor(() => noRole("button", "Confirm pork")); btn("Confirm alcohol");
+    cleanup(); confirmProfileInstance.mockClear();
 
-  it("a profile with no non-medical item offers no blanket tap at all, only the item's own Confirm", async () => {
-    const block = hydrateDietaryProfileProposal("blk2", profileSummary("g6pd_deficiency")!);
-    render(<DietaryProfileProposalBlock block={block} />);
-    expect(screen.queryByText("Yes, add this")).toBeNull();
-    expect(screen.getByText(/Your clinician.s advice comes first/)).toBeTruthy();
-    fireEvent.click(screen.getByText("Confirm"));
+    show("g6pd_deficiency"); noText("Yes, add this"); hasText(/Your clinician.s advice comes first/); click("Confirm fava bean");
     await waitFor(() => expect(confirmProfileInstance).toHaveBeenCalledTimes(1));
-    const [, profileId, confirmations] = confirmProfileInstance.mock.calls[0];
-    expect(profileId).toBe("g6pd_deficiency");
-    expect(confirmations).toEqual([{ facet: "fava_bean", confirmed: true }]);
-  });
+    expect(confirmProfileInstance.mock.calls[0].slice(1)).toEqual(["g6pd_deficiency", [{ facet: "fava_bean", confirmed: true }]]);
+    cleanup(); confirmProfileInstance.mockClear();
 
-  it("a mixed profile's blanket tap never includes a medical item's own facet", async () => {
-    // atelvia-style mixed profile is rare in the catalog; drug-interaction profiles cover it
-    // (R6), so this proves the classification rule directly against a synthetic mix.
-    const mixed = { ...profileSummary("g6pd_deficiency")!, items: [
+    show("g6pd_deficiency", { ...profileSummary("g6pd_deficiency")!, items: [
       { facet: "fava_bean", strength: "never" as const, hardBasis: "user_confirmed_safety" as const },
       { facet: "high_sodium", strength: "limit" as const, hardBasis: "user_confirmed_safety" as const },
-    ] };
-    const block = hydrateDietaryProfileProposal("blk3", mixed);
-    render(<DietaryProfileProposalBlock block={block} />);
-    fireEvent.click(screen.getByText("Yes, add this"));
-    await waitFor(() => expect(confirmProfileInstance).toHaveBeenCalledTimes(1));
-    const [, , confirmations] = confirmProfileInstance.mock.calls[0];
-    expect(confirmations).toEqual([{ facet: "high_sodium", confirmed: true }]);
+    ] });
+    click("Yes, add this"); await waitFor(() => expect(confirmProfileInstance).toHaveBeenCalledTimes(1));
+    expect(confirmProfileInstance.mock.calls[0][2]).toEqual([{ facet: "high_sodium", confirmed: true }]);
+    cleanup(); confirmProfileInstance.mockClear();
+
+    render(<Block block={hydrateFoodPreferenceProposal("blk4", { foodName: "cilantro", strength: "avoid" })} />);
+    click("Yes, add this"); await waitFor(() => expect(confirmFoodPreference).toHaveBeenCalledTimes(1));
+    const [h, food, str] = confirmFoodPreference.mock.calls[0];
+    expect([h.userId, food, str]).toEqual(["u1", "cilantro", "avoid"]);
+    expect(confirmProfileInstance).not.toHaveBeenCalled(); await waitFor(() => hasText("Added to your profile."));
   });
 
-  it("dismissing writes nothing", () => {
-    const block = hydrateDietaryProfileProposal("blk1", profileSummary("vegan")!);
-    render(<DietaryProfileProposalBlock block={block} />);
-    fireEvent.click(screen.getByText("Not now"));
-    expect(confirmProfileInstance).not.toHaveBeenCalled();
-  });
-
-  it("confirms a like or dislike through its own food-preference write, never a catalog one", async () => {
-    const block = hydrateFoodPreferenceProposal("blk4", { foodName: "cilantro", strength: "avoid" });
-    render(<DietaryProfileProposalBlock block={block} />);
-    fireEvent.click(screen.getByText("Yes, add this"));
-    await waitFor(() => expect(confirmFoodPreference).toHaveBeenCalledTimes(1));
-    const [handle, foodName, strength] = confirmFoodPreference.mock.calls[0];
-    expect(handle.userId).toBe("u1");
-    expect([foodName, strength]).toEqual(["cilantro", "avoid"]);
-    expect(confirmProfileInstance).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.getByText("Added to your profile.")).toBeTruthy());
+  it("keeps the original photo block unchanged and marks its rerun control used", async () => {
+    const block = draftBlock("photo-block", captureProposal);
+    const user: CoachMessageView = { id: "u1", role: "user", content: "Sent a photo", seq: 1,
+      createdAt: "2026-09-19T16:00:00.000Z",
+      attachments: [{ kind: "capture", v: 1, method: "photo", mediaPath: "media/user/photo.jpg", localDate: "2026-09-19" }] };
+    const assistant: CoachMessageView = { id: "a1", role: "assistant", content: "Check it", seq: 2,
+      createdAt: "2026-09-19T16:00:01.000Z", blocks: [block] };
+    render(<CoachMessageExtras message={assistant} messages={[user, assistant]} tz="America/Denver"
+      onAttachment={vi.fn().mockResolvedValue(true)} onSearchManually={vi.fn()} onBlockStatus={vi.fn()} />);
+    const rerun = btn("This was a nutrition label"); click("This was a nutrition label");
+    await waitFor(() => expect(seen.at(-1)?.used).toBe(true));
+    expect([seen.at(-1)?.block, seen.at(-1)?.block.method, rerun.disabled]).toEqual([block, "photo", true]);
   });
 });

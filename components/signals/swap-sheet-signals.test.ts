@@ -1,138 +1,84 @@
-/** Phase 18 W6 UI: the swap sheet's own slate builder. */
 import { describe, expect, it } from "vitest";
+import { composedMealKey, composedMealSignalEvents } from "@/components/signals/composed-meal-signals";
 import { currentMealKey, swapOptionKey, swapSignalEvents } from "@/components/signals/swap-sheet-signals";
+import type { ComposedMeal } from "@/lib/coach/compose";
 import type { Food } from "@/lib/foods";
 import type { FoodComponent } from "@/lib/types";
 import type { SwapAlternative } from "@/lib/today/swap-alternatives";
-
-function food(id: string, catalogFoodId?: number): Food {
-  return { id, name: id, role: "protein", unit: "oz", perUnit: { protein: 7, carbs: 0, fat: 1 },
-    status: "eats", updatedAt: "2026-10-01T00:00:00Z", ...(catalogFoodId ? { catalogFoodId } : {}) };
-}
-
-function option(id: string, proteinKey: string, source: SwapAlternative["source"] = "Your foods"): SwapAlternative {
-  return { id, name: id, source, components: [], macros: { kcal: 400, protein: 30, carbs: 40, fat: 10 },
-    proteinKey, foodIds: [proteinKey] };
-}
-
-const chicken = food("chicken-1");
-const salmon = food("salmon-1", 555);
-const foods: Record<string, Food> = { "chicken-1": chicken, "salmon-1": salmon };
-
-describe("swapOptionKey", () => {
-  it("resolves an option's protein ingredient against the account's own foods", () => {
-    expect(swapOptionKey(option("plate:a", "chicken-1"), foods)).toBe("food:chicken-1");
-    // An account row keys by its own id even when it was made from a catalog food (food-key.ts).
-    expect(swapOptionKey(option("recipe:1", "salmon-1"), foods)).toBe("food:salmon-1");
-  });
-
-  it("is undefined for an anchorless fallback id or a stale protein no longer in foods", () => {
-    expect(swapOptionKey(option("plate:b", "plate:xyz"), foods)).toBeUndefined();
-    expect(swapOptionKey(option("recipe:2", "gone"), foods)).toBeUndefined();
-  });
-});
-
-describe("currentMealKey", () => {
-  it("reads the protein component's own foodKey", () => {
-    const components: FoodComponent[] = [
-      { name: "Chicken", qty: 6, unit: "oz", role: "protein", macros: { kcal: 280, protein: 42, carbs: 0, fat: 6 },
-        foodKey: "food:chicken-1" },
-      { name: "Rice", qty: 1, unit: "cup", role: "carb", macros: { kcal: 200, protein: 4, carbs: 45, fat: 0 } },
-    ];
-    expect(currentMealKey(components)).toBe("food:chicken-1");
-  });
-
-  it("is undefined when the protein line carries no foodKey (a custom or edited meal)", () => {
-    const components: FoodComponent[] = [
-      { name: "Chicken", qty: 6, unit: "oz", role: "protein", macros: { kcal: 280, protein: 42, carbs: 0, fat: 6 } },
-    ];
-    expect(currentMealKey(components)).toBeUndefined();
+const meal = (wish: string, items: Partial<ComposedMeal["items"][number]>[]): ComposedMeal => ({
+  wish, slot: "meal-2", totals: { kcal: 180, protein: 15, carbs: 7, fat: 4 },
+  target: { kcal: 400, protein: 30, carbs: 40, fat: 10 }, flagged: [], fitsTarget: true,
+  items: items.map((item) => ({ name: item.name ?? wish, foodRefId: item.foodRefId ?? crypto.randomUUID(),
+    catalogFoodRevisionId: item.catalogFoodRevisionId ?? null, grams: 150, kcalPer100g: 120, proteinPer100g: 10,
+    carbsPer100g: 5, fatPer100g: 3, macros: { kcal: 180, protein: 15, carbs: 7, fat: 4 }, verdict: "allowed", ...item,
+  })) as ComposedMeal["items"],
+}) as ComposedMeal;
+const fd = (id: string, catalogFoodId?: number): Food => ({ id, name: id, role: "protein", unit: "oz",
+  perUnit: { protein: 7, carbs: 0, fat: 1 }, status: "eats", updatedAt: "2026-10-01T00:00:00Z",
+  ...(catalogFoodId ? { catalogFoodId } : {}) });
+const opt = (id: string, proteinKey: string, source: SwapAlternative["source"] = "Your foods"): SwapAlternative =>
+  ({ id, name: id, source, components: [], macros: { kcal: 400, protein: 30, carbs: 40, fat: 10 }, proteinKey, foodIds: [proteinKey] });
+const comp = (name: string, foodKey?: string): FoodComponent =>
+  ({ name, qty: 6, unit: "oz", role: "protein", macros: { kcal: 260, protein: 40, carbs: 0, fat: 5 }, ...(foodKey ? { foodKey } : {}) });
+const U1 = "food:11111111-1111-4111-8111-111111111111", U2 = "food:22222222-2222-4222-8222-222222222222";
+const foods: Record<string, Food> = { "chicken-1": fd("chicken-1"), "salmon-1": fd("salmon-1", 555) };
+const turkeyFoods: Record<string, Food> = { ...foods, "turkey-1": fd("turkey-1") };
+const turkey = [comp("Turkey", "food:turkey-1")], shown = [opt("plate:a", "chicken-1"), opt("recipe:1", "salmon-1")];
+const swap = (over: Partial<Parameters<typeof swapSignalEvents>[0]>) => swapSignalEvents({
+  slateId: "s1", currentComponents: turkey, shownOptions: shown, chosenOption: shown[0],
+  foods: turkeyFoods, occasion: "dinner", ...over });
+describe("composed meal signals", () => {
+  it.each([[{ name: "Rice" }, undefined], [{ name: "Rice", foodKey: U1 }, U1], [{ name: "Rice", foodKey: "not-a-real-key" }, undefined]])(
+    "composedMealKey(%j) -> %s", (item, exp) => expect(composedMealKey(meal("Rice bowl", [item]))).toBe(exp));
+  it("emits only when chosen and slate items carry valid food keys", () => {
+    const unkeyed = [meal("Rice bowl", [{ name: "Rice" }]), meal("Chicken plate", [{ name: "Chicken" }])];
+    const keyed = [meal("Rice bowl", [{ name: "Rice", foodKey: U1 }]), meal("Chicken plate", [{ name: "Chicken", foodKey: "catalog:42" }])];
+    const out = meal("Other", [{ name: "Other", foodKey: U2 }]);
+    expect(composedMealSignalEvents({ slateId: "s1", surface: "plan_sheet", kind: "added",
+      slate: unkeyed, chosen: unkeyed[0], occasion: "lunch", rankingVersion: "plan-sheet-v1" })).toEqual([]);
+    expect(composedMealSignalEvents({ slateId: "s1", surface: "suggestion_card", kind: "picked",
+      slate: keyed, chosen: keyed[1], occasion: "dinner", rankingVersion: "suggestion-card-v1" })).toEqual([{
+      slateId: "s1", surface: "suggestion_card", kind: "picked", occasion: "dinner", chosenKey: "catalog:42",
+      offeredKeys: [U1, "catalog:42"], rankingVersion: "suggestion-card-v1" }]);
+    expect(composedMealSignalEvents({ slateId: "s1", surface: "plan_sheet", kind: "not_this",
+      slate: keyed, chosen: out, occasion: "lunch", rankingVersion: "plan-sheet-v1" })).toEqual([]);
   });
 });
-
-const currentComponents: FoodComponent[] = [
-  { name: "Turkey", qty: 6, unit: "oz", role: "protein", macros: { kcal: 260, protein: 40, carbs: 0, fat: 5 },
-    foodKey: "food:turkey-1" },
-];
-const turkeyFoods: Record<string, Food> = { ...foods, "turkey-1": food("turkey-1") };
-const shownOptions = [option("plate:a", "chicken-1"), option("recipe:1", "salmon-1")];
-
-describe("swapSignalEvents", () => {
-  it("sends swapped_away and picked sharing one slate, the replaced meal's key included", () => {
-    const events = swapSignalEvents({ slateId: "s1", currentComponents, shownOptions,
-      chosenOption: shownOptions[0], foods: turkeyFoods, occasion: "dinner" });
-    expect(events).toEqual([
+describe("swap sheet signals", () => {
+  it.each([[opt("plate:a", "chicken-1"), "food:chicken-1"], [opt("recipe:1", "salmon-1"), "food:salmon-1"],
+    [opt("plate:b", "plate:xyz"), undefined], [opt("recipe:2", "gone"), undefined]])(
+    "swapOptionKey($id) -> %s", (o, exp) => expect(swapOptionKey(o, foods)).toBe(exp));
+  it("reads currentMealKey only from a keyed protein component", () => {
+    const rice = { name: "Rice", qty: 1, unit: "cup" as const, role: "carb" as const, macros: { kcal: 200, protein: 4, carbs: 45, fat: 0 } };
+    expect([currentMealKey([comp("Chicken", "food:chicken-1"), rice]), currentMealKey([comp("Chicken")])])
+      .toEqual(["food:chicken-1", undefined]);
+  });
+  it("emits swapped_away/picked with shared slate and omits missing sides", () => {
+    const offeredKeys = ["food:chicken-1", "food:salmon-1", "food:turkey-1"];
+    expect(swap({})).toEqual([
       { slateId: "s1", surface: "swap_sheet", kind: "swapped_away", occasion: "dinner",
-        chosenKey: "food:turkey-1",
-        offeredKeys: ["food:chicken-1", "food:salmon-1", "food:turkey-1"],
-        rankingVersion: "swap-sheet-v1" },
+        chosenKey: "food:turkey-1", offeredKeys, rankingVersion: "swap-sheet-v1" },
       { slateId: "s1", surface: "swap_sheet", kind: "picked", occasion: "dinner",
-        chosenKey: "food:chicken-1",
-        offeredKeys: ["food:chicken-1", "food:salmon-1", "food:turkey-1"],
-        rankingVersion: "swap-sheet-v1" },
+        chosenKey: "food:chicken-1", offeredKeys, rankingVersion: "swap-sheet-v1" },
     ]);
+    expect(swap({ currentComponents: [comp("Turkey")], foods }).map((e) => e.kind)).toEqual(["picked"]);
+    expect(swap({ chosenOption: opt("plate:c", "plate:xyz") }).map((e) => e.kind)).toEqual(["swapped_away"]);
   });
-
-  it("keeps every shown option in the slate even when a full 8-option carousel plus the " +
-    "replaced meal would otherwise exceed SIGNAL_SLATE_MAX (Sol review r1, BLOCK 2)", () => {
-    const eight = Array.from({ length: 8 }, (_, i) => option(`plate:${i}`, `shown-${i}`));
-    const eightFoods: Record<string, Food> = Object.fromEntries(eight.map((opt) =>
-      [opt.proteinKey, food(opt.proteinKey)]));
-    const events = swapSignalEvents({ slateId: "s1", currentComponents, shownOptions: eight,
-      chosenOption: eight[7], foods: { ...eightFoods, "turkey-1": food("turkey-1") },
-      occasion: "dinner" });
-    // The 8th (last) visible option is still a resolvable pick: its key must survive the cap.
-    const picked = events.find((event) => event.kind === "picked");
-    expect(picked?.chosenKey).toBe("food:shown-7");
-    expect(picked?.offeredKeys).toEqual(eight.map((opt) => `food:${opt.proteinKey}`));
-    // The replaced meal's own key had no room left, so swapped_away is correctly left out —
-    // never a fabricated or truncated slate.
-    expect(events.some((event) => event.kind === "swapped_away")).toBe(false);
-  });
-
-  it("sends only picked when the replaced meal has no resolvable key", () => {
-    const noKeyComponents: FoodComponent[] = [
-      { name: "Turkey", qty: 6, unit: "oz", role: "protein", macros: { kcal: 260, protein: 40, carbs: 0, fat: 5 } },
-    ];
-    const events = swapSignalEvents({ slateId: "s1", currentComponents: noKeyComponents, shownOptions,
-      chosenOption: shownOptions[0], foods, occasion: "dinner" });
-    expect(events).toHaveLength(1);
-    expect(events[0].kind).toBe("picked");
-  });
-
-  it("sends nothing when the chosen option is not in the slate (not a resolvable key, or not shown)", () => {
-    const events = swapSignalEvents({ slateId: "s1", currentComponents, shownOptions,
-      chosenOption: option("plate:c", "plate:xyz"), foods: turkeyFoods, occasion: "dinner" });
-    expect(events).toHaveLength(1);
-    expect(events[0].kind).toBe("swapped_away");
-  });
-
-  it("caps the slate at SIGNAL_SLATE_MAX distinct keys", () => {
-    const many = Array.from({ length: 10 }, (_, i) => option(`plate:${i}`, `food-${i}`));
-    const manyFoods: Record<string, Food> = Object.fromEntries(many.map((option) =>
-      [option.proteinKey, food(option.proteinKey)]));
-    const events = swapSignalEvents({ slateId: "s1", currentComponents: [], shownOptions: many,
-      chosenOption: many[0], foods: manyFoods, occasion: "lunch" });
-    expect(events[0].offeredKeys).toHaveLength(8);
-  });
-
-  it("sends signals for a mixed slate (a saved recipe or saved meal alongside ranked plates), " +
-    "naming SWAP_SHEET_RANKING_VERSION rather than the ranking engine's own o2.1 (W6 PR #466: " +
-    "the real allowlisted identifier replaces the Sol r3 interim all-ranked-plates gate)", () => {
-    const mixed = [option("plate:a", "chicken-1"), option("recipe:1", "salmon-1", "Your recipe")];
-    const events = swapSignalEvents({ slateId: "s1", currentComponents, shownOptions: mixed,
-      chosenOption: mixed[1], foods: turkeyFoods, occasion: "dinner" });
-    expect(events).toHaveLength(2);
-    expect(events.every((event) => event.rankingVersion === "swap-sheet-v1")).toBe(true);
-    const picked = events.find((event) => event.kind === "picked");
-    expect(picked?.chosenKey).toBe("food:salmon-1");
-  });
-
-  it("still sends signals for an all-generated-plate slate, same rankingVersion", () => {
-    const allPlates = [option("plate:a", "chicken-1"), option("plate:b", "salmon-1")];
-    const events = swapSignalEvents({ slateId: "s1", currentComponents, shownOptions: allPlates,
-      chosenOption: allPlates[0], foods: turkeyFoods, occasion: "dinner" });
-    expect(events).toHaveLength(2);
-    expect(events.every((event) => event.rankingVersion === "swap-sheet-v1")).toBe(true);
+  it("keeps 8 shown options before replaced meal, caps at 8, and uses swap-sheet-v1 for mixed/plate slates", () => {
+    const mk = (n: number, p: string) => Array.from({ length: n }, (_, i) => opt(`plate:${i}`, `${p}-${i}`));
+    const eight = mk(8, "shown"), many = mk(10, "food");
+    const fMap = (xs: SwapAlternative[]) => Object.fromEntries(xs.map((o) => [o.proteinKey, fd(o.proteinKey)]));
+    const full = swap({ shownOptions: eight, chosenOption: eight[7], foods: { ...fMap(eight), "turkey-1": fd("turkey-1") } });
+    expect(full.find((e) => e.kind === "picked")).toMatchObject({
+      chosenKey: "food:shown-7", offeredKeys: eight.map((o) => `food:${o.proteinKey}`) });
+    expect(full.some((e) => e.kind === "swapped_away")).toBe(false);
+    expect(swap({ currentComponents: [], shownOptions: many, chosenOption: many[0], foods: fMap(many), occasion: "lunch" })[0].offeredKeys)
+      .toHaveLength(8);
+    const mixed = [opt("plate:a", "chicken-1"), opt("recipe:1", "salmon-1", "Your recipe")];
+    const mEv = swap({ shownOptions: mixed, chosenOption: mixed[1] });
+    const pEv = swap({ shownOptions: [opt("plate:a", "chicken-1"), opt("plate:b", "salmon-1")] });
+    expect([mEv.length, mEv.every((e) => e.rankingVersion === "swap-sheet-v1"), mEv.find((e) => e.kind === "picked")?.chosenKey])
+      .toEqual([2, true, "food:salmon-1"]);
+    expect([pEv.length, pEv.every((e) => e.rankingVersion === "swap-sheet-v1")]).toEqual([2, true]);
   });
 });

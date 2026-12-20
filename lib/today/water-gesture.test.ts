@@ -2,138 +2,70 @@ import { describe, expect, it, vi } from "vitest";
 import { createWaterPress, cupsFromDrag, guardSelection, HOLD_MS, MAX_CUPS, PX_PER_CUP } from "./water-gesture";
 
 function rig() {
-  const ports = {
-    onTap: vi.fn(), onHoldStart: vi.fn(), onAdjust: vi.fn(), onCommit: vi.fn(), onCancel: vi.fn(),
-  };
+  const ports = { onTap: vi.fn(), onHoldStart: vi.fn(), onAdjust: vi.fn(), onCommit: vi.fn(), onCancel: vi.fn() };
   const timers: Array<{ fn: () => void; ms: number }> = [];
   const clock = {
     setTimeout: (fn: () => void, ms: number) => { timers.push({ fn, ms }); return timers.length; },
     clearTimeout: (handle: unknown) => { timers[(handle as number) - 1] = { fn: () => {}, ms: 0 }; },
   };
-  const press = createWaterPress(ports, clock);
-  const fireHold = () => { for (const t of timers.splice(0)) t.fn(); };
-  return { ports, press, fireHold, timers };
+  return { ports, press: createWaterPress(ports, clock), fireHold: () => timers.splice(0).forEach((t) => t.fn()), timers };
 }
+const n = (fn: ReturnType<typeof vi.fn>) => fn.mock.calls.length;
 
-describe("water press — tap", () => {
-  it("a press released before the hold matures adds one cup and opens nothing", () => {
-    const { ports, press, timers } = rig();
-    press.down(100, 3);
-    expect(timers[0]?.ms).toBe(HOLD_MS);
-    press.up();
-    expect(ports.onTap).toHaveBeenCalledTimes(1);
-    expect(ports.onHoldStart).not.toHaveBeenCalled();
-    expect(ports.onCommit).not.toHaveBeenCalled();
-    expect(press.phase).toBe("idle");
-  });
-
-  it("a move before the hold matures is not an adjust", () => {
-    const { ports, press } = rig();
-    press.down(100, 3);
-    press.move(160);
-    expect(ports.onAdjust).not.toHaveBeenCalled();
-  });
-});
-
-describe("water press — hold and drag", () => {
-  it("opens the slider at the current count once the hold matures", () => {
-    const { ports, press, fireHold } = rig();
-    press.down(100, 3);
-    fireHold();
-    expect(ports.onHoldStart).toHaveBeenCalledWith(3);
-    expect(press.phase).toBe("adjusting");
-  });
-
-  it("one cup per PX_PER_CUP of travel, right adds, left removes, and only reports changes", () => {
-    const { ports, press, fireHold } = rig();
-    press.down(100, 3);
-    fireHold();
-    press.move(100 + PX_PER_CUP);
-    press.move(100 + PX_PER_CUP + 3);          // same cup, no second report
-    press.move(100 - 2 * PX_PER_CUP);
-    expect(ports.onAdjust.mock.calls.map((c) => c[0])).toEqual([4, 1]);
-  });
-
-  it("commits the shown count on release, and nothing when the finger came back to the start", () => {
-    const a = rig();
-    a.press.down(100, 3); a.fireHold(); a.press.move(100 + 2 * PX_PER_CUP); a.press.up();
-    expect(a.ports.onCommit).toHaveBeenCalledWith(5);
-    expect(a.ports.onTap).not.toHaveBeenCalled();
-
-    const b = rig();
-    b.press.down(100, 3); b.fireHold(); b.press.move(100 + PX_PER_CUP); b.press.move(100); b.press.up();
-    expect(b.ports.onCommit).toHaveBeenCalledWith(null);
-  });
-
-  it("never goes below zero or above the ceiling", () => {
-    expect(cupsFromDrag(1, -10 * PX_PER_CUP)).toBe(0);
-    expect(cupsFromDrag(MAX_CUPS - 1, 10 * PX_PER_CUP)).toBe(MAX_CUPS);
-  });
-});
-
-describe("water press — cancel", () => {
-  it("a cancel during the press adds nothing and stops the hold timer", () => {
-    const { ports, press, fireHold } = rig();
-    press.down(100, 3);
-    press.cancel();
-    fireHold();
-    expect(ports.onCancel).toHaveBeenCalledTimes(1);
-    expect(ports.onTap).not.toHaveBeenCalled();
-    expect(ports.onHoldStart).not.toHaveBeenCalled();
-  });
-
-  it("a cancel while adjusting closes without a commit", () => {
-    const { ports, press, fireHold } = rig();
-    press.down(100, 3);
-    fireHold();
-    press.move(100 + PX_PER_CUP);
-    press.cancel();
-    expect(ports.onCommit).not.toHaveBeenCalled();
-    expect(ports.onCancel).toHaveBeenCalledTimes(1);
-    expect(press.phase).toBe("idle");
-  });
-});
-
-describe("water press — selection guard while the slider is open", () => {
-  function fakeDocument() {
-    const listeners = new Map<string, Array<(e: { cancelable: boolean; preventDefault: () => void }) => void>>();
-    const doc = {
-      body: { style: { userSelect: "auto" } },
-      ranges: 1,
-      getSelection() { return { removeAllRanges: () => { doc.ranges = 0; } }; },
-      addEventListener(type: string, fn: (e: { cancelable: boolean; preventDefault: () => void }) => void) {
-        listeners.set(type, [...(listeners.get(type) ?? []), fn]);
-      },
-      removeEventListener(type: string, fn: (e: { cancelable: boolean; preventDefault: () => void }) => void) {
-        listeners.set(type, (listeners.get(type) ?? []).filter((f) => f !== fn));
-      },
-      fire(type: string) {
-        const e = { cancelable: true, prevented: false, preventDefault() { e.prevented = true; } };
-        for (const fn of listeners.get(type) ?? []) fn(e);
-        return e.prevented;
-      },
-    };
-    return doc;
-  }
-
-  it("stops text selection and page scroll under the finger, then puts everything back on release", () => {
-    const doc = fakeDocument();
-    const release = guardSelection(doc as unknown as Document);
-    expect(doc.body.style.userSelect).toBe("none");
-    expect(doc.ranges).toBe(0);
-    expect(doc.fire("selectstart")).toBe(true);
-    expect(doc.fire("touchmove")).toBe(true);
-    release();
-    expect(doc.body.style.userSelect).toBe("auto");
-    expect(doc.fire("selectstart")).toBe(false);
-    expect(doc.fire("touchmove")).toBe(false);
-  });
-});
-
-describe("snap to goal (OD10)", () => {
-  it("lands on the goal when the drag ends within a cup of it", () => {
-    expect(cupsFromDrag(0, 7 * PX_PER_CUP, 8)).toBe(8);
-    expect(cupsFromDrag(0, 9 * PX_PER_CUP, 8)).toBe(8);
-    expect(cupsFromDrag(0, 5 * PX_PER_CUP, 8)).toBe(5);
-  });
+describe("water press", () => {
+  it.each<[string, () => void]>([
+    ["tap released before hold adds one cup", () => {
+      const { ports: p, press, timers } = rig(); press.down(100, 3); const ms = timers[0]?.ms; press.up();
+      expect([ms, n(p.onTap), n(p.onHoldStart), n(p.onCommit), press.phase]).toEqual([HOLD_MS, 1, 0, 0, "idle"]);
+    }],
+    ["move before hold is not an adjust", () => {
+      const { ports: p, press } = rig(); press.down(100, 3); press.move(160); expect(p.onAdjust).not.toHaveBeenCalled();
+    }],
+    ["hold opens slider at current count", () => {
+      const { ports: p, press, fireHold } = rig(); press.down(100, 3); fireHold();
+      expect([p.onHoldStart.mock.calls, press.phase]).toEqual([[[3]], "adjusting"]);
+    }],
+    ["adjusts one cup per PX_PER_CUP, changes only", () => {
+      const { ports: p, press, fireHold } = rig(); press.down(100, 3); fireHold();
+      press.move(100 + PX_PER_CUP); press.move(100 + PX_PER_CUP + 3); press.move(100 - 2 * PX_PER_CUP);
+      expect(p.onAdjust.mock.calls.map((c) => c[0])).toEqual([4, 1]);
+    }],
+    ["commits shown count or null if back at start", () => {
+      const [a, b] = [rig(), rig()];
+      a.press.down(100, 3); a.fireHold(); a.press.move(100 + 2 * PX_PER_CUP); a.press.up();
+      b.press.down(100, 3); b.fireHold(); b.press.move(100 + PX_PER_CUP); b.press.move(100); b.press.up();
+      expect([a.ports.onCommit.mock.calls, n(a.ports.onTap), b.ports.onCommit.mock.calls]).toEqual([[[5]], 0, [[null]]]);
+    }],
+    ["clamps between 0 and MAX_CUPS", () =>
+      expect([cupsFromDrag(1, -10 * PX_PER_CUP), cupsFromDrag(MAX_CUPS - 1, 10 * PX_PER_CUP)]).toEqual([0, MAX_CUPS])],
+    ["cancel during press stops hold timer", () => {
+      const { ports: p, press, fireHold } = rig(); press.down(100, 3); press.cancel(); fireHold();
+      expect([n(p.onCancel), n(p.onTap), n(p.onHoldStart)]).toEqual([1, 0, 0]);
+    }],
+    ["cancel while adjusting closes without commit", () => {
+      const { ports: p, press, fireHold } = rig(); press.down(100, 3); fireHold(); press.move(100 + PX_PER_CUP); press.cancel();
+      expect([n(p.onCommit), n(p.onCancel), press.phase]).toEqual([0, 1, "idle"]);
+    }],
+    ["guardSelection blocks selection and touchmove until released", () => {
+      type Ev = { cancelable: boolean; preventDefault: () => void };
+      const ls = new Map<string, Array<(e: Ev) => void>>();
+      const doc = {
+        body: { style: { userSelect: "auto" } }, ranges: 1,
+        getSelection: () => ({ removeAllRanges: () => { doc.ranges = 0; } }),
+        addEventListener: (t: string, fn: (e: Ev) => void) => ls.set(t, [...(ls.get(t) ?? []), fn]),
+        removeEventListener: (t: string, fn: (e: Ev) => void) => ls.set(t, (ls.get(t) ?? []).filter((f) => f !== fn)),
+        fire: (t: string) => {
+          const e = { cancelable: true, prevented: false, preventDefault() { e.prevented = true; } };
+          for (const fn of ls.get(t) ?? []) fn(e); return e.prevented;
+        },
+      };
+      const release = guardSelection(doc as unknown as Document);
+      expect([doc.body.style.userSelect, doc.ranges, doc.fire("selectstart"), doc.fire("touchmove")]).toEqual(["none", 0, true, true]);
+      release();
+      expect([doc.body.style.userSelect, doc.fire("selectstart"), doc.fire("touchmove")]).toEqual(["auto", false, false]);
+    }],
+    ["snaps to goal within a cup (OD10)", () =>
+      expect([cupsFromDrag(0, 7 * PX_PER_CUP, 8), cupsFromDrag(0, 9 * PX_PER_CUP, 8), cupsFromDrag(0, 5 * PX_PER_CUP, 8)])
+        .toEqual([8, 8, 5])],
+  ])("%s", (_n, fn) => fn());
 });

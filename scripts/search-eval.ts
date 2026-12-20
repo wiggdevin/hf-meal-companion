@@ -1,128 +1,65 @@
-/**
- * Runs docs/catalog/labelled-queries.jsonl through catalog_search on a Supabase
- * branch, prints top-1 and top-3, and rewrites lib/search/thresholds.ts with the
- * calibrated AUTO_RESOLVE pair (Phase 1 acceptance criteria 8 and 9).
- *
- * The gate is TOP1_GATE / TOP3_GATE from lib/search/eval.ts — top-1 ≥ 82 %, top-3 ≥ 95 %
- * (ruling R1, Devin, 2026-09-12; see docs/decisions/2026-09-12-session-rulings.md).
- *
- *   pnpm exec tsx scripts/search-eval.ts [--dry-run] [--limit 25] [--rerank]
- *
- * `--rerank` measures the OD08 typo fold and dish-marker penalty (lib/search/rerank.ts) exactly as
- * the route applies them under CATALOG_SEARCH_RERANK=1. Turn the flag on only after this run
- * passes the gate; always pair it with `--dry-run` so the thresholds file is not rewritten.
- *
- * Env: SUPABASE_TEST_URL, SUPABASE_TEST_ANON_KEY, SEARCH_EVAL_EMAIL, SEARCH_EVAL_PASSWORD.
- * CI never runs this: CI has no catalog database (Phase 1 spec, Open question 4).
- */
-
+/** Runs labelled queries through catalog_search and regenerates lib/search/thresholds.ts. */
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import {
-  calibrate,
-  gateDecision,
-  MIN_PRECISION,
-  relevanceMetrics,
-  resolveLabels,
-  TOP1_GATE,
-  TOP3_GATE,
-  type LabelledQuery,
-  type Runs,
-} from "@/lib/search/eval";
+import { calibrate, gateDecision, MIN_PRECISION, relevanceMetrics, resolveLabels, TOP1_GATE, TOP3_GATE, type LabelledQuery,
+  type Runs } from "@/lib/search/eval";
 import { classifyQuery, parseQuery } from "@/lib/search/query";
 import { rerankedSearch } from "@/lib/search/rerank";
 import type { FoodSearchHit } from "@/lib/server/catalog";
 
 const LABELS_PATH = "docs/catalog/labelled-queries.jsonl";
 const THRESHOLDS_PATH = "lib/search/thresholds.ts";
-const MIN_LABELS = 60;
-
-function env(name: string): string {
-  const v = process.env[name];
-  if (!v) throw new Error(`${name} is not set`);
-  return v;
-}
-
-function readLabels(): LabelledQuery[] {
-  return readFileSync(LABELS_PATH, "utf8")
-    .trim()
-    .split("\n")
-    .filter((l) => l.trim().length > 0)
-    .map((l) => JSON.parse(l) as LabelledQuery);
-}
+const env = (n: string) => process.env[n] || (() => { throw new Error(`${n} is not set`); })();
 
 async function signIn(): Promise<SupabaseClient> {
   const client = createClient(env("SUPABASE_TEST_URL"), env("SUPABASE_TEST_ANON_KEY"));
-  const { error } = await client.auth.signInWithPassword({
-    email: env("SEARCH_EVAL_EMAIL"),
-    password: env("SEARCH_EVAL_PASSWORD"),
-  });
+  const { error } = await client.auth.signInWithPassword(
+    { email: env("SEARCH_EVAL_EMAIL"), password: env("SEARCH_EVAL_PASSWORD") },
+  );
   if (error) throw new Error(`sign-in failed: ${error.message}`);
   return client;
 }
 
-async function externalIdMap(
-  client: SupabaseClient,
-  labels: LabelledQuery[]
-): Promise<Map<string, number>> {
-  const ids = [...new Set(labels.map((l) => l.sourceId).filter((s) => s.length > 0))];
-  if (ids.length === 0) return new Map();
-  const { data, error } = await client
-    .from("catalog_foods")
-    .select("id, source, source_id")
-    .in("source_id", ids);
+async function externalIdMap(client: SupabaseClient, labels: LabelledQuery[]): Promise<Map<string, number>> {
+  const ids = [...new Set(labels.map((l) => l.sourceId).filter(Boolean))];
+  if (!ids.length) return new Map();
+  const { data, error } = await client.from("catalog_foods").select("id, source, source_id").in("source_id", ids);
   if (error) throw new Error(`catalog_foods lookup failed: ${error.message}`);
-  const rows = (data ?? []) as { id: number; source: string; source_id: string }[];
-  return new Map(rows.map((r) => [`${r.source}:${r.source_id}`, r.id]));
+  return new Map(((data ?? []) as { id: number; source: string; source_id: string }[])
+    .map((r) => [`${r.source}:${r.source_id}`, r.id]));
 }
 
-async function run(
-  client: SupabaseClient, labels: LabelledQuery[], limit: number, rerank: boolean
-): Promise<Runs> {
+async function run(client: SupabaseClient, labels: LabelledQuery[], limit: number, rerank: boolean): Promise<Runs> {
   const runs: Runs = [];
   for (const l of labels) {
     const p = parseQuery(l.q);
     const { rows } = await rerankedSearch(p.raw, async (q) => {
-      const { data, error } = await client.rpc("catalog_search", {
-        p_q: q, p_brand: p.brand, p_prep: p.prep, p_limit: limit,
-      });
+      const { data, error } = await client.rpc("catalog_search", { p_q: q, p_brand: p.brand, p_prep: p.prep, p_limit: limit });
       if (error) throw new Error(`catalog_search failed on "${l.q}": ${error.message}`);
       return (data ?? []) as (Record<string, unknown> & { description: string; score: number })[];
     }, rerank);
-    runs.push(
-      rows.map(
-        (r) =>
-          ({
-            catalogFoodId: r.catalog_food_id, revisionId: r.revision_id, description: r.description,
-            brand: r.brand, source: r.source, qualityClass: r.quality_class,
-            qualityFlags: r.quality_flags ?? [], prepState: r.prep_state, score: Number(r.score),
-            prefStatus: r.pref_status,
-          }) as unknown as FoodSearchHit
-      )
-    );
+    runs.push(rows.map((r) => ({
+      catalogFoodId: r.catalog_food_id, revisionId: r.revision_id, description: r.description, brand: r.brand,
+      source: r.source, qualityClass: r.quality_class, qualityFlags: r.quality_flags ?? [], prepState: r.prep_state,
+      score: Number(r.score), prefStatus: r.pref_status,
+    }) as unknown as FoodSearchHit));
   }
   return runs;
 }
 
-/** Pure output renderer; importing it never signs in or reads a database. */
 export function renderThresholds(labels: LabelledQuery[], runs: Runs): string {
   const t = calibrate(labels, runs);
-  const status = (cls: "branded" | "generic"): string => {
-    const accepted = labels.flatMap((label, index) => {
-      const hits = runs[index] ?? [];
-      if (!label.sourceId || classifyQuery(parseQuery(label.q)) !== cls || hits.length < 2
-        || hits[0].score < t[cls].minScore
-        || hits[0].score - hits[1].score < t[cls].minMargin) return [];
-      return [{ label, hit: hits[0] }];
+  const status = (cls: "branded" | "generic") => {
+    const acc = labels.flatMap((label, i) => {
+      const h = runs[i] ?? [];
+      return label.sourceId && classifyQuery(parseQuery(label.q)) === cls && h.length >= 2
+        && h[0].score >= t[cls].minScore && h[0].score - h[1].score >= t[cls].minMargin ? [{ label, hit: h[0] }] : [];
     });
-    const correct = accepted.filter(({ label, hit }) => hit.source === label.source
-      && String(hit.catalogFoodId) === label.sourceId).length;
-    // The fallback pair is itself on the grid. Its numeric value alone cannot identify a
-    // failed calibration: a successful run may legitimately select that same pair.
-    return accepted.length > 0 && correct / accepted.length >= MIN_PRECISION
-      ? `CALIBRATED: ${correct}/${accepted.length} correct at selected pair (MIN_PRECISION = ${MIN_PRECISION})`
+    const ok = acc.filter(({ label, hit }) => hit.source === label.source && String(hit.catalogFoodId) === label.sourceId).length;
+    return acc.length && ok / acc.length >= MIN_PRECISION
+      ? `CALIBRATED: ${ok}/${acc.length} correct at selected pair (MIN_PRECISION = ${MIN_PRECISION})`
       : "FALLBACK: no grid point met MIN_PRECISION";
   };
   return `/**
@@ -153,48 +90,35 @@ export function shouldAutoResolve(hits: { score: number }[], cls: "branded" | "g
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
-  const dryRun = argv.includes("--dry-run");
+  const dryRun = argv.includes("--dry-run"), rerank = argv.includes("--rerank");
   const limitAt = argv.indexOf("--limit");
   const limit = limitAt >= 0 ? Number(argv[limitAt + 1]) : 25;
-  const rerank = argv.includes("--rerank");
-  // The thresholds file serves production, which runs with the flag off until the gate passes.
   if (rerank && !dryRun) throw new Error("--rerank needs --dry-run: it must not rewrite lib/search/thresholds.ts");
-
-  const raw = readLabels();
+  const raw = readFileSync(LABELS_PATH, "utf8").trim().split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l) as LabelledQuery);
   const client = await signIn();
   const labels = resolveLabels(raw, await externalIdMap(client, raw));
-  const unresolved = labels.filter((l) => l.sourceId.length === 0);
+  const unresolved = labels.filter((l) => !l.sourceId);
   const runs = await run(client, labels, limit, rerank);
   if (rerank) console.log("rerank           : on (OD08 typo fold + dish-marker penalty)");
-  const m = relevanceMetrics(labels, runs);
-
-  console.log(`labelled queries : ${raw.length} (resolved ${m.n}, unresolved ${unresolved.length})`);
-  console.log(`top-1            : ${(m.top1 * 100).toFixed(1)} %  (gate ${TOP1_GATE * 100} %)`);
-  console.log(`top-3            : ${(m.top3 * 100).toFixed(1)} %  (gate ${TOP3_GATE * 100} %)`);
-  for (const miss of m.misses) console.log(`  miss: ${miss.q}`);
-  for (const u of unresolved) console.log(`  unresolved: ${u.q} (${u.source}:${raw.find((r) => r.q === u.q)?.sourceId})`);
-
-  const thresholds = calibrate(labels, runs);
-  console.log(`branded          : minScore ${thresholds.branded.minScore}, minMargin ${thresholds.branded.minMargin}`);
-  console.log(`generic          : minScore ${thresholds.generic.minScore}, minMargin ${thresholds.generic.minMargin}`);
-
-  if (!dryRun) {
-    writeFileSync(THRESHOLDS_PATH, renderThresholds(labels, runs), "utf8");
-    console.log(`wrote ${THRESHOLDS_PATH}`);
-  }
-
-  const failures: string[] = [];
-  if (m.n < MIN_LABELS) failures.push(`only ${m.n} resolved labels, ${MIN_LABELS} required`);
-  failures.push(...gateDecision({ top1: m.top1, top3: m.top3 }).reasons);
-  if (failures.length > 0) {
-    for (const f of failures) console.error(`FAIL: ${f}`);
-    process.exitCode = 1;
-  }
+  const m = relevanceMetrics(labels, runs), t = calibrate(labels, runs);
+  console.log([
+    `labelled queries : ${raw.length} (resolved ${m.n}, unresolved ${unresolved.length})`,
+    `top-1            : ${(m.top1 * 100).toFixed(1)} %  (gate ${TOP1_GATE * 100} %)`,
+    `top-3            : ${(m.top3 * 100).toFixed(1)} %  (gate ${TOP3_GATE * 100} %)`,
+    ...m.misses.map((miss) => `  miss: ${miss.q}`),
+    ...unresolved.map((u) => `  unresolved: ${u.q} (${u.source}:${raw.find((r) => r.q === u.q)?.sourceId})`),
+    `branded          : minScore ${t.branded.minScore}, minMargin ${t.branded.minMargin}`,
+    `generic          : minScore ${t.generic.minScore}, minMargin ${t.generic.minMargin}`,
+  ].join("\n"));
+  if (!dryRun) { writeFileSync(THRESHOLDS_PATH, renderThresholds(labels, runs), "utf8"); console.log(`wrote ${THRESHOLDS_PATH}`); }
+  const failures = [
+    ...(m.n < 60 ? [`only ${m.n} resolved labels, 60 required`] : []),
+    ...gateDecision({ top1: m.top1, top3: m.top3 }).reasons,
+  ];
+  for (const f of failures) console.error(`FAIL: ${f}`);
+  if (failures.length) process.exitCode = 1;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch((e) => {
-    console.error(e instanceof Error ? e.message : e);
-    process.exit(1);
-  });
+  main().catch((e) => { console.error(e instanceof Error ? e.message : e); process.exit(1); });
 }

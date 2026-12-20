@@ -1,31 +1,8 @@
-/**
- * What the nightly JSON backup (`app/api/jobs/backup/route.ts`) dumps, and what it leaves out.
- *
- * Every table the migrations create is in exactly one of the two lists below.
- * `tests/export/backup-tables.test.ts` reads `supabase/migrations/` and fails when a table is in
- * neither (a new table must be classified before it can merge), in both, or no longer exists, and
- * when a backed-up table's `key` is not its primary key, column for column. The key is what the
- * dump pages by (`key > last`), so it must be unique and complete.
- *
- * Order is restore order: a table comes after every backed-up table it has a foreign key to, so
- * replaying the JSON table by table into an empty schema never meets a missing parent. The test
- * reads every `references` clause in the migrations and checks it. A reference to a table that is
- * not backed up (the shared catalog, `auth.users`) needs that table restored first by its own means.
- */
-
-export type BackupTable = {
-  readonly name: string;
-  /** The primary key, in its declared column order. */
-  readonly key: readonly string[];
-};
-
+/** Nightly backup table list in FK restore order; verified against migrations by tests/export/backup-tables.test.ts. */
+export type BackupTable = { readonly name: string; readonly key: readonly string[] };
 const table = (name: string, ...key: string[]): BackupTable => ({ name, key: key.length ? key : ["id"] });
 
-/** Every table that holds an account's own rows. */
 export const BACKUP_TABLES: readonly BackupTable[] = [
-  // Owner tables (user_id column), from the first RLS migration.
-  // food_refs is shared, but holds user rows (kind = 'user'); it references user_foods, and the
-  // preference, favourite, log and recipe item tables reference it.
   table("user_foods"), table("food_refs"),
   table("user_food_prefs", "user_id", "food_ref_id"), table("log_entries"),
   table("water_log", "user_id", "local_date"), table("plan_days", "user_id", "local_date"),
@@ -35,67 +12,45 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   table("target_proposals"), table("constraint_profiles", "user_id"), table("coach_threads"),
   table("ai_calls"), table("api_tokens"), table("agent_connectors"), table("health_sources"), table("ingest_events"),
   table("health_samples"), table("change_seq", "user_id"), table("change_log", "user_id", "seq"),
-  // W048: one row per applied sync op id, so a replay after a restore stays a duplicate. The
-  // change_log insert trigger writes them too: a table-by-table replay must insert these with
-  // ON CONFLICT DO NOTHING (or disable change_log_op_receipt while it loads change_log).
-  table("sync_op_receipts", "op_id"),
-  table("duplicate_groups"), table("media_objects", "path"),
-  // Child tables reached through their parent.
+  table("sync_op_receipts", "op_id"), table("duplicate_groups"), table("media_objects", "path"),
   table("log_items"), table("duplicate_group_members", "group_id", "entry_id"),
   table("recipe_revisions"), table("recipe_items", "recipe_revision_id", "seq"),
   table("favorites_meal_items", "meal_id", "seq"), table("coach_messages"),
-  // Food rules and evidence: dietary profiles, allergen checks, membership and notes.
   table("user_dietary_profiles", "user_id", "profile_id"),
   table("user_allergen_checks", "user_id", "food_key", "allergen"),
   table("food_allergen_evidence", "food_key", "allergen"),
   table("food_membership_revisions", "user_id", "name_norm"),
-  // W029: each applied membership op's answer, so a replay after a restore is not applied twice.
   table("food_membership_ops", "op_id"),
   table("food_note_authority", "user_id", "name_norm"),
   table("food_world_condition_confirmations", "user_id", "condition_key"),
   table("account_rules_clock", "user_id"),
-  // Shopping. Saved stores come first: a line's store_place_id references them (Phase 20 2a).
   table("user_stores", "user_id", "place_id"), table("user_store_tombstones", "user_id", "place_id"),
   table("shopping_saved_areas", "user_id", "id"),
   table("shopping_periods"), table("shopping_lines"), table("shopping_pantry"),
   table("shopping_purchase_windows"), table("shopping_purchase_window_edits", "user_id", "request_id"),
   table("shopping_handoff_sessions", "user_id", "id"),
-  // Phase 20 1a: section overrides and the price book.
   table("user_aisle_overrides", "user_id", "name_key"), table("user_price_quotes"),
-  // Recipe plans, accepted selections and eaten recipes.
   table("favorites_catalog_recipes", "user_id", "recipe_id"), table("recipe_plan_previews"),
   table("recipe_plan_selections"), table("recipe_plan_state", "user_id"),
   table("recipe_consumed_requests", "user_id", "request_id"),
   table("recipe_consumed_slot_state", "user_id", "local_date", "slot_id"),
   table("recipe_consumed_undo_requests", "user_id", "request_id"),
-  // Coach Undo records and receipts, taste chips.
   table("coach_action_undos"), table("coach_action_receipts"),
   table("taste_chip_receipts"), table("taste_chip_holds", "user_id", "kind", "key"),
   table("taste_dislike_removals"),
-  // Care (pet) points, items and messages.
   table("care_points_ledger"), table("care_purchase_receipts", "user_id", "action_id"),
   table("care_inventory", "user_id", "item_id"), table("care_equipped", "user_id"),
   table("care_accolades", "user_id", "key", "version"), table("care_messages"),
-  // Account events and history.
   table("food_signal_events"), table("onboarding_events"), table("coach_intent_events"),
-  table("client_timings"),
-  // Tester feedback (A1).
-  table("feedback"),
-  // Lane 4: workouts (after health_sources, which they reference), workout tracks (after
-  // health_workouts), hand-logged sleep and the Liquid Dynamic Nutrition opt-in.
+  table("client_timings"), table("feedback"),
   table("health_workouts"), table("workout_tracks", "user_id", "workout_id"), table("manual_sleep_logs"),
-  // JADOS 05a: live and finished training sessions (sets, pauses and history are in the row).
-  table("training_sessions", "user_id", "id"),
-  table("training_routines", "user_id", "id"),
+  table("training_sessions", "user_id", "id"), table("training_routines", "user_id", "id"),
   table("training_import_links", "user_id", "session_id", "workout_id"),
   table("training_import_link_requests", "user_id", "request_id"),
   table("dynamic_nutrition_preferences", "user_id"),
-  // JADOS private social account state and per-metric consent toggles.
-  table("social_accounts", "user_id"),
-  table("social_metric_consents", "user_id", "metric"),
+  table("social_accounts", "user_id"), table("social_metric_consents", "user_id", "metric"),
 ];
 
-/** Tables the dump leaves out on purpose, each with the reason. */
 export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   catalog_barcode_lookups: "shared catalog: rebuilt by the importer",
   catalog_barcodes: "shared catalog: rebuilt by the importer",

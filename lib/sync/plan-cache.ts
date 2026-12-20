@@ -5,14 +5,12 @@ import { serializePlanDay } from "./plan-day-queue";
 import { withPlanAuthority } from "./plan-authority";
 import { planDayFields, planDayProjectionSchema } from "./plan-days-schema";
 
-/** Recover consumed feed rows after the legacy store is lost. Cached rows without an owner are
- * deliberately excluded. An existing normalized day or pending local edit owns its plan fields. */
+/** Recover cached `plan_days` rows when legacy store is lost and no local edit is pending. */
 export async function restoreCachedPlanDays(
   h: AccountHandle, isCurrent: () => boolean = () => isCurrentHandle(h),
 ): Promise<number> {
   const db = await openAccountDb(h);
   const keys = await db.getAllKeys("plan_days");
-  // Phase 9 §0.2: a read that finishes after a switch is dropped (audit plan r2 finding 7).
   if (!isCurrentHandle(h)) return 0;
   let restored = 0;
   for (const key of keys) {
@@ -20,7 +18,6 @@ export async function restoreCachedPlanDays(
     if (typeof key !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(key)) continue;
     await serializePlanDay(key, async () => {
       if (!isCurrent()) return;
-      // Read again under the same lock as local writers, never project an earlier enumeration.
       const tx = db.transaction(["plan_days", OUTBOX_STORE], "readwrite");
       const [row, pending] = await Promise.all([
         tx.objectStore("plan_days").get(key),
@@ -33,8 +30,7 @@ export async function restoreCachedPlanDays(
         const store = loadStore();
         const current = store.days[key];
         if (!(current as { _normalizedPlan?: boolean } | undefined)?._normalizedPlan) {
-          const day = withPlanAuthority({ ...current, date: key, ...planDayFields(parsed.data) });
-          saveStoreFor(h, { ...store, days: { ...store.days, [key]: day } }, { silent: true });
+          saveStoreFor(h, { ...store, days: { ...store.days, [key]: withPlanAuthority({ ...current, date: key, ...planDayFields(parsed.data) }) } }, { silent: true });
           restored += 1;
         }
       }

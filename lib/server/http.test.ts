@@ -1,112 +1,70 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { HttpError } from "./auth";
 import { jsonError, readJson, safeNextPath } from "./http";
+import { req, withMutedError } from "@/tests/helpers/coloc/lib/server/_harness";
 
 const schema = z.object({ name: z.string() });
-
-function jsonReq(body: string, headers: Record<string, string> = {}): Request {
-  return new Request("https://app.test/api/x", { method: "POST", body, headers });
-}
+const jsonReq = (body: string, headers: Record<string, string> = {}) => req("/api/x", { method: "POST", body, headers });
 
 describe("jsonError", () => {
-  it("maps an HttpError to its status, code and message", async () => {
-    const res = jsonError(new HttpError(403, "forbidden", "Token lacks the scope."));
-    expect(res.status).toBe(403);
-    expect(res.headers.get("content-type")).toBe("application/json");
-    expect(await res.json()).toEqual({ error: "forbidden", message: "Token lacks the scope." });
+  it.each([
+    ["maps HttpError to status/code/message", new HttpError(403, "forbidden", "Token lacks the scope."), 403,
+      { error: "forbidden", message: "Token lacks the scope." }],
+    ["maps anything else to generic 500", new Error("connection string postgres://user:secret@host"), 500,
+      { error: "internal", message: "Something went wrong." }],
+  ])("%s", async (_l, e, status, body) => {
+    const res = jsonError(e);
+    expect(res.status).toBe(status);
+    if (status === 403) expect(res.headers.get("content-type")).toBe("application/json");
+    expect(await res.json()).toEqual(body);
   });
-
   describe("server-side log", () => {
-    afterEach(() => vi.restoreAllMocks());
-
-    it("logs a 500 HttpError once, with its cause's name and message", async () => {
-      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-      const cause = Object.assign(new Error('relation "user_dietary_profiles" does not exist'),
-        { name: "PostgrestError", code: "42P01" });
-      const res = jsonError(new HttpError(500, "profile_read_failed", "Could not read profiles.", { cause }));
-      expect(res.status).toBe(500);
-      expect(await res.json()).toEqual({ error: "profile_read_failed", message: "Could not read profiles." });
+    it.each<[string, HttpError, string[], string[]]>([
+      ["500 HttpError with cause name/code/message",
+        new HttpError(500, "profile_read_failed", "Could not read profiles.", { cause: Object.assign(
+          new Error('relation "user_dietary_profiles" does not exist'), { name: "PostgrestError", code: "42P01" }) }),
+        ["profile_read_failed", "PostgrestError", "42P01", 'relation \\"user_dietary_profiles\\" does not exist'], []],
+      ["503 HttpError with no cause", new HttpError(503, "nous_unconfirmed", "Refused."), ["nous_unconfirmed"], []],
+      ["plain-object cause message only", new HttpError(500, "write_failed", "Could not save.",
+        { cause: { message: "insert failed", details: "Key (email)=(someone@example.com)" } }),
+      ["insert failed"], ["someone@example.com"]],
+      ["does not log 4xx HttpError", new HttpError(404, "not_found", "No such row.", { cause: new Error("x") }), [], []],
+    ])("%s", async (_l, e, inc, exc) => withMutedError(async (spy) => {
+      const res = jsonError(e);
+      if (e.code === "profile_read_failed") {
+        expect([res.status, await res.json()])
+          .toEqual([500, { error: "profile_read_failed", message: "Could not read profiles." }]);
+      }
+      if (e.status < 500) { expect(spy).not.toHaveBeenCalled(); return; }
       expect(spy).toHaveBeenCalledTimes(1);
       const line = spy.mock.calls[0].join(" ");
-      expect(line).toContain("profile_read_failed");
-      expect(line).toContain("PostgrestError");
-      expect(line).toContain("42P01");
-      expect(line).toContain('relation \\"user_dietary_profiles\\" does not exist');
-    });
-
-    it("logs a 503 HttpError that has no cause", () => {
-      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-      jsonError(new HttpError(503, "nous_unconfirmed", "Refused."));
-      expect(spy).toHaveBeenCalledTimes(1);
-      expect(spy.mock.calls[0].join(" ")).toContain("nous_unconfirmed");
-    });
-
-    it("logs a plain-object cause by its message only, never its other fields", () => {
-      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-      const cause = { message: "insert failed", details: "Key (email)=(someone@example.com)" };
-      jsonError(new HttpError(500, "write_failed", "Could not save.", { cause }));
-      const line = spy.mock.calls[0].join(" ");
-      expect(line).toContain("insert failed");
-      expect(line).not.toContain("someone@example.com");
-    });
-
-    it("does not log a 4xx HttpError", () => {
-      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-      jsonError(new HttpError(404, "not_found", "No such row.", { cause: new Error("x") }));
-      expect(spy).not.toHaveBeenCalled();
-    });
-  });
-
-  it("maps anything else to a generic 500", async () => {
-    const res = jsonError(new Error("connection string postgres://user:secret@host"));
-    expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ error: "internal", message: "Something went wrong." });
+      for (const s of inc) expect(line).toContain(s);
+      for (const s of exc) expect(line).not.toContain(s);
+    }));
   });
 });
-
 describe("readJson", () => {
   it("returns the parsed body", async () => {
     await expect(readJson(jsonReq('{"name":"oats"}'), schema, 1024)).resolves.toEqual({ name: "oats" });
   });
-
-  it("rejects a declared content-length over the limit before reading", async () => {
-    const req = jsonReq('{"name":"oats"}', { "content-length": "99999" });
-    await expect(readJson(req, schema, 1024)).rejects.toMatchObject({ status: 413, code: "too_large" });
-  });
-
-  it("rejects an actual body over the limit", async () => {
-    await expect(readJson(jsonReq(`{"name":"${"x".repeat(80)}"}`), schema, 32)).rejects.toMatchObject({
-      status: 413,
-    });
-  });
-
-  it("rejects a body that is not JSON", async () => {
-    await expect(readJson(jsonReq("not json"), schema, 1024)).rejects.toMatchObject({
-      status: 400,
-      code: "bad_request",
-    });
-  });
-
+  it.each([
+    ["declared content-length over limit", jsonReq('{"name":"oats"}', { "content-length": "99999" }), 1024,
+      { status: 413, code: "too_large" }],
+    ["actual body over limit", jsonReq(`{"name":"${"x".repeat(80)}"}`), 32, { status: 413 }],
+    ["non-JSON body", jsonReq("not json"), 1024, { status: 400, code: "bad_request" }],
+  ])("rejects %s", async (_l, r, limit, exp) => { await expect(readJson(r, schema, limit)).rejects.toMatchObject(exp); });
   it("rejects a body that does not match the schema, without echoing it", async () => {
-    const promise = readJson(jsonReq('{"name":42,"secret":"hunter2"}'), schema, 1024);
-    await expect(promise).rejects.toMatchObject({ status: 400, code: "bad_request" });
-    await promise.catch((e: HttpError) => expect(e.message).not.toContain("hunter2"));
+    const p = readJson(jsonReq('{"name":42,"secret":"hunter2"}'), schema, 1024);
+    await expect(p).rejects.toMatchObject({ status: 400, code: "bad_request" });
+    await p.catch((e: HttpError) => expect(e.message).not.toContain("hunter2"));
   });
 });
-
 describe("safeNextPath", () => {
-  it("keeps a root-relative path", () => {
-    expect(safeNextPath("/foods?tab=eats")).toBe("/foods?tab=eats");
-  });
-
-  it("falls back to / for anything that could leave the origin", () => {
-    expect(safeNextPath(null)).toBe("/");
-    expect(safeNextPath("")).toBe("/");
-    expect(safeNextPath("//evil.test/x")).toBe("/");
-    expect(safeNextPath("/\\evil.test")).toBe("/");
-    expect(safeNextPath("https://evil.test")).toBe("/");
-    expect(safeNextPath("week")).toBe("/");
-    expect(safeNextPath("/we\nek")).toBe("/");
+  it("keeps a root-relative path", () => expect(safeNextPath("/foods?tab=eats")).toBe("/foods?tab=eats"));
+  it("falls back to / for anything leaving origin", () => {
+    for (const b of [null, "", "//evil.test/x", "/\\evil.test", "https://evil.test", "week", "/we\nek"]) {
+      expect(safeNextPath(b)).toBe("/");
+    }
   });
 });

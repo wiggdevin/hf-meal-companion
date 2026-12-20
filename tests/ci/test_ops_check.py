@@ -1,227 +1,107 @@
 """scripts/ops-check.py (OD02): alert rules and the one-issue-per-outage sync, with no network."""
-import datetime as dt
-import importlib.util
+import datetime as dt, importlib.util, unittest
 from pathlib import Path
-import unittest
-
-spec = importlib.util.spec_from_file_location(
-    "ops_check", Path(__file__).resolve().parents[2] / "scripts/ops-check.py")
-ops = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(ops)
-
-NOW = dt.datetime(2026, 10, 17, 12, 0, tzinfo=dt.timezone.utc)
-
-
-def iso(delta_hours):
-    return (NOW - dt.timedelta(hours=delta_hours)).isoformat()
-
-
+from unittest.mock import patch
+spec = importlib.util.spec_from_file_location("ops_check", Path(__file__).resolve().parents[2] / "scripts/ops-check.py")
+ops = importlib.util.module_from_spec(spec); spec.loader.exec_module(ops)
+NOW, iso = dt.datetime(2026, 10, 17, 12, 0, tzinfo=dt.timezone.utc), lambda h: (NOW - dt.timedelta(hours=h)).isoformat()
 class RulesTest(unittest.TestCase):
-    def test_health_is_down_only_when_every_attempt_fails(self):
+    def test_health_and_backup_rules(self):
         self.assertEqual(ops.health_findings([(503, {"ok": False}), (200, {"ok": True})]), {"health": None})
         body = ops.health_findings([(503, {"ok": False, "db": "down"}), (None, None), (200, {"ok": False})])["health"]
-        self.assertIn("attempt 1: HTTP 503, db down", body)
-        self.assertIn("attempt 2: no response, db unknown", body)
-        self.assertIn("attempt 3: HTTP 200, db unknown", body)
-
-    def test_health_body_never_echoes_response_text(self):
-        body = ops.health_findings([(500, {"ok": False, "db": "secret@example.com"})])["health"]
-        self.assertNotIn("secret", body)
-
-    def test_backup_and_job_rules(self):
-        clear = ops.state_findings({"now": NOW.isoformat(), "backup_ok_at": iso(10), "hosted_at": iso(30),
-                                    "unfinished": []})
-        self.assertEqual(clear, {"backup-json": None, "backup-hosted": None, "job-pass": None,
-                                 "ai-spend": None, "grounding": None})
+        for s in ("attempt 1: HTTP 503, db down", "attempt 2: no response, db unknown", "attempt 3: HTTP 200, db unknown"):
+            self.assertIn(s, body)
+        self.assertNotIn("secret", ops.health_findings([(500, {"ok": False, "db": "secret@example.com"})])["health"])
+        clear = ops.state_findings({"now": NOW.isoformat(), "backup_ok_at": iso(10), "hosted_at": iso(30), "unfinished": []})
+        self.assertEqual(clear, {k: None for k in ("backup-json", "backup-hosted", "job-pass", "ai-spend", "grounding")})
         found = ops.state_findings({"now": NOW.isoformat(), "backup_ok_at": iso(40), "hosted_at": iso(50),
                                     "unfinished": [{"job": "estimate", "period": "2026-10-16", "started": iso(27)}]})
-        self.assertIn("40 h ago", found["backup-json"])
-        self.assertIn("50 h old", found["backup-hosted"])
-        self.assertIn("`estimate` period `2026-10-16`, started 27 h ago", found["job-pass"])
-
-    def test_no_json_backup_alerts_and_no_hosted_backup_stays_quiet(self):
-        found = ops.state_findings({"now": NOW.isoformat(), "backup_ok_at": None, "hosted_at": None,
-                                    "unfinished": None})
-        self.assertIn("No `backup_runs` row", found["backup-json"])
-        self.assertIsNone(found["backup-hosted"])
-        self.assertIsNone(found["job-pass"])
-
-    def test_spend_alerts_over_sixty_percent_of_each_cap(self):
+        for k, t in (("backup-json", "40 h ago"), ("backup-hosted", "50 h old"),
+                     ("job-pass", "`estimate` period `2026-10-16`, started 27 h ago")): self.assertIn(t, found[k])
+        none = ops.state_findings({"now": NOW.isoformat(), "backup_ok_at": None, "hosted_at": None, "unfinished": None})
+        self.assertIn("No `backup_runs` row", none["backup-json"])
+        self.assertEqual((none["backup-hosted"], none["job-pass"]), (None, None))
+    def test_spend_caps_grounding_and_state_integration(self):
         caps = {"global": 50.0, "background": 10.0, "account": 2.0}
-        quiet = ops.spend_findings({"spend_global": 30, "spend_background": 6, "spend_accounts": [1.2, 0.1],
-                                    "lookup_month_cost": 0}, caps)
-        self.assertEqual(quiet, {"ai-spend": None, "grounding": None})
-        for state, text in (({"spend_global": 30.01}, "All accounts: $30.01 of the $50.00 cap (60 %)"),
-                            ({"spend_background": 6.5}, "Background work: $6.50 of the $10.00 cap (65 %)"),
-                            ({"spend_accounts": [1.9, 1.3, 0.5]},
-                             "2 accounts over 60 % of the $2.00 account cap (highest $1.90)")):
-            self.assertIn(text, ops.spend_findings(state, caps)["ai-spend"])
-
-    def test_a_full_account_list_reads_as_a_lower_bound(self):
-        body = ops.spend_findings({"spend_accounts": [1.5] * ops.ACCOUNT_ROWS}, ops.spend_caps({}))["ai-spend"]
-        self.assertIn(f"{ops.ACCOUNT_ROWS}+ accounts", body)
-
-    def test_a_zero_cap_is_the_kill_switch_not_an_alert(self):
-        found = ops.spend_findings({"spend_global": 1, "spend_accounts": [1]},
-                                   {"global": 0.0, "background": 0.0, "account": 0.0})
-        self.assertIsNone(found["ai-spend"])
-
-    def test_spend_caps_follow_the_app_variable_names(self):
-        self.assertEqual(ops.spend_caps({}), {"global": 50.0, "background": 10.0, "account": 2.0})
-        caps = ops.spend_caps({"AI_GLOBAL_DAILY_SPEND_CAP_USD": "20", "AI_DAILY_SPEND_CAP_USD": "junk",
-                               "AI_BACKGROUND_DAILY_SPEND_CAP_USD": ""})
-        # 30 % of $20 is $6: the tighter limit wins over the configured $10, as in the app.
-        self.assertEqual(caps, {"global": 20.0, "background": 6.0, "account": 2.0})
-
-    def test_background_cap_is_clamped_by_one_minus_the_interactive_share(self):
-        self.assertEqual(ops.spend_caps({"AI_BACKGROUND_DAILY_SPEND_CAP_USD": "30"})["background"], 15.0)
-        self.assertEqual(ops.spend_caps({"AI_INTERACTIVE_SHARE": "0.9"})["background"], 5.0)
-        self.assertEqual(ops.spend_caps({"AI_INTERACTIVE_SHARE": "1"})["background"], 0.0)
+        self.assertEqual(ops.spend_findings({"spend_global": 30, "spend_background": 6, "spend_accounts": [1.2, 0.1],
+                                             "lookup_month_cost": 0}, caps), {"ai-spend": None, "grounding": None})
+        for st, txt in (({"spend_global": 30.01}, "All accounts: $30.01 of the $50.00 cap (60 %)"),
+                        ({"spend_background": 6.5}, "Background work: $6.50 of the $10.00 cap (65 %)"),
+                        ({"spend_accounts": [1.9, 1.3, 0.5]}, "2 accounts over 60 % of the $2.00 account cap (highest $1.90)")):
+            self.assertIn(txt, ops.spend_findings(st, caps)["ai-spend"])
+        self.assertIn(f"{ops.ACCOUNT_ROWS}+ accounts",
+                      ops.spend_findings({"spend_accounts": [1.5] * ops.ACCOUNT_ROWS}, caps)["ai-spend"])
+        self.assertIsNone(ops.spend_findings({"spend_global": 1, "spend_accounts": [1]},
+                                             {"global": 0.0, "background": 0.0, "account": 0.0})["ai-spend"])
+        self.assertNotRegex(ops.spend_findings({"spend_accounts": [1.5]}, caps)["ai-spend"], r"[0-9a-f]{8}-[0-9a-f]{4}")
+        self.assertEqual(ops.spend_caps({}), caps)
+        self.assertEqual(ops.spend_caps({"AI_GLOBAL_DAILY_SPEND_CAP_USD": "20", "AI_DAILY_SPEND_CAP_USD": "junk",
+                                         "AI_BACKGROUND_DAILY_SPEND_CAP_USD": ""}), {"global": 20.0, "background": 6.0, "account": 2.0})
+        for k, v, want in (("AI_BACKGROUND_DAILY_SPEND_CAP_USD", "30", 15.0),
+                           ("AI_INTERACTIVE_SHARE", "0.9", 5.0), ("AI_INTERACTIVE_SHARE", "1", 0.0)):
+            self.assertEqual(ops.spend_caps({k: v})["background"], want)
         for bad in ("0", "-1", "0x1", "abc", "2", "NaN", "0.0000001"):
             self.assertEqual(ops.spend_caps({"AI_INTERACTIVE_SHARE": bad})["background"], 10.0, bad)
         for bad in ("0x20", "1e1", "-5", "Infinity"):
             self.assertEqual(ops.spend_caps({"AI_GLOBAL_DAILY_SPEND_CAP_USD": bad})["global"], 50.0, bad)
-
-    def test_grounding_alerts_past_five_thousand_queries_a_month(self):
-        self.assertIsNone(ops.spend_findings({"lookup_month_cost": 70}, ops.spend_caps({}))["grounding"])
-        body = ops.spend_findings({"lookup_month_cost": 70.1}, ops.spend_caps({}))["grounding"]
-        self.assertIn("up to 5,007 search queries", body)
-
-    def test_state_findings_carry_the_spend_rules(self):
-        found = ops.state_findings({"now": NOW.isoformat(), "backup_ok_at": iso(1), "unfinished": [],
-                                    "spend_global": 45, "lookup_month_cost": 1})
-        self.assertIn("All accounts", found["ai-spend"])
-        self.assertIsNone(found["grounding"])
-
-    def test_spend_body_names_no_account(self):
-        body = ops.spend_findings({"spend_accounts": [1.5]}, ops.spend_caps({}))["ai-spend"]
-        self.assertNotRegex(body, r"[0-9a-f]{8}-[0-9a-f]{4}")
-
-    def test_every_rule_has_a_failing_test_sample(self):
-        samples = ops.test_samples(NOW)
-        self.assertEqual(sorted(samples), sorted(ops.TITLES))
-        for rule, body in samples.items():
-            self.assertTrue(body, rule)
-
-    def test_parses_postgres_timestamps(self):
+        self.assertIsNone(ops.spend_findings({"lookup_month_cost": 70}, caps)["grounding"])
+        self.assertIn("up to 5,007 search queries", ops.spend_findings({"lookup_month_cost": 70.1}, caps)["grounding"])
+        st = ops.state_findings({"now": NOW.isoformat(), "backup_ok_at": iso(1), "unfinished": [],
+                                 "spend_global": 45, "lookup_month_cost": 1})
+        self.assertIn("All accounts", st["ai-spend"]); self.assertIsNone(st["grounding"])
+    def test_samples_timestamps_and_probe_health(self):
+        samples = ops.test_samples(NOW); self.assertEqual(sorted(samples), sorted(ops.TITLES))
+        for rule, body in samples.items(): self.assertTrue(body, rule)
         for text in ("2026-10-17 09:30:00+00", "2026-10-17T09:30:00Z", "2026-10-17T09:30:00.123456+00:00",
                      "2026-10-17 09:30:00.12345+00"):
-            self.assertEqual(ops.parse_time(text).replace(microsecond=0),
-                             dt.datetime(2026, 10, 17, 9, 30, tzinfo=dt.timezone.utc))
-
-    def test_a_non_json_200_is_an_answer_not_a_timeout(self):
-        original = ops.request_json
-
-        def html(*a, **k):
-            raise ValueError("not json")
-        ops.request_json = html
-        try:
+            self.assertEqual(ops.parse_time(text).replace(microsecond=0), dt.datetime(2026, 10, 17, 9, 30, tzinfo=dt.timezone.utc))
+        with patch.object(ops, "request_json", side_effect=ValueError("not json")):
             probes = ops.probe_health("https://example.test", attempts=1)
-        finally:
-            ops.request_json = original
-        self.assertEqual(probes, [(200, None)])
-        self.assertIn("HTTP 200", ops.health_findings(probes)["health"])
-
-    def test_probe_stops_at_the_first_healthy_answer(self):
-        answers = iter([(503, {"ok": False}), (200, {"ok": True}), (503, None)])
-        original = ops.request_json
-        ops.request_json = lambda *a, **k: next(answers)
-        try:
-            pauses = []
+        self.assertEqual(probes, [(200, None)]); self.assertIn("HTTP 200", ops.health_findings(probes)["health"])
+        answers, pauses = iter([(503, {"ok": False}), (200, {"ok": True}), (503, None)]), []
+        with patch.object(ops, "request_json", side_effect=lambda *a, **k: next(answers)):
             probes = ops.probe_health("https://example.test/", sleep=pauses.append)
-        finally:
-            ops.request_json = original
-        self.assertEqual(len(probes), 2)
-        self.assertEqual(pauses, [ops.HEALTH_PAUSE_SECONDS])
-
-
+        self.assertEqual((len(probes), pauses), (2, [ops.HEALTH_PAUSE_SECONDS]))
 class FakeIssues:
-    def __init__(self, issues, labelled=True):
-        self.issues = issues
-        self.labelled = labelled
-        self.calls = []
-
+    def __init__(self, issues, labelled=True): self.issues, self.labelled, self.calls = issues, labelled, []
     def __call__(self, url, headers, body, method):
-        path = url.split("/repos/owner/repo", 1)[1]
-        self.calls.append((method or "GET", path.split("?")[0], body))
-        if method is None:
-            return 200, [dict(i) for i in self.issues]
-        if method == "POST" and path == "/labels":
-            raise ops.urllib.error.HTTPError(url, 422, "exists", {}, None)
+        path = url.split("/repos/owner/repo", 1)[1]; self.calls.append((method or "GET", path.split("?")[0], body))
+        if method is None: return 200, [dict(i) for i in self.issues]
+        if method == "POST" and path == "/labels": raise ops.urllib.error.HTTPError(url, 422, "exists", {}, None)
         if method == "POST" and path == "/issues":
-            created = {"number": 99, "title": body["title"], "state": "open",
-                       "labels": [{"name": n} for n in body["labels"]] if self.labelled else []}
-            self.issues.append(created)
-            return 201, created
+            c = {"number": 99, "title": body["title"], "state": "open",
+                 "labels": [{"name": n} for n in body["labels"]] if self.labelled else []}
+            self.issues.append(c); return 201, c
         return 200, {}
-
-
-class TestAlertTest(unittest.TestCase):
-    def test_each_rule_opens_and_closes_one_labelled_test_issue(self):
-        for rule in ops.TITLES:
-            fake = FakeIssues([])
-            body = ops.test_samples(NOW)[rule]
-            actions = ops.GitHub("owner/repo", "token", fake).test_alert(rule, body, NOW, "https://run")
-            self.assertEqual(actions, [f"opened and closed test #99 ({rule})"])
-            writes = [c for c in fake.calls if c[1] != "/labels"]
-            self.assertEqual([c[:2] for c in writes],
-                             [("POST", "/issues"), ("POST", "/issues/99/comments"), ("PATCH", "/issues/99")])
-            created = writes[0][2]
-            self.assertEqual(created["title"], f"Test alert: {rule}")
-            self.assertNotIn(created["title"], ops.TITLES.values())
-            self.assertEqual(created["labels"], [ops.LABEL])
-            self.assertIn(body, created["body"])
-            self.assertEqual(writes[2][2], {"state": "closed", "state_reason": "completed"})
-
-    def test_cli_test_alert_reads_no_production(self):
-        original = ops.read_state, ops.probe_health
-        ops.read_state = ops.probe_health = lambda *a, **k: self.fail("no production read")
-        env = dict(ops.os.environ)
-        try:
-            for name in ("GITHUB_TOKEN", "GITHUB_REPOSITORY"):
-                ops.os.environ.pop(name, None)
-            self.assertEqual(ops.main(["--test-alert", "grounding"]), 0)
-        finally:
-            ops.read_state, ops.probe_health = original
-            ops.os.environ.clear()
-            ops.os.environ.update(env)
-
-
-class SyncTest(unittest.TestCase):
+class IssueSyncTest(unittest.TestCase):
     def sync(self, issues, findings, labelled=True):
         fake = FakeIssues(issues, labelled)
-        actions = ops.GitHub("owner/repo", "token", fake).sync(findings, NOW, "https://run")
-        return actions, [c for c in fake.calls if c[0] != "GET" and c[1] != "/labels"]
-
-    def test_fails_loudly_when_a_new_issue_lost_its_label(self):
-        with self.assertRaises(RuntimeError):
-            self.sync([], {"health": "down"}, labelled=False)
-
-    def test_opens_one_issue_then_updates_it(self):
-        actions, calls = self.sync([], {"health": "down"})
-        self.assertEqual(actions, ["opened #99 (health)"])
-        self.assertEqual(calls[0][2]["labels"], [ops.LABEL])
-        self.assertEqual(calls[0][2]["title"], ops.TITLES["health"])
-        open_issue = {"number": 5, "title": ops.TITLES["health"], "state": "open"}
-        actions, calls = self.sync([open_issue], {"health": "still down"})
-        self.assertEqual(actions, ["updated #5 (health)"])
-        self.assertEqual(calls, [("PATCH", "/issues/5", {"body": calls[0][2]["body"]})])
-        self.assertIn("still down", calls[0][2]["body"])
-
-    def test_closes_the_open_issue_when_clear_and_does_nothing_when_none(self):
-        open_issue = {"number": 5, "title": ops.TITLES["job-pass"], "state": "open"}
-        actions, calls = self.sync([open_issue], {"job-pass": None, "health": None})
-        self.assertEqual(actions, ["closed #5 (job-pass)"])
-        self.assertEqual([c[:2] for c in calls], [("POST", "/issues/5/comments"), ("PATCH", "/issues/5")])
-
-    def test_reopens_a_recently_closed_issue_instead_of_filing_another(self):
-        recent = {"number": 7, "title": ops.TITLES["health"], "state": "closed", "closed_at": iso(1)}
-        actions, _ = self.sync([recent], {"health": "down again"})
-        self.assertEqual(actions, ["reopened #7 (health)"])
-        old = {"number": 7, "title": ops.TITLES["health"], "state": "closed", "closed_at": iso(5)}
-        actions, _ = self.sync([old], {"health": "a new outage"})
-        self.assertEqual(actions, ["opened #99 (health)"])
-
-
-if __name__ == "__main__":
-    unittest.main()
+        return (ops.GitHub("owner/repo", "token", fake).sync(findings, NOW, "https://run"),
+                [c for c in fake.calls if c[0] != "GET" and c[1] != "/labels"])
+    def test_alert_issues_and_cli_no_production_read(self):
+        for rule in ops.TITLES:
+            fake, body = FakeIssues([]), ops.test_samples(NOW)[rule]
+            self.assertEqual(ops.GitHub("owner/repo", "token", fake).test_alert(rule, body, NOW, "https://run"),
+                             [f"opened and closed test #99 ({rule})"])
+            w = [c for c in fake.calls if c[1] != "/labels"]
+            self.assertEqual([c[:2] for c in w], [("POST", "/issues"), ("POST", "/issues/99/comments"), ("PATCH", "/issues/99")])
+            self.assertEqual((w[0][2]["title"], w[0][2]["labels"]), (f"Test alert: {rule}", [ops.LABEL]))
+            self.assertNotIn(w[0][2]["title"], ops.TITLES.values()); self.assertIn(body, w[0][2]["body"])
+            self.assertEqual(w[2][2], {"state": "closed", "state_reason": "completed"})
+        fail = lambda *a, **k: self.fail("no production read")
+        with (patch.object(ops, "read_state", fail), patch.object(ops, "probe_health", fail), patch.dict(ops.os.environ, {}, clear=False)):
+            for name in ("GITHUB_TOKEN", "GITHUB_REPOSITORY"): ops.os.environ.pop(name, None)
+            self.assertEqual(ops.main(["--test-alert", "grounding"]), 0)
+    def test_sync_lifecycle_and_missing_label(self):
+        with self.assertRaises(RuntimeError): self.sync([], {"health": "down"}, labelled=False)
+        a, c = self.sync([], {"health": "down"})
+        self.assertEqual((a, c[0][2]["labels"], c[0][2]["title"]), (["opened #99 (health)"], [ops.LABEL], ops.TITLES["health"]))
+        a, c = self.sync([{"number": 5, "title": ops.TITLES["health"], "state": "open"}], {"health": "still down"})
+        self.assertEqual((a, c), (["updated #5 (health)"], [("PATCH", "/issues/5", {"body": c[0][2]["body"]})]))
+        self.assertIn("still down", c[0][2]["body"])
+        a, c = self.sync([{"number": 5, "title": ops.TITLES["job-pass"], "state": "open"}], {"job-pass": None, "health": None})
+        self.assertEqual((a, [x[:2] for x in c]), (["closed #5 (job-pass)"], [("POST", "/issues/5/comments"), ("PATCH", "/issues/5")]))
+        for hrs, want in ((1, "reopened #7 (health)"), (5, "opened #99 (health)")):
+            closed = {"number": 7, "title": ops.TITLES["health"], "state": "closed", "closed_at": iso(hrs)}
+            self.assertEqual(self.sync([closed], {"health": "again"})[0], [want])
+if __name__ == "__main__": unittest.main()

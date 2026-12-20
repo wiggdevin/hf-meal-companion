@@ -1,36 +1,24 @@
-/**
- * T0 §1 — the `client_timings` migration and its down file.
- *
- * Static assertions over the SQL text, the pattern tests/migrations/policy-categories.test.ts
- * already uses: these files are applied by hand, so what CI can check is that the text says what
- * the plan says. The one detail worth spelling out is the grant shape — she INSERTS her own
- * marks and never reads them back; the p50/p95 tables are a service-role script's job.
- */
-import { readFileSync, readdirSync } from "node:fs";
+/** T0 §1 / T7 §1 — static SQL checks for client_timings migrations and down files. */
+import { readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { TIMING_PATHS, TIMING_STEPS } from "@/lib/timing";
+import { readRepo } from "./_fixtures";
 
-const read = (p: string) => readFileSync(path.join(process.cwd(), p), "utf8");
-const sqlOnly = (t: string) =>
-  t.split("\n").filter((l) => !l.trimStart().startsWith("--")).join("\n");
-
-const UP = sqlOnly(read("supabase/migrations/20261019090100_client_timings.sql"));
-/** T7 §1 widened the step check by one; the vocabulary now lives across the pair. */
-const DICTATION = sqlOnly(read("supabase/migrations/20261021090000_client_timings_dictation.sql"));
-const DICTATION_DOWN =
-  sqlOnly(read("supabase/migrations/down/20261021090000_client_timings_dictation.down.sql"));
-const DOWN = sqlOnly(read("supabase/migrations/down/20261019090100_client_timings.down.sql"));
+const sqlOnly = (p: string) =>
+  readRepo(p).split("\n").filter((l) => !l.trimStart().startsWith("--")).join("\n");
+const UP = sqlOnly("supabase/migrations/20261019090100_client_timings.sql");
+const DICTATION = sqlOnly("supabase/migrations/20261021090000_client_timings_dictation.sql");
+const DICTATION_DOWN = sqlOnly("supabase/migrations/down/20261021090000_client_timings_dictation.down.sql");
+const DOWN = sqlOnly("supabase/migrations/down/20261019090100_client_timings.down.sql");
 
 function effectiveVocabulary(column: "path" | "step"): string[] {
-  const files = readdirSync(path.join(process.cwd(), "supabase/migrations"))
-    .filter((file) => file.endsWith(".sql")).sort();
-  let latest: string[] | null = null;
+  const files = readdirSync(path.join(process.cwd(), "supabase/migrations")).filter((f) => f.endsWith(".sql")).sort();
   const pattern = new RegExp(`check\\s*\\(\\s*${column}\\s+in\\s*\\(([^)]*)\\)\\s*\\)`, "gis");
+  let latest: string[] | null = null;
   for (const file of files) {
-    const sql = sqlOnly(read(`supabase/migrations/${file}`));
-    for (const match of sql.matchAll(pattern)) {
-      latest = [...match[1].matchAll(/'([^']+)'/g)].map((entry) => entry[1]);
+    for (const match of sqlOnly(`supabase/migrations/${file}`).matchAll(pattern)) {
+      latest = [...match[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
     }
   }
   if (latest === null) throw new Error(`No client_timings ${column} constraint found`);
@@ -41,9 +29,7 @@ describe("20261019090100_client_timings", () => {
   it("creates the table T0 §1 names, keyed to auth.users and cascading on delete", () => {
     expect(UP).toContain("create table if not exists client_timings");
     expect(UP).toContain("references auth.users(id) on delete cascade");
-    for (const column of ["run_id", "path", "step", "ms", "at", "device"]) {
-      expect(UP).toContain(column);
-    }
+    for (const col of ["run_id", "path", "step", "ms", "at", "device"]) expect(UP).toContain(col);
   });
 
   it("constrains path and step to the vocabulary lib/timing.ts exports", () => {

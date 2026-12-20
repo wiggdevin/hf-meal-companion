@@ -1,77 +1,47 @@
 "use client";
-
-/**
- * Client-side estimator state. Estimate and proposal payloads are cached in `localStorage` with an
- * "as of" stamp so the cards render offline (contracts §3; no IndexedDB store of their own —
- * `lib/sync/idb.ts` already mirrors the pulled rows).
- *
- * Approval is ONLINE ONLY. Targets are never merged (§3.7), so an outbox approval could apply
- * against a profile that has since changed; this is the one place the app refuses to queue.
- */
-import {
-  accountHandle, rethrowAccountChanged, accountFetch, accountJson, type AccountHandle,
-} from "@/lib/device/account";
+/** Client estimator cache (localStorage) and online-only proposal approval. */
+import { jsonInit, readBodyOrEmpty } from "@/lib/client-http";
+import { accountHandle, rethrowAccountChanged, accountFetch, accountJson, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem, removeAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { enqueue } from "@/lib/sync/outbox";
 import { targetDayFor } from "@/lib/targets/revision";
 import { targetRefusal } from "@/lib/targets/refusal";
 import type { Entity, SyncOp } from "@/lib/sync/types";
-import type {
-  DecideResponse, ExpenditureResponse, ProposalSummary, TargetsRequest, TargetsResponse,
-} from "@/lib/api-types";
-
-/** The account's own cache names (Phase 9 §0.4): `smc:u:<userId>:expenditure` / `:proposals`. */
+import type { DecideResponse, ExpenditureResponse, ProposalSummary, TargetsRequest, TargetsResponse } from "@/lib/api-types";
 export const EXPENDITURE_CACHE_NAME = "expenditure";
 export const PROPOSALS_CACHE_NAME = "proposals";
-/** F-091: the trend line needs 20 weigh-ins before it means anything. */
 export const MIN_WEIGH_INS_FOR_TREND = 20;
-
-export const PULL_ONLY_ENTITIES: ReadonlySet<Entity> =
-  new Set<Entity>(["target_profiles", "target_proposals"]);
-
+export const PULL_ONLY_ENTITIES: ReadonlySet<Entity> = new Set<Entity>(["target_profiles", "target_proposals"]);
 export class PullOnlyEntityError extends Error {
   constructor(public readonly entity: Entity) {
     super(`${entity} is pull-only — the server writes it and the client never queues an op`);
     this.name = "PullOnlyEntityError";
   }
 }
-
-/** The guard the outbox itself does not carry: Lane Q owns this file, not `lib/sync/outbox.ts`. */
+export class ProposalRefusedError extends Error {
+  constructor(readonly status: number, readonly code: string, message: string) {
+    super(message); this.name = "ProposalRefusedError";
+  }
+}
 export async function enqueueGuarded(h: AccountHandle, op: SyncOp): Promise<ReturnType<typeof enqueue>> {
   if (PULL_ONLY_ENTITIES.has(op.entity)) throw new PullOnlyEntityError(op.entity);
   return enqueue(h, op);
 }
-
 export type Cached<T> = { asOf: string; value: T };
-
+export type Fresh<T> = Cached<T> & { stale: boolean };
 export function readCache<T>(h: AccountHandle, name: string): Cached<T> | null {
   try {
-    const raw = readAccountItem(h, name);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Cached<T>;
+    const raw = readAccountItem(h, name), parsed = raw ? (JSON.parse(raw) as Cached<T>) : null;
     return typeof parsed?.asOf === "string" ? parsed : null;
-  } catch {
-    return null;
-  }
+  } catch { return null; }
 }
-
-/** A full or disabled store is not a reason to fail the screen; a stale handle writes nothing. */
-export function writeCache<T>(h: AccountHandle, name: string, value: T, asOf: string): void {
+export const writeCache = <T>(h: AccountHandle, name: string, value: T, asOf: string): void => {
   writeAccountItem(h, name, JSON.stringify({ asOf, value } satisfies Cached<T>));
-}
-
-export type Fresh<T> = Cached<T> & { stale: boolean };
-
-/** A response that arrives after the account changed rejects `AccountChanged`, cached for nobody,
- *  and never falls back to the new account's cache (audit plan r1 finding 2). */
-async function fetchCached<T>(
-  h: AccountHandle, name: string, url: string, fetchFn: typeof fetch = fetch,
-): Promise<Fresh<T> | null> {
-  // "Saved on" names the phone's day, never the UTC date (audit A051).
+};
+async function fetchCached<T>(h: AccountHandle, name: string, url: string, fetchFn: typeof fetch = fetch): Promise<Fresh<T> | null> {
   const today = targetDayFor();
   try {
-    const res = await accountFetch(h, url, { headers: { accept: "application/json" } },
-      { fetchImpl: fetchFn });
+    const res = await accountFetch(h, url, { headers: { accept: "application/json" } }, { fetchImpl: fetchFn });
     if (!res.ok) throw new Error(String(res.status));
     const value = await accountJson<T>(h, res);
     writeCache(h, name, value, today);
@@ -82,99 +52,47 @@ async function fetchCached<T>(
     return cached ? { ...cached, stale: true } : null;
   }
 }
-
-export function fetchExpenditure(h: AccountHandle, fetchFn: typeof fetch = fetch) {
-  return fetchCached<ExpenditureResponse>(h, EXPENDITURE_CACHE_NAME, "/api/expenditure", fetchFn);
-}
-
-export function fetchProposals(h: AccountHandle, fetchFn: typeof fetch = fetch) {
-  return fetchCached<ProposalSummary[]>(h, PROPOSALS_CACHE_NAME, "/api/proposals?status=pending",
-    fetchFn);
-}
-
-/** A proposal the server refused to apply (below a floor, macros that do not add up, no profile). */
-export class ProposalRefusedError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string) {
-    super(message);
-    this.name = "ProposalRefusedError";
-  }
-}
-
-const REFUSAL_CODES: readonly string[] = ["below_floor", "kcal_mismatch", "invalid_macros",
-  "profile_required", "stale_proposal", "conflict", "rate_not_eligible"];
-
-/** `decide failed: N`, except a refusal the server explained: that keeps its own sentence. */
+export const fetchExpenditure = (h: AccountHandle, fetchFn: typeof fetch = fetch) =>
+  fetchCached<ExpenditureResponse>(h, EXPENDITURE_CACHE_NAME, "/api/expenditure", fetchFn);
+export const fetchProposals = (h: AccountHandle, fetchFn: typeof fetch = fetch) =>
+  fetchCached<ProposalSummary[]>(h, PROPOSALS_CACHE_NAME, "/api/proposals?status=pending", fetchFn);
+const REFUSAL_CODES = new Set(["below_floor", "kcal_mismatch", "invalid_macros", "profile_required", "stale_proposal", "conflict", "rate_not_eligible"]);
 async function decideRefusal(h: AccountHandle, res: Response): Promise<Error> {
-  try {
-    const body = await accountJson<unknown>(h, res);
-    const { error, message } = (body ?? {}) as { error?: unknown; message?: unknown };
-    if (typeof error === "string" && REFUSAL_CODES.includes(error)
-        && typeof message === "string" && message.length > 0) {
-      return new ProposalRefusedError(res.status, error, message);
-    }
-  } catch (e) {
-    rethrowAccountChanged(e);
+  const body = await readBodyOrEmpty<{ error?: unknown; message?: unknown }>(h, res);
+  if (typeof body?.error === "string" && REFUSAL_CODES.has(body.error) && typeof body.message === "string" && body.message.length > 0) {
+    return new ProposalRefusedError(res.status, body.error, body.message);
   }
   return new Error(`decide failed: ${res.status}`);
 }
-
-export async function decideProposalOnline(
-  proposalId: string, decision: "approve" | "reject", fetchFn: typeof fetch = fetch,
-): Promise<DecideResponse> {
-  if (typeof navigator !== "undefined" && navigator.onLine === false) {
-    throw new Error("Needs a connection");
-  }
+export async function decideProposalOnline(proposalId: string, decision: "approve" | "reject", fetchFn: typeof fetch = fetch): Promise<DecideResponse> {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) throw new Error("Needs a connection");
   const h = accountHandle();
-  const res = await accountFetch(h, `/api/proposals/${proposalId}/decide`, {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ decision, expectedStatus: "pending" }),
-  }, { fetchImpl: fetchFn });
-  // A 409: the server's proposal state moved on, so refetch rather than trust the cached card.
+  const res = await accountFetch(h, `/api/proposals/${proposalId}/decide`,
+    jsonInit("POST", { decision, expectedStatus: "pending" }), { fetchImpl: fetchFn });
   if (res.status === 409) removeAccountItem(h, PROPOSALS_CACHE_NAME);
   if (!res.ok) throw await decideRefusal(h, res);
   removeAccountItem(h, PROPOSALS_CACHE_NAME);
   return accountJson<DecideResponse>(h, res);
 }
-
-/**
- * Spec acceptance criterion 3: no empty state, because the component does not mount.
- *
- * An exp-3 row says in `phase` whether its trend is real: `provisional` and `adaptive` have passed
- * the engine's own weigh-in rules (≥ 6 weigh-in days over ≥ 11 days in 14, or ≥ 12 over ≥ 24 in 28),
- * so the old 20-weigh-in count, which would hide a valid every-other-day line, does not apply;
- * `starting` has no trend. A `held` night stays in its phase and keeps the line it already drew.
- * An exp-2 row, or a payload cached before `phase` existed, keeps the status rule (F-091).
- */
-export function shouldMountWeightTrend(
-  status: ExpenditureResponse["status"], weighInCount: number,
-  phase: ExpenditureResponse["phase"] = null,
-): boolean {
-  if (phase === "provisional" || phase === "adaptive") return true;
-  if (phase === "starting") return false;
-  return status !== "burn_in" && weighInCount >= MIN_WEIGH_INS_FOR_TREND;
-}
-
-function isMacros(v: unknown): boolean {
-  if (typeof v !== "object" || v === null) return false;
-  const m = v as Record<string, unknown>;
-  return ["kcal", "protein", "fat", "carbs"].every((k) => typeof m[k] === "number" && Number.isFinite(m[k]));
-}
-
-function isTargetsResponse(v: unknown): v is TargetsResponse {
-  if (typeof v !== "object" || v === null) return false;
-  const t = v as { id?: unknown; resolved?: { training?: unknown; rest?: unknown } | null };
-  return typeof t.id === "string" && isMacros(t.resolved?.training) && isMacros(t.resolved?.rest);
-}
-
-/** F-077: a failed request rejects instead of resolving `null` — `null` is reserved for
- *  "nothing loaded yet" (the caller's pre-fetch state), so it must never also mean "failed".
- *  The server answers `{ status: "ready", target }` or `{ status: "needs_profile", target: null }`;
- *  a bare `TargetsResponse` (the older shape) is still read. `needs_profile` resolves `null`: the
- *  account has no target yet. Any other body rejects. */
+export const shouldMountWeightTrend = (
+  status: ExpenditureResponse["status"], weighInCount: number, phase: ExpenditureResponse["phase"] = null,
+): boolean =>
+  phase === "provisional" || phase === "adaptive" ? true
+    : phase === "starting" ? false
+    : status !== "burn_in" && weighInCount >= MIN_WEIGH_INS_FOR_TREND;
+const isMacros = (v: unknown) => typeof v === "object" && v !== null
+  && ["kcal", "protein", "fat", "carbs"].every((k) => {
+    const n = (v as Record<string, unknown>)[k];
+    return typeof n === "number" && Number.isFinite(n);
+  });
+const isTargetsResponse = (v: unknown): v is TargetsResponse => {
+  const t = v as { id?: unknown; resolved?: { training?: unknown; rest?: unknown } | null } | null;
+  return typeof t?.id === "string" && isMacros(t.resolved?.training) && isMacros(t.resolved?.rest);
+};
 export async function fetchTargets(fetchFn: typeof fetch = fetch): Promise<TargetsResponse | null> {
   const h = accountHandle();
-  const res = await accountFetch(h, `/api/targets?date=${targetDayFor()}`, { headers: { accept: "application/json" } },
-    { fetchImpl: fetchFn });
+  const res = await accountFetch(h, `/api/targets?date=${targetDayFor()}`,
+    { headers: { accept: "application/json" } }, { fetchImpl: fetchFn });
   if (!res.ok) throw new Error(`fetch targets failed: ${res.status}`);
   const body = await accountJson<unknown>(h, res);
   if (typeof body === "object" && body !== null && "status" in body) {
@@ -186,62 +104,28 @@ export async function fetchTargets(fetchFn: typeof fetch = fetch): Promise<Targe
   if (isTargetsResponse(body)) return body;
   throw new Error("fetch targets failed: unreadable answer");
 }
-
-export async function postTargets(
-  req: TargetsRequest, fetchFn: typeof fetch = fetch,
-): Promise<TargetsResponse> {
+export async function postTargets(req: TargetsRequest, fetchFn: typeof fetch = fetch): Promise<TargetsResponse> {
   const h = accountHandle();
-  const res = await accountFetch(h, "/api/targets", {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req),
-  }, { fetchImpl: fetchFn });
+  const res = await accountFetch(h, "/api/targets", jsonInit("POST", req), { fetchImpl: fetchFn });
   if (!res.ok) {
-    // A 4xx says why (below_floor carries the server's own sentence); anything else stays generic.
     if (res.status >= 400 && res.status < 500) throw await targetRefusal(h, res);
     throw new Error(`save targets failed: ${res.status}`);
   }
   return accountJson<TargetsResponse>(h, res);
 }
-
-/** Grams and an approximate percent split, seeded from the server's resolved training-day macros
- *  (architecture §3.4: protein and fat round to the nearest gram, carbs take the remainder, so the
- *  three percentages sum to exactly 100). Only used to give TargetModeSheet a starting point when
- *  Settings opens it. */
-export function targetsToSheetInitial(t: TargetsResponse): {
-  mode: "grams" | "percent"; kcalTrain: number; kcalRest: number;
-  grams: { proteinG: number; fatG: number; carbG: number };
-  percent: { proteinPct: number; fatPct: number; carbPct: number };
-} {
+export function targetsToSheetInitial(t: TargetsResponse) {
   const kcalTrain = t.resolved.training.kcal;
   const kcalRest = t.resolved.rest.kcal;
-  const grams = {
-    proteinG: t.resolved.training.protein,
-    fatG: t.resolved.training.fat,
-    carbG: t.resolved.training.carbs,
-  };
+  const grams = { proteinG: t.resolved.training.protein, fatG: t.resolved.training.fat, carbG: t.resolved.training.carbs };
   const proteinPct = Math.round((grams.proteinG * 4 / kcalTrain) * 100);
   const fatPct = Math.round((grams.fatG * 9 / kcalTrain) * 100);
-  const carbPct = 100 - proteinPct - fatPct;
-  return { mode: t.mode, kcalTrain, kcalRest, grams, percent: { proteinPct, fatPct, carbPct } };
+  return { mode: t.mode, kcalTrain, kcalRest, grams, percent: { proteinPct, fatPct, carbPct: 100 - proteinPct - fatPct } };
 }
-
-/** Contracts §6: NEXT_PUBLIC_ESTIMATOR_UI unset means the Settings estimator group and the Targets
- *  sheet never render, even once /api/expenditure has real data. */
-export function visibleEstimate(estimate: Fresh<ExpenditureResponse> | null): ExpenditureResponse | null {
-  if (!process.env.NEXT_PUBLIC_ESTIMATOR_UI) return null;
-  return estimate?.value ?? null;
-}
-
-/** Same gate, for the Today proposal card; also hidden when there is no pending proposal, or when
- *  the row at [0] has already been decided (approved/rejected) and a stale cache or a late reload
- *  has not cleared it yet — only a "pending" row is ever shown. */
-export function visibleProposal(pendingProposal: Fresh<ProposalSummary[]> | null): ProposalSummary | null {
+export const visibleEstimate = (estimate: Fresh<ExpenditureResponse> | null): ExpenditureResponse | null =>
+  process.env.NEXT_PUBLIC_ESTIMATOR_UI ? estimate?.value ?? null : null;
+export const visibleProposal = (pendingProposal: Fresh<ProposalSummary[]> | null): ProposalSummary | null => {
   if (!process.env.NEXT_PUBLIC_ESTIMATOR_UI) return null;
   const first = pendingProposal?.value[0];
   return first?.status === "pending" ? first : null;
-}
-
-/** Whether Settings' "Targets — grams or percent" control can open TargetModeSheet: only once
- *  /api/targets has actually returned something — never a sheet with nothing to show. */
-export function canOpenTargetsSheet(targets: TargetsResponse | null): boolean {
-  return targets !== null;
-}
+};
+export const canOpenTargetsSheet = (targets: TargetsResponse | null): boolean => targets !== null;

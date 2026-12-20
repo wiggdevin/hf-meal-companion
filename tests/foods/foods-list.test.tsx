@@ -1,174 +1,144 @@
 // @vitest-environment jsdom
-/**
- * Owner asks, 2026-10-04, on the Foods lists:
- *  - calories per 100 g ("165 kcal / 100 g", the figure in `.kcal`), never "0 kcal / 1 g";
- *  - a star on each Eats and Other row that favourites the food through the existing
- *    favorites_foods mechanism (an idempotent set), optimistic with a rollback on failure;
- *  - at most six rows, then "Show all N" opening the rest in place and "Show fewer" folding them.
- */
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { Food } from "@/lib/foods";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
+import type { FavoriteRow } from "@/lib/favorites";
+import type { Food } from "@/lib/foods";
 import { TEST_USER } from "@/tests/helpers/account";
+import { deferred, makeFood, profileWith, seedPrefRefs } from "./_ui_fixtures";
+import { btn, clickBtn, draw, findBtn, mockOnline, typeIn } from "./_ui_helpers";
 
-const favorites = vi.hoisted(() => ({
-  list: vi.fn(async () => [] as { kind: string; id: string; name: string; sort: number }[]),
-  set: vi.fn(async (..._args: unknown[]) => true as boolean),
+const m = vi.hoisted(() => ({
+  favList: vi.fn(async () => [] as { kind: string; id: string; name: string; sort: number }[]),
+  favSet: vi.fn(async (..._args: unknown[]) => true as boolean), foods: {} as Record<string, Food>,
+  cLoad: vi.fn(), cSave: vi.fn(), rLoad: vi.fn(), rSubmit: vi.fn(), dLoad: vi.fn(), dSave: vi.fn(),
 }));
-vi.mock("@/lib/favorites-client", () => ({
-  listFavorites: () => favorites.list(),
-  setFavorite: (...args: unknown[]) => favorites.set(...args),
+vi.mock("@/lib/favorites-client", () => ({ listFavorites: () => m.favList(), setFavorite: (...a: unknown[]) => m.favSet(...a) }));
+vi.mock("@/lib/foods/prefs-client", async (orig) => ({
+  ...await orig<typeof import("@/lib/foods/prefs-client")>(),
+  setFoodMembership: vi.fn(async () => ({ truncated: false })), saveFoodEdits: vi.fn(),
+  foodRefsFor: vi.fn(async (food: { id: string }) => ({ userRefId: `ref-${food.id}` })),
 }));
-
-const refs = vi.hoisted(() => ({ forFood: vi.fn(async (food: { id: string }) => ({ userRefId: `ref-${food.id}` })) }));
-vi.mock("@/lib/foods/prefs-client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/foods/prefs-client")>();
-  return { ...actual, setFoodMembership: vi.fn(async () => ({ truncated: false })), saveFoodEdits: vi.fn(),
-    foodRefsFor: (food: { id: string }) => refs.forFood(food) };
+vi.mock("@/lib/store", async (orig) => {
+  const actual = await orig<typeof import("@/lib/store")>();
+  return { ...actual, loadStore: () => ({ ...actual.defaultStore(), foods: m.foods }) };
 });
+vi.mock("@/lib/constraints-client", () => ({ loadConstraints: m.cLoad, saveConstraints: m.cSave }));
+vi.mock("@/lib/rule-review-client", () => ({ loadRuleReview: m.rLoad, submitRuleReview: m.rSubmit }));
+vi.mock("@/lib/foods/diet-client", () => ({ loadDiet: m.dLoad, saveDiet: m.dSave }));
 
-const seeded = vi.hoisted(() => ({ foods: {} as Record<string, Food> }));
-vi.mock("@/lib/store", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/store")>();
-  return { ...actual, loadStore: () => ({ ...actual.defaultStore(), foods: seeded.foods }) };
-});
+import { instanceWhen } from "@/components/AvoidImpact";
+import AvoidRules from "@/components/AvoidRules";
+import { DietStyleCard } from "@/components/AvoidsView";
+import FavoritesStrip from "@/components/FavoritesStrip";
+import EatsFoods, { AvoidFoods } from "@/components/MyFoods";
+import RuleReviewCard from "@/components/RuleReviewCard";
 
-const { default: EatsFoods, AvoidFoods } = await import("@/components/MyFoods");
-
-function food(over: Partial<Food>): Food {
-  return { id: "chicken", name: "Chicken breast, cooked", role: "protein", unit: "g",
-    perUnit: { protein: 0.31, carbs: 0, fat: 0.036 }, status: "eats",
-    updatedAt: "2026-10-04T00:00:00.000Z", ...over } as Food;
-}
-
-function seed(...foods: Food[]): void {
-  seeded.foods = Object.fromEntries(foods.map((item) => [item.id, item]));
-}
-
-const proteins = (n: number) => Array.from({ length: n }, (_, i) =>
-  food({ id: `p${i}`, name: `Protein ${String(i).padStart(2, "0")}` }));
-
+const seed = (...foods: Food[]) => { m.foods = Object.fromEntries(foods.map((f) => [f.id, f])); };
+const proteins = (n: number, status: Food["status"] = "eats") =>
+  Array.from({ length: n }, (_, i) => makeFood({ id: `p${i}`, name: `Protein ${String(i).padStart(2, "0")}`, status }));
+const PROFILE = profileWith().profile;
 beforeEach(() => {
-  unbindAccount(); bindAccount(TEST_USER);
-  favorites.list.mockReset().mockResolvedValue([]);
-  favorites.set.mockReset().mockResolvedValue(true);
-  refs.forFood.mockClear();
+  unbindAccount(); bindAccount(TEST_USER); m.favList.mockReset().mockResolvedValue([]); m.favSet.mockReset().mockResolvedValue(true);
 });
-afterEach(cleanup);
-
-describe("calories on a Foods row", () => {
-  it("reads per 100 g with the number in the calorie colour", async () => {
-    seed(food({}));
-    render(<EatsFoods />);
-    const row = await screen.findByRole("button", { name: "Edit Chicken breast, cooked" });
-    expect(row.textContent).toContain("156 kcal / 100 g");
-    expect(row.textContent).not.toMatch(/kcal \/ ?1 g/);
-    expect(within(row).getByText("156").className).toContain("kcal");
-  });
-
-  it("says a food without nutrition has none instead of printing zero", async () => {
-    seed(food({ id: "honey", name: "Honey", role: "carb", status: "avoid", perUnit: { protein: 0, carbs: 0, fat: 0 },
-      nutritionUnknown: true }));
-    render(<AvoidFoods />);
-    const row = await screen.findByRole("button", { name: "Edit Honey" });
-    expect(row.textContent).toContain("No nutrition yet");
-    expect(row.textContent).not.toContain("0 kcal");
-  });
+afterEach(() => {
+  cleanup(); localStorage.clear(); vi.restoreAllMocks();
+  m.cLoad.mockReset(); m.rLoad.mockReset(); m.dLoad.mockReset(); m.dSave.mockReset();
 });
 
-describe("starring a food from its row", () => {
-  it("is a 44 px toggle button that fills at once and writes through setFavorite", async () => {
-    seed(food({}));
-    let finish: (value: boolean) => void = () => {};
-    favorites.set.mockImplementation(() => new Promise<boolean>((resolve) => { finish = resolve; }));
-    const changed = vi.fn();
-    window.addEventListener("favorites-changed", changed);
-    render(<EatsFoods />);
-    const star = await screen.findByRole("button", { name: "Star Chicken breast, cooked" });
-    expect(star.getAttribute("aria-pressed")).toBe("false");
-    expect(star.className).toContain("size-11");
-    favorites.list.mockResolvedValue([{ kind: "food", id: "ref-chicken", name: "Chicken", sort: 1 }]);
-    fireEvent.click(star);
-    // Optimistic: pressed before the write has answered.
-    expect(star.getAttribute("aria-pressed")).toBe("true");
-    await waitFor(() => expect(favorites.set).toHaveBeenCalledWith("food", "ref-chicken", true,
+describe("Foods lists and Avoids UI", () => {
+  it("shows kcal/100g in .kcal colour or No nutrition yet when unknown", async () => {
+    seed(makeFood()); draw(<EatsFoods />);
+    const row = await findBtn("Edit Chicken breast, cooked");
+    expect([row.textContent?.includes("156 kcal / 100 g"), /kcal \/ ?1 g/.test(row.textContent ?? ""),
+      within(row).getByText("156").className.includes("kcal")]).toEqual([true, false, true]);
+    seed(makeFood({ id: "honey", name: "Honey", role: "carb", status: "avoid",
+      perUnit: { protein: 0, carbs: 0, fat: 0 }, nutritionUnknown: true }));
+    draw(<AvoidFoods />);
+    const honey = await findBtn("Edit Honey");
+    expect([honey.textContent?.includes("No nutrition yet"), honey.textContent?.includes("0 kcal")]).toEqual([true, false]);
+  });
+  it("toggles an optimistic 44px star, rolls back on failure, unstars, and hides stars on Avoid", async () => {
+    seed(makeFood()); const pending = deferred<boolean>(), changed = vi.fn();
+    m.favSet.mockReturnValueOnce(pending.promise); window.addEventListener("favorites-changed", changed);
+    draw(<EatsFoods />); const star = await findBtn("Star Chicken breast, cooked");
+    expect([star.getAttribute("aria-pressed"), star.className.includes("size-11")]).toEqual(["false", true]);
+    m.favList.mockResolvedValue([{ kind: "food", id: "ref-chicken", name: "Chicken", sort: 1 }]);
+    fireEvent.click(star); expect(star.getAttribute("aria-pressed")).toBe("true");
+    await waitFor(() => expect(m.favSet).toHaveBeenCalledWith("food", "ref-chicken", true,
       { name: "Chicken breast, cooked", catalogFoodId: null }, expect.objectContaining({ userId: TEST_USER })));
-    await act(async () => { finish(true); });
-    await waitFor(() => expect(changed).toHaveBeenCalled());
-    expect(star.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => pending.resolve(true)); await waitFor(() => expect(changed).toHaveBeenCalled());
     expect(star.querySelector("svg")?.getAttribute("fill")).toBe("currentColor");
     window.removeEventListener("favorites-changed", changed);
-  });
-
-  it("rolls the star back and says so when the write fails", async () => {
-    seed(food({}));
-    favorites.set.mockRejectedValue(new Error("idb blocked"));
-    render(<EatsFoods />);
-    const star = await screen.findByRole("button", { name: "Star Chicken breast, cooked" });
-    fireEvent.click(star);
-    expect(star.getAttribute("aria-pressed")).toBe("true");
+    m.favList.mockResolvedValue([]); m.favSet.mockRejectedValueOnce(new Error("idb blocked")); draw(<EatsFoods />);
+    const failStar = await findBtn("Star Chicken breast, cooked"); fireEvent.click(failStar);
+    expect(failStar.getAttribute("aria-pressed")).toBe("true");
     expect(await screen.findByText("Could not star Chicken breast, cooked. Try again.")).toBeTruthy();
-    expect(star.getAttribute("aria-pressed")).toBe("false");
-  });
-
-  it("shows a food already starred, and unstars it", async () => {
-    seed(food({}));
-    localStorage.setItem("meal-companion:food-pref-refs", JSON.stringify({
-      [TEST_USER]: { chicken: { userRefId: "ref-chicken", syncedAt: "2026-10-04", status: "eats", note: null } },
-    }));
-    favorites.list.mockResolvedValue([{ kind: "food", id: "ref-chicken", name: "Chicken", sort: 1 }]);
-    favorites.set.mockResolvedValue(false);
-    render(<EatsFoods />);
-    const star = await screen.findByRole("button", { name: "Star Chicken breast, cooked" });
-    await waitFor(() => expect(star.getAttribute("aria-pressed")).toBe("true"));
-    favorites.list.mockResolvedValue([]);
-    fireEvent.click(star);
-    await waitFor(() => expect(favorites.set).toHaveBeenCalledTimes(1));
-    expect(favorites.set).toHaveBeenCalledWith("food", "ref-chicken", false, expect.anything(), expect.anything());
-    await waitFor(() => expect(star.getAttribute("aria-pressed")).toBe("false"));
-    localStorage.clear();
-  });
-
-  it("puts no star on an avoided food", async () => {
-    seed(food({ status: "avoid" }));
-    render(<AvoidFoods />);
-    await screen.findByRole("button", { name: "Edit Chicken breast, cooked" });
+    expect(failStar.getAttribute("aria-pressed")).toBe("false");
+    seedPrefRefs(TEST_USER, "chicken", { userRefId: "ref-chicken", syncedAt: "2026-10-04", status: "eats", note: null });
+    m.favList.mockResolvedValue([{ kind: "food", id: "ref-chicken", name: "Chicken", sort: 1 }]);
+    m.favSet.mockResolvedValueOnce(false); draw(<EatsFoods />);
+    const starred = await findBtn("Star Chicken breast, cooked");
+    await waitFor(() => expect(starred.getAttribute("aria-pressed")).toBe("true"));
+    m.favList.mockResolvedValue([]); fireEvent.click(starred);
+    await waitFor(() => expect(m.favSet).toHaveBeenCalledWith("food", "ref-chicken", false, expect.anything(), expect.anything()));
+    await waitFor(() => expect(starred.getAttribute("aria-pressed")).toBe("false"));
+    seed(makeFood({ status: "avoid" })); draw(<AvoidFoods />); await findBtn("Edit Chicken breast, cooked");
     expect(screen.queryByRole("button", { name: /^Favorite / })).toBeNull();
   });
-});
-
-describe("a long list", () => {
-  it("shows six rows, then Show all N opens the rest in place and Show fewer folds them", async () => {
-    seed(...proteins(9));
-    render(<EatsFoods />);
-    await screen.findByRole("button", { name: "Edit Protein 00" });
-    const toggle = screen.getByRole("button", { name: /^Show all 9/ });
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    const panel = document.getElementById(toggle.getAttribute("aria-controls") ?? "");
-    expect(panel).not.toBeNull();
-    // The rest is in the page but inert and hidden until asked for — no nested scroll area.
-    expect(within(panel!).getAllByRole("button", { hidden: true, name: /^Edit Protein \d/ })).toHaveLength(3);
-    expect(panel!.hasAttribute("inert")).toBe(true);
-    expect(screen.getAllByRole("button", { name: /^Edit Protein \d/ })).toHaveLength(6);
+  it("caps long lists at six rows with Show all N / Show fewer and no nested scroll area", async () => {
+    seed(...proteins(9)); draw(<EatsFoods />); await findBtn("Edit Protein 00");
+    const toggle = btn(/^Show all 9/), panel = document.getElementById(toggle.getAttribute("aria-controls") ?? "")!;
+    expect([toggle.getAttribute("aria-expanded"), panel.hasAttribute("inert"),
+      within(panel).getAllByRole("button", { hidden: true, name: /^Edit Protein \d/ }).length,
+      screen.getAllByRole("button", { name: /^Edit Protein \d/ }).length]).toEqual(["false", true, 3, 6]);
     fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(toggle.textContent).toContain("Show fewer");
-    expect(panel!.hasAttribute("inert")).toBe(false);
+    expect([toggle.getAttribute("aria-expanded"), panel.hasAttribute("inert"), toggle.textContent?.includes("Show fewer")])
+      .toEqual(["true", false, true]);
     fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(document.querySelector(".overflow-y-auto, .overflow-auto")).toBeNull();
-  });
-
-  it("shows no toggle at six or fewer, and caps the Avoid list too", async () => {
-    seed(...proteins(6));
-    const { unmount } = render(<EatsFoods />);
-    await screen.findByRole("button", { name: "Edit Protein 05" });
+    expect([toggle.getAttribute("aria-expanded"), document.querySelector(".overflow-y-auto, .overflow-auto")])
+      .toEqual(["false", null]);
+    seed(...proteins(6)); draw(<EatsFoods />); await findBtn("Edit Protein 05");
     expect(screen.queryByRole("button", { name: /^Show all/ })).toBeNull();
-    unmount();
-    seed(...proteins(8).map((item) => ({ ...item, status: "avoid" as const })));
-    render(<AvoidFoods />);
-    await screen.findByRole("button", { name: "Edit Protein 00" });
-    expect(screen.getByRole("button", { name: /^Show all 8/ })).toBeTruthy();
+    seed(...proteins(8, "avoid")); draw(<AvoidFoods />); await findBtn("Edit Protein 00");
+    expect(btn(/^Show all 8/)).toBeTruthy();
+  });
+  it("reloads AvoidRules online, scopes rule errors, keeps RuleReviewCard quiet offline, and formats labels/tags", async () => {
+    const go = mockOnline(false); m.cLoad.mockResolvedValueOnce(null).mockResolvedValue({ profile: PROFILE, rev: 1 });
+    draw(<AvoidRules />); await screen.findByText("Your rules load when you are back online.");
+    go(true); await screen.findByText("No food rules yet"); expect(m.cLoad).toHaveBeenCalledTimes(2);
+    draw(<AvoidRules initial={PROFILE} />); fireEvent.click(screen.getByRole("radio", { name: "ingredient" }));
+    const input = screen.getByRole("textbox", { name: "Custom food rule" });
+    typeIn(input, "no garlic please"); clickBtn("Add rule");
+    await waitFor(() => expect(input.getAttribute("aria-describedby")).toBeTruthy());
+    expect(document.getElementById(input.getAttribute("aria-describedby") ?? "")?.closest("section")?.textContent)
+      .toContain("Custom rules");
+    m.rLoad.mockReturnValueOnce(new Promise(() => {})); expect(draw(<RuleReviewCard />).container.textContent).toBe("");
+    m.rLoad.mockClear(); const go2 = mockOnline(false); m.rLoad.mockResolvedValue(null);
+    const { container } = draw(<RuleReviewCard />);
+    await waitFor(() => expect(m.rLoad).toHaveBeenCalledTimes(1)); expect(container.textContent).toBe("");
+    go2(true); await screen.findByText("Could not check your food rules.");
+    expect([screen.queryByText(/carried over/), btn("Try again") !== null, m.rLoad.mock.calls.length]).toEqual([null, true, 2]);
+    expect([instanceWhen({ date: "2026-10-19", slot: "meal-3" }), instanceWhen({ date: "2026-10-19", slot: "unknown" })])
+      .toEqual(["Mon, Oct 19 · Meal 3", "Mon, Oct 19 · Meal"]);
+    const markup = renderToStaticMarkup(<FavoritesStrip initial={[{ kind: "food", id: "f1", name: "Greek yogurt", sort: 1 },
+      { kind: "recipe", id: "r1", name: "Lentil soup", sort: 2 }] as unknown as FavoriteRow[]} limit={6} />);
+    expect([/<a[^>]*href="\/foods"[^>]*>Greek yogurt/.test(markup), markup.includes("Greek yogurt"),
+      /<a[^>]*href="\/foods#recipes"/.test(markup)]).toEqual([false, true, true]);
+  });
+  it("shows pending/changed diet style feedback and restores the previous value on Undo", async () => {
+    m.dLoad.mockResolvedValue({ dietPrefs: { flags: ["vegetarian"] }, rev: 1 });
+    const saved = deferred<{ dietPrefs: { flags: ["vegetarian", "vegan"] }; rev: number }>();
+    m.dSave.mockReturnValueOnce(saved.promise).mockResolvedValueOnce({ dietPrefs: { flags: ["vegetarian"] }, rev: 3 });
+    draw(<DietStyleCard />); fireEvent.click(await findBtn("Edit diet style and exclusions"));
+    clickBtn("Vegan"); clickBtn("Review change"); clickBtn("Confirm change");
+    const card = screen.getByRole("region", { name: "Diet style" });
+    expect(card.getAttribute("data-feedback-state")).toBe("pending");
+    await act(async () => saved.resolve({ dietPrefs: { flags: ["vegetarian", "vegan"] }, rev: 2 }));
+    expect([card.getAttribute("data-feedback-state"), screen.getByRole("status").textContent?.includes("Diet style changed.")])
+      .toEqual(["changed", true]);
+    clickBtn("Undo"); await screen.findByText("Diet style restored.");
+    expect([m.dSave.mock.calls, screen.queryByText("Vegan")]).toEqual([[[["vegetarian", "vegan"], 1], [["vegetarian"], 2]], null]);
   });
 });

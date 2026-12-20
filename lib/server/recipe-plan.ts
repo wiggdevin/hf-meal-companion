@@ -1,11 +1,11 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { z } from "zod";
 import { activeProfile } from "@/lib/server/targets";
 import { adminClient } from "@/lib/server/admin";
 import { HttpError } from "@/lib/server/auth";
-import {
-  RecipeRulesUnchecked, acceptedSelectionRuleMarks, candidateRuleMark, loadMarkedRecipeDetail, loadRecipeCandidates, loadRecipeDetail,
+import {RecipeRulesUnchecked, acceptedSelectionRuleMarks, candidateRuleMark, loadMarkedRecipeDetail, loadRecipeCandidates, loadRecipeDetail,
 } from "@/lib/server/recipe-candidates";
 import { adaptRecipeServing, suggestedServingFraction } from "@/lib/recipes/adapt";
 import { planShoppingPeriod, periodWindows, type KeptSlot, type PlanSlot } from "@/lib/shopping/planner";
@@ -13,90 +13,72 @@ import { getPeriod, listPantry } from "@/lib/shopping/repository";
 import { preserveEditedLines } from "@/lib/shopping/preserve";
 import { withPreviewPrice } from "@/lib/server/preview-price";
 import { ingredientIdentity } from "@/lib/shopping/ingredient-identity";
-import type { ShoppingPeriod } from "@/lib/shopping/types";
+import type { ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
 import type { RecipeCandidate } from "@/lib/recipe-catalog/types";
-import type { Macros } from "@/lib/types";
-import type { SlotOverride } from "@/lib/types";
+import type { Macros, SlotOverride } from "@/lib/types";
 import { authoritativeSlotTarget } from "@/lib/recipes/slot-target";
 import { loggedEntries } from "@/lib/server/day-context";
 import { scheduleFieldsFromRow } from "@/lib/plan-schedule";
-import {
-  confirmFallbacks, coverageOccasionForSlot, describeFallbacks, parseCoverage, placeCoverage, scheduleMealCount, slotClocksFor,
-  type CoverageFallback, type CoverageLabel, type PlanSchedule,
-} from "@/lib/shopping/coverage";
+import {confirmFallbacks, coverageOccasionForSlot, describeFallbacks, parseCoverage, placeCoverage, scheduleMealCount, slotClocksFor,
+  type CoverageFallback, type CoverageLabel, type PlanSchedule,} from "@/lib/shopping/coverage";
 import { normalizeMealPeople, type MealPeopleKey } from "@/lib/shopping/diners";
-import type { AcceptedRecipeSelection, RecipePreviewResult, ShoppingPreviewResult } from "@/lib/shopping/preview-contract";
-import type { z } from "zod";
-import type { recipePreviewBody, shoppingPreviewBody } from "@/lib/shopping/preview-contract";
+import type {AcceptedRecipeSelection, RecipePreviewResult, ShoppingPreviewResult, recipePreviewBody, shoppingPreviewBody,
+} from "@/lib/shopping/preview-contract";
 import { accountTasteValues } from "@/lib/server/meal-snapshot-v3";
-
-const noStore = { "Cache-Control": "no-store" };
-const day = (value: string) => new Date(`${value}T00:00:00Z`);
-const addDay = (value: string, count: number) =>
-  new Date(day(value).getTime() + count * 86_400_000).toISOString().slice(0, 10);
-const macros = ["kcal", "protein", "carbs", "fat"] as const;
+export const noStore = { "Cache-Control": "no-store" };
+const MACROS = ["kcal", "protein", "carbs", "fat"] as const;
+const RULES_UNCHECKED = "This recipe could not be checked against your current food rules.";
+const day = (v: string) => new Date(`${v}T00:00:00Z`);
+const addDay = (v: string, n: number) => new Date(day(v).getTime() + n * 86_400_000).toISOString().slice(0, 10);
+const partialList = () => new HttpError(503, "shopping_unavailable", "Shopping is unavailable. Try again shortly.");
+const mealLabel = (slotId: string, occasion?: string) =>
+  occasion && occasion !== "other"
+    ? `${occasion[0].toUpperCase()}${occasion.slice(1)} (Meal ${slotId.slice(5)})` : `Meal ${slotId.slice(5)}`;
+const unfilledLine = (slot: { localDate: string; slotId: string; reasons: string[] }, occasion?: string) =>
+  `No ${occasion && occasion !== "other" ? `${occasion} ` : ""}recipe fits Meal ${slot.slotId.slice(5)} on ${slot.localDate}: ` +
+  slot.reasons.join(" ");
+const slotKey = (r: { localDate: string; slotId: string }) => `${r.localDate}:${r.slotId}`;
+const notFoundPreview = () => new HttpError(404, "not_found", "Preview not found.");
 function dbError(error: { code?: string; message: string } | null): void {
   if (!error) return;
-  if (["40001", "40P01", "55P03", "23505"].includes(error.code ?? "")) {
-    throw new HttpError(409, "stale_preview", "This plan changed. Preview again.");
-  }
-  if (error.code === "P0002") throw new HttpError(404, "not_found", "Preview not found.");
-  if (["22023", "22P02"].includes(error.code ?? "")) {
-    throw new HttpError(422, "infeasible_plan", "This plan cannot be accepted.");
-  }
+  const code = error.code ?? "";
+  if (["40001", "40P01", "55P03", "23505"].includes(code)) throw new HttpError(409, "stale_preview", "This plan changed. Preview again.");
+  if (code === "P0002") throw notFoundPreview();
+  if (["22023", "22P02"].includes(code)) throw new HttpError(422, "infeasible_plan", "This plan cannot be accepted.");
   throw new HttpError(503, "recipe_plan_unavailable", "Recipe planning is unavailable.", { cause: error });
 }
-/**
- * The preview's freshness: this account's recipe_plan_state rev plus the global catalog rev
- * (W072, migration 20270105110100). Both only grow, so the sum moves when either does;
- * recipe_store_preview and recipe_accept_preview compare the same sum under their locks.
- */
+const must = async <T>(q: PromiseLike<{ data: T; error: { code?: string; message: string } | null }>): Promise<T> => {
+  const res = await q; dbError(res.error); return res.data;
+};
+/** Sum of account plan rev and global catalog rev; SQL preview/accept compare the same sum under locks. */
 async function stateRevision(client: SupabaseClient, userId: string): Promise<number> {
-  const [row, catalog] = await Promise.all([
-    client.from("recipe_plan_state").select("rev").eq("user_id", userId).maybeSingle(),
-    client.from("recipe_catalog_clock").select("rev").eq("id", 1).maybeSingle(),
-  ]);
-  dbError(row.error);
-  dbError(catalog.error);
-  return Number(row.data?.rev ?? 0) + Number(catalog.data?.rev ?? 0);
+  const [row, catalog] = await Promise.all([must(client.from("recipe_plan_state").select("rev").eq("user_id", userId).maybeSingle()),
+    must(client.from("recipe_catalog_clock").select("rev").eq("id", 1).maybeSingle()),]);
+  return Number(row?.rev ?? 0) + Number(catalog?.rev ?? 0);
 }
 async function target(client: SupabaseClient, userId: string, date: string) {
   const row = await activeProfile(client, userId, date);
-  if (!row?.training_macros || !row.rest_macros) {
-    throw new HttpError(409, "needs_profile", "Finish your profile before planning recipes.");
-  }
+  if (!row?.training_macros || !row.rest_macros) throw new HttpError(409, "needs_profile", "Finish your profile before planning recipes.");
   return row;
 }
-/** The slot's selection clock, and the accepted selection a new choice would replace. */
 async function planSelection(client: SupabaseClient, userId: string, date: string, slotId: string) {
-  const row = await client.from("recipe_plan_selections").select("id,plan_revision,superseded_at")
-    .eq("user_id", userId).eq("local_date", date).eq("slot_id", slotId).maybeSingle();
-  dbError(row.error);
-  return { revision: Number(row.data?.plan_revision ?? 0),
-    activeSelectionId: row.data && !row.data.superseded_at ? String(row.data.id) : null };
+  const row = await must(client.from("recipe_plan_selections").select("id,plan_revision,superseded_at")
+    .eq("user_id", userId).eq("local_date", date).eq("slot_id", slotId).maybeSingle());
+  return { revision: Number(row?.plan_revision ?? 0), activeSelectionId: row && !row.superseded_at ? String(row.id) : null };
 }
-/**
- * The account's meal schedule on the server, as Today resolves it (lib/plan.ts): the chosen meal
- * count, else the count the target revision's training calories imply; the saved slot times; the
- * whole-day shift. The period planner places coverage by these clocks (lib/shopping/coverage.ts).
- */
-async function readSchedule(client: SupabaseClient, userId: string,
-  trainingKcal: number | null | undefined): Promise<PlanSchedule> {
-  const row = await client.from("user_settings").select("meals_per_day,slot_times,shift_minutes")
-    .eq("user_id", userId).maybeSingle();
-  dbError(row.error);
-  const value = Number(row.data?.meals_per_day);
+async function readSchedule(client: SupabaseClient, userId: string, trainingKcal: number | null | undefined): Promise<PlanSchedule> {
+  const row = await must(client.from("user_settings").select("meals_per_day,slot_times,shift_minutes").eq("user_id", userId).maybeSingle());
+  const value = Number(row?.meals_per_day);
   const mealsPerDay = Number.isInteger(value) && value >= 2 && value <= 6 ? value : null;
-  const { slotTimes, shiftMinutes } = scheduleFieldsFromRow(row.data);
-  return { mealCount: scheduleMealCount(mealsPerDay, trainingKcal), slotTimes, shiftMinutes };
+  return { mealCount: scheduleMealCount(mealsPerDay, trainingKcal), ...scheduleFieldsFromRow(row) };
 }
-async function countMeals(client: SupabaseClient, userId: string,
-  trainingKcal: number | null | undefined): Promise<number> {
-  return (await readSchedule(client, userId, trainingKcal)).mealCount;
-}
-function choice(recipe: RecipeCandidate, localDate: string, slotId: string,
-  expectedPlanRevision: number, fraction = 1,
-  slotBaseline?: { dayRevision: number; swap: unknown; override: unknown; eaten: unknown },
+type DayRow = {rev?: number; swaps?: Record<string, unknown> | null;
+  item_overrides?: Record<string, unknown> | null; eaten_slots?: Record<string, unknown> | null;
+} | null;
+const baseline = (row: DayRow, slotId: string) => ({dayRevision: row?.rev ?? 0, swap: row?.swaps?.[slotId] ?? null,
+  override: row?.item_overrides?.[slotId] ?? null, eaten: row?.eaten_slots?.[slotId] ?? null,});
+function choice(recipe: RecipeCandidate, localDate: string, slotId: string, expectedPlanRevision: number, fraction = 1,
+  slotBaseline = { dayRevision: 0, swap: null as unknown, override: null as unknown, eaten: null as unknown },
   expectedSelectionId: string | null = null) {
   let adaptation: ReturnType<typeof adaptRecipeServing>;
   try { adaptation = adaptRecipeServing(recipe, fraction, { retainedFractionBySeq: {} }); }
@@ -104,53 +86,32 @@ function choice(recipe: RecipeCandidate, localDate: string, slotId: string,
     if (error instanceof RangeError) throw new HttpError(400, "portion_out_of_range", error.message);
     throw error;
   }
-  return { localDate, slotId, recipeId: recipe.recipeId,
-    recipeRevisionId: recipe.revisionId, recipeName: recipe.name,
-    servingFraction: fraction, ingredientSnapshot: adaptation.lines,
-    nutritionSnapshot: adaptation.nutrition, exactFitAvailable: adaptation.exactFitAvailable,
-    approximateFitAvailable: adaptation.approximateFitAvailable,
-    evidenceIssues: adaptation.issues, expectedPlanRevision, expectedSelectionId,
-    slotBaseline: slotBaseline ?? { dayRevision: 0, swap: null, override: null, eaten: null } };
+  return {localDate, slotId, recipeId: recipe.recipeId, recipeRevisionId: recipe.revisionId, recipeName: recipe.name,
+    servingFraction: fraction, ingredientSnapshot: adaptation.lines, nutritionSnapshot: adaptation.nutrition,
+    exactFitAvailable: adaptation.exactFitAvailable, approximateFitAvailable: adaptation.approximateFitAvailable,
+    evidenceIssues: adaptation.issues, expectedPlanRevision, expectedSelectionId, slotBaseline,};
 }
-function baseline(row: { rev?: number; swaps?: Record<string, unknown> | null;
-  item_overrides?: Record<string, unknown> | null;
-  eaten_slots?: Record<string, unknown> | null } | null, slotId: string) {
-  return { dayRevision: row?.rev ?? 0, swap: row?.swaps?.[slotId] ?? null,
-    override: row?.item_overrides?.[slotId] ?? null,
-    eaten: row?.eaten_slots?.[slotId] ?? null };
-}
-async function storePreview(userId: string, kind: "recipe" | "shopping",
-  proof: Record<string, unknown>, stateRev: number, expiresAt: string): Promise<string> {
-  // The verified request user's ID is the only private input passed to this
-  // narrowly privileged issuer. All account reads above use the auth client.
-  const result = await adminClient().rpc("recipe_store_preview", {
-    p_user_id: userId, p_kind: kind, p_proof: proof, p_state_rev: stateRev,
-    p_expires_at: expiresAt });
-  dbError(result.error);
-  if (typeof result.data !== "string") throw new HttpError(503, "preview_unavailable");
-  return result.data;
+async function storePreview(
+  userId: string, kind: "recipe" | "shopping", proof: Record<string, unknown>, stateRev: number, expiresAt: string,
+) {
+  // Only the verified user's id crosses into the narrowly privileged issuer.
+  const data = await must(adminClient().rpc("recipe_store_preview", {
+    p_user_id: userId, p_kind: kind, p_proof: proof, p_state_rev: stateRev, p_expires_at: expiresAt,}));
+  if (typeof data !== "string") throw new HttpError(503, "preview_unavailable");
+  return data;
 }
 async function proofExpiry(client: SupabaseClient, userId: string): Promise<string> {
   const now = Date.now();
   let end = now + 30 * 60_000;
-  const rows = await client.from("user_dietary_profiles").select("rules")
-    .eq("user_id", userId);
-  dbError(rows.error);
-  // Stored rule expiry and dated-window edges can change eligibility without
-  // a write. End the proof at the first future edge, including soft rules that
-  // might influence candidate selection.
-  for (const profile of rows.data ?? []) {
+  const rows = await must(client.from("user_dietary_profiles").select("rules").eq("user_id", userId));
+  for (const profile of rows ?? []) {
     for (const raw of Array.isArray(profile.rules) ? profile.rules : []) {
-      const rule = raw as { expiresAt?: unknown;
-        activeWindows?: { start?: unknown; end?: unknown }[] };
-      const dates = [rule.expiresAt, ...(Array.isArray(rule.activeWindows)
-        ? rule.activeWindows.flatMap((window) => [window.start, window.end]) : [])];
+      const rule = raw as { expiresAt?: unknown; activeWindows?: { start?: unknown; end?: unknown }[] };
+      const dates = [rule.expiresAt, ...(Array.isArray(rule.activeWindows) ? rule.activeWindows.flatMap((w) => [w.start, w.end]) : [])];
       for (const value of dates) {
         if (typeof value !== "string") continue;
         const time = Date.parse(value);
-        if (!Number.isFinite(time)) {
-          throw new HttpError(409, "rule_review_required", "A dated food rule needs review.");
-        }
+        if (!Number.isFinite(time)) throw new HttpError(409, "rule_review_required", "A dated food rule needs review.");
         if (time > now && time < end) end = time;
       }
     }
@@ -158,108 +119,71 @@ async function proofExpiry(client: SupabaseClient, userId: string): Promise<stri
   return new Date(end).toISOString();
 }
 async function unsupportedPolicyForAccept(client: SupabaseClient, userId: string): Promise<string | null> {
-  const [constraint, settings, profiles] = await Promise.all([
-    client.from("constraint_profiles").select("avoid_allergens,banned_categories,conditions")
-      .eq("user_id", userId).maybeSingle(),
-    client.from("user_settings").select("diet_prefs").eq("user_id", userId).maybeSingle(),
-    client.from("user_dietary_profiles").select("rules").eq("user_id", userId),
-  ]);
-  for (const result of [constraint, settings, profiles]) dbError(result.error);
-  const rules = constraint.data;
-  const hasConstraint = [rules?.avoid_allergens, rules?.banned_categories, rules?.conditions]
-    .some((value) => Array.isArray(value) && value.length > 0);
-  const flags = (settings.data?.diet_prefs as { flags?: unknown } | null)?.flags;
-  const hasHardProfile = (profiles.data ?? []).some((profile) =>
-    (Array.isArray(profile.rules) ? profile.rules : []).some((raw) => {
-      const rule = raw as { strength?: string; confirmation?: string; hardBasis?: string | null };
-      return rule.strength === "never" && rule.confirmation === "confirmed"
-        && Boolean(rule.hardBasis);
-    }));
-  return hasConstraint || (Array.isArray(flags) && flags.length > 0) || hasHardProfile
-    ? "This account's food rules need revision-specific evidence before a recipe can be saved."
-    : null;
+  const [rules, settings, profiles] = await Promise.all([
+    must(client.from("constraint_profiles").select("avoid_allergens,banned_categories,conditions").eq("user_id", userId).maybeSingle()),
+    must(client.from("user_settings").select("diet_prefs").eq("user_id", userId).maybeSingle()),
+    must(client.from("user_dietary_profiles").select("rules").eq("user_id", userId)),]);
+  const hasConstraint = [rules?.avoid_allergens, rules?.banned_categories, rules?.conditions].some((v) => Array.isArray(v) && v.length > 0);
+  const flags = (settings?.diet_prefs as { flags?: unknown } | null)?.flags;
+  const hasHard = (profiles ?? []).some((p) => (Array.isArray(p.rules) ? p.rules : []).some((raw) => {
+    const r = raw as { strength?: string; confirmation?: string; hardBasis?: string | null };
+    return r.strength === "never" && r.confirmation === "confirmed" && Boolean(r.hardBasis);
+  }));
+  return hasConstraint || (Array.isArray(flags) && flags.length > 0) || hasHard
+    ? "This account's food rules need revision-specific evidence before a recipe can be saved." : null;
 }
-
-const RULES_UNCHECKED = "This recipe could not be checked against your current food rules.";
-
-/**
- * A food-rule read inside the recipe preview: any failure is the preview's one explicit exception,
- * 422 `recipe_rules_unchecked` with an unknown mark, never another status, and no proof is stored.
- */
-async function previewRuleRead<T>(read: () => Promise<T>): Promise<T> {
-  try {
-    return await read();
-  } catch (error) {
+const previewRuleRead = async <T>(read: () => Promise<T>): Promise<T> => {
+  try { return await read(); }
+  catch (error) {
     if (error instanceof RecipeRulesUnchecked) throw error;
     throw new RecipeRulesUnchecked({ verdict: "unknown", reason: RULES_UNCHECKED });
   }
-}
-
-export async function previewRecipe(client: SupabaseClient, userId: string, recipeId: string,
-  input: z.infer<typeof recipePreviewBody>): Promise<RecipePreviewResult> {
+};
+export async function previewRecipe(client: SupabaseClient, userId: string, recipeId: string, input: z.infer<typeof recipePreviewBody>,
+): Promise<RecipePreviewResult> {
   const startRev = await stateRevision(client, userId);
   const profileRead = target(client, userId, input.date);
-  const [detail, profile, count, revision, dayRow, logged] = await Promise.all([
-    loadMarkedRecipeDetail(client, userId, recipeId, day(input.date)),
-    profileRead,
-    profileRead.then((row) => countMeals(client, userId, row.training_macros?.kcal)),
+  const [detail, profile, schedule, revision, dayRow, logged] = await Promise.all([
+    loadMarkedRecipeDetail(client, userId, recipeId, day(input.date)), profileRead,
+    profileRead.then((row) => readSchedule(client, userId, row.training_macros?.kcal)),
     planSelection(client, userId, input.date, input.slotId),
-    client.from("plan_days").select("rev,eaten_slots,day_type_override,item_overrides,swaps")
-      .eq("user_id", userId)
-      .eq("local_date", input.date).maybeSingle(),
-    // Food already logged that day takes its calories out of the slot the recipe is aimed at.
-    loggedEntries(client, userId, input.date),
-  ]);
-  dbError(dayRow.error);
-  if (Number(input.slotId.slice(5)) > count) {
+    must(client.from("plan_days").select("rev,eaten_slots,day_type_override,item_overrides,swaps")
+      .eq("user_id", userId).eq("local_date", input.date).maybeSingle()), loggedEntries(client, userId, input.date),]);
+  if (Number(input.slotId.slice(5)) > schedule.mealCount) {
     throw new HttpError(400, "slot_unavailable", "Choose a meal slot in your current schedule.");
   }
   if (!detail) throw new HttpError(404, "not_found", "Recipe not found.");
-  // Rules that could not be read make no proof: an explicit 422 carrying the unknown mark.
   if (detail.rulesFingerprint === null) {
-    throw new RecipeRulesUnchecked(detail.recipe.ruleMark
-      ?? { verdict: "unknown", reason: RULES_UNCHECKED });
+    throw new RecipeRulesUnchecked(detail.recipe.ruleMark ?? { verdict: "unknown", reason: RULES_UNCHECKED });
   }
-  const rulesFingerprint = detail.rulesFingerprint;
   if (detail.recipe.eligibility.status !== "eligible") {
     throw new HttpError(422, "recipe_ineligible", detail.recipe.eligibility.reasons[0]?.message);
   }
-  const unsupportedPolicy = await previewRuleRead(() => unsupportedPolicyForAccept(client, userId));
-  if (unsupportedPolicy) throw new HttpError(422, "recipe_policy_requires_review", unsupportedPolicy);
-  if (dayRow.data?.eaten_slots?.[input.slotId]?.eaten_at) {
-    throw new HttpError(409, "already_eaten", "This meal has already been eaten.");
-  }
-  const aimed = authoritativeSlotTarget(profile, input.date, count, input.slotId, dayRow.data,
-    logged.map(({ entry }) => entry));
+  const unsupported = await previewRuleRead(() => unsupportedPolicyForAccept(client, userId));
+  if (unsupported) throw new HttpError(422, "recipe_policy_requires_review", unsupported);
+  if (dayRow?.eaten_slots?.[input.slotId]?.eaten_at) throw new HttpError(409, "already_eaten", "This meal has already been eaten.");
+  const aimed = authoritativeSlotTarget(profile, input.date, schedule.mealCount, input.slotId, dayRow, logged.map(({ entry }) => entry));
   if (!aimed) throw new HttpError(409, "slot_unavailable", "This meal slot cannot be planned.");
-  // Choosing a recipe for this one slot is the explicit replacement of its accepted selection.
   const selected = choice(detail.recipe, input.date, input.slotId, revision.revision,
     input.servingFraction ?? suggestedServingFraction(detail.recipe, aimed.kcal),
-    baseline(dayRow.data, input.slotId), revision.activeSelectionId);
-  const gap = Object.fromEntries(macros.map((key) => [key,
-    selected.nutritionSnapshot[key]?.value == null ? null
-      : Math.round((selected.nutritionSnapshot[key].value! - aimed[key]) * 10) / 10])) as Record<keyof Macros, number | null>;
-  const authority = { targetRevisionId: profile.id, targetRevision: profile.rev,
-    rulesFingerprint, planRevision: revision.revision, stateRevision: startRev };
-  const proof = { authorityDate: input.date, authority, choices: [selected],
-    blockingIssues: [] as string[] };
-  // The proof's expiry reads the stored rules' dated edges: a failed read stores no proof.
+    baseline(dayRow, input.slotId), revision.activeSelectionId);
+  const gap = Object.fromEntries(MACROS.map((k) => [k,
+    selected.nutritionSnapshot[k]?.value == null ? null : Math.round((selected.nutritionSnapshot[k].value! - aimed[k]) * 10) / 10,
+  ])) as Record<keyof Macros, number | null>;
+  const authority = {targetRevisionId: profile.id, targetRevision: profile.rev,
+    rulesFingerprint: detail.rulesFingerprint, planRevision: revision.revision, stateRevision: startRev,};
   const expiresAt = await previewRuleRead(() => proofExpiry(client, userId));
-  const previewId = await storePreview(userId, "recipe", proof, startRev, expiresAt);
-  return { previewId, recipe: detail.recipe, servingFraction: selected.servingFraction,
+  const previewId = await storePreview(userId, "recipe",
+    { authorityDate: input.date, authority, choices: [selected], blockingIssues: [] as string[] }, startRev, expiresAt);
+  return {previewId, recipe: detail.recipe, servingFraction: selected.servingFraction,
     ingredientSnapshot: selected.ingredientSnapshot, nutritionSnapshot: selected.nutritionSnapshot,
-    gap, mealTarget: aimed, exactFitAvailable: selected.exactFitAvailable,
-    approximateFitAvailable: selected.approximateFitAvailable,
+    gap, mealTarget: aimed, exactFitAvailable: selected.exactFitAvailable, approximateFitAvailable: selected.approximateFitAvailable,
     evidenceIssues: selected.evidenceIssues, authority,
-    ruleMark: candidateRuleMark(detail.recipe, selected.ingredientSnapshot),
-    ruleFlags: detail.preferenceFlags ?? [] };
+    ruleMark: candidateRuleMark(detail.recipe, selected.ingredientSnapshot), ruleFlags: detail.preferenceFlags ?? [],};
 }
-/**
- * An accepted recipe outside the loaded candidates, only at the revision the user accepted. A
- * withdrawn recipe blocks its own slot, never the whole preview (audit A047).
- */
-async function keptRecipe(client: SupabaseClient, userId: string,
-  row: { recipe_id: string; recipe_revision_id: string; local_date: string },
+/** Withdrawn accepted recipes block only their own slot, never the whole period preview. */
+async function keptRecipe(
+  client: SupabaseClient, userId: string, row: { recipe_id: string; recipe_revision_id: string; local_date: string },
 ): Promise<RecipeCandidate | "withdrawn" | null> {
   try {
     const detail = await loadRecipeDetail(client, userId, row.recipe_id, day(row.local_date));
@@ -269,288 +193,187 @@ async function keptRecipe(client: SupabaseClient, userId: string,
     throw error;
   }
 }
-function periodFromDraft(userId: string, id: string,
-  draft: z.infer<typeof shoppingPreviewBody>["draft"]): ShoppingPeriod {
-  const { mealPeople: rawMealPeople, ...rest } = draft;
-  const mealPeople = normalizeMealPeople(rawMealPeople);
-  return { ...rest, ...(mealPeople ? { mealPeople } : {}), id, userId, planRevision: 0, revision: 0 };
+function mergePeriod(
+  userId: string, id: string, draft: z.infer<typeof shoppingPreviewBody>["draft"], base?: ShoppingPeriod,
+): ShoppingPeriod {
+  const { mealPeople: rawPeople, ...draftRest } = draft;
+  const mealPeople = normalizeMealPeople(rawPeople);
+  const mp = mealPeople ? { mealPeople } : {};
+  if (!base) return { ...draftRest, ...mp, id, userId, planRevision: 0, revision: 0 };
+  const baseRest: Partial<ShoppingPeriod> = { ...base };
+  delete baseRest.mealPeople;
+  return { ...baseRest, ...draftRest, ...mp } as ShoppingPeriod;
 }
-function fingerprint(value: unknown): string {
-  // Stable enough for display; SQL's state clock is the concurrency authority.
-  return JSON.stringify(value);
-}
-function partialList(): HttpError {
-  return new HttpError(503, "shopping_unavailable", "Shopping is unavailable. Try again shortly.");
-}
-/** "Lunch (Meal 1)" — the meal by its clock's name; "Meal 3" alone for an overnight slot. */
-function mealLabel(slotId: string, occasion: string | undefined): string {
-  const meal = `Meal ${slotId.slice(5)}`;
-  return occasion && occasion !== "other" ? `${occasion[0].toUpperCase()}${occasion.slice(1)} (${meal})` : meal;
-}
-/** "No breakfast recipe fits Meal 1 on 2026-10-01: …" — the meal by name, never a bare slot id. */
-function unfilledLine(slot: { localDate: string; slotId: string; reasons: string[] },
-  occasion: string | undefined): string {
-  const meal = occasion && occasion !== "other" ? `${occasion} ` : "";
-  return `No ${meal}recipe fits Meal ${slot.slotId.slice(5)} on ${slot.localDate}: ${slot.reasons.join(" ")}`;
-}
-export async function previewShopping(client: SupabaseClient, userId: string,
-  input: z.infer<typeof shoppingPreviewBody>): Promise<ShoppingPreviewResult> {
-  const windows = periodWindows(periodFromDraft(userId, input.periodId ?? randomUUID(), input.draft));
-  if (windows.length > 5) throw new HttpError(400, "bad_period", "Plan at most 31 days.");
+export async function previewShopping(client: SupabaseClient, userId: string, input: z.infer<typeof shoppingPreviewBody>,
+): Promise<ShoppingPreviewResult> {
+  const draftId = input.periodId ?? randomUUID();
+  if (periodWindows(mergePeriod(userId, draftId, input.draft)).length > 5) throw new HttpError(400, "bad_period", "Plan at most 31 days.");
   const startRev = await stateRevision(client, userId);
   const existing = input.periodId ? await getPeriod(client, userId, input.periodId) : null;
-  // A cut-off read of the saved list must never feed pins, edits or the list fingerprint.
   if (existing && !existing.readComplete) throw partialList();
   if (existing && existing.period.revision !== input.expectedRevision) {
     throw new HttpError(409, "stale_revision", "This period changed. Preview again.");
   }
-  const mealPeople = normalizeMealPeople(input.draft.mealPeople);
-  const { mealPeople: _inputMealPeople, ...draftRest } = input.draft;
-  const period: ShoppingPeriod = existing
-    ? (() => {
-      const { mealPeople: _existingMealPeople, ...existingRest } = existing.period;
-      return { ...existingRest, ...draftRest, ...(mealPeople ? { mealPeople } : {}) };
-    })()
-    : periodFromDraft(userId, randomUUID(), input.draft);
+  const period = mergePeriod(userId, draftId, input.draft, existing?.period);
   const parsed = input.draft.mealCoverage.map(parseCoverage);
-  if (parsed.some((label) => label === null) || parsed.length === 0) {
+  if (!parsed.length || parsed.some((label) => label === null)) {
     throw new HttpError(400, "bad_coverage", "Choose breakfast, lunch, dinner, snack or meal 1–6.");
   }
   const coverage = parsed as CoverageLabel[];
   const profile = await target(client, userId, period.startDate);
-  const transitions = await client.from("target_profiles").select("id,effective_from")
-    .eq("user_id", userId).gt("effective_from", period.startDate)
-    .lte("effective_from", period.endDate).order("effective_from").limit(1);
-  dbError(transitions.error);
-  if (transitions.data?.length) {
-    const change = String(transitions.data[0].effective_from);
-    const shorterEnd = addDay(change, -1);
+  const transitions = await must(client.from("target_profiles").select("id,effective_from")
+    .eq("user_id", userId).gt("effective_from", period.startDate).lte("effective_from", period.endDate).order("effective_from").limit(1));
+  if (transitions?.length) {
+    const change = String(transitions[0].effective_from);
     throw new HttpError(409, "target_changes_in_period",
-      `A target revision starts on ${change}. Plan ${period.startDate} through ${shorterEnd}, then start a new period on ${change}.`);
+      `A target revision starts on ${change}. Plan ${period.startDate} through ${addDay(change, -1)}, ` +
+      `then start a new period on ${change}.`);
   }
   const schedule = await readSchedule(client, userId, profile.training_macros?.kcal);
-  const mealCount = schedule.mealCount;
-  if (coverage.some((label) => label.kind === "slot" && Number(label.slotId.slice(5)) > mealCount)) {
+  if (coverage.some((label) => label.kind === "slot" && Number(label.slotId.slice(5)) > schedule.mealCount)) {
     throw new HttpError(400, "slot_unavailable", "Choose meals in your current schedule.");
   }
-  const [catalog, pantry, planned, acceptedRows] = await Promise.all([
-    loadRecipeCandidates(client, userId, { query: "", limit: 64 }, day(period.startDate),
-      () => accountTasteValues(client, userId)),
-    listPantry(client, userId),
-    client.from("plan_days").select("local_date,rev,eaten_slots,day_type_override,item_overrides,swaps")
-      .eq("user_id", userId).gte("local_date", period.startDate).lte("local_date", period.endDate),
-    client.from("recipe_plan_selections")
+  const [catalog, pantry, planned, acceptedRows, logDates] = await Promise.all([
+    loadRecipeCandidates(client, userId, { query: "", limit: 64 }, day(period.startDate), () => accountTasteValues(client, userId)),
+    listPantry(client, userId), must(client.from("plan_days").select("local_date,rev,eaten_slots,day_type_override,item_overrides,swaps")
+      .eq("user_id", userId).gte("local_date", period.startDate).lte("local_date", period.endDate)),
+    must(client.from("recipe_plan_selections")
       .select("id,local_date,slot_id,recipe_id,recipe_revision_id,recipe_name,serving_fraction,plan_revision")
-      .eq("user_id", userId).gte("local_date", period.startDate).lte("local_date", period.endDate)
-      .is("superseded_at", null),
-  ]);
-  dbError(planned.error);
-  dbError(acceptedRows.error);
-  const days = new Map((planned.data ?? []).map((row) => [row.local_date, row]));
-  const accepted = new Map((acceptedRows.data ?? []).map((row) =>
-    [`${row.local_date}:${row.slot_id}`, row]));
-  // Logged food counts against each day's slots too; only days that have logs are read in full.
-  const logDates = await client.from("log_entries").select("local_date").eq("user_id", userId)
-    .gte("local_date", period.startDate).lte("local_date", period.endDate).is("deleted_at", null);
-  dbError(logDates.error);
-  const loggedByDate = new Map(await Promise.all([...new Set((logDates.data ?? [])
-    .map((row) => row.local_date as string))].map(async (date) =>
-    [date, (await loggedEntries(client, userId, date)).map(({ entry }) => entry)] as const)));
-  const eaten = new Set((planned.data ?? []).flatMap((row) =>
-    Object.entries(row.eaten_slots ?? {}).filter(([, value]) =>
-      Boolean((value as { eaten_at?: string })?.eaten_at)).map(([slot]) => `${row.local_date}:${slot}`)));
-  const slots: PlanSlot[] = [];
-  const blockedEdits: string[] = [];
-  const keptRows: (NonNullable<typeof acceptedRows.data>[number] & { occasion?: PlanSlot["occasion"]; coverageKey?: MealPeopleKey })[] = [];
-  const fallbacks: CoverageFallback[] = [];
+      .eq("user_id", userId).gte("local_date", period.startDate).lte("local_date", period.endDate).is("superseded_at", null)),
+    must(client.from("log_entries").select("local_date").eq("user_id", userId)
+      .gte("local_date", period.startDate).lte("local_date", period.endDate).is("deleted_at", null)),]);
+  const days = new Map((planned ?? []).map((row) => [row.local_date, row]));
+  const accepted = new Map((acceptedRows ?? []).map((row) => [`${row.local_date}:${row.slot_id}`, row]));
+  const loggedByDate = new Map(await Promise.all([...new Set((logDates ?? []).map((r) => r.local_date as string))]
+    .map(async (d) => [d, (await loggedEntries(client, userId, d)).map(({ entry }) => entry)] as const)));
+  const [slots, blockedEdits, fallbacks]: [PlanSlot[], string[], CoverageFallback[]] = [[], [], []];
+  const keptRows: (NonNullable<typeof acceptedRows>[number] & { occasion?: PlanSlot["occasion"]; coverageKey?: MealPeopleKey })[] = [];
   for (let date = period.startDate; date <= period.endDate; date = addDay(date, 1)) {
     const row = days.get(date);
-    // Each meal word lands in the slot whose clock on THIS date is that meal (Phase 17 O4).
-    const placed = placeCoverage(coverage, date,
-      slotClocksFor(schedule, row?.item_overrides as Record<string, unknown> | null | undefined));
+    const clocks = slotClocksFor(schedule, row?.item_overrides as Record<string, unknown> | null | undefined);
+    const placed = placeCoverage(coverage, date, clocks);
     fallbacks.push(...placed.fallbacks);
     for (const clock of placed.slots) {
       const { slotId, occasion } = clock;
       const coverageKey = coverageOccasionForSlot(clock, placed.fallbacks);
-      // An eaten slot is final and needs nothing bought. Its tick freezes the plate as an override
-      // without followPlan, which is not a user edit (browser walk 2026-12-08 E2E-3).
-      if (eaten.has(`${date}:${slotId}`)) continue;
+      // Eaten ticks freeze the plate without followPlan; skip them instead of treating them as user edits.
+      if ((row?.eaten_slots?.[slotId] as { eaten_at?: string } | undefined)?.eaten_at) continue;
       const override = row?.item_overrides?.[slotId] as SlotOverride | undefined;
       if (row?.swaps?.[slotId] || (override && !override.followPlan)) {
-        blockedEdits.push(`${mealLabel(slotId, occasion)} on ${date} has a saved edit or swap.`);
-        continue;
+        blockedEdits.push(`${mealLabel(slotId, occasion)} on ${date} has a saved edit or swap.`); continue;
       }
-      // An accepted recipe is the user's choice: keep it, never re-choose it (finding S1).
       const chosen = accepted.get(`${date}:${slotId}`);
-      if (chosen) {
-        keptRows.push({ ...chosen, occasion, ...(coverageKey ? { coverageKey } : {}) });
-        continue;
-      }
-      const aimed = authoritativeSlotTarget(profile, date, mealCount, slotId, row ?? null,
-        loggedByDate.get(date) ?? []);
-      slots.push({ localDate: date, slotId, targetKcal: aimed?.kcal ?? null,
-        targetProtein: aimed?.protein ?? null, occasion, ...(coverageKey ? { coverageKey } : {}) });
+      if (chosen) { keptRows.push({ ...chosen, occasion, ...(coverageKey ? { coverageKey } : {}) }); continue; }
+      const aimed = authoritativeSlotTarget(profile, date, schedule.mealCount, slotId, row ?? null, loggedByDate.get(date) ?? []);
+      slots.push({localDate: date, slotId, targetKcal: aimed?.kcal ?? null, targetProtein: aimed?.protein ?? null,
+        occasion, ...(coverageKey ? { coverageKey } : {}),});
     }
   }
-  if (slots.length + keptRows.length + blockedEdits.length > 186) {
-    throw new HttpError(400, "too_many_slots");
-  }
-  const kept: KeptSlot[] = [];
-  const keptBlocked: string[] = [];
-  const keptKept: string[] = [];
+  if (slots.length + keptRows.length + blockedEdits.length > 186) throw new HttpError(400, "too_many_slots");
+  const [kept, keptBlocked, keptKept]: [KeptSlot[], string[], string[]] = [[], [], []];
   for (const row of keptRows) {
     const label = `${row.recipe_name} on ${row.local_date} Meal ${String(row.slot_id).slice(5)}`;
-    const recipe = catalog.candidates.find((item) => item.revisionId === row.recipe_revision_id)
-      ?? await keptRecipe(client, userId, row);
-    if (recipe === "withdrawn") {
-      keptBlocked.push(`Your chosen ${label} is no longer in the recipe catalog. Choose that meal again before planning this period.`);
-    } else if (!recipe) {
-      keptBlocked.push(`Your chosen ${label} changed in the recipe catalog. Choose that meal again before planning this period.`);
+    const recipe = catalog.candidates.find((item) => item.revisionId === row.recipe_revision_id) ?? await keptRecipe(client, userId, row);
+    if (recipe === "withdrawn" || !recipe) {
+      const why = recipe === "withdrawn" ? "is no longer in" : "changed in";
+      keptBlocked.push(`Your chosen ${label} ${why} the recipe catalog. Choose that meal again before planning this period.`);
     } else if (recipe.eligibility.status !== "eligible") {
       keptBlocked.push(`Your chosen ${label} no longer fits your food rules. Choose another recipe for that meal first.`);
     } else {
-      kept.push({ localDate: row.local_date, slotId: row.slot_id, recipe,
-        servingFraction: Number(row.serving_fraction), selectionId: String(row.id),
-        ...(row.occasion ? { occasion: row.occasion } : {}),
-        ...(row.coverageKey ? { coverageKey: row.coverageKey } : {}) });
+      kept.push({localDate: row.local_date, slotId: row.slot_id, recipe, servingFraction: Number(row.serving_fraction),
+        selectionId: String(row.id), ...(row.occasion ? { occasion: row.occasion } : {}),
+        ...(row.coverageKey ? { coverageKey: row.coverageKey } : {}),});
       keptKept.push(`Keeps your chosen ${label}.`);
     }
   }
   const keptById = new Map(keptRows.map((row) => [String(row.id), row]));
-  const pins = (existing?.lines ?? []).filter((line) => line.pinned && line.identity)
-    .map((line) => line.identity!);
-  const preview = planShoppingPeriod({ period, slots, kept, candidates: catalog.candidates,
+  const pins = (existing?.lines ?? []).filter((l) => l.pinned && l.identity).map((l) => l.identity!);
+  const preview = planShoppingPeriod({period, slots, kept, candidates: catalog.candidates,
     ...(input.excludeRecipeIds?.length ? { excludeRecipeIds: input.excludeRecipeIds } : {}),
     ...(catalog.taste ? { taste: catalog.taste } : {}),
-    basket: input.basket, pins, aggregate: { pantry, existingLines: existing?.lines,
-      identityFor: ingredientIdentity }, existingPurchaseWindows: existing?.purchaseWindows });
-  const { lines: proposedLines, retained } = preserveEditedLines(existing?.lines ?? [],
-    preview.shopping.lines);
-  const blockingIssues = [
-    ...blockedEdits,
-    ...keptBlocked,
-    ...preview.unfilledSlots.map((slot) => unfilledLine(slot,
-      slots.find((row) => row.localDate === slot.localDate && row.slotId === slot.slotId)?.occasion)),
-    ...(period.lockMode !== "none" && preview.proposedAdditions.length
-      ? ["The locked basket would need additional ingredients."] : []),
-  ];
+    basket: input.basket, pins, aggregate: { pantry, existingLines: existing?.lines, identityFor: ingredientIdentity },
+    existingPurchaseWindows: existing?.purchaseWindows,});
+  const { lines: proposedLines, retained } = preserveEditedLines(existing?.lines ?? [], preview.shopping.lines);
+  const slotOccasion = new Map(slots.map((r) => [slotKey(r), r.occasion]));
+  const blockingIssues = [...blockedEdits, ...keptBlocked,
+    ...preview.unfilledSlots.map((slot) => unfilledLine(slot, slotOccasion.get(slotKey(slot)))),
+    ...(period.lockMode !== "none" && preview.proposedAdditions.length ? ["The locked basket would need additional ingredients."] : []),];
   const unsupportedPolicy = await unsupportedPolicyForAccept(client, userId);
   if (unsupportedPolicy) blockingIssues.push(unsupportedPolicy);
-  const informationalIssues = [...keptKept, ...describeFallbacks(confirmFallbacks(fallbacks,
-    new Set(preview.choices.map((row) => `${row.localDate}:${row.slotId}`)))), ...preview.shopping.issues,
-    ...preview.shopping.price.unknownReasons, ...preview.compromise,
-    ...retained.map((line) => `${line.name} will remain on your list as a manual item because it has a bought mark, pin or note.`)];
+  const informationalIssues = [...keptKept, ...describeFallbacks(confirmFallbacks(fallbacks, new Set(preview.choices.map(slotKey)))),
+    ...preview.shopping.issues, ...preview.shopping.price.unknownReasons, ...preview.compromise,
+    ...retained.map((line) => `${line.name} will remain on your list as a manual item because it has a bought mark, pin or note.`),];
   const choices = await Promise.all(preview.choices.map(async (row) => {
     const keptRow = row.keptSelectionId ? keptById.get(row.keptSelectionId) : undefined;
-    // A kept slot carries the exact accepted row the SQL accept must still find unchanged.
-    const selection = keptRow
-      ? { revision: Number(keptRow.plan_revision), activeSelectionId: String(keptRow.id) }
+    const selection = keptRow ? { revision: Number(keptRow.plan_revision), activeSelectionId: String(keptRow.id) }
       : await planSelection(client, userId, row.localDate, row.slotId);
-    return {
-    ...choice(row.recipe as RecipeCandidate, row.localDate, row.slotId,
-      selection.revision, row.servingFraction,
-      baseline(days.get(row.localDate) ?? null, row.slotId), selection.activeSelectionId),
-    ...(keptRow ? { keptSelectionId: String(keptRow.id) } : {}),
-    ...(row.dinerKey ? { dinerKey: row.dinerKey } : {}),
-    batchId: row.batchId, servingsConsumed: row.servingsConsumed,
-    preparedOn: row.preparedOn, reuseLimitDays: row.reuseLimitDays,
-    storageGuidance: row.storageGuidance,
-    };
+    return {...choice(row.recipe as RecipeCandidate, row.localDate, row.slotId, selection.revision, row.servingFraction,
+        baseline(days.get(row.localDate) ?? null, row.slotId), selection.activeSelectionId),
+      ...(keptRow ? { keptSelectionId: String(keptRow.id) } : {}), ...(row.dinerKey ? { dinerKey: row.dinerKey } : {}),
+      batchId: row.batchId, servingsConsumed: row.servingsConsumed, preparedOn: row.preparedOn,
+      reuseLimitDays: row.reuseLimitDays, storageGuidance: row.storageGuidance,};
   }));
   for (const row of choices) {
-    if (!row.approximateFitAvailable) {
-      blockingIssues.push(`${row.recipeName} has incomplete nutrition for ${row.localDate}.`);
-    }
+    if (!row.approximateFitAvailable) blockingIssues.push(`${row.recipeName} has incomplete nutrition for ${row.localDate}.`);
   }
-  const authority = { targetRevisionId: profile.id, targetRevision: profile.rev,
-    rulesFingerprint: catalog.rulesFingerprint, stateRevision: startRev,
-    periodRevision: existing?.period.revision ?? null,
-    pantryFingerprint: fingerprint(pantry.map((row) => [row.id, row.revision])),
-    listFingerprint: fingerprint((existing?.lines ?? []).map((row) => [row.id, row.revision])) };
-  const proof = { authorityDate: period.startDate, authority,
-    periodId: existing?.period.id ?? null, periodRevision: existing?.period.revision ?? null,
-    period, basket: input.basket, choices, lines: proposedLines,
-    replenishment: preview.replenishment, blockingIssues };
-  const previewId = await storePreview(userId, "shopping", proof, startRev,
-    await proofExpiry(client, userId));
-  // The wire carries each choice's protein gap (audit S3); the stored proof does not need it.
-  const wire: ShoppingPreviewResult = { previewId, period, choices: choices.map((row, index) => {
-    const { dinerKey: _dinerKey, ...wireChoice } = row;
-    return { ...wireChoice,
-      id: row.keptSelectionId ?? "",
-      planRevision: row.expectedPlanRevision,
-      proteinGapGrams: preview.choices[index]?.proteinGapGrams ?? null };
-  }), lines: proposedLines,
-    informationalIssues, blockingIssues, authority, windows: preview.windows,
-    replenishment: preview.replenishment, unmetPins: preview.unmetPins,
-    unfilledSlots: preview.unfilledSlots, proposedAdditions: preview.proposedAdditions,
-    compromise: preview.compromise, price: preview.shopping.price };
+  const authority = {targetRevisionId: profile.id, targetRevision: profile.rev, rulesFingerprint: catalog.rulesFingerprint,
+    stateRevision: startRev, periodRevision: existing?.period.revision ?? null,
+    pantryFingerprint: JSON.stringify(pantry.map((r) => [r.id, r.revision])),
+    listFingerprint: JSON.stringify((existing?.lines ?? []).map((r) => [r.id, r.revision])),};
+  const proof = {authorityDate: period.startDate, authority, periodId: existing?.period.id ?? null,
+    periodRevision: existing?.period.revision ?? null, period, basket: input.basket, choices, lines: proposedLines,
+    replenishment: preview.replenishment, blockingIssues,};
+  const previewId = await storePreview(userId, "shopping", proof, startRev, await proofExpiry(client, userId));
+  const wire: ShoppingPreviewResult = {previewId, period, choices: choices.map(({ dinerKey: _dinerKey, ...row }, i) => ({
+      ...row, id: row.keptSelectionId ?? "", planRevision: row.expectedPlanRevision,
+      proteinGapGrams: preview.choices[i]?.proteinGapGrams ?? null,})),
+    lines: proposedLines, informationalIssues, blockingIssues, authority,
+    windows: preview.windows, replenishment: preview.replenishment, unmetPins: preview.unmetPins,
+    unfilledSlots: preview.unfilledSlots, proposedAdditions: preview.proposedAdditions, compromise: preview.compromise,
+    price: preview.shopping.price,};
   return withPreviewPrice(client, userId, wire, existing?.readComplete ?? true);
 }
-/**
- * The preview's recipes judged again under the rules of THIS moment, before anything is written. The
- * SQL accept compares the plan and catalog clocks, and a food avoided by name only moves neither, so
- * a preview made before that mark would still be accepted. A mark that lands between this read and
- * the write is the one case left; closing it needs the check inside the SQL accept.
- */
+/** Re-judges preview recipes under current rules since avoid-by-name edits do not move SQL clocks. */
 async function recheckRules(client: SupabaseClient, userId: string, proof: unknown): Promise<void> {
-  const { authorityDate, choices } = proof as { authorityDate?: string;
-    choices?: { recipeRevisionId: string; ingredientSnapshot?: unknown[] }[] };
+  const { authorityDate, choices } = proof as {
+    authorityDate?: string; choices?: { recipeRevisionId: string; ingredientSnapshot?: unknown[] }[];
+  };
   if (!choices?.length) return;
-  const marks = await acceptedSelectionRuleMarks(client, userId, choices.map((row, at) =>
-    ({ id: String(at), recipeRevisionId: row.recipeRevisionId, ingredientSnapshot: row.ingredientSnapshot })), authorityDate ? day(authorityDate) : undefined);
+  const marks = await acceptedSelectionRuleMarks(client, userId,
+    choices.map((row, at) => ({ id: String(at), recipeRevisionId: row.recipeRevisionId, ingredientSnapshot: row.ingredientSnapshot })),
+    authorityDate ? day(authorityDate) : undefined);
   const refused = [...marks.values()].find((mark) => mark !== null);
   if (!refused) return;
-  // No flags: the rules themselves were not read, so a fresh preview would not help yet.
   if (!marks.preferenceFlags) throw new HttpError(503, "recipe_policy_unavailable", refused.reason);
   throw new HttpError(409, "stale_preview", "Your food rules changed. Preview again.");
 }
-/**
- * Accepts a stored preview (POST /api/recipes/[id]/plan, POST /api/shopping/accept). A retry with
- * the same requestId answers the first accept's result while the preview row exists. The daily
- * retention purge (W044, `recipe_plan_previews_purge`) deletes a preview 7 days after it expired,
- * accepted or not, so a retried accept after that answers 404 `not_found` (from each route's own
- * preview lookup, else the read below if the purge lands in between); the accepted selection
- * and shopping period are not touched. A caller that gets it re-reads the plan to learn whether
- * the first accept landed.
- */
-export async function acceptPreview(client: SupabaseClient, userId: string,
-  previewId: string, requestId: string, acceptApproximate: boolean):
-  Promise<{ period: ShoppingPeriod | null; lines: import("@/lib/shopping/types").ShoppingLine[];
-    purchaseWindows: import("@/lib/shopping/types").ShoppingPurchaseWindow[];
-    selections: AcceptedRecipeSelection[] }> {
-  const stored = await client.from("recipe_plan_previews").select("kind,proof,accepted_request_id")
-    .eq("id", previewId).eq("user_id", userId).maybeSingle();
-  dbError(stored.error);
-  if (!stored.data) throw new HttpError(404, "not_found", "Preview not found.");
-  // A retry of an accept that landed answers that accept, whatever the rules say now.
-  if (!stored.data.accepted_request_id) await recheckRules(client, userId, stored.data.proof);
-  const result = await client.rpc("recipe_accept_preview", { p_preview_id: previewId,
-    p_request_id: requestId, p_accept_approximate: acceptApproximate });
-  dbError(result.error);
-  const data = result.data as { periodId: string | null; selections: Record<string, unknown>[] };
+/** Accepts a stored preview; retries with the same requestId replay the result until the 7-day retention purge. */
+export async function acceptPreview(
+  client: SupabaseClient, userId: string, previewId: string, requestId: string, acceptApproximate: boolean,
+): Promise<{
+  period: ShoppingPeriod | null; lines: ShoppingLine[];
+  purchaseWindows: ShoppingPurchaseWindow[]; selections: AcceptedRecipeSelection[];
+}> {
+  const stored = await must(client.from("recipe_plan_previews").select("kind,proof,accepted_request_id")
+    .eq("id", previewId).eq("user_id", userId).maybeSingle());
+  if (!stored) throw notFoundPreview();
+  if (!stored.accepted_request_id) await recheckRules(client, userId, stored.proof);
+  const data = (await must(client.rpc("recipe_accept_preview", {
+    p_preview_id: previewId, p_request_id: requestId, p_accept_approximate: acceptApproximate,
+  }))) as { periodId: string | null; selections: Record<string, unknown>[] };
   const period = data.periodId ? await getPeriod(client, userId, data.periodId) : null;
-  // The accept has landed; a retry with the same requestId answers it again, so a cut-off read of
-  // the new list asks for that retry rather than returning a list that is only part of it.
   if (period && !period.readComplete) throw partialList();
-  const selections = data.selections.map((row) => ({
+  const selections: AcceptedRecipeSelection[] = data.selections.map((row) => ({
     id: String(row.id), localDate: String(row.local_date), slotId: String(row.slot_id),
     recipeId: String(row.recipe_id), recipeRevisionId: String(row.recipe_revision_id),
     recipeName: String(row.recipe_name), servingFraction: Number(row.serving_fraction),
     ingredientSnapshot: row.ingredient_snapshot as AcceptedRecipeSelection["ingredientSnapshot"],
     nutritionSnapshot: row.nutrition_snapshot as AcceptedRecipeSelection["nutritionSnapshot"],
-    exactFitAvailable: Boolean(row.exact_fit_available),
-    approximateFitAvailable: Boolean(row.approximate_fit_available),
+    exactFitAvailable: Boolean(row.exact_fit_available), approximateFitAvailable: Boolean(row.approximate_fit_available),
     evidenceIssues: row.evidence_issues as AcceptedRecipeSelection["evidenceIssues"],
-    planRevision: Number(row.plan_revision),
-    baselineSwap: row.baseline_swap ?? null,
-    baselineOverride: row.baseline_override ?? null,
-    acceptedAt: String(row.accepted_at),
+    planRevision: Number(row.plan_revision), baselineSwap: row.baseline_swap ?? null,
+    baselineOverride: row.baseline_override ?? null, acceptedAt: String(row.accepted_at),
     batchId: row.batch_id as string | null, preparedOn: row.prepared_on as string | undefined,
-    reuseLimitDays: row.reuse_limit_days as 3 | undefined,
-    storageGuidance: row.storage_guidance as string | undefined,
-  }));
-  return { period: period?.period ?? null, lines: period?.lines ?? [],
-    purchaseWindows: period?.purchaseWindows ?? [], selections };
+    reuseLimitDays: row.reuse_limit_days as 3 | undefined, storageGuidance: row.storage_guidance as string | undefined,}));
+  return { period: period?.period ?? null, lines: period?.lines ?? [], purchaseWindows: period?.purchaseWindows ?? [], selections };
 }
-export { noStore };

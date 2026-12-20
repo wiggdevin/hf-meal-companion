@@ -1,8 +1,5 @@
 // @vitest-environment jsdom
-/**
- * JADOS 05a: the part of the app that reads and writes sessions loads on demand, so it can be missing
- * on a phone that was never online since. Synthetic data only.
- */
+/** JADOS 05a: sessions-client loads on demand and can be missing offline. Synthetic data only. */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import TrainingArea from "@/components/training/TrainingArea";
@@ -22,18 +19,16 @@ vi.mock("@/lib/training/sessions-client", () => {
 afterEach(cleanup);
 
 it("says what is missing, not that the storage is broken, and goes on as soon as it can be fetched", async () => {
-  markAccountReady(await resetTestAccount());
-  render(<TrainingArea />);
-  expect(await screen.findByText("This screen isn't on your phone yet")).toBeTruthy();
+  markAccountReady(await resetTestAccount()); render(<TrainingArea />);
+  const missing = "This screen isn't on your phone yet";
+  expect(await screen.findByText(missing)).toBeTruthy();
   expect(screen.queryByText("This phone's storage can't be read")).toBeNull();
   expect(screen.queryByRole("button", { name: "Start lift" })).toBeNull();
-
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect(await screen.findByText("This screen isn't on your phone yet")).toBeTruthy();
-
+  expect(await screen.findByText(missing)).toBeTruthy();
   chunk.missing = false;
   await act(async () => { window.dispatchEvent(new Event("online")); });
   expect(await screen.findByRole("button", { name: "Start lift" })).toBeTruthy();
-  expect(screen.queryByText("This screen isn't on your phone yet")).toBeNull();
+  expect(screen.queryByText(missing)).toBeNull();
   expect(chunk.asked).toBeGreaterThan(1);
 });

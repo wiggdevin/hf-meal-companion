@@ -1,8 +1,3 @@
-/**
- * The fixed Jev questions for the log sanity check (purpose `log_sanity`). The payload builder
- * (lib/ai/payloads.ts sanityPayload) chooses among them from typed flags; no caller writes
- * question text (Phase 13 §9 R3).
- */
 import { noul, score } from "@/lib/ai/jev-types";
 
 export const NOT_HUMAN_FOOD_QUESTION = noul(

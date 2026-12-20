@@ -1,132 +1,62 @@
-// tests/coach/threads-manage-db.test.ts
-// Coach thread management (clear, rename, delete, search) against the real database: RLS, the
-// chat-only kind restriction, and the ai_calls boundary (clear never touches it).
+// Coach thread management (clear, rename, delete, search) against the real database.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createTestUsers, HAS_BRANCH, resetUser } from "../helpers/supabase";
-import {
-  clearChatThread, deleteChatThread, renameChatThread, searchChatThreads,
-} from "@/lib/server/coach-threads";
+import { clearChatThread, deleteChatThread, renameChatThread, searchChatThreads } from "@/lib/server/coach-threads";
 
 const run = HAS_BRANCH ? describe : describe.skip;
-
-async function seedChat(client: SupabaseClient, userId: string, title: string): Promise<string> {
-  const { data, error } = await client.from("coach_threads")
-    .insert({ user_id: userId, title, kind: "chat" }).select("id").single();
+const seed = async (c: SupabaseClient, table: string, row: Record<string, unknown>) => {
+  const { data, error } = await c.from(table).insert(row).select("id").single();
   if (error) throw error;
   return (data as { id: string }).id;
-}
-
-async function seedMessage(
-  client: SupabaseClient, userId: string, threadId: string, seq: number, content: string,
-  aiCallId: string | null = null,
-): Promise<string> {
-  const { data, error } = await client.from("coach_messages").insert({
-    thread_id: threadId, user_id: userId, role: "user", content, seq, ai_call_id: aiCallId,
-  }).select("id").single();
-  if (error) throw error;
-  return (data as { id: string }).id;
-}
+};
+const thread = (c: SupabaseClient, user_id: string, title: string, kind = "chat") =>
+  seed(c, "coach_threads", { user_id, title, kind });
+const message = (c: SupabaseClient, user_id: string, thread_id: string, seq: number, content: string, ai_call_id: string | null = null) =>
+  seed(c, "coach_messages", { thread_id, user_id, role: "user", content, seq, ai_call_id });
 
 run("coach thread management against the real database", () => {
-  let clientA: SupabaseClient;
-  let clientB: SupabaseClient;
-  let admin: SupabaseClient;
-  let userA = "";
-  let userB = "";
-
+  let cA: SupabaseClient; let cB: SupabaseClient; let admin: SupabaseClient; let uA = ""; let uB = "";
   beforeAll(async () => {
-    const users = await createTestUsers();
-    clientA = users.a.client; userA = users.a.userId;
-    clientB = users.b.client; userB = users.b.userId;
-    admin = users.admin;
-    await resetUser(userA);
-    await resetUser(userB);
+    const u = await createTestUsers();
+    cA = u.a.client; uA = u.a.userId; cB = u.b.client; uB = u.b.userId; admin = u.admin;
+    await resetUser(uA); await resetUser(uB);
   });
-  afterAll(async () => {
-    if (userA) await resetUser(userA);
-    if (userB) await resetUser(userB);
+  afterAll(async () => { if (uA) await resetUser(uA); if (uB) await resetUser(uB); });
+  const assertBlocked = async (op: (id: string) => Promise<unknown>, tag: string) => {
+    await expect(op(await thread(admin, uA, `Plan-${tag}`, "plan"))).rejects.toMatchObject({ status: 404 });
+    await expect(op(await thread(cB, uB, `B-${tag}`))).rejects.toMatchObject({ status: 404 });
+  };
+  it("clear deletes messages, nulls summary/last_message_at, and preserves ai_calls", async () => {
+    const id = await thread(cA, uA, "Tofu notes");
+    const callId = await seed(admin, "ai_calls", {
+      purpose: "coach-turn", user_id: uA, provider: "gemini", model_id: "gemini-3.8-flash", sdk_version: "test" });
+    await message(admin, uA, id, 1, "I had tofu for lunch", callId); await message(cA, uA, id, 2, "Sounds great!");
+    const patch = await admin.from("coach_threads")
+      .update({ summary: "s", last_message_at: new Date().toISOString() }).eq("id", id);
+    expect(patch.error).toBeNull(); await clearChatThread(cA, uA, id);
+    expect((await cA.from("coach_messages").select("id").eq("thread_id", id)).data).toEqual([]);
+    expect((await cA.from("coach_threads").select("summary, last_message_at, title").eq("id", id).single()).data)
+      .toMatchObject({ summary: null, last_message_at: null, title: "Tofu notes" });
+    expect((await admin.from("ai_calls").select("id").eq("id", callId)).data).toHaveLength(1);
   });
-
-  it("clear deletes every message and nulls the summary, and never touches ai_calls", async () => {
-    const threadId = await seedChat(clientA, userA, "Tofu notes");
-    const { data: callRow, error: callError } = await admin.from("ai_calls").insert({
-      purpose: "coach-turn", user_id: userA, provider: "gemini", model_id: "gemini-3.8-flash",
-      sdk_version: "test",
-    }).select("id").single();
-    expect(callError).toBeNull();
-    const aiCallId = (callRow as { id: string }).id;
-    // A row with an ai_call_id is server-written (W018): the service role seeds it.
-    await seedMessage(admin, userA, threadId, 1, "I had tofu for lunch", aiCallId);
-    await seedMessage(clientA, userA, threadId, 2, "Sounds great!");
-    const patched = await admin.from("coach_threads").update({
-      summary: "a running summary", last_message_at: new Date().toISOString(),
-    }).eq("id", threadId);
-    expect(patched.error).toBeNull();
-
-    await clearChatThread(clientA, userA, threadId);
-
-    const { data: messages } = await clientA.from("coach_messages").select("id")
-      .eq("thread_id", threadId);
-    expect(messages).toEqual([]);
-    const { data: thread } = await clientA.from("coach_threads")
-      .select("summary, last_message_at, title").eq("id", threadId).single();
-    expect(thread).toMatchObject({ summary: null, last_message_at: null, title: "Tofu notes" });
-    const { data: calls } = await admin.from("ai_calls").select("id").eq("id", aiCallId);
-    expect(calls).toHaveLength(1);
+  it("rename and delete affect owned chats only; plan and foreign chats 404", async () => {
+    const r = await thread(cA, uA, "Original title");
+    expect(await renameChatThread(cA, uA, r, "New title")).toMatchObject({ id: r, title: "New title", kind: "chat" });
+    expect((await cA.from("coach_threads").select("title").eq("id", r).single()).data).toMatchObject({ title: "New title" });
+    await assertBlocked((id) => renameChatThread(cA, uA, id, "Nope"), "rename");
+    const d = await thread(cA, uA, "Deletable"); await deleteChatThread(cA, uA, d);
+    const { data } = await cA.from("coach_threads").select("deleted_at").eq("id", d).single();
+    expect((data as { deleted_at: string | null } | null)?.deleted_at).not.toBeNull();
+    await assertBlocked((id) => deleteChatThread(cA, uA, id), "delete");
   });
-
-  it("rename updates an owned active chat; a plan thread and another user's chat 404", async () => {
-    const threadId = await seedChat(clientA, userA, "Original title");
-    const renamed = await renameChatThread(clientA, userA, threadId, "New title");
-    expect(renamed).toMatchObject({ id: threadId, title: "New title", kind: "chat" });
-    const { data: stored } = await clientA.from("coach_threads").select("title")
-      .eq("id", threadId).single();
-    expect(stored).toMatchObject({ title: "New title" });
-
-    const { data: planRow, error: planError } = await admin.from("coach_threads")
-      .insert({ user_id: userA, title: "Plan", kind: "plan" }).select("id").single();
-    expect(planError).toBeNull();
-    const planId = (planRow as { id: string }).id;
-    await expect(renameChatThread(clientA, userA, planId, "Nope"))
-      .rejects.toMatchObject({ status: 404 });
-
-    const bThread = await seedChat(clientB, userB, "B's chat");
-    await expect(renameChatThread(clientA, userA, bThread, "Nope"))
-      .rejects.toMatchObject({ status: 404 });
-  });
-
-  it("delete soft-deletes an owned chat; a plan thread and another user's chat 404", async () => {
-    const threadId = await seedChat(clientA, userA, "Deletable");
-    await deleteChatThread(clientA, userA, threadId);
-    const { data: thread } = await clientA.from("coach_threads").select("deleted_at")
-      .eq("id", threadId).single();
-    expect((thread as { deleted_at: string | null } | null)?.deleted_at).not.toBeNull();
-
-    const { data: planRow, error: planError } = await admin.from("coach_threads")
-      .insert({ user_id: userA, title: "Plan2", kind: "plan" }).select("id").single();
-    expect(planError).toBeNull();
-    const planId = (planRow as { id: string }).id;
-    await expect(deleteChatThread(clientA, userA, planId)).rejects.toMatchObject({ status: 404 });
-
-    const bThread = await seedChat(clientB, userB, "B's chat 2");
-    await expect(deleteChatThread(clientA, userA, bThread)).rejects.toMatchObject({ status: 404 });
-  });
-
   it("search finds title and message matches for the owner only", async () => {
-    const mineId = await seedChat(clientA, userA, "Avocado toast ideas");
-    await seedMessage(clientA, userA, mineId, 1,
-      "I want avocado toast with chili flakes for brunch");
-    const otherId = await seedChat(clientA, userA, "Weekly groceries");
-    await seedMessage(clientA, userA, otherId, 1, "Buy milk and bread");
-    const othersId = await seedChat(clientB, userB, "Avocado toast ideas");
-    await seedMessage(clientB, userB, othersId, 1, "I want avocado toast too");
-
-    const results = await searchChatThreads(clientA, userA, "avocado");
-    const byThread = new Map(results.map((result) => [result.threadId, result]));
-    expect(byThread.has(mineId)).toBe(true);
-    expect(byThread.get(mineId)?.matches[0]?.snippet).toContain("avocado");
-    expect(byThread.has(otherId)).toBe(false);
-    expect(byThread.has(othersId)).toBe(false);
+    const mine = await thread(cA, uA, "Avocado toast ideas");
+    await message(cA, uA, mine, 1, "I want avocado toast with chili flakes for brunch");
+    const other = await thread(cA, uA, "Weekly groceries"); await message(cA, uA, other, 1, "Buy milk and bread");
+    const foreign = await thread(cB, uB, "Avocado toast ideas"); await message(cB, uB, foreign, 1, "I want avocado toast too");
+    const byId = new Map((await searchChatThreads(cA, uA, "avocado")).map((r) => [r.threadId, r]));
+    expect(byId.get(mine)?.matches[0]?.snippet).toContain("avocado");
+    expect([byId.has(other), byId.has(foreign)]).toEqual([false, false]);
   });
 });

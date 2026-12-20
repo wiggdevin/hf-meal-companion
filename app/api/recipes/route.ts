@@ -1,14 +1,9 @@
 import { z } from "zod";
-import { HttpError } from "@/lib/server/auth";
-import { requireRecipeUser } from "@/lib/server/recipe-access";
-import { jsonError } from "@/lib/server/http";
-import { enforceRateLimit } from "@/lib/server/ratelimit";
-import { requestIp } from "@/lib/server/request-ip";
-import { loadMarkedRecipeCandidates } from "@/lib/server/recipe-candidates";
-import { accountTasteValues } from "@/lib/server/meal-snapshot-v3";
 import { recipeSearchFromWish } from "@/lib/coach/recipe-query";
+import { accountTasteValues } from "@/lib/server/meal-snapshot-v3";
+import { loadMarkedRecipeCandidates } from "@/lib/server/recipe-candidates";
 import { withRecipeCosts } from "@/lib/server/recipe-cost";
-
+import { HttpError, enforceRateLimit, requireRecipeUser, requestIp, noStoreRoute } from "@/app/api/shopping/_route";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const Query = z.object({
@@ -18,48 +13,41 @@ const Query = z.object({
   limit: z.coerce.number().int().min(1).max(64).default(3),
   minProtein: z.coerce.number().min(1).max(300).optional(),
 });
-
+const EFFORT = { none: 0, minimal: 1, standard: 2 } as const;
 export async function GET(req: Request): Promise<Response> {
-  try {
+  return noStoreRoute(async () => {
     await enforceRateLimit(`recipe-search:pre:ip:${requestIp(req)}`, 120, 60);
     const { client, userId } = await requireRecipeUser(req);
     await enforceRateLimit(`recipe-search:${userId}`, 30, 60);
-    const parsed = Query.safeParse(Object.fromEntries(new URL(req.url).searchParams));
+    const params = new URL(req.url).searchParams;
+    const parsed = Query.safeParse(Object.fromEntries(params));
     if (!parsed.success) throw new HttpError(400, "bad_request", "Check recipe search filters.");
-    // The Coach parser is pure and type-only dependent on the catalog. Use the same
-    // extraction here so a conversational q reaches SQL as dish terms and filters.
-    const inferred = recipeSearchFromWish(parsed.data.q, parsed.data.limit);
-    if (inferred.unsupportedExclusion) throw new HttpError(422, "unsupported_exclusion",
-      "This search cannot check a one-off ingredient exclusion. Add it to Avoids, then search again.");
-    if (parsed.data.cuisine && inferred.search.cuisine
-      && parsed.data.cuisine.toLowerCase() !== inferred.search.cuisine.toLowerCase()) {
+    const d = parsed.data;
+    const inferred = recipeSearchFromWish(d.q, d.limit);
+    if (inferred.unsupportedExclusion) {
+      throw new HttpError(422, "unsupported_exclusion",
+        "This search cannot check a one-off ingredient exclusion. Add it to Avoids, then search again.");
+    }
+    if (d.cuisine && inferred.search.cuisine && d.cuisine.toLowerCase() !== inferred.search.cuisine.toLowerCase()) {
       throw new HttpError(400, "conflicting_filters", "The cuisine in your search differs from the selected cuisine.");
     }
-    const effortOrder = { none: 0, minimal: 1, standard: 2 } as const;
-    const effort = parsed.data.effort && inferred.search.effort
-      ? effortOrder[parsed.data.effort] < effortOrder[inferred.search.effort]
-        ? parsed.data.effort : inferred.search.effort
-      : parsed.data.effort ?? inferred.search.effort;
-    const maxMinutes = parsed.data.maxMinutes && inferred.search.maxMinutes
-      ? Math.min(parsed.data.maxMinutes, inferred.search.maxMinutes)
-      : parsed.data.maxMinutes ?? inferred.search.maxMinutes;
-    const result = await loadMarkedRecipeCandidates(client, userId,
-      { query: inferred.search.query, cuisine: parsed.data.cuisine ?? inferred.search.cuisine,
-        maxMinutes, effort, ...(inferred.search.occasion ? { occasion: inferred.search.occasion } : {}),
-        ...(parsed.data.minProtein !== undefined ? { minProtein: parsed.data.minProtein } : {}),
-        limit: parsed.data.limit }, new Date(), () => accountTasteValues(client, userId));
-    // Each candidate carries the selection GET's verdict under the current rules (`ruleMark`;
-    // unknown when the rules could not be read), and `ruleFlags` names the normalized diet flags
-    // it was judged under (absent when unread).
-    // Phase 20 1a D7: a per-recipe `cost` only when the price book is on; otherwise the body is unchanged.
-    const recipes = await withRecipeCosts(client, userId, result.candidates,
-      new URL(req.url).searchParams.get("date"));
-    return Response.json({ recipes,
-      count: result.candidates.length, limitations: result.noResultReasons,
-      // False: no recipe carries every word asked for; these are the closest ("No exact match").
-      exactMatch: result.exactMatch,
-      rulesFingerprint: result.rulesFingerprint,
-      ...(result.preferenceFlags ? { ruleFlags: result.preferenceFlags } : {}) },
-      { headers: { "Cache-Control": "no-store" } });
-  } catch (error) { return jsonError(error); }
+    const effort = d.effort && inferred.search.effort
+      ? (EFFORT[d.effort] < EFFORT[inferred.search.effort] ? d.effort : inferred.search.effort)
+      : d.effort ?? inferred.search.effort;
+    const maxMinutes = d.maxMinutes && inferred.search.maxMinutes
+      ? Math.min(d.maxMinutes, inferred.search.maxMinutes)
+      : d.maxMinutes ?? inferred.search.maxMinutes;
+    const result = await loadMarkedRecipeCandidates(client, userId, {
+      query: inferred.search.query, cuisine: d.cuisine ?? inferred.search.cuisine, maxMinutes, effort,
+      ...(inferred.search.occasion ? { occasion: inferred.search.occasion } : {}),
+      ...(d.minProtein !== undefined ? { minProtein: d.minProtein } : {}),
+      limit: d.limit,
+    }, new Date(), () => accountTasteValues(client, userId));
+    const recipes = await withRecipeCosts(client, userId, result.candidates, params.get("date"));
+    return {
+      recipes, count: result.candidates.length, limitations: result.noResultReasons,
+      exactMatch: result.exactMatch, rulesFingerprint: result.rulesFingerprint,
+      ...(result.preferenceFlags ? { ruleFlags: result.preferenceFlags } : {}),
+    };
+  });
 }

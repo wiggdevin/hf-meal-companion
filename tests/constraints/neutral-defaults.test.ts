@@ -1,246 +1,144 @@
-/**
- * D1 §6.1 and PRD R2: no restriction exists in code.
- *
- * Until this run, an account with no `constraint_profiles` row was handed gluten, dairy, apple and
- * five banned categories by `DEFAULT_PROFILE`, and `PUT /api/constraints` answered 422 to any
- * change that dropped one of the three. Those were one person's clinical rules living in a shared
- * constant. They now live only in that person's row — carried there by
- * `20261026090100_neutral_user_defaults.sql` — while code starts every account empty.
- */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { isLiteralName } from "@/components/custom-rule-text";
 import { EMPTY_PROFILE, evaluatePolicy, loadProfile } from "@/lib/policy/constraints";
-import { completeRuleReview, getProfile, getRuleReviewStatus, putProfile } from "@/lib/server/constraints";
-import {
-  constraintPatchForFlags, createOnboardingState, onboardingReducer,
-} from "@/lib/profile/onboarding-state";
+import { matchesRule } from "@/lib/policy/custom-rules";
 import { persistCompletedOnboarding } from "@/lib/profile/onboarding-client";
+import { constraintPatchForFlags, createOnboardingState, onboardingReducer } from "@/lib/profile/onboarding-state";
+import { completeRuleReview, getProfile, getRuleReviewStatus, normalizeAllergens, putProfile } from "@/lib/server/constraints";
 import { defaultSettings } from "@/lib/store";
 import type { Settings } from "@/lib/types";
 import { resetTestAccount } from "@/tests/helpers/account";
+import { ROW, fakeClient, type Row } from "./_helpers";
 
 beforeEach(async () => { await resetTestAccount(); });
+const prof = (avoid: string[]) => ({ avoid_allergens: avoid, avoid_food_ref_ids: [], banned_categories: [], conditions: [], notes: null });
+const rule = (text: string) => ({ id: "00000000-0000-4000-8000-000000000000", kind: "ingredient" as const, text });
+const food = { foodRefId: null, category: null, onEatsList: false, onAvoidList: false };
 
-type Row = Record<string, unknown> | null;
-
-/** The two shapes lib/server/constraints.ts uses: a maybeSingle read and an update…select. */
-function fakeClient(row: Row, applied: { rows: Row[] } = { rows: [] }) {
-  return {
-    from() {
-      const chain = {
-        select: () => chain, eq: () => chain, is: () => chain,
-        maybeSingle: async () => ({ data: row, error: null }),
-        update(next: Record<string, unknown>) {
-          applied.rows.push(next);
-          return { eq: () => chain2, select: () => chain2 };
+function firstWriteTable() {
+  const state: { row: Record<string, unknown> | null; reads: number } = { row: null, reads: 0 };
+  const after = (error: Record<string, unknown> | null = null) => {
+    const done = { select: () => done, eq: () => done, maybeSingle: async () => ({ data: error ? null : state.row, error }) };
+    return done;
+  };
+  const client = (stale: boolean) => ({
+    from: () => {
+      const c = {
+        select: () => c, eq: () => c,
+        maybeSingle: async () => ({ data: stale && ++state.reads <= 1 ? null : state.row, error: null }),
+        upsert: (n: Record<string, unknown>) => { state.row = n; return after(); },
+        insert: (n: Record<string, unknown>) => {
+          if (state.row) return after({ code: "23505", message: "duplicate key" });
+          state.row = n;
+          return after();
         },
-        insert(next: Record<string, unknown>) { applied.rows.push(next); return chain2; },
+        update: (n: Record<string, unknown>) => { state.row = { ...state.row, ...n }; return after(); },
       };
-      const chain2 = {
-        eq: () => chain2, select: () => chain2,
-        maybeSingle: async () => ({
-          data: row === null ? (applied.rows.at(-1) ?? null) : { ...row, ...(applied.rows.at(-1) ?? {}) },
-          error: null,
-        }),
-      };
-      return chain;
+      return c;
     },
-  } as never;
+  }) as never;
+  return { state, client };
 }
 
-const ROW = {
-  user_id: "u1", rev: 3, conditions: ["ulcerative colitis"], notes: null,
-  avoid_allergens: ["gluten", "dairy", "apple"], avoid_food_ref_ids: [],
-  banned_categories: ["simple_sugars"], custom_rules: [],
-};
-
-describe("the in-memory profile for an account with no row", () => {
-  it("restricts nothing at all", () => {
-    expect(EMPTY_PROFILE).toEqual({
-      avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [],
-    });
-    expect(loadProfile(null)).toEqual(EMPTY_PROFILE);
-  });
-
-  it("fills only the arrays a partial row leaves out, and fills them empty", () => {
-    expect(loadProfile({ avoid_allergens: ["sesame"] })).toEqual({
-      avoid_allergens: ["sesame"], avoid_food_ref_ids: [], banned_categories: [], conditions: [],
-    });
-  });
-
-  it("no longer blocks gluten, dairy or apple on nobody's instruction", () => {
+describe("neutral defaults, allergen normalization, and custom rules", () => {
+  it("leaves empty rows unrestricted, blocks padded/cased allergens, requires evidence, and normalizes lists", () => {
+    expect([EMPTY_PROFILE, loadProfile(null)]).toEqual([
+      { avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [] },
+      { avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [] },
+    ]);
+    expect(loadProfile({ avoid_allergens: ["sesame"] }))
+      .toEqual({ avoid_allergens: ["sesame"], avoid_food_ref_ids: [], banned_categories: [], conditions: [] });
     for (const tag of ["gluten", "dairy", "apple"]) {
-      expect(evaluatePolicy(EMPTY_PROFILE, {
-        foodRefId: null, allergenTags: [tag], category: [], onEatsList: true, onAvoidList: false,
-      }), tag).toEqual({ verdict: "allowed" });
+      expect(evaluatePolicy(EMPTY_PROFILE, { ...food, allergenTags: [tag], category: [], onEatsList: true }), tag)
+        .toEqual({ verdict: "allowed" });
     }
+    expect(evaluatePolicy({ ...EMPTY_PROFILE, avoid_allergens: ["gluten"] },
+      { ...food, allergenTags: ["Gluten "], category: [], onEatsList: true }))
+      .toMatchObject({ verdict: "blocked", reason: "allergen:gluten" });
+    for (const stored of ["gluten ", "  GLUTEN", "Gluten\t", " gluten "]) {
+      expect(evaluatePolicy(prof([stored, "dairy", "apple"]), { ...food, allergenTags: ["gluten"] }).verdict).toBe("blocked");
+    }
+    expect(evaluatePolicy(prof(["gluten"]), { ...food, allergenTags: [" Gluten "] }).verdict).toBe("blocked");
+    expect(evaluatePolicy(prof(["gluten", "dairy", "apple"]), { ...food, allergenTags: ["soy"],
+      allergenEvidence: { dairy: { level: "not_listed", labelComplete: true } }, checkedAllergens: ["gluten", "apple"] }).verdict)
+      .toBe("allowed");
+    expect(evaluatePolicy(prof(["gluten", "dairy", "apple"]), { ...food, allergenTags: ["soy"] }).verdict).toBe("unverified");
+    expect([normalizeAllergens(["gluten ", "DAIRY", " apple"]), normalizeAllergens(["gluten", "   ", "dairy"]),
+      normalizeAllergens(["gluten", "Gluten ", " GLUTEN"])]).toEqual([["gluten", "dairy", "apple"], ["gluten", "dairy"], ["gluten"]]);
   });
-
-  it("still blocks an allergen the account's own row names, at the top rank", () => {
-    const verdict = evaluatePolicy(
-      { ...EMPTY_PROFILE, avoid_allergens: ["gluten"] },
-      { foodRefId: null, allergenTags: ["Gluten "], category: [], onEatsList: true, onAvoidList: false },
-    );
-    expect(verdict).toMatchObject({ verdict: "blocked", reason: "allergen:gluten" });
+  it("validates literal custom-rule names against matchesRule", () => {
+    for (const t of [
+      "garlic", "Thai red curry paste", "extra virgin olive oil", "free-range eggs", "South Indian", "crème fraîche", "7-Up",
+      "free range eggs", "high fructose corn syrup", "low sodium soy sauce", "St. John's wort", "gluten-free bread",
+      "sugar-free gum", "all-purpose flour", "no-bake cookies", "ready-to-eat meals",
+    ]) expect(isLiteralName(t), t).toBe(true);
+    for (const t of [
+      "allergic to garlic", "I can't eat garlic", "avoid garlic", "no garlic", "garlic, onion", "garlic and onion",
+      "garlic or onion", "garlic & onion", "garlic/onion", "garlic causes hives", "garlic makes me sick", "gluten free",
+      "sugar-free", "garlic.", "less than 5g sugar", "avoid-garlic", "garlic—or onion", "garlic – onion", "gluten\u2011free",
+      "garlic triggers hives", "reaction to garlic", "low sugar", "high protein", "foods containing garlic",
+      "anything with garlic", "garlic • onion", "garlic | onion", "garlic * onion",
+    ]) expect(isLiteralName(t), t).toBe(false);
+    expect([matchesRule("garlic", rule("garlic, onion")), matchesRule("garlic", rule("garlic causes hives")),
+      matchesRule("roasted garlic", rule("garlic")), matchesRule("free range eggs", rule("free-range eggs"))])
+      .toEqual([false, false, true, true]);
   });
 });
-
-describe("getProfile", () => {
-  it("returns the stored row with its rev", async () => {
-    const { profile, rev } = await getProfile(fakeClient(ROW), "u1");
-    expect(rev).toBe(3);
-    expect(profile.conditions).toEqual(["ulcerative colitis"]);
-    expect(profile.avoid_allergens).toEqual(["gluten", "dairy", "apple"]);
-  });
-
-  it("returns an empty profile at rev 0 for an account with no row", async () => {
-    const { profile, rev } = await getProfile(fakeClient(null), "u1");
-    expect(rev).toBe(0);
-    expect(profile).toEqual({
-      avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [],
-      conditions: [], notes: null, custom_rules: [],
-    });
-  });
-});
-
-describe("putProfile", () => {
-  it("removes any allergen the account asks it to, including a former floor one", async () => {
-    const applied = { rows: [] as Row[] };
-    const result = await putProfile(fakeClient(ROW, applied), "u1",
-      { baseRev: 3, avoidAllergens: ["gluten", "apple"] });
-    expect(result.status).toBe("ok");
-    expect(applied.rows.at(-1)).toMatchObject({
-      rev: 4, avoid_allergens: ["gluten", "apple"],
-    });
-  });
-
-  it("accepts an empty allergen list", async () => {
-    const applied = { rows: [] as Row[] };
-    const result = await putProfile(fakeClient(ROW, applied), "u1",
-      { baseRev: 3, avoidAllergens: [] });
-    expect(result.status).toBe("ok");
+describe("constraint_profiles persistence, review, and onboarding", () => {
+  it("reads rows, updates freely, normalizes, guards first-write race, and enforces rule review", async () => {
+    const existing = await getProfile(fakeClient(ROW), "u1"), missing = await getProfile(fakeClient(null), "u1");
+    expect([existing.rev, existing.profile.conditions, existing.profile.avoid_allergens, missing.rev, missing.profile]).toEqual([
+      3, ["ulcerative colitis"], ["gluten", "dairy", "apple"], 0,
+      { avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [], conditions: [], notes: null, custom_rules: [] },
+    ]);
+    const applied = { rows: [] as Row[] }, revApplied = { rows: [] as Row[] };
+    expect((await putProfile(fakeClient(ROW, applied), "u1", { baseRev: 3, avoidAllergens: ["gluten", "apple"] })).status).toBe("ok");
+    expect(applied.rows.at(-1)).toMatchObject({ rev: 4, avoid_allergens: ["gluten", "apple"] });
+    expect((await putProfile(fakeClient(ROW, applied), "u1", { baseRev: 3, avoidAllergens: [] })).status).toBe("ok");
     expect(applied.rows.at(-1)).toMatchObject({ avoid_allergens: [] });
-  });
-
-  it("still normalizes what it stores", async () => {
-    const applied = { rows: [] as Row[] };
-    await putProfile(fakeClient(ROW, applied), "u1",
-      { baseRev: 3, avoidAllergens: [" Gluten ", "gluten", "", "SOY"] });
+    await putProfile(fakeClient(ROW, applied), "u1", { baseRev: 3, avoidAllergens: [" Gluten ", "gluten", "", "SOY"] });
     expect(applied.rows.at(-1)).toMatchObject({ avoid_allergens: ["gluten", "soy"] });
-  });
-
-  it("inserts the first row at rev 1 even when every array is empty", async () => {
-    const applied = { rows: [] as Row[] };
-    const result = await putProfile(fakeClient(null, applied), "u1", { baseRev: 0 });
-    expect(result.status).toBe("ok");
-    expect(applied.rows.at(-1)).toMatchObject({
-      user_id: "u1", rev: 1, avoid_allergens: [], banned_categories: [], conditions: [],
-    });
-  });
-
-  it("returns conflict with the full current profile on a stale baseRev", async () => {
-    const result = await putProfile(fakeClient(ROW), "u1", { baseRev: 2, conditions: ["x"] });
-    expect(result).toMatchObject({
-      status: "conflict", current_rev: 3, entity: "constraint_profiles",
-    });
-    if (result.status === "conflict") {
-      expect(result.value.conditions).toEqual(["ulcerative colitis"]);
-    }
-  });
-});
-
-describe("historical rule review", () => {
-  const pending = { ...ROW, rule_review_required: true, rule_reviewed_at: null };
-
-  it("returns only inherited candidate keys and blocks generic removal while pending", async () => {
+    expect((await putProfile(fakeClient(null, applied), "u1", { baseRev: 0 })).status).toBe("ok");
+    expect(applied.rows.at(-1)).toMatchObject({ user_id: "u1", rev: 1, avoid_allergens: [], banned_categories: [], conditions: [] });
+    const stale = await putProfile(fakeClient(ROW), "u1", { baseRev: 2, conditions: ["x"] });
+    expect(stale).toMatchObject({ status: "conflict", current_rev: 3, entity: "constraint_profiles" });
+    if (stale.status === "conflict") expect(stale.value.conditions).toEqual(["ulcerative colitis"]);
+    const race = firstWriteTable();
+    expect((await putProfile(race.client(false), "u1", { baseRev: 0, avoidAllergens: ["peanut"] })).status).toBe("ok");
+    race.state.reads = 0;
+    expect(await putProfile(race.client(true), "u1", { baseRev: 0, conditions: ["Pregnant"] }))
+      .toMatchObject({ status: "conflict", current_rev: 1 });
+    expect(race.state.row).toMatchObject({ avoid_allergens: ["peanut"], rev: 1 });
+    const pending = { ...ROW, rule_review_required: true, rule_reviewed_at: null };
     expect(await getRuleReviewStatus(fakeClient(pending), "u1")).toEqual({
-      required: true, rev: 3,
-      candidateAllergens: ["gluten", "dairy", "apple"],
-      candidateCategories: ["simple_sugars"],
+      required: true, rev: 3, candidateAllergens: ["gluten", "dairy", "apple"], candidateCategories: ["simple_sugars"],
     });
-    await expect(putProfile(fakeClient(pending), "u1", {
-      baseRev: 3, avoidAllergens: ["dairy", "apple"],
-    })).rejects.toMatchObject({ code: "rule_review_required", status: 409 });
-  });
-
-  it("stores explicit per-rule decisions and the marker in one revision-checked write", async () => {
-    const applied = { rows: [] as Row[] };
-    const choices = { allergens: { gluten: "keep", dairy: "remove", apple: "remove" },
-      categories: { simple_sugars: "keep" } } as const;
-    const result = await completeRuleReview(fakeClient(pending, applied), "u1", 3, choices);
-    expect(result.status).toBe("ok");
-    expect(applied.rows.at(-1)).toMatchObject({
-      rev: 4, avoid_allergens: ["gluten"], banned_categories: ["simple_sugars"],
-      rule_review_required: false,
-    });
-    expect((applied.rows.at(-1) as Record<string, unknown>).rule_reviewed_at)
-      .toEqual(expect.any(String));
-    expect(await completeRuleReview(fakeClient(pending), "u1", 2, choices))
-      .toMatchObject({ status: "conflict", current_rev: 3 });
-  });
-
-  it("requires an answer for each candidate", async () => {
+    await expect(putProfile(fakeClient(pending), "u1", { baseRev: 3, avoidAllergens: ["dairy", "apple"] }))
+      .rejects.toMatchObject({ code: "rule_review_required", status: 409 });
+    const choices = { allergens: { gluten: "keep", dairy: "remove", apple: "remove" }, categories: { simple_sugars: "keep" } } as const;
+    expect((await completeRuleReview(fakeClient(pending, revApplied), "u1", 3, choices)).status).toBe("ok");
+    expect(revApplied.rows.at(-1)).toMatchObject({ rev: 4, avoid_allergens: ["gluten"], banned_categories: ["simple_sugars"],
+      rule_review_required: false, rule_reviewed_at: expect.any(String) });
+    expect(await completeRuleReview(fakeClient(pending), "u1", 2, choices)).toMatchObject({ status: "conflict", current_rev: 3 });
     await expect(completeRuleReview(fakeClient(pending), "u1", 3, {
       allergens: { gluten: "keep" }, categories: { simple_sugars: "keep" },
     })).rejects.toMatchObject({ code: "incomplete_review", status: 400 });
   });
-});
-
-describe("onboarding completion", () => {
-  function completeState() {
-    const base = defaultSettings();
-    let state = createOnboardingState(base);
-    state = onboardingReducer(state, { type: "set_sex", value: "female" });
-    state = onboardingReducer(state, { type: "edit_body", key: "birthYear", value: "1996" });
-    state = onboardingReducer(state, { type: "edit_body", key: "heightCm", value: "165" });
-    state = onboardingReducer(state, { type: "edit_weight", value: "132" });
-    state = onboardingReducer(state, { type: "set_activity", value: "moderate" });
-    state = onboardingReducer(state, { type: "set_goal", value: "recomp" });
-    return { base, state };
-  }
-
-  function deps(profile = { avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [],
-    conditions: [], notes: null }) {
-    const saveConstraints = vi.fn(async () => ({
-      status: "ok" as const, profile, rev: 1,
-    }));
-    return {
-      deps: {
-        saveLocal: vi.fn(),
-        saveSynced: vi.fn(async () => undefined),
-        saveWeighIn: vi.fn(async () => null),
-        loadConstraints: vi.fn(async () => ({ profile, rev: 0 })),
-        saveConstraints,
-        localDate: () => "2026-10-26",
-        hasWeighIn: () => true,
-        openFoodWorld: async () => {},
-      } satisfies Parameters<typeof persistCompletedOnboarding>[3],
-      saveConstraints,
-    };
-  }
-
-  it("writes a constraint_profiles row even when no preference chip was chosen", async () => {
-    const { base, state } = completeState();
-    const { deps: persistence, saveConstraints } = deps();
-    const result = await persistCompletedOnboarding(
-      base as Settings, state, new Date("2026-10-26T09:00:00.000Z"), persistence,
-    );
-    expect(result.constraintsSaved).toBe(true);
+  it("starts onboarding empty, writes a row without chips, and maps only chosen chips", async () => {
+    const base = defaultSettings(), init = createOnboardingState(base), empty = prof([]);
+    const state = ([
+      { type: "set_sex", value: "female" }, { type: "edit_body", key: "birthYear", value: "1996" },
+      { type: "edit_body", key: "heightCm", value: "165" }, { type: "edit_weight", value: "132" },
+      { type: "set_activity", value: "moderate" }, { type: "set_goal", value: "recomp" },
+    ] as Parameters<typeof onboardingReducer>[1][]).reduce(onboardingReducer, init);
+    const saveConstraints = vi.fn(async () => ({ status: "ok" as const, profile: empty, rev: 1 }));
+    const res = await persistCompletedOnboarding(base as Settings, state, new Date("2026-10-26T09:00:00.000Z"), {
+      saveLocal: vi.fn(), saveSynced: vi.fn(async () => undefined), saveWeighIn: vi.fn(async () => null),
+      loadConstraints: vi.fn(async () => ({ profile: empty, rev: 0 })), saveConstraints,
+      localDate: () => "2026-10-26", hasWeighIn: () => true, openFoodWorld: async () => {},
+    });
+    expect([init.trainingWeekdays, init.flags, res.constraintsSaved, constraintPatchForFlags(["no_shellfish", "low_fodmap"], empty)])
+      .toEqual([[], [], true, { avoidAllergens: ["shellfish"], bannedCategories: ["onion_garlic", "beans"] }]);
     expect(saveConstraints).toHaveBeenCalledWith({ baseRev: 0 }, 0);
-  });
-
-  it("puts only the chosen chips' rules into that account's row", () => {
-    const patch = constraintPatchForFlags(["no_shellfish", "low_fodmap"], {
-      avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [],
-      conditions: [], notes: null,
-    });
-    expect(patch).toEqual({
-      avoidAllergens: ["shellfish"], bannedCategories: ["onion_garlic", "beans"],
-    });
-  });
-
-  it("starts onboarding with no training weekday and no preference chip", () => {
-    const state = createOnboardingState(defaultSettings());
-    expect(state.trainingWeekdays).toEqual([]);
-    expect(state.flags).toEqual([]);
   });
 });

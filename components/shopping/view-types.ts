@@ -9,27 +9,17 @@ import type { PriceBookState, QuoteInput } from "@/lib/shopping/price-book-clien
 import type { PriceBookQuote } from "@/lib/shopping/pricing";
 import type { SavedStore } from "@/lib/shopping/saved-stores";
 import type { StoreOp } from "@/lib/shopping/stores-client";
-import type {
-  PantryItem, PriceMode, ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow,
-} from "@/lib/shopping/types";
+import type { PantryItem, PriceMode, ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
 
-/** Phase 20 1a + Blueprint Track 2 extras (ShoppingRoot fills it; older callers omit it). */
 export type ShoppingExtras = {
-  prices: PriceBookState;
-  overrides: ReadonlyMap<string, Aisle>;
-  /** Whether the server read the whole list (D6). */
-  readComplete: boolean;
+  prices: PriceBookState; overrides: ReadonlyMap<string, Aisle>; readComplete: boolean;
   moveSection: (name: string, section: Aisle | null) => Promise<void>;
   recordQuote: (input: QuoteInput) => Promise<PriceBookQuote>;
   removeQuote: (id: string) => Promise<void>;
   setCurrency: (currency: string) => Promise<void>;
-  /** Sets the list's price strategy (`save_money` | `balanced` | `premium`). */
   setPriceMode?: (mode: PriceMode) => Promise<void>;
-  /** Sets or clears the list's weekly budget target (`period.budgetAmount`). */
   setBudget?: (amount: number | null) => Promise<void>;
-  /** Reads the price book again after a failed read. */
   retryPrices?: () => void;
-  /** The account's saved stores, in name order. */
   stores: readonly SavedStore[];
   editStore: (op: StoreOp) => Promise<SavedStore>;
 };
@@ -49,26 +39,15 @@ export type ShoppingViewActions = {
   refresh: () => Promise<void>;
 };
 
-/** Blueprint §3.2: List | Plan | Pantry | Stores (Budget is Card 2 on List + BudgetSheet). */
 export type ShopTab = "list" | "plan" | "pantry" | "stores";
 
 export type ShoppingViewProps = {
-  period: ShoppingPeriod | null;
-  lines: ShoppingLine[];
-  pantry?: PantryItem[];
-  initialDraft: ShoppingDraft;
-  purchaseWindows?: ShoppingPurchaseWindow[];
-  actions: ShoppingViewActions;
-  invalidateRevision?: number;
-  onDraftChange?: (draft: ShoppingDraft) => void;
-  storeNotes?: string;
-  onStoreNotesChange?: (value: string) => void;
-  switcher?: ReactNode;
-  heading?: boolean;
-  buildSlot?: ReactNode;
-  emptyList?: ReactNode;
-  planNotice?: ReactNode;
-  onPantryPhoto?: (items: PantryItem[]) => void;
-  extras?: ShoppingExtras;
-  recipeSearch?: RecipeCatalogReader;
+  period: ShoppingPeriod | null; lines: ShoppingLine[]; pantry?: PantryItem[];
+  initialDraft: ShoppingDraft; purchaseWindows?: ShoppingPurchaseWindow[];
+  actions: ShoppingViewActions; invalidateRevision?: number;
+  onDraftChange?: (draft: ShoppingDraft) => void; storeNotes?: string;
+  onStoreNotesChange?: (value: string) => void; switcher?: ReactNode;
+  heading?: boolean; buildSlot?: ReactNode; emptyList?: ReactNode;
+  planNotice?: ReactNode; onPantryPhoto?: (items: PantryItem[]) => void;
+  extras?: ShoppingExtras; recipeSearch?: RecipeCatalogReader;
 };

@@ -1,9 +1,4 @@
-/**
- * Size-only telemetry for a photo sent to a model (W155): the byte length of the stripped image,
- * one structured log line per provider attempt. Nothing else is recorded — no content, hash,
- * dimensions or EXIF — and there is no `ai_calls` column (no migration).
- */
-
+/** Byte-length-only telemetry for outbound photos. */
 export type ImageBytesRecord = { purpose: string; image_bytes: number };
 
 export function recordImageBytes(purpose: string, bytes: Uint8Array): ImageBytesRecord {

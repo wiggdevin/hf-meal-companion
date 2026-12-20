@@ -1,266 +1,100 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { err, ok, stubClient, type Row, type TableMap } from "@/tests/helpers/coloc/lib/server/_harness";
 
 vi.mock("server-only", () => ({}));
-
 const mocks = vi.hoisted(() => ({
-  ensureCatalogRevisionFacets: vi.fn(),
-  ensureUserFoodFacets: vi.fn(),
-  activeRevisionsByFood: vi.fn(),
+  ensureCatalogRevisionFacets: vi.fn(), ensureUserFoodFacets: vi.fn(), activeRevisionsByFood: vi.fn(),
 }));
-
 vi.mock("@/lib/foods/facet-warm", () => ({
-  ensureCatalogRevisionFacets: mocks.ensureCatalogRevisionFacets,
-  ensureUserFoodFacets: mocks.ensureUserFoodFacets,
+  ensureCatalogRevisionFacets: mocks.ensureCatalogRevisionFacets, ensureUserFoodFacets: mocks.ensureUserFoodFacets,
 }));
-vi.mock("@/lib/server/log-evidence", () => ({
-  activeRevisionsByFood: mocks.activeRevisionsByFood,
-}));
-
-const { warmEatsFacets } = await import("./eats-facet-warm");
-const { warmFoodCacheKey } = await import("@/lib/foods/facet-keys");
-const { catalogWarmFood } = await import("@/lib/foods/catalog-ingredients");
-
-/** A catalog revision row as the warm job reads it, and the input hash it stores facets under. */
-const revision = (id: number) => ({ id, description: `Food ${id}`, brand: null, category: "Cereal Grains",
+vi.mock("@/lib/server/log-evidence", () => ({ activeRevisionsByFood: mocks.activeRevisionsByFood }));
+const [{ warmEatsFacets }, { warmFoodCacheKey }, { catalogWarmFood }] = await Promise.all([
+  import("./eats-facet-warm"), import("@/lib/foods/facet-keys"), import("@/lib/foods/catalog-ingredients"),
+]);
+const rev = (id: number) => ({ id, description: `Food ${id}`, brand: null, category: "Cereal Grains",
   prep_state: null, catalog_ingredients: [], catalog_portions: [] });
-const hashOf = (id: number) => warmFoodCacheKey(catalogWarmFood(revision(id))).inputHash;
-const OLD_HASH = `\\x${"0".repeat(64)}`;
-const OCCASION = ["breakfast_fit", "lunch_fit", "dinner_fit", "snack_fit"];
-
-/** A no-op facet result: nothing judged, nothing wrong. */
-function okResult(judged = 0) {
-  return { foods: 0, judged, skipped: 0, unknown: 0, writes: judged, errors: 0, batches: [],
-    retryableUnknown: 0, nonRetryable: [] };
-}
-function errorResult() {
-  return { foods: 0, judged: 0, skipped: 0, unknown: 0, writes: 0, errors: 1, batches: [],
-    retryableUnknown: 1, nonRetryable: [] };
-}
-
-type Row = Record<string, unknown>;
-
-/** A minimal thenable query-builder: every chain method returns itself, and awaiting it resolves
- *  to the table's canned {data, error}. Good enough for the handful of straight-line reads
- *  warmEatsFacets makes — no joins, no OR filters. */
-function fakeClient(responses: Record<string, { data: Row[] | null; error: unknown }>) {
-  const calls: { table: string; op: string; args: unknown[] }[] = [];
-  function builder(table: string) {
-    const response = responses[table] ?? { data: [], error: null };
-    const chain: Record<string, unknown> = {};
-    for (const op of ["select", "eq", "in", "is", "order", "range"]) {
-      chain[op] = (...args: unknown[]) => { calls.push({ table, op, args }); return chain; };
-    }
-    chain.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
-      Promise.resolve(response).then(resolve, reject);
-    return chain;
-  }
-  return { from: (table: string) => builder(table), calls };
-}
-
-const PREFS = (refIds: string[]) => ({ data: refIds.map((id) => ({ food_ref_id: id })), error: null });
-const REFS = (rows: Row[]) => ({ data: rows, error: null });
-
-beforeEach(() => {
-  vi.clearAllMocks();
-  mocks.activeRevisionsByFood.mockResolvedValue(new Map());
-  mocks.ensureCatalogRevisionFacets.mockResolvedValue(okResult());
-  mocks.ensureUserFoodFacets.mockResolvedValue(okResult());
+const hashOf = (id: number) => warmFoodCacheKey(catalogWarmFood(rev(id))).inputHash;
+const OLD = `\\x${"0".repeat(64)}`;
+const OCC = ["breakfast_fit", "lunch_fit", "dinner_fit", "snack_fit"];
+const facet = (id: number, name: string, r = 2, h = hashOf(id)) =>
+  ({ food_key: `catalog_revision:${id}`, input_hash: h, facet: name, rubric_version: r });
+const cRef = (id: string, foodId: number) => ({ id, kind: "catalog", user_food_id: null, catalog_food_id: foodId });
+const uRef = (id: string, foodId: string) => ({ id, kind: "user", user_food_id: foodId, catalog_food_id: null });
+const warmRes = (judged = 0, errors = 0) => ({ foods: 0, judged, skipped: 0, unknown: 0, writes: judged,
+  errors, batches: [], retryableUnknown: errors, nonRetryable: [] });
+const warm = (tables: TableMap, opts?: { maxFoods?: number }) => warmEatsFacets(stubClient(tables) as never, "user-1", opts);
+const eats = (refs: Row[], extra: TableMap = {}): TableMap => ({
+  user_food_prefs: ok(refs.map((r) => ({ food_ref_id: r.id }))), food_refs: ok(refs), food_facets: ok([]), ...extra,
 });
-
+const revs = (...pairs: [number, number][]) => mocks.activeRevisionsByFood.mockResolvedValue(new Map(pairs.map(([k, v]) => [k, [v]])));
+const ZERO = { foods: 0, warmed: 0, skipped: 0, errors: 0, stoppedEarly: false };
+const cat = (facets: Row[]) => eats([cRef("ref-catalog", 501)], { catalog_food_revisions: ok([rev(9001)]), food_facets: ok(facets) });
+beforeEach(() => {
+  vi.clearAllMocks(); mocks.activeRevisionsByFood.mockResolvedValue(new Map());
+  mocks.ensureCatalogRevisionFacets.mockResolvedValue(warmRes()); mocks.ensureUserFoodFacets.mockResolvedValue(warmRes());
+});
 describe("warmEatsFacets", () => {
-  it("does nothing for an empty Eats list", async () => {
-    const client = fakeClient({ user_food_prefs: PREFS([]) });
-    const result = await warmEatsFacets(client as never, "user-1");
-    expect(result).toEqual({ foods: 0, warmed: 0, skipped: 0, errors: 0, stoppedEarly: false });
+  it.each([
+    ["empty Eats list", { user_food_prefs: ok([]) }, ZERO],
+    ["unowned user-food ref", eats([uRef("ref-user", "not-mine")], { user_foods: ok([]) }), ZERO],
+    ["read failure (never throws)", { user_food_prefs: err(new Error("down")) }, { ...ZERO, errors: 1 }],
+  ])("handles %s", async (_l, tables, exp) => {
+    await expect(warm(tables)).resolves.toEqual(exp);
     expect(mocks.ensureCatalogRevisionFacets).not.toHaveBeenCalled();
     expect(mocks.ensureUserFoodFacets).not.toHaveBeenCalled();
   });
-
-  it("warms an uncached catalog food and an uncached user food, charged to the caller", async () => {
-    mocks.activeRevisionsByFood.mockResolvedValue(new Map([[501, [9001]]]));
-    mocks.ensureCatalogRevisionFacets.mockResolvedValue(okResult(26));
-    mocks.ensureUserFoodFacets.mockResolvedValue(okResult(26));
-    const client = fakeClient({
-      user_food_prefs: PREFS(["ref-catalog", "ref-user"]),
-      food_refs: REFS([
-        { id: "ref-catalog", kind: "catalog", user_food_id: null, catalog_food_id: 501 },
-        { id: "ref-user", kind: "user", user_food_id: "food-7", catalog_food_id: null },
-      ]),
-      user_foods: { data: [{ id: "food-7", rev: 2 }], error: null },
-      food_facets: { data: [], error: null },
-    });
-
-    const result = await warmEatsFacets(client as never, "user-1", { maxFoods: 40 });
-
-    expect(mocks.ensureCatalogRevisionFacets).toHaveBeenCalledWith([9001],
-      expect.objectContaining({ userId: "user-1" }));
-    expect(mocks.ensureUserFoodFacets).toHaveBeenCalledWith(["food-7"],
-      expect.objectContaining({ userId: "user-1" }));
-    expect(result).toEqual({ foods: 2, warmed: 52, skipped: 0, errors: 0, stoppedEarly: false });
+  it("warms uncached catalog and user foods, charged to the caller", async () => {
+    revs([501, 9001]);
+    mocks.ensureCatalogRevisionFacets.mockResolvedValue(warmRes(26));
+    mocks.ensureUserFoodFacets.mockResolvedValue(warmRes(26));
+    const res = await warm(eats([cRef("ref-catalog", 501), uRef("ref-user", "food-7")],
+      { user_foods: ok([{ id: "food-7", rev: 2 }]) }), { maxFoods: 40 });
+    expect(mocks.ensureCatalogRevisionFacets).toHaveBeenCalledWith([9001], expect.objectContaining({ userId: "user-1" }));
+    expect(mocks.ensureUserFoodFacets).toHaveBeenCalledWith(["food-7"], expect.objectContaining({ userId: "user-1" }));
+    expect(res).toEqual({ foods: 2, warmed: 52, skipped: 0, errors: 0, stoppedEarly: false });
   });
-
-  it("skips a food already warm at the current rubrics, without paying for it", async () => {
-    mocks.activeRevisionsByFood.mockResolvedValue(new Map([[501, [9001]]]));
-    const client = fakeClient({
-      user_food_prefs: PREFS(["ref-catalog"]),
-      food_refs: REFS([
-        { id: "ref-catalog", kind: "catalog", user_food_id: null, catalog_food_id: 501 },
-      ]),
-      catalog_food_revisions: { data: [revision(9001)], error: null },
-      food_facets: { data: [
-        { food_key: "catalog_revision:9001", input_hash: hashOf(9001), facet: "human_food", rubric_version: 1 },
-        ...OCCASION.map((facet) =>
-          ({ food_key: "catalog_revision:9001", input_hash: hashOf(9001), facet, rubric_version: 2 })),
-      ], error: null },
-    });
-
-    const result = await warmEatsFacets(client as never, "user-1");
-
-    expect(mocks.ensureCatalogRevisionFacets).not.toHaveBeenCalled();
-    expect(mocks.ensureUserFoodFacets).not.toHaveBeenCalled();
-    expect(result).toEqual({ foods: 1, warmed: 0, skipped: 1, errors: 0, stoppedEarly: false });
+  it.each([
+    ["skips already-warm current rubrics", [facet(9001, "human_food", 1), ...OCC.map((f) => facet(9001, f))],
+      false, { ...ZERO, foods: 1, skipped: 1 }],
+    ["re-warms older input hash (r2 BLOCK 2)", [facet(9001, "human_food", 1), ...OCC.map((f) => facet(9001, f, 2, OLD))],
+      true, { foods: 1, skipped: 0 }],
+    ["re-warms partial v2 occasion facets", [facet(9001, "human_food", 1), facet(9001, "breakfast_fit", 2)],
+      true, { foods: 1, skipped: 0 }],
+  ])("%s", async (_l, facets, called, exp) => {
+    revs([501, 9001]);
+    expect(await warm(cat(facets))).toMatchObject(exp);
+    if (called) expect(mocks.ensureCatalogRevisionFacets).toHaveBeenCalledWith([9001], expect.anything());
+    else expect(mocks.ensureCatalogRevisionFacets).not.toHaveBeenCalled();
   });
-
-  it("re-warms a food warmed before the v2 occasion rubric, after the never-warmed foods", async () => {
-    mocks.activeRevisionsByFood.mockResolvedValue(new Map([[1, [101]], [2, [102]]]));
-    const client = fakeClient({
-      user_food_prefs: PREFS(["r1", "r2"]),
-      food_refs: REFS([
-        { id: "r1", kind: "catalog", user_food_id: null, catalog_food_id: 1 },
-        { id: "r2", kind: "catalog", user_food_id: null, catalog_food_id: 2 },
-      ]),
-      // 101 was warmed under rubric v1 for everything (its v1 breakfast_fit does not count);
-      // 102 was never warmed.
-      catalog_food_revisions: { data: [revision(101), revision(102)], error: null },
-      food_facets: { data: [
-        { food_key: "catalog_revision:101", input_hash: hashOf(101), facet: "human_food", rubric_version: 1 },
-        { food_key: "catalog_revision:101", input_hash: hashOf(101), facet: "breakfast_fit", rubric_version: 1 },
-      ], error: null },
-    });
-
-    const result = await warmEatsFacets(client as never, "user-1", { maxFoods: 1 });
-
+  it("re-warms v1 occasion food after never-warmed foods", async () => {
+    revs([1, 101], [2, 102]);
+    const tables = eats([cRef("r1", 1), cRef("r2", 2)], { catalog_food_revisions: ok([rev(101), rev(102)]),
+      food_facets: ok([facet(101, "human_food", 1), facet(101, "breakfast_fit", 1)]) });
+    expect(await warm(tables, { maxFoods: 1 })).toMatchObject({ foods: 2, skipped: 1 });
     expect(mocks.ensureCatalogRevisionFacets).toHaveBeenCalledWith([102], expect.anything());
-    expect(result).toMatchObject({ foods: 2, skipped: 1 });
-
-    await warmEatsFacets(client as never, "user-1", { maxFoods: 2 });
+    await warm(tables, { maxFoods: 2 });
     expect(mocks.ensureCatalogRevisionFacets).toHaveBeenLastCalledWith([102, 101], expect.anything());
   });
-
-  it("re-warms a food whose occasion sentinels were judged for an older input (round-2 BLOCK 2)", async () => {
-    mocks.activeRevisionsByFood.mockResolvedValue(new Map([[501, [9001]]]));
-    const client = fakeClient({
-      user_food_prefs: PREFS(["ref-catalog"]),
-      food_refs: REFS([{ id: "ref-catalog", kind: "catalog", user_food_id: null, catalog_food_id: 501 }]),
-      catalog_food_revisions: { data: [revision(9001)], error: null },
-      food_facets: { data: [
-        { food_key: "catalog_revision:9001", input_hash: hashOf(9001), facet: "human_food", rubric_version: 1 },
-        ...OCCASION.map((facet) =>
-          ({ food_key: "catalog_revision:9001", input_hash: OLD_HASH, facet, rubric_version: 2 })),
-      ], error: null },
-    });
-
-    const result = await warmEatsFacets(client as never, "user-1");
-
-    expect(mocks.ensureCatalogRevisionFacets).toHaveBeenCalledWith([9001], expect.anything());
-    expect(result).toMatchObject({ foods: 1, skipped: 0 });
-  });
-
-  it("counts nothing as warm and warms nothing when the revision read fails", async () => {
-    mocks.activeRevisionsByFood.mockResolvedValue(new Map([[501, [9001]]]));
-    const client = fakeClient({
-      user_food_prefs: PREFS(["ref-catalog"]),
-      food_refs: REFS([{ id: "ref-catalog", kind: "catalog", user_food_id: null, catalog_food_id: 501 }]),
-      catalog_food_revisions: { data: null, error: { message: "db down" } },
-    });
-
-    const result = await warmEatsFacets(client as never, "user-1");
-
+  it("counts nothing warm when revision read fails", async () => {
+    revs([501, 9001]);
+    expect(await warm(eats([cRef("ref-catalog", 501)], { catalog_food_revisions: err({ message: "db down" }) })))
+      .toEqual({ ...ZERO, foods: 1, errors: 1 });
     expect(mocks.ensureCatalogRevisionFacets).not.toHaveBeenCalled();
-    expect(result).toEqual({ foods: 1, warmed: 0, skipped: 0, errors: 1, stoppedEarly: false });
   });
-
-  it("re-warms a food whose v2 warm stored only some occasion facets", async () => {
-    mocks.activeRevisionsByFood.mockResolvedValue(new Map([[501, [9001]]]));
-    const client = fakeClient({
-      user_food_prefs: PREFS(["ref-catalog"]),
-      food_refs: REFS([{ id: "ref-catalog", kind: "catalog", user_food_id: null, catalog_food_id: 501 }]),
-      catalog_food_revisions: { data: [revision(9001)], error: null },
-      food_facets: { data: [
-        { food_key: "catalog_revision:9001", input_hash: hashOf(9001), facet: "human_food", rubric_version: 1 },
-        { food_key: "catalog_revision:9001", input_hash: hashOf(9001), facet: "breakfast_fit", rubric_version: 2 },
-      ], error: null },
-    });
-
-    const result = await warmEatsFacets(client as never, "user-1");
-
-    expect(mocks.ensureCatalogRevisionFacets).toHaveBeenCalledWith([9001], expect.anything());
-    expect(result).toMatchObject({ foods: 1, skipped: 0 });
-  });
-
-  it("caps the foods it sends to Jev at maxFoods, leaving the rest for next run", async () => {
-    mocks.activeRevisionsByFood.mockResolvedValue(new Map([[1, [101]], [2, [102]], [3, [103]]]));
-    const client = fakeClient({
-      user_food_prefs: PREFS(["r1", "r2", "r3"]),
-      food_refs: REFS([
-        { id: "r1", kind: "catalog", user_food_id: null, catalog_food_id: 1 },
-        { id: "r2", kind: "catalog", user_food_id: null, catalog_food_id: 2 },
-        { id: "r3", kind: "catalog", user_food_id: null, catalog_food_id: 3 },
-      ]),
-      food_facets: { data: [], error: null },
-    });
-
-    const result = await warmEatsFacets(client as never, "user-1", { maxFoods: 2 });
-
+  it("caps foods sent to Jev at maxFoods", async () => {
+    revs([1, 101], [2, 102], [3, 103]);
+    const res = await warm(eats([cRef("r1", 1), cRef("r2", 2), cRef("r3", 3)]), { maxFoods: 2 });
     expect(mocks.ensureCatalogRevisionFacets).toHaveBeenCalledTimes(1);
-    expect((mocks.ensureCatalogRevisionFacets.mock.calls[0][0] as number[])).toHaveLength(2);
-    expect(result.foods).toBe(3);
-    expect(result.skipped).toBe(1);
+    expect(mocks.ensureCatalogRevisionFacets.mock.calls[0][0] as number[]).toHaveLength(2);
+    expect(res).toMatchObject({ foods: 3, skipped: 1 });
   });
-
-  it("never sends a user-food ref the caller does not own", async () => {
-    const client = fakeClient({
-      user_food_prefs: PREFS(["ref-user"]),
-      food_refs: REFS([
-        { id: "ref-user", kind: "user", user_food_id: "not-mine", catalog_food_id: null },
-      ]),
-      // The user_foods read is scoped to this userId; a food owned by someone else never
-      // comes back, so this fake simply returns nothing — exactly what that filter would do.
-      user_foods: { data: [], error: null },
-    });
-
-    const result = await warmEatsFacets(client as never, "user-1");
-
+  it("stops after catalog batch trouble without starting user-food batch", async () => {
+    revs([1, 101]); mocks.ensureCatalogRevisionFacets.mockResolvedValue(warmRes(0, 1));
+    const res = await warm(eats([cRef("ref-catalog", 1), uRef("ref-user", "food-9")],
+      { user_foods: ok([{ id: "food-9", rev: 1 }]) }));
+    expect(mocks.ensureCatalogRevisionFacets).toHaveBeenCalledTimes(1);
     expect(mocks.ensureUserFoodFacets).not.toHaveBeenCalled();
-    expect(result).toEqual({ foods: 0, warmed: 0, skipped: 0, errors: 0, stoppedEarly: false });
-  });
-
-  it("stops after a catalog batch reports provider trouble, and never starts the user-food batch",
-    async () => {
-      mocks.activeRevisionsByFood.mockResolvedValue(new Map([[1, [101]]]));
-      mocks.ensureCatalogRevisionFacets.mockResolvedValue(errorResult());
-      const client = fakeClient({
-        user_food_prefs: PREFS(["ref-catalog", "ref-user"]),
-        food_refs: REFS([
-          { id: "ref-catalog", kind: "catalog", user_food_id: null, catalog_food_id: 1 },
-          { id: "ref-user", kind: "user", user_food_id: "food-9", catalog_food_id: null },
-        ]),
-        user_foods: { data: [{ id: "food-9", rev: 1 }], error: null },
-        food_facets: { data: [], error: null },
-      });
-
-      const result = await warmEatsFacets(client as never, "user-1");
-
-      expect(mocks.ensureCatalogRevisionFacets).toHaveBeenCalledTimes(1);
-      expect(mocks.ensureUserFoodFacets).not.toHaveBeenCalled();
-      expect(result.stoppedEarly).toBe(true);
-      expect(result.errors).toBe(1);
-      expect(result.skipped).toBe(1);
-    });
-
-  it("reports one error and an empty result when a read fails, and never throws", async () => {
-    const client = fakeClient({ user_food_prefs: { data: null, error: new Error("down") } });
-    await expect(warmEatsFacets(client as never, "user-1")).resolves
-      .toEqual({ foods: 0, warmed: 0, skipped: 0, errors: 1, stoppedEarly: false });
+    expect(res).toMatchObject({ stoppedEarly: true, errors: 1, skipped: 1 });
   });
 });

@@ -1,27 +1,17 @@
-/**
- * Devices of one account for sync tests: each its own IndexedDB and its own store (localStorage),
- * swapped in and out of the globals the app reads. Pair with tests/helpers/fake-sync-server.ts.
- */
+/** Isolated IndexedDB + localStorage device contexts for multi-device sync tests. */
 import { IDBFactory } from "fake-indexeddb";
-import { closeAllAccountDbs } from "@/lib/sync/idb";
 import { __resetStoreCache } from "@/lib/store";
-
+import { closeAllAccountDbs } from "@/lib/sync/idb";
 export type Device = { idb: IDBFactory; window: EventTarget & { localStorage: Storage } };
-
 export function device(): Device {
-  const memory = new Map<string, string>();
-  const storage = {
-    getItem: (k: string) => memory.get(k) ?? null,
-    setItem: (k: string, v: string) => { memory.set(k, String(v)); },
-    removeItem: (k: string) => { memory.delete(k); },
+  const m = new Map<string, string>();
+  const localStorage = {
+    getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, String(v)); },
+    removeItem: (k: string) => { m.delete(k); },
   } as Storage;
-  return { idb: new IDBFactory(), window: Object.assign(new EventTarget(), { localStorage: storage }) };
+  return { idb: new IDBFactory(), window: Object.assign(new EventTarget(), { localStorage }) };
 }
-
-/** Pick up a device: its own database and its own store. Same account, same server. */
 export async function onDevice(d: Device): Promise<void> {
-  await closeAllAccountDbs();
-  globalThis.indexedDB = d.idb;
-  (globalThis as { window?: unknown }).window = d.window;
-  __resetStoreCache();
+  await closeAllAccountDbs(); globalThis.indexedDB = d.idb;
+  (globalThis as { window?: unknown }).window = d.window; __resetStoreCache();
 }

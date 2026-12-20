@@ -1,189 +1,96 @@
+/** Atomic spend reservation (`ai_spend_reserve_split`), settlement, and capture daily caps. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
 
-/**
- * Provider spend and per-local-day capture caps. The shared provider brake is an atomic
- * reservation against the per-user and global daily caps (`reserveSpend` / `settleSpend`); capture
- * call counts remain owned by `ai_calls_today`.
- *
- * `hard = 0` is the kill switch in the rollback plan (spec §11): it stops all provider spend while
- * leaving the sheet's Phase 2 search path intact, so it blocks at a used count of zero.
- *
- */
-
 export type CapState = "ok" | "warn" | "blocked";
-
-/**
- * Phase 13 §3.3 and §8 item 3 (slice 6): Google Search grounding on the `lookup` lane is priced
- * separately from tokens — $14 per 1,000 queries — and counts toward the same daily spend cap
- * `reserveSpend` enforces. One grounded lookup call can spend more than one query
- * (`groundingMetadata.webSearchQueries.length`); an ungrounded or failed call spends zero.
- */
 export const GROUNDING_COST_PER_QUERY_USD = 14 / 1000;
-/** Search queries one grounded call reserves for; a call that runs more is the bounded overshoot. */
 export const GROUNDING_QUERIES_RESERVED = 10;
-/** One OpenRouter attempt's reserved ALLOWANCE when no override is set. This app keeps no price
- *  table for OpenRouter's catalog, so this is a configured allowance, not a computed bound: an
- *  attempt that costs more is recorded in full and logged (the bounded overshoot). */
 export const DEFAULT_OPENROUTER_ATTEMPT_CEILING_USD = 0.25;
-
-export function groundingCostUsd(webSearchQueries: number): number {
-  if (!Number.isFinite(webSearchQueries) || webSearchQueries <= 0) return 0;
-  return webSearchQueries * GROUNDING_COST_PER_QUERY_USD;
-}
-
-const DEFAULT_SOFT = 30;
-const DEFAULT_HARD = 100;
-const DEFAULT_SPEND_CAP_USD = 2;
-/** The whole deployment's daily ceiling across every account (scale S2), when the env is unset. */
 export const DEFAULT_GLOBAL_SPEND_CAP_USD = 50;
-/** OD01: what background calls, across every account, may commit in a UTC day, when the env is unset. */
 export const DEFAULT_BACKGROUND_SPEND_CAP_USD = 10;
-/** OD01: the share of every cap (global and per account) kept for interactive turns, when the env is unset. */
 export const DEFAULT_INTERACTIVE_SHARE = 0.7;
-/**
- * How long a hold keeps its amount when the function that made it never settles. Derived from the
- * longest a call can run: the interactive routes (coach, plan/document) declare maxDuration 60 s
- * and one OpenRouter call times out at 20 s, so an interactive hold lives 60 s + a 30 s margin
- * = 90 s. Background work runs in the job routes (maxDuration 300 s), so its hold stays 300 s.
- * Change a route's maxDuration and these together. The database accepts 30-900 s.
- */
-export const INTERACTIVE_RESERVATION_TTL_SECONDS = 90;
+export const INTERACTIVE_RESERVATION_TTL_SECONDS = 90; // 60 s route maxDuration + 30 s margin.
 export const BACKGROUND_RESERVATION_TTL_SECONDS = 300;
-
-/** The largest USD figure any spend env var may carry; a bigger value is a typo, not a cap. */
-const MAX_ENV_USD = 1_000_000;
-/** The largest one-attempt OpenRouter allowance (the default is 0.25). */
 export const MAX_OPENROUTER_ATTEMPT_CEILING_USD = 5;
-
-/** A plain decimal only (digits, one optional fraction): no sign, hex, exponent, Infinity or NaN. */
-function strictDecimal(raw: string | undefined): number | null {
-  if (raw === undefined) return null;
-  const text = raw.trim();
+const [DEFAULT_SOFT, DEFAULT_HARD, DEFAULT_SPEND_CAP_USD, MAX_ENV_USD, SWEEP_CHANCE] = [30, 100, 2, 1_000_000, 0.02];
+const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
+const usd = (n: unknown) => (typeof n === "number" ? n : Number(n));
+export const groundingCostUsd = (webSearchQueries: number): number =>
+  Number.isFinite(webSearchQueries) && webSearchQueries > 0 ? webSearchQueries * GROUNDING_COST_PER_QUERY_USD : 0;
+const strictDecimal = (raw: string | undefined): number | null => {
+  const text = raw?.trim() ?? "";
   if (!/^\d{1,9}(\.\d{1,9})?$/.test(text)) return null;
   const n = Number(text);
   return Number.isFinite(n) && n <= MAX_ENV_USD ? n : null;
-}
+};
 
 function usdFromEnv(name: string, fallback: number): number {
   const value = process.env[name];
   if (value === undefined || value.trim().length === 0) return fallback;
   const parsed = strictDecimal(value);
-  if (parsed === null) {
-    console.error(`${name} is not a plain non-negative decimal; using the default`, { value });
-    return fallback;
-  }
-  return parsed;
+  if (parsed === null) console.error(`${name} is not a plain non-negative decimal; using the default`, { value });
+  return parsed ?? fallback;
 }
 
-/** `AI_OPENROUTER_ATTEMPT_CEILING_USD`, which must be a number > 0 (else the default, logged). */
 export function openRouterAttemptCeilingUsd(): number {
   const value = usdFromEnv("AI_OPENROUTER_ATTEMPT_CEILING_USD", DEFAULT_OPENROUTER_ATTEMPT_CEILING_USD);
   if (value > 0 && value <= MAX_OPENROUTER_ATTEMPT_CEILING_USD) return value;
   if (value > MAX_OPENROUTER_ATTEMPT_CEILING_USD) {
-    // Clamp, never shrink: a larger configured allowance keeps the largest hold we allow.
-    console.error("AI_OPENROUTER_ATTEMPT_CEILING_USD is above the maximum; clamping",
-      { value, max: MAX_OPENROUTER_ATTEMPT_CEILING_USD });
+    console.error("AI_OPENROUTER_ATTEMPT_CEILING_USD is above the maximum; clamping", { value, max: MAX_OPENROUTER_ATTEMPT_CEILING_USD });
     return MAX_OPENROUTER_ATTEMPT_CEILING_USD;
   }
   console.error("AI_OPENROUTER_ATTEMPT_CEILING_USD must be above 0; using the default", { value });
   return DEFAULT_OPENROUTER_ATTEMPT_CEILING_USD;
 }
 
-/** The provider-reported cost of one OpenRouter attempt, logged when it beats the allowance. */
 export function openRouterAttemptCost(costUsd: number): number {
   const allowance = openRouterAttemptCeilingUsd();
   if (costUsd > allowance) {
-    console.warn("OpenRouter attempt cost more than its configured allowance; recorded in full", {
-      cost_usd: costUsd, allowance_usd: allowance,
-    });
+    console.warn("OpenRouter attempt cost more than its configured allowance; recorded in full", { cost_usd: costUsd, allowance_usd: allowance });
   }
   return costUsd;
 }
-
-/** One user's UTC-day cap (`AI_DAILY_SPEND_CAP_USD`, default $2). 0 is the kill switch. */
-export function spendCapUsd(): number {
-  return usdFromEnv("AI_DAILY_SPEND_CAP_USD", DEFAULT_SPEND_CAP_USD);
-}
-
-/** Every account's UTC-day total (`AI_GLOBAL_DAILY_SPEND_CAP_USD`, default $50). */
-export function globalSpendCapUsd(): number {
-  return usdFromEnv("AI_GLOBAL_DAILY_SPEND_CAP_USD", DEFAULT_GLOBAL_SPEND_CAP_USD);
-}
-
-const round6 = (n: number): number => Math.round(n * 1e6) / 1e6;
-
-/** OD01: the share of each cap kept for interactive turns (`AI_INTERACTIVE_SHARE`, a plain decimal
- *  above 0 and at most 1, default 0.7). Anything else (malformed, hex, negative, above 1, or so
- *  small it rounds to 0 at six places) falls back to the default, logged. */
+export const spendCapUsd = (): number => usdFromEnv("AI_DAILY_SPEND_CAP_USD", DEFAULT_SPEND_CAP_USD);
+export const globalSpendCapUsd = (): number => usdFromEnv("AI_GLOBAL_DAILY_SPEND_CAP_USD", DEFAULT_GLOBAL_SPEND_CAP_USD);
 export function interactiveShare(): number {
   const raw = process.env.AI_INTERACTIVE_SHARE;
   if (raw === undefined || raw.trim().length === 0) return DEFAULT_INTERACTIVE_SHARE;
   const parsed = strictDecimal(raw);
   const value = parsed === null || !(parsed > 0 && parsed <= 1) ? null : round6(parsed);
   if (value !== null && value > 0) return value;
-  console.error("AI_INTERACTIVE_SHARE must be a plain decimal above 0 and at most 1; using the default",
-    { value: raw });
+  console.error("AI_INTERACTIVE_SHARE must be a plain decimal above 0 and at most 1; using the default", { value: raw });
   return DEFAULT_INTERACTIVE_SHARE;
 }
-
-/** OD01: background calls' UTC-day ceiling across every account: `AI_BACKGROUND_DAILY_SPEND_CAP_USD`
- *  (default $10), never more than the global ceiling's non-interactive part (global x (1 - share)).
- *  0 stops background spend and leaves interactive turns alone. */
-export function backgroundSpendCapUsd(): number {
-  const configured = usdFromEnv("AI_BACKGROUND_DAILY_SPEND_CAP_USD", DEFAULT_BACKGROUND_SPEND_CAP_USD);
-  return Math.min(configured, round6(globalSpendCapUsd() * (1 - interactiveShare())));
-}
-
-/** OD01: the part of each account's cap kept for its own interactive turns:
- *  `AI_INTERACTIVE_RESERVE_USD` when set, else the interactive share of the account's cap (70% of
- *  $2). Background calls for an account may commit at most its cap less this. */
-export function interactiveReserveUsd(): number {
-  const derived = round6(spendCapUsd() * interactiveShare());
-  // A malformed, negative, hex or non-finite override falls back to the derived reserve (never 0,
-  // which would leave background calls free to use the account's whole cap).
-  return usdFromEnv("AI_INTERACTIVE_RESERVE_USD", derived);
-}
-
-/** A hold on the daily caps for one model call, released to its actual cost by `settleSpend`. */
+export const backgroundSpendCapUsd = (): number =>
+  Math.min(
+    usdFromEnv("AI_BACKGROUND_DAILY_SPEND_CAP_USD", DEFAULT_BACKGROUND_SPEND_CAP_USD),
+    round6(globalSpendCapUsd() * (1 - interactiveShare())),
+  );
+export const interactiveReserveUsd = (): number =>
+  usdFromEnv("AI_INTERACTIVE_RESERVE_USD", round6(spendCapUsd() * interactiveShare()));
 export type SpendReservation = { id: string; amountUsd: number };
 
 function unavailable(userId: string, error: unknown): HttpError {
   console.error("ai spend reservation failed; refusing the call (fail closed)", {
     user_id: userId, error: error instanceof Error ? error.message : error,
   });
-  return new HttpError(503, "spend_unavailable", "The spend check is unavailable. Try again.",
-    { cause: error });
+  return new HttpError(503, "spend_unavailable", "The spend check is unavailable. Try again.", { cause: error });
 }
-
-const usd = (n: unknown): number => (typeof n === "number" ? n : Number(n));
-
-/**
- * Shared Gemini/OpenRouter/Jev brake (scale S2): before any provider I/O, reserve the call's
- * maximum estimated cost against BOTH the user's daily cap and the global daily ceiling, in one
- * database transaction (`ai_spend_reserve_split`, migrations 20261218090100 and 20270103090000) that every instance shares.
- * Refused when either would be exceeded (429 `spend_cap`, the copy the clients already show).
- * A background call (`background: true`, OD01, migration 20270103090000) also has to fit the
- * background ceiling and leave the account's interactive reserve untouched (both count open holds).
- * Any failure to reserve refuses the call (503 `spend_unavailable`): a model call is never made
- * blind to the caps.
- */
+/** Fail closed: reserves against user, global, and background/interactive splits before any provider I/O. */
 export async function reserveSpend(
   admin: SupabaseClient, userId: string, amountUsd: number, opts: { background?: boolean } = {},
 ): Promise<SpendReservation> {
-  // A NaN, Infinity or negative estimate is a pricing bug: fail closed, never a $0 hold.
   if (typeof amountUsd !== "number" || !Number.isFinite(amountUsd) || amountUsd < 0) {
     throw unavailable(userId, new Error(`invalid spend estimate: ${String(amountUsd)}`));
   }
-  const amount = amountUsd;
   const cap = spendCapUsd();
   const globalCap = globalSpendCapUsd();
   const background = opts.background === true;
   let result: { data: unknown; error: unknown };
   try {
     result = await admin.rpc("ai_spend_reserve_split", {
-      p_user_id: userId, p_amount_usd: amount, p_user_cap_usd: cap,
-      p_global_cap_usd: globalCap, p_ttl_seconds: background ? BACKGROUND_RESERVATION_TTL_SECONDS : INTERACTIVE_RESERVATION_TTL_SECONDS,
+      p_user_id: userId, p_amount_usd: amountUsd, p_user_cap_usd: cap, p_global_cap_usd: globalCap,
+      p_ttl_seconds: background ? BACKGROUND_RESERVATION_TTL_SECONDS : INTERACTIVE_RESERVATION_TTL_SECONDS,
       p_background: background, p_background_cap_usd: backgroundSpendCapUsd(),
       p_interactive_reserve_usd: interactiveReserveUsd(),
     });
@@ -199,38 +106,24 @@ export async function reserveSpend(
   }
   if (!row.allowed) {
     if (row.reason === "global_cap") {
-      console.error("global daily AI spend ceiling reached; refusing model calls", {
-        ceiling_usd: globalCap,
-      });
+      console.error("global daily AI spend ceiling reached; refusing model calls", { ceiling_usd: globalCap });
       throw new HttpError(429, "spend_cap", "daily AI spend cap reached for today. Try again tomorrow.");
     }
     if (row.reason === "background_cap" || row.reason === "background_user_cap") {
-      // Background work stops for the day; the account's own turns keep their reserve.
-      console.warn("background AI spend limit reached; refusing the background call", {
-        reason: row.reason, user_id: userId,
-      });
+      console.warn("background AI spend limit reached; refusing the background call", { reason: row.reason, user_id: userId });
       throw new HttpError(429, "spend_cap", "daily background AI spend limit reached for today.");
     }
     const spent = usd(row.user_committed_usd);
-    throw new HttpError(429, "spend_cap",
-      `daily AI spend cap reached: $${(Number.isFinite(spent) ? spent : cap).toFixed(2)} of $${cap.toFixed(2)}`);
+    throw new HttpError(429, "spend_cap", `daily AI spend cap reached: $${(Number.isFinite(spent) ? spent : cap).toFixed(2)} of $${cap.toFixed(2)}`);
   }
   if (typeof row.reservation_id !== "string") {
     throw unavailable(userId, new Error("ai_spend_reserve_split allowed without a reservation id"));
   }
-  return { id: row.reservation_id, amountUsd: amount };
+  return { id: row.reservation_id, amountUsd };
 }
-
-/**
- * Settles a reservation to the call's actual cost (0 releases a call that never reached a
- * provider). The full actual cost is recorded even when it beats the hold — that overrun is the
- * cap's bounded overshoot, so it is logged. Never throws: the caller already has its answer. One
- * retry; if both fail, the reservation stays open (it keeps counting against both caps) and
- * `ai_spend_sweep` reconciles it from the call's ai_calls row once it expires.
- */
+/** Never throws; retries once, leaving expired holds for `ai_spend_sweep`. */
 export async function settleSpend(
-  admin: SupabaseClient, reservation: SpendReservation, actualUsd: number,
-  opts: { sweepChance?: number } = {},
+  admin: SupabaseClient, reservation: SpendReservation, actualUsd: number, opts: { sweepChance?: number } = {},
 ): Promise<void> {
   const actual = Number.isFinite(actualUsd) && actualUsd > 0 ? actualUsd : 0;
   if (actual > reservation.amountUsd) {
@@ -240,11 +133,9 @@ export async function settleSpend(
   }
   let lastError: unknown = null;
   let settled = false;
-  for (let attempt = 0; attempt < 2 && !settled; attempt++) {
+  for (let i = 0; i < 2 && !settled; i++) {
     try {
-      const { error } = await admin.rpc("ai_spend_settle", {
-        p_reservation_id: reservation.id, p_actual_usd: actual,
-      });
+      const { error } = await admin.rpc("ai_spend_settle", { p_reservation_id: reservation.id, p_actual_usd: actual });
       if (error) lastError = error; else settled = true;
     } catch (error) {
       lastError = error;
@@ -258,11 +149,6 @@ export async function settleSpend(
   if (Math.random() < (opts.sweepChance ?? SWEEP_CHANCE)) await sweepSpend(admin);
 }
 
-/** About one settle in 50 also runs the bounded sweep, in its own transaction after the settle.
- *  Every sweep takes the one budget lock (migration 20270109090100), so it stays short (p_max 100). */
-const SWEEP_CHANCE = 0.02;
-
-/** Reconciles expired holds and prunes old rows (`ai_spend_sweep`). Never throws. */
 export async function sweepSpend(admin: SupabaseClient): Promise<void> {
   try {
     const { error } = await admin.rpc("ai_spend_sweep", { p_max: 100 });
@@ -275,21 +161,11 @@ export async function sweepSpend(admin: SupabaseClient): Promise<void> {
 function readCap(raw: string | undefined, fallback: number): number {
   if (raw === undefined || raw.trim().length === 0) return fallback;
   const n = Number(raw);
-  // An unparseable cap reads as NaN, and `used >= NaN` is false — the brake would be silently off.
-  if (!Number.isFinite(n) || n < 0) return fallback;
-  return Math.floor(n);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
 }
-
-export function softCap(env: Record<string, string | undefined> = process.env): number {
-  return readCap(env.CAPTURE_DAILY_SOFT_CAP, DEFAULT_SOFT);
-}
-
-export function hardCap(env: Record<string, string | undefined> = process.env): number {
-  return readCap(env.CAPTURE_DAILY_HARD_CAP, DEFAULT_HARD);
-}
-
+export const softCap = (env: Record<string, string | undefined> = process.env) => readCap(env.CAPTURE_DAILY_SOFT_CAP, DEFAULT_SOFT);
+export const hardCap = (env: Record<string, string | undefined> = process.env) => readCap(env.CAPTURE_DAILY_HARD_CAP, DEFAULT_HARD);
 export function capState(usedToday: number, soft: number, hard: number): CapState {
   if (hard === 0 || usedToday >= hard) return "blocked";
-  if (soft > 0 && usedToday >= soft) return "warn";
-  return "ok";
+  return soft > 0 && usedToday >= soft ? "warn" : "ok";
 }

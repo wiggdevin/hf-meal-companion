@@ -1,326 +1,239 @@
 "use client";
-
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { lockBodyScroll } from "@/lib/dom/scroll-lock";
-import { useWakeLock } from "@/lib/hooks/useWakeLock";
 import { Check, ChevronDown } from "lucide-react";
+import CartProgress from "@/components/jados/CartProgress";
+import type { PurchaseWindowPatch } from "@/components/ShoppingPurchaseWindowCard";
+import { rowMeta } from "@/components/ShoppingRow";
+import PriceRow, { type PriceRowStatus } from "@/components/shopping/PriceRow";
+import QuickAddBar from "@/components/shopping/QuickAddBar";
+import RecallReport from "@/components/shopping/RecallReport";
+import SectionOrderSheet from "@/components/shopping/SectionOrderSheet";
+import { errMsg, useBusyError } from "@/components/shopping/shared";
 import Button from "@/components/ui/Button";
 import GlassSelect from "@/components/ui/GlassSelect";
 import Notice from "@/components/ui/Notice";
 import RuleMark from "@/components/ui/RuleMark";
-import PriceRow, { type PriceRowStatus } from "@/components/shopping/PriceRow";
-import { rowMeta } from "@/components/ShoppingRow";
-import type { PurchaseWindowPatch } from "@/components/ShoppingPurchaseWindowCard";
-import OrderSuggestion from "@/components/shopping/OrderSuggestion";
-import SectionOrderSheet from "@/components/shopping/SectionOrderSheet";
-import { NO_STORE, useWalkOrder } from "@/components/shopping/useWalkOrder";
 import { AccountChanged } from "@/lib/device/account";
-import { groupByAisle, type Aisle } from "@/lib/foods/aisle";
+import { lockBodyScroll } from "@/lib/dom/scroll-lock";
+import { aisleLabel, groupByAisle, type Aisle } from "@/lib/foods/aisle";
+import { useWakeLock } from "@/lib/hooks/useWakeLock";
 import { RULE_MARK_LABEL, ruleMarkReason } from "@/lib/rule-mark";
 import type { PriceBookState, QuoteInput } from "@/lib/shopping/price-book-client";
 import { meterWords, priceList, quoteKeyForLine, type PriceBookQuote } from "@/lib/shopping/pricing";
-import { lastQuote, positiveNumber, priceDraft, quoteIsStale, shopWindow, type PriceDraft } from "@/lib/shopping/shop-mode";
-import type { SavedStore } from "@/lib/shopping/saved-stores";
-import type { StoreOp } from "@/lib/shopping/stores-client";
-import type { ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
-import CartProgress from "@/components/jados/CartProgress";
-import QuickAddBar from "@/components/shopping/QuickAddBar";
-import RecallReport from "@/components/shopping/RecallReport";
 import type { RecallReportAlert } from "@/lib/shopping/recall-alerts";
+import type { SavedStore } from "@/lib/shopping/saved-stores";
+import { lastQuote, positiveNumber, priceDraft, quoteIsStale, shopWindow, type PriceDraft } from "@/lib/shopping/shop-mode";
+import { StoreRequestFailed, type StoreOp } from "@/lib/shopping/stores-client";
+import type { ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
+import { noteSection, orderToSuggest, suggestionToOffer } from "@/lib/shopping/walk-order";
 
-/** The store a price is recorded under: the saved store's id and name. */
 export type ShopStore = { id: string | null; name: string };
+type PriceEntry = {
+  draft: PriceDraft; status: PriceRowStatus; requestId: string; sent: string | null;
+  problem: string | null; store: ShopStore | null; touched: boolean; last: PriceBookQuote | null;
+};
+const NO_STORE = "";
+const omitKey = <T,>(rec: Record<string, T>, k: string) => { const { [k]: _, ...rest } = rec; return rest; };
 
-/** One open price row; it keeps the store it opened under through Save and Retry. */
-type PriceEntry = { draft: PriceDraft; status: PriceRowStatus; requestId: string; sent: string | null;
-  problem: string | null; store: ShopStore | null;
-  /** The person typed in the row: a new tick never closes it for them. */
-  touched: boolean;
-  /** The saved price the row started from, shown with its date and store so it can be deleted. */
-  last: PriceBookQuote | null };
-
-function newRequestId(): string {
-  return globalThis.crypto.randomUUID();
+function OrderSuggestion({ store, offer, editStore, onUsed }: {
+  store: SavedStore; offer: { order: Aisle[]; suggestedAt: string };
+  editStore: (change: StoreOp) => Promise<SavedStore>; onUsed: (order: Aisle[] | null) => void;
+}) {
+  const { busy, error, run } = useBusyError();
+  const reply = (op: "accept_suggestion" | "dismiss_suggestion") => void run(async () => {
+    try { const s = await editStore({ op, placeId: store.placeId, suggestedAt: offer.suggestedAt });
+      if (op === "accept_suggestion") onUsed(s.aisleOrder);
+    } catch (c) { throw new Error(c instanceof StoreRequestFailed ? c.message : "That didn't save. Try again."); }
+  }, "That didn't save. Try again.");
+  return <Notice tone="info" title="Use the order from your last trip?"
+    action={{ label: "Use", onClick: () => reply("accept_suggestion"), disabled: busy }}>
+    <span className="block">{offer.order.map(aisleLabel).join(", ")}</span>
+    <button type="button" disabled={busy} onClick={() => reply("dismiss_suggestion")}
+      className="tap mt-1 min-h-11 text-caption font-medium underline">Keep mine</button>
+    {error && <span role="alert" className="block text-caption text-alert">{error}</span>}
+  </Notice>;
 }
 
-/**
- * Shop mode (Phase 20 1a, S3, spec D11): the same list in walking order with big rows, for use in
- * the store. Lines tick through the list's own tick queue; a monthly plan line ticks its purchase
- * window. After a tick, never before it and never blocking it, a price row opens under the line.
- * With prices off or unread, Shop mode still ticks, folds and keeps the screen on.
- */
-export default function ShopMode({ title, lines, lineChecked, onToggleLine, windows, patchWindow, today,
-  aisleFor, prices, period, readComplete, stores, editStore, recordQuote, removeQuote, setCurrency, recalls, tickError, onAddItems, onExit }: {
-  title: string;
-  lines: readonly ShoppingLine[];
-  /** The list's tick view (its optimistic ticks included). */
-  lineChecked: (line: ShoppingLine) => boolean;
-  /** The list's tick queue. */
-  onToggleLine: (line: ShoppingLine) => void;
-  /** A monthly list's purchase windows; empty for a weekly list. */
-  windows: readonly ShoppingPurchaseWindow[];
+/** Full-screen walking-order Shop overlay with non-blocking post-tick price capture and wake lock. */
+export default function ShopMode({ title, lines, lineChecked, onToggleLine, windows, patchWindow, today, aisleFor, prices,
+  period, readComplete, stores, editStore, recordQuote, removeQuote, setCurrency, recalls, tickError, onAddItems, onExit }: {
+  title: string; lines: readonly ShoppingLine[]; lineChecked: (line: ShoppingLine) => boolean;
+  onToggleLine: (line: ShoppingLine) => void; windows: readonly ShoppingPurchaseWindow[];
   patchWindow?: (window: ShoppingPurchaseWindow, patch: PurchaseWindowPatch) => Promise<void>;
-  today: string;
-  aisleFor: (line: ShoppingLine) => Aisle;
-  prices: PriceBookState;
-  period: ShoppingPeriod | null;
-  readComplete: boolean;
-  /** The account's saved stores; the menu shows whenever there is one. */
-  stores: readonly SavedStore[];
-  /** Edits one saved store's walk order (set, suggest, accept, dismiss). */
-  editStore?: (change: StoreOp) => Promise<SavedStore>;
-  recordQuote?: (input: QuoteInput) => Promise<PriceBookQuote>;
-  removeQuote?: (id: string) => Promise<void>;
-  setCurrency?: (currency: string) => Promise<void>;
-  /** S9: FDA recall reports by line id. */
-  recalls?: ReadonlyMap<string, readonly RecallReportAlert[]>;
-  /** The list's own tick failure, shown here because the list is behind this overlay. */
-  tickError?: string | null;
-  /** Present: a compact "Add to this trip" box, so a forgotten item is one tap mid-aisle. */
-  onAddItems?: (names: string[]) => Promise<void>;
-  onExit: () => void;
+  today: string; aisleFor: (line: ShoppingLine) => Aisle; prices: PriceBookState; period: ShoppingPeriod | null;
+  readComplete: boolean; stores: readonly SavedStore[]; editStore?: (change: StoreOp) => Promise<SavedStore>;
+  recordQuote?: (input: QuoteInput) => Promise<PriceBookQuote>; removeQuote?: (id: string) => Promise<void>;
+  setCurrency?: (currency: string) => Promise<void>; recalls?: ReadonlyMap<string, readonly RecallReportAlert[]>;
+  tickError?: string | null; onAddItems?: (names: string[]) => Promise<void>; onExit: () => void;
 }) {
-  const wake = useWakeLock();
-  const rootRef = useRef<HTMLDivElement>(null);
+  const wake = useWakeLock(); const rootRef = useRef<HTMLDivElement>(null); const noted = useRef<readonly Aisle[]>([]);
   useEffect(() => { rootRef.current?.focus({ preventScroll: true }); }, []);
-  // A full-screen overlay: the page behind it holds still while Shop mode owns the scroll.
   useEffect(() => lockBodyScroll(document.body), []);
-  /** Window ticks shown before their save answers. */
-  const [windowTicks, setWindowTicks] = useState<Record<string, boolean>>({});
-  const [windowBusy, setWindowBusy] = useState<ReadonlySet<string>>(() => new Set());
-  /** The window each touched line ticks for the rest of the day, so a second tap never jumps weeks;
-   *  a new day picks the window from that day again. */
+  const [trip, setTrip] = useState<{ key: string; order: Aisle[] | null }>({ key: NO_STORE, order: null });
+  const [winTicks, setWinTicks] = useState<Record<string, boolean>>({});
+  const [winBusy, setWinBusy] = useState<ReadonlySet<string>>(() => new Set());
   const [targets, setTargets] = useState<{ day: string; byLine: Record<string, string> }>({ day: today, byLine: {} });
   const [entries, setEntries] = useState<Record<string, PriceEntry>>({});
-  /** The last line ticked while the saved prices were still loading: its price row opens when they arrive. */
   const [waiting, setWaiting] = useState<string | null>(null);
   const [opened, setOpened] = useState<ReadonlySet<Aisle>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
-  const walk = useWalkOrder(stores, editStore);
-  const store: ShopStore | null = walk.store ? { id: walk.store.placeId, name: walk.store.name } : null;
-  // An answer carries the store it was asked for; it lands only if that store is still the trip's.
-  const adoptFor = (placeId: string) => (order: Aisle[] | null) => walk.adopt(placeId, order);
-  const leave = () => { walk.finish(); onExit(); };
-  const pricing = prices.status === "ready" && !!recordQuote && period !== null;
 
-  const shownWindows = windows.map((row) => row.id in windowTicks ? { ...row, checked: windowTicks[row.id] } : row);
-  const windowFor = (line: ShoppingLine): ShoppingPurchaseWindow | null => {
-    if (line.origin !== "plan") return null;
-    const pinned = targets.day === today ? targets.byLine[line.id] : undefined;
-    return (pinned ? shownWindows.find((row) => row.id === pinned) : null) ?? shopWindow(line.id, shownWindows, today);
-  };
-  const isDone = (line: ShoppingLine) => windowFor(line)?.checked ?? lineChecked(line);
-
-  function openPrice(line: ShoppingLine) {
-    if (!pricing) { setWaiting(prices.status === "loading" ? line.id : null); return; }
-    const key = quoteKeyForLine(line);
-    const storeId = store?.id ?? null;
-    const currency = period?.currency ?? null;
-    setEntries((current) => {
-      if (current[line.id]) return current;
-      // Untouched forms of earlier ticks close, so 20 ticks never stack 20 open forms.
-      const kept = Object.fromEntries(Object.entries(current).filter(([, entry]) => entry.touched || entry.status !== "editing"));
-      return { ...kept, [line.id]: {
-        draft: priceDraft(line, key, prices.quotes, storeId, currency), status: "editing",
-        requestId: newRequestId(), sent: null, problem: null, store, touched: false,
-        last: lastQuote(key, prices.quotes, storeId, currency) } };
-    });
-  }
-  // The list's currency arrived (set from an open row): untouched rows start over from it.
-  const currency = period?.currency ?? null;
-  const [seenCurrency, setSeenCurrency] = useState(currency);
-  if (seenCurrency !== currency) {
-    setSeenCurrency(currency);
-    if (seenCurrency === null && currency) {
-      const storeId = store?.id ?? null;
-      setEntries((current) => Object.fromEntries(Object.entries(current).map(([id, entry]) => {
-        const line = lines.find((item) => item.id === id);
-        if (!line || entry.touched || entry.status !== "editing" || prices.status !== "ready") return [id, entry];
-        const key = quoteKeyForLine(line);
-        return [id, { ...entry, draft: priceDraft(line, key, prices.quotes, storeId, currency),
-          last: lastQuote(key, prices.quotes, storeId, currency) }];
-      })));
+  const walkStore = trip.key === NO_STORE ? null : stores.find((r) => r.placeId === trip.key) ?? null;
+  if (trip.key !== NO_STORE && !walkStore) setTrip({ key: NO_STORE, order: null });
+  const walkOrder = walkStore ? trip.order : null;
+  const store: ShopStore | null = walkStore ? { id: walkStore.placeId, name: walkStore.name } : null;
+  const offer = suggestionToOffer(walkStore, walkOrder);
+  const adopt = (placeId: string) => (order: Aisle[] | null) => setTrip((c) => c.key === placeId ? { key: placeId, order } : c);
+  const leave = () => {
+    const sug = orderToSuggest(noted.current);
+    if (walkStore && editStore && sug) {
+      noted.current = []; void editStore({ op: "suggest", placeId: walkStore.placeId, order: sug }).catch(() => undefined);
     }
+    onExit();
+  };
+  const pricing = prices.status === "ready" && !!recordQuote && period !== null;
+  const currency = period?.currency ?? null;
+  const patchEntry = (id: string, change: Partial<PriceEntry>) =>
+    setEntries((c) => c[id] ? { ...c, [id]: { ...c[id], ...change } } : c);
+  const shownWins = windows.map((r) => r.id in winTicks ? { ...r, checked: winTicks[r.id] } : r);
+  const winFor = (l: ShoppingLine) => l.origin !== "plan" ? null
+    : (targets.day === today && targets.byLine[l.id] ? shownWins.find((r) => r.id === targets.byLine[l.id]) : null)
+      ?? shopWindow(l.id, shownWins, today);
+  const isDone = (l: ShoppingLine) => winFor(l)?.checked ?? lineChecked(l);
+  const draftFor = (l: ShoppingLine) => {
+    const key = quoteKeyForLine(l); const sid = store?.id ?? null;
+    return prices.status !== "ready" ? null
+      : { draft: priceDraft(l, key, prices.quotes, sid, currency), last: lastQuote(key, prices.quotes, sid, currency) };
+  };
+  const openPrice = (l: ShoppingLine) => {
+    const d = pricing ? draftFor(l) : null;
+    if (!d) { setWaiting(prices.status === "loading" ? l.id : null); return; }
+    setEntries((c) => c[l.id] ? c : { ...Object.fromEntries(Object.entries(c).filter(([, e]) => e.touched || e.status !== "editing")),
+      [l.id]: { ...d, status: "editing", requestId: globalThis.crypto.randomUUID(), sent: null, problem: null, store, touched: false } });
+  };
+  const closePrice = (id: string) => {
+    setWaiting((c) => c === id ? null : c); setEntries((c) => !c[id] || c[id].status === "saving" ? c : omitKey(c, id));
+  };
+  const [seenCur, setSeenCur] = useState(currency);
+  if (seenCur !== currency) {
+    setSeenCur(currency);
+    if (!seenCur && currency && prices.status === "ready") setEntries((c) => Object.fromEntries(Object.entries(c).map(([id, e]) => {
+      const l = lines.find((i) => i.id === id); const d = l && !e.touched && e.status === "editing" ? draftFor(l) : null;
+      return d ? [id, { ...e, ...d }] : [id, e];
+    })));
   }
   if (waiting !== null && prices.status !== "loading") {
-    setWaiting(null);
-    const line = lines.find((item) => item.id === waiting);
-    if (line && isDone(line)) openPrice(line);
+    setWaiting(null); const l = lines.find((i) => i.id === waiting); if (l && isDone(l)) openPrice(l);
   }
-  function closePrice(lineId: string) {
-    setWaiting((current) => current === lineId ? null : current);
-    setEntries((current) => {
-      if (!current[lineId] || current[lineId].status === "saving") return current;
-      const { [lineId]: _closed, ...rest } = current;
-      return rest;
-    });
+  async function toggle(l: ShoppingLine) {
+    setError(null); const target = winFor(l);
+    const noteNext = (next: boolean) => {
+      if (next) { if (walkStore) noted.current = noteSection(noted.current, aisleFor(l)); openPrice(l); } else closePrice(l.id);
+    };
+    if (!target || !patchWindow) { const next = !lineChecked(l); onToggleLine(l); noteNext(next); return; }
+    if (winBusy.has(target.id)) return;
+    noteNext(!target.checked);
+    setTargets((c) => ({ day: today, byLine: { ...(c.day === today ? c.byLine : {}), [l.id]: target.id } }));
+    setWinTicks((c) => ({ ...c, [target.id]: !target.checked })); setWinBusy((c) => new Set(c).add(target.id));
+    try { await patchWindow(windows.find((r) => r.id === target.id) ?? target, { checked: !target.checked }); }
+    catch (c) { if (!(c instanceof AccountChanged)) setError(errMsg(c, `${l.name} did not save. Try again.`)); }
+    finally { setWinTicks((c) => omitKey(c, target.id)); setWinBusy((c) => { const s = new Set(c); s.delete(target.id); return s; }); }
   }
-
-  async function toggle(line: ShoppingLine) {
-    setError(null);
-    const target = windowFor(line);
-    if (!target || !patchWindow) {
-      const next = !lineChecked(line);
-      if (next) walk.note(aisleFor(line));
-      onToggleLine(line);
-      if (next) openPrice(line); else closePrice(line.id);
+  async function savePrice(l: ShoppingLine) {
+    const e = entries[l.id]; if (!e || !recordQuote || !currency || e.status === "saving") return;
+    const amount = positiveNumber(e.draft.amount); const qty = e.draft.basis === "each" ? 1 : positiveNumber(e.draft.quantity);
+    if (amount === null || qty === null) {
+      patchEntry(l.id, { problem: amount === null ? "Type the price you paid, above 0." : "Type how much the price is for, above 0." });
       return;
     }
-    if (windowBusy.has(target.id)) return;
-    const next = !target.checked;
-    if (next) walk.note(aisleFor(line));
-    setTargets((current) => ({ day: today,
-      byLine: { ...(current.day === today ? current.byLine : {}), [line.id]: target.id } }));
-    setWindowTicks((current) => ({ ...current, [target.id]: next }));
-    setWindowBusy((current) => new Set(current).add(target.id));
-    if (next) openPrice(line); else closePrice(line.id);
-    const saved = windows.find((row) => row.id === target.id) ?? target;
-    try { await patchWindow(saved, { checked: next }); }
-    catch (cause) {
-      if (cause instanceof AccountChanged) return;
-      setError(cause instanceof Error ? cause.message : `${line.name} did not save. Try again.`);
-    } finally {
-      setWindowTicks((current) => { const { [target.id]: _done, ...rest } = current; return rest; });
-      setWindowBusy((current) => { const rest = new Set(current); rest.delete(target.id); return rest; });
-    }
-  }
-
-  async function savePrice(line: ShoppingLine) {
-    const entry = entries[line.id];
-    if (!entry || !recordQuote || !period?.currency || entry.status === "saving") return;
-    const amount = positiveNumber(entry.draft.amount);
-    const quantity = entry.draft.basis === "each" ? 1 : positiveNumber(entry.draft.quantity);
-    if (amount === null || quantity === null) {
-      setEntries((current) => current[line.id] ? { ...current, [line.id]: { ...current[line.id], problem: amount === null
-        ? "Type the price you paid, above 0." : "Type how much the price is for, above 0." } } : current);
-      return;
-    }
-    const body = { key: quoteKeyForLine(line), name: line.name.slice(0, 160), storeId: entry.store?.id ?? null,
-      storeName: entry.store?.name ?? null, basis: entry.draft.basis, amount, quantity, unit: entry.draft.unit,
-      currency: period.currency };
+    const body = { key: quoteKeyForLine(l), name: l.name.slice(0, 160), storeId: e.store?.id ?? null,
+      storeName: e.store?.name ?? null, basis: e.draft.basis, amount, quantity: qty, unit: e.draft.unit, currency };
     const sent = JSON.stringify(body);
-    // A retry with the same values reuses the request id; changed values are a new price.
-    const requestId = entry.sent !== null && entry.sent !== sent ? newRequestId() : entry.requestId;
-    setEntries((current) => current[line.id] ? { ...current, [line.id]: { ...current[line.id], status: "saving", requestId, sent, problem: null } } : current);
-    try {
-      await recordQuote({ requestId, ...body });
-      setEntries((current) => { const { [line.id]: _saved, ...rest } = current; return rest; });
-    } catch (cause) {
-      if (cause instanceof AccountChanged) return;
-      setEntries((current) => current[line.id] ? { ...current, [line.id]: { ...current[line.id], status: "failed",
-        problem: cause instanceof Error && cause.message !== "Not saved" ? cause.message : null } } : current);
-    }
+    const requestId = e.sent !== null && e.sent !== sent ? globalThis.crypto.randomUUID() : e.requestId;
+    patchEntry(l.id, { status: "saving", requestId, sent, problem: null });
+    try { await recordQuote({ requestId, ...body }); setEntries((c) => omitKey(c, l.id)); }
+    catch (c) { if (!(c instanceof AccountChanged)) patchEntry(l.id, { status: "failed",
+      problem: c instanceof Error && c.message !== "Not saved" ? c.message : null }); }
   }
-
-  /** Deletes the saved price a row started from; the row stays open with its typed values. */
-  async function deletePrice(line: ShoppingLine) {
-    const entry = entries[line.id];
-    if (!entry?.last || !removeQuote) return;
-    const id = entry.last.id;
-    try {
-      await removeQuote(id);
-      setEntries((current) => current[line.id]?.last?.id === id
-        ? { ...current, [line.id]: { ...current[line.id], last: null, problem: null } } : current);
-    } catch (cause) {
-      if (cause instanceof AccountChanged) return;
-      setEntries((current) => current[line.id] ? { ...current, [line.id]: { ...current[line.id],
-        problem: cause instanceof Error ? cause.message : "Not deleted. Try again." } } : current);
-    }
+  async function deletePrice(l: ShoppingLine) {
+    const id = entries[l.id]?.last?.id; if (!id || !removeQuote) return;
+    try { await removeQuote(id);
+      setEntries((c) => c[l.id]?.last?.id === id ? { ...c, [l.id]: { ...c[l.id], last: null, problem: null } } : c); }
+    catch (c) { if (!(c instanceof AccountChanged)) patchEntry(l.id, { problem: errMsg(c, "Not deleted. Try again.") }); }
   }
-
-  const meter = (() => {
-    if (prices.status === "failed") return "Prices couldn't load. Ticks still save.";
-    if (prices.status !== "ready" || !period) return null;
-    const cart = lines.map((line) => line.origin === "plan" && windowFor(line) ? line : { ...line, checked: lineChecked(line) });
-    return meterWords(priceList({ period, lines: cart, windows: shownWindows, quotes: prices.quotes,
-      storeId: store?.id ?? null, asOf: today, readComplete }), { storeName: store?.name ?? null, shopMode: true });
-  })();
-  const groups = groupByAisle([...lines], aisleFor, walk.order);
+  const meter = prices.status === "failed" ? "Prices couldn't load. Ticks still save."
+    : prices.status === "ready" && period ? meterWords(priceList({
+      period, windows: shownWins, quotes: prices.quotes, storeId: store?.id ?? null, asOf: today, readComplete,
+      lines: lines.map((l) => l.origin === "plan" && winFor(l) ? l : { ...l, checked: lineChecked(l) }),
+    }), { storeName: store?.name ?? null, shopMode: true }) : null;
+  const setAisle = (a: Aisle, add: boolean) => setOpened((c) => { const s = new Set(c); if (add) s.add(a); else s.delete(a); return s; });
   const doneCount = lines.filter(isDone).length;
 
-  const row = (line: ShoppingLine) => {
-    const done = isDone(line);
-    const target = windowFor(line);
-    const busy = target ? windowBusy.has(target.id) : false;
-    const mark = line.ruleMark ?? null;
-    const markLabel = mark ? `. ${RULE_MARK_LABEL[mark.verdict]}: ${ruleMarkReason(mark)}` : "";
-    const meta = rowMeta(line);
-    const entry = entries[line.id];
-    return <li key={line.id} className="flex flex-col gap-2">
-      <button type="button" role="checkbox" aria-checked={done} disabled={busy} aria-busy={busy || undefined}
-        aria-label={`${line.name}, ${done ? "in cart" : "to buy"}${markLabel}`} onClick={() => void toggle(line)}
-        className="tap flex min-h-14 w-full items-center gap-3 rounded-2xl px-1 text-left">
-        <span aria-hidden="true" className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-          done ? "bg-selected text-on-selected" : "well"}`}>{done && <Check size={18} strokeWidth={2.4} />}</span>
-        <span className="flex min-w-0 flex-col">
-          <span className={`text-body-md ${done ? "text-muted line-through" : "font-medium text-charcoal"}`}>{line.name}</span>
-          {(meta || mark) && <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-            <RuleMark mark={mark} variant="tag" />
-            {meta && <span className="min-w-0 truncate text-tiny text-muted">{meta}</span>}
-          </span>}
-        </span>
-      </button>
-      <RecallReport name={line.name} alerts={recalls?.get(line.id) ?? []} />
-      {entry && <PriceRow name={line.name} draft={entry.draft} status={entry.status} problem={entry.problem}
-        currency={period?.currency ?? null} onSetCurrency={setCurrency}
-        last={entry.last ? { quote: entry.last, stale: quoteIsStale(entry.last, today) } : null}
-        onDelete={removeQuote ? () => deletePrice(line) : undefined}
-        onChange={(draft) => setEntries((current) => current[line.id]
-          ? { ...current, [line.id]: { ...current[line.id], draft, touched: true } } : current)}
-        onSave={() => void savePrice(line)}
-        onSkip={() => closePrice(line.id)} />}
-    </li>;
-  };
-
-  // Portalled to <body>: a transformed ancestor (the list's motion containers) would otherwise make
-  // `fixed` relative to it, and the page and dock would show around the overlay.
   return createPortal(<div ref={rootRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Shop mode"
-    onKeyDown={(event) => { if (event.key === "Escape") leave(); }}
+    onKeyDown={(e) => { if (e.key === "Escape") leave(); }}
     className="jados-trip fixed inset-0 z-[60] overflow-y-auto overscroll-contain bg-paper text-charcoal outline-none">
     <div className="mx-auto flex w-full max-w-xl flex-col gap-4 px-4 pb-16 pt-4">
       <header className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="m-0 text-title font-semibold">Shop</h2>
-          <p className="m-0 text-tiny text-muted">{doneCount} of {lines.length} in cart · {title}</p>
-        </div>
+        <div className="min-w-0"><h2 className="m-0 text-title font-semibold">Shop</h2>
+          <p className="m-0 text-tiny text-muted">{doneCount} of {lines.length} in cart · {title}</p></div>
         <Button variant="secondary" onClick={leave}>Exit</Button>
       </header>
       <CartProgress done={doneCount} total={lines.length} />
-      {stores.length > 0 && <GlassSelect aria-label="Store you're shopping at" value={walk.key}
-        onChange={walk.choose}
-        options={[{ value: NO_STORE, label: "No store" },
-          ...stores.map((item) => ({ value: item.placeId, label: item.name }))]} />}
-      {walk.store && editStore && walk.offer && <OrderSuggestion key={walk.offer.suggestedAt} store={walk.store}
-        offer={walk.offer} editStore={editStore} onUsed={adoptFor(walk.store.placeId)} />}
-      {walk.store && editStore && <SectionOrderSheet store={walk.store} editStore={editStore} onSaved={adoptFor(walk.store.placeId)} />}
+      {stores.length > 0 && <GlassSelect aria-label="Store you're shopping at" value={walkStore ? trip.key : NO_STORE}
+        onChange={(next) => { if (next !== trip.key) {
+          setTrip({ key: next, order: stores.find((r) => r.placeId === next)?.aisleOrder ?? null }); noted.current = []; } }}
+        options={[{ value: NO_STORE, label: "No store" }, ...stores.map((i) => ({ value: i.placeId, label: i.name }))]} />}
+      {walkStore && editStore && offer && <OrderSuggestion key={offer.suggestedAt} store={walkStore}
+        offer={offer} editStore={editStore} onUsed={adopt(walkStore.placeId)} />}
+      {walkStore && editStore && <SectionOrderSheet store={walkStore} editStore={editStore} onSaved={adopt(walkStore.placeId)} />}
       {onAddItems && <QuickAddBar lines={lines} onAdd={onAddItems} label="Add to this trip" compact
         placeholder="Forgot something? Type it here"
-        onPick={(line) => windowFor(line) || recalls?.has(line.id) || isDone(line) ? undefined : () => void toggle(line)}
-        isChecked={(line) => isDone(line) && !windowFor(line)} onUncheck={(line) => void toggle(line)} />}
+        onPick={(l) => winFor(l) || recalls?.has(l.id) || isDone(l) ? undefined : () => void toggle(l)}
+        isChecked={(l) => isDone(l) && !winFor(l)} onUncheck={(l) => void toggle(l)} />}
       {meter && <p role="status" className="m-0 text-caption font-medium">{meter}</p>}
       {wake === "unsupported" && <p className="m-0 text-tiny text-muted">Your screen may lock while you shop.</p>}
       {(error ?? tickError) && <Notice tone="error" title={(error ?? tickError)!} />}
-      {groups.map((group) => {
-        const allDone = group.items.every(isDone);
-        const pinnedOpen = group.items.some((line) => entries[line.id]);
-        if (allDone && !pinnedOpen && !opened.has(group.aisle)) {
-          return <button key={group.aisle} type="button" aria-expanded={false}
-            onClick={() => setOpened((current) => new Set(current).add(group.aisle))}
+      {groupByAisle([...lines], aisleFor, walkOrder).map((g) => {
+        const allDone = g.items.every(isDone); const pinned = g.items.some((l) => entries[l.id]);
+        if (allDone && !pinned && !opened.has(g.aisle)) {
+          return <button key={g.aisle} type="button" aria-expanded={false} onClick={() => setAisle(g.aisle, true)}
             className="tap flex min-h-14 items-center justify-between gap-2 rounded-2xl border border-hairline px-3 text-left">
-            <span className="text-body-md font-medium">{group.label} · done</span>
-            <ChevronDown size={18} aria-hidden="true" className="text-muted" />
+            <span className="text-body-md font-medium">{g.label} · done</span><ChevronDown size={18} aria-hidden="true" className="text-muted" />
           </button>;
         }
-        const folded = allDone && !pinnedOpen && opened.has(group.aisle);
-        return <section key={group.aisle} aria-label={group.label} className="flex flex-col">
+        return <section key={g.aisle} aria-label={g.label} className="flex flex-col">
           <div className="flex items-center justify-between gap-2 pb-1">
-            <h3 className="m-0 text-overline uppercase text-muted">{group.label}</h3>
-            {folded && <Button variant="quiet" size="sm" aria-label={`Fold ${group.label}`}
-              onClick={() => setOpened((current) => { const next = new Set(current); next.delete(group.aisle); return next; })}>
-              Fold</Button>}
+            <h3 className="m-0 text-overline uppercase text-muted">{g.label}</h3>
+            {allDone && !pinned && opened.has(g.aisle) && <Button variant="quiet" size="sm"
+              aria-label={`Fold ${g.label}`} onClick={() => setAisle(g.aisle, false)}>Fold</Button>}
           </div>
-          <ul className="m-0 flex list-none flex-col gap-1 p-0">{group.items.map(row)}</ul>
+          <ul className="m-0 flex list-none flex-col gap-1 p-0">{g.items.map((l) => {
+            const done = isDone(l); const busy = winFor(l) ? winBusy.has(winFor(l)!.id) : false;
+            const mark = l.ruleMark ?? null; const meta = rowMeta(l); const entry = entries[l.id];
+            const markLabel = mark ? `. ${RULE_MARK_LABEL[mark.verdict]}: ${ruleMarkReason(mark)}` : "";
+            return <li key={l.id} className="flex flex-col gap-2">
+              <button type="button" role="checkbox" aria-checked={done} disabled={busy} aria-busy={busy || undefined}
+                aria-label={`${l.name}, ${done ? "in cart" : "to buy"}${markLabel}`} onClick={() => void toggle(l)}
+                className="tap flex min-h-14 w-full items-center gap-3 rounded-2xl px-1 text-left">
+                <span aria-hidden="true" className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
+                  done ? "bg-selected text-on-selected" : "well"}`}>{done && <Check size={18} strokeWidth={2.4} />}</span>
+                <span className="flex min-w-0 flex-col">
+                  <span className={`text-body-md ${done ? "text-muted line-through" : "font-medium text-charcoal"}`}>{l.name}</span>
+                  {(meta || mark) && <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                    <RuleMark mark={mark} variant="tag" />{meta && <span className="min-w-0 truncate text-tiny text-muted">{meta}</span>}
+                  </span>}
+                </span>
+              </button>
+              <RecallReport name={l.name} alerts={recalls?.get(l.id) ?? []} />
+              {entry && <PriceRow name={l.name} draft={entry.draft} status={entry.status} problem={entry.problem}
+                currency={currency} onSetCurrency={setCurrency}
+                last={entry.last ? { quote: entry.last, stale: quoteIsStale(entry.last, today) } : null}
+                onDelete={removeQuote ? () => deletePrice(l) : undefined}
+                onChange={(draft) => patchEntry(l.id, { draft, touched: true })}
+                onSave={() => void savePrice(l)} onSkip={() => closePrice(l.id)} />}
+            </li>;
+          })}</ul>
         </section>;
       })}
     </div>

@@ -5,127 +5,78 @@ import HeightField from "@/components/HeightField";
 import WeightField from "@/components/WeightField";
 
 afterEach(cleanup);
+const expectWellInput = (el: HTMLElement) => {
+  expect(el.className).toContain("well");
+  expect(el.className).toContain("placeholder:text-muted");
+  expect(el.getAttribute("placeholder")).not.toBe("");
+};
 
 describe("HeightField", () => {
-  it("converts only the displayed value when the unit changes", () => {
-    const onChange = vi.fn();
-    const onUnitChange = vi.fn();
-    const view = render(<HeightField valueCm={165.1} unit="ft_in"
-      onChange={onChange} onUnitChange={onUnitChange} />);
-
+  it("converts display on unit change, commits valid ft/in on blur, and guards invalid/partial edits", () => {
+    const onChange = vi.fn(), onUnitChange = vi.fn();
+    const view = render(<HeightField valueCm={165.1} unit="ft_in" onChange={onChange} onUnitChange={onUnitChange} />);
     expect((screen.getByLabelText("Feet") as HTMLInputElement).value).toBe("5");
     expect((screen.getByLabelText("Inches") as HTMLInputElement).value).toBe("5");
     fireEvent.click(screen.getByRole("button", { name: "Centimetres" }));
-
-    expect(onUnitChange).toHaveBeenCalledWith("cm");
-    expect(onChange).not.toHaveBeenCalled();
-
-    view.rerender(<HeightField valueCm={165.1} unit="cm"
-      onChange={onChange} onUnitChange={onUnitChange} />);
+    expect(onUnitChange).toHaveBeenCalledWith("cm"); expect(onChange).not.toHaveBeenCalled();
+    view.rerender(<HeightField valueCm={165.1} unit="cm" onChange={onChange} onUnitChange={onUnitChange} />);
     expect((screen.getByLabelText("Height in centimetres") as HTMLInputElement).value).toBe("165.1");
-  });
 
-  it("keeps invalid inches visible and does not change metric storage", () => {
-    const onChange = vi.fn();
-    render(<HeightField valueCm={165.1} unit="ft_in"
-      onChange={onChange} onUnitChange={() => {}} />);
-
+    view.rerender(<HeightField valueCm={165.1} unit="ft_in" onChange={onChange} onUnitChange={onUnitChange} />);
     const inches = screen.getByLabelText("Inches");
     fireEvent.change(inches, { target: { value: "12" } });
-
     expect((inches as HTMLInputElement).value).toBe("12");
     expect(screen.getByRole("alert").textContent).toContain("0 to 11");
     expect(onChange).not.toHaveBeenCalled();
-  });
 
-  it("stores a valid feet and inches edit as centimetres", () => {
-    const onChange = vi.fn();
-    render(<HeightField valueCm={165.1} unit="ft_in"
-      onChange={onChange} onUnitChange={() => {}} />);
-
-    fireEvent.change(screen.getByLabelText("Inches"), { target: { value: "6" } });
+    fireEvent.change(inches, { target: { value: "6" } });
     expect(onChange).not.toHaveBeenCalled();
-    fireEvent.blur(screen.getByLabelText("Inches"));
+    fireEvent.blur(inches);
     expect(onChange).toHaveBeenLastCalledWith(167.6);
-  });
-
-  it("does not persist a partial feet edit while inches still show the previous value", () => {
-    const onChange = vi.fn();
-    render(<HeightField valueCm={165.1} unit="ft_in"
-      onChange={onChange} onUnitChange={() => {}} />);
+    onChange.mockClear();
 
     fireEvent.change(screen.getByLabelText("Feet"), { target: { value: "6" } });
-    expect((screen.getByLabelText("Inches") as HTMLInputElement).value).toBe("5");
+    expect((screen.getByLabelText("Inches") as HTMLInputElement).value).toBe("6");
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it("uses numeric inputs and 44px unit targets with visible labels", () => {
-    render(<HeightField valueCm={null} unit="ft_in" onChange={() => {}} onUnitChange={() => {}} />);
+  it("uses numeric well inputs, placeholders, and 44px targets in both units", () => {
+    const view = render(<HeightField valueCm={null} unit="ft_in" onChange={() => {}} onUnitChange={() => {}} />);
     expect(screen.getByText("Height")).toBeTruthy();
-    expect(screen.getByLabelText("Feet").getAttribute("inputmode")).toBe("numeric");
-    expect(screen.getByLabelText("Inches").getAttribute("inputmode")).toBe("numeric");
-    for (const name of ["Feet", "Inches"]) {
-      const input = screen.getByLabelText(name);
-      expect(input.className).toContain("well");
-      expect(input.className).toContain("placeholder:text-muted");
-      expect(input.getAttribute("placeholder")).not.toBe("");
+    for (const label of ["Feet", "Inches"]) {
+      const input = screen.getByLabelText(label);
+      expect(input.getAttribute("inputmode")).toBe("numeric");
+      expectWellInput(input);
     }
     expect(screen.getByRole("button", { name: "Feet and inches" }).className).toContain("min-h-11");
     expect(screen.getByRole("button", { name: "Centimetres" }).className).toContain("min-h-11");
-  });
-
-  it("gives the centimetre input the same visible well and placeholder", () => {
-    render(<HeightField valueCm={null} unit="cm" onChange={() => {}} onUnitChange={() => {}} />);
-    const input = screen.getByLabelText("Height in centimetres");
-    expect(input.className).toContain("well");
-    expect(input.className).toContain("placeholder:text-muted");
-    expect(input.getAttribute("placeholder")).not.toBe("");
+    view.rerender(<HeightField valueCm={null} unit="cm" onChange={() => {}} onUnitChange={() => {}} />);
+    expectWellInput(screen.getByLabelText("Height in centimetres"));
   });
 });
 
 describe("WeightField", () => {
-  it("buffers a weight until blur and only then commits a value or a real clear", () => {
-    const onChange = vi.fn();
-    render(<WeightField valueKg={null} unit="lb"
-      onChange={onChange} onUnitChange={() => {}} />);
-
+  it("buffers edits/clears until blur, toggles display without mutating kg, and validates in active unit", () => {
+    const onChange = vi.fn(), onUnitChange = vi.fn();
+    const view = render(<WeightField valueKg={null} unit="lb" onChange={onChange} onUnitChange={onUnitChange} />);
     const input = screen.getByLabelText("Weight in pounds");
     fireEvent.change(input, { target: { value: "15" } });
     fireEvent.change(input, { target: { value: "150" } });
     expect(onChange).not.toHaveBeenCalled();
+    fireEvent.blur(input); expect(onChange).toHaveBeenLastCalledWith(68.039);
+    fireEvent.change(input, { target: { value: "" } }); expect(onChange).toHaveBeenCalledTimes(1);
+    fireEvent.blur(input); expect(onChange).toHaveBeenLastCalledWith(null);
 
-    fireEvent.blur(input);
-    expect(onChange).toHaveBeenLastCalledWith(68.039);
-
-    fireEvent.change(input, { target: { value: "" } });
-    expect(onChange).toHaveBeenCalledTimes(1);
-    fireEvent.blur(input);
-    expect(onChange).toHaveBeenLastCalledWith(null);
-  });
-
-  it("shows the selected unit without changing kilogram storage on a toggle", () => {
-    const onChange = vi.fn();
-    const onUnitChange = vi.fn();
-    const view = render(<WeightField valueKg={60} unit="lb"
-      onChange={onChange} onUnitChange={onUnitChange} />);
-
+    onChange.mockClear();
+    view.rerender(<WeightField valueKg={60} unit="lb" onChange={onChange} onUnitChange={onUnitChange} />);
+    expectWellInput(screen.getByLabelText("Weight in pounds"));
     expect((screen.getByLabelText("Weight in pounds") as HTMLInputElement).value).toBe("132.3");
     fireEvent.click(screen.getByRole("button", { name: "Kilograms" }));
-    expect(onUnitChange).toHaveBeenCalledWith("kg");
-    expect(onChange).not.toHaveBeenCalled();
-
-    view.rerender(<WeightField valueKg={60} unit="kg"
-      onChange={onChange} onUnitChange={onUnitChange} />);
+    expect(onUnitChange).toHaveBeenCalledWith("kg"); expect(onChange).not.toHaveBeenCalled();
+    view.rerender(<WeightField valueKg={60} unit="kg" onChange={onChange} onUnitChange={onUnitChange} />);
     expect((screen.getByLabelText("Weight in kilograms") as HTMLInputElement).value).toBe("60");
-  });
-
-  it("uses a visible well, a placeholder, and the selected unit in validation copy", () => {
-    render(<WeightField valueKg={60} unit="lb" onChange={() => {}} onUnitChange={() => {}} />);
-    const input = screen.getByLabelText("Weight in pounds");
-    expect(input.className).toContain("well");
-    expect(input.className).toContain("placeholder:text-muted");
-    expect(input.getAttribute("placeholder")).not.toBe("");
-    fireEvent.change(input, { target: { value: "10" } });
+    view.rerender(<WeightField valueKg={60} unit="lb" onChange={onChange} onUnitChange={onUnitChange} />);
+    fireEvent.change(screen.getByLabelText("Weight in pounds"), { target: { value: "10" } });
     expect(screen.getByRole("alert").textContent).toContain("44 to 882 lb");
     expect(screen.getByRole("alert").textContent).not.toContain("kg");
   });

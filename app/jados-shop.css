@@ -1,204 +1,64 @@
-/* Track 2: JADOS Shop, Plan, Pantry, Stores, and Budget styles.
- * Look-aware across Voltage (a), Alloy (b), and Wildtype (c) via shared tokens. */
-
-.shop-header-more {
-  position: relative;
-}
+/* JADOS Shop, Plan, Pantry, Stores, and Budget styles. */
+.shop-header-more { position: relative }
 .shop-header-menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  z-index: 40;
-  min-width: 176px;
-  display: flex;
-  flex-direction: column;
-  padding: 6px;
-  border-radius: 18px;
-  border: 1px solid var(--hairline-card);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-card);
-}
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; min-width: 176px;
+  display: flex; flex-direction: column; padding: 6px; border-radius: 18px;
+  border: 1px solid var(--hairline-card); background: var(--color-surface); box-shadow: var(--shadow-card); }
 .shop-header-menu a {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 0 12px;
-  border-radius: 12px;
-  color: inherit;
-  text-decoration: none;
-  font-size: 14px;
-  font-weight: 500;
-}
-.shop-header-menu a:hover,
-.shop-header-menu a:focus-visible {
-  background: rgb(var(--ink-rgb, 11 12 14) / 0.08);
-}
+  display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 12px;
+  color: inherit; text-decoration: none; font-size: 14px; font-weight: 500; }
+.shop-header-menu a:is(:hover, :focus-visible) { background: rgb(var(--ink-rgb, 11 12 14) / 0.08) }
 
 .shop-row-price {
-  font-family: var(--dash-mono, var(--font-mono-face, monospace));
-  font-variant-numeric: tabular-nums;
-  font-size: 13px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-}
-
+  font-family: var(--dash-mono, var(--font-mono-face, monospace)); font-variant-numeric: tabular-nums;
+  font-size: 13px; color: var(--color-text-secondary); white-space: nowrap; }
 .shop-price-footer {
-  position: sticky;
-  bottom: 0;
-  z-index: 5;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 44px;
-  padding: 10px 14px;
-  margin-top: 4px;
-  border-radius: 16px;
-  border: 1px solid var(--hairline-card);
-  background: var(--grad-card-inset, var(--color-surface));
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-}
+  position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: 8px; min-height: 44px; padding: 10px 14px; margin-top: 4px;
+  border-radius: 16px; border: 1px solid var(--hairline-card);
+  background: var(--grad-card-inset, var(--color-surface)); backdrop-filter: blur(12px); }
 .shop-price-footer-cta {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 44px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: inherit;
-  font-weight: 600;
-  font-size: 13px;
-  cursor: pointer;
-}
+  display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 12px;
+  border: 0; border-radius: 999px; background: transparent; color: inherit;
+  font-weight: 600; font-size: 13px; cursor: pointer; }
 
 .shop-budget-overline {
-  font-family: var(--dash-mono, var(--font-mono-face, monospace));
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
+  font-family: var(--dash-mono, var(--font-mono-face, monospace)); font-size: 11px;
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-text-secondary); }
 .shop-budget-numeral {
-  font-family: var(--dash-head, var(--font-display-face, sans-serif));
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.05;
-}
+  font-family: var(--dash-head, var(--font-display-face, sans-serif)); font-weight: 500;
+  font-variant-numeric: tabular-nums; line-height: 1.05; }
 .shop-budget-bar {
-  position: relative;
-  width: 100%;
-  height: 10px;
-  border-radius: 999px;
-  overflow: hidden;
-  background: rgb(var(--ink-rgb, 11 12 14) / 0.12);
+  position: relative; width: 100%; height: 10px; border-radius: 999px; overflow: hidden;
+  background: rgb(var(--ink-rgb, 11 12 14) / 0.12)
 }
 .shop-budget-fill {
-  --budget-pct: 0%;
-  height: 100%;
-  width: var(--budget-pct);
-  border-radius: 999px;
-  background: var(--color-primary);
-  transition: width 240ms var(--ease-spring-smooth, ease);
-}
-.shop-budget-fill[data-state="near"],
-.shop-budget-fill[data-state="over"] {
-  background: var(--color-attention, #d9822b);
-}
-.shop-budget-status[data-state="over"],
-.shop-budget-status[data-state="near"] {
-  color: var(--color-attention, #b86614);
-}
+  --budget-pct: 0%; height: 100%; width: var(--budget-pct); border-radius: 999px;
+  background: var(--color-primary); transition: width 240ms var(--ease-spring-smooth, ease); }
+.shop-budget-fill:is([data-state="near"], [data-state="over"]) { background: var(--color-attention, #d9822b) }
+.shop-budget-status:is([data-state="over"], [data-state="near"]) { color: var(--color-attention, #b86614) }
 
 .shop-meal-thumb {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  flex: none;
-  border-radius: 12px;
-  background: var(--grad-card-inset, rgb(var(--ink-rgb, 11 12 14) / 0.08));
-  border: 1px solid var(--hairline-card);
-  font-family: var(--dash-mono, var(--font-mono-face, monospace));
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-}
-
-.shop-store-rail {
-  display: flex;
-  gap: 10px;
-  overflow-x: auto;
-  padding: 2px 0 6px;
-  scroll-snap-type: x proximity;
-}
+  display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: none;
+  border-radius: 12px; background: var(--grad-card-inset, rgb(var(--ink-rgb, 11 12 14) / 0.08));
+  border: 1px solid var(--hairline-card); font: 600 11px var(--dash-mono, var(--font-mono-face, monospace));
+  text-transform: uppercase; }
+.shop-store-rail { display: flex; gap: 10px; overflow-x: auto; padding: 2px 0 6px; scroll-snap-type: x proximity }
 .shop-store-tile {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 144px;
-  max-width: 164px;
-  padding: 12px;
-  border-radius: 18px;
-  border: 1px solid var(--hairline-card);
-  background: var(--grad-card-inset, var(--color-surface));
-  scroll-snap-align: start;
-  flex: none;
-}
+  display: flex; flex-direction: column; justify-content: space-between; gap: 8px; flex: none;
+  min-width: 144px; max-width: 164px; padding: 12px; border-radius: 18px;
+  border: 1px solid var(--hairline-card); background: var(--grad-card-inset, var(--color-surface)); scroll-snap-align: start; }
 .shop-store-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: var(--color-primary);
-  color: var(--color-on-primary);
-  font-family: var(--dash-head, var(--font-display-face, sans-serif));
-  font-weight: 600;
-  font-size: 14px;
-}
-
-.shop-map-tall [role="application"] {
-  height: 280px;
-}
-
+  display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 10px;
+  background: var(--color-primary); color: var(--color-on-primary);
+  font: 600 14px var(--dash-head, var(--font-display-face, sans-serif)); }
+.shop-map-tall [role="application"] { height: 280px }
 .shop-store-overlay {
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: 26px;
-  z-index: 1001;
-  border-radius: 18px;
-  border: 1px solid var(--hairline-card);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-card);
-  padding: 12px;
-}
-
+  position: absolute; left: 10px; right: 10px; bottom: 26px; z-index: 1001; padding: 12px;
+  border-radius: 18px; border: 1px solid var(--hairline-card); background: var(--color-surface); box-shadow: var(--shadow-card); }
 .shop-attention-strip {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 16px;
-  border: 1px solid var(--hairline-card);
-  background: var(--grad-card-inset);
-}
-.shop-attention-strip:empty {
-  display: none;
-}
-
-.shop-plan-hero {
-  border-radius: 24px;
-}
-
-.shop-divided-list > li + li {
-  border-top: 1px solid var(--hairline-card);
-  padding-top: 8px;
-}
+  display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;
+  border-radius: 16px; border: 1px solid var(--hairline-card); background: var(--grad-card-inset); }
+.shop-attention-strip:empty { display: none }
+.shop-plan-hero { border-radius: 24px }
+.shop-divided-list > li + li { border-top: 1px solid var(--hairline-card); padding-top: 8px }

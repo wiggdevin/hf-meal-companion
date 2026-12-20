@@ -1,66 +1,58 @@
 "use client";
-
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { captureTrigger, installTriggerTracking } from "@/lib/dom/popover-anchor";
 import { placePopover, type PopoverPlacement, type PopoverRect, type PopoverSide } from "@/lib/dom/popover-place";
-
-function rectOf(element: Element | null): PopoverRect | null {
-  if (!element || typeof element.getBoundingClientRect !== "function") return null;
-  const { top, bottom, left, right } = element.getBoundingClientRect();
+const RECENT_PRESS_MS = 1000;
+const INTERACTIVE = 'button, a[href], [role="button"], [role="tab"], [role="menuitem"], input, select, textarea, label, [tabindex]';
+let lastPress: { target: Element; at: number } | null = null;
+let trackingInstalled = false;
+function captureTrigger(): Element | null {
+  if (typeof document === "undefined") return null;
+  if (!trackingInstalled) {
+    trackingInstalled = true;
+    document.addEventListener("pointerdown", (e: PointerEvent) => {
+      if (e.target instanceof Element) lastPress = { target: e.target, at: performance.now() };
+    }, { capture: true, passive: true });
+  }
+  if (lastPress?.target.isConnected && performance.now() - lastPress.at <= RECENT_PRESS_MS) {
+    return lastPress.target.closest(INTERACTIVE) ?? lastPress.target;
+  }
+  const active = document.activeElement;
+  return active && active !== document.body && active !== document.documentElement ? active : null;
+}
+const rectOf = (el: Element | null): PopoverRect | null => {
+  if (!el || typeof el.getBoundingClientRect !== "function") return null;
+  const { top, bottom, left, right } = el.getBoundingClientRect();
   return { top, bottom, left, right };
-}
-
-function px(value: string): number {
-  const parsed = Number.parseFloat(value);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-/**
- * Places an anchored pop-up card (lib/dom/popover-place.ts) and keeps it placed while it grows,
- * the window resizes or the keyboard opens. `root` is the full-screen dialog layer: its computed
- * padding carries the safe areas and the dock clearance (globals.css .sheet-popover-root), so the
- * insets come from the same CSS variables as the rest of the app. `body`, when given, is the
- * card's scrolling region, so the card's natural height counts its whole content.
- *
- * The trigger and its rect are read on the first render, before the card's own autoFocus or
- * focus move can change what is focused. Placement runs in a layout effect, before first paint.
- */
+};
+const px = (value: string) => (Number.isFinite(Number.parseFloat(value)) ? Number.parseFloat(value) : 0);
 export function usePopoverPlacement(
-  root: RefObject<HTMLElement | null>,
-  card: RefObject<HTMLElement | null>,
-  body?: RefObject<HTMLElement | null>,
+  root: RefObject<HTMLElement | null>, card: RefObject<HTMLElement | null>, body?: RefObject<HTMLElement | null>,
 ): { placement: PopoverPlacement | null; trigger: Element | null } {
-  const [trigger] = useState(() => {
-    installTriggerTracking();
-    return captureTrigger();
-  });
+  const [trigger] = useState(captureTrigger);
   const [triggerRect] = useState(() => rectOf(trigger));
   const [placement, setPlacement] = useState<PopoverPlacement | null>(null);
   const side = useRef<PopoverSide | undefined>(undefined);
-
   useLayoutEffect(() => {
     const layer = root.current;
     const surface = card.current;
     if (!layer || !surface) return;
-    const place = (remeasureTrigger: boolean) => {
+    const place = (remeasure: boolean) => {
       const style = getComputedStyle(layer);
-      const viewport = window.visualViewport;
-      const viewTop = viewport?.offsetTop ?? 0;
-      const viewHeight = viewport?.height ?? window.innerHeight;
+      const vp = window.visualViewport;
+      const viewTop = vp?.offsetTop ?? 0;
+      const viewHeight = vp?.height ?? window.innerHeight;
       const scroller = body?.current;
-      const natural = surface.offsetHeight + (scroller ? scroller.scrollHeight - scroller.clientHeight : 0);
-      const anchor = remeasureTrigger && trigger?.isConnected ? rectOf(trigger) : triggerRect;
       const next = placePopover({
-        trigger: anchor,
-        viewportWidth: viewport?.width ?? window.innerWidth,
+        trigger: remeasure && trigger?.isConnected ? rectOf(trigger) : triggerRect,
+        viewportWidth: vp?.width ?? window.innerWidth,
         areaTop: viewTop + px(style.paddingTop),
         areaBottom: viewTop + viewHeight - px(style.paddingBottom),
-        cardHeight: natural,
+        cardHeight: surface.offsetHeight + (scroller ? scroller.scrollHeight - scroller.clientHeight : 0),
         side: side.current,
         layerHeight: layer.clientHeight || window.innerHeight,
       });
       side.current = next.side;
-      setPlacement((previous) => previous && JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
+      setPlacement((prev) => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
     };
     place(false);
     const onViewport = () => place(true);
@@ -69,8 +61,7 @@ export function usePopoverPlacement(
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => place(false));
     if (observer) {
       observer.observe(surface);
-      const scroller = body?.current;
-      if (scroller) for (const child of Array.from(scroller.children)) observer.observe(child);
+      if (body?.current) for (const child of Array.from(body.current.children)) observer.observe(child);
     }
     return () => {
       window.removeEventListener("resize", onViewport);
@@ -78,6 +69,5 @@ export function usePopoverPlacement(
       observer?.disconnect();
     };
   }, [root, card, body, trigger, triggerRect]);
-
   return { placement, trigger };
 }

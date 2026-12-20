@@ -1,373 +1,264 @@
 import "fake-indexeddb/auto";
-import { IDBFactory } from "fake-indexeddb";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { allOps } from "@/lib/sync/idb";
+import { allOps, getRow, putOp, putRow } from "@/lib/sync/idb";
+import { enqueue } from "@/lib/sync/outbox";
+import { __resetStoreCache, addExtra, getDay } from "@/lib/store";
 import type { CachedRevision } from "@/lib/db/catalog-cache";
 import { buildCommitRequest, buildMealCommitRequest, liveStrip, resolveFoodRef, snapshotFor } from "./log-client";
 import { localDateFor } from "@/lib/log/contract";
 import { commitLogEntry, LOG_QUEUED_EVENT, outcomeFor, pendingEntryIds } from "./log-commit-client";
-import { resetTestAccount } from "@/tests/helpers/account";
-import { unbindAccount } from "@/lib/device/account";
-import type { AccountHandle } from "@/lib/device/account";
+import { saveExtraNote } from "./log-note-client";
+import { unbindAccount, type AccountHandle } from "@/lib/device/account";
+import { failFetch, jsonFetch, resetIdbAccount } from "@/tests/helpers/coloc-client-harness";
 
 let h: AccountHandle;
-
-/** `resolveFoodRef` reaches for `browserClient()`; each case sets what it answers. */
-const mocks = vi.hoisted(() => ({ browserClient: vi.fn<() => SupabaseClient>() }));
-vi.mock("@/lib/supabase/client", () => ({ browserClient: mocks.browserClient }));
-
-const outboxSpies = vi.hoisted(() => ({
-  enqueue: vi.fn(),
-  actualEnqueue: null as null | ((...args: never[]) => Promise<unknown>),
+const mocks = vi.hoisted(() => ({
+  browserClient: vi.fn<() => SupabaseClient>(), read: vi.fn(), enqueue: vi.fn(), enqueueWithRow: vi.fn(),
+  actualEnqueue: null as null | ((...a: never[]) => Promise<unknown>),
 }));
-
+vi.mock("@/lib/supabase/client", () => ({ browserClient: mocks.browserClient }));
 vi.mock("@/lib/sync/outbox", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/sync/outbox")>();
-  outboxSpies.actualEnqueue = actual.enqueue as never;
-  return { ...actual, enqueue: (...args: unknown[]) => outboxSpies.enqueue(...args) };
+  mocks.actualEnqueue = actual.enqueue as never;
+  return {
+    ...actual, enqueue: (...args: unknown[]) => mocks.enqueue(...args),
+    enqueueWithRow: async (...a: Parameters<typeof actual.enqueueWithRow>) => {
+      await mocks.enqueueWithRow();
+      return actual.enqueueWithRow(...a);
+    },
+  };
 });
 
 const REV: CachedRevision = {
-  revision_id: 910, catalog_food_id: 41, description: "Chicken breast, roasted", brand: null,
-  source: "fdc_sr_legacy", version_label: "2026-04",
-  per_100g: { energy_kcal: 165, protein: 31, carbohydrate: 0, fat_total: 3.6, fiber_total: null, iron: 1.04 },
-  portions: [{ id: 3, description: "3 oz", gramWeight: 85, isDefault: true }],
-  cached_at: "2026-09-11T10:00:00.000Z",
+  revision_id: 910, catalog_food_id: 41, description: "Chicken breast, roasted", brand: null, source: "fdc_sr_legacy",
+  version_label: "2026-04", per_100g: { energy_kcal: 165, protein: 31, carbohydrate: 0, fat_total: 3.6, fiber_total: null, iron: 1.04 },
+  portions: [{ id: 3, description: "3 oz", gramWeight: 85, isDefault: true }], cached_at: "2026-09-11T10:00:00.000Z",
 };
-
+const ok = (extra?: object) => ({ status: "ok" as const, entry_id: "e1", rev: 1, items: [],
+  totals: { local_date: "2026-09-13", nutrients: [], micro_coverage_pct: 0 }, ...extra });
+const fl = (message: string, i = 0) => ({ path: `items.${i}`, message });
+const bl = (name: string, i = 0) => fl(`blocked:allergen:${name}`, i);
+const itm = (id: string, foodRefId: string, grams = 100, qty = 1, unit = "g", extra?: object) =>
+  ({ id, foodRefId, revision: REV, grams, qty, unit, ...extra });
+const mkReq = (entryId: string, items: Parameters<typeof buildCommitRequest>[0]["items"], extra?: object) =>
+  buildCommitRequest({ entryId, eatenAt: new Date("2026-09-11T18:30:00.000Z"), tz: "UTC", slot: "meal-1", items, ...extra });
+const mealReq = (entryId: string, items: Parameters<typeof buildMealCommitRequest>[0]["items"]) =>
+  buildMealCommitRequest({ entryId, eatenAt: new Date("2026-09-13T18:30:00.000Z"), tz: "UTC", slot: "meal-2", items });
 beforeEach(async () => {
-  h = await resetTestAccount();
-  globalThis.indexedDB = new IDBFactory();
+  h = await resetIdbAccount();
   mocks.browserClient.mockReset();
-  outboxSpies.enqueue.mockReset();
-  outboxSpies.enqueue.mockImplementation(outboxSpies.actualEnqueue!);
+  mocks.read.mockReset();
+  mocks.enqueue.mockReset();
+  mocks.enqueue.mockImplementation(mocks.actualEnqueue!);
+  mocks.enqueueWithRow.mockReset();
 });
 
-describe("snapshotFor", () => {
-  it("scales per-100 g values by grams and keeps the source on every nutrient", () => {
-    const s = snapshotFor(REV, 140);
-    expect(s.protein.amount).toBeCloseTo(43.4, 4);
-    expect(s.protein.unit).toBe("g");
-    expect(s.protein.basis).toBe("per_100g");
-    expect(s.protein.source).toBe("fdc_sr_legacy");
-    expect(s.protein.source_version).toBe("2026-04");
-    expect(s.protein.revision_id).toBe(910);
-  });
-
-  it("keeps a measured zero at 0 and an unmeasured nutrient at null", () => {
-    const s = snapshotFor(REV, 140);
-    expect(s.carbohydrate.amount).toBe(0);
-    expect(s.fiber_total.amount).toBeNull();
-  });
-});
-
-describe("liveStrip", () => {
-  it("reads the five strip numbers off the snapshot", () => {
-    expect(liveStrip(REV, 140)).toEqual({ kcal: 231, protein: 43.4, carbs: 0, fat: 5, fiber: 0 });
-  });
-  it("is zero at zero grams", () => {
-    expect(liveStrip(REV, 0)).toEqual({ kcal: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 });
-  });
-  it("falls back to the Atwater estimate when the source never reported a calorie value", () => {
-    const revNoKcal: CachedRevision = {
-      ...REV,
-      per_100g: { ...REV.per_100g, energy_kcal: null, energy_kcal_calc: 165 },
-    };
-    expect(liveStrip(revNoKcal, 140).kcal).toBe(231);
-  });
-});
-
-describe("buildCommitRequest", () => {
-  it("emits the snake_case wire shape with method 'search' and no base_rev on a create", () => {
-    const req = buildCommitRequest({
-      entryId: "11111111-1111-4111-8111-111111111111",
-      eatenAt: new Date("2026-09-11T18:30:00.000Z"), tz: "America/New_York", slot: "meal-2",
-      items: [{ id: "22222222-2222-4222-8222-222222222222", foodRefId: "33333333-3333-4333-8333-333333333333",
-                revision: REV, grams: 140, qty: 140, unit: "g", portionId: null }],
-    });
-    expect(req.method).toBe("search");
-    expect(req).not.toHaveProperty("base_rev");
-    expect(req.items[0]).toMatchObject({
-      seq: 1, food_ref_id: "33333333-3333-4333-8333-333333333333",
-      grams: 140, qty: 140, unit: "g", food_revision_id: 910, portion_id: null, was_edited: false,
-    });
-    // "America/New_York", the tz passed above — never the process's own zone.
-    expect(req.local_date).toBe(localDateFor("2026-09-11T18:30:00.000Z", "America/New_York"));
-    expect(req.items[0]).not.toHaveProperty("confidence");
-  });
-
-  it("carries confidence through when the caller has one, and omits it when absent", () => {
-    const req = buildCommitRequest({
-      entryId: "e", eatenAt: new Date(), tz: "UTC", slot: "meal-1",
-      items: [
-        { id: "a", foodRefId: "fa", revision: REV, grams: 100, qty: 1, unit: "g", confidence: 0.42 },
-        { id: "b", foodRefId: "fb", revision: REV, grams: 50, qty: 50, unit: "g" },
-      ],
-    });
-    expect(req.items[0].confidence).toBe(0.42);
-    expect(req.items[1]).not.toHaveProperty("confidence");
-  });
-
-  it("numbers items from 1 and carries base_rev on an edit", () => {
-    const req = buildCommitRequest({
-      entryId: "e", eatenAt: new Date(), tz: "UTC", slot: "meal-1", baseRev: 4,
-      items: [
-        { id: "a", foodRefId: "fa", revision: REV, grams: 100, qty: 1, unit: "portion", portionId: 3, wasEdited: true },
-        { id: "b", foodRefId: "fb", revision: REV, grams: 50, qty: 50, unit: "g" },
-      ],
-    });
-    expect(req.base_rev).toBe(4);
-    expect(req.items.map((i) => i.seq)).toEqual([1, 2]);
-    expect(req.items[0].was_edited).toBe(true);
-  });
-});
-
-describe("resolveFoodRef", () => {
-  it("reports 'signed_out' when there is no session, distinct from an RPC failure", async () => {
-    // Phase 9 §0.1: no session means no account bound on this device.
-    unbindAccount();
+describe("log-client", () => {
+  it.each([["snapshotFor scales per-100 g values and preserves metadata", () => expect(snapshotFor(REV, 140).protein).toMatchObject({
+      amount: expect.closeTo(43.4, 4), unit: "g", basis: "per_100g",
+      source: "fdc_sr_legacy", source_version: "2026-04", revision_id: 910,
+    })],
+    ["snapshotFor keeps zero at 0 and unmeasured at null", () =>
+      expect([snapshotFor(REV, 140).carbohydrate.amount, snapshotFor(REV, 140).fiber_total.amount]).toEqual([0, null])],
+    ["buildCommitRequest emits snake_case wire shape on create", () => {
+      const req = mkReq("11111111-1111-4111-8111-111111111111", [
+        itm("22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333", 140, 140, "g", { portionId: null }),
+      ], { tz: "America/New_York", slot: "meal-2" });
+      expect([req.method, req.local_date, req.items[0]]).toEqual([
+        "search", localDateFor("2026-09-11T18:30:00.000Z", "America/New_York"),
+        expect.objectContaining({ seq: 1, food_ref_id: "33333333-3333-4333-8333-333333333333",
+          grams: 140, qty: 140, unit: "g", food_revision_id: 910, portion_id: null, was_edited: false }),
+      ]);
+      expect([req, req.items[0]]).toEqual([expect.not.objectContaining({ base_rev: expect.anything() }),
+        expect.not.objectContaining({ confidence: expect.anything() }),
+      ]);
+    }],
+    ["buildCommitRequest carries confidence only when present", () => {
+      const req = mkReq("e", [itm("a", "fa", 100, 1, "g", { confidence: 0.42 }), itm("b", "fb", 50, 50)]);
+      expect([req.items[0].confidence, "confidence" in req.items[1]]).toEqual([0.42, false]);
+    }],
+    ["buildCommitRequest numbers items from 1 and carries base_rev on edit", () => {
+      const r = mkReq("e", [itm("a", "fa", 100, 1, "portion", { portionId: 3, wasEdited: true }), itm("b", "fb", 50, 50)], { baseRev: 4 });
+      expect([r.base_rev, r.items.map((i) => i.seq), r.items[0].was_edited]).toEqual([4, [1, 2], true]);
+    }],
+  ])("%s", (_l, fn) => fn());
+  it.each([["five strip numbers", REV, 140, { kcal: 231, protein: 43.4, carbs: 0, fat: 5, fiber: 0 }],
+    ["zero at zero grams", REV, 0, { kcal: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 }],
+    ["Atwater fallback", { ...REV, per_100g: { ...REV.per_100g, energy_kcal: null, energy_kcal_calc: 165 } }, 140,
+      { kcal: 231, protein: 43.4, carbs: 0, fat: 5, fiber: 0 }],
+  ])("liveStrip: %s", (_l, rev, grams, expected) => expect(liveStrip(rev, grams)).toEqual(expected));
+  it.each([["signed_out without session", null, 9001, { data: null, error: null }, null, ["signed_out"]],
+    ["rpc_error on RPC failure", "user-a", 9002, { data: null, error: { message: "boom" } }, null, ["rpc_error"]],
+    ["ref id on success", "user-a", 9003, { data: "ref-123", error: null }, "ref-123", []],
+  ])("resolveFoodRef: %s", async (_l, sub, foodId, rpcRes, expectedRef, expectedReasons) => {
+    if (!sub) unbindAccount();
     mocks.browserClient.mockReturnValue({
-      auth: { getClaims: async () => ({ data: { claims: null } }) },
-      rpc: async () => ({ data: null, error: null }),
+      auth: { getClaims: async () => ({ data: { claims: sub ? { sub } : null } }) }, rpc: async () => rpcRes,
     } as unknown as SupabaseClient);
     const reasons: string[] = [];
-    const ref = await resolveFoodRef(9001, (reason) => reasons.push(reason));
-    expect(ref).toBeNull();
-    expect(reasons).toEqual(["signed_out"]);
-  });
-
-  it("reports 'rpc_error' when signed in but get_or_create_food_ref fails", async () => {
-    mocks.browserClient.mockReturnValue({
-      auth: { getClaims: async () => ({ data: { claims: { sub: "user-a" } } }) },
-      rpc: async () => ({ data: null, error: { message: "boom" } }),
-    } as unknown as SupabaseClient);
-    const reasons: string[] = [];
-    const ref = await resolveFoodRef(9002, (reason) => reasons.push(reason));
-    expect(ref).toBeNull();
-    expect(reasons).toEqual(["rpc_error"]);
-  });
-
-  it("reports no failure reason on a successful resolve", async () => {
-    mocks.browserClient.mockReturnValue({
-      auth: { getClaims: async () => ({ data: { claims: { sub: "user-a" } } }) },
-      rpc: async () => ({ data: "ref-123", error: null }),
-    } as unknown as SupabaseClient);
-    const reasons: string[] = [];
-    const ref = await resolveFoodRef(9003, (reason) => reasons.push(reason));
-    expect(ref).toBe("ref-123");
-    expect(reasons).toEqual([]);
+    expect([await resolveFoodRef(foodId, (r) => reasons.push(r)), reasons]).toEqual([expectedRef, expectedReasons]);
   });
 });
 
-describe("commitLogEntry", () => {
-  const REQ = buildCommitRequest({
-    entryId: "44444444-4444-4444-8444-444444444444", eatenAt: new Date("2026-09-11T18:30:00.000Z"),
-    tz: "UTC", slot: "meal-2",
-    items: [{ id: "i1", foodRefId: "f1", revision: REV, grams: 140, qty: 140, unit: "g" }],
+describe("commitLogEntry & outcomeFor", () => {
+  const REQ = mkReq("44444444-4444-4444-8444-444444444444", [itm("i1", "f1", 140, 140)], { slot: "meal-2" });
+  it.each([["200 ok", () => jsonFetch(200, ok({ entry_id: REQ.entry_id,
+      totals: { local_date: "2026-09-11", nutrients: [], micro_coverage_pct: 0 } })), { status: "ok", rev: 1 }, false],
+    ["409 conflict without queuing", () => jsonFetch(409, { status: "conflict", current_rev: 7, entity: {} }),
+      { status: "conflict", current_rev: 7 }, true],
+    ["401 queued", () => jsonFetch(401, { status: "unauthorized" }), { status: "queued" }, true],
+    ["offline queued", failFetch, { status: "queued" }, true],
+    ["enqueue failure -> unqueued", () => { mocks.enqueue.mockRejectedValue(new Error("IDB open failed")); return failFetch(); },
+      { status: "unqueued" }, false],
+  ])("commitLogEntry: %s", async (_l, makeFetch, expected, checkPending) => {
+    await expect(commitLogEntry(REQ, { fetchImpl: makeFetch() })).resolves.toMatchObject(expected);
+    if (checkPending) await expect(pendingEntryIds()).resolves.toEqual(new Set([REQ.entry_id]));
+    if (expected.status === "conflict") await expect(allOps(h)).resolves.toHaveLength(0);
   });
-
-  it("returns the server response on a 200", async () => {
-    const fetchImpl = vi.fn(async () => new Response(
-      JSON.stringify({ status: "ok", entry_id: REQ.entry_id, rev: 1, items: [], totals: { local_date: "2026-09-11", nutrients: [], micro_coverage_pct: 0 } }),
-      { status: 200, headers: { "content-type": "application/json" } }
-    )) as unknown as typeof fetch;
-    await expect(commitLogEntry(REQ, { fetchImpl })).resolves.toMatchObject({ status: "ok", rev: 1 });
-  });
-
-  it("returns the failure body on a 409 without queuing anything", async () => {
-    const fetchImpl = vi.fn(async () => new Response(
-      JSON.stringify({ status: "conflict", current_rev: 7, entity: {} }),
-      { status: 409, headers: { "content-type": "application/json" } }
-    )) as unknown as typeof fetch;
-    await expect(commitLogEntry(REQ, { fetchImpl })).resolves.toMatchObject({ status: "conflict", current_rev: 7 });
-    await expect(allOps(h)).resolves.toHaveLength(0);
-    // The entity this body hands back is empty, so it is not a row anything can edit: the entry
-    // stays marked until a read-back settles it (Grok pass 5).
-    await expect(pendingEntryIds()).resolves.toEqual(new Set([REQ.entry_id]));
-  });
-
-  it("queues a 401 so a lapsed session retries later", async () => {
-    const fetchImpl = vi.fn(async () => new Response(
-      JSON.stringify({ status: "unauthorized" }),
-      { status: 401, headers: { "content-type": "application/json" } }
-    )) as unknown as typeof fetch;
-    await expect(commitLogEntry(REQ, { fetchImpl })).resolves.toEqual({ status: "queued" });
-    await expect(pendingEntryIds()).resolves.toEqual(new Set([REQ.entry_id]));
-  });
-
-  it("announces a queued entry so the pending dot appears without a sync", async () => {
-    const dispatchEvent = vi.fn();
-    const had = "window" in globalThis;
-    (globalThis as { window?: unknown }).window = { dispatchEvent };
-    try {
-      const fetchImpl = vi.fn(async () => { throw new TypeError("Failed to fetch"); }) as unknown as typeof fetch;
-      await commitLogEntry(REQ, { fetchImpl });
-      // Twice since T0 §3: once when the local write marks the entry pending — before the post —
-      // and once when the outbox takes that mark over. Both say the same thing to Today.
-      expect(dispatchEvent).toHaveBeenCalledTimes(2);
-      for (const [event] of dispatchEvent.mock.calls) {
-        expect((event as Event).type).toBe(LOG_QUEUED_EVENT);
-      }
-    } finally {
-      if (!had) delete (globalThis as { window?: unknown }).window;
-    }
-  });
-
-  it("queues the same payload through the outbox when the network is gone", async () => {
-    const fetchImpl = vi.fn(async () => { throw new TypeError("Failed to fetch"); }) as unknown as typeof fetch;
-    await expect(commitLogEntry(REQ, { fetchImpl })).resolves.toEqual({ status: "queued" });
-    await expect(pendingEntryIds()).resolves.toEqual(new Set([REQ.entry_id]));
-  });
-
-  it("resolves with a status instead of rejecting when the outbox enqueue itself fails", async () => {
-    // Every enqueue, not just the first: the commit queues the op before the POST as well
-    // (Grok pass 2, HIGH 1), so a database that cannot be opened fails both attempts. The POST
-    // has gone out by then, so the answer keeps the local write rather than taking it back
-    // (Grok pass 16, HIGH 1).
-    outboxSpies.enqueue.mockRejectedValue(new Error("IDB open failed"));
-    const fetchImpl = vi.fn(async () => { throw new TypeError("Failed to fetch"); }) as unknown as typeof fetch;
-    await expect(commitLogEntry(REQ, { fetchImpl })).resolves.toEqual({ status: "unqueued" });
-  });
-});
-
-// Audit 2026-09-13 #3/#6 (branch fix-logfoodsheet-commit-pipeline): "Log a meal" never reached
-// commitLogEntry at all, and a rejected/blocked commit left a phantom entry in her log with no
-// warning — components/LogFoodSheet.tsx's saveMeal()/confirmCatalogPortion() call these two.
-describe("outcomeFor", () => {
-  it("keeps the entry for ok and for a queued (offline) commit", () => {
-    expect(outcomeFor({
-      status: "ok", entry_id: "e1", rev: 1, items: [],
-      totals: { local_date: "2026-09-13", nutrients: [], micro_coverage_pct: 0 },
-    })).toEqual({ keep: true, message: null });
-    expect(outcomeFor({ status: "queued" })).toEqual({ keep: true, message: null });
-  });
-
-  /**
-   * Ruling 2026-09-14: the log marks, it never refuses. A flagged item IS kept — the whole point
-   * is that an accidental gluten gets recorded — but she has to be told it was off-plan, or the
-   * mark exists only in the response and never on her screen.
-   */
-  it("keeps a flagged entry and still says what was off-plan", () => {
-    const outcome = outcomeFor({
-      status: "ok", entry_id: "e1", rev: 1, items: [],
-      totals: { local_date: "2026-09-13", nutrients: [], micro_coverage_pct: 0 },
-      flagged: [{ path: "items.0", message: "blocked:allergen:gluten" }],
-    });
-    expect(outcome.keep).toBe(true);
-    expect(outcome.message).toMatch(/gluten/i);
-  });
-
-  it("names every allergen when more than one line was off-plan", () => {
-    const outcome = outcomeFor({
-      status: "ok", entry_id: "e1", rev: 1, items: [],
-      totals: { local_date: "2026-09-13", nutrients: [], micro_coverage_pct: 0 },
-      flagged: [
-        { path: "items.0", message: "blocked:allergen:gluten" },
-        { path: "items.1", message: "blocked:allergen:dairy" },
-      ],
-    });
-    expect(outcome.message).toMatch(/gluten/i);
-    expect(outcome.message).toMatch(/dairy/i);
-  });
-
-  it("sol FIX (review round 2): says a food needs a label check, distinct from off-plan, when " +
-    "the flagged entry is unverified rather than blocked — a food with no peanut evidence must " +
-    "still surface its mark, not read as clean", () => {
-    const outcome = outcomeFor({
-      status: "ok", entry_id: "e1", rev: 1, items: [],
-      totals: { local_date: "2026-09-13", nutrients: [], micro_coverage_pct: 0 },
-      flagged: [{ path: "items.0", message: "unverified:allergen:peanut" }],
-    });
-    expect(outcome.keep).toBe(true);
-    expect(outcome.message).toMatch(/peanut/i);
-    expect(outcome.message).not.toMatch(/off-plan/i);
-  });
-
-  it("says both off-plan and needs-a-check when a commit carries one of each", () => {
-    const outcome = outcomeFor({
-      status: "ok", entry_id: "e1", rev: 1, items: [],
-      totals: { local_date: "2026-09-13", nutrients: [], micro_coverage_pct: 0 },
-      flagged: [
-        { path: "items.0", message: "blocked:allergen:gluten" },
-        { path: "items.1", message: "unverified:allergen:peanut" },
-      ],
-    });
-    expect(outcome.message).toMatch(/off-plan/i);
-    expect(outcome.message).toMatch(/gluten/i);
-    expect(outcome.message).toMatch(/peanut/i);
-  });
-
-  it("still keeps a clean entry silently — no mark where there is nothing to mark", () => {
-    expect(outcomeFor({
-      status: "ok", entry_id: "e1", rev: 1, items: [],
-      totals: { local_date: "2026-09-13", nutrients: [], micro_coverage_pct: 0 },
-      flagged: [],
-    })).toEqual({ keep: true, message: null });
-  });
-
-  it("never keeps a blocked/invalid commit — it must not sit as a silent phantom entry", () => {
-    const outcome = outcomeFor({
-      status: "invalid", issues: [{ path: "items[0]", message: "blocked:allergen:gluten" }],
-    });
-    expect(outcome.keep).toBe(false);
-    expect(outcome.message).toBeTruthy();
-  });
-
-  it("rejects every other failure status too, each with a message to show her", () => {
-    const failures: Parameters<typeof outcomeFor>[0][] = [
-      { status: "deleted", deleted_at: "2026-09-13T00:00:00.000Z" },
-      { status: "gone" },
+  it.each([["announces a queued entry so the pending dot appears without a sync", async () => {
+      const [dispatchEvent, had] = [vi.fn(), "window" in globalThis];
+      (globalThis as { window?: unknown }).window = { dispatchEvent };
+      try {
+        await commitLogEntry(REQ, { fetchImpl: failFetch() });
+        expect(dispatchEvent.mock.calls.map(([e]) => (e as Event).type)).toEqual([LOG_QUEUED_EVENT, LOG_QUEUED_EVENT]);
+      } finally { if (!had) delete (globalThis as { window?: unknown }).window; }
+    }],
+    ["outcomeFor rejects every other failure status with a message", () => ([
+      { status: "deleted", deleted_at: "2026-09-13T00:00:00.000Z" }, { status: "gone" },
       { status: "stale_revision", food_ref_id: "f1", revision_id: 5 },
-    ];
-    for (const failure of failures) {
-      const outcome = outcomeFor(failure);
-      expect(outcome.keep).toBe(false);
-      expect(outcome.message).toBeTruthy();
-    }
-  });
-
-  it("keeps a conflict — the entry exists, another device simply got there first", () => {
-    // Grok pass 2, MEDIUM 6: the card stays for a conflict, so the words beside it have to agree.
-    const outcome = outcomeFor({ status: "conflict", current_rev: 7, entity: {} });
-    expect(outcome.keep).toBe(true);
-    expect(outcome.message).toBeTruthy();
-  });
-});
-
-describe("buildMealCommitRequest", () => {
-  it("carries every catalog item in the meal as one request, one entry", () => {
-    const req = buildMealCommitRequest({
-      entryId: "55555555-5555-4555-8555-555555555555",
-      eatenAt: new Date("2026-09-13T18:30:00.000Z"), tz: "UTC", slot: "meal-2",
-      items: [
+    ] as Parameters<typeof outcomeFor>[0][]).forEach((f) =>
+      expect([outcomeFor(f).keep, Boolean(outcomeFor(f).message)]).toEqual([false, true]))],
+    ["buildMealCommitRequest carries every catalog item as one request", () => {
+      const req = mealReq("55555555-5555-4555-8555-555555555555", [
         { itemId: "i1", foodRefId: "f1", revision: REV, grams: 140, qty: 140, unit: "g", portionId: null },
         { itemId: "i2", foodRefId: "f2", revision: REV, grams: 85, qty: 1, unit: "portion", portionId: 3 },
-      ],
-    });
-    expect(req.entry_id).toBe("55555555-5555-4555-8555-555555555555");
-    expect(req.items).toHaveLength(2);
-    expect(req.items.map((i) => i.seq)).toEqual([1, 2]);
-    expect(req.items[0]).toMatchObject({ food_ref_id: "f1", grams: 140, qty: 140, unit: "g" });
-    expect(req.items[1]).toMatchObject({
-      food_ref_id: "f2", grams: 85, qty: 1, unit: "portion", portion_id: 3,
-    });
+      ]);
+      expect([req.entry_id, req.items.map((i) => i.seq), req.items[0], req.items[1]]).toEqual([
+        "55555555-5555-4555-8555-555555555555", [1, 2], expect.objectContaining({ food_ref_id: "f1", grams: 140, qty: 140, unit: "g" }),
+        expect.objectContaining({ food_ref_id: "f2", grams: 85, qty: 1, unit: "portion", portion_id: 3 }),
+      ]);
+    }],
+    ["buildMealCommitRequest reaches the server once for the whole meal", async () => {
+      const f = jsonFetch(200, ok());
+      const req = mealReq("66666666-6666-4666-8666-666666666666", [
+        { itemId: "i1", foodRefId: "f1", revision: REV, grams: 140, qty: 140, unit: "g", portionId: null },
+      ]);
+      await expect(commitLogEntry(req, { fetchImpl: f })).resolves.toMatchObject({ status: "ok" });
+      expect(f).toHaveBeenCalledTimes(1);
+    }],
+  ])("%s", (_l, fn) => fn());
+  it.each([["ok", ok(), true, [], []], ["queued", { status: "queued" }, true, [], []],
+    ["flagged gluten", ok({ flagged: [bl("gluten")] }), true, [/gluten/i], []],
+    ["multiple allergens", ok({ flagged: [bl("gluten"), bl("dairy", 1)] }), true, [/gluten/i, /dairy/i], []],
+    ["unverified peanut", ok({ flagged: [fl("unverified:allergen:peanut")] }), true, [/peanut/i], [/off-plan/i]],
+    ["blocked and unverified", ok({ flagged: [bl("gluten"), fl("unverified:allergen:peanut", 1)] }),
+      true, [/off-plan/i, /gluten/i, /peanut/i], []],
+    ["empty flagged list", ok({ flagged: [] }), true, [], []],
+    ["invalid", { status: "invalid", issues: [{ path: "items[0]", message: "blocked:allergen:gluten" }] }, false, [], []],
+    ["conflict", { status: "conflict", current_rev: 7, entity: {} }, true, [], []],
+  ])("outcomeFor: %s", (_l, input, keep, matches, rejects) => {
+    const o = outcomeFor(input as Parameters<typeof outcomeFor>[0]);
+    expect(o.keep).toBe(keep);
+    if (!matches.length && keep && input.status !== "conflict") expect(o.message).toBeNull();
+    if (!keep || input.status === "conflict") expect(o.message).toBeTruthy();
+    matches.forEach((re) => expect(o.message).toMatch(re));
+    rejects.forEach((re) => expect(o.message).not.toMatch(re));
   });
+});
 
-  it("carrying one item to commitLogEntry reaches the server exactly once for the whole meal", async () => {
-    const fetchImpl = vi.fn(async () => new Response(
-      JSON.stringify({
-        status: "ok", entry_id: "e1", rev: 1, items: [],
-        totals: { local_date: "2026-09-13", nutrients: [], micro_coverage_pct: 0 },
-      }),
-      { status: 200, headers: { "content-type": "application/json" } },
-    )) as unknown as typeof fetch;
-    const req = buildMealCommitRequest({
-      entryId: "66666666-6666-4666-8666-666666666666",
-      eatenAt: new Date("2026-09-13T18:30:00.000Z"), tz: "UTC", slot: "meal-2",
-      items: [{ itemId: "i1", foodRefId: "f1", revision: REV, grams: 140, qty: 140, unit: "g", portionId: null }],
-    });
-    await expect(commitLogEntry(req, { fetchImpl })).resolves.toMatchObject({ status: "ok" });
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+const o = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: mocks.read }) }) }) };
+describe("saveExtraNote", () => {
+  const [date, id] = ["2026-09-15", "11111111-1111-4111-8111-111111111111"];
+  const items = [{ id: "22222222-2222-4222-8222-222222222222", food_ref_id: id,
+    grams: 90, qty: 1, unit: "portion", seq: 1, food_revision_id: 71, snapshot: { iron: { amount: 2 } } }];
+  const row = { id, rev: 4, note: "old", items, media_ref: "kept", eaten_at: "2026-09-15T12:00:00Z",
+    tz: "UTC", local_date: date, slot: "meal-1", method: "search" };
+  const extra = { id, foodId: "meal", name: "Lunch", portionLabel: "meal", qty: 1, grams: 90,
+    macros: { kcal: 100, protein: 10, carbs: 10, fat: 2 }, at: row.eaten_at, note: "old" };
+  const newer = [{ ...items[0], grams: 180, qty: 2, snapshot: { iron: { amount: 4 } } }];
+  const theirs = [{ id: "99999999-9999-4999-8999-999999999999", food_ref_id: id, seq: 1,
+    grams: 400, qty: 2, unit: "portion", snapshot: { iron: { amount: 4 } } }];
+  const [cur, off] = [{ ...row, rev: 8, note: "other device", items: newer }, new Error("offline")];
+  const [ops, get] = [() => allOps(h), () => getRow(h, "log_entries", id)];
+  const save = (note: string, target = id) => saveExtraNote(date, target, note);
+  const ec = (x: object) => expect.objectContaining(x);
+  const commit = (rev: number, replyItems: unknown[], note?: string) => commitLogEntry(
+    { entry_id: id, eaten_at: row.eaten_at, tz: row.tz, local_date: date, slot: "meal-1", method: "search", items,
+      ...(note ? { note } : {}) }, { fetchImpl: jsonFetch(200, { status: "ok", entry_id: id, rev, items: replyItems, totals: {} }) });
+  beforeEach(() => {
+    __resetStoreCache();
+    mocks.browserClient.mockReturnValue(o as unknown as SupabaseClient);
+    addExtra(date, extra);
+  });
+  it.each<[string, boolean, () => Promise<void>]>([
+    ["queues complete entry preserving items/snapshot on clear", true, async () => {
+      await save("  ");
+      expect([(await ops())[0], await get(), getDay(date)?.extras?.[0].note]).toEqual([
+        ec({ kind: "update", base_rev: 4, payload: { ...row, note: null } }), { ...row, rev: 5, note: null }, undefined,
+      ]);
+    }],
+    ["serializes overlapping saves and skips duplicate blur/close", true, async () => {
+      await Promise.all([save("first"), save("second"), save("second")]);
+      expect((await ops()).map((op) => [op.base_rev, op.payload.note])).toEqual([[4, "first"], [5, "second"]]);
+    }],
+    ["records the note each edit replaces", true, async () => {
+      await save("first");
+      await save("  ");
+      expect((await ops()).map((op) => op.note_base)).toEqual(["old", "first"]);
+    }],
+    ["reads again when drain rebases queued note mid-write", true, async () => {
+      await save("first");
+      const [[q], rebased] = [await ops(), [{ ...items[0], grams: 200 }]];
+      mocks.enqueueWithRow.mockImplementationOnce(() => putOp(h, { ...q, base_rev: 6, payload: { ...q.payload, items: rebased } }));
+      await save("second");
+      expect([(await ops()).length, (await ops())[1], mocks.enqueueWithRow.mock.calls.length])
+        .toEqual([2, ec({ base_rev: 7, payload: ec({ note: "second", items: rebased }) }), 3]);
+    }],
+    ["does not pretend a failed durable queue saved the note", true, async () => {
+      mocks.enqueueWithRow.mockImplementationOnce(() => { throw new Error("disk full"); });
+      await expect(save("lost?")).rejects.toThrow("disk full");
+      expect([getDay(date)?.extras?.[0].note, await ops()]).toEqual(["old", []]);
+    }],
+    ["queues offline edit after pending create without dropping items", false, async () => {
+      await enqueue(h, { op_id: crypto.randomUUID(), entity: "log_entries", entity_id: id,
+        kind: "create", base_rev: null, payload: row, client_ts: row.eaten_at });
+      await save(" felt fine ");
+      expect([(await ops()).length, (await ops())[1]])
+        .toEqual([2, ec({ kind: "update", base_rev: 1, payload: ec({ note: "felt fine", items }) })]);
+    }],
+    ["keeps legacy unbacked extras on existing persistence path", false, async () => {
+      await save("legacy note");
+      expect([await ops(), getDay(date)?.extras?.[0].note]).toEqual([[], "legacy note"]);
+      expect(mocks.read).not.toHaveBeenCalled();
+    }],
+    ["recovers an older backed entry through authenticated read", false, async () => {
+      const otherId = "33333333-3333-4333-8333-333333333333";
+      addExtra(date, { ...extra, id: otherId, items: [{ ...items[0], snapshot: {},
+        foodId: "catalog:71", name: "Food", portionLabel: "portion", macros: extra.macros }] });
+      mocks.read.mockResolvedValueOnce({ data: { ...row, id: otherId }, error: null });
+      await save("recovered", otherId);
+      expect([(await ops())[0].payload.items, mocks.read.mock.calls.length]).toEqual([items, 1]);
+    }],
+  ])("%s", async (_l, doSeed, fn) => {
+    if (doSeed) await putRow(h, "log_entries", id, row);
+    await fn();
+  });
+  it.each([["edits online commit immediately offline", { data: { ...row, rev: 1 }, error: null },
+      1, items.map((i) => ({ id: i.id, grams: i.grams, snapshot: i.snapshot })), "old", "offline edit", 1, items, undefined],
+    ["caches newer entry on idempotent replay", { data: cur, error: null }, 8, newer, "original create", "new note", 8, newer, cur],
+    ["keeps commit ok when cache read fails", { data: null, error: off }, 8, items, undefined, undefined, 8, items, undefined],
+    ["mirrors server items we never sent", { data: null, error: off }, 12, theirs, undefined, undefined, 12, theirs, undefined],
+  ])("%s", async (_l, readRes, rev, replyItems, note, editNote, expectRev, expectItems, expectCached) => {
+    mocks.read.mockResolvedValueOnce(readRes);
+    expect((await commit(rev, replyItems, note)).status).toBe("ok");
+    if (expectCached) expect(await get()).toEqual(expectCached);
+    if (!editNote) {
+      expect([await get(), await ops()]).toEqual([ec(rev === 12 ? { rev: 12, items: theirs } : { id, rev: 8 }), []]);
+      return;
+    }
+    await save(editNote);
+    expect([(await ops())[0], mocks.read.mock.calls.length])
+      .toEqual([ec({ base_rev: expectRev, payload: ec({ note: editNote, items: expectItems }) }), 1]);
   });
 });

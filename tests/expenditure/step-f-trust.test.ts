@@ -1,149 +1,119 @@
-/**
- * TDEE step F (docs/plans/2026-09-22-tdee-engine-plan.md §F), noise-and-trust cases no other test
- * held: the fluid cycle at EVERY starting phase (handoff.test.ts replays every 4th), missing days
- * against the held rule (R8), runtime time zones and DST, and a pinned replay of the six
- * fixture scenarios tied to ENGINE_VERSION, so a numbers change without a version bump fails.
- */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  ENGINE_VERSION, estimateExpenditure, fromDayNumber, HELD_LOOKBACK_DAYS, toDayNumber,
-} from "@/lib/expenditure";
-import {
-  buildScenario, replayScenario, SCENARIOS, START_DATE, toScenarioDay, type Scenario,
-} from "@/lib/expenditure.fixtures";
+import { describe, expect, it } from "vitest";
+import { ENGINE_VERSION, estimateExpenditure, fromDayNumber, HELD_LOOKBACK_DAYS, toDayNumber } from "@/lib/expenditure";
+import { buildScenario, replayScenario, SCENARIOS, START_DATE, toScenarioDay, type Scenario } from "@/lib/expenditure.fixtures";
+import { flat, night, sine, withEnv } from "./_fixtures";
 
-function night(scenario: Scenario, day: number, seedKcal = 2130, bmrKcal = 1372) {
-  const end = toDayNumber(START_DATE) + day;
-  return estimateExpenditure({ asOf: fromDayNumber(end), seedKcal, bmrKcal,
-    weighIns: scenario.weighIns.filter((w) => toDayNumber(w.date) < end),
-    intake: scenario.intake.filter((i) => toDayNumber(i.date) < end) });
-}
-
-describe("step F trust — ±1.2 kg 28-day fluid cycle at every one of the 28 starting phases", () => {
-  it("from day 42 every sampled night is within 4 % of truth and the cycle is named by day 84",
-    () => {
-      const TRUTH = 2130;
-      let eligible = 0;
-      for (let phase = 0; phase < 28; phase += 1) {
-        const scenario = buildScenario({ label: `phase-${phase}`, seed: 9200 + phase,
-          tdee: () => TRUTH, intake: () => TRUTH,
-          artefactKg: (d) => 1.2 * Math.sin((2 * Math.PI * (d + phase)) / 28) });
-        for (const day of [42, 56, 84, 119]) {
-          const r = night(scenario, day, 1873, 1338);
-          const error = Math.abs((r.tdeeKcal as number) - TRUTH);
-          expect(error, `phase ${phase} day ${day}`).toBeLessThanOrEqual(0.04 * TRUTH);
-          if (r.proposalEligible) {
-            eligible += 1;
-            expect(error, `eligible phase ${phase} day ${day}`).toBeLessThanOrEqual(150);
-          }
-          if (day >= 84) {
-            expect(Math.abs((r.fluidCycleDays ?? 0) - 28), `phase ${phase} day ${day}`)
-              .toBeLessThanOrEqual(2);
-          }
-        }
-      }
-      expect(eligible).toBeGreaterThan(20);
-    }, 60_000);
-});
-
-describe("step F trust — missing days hold the last estimate (R8)", () => {
-  // Noise-free truth 2,100 kcal; logging stops on day `stop`, weigh-ins carry on.
-  const gap = (stop: number) => buildScenario({ label: `gap-${stop}`, seed: 1, noiseKg: 0,
-    noiseKcal: 0, tdee: () => 2100, intake: () => 2100, logged: (d) => d < stop });
-
-  it.each([[1900, 50], [1900, 70], [2300, 50], [2300, 70]])(
-    "seed %s, logging stops on day %s: never below 2,100 inside the lookback, then the seed",
-    (seed, stop) => {
-      const runs = replayScenario(gap(stop), { seedKcal: seed, bmrKcal: 1400 });
-      const after = runs.filter((r) => toScenarioDay(r.date) > stop);
-      const lastEstimate = runs.filter((r) => toScenarioDay(r.date) <= stop).at(-1)?.result;
-      expect(lastEstimate).toMatchObject({ status: "estimating", tdeeKcal: 2100 });
-      const firstHeld = after.findIndex((r) => r.result.status === "held");
-      expect(firstHeld).toBeGreaterThan(0);
-      for (const [i, run] of after.entries()) {
-        const { status, tdeeKcal } = run.result;
-        expect(status === "estimating" || status === "held", run.date).toBe(true);
-        // Inside the lookback the number never moves, whichever side the seed is on.
-        if (i < firstHeld + HELD_LOOKBACK_DAYS) expect(tdeeKcal, run.date).toBe(2100);
-      }
-      // R8, past the lookback: the starting estimate, so a seed below truth is a LOWER number.
-      // The plan's "missing days → never a lower TDEE" holds only inside HELD_LOOKBACK_DAYS.
-      expect(after.at(-1)?.result).toMatchObject({ status: "held", tdeeKcal: seed });
-    });
-
-  it("with the fixtures' noise, a held night shows exactly the last estimating night's number",
-    () => {
-      for (let seed = 0; seed < 5; seed += 1) {
-        const runs = replayScenario(buildScenario({ label: `noisy-gap-${seed}`, seed: 300 + seed,
-          tdee: () => 2130, intake: () => 2130, logged: (d) => d < 70 }),
-        { seedKcal: 2000, bmrKcal: 1372 });
-        const firstHeld = runs.findIndex((r) => r.result.status === "held");
-        expect(firstHeld, `seed ${seed}`).toBeGreaterThan(0);
-        const shown = runs[firstHeld - 1].result;
-        expect(shown.status).toBe("estimating");
-        for (const run of runs.slice(firstHeld, firstHeld + HELD_LOOKBACK_DAYS)) {
-          expect(run.result, `${seed} ${run.date}`).toMatchObject({ status: "held",
-            tdeeKcal: shown.tdeeKcal, proposalEligible: false });
-        }
+describe("step F adaptive — gain, wrong priors, determinism and spikes", () => {
+  const flat2k = flat("flat-2000", 9006, 2000);
+  it.each([[1600, "20% low"], [2400, "20% high"], [1400, "30% low"], [2600, "30% high"]])(
+    "seed %s (%s) converges to exact truth from day 42", (seed) => {
+      expect(night(flat2k, 14, seed, 1338)).toMatchObject({ tdeeKcal: seed, dataWeight: 0 });
+      expect(night(flat2k, 28, seed, 1338).tdeeKcal).toBe(seed + (2000 - seed) / 2);
+      for (const d of [42, 50, 60, 90]) {
+        expect(night(flat2k, d, seed, 1338), `day ${d}`).toMatchObject({ tdeeKcal: 2000, dataWeight: 1 });
       }
     });
-});
 
-describe("step F trust — DST and runtime zones never move a day", () => {
-  let savedTz: string | undefined;
-  beforeEach(() => { savedTz = process.env.TZ; });
-  afterEach(() => {
-    if (savedTz === undefined) delete process.env.TZ;
-    else process.env.TZ = savedTz;
+  it("tracks gain, flags 30%-low seed, resists row order/interleaving and 1.5 kg spikes", () => {
+    const gain = flat("known-gain", 9005, 2000, { intake: () => 2400 });
+    const d28 = night(gain, 28, 1800, 1338), d42 = night(gain, 42, 1800, 1338);
+    expect(d28).toMatchObject({ dataWeight: 0.5, tdeeKcal: 1900, observedLongKcal: 2000 });
+    expect(d42).toMatchObject({ status: "estimating", phase: "adaptive", dataWeight: 1, tdeeKcal: 2000, observedLongKcal: 2000 });
+    expect((d42.weightTrendKg as number) - (d28.weightTrendKg as number)).toBeCloseTo((14 * 400) / 7700, 2);
+    const nGain = buildScenario({ label: "gain-noisy", seed: 9007, tdee: () => 2000, intake: () => 2400 });
+    const nLoss = buildScenario({ label: "loss-noisy", seed: 9008, tdee: () => 2350, intake: () => 1800 });
+    for (const day of [50, 60]) {
+      expect(Math.abs((night(nGain, day, 1800, 1338).tdeeKcal as number) - 2000), `gain ${day}`).toBeLessThanOrEqual(60);
+      expect(Math.abs((night(nLoss, day, 2100, 1338).tdeeKcal as number) - 2350), `loss ${day}`).toBeLessThanOrEqual(60);
+    }
+    expect(night(flat2k, 28, 1400, 1338)).toMatchObject({ reviewFlag: "far_from_seed", proposalEligible: false, tdeeKcal: 1700 });
+    expect([night(flat2k, 28, 2600, 1338).reviewFlag, night(flat2k, 28, 1600, 1338).reviewFlag]).toEqual([null, null]);
+
+    const a = buildScenario({ label: "account-a", seed: 4242, tdee: () => 2200, intake: () => 2050 });
+    const b: Scenario = { ...a, label: "account-b", intake: [...a.intake].reverse().map((d) => ({ ...d })),
+      weighIns: [...a.weighIns, ...a.weighIns].reverse().map((w) => ({ ...w })) };
+    const runsA = replayScenario(a, { seedKcal: 2100, bmrKcal: 1450 });
+    expect([replayScenario(b, { seedKcal: 2100, bmrKcal: 1450 }).map((r) => r.result),
+      runsA.filter((r) => r.result.tdeeKcal !== null).length > 90]).toEqual([runsA.map((r) => r.result), true]);
+    const mine = buildScenario({ label: "mine", seed: 77, tdee: () => 2000, intake: () => 2000 });
+    const other = buildScenario({ label: "other", seed: 78, tdee: () => 2600, intake: () => 1900 });
+    const inp = (s: Scenario, seedKcal: number) => ({ asOf: s.asOf, weighIns: s.weighIns, intake: s.intake, seedKcal, bmrKcal: 1400 });
+    const before = estimateExpenditure(inp(mine, 1800)), between = estimateExpenditure(inp(other, 2900));
+    expect([estimateExpenditure(inp(mine, 1800)), between.tdeeKcal !== before.tdeeKcal]).toEqual([before, true]);
+    const spike = replayScenario(flat("spike", 1002, 2130, { artefactKg: (d) => (d === 70 ? 1.5 : 0) }));
+    const base = replayScenario(flat("spike-control", 1002, 2130));
+    spike.forEach(({ date, result: x }, i) => {
+      const y = base[i].result;
+      expect(x.proposalEligible, date).toBe(y.proposalEligible);
+      if (x.tdeeKcal === null || y.tdeeKcal === null) expect(x.tdeeKcal).toBe(y.tdeeKcal);
+      else expect(Math.abs(x.tdeeKcal - y.tdeeKcal), date).toBeLessThanOrEqual(10);
+    });
+    expect(spike.filter((r) => toScenarioDay(r.date) > 70 && toScenarioDay(r.date) <= 84
+      && r.result.proposalEligible).length).toBeGreaterThan(0);
   });
+});
 
-  it("day numbers are one apart across both 2026 U.S. and EU DST changes in any zone", () => {
-    const edges = [["2026-03-07", "2026-03-08", "2026-03-09"], ["2026-03-28", "2026-03-29",
-      "2026-03-30"], ["2026-10-24", "2026-10-25", "2026-10-26"], ["2026-10-31", "2026-11-01",
-      "2026-11-02"]];
-    for (const zone of ["UTC", "America/New_York", "Europe/London", "Pacific/Auckland",
-      "Pacific/Kiritimati"]) {
-      process.env.TZ = zone;
-      for (const [a, b, c] of edges) {
-        expect(toDayNumber(b) - toDayNumber(a), `${zone} ${a}`).toBe(1);
-        expect(toDayNumber(c) - toDayNumber(b), `${zone} ${b}`).toBe(1);
-        expect(fromDayNumber(toDayNumber(b)), zone).toBe(b);
+describe("step F trust — 28-phase cycles, R8 gaps, DST zones and pinned replay", () => {
+  it.each([[1900, 50], [1900, 70], [2300, 50], [2300, 70]])(
+    "seed %s, stop day %s: holds 2,100 in lookback then falls back to seed", (seed, stop) => {
+      const runs = replayScenario(flat(`gap-${stop}`, 1, 2100, { logged: (d) => d < stop }), { seedKcal: seed, bmrKcal: 1400 });
+      const after = runs.filter((r) => toScenarioDay(r.date) > stop);
+      const firstHeld = after.findIndex((r) => r.result.status === "held");
+      expect([runs.filter((r) => toScenarioDay(r.date) <= stop).at(-1)?.result, firstHeld > 0, after.at(-1)?.result])
+        .toEqual([expect.objectContaining({ status: "estimating", tdeeKcal: 2100 }), true,
+          expect.objectContaining({ status: "held", tdeeKcal: seed })]);
+      after.forEach((r, i) => {
+        expect(["estimating", "held"], r.date).toContain(r.result.status);
+        if (i < firstHeld + HELD_LOOKBACK_DAYS) expect(r.result.tdeeKcal, r.date).toBe(2100);
+      });
+    });
+
+  it("handles all 28 cycle phases, noisy held nights, and runtime TZ invariance", () => {
+    let eligible = 0;
+    for (let phase = 0; phase < 28; phase += 1) {
+      const s = buildScenario({ label: `phase-${phase}`, seed: 9200 + phase, tdee: () => 2130,
+        intake: () => 2130, artefactKg: sine(1.2, 28, phase) });
+      for (const day of [42, 56, 84, 119]) {
+        const r = night(s, day, 1873, 1338), err = Math.abs((r.tdeeKcal as number) - 2130);
+        expect(err, `p${phase} d${day}`).toBeLessThanOrEqual(0.04 * 2130);
+        if (r.proposalEligible) { eligible += 1; expect(err, `elig p${phase} d${day}`).toBeLessThanOrEqual(150); }
+        if (day >= 84) expect(Math.abs((r.fluidCycleDays ?? 0) - 28), `p${phase} d${day}`).toBeLessThanOrEqual(2);
       }
     }
-  });
-
-  it("the same scenario across a DST change gives identical nights in every runtime zone", () => {
-    // Starts 2026-06-01 and runs 120 days, so it crosses no DST change; shift one that does.
-    const scenario = buildScenario({ label: "dst", seed: 55, tdee: () => 2200,
-      intake: () => 2000 });
-    const shift = toDayNumber("2026-09-15") - toDayNumber(START_DATE);
-    const moved = (date: string) => fromDayNumber(toDayNumber(date) + shift);
-    const across: Scenario = { ...scenario, asOf: moved(scenario.asOf),
-      intake: scenario.intake.map((d) => ({ ...d, date: moved(d.date) })),
-      weighIns: scenario.weighIns.map((w) => ({ ...w, date: moved(w.date) })) };
+    expect(eligible).toBeGreaterThan(20);
+    for (let seed = 0; seed < 5; seed += 1) {
+      const runs = replayScenario(buildScenario({ label: `noisy-gap-${seed}`, seed: 300 + seed,
+        tdee: () => 2130, intake: () => 2130, logged: (d) => d < 70 }), { seedKcal: 2000, bmrKcal: 1372 });
+      const firstHeld = runs.findIndex((r) => r.result.status === "held"), shown = runs[firstHeld - 1].result;
+      expect([firstHeld > 0, shown.status], `seed ${seed}`).toEqual([true, "estimating"]);
+      for (const r of runs.slice(firstHeld, firstHeld + HELD_LOOKBACK_DAYS)) {
+        expect(r.result, `${seed} ${r.date}`).toMatchObject({ status: "held", tdeeKcal: shown.tdeeKcal, proposalEligible: false });
+      }
+    }
+    const edges = [["2026-03-07", "2026-03-08", "2026-03-09"], ["2026-03-28", "2026-03-29", "2026-03-30"],
+      ["2026-10-24", "2026-10-25", "2026-10-26"], ["2026-10-31", "2026-11-01", "2026-11-02"]];
+    for (const z of ["UTC", "America/New_York", "Europe/London", "Pacific/Auckland", "Pacific/Kiritimati"]) {
+      withEnv({ TZ: z }, () => edges.forEach(([a, b, c]) => expect([toDayNumber(b) - toDayNumber(a),
+        toDayNumber(c) - toDayNumber(b), fromDayNumber(toDayNumber(b))], `${z} ${a}`).toEqual([1, 1, b])));
+    }
+    const base = buildScenario({ label: "dst", seed: 55, tdee: () => 2200, intake: () => 2000 });
+    const shift = toDayNumber("2026-09-15") - toDayNumber(START_DATE), mv = (d: string) => fromDayNumber(toDayNumber(d) + shift);
+    const across: Scenario = { ...base, asOf: mv(base.asOf), intake: base.intake.map((d) => ({ ...d, date: mv(d.date) })),
+      weighIns: base.weighIns.map((w) => ({ ...w, date: mv(w.date) })) };
     const nights = () => [40, 60, 90, 119].map((d) => {
       const end = toDayNumber(START_DATE) + shift + d;
       return estimateExpenditure({ asOf: fromDayNumber(end), seedKcal: 2100, bmrKcal: 1400,
         weighIns: across.weighIns.filter((w) => toDayNumber(w.date) < end),
         intake: across.intake.filter((i) => toDayNumber(i.date) < end) });
     });
-    process.env.TZ = "UTC";
-    const utc = nights();
-    for (const zone of ["America/Los_Angeles", "Europe/Berlin", "Pacific/Auckland"]) {
-      process.env.TZ = zone;
-      expect(nights(), zone).toEqual(utc);
+    const utc = withEnv({ TZ: "UTC" }, nights);
+    for (const z of ["America/Los_Angeles", "Europe/Berlin", "Pacific/Auckland"]) {
+      expect(withEnv({ TZ: z }, nights), z).toEqual(utc);
     }
-    // Shifting the calendar changes nothing either: only day differences enter the engine.
-    process.env.TZ = "UTC";
-    expect(utc.map((r) => r.tdeeKcal)).toEqual([40, 60, 90, 119]
-      .map((d) => night(scenario, d, 2100, 1400).tdeeKcal));
-  });
-});
+    expect(withEnv({ TZ: "UTC" }, () => utc.map((r) => r.tdeeKcal)))
+      .toEqual([40, 60, 90, 119].map((d) => night(base, d, 2100, 1400).tdeeKcal));
+  }, 60_000);
 
-describe("step F trust — engine version reproduces its own numbers", () => {
-  // status/phase/tdee/low-high/eligible on nights 20, 30, 42, 60, 90 and 119 of each scenario.
-  // A change to any engine number must bump ENGINE_VERSION (old rows keep theirs; spec §Versioning)
-  // and re-record this table in the same PR.
   const PINNED: Record<string, string> = {
     "steady state": "burn_in/provisional/2140/1880-2390/false estimating/adaptive/2120/1960-2280/false estimating/adaptive/2140/1990-2290/true estimating/adaptive/2080/1930-2230/true estimating/adaptive/2190/1990-2390/false estimating/adaptive/2130/1980-2280/true",
     "1.5 kg water swing over 3 days": "burn_in/provisional/2130/1880-2380/false estimating/adaptive/2130/1970-2290/false estimating/adaptive/2130/1980-2280/true estimating/adaptive/2100/1950-2250/true estimating/adaptive/2150/2000-2300/true estimating/adaptive/2140/1990-2290/true",
@@ -152,17 +122,15 @@ describe("step F trust — engine version reproduces its own numbers", () => {
     "+15 kcal/day/week ramp": "burn_in/provisional/2120/1870-2380/false estimating/adaptive/2120/1970-2280/false estimating/adaptive/2140/1990-2290/true estimating/adaptive/2180/1980-2370/false estimating/adaptive/2190/2040-2340/true estimating/adaptive/2190/2040-2340/true",
     "under-logging: 3 qualified days a week": "burn_in/provisional/2140/1890-2390/false estimating/adaptive/2140/1980-2300/false estimating/adaptive/2090/1940-2240/true estimating/adaptive/2130/1980-2280/true estimating/adaptive/2100/1950-2250/false held/provisional/2110/1960-2260/false",
   };
-
   it("is exp-3.1.0 and replays the six fixture scenarios to the recorded nights", () => {
-    expect(ENGINE_VERSION).toBe("exp-3.1.0");
-    expect(SCENARIOS.map((s) => s.label)).toEqual(Object.keys(PINNED));
-    for (const scenario of SCENARIOS) {
+    expect([ENGINE_VERSION, SCENARIOS.map((s) => s.label)]).toEqual(["exp-3.1.0", Object.keys(PINNED)]);
+    for (const s of SCENARIOS) {
       const line = [20, 30, 42, 60, 90, 119].map((d) => {
-        const r = night(scenario, d);
+        const r = night(s, d);
         expect(r.engineVersion).toBe(ENGINE_VERSION);
         return `${r.status}/${r.phase}/${r.tdeeKcal}/${r.tdeeLowKcal}-${r.tdeeHighKcal}/${r.proposalEligible}`;
       }).join(" ");
-      expect(line, scenario.label).toBe(PINNED[scenario.label]);
+      expect(line, s.label).toBe(PINNED[s.label]);
     }
   }, 30_000);
 });

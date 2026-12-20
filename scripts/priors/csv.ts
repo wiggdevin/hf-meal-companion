@@ -1,36 +1,23 @@
-/**
- * A small RFC 4180 CSV reader for the FoodData Central downloads (offline build only, W1b).
- * Quoted fields may hold commas, doubled quotes and newlines. Returns one object per row keyed by
- * the header.
- */
+/** Minimal RFC 4180 CSV reader for offline FoodData Central builds. */
 import { readFileSync } from "node:fs";
-
-export function parseCsv(source: string): Record<string, string>[] {
+export function parseCsv(src: string): Record<string, string>[] {
   const rows: string[][] = [];
-  let field = "";
-  let row: string[] = [];
-  let quoted = false;
-  for (let i = 0; i < source.length; i += 1) {
-    const char = source[i];
+  let field = "", row: string[] = [], quoted = false;
+  for (let i = 0; i < src.length; i += 1) {
+    const ch = src[i];
     if (quoted) {
-      if (char === '"' && source[i + 1] === '"') { field += '"'; i += 1; }
-      else if (char === '"') quoted = false;
-      else field += char;
-    } else if (char === '"') quoted = true;
-    else if (char === ",") { row.push(field); field = ""; }
-    else if (char === "\n" || char === "\r") {
-      if (char === "\r" && source[i + 1] === "\n") i += 1;
+      if (ch === '"' && src[i + 1] === '"') { field += '"'; i += 1; } else if (ch === '"') quoted = false; else field += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") { row.push(field); field = ""; }
+    else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && src[i + 1] === "\n") i += 1;
       row.push(field); field = "";
       if (row.length > 1 || row[0] !== "") rows.push(row);
       row = [];
-    } else field += char;
+    } else field += ch;
   }
-  if (field !== "" || row.length) { row.push(field); rows.push(row); }
+  if (field !== "" || row.length) rows.push([...row, field]);
   const [header, ...body] = rows;
-  if (!header) return [];
-  return body.map((cells) => Object.fromEntries(header.map((name, index) => [name, cells[index] ?? ""])));
+  return header ? body.map((cells) => Object.fromEntries(header.map((name, i) => [name, cells[i] ?? ""]))) : [];
 }
-
-export function readCsv(path: string): Record<string, string>[] {
-  return parseCsv(readFileSync(path, "utf8"));
-}
+export const readCsv = (path: string): Record<string, string>[] => parseCsv(readFileSync(path, "utf8"));

@@ -1,93 +1,92 @@
-/**
- * Audit 2026-10-10 A028/A037: the coach's delete_entry Undo puts the entry back with its stored
- * title and each item's own amount and portion — not untitled, and not "2 eggs" rewritten as
- * "100 g".
- */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { groundActions } from "@/lib/coach/ground";
 import type { LogCommitRequest } from "@/lib/log/contract";
+import { expectAppliedToken } from "@/tests/coach/_w4c1_helpers";
 import { resetTestAccount } from "@/tests/helpers/account";
+import { TEST_PROFILE as DEFAULT_PROFILE } from "@/tests/helpers/constraint-profile";
 
 const ENTRY = "3f1b1a2c-0000-4000-8000-0000000000e1";
 const ITEM = `${ENTRY}:1`;
 const REF = "3f1b1a2c-0000-4000-8000-00000000003c";
 const DATE = "2026-09-18";
-
-const store: { days: Record<string, { date: string; extras: Record<string, unknown>[] }> } =
-  { days: {} };
+const store: { days: Record<string, { date: string; extras: Record<string, unknown>[] }> } = { days: {} };
 const commits: LogCommitRequest[] = [];
-const mirror = vi.hoisted(() => ({ row: undefined as Record<string, unknown> | undefined,
-  ops: [] as unknown[] }));
+const idb = vi.hoisted(() => ({ rows: {} as Record<string, Record<string, unknown> | undefined>, ops: [] as unknown[] }));
 
 vi.mock("@/lib/sync/idb", () => ({
-  getRow: async () => mirror.row, putRow: async () => undefined,
-  deleteRow: async () => undefined, allOps: async () => mirror.ops,
-  closeAllAccountDbs: async () => undefined,
+  getRow: async (_h: unknown, entity: string, id: string) => idb.rows[`${entity}:${id}`],
+  putRow: async () => undefined, deleteRow: async () => undefined,
+  allOps: async () => idb.ops, closeAllAccountDbs: async () => undefined,
 }));
-vi.mock("@/lib/sync/outbox", () => ({ enqueue: async () => undefined,
-  enqueueWithRow: async () => undefined }));
-vi.mock("@/lib/store", () => ({
-  loadStore: () => store, getDay: (date: string) => store.days[date],
-  addExtra: () => undefined, removeExtra: () => undefined, updateExtra: () => undefined,
-}));
+vi.mock("@/lib/sync/outbox", () => ({ enqueue: async () => undefined, enqueueWithRow: async () => undefined }));
+vi.mock("@/lib/store", () => ({ loadStore: () => store, getDay: (d: string) => store.days[d],
+  addExtra: () => undefined, removeExtra: () => undefined, updateExtra: () => undefined }));
 vi.mock("@/lib/log/delete-entry", () => ({ forgetLoggedEntry: async () => undefined }));
 vi.mock("@/lib/log-commit-client", () => ({
   commitLogEntry: async (req: LogCommitRequest) => { commits.push(req); return { status: "queued" }; },
 }));
 
 const { applyDeleteEntry, undoDeleteEntry } = await import("@/lib/coach/apply-entries");
-
-async function deleteAndUndo() {
-  const result = await applyDeleteEntry(
-    { kind: "delete_entry", actionId: "a1", flagged: [], entryId: ENTRY, what: "Post-gym lunch" },
-    { tz: "UTC" });
-  if (result.status !== "applied" || result.token.kind !== "delete_entry") throw new Error("not applied");
-  await undoDeleteEntry(result.token);
-  return commits[0];
-}
-
-beforeEach(async () => {
-  commits.length = 0;
-  mirror.ops = [];
-  mirror.row = { id: ENTRY, slot: "meal-2", title: "Post-gym lunch",
-    items: [{ id: ITEM, portion_id: 41, was_edited: true }] };
-  store.days = { [DATE]: { date: DATE, extras: [{
-    id: ENTRY, foodId: "eggs", name: "Post-gym lunch", qty: 1, grams: 100,
-    portionLabel: "2 large", macros: { kcal: 143, protein: 12.6, carbs: 0.7, fat: 9.5 },
-    at: `${DATE}T15:00:00.000Z`,
-    items: [{ id: ITEM, seq: 1, food_ref_id: REF, grams: 100, qty: 2, unit: "large",
-      food_revision_id: 9, snapshot: {}, foodId: "eggs", name: "Eggs", portionLabel: "2 large",
-      macros: { kcal: 143, protein: 12.6, carbs: 0.7, fat: 9.5 } }],
-  }] } };
-  await resetTestAccount();
+const nv = (amount: number, per_unit: number, unit = "g") => ({
+  amount, per_unit, unit, basis: "per_unit", source: "user", source_version: "per_unit", revision_id: null,
 });
+const del = (what = "Eggs", tz = "UTC") =>
+  applyDeleteEntry({ kind: "delete_entry", actionId: "a1", flagged: [], entryId: ENTRY, what }, { tz });
+const seed = (over: Record<string, unknown> = {}, itemOver: Record<string, unknown> = {}) => {
+  store.days = { [DATE]: { date: DATE, extras: [{ id: ENTRY, foodId: "eggs", name: "Post-gym lunch", qty: 1,
+    grams: 100, portionLabel: "2 large", macros: { kcal: 143, protein: 12.6, carbs: 0.7, fat: 9.5 },
+    at: `${DATE}T15:00:00.000Z`, ...over, items: [{ id: ITEM, seq: 1, food_ref_id: REF, grams: 100, qty: 2,
+      unit: "large", food_revision_id: 9, snapshot: {}, foodId: "eggs", name: "Eggs", portionLabel: "2 large",
+      macros: { kcal: 143, protein: 12.6, carbs: 0.7, fat: 9.5 }, ...itemOver }] }] } };
+};
+beforeEach(async () => { commits.length = 0; idb.ops = []; idb.rows = {}; seed(); await resetTestAccount(); });
 
-describe("coach delete_entry Undo keeps the title and the amounts", () => {
-  it("restores the stored title, qty, unit and portion", async () => {
-    const commit = await deleteAndUndo();
-    expect(commit.title).toBe("Post-gym lunch");
-    expect(commit.slot).toBe("meal-2");
-    expect(commit.items[0]).toMatchObject({ food_ref_id: REF, grams: 100, qty: 2, unit: "large",
-      portion_id: 41, was_edited: true, food_revision_id: 9 });
+describe("coach delete_entry Undo keeps title, amounts, slot, refs, and unknown-mass values", () => {
+  it.each([
+    ["mirror title & portion", { id: ENTRY, slot: "meal-2", title: "Post-gym lunch",
+      items: [{ id: ITEM, portion_id: 41, was_edited: true }] }, [], "Post-gym lunch", "meal-2",
+    { food_ref_id: REF, grams: 100, qty: 2, unit: "large", portion_id: 41, was_edited: true, food_revision_id: 9 }],
+    ["queued create wins", { id: ENTRY, slot: "meal-2", title: "Post-gym lunch" },
+      [{ entity: "log_entries", entity_id: ENTRY, kind: "create", seq: 3,
+        payload: { slot: "meal-3", title: "Late lunch", items: [] } }], "Late lunch", "meal-3", {}],
+    ["untitled stays null", { id: ENTRY, slot: "meal-2", title: null }, [], null, "meal-2", {}],
+    ["missing row keeps card name", undefined, [], "Post-gym lunch", "snack", {}],
+  ])("%s", async (_l, row, ops, title, slot, itemMatch) => {
+    idb.rows[`log_entries:${ENTRY}`] = row; idb.ops = ops;
+    await undoDeleteEntry(expectAppliedToken(await del("Post-gym lunch"), "delete_entry"));
+    expect(commits[0]).toMatchObject({ title, slot });
+    expect(commits[0].items[0]).toMatchObject(itemMatch);
   });
 
-  it("a queued create's title wins over an older mirror", async () => {
-    mirror.ops = [{ entity: "log_entries", entity_id: ENTRY, kind: "create", seq: 3,
-      payload: { slot: "meal-3", title: "Late lunch", items: [] } }];
-    const commit = await deleteAndUndo();
-    expect(commit.title).toBe("Late lunch");
-    expect(commit.slot).toBe("meal-3");
-  });
+  it("keeps unknown-mass per-unit numbers, reads wire slots/refs, and grounds knownEntries", async () => {
+    idb.rows[`log_entries:${ENTRY}`] = { slot: "meal-2" };
+    seed({ foodId: "pouch", name: "Pouch", qty: 2, grams: 0, massUnknown: true, portionLabel: "2 pouch" },
+      { grams: null, qty: 0.25, unit: "pouch", food_revision_id: undefined, foodId: "pouch", name: "Pouch",
+        snapshot: { protein: nv(0.25, 1.0001), energy_kcal: nv(18.25, 73, "kcal") } });
+    const tok = expectAppliedToken(await del("Pouch"), "delete_entry");
+    expect(tok.items).toEqual([{ foodRefId: REF, grams: null, name: "Pouch", revisionId: null,
+      qty: 0.25, unit: "pouch", perUnit: { protein: 1.0001, energy_kcal: 73 } }]);
+    await undoDeleteEntry(tok);
+    expect(commits[0].items[0]).toMatchObject({ food_ref_id: REF, grams: null, qty: 0.25, unit: "pouch",
+      food_revision_id: null, per_unit: { protein: 1.0001, energy_kcal: 73 } });
 
-  it("an untitled row stays untitled", async () => {
-    mirror.row = { id: ENTRY, slot: "meal-2", title: null };
-    const commit = await deleteAndUndo();
-    expect(commit.title).toBeNull();
-  });
-
-  it("with no row and no queued op, keeps the name the card showed", async () => {
-    mirror.row = undefined;
-    const commit = await deleteAndUndo();
-    expect(commit.title).toBe("Post-gym lunch");
-    expect(commit.slot).toBe("snack");
+    seed({ slot: "meal-2" }, { grams: 150, qty: 150, unit: "g", food_revision_id: 77 });
+    for (const [row, ops, slot, tz] of [
+      [{ id: ENTRY, slot: "meal-1", rev: 3 }, [], "meal-1", "America/Denver"],
+      [undefined, [{ seq: 4, entity: "log_entries", entity_id: ENTRY, kind: "create", payload: { slot: "meal-3" },
+        base_rev: null }], "meal-3", "UTC"],
+      [undefined, [], "snack", "UTC"],
+    ] as const) {
+      idb.rows[`log_entries:${ENTRY}`] = row; idb.ops = [...ops];
+      const t = expectAppliedToken(await del("Eggs at 09:00", tz), "delete_entry");
+      expect(t).toMatchObject({ kind: "delete_entry", slot, eatenAt: `${DATE}T15:00:00.000Z`,
+        items: [{ foodRefId: REF, grams: 150, revisionId: 77, name: "Eggs", qty: 150, unit: "g" }] });
+    }
+    const basePorts = { searchFoods: async () => [], newActionId: () => "a1" };
+    expect((await groundActions("u1", [{ kind: "delete_entry", entryId: ENTRY }], DEFAULT_PROFILE,
+      { ...basePorts, knownEntries: async () => new Map([[ENTRY, "Eggs at 09:00"]]) })).actions[0])
+      .toMatchObject({ kind: "delete_entry", what: "Eggs at 09:00" });
+    expect((await groundActions("u1", [{ kind: "delete_entry", entryId: ENTRY }], DEFAULT_PROFILE, basePorts))
+      .clarifications[0]).toContain("could not check");
   });
 });

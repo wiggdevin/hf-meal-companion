@@ -1,11 +1,10 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { readText } from "./_helpers";
 import { contrast, hexToRgb } from "./contrast-table";
 
-const css = readFileSync("app/jados.css", "utf8");
+const css = readText("app/jados.css");
 const NAMED: Record<string, string> = { white: "#ffffff" };
 
-/** The last value `token` gets in the rules whose selector is exactly `selector`. */
 function value(selector: string, token: string): string {
   let found = "";
   for (const [, name, body] of css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) {

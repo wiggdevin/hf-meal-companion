@@ -12,16 +12,8 @@ import { SYNCED_EVENT } from "@/lib/sync/client";
 
 const DISMISSED_NAME = "open-world-invite-dismissed";
 
-/**
- * The dismissible open-world invitation (Phase 18 W13, D14), shown on Foods only while the server
- * says this account is eligible. A held account, an open one, an unreleased open world and a failed
- * read all render nothing. "Not now" is remembered on this device; Settings keeps the switch.
- */
 export default function OpenWorldInvitation() {
-  const [show, setShow] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-
+  const [show, setShow] = useState(false), [busy, setBusy] = useState(false), [message, setMessage] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     const h = currentAccountOrNull();
@@ -31,7 +23,6 @@ export default function OpenWorldInvitation() {
     });
     return () => { live = false; };
   }, []);
-
   if (!show) return null;
 
   async function accept() {
@@ -41,32 +32,25 @@ export default function OpenWorldInvitation() {
     const result = await chooseFoodWorld(h, "open");
     setBusy(false);
     if (!isCurrent(h)) return;
-    if (result.ok) {
-      setShow(false);
-      window.dispatchEvent(new Event(SYNCED_EVENT));
-    } else {
-      setMessage(result.reason === "condition_review" ? FOOD_WORLD_COPY.review
-        : result.reason === "unavailable" ? FOOD_WORLD_COPY.unavailable : FOOD_WORLD_COPY.retry);
-    }
+    if (result.ok) { setShow(false); window.dispatchEvent(new Event(SYNCED_EVENT)); }
+    else setMessage(result.reason === "condition_review" ? FOOD_WORLD_COPY.review
+      : result.reason === "unavailable" ? FOOD_WORLD_COPY.unavailable : FOOD_WORLD_COPY.retry);
   }
-
-  function dismiss() {
+  const dismiss = () => {
     const h = currentAccountOrNull();
     if (h) writeAccountItem(h, DISMISSED_NAME, "1");
     setShow(false);
-  }
+  };
 
-  return (
-    <CardFrame as="section" tone="ink" size="lg" aria-label="Open food list" title="See more food ideas">
-      <p className="m-0 text-caption text-charcoal">
-        Your Favored foods rank first and anything on Avoid stays out. The open food list adds more
-        foods to your day. You can turn it off in Settings.
-      </p>
-      <div className="flex flex-wrap gap-2">
-        <Button disabled={busy} onClick={() => { void accept(); }}>Turn on open food list</Button>
-        <Button variant="tertiary" disabled={busy} onClick={dismiss}>Not now</Button>
-      </div>
-      {message && <Notice tone="attention" title={message} />}
-    </CardFrame>
-  );
+  return <CardFrame as="section" tone="ink" size="lg" aria-label="Open food list" title="See more food ideas">
+    <p className="m-0 text-caption text-charcoal">
+      Your Favored foods rank first and anything on Avoid stays out. The open food list adds more
+      foods to your day. You can turn it off in Settings.
+    </p>
+    <div className="flex flex-wrap gap-2">
+      <Button disabled={busy} onClick={() => { void accept(); }}>Turn on open food list</Button>
+      <Button variant="tertiary" disabled={busy} onClick={dismiss}>Not now</Button>
+    </div>
+    {message && <Notice tone="attention" title={message} />}
+  </CardFrame>;
 }

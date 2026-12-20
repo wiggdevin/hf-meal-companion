@@ -1,188 +1,132 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { MotionConfig } from "motion/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import CalendarFace from "./CalendarFace";
 import DayCard from "./DayCard";
 import type { OverviewData } from "./overview/types";
 import type { WeekSummary } from "@/lib/today/board";
-import type { Macros } from "@/lib/types";
+import { DAY_CONSUMED, attr, overviewData, qRole, reduced, role,
+  stubJsdomScroll } from "@/tests/helpers/coloc/components/today/_test-helpers";
 
-const targets: Macros = { kcal: 2000, protein: 150, carbs: 200, fat: 70 };
-const consumed: Macros = { kcal: 1200, protein: 90, carbs: 80, fat: 30 };
-const WEEK_DATES = ["2026-09-28", "2026-09-29", "2026-09-30", "2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04"];
-const week: WeekSummary = {
-  days: WEEK_DATES.map((date, index) => ({
-    date, letter: "MTWTFSS"[index], kcal: index < 3 ? 1800 : 0, target: 2000,
-    status: index < 3 ? "all done" : "not due yet", isToday: index === 3, isViewed: index === 3,
-  })),
-  onPlan: 3, elapsed: 4, averageKcal: 1800,
+const WEEK: WeekSummary = {
+  days: ["2026-09-28", "2026-09-29", "2026-09-30", "2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04"].map((date, i) => ({
+    date, letter: "MTWTFSS"[i], kcal: i < 3 ? 1800 : 0, target: 2000,
+    status: i < 3 ? "all done" : "not due yet", isToday: i === 3, isViewed: i === 3,
+  })), onPlan: 3, elapsed: 4, averageKcal: 1800,
 };
-
-// Motion measures and restores the scroll position; jsdom has neither.
-beforeEach(() => {
-  window.scrollTo = () => {}; Element.prototype.scrollIntoView = vi.fn();
-  localStorage.clear();
-});
-afterEach(() => { cleanup(); vi.useRealTimers(); });
-
-function data(over: Partial<OverviewData> = {}): OverviewData {
-  return {
-    date: "2026-10-01", today: "2026-10-01", when: "today", dayType: "rest",
-    targets, consumed, partial: false, water: { cups: 4, goal: 8 }, onSetCups: () => {},
-    next: { slot: "meal-2", label: "Meal 2", name: "Eggs & Jasmine rice", time: "10:30", kcal: 940, protein: 42, image: null },
-    planned: 3, week, ...over,
-  };
-}
-
-function card(over: Partial<OverviewData>, reduced = false) {
+const NEXT = { slot: "meal-2" as const, label: "Meal 2", name: "Eggs & Jasmine rice", time: "10:30", kcal: 940, protein: 42, image: null };
+const HEIGHTS = { calendar: 200, overview: 366 } as const;
+const data = (over: Partial<OverviewData> = {}) =>
+  overviewData({ dayType: "rest", onSetCups: () => {}, next: NEXT, planned: 3, week: WEEK, ...over });
+const card = (over: Partial<OverviewData> = {}, isReduced = false) => {
   const node = <DayCard calendar={<div>Week calendar</div>} overview={data(over)} />;
-  return reduced ? <MotionConfig reducedMotion="always">{node}</MotionConfig> : node;
-}
-
-function mount(over: Partial<OverviewData> = {}, reduced = false) {
-  const onAddCup = vi.fn();
-  const utils = render(card({ onAddCup, ...over }, reduced));
-  return { ...utils, onAddCup };
-}
-
-const tab = (name: "Calendar" | "Overview") => screen.getByRole("tab", { name });
+  return isReduced ? reduced(node) : node;
+};
+const mount = (over: Partial<OverviewData> = {}, isReduced = false) => {
+  const onAddCup = vi.fn(); return { ...render(card({ onAddCup, ...over }, isReduced)), onAddCup };
+};
+const tab = (name: "Calendar" | "Overview") => role("tab", name);
 const panel = (name: "Calendar" | "Overview") => document.getElementById(tab(name).getAttribute("aria-controls")!)!;
-const tabNames = () => screen.getAllByRole("tab").map((item) => item.textContent);
+const tabNames = () => screen.getAllByRole("tab").map((el) => el.textContent);
 const header = () => document.querySelector<HTMLElement>('section[aria-label="Day"] header')!;
 const toCalendar = () => fireEvent.click(tab("Calendar"));
+beforeEach(() => { stubJsdomScroll(); localStorage.clear(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 
-describe("DayCard · overview", () => {
-  it("opens on the overview: two tabs, Calendar and Overview, the overview selected and on show", () => {
-    mount();
-    expect(tabNames()).toEqual(["Calendar", "Overview"]);
-    expect(tab("Overview").getAttribute("aria-selected")).toBe("true");
-    expect(tab("Calendar").getAttribute("aria-selected")).toBe("false");
-    expect(panel("Overview").getAttribute("aria-hidden")).toBeNull();
-    expect(panel("Calendar").getAttribute("aria-hidden")).toBe("true");
-    expect(panel("Calendar").hasAttribute("inert")).toBe(true);
-    expect(panel("Overview").textContent).toContain("1,200 of 2,000 eaten");
+describe("CalendarFace and DayCard", () => {
+  it("CalendarFace renders week strip lines across next/all-eaten/none/over/partial/no-targets", () => {
+    const base = overviewData();
+    const { container, rerender } = render(<CalendarFace calendar={<div>Week calendar</div>} data={base} active />);
+    expect([Boolean(screen.getByText("Week calendar")), container.textContent?.includes("800 kcal left"),
+      qRole("region", "Day widget")]).toEqual([true, true, null]);
+    for (const [over, text] of [
+      [{ next: { ...NEXT, name: "Eggs", time: "12:30", kcal: 500, protein: 30 }, planned: 4 }, "800 kcal left · Next 12:30"],
+      [{ next: null, planned: 4 }, "800 kcal left · All 4 meals eaten"], [{ next: null, planned: 0 }, "800 kcal left"],
+      [{ consumed: { ...DAY_CONSUMED, kcal: 2180 } }, "180 kcal over"], [{ partial: true }, "at most 800 kcal left"],
+    ] as Array<[Partial<OverviewData>, string]>) {
+      rerender(<CalendarFace calendar={null} data={{ ...base, ...over }} />); expect(container.textContent).toBe(text);
+    }
+    rerender(<CalendarFace calendar={<div>Week calendar</div>} data={{ ...base, targets: null }} active />);
+    expect([Boolean(screen.getByText("Finish your profile")), attr(role("link", "Set up"), "href"), qRole("region", "Day widget")])
+      .toEqual([true, "/settings", null]);
   });
 
-  it("holds the board's next meal inside the overview, inside the one card", () => {
-    const { container } = mount();
-    const day = container.querySelector('section[aria-label="Day"]')!;
-    expect(panel("Overview").closest('section[aria-label="Day"]')).toBe(day);
-    expect(panel("Overview").textContent).toContain("Eggs & Jasmine rice");
+  it("overview: opens on overview with inert calendar, next meal in Day, and no date heading", () => {
+    const { container } = mount({ date: "2026-09-30" });
+    expect([tabNames(), attr(tab("Overview"), "aria-selected"), attr(tab("Calendar"), "aria-selected"),
+      attr(panel("Overview"), "aria-hidden"), attr(panel("Calendar"), "aria-hidden"), panel("Calendar").hasAttribute("inert")])
+      .toEqual([["Calendar", "Overview"], "true", "false", null, "true", true]);
+    expect([panel("Overview").textContent?.includes("1,200 of 2,000 eaten"), panel("Overview").textContent?.includes("Eggs & Jasmine rice"),
+      panel("Overview").closest('section[aria-label="Day"]') === container.querySelector('section[aria-label="Day"]'),
+      screen.queryByRole("heading", { name: "Yesterday" }), screen.queryByText("Wednesday 30 September")])
+      .toEqual([true, true, true, null, null]);
   });
 
-  it("carries no date heading of its own: the page title names the day", () => {
-    mount({ date: "2026-09-30" });
-    expect(screen.queryByRole("heading", { name: "Yesterday" })).toBeNull();
-    expect(screen.queryByText("Wednesday 30 September")).toBeNull();
-  });
-});
-
-describe("DayCard · calendar", () => {
-  it("holds the week and the day's one line once the calendar is chosen; the companion is not here", () => {
-    mount();
-    toCalendar();
-    expect(tab("Calendar").getAttribute("aria-selected")).toBe("true");
-    expect(panel("Calendar").getAttribute("aria-hidden")).toBeNull();
-    expect(panel("Overview").getAttribute("aria-hidden")).toBe("true");
-    expect(panel("Calendar").textContent).toContain("Week calendar");
-    expect(panel("Calendar").textContent).toContain("800 kcal left · Next 10:30");
-    expect(within(panel("Calendar")).queryByRole("region", { name: "Day widget" })).toBeNull();
-  });
-
-  it("keeps over-target amounts truthful in the day's line, in words", () => {
-    mount({ consumed: { kcal: 2250, protein: 165, carbs: 80, fat: 30 } });
-    toCalendar();
+  it("calendar: shows week strip and day line (including over-target) without widget", () => {
+    const { rerender } = mount(); toCalendar();
+    expect([attr(tab("Calendar"), "aria-selected"), attr(panel("Calendar"), "aria-hidden"), attr(panel("Overview"), "aria-hidden"),
+      panel("Calendar").textContent?.includes("Week calendar"), panel("Calendar").textContent?.includes("800 kcal left · Next 10:30"),
+      within(panel("Calendar")).queryByRole("region", { name: "Day widget" })]).toEqual(["true", null, "true", true, true, null]);
+    rerender(card({ consumed: { kcal: 2250, protein: 165, carbs: 80, fat: 30 } }));
     expect(panel("Calendar").textContent).toContain("250 kcal over");
   });
-});
 
-describe("DayCard · without targets", () => {
-  it("without targets keeps both tabs, opens on the overview, and the calendar carries the profile prompt", () => {
-    const { container } = mount({ targets: null });
-    expect(tabNames()).toEqual(["Calendar", "Overview"]);
-    expect(tab("Overview").getAttribute("aria-selected")).toBe("true");
-    expect(container.textContent).toContain("Finish your profile");
-    expect(screen.queryByRole("region", { name: "Day widget", hidden: true })).toBeNull();
-    // Nothing invented: no eaten-of-target line without a revision.
-    expect(panel("Overview").textContent).not.toContain("kcal eaten of");
+  it("without targets: keeps both tabs, shows prompt without invented kcal, and retains chosen face", () => {
+    const { container, rerender } = mount({ targets: null });
+    expect([tabNames(), attr(tab("Overview"), "aria-selected"), container.textContent?.includes("Finish your profile"),
+      screen.queryByRole("region", { name: "Day widget", hidden: true }),
+      panel("Overview").textContent?.includes("kcal eaten of")]).toEqual([["Calendar", "Overview"], "true", true, null, false]);
+    rerender(card()); toCalendar(); rerender(card({ targets: null, next: null, planned: 0 }));
+    expect([tabNames(), attr(tab("Calendar"), "aria-selected"), attr(panel("Calendar"), "aria-hidden")])
+      .toEqual([["Calendar", "Overview"], "true", null]);
   });
 
-  it("keeps both tabs and the chosen face when the targets go away", () => {
-    const { rerender } = mount();
-    toCalendar();
-    rerender(card({ targets: null, next: null, planned: 0 }));
-    expect(tabNames()).toEqual(["Calendar", "Overview"]);
-    expect(tab("Calendar").getAttribute("aria-selected")).toBe("true");
-    expect(panel("Calendar").getAttribute("aria-hidden")).toBeNull();
-  });
-});
-
-describe("DayCard · header", () => {
-  it("puts the day type and the cup on the first row, and the switch under them", () => {
-    mount({ dayType: "training-10" });
+  it("shares water cup in header across faces and supports roving tabindex and Arrow/Home/End wrapping", () => {
+    const v1 = mount({ dayType: "training-10" });
     const rows = header().children;
-    expect(rows).toHaveLength(2);
-    expect(rows[0].textContent).toContain("Training");
-    expect(within(rows[0] as HTMLElement).getByRole("button", { name: "Add a cup of water. 4 of 8 cups." })).toBeTruthy();
-    expect(rows[1].getAttribute("role")).toBe("tablist");
-  });
-
-  it("adds a cup from the header on both faces, overview and calendar", () => {
-    const { onAddCup } = mount();
+    expect([rows.length, rows[0].textContent?.includes("Training"), attr(rows[1], "role")]).toEqual([2, true, "tablist"]);
     const cup = () => within(header()).getByRole("button", { name: "Add a cup of water. 4 of 8 cups." });
-    fireEvent.click(cup());
-    expect(onAddCup).toHaveBeenCalledTimes(1);
-    toCalendar();
-    expect(cup().closest("[inert]")).toBeNull();
-    fireEvent.click(cup());
-    expect(onAddCup).toHaveBeenCalledTimes(2);
-  });
+    fireEvent.click(cup()); toCalendar(); expect(cup().closest("[inert]")).toBeNull(); fireEvent.click(cup());
+    expect(v1.onAddCup).toHaveBeenCalledTimes(2);
+    v1.rerender(card({ water: undefined, onAddCup: undefined }));
+    expect(within(header()).getByRole("button", { name: "Add a cup of water." })).toBeTruthy(); v1.unmount();
 
-  it("names the cup without a goal while the water is loading", () => {
-    mount({ water: undefined, onAddCup: undefined });
-    expect(within(header()).getByRole("button", { name: "Add a cup of water." })).toBeTruthy();
-  });
-});
-
-describe("DayCard · face switch", () => {
-  it("is a tab list with a roving tabindex: the chosen face alone is in the tab order", () => {
     mount();
-    expect(screen.getByRole("tablist", { name: "Day card views" })).toBeTruthy();
-    expect(tab("Overview").tabIndex).toBe(0);
-    expect(tab("Calendar").tabIndex).toBe(-1);
-    toCalendar();
-    expect(tab("Calendar").tabIndex).toBe(0);
-    expect(tab("Overview").tabIndex).toBe(-1);
-  });
-
-  it("moves between faces with the arrow keys, Home and End, and focuses the tab it lands on", () => {
-    mount();
+    expect([Boolean(role("tablist", "Day card views")), tab("Overview").tabIndex, tab("Calendar").tabIndex,
+      tab("Calendar").className.includes("segment"), tab("Overview").className.includes("segment")]).toEqual([true, 0, -1, true, true]);
     fireEvent.keyDown(tab("Overview"), { key: "ArrowLeft" });
-    expect(tab("Calendar").getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(tab("Calendar"));
-    fireEvent.keyDown(tab("Calendar"), { key: "ArrowRight" });
-    expect(tab("Overview").getAttribute("aria-selected")).toBe("true");
-    fireEvent.keyDown(tab("Overview"), { key: "Home" });
-    expect(tab("Calendar").getAttribute("aria-selected")).toBe("true");
-    fireEvent.keyDown(tab("Calendar"), { key: "End" });
-    expect(tab("Overview").getAttribute("aria-selected")).toBe("true");
-    // Wraps: right from the last face is the first.
-    fireEvent.keyDown(tab("Overview"), { key: "ArrowRight" });
-    expect(tab("Calendar").getAttribute("aria-selected")).toBe("true");
+    expect([attr(tab("Calendar"), "aria-selected"), document.activeElement, tab("Calendar").tabIndex, tab("Overview").tabIndex])
+      .toEqual(["true", tab("Calendar"), 0, -1]);
+    for (const [from, key, to] of [
+      ["Calendar", "ArrowRight", "Overview"], ["Overview", "Home", "Calendar"],
+      ["Calendar", "End", "Overview"], ["Overview", "ArrowRight", "Calendar"],
+    ] as const) { fireEvent.keyDown(tab(from), { key }); expect(attr(tab(to), "aria-selected")).toBe("true"); }
   });
-  it("keeps Calendar and Overview tabs at >= 44 px height in DayCard.module.css", () => {
-    mount();
-    expect(tab("Calendar").className).toContain("segment");
-    expect(tab("Overview").className).toContain("segment");
-  });
-});
 
-describe("DayCard · reduced motion", () => {
-  it("switches faces without a tween under reduced motion", () => {
-    mount({}, true);
-    expect(panel("Overview").getAttribute("aria-hidden")).toBeNull();
-    toCalendar();
-    expect(panel("Calendar").getAttribute("aria-hidden")).toBeNull();
-    expect(panel("Overview").getAttribute("aria-hidden")).toBe("true");
+  it("reduced motion and height: keeps faces mounted, springs height, and snaps when reduced", async () => {
+    const own = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (this.style.height) return parseFloat(this.style.height);
+        const active = this.querySelector(':scope > [role="tabpanel"][data-active]');
+        return active ? HEIGHTS[active.getAttribute("data-face") as keyof typeof HEIGHTS] : 0;
+      },
+    });
+    try {
+      const v1 = mount({ onMarkEaten: () => {} });
+      const before = { calendar: panel("Calendar"), overview: panel("Overview") };
+      const eat = within(before.overview).getByRole("button", { name: "Mark Eggs & Jasmine rice eaten" });
+      for (const name of ["Calendar", "Overview", "Calendar", "Overview"] as const) fireEvent.click(tab(name));
+      expect([panel("Calendar"), panel("Overview")]).toEqual([before.calendar, before.overview]);
+      expect(within(panel("Overview")).getByRole("button", { name: "Mark Eggs & Jasmine rice eaten" })).toBe(eat);
+      const box = panel("Calendar").parentElement!; toCalendar(); expect(box.style.height).toBe(`${HEIGHTS.overview}px`);
+      await waitFor(() => expect(box.style.height).toBe(""), { timeout: 3000 }); v1.unmount();
+      mount({}, true); expect(attr(panel("Overview"), "aria-hidden")).toBeNull(); toCalendar();
+      const calBox = panel("Calendar").parentElement!;
+      expect([attr(panel("Calendar"), "aria-hidden"), attr(panel("Overview"), "aria-hidden"), calBox.style.height])
+        .toEqual([null, "true", ""]);
+      fireEvent.click(tab("Overview")); expect(calBox.style.height).toBe("");
+    } finally { if (own) Object.defineProperty(HTMLElement.prototype, "offsetHeight", own); }
   });
 });

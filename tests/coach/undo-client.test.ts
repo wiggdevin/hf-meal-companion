@@ -1,9 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The phone's half of server-recorded coach Undo (audit 2026-10-04 P1 #6): an applied action
- * posts its token; Undo asks the server first, uses the local token only when the server certainly
- * did not and will not undo it, and marks the record undone before the Undo settles. Review t4
- * BLOCK 1 and 2: each race below once undid water twice.
+ * Phone half of server-recorded coach Undo (audit 2026-10-04 P1 #6, t4 BLOCK 1/2).
  */
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,586 +8,259 @@ import { STAMP } from "./fixtures/rules-stamp";
 import type { CoachAction } from "@/lib/coach/actions";
 import type { UndoToken } from "@/lib/coach/apply-client";
 
-const mocks = vi.hoisted(() => ({
-  apply: vi.fn(), undo: vi.fn(), syncOnce: vi.fn(), flushOutboxNow: vi.fn(),
-}));
+const mocks = vi.hoisted(() => ({ apply: vi.fn(), undo: vi.fn(), syncOnce: vi.fn(), flushOutboxNow: vi.fn() }));
 vi.mock("@/lib/foods/world/rules-version-client", async () => (await import("./fixtures/rules-stamp")).unmovedRules);
-vi.mock("@/lib/coach/actions/apply", () => ({
-  applyBindingFor: () => ({ apply: mocks.apply, undo: mocks.undo }),
-}));
+vi.mock("@/lib/coach/actions/apply", () => ({ applyBindingFor: () => ({ apply: mocks.apply, undo: mocks.undo }) }));
 vi.mock("@/lib/sync/client", () => ({
-  syncOnce: mocks.syncOnce, flushOutboxNow: mocks.flushOutboxNow,
-  SYNCED_EVENT: "meal-companion:synced", syncedAnnouncements: () => 0,
+  syncOnce: mocks.syncOnce, flushOutboxNow: mocks.flushOutboxNow, SYNCED_EVENT: "meal-companion:synced", syncedAnnouncements: () => 0,
 }));
 
-const { bindAccount, unbindAccount } = await import("@/lib/device/account");
+const { accountHandle, accountKey, bindAccount, unbindAccount } = await import("@/lib/device/account");
 const { applyCoachAction, resetApplyState, undoCoachAction } = await import("@/lib/coach/apply-client");
-const { UNDO_UNCONFIRMED_REASON } = await import("@/lib/coach/undo-client");
+const {
+  UNDO_UNCONFIRMED_REASON, flushPendingUndos, isUndoneHere, listCoachUndos, listCoachUndosPage, noteUndoneHere, undoViaServer,
+} = await import("@/lib/coach/undo-client");
+const { DEADLINES } = await import("@/lib/fetch-with-deadline");
+const { addExtra, getDay } = await import("@/lib/store");
+const { startAccountSync } = await import("@/lib/sync/account-sync");
 
-const USER = "aaaaaaaa-0000-4000-8000-00000000000a";
-const RECORD = "3f1b1a2c-0000-4000-8000-0000000000d1";
-/** Undo runs for the account that asked (item 3: the rules check needs it). */
+const [USER, RECORD] = ["aaaaaaaa-0000-4000-8000-00000000000a", "3f1b1a2c-0000-4000-8000-0000000000d1"];
 const FOR_ACCOUNT = expect.objectContaining({ account: expect.objectContaining({ userId: USER }) });
 const token = { kind: "log_water", date: "2026-10-05", cups: 2, after: 6 } as UndoToken;
 const action = { kind: "log_water", actionId: "act-1", flagged: [], ml: 500 } as unknown as CoachAction;
+const [POST_URL, GET_URL, UNDO] = ["POST /api/coach/undo", "GET /api/coach/undo", `POST /api/coach/undo/${RECORD}`];
+const CURSOR = "2026-10-05T12:00:00.000Z,3f1b1a2c-0000-4000-8000-0000000000d1";
 
 type Call = { url: string; method: string; body: Record<string, unknown> | undefined };
 type Handler = (body: Record<string, unknown> | undefined) => [number, unknown] | Promise<[number, unknown]> | "drop";
-
 function server(routes: Record<string, Handler>) {
   const calls: Call[] = [];
   const fetchImpl = vi.fn(async (input: string, init: RequestInit = {}) => {
     const method = init.method ?? "GET";
     const body = init.body ? JSON.parse(String(init.body)) as Record<string, unknown> : undefined;
     calls.push({ url: input, method, body });
-    const handler = routes[`${method} ${input.split("?")[0]}`];
-    const answer: [number, unknown] | "drop" = handler ? await handler(body)
-      : [404, { error: "not_found", message: "none" }];
-    if (answer === "drop") throw new TypeError("network connection lost");
-    const [status, json] = answer;
-    return new Response(JSON.stringify(json), { status, headers: { "content-type": "application/json" } });
+    const h = routes[`${method} ${input.split("?")[0]}`];
+    const ans = h ? await h(body) : [404, { error: "not_found", message: "none" }] as [number, unknown];
+    if (ans === "drop") throw new TypeError("network connection lost");
+    return new Response(JSON.stringify(ans[1]), { status: ans[0], headers: { "content-type": "application/json" } });
   });
-  const routesOf = () => calls.map((c) => `${c.method} ${c.url}`);
-  return { calls, routesOf, fetchImpl: fetchImpl as unknown as typeof fetch };
+  return { calls, routesOf: () => calls.map((c) => `${c.method} ${c.url}`), fetchImpl: fetchImpl as unknown as typeof fetch };
 }
-
 const view = (over: Record<string, unknown> = {}) => ({
   id: RECORD, actionId: "act-1", kind: "log_water", threadId: null, messageId: null,
   createdAt: "2026-10-05T12:00:00.000Z", expiresAt: "2026-10-12T12:00:00.000Z",
   undoneAt: null, expired: false, serverUndoable: true, ...over,
 });
-const UNDO = `POST /api/coach/undo/${RECORD}`;
-
-beforeEach(() => {
-  localStorage.clear();
-  resetApplyState();
-  bindAccount(USER);
+const listRes = (undos: unknown[], next: string | null = null): [number, unknown] => [200, { next, undos }];
+const okUndo = (over: Record<string, unknown> = {}): [number, unknown] => [200, { undo: view(over) }];
+const undoDone = (over: Record<string, unknown> = {}): [number, unknown] =>
+  [200, { undo: view({ undoneAt: "now", ...over }), performed: "server" }];
+const fresh = () => {
+  localStorage.clear(); resetApplyState(); bindAccount(USER);
   mocks.apply.mockReset().mockResolvedValue({ status: "applied", token });
   mocks.undo.mockReset().mockResolvedValue(undefined);
   mocks.syncOnce.mockReset().mockResolvedValue(undefined);
   mocks.flushOutboxNow.mockReset().mockResolvedValue(true);
-});
+};
+const applyOne = (api: ReturnType<typeof server>, extra: Record<string, unknown> = {}) =>
+  applyCoachAction(action, { owner: USER, rules: STAMP, tz: "UTC", fetchImpl: api.fetchImpl, ...extra });
+const undoAct = (api: ReturnType<typeof server>, tok: UndoToken | null = token, id = "act-1") =>
+  undoCoachAction(id, tok, { fetchImpl: api.fetchImpl });
+const expectRefused = async (
+  api: ReturnType<typeof server>, msg: string | RegExp = UNDO_UNCONFIRMED_REASON, tok: UndoToken | null = token,
+) => { await expect(undoAct(api, tok)).rejects.toThrow(msg); expect(mocks.undo).not.toHaveBeenCalled(); };
+const never = () => new Promise<never>(() => {});
+const getOnly = (over?: Record<string, unknown>, extra: Record<string, Handler> = {}) =>
+  server({ [GET_URL]: () => listRes(over ? [view(over)] : []), ...extra });
+const waitStored = () => vi.waitFor(() =>
+  expect(Object.keys(localStorage).some((k) => k.endsWith("coach-undo:stored"))).toBe(true));
+beforeEach(fresh);
 afterEach(() => { unbindAccount(); });
-
 describe("recording", () => {
-  it("posts the applied token with the thread, and keeps the local token too", async () => {
-    const api = server({ "POST /api/coach/undo": () => [200, { undo: view() }] });
-    const result = await applyCoachAction(action, { owner: USER, rules: STAMP, tz: "UTC", fetchImpl: api.fetchImpl,
-      threadId: "3f1b1a2c-0000-4000-8000-000000000001" });
-    expect(result).toEqual({ status: "applied", token });
-    await vi.waitFor(() => expect(api.calls).toHaveLength(1));
-    expect(api.calls[0]).toMatchObject({ method: "POST", url: "/api/coach/undo", body: {
-      actionId: "act-1", kind: "log_water", token, threadId: "3f1b1a2c-0000-4000-8000-000000000001" } });
-  });
-
-  it("an Undo tapped while the record is in flight waits for it, then the server undoes once", async () => {
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => { release = resolve; });
-    const api = server({
-      "POST /api/coach/undo": async () => { await held; return [200, { undo: view() }]; },
-      "GET /api/coach/undo": () => [200, { next: null, undos: [view()] }],
-      [UNDO]: () => [200, { undo: view({ undoneAt: "now" }), performed: "server" }],
-    });
-    await applyCoachAction(action, { owner: USER, rules: STAMP, tz: "UTC", fetchImpl: api.fetchImpl });
-    const undone = undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
-    await Promise.resolve();
-    expect(api.routesOf()).toEqual(["POST /api/coach/undo"]);
-    release();
-    await undone;
-    expect(api.routesOf()).toEqual(["POST /api/coach/undo", "GET /api/coach/undo?actionId=act-1", UNDO]);
+  it("posts token with threadId, waits for in-flight post, re-reads lost posts, and flushes on sync", async () => {
+    const tid = "3f1b1a2c-0000-4000-8000-000000000001";
+    const postApi = server({ [POST_URL]: () => okUndo() });
+    expect(await applyOne(postApi, { threadId: tid })).toEqual({ status: "applied", token });
+    await vi.waitFor(() => expect(postApi.calls).toHaveLength(1));
+    expect(postApi.calls[0]).toMatchObject({ method: "POST", url: "/api/coach/undo",
+      body: { actionId: "act-1", kind: "log_water", token, threadId: tid } });
+    fresh(); let release!: () => void; const held = new Promise<void>((r) => { release = r; });
+    const race = getOnly({}, { [POST_URL]: async () => { await held; return okUndo(); }, [UNDO]: () => undoDone() });
+    await applyOne(race); const pending = undoAct(race); await Promise.resolve();
+    expect(race.routesOf()).toEqual([POST_URL]);
+    release(); await pending;
+    expect(race.routesOf()).toEqual([POST_URL, `${GET_URL}?actionId=act-1`, UNDO]);
     expect(mocks.undo).not.toHaveBeenCalled();
-  });
-
-  it("offline: the record waits in the queue, the token undoes, and the record is sent already undone", async () => {
-    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-    const offline = server({ "POST /api/coach/undo": () => "drop", "GET /api/coach/undo": () => "drop" });
-    await applyCoachAction(action, { owner: USER, rules: STAMP, tz: "UTC", fetchImpl: offline.fetchImpl });
-    await undoCoachAction("act-1", token, { fetchImpl: offline.fetchImpl });
-    expect(mocks.undo).toHaveBeenCalledWith(token, FOR_ACCOUNT);
-    onLine.mockRestore();
-
-    const online = server({ "POST /api/coach/undo": () => [200, { undo: view({ undoneAt: "now" }) }] });
-    const { flushPendingUndos } = await import("@/lib/coach/undo-client");
-    const { accountHandle } = await import("@/lib/device/account");
-    await flushPendingUndos(accountHandle(), { fetchImpl: online.fetchImpl });
-    // Only the undone record goes out: a late "applied" record can never re-open the action.
-    expect(online.calls.map((c) => c.body?.undone)).toEqual([true]);
-  });
-
-  it("a record whose answer was lost is asked for fresh: undone elsewhere means the token is not used", async () => {
-    let stored = false;
-    const api = server({
-      "POST /api/coach/undo": () => { stored = true; return "drop"; },
-      "GET /api/coach/undo": () => [200, { next: null, undos: stored ? [view({ undoneAt: "elsewhere" })] : [] }],
-    });
-    await applyCoachAction(action, { owner: USER, rules: STAMP, tz: "UTC", fetchImpl: api.fetchImpl });
-    await undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
+    fresh(); const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const off = server({ [POST_URL]: () => "drop", [GET_URL]: () => "drop" });
+    await applyOne(off); await undoAct(off);
+    expect(mocks.undo).toHaveBeenCalledWith(token, FOR_ACCOUNT); onLine.mockRestore();
+    const on = server({ [POST_URL]: () => okUndo({ undoneAt: "now" }) });
+    await flushPendingUndos(accountHandle(), { fetchImpl: on.fetchImpl });
+    expect(on.calls.map((c) => c.body?.undone)).toEqual([true]);
+    fresh(); let stored = false;
+    const lost = server({ [POST_URL]: () => { stored = true; return "drop"; },
+      [GET_URL]: () => listRes(stored ? [view({ undoneAt: "elsewhere" })] : []) });
+    await applyOne(lost); await undoAct(lost);
     expect(mocks.undo).not.toHaveBeenCalled();
-    expect(api.routesOf()).toContain("GET /api/coach/undo?actionId=act-1");
-  });
-
-  it("a record whose request may have left (dropped answer), with the server unreadable, keeps the token", async () => {
-    const api = server({ "POST /api/coach/undo": () => "drop", "GET /api/coach/undo": () => "drop" });
-    await applyCoachAction(action, { owner: USER, rules: STAMP, tz: "UTC", fetchImpl: api.fetchImpl });
-    await expect(undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl }))
-      .rejects.toThrow(UNDO_UNCONFIRMED_REASON);
-    expect(mocks.undo).not.toHaveBeenCalled();
-  });
-
-  it("a record answered 5xx (maybe stored), with the server unreadable, keeps the token", async () => {
-    const api = server({ "POST /api/coach/undo": () => [502, { error: "x", message: "x" }],
-      "GET /api/coach/undo": () => "drop" });
-    await applyCoachAction(action, { owner: USER, rules: STAMP, tz: "UTC", fetchImpl: api.fetchImpl });
-    await expect(undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl }))
-      .rejects.toThrow(UNDO_UNCONFIRMED_REASON);
-    expect(mocks.undo).not.toHaveBeenCalled();
-  });
-
-  it("queued records are sent after every sync pass, not only on Undo", async () => {
-    const { startAccountSync } = await import("@/lib/sync/account-sync");
-    const { accountHandle } = await import("@/lib/device/account");
+    expect(lost.routesOf()).toContain(`${GET_URL}?actionId=act-1`);
     const flushUndos = vi.fn(async () => undefined);
     const stop = startAccountSync(accountHandle(), { run: async () => undefined, win: window, flushUndos });
     await vi.waitFor(() => expect(flushUndos).toHaveBeenCalledTimes(1));
     window.dispatchEvent(new Event("online"));
-    await vi.waitFor(() => expect(flushUndos).toHaveBeenCalledTimes(2));
-    stop();
+    await vi.waitFor(() => expect(flushUndos).toHaveBeenCalledTimes(2)); stop();
+  });
+  it.each<[string, Handler]>([["dropped post", () => "drop"], ["5xx post", () => [502, { error: "x", message: "x" }]],
+  ])("%s with unreadable server keeps the local token", async (_l, h) => {
+    const api = server({ [POST_URL]: h, [GET_URL]: () => "drop" });
+    await applyOne(api); await expectRefused(api);
   });
 });
-
 describe("undoCoachAction", () => {
-  it("undoes on the server with no local token (a second device), then syncs", async () => {
-    const api = server({
-      "GET /api/coach/undo": () => [200, { next: null, undos: [view()] }],
-      [UNDO]: () => [200, { undo: view({ undoneAt: "now" }), performed: "server" }],
-    });
-    const outcome = await undoCoachAction("act-1", null, { fetchImpl: api.fetchImpl });
-    expect(mocks.undo).not.toHaveBeenCalled();
-    expect(api.routesOf()).toEqual(["GET /api/coach/undo?actionId=act-1", UNDO]);
+  it("prefers server (with or without token), flushes outbox, syncs, and reports already=true on races", async () => {
+    const api = getOnly({}, { [UNDO]: () => undoDone() });
+    expect(await undoAct(api, null)).toBeUndefined();
+    expect(api.routesOf()).toEqual([`${GET_URL}?actionId=act-1`, UNDO]);
     await vi.waitFor(() => expect(mocks.syncOnce).toHaveBeenCalledTimes(1));
-    // This tap just did it, fresh (t23 #8): no "already" flag.
-    expect(outcome).toBeUndefined();
+    fresh(); await undoAct(api);
+    expect(mocks.flushOutboxNow).toHaveBeenCalledTimes(1); expect(mocks.undo).not.toHaveBeenCalled();
+    for (const srv of [getOnly({ undoneAt: "x" }),
+      getOnly({}, { [UNDO]: () => [409, { error: "undo_already_undone", message: "Already." }] })]) {
+      fresh(); expect(await undoAct(srv)).toEqual({ already: true }); expect(mocks.undo).not.toHaveBeenCalled();
+    }
   });
-
-  it("prefers the server record over the local token, flushing queued writes first", async () => {
-    const api = server({
-      "GET /api/coach/undo": () => [200, { next: null, undos: [view()] }],
-      [UNDO]: () => [200, { undo: view({ undoneAt: "now" }), performed: "server" }],
-    });
-    await undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
-    expect(mocks.flushOutboxNow).toHaveBeenCalledTimes(1);
-    expect(mocks.undo).not.toHaveBeenCalled();
-  });
-
-  it("treats a record already undone elsewhere as done and refreshes the projection", async () => {
-    const api = server({ "GET /api/coach/undo": () => [200, { next: null, undos: [view({ undoneAt: "x" })] }] });
-    const outcome = await undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
-    expect(mocks.undo).not.toHaveBeenCalled();
-    await vi.waitFor(() => expect(mocks.syncOnce).toHaveBeenCalledTimes(1));
-    // Found undone before this tap tried anything (t23 #8): "already", not freshly undone now.
-    expect(outcome).toEqual({ already: true });
-  });
-
-  it("a second tap that loses the race to the server's own answer reports already undone (t23 #8)", async () => {
-    const api = server({
-      "GET /api/coach/undo": () => [200, { next: null, undos: [view()] }],
-      [UNDO]: () => [409, { error: "undo_already_undone", message: "This was already undone." }],
-    });
-    const outcome = await undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
-    expect(mocks.undo).not.toHaveBeenCalled();
-    expect(outcome).toEqual({ already: true });
-  });
-
-  it("not synced: the token undoes, and the record is marked undone before the Undo settles", async () => {
-    const api = server({
-      "GET /api/coach/undo": () => [200, { next: null, undos: [view({ kind: "skip_slot" })] }],
-      [UNDO]: () => [409, { error: "undo_not_synced", message: "not yet" }],
-      "POST /api/coach/undo": () => [200, { undo: view({ undoneAt: "now" }) }],
-    });
-    await undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
-    expect(mocks.undo).toHaveBeenCalledWith(token, FOR_ACCOUNT);
+  it.each<[string, Record<string, unknown>, Handler | null]>([
+    ["not synced non-water", { kind: "skip_slot" }, () => [409, { error: "undo_not_synced", message: "not yet" }]],
+    ["phone-only non-water", { kind: "skip_slot", serverUndoable: false }, null],
+  ])("undoes %s locally and marks server before settling", async (_l, over, uh) => {
+    const api = getOnly(over, { [POST_URL]: () => okUndo({ undoneAt: "now" }), ...(uh ? { [UNDO]: uh } : {}) });
+    await undoAct(api); expect(mocks.undo).toHaveBeenCalledWith(token, FOR_ACCOUNT);
     expect(api.calls.at(-1)).toMatchObject({ url: "/api/coach/undo",
       body: { actionId: "act-1", kind: "log_water", token, undone: true } });
   });
-
-  it("undoes a phone-only kind locally and marks the server record", async () => {
-    const api = server({
-      "GET /api/coach/undo": () => [200, { next: null, undos: [view({ kind: "skip_slot", serverUndoable: false })] }],
-      "POST /api/coach/undo": () => [200, { undo: view({ undoneAt: "now" }) }],
-    });
-    await undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
-    expect(mocks.undo).toHaveBeenCalledWith(token, FOR_ACCOUNT);
-    expect(api.calls.at(-1)?.body).toMatchObject({ undone: true });
+  it.each<[number, string, string, string]>([
+    [409, "undo_conflict", "Water has changed since, so Undo left it alone.", "Water has changed since"],
+    [409, "undo_not_synced", "Water has not reached the server yet.", "not reached the server"],
+    [409, "undo_receipt_mismatch", "server wording", "That no longer matches what the coach changed"],
+    [409, "undo_receipt_record", "server wording", "This was recorded by the server. Undo it from the list."],
+    [422, "undo_receipt_inconsistent", "server wording", "This change can only be undone on the phone that made it."],
+    [422, "undo_source_mismatch", "server wording", "This change can only be undone on the phone that made it."],
+  ])("surfaces %i %s with expected wording and skips local undo", async (status, error, serverMsg, shown) => {
+    await expectRefused(getOnly({}, { [UNDO]: () => [status, { error, message: serverMsg }] }), shown);
   });
-
-  it("surfaces a server conflict and never runs the local undo over the later change", async () => {
-    const api = server({
-      "GET /api/coach/undo": () => [200, { next: null, undos: [view()] }],
-      [UNDO]: () => [409, { error: "undo_conflict", message: "Water has changed since, so Undo left it alone." }],
-    });
-    await expect(undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl }))
-      .rejects.toThrow("Water has changed since");
-    expect(mocks.undo).not.toHaveBeenCalled();
+  it.each<[string, Record<string, Handler>, boolean, boolean]>([
+    ["stored record, unreadable server", { [POST_URL]: () => okUndo(), [GET_URL]: () => "drop" }, true, false],
+    ["stored record, missing from server", { [POST_URL]: () => okUndo(), [GET_URL]: () => listRes([]) }, true, false],
+    ["never stored, unreadable server", { [GET_URL]: () => "drop", [POST_URL]: () => "drop" }, false, true],
+    ["no server record", { [GET_URL]: () => listRes([]), [POST_URL]: () => [404, { error: "unknown_action" }] }, false, true],
+  ])("handles %s safely", async (_l, routes, storeFirst, local) => {
+    const api = server(routes);
+    if (storeFirst) { await applyOne(api); await waitStored(); resetApplyState(); }
+    if (local) { await undoAct(api); expect(mocks.undo).toHaveBeenCalledWith(token, FOR_ACCOUNT); }
+    else await expectRefused(api);
   });
-
-  it.each([
-    ["undo_receipt_mismatch", 409, "That no longer matches what the coach changed, so Undo left it alone."],
-    ["undo_receipt_record", 409, "This was recorded by the server. Undo it from the list."],
-    ["undo_receipt_inconsistent", 422, "This change can only be undone on the phone that made it."],
-    ["undo_source_mismatch", 422, "This change can only be undone on the phone that made it."],
-  ])("shows the receipt refusal %s in its own words, whatever the server's message says", async (code, status, copy) => {
-    const api = server({
-      "GET /api/coach/undo": () => [200, { next: null, undos: [view()] }],
-      [UNDO]: () => [status, { error: code, message: "server wording" }],
-    });
-    await expect(undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl })).rejects.toThrow(copy);
-    expect(mocks.undo).not.toHaveBeenCalled();
-  });
-
-  it("a 5xx whose write committed: the re-read shows it undone, and the token is not used", async () => {
+  it("handles phone-only water, missing record/token, 5xx/dropped retries, repeat taps, expiry, and tombstones", async () => {
+    await expectRefused(getOnly({ serverUndoable: false }), "Edit the count on Today");
+    await expectRefused(getOnly(), "only be undone on the phone", null);
     let reads = 0;
-    const api = server({
-      "GET /api/coach/undo": () => [200, { next: null, undos: [view(reads++ ? { undoneAt: "now" } : {})] }],
-      [UNDO]: () => [502, { error: "undo_failed", message: "lost" }],
-    });
-    await undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
+    await undoAct(server({ [GET_URL]: () => listRes([view(reads++ ? { undoneAt: "now" } : {})]),
+      [UNDO]: () => [502, { error: "undo_failed", message: "lost" }] }));
     expect(mocks.undo).not.toHaveBeenCalled();
-  });
-
-  it("a dropped answer with the record still open: fails, keeps the token, and the retry asks the server", async () => {
-    let attempt = 0;
-    const api = server({
-      "GET /api/coach/undo": () => [200, { next: null, undos: [view()] }],
-      [UNDO]: () => (attempt++ === 0 ? "drop"
-        : [409, { error: "undo_already_undone", message: "This was already undone." }]),
+    fresh(); let attempt = 0;
+    const dropped = getOnly({}, { [UNDO]: () => (attempt++ === 0 ? "drop" : [409, { error: "undo_already_undone", message: "done" }]) });
+    await expectRefused(dropped); await undoAct(dropped); expect(mocks.undo).not.toHaveBeenCalled();
+    for (const api of [getOnly({ kind: "skip_slot", serverUndoable: false }, { [POST_URL]: () => "drop" }),
+      getOnly(undefined, { [POST_URL]: () => [404, { error: "unknown_action" }] })]) {
+      fresh(); await undoAct(api); resetApplyState(); await undoAct(api); expect(mocks.undo).toHaveBeenCalledTimes(1);
+    }
+    fresh(); let marked = false;
+    const exp = server({
+      [GET_URL]: () => listRes([view({ kind: "skip_slot", expired: true, serverUndoable: false, undoneAt: marked ? "now" : null })]),
+      [POST_URL]: (b) => { marked = b?.undone === true; return okUndo({ expired: true, undoneAt: "now" }); },
     });
-    await expect(undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl }))
-      .rejects.toThrow(UNDO_UNCONFIRMED_REASON);
-    expect(mocks.undo).not.toHaveBeenCalled();
-    // The dropped request had committed: the retry learns so and never subtracts again.
-    await undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
-    expect(mocks.undo).not.toHaveBeenCalled();
+    await undoAct(exp); expect(marked).toBe(true); await undoAct(exp); expect(mocks.undo).toHaveBeenCalledTimes(1);
+    fresh();
+    const tomb = getOnly({ undoneAt: "elsewhere", expired: true, serverUndoable: false }, { [POST_URL]: () => okUndo() });
+    await applyOne(tomb); await waitStored(); resetApplyState();
+    await undoAct(tomb); expect(mocks.undo).not.toHaveBeenCalled();
+    fresh(); let closed = false;
+    const tabs = server({ [GET_URL]: () => listRes([view({ serverUndoable: false, undoneAt: closed ? "other tab" : null })]) });
+    await listCoachUndos(accountHandle(), { actionId: "act-1" }, { fetchImpl: tabs.fetchImpl });
+    closed = true; await undoAct(tabs); expect(mocks.undo).not.toHaveBeenCalled();
   });
-
-  it("an unreadable server, for a record this phone stored, fails with the token kept", async () => {
-    const api = server({ "POST /api/coach/undo": () => [200, { undo: view() }], "GET /api/coach/undo": () => "drop" });
-    await applyCoachAction(action, { owner: USER, rules: STAMP, tz: "UTC", fetchImpl: api.fetchImpl });
-    await vi.waitFor(() => expect(Object.keys(localStorage).some((k) => k.endsWith("coach-undo:stored")))
-      .toBe(true));
-    resetApplyState(); // a reload: the in-memory record is gone, the stored mark is not
-    await expect(undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl }))
-      .rejects.toThrow(UNDO_UNCONFIRMED_REASON);
-    expect(mocks.undo).not.toHaveBeenCalled();
-  });
-
-  it("an unreadable server, for an action this phone never stored, undoes with the token", async () => {
-    const api = server({ "GET /api/coach/undo": () => "drop", "POST /api/coach/undo": () => "drop" });
-    await undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
-    expect(mocks.undo).toHaveBeenCalledWith(token, FOR_ACCOUNT);
-  });
-
-  it("uses the token when the server has no record of the action", async () => {
-    const api = server({
-      "GET /api/coach/undo": () => [200, { next: null, undos: [] }],
-      "POST /api/coach/undo": () => [404, { error: "unknown_action", message: "none" }],
-    });
-    await undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
-    expect(mocks.undo).toHaveBeenCalledWith(token, FOR_ACCOUNT);
-  });
-
-  it("never applies the token twice on one phone, even when the mark could not be sent", async () => {
-    const api = server({
-      "GET /api/coach/undo": () => [200, { next: null, undos: [view({ kind: "skip_slot", serverUndoable: false })] }],
-      "POST /api/coach/undo": () => "drop",
-    });
-    await undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
-    expect(mocks.undo).toHaveBeenCalledTimes(1);
-    // A second tap (a stale card, a retry, a reload with the token still cached).
-    resetApplyState();
-    await undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
-    expect(mocks.undo).toHaveBeenCalledTimes(1);
-  });
-
-  it("never applies the token twice when the server refused the mark (4xx)", async () => {
-    const api = server({
-      "GET /api/coach/undo": () => [200, { next: null, undos: [] }],
-      "POST /api/coach/undo": () => [404, { error: "unknown_action", message: "none" }],
-    });
-    await undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
-    await undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
-    expect(mocks.undo).toHaveBeenCalledTimes(1);
-  });
-
-  it("an expired record: the token undoes once, the record is marked, and a second tap does nothing", async () => {
-    let marked = false;
-    const api = server({
-      "GET /api/coach/undo": () => [200, { next: null, undos: [view({ kind: "skip_slot", expired: true, serverUndoable: false,
-        undoneAt: marked ? "now" : null })] }],
-      "POST /api/coach/undo": (body) => { marked = body?.undone === true;
-        return [200, { undo: view({ expired: true, undoneAt: "now" }) }]; },
-    });
-    await undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
-    expect(marked).toBe(true);
-    await undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
-    expect(mocks.undo).toHaveBeenCalledTimes(1);
-  });
-
-  it("two Undos flushing the queue at once send each queued mark once and lose none", async () => {
-    const offline = server({ "GET /api/coach/undo": () => [200, { next: null, undos: [] }], "POST /api/coach/undo": () => "drop" });
-    await undoCoachAction("act-1", token, { fetchImpl: offline.fetchImpl });
-    await undoCoachAction("act-2", { ...token } as UndoToken, { fetchImpl: offline.fetchImpl });
-    const posted: string[] = [];
-    const online = server({
-      "GET /api/coach/undo": () => [200, { next: null, undos: [] }],
-      "POST /api/coach/undo": (body) => { posted.push(String(body?.actionId)); return [200, { undo: view() }]; },
-    });
-    const { flushPendingUndos } = await import("@/lib/coach/undo-client");
-    const { accountHandle } = await import("@/lib/device/account");
-    await Promise.all([flushPendingUndos(accountHandle(), { fetchImpl: online.fetchImpl }),
-      flushPendingUndos(accountHandle(), { fetchImpl: online.fetchImpl })]);
-    expect(posted.sort()).toEqual(["act-1", "act-2"]);
-  });
-
-  it("remembers an undone action by age, not by count: 600 later Undos do not forget the first", async () => {
-    const { isUndoneHere, noteUndoneHere } = await import("@/lib/coach/undo-client");
-    const { accountHandle } = await import("@/lib/device/account");
+  it("dedupes flushes, keeps marks permanently, removes local meals, preserves source, and enforces deadlines", async () => {
     const h = accountHandle();
+    const off = getOnly(undefined, { [POST_URL]: () => "drop" });
+    await undoAct(off); await undoAct(off, { ...token } as UndoToken, "act-2");
+    const posted: string[] = [];
+    const on = getOnly(undefined, { [POST_URL]: (b) => { posted.push(String(b?.actionId)); return okUndo(); } });
+    await Promise.all([flushPendingUndos(h, { fetchImpl: on.fetchImpl }), flushPendingUndos(h, { fetchImpl: on.fetchImpl })]);
+    expect(posted.sort()).toEqual(["act-1", "act-2"]);
     noteUndoneHere(h, "first");
     for (let i = 0; i < 600; i += 1) noteUndoneHere(h, `later-${i}`);
-    expect(isUndoneHere(h, "first")).toBe(true);
-    // Never pruned: years later the mark still stops a retained token.
     const later = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3 * 365 * 86_400_000);
-    noteUndoneHere(h, "much-later");
-    expect(isUndoneHere(h, "first")).toBe(true);
-    later.mockRestore();
-  });
-
-  it("a server Undo of a logged meal removes it from this phone's day, without a token too", async () => {
-    const { addExtra, getDay } = await import("@/lib/store");
+    noteUndoneHere(h, "much-later"); expect(isUndoneHere(h, "first")).toBe(true); later.mockRestore();
     addExtra("2026-10-05", { id: "entry-1", foodId: "meal", name: "Eggs", slot: "meal-1", qty: 1,
       grams: 100, macros: { kcal: 150, protein: 12, carbs: 1, fat: 10 } } as never);
-    expect(getDay("2026-10-05")?.extras).toHaveLength(1);
-    const meal = view({ kind: "log_meal", target: { date: "2026-10-05", entryId: "entry-1" } });
-    const api = server({
-      "GET /api/coach/undo": () => [200, { next: null, undos: [meal] }],
-      [UNDO]: () => [200, { undo: { ...meal, undoneAt: "now" }, performed: "server" }],
-    });
-    await undoCoachAction("act-1", null, { fetchImpl: api.fetchImpl });
+    const meal = view({ actionId: "act-meal", kind: "log_meal", target: { date: "2026-10-05", entryId: "entry-1" } });
+    const mealApi = server({ [GET_URL]: () => listRes([meal]),
+      [UNDO]: () => [200, { undo: { ...meal, undoneAt: "now" }, performed: "server" }] });
+    await undoAct(mealApi, null, "act-meal");
     expect(getDay("2026-10-05")?.extras ?? []).toHaveLength(0);
-  });
-
-  it("after another device undid it and the record was scrubbed, the tombstone still stops the token", async () => {
-    const api = server({
-      "POST /api/coach/undo": () => [200, { undo: view() }],
-      "GET /api/coach/undo": () => [200, { next: null, undos: [view({ undoneAt: "elsewhere", expired: true,
-        serverUndoable: false })] }],
-    });
-    await applyCoachAction(action, { owner: USER, rules: STAMP, tz: "UTC", fetchImpl: api.fetchImpl });
-    await vi.waitFor(() => expect(Object.keys(localStorage).some((k) => k.endsWith("coach-undo:stored")))
-      .toBe(true));
-    resetApplyState(); // days later, a reload
-    await undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
-    expect(mocks.undo).not.toHaveBeenCalled();
-  });
-
-  it("a record this phone saw stored that the server no longer lists keeps the token", async () => {
-    const api = server({
-      "POST /api/coach/undo": () => [200, { undo: view() }],
-      "GET /api/coach/undo": () => [200, { next: null, undos: [] }],
-    });
-    await applyCoachAction(action, { owner: USER, rules: STAMP, tz: "UTC", fetchImpl: api.fetchImpl });
-    await vi.waitFor(() => expect(Object.keys(localStorage).some((k) => k.endsWith("coach-undo:stored")))
-      .toBe(true));
-    resetApplyState();
-    await expect(undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl }))
+    fresh(); const source = { messageId: "3f1b1a2c-0000-4000-8000-000000000011", cardIndex: 0 };
+    const flaky = getOnly(undefined, { [POST_URL]: () => [503, { error: "x", message: "x" }] });
+    await applyOne(flaky, { source }); await vi.waitFor(() => expect(flaky.calls).toHaveLength(1));
+    expect(flaky.calls[0].body).toMatchObject({ source }); await undoAct(flaky);
+    const sent = server({ [POST_URL]: () => okUndo({ undoneAt: "now" }) });
+    await flushPendingUndos(accountHandle(), { fetchImpl: sent.fetchImpl });
+    expect(sent.calls[0].body).toMatchObject({ source, undone: true });
+    const saved = DEADLINES.undo; DEADLINES.undo = 30;
+    try {
+      fresh(); const hang = server({ [POST_URL]: never, [GET_URL]: never });
+      await applyOne(hang); await expectRefused(hang);
+      const back = getOnly({}, { [POST_URL]: () => okUndo(), [UNDO]: () => undoDone() });
+      await undoAct(back); expect(back.routesOf()).toContain(UNDO);
+      fresh();
+      const stalled = vi.fn(async () => new Response(new ReadableStream({ start() {} }),
+        { status: 200, headers: { "content-type": "application/json" } })) as unknown as typeof fetch;
+      await expect(undoCoachAction("act-1", null, { fetchImpl: stalled })).rejects.toThrow();
+      expect(mocks.undo).not.toHaveBeenCalled();
+    } finally { DEADLINES.undo = saved; }
+    fresh(); const cur = accountHandle();
+    localStorage.setItem(accountKey(cur, "coach-undo:pending"), JSON.stringify(
+      ["x", "y", "z"].map((id) => ({ actionId: `act-${id}`, kind: "log_water", token: { kind: "log_water" }, undone: false }))));
+    const fast = getOnly({}, { [POST_URL]: never, [UNDO]: () => undoDone() });
+    const t0 = Date.now(); await undoAct(fast);
+    expect(Date.now() - t0).toBeLessThan(2_000); expect(fast.routesOf()).not.toContain(POST_URL);
+    fresh();
+    await expect(undoViaServer(accountHandle(), "act-1", true, { fetchImpl: server({ [GET_URL]: never }).fetchImpl, totalMs: 40 }))
       .rejects.toThrow(UNDO_UNCONFIRMED_REASON);
     expect(mocks.undo).not.toHaveBeenCalled();
-  });
-
-  it("reads the record fresh before using the token: another tab closed it since the last read", async () => {
-    let closed = false;
-    const api = server({
-      "GET /api/coach/undo": () => [200, { next: null, undos: [view({ serverUndoable: false,
-        undoneAt: closed ? "other tab" : null })] }],
-    });
-    const { listCoachUndos } = await import("@/lib/coach/undo-client");
-    const { accountHandle } = await import("@/lib/device/account");
-    await listCoachUndos(accountHandle(), { actionId: "act-1" }, { fetchImpl: api.fetchImpl });
-    closed = true; // another tab undid it locally and marked the record
-    await undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
-    expect(mocks.undo).not.toHaveBeenCalled();
-  });
-
-  it("sends a composed card's source with its record, and keeps it on a queued undone mark", async () => {
-    const source = { messageId: "3f1b1a2c-0000-4000-8000-000000000011", cardIndex: 0 };
-    const flaky = server({ "POST /api/coach/undo": () => [503, { error: "x", message: "x" }],
-      "GET /api/coach/undo": () => [200, { next: null, undos: [] }] });
-    await applyCoachAction(action, { owner: USER, rules: STAMP, tz: "UTC", fetchImpl: flaky.fetchImpl, source });
-    await vi.waitFor(() => expect(flaky.calls).toHaveLength(1));
-    expect(flaky.calls[0].body).toMatchObject({ source });
-    await undoCoachAction("act-1", token, { fetchImpl: flaky.fetchImpl });
-    expect(mocks.undo).toHaveBeenCalledWith(token, FOR_ACCOUNT);
-    const online = server({ "POST /api/coach/undo": () => [200, { undo: view({ undoneAt: "now" }) }] });
-    const { flushPendingUndos } = await import("@/lib/coach/undo-client");
-    const { accountHandle } = await import("@/lib/device/account");
-    await flushPendingUndos(accountHandle(), { fetchImpl: online.fetchImpl });
-    expect(online.calls[0].body).toMatchObject({ source, undone: true });
-  });
-
-  it("a record post that never answers releases the Undo at the deadline, as an unknown outcome", async () => {
-    const { DEADLINES } = await import("@/lib/fetch-with-deadline");
-    const saved = DEADLINES.undo;
-    DEADLINES.undo = 30;
-    try {
-      const hang = server({ "POST /api/coach/undo": () => new Promise<never>(() => {}),
-        "GET /api/coach/undo": () => new Promise<never>(() => {}) });
-      await applyCoachAction(action, { owner: USER, rules: STAMP, tz: "UTC", fetchImpl: hang.fetchImpl });
-      await expect(undoCoachAction("act-1", token, { fetchImpl: hang.fetchImpl }))
-        .rejects.toThrow(UNDO_UNCONFIRMED_REASON);
-      expect(mocks.undo).not.toHaveBeenCalled();
-      // The lock was released: a later tap, with the server back, goes through.
-      const back = server({
-        "POST /api/coach/undo": () => [200, { undo: view() }],
-        "GET /api/coach/undo": () => [200, { next: null, undos: [view()] }],
-        [UNDO]: () => [200, { undo: view({ undoneAt: "now" }), performed: "server" }],
-      });
-      await undoCoachAction("act-1", token, { fetchImpl: back.fetchImpl });
-      expect(back.routesOf()).toContain(UNDO);
-    } finally { DEADLINES.undo = saved; }
-  });
-
-  it("water: a server 'not synced' never lets the token subtract again", async () => {
-    const api = server({
-      "GET /api/coach/undo": () => [200, { next: null, undos: [view()] }],
-      [UNDO]: () => [409, { error: "undo_not_synced", message: "Water has not reached the server yet." }],
-    });
-    await expect(undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl }))
-      .rejects.toThrow("not reached the server");
-    expect(mocks.undo).not.toHaveBeenCalled();
-  });
-
-  it("water: a recorded but phone-only water action never uses the token", async () => {
-    const api = server({ "GET /api/coach/undo": () => [200, { next: null, undos: [view({ serverUndoable: false })] }] });
-    await expect(undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl }))
-      .rejects.toThrow("Edit the count on Today");
-    expect(mocks.undo).not.toHaveBeenCalled();
-  });
-
-  it("a stalled response body counts as no answer within the deadline", async () => {
-    const { DEADLINES } = await import("@/lib/fetch-with-deadline");
-    const saved = DEADLINES.undo;
-    DEADLINES.undo = 30;
-    try {
-      const stalledBody = () => new Response(new ReadableStream({ start() {} }),
-        { status: 200, headers: { "content-type": "application/json" } });
-      const fetchImpl = vi.fn(async () => stalledBody()) as unknown as typeof fetch;
-      await expect(undoCoachAction("act-1", null, { fetchImpl })).rejects.toThrow();
-      expect(mocks.undo).not.toHaveBeenCalled();
-    } finally { DEADLINES.undo = saved; }
   }, 5_000);
-
-  it("waits only for its own queued record, never behind unrelated stalled posts", async () => {
-    const { accountHandle, accountKey } = await import("@/lib/device/account");
-    const h = accountHandle();
-    const others = ["x", "y", "z"].map((id) => ({ actionId: `act-${id}`, kind: "log_water",
-      token: { kind: "log_water" }, undone: false }));
-    localStorage.setItem(accountKey(h, "coach-undo:pending"), JSON.stringify(others));
-    const api = server({
-      "POST /api/coach/undo": () => new Promise<never>(() => {}), // every queued post stalls
-      "GET /api/coach/undo": () => [200, { next: null, undos: [view()] }],
-      [UNDO]: () => [200, { undo: view({ undoneAt: "now" }), performed: "server" }],
-    });
-    const started = Date.now();
-    await undoCoachAction("act-1", token, { fetchImpl: api.fetchImpl });
-    expect(Date.now() - started).toBeLessThan(2_000);
-    expect(api.routesOf()).not.toContain("POST /api/coach/undo");
-  });
-
-  it("the whole server decision has one budget: past it the token is kept and nothing runs", async () => {
-    const { undoViaServer } = await import("@/lib/coach/undo-client");
-    const { accountHandle } = await import("@/lib/device/account");
-    const hang = server({ "GET /api/coach/undo": () => new Promise<never>(() => {}) });
-    await expect(undoViaServer(accountHandle(), "act-1", true, { fetchImpl: hang.fetchImpl, totalMs: 40 }))
-      .rejects.toThrow(UNDO_UNCONFIRMED_REASON);
-    expect(mocks.undo).not.toHaveBeenCalled();
-  });
-
-  it("fails honestly with neither a server record nor a local token", async () => {
-    const api = server({ "GET /api/coach/undo": () => [200, { next: null, undos: [] }] });
-    await expect(undoCoachAction("act-1", null, { fetchImpl: api.fetchImpl }))
-      .rejects.toThrow("only be undone on the phone");
-  });
 });
-
-describe("paging (review t25 round 2 finding)", () => {
-  it("reads one page and carries the server's `before` cursor as `next`", async () => {
-    const { listCoachUndosPage } = await import("@/lib/coach/undo-client");
-    const { accountHandle } = await import("@/lib/device/account");
-    const api = server({ "GET /api/coach/undo": () => [200, { undos: [view()],
-      next: "2026-10-05T12:00:00.000Z,3f1b1a2c-0000-4000-8000-0000000000d1" }] });
-    const page = await listCoachUndosPage(accountHandle(),
-      { threadId: "t", before: "2026-10-06T00:00:00.000Z,3f1b1a2c-0000-4000-8000-0000000000d9" },
-      { fetchImpl: api.fetchImpl });
-    expect(page.undos).toHaveLength(1);
-    expect(page.next).toBe("2026-10-05T12:00:00.000Z,3f1b1a2c-0000-4000-8000-0000000000d1");
-    const url = new URL(api.calls[0].url, "http://x");
-    expect(url.searchParams.get("before")).toBe("2026-10-06T00:00:00.000Z,3f1b1a2c-0000-4000-8000-0000000000d9");
-  });
-
-  it("the plain list follows every page to the end (review t25r1 #4)", async () => {
-    const { listCoachUndos } = await import("@/lib/coach/undo-client");
-    const { accountHandle } = await import("@/lib/device/account");
-    let page = 0;
-    const api = server({ "GET /api/coach/undo": () => {
-      page += 1;
-      return [200, page === 1
-        ? { undos: [view({ actionId: "a1" })], next: "2026-10-05T12:00:00.000Z,3f1b1a2c-0000-4000-8000-0000000000d1" }
-        : { undos: [view({ actionId: "a2" })], next: null }];
-    } });
-    const all = await listCoachUndos(accountHandle(), { threadId: "t" }, { fetchImpl: api.fetchImpl });
-    expect(all.map((u) => u.actionId)).toEqual(["a1", "a2"]);
-    expect(new URL(api.calls[1].url, "http://x").searchParams.get("before"))
-      .toBe("2026-10-05T12:00:00.000Z,3f1b1a2c-0000-4000-8000-0000000000d1");
-  });
-
-  it("the reviewer's finding: 51 pages of 100 records each are all returned, none dropped", async () => {
-    const { listCoachUndos } = await import("@/lib/coach/undo-client");
-    const { accountHandle } = await import("@/lib/device/account");
-    const TOTAL_PAGES = 51;
-    const PAGE_SIZE = 100;
-    // Reads the `before` cursor from the request URL to hand back the matching page — a plain
-    // fetch stand-in (not the `server()` helper above, which only dispatches by method+path).
-    const fetchImpl = vi.fn(async (input: string) => {
-      const url = new URL(input, "http://x");
-      const before = url.searchParams.get("before");
-      const pageIndex = before === null ? 0 : Number(before.split(":")[1]);
-      const undos = Array.from({ length: PAGE_SIZE }, (_, i) =>
-        view({ actionId: `bulk-${pageIndex}-${i}` }));
-      const next = pageIndex + 1 < TOTAL_PAGES ? `cursor:${pageIndex + 1}` : null;
-      return new Response(JSON.stringify({ undos, next }),
-        { status: 200, headers: { "content-type": "application/json" } });
+describe("paging", () => {
+  it("carries cursor, follows pages, handles 51x100 records, and rejects missing next or runaway pages", async () => {
+    const h = accountHandle(); const one = server({ [GET_URL]: () => listRes([view()], CURSOR) });
+    expect(await listCoachUndosPage(h, { threadId: "t", before: "b0" }, { fetchImpl: one.fetchImpl }))
+      .toMatchObject({ next: CURSOR, undos: [expect.any(Object)] });
+    expect(new URL(one.calls[0].url, "http://x").searchParams.get("before")).toBe("b0");
+    let n = 0;
+    const two = server({ [GET_URL]: () => ++n === 1 ? listRes([view({ actionId: "a1" })], CURSOR) : listRes([view({ actionId: "a2" })]) });
+    expect((await listCoachUndos(h, { threadId: "t" }, { fetchImpl: two.fetchImpl })).map((u) => u.actionId)).toEqual(["a1", "a2"]);
+    expect(new URL(two.calls[1].url, "http://x").searchParams.get("before")).toBe(CURSOR);
+    const bulk = vi.fn(async (input: string) => {
+      const b = new URL(input, "http://x").searchParams.get("before");
+      const idx = b === null ? 0 : Number(b.split(":")[1]);
+      return new Response(JSON.stringify({
+        undos: Array.from({ length: 100 }, (_, i) => view({ actionId: `bulk-${idx}-${i}` })),
+        next: idx + 1 < 51 ? `cursor:${idx + 1}` : null,
+      }), { status: 200, headers: { "content-type": "application/json" } });
     });
-    const all = await listCoachUndos(accountHandle(), { threadId: "t" },
-      { fetchImpl: fetchImpl as unknown as typeof fetch });
-    expect(all).toHaveLength(TOTAL_PAGES * PAGE_SIZE);
-    expect(new Set(all.map((u) => u.actionId)).size).toBe(TOTAL_PAGES * PAGE_SIZE);
-    expect(fetchImpl).toHaveBeenCalledTimes(TOTAL_PAGES);
-  });
-
-  it("a page without `next` fails rather than being read as the end of the list", async () => {
-    const { listCoachUndos } = await import("@/lib/coach/undo-client");
-    const { accountHandle } = await import("@/lib/device/account");
-    const api = server({ "GET /api/coach/undo": () => [200, { undos: [view()] }] });
-    await expect(listCoachUndos(accountHandle(), { threadId: "t" }, { fetchImpl: api.fetchImpl }))
+    const all = await listCoachUndos(h, { threadId: "t" }, { fetchImpl: bulk as unknown as typeof fetch });
+    expect([all.length, new Set(all.map((u) => u.actionId)).size, bulk.mock.calls.length]).toEqual([5100, 5100, 51]);
+    await expect(listCoachUndos(h, { threadId: "t" }, { fetchImpl: server({ [GET_URL]: () => [200, { undos: [view()] }] }).fetchImpl }))
       .rejects.toThrow("Could not read the undo records.");
-  });
-
-  it("an absurd number of pages fails explicitly rather than silently returning a partial list", async () => {
-    const { listCoachUndos } = await import("@/lib/coach/undo-client");
-    const { accountHandle } = await import("@/lib/device/account");
-    const api = server({ "GET /api/coach/undo": () =>
-      [200, { undos: [view()], next: "2026-10-05T12:00:00.000Z,3f1b1a2c-0000-4000-8000-0000000000d1" }] });
-    await expect(listCoachUndos(accountHandle(), { threadId: "t" }, { fetchImpl: api.fetchImpl }))
+    await expect(listCoachUndos(h, { threadId: "t" }, { fetchImpl: server({ [GET_URL]: () => listRes([view()], CURSOR) }).fetchImpl }))
       .rejects.toThrow("Too many undo records");
   });
 });

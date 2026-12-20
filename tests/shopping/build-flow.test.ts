@@ -1,296 +1,182 @@
+// Consolidated build-flow reducer, save runner, AI rank order, and build-candidates deck tests.
 import { describe, expect, it, vi } from "vitest";
-import { buildCandidates } from "@/lib/shopping/build-candidates";
-import { buildReducer, canSwapMeals, initialBuildState, MAX_MEAL_ROUNDS, newSaveProgress, previewInput,
-  planDraftProblem, runSave, SAVE_TARGET_CHANGED, savePlan, saveSummary, saveTarget, swappableRecipeIds, type BuildAction, type BuildState, type MealCard,
-  type SaveDeps } from "@/lib/shopping/build-flow";
+import { buildCandidates, sourceLabel, type CandidateInput } from "@/lib/shopping/build-candidates";
+import { applyRankOrder } from "@/lib/shopping/build-rank-client";
+import {
+  buildReducer, canSwapMeals, initialBuildState, MAX_MEAL_ROUNDS, newSaveProgress, previewInput,
+  planDraftProblem, runSave, SAVE_TARGET_CHANGED, savePlan, saveSummary, saveTarget, swappableRecipeIds,
+  type BuildAction, type BuildState, type MealCard, type SaveDeps,
+} from "@/lib/shopping/build-flow";
 import { defaultShoppingDraft, type ShoppingDraft } from "@/lib/shopping/contracts";
 
 const draft = { ...defaultShoppingDraft("2026-10-20", "UTC"), mealCoverage: ["meal-1", "meal-3"] };
 const run = (state: BuildState, ...actions: BuildAction[]) => actions.reduce(buildReducer, state);
-const meal = (date: string, slotId: string, recipeId: string): MealCard =>
+const meal = (recipeId: string, slotId = "meal-1", date = "d"): MealCard =>
   ({ key: `${date}|${slotId}|${recipeId}`, recipeId, name: `Recipe ${recipeId}`, date, slotId, kcal: 500, proteinG: 30 });
-
-function withDeck(names: string[], extra: Parameters<typeof buildCandidates>[0] = { sources: [], avoid: [], pantry: [], listed: [] }) {
-  const built = buildCandidates({ ...extra, sources: [...extra.sources, ...names.map((name) => ({ name, source: "favored" as const }))] });
-  return run(initialBuildState(draft), { type: "next" },
-    { type: "deck-loaded", cards: built.candidates, leftOutByRules: built.leftOutByRules, total: built.total,
-      provenance: { ai: false, source: "app" } });
-}
-function atMeals(state: BuildState, cards: MealCard[]) {
+const row = (name: string, source: CandidateInput["source"], ruleMark: CandidateInput["ruleMark"] = null) =>
+  ({ name, source, ruleMark });
+const withDeck = (names: string[], extra: Parameters<typeof buildCandidates>[0] = { sources: [], avoid: [], pantry: [], listed: [] }) => {
+  const built = buildCandidates({ ...extra, sources: [...extra.sources, ...names.map((n) => row(n, "favored"))] });
+  return run(initialBuildState(draft), { type: "next" }, { type: "deck-loaded", cards: built.candidates,
+    leftOutByRules: built.leftOutByRules, total: built.total, provenance: { ai: false, source: "app" } });
+};
+const atMeals = (state: BuildState, cards: MealCard[]) => {
   const moved = run(state, { type: "yes-to-rest" }, { type: "next" });
   return run(moved, { type: "preview-loaded", request: moved.meals.request, previewId: "p1", cards });
-}
+};
 
-describe("the build flow reducer", () => {
-  it("never offers an Avoid food and leaves blocked foods out with a count", () => {
-    const state = withDeck([], { sources: [
-      { name: "Peanuts", source: "favored" }, { name: "Eggs", source: "favored" },
-      { name: "Shrimp", source: "eaten", ruleMark: { verdict: "blocked", reason: "Shellfish." } }],
-    avoid: ["Peanuts"], pantry: [], listed: [] });
-    expect(state.ingredients.cards.map((card) => card.name)).toEqual(["Eggs"]);
-    expect(state.ingredients.leftOutByRules).toBe(1);
+describe("build candidates and build flow", () => {
+  it("orders, dedupes, filters avoid/pantry/listed, drops blocked, and caps deck at 30", () => {
+    const basic = buildCandidates({ sources: [row("Lentils", "recipe"), row("Rice", "meal"), row("Eggs", "favored")],
+      avoid: [], pantry: [], listed: [] }).candidates;
+    expect([basic.map((c) => c.name), sourceLabel(basic[1]), sourceLabel(basic[2])])
+      .toEqual([["Eggs", "Rice", "Lentils"], "From a saved meal", "From a saved recipe"]);
+    const deduped = buildCandidates({ sources: [row("Eggs, large", "favored"), row("eggs", "starred"),
+      row("  EGGS ", "recipe"), row("Crème fraîche", "eaten"), row("Creme fraiche", "meal")],
+    avoid: [], pantry: [], listed: [] }).candidates;
+    expect([deduped.length, deduped[0], deduped[1].sources]).toEqual([2,
+      expect.objectContaining({ name: "Eggs, large", sources: ["favored", "starred", "recipe"] }), ["eaten", "meal"]]);
+    const filtered = buildCandidates({ sources: [row("Peanuts", "eaten"), row("Milk", "favored"),
+      row("Oats", "starred"), row("Kale", "favored")], avoid: ["Peanuts, roasted"], pantry: ["oats"], listed: ["Milk"] });
+    const unknown = { verdict: "unknown" as const, reason: "Tofu could not be checked." };
+    const ruled = buildCandidates({ sources: [row("Shrimp", "favored", { verdict: "blocked", reason: "Shellfish allergy." }),
+      row("Tofu", "favored", unknown), row("Shrimp", "eaten")], avoid: [], pantry: [], listed: [] });
+    const capped = buildCandidates({ sources: Array.from({ length: 40 }, (_, i) => row(`Food ${i}`, "favored")),
+      avoid: [], pantry: [], listed: [] });
+    expect([filtered.candidates.map((c) => c.name), filtered.leftOutByRules, ruled.leftOutByRules,
+      ruled.candidates, capped.candidates.length, capped.total, capped.candidates[0].id])
+      .toEqual([["Kale"], 0, 1, [expect.objectContaining({ name: "Tofu", ruleMark: unknown })], 30, 40, "c1"]);
   });
 
-  it("answers Yes to the rest from the current card", () => {
-    const state = run(withDeck(["A", "B", "C", "D"]), { type: "answer", answer: "no" }, { type: "yes-to-rest" });
-    expect(state.ingredients.answers).toEqual({ c1: "no", c2: "yes", c3: "yes", c4: "yes" });
-    expect(state.ingredients.index).toBe(4);
-  });
-
-  it("goes Back one card, then one step", () => {
-    let state = run(withDeck(["A", "B"]), { type: "answer", answer: "yes" });
-    state = run(state, { type: "back" });
-    expect(state.ingredients.index).toBe(0);
-    expect(state.ingredients.answers).toEqual({});
-    expect(run(state, { type: "back" }).step).toBe("budget");
-    const meals = atMeals(withDeck(["A"]), [meal("2026-10-20", "meal-1", "r1")]);
-    expect(run(meals, { type: "back" }).step).toBe("ingredients");
-  });
-
-  it("keeps the budget only on the draft and skips it cleanly", () => {
+  it("handles rules, navigation, budget/currency replanning, draft/store caps, no pre-save writes, and rank order", () => {
+    const ruled = withDeck([], { sources: [row("Peanuts", "favored"), row("Eggs", "favored"),
+      row("Shrimp", "eaten", { verdict: "blocked", reason: "Shellfish." })], avoid: ["Peanuts"], pantry: [], listed: [] });
+    expect([ruled.ingredients.cards.map((c) => c.name), ruled.ingredients.leftOutByRules]).toEqual([["Eggs"], 1]);
+    const [a, b, c] = [run(withDeck(["A", "B", "C", "D"]), { type: "answer", answer: "no" }, { type: "yes-to-rest" }),
+      run(withDeck(["A", "B"]), { type: "answer", answer: "yes" }, { type: "back" }),
+      atMeals(withDeck(["A"]), [meal("r1", "meal-1", "2026-10-20")])];
+    expect([a.ingredients.answers, a.ingredients.index, b.ingredients.index, b.ingredients.answers,
+      run(b, { type: "back" }).step, run(c, { type: "back" }).step])
+      .toEqual([{ c1: "no", c2: "yes", c3: "yes", c4: "yes" }, 4, 0, {}, "budget", "ingredients"]);
     const set = run(initialBuildState(draft), { type: "budget", amount: 80, currency: "USD" });
     expect(set.draft).toMatchObject({ budgetAmount: 80, currency: "USD" });
-    const skipped = run(set, { type: "skip" });
-    expect(skipped.step).toBe("ingredients");
-    expect(skipped.draft).toMatchObject({ budgetAmount: null, currency: null });
-  });
-
-  it("keeps a chosen currency when the budget is left blank", () => {
-    const state = run(initialBuildState(draft), { type: "budget", amount: null, currency: "CAD" });
-    expect(state.draft).toMatchObject({ budgetAmount: null, currency: "CAD" });
-    expect(state.step).toBe("budget");
-  });
-
-  it("plans the meals again when only the currency changes", () => {
-    let state = atMeals(withDeck(["A"]), [meal("d", "meal-1", "r1")]);
-    state = run(state, { type: "budget", amount: null, currency: "USD" });
-    expect(state.meals.status).toBe("idle");
-    expect(state.meals.previewId).toBeNull();
-    const again = run(state, { type: "budget", amount: null, currency: "USD" });
-    expect(again.draft.currency).toBe("USD");
-  });
-
-  it("excludes No meals in one re-preview and walks only the replacements", () => {
-    let state = atMeals(withDeck(["A"]), [meal("2026-10-20", "meal-1", "r1"), meal("2026-10-20", "meal-3", "r2")]);
-    state = run(state, { type: "answer", answer: "yes" }, { type: "answer", answer: "no" });
-    expect(canSwapMeals(state)).toBe(true);
-    state = run(state, { type: "swap-no-meals" });
-    expect(state.meals.status).toBe("loading");
-    expect(previewInput(state).excludeRecipeIds).toEqual(["r2"]);
-    state = run(state, { type: "preview-loaded", request: state.meals.request, previewId: "p2",
-      cards: [meal("2026-10-20", "meal-1", "r1"), meal("2026-10-20", "meal-3", "r3")] });
-    expect(state.meals.index).toBe(1);
-    expect(state.meals.cards[1].recipeId).toBe("r3");
-  });
-
-  it("stops swapping after the 2-round cap and offers Keep these", () => {
-    let state = atMeals(withDeck(["A"]), [meal("d", "meal-1", "r0")]);
-    for (let round = 1; round <= MAX_MEAL_ROUNDS; round += 1) {
-      state = run(state, { type: "answer", answer: "no" }, { type: "swap-no-meals" });
-      state = run(state, { type: "preview-loaded", request: state.meals.request, previewId: `p${round}`,
-        cards: [meal("d", "meal-1", `r${round}`)] });
+    expect(run(set, { type: "skip" })).toMatchObject({ step: "ingredients", draft: { budgetAmount: null, currency: null } });
+    expect(run(initialBuildState(draft), { type: "budget", amount: null, currency: "CAD" }))
+      .toMatchObject({ step: "budget", draft: { budgetAmount: null, currency: "CAD" } });
+    const curr = run(c, { type: "budget", amount: null, currency: "USD" });
+    const bud = run(c, { type: "budget", amount: 50, currency: "USD" });
+    expect([curr.meals.status, curr.meals.previewId, run(curr, { type: "budget", amount: null, currency: "USD" }).draft.currency,
+      bud.meals.status, bud.meals.previewId, bud.meals.request,
+      run(c, { type: "budget", amount: null, currency: null }).meals.previewId])
+      .toEqual(["idle", null, "USD", "idle", null, c.meals.request + 1, "p1"]);
+    expect([planDraftProblem({ ...draft, endDate: "2026-11-19" }), planDraftProblem({ ...draft, endDate: "2026-11-20" })])
+      .toEqual([null, "Pick 31 days or fewer."]);
+    let stores = initialBuildState(draft);
+    for (let i = 0; i < 7; i += 1) {
+      stores = run(stores, { type: "toggle-store", store: { id: `s${i}`, name: `Store ${i}`, lat: 0, lon: 0, distanceM: 1 } });
     }
-    state = run(state, { type: "answer", answer: "no" });
-    expect(state.meals.rounds).toBe(MAX_MEAL_ROUNDS);
-    expect(canSwapMeals(state)).toBe(false);
-    expect(run(state, { type: "swap-no-meals" })).toBe(state);
-    expect(run(state, { type: "next" }).step).toBe("meals");
-    expect(run(state, { type: "keep-these" }).step).toBe("stores");
-  });
-
-  it("ignores a preview answer for an older request", () => {
-    const state = run(withDeck(["A"]), { type: "yes-to-rest" }, { type: "next" });
-    expect(run(state, { type: "preview-loaded", request: state.meals.request - 1, previewId: "old", cards: [] }))
-      .toBe(state);
-  });
-
-  it("keeps a recipe said Yes in one slot out of the swap, even when said No in another", () => {
-    let state = atMeals(withDeck(["A"]), [meal("d1", "meal-1", "r1"), meal("d2", "meal-1", "r1"), meal("d2", "meal-3", "r2")]);
-    state = run(state, { type: "answer", answer: "yes" }, { type: "answer", answer: "no" }, { type: "answer", answer: "no" });
-    expect(swappableRecipeIds(state)).toEqual(["r2"]);
-    state = run(state, { type: "swap-no-meals" });
-    expect(previewInput(state).excludeRecipeIds).toEqual(["r2"]);
-  });
-
-  it("offers no swap when every No recipe is also a Yes elsewhere", () => {
-    const state = run(atMeals(withDeck(["A"]), [meal("d1", "meal-1", "r1"), meal("d2", "meal-1", "r1")]),
-      { type: "answer", answer: "yes" }, { type: "answer", answer: "no" });
-    expect(canSwapMeals(state)).toBe(false);
-  });
-
-  it("plans the meals again after a budget change", () => {
-    let state = atMeals(withDeck(["A"]), [meal("d", "meal-1", "r1")]);
-    const request = state.meals.request;
-    state = run(state, { type: "budget", amount: 50, currency: "USD" });
-    expect(state.meals.status).toBe("idle");
-    expect(state.meals.previewId).toBeNull();
-    expect(state.meals.request).toBe(request + 1);
-    // The same budget again keeps the preview.
-    const kept = atMeals(withDeck(["A"]), [meal("d", "meal-1", "r1")]);
-    expect(run(kept, { type: "budget", amount: null, currency: null }).meals.previewId).toBe("p1");
-  });
-
-  it("saves just the foods when the planner refuses the days", () => {
-    let state = run(withDeck(["A", "B"]), { type: "yes-to-rest" }, { type: "next" });
-    expect(run(state, { type: "foods-only" }).step).toBe("meals");
-    state = run(state, { type: "preview-failed", request: state.meals.request, message: "No recipes fit." });
-    state = run(state, { type: "foods-only" });
-    expect(state.step).toBe("stores");
-    state = run(state, { type: "skip" }, { type: "title", title: "Foods" });
-    expect(saveSummary(state)).toBe("2 items · no meals");
-    expect(savePlan(state)).toMatchObject({ title: "Foods", draft: { title: "Foods" } });
-    expect(savePlan(state)?.previewId).toBeUndefined();
-    const edited = run(state, { type: "edit-plan", draft: { ...draft, endDate: "2026-10-22" } });
-    expect(edited.meals).toMatchObject({ skipped: false, status: "loading" });
-  });
-
-  it("plans meals again after Try again, even once foods-only was chosen", () => {
-    let state = run(withDeck(["A"]), { type: "yes-to-rest" }, { type: "next" });
-    state = run(state, { type: "preview-failed", request: state.meals.request, message: "Offline." },
-      { type: "foods-only" }, { type: "back" });
-    state = run(state, { type: "retry-preview" });
-    expect(state.meals).toMatchObject({ skipped: false, status: "loading" });
-    state = run(state, { type: "preview-loaded", request: state.meals.request, previewId: "p9",
-      cards: [meal("2026-10-20", "meal-1", "r1")] });
-    expect(savePlan(state)).toMatchObject({ previewId: "p9" });
-  });
-
-  it("refuses more than 31 days for a preview", () => {
-    expect(planDraftProblem({ ...draft, endDate: "2026-11-19" })).toBeNull();
-    expect(planDraftProblem({ ...draft, endDate: "2026-11-20" })).toBe("Pick 31 days or fewer.");
-  });
-
-  it("picks at most 5 stores", () => {
-    let state = initialBuildState(draft);
-    for (let index = 0; index < 7; index += 1) {
-      state = run(state, { type: "toggle-store", store: { id: `s${index}`, name: `Store ${index}`, lat: 0, lon: 0, distanceM: 1 } });
-    }
-    expect(state.stores).toHaveLength(5);
-  });
-
-  it("makes no write before Save", async () => {
     const deps: SaveDeps = { accept: vi.fn(), create: vi.fn(), rename: vi.fn(), addLine: vi.fn(), newId: () => "id" };
-    let state = atMeals(withDeck(["A", "B"]), [meal("d", "meal-1", "r1")]);
-    state = run(state, { type: "yes-to-rest" }, { type: "next" }, { type: "skip" }, { type: "title", title: "Big shop" });
-    expect(state.step).toBe("save");
-    expect(saveSummary(state)).toBe("2 items · 1 meal");
-    expect(deps.accept).not.toHaveBeenCalled();
-    expect(deps.create).not.toHaveBeenCalled();
-    expect(deps.rename).not.toHaveBeenCalled();
-    expect(deps.addLine).not.toHaveBeenCalled();
+    const ready = run(atMeals(withDeck(["A", "B"]), [meal("r1")]),
+      { type: "yes-to-rest" }, { type: "next" }, { type: "skip" }, { type: "title", title: "Big shop" });
+    expect([stores.stores.length, ready.step, saveSummary(ready)]).toEqual([5, "save", "2 items · 1 meal"]);
+    for (const fn of [deps.accept, deps.create, deps.rename, deps.addLine]) expect(fn).not.toHaveBeenCalled();
+    const yesOnly = run(atMeals(withDeck(["Eggs", "Milk"]), []),
+      { type: "back" }, { type: "back" }, { type: "back" }, { type: "answer", answer: "yes" }, { type: "answer", answer: "no" });
+    expect([savePlan(yesOnly)?.items, applyRankOrder([{ id: "c1" }, { id: "c2" }, { id: "c3" }], ["c3", "x9", "c1", "c3"])
+      .map((i) => i.id)]).toEqual([[{ key: "eggs", name: "Eggs" }], ["c3", "c1", "c2"]]);
   });
-});
 
-describe("Save list", () => {
-  function deps(over: Partial<SaveDeps> = {}): SaveDeps & { periods: string[] } {
-    let next = 0;
-    const periods: string[] = [];
-    const titles = new Map<string, string | null>();
-    return {
-      periods,
-      accept: vi.fn(async (_preview: string, requestId: string) => {
-        if (!periods.includes(requestId)) periods.push(requestId);
-        return { period: { id: "period-1", revision: 1 }, lines: [{ name: "Rice" }] };
-      }),
-      create: vi.fn(async (_draft: ShoppingDraft, requestId: string) => {
-        if (!periods.includes(requestId)) periods.push(requestId);
-        return { id: "period-2", revision: 1 };
-      }),
-      rename: vi.fn(async (id: string, title: string | null) => { titles.set(id, title); return { id, revision: 2 }; }),
-      addLine: vi.fn(async () => ({})),
-      newId: () => `req-${++next}`,
-      ...over,
+  it("swaps No meals honoring Yes recipes, enforces 2-round cap, ignores stale previews, and handles foods-only/retry", () => {
+    let s = run(atMeals(withDeck(["A"]), [meal("r1", "meal-1", "2026-10-20"), meal("r2", "meal-3", "2026-10-20")]),
+      { type: "answer", answer: "yes" }, { type: "answer", answer: "no" });
+    expect(canSwapMeals(s)).toBe(true);
+    s = run(s, { type: "swap-no-meals" });
+    expect([s.meals.status, previewInput(s).excludeRecipeIds]).toEqual(["loading", ["r2"]]);
+    s = run(s, { type: "preview-loaded", request: s.meals.request, previewId: "p2",
+      cards: [meal("r1", "meal-1", "2026-10-20"), meal("r3", "meal-3", "2026-10-20")] });
+    expect([s.meals.index, s.meals.cards[1].recipeId]).toEqual([1, "r3"]);
+    let capped = atMeals(withDeck(["A"]), [meal("r0")]);
+    for (let r = 1; r <= MAX_MEAL_ROUNDS; r += 1) {
+      capped = run(capped, { type: "answer", answer: "no" }, { type: "swap-no-meals" });
+      capped = run(capped, { type: "preview-loaded", request: capped.meals.request, previewId: `p${r}`, cards: [meal(`r${r}`)] });
+    }
+    capped = run(capped, { type: "answer", answer: "no" });
+    expect([capped.meals.rounds, canSwapMeals(capped), run(capped, { type: "swap-no-meals" }) === capped,
+      run(capped, { type: "next" }).step, run(capped, { type: "keep-these" }).step])
+      .toEqual([MAX_MEAL_ROUNDS, false, true, "meals", "stores"]);
+    const waiting = run(withDeck(["A"]), { type: "yes-to-rest" }, { type: "next" });
+    expect(run(waiting, { type: "preview-loaded", request: waiting.meals.request - 1, previewId: "old", cards: [] })).toBe(waiting);
+    const shared = run(atMeals(withDeck(["A"]), [meal("r1", "meal-1", "d1"), meal("r1", "meal-1", "d2"), meal("r2", "meal-3", "d2")]),
+      { type: "answer", answer: "yes" }, { type: "answer", answer: "no" }, { type: "answer", answer: "no" });
+    expect([swappableRecipeIds(shared), previewInput(run(shared, { type: "swap-no-meals" })).excludeRecipeIds,
+      canSwapMeals(run(atMeals(withDeck(["A"]), [meal("r1", "meal-1", "d1"), meal("r1", "meal-1", "d2")]),
+        { type: "answer", answer: "yes" }, { type: "answer", answer: "no" }))]).toEqual([["r2"], ["r2"], false]);
+    let foods = run(withDeck(["A", "B"]), { type: "yes-to-rest" }, { type: "next" });
+    expect(run(foods, { type: "foods-only" }).step).toBe("meals");
+    foods = run(foods, { type: "preview-failed", request: foods.meals.request, message: "No recipes fit." },
+      { type: "foods-only" }, { type: "skip" }, { type: "title", title: "Foods" });
+    expect([saveSummary(foods), savePlan(foods)?.previewId]).toEqual(["2 items · no meals", undefined]);
+    expect(savePlan(foods)).toMatchObject({ title: "Foods", draft: { title: "Foods" } });
+    expect(run(foods, { type: "edit-plan", draft: { ...draft, endDate: "2026-10-22" } }).meals)
+      .toMatchObject({ skipped: false, status: "loading" });
+    let retry = run(withDeck(["A"]), { type: "yes-to-rest" }, { type: "next" });
+    retry = run(retry, { type: "preview-failed", request: retry.meals.request, message: "Offline." },
+      { type: "foods-only" }, { type: "back" }, { type: "retry-preview" });
+    expect(retry.meals).toMatchObject({ skipped: false, status: "loading" });
+    expect(savePlan(run(retry, { type: "preview-loaded", request: retry.meals.request, previewId: "p9",
+      cards: [meal("r1", "meal-1", "2026-10-20")] }))).toMatchObject({ previewId: "p9" });
+  });
+
+  it("saves once, retries partial failures with same request ids, guards targets, and handles foods-only", async () => {
+    const calls = (f: unknown) => (f as ReturnType<typeof vi.fn>).mock.calls.length;
+    const mkDeps = (over: Partial<SaveDeps> = {}): SaveDeps & { periods: string[] } => {
+      let next = 0;
+      const periods: string[] = [];
+      const seen = (id: string) => { if (!periods.includes(id)) periods.push(id); };
+      return { periods, newId: () => `req-${++next}`, addLine: vi.fn(async () => ({})),
+        accept: vi.fn(async (_p: string, id: string) => {
+          seen(id); return { period: { id: "period-1", revision: 1 }, lines: [{ name: "Rice" }] };
+        }),
+        create: vi.fn(async (_d: ShoppingDraft, id: string) => { seen(id); return { id: "period-2", revision: 1 }; }),
+        rename: vi.fn(async (id: string) => ({ id, revision: 2 })), ...over };
     };
-  }
-  const plan = { previewId: "p1", title: "Big shop", items: [{ key: "eggs", name: "Eggs" }, { key: "rice", name: "Rice" }] };
-
-  it("makes exactly one period and it carries its title", async () => {
-    const d = deps();
-    const result = await runSave(plan, newSaveProgress(d.newId), d);
-    expect(result.status).toBe("done");
-    expect(d.periods).toHaveLength(1);
-    expect(d.rename).toHaveBeenCalledWith("period-1", "Big shop", 1, expect.any(String));
-    // Rice is already a plan line from the accept: only Eggs is added.
-    expect(d.addLine).toHaveBeenCalledTimes(1);
-    expect(d.addLine).toHaveBeenCalledWith("period-1", "Eggs", expect.any(String));
-  });
-
-  it("leaves a usable list after a failure and finishes into the same period", async () => {
-    let fail = true;
-    const d = deps({ addLine: vi.fn(async () => { if (fail) throw new Error("offline"); return {}; }) });
-    const first = await runSave(plan, newSaveProgress(d.newId), d);
-    expect(first).toMatchObject({ status: "partial", failed: ["Eggs"] });
-    const requestId = first.progress.lineRequestIds.eggs;
-    fail = false;
-    const second = await runSave(plan, first.progress, d);
-    expect(second.status).toBe("done");
-    expect(d.accept).toHaveBeenCalledTimes(1);
-    expect(d.rename).toHaveBeenCalledTimes(1);
-    expect(d.addLine).toHaveBeenLastCalledWith("period-1", "Eggs", requestId);
-  });
-
-  it("retries a title whose answer was lost with the same request id", async () => {
-    let lost = true;
-    const d = deps({ rename: vi.fn(async (id: string) => { if (lost) throw new Error("timeout"); return { id, revision: 2 }; }) });
-    const first = await runSave(plan, newSaveProgress(d.newId), d);
-    expect(first).toMatchObject({ status: "partial", failed: ["title"] });
-    lost = false;
-    const second = await runSave(plan, first.progress, d);
-    expect(second.status).toBe("done");
-    const ids = (d.rename as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[3]);
-    expect(ids).toHaveLength(2);
-    expect(ids[1]).toBe(ids[0]);
-  });
-
-  it("refuses another plan under a request id whose first answer was lost", async () => {
-    const d = deps();
+    const plan = { previewId: "p1", title: "Big shop", items: [{ key: "eggs", name: "Eggs" }, { key: "rice", name: "Rice" }] };
     const foods = { draft: { ...draft, title: "Big shop" }, title: "Big shop", items: plan.items };
-    // The foods-only create was sent and its answer lost; the planner then plans meals instead.
-    const start = { ...newSaveProgress(d.newId), sentFor: saveTarget(foods) };
-    await expect(runSave(plan, start, d)).rejects.toThrow(SAVE_TARGET_CHANGED);
-    expect(d.accept).not.toHaveBeenCalled();
-    expect(d.create).not.toHaveBeenCalled();
-    // The same plan again is a plain retry.
-    expect((await runSave(foods, start, d)).status).toBe("done");
-  });
-
-  it("writes nothing more when the accept fails", async () => {
-    const d = deps({ accept: vi.fn(async () => { throw new Error("stale"); }) });
-    await expect(runSave(plan, newSaveProgress(d.newId), d)).rejects.toThrow("stale");
-    expect(d.rename).not.toHaveBeenCalled();
-    expect(d.addLine).not.toHaveBeenCalled();
-  });
-
-  it("saves just the foods into one titled list with no rename, and a retry makes no second", async () => {
-    let fail = true;
-    const d = deps({ addLine: vi.fn(async () => { if (fail) throw new Error("offline"); return {}; }) });
-    const foods = { draft: { ...draft, title: "Big shop" }, title: "Big shop", items: plan.items };
-    const first = await runSave(foods, newSaveProgress(d.newId), d);
-    expect(first.status).toBe("partial");
-    expect(d.create).toHaveBeenCalledWith(foods.draft, first.progress.acceptRequestId);
-    expect(d.accept).not.toHaveBeenCalled();
-    expect(d.rename).not.toHaveBeenCalled();
-    fail = false;
-    const second = await runSave(foods, first.progress, d);
-    expect(second.status).toBe("done");
-    expect(d.create).toHaveBeenCalledTimes(1);
-    expect(d.periods).toHaveLength(1);
-    expect(d.addLine).toHaveBeenLastCalledWith("period-2", "Rice", expect.any(String));
-  });
-
-  it("builds its plan from the Yes foods only", () => {
-    let state = atMeals(withDeck(["Eggs", "Milk"]), []);
-    state = run(state, { type: "back" });
-    expect(state.step).toBe("ingredients");
-    state = run(state, { type: "back" }, { type: "back" }, { type: "answer", answer: "yes" }, { type: "answer", answer: "no" });
-    expect(savePlan(state)?.items).toEqual([{ key: "eggs", name: "Eggs" }]);
-  });
-});
-
-describe("the deck's AI order", () => {
-  it("only reorders: an unsent id is ignored and a missing one keeps its place", async () => {
-    const { applyRankOrder } = await import("@/lib/shopping/build-rank-client");
-    const items = [{ id: "c1" }, { id: "c2" }, { id: "c3" }];
-    expect(applyRankOrder(items, ["c3", "x9", "c1", "c3"]).map((item) => item.id)).toEqual(["c3", "c1", "c2"]);
+    const clean = mkDeps();
+    expect([(await runSave(plan, newSaveProgress(clean.newId), clean)).status, clean.periods.length]).toEqual(["done", 1]);
+    expect(clean.rename).toHaveBeenCalledWith("period-1", "Big shop", 1, expect.any(String));
+    expect(clean.addLine).toHaveBeenCalledTimes(1);
+    expect(clean.addLine).toHaveBeenCalledWith("period-1", "Eggs", expect.any(String));
+    const retryCase = async (target: typeof plan | typeof foods, failed: string[],
+      make: (isFailing: () => boolean) => Partial<SaveDeps>) => {
+      let fail = true;
+      const d = mkDeps(make(() => fail));
+      const first = await runSave(target, newSaveProgress(d.newId), d);
+      expect(first).toMatchObject({ status: "partial", failed });
+      fail = false;
+      expect((await runSave(target, first.progress, d)).status).toBe("done");
+      return { d, first };
+    };
+    const failAdd = (f: () => boolean) => ({ addLine: vi.fn(async () => { if (f()) throw new Error("offline"); return {}; }) });
+    const lr = await retryCase(plan, ["Eggs"], failAdd);
+    expect([calls(lr.d.accept), calls(lr.d.rename)]).toEqual([1, 1]);
+    expect(lr.d.addLine).toHaveBeenLastCalledWith("period-1", "Eggs", lr.first.progress.lineRequestIds.eggs);
+    const rr = await retryCase(plan, ["title"], (f) => ({
+      rename: vi.fn(async (id: string) => { if (f()) throw new Error("timeout"); return { id, revision: 2 }; }),
+    }));
+    const rIds = (rr.d.rename as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[3]);
+    expect([rIds.length, rIds[1]]).toEqual([2, rIds[0]]);
+    const guard = mkDeps();
+    const start = { ...newSaveProgress(guard.newId), sentFor: saveTarget(foods) };
+    await expect(runSave(plan, start, guard)).rejects.toThrow(SAVE_TARGET_CHANGED);
+    expect([calls(guard.accept), calls(guard.create)]).toEqual([0, 0]);
+    expect((await runSave(foods, start, guard)).status).toBe("done");
+    const stale = mkDeps({ accept: vi.fn(async () => { throw new Error("stale"); }) });
+    await expect(runSave(plan, newSaveProgress(stale.newId), stale)).rejects.toThrow("stale");
+    expect([calls(stale.rename), calls(stale.addLine)]).toEqual([0, 0]);
+    const fd = await retryCase(foods, ["Eggs", "Rice"], failAdd);
+    expect(fd.d.create).toHaveBeenCalledWith(foods.draft, fd.first.progress.acceptRequestId);
+    expect([calls(fd.d.accept), calls(fd.d.rename), calls(fd.d.create), fd.d.periods.length]).toEqual([0, 0, 1, 1]);
+    expect(fd.d.addLine).toHaveBeenLastCalledWith("period-2", "Rice", expect.any(String));
   });
 });

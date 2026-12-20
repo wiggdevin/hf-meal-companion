@@ -1,372 +1,183 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { energyTotal, itemEnergy, itemKcal, sourceMix } from "@/lib/nutrients/energy";
 import {
   BAND_BASE_KCAL, COPY, INTRA_DAY_MAX_ADD_KCAL, INTRA_DAY_MAX_CUT_KCAL, PROTEIN_BONUS_MAX_G,
   WEEKLY_ROLL_CAP_KCAL, computeLiquidDynamicNutrition,
 } from "@/lib/nutrition/liquid-dynamic";
+import type { LiquidDynamicInput, LiquidMode, LiquidWorkout } from "@/lib/nutrition/liquid-dynamic-types";
 import { qualifiedWeeklyIntakeKcal } from "@/lib/server/dynamic-nutrition";
-import type {
-  LiquidDynamicInput, LiquidMode, LiquidRecentDay, LiquidWorkout,
-} from "@/lib/nutrition/liquid-dynamic-types";
+import { LIQUID_DATE as D, flatEnergy, liquidDay as day, liquidInput, liquidWorkout as wk, prng } from "./_harness";
 
-const DATE = "2026-12-10";
+const run = (over: Partial<LiquidDynamicInput> = {}) => computeLiquidDynamicNutrition(liquidInput(over));
+const base = liquidInput().baseline!;
+const noPins = { trainingKcal: null, restKcal: null, proteinG: null };
+const eod = (kcal: number | null = 0, over: Partial<LiquidDynamicInput> = {}) =>
+  run({ todayActiveEnergy: flatEnergy(kcal), dayProgressFraction: 1, ...over });
+const prior = (days: number[], intakeKcal: number, targetKcal = 2200) =>
+  days.map((n) => day(`2026-12-0${10 - n}`, { intakeKcal, targetKcal }));
+const qual = (date: string, kcal: number, energyCoverage: number, userMarkedComplete: boolean, marks: string | null = null) =>
+  qualifiedWeeklyIntakeKcal({ date, kcal, energyCoverage, userMarkedComplete }, false, D, marks);
+const kcal = (amount: unknown) => ({ amount });
 
-function day(date: string, extra: Partial<LiquidRecentDay> = {}): LiquidRecentDay {
-  return { date, activeKcal: null, steps: null, sleepMinutes: null, hrv: null, rhr: null,
-    readiness: null, intakeKcal: null, targetKcal: null, ...extra };
-}
-
-function input(over: Partial<LiquidDynamicInput> = {}): LiquidDynamicInput {
-  return {
-    date: DATE,
-    asOf: `${DATE}T17:00:00.000Z`,
-    baseline: {
-      macros: { kcal: 2200, protein: 160, carbs: 230, fat: 70 },
-      floors: { kcalMin: 1600, proteinGMin: 120, fatGMin: 50, carbGMin: 100 },
-      pins: { trainingKcal: null, restKcal: null, proteinG: null },
-      goal: "maintain",
-    },
-    dayType: "training",
-    eligibility: { status: "ok", paceAllowed: true, isMinor: false },
-    preferences: { enabled: true, mode: "balanced", weeklyRebalance: true },
-    todayWorkouts: [],
-    todayActiveEnergy: { kcal: 300, coverage: "intervals", windows: [] },
-    recentDays: [day("2026-12-09", { sleepMinutes: 450 })],
-    baselineActivityKcal: 600,
-    dayProgressFraction: 0.5,
-    ...over,
-  };
-}
-
-function workout(over: Partial<LiquidWorkout> = {}): LiquidWorkout {
-  return { modality: "strength", start: `${DATE}T13:00:00.000Z`, end: `${DATE}T14:00:00.000Z`,
-    activeKcal: 400, rpe: 8, ...over };
-}
-
-/** mulberry32: a seeded PRNG, so the randomized cases are the same on every run. */
-function prng(seed: number): () => number {
-  let a = seed;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-describe("status checks", () => {
-  it("needs a profile before anything else", () => {
-    const r = computeLiquidDynamicNutrition(input({ baseline: null, eligibility: { status: "unknown" } }));
-    expect(r.status).toBe("needs_profile");
-    expect(r.delta).toBeNull();
+describe("liquid dynamic status and exercise load", () => {
+  it("handles needs_profile, off preview, and held eligibility states", () => {
+    expect([run({ baseline: null, eligibility: { status: "unknown" } }).status]).toEqual(["needs_profile"]);
+    expect(run({ baseline: null, eligibility: { status: "unknown" } }).delta).toBeNull();
+    const off = run({ preferences: { enabled: false, mode: "balanced", weeklyRebalance: true }, todayActiveEnergy: flatEnergy(700) });
+    expect([off.status, off.delta]).toEqual(["off", null]); expect(off.preview?.delta.kcal).toBeGreaterThan(0);
+    for (const eligibility of [
+      { status: "ok", paceAllowed: false, isMinor: false } as const,
+      { status: "ok", paceAllowed: true, isMinor: true } as const, { status: "unknown" } as const,
+    ]) {
+      const r = run({ eligibility, todayWorkouts: [wk()], todayActiveEnergy: flatEnergy(0),
+        recentDays: [day("2026-12-09", { sleepMinutes: 450, intakeKcal: 2100, targetKcal: 2200 })] });
+      expect([r.status, r.baseline, r.delta, r.dynamic, r.band, r.preview, r.week, r.drivers, r.summary])
+        .toEqual(["held", null, null, null, null, null, { days: [], rollKcal: 0, loggedDays: 0 }, [], COPY.held]);
+      expect(r.summary).not.toMatch(/burn|compensat|earn|cut|over/i);
+    }
   });
 
   it.each([
-    ["a pace hold", { status: "ok", paceAllowed: false, isMinor: false } as const],
-    ["a minor", { status: "ok", paceAllowed: true, isMinor: true } as const],
-    ["unknown eligibility", { status: "unknown" } as const],
-  ])("holds on %s with no baseline, no delta, no weekly numbers, no preview and neutral copy", (_, eligibility) => {
-    const r = computeLiquidDynamicNutrition(input({ eligibility,
-      todayWorkouts: [workout()], todayActiveEnergy: { kcal: 0, coverage: "intervals", windows: [] },
-      recentDays: [day("2026-12-09", { sleepMinutes: 450, intakeKcal: 2100, targetKcal: 2200 })] }));
-    expect(r.status).toBe("held");
-    expect(r.baseline).toBeNull();
-    expect(r.delta).toBeNull();
-    expect(r.dynamic).toBeNull();
-    expect(r.band).toBeNull();
-    expect(r.preview).toBeNull();
-    expect(r.week).toEqual({ days: [], rollKcal: 0, loggedDays: 0 });
-    expect(r.drivers).toEqual([]);
-    expect(r.summary).toBe(COPY.held);
-    expect(r.summary).not.toMatch(/burn|compensat|earn|cut|over/i);
+    ["covered manual", [wk()], flatEnergy(700, [{ start: `${D}T12:00:00.000Z`, end: `${D}T15:00:00.000Z` }]), 0, 700],
+    ["whole-day", [wk()], { kcal: 700, coverage: "whole_day" as const, windows: [] }, 0, 700],
+    ["half-covered", [wk()], flatEnergy(300, [{ start: `${D}T13:00:00.000Z`, end: `${D}T13:30:00.000Z` }]), 200, 500],
+    ["HealthKit gaps", [wk({ source: "apple_healthkit" })], flatEnergy(500, [
+      { start: `${D}T13:00:00.000Z`, end: `${D}T13:20:00.000Z` }, { start: `${D}T13:25:00.000Z`, end: `${D}T13:55:00.000Z` },
+    ]), 0, 500],
+    ["overlapping", [wk(), wk({ modality: "endurance" })], flatEnergy(100), 400, 500],
+  ])("dedups %s", (_label, todayWorkouts, todayActiveEnergy, addedKcal, loadKcal) => {
+    const r = run({ todayWorkouts, todayActiveEnergy });
+    expect([r.exercise.addedKcal, r.exercise.loadKcal]).toEqual([addedKcal, loadKcal]);
   });
 
-  it("off computes a preview and changes nothing", () => {
-    const r = computeLiquidDynamicNutrition(input({ preferences: { enabled: false, mode: "balanced", weeklyRebalance: true },
-      todayActiveEnergy: { kcal: 700, coverage: "intervals", windows: [] } }));
-    expect(r.status).toBe("off");
-    expect(r.delta).toBeNull();
-    expect(r.preview?.delta.kcal).toBeGreaterThan(0);
-  });
-});
-
-describe("exercise load", () => {
-  it("never adds a workout on top of active energy covering its window", () => {
-    const covered = computeLiquidDynamicNutrition(input({ todayWorkouts: [workout()],
-      todayActiveEnergy: { kcal: 700, coverage: "intervals",
-        windows: [{ start: `${DATE}T12:00:00.000Z`, end: `${DATE}T15:00:00.000Z` }] } }));
-    expect(covered.exercise.addedKcal).toBe(0);
-    expect(covered.exercise.loadKcal).toBe(700);
-    const wholeDay = computeLiquidDynamicNutrition(input({ todayWorkouts: [workout()],
-      todayActiveEnergy: { kcal: 700, coverage: "whole_day", windows: [] } }));
-    expect(wholeDay.exercise.loadKcal).toBe(700);
-  });
-
-  it("adds only the uncovered part of a half-covered manual workout", () => {
-    const r = computeLiquidDynamicNutrition(input({ todayWorkouts: [workout()],
-      todayActiveEnergy: { kcal: 300, coverage: "intervals",
-        windows: [{ start: `${DATE}T13:00:00.000Z`, end: `${DATE}T13:30:00.000Z` }] } }));
-    expect(r.exercise.addedKcal).toBe(200);
-    expect(r.exercise.loadKcal).toBe(500);
-  });
-
-  it("does not double-count a synced HealthKit workout on discrete active-energy gaps", () => {
-    const r = computeLiquidDynamicNutrition(input({
-      todayWorkouts: [workout({ source: "apple_healthkit" })],
-      todayActiveEnergy: { kcal: 500, coverage: "intervals", windows: [
-        { start: `${DATE}T13:00:00.000Z`, end: `${DATE}T13:20:00.000Z` },
-        { start: `${DATE}T13:25:00.000Z`, end: `${DATE}T13:55:00.000Z` },
-      ] },
-    }));
-    expect(r.exercise.addedKcal).toBe(0);
-    expect(r.exercise.loadKcal).toBe(500);
-  });
-
-  it("deduplicates overlapping workouts so the same window is never counted twice", () => {
-    const r = computeLiquidDynamicNutrition(input({
-      todayWorkouts: [
-        workout({ activeKcal: 400 }),
-        workout({ activeKcal: 400, modality: "endurance" }),
-      ],
-      todayActiveEnergy: { kcal: 100, coverage: "intervals", windows: [] },
-    }));
-    expect(r.exercise.addedKcal).toBe(400);
-    expect(r.exercise.loadKcal).toBe(500);
-  });
-
-  it("normalizes by the elapsed day: the usual activity scales, the actual does not", () => {
-    const half = computeLiquidDynamicNutrition(input({ todayActiveEnergy: { kcal: 300, coverage: "intervals", windows: [] },
-      dayProgressFraction: 0.5 }));
-    expect(half.exercise.expectedKcal).toBe(300);
-    expect(half.delta?.kcal).toBe(0);
-    const full = computeLiquidDynamicNutrition(input({ todayActiveEnergy: { kcal: 300, coverage: "intervals", windows: [] },
-      dayProgressFraction: 1 }));
+  it("normalizes by elapsed day, caps adds, ignores future workouts, and never cuts on null energy", () => {
+    const [half, full] = [run({ dayProgressFraction: 0.5 }), run({ dayProgressFraction: 1 })];
+    expect([half.exercise.expectedKcal, half.delta?.kcal]).toEqual([300, 0]);
     expect(full.delta!.kcal).toBeLessThan(0);
     expect(full.delta!.kcal).toBeGreaterThanOrEqual(-INTRA_DAY_MAX_CUT_KCAL);
-  });
-
-  it("never produces a negative kcal delta when today's active energy is missing (null)", () => {
-    const none = computeLiquidDynamicNutrition(input({
-      todayActiveEnergy: { kcal: null, coverage: "intervals", windows: [] },
-      dayProgressFraction: 1,
-    }));
-    expect(none.delta!.kcal).toBeGreaterThanOrEqual(0);
-    expect(none.delta!.kcal).toBe(0);
-    // Even with a modest workout below the daily baseline, missing active energy never cuts.
-    const smallSession = computeLiquidDynamicNutrition(input({
-      todayWorkouts: [workout({ activeKcal: 200 })],
-      todayActiveEnergy: { kcal: null, coverage: "intervals", windows: [] },
-      dayProgressFraction: 1,
-    }));
-    expect(smallSession.delta!.kcal).toBeGreaterThanOrEqual(0);
-  });
-
-  it("caps the intra-day add", () => {
-    const r = computeLiquidDynamicNutrition(input({ preferences: { enabled: true, mode: "performance", weeklyRebalance: false },
-      todayActiveEnergy: { kcal: 3000, coverage: "intervals", windows: [] } }));
-    expect(r.delta!.kcal).toBeLessThanOrEqual(INTRA_DAY_MAX_ADD_KCAL);
-  });
-
-  it("ignores a workout that has not started yet", () => {
-    const r = computeLiquidDynamicNutrition(input({ todayWorkouts: [workout({
-      start: `${DATE}T20:00:00.000Z`, end: `${DATE}T21:00:00.000Z` })] }));
-    expect(r.exercise.sessions).toBe(0);
+    expect(eod(null).delta!.kcal).toBe(0);
+    expect(eod(null, { todayWorkouts: [wk({ activeKcal: 200 })] }).delta!.kcal).toBeGreaterThanOrEqual(0);
+    expect(run({ preferences: { enabled: true, mode: "performance", weeklyRebalance: false }, todayActiveEnergy: flatEnergy(3000) })
+      .delta!.kcal).toBeLessThanOrEqual(INTRA_DAY_MAX_ADD_KCAL);
+    expect(run({ todayWorkouts: [wk({ start: `${D}T20:00:00.000Z`, end: `${D}T21:00:00.000Z` })] }).exercise.sessions).toBe(0);
   });
 });
 
-describe("protein lock and floors", () => {
-  it("holds protein over 100 seeded random cases, and every floor after rounding", () => {
-    const rand = prng(20261210);
-    const modes: LiquidMode[] = ["gentle", "balanced", "performance"];
+describe("protein lock, floors, sleep, weekly roll and modality bias", () => {
+  it("holds protein and floors across 100 seeded random cases", () => {
+    const [rand, modes] = [prng(20261210), ["gentle", "balanced", "performance"] as LiquidMode[]];
     for (let i = 0; i < 100; i += 1) {
-      const fatMin = 40 + Math.floor(rand() * 20);
-      const carbMin = 80 + Math.floor(rand() * 40);
+      const [fatMin, carbMin, pinned] = [40 + Math.floor(rand() * 20), 80 + Math.floor(rand() * 40), rand() < 0.3];
       const macros = { kcal: 1700 + Math.floor(rand() * 1500), protein: 120 + Math.floor(rand() * 80),
         carbs: carbMin + Math.floor(rand() * 200), fat: fatMin + rand() * 40 };
-      const pinned = rand() < 0.3;
-      const r = computeLiquidDynamicNutrition(input({
+      const modality = rand() < 0.5 ? "strength" : "endurance";
+      const r = run({
         baseline: { macros, floors: { kcalMin: macros.kcal - Math.floor(rand() * 400), proteinGMin: 100,
-          fatGMin: fatMin, carbGMin: carbMin },
-        pins: { trainingKcal: null, restKcal: null, proteinG: pinned ? macros.protein : null }, goal: "maintain" },
+          fatGMin: fatMin, carbGMin: carbMin }, pins: { ...noPins, proteinG: pinned ? macros.protein : null }, goal: "maintain" },
         preferences: { enabled: true, mode: modes[i % 3], weeklyRebalance: rand() < 0.5 },
-        todayWorkouts: rand() < 0.5 ? [workout({ modality: rand() < 0.5 ? "strength" : "endurance",
-          activeKcal: Math.floor(rand() * 800) })] : [],
-        todayActiveEnergy: { kcal: Math.floor(rand() * 1500), coverage: "intervals", windows: [] },
+        todayWorkouts: rand() < 0.5 ? [wk({ modality, activeKcal: Math.floor(rand() * 800) })] : [],
+        todayActiveEnergy: flatEnergy(Math.floor(rand() * 1500)), dayProgressFraction: rand(),
         recentDays: [day("2026-12-09", { sleepMinutes: Math.floor(rand() * 600) }),
-          ...[2, 3, 4, 5].map((n) => day(`2026-12-0${10 - n}`, { intakeKcal: 1500 + Math.floor(rand() * 1500),
-            targetKcal: macros.kcal }))],
-        dayProgressFraction: rand(),
-      }));
-      const d = r.delta!;
-      expect(d.protein).toBeGreaterThanOrEqual(0);
-      expect(d.protein).toBeLessThanOrEqual(PROTEIN_BONUS_MAX_G);
-      if (d.kcal < 0) expect(d.protein).toBe(0);
-      if (pinned) expect(d.protein).toBe(0);
-      expect(r.dynamic!.fat).toBeGreaterThanOrEqual(fatMin);
-      expect(r.dynamic!.carbs).toBeGreaterThanOrEqual(carbMin);
+          ...prior([2, 3, 4, 5], 1500 + Math.floor(rand() * 1500), macros.kcal)],
+      });
+      expect(r.delta!.protein).toBeGreaterThanOrEqual(0);
+      expect(r.delta!.protein).toBeLessThanOrEqual(PROTEIN_BONUS_MAX_G);
+      if (r.delta!.kcal < 0 || pinned) expect(r.delta!.protein).toBe(0);
+      expect(r.dynamic!.fat).toBeGreaterThanOrEqual(fatMin); expect(r.dynamic!.carbs).toBeGreaterThanOrEqual(carbMin);
       expect(r.dynamic!.kcal).toBeGreaterThanOrEqual(r.baseline!.kcal - INTRA_DAY_MAX_CUT_KCAL - WEEKLY_ROLL_CAP_KCAL);
     }
   });
 
-  it("respects the fat floor when carbs have no room", () => {
-    const r = computeLiquidDynamicNutrition(input({
-      baseline: { macros: { kcal: 2000, protein: 150, carbs: 100, fat: 52.6 },
-        floors: { kcalMin: 1500, proteinGMin: 120, fatGMin: 50, carbGMin: 100 },
-        pins: { trainingKcal: null, restKcal: null, proteinG: null }, goal: "lose_fat" },
-      todayActiveEnergy: { kcal: 0, coverage: "intervals", windows: [] }, dayProgressFraction: 1 }));
-    expect(r.delta!.carbs).toBe(0);
-    expect(r.dynamic!.fat).toBeGreaterThanOrEqual(50);
-    expect(r.delta!.protein).toBe(0);
-  });
-
-  it("clamps band.low to floors.kcalMin and to baseline when cuts are disallowed", () => {
-    const nearFloor = computeLiquidDynamicNutrition(input({
-      baseline: { macros: { kcal: 1650, protein: 150, carbs: 160, fat: 45 },
-        floors: { kcalMin: 1600, proteinGMin: 120, fatGMin: 40, carbGMin: 100 },
-        pins: { trainingKcal: null, restKcal: null, proteinG: null }, goal: "lose_fat" },
-      todayActiveEnergy: { kcal: 0, coverage: "intervals", windows: [] },
-      dayProgressFraction: 1,
-    }));
+  it("protects floors, clamps band.low, blocks cuts without floors or with pins, and gates protein bonus", () => {
+    const tight = eod(0, { baseline: { macros: { kcal: 2000, protein: 150, carbs: 100, fat: 52.6 },
+      floors: { kcalMin: 1500, proteinGMin: 120, fatGMin: 50, carbGMin: 100 }, pins: noPins, goal: "lose_fat" } });
+    expect([tight.delta!.carbs, tight.delta!.protein]).toEqual([0, 0]);
+    expect(tight.dynamic!.fat).toBeGreaterThanOrEqual(50);
+    const nearFloor = eod(0, { baseline: { macros: { kcal: 1650, protein: 150, carbs: 160, fat: 45 },
+      floors: { kcalMin: 1600, proteinGMin: 120, fatGMin: 40, carbGMin: 100 }, pins: noPins, goal: "lose_fat" } });
     expect(nearFloor.band!.low).toBeGreaterThanOrEqual(1600);
-
-    const noCuts = computeLiquidDynamicNutrition(input({
-      todayActiveEnergy: { kcal: 0, coverage: "intervals", windows: [] },
-      dayProgressFraction: 1,
-      recentDays: [day("2026-12-09", { sleepMinutes: 300 })],
-    }));
-    expect(noCuts.band!.low).toBe(noCuts.baseline!.kcal);
+    const poor = eod(0, { recentDays: [day("2026-12-09", { sleepMinutes: 300 })] });
+    expect(poor.band!.low).toBe(poor.baseline!.kcal);
+    expect(eod(0, { baseline: { ...base, floors: null } }).delta!.kcal).toBe(0);
+    expect(eod(0, { baseline: { ...base, pins: { ...noPins, trainingKcal: 2200 } } }).delta!.kcal).toBe(0);
+    const win = [{ start: `${D}T13:00:00.000Z`, end: `${D}T14:00:00.000Z` }];
+    const heavy = { todayWorkouts: [wk()], todayActiveEnergy: flatEnergy(700, win) };
+    expect(run(heavy).delta!.protein).toBeGreaterThan(0);
+    expect(run({ ...heavy, baseline: { ...base, pins: { ...noPins, proteinG: 160 } } }).delta!.protein).toBe(0);
   });
 
-  it("never cuts without floors on the revision or with a calorie pin", () => {
-    const noFloors = input({ todayActiveEnergy: { kcal: 0, coverage: "intervals", windows: [] }, dayProgressFraction: 1 });
-    noFloors.baseline = { ...noFloors.baseline!, floors: null };
-    expect(computeLiquidDynamicNutrition(noFloors).delta!.kcal).toBe(0);
-    const pinned = input({ todayActiveEnergy: { kcal: 0, coverage: "intervals", windows: [] }, dayProgressFraction: 1 });
-    pinned.baseline = { ...pinned.baseline!, pins: { trainingKcal: 2200, restKcal: null, proteinG: null } };
-    expect(computeLiquidDynamicNutrition(pinned).delta!.kcal).toBe(0);
-  });
+  it("handles sleep states, weekly roll filtering, and modality carb bias", () => {
+    const rec = eod(0, { recentDays: [day("2026-12-09", { sleepMinutes: 300 }), ...prior([2, 3, 4], 2800)] });
+    expect([rec.recoveryState, rec.delta!.kcal, rec.drivers.find((d) => d.kind === "sleep")?.deltaKcal]).toEqual(["recovering", 0, 0]);
+    const miss = eod(0, { recentDays: prior([2, 3, 4], 2800) });
+    expect([miss.recoveryState, miss.delta!.kcal, miss.band!.low]).toEqual(["unknown", 0, miss.baseline!.kcal]);
+    expect(miss.band!.high - miss.dynamic!.kcal).toBeGreaterThan(BAND_BASE_KCAL);
+    expect(eod(0, { recentDays: [day(D, { readiness: 88 })] }).delta!.kcal).toBeGreaterThanOrEqual(0);
+    const carbs = run({ todayWorkouts: [wk({ modality: "endurance", activeKcal: 600 })],
+      recentDays: [day("2026-12-09", { sleepMinutes: 300 })] });
+    expect([carbs.delta!.kcal > 0, carbs.delta!.fat]).toEqual([true, 0]);
+    expect(run({ recentDays: [day("2026-12-09", { sleepMinutes: 480 }), day(D, { readiness: 85 })] }).recoveryState).toBe("primed");
 
-  it("lets protein rise a little on a heavy strength day, never with a pin", () => {
-    const heavy = input({ todayWorkouts: [workout()], todayActiveEnergy: { kcal: 700, coverage: "intervals",
-      windows: [{ start: `${DATE}T13:00:00.000Z`, end: `${DATE}T14:00:00.000Z` }] } });
-    const r = computeLiquidDynamicNutrition(heavy);
-    expect(r.delta!.protein).toBeGreaterThan(0);
-    heavy.baseline = { ...heavy.baseline!, pins: { trainingKcal: null, restKcal: null, proteinG: 160 } };
-    expect(computeLiquidDynamicNutrition(heavy).delta!.protein).toBe(0);
-  });
-});
+    const bias = (m: LiquidWorkout["modality"]) =>
+      run({ todayWorkouts: [wk({ modality: m, activeKcal: 200, rpe: 5 })], todayActiveEnergy: flatEnergy(500), recentDays: [] }).delta!;
+    const [endurance, strength] = [bias("endurance"), bias("strength")];
+    expect([Math.abs(endurance.kcal - strength.kcal) < 9, endurance.carbs > strength.carbs]).toEqual([true, true]);
 
-describe("sleep and recovery", () => {
-  it("never cuts on poor sleep and marks the day recovering", () => {
-    const r = computeLiquidDynamicNutrition(input({ todayActiveEnergy: { kcal: 0, coverage: "intervals", windows: [] },
-      dayProgressFraction: 1, recentDays: [day("2026-12-09", { sleepMinutes: 300 }),
-        ...[2, 3, 4].map((n) => day(`2026-12-0${10 - n}`, { intakeKcal: 2800, targetKcal: 2200 }))] }));
-    expect(r.recoveryState).toBe("recovering");
-    expect(r.delta!.kcal).toBe(0);
-    expect(r.drivers.find((d) => d.kind === "sleep")?.deltaKcal).toBe(0);
-  });
-
-  it("missing sleep is unknown, widens the band and never allows a calorie cut", () => {
-    const r = computeLiquidDynamicNutrition(input({
-      todayActiveEnergy: { kcal: 0, coverage: "intervals", windows: [] },
-      dayProgressFraction: 1,
-      recentDays: [2, 3, 4].map((n) => day(`2026-12-0${10 - n}`, { intakeKcal: 2800, targetKcal: 2200 })),
-    }));
-    expect(r.recoveryState).toBe("unknown");
-    expect(r.delta!.kcal).toBe(0);
-    expect(r.band!.low).toBe(r.baseline!.kcal);
-    expect(r.band!.high - r.dynamic!.kcal).toBeGreaterThan(BAND_BASE_KCAL);
-
-    // Readiness alone without known adequate sleep still never allows a cut.
-    const readinessOnly = computeLiquidDynamicNutrition(input({
-      todayActiveEnergy: { kcal: 0, coverage: "intervals", windows: [] },
-      dayProgressFraction: 1,
-      recentDays: [day(DATE, { readiness: 88 })],
-    }));
-    expect(readinessOnly.delta!.kcal).toBeGreaterThanOrEqual(0);
-  });
-
-  it("sends the extra to carbs on a heavy day after poor sleep", () => {
-    const r = computeLiquidDynamicNutrition(input({ todayWorkouts: [workout({ modality: "endurance", activeKcal: 600 })],
-      todayActiveEnergy: { kcal: 300, coverage: "intervals", windows: [] },
-      recentDays: [day("2026-12-09", { sleepMinutes: 300 })] }));
-    expect(r.delta!.kcal).toBeGreaterThan(0);
-    expect(r.delta!.fat).toBe(0);
-  });
-
-  it("calls a good night primed", () => {
-    const r = computeLiquidDynamicNutrition(input({ recentDays: [day("2026-12-09", { sleepMinutes: 480 }),
-      day(DATE, { readiness: 85 })] }));
-    expect(r.recoveryState).toBe("primed");
+    const under = run({ recentDays: [day("2026-12-09", { sleepMinutes: 450 }), ...prior([2, 3, 4], 1800)] });
+    expect([under.week.rollKcal, under.delta!.kcal > 0]).toEqual([WEEKLY_ROLL_CAP_KCAL, true]);
+    expect(run({ recentDays: [day("2026-12-09", { sleepMinutes: 450 }), ...prior([2, 3, 4], 2300)] }).week.rollKcal).toBe(-50);
+    const strip = run({ recentDays: [day("2026-12-09", { sleepMinutes: 450 }),
+      day("2026-12-08", { intakeKcal: 1000, targetKcal: 2200 }), day("2026-12-07", { targetKcal: 2200 })] });
+    expect([strip.week.days.length, strip.week.loggedDays, strip.week.rollKcal]).toEqual([7, 1, 0]);
+    expect(strip.week.days.map((d) => d.date)).not.toContain(D);
+    expect([qual("2026-12-08", 420, 1, false), qual("2026-12-08", 1600, 0.8, false),
+      qual("2026-12-08", 1800, 0.9, true, "2026-12-01"), qual("2026-12-08", 1800, 0.96, false)])
+      .toEqual([null, null, 1800, 1800]);
+    const filtered = [2, 3, 4].map((n) => day(`2026-12-0${10 - n}`,
+      { intakeKcal: qual(`2026-12-0${10 - n}`, 420, 1, false), targetKcal: 2200 }));
+    const zero = run({ recentDays: [day("2026-12-09", { sleepMinutes: 450 }), ...filtered] });
+    expect([zero.week.loggedDays, zero.week.rollKcal]).toEqual([0, 0]);
   });
 });
 
-describe("weekly roll", () => {
-  it("smooths a week of under-eating up and over-eating down, capped", () => {
-    const flat = { todayActiveEnergy: { kcal: 300, coverage: "intervals" as const, windows: [] } };
-    const under = computeLiquidDynamicNutrition(input({ ...flat, recentDays: [day("2026-12-09", { sleepMinutes: 450 }),
-      ...[2, 3, 4].map((n) => day(`2026-12-0${10 - n}`, { intakeKcal: 1800, targetKcal: 2200 }))] }));
-    expect(under.week.rollKcal).toBe(WEEKLY_ROLL_CAP_KCAL);
-    expect(under.delta!.kcal).toBeGreaterThan(0);
-    const over = computeLiquidDynamicNutrition(input({ ...flat, recentDays: [day("2026-12-09", { sleepMinutes: 450 }),
-      ...[2, 3, 4].map((n) => day(`2026-12-0${10 - n}`, { intakeKcal: 2300, targetKcal: 2200 }))] }));
-    expect(over.week.rollKcal).toBe(-50);
-  });
+describe("per-item energy rule and daily_energy migration", () => {
+  it("selects reported then calculated, ignores invalid amounts, tracks coverage, and checks SQL", () => {
+    expect([
+      itemEnergy({ energy_kcal: kcal(100), energy_kcal_calc: kcal(95) }),
+      itemEnergy({ energy_kcal: kcal(0), energy_kcal_calc: kcal(12) }),
+      itemEnergy({ energy_kcal: kcal(null), energy_kcal_calc: kcal(80) }),
+      itemEnergy({ protein: kcal(5) }), itemEnergy({ energy_kcal: kcal(null), energy_kcal_calc: kcal(null) }),
+      itemEnergy({}), itemEnergy(null), itemKcal(undefined),
+    ]).toEqual([{ kcal: 100, source: "reported" }, { kcal: 0, source: "reported" }, { kcal: 80, source: "calculated" },
+      null, null, null, null, null]);
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, -1, "100", undefined]) {
+      expect(itemEnergy({ energy_kcal: kcal(bad), energy_kcal_calc: kcal(80) })).toEqual({ kcal: 80, source: "calculated" });
+    }
+    expect(energyTotal([{ energy_kcal: kcal(100), energy_kcal_calc: kcal(95) }, { energy_kcal: kcal(null), energy_kcal_calc: kcal(80) }]))
+      .toEqual({ kcal: 180, itemsWithValue: 2, itemsTotal: 2, coverage: 1, reportedItems: 1, calculatedItems: 1 });
+    expect(energyTotal([{ energy_kcal_calc: kcal(80) }, { protein: kcal(5) }, {}]))
+      .toMatchObject({ kcal: 80, itemsWithValue: 1, itemsTotal: 3, coverage: 0.3333 });
+    expect([energyTotal([{ protein: kcal(5) }]).kcal, energyTotal([]).kcal, energyTotal([]).coverage]).toEqual([null, null, 0]);
+    expect([[1, 1], [2, 0], [0, 3], [0, 0]].map(([r, c]) => sourceMix(r, c))).toEqual(["mixed", "reported", "calculated", null]);
 
-  it("outputs exactly 7 prior days in the week strip and excludes incomplete historical days", () => {
-    const r = computeLiquidDynamicNutrition(input({ recentDays: [day("2026-12-09", { sleepMinutes: 450 }),
-      day("2026-12-08", { intakeKcal: 1000, targetKcal: 2200 }), day("2026-12-07", { targetKcal: 2200 })] }));
-    expect(r.week.days).toHaveLength(7);
-    expect(r.week.days.map((d) => d.date)).not.toContain(DATE);
-    expect(r.week.loggedDays).toBe(1);
-    expect(r.week.rollKcal).toBe(0);
-  });
-
-  it("ignores incomplete low-kcal or low-coverage historical days for the weekly roll", () => {
-    // A single 420 kcal logged meal does not qualify and must never trigger a +150 kcal weekly roll.
-    expect(qualifiedWeeklyIntakeKcal(
-      { date: "2026-12-08", kcal: 420, energyCoverage: 1, userMarkedComplete: false },
-      false, DATE, null,
-    )).toBeNull();
-    // Unmarked day with < 0.95 coverage does not qualify even above 1000 kcal.
-    expect(qualifiedWeeklyIntakeKcal(
-      { date: "2026-12-08", kcal: 1600, energyCoverage: 0.8, userMarkedComplete: false },
-      false, DATE, null,
-    )).toBeNull();
-    // Explicitly marked complete >= 1000 kcal day qualifies; full coverage >= 0.95 before marks qualifies.
-    expect(qualifiedWeeklyIntakeKcal(
-      { date: "2026-12-08", kcal: 1800, energyCoverage: 0.9, userMarkedComplete: true },
-      false, DATE, "2026-12-01",
-    )).toBe(1800);
-    expect(qualifiedWeeklyIntakeKcal(
-      { date: "2026-12-08", kcal: 1800, energyCoverage: 0.96, userMarkedComplete: false },
-      false, DATE, null,
-    )).toBe(1800);
-    // Feeding only filtered (null) incomplete days produces zero weekly roll.
-    const filtered = [2, 3, 4].map((n) => {
-      const d = `2026-12-0${10 - n}`;
-      return day(d, {
-        intakeKcal: qualifiedWeeklyIntakeKcal(
-          { date: d, kcal: 420, energyCoverage: 1, userMarkedComplete: false }, false, DATE, null,
-        ),
-        targetKcal: 2200,
-      });
-    });
-    const r = computeLiquidDynamicNutrition(input({
-      recentDays: [day("2026-12-09", { sleepMinutes: 450 }), ...filtered],
-    }));
-    expect(r.week.loggedDays).toBe(0);
-    expect(r.week.rollKcal).toBe(0);
-  });
-});
-
-describe("modality carb bias", () => {
-  it("puts a larger share in carbs for endurance than for strength", () => {
-    const run = (modality: LiquidWorkout["modality"]) => computeLiquidDynamicNutrition(input({
-      todayWorkouts: [workout({ modality, activeKcal: 200, rpe: 5 })],
-      todayActiveEnergy: { kcal: 500, coverage: "intervals", windows: [] }, recentDays: [] })).delta!;
-    const endurance = run("endurance");
-    const strength = run("strength");
-    expect(Math.abs(endurance.kcal - strength.kcal)).toBeLessThan(9); // whole-gram rounding
-    expect(endurance.carbs).toBeGreaterThan(strength.carbs);
+    const read = (rel: string) => readFileSync(path.join(process.cwd(), "supabase/migrations", rel), "utf8");
+    const [UP, DOWN] = [read("20261210090000_daily_energy.sql"), read("down/20261210090000_daily_energy.down.sql")];
+    for (const s of [
+      "create or replace view public.daily_energy with (security_invoker = true)",
+      "jsonb_typeof(li.snapshot->'energy_kcal'->'amount') = 'number'",
+      "jsonb_typeof(li.snapshot->'energy_kcal_calc'->'amount') = 'number'",
+      "where le.deleted_at is null", "sum(kcal) as amount", "count(kcal)::int as items_with_value",
+      "security definer set search_path = public, pg_temp",
+      "revoke execute on function public.get_daily_energy(uuid, date) from public, authenticated, anon;",
+      "grant execute on function public.get_daily_energy(uuid, date) to service_role;",
+    ]) expect(UP).toContain(s);
+    const rep = UP.indexOf("when v.reported >= 0 then v.reported");
+    expect(rep).toBeGreaterThan(0);
+    expect(UP.indexOf("when v.calculated >= 0 then v.calculated")).toBeGreaterThan(rep);
+    const fn = DOWN.indexOf("drop function if exists public.get_daily_energy(uuid, date);");
+    expect(fn).toBeGreaterThanOrEqual(0);
+    expect(DOWN.indexOf("drop view if exists public.daily_energy;")).toBeGreaterThan(fn);
   });
 });

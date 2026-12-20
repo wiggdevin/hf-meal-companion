@@ -2,11 +2,7 @@
 
 export type CommunitySegment = "for_you" | "following" | "discover" | "clubs";
 
-const SEGMENTS: readonly {
-  id: CommunitySegment;
-  label: string;
-  ariaLabel?: string;
-}[] = [
+const SEGMENTS: readonly { id: CommunitySegment; label: string; ariaLabel?: string }[] = [
   { id: "for_you", label: "For You" },
   { id: "following", label: "Following" },
   { id: "discover", label: "Discover" },
@@ -21,11 +17,7 @@ export default function CommunitySegments({
   onSelect: (next: CommunitySegment) => void;
 }) {
   return (
-    <div
-      role="group"
-      aria-label="Community view"
-      className="community-segments"
-    >
+    <div role="group" aria-label="Community view" className="community-segments">
       {SEGMENTS.map((seg) => (
         <button
           key={seg.id}

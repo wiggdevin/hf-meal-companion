@@ -1,162 +1,71 @@
 // @vitest-environment jsdom
-/** One typed-first preference question with the shared tile grid as the alternative. */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import PrefsBeat from "./PrefsBeat";
 import { CUISINE_TILE_LABELS, parseAllCuisinesText } from "@/lib/profile/onboarding-prefs-parse";
 import { CUISINES } from "@/lib/profile/cuisines";
+import { btn, fill, pressed, qBtn, qTid, tap } from "@/tests/helpers/coloc/components/Onboarding/_test-helpers";
 
 afterEach(cleanup);
-
 const tiles = CUISINES.map((id) => ({ id, label: CUISINE_TILE_LABELS[id], ariaLabel: CUISINE_TILE_LABELS[id] }));
 const label = (id: string) => CUISINE_TILE_LABELS[id as keyof typeof CUISINE_TILE_LABELS] ?? id;
 const parse = (text: string) => { const r = parseAllCuisinesText(text); return { ids: r.cuisines, none: r.none }; };
-
-function renderBeat(onDone = vi.fn()) {
+const renderBeat = (opts: { initial?: string[] | null; onDone?: ReturnType<typeof vi.fn<(ids: string[]) => void>>; onReviewSafety?: () => void } = {}) => {
+  const onDone = opts.onDone ?? vi.fn<(ids: string[]) => void>();
   render(<PrefsBeat question="Which cuisines do you love?" helper="Pick up to 6." inputLabel="Cuisines"
-    placeholder="e.g. Thai" tiles={tiles} labelFor={label} parse={parse} initial={null} max={6}
-    unreadNote="JADOS didn’t catch a cuisine there." onDone={onDone} />);
+    placeholder="e.g. Thai" tiles={tiles} labelFor={label} parse={parse} initial={opts.initial ?? null} max={6}
+    unreadNote="JADOS didn’t catch a cuisine there." onReviewSafety={opts.onReviewSafety} onDone={onDone} />);
   return onDone;
-}
+};
 
 describe("PrefsBeat", () => {
-  it("a typed answer and the tile grid write one selection", () => {
+  it("writes one selection across typing, grid, and toggling back to typing", () => {
     const onDone = renderBeat();
-    fireEvent.change(screen.getByLabelText("Cuisines"), { target: { value: "thai and mexican" } });
-    screen.getByText("Got it: Thai & SE Asian · Mexican & Latin");
-    fireEvent.click(screen.getByRole("button", { name: "Just pick from the list" }));
-    // The typed reading is now tapped in the grid, and a tap takes one back.
-    expect(screen.getByRole("button", { name: "Thai & SE Asian" }).getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "Thai & SE Asian" }));
-    fireEvent.click(screen.getByRole("button", { name: "Italian" }));
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(onDone).toHaveBeenCalledWith(["latin_american", "italian"]);
+    expect(screen.getByRole("heading", { level: 2, name: "Which cuisines do you love?" }).tagName).toBe("H2");
+    screen.getByRole("form", { name: "Which cuisines do you love?" });
+    fill("Cuisines", "thai and mexican"); screen.getByText("Got it: Thai & SE Asian · Mexican & Latin");
+    tap("Just pick from the list"); expect(pressed("Thai & SE Asian")).toBe("true");
+    tap("Thai & SE Asian"); tap("Italian"); tap("Next"); expect(onDone).toHaveBeenCalledWith(["latin_american", "italian"]); cleanup();
+    const d2 = renderBeat(); fill("Cuisines", "thai"); tap("Just pick from the list"); tap("Italian"); tap("Type instead");
+    expect(qTid("tile-grid")).toBeNull(); screen.getByLabelText("Cuisines"); screen.getByText("Chosen: Thai & SE Asian · Italian");
+    fill("Cuisines", "korean"); tap("Just pick from the list"); expect([pressed("Korean"), pressed("Italian")]).toEqual(["true", "true"]);
+    tap("Type instead"); tap("Next"); expect(d2).toHaveBeenCalledWith(["southeast_asian", "italian", "korean"]);
   });
 
-  it("never reads a health or allergy detail, and says what it did not catch", () => {
-    const onDone = renderBeat();
-    fireEvent.change(screen.getByLabelText("Cuisines"), { target: { value: "I'm allergic to shrimp" } });
-    screen.getByText(/health or allergy detail/);
-    expect((screen.getByRole("button", { name: "Next" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("Cuisines"), { target: { value: "spicy stuff" } });
-    screen.getByText("JADOS didn’t catch a cuisine there.");
-    fireEvent.change(screen.getByLabelText("Cuisines"), { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(onDone).toHaveBeenCalledWith([]);
+  it("blocks health text (jump only when supplied), flags unread input, and handles none/clear", () => {
+    const onReviewSafety = vi.fn(); const onDone = renderBeat({ onReviewSafety });
+    fill("Cuisines", "I'm allergic to shrimp"); screen.getByText(/health or allergy detail/);
+    expect(btn("Next").disabled).toBe(true); expect(screen.getByRole("alert").textContent).not.toMatch(/Avoids/);
+    tap("Review health & allergies"); expect(onReviewSafety).toHaveBeenCalledTimes(1);
+    fill("Cuisines", "spicy stuff"); screen.getByText("JADOS didn’t catch a cuisine there.");
+    fill("Cuisines", ""); tap("Next"); expect(onDone).toHaveBeenCalledWith([]); cleanup();
+    renderBeat(); fill("Cuisines", "I'm allergic to shrimp");
+    expect(qBtn(/Review health/)).toBeNull(); expect(screen.getByRole("alert").textContent).not.toMatch(/Avoids|Foods/); cleanup();
+    const d1 = renderBeat({ initial: ["korean", "italian"] }); fill("Cuisines", "none"); tap("Next");
+    expect(d1).toHaveBeenLastCalledWith([]); cleanup();
+    const d2 = renderBeat(); tap("None of these"); expect(d2).toHaveBeenLastCalledWith([]); cleanup();
+    const d3 = renderBeat(); tap("Just pick from the list"); tap("None of these"); expect(d3).toHaveBeenLastCalledWith([]); cleanup();
+    const d4 = renderBeat({ initial: ["korean"] }); expect(qBtn("None of these")).toBeNull();
+    tap("Clear choices"); expect(d4).not.toHaveBeenCalled(); tap("None of these"); expect(d4).toHaveBeenCalledWith([]); cleanup();
+    renderBeat(); fill("Cuisines", "thai"); expect(qBtn("None of these")).toBeNull();
   });
 
-  it("a typed \"none\" clears every earlier choice, typed or tapped (Sol r1 BLOCK)", () => {
-    const onDone = vi.fn();
-    render(<PrefsBeat question="Q" helper="H" inputLabel="Cuisines" placeholder="p" tiles={tiles} labelFor={label}
-      parse={parse} initial={["korean", "italian"]} max={6} unreadNote="?" onDone={onDone} />);
-    fireEvent.change(screen.getByLabelText("Cuisines"), { target: { value: "none" } });
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(onDone).toHaveBeenLastCalledWith([]);
+  it.each([
+    [["korean", "japanese", "chinese", "italian"], "thai, mexican, greek",
+      "Got it: Thai & SE Asian · Mexican & Latin", /Mediterranean was left out/, "mediterranean"],
+    [[], "mexican, italian, greek, indian, chinese, japanese, korean, thai",
+      null, /Korean · Thai & SE Asian were left out/, "korean"],
+  ])("enforces cap of 6 on typed input (%#)", (initial, text, gotIt, omitted, excluded) => {
+    const onDone = renderBeat({ initial }); fill("Cuisines", text);
+    if (gotIt) expect(screen.getByText(/^Got it:/).textContent).toBe(gotIt);
+    expect(screen.getByRole("status").textContent).toMatch(/Up to 6/);
+    expect(screen.getByRole("status").textContent).toMatch(omitted);
+    tap("Next"); expect(onDone.mock.calls[0][0]).toHaveLength(6); expect(onDone.mock.calls[0][0]).not.toContain(excluded);
   });
 
-  it("\"None of these\" clears nothing and moves on when nothing is chosen, from the box or the grid", () => {
-    const onDone = renderBeat();
-    fireEvent.click(screen.getByRole("button", { name: "None of these" }));
-    expect(onDone).toHaveBeenLastCalledWith([]);
-    cleanup();
-    const again = renderBeat();
-    fireEvent.click(screen.getByRole("button", { name: "Just pick from the list" }));
-    fireEvent.click(screen.getByRole("button", { name: "None of these" }));
-    expect(again).toHaveBeenLastCalledWith([]);
-  });
-
-  it("once anything is chosen \"None of these\" is hidden; \"Clear choices\" clears without advancing", () => {
-    const onDone = vi.fn();
-    render(<PrefsBeat question="Q" helper="H" inputLabel="Cuisines" placeholder="p" tiles={tiles} labelFor={label}
-      parse={parse} initial={["korean"]} max={6} unreadNote="?" onDone={onDone} />);
-    expect(screen.queryByRole("button", { name: "None of these" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Clear choices" }));
-    expect(onDone).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "None of these" }));
-    expect(onDone).toHaveBeenCalledWith([]);
-    // A typed reading counts as a choice too.
-    cleanup();
-    renderBeat();
-    fireEvent.change(screen.getByLabelText("Cuisines"), { target: { value: "thai" } });
-    expect(screen.queryByRole("button", { name: "None of these" })).toBeNull();
-  });
-
-  it("\"Just pick from the list\" toggles back to \"Type instead\" and keeps the selection both ways", () => {
-    const onDone = renderBeat();
-    fireEvent.change(screen.getByLabelText("Cuisines"), { target: { value: "thai" } });
-    fireEvent.click(screen.getByRole("button", { name: "Just pick from the list" }));
-    fireEvent.click(screen.getByRole("button", { name: "Italian" }));
-    fireEvent.click(screen.getByRole("button", { name: "Type instead" }));
-    expect(screen.queryByTestId("tile-grid")).toBeNull();
-    screen.getByLabelText("Cuisines");
-    screen.getByText("Chosen: Thai & SE Asian · Italian");
-    fireEvent.change(screen.getByLabelText("Cuisines"), { target: { value: "korean" } });
-    fireEvent.click(screen.getByRole("button", { name: "Just pick from the list" }));
-    expect(screen.getByRole("button", { name: "Korean" }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("button", { name: "Italian" }).getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "Type instead" }));
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(onDone).toHaveBeenCalledWith(["southeast_asian", "italian", "korean"]);
-  });
-
-  it("typed cuisines past the cap: the read-back names only what was added, and says what was left out", () => {
-    const onDone = vi.fn();
-    render(<PrefsBeat question="Q" helper="H" inputLabel="Cuisines" placeholder="p" tiles={tiles} labelFor={label}
-      parse={parse} initial={["korean", "japanese", "chinese", "italian"]} max={6} unreadNote="?" onDone={onDone} />);
-    fireEvent.change(screen.getByLabelText("Cuisines"), { target: { value: "thai, mexican, greek" } });
-    const line = screen.getByText(/^Got it:/);
-    expect(line.textContent).toBe("Got it: Thai & SE Asian · Mexican & Latin");
-    const note = screen.getByRole("status");
-    expect(note.textContent).toMatch(/Up to 6/);
-    expect(note.textContent).toMatch(/Mediterranean was left out/);
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(onDone.mock.calls[0][0]).toHaveLength(6);
-    expect(onDone.mock.calls[0][0]).not.toContain("mediterranean");
-  });
-
-  it("typed cuisines past the cap with nothing picked: keeps the first six and names the rest", () => {
-    const onDone = vi.fn();
-    render(<PrefsBeat question="Q" helper="H" inputLabel="Cuisines" placeholder="p" tiles={tiles} labelFor={label}
-      parse={parse} initial={[]} max={6} unreadNote="?" onDone={onDone} />);
-    fireEvent.change(screen.getByLabelText("Cuisines"),
-      { target: { value: "mexican, italian, greek, indian, chinese, japanese, korean, thai" } });
-    const note = screen.getByRole("status");
-    expect(note.textContent).toMatch(/Up to 6/);
-    expect(note.textContent).toMatch(/Korean · Thai & SE Asian were left out/);
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(onDone.mock.calls[0][0]).toHaveLength(6);
-    expect(onDone.mock.calls[0][0]).not.toContain("korean");
-  });
-
-  it("a blocked health or allergy answer shows a jump button that calls onReviewSafety", () => {
-    const onReviewSafety = vi.fn();
-    render(<PrefsBeat question="Q" helper="H" inputLabel="Cuisines" placeholder="p" tiles={tiles} labelFor={label}
-      parse={parse} initial={null} max={6} unreadNote="?" onReviewSafety={onReviewSafety} onDone={vi.fn()} />);
-    fireEvent.change(screen.getByLabelText("Cuisines"), { target: { value: "I'm allergic to shrimp" } });
-    expect(screen.getByRole("alert").textContent).not.toMatch(/Avoids/);
-    fireEvent.click(screen.getByRole("button", { name: "Review health & allergies" }));
-    expect(onReviewSafety).toHaveBeenCalledTimes(1);
-  });
-
-  it("without onReviewSafety the notice has no button and never sends the person to Foods", () => {
-    renderBeat();
-    fireEvent.change(screen.getByLabelText("Cuisines"), { target: { value: "I'm allergic to shrimp" } });
-    expect(screen.queryByRole("button", { name: /Review health/ })).toBeNull();
-    expect(screen.getByRole("alert").textContent).not.toMatch(/Avoids|Foods/);
-  });
-
-  it("the question is a heading, which names the form", () => {
-    renderBeat();
-    const heading = screen.getByRole("heading", { level: 2, name: "Which cuisines do you love?" });
-    expect(screen.getByRole("form", { name: "Which cuisines do you love?" })).toBeTruthy();
-    expect(heading.tagName).toBe("H2");
-  });
-
-  it("holds the cap in the grid", () => {
-    renderBeat();
-    fireEvent.click(screen.getByRole("button", { name: "Just pick from the list" }));
-    for (const id of CUISINES.slice(0, 7)) fireEvent.click(screen.getByRole("button", { name: CUISINE_TILE_LABELS[id] }));
-    expect(screen.getAllByRole("button", { pressed: true })).toHaveLength(6);
-    screen.getByText(/Up to 6/);
+  it("holds the cap of 6 in the tile grid", () => {
+    renderBeat(); tap("Just pick from the list");
+    for (const id of CUISINES.slice(0, 7)) tap(CUISINE_TILE_LABELS[id]);
+    expect(screen.getAllByRole("button", { pressed: true })).toHaveLength(6); screen.getByText(/Up to 6/);
   });
 });
