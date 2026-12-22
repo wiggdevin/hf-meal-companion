@@ -27,6 +27,7 @@ import Nutrition from "./Nutrition";
 import Score, { useTraining } from "./Score";
 
 const Widgets = dynamic(() => import("./Widgets"));
+const TrainRow = dynamic(() => import("./TrainRow"), { ssr: false });
 type Section = "More" | "Meal details" | "Meals logged" | "Daily score" | "Share" | "Live widgets";
 type Props = {
   day: ResolvedDay; store: Store; live: TodayLive; today: string; minutes: number | null;
@@ -130,6 +131,7 @@ export default function Today(props: Props) {
         <AskDash title={next?.name ?? "Day plan"} flow="today" label="Ask Dash about tonight"
           context={next ? `${day.date} · ${clock(next.time)} · ${n(next.kcal)} kcal` : day.date} />
       </div>
+      {day.date === props.today && <TrainRow date={day.date} minutes={minutes} />}
       <div className="todayPrimary">
         {primary === "setup" && <><Link href="/settings#goals">Set up your targets</Link>
           <p>You have no calorie or macro targets yet. You can still log what you eat.</p></>}

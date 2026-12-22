@@ -9,6 +9,7 @@ import Notice from "@/components/ui/Notice";
 import Segmented, { tabId } from "@/components/ui/Segmented";
 import { type AccountHandle } from "@/lib/device/account";
 import { todayIso } from "@/lib/settings/date";
+import { workoutOn } from "@/lib/training/day-brief";
 import type { DistanceUnit } from "@/lib/training/device-prefs";
 import { timeText, titleText } from "@/lib/training/figures";
 import { movementGuideFor } from "@/lib/training/movement-guide";
@@ -37,6 +38,8 @@ import StrengthProgram from "./StrengthProgram";
 import TrainingInsights from "./TrainingInsights";
 import { AlertLine, BtnRow, CuesList, equipLabel, LIST_CLS, MovementArt, preferredDistance, Stack } from "./ui";
 import { useTrainingStore } from "./useTrainingStore";
+import FinishMoment from "./studio/FinishMoment";
+import YourDay from "./YourDay";
 
 const ProgramBuilder = dynamic(() => import("./ProgramBuilder"), { ssr: false });
 type TrainTab = "programs" | "routines" | "endurance" | "history";
@@ -114,6 +117,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
         title={`${titleText({ kind: session.kind, title: session.details.title })} in progress, started ${timeText(session.startedAt, session.tz)}`}
         action={{ label: "Open it", onClick: () => setChosen(session.id) }}>
         This session is open as well. Open it to go on with it, finish it or discard it.</Notice>)}
+      {shown && <FinishMoment key={`done:${shown.session.id}`} h={h} held={shown} sessions={sessions} program={activeProgram} />}
       {shown?.session.status === "finished" && <NextMealRow h={h} endedAt={shown.session.endedAt} />}
       {shown && <SessionView key={shown.session.id} store={store} held={shown}
         onFinished={() => setChosen(shown.session.id)} onDiscarded={() => setChosen(null)} onClose={() => setChosen(null)} />}
@@ -122,12 +126,14 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
         onLogged={() => setLogging(null)} onCancel={() => setLogging(null)} />}
       <CoachSheets h={h} />
       {!shown && !logging && <>
+        <YourDay h={h} view={view} program={activeProgram} planned={planned} />
         <CoachCorner h={h} store={store} tz={tz} />
         <TrainHero program={activeProgram} planned={planned} logRun={logRun} logRide={logRide} refusal={startRefusal}
           onStartDay={(d, e) => { void startDay(d, e); }} onStartPlanned={(n) => { void start("lift", n); }}
           onStartLift={() => { void start("lift", null); }} onStartRide={() => { void start("ride", null); }}
           onLog={setLogging} onPick={() => setActiveTab("programs")} onBuild={() => setBuilderOpen(true)} />
-        {progress && <SessionBreakdown day={progress.todayDay} />}
+        {progress && <SessionBreakdown day={progress.todayDay}
+          today={workoutOn(activeProgram, null, todayIso())?.name === progress.todayDay.name} />}
       </>}
       <div hidden={shown !== null || logging !== null}>
         <TrainTabs h={h} store={store} view={view} tz={tz} unit={preferredDistance(h)} activeTab={activeTab}
@@ -206,10 +212,10 @@ function TrainHero({ program, planned, logRun, logRide, refusal, onStartDay, onS
       <RideHint />{refusal && <AlertLine text={refusal.message} />}</CardFrame>
   </Stack>;
 }
-function SessionBreakdown({ day }: { day: ProgramDayDoc }) {
+function SessionBreakdown({ day, today }: { day: ProgramDayDoc; today: boolean }) {
   const guideText = guideSummary(day.guide);
   const equipmentItems = [...new Set(day.exercises.map((ex) => movementGuideFor(ex).equipmentLabel))];
-  return <CardFrame as="section" title={`Today's session · ${day.name}`} meta="Program guide">
+  return <CardFrame as="section" title={`${today ? "Today's" : "Next"} session · ${day.name}`} meta="Program guide">
     <div className="flex flex-col gap-1.5"><span className="train-mono-overline">What you need</span>
       <div className="train-equip-strip">{equipmentItems.map((i) => <span key={i} className="train-equip-tag">{i}</span>)}</div></div>
     <ol className={LIST_CLS}>{day.exercises.map((ex) => {

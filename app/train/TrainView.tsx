@@ -6,6 +6,7 @@ import "@/app/jados-train.css";
 import "@/app/jados-lift.css";
 import "@/app/jados-voice.css";
 import "@/app/jados-music.css";
+import "@/app/jados-day.css";
 import Notice from "@/components/ui/Notice";
 import CardFrame from "@/components/ui/CardFrame";
 import PageTitle from "@/components/ui/PageTitle";

@@ -22,7 +22,7 @@ function mergeCompleted(sessions: readonly LocalTrainingSession[] | null, recent
   return [...byId.values()].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
 }
 
-function bestOfExercise(sets: readonly TrainingSet[]) {
+export function bestOfExercise(sets: readonly TrainingSet[]) {
   let load: number | null = null;
   let unit: "kg" | "lb" | null = null;
   let reps: number | null = null;

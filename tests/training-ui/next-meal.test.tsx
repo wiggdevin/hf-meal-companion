@@ -60,8 +60,9 @@ describe("the next meal after a session", () => {
       (c) => { expect(c.textContent).toContain("Your planned recipes could not be checked just now."); }],
   ])("%s", async (_, over, setup, check) => { setup(); check(await runFinished(over)); });
   it("the rules could not be read: no meal looks checked, at first or after a later read failed", async () => {
-    reads.eligible.mockRejectedValueOnce(new Error("503"));
+    reads.eligible.mockRejectedValue(new Error("503"));
     expect((await runFinished()).querySelector('[data-rule-mark="unknown"]')).not.toBeNull();
+    reads.eligible.mockResolvedValue(CLEARED);
     await act(async () => { window.dispatchEvent(new Event("focus")); });
     await waitFor(() => expect(document.querySelector("[data-rule-mark]")).toBeNull());
     reads.eligible.mockRejectedValueOnce(new Error("503"));
@@ -103,6 +104,6 @@ describe("the next meal after a session", () => {
   it("a session of another day shows no meal", async () => {
     plan(); await openTrain(); await tap("Log run"); type("Minutes", "30"); await tap("Yesterday"); type("Ended at", "19:00");
     await tap("Save run"); await tap(/Run.*Mar 9/); await button("Correct details");
-    noRow(); expect(reads.eligible).not.toHaveBeenCalled();
+    noRow(); expect(screen.queryByRole("region", { name: "Session finished" })).toBeNull();
   });
 });
