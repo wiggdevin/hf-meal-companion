@@ -87,8 +87,9 @@ describe("a lift that is not running", () => {
   it("takes no effort, rest or correction from a screen that has not heard of the pause", async () => {
     await lift(); await addSet(); await sees(SAVED); await tap("Correct Set 1 of Squat");
     await record((await live()).id, { type: "pause" }); const before = await live();
-    fireEvent.click(await button("2 more reps")); fireEvent.click(await button("Skip rest"));
-    fireEvent.click(await button("+30 s, add 30 seconds of rest")); fireEvent.click(await button("Remove Set 1 of Squat"));
+    // Found first, then tapped in one go: the first refusal tells the screen about the pause, and a slow lookup would let it close the correction.
+    const taps = []; for (const name of ["2 more reps", "Skip rest", "+30 s, add 30 seconds of rest", "Remove Set 1 of Squat"]) taps.push(await button(name));
+    taps.forEach((tapped) => fireEvent.click(tapped));
     await waitFor(() => noBtn("Skip rest")); await sees("Resume the lift to record the next set.");
     const now = await live(); expect([now.sets, now.rest]).toEqual([before.sets, before.rest]);
     const correct = await button("Correct Set 1 of Squat"); await waitFor(() => expect(correct.getAttribute("aria-busy")).toBeNull());
