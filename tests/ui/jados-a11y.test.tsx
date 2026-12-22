@@ -167,9 +167,9 @@ describe("JADOS Apple A11y — live regions, icon controls, headings, and PageTi
     const { container } = render(<MotionConfig reducedMotion="always">{withCaps(<>
       {todayElement(undefined, { health: HEALTH })}
       <CommunityTop {...communityBase()} messages={vi.fn()} />
-      <Widgets row={HEALTH.row} minutes={40} protein={98} partial={false} water={BASE_WATER}
+      <Widgets row={HEALTH.row} sleep={300} minutes={40} protein={98} partial={false} water={BASE_WATER}
         next={{ name: "Dinner", time: "18:30" }} onWater={vi.fn()} onPlan={vi.fn()} onScore={vi.fn()} />
-      <Score row={HEALTH.row} minutes={40} protein={98} partial={false} onOpen={vi.fn()} />
+      <Score row={HEALTH.row} sleep={300} minutes={40} protein={98} partial={false} onOpen={vi.fn()} />
       <MacroRing shares={[30, 45, 25]} label="Kcal logged" kcal="1,440" />
       <ProteinChart week={[{ date: "2026-12-11", label: "F", value: 140 }, { date: "2026-12-12", label: "S", value: 160 }]} />
       <Disclosure title="Macro breakdown"><p>Details</p></Disclosure><CloseButton onClick={vi.fn()} /><TabBar />
@@ -230,7 +230,7 @@ describe("JADOS accessible names & reproduced control defects", () => {
   it("exposes accessible names & single h1 on AskDash, Widgets, CartProgress, DayRings, and FirstRun", () => {
     renderCaps(<>
       <AskDash title="Salmon rice bowl" context="620 kcal" flow="today" />
-      <Widgets row={null} minutes={30} protein={98} partial={false} next={{ name: "Dinner", time: "18:30" }}
+      <Widgets row={null} sleep={null} minutes={30} protein={98} partial={false} next={{ name: "Dinner", time: "18:30" }}
         onWater={vi.fn()} onPlan={vi.fn()} onScore={vi.fn()} />
       <CartProgress total={10} done={4} />
       <DayRings type="progress" items={[{ nutrient: "protein", value: 98, target: 160 }]} />

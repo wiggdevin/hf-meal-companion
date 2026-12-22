@@ -79,7 +79,7 @@ describe("the sentence", () => {
     ["held after training", { workout: todaysWorkout(null, [ran]), meal: held, meals: "next", minutes: 780, after: null }, "Training's done. Check your next meal on Today before you eat it."],
     ["held on a quiet day", { workout: todaysWorkout(null, []), meal: held, meals: "next", minutes: 780, after: null }, "No session planned today. Check your next meal on Today before you eat it."],
     ["a meal hours past is not a reason to wait", { workout: pending, meal: meal("08:00"), meals: "next", minutes: 780, after: null }, "Bean stew was planned for 8:00 am and isn't logged. Lower A is still open."],
-    ["no meal planned is not all meals eaten", { workout: todaysWorkout(null, [ran]), meal: null, meals: "unplanned", minutes: 780, after: null }, "Training's done. No other meal is planned yet."],
+    ["no meal planned is not all meals eaten", { workout: todaysWorkout(null, [ran]), meal: null, meals: "unplanned", minutes: 780, after: null }, "Training's done. Your next meal isn't planned yet."],
     ["everything done", { workout: todaysWorkout(null, [ran]), meal: null, meals: "done", minutes: 780, after: null }, "Training and meals are done. The rest is sleep."],
     ["done, food hours away", { workout: todaysWorkout(null, [ran]), meal: meal("18:30"), meals: "next", minutes: 800, after: null }, "Training's done. Next up is Bean stew at 6:30 pm."],
     ["done, food left", { workout: todaysWorkout(null, [ran]), meal: meal("18:30"), meals: "next", minutes: 1050, after: null }, "Training's done. Now eat: Bean stew, planned for 6:30 pm."],

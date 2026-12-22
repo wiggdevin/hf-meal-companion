@@ -25,8 +25,11 @@ type Given = { details: Partial<SessionDetails>; baseRev: number };
 
 function finishText(s: TrainingSession): string {
   if (s.kind !== "lift") return `You can correct the ${kindText(s.kind).toLowerCase()} afterwards, but not continue it.`;
-  const sets = liveSets(s); const done = sets.filter((x) => x.done).length; const open = sets.length - done;
-  return `${done} ${done === 1 ? "set is" : "sets are"} done${open > 0 ? `, and ${open} not done` : ""}. `
+  const sets = liveSets(s); const done = sets.filter((x) => x.done); const begun = new Set(done.map((x) => x.exercise));
+  // An exercise nobody began holds one waiting set, however many are planned: it is counted as an exercise, not as a set.
+  const open = sets.filter((x) => !x.done && begun.has(x.exercise)).length; const waiting = new Set(sets.filter((x) => !begun.has(x.exercise)).map((x) => x.exercise)).size;
+  const left = [open > 0 && `${open} not done`, waiting > 0 && `${waiting} ${waiting === 1 ? "exercise" : "exercises"} not started`].filter(Boolean).join(" and ");
+  return `${done.length} ${done.length === 1 ? "set is" : "sets are"} done${left && `, ${left}`}. `
     + "You can correct the lift afterwards, but not continue it.";
 }
 /** Pause, finish and discard of one live session, with their questions. Shared by the lift bar and the run/ride card. */

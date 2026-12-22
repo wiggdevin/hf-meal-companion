@@ -24,6 +24,7 @@ import { openSlotCard } from "@/lib/today/open-slot-card";
 import { clock, useSettledMeal } from "@/components/today/overview/NextMealRow";
 import { Art, Avatar, Icon, Kit, PassSheet, Wordmark } from "./Kit";
 import Nutrition from "./Nutrition";
+import { useNights } from "@/components/training/useNights";
 import Score, { useTraining } from "./Score";
 
 const Widgets = dynamic(() => import("./Widgets"));
@@ -69,7 +70,7 @@ function MealRows({ day, store, live, onEntry, onDate, today, onLeave }: Props &
 export default function Today(props: Props) {
   const { day, health, bodyEnabled, water, logButton, onScan, onWater, needsTargets, onLogMeal } = props;
   const { look } = useAppearance();
-  const minutes = useTraining(day.date, bodyEnabled);
+  const minutes = useTraining(day.date, bodyEnabled), sleep = useNights(day.date, bodyEnabled)(day.date) ?? null;
   const next = nextMeal(day.slots, props.minutes, props.hold);
   const planned = next && day.slots.find((s) => s.slot === next.slot);
   const partial = dayHasPartialNutrition(day);
@@ -148,7 +149,7 @@ export default function Today(props: Props) {
         <button type="button" aria-haspopup="dialog" aria-expanded={section !== null} onClick={() => show("More")}>
           <span><Icon name="dots" size={21} /></span>More</button>
       </div>
-      <Score row={health.row} minutes={minutes} protein={day.consumed.protein} partial={partial} />
+      <Score row={health.row} sleep={sleep} minutes={minutes} protein={day.consumed.protein} partial={partial} />
       <Nutrition day={day} live={props.live} store={props.store} water={water} />
     </div>
     <PassSheet dialogRef={panel} title={section} titleId={sheetTitleId} ariaLabel="Day details"
@@ -188,7 +189,7 @@ export default function Today(props: Props) {
         {health.offline && <p>Showing saved readings while offline.</p>}
         <Link href="/train" className="primary">Activity and sleep</Link>
       </>}
-      {section === "Live widgets" && <Widgets row={health.row} minutes={minutes} water={water} next={next}
+      {section === "Live widgets" && <Widgets row={health.row} sleep={sleep} minutes={minutes} water={water} next={next}
         protein={day.consumed.protein} partial={partial} onScore={() => show("Daily score")} onPlan={openPlan}
         onWater={() => leaveFor(onWater)} />}
     </PassSheet>

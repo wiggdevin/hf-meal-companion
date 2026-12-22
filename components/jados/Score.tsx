@@ -21,12 +21,12 @@ export function useTraining(date: string, enabled: boolean) {
   return enabled && result?.date === date ? result.minutes : undefined;
 }
 
-export default function Score({ row, minutes, protein, partial, onOpen }: {
-  row: DailyHealthRow | null; minutes?: number; protein: number; partial: boolean; onOpen?: () => void;
+export default function Score({ row, sleep, minutes, protein, partial, onOpen }: {
+  row: DailyHealthRow | null; sleep: number | null; minutes?: number; protein: number; partial: boolean; onOpen?: () => void;
 }) {
-  const sleep = row?.sleep_minutes, score = row?.readiness_score ?? "—";
+  const score = row?.readiness_score ?? "—";
   const stats = [
-    ["moon", "Sleep", sleep == null ? "—" : `${Math.floor(sleep / 60)}h ${Math.round(sleep % 60)}m`],
+    ["moon", "Sleep", sleep === null ? "—" : `${Math.floor(sleep / 60)}h ${Math.round(sleep % 60)}m`],
     ["weight", "Training", minutes == null ? "—" : `${minutes} min`],
     ["walk", "Steps", row?.steps?.toLocaleString("en-US") ?? "—"],
     ["foods", "Protein", `${partial ? "≥" : ""}${Math.round(protein)} g`],

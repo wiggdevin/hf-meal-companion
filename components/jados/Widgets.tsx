@@ -10,11 +10,11 @@ import { Icon, Kit, Wordmark } from "./Kit";
 import Score from "./Score";
 
 type Props = {
-  row: DailyHealthRow | null; water?: WaterRead; minutes?: number; protein: number; partial: boolean;
+  row: DailyHealthRow | null; sleep: number | null; water?: WaterRead; minutes?: number; protein: number; partial: boolean;
   next: { name: string; time: string } | null; onWater: () => void; onPlan: () => void; onScore: () => void;
 };
 
-function LockPreview({ row, minutes, protein, partial, onScore }: Props) {
+function LockPreview({ row, sleep, minutes, protein, partial, onScore }: Props) {
   const [hidden, setHidden] = useState(true), [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const tick = window.setInterval(() => setNow(new Date()), 15_000);
@@ -27,7 +27,7 @@ function LockPreview({ row, minutes, protein, partial, onScore }: Props) {
     <button className="privacySwitch" type="button" aria-pressed={hidden} onClick={() => setHidden(!hidden)}>
       {hidden ? "Show readings" : "Hide readings"}</button>
     <div className="lockset">{hidden ? <div className="pill">Readings hidden <Icon name="moon" /></div>
-      : <Score row={row} minutes={minutes} protein={protein} partial={partial} onOpen={onScore} />}</div>
+      : <Score row={row} sleep={sleep} minutes={minutes} protein={protein} partial={partial} onOpen={onScore} />}</div>
   </div>;
 }
 export default function Widgets(props: Props) {

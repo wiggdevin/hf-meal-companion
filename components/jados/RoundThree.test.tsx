@@ -121,7 +121,7 @@ describe("Round 3 live actions", () => {
     tap("Next training week"); expect(txt("Week 2 of 4")).toBeTruthy();
     tap("Save schedule"); expect(txt("Saved in Train on this device")).toBeTruthy();
     fireEvent.click(txt("Undo")); expect(txt("Save schedule")).toBeTruthy(); cleanup();
-    render(<Widgets row={null} minutes={45} protein={98} partial={false} next={null}
+    render(<Widgets row={null} sleep={null} minutes={45} protein={98} partial={false} next={null}
       onWater={vi.fn()} onPlan={vi.fn()} onScore={vi.fn()} />);
     tap("Lock Screen preview"); noTxt("98 g"); tap("Show readings"); expect(txt("98 g")).toBeTruthy();
     tap("Hide readings"); noTxt("98 g");

@@ -85,14 +85,14 @@ export function daySentence(p: {
   const gap = meal ? minutesUntil(meal.time, minutes) : 0; const at = meal ? clock12(meal.time) : "";
   if (planned && !met) {
     const open = `${planned.name} is ${meals === "done" ? "what's left today" : "on today's plan"}${about(planned.minutes)}.`;
-    if (!meal) return meals === "done" ? open : `${open} No other meal is planned yet.`;
+    if (!meal) return meals === "done" ? open : `${open} Your next meal isn't planned yet.`;
     if (meal.mark) return `${open} ${LOOK_FIRST}`;
     if (gap < -LATE_MIN) return `${meal.name} was planned for ${at} and isn't logged. ${planned.name} is still open.`;
     return gap >= (planned.minutes ?? 45) + AROUND_MIN ? `There's time for ${planned.name} before ${meal.name} at ${at}.`
       : gap > 0 ? `Eat first: ${meal.name} at ${at}. Then ${planned.name}.` : `Eat first: ${meal.name}. Then ${planned.name}.`;
   }
   if (done.length > 0) {
-    if (!meal) return meals === "done" ? "Training and meals are done. The rest is sleep." : "Training's done. No other meal is planned yet.";
+    if (!meal) return meals === "done" ? "Training and meals are done. The rest is sleep." : "Training's done. Your next meal isn't planned yet.";
     if (meal.mark) return `Training's done. ${LOOK_FIRST}`;
     if (gap < -LATE_MIN) return `Training's done. ${meal.name} was planned for ${at} and isn't logged.`;
     return isMealNow(meal.time, minutes) ? `Training's done. Now eat: ${meal.name}, planned for ${at}.` : `Training's done. Next up is ${meal.name} at ${at}.`;

@@ -15,6 +15,7 @@ import NativeAppleHealthCard from "@/components/body/NativeAppleHealthCard";
 import HeaderAvatar from "@/components/HeaderAvatar";
 import Training from "@/components/jados/Training";
 import TrainingArea from "@/components/training/TrainingArea";
+import { useNights } from "@/components/training/useNights";
 import HealthSourcesSheet from "@/components/HealthSourcesSheet";
 import { parseProgramDoc, storedActiveProgram, subscribeActiveProgram } from "@/lib/training/active-program";
 import { useBodyDashboard } from "@/lib/health/body-page";
@@ -24,6 +25,8 @@ export default function TrainView() {
   const programRaw = useSyncExternalStore(subscribeActiveProgram, storedActiveProgram, () => null);
   const hasActiveProgram = parseProgramDoc(programRaw) !== null;
   const { daily: state, chart, estimate, estimateStatus, retryEstimate, pendingProposal, profile, reload, onProposalDecided } = useBodyDashboard();
+  const slept = useNights(chart.at(-1)?.local_date ?? null, state !== null && !state.disabled, chart.length);
+  const week = chart.map((d) => { const night = slept(d.local_date); return night === undefined ? d : { ...d, sleep_minutes: night }; });
   const unreachable = state !== null && !state.disabled && state.offline && state.response === null;
   const empty = state !== null && (state.disabled || state.response === null);
   const profileFailure: ProfileFailureProps = profile.status === "error" ? { profileFailed: true, onRetryProfile: profile.retry } : {};
@@ -43,7 +46,7 @@ export default function TrainView() {
           meta="Body data turns on once you connect a source in Settings." />}
         {!hasActiveProgram && empty && <Training />}
         {state !== null && !state.disabled && state.response !== null && (
-          <BodyDashboard response={state.response} chart={chart} fetchedAt={state.fetchedAt} offline={state.offline}
+          <BodyDashboard response={state.response} chart={week} fetchedAt={state.fetchedAt} offline={state.offline}
             estimate={estimate} estimateStatus={estimateStatus} onRetryEstimate={retryEstimate}
             pendingProposal={pendingProposal} onProposalDecided={onProposalDecided} profile={profile.state}
             {...profileFailure} onOpenSources={() => setSheetOpen(true)} />
