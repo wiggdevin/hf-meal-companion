@@ -43,8 +43,8 @@ export default function RestPanel({ store, session, onSaid }: {
   }));
   const skip = async () => setRefusal(await store.change(session.id, (s) => {
     refuseUnlessActive(s);
-    // Only the rest on screen: a newer set's rest, started in another tab, keeps running.
-    return s.rest && s.rest.endsAt === rest?.endsAt && s.rest.setId === rest.setId ? [{ type: "rest_clear" }] : []; }));
+    // The rest of the set on screen, also when it was made longer a moment ago. A newer set's rest, started in another tab, keeps running.
+    return s.rest && restedSet(s)?.id === restedSet(session)?.id ? [{ type: "rest_clear" }] : []; }));
   const last = restedSet(session);
   const rate = async (set: TrainingSet, rpe: number, spoken: string) => {
     tapFeedback("light");

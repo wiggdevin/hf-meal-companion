@@ -1,5 +1,5 @@
 "use client";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { AnimatePresence } from "motion/react";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
@@ -24,19 +24,33 @@ function finishText(s: TrainingSession): string {
     + "You can correct the lift afterwards, but not continue it.";
 }
 /** Pause, finish and discard of one live session, with their questions. Shared by the lift bar and the run/ride card. */
-export function useSessionControls({ store, session, onFinished, onDiscarded, given, finishDisabled = false, onSaid }: LiveProps & {
+export function useSessionControls({ store: base, session, onFinished, onDiscarded, given, finishDisabled = false, onSaid }: LiveProps & {
   given?: Given; finishDisabled?: boolean; onSaid: (t: string) => void;
 }) {
   const [asking, setAsking] = useState<"finish" | "discard" | null>(null);
   const [refusal, setRefusal] = useState<Refusal>(null);
   const paused = session.status === "paused"; const noun = kindText(session.kind).toLowerCase();
+  // Every write made on this screen goes through here, so the lift never ends over one that has yet to be stored or has just failed.
+  const inFlight = useRef(new Set<Promise<Refusal>>());
+  const store: TrainingStore = { ...base, change: async (...args) => {
+    const write = base.change(...args); inFlight.current.add(write);
+    try {
+      const failed = await write;
+      // The reason is on the page, behind this question: let it be read first.
+      if (failed) setAsking((a) => (a === "finish" ? null : a));
+      return failed;
+    } finally { inFlight.current.delete(write); }
+  } };
   const pause = async () => {
     const failed = await store.change(session.id, () => [{ type: paused ? "resume" : "pause" }]);
     setRefusal(failed); if (!failed) onSaid(paused ? "Resumed." : "Paused.");
   };
   const end = async (how: "finish" | "discard", at?: string) => {
     setAsking(null); if (how === "finish" && finishDisabled) return;
-    const failed = await store.end(session.id, how === "finish"
+    while (how === "finish" && inFlight.current.size > 0) {
+      if ((await Promise.all(inFlight.current)).some((failed) => failed !== null)) return;
+    }
+    const failed = await base.end(session.id, how === "finish"
       ? { type: "finish", ...(at ? { at, endGiven: true } : {}), ...given } : { type: "discard" });
     setRefusal(failed); if (!failed) (how === "finish" ? onFinished : onDiscarded)();
   };
@@ -46,7 +60,7 @@ export function useSessionControls({ store, session, onFinished, onDiscarded, gi
     {asking === "discard" && <ConfirmSheet key="discard" title={`Discard this ${noun}?`} confirmLabel="Discard" destructive
       cancelLabel="Keep it" onConfirm={() => { void end("discard"); }} onCancel={() => setAsking(null)}>
       Nothing of it is kept as a workout. This can&apos;t be undone.</ConfirmSheet>}</AnimatePresence>;
-  return { paused, noun, refusal, sheets, ask: setAsking,
+  return { store, paused, noun, refusal, sheets, ask: setAsking,
     pause: () => { void pause(); }, finishAt: (at: string) => { void end("finish", at); } };
 }
 type Controls = ReturnType<typeof useSessionControls>;

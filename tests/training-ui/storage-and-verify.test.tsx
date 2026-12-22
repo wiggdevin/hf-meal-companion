@@ -91,6 +91,43 @@ describe("slow and failing storage", () => {
       await tap("Complete set 1"); await button("Complete set 2"); noText(FAILED);
       expect((await sets()).map((s) => [s.reps, s.done])).toEqual([[5, true]]);
     });
+    it("a waiting set can't be completed meanwhile, so its success never hides that the other failed", async () => {
+      await lift(); await addLater("60", "5", false); clock(2 * SECOND); await figures("60", "6"); const write = holding("set_add");
+      await tap("Complete set 2"); await settled(); expect(await busy("Complete Set 1 of Squat")).toBe("true");
+      await tap("Complete Set 1 of Squat"); await write.fail(); await sees(FAILED); noText(/recorded/);
+      expect(inputVal("Reps")).toBe("6"); expect((await sets()).map((s) => [s.reps, s.done])).toEqual([[5, false]]);
+      await tap("Complete Set 1 of Squat"); await sees(/^Set recorded/); noText(FAILED);
+    });
+    it("a failed set is not carried over to another exercise", async () => {
+      const write = await begin(); expect(await busy("Switch or add exercise")).toBe("true");
+      await tap("Switch or add exercise"); await write.fail(); await sees(FAILED); expect(inputVal("Reps")).toBe("5");
+      await tap("Complete set 1"); await button("Complete set 2");
+      expect((await sets()).map((s) => [s.exercise, s.reps, s.done])).toEqual([["Squat", 5, true]]);
+    });
+    it.each([["confirmed while it is being stored", true], ["still asking when it fails", false]])(
+      "a lift is not finished over a set that could not be stored: %s", async (_, confirmed) => {
+        const write = await begin(); await tap("Finish lift"); if (confirmed) await confirm("Finish");
+        await write.fail(); await sees(FAILED); await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect((await live()).status).toBe("active"); expect(inputVal("Reps")).toBe("5");
+        await tap("Complete set 1"); await button("Complete set 2"); await tap("Finish lift"); await confirm("Finish"); await button("Correct details");
+        expect((await sets()).map((s) => [s.reps, s.done])).toEqual([[5, true]]);
+      });
+    it("a finish confirmed while a set is being stored waits for it and keeps it", async () => {
+      const write = await begin(); await tap("Finish lift"); await confirm("Finish"); await write.release();
+      await button("Correct details"); expect((await live()).status).toBe("finished");
+      expect((await sets()).map((s) => [s.reps, s.done])).toEqual([[5, true]]);
+    });
+    it("a lift is not finished over a correction that could not be stored", async () => {
+      await lift(); await addLater("60", "5", false); await tap("Correct Set 1 of Squat");
+      fireEvent.change(correcting("Reps"), { target: { value: "8" } }); const write = holding("set_update");
+      await tap("Save set"); await settled(); await tap("Finish lift"); await confirm("Finish"); await write.fail();
+      await sees(FAILED); expect((await live()).status).toBe("active"); expect((correcting("Reps") as HTMLInputElement).value).toBe("8");
+    });
+    it("Skip rest, tapped before the 30 seconds more are stored, still ends the rest", async () => {
+      await lift(); await tap("Complete set 1"); await restLeft(); const write = holding("rest_start");
+      await tap("+30 s, add 30 seconds of rest"); await tap("Skip rest"); await write.release();
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull()); expect((await live()).rest).toBeNull();
+    });
     it.each(["corrects its side", "removes it"])("a second tap adds nothing when another tab %s meanwhile", async (what) => {
       const write = await begin(); type("Reps", "4"); await tap("Complete set 1"); await write.release();
       const { id, sets: [{ id: setId, rev: baseRev }] } = await live();
@@ -105,9 +142,12 @@ describe("slow and failing storage", () => {
         await button("Complete set 2"); expect([inputVal("Weight"), inputVal("Reps")]).toEqual(["60", "8"]);
         await reopen(); await button("Complete set 2"); expect([inputVal("Weight"), inputVal("Reps")]).toEqual(["60", "8"]);
       }],
-    ["the next exercise, opened while the last set is being stored, stays open",
+    ["the exercise on screen stays until its set is stored, then the next one opens",
       async () => undefined, () => tap("Switch or add exercise"),
-      async () => expect(screen.queryByLabelText("Exercise")).not.toBeNull()],
+      async () => {
+        await button("Complete set 2"); expect(screen.queryByLabelText("Exercise")).toBeNull();
+        await tap("Switch or add exercise"); expect(screen.queryByLabelText("Exercise")).not.toBeNull();
+      }],
   ])("%s", async (_, prep, mid, check) => {
     await lift(); await prep(); const write = holding("set_complete");
     await tap("Complete set 1"); await settled(); await mid(); await write.release(); await check();

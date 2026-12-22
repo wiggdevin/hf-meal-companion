@@ -14,7 +14,7 @@ import { plannedSetsDone, repRange } from "@/lib/training/progression";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
 import { exerciseKey, liveSets, refuseChanged, refuseUnlessActive, SET_FIGURES, TrainingRefused } from "@/lib/training/shared";
 import IntervalTimer from "../IntervalTimer";
-import { afterSet, checkDraft, draftOf, draftUnit, nextDraft, nextSetNumber, priorFigures, SetRow, setsByExercise } from "../sets";
+import { afterSet, BUSY, checkDraft, draftOf, draftUnit, nextDraft, nextSetNumber, priorFigures, SetRow, setsByExercise } from "../sets";
 import type { Refusal } from "../store";
 import { AlertLine, CuesList, LIST_CLS, MovementArt, plural } from "../ui";
 import { useWakeLock } from "../useWakeLock";
@@ -25,6 +25,8 @@ import RestPanel from "./RestPanel";
 import { DiscardButton, LiftBar, useSessionControls, type LiveProps } from "./session-controls";
 import SetConsole from "./SetConsole";
 
+/** What is being stored: the set in the console, or a waiting set by its id. */
+const CONSOLE = "console";
 const seeded = (session: TrainingSession, set: TrainingSet) =>
   session.details.title !== null && set.addedAt === session.startedAt && set.rev === 1
   && !set.done && set.side === null && set.group === null && set.suggestion === null
@@ -39,8 +41,8 @@ function refuseStaleTap(shown: TrainingSession, now: TrainingSession, d: SetDraf
 }
 
 /** A lift in progress: the movement on screen, the next set under the thumb, the rest of the workout below. */
-export default function LiveLift({ store, session, onFinished, onDiscarded }: LiveProps) {
-  const { h } = store;
+export default function LiveLift({ store: base, session, onFinished, onDiscarded }: LiveProps) {
+  const { h } = base;
   const guide = (() => {
     const title = session.details.title?.trim();
     const prog = title ? readActiveProgram(h) : null;
@@ -60,13 +62,14 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Li
   const [addedByUser, setAddedByUser] = useState<ReadonlySet<string>>(() => new Set());
   const newest = useRef(draft);
   const lastTap = useRef<number | null>(null);
-  const storing = useRef(false);
-  const [saving, setSaving] = useState(false);
-  const completing = useRef(new Set<string>());
+  const storing = useRef<string | null>(null);
+  const [saving, setSaving] = useState<string | null>(null);
+  // The set on screen has to stay on screen until it is stored, or it could fail behind another exercise.
+  const held = saving === CONSOLE ? BUSY : {};
   const fields = useRef<HTMLDivElement>(null);
   const went = useRef(false);
-  const controls = useSessionControls({ store, session, onFinished, onDiscarded, onSaid: setSaid });
-  const { paused } = controls;
+  const controls = useSessionControls({ store: base, session, onFinished, onDiscarded, onSaid: setSaid });
+  const { paused, store } = controls;
   useWakeLock(!paused);
   useEffect(() => {
     if (went.current) (document.getElementById("exercise-name") ?? fields.current)?.focus();
@@ -81,23 +84,28 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Li
   const others = groups.filter((g) => g !== current);
   const change = (next: SetDraft) => { newest.current = next; setDraft(next); keepSetDraft(h, session.id, next); };
   const go = (ex: string) => {
+    if (storing.current === CONSOLE) return;
     went.current = true; setRefusal(null); const next = nextDraft(session, ex, draft.unit);
     const fresh = !groups.some((g) => exerciseKey(g.name) === exerciseKey(ex) && g.sets.some((s) => s.done));
     change(ex && fresh && !next.reps && range ? { ...next, reps: String(range.low) } : next);
   };
   const restText = () => (rest > 0 ? ` Rest started, ${lengthText(rest * 1000)}.` : "");
   const restOpt = () => (rest > 0 ? { restSeconds: rest } : {});
+  /** One set at a time, whichever button it came from: no tap is made against a set that may yet fail, and no success clears another's error. */
+  const storeSet = async (what: string, build: Parameters<typeof store.change>[1]) => {
+    storing.current = what; setSaving(what); setRefusal(null);
+    try { const failed = await store.change(session.id, build); setRefusal(failed); return failed; }
+    finally { storing.current = null; setSaving(null); }
+  };
   const addSet = async (done: boolean, tapped: number) => {
     const { figures, valid } = checkDraft(draft);
     const delta = tapped - (lastTap.current ?? -Infinity);
-    if (!valid || storing.current || (delta >= 0 && delta < 1000)) return;
+    if (!valid || storing.current !== null || (delta >= 0 && delta < 1000)) return;
     lastTap.current = tapped;
-    // One set at a time: the buttons wait until this one is stored, so no tap is made against a set that may yet fail or change.
-    storing.current = true; setSaving(true); setRefusal(null);
     const seed = pending; const setId = seed?.id ?? crypto.randomUUID();
     if (!seed) setAddedByUser((prev) => new Set(prev).add(setId));
     let number = 0;
-    const failed = await store.change(session.id, (s) => {
+    const failed = await storeSet(CONSOLE, (s) => {
       refuseUnlessActive(s); refuseStaleTap(session, s, draft);
       if (seed) {
         number = 1; const upd = { type: "set_update" as const, setId, baseRev: seed.rev, patch: figures };
@@ -106,7 +114,6 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Li
       number = nextSetNumber(s, draft);
       const add = { type: "set_add" as const, setId, exercise: draft.exercise, fields: figures };
       return done ? [add, { type: "set_complete", setId, baseRev: 1, ...restOpt() }] : [add]; });
-    storing.current = false; setSaving(false); setRefusal(failed);
     // A set that was not stored comes back as it was typed, whatever was typed over it since.
     if (failed) { lastTap.current = null; if (newest.current !== draft) change(draft); return; }
     if (draft.load !== "") rememberTrainingPrefs(h, { loadUnit: draft.unit });
@@ -114,16 +121,16 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Li
     setSaid(done ? `Set ${number} recorded.${restText()}` : `Set ${number} added.`);
   };
   const complete = async (set: TrainingSet) => {
-    if (completing.current.has(set.id)) return;
-    completing.current.add(set.id); let made = false;
-    const failed = await store.change(session.id, (s) => {
+    if (storing.current !== null) return;
+    let made = false;
+    const failed = await storeSet(set.id, (s) => {
       const now = s.sets.find((x) => x.id === set.id);
       made = !now?.done; if (made) { refuseUnlessActive(s); refuseChanged(set, now, SET_FIGURES); }
       return made ? [{ type: "set_complete", setId: set.id, baseRev: set.rev, ...restOpt() }] : []; });
-    completing.current.delete(set.id); setRefusal(failed); if (!failed && made) setSaid(`Set recorded.${restText()}`);
+    if (!failed && made) setSaid(`Set recorded.${restText()}`);
   };
   const rows = (sets: TrainingSet[]) => <ol className={LIST_CLS}>{sets.map((s) => (
-    <SetRow key={s.id} store={store} session={session} set={s} live readOnly={paused} onComplete={paused ? undefined : (x) => { void complete(x); }} />))}</ol>;
+    <SetRow key={s.id} store={store} session={session} set={s} live readOnly={paused} busy={saving !== null} onComplete={paused ? undefined : (x) => { void complete(x); }} />))}</ol>;
   // With a plan, a movement is finished when its planned sets are (on both sides, when sides are used); without one, any set counts.
   const planned = guide?.mode === "lift" ? guide.sets : null;
   const finished = (g: { sets: TrainingSet[] }) => {
@@ -147,7 +154,7 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Li
           <div className="flex min-w-0 flex-1 flex-col"><strong className="break-words text-body font-semibold text-charcoal">{g.name}</strong>
             <span className="text-caption text-muted">{done > 0 ? `${plural(done, "set")} done${planned !== null && done < planned ? ` of ${planned}` : ""}`
               : planned !== null ? `${plural(planned, "set")} to do` : "Not started"}</span></div>
-          <Button variant="ghost" aria-label={`${verb} ${g.name}`} onClick={() => go(g.name)}>{verb}</Button></div>
+          <Button variant="ghost" aria-label={`${verb} ${g.name}`} {...held} onClick={() => go(g.name)}>{verb}</Button></div>
         {!waiting && (done === g.sets.length && finished(g)
           ? <Disclosure variant="row" size="sm" title={plural(done, "set")}>{rows(g.sets)}</Disclosure> : rows(g.sets))}</li>;
     })}</ul></CardFrame>;
@@ -166,11 +173,11 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Li
         {guide?.mode === "interval" && guide.workSeconds < 600 && <IntervalTimer h={h} sessionId={session.id}
           workSeconds={guide.workSeconds} restSeconds={guide.restSeconds} totalRounds={guide.rounds} holdOnly={guide.holdOnly} />}
         <CardFrame as="section" aria-label={draft.exercise}>
-          {past && nextUp && <Button variant="primary" size="lg" block onClick={() => go(nextUp)}>
+          {past && nextUp && <Button variant="primary" size="lg" block {...held} onClick={() => go(nextUp)}>
             <span className="truncate">{`Next up: ${nextUp}`}</span></Button>}
           {past && !nextUp && <Button variant="primary" size="lg" block onClick={() => controls.ask("finish")}>That&apos;s the workout. Finish</Button>}
           {paused ? <p className="m-0 text-caption text-graphite">Resume the lift to record the next set.</p>
-            : <SetConsole ref={fields} draft={draft} number={num} rest={rest} past={past} saving={saving} onChange={change}
+            : <SetConsole ref={fields} draft={draft} number={num} rest={rest} past={past} saving={saving !== null} onChange={change}
               onAdd={(done, tapped) => { void addSet(done, tapped); }}
               onRest={(s) => { setRest(s); rememberTrainingPrefs(h, { restSeconds: s }); }} />}
           {refusal && <AlertLine text={refusal.message} />}
@@ -184,7 +191,7 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Li
         </CardFrame></>}
     {draft.exercise && restOfWorkout}
     <div className="flex flex-wrap items-center justify-between gap-2">
-      {draft.exercise ? <Button variant="secondary" onClick={() => go("")}>Switch or add exercise</Button> : <span />}
+      {draft.exercise ? <Button variant="secondary" {...held} onClick={() => go("")}>Switch or add exercise</Button> : <span />}
       <DiscardButton controls={controls} /></div>
     {controls.sheets}
   </div>;

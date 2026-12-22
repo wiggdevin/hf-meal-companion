@@ -105,10 +105,13 @@ export const EffortAndEnergy = ({ id, effort, energy, onEffort, onEnergy }: {
   <EffortField id={`${id}-effort`} text={effort} onText={onEffort} />
   <Field id={`${id}-energy`} label="Active energy, kcal (optional)" className="flex-1" inputMode="decimal" autoComplete="off"
     value={energy} error={parseEnergy(energy).valid ? null : "Enter a number of kcal."} onChange={(e) => onEnergy(e.target.value)} /></div>;
-export function SetRow({ store, session, set, onComplete, readOnly = false, live = false }: {
-  store: TrainingStore; session: TrainingSession; set: TrainingSet; onComplete?: (s: TrainingSet) => void; readOnly?: boolean; live?: boolean;
+/** Busy, not disabled: a disabled button would drop the keyboard's place on every set. */
+export const BUSY = { "aria-disabled": true, "aria-busy": true } as const;
+export function SetRow({ store, session, set, onComplete, busy = false, readOnly = false, live = false }: {
+  store: TrainingStore; session: TrainingSession; set: TrainingSet; onComplete?: (s: TrainingSet) => void; busy?: boolean; readOnly?: boolean; live?: boolean;
 }) {
   const [open, setOpen] = useState(false); const panel = useId();
+  if (readOnly && open) setOpen(false); // Closed by the pause, so resuming does not open it again by itself.
   const name = [`Set ${setNumber(session, set.id)}`, sideText(set.side)].filter(Boolean).join(", ");
   return <li className="flex flex-col py-2"><div className="flex flex-wrap items-center gap-2">
     <div className="flex min-w-0 flex-1 basis-32 flex-col gap-0.5">
@@ -119,10 +122,10 @@ export function SetRow({ store, session, set, onComplete, readOnly = false, live
         {`Suggested, not done: ${loadText({ ...set.suggestion, bodyweight: set.bodyweight })}, ${repsText(set.suggestion.reps)}`}</span>}
     </div>
     {!set.done && onComplete && <Button variant="secondary" aria-label={`Complete ${name} of ${set.exercise}`}
-      onClick={() => onComplete(set)}>Complete</Button>}
+      {...(busy ? BUSY : {})} onClick={() => onComplete(set)}>Complete</Button>}
     {!readOnly && <Button variant="ghost" aria-expanded={open} aria-controls={panel}
       aria-label={`Correct ${name} of ${set.exercise}`} onClick={() => setOpen(!open)}>{open ? "Close" : "Correct"}</Button>}
-  </div><DisclosurePanel id={panel} open={open && !readOnly} keepMounted={false}>
+  </div><DisclosurePanel id={panel} open={open} keepMounted={false}>
     <SetEditor store={store} session={session} set={set} name={name} live={live} onDone={() => setOpen(false)} /></DisclosurePanel></li>;
 }
 function SetEditor({ store, session, set, name, live, onDone }: {

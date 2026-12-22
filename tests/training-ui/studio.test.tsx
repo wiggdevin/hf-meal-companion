@@ -92,9 +92,10 @@ describe("a lift that is not running", () => {
     await waitFor(() => noBtn("Skip rest")); await sees("Resume the lift to record the next set.");
     const now = await live(); expect([now.sets, now.rest]).toEqual([before.sets, before.rest]); noBtn("Correct Set 1 of Squat");
   });
-  it("closes a correction that was open when it was paused", async () => {
+  it("closes a correction that was open when it was paused, and leaves it closed on resume", async () => {
     await lift(); await addSet(); await sees(SAVED); await tap("Correct Set 1 of Squat"); await button("Remove Set 1 of Squat");
     await tap("Pause"); await waitFor(() => noBtn("Remove Set 1 of Squat")); noBtn("Save set"); noBtn("Mark as not done");
+    await tap("Resume"); await button("Correct Set 1 of Squat"); await button("Complete set 2"); noBtn("Save set");
   });
   it("takes no set after another tab finished it", async () => {
     await lift(); await addSet(); await sees(SAVED); await wait(5); await figures("60", "4");

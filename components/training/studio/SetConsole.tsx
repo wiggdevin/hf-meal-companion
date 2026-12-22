@@ -9,7 +9,7 @@ import type { SetDraft } from "@/lib/training/device-prefs";
 import { clockText, parseFigure, sideText } from "@/lib/training/figures";
 import { LOAD_STEP } from "@/lib/training/progression";
 import { MAX_LOAD } from "@/lib/training/shared";
-import { checkDraft, ChipGroup, LOAD_LABEL, SetKind } from "../sets";
+import { BUSY, checkDraft, ChipGroup, LOAD_LABEL, SetKind } from "../sets";
 import { AlertLine } from "../ui";
 
 const RESTS = [0, 60, 90, 120, 180];
@@ -45,8 +45,7 @@ export default function SetConsole({ ref, draft, number, rest, past, saving, onC
   const id = useId();
   const { errors, valid } = checkDraft(draft);
   const name = [`set ${number}`, sideText(draft.side)].filter(Boolean).join(", ");
-  // Busy, not disabled: a disabled button would drop the keyboard's place on every set.
-  const busy = saving ? { "aria-disabled": true, "aria-busy": true } as const : {};
+  const busy = saving ? BUSY : {};
   return <div ref={ref} tabIndex={-1} role="group" aria-label={`Next: ${name}`} className="flex flex-col gap-3 outline-none">
     <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-2">
       <Stepper label={LOAD_LABEL[draft.kind]} unit={draft.unit} value={draft.load} error={errors.load} step={LOAD_STEP[draft.unit]} max={MAX_LOAD}
