@@ -26,6 +26,7 @@ describe("what the plan holds", () => {
   it("names the next one, and none after the program ends", () => {
     expect(workoutAfter(program, "2027-03-08")).toEqual({ name: "Easy run", when: "on Thursday" });
     expect(workoutAfter(program, "2027-03-10")?.when).toBe("tomorrow");
+    expect(workoutAfter({ ...program, days: program.days.slice(0, 1) }, "2027-03-08")?.when).toBe("next Monday");
     expect(workoutAfter(program, "2027-04-01")).toBeNull();
   });
   it("a lift on the plan is not met by a run", () => {
