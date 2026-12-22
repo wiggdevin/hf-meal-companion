@@ -43,7 +43,8 @@ export function registerHealthTools(server: McpServerLike, ctx: { userId: string
     z.object({ from: isoDate, to: isoDate }),
     async ({ from, to }: { from: string; to: string }) => {
       assertValidRange(from, to);
-      return mergedDays(ctx.admin, ctx.userId, from, to);
+      // Exact bed and wake times are for get_sleep, which needs health:read.
+      return (await mergedDays(ctx.admin, ctx.userId, from, to)).map((d) => ({ ...d, sleeps: undefined }));
     });
   reg("list_training_sessions", "List training sessions",
     "Read-only summary of active and recent finished training sessions; unknown fields are null.",

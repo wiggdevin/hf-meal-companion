@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { NormalizedSample } from "@/lib/health/contract";
-import { rollUpDay } from "@/lib/health/daily";
+import { localDateOf, rollUpDay } from "@/lib/health/daily";
 import { filedNights, lastNight, nightMinutes, typedNights } from "@/lib/health/night";
+import { addDays } from "@/lib/recipes-hub/put-in-meal";
 
 const TZ = "America/New_York";
 const typed = (minutes: number, end: string, savedAt: string) => ({ minutes, end, savedAt, start: new Date(Date.parse(end) - minutes * 60_000).toISOString() });
@@ -59,9 +60,23 @@ describe("two nights that began on one date", () => {
   it("two whole records from a ring stay two sleeps, however close together", () => {
     expect(minutes(slept("2027-03-07T17:30:00Z", "2027-03-08T00:30:00Z", "oura", "Oura"), slept("2027-03-08T03:00:00Z", "2027-03-08T08:00:00Z", "oura", "Oura"))).toEqual({ all: 420, split: 2, by: { "2027-03-06": 420, "2027-03-07": 300 } });
   });
-  it("two records of the same hours are one sleep with one record's own times, the ring's first", () => {
+  it("two records of the same hours are one sleep, the ring's, with its own times", () => {
     const [ring, watch] = [slept("2027-03-07T05:30:00Z", "2027-03-07T10:30:00Z", "oura", "Oura"), slept("2027-03-07T05:00:00Z", "2027-03-07T12:00:00Z")];
-    expect(rollUpDay([watch, ring], TZ).sleeps).toEqual([{ minutes: 300, start: ring.start_time, end: ring.end_time, kind: "oura" }]);
+    expect(minutes(watch, ring)).toMatchObject({ split: 2, by: { "2027-03-06": 300 } });
+  });
+  it("a night typed in never speaks over a measured main sleep of that morning", () => {
+    let seed = 362; const rand = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+    const base = Date.parse("2027-03-08T00:00:00Z"); const at = (min: number) => new Date(base + min * 60_000).toISOString();
+    for (let run = 0; run < 2000; run += 1) {
+      const samples = Array.from({ length: 1 + rand(3) }, () => { const start = rand(1800); const oura = rand(2) === 0;
+        return slept(at(start), at(start + 30 + rand(500)), oura ? "oura" : "apple_healthkit", oura ? "Oura" : undefined); });
+      const typedAt = rand(1800); const manual = typed(300 + rand(240), at(typedAt + 540), at(3000));
+      const byDate = Map.groupBy(samples, (s) => localDateOf(s.start_time, TZ)); const days = [...byDate.values()].map((s) => rollUpDay(s, TZ));
+      for (const [evening, n] of filedNights(days, [manual], TZ)) if (n.minutes === null) {
+        const main = days.flatMap((d) => d.sleeps ?? []).filter((s) => addDays(localDateOf(s.end, TZ), -1) === evening && s.minutes >= 180);
+        expect(main).toEqual([]);
+      }
+    }
   });
   it("pieces more than three hours apart are never added up, and the longest speaks", () => {
     expect(minutes(slept("2027-03-07T05:30:00Z", "2027-03-07T08:00:00Z"), slept("2027-03-07T11:30:00Z", "2027-03-07T14:00:00Z"))).toEqual({ all: 300, split: 2, by: { "2027-03-06": 150 } });

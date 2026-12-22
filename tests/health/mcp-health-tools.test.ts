@@ -67,10 +67,11 @@ describe("registerHealthTools", () => {
       get_workouts: "health:read", get_sleep: "health:read", get_dynamic_nutrition: "health:read",
       log_workout: "health:write", log_sleep: "health:write" });
     const body = tool("get_body_data");
-    vi.mocked(mergedDays).mockResolvedValueOnce([mergedDayRow()]);
+    vi.mocked(mergedDays).mockResolvedValueOnce([mergedDayRow({ sleeps: [{ minutes: 444, start: "2026-09-15T03:00:00Z", end: "2026-09-15T10:24:00Z", kind: "oura" }] })]);
     const out = await body.run({ from: "2026-09-15", to: "2026-09-15", user_id: "someone-else" });
     expect([vi.mocked(mergedDays).mock.calls[0][1], j(out)[0].sleep_minutes, j(out)[0].readiness_score])
       .toEqual(["user-1", 444, 78]);
+    expect(j(out)[0]).not.toHaveProperty("sleeps");
     const wide = await body.run({ from: "2026-01-01", to: "2026-09-15" });
     expect([wide.isError, wide.content[0].text]).toEqual([true, expect.stringMatching(/90 days/)]);
     vi.mocked(mergedDays).mockResolvedValueOnce([mergedDayRow({ resting_heart_rate: 47.4, hrv_sdnn: 45.375 })]);

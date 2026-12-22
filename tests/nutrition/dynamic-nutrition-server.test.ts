@@ -4,6 +4,7 @@ import { PAGE_SIZE } from "@/lib/server/paged-read";
 import { lastNight, nightMinutes } from "@/lib/health/night";
 import { registerHealthTools } from "@/lib/mcp/health-tools";
 import { fakeMcpServer } from "../health/_daily_harness";
+import { lastNightWake, sleepFromHours } from "@/lib/health/workouts";
 import { LIQUID_DATE as D, MACROS, USER } from "./_harness";
 
 const mocks = vi.hoisted(() => ({
@@ -70,6 +71,7 @@ describe("dynamicNutritionFor server safety", () => {
   });
 
   const typed = (minutes: number, end: string, savedAt: string) => ({ minutes, end, savedAt, start: new Date(Date.parse(end) - minutes * 60_000).toISOString() });
+  const quickLog = (hours: number, savedAt: string) => { const zone = "America/New_York"; const s = sleepFromHours(hours, lastNightWake(new Date(savedAt), zone), zone, null, "r"); return { minutes: hours * 60, start: s.start, end: s.end, savedAt }; };
   const [SEVEN_AM, NOON] = [`${D}T12:00:00.000Z`, `${D}T17:00:00.000Z`];
   const withSleeps = (d: ReturnType<typeof merged>, all: [date: string, minutes: number, end: string, start?: string][]) => {
     const sleeps = all.filter(([date]) => date === d.local_date).map(([, minutes, end, start]) => ({ minutes, end, kind: "apple_healthkit", start: start ?? new Date(Date.parse(end) - minutes * 60_000).toISOString() }));
@@ -87,6 +89,9 @@ describe("dynamicNutritionFor server safety", () => {
     ["a measured night and nap on one date beside a night typed in", [[D, 300, `${D}T10:15:00.000Z`], [D, 60, `${D}T20:00:00.000Z`]], [typed(330, `${D}T10:15:00.000Z`, NOON)], 300, "recovering", false],
     ["a broken day sleep beside a longer one typed in", [[D, 300, `${D}T22:30:00.000Z`, `${D}T15:30:00.000Z`]], [typed(420, `${D}T22:30:00.000Z`, `${D}T22:40:00.000Z`)], 300, "recovering", false],
     ["a day sleep measured from past noon beside a longer record of it typed in", [[D, 300, `${D}T22:30:00.000Z`]], [typed(420, `${D}T22:30:00.000Z`, `${D}T22:40:00.000Z`)], 300, "recovering", false],
+    ["a day sleep measured beside seven hours saved from the phone's own control", [[D, 300, `${D}T22:30:00.000Z`]], [quickLog(7, `${D}T22:45:00.000Z`)], 300, "recovering", false],
+    ["two devices that stopped on either side of midnight beside a longer night typed in", [["2026-12-09", 270, `${D}T04:45:00.000Z`, `${D}T00:00:00.000Z`], ["2026-12-09", 315, `${D}T05:15:00.000Z`, `${D}T00:00:00.000Z`]],
+      [typed(420, `${D}T06:00:00.000Z`, NOON)], 315, "recovering", false],
     ["a measured nap beside a short night typed in", [[D, 90, `${D}T21:00:00.000Z`]], [typed(300, SEVEN_AM, NOON)], 300, "recovering", false],
   ])("eases the food by the same night the training card names: %s", async (_, measured, logged, minutes, recovery, cuts) => {
     const days = [4, 5, 6, 7, 8].map((n) => merged(`2026-12-0${n}`, 900, 8000, null)).concat(merged("2026-12-09", 900, 8000, null), merged(D, 100, 900, null))

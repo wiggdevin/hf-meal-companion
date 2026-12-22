@@ -13,7 +13,7 @@ export function dynamicUrl(date: string, today: string, tz: string | null): stri
   return `/api/nutrition/dynamic?${params.toString()}`;
 }
 export const fetchDynamic = (h: AccountHandle, date: string, today: string, tz: string | null, opts: FetchOpts = {}): Promise<CachedRead<LiquidDynamicResult>> =>
-  cachedRead<LiquidDynamicResult>(h, DYNAMIC_CACHE_NAME, `${NIGHT_RULE}|${date}`, dynamicUrl(date, today, tz), opts);
+  cachedRead<LiquidDynamicResult>(h, DYNAMIC_CACHE_NAME, `${NIGHT_RULE}|${date}|${tz ?? ""}`, dynamicUrl(date, today, tz), opts);
 export const fetchDynamicPreferences = async (h: AccountHandle, opts: FetchOpts = {}): Promise<LiquidPreferences> =>
   (await sendJson<LiquidPreferences>(h, "/api/nutrition/dynamic/preferences", "GET", undefined, opts)) as LiquidPreferences;
 export const saveDynamicPreferences = async (h: AccountHandle, prefs: LiquidPreferences, opts: FetchOpts = {}): Promise<LiquidPreferences> =>

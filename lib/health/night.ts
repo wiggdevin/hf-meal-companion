@@ -32,14 +32,20 @@ type Measured = Pick<DailyHealthRow, "local_date" | "sleeps">;
 /** One evening: the measured sleep with the daily row it came from, if any, and what was typed in for it. `minutes` is the measured figure. */
 export type FiledNight<D, T> = { day: D | null; minutes: number | null; kind: string | null; manual: T | null };
 type Span = Pick<Typed, "start" | "end">;
-export const sleepsOverlap = (a: Span, b: Span) => Date.parse(a.start) < Date.parse(b.end) && Date.parse(b.start) < Date.parse(a.end);
+const overlap = (a: Span, b: Span) => Date.parse(a.start) < Date.parse(b.end) && Date.parse(b.start) < Date.parse(a.end);
 type Slept<D> = DailySleep & { day: D };
-/** The longest sleep of a morning speaks for it, and pieces hours apart are never added up. Two records of the same hours are one sleep: Oura's, else the one that started first. */
-const speaksOver = <D>(a: Slept<D>, b: Slept<D>) => !sleepsOverlap(a, b) ? a.minutes > b.minutes
-  : (a.kind === "oura") !== (b.kind === "oura") ? a.kind === "oura" : Date.parse(a.start) < Date.parse(b.start);
-const speaker = <D>(all: readonly Slept<D>[]) => all.reduce<Slept<D> | null>((held, s) => (!held || speaksOver(s, held) ? s : held), null);
+/** Asleep this long, a measured sleep is a main sleep at any hour. */
+const NAP_UNDER_MIN = 180;
+/** The one measured sleep that speaks for a morning. Records that overlap are one sleep: Oura's, else the one on the earlier row, else the longest.
+ * Of sleeps hours apart the longest speaks; they are never added up. */
+function speaker<D extends Measured>(all: readonly Slept<D>[]): Slept<D> | null {
+  const kept: Slept<D>[] = [];
+  for (const s of [...all].sort((a, b) => Number(b.kind === "oura") - Number(a.kind === "oura") || a.day.local_date.localeCompare(b.day.local_date) || b.minutes - a.minutes))
+    if (!kept.some((k) => overlap(k, s))) kept.push(s);
+  return kept.reduce<Slept<D> | null>((held, s) => (!held || s.minutes > held.minutes ? s : held), null);
+}
 /** Measured and typed nights side by side, both under the evening before the morning they ended where the person is, so two records of one
- * morning always meet and the measured one speaks. A measured afternoon nap never stands in for a night, measured or typed; one that
+ * morning always meet and the measured one speaks. A measured afternoon nap (under 3 h) never stands in for a night, measured or typed; one that
  * overlaps the sleep typed in is no nap but a record of that same sleep. */
 export function filedNights<D extends Measured, T extends Typed>(days: readonly D[], typed: readonly T[], tz: string): Map<string, FiledNight<D, T>> {
   const measured = new Map<string, Slept<D>[]>();
@@ -50,7 +56,7 @@ export function filedNights<D extends Measured, T extends Typed>(days: readonly 
   const logged = typedNights(typed, tz); const out = new Map<string, FiledNight<D, T>>();
   for (const evening of new Set([...measured.keys(), ...logged.keys()])) {
     const manual = logged.get(evening) ?? null; const all = measured.get(evening) ?? [];
-    const nights = all.filter((s) => !isNap(s, tz) || (manual && !isNap(manual, tz) && sleepsOverlap(s, manual)));
+    const nights = all.filter((s) => s.minutes >= NAP_UNDER_MIN || !isNap(s, tz) || (manual && !isNap(manual, tz) && overlap(s, manual)));
     const slept = speaker(nights.length || (manual && !isNap(manual, tz)) ? nights : all);
     out.set(evening, { day: slept?.day ?? null, minutes: slept?.minutes ?? null, kind: slept?.kind ?? null, manual });
   }

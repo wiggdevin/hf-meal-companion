@@ -1,7 +1,6 @@
 // Pure daily health merge rules matching the §3.5 contract (shared by dashboard, MCP, and roll-up).
 import type { DailyHealthRow, DailySleep, NormalizedSample } from "@/lib/health/contract";
 import { unionNonOverlappingDetail, type Interval } from "@/lib/health/intervals";
-import { sleepsOverlap } from "@/lib/health/night";
 import { LB_PER_KG, toCanonical } from "@/lib/health/units";
 
 const LOCAL_DATE_FORMATS = new Map<string, Intl.DateTimeFormat>();
@@ -134,22 +133,19 @@ export function healthKitSleepDates(samples: NormalizedSample[]): Map<Normalized
   return dates;
 }
 
-/** The sleeps that began on one date, apart: a night begun after midnight, a nap and the next night can share it. HealthKit sends stages, which join
- * into one sleep across gaps of up to 3 h; every other provider's record is already a whole sleep and is never joined to another. Where records
- * overlap one is kept, with its own minutes, start and end: Oura first, then the longest. */
+/** Every sleep recorded as begun on one date, each with its own minutes, start and end: a night begun after midnight, a nap and the next night can
+ * share it. HealthKit sends stages, which join into one sleep across gaps of up to 3 h; any other provider's record is already a whole sleep.
+ * Records of the same hours all stay: which one speaks is decided once, for the morning it ended, in lib/health/night.ts. */
 function sleepsOf(ordered: NormalizedSample[]): DailySleep[] {
   const sessions: NormalizedSample[][] = []; let until = Number.NEGATIVE_INFINITY;
   for (const s of ordered.filter(isHealthKit)) {
     if (Date.parse(s.start_time) - until > SLEEP_SESSION_GAP_MS) sessions.push([]);
     sessions.at(-1)!.push(s); until = Math.max(until, Date.parse(s.end_time));
   }
-  const records = [...sessions, ...ordered.filter((s) => !isHealthKit(s)).map((s) => [s])].map((samples) => {
+  return [...sessions, ...ordered.filter((s) => !isHealthKit(s)).map((s) => [s])].map((samples) => {
     const { value, source } = unionAttribution(samples);
-    return { oura: !isHealthKit(samples[0]) && isOuraSample(samples[0]), sleep: { minutes: Math.round(value), start: samples[0].start_time, end: latestByEnd(samples).end_time, kind: source.kind } };
-  });
-  const kept: DailySleep[] = [];
-  for (const { sleep } of records.sort((a, b) => Number(b.oura) - Number(a.oura) || b.sleep.minutes - a.sleep.minutes)) if (!kept.some((k) => sleepsOverlap(k, sleep))) kept.push(sleep);
-  return kept.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+    return { minutes: Math.round(value), start: samples[0].start_time, end: latestByEnd(samples).end_time, kind: isOuraSample(samples[0]) && !isHealthKit(samples[0]) ? "oura" : source.kind };
+  }).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
 }
 
 export function rollUpDay(samples: NormalizedSample[], tz: string): DailyHealthRow {
