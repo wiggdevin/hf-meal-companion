@@ -29,6 +29,12 @@ describe("HealthKit bulk window", () => {
     expect(stored).toEqual(["new-steps", "old-weight", "old-sleep"]);
     expect(res).toMatchObject({ status: "applied", accepted: 3, skipped: 3, rejected: [] });
   });
+  it("takes an hour that was emptied as a zero total", async () => {
+    const zero = { ...sample("step_count", "count", 1, "hourly:step_count:1798113600"), value: 0 };
+    const { res, stored } = await ingest("apple_healthkit", [zero]);
+    expect(stored).toEqual(["hourly:step_count:1798113600"]);
+    expect(res).toMatchObject({ status: "applied", accepted: 1, rejected: [] });
+  });
   it("leaves other sources alone", async () => {
     expect((await ingest("apple_health_shortcut", [sample("step_count", "count", 500, "s")])).stored).toEqual(["s"]);
   });

@@ -44,6 +44,19 @@ describe.skipIf(!HAS_BRANCH)("Phase 5 against a branch", () => {
     expect(await ingest({ samples: [sample(111, "2026-09-15T17:30:00Z")] })).toMatchObject({ accepted: 0, updated: 0, skipped: 1 });
   });
 
+  it("stores a zero over an hourly total, so an emptied hour stops counting", async () => {
+    const { id } = await seedHealthSource(admin, userA, "apple_healthkit", "iPhone");
+    const hour = (value: number, vendor_updated_at: string) => applyIngest(admin, { id, userId: userA, kind: "apple_healthkit" },
+      { source_kind: "apple_healthkit", sent_at: new Date().toISOString(), tz: "UTC", samples: [{ ...sample(value, vendor_updated_at),
+        start_time: "2026-09-20T17:00:00Z", end_time: "2026-09-20T18:00:00Z", vendor_sample_id: "hourly:step_count:1789923600" }] });
+    const steps = async () => (await mergedDays(admin, userA, "2026-09-20", "2026-09-20"))[0].steps;
+    await hour(700, "2026-09-20T18:05:00Z");
+    expect(await steps()).toBe(700);
+    expect(await hour(0, "2026-09-20T19:05:00Z")).toMatchObject({ status: "applied", updated: 1, rejected: [] });
+    expect(await steps()).toBe(null);
+    await admin.from("health_samples").delete().eq("source_id", id);
+  });
+
   it("409s stale payloads (AC 3), enforces revocation (AC 4), and leaves re-pulls unchanged (AC 7)", async () => {
     const count = (await samplesOfA("id")).data!.length;
     await expect(ingest({ sent_at: new Date(Date.now() - 1_800_000).toISOString() })).rejects.toMatchObject({ status: 409 });
