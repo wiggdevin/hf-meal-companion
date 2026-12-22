@@ -88,7 +88,7 @@ export function foodLeft(targets: Macros, consumed: Macros, partial: boolean): {
   return { kcal: say(targets.kcal - consumed.kcal, "kcal"), protein: protein <= 0.5 ? "Protein reached" : say(protein, "g protein") };
 }
 
-export const sleepText = (min: number) => `${Math.floor(min / 60)} h ${Math.round(min % 60)} min`;
+export const sleepText = (min: number) => { const m = Math.round(min); return `${Math.floor(m / 60)} h ${m % 60} min`; };
 /** Last night is filed under the day it began. */
 export function lastNight(nights: readonly { date: string; minutes: number | null }[], today: string): number | null {
   const of = (d: string) => nights.find((n) => n.date === d)?.minutes ?? null;

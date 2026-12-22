@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LiquidDynamicResult } from "@/lib/nutrition/liquid-dynamic-types";
 import type { NextMeal } from "@/lib/today/board";
-import { daySentence, easeOff, finishedOn, foodLeft, foodMoved, lastNight, liftLines, liftTotals, restDayFood, todaysWorkout, workoutAfter,
+import { daySentence, easeOff, finishedOn, foodLeft, foodMoved, lastNight, liftLines, liftTotals, restDayFood, sleepText, todaysWorkout, workoutAfter,
   workoutOn } from "@/lib/training/day-brief";
 import type { ProgramDoc } from "@/lib/training/program-builder";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
@@ -62,6 +62,7 @@ describe("food and sleep", () => {
     expect(easeOff({ workout: todaysWorkout(null, [ran]), sleep: 300, dynamic: null })).toBeNull();
     expect(lastNight([{ date: "2027-03-08", minutes: 400 }, { date: "2027-03-07", minutes: 300 }], "2027-03-08")).toBe(300);
   });
+  it("never says 60 minutes", () => { expect([359.6, 320].map(sleepText)).toEqual(["6 h 0 min", "5 h 20 min"]); });
   it("offers training food only for rest-day numbers nobody chose", () => {
     const base = { workout: pending, dayType: "rest" as const, override: undefined, training: macros(2200), rest: macros(2000), dynamic: dynamic({}) };
     expect(restDayFood(base)).toEqual({ from: 2000, to: 2200 });
