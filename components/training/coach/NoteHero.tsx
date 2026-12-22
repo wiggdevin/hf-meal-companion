@@ -42,7 +42,7 @@ export default function NoteHero({ note, more, room, playback, store, tz }: {
     {on && playback.state === "failed" && <p role="alert" className="voice-status m-0">{playback.message}</p>}
     {note.items.length > 0 && <ul className="voice-chapters">{note.items.map((item) => {
       const said = parts.find((c) => c.name !== null && exerciseKey(c.name) === exerciseKey(item.name));
-      const body = <><span className="voice-art"><MovementArt exercise={item.name} size="md" decorative /></span>
+      const body = <><span className="voice-art"><MovementArt exercise={item.name} size="sm" decorative /></span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5"><strong className="break-words text-body font-semibold">{item.name}</strong>
           {item.cue && <span className="voice-cue">{item.cue}</span>}</span>
         {said && <span className="voice-time">{clockText(said.from)}</span>}</>;
@@ -51,7 +51,7 @@ export default function NoteHero({ note, more, room, playback, store, tz }: {
         onClick={() => { tapFeedback("select"); void room.play(note, said.from); }}>{body}</button>
         : <div className="voice-chapter">{body}</div>}</li>;
     })}</ul>}
-    {note.words && <Disclosure variant="row" size="sm" title="In writing"><p className="voice-written m-0">{note.words}</p></Disclosure>}
+    {note.words && <Disclosure variant="row" size="sm" divider title="In writing"><p className="voice-written m-0">{note.words}</p></Disclosure>}
     {refusal && <AlertLine text={refusal.message} />}
     <div className="flex flex-wrap gap-2">
       {note.items.length > 0 && <Button variant="primary" size="lg" className="flex-1" aria-busy={starting || undefined}

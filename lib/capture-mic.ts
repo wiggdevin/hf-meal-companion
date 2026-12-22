@@ -45,18 +45,23 @@ export async function openMicRecorder(
     handlers.onFailure(reason, UNSUPPORTED_COPY[reason]);
     return null;
   }
+  const release = () => { for (const track of stream.getTracks()) track.stop(); };
+  const refuse = () => { release(); handlers.onFailure("unsupported", UNSUPPORTED_COPY.unsupported); };
   const chunks: Blob[] = [];
-  const media = new Recorder(stream, { mimeType, ...(bitsPerSecond !== undefined && { audioBitsPerSecond: bitsPerSecond }) });
+  let media: MediaRecorder;
+  try { media = new Recorder(stream, { mimeType, ...(bitsPerSecond !== undefined && { audioBitsPerSecond: bitsPerSecond }) }); }
+  catch { refuse(); return null; }
   let wanted = true;
   let timer: ReturnType<typeof setInterval> | null = null;
   const clearTick = () => { if (timer !== null) (scope.clearInterval ?? clearInterval)(timer); timer = null; };
   media.ondataavailable = (event) => { if (event.data.size > 0) chunks.push(event.data); };
   media.onstop = () => {
-    clearTick();
-    for (const track of stream.getTracks()) track.stop();
+    clearTick(); release();
     if (wanted) handlers.onClip(new Blob(chunks, { type: mimeType }));
   };
-  media.start(RECORDER_TIMESLICE_MS);
+  // The recorder broke off, for example because another app took the microphone.
+  media.onerror = () => { if (!wanted) return; wanted = false; clearTick(); refuse(); };
+  try { media.start(RECORDER_TIMESLICE_MS); } catch { wanted = false; refuse(); return null; }
   const end = () => { clearTick(); if (media.state === "recording") media.stop(); };
   const startedAt = Date.now();
   timer = (scope.setInterval ?? setInterval)(() => {

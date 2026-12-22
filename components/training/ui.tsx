@@ -83,17 +83,18 @@ export const WeekdayStrip = ({ label, activeWord, weekdays, onToggle }: {
 export function SheetDialog({ title, titleId, onClose, dataVariant, children }: {
   title: string; titleId?: string; onClose?: () => void; dataVariant?: string; children: ReactNode;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useRef<HTMLDialogElement>(null); const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const d = ref.current; const from = document.activeElement;
     // `open` in the markup would make this a plain block in the page: no backdrop, no Escape, no focus trap.
     if (d && !d.open) try { d.showModal(); } catch { d.open = true; /* jsdom */ }
+    heading.current?.focus({ preventScroll: true }); // What opened, not its close button.
     return () => restoreDialogFocus(ref, from instanceof HTMLElement ? from : null);
   }, []);
   return createPortal(<dialog ref={ref} className="pass-sheet train-dialog" aria-modal="true" aria-labelledby={titleId}
     onClose={onClose} onClick={(e) => { if (e.target === ref.current) dismissSheet(ref.current); }}>
     <div className="sheet sheet-surface train-sheet" data-program-builder-variant={dataVariant}>
-      <div className="train-sheet-title" data-pull-handle="" onPointerDown={pullSheet}><h2 id={titleId} className="m-0 text-title font-semibold text-charcoal">{title}</h2>
+      <div className="train-sheet-title" data-pull-handle="" onPointerDown={pullSheet}><h2 ref={heading} tabIndex={-1} id={titleId} className="m-0 text-title font-semibold text-charcoal outline-none">{title}</h2>
         <button type="button" aria-label="Close" onClick={() => dismissSheet(ref.current)}><Icon name="x" /></button></div>
       {children}</div></dialog>, document.body);
 }

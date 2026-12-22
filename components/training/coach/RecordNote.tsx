@@ -17,12 +17,13 @@ export default function RecordNote({ h, room, view, onClose }: { h: AccountHandl
   const [sent, setSent] = useState(false);
   const take = view.take ?? first;
   const edit = (patch: Partial<Take>) => room.keep({ ...(room.snapshot().take ?? take), ...patch });
-  const speak = () => { edit({ clip: null, seconds: 0, items: take.items.map((i) => ({ ...i, at: null })) }); setSpeaking(true); };
+  // A new recording is a new note: the old one may have arrived without this phone hearing back.
+  const speak = () => { edit({ ...(take.clip && { id: crypto.randomUUID() }), clip: null, seconds: 0, items: take.items.map((i) => ({ ...i, at: null })) }); setSpeaking(true); };
   const step = sent ? "sent" : take.clip ? "review" : speaking ? "speak" : "plan";
   const title = { plan: "Today's voice note", speak: "Recording", review: "Listen, then send", sent: "Sent" }[step];
   return <SheetDialog title={title} titleId="coach-record-title" onClose={onClose}>
     {step === "sent" && <Stack gap={4}><p role="status" className="m-0 text-body-md text-charcoal">Your note is waiting at the top of their Train page.</p>
-      <Aside>You can see who listened under Voice coaching.</Aside><Button variant="primary" size="lg" block onClick={onClose}>Done</Button></Stack>}
+      <Aside>You can see how many people listened under Voice coaching.</Aside><Button variant="primary" size="lg" block onClick={onClose}>Done</Button></Stack>}
     {step === "plan" && <PlanNote h={h} take={take} people={people} notes={view.feed?.notes ?? []} onEdit={edit} onSpeak={speak} />}
     {step === "speak" && <SpeakNote take={take} room={room} onEdit={edit} onStop={() => setSpeaking(false)} />}
     {step === "review" && <ReviewNote h={h} take={take} people={people} room={room} onEdit={edit}

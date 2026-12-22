@@ -71,6 +71,19 @@ describe("playing a note", () => {
     const a = await playing(); feed = { ...feed, notes: [] }; await room.refresh(true);
     expect([a.paused, a.getAttribute("src"), state().id, held.size]).toEqual([true, null, null, 0]);
   });
+  it("never plays the note before it when a second one can't be fetched", async () => {
+    feed.notes.push(noteOf({ id: NOTE_2 })); const a = await playing(); refuse.audio = ["failed", 500]; await room.play(feed.notes[1]);
+    expect([state(), a.paused, a.getAttribute("src")]).toEqual([expect.objectContaining({ id: NOTE_2, state: "failed" }), true, null]);
+    await room.play(feed.notes[1]); expect([state().state, a.plays]).toEqual(["failed", 1]);
+  });
+  it("stops by itself, mid-note, once the coach has taken it back", async () => {
+    let now = Date.now(); vi.spyOn(Date, "now").mockImplementation(() => now); const a = await playing(); a.through(5); feed = { ...feed, notes: [] };
+    now += 61_000; a.reach(6); await flush(); expect([a.paused, state().id, held.size]).toEqual([true, null, 0]);
+  });
+  it("checks at the tap, so a kept recording of a link that ended goes silent at once", async () => {
+    let now = Date.now(); vi.spyOn(Date, "now").mockImplementation(() => now); const a = await playing(); room.pause(); const [note] = feed.notes;
+    feed = { ...feed, notes: [] }; now += 6_000; await room.play(note); await flush(); expect([a.paused, state().id, held.size]).toEqual([true, null, 0]);
+  });
 });
 
 describe("telling the coach it was heard", () => {
@@ -110,7 +123,7 @@ describe("the feed", () => {
 });
 
 describe("sending a note", () => {
-  const draft = { id: ID_A, linkId: null, day: "2026-01-01", title: "Legs", seconds: 12, words: null, items: [] };
+  const draft = { id: ID_A, linkId: null, day: "2026-01-01", title: "Legs", words: null, items: [] };
   const clip = new Blob(["sound"], { type: "audio/mp4;codecs=mp4a.40.2" });
   it("uploads as the plain type the bucket takes, then posts", async () => {
     expect(await sendNote(h, draft, clip)).toEqual({ ok: true, value: true });

@@ -4,7 +4,7 @@ import Button from "@/components/ui/Button";
 import type { AccountHandle } from "@/lib/device/account";
 import { acceptInvite, lookAtInvite } from "@/lib/training/coach-notes-client";
 import type { CoachRoom } from "@/lib/training/coach-room";
-import { AlertLine, BtnRow, SheetDialog, Stack, StatusLine, useAbortSlot } from "../ui";
+import { AlertLine, SheetDialog, Stack, StatusLine, useAbortSlot } from "../ui";
 
 /** Who is asking, what they will and will not see, and one button. Nothing is joined by opening the link. */
 export default function AcceptInvite({ h, room, token, onClose }: { h: AccountHandle; room: CoachRoom; token: string; onClose: () => void }) {
@@ -37,8 +37,8 @@ export default function AcceptInvite({ h, room, token, onClose }: { h: AccountHa
         <p className="m-0 text-body text-graphite">You get their voice notes: what you are doing today, why they chose it and what to watch for.</p>
         <p className="m-0 text-body text-graphite">They see only whether you listened. Not your meals, weight, health data or workouts. You can end it at any time.</p></>)}
     {error && <AlertLine text={error} />}
-    <BtnRow>{coach === null && error && <Button variant="secondary" onClick={() => { setError(null); setTries((n) => n + 1); }}>Try again</Button>}
-      {coach !== null && !joined && <Button variant="primary" size="lg" status={busy ? "pending" : "idle"} onClick={() => { void accept(); }}>{`Let ${coach} coach me`}</Button>}
-      <Button variant={joined ? "primary" : "ghost"} size="lg" onClick={onClose}>{joined ? "Done" : "Not now"}</Button></BtnRow>
+    <Stack gap={2}>{coach === null && error && <Button variant="secondary" onClick={() => { setError(null); setTries((n) => n + 1); }}>Try again</Button>}
+      {coach !== null && !joined && <Button variant="primary" size="lg" block status={busy ? "pending" : "idle"} onClick={() => { void accept(); }}>{`Let ${coach} coach me`}</Button>}
+      <Button variant={joined ? "primary" : "ghost"} size="lg" block onClick={onClose}>{joined ? "Done" : "Not now"}</Button></Stack>
   </Stack></SheetDialog>;
 }

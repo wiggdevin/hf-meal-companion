@@ -97,8 +97,11 @@ wait_for_api() {
   source "$ENV_FILE"
   PGPASSWORD=postgres psql -h 127.0.0.1 -p "$DB_PORT" -U postgres -d postgres -qc "notify pgrst, 'reload schema'"
   for _ in $(seq 1 60); do
-    curl -fsS -o /dev/null -H "apikey: ${SUPABASE_TEST_SERVICE_ROLE_KEY}" -H "Authorization: Bearer ${SUPABASE_TEST_SERVICE_ROLE_KEY}" \
-      "${SUPABASE_TEST_URL}/rest/v1/${IDENTITY_TABLE}?limit=0" 2>/dev/null && return 0
+    # The key goes in through stdin, so it never shows in the process list.
+    curl -K - -fsS -o /dev/null "${SUPABASE_TEST_URL}/rest/v1/${IDENTITY_TABLE}?limit=0" 2>/dev/null <<EOF && return 0
+header = "apikey: ${SUPABASE_TEST_SERVICE_ROLE_KEY}"
+header = "Authorization: Bearer ${SUPABASE_TEST_SERVICE_ROLE_KEY}"
+EOF
     sleep 1
   done
   die "the API on ${API_PORT} did not answer within 60 s."

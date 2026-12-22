@@ -51,9 +51,9 @@ export default function SpeakNote({ take, room, onEdit, onStop }: {
     <div className="lift-ring voice-live" data-live={live || undefined} style={{ "--p": elapsed / NOTE_SECONDS } as CSSProperties}>
       <span className="lift-ring-time" role="timer" aria-label="Recorded so far">{clockText(second)}</span></div>
     <p role="status" className="voice-status m-0">{!live ? "Waiting for the microphone" : left <= 20 ? "Less than 20 seconds left" : now ? `On ${now.name}` : "Recording"}</p>
-    <ul className="voice-prompts">{now ? <><li>{`Why ${now.name} today?`}</li><li>What should they feel?</li><li>{now.cue ?? "One thing to watch for"}</li></>
+    <ul className="voice-prompts">{now ? <><li>{`Why ${now.name} today?`}</li><li>What should they feel?</li>{now.cue ? <li className="voice-prompt-cue">{`Watch for: ${now.cue}`}</li> : <li>One thing to watch for</li>}</>
       : <><li>Say good morning</li><li>What is today for?</li><li>How hard should it feel?</li></>}</ul>
-    {items.length > 0 && <Stack gap={2}><Aside>Tap a lift when you start talking about it</Aside>
+    {items.length > 0 && <Stack gap={2}><Aside>Tap a lift as you reach it</Aside>
       <div className="train-pill-group" role="group" aria-label="Lifts in this note">{items.map((i) => (
         <button key={i.name} type="button" className="voice-mark" disabled={!live} aria-pressed={i === now} onClick={() => mark(i.name)}>
           {i.name}{i.at !== null && <span className="voice-time">{clockText(i.at)}</span>}</button>))}</div></Stack>}

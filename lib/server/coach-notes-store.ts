@@ -3,19 +3,24 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { mp4Seconds, validateAudio } from "@/lib/media/validate";
+import { voiceSeconds } from "@/lib/media/mp4-voice";
+import { validateAudio } from "@/lib/media/validate";
 import { HttpError } from "@/lib/server/auth";
-import { isMissingSchemaOrTable } from "@/lib/server/query-helpers";
+import { isMissingFunction, isMissingSchemaOrTable } from "@/lib/server/query-helpers";
 import { NOTE_BYTES, NOTE_DAYS, NOTE_MIME, NOTE_SECONDS_LIMIT, type CoachFeed, type CoachNote, type NoteDraft,
   type NoteItem } from "@/lib/training/coach-notes";
 
 export const COACH_NOTES_BUCKET = "coach-notes";
-export const LISTEN_SECONDS = 60;
+export const LISTEN_SECONDS = 20;
 const DAY_MS = 86_400_000;
 const INVITE_DAYS = 7;
 const MAX_LINKS = 30;
 const MAX_NOTES_A_DAY = 10;
-const FEED_NOTES = 40;
+/** All a coach can have sent in two weeks, so every note can still be seen and deleted. */
+const SENT_NOTES = (NOTE_DAYS + 1) * MAX_NOTES_A_DAY;
+const FEED_NOTES = 200;
+/** Well before the sweep looks at a recording nobody posted (a day), so the two never meet. */
+const REUSE_MS = DAY_MS / 2;
 const LINK_COLS = "id, coach_id, client_id, coach_name, client_label, expires_at, accepted_at";
 const NOTE_COLS = "id, coach_id, link_id, day, title, seconds, words, items, created_at";
 type LinkRow = { id: string; coach_id: string; client_id: string | null; coach_name: string; client_label: string;
@@ -24,14 +29,18 @@ type NoteRow = { id: string; coach_id: string; link_id: string | null; day: stri
   words: string | null; items: NoteItem[]; created_at: string };
 type DbError = { code?: string; message?: string };
 
+/** The recording people hear. The server writes it once, after checking it, and nothing ever replaces it. */
 export const noteObject = (coachId: string, noteId: string) => `${coachId}/${noteId}.m4a`;
+/** Where the phone uploads. Its link stays valid for hours, so what lands here is never played. */
+export const uploadObject = (coachId: string, noteId: string) => `${coachId}/${noteId}.up.m4a`;
 const hashOf = (token: string) => createHash("sha256").update(token).digest("hex");
 const iso = (ms: number) => new Date(ms).toISOString();
 const notFound = (what = "That voice note is no longer there.") => new HttpError(404, "not_found", what);
+const recordAgain = () => new HttpError(409, "note_conflict", "Record this note again.");
 const badInvite = () => new HttpError(404, "invite_unusable", "This invite has expired or was already used.");
 
 function fail(what: string, error: DbError): never {
-  if (isMissingSchemaOrTable(error)) throw new HttpError(503, "unavailable", "Coaching is not available yet.");
+  if (isMissingSchemaOrTable(error) || isMissingFunction(error)) throw new HttpError(503, "unavailable", "Coaching is not available yet.");
   if (error.code === "23505") throw new HttpError(409, "conflict", "You are already linked.");
   if (error.code === "23503") throw new HttpError(404, "not_found", "That is no longer there.");
   if (error.code === "42501") throw new HttpError(403, "forbidden", "Access denied.");
@@ -39,9 +48,15 @@ function fail(what: string, error: DbError): never {
   throw new Error(`${what}: database error (${error.code || "unknown"})`);
 }
 const table = (admin: SupabaseClient, name: "coach_links" | "coach_notes" | "coach_note_plays") => admin.schema("social").from(name);
+async function call<T>(admin: SupabaseClient, name: "create_coach_invite" | "post_coach_note" | "coach_note_heard", args: object): Promise<T> {
+  const { data, error } = await admin.schema("social").rpc(name, args);
+  if (error) fail(name, error);
+  return data as T;
+}
 
-async function liveLinks(admin: SupabaseClient, userId: string, side: "coach_id" | "client_id"): Promise<LinkRow[]> {
+async function liveLinks(admin: SupabaseClient, userId: string, side: "coach_id" | "client_id", now: number): Promise<LinkRow[]> {
   const { data, error } = await table(admin, "coach_links").select(LINK_COLS).eq(side, userId).is("ended_at", null)
+    .or(`client_id.not.is.null,expires_at.gt.${iso(now)}`)
     .order("created_at", { ascending: false }).limit(100);
   if (error) fail("coach_links list", error);
   return (data ?? []) as LinkRow[];
@@ -55,23 +70,27 @@ async function recentNotes(admin: SupabaseClient, coachIds: string[], now: numbe
   // One query per coach, so a busy coach never pushes another's note out of the list.
   const lists = await Promise.all(coachIds.map(async (coachId) => {
     const { data, error } = await table(admin, "coach_notes").select(NOTE_COLS).eq("coach_id", coachId).is("deleted_at", null)
-      .gte("created_at", iso(now - NOTE_DAYS * DAY_MS)).order("created_at", { ascending: false }).limit(NOTE_DAYS * MAX_NOTES_A_DAY);
+      .gte("created_at", iso(now - NOTE_DAYS * DAY_MS)).order("created_at", { ascending: false }).limit(SENT_NOTES);
     if (error) fail("coach_notes list", error);
     return (data ?? []) as NoteRow[];
   }));
   return lists.flat().sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 }
 
-export async function coachFeed(admin: SupabaseClient, userId: string, now = Date.now()): Promise<CoachFeed> {
-  const [clients, coaches] = await Promise.all([liveLinks(admin, userId, "coach_id"), liveLinks(admin, userId, "client_id")]);
+/** `mayListen` is asked only when a coach has sent something. Without it the links still show, so they can be ended. */
+export async function coachFeed(admin: SupabaseClient, userId: string, mayListen: () => Promise<boolean>, now = Date.now()): Promise<CoachFeed> {
+  const [clients, coaches] = await Promise.all([liveLinks(admin, userId, "coach_id", now), liveLinks(admin, userId, "client_id", now)]);
   if (clients.length === 0 && coaches.length === 0) return { clients: [], coaches: [], notes: [] };
   const coachIds = [...new Set(coaches.map((l) => l.coach_id))];
   const [sent, received] = await Promise.all([
     clients.length > 0 ? recentNotes(admin, [userId], now) : [], recentNotes(admin, coachIds, now)]);
   // A note to a link that has ended reaches nobody, so its coach no longer sees it either.
-  const mine = sent.filter((n) => n.link_id === null || clients.some((l) => l.id === n.link_id)).slice(0, FEED_NOTES);
-  const heardBy = received.filter((n) => coaches.some((l) => reaches(l, n))).slice(0, FEED_NOTES);
-  const plays = await readPlays(admin, userId, mine.map((n) => n.id), heardBy.map((n) => n.id));
+  const mine = sent.filter((n) => n.link_id === null || clients.some((l) => l.id === n.link_id));
+  const reached = received.filter((n) => coaches.some((l) => reaches(l, n))).slice(0, FEED_NOTES);
+  const heardBy = reached.length > 0 && await mayListen() ? reached : [];
+  const ids = [...mine, ...heardBy].map((n) => n.id);
+  const plays = ids.length === 0 ? [] : await call<{ note_id: string; heard: number }[]>(admin, "coach_note_heard", { p_user: userId, p_notes: ids });
+  const heard = new Map(plays.map((p) => [p.note_id, p.heard]));
   const shape = (n: NoteRow, extra: Pick<CoachNote, "mine" | "from" | "to" | "heard" | "listeners">): CoachNote => ({
     id: n.id, day: n.day, title: n.title, seconds: n.seconds, words: n.words, items: n.items, createdAt: iso(Date.parse(n.created_at)), ...extra });
   return {
@@ -79,35 +98,21 @@ export async function coachFeed(admin: SupabaseClient, userId: string, now = Dat
     coaches: coaches.map((l) => ({ id: l.id, name: l.coach_name })),
     notes: [
       ...mine.map((n) => {
-        const to = clients.filter((l) => reaches(l, n)); const ids = new Set(to.map((l) => l.client_id));
+        const to = clients.filter((l) => reaches(l, n));
         return shape(n, { mine: true, from: to[0]?.coach_name ?? "You", to: n.link_id === null ? null : to[0]?.client_label ?? null,
-          listeners: to.length, heard: plays.filter((p) => p.note_id === n.id && ids.has(p.listener_id)).length });
+          listeners: to.length, heard: heard.get(n.id) ?? 0 });
       }),
       ...heardBy.map((n) => shape(n, { mine: false, from: coaches.find((l) => reaches(l, n))!.coach_name, to: null, listeners: 1,
-        heard: plays.some((p) => p.note_id === n.id && p.listener_id === userId) ? 1 : 0 })),
+        heard: Math.min(1, heard.get(n.id) ?? 0) })),
     ].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
   };
 }
-async function readPlays(admin: SupabaseClient, userId: string, mine: string[], received: string[]) {
-  type Play = { note_id: string; listener_id: string };
-  const read = async (ids: string[], own: boolean): Promise<Play[]> => {
-    if (ids.length === 0) return [];
-    let q = table(admin, "coach_note_plays").select("note_id, listener_id").in("note_id", ids);
-    if (own) q = q.eq("listener_id", userId);
-    const { data, error } = await q; if (error) fail("coach_note_plays list", error);
-    return (data ?? []) as Play[];
-  };
-  return (await Promise.all([read(mine, false), read(received, true)])).flat();
-}
-
 export async function createInvite(admin: SupabaseClient, coachId: string, names: { coachName: string; clientLabel: string }, now = Date.now()) {
-  const held = (await liveLinks(admin, coachId, "coach_id")).filter((l) => l.client_id !== null || Date.parse(l.expires_at) > now);
-  if (held.length >= MAX_LINKS) throw new HttpError(409, "too_many_links", `You can have up to ${MAX_LINKS} people and open invites.`);
   const token = randomBytes(32).toString("base64url"); const expiresAt = iso(now + INVITE_DAYS * DAY_MS);
-  const { data, error } = await table(admin, "coach_links").insert({ coach_id: coachId, coach_name: names.coachName,
-    client_label: names.clientLabel, token_hash: hashOf(token), expires_at: expiresAt }).select("id").single();
-  if (error) fail("coach_links invite", error);
-  return { id: (data as { id: string }).id, token, expiresAt };
+  const id = await call<string | null>(admin, "create_coach_invite", { p_coach: coachId, p_coach_name: names.coachName, p_client_label: names.clientLabel,
+    p_token_hash: hashOf(token), p_now: iso(now), p_expires_at: expiresAt, p_max: MAX_LINKS });
+  if (id === null) throw new HttpError(409, "too_many_links", `You can have up to ${MAX_LINKS} people and open invites.`);
+  return { id, token, expiresAt };
 }
 async function linkByToken(admin: SupabaseClient, token: string): Promise<LinkRow> {
   const { data, error } = await table(admin, "coach_links").select(LINK_COLS).eq("token_hash", hashOf(token)).is("ended_at", null).maybeSingle();
@@ -147,20 +152,20 @@ export async function endLink(admin: SupabaseClient, userId: string, id: string,
 async function ownNote(admin: SupabaseClient, coachId: string, id: string): Promise<{ deleted_at: string | null } | null> {
   const { data, error } = await table(admin, "coach_notes").select("coach_id, deleted_at").eq("id", id).maybeSingle();
   if (error) fail("coach_notes read", error);
-  if (data && (data as { coach_id: string }).coach_id !== coachId) throw new HttpError(409, "note_conflict", "Record this note again.");
+  if (data && (data as { coach_id: string }).coach_id !== coachId) throw recordAgain();
   return data as { deleted_at: string | null } | null;
 }
-async function assertListeners(admin: SupabaseClient, coachId: string, linkId: string | null | undefined): Promise<void> {
-  const active = (await liveLinks(admin, coachId, "coach_id")).filter((l) => l.client_id !== null);
-  if (linkId ? !active.some((l) => l.id === linkId) : active.length === 0) {
-    throw new HttpError(409, "no_listener", "Nobody can hear this note yet. Your client has to accept your invite first.");
-  }
+const noListener = () => new HttpError(409, "no_listener", "Nobody can hear this note yet. Your client has to accept your invite first.");
+/** An early answer, before anything is uploaded or checked. `post_coach_note` decides. */
+async function assertListeners(admin: SupabaseClient, coachId: string, linkId: string | null, now: number): Promise<void> {
+  const active = (await liveLinks(admin, coachId, "coach_id", now)).filter((l) => l.client_id !== null);
+  if (linkId ? !active.some((l) => l.id === linkId) : active.length === 0) throw noListener();
 }
-export async function signNote(admin: SupabaseClient, coachId: string, id: string): Promise<{ uploadUrl: string | null }> {
+export async function signNote(admin: SupabaseClient, coachId: string, id: string, now = Date.now()): Promise<{ uploadUrl: string | null }> {
   // Already posted: the phone only missed the answer, so it goes straight on to posting, which is safe to repeat.
   if (await ownNote(admin, coachId, id)) return { uploadUrl: null };
-  await assertListeners(admin, coachId, undefined);
-  const { data, error } = await admin.storage.from(COACH_NOTES_BUCKET).createSignedUploadUrl(noteObject(coachId, id), { upsert: true });
+  await assertListeners(admin, coachId, null, now);
+  const { data, error } = await admin.storage.from(COACH_NOTES_BUCKET).createSignedUploadUrl(uploadObject(coachId, id), { upsert: true });
   if (error || !data) throw new HttpError(503, "storage_unavailable", "Could not prepare the upload. Try again.", { cause: error });
   return { uploadUrl: data.signedUrl };
 }
@@ -170,37 +175,53 @@ export async function postNote(admin: SupabaseClient, coachId: string, draft: No
   if (Math.abs(Date.parse(`${draft.day}T00:00:00Z`) - Date.parse(`${iso(now).slice(0, 10)}T00:00:00Z`)) > DAY_MS) {
     throw new HttpError(400, "bad_day", "Check the date on this phone.");
   }
-  await assertListeners(admin, coachId, draft.linkId);
-  const { count, error: countError } = await table(admin, "coach_notes").select("id", { count: "exact", head: true })
-    .eq("coach_id", coachId).gte("created_at", iso(now - DAY_MS));
-  if (countError) fail("coach_notes count", countError);
-  if ((count ?? 0) >= MAX_NOTES_A_DAY) throw new HttpError(429, "too_many_notes", `You can send up to ${MAX_NOTES_A_DAY} notes a day.`);
-  const seconds = await checkedSeconds(admin, noteObject(coachId, draft.id), draft.seconds);
+  await assertListeners(admin, coachId, draft.linkId, now);
+  const seconds = await publish(admin, coachId, draft.id, now);
   const items = draft.items.map((i) => ({ ...i, at: i.at !== null && i.at < seconds ? i.at : null }));
-  const { error } = await table(admin, "coach_notes").insert({ id: draft.id, coach_id: coachId, link_id: draft.linkId, day: draft.day,
-    title: draft.title, seconds, words: draft.words, items, created_at: iso(now) });
-  if (!error) return;
-  if (error.code !== "23505") fail("coach_notes post", error);
-  if (!(await ownNote(admin, coachId, draft.id))) throw new HttpError(409, "note_conflict", "Record this note again.");
+  const said = await call<string>(admin, "post_coach_note", { p_id: draft.id, p_coach: coachId, p_link: draft.linkId, p_day: draft.day,
+    p_title: draft.title, p_seconds: seconds, p_words: draft.words, p_items: items, p_now: iso(now), p_max: MAX_NOTES_A_DAY });
+  if (said === "no_listener") throw noListener();
+  if (said === "too_many") throw new HttpError(429, "too_many_notes", `You can send up to ${MAX_NOTES_A_DAY} notes a day.`);
+  if (said === "deleted") throw notFound(); if (said !== "posted") throw recordAgain();
+  const { error } = await admin.storage.from(COACH_NOTES_BUCKET).remove([uploadObject(coachId, draft.id)]);
+  if (error) console.error("coach note upload cleanup failed; the sweep retries", { id: draft.id });
 }
-/** The stored recording, not the phone, says how long it is. Some browsers write no length; then the phone's own count is used. */
-async function checkedSeconds(admin: SupabaseClient, path: string, said: number): Promise<number> {
-  const { data, error } = await admin.storage.from(COACH_NOTES_BUCKET).download(path);
-  if (error || !data) throw new HttpError(409, "not_uploaded", "The recording did not arrive. Try again.");
-  const bytes = new Uint8Array(await data.arrayBuffer());
-  if (bytes.length > NOTE_BYTES) throw new HttpError(413, "too_large", "That recording is too long.");
+/** Checks the upload and stores those same bytes as the note's recording, once. Answers how long it is. */
+async function publish(admin: SupabaseClient, coachId: string, id: string, now: number): Promise<number> {
+  const bucket = admin.storage.from(COACH_NOTES_BUCKET); const path = noteObject(coachId, id);
+  const read = async (from: string) => { const { data, error } = await bucket.download(from);
+    return error || !data ? null : new Uint8Array(await data.arrayBuffer()); };
+  // An earlier try got this far and then failed: its recording stands, whatever was uploaded since.
+  const { data: earlier } = await bucket.info(path);
+  if (earlier && now - Date.parse(earlier.createdAt) > REUSE_MS) throw recordAgain();
+  const bytes = await read(earlier ? path : uploadObject(coachId, id));
+  if (!bytes) throw new HttpError(409, "not_uploaded", "The recording did not arrive. Try again.");
+  const seconds = checkedSeconds(bytes);
+  if (earlier) return seconds;
+  const { error } = await bucket.upload(path, bytes, { contentType: NOTE_MIME, upsert: false });
+  if (!error) return seconds;
+  // Two posts of the same note at once: the first one's recording is the one kept.
+  const kept = await read(path);
+  if (!kept) throw new HttpError(503, "storage_unavailable", "Could not save the recording. Try again.", { cause: error });
+  return checkedSeconds(kept);
+}
+/** The recording itself, not the phone, says what it is and how long. */
+function checkedSeconds(bytes: Uint8Array): number {
+  const tooLong = () => new HttpError(413, "too_large", "That recording is too long.");
+  if (bytes.length > NOTE_BYTES) throw tooLong();
   const audio = validateAudio(bytes, NOTE_MIME, NOTE_SECONDS_LIMIT);
-  if (!audio.ok) throw audio.kind === "duration" ? new HttpError(413, "too_large", "That recording is too long.")
-    : new HttpError(415, "unsupported_media", "That recording can't be played. Record it again.");
-  const written = mp4Seconds(bytes) ?? 0;
-  return Math.max(1, Math.ceil(written > 0 ? written : Math.min(NOTE_SECONDS_LIMIT, said)));
+  if (!audio.ok && audio.kind === "duration") throw tooLong();
+  const seconds = audio.ok ? voiceSeconds(bytes) : null;
+  if (seconds === null) throw new HttpError(415, "unsupported_media", "That recording can't be played. Record it again.");
+  if (seconds > NOTE_SECONDS_LIMIT) throw tooLong();
+  return Math.max(1, Math.ceil(seconds));
 }
 export async function deleteNote(admin: SupabaseClient, coachId: string, id: string, now = Date.now()): Promise<void> {
   const { data, error } = await table(admin, "coach_notes").update({ deleted_at: iso(now) }).eq("id", id).eq("coach_id", coachId)
     .is("deleted_at", null).select("id").maybeSingle();
   if (error) fail("coach_notes delete", error);
   if (!data) return;
-  const gone = await admin.storage.from(COACH_NOTES_BUCKET).remove([noteObject(coachId, id)]);
+  const gone = await admin.storage.from(COACH_NOTES_BUCKET).remove([noteObject(coachId, id), uploadObject(coachId, id)]);
   if (gone.error) console.error("coach note audio delete failed; the sweep retries", { id });
 }
 
@@ -210,7 +231,7 @@ async function hearable(admin: SupabaseClient, userId: string, id: string, now: 
   if (error) fail("coach_notes read", error);
   const note = data as NoteRow | null;
   if (!note) throw notFound();
-  if (note.coach_id !== userId && !(await liveLinks(admin, userId, "client_id")).some((l) => reaches(l, note))) throw notFound();
+  if (note.coach_id !== userId && !(await liveLinks(admin, userId, "client_id", now)).some((l) => reaches(l, note))) throw notFound();
   return note;
 }
 export async function listenTo(admin: SupabaseClient, userId: string, id: string, now = Date.now()): Promise<{ audioUrl: string }> {
@@ -234,9 +255,9 @@ export async function sweepCoachNotes(admin: SupabaseClient, deadline: number, n
   const bucket = admin.storage.from(COACH_NOTES_BUCKET);
   const removeAll = async (paths: string[]) => {
     if (paths.length === 0) return;
-    const { error } = await bucket.remove(paths);
+    const { data, error } = await bucket.remove(paths);
     if (error) throw new Error(`coach note sweep: ${error.message}`);
-    swept += paths.length;
+    swept += data.length;
   };
   const done = async (which: "deleted" | "old") => {
     for (;;) {
@@ -247,7 +268,7 @@ export async function sweepCoachNotes(admin: SupabaseClient, deadline: number, n
       if (error) { if (isMissingSchemaOrTable(error)) return true; fail("coach note sweep", error); }
       const rows = (data ?? []) as { id: string; coach_id: string }[];
       if (rows.length === 0) return true;
-      await removeAll(rows.map((r) => noteObject(r.coach_id, r.id)));
+      await removeAll(rows.flatMap((r) => [noteObject(r.coach_id, r.id), uploadObject(r.coach_id, r.id)]));
       const gone = await table(admin, "coach_notes").delete().in("id", rows.map((r) => r.id));
       if (gone.error) fail("coach note sweep", gone.error);
     }
@@ -266,13 +287,13 @@ export async function sweepCoachNotes(admin: SupabaseClient, deadline: number, n
   for (const { name: coachId, id: isFile } of folders) {
     if (isFile !== null && isFile !== undefined) continue;
     const files = await list(coachId); if (files === null) return { swept, complete: false };
-    const old = files.filter((f) => f.created_at !== null && Date.parse(f.created_at) < now - DAY_MS && /^[0-9a-f-]{36}\.m4a$/.test(f.name));
+    const old = files.filter((f) => f.created_at !== null && Date.parse(f.created_at) < now - DAY_MS && /^[0-9a-f-]{36}(\.up)?\.m4a$/.test(f.name));
     for (let i = 0; i < old.length; i += 100) {
       const part = old.slice(i, i + 100);
       const { data, error } = await table(admin, "coach_notes").select("id").eq("coach_id", coachId).in("id", part.map((f) => f.name.slice(0, 36)));
       if (error) fail("coach note sweep", error);
       const kept = new Set((data as { id: string }[]).map((r) => r.id));
-      await removeAll(part.filter((f) => !kept.has(f.name.slice(0, 36))).map((f) => `${coachId}/${f.name}`));
+      await removeAll(part.filter((f) => f.name.endsWith(".up.m4a") || !kept.has(f.name.slice(0, 36))).map((f) => `${coachId}/${f.name}`));
     }
   }
   return { swept, complete: true };

@@ -1,6 +1,8 @@
-/** GET|POST /api/training/coach — coach links and voice notes. Adults only to invite, accept or post; ending and deleting always work. */
+/** GET|POST /api/training/coach — coach links and voice notes. Adults only; seeing who you are linked to, ending and deleting always work. */
 import { isoDateIn } from "@/lib/server/account-day";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminClient } from "@/lib/server/admin";
+import { HttpError } from "@/lib/server/auth";
 import { acceptInvite, coachFeed, createInvite, deleteNote, endLink, listenTo, lookAtInvite, markHeard, postNote,
   signNote } from "@/lib/server/coach-notes-store";
 import { resolveVerifiedAdultBirthDate } from "@/lib/server/social-auth";
@@ -11,13 +13,17 @@ import { enforceRateLimit, readJson, requireUser, route } from "@/app/api/shoppi
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const onError = { onError: (error: unknown) => socialError(error) };
-const ADULTS_ONLY = new Set(["invite", "accept", "sign", "post"]);
+const ALWAYS = new Set(["end", "delete"]);
+// UTC-12, like the community, so no phone clock opens this a day early.
+const assertAdult = (client: SupabaseClient, userId: string) => resolveVerifiedAdultBirthDate(client, userId, isoDateIn("Etc/GMT+12"));
+const isAdult = (client: SupabaseClient, userId: string) => assertAdult(client, userId).then(() => true,
+  (e: unknown) => { if (e instanceof HttpError && e.code === "adult_required") return false; throw e; });
 
 export async function GET(req: Request): Promise<Response> {
   return route(async () => {
-    const { userId } = await requireUser(req);
+    const { userId, client } = await requireUser(req);
     await enforceRateLimit(`training:coach:read:${userId}`, 120, 60);
-    return socialJson(await coachFeed(adminClient(), userId));
+    return socialJson(await coachFeed(adminClient(), userId, () => isAdult(client, userId)));
   }, onError);
 }
 
@@ -26,8 +32,7 @@ export async function POST(req: Request): Promise<Response> {
     const { userId, client } = await requireUser(req);
     await enforceRateLimit(`training:coach:write:${userId}`, 60, 60);
     const input = await readJson(req, coachActionSchema, 16_384);
-    // UTC-12, like the community, so no phone clock opens this a day early.
-    if (ADULTS_ONLY.has(input.action)) await resolveVerifiedAdultBirthDate(client, userId, isoDateIn("Etc/GMT+12"));
+    if (!ALWAYS.has(input.action)) await assertAdult(client, userId);
     const admin = adminClient();
     switch (input.action) {
       case "invite": return socialJson(await createInvite(admin, userId, input));

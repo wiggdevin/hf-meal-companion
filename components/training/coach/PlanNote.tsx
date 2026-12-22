@@ -32,16 +32,17 @@ export default function PlanNote({ h, take, people, notes, onEdit, onSpeak }: {
   if (picking) return <Stack><ExercisePicker ref={picker} first={items.length === 0} onChoose={(name) => { put([...items.map((i) => i.name), name], items.map((i) => i.cue)); setPicking(false); }} />
     <Button variant="ghost" onClick={() => setPicking(false)}>Back</Button></Stack>;
   return <Stack gap={4}>
+    {people.length === 1 && <p className="train-mono-meta m-0 break-words text-muted">{`For ${people[0].label}`}</p>}
     {people.length > 1 && <Stack gap={2}><span className="text-caption text-muted">For</span>
       <OptionPills label="Who it is for" value={take.linkId ?? EVERYONE} onChange={(v) => onEdit({ linkId: v === EVERYONE ? null : v })}
         options={[{ value: EVERYONE, label: "Everyone" }, ...people.map((p) => ({ value: p.id, label: p.label }))]} /></Stack>}
     <Field id="note-title" label="Name of today's session" placeholder="Lower body, steady" maxLength={80} autoComplete="off"
       value={take.title} onChange={(e) => onEdit({ title: e.target.value })} />
-    {items.length > 0 && <ul className="m-0 flex list-none flex-col gap-3 p-0">{items.map((item, i) => <li key={item.name} className="flex flex-col gap-2">
-      <div className="flex items-center gap-3"><span className="train-breakdown-thumb"><MovementArt exercise={item.name} size="md" decorative /></span>
+    {items.length > 0 && <ul className="m-0 flex list-none flex-col gap-3 p-0">{items.map((item, i) => <li key={item.name} className="train-day-card">
+      <div className="flex items-center gap-3"><span className="voice-art voice-art-ink"><MovementArt exercise={item.name} size="sm" decorative /></span>
         <strong className="min-w-0 flex-1 break-words text-body font-semibold text-charcoal">{item.name}</strong>
         <Button variant="ghost" size="sm" aria-label={`Remove ${item.name}`} onClick={() => { onEdit({ items: items.filter((x) => x !== item) }); add.current?.focus(); }}>Remove</Button></div>
-      <Field id={`note-cue-${i}`} label="Watch for" aria-label={`Watch for on ${item.name}`} placeholder="Knees follow the toes" maxLength={160} autoComplete="off" value={item.cue ?? ""}
+      <Field id={`note-cue-${i}`} label="Watch for" aria-label={`Watch for on ${item.name}`} placeholder="One form cue to remember" maxLength={160} autoComplete="off" value={item.cue ?? ""}
         onChange={(e) => onEdit({ items: items.map((x) => (x === item ? { ...x, cue: e.target.value || null } : x)) })} /></li>)}</ul>}
     <BtnRow>
       {items.length < NOTE_ITEMS && <Button ref={add} variant="secondary" onClick={() => setPicking(true)}>{items.length > 0 ? "Add another lift" : "Add today's lifts"}</Button>}

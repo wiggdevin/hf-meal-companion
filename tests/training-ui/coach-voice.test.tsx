@@ -89,10 +89,10 @@ describe("recording a note", () => {
   const plan = async () => { await openTrain(); await tap("Record it"); type("Name of today's session", "Legs"); await tap("Add today's lifts"); await chooseExercise("Squat"); type("Watch for on Squat", "Knees out"); };
   it("marks where each lift begins, and sends it to the person coached", async () => {
     await plan(); await tap("Start recording"); at(12.4); await waitFor(async () => expect((await button("Squat")).hasAttribute("disabled")).toBe(false)); await tap("Squat"); await sees("Why Squat today?");
-    await tap("Stop and listen"); expect(mic.stop).toHaveBeenCalled(); stopAt(40); await sees("0:40 · 1 of 1 lifts marked");
+    await tap("Stop and listen"); expect(mic.stop).toHaveBeenCalled(); stopAt(40); await sees("Every lift is marked"); await button("Play your recording, 0:40"); await button("Play from Squat, 0:12");
     coach.answer = (a) => Response.json(a.action === "sign" ? { uploadUrl: null } : { ok: true });
     coach.feed.notes = [today({ id: NOTE_2, mine: true, to: "Ben" })]; await tap("Send to Ben"); await sees("Your note is waiting at the top of their Train page.");
-    expect(asked("post")).toEqual([expect.objectContaining({ linkId: LINK_1, title: "Legs", day: todayIso(), seconds: 40, items: [{ name: "Squat", at: 12, cue: "Knees out" }] })]);
+    expect(asked("post")).toEqual([expect.objectContaining({ linkId: LINK_1, title: "Legs", day: todayIso(), items: [{ name: "Squat", at: 12, cue: "Knees out" }] })]);
     await tap("Done"); await gone("Record it");
   });
   it("keeps the recording when the sheet is closed or sending fails, and sends it once", async () => {
@@ -107,6 +107,9 @@ describe("recording a note", () => {
     await openTrain(); await tap("Record it"); await tap("Start recording"); await waitFor(() => expect(mic.on).not.toBeNull()); stopAt(0.4); await sees(/too short to keep/);
     mic.refuse = true; await tap("Try again"); await sees(/Microphone access is off/); mic.refuse = false; await tap("Try again"); await button("Stop and listen"); stopAt(9);
     await tap("Record again"); await sees(/Record over this one/); await tap("Keep it"); await button("Send to Ben");
+    coach.answer = () => Response.json({ error: "failed" }, { status: 500 }); await tap("Send to Ben"); await sees(/That didn't work/);
+    await tap("Record again"); await tap("Record over it"); await button("Stop and listen"); stopAt(8); await tap("Send to Ben"); await waitFor(() => expect(asked("sign")).toHaveLength(2));
+    expect(new Set(asked("sign").map((a) => "id" in a && a.id)).size).toBe(2); // Another recording is another note.
   });
   it("lets a coach of several choose who hears it, and repeat the lifts of the last note", async () => {
     coach.feed.clients = [client(LINK_1, "Ben"), client(LINK_2, "Cleo"), client(NOTE_2, "Dan", false)]; coach.feed.notes = [noteOf({ mine: true, day: "2020-01-01" })];

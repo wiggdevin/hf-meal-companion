@@ -22,7 +22,7 @@ const itemsSchema = z.array(noteItemSchema).max(NOTE_ITEMS)
   .refine((v) => new Set(v.map((i) => exerciseKey(i.name))).size === v.length, "an exercise is listed twice");
 
 const draftShape = {
-  id, linkId: id.nullable(), day, title: words(80), seconds: z.number().min(1).max(NOTE_SECONDS_LIMIT), words: words(1000).nullable(), items: itemsSchema,
+  id, linkId: id.nullable(), day, title: words(80), words: words(1000).nullable(), items: itemsSchema,
 };
 export const coachActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("invite"), coachName: words(60), clientLabel: words(60) }).strict(),

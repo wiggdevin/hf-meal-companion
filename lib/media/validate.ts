@@ -70,7 +70,7 @@ function wavSeconds(b: Uint8Array): number | null {
   return null;
 }
 /** The length an MP4 header states, 0 when its writer left it out, or null when there is none. */
-export function mp4Seconds(b: Uint8Array): number | null {
+function mp4Seconds(b: Uint8Array): number | null {
   const v = viewOf(b);
   for (let at = 0; at + 32 <= b.length; at += 1) {
     if (ascii(b, at, 4) !== "mvhd") continue;

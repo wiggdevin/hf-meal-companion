@@ -41,9 +41,10 @@ const pair = async (coach: Person, client: Person, label?: string) => {
   const link = await invite(coach, label); await good(await post(client, { action: "accept", token: link.token })); return link;
 };
 const draft = (id: string, linkId: string | null, more: object = {}) => ({ action: "post", id, linkId, day: new Date().toISOString().slice(0, 10),
-  title: "Legs today", seconds: 3, words: null, items: [{ name: "Squat", at: 1, cue: "Knees over toes" }, { name: "Row", at: 99, cue: null }], ...more });
+  title: "Legs today", words: null, items: [{ name: "Squat", at: 1, cue: "Knees over toes" }, { name: "Row", at: 99, cue: null }], ...more });
+const sign = async (coach: Person, id: string) => (await good(await post(coach, { action: "sign", id, bytes: voice.byteLength }))).uploadUrl as string;
 const upload = async (coach: Person, id: string, bytes: Uint8Array = voice) => {
-  const { uploadUrl } = await good(await post(coach, { action: "sign", id, bytes: bytes.byteLength }));
+  const uploadUrl = await sign(coach, id);
   const put = await fetch(uploadUrl, { method: "PUT", body: new Blob([new Uint8Array(bytes)], { type: NOTE_MIME }), headers: { "content-type": NOTE_MIME } });
   expect(put.status, await put.text()).toBe(200);
 };
@@ -85,7 +86,8 @@ describe.skipIf(!HAS_BRANCH)("coach voice notes, with real accounts and storage"
     const [got] = (await feed(client)).notes;
     expect(got).toMatchObject({ id, mine: false, from: "Coach Ray", to: null, title: "Legs today", heard: 0,
       items: [{ name: "Squat", at: 1, cue: "Knees over toes" }, { name: "Row", at: null, cue: null }] });
-    expect(got.seconds).toBe(3); expect((await feed(stranger)).notes).toEqual([]);
+    expect(got.seconds).toBe(4); // 3.07 s, read from the recording itself.
+    expect((await feed(stranger)).notes).toEqual([]);
     for (const action of ["audio", "heard"]) expect((await post(stranger, { action, id })).status).toBe(404);
     expect((await post(stranger, draft(id, null))).status).toBe(409); await good(await post(stranger, { action: "delete", id }));
     const { audioUrl } = await good(await post(client, { action: "audio", id }));
@@ -121,6 +123,37 @@ describe.skipIf(!HAS_BRANCH)("coach voice notes, with real accounts and storage"
     expect((await post(coach, draft(id, randomUUID()))).status).toBe(409); await good(await post(coach, draft(id, link.id)));
     expect(await good(await post(coach, { action: "sign", id, bytes: 9 }))).toEqual({ uploadUrl: null });
   });
+  it("the upload link can't change a recording once it is posted", async () => {
+    const [link] = (await feed(coach)).clients; const id = randomUUID(); const url = await sign(coach, id);
+    const put = (bytes: Uint8Array) => fetch(url, { method: "PUT", body: new Blob([new Uint8Array(bytes)], { type: NOTE_MIME }), headers: { "content-type": NOTE_MIME } });
+    expect((await put(voice)).status).toBe(200); await good(await post(coach, draft(id, link.id))); await put(Buffer.from("something else"));
+    const { audioUrl } = await good(await post(client, { action: "audio", id }));
+    expect(Buffer.from(await (await fetch(audioUrl)).arrayBuffer()).equals(voice)).toBe(true); await good(await post(coach, { action: "delete", id }));
+    expect((await stored(coach)).filter((f) => f.startsWith(id))).toEqual([]);
+  });
+  it("the same note posted twice at once is one note", async () => {
+    const [link] = (await feed(coach)).clients; const id = randomUUID(); await upload(coach, id);
+    const both = await Promise.all([post(coach, draft(id, link.id)), post(coach, draft(id, link.id))]);
+    expect(both.every((r) => r.status === 200 || r.status === 409)).toBe(true); expect(both.some((r) => r.status === 200)).toBe(true);
+    expect((await feed(client)).notes.filter((n) => n.id === id)).toHaveLength(1); await good(await post(coach, { action: "delete", id }));
+  });
+  it("limits hold when everything arrives at once, and a link that just ended takes no note", async () => {
+    const [busy, ben] = await Promise.all([person(), person()]); const link = await pair(busy, ben);
+    const invites = await Promise.all(Array.from({ length: 34 }, (_, i) => post(busy, { action: "invite", coachName: "B", clientLabel: `P${i}` })));
+    expect(invites.filter((r) => r.status === 200)).toHaveLength(29); expect((await feed(busy)).clients).toHaveLength(30);
+    const ids = Array.from({ length: 12 }, () => randomUUID()); await Promise.all(ids.map((id) => upload(busy, id)));
+    const posts = await Promise.all(ids.map((id) => post(busy, draft(id, link.id)))); expect(posts.map((r) => r.status).sort()).toEqual([...Array<number>(10).fill(200), 429, 429]);
+    const at = new Date().toISOString(); await good(await post(ben, { action: "end", id: link.id }));
+    const late = await db().schema("social").rpc("post_coach_note", { p_id: randomUUID(), p_coach: busy.id, p_link: link.id, p_day: at.slice(0, 10), p_title: "x",
+      p_seconds: 3, p_words: null, p_items: [], p_now: at, p_max: 99 }); expect([late.error, late.data]).toEqual([null, "no_listener"]);
+  });
+  it("someone whose adult check no longer stands hears nothing, and can still end it", async () => {
+    const [ray, kim] = await Promise.all([person(), person()]); const link = await pair(ray, kim); const id = await send(ray, link.id);
+    expect((await feed(kim)).notes).toHaveLength(1); ok(await db().from("social_accounts").delete().eq("user_id", kim.id).select());
+    expect(await feed(kim)).toEqual({ clients: [], coaches: [{ id: link.id, name: "Coach Ray" }], notes: [] });
+    for (const body of [{ action: "audio", id }, { action: "heard", id }, { action: "look", token: link.token }]) expect((await post(kim, body)).status).toBe(403);
+    await good(await post(kim, { action: "end", id: link.id })); expect((await feed(ray)).clients).toEqual([]);
+  });
   it("nobody reads or writes the tables or the recordings directly", async () => {
     const [name] = await stored(coach);
     for (const a of [coach, client]) {
@@ -137,10 +170,10 @@ describe.skipIf(!HAS_BRANCH)("coach voice notes, with real accounts and storage"
     await upload(coach, orphan); ok(await social("coach_notes").update({ created_at: new Date(Date.now() - 16 * DAY).toISOString() }).eq("id", old).select());
     ok(await social("coach_notes").update({ deleted_at: new Date(Date.now() - 2 * DAY).toISOString() }).eq("id", deleted).select());
     expect(await sweepCoachNotes(db(), Date.now() + 30_000)).toMatchObject({ complete: true });
-    expect(await stored(coach)).toEqual(expect.arrayContaining([`${keep}.m4a`, `${orphan}.m4a`])); // Uploaded today: may still be posted.
+    expect(await stored(coach)).toEqual(expect.arrayContaining([`${keep}.m4a`, `${orphan}.up.m4a`])); // Uploaded today: may still be posted.
     expect(await stored(coach)).not.toEqual(expect.arrayContaining([`${old}.m4a`])); expect(await stored(coach)).not.toContain(`${deleted}.m4a`);
     await sweepCoachNotes(db(), Date.now() + 30_000, Date.now() + 2 * DAY);
-    expect(await stored(coach)).toContain(`${keep}.m4a`); expect(await stored(coach)).not.toContain(`${orphan}.m4a`);
+    expect(await stored(coach)).toContain(`${keep}.m4a`); expect(await stored(coach)).not.toContain(`${orphan}.up.m4a`);
     expect((await bucket.download(noteObject(coach.id, keep))).error).toBeNull();
   });
   it("deleting the coach's account removes the recordings and the client's access", async () => {

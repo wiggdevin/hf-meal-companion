@@ -15,6 +15,7 @@ export type CoachRoom = ReturnType<typeof createCoachRoom>;
 const SILENT: Playback = { id: null, state: "idle", at: 0, until: null, message: null };
 const REFRESH_MS = 60_000;
 const RETRY_MS = 10_000;
+const CHECK_MS = 5_000;
 const HEARD_SECONDS = 10;
 const KEPT_CLIPS = 3;
 
@@ -25,13 +26,15 @@ export function createCoachRoom(h: AccountHandle) {
   const loads = new Map<string, Promise<CoachAnswer<string>>>();
   const told = new Set<string>();
   const listened = new Map<string, number>();
-  let audio: HTMLAudioElement | null = null;
+  let audio: HTMLAudioElement | null = null, loaded: string | null = null;
   let readAt = -Infinity, reading: Promise<void> | null = null, turn = 0, last = 0, gone = false;
 
   const set = (patch: Partial<RoomView>) => { if (gone) return; view = { ...view, ...patch }; watchers.forEach((fn) => fn()); };
   const say = (patch: Partial<Playback>) => set({ playback: { ...view.playback, ...patch } });
   const noteOf = (id: string | null) => view.feed?.notes.find((n) => n.id === id);
 
+  /** Empties the speaker, so the next play can never start the note before it. */
+  const unload = () => { audio?.pause(); audio?.removeAttribute("src"); loaded = null; };
   const drop = (id: string) => { const url = clips.get(id); if (url) URL.revokeObjectURL(url); clips.delete(id); };
   const load = (id: string): Promise<CoachAnswer<string>> => {
     const kept = clips.get(id);
@@ -40,6 +43,7 @@ export function createCoachRoom(h: AccountHandle) {
     const job = fetchNoteAudio(h, id).then((got): CoachAnswer<string> => {
       if (!got.ok) return got;
       if (gone) return { ok: false, code: "failed", message: "" };
+      if (view.feed && !noteOf(id)) return { ok: false, code: "not_found", message: "That voice note is no longer there." };
       const url = URL.createObjectURL(got.value); clips.set(id, url);
       for (const old of [...clips.keys()]) if (clips.size > KEPT_CLIPS && old !== id && old !== view.playback.id) drop(old);
       return { ok: true, value: url };
@@ -63,13 +67,14 @@ export function createCoachRoom(h: AccountHandle) {
       const step = a.currentTime - last; last = a.currentTime;
       if (step > 0 && step < 2) listened.set(id, (listened.get(id) ?? 0) + step);
       if ((listened.get(id) ?? 0) >= HEARD_SECONDS) tell(id);
+      void refresh(); // Once a minute at most: a coach who ends the link or deletes the note stops it here too.
       if (until !== null && a.currentTime >= until) { a.pause(); say({ state: "paused", at: until, until: null }); } else say({ at: a.currentTime });
     });
     a.addEventListener("pause", () => { if (view.playback.state === "playing") say({ state: "paused", at: a.currentTime }); });
     a.addEventListener("ended", () => { const { id } = view.playback; if (id) tell(id); say({ state: "idle", at: 0, until: null }); });
     a.addEventListener("error", () => {
       const { id } = view.playback; if (id === null || !a.getAttribute("src")) return;
-      turn += 1; a.removeAttribute("src"); drop(id); say({ state: "failed", message: "That note could not be played. Try again." });
+      turn += 1; unload(); drop(id); say({ state: "failed", message: "That note could not be played. Try again." });
     });
     return a;
   };
@@ -82,14 +87,16 @@ export function createCoachRoom(h: AccountHandle) {
   const play = async (note: Pick<CoachNote, "id">, from?: number, until: number | null = null): Promise<void> => {
     const a = speaker(); const mine = ++turn; const now = view.playback; const same = now.id === note.id;
     const at = from ?? (same && now.state !== "idle" ? now.at : 0);
-    if (!same || !a.getAttribute("src")) {
-      a.pause(); set({ playback: { id: note.id, state: "loading", at, until, message: null } });
+    if (loaded !== note.id) {
+      unload(); set({ playback: { id: note.id, state: "loading", at, until, message: null } });
       let got: CoachAnswer<string>;
       try { got = await load(note.id); } catch { return; } // Signed in to another account now.
       if (mine !== turn || gone) return;
       if (!got.ok) { say({ state: "failed", message: got.message }); if (got.code === "not_found") void refresh(true); return; }
-      a.src = got.value;
+      a.src = got.value; loaded = note.id;
     }
+    // The phone allows sound only right at the tap, so it starts now and is checked meanwhile: a note that is no longer theirs stops.
+    if (Date.now() - readAt >= CHECK_MS) void refresh(true);
     seek(a, at); set({ playback: { id: note.id, state: "loading", at, until, message: null } });
     try { await a.play(); if (mine === turn) say({ state: "playing" }); }
     catch (e) {
@@ -109,7 +116,8 @@ export function createCoachRoom(h: AccountHandle) {
       if (!got.ok) { readAt = Date.now() - REFRESH_MS + RETRY_MS; set({ reached: false }); return; }
       set({ feed: got.value, reached: true });
       const playing = view.playback.id;
-      if (playing !== null && !noteOf(playing)) { pause(); audio?.removeAttribute("src"); drop(playing); set({ playback: SILENT }); }
+      if (playing !== null && !noteOf(playing)) { turn += 1; set({ playback: SILENT }); unload(); }
+      for (const id of [...clips.keys()]) if (!noteOf(id)) drop(id);
       const next = toHear(got.value)[0]; if (next && next.heard === 0) void load(next.id).catch(() => undefined);
     }, () => undefined).finally(() => { reading = null; });
     return reading;
@@ -117,7 +125,7 @@ export function createCoachRoom(h: AccountHandle) {
   const back = () => { if (document.visibilityState === "visible") void refresh(); };
   const online = () => { void refresh(view.reached !== true); };
   const dispose = () => {
-    if (gone) return; pause(); audio?.removeAttribute("src"); [...clips.keys()].forEach(drop);
+    if (gone) return; pause(); unload(); [...clips.keys()].forEach(drop);
     view = { feed: null, reached: null, playback: SILENT, take: null, sheet: null }; watchers.forEach((fn) => fn()); gone = true;
     window.removeEventListener("online", online); document.removeEventListener("visibilitychange", back);
   };

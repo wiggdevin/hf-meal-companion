@@ -6,6 +6,9 @@
 set local lock_timeout = '3s';
 set local statement_timeout = '30s';
 
+drop function if exists social.coach_note_heard(uuid, uuid[]);
+drop function if exists social.post_coach_note(uuid, uuid, uuid, date, text, integer, text, jsonb, timestamptz, integer);
+drop function if exists social.create_coach_invite(uuid, text, text, text, timestamptz, timestamptz, integer);
 drop table if exists social.coach_note_plays;
 drop table if exists social.coach_notes;
 drop table if exists social.coach_links;
