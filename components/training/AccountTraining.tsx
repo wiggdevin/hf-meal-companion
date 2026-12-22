@@ -10,7 +10,7 @@ import Segmented, { tabId } from "@/components/ui/Segmented";
 import { activeProgramProgress, parseProgramDoc, storedActiveProgram, subscribeActiveProgram, workoutAfter, workoutOn } from "@/lib/training/active-program";
 import { type AccountHandle } from "@/lib/device/account";
 import { localIsoDate, todayIso } from "@/lib/settings/date";
-import { useToday } from "./useFoodToday";
+import { useToday } from "./useToday";
 import { finishedOn, todaysWorkout } from "@/lib/training/day-brief";
 import type { DistanceUnit } from "@/lib/training/device-prefs";
 import { timeText, titleText } from "@/lib/training/figures";

@@ -29,7 +29,7 @@ function NextMealBody({ h, now, held }: { h: AccountHandle; now: DayNow; held: L
   const moved = synced && day.targets ? adjustmentNote(dynamic, day.targets, day.consumed, partial) : null;
   // A meal the rules have not cleared is not named: the mark says why, and Today is where it is settled.
   const words = checking ? "Checking your plan" : next ? (next.mark ? "Check this meal before you eat it" : next.name)
-    : mealsAhead(day.slots, next) === "done" ? "Every planned meal is logged" : "No other meal is planned yet";
+    : mealsAhead(day.slots, next) === "done" ? "Every planned meal is logged" : "Your next meal isn't planned yet";
   const title = !next || checking ? "Next meal" : minutesUntil(next.time, now.minutes) < 0 ? `Planned for ${clock12(next.time)}` : `Next meal, ${clock12(next.time)}`;
   return <CardFrame {...frame} title={title}
     meta={left ? `${left.kcal} · ${left.protein}` : undefined}>

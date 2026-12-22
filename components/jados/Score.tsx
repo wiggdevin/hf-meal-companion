@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import { fetchWorkouts } from "@/lib/health/workouts-client";
 import { summarizeWorkouts } from "@/lib/health/workouts";
+import { SYNCED_EVENT } from "@/lib/sync/client";
 import type { DailyHealthRow } from "@/lib/health/contract";
 import { Icon } from "./Kit";
 
@@ -12,21 +13,25 @@ export function useTraining(date: string, enabled: boolean) {
   useEffect(() => {
     const owner = currentAccountOrNull();
     if (!owner || !enabled) return;
-    let live = true;
-    void fetchWorkouts(owner, date, date).then(({ value }) => {
-      if (live && isCurrent(owner) && value) setResult({ date, minutes: summarizeWorkouts(value).minutes });
-    }).catch(() => {});
-    return () => { live = false; };
+    let live = true, asked = 0, shown = 0; // The newest live answer stands; a stored copy fills in only until one comes.
+    const read = () => {
+      const mine = ++asked;
+      void fetchWorkouts(owner, date, date).then(({ value, offline }) => {
+        if (live && (offline ? !shown : mine > shown) && isCurrent(owner) && value) { if (!offline) shown = mine; setResult({ date, minutes: summarizeWorkouts(value).minutes }); }
+      }).catch(() => {});
+    };
+    read(); window.addEventListener(SYNCED_EVENT, read);
+    return () => { live = false; window.removeEventListener(SYNCED_EVENT, read); };
   }, [date, enabled]);
   return enabled && result?.date === date ? result.minutes : undefined;
 }
 
-export default function Score({ row, minutes, protein, partial, onOpen }: {
-  row: DailyHealthRow | null; minutes?: number; protein: number; partial: boolean; onOpen?: () => void;
+export default function Score({ row, sleep, minutes, protein, partial, onOpen }: {
+  row: DailyHealthRow | null; sleep: number | null; minutes?: number; protein: number; partial: boolean; onOpen?: () => void;
 }) {
-  const sleep = row?.sleep_minutes, score = row?.readiness_score ?? "—";
+  const score = row?.readiness_score ?? "—";
   const stats = [
-    ["moon", "Sleep", sleep == null ? "—" : `${Math.floor(sleep / 60)}h ${Math.round(sleep % 60)}m`],
+    ["moon", "Sleep", sleep === null ? "—" : `${Math.floor(sleep / 60)}h ${Math.round(sleep % 60)}m`],
     ["weight", "Training", minutes == null ? "—" : `${minutes} min`],
     ["walk", "Steps", row?.steps?.toLocaleString("en-US") ?? "—"],
     ["foods", "Protein", `${partial ? "≥" : ""}${Math.round(protein)} g`],

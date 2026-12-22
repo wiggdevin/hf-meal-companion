@@ -1,12 +1,16 @@
 // Client for workouts and manual sleep (offline cached reads, direct server writes).
 import type { AccountHandle } from "@/lib/device/account";
+import { addDays } from "@/lib/recipes-hub/put-in-meal";
+import { todayIso } from "@/lib/settings/date";
 import { cachedRead, sendJson, type CachedRead } from "@/lib/health/cached-read";
 import type { ManualSleep, SleepCreate, SleepNight, Workout, WorkoutCreate, WorkoutPatch } from "@/lib/health/workouts";
 
 export const WORKOUTS_CACHE_NAME = "health_workouts";
 const SLEEP_CACHE_NAME = "health_sleep";
+/** A week that ended on another day is kept apart, so looking back never costs today its offline copy. */
+const PAST_SLEEP_CACHE_NAME = "health_sleep_past";
 /** Part of the key of every stored answer that rests on which night is last night. Raise it when lib/health/night.ts changes its answer: an old copy is then never shown offline. */
-export const NIGHT_RULE = "n6";
+export const NIGHT_RULE = "n9";
 type FetchOpts = { fetchImpl?: typeof fetch };
 
 export async function fetchWorkouts(h: AccountHandle, from: string, to: string, opts: FetchOpts = {}): Promise<CachedRead<Workout[]>> {
@@ -22,11 +26,15 @@ export async function editWorkout(h: AccountHandle, id: string, patch: WorkoutPa
 export async function deleteWorkout(h: AccountHandle, id: string, rev: number | null, opts: FetchOpts = {}): Promise<void> {
   await sendJson<null>(h, `/api/health/workouts/${encodeURIComponent(id)}${rev === null ? "" : `?rev=${rev}`}`, "DELETE", undefined, opts);
 }
-export async function fetchSleep(h: AccountHandle, from: string, to: string, opts: FetchOpts = {}): Promise<CachedRead<SleepNight[]>> {
+export async function fetchSleep(h: AccountHandle, from: string, to: string, opts: FetchOpts = {}, cacheName = SLEEP_CACHE_NAME): Promise<CachedRead<SleepNight[]>> {
   const tz = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
-  const read = await cachedRead<{ nights: SleepNight[] }>(h, SLEEP_CACHE_NAME, `${NIGHT_RULE}|${from}..${to}|${tz}`, `/api/health/sleep?from=${from}&to=${to}&tz=${tz}`, opts);
+  const read = await cachedRead<{ nights: SleepNight[] }>(h, cacheName, `${NIGHT_RULE}|${from}..${to}|${tz}`, `/api/health/sleep?from=${from}&to=${to}&tz=${tz}`,
+    { ...opts, alsoIn: cacheName === SLEEP_CACHE_NAME ? PAST_SLEEP_CACHE_NAME : SLEEP_CACHE_NAME }); // Midnight moves a week from one to the other.
   return { ...read, value: read.value?.nights ?? null };
 }
+/** The week every screen reads: the nights that ended on a date's morning and the six before it. One range, because one stored copy serves all of them offline. */
+export const fetchSleepWeek = (h: AccountHandle, date: string, opts: FetchOpts = {}) => 
+  fetchSleep(h, addDays(date, -7), date, opts, date === todayIso() ? SLEEP_CACHE_NAME : PAST_SLEEP_CACHE_NAME);
 export async function logSleep(h: AccountHandle, body: SleepCreate, opts: FetchOpts = {}): Promise<ManualSleep> {
   return ((await sendJson<{ sleep: ManualSleep }>(h, "/api/health/sleep", "POST", body, opts)) as { sleep: ManualSleep }).sleep;
 }

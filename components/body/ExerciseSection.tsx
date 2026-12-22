@@ -82,6 +82,7 @@ export default function ExerciseSection({ workouts, offline, loading, onLog, onD
   const week = recent.length > 0 ? summarizeWorkouts(recent) : null;
   return <CardFrame as="section" className="jados-exercise" size="md" title="Exercise" meta={offline ? "Offline — last synced copy" : "Last 7 days"}>
     {loading && workouts === null && <p role="status" className={`m-0 ${MUTED}`}>Loading your sessions…</p>}
+    {!loading && workouts === null && <p role="status" className={`m-0 ${MUTED}`}>Your sessions can’t be read right now.</p>}
     {workouts !== null && workouts.length === 0 && <EmptyState title="No sessions this week"
       body="Log one below, or sync workouts from Apple Health." />}
     {week && <div className="flex flex-col gap-2">

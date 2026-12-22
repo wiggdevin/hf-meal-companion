@@ -309,7 +309,8 @@ button.well {
   .btn-circle { width: 44px; height: 44px; min-width: 0; padding: 0; }
   .btn-sm.btn-circle { width: 44px; height: 44px; }
   .btn-lg.btn-circle { width: 52px; height: 52px; }
-  .btn-block { display: flex; width: 100%; }
+  /* Full width alone; beside another control in a row it gives way, or the last one leaves the screen. */
+  .btn-block { display: flex; flex-shrink: 1; width: 100%; }
   a.btn { text-decoration: none; }
   .btn:disabled:not([data-status]) { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
   .btn-primary {

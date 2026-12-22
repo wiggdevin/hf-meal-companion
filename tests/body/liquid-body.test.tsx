@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
@@ -131,6 +132,23 @@ describe("useLiquidBody and NativeAppleHealthCard", () => {
     expect(asked()).toBe(before + 1);
   });
 
+  it("moves every read on at midnight, and drops a night it could not read again", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 9, 23, 58) });
+    try {
+      bindAccount(TEST_UID); mockLiquidFetch(); const { result } = renderHook(() => useLiquidBody());
+      await waitFor(() => expect(result.current.sleep).not.toBeNull());
+      vi.setSystemTime(new Date(2026, 11, 10, 0, 1)); vi.mocked(fetch).mockClear();
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      const urls = vi.mocked(fetch).mock.calls.map(([u]) => String(u));
+      for (const path of ["/api/health/sleep", "/api/health/workouts", "/api/nutrition/dynamic"]) expect(urls.some((u) => u.includes(path) && u.includes("2026-12-10"))).toBe(true);
+      const answer = vi.mocked(fetch).getMockImplementation()!;
+      vi.mocked(fetch).mockImplementation(async (u, init) => String(u).includes("/api/health/sleep") ? jsonRes({}, 500) : answer(u, init));
+      await act(async () => { window.dispatchEvent(new Event(SYNCED_EVENT)); });
+      await waitFor(() => expect(result.current.sleep).toMatchObject({ value: null }));
+      expectText(sleep({ nights: null }), ["can’t be read right now"], ["Loading"]);
+    } finally { vi.useRealTimers(); }
+  });
+
   it("JE-003 re-sends the same workout after a lost answer, then generates a new requestId", async () => {
     bindAccount(TEST_UID);
     const posts: { requestId: string; start: string; end: string }[] = [];
@@ -170,5 +188,17 @@ describe("useLiquidBody and NativeAppleHealthCard", () => {
     });
     expect(screen.getByText("Connected")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Syncing…" })).toBeTruthy();
+  });
+
+  it("asks the phone for its status once, however often the screen around it redraws", async () => {
+    const answer = () => { window.dispatchEvent(new CustomEvent("jadas:health-status", { detail: { authorized: true, syncing: false, lastSync: "2026-12-10T12:00:00.000Z" } })); };
+    const getHealthStatus = vi.fn(() => queueMicrotask(() => act(answer)));
+    window.jadasNative = { isNativeIOS: true, getHealthStatus };
+    let synced = 0;
+    function Screen() { const [, redraw] = useState(0); return <NativeAppleHealthCard onSynced={() => { if (++synced < 20) redraw(synced); }} />; }
+    render(<Screen />);
+    await waitFor(() => expect(synced).toBe(1));
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect([getHealthStatus.mock.calls.length, synced]).toEqual([1, 1]);
   });
 });

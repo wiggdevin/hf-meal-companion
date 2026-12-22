@@ -5,7 +5,7 @@ import { isCurrent, type AccountHandle } from "@/lib/device/account";
 import { loadEligibleLocalFoodIds } from "@/lib/foods/eligible-client";
 import { BODY_CHANGED_EVENT } from "@/lib/health/body-changed";
 import { lastNight, nightMinutes } from "@/lib/health/night";
-import { fetchSleep } from "@/lib/health/workouts-client";
+import { fetchSleepWeek } from "@/lib/health/workouts-client";
 import { LOG_QUEUED_EVENT } from "@/lib/log-commit-client";
 import { fetchDynamic } from "@/lib/nutrition/dynamic-client";
 import type { LiquidDynamicResult } from "@/lib/nutrition/liquid-dynamic-types";
@@ -15,9 +15,7 @@ import { RULES_TO_REVIEW, RULES_UNCHECKED } from "@/lib/rule-mark";
 import { todayIso } from "@/lib/settings/date";
 import { loadStore } from "@/lib/store";
 import { SYNCED_EVENT } from "@/lib/sync/client";
-import { msUntilNextLocalDay } from "@/lib/targets/day-roll";
 import { nextMeal, type NextMeal } from "@/lib/today/board";
-import { shiftCalendarDay } from "@/lib/today/calendar";
 import { todayResolveInputs } from "@/lib/today/resolve-inputs";
 import type { ResolvedDay, RuleMark, Store } from "@/lib/types";
 
@@ -86,8 +84,7 @@ export function useRecovery(h: AccountHandle, today: string, key: string): Recov
   const day = `${h.userId}|${today}`;
   useEffect(() => {
     let live = true;
-    // The week Sleep & recovery reads too: one stored copy serves both offline.
-    void Promise.allSettled([fetchSleep(h, shiftCalendarDay(today, -6), today), readDynamic(h, today)]).then(([sleep, dynamic]) => {
+    void Promise.allSettled([fetchSleepWeek(h, today), readDynamic(h, today)]).then(([sleep, dynamic]) => {
       if (!live || !isCurrent(h)) return;
       const read = sleep.status === "fulfilled" ? sleep.value : null;
       setHeld({ day, key, value: { settled: true, sleep: nightMinutes(lastNight(read?.value ?? [], today) ?? undefined), sleepUnread: read === null || (read.offline && read.value === null),
@@ -96,16 +93,4 @@ export function useRecovery(h: AccountHandle, today: string, key: string): Recov
     return () => { live = false; };
   }, [h, today, day, key]);
   return held?.day === day ? { ...held.value, settled: held.key === key } : NOTHING;
-}
-
-/** The local date, moved on at midnight and on a return to the screen. */
-export function useToday(): string {
-  const [today, setToday] = useState(todayIso);
-  useEffect(() => {
-    let timer = 0;
-    const look = () => { setToday(todayIso()); window.clearTimeout(timer); timer = window.setTimeout(look, msUntilNextLocalDay()); };
-    look(); window.addEventListener("focus", look); document.addEventListener("visibilitychange", look);
-    return () => { window.clearTimeout(timer); window.removeEventListener("focus", look); document.removeEventListener("visibilitychange", look); };
-  }, []);
-  return today;
 }

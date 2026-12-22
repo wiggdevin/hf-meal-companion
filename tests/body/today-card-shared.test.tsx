@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import { resetTestAccount } from "@/tests/helpers/account";
+import { SYNCED_EVENT } from "@/lib/sync/client";
 import { useTodayBody } from "@/lib/health/today-card";
 
 const calls = vi.hoisted(() => ({ daily: vi.fn(), expenditure: vi.fn() }));
@@ -26,5 +27,12 @@ describe("shared Today body read", () => {
     expect([calls.daily.mock.calls.length, calls.expenditure.mock.calls.length]).toEqual([0, 0]);
     renderHook(() => useTodayBody("2026-09-30", true));
     expect(calls.daily).toHaveBeenCalledTimes(1);
+  });
+  it("reads the day again when the phone has synced, and stops once closed", async () => {
+    const { unmount } = renderHook(() => useTodayBody("2026-09-30", true));
+    await act(async () => { window.dispatchEvent(new Event(SYNCED_EVENT)); });
+    expect(calls.daily).toHaveBeenCalledTimes(2);
+    unmount(); window.dispatchEvent(new Event(SYNCED_EVENT));
+    expect(calls.daily).toHaveBeenCalledTimes(2);
   });
 });

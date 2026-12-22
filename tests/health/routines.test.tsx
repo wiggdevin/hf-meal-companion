@@ -186,7 +186,7 @@ describe("save", () => {
       method: "POST", account: USER_ID,
       body: { id: expect.stringMatching(/^[0-9a-f-]{36}$/), baseRev: 0, name: "Pull day", exercises: ["Row", "Curl"] },
     }]);
-    expect(document.activeElement).toBe(await button("New routine"));
+    const fresh = await button("New routine"); await waitFor(() => expect(document.activeElement).toBe(fresh));
     await reopenRoutines();
     await button("Start Pull day");
     await sees("Row, Curl");

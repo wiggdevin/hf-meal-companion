@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -94,4 +95,9 @@ describe("button system", () => {
     const sample = join(ROOT, "tests/design/fixtures/legacy-buttons.tsx");
     expect(offenders(sample).map((h) => h.kind).sort()).toEqual(["class", "class", "class", "height-52", "height-52", "pill-in"]);
   });
+});
+
+it("lets a full-width button give way beside another, so the last one stays on the screen", () => {
+  const rule = readFileSync(join(ROOT, "app/globals.css"), "utf8").match(/\.btn-block \{([^}]*)\}/)?.[1];
+  expect(rule).toMatch(/flex-shrink: 1;/);
 });

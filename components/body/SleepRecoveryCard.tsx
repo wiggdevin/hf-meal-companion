@@ -41,6 +41,7 @@ export default function SleepRecoveryCard({ nights, today, recovery, offline, lo
   return <CardFrame as="section" className="jados-sleep" size="md" title="Sleep & recovery"
     aside={<Tag tone={badge.tone}>{badge.label}</Tag>} meta={meta}>
     {loading && nights === null && <p role="status" className={`m-0 ${MUTED}`}>Loading your nights…</p>}
+    {!loading && nights === null && <p role="status" className={`m-0 ${MUTED}`}>Your nights can’t be read right now.</p>}
     {nights !== null && last === null && <p className={`m-0 ${MUTED}`}>
       No sleep recorded this week. Sync a ring or the Health app, or log a night below.</p>}
     {stats && <div className="grid grid-cols-2 gap-3">{stats.map(([l, v]) => <div key={l} className="flex flex-col">

@@ -79,23 +79,26 @@ const LOOK_FIRST = "Check your next meal on Today before you eat it.";
 /** One sentence on what comes next. A meal the rules have not cleared is never named, and never told to be eaten. */
 export function daySentence(p: {
   workout: TodaysWorkout; meal: NextMeal | null; meals: MealsAhead; minutes: number; after: { name: string; when: string } | null;
+  /** Today's food is on training-day numbers, by the week's training days or the person's own choice. */ fuelled?: boolean;
 }): string {
   const { workout: { planned, done, met }, meal, meals, minutes, after } = p;
   const gap = meal ? minutesUntil(meal.time, minutes) : 0; const at = meal ? clock12(meal.time) : "";
   if (planned && !met) {
     const open = `${planned.name} is ${meals === "done" ? "what's left today" : "on today's plan"}${about(planned.minutes)}.`;
-    if (!meal) return meals === "done" ? open : `${open} No other meal is planned yet.`;
+    if (!meal) return meals === "done" ? open : `${open} Your next meal isn't planned yet.`;
     if (meal.mark) return `${open} ${LOOK_FIRST}`;
     if (gap < -LATE_MIN) return `${meal.name} was planned for ${at} and isn't logged. ${planned.name} is still open.`;
     return gap >= (planned.minutes ?? 45) + AROUND_MIN ? `There's time for ${planned.name} before ${meal.name} at ${at}.`
       : gap > 0 ? `Eat first: ${meal.name} at ${at}. Then ${planned.name}.` : `Eat first: ${meal.name}. Then ${planned.name}.`;
   }
   if (done.length > 0) {
-    if (!meal) return meals === "done" ? "Training and meals are done. The rest is sleep." : "Training's done. No other meal is planned yet.";
+    if (!meal) return meals === "done" ? "Training and meals are done. The rest is sleep." : "Training's done. Your next meal isn't planned yet.";
     if (meal.mark) return `Training's done. ${LOOK_FIRST}`;
     if (gap < -LATE_MIN) return `Training's done. ${meal.name} was planned for ${at} and isn't logged.`;
     return isMealNow(meal.time, minutes) ? `Training's done. Now eat: ${meal.name}, planned for ${at}.` : `Training's done. Next up is ${meal.name} at ${at}.`;
   }
+  if (p.fuelled) return after ? `Your food is set for a training day, but your program has no session today. ${after.name} is next, ${after.when}.`
+    : "Your food is set for a training day. Pick a lift, run or ride to go with it.";
   if (after) return `Rest day. ${after.name} is next, ${after.when}.`;
   if (!meal) return meals === "done" ? "No session planned today, and every planned meal is logged." : "No session planned today, and no other meal yet.";
   if (meal.mark) return `No session planned today. ${LOOK_FIRST}`;
