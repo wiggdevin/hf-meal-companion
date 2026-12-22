@@ -140,6 +140,13 @@ describe("SW offline reload, /train precache, and art cache-first", () => {
     for (let i = 0; i < 2; i++) await dispatchFetch(listeners, `${ORIGIN}/training-clips/goblet-squat-v1.jpg`);
     expect(fetches).toBe(1);
   });
+
+  it("keeps a workout mix after its first play", async () => {
+    let fetches = 0;
+    const { listeners } = loadSw({ fetch: async () => (++fetches, new Response("x", { headers: { "Content-Type": "audio/mp4" } })) });
+    for (let i = 0; i < 2; i++) expect((await dispatchFetch(listeners, `${ORIGIN}/training-music/drive-v1.m4a`)).status).toBe(200);
+    expect(fetches).toBe(1);
+  });
 });
 
 describe("SW shell install and escaped flight URLs", () => {

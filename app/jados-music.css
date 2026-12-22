@@ -1,0 +1,44 @@
+/* JADOS workout music: the line under the lift's header, the beat, and the mixes. */
+.music-bar {
+  display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 6px 8px; border-radius: 999px; color: #f4f4f6;
+  background: radial-gradient(circle at 0% 50%, rgb(255 98 68 / 0.34), transparent 46%), #1c1d20; }
+.music-bar strong { font-size: 15px; line-height: 1.2 }
+.music-bar :focus-visible { outline: 2px solid var(--dash-hot); outline-offset: 2px }
+.music-play {
+  flex: none; display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 999px;
+  background: var(--dash-hot); color: var(--jados-ink, #0b0c0e); cursor: pointer;
+  transition: transform var(--dur-spring-snappy) var(--ease-spring-snappy); }
+.music-play:active { transform: scale(0.94) }
+.music-line { font-size: 13px; line-height: 1.3; color: rgb(255 255 255 / 0.8) }
+.music-more {
+  flex: none; min-height: 48px; padding: 0 18px; border: 1px solid rgb(255 255 255 / 0.24); border-radius: 999px;
+  background: rgb(255 255 255 / 0.1); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
+.music-beat { flex: none; display: flex; align-items: flex-end; gap: 3px; height: 22px; transition: opacity 600ms linear }
+.music-beat > i { width: 3px; height: 100%; border-radius: 9px; background: var(--dash-hot); transform: scaleY(0.4); transform-origin: bottom }
+.music-beat[data-soft] { opacity: 0.45 }
+
+.music-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none }
+.music-tile {
+  --glow: 255 98 68; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 3px;
+  width: 100%; height: 100%; min-height: 128px; padding: 14px; border: 0; border-radius: 22px; color: #f4f4f6; text-align: left; cursor: pointer;
+  background: radial-gradient(circle at 90% 6%, rgb(var(--glow) / 0.85), transparent 62%), #1c1d20;
+  transition: transform var(--dur-spring-snappy) var(--ease-spring-snappy); }
+.music-tile:active { transform: scale(0.97) }
+.music-tile strong { font-size: 19px; line-height: 1.15; letter-spacing: -0.02em }
+.music-tile > span { font-size: 13px; line-height: 1.3; color: rgb(255 255 255 / 0.86) }
+.music-tile > .music-bpm { margin-bottom: auto; font: 600 11px var(--dash-mono, var(--font-mono-face, monospace)); letter-spacing: 0.06em; color: #fff }
+.music-tile[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--dash-hot) }
+.music-tile[data-mix="warm"] { --glow: 240 158 64 }
+.music-tile[data-mix="heavy"] { --glow: 214 44 44 }
+.music-tile[data-mix="iron"] { --glow: 150 118 98 }
+.music-tile[data-mix="drive"] { --glow: 255 98 68 }
+.music-tile[data-mix="sprint"] { --glow: 226 84 160 }
+.music-tile[data-mix="calm"] { --glow: 92 140 150 }
+@media (prefers-reduced-motion: no-preference) {
+  .music-beat > i { animation: music-beat var(--beat, 0.5s) ease-in-out infinite alternate }
+  .music-beat > i:nth-child(2) { animation-delay: calc(var(--beat, 0.5s) / -3) }
+  .music-beat > i:nth-child(3) { animation-delay: calc(var(--beat, 0.5s) / -1.6) }
+  .music-beat > i:nth-child(4) { animation-delay: calc(var(--beat, 0.5s) / -5) }
+  .music-beat[data-soft] > i { animation-duration: calc(var(--beat, 0.5s) * 4) }
+  @keyframes music-beat { from { transform: scaleY(0.25) } to { transform: scaleY(1) } }
+}

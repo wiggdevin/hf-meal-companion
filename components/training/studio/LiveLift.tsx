@@ -22,6 +22,7 @@ import { useWakeLock } from "../useWakeLock";
 import ExercisePicker from "./ExercisePicker";
 import LastTime from "./LastTime";
 import MovementStage from "./MovementStage";
+import MusicBar from "./MusicBar";
 import RestPanel from "./RestPanel";
 import { DiscardButton, LiftBar, useSessionControls, type LiveProps } from "./session-controls";
 import SetConsole from "./SetConsole";
@@ -162,6 +163,7 @@ export default function LiveLift({ store: base, session, onFinished, onDiscarded
   return <div className="lift-studio">
     <p role="status" className="sr-only">{said}</p>
     <LiftBar session={session} controls={controls} />
+    <MusicBar h={h} session={session} />
     {!draft.exercise ? <>
       <div className={session.rest ? "lift-stage lift-stage-short" : undefined}>{restPanel}</div>
       {restOfWorkout}
