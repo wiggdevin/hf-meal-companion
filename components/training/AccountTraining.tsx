@@ -211,7 +211,7 @@ function TrainHero({ program, due, next, planned, logRun, logRide, refusal, onSt
             <Button variant="secondary" size="lg" onClick={onBuild}>Build mine with Dash</Button></BtnRow>
         </>}</div></section>
     <CardFrame as="section" size="sm" title="Train now"
-      meta={planned === null ? "No watch needed" : "Today is a day of your training week"}>
+      meta={(program ? due === "later" : planned === null) ? "No watch needed" : "Today is a day of your training week"}>
       {!program && planned !== null && <Button variant="primary" size="lg" block
         onClick={() => onStartPlanned(planned)}><span className="truncate">{`Start ${planned}`}</span></Button>}
       <BtnRow>

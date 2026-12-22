@@ -1,6 +1,6 @@
 // Pure words and figures that join today's training, food and sleep. Reads only: it never sets a target, and short sleep never lowers food.
 import type { LiquidDynamicResult } from "@/lib/nutrition/liquid-dynamic-types";
-import { localDateOf } from "@/lib/health/daily";
+import { localDateOf, nightMinutes } from "@/lib/health/daily";
 import type { ManualSleep, SleepNight } from "@/lib/health/workouts";
 import { clock12 } from "@/lib/recipes-hub/put-in-meal";
 import { shiftCalendarDay } from "@/lib/today/calendar";
@@ -135,11 +135,9 @@ export function foodLeft(targets: Macros, consumed: Macros, partial: boolean): {
 
 export const sleepText = (min: number) => { const m = Math.round(min); return `${Math.floor(m / 60)} h ${m % 60} min`; };
 type Night = Pick<SleepNight, "date" | "minutes"> & { manual?: Pick<ManualSleep, "minutes" | "end"> | null };
-/** Last night is filed under the day it began. A night typed in by hand counts when nothing measured it and it ended today in `tz`:
- * one that began after midnight yesterday is the night before. A measured night carries no end, so that cannot be told for it. */
+/** Last night is filed under the day it began. The food engine picks its night the same way, from the same `nightMinutes`. */
 export function lastNight(nights: readonly Night[], today: string, tz: string): number | null {
-  const of = (d: string) => { const n = nights.find((x) => x.date === d);
-    return n?.minutes ?? (n?.manual && localDateOf(n.manual.end, tz) === today ? n.manual.minutes : null); };
+  const of = (d: string) => { const n = nights.find((x) => x.date === d); return n ? nightMinutes(n.minutes, n.manual, today, tz) : null; };
   return of(shiftCalendarDay(today, -1)) ?? of(today);
 }
 export function easeOff(p: { workout: TodaysWorkout; sleep: number | null; dynamic: LiquidDynamicResult | null;

@@ -78,7 +78,7 @@ function Card({ h, view, program, planned, now, again }: Props & { now: DayNow; 
     {swap && <div className="day-swap">
       <p className="m-0">{`Your food is set for a rest day: ${swap.from.toLocaleString("en-US")} kcal. A training day is ${swap.to.toLocaleString("en-US")}.`}</p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Button variant="secondary" disabled={save === "saving"} onClick={() => { void fuelUp(); }}>Fuel today as a training day</Button>
+        <Button variant="secondary" disabled={save === "saving" || !settled} onClick={() => { void fuelUp(); }}>Fuel today as a training day</Button>
         <Link href="/settings#goals" className={LINK}>Set training days</Link></div>
       {save !== null && save !== "saving" && <AlertLine text={save} />}</div>}
   </section>;

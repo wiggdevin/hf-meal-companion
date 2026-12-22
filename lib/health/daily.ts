@@ -22,6 +22,10 @@ export function localDateOf(iso: string, tz: string): string {
   if (Number.isNaN(ms)) throw new Error(`not an ISO 8601 timestamp: ${iso}`);
   return localDateFormat(tz).format(new Date(ms));
 }
+/** The minutes of one night, for the night that ended on `woke` in `tz`. A night typed in by hand counts only when nothing measured it
+ * and it ended that day: one that began after midnight the day before is the night before. A measured night carries no end, so that cannot be told for it. */
+export const nightMinutes = (measured: number | null, manual: { minutes: number; end: string } | null | undefined, woke: string, tz: string): number | null =>
+  measured ?? (manual && localDateOf(manual.end, tz) === woke ? manual.minutes : null);
 
 export const emptyDay = (localDate: string): DailyHealthRow => ({
   local_date: localDate, steps: null, active_kcal: null, sleep_minutes: null, body_mass_kg: null,

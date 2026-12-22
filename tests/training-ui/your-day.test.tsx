@@ -6,6 +6,7 @@ import { account, macrosOf, saved } from "@/lib/rebalance/__fixtures__/days";
 import { writeAccountItem } from "@/lib/device/account-storage";
 import { getDay, loadStore, saveStore } from "@/lib/store";
 import { PROGRAM_DOC_KEY } from "@/lib/training/program-client";
+import { SCHEDULE_KEY } from "@/lib/training/schedule";
 import type { Store } from "@/lib/types";
 import { body, button, clock, finishedLift, h, openTrain, reopen, setUp, signal, tap, type } from "./_harness";
 
@@ -58,13 +59,29 @@ describe("your day", () => {
     expect(offer()).toBeNull();
   });
   it.each<[string, unknown]>([["is unreadable", null], ["runs", daily({ status: "active", baseline: macrosOf(2000), dynamic: macrosOf(2180), delta: macrosOf(180), exercise: { addedKcal: 180 }, summary: "Your lift added 180." })],
-    ["is on hold", daily({ status: "held" })], ["fails on the server", new Response(JSON.stringify({ error: { code: "unavailable" } }), { status: 503 })], ["answers for another day", daily({ date: "2027-03-09" })]])("offers no training food while the daily adjustment %s", async (_, answer) => {
+    ["is on hold", daily({ status: "held" })], ["fails on the server", new Response(JSON.stringify({ error: "unavailable" }), { status: 503 })], ["answers for another day", daily({ date: "2027-03-09" })]])("offers no training food while the daily adjustment %s", async (_, answer) => {
     food(); program(2); body.dynamic = answer; await openTrain(); const c = await card(); await within(c).findByText("Not read"); expect(offer()).toBeNull();
     expect(c.textContent).toContain("900 kcal left"); expect(!!c.textContent?.includes("Your lift added 180. With today's adjustment: 1,080 kcal left.")).toBe((answer as { status?: string } | null)?.status === "active");
   });
   it("asks again at the tap: an adjustment turned on since then saves nothing", async () => {
     food(); program(2); body.dynamic = daily(); await openTrain(); await button("Fuel today as a training day"); body.dynamic = daily({ status: "active" });
     await tap("Fuel today as a training day"); await waitFor(() => expect(offer()).toBeNull()); expect(plans.save).not.toHaveBeenCalled();
+  });
+  it("saves nothing at the tap when the server has switched the adjustment off, and says so", async () => {
+    food(); program(2); body.dynamic = daily(); await openTrain(); await button("Fuel today as a training day");
+    body.dynamic = new Response(JSON.stringify({ error: "unavailable" }), { status: 503 });
+    await tap("Fuel today as a training day"); await waitFor(() => expect(offer()).toBeNull()); expect(plans.save).not.toHaveBeenCalled();
+  });
+  it("the offer can't be taken while its answer is being read again", async () => {
+    food(); program(2); body.dynamic = daily(); await openTrain(); await button("Fuel today as a training day");
+    await waitFor(() => expect(offer()).toHaveProperty("disabled", false));
+    let answer: (v: unknown) => void = () => undefined; body.dynamic = new Promise((r) => { answer = r; });
+    await act(async () => { window.dispatchEvent(new Event("body-changed")); }); await waitFor(() => expect(offer()).toHaveProperty("disabled", true));
+    await act(async () => { answer(daily()); }); await waitFor(() => expect(offer()).toHaveProperty("disabled", false));
+  });
+  it("Train now follows the active program, not the older training week", async () => {
+    food(); writeAccountItem(h, SCHEDULE_KEY, JSON.stringify({ start: "2027-03-08", count: 3, name: "Upper body" })); program(4); await openTrain(); await card();
+    expect(screen.queryByText("Today is a day of your training week")).toBeNull(); expect(screen.getByText("No watch needed")).toBeTruthy();
   });
   it("offers nothing offline, and shows a night typed in by hand once it is saved", async () => {
     food(); program(2); body.dynamic = daily(); body.nights = { nights: [] }; await openTrain(); const c = await card(); await within(c).findByText("No reading"); await button("Fuel today as a training day");

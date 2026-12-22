@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PAGE_SIZE } from "@/lib/server/paged-read";
+import { lastNight } from "@/lib/training/day-brief";
 import { LIQUID_DATE as D, MACROS, USER } from "./_harness";
 
 const mocks = vi.hoisted(() => ({
@@ -62,6 +63,22 @@ describe("dynamicNutritionFor server safety", () => {
     const res = await dynamicNutritionFor(client, USER, { date: D, today: D, zone: "UTC", now });
     expect(pages).toEqual([{ offset: "0", limit: String(PAGE_SIZE) }, { offset: String(PAGE_SIZE), limit: String(PAGE_SIZE) }]);
     expect([orders[0], res.exercise.addedKcal, res.exercise.loadKcal]).toEqual(["start_time.asc,id.asc", 0, 700]);
+  });
+
+  it.each<[string, number | null, { date: string; minutes: number; end: string }[], number | null, string, boolean]>([
+    ["two nights typed in after midnight, the last one short", null, [{ date: D, minutes: 300, end: `${D}T10:30:00.000Z` },
+      { date: "2026-12-09", minutes: 420, end: "2026-12-09T12:00:00.000Z" }], 300, "recovering", false],
+    ["the night before typed in alone", null, [{ date: "2026-12-09", minutes: 420, end: "2026-12-09T12:00:00.000Z" }], null, "unknown", false],
+    ["a night typed in that began yesterday evening", null, [{ date: "2026-12-09", minutes: 450, end: `${D}T11:00:00.000Z` }], 450, "primed", true],
+    ["a measured night beside a typed one", 450, [{ date: "2026-12-09", minutes: 300, end: `${D}T11:00:00.000Z` }], 450, "primed", true],
+  ])("eases the food by the same night the training card names: %s", async (_, measured, typed, minutes, recovery, cuts) => {
+    const days = [4, 5, 6, 7, 8].map((n) => merged(`2026-12-0${n}`, 900, 8000, null)).concat(merged("2026-12-09", 900, 8000, measured), merged(D, 100, 900, null));
+    mocks.mergedDays.mockResolvedValue(days);
+    mocks.listManualSleep.mockResolvedValue(typed.map((t) => ({ ...t, localDate: t.date })));
+    const zone = "America/New_York";
+    const food = await dynamicNutritionFor(fakeClient([]), USER, { date: D, today: D, zone, now: new Date(`${D}T23:00:00.000Z`) });
+    const card = lastNight(days.map((d) => ({ date: d.local_date, minutes: d.sleep_minutes, manual: typed.find((t) => t.date === d.local_date) ?? null })), D, zone);
+    expect([card, food.status, food.recoveryState, food.delta!.kcal < 0]).toEqual([minutes, "active", recovery, cuts]);
   });
 
   it("evaluates minor eligibility against today rather than a future requested date", async () => {
