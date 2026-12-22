@@ -5,7 +5,7 @@ import CardFrame from "@/components/ui/CardFrame";
 import Disclosure from "@/components/ui/Disclosure";
 import { loadStore } from "@/lib/store";
 import { keepSetDraft, readHowToOpen, readSetDraft, readTrainingPrefs, rememberHowToOpen, rememberTrainingPrefs,
-  type SetDraft } from "@/lib/training/device-prefs";
+  type IntervalTimerState, type SetDraft } from "@/lib/training/device-prefs";
 import { lengthText } from "@/lib/training/figures";
 import { movementGuideFor } from "@/lib/training/movement-guide";
 import { routineNameForDay } from "@/lib/training/program-builder";
@@ -60,6 +60,7 @@ export default function LiveLift({ store: base, session, onFinished, onDiscarded
     return !hasDone && base.exercise && !base.reps && range ? { ...base, reps: String(range.low) } : base; });
   const [rest, setRest] = useState(() => readTrainingPrefs(h).restSeconds ?? (guide?.mode === "lift" ? guide.restSeconds : 90));
   const [said, setSaid] = useState("");
+  const [phase, setPhase] = useState<IntervalTimerState | null>(null);
   const [refusal, setRefusal] = useState<Refusal>(null);
   const [addedByUser, setAddedByUser] = useState<ReadonlySet<string>>(() => new Set());
   const newest = useRef(draft);
@@ -163,7 +164,7 @@ export default function LiveLift({ store: base, session, onFinished, onDiscarded
   return <div className="lift-studio">
     <p role="status" className="sr-only">{said}</p>
     <LiftBar session={session} controls={controls} />
-    <MusicBar h={h} session={session} />
+    <MusicBar h={h} session={session} interval={phase} />
     {!draft.exercise ? <>
       <div className={session.rest ? "lift-stage lift-stage-short" : undefined}>{restPanel}</div>
       {restOfWorkout}
@@ -175,7 +176,7 @@ export default function LiveLift({ store: base, session, onFinished, onDiscarded
           {restPanel}
           <CoachOnStage h={h} exercise={draft.exercise} resting={session.rest !== null} /></MovementStage>
         {guide?.mode === "interval" && guide.workSeconds < 600 && <IntervalTimer h={h} sessionId={session.id}
-          workSeconds={guide.workSeconds} restSeconds={guide.restSeconds} totalRounds={guide.rounds} holdOnly={guide.holdOnly} />}
+          workSeconds={guide.workSeconds} restSeconds={guide.restSeconds} totalRounds={guide.rounds} holdOnly={guide.holdOnly} onState={setPhase} />}
         <CardFrame as="section" aria-label={draft.exercise}>
           {past && nextUp && <Button variant="primary" size="lg" block {...held} onClick={() => go(nextUp)}>
             <span className="truncate">{`Next up: ${nextUp}`}</span></Button>}

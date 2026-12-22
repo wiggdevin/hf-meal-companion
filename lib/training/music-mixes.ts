@@ -21,7 +21,7 @@ export const mixFile = (id: string) => `/training-music/${id}-v1.m4a`;
 const SERVICES: readonly [host: RegExp, name: string][] = [
   [/^(open\.)?spotify\.(com|link)$/, "Spotify"], [/^(geo\.)?music\.apple\.com$/, "Apple Music"], [/^music\.youtube\.com$/, "YouTube Music"],
   [/^((www|m)\.)?youtube\.com$|^youtu\.be$/, "YouTube"], [/^((www|on|m)\.)?soundcloud\.com$/, "SoundCloud"], [/^((www|listen)\.)?tidal\.com$/, "TIDAL"],
-  [/^music\.amazon\.[a-z.]{2,6}$/, "Amazon Music"], [/^((www|link)\.)?deezer\.com$/, "Deezer"], [/^((www)\.)?pandora\.(com|app\.link)$/, "Pandora"],
+  [/^music\.amazon\.(com|ca|de|fr|it|es|in|co\.uk|co\.jp|com\.au|com\.br|com\.mx)$/, "Amazon Music"], [/^((www|link)\.)?deezer\.com$/, "Deezer"], [/^((www)\.)?pandora\.(com|app\.link)$/, "Pandora"],
 ];
 export type OwnMusic = { url: string; service: string };
 /** A share link from a music app (the text around it is dropped), or null. Only links of known services are ever opened. */
@@ -29,7 +29,7 @@ export function ownMusic(pasted: string): OwnMusic | null {
   try {
     const url = new URL(/https:\/\/\S+/i.exec(pasted)?.[0] ?? "");
     const service = SERVICES.find(([host]) => host.test(url.hostname))?.[1];
-    return service && url.username === "" && url.port === "" && url.href.length <= 500 ? { url: url.href, service } : null;
+    return service && url.username === "" && url.password === "" && url.port === "" && url.href.length <= 500 ? { url: url.href, service } : null;
   } catch { return null; }
 }
 

@@ -3,7 +3,7 @@ import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
-import { BUILD_SECONDS, createMusic, music } from "@/lib/training/music";
+import { BUILD_SECONDS, createMusic, music, START_WAIT_MS } from "@/lib/training/music";
 import { MIX_PAD, MIXES, mixFile, ownMusic, readMusicPrefs, rememberMusic } from "@/lib/training/music-mixes";
 import { FakeContext, useFakeMusic } from "@/tests/fixtures/fake-music";
 
@@ -38,7 +38,7 @@ describe("a playlist of their own", () => {
   });
   it("refuses anything that is not a music app", () => {
     for (const bad of ["", "leg day", "javascript:alert(1)", "http://open.spotify.com/x", "https://open.spotify.com.evil.test/x", "https://evil.test/?https://open.spotify.com/x",
-      "https://me@open.spotify.com/x", "https://open.spotify.com:8443/x", `https://open.spotify.com/${"x".repeat(500)}`]) expect([bad, ownMusic(bad)]).toEqual([bad, null]);
+      "https://me@open.spotify.com/x", "https://:key@open.spotify.com/x", "https://music.amazon.xy.com/one", "https://music.amazon.evil/one", "https://open.spotify.com:8443/x", `https://open.spotify.com/${"x".repeat(500)}`]) expect([bad, ownMusic(bad)]).toEqual([bad, null]);
   });
   it("is kept for this account only, and a damaged copy is dropped", () => {
     const a = bindAccount(A); rememberMusic(a, { mix: "drive" }); rememberMusic(a, { own: ownMusic("https://on.soundcloud.com/x") });
@@ -68,7 +68,7 @@ describe("playing", () => {
     const m = createMusic(() => 0); m.scene({ kind: "rest", endsAt: 60_000 }); await m.play("warm"); expect(level().steps.at(-1)).toEqual(["ramp", 1, 60]); expect(level().steps[1][1]).toBe(0.55);
   });
   it("drops under the coach, also when the coach was already talking", async () => {
-    const m = createMusic(); m.duck(true); await m.play("drive"); expect(duck().value).toBeLessThan(0.2); m.duck(false); expect(duck().value).toBe(1);
+    const m = createMusic(); m.duck(true); await m.play("drive"); expect(duck().value).toBeLessThan(0.2); m.duck(false); ctx().currentTime = 1; expect(duck().value).toBe(1);
   });
   it("plays the last mix chosen, however slowly the first one arrives", async () => {
     const m = createMusic(); files.hold(mixFile("heavy")); const slow = m.play("heavy"); await m.play("calm"); files.letGo(mixFile("heavy")); await slow;
@@ -91,6 +91,34 @@ describe("playing", () => {
     await vi.advanceTimersByTimeAsync(1500); expect(ctx().state).toBe("suspended");
     m.back("two"); expect(m.snapshot().state).toBe("off"); m.back("one"); expect(m.snapshot().state).toBe("off");
     await m.play("drive"); m.leave("one"); m.back("one"); await vi.advanceTimersByTimeAsync(1500); expect([m.snapshot().state, ctx().state]).toEqual(["playing", "running"]);
+  });
+  it("never lets a paused mix be heard again when another is chosen, or after leaving", async () => {
+    const m = createMusic(); await m.play("drive"); m.pause(); await Promise.resolve(); files.hold(mixFile("heavy")); const slow = m.play("heavy");
+    expect(ctx().sources[0].stopped).toEqual([0]); files.letGo(mixFile("heavy")); await slow; expect(m.snapshot()).toEqual({ mix: "heavy", state: "playing" });
+    m.pause(); m.leave("one"); expect(ctx().sources[1].stopped).toEqual([0]);
+  });
+  it("offers the tap when the phone holds the start back, and plays on it", async () => {
+    vi.useFakeTimers(); const m = createMusic(); FakeContext.withheld = true; const waiting = m.play("drive"); expect(m.snapshot().state).toBe("loading");
+    await vi.advanceTimersByTimeAsync(START_WAIT_MS); await waiting; expect(m.snapshot().state).toBe("paused");
+    FakeContext.withheld = false; await m.play("drive"); expect([m.snapshot().state, ctx().sources.length]).toEqual(["playing", 1]);
+  });
+  it("is where the rest is after a phone call, not where the call found it", async () => {
+    let time = 0; const m = createMusic(() => time); await m.play("drive"); m.scene({ kind: "rest", endsAt: 60_000 });
+    ctx().currentTime = 10; ctx().interrupt("interrupted"); time = 90_000; ctx().interrupt("running"); ctx().currentTime = 10.5; expect(level().value).toBe(1);
+  });
+  it("begins part way up when it is turned on in the last seconds of a rest", async () => {
+    const m = createMusic(() => 0); m.scene({ kind: "rest", endsAt: 5_000 }); await m.play("drive");
+    expect(level().value).toBeCloseTo(Math.sqrt(0.55), 5); ctx().currentTime = 5; expect(level().value).toBe(1);
+  });
+  it("does not jump when a rest grows while the music is building", async () => {
+    const m = createMusic(() => 0); await m.play("drive"); m.scene({ kind: "rest", endsAt: 10_000 }); m.scene({ kind: "hold" }); ctx().currentTime = 0.8;
+    const heard = level().value; expect(heard).toBeGreaterThan(0.55); expect(heard).toBeLessThan(1); m.scene({ kind: "lift" }); expect(level().value).toBeCloseTo(heard, 5);
+  });
+  it("does not unpack a file nobody is waiting for", async () => {
+    const m = createMusic(); files.hold(mixFile("heavy")); const slow = m.play("heavy"); m.stop(); files.letGo(mixFile("heavy")); await slow; expect(ctx().decoded).toBe(0);
+  });
+  it("does not start by itself after a sign-out in between", async () => {
+    bindAccount(A); await music().play("drive"); music().leave("one"); unbindAccount(); bindAccount(A); music().back("one"); expect(music().snapshot().state).toBe("off");
   });
   it("stops at sign-out", async () => { bindAccount(A); await music().play("drive"); unbindAccount(); expect(music().snapshot().state).toBe("off"); });
   it("says so on a device with no audio engine", async () => {

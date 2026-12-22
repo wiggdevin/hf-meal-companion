@@ -8,6 +8,9 @@ export type MusicView = { mix: string | null; state: MusicState };
 export type MusicScene = { kind: "lift" } | { kind: "rest"; endsAt: number } | { kind: "hold" };
 
 export const BUILD_SECONDS = 10;
+/** A phone may leave a start waiting for a tap without ever refusing it; after this long, offer the tap. */
+export const START_WAIT_MS = 1500;
+const atMost = (work: Promise<unknown>, ms: number) => Promise.race([work.catch(() => undefined), new Promise((ok) => { setTimeout(ok, ms); })]);
 const [OPEN_HZ, SOFT_HZ, SOFT_GAIN, DUCK_GAIN] = [18_000, 520, 0.55, 0.14];
 type Rig = { ctx: AudioContext; duck: GainNode; level: GainNode; tone: BiquadFilterNode };
 type Voice = { mix: string; source: AudioBufferSourceNode; fade: GainNode };
@@ -23,7 +26,7 @@ const contextClass = () => (typeof window === "undefined" ? undefined
 export function createMusic(now: () => number = Date.now) {
   let view: MusicView = { mix: null, state: "off" };
   let rig: Rig | null = null, voice: Voice | null = null, scene: MusicScene = { kind: "lift" };
-  let turn = 0, wanted = false, ducked = false, left: string | null = null, release: ReturnType<typeof setTimeout> | null = null;
+  let turn = 0, wanted = false, ducked = false, left: string | null = null, load: AbortController | null = null, release: ReturnType<typeof setTimeout> | null = null;
   const watchers = new Set<() => void>();
   const set = (patch: Partial<MusicView>) => { view = { ...view, ...patch }; watchers.forEach((fn) => fn()); };
 
@@ -36,22 +39,27 @@ export function createMusic(now: () => number = Date.now) {
     // A phone call or another app stops the sound without asking; say so, and carry on by itself when the phone lets it.
     ctx.addEventListener("statechange", () => {
       if (!wanted || !voice) return;
-      if (ctx.state === "running") set({ state: "playing" }); else if (view.state === "playing") set({ state: "paused" });
+      // Sound time stood still meanwhile and the rest did not: place the music where the rest is now.
+      if (ctx.state === "running") { shape(true); set({ state: "playing" }); } else if (view.state === "playing") set({ state: "paused" });
     });
     return (rig = { ctx, duck, level, tone });
   };
   /** From wherever it is now, so a rest made longer or skipped never jumps. */
-  const glide = (param: AudioParam, to: number, seconds: number, at: number) => {
-    const from = param.value; param.cancelScheduledValues(at); param.setValueAtTime(from, at);
+  const glide = (param: AudioParam, to: number, seconds: number, at: number, from = param.value) => {
+    param.cancelScheduledValues(at); param.setValueAtTime(from, at);
     param.exponentialRampToValueAtTime(to, at + seconds);
   };
-  const shape = () => {
+  /** `jump`: nothing was heard just before, so begin where the scene is and not where the last one ended. */
+  const shape = (jump = false) => {
     if (!rig) return;
     const { ctx, level, tone } = rig; const at = ctx.currentTime;
     const restLeft = scene.kind === "rest" ? (scene.endsAt - now()) / 1000 : 0;
     const soft = scene.kind === "hold" || restLeft > BUILD_SECONDS + 2;
-    if (!soft) { const s = Math.max(0.4, restLeft); glide(tone.frequency, OPEN_HZ, s, at); glide(level.gain, 1, s, at); return; }
-    glide(tone.frequency, SOFT_HZ, 1.6, at); glide(level.gain, SOFT_GAIN, 1.6, at);
+    const built = soft ? 0 : Math.min(1, 1 - Math.max(0, restLeft) / BUILD_SECONDS);
+    const start = (low: number, full: number) => (jump ? low * (full / low) ** Math.max(0, built) : undefined);
+    const [hz, gain] = [start(SOFT_HZ, OPEN_HZ), start(SOFT_GAIN, 1)];
+    if (!soft) { const s = Math.max(0.4, restLeft); glide(tone.frequency, OPEN_HZ, s, at, hz); glide(level.gain, 1, s, at, gain); return; }
+    glide(tone.frequency, SOFT_HZ, 1.6, at, hz); glide(level.gain, SOFT_GAIN, 1.6, at, gain);
     if (scene.kind !== "rest") return;
     for (const [param, low, full] of [[tone.frequency, SOFT_HZ, OPEN_HZ], [level.gain, SOFT_GAIN, 1]] as const) {
       param.setValueAtTime(low, at + restLeft - BUILD_SECONDS); param.exponentialRampToValueAtTime(full, at + restLeft); }
@@ -59,6 +67,8 @@ export function createMusic(now: () => number = Date.now) {
   const quiet = (seconds: number) => {
     if (!rig || !voice) return;
     const { source, fade } = voice; voice = null; const at = rig.ctx.currentTime;
+    // Paused, the sound clock stands still: a fade would wait there and be heard the next time anything plays.
+    if (!wanted || rig.ctx.state !== "running") { source.stop(); fade.disconnect(); return; }
     glide(fade.gain, 0.0001, seconds, at); source.stop(at + seconds + 0.05);
   };
   const rested = () => { if (release) clearTimeout(release); release = null; };
@@ -68,29 +78,31 @@ export function createMusic(now: () => number = Date.now) {
 
   /** Call it from the tap itself: a phone only lets sound begin there. */
   const play = async (mix: string): Promise<void> => {
-    const r = setUp(); const mine = ++turn;
+    const r = setUp(); const mine = ++turn; load?.abort();
     if (!r) { set({ mix, state: "failed" }); return; }
+    if (voice?.mix !== mix && (!wanted || r.ctx.state !== "running")) quiet(0);
     rested(); wanted = true; left = null; claimSound("playback");
-    const running = r.ctx.resume();
-    if (voice?.mix === mix) { set({ mix }); try { await running; } catch { /* the state says so */ } if (mine === turn) { shape(); set({ state: r.ctx.state === "running" ? "playing" : "paused" }); } return; }
-    set({ mix, state: "loading" });
+    const running = atMost(r.ctx.resume(), START_WAIT_MS);
+    if (voice?.mix === mix) { set({ mix }); await running; if (mine === turn) { shape(); set({ state: r.ctx.state === "running" ? "playing" : "paused" }); } return; }
+    set({ mix, state: "loading" }); const { signal } = (load = new AbortController());
     try {
-      const res = await fetch(mixFile(mix)); if (!res.ok) throw new Error("no file");
-      const buffer = await r.ctx.decodeAudioData(await res.arrayBuffer()); await running;
+      const res = await fetch(mixFile(mix), { signal }); if (!res.ok) throw new Error("no file");
+      const bytes = await res.arrayBuffer(); if (mine !== turn) return;
+      const buffer = await r.ctx.decodeAudioData(bytes); await running;
       if (mine !== turn) return;
-      quiet(0.8);
+      const first = voice === null; quiet(0.8);
       const [source, fade] = [r.ctx.createBufferSource(), r.ctx.createGain()]; const at = r.ctx.currentTime;
       source.buffer = buffer; source.loop = true; source.loopStart = MIX_PAD; source.loopEnd = MIX_PAD + (mixOf(mix)?.loop ?? buffer.duration); source.connect(fade).connect(r.tone);
       fade.gain.setValueAtTime(0.0001, at); fade.gain.exponentialRampToValueAtTime(1, at + 0.8);
-      source.start(at, MIX_PAD); voice = { mix, source, fade }; shape(); set({ state: "playing" });
-    } catch { if (mine === turn) { wanted = false; quiet(0.4); letGo(600); set({ state: "failed" }); } }
+      source.start(at, MIX_PAD); voice = { mix, source, fade }; shape(first); set({ state: r.ctx.state === "running" ? "playing" : "paused" });
+    } catch { if (mine === turn) { quiet(0.4); wanted = false; letGo(600); set({ state: "failed" }); } }
   };
   const pause = () => {
     if (view.state === "off") return;
-    turn += 1; wanted = false; left = null; set(voice ? { mix: voice.mix, state: "paused" } : { state: "off" });
+    turn += 1; load?.abort(); wanted = false; left = null; set(voice ? { mix: voice.mix, state: "paused" } : { state: "off" });
     void rig?.ctx.suspend().catch(() => undefined); claimSound("auto");
   };
-  const stop = () => { if (view.state === "off") return; turn += 1; wanted = false; left = null; quiet(0.8); letGo(1000); set({ mix: null, state: "off" }); };
+  const stop = () => { left = null; if (view.state === "off") return; turn += 1; load?.abort(); quiet(0.8); wanted = false; letGo(1000); set({ mix: null, state: "off" }); };
   return {
     snapshot: () => view, play, pause, stop,
     subscribe: (fn: () => void) => { watchers.add(fn); return () => { watchers.delete(fn); }; },
