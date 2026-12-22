@@ -12,11 +12,12 @@ import { useCountdown } from "../useClock";
 const RESERVE: readonly [label: string, spoken: string, rpe: number][] = [
   ["0", "No more reps", 10], ["1", "1 more rep", 9], ["2", "2 more reps", 8], ["3", "3 more reps", 7], ["4+", "4 or more reps", 6]];
 const restLeftSec = (s: Pick<TrainingSession, "rest">, now: Date) => Math.ceil(restRemainingMs(s, now) / 1000);
+/** What began the rest: the last completion that started one, unless that rest was put away. Adding 30 s begins no new one. */
+const restOrigin = (session: TrainingSession) => session.history.findLast(({ op, before }) => op.type === "rest_clear"
+  || (op.type === "set_complete" && op.restSeconds !== undefined && before !== null))?.op;
 /** The set this rest follows, or null once it is removed or undone: the rating never moves to an earlier set. */
 function restedSet(session: TrainingSession): TrainingSet | null {
-  // Adding 30 s starts a rest that names no set. It belongs to the last completion that started one, unless that rest was put away.
-  const from = session.history.findLast(({ op, before }) => op.type === "rest_clear"
-    || (op.type === "set_complete" && op.restSeconds !== undefined && before !== null))?.op;
+  const from = restOrigin(session);
   const id = session.rest?.setId ?? (from?.type === "set_complete" ? from.setId : null);
   return liveSets(session).find((s) => s.id === id && s.done) ?? null;
 }
@@ -43,8 +44,8 @@ export default function RestPanel({ store, session, onSaid }: {
   }));
   const skip = async () => setRefusal(await store.change(session.id, (s) => {
     refuseUnlessActive(s);
-    // The rest of the set on screen, also when it was made longer a moment ago. A newer set's rest, started in another tab, keeps running.
-    return s.rest && restedSet(s)?.id === restedSet(session)?.id ? [{ type: "rest_clear" }] : []; }));
+    // The rest on screen, also when it was made longer a moment ago. One begun since in another tab, even by the same set, keeps running.
+    return s.rest && restOrigin(s)?.opId === restOrigin(session)?.opId ? [{ type: "rest_clear" }] : []; }));
   const last = restedSet(session);
   const rate = async (set: TrainingSet, rpe: number, spoken: string) => {
     tapFeedback("light");

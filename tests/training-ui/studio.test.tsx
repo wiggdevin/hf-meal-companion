@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { writeAccountItem } from "@/lib/device/account-storage";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
 import { PROGRAM_DOC_KEY } from "@/lib/training/program-client";
-import { addSet, button, chooseExercise, EFFORT, figures, gone, h, held, inputVal, lift, live, noBtn, noText, openTrain, record, reopen, SAVED, seedSession, sees, sets,
+import { addSet, button, chooseExercise, clock, EFFORT, figures, gone, h, held, inputVal, lift, live, noBtn, noText, openTrain, record, reopen, SAVED, seedSession, sees, sets,
   setUp, tap, type, wait } from "./_harness";
 
 setUp({ quiet: true });
@@ -121,6 +121,13 @@ describe("a rest that another tab replaced", () => {
     const skip = await button("Skip rest");
     await record(id, { type: "set_add", setId, exercise: "Squat", fields: { reps: 6 } }); await record(id, { type: "set_complete", setId, baseRev: 1, restSeconds: 90 });
     fireEvent.click(skip); await screen.findByText("1:30"); expect((await live()).rest?.setId).toBe(setId);
+  });
+  it("is not ended either when the same set was undone and completed again", async () => {
+    await lift(); await addSet(); await sees(SAVED); const skip = await button("Skip rest");
+    const { id, sets: [{ id: setId, rev }] } = await live(); clock(1);
+    await record(id, { type: "set_update", setId, baseRev: rev, patch: { done: false } });
+    await record(id, { type: "set_complete", setId, baseRev: rev + 1, restSeconds: 90 });
+    const { rest } = await live(); fireEvent.click(skip); await screen.findByText("1:30"); expect((await live()).rest).toEqual(rest);
   });
 });
 

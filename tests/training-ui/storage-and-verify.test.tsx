@@ -123,6 +123,34 @@ describe("slow and failing storage", () => {
       await tap("Save set"); await settled(); await tap("Finish lift"); await confirm("Finish"); await write.fail();
       await sees(FAILED); expect((await live()).status).toBe("active"); expect((correcting("Reps") as HTMLInputElement).value).toBe("8");
     });
+    it("a finish ends at its tap, not when the set before it was at last stored", async () => {
+      const write = await begin(); await wait(6); await tap("Finish lift"); await confirm("Finish"); await wait(10); await write.release();
+      await button("Correct details"); expect((await live()).endedAt).toBe(at(6).toISOString());
+      expect((await live()).history.at(-1)?.op).not.toHaveProperty("endGiven");
+    });
+    it("a pause waits for a correction, starts at its tap, and is not made over one that could not be stored", async () => {
+      await lift(); await addLater("60", "5", false); await tap("Correct Set 1 of Squat");
+      const save = async () => {
+        fireEvent.change(correcting("Reps"), { target: { value: "8" } }); const write = holding("set_update");
+        await tap("Save set"); await settled(); await tap("Pause"); expect(await busy("Pause")).toBe("true"); return write;
+      };
+      await (await save()).fail(); await sees(FAILED); await sees(/^Not paused/); expect((await live()).status).toBe("active");
+      expect((correcting("Reps") as HTMLInputElement).value).toBe("8");
+      await wait(3); const write = await save(); await wait(5); await write.release(); await button("Resume");
+      expect((await live()).pauses).toEqual([{ startedAt: at(3).toISOString(), endedAt: null }]); expect((await sets())[0].reps).toBe(8);
+    });
+    it("while the lift is being finished the question stays, and no other tap is taken and lost", async () => {
+      await lift(); await figures("60", "5"); await wait(2); await tap("Finish lift"); const write = holding("finish"); await confirm("Finish");
+      await settled(); const dialog = screen.getByRole("dialog"); const keep = within(dialog).getByRole("button", { name: "Keep going" });
+      expect(keep.getAttribute("aria-busy")).toBe("true"); fireEvent.click(keep); expect(screen.getByRole("dialog")).toBe(dialog);
+      await tap("Complete set 1"); await sees(/^Not saved/); expect([inputVal("Weight"), inputVal("Reps")]).toEqual(["60", "5"]);
+      await write.fail(); await sees(FAILED); await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect((await live()).status).toBe("active"); await tap("Complete set 1"); await button("Complete set 2");
+    });
+    it("the finish question counts a set once it is stored, and says it is saving until then", async () => {
+      const write = await begin(); await tap("Finish lift"); await sees(/^Saving your last change/); noText(/sets are done/);
+      await write.release(); await sees(/^1 set is done/); noText(/^Saving your last change/);
+    });
     it("Skip rest, tapped before the 30 seconds more are stored, still ends the rest", async () => {
       await lift(); await tap("Complete set 1"); await restLeft(); const write = holding("rest_start");
       await tap("+30 s, add 30 seconds of rest"); await tap("Skip rest"); await write.release();

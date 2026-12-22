@@ -11,6 +11,7 @@ import type { SessionDetails, TrainingSession } from "@/lib/training/schema";
 import { activeMs, liveSets, MAX_SESSION_MINUTES } from "@/lib/training/shared";
 import { dateInZone } from "@/lib/zoned-time";
 import type { Refusal, TrainingStore } from "../store";
+import { BUSY } from "../sets";
 import { BtnRow, Stack } from "../ui";
 import { useElapsed } from "../useClock";
 
@@ -30,38 +31,52 @@ export function useSessionControls({ store: base, session, onFinished, onDiscard
   const [asking, setAsking] = useState<"finish" | "discard" | null>(null);
   const [refusal, setRefusal] = useState<Refusal>(null);
   const paused = session.status === "paused"; const noun = kindText(session.kind).toLowerCase();
-  // Every write made on this screen goes through here, so the lift never ends over one that has yet to be stored or has just failed.
+  // Every write made on this screen goes through here, so it is never paused or ended over one that has yet to be stored or has just failed.
   const inFlight = useRef(new Set<Promise<Refusal>>());
+  const [writing, setWriting] = useState(false);
+  // From the tap on Pause or Finish until that is stored, nothing else is taken: it would come after the end and be dropped.
+  const closing = useRef(false);
+  const [held, setHeld] = useState(false);
   const store: TrainingStore = { ...base, change: async (...args) => {
-    const write = base.change(...args); inFlight.current.add(write);
+    if (closing.current) return { code: "closing", message: `Not saved: the ${noun} was being paused or finished. Try again.` };
+    const write = base.change(...args); inFlight.current.add(write); setWriting(true);
     try {
       const failed = await write;
       // The reason is on the page, behind this question: let it be read first.
       if (failed) setAsking((a) => (a === "finish" ? null : a));
       return failed;
-    } finally { inFlight.current.delete(write); }
+    } finally { inFlight.current.delete(write); setWriting(inFlight.current.size > 0); }
   } };
-  const pause = async () => {
-    const failed = await store.change(session.id, () => [{ type: paused ? "resume" : "pause" }]);
-    setRefusal(failed); if (!failed) onSaid(paused ? "Resumed." : "Paused.");
+  const afterWrites = async (work: (tapped: string) => Promise<void>, unsaved: () => void) => {
+    if (closing.current) return;
+    const tapped = new Date().toISOString(); closing.current = true; setHeld(true);
+    try { if ((await Promise.all(inFlight.current)).every((failed) => failed === null)) await work(tapped); else unsaved(); }
+    finally { closing.current = false; setHeld(false); }
   };
-  const end = async (how: "finish" | "discard", at?: string) => {
-    setAsking(null); if (how === "finish" && finishDisabled) return;
-    while (how === "finish" && inFlight.current.size > 0) {
-      if ((await Promise.all(inFlight.current)).some((failed) => failed !== null)) return;
-    }
-    const failed = await base.end(session.id, how === "finish"
-      ? { type: "finish", ...(at ? { at, endGiven: true } : {}), ...given } : { type: "discard" });
-    setRefusal(failed); if (!failed) (how === "finish" ? onFinished : onDiscarded)();
+  const pause = () => afterWrites(async (at) => {
+    const failed = await base.change(session.id, () => [{ type: paused ? "resume" : "pause", at }]);
+    setRefusal(failed); if (!failed) onSaid(paused ? "Resumed." : "Paused.");
+  }, () => setRefusal({ code: "unsaved", message: `Not ${paused ? "resumed" : "paused"}: your last change could not be saved.` }));
+  const finish = async (endedAt?: string) => {
+    if (finishDisabled) { setAsking(null); return; }
+    await afterWrites(async (tapped) => {
+      const failed = await base.end(session.id, { type: "finish", ...(endedAt ? { at: endedAt, endGiven: true } : { at: tapped }), ...given });
+      setAsking(null); setRefusal(failed); if (!failed) onFinished();
+    }, () => setAsking(null));
+  };
+  const discard = async () => {
+    setAsking(null); const failed = await base.end(session.id, { type: "discard" });
+    setRefusal(failed); if (!failed) onDiscarded();
   };
   const sheets = <AnimatePresence>
     {asking === "finish" && <ConfirmSheet key="finish" title={`Finish this ${noun}?`} confirmLabel="Finish" cancelLabel="Keep going"
-      onConfirm={() => { void end("finish"); }} onCancel={() => setAsking(null)}>{finishText(session)}</ConfirmSheet>}
+      busy={held} onConfirm={() => { void finish(); }} onCancel={() => setAsking(null)}>
+      {writing ? "Saving your last change\u2026" : finishText(session)}</ConfirmSheet>}
     {asking === "discard" && <ConfirmSheet key="discard" title={`Discard this ${noun}?`} confirmLabel="Discard" destructive
-      cancelLabel="Keep it" onConfirm={() => { void end("discard"); }} onCancel={() => setAsking(null)}>
+      cancelLabel="Keep it" onConfirm={() => { void discard(); }} onCancel={() => setAsking(null)}>
       Nothing of it is kept as a workout. This can&apos;t be undone.</ConfirmSheet>}</AnimatePresence>;
-  return { store, paused, noun, refusal, sheets, ask: setAsking,
-    pause: () => { void pause(); }, finishAt: (at: string) => { void end("finish", at); } };
+  return { store, paused, held, noun, refusal, sheets, ask: (what: "finish" | "discard") => { if (!closing.current) setAsking(what); },
+    pause: () => { void pause(); }, finishAt: (at: string) => { void finish(at); } };
 }
 type Controls = ReturnType<typeof useSessionControls>;
 const useActiveSeconds = (session: TrainingSession) =>
@@ -77,9 +92,9 @@ export function LiftBar({ session, controls: c }: { session: TrainingSession; co
       <h1 className="m-0 truncate text-caption font-semibold text-charcoal">{titleText({ kind: session.kind, title: session.details.title })}</h1>
       <div className="flex items-baseline gap-1.5"><p role="timer" aria-label={c.paused ? "Active time, paused" : "Active time"} className="numeral m-0 text-numeral-md">{clockText(seconds)}</p>
         <span className="text-tiny text-muted">{c.paused ? "paused" : "active"}</span></div></div>
-    {!tooLong && <><Button variant={c.paused ? "primary" : "secondary"} onClick={c.pause}>{c.paused ? "Resume" : "Pause"}</Button>
-      <Button variant="secondary" onClick={() => c.ask("finish")}>Finish lift</Button></>}
-    {tooLong && <div className="basis-full"><EndTime session={session} disabled={false} onEnd={c.finishAt} /></div>}
+    {!tooLong && <><Button variant={c.paused ? "primary" : "secondary"} {...(c.held ? BUSY : {})} onClick={c.pause}>{c.paused ? "Resume" : "Pause"}</Button>
+      <Button variant="secondary" {...(c.held ? BUSY : {})} onClick={() => c.ask("finish")}>Finish lift</Button></>}
+    {tooLong && <div className="basis-full"><EndTime session={session} disabled={c.held} onEnd={c.finishAt} /></div>}
     {c.refusal && <p role="alert" className="m-0 basis-full text-caption">{c.refusal.message}</p>}
   </header>;
 }
@@ -95,9 +110,9 @@ export function SessionHeader({ children, ...p }: Parameters<typeof useSessionCo
         <p role="timer" className="numeral m-0 text-numeral-lg">{clockText(seconds)}</p>
         <span className="text-caption text-muted">{c.paused ? "active time, paused" : "active time"}</span></div>
       {children}{c.refusal && <p role="alert" className="m-0 text-caption">{c.refusal.message}</p>}
-      {seconds > MAX_SESSION_MINUTES * 60 ? <EndTime session={session} disabled={finishDisabled} onEnd={c.finishAt} />
-        : <BtnRow><Button variant={c.paused ? "primary" : "secondary"} onClick={c.pause}>{c.paused ? "Resume" : "Pause"}</Button>
-          <Button variant="secondary" disabled={finishDisabled} onClick={() => c.ask("finish")}>{`Finish ${c.noun}`}</Button></BtnRow>}
+      {seconds > MAX_SESSION_MINUTES * 60 ? <EndTime session={session} disabled={finishDisabled || c.held} onEnd={c.finishAt} />
+        : <BtnRow><Button variant={c.paused ? "primary" : "secondary"} {...(c.held ? BUSY : {})} onClick={c.pause}>{c.paused ? "Resume" : "Pause"}</Button>
+          <Button variant="secondary" disabled={finishDisabled} {...(c.held ? BUSY : {})} onClick={() => c.ask("finish")}>{`Finish ${c.noun}`}</Button></BtnRow>}
       <DiscardButton controls={c} /></CardFrame>{c.sheets}</>;
 }
 function EndTime({ session, disabled, onEnd }: { session: TrainingSession; disabled: boolean; onEnd: (at: string) => void }) {
