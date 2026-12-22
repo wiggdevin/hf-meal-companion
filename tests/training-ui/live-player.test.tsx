@@ -47,6 +47,8 @@ describe("MovementStage and IntervalTimer", () => {
     fireEvent.playing(video); tap("Pause the demo"); expect(pause).toHaveBeenCalledTimes(1);
     fireEvent.error(video); expect(container.querySelector("video")).toBeNull(); expect(screen.getByRole("img")).toBeTruthy();
     rerender(<MovementStage exercise="Goblet squat" setNumber={4} guide={guide} steps={steps} resting />);
+    expect(screen.getByText("Next: set 4")).toBeTruthy(); expect(screen.getByText("Goblet squat")).toBeTruthy(); // open sets are not done sets
+    rerender(<MovementStage exercise="Goblet squat" setNumber={4} guide={guide} steps={steps} past resting />);
     expect(screen.getByText("All 3 sets done")).toBeTruthy(); expect(screen.queryByRole("heading")).toBeNull();
   });
   it("does not start a demo by itself when the phone asks for less motion", () => {

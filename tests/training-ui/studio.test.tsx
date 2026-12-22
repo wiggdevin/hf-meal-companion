@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { writeAccountItem } from "@/lib/device/account-storage";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
 import { PROGRAM_DOC_KEY } from "@/lib/training/program-client";
-import { addSet, button, chooseExercise, EFFORT, figures, gone, h, inputVal, lift, live, noBtn, noText, openTrain, seedSession, sees, sets,
+import { addSet, button, chooseExercise, EFFORT, figures, gone, h, inputVal, lift, live, noBtn, noText, openTrain, record, SAVED, seedSession, sees, sets,
   setUp, tap, type, wait } from "./_harness";
 
 setUp({ quiet: true });
@@ -30,6 +30,25 @@ describe("RestPanel", () => {
     await tap("2 more reps"); await sees("2 more reps left. Effort 8 saved with the set.");
     expect((await sets()).map((s) => [s.reps, s.rpe, s.done])).toEqual([[5, 8, true]]);
     expect((await button("2 more reps")).getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
+describe("a lift that changed under the screen", () => {
+  it("records no extra set when another tab recorded the one on the button", async () => {
+    await lift(); await figures("60", "5"); await sees(SAVED); // nothing left to send, so nothing redraws the screen
+    const { id } = await live(); const setId = crypto.randomUUID();
+    await record(id, { type: "set_add", setId, exercise: "Squat", fields: { reps: 8 } });
+    await tap("Complete set 1"); await waitFor(async () => expect((await sets()).map((s) => s.reps)).toEqual([8]));
+    await sees(/^Another tab|changed/);
+  });
+  it("records nothing when it was paused meanwhile", async () => {
+    await lift(); await figures("60", "5"); await sees(SAVED); await record((await live()).id, { type: "pause" });
+    await tap("Complete set 1"); await sees("The lift is paused. Resume it to record the set."); expect(await sets()).toEqual([]);
+  });
+  it.each([["", false], [", also after 30 more seconds", true]])("asks nothing about a removed set%s", async (_, longer) => {
+    await lift(); await addSet(); await button("2 more reps");
+    if (longer) { await tap("+30 s, add 30 seconds of rest"); await screen.findByText("2:00"); await button("2 more reps"); }
+    await tap("Correct Set 1 of Squat"); await tap("Remove Set 1 of Squat"); await waitFor(() => noBtn("2 more reps"));
   });
 });
 
@@ -88,7 +107,7 @@ describe("LiveLift with a plan", () => {
     const bar = () => [...document.querySelectorAll(".lift-stage .step-bar > span")].map((x) => x.getAttribute("data-state"));
     await sees(`Set ${planned} of ${planned}`); expect(bar()).toEqual(["idle", "active"]); noBtn(/^Next up/);
     await tap(`Complete set ${planned}`); await sees(`All ${planned} sets done`);
-    await tap("Next up: Bench"); await sees(`Set 2 of ${planned}`); expect(bar()).toEqual(["active", "done"]);
+    await tap("Next up: Bench"); await sees(`Next: set 2 of ${planned}`); expect(bar()).toEqual(["active", "done"]);
     for (let n = 2; n <= planned; n += 1) { await wait(n); await tap(`Complete set ${n}`); await button(`Complete set ${n + 1}`); }
     await tap("That's the workout. Finish"); await sees("Finish this lift?");
   });

@@ -24,11 +24,16 @@ describe("progressionHint", () => {
     ["mixed loads", prior(set(), set(), set({ load: 35 }))], ["a set that was too hard", prior(set(), set(), set({ rpe: 9 }))],
     ["no load", prior(set({ load: null, unit: null }), set({ load: null, unit: null }), set({ load: null, unit: null }))]])(
     "stays quiet after %s", (_, p) => expect(progressionHint(p, guide)).toBeNull());
+  it("wants the planned sets on both sides when sides are used", () => {
+    const left = set({ side: "left" }), right = set({ side: "right" });
+    expect(progressionHint(prior(left, left, right), guide)).toBeNull();
+    expect(progressionHint(prior(left, right, left, right, left, right), guide)).toMatchObject({ load: 45 });
+  });
   it("stays quiet without a lift guide", () => expect(progressionHint(prior(set(), set(), set()), undefined)).toBeNull());
 });
 
 describe("stepped", () => {
-  it.each([["", 5, "5"], ["40", 5, "45"], ["2.5", -5, "0"], ["62,5", 2.5, "65"], ["1000", 1, "1000"], ["abc", 5, "abc"]] as const)(
+  it.each([["", 5, "5"], ["", -5, ""], ["40", 5, "45"], ["2.5", -5, "0"], ["62,5", 2.5, "65"], ["1000", 1, "1000"], ["abc", 5, "abc"]] as const)(
     "%s by %s gives %s", (from, by, to) => expect(stepped(from, by, 1000)).toBe(to));
 });
 
@@ -43,6 +48,6 @@ describe("movement media", () => {
   });
   it("never lends a clip to a similar name", () => {
     expect(movementMedia("  GOBLET   squat ")).not.toBeNull();
-    for (const n of ["Barbell goblet squat", "Squat", "toString", ""]) expect(movementMedia(n)).toBeNull();
+    for (const n of ["Barbell goblet squat", "Goblet squat 跳跃", "Squat", "toString", ""]) expect(movementMedia(n)).toBeNull();
   });
 });

@@ -24,7 +24,7 @@ export default function ExercisePicker({ ref, first, onChoose }: {
     && words.every((w) => exerciseKey(m).includes(w)));
   const shown = all || words.length > 0 ? found : found.slice(0, FIRST_LOOK);
   const submit = (e: FormEvent) => { e.preventDefault(); if (name.trim()) onChoose(name.trim()); };
-  const title = first ? "First exercise" : "Next exercise";
+  const title = first ? "First exercise" : "Switch or add exercise";
   return <div ref={ref} tabIndex={-1} role="group" aria-label={title} className="outline-none"><CardFrame as="section" title={title}>
     <form className="flex flex-col gap-3" onSubmit={submit}>
       <Field id="exercise-name" label="Exercise" placeholder="Search, or type your own"

@@ -48,7 +48,7 @@ export const addSet = async (load = "60", reps = "5") => {
   await figures(load, reps); await tap("Complete set 1"); await button("Complete set 2");
 };
 export const addLater = async (load = "60", reps = "5", waitSaved = true) => {
-  await figures(load, reps); await tap("Add it for later"); await button("Complete Set 1 of Squat");
+  await figures(load, reps); await tap("Add for later"); await button("Complete Set 1 of Squat");
   if (waitSaved) await sees(SAVED); return live();
 };
 export const openLiftWithSet = async () => { await lift(); return addLater(); };

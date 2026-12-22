@@ -79,7 +79,7 @@ describe("slow and failing storage", () => {
         await reopen(); await button("Complete set 2"); expect([inputVal("Weight"), inputVal("Reps")]).toEqual(["60", "8"]);
       }],
     ["the next exercise, opened while the last set is being stored, stays open",
-      async () => undefined, () => tap("Next exercise"),
+      async () => undefined, () => tap("Switch or add exercise"),
       async () => expect(screen.queryByLabelText("Exercise")).not.toBeNull()],
   ])("%s", async (_, prep, mid, check) => {
     await lift(); await prep(); const write = holding("set_complete");
@@ -98,7 +98,7 @@ describe("slow and failing storage", () => {
       async () => expect([await held(), inputVal("Minutes")]).toEqual([[], "30"]),
       async () => { await sees("Not sent yet"); expect((await held()).map((e) => e.session.status)).toEqual(["finished"]); }],
     ["is not announced as a recorded set when write fails",
-      async () => { await lift(); await tap("Add it for later"); await button("Complete Set 1 of Squat"); },
+      async () => { await lift(); await tap("Add for later"); await button("Complete Set 1 of Squat"); },
       "set_complete", "Complete Set 1 of Squat", () => noText(/^Set recorded/), () => sees(/^Set recorded/)],
     ["Skip rest says that it did not work",
       async () => { await lift(); await tap("Complete set 1"); await restLeft(); },
@@ -193,6 +193,6 @@ describe("verify-round regressions", () => {
   it("the keyboard goes to the fields of the next set, and to the name of the next exercise", async () => {
     await openTrain(); await tap("Start lift"); await chooseExercise("Squat");
     await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Next: set 1"));
-    await tap("Next exercise"); await waitFor(() => expect(document.activeElement?.id).toBe("exercise-name"));
+    await tap("Switch or add exercise"); await waitFor(() => expect(document.activeElement?.id).toBe("exercise-name"));
   });
 });

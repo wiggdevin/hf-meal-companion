@@ -4,7 +4,7 @@ import { tapFeedback } from "@/components/jados/phone-motion";
 import Button from "@/components/ui/Button";
 import { clockText } from "@/lib/training/figures";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
-import { liveSets, restRemainingMs } from "@/lib/training/shared";
+import { liveSets, refuseChanged, restRemainingMs, SET_FIGURES, setNumber } from "@/lib/training/shared";
 import type { Refusal, TrainingStore } from "../store";
 import { useCountdown } from "../useClock";
 
@@ -12,9 +12,13 @@ import { useCountdown } from "../useClock";
 const RESERVE: readonly [label: string, spoken: string, rpe: number][] = [
   ["0", "No more reps", 10], ["1", "1 more rep", 9], ["2", "2 more reps", 8], ["3", "3 more reps", 7], ["4+", "4 or more reps", 6]];
 const restLeftSec = (s: Pick<TrainingSession, "rest">, now: Date) => Math.ceil(restRemainingMs(s, now) / 1000);
-const lastDoneSet = (session: TrainingSession): TrainingSet | null =>
-  liveSets(session).filter((s) => s.done && s.doneAt !== null)
-    .reduce<TrainingSet | null>((last, s) => (last && Date.parse(last.doneAt!) > Date.parse(s.doneAt!) ? last : s), null);
+/** The set this rest follows, or null once it is removed or undone: the rating never moves to an earlier set. */
+function restedSet(session: TrainingSession): TrainingSet | null {
+  // Adding 30 s starts a rest that names no set, so the last completion says which one it was.
+  const op = session.history.findLast((e) => e.op.type === "set_complete")?.op;
+  const id = session.rest?.setId ?? (op?.type === "set_complete" ? op.setId : null);
+  return liveSets(session).find((s) => s.id === id && s.done) ?? null;
+}
 
 /** The rest between sets: time left, 30 s more or straight on, and how hard the last set was. Says once when it is over. */
 export default function RestPanel({ store, session, onSaid }: {
@@ -36,10 +40,12 @@ export default function RestPanel({ store, session, onSaid }: {
     return [{ type: "rest_start", seconds: Math.min(3600, Math.max(0, base) + 30) }];
   }));
   const skip = async () => setRefusal(await store.change(session.id, (s) => (s.rest ? [{ type: "rest_clear" }] : [])));
-  const last = lastDoneSet(session);
+  const last = restedSet(session);
   const rate = async (set: TrainingSet, rpe: number, spoken: string) => {
     tapFeedback("light");
-    const failed = await store.change(session.id, () => [{ type: "set_update", setId: set.id, baseRev: set.rev, patch: { rpe } }]);
+    const failed = await store.change(session.id, (s) => {
+      refuseChanged(set, s.sets.find((x) => x.id === set.id), SET_FIGURES);
+      return [{ type: "set_update", setId: set.id, baseRev: set.rev, patch: { rpe } }]; });
     setRefusal(failed); if (!failed) onSaid(`${spoken} left. Effort ${rpe} saved with the set.`);
   };
   return <><p role="status" className="sr-only">{over ? "Rest is over." : ""}</p>
@@ -51,7 +57,7 @@ export default function RestPanel({ store, session, onSaid }: {
         <Button variant="secondary" aria-label="+30 s, add 30 seconds of rest" onClick={() => { void add(); }}>+30 s</Button>
         <Button variant="secondary" onClick={() => { void skip(); }}>{over ? "Hide" : "Skip rest"}</Button></div>
       {last && <div className="lift-reserve" role="group" aria-label="How many more reps could you have done?">
-        <p className="m-0 text-caption">How many more could you have done?</p>
+        <p className="m-0 text-caption">{`Set ${setNumber(session, last.id)}: how many more could you have done?`}</p>
         <div className="flex gap-1.5">{RESERVE.map(([label, spoken, rpe]) => <button key={rpe} type="button" aria-label={spoken}
           aria-pressed={last.rpe === rpe} onClick={() => { void rate(last, rpe, spoken); }}>{label}</button>)}</div></div>}
       {refusal && <p role="alert" className="m-0 text-caption">{refusal.message}</p>}

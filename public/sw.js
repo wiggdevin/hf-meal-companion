@@ -168,6 +168,12 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  // Pass /api/ straight through so network failures stay rejections (offline detection relies on it).
+  // First of all, so an account answer opened as a page is never kept either.
+  if (url.pathname.startsWith("/api/")) {
+    event.respondWith(fetch(request));
+    return;
+  }
   if (request.mode === "navigate" && url.pathname === "/log") {
     event.respondWith(logNavigation(request, url));
     return;
@@ -192,11 +198,6 @@ self.addEventListener("fetch", (event) => {
   // Local static JADOS art, movement drawings and movement photos stay available offline mid-workout.
   if (/^\/(training-art|training-clips|jados)\//.test(url.pathname)) {
     event.respondWith(cacheFirst(request));
-    return;
-  }
-  // Pass /api/ straight through so network failures stay rejections (offline detection relies on it).
-  if (url.pathname.startsWith("/api/")) {
-    event.respondWith(fetch(request));
     return;
   }
   event.respondWith(networkFirst(request, false));

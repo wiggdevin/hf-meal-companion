@@ -61,6 +61,12 @@ describe("SW /api/ and /log offline handling", () => {
     await expect(dispatchFetch(listeners, url)).rejects.toThrow();
   });
 
+  it("leaves an /api/ page opened as a navigation to the network, and keeps no copy", async () => {
+    const { listeners, put } = loadSw({ fetch: async () => new Response("private") });
+    await dispatchFetch(listeners, `${ORIGIN}/api/export`, "navigate"); await new Promise((r) => setTimeout(r, 0));
+    expect(put).toEqual([]);
+  });
+
   it.each([
     ["online passthrough", async () => new Response("", { status: 307 }), `${ORIGIN}/log?mode=voice`, 307, null],
     ["offline known params", offlineFetch, `${ORIGIN}/log?mode=voice&slot=meal-2`, 302, `${ORIGIN}/?log=voice&slot=meal-2`],

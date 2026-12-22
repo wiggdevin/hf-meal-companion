@@ -60,8 +60,8 @@ export function LiftBar({ session, controls: c }: { session: TrainingSession; co
   const seconds = useActiveSeconds(session); const tooLong = seconds > MAX_SESSION_MINUTES * 60;
   return <header className="lift-bar">
     <div className="flex min-w-0 flex-1 flex-col">
-      <h2 className="m-0 truncate text-caption font-semibold text-charcoal">{titleText({ kind: session.kind, title: session.details.title })}</h2>
-      <div className="flex items-baseline gap-1.5"><p role="timer" className="numeral m-0 text-numeral-md">{clockText(seconds)}</p>
+      <h1 className="m-0 truncate text-caption font-semibold text-charcoal">{titleText({ kind: session.kind, title: session.details.title })}</h1>
+      <div className="flex items-baseline gap-1.5"><p role="timer" aria-label={c.paused ? "Active time, paused" : "Active time"} className="numeral m-0 text-numeral-md">{clockText(seconds)}</p>
         <span className="text-tiny text-muted">{c.paused ? "paused" : "active"}</span></div></div>
     {!tooLong && <><Button variant={c.paused ? "primary" : "secondary"} onClick={c.pause}>{c.paused ? "Resume" : "Pause"}</Button>
       <Button variant="secondary" onClick={() => c.ask("finish")}>Finish lift</Button></>}

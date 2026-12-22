@@ -10,9 +10,9 @@ import { lengthText } from "@/lib/training/figures";
 import { movementGuideFor } from "@/lib/training/movement-guide";
 import { routineNameForDay } from "@/lib/training/program-builder";
 import { readActiveProgram } from "@/lib/training/program-client";
-import { repRange } from "@/lib/training/progression";
+import { plannedSetsDone, repRange } from "@/lib/training/progression";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
-import { exerciseKey, liveSets, refuseChanged, SET_FIGURES } from "@/lib/training/shared";
+import { exerciseKey, liveSets, refuseChanged, SET_FIGURES, TrainingRefused } from "@/lib/training/shared";
 import IntervalTimer from "../IntervalTimer";
 import { afterSet, checkDraft, draftOf, draftUnit, nextDraft, nextSetNumber, priorFigures, SetRow, setsByExercise } from "../sets";
 import type { Refusal } from "../store";
@@ -29,6 +29,9 @@ const seeded = (session: TrainingSession, set: TrainingSet) =>
   session.details.title !== null && set.addedAt === session.startedAt && set.rev === 1
   && !set.done && set.side === null && set.group === null && set.suggestion === null
   && set.load === null && set.unit === null && set.reps === null && set.rpe === null;
+
+/** A tap that arrives after a pause, here or in another tab, records nothing. */
+const refusePaused = (s: TrainingSession) => { if (s.status === "paused") throw new TrainingRefused("paused", "The lift is paused."); };
 
 /** A lift in progress: the movement on screen, the next set under the thumb, the rest of the workout below. */
 export default function LiveLift({ store, session, onFinished, onDiscarded }: LiveProps) {
@@ -52,6 +55,7 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Li
   const [addedByUser, setAddedByUser] = useState<ReadonlySet<string>>(() => new Set());
   const newest = useRef(draft);
   const lastTap = useRef<number | null>(null);
+  const mine = useRef(new Set<string>());
   const completing = useRef(new Set<string>());
   const fields = useRef<HTMLDivElement>(null);
   const went = useRef(false);
@@ -84,13 +88,18 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Li
     lastTap.current = tapped;
     const setId = pending?.id ?? crypto.randomUUID();
     if (!pending) setAddedByUser((prev) => new Set(prev).add(setId));
+    mine.current.add(setId); const known = new Set([...liveSets(session).map((s) => s.id), ...mine.current]);
     let number = 0;
     const failed = await store.change(session.id, (s) => {
+      refusePaused(s);
       if (pending) {
         number = 1; const upd = { type: "set_update" as const, setId, baseRev: pending.rev, patch: figures };
         return done ? [upd, { type: "set_complete", setId, baseRev: pending.rev + 1, ...restOpt() }] : [upd];
       }
       number = nextSetNumber(s, draft);
+      // The button named a set. If another tab recorded that one meanwhile, this tap is not a request for one more.
+      // Sets of this screen still being stored are its own, so a quick second tap counts.
+      if (number > num && liveSets(s).some((x) => !known.has(x.id) && x.side === draft.side && exerciseKey(x.exercise) === key)) throw new TrainingRefused("stale", "This changed since it was shown.");
       const add = { type: "set_add" as const, setId, exercise: draft.exercise, fields: figures };
       return done ? [add, { type: "set_complete", setId, baseRev: 1, ...restOpt() }] : [add]; });
     setRefusal(failed);
@@ -104,17 +113,16 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Li
     completing.current.add(set.id); let made = false;
     const failed = await store.change(session.id, (s) => {
       const now = s.sets.find((x) => x.id === set.id);
-      made = !now?.done; if (made) refuseChanged(set, now, SET_FIGURES);
+      made = !now?.done; if (made) { refusePaused(s); refuseChanged(set, now, SET_FIGURES); }
       return made ? [{ type: "set_complete", setId: set.id, baseRev: set.rev, ...restOpt() }] : []; });
     completing.current.delete(set.id); setRefusal(failed); if (!failed && made) setSaid(`Set recorded.${restText()}`);
   };
   const rows = (sets: TrainingSet[]) => <ol className={LIST_CLS}>{sets.map((s) => (
-    <SetRow key={s.id} store={store} session={session} set={s} onComplete={(x) => { void complete(x); }} />))}</ol>;
+    <SetRow key={s.id} store={store} session={session} set={s} onComplete={paused ? undefined : (x) => { void complete(x); }} />))}</ol>;
   // With a plan, a movement is finished when its planned sets are (on both sides, when sides are used); without one, any set counts.
   const planned = guide?.mode === "lift" ? guide.sets : null;
   const finished = (g: { sets: TrainingSet[] }) => {
-    const of = (side: TrainingSet["side"]) => g.sets.filter((s) => s.done && s.side === side).length;
-    return planned === null ? g.sets.some((s) => s.done) : of(null) >= planned || (of("left") >= planned && of("right") >= planned);
+    const done = g.sets.filter((s) => s.done); return planned === null ? done.length > 0 : plannedSetsDone(done, planned);
   };
   const steps = groups.map((g) => ({ name: g.name, state: g === current ? ("active" as const)
     : finished(g) ? ("done" as const) : ("idle" as const) }));
@@ -127,14 +135,16 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Li
     <ul className={LIST_CLS}>{others.map((g) => {
       const done = g.sets.filter((s) => s.done).length;
       const waiting = g.sets.every((s) => seeded(session, s) && !addedByUser.has(s.id));
+      const verb = done === 0 ? "Start" : finished(g) ? "Open" : "Continue";
       return <li key={exerciseKey(g.name)} className="flex flex-col py-2">
         <div className="flex items-center gap-3">
           <span className="train-breakdown-thumb"><MovementArt exercise={g.name} size="md" decorative /></span>
           <div className="flex min-w-0 flex-1 flex-col"><strong className="break-words text-body font-semibold text-charcoal">{g.name}</strong>
             <span className="text-caption text-muted">{done > 0 ? `${plural(done, "set")} done${planned !== null && done < planned ? ` of ${planned}` : ""}`
               : planned !== null ? `${plural(planned, "set")} to do` : "Not started"}</span></div>
-          <Button variant="ghost" aria-label={`Go on with ${g.name}`} onClick={() => go(g.name)}>Go on</Button></div>
-        {!waiting && rows(g.sets)}</li>;
+          <Button variant="ghost" aria-label={`${verb} ${g.name}`} onClick={() => go(g.name)}>{verb}</Button></div>
+        {!waiting && (done === g.sets.length && finished(g)
+          ? <Disclosure variant="row" size="sm" title={plural(done, "set")}>{rows(g.sets)}</Disclosure> : rows(g.sets))}</li>;
     })}</ul></CardFrame>;
   return <div className="lift-studio">
     <p role="status" className="sr-only">{said}</p>
@@ -145,7 +155,8 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Li
       <ExercisePicker ref={fields} first={groups.length === 0} onChoose={go} />
       {refusal && <AlertLine text={refusal.message} />}</>
       : <>
-        <MovementStage exercise={draft.exercise} setNumber={num} guide={guide} steps={steps} resting={session.rest !== null}>
+        <MovementStage exercise={draft.exercise} setNumber={num} guide={guide} steps={steps} past={past}
+          resting={session.rest !== null}>
           {restPanel}</MovementStage>
         {guide?.mode === "interval" && guide.workSeconds < 600 && <IntervalTimer h={h} sessionId={session.id}
           workSeconds={guide.workSeconds} restSeconds={guide.restSeconds} totalRounds={guide.rounds} holdOnly={guide.holdOnly} />}
@@ -168,7 +179,7 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Li
         </CardFrame></>}
     {draft.exercise && restOfWorkout}
     <div className="flex flex-wrap items-center justify-between gap-2">
-      {draft.exercise ? <Button variant="secondary" onClick={() => go("")}>Next exercise</Button> : <span />}
+      {draft.exercise ? <Button variant="secondary" onClick={() => go("")}>Switch or add exercise</Button> : <span />}
       <DiscardButton controls={controls} /></div>
     {controls.sheets}
   </div>;

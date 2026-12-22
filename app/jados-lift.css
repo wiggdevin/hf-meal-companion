@@ -8,7 +8,7 @@ main:has(.lift-studio) > :not(:has(.lift-studio)) { display: none }
 
 .lift-stage {
   position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; overflow: hidden; isolation: isolate;
-  min-height: min(116vw, 54dvh, 500px); padding: 14px; border-radius: 28px; background: #1c1d20; color: #f4f4f6; }
+  min-height: min(46dvh, 420px); padding: 14px; border-radius: 28px; background: #1c1d20; color: #f4f4f6; }
 .lift-stage-short { min-height: 0; justify-content: center }
 .lift-stage:not(:has(.lift-demo), .lift-stage-short) {
   min-height: 236px; background: radial-gradient(circle at 88% 8%, rgb(255 98 68 / 0.34), transparent 58%), #1c1d20; }
@@ -20,29 +20,34 @@ main:has(.lift-studio) > :not(:has(.lift-studio)) { display: none }
   font: 700 32px/1.02 var(--dash-text, var(--font-text-face, sans-serif)); letter-spacing: -0.045em; color: #fff; overflow-wrap: anywhere }
 .lift-stage-cue { font-size: 15px; line-height: 1.4; color: rgb(255 255 255 / 0.92) }
 
-.lift-demo { position: absolute; inset: 0; z-index: -1 }
-.lift-demo > :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 40% }
+/* The picture lies behind the words; its play button lies in front of them. */
+.lift-demo { position: absolute; inset: 0; pointer-events: none }
+.lift-demo > :is(img, video) { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; object-fit: cover; object-position: center 8% }
 .lift-demo::after {
-  content: ""; position: absolute; inset: 0; pointer-events: none;
+  content: ""; position: absolute; inset: 0; z-index: -1;
   background: linear-gradient(180deg, rgb(12 13 15 / 0.5), transparent 22%, transparent 52%, rgb(12 13 15 / 0.9) 88%); }
 .lift-demo[data-dimmed]::after { background: rgb(12 13 15 / 0.78) }
 .lift-demo-toggle {
-  position: absolute; right: 14px; bottom: 14px; z-index: 1; display: grid; place-items: center; width: 48px; height: 48px;
+  position: absolute; right: 14px; bottom: 14px; z-index: 2; pointer-events: auto; display: grid; place-items: center; width: 48px; height: 48px;
   border: 1px solid rgb(255 255 255 / 0.24); border-radius: 999px; background: rgb(20 20 22 / 0.72); color: #fff; cursor: pointer; }
 .lift-demo-toggle > span { width: 0; height: 0; margin-left: 3px; border-block: 7px solid transparent; border-left: 12px solid currentColor }
 .lift-demo-toggle > span[data-playing] { width: 12px; height: 14px; margin: 0; border: solid currentColor; border-width: 0 4px }
 
-.lift-rest { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-block: auto; text-align: center }
+.lift-stage .btn-secondary { color: #fff; background: rgb(255 255 255 / 0.14); border: 1px solid rgb(255 255 255 / 0.28) }
+.lift-stage :focus-visible { outline-color: var(--dash-hot) }
+.lift-stage-next { font-size: 17px; font-weight: 700; line-height: 1.2; color: #fff; overflow-wrap: anywhere }
+
+.lift-rest { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-block: auto; text-align: center }
 .lift-ring {
   --p: 0; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  width: 188px; height: 188px; border-radius: 999px; }
+  width: 136px; height: 136px; border-radius: 999px; }
 .lift-ring::before {
   content: ""; position: absolute; inset: 0; border-radius: inherit;
   background: conic-gradient(var(--dash-hot) calc(var(--p) * 1turn), rgb(255 255 255 / 0.16) 0);
   -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 10px), #000 calc(100% - 9px));
   mask: radial-gradient(closest-side, transparent calc(100% - 10px), #000 calc(100% - 9px)); }
 .lift-ring-time {
-  font: 500 58px/1 var(--dash-head, var(--font-display-face, sans-serif)); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; color: #fff }
+  font: 500 42px/1 var(--dash-head, var(--font-display-face, sans-serif)); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; color: #fff }
 .lift-reserve { display: flex; flex-direction: column; align-items: center; gap: 8px }
 .lift-reserve button {
   min-width: 48px; min-height: 44px; border: 1px solid rgb(255 255 255 / 0.26); border-radius: 999px;
@@ -58,7 +63,7 @@ main:has(.lift-studio) > :not(:has(.lift-studio)) { display: none }
 .lift-stepper button:active { opacity: 0.5 }
 .lift-stepper input {
   width: 100%; min-width: 0; min-height: 66px; padding: 0; border: 0; outline: none; background: none; color: inherit; text-align: center;
-  font: 500 32px/1 var(--dash-head, var(--font-display-face, sans-serif)); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  font: 500 clamp(24px, 7vw, 32px)/1 var(--dash-head, var(--font-display-face, sans-serif)); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 
 .lift-prior { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none }
 .lift-prior > li { padding: 6px 12px; border-radius: 999px; background: rgb(var(--ink-rgb) / 0.06); font-size: 13px; font-variant-numeric: tabular-nums }
@@ -81,5 +86,6 @@ main:has(.lift-studio) > :not(:has(.lift-studio)) { display: none }
 .train-hero-bg > .train-photo { width: 100%; height: 100%; opacity: 0.72; transform: none }
 .train-program-card-art { overflow: hidden }
 .train-program-card-art > .train-photo { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 0 }
-/* The stage is dark on every ground, so its unfinished steps stay light there too. */
+/* The stage is dark on every ground, so its steps stay light there too. */
 html[data-ground] .lift-stage .step-bar > span[data-state="idle"] { background: rgb(255 255 255 / 0.26) }
+html[data-ground] .lift-stage .step-bar > span[data-state="active"] { background: #fff }

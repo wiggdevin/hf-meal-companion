@@ -38,6 +38,7 @@ const OTHER_TAB_CONFLICTS: Record<string, string> = {
   not_found: "That set was removed in another tab on this device.",
 };
 const REFUSALS: Record<string, string> = {
+  paused: "The lift is paused. Resume it to record the set.",
   active_session: "Another session is in progress. Finish or discard it first.",
   not_cleared: "It is discarded in your account, but this phone could not remove its copy. Try again.",
   not_found: "That is no longer on this phone.",
