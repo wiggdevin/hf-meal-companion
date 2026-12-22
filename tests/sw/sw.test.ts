@@ -61,6 +61,12 @@ describe("SW /api/ and /log offline handling", () => {
     await expect(dispatchFetch(listeners, url)).rejects.toThrow();
   });
 
+  it("leaves an /api/ page opened as a navigation to the network, and keeps no copy", async () => {
+    const { listeners, put } = loadSw({ fetch: async () => new Response("private") });
+    await dispatchFetch(listeners, `${ORIGIN}/api/export`, "navigate"); await new Promise((r) => setTimeout(r, 0));
+    expect(put).toEqual([]);
+  });
+
   it.each([
     ["online passthrough", async () => new Response("", { status: 307 }), `${ORIGIN}/log?mode=voice`, 307, null],
     ["offline known params", offlineFetch, `${ORIGIN}/log?mode=voice&slot=meal-2`, 302, `${ORIGIN}/?log=voice&slot=meal-2`],
@@ -122,6 +128,18 @@ describe("SW offline reload, /train precache, and art cache-first", () => {
       expect(fetches).toBe(expected);
     }
   });
+
+  it("leaves movement clips to the browser and keeps their photos cache-first", async () => {
+    let fetches = 0;
+    const { listeners } = loadSw({ fetch: async () => (++fetches, new Response("x", { headers: { "Content-Type": "image/jpeg" } })) });
+    let taken = false;
+    (listeners.fetch as (e: unknown) => void)({
+      request: { url: `${ORIGIN}/training-clips/goblet-squat-v1.mp4`, method: "GET", mode: "no-cors", headers: new Headers() },
+      respondWith: () => { taken = true; }, waitUntil: () => undefined });
+    expect([taken, fetches]).toEqual([false, 0]);
+    for (let i = 0; i < 2; i++) await dispatchFetch(listeners, `${ORIGIN}/training-clips/goblet-squat-v1.jpg`);
+    expect(fetches).toBe(1);
+  });
 });
 
 describe("SW shell install and escaped flight URLs", () => {
@@ -169,9 +187,9 @@ describe("SW shell install and escaped flight URLs", () => {
 describe("SW v3 never drives open tabs", () => {
   it("activates without claiming or messaging windows and deletes only old caches", async () => {
     const a = win("a", `${ORIGIN}/`), b = win("b", `${ORIGIN}/foods`);
-    const { listeners, clients, deleted } = loadSw({ cacheKeys: ["hf-shell-v5", "hf-shell-v6"], windows: [a, b] });
+    const { listeners, clients, deleted } = loadSw({ cacheKeys: ["hf-shell-v6", "hf-shell-v7"], windows: [a, b] });
     await runEvent(listeners, "activate");
-    expect(deleted).toEqual(["hf-shell-v5"]);
+    expect(deleted).toEqual(["hf-shell-v6"]);
     expect(clients.claim).not.toHaveBeenCalled();
     for (const w of [a, b]) { expect(w.navigate).not.toHaveBeenCalled(); expect(w.postMessage).not.toHaveBeenCalled(); }
   });

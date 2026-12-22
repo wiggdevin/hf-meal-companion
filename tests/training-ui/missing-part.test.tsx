@@ -28,7 +28,8 @@ it("says what is missing, not that the storage is broken, and goes on as soon as
   expect(await screen.findByText(missing)).toBeTruthy();
   chunk.missing = false;
   await act(async () => { window.dispatchEvent(new Event("online")); });
-  expect(await screen.findByRole("button", { name: "Start lift" })).toBeTruthy();
+  // The whole training screen is loaded here for the first time, which takes a busy machine more than the usual second.
+  expect(await screen.findByRole("button", { name: "Start lift" }, { timeout: 4000 })).toBeTruthy();
   expect(screen.queryByText(missing)).toBeNull();
   expect(chunk.asked).toBeGreaterThan(1);
 });

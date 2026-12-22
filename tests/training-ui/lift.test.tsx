@@ -60,7 +60,7 @@ describe("live lift, sets, rest and pause", () => {
     }],
   ])("%s", async (_, ex, run) => { await lift(ex); await tap("Bodyweight, sides and rest"); await run(); });
   it("a set added for later stays open until its own tap", async () => {
-    await lift(); await figures("60", "5"); await tap("Add it for later");
+    await lift(); await figures("60", "5"); await tap("Add for later");
     await sees("Not done"); noText("Rest left"); clock(1);
     await tap("Complete Set 1 of Squat"); await gone("Not done"); expect(await restLeft()).toBe("1:30");
   });
@@ -95,8 +95,8 @@ describe("live lift, sets, rest and pause", () => {
     await tap("Correct Set 1 of Squat"); await editSet("Reps", "6"); await sees("60 kg, 6 reps");
     await tap("Correct Set 2 of Squat"); await tap("Remove Set 2 of Squat"); await button("Complete set 2");
     expect((await sets()).map((s) => [s.reps, s.removedAt === null])).toEqual([[6, true], [5, false]]);
-    await tap("Next exercise"); await chooseExercise("Row"); await button("Complete set 1"); expect(inputVal("Weight")).toBe("");
-    await tap("Go on with Squat"); await button("Complete set 2");
+    await tap("Switch or add exercise"); await chooseExercise("Row"); await button("Complete set 1"); expect(inputVal("Weight")).toBe("");
+    await tap("Open Squat"); await button("Complete set 2");
     await tap("Discard lift"); await confirm("Keep it"); expect((await live()).status).toBe("active");
     await discardHere("Discard lift"); await waitDiscarded(); expect(db.workouts(USER_ID)).toEqual([]);
     await tap("Start lift"); await chooseExercise("Row"); expect((await button("kg")).getAttribute("aria-pressed")).toBe("true");
@@ -121,7 +121,7 @@ describe("live lift, sets, rest and pause", () => {
 describe("stale copies and newer remote state", () => {
   const staleSet = async (nextEx: boolean) => {
     const { id, sets: [set] } = await openLiftWithSet();
-    if (nextEx) { await tap("Next exercise"); await screen.findByLabelText("Exercise"); }
+    if (nextEx) { await tap("Switch or add exercise"); await screen.findByLabelText("Exercise"); }
     await onOther(id, { type: "set_update", setId: set.id, baseRev: 1, patch: { reps: 9 } });
     await openBehind(); clock(1); await tap("Complete Set 1 of Squat"); await sees(STALE);
   };

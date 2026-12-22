@@ -7,6 +7,7 @@ import Button from "@/components/ui/Button";
 import { currentAccountOrNull, isCurrent, onAccountGone, type AccountHandle } from "@/lib/device/account";
 import { loadStore } from "@/lib/store";
 import { readTrainingPrefs, type DistanceUnit } from "@/lib/training/device-prefs";
+import { movementMedia } from "@/lib/training/movement-clips";
 import { movementArtSrc } from "@/lib/training/movement-guide";
 import { WEEKDAY_LABELS, WEEKDAY_SHORT, type ProgramDoc } from "@/lib/training/program-builder";
 import { commitProgram, undoProgramCommit, type ProgramUndoReceipt } from "@/lib/training/program-client";
@@ -37,12 +38,19 @@ export const RowText = ({ title, meta, basis = "basis-40" }: { title: string; me
   <div className={`flex min-w-0 flex-1 ${basis} flex-col gap-0.5`}>
     <span className="break-words text-body font-semibold text-charcoal">{title}</span>
     <span className="break-words text-caption text-muted">{meta}</span></div>;
-export const MovementArt = ({ exercise, size = "md", decorative = false, className = "" }: {
+/** A movement's photo where we have filmed it, else the line drawing. */
+export function MovementArt({ exercise, size = "md", decorative = false, className = "" }: {
   exercise: string; size?: "sm" | "md" | "lg" | "stage"; decorative?: boolean; className?: string;
-}) => <span className={`art-mask train-art-${size} ${className}`.trim()}
-  style={{ "--art": `url("${movementArtSrc(exercise)}")` } as CSSProperties}
-  role={decorative ? undefined : "img"} aria-label={decorative ? undefined : `${exercise} movement illustration`}
-  aria-hidden={decorative ? true : undefined} />;
+}) {
+  const media = movementMedia(exercise);
+  const label = `${exercise} movement illustration`;
+  // eslint-disable-next-line @next/next/no-img-element -- small local photos, already sized
+  if (media) return <img src={size === "stage" ? media.poster : media.thumb} alt={decorative ? "" : label} loading="lazy" decoding="async"
+    className={`train-photo train-art-${size} ${className}`.trim()} />;
+  return <span className={`art-mask train-art-${size} ${className}`.trim()}
+    style={{ "--art": `url("${movementArtSrc(exercise)}")` } as CSSProperties}
+    role={decorative ? undefined : "img"} aria-label={decorative ? undefined : label} aria-hidden={decorative ? true : undefined} />;
+}
 export const TimerRing = ({ progress, children }: { progress: number; children: ReactNode }) =>
   <div className="timer-ring" style={{ "--p": progress } as CSSProperties}>
     <svg viewBox="0 0 104 104" aria-hidden="true"><circle className="timer-ring-track" cx="52" cy="52" r={46} />

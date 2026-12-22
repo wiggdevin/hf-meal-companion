@@ -51,4 +51,4 @@ export async function lift(exercise = "Squat"): Promise<void> {
 }
 export async function figures(weight: string, reps: string): Promise<void> { type("Weight", weight); type("Reps", reps); }
 export const restLeft = async () => (await screen.findByRole("timer", { name: "Rest left" })).textContent;
-export const elapsed = () => screen.getAllByRole("timer").find((t) => !t.getAttribute("aria-label"))?.textContent;
+export const elapsed = () => screen.getAllByRole("timer").find((t) => /^Active time|^$/.test(t.getAttribute("aria-label") ?? ""))?.textContent;

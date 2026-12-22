@@ -1,5 +1,5 @@
 "use client";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import { DisclosurePanel } from "@/components/ui/Disclosure";
@@ -9,14 +9,14 @@ import type { WeightUnit } from "@/lib/health/units";
 import type { DistanceUnit, LoadKind, SetDraft, TrainingPrefs } from "@/lib/training/device-prefs";
 import { loadText, parseFigure, repsText, setText, sideText, toMetres, type Typed } from "@/lib/training/figures";
 import type { PriorPerformance, TrainingSession, TrainingSet } from "@/lib/training/schema";
-import { exerciseKey, liveSets, MAX_DISTANCE_M, MAX_LOAD, MAX_SESSION_KCAL, refuseChanged, SET_FIGURES, setNumber } from "@/lib/training/shared";
+import { exerciseKey, liveSets, MAX_DISTANCE_M, MAX_LOAD, MAX_SESSION_KCAL, refuseChanged, refuseUnlessActive, SET_FIGURES, setNumber } from "@/lib/training/shared";
 import type { Refusal, TrainingStore } from "./store";
 import { AlertLine, BtnRow } from "./ui";
 
 type Figures = Pick<TrainingSet, "load" | "unit" | "reps" | "rpe" | "side" | "bodyweight">;
 export type DraftErrors = { load: string | null; reps: string | null; rpe: string | null };
 const str = (n: number | null) => (n === null ? "" : String(n));
-const LOAD_LABEL: Record<LoadKind, string> = {
+export const LOAD_LABEL: Record<LoadKind, string> = {
   weight: "Weight", bodyweight: "Added weight (optional)", assisted: "Weight of the help",
 };
 const KINDS: [LoadKind, string][] = [["weight", "Weight"], ["bodyweight", "Bodyweight"], ["assisted", "Assisted"]];
@@ -105,10 +105,16 @@ export const EffortAndEnergy = ({ id, effort, energy, onEffort, onEnergy }: {
   <EffortField id={`${id}-effort`} text={effort} onText={onEffort} />
   <Field id={`${id}-energy`} label="Active energy, kcal (optional)" className="flex-1" inputMode="decimal" autoComplete="off"
     value={energy} error={parseEnergy(energy).valid ? null : "Enter a number of kcal."} onChange={(e) => onEnergy(e.target.value)} /></div>;
-export function SetRow({ store, session, set, onComplete, readOnly = false }: {
-  store: TrainingStore; session: TrainingSession; set: TrainingSet; onComplete?: (s: TrainingSet) => void; readOnly?: boolean;
+/** Busy, not disabled: a disabled button would drop the keyboard's place on every set. */
+export const BUSY = { "aria-disabled": true, "aria-busy": true } as const;
+export function SetRow({ store, session, set, onComplete, busy = false, readOnly = false, live = false }: {
+  store: TrainingStore; session: TrainingSession; set: TrainingSet; onComplete?: (s: TrainingSet) => void; busy?: boolean; readOnly?: boolean; live?: boolean;
 }) {
-  const [open, setOpen] = useState(false); const panel = useId();
+  const [open, setOpen] = useState(false); const [unsaved, setUnsaved] = useState(false);
+  const [storing, setStoring] = useState(false); const panel = useId();
+  // Closed by the pause, so resuming does not open it again by itself. What was typed or refused stays until it is saved or closed.
+  if (readOnly && open && !unsaved) setOpen(false);
+  const close = () => { setOpen(false); setUnsaved(false); };
   const name = [`Set ${setNumber(session, set.id)}`, sideText(set.side)].filter(Boolean).join(", ");
   return <li className="flex flex-col py-2"><div className="flex flex-wrap items-center gap-2">
     <div className="flex min-w-0 flex-1 basis-32 flex-col gap-0.5">
@@ -119,41 +125,52 @@ export function SetRow({ store, session, set, onComplete, readOnly = false }: {
         {`Suggested, not done: ${loadText({ ...set.suggestion, bodyweight: set.bodyweight })}, ${repsText(set.suggestion.reps)}`}</span>}
     </div>
     {!set.done && onComplete && <Button variant="secondary" aria-label={`Complete ${name} of ${set.exercise}`}
-      onClick={() => onComplete(set)}>Complete</Button>}
-    {!readOnly && <Button variant="ghost" aria-expanded={open} aria-controls={panel}
-      aria-label={`Correct ${name} of ${set.exercise}`} onClick={() => setOpen(!open)}>{open ? "Close" : "Correct"}</Button>}
+      {...(busy ? BUSY : {})} onClick={() => onComplete(set)}>Complete</Button>}
+    {(!readOnly || open) && <Button variant="ghost" aria-expanded={open} aria-controls={panel}
+      aria-label={`Correct ${name} of ${set.exercise}`} {...(storing ? BUSY : {})}
+      onClick={() => { if (storing) return; if (open) close(); else setOpen(true); }}>{open ? "Close" : "Correct"}</Button>}
   </div><DisclosurePanel id={panel} open={open} keepMounted={false}>
-    <SetEditor store={store} session={session} set={set} name={name} onDone={() => setOpen(false)} /></DisclosurePanel></li>;
+    <SetEditor store={store} session={session} set={set} name={name} live={live} storing={storing} onDone={close}
+      onEdit={() => setUnsaved(true)} onStoring={setStoring} /></DisclosurePanel></li>;
 }
-function SetEditor({ store, session, set, name, onDone }: {
-  store: TrainingStore; session: TrainingSession; set: TrainingSet; name: string; onDone: () => void;
+function SetEditor({ store, session, set, name, live, storing, onDone, onEdit, onStoring }: {
+  store: TrainingStore; session: TrainingSession; set: TrainingSet; name: string; live: boolean;
+  storing: boolean; onDone: () => void; onEdit: () => void; onStoring: (on: boolean) => void;
 }) {
   const [seen] = useState(set);
   const [draft, setDraft] = useState<SetDraft>(() => draftOf(set, set.suggestion?.unit ?? "kg"));
+  const sending = useRef(false);
+  const edit = (next: SetDraft) => { onEdit(); setDraft(next); };
   const [refusal, setRefusal] = useState<Refusal>(null);
   const { figures, errors, valid } = checkDraft(draft);
   const exercise = draft.exercise.trim();
   const relabelled = seen.load !== null && seen.unit !== draft.unit && figures.load !== null;
   const write = async (op: "save" | "open" | "remove") => {
+    if (sending.current) return;
+    // What is being stored takes no typing, so nothing newer is lost when it is done.
+    sending.current = true; onEdit(); onStoring(true); setRefusal(null);
     const failed = await store.change(session.id, (s) => {
+      if (live) refuseUnlessActive(s);
       refuseChanged(seen, s.sets.find((x) => x.id === seen.id), SET_FIGURES);
       return [op === "remove" ? { type: "set_remove", setId: seen.id, baseRev: seen.rev }
         : { type: "set_update", setId: seen.id, baseRev: seen.rev, patch: op === "open" ? { done: false } : { ...figures, exercise } }];
     });
-    setRefusal(failed); if (!failed) onDone();
+    sending.current = false; onStoring(false); setRefusal(failed); if (!failed) onDone();
   };
+  const held = storing ? BUSY : {};
   return <div className="flex flex-col gap-3 pb-2 pt-3">
+    <fieldset disabled={storing} className="contents">
     <Field id={`exercise-${set.id}`} label="Exercise" value={draft.exercise} maxLength={120}
-      error={exercise === "" ? "Enter the exercise." : null} onChange={(e) => setDraft({ ...draft, exercise: e.target.value })} />
+      error={exercise === "" ? "Enter the exercise." : null} onChange={(e) => edit({ ...draft, exercise: e.target.value })} />
     {seen.suggestion && <Button variant="tertiary"
-      onClick={() => setDraft({ ...draftOf({ ...seen, ...seen.suggestion }, draft.unit), rpe: draft.rpe })}>Use the suggestion</Button>}
-    <SetFigures draft={draft} errors={errors} onChange={setDraft} />
+      onClick={() => edit({ ...draftOf({ ...seen, ...seen.suggestion }, draft.unit), rpe: draft.rpe })}>Use the suggestion</Button>}
+    <SetFigures draft={draft} errors={errors} onChange={edit} />
     {relabelled && <p className="m-0 text-caption text-graphite">
       {`Only the unit changes, not the number: ${seen.load} ${seen.unit} becomes ${figures.load} ${draft.unit}.`}</p>}
-    <SetKind draft={draft} onChange={setDraft} />{refusal && <AlertLine text={refusal.message} />}
+    <SetKind draft={draft} onChange={edit} /></fieldset>{refusal && <AlertLine text={refusal.message} />}
     <BtnRow>
-      <Button variant="secondary" disabled={!valid || exercise === ""} onClick={() => { void write("save"); }}>Save set</Button>
-      {set.done && <Button variant="tertiary" onClick={() => { void write("open"); }}>Mark as not done</Button>}
-      <Button variant="danger" aria-label={`Remove ${name} of ${set.exercise}`} onClick={() => { void write("remove"); }}>Remove set</Button>
+      <Button variant="secondary" disabled={!valid || exercise === ""} {...held} onClick={() => { void write("save"); }}>Save set</Button>
+      {set.done && <Button variant="tertiary" {...held} onClick={() => { void write("open"); }}>Mark as not done</Button>}
+      <Button variant="danger" {...held} aria-label={`Remove ${name} of ${set.exercise}`} onClick={() => { void write("remove"); }}>Remove set</Button>
     </BtnRow></div>;
 }

@@ -1,0 +1,178 @@
+{
+  "90-90-hip-switch": {
+    "v": 1,
+    "clip": false
+  },
+  "bodyweight-good-morning": {
+    "v": 1,
+    "clip": false
+  },
+  "bodyweight-squat": {
+    "v": 1,
+    "clip": false
+  },
+  "cat-cow-flow": {
+    "v": 1,
+    "clip": false
+  },
+  "dead-bug": {
+    "v": 1,
+    "clip": false
+  },
+  "deep-squat-hold": {
+    "v": 1,
+    "clip": false
+  },
+  "diamond-push-up": {
+    "v": 1,
+    "clip": false
+  },
+  "downward-dog-pedal": {
+    "v": 1,
+    "clip": false
+  },
+  "dumbbell-arnold-press": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-bent-over-row": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-floor-fly": {
+    "v": 1,
+    "clip": false
+  },
+  "dumbbell-floor-press": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-front-squat": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-glute-bridge": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-gorilla-row": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-overhead-press": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-renegade-row": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-reverse-fly": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-reverse-lunge": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-romanian-deadlift": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-russian-twist": {
+    "v": 1,
+    "clip": false
+  },
+  "dumbbell-single-leg-deadlift": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-split-squat": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-suitcase-carry": {
+    "v": 1,
+    "clip": false
+  },
+  "dumbbell-sumo-deadlift": {
+    "v": 1,
+    "clip": true
+  },
+  "forearm-plank": {
+    "v": 1,
+    "clip": false
+  },
+  "glute-bridge": {
+    "v": 1,
+    "clip": false
+  },
+  "goblet-squat": {
+    "v": 1,
+    "clip": true
+  },
+  "hollow-body-hold": {
+    "v": 1,
+    "clip": false
+  },
+  "mountain-climber": {
+    "v": 1,
+    "clip": false
+  },
+  "pike-push-up": {
+    "v": 1,
+    "clip": false
+  },
+  "prone-t-raise": {
+    "v": 1,
+    "clip": false
+  },
+  "prone-w-raise": {
+    "v": 1,
+    "clip": false
+  },
+  "push-up": {
+    "v": 1,
+    "clip": false
+  },
+  "reverse-lunge": {
+    "v": 1,
+    "clip": false
+  },
+  "reverse-snow-angel": {
+    "v": 1,
+    "clip": false
+  },
+  "single-leg-glute-bridge": {
+    "v": 1,
+    "clip": false
+  },
+  "single-leg-hip-hinge": {
+    "v": 1,
+    "clip": false
+  },
+  "split-squat": {
+    "v": 1,
+    "clip": false
+  },
+  "sumo-squat": {
+    "v": 1,
+    "clip": false
+  },
+  "superman-pull": {
+    "v": 1,
+    "clip": false
+  },
+  "weighted-dead-bug": {
+    "v": 1,
+    "clip": false
+  },
+  "wide-push-up": {
+    "v": 1,
+    "clip": false
+  },
+  "worlds-greatest-stretch": {
+    "v": 1,
+    "clip": false
+  }
+}

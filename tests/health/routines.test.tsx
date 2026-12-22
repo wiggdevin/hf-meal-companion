@@ -287,8 +287,8 @@ describe("start", () => {
     await waitFor(() => expect(db.sessions(USER_ID)).toHaveLength(1));
     await sees("Saved to your account.");
     expect(db.sessions(USER_ID)[0].sets).toMatchObject(PUSH.exercises.map((exercise) => ({ exercise, done: false, reps: null })));
-    await button("Go on with Overhead press");
-    await button("Go on with Dips");
+    await button("Start Overhead press");
+    await button("Start Dips");
     expect(isShown("Complete set 2")).toBe(false);
     const firstId = (await held())[0].session.sets[0].id;
     type("Weight", "20");
@@ -331,7 +331,7 @@ describe("start", () => {
     await saveSee("Push day is saved.");
     expect(posts()[0].body).toEqual({ id: ID, baseRev: 1, name: "Push day", exercises: ["Incline press", "Overhead press"] });
     await tap("Start Push day");
-    await button("Go on with Overhead press");
+    await button("Start Overhead press");
     await button("Complete set 1");
     expect((await rowsOf()).map((s) => s.exercise)).toEqual(["Incline press", "Overhead press"]);
     await waitFor(() => expect(db.sessions(USER_ID)).toHaveLength(2));

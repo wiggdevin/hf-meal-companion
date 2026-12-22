@@ -2,9 +2,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import IntervalTimer from "@/components/training/IntervalTimer";
-import LivePlayer from "@/components/training/LivePlayer";
 import ProgramBuilder from "@/components/training/ProgramBuilder";
 import ProgramSheet from "@/components/training/ProgramSheet";
+import MovementStage from "@/components/training/studio/MovementStage";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { readAccountItem } from "@/lib/device/account-storage";
 import { readActiveProgram } from "@/lib/training/program-client";
@@ -33,24 +33,35 @@ function mockRoutines(mode: "ok" | "fail" | "hold" = "ok") {
 beforeEach(() => { localStorage.clear(); unbindAccount(); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-describe("LivePlayer and IntervalTimer", () => {
-  it("renders catalog movement art, free-typed fallback art, set pill, collapsed How to disclosure, and Up Next jump", () => {
-    const h = bind(); const onSelectUpNext = vi.fn();
-    const guide = { mode: "lift" as const, sets: 3, reps: "8–10", restSeconds: 90, rpe: "RPE 6–7" };
-    const steps = [{ name: "Goblet squat", state: "active" as const }, { name: "Dumbbell floor press", state: "idle" as const }];
-    const { rerender } = render(<LivePlayer h={h} sessionId="sess-1" exercise="Goblet squat" setNumber={2}
-      guide={guide} steps={steps} upNext="Dumbbell floor press" onSelectUpNext={onSelectUpNext} />);
-    expect(screen.getByText("Set 2 of 3 · Goblet squat")).toBeTruthy();
-    expect(screen.getByRole("img", { name: "Goblet squat movement illustration" })).toBeTruthy();
-    const howTo = btn(/How to/); expect(howTo.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(howTo); expect(howTo.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByText(/Hold one dumbbell upright/)).toBeTruthy();
-    const upNext = btn("Up next: Dumbbell floor press"); expect(upNext.className).toContain("min-h-11");
-    fireEvent.click(upNext); expect(onSelectUpNext).toHaveBeenCalledWith("Dumbbell floor press");
-    rerender(<LivePlayer h={h} sessionId="sess-1" exercise="Custom kettlebell swing" setNumber={1}
-      steps={[{ name: "Custom kettlebell swing", state: "active" }]} />);
-    const fb = screen.getByRole("img", { name: "Custom kettlebell swing movement illustration" });
-    expect(fb.getAttribute("style")).toContain("_fallback-hinge.svg");
+describe("MovementStage and IntervalTimer", () => {
+  const guide = { mode: "lift" as const, sets: 3, reps: "8–10", restSeconds: 90, rpe: "RPE 6–7" };
+  const steps = [{ name: "Goblet squat", state: "active" as const }, { name: "Dumbbell floor press", state: "idle" as const }];
+  it("shows the filmed movement, the set, its target and one cue, and plays or pauses the demo", () => {
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockReturnValue();
+    const { container, rerender } = render(<MovementStage exercise="Goblet squat" setNumber={2} guide={guide} steps={steps} resting={false} />);
+    expect(screen.getByText("Set 2 of 3")).toBeTruthy(); expect(screen.getByRole("heading", { name: "Goblet squat" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Goblet squat movement illustration" }).getAttribute("src")).toContain("goblet-squat");
+    expect(play).toHaveBeenCalledTimes(1);
+    const video = container.querySelector("video")!; expect([video.muted, video.loop]).toEqual([true, true]);
+    fireEvent.playing(video); tap("Pause the demo"); expect(pause).toHaveBeenCalledTimes(1);
+    fireEvent.error(video); expect(container.querySelector("video")).toBeNull(); expect(screen.getByRole("img")).toBeTruthy();
+    rerender(<MovementStage exercise="Goblet squat" setNumber={4} guide={guide} steps={steps} resting />);
+    expect(screen.getByText("Next: set 4")).toBeTruthy(); expect(screen.getByText("Goblet squat")).toBeTruthy(); // open sets are not done sets
+    rerender(<MovementStage exercise="Goblet squat" setNumber={4} guide={guide} steps={steps} past resting />);
+    expect(screen.getByText("All 3 sets done")).toBeTruthy(); expect(screen.queryByRole("heading")).toBeNull();
+  });
+  it("does not start a demo by itself when the phone asks for less motion", () => {
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    try { render(<MovementStage exercise="Goblet squat" setNumber={1} steps={steps} resting={false} />); } finally { vi.unstubAllGlobals(); }
+    expect(play).not.toHaveBeenCalled(); tap("Play the demo"); expect(play).toHaveBeenCalledTimes(1);
+  });
+  it("coaches a movement it has not filmed in words, never with another movement's picture", () => {
+    const { container } = render(<MovementStage exercise="Custom kettlebell swing" setNumber={1}
+      steps={[{ name: "Custom kettlebell swing", state: "active" }]} resting={false} />);
+    expect(container.querySelector("img, video, button")).toBeNull();
+    expect(container.querySelector(".lift-stage-cue")?.textContent?.length).toBeGreaterThan(8);
   });
   it("keeps IntervalTimer timer readout outside live regions, announces phase transitions, and provides 44px controls", () => {
     render(<IntervalTimer h={bind()} sessionId="sess-interval" workSeconds={40} restSeconds={20} totalRounds={3} includeReady />);
