@@ -91,6 +91,7 @@ private struct JADASWebViewRepresentable: UIViewRepresentable {
         cfg.websiteDataStore.httpCookieStore.add(context.coordinator); context.coordinator.attach(wv); return wv }
     func updateUIView(_ wv: WKWebView, context: Context) {
         context.coordinator.handleUpdates(reloadCount: bridge.reloadRequested, serverReloadCount: bridge.serverReloadRequested)
+        context.coordinator.healthSynced(at: model.settings.lastHealthSync)
     }
     static func dismantleUIView(_ wv: WKWebView, coordinator: Coordinator) {
         wv.configuration.websiteDataStore.httpCookieStore.remove(coordinator)
@@ -113,7 +114,7 @@ extension JADASWebViewRepresentable {
         private weak var webView: WKWebView?
         private var lastReload = 0, lastServerReload = 0, lastCookieFP: String?
         private var cookieTask: Task<Void, Never>?, reminderTask: Task<Void, Never>?
-        private var syncingHealth = false, lastTouch = Date.distantPast
+        private var syncingHealth = false, lastTouch = Date.distantPast, lastSyncSeen: Date?
         init(model: CompanionModel, bridge: JADASWebBridgeState, onOpenNativeTools: @escaping () -> Void) {
             (self.model, self.bridge, self.onOpenNativeTools) = (model, bridge, onOpenNativeTools)
         }
@@ -129,6 +130,12 @@ extension JADASWebViewRepresentable {
                 if let webView, webView.url != nil { webView.reload() }
                 else { Task { @MainActor [weak self] in await self?.bootstrap("/") } }
             }
+        }
+        /// Tells the page about every finished sync, including ones the app starts itself. `runHealth` reports its own.
+        func healthSynced(at date: Date?) {
+            guard date != lastSyncSeen else { return }; lastSyncSeen = date
+            guard date != nil, !syncingHealth else { return }
+            Task { @MainActor [weak self] in await self?.pushHealthStatus() }
         }
         private func bootstrap(_ path: String) async {
             await model.load(); await seedCookies(); load(path)
