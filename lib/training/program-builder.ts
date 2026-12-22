@@ -1,5 +1,5 @@
 // Deterministic 3-step program builder: maps goal/level/days/equipment/length to a curated template.
-import { MAX_EXERCISES, MAX_ROUTINE_NAME } from "@/lib/training/routines-client";
+import { MAX_EXERCISES, MAX_ROUTINE_NAME } from "@/lib/training/limits";
 import type { Schedule, ScheduleCount } from "@/lib/training/schedule";
 import { exerciseKey } from "@/lib/training/shared";
 import { generateProgram, swapExercise, type Equipment, type StrengthProgram } from "@/lib/training/strength-program";
@@ -169,12 +169,4 @@ export function toggleProgramWeekday(doc: ProgramDoc, weekday: number): ProgramD
     nextWeekdays = [...current.slice(0, -1), weekday].sort((a, b) => a - b);
   }
   return { ...doc, schedule: { ...doc.schedule, weekdays: nextWeekdays }, days: doc.days.map((d, i) => ({ ...d, weekday: nextWeekdays[i] ?? d.weekday })) };
-}
-
-export function routineNameForDay(programName: string, dayName: string): string {
-  const [head, tail] = [programName.trim(), dayName.trim()];
-  const full = `${head} · ${tail}`;
-  if (full.length <= MAX_ROUTINE_NAME) return full;
-  const suffix = ` · ${tail}`;
-  return `${head.slice(0, Math.max(1, MAX_ROUTINE_NAME - suffix.length)).trimEnd()}${suffix}`.slice(0, MAX_ROUTINE_NAME);
 }

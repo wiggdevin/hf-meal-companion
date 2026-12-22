@@ -6,10 +6,10 @@ import IntervalTimer from "@/components/training/IntervalTimer";
 import ProgramBuilder from "@/components/training/ProgramBuilder";
 import ProgramSheet from "@/components/training/ProgramSheet";
 import MovementStage from "@/components/training/studio/MovementStage";
+import { readActiveProgram } from "@/lib/training/active-program";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { readAccountItem } from "@/lib/device/account-storage";
 import { keepIntervalState, type IntervalTimerState } from "@/lib/training/device-prefs";
-import { readActiveProgram } from "@/lib/training/program-client";
 import { PROGRAM_LIBRARY } from "@/lib/training/program-library";
 import { SCHEDULE_KEY } from "@/lib/training/schedule";
 

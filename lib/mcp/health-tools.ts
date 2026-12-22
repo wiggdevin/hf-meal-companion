@@ -3,8 +3,9 @@ import type { createMcpHandler } from "mcp-handler";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { ianaTimeZoneSchema, MAX_DAILY_WINDOW_DAYS, WORKOUT_MODALITIES } from "@/lib/health/contract";
+import { nightMinutes, typedNights } from "@/lib/health/night";
 import { sleepCreateSchema, workoutCreateSchema } from "@/lib/health/workouts";
-import { ACCOUNT_DAY_LAST_RESORT_ZONE, accountDay, readAccountZoneStrict, resolveAccountDay } from "@/lib/server/account-day";
+import { ACCOUNT_DAY_LAST_RESORT_ZONE, accountDay, addIsoDays, readAccountZone, readAccountZoneStrict, resolveAccountDay } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
 import { dynamicNutritionFor } from "@/lib/server/dynamic-nutrition";
 import { mergedDays } from "@/lib/server/health-daily";
@@ -67,15 +68,16 @@ export function registerHealthTools(server: McpServerLike, ctx: { userId: string
     z.object({ from: isoDate, to: isoDate }),
     async ({ from, to }: { from: string; to: string }) => {
       assertValidRange(from, to);
-      const [days, manual] = await Promise.all([
-        mergedDays(ctx.admin, ctx.userId, from, to), listManualSleep(ctx.admin, ctx.userId, from, to),
+      const [days, manual, zone] = await Promise.all([
+        mergedDays(ctx.admin, ctx.userId, from, to), listManualSleep(ctx.admin, ctx.userId, from, addIsoDays(to, 1)),
+        readAccountZone(ctx.admin, ctx.userId),
       ]);
-      const manualByDate = new Map(manual.map((m) => [m.localDate, m]));
+      const typed = typedNights(manual, zone ?? ACCOUNT_DAY_LAST_RESORT_ZONE);
       return {
         nights: days.map((d) => ({
-          date: d.local_date, minutes: d.sleep_minutes ?? manualByDate.get(d.local_date)?.minutes ?? null,
+          date: d.local_date, minutes: nightMinutes({ minutes: d.sleep_minutes, manual: typed.get(d.local_date) }),
           hrv: d.hrv_sdnn, rhr: d.resting_heart_rate, readiness: d.readiness_score,
-          manual: manualByDate.get(d.local_date) ?? null,
+          manual: typed.get(d.local_date) ?? null,
         })),
       };
     });

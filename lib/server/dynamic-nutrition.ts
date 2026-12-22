@@ -11,7 +11,8 @@ import { readTargetEligibility } from "@/lib/server/target-eligibility";
 import { activeProfile } from "@/lib/server/targets";
 import { categoryFor } from "@/lib/targets";
 import { listManualSleep, listWorkouts } from "@/lib/server/workouts";
-import { isHourlyTotal, localDateOf, nightMinutes, reconcileHourlyTotals } from "@/lib/health/daily";
+import { nightMinutes, typedNights } from "@/lib/health/night";
+import { isHourlyTotal, localDateOf, reconcileHourlyTotals } from "@/lib/health/daily";
 import { targetRevisionFromProfile } from "@/lib/targets/revision";
 import { dayTypeFor } from "@/lib/plan";
 import { computeLiquidDynamicNutrition, WEEKLY_ROLL_DAYS } from "@/lib/nutrition/liquid-dynamic";
@@ -112,7 +113,7 @@ export async function dynamicNutritionFor(
   }
   const energy = await activeEnergyWindows(client, userId, date, zone, health.find((d) => d.local_date === date)?.active_kcal ?? null);
   const prior = health.filter((d) => d.local_date < date && d.active_kcal !== null).map((d) => d.active_kcal as number);
-  const manualByDate = new Map(manualSleep.map((s) => [s.localDate, s]));
+  const typed = typedNights(manualSleep, zone);
   const intakeByDate = new Map(intake.map((d) => [d.date, d]));
   const qualifiedByDate = new Map(qualified.map((d) => [d.date, d]));
   return computeLiquidDynamicNutrition({
@@ -130,7 +131,7 @@ export async function dynamicNutritionFor(
     recentDays: health.filter((d) => d.local_date >= weekFrom).map((d) => {
       const eaten = intakeByDate.get(d.local_date);
       return { date: d.local_date, activeKcal: d.active_kcal, steps: d.steps,
-        sleepMinutes: nightMinutes(d.sleep_minutes, manualByDate.get(d.local_date), date, zone),
+        sleepMinutes: nightMinutes({ minutes: d.sleep_minutes, manual: typed.get(d.local_date) }),
         hrv: d.hrv_sdnn, rhr: d.resting_heart_rate, readiness: d.readiness_score,
         intakeKcal: qualifiedWeeklyIntakeKcal(qualifiedByDate.get(d.local_date), eaten ? eaten.kcal.partial : true, opts.today, marksStartedOn),
         targetKcal: eaten?.target?.kcal ?? null };

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { workoutAfter, workoutOn } from "@/lib/training/active-program";
 import type { LiquidDynamicResult } from "@/lib/nutrition/liquid-dynamic-types";
 import type { NextMeal } from "@/lib/today/board";
-import { adjustmentNote, daySentence, easeOff, finishedOn, foodLeft, lastNight, liftLines, liftTotals, mealsAhead, restDayFood, sleepText, todaysWorkout, trainNote,
-  workoutAfter, workoutOn } from "@/lib/training/day-brief";
+import { adjustmentNote, daySentence, easeOff, finishedOn, foodLeft, isUnadjusted, liftLines, liftTotals, mealsAhead, restDayFood, sleepText, todaysWorkout, trainNote } from "@/lib/training/day-brief";
 import type { ProgramDoc } from "@/lib/training/program-builder";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
@@ -99,14 +99,6 @@ describe("food and sleep", () => {
     expect(easeOff({ workout: pending, sleep: null, dynamic: null })).toBeNull();
     expect(easeOff({ workout: todaysWorkout(null, [ran]), sleep: 300, dynamic: null })).toBeNull();
   });
-  it("last night is the one that ended today, also for someone who sleeps after midnight", () => {
-    const typed = (date: string, minutes: number, end: string) => ({ date, minutes: null, manual: { minutes, end } }); const of = (...n: Parameters<typeof lastNight>[0]) => lastNight(n, "2027-03-08", "America/New_York");
-    expect(of({ date: "2027-03-08", minutes: 400 }, { date: "2027-03-07", minutes: 300 })).toBe(300);
-    expect(of(typed("2027-03-07", 330, "2027-03-08T11:00:00Z"))).toBe(330);
-    expect(of(typed("2027-03-07", 460, "2027-03-07T13:00:00Z"), typed("2027-03-08", 300, "2027-03-08T10:30:00Z"))).toBe(300);
-    expect(of(typed("2027-03-07", 460, "2027-03-07T13:00:00Z"))).toBeNull();
-    expect(of(typed("2027-03-07", 330, "2027-03-08T03:00:00Z"))).toBeNull(); // Still the 7th where the person is.
-  });
   it("never says 60 minutes", () => { expect([359.6, 320].map(sleepText)).toEqual(["6 h 0 min", "5 h 20 min"]); });
   it("offers training food only for rest-day numbers nobody chose", () => {
     const base = { workout: pending, dayType: "rest" as const, override: undefined, training: macros(2200), rest: macros(2000), unadjusted: true };
@@ -116,6 +108,11 @@ describe("food and sleep", () => {
   });
 });
 describe("the running adjustment", () => {
+  it("is off only when the account says so about the very target on the screen", () => {
+    const off = (baseline: object | null) => dynamic({ baseline });
+    expect([off(macros(2000)), off(macros(1900)), off(macros(2000, 120)), off(null), dynamic({ status: "active", baseline: macros(2000) }), null].map((d) => isUnadjusted(d, macros(2000))))
+      .toEqual([true, false, false, false, false, false]);
+  });
   it("is stated beside the plan's own number, and only when it is about the same target", () => {
     const active = dynamic({ status: "active", baseline: macros(2000), dynamic: macros(2180) });
     const added = { ...active, delta: macros(180), exercise: { addedKcal: 180 } } as unknown as LiquidDynamicResult;

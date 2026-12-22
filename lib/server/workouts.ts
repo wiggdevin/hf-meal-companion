@@ -10,7 +10,7 @@ import { failDb, finiteNum, isMissingSchema, ok, toIso } from "@/lib/server/trai
 export const MAX_RANGE_DAYS = 92;
 const UNAVAILABLE = "Workouts are not available yet.", TRAINING_REQ_PREFIX = "training:";
 const WORKOUT_COLS = "id, source_id, request_id, modality, title, start_time, end_time, tz, active_kcal, distance_m, avg_hr_bpm, rpe, notes, rev, health_sources(kind)";
-const SLEEP_COLS = "id, local_date, start_time, end_time, duration_minutes, quality, notes, rev";
+const SLEEP_COLS = "id, local_date, start_time, end_time, duration_minutes, quality, notes, rev, created_at";
 const PATCH_COLS = { modality: "modality", title: "title", start: "start_time", end: "end_time", activeKcal: "active_kcal", rpe: "rpe", notes: "notes" } as const;
 type WorkoutRow = {
   id: string; source_id: string | null; request_id?: string | null; modality: string; title: string | null;
@@ -18,7 +18,7 @@ type WorkoutRow = {
   avg_hr_bpm: number | string | null; rpe: number | null; notes: string | null; rev: number; health_sources: { kind: string } | null;
 };
 type LinkRow = { session_id: string; workout_id: string; status: "linked" | "unlinked" };
-type SleepRow = { id: string; local_date: string; start_time: string; end_time: string; duration_minutes: number; quality: number | null; notes: string | null; rev: number };
+type SleepRow = { id: string; local_date: string; start_time: string; end_time: string; duration_minutes: number; quality: number | null; notes: string | null; rev: number; created_at: string };
 const q = <T,>(res: { data: T; error: { code?: string; message?: string } | null }, what: string) => ok(res, what, UNAVAILABLE);
 const fail = (what: string, error: { code?: string; message: string }): never => failDb(what, error, UNAVAILABLE);
 const stale = () => new HttpError(409, "stale", "This workout changed. Refresh and try again.");
@@ -35,7 +35,7 @@ const toWorkout = (r: WorkoutRow): Workout => ({
 });
 const toSleep = (r: SleepRow): ManualSleep => ({
   id: r.id, localDate: String(r.local_date).slice(0, 10), start: toIso(r.start_time), end: toIso(r.end_time),
-  minutes: r.duration_minutes, quality: r.quality, notes: r.notes,
+  minutes: r.duration_minutes, quality: r.quality, notes: r.notes, savedAt: toIso(r.created_at),
 });
 export function checkRange(from: string, to: string): void {
   const span = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000;
@@ -157,7 +157,7 @@ export async function deleteWorkout(client: SupabaseClient, userId: string, id: 
 }
 export const listManualSleep = async (client: SupabaseClient, userId: string, from: string, to: string): Promise<ManualSleep[]> =>
   ((q(await client.from("manual_sleep_logs").select(SLEEP_COLS).eq("user_id", userId).is("deleted_at", null)
-    .gte("local_date", from).lte("local_date", to).order("local_date", { ascending: false }).limit(200), "manual_sleep_logs read") ?? []) as SleepRow[]).map(toSleep);
+    .gte("local_date", from).lte("local_date", to).order("local_date", { ascending: false }).order("created_at", { ascending: false }).limit(200), "manual_sleep_logs read") ?? []) as SleepRow[]).map(toSleep);
 export async function createManualSleep(client: SupabaseClient, userId: string, input: SleepCreate): Promise<ManualSleep> {
   const { data, error } = await client.from("manual_sleep_logs").insert({
     user_id: userId, local_date: localDateOf(input.start, input.tz), start_time: input.start, end_time: input.end,

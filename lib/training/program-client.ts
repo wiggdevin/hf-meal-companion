@@ -1,12 +1,10 @@
 // Account-scoped persistence and idempotent commit/undo for active Training Programs.
-import { currentAccountOrNull, isAccountClosing, isCurrent, onAccountGone, onAccountReady, type AccountHandle } from "@/lib/device/account";
+import { isAccountClosing, isCurrent, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem, removeAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { readRoutines, saveRoutine, type Routine } from "@/lib/training/routines-client";
 import { SCHEDULE_CHANGED, SCHEDULE_KEY } from "@/lib/training/schedule";
-import { routineNameForDay, type ProgramDayDoc, type ProgramDoc } from "@/lib/training/program-builder";
-
-export const PROGRAM_DOC_KEY = "training-program";
-export const PROGRAM_CHANGED = "jados:training-program";
+import { PROGRAM_CHANGED, PROGRAM_DOC_KEY, routineNameForDay } from "@/lib/training/active-program";
+import type { ProgramDayDoc, ProgramDoc } from "@/lib/training/program-builder";
 
 export type ProgramUndoReceipt = {
   previousProgramRaw: string | null;
@@ -19,7 +17,6 @@ export type ProgramCommitResult =
   | { state: "partial"; savedCount: number; totalRoutines: number; completedIds: string[]; failedReason: "offline" | "conflict" | "failed" | "storage"; message: string };
 export type ProgramUndoResult = { ok: boolean; message: string };
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const restoreItem = (h: AccountHandle, key: string, raw: string | null) =>
   raw === null ? removeAccountItem(h, key) : writeAccountItem(h, key, raw);
 const notifyChanged = () => {
@@ -28,34 +25,6 @@ const notifyChanged = () => {
   window.dispatchEvent(new Event(PROGRAM_CHANGED));
 };
 const sameExercises = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x.trim() === b[i].trim());
-
-export function parseProgramDoc(raw: string | null): ProgramDoc | null {
-  if (!raw) return null;
-  try {
-    const v: unknown = JSON.parse(raw);
-    if (!isObj(v) || typeof v.id !== "string" || !v.id || typeof v.templateId !== "string" || typeof v.name !== "string" || !v.name.trim()) return null;
-    if (v.weeks !== 4 || !Array.isArray(v.days) || v.days.length === 0 || !isObj(v.schedule)) return null;
-    if (typeof v.schedule.start !== "string" || ![2, 3, 4].includes(v.schedule.count as number) || !Array.isArray(v.schedule.weekdays)) return null;
-    if (v.days.some((d) => !isObj(d) || typeof d.name !== "string" || !Array.isArray(d.exercises) || !isObj(d.guide))) return null;
-    return v as ProgramDoc;
-  } catch { return null; }
-}
-
-export const readActiveProgram = (h: AccountHandle): ProgramDoc | null =>
-  isCurrent(h) && !isAccountClosing() ? parseProgramDoc(readAccountItem(h, PROGRAM_DOC_KEY)) : null;
-
-export function storedActiveProgram(): string | null {
-  const owner = currentAccountOrNull();
-  return owner && !isAccountClosing() ? readAccountItem(owner, PROGRAM_DOC_KEY) : null;
-}
-
-export function subscribeActiveProgram(refresh: () => void): () => void {
-  const ready = onAccountReady(refresh);
-  const gone = onAccountGone(refresh);
-  window.addEventListener(PROGRAM_CHANGED, refresh);
-  window.addEventListener("storage", refresh);
-  return () => { ready(); gone(); window.removeEventListener(PROGRAM_CHANGED, refresh); window.removeEventListener("storage", refresh); };
-}
 
 /** Commit order: lift-day routines (CAS), schedule, then program doc last so partial state never looks active. */
 export async function commitProgram(
@@ -124,15 +93,4 @@ export async function undoProgramCommit(h: AccountHandle, receipt: ProgramUndoRe
   if (!restoredAll) return { ok: false, message: "Schedule and program restored, but one replaced routine could not be reverted." };
   const n = receipt.createdRoutineIds.length;
   return { ok: true, message: n > 0 ? `Schedule and program restored. The ${n} new ${n === 1 ? "routine stays" : "routines stay"} in Routines.` : "Schedule and program restored." };
-}
-
-export function activeProgramProgress(doc: ProgramDoc, todayIso: string): { week: number; dayIndex: number; todayDay: ProgramDayDoc } {
-  const [startMs, todayMs] = [Date.parse(`${doc.schedule.start}T12:00:00Z`), Date.parse(`${todayIso}T12:00:00Z`)];
-  const diffDays = Number.isFinite(startMs) && Number.isFinite(todayMs) ? Math.max(0, Math.floor((todayMs - startMs) / 86_400_000)) : 0;
-  const week = Math.min(doc.weeks, Math.floor(diffDays / 7) + 1);
-  const todayWeekday = Number.isFinite(todayMs) ? (new Date(todayMs).getUTCDay() + 6) % 7 : 0; // Mon=0..Sun=6
-  const exact = doc.days.findIndex((d) => d.weekday === todayWeekday);
-  const next = exact >= 0 ? exact : Math.max(0, doc.days.findIndex((d) => d.weekday > todayWeekday));
-  const dayIndex = next >= 0 && next < doc.days.length ? next : 0;
-  return { week, dayIndex, todayDay: doc.days[dayIndex] ?? doc.days[0] };
 }

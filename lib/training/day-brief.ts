@@ -1,12 +1,10 @@
 // Pure words and figures that join today's training, food and sleep. Reads only: it never sets a target, and short sleep never lowers food.
 import type { LiquidDynamicResult } from "@/lib/nutrition/liquid-dynamic-types";
-import { localDateOf, nightMinutes } from "@/lib/health/daily";
-import type { ManualSleep, SleepNight } from "@/lib/health/workouts";
+import { localDateOf } from "@/lib/health/daily";
 import { clock12 } from "@/lib/recipes-hub/put-in-meal";
-import { shiftCalendarDay } from "@/lib/today/calendar";
 import type { NextMeal } from "@/lib/today/board";
 import { loadText, repsText } from "@/lib/training/figures";
-import { routineNameForDay, type ProgramDoc } from "@/lib/training/program-builder";
+import type { PlannedWorkout } from "@/lib/training/active-program";
 import type { SessionKind, TrainingSession, TrainingSet, TrainingSummary } from "@/lib/training/schema";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
 import { activeMs, exerciseKey, isRefusedSession, liveSets } from "@/lib/training/shared";
@@ -18,33 +16,11 @@ export const SHORT_NIGHT_MIN = 360;
 const AROUND_MIN = 15;
 /** Past this a meal is a question of logging, not of eating before a session. */
 const LATE_MIN = 120;
-const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-/** `saved` is the name its saved routine starts under; `exercises` is what the plan asks for, when it says. */
-export type PlannedWorkout = { name: string; kind: "lift" | "run"; minutes: number | null; saved?: string; exercises?: readonly string[] };
+
 /** `minutes` is not rounded; `exercises` are those with a completed set, unknown for a session only the account holds. */
 export type FinishedWorkout = { id: string; kind: SessionKind; name: string | null; minutes: number | null; endedAt: string; exercises?: readonly string[] };
 export type TodaysWorkout = { planned: PlannedWorkout | null; done: FinishedWorkout[]; met: boolean };
-
-const programDay = (doc: ProgramDoc, date: string): PlannedWorkout | null => {
-  if (date < doc.schedule.start || date >= shiftCalendarDay(doc.schedule.start, doc.weeks * 7)) return null;
-  const weekday = (new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7;
-  const day = doc.days.find((d) => d.weekday === weekday);
-  return day ? { name: day.name, kind: day.kind, minutes: day.minutes, saved: routineNameForDay(doc.name, day.name), exercises: day.exercises } : null;
-};
-/** What the plan holds on that very date, never the next session standing in for it. */
-export function workoutOn(program: ProgramDoc | null, planned: string | null, date: string): PlannedWorkout | null {
-  if (program) return programDay(program, date);
-  return planned === null ? null : { name: planned, kind: "lift", minutes: null };
-}
-export function workoutAfter(program: ProgramDoc | null, date: string): { name: string; when: string } | null {
-  if (!program) return null;
-  for (let n = 1; n <= 7; n++) {
-    const next = shiftCalendarDay(date, n); const day = programDay(program, next);
-    if (day) return { name: day.name, when: n === 1 ? "tomorrow" : `${n === 7 ? "next" : "on"} ${WEEKDAYS[new Date(`${next}T12:00:00Z`).getUTCDay()]}` };
-  }
-  return null;
-}
 
 /** The date a session belongs to is the day it began, where it began: a lift that runs past midnight is still that evening's lift. */
 export function finishedOn(date: string, sessions: readonly LocalTrainingSession[], recent: readonly TrainingSummary[]): FinishedWorkout[] {
@@ -134,12 +110,6 @@ export function foodLeft(targets: Macros, consumed: Macros, partial: boolean): {
 }
 
 export const sleepText = (min: number) => { const m = Math.round(min); return `${Math.floor(m / 60)} h ${m % 60} min`; };
-type Night = Pick<SleepNight, "date" | "minutes"> & { manual?: Pick<ManualSleep, "minutes" | "end"> | null };
-/** Last night is filed under the day it began. The food engine picks its night the same way, from the same `nightMinutes`. */
-export function lastNight(nights: readonly Night[], today: string, tz: string): number | null {
-  const of = (d: string) => { const n = nights.find((x) => x.date === d); return n ? nightMinutes(n.minutes, n.manual, today, tz) : null; };
-  return of(shiftCalendarDay(today, -1)) ?? of(today);
-}
 export function easeOff(p: { workout: TodaysWorkout; sleep: number | null; dynamic: LiquidDynamicResult | null;
   /** The rest-day food offer is on screen and speaks for the food. */ offered?: boolean }): string | null {
   const { workout: { planned, met }, sleep, dynamic } = p;
@@ -160,6 +130,10 @@ export function restDayFood(p: {
   const [from, to] = [Math.round(rest.kcal), Math.round(training.kcal)];
   return from === to ? null : { from, to };
 }
+const sameFood = (a: Macros, b: Macros) => (["kcal", "protein", "carbs", "fat"] as const).every((k) => Math.abs(a[k] - b[k]) <= 1);
+/** The account says no daily adjustment runs, and holds the very target this screen shows. A target changed on another device is not that. */
+export const isUnadjusted = (dynamic: LiquidDynamicResult | null, shown: Macros): boolean =>
+  dynamic?.status === "off" && dynamic.baseline !== null && sameFood(dynamic.baseline, shown);
 /** What the running adjustment did, and what is left with it. The plan's own number stays the one Today shows, so both are said together or
  * not at all: an answer about another target would explain a number that is not on the screen. Added food is claimed only when training added it. */
 export function adjustmentNote(dynamic: LiquidDynamicResult | null, targets: Macros, consumed: Macros, partial: boolean): string | null {

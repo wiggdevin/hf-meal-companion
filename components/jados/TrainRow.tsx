@@ -1,8 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useMemo, useSyncExternalStore } from "react";
-import { workoutOn } from "@/lib/training/day-brief";
-import { parseProgramDoc, storedActiveProgram, subscribeActiveProgram } from "@/lib/training/program-client";
+import { parseProgramDoc, storedActiveProgram, subscribeActiveProgram, workoutOn } from "@/lib/training/active-program";
 import { parseSchedule, plannedOn, storedSchedule, subscribeSchedule } from "@/lib/training/schedule";
 
 /** Today's planned session, one tap from the food it belongs with. The minutes are all of today's training, of whatever kind. Nothing planned shows nothing. */

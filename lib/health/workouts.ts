@@ -14,7 +14,8 @@ export type Workout = {
   activeKcal: number | null; distanceM: number | null; avgHrBpm: number | null; rpe: number | null;
   notes: string | null; source: string; rev: number; unlinkedWorkoutIds?: readonly string[];
 };
-export type ManualSleep = { id: string; localDate: string; start: string; end: string; minutes: number; quality: number | null; notes: string | null };
+export type ManualSleep = { id: string; localDate: string; start: string; end: string; minutes: number; quality: number | null; notes: string | null; savedAt: string };
+/** `manual` is the night typed in for the evening of `date`, whichever side of midnight it began. */
 export type SleepNight = { date: string; minutes: number | null; source: string | null; hrv: number | null; rhr: number | null; readiness: number | null; manual: ManualSleep | null };
 type WorkoutWeek = { sessions: number; minutes: number; kcal: number | null; modalities: { modality: WorkoutModality; sessions: number; minutes: number }[] };
 

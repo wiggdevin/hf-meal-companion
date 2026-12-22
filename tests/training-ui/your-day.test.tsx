@@ -2,10 +2,10 @@
 /** The joined-up day on Train: plan, food and sleep in one card, and the finish moment. Synthetic data only. */
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PROGRAM_DOC_KEY } from "@/lib/training/active-program";
 import { account, macrosOf, saved } from "@/lib/rebalance/__fixtures__/days";
 import { writeAccountItem } from "@/lib/device/account-storage";
 import { getDay, loadStore, saveStore } from "@/lib/store";
-import { PROGRAM_DOC_KEY } from "@/lib/training/program-client";
 import { SCHEDULE_KEY } from "@/lib/training/schedule";
 import type { Store } from "@/lib/types";
 import { body, button, clock, finishedLift, h, openTrain, reopen, setUp, signal, tap, type } from "./_harness";
@@ -30,7 +30,7 @@ function food(training = 2200): void {
     "meal-1": saved(500, "Oat bowl"), "meal-2": saved(600, "Rice bowl"), "meal-3": saved(700, "Bean stew") } } as unknown as Store["days"][string];
   saveStore(store);
 }
-const daily = (over: object = {}) => ({ date: TODAY, status: "off", recoveryState: "steady", baseline: null, dynamic: null, delta: null, exercise: { addedKcal: 0 }, summary: "", ...over });
+const daily = (over: object = {}) => ({ date: TODAY, status: "off", recoveryState: "steady", baseline: macrosOf(2000), dynamic: null, delta: null, exercise: { addedKcal: 0 }, summary: "", ...over });
 const offer = () => screen.queryByRole("button", { name: "Fuel today as a training day" });
 const program = (weekday: number, exercises = ["Goblet squat"]) => writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify({ id: "p", templateId: "t", name: "Strong", weeks: 4, equipment: "dumbbells",
   schedule: { start: "2027-03-08", count: 2, weekdays: [weekday] },
@@ -59,18 +59,19 @@ describe("your day", () => {
     expect(offer()).toBeNull();
   });
   it.each<[string, unknown]>([["is unreadable", null], ["runs", daily({ status: "active", baseline: macrosOf(2000), dynamic: macrosOf(2180), delta: macrosOf(180), exercise: { addedKcal: 180 }, summary: "Your lift added 180." })],
-    ["is on hold", daily({ status: "held" })], ["fails on the server", new Response(JSON.stringify({ error: "unavailable" }), { status: 503 })], ["answers for another day", daily({ date: "2027-03-09" })]])("offers no training food while the daily adjustment %s", async (_, answer) => {
+    ["is on hold", daily({ status: "held" })], ["fails on the server", new Response(JSON.stringify({ error: "unavailable" }), { status: 503 })], ["answers for another day", daily({ date: "2027-03-09" })], ["is off for a target changed on another device", daily({ baseline: macrosOf(1800) })]])("offers no training food while the daily adjustment %s", async (_, answer) => {
     food(); program(2); body.dynamic = answer; await openTrain(); const c = await card(); await within(c).findByText("Not read"); expect(offer()).toBeNull();
     expect(c.textContent).toContain("900 kcal left"); expect(!!c.textContent?.includes("Your lift added 180. With today's adjustment: 1,080 kcal left.")).toBe((answer as { status?: string } | null)?.status === "active");
   });
-  it("asks again at the tap: an adjustment turned on since then saves nothing", async () => {
-    food(); program(2); body.dynamic = daily(); await openTrain(); await button("Fuel today as a training day"); body.dynamic = daily({ status: "active" });
+  it.each([["an adjustment turned on", { status: "active" }], ["a target changed on another device", { baseline: macrosOf(1800) }]])("asks again at the tap: %s since then saves nothing", async (_, since) => {
+    food(); program(2); body.dynamic = daily(); await openTrain(); await button("Fuel today as a training day"); body.dynamic = daily(since);
     await tap("Fuel today as a training day"); await waitFor(() => expect(offer()).toBeNull()); expect(plans.save).not.toHaveBeenCalled();
   });
   it("saves nothing at the tap when the server has switched the adjustment off, and says so", async () => {
     food(); program(2); body.dynamic = daily(); await openTrain(); await button("Fuel today as a training day");
     body.dynamic = new Response(JSON.stringify({ error: "unavailable" }), { status: 503 });
     await tap("Fuel today as a training day"); await waitFor(() => expect(offer()).toBeNull()); expect(plans.save).not.toHaveBeenCalled();
+    expect(within(await card()).getByText("Couldn't confirm your food for today. Nothing was changed.")).toBeTruthy();
   });
   it("the offer can't be taken while its answer is being read again", async () => {
     food(); program(2); body.dynamic = daily(); await openTrain(); await button("Fuel today as a training day");
@@ -85,7 +86,7 @@ describe("your day", () => {
   });
   it("offers nothing offline, and shows a night typed in by hand once it is saved", async () => {
     food(); program(2); body.dynamic = daily(); body.nights = { nights: [] }; await openTrain(); const c = await card(); await within(c).findByText("No reading"); await button("Fuel today as a training day");
-    body.nights = { nights: [{ date: "2027-03-09", minutes: null, manual: { minutes: 330, end: `${TODAY}T11:00:00Z` } }] };
+    body.nights = { nights: [{ date: "2027-03-09", minutes: null, manual: { minutes: 330 } }] };
     await act(async () => { window.dispatchEvent(new Event("body-changed")); }); await within(c).findByText("5 h 30 min");
     await signal("offline"); await act(async () => { window.dispatchEvent(new Event("focus")); }); await waitFor(() => expect(offer()).toBeNull());
   });

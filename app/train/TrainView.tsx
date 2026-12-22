@@ -16,8 +16,8 @@ import HeaderAvatar from "@/components/HeaderAvatar";
 import Training from "@/components/jados/Training";
 import TrainingArea from "@/components/training/TrainingArea";
 import HealthSourcesSheet from "@/components/HealthSourcesSheet";
+import { parseProgramDoc, storedActiveProgram, subscribeActiveProgram } from "@/lib/training/active-program";
 import { useBodyDashboard } from "@/lib/health/body-page";
-import { parseProgramDoc, storedActiveProgram, subscribeActiveProgram } from "@/lib/training/program-client";
 
 export default function TrainView() {
   const [sheetOpen, setSheetOpen] = useState(false);

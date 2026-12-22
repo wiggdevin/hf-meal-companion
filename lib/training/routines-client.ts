@@ -1,9 +1,10 @@
 // Online-only client for saved lift routines (GET/POST /api/training/routines); idempotent via id + baseRev.
 import { accountFetch, accountJson, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
+import { MAX_EXERCISE_NAME, MAX_EXERCISES, MAX_ROUTINE_NAME } from "@/lib/training/limits";
 import { exerciseKey } from "@/lib/training/shared";
 
 const ENDPOINT = "/api/training/routines";
-export const [MAX_ROUTINE_NAME, MAX_EXERCISES, MAX_EXERCISE_NAME] = [60, 12, 120];
+export { MAX_EXERCISE_NAME, MAX_EXERCISES, MAX_ROUTINE_NAME };
 export type Routine = { id: string; rev: number; name: string; exercises: string[] };
 export type RoutineSave = { id: string; baseRev: number; name: string; exercises: string[] };
 type RoutineProblem = { at: "name" | number; message: string };

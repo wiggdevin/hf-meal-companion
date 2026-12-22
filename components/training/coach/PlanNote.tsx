@@ -2,11 +2,11 @@
 import { useRef, useState } from "react";
 import Button from "@/components/ui/Button";
 import Field from "@/components/ui/Field";
+import { activeProgramProgress, readActiveProgram } from "@/lib/training/active-program";
 import type { AccountHandle } from "@/lib/device/account";
 import { todayIso } from "@/lib/settings/date";
 import { NOTE_ITEMS, type CoachFeed, type CoachNote, type NoteItem } from "@/lib/training/coach-notes";
 import { forWhom, type Take } from "@/lib/training/coach-room";
-import { activeProgramProgress, readActiveProgram } from "@/lib/training/program-client";
 import { exerciseKey } from "@/lib/training/shared";
 import ExercisePicker from "../studio/ExercisePicker";
 import NoteFor from "./NoteFor";

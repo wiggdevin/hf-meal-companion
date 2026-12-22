@@ -1,10 +1,11 @@
 "use client";
 import { useEffect, useMemo, useRef } from "react";
+import { workoutAfter, workoutOn } from "@/lib/training/active-program";
 import type { AccountHandle } from "@/lib/device/account";
 import Button from "@/components/ui/Button";
 import { localIsoDate } from "@/lib/settings/date";
 import { preferredDistance } from "@/components/training/ui";
-import { finishedOn, liftLines, liftTotals, todaysWorkout, workoutAfter, workoutOn } from "@/lib/training/day-brief";
+import { finishedOn, liftLines, liftTotals, todaysWorkout } from "@/lib/training/day-brief";
 import { distanceText, titleText } from "@/lib/training/figures";
 import type { ProgramDoc } from "@/lib/training/program-builder";
 import type { TrainingSummary } from "@/lib/training/schema";

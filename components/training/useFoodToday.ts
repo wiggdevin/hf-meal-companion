@@ -4,6 +4,7 @@ import { useAcceptedRecipes } from "@/components/today/useAcceptedRecipes";
 import { isCurrent, type AccountHandle } from "@/lib/device/account";
 import { loadEligibleLocalFoodIds } from "@/lib/foods/eligible-client";
 import { BODY_CHANGED_EVENT } from "@/lib/health/body-changed";
+import { lastNight, nightMinutes } from "@/lib/health/night";
 import { fetchSleep } from "@/lib/health/workouts-client";
 import { LOG_QUEUED_EVENT } from "@/lib/log-commit-client";
 import { fetchDynamic } from "@/lib/nutrition/dynamic-client";
@@ -18,7 +19,6 @@ import { msUntilNextLocalDay } from "@/lib/targets/day-roll";
 import { nextMeal, type NextMeal } from "@/lib/today/board";
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { todayResolveInputs } from "@/lib/today/resolve-inputs";
-import { lastNight } from "@/lib/training/day-brief";
 import type { ResolvedDay, RuleMark, Store } from "@/lib/types";
 
 const RECIPES_UNREAD: RuleMark = { verdict: "unknown", reason: "Your planned recipes could not be checked just now." };
@@ -71,18 +71,14 @@ export type Recovery = {
   settled: boolean; sleep: number | null; sleepUnread: boolean;
   /** The account's answer for today, never a stored one: null when it could not be read just now. */
   dynamic: LiquidDynamicResult | null;
-  /** The account itself said today that no daily adjustment runs. A failed or switched-off read is no such answer. */
-  unadjusted: boolean;
 };
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-const NOTHING: Recovery = { settled: false, sleep: null, sleepUnread: false, dynamic: null, unadjusted: false };
-async function readDynamic(h: AccountHandle, today: string): Promise<Pick<Recovery, "dynamic" | "unadjusted">> {
+const NOTHING: Recovery = { settled: false, sleep: null, sleepUnread: false, dynamic: null };
+/** The account's answer for today as it is now. Asked again right before food is moved to a training day. */
+export async function readDynamic(h: AccountHandle, today: string): Promise<LiquidDynamicResult | null> {
   const { value, offline } = await fetchDynamic(h, today, today, zone());
-  const dynamic = !offline && value?.date === today ? value : null;
-  return { dynamic, unadjusted: dynamic?.status === "off" };
+  return !offline && value?.date === today ? value : null;
 }
-/** Asked again right before food is moved to a training day. */
-export const stillUnadjusted = (h: AccountHandle, today: string): Promise<boolean> => readDynamic(h, today).then((r) => r.unadjusted);
 
 /** Last night's sleep and the daily food adjustment, read again whenever `key` changes. Until the new answer is in, the last one of the day stands. */
 export function useRecovery(h: AccountHandle, today: string, key: string): Recovery {
@@ -93,8 +89,8 @@ export function useRecovery(h: AccountHandle, today: string, key: string): Recov
     void Promise.allSettled([fetchSleep(h, shiftCalendarDay(today, -1), today), readDynamic(h, today)]).then(([sleep, dynamic]) => {
       if (!live || !isCurrent(h)) return;
       const read = sleep.status === "fulfilled" ? sleep.value : null;
-      setHeld({ day, key, value: { settled: true, sleep: lastNight(read?.value ?? [], today, zone()), sleepUnread: read === null || (read.offline && read.value === null),
-        ...(dynamic.status === "fulfilled" ? dynamic.value : { dynamic: null, unadjusted: false }) } });
+      setHeld({ day, key, value: { settled: true, sleep: nightMinutes(lastNight(read?.value ?? [], today) ?? undefined), sleepUnread: read === null || (read.offline && read.value === null),
+        dynamic: dynamic.status === "fulfilled" ? dynamic.value : null } });
     });
     return () => { live = false; };
   }, [h, today, day, key]);

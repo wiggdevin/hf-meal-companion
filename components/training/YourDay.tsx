@@ -3,18 +3,18 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import RuleMark from "@/components/ui/RuleMark";
 import Button, { buttonClasses } from "@/components/ui/Button";
+import { workoutAfter, workoutOn } from "@/lib/training/active-program";
 import type { AccountHandle } from "@/lib/device/account";
 import { savePlanDay } from "@/lib/plan-day-client";
 import { dayHasPartialNutrition } from "@/lib/resolve";
 import { resolveTargets } from "@/lib/targets";
-import { adjustmentNote, daySentence, EAT_NOW_MIN, easeOff, finishedOn, foodLeft, mealsAhead, minutesUntil, restDayFood, SHORT_NIGHT_MIN, sleepText, todaysWorkout,
-  trainNote, workoutAfter, workoutOn } from "@/lib/training/day-brief";
+import { adjustmentNote, daySentence, EAT_NOW_MIN, easeOff, finishedOn, foodLeft, isUnadjusted, mealsAhead, minutesUntil, restDayFood, SHORT_NIGHT_MIN, sleepText, todaysWorkout, trainNote } from "@/lib/training/day-brief";
 import type { ProgramDoc } from "@/lib/training/program-builder";
 import type { StoredDay } from "@/lib/types";
 import type { TrainingView } from "./store";
 import { AlertLine } from "./ui";
 import { todayIso } from "@/lib/settings/date";
-import { hasTargets, stillUnadjusted, useDayNow, useFoodToday, useRecovery, type DayNow } from "./useFoodToday";
+import { hasTargets, readDynamic, useDayNow, useFoodToday, useRecovery, type DayNow } from "./useFoodToday";
 
 type Props = { h: AccountHandle; view: TrainingView; program: ProgramDoc | null; planned: string | null };
 
@@ -37,13 +37,13 @@ function Card({ h, view, program, planned, now, again }: Props & { now: DayNow; 
   // What the account has of today's sessions decides its adjustment: a corrected time or a late send is a new question.
   const sent = view.sessions?.filter((s) => s.sync === "synced").map((s) => workout.done.find((d) => d.id === s.session.id))
     .map((d) => d && `${d.id}:${d.endedAt}:${d.minutes}`).join() ?? "";
-  const { settled, sleep, sleepUnread, dynamic, unadjusted } = useRecovery(h, today, `${pass}|${sent}|${workout.done.length}|${override ?? ""}`);
+  const { settled, sleep, sleepUnread, dynamic } = useRecovery(h, today, `${pass}|${sent}|${workout.done.length}|${override ?? ""}`);
   if (!food?.day.targets) return <section aria-label="Your day" className="day-card" aria-busy="true">
     <p className="train-mono-overline m-0">Your day</p><p className="day-words m-0">Checking your plan</p></section>;
-  const { day, next, checking } = food; const partial = dayHasPartialNutrition(day);
+  const targets = food.day.targets; const { day, next, checking } = food; const partial = dayHasPartialNutrition(day);
   const left = foodLeft(food.day.targets, day.consumed, partial);
   const moved = adjustmentNote(dynamic, food.day.targets, day.consumed, partial);
-  const swap = restDayFood({ workout, dayType: day.dayType, override, unadjusted,
+  const swap = restDayFood({ workout, dayType: day.dayType, override, unadjusted: isUnadjusted(dynamic, targets),
     training: resolveTargets("training-10", store.settings, today)?.macros ?? null,
     rest: resolveTargets("rest", store.settings, today)?.macros ?? null });
   const ease = easeOff({ workout, sleep, dynamic, offered: swap !== null });
@@ -54,7 +54,7 @@ function Card({ h, view, program, planned, now, again }: Props & { now: DayNow; 
     // The offer was read a while ago: the day, the person's own choice and the running adjustment are looked at again.
     const guard = (held: StoredDay | undefined) => { if (todayIso() !== today || held?.dayTypeOverride !== undefined) { changed = true; throw new Error("The day changed."); } };
     try {
-      if (!await stillUnadjusted(h, today)) { setSave("Couldn't confirm your food for today. Try again."); again(); return; }
+      if (!isUnadjusted(await readDynamic(h, today), targets)) { setSave("Couldn't confirm your food for today. Nothing was changed."); again(); return; }
       await savePlanDay(today, { dayTypeOverride: "training-10" }, { account: h, guard }); setSave(null); again();
     } catch { if (changed) { setSave(null); again(); } else setSave("Couldn't save. Try again."); }
   };
@@ -79,7 +79,7 @@ function Card({ h, view, program, planned, now, again }: Props & { now: DayNow; 
       <p className="m-0">{`Your food is set for a rest day: ${swap.from.toLocaleString("en-US")} kcal. A training day is ${swap.to.toLocaleString("en-US")}.`}</p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button variant="secondary" disabled={save === "saving" || !settled} onClick={() => { void fuelUp(); }}>Fuel today as a training day</Button>
-        <Link href="/settings#goals" className={LINK}>Set training days</Link></div>
-      {save !== null && save !== "saving" && <AlertLine text={save} />}</div>}
+        <Link href="/settings#goals" className={LINK}>Set training days</Link></div></div>}
+    {save !== null && save !== "saving" && override === undefined && <AlertLine text={save} />}
   </section>;
 }
