@@ -81,7 +81,8 @@ describe("dynamicNutritionFor server safety", () => {
     ["two nights typed in after midnight, the last one short", null, [typed(300, `${D}T10:30:00.000Z`, NOON), typed(420, "2026-12-09T12:00:00.000Z", "2026-12-09T13:00:00.000Z")], 300, "recovering", false],
     ["the night before typed in alone", null, [typed(420, "2026-12-09T12:00:00.000Z", NOON)], null, "unknown", false],
     ["a night typed in that began yesterday evening", null, [typed(450, SEVEN_AM, NOON)], 450, "primed", true],
-    ["a measured night beside a typed one", 450, [typed(300, SEVEN_AM, NOON)], 450, "primed", true],
+    ["a measured night beside a short one typed in, which rules out a cut", 450, [typed(300, SEVEN_AM, NOON)], 450, "steady", false],
+    ["a measured night beside a longer one typed in", 450, [typed(480, SEVEN_AM, NOON)], 450, "primed", true],
     ["eight hours corrected to five", null, [typed(300, SEVEN_AM, `${D}T17:05:00.000Z`), typed(480, SEVEN_AM, NOON)], 300, "recovering", false],
     ["five hours corrected to eight", null, [typed(480, SEVEN_AM, `${D}T17:05:00.000Z`), typed(300, SEVEN_AM, NOON)], 480, "primed", true],
     ["five hours measured after midnight beside seven typed in", [[D, 300, SEVEN_AM]], [typed(420, SEVEN_AM, NOON)], 300, "recovering", false],
@@ -92,6 +93,10 @@ describe("dynamicNutritionFor server safety", () => {
     ["a day sleep measured beside seven hours saved from the phone's own control", [[D, 300, `${D}T22:30:00.000Z`]], [quickLog(7, `${D}T22:45:00.000Z`)], 300, "recovering", false],
     ["two devices that stopped on either side of midnight beside a longer night typed in", [["2026-12-09", 270, `${D}T04:45:00.000Z`, `${D}T00:00:00.000Z`], ["2026-12-09", 315, `${D}T05:15:00.000Z`, `${D}T00:00:00.000Z`]],
       [typed(420, `${D}T06:00:00.000Z`, NOON)], 315, "recovering", false],
+    ["a short night, then an evening sleep that two devices end on either side of midnight", [["2026-12-09", 300, `${D}T09:30:00.000Z`, `${D}T04:15:00.000Z`], [D, 370, "2026-12-11T04:55:00.000Z"], [D, 330, "2026-12-11T05:05:00.000Z", `${D}T22:45:00.000Z`]], [], 300, "recovering", false],
+    ["a day sleep corrected from seven hours to five by its start", null, [typed(300, "2026-12-09T22:30:00.000Z", "2026-12-09T22:45:00.000Z"), typed(420, `${D}T22:30:00.000Z`, `${D}T22:40:00.000Z`), typed(300, `${D}T22:30:00.000Z`, `${D}T22:45:00.000Z`)], 300, "recovering", false],
+    ["a short night typed in, then a long evening sleep", null, [typed(300, SEVEN_AM, NOON), typed(370, "2026-12-11T04:55:00.000Z", "2026-12-11T04:56:00.000Z")], 370, "steady", false],
+    ["a full night and a long afternoon sleep", [["2026-12-09", 450, SEVEN_AM], [D, 200, `${D}T21:00:00.000Z`]], [], 450, "primed", true],
     ["a measured nap beside a short night typed in", [[D, 90, `${D}T21:00:00.000Z`]], [typed(300, SEVEN_AM, NOON)], 300, "recovering", false],
   ])("eases the food by the same night the training card names: %s", async (_, measured, logged, minutes, recovery, cuts) => {
     const days = [4, 5, 6, 7, 8].map((n) => merged(`2026-12-0${n}`, 900, 8000, null)).concat(merged("2026-12-09", 900, 8000, null), merged(D, 100, 900, null))

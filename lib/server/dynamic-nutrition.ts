@@ -132,7 +132,7 @@ export async function dynamicNutritionFor(
     recentDays: health.filter((d) => d.local_date >= weekFrom && d.local_date <= date).map((d) => {
       const eaten = intakeByDate.get(d.local_date);
       return { date: d.local_date, activeKcal: d.active_kcal, steps: d.steps,
-        sleepMinutes: nightMinutes(nights.get(d.local_date)),
+        sleepMinutes: nightMinutes(nights.get(d.local_date)), shortestSleepMinutes: nights.get(d.local_date)?.shortest ?? null,
         hrv: d.hrv_sdnn, rhr: d.resting_heart_rate, readiness: d.readiness_score,
         intakeKcal: qualifiedWeeklyIntakeKcal(qualifiedByDate.get(d.local_date), eaten ? eaten.kcal.partial : true, opts.today, marksStartedOn),
         targetKcal: eaten?.target?.kcal ?? null };

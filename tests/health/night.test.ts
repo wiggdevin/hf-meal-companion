@@ -78,6 +78,22 @@ describe("two nights that began on one date", () => {
       }
     }
   });
+  it("the shortest record of a morning's main sleep is never lost, whichever record speaks", () => {
+    let seed = 909; const rand = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+    const base = Date.parse("2027-03-08T00:00:00Z"); const at = (min: number) => new Date(base + min * 60_000).toISOString();
+    const hourOf = (iso: string) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", hourCycle: "h23" }).format(new Date(iso)));
+    for (let run = 0; run < 2000; run += 1) {
+      const samples = Array.from({ length: 1 + rand(4) }, () => { const start = rand(2400); const oura = rand(2) === 0;
+        return slept(at(start), at(start + 30 + rand(500)), oura ? "oura" : "apple_healthkit", oura ? "Oura" : undefined); });
+      const manual = rand(2) ? [typed(180 + rand(360), at(540 + rand(1800)), at(5000))] : [];
+      const days = [...Map.groupBy(samples, (s) => localDateOf(s.start_time, TZ)).values()].map((s) => rollUpDay(s, TZ));
+      const wake = (s: { end: string }) => addDays(localDateOf(s.end, TZ), -1);
+      for (const [evening, n] of filedNights(days, manual, TZ)) {
+        const main = days.flatMap((d) => d.sleeps ?? []).filter((s) => s.minutes >= 180 && wake(s) === evening && !(hourOf(s.start) >= 12 && localDateOf(s.start, TZ) === localDateOf(s.end, TZ)));
+        for (const minutes of [...main.map((s) => s.minutes), ...manual.filter((m) => wake(m) === evening).map((m) => m.minutes), nightMinutes(n)!]) expect(n.shortest).toBeLessThanOrEqual(minutes);
+      }
+    }
+  });
   it("pieces more than three hours apart are never added up, and the longest speaks", () => {
     expect(minutes(slept("2027-03-07T05:30:00Z", "2027-03-07T08:00:00Z"), slept("2027-03-07T11:30:00Z", "2027-03-07T14:00:00Z"))).toEqual({ all: 300, split: 2, by: { "2027-03-06": 150 } });
     expect(rollUpDay([slept(...late)], TZ).sleeps).toEqual([{ minutes: 300, start: late[0], end: late[1], kind: "apple_healthkit" }]);

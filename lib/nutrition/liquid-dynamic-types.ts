@@ -17,6 +17,8 @@ export type LiquidActiveEnergy = { kcal: number | null; coverage: "whole_day" | 
   windows: { start: string; end: string; kcal?: number }[] };
 export type LiquidRecentDay = {
   date: string; activeKcal: number | null; steps: number | null; sleepMinutes: number | null;
+  /** The least any record of that sleep says; short, it rules out a cut even when a longer record speaks. */
+  shortestSleepMinutes?: number | null;
   hrv: number | null; rhr: number | null; readiness: number | null; intakeKcal: number | null; targetKcal: number | null;
 };
 export type LiquidDynamicInput = {
