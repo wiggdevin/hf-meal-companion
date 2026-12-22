@@ -47,15 +47,15 @@ export default function MusicBar({ h, session, interval = null }: { h: AccountHa
     <label htmlFor="music-play" className="flex min-h-11 min-w-0 flex-1 cursor-pointer flex-col justify-center"><strong className="truncate">{mix.name}</strong><span role="status" className="music-line truncate">{line}</span></label>
     {view.state === "playing" && <Beat soft={soft} bpm={mix.bpm} />}
     <button type="button" className="music-more" aria-haspopup="dialog" onClick={() => setOpen(true)}>Music</button>
-    {open && <MusicSheet current={on ? view.mix : null} ready={!on && view.state !== "failed" ? mix.id : null} said={view.state === "loading" ? `Getting ${mix.name} ready` : view.state === "failed" ? `Couldn't get ${mix.name}. Check your connection, then tap it again.` : ""} own={kept.own} onChoose={choose} onPause={() => player.pause()}
+    {open && <MusicSheet current={on ? view.mix : null} loading={view.state === "loading"} ready={!on && view.state !== "failed" ? mix.id : null} said={view.state === "loading" ? `Getting ${mix.name} ready` : view.state === "failed" ? `Couldn't get ${mix.name}. Check your connection, then tap it again.` : ""} own={kept.own} onChoose={choose} onPause={() => player.pause()}
       onOwn={(own) => { rememberMusic(h, { own }); setKept((k) => ({ ...k, own })); }} onClose={() => setOpen(false)} />}
   </div>;
 }
 const Beat = ({ soft, bpm }: { soft: boolean; bpm: number }) => <span className="music-beat" data-soft={soft || undefined} aria-hidden="true"
   ref={(el) => { el?.style.setProperty("--beat", `${60 / bpm}s`); }}><i /><i /><i /><i /></span>;
 
-function MusicSheet({ current, ready, said, own, onChoose, onPause, onOwn, onClose }: {
-  current: string | null; ready: string | null; said: string; own: OwnMusic | null; onChoose: (id: string) => void; onPause: () => void; onOwn: (own: OwnMusic | null) => void; onClose: () => void;
+function MusicSheet({ current, loading, ready, said, own, onChoose, onPause, onOwn, onClose }: {
+  current: string | null; loading: boolean; ready: string | null; said: string; own: OwnMusic | null; onChoose: (id: string) => void; onPause: () => void; onOwn: (own: OwnMusic | null) => void; onClose: () => void;
 }) {
   const [link, setLink] = useState(""); const found = ownMusic(link);
   return <SheetDialog title="Music" titleId="music-title" onClose={onClose}><Stack gap={4}>
@@ -63,7 +63,7 @@ function MusicSheet({ current, ready, said, own, onChoose, onPause, onOwn, onClo
     <p role="status" className={said ? "m-0 text-body font-semibold text-charcoal" : "sr-only"}>{said}</p>
     <ul className="music-grid">{MIXES.map((m) => <li key={m.id}><button type="button" className="music-tile" data-mix={m.id} aria-pressed={current === m.id}
       onClick={() => { if (current === m.id) onPause(); else onChoose(m.id); }}>
-      <span className="music-top"><span>{`${m.bpm} BPM`}</span>{current === m.id ? <b>Playing</b> : ready === m.id ? <span>Up next</span> : null}</span><strong>{m.name}</strong><span>{m.feel}</span></button></li>)}</ul>
+      <span className="music-top"><span>{`${m.bpm} BPM`}</span>{current === m.id ? <b>{loading ? "Loading" : "Playing"}</b> : ready === m.id ? <span>Up next</span> : null}</span><strong>{m.name}</strong><span>{m.feel}</span></button></li>)}</ul>
     <section className="flex flex-col gap-3"><h3 className="m-0 text-body-md font-semibold text-charcoal">Your own playlist</h3>
       {own ? <><a href={own.url} target="_blank" rel="noopener noreferrer" className={buttonClasses({ variant: "secondary", size: "lg" })} onClick={onPause}>{`Open in ${own.service}`}</a>
         <Button variant="ghost" className="self-start" onClick={() => onOwn(null)}>Use another link</Button></>

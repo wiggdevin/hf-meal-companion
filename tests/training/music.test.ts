@@ -97,6 +97,15 @@ describe("playing", () => {
     expect(ctx().sources[0].stopped).toEqual([0]); files.letGo(mixFile("heavy")); await slow; expect(m.snapshot()).toEqual({ mix: "heavy", state: "playing" });
     m.pause(); m.leave("one"); expect(ctx().sources[1].stopped).toEqual([0]);
   });
+  it("cuts a mix that was still fading out when the sound stops, so it is never heard later", async () => {
+    const m = createMusic(); await m.play("drive"); await m.play("heavy"); expect([ctx().sources[0].stopped.length, ctx().sources[0].cut]).toEqual([1, false]);
+    m.pause(); expect(ctx().sources[0].cut).toBe(true); await m.play("heavy"); await m.play("iron"); expect(ctx().sources[1].cut).toBe(false);
+    ctx().interrupt("interrupted"); expect([ctx().sources[1].cut, ctx().sources[2].cut]).toEqual([true, false]);
+  });
+  it("does not call a mix playing that is still on its way when a call ends", async () => {
+    const m = createMusic(); await m.play("drive"); files.hold(mixFile("iron")); const slow = m.play("iron"); ctx().interrupt("interrupted"); ctx().interrupt("running");
+    expect(m.snapshot()).toEqual({ mix: "iron", state: "loading" }); files.letGo(mixFile("iron")); await slow; expect(m.snapshot()).toEqual({ mix: "iron", state: "playing" });
+  });
   it("offers the tap when the phone holds the start back, and plays on it", async () => {
     vi.useFakeTimers(); const m = createMusic(); FakeContext.withheld = true; const waiting = m.play("drive"); expect(m.snapshot().state).toBe("loading");
     await vi.advanceTimersByTimeAsync(START_WAIT_MS); await waiting; expect(m.snapshot().state).toBe("paused");

@@ -48,7 +48,8 @@ export default function IntervalTimer({
   useEffect(() => {
     if (!state || paused || left > 0) return;
     const tok = `${state.phase}:${state.round}:${state.endsAt}`; if (handled.current === tok) return;
-    handled.current = tok; const id = window.setTimeout(() => advance(state, Date.now()), 0);
+    // Marked only once it runs: a render in between cancels this and schedules it again.
+    const id = window.setTimeout(() => { handled.current = tok; advance(state, Date.now()); }, 0);
     return () => window.clearTimeout(id); });
   const start = () => { tapFeedback("select"); setAnnouncement(includeReady ? "Get ready." : "Work started.");
     persist(makePhase(includeReady ? "ready" : "work", 1, { totalRounds, workSeconds, restSeconds }, Date.now())); };

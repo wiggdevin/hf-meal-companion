@@ -28,6 +28,10 @@ export function createMusic(now: () => number = Date.now) {
   let rig: Rig | null = null, voice: Voice | null = null, scene: MusicScene = { kind: "lift" };
   let turn = 0, wanted = false, ducked = false, left: string | null = null, load: AbortController | null = null, release: ReturnType<typeof setTimeout> | null = null;
   const watchers = new Set<() => void>();
+  /** Voices on their way out. Cut at once when the sound clock stops, or they would finish their fade the next time anything plays. */
+  const outgoing = new Set<Voice>();
+  const cut = (v: Voice) => { outgoing.delete(v); v.source.stop(); v.fade.disconnect(); };
+  const cutOutgoing = () => { [...outgoing].forEach(cut); };
   const set = (patch: Partial<MusicView>) => { view = { ...view, ...patch }; watchers.forEach((fn) => fn()); };
 
   const setUp = (): Rig | null => {
@@ -38,9 +42,10 @@ export function createMusic(now: () => number = Date.now) {
     tone.connect(level).connect(duck).connect(ctx.destination);
     // A phone call or another app stops the sound without asking; say so, and carry on by itself when the phone lets it.
     ctx.addEventListener("statechange", () => {
+      if (ctx.state !== "running") cutOutgoing();
       if (!wanted || !voice) return;
       // Sound time stood still meanwhile and the rest did not: place the music where the rest is now.
-      if (ctx.state === "running") { shape(true); set({ state: "playing" }); } else if (view.state === "playing") set({ state: "paused" });
+      if (ctx.state === "running") { shape(true); if (voice.mix === view.mix) set({ state: "playing" }); } else if (view.state === "playing") set({ state: "paused" });
     });
     return (rig = { ctx, duck, level, tone });
   };
@@ -66,10 +71,11 @@ export function createMusic(now: () => number = Date.now) {
   };
   const quiet = (seconds: number) => {
     if (!rig || !voice) return;
-    const { source, fade } = voice; voice = null; const at = rig.ctx.currentTime;
+    const going = voice; const { source, fade } = going; voice = null; const at = rig.ctx.currentTime;
     // Paused, the sound clock stands still: a fade would wait there and be heard the next time anything plays.
-    if (!wanted || rig.ctx.state !== "running") { source.stop(); fade.disconnect(); return; }
+    if (!wanted || rig.ctx.state !== "running") { cut(going); return; }
     glide(fade.gain, 0.0001, seconds, at); source.stop(at + seconds + 0.05);
+    outgoing.add(going); source.onended = () => { outgoing.delete(going); fade.disconnect(); };
   };
   const rested = () => { if (release) clearTimeout(release); release = null; };
   const letGo = (ms: number) => {
@@ -99,7 +105,7 @@ export function createMusic(now: () => number = Date.now) {
   };
   const pause = () => {
     if (view.state === "off") return;
-    turn += 1; load?.abort(); wanted = false; left = null; set(voice ? { mix: voice.mix, state: "paused" } : { state: "off" });
+    turn += 1; load?.abort(); cutOutgoing(); wanted = false; left = null; set(voice ? { mix: voice.mix, state: "paused" } : { state: "off" });
     void rig?.ctx.suspend().catch(() => undefined); claimSound("auto");
   };
   const stop = () => { left = null; if (view.state === "off") return; turn += 1; load?.abort(); quiet(0.8); wanted = false; letGo(1000); set({ mix: null, state: "off" }); };

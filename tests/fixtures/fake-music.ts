@@ -18,8 +18,8 @@ export class FakeParam {
   setValueAtTime(v: number, at: number) { this.steps.push(["set", v, at]); }
   exponentialRampToValueAtTime(v: number, at: number) { this.steps.push(["ramp", v, at]); }
 }
-const node = <T extends object>(extra: T) => ({ connect: <N,>(next: N) => next, disconnect: () => undefined, ...extra });
-export type FakeSource = { buffer: { of: string } | null; loop: boolean; loopStart: number; loopEnd: number; started: number[]; stopped: number[] };
+const node = <T extends object>(extra: T) => ({ connect: <N,>(next: N) => next, disconnect: () => undefined, onended: null as (() => void) | null, ...extra });
+export type FakeSource = { buffer: { of: string } | null; loop: boolean; loopStart: number; loopEnd: number; started: number[]; stopped: number[]; cut: boolean };
 export class FakeContext extends EventTarget {
   static last: FakeContext | null = null;
   /** The phone holds the start back until a tap, without answering. */
@@ -34,8 +34,8 @@ export class FakeContext extends EventTarget {
   createGain() { const n = node({ gain: new FakeParam(() => this.currentTime) }); this.gains.push(n); return n; }
   createBiquadFilter() { const n = node({ type: "", frequency: new FakeParam(() => this.currentTime) }); this.tones.push(n); return n; }
   createBufferSource() {
-    const n = node({ buffer: null as FakeSource["buffer"], loop: false, loopStart: 0, loopEnd: 0, started: [] as number[], stopped: [] as number[],
-      start: (_at: number, offset: number) => { n.started.push(offset); }, stop: (at = 0) => { n.stopped.push(at); } });
+    const n = node({ buffer: null as FakeSource["buffer"], loop: false, loopStart: 0, loopEnd: 0, started: [] as number[], stopped: [] as number[], cut: false,
+      start: (_at: number, offset: number) => { n.started.push(offset); }, stop: (at = 0) => { n.stopped.push(at); n.cut ||= at === 0; } });
     this.sources.push(n); return n;
   }
   decodeAudioData = async (bytes: ArrayBuffer) => (this.decoded++, { of: new TextDecoder().decode(bytes), duration: 200 });
