@@ -1,8 +1,9 @@
 // Client for coach links and voice notes (GET/POST /api/training/coach). Online only; every refusal comes back in words.
 import { putSignedUpload } from "@/lib/capture/upload";
 import { accountFetch, accountJson, assertCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
-import { fetchWithDeadline, type Budget } from "@/lib/fetch-with-deadline";
+import type { Budget } from "@/lib/fetch-with-deadline";
 import { coachFeedSchema, NOTE_BYTES, NOTE_MIME, type CoachAction, type CoachFeed, type NoteDraft } from "@/lib/training/coach-notes";
+import { downloadNoteAudio } from "@/lib/training/note-audio";
 
 const ENDPOINT = "/api/training/coach";
 export type CoachRefusal = { ok: false; code: string; message: string };
@@ -68,14 +69,11 @@ export async function sendNote(h: AccountHandle, draft: NoteDraft, clip: Blob, s
   }
   return call(h, { action: "post", ...draft }, done, signal);
 }
-/** The whole recording, so it plays without gaps in a gym with poor signal. */
 export async function fetchNoteAudio(h: AccountHandle, id: string): Promise<CoachAnswer<Blob>> {
   const link = await call(h, { action: "audio", id }, (b) => text(b, "audioUrl"));
   if (!link.ok) return link;
   try {
-    const res = await fetchWithDeadline("upload", link.value);
-    if (!res.ok) return refuse("failed");
-    const bytes = await res.arrayBuffer(); assertCurrent(h);
-    return { ok: true, value: new Blob([bytes], { type: NOTE_MIME }) };
+    const value = await downloadNoteAudio(link.value); assertCurrent(h);
+    return value === null ? refuse("failed") : { ok: true, value };
   } catch (e) { rethrowAccountChanged(e); return refuse("failed"); }
 }

@@ -103,6 +103,15 @@ describe.skipIf(!HAS_BRANCH)("coach voice notes, with real accounts and storage"
     expect(await stored(coach)).toEqual([`${id}.m4a`]); expect((await post(coach, draft(all, null))).status).toBe(404);
     for (const l of [back, b]) await good(await post(coach, { action: "end", id: l.id }));
   });
+  it("a private canary in a note is seen by its client alone, and by nobody once the link ends", async () => {
+    const canary = `canary-${randomUUID()}`; const [a, b] = [await pair(coach, client), await pair(coach, stranger, `Kim ${canary}`)];
+    const id = await send(coach, a.id, { title: canary, words: canary, items: [{ name: canary, at: 1, cue: canary }] });
+    const seen = async (who: Person) => JSON.stringify(await feed(who)).includes(canary);
+    expect([await seen(client), await seen(stranger)]).toEqual([true, false]); // The coach's own label for a client stays with the coach.
+    for (const action of ["audio", "heard", "delete"]) expect(await (await post(stranger, { action, id })).text()).not.toContain(canary);
+    for (const l of [a, b]) await good(await post(coach, { action: "end", id: l.id }));
+    expect([await seen(client), await seen(stranger)]).toEqual([false, false]); await good(await post(coach, { action: "delete", id }));
+  });
   it("takes no note without a listener, a real recording, or a day near today", async () => {
     expect((await post(coach, { action: "sign", id: randomUUID(), bytes: 9 })).status).toBe(409);
     const link = await pair(coach, client); const id = randomUUID();
