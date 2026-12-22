@@ -60,7 +60,7 @@ async function activeEnergyWindows(client: SupabaseClient, userId: string, date:
   const rows = new Set(all.filter((r) => localDateOf(r.start_time, r.tz || zone) === date));
   if ([...rows].some((r) => r.health_sources?.kind !== "apple_healthkit")) return { kcal, coverage: "whole_day", windows: [] };
   // Totals past midnight stay in: they hold the rest of a session that began on this day.
-  const windows = all.filter((r) => isHourlyTotal(r) || rows.has(r)).map((r) => ({
+  const windows = all.filter((r) => rows.has(r) || (isHourlyTotal(r) && r.health_sources?.kind === "apple_healthkit")).map((r) => ({
     start: r.start_time, end: r.end_time, ...(isHourlyTotal(r) ? { kcal: Number(r.value) } : {}) }));
   return { kcal, coverage: "intervals", windows };
 }

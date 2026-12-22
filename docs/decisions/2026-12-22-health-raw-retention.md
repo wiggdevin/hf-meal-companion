@@ -17,6 +17,8 @@ Date: 2026-12-22. Status: in force.
   phones. The larger total counts, once. So a reading deleted after a reconnect can still show through the old
   source's total until that source is revoked and its rows are gone.
 - A phone zeroes only the hours it sent itself. After a reinstall it no longer knows which those were.
+- A zero hides every raw reading in its hour, including one an older app build sent from a second phone.
+- Shortcut and Health Auto Export rows are still added together when their times do not overlap, as before.
 - One raw reading that crosses into an hour with a total is left out whole.
 
 ## Why
