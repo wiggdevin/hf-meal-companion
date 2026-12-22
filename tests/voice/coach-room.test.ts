@@ -7,7 +7,7 @@ import { inviteClient, readCoachFeed, sendNote } from "@/lib/training/coach-note
 import { coachRoom, createCoachRoom, toHear, type CoachRoom } from "@/lib/training/coach-room";
 import { ACCOUNT_B, createFetchStub, ID_A, jsonRes } from "@/tests/health/_body_fixtures";
 import { setOnline, setupDomTest, switchAccountTo, teardownDomTest } from "@/tests/health/_body_harness";
-import { FakeAudio, NOTE_1, NOTE_2, noteOf, speaker, useFakeAudio } from "@/tests/fixtures/jados-health/fake-audio";
+import { FakeAudio, LINK_1, NOTE_1, NOTE_2, noteOf, speaker, useFakeAudio } from "@/tests/fixtures/jados-health/fake-audio";
 
 const flush = () => new Promise((done) => setTimeout(done, 5));
 let feed: CoachFeed; let h: AccountHandle; let room: CoachRoom; let held: Set<string>;
@@ -83,6 +83,24 @@ describe("playing a note", () => {
   it("checks at the tap, so a kept recording of a link that ended goes silent at once", async () => {
     let now = Date.now(); vi.spyOn(Date, "now").mockImplementation(() => now); const a = await playing(); room.pause(); const [note] = feed.notes;
     feed = { ...feed, notes: [] }; now += 6_000; await room.play(note); await flush(); expect([a.paused, state().id, held.size]).toEqual([true, null, 0]);
+  });
+});
+
+describe("ending a link or deleting a note here", () => {
+  const LINK_9 = "d9d9d9d9-dddd-4ddd-8ddd-dddddddddddd";
+  it("clears its notes, sound and recordings at once, though the next read fails", async () => {
+    feed = { clients: [], coaches: [{ id: LINK_1, name: "Ada" }, { id: LINK_9, name: "Ada" }], notes: [noteOf(), noteOf({ id: NOTE_2, linkId: LINK_9 })] };
+    const a = await playing(); refuse.feed = ["failed", 500]; room.forget(LINK_1); await room.refresh(true);
+    expect([a.paused, a.getAttribute("src"), state().id, held.size]).toEqual([true, null, null, 0]);
+    expect(room.snapshot().feed).toMatchObject({ coaches: [{ id: LINK_9 }], notes: [{ id: NOTE_2 }] });
+  });
+  it("does not let an answer already on its way bring it back, nor a recording still loading", async () => {
+    await room.refresh(); await flush(); const reading = room.refresh(true); const load = room.play(noteOf({ id: NOTE_2 })); room.forget(NOTE_1); room.forget(NOTE_2);
+    await Promise.all([reading, load]); await flush(); expect([room.snapshot().feed?.notes, held.size]).toEqual([[], 0]);
+  });
+  it("still plays a recording it has when there is no connection", async () => {
+    await room.refresh(); await flush(); refuse.feed = ["failed", 500]; refuse.audio = ["failed", 500]; await room.refresh(true); await room.play(feed.notes[0]);
+    expect(state().state).toBe("playing");
   });
 });
 

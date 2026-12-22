@@ -3,7 +3,7 @@ import { z } from "zod";
 import { exerciseKey } from "@/lib/training/shared";
 
 export const NOTE_SECONDS = 180;
-/** The recorder stops itself at NOTE_SECONDS; a phone may write a little past it. */
+/** The recorder stops itself at NOTE_SECONDS; a phone may write a little past it, so the server allows those few seconds more. */
 export const NOTE_SECONDS_LIMIT = 185;
 export const NOTE_BYTES = 6 * 1024 * 1024;
 export const NOTE_ITEMS = 8;
@@ -39,7 +39,8 @@ export type CoachAction = z.infer<typeof coachActionSchema>;
 export type NoteDraft = Omit<Extract<CoachAction, { action: "post" }>, "action">;
 
 export const coachNoteSchema = z.object({
-  id, mine: z.boolean(), from: z.string(), to: z.string().nullable(), day, title: z.string(), seconds: z.number(),
+  /** The link it came or went through; null when a coach sent it to everyone. */
+  id, linkId: id.nullable(), mine: z.boolean(), from: z.string(), to: z.string().nullable(), day, title: z.string(), seconds: z.number(),
   words: z.string().nullable(), items: z.array(noteItemSchema), createdAt: z.string(),
   /** For a listener: 1 once they played it. For the coach: how many people did. */
   heard: z.number().int(), listeners: z.number().int(),

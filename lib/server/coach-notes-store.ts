@@ -18,7 +18,8 @@ const MAX_LINKS = 30;
 const MAX_NOTES_A_DAY = 10;
 /** All a coach can have sent in two weeks, so every note can still be seen and deleted. */
 const SENT_NOTES = (NOTE_DAYS + 1) * MAX_NOTES_A_DAY;
-const FEED_NOTES = 200;
+/** With a coach's own notes, just under the 1,000 rows the database API answers at once. */
+const FEED_NOTES = 850;
 /** Well before the sweep looks at a recording nobody posted (a day), so the two never meet. */
 const REUSE_MS = DAY_MS / 2;
 const LINK_COLS = "id, coach_id, client_id, coach_name, client_label, expires_at, accepted_at";
@@ -77,21 +78,26 @@ async function recentNotes(admin: SupabaseClient, coachIds: string[], now: numbe
   return lists.flat().sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 }
 
-/** `mayListen` is asked only when a coach has sent something. Without it the links still show, so they can be ended. */
-export async function coachFeed(admin: SupabaseClient, userId: string, mayListen: () => Promise<boolean>, now = Date.now()): Promise<CoachFeed> {
-  const [clients, coaches] = await Promise.all([liveLinks(admin, userId, "coach_id", now), liveLinks(admin, userId, "client_id", now)]);
+/** `isAdult` is asked only when there is a note. Without it the links still show, so they can be ended, and a coach's own notes only by
+ *  name and day, so they can be deleted. */
+export async function coachFeed(admin: SupabaseClient, userId: string, isAdult: () => Promise<boolean>, now = Date.now()): Promise<CoachFeed> {
+  const bothSides = () => Promise.all([liveLinks(admin, userId, "coach_id", now), liveLinks(admin, userId, "client_id", now)]);
+  let [clients, coaches] = await bothSides();
   if (clients.length === 0 && coaches.length === 0) return { clients: [], coaches: [], notes: [] };
   const coachIds = [...new Set(coaches.map((l) => l.coach_id))];
   const [sent, received] = await Promise.all([
     clients.length > 0 ? recentNotes(admin, [userId], now) : [], recentNotes(admin, coachIds, now)]);
+  const adult = sent.length + received.length > 0 && await isAdult();
+  // Read again after the notes: a link that ended meanwhile gives nothing away.
+  if (received.length > 0) [clients, coaches] = await bothSides();
   // A note to a link that has ended reaches nobody, so its coach no longer sees it either.
   const mine = sent.filter((n) => n.link_id === null || clients.some((l) => l.id === n.link_id));
   const reached = received.filter((n) => coaches.some((l) => reaches(l, n))).slice(0, FEED_NOTES);
-  const heardBy = reached.length > 0 && await mayListen() ? reached : [];
-  const ids = [...mine, ...heardBy].map((n) => n.id);
+  const heardBy = adult ? reached : [];
+  const ids = adult ? [...mine, ...heardBy].map((n) => n.id) : [];
   const plays = ids.length === 0 ? [] : await call<{ note_id: string; heard: number }[]>(admin, "coach_note_heard", { p_user: userId, p_notes: ids });
   const heard = new Map(plays.map((p) => [p.note_id, p.heard]));
-  const shape = (n: NoteRow, extra: Pick<CoachNote, "mine" | "from" | "to" | "heard" | "listeners">): CoachNote => ({
+  const shape = (n: NoteRow, extra: Pick<CoachNote, "linkId" | "mine" | "from" | "to" | "heard" | "listeners">): CoachNote => ({
     id: n.id, day: n.day, title: n.title, seconds: n.seconds, words: n.words, items: n.items, createdAt: iso(Date.parse(n.created_at)), ...extra });
   return {
     clients: clients.map((l) => ({ id: l.id, label: l.client_label, active: l.client_id !== null, expiresAt: iso(Date.parse(l.expires_at)) })),
@@ -99,11 +105,13 @@ export async function coachFeed(admin: SupabaseClient, userId: string, mayListen
     notes: [
       ...mine.map((n) => {
         const to = clients.filter((l) => reaches(l, n));
-        return shape(n, { mine: true, from: to[0]?.coach_name ?? "You", to: n.link_id === null ? null : to[0]?.client_label ?? null,
-          listeners: to.length, heard: heard.get(n.id) ?? 0 });
+        return shape(adult ? n : { ...n, words: null, items: [] }, { linkId: n.link_id, mine: true, from: to[0]?.coach_name ?? "You", to: n.link_id === null ? null : to[0]?.client_label ?? null,
+          listeners: adult ? to.length : 0, heard: heard.get(n.id) ?? 0 });
       }),
-      ...heardBy.map((n) => shape(n, { mine: false, from: coaches.find((l) => reaches(l, n))!.coach_name, to: null, listeners: 1,
-        heard: Math.min(1, heard.get(n.id) ?? 0) })),
+      ...heardBy.flatMap((n) => {
+        const link = coaches.find((l) => reaches(l, n)); if (!link) return [];
+        return [shape(n, { linkId: link.id, mine: false, from: link.coach_name, to: null, listeners: 1, heard: Math.min(1, heard.get(n.id) ?? 0) })];
+      }),
     ].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
   };
 }
@@ -189,21 +197,34 @@ export async function postNote(admin: SupabaseClient, coachId: string, draft: No
 /** Checks the upload and stores those same bytes as the note's recording, once. Answers how long it is. */
 async function publish(admin: SupabaseClient, coachId: string, id: string, now: number): Promise<number> {
   const bucket = admin.storage.from(COACH_NOTES_BUCKET); const path = noteObject(coachId, id);
-  const read = async (from: string) => { const { data, error } = await bucket.download(from);
-    return error || !data ? null : new Uint8Array(await data.arrayBuffer()); };
+  const unavailable = (cause: unknown) => new HttpError(503, "storage_unavailable", "Could not save the recording. Try again.", { cause });
+  /** Null only when storage says there is no such file: any other failure is worth another try, not another recording. */
+  const read = async (from: string) => {
+    const { data, error } = await bucket.download(from); if (data) return new Uint8Array(await data.arrayBuffer());
+    if (isMissingObject(error)) return null; throw unavailable(error);
+  };
   // An earlier try got this far and then failed: its recording stands, whatever was uploaded since.
-  const { data: earlier } = await bucket.info(path);
-  if (earlier && now - Date.parse(earlier.createdAt) > REUSE_MS) throw recordAgain();
-  const bytes = await read(earlier ? path : uploadObject(coachId, id));
+  const kept = async (): Promise<number | null> => {
+    const { data, error } = await bucket.info(path);
+    if (!data) { if (isMissingObject(error)) return null; throw unavailable(error); }
+    // An unreadable date counts as old.
+    if (!(now - Date.parse(data.createdAt) <= REUSE_MS)) throw recordAgain();
+    const bytes = await read(path); return bytes && checkedSeconds(bytes);
+  };
+  const earlier = await kept(); if (earlier !== null) return earlier;
+  const bytes = await read(uploadObject(coachId, id));
   if (!bytes) throw new HttpError(409, "not_uploaded", "The recording did not arrive. Try again.");
   const seconds = checkedSeconds(bytes);
-  if (earlier) return seconds;
   const { error } = await bucket.upload(path, bytes, { contentType: NOTE_MIME, upsert: false });
   if (!error) return seconds;
   // Two posts of the same note at once: the first one's recording is the one kept.
-  const kept = await read(path);
-  if (!kept) throw new HttpError(503, "storage_unavailable", "Could not save the recording. Try again.", { cause: error });
-  return checkedSeconds(kept);
+  const first = await kept(); if (first === null) throw unavailable(error);
+  return first;
+}
+/** Storage answers a missing file with 404, or with 400 and a 404 inside, depending on the call. */
+export function isMissingObject(error: unknown): boolean {
+  const e = (error ?? {}) as { status?: unknown; statusCode?: unknown };
+  return e.status === 404 || String(e.statusCode) === "404";
 }
 /** The recording itself, not the phone, says what it is and how long. */
 function checkedSeconds(bytes: Uint8Array): number {
@@ -284,11 +305,14 @@ export async function sweepCoachNotes(admin: SupabaseClient, deadline: number, n
     }
   };
   const folders = await list(""); if (folders === null) return { swept, complete: false };
-  for (const { name: coachId, id: isFile } of folders) {
-    if (isFile !== null && isFile !== undefined) continue;
+  const coaches = folders.filter((f) => f.id === null || f.id === undefined).map((f) => f.name);
+  // Another start each day, so a day that runs out of time never leaves the same coaches unswept.
+  const start = coaches.length > 0 ? (Math.floor(now / DAY_MS) * 7919) % coaches.length : 0;
+  for (const coachId of [...coaches.slice(start), ...coaches.slice(0, start)]) {
     const files = await list(coachId); if (files === null) return { swept, complete: false };
     const old = files.filter((f) => f.created_at !== null && Date.parse(f.created_at) < now - DAY_MS && /^[0-9a-f-]{36}(\.up)?\.m4a$/.test(f.name));
     for (let i = 0; i < old.length; i += 100) {
+      if (Date.now() >= deadline) return { swept, complete: false };
       const part = old.slice(i, i + 100);
       const { data, error } = await table(admin, "coach_notes").select("id").eq("coach_id", coachId).in("id", part.map((f) => f.name.slice(0, 36)));
       if (error) fail("coach note sweep", error);

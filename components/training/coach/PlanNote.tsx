@@ -5,13 +5,13 @@ import Field from "@/components/ui/Field";
 import type { AccountHandle } from "@/lib/device/account";
 import { todayIso } from "@/lib/settings/date";
 import { NOTE_ITEMS, type CoachFeed, type CoachNote, type NoteItem } from "@/lib/training/coach-notes";
-import type { Take } from "@/lib/training/coach-room";
+import { forWhom, type Take } from "@/lib/training/coach-room";
 import { activeProgramProgress, readActiveProgram } from "@/lib/training/program-client";
 import { exerciseKey } from "@/lib/training/shared";
 import ExercisePicker from "../studio/ExercisePicker";
-import { Aside, BtnRow, MovementArt, OptionPills, Stack, useFocusSwap } from "../ui";
+import NoteFor from "./NoteFor";
+import { Aside, BtnRow, MovementArt, Stack, useFocusSwap } from "../ui";
 
-const EVERYONE = "everyone";
 /** Who it is for, and which lifts it covers. All of it is optional: a coach can also just talk. */
 export default function PlanNote({ h, take, people, notes, onEdit, onSpeak }: {
   h: AccountHandle; take: Take; people: CoachFeed["clients"]; notes: readonly CoachNote[];
@@ -20,7 +20,7 @@ export default function PlanNote({ h, take, people, notes, onEdit, onSpeak }: {
   const [picking, setPicking] = useState(false);
   const picker = useRef<HTMLDivElement>(null); const add = useRef<HTMLButtonElement>(null);
   useFocusSwap(picking, picker, add);
-  const { items } = take;
+  const { items } = take; const to = forWhom(take, people);
   const put = (names: readonly string[], cues: readonly (string | null)[] = []) => {
     const next: NoteItem[] = [];
     names.forEach((name, i) => { if (next.length < NOTE_ITEMS && !next.some((n) => exerciseKey(n.name) === exerciseKey(name))) next.push({ name, at: null, cue: cues[i] ?? null }); });
@@ -32,10 +32,8 @@ export default function PlanNote({ h, take, people, notes, onEdit, onSpeak }: {
   if (picking) return <Stack><ExercisePicker ref={picker} first={items.length === 0} onChoose={(name) => { put([...items.map((i) => i.name), name], items.map((i) => i.cue)); setPicking(false); }} />
     <Button variant="ghost" onClick={() => setPicking(false)}>Back</Button></Stack>;
   return <Stack gap={4}>
-    {people.length === 1 && <p className="train-mono-meta m-0 break-words text-muted">{`For ${people[0].label}`}</p>}
-    {people.length > 1 && <Stack gap={2}><span className="text-caption text-muted">For</span>
-      <OptionPills label="Who it is for" value={take.linkId ?? EVERYONE} onChange={(v) => onEdit({ linkId: v === EVERYONE ? null : v })}
-        options={[{ value: EVERYONE, label: "Everyone" }, ...people.map((p) => ({ value: p.id, label: p.label }))]} /></Stack>}
+    <NoteFor linkId={take.linkId} people={people} onChange={(linkId) => onEdit({ linkId })} />
+    {to === null && <Aside>The person this was for no longer gets your notes. Choose who it is for now.</Aside>}
     <Field id="note-title" label="Name of today's session" placeholder="Lower body, steady" maxLength={80} autoComplete="off"
       value={take.title} onChange={(e) => onEdit({ title: e.target.value })} />
     {items.length > 0 && <ul className="m-0 flex list-none flex-col gap-3 p-0">{items.map((item, i) => <li key={item.name} className="train-day-card">
@@ -48,7 +46,7 @@ export default function PlanNote({ h, take, people, notes, onEdit, onSpeak }: {
       {items.length < NOTE_ITEMS && <Button ref={add} variant="secondary" onClick={() => setPicking(true)}>{items.length > 0 ? "Add another lift" : "Add today's lifts"}</Button>}
       {items.length === 0 && last && <Button variant="secondary" onClick={() => put(last.items.map((x) => x.name), last.items.map((x) => x.cue))}>Same lifts as last note</Button>}
       {items.length === 0 && mine && mine.exercises.length > 0 && <Button variant="secondary" onClick={() => { put(mine.exercises); if (!take.title) onEdit({ title: mine.name.slice(0, 80) }); }}>Use my own program today</Button>}</BtnRow>
-    <Button variant="primary" size="lg" block onClick={onSpeak}>Start recording</Button>
+    <Button variant="primary" size="lg" block disabled={to === null} onClick={onSpeak}>Start recording</Button>
     <Aside>Up to 3 minutes. You can listen before it is sent.</Aside>
   </Stack>;
 }

@@ -99,6 +99,7 @@ html[data-ground="white"] .train-active-badge { color: var(--jados-ink, #0b0c0e)
   background: var(--dash-hot); color: var(--jados-ink, #0b0c0e); border-color: transparent
 }
 .train-week-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px }
+@media (max-width: 399px) { .train-week-strip { gap: 2px } }
 @media (max-width: 359px) { .train-week-strip { grid-template-columns: repeat(4, minmax(0, 1fr)) } }
 .train-day-card {
   display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 16px;

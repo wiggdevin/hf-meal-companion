@@ -6,7 +6,7 @@ import { adminClient, HAS_BRANCH, userClient } from "../helpers/supabase";
 import { pointRequestClientAtBranch, sessionCookieFor } from "../log/fixtures";
 import { GET, POST } from "@/app/api/training/coach/route";
 import { deleteAccount } from "@/lib/server/account-delete";
-import { COACH_NOTES_BUCKET, noteObject, sweepCoachNotes } from "@/lib/server/coach-notes-store";
+import { COACH_NOTES_BUCKET, coachFeed, isMissingObject, noteObject, postNote, sweepCoachNotes } from "@/lib/server/coach-notes-store";
 import { coachFeedSchema, NOTE_MIME } from "@/lib/training/coach-notes";
 import { authReq } from "./_admin-helpers";
 
@@ -152,7 +152,27 @@ describe.skipIf(!HAS_BRANCH)("coach voice notes, with real accounts and storage"
     expect((await feed(kim)).notes).toHaveLength(1); ok(await db().from("social_accounts").delete().eq("user_id", kim.id).select());
     expect(await feed(kim)).toEqual({ clients: [], coaches: [{ id: link.id, name: "Coach Ray" }], notes: [] });
     for (const body of [{ action: "audio", id }, { action: "heard", id }, { action: "look", token: link.token }]) expect((await post(kim, body)).status).toBe(403);
+    const [own] = (await feed(ray)).notes; expect(own).toMatchObject({ items: [{ name: "Squat" }, { name: "Row" }], listeners: 1 });
+    ok(await db().from("social_accounts").delete().eq("user_id", ray.id).select()); // A coach may still find and delete their own, and no more.
+    expect((await feed(ray)).notes).toEqual([{ ...own, words: null, items: [], listeners: 0, heard: 0 }]);
     await good(await post(kim, { action: "end", id: link.id })); expect((await feed(ray)).clients).toEqual([]);
+  });
+  it("a link that ends while the feed is being read gives nothing away", async () => {
+    const [ray, kim] = await Promise.all([person(), person()]); const link = await pair(ray, kim); await send(ray, link.id);
+    const got = await coachFeed(db(), kim.id, async () => { await good(await post(ray, { action: "end", id: link.id })); return true; });
+    expect(got).toEqual({ clients: [], coaches: [], notes: [] });
+  });
+  it("storage names a missing file as missing, so any other failure is only tried again", async () => {
+    const bucket = db().storage.from(COACH_NOTES_BUCKET); const none = noteObject(coach.id, randomUUID());
+    expect([isMissingObject((await bucket.info(none)).error), isMissingObject((await bucket.download(none)).error)]).toEqual([true, true]);
+    for (const e of [null, new Error("fetch failed"), { status: 500 }, { status: 429, statusCode: "429" }]) expect(isMissingObject(e)).toBe(false);
+  });
+  it("a recording from an earlier try is used again the same day only", async () => {
+    const [link] = (await feed(coach)).clients; const id = randomUUID(); await upload(coach, id); const bucket = db().storage.from(COACH_NOTES_BUCKET);
+    ok(await bucket.upload(noteObject(coach.id, id), voice, { contentType: NOTE_MIME }));
+    const { action: _, ...body } = draft(id, link.id); const later = Date.now() + 13 * 3_600_000;
+    await expect(postNote(db(), coach.id, { ...body, day: new Date(later).toISOString().slice(0, 10) }, later)).rejects.toMatchObject({ code: "note_conflict" });
+    await good(await post(coach, draft(id, link.id))); await good(await post(coach, { action: "delete", id }));
   });
   it("nobody reads or writes the tables or the recordings directly", async () => {
     const [name] = await stored(coach);

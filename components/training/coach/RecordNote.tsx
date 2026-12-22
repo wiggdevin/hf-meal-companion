@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { AccountHandle } from "@/lib/device/account";
-import type { CoachRoom, RoomView, Take } from "@/lib/training/coach-room";
+import { forWhom, type CoachRoom, type RoomView, type Take } from "@/lib/training/coach-room";
 import { Aside, SheetDialog, Stack } from "../ui";
 import Button from "@/components/ui/Button";
 import PlanNote from "./PlanNote";
@@ -17,8 +17,9 @@ export default function RecordNote({ h, room, view, onClose }: { h: AccountHandl
   const [sent, setSent] = useState(false);
   const take = view.take ?? first;
   const edit = (patch: Partial<Take>) => room.keep({ ...(room.snapshot().take ?? take), ...patch });
+  // Nobody left to hear it: back to the first step, to choose someone else.
   // A new recording is a new note: the old one may have arrived without this phone hearing back.
-  const speak = () => { edit({ ...(take.clip && { id: crypto.randomUUID() }), clip: null, seconds: 0, items: take.items.map((i) => ({ ...i, at: null })) }); setSpeaking(true); };
+  const speak = () => { edit({ ...(take.clip && { id: crypto.randomUUID() }), clip: null, seconds: 0, items: take.items.map((i) => ({ ...i, at: null })) }); setSpeaking(forWhom(take, people) !== null); };
   const step = sent ? "sent" : take.clip ? "review" : speaking ? "speak" : "plan";
   const title = { plan: "Today's voice note", speak: "Recording", review: "Listen, then send", sent: "Sent" }[step];
   return <SheetDialog title={title} titleId="coach-record-title" onClose={onClose}>
@@ -27,6 +28,6 @@ export default function RecordNote({ h, room, view, onClose }: { h: AccountHandl
     {step === "plan" && <PlanNote h={h} take={take} people={people} notes={view.feed?.notes ?? []} onEdit={edit} onSpeak={speak} />}
     {step === "speak" && <SpeakNote take={take} room={room} onEdit={edit} onStop={() => setSpeaking(false)} />}
     {step === "review" && <ReviewNote h={h} take={take} people={people} room={room} onEdit={edit}
-      onAgain={speak} onSent={() => setSent(true)} />}
+      onAgain={speak} onDiscard={() => { room.keep(null); onClose(); }} onSent={() => setSent(true)} />}
   </SheetDialog>;
 }

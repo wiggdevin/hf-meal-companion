@@ -26,6 +26,8 @@ export function createCoachRoom(h: AccountHandle) {
   const loads = new Map<string, Promise<CoachAnswer<string>>>();
   const told = new Set<string>();
   const listened = new Map<string, number>();
+  /** Links ended and notes deleted here. Neither comes back, so an older answer still on its way can't bring them back. */
+  const over = new Set<string>();
   let audio: HTMLAudioElement | null = null, loaded: string | null = null;
   let readAt = -Infinity, reading: Promise<void> | null = null, turn = 0, last = 0, gone = false;
 
@@ -108,17 +110,25 @@ export function createCoachRoom(h: AccountHandle) {
   };
   const pause = () => { turn += 1; audio?.pause(); if (["playing", "loading"].includes(view.playback.state)) say({ state: "paused" }); };
 
+  /** Shows these people and notes, and lets go of every recording that is no longer among them. */
+  const settle = (next: CoachFeed) => {
+    const left = (x: { id: string; linkId?: string | null }) => !over.has(x.id) && !(x.linkId && over.has(x.linkId));
+    set({ feed: { clients: next.clients.filter(left), coaches: next.coaches.filter(left), notes: next.notes.filter(left) } });
+    const playing = view.playback.id;
+    if (playing !== null && !noteOf(playing)) { turn += 1; set({ playback: SILENT }); unload(); }
+    for (const id of [...clips.keys()]) if (!noteOf(id)) drop(id);
+  };
+  /** The server confirmed this link ended or this note is deleted: it goes from the phone now, whether or not the next read succeeds. */
+  const forget = (id: string) => { over.add(id); if (view.feed) settle(view.feed); };
+
   const refresh = (force = false): Promise<void> => {
     if (reading) return force ? reading.then(() => refresh(true)) : reading;
     if (gone || (!force && Date.now() - readAt < REFRESH_MS)) return Promise.resolve();
     readAt = Date.now();
     reading = readCoachFeed(h).then((got) => {
       if (!got.ok) { readAt = Date.now() - REFRESH_MS + RETRY_MS; set({ reached: false }); return; }
-      set({ feed: got.value, reached: true });
-      const playing = view.playback.id;
-      if (playing !== null && !noteOf(playing)) { turn += 1; set({ playback: SILENT }); unload(); }
-      for (const id of [...clips.keys()]) if (!noteOf(id)) drop(id);
-      const next = toHear(got.value)[0]; if (next && next.heard === 0) void load(next.id).catch(() => undefined);
+      set({ reached: true }); settle(got.value);
+      const next = toHear(view.feed)[0]; if (next && next.heard === 0) void load(next.id).catch(() => undefined);
     }, () => undefined).finally(() => { reading = null; });
     return reading;
   };
@@ -130,7 +140,7 @@ export function createCoachRoom(h: AccountHandle) {
     window.removeEventListener("online", online); document.removeEventListener("visibilitychange", back);
   };
   return {
-    snapshot: () => view, refresh, play, pause, dispose,
+    snapshot: () => view, refresh, forget, play, pause, dispose,
     subscribe: (fn: () => void) => {
       if (watchers.size === 0) { window.addEventListener("online", online); document.addEventListener("visibilitychange", back); }
       watchers.add(fn);
@@ -144,6 +154,10 @@ export function createCoachRoom(h: AccountHandle) {
     show: (sheet: RoomSheet | null) => set({ sheet }),
   };
 }
+/** Who a recording is for, in words, or null once that person no longer gets notes. "Everyone" stays everyone, also with one person
+ *  left: anyone who joins before it is sent hears it too. */
+export const forWhom = (take: Pick<Take, "linkId">, people: CoachFeed["clients"]): string | null =>
+  take.linkId === null ? "everyone you coach" : people.find((p) => p.id === take.linkId)?.label ?? null;
 /** Today's notes for this person, those not played yet first, then the newest. */
 export const toHear = (feed: CoachFeed | null, today = todayIso(), now = Date.now()): CoachNote[] =>
   (feed?.notes ?? []).filter((n) => !n.mine && freshNote(n, today, now)).sort((a, b) => Math.min(a.heard, 1) - Math.min(b.heard, 1));

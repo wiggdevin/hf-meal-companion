@@ -3,8 +3,10 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MicHandlers } from "@/lib/capture-mic";
+import { accountHandle } from "@/lib/device/account";
 import { todayIso } from "@/lib/settings/date";
 import type { CoachNote } from "@/lib/training/coach-notes";
+import { coachRoom } from "@/lib/training/coach-room";
 import { LINK_1, LINK_2, NOTE_2, noteOf, speaker, useFakeAudio } from "@/tests/fixtures/jados-health/fake-audio";
 import { button, chooseExercise, coach, gone, lift, openTrain, sees, setUpScreen, signal, tap, type } from "@/tests/fixtures/jados-health/training-screen";
 
@@ -50,6 +52,9 @@ describe("hearing a note", () => {
   it("ends coaching only after asking", async () => {
     await openTrain(); await tap("Open"); await tap("End Ada"); await sees(/no longer hear their notes/); expect(asked("end")).toEqual([]);
     coach.feed = { clients: [], coaches: [], notes: [] }; await tap("End"); await sees(/Nobody coaches you by voice yet/); expect(asked("end")).toEqual([{ action: "end", id: LINK_1 }]);
+  });
+  it("lets go of a coach's notes the moment coaching ends, though the server still lists them", async () => {
+    await openTrain(); await tap("Open"); await tap("End Ada"); await tap("End"); await sees(/Nobody coaches you by voice yet/); await tap("Close"); await gone("Play the note, 1:00");
   });
 });
 
@@ -106,14 +111,31 @@ describe("recording a note", () => {
   it("asks before recording over one, and says when it was too short or the microphone is off", async () => {
     await openTrain(); await tap("Record it"); await tap("Start recording"); await waitFor(() => expect(mic.on).not.toBeNull()); stopAt(0.4); await sees(/too short to keep/);
     mic.refuse = true; await tap("Try again"); await sees(/Microphone access is off/); mic.refuse = false; await tap("Try again"); await button("Stop and listen"); stopAt(9);
-    await tap("Record again"); await sees(/Record over this one/); await tap("Keep it"); await button("Send to Ben");
+    await tap("Record again or delete"); await sees(/Record over this one/); await tap("Keep it"); await button("Send to Ben");
     coach.answer = () => Response.json({ error: "failed" }, { status: 500 }); await tap("Send to Ben"); await sees(/That didn't work/);
-    await tap("Record again"); await tap("Record over it"); await button("Stop and listen"); stopAt(8); await tap("Send to Ben"); await waitFor(() => expect(asked("sign")).toHaveLength(2));
+    await tap("Record again or delete"); await tap("Record over it"); await button("Stop and listen"); stopAt(8); await tap("Send to Ben"); await waitFor(() => expect(asked("sign")).toHaveLength(2));
     expect(new Set(asked("sign").map((a) => "id" in a && a.id)).size).toBe(2); // Another recording is another note.
   });
   it("lets a coach of several choose who hears it, and repeat the lifts of the last note", async () => {
     coach.feed.clients = [client(LINK_1, "Ben"), client(LINK_2, "Cleo"), client(NOTE_2, "Dan", false)]; coach.feed.notes = [noteOf({ mine: true, day: "2020-01-01" })];
     await openTrain(); await tap("Record it"); noBtn("Dan"); await tap("Cleo"); await tap("Same lifts as last note"); await button("Remove Plank");
     await tap("Start recording"); await waitFor(() => expect(mic.on).not.toBeNull()); stopAt(20); await button("Send to Cleo");
+  });
+  const leaves = async (left: string) => { coach.feed.clients = coach.feed.clients.filter((c) => c.label !== left); await act(async () => { await coachRoom(accountHandle()).refresh(true); }); };
+  const two = async (who: string) => {
+    coach.feed.clients = [client(LINK_1, "Ben"), client(LINK_2, "Cleo")]; await openTrain(); await tap("Record it"); await tap(who); await tap("Start recording");
+    await waitFor(() => expect(mic.on).not.toBeNull()); stopAt(20); await tap("Close"); await sees("Your voice note is not sent yet");
+  };
+  it("never names one person on a note that goes to everyone, also when one is left", async () => {
+    await two("Everyone"); await leaves("Cleo"); await tap("Open the recording"); await button("Send to everyone you coach"); noBtn("Send to Ben");
+  });
+  it("asks who a recording is for once its listener left, as a new note, and can throw it away", async () => {
+    await two("Cleo"); const first = coachRoom(accountHandle()).snapshot().take!.id; await leaves("Cleo"); await tap("Open the recording"); await sees(/no longer gets your notes/); noBtn(/^Send to/);
+    await tap("Ben"); await button("Send to Ben"); expect(coachRoom(accountHandle()).snapshot().take!.id).not.toBe(first);
+    await tap("Record again or delete"); await tap("Delete it"); await sees("This morning's voice note"); expect(coachRoom(accountHandle()).snapshot().take).toBeNull();
+  });
+  it("goes back to the choice when it is recorded again for someone who left", async () => {
+    await two("Cleo"); await leaves("Cleo"); await tap("Open the recording"); await tap("Record again or delete"); await tap("Record over it");
+    expect((await button("Start recording")).hasAttribute("disabled")).toBe(true); await tap("Everyone"); expect((await button("Start recording")).hasAttribute("disabled")).toBe(false);
   });
 });

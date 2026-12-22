@@ -6,14 +6,15 @@ import type { AccountHandle } from "@/lib/device/account";
 import { todayIso } from "@/lib/settings/date";
 import { chapters, clockText, type CoachFeed } from "@/lib/training/coach-notes";
 import { sendNote } from "@/lib/training/coach-notes-client";
-import type { CoachRoom, Take } from "@/lib/training/coach-room";
+import { forWhom, type CoachRoom, type Take } from "@/lib/training/coach-room";
+import NoteFor from "./NoteFor";
 import { AlertLine, Stack, useAbortSlot, useFocusSwap } from "../ui";
 
 const bar = (values: Record<`--${string}`, number>) => values as CSSProperties;
 /** The coach hears it as the client will, and can tap each lift to check it starts in the right place. */
-export default function ReviewNote({ h, take, people, room, onEdit, onAgain, onSent }: {
+export default function ReviewNote({ h, take, people, room, onEdit, onAgain, onDiscard, onSent }: {
   h: AccountHandle; take: Take; people: CoachFeed["clients"]; room: CoachRoom;
-  onEdit: (patch: Partial<Take>) => void; onAgain: () => void; onSent: () => void;
+  onEdit: (patch: Partial<Take>) => void; onAgain: () => void; onDiscard: () => void; onSent: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -32,7 +33,7 @@ export default function ReviewNote({ h, take, people, room, onEdit, onAgain, onS
     const url = URL.createObjectURL(clip); el.src = url;
     return () => { el.pause(); el.removeAttribute("src"); el.load(); URL.revokeObjectURL(url); };
   }, [clip]);
-  const to = take.linkId === null ? (people.length === 1 ? people[0].label : "everyone you coach") : people.find((p) => p.id === take.linkId)?.label;
+  const to = forWhom(take, people);
   const submit = async () => {
     if (busy || !clip) return; const job = begin(); setBusy(true); setError(null); player.current?.pause();
     try {
@@ -76,11 +77,14 @@ export default function ReviewNote({ h, take, people, room, onEdit, onAgain, onS
       <textarea rows={3} maxLength={1000} disabled={busy} className="well w-full resize-none px-4 py-3 text-body text-charcoal outline-none"
         value={take.words} onChange={(e) => onEdit({ words: e.target.value })} /></label>
     {error && <AlertLine text={error} />}
-    {to === undefined ? <AlertLine text="This person no longer gets your notes. Record again and choose someone else." />
+    {/* Another listener is another note: the first may have arrived without this phone hearing back. */}
+    {to === null ? <><AlertLine text="This person no longer gets your notes. Choose who it is for now, or delete it below." />
+      <NoteFor linkId={take.linkId} people={people} onChange={(linkId) => onEdit({ linkId, id: crypto.randomUUID() })} /></>
       : <Button ref={send} variant="primary" size="lg" block status={busy ? "pending" : "idle"} onClick={() => { void submit(); }}>{`Send to ${to}`}</Button>}
-    {asking ? <Stack gap={2}><p className="m-0 text-body text-charcoal">Record over this one? It is gone after that.</p>
+    {asking ? <Stack gap={2}><p className="m-0 text-body text-charcoal">Record over this one, or delete it? Either way it is gone after that.</p>
       <div className="flex flex-wrap gap-2"><Button ref={yes} variant="danger" onClick={onAgain}>Record over it</Button>
+        <Button variant="secondary" onClick={onDiscard}>Delete it</Button>
         <Button variant="ghost" onClick={() => setAsking(false)}>Keep it</Button></div></Stack>
-      : <Button ref={again} variant="ghost" disabled={busy} onClick={() => setAsking(true)}>Record again</Button>}
+      : <Button ref={again} variant="ghost" disabled={busy} onClick={() => setAsking(true)}>Record again or delete</Button>}
   </Stack>;
 }

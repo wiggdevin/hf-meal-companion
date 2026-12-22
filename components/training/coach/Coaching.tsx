@@ -21,7 +21,7 @@ export default function Coaching({ h, room, view, onClose }: { h: AccountHandle;
     {playback.id === n.id && playback.state === "failed" && <AlertLine text={playback.message ?? ""} />}</li>;
   const yours = <section key="yours" aria-label="Your coaches"><h3 className={H3_CLS}>Your coaches</h3>
     {coaches.length > 0 ? <ul className={LIST_CLS}>{coaches.map((c) => <li key={c.id} className="py-3">
-      <Ask title={c.name} meta="Sees only whether you listened" action="End" question={`End coaching with ${c.name}? You will no longer hear their notes.`}
+      <Ask id={c.id} title={c.name} meta="Sees only whether you listened" action="End" question={`End coaching with ${c.name}? You will no longer hear their notes.`}
         run={() => endCoaching(h, c.id)} room={room} h={h} /></li>)}</ul> : <Aside>Nobody coaches you by voice yet. Ask your coach for their invite link.</Aside>}
     <PasteInvite room={room} /></section>;
   const forYou = got.length > 0 && <section key="forYou" aria-label="Notes for you"><h3 className={H3_CLS}>Notes for you</h3>
@@ -29,13 +29,13 @@ export default function Coaching({ h, room, view, onClose }: { h: AccountHandle;
       <RowText title={n.title} meta={`${n.from} · ${dayText(n.day)} · ${clockText(n.seconds)}${n.heard > 0 ? "" : " · New"}`} />{listen(n)}</div>))}</ul></section>;
   const coached = <section key="coached" aria-label="People you coach"><h3 className={H3_CLS}>People you coach</h3>
     {people.length > 0 && <ul className={LIST_CLS}>{people.map((p) => <li key={p.id} className="py-3">
-      <Ask title={p.label} meta={p.active ? "Hears your notes" : "Invited, not joined yet"} action={p.active ? "End" : "Cancel invite"}
+      <Ask id={p.id} title={p.label} meta={p.active ? "Hears your notes" : "Invited, not joined yet"} action={p.active ? "End" : "Cancel invite"}
         question={p.active ? `End coaching ${p.label}? They can no longer play your notes.` : `Cancel the invite for ${p.label}? The link stops working.`}
         run={() => endCoaching(h, p.id)} room={room} h={h} /></li>)}</ul>}
     <Invite h={h} room={room} first={people.length === 0} /></section>;
   const record = people.some((p) => p.active) && <Button key="record" variant="primary" size="lg" block onClick={() => room.show({ kind: "record" })}>Record a note</Button>;
   const sentNotes = sent.length > 0 && <section key="sent" aria-label="Notes you sent"><h3 className={H3_CLS}>Notes you sent</h3>
-    <ul className={LIST_CLS}>{sent.map((n) => row(n, <Ask title={n.title} meta={`${n.to ?? "Everyone"} · ${dayText(n.day)} · heard by ${n.heard} of ${n.listeners}`}
+    <ul className={LIST_CLS}>{sent.map((n) => row(n, <Ask id={n.id} title={n.title} meta={`${n.to ?? "Everyone"} · ${dayText(n.day)}${n.listeners > 0 ? ` · heard by ${n.heard} of ${n.listeners}` : ""}`}
       lead={listen(n)} action="Delete" label={`Delete ${n.title}, ${dayText(n.day)}`} question={`Delete "${n.title}" for everyone? This can't be undone.`}
       run={() => deleteNote(h, n.id)} room={room} h={h} />))}</ul></section>;
   return <SheetDialog title="Voice coaching" titleId="coaching-title" onClose={onClose}><Stack gap={4}>
@@ -47,8 +47,8 @@ export default function Coaching({ h, room, view, onClose }: { h: AccountHandle;
   </Stack></SheetDialog>;
 }
 /** A row with one action that asks first, in place: this sheet is a modal dialog, so a second sheet could not be reached. */
-function Ask({ h, room, title, meta, lead, action, label, question, run }: {
-  h: AccountHandle; room: CoachRoom; title: string; meta: string; lead?: ReactNode; action: string; label?: string; question: string; run: () => Promise<CoachAnswer<true>>;
+function Ask({ h, room, id, title, meta, lead, action, label, question, run }: {
+  h: AccountHandle; room: CoachRoom; id: string; title: string; meta: string; lead?: ReactNode; action: string; label?: string; question: string; run: () => Promise<CoachAnswer<true>>;
 }) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -59,13 +59,13 @@ function Ask({ h, room, title, meta, lead, action, label, question, run }: {
   const go = async () => {
     if (busy) return; const job = begin(); setBusy(true); setError(null);
     try {
-      const got = await run(); if (got.ok || got.code === "not_found") await room.refresh(true);
+      const got = await run(); if (got.ok || got.code === "not_found") { room.forget(id); void room.refresh(true); }
       if (!job.alive()) return; job.done(); setBusy(false);
       if (got.ok || got.code === "not_found") setAsking(false); else setError(got.message);
     } catch { /* another account is signed in now */ }
   };
-  if (!asking) return <div className="flex flex-wrap items-center gap-2"><RowText title={title} meta={meta} />{lead}
-    <Button ref={open} variant="ghost" size="sm" aria-label={label ?? `${action} ${title}`} onClick={() => setAsking(true)}>{action}</Button></div>;
+  if (!asking) return <div className="flex flex-wrap items-center gap-2"><RowText title={title} meta={meta} /><div className="flex items-center gap-2">{lead}
+    <Button ref={open} variant="ghost" size="sm" aria-label={label ?? `${action} ${title}`} onClick={() => setAsking(true)}>{action}</Button></div></div>;
   return <Stack gap={2}><p className="m-0 text-body text-charcoal">{question}</p>{error && <AlertLine text={error} />}
     <BtnRow><Button ref={yes} variant="danger" status={busy ? "pending" : "idle"} onClick={() => { void go(); }}>{action}</Button>
       <Button variant="ghost" disabled={busy} onClick={() => setAsking(false)}>Keep</Button></BtnRow></Stack>;
