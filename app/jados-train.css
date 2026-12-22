@@ -82,6 +82,7 @@ html[data-ground="white"] .train-active-badge { color: var(--jados-ink, #0b0c0e)
   .train-dialog[open] { animation: jados-liftSheet var(--dur-spring-smooth) var(--ease-spring-smooth) backwards }
   .train-dialog[open]::backdrop { animation: jados-veil 0.18s ease-out backwards }
 }
+.train-sheet-title > h2:focus-visible { outline: none }
 .train-sheet-hero { display: flex; align-items: flex-start; gap: 14px }
 .train-sheet-art {
   display: inline-flex; align-items: center; justify-content: center; width: 96px; height: 96px;

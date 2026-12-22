@@ -32,6 +32,7 @@ button.voice-chapter { cursor: pointer }
 button.voice-chapter:active, .voice-chapter[aria-current] { background: rgb(255 255 255 / 0.1) }
 .voice-art {
   flex: none; display: grid; place-items: center; width: 48px; height: 48px; overflow: hidden; border-radius: 14px; background: rgb(255 255 255 / 0.1) }
+.sheet-surface .train-day-card input { background: var(--color-surface, #fff) }
 .voice-art-ink { background: var(--jados-panel, #17181b); color: var(--dash-hot) }
 .voice-art > .train-photo { width: 100%; height: 100% }
 .voice-art > .art-mask { width: 34px; height: 34px }
@@ -45,6 +46,8 @@ button.voice-chapter:active, .voice-chapter[aria-current] { background: rgb(255 
   background: rgb(20 20 22 / 0.72); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.18); backdrop-filter: blur(16px); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
 .voice-pill .voice-glyph { color: var(--dash-hot) }
 .voice-pill .voice-time { opacity: 1 }
+/* One thing to think about at a time: the coach's own cue stands in for the built-in one. */
+.lift-stage:has(.voice-stage-cue:not([role])) .lift-stage-cue { display: none }
 .voice-stage-cue { padding-left: 10px; border-left: 2px solid var(--dash-hot); font-size: 15px; font-weight: 600; line-height: 1.35; color: #fff; overflow-wrap: anywhere }
 
 .voice-room {
