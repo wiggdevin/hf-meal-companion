@@ -3,7 +3,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  addLater, at, button, chooseExercise, clock, confirm, db, DIST, EFFORT, elapsed, FAILED, figures, gone, held, inputVal,
+  addLater, addSet, at, button, chooseExercise, clock, confirm, db, DIST, EFFORT, elapsed, FAILED, figures, gone, held, inputVal,
   isDisabled, lift, live, net, noText, onOther, openBehind, openTrain, patchMeta, record, reopen, restLeft, runForm,
   SAVED, seedRun, seedSession, sees, sets, setUp, signal, spoil, STALE, sync, tap, type, USER_ID, wait,
 } from "./_harness";
@@ -145,6 +145,18 @@ describe("slow and failing storage", () => {
       await button("Resume"); await sees(/^Not saved/); expect((correcting("Reps") as HTMLInputElement).value).toBe("8");
       await wait(2); await tap("Resume"); await button("Pause"); await tap("Save set"); await waitFor(async () => expect((await sets())[0].reps).toBe(8));
       await waitFor(() => { noText(/^Not saved/); expect(screen.queryByRole("button", { name: "Save set" })).toBeNull(); });
+    });
+    it("a correction still being typed is there after a pause", async () => {
+      await lift(); await addSet(); await tap("Correct Set 1 of Squat"); fireEvent.change(correcting("Reps"), { target: { value: "8" } });
+      await wait(2); await tap("Pause"); await button("Resume"); await wait(3); await tap("Resume"); await button("Pause");
+      expect((correcting("Reps") as HTMLInputElement).value).toBe("8"); await tap("Save set"); await waitFor(async () => expect((await sets())[0].reps).toBe(8));
+    });
+    it("a correction being stored takes no typing, no second tap and no closing, and takes them again if it fails", async () => {
+      await lift(); await addLater("60", "5", false); await tap("Correct Set 1 of Squat"); fireEvent.change(correcting("Reps"), { target: { value: "8" } });
+      const held = () => correcting("Reps").closest("fieldset")?.disabled; const write = holding("set_update"); await tap("Save set"); await settled();
+      expect(held()).toBe(true); await tap("Save set"); await tap("Correct Set 1 of Squat"); expect(held()).toBe(true); await write.fail(); await sees(FAILED);
+      expect(held()).toBe(false); fireEvent.change(correcting("Reps"), { target: { value: "9" } }); await tap("Save set");
+      await waitFor(async () => expect((await sets())[0].reps).toBe(9));
     });
     it("a pause waits for a correction, starts at its tap, and is not made over one that could not be stored", async () => {
       await lift(); await addLater("60", "5", false); await tap("Correct Set 1 of Squat");

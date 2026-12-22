@@ -91,7 +91,8 @@ describe("a lift that is not running", () => {
     fireEvent.click(await button("+30 s, add 30 seconds of rest")); fireEvent.click(await button("Remove Set 1 of Squat"));
     await waitFor(() => noBtn("Skip rest")); await sees("Resume the lift to record the next set.");
     const now = await live(); expect([now.sets, now.rest]).toEqual([before.sets, before.rest]);
-    await tap("Correct Set 1 of Squat"); await waitFor(() => noBtn("Correct Set 1 of Squat")); // Stays with its reason until it is closed.
+    const correct = await button("Correct Set 1 of Squat"); await waitFor(() => expect(correct.getAttribute("aria-busy")).toBeNull());
+    fireEvent.click(correct); await waitFor(() => noBtn("Correct Set 1 of Squat")); // Stays with its reason until it is closed.
   });
   it("closes a correction that was open when it was paused, and leaves it closed on resume", async () => {
     await lift(); await addSet(); await sees(SAVED); await tap("Correct Set 1 of Squat"); await button("Remove Set 1 of Squat");
