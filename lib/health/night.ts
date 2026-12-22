@@ -20,8 +20,8 @@ const daytime = (s: Span, tz: string) => { const [from, to] = [local(s.start, tz
 const NAP_UNDER_MIN = 180;
 /** From falling asleep to waking in less than this, it is a doze: never the whole of a night. Minutes asleep do not say that: a broken night can hold very few. */
 const DOZE_UNDER_MIN = 60;
-/** From this hour a sleep that ended before midnight is the start of that evening's night, for the evidence against a cut. */
-const NIGHT_FROM_HOUR = 20;
+/** A sleep that ended before midnight is the start of that evening's night, for the evidence against a cut: any begun from 8 pm, a main sleep from 5 pm. */
+const [NIGHT_FROM_HOUR, EARLY_NIGHT_FROM_HOUR] = [20, 17];
 const isNap = (s: Span, minutes: number, tz: string) => minutes < NAP_UNDER_MIN && daytime(s, tz);
 const eveningOf = (s: Span, tz: string) => addDays(local(s.end, tz).date, -1);
 /** A later save replaces an earlier one only when it is of the same morning and covers at least half of it; hours that merely touch are another sleep. */
@@ -79,12 +79,11 @@ export function filedNights<D extends Measured, T extends Typed>(days: readonly 
     // sleep: a lone doze, or a sleep begun after noon the next day when a main sleep came before it. A record of the very hours that speak always counts.
     // The list is of what is left out, so a case nobody thought of keeps the food as planned.
     const begun = (s: Span) => local(s.start, tz);
-    const ended = said.filter((s) => eveningOf(s, tz) === evening || (begun(s).date === evening && begun(s).hour >= NIGHT_FROM_HOUR));
+    const ended = said.filter((s) => eveningOf(s, tz) === evening || (begun(s).date === evening && begun(s).hour >= (s.minutes >= NAP_UNDER_MIN ? EARLY_NIGHT_FROM_HOUR : NIGHT_FROM_HOUR)));
     const nextDay = (s: Span) => begun(s).date > evening && daytime(s, tz); const slept3h = ended.some((s) => s.minutes >= NAP_UNDER_MIN && !nextDay(s));
     const [dozes, sleeps] = [true, false].map((doze) => ended.filter((s) => spanMinutes(s) < DOZE_UNDER_MIN === doze && !(slept3h && nextDay(s))));
-    // Dozes hours apart are what a broken night leaves behind, so they are one record of it.
-    const [from, to] = [Math.min(...dozes.map((s) => Date.parse(s.start))), Math.max(...dozes.map((s) => Date.parse(s.end)))];
-    const broken = to - from >= DOZE_UNDER_MIN * 60_000 ? [dozes.reduce((sum, s) => sum + s.minutes, 0)] : [];
+    // Two dozes apart are what a broken night leaves behind, so all of them are one record of it. Two records of the same doze are still one doze.
+    const broken = dozes.some((a) => dozes.some((b) => Date.parse(a.end) <= Date.parse(b.start))) ? [dozes.reduce((sum, s) => sum + s.minutes, 0)] : [];
     const least = [...broken, ...[...sleeps, ...said.filter((s) => spoken && overlap(s, spoken))].map((s) => s.minutes)];
     out.set(evening, { day: slept?.day ?? null, minutes: slept?.minutes ?? null, kind: slept?.kind ?? null, manual,
       shortest: spoken === null ? null : Math.min(slept?.minutes ?? spanMinutes(spoken), ...least) });

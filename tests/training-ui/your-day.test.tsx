@@ -92,8 +92,8 @@ describe("your day", () => {
   });
   it("reads the same week of sleep as Sleep & recovery, so one stored copy serves both", async () => {
     food(); program(2); body.nights = { nights: [{ date: "2027-03-09", minutes: 450 }] }; await openTrain(); await within(await card()).findByText("7 h 30 min");
-    const { fetchSleep } = await import("@/lib/health/workouts-client"); const { localDate } = await import("@/components/body/useLiquidBody");
-    const offline = await fetchSleep(h, localDate(-6), localDate(), { fetchImpl: async () => { throw new TypeError("offline"); } });
+    const { fetchSleepWeek } = await import("@/lib/health/workouts-client"); const { localDate } = await import("@/components/body/useLiquidBody");
+    const offline = await fetchSleepWeek(h, localDate(), { fetchImpl: async () => { throw new TypeError("offline"); } });
     expect(offline.offline && offline.value?.[0]?.minutes).toBe(450);
   });
   it("names no meal the rules hold, and says where to look", async () => {

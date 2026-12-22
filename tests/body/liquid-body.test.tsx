@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
@@ -170,5 +171,17 @@ describe("useLiquidBody and NativeAppleHealthCard", () => {
     });
     expect(screen.getByText("Connected")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Syncing…" })).toBeTruthy();
+  });
+
+  it("asks the phone for its status once, however often the screen around it redraws", async () => {
+    const answer = () => { window.dispatchEvent(new CustomEvent("jadas:health-status", { detail: { authorized: true, syncing: false, lastSync: "2026-12-10T12:00:00.000Z" } })); };
+    const getHealthStatus = vi.fn(() => queueMicrotask(() => act(answer)));
+    window.jadasNative = { isNativeIOS: true, getHealthStatus };
+    let synced = 0;
+    function Screen() { const [, redraw] = useState(0); return <NativeAppleHealthCard onSynced={() => { if (++synced < 20) redraw(synced); }} />; }
+    render(<Screen />);
+    await waitFor(() => expect(synced).toBe(1));
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect([getHealthStatus.mock.calls.length, synced]).toEqual([1, 1]);
   });
 });

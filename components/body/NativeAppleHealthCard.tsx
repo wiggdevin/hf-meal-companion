@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
 import { Button, CardFrame } from "@/components/ui";
 import type { MealReminderMessage } from "@/components/settings/use-meal-reminders";
 import { SYNCED_EVENT } from "@/lib/sync/client";
@@ -23,17 +23,19 @@ export const useNativeHealth = () =>
 export default function NativeAppleHealthCard({ onSynced }: { onSynced?: () => void }) {
   const nativeReady = useNativeHealth();
   const [detail, setDetail] = useState<NativeHealthDetail>({});
+  // Asking for the status is answered with the last sync, so a caller's new callback must never ask again: it would read and ask without end.
+  const synced = useEffectEvent(() => { window.dispatchEvent(new Event(SYNCED_EVENT)); onSynced?.(); });
   useEffect(() => {
     if (!nativeReady) return;
     const onStatus = (e: Event) => {
       const next = (e as CustomEvent<NativeHealthDetail>).detail ?? {};
       setDetail(next);
-      if (next.syncing === false && next.lastSync) { window.dispatchEvent(new Event(SYNCED_EVENT)); onSynced?.(); }
+      if (next.syncing === false && next.lastSync) synced();
     };
     window.addEventListener("jadas:health-status", onStatus);
     window.jadasNative?.getHealthStatus?.();
     return () => window.removeEventListener("jadas:health-status", onStatus);
-  }, [nativeReady, onSynced]);
+  }, [nativeReady]);
   if (!nativeReady) return null;
   const syncing = Boolean(detail.syncing);
   const statusLine = syncing ? "Syncing workouts, sleep and movement from Apple Health…"

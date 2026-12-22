@@ -8,7 +8,7 @@ import Field from "@/components/ui/Field";
 import { clockText, dayText, kindText, timeInput, timeText, titleText } from "@/lib/training/figures";
 import { pastInstantAt } from "@/lib/training/past-instant";
 import type { SessionDetails, TrainingSession } from "@/lib/training/schema";
-import { activeMs, liveSets, MAX_SESSION_MINUTES } from "@/lib/training/shared";
+import { activeMs, exerciseKey, liveSets, MAX_SESSION_MINUTES } from "@/lib/training/shared";
 import { dateInZone } from "@/lib/zoned-time";
 import type { Refusal, TrainingStore } from "../store";
 import { BUSY } from "../sets";
@@ -23,11 +23,11 @@ const notBefore = (s: TrainingSession, tapped: string) => {
 };
 type Given = { details: Partial<SessionDetails>; baseRev: number };
 
-function finishText(s: TrainingSession): string {
+export function finishText(s: TrainingSession): string {
   if (s.kind !== "lift") return `You can correct the ${kindText(s.kind).toLowerCase()} afterwards, but not continue it.`;
-  const sets = liveSets(s); const done = sets.filter((x) => x.done); const begun = new Set(done.map((x) => x.exercise));
+  const sets = liveSets(s); const done = sets.filter((x) => x.done); const begun = new Set(done.map((x) => exerciseKey(x.exercise)));
   // An exercise nobody began holds one waiting set, however many are planned: it is counted as an exercise, not as a set.
-  const open = sets.filter((x) => !x.done && begun.has(x.exercise)).length; const waiting = new Set(sets.filter((x) => !begun.has(x.exercise)).map((x) => x.exercise)).size;
+  const open = sets.filter((x) => !x.done && begun.has(exerciseKey(x.exercise))).length; const waiting = new Set(sets.filter((x) => !begun.has(exerciseKey(x.exercise))).map((x) => exerciseKey(x.exercise))).size;
   const left = [open > 0 && `${open} not done`, waiting > 0 && `${waiting} ${waiting === 1 ? "exercise" : "exercises"} not started`].filter(Boolean).join(" and ");
   return `${done.length} ${done.length === 1 ? "set is" : "sets are"} done${left && `, ${left}`}. `
     + "You can correct the lift afterwards, but not continue it.";

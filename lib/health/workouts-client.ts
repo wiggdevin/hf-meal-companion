@@ -1,5 +1,6 @@
 // Client for workouts and manual sleep (offline cached reads, direct server writes).
 import type { AccountHandle } from "@/lib/device/account";
+import { addDays } from "@/lib/recipes-hub/put-in-meal";
 import { cachedRead, sendJson, type CachedRead } from "@/lib/health/cached-read";
 import type { ManualSleep, SleepCreate, SleepNight, Workout, WorkoutCreate, WorkoutPatch } from "@/lib/health/workouts";
 
@@ -27,6 +28,8 @@ export async function fetchSleep(h: AccountHandle, from: string, to: string, opt
   const read = await cachedRead<{ nights: SleepNight[] }>(h, SLEEP_CACHE_NAME, `${NIGHT_RULE}|${from}..${to}|${tz}`, `/api/health/sleep?from=${from}&to=${to}&tz=${tz}`, opts);
   return { ...read, value: read.value?.nights ?? null };
 }
+/** The week every screen reads: the nights that ended on a date's morning and the six before it. One range, because one stored copy serves all of them offline. */
+export const fetchSleepWeek = (h: AccountHandle, date: string, opts: FetchOpts = {}) => fetchSleep(h, addDays(date, -7), date, opts);
 export async function logSleep(h: AccountHandle, body: SleepCreate, opts: FetchOpts = {}): Promise<ManualSleep> {
   return ((await sendJson<{ sleep: ManualSleep }>(h, "/api/health/sleep", "POST", body, opts)) as { sleep: ManualSleep }).sleep;
 }

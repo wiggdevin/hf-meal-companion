@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { currentAccountOrNull, type AccountHandle } from "@/lib/device/account";
 import type { CachedRead } from "@/lib/health/cached-read";
-import { deleteWorkout, editWorkout, fetchSleep, fetchWorkouts, logSleep, logWorkout } from "@/lib/health/workouts-client";
+import { deleteWorkout, editWorkout, fetchSleepWeek, fetchWorkouts, logSleep, logWorkout } from "@/lib/health/workouts-client";
 import { lastNightWake, quickLogBody, sleepFromHours, type SleepNight, type Workout, type WorkoutCreate } from "@/lib/health/workouts";
 import type { WorkoutModality } from "@/lib/health/contract";
 import { fetchDynamic, fetchDynamicPreferences, saveDynamicPreferences } from "@/lib/nutrition/dynamic-client";
@@ -44,7 +44,7 @@ export function useLiquidBody() {
   }, []);
   const readSleep = useCallback((h: AccountHandle) => {
     const mine = ++reads.current.sleep;
-    return fetchSleep(h, localDate(-6), localDate()).then((n) => { if (mine === reads.current.sleep) setSleep(n); }, () => {});
+    return fetchSleepWeek(h, localDate()).then((n) => { if (mine === reads.current.sleep) setSleep(n); }, () => {});
   }, []);
 
   useEffect(() => {

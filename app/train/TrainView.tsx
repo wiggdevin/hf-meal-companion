@@ -25,8 +25,8 @@ export default function TrainView() {
   const programRaw = useSyncExternalStore(subscribeActiveProgram, storedActiveProgram, () => null);
   const hasActiveProgram = parseProgramDoc(programRaw) !== null;
   const { daily: state, chart, estimate, estimateStatus, retryEstimate, pendingProposal, profile, reload, onProposalDecided } = useBodyDashboard();
-  const slept = useNights(chart.at(-1)?.local_date ?? null, state !== null && !state.disabled, chart.length);
-  const week = chart.map((d) => { const night = slept(d.local_date); return night === undefined ? d : { ...d, sleep_minutes: night }; });
+  const slept = useNights(chart.at(-1)?.local_date ?? null, state !== null && !state.disabled);
+  const week = chart.map((d) => ({ ...d, sleep_minutes: slept(d.local_date) ?? null })); // Never the row's own total: it can add up two nights.
   const unreachable = state !== null && !state.disabled && state.offline && state.response === null;
   const empty = state !== null && (state.disabled || state.response === null);
   const profileFailure: ProfileFailureProps = profile.status === "error" ? { profileFailed: true, onRetryProfile: profile.retry } : {};
@@ -36,7 +36,7 @@ export default function TrainView() {
       <main className="page-safe-top mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-8">
         <PageTitle title="Train" trailing={<HeaderAvatar />} />
         <TrainingArea />
-        <NativeAppleHealthCard onSynced={() => { void reload(); }} />
+        <NativeAppleHealthCard onSynced={reload} />
         {state === null && <div className="shell" aria-hidden="true"><div className="surface h-80" /></div>}
         {unreachable && <Notice tone="attention" title="Couldn't reach the server"
           action={{ label: "Try again", onClick: () => { void reload(); } }}>
