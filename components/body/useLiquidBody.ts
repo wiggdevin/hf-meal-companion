@@ -7,6 +7,7 @@ import { lastNightWake, quickLogBody, sleepFromHours, type SleepNight, type Work
 import type { WorkoutModality } from "@/lib/health/contract";
 import { fetchDynamic, fetchDynamicPreferences, saveDynamicPreferences } from "@/lib/nutrition/dynamic-client";
 import type { LiquidDynamicResult, LiquidPreferences } from "@/lib/nutrition/liquid-dynamic-types";
+import { BODY_CHANGED_EVENT } from "@/lib/health/body-changed";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 
 export type LoadState = "loading" | "ready" | "error";
@@ -58,7 +59,7 @@ export function useLiquidBody() {
 
   const withHandle = useCallback(async (fn: (h: AccountHandle) => Promise<unknown>) => {
     if (!handle.current) return false;
-    try { await fn(handle.current); return true; } catch { return false; }
+    try { await fn(handle.current); window.dispatchEvent(new Event(BODY_CHANGED_EVENT)); return true; } catch { return false; }
   }, []);
   const refreshW = (h: AccountHandle) => Promise.all([readWorkouts(h), readDynamic(h)]);
   const setPreferences = useCallback(async (next: LiquidPreferences) => {

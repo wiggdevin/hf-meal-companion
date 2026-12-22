@@ -5,14 +5,14 @@ import { changeEntries, changeEntry, emptyEntry, MALFORMED, readEntries, withLoc
 import { MAX_OPS_PER_REQUEST, MAX_REQUEST_BYTES, trainingOpSchema, trainingStartSchema, type TrainingOp, type TrainingSession,
   type TrainingStart, type TrainingSummary } from "@/lib/training/schema";
 import { applyOp, applyOps, startSession } from "@/lib/training/session";
-import { TrainingRefused } from "@/lib/training/shared";
+import { REFUSED_FOR_GOOD, TrainingRefused } from "@/lib/training/shared";
 import { deviceTagForTab, recordTabActivity } from "@/lib/training/tab-lock";
 
 export { TRAINING_SESSIONS_KEY, type TrainingConflict } from "@/lib/training/local-entries";
 export { TrainingRefused };
 
 const ENDPOINT = "/api/training/sessions", MISSING = "session_not_found";
-const TERMINAL = ["unreadable_ended", MISSING, "workout_taken"];
+const TERMINAL: readonly string[] = REFUSED_FOR_GOOD;
 export type LocalTrainingSession = {
   session: TrainingSession; sync: "synced" | "pending" | "conflict"; conflicts: TrainingConflict[];
   blocked: string | null; recorded: TrainingSession; // includes TERMINAL-refused ops so the user can inspect before dismissal

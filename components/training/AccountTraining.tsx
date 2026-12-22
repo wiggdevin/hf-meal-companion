@@ -9,7 +9,8 @@ import Notice from "@/components/ui/Notice";
 import Segmented, { tabId } from "@/components/ui/Segmented";
 import { type AccountHandle } from "@/lib/device/account";
 import { todayIso } from "@/lib/settings/date";
-import { finishedOn, todaysWorkout, workoutOn } from "@/lib/training/day-brief";
+import { useToday } from "./useFoodToday";
+import { finishedOn, todaysWorkout, workoutAfter, workoutOn } from "@/lib/training/day-brief";
 import type { DistanceUnit } from "@/lib/training/device-prefs";
 import { timeText, titleText } from "@/lib/training/figures";
 import { movementGuideFor } from "@/lib/training/movement-guide";
@@ -61,6 +62,7 @@ function countLast28Days(view: TrainingView): number {
 /** Everything of one account's training: notices, live session, hero, breakdown, segmented panels, and recent list. */
 export default function AccountTraining({ h, client, tabId }: { h: AccountHandle; client: TrainingClient; tabId?: string }) {
   const [chosen, setChosen] = useState<string | null>(null);
+  const [arrived, setArrived] = useState<string | null>(null); // Finished here, just now.
   const { store, view } = useTrainingStore(h, client, { openSessionId: chosen, tabId });
   const [logging, setLogging] = useState<DistanceKind | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -70,8 +72,9 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   const scheduleRaw = useSyncExternalStore(subscribeSchedule, storedSchedule, () => null);
   const programRaw = useSyncExternalStore(subscribeActiveProgram, storedActiveProgram, () => null);
   const activeProgram = useMemo(() => parseProgramDoc(programRaw), [programRaw]);
-  const planned = useMemo(() => plannedOn(parseSchedule(scheduleRaw), todayIso()), [scheduleRaw]);
-  const progress = useMemo(() => (activeProgram ? activeProgramProgress(activeProgram, todayIso()) : null), [activeProgram]);
+  const today = useToday();
+  const planned = useMemo(() => plannedOn(parseSchedule(scheduleRaw), today), [scheduleRaw, today]);
+  const progress = useMemo(() => (activeProgram ? activeProgramProgress(activeProgram, today) : null), [activeProgram, today]);
   const logRun = useRef<HTMLButtonElement>(null);
   const logRide = useRef<HTMLButtonElement>(null);
   const wasLogging = useRef<DistanceKind | null>(null);
@@ -94,7 +97,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   const open = async (id: string) => {
     const failed = await store.open(id);
     setRefusal(failed ? "That session can't be opened without a connection. Try again when you are online." : null);
-    if (!failed) { setChosen(id); store.dismissEnded(id); setLogging(null); }
+    if (!failed) { setChosen(id); setArrived(null); store.dismissEnded(id); setLogging(null); }
   };
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const start = async (kind: "lift" | "ride", title: string | null) => setStartRefusal(await store.start(kind, tz, title));
@@ -106,8 +109,8 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
     action={{ label: "Try again", onClick: () => { void store.reload().then(() => store.sync(true)); } }}>
     Training sessions are kept there first, so none can be started until it works. Private browsing can cause this.</Notice>;
   if (!view.sessions) return null;
-  const onPlan = workoutOn(activeProgram, null, todayIso());
-  const due = !onPlan ? "later" : todaysWorkout(onPlan, finishedOn(todayIso(), view.sessions, view.recent)).met ? "done" : "now";
+  const onPlan = workoutOn(activeProgram, null, today);
+  const due = !onPlan ? "later" : todaysWorkout(onPlan, finishedOn(today, view.sessions, view.recent)).met ? "done" : "now";
   return (
     <section aria-label="Training sessions" className="flex flex-col gap-4">
       <SessionMessages store={store} sessions={sessions} unreadable={view.unreadable} shownId={shown?.session.id ?? null} />
@@ -119,11 +122,13 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
         title={`${titleText({ kind: session.kind, title: session.details.title })} in progress, started ${timeText(session.startedAt, session.tz)}`}
         action={{ label: "Open it", onClick: () => setChosen(session.id) }}>
         This session is open as well. Open it to go on with it, finish it or discard it.</Notice>)}
-      {shown && <FinishMoment key={`done:${shown.session.id}`} h={h} held={shown} sessions={sessions} program={activeProgram} />}
+      {shown && <FinishMoment key={`done:${shown.session.id}`} h={h} held={shown} sessions={sessions} program={activeProgram}
+        today={today} arrived={arrived === shown.session.id} />}
       {shown?.session.status === "finished" && <NextMealRow h={h} endedAt={shown.session.endedAt} />}
       {shown && <SessionView key={shown.session.id} store={store} held={shown}
-        onFinished={() => setChosen(shown.session.id)} onDiscarded={() => setChosen(null)} onClose={() => setChosen(null)} />}
-      {shown && <SendState store={store} held={shown} reached={view.reached} />}
+        onFinished={() => { setChosen(shown.session.id); setArrived(shown.session.id); }} onDiscarded={() => setChosen(null)}
+        onClose={() => { setChosen(null); setArrived(null); }} />}
+      {shown && <SendState store={store} held={shown} reached={view.reached} announce={arrived === shown.session.id} />}
       {!shown && logging && <RunForm kind={logging} store={store} tz={tz}
         onLogged={() => setLogging(null)} onCancel={() => setLogging(null)} />}
       <CoachSheets h={h} />
@@ -134,7 +139,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
           onStartDay={(d, e) => { void startDay(d, e); }} onStartPlanned={(n) => { void start("lift", n); }}
           onStartLift={() => { void start("lift", null); }} onStartRide={() => { void start("ride", null); }}
           onLog={setLogging} onPick={() => setActiveTab("programs")} onBuild={() => setBuilderOpen(true)} />
-        {progress && <SessionBreakdown day={progress.todayDay}
+        {progress && (due !== "later" || today < activeProgram!.schedule.start || workoutAfter(activeProgram, today)) && <SessionBreakdown day={progress.todayDay}
           today={due !== "later"} />}
       </>}
       <div hidden={shown !== null || logging !== null}>
@@ -163,15 +168,16 @@ function EndedElsewhere({ view, id, shown, onOpen, onDismiss }: {
     action={finished && !shown ? { label: "See what was recorded", onClick: onOpen } : undefined}>
     {hasConflict ? "Your unresolved edits from this phone are listed above so you can review or dismiss them." : undefined}</Notice>;
 }
-function SendState({ store, held, reached }: { store: TrainingStore; held: LocalTrainingSession; reached: boolean | null }) {
+function SendState({ store, held, reached, announce }: { store: TrainingStore; held: LocalTrainingSession; reached: boolean | null; announce: boolean }) {
   const online = useOnline();
   if (held.sync === "conflict") return null;
-  if (held.sync === "synced") return <p className="m-0 text-caption text-muted">Saved to your account.</p>;
+  const saved = held.sync === "synced";
+  // One line that stays in place, so a change of its words is read out. Only for the session just finished: a live lift saves after every set.
   return <div className="flex flex-wrap items-center gap-2">
-    <p className="m-0 min-w-0 flex-1 basis-48 text-caption text-muted">{online
+    <p role={announce ? "status" : undefined} className="m-0 min-w-0 flex-1 basis-48 text-caption text-muted">{saved ? "Saved to your account." : online
       ? "Saved on this phone. Not sent to your account yet."
       : "You are offline. Saved on this phone, and sent when you are back online."}</p>
-    {online && reached === false && <Button variant="ghost" onClick={() => { void store.sync(true); }}>Send now</Button>}
+    {!saved && online && reached === false && <Button variant="ghost" onClick={() => { void store.sync(true); }}>Send now</Button>}
   </div>;
 }
 function TrainHero({ program, due, planned, logRun, logRide, refusal, onStartDay, onStartPlanned, onStartLift, onStartRide, onLog, onPick, onBuild }: {

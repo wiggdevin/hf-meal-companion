@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { LiquidDynamicResult } from "@/lib/nutrition/liquid-dynamic-types";
 import type { NextMeal } from "@/lib/today/board";
-import { daySentence, easeOff, finishedOn, foodLeft, foodMoved, lastNight, liftLines, liftTotals, restDayFood, sleepText, todaysWorkout, workoutAfter,
-  workoutOn } from "@/lib/training/day-brief";
+import { adjustedLeft, daySentence, easeOff, finishedOn, foodLeft, foodMoved, lastNight, liftLines, liftTotals, mealsAhead, restDayFood, sleepText, todaysWorkout, trainNote,
+  workoutAfter, workoutOn } from "@/lib/training/day-brief";
 import type { ProgramDoc } from "@/lib/training/program-builder";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
@@ -18,7 +18,7 @@ let n = 0;
 const set = (exercise: string, load: number | null, reps: number | null, over: Partial<TrainingSet> = {}) =>
   ({ id: `s${n++}`, exercise, load, unit: load === null ? null : "lb", reps, side: null, bodyweight: load === null, done: true, removedAt: null, ...over }) as unknown as TrainingSet;
 const lift = (id: string, day: string, sets: TrainingSet[]) => ({ sync: "synced", session: { id, kind: "lift", status: "finished", startedAt: `${day}T10:00:00Z`,
-  endedAt: `${day}T11:00:00Z`, pauses: [], details: { title: null }, sets } as unknown as TrainingSession }) as unknown as LocalTrainingSession;
+  endedAt: `${day}T11:00:00Z`, tz: "UTC", pauses: [], details: { title: null }, sets } as unknown as TrainingSession }) as unknown as LocalTrainingSession;
 
 describe("what the plan holds", () => {
   it.each([["2027-03-08", "Lower A"], ["2027-03-09", undefined], ["2027-03-11", "Easy run"], ["2027-03-07", undefined],
@@ -36,17 +36,44 @@ describe("what the plan holds", () => {
   it("counts a session once when the phone and the account both hold it, and a discarded one never", () => {
     const held = lift("a", "2027-03-08", []); const gone = lift("b", "2027-03-08", []); gone.session.status = "discarded";
     const row = (id: string) => ({ id, kind: "lift" as const, title: null, tz: "UTC", startedAt: held.session.startedAt, endedAt: held.session.endedAt });
-    expect(finishedOn("2027-03-08", [held, gone], [row("a"), row("b"), row("c")]).map((d) => [d.id, d.minutes])).toEqual([["a", 60], ["c", 60]]);
+    expect(finishedOn("2027-03-08", [held, gone], [row("a"), row("b"), row("c")]).map((d) => [d.id, d.minutes])).toEqual([["a", 60], ["c", null]]);
+  });
+  it("a lift belongs to the day it began where it began, on the phone and in the account's list", () => {
+    const late = lift("a", "2027-03-08", []); Object.assign(late.session, { tz: "America/New_York", startedAt: "2027-03-09T04:30:00Z", endedAt: "2027-03-09T05:20:00Z" });
+    const row = { id: "c", kind: "lift" as const, title: null, tz: "America/New_York", startedAt: late.session.startedAt, endedAt: late.session.endedAt };
+    expect(finishedOn("2027-03-08", [late], [row]).map((d) => d.id)).toEqual(["a", "c"]); expect(finishedOn("2027-03-09", [late], [row])).toEqual([]);
+  });
+  it("a session the account refused proves nothing; the account's own row still counts", () => {
+    const refused = { ...lift("a", "2027-03-08", []), blocked: "session_not_found" };
+    const row = { id: "a", kind: "lift" as const, title: null, tz: "UTC", startedAt: refused.session.startedAt, endedAt: refused.session.endedAt };
+    expect(finishedOn("2027-03-08", [refused], [])).toEqual([]); expect(finishedOn("2027-03-08", [refused], [row])).toHaveLength(1);
+  });
+  it("another named lift leaves the plan open and is not counted as its minutes", () => {
+    const planned = workoutOn(program, null, "2027-03-08"); const other = { ...ran, kind: "lift" as const, name: "Upper B" };
+    expect(todaysWorkout(planned, [other]).met).toBe(false); expect(trainNote(todaysWorkout(planned, [other]))).toBe("About 35 min. Upper B done");
+    expect(trainNote(todaysWorkout(planned, [{ ...other, name: "lower a " }]))).toBe("30 min trained");
+    expect(trainNote(todaysWorkout(null, [{ ...ran, minutes: null }]))).toBe("1 session");
   });
 });
+const held = meal("12:30", { verdict: "blocked", reason: "x" });
 describe("the sentence", () => {
+  it("meals are done only when every place in the plan is eaten", () => {
+    const slots = (...eaten: boolean[]) => eaten.map((x) => ({ meal: x ? {} : null, eaten: x })) as unknown as Parameters<typeof mealsAhead>[0];
+    expect([mealsAhead(slots(true, true), null), mealsAhead(slots(true, false), null), mealsAhead([], null)]).toEqual(["done", "unplanned", "unplanned"]);
+  });
   it.each<[string, Parameters<typeof daySentence>[0], string]>([
-    ["room before the meal", { workout: pending, meal: meal("18:30"), minutes: 1050, after: null }, "There's time for Lower A before Bean stew at 6:30 pm."],
-    ["no room", { workout: pending, meal: meal("18:30"), minutes: 1080, after: null }, "Eat first: Bean stew at 6:30 pm. Then Lower A."],
-    ["the meal is overdue", { workout: pending, meal: meal("12:30"), minutes: 780, after: null }, "Eat first: Bean stew. Then Lower A."],
-    ["a meal the rules hold is not named", { workout: pending, meal: meal("12:30", { verdict: "unknown", reason: "x" }), minutes: 780, after: null }, "Eat first: your next meal. Then Lower A."],
-    ["done, food left", { workout: todaysWorkout(null, [ran]), meal: meal("18:30"), minutes: 1050, after: null }, "Training's done. Now eat: Bean stew, planned for 6:30 pm."],
-    ["rest", { workout: todaysWorkout(null, []), meal: meal("18:30"), minutes: 1050, after: { name: "Lower A", when: "tomorrow" } }, "Rest day. Lower A is next, tomorrow."],
+    ["room before the meal", { workout: pending, meal: meal("18:30"), meals: "next", minutes: 1050, after: null }, "There's time for Lower A before Bean stew at 6:30 pm."],
+    ["no room", { workout: pending, meal: meal("18:30"), meals: "next", minutes: 1080, after: null }, "Eat first: Bean stew at 6:30 pm. Then Lower A."],
+    ["the meal is overdue", { workout: pending, meal: meal("12:30"), meals: "next", minutes: 780, after: null }, "Eat first: Bean stew. Then Lower A."],
+    ["a meal the rules hold is neither named nor advised", { workout: pending, meal: held, meals: "next", minutes: 780, after: null },
+      "Lower A is on today's plan, about 35 min. Check your next meal on Today before you eat it."],
+    ["held after training", { workout: todaysWorkout(null, [ran]), meal: held, meals: "next", minutes: 780, after: null }, "Training's done. Check your next meal on Today before you eat it."],
+    ["held on a quiet day", { workout: todaysWorkout(null, []), meal: held, meals: "next", minutes: 780, after: null }, "No session planned today. Check your next meal on Today before you eat it."],
+    ["a meal hours past is not a reason to wait", { workout: pending, meal: meal("08:00"), meals: "next", minutes: 780, after: null }, "Bean stew was planned for 8:00 am and isn't logged. Lower A is still open."],
+    ["no meal planned is not all meals eaten", { workout: todaysWorkout(null, [ran]), meal: null, meals: "unplanned", minutes: 780, after: null }, "Training's done. No other meal is planned yet."],
+    ["everything done", { workout: todaysWorkout(null, [ran]), meal: null, meals: "done", minutes: 780, after: null }, "Training and meals are done. The rest is sleep."],
+    ["done, food left", { workout: todaysWorkout(null, [ran]), meal: meal("18:30"), meals: "next", minutes: 1050, after: null }, "Training's done. Now eat: Bean stew, planned for 6:30 pm."],
+    ["rest", { workout: todaysWorkout(null, []), meal: meal("18:30"), meals: "next", minutes: 1050, after: { name: "Lower A", when: "tomorrow" } }, "Rest day. Lower A is next, tomorrow."],
   ])("%s", (_, input, words) => { expect(daySentence(input)).toBe(words); });
 });
 describe("food and sleep", () => {
@@ -61,18 +88,26 @@ describe("food and sleep", () => {
     expect(easeOff({ workout: pending, sleep: null, dynamic: null })).toBeNull();
     expect(easeOff({ workout: todaysWorkout(null, [ran]), sleep: 300, dynamic: null })).toBeNull();
     expect(lastNight([{ date: "2027-03-08", minutes: 400 }, { date: "2027-03-07", minutes: 300 }], "2027-03-08")).toBe(300);
+    expect(lastNight([{ date: "2027-03-07", minutes: null, manual: { minutes: 330 } }], "2027-03-08")).toBe(330);
   });
   it("never says 60 minutes", () => { expect([359.6, 320].map(sleepText)).toEqual(["6 h 0 min", "5 h 20 min"]); });
   it("offers training food only for rest-day numbers nobody chose", () => {
-    const base = { workout: pending, dayType: "rest" as const, override: undefined, training: macros(2200), rest: macros(2000), dynamic: dynamic({}) };
+    const base = { workout: pending, dayType: "rest" as const, override: undefined, training: macros(2200), rest: macros(2000), unadjusted: true };
     expect(restDayFood(base)).toEqual({ from: 2000, to: 2200 });
     for (const over of [{ override: "rest" as const }, { dayType: "training-10" as const }, { training: macros(2000) },
-      { dynamic: dynamic({ status: "active" }) }, { workout: todaysWorkout(null, []) }]) expect(restDayFood({ ...base, ...over })).toBeNull();
+      { unadjusted: false }, { workout: todaysWorkout(null, []) }]) expect(restDayFood({ ...base, ...over })).toBeNull();
   });
   it("claims more food only when the engine added it", () => {
     const moved = { delta: { kcal: 180 }, exercise: { addedKcal: 180 } };
     expect(foodMoved(dynamic({ ...moved, status: "active" }))).toBe("More."); expect(foodMoved(dynamic(moved))).toBeNull();
     expect(foodMoved(dynamic({ status: "active", delta: { kcal: 50 } }))).toBeNull();
+  });
+});
+describe("the running adjustment", () => {
+  it("is stated beside the plan's own number, and only when it is about the same target", () => {
+    const active = dynamic({ status: "active", baseline: macros(2000), dynamic: macros(2180) });
+    expect(adjustedLeft(active, macros(2000), macros(1100), false)).toBe("With today's adjustment: 1,080 kcal left.");
+    expect(adjustedLeft(active, macros(2200), macros(1100), false)).toBeNull(); expect(adjustedLeft(dynamic({}), macros(2000), macros(0), false)).toBeNull();
   });
 });
 describe("the finished lift", () => {
@@ -83,10 +118,22 @@ describe("the finished lift", () => {
   it("compares each movement with the last lift that had it, gains first", () => {
     const now = lift("c", "2027-03-08", [set("Row", 40, 8), set("Squat", 105, 5), set("Press", 30, 9), set("Curl", 20, 8, { side: "left" })]);
     const old = [lift("a", "2027-03-01", [set("squat", 100, 5), set("Press", 30, 9)]), lift("b", "2027-03-05", [set("Row", 45, 8), set("Curl", 15, 8)])];
-    expect(liftLines(now.session, [now, ...old], 4)).toEqual([
+    expect(liftLines(now.session, [now, ...old]).map(({ exercise, best, change, up }) => ({ exercise, best, change, up }))).toEqual([
       { exercise: "Squat", best: "105 lb × 5 reps", change: "Up 5 lb", up: true },
       { exercise: "Row", best: "40 lb × 8 reps", change: "Last time 45 lb", up: false },
       { exercise: "Press", best: "30 lb × 9 reps", change: "Same as last time", up: false },
-      { exercise: "Curl", best: "20 lb × 8 reps", change: null, up: false }]);
+      { exercise: "Curl, left", best: "20 lb × 8 reps", change: null, up: false }]);
+  });
+  it("sets only like against like: units, sides, help and unknown loads", () => {
+    const was = lift("a", "2027-03-01", [set("Pull-up", -20, 6, { unit: "lb", bodyweight: true }), set("Squat", 60, 5, { unit: "kg" }), set("Hinge", null, 8, { bodyweight: false }), set("Dip", null, 8)]);
+    const now = lift("b", "2027-03-08", [set("Pull-up", -10, 6, { unit: "lb", bodyweight: true }), set("Squat", 100, 5), set("Hinge", null, 10, { bodyweight: false }),
+      set("Dip", 0, 9, { unit: "lb", bodyweight: true }), set("Curl", 20, 8, { side: "left" }), set("Curl", 25, 8, { side: "right" })]);
+    expect(liftLines(now.session, [now, was]).map((l) => [l.exercise, l.best, l.change])).toEqual([
+      ["Pull-up", "bodyweight with 10 lb of help × 6 reps", "10 lb less help"], ["Dip", "bodyweight × 9 reps", "Up 1 rep"], ["Squat", "100 lb × 5 reps", null],
+      ["Hinge", "load unknown × 10 reps", null], ["Curl, left", "20 lb × 8 reps", null], ["Curl, right", "25 lb × 8 reps", null]]);
+  });
+  it("never compares with a session the account refused", () => {
+    const now = lift("b", "2027-03-08", [set("Squat", 100, 5)]); const refused = { ...lift("a", "2027-03-01", [set("Squat", 90, 5)]), blocked: "workout_taken" };
+    expect(liftLines(now.session, [now, refused])[0].change).toBeNull();
   });
 });

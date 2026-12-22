@@ -1,17 +1,20 @@
 "use client";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
+import RuleMark from "@/components/ui/RuleMark";
 import Button from "@/components/ui/Button";
 import type { AccountHandle } from "@/lib/device/account";
 import { savePlanDay } from "@/lib/plan-day-client";
 import { dayHasPartialNutrition } from "@/lib/resolve";
 import { resolveTargets } from "@/lib/targets";
-import { daySentence, easeOff, finishedOn, foodLeft, foodMoved, restDayFood, SHORT_NIGHT_MIN, sleepText, todaysWorkout, workoutAfter,
-  workoutOn } from "@/lib/training/day-brief";
+import { adjustedLeft, daySentence, easeOff, finishedOn, foodLeft, foodMoved, mealsAhead, restDayFood, SHORT_NIGHT_MIN, sleepText, todaysWorkout,
+  trainNote, workoutAfter, workoutOn } from "@/lib/training/day-brief";
 import type { ProgramDoc } from "@/lib/training/program-builder";
+import type { StoredDay } from "@/lib/types";
 import type { TrainingView } from "./store";
 import { AlertLine } from "./ui";
-import { hasTargets, useDayNow, useFoodToday, useRecovery, type DayNow } from "./useFoodToday";
+import { todayIso } from "@/lib/settings/date";
+import { hasTargets, stillUnadjusted, useDayNow, useFoodToday, useRecovery, type DayNow } from "./useFoodToday";
 
 type Props = { h: AccountHandle; view: TrainingView; program: ProgramDoc | null; planned: string | null };
 
@@ -25,38 +28,47 @@ const Part = ({ label, value, note, state }: { label: string; value: ReactNode; 
     <strong>{value}</strong>{note && <span>{note}</span>}</li>;
 
 function Card({ h, view, program, planned, now, again }: Props & { now: DayNow; again: () => void }) {
-  const { today, store, minutes } = now;
-  const [save, setSave] = useState<"saving" | "failed" | null>(null);
+  const { today, store, minutes, pass } = now;
+  const [save, setSave] = useState<"saving" | string | null>(null);
   const workout = todaysWorkout(workoutOn(program, planned, today), finishedOn(today, view.sessions ?? [], view.recent));
   const override = store.days[today]?.dayTypeOverride;
   const food = useFoodToday(h, now);
-  const sent = view.sessions?.filter((s) => s.sync === "synced" && workout.done.some((d) => d.id === s.session.id)).length ?? 0;
-  const { settled, sleep, dynamic } = useRecovery(h, today, `${sent}|${workout.done.length}|${override ?? ""}`);
+  // What the account has of today's sessions decides its adjustment: a corrected time or a late send is a new question.
+  const sent = view.sessions?.filter((s) => s.sync === "synced").map((s) => workout.done.find((d) => d.id === s.session.id))
+    .map((d) => d && `${d.id}:${d.endedAt}:${d.minutes}`).join() ?? "";
+  const { settled, sleep, sleepUnread, dynamic, unadjusted } = useRecovery(h, today, `${pass}|${sent}|${workout.done.length}|${override ?? ""}`);
   if (!food?.day.targets) return <section aria-label="Your day" className="day-card" aria-busy="true">
     <p className="train-mono-overline m-0">Your day</p><p className="day-words m-0">Checking your plan</p></section>;
-  const { day, next } = food;
-  const left = foodLeft(food.day.targets, day.consumed, dayHasPartialNutrition(day));
+  const { day, next, checking } = food; const partial = dayHasPartialNutrition(day);
+  const left = foodLeft(food.day.targets, day.consumed, partial);
   const ease = easeOff({ workout, sleep, dynamic });
-  const moved = foodMoved(dynamic);
-  const swap = settled ? restDayFood({ workout, dayType: day.dayType, override, dynamic,
+  const moved = [foodMoved(dynamic), adjustedLeft(dynamic, food.day.targets, day.consumed, partial)].filter(Boolean).join(" ");
+  const swap = restDayFood({ workout, dayType: day.dayType, override, unadjusted,
     training: resolveTargets("training-10", store.settings, today)?.macros ?? null,
-    rest: resolveTargets("rest", store.settings, today)?.macros ?? null }) : null;
-  const trained = workout.done.reduce((sum, d) => sum + d.minutes, 0);
+    rest: resolveTargets("rest", store.settings, today)?.macros ?? null });
   const plan = workout.planned;
   const fuelUp = async () => {
     setSave("saving");
-    try { await savePlanDay(today, { dayTypeOverride: "training-10" }, { account: h }); setSave(null); again(); }
-    catch { setSave("failed"); }
+    let changed = false;
+    // The offer was read a while ago: the day, the person's own choice and the running adjustment are looked at again.
+    const guard = (held: StoredDay | undefined) => { if (todayIso() !== today || held?.dayTypeOverride !== undefined) { changed = true; throw new Error("The day changed."); } };
+    try {
+      if (!await stillUnadjusted(h, today)) { setSave("Couldn't confirm your food for today. Try again."); again(); return; }
+      await savePlanDay(today, { dayTypeOverride: "training-10" }, { account: h, guard }); setSave(null); again();
+    } catch { if (changed) { setSave(null); again(); } else setSave("Couldn't save. Try again."); }
   };
   return <section aria-label="Your day" className="day-card">
     <p className="train-mono-overline m-0">Your day</p>
-    <h2 className="day-words m-0">{daySentence({ workout, meal: next, minutes, after: workoutAfter(program, today) })}</h2>
+    <h2 className="day-words m-0">{checking ? "Checking your plan"
+      : daySentence({ workout, meal: next, meals: mealsAhead(day.slots, next), minutes, after: workoutAfter(program, today) })}</h2>
+    {!checking && next?.mark && <div className="flex flex-wrap items-center gap-x-4 gap-y-1"><RuleMark mark={next.mark} />
+      <Link href="/" className="inline-flex min-h-11 items-center underline">Open Today</Link></div>}
     <ul className="day-strip">
-      <Part label="Fuel" value={left.kcal} note={left.protein} state={workout.met && next ? "next" : "quiet"} />
+      <Part label="Fuel" value={left.kcal} note={left.protein} state={workout.met && next && !next.mark ? "next" : "quiet"} />
       <Part label="Train" value={plan && !workout.met ? plan.name : workout.done.length > 0 ? "Done" : "Rest day"}
-        note={workout.done.length > 0 ? `${trained} min trained` : plan?.minutes ? `About ${plan.minutes} min` : null}
+        note={trainNote(workout)}
         state={plan && !workout.met ? "next" : workout.met ? "done" : "quiet"} />
-      <Part label="Sleep" value={sleep === null ? (settled ? "No reading" : "Checking") : sleepText(sleep)}
+      <Part label="Sleep" value={sleep === null ? (!settled ? "Checking" : sleepUnread ? "Not read" : "No reading") : sleepText(sleep)}
         note={sleep === null ? null : sleep < SHORT_NIGHT_MIN ? "Short night" : "Last night"} state="quiet" />
     </ul>
     {ease && <p className="day-note m-0">{ease}</p>}
@@ -66,6 +78,6 @@ function Card({ h, view, program, planned, now, again }: Props & { now: DayNow; 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button variant="secondary" disabled={save === "saving"} onClick={() => { void fuelUp(); }}>Fuel today as a training day</Button>
         <Link href="/settings#goals" className="inline-flex min-h-11 items-center underline">Set training days</Link></div>
-      {save === "failed" && <AlertLine text="Couldn't save. Try again." />}</div>}
+      {save !== null && save !== "saving" && <AlertLine text={save} />}</div>}
   </section>;
 }

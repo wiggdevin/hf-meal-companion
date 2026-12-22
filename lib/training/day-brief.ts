@@ -1,24 +1,27 @@
 // Pure words and figures that join today's training, food and sleep. Reads only: it never sets a target, and short sleep never lowers food.
 import type { LiquidDynamicResult } from "@/lib/nutrition/liquid-dynamic-types";
+import { localDateOf } from "@/lib/health/daily";
+import type { ManualSleep, SleepNight } from "@/lib/health/workouts";
 import { clock12 } from "@/lib/recipes-hub/put-in-meal";
-import { localIsoDate } from "@/lib/settings/date";
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import type { NextMeal } from "@/lib/today/board";
-import { bestOfExercise } from "@/lib/training/insights";
+import { loadText, repsText } from "@/lib/training/figures";
 import type { ProgramDoc } from "@/lib/training/program-builder";
-import type { SessionKind, TrainingSession, TrainingSummary } from "@/lib/training/schema";
+import type { SessionKind, TrainingSession, TrainingSet, TrainingSummary } from "@/lib/training/schema";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
-import { activeMs, exerciseKey, liveSets } from "@/lib/training/shared";
-import type { DayType, Macros } from "@/lib/types";
+import { activeMs, exerciseKey, isRefusedSession, liveSets } from "@/lib/training/shared";
+import type { DayType, Macros, ResolvedDay } from "@/lib/types";
 
 /** Under six hours counts as a short night, as in the food engine. */
 export const SHORT_NIGHT_MIN = 360;
 /** Room to change and cool down around a session, on top of its own length. */
 const AROUND_MIN = 15;
+/** Past this a meal is a question of logging, not of eating before a session. */
+const LATE_MIN = 120;
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 export type PlannedWorkout = { name: string; kind: "lift" | "run"; minutes: number | null };
-export type FinishedWorkout = { id: string; kind: SessionKind; name: string | null; minutes: number; endedAt: string };
+export type FinishedWorkout = { id: string; kind: SessionKind; name: string | null; minutes: number | null; endedAt: string };
 export type TodaysWorkout = { planned: PlannedWorkout | null; done: FinishedWorkout[]; met: boolean };
 
 const programDay = (doc: ProgramDoc, date: string): PlannedWorkout | null => {
@@ -41,42 +44,72 @@ export function workoutAfter(program: ProgramDoc | null, date: string): { name: 
   return null;
 }
 
+/** The date a session belongs to is the day it began, where it began: a lift that runs past midnight is still that evening's lift. */
 export function finishedOn(date: string, sessions: readonly LocalTrainingSession[], recent: readonly TrainingSummary[]): FinishedWorkout[] {
   const out = new Map<string, FinishedWorkout>();
-  const on = (at: string | null): at is string => at !== null && localIsoDate(new Date(at)) === date;
-  for (const { session: s } of sessions) if (s.status === "finished" && on(s.endedAt)) {
+  const on = (s: { startedAt: string; tz: string }) => localDateOf(s.startedAt, s.tz) === date;
+  const local = new Set<string>();
+  for (const held of sessions) {
+    if (isRefusedSession(held)) continue; // The account's own row, if there is one, speaks for it.
+    const s = held.session; local.add(s.id);
+    if (s.status !== "finished" || s.endedAt === null || !on(s)) continue;
     out.set(s.id, { id: s.id, kind: s.kind, name: s.details.title, endedAt: s.endedAt, minutes: Math.round(activeMs(s, new Date(s.endedAt)) / 60_000) });
   }
-  const local = new Set(sessions.map((s) => s.session.id));
-  for (const r of recent) if (!local.has(r.id) && on(r.endedAt)) {
-    out.set(r.id, { id: r.id, kind: r.kind, name: r.title, endedAt: r.endedAt, minutes: Math.round((Date.parse(r.endedAt) - Date.parse(r.startedAt)) / 60_000) });
+  // A summary knows when it ended, not how long was paused, so it claims no minutes.
+  for (const r of recent) if (!local.has(r.id) && r.endedAt !== null && on(r)) {
+    out.set(r.id, { id: r.id, kind: r.kind, name: r.title, endedAt: r.endedAt, minutes: null });
   }
   return [...out.values()].sort((a, b) => a.endedAt.localeCompare(b.endedAt));
 }
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** A lift with another name is another lift. One without a name, or any run on a run day, counts. */
+const meets = (plan: PlannedWorkout, d: FinishedWorkout) =>
+  d.kind === plan.kind && (plan.kind === "run" || d.name === null || sameName(d.name, plan.name));
 export const todaysWorkout = (planned: PlannedWorkout | null, done: FinishedWorkout[]): TodaysWorkout =>
-  ({ planned, done, met: planned === null ? done.length > 0 : done.some((d) => d.kind === planned.kind) });
+  ({ planned, done, met: planned === null ? done.length > 0 : done.some((d) => meets(planned, d)) });
+const KIND: Record<SessionKind, string> = { lift: "Lift", run: "Run", ride: "Ride" };
+/** The line under Train: the minutes of what met the plan, or what else was done while the plan is still open. */
+export function trainNote({ planned, done, met }: TodaysWorkout): string | null {
+  if (planned && !met) {
+    const also = [...new Set(done.map((d) => d.name ?? KIND[d.kind]))].join(", ");
+    return [planned.minutes ? `About ${planned.minutes} min` : "", also && `${also} done`].filter(Boolean).join(". ") || null;
+  }
+  if (done.length === 0) return null;
+  return done.some((d) => d.minutes === null) ? `${done.length} ${done.length === 1 ? "session" : "sessions"}`
+    : `${done.reduce((sum, d) => sum + (d.minutes ?? 0), 0)} min trained`;
+}
+
+/** What is ahead on the plate. An empty place in the plan is not a meal eaten. */
+export type MealsAhead = "next" | "done" | "unplanned";
+export const mealsAhead = (slots: ResolvedDay["slots"], next: NextMeal | null): MealsAhead =>
+  next ? "next" : slots.length > 0 && slots.every((s) => s.eaten) ? "done" : "unplanned";
+export const minutesUntil = (time: string, minutes: number) => { const [h, m] = time.split(":").map(Number); return h * 60 + m - minutes; };
 
 const about = (n: number | null) => (n === null ? "" : `, about ${n} min`);
-/** A meal the rules have not cleared is never called by its name. */
-const mealName = (meal: NextMeal) => (meal.mark ? "your next meal" : meal.name);
+const LOOK_FIRST = "Check your next meal on Today before you eat it.";
 
-/** One sentence on what comes next, in the order that serves both the session and the food. */
-export function daySentence(p: { workout: TodaysWorkout; meal: NextMeal | null; minutes: number; after: { name: string; when: string } | null }): string {
-  const { workout: { planned, done, met }, meal, minutes, after } = p;
+/** One sentence on what comes next. A meal the rules have not cleared is never named, and never told to be eaten. */
+export function daySentence(p: {
+  workout: TodaysWorkout; meal: NextMeal | null; meals: MealsAhead; minutes: number; after: { name: string; when: string } | null;
+}): string {
+  const { workout: { planned, done, met }, meal, meals, minutes, after } = p;
+  const gap = meal ? minutesUntil(meal.time, minutes) : 0; const at = meal ? clock12(meal.time) : "";
   if (planned && !met) {
-    if (!meal) return `${planned.name} is what's left today${about(planned.minutes)}.`;
-    const [h, m] = meal.time.split(":").map(Number);
-    const gap = h * 60 + m - minutes;
-    return gap >= (planned.minutes ?? 45) + AROUND_MIN
-      ? `There's time for ${planned.name} before ${mealName(meal)} at ${clock12(meal.time)}.`
-      : gap > 0 ? `Eat first: ${mealName(meal)} at ${clock12(meal.time)}. Then ${planned.name}.`
-        : `Eat first: ${mealName(meal)}. Then ${planned.name}.`;
+    const open = `${planned.name} is ${meals === "done" ? "what's left today" : "on today's plan"}${about(planned.minutes)}.`;
+    if (!meal) return meals === "done" ? open : `${open} No other meal is planned yet.`;
+    if (meal.mark) return `${open} ${LOOK_FIRST}`;
+    if (gap < -LATE_MIN) return `${meal.name} was planned for ${at} and isn't logged. ${planned.name} is still open.`;
+    return gap >= (planned.minutes ?? 45) + AROUND_MIN ? `There's time for ${planned.name} before ${meal.name} at ${at}.`
+      : gap > 0 ? `Eat first: ${meal.name} at ${at}. Then ${planned.name}.` : `Eat first: ${meal.name}. Then ${planned.name}.`;
   }
   if (done.length > 0) {
-    return meal ? `Training's done. Now eat: ${mealName(meal)}, planned for ${clock12(meal.time)}.` : "Training and meals are done. The rest is sleep.";
+    if (!meal) return meals === "done" ? "Training and meals are done. The rest is sleep." : "Training's done. No other meal is planned yet.";
+    return meal.mark ? `Training's done. ${LOOK_FIRST}` : `Training's done. Now eat: ${meal.name}, planned for ${at}.`;
   }
   if (after) return `Rest day. ${after.name} is next, ${after.when}.`;
-  return meal ? `No session planned today. Next up is ${mealName(meal)} at ${clock12(meal.time)}.` : "No session planned today, and no meals left.";
+  if (!meal) return meals === "done" ? "No session planned today, and every planned meal is logged." : "No session planned today, and no other meal yet.";
+  if (meal.mark) return `No session planned today. ${LOOK_FIRST}`;
+  return gap < 0 ? `No session planned today. ${meal.name} was planned for ${at}.` : `No session planned today. Next up is ${meal.name} at ${at}.`;
 }
 
 export function foodLeft(targets: Macros, consumed: Macros, partial: boolean): { kcal: string; protein: string } {
@@ -89,9 +122,10 @@ export function foodLeft(targets: Macros, consumed: Macros, partial: boolean): {
 }
 
 export const sleepText = (min: number) => { const m = Math.round(min); return `${Math.floor(m / 60)} h ${m % 60} min`; };
-/** Last night is filed under the day it began. */
-export function lastNight(nights: readonly { date: string; minutes: number | null }[], today: string): number | null {
-  const of = (d: string) => nights.find((n) => n.date === d)?.minutes ?? null;
+type Night = Pick<SleepNight, "date" | "minutes"> & { manual?: Pick<ManualSleep, "minutes"> | null };
+/** Last night is filed under the day it began. A night typed in by hand counts when nothing measured it. */
+export function lastNight(nights: readonly Night[], today: string): number | null {
+  const of = (d: string) => { const n = nights.find((x) => x.date === d); return n?.minutes ?? n?.manual?.minutes ?? null; };
   return of(shiftCalendarDay(today, -1)) ?? of(today);
 }
 export function easeOff(p: { workout: TodaysWorkout; sleep: number | null; dynamic: LiquidDynamicResult | null }): string | null {
@@ -103,20 +137,27 @@ export function easeOff(p: { workout: TodaysWorkout; sleep: number | null; dynam
   return `${why} ${planned.kind === "run" ? "Keep the pace easy" : "Leave two reps in reserve on every set"}. Your food isn't cut for it.`;
 }
 
-/** Food is on rest-day numbers while a session is planned or done, and nobody chose that. */
+/** Food is on rest-day numbers while a session is planned or done, and nobody chose that. `unadjusted` is a fresh answer that no daily adjustment runs:
+ * without it a training day could come on top of food already added for the same session. */
 export function restDayFood(p: {
-  workout: TodaysWorkout; dayType: DayType; override: DayType | undefined; training: Macros | null; rest: Macros | null; dynamic: LiquidDynamicResult | null;
+  workout: TodaysWorkout; dayType: DayType; override: DayType | undefined; training: Macros | null; rest: Macros | null; unadjusted: boolean;
 }): { from: number; to: number } | null {
-  const { workout, dayType, override, training, rest, dynamic } = p;
-  if ((!workout.planned && workout.done.length === 0) || dayType !== "rest" || override !== undefined || !training || !rest) return null;
+  const { workout, dayType, override, training, rest, unadjusted } = p;
+  if (!unadjusted || (!workout.planned && workout.done.length === 0) || dayType !== "rest" || override !== undefined || !training || !rest) return null;
   const [from, to] = [Math.round(rest.kcal), Math.round(training.kcal)];
-  return from === to || dynamic?.status === "active" ? null : { from, to };
+  return from === to ? null : { from, to };
 }
 /** Only what the engine really added: nothing is claimed while daily adjustments are off. */
 export const foodMoved = (dynamic: LiquidDynamicResult | null): string | null =>
   dynamic?.status === "active" && dynamic.exercise.addedKcal > 0 && (dynamic.delta?.kcal ?? 0) > 0 ? dynamic.summary : null;
+/** The plan's own number stays the one Today shows; this is what is left once the running adjustment is counted. */
+export function adjustedLeft(dynamic: LiquidDynamicResult | null, targets: Macros, consumed: Macros, partial: boolean): string | null {
+  if (dynamic?.status !== "active" || !dynamic.dynamic || !dynamic.baseline) return null;
+  if (Math.abs(dynamic.baseline.kcal - targets.kcal) > 1 || Math.abs(dynamic.dynamic.kcal - targets.kcal) < 1) return null;
+  return `With today's adjustment: ${foodLeft(dynamic.dynamic, consumed, partial).kcal}.`;
+}
 
-export type LiftLine = { exercise: string; best: string; change: string | null; up: boolean };
+export type LiftLine = { key: string; exercise: string; best: string; change: string | null; up: boolean };
 const num = (n: number) => String(Number(n.toFixed(2)));
 const doneSets = (s: TrainingSession) => liveSets(s).filter((x) => x.done);
 export function liftTotals(s: TrainingSession): { sets: number; volume: string | null } {
@@ -125,34 +166,38 @@ export function liftTotals(s: TrainingSession): { sets: number; volume: string |
   const parts = (["kg", "lb"] as const).filter((u) => sum[u] > 0).map((u) => `${Math.round(sum[u]).toLocaleString("en-US")} ${u}`);
   return { sets: sets.length, volume: parts.length ? parts.join(" + ") : null };
 }
-/** Each movement's best set against the last lift on this phone that had it. Gains come first. */
-export function liftLines(s: TrainingSession, sessions: readonly LocalTrainingSession[], max = 3): LiftLine[] {
-  const earlier = sessions.map((x) => x.session)
+type SetGroup = { exercise: string; side: string; sets: TrainingSet[] };
+/** Only like is set against like: the same movement, side and unit, and bodyweight apart from a bar. */
+function setGroups(s: TrainingSession): Map<string, SetGroup> {
+  const out = new Map<string, SetGroup>();
+  for (const x of doneSets(s)) {
+    if (x.reps === null && x.load === null) continue;
+    const plain = x.bodyweight && (x.load === null || x.load === 0);
+    const key = [exerciseKey(x.exercise), x.side ?? "", x.bodyweight, plain ? "plain" : x.load === null ? "unknown" : `${x.unit}${x.load < 0 ? " help" : ""}`].join("|");
+    const group = out.get(key) ?? { exercise: x.exercise, side: x.side ?? "", sets: [] };
+    group.sets.push(x); out.set(key, group);
+  }
+  return out;
+}
+const bestSet = (sets: readonly TrainingSet[]) =>
+  sets.reduce((best, x) => ((x.load ?? 0) - (best.load ?? 0) || (x.reps ?? -1) - (best.reps ?? -1)) > 0 ? x : best);
+function changeFrom(now: TrainingSet, before: TrainingSet): Pick<LiftLine, "change" | "up"> {
+  if (!now.bodyweight && now.load === null) return { change: null, up: false };
+  const by = (now.load ?? 0) - (before.load ?? 0); const help = (now.load ?? 0) < 0;
+  if (by !== 0) return by > 0 ? { change: help ? `${num(by)} ${now.unit} less help` : `Up ${num(by)} ${now.unit}`, up: true } : { change: `Last time ${loadText(before)}`, up: false };
+  if (now.reps === null || before.reps === null) return { change: null, up: false };
+  const more = now.reps - before.reps;
+  return more === 0 ? { change: "Same as last time", up: false }
+    : { change: more > 0 ? `Up ${repsText(more)}` : `Last time ${repsText(before.reps)}`, up: more > 0 };
+}
+/** Each movement's best set against the last lift on this phone that had one like it. Gains come first. */
+export function liftLines(s: TrainingSession, sessions: readonly LocalTrainingSession[]): LiftLine[] {
+  const earlier = sessions.filter((x) => !isRefusedSession(x)).map((x) => x.session)
     .filter((x) => x.kind === "lift" && x.status === "finished" && x.id !== s.id && Date.parse(x.startedAt) < Date.parse(s.startedAt))
-    .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
-  const names = new Map(doneSets(s).map((x) => [exerciseKey(x.exercise), x.exercise]));
-  const best = (of: TrainingSession, key: string) => {
-    const sets = doneSets(of).filter((x) => exerciseKey(x.exercise) === key);
-    // One arm against two, or a plain set against a bodyweight one, is no comparison.
-    return sets.length ? { ...bestOfExercise(sets), how: [...new Set(sets.map((x) => `${x.side}|${x.bodyweight}`))].sort().join() } : null;
-  };
-  const lines = [...names].map(([key, exercise]): LiftLine | null => {
-    const now = best(s, key); if (!now || (now.reps === null && now.load === null)) return null;
-    const reps = now.reps === null ? "" : `${now.reps} ${now.reps === 1 ? "rep" : "reps"}`;
-    const load = now.load === null || now.load <= 0 ? "" : `${num(now.load)} ${now.unit}`;
-    const text = [load, reps].filter(Boolean).join(" × "); if (!text) return null;
-    let before: ReturnType<typeof best> = null;
-    for (const e of earlier) if ((before = best(e, key))) break;
-    const line = { exercise, best: text, change: null, up: false };
-    if (!before || before.how !== now.how) return line;
-    if (now.load !== null && before.load !== null) {
-      if (now.unit !== before.unit) return line;
-      const by = Number((now.load - before.load).toFixed(2));
-      if (by !== 0) return { ...line, change: by > 0 ? `Up ${num(by)} ${now.unit}` : `Last time ${num(before.load)} ${before.unit}`, up: by > 0 };
-    } else if (now.load !== before.load) return line;
-    if (now.reps === null || before.reps === null) return line;
-    const by = now.reps - before.reps;
-    return { ...line, change: by > 0 ? `Up ${by} ${by === 1 ? "rep" : "reps"}` : by === 0 ? "Same as last time" : `Last time ${before.reps} reps`, up: by > 0 };
-  });
-  return lines.filter((l): l is LiftLine => l !== null).sort((a, b) => Number(b.up) - Number(a.up)).slice(0, max);
+    .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt)).map(setGroups);
+  return [...setGroups(s)].map(([key, { exercise, side, sets }]): LiftLine => {
+    const now = bestSet(sets), before = earlier.find((e) => e.has(key))?.get(key);
+    return { key, exercise: side ? `${exercise}, ${side}` : exercise, best: `${loadText(now)}${now.reps === null ? "" : ` × ${repsText(now.reps)}`}`,
+      ...(before ? changeFrom(now, bestSet(before.sets)) : { change: null, up: false }) };
+  }).sort((a, b) => Number(b.up) - Number(a.up));
 }
