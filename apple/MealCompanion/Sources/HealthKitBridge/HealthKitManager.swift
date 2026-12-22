@@ -38,7 +38,7 @@ public struct HealthChangeSet: Sendable, Hashable {
                               workouts: changes.flatMap(\.workouts), deleted: changes.flatMap(\.deleted))
     }
     public var anchors: [String: Data] {
-        Dictionary(uniqueKeysWithValues: changes.compactMap { c in c.newAnchor.map { (c.key.rawValue, $0) } })
+        Dictionary(changes.compactMap { c in c.newAnchor.map { (c.key.rawValue, $0) } }, uniquingKeysWith: { $1 })
     }
     public var hasMore: Bool { changes.contains(where: \.hasMore) }
 }

@@ -64,17 +64,19 @@ public final class LiveHealthKitProvider: HealthDataProvider {
     /// One type failing to read does not hold back the others; its cursor stays put and it is read again.
     public func totals(since anchors: [String: Data], timeZone: TimeZone, now: Date) async throws -> HealthChangeSet {
         guard isAvailable else { throw HealthBridgeError.unavailable }
-        var out: [HealthTypeChanges] = [], failure: (any Error)?
+        var out: [HealthTypeChanges] = [], notes: [HealthTypeChanges] = [], failure: (any Error)?
         for (type, key) in HourlyTotals.keys {
             guard let spec = Self.quantities.first(where: { $0.sampleType == type }),
                   let window = HourlyTotals.window(cursor: anchors[key.rawValue], now: now, timeZone: timeZone) else { continue }
             do {
                 let totals = try await run { try await self.hourlySums(spec, from: window.start, to: now) }
-                out.append(HourlyTotals.changes(type, key: key, totals: totals, window: window, now: now))
+                let change = HourlyTotals.changes(type, key: key, totals: totals, window: window, now: now)
+                out.append(change)
+                if let note = HourlyTotals.note(change, window: window) { notes.append(note) }
             } catch { failure = failure ?? error }
         }
         if out.isEmpty, let failure { throw failure }
-        return HealthChangeSet(changes: HourlyTotals.todayFirst(out, now: now, timeZone: timeZone), sentAt: now, timeZone: timeZone)
+        return HealthChangeSet(changes: notes + HourlyTotals.todayFirst(out, now: now, timeZone: timeZone), sentAt: now, timeZone: timeZone)
     }
     private func hourlySums(_ spec: QuantitySpec, from start: Date, to now: Date) async throws -> [Date: Double] {
         let unit = spec.unit()

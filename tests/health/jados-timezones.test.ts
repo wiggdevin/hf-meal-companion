@@ -114,6 +114,7 @@ describe("2027 US DST transitions, dayProgress (JE-007), and midnight", () => {
     expect(added([["18:00", "18:20", 100], ["18:30", "18:50", 100]], 100)).toBe(100);
     expect(added([["18:00", "18:20", 100], ["18:30", "18:50", 100]], 200)).toBe(0);
     expect(added([["18:00", "18:20", 100], ["18:00", "18:20", 100]], 100)).toBe(0); // the same session twice
+    expect(added([["18:00", "18:20", 100], ["18:00", "18:20", 100], ["18:30", "18:50", 100]], 200)).toBe(0);
   });
 
   it.each([

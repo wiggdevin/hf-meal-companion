@@ -204,6 +204,36 @@ import Testing
         let allowed = HourlyTotals.window(cursor: none.newAnchor, now: now, timeZone: .gmt)
         #expect(allowed?.start == CalendarDay(now, in: .gmt).adding(days: -100).start(in: .gmt))
     }
+    @Test("An upload cut off halfway still remembers which hours it may have to zero, and starts over")
+    func hourlyNote() async throws {
+        let now = Self.at("2026-12-22T18:20:00Z"), hour = Self.at("2026-12-22T18:00:00Z")
+        let window = HourlyTotals.window(cursor: nil, now: now, timeZone: .gmt)!
+        let change = HourlyTotals.changes(Self.steps.type, key: Self.steps.key, totals: [hour - 7200: 500, hour: 50], window: window, now: now)
+        let note = HourlyTotals.note(change, window: window)!
+        #expect(note.isEmpty)
+        let dir = TempRoot(), store = LocalStore(account: "u1", serverURL: Self.appURL, root: dir.url)
+        struct Offline: Error {}
+        struct Provider: HealthDataProvider {
+            var list: [HealthTypeChanges]
+            var isAvailable: Bool { true }
+            func requestAuthorization() async throws {}
+            func hasRequestedAuthorization() async -> Bool { true }
+            func totals(since anchors: [String: Data], timeZone: TimeZone, now: Date) async throws -> HealthChangeSet { .init(changes: list) }
+            func changes(since anchors: [String: Data], timeZone: TimeZone, now: Date) async throws -> HealthChangeSet { .init(changes: []) }
+            func write(_ entry: NutritionEntry) async throws {}
+            func recentWorkouts(days: Int) async throws -> [WorkoutRecord] { [] }
+            func lastNightSleep(timeZone: TimeZone, now: Date) async throws -> SleepSummary? { nil }
+            func startObserving(_ onChange: @escaping @Sendable () async -> Void) async throws {}
+        }
+        let sync = HealthSyncCoordinator(provider: Provider(list: [note, change]), store: store, mode: .v2) { _ in throw Offline() }
+        await #expect(throws: Offline.self) { try await sync.sync(timeZone: .gmt, now: now) }
+        let retry = HourlyTotals.window(cursor: await store.anchor(for: Self.steps.key.rawValue, mode: .v2), now: now + 5, timeZone: .gmt)!
+        #expect(retry.start == window.start)
+        // The 16:00 steps were deleted before the retry: they go up as zero.
+        let next = HourlyTotals.changes(Self.steps.type, key: Self.steps.key, totals: [hour: 50], window: retry, now: now + 5)
+        #expect(next.samples.map(\.value) == [50, 0])
+        #expect(HourlyTotals.note(HourlyTotals.changes(Self.steps.type, key: Self.steps.key, totals: [:], window: retry, now: now), window: retry) == nil)
+    }
     @Test("Today's totals upload first, and a failing feed cannot hold them back")
     func totalsSurviveOtherFeeds() async throws {
         struct Broken: Error {}

@@ -52,6 +52,10 @@ describe("eachLocalDate & mergedDays", () => {
     for (const [a, b, steps] of [[400, 450, 450], [450, 400, 450], [0, 400, 400], [400, 0, 400], [400, 400, 400]]) {
       expect((await md([hourly("12:00", "13:00", a), hourly("12:00", "13:00", b)]))[0].steps).toBe(steps);
     }
+    // Two providers reporting the same hours: one of them is picked whole, whichever row comes first.
+    const v1 = (a: string, b: string, value: number) => ({ ...hourly(a, b, value), health_sources: { kind: "apple_health_shortcut" } });
+    const [h18, h19] = [["18:00", "19:00", 400], ["19:00", "20:00", 300]] as const;
+    expect((await md([hourly(...h18), v1(...h18), v1(...h19), hourly(...h19)]))[0].steps).toBe(700);
     // Kolkata: 00:10 on the 15th is 18:40Z on the 14th, inside the total that began at 23:30 the day before.
     const ist = { ...hk, tz: "Asia/Kolkata", value: 100 };
     const days = await md([rs("18:40", "18:45", { ...ist, vendor_sample_id: "uuid-3" }, "14"),

@@ -49,24 +49,27 @@ function covered(windows: LiquidActiveEnergy["windows"], start: number, end: num
 }
 
 type Window = LiquidActiveEnergy["windows"][number];
-/** Share of a session the measured energy already holds. Raw readings during a synced session hold all of it.
- *  Hourly totals hold at most the energy left in them (`left`), which each session uses up in turn; for a
- *  session logged by hand, also no more than the time they span. */
-function measuredShare(energy: LiquidActiveEnergy, left: Map<Window, number>, start: number, end: number, kcal: number, synced: boolean): number {
+/** Share of a session that is already counted, by the measured energy or an earlier overlapping session.
+ *  Raw readings during a synced session hold all of it. Hourly totals hold at most the energy left in them
+ *  (`left`), which each session uses up in turn; for a session logged by hand, also no more than the time they span. */
+function countedShare(energy: LiquidActiveEnergy, left: Map<Window, number>, earlier: Window[], start: number, end: number, kcal: number, synced: boolean): number {
+  if (energy.coverage === "whole_day") return 1;
+  const shareOf = (windows: Window[]) => covered(windows, start, end) / (end - start);
   const hit = energy.windows.filter((w) => Date.parse(w.start) < end && Date.parse(w.end) > start);
-  if (hit.length === 0) return 0;
-  const overlap = covered(hit, start, end) / (end - start);
-  if (kcal > 0 && hit.every((w) => w.kcal !== undefined)) {
-    const cap = kcal * (synced ? 1 : overlap);
+  const [before, union] = [shareOf(earlier), shareOf([...hit, ...earlier])];
+  if (hit.length > 0 && kcal > 0 && hit.every((w) => w.kcal !== undefined)) {
+    const cap = kcal * ((synced ? 1 : union) - before);
     let need = cap;
     for (const w of hit) {
-      const [held, used] = [left.get(w) ?? 0, Math.min(left.get(w) ?? 0, need)];
-      left.set(w, held - used);
+      const used = Math.min(left.get(w) ?? 0, need);
+      left.set(w, (left.get(w) ?? 0) - used);
       need -= used;
     }
-    return (cap - need) / kcal;
+    return before + (cap - need) / kcal;
   }
-  return synced && energy.kcal !== null ? 1 : overlap;
+  if (hit.length > 0 && synced && energy.kcal !== null) return 1;
+  const measured = shareOf(hit);
+  return Math.max(measured, Math.min(union, measured + before));
 }
 
 type Session = { modality: WorkoutModality; minutes: number; kcal: number; added: number; heavy: boolean };
@@ -84,9 +87,7 @@ function sessionsOf(workouts: LiquidWorkout[], energy: LiquidActiveEnergy, asOf:
     const [minutes, fullMinutes] = [(end - start) / MINUTE_MS, (Date.parse(w.end) - start) / MINUTE_MS];
     const kcal = w.activeKcal !== null ? w.activeKcal * (minutes / fullMinutes) : DEFAULT_KCAL_PER_MIN[w.modality] * minutes;
     const syncedDevice = w.source !== undefined && w.source !== "manual";
-    const measured = energy.coverage === "whole_day" ? 1 : measuredShare(energy, left, start, end, kcal, syncedDevice);
-    const union = measured === 1 ? 1 : covered([...energy.windows, ...earlier], start, end) / (end - start);
-    const share = Math.max(measured, Math.min(union, measured + covered(earlier, start, end) / (end - start)));
+    const share = countedShare(energy, left, earlier, start, end, kcal, syncedDevice);
     out.push({ modality: w.modality, minutes, kcal, added: kcal * (1 - share), heavy: kcal >= HEAVY_SESSION_KCAL || (minutes >= HEAVY_SESSION_MINUTES && (w.rpe ?? 0) >= HEAVY_SESSION_RPE) });
     earlier.push({ start: new Date(start).toISOString(), end: new Date(end).toISOString() });
   }

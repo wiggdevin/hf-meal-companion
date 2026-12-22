@@ -40,6 +40,8 @@ public enum HourlyTotals {
     }
     public struct Window: Sendable, Hashable {
         public var start: Date
+        /// The cursor as it stands; at the epoch on a first upload, so an interrupted one starts over.
+        public var before = Cursor(last: Date(timeIntervalSince1970: 0), full: Date(timeIntervalSince1970: 0))
         /// Written back as the cursor, with the hours just sent added, once the window has uploaded.
         public var next: Cursor
     }
@@ -57,10 +59,10 @@ public enum HourlyTotals {
         guard now.timeIntervalSince(cursor.last) >= minimumGap else { return nil }
         let sent = cursor.sent.filter { $0 >= oldest }
         if now.timeIntervalSince(cursor.full) >= Double(fullResendDays) * 24 * hour {
-            return .init(start: oldest, next: .init(last: now, full: now, sent: sent))
+            return .init(start: oldest, before: cursor, next: .init(last: now, full: now, sent: sent))
         }
         let recent = floorToHour(CalendarDay(cursor.last, in: timeZone).adding(days: -resendDays).start(in: timeZone))
-        return .init(start: max(oldest, recent), next: .init(last: now, full: cursor.full, sent: sent))
+        return .init(start: max(oldest, recent), before: cursor, next: .init(last: now, full: cursor.full, sent: sent))
     }
 
     /// The id is stable per type and hour, so a resend replaces the total.
@@ -81,6 +83,15 @@ public enum HourlyTotals {
                                vendorUpdatedAt: now, deviceLabel: "Apple Health")
         }
         return .init(key: key, samples: samples, newAnchor: next.data)
+    }
+
+    /// The hours about to go up, noted before they do. If the connection drops after the server has some of
+    /// them, a later sync still knows which hours it may have to set back to zero. Nil when nothing goes up.
+    public static func note(_ change: HealthTypeChanges, window: Window) -> HealthTypeChanges? {
+        guard change.newAnchor != nil else { return nil }
+        var cursor = window.before
+        cursor.sent.formUnion(change.samples.compactMap { ISOInstant.date($0.startTime) })
+        return .init(key: change.key, newAnchor: cursor.data)
     }
 
     /// Today's hours of every type in one small payload, ahead of the per-type windows. It carries no

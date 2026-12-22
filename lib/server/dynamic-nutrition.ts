@@ -56,7 +56,7 @@ async function activeEnergyWindows(client: SupabaseClient, userId: string, date:
     .gte("start_time", `${addIsoDays(date, -1)}T00:00:00Z`).lt("start_time", `${addIsoDays(date, 2)}T00:00:00Z`)
     .order("start_time", { ascending: true }).order("id", { ascending: true }).range(from, to) as PromiseLike<{
       data: Row[] | null; error: { message: string } | null }>);
-  const all = reconcileHourlyTotals(data, (r) => r.health_sources?.kind === "apple_healthkit");
+  const all = reconcileHourlyTotals(data, (r) => r.health_sources?.kind);
   const rows = new Set(all.filter((r) => localDateOf(r.start_time, r.tz || zone) === date));
   if ([...rows].some((r) => r.health_sources?.kind !== "apple_healthkit")) return { kcal, coverage: "whole_day", windows: [] };
   // Totals past midnight stay in: they hold the rest of a session that began on this day.

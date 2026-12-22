@@ -54,28 +54,29 @@ function unionAttribution(samples: NormalizedSample[]): { value: number; source:
  *  across devices. A raw reading an older app build uploaded inside such an hour is left out; one in an hour
  *  with no total still counts. A zero total says the hour was emptied in Apple Health: it hides the raw
  *  readings and then goes too, so an empty day stays empty. Reconnecting a phone adds a source, so two sources
- *  can hold the same hour; the largest counts, once. Run it before rows are grouped by day: in a zone
+ *  can hold the same hour; the largest counts, once. Providers stay apart: the day picks one of them later. Run it before rows are grouped by day: in a zone
  *  with a half-hour offset, a total and the readings it replaces can fall on different days. */
 export const HOURLY_TOTAL_PREFIX = "hourly:";
 const HOUR_MS = 3_600_000;
 type Timed = { type?: string; value: number | string; start_time: string; end_time: string; vendor_sample_id?: string | null };
 export const isHourlyTotal = (s: Timed) => s.vendor_sample_id?.startsWith(HOURLY_TOTAL_PREFIX) === true;
-export function reconcileHourlyTotals<T extends Timed>(rows: T[], isRawHealthKit: (row: T) => boolean): T[] {
-  const totals = new Map<string, { row: T; until: number }>(); // type and hour → the total, and where it ends (the running hour ends early)
+export function reconcileHourlyTotals<T extends Timed>(rows: T[], providerOf: (row: T) => string | undefined): T[] {
+  const totals = new Map<string, { row: T; until: number }>(); // provider, type and hour → the total, and where it ends (the running hour ends early)
   for (const s of rows) {
     if (!isHourlyTotal(s)) continue;
-    const key = `${s.type}:${Math.floor(Date.parse(s.start_time) / HOUR_MS)}`;
+    const key = `${providerOf(s)}:${s.type}:${Math.floor(Date.parse(s.start_time) / HOUR_MS)}`;
     const [held, end] = [totals.get(key), Date.parse(s.end_time)];
-    totals.set(key, { row: held && Number(held.row.value) >= Number(s.value) ? held.row : s, until: Math.max(held?.until ?? end, end) });
+    const more = held ? Number(s.value) - Number(held.row.value) || end - Date.parse(held.row.end_time) : 1;
+    totals.set(key, { row: held && more <= 0 ? held.row : s, until: Math.max(held?.until ?? end, end) });
   }
   if (totals.size === 0) return rows;
   const kept = new Set([...totals.values()].map((t) => t.row));
   return rows.filter((s) => {
     if (isHourlyTotal(s)) return Number(s.value) > 0 && kept.has(s);
-    if (!isRawHealthKit(s)) return true;
+    if (providerOf(s) !== HEALTHKIT_KIND) return true;
     const [start, end] = [Date.parse(s.start_time), Date.parse(s.end_time)];
     for (let hour = Math.floor(start / HOUR_MS); hour * HOUR_MS < Math.max(end, start + 1); hour += 1) {
-      const until = totals.get(`${s.type}:${hour}`)?.until;
+      const until = totals.get(`${HEALTHKIT_KIND}:${s.type}:${hour}`)?.until;
       if (until !== undefined && start < until) return false;
     }
     return true;
