@@ -57,11 +57,22 @@ export function chapterEnd(note: Pick<CoachNote, "items" | "seconds">, at: numbe
   const later = note.items.flatMap((i) => (i.at !== null && i.at > at ? [i.at] : []));
   return later.length > 0 ? Math.min(...later) : note.seconds;
 }
-/** What a coach said today about this movement, newest note first. */
-export function coachOn(notes: readonly CoachNote[], exercise: string, today: string): { note: CoachNote; item: NoteItem } | null {
+/** The parts of a note in the order they are heard: the opening, then each exercise from where the coach reached it. */
+export function chapters(note: Pick<CoachNote, "items" | "seconds">): { name: string | null; from: number; to: number }[] {
+  const said = note.items.flatMap((i) => (i.at !== null && i.at < note.seconds ? [{ name: i.name, from: i.at }] : []))
+    .sort((a, b) => a.from - b.from).map((c) => ({ ...c, to: chapterEnd(note, c.from) })).filter((c) => c.to > c.from);
+  const opening = said[0]?.from ?? note.seconds;
+  return opening > 0 ? [{ name: null, from: 0, to: opening }, ...said] : said;
+}
+const FRESH_MS = 18 * 3_600_000;
+/** A note is for today when it is dated today, or came in so recently that the two just live in different time zones. */
+export const freshNote = (note: Pick<CoachNote, "day" | "createdAt">, today: string, now: number): boolean =>
+  note.day === today || now - Date.parse(note.createdAt) < FRESH_MS;
+/** What a coach said for today about this movement, newest note first. */
+export function coachOn(notes: readonly CoachNote[], exercise: string, today: string, now: number): { note: CoachNote; item: NoteItem } | null {
   const key = exerciseKey(exercise);
   for (const note of notes) {
-    if (note.mine || note.day !== today) continue;
+    if (note.mine || !freshNote(note, today, now)) continue;
     const item = note.items.find((i) => exerciseKey(i.name) === key && (i.at !== null || i.cue !== null));
     if (item) return { note, item };
   }

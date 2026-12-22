@@ -4,8 +4,21 @@ import { createElement } from "react";
 import { afterEach, beforeEach, expect } from "vitest";
 import TrainingArea from "@/components/training/TrainingArea";
 import { markAccountReady } from "@/lib/device/account";
+import type { CoachAction, CoachFeed } from "@/lib/training/coach-notes";
 import { clock, h, net, opts, pickUp, routes, setUpDevices } from "@/tests/fixtures/jados-health/training-devices";
 export const strays: string[] = [];
+const nobody = (): CoachFeed => ({ clients: [], coaches: [], notes: [] });
+/** The coach endpoint: a feed to show, what was asked of it, and the answer to each request. */
+export const coach = {
+  audio: "https://audio.test/", feed: nobody(), asked: [] as CoachAction[],
+  answer: ((): Response => Response.json({ ok: true })) as (action: CoachAction) => Response,
+};
+function coachAnswer(init?: RequestInit): Response {
+  if (net.signal === "offline") throw new TypeError("Failed to fetch");
+  if (init?.method !== "POST") return Response.json(coach.feed);
+  const action = JSON.parse(String(init.body)) as CoachAction; coach.asked.push(action);
+  return action.action === "audio" ? Response.json({ audioUrl: `${coach.audio}${action.id}` }) : coach.answer(action);
+}
 async function fetchOfDevice(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const path = String(input);
   if (path.startsWith("/api/training/sessions")) return opts().fetchImpl(input, init);
@@ -13,12 +26,16 @@ async function fetchOfDevice(input: RequestInfo | URL, init?: RequestInit): Prom
     if (net.signal === "offline") throw new TypeError("Failed to fetch");
     return routes.getPrior(new Request(`http://app.test${path}`, { headers: init?.headers }));
   }
+  if (path === "/api/training/coach") return coachAnswer(init);
+  if (path.startsWith(coach.audio)) return net.signal === "offline" ? Promise.reject(new TypeError("Failed to fetch")) : new Response("sound");
   strays.push(path); throw new TypeError("Failed to fetch");
 }
 export function setUpScreen(): void {
   setUpDevices(); configure({ asyncUtilTimeout: 5000 });
   const realFetch = globalThis.fetch;
-  beforeEach(() => { localStorage.clear(); strays.length = 0; globalThis.fetch = fetchOfDevice as typeof fetch; });
+  beforeEach(() => { localStorage.clear(); strays.length = 0;
+    coach.feed = nobody(); coach.asked = []; coach.answer = () => Response.json({ ok: true });
+    globalThis.fetch = fetchOfDevice as typeof fetch; });
   afterEach(() => { cleanup(); globalThis.fetch = realFetch; expect(strays).toEqual([]); });
 }
 export async function openTrain(): Promise<void> {
