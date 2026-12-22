@@ -29,14 +29,14 @@
 .music-tile:active { transform: scale(0.97) }
 .music-tile strong { font-size: 19px; line-height: 1.15; letter-spacing: -0.02em }
 .music-tile > span { font-size: 13px; line-height: 1.3; color: rgb(255 255 255 / 0.86) }
-.music-tile > .music-top { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 22px; margin-bottom: auto; font: 600 11px var(--dash-mono, var(--font-mono-face, monospace)); letter-spacing: 0.06em; color: #fff }
-.music-top b { padding: 4px 8px; border-radius: 999px; background: #fff; color: #0b0c0e }
+.music-tile > .music-top { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 22px; margin-bottom: auto; white-space: nowrap; font: 600 11px var(--dash-mono, var(--font-mono-face, monospace)); letter-spacing: 0.06em; color: #fff }
+.music-top b { padding: 4px 7px; border-radius: 999px; background: #fff; color: #0b0c0e }
 .music-tile[aria-pressed="true"] { box-shadow: 0 0 0 2px #fff, 0 0 0 5px var(--jados-ink, #0b0c0e) }
 .music-tile:focus-visible { outline: 2px solid var(--jados-ink, #0b0c0e); outline-offset: 7px }
 @media (max-width: 359px) {
   .music-bar { gap: 8px }
   .music-more { padding: 0 12px }
-  .music-tile { min-height: 108px }
+  .music-tile { min-height: 108px; padding: 12px }
 }
 .music-tile[data-mix="warm"] { --glow: 240 158 64 }
 .music-tile[data-mix="heavy"] { --glow: 214 44 44 }
