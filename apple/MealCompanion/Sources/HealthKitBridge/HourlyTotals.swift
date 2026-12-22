@@ -33,7 +33,7 @@ public enum HourlyTotals {
         public var start: Date
         /// Written back as the cursor once the window has uploaded.
         public var next: Cursor
-        /// False on a first upload: there is nothing on the server to clear.
+        /// False on a first upload: this phone has nothing on the server to correct.
         public var clearsEmptyHours: Bool
     }
 
@@ -56,25 +56,23 @@ public enum HourlyTotals {
     }
 
     /// The id is stable per type and hour, so a resend replaces the total.
-    static func id(_ type: HealthSampleType, _ start: Date) -> String {
-        "hourly:\(type.rawValue):\(Int(start.timeIntervalSince1970))"
-    }
-
-    /// Newest hour first; the running hour ends at `now`. An hour whose readings were deleted is withdrawn.
-    /// A window with nothing in it looks the same as access being off, so it clears nothing and keeps the cursor.
+    /// Newest hour first; the running hour ends at `now`. After the first upload, an hour with no readings goes up
+    /// as zero, which also hides raw readings an older build sent for it. Zeros start at the first hour that has
+    /// data, so a phone with a short history says nothing about the time before it.
+    /// A window with nothing in it looks the same as access being off, so it changes nothing and keeps the cursor.
     public static func changes(_ type: HealthSampleType, key: HealthAnchorKey, totals: [Date: Double],
                                window: Window, now: Date) -> HealthTypeChanges {
-        let live = totals.filter { $0.value.isFinite && $0.value > 0 && $0.key >= window.start && $0.key < now }
-        guard !live.isEmpty else { return .init(key: key) }
-        let samples = live.sorted { $0.key > $1.key }.map { start, value in
-            HealthIngestSample(type: type, value: value, start: start, end: min(start.addingTimeInterval(hour), now),
-                               vendorSampleId: id(type, start), vendorUpdatedAt: now, deviceLabel: "Apple Health")
+        var hours = totals.filter { $0.value.isFinite && $0.value > 0 && $0.key >= window.start && $0.key < now }
+        guard let first = hours.keys.min() else { return .init(key: key) }
+        if window.clearsEmptyHours {
+            for t in stride(from: first, to: now, by: hour) where hours[t] == nil { hours[t] = 0 }
         }
-        let empty = window.clearsEmptyHours
-            ? stride(from: window.start.timeIntervalSince1970, to: now.timeIntervalSince1970, by: hour)
-                .map(Date.init(timeIntervalSince1970:)).filter { live[$0] == nil } : []
-        return .init(key: key, samples: samples, deleted: empty.map { .init(kind: .sample, vendorId: id(type, $0)) },
-                     newAnchor: window.next.data)
+        let samples = hours.sorted { $0.key > $1.key }.map { start, value in
+            HealthIngestSample(type: type, value: value, start: start, end: min(start.addingTimeInterval(hour), now),
+                               vendorSampleId: "hourly:\(type.rawValue):\(Int(start.timeIntervalSince1970))",
+                               vendorUpdatedAt: now, deviceLabel: "Apple Health")
+        }
+        return .init(key: key, samples: samples, newAnchor: window.next.data)
     }
 
     /// Today's hours of every type in one small payload, ahead of the per-type windows. It carries no

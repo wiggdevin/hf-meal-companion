@@ -30,7 +30,7 @@ export const emptyDay = (localDate: string): DailyHealthRow => ({
 
 const isWatch = (deviceLabel?: string) => typeof deviceLabel === "string" && /watch/i.test(deviceLabel);
 const isOura = (deviceLabel?: string) => typeof deviceLabel === "string" && /oura/i.test(deviceLabel);
-const isHealthKit = (s: NormalizedSample) => s.source_kind === HEALTHKIT_KIND;
+export const isHealthKit = (s: NormalizedSample) => s.source_kind === HEALTHKIT_KIND;
 const isOuraSample = (s: NormalizedSample) => s.source_kind === "oura" || isOura(s.device_label);
 export const origin = (deviceLabel?: string): string => deviceLabel ?? "unknown";
 const sourceOf = (s: NormalizedSample) => ({ kind: s.source_kind ?? origin(s.device_label), end: s.end_time });
@@ -51,24 +51,34 @@ function unionAttribution(samples: NormalizedSample[]): { value: number; source:
 }
 
 /** The iPhone app's hourly totals (`hourly:<type>:<epoch>`), which Apple Health has already de-duplicated
- *  across devices. A raw reading an older app build uploaded for the same hour is left out; a raw reading in
- *  an hour with no total still counts. */
+ *  across devices. A raw reading an older app build uploaded inside such an hour is left out; one in an hour
+ *  with no total still counts. A zero total says the hour was emptied in Apple Health: it hides the raw
+ *  readings and then goes too, so an empty day stays empty. Run it before rows are grouped by day: in a zone
+ *  with a half-hour offset, a total and the readings it replaces can fall on different days. */
 export const HOURLY_TOTAL_PREFIX = "hourly:";
-type Timed = { start_time: string; end_time: string; vendor_sample_id?: string | null };
+const HOUR_MS = 3_600_000;
+type Timed = { type?: string; value: number | string; start_time: string; end_time: string; vendor_sample_id?: string | null };
 export const isHourlyTotal = (s: Timed) => s.vendor_sample_id?.startsWith(HOURLY_TOTAL_PREFIX) === true;
-export function withoutRawUnderTotals<T extends Timed>(rows: T[], replaceable: (row: T) => boolean): T[] {
-  const totals = rows.filter(isHourlyTotal).map((s) => [Date.parse(s.start_time), Date.parse(s.end_time)]).sort((a, b) => a[0] - b[0]);
-  if (totals.length === 0) return rows;
+export function reconcileHourlyTotals<T extends Timed>(rows: T[], isRawHealthKit: (row: T) => boolean): T[] {
+  const totals = new Map<string, number>(); // type and hour → where the total ends (the running hour ends early)
+  for (const s of rows) {
+    if (isHourlyTotal(s)) totals.set(`${s.type}:${Math.floor(Date.parse(s.start_time) / HOUR_MS)}`, Date.parse(s.end_time));
+  }
+  if (totals.size === 0) return rows;
   return rows.filter((s) => {
-    if (isHourlyTotal(s) || !replaceable(s)) return true;
+    if (isHourlyTotal(s)) return Number(s.value) > 0;
+    if (!isRawHealthKit(s)) return true;
     const [start, end] = [Date.parse(s.start_time), Date.parse(s.end_time)];
-    return !totals.some(([lo, hi]) => start < hi && Math.max(end, start + 1) > lo);
+    for (let hour = Math.floor(start / HOUR_MS); hour * HOUR_MS < Math.max(end, start + 1); hour += 1) {
+      const until = totals.get(`${s.type}:${hour}`);
+      if (until !== undefined && start < until) return false;
+    }
+    return true;
   });
 }
 
 /** One provider per day: pick largest total; tie-break apple_healthkit > Apple export/legacy > Oura. */
-function activityAttribution(all: NormalizedSample[]) {
-  const samples = withoutRawUnderTotals(all, isHealthKit);
+function activityAttribution(samples: NormalizedSample[]) {
   const buckets = [
     samples.filter((s) => !isOuraSample(s) && isHealthKit(s)),
     samples.filter((s) => !isOuraSample(s) && !isHealthKit(s)),

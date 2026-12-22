@@ -180,7 +180,7 @@ import Testing
             #expect(w.start <= midnight && midnight.timeIntervalSince(w.start) < 3600)
         }
     }
-    @Test("Hourly changes: newest first, running hour ends now, emptied hours withdrawn, no data changes nothing")
+    @Test("Hourly changes: newest first, running hour ends now, emptied hours go up as zero, no data changes nothing")
     func hourlyChanges() {
         let now = Self.at("2026-12-22T18:20:00Z"), hour = Self.at("2026-12-22T18:00:00Z")
         func changes(_ totals: [Date: Double], clears: Bool) -> HealthTypeChanges {
@@ -188,12 +188,16 @@ import Testing
                 window: .init(start: hour - 7200, next: .init(last: now, full: now), clearsEmptyHours: clears), now: now) }
         let id = { (d: Date) in "hourly:step_count:\(Int(d.timeIntervalSince1970))" }
         let out = changes([hour - 7200: 300, hour - 3600: 0, hour: 120], clears: true)
-        #expect(out.samples.map(\.value) == [120, 300] && out.samples.map(\.vendorSampleId) == [id(hour), id(hour - 7200)])
-        #expect(out.samples[0].endTime == ISOInstant.string(now) && out.samples[1].endTime == ISOInstant.string(hour - 3600))
-        #expect(out.deleted == [.init(kind: .sample, vendorId: id(hour - 3600))] && out.newAnchor != nil)
-        #expect(changes([hour: 120], clears: false).deleted.isEmpty)
+        #expect(out.samples.map(\.value) == [120, 0, 300])
+        #expect(out.samples.map(\.vendorSampleId) == [id(hour), id(hour - 3600), id(hour - 7200)])
+        #expect(out.samples[0].endTime == ISOInstant.string(now) && out.samples[2].endTime == ISOInstant.string(hour - 3600))
+        #expect(changes([hour: 120], clears: true).samples.count == 1)
+        #expect(changes([hour - 7200: 300, hour: 120], clears: false).samples.map(\.value) == [120, 300])
         let none = changes([:], clears: true)
         #expect(none.isEmpty && none.newAnchor == nil)
+        // Access denied, then allowed: the denied read left no cursor, so the first allowed read goes back 100 days.
+        let allowed = HourlyTotals.window(cursor: none.newAnchor, now: now, timeZone: .gmt)
+        #expect(allowed?.start == CalendarDay(now, in: .gmt).adding(days: -100).start(in: .gmt))
     }
     @Test("Today's totals upload first, and a failing feed cannot hold them back")
     func totalsSurviveOtherFeeds() async throws {

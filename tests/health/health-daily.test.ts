@@ -45,6 +45,14 @@ describe("eachLocalDate & mergedDays", () => {
     expect((await md([raw]))[0].steps).toBe(9000);
     const morning = rs("08:00", "09:00", { ...hk, value: 8000, device_label: "iPhone", vendor_sample_id: "uuid-2" });
     expect((await md([morning, raw, hourly("12:00", "13:00", 500)]))[0].steps).toBe(8500);
+    // An hour emptied in Apple Health hides the old raw reading, and a day of zeros is a day without data.
+    expect((await md([morning, raw, hourly("12:00", "13:00", 0)]))[0].steps).toBe(8000);
+    expect((await md([raw, hourly("12:00", "13:00", 0)]))[0].steps).toBe(null);
+    // Kolkata: 00:10 on the 15th is 18:40Z on the 14th, inside the total that began at 23:30 the day before.
+    const ist = { ...hk, tz: "Asia/Kolkata", value: 100 };
+    const days = await md([rs("18:40", "18:45", { ...ist, vendor_sample_id: "uuid-3" }, "14"),
+      rs("18:00", "19:00", { ...ist, vendor_sample_id: "hourly:step_count:1" }, "14")], "2026-09-14", "2026-09-15");
+    expect(days.map((d) => d.steps)).toEqual([100, null]);
   });
 
   it("pages past 1,000 rows, keeps exact 1,000-row cap, and resists mid-walk inserts", async () => {

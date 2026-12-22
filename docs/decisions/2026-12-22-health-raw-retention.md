@@ -7,8 +7,13 @@ Date: 2026-12-22. Status: in force.
   ended more than 400 days ago (`HEALTHKIT_BULK_WINDOW_DAYS`). It counts in `skipped`, never in `rejected`, so
   the phone moves on. Weight, sleep, heart readings and workouts have no age limit. Other sources are unchanged.
 - The iPhone app sends steps and energy as hourly totals and starts 100 days before the first connection.
-- A daily read further back returns empty days for these three metrics.
-- Rows already stored are not deleted by this rule.
+- The rule applies on arrival. Rows already stored stay, and a daily read that far back still shows them.
+
+## Known limits
+- If every reading in the last three days is deleted in Apple Health, the change arrives with the weekly full
+  resend. If a type is emptied completely, Apple Health answers exactly as it does when access is off, so the last
+  totals stay.
+- One raw reading that crosses into an hour with a total is left out whole.
 
 ## Why
 One account's first sync tried to upload years of raw readings, 2,000 at a time, and today's steps waited behind

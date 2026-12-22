@@ -11,7 +11,7 @@ import { readTargetEligibility } from "@/lib/server/target-eligibility";
 import { activeProfile } from "@/lib/server/targets";
 import { categoryFor } from "@/lib/targets";
 import { listManualSleep, listWorkouts } from "@/lib/server/workouts";
-import { isHourlyTotal, localDateOf, withoutRawUnderTotals } from "@/lib/health/daily";
+import { isHourlyTotal, localDateOf, reconcileHourlyTotals } from "@/lib/health/daily";
 import { targetRevisionFromProfile } from "@/lib/targets/revision";
 import { dayTypeFor } from "@/lib/plan";
 import { computeLiquidDynamicNutrition, WEEKLY_ROLL_DAYS } from "@/lib/nutrition/liquid-dynamic";
@@ -56,12 +56,13 @@ async function activeEnergyWindows(client: SupabaseClient, userId: string, date:
     .gte("start_time", `${addIsoDays(date, -1)}T00:00:00Z`).lt("start_time", `${addIsoDays(date, 2)}T00:00:00Z`)
     .order("start_time", { ascending: true }).order("id", { ascending: true }).range(from, to) as PromiseLike<{
       data: Row[] | null; error: { message: string } | null }>);
-  const rows = withoutRawUnderTotals(data.filter((r) => localDateOf(r.start_time, r.tz || zone) === date),
-    (r) => r.health_sources?.kind === "apple_healthkit");
-  return rows.some((r) => r.health_sources?.kind !== "apple_healthkit")
-    ? { kcal, coverage: "whole_day", windows: [] }
-    : { kcal, coverage: "intervals", windows: rows.map((r) => ({
-      start: r.start_time, end: r.end_time, ...(isHourlyTotal(r) ? { kcal: Number(r.value) } : {}) })) };
+  const all = reconcileHourlyTotals(data, (r) => r.health_sources?.kind === "apple_healthkit");
+  const rows = new Set(all.filter((r) => localDateOf(r.start_time, r.tz || zone) === date));
+  if ([...rows].some((r) => r.health_sources?.kind !== "apple_healthkit")) return { kcal, coverage: "whole_day", windows: [] };
+  // Totals past midnight stay in: they hold the rest of a session that began on this day.
+  const windows = all.filter((r) => isHourlyTotal(r) || rows.has(r)).map((r) => ({
+    start: r.start_time, end: r.end_time, ...(isHourlyTotal(r) ? { kcal: Number(r.value) } : {}) }));
+  return { kcal, coverage: "intervals", windows };
 }
 export const qualifiedWeeklyIntakeKcal = (day: IntakeDay | undefined, partial: boolean, asOf: string, marksStartedOn: string | null) =>
   !day || partial ? null : isQualifiedDay(day, asOf, marksStartedOn) ? day.kcal : null;

@@ -48,16 +48,16 @@ function covered(windows: LiquidActiveEnergy["windows"], start: number, end: num
   return sum;
 }
 
-/** Share of a session the day's measured energy already holds. A synced session counts as held wherever
- *  energy was recorded during it; an hourly total holds at most the energy in it. */
+/** Share of a session the measured energy already holds. Raw readings during a synced session hold all of it;
+ *  hourly totals hold at most the energy in them, over the time they span. */
 function measuredShare(energy: LiquidActiveEnergy, start: number, end: number, kcal: number, synced: boolean): number {
   const hit = energy.windows.filter((w) => Date.parse(w.start) < end && Date.parse(w.end) > start);
   if (hit.length === 0) return 0;
   const overlap = covered(hit, start, end) / (end - start);
-  const time = synced && energy.kcal !== null ? 1 : overlap;
-  if (kcal <= 0 || hit.some((w) => w.kcal === undefined)) return time;
-  // Compared with the part of the session those hours span: past midnight belongs to the next day's total.
-  return time * Math.min(1, hit.reduce((sum, w) => sum + (w.kcal ?? 0), 0) / (kcal * overlap));
+  if (kcal > 0 && hit.every((w) => w.kcal !== undefined)) {
+    return Math.min(overlap, hit.reduce((sum, w) => sum + (w.kcal ?? 0), 0) / kcal);
+  }
+  return synced && energy.kcal !== null ? 1 : overlap;
 }
 
 type Session = { modality: WorkoutModality; minutes: number; kcal: number; added: number; heavy: boolean };
