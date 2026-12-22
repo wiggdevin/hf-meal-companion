@@ -93,17 +93,28 @@ EOF
   chmod 600 "$ENV_FILE"
   echo "wrote ${ENV_FILE} (mode 600). Run: source ${ENV_FILE} && pnpm test:integration"
 }
+wait_for_api() {
+  source "$ENV_FILE"
+  PGPASSWORD=postgres psql -h 127.0.0.1 -p "$DB_PORT" -U postgres -d postgres -qc "notify pgrst, 'reload schema'"
+  for _ in $(seq 1 60); do
+    curl -fsS -o /dev/null -H "apikey: ${SUPABASE_TEST_SERVICE_ROLE_KEY}" -H "Authorization: Bearer ${SUPABASE_TEST_SERVICE_ROLE_KEY}" \
+      "${SUPABASE_TEST_URL}/rest/v1/${IDENTITY_TABLE}?limit=0" 2>/dev/null && return 0
+    sleep 1
+  done
+  die "the API on ${API_PORT} did not answer within 60 s."
+}
 start() {
   for dep in supabase docker jq psql rsync python3 lsof; do need "$dep"; done
   assert_safe_ports; assert_no_port_conflict || exit 1; prepare_scratch; assert_scratch_project_id || exit 1
   echo "starting ${PROJECT_ID} on API ${API_PORT} / DB ${DB_PORT} / shadow ${SHADOW_PORT}..."
-  supabase start --workdir "$STACK_DIR" --exclude imgproxy,postgres-meta
+  # A volume left by an older checkout can lack a schema the API exposes: it turns healthy only after the reset below.
+  supabase start --workdir "$STACK_DIR" --exclude imgproxy,postgres-meta --ignore-health-check
   assert_db_container_identity || exit 1
   supabase db reset --db-url "$(db_url)" --workdir "$STACK_DIR" --yes
   verify_table_identity || exit 1
   local seed_file="$WORKDIR_SUPABASE/seed/test_helpers.sql"
   [ ! -f "$seed_file" ] || PGPASSWORD=postgres psql -h 127.0.0.1 -p "$DB_PORT" -U postgres -d postgres -v ON_ERROR_STOP=1 -f "$seed_file"
-  write_env_file; echo "${PROJECT_ID} is up."
+  write_env_file; wait_for_api || exit 1; echo "${PROJECT_ID} is up."
 }
 stop() {
   need supabase

@@ -1,6 +1,7 @@
 /** GET|POST /api/jobs/media-sweep — daily cron sweeping uncommitted media, old thumbnails, expired undos, and orphan social media. */
 import { adminClient } from "@/lib/server/admin";
 import { HttpError } from "@/lib/server/auth";
+import { sweepCoachNotes } from "@/lib/server/coach-notes-store";
 import { BUDGET_MS, HARD_STOP_MS } from "@/lib/server/job-cursor";
 import { keysetRows, runWithinBudget } from "@/lib/server/job-sweep";
 import { cronSecretOk } from "@/lib/server/jobs";
@@ -127,6 +128,15 @@ async function sweepSocialMedia(admin: Admin, cutoffMs: number, startedAt: numbe
   return pass.complete && pass.retry.length === 0;
 }
 
+async function sweepVoiceNotes(admin: Admin, startedAt: number, counters: Counters): Promise<boolean> {
+  const client = admin as Partial<Pick<Admin, "schema" | "storage">>;
+  if (typeof client.schema !== "function" || typeof client.storage?.from !== "function") return true;
+  try {
+    const { swept, complete } = await sweepCoachNotes(admin, startedAt + BUDGET_MS);
+    counters.swept += swept; return complete;
+  } catch (error) { console.error("media sweep coach notes stopped", { error }); return false; }
+}
+
 async function scrubExpiredUndos(admin: Admin): Promise<void> {
   try {
     const { error } = await admin.rpc("scrub_coach_action_undos", { p_cutoff: new Date(Date.now() - MAX_AGE_MS).toISOString() });
@@ -178,7 +188,8 @@ async function sweep(req: Request): Promise<Response> {
     if (pass.listError !== undefined) console.error("media sweep listing stopped", { error: pass.listError });
     await scrubExpiredUndos(admin);
     const socialOk = pass.complete && kept?.complete ? await sweepSocialMedia(admin, cutoffMs, startedAt, counters) : false;
-    const complete = Boolean(pass.complete && kept?.complete && socialOk);
+    const notesOk = await sweepVoiceNotes(admin, startedAt, counters);
+    const complete = Boolean(pass.complete && kept?.complete && socialOk && notesOk);
     if (!complete) console.warn("media sweep stopped at its budget; the next run continues", counters);
     return Response.json({
       swept: counters.swept, failed: counters.failed,

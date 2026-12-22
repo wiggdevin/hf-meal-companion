@@ -69,7 +69,8 @@ function wavSeconds(b: Uint8Array): number | null {
   }
   return null;
 }
-function mp4Seconds(b: Uint8Array): number | null {
+/** The length an MP4 header states, 0 when its writer left it out, or null when there is none. */
+export function mp4Seconds(b: Uint8Array): number | null {
   const v = viewOf(b);
   for (let at = 0; at + 32 <= b.length; at += 1) {
     if (ascii(b, at, 4) !== "mvhd") continue;
@@ -87,7 +88,7 @@ function mp4Seconds(b: Uint8Array): number | null {
   }
   return null;
 }
-export function validateAudio(bytes: Uint8Array, declared: string): AudioResult {
+export function validateAudio(bytes: Uint8Array, declared: string, maxSeconds = MAX_AUDIO_SECONDS): AudioResult {
   if (!ACCEPTED_AUDIO_TYPES.includes(declared)) return { ok: false, kind: "type", reason: `${declared} is not an accepted audio type` };
   const actual = sniffAudio(bytes);
   if (!actual) return { ok: false, kind: "type", reason: "the bytes are not a recognised audio container" };
@@ -98,7 +99,7 @@ export function validateAudio(bytes: Uint8Array, declared: string): AudioResult 
   if (actual === "audio/wav" && wav === null) return { ok: false, kind: "type", reason: "the WAV header is not one this can read" };
   // Enforce the byte lower bound on MP4 too so spoofed mvhd durations are caught.
   const seconds = wav ?? (actual === "audio/mp4" ? Math.max(mp4Seconds(bytes) ?? 0, byteBound) : byteBound);
-  return seconds > MAX_AUDIO_SECONDS
-    ? { ok: false, kind: "duration", reason: `audio is ${seconds.toFixed(1)} s; the limit is ${MAX_AUDIO_SECONDS} s` }
+  return seconds > maxSeconds
+    ? { ok: false, kind: "duration", reason: `audio is ${seconds.toFixed(1)} s; the limit is ${maxSeconds} s` }
     : { ok: true, seconds };
 }

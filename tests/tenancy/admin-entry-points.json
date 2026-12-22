@@ -155,6 +155,9 @@
     "test": "tests/tenancy/admin-media.test.ts",
     "via": "@/app/api/plan/inspire/route"
   },
+  "app/api/training/coach/route.ts": {
+    "test": "tests/tenancy/admin-coach-notes.test.ts"
+  },
   "app/api/training/shares/route.ts": {
     "test": "tests/tenancy/admin-activity-shares.test.ts"
   },
@@ -229,6 +232,10 @@
   "lib/server/account-delete.ts": {
     "test": "tests/tenancy/admin-account-delete.test.ts",
     "via": "@/app/api/account/delete/route"
+  },
+  "lib/server/coach-notes-store.ts": {
+    "test": "tests/tenancy/admin-coach-notes.test.ts",
+    "via": "@/app/api/training/coach/route"
   },
   "lib/server/activity-share-store.ts": {
     "test": "tests/tenancy/admin-activity-shares.test.ts",

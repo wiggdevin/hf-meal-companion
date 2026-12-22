@@ -5,6 +5,7 @@ import { isMissingFunction, isMissingSchemaOrTable } from "@/lib/server/query-he
 
 export const RECENT_SIGN_IN_SECONDS = 10 * 60;
 const SOCIAL_MEDIA_BUCKET = "social-media";
+const COACH_NOTES_BUCKET = "coach-notes";
 const FOLDER_SEGMENT = /^[0-9A-Za-z-]+$/;
 export type AccountDeleteResult = { status: "deleted" | "already_gone" };
 const storageErr = (msg: string, cause?: unknown) => new HttpError(503, "storage_unavailable", msg, cause ? { cause } : undefined);
@@ -22,7 +23,7 @@ export async function requireRecentSignIn(client: SupabaseClient, now: number = 
 }
 async function listObjects(admin: SupabaseClient, bucket: string, prefix: string, depth = 0): Promise<string[]> {
   const { data, error } = await admin.storage.from(bucket).list(prefix, { limit: 1000, offset: 0 });
-  if (error && bucket === SOCIAL_MEDIA_BUCKET && /bucket not found/i.test(error.message)) return [];
+  if (error && bucket !== MEDIA_BUCKET && /bucket not found/i.test(error.message)) return [];
   if (error) throw storageErr("Could not reach your files. Try again.", error);
   const paths: string[] = [];
   for (const entry of data ?? []) {
@@ -73,6 +74,7 @@ async function readAccountSocialProfileIds(admin: SupabaseClient, userId: string
 }
 export async function removeAccountMedia(admin: SupabaseClient, userId: string): Promise<number> {
   let removed = await removeBucketPrefix(admin, MEDIA_BUCKET, userId);
+  removed += await removeBucketPrefix(admin, COACH_NOTES_BUCKET, userId);
   for (const profileId of await readAccountSocialProfileIds(admin, userId)) removed += await removeBucketPrefix(admin, SOCIAL_MEDIA_BUCKET, profileId);
   return removed;
 }

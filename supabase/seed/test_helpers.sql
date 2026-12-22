@@ -69,6 +69,10 @@ begin
   if to_regclass('social.activity_shares') is not null then
     execute 'delete from social.activity_shares where owner_id = $1 or viewer_id = $1' using p_user_id;
   end if;
+  if to_regclass('social.coach_links') is not null then
+    execute 'delete from social.coach_notes where coach_id = $1' using p_user_id;
+    execute 'delete from social.coach_links where coach_id = $1 or client_id = $1' using p_user_id;
+  end if;
   if to_regclass('social.profiles') is not null then
     execute 'delete from social.profiles where user_id = $1' using p_user_id;
   end if;

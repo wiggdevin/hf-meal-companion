@@ -1,0 +1,141 @@
+import "./local-only";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { adminClient, HAS_BRANCH, userClient } from "../helpers/supabase";
+import { pointRequestClientAtBranch, sessionCookieFor } from "../log/fixtures";
+import { GET, POST } from "@/app/api/training/coach/route";
+import { deleteAccount } from "@/lib/server/account-delete";
+import { COACH_NOTES_BUCKET, noteObject, sweepCoachNotes } from "@/lib/server/coach-notes-store";
+import { coachFeedSchema, NOTE_MIME } from "@/lib/training/coach-notes";
+import { authReq } from "./_admin-helpers";
+
+vi.mock("server-only", () => ({}));
+const PATH = "/api/training/coach";
+const DAY = 86_400_000;
+const voice = readFileSync("tests/fixtures/coach-note.m4a");
+const created: string[] = [];
+const ok = <T>({ data, error }: { data: T; error: unknown }) => { if (error) throw error; return data; };
+const db = () => adminClient();
+const social = (table: string) => db().schema("social").from(table);
+
+async function person(adult = true) {
+  const [email, password] = [randomUUID() + "@example.test", randomUUID()];
+  const { data: { user }, error } = await db().auth.admin.createUser({ email, password, email_confirm: true });
+  if (error || !user) throw error ?? new Error("Could not create fixture");
+  created.push(user.id); const client = await userClient({ id: user.id, email, password });
+  if (adult) ok(await client.from("social_accounts").insert({ user_id: user.id, public_profile_id: randomUUID(), adult_verified: true,
+    adult_birth_date: "1990-01-01", tribe: "sweet", social_opted_in: true }));
+  return { id: user.id, client, cookie: await sessionCookieFor(client) };
+}
+type Person = Awaited<ReturnType<typeof person>>;
+const post = (a: Person, body: unknown) => POST(authReq(a, PATH, { method: "POST", body }));
+const good = async (res: Response) => {
+  const data = await res.json(); expect(res.status, JSON.stringify(data)).toBe(200);
+  expect(res.headers.get("Cache-Control")).toBe("no-store"); return data;
+};
+const feed = async (a: Person) => coachFeedSchema.parse(await good(await GET(authReq(a, PATH))));
+const invite = async (coach: Person, clientLabel = "Sam") =>
+  await good(await post(coach, { action: "invite", coachName: "Coach Ray", clientLabel })) as { id: string; token: string };
+const pair = async (coach: Person, client: Person, label?: string) => {
+  const link = await invite(coach, label); await good(await post(client, { action: "accept", token: link.token })); return link;
+};
+const draft = (id: string, linkId: string | null, more: object = {}) => ({ action: "post", id, linkId, day: new Date().toISOString().slice(0, 10),
+  title: "Legs today", seconds: 3, words: null, items: [{ name: "Squat", at: 1, cue: "Knees over toes" }, { name: "Row", at: 99, cue: null }], ...more });
+const upload = async (coach: Person, id: string, bytes: Uint8Array = voice) => {
+  const { uploadUrl } = await good(await post(coach, { action: "sign", id, bytes: bytes.byteLength }));
+  const put = await fetch(uploadUrl, { method: "PUT", body: new Blob([new Uint8Array(bytes)], { type: NOTE_MIME }), headers: { "content-type": NOTE_MIME } });
+  expect(put.status, await put.text()).toBe(200);
+};
+const send = async (coach: Person, linkId: string | null, more?: object) => {
+  const id = randomUUID(); await upload(coach, id); await good(await post(coach, draft(id, linkId, more))); return id;
+};
+const stored = async (coach: Person) => ok(await db().storage.from(COACH_NOTES_BUCKET).list(coach.id))!.map((f) => f.name);
+
+describe.skipIf(!HAS_BRANCH)("coach voice notes, with real accounts and storage", () => {
+  let coach: Person, client: Person, stranger: Person;
+  beforeAll(async () => { pointRequestClientAtBranch(); [coach, client, stranger] = await Promise.all([person(), person(), person()]); });
+  afterAll(async () => { for (const id of created) await db().auth.admin.deleteUser(id); });
+
+  it("an invite links exactly one person, never its own coach, and does not leak once used", async () => {
+    const { token } = await invite(coach);
+    expect(ok(await social("coach_links").select("token_hash").eq("coach_id", coach.id).single())!.token_hash).not.toContain(token);
+    expect((await post(coach, { action: "accept", token })).status).toBe(409);
+    expect(await good(await post(client, { action: "look", token }))).toEqual({ coachName: "Coach Ray", accepted: false });
+    const both = await Promise.all([post(client, { action: "accept", token }), post(stranger, { action: "accept", token })]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 404]);
+    const winner = both[0].status === 200 ? client : stranger; const loser = winner === client ? stranger : client;
+    await good(await post(winner, { action: "accept", token })); expect((await post(loser, { action: "look", token })).status).toBe(404);
+    expect((await feed(loser)).coaches).toEqual([]); const { coaches: [link] } = await feed(winner);
+    await good(await post(loser, { action: "end", id: link.id })); expect((await feed(winner)).coaches).toHaveLength(1);
+    await good(await post(winner, { action: "end", id: link.id })); expect((await feed(coach)).clients).toEqual([]);
+  });
+  it("an expired invite, a second link to the same coach and an unverified adult are refused", async () => {
+    const late = await invite(coach); ok(await social("coach_links").update({ expires_at: new Date(Date.now() - 1000).toISOString() }).eq("id", late.id).select());
+    expect((await post(client, { action: "accept", token: late.token })).status).toBe(404); await good(await post(coach, { action: "end", id: late.id }));
+    const link = await pair(coach, client); const again = await invite(coach);
+    expect((await post(client, { action: "accept", token: again.token })).status).toBe(409);
+    for (const id of [link.id, again.id]) await good(await post(coach, { action: "end", id }));
+    const young = await person(false); expect(await feed(young)).toEqual({ clients: [], coaches: [], notes: [] });
+    expect((await post(young, { action: "invite", coachName: "A", clientLabel: "B" })).status).toBe(403);
+  });
+  it("a note reaches its client only, plays, counts who listened, and stops when the link ends", async () => {
+    const [a, b] = [await pair(coach, client), await pair(coach, stranger, "Kim")];
+    const id = await send(coach, a.id); await good(await post(coach, draft(id, a.id)));
+    const [got] = (await feed(client)).notes;
+    expect(got).toMatchObject({ id, mine: false, from: "Coach Ray", to: null, title: "Legs today", heard: 0,
+      items: [{ name: "Squat", at: 1, cue: "Knees over toes" }, { name: "Row", at: null, cue: null }] });
+    expect(got.seconds).toBe(3); expect((await feed(stranger)).notes).toEqual([]);
+    for (const action of ["audio", "heard"]) expect((await post(stranger, { action, id })).status).toBe(404);
+    expect((await post(stranger, draft(id, null))).status).toBe(409); await good(await post(stranger, { action: "delete", id }));
+    const { audioUrl } = await good(await post(client, { action: "audio", id }));
+    expect(Buffer.from(await (await fetch(audioUrl)).arrayBuffer()).equals(voice)).toBe(true);
+    expect((await feed(coach)).notes[0]).toMatchObject({ mine: true, to: "Sam", listeners: 1, heard: 0 });
+    for (let i = 0; i < 2; i++) await good(await post(client, { action: "heard", id })); await good(await post(coach, { action: "heard", id }));
+    expect((await feed(coach)).notes[0].heard).toBe(1); expect((await feed(client)).notes[0].heard).toBe(1);
+    const all = await send(coach, null); expect((await feed(stranger)).notes.map((n) => n.id)).toEqual([all]);
+    expect((await feed(coach)).notes.find((n) => n.id === all)).toMatchObject({ to: null, listeners: 2 });
+    await good(await post(client, { action: "end", id: a.id })); expect(await feed(client)).toEqual({ clients: [], coaches: [], notes: [] });
+    expect((await post(client, { action: "audio", id })).status).toBe(404);
+    // Linked again: earlier notes, also those to everyone, stay in the past.
+    const back = await pair(coach, client); expect((await feed(client)).notes).toEqual([]);
+    await good(await post(coach, { action: "delete", id: all })); expect((await feed(stranger)).notes).toEqual([]);
+    expect(await stored(coach)).toEqual([`${id}.m4a`]); expect((await post(coach, draft(all, null))).status).toBe(404);
+    for (const l of [back, b]) await good(await post(coach, { action: "end", id: l.id }));
+  });
+  it("takes no note without a listener, a real recording, or a day near today", async () => {
+    expect((await post(coach, { action: "sign", id: randomUUID(), bytes: 9 })).status).toBe(409);
+    const link = await pair(coach, client); const id = randomUUID();
+    expect((await post(coach, draft(id, link.id))).status).toBe(409);
+    await upload(coach, id, Buffer.from("not a recording")); expect((await post(coach, draft(id, link.id))).status).toBe(415);
+    await upload(coach, id); expect((await post(coach, draft(id, link.id, { day: "2026-01-01" }))).status).toBe(400);
+    expect((await post(coach, draft(id, randomUUID()))).status).toBe(409); await good(await post(coach, draft(id, link.id)));
+    expect(await good(await post(coach, { action: "sign", id, bytes: 9 }))).toEqual({ uploadUrl: null });
+  });
+  it("nobody reads or writes the tables or the recordings directly", async () => {
+    const [name] = await stored(coach);
+    for (const a of [coach, client]) {
+      for (const t of ["coach_links", "coach_notes", "coach_note_plays"]) {
+        const { data, error } = await a.client.schema("social").from(t).select("*"); expect(error !== null || data?.length === 0, t).toBe(true);
+      }
+      expect((await a.client.storage.from(COACH_NOTES_BUCKET).download(`${coach.id}/${name}`)).error).not.toBeNull();
+      expect((await a.client.storage.from(COACH_NOTES_BUCKET).upload(`${a.id}/${randomUUID()}.m4a`, voice, { contentType: NOTE_MIME })).error).not.toBeNull();
+    }
+  });
+  it("the sweep keeps what can be heard and removes old notes, deleted ones and recordings never posted", async () => {
+    const bucket = db().storage.from(COACH_NOTES_BUCKET); const [link] = (await feed(coach)).clients;
+    const [keep, old, deleted, orphan] = [await send(coach, link.id), await send(coach, link.id), await send(coach, link.id), randomUUID()];
+    await upload(coach, orphan); ok(await social("coach_notes").update({ created_at: new Date(Date.now() - 16 * DAY).toISOString() }).eq("id", old).select());
+    ok(await social("coach_notes").update({ deleted_at: new Date(Date.now() - 2 * DAY).toISOString() }).eq("id", deleted).select());
+    expect(await sweepCoachNotes(db(), Date.now() + 30_000)).toMatchObject({ complete: true });
+    expect(await stored(coach)).toEqual(expect.arrayContaining([`${keep}.m4a`, `${orphan}.m4a`])); // Uploaded today: may still be posted.
+    expect(await stored(coach)).not.toEqual(expect.arrayContaining([`${old}.m4a`])); expect(await stored(coach)).not.toContain(`${deleted}.m4a`);
+    await sweepCoachNotes(db(), Date.now() + 30_000, Date.now() + 2 * DAY);
+    expect(await stored(coach)).toContain(`${keep}.m4a`); expect(await stored(coach)).not.toContain(`${orphan}.m4a`);
+    expect((await bucket.download(noteObject(coach.id, keep))).error).toBeNull();
+  });
+  it("deleting the coach's account removes the recordings and the client's access", async () => {
+    expect((await stored(coach)).length).toBeGreaterThan(0); await deleteAccount(db(), coach.id);
+    expect(await stored(coach)).toEqual([]); expect(await feed(client)).toEqual({ clients: [], coaches: [], notes: [] });
+  });
+});
