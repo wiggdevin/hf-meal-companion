@@ -124,7 +124,7 @@ const TileStep = <T extends string>({ title, tiles, value, onPick, onBack, onNex
   <h3 className="m-0 text-title font-semibold text-charcoal">{title}</h3>
   <div className="tile-grid" role="group" aria-label={title}>{tiles.map((t) => (
     <button key={t.value} type="button" aria-pressed={value === t.value} onClick={() => onPick(t.value)}>
-      <span className="text-body-md font-semibold">{t.title}</span><span className="text-caption opacity-70">{t.subtitle}</span>
+      <span className="text-body-md font-semibold">{t.title}</span><span className="text-caption">{t.subtitle}</span>
     </button>))}</div>
   <div className={onBack ? "flex gap-2" : undefined}>{onBack && <Button variant="tertiary" onClick={onBack}>Back</Button>}
     <Button variant="primary" size="lg" block onClick={onNext}>Continue</Button></div>
@@ -142,7 +142,7 @@ function ReviewView({ doc, checklist, committing, error, onChangeDays, onToggleW
       <div className="flex items-end justify-between gap-3">
         <div className="flex items-baseline gap-2.5"><span className="train-cut-numeral">{`${doc.schedule.count}×`}</span>
           <div className="flex flex-col"><strong className="text-body-md font-semibold">{`${doc.minutesPerSession} min per session`}</strong>
-            <span className="text-caption opacity-70">{`${LEVEL_COPY[doc.level]} · ${equip} · Rest built in`}</span></div></div>
+            <span className="text-caption">{`${LEVEL_COPY[doc.level]} · ${equip} · Rest built in`}</span></div></div>
         <span className="train-mono-meta">{doc.name}</span></div>
       <OptionPills label="Adjust days per week" options={DAY_OPTS} value={doc.schedule.count} onChange={onChangeDays} />
       <WeekdayStrip label="Move training days" activeWord="training day" weekdays={doc.schedule.weekdays} onToggle={onToggleWeekday} />
@@ -151,9 +151,9 @@ function ReviewView({ doc, checklist, committing, error, onChangeDays, onToggleW
           <span className="text-body font-semibold">
             {`${WEEKDAY_SHORT[day.weekday]} · ${day.focus} · ${equip}${day.guide.mode === "lift" ? ` · ${day.guide.rpe}` : ""}`}</span>
           <span className="train-mono-meta">{guideSummary(day.guide)}</span></div>
-        <span className="text-caption opacity-70">{`${day.name}: ${day.exercises.join(", ")}`}</span>
+        <span className="text-caption">{`${day.name}: ${day.exercises.join(", ")}`}</span>
       </li>)}</ol>
-      <p className="m-0 text-caption opacity-70">{doc.progressionNote}</p></div>
+      <p className="m-0 text-caption">{doc.progressionNote}</p></div>
     {checklist.length > 0 && <ul className="m-0 flex list-none flex-col gap-1 p-0 text-caption text-muted" aria-label="What Dash read">
       {checklist.map((item) => <li key={item}>{`✓ ${item}`}</li>)}</ul>}
     <p className="m-0 text-caption text-muted">

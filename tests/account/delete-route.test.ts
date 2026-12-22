@@ -70,7 +70,7 @@ it("deletes Storage, RPC, then Auth; stops on Storage failure; and is idempotent
   const calls = fakeAdmin({ objects: ["a.jpg", "b.m4a"] }); const res = await post();
   expect([res.status, await res.json(), res.headers.get("Cache-Control"), calls]).toEqual([200, { status: "deleted" }, "no-store",
     [`list:media/${USER}`, `remove:${USER}/a.jpg,${USER}/b.m4a`, `list:media/${USER}`,
-      `rpc:delete_account:{"p_user_id":"${USER}"}`, `auth:${USER}`]]);
+      `list:coach-notes/${USER}`, `rpc:delete_account:{"p_user_id":"${USER}"}`, `auth:${USER}`]]);
   const failCalls = fakeAdmin({ listError: { message: "down" } }); await expectErr(await post(), 503, "storage_unavailable");
   expect(failCalls.some((c) => c.startsWith("rpc:") || c.startsWith("auth:"))).toBe(false);
   fakeAdmin({ rpc: { data: { status: "already_gone" }, error: null },

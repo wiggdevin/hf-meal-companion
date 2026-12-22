@@ -63,10 +63,11 @@ const row = async (n = 0) => (await sets())[n];
 describe("a tap names one set of one side", () => {
   it("is refused when another tab swapped the set before it, though the count is the same", async () => {
     await lift(); await addSet(); await sees(SAVED); await wait(1); const [{ id: old, rev }, { id }] = [await row(), await live()];
-    await figures("60", "4");
+    await figures("60", "4"); await act(() => new Promise((done) => setTimeout(done, 50))); // a late sync redraws the screen once; the tap must come after it
+    const shown = await button("Complete set 2");
     await record(id, { type: "set_remove", setId: old, baseRev: rev });
     await record(id, { type: "set_add", setId: crypto.randomUUID(), exercise: "Squat", fields: { reps: 9 } });
-    await tap("Complete set 2"); await sees(STALE_TAP); expect((await sets()).filter((s) => !s.removedAt).map((s) => s.reps)).toEqual([9]);
+    fireEvent.click(shown); await sees(STALE_TAP); expect((await sets()).filter((s) => !s.removedAt).map((s) => s.reps)).toEqual([9]);
   });
   it("is refused when another tab moved the last set to the side on the button", async () => {
     await lift(); await figures("60", "5"); await tap("Bodyweight, sides and rest"); await tap("Left");

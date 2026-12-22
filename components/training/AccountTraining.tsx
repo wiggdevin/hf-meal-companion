@@ -1,32 +1,16 @@
 "use client";
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref } from "react";
-import { AnimatePresence } from "motion/react";
 import "@/app/jados-train.css";
-import { useAcceptedRecipes } from "@/components/today/useAcceptedRecipes";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
-import ConfirmSheet from "@/components/ui/ConfirmSheet";
 import Disclosure from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
-import RuleMark from "@/components/ui/RuleMark";
 import Segmented, { tabId } from "@/components/ui/Segmented";
-import { isCurrent, type AccountHandle } from "@/lib/device/account";
-import { loadEligibleLocalFoodIds } from "@/lib/foods/eligible-client";
-import { LOG_QUEUED_EVENT } from "@/lib/log-commit-client";
-import { useRecipeAccess } from "@/lib/recipe-access-client";
-import { clock12 } from "@/lib/recipes-hub/put-in-meal";
-import { resolveDay } from "@/lib/resolve";
-import { RULES_TO_REVIEW, RULES_UNCHECKED } from "@/lib/rule-mark";
-import { localIsoDate, todayIso } from "@/lib/settings/date";
-import { loadStore } from "@/lib/store";
-import { SYNCED_EVENT } from "@/lib/sync/client";
-import { nextMeal } from "@/lib/today/board";
-import { todayResolveInputs } from "@/lib/today/resolve-inputs";
+import { type AccountHandle } from "@/lib/device/account";
+import { todayIso } from "@/lib/settings/date";
 import type { DistanceUnit } from "@/lib/training/device-prefs";
-import { recordedLines, timeText, titleText } from "@/lib/training/figures";
-import { blockedMessage, conflictMessage } from "@/lib/training/messages";
+import { timeText, titleText } from "@/lib/training/figures";
 import { movementGuideFor } from "@/lib/training/movement-guide";
 import type { ProgramDayDoc, ProgramDoc } from "@/lib/training/program-builder";
 import { activeProgramProgress, parseProgramDoc, storedActiveProgram, subscribeActiveProgram } from "@/lib/training/program-client";
@@ -34,10 +18,11 @@ import { guideSummary, PROGRAM_LIBRARY, type ProgramTemplate } from "@/lib/train
 import { parseSchedule, plannedOn, storedSchedule, subscribeSchedule } from "@/lib/training/schedule";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
 import type { Equipment } from "@/lib/training/strength-program";
-import type { RuleMark as RuleMarkValue } from "@/lib/types";
 import { useOnline } from "@/lib/use-online";
 import ActivityShares from "./ActivityShares";
+import CoachCorner, { CoachingRow, CoachSheets } from "./coach/CoachCorner";
 import EndurancePlan from "./EndurancePlan";
+import NextMealRow from "./NextMeal";
 import NutritionReview from "./NutritionReview";
 import PrivateTracks from "./PrivateTracks";
 import ProgramSheet from "./ProgramSheet";
@@ -45,6 +30,7 @@ import RecentSessions from "./RecentSessions";
 import RideHint from "./RideHint";
 import Routines from "./Routines";
 import RunForm from "./RunForm";
+import SessionMessages from "./SessionMessages";
 import SessionView from "./SessionView";
 import { isLive, type DistanceKind, type Refusal, type TrainingClient, type TrainingStore, type TrainingView } from "./store";
 import StrengthProgram from "./StrengthProgram";
@@ -54,15 +40,10 @@ import { useTrainingStore } from "./useTrainingStore";
 
 const ProgramBuilder = dynamic(() => import("./ProgramBuilder"), { ssr: false });
 type TrainTab = "programs" | "routines" | "endurance" | "history";
-type Question = { title: string; body: string; confirmLabel: string; run: () => Promise<Refusal> };
 const TAB_OPTIONS: { value: TrainTab; label: string }[] = [
   { value: "programs", label: "Programs" }, { value: "routines", label: "Routines" },
   { value: "endurance", label: "Runs & rides" }, { value: "history", label: "History" },
 ];
-const RECIPES_UNREAD: RuleMarkValue = { verdict: "unknown", reason: "Your planned recipes could not be checked just now." };
-const UNDO_NOTE = "This can't be undone.";
-const discardUnreadable = (store: TrainingStore, id: string): Promise<Refusal> => store.discardUnreadable(id)
-  .then((r) => (r?.code === "failed" ? { ...r, message: "Discarding it needs a connection. Try again when you are online." } : r));
 const shownSession = (sessions: LocalTrainingSession[], chosen: string | null) => {
   const open = sessions.filter((s) => s.session.status !== "discarded");
   const live = open.filter((s) => isLive(s.session));
@@ -139,7 +120,9 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
       {shown && <SendState store={store} held={shown} reached={view.reached} />}
       {!shown && logging && <RunForm kind={logging} store={store} tz={tz}
         onLogged={() => setLogging(null)} onCancel={() => setLogging(null)} />}
+      <CoachSheets h={h} />
       {!shown && !logging && <>
+        <CoachCorner h={h} store={store} tz={tz} />
         <TrainHero program={activeProgram} planned={planned} logRun={logRun} logRide={logRide} refusal={startRefusal}
           onStartDay={(d, e) => { void startDay(d, e); }} onStartPlanned={(n) => { void start("lift", n); }}
           onStartLift={() => { void start("lift", null); }} onStartRide={() => { void start("ride", null); }}
@@ -154,6 +137,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
           onRetryRecent={() => { void store.sync(true); }} /></div>
       {liveId === null && activeTab !== "history" && <RecentSessions view={view}
         onOpen={(id) => { void open(id); }} onRetry={() => { void store.sync(true); }} />}
+      {liveId === null && logging === null && <CoachingRow h={h} />}
       {builderOpen && <ProgramBuilder variant="sheet" h={h} sessionsLast28Days={countLast28Days(view)}
         onDone={() => setActiveTab("programs")} onClose={() => setBuilderOpen(false)}
         onStartDay={(d, e) => { void startDay(d, e); }} />}</section>);
@@ -295,103 +279,4 @@ function ProgramLibrary({ h, activeProgram, onOpenBuilder, onProgramCommitted, o
     {selected && <ProgramSheet h={h} template={selected} onClose={() => setSelected(null)}
       onCommitted={onProgramCommitted} onStartDay={onStartDay} />}
   </section>;
-}
-function NextMealRow({ h, endedAt }: { h: AccountHandle; endedAt: string | null }) {
-  const read = () => { const n = new Date(); return { store: loadStore(), today: todayIso(), minutes: n.getHours() * 60 + n.getMinutes() }; };
-  const [day, setDay] = useState(() => ({ ...read(), pass: 0 }));
-  useEffect(() => {
-    const again = () => setDay((prev) => ({ ...read(), pass: prev.pass + 1 }));
-    const tick = window.setInterval(() => setDay((prev) => ({ ...read(), pass: prev.pass })), 60_000);
-    const vis = () => { if (document.visibilityState === "visible") again(); };
-    const evs = [SYNCED_EVENT, LOG_QUEUED_EVENT, "focus"];
-    evs.forEach((n) => window.addEventListener(n, again)); document.addEventListener("visibilitychange", vis);
-    return () => { window.clearInterval(tick); evs.forEach((n) => window.removeEventListener(n, again));
-      document.removeEventListener("visibilitychange", vis); };
-  }, []);
-  if (endedAt === null || localIsoDate(new Date(endedAt)) !== day.today) return null;
-  if (resolveDay(day.store, day.today).targets === null) return null;
-  return <NextMealBody h={h} day={day} />;
-}
-function NextMealBody({ h, day }: { h: AccountHandle; day: { store: ReturnType<typeof loadStore>; today: string; minutes: number; pass: number } }) {
-  const { store, today, minutes, pass } = day;
-  const access = useRecipeAccess();
-  const { accepted, acceptedError } = useAcceptedRecipes(today, access.enabled);
-  const [elig, setElig] = useState<{ ids?: ReadonlySet<string>; failed: boolean } | null>(null);
-  useEffect(() => {
-    let live = true;
-    loadEligibleLocalFoodIds(h, loadStore().foods).then(
-      (ids) => { if (live && isCurrent(h)) setElig({ ids, failed: false }); },
-      () => { if (live) setElig((held) => ({ ids: held?.ids, failed: true })); });
-    return () => { live = false; };
-  }, [h, pass]);
-  const frame = { as: "section", size: "sm", "aria-label": "Next meal" } as const;
-  if (!elig || access.loading || (access.enabled && accepted?.date !== today && acceptedError === null)) {
-    return <CardFrame {...frame} title="Next meal" meta="Checking your plan" />;
-  }
-  const reviewed = store.settings.ruleReviewReady === true;
-  const { args } = todayResolveInputs(store, today, {
-    eligibleFoodIds: elig.ids, accepted, recipeAccessEnabled: access.enabled, ruleReviewReady: reviewed, });
-  const { slots } = resolveDay(...args);
-  const hold = !reviewed ? RULES_TO_REVIEW : elig.failed ? RULES_UNCHECKED
-    : access.unavailable || acceptedError !== null ? RECIPES_UNREAD : null;
-  const next = nextMeal(slots, minutes, hold);
-  const words = next?.name ?? (slots.some((s) => s.meal) ? "Every planned meal is logged" : "Nothing planned yet");
-  return <CardFrame {...frame} title={next ? `Next meal, ${clock12(next.time)}` : "Next meal"}>
-    <div className="flex items-center gap-3">
-      <p className="m-0 min-w-0 flex-1 break-words text-body text-charcoal">{words}</p>
-      <Link href="/" className="inline-flex min-h-11 shrink-0 items-center px-2 text-body text-charcoal underline">Open Today</Link>
-    </div><RuleMark mark={next?.mark} />
-  </CardFrame>;
-}
-function SessionMessages({ store, sessions, unreadable, shownId }: {
-  store: TrainingStore; sessions: LocalTrainingSession[]; unreadable: string | null; shownId: string | null;
-}) {
-  const [question, setQuestion] = useState<Question | null>(null);
-  const [refusal, setRefusal] = useState<Refusal>(null);
-  const run = async (work: () => Promise<Refusal>) => { setQuestion(null); setRefusal(await work()); };
-  const unit = preferredDistance(store.h);
-  return <>
-    {refusal && <Notice tone="error" title="That didn't work" onDismiss={() => setRefusal(null)}>{refusal.message}</Notice>}
-    {unreadable !== null && !sessions.some((s) => s.session.id === unreadable && s.blocked === "unreadable") && (
-      <Notice tone="attention" title="A session in your account can't be read" action={{ label: "Discard it",
-        onClick: () => setQuestion({ title: "Discard that session?", confirmLabel: "Discard",
-          body: `It can't be opened on any device, and no new session can be saved to your account while it is there. ${UNDO_NOTE}`,
-          run: () => discardUnreadable(store, unreadable) }) }}>
-        It is still open and blocks a new one. Discard it to go on.</Notice>)}
-    {sessions.map((held) => {
-      const { session, blocked, conflicts, recorded } = held;
-      const source = store.conflictSource(held);
-      const message = blocked === null ? null : blockedMessage(blocked, source);
-      const ask = (label: string, title: string, body: string, confirmLabel: string, work: () => Promise<Refusal>) =>
-        ({ label, onClick: () => setQuestion({ title, body, confirmLabel, run: work }) });
-      const action = message?.way === "remove"
-        ? ask("Remove from this phone", "Remove this session from this phone?",
-          "What is left of it here is gone after this. Your account is not changed.", "Remove", () => store.remove(session.id))
-        : message?.way === "discard" ? (blocked === "unreadable"
-          ? ask("Discard this session", "Discard this session?",
-            `The copy in your account can't be opened. What was recorded on this phone is deleted too, so note down what you need first. ${UNDO_NOTE}`,
-            "Discard", () => discardUnreadable(store, session.id))
-          : ask("Discard this session", "Discard this session?", `Nothing of it is kept as a workout. ${UNDO_NOTE}`,
-            "Discard", () => store.end(session.id, { type: "discard" }))) : undefined;
-      const listed = message !== null && blocked !== "malformed" && (message.way === "remove" || blocked === "unreadable");
-      const inList = new Set(message?.way === "remove" ? recorded.history.filter((e) => !e.refused).map((e) => e.op.opId) : []);
-      const apart = blocked === "malformed" ? [] : conflicts.filter((c) => !inList.has(c.op.opId));
-      const named = session.id !== shownId && blocked !== "malformed"
-        ? ` (${titleText({ kind: session.kind, title: session.details.title })}, started ${timeText(session.startedAt, session.tz)})` : "";
-      return <div key={session.id} className="contents">
-        {message && <Notice tone="attention" title={`${message.title}${named}`} action={action}>{message.body}
-          {listed && <span role="list" aria-label="Recorded on this phone" className="mt-2 flex flex-col gap-0.5 text-charcoal">
-            {recordedLines(recorded, unit).map((line, i) => <span key={i} role="listitem" className="break-words">{line}</span>)}
-          </span>}</Notice>}
-        {apart.map((c) => {
-          const { title, body } = conflictMessage(c, held, unit, source);
-          return <Notice key={c.op.opId} tone="attention" title={`${title}${named}`} action={{ label: "OK",
-            ariaLabel: `OK, hide: ${title}`,
-            onClick: () => { void store.dismissConflict(session.id, c.op.opId).then(setRefusal); } }}>{body}</Notice>;
-        })}
-      </div>;
-    })}
-    <AnimatePresence>{question && <ConfirmSheet key="question" title={question.title} confirmLabel={question.confirmLabel} destructive
-      onConfirm={() => { void run(question.run); }} onCancel={() => setQuestion(null)}>{question.body}</ConfirmSheet>}</AnimatePresence>
-  </>;
 }

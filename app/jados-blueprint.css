@@ -17,16 +17,17 @@
 .step-bar { display: flex; gap: 6px; width: 100% }
 .step-bar > span { flex: 1 1 0; height: 4px; border-radius: 999px; background: rgb(255 255 255 / 0.2); overflow: hidden }
 .step-bar > span:is([data-state="done"], [data-state="active"]) { background: var(--dash-hot) }
-html[data-ground="white"] .step-bar > span:not([data-state="done"], [data-state="active"]) { background: rgb(11 12 14 / 0.14) }
+:is(html[data-ground="white"], .sheet-surface) .step-bar > span:not([data-state="done"], [data-state="active"]) { background: rgb(11 12 14 / 0.14) }
 
 .tile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }
+.tile-grid > button:last-child:nth-child(odd) { grid-column: 1 / -1 }
 .tile-grid > button {
   display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 8px;
   min-height: 88px; padding: 14px; border-radius: 20px; border: 1px solid rgb(255 255 255 / 0.14);
   background: var(--jados-panel, #17181b); color: #f4f4f6; text-align: left; cursor: pointer; }
 .tile-grid > button[aria-pressed="true"],
 .level-chips > button[aria-pressed="true"] { background: var(--dash-hot); color: var(--jados-ink, #0b0c0e); border-color: transparent }
-html[data-ground="white"] .tile-grid > button:not([aria-pressed="true"]) {
+:is(html[data-ground="white"], .sheet-surface) .tile-grid > button:not([aria-pressed="true"]) {
   background: var(--color-surface, #fff); color: var(--jados-ink, #0b0c0e); border-color: rgb(11 12 14 / 0.14); }
 
 .level-chips { display: flex; flex-wrap: wrap; gap: 8px }

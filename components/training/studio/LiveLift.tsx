@@ -13,6 +13,7 @@ import { readActiveProgram } from "@/lib/training/program-client";
 import { plannedSetsDone, repRange } from "@/lib/training/progression";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
 import { exerciseKey, liveSets, refuseChanged, refuseUnlessActive, SET_FIGURES, TrainingRefused } from "@/lib/training/shared";
+import CoachOnStage from "../coach/CoachOnStage";
 import IntervalTimer from "../IntervalTimer";
 import { afterSet, BUSY, checkDraft, draftOf, draftUnit, nextDraft, nextSetNumber, priorFigures, SetRow, setsByExercise } from "../sets";
 import type { Refusal } from "../store";
@@ -169,7 +170,8 @@ export default function LiveLift({ store: base, session, onFinished, onDiscarded
       : <>
         <MovementStage exercise={draft.exercise} setNumber={num} guide={guide} steps={steps} past={past}
           resting={session.rest !== null}>
-          {restPanel}</MovementStage>
+          {restPanel}
+          <CoachOnStage h={h} exercise={draft.exercise} resting={session.rest !== null} /></MovementStage>
         {guide?.mode === "interval" && guide.workSeconds < 600 && <IntervalTimer h={h} sessionId={session.id}
           workSeconds={guide.workSeconds} restSeconds={guide.restSeconds} totalRounds={guide.rounds} holdOnly={guide.holdOnly} />}
         <CardFrame as="section" aria-label={draft.exercise}>

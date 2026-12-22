@@ -7,6 +7,7 @@ import { lineOf, parseSource, ROOT, walkFiles } from "./_helpers";
 /** One scroller per screen (DESIGN.md §Layout, PRD U6): vertical overscroll containment is overlay-only. */
 const OVERLAYS: Record<string, { count: number; why: string }> = {
   "app/globals.css": { count: 1, why: "body: the page itself is the one scroller" },
+  "app/jados-train.css": { count: 1, why: "Train's modal sheet body" },
   "components/Sheet.tsx": { count: 1, why: "modal pop-up sheet body" },
   "components/TimeWheelSheet.tsx": { count: 1, why: "picker wheel inside modal pop-up" },
   "components/ui/GlassSelect.module.css": { count: 1, why: "select open list overlay" },

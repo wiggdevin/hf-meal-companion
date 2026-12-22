@@ -12,7 +12,7 @@ html[data-ground="white"] .train-success-overline { color: #1f6a3b }
 .train-using-line {
   font: 400 11px/1.45 var(--dash-mono, var(--font-mono-face, monospace));
   padding: 8px 12px; border-radius: 12px; background: rgb(255 255 255 / 0.06); color: var(--color-muted, #8e9299); }
-html[data-ground="white"] .train-using-line { background: rgb(11 12 14 / 0.05) }
+:is(html[data-ground="white"], .sheet-surface) .train-using-line { background: rgb(11 12 14 / 0.05) }
 
 .train-art-sm { width: 36px; height: 36px }
 .train-art-md { width: 64px; height: 64px }
@@ -62,8 +62,28 @@ html[data-ground="white"] .train-program-card-art { background: linear-gradient(
 .train-active-badge { font-weight: 700; color: var(--dash-hot) }
 html[data-ground="white"] .train-active-badge { color: var(--jados-ink, #0b0c0e) }
 
-.train-sheet { display: flex; flex-direction: column; gap: 14px; max-height: 88dvh; overflow-y: auto }
-.train-sheet-hero { display: flex; align-items: center; gap: 14px }
+.train-dialog {
+  position: fixed; inset: auto 0 0; width: 100%; max-width: 480px; height: fit-content; max-height: 92dvh; margin: 0 auto; padding: 0;
+  border: 0; overflow: visible; background: transparent; color: inherit; }
+.train-dialog::backdrop { background: rgb(0 0 0 / 0.55); backdrop-filter: blur(10px); transition: opacity 0.18s ease-out }
+.train-dialog[data-closing]::backdrop { opacity: 0 }
+.train-sheet {
+  display: flex; flex-direction: column; gap: 14px; max-height: 92dvh; padding: 0 18px max(24px, calc(var(--safe-bottom, 0px) + 16px));
+  overflow-y: auto; overscroll-behavior: contain; border-radius: 28px 28px 0 0; background: var(--grad-sheet); color: var(--color-charcoal) }
+.train-sheet-title {
+  position: sticky; top: 0; z-index: 2; display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px;
+  margin: 0 -18px; padding: 22px 12px 8px 18px; background: inherit; touch-action: none; user-select: none; -webkit-user-select: none }
+.train-sheet-title::before {
+  content: ""; position: absolute; top: 9px; left: calc(50% - 20px); width: 40px; height: 5px; border-radius: 6px; background: currentColor; opacity: 0.22 }
+.train-sheet-title > button {
+  flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 99px;
+  background: var(--color-fog); color: inherit; cursor: pointer }
+@media (prefers-reduced-motion: no-preference) {
+  .train-dialog[open] { animation: jados-liftSheet var(--dur-spring-smooth) var(--ease-spring-smooth) backwards }
+  .train-dialog[open]::backdrop { animation: jados-veil 0.18s ease-out backwards }
+}
+.train-sheet-title > h2:focus-visible { outline: none }
+.train-sheet-hero { display: flex; align-items: flex-start; gap: 14px }
 .train-sheet-art {
   display: inline-flex; align-items: center; justify-content: center; width: 96px; height: 96px;
   border-radius: 20px; background: var(--jados-panel, #17181b); color: var(--dash-hot); flex: none; }
@@ -78,11 +98,13 @@ html[data-ground="white"] .train-active-badge { color: var(--jados-ink, #0b0c0e)
 :is(.train-day-chip, .train-weekday-pill)[aria-pressed="true"] {
   background: var(--dash-hot); color: var(--jados-ink, #0b0c0e); border-color: transparent
 }
-.train-week-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px }
+.train-week-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px }
+@media (max-width: 399px) { .train-week-strip { gap: 2px } }
+@media (max-width: 359px) { .train-week-strip { grid-template-columns: repeat(4, minmax(0, 1fr)) } }
 .train-day-card {
   display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 16px;
   background: rgb(255 255 255 / 0.05); border: 1px solid var(--hairline-card, rgb(255 255 255 / 0.08)); }
-html[data-ground="white"] .train-day-card { background: rgb(11 12 14 / 0.04); border-color: rgb(11 12 14 / 0.08) }
+:is(html[data-ground="white"], .sheet-surface) .train-day-card { background: rgb(11 12 14 / 0.04); border-color: rgb(11 12 14 / 0.08) }
 
 .train-review-card {
   display: flex; flex-direction: column; gap: 14px; padding: 16px; border-radius: 22px; background: var(--jados-panel, #17181b);

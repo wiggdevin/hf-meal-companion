@@ -1,8 +1,10 @@
 "use client";
 import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode,
   type RefObject } from "react";
+import { createPortal } from "react-dom";
+import "@/app/jados-train.css";
 import { Icon } from "@/components/jados/Kit";
-import { dismissSheet, pullSheet, tapFeedback } from "@/components/jados/phone-motion";
+import { dismissSheet, pullSheet, restoreDialogFocus, tapFeedback } from "@/components/jados/phone-motion";
 import Button from "@/components/ui/Button";
 import { currentAccountOrNull, isCurrent, onAccountGone, type AccountHandle } from "@/lib/device/account";
 import { loadStore } from "@/lib/store";
@@ -81,14 +83,20 @@ export const WeekdayStrip = ({ label, activeWord, weekdays, onToggle }: {
 export function SheetDialog({ title, titleId, onClose, dataVariant, children }: {
   title: string; titleId?: string; onClose?: () => void; dataVariant?: string; children: ReactNode;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { const d = ref.current; if (d && !d.open) try { d.showModal(); } catch { /* jsdom */ } }, []);
-  return <dialog ref={ref} open className="pass-sheet" aria-modal="true" aria-labelledby={titleId}
+  const ref = useRef<HTMLDialogElement>(null); const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const d = ref.current; const from = document.activeElement;
+    // `open` in the markup would make this a plain block in the page: no backdrop, no Escape, no focus trap.
+    if (d && !d.open) try { d.showModal(); } catch { d.open = true; /* jsdom */ }
+    heading.current?.focus({ preventScroll: true }); // What opened, not its close button.
+    return () => restoreDialogFocus(ref, from instanceof HTMLElement ? from : null);
+  }, []);
+  return createPortal(<dialog ref={ref} className="pass-sheet train-dialog" aria-modal="true" aria-labelledby={titleId}
     onClose={onClose} onClick={(e) => { if (e.target === ref.current) dismissSheet(ref.current); }}>
-    <div className="sheet train-sheet" data-program-builder-variant={dataVariant}>
-      <div className="sheetTitle" data-pull-handle="" onPointerDown={pullSheet}><span id={titleId}>{title}</span>
-        <button type="button" aria-label="Close" className="min-h-11 min-w-11" onClick={onClose}><Icon name="x" /></button></div>
-      {children}</div></dialog>;
+    <div className="sheet sheet-surface train-sheet" data-program-builder-variant={dataVariant}>
+      <div className="train-sheet-title" data-pull-handle="" onPointerDown={pullSheet}><h2 ref={heading} tabIndex={-1} id={titleId} className="m-0 text-title font-semibold text-charcoal outline-none">{title}</h2>
+        <button type="button" aria-label="Close" onClick={() => dismissSheet(ref.current)}><Icon name="x" /></button></div>
+      {children}</div></dialog>, document.body);
 }
 export const ProgramResult = ({ doc, body, primaryLabel, onPrimary, onUndo, doneAction }: {
   doc: ProgramDoc; body: string; primaryLabel?: string; onPrimary?: () => void; onUndo: () => void; doneAction?: ReactNode;
