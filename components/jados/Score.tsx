@@ -13,15 +13,15 @@ export function useTraining(date: string, enabled: boolean) {
   useEffect(() => {
     const owner = currentAccountOrNull();
     if (!owner || !enabled) return;
-    let latest = 0;
+    let live = true, asked = 0, shown = 0; // The newest live answer stands; a stored copy fills in only until one comes.
     const read = () => {
-      const mine = ++latest;
-      void fetchWorkouts(owner, date, date).then(({ value }) => {
-        if (mine === latest && isCurrent(owner) && value) setResult({ date, minutes: summarizeWorkouts(value).minutes });
+      const mine = ++asked;
+      void fetchWorkouts(owner, date, date).then(({ value, offline }) => {
+        if (live && (offline ? !shown : mine > shown) && isCurrent(owner) && value) { if (!offline) shown = mine; setResult({ date, minutes: summarizeWorkouts(value).minutes }); }
       }).catch(() => {});
     };
     read(); window.addEventListener(SYNCED_EVENT, read);
-    return () => { latest = -1; window.removeEventListener(SYNCED_EVENT, read); };
+    return () => { live = false; window.removeEventListener(SYNCED_EVENT, read); };
   }, [date, enabled]);
   return enabled && result?.date === date ? result.minutes : undefined;
 }

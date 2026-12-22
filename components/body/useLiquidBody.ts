@@ -21,6 +21,8 @@ const localZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().t
 const requestId = () => typeof crypto !== "undefined" && "randomUUID" in crypto
   ? crypto.randomUUID() : `sleep-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
+const UNREAD = { value: null, fetchedAt: null, offline: false, disabled: false };
+
 export function useLiquidBody() {
   const [dynamic, setDynamic] = useState<CachedRead<LiquidDynamicResult> | null>(null);
   const [dynamicStatus, setDynamicStatus] = useState<LoadState>("loading");
@@ -30,6 +32,7 @@ export function useLiquidBody() {
   const [sleep, setSleep] = useState<CachedRead<SleepNight[]> | null>(null);
   const today = useToday();
   const handle = useRef<AccountHandle | null>(null), failedLog = useRef<WorkoutCreate | null>(null);
+  const week = useRef({ read: 0, day: "" });
   const reads = useRef({ dynamic: 0, workouts: 0, sleep: 0 });
 
   const readDynamic = useCallback((h: AccountHandle) => {
@@ -41,12 +44,17 @@ export function useLiquidBody() {
     }, () => { if (mine === reads.current.dynamic) { setDynamic(null); setDynamicStatus("error"); } });
   }, []);
   const readWorkouts = useCallback((h: AccountHandle) => {
-    const mine = ++reads.current.workouts;
-    return fetchWorkouts(h, localDate(-6), localDate()).then((n) => { if (mine === reads.current.workouts) setWorkouts(n); }, () => {});
+    const mine = ++reads.current.workouts, day = localDate();
+    return fetchWorkouts(h, localDate(-6), day).then((n) => {
+      if (day !== localDate() || (n.offline ? week.current.day === day : mine <= week.current.read)) return; // A stored copy fills in only until a live answer comes.
+      if (!n.offline) week.current = { read: mine, day };
+      setWorkouts(n);
+    },
+      () => { if (week.current.day && week.current.day !== day) setWorkouts(UNREAD); }); // This week's sessions stand; last week's do not.
   }, []);
   const readSleep = useCallback((h: AccountHandle) => {
     const mine = ++reads.current.sleep;
-    return fetchSleepWeek(h, localDate()).then((n) => { if (mine === reads.current.sleep) setSleep(n); }, () => { if (mine === reads.current.sleep) setSleep({ value: null, fetchedAt: null, offline: false, disabled: false }); });
+    return fetchSleepWeek(h, localDate()).then((n) => { if (mine === reads.current.sleep) setSleep(n); }, () => { if (mine === reads.current.sleep) setSleep(UNREAD); });
   }, []);
 
   useEffect(() => {

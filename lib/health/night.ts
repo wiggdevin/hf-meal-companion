@@ -23,18 +23,22 @@ const DOZE_UNDER_MIN = 60;
 /** A sleep that ended before midnight is the start of that evening's night, for the evidence against a cut: any begun from 8 pm,
  * and from 5 pm one that ran 3 h or more from falling asleep to waking, however little of it was slept and however many records it was split into. */
 const [NIGHT_FROM_HOUR, EARLY_NIGHT_FROM_HOUR] = [20, 17];
-/** Records no further apart than this are one stretch of sleep: a short waking, or one device taking over from another. */
+/** Records less than this apart are one stretch of sleep: a short waking, or one device taking over from another. */
 const SAME_STRETCH_MIN = 60;
-/** How long the stretch each record belongs to ran, first falling asleep to last waking. */
-function stretches<S extends Span>(all: readonly S[]): Map<S, number> {
-  const out = new Map<S, number>(); let held: S[] = []; let [from, to] = [0, -Infinity];
-  const close = () => held.forEach((s) => out.set(s, Math.round((to - from) / 60_000)));
+/** Records in runs: each begins less than `gap` minutes after everything before it in its run had ended. At 0, those that overlap. */
+function runs<S extends Span>(all: readonly S[], gap: number): S[][] {
+  const out: S[][] = []; let to = -Infinity;
   for (const s of [...all].sort((a, b) => Date.parse(a.start) - Date.parse(b.start))) {
-    if (Date.parse(s.start) - to > SAME_STRETCH_MIN * 60_000) { close(); held = []; from = Date.parse(s.start); to = -Infinity; }
-    held.push(s); to = Math.max(to, Date.parse(s.end));
+    if (Date.parse(s.start) - to < gap * 60_000) out[out.length - 1].push(s); else out.push([s]);
+    to = Math.max(to, Date.parse(s.end));
   }
-  close(); return out;
+  return out;
 }
+/** How long the stretch each record belongs to ran, first falling asleep to last waking. */
+const stretches = <S extends Span>(all: readonly S[]): Map<S, number> => new Map(runs(all, SAME_STRETCH_MIN).flatMap((run) => {
+  const ran = Math.round((Math.max(...run.map((s) => Date.parse(s.end))) - Date.parse(run[0].start)) / 60_000);
+  return run.map((s): [S, number] => [s, ran]);
+}));
 const isNap = (s: Span, minutes: number, tz: string) => minutes < NAP_UNDER_MIN && daytime(s, tz);
 const eveningOf = (s: Span, tz: string) => addDays(local(s.end, tz).date, -1);
 /** A later save replaces an earlier one only when it is of the same morning and covers at least half of it; hours that merely touch are another sleep. */
@@ -95,8 +99,8 @@ export function filedNights<D extends Measured, T extends Typed>(days: readonly 
     const ended = said.filter((s) => eveningOf(s, tz) === evening || (begun(s).date === evening && begun(s).hour >= (ran.get(s)! >= NAP_UNDER_MIN ? EARLY_NIGHT_FROM_HOUR : NIGHT_FROM_HOUR)));
     const nextDay = (s: Span) => begun(s).date > evening && daytime(s, tz); const slept3h = ended.some((s) => s.minutes >= NAP_UNDER_MIN && !nextDay(s));
     const [dozes, sleeps] = [true, false].map((doze) => ended.filter((s) => spanMinutes(s) < DOZE_UNDER_MIN === doze && !(slept3h && nextDay(s))));
-    // Two dozes apart are what a broken night leaves behind, so all of them are one record of it. Two records of the same doze are still one doze.
-    const broken = dozes.some((a) => dozes.some((b) => Date.parse(a.end) <= Date.parse(b.start))) ? [dozes.reduce((sum, s) => sum + s.minutes, 0)] : [];
+    // Two dozes apart are what a broken night leaves behind, so all of them are one record of it. Records of the same doze are one doze, at its least.
+    const broken = dozes.some((a) => dozes.some((b) => Date.parse(a.end) <= Date.parse(b.start))) ? [runs(dozes, 0).reduce((sum, same) => sum + Math.min(...same.map((s) => s.minutes)), 0)] : [];
     const least = [...broken, ...[...sleeps, ...said.filter((s) => spoken && overlap(s, spoken))].map((s) => s.minutes)];
     out.set(evening, { day: slept?.day ?? null, minutes: slept?.minutes ?? null, kind: slept?.kind ?? null, manual,
       shortest: spoken === null ? null : Math.min(slept?.minutes ?? spanMinutes(spoken), ...least) });

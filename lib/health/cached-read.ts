@@ -30,14 +30,14 @@ function readCached<T>(h: AccountHandle | null, name: string, key: string): Entr
 }
 
 export async function cachedRead<T>(
-  h: AccountHandle, name: string, key: string, url: string, opts: { fetchImpl?: typeof fetch; now?: () => Date } = {},
+  h: AccountHandle, name: string, key: string, url: string, opts: { fetchImpl?: typeof fetch; now?: () => Date; alsoIn?: string } = {},
 ): Promise<CachedRead<T>> {
   const mine = nextQuestion(); let res: Response;
   try {
     res = await accountFetch(h, url, { cache: "no-store" }, { fetchImpl: opts.fetchImpl });
   } catch (e) {
     rethrowAccountChanged(e);
-    const cached = readCached<T>(h, name, key);
+    const cached = readCached<T>(h, name, key) ?? (opts.alsoIn ? readCached<T>(h, opts.alsoIn, key) : null);
     return { value: cached?.value ?? null, fetchedAt: cached?.fetchedAt ?? null, offline: true, disabled: false };
   }
   if (await isHealthFeatureOff(res)) return { value: null, fetchedAt: null, offline: false, disabled: true };

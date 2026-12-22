@@ -42,11 +42,11 @@ export function useTodayBody(localDate: string, enabled = true): TodayBodyState 
   useEffect(() => {
     const h = enabled ? currentAccountOrNull() : null;
     if (!h) return;
-    let live = true, latest = 0;
+    let live = true, asked = 0, shown = 0; // The newest live answer stands; a stored copy fills in only until one comes.
     const readDays = () => {
-      const mine = ++latest;
+      const mine = ++asked;
       void fetchDaily(h, shiftDate(localDate, -(TDEE_WINDOW_DAYS - 1)), localDate)
-        .then((res) => { if (live && mine === latest) setState((prev) => applyDays(prev, localDate, res.response?.days, res.offline, res.fetchedAt)); }).catch(() => {});
+        .then((res) => { if (live && (res.offline ? !shown : mine > shown)) { if (!res.offline) shown = mine; setState((prev) => applyDays(prev, localDate, res.response?.days, res.offline, res.fetchedAt)); } }).catch(() => {});
     };
     readDays(); window.addEventListener(SYNCED_EVENT, readDays);
     void fetchExpenditure(h)
