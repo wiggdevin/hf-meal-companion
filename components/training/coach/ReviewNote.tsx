@@ -39,7 +39,7 @@ export default function ReviewNote({ h, take, people, room, onEdit, onAgain, onD
     try {
       const got = await sendNote(h, { id: take.id, linkId: take.linkId, day: todayIso(), title: take.title.trim() || "Today's session",
         words: take.words.trim() || null, items: take.items.map((i) => ({ ...i, cue: i.cue?.trim() || null })) }, clip, job.signal);
-      if (got.ok) { room.keep(null); void room.refresh(true); }
+      if (got.ok) { if (room.snapshot().take?.id === take.id) room.keep(null); void room.refresh(true); }
       if (!job.alive()) return; job.done(); setBusy(false);
       if (got.ok) { onSent(); return; }
       if (got.code === "note_conflict") onEdit({ id: crypto.randomUUID() });
@@ -78,12 +78,12 @@ export default function ReviewNote({ h, take, people, room, onEdit, onAgain, onD
         value={take.words} onChange={(e) => onEdit({ words: e.target.value })} /></label>
     {error && <AlertLine text={error} />}
     {/* Another listener is another note: the first may have arrived without this phone hearing back. */}
-    {to === null ? <><AlertLine text="This person no longer gets your notes. Choose who it is for now, or delete it below." />
+    {to === null && !busy ? <><AlertLine text="This person no longer gets your notes. Choose who it is for now, or delete it below." />
       <NoteFor linkId={take.linkId} people={people} onChange={(linkId) => onEdit({ linkId, id: crypto.randomUUID() })} /></>
-      : <Button ref={send} variant="primary" size="lg" block status={busy ? "pending" : "idle"} onClick={() => { void submit(); }}>{`Send to ${to}`}</Button>}
+      : <Button ref={send} variant="primary" size="lg" block status={busy ? "pending" : "idle"} onClick={() => { void submit(); }}>{`Send to ${to ?? "them"}`}</Button>}
     {asking ? <Stack gap={2}><p className="m-0 text-body text-charcoal">Record over this one, or delete it? Either way it is gone after that.</p>
-      <div className="flex flex-wrap gap-2"><Button ref={yes} variant="danger" onClick={onAgain}>Record over it</Button>
-        <Button variant="secondary" onClick={onDiscard}>Delete it</Button>
+      <div className="flex flex-wrap gap-2"><Button ref={yes} variant="danger" disabled={busy} onClick={onAgain}>Record over it</Button>
+        <Button variant="secondary" disabled={busy} onClick={onDiscard}>Delete it</Button>
         <Button variant="ghost" onClick={() => setAsking(false)}>Keep it</Button></div></Stack>
       : <Button ref={again} variant="ghost" disabled={busy} onClick={() => setAsking(true)}>Record again or delete</Button>}
   </Stack>;

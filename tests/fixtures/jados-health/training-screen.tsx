@@ -16,7 +16,7 @@ export function nativeDialogs(): void {
 /** The coach endpoint: a feed to show, what was asked of it, and the answer to each request. */
 export const coach = {
   audio: "https://audio.test/", feed: nobody(), asked: [] as CoachAction[],
-  answer: ((): Response => Response.json({ ok: true })) as (action: CoachAction) => Response,
+  answer: ((): Response => Response.json({ ok: true })) as (action: CoachAction) => Response | Promise<Response>,
 };
 function coachAnswer(init?: RequestInit): Response {
   if (net.signal === "offline") throw new TypeError("Failed to fetch");

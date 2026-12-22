@@ -36,7 +36,7 @@ export default function Coaching({ h, room, view, onClose }: { h: AccountHandle;
   const record = people.some((p) => p.active) && <Button key="record" variant="primary" size="lg" block onClick={() => room.show({ kind: "record" })}>Record a note</Button>;
   const sentNotes = sent.length > 0 && <section key="sent" aria-label="Notes you sent"><h3 className={H3_CLS}>Notes you sent</h3>
     <ul className={LIST_CLS}>{sent.map((n) => row(n, <Ask id={n.id} title={n.title} meta={`${n.to ?? "Everyone"} · ${dayText(n.day)}${n.listeners > 0 ? ` · heard by ${n.heard} of ${n.listeners}` : ""}`}
-      lead={listen(n)} action="Delete" label={`Delete ${n.title}, ${dayText(n.day)}`} question={`Delete "${n.title}" for everyone? This can't be undone.`}
+      lead={n.playable ? listen(n) : undefined} action="Delete" label={`Delete ${n.title}, ${dayText(n.day)}`} question={`Delete "${n.title}" for everyone? This can't be undone.`}
       run={() => deleteNote(h, n.id)} room={room} h={h} />))}</ul></section>;
   return <SheetDialog title="Voice coaching" titleId="coaching-title" onClose={onClose}><Stack gap={4}>
     {feed === null && (reached === false ? <Stack gap={2}><AlertLine text="Your coaching could not be loaded. Check your connection." />

@@ -38,5 +38,5 @@ export const LINK_2 = "d4d4d4d4-dddd-4ddd-8ddd-dddddddddddd";
 export const noteOf = (over: Partial<CoachNote> = {}): CoachNote => ({
   id: NOTE_1, linkId: LINK_1, mine: false, from: "Ada", to: null, day: "2026-01-01", title: "Lower body, steady", seconds: 60, words: null,
   items: [{ name: "Squat", at: 10, cue: "Knees follow the toes" }, { name: "Row", at: 30, cue: null }, { name: "Plank", at: null, cue: "Breathe" }],
-  createdAt: new Date().toISOString(), heard: 0, listeners: 1, ...over,
+  createdAt: new Date().toISOString(), heard: 0, listeners: 1, playable: true, ...over,
 });

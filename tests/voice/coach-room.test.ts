@@ -102,6 +102,17 @@ describe("ending a link or deleting a note here", () => {
     await room.refresh(); await flush(); refuse.feed = ["failed", 500]; refuse.audio = ["failed", 500]; await room.refresh(true); await room.play(feed.notes[0]);
     expect(state().state).toBe("playing");
   });
+  it("lets a recording go after two hours without a word from the server, and plays it again once it is back", async () => {
+    let now = Date.now(); vi.spyOn(Date, "now").mockImplementation(() => now); const a = await playing(); room.pause(); const [note] = feed.notes;
+    refuse.feed = ["failed", 500]; refuse.audio = ["failed", 500]; now += 7_100_000; await room.play(note); expect(state().state).toBe("playing"); room.pause();
+    now += 200_000; await room.play(note); expect([state().state, a.paused, held.size]).toEqual(["failed", true, 0]);
+    refuse = {}; await room.refresh(true); await room.play(note); expect(state().state).toBe("playing");
+  });
+  it("lets go of the sound of a note that is listed only to be deleted", async () => {
+    feed.notes = [noteOf({ mine: true })]; const a = await playing(); feed = { ...feed, notes: [noteOf({ mine: true, playable: false })] }; await room.refresh(true);
+    expect([a.paused, state().id, held.size, room.snapshot().feed?.notes.length]).toEqual([true, null, 0, 1]);
+    refuse.audio = ["adult_required", 403]; await room.play(feed.notes[0]); expect(state().state).toBe("failed");
+  });
 });
 
 describe("telling the coach it was heard", () => {

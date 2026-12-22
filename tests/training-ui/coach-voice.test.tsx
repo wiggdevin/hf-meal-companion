@@ -116,6 +116,13 @@ describe("recording a note", () => {
     await tap("Record again or delete"); await tap("Record over it"); await button("Stop and listen"); stopAt(8); await tap("Send to Ben"); await waitFor(() => expect(asked("sign")).toHaveLength(2));
     expect(new Set(asked("sign").map((a) => "id" in a && a.id)).size).toBe(2); // Another recording is another note.
   });
+  it("cannot be recorded over or thrown away while it is being sent", async () => {
+    await openTrain(); await tap("Record it"); await tap("Start recording"); await waitFor(() => expect(mic.on).not.toBeNull()); stopAt(9); await tap("Record again or delete");
+    let arrive = () => {}; const slow = new Promise<void>((done) => { arrive = done; });
+    coach.answer = async (a) => { await slow; return Response.json(a.action === "sign" ? { uploadUrl: null } : { ok: true }); };
+    await tap("Send to Ben"); for (const name of ["Record over it", "Delete it"]) expect((await button(name)).hasAttribute("disabled")).toBe(true);
+    arrive(); await sees(/Your note is waiting/);
+  });
   it("lets a coach of several choose who hears it, and repeat the lifts of the last note", async () => {
     coach.feed.clients = [client(LINK_1, "Ben"), client(LINK_2, "Cleo"), client(NOTE_2, "Dan", false)]; coach.feed.notes = [noteOf({ mine: true, day: "2020-01-01" })];
     await openTrain(); await tap("Record it"); noBtn("Dan"); await tap("Cleo"); await tap("Same lifts as last note"); await button("Remove Plank");

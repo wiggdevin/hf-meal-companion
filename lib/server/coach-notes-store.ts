@@ -97,7 +97,7 @@ export async function coachFeed(admin: SupabaseClient, userId: string, isAdult: 
   const ids = adult ? [...mine, ...heardBy].map((n) => n.id) : [];
   const plays = ids.length === 0 ? [] : await call<{ note_id: string; heard: number }[]>(admin, "coach_note_heard", { p_user: userId, p_notes: ids });
   const heard = new Map(plays.map((p) => [p.note_id, p.heard]));
-  const shape = (n: NoteRow, extra: Pick<CoachNote, "linkId" | "mine" | "from" | "to" | "heard" | "listeners">): CoachNote => ({
+  const shape = (n: NoteRow, extra: Pick<CoachNote, "linkId" | "mine" | "from" | "to" | "heard" | "listeners" | "playable">): CoachNote => ({
     id: n.id, day: n.day, title: n.title, seconds: n.seconds, words: n.words, items: n.items, createdAt: iso(Date.parse(n.created_at)), ...extra });
   return {
     clients: clients.map((l) => ({ id: l.id, label: l.client_label, active: l.client_id !== null, expiresAt: iso(Date.parse(l.expires_at)) })),
@@ -106,11 +106,11 @@ export async function coachFeed(admin: SupabaseClient, userId: string, isAdult: 
       ...mine.map((n) => {
         const to = clients.filter((l) => reaches(l, n));
         return shape(adult ? n : { ...n, words: null, items: [] }, { linkId: n.link_id, mine: true, from: to[0]?.coach_name ?? "You", to: n.link_id === null ? null : to[0]?.client_label ?? null,
-          listeners: adult ? to.length : 0, heard: heard.get(n.id) ?? 0 });
+          listeners: adult ? to.length : 0, heard: heard.get(n.id) ?? 0, playable: adult });
       }),
       ...heardBy.flatMap((n) => {
         const link = coaches.find((l) => reaches(l, n)); if (!link) return [];
-        return [shape(n, { linkId: link.id, mine: false, from: link.coach_name, to: null, listeners: 1, heard: Math.min(1, heard.get(n.id) ?? 0) })];
+        return [shape(n, { linkId: link.id, mine: false, from: link.coach_name, to: null, listeners: 1, heard: Math.min(1, heard.get(n.id) ?? 0), playable: true })];
       }),
     ].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
   };
@@ -306,8 +306,8 @@ export async function sweepCoachNotes(admin: SupabaseClient, deadline: number, n
   };
   const folders = await list(""); if (folders === null) return { swept, complete: false };
   const coaches = folders.filter((f) => f.id === null || f.id === undefined).map((f) => f.name);
-  // Another start each day, so a day that runs out of time never leaves the same coaches unswept.
-  const start = coaches.length > 0 ? (Math.floor(now / DAY_MS) * 7919) % coaches.length : 0;
+  // Another start each day, spread evenly over any number of coaches, so days that run out of time never leave the same ones unswept.
+  const start = Math.floor(((Math.floor(now / DAY_MS) * 0.6180339887) % 1) * coaches.length);
   for (const coachId of [...coaches.slice(start), ...coaches.slice(0, start)]) {
     const files = await list(coachId); if (files === null) return { swept, complete: false };
     const old = files.filter((f) => f.created_at !== null && Date.parse(f.created_at) < now - DAY_MS && /^[0-9a-f-]{36}(\.up)?\.m4a$/.test(f.name));

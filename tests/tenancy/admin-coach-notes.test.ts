@@ -154,7 +154,7 @@ describe.skipIf(!HAS_BRANCH)("coach voice notes, with real accounts and storage"
     for (const body of [{ action: "audio", id }, { action: "heard", id }, { action: "look", token: link.token }]) expect((await post(kim, body)).status).toBe(403);
     const [own] = (await feed(ray)).notes; expect(own).toMatchObject({ items: [{ name: "Squat" }, { name: "Row" }], listeners: 1 });
     ok(await db().from("social_accounts").delete().eq("user_id", ray.id).select()); // A coach may still find and delete their own, and no more.
-    expect((await feed(ray)).notes).toEqual([{ ...own, words: null, items: [], listeners: 0, heard: 0 }]);
+    expect((await feed(ray)).notes).toEqual([{ ...own, words: null, items: [], listeners: 0, heard: 0, playable: false }]);
     await good(await post(kim, { action: "end", id: link.id })); expect((await feed(ray)).clients).toEqual([]);
   });
   it("a link that ends while the feed is being read gives nothing away", async () => {

@@ -44,6 +44,8 @@ export const coachNoteSchema = z.object({
   words: z.string().nullable(), items: z.array(noteItemSchema), createdAt: z.string(),
   /** For a listener: 1 once they played it. For the coach: how many people did. */
   heard: z.number().int(), listeners: z.number().int(),
+  /** False when it is listed only so its coach can delete it: no sound is given out, and a recording already here is dropped. */
+  playable: z.boolean(),
 });
 export type CoachNote = z.infer<typeof coachNoteSchema>;
 export const coachFeedSchema = z.object({

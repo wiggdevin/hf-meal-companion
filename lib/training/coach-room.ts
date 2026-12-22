@@ -18,6 +18,9 @@ const RETRY_MS = 10_000;
 const CHECK_MS = 5_000;
 const HEARD_SECONDS = 10;
 const KEPT_CLIPS = 3;
+/** How long a recording still plays after the server last confirmed the notes: one workout without a signal, not longer.
+ *  With a connection, a link that ended stops it at the next tap, or within a minute while it plays. */
+const OFFLINE_MS = 2 * 60 * 60_000;
 
 export function createCoachRoom(h: AccountHandle) {
   let view: RoomView = { feed: null, reached: null, playback: SILENT, take: null, sheet: null };
@@ -29,11 +32,12 @@ export function createCoachRoom(h: AccountHandle) {
   /** Links ended and notes deleted here. Neither comes back, so an older answer still on its way can't bring them back. */
   const over = new Set<string>();
   let audio: HTMLAudioElement | null = null, loaded: string | null = null;
-  let readAt = -Infinity, reading: Promise<void> | null = null, turn = 0, last = 0, gone = false;
+  let readAt = -Infinity, seenAt = -Infinity, reading: Promise<void> | null = null, turn = 0, last = 0, gone = false;
 
   const set = (patch: Partial<RoomView>) => { if (gone) return; view = { ...view, ...patch }; watchers.forEach((fn) => fn()); };
   const say = (patch: Partial<Playback>) => set({ playback: { ...view.playback, ...patch } });
   const noteOf = (id: string | null) => view.feed?.notes.find((n) => n.id === id);
+  const mayPlay = (id: string) => noteOf(id)?.playable === true;
 
   /** Empties the speaker, so the next play can never start the note before it. */
   const unload = () => { audio?.pause(); audio?.removeAttribute("src"); loaded = null; };
@@ -45,7 +49,7 @@ export function createCoachRoom(h: AccountHandle) {
     const job = fetchNoteAudio(h, id).then((got): CoachAnswer<string> => {
       if (!got.ok) return got;
       if (gone) return { ok: false, code: "failed", message: "" };
-      if (view.feed && !noteOf(id)) return { ok: false, code: "not_found", message: "That voice note is no longer there." };
+      if (view.feed && !mayPlay(id)) return { ok: false, code: "not_found", message: "That voice note is no longer there." };
       const url = URL.createObjectURL(got.value); clips.set(id, url);
       for (const old of [...clips.keys()]) if (clips.size > KEPT_CLIPS && old !== id && old !== view.playback.id) drop(old);
       return { ok: true, value: url };
@@ -89,6 +93,7 @@ export function createCoachRoom(h: AccountHandle) {
   const play = async (note: Pick<CoachNote, "id">, from?: number, until: number | null = null): Promise<void> => {
     const a = speaker(); const mine = ++turn; const now = view.playback; const same = now.id === note.id;
     const at = from ?? (same && now.state !== "idle" ? now.at : 0);
+    if (clips.size > 0 && Date.now() - seenAt > OFFLINE_MS) { unload(); [...clips.keys()].forEach(drop); }
     if (loaded !== note.id) {
       unload(); set({ playback: { id: note.id, state: "loading", at, until, message: null } });
       let got: CoachAnswer<string>;
@@ -115,8 +120,8 @@ export function createCoachRoom(h: AccountHandle) {
     const left = (x: { id: string; linkId?: string | null }) => !over.has(x.id) && !(x.linkId && over.has(x.linkId));
     set({ feed: { clients: next.clients.filter(left), coaches: next.coaches.filter(left), notes: next.notes.filter(left) } });
     const playing = view.playback.id;
-    if (playing !== null && !noteOf(playing)) { turn += 1; set({ playback: SILENT }); unload(); }
-    for (const id of [...clips.keys()]) if (!noteOf(id)) drop(id);
+    if (playing !== null && !mayPlay(playing)) { turn += 1; set({ playback: SILENT }); unload(); }
+    for (const id of [...clips.keys()]) if (!mayPlay(id)) drop(id);
   };
   /** The server confirmed this link ended or this note is deleted: it goes from the phone now, whether or not the next read succeeds. */
   const forget = (id: string) => { over.add(id); if (view.feed) settle(view.feed); };
@@ -127,7 +132,7 @@ export function createCoachRoom(h: AccountHandle) {
     readAt = Date.now();
     reading = readCoachFeed(h).then((got) => {
       if (!got.ok) { readAt = Date.now() - REFRESH_MS + RETRY_MS; set({ reached: false }); return; }
-      set({ reached: true }); settle(got.value);
+      seenAt = Date.now(); set({ reached: true }); settle(got.value);
       const next = toHear(view.feed)[0]; if (next && next.heard === 0) void load(next.id).catch(() => undefined);
     }, () => undefined).finally(() => { reading = null; });
     return reading;
