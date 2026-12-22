@@ -21,8 +21,20 @@ const NAP_UNDER_MIN = 180;
 /** From falling asleep to waking in less than this, it is a doze: never the whole of a night. Minutes asleep do not say that: a broken night can hold very few. */
 const DOZE_UNDER_MIN = 60;
 /** A sleep that ended before midnight is the start of that evening's night, for the evidence against a cut: any begun from 8 pm,
- * and from 5 pm one that ran 3 h or more from falling asleep to waking, however little of it was slept. */
+ * and from 5 pm one that ran 3 h or more from falling asleep to waking, however little of it was slept and however many records it was split into. */
 const [NIGHT_FROM_HOUR, EARLY_NIGHT_FROM_HOUR] = [20, 17];
+/** Records no further apart than this are one stretch of sleep: a short waking, or one device taking over from another. */
+const SAME_STRETCH_MIN = 60;
+/** How long the stretch each record belongs to ran, first falling asleep to last waking. */
+function stretches<S extends Span>(all: readonly S[]): Map<S, number> {
+  const out = new Map<S, number>(); let held: S[] = []; let [from, to] = [0, -Infinity];
+  const close = () => held.forEach((s) => out.set(s, Math.round((to - from) / 60_000)));
+  for (const s of [...all].sort((a, b) => Date.parse(a.start) - Date.parse(b.start))) {
+    if (Date.parse(s.start) - to > SAME_STRETCH_MIN * 60_000) { close(); held = []; from = Date.parse(s.start); to = -Infinity; }
+    held.push(s); to = Math.max(to, Date.parse(s.end));
+  }
+  close(); return out;
+}
 const isNap = (s: Span, minutes: number, tz: string) => minutes < NAP_UNDER_MIN && daytime(s, tz);
 const eveningOf = (s: Span, tz: string) => addDays(local(s.end, tz).date, -1);
 /** A later save replaces an earlier one only when it is of the same morning and covers at least half of it; hours that merely touch are another sleep. */
@@ -69,7 +81,7 @@ export function filedNights<D extends Measured, T extends Typed>(days: readonly 
   const measured = new Map<string, Slept<D>[]>(); const every = days.flatMap((day) => (day.sleeps ?? []).map((s) => ({ ...s, day })));
   for (const s of every) measured.set(eveningOf(s, tz), [...(measured.get(eveningOf(s, tz)) ?? []), s]);
   const said = [...every, ...typed.filter((s) => !typed.some((o) => corrects(o, s, tz))).map((s) => ({ ...s, minutes: spanMinutes(s) }))];
-  const logged = typedNights(typed, tz); const out = new Map<string, FiledNight<D, T>>();
+  const ran = stretches(said); const logged = typedNights(typed, tz); const out = new Map<string, FiledNight<D, T>>();
   for (const evening of new Set([...measured.keys(), ...logged.keys()])) {
     const manual = logged.get(evening) ?? null; const all = measured.get(evening) ?? [];
     const night = manual && !isNap(manual, spanMinutes(manual), tz) ? manual : null;
@@ -80,7 +92,7 @@ export function filedNights<D extends Measured, T extends Typed>(days: readonly 
     // sleep: a lone doze, or a sleep begun after noon the next day when a main sleep came before it. A record of the very hours that speak always counts.
     // The list is of what is left out, so a case nobody thought of keeps the food as planned.
     const begun = (s: Span) => local(s.start, tz);
-    const ended = said.filter((s) => eveningOf(s, tz) === evening || (begun(s).date === evening && begun(s).hour >= (spanMinutes(s) >= NAP_UNDER_MIN ? EARLY_NIGHT_FROM_HOUR : NIGHT_FROM_HOUR)));
+    const ended = said.filter((s) => eveningOf(s, tz) === evening || (begun(s).date === evening && begun(s).hour >= (ran.get(s)! >= NAP_UNDER_MIN ? EARLY_NIGHT_FROM_HOUR : NIGHT_FROM_HOUR)));
     const nextDay = (s: Span) => begun(s).date > evening && daytime(s, tz); const slept3h = ended.some((s) => s.minutes >= NAP_UNDER_MIN && !nextDay(s));
     const [dozes, sleeps] = [true, false].map((doze) => ended.filter((s) => spanMinutes(s) < DOZE_UNDER_MIN === doze && !(slept3h && nextDay(s))));
     // Two dozes apart are what a broken night leaves behind, so all of them are one record of it. Two records of the same doze are still one doze.

@@ -5,6 +5,7 @@ import { currentAccountOrNull } from "@/lib/device/account";
 import { fetchExpenditure } from "@/lib/estimator-client";
 import { fetchDaily } from "@/lib/health-client";
 import { TDEE_WINDOW_DAYS } from "@/lib/body-window";
+import { SYNCED_EVENT } from "@/lib/sync/client";
 import type { DailyHealthResponse, DailyHealthRow } from "@/lib/health/contract";
 import type { ExpenditureResponse } from "@/lib/api-types";
 
@@ -41,12 +42,16 @@ export function useTodayBody(localDate: string, enabled = true): TodayBodyState 
   useEffect(() => {
     const h = enabled ? currentAccountOrNull() : null;
     if (!h) return;
-    let live = true;
-    void fetchDaily(h, shiftDate(localDate, -(TDEE_WINDOW_DAYS - 1)), localDate)
-      .then((res) => { if (live) setState((prev) => applyDays(prev, localDate, res.response?.days, res.offline, res.fetchedAt)); }).catch(() => {});
+    let live = true, latest = 0;
+    const readDays = () => {
+      const mine = ++latest;
+      void fetchDaily(h, shiftDate(localDate, -(TDEE_WINDOW_DAYS - 1)), localDate)
+        .then((res) => { if (live && mine === latest) setState((prev) => applyDays(prev, localDate, res.response?.days, res.offline, res.fetchedAt)); }).catch(() => {});
+    };
+    readDays(); window.addEventListener(SYNCED_EVENT, readDays);
     void fetchExpenditure(h)
       .then((res) => { if (live) setState((prev) => ({ ...prev, estimate: res?.value ?? null, stale: res?.stale ?? false })); }).catch(() => {});
-    return () => { live = false; };
+    return () => { live = false; window.removeEventListener(SYNCED_EVENT, readDays); };
   }, [localDate, enabled]);
   return viewedDate(state, localDate);
 }

@@ -1,5 +1,5 @@
 // Account-scoped GET with offline cache fallback (same key only; rejects on non-feature-off HTTP errors).
-import { accountFetch, accountJson, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
+import { accountFetch, accountJson, assertCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { isHealthFeatureOff, readErrorBody } from "@/lib/health/feature-off";
 
@@ -15,6 +15,11 @@ export class HttpStatusError extends Error {
 
 /** The newest question whose answer was stored, by account and cache: an answer to an older one that arrives later is not stored over it. */
 let asked = 0; const stored = new Map<string, number>();
+export const nextQuestion = (): number => ++asked;
+export function storeIfNewest(h: AccountHandle, name: string, question: number, store: () => void): void {
+  const slot = `${h.userId}:${name}`; assertCurrent(h);
+  if (question > (stored.get(slot) ?? 0)) { stored.set(slot, question); store(); }
+}
 
 function readCached<T>(h: AccountHandle | null, name: string, key: string): Entry<T> | null {
   if (!h) return null;
@@ -27,7 +32,7 @@ function readCached<T>(h: AccountHandle | null, name: string, key: string): Entr
 export async function cachedRead<T>(
   h: AccountHandle, name: string, key: string, url: string, opts: { fetchImpl?: typeof fetch; now?: () => Date } = {},
 ): Promise<CachedRead<T>> {
-  const mine = ++asked; let res: Response;
+  const mine = nextQuestion(); let res: Response;
   try {
     res = await accountFetch(h, url, { cache: "no-store" }, { fetchImpl: opts.fetchImpl });
   } catch (e) {
@@ -39,8 +44,7 @@ export async function cachedRead<T>(
   if (!res.ok) throw new HttpStatusError(res.status, (await readErrorBody(res)).code);
   const value = await accountJson<T>(h, res);
   const fetchedAt = (opts.now?.() ?? new Date()).toISOString();
-  const slot = `${h.userId}:${name}`;
-  if (mine > (stored.get(slot) ?? 0)) { stored.set(slot, mine); writeAccountItem(h, name, JSON.stringify({ fetchedAt, key, value } satisfies Entry<T>)); }
+  storeIfNewest(h, name, mine, () => writeAccountItem(h, name, JSON.stringify({ fetchedAt, key, value } satisfies Entry<T>)));
   return { value, fetchedAt, offline: false, disabled: false };
 }
 

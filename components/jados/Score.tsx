@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import { fetchWorkouts } from "@/lib/health/workouts-client";
 import { summarizeWorkouts } from "@/lib/health/workouts";
+import { SYNCED_EVENT } from "@/lib/sync/client";
 import type { DailyHealthRow } from "@/lib/health/contract";
 import { Icon } from "./Kit";
 
@@ -12,11 +13,15 @@ export function useTraining(date: string, enabled: boolean) {
   useEffect(() => {
     const owner = currentAccountOrNull();
     if (!owner || !enabled) return;
-    let live = true;
-    void fetchWorkouts(owner, date, date).then(({ value }) => {
-      if (live && isCurrent(owner) && value) setResult({ date, minutes: summarizeWorkouts(value).minutes });
-    }).catch(() => {});
-    return () => { live = false; };
+    let latest = 0;
+    const read = () => {
+      const mine = ++latest;
+      void fetchWorkouts(owner, date, date).then(({ value }) => {
+        if (mine === latest && isCurrent(owner) && value) setResult({ date, minutes: summarizeWorkouts(value).minutes });
+      }).catch(() => {});
+    };
+    read(); window.addEventListener(SYNCED_EVENT, read);
+    return () => { latest = -1; window.removeEventListener(SYNCED_EVENT, read); };
   }, [date, enabled]);
   return enabled && result?.date === date ? result.minutes : undefined;
 }

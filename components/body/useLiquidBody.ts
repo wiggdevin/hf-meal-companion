@@ -8,6 +8,7 @@ import type { WorkoutModality } from "@/lib/health/contract";
 import { fetchDynamic, fetchDynamicPreferences, saveDynamicPreferences } from "@/lib/nutrition/dynamic-client";
 import type { LiquidDynamicResult, LiquidPreferences } from "@/lib/nutrition/liquid-dynamic-types";
 import { BODY_CHANGED_EVENT } from "@/lib/health/body-changed";
+import { useToday } from "@/components/training/useToday";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 
 export type LoadState = "loading" | "ready" | "error";
@@ -27,6 +28,7 @@ export function useLiquidBody() {
   const [savingPreferences, setSaving] = useState(false);
   const [workouts, setWorkouts] = useState<CachedRead<Workout[]> | null>(null);
   const [sleep, setSleep] = useState<CachedRead<SleepNight[]> | null>(null);
+  const today = useToday();
   const handle = useRef<AccountHandle | null>(null), failedLog = useRef<WorkoutCreate | null>(null);
   const reads = useRef({ dynamic: 0, workouts: 0, sleep: 0 });
 
@@ -44,7 +46,7 @@ export function useLiquidBody() {
   }, []);
   const readSleep = useCallback((h: AccountHandle) => {
     const mine = ++reads.current.sleep;
-    return fetchSleepWeek(h, localDate()).then((n) => { if (mine === reads.current.sleep) setSleep(n); }, () => {});
+    return fetchSleepWeek(h, localDate()).then((n) => { if (mine === reads.current.sleep) setSleep(n); }, () => { if (mine === reads.current.sleep) setSleep({ value: null, fetchedAt: null, offline: false, disabled: false }); });
   }, []);
 
   useEffect(() => {
@@ -52,10 +54,10 @@ export function useLiquidBody() {
     if (!h) return;
     void readDynamic(h); void readWorkouts(h); void readSleep(h);
     void fetchDynamicPreferences(h).then(setPrefs, () => {});
-    const onSynced = () => { void readDynamic(h); void readSleep(h); }; // Together: the food read rests on last night.
+    const onSynced = () => { void readDynamic(h); void readSleep(h); void readWorkouts(h); }; // Together: the food read rests on last night.
     window.addEventListener(SYNCED_EVENT, onSynced);
     return () => window.removeEventListener(SYNCED_EVENT, onSynced);
-  }, [readDynamic, readWorkouts, readSleep]);
+  }, [today, readDynamic, readWorkouts, readSleep]); // Every read here is of a window that ends today.
 
   const withHandle = useCallback(async (fn: (h: AccountHandle) => Promise<unknown>) => {
     if (!handle.current) return false;
