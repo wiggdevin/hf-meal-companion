@@ -150,6 +150,21 @@ import Testing
         #expect(await store.anchor(for: HealthAnchorKey.basalEnergy.rawValue, mode: .v2) != nil)
         #expect(await store.anchor(for: HealthAnchorKey.workouts.rawValue, mode: .v2) == nil)
     }
+    @Test("Hourly totals: 100-day first window, 3-day resend, stable ids, running hour ends now")
+    func hourlyTotals() {
+        let now = ISOInstant.date("2026-12-22T18:20:00Z")!, day = CalendarDay(now, in: .gmt)
+        #expect(HourlyTotals.windowStart(anchor: nil, now: now, timeZone: .gmt) == day.adding(days: -100).start(in: .gmt))
+        let yesterday = HourlyTotals.anchor(at: now.addingTimeInterval(-86_400))
+        #expect(HourlyTotals.windowStart(anchor: yesterday, now: now, timeZone: .gmt) == day.adding(days: -4).start(in: .gmt))
+        #expect(HourlyTotals.windowStart(anchor: HourlyTotals.anchor(at: now), now: now, timeZone: .gmt) == nil)
+        #expect(HourlyTotals.windowStart(anchor: Data("junk".utf8), now: now, timeZone: .gmt) == day.adding(days: -100).start(in: .gmt))
+        let hour = ISOInstant.date("2026-12-22T18:00:00Z")!
+        let out = HourlyTotals.samples(.stepCount, [.init(start: hour.addingTimeInterval(-3600), value: 300),
+                                                    .init(start: hour, value: 120), .init(start: hour, value: 0)], now: now)
+        #expect(out.count == 2 && out.map(\.value) == [300, 120])
+        #expect(out[1].vendorSampleId == "hourly:step_count:\(Int(hour.timeIntervalSince1970))")
+        #expect(out[0].endTime == ISOInstant.string(hour) && out[1].endTime == ISOInstant.string(now))
+    }
     @Test("WARN #20: Non-finite and out-of-range activeKcal never reaches snapshot or crashes Int conversion")
     @MainActor func finiteWorkoutKcalValidation() async {
         for bad in ["nan", "NaN", "inf", "-inf", "-5", "10001", "1e30", "abc"] {

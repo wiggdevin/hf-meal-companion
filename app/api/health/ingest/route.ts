@@ -13,6 +13,12 @@ import { runRoute } from "@/app/api/_api-route-a";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+// A phone syncs on every HealthKit wake-up, and a household shares one address. Guessing stays at 30.
+const HOUR = 3600;
+const TOKEN_LIMIT = 240;
+const IP_LIMIT = 600;
+const BAD_TOKEN_LIMIT = 30;
+
 export async function POST(req: Request): Promise<Response> {
   return runRoute(async () => {
     const flag = process.env.HEALTH_INGEST_ENABLED;
@@ -21,10 +27,14 @@ export async function POST(req: Request): Promise<Response> {
     }
     const header = req.headers.get("authorization") ?? "";
     const raw = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-    await enforceRateLimit(`health:ingest:${raw ? hashToken(raw).toString("hex") : "none"}`, 30, 3600);
-    await enforceRateLimit(`health:ingest:ip:${req.headers.get("x-real-ip") ?? "unknown"}`, 30, 3600);
+    const ip = req.headers.get("x-real-ip") ?? "unknown";
+    await enforceRateLimit(`health:ingest:${raw ? hashToken(raw).toString("hex") : "none"}`, TOKEN_LIMIT, HOUR);
+    await enforceRateLimit(`health:ingest:ip:${ip}`, IP_LIMIT, HOUR);
     const source = await resolveSourceByToken(adminClient(), raw);
-    if (!source) throw new HttpError(401, "unauthorized", "Unknown, revoked or expired token.");
+    if (!source) {
+      await enforceRateLimit(`health:ingest:bad-token:${ip}`, BAD_TOKEN_LIMIT, HOUR);
+      throw new HttpError(401, "unauthorized", "Unknown, revoked or expired token.");
+    }
     return Response.json(await applyIngest(adminClient(), source, await readJson(req, z.unknown(), MAX_INGEST_BYTES)));
   }, { wwwAuthenticate: "Bearer" });
 }

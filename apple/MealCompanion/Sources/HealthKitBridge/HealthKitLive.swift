@@ -34,8 +34,9 @@ public final class LiveHealthKitProvider: HealthDataProvider {
         return (try? await store.statusForAuthorizationRequest(toShare: Self.writeTypes, read: Self.readTypes)) == .unnecessary }
     public func changes(since anchors: [String: Data], timeZone: TimeZone, now: Date) async throws -> HealthChangeSet {
         guard isAvailable else { throw HealthBridgeError.unavailable }
-        var out: [HealthTypeChanges] = []
-        for spec in Self.quantities {
+        // Totals first: today's numbers go up before anything that may have a backlog.
+        var out = [try await hourlyTotals(anchor: anchors[HealthAnchorKey.hourlyTotals.rawValue], timeZone: timeZone, now: now)]
+        for spec in Self.quantities where !HourlyTotals.types.contains(spec.sampleType) {
             let unit = spec.unit()
             out.append(try await anchored(key: spec.key, predicate: .quantitySample(type: HKQuantityType(spec.identifier)),
                                           anchor: anchors[spec.key.rawValue], limit: 2000, deleteKind: .sample) { s, d, n, m in
@@ -61,7 +62,30 @@ public final class LiveHealthKitProvider: HealthDataProvider {
         })
         return HealthChangeSet(changes: out, sentAt: now, timeZone: timeZone)
     }
-    private func anchored<S: HKSample>(key: HealthAnchorKey, predicate: HKQuerySamplePredicate<S>, anchor: Data?, limit: Int,
+    private func hourlyTotals(anchor: Data?, timeZone: TimeZone, now: Date) async throws -> HealthTypeChanges {
+        guard let start = HourlyTotals.windowStart(anchor: anchor, now: now, timeZone: timeZone) else {
+            return .init(key: .hourlyTotals)
+        }
+        var samples: [HealthIngestSample] = []
+        for spec in Self.quantities where HourlyTotals.types.contains(spec.sampleType) {
+            let unit = spec.unit()
+            let desc = HKStatisticsCollectionQueryDescriptor(
+                predicate: .quantitySample(type: HKQuantityType(spec.identifier),
+                                           predicate: HKQuery.predicateForSamples(withStart: start, end: now)),
+                options: .cumulativeSum, anchorDate: start, intervalComponents: DateComponents(hour: 1))
+            var buckets: [HourlyTotals.Bucket] = []
+            do {
+                try await desc.result(for: store).enumerateStatistics(from: start, to: now) { stats, _ in
+                    guard let sum = stats.sumQuantity()?.doubleValue(for: unit) else { return }
+                    buckets.append(.init(start: stats.startDate, value: sum))
+                }
+            } catch let e as HKError where e.code == .errorNoData { continue }
+            catch { _ = try await run { throw error } }
+            samples += HourlyTotals.samples(spec.sampleType, buckets, now: now)
+        }
+        return .init(key: .hourlyTotals, samples: samples, newAnchor: HourlyTotals.anchor(at: now))
+    }
+    private func anchored<S: HKSample>(key: HealthAnchorKey, predicate: HKSamplePredicate<S>, anchor: Data?, limit: Int,
                                      deleteKind: DeletedHealthRecord.Kind,
                                      build: ([S], [DeletedHealthRecord], Data?, Bool) -> HealthTypeChanges
     ) async throws -> HealthTypeChanges {
@@ -151,13 +175,15 @@ public final class LiveHealthKitProvider: HealthDataProvider {
         let types: [HKSampleType] = Self.quantities.map { HKQuantityType($0.identifier) }
             + [HKCategoryType(.sleepAnalysis), HKObjectType.workoutType()]
         var failure: (any Error)?
+        let bulk = Set(HourlyTotals.types), hourly = Set(Self.quantities.filter { bulk.contains($0.sampleType) }
+            .map { HKQuantityType($0.identifier) as HKSampleType })
         for t in types {
             store.execute(HKObserverQuery(sampleType: t, predicate: nil) { @Sendable _, done, err in
                 guard err == nil else { done(); return }
                 let finish = ObserverCompletion(done); Task { await onChange(); finish.call() }
             })
             #if os(iOS)
-            do { try await run { try await self.store.enableBackgroundDelivery(for: t, frequency: .immediate) } }
+            do { try await run { try await self.store.enableBackgroundDelivery(for: t, frequency: hourly.contains(t) ? .hourly : .immediate) } }
             catch { failure = failure ?? error }
             #endif
         }

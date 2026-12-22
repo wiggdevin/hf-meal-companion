@@ -46,6 +46,8 @@ public enum HealthAnchorKey: String, Sendable, CaseIterable {
     case activeEnergy = "active_energy", basalEnergy = "basal_energy", stepCount = "step_count"
     case bodyMass = "body_mass", restingHeartRate = "resting_heart_rate", hrvSdnn = "hrv_sdnn"
     case sleep = "sleep_analysis", workouts = "workouts"
+    /// Steps, active and basal energy as hourly totals. Replaces the three raw feeds on the live provider.
+    case hourlyTotals = "hourly_totals"
     public var isV2Only: Bool { self == .basalEnergy || self == .workouts }
 }
 public protocol HealthDataProvider: Sendable {

@@ -35,6 +35,16 @@ describe("eachLocalDate & mergedDays", () => {
     expect([empty.length, empty.every((d) => d.steps === null && d.sources.length === 0)]).toEqual([2, true]);
   });
 
+  it("counts a day once when it has both hourly totals and older raw HealthKit readings", async () => {
+    const hk = { health_sources: { kind: "apple_healthkit" } };
+    const hourly = (a: string, b: string, value: number) =>
+      rs(a, b, { ...hk, value, device_label: "Apple Health", vendor_sample_id: `hourly:step_count:${a}` });
+    const raw = rs("12:10", "12:20", { ...hk, value: 9000, device_label: "Watch", vendor_sample_id: "uuid-1" });
+    const shortcut = rs("12:00", "13:00", { value: 100, device_label: "iPhone", health_sources: { kind: "apple_health_shortcut" } });
+    expect((await md([raw, hourly("12:00", "13:00", 400), hourly("13:00", "14:00", 250), shortcut]))[0].steps).toBe(650);
+    expect((await md([raw]))[0].steps).toBe(9000);
+  });
+
   it("pages past 1,000 rows, keeps exact 1,000-row cap, and resists mid-walk inserts", async () => {
     const over = stubSelect(Array.from({ length: 1250 }, (_, n) => dense(n)));
     expect((await mergedDays(over, "user-1", "2026-09-15", "2026-09-15"))[0].steps).toBe(1250);

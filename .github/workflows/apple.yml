@@ -1,0 +1,37 @@
+name: Apple apps
+
+# The iPhone target compiles code (`#if os(iOS)`) that `swift test` on a Mac never sees: #357 shipped
+# an iPhone app that could not build. Unsigned, so it needs no secret.
+
+on:
+  pull_request:
+    paths: ["apple/MealCompanion/**", ".github/workflows/apple.yml"]
+  push:
+    branches: [main]
+    paths: ["apple/MealCompanion/**", ".github/workflows/apple.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    name: iPhone app compiles
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Generate the Xcode project
+        run: |
+          brew install --quiet xcodegen
+          xcodegen generate --spec apple/MealCompanion/project.yml
+      - name: Build the iPhone app, unsigned
+        run: |
+          xcodebuild -project apple/MealCompanion/MealCompanion.xcodeproj -scheme MealCompanionIOS \
+            -destination 'generic/platform=iOS Simulator' -configuration Debug CODE_SIGNING_ALLOWED=NO build -quiet

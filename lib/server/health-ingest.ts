@@ -11,6 +11,10 @@ export type ResolvedSource = { id: string; userId: string; kind: string };
 export const HAE_FRESHNESS_WINDOW_DAYS = 8;
 export const MAX_SAMPLE_AGE_MS = HAE_FRESHNESS_WINDOW_DAYS * 86_400_000;
 export const payloadHash = (body: unknown): Buffer => createHash("sha256").update(JSON.stringify(body), "utf8").digest();
+/** Raw HealthKit readings of these types arrive by the thousand per day. Nothing reads them past the 90-day
+ *  daily window, so an older one is skipped (never rejected: a rejection stops the phone's anchor). */
+export const HEALTHKIT_BULK_WINDOW_DAYS = 120;
+const HEALTHKIT_BULK_TYPES = new Set<NormalizedSample["type"]>(["active_energy", "basal_energy", "step_count"]);
 type V2Parts = { workouts: NormalizedWorkout[]; deleted: DeletedHealthRecord[] } | null;
 
 async function parsePayload(admin: SupabaseClient, source: ResolvedSource, body: unknown, now: Date): Promise<{ result: NormalizeResult; v2: V2Parts }> {
@@ -50,9 +54,15 @@ function freshHealthAutoExport(result: HaeNormalizeResult, now: Date): Normalize
   });
   return { samples, rejected: [...result.rejected, ...stale].sort((a, b) => a.index - b.index) };
 }
+function withinBulkWindow(samples: NormalizedSample[], now: Date): NormalizedSample[] {
+  const oldest = now.getTime() - HEALTHKIT_BULK_WINDOW_DAYS * 86_400_000;
+  return samples.filter((s) => !HEALTHKIT_BULK_TYPES.has(s.type) || Date.parse(s.end_time) >= oldest);
+}
 export async function applyIngest(admin: SupabaseClient, source: ResolvedSource, body: unknown, now: Date = new Date()): Promise<HealthIngestResponse> {
   const { result, v2 } = await parsePayload(admin, source, body, now);
-  const base = { p_user_id: source.userId, p_source_id: source.id, p_payload_hash: `\\x${payloadHash(body).toString("hex")}`, p_samples: result.samples };
+  const samples = source.kind === "apple_healthkit" ? withinBulkWindow(result.samples, now) : result.samples;
+  const tooOld = result.samples.length - samples.length;
+  const base = { p_user_id: source.userId, p_source_id: source.id, p_payload_hash: `\\x${payloadHash(body).toString("hex")}`, p_samples: samples };
   const recorded = v2 ? await admin.rpc("health_ingest_record_v2", { ...base, p_workouts: v2.workouts, p_deleted: v2.deleted })
     : await admin.rpc("health_ingest_record", base);
   if (recorded.error) { console.error("health ingest record failed", { sourceId: source.id, code: recorded.error.code }); throw new HttpError(500, "internal", "could not apply the samples"); }
@@ -61,6 +71,6 @@ export async function applyIngest(admin: SupabaseClient, source: ResolvedSource,
   if (!row?.event_id) throw new HttpError(500, "internal", "could not record the ingest event");
   const extras = v2 ? { workouts: { written: row.is_new ? row.workouts_written ?? 0 : 0, skipped: row.is_new ? row.workouts_skipped ?? 0 : 0 }, deleted: row.is_new ? row.deleted ?? 0 : 0 } : {};
   return row.is_new
-    ? { event_id: row.event_id, status: "applied", accepted: row.accepted ?? 0, updated: row.updated ?? 0, skipped: row.skipped ?? 0, rejected: result.rejected, ...extras }
+    ? { event_id: row.event_id, status: "applied", accepted: row.accepted ?? 0, updated: row.updated ?? 0, skipped: (row.skipped ?? 0) + tooOld, rejected: result.rejected, ...extras }
     : { event_id: row.event_id, status: "duplicate", accepted: 0, updated: 0, skipped: 0, rejected: [], ...extras };
 }

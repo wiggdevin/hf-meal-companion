@@ -35,11 +35,21 @@ describe("POST /api/health/ingest", () => {
     expect([res.status, await res.json(), apply.mock.calls[0][1]])
       .toEqual([200, expect.objectContaining({ event_id: "ev-1", status: "applied" }), SRC]);
   });
-  it.each(["same", "distinct"])("429s the 31st request/hour for %s tokens", async (mode) => {
-    const tok = (i: number) => (mode === "same" ? "smh_live" : `fake-token-${i}`);
-    for (let i = 0; i < 30; i += 1) await POST(post(BODY, tok(i)));
-    expect((await POST(post(BODY, tok(30)))).status).toBe(429);
-    if (mode === "distinct") expect(resolve.mock.calls.length).toBeLessThan(31);
+  it("lets one phone sync 240 times an hour, then 429s", async () => {
+    for (let i = 0; i < 240; i += 1) expect((await POST(post(BODY))).status).toBe(200);
+    expect((await POST(post(BODY))).status).toBe(429);
+  });
+  it("429s the 31st wrong token/hour from one address while a real token there still syncs", async () => {
+    resolve.mockResolvedValue(null);
+    for (let i = 0; i < 30; i += 1) expect((await POST(post(BODY, `fake-token-${i}`))).status).toBe(401);
+    expect((await POST(post(BODY, "fake-token-30"))).status).toBe(429);
+    resolve.mockResolvedValue(SRC);
+    expect((await POST(post(BODY))).status).toBe(200);
+  });
+  it("429s the 601st request/hour from one address before any token lookup", async () => {
+    for (let i = 0; i < 600; i += 1) await POST(post(BODY, `token-${i}`));
+    resolve.mockClear();
+    expect([(await POST(post(BODY, "token-600"))).status, resolve.mock.calls.length]).toEqual([429, 0]);
   });
 });
 

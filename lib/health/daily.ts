@@ -50,8 +50,18 @@ function unionAttribution(samples: NormalizedSample[]): { value: number; source:
   return { value: union.total, source: sourceOf(latestByEnd(contributors.length > 0 ? contributors : samples)) };
 }
 
+/** The iPhone app's hourly totals (`hourly:<type>:<epoch>`), which Apple Health has already de-duplicated
+ *  across devices. A day that has them ignores the raw readings an older app build uploaded. */
+export const HOURLY_TOTAL_PREFIX = "hourly:";
+const isHourlyTotal = (s: NormalizedSample) => s.vendor_sample_id?.startsWith(HOURLY_TOTAL_PREFIX) === true;
+function preferHourlyTotals(samples: NormalizedSample[]): NormalizedSample[] {
+  const hourly = samples.filter((s) => isHealthKit(s) && isHourlyTotal(s));
+  return hourly.length === 0 ? samples : [...hourly, ...samples.filter((s) => !isHealthKit(s))];
+}
+
 /** One provider per day: pick largest total; tie-break apple_healthkit > Apple export/legacy > Oura. */
-function activityAttribution(samples: NormalizedSample[]) {
+function activityAttribution(all: NormalizedSample[]) {
+  const samples = preferHourlyTotals(all);
   const buckets = [
     samples.filter((s) => !isOuraSample(s) && isHealthKit(s)),
     samples.filter((s) => !isOuraSample(s) && !isHealthKit(s)),
