@@ -102,6 +102,8 @@ describe("dynamicNutritionFor server safety", () => {
     ["a late-morning nap measured beside a full night typed in", [[D, 30, `${D}T17:15:00.000Z`]], [typed(480, SEVEN_AM, NOON)], 480, "primed", true],
     ...["14:14", "14:15", "17:00"].map((at): [string, [string, number, string][], ReturnType<typeof typed>[], number, string, boolean] => [`a short night measured, then seven hours saved from the phone at ${at}Z`,
       [["2026-12-09", 165, `${D}T07:15:00.000Z`]], [quickLog(7, `${D}T${at}:00.000Z`)], at === "14:15" ? 420 : 165, at === "14:15" ? "steady" : "recovering", false]),
+    ["a short night typed in, then seven hours saved from the phone beside it", null, [typed(165, `${D}T07:15:00.000Z`, `${D}T13:55:00.000Z`), quickLog(7, `${D}T14:15:00.000Z`)], 420, "steady", false],
+    ["a full night typed in and a doze before six", [[D, 20, `${D}T10:50:00.000Z`]], [typed(480, `${D}T10:00:00.000Z`, `${D}T10:00:00.000Z`)], 480, "primed", true],
     ["a full night and a long afternoon sleep typed in", [["2026-12-09", 450, SEVEN_AM]], [typed(195, `${D}T21:15:00.000Z`, `${D}T21:20:00.000Z`)], 450, "primed", true],
     ["a full night and a long afternoon sleep", [["2026-12-09", 450, SEVEN_AM], [D, 200, `${D}T21:00:00.000Z`]], [], 450, "primed", true],
     ["a measured nap beside a short night typed in", [[D, 90, `${D}T21:00:00.000Z`]], [typed(300, SEVEN_AM, NOON)], 300, "recovering", false],

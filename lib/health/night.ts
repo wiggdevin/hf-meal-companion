@@ -18,6 +18,8 @@ const spanMinutes = (s: Span) => Math.round((Date.parse(s.end) - Date.parse(s.st
 const daytime = (s: Span, tz: string) => { const [from, to] = [local(s.start, tz), local(s.end, tz)]; return from.date === to.date && from.hour >= 12; };
 /** Asleep this long, a sleep is a main sleep at any hour, measured or typed. */
 const NAP_UNDER_MIN = 180;
+/** Asleep less than this, it is a doze: never the whole of a night. */
+const DOZE_UNDER_MIN = 60;
 const isNap = (s: Span, minutes: number, tz: string) => minutes < NAP_UNDER_MIN && daytime(s, tz);
 /** Begun between the evening and 6 am. */
 const begunAtNight = (s: Span, tz: string) => { const [from, to] = [local(s.start, tz), local(s.end, tz)]; return from.date !== to.date || from.hour < 6; };
@@ -73,9 +75,10 @@ export function filedNights<D extends Measured, T extends Typed>(days: readonly 
     const slept = speaker(main.length || night ? main : all); const spoken = slept ?? manual;
     // Measured and typed weigh the same here. Of the same hours every record counts, however short and whichever morning it was filed under
     // (two devices can end one sleep on either side of midnight); of other hours, only one that could itself be the main sleep.
-    // The phone's own control asks how long, not when, so its hours are a guess: beside a typed night, anything measured that night counts too.
+    // The phone's own control asks how long, not when, so its hours are a guess: when a typed night speaks, any other
+    // sleep of an hour or more begun that night counts too, measured or typed.
     const said = [...every, ...standing]; const morning = said.filter((s) => s.minutes >= NAP_UNDER_MIN && eveningOf(s, tz) === evening);
-    const least = [...(throughNight(morning, tz) ?? morning), ...said.filter((s) => spoken && overlap(s, spoken)), ...(slept ? [] : all.filter((s) => begunAtNight(s, tz)))].map((s) => s.minutes);
+    const least = [...(throughNight(morning, tz) ?? morning), ...said.filter((s) => spoken && overlap(s, spoken)), ...(slept ? [] : said.filter((s) => s.minutes >= DOZE_UNDER_MIN && eveningOf(s, tz) === evening && begunAtNight(s, tz)))].map((s) => s.minutes);
     out.set(evening, { day: slept?.day ?? null, minutes: slept?.minutes ?? null, kind: slept?.kind ?? null, manual,
       shortest: spoken === null ? null : Math.min(slept?.minutes ?? spanMinutes(spoken), ...least) });
   }
