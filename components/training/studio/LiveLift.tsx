@@ -1,0 +1,175 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import Button from "@/components/ui/Button";
+import CardFrame from "@/components/ui/CardFrame";
+import Disclosure from "@/components/ui/Disclosure";
+import { loadStore } from "@/lib/store";
+import { keepSetDraft, readHowToOpen, readSetDraft, readTrainingPrefs, rememberHowToOpen, rememberTrainingPrefs,
+  type SetDraft } from "@/lib/training/device-prefs";
+import { lengthText } from "@/lib/training/figures";
+import { movementGuideFor } from "@/lib/training/movement-guide";
+import { routineNameForDay } from "@/lib/training/program-builder";
+import { readActiveProgram } from "@/lib/training/program-client";
+import { repRange } from "@/lib/training/progression";
+import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
+import { exerciseKey, liveSets, refuseChanged, SET_FIGURES } from "@/lib/training/shared";
+import IntervalTimer from "../IntervalTimer";
+import { afterSet, checkDraft, draftOf, draftUnit, nextDraft, nextSetNumber, priorFigures, SetRow, setsByExercise } from "../sets";
+import type { Refusal } from "../store";
+import { AlertLine, CuesList, LIST_CLS, MovementArt, plural } from "../ui";
+import { useWakeLock } from "../useWakeLock";
+import ExercisePicker from "./ExercisePicker";
+import LastTime from "./LastTime";
+import MovementStage from "./MovementStage";
+import RestPanel from "./RestPanel";
+import { DiscardButton, LiftBar, useSessionControls, type LiveProps } from "./session-controls";
+import SetConsole from "./SetConsole";
+
+const seeded = (session: TrainingSession, set: TrainingSet) =>
+  session.details.title !== null && set.addedAt === session.startedAt && set.rev === 1
+  && !set.done && set.side === null && set.group === null && set.suggestion === null
+  && set.load === null && set.unit === null && set.reps === null && set.rpe === null;
+
+/** A lift in progress: the movement on screen, the next set under the thumb, the rest of the workout below. */
+export default function LiveLift({ store, session, onFinished, onDiscarded }: LiveProps) {
+  const { h } = store;
+  const guide = (() => {
+    const title = session.details.title?.trim();
+    const prog = title ? readActiveProgram(h) : null;
+    return prog?.days.find((d) => d.name === title || routineNameForDay(prog.name, d.name) === title)?.guide;
+  })();
+  const range = repRange(guide);
+  const [draft, setDraft] = useState<SetDraft>(() => {
+    const saved = readSetDraft(h, session.id); if (saved) return saved;
+    const sets = liveSets(session);
+    const first = (sets.find((s) => seeded(session, s)) ?? sets.at(-1))?.exercise ?? "";
+    const base = nextDraft(session, first, draftUnit(session, readTrainingPrefs(h), loadStore().settings.weightUnit));
+    const hasDone = sets.some((s) => s.done && exerciseKey(s.exercise) === exerciseKey(base.exercise));
+    return !hasDone && base.exercise && !base.reps && range ? { ...base, reps: String(range.low) } : base; });
+  const [rest, setRest] = useState(() => readTrainingPrefs(h).restSeconds ?? (guide?.mode === "lift" ? guide.restSeconds : 90));
+  const [said, setSaid] = useState("");
+  const [refusal, setRefusal] = useState<Refusal>(null);
+  const [addedByUser, setAddedByUser] = useState<ReadonlySet<string>>(() => new Set());
+  const newest = useRef(draft);
+  const lastTap = useRef<number | null>(null);
+  const completing = useRef(new Set<string>());
+  const fields = useRef<HTMLDivElement>(null);
+  const went = useRef(false);
+  const controls = useSessionControls({ store, session, onFinished, onDiscarded, onSaid: setSaid });
+  const { paused } = controls;
+  useWakeLock(!paused);
+  useEffect(() => {
+    if (went.current) (document.getElementById("exercise-name") ?? fields.current)?.focus();
+    went.current = false;
+  }, [draft.exercise]);
+  const key = exerciseKey(draft.exercise);
+  const groups = setsByExercise(session);
+  const current = groups.find((g) => exerciseKey(g.name) === key);
+  const pending = current?.sets.length === 1 && !addedByUser.has(current.sets[0].id) && seeded(session, current.sets[0])
+    ? current.sets[0] : null;
+  const num = pending ? 1 : nextSetNumber(session, draft);
+  const others = groups.filter((g) => g !== current);
+  const change = (next: SetDraft) => { newest.current = next; setDraft(next); keepSetDraft(h, session.id, next); };
+  const go = (ex: string) => {
+    went.current = true; setRefusal(null); const next = nextDraft(session, ex, draft.unit);
+    const fresh = !groups.some((g) => exerciseKey(g.name) === exerciseKey(ex) && g.sets.some((s) => s.done));
+    change(ex && fresh && !next.reps && range ? { ...next, reps: String(range.low) } : next);
+  };
+  const restText = () => (rest > 0 ? ` Rest started, ${lengthText(rest * 1000)}.` : "");
+  const restOpt = () => (rest > 0 ? { restSeconds: rest } : {});
+  const addSet = async (done: boolean, tapped: number) => {
+    const { figures, valid } = checkDraft(draft);
+    const delta = tapped - (lastTap.current ?? -Infinity);
+    if (!valid || (delta >= 0 && delta < 1000)) return;
+    lastTap.current = tapped;
+    const setId = pending?.id ?? crypto.randomUUID();
+    if (!pending) setAddedByUser((prev) => new Set(prev).add(setId));
+    let number = 0;
+    const failed = await store.change(session.id, (s) => {
+      if (pending) {
+        number = 1; const upd = { type: "set_update" as const, setId, baseRev: pending.rev, patch: figures };
+        return done ? [upd, { type: "set_complete", setId, baseRev: pending.rev + 1, ...restOpt() }] : [upd];
+      }
+      number = nextSetNumber(s, draft);
+      const add = { type: "set_add" as const, setId, exercise: draft.exercise, fields: figures };
+      return done ? [add, { type: "set_complete", setId, baseRev: 1, ...restOpt() }] : [add]; });
+    setRefusal(failed);
+    if (failed) { if (lastTap.current === tapped) lastTap.current = null; return; }
+    if (draft.load !== "") rememberTrainingPrefs(h, { loadUnit: draft.unit });
+    if (newest.current === draft) change(afterSet(draft));
+    setSaid(done ? `Set ${number} recorded.${restText()}` : `Set ${number} added.`);
+  };
+  const complete = async (set: TrainingSet) => {
+    if (completing.current.has(set.id)) return;
+    completing.current.add(set.id); let made = false;
+    const failed = await store.change(session.id, (s) => {
+      const now = s.sets.find((x) => x.id === set.id);
+      made = !now?.done; if (made) refuseChanged(set, now, SET_FIGURES);
+      return made ? [{ type: "set_complete", setId: set.id, baseRev: set.rev, ...restOpt() }] : []; });
+    completing.current.delete(set.id); setRefusal(failed); if (!failed && made) setSaid(`Set recorded.${restText()}`);
+  };
+  const rows = (sets: TrainingSet[]) => <ol className={LIST_CLS}>{sets.map((s) => (
+    <SetRow key={s.id} store={store} session={session} set={s} onComplete={(x) => { void complete(x); }} />))}</ol>;
+  // With a plan, a movement is finished when its planned sets are (on both sides, when sides are used); without one, any set counts.
+  const planned = guide?.mode === "lift" ? guide.sets : null;
+  const finished = (g: { sets: TrainingSet[] }) => {
+    const of = (side: TrainingSet["side"]) => g.sets.filter((s) => s.done && s.side === side).length;
+    return planned === null ? g.sets.some((s) => s.done) : of(null) >= planned || (of("left") >= planned && of("right") >= planned);
+  };
+  const steps = groups.map((g) => ({ name: g.name, state: g === current ? ("active" as const)
+    : finished(g) ? ("done" as const) : ("idle" as const) }));
+  // The planned sets are done: offer the next movement first (one not begun, then one left part way), one more set second.
+  const past = planned !== null && current !== undefined && finished(current);
+  const nextUp = (others.find((g) => g.sets.every((s) => !s.done)) ?? others.find((g) => !finished(g)))?.name ?? null;
+  const info = movementGuideFor(draft.exercise);
+  const restPanel = <RestPanel store={store} session={session} onSaid={setSaid} />;
+  const restOfWorkout = others.length > 0 && <CardFrame as="section" title="The rest of your workout">
+    <ul className={LIST_CLS}>{others.map((g) => {
+      const done = g.sets.filter((s) => s.done).length;
+      const waiting = g.sets.every((s) => seeded(session, s) && !addedByUser.has(s.id));
+      return <li key={exerciseKey(g.name)} className="flex flex-col py-2">
+        <div className="flex items-center gap-3">
+          <span className="train-breakdown-thumb"><MovementArt exercise={g.name} size="md" decorative /></span>
+          <div className="flex min-w-0 flex-1 flex-col"><strong className="break-words text-body font-semibold text-charcoal">{g.name}</strong>
+            <span className="text-caption text-muted">{done > 0 ? `${plural(done, "set")} done${planned !== null && done < planned ? ` of ${planned}` : ""}`
+              : planned !== null ? `${plural(planned, "set")} to do` : "Not started"}</span></div>
+          <Button variant="ghost" aria-label={`Go on with ${g.name}`} onClick={() => go(g.name)}>Go on</Button></div>
+        {!waiting && rows(g.sets)}</li>;
+    })}</ul></CardFrame>;
+  return <div className="lift-studio">
+    <p role="status" className="sr-only">{said}</p>
+    <LiftBar session={session} controls={controls} />
+    {!draft.exercise ? <>
+      <div className={session.rest ? "lift-stage lift-stage-short" : undefined}>{restPanel}</div>
+      {restOfWorkout}
+      <ExercisePicker ref={fields} first={groups.length === 0} onChoose={go} />
+      {refusal && <AlertLine text={refusal.message} />}</>
+      : <>
+        <MovementStage exercise={draft.exercise} setNumber={num} guide={guide} steps={steps} resting={session.rest !== null}>
+          {restPanel}</MovementStage>
+        {guide?.mode === "interval" && guide.workSeconds < 600 && <IntervalTimer h={h} sessionId={session.id}
+          workSeconds={guide.workSeconds} restSeconds={guide.restSeconds} totalRounds={guide.rounds} holdOnly={guide.holdOnly} />}
+        <CardFrame as="section" aria-label={draft.exercise}>
+          {past && nextUp && <Button variant="primary" size="lg" block onClick={() => go(nextUp)}>
+            <span className="truncate">{`Next up: ${nextUp}`}</span></Button>}
+          {past && !nextUp && <Button variant="primary" size="lg" block onClick={() => controls.ask("finish")}>That&apos;s the workout. Finish</Button>}
+          {paused ? <p className="m-0 text-caption text-graphite">Resume the lift to record the next set.</p>
+            : <SetConsole ref={fields} draft={draft} number={num} rest={rest} past={past} onChange={change}
+              onAdd={(done, tapped) => { void addSet(done, tapped); }}
+              onRest={(s) => { setRest(s); rememberTrainingPrefs(h, { restSeconds: s }); }} />}
+          {refusal && <AlertLine text={refusal.message} />}
+          {current && (!pending || paused) && rows(current.sets)}
+          <LastTime key={draft.exercise} h={h} exercise={draft.exercise} sessionId={session.id} tz={session.tz} guide={guide}
+            onUse={(p) => change({ ...draftOf({ ...priorFigures(p, draft.side, num), exercise: draft.exercise }, draft.unit), rpe: "" })}
+            onStepUp={(n) => change({ ...draft, kind: "weight", load: String(n.load), unit: n.unit, reps: String(n.reps) })} />
+          <Disclosure key={key} variant="row" size="sm" title="How to" divider aside={info.side === "each" ? "Each side" : info.equipmentLabel}
+            defaultOpen={readHowToOpen(h, key)} onOpenChange={(o) => rememberHowToOpen(h, key, o)}>
+            <CuesList cues={info.cues} className="gap-1.5" /></Disclosure>
+        </CardFrame></>}
+    {draft.exercise && restOfWorkout}
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      {draft.exercise ? <Button variant="secondary" onClick={() => go("")}>Next exercise</Button> : <span />}
+      <DiscardButton controls={controls} /></div>
+    {controls.sheets}
+  </div>;
+}

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** JADOS 05a: slow/failing IDB storage and verify-round regressions. Synthetic data only. */
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   addLater, at, button, chooseExercise, clock, confirm, db, DIST, elapsed, FAILED, figures, gone, held, inputVal,
@@ -44,6 +44,10 @@ const failTap = async (opType: string, btn: string, check: () => Promise<void> |
 const SECOND = 1 / 60;
 const HOUR = 60;
 
+/** A field of the open correction row, not the next-set console above it. */
+const correcting = (label: string) =>
+  within(screen.getByRole("button", { name: "Correct Set 1 of Squat" }).closest("li")!).getByLabelText(label);
+
 describe("slow and failing storage", () => {
   beforeEach(() => { net.signal = "offline"; });
   it.each([
@@ -76,7 +80,7 @@ describe("slow and failing storage", () => {
       }],
     ["the next exercise, opened while the last set is being stored, stays open",
       async () => undefined, () => tap("Next exercise"),
-      async () => expect(screen.queryByRole("button", { name: "Use this exercise" })).not.toBeNull()],
+      async () => expect(screen.queryByLabelText("Exercise")).not.toBeNull()],
   ])("%s", async (_, prep, mid, check) => {
     await lift(); await prep(); const write = holding("set_complete");
     await tap("Complete set 1"); await settled(); await mid(); await write.release(); await check();
@@ -141,7 +145,7 @@ describe("verify-round regressions", () => {
     ["an open correction at the same rev does not put the old figures back",
       async () => { await gone("Save set"); await tap("Correct Set 1 of Squat"); await button("Save set"); },
       async () => {
-        fireEvent.change(screen.getAllByLabelText("Weight")[0], { target: { value: "70" } });
+        fireEvent.change(correcting("Weight"), { target: { value: "70" } });
         await tap("Save set"); await sees(STALE); expect((await live()).sets).toMatchObject([{ load: 60, reps: 9 }]);
       }],
     ["completing the row at the same rev never completes figures it did not show", async () => undefined, async () => {
@@ -153,7 +157,7 @@ describe("verify-round regressions", () => {
     await waitFor(() => expect(db.sessions(USER_ID)[0].sets).toHaveLength(1));
     await sees(SAVED); const { id, sets: [set] } = await live();
     net.signal = "offline"; await tap("Correct Set 1 of Squat");
-    fireEvent.change(screen.getAllByLabelText("Reps")[0], { target: { value: "6" } });
+    fireEvent.change(correcting("Reps"), { target: { value: "6" } });
     await tap("Save set"); await sees("60 lb, 6 reps"); await then();
     await act(async () => { await sync(); await live(); });
     await onOther(id, { type: "set_update", setId: set.id, baseRev: 1, patch: { reps: 9 } });

@@ -7,8 +7,8 @@
  * Bump CACHE_VERSION on any strategy change so activate() purges older caches.
  */
 
-// v6: pre-cache /train document, dynamic JS chunks, and cache-first local /training-art/ + /jados/ assets.
-const CACHE_VERSION = "v6";
+// v7: pre-cache /train document and its chunks; cache-first art and movement photos; movement clips bypass the worker.
+const CACHE_VERSION = "v7";
 const CACHE_NAME = `hf-shell-${CACHE_VERSION}`;
 
 const SHELL_URLS = ["/", "/train", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"];
@@ -187,8 +187,10 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(cacheFirst(request));
     return;
   }
-  // Local static JADOS and training movement SVGs stay available offline mid-workout.
-  if (/^\/(training-art|jados)\//.test(url.pathname)) {
+  // Movement clips go straight to the browser: Safari asks for byte ranges, which a cached whole file cannot answer.
+  if (/^\/training-clips\/.+\.mp4$/.test(url.pathname)) return;
+  // Local static JADOS art, movement drawings and movement photos stay available offline mid-workout.
+  if (/^\/(training-art|training-clips|jados)\//.test(url.pathname)) {
     event.respondWith(cacheFirst(request));
     return;
   }

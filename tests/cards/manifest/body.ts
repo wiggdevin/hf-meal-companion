@@ -14,4 +14,5 @@ export const BODY_CARDS: CardManifestEntry[] = [
   c(D + "NativeAppleHealthCard.tsx", "NativeAppleHealthCard", R0, "hidden on web", "ready", "connected", "syncing"),
   c("components/training/ProgramSheet.tsx", "ProgramSheet", "tests/training-ui/live-player.test.tsx", "overview", "committing",
     "partial", "committed"),
+  c("components/training/studio/RestPanel.tsx", "RestPanel", "tests/training-ui/studio.test.tsx", "counting down", "over", "effort saved"),
 ];

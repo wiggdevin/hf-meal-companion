@@ -1,0 +1,68 @@
+"use client";
+import { useId, type Ref } from "react";
+import { tapFeedback } from "@/components/jados/phone-motion";
+import Button from "@/components/ui/Button";
+import Chip from "@/components/ui/Chip";
+import Disclosure from "@/components/ui/Disclosure";
+import Field from "@/components/ui/Field";
+import type { SetDraft } from "@/lib/training/device-prefs";
+import { clockText, parseFigure, sideText } from "@/lib/training/figures";
+import { LOAD_STEP } from "@/lib/training/progression";
+import { MAX_LOAD } from "@/lib/training/shared";
+import { checkDraft, ChipGroup, LOAD_LABEL, SetKind } from "../sets";
+import { AlertLine } from "../ui";
+
+const RESTS = [0, 60, 90, 120, 180];
+const MAX_REPS = 1000;
+/** Moves a typed figure one step, never below 0. An empty field counts from 0; an unreadable one is left alone. */
+export function stepped(text: string, by: number, max: number): string {
+  const { value, valid } = parseFigure(text, { min: 0, max });
+  return valid ? String(Number(Math.min(max, Math.max(0, (value ?? 0) + by)).toFixed(2))) : text;
+}
+function Stepper({ label, value, error, step, max, less, more, mode, onChange }: {
+  label: string; value: string; error: string | null; step: number; max: number; less: string; more: string;
+  mode: "decimal" | "numeric"; onChange: (t: string) => void;
+}) {
+  const id = useId();
+  const move = (by: number) => { tapFeedback("light"); onChange(stepped(value, by, max)); };
+  return <div className="flex min-w-0 flex-col gap-1">
+    <label htmlFor={id} className="truncate text-caption text-muted">{label}</label>
+    <div className="lift-stepper" data-invalid={error !== null || undefined}>
+      <button type="button" aria-label={less} onClick={() => move(-step)}><span aria-hidden="true">−</span></button>
+      <input id={id} className="numeral" inputMode={mode} autoComplete="off" placeholder="–" value={value}
+        aria-invalid={error ? "true" : undefined} aria-describedby={error ? `${id}-error` : undefined}
+        onFocus={(e) => e.target.select()} onChange={(e) => onChange(e.target.value)} />
+      <button type="button" aria-label={more} onClick={() => move(step)}><span aria-hidden="true">+</span></button></div>
+    {error && <span id={`${id}-error`} role="alert" className="text-tiny text-alert">{error}</span>}</div>;
+}
+/** The next set, built for a sweaty thumb: two steppers and one large button. Everything rarer waits in the row below. */
+export default function SetConsole({ ref, draft, number, rest, past, onChange, onAdd, onRest }: {
+  ref: Ref<HTMLDivElement>; draft: SetDraft; number: number; rest: number; past: boolean;
+  onChange: (n: SetDraft) => void; onAdd: (done: boolean, tapped: number) => void; onRest: (s: number) => void;
+}) {
+  const id = useId();
+  const { errors, valid } = checkDraft(draft);
+  const name = [`set ${number}`, sideText(draft.side)].filter(Boolean).join(", ");
+  return <div ref={ref} tabIndex={-1} role="group" aria-label={`Next: ${name}`} className="flex flex-col gap-3 outline-none">
+    <div className="grid grid-cols-2 gap-2">
+      <Stepper label={LOAD_LABEL[draft.kind]} value={draft.load} error={errors.load} step={LOAD_STEP[draft.unit]} max={MAX_LOAD}
+        less="Less weight" more="More weight" mode="decimal" onChange={(load) => onChange({ ...draft, load })} />
+      <Stepper label="Reps" value={draft.reps} error={errors.reps} step={1} max={MAX_REPS}
+        less="Fewer reps" more="More reps" mode="numeric" onChange={(reps) => onChange({ ...draft, reps })} /></div>
+    <Button variant={past ? "secondary" : "primary"} size="lg" block disabled={!valid}
+      onClick={(e) => onAdd(true, e.timeStamp)}>{`Complete ${name}`}</Button>
+    <div className="flex items-center gap-2">
+      <div className="pill-in flex w-28 shrink-0 gap-1 p-1" role="group" aria-label="Unit">{(["kg", "lb"] as const).map((u) => (
+        <Chip key={u} selected={draft.unit === u} onClick={() => onChange({ ...draft, unit: u })}>{u}</Chip>))}</div>
+      <Button variant="tertiary" className="flex-1" disabled={!valid} onClick={(e) => onAdd(false, e.timeStamp)}>Add it for later</Button></div>
+    {errors.rpe && <AlertLine text={`Effort: ${errors.rpe}`} />}
+    <Disclosure variant="row" size="sm" title="Bodyweight, sides and rest" divider>
+      <div className="flex flex-col gap-3 pb-2"><SetKind draft={draft} onChange={onChange} />
+        <ChipGroup label="Rest after each set">{RESTS.map((s) => (
+          <Chip key={s} selected={rest === s} onClick={() => onRest(s)}>{s === 0 ? "Off" : clockText(s)}</Chip>))}</ChipGroup>
+        <Field id={`${id}-rpe`} label="Effort, 1 to 10 (optional)" inputMode="decimal" autoComplete="off"
+          hint="Or answer how many more you could have done while you rest." value={draft.rpe}
+          onChange={(e) => onChange({ ...draft, rpe: e.target.value })} /></div>
+    </Disclosure>
+  </div>;
+}

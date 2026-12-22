@@ -1,0 +1,59 @@
+"use client";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { tapFeedback } from "@/components/jados/phone-motion";
+import Button from "@/components/ui/Button";
+import { clockText } from "@/lib/training/figures";
+import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
+import { liveSets, restRemainingMs } from "@/lib/training/shared";
+import type { Refusal, TrainingStore } from "../store";
+import { useCountdown } from "../useClock";
+
+/** Reps left in the tank and the effort they stand for on the 1 to 10 scale the set keeps. */
+const RESERVE: readonly [label: string, spoken: string, rpe: number][] = [
+  ["0", "No more reps", 10], ["1", "1 more rep", 9], ["2", "2 more reps", 8], ["3", "3 more reps", 7], ["4+", "4 or more reps", 6]];
+const restLeftSec = (s: Pick<TrainingSession, "rest">, now: Date) => Math.ceil(restRemainingMs(s, now) / 1000);
+const lastDoneSet = (session: TrainingSession): TrainingSet | null =>
+  liveSets(session).filter((s) => s.done && s.doneAt !== null)
+    .reduce<TrainingSet | null>((last, s) => (last && Date.parse(last.doneAt!) > Date.parse(s.doneAt!) ? last : s), null);
+
+/** The rest between sets: time left, 30 s more or straight on, and how hard the last set was. Says once when it is over. */
+export default function RestPanel({ store, session, onSaid }: {
+  store: TrainingStore; session: TrainingSession; onSaid: (t: string) => void;
+}) {
+  const { rest } = session;
+  const left = useCountdown((now) => (rest ? Date.parse(rest.endsAt) - now.getTime() : 0),
+    rest ? `${rest.endsAt}:${rest.seconds}` : "", rest ? rest.seconds * 1000 : 0);
+  const over = rest !== null && left === 0;
+  const progress = rest && rest.seconds > 0 ? Math.max(0, Math.min(1, left / rest.seconds)) : 0;
+  const [refusal, setRefusal] = useState<Refusal>(null);
+  const counted = useRef(false);
+  useEffect(() => {
+    if (rest && !over) counted.current = true;
+    else if (over && counted.current) { counted.current = false; tapFeedback("select"); }
+  }, [rest, over]);
+  const add = async () => setRefusal(await store.change(session.id, (s, now) => {
+    const base = s.rest?.endsAt === rest?.endsAt ? Math.min(restLeftSec(s, now), left) : restLeftSec(s, now);
+    return [{ type: "rest_start", seconds: Math.min(3600, Math.max(0, base) + 30) }];
+  }));
+  const skip = async () => setRefusal(await store.change(session.id, (s) => (s.rest ? [{ type: "rest_clear" }] : [])));
+  const last = lastDoneSet(session);
+  const rate = async (set: TrainingSet, rpe: number, spoken: string) => {
+    tapFeedback("light");
+    const failed = await store.change(session.id, () => [{ type: "set_update", setId: set.id, baseRev: set.rev, patch: { rpe } }]);
+    setRefusal(failed); if (!failed) onSaid(`${spoken} left. Effort ${rpe} saved with the set.`);
+  };
+  return <><p role="status" className="sr-only">{over ? "Rest is over." : ""}</p>
+    {rest && <div className="lift-rest">
+      <div className="lift-ring" style={{ "--p": progress } as CSSProperties}>
+        <span className="lift-stage-meta">{over ? "Time to lift" : "Rest"}</span>
+        <p role="timer" aria-label="Rest left" className="lift-ring-time m-0">{clockText(left)}</p></div>
+      <div className="flex justify-center gap-2">
+        <Button variant="secondary" aria-label="+30 s, add 30 seconds of rest" onClick={() => { void add(); }}>+30 s</Button>
+        <Button variant="secondary" onClick={() => { void skip(); }}>{over ? "Hide" : "Skip rest"}</Button></div>
+      {last && <div className="lift-reserve" role="group" aria-label="How many more reps could you have done?">
+        <p className="m-0 text-caption">How many more could you have done?</p>
+        <div className="flex gap-1.5">{RESERVE.map(([label, spoken, rpe]) => <button key={rpe} type="button" aria-label={spoken}
+          aria-pressed={last.rpe === rpe} onClick={() => { void rate(last, rpe, spoken); }}>{label}</button>)}</div></div>}
+      {refusal && <p role="alert" className="m-0 text-caption">{refusal.message}</p>}
+    </div>}</>;
+}

@@ -1,0 +1,102 @@
+"use client";
+import { useState, type ReactNode } from "react";
+import { AnimatePresence } from "motion/react";
+import Button from "@/components/ui/Button";
+import CardFrame from "@/components/ui/CardFrame";
+import ConfirmSheet from "@/components/ui/ConfirmSheet";
+import Field from "@/components/ui/Field";
+import { clockText, dayText, kindText, timeInput, timeText, titleText } from "@/lib/training/figures";
+import { pastInstantAt } from "@/lib/training/past-instant";
+import type { SessionDetails, TrainingSession } from "@/lib/training/schema";
+import { activeMs, liveSets, MAX_SESSION_MINUTES } from "@/lib/training/shared";
+import { dateInZone } from "@/lib/zoned-time";
+import type { Refusal, TrainingStore } from "../store";
+import { BtnRow, Stack } from "../ui";
+import { useElapsed } from "../useClock";
+
+export type LiveProps = { store: TrainingStore; session: TrainingSession; onFinished: () => void; onDiscarded: () => void };
+type Given = { details: Partial<SessionDetails>; baseRev: number };
+
+function finishText(s: TrainingSession): string {
+  if (s.kind !== "lift") return `You can correct the ${kindText(s.kind).toLowerCase()} afterwards, but not continue it.`;
+  const sets = liveSets(s); const done = sets.filter((x) => x.done).length; const open = sets.length - done;
+  return `${done} ${done === 1 ? "set is" : "sets are"} done${open > 0 ? `, and ${open} not done` : ""}. `
+    + "You can correct the lift afterwards, but not continue it.";
+}
+/** Pause, finish and discard of one live session, with their questions. Shared by the lift bar and the run/ride card. */
+export function useSessionControls({ store, session, onFinished, onDiscarded, given, finishDisabled = false, onSaid }: LiveProps & {
+  given?: Given; finishDisabled?: boolean; onSaid: (t: string) => void;
+}) {
+  const [asking, setAsking] = useState<"finish" | "discard" | null>(null);
+  const [refusal, setRefusal] = useState<Refusal>(null);
+  const paused = session.status === "paused"; const noun = kindText(session.kind).toLowerCase();
+  const pause = async () => {
+    const failed = await store.change(session.id, () => [{ type: paused ? "resume" : "pause" }]);
+    setRefusal(failed); if (!failed) onSaid(paused ? "Resumed." : "Paused.");
+  };
+  const end = async (how: "finish" | "discard", at?: string) => {
+    setAsking(null); if (how === "finish" && finishDisabled) return;
+    const failed = await store.end(session.id, how === "finish"
+      ? { type: "finish", ...(at ? { at, endGiven: true } : {}), ...given } : { type: "discard" });
+    setRefusal(failed); if (!failed) (how === "finish" ? onFinished : onDiscarded)();
+  };
+  const sheets = <AnimatePresence>
+    {asking === "finish" && <ConfirmSheet key="finish" title={`Finish this ${noun}?`} confirmLabel="Finish" cancelLabel="Keep going"
+      onConfirm={() => { void end("finish"); }} onCancel={() => setAsking(null)}>{finishText(session)}</ConfirmSheet>}
+    {asking === "discard" && <ConfirmSheet key="discard" title={`Discard this ${noun}?`} confirmLabel="Discard" destructive
+      cancelLabel="Keep it" onConfirm={() => { void end("discard"); }} onCancel={() => setAsking(null)}>
+      Nothing of it is kept as a workout. This can&apos;t be undone.</ConfirmSheet>}</AnimatePresence>;
+  return { paused, noun, refusal, sheets, ask: setAsking,
+    pause: () => { void pause(); }, finishAt: (at: string) => { void end("finish", at); } };
+}
+type Controls = ReturnType<typeof useSessionControls>;
+const useActiveSeconds = (session: TrainingSession) =>
+  useElapsed((now) => Math.floor(activeMs(session, now) / 1000), session.status === "paused");
+export const DiscardButton = ({ controls: c }: { controls: Controls }) =>
+  <div><Button variant="ghost" onClick={() => c.ask("discard")}>{`Discard ${c.noun}`}</Button></div>;
+
+/** The lift's one-line header: what it is, active time, Pause and Finish. Discard sits at the end of the screen. */
+export function LiftBar({ session, controls: c }: { session: TrainingSession; controls: Controls }) {
+  const seconds = useActiveSeconds(session); const tooLong = seconds > MAX_SESSION_MINUTES * 60;
+  return <header className="lift-bar">
+    <div className="flex min-w-0 flex-1 flex-col">
+      <h2 className="m-0 truncate text-caption font-semibold text-charcoal">{titleText({ kind: session.kind, title: session.details.title })}</h2>
+      <div className="flex items-baseline gap-1.5"><p role="timer" className="numeral m-0 text-numeral-md">{clockText(seconds)}</p>
+        <span className="text-tiny text-muted">{c.paused ? "paused" : "active"}</span></div></div>
+    {!tooLong && <><Button variant={c.paused ? "primary" : "secondary"} onClick={c.pause}>{c.paused ? "Resume" : "Pause"}</Button>
+      <Button variant="secondary" onClick={() => c.ask("finish")}>Finish lift</Button></>}
+    {tooLong && <div className="basis-full"><EndTime session={session} disabled={false} onEnd={c.finishAt} /></div>}
+    {c.refusal && <p role="alert" className="m-0 basis-full text-caption">{c.refusal.message}</p>}
+  </header>;
+}
+
+/** Header card of a live run or ride, with its own fields inside. */
+export function SessionHeader({ children, ...p }: Parameters<typeof useSessionControls>[0] & { children?: ReactNode }) {
+  const { session, finishDisabled = false } = p;
+  const c = useSessionControls(p); const seconds = useActiveSeconds(session);
+  return <>
+    <CardFrame as="section" tone="ink" title={titleText({ kind: session.kind, title: session.details.title })}
+      meta={`${c.paused ? "Paused" : "In progress"}. Started ${dayText(session.startedAt, session.tz)}, ${timeText(session.startedAt, session.tz)}`}>
+      <div className="flex items-baseline gap-2">
+        <p role="timer" className="numeral m-0 text-numeral-lg">{clockText(seconds)}</p>
+        <span className="text-caption text-muted">{c.paused ? "active time, paused" : "active time"}</span></div>
+      {children}{c.refusal && <p role="alert" className="m-0 text-caption">{c.refusal.message}</p>}
+      {seconds > MAX_SESSION_MINUTES * 60 ? <EndTime session={session} disabled={finishDisabled} onEnd={c.finishAt} />
+        : <BtnRow><Button variant={c.paused ? "primary" : "secondary"} onClick={c.pause}>{c.paused ? "Resume" : "Pause"}</Button>
+          <Button variant="secondary" disabled={finishDisabled} onClick={() => c.ask("finish")}>{`Finish ${c.noun}`}</Button></BtnRow>}
+      <DiscardButton controls={c} /></CardFrame>{c.sheets}</>;
+}
+function EndTime({ session, disabled, onEnd }: { session: TrainingSession; disabled: boolean; onEnd: (at: string) => void }) {
+  const last = liveSets(session).findLast((s) => s.doneAt !== null)?.doneAt ?? session.startedAt;
+  const [day, setDay] = useState(() => dateInZone(new Date(last), session.tz) ?? "");
+  const [time, setTime] = useState(() => timeInput(new Date(last), session.tz));
+  const end = day && time ? pastInstantAt(day, time, session.tz, new Date()) : null;
+  return <Stack>
+    <p className="m-0 text-caption">This has been open for more than a day. Enter when it really ended.</p>
+    <BtnRow>
+      <Field id="end-day" label="Day it ended" type="date" value={day} onChange={(e) => setDay(e.target.value)} />
+      <Field id="end-time" label="Time it ended" type="time" value={time} onChange={(e) => setTime(e.target.value)} /></BtnRow>
+    <div><Button variant="primary" disabled={disabled || !end}
+      onClick={() => { if (end) onEnd(end.toISOString()); }}>Finish at this time</Button></div>
+  </Stack>;
+}

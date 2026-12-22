@@ -16,7 +16,7 @@ import { AlertLine, BtnRow } from "./ui";
 type Figures = Pick<TrainingSet, "load" | "unit" | "reps" | "rpe" | "side" | "bodyweight">;
 export type DraftErrors = { load: string | null; reps: string | null; rpe: string | null };
 const str = (n: number | null) => (n === null ? "" : String(n));
-const LOAD_LABEL: Record<LoadKind, string> = {
+export const LOAD_LABEL: Record<LoadKind, string> = {
   weight: "Weight", bodyweight: "Added weight (optional)", assisted: "Weight of the help",
 };
 const KINDS: [LoadKind, string][] = [["weight", "Weight"], ["bodyweight", "Bodyweight"], ["assisted", "Assisted"]];

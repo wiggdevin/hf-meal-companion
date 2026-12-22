@@ -1,0 +1,95 @@
+// @vitest-environment jsdom
+import { screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { writeAccountItem } from "@/lib/device/account-storage";
+import { buildProgramFromTemplate } from "@/lib/training/program-builder";
+import { PROGRAM_DOC_KEY } from "@/lib/training/program-client";
+import { addSet, button, chooseExercise, EFFORT, figures, gone, h, inputVal, lift, live, noBtn, noText, openTrain, seedSession, sees, sets,
+  setUp, tap, type, wait } from "./_harness";
+
+setUp({ quiet: true });
+
+describe("RestPanel", () => {
+  it("counting down: shows the time left outside any live region, and adds 30 seconds or goes straight on", async () => {
+    await lift(); await addSet();
+    const timer = await screen.findByRole("timer", { name: "Rest left" });
+    expect(timer.textContent).toBe("1:30"); expect(timer.closest("[aria-live],[role=status],[role=alert]")).toBeNull();
+    await tap("+30 s, add 30 seconds of rest");
+    await screen.findByText("2:00"); expect((await live()).rest?.seconds).toBe(120);
+    await tap("Skip rest"); await sees("Set 2"); expect((await live()).rest).toBeNull();
+  });
+  it("over: says it once and offers to put the panel away", async () => {
+    await lift(); await addSet(); await wait(2);
+    await sees("Rest is over."); await sees("Time to lift");
+    await tap("Hide"); await gone("Time to lift");
+  });
+  it("effort saved: reps left in the tank become the effort of the set just done", async () => {
+    await lift(); await addSet();
+    const ask = await screen.findByRole("group", { name: "How many more reps could you have done?" });
+    expect(within(ask).getAllByRole("button")).toHaveLength(5);
+    await tap("2 more reps"); await sees("2 more reps left. Effort 8 saved with the set.");
+    expect((await sets()).map((s) => [s.reps, s.rpe, s.done])).toEqual([[5, 8, true]]);
+    expect((await button("2 more reps")).getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
+describe("ExercisePicker", () => {
+  it("opens with a short look at the library, shows all of it on request, and starts the one tapped", async () => {
+    await openTrain(); await tap("Start lift");
+    const pictures = () => screen.getByRole("group", { name: "First exercise" }).querySelectorAll(".lift-grid li").length;
+    await screen.findByLabelText("Exercise"); expect(pictures()).toBe(8); noBtn("Use this exercise");
+    await tap(/^Show all \d+$/); expect(pictures()).toBeGreaterThan(40);
+    await tap("Pull"); expect(pictures()).toBeLessThanOrEqual(8);
+    type("Exercise", "bent row"); expect(pictures()).toBe(1);
+    await tap(/^Dumbbell bent-over row/); await screen.findByRole("heading", { name: "Dumbbell bent-over row" });
+    expect((await live()).status).toBe("active");
+  });
+  it("takes any typed name and never lends it another movement's picture", async () => {
+    await openTrain(); await tap("Start lift"); await screen.findByLabelText("Exercise");
+    type("Exercise", "Zercher carry"); await sees(/^Not in the library/); await chooseExercise("Zercher carry");
+    const stage = await screen.findByRole("region", { name: "Current exercise" });
+    expect(within(stage).queryByRole("img")).toBeNull(); expect(stage.querySelector("video")).toBeNull();
+  });
+});
+
+describe("SetConsole", () => {
+  it("steps weight and reps by thumb and records what it shows", async () => {
+    await lift(); await figures("60", "5"); await tap("More weight"); await tap("Fewer reps");
+    const load = Number(inputVal("Weight")); expect(load).toBeGreaterThan(60); expect(inputVal("Reps")).toBe("4");
+    await tap("Complete set 1"); await button("Complete set 2");
+    expect((await sets()).map((s) => [s.load, s.reps])).toEqual([[load, 4]]);
+  });
+  it("names the side it will record, and refuses an effort outside 1 to 10 in words", async () => {
+    await lift(); await figures("60", "5"); await tap("Bodyweight, sides and rest");
+    await tap("Left"); await button("Complete set 1, left");
+    type(EFFORT, "11"); expect((await button(/^Complete set 1/) as HTMLButtonElement).disabled).toBe(true);
+    await sees(/^Effort: /);
+  });
+  it("puts the set away while the lift is paused and brings it back on resume", async () => {
+    await lift(); await tap("Pause"); await sees("Resume the lift to record the next set."); noBtn(/^Complete set/);
+    await tap("Resume"); await button("Complete set 1"); noText("Resume the lift to record the next set.");
+  });
+});
+
+describe("LiveLift with a plan", () => {
+  it("offers the next movement when the planned sets are done, one left part way last, then the end of the workout", async () => {
+    const doc = buildProgramFromTemplate("strength-foundation", { today: "2026-12-22" })!;
+    const day = doc.days.find((d) => d.guide?.mode === "lift")!;
+    const planned = day.guide!.mode === "lift" ? day.guide!.sets : 0;
+    writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(doc));
+    const row = (exercise: string, done: boolean) => {
+      const setId = crypto.randomUUID();
+      return [{ type: "set_add" as const, setId, exercise, fields: { reps: 6 } },
+        ...(done ? [{ type: "set_complete" as const, setId, baseRev: 1 }] : [])];
+    };
+    await seedSession("lift", () => [{ type: "details" as const, baseRev: 1, patch: { title: day.name } },
+      ...row("Bench", true), ...Array.from({ length: planned - 1 }, () => row("Squat", true)).flat()]);
+    await openTrain(); await screen.findByRole("heading", { name: "Squat" });
+    const bar = () => [...document.querySelectorAll(".lift-stage .step-bar > span")].map((x) => x.getAttribute("data-state"));
+    await sees(`Set ${planned} of ${planned}`); expect(bar()).toEqual(["idle", "active"]); noBtn(/^Next up/);
+    await tap(`Complete set ${planned}`); await sees(`All ${planned} sets done`);
+    await tap("Next up: Bench"); await sees(`Set 2 of ${planned}`); expect(bar()).toEqual(["active", "done"]);
+    for (let n = 2; n <= planned; n += 1) { await wait(n); await tap(`Complete set ${n}`); await button(`Complete set ${n + 1}`); }
+    await tap("That's the workout. Finish"); await sees("Finish this lift?");
+  });
+});

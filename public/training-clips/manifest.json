@@ -1,0 +1,106 @@
+{
+  "90-90-hip-switch": {
+    "v": 1,
+    "clip": false
+  },
+  "bodyweight-squat": {
+    "v": 1,
+    "clip": false
+  },
+  "deep-squat-hold": {
+    "v": 1,
+    "clip": false
+  },
+  "downward-dog-pedal": {
+    "v": 1,
+    "clip": false
+  },
+  "dumbbell-arnold-press": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-bent-over-row": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-floor-fly": {
+    "v": 1,
+    "clip": false
+  },
+  "dumbbell-floor-press": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-front-squat": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-glute-bridge": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-gorilla-row": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-overhead-press": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-renegade-row": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-reverse-fly": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-reverse-lunge": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-romanian-deadlift": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-russian-twist": {
+    "v": 1,
+    "clip": false
+  },
+  "dumbbell-single-leg-deadlift": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-split-squat": {
+    "v": 1,
+    "clip": true
+  },
+  "dumbbell-sumo-deadlift": {
+    "v": 1,
+    "clip": true
+  },
+  "goblet-squat": {
+    "v": 1,
+    "clip": true
+  },
+  "reverse-lunge": {
+    "v": 1,
+    "clip": false
+  },
+  "split-squat": {
+    "v": 1,
+    "clip": false
+  },
+  "sumo-squat": {
+    "v": 1,
+    "clip": false
+  },
+  "weighted-dead-bug": {
+    "v": 1,
+    "clip": false
+  },
+  "worlds-greatest-stretch": {
+    "v": 1,
+    "clip": false
+  }
+}
