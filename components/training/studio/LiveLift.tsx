@@ -30,11 +30,10 @@ const seeded = (session: TrainingSession, set: TrainingSet) =>
   && !set.done && set.side === null && set.group === null && set.suggestion === null
   && set.load === null && set.unit === null && set.reps === null && set.rpe === null;
 
-/** The button named one set of one side. A tap is stale when those sets are no longer the ones it was drawn from, leaving out `own`:
-    this screen's sets that were still being stored at the tap, so a quick second tap counts. */
-function refuseStaleTap(shown: TrainingSession, now: TrainingSession, d: SetDraft, own: ReadonlySet<string>): void {
+/** The button named one set of one side. A tap is stale when those sets are no longer the ones it was drawn from. */
+function refuseStaleTap(shown: TrainingSession, now: TrainingSession, d: SetDraft): void {
   const ids = (s: TrainingSession) => liveSets(s)
-    .filter((x) => x.side === d.side && exerciseKey(x.exercise) === exerciseKey(d.exercise) && !own.has(x.id)).map((x) => x.id);
+    .filter((x) => x.side === d.side && exerciseKey(x.exercise) === exerciseKey(d.exercise)).map((x) => x.id);
   const [before, after] = [ids(shown), ids(now)];
   if (before.length !== after.length || before.some((id) => !after.includes(id))) throw new TrainingRefused("stale", "This changed since it was shown.");
 }
@@ -61,7 +60,8 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Li
   const [addedByUser, setAddedByUser] = useState<ReadonlySet<string>>(() => new Set());
   const newest = useRef(draft);
   const lastTap = useRef<number | null>(null);
-  const storing = useRef(new Set<string>());
+  const storing = useRef(false);
+  const [saving, setSaving] = useState(false);
   const completing = useRef(new Set<string>());
   const fields = useRef<HTMLDivElement>(null);
   const went = useRef(false);
@@ -90,16 +90,15 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Li
   const addSet = async (done: boolean, tapped: number) => {
     const { figures, valid } = checkDraft(draft);
     const delta = tapped - (lastTap.current ?? -Infinity);
-    if (!valid || (delta >= 0 && delta < 1000)) return;
+    if (!valid || storing.current || (delta >= 0 && delta < 1000)) return;
     lastTap.current = tapped;
-    // The first tap takes the routine's empty set at once. One that comes while it is being stored adds the next set.
-    const seed = pending && !storing.current.has(pending.id) ? pending : null;
-    const setId = seed?.id ?? crypto.randomUUID(); const own = new Set(storing.current);
+    // One set at a time: the buttons wait until this one is stored, so no tap is made against a set that may yet fail or change.
+    storing.current = true; setSaving(true); setRefusal(null);
+    const seed = pending; const setId = seed?.id ?? crypto.randomUUID();
     if (!seed) setAddedByUser((prev) => new Set(prev).add(setId));
-    storing.current.add(setId);
     let number = 0;
     const failed = await store.change(session.id, (s) => {
-      refuseUnlessActive(s); refuseStaleTap(session, s, draft, own);
+      refuseUnlessActive(s); refuseStaleTap(session, s, draft);
       if (seed) {
         number = 1; const upd = { type: "set_update" as const, setId, baseRev: seed.rev, patch: figures };
         return done ? [upd, { type: "set_complete", setId, baseRev: seed.rev + 1, ...restOpt() }] : [upd];
@@ -107,8 +106,9 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Li
       number = nextSetNumber(s, draft);
       const add = { type: "set_add" as const, setId, exercise: draft.exercise, fields: figures };
       return done ? [add, { type: "set_complete", setId, baseRev: 1, ...restOpt() }] : [add]; });
-    storing.current.delete(setId); setRefusal(failed);
-    if (failed) { if (lastTap.current === tapped) lastTap.current = null; return; }
+    storing.current = false; setSaving(false); setRefusal(failed);
+    // A set that was not stored comes back as it was typed, whatever was typed over it since.
+    if (failed) { lastTap.current = null; if (newest.current !== draft) change(draft); return; }
     if (draft.load !== "") rememberTrainingPrefs(h, { loadUnit: draft.unit });
     if (newest.current === draft) change(afterSet(draft));
     setSaid(done ? `Set ${number} recorded.${restText()}` : `Set ${number} added.`);
@@ -170,7 +170,7 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Li
             <span className="truncate">{`Next up: ${nextUp}`}</span></Button>}
           {past && !nextUp && <Button variant="primary" size="lg" block onClick={() => controls.ask("finish")}>That&apos;s the workout. Finish</Button>}
           {paused ? <p className="m-0 text-caption text-graphite">Resume the lift to record the next set.</p>
-            : <SetConsole ref={fields} draft={draft} number={num} rest={rest} past={past} onChange={change}
+            : <SetConsole ref={fields} draft={draft} number={num} rest={rest} past={past} saving={saving} onChange={change}
               onAdd={(done, tapped) => { void addSet(done, tapped); }}
               onRest={(s) => { setRest(s); rememberTrainingPrefs(h, { restSeconds: s }); }} />}
           {refusal && <AlertLine text={refusal.message} />}

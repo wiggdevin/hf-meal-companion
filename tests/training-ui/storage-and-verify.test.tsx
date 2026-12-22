@@ -33,10 +33,11 @@ const failing = (opType: string) => {
 };
 const settled = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
 function holding(opType: string) {
-  let open: () => void = () => undefined;
-  const gate = new Promise<void>((resolve) => { open = resolve; });
-  disk.write = async (entries) => { if (has(entries, opType)) await gate; };
-  return { release: async () => { disk.write = null; open(); await settled(); } };
+  let open: (stored: boolean) => void = () => undefined;
+  const gate = new Promise<boolean>((resolve) => { open = resolve; });
+  disk.write = async (entries) => { if (has(entries, opType) && !(await gate)) throw new DOMException("no room", "QuotaExceededError"); };
+  const end = (stored: boolean) => async () => { disk.write = null; open(stored); await settled(); };
+  return { release: end(true), fail: end(false) };
 }
 const failTap = async (opType: string, btn: string, check: () => Promise<void> | void) => {
   failing(opType); await tap(btn); await sees(FAILED); await check(); disk.write = null; await tap(btn);
@@ -54,12 +55,9 @@ describe("slow and failing storage", () => {
     ["two taps at once are one set, however long the first write takes", false, "set_add", "Complete set 1",
       async (b: HTMLElement) => { fireEvent.click(b); fireEvent.click(b); await settled(); clock(5 * SECOND); },
       async () => { await button("Complete set 2"); expect(await sets()).toHaveLength(1); }],
-    ["two sets more than a second apart both count, each at the time of its own tap", false, "set_add", "Complete set 1",
+    ["a tap that comes more than a second later, while the first is still being stored, adds no second set", false, "set_add", "Complete set 1",
       async (b: HTMLElement) => { fireEvent.click(b); await settled(); clock(1.5 * SECOND); fireEvent.click(b); clock(8 * SECOND); },
-      async () => {
-        await button("Complete set 3"); const t = [at(0).toISOString(), at(1.5 * SECOND).toISOString()];
-        expect([(await sets()).map((s) => s.addedAt), (await sets()).map((s) => s.doneAt)]).toEqual([t, t]);
-      }],
+      async () => { await button("Complete set 2"); expect((await sets()).map((s) => s.doneAt)).toEqual([at(0).toISOString()]); }],
     ["two taps at once on a set added for later complete it once", true, "set_complete", "Complete Set 1 of Squat",
       async (b: HTMLElement) => { fireEvent.click(b); fireEvent.click(b); clock(5 * SECOND); },
       async () => {
@@ -71,13 +69,34 @@ describe("slow and failing storage", () => {
     const btn = await button(label); const write = holding(opType);
     await actFn(btn); await write.release(); await check();
   });
-  it("a second set tapped while the routine's first one is being stored counts too", async () => {
-    await seedSession("lift", () => [{ type: "details" as const, baseRev: 1, patch: { title: "Legs" } },
-      { type: "set_add" as const, setId: crypto.randomUUID(), exercise: "Squat" }]);
-    await openTrain(); await button("Complete set 1"); await figures("60", "5"); const write = holding("set_complete");
-    await tap("Complete set 1"); await settled(); clock(1.5 * SECOND); type("Reps", "4"); await tap("Complete set 1");
-    await write.release(); await button("Complete set 3"); expect(screen.queryByRole("alert")).toBeNull();
-    expect((await sets()).map((s) => [s.reps, s.done])).toEqual([[5, true], [4, true]]);
+  describe("one set is stored at a time", () => {
+    const begin = async () => {
+      await seedSession("lift", () => [{ type: "details" as const, baseRev: 1, patch: { title: "Legs" } },
+        { type: "set_add" as const, setId: crypto.randomUUID(), exercise: "Squat" }]);
+      await openTrain(); await button("Complete set 1"); await figures("60", "5"); const write = holding("set_complete");
+      await tap("Complete set 1"); await settled(); clock(1.5 * SECOND); return write;
+    };
+    const busy = async (name: string) => (await button(name)).getAttribute("aria-busy");
+    it("both buttons say so and take nothing until then; the next set is recorded after", async () => {
+      const write = await begin(); expect([await busy("Complete set 1"), await busy("Add for later")]).toEqual(["true", "true"]);
+      type("Reps", "4"); await tap("Complete set 1"); await tap("Add for later"); await write.release();
+      expect(await busy("Complete set 2")).toBeNull(); expect(inputVal("Reps")).toBe("4"); expect(await sets()).toHaveLength(1);
+      clock(4 * SECOND); await tap("Complete set 2"); await button("Complete set 3"); expect(screen.queryByRole("alert")).toBeNull();
+      expect((await sets()).map((s) => [s.reps, s.done])).toEqual([[5, true], [4, true]]);
+    });
+    it("one that could not be stored comes back as it was typed, says so, and the next tap records it", async () => {
+      const write = await begin(); type("Reps", "4"); await tap("Complete set 1"); await write.fail();
+      await sees(FAILED); noText(/recorded/); expect([inputVal("Weight"), inputVal("Reps")]).toEqual(["60", "5"]);
+      expect((await sets()).map((s) => [s.reps, s.done])).toEqual([[null, false]]);
+      await tap("Complete set 1"); await button("Complete set 2"); noText(FAILED);
+      expect((await sets()).map((s) => [s.reps, s.done])).toEqual([[5, true]]);
+    });
+    it.each(["corrects its side", "removes it"])("a second tap adds nothing when another tab %s meanwhile", async (what) => {
+      const write = await begin(); type("Reps", "4"); await tap("Complete set 1"); await write.release();
+      const { id, sets: [{ id: setId, rev: baseRev }] } = await live();
+      await record(id, what === "removes it" ? { type: "set_remove", setId, baseRev } : { type: "set_update", setId, baseRev, patch: { side: "left" } });
+      await settled(); expect((await sets()).filter((s) => !s.removedAt).map((s) => s.reps)).toEqual(what === "removes it" ? [] : [5]);
+    });
   });
   it.each([
     ["figures typed while the last set is being stored are kept, on the screen and after a restart",

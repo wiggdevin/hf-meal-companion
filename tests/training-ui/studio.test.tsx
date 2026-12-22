@@ -92,6 +92,10 @@ describe("a lift that is not running", () => {
     await waitFor(() => noBtn("Skip rest")); await sees("Resume the lift to record the next set.");
     const now = await live(); expect([now.sets, now.rest]).toEqual([before.sets, before.rest]); noBtn("Correct Set 1 of Squat");
   });
+  it("closes a correction that was open when it was paused", async () => {
+    await lift(); await addSet(); await sees(SAVED); await tap("Correct Set 1 of Squat"); await button("Remove Set 1 of Squat");
+    await tap("Pause"); await waitFor(() => noBtn("Remove Set 1 of Squat")); noBtn("Save set"); noBtn("Mark as not done");
+  });
   it("takes no set after another tab finished it", async () => {
     await lift(); await addSet(); await sees(SAVED); await wait(5); await figures("60", "4");
     await record((await live()).id, { type: "finish", baseRev: 1 });
@@ -107,6 +111,15 @@ describe("the rest belongs to the set that started it", () => {
     await tap("+30 s, add 30 seconds of rest"); await waitFor(async () => expect((await live()).rest?.setId).toBeNull()); await reopen();
     await sees("Squat, set 1: how many more could you have done?"); await tap("2 more reps");
     await waitFor(async () => expect((await sets()).map((s) => [s.exercise, s.rpe])).toEqual([["Squat", 8], ["Row", null]]));
+  });
+});
+
+describe("a rest that another tab replaced", () => {
+  it("is not ended by Skip rest on the one before it", async () => {
+    await lift(); await addSet(); await sees(SAVED); await wait(0.5); const { id } = await live(); const setId = crypto.randomUUID();
+    const skip = await button("Skip rest");
+    await record(id, { type: "set_add", setId, exercise: "Squat", fields: { reps: 6 } }); await record(id, { type: "set_complete", setId, baseRev: 1, restSeconds: 90 });
+    fireEvent.click(skip); await screen.findByText("1:30"); expect((await live()).rest?.setId).toBe(setId);
   });
 });
 

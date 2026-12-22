@@ -122,7 +122,7 @@ export function SetRow({ store, session, set, onComplete, readOnly = false, live
       onClick={() => onComplete(set)}>Complete</Button>}
     {!readOnly && <Button variant="ghost" aria-expanded={open} aria-controls={panel}
       aria-label={`Correct ${name} of ${set.exercise}`} onClick={() => setOpen(!open)}>{open ? "Close" : "Correct"}</Button>}
-  </div><DisclosurePanel id={panel} open={open} keepMounted={false}>
+  </div><DisclosurePanel id={panel} open={open && !readOnly} keepMounted={false}>
     <SetEditor store={store} session={session} set={set} name={name} live={live} onDone={() => setOpen(false)} /></DisclosurePanel></li>;
 }
 function SetEditor({ store, session, set, name, live, onDone }: {

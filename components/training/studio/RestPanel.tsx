@@ -42,7 +42,9 @@ export default function RestPanel({ store, session, onSaid }: {
     return [{ type: "rest_start", seconds: Math.min(3600, Math.max(0, base) + 30) }];
   }));
   const skip = async () => setRefusal(await store.change(session.id, (s) => {
-    refuseUnlessActive(s); return s.rest ? [{ type: "rest_clear" }] : []; }));
+    refuseUnlessActive(s);
+    // Only the rest on screen: a newer set's rest, started in another tab, keeps running.
+    return s.rest && s.rest.endsAt === rest?.endsAt && s.rest.setId === rest.setId ? [{ type: "rest_clear" }] : []; }));
   const last = restedSet(session);
   const rate = async (set: TrainingSet, rpe: number, spoken: string) => {
     tapFeedback("light");

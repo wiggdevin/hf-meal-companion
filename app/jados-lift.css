@@ -54,6 +54,8 @@ main:has(.lift-studio) > :not(:has(.lift-studio)) { display: none }
   background: rgb(255 255 255 / 0.1); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
 .lift-reserve button[aria-pressed="true"] { background: var(--dash-hot); border-color: transparent; color: var(--jados-ink, #0b0c0e) }
 
+/* A set being stored: dimmed only when it takes long enough to notice. */
+.lift-studio .btn[aria-busy="true"] { opacity: 0.5; cursor: progress; transition: opacity 160ms linear 120ms }
 .lift-stepper {
   display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; min-height: 68px; border-radius: 20px;
   border: 1px solid transparent; background: rgb(var(--ink-rgb) / 0.06); }

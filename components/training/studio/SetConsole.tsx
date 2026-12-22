@@ -38,25 +38,27 @@ function Stepper({ label, unit, value, error, step, max, less, more, mode, onCha
     {error && <span id={`${id}-error`} role="alert" className="text-tiny text-alert">{error}</span>}</div>;
 }
 /** The next set, built for a sweaty thumb: two steppers and one large button. Everything rarer waits in the row below. */
-export default function SetConsole({ ref, draft, number, rest, past, onChange, onAdd, onRest }: {
-  ref: Ref<HTMLDivElement>; draft: SetDraft; number: number; rest: number; past: boolean;
+export default function SetConsole({ ref, draft, number, rest, past, saving, onChange, onAdd, onRest }: {
+  ref: Ref<HTMLDivElement>; draft: SetDraft; number: number; rest: number; past: boolean; saving: boolean;
   onChange: (n: SetDraft) => void; onAdd: (done: boolean, tapped: number) => void; onRest: (s: number) => void;
 }) {
   const id = useId();
   const { errors, valid } = checkDraft(draft);
   const name = [`set ${number}`, sideText(draft.side)].filter(Boolean).join(", ");
+  // Busy, not disabled: a disabled button would drop the keyboard's place on every set.
+  const busy = saving ? { "aria-disabled": true, "aria-busy": true } as const : {};
   return <div ref={ref} tabIndex={-1} role="group" aria-label={`Next: ${name}`} className="flex flex-col gap-3 outline-none">
     <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] gap-2">
       <Stepper label={LOAD_LABEL[draft.kind]} unit={draft.unit} value={draft.load} error={errors.load} step={LOAD_STEP[draft.unit]} max={MAX_LOAD}
         less="Less weight" more="More weight" mode="decimal" onChange={(load) => onChange({ ...draft, load })} />
       <Stepper label="Reps" value={draft.reps} error={errors.reps} step={1} max={MAX_REPS}
         less="Fewer reps" more="More reps" mode="numeric" onChange={(reps) => onChange({ ...draft, reps })} /></div>
-    <Button variant={past ? "secondary" : "primary"} size="lg" block disabled={!valid}
+    <Button variant={past ? "secondary" : "primary"} size="lg" block disabled={!valid} {...busy}
       onClick={(e) => onAdd(true, e.timeStamp)}>{`Complete ${name}`}</Button>
     <div className="flex items-center gap-2">
       <div className="pill-in flex w-28 shrink-0 gap-1 p-1" role="group" aria-label="Unit">{(["kg", "lb"] as const).map((u) => (
         <Chip key={u} selected={draft.unit === u} onClick={() => onChange({ ...draft, unit: u })}>{u}</Chip>))}</div>
-      <Button variant="tertiary" className="flex-1" disabled={!valid} onClick={(e) => onAdd(false, e.timeStamp)}>Add for later</Button></div>
+      <Button variant="tertiary" className="flex-1" disabled={!valid} {...busy} onClick={(e) => onAdd(false, e.timeStamp)}>Add for later</Button></div>
     {errors.rpe && <AlertLine text={`Effort: ${errors.rpe}`} />}
     <Disclosure variant="row" size="sm" title="Bodyweight, sides and rest" divider>
       <div className="flex flex-col gap-3 pb-2"><SetKind draft={draft} onChange={onChange} />
