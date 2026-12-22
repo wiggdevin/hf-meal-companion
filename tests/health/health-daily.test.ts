@@ -35,6 +35,34 @@ describe("eachLocalDate & mergedDays", () => {
     expect([empty.length, empty.every((d) => d.steps === null && d.sources.length === 0)]).toEqual([2, true]);
   });
 
+  it("counts a day once when it has both hourly totals and older raw HealthKit readings", async () => {
+    const hk = { health_sources: { kind: "apple_healthkit" } };
+    const hourly = (a: string, b: string, value: number) =>
+      rs(a, b, { ...hk, value, device_label: "Apple Health", vendor_sample_id: `hourly:step_count:${a}` });
+    const raw = rs("12:10", "12:20", { ...hk, value: 9000, device_label: "Watch", vendor_sample_id: "uuid-1" });
+    const shortcut = rs("12:00", "13:00", { value: 100, device_label: "iPhone", health_sources: { kind: "apple_health_shortcut" } });
+    expect((await md([raw, hourly("12:00", "13:00", 400), hourly("13:00", "14:00", 250), shortcut]))[0].steps).toBe(650);
+    expect((await md([raw]))[0].steps).toBe(9000);
+    const morning = rs("08:00", "09:00", { ...hk, value: 8000, device_label: "iPhone", vendor_sample_id: "uuid-2" });
+    expect((await md([morning, raw, hourly("12:00", "13:00", 500)]))[0].steps).toBe(8500);
+    // An hour emptied in Apple Health hides the old raw reading, and a day of zeros is a day without data.
+    expect((await md([morning, raw, hourly("12:00", "13:00", 0)]))[0].steps).toBe(8000);
+    expect((await md([raw, hourly("12:00", "13:00", 0)]))[0].steps).toBe(null);
+    // The same hour from two sources (a reconnect, a second phone) counts once, in either order; a zero from one leaves the other.
+    for (const [a, b, steps] of [[400, 450, 450], [450, 400, 450], [0, 400, 400], [400, 0, 400], [400, 400, 400]]) {
+      expect((await md([hourly("12:00", "13:00", a), hourly("12:00", "13:00", b)]))[0].steps).toBe(steps);
+    }
+    // Two providers reporting the same hours: one of them is picked whole, whichever row comes first.
+    const v1 = (a: string, b: string, value: number) => ({ ...hourly(a, b, value), health_sources: { kind: "apple_health_shortcut" } });
+    const [h18, h19] = [["18:00", "19:00", 400], ["19:00", "20:00", 300]] as const;
+    expect((await md([hourly(...h18), v1(...h18), v1(...h19), hourly(...h19)]))[0].steps).toBe(700);
+    // Kolkata: 00:10 on the 15th is 18:40Z on the 14th, inside the total that began at 23:30 the day before.
+    const ist = { ...hk, tz: "Asia/Kolkata", value: 100 };
+    const days = await md([rs("18:40", "18:45", { ...ist, vendor_sample_id: "uuid-3" }, "14"),
+      rs("18:00", "19:00", { ...ist, vendor_sample_id: "hourly:step_count:1" }, "14")], "2026-09-14", "2026-09-15");
+    expect(days.map((d) => d.steps)).toEqual([100, null]);
+  });
+
   it("pages past 1,000 rows, keeps exact 1,000-row cap, and resists mid-walk inserts", async () => {
     const over = stubSelect(Array.from({ length: 1250 }, (_, n) => dense(n)));
     expect((await mergedDays(over, "user-1", "2026-09-15", "2026-09-15"))[0].steps).toBe(1250);

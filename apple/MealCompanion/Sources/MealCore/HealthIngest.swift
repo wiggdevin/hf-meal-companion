@@ -6,7 +6,7 @@ public enum HealthContract {
     public static let maxSamplesPerPayload = 5000, maxWorkoutsPerPayload = 500, maxDeletedPerPayload = 5000
     public static let maxWorkoutKcal: Double = 10_000
     public static let maxIngestBytes = 2 * 1024 * 1024, safeIngestBatchBytes = 1_536 * 1024
-    public static let requestsPerHour = 30
+    public static let requestsPerHour = 240
 }
 
 public enum HealthIngestMode: String, Sendable, Codable, CaseIterable { case v1Compatible = "v1", v2 }

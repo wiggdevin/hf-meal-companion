@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { readByDateChunks } from "@/lib/server/date-chunks";
 import { readKeysetPages } from "@/lib/server/query-helpers";
 import type { DailyHealthResponse, DailyHealthRow, NormalizedSample } from "@/lib/health/contract";
-import { emptyDay, healthKitSleepDates, localDateOf, rollUpDay } from "@/lib/health/daily";
+import { emptyDay, healthKitSleepDates, localDateOf, reconcileHourlyTotals, rollUpDay } from "@/lib/health/daily";
 import { toCanonical } from "@/lib/health/units";
 
 const DAY_MS = 86_400_000;
@@ -37,7 +37,7 @@ async function rawSamples(client: SupabaseClient, userId: string, from: string, 
   return samples;
 }
 export async function mergedDays(client: SupabaseClient, userId: string, from: string, to: string): Promise<DailyHealthRow[]> {
-  const samples = await rawSamples(client, userId, from, to);
+  const samples = reconcileHourlyTotals(await rawSamples(client, userId, from, to), (s) => s.source_kind);
   const buckets = new Map<string, NormalizedSample[]>();
   const sleepDates = healthKitSleepDates(samples);
   for (const s of samples) {

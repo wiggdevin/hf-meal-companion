@@ -35,7 +35,7 @@ public final class LiveHealthKitProvider: HealthDataProvider {
     public func changes(since anchors: [String: Data], timeZone: TimeZone, now: Date) async throws -> HealthChangeSet {
         guard isAvailable else { throw HealthBridgeError.unavailable }
         var out: [HealthTypeChanges] = []
-        for spec in Self.quantities {
+        for spec in Self.quantities where !HourlyTotals.keys.contains(where: { $0.type == spec.sampleType }) {
             let unit = spec.unit()
             out.append(try await anchored(key: spec.key, predicate: .quantitySample(type: HKQuantityType(spec.identifier)),
                                           anchor: anchors[spec.key.rawValue], limit: 2000, deleteKind: .sample) { s, d, n, m in
@@ -61,7 +61,38 @@ public final class LiveHealthKitProvider: HealthDataProvider {
         })
         return HealthChangeSet(changes: out, sentAt: now, timeZone: timeZone)
     }
-    private func anchored<S: HKSample>(key: HealthAnchorKey, predicate: HKQuerySamplePredicate<S>, anchor: Data?, limit: Int,
+    /// One type failing to read does not hold back the others; its cursor stays put and it is read again.
+    public func totals(since anchors: [String: Data], timeZone: TimeZone, now: Date) async throws -> HealthChangeSet {
+        guard isAvailable else { throw HealthBridgeError.unavailable }
+        var out: [HealthTypeChanges] = [], notes: [HealthTypeChanges] = [], failure: (any Error)?
+        for (type, key) in HourlyTotals.keys {
+            guard let spec = Self.quantities.first(where: { $0.sampleType == type }),
+                  let window = HourlyTotals.window(cursor: anchors[key.rawValue], now: now, timeZone: timeZone) else { continue }
+            do {
+                let totals = try await run { try await self.hourlySums(spec, from: window.start, to: now) }
+                let change = HourlyTotals.changes(type, key: key, totals: totals, window: window, now: now)
+                out.append(change)
+                if let note = HourlyTotals.note(change, window: window) { notes.append(note) }
+            } catch { failure = failure ?? error }
+        }
+        if out.isEmpty, let failure { throw failure }
+        return HealthChangeSet(changes: notes + HourlyTotals.todayFirst(out, now: now, timeZone: timeZone), sentAt: now, timeZone: timeZone)
+    }
+    private func hourlySums(_ spec: QuantitySpec, from start: Date, to now: Date) async throws -> [Date: Double] {
+        let unit = spec.unit()
+        let desc = HKStatisticsCollectionQueryDescriptor(
+            predicate: .quantitySample(type: HKQuantityType(spec.identifier),
+                                       predicate: HKQuery.predicateForSamples(withStart: start, end: now)),
+            options: .cumulativeSum, anchorDate: start, intervalComponents: DateComponents(hour: 1))
+        var sums: [Date: Double] = [:]
+        do {
+            try await desc.result(for: store).enumerateStatistics(from: start, to: now) { stats, _ in
+                if let sum = stats.sumQuantity()?.doubleValue(for: unit) { sums[HourlyTotals.floorToHour(stats.startDate)] = sum }
+            }
+        } catch let e as HKError where e.code == .errorNoData { return [:] }
+        return sums
+    }
+    private func anchored<S: HKSample>(key: HealthAnchorKey, predicate: HKSamplePredicate<S>, anchor: Data?, limit: Int,
                                      deleteKind: DeletedHealthRecord.Kind,
                                      build: ([S], [DeletedHealthRecord], Data?, Bool) -> HealthTypeChanges
     ) async throws -> HealthTypeChanges {
@@ -151,13 +182,15 @@ public final class LiveHealthKitProvider: HealthDataProvider {
         let types: [HKSampleType] = Self.quantities.map { HKQuantityType($0.identifier) }
             + [HKCategoryType(.sleepAnalysis), HKObjectType.workoutType()]
         var failure: (any Error)?
+        let bulk = Set(HourlyTotals.keys.map(\.type)), hourly = Set(Self.quantities.filter { bulk.contains($0.sampleType) }
+            .map { HKQuantityType($0.identifier) as HKSampleType })
         for t in types {
             store.execute(HKObserverQuery(sampleType: t, predicate: nil) { @Sendable _, done, err in
                 guard err == nil else { done(); return }
                 let finish = ObserverCompletion(done); Task { await onChange(); finish.call() }
             })
             #if os(iOS)
-            do { try await run { try await self.store.enableBackgroundDelivery(for: t, frequency: .immediate) } }
+            do { try await run { try await self.store.enableBackgroundDelivery(for: t, frequency: hourly.contains(t) ? .hourly : .immediate) } }
             catch { failure = failure ?? error }
             #endif
         }
