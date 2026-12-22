@@ -3,7 +3,7 @@ import type { createMcpHandler } from "mcp-handler";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { ianaTimeZoneSchema, MAX_DAILY_WINDOW_DAYS, WORKOUT_MODALITIES } from "@/lib/health/contract";
-import { nightMinutes, typedNights } from "@/lib/health/night";
+import { filedNights, nightMinutes } from "@/lib/health/night";
 import { sleepCreateSchema, workoutCreateSchema } from "@/lib/health/workouts";
 import { ACCOUNT_DAY_LAST_RESORT_ZONE, accountDay, addIsoDays, readAccountZone, readAccountZoneStrict, resolveAccountDay } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
@@ -68,17 +68,17 @@ export function registerHealthTools(server: McpServerLike, ctx: { userId: string
     z.object({ from: isoDate, to: isoDate }),
     async ({ from, to }: { from: string; to: string }) => {
       assertValidRange(from, to);
-      const [days, manual, zone] = await Promise.all([
-        mergedDays(ctx.admin, ctx.userId, from, to), listManualSleep(ctx.admin, ctx.userId, from, addIsoDays(to, 1)),
+      const [days, typed, zone] = await Promise.all([
+        mergedDays(ctx.admin, ctx.userId, from, addIsoDays(to, 1)), listManualSleep(ctx.admin, ctx.userId, from, addIsoDays(to, 1)),
         readAccountZone(ctx.admin, ctx.userId),
       ]);
-      const typed = typedNights(manual, zone ?? ACCOUNT_DAY_LAST_RESORT_ZONE);
+      const filed = filedNights(days, typed, zone ?? ACCOUNT_DAY_LAST_RESORT_ZONE);
       return {
-        nights: days.map((d) => ({
-          date: d.local_date, minutes: nightMinutes({ minutes: d.sleep_minutes, manual: typed.get(d.local_date) }),
-          hrv: d.hrv_sdnn, rhr: d.resting_heart_rate, readiness: d.readiness_score,
-          manual: typed.get(d.local_date) ?? null,
-        })),
+        nights: days.filter((d) => d.local_date <= to).map((d) => {
+          const night = filed.get(d.local_date); const body = night?.day ?? d;
+          return { date: d.local_date, minutes: nightMinutes(night),
+            hrv: body.hrv_sdnn, rhr: body.resting_heart_rate, readiness: body.readiness_score, manual: night?.manual ?? null };
+        }),
       };
     });
   reg("get_dynamic_nutrition", "Read Liquid Dynamic Nutrition",

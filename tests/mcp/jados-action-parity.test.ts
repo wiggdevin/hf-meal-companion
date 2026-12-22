@@ -17,7 +17,7 @@ function createMcpHarness(opts: { timeZone?: string; constraintsFail?: boolean }
     name: "Oats", origin: "plan", checked: false };
   const insertUnique = (store: DbRow[], body: DbRow) => {
     if (body.request_id && store.some((r) => r.request_id === body.request_id)) return dupErr;
-    const inserted = { id: crypto.randomUUID(), rev: 1, ...body };
+    const inserted = { id: crypto.randomUUID(), rev: 1, created_at: new Date().toISOString(), ...body };
     store.push(inserted);
     return { data: inserted, error: null };
   };

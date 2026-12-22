@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lastNight, nightMinutes, typedNights } from "@/lib/health/night";
+import { filedNights, lastNight, nightMinutes, typedNights } from "@/lib/health/night";
 
 const TZ = "America/New_York";
 const typed = (minutes: number, end: string, savedAt: string) => ({ minutes, end, savedAt, start: new Date(Date.parse(end) - minutes * 60_000).toISOString() });
@@ -21,6 +21,21 @@ describe("a night typed in by hand", () => {
     const nap = typed(60, "2027-03-08T20:00:00Z", "2027-03-08T21:00:00Z");
     for (const order of [[nap, typed(...EIGHT, "2027-03-08T12:00:00Z")], [typed(...EIGHT, "2027-03-08T12:00:00Z"), nap]]) expect(filed(...order)).toEqual({ "2027-03-07": 480 });
     expect(filed(nap)).toEqual({ "2027-03-07": 60 });
+  });
+});
+describe("measured and typed nights together", () => {
+  const row = (local_date: string, sleep_minutes: number | null, end?: string) => ({ local_date, sleep_minutes, provenance: (end ? { sleep_asleep: { kind: "apple_healthkit", end } } : {}) as Record<string, { kind: string; end: string }> });
+  type Row = ReturnType<typeof row>;
+  const seven = typed(420, "2027-03-08T11:00:00Z", "2027-03-08T12:00:00Z");
+  it.each<[string, Row[], ReturnType<typeof typed>[], Record<string, number | null>]>([
+    ["a measured night begun after midnight speaks for its morning, over a typed one", [row("2027-03-07", null), row("2027-03-08", 300, "2027-03-08T11:00:00Z")], [seven], { "2027-03-07": 300 }],
+    ["two after-midnight nights in a row stay apart", [row("2027-03-07", 420, "2027-03-07T12:00:00Z"), row("2027-03-08", 300, "2027-03-08T11:00:00Z")], [], { "2027-03-06": 420, "2027-03-07": 300 }],
+    ["a night begun in the evening wins over a later sleep that day", [row("2027-03-07", 300, "2027-03-08T09:00:00Z"), row("2027-03-08", 450, "2027-03-08T16:30:00Z")], [], { "2027-03-07": 300 }],
+    ["a measured afternoon nap leaves the typed night standing", [row("2027-03-08", 60, "2027-03-08T20:00:00Z")], [seven], { "2027-03-07": 420 }],
+    ["a measured nap leaves the measured night standing", [row("2027-03-08", 60, "2027-03-08T20:00:00Z"), row("2027-03-07", 400, "2027-03-08T11:00:00Z")], [], { "2027-03-07": 400 }],
+    ["a measured nap is all there is", [row("2027-03-08", 60, "2027-03-08T20:00:00Z")], [], { "2027-03-07": 60 }],
+  ])("%s", (_, days, logged, expected) => {
+    expect(Object.fromEntries([...filedNights(days, logged, TZ)].map(([d, n]) => [d, nightMinutes(n)]))).toEqual(expected);
   });
 });
 describe("last night", () => {

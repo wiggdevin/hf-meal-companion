@@ -86,7 +86,8 @@ export function useRecovery(h: AccountHandle, today: string, key: string): Recov
   const day = `${h.userId}|${today}`;
   useEffect(() => {
     let live = true;
-    void Promise.allSettled([fetchSleep(h, shiftCalendarDay(today, -1), today), readDynamic(h, today)]).then(([sleep, dynamic]) => {
+    // The week Sleep & recovery reads too: one stored copy serves both offline.
+    void Promise.allSettled([fetchSleep(h, shiftCalendarDay(today, -6), today), readDynamic(h, today)]).then(([sleep, dynamic]) => {
       if (!live || !isCurrent(h)) return;
       const read = sleep.status === "fulfilled" ? sleep.value : null;
       setHeld({ day, key, value: { settled: true, sleep: nightMinutes(lastNight(read?.value ?? [], today) ?? undefined), sleepUnread: read === null || (read.offline && read.value === null),

@@ -90,6 +90,12 @@ describe("your day", () => {
     await act(async () => { window.dispatchEvent(new Event("body-changed")); }); await within(c).findByText("5 h 30 min");
     await signal("offline"); await act(async () => { window.dispatchEvent(new Event("focus")); }); await waitFor(() => expect(offer()).toBeNull());
   });
+  it("reads the same week of sleep as Sleep & recovery, so one stored copy serves both", async () => {
+    food(); program(2); body.nights = { nights: [{ date: "2027-03-09", minutes: 450 }] }; await openTrain(); await within(await card()).findByText("7 h 30 min");
+    const { fetchSleep } = await import("@/lib/health/workouts-client"); const { localDate } = await import("@/components/body/useLiquidBody");
+    const offline = await fetchSleep(h, localDate(-6), localDate(), { fetchImpl: async () => { throw new TypeError("offline"); } });
+    expect(offline.offline && offline.value?.[0]?.minutes).toBe(450);
+  });
   it("names no meal the rules hold, and says where to look", async () => {
     food(); program(2); rules.ids = new Set(); await openTrain(); const c = await card();
     expect(c.textContent).toContain("Check your next meal on Today before you eat it."); expect(c.querySelector("h2")?.textContent).not.toContain("Bean stew"); expect(c.querySelector("[data-rule-mark]")).not.toBeNull();
@@ -113,6 +119,13 @@ describe("the finish", () => {
     await reopen(); food(); await act(async () => { window.dispatchEvent(new Event("focus")); });
     const c = await card(); await waitFor(() => expect(c.textContent).toContain("Training's done. Next up is Bean stew")); expect(document.activeElement).toBe(document.body);
     expect(screen.getByRole("button", { name: "Do Lower A again" }).className).toContain("btn-secondary");
+  });
+  it("a breakfast hours late is named as not logged, never as what to eat now", async () => {
+    food(); program(2, ["Squat"]); await finishedLift(); await reopen();
+    const store = loadStore(); store.days[TODAY]!.itemOverrides = { ...store.days[TODAY]!.itemOverrides, "meal-1": saved(500, "Bean stew") }; store.days[TODAY]!.eaten = { "meal-2": `${TODAY}T17:00:00.000Z`, "meal-3": `${TODAY}T17:30:00.000Z` }; saveStore(store);
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    const c = await card(); await waitFor(() => expect(c.textContent).toMatch(/Training's done\. Bean stew was planned for .* and isn't logged\./));
+    expect(within(c).queryByRole("link", { name: "Open Today" })).toBeNull();
   });
   it("a run logged by hand gets the finish too, and today's open lift is what comes next", async () => {
     food(); program(2); await openTrain(); await tap("Log run"); type("Minutes", "30"); await tap("Save run");

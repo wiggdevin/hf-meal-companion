@@ -8,7 +8,7 @@ import type { AccountHandle } from "@/lib/device/account";
 import { savePlanDay } from "@/lib/plan-day-client";
 import { dayHasPartialNutrition } from "@/lib/resolve";
 import { resolveTargets } from "@/lib/targets";
-import { adjustmentNote, daySentence, EAT_NOW_MIN, easeOff, finishedOn, foodLeft, isUnadjusted, mealsAhead, minutesUntil, restDayFood, SHORT_NIGHT_MIN, sleepText, todaysWorkout, trainNote } from "@/lib/training/day-brief";
+import { adjustmentNote, daySentence, easeOff, finishedOn, foodLeft, isUnadjusted, isMealNow, mealsAhead, restDayFood, SHORT_NIGHT_MIN, sleepText, todaysWorkout, trainNote } from "@/lib/training/day-brief";
 import type { ProgramDoc } from "@/lib/training/program-builder";
 import type { StoredDay } from "@/lib/types";
 import type { TrainingView } from "./store";
@@ -47,7 +47,7 @@ function Card({ h, view, program, planned, now, again }: Props & { now: DayNow; 
     training: resolveTargets("training-10", store.settings, today)?.macros ?? null,
     rest: resolveTargets("rest", store.settings, today)?.macros ?? null });
   const ease = easeOff({ workout, sleep, dynamic, offered: swap !== null });
-  const plan = workout.planned; const eatNow = !checking && workout.met && next !== null && !next.mark && minutesUntil(next.time, minutes) <= EAT_NOW_MIN;
+  const plan = workout.planned; const eatNow = !checking && workout.met && next !== null && !next.mark && isMealNow(next.time, minutes);
   const fuelUp = async () => {
     setSave("saving");
     let changed = false;

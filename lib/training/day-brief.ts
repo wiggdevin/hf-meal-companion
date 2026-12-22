@@ -17,7 +17,6 @@ const AROUND_MIN = 15;
 /** Past this a meal is a question of logging, not of eating before a session. */
 const LATE_MIN = 120;
 
-
 /** `minutes` is not rounded; `exercises` are those with a completed set, unknown for a session only the account holds. */
 export type FinishedWorkout = { id: string; kind: SessionKind; name: string | null; minutes: number | null; endedAt: string; exercises?: readonly string[] };
 export type TodaysWorkout = { planned: PlannedWorkout | null; done: FinishedWorkout[]; met: boolean };
@@ -73,7 +72,8 @@ export const minutesUntil = (time: string, minutes: number) => { const [h, m] = 
 
 const about = (n: number | null) => (n === null ? "" : `, about ${n} min`);
 /** A meal this close is eaten now; one further off is only what comes next. */
-export const EAT_NOW_MIN = 90;
+const EAT_NOW_MIN = 90;
+export const isMealNow = (time: string, minutes: number) => { const gap = minutesUntil(time, minutes); return gap <= EAT_NOW_MIN && gap >= -LATE_MIN; };
 const LOOK_FIRST = "Check your next meal on Today before you eat it.";
 
 /** One sentence on what comes next. A meal the rules have not cleared is never named, and never told to be eaten. */
@@ -92,7 +92,9 @@ export function daySentence(p: {
   }
   if (done.length > 0) {
     if (!meal) return meals === "done" ? "Training and meals are done. The rest is sleep." : "Training's done. No other meal is planned yet.";
-    return meal.mark ? `Training's done. ${LOOK_FIRST}` : gap > EAT_NOW_MIN ? `Training's done. Next up is ${meal.name} at ${at}.` : `Training's done. Now eat: ${meal.name}, planned for ${at}.`;
+    if (meal.mark) return `Training's done. ${LOOK_FIRST}`;
+    if (gap < -LATE_MIN) return `Training's done. ${meal.name} was planned for ${at} and isn't logged.`;
+    return isMealNow(meal.time, minutes) ? `Training's done. Now eat: ${meal.name}, planned for ${at}.` : `Training's done. Next up is ${meal.name} at ${at}.`;
   }
   if (after) return `Rest day. ${after.name} is next, ${after.when}.`;
   if (!meal) return meals === "done" ? "No session planned today, and every planned meal is logged." : "No session planned today, and no other meal yet.";
@@ -138,7 +140,7 @@ export const isUnadjusted = (dynamic: LiquidDynamicResult | null, shown: Macros)
  * not at all: an answer about another target would explain a number that is not on the screen. Added food is claimed only when training added it. */
 export function adjustmentNote(dynamic: LiquidDynamicResult | null, targets: Macros, consumed: Macros, partial: boolean): string | null {
   if (dynamic?.status !== "active" || !dynamic.dynamic || !dynamic.baseline) return null;
-  if (Math.abs(dynamic.baseline.kcal - targets.kcal) > 1 || Math.abs(dynamic.dynamic.kcal - targets.kcal) < 1) return null;
+  if (!sameFood(dynamic.baseline, targets) || Math.abs(dynamic.dynamic.kcal - targets.kcal) < 1) return null;
   const why = dynamic.exercise.addedKcal > 0 && (dynamic.delta?.kcal ?? 0) > 0 ? `${dynamic.summary} ` : "";
   return `${why}With today's adjustment: ${foodLeft(dynamic.dynamic, consumed, partial).kcal}.`;
 }

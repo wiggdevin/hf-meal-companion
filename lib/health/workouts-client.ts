@@ -21,7 +21,8 @@ export async function deleteWorkout(h: AccountHandle, id: string, rev: number | 
   await sendJson<null>(h, `/api/health/workouts/${encodeURIComponent(id)}${rev === null ? "" : `?rev=${rev}`}`, "DELETE", undefined, opts);
 }
 export async function fetchSleep(h: AccountHandle, from: string, to: string, opts: FetchOpts = {}): Promise<CachedRead<SleepNight[]>> {
-  const read = await cachedRead<{ nights: SleepNight[] }>(h, SLEEP_CACHE_NAME, `${from}..${to}`, `/api/health/sleep?from=${from}&to=${to}&tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC")}`, opts);
+  const tz = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+  const read = await cachedRead<{ nights: SleepNight[] }>(h, SLEEP_CACHE_NAME, `${from}..${to}|${tz}`, `/api/health/sleep?from=${from}&to=${to}&tz=${tz}`, opts);
   return { ...read, value: read.value?.nights ?? null };
 }
 export async function logSleep(h: AccountHandle, body: SleepCreate, opts: FetchOpts = {}): Promise<ManualSleep> {

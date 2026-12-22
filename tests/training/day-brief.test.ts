@@ -83,6 +83,8 @@ describe("the sentence", () => {
     ["everything done", { workout: todaysWorkout(null, [ran]), meal: null, meals: "done", minutes: 780, after: null }, "Training and meals are done. The rest is sleep."],
     ["done, food hours away", { workout: todaysWorkout(null, [ran]), meal: meal("18:30"), meals: "next", minutes: 800, after: null }, "Training's done. Next up is Bean stew at 6:30 pm."],
     ["done, food left", { workout: todaysWorkout(null, [ran]), meal: meal("18:30"), meals: "next", minutes: 1050, after: null }, "Training's done. Now eat: Bean stew, planned for 6:30 pm."],
+    ["done, a meal two hours late", { workout: todaysWorkout(null, [ran]), meal: meal("18:30"), meals: "next", minutes: 1230, after: null }, "Training's done. Now eat: Bean stew, planned for 6:30 pm."],
+    ["done, a meal long past", { workout: todaysWorkout(null, [ran]), meal: meal("08:00"), meals: "next", minutes: 1200, after: null }, "Training's done. Bean stew was planned for 8:00 am and isn't logged."],
     ["rest", { workout: todaysWorkout(null, []), meal: meal("18:30"), meals: "next", minutes: 1050, after: { name: "Lower A", when: "tomorrow" } }, "Rest day. Lower A is next, tomorrow."],
   ])("%s", (_, input, words) => { expect(daySentence(input)).toBe(words); });
 });
@@ -119,6 +121,7 @@ describe("the running adjustment", () => {
     expect(adjustmentNote(active, macros(2000), macros(1100), false)).toBe("With today's adjustment: 1,080 kcal left.");
     expect(adjustmentNote(added, macros(2000), macros(1100), false)).toBe("More. With today's adjustment: 1,080 kcal left.");
     for (const d of [active, added]) expect(adjustmentNote(d, macros(2200), macros(1100), false)).toBeNull();
+    expect(adjustmentNote(active, macros(2000, 120), macros(1100), false)).toBeNull(); // Same calories, another split.
     expect(adjustmentNote({ ...added, status: "off" }, macros(2000), macros(0), false)).toBeNull();
   });
 });

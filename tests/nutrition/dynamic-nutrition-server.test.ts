@@ -69,15 +69,20 @@ describe("dynamicNutritionFor server safety", () => {
 
   const typed = (minutes: number, end: string, savedAt: string) => ({ minutes, end, savedAt, start: new Date(Date.parse(end) - minutes * 60_000).toISOString() });
   const [SEVEN_AM, NOON] = [`${D}T12:00:00.000Z`, `${D}T17:00:00.000Z`];
-  it.each<[string, number | null, ReturnType<typeof typed>[], number | null, string, boolean]>([
+  it.each<[string, number | null | [date: string, minutes: number, end: string][], ReturnType<typeof typed>[], number | null, string, boolean]>([
     ["two nights typed in after midnight, the last one short", null, [typed(300, `${D}T10:30:00.000Z`, NOON), typed(420, "2026-12-09T12:00:00.000Z", "2026-12-09T13:00:00.000Z")], 300, "recovering", false],
     ["the night before typed in alone", null, [typed(420, "2026-12-09T12:00:00.000Z", NOON)], null, "unknown", false],
     ["a night typed in that began yesterday evening", null, [typed(450, SEVEN_AM, NOON)], 450, "primed", true],
     ["a measured night beside a typed one", 450, [typed(300, SEVEN_AM, NOON)], 450, "primed", true],
     ["eight hours corrected to five", null, [typed(300, SEVEN_AM, `${D}T17:05:00.000Z`), typed(480, SEVEN_AM, NOON)], 300, "recovering", false],
     ["five hours corrected to eight", null, [typed(480, SEVEN_AM, `${D}T17:05:00.000Z`), typed(300, SEVEN_AM, NOON)], 480, "primed", true],
+    ["five hours measured after midnight beside seven typed in", [[D, 300, SEVEN_AM]], [typed(420, SEVEN_AM, NOON)], 300, "recovering", false],
+    ["two nights measured after midnight, the last one short", [["2026-12-09", 420, "2026-12-09T12:00:00.000Z"], [D, 300, SEVEN_AM]], [], 300, "recovering", false],
+    ["a measured nap beside a short night typed in", [[D, 90, `${D}T21:00:00.000Z`]], [typed(300, SEVEN_AM, NOON)], 300, "recovering", false],
   ])("eases the food by the same night the training card names: %s", async (_, measured, logged, minutes, recovery, cuts) => {
-    const days = [4, 5, 6, 7, 8].map((n) => merged(`2026-12-0${n}`, 900, 8000, null)).concat(merged("2026-12-09", 900, 8000, measured), merged(D, 100, 900, null));
+    const days = [4, 5, 6, 7, 8].map((n) => merged(`2026-12-0${n}`, 900, 8000, null)).concat(merged("2026-12-09", 900, 8000, typeof measured === "number" ? measured : null), merged(D, 100, 900, null))
+      .map((d) => { const m = Array.isArray(measured) ? measured.find(([date]) => date === d.local_date) : undefined;
+        return m ? { ...d, sleep_minutes: m[1], provenance: { sleep_asleep: { kind: "apple_healthkit", end: m[2] } } } : d; });
     mocks.mergedDays.mockResolvedValue(days); mocks.listManualSleep.mockResolvedValue(logged);
     const { GET } = await import("@/app/api/health/sleep/route");
     const { nights } = await (await GET(new Request(`http://x/api/health/sleep?from=2026-12-09&to=${D}&tz=America/New_York`))).json();
