@@ -119,9 +119,9 @@ export function createTrainingStore(h: AccountHandle, client: TrainingClient, ta
   const ends = async (id: string, work: () => Promise<unknown>): Promise<Refusal> => {
     ending.add(id); const r = await oneThenSync(work, true, id); if (r) ending.delete(id); return r;
   };
-  const finishPast = (kind: SessionKind, startedAt: Date, endedAt: Date, tz: string, details: Partial<SessionDetails>) =>
+  const finishPast = (kind: SessionKind, startedAt: Date, endedAt: Date, tz: string, details: Partial<SessionDetails>, made?: (id: string) => void) =>
     oneThenSync(() => client.startTrainingSession(h, { kind, origin: "web", tz, startedAt: startedAt.toISOString() }, opts(),
-      (s) => [{ type: "finish", at: endedAt.toISOString(), baseRev: s.detailsRev, details }]), true);
+      (s) => { made?.(s.id); return [{ type: "finish", at: endedAt.toISOString(), baseRev: s.detailsRev, details }]; }), true);
   return {
     h, tabId, snapshot: () => view, reload: () => reload(), sync,
     subscribe: (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
@@ -134,7 +134,8 @@ export function createTrainingStore(h: AccountHandle, client: TrainingClient, ta
         exercise, ...(bodyweight ? { fields: { bodyweight: true } } : {}) }));
       return oneThenSync(() => client.startTrainingSession(h, { kind: "lift", origin: "web", tz, title, startedAt }, opts(), () => sets));
     },
-    logDistance: ({ kind, startedAt, endedAt, tz, details }: DistanceEntry) => finishPast(kind, startedAt, endedAt, tz, details),
+    /** `made` hears the new session's id; it is saved only when no refusal comes back. */
+    logDistance: ({ kind, startedAt, endedAt, tz, details }: DistanceEntry, made?: (id: string) => void) => finishPast(kind, startedAt, endedAt, tz, details, made),
     logRun: ({ startedAt, endedAt, tz, details }: RunEntry) => finishPast("run", startedAt, endedAt, tz, details),
     change: (id: string, build: (s: TrainingSession, tapped: Date) => TimedOp[]) => {
       const t = new Date(); return oneThenSync(() => client.recordTrainingOps(h, id, (s) => build(s, t).map(at(t)), opts()), false, id);

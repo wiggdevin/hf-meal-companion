@@ -8,7 +8,7 @@ import Disclosure from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
 import Segmented, { tabId } from "@/components/ui/Segmented";
 import { type AccountHandle } from "@/lib/device/account";
-import { todayIso } from "@/lib/settings/date";
+import { localIsoDate, todayIso } from "@/lib/settings/date";
 import { useToday } from "./useFoodToday";
 import { finishedOn, todaysWorkout, workoutAfter, workoutOn } from "@/lib/training/day-brief";
 import type { DistanceUnit } from "@/lib/training/device-prefs";
@@ -79,9 +79,11 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   const logRide = useRef<HTMLButtonElement>(null);
   const wasLogging = useRef<DistanceKind | null>(null);
   useEffect(() => {
-    if (wasLogging.current && !logging) (wasLogging.current === "ride" ? logRide : logRun).current?.focus();
-    wasLogging.current = logging;
-  }, [logging]);
+    if (logging) { wasLogging.current = logging; return; }
+    // The finish of a run just logged keeps the focus until it is closed; then the button it came from has it again.
+    if (wasLogging.current === null || arrived !== null) return;
+    (wasLogging.current === "ride" ? logRide : logRun).current?.focus(); wasLogging.current = null;
+  }, [logging, arrived]);
   const sessions = view.sessions ?? [];
   const shown = shownSession(sessions, chosen !== null && !view.ended.includes(chosen) ? chosen : null);
   const liveId = shown && isLive(shown.session) ? shown.session.id : null;
@@ -122,15 +124,15 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
         title={`${titleText({ kind: session.kind, title: session.details.title })} in progress, started ${timeText(session.startedAt, session.tz)}`}
         action={{ label: "Open it", onClick: () => setChosen(session.id) }}>
         This session is open as well. Open it to go on with it, finish it or discard it.</Notice>)}
-      {shown && <FinishMoment key={`done:${shown.session.id}`} h={h} held={shown} sessions={sessions} program={activeProgram}
-        today={today} arrived={arrived === shown.session.id} onClose={() => { setChosen(null); setArrived(null); }} />}
-      {shown?.session.status === "finished" && <NextMealRow h={h} endedAt={shown.session.endedAt} />}
+      {shown && <FinishMoment key={`done:${shown.session.id}`} h={h} held={shown} sessions={sessions} recent={view.recent} program={activeProgram}
+        planned={planned} today={today} arrived={arrived === shown.session.id} onClose={() => { setChosen(null); setArrived(null); }} />}
+      {shown?.session.status === "finished" && <NextMealRow h={h} held={shown} />}
       {shown && <SessionView key={shown.session.id} store={store} held={shown}
         onFinished={() => { setChosen(shown.session.id); setArrived(shown.session.id); }} onDiscarded={() => setChosen(null)}
         onClose={() => { setChosen(null); setArrived(null); }} />}
       {shown && <SendState store={store} held={shown} reached={view.reached} announce={arrived === shown.session.id} />}
       {!shown && logging && <RunForm kind={logging} store={store} tz={tz}
-        onLogged={() => setLogging(null)} onCancel={() => setLogging(null)} />}
+        onLogged={(id, end) => { setLogging(null); if (localIsoDate(end) === todayIso()) { setChosen(id); setArrived(id); } }} onCancel={() => setLogging(null)} />}
       <CoachSheets h={h} />
       {!shown && !logging && <>
         <YourDay h={h} view={view} program={activeProgram} planned={planned} />

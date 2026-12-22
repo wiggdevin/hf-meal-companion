@@ -28,7 +28,7 @@ function coachAnswer(init?: RequestInit): Response | Promise<Response> {
 export const body: { dynamic: unknown; nights: unknown } = { dynamic: null, nights: null };
 const bodyAnswer = (held: unknown) => {
   if (net.signal === "offline") throw new TypeError("Failed to fetch");
-  return held === null ? Response.json({ error: { code: "internal", message: "no" } }, { status: 500 }) : Response.json(held);
+  return held === null ? Response.json({ error: { code: "internal", message: "no" } }, { status: 500 }) : held instanceof Response ? held.clone() : Response.json(held);
 };
 async function fetchOfDevice(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const path = String(input);

@@ -7,7 +7,7 @@ import type { AccountHandle } from "@/lib/device/account";
 import { savePlanDay } from "@/lib/plan-day-client";
 import { dayHasPartialNutrition } from "@/lib/resolve";
 import { resolveTargets } from "@/lib/targets";
-import { adjustedLeft, daySentence, EAT_NOW_MIN, easeOff, finishedOn, foodLeft, foodMoved, mealsAhead, minutesUntil, restDayFood, SHORT_NIGHT_MIN, sleepText, todaysWorkout,
+import { adjustmentNote, daySentence, EAT_NOW_MIN, easeOff, finishedOn, foodLeft, mealsAhead, minutesUntil, restDayFood, SHORT_NIGHT_MIN, sleepText, todaysWorkout,
   trainNote, workoutAfter, workoutOn } from "@/lib/training/day-brief";
 import type { ProgramDoc } from "@/lib/training/program-builder";
 import type { StoredDay } from "@/lib/types";
@@ -42,7 +42,7 @@ function Card({ h, view, program, planned, now, again }: Props & { now: DayNow; 
     <p className="train-mono-overline m-0">Your day</p><p className="day-words m-0">Checking your plan</p></section>;
   const { day, next, checking } = food; const partial = dayHasPartialNutrition(day);
   const left = foodLeft(food.day.targets, day.consumed, partial);
-  const moved = [foodMoved(dynamic), adjustedLeft(dynamic, food.day.targets, day.consumed, partial)].filter(Boolean).join(" ");
+  const moved = adjustmentNote(dynamic, food.day.targets, day.consumed, partial);
   const swap = restDayFood({ workout, dayType: day.dayType, override, unadjusted,
     training: resolveTargets("training-10", store.settings, today)?.macros ?? null,
     rest: resolveTargets("rest", store.settings, today)?.macros ?? null });

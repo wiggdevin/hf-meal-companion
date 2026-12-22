@@ -71,15 +71,15 @@ export type Recovery = {
   settled: boolean; sleep: number | null; sleepUnread: boolean;
   /** The account's answer for today, never a stored one: null when it could not be read just now. */
   dynamic: LiquidDynamicResult | null;
-  /** A fresh answer that no daily adjustment runs, so a training day cannot come on top of one. */
+  /** The account itself said today that no daily adjustment runs. A failed or switched-off read is no such answer. */
   unadjusted: boolean;
 };
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const NOTHING: Recovery = { settled: false, sleep: null, sleepUnread: false, dynamic: null, unadjusted: false };
 async function readDynamic(h: AccountHandle, today: string): Promise<Pick<Recovery, "dynamic" | "unadjusted">> {
-  const { value, offline, disabled } = await fetchDynamic(h, today, today, zone());
+  const { value, offline } = await fetchDynamic(h, today, today, zone());
   const dynamic = !offline && value?.date === today ? value : null;
-  return { dynamic, unadjusted: (!offline && disabled) || dynamic?.status === "off" };
+  return { dynamic, unadjusted: dynamic?.status === "off" };
 }
 /** Asked again right before food is moved to a training day. */
 export const stillUnadjusted = (h: AccountHandle, today: string): Promise<boolean> => readDynamic(h, today).then((r) => r.unadjusted);
@@ -93,7 +93,7 @@ export function useRecovery(h: AccountHandle, today: string, key: string): Recov
     void Promise.allSettled([fetchSleep(h, shiftCalendarDay(today, -1), today), readDynamic(h, today)]).then(([sleep, dynamic]) => {
       if (!live || !isCurrent(h)) return;
       const read = sleep.status === "fulfilled" ? sleep.value : null;
-      setHeld({ day, key, value: { settled: true, sleep: lastNight(read?.value ?? [], today), sleepUnread: read === null || (read.offline && read.value === null),
+      setHeld({ day, key, value: { settled: true, sleep: lastNight(read?.value ?? [], today, zone()), sleepUnread: read === null || (read.offline && read.value === null),
         ...(dynamic.status === "fulfilled" ? dynamic.value : { dynamic: null, unadjusted: false }) } });
     });
     return () => { live = false; };

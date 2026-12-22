@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { LiquidDynamicResult } from "@/lib/nutrition/liquid-dynamic-types";
 import type { NextMeal } from "@/lib/today/board";
-import { adjustedLeft, daySentence, easeOff, finishedOn, foodLeft, foodMoved, lastNight, liftLines, liftTotals, mealsAhead, restDayFood, sleepText, todaysWorkout, trainNote,
+import { adjustmentNote, daySentence, easeOff, finishedOn, foodLeft, lastNight, liftLines, liftTotals, mealsAhead, restDayFood, sleepText, todaysWorkout, trainNote,
   workoutAfter, workoutOn } from "@/lib/training/day-brief";
 import type { ProgramDoc } from "@/lib/training/program-builder";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
 
-const program = { weeks: 4, schedule: { start: "2027-03-08", count: 2, weekdays: [0, 3] }, days: [
+const program = { name: "Strong", weeks: 4, schedule: { start: "2027-03-08", count: 2, weekdays: [0, 3] }, days: [
   { name: "Lower A", kind: "lift", minutes: 35, weekday: 0 }, { name: "Easy run", kind: "run", minutes: 25, weekday: 3 }] } as unknown as ProgramDoc;
 const meal = (time: string, mark: NextMeal["mark"] = null) => ({ name: "Bean stew", time, mark }) as NextMeal;
 const pending = todaysWorkout({ name: "Lower A", kind: "lift", minutes: 35 }, []);
@@ -53,6 +53,15 @@ describe("what the plan holds", () => {
     expect(todaysWorkout(planned, [other]).met).toBe(false); expect(trainNote(todaysWorkout(planned, [other]))).toBe("About 35 min. Upper B done");
     expect(trainNote(todaysWorkout(planned, [{ ...other, name: "lower a " }]))).toBe("30 min trained");
     expect(trainNote(todaysWorkout(null, [{ ...ran, minutes: null }]))).toBe("1 session");
+    expect([0.4, 30.6].map((minutes) => trainNote(todaysWorkout(null, [{ ...ran, minutes }])))).toEqual(["Under 1 min trained", "31 min trained"]);
+  });
+  it("the plan's saved routine meets it, and a lift without a name only with the plan's own movements", () => {
+    const doc = { ...program, name: "Strong", days: [{ ...program.days[0], exercises: ["Goblet squat", "Row", "Press"] }] } as ProgramDoc;
+    const planned = workoutOn(doc, null, "2027-03-08"); const met = (over: object) => todaysWorkout(planned, [{ ...ran, kind: "lift", ...over }]).met;
+    expect([met({ name: "Strong · Lower A" }), met({ name: "Other · Lower A" })]).toEqual([true, false]);
+    expect([met({ exercises: ["goblet  SQUAT", "Row"] }), met({ exercises: ["Row", "Curl"] }), met({ exercises: [] }), met({})]).toEqual([true, false, false, false]);
+    const held = lift("a", "2027-03-08", [set("Row", 40, 8), set("Press", 30, 8, { done: false }), set("Goblet squat", 50, 8)]);
+    expect(finishedOn("2027-03-08", [held], [])[0].exercises).toEqual(["Row", "Goblet squat"]);
   });
 });
 const held = meal("12:30", { verdict: "blocked", reason: "x" });
@@ -89,8 +98,14 @@ describe("food and sleep", () => {
     expect(easeOff({ workout: pending, sleep: 420, dynamic: dynamic({ recoveryState: "recovering" }) })).toContain("still recovering");
     expect(easeOff({ workout: pending, sleep: null, dynamic: null })).toBeNull();
     expect(easeOff({ workout: todaysWorkout(null, [ran]), sleep: 300, dynamic: null })).toBeNull();
-    expect(lastNight([{ date: "2027-03-08", minutes: 400 }, { date: "2027-03-07", minutes: 300 }], "2027-03-08")).toBe(300);
-    expect(lastNight([{ date: "2027-03-07", minutes: null, manual: { minutes: 330 } }], "2027-03-08")).toBe(330);
+  });
+  it("last night is the one that ended today, also for someone who sleeps after midnight", () => {
+    const typed = (date: string, minutes: number, end: string) => ({ date, minutes: null, manual: { minutes, end } }); const of = (...n: Parameters<typeof lastNight>[0]) => lastNight(n, "2027-03-08", "America/New_York");
+    expect(of({ date: "2027-03-08", minutes: 400 }, { date: "2027-03-07", minutes: 300 })).toBe(300);
+    expect(of(typed("2027-03-07", 330, "2027-03-08T11:00:00Z"))).toBe(330);
+    expect(of(typed("2027-03-07", 460, "2027-03-07T13:00:00Z"), typed("2027-03-08", 300, "2027-03-08T10:30:00Z"))).toBe(300);
+    expect(of(typed("2027-03-07", 460, "2027-03-07T13:00:00Z"))).toBeNull();
+    expect(of(typed("2027-03-07", 330, "2027-03-08T03:00:00Z"))).toBeNull(); // Still the 7th where the person is.
   });
   it("never says 60 minutes", () => { expect([359.6, 320].map(sleepText)).toEqual(["6 h 0 min", "5 h 20 min"]); });
   it("offers training food only for rest-day numbers nobody chose", () => {
@@ -99,17 +114,15 @@ describe("food and sleep", () => {
     for (const over of [{ override: "rest" as const }, { dayType: "training-10" as const }, { training: macros(2000) },
       { unadjusted: false }, { workout: todaysWorkout(null, []) }]) expect(restDayFood({ ...base, ...over })).toBeNull();
   });
-  it("claims more food only when the engine added it", () => {
-    const moved = { delta: { kcal: 180 }, exercise: { addedKcal: 180 } };
-    expect(foodMoved(dynamic({ ...moved, status: "active" }))).toBe("More."); expect(foodMoved(dynamic(moved))).toBeNull();
-    expect(foodMoved(dynamic({ status: "active", delta: { kcal: 50 } }))).toBeNull();
-  });
 });
 describe("the running adjustment", () => {
   it("is stated beside the plan's own number, and only when it is about the same target", () => {
     const active = dynamic({ status: "active", baseline: macros(2000), dynamic: macros(2180) });
-    expect(adjustedLeft(active, macros(2000), macros(1100), false)).toBe("With today's adjustment: 1,080 kcal left.");
-    expect(adjustedLeft(active, macros(2200), macros(1100), false)).toBeNull(); expect(adjustedLeft(dynamic({}), macros(2000), macros(0), false)).toBeNull();
+    const added = { ...active, delta: macros(180), exercise: { addedKcal: 180 } } as unknown as LiquidDynamicResult;
+    expect(adjustmentNote(active, macros(2000), macros(1100), false)).toBe("With today's adjustment: 1,080 kcal left.");
+    expect(adjustmentNote(added, macros(2000), macros(1100), false)).toBe("More. With today's adjustment: 1,080 kcal left.");
+    for (const d of [active, added]) expect(adjustmentNote(d, macros(2200), macros(1100), false)).toBeNull();
+    expect(adjustmentNote({ ...added, status: "off" }, macros(2000), macros(0), false)).toBeNull();
   });
 });
 describe("the finished lift", () => {

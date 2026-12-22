@@ -44,13 +44,14 @@ describe("clock set back, DST and focus", () => {
     clock(until("2027-11-07T05:59:30Z")); await lift(); await tap("Complete set 1"); await restLeft();
     await wait(until("2027-11-07T06:00:30Z")); expect([elapsed(), await restLeft()]).toEqual(["1:00", "0:30"]);
   });
-  it("focus enters the run form on open, returns on close or save, never on first visit", async () => {
+  it("focus enters the run form on open, returns on close, on save after its finish, never on first visit", async () => {
     await openTrain(); await button("Log run"); expect(document.activeElement).toBe(document.body);
     await tap("Log run"); const heading = await screen.findByRole("heading", { name: "Log a run" });
     await waitFor(() => expect(heading.contains(document.activeElement)).toBe(true));
     await tap("Cancel"); await waitFor(() => expect(document.activeElement?.textContent).toBe("Log run"));
     await tap("Log run"); await button("Save run"); type("Minutes", "30"); await tap("Save run");
-    await waitFor(() => expect(document.activeElement?.textContent).toBe("Log run"));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("That's in the bank"));
+    await tap("Done"); await waitFor(() => expect(document.activeElement?.textContent).toBe("Log run"));
   });
 });
 

@@ -6,7 +6,7 @@ import { clock12 } from "@/lib/recipes-hub/put-in-meal";
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import type { NextMeal } from "@/lib/today/board";
 import { loadText, repsText } from "@/lib/training/figures";
-import type { ProgramDoc } from "@/lib/training/program-builder";
+import { routineNameForDay, type ProgramDoc } from "@/lib/training/program-builder";
 import type { SessionKind, TrainingSession, TrainingSet, TrainingSummary } from "@/lib/training/schema";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
 import { activeMs, exerciseKey, isRefusedSession, liveSets } from "@/lib/training/shared";
@@ -20,15 +20,17 @@ const AROUND_MIN = 15;
 const LATE_MIN = 120;
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-export type PlannedWorkout = { name: string; kind: "lift" | "run"; minutes: number | null };
-export type FinishedWorkout = { id: string; kind: SessionKind; name: string | null; minutes: number | null; endedAt: string };
+/** `saved` is the name its saved routine starts under; `exercises` is what the plan asks for, when it says. */
+export type PlannedWorkout = { name: string; kind: "lift" | "run"; minutes: number | null; saved?: string; exercises?: readonly string[] };
+/** `minutes` is not rounded; `exercises` are those with a completed set, unknown for a session only the account holds. */
+export type FinishedWorkout = { id: string; kind: SessionKind; name: string | null; minutes: number | null; endedAt: string; exercises?: readonly string[] };
 export type TodaysWorkout = { planned: PlannedWorkout | null; done: FinishedWorkout[]; met: boolean };
 
 const programDay = (doc: ProgramDoc, date: string): PlannedWorkout | null => {
   if (date < doc.schedule.start || date >= shiftCalendarDay(doc.schedule.start, doc.weeks * 7)) return null;
   const weekday = (new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7;
   const day = doc.days.find((d) => d.weekday === weekday);
-  return day ? { name: day.name, kind: day.kind, minutes: day.minutes } : null;
+  return day ? { name: day.name, kind: day.kind, minutes: day.minutes, saved: routineNameForDay(doc.name, day.name), exercises: day.exercises } : null;
 };
 /** What the plan holds on that very date, never the next session standing in for it. */
 export function workoutOn(program: ProgramDoc | null, planned: string | null, date: string): PlannedWorkout | null {
@@ -53,7 +55,8 @@ export function finishedOn(date: string, sessions: readonly LocalTrainingSession
     if (isRefusedSession(held)) continue; // The account's own row, if there is one, speaks for it.
     const s = held.session; local.add(s.id);
     if (s.status !== "finished" || s.endedAt === null || !on(s)) continue;
-    out.set(s.id, { id: s.id, kind: s.kind, name: s.details.title, endedAt: s.endedAt, minutes: Math.round(activeMs(s, new Date(s.endedAt)) / 60_000) });
+    out.set(s.id, { id: s.id, kind: s.kind, name: s.details.title, endedAt: s.endedAt, minutes: activeMs(s, new Date(s.endedAt)) / 60_000,
+      exercises: doneSets(s).map((x) => x.exercise) });
   }
   // A summary knows when it ended, not how long was paused, so it claims no minutes.
   for (const r of recent) if (!local.has(r.id) && r.endedAt !== null && on(r)) {
@@ -62,9 +65,15 @@ export function finishedOn(date: string, sessions: readonly LocalTrainingSession
   return [...out.values()].sort((a, b) => a.endedAt.localeCompare(b.endedAt));
 }
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-/** A lift with another name is another lift. One without a name, or any run on a run day, counts. */
-const meets = (plan: PlannedWorkout, d: FinishedWorkout) =>
-  d.kind === plan.kind && (plan.kind === "run" || d.name === null || sameName(d.name, plan.name));
+/** Any run counts on a run day. A named lift counts under the plan's name or its saved routine's; one without a name only when it holds
+ * at least half of the planned movements, or when the plan names none to compare with. */
+function meets(plan: PlannedWorkout, d: FinishedWorkout): boolean {
+  if (d.kind !== plan.kind) return false;
+  if (plan.kind === "run") return true;
+  if (d.name !== null) return sameName(d.name, plan.name) || (plan.saved !== undefined && sameName(d.name, plan.saved));
+  const wanted = [...new Set((plan.exercises ?? []).map(exerciseKey))]; const did = new Set((d.exercises ?? []).map(exerciseKey));
+  return wanted.length === 0 || wanted.filter((x) => did.has(x)).length * 2 >= wanted.length;
+}
 export const todaysWorkout = (planned: PlannedWorkout | null, done: FinishedWorkout[]): TodaysWorkout =>
   ({ planned, done, met: planned === null ? done.length > 0 : done.some((d) => meets(planned, d)) });
 const KIND: Record<SessionKind, string> = { lift: "Lift", run: "Run", ride: "Ride" };
@@ -75,8 +84,9 @@ export function trainNote({ planned, done, met }: TodaysWorkout): string | null 
     return [planned.minutes ? `About ${planned.minutes} min` : "", also && `${also} done`].filter(Boolean).join(". ") || null;
   }
   if (done.length === 0) return null;
-  return done.some((d) => d.minutes === null) ? `${done.length} ${done.length === 1 ? "session" : "sessions"}`
-    : `${done.reduce((sum, d) => sum + (d.minutes ?? 0), 0)} min trained`;
+  if (done.some((d) => d.minutes === null)) return `${done.length} ${done.length === 1 ? "session" : "sessions"}`;
+  const total = done.reduce((sum, d) => sum + (d.minutes ?? 0), 0);
+  return total < 1 ? "Under 1 min trained" : `${Math.round(total)} min trained`;
 }
 
 /** What is ahead on the plate. An empty place in the plan is not a meal eaten. */
@@ -124,10 +134,12 @@ export function foodLeft(targets: Macros, consumed: Macros, partial: boolean): {
 }
 
 export const sleepText = (min: number) => { const m = Math.round(min); return `${Math.floor(m / 60)} h ${m % 60} min`; };
-type Night = Pick<SleepNight, "date" | "minutes"> & { manual?: Pick<ManualSleep, "minutes"> | null };
-/** Last night is filed under the day it began. A night typed in by hand counts when nothing measured it. */
-export function lastNight(nights: readonly Night[], today: string): number | null {
-  const of = (d: string) => { const n = nights.find((x) => x.date === d); return n?.minutes ?? n?.manual?.minutes ?? null; };
+type Night = Pick<SleepNight, "date" | "minutes"> & { manual?: Pick<ManualSleep, "minutes" | "end"> | null };
+/** Last night is filed under the day it began. A night typed in by hand counts when nothing measured it and it ended today in `tz`:
+ * one that began after midnight yesterday is the night before. A measured night carries no end, so that cannot be told for it. */
+export function lastNight(nights: readonly Night[], today: string, tz: string): number | null {
+  const of = (d: string) => { const n = nights.find((x) => x.date === d);
+    return n?.minutes ?? (n?.manual && localDateOf(n.manual.end, tz) === today ? n.manual.minutes : null); };
   return of(shiftCalendarDay(today, -1)) ?? of(today);
 }
 export function easeOff(p: { workout: TodaysWorkout; sleep: number | null; dynamic: LiquidDynamicResult | null;
@@ -150,14 +162,13 @@ export function restDayFood(p: {
   const [from, to] = [Math.round(rest.kcal), Math.round(training.kcal)];
   return from === to ? null : { from, to };
 }
-/** Only what the engine really added: nothing is claimed while daily adjustments are off. */
-export const foodMoved = (dynamic: LiquidDynamicResult | null): string | null =>
-  dynamic?.status === "active" && dynamic.exercise.addedKcal > 0 && (dynamic.delta?.kcal ?? 0) > 0 ? dynamic.summary : null;
-/** The plan's own number stays the one Today shows; this is what is left once the running adjustment is counted. */
-export function adjustedLeft(dynamic: LiquidDynamicResult | null, targets: Macros, consumed: Macros, partial: boolean): string | null {
+/** What the running adjustment did, and what is left with it. The plan's own number stays the one Today shows, so both are said together or
+ * not at all: an answer about another target would explain a number that is not on the screen. Added food is claimed only when training added it. */
+export function adjustmentNote(dynamic: LiquidDynamicResult | null, targets: Macros, consumed: Macros, partial: boolean): string | null {
   if (dynamic?.status !== "active" || !dynamic.dynamic || !dynamic.baseline) return null;
   if (Math.abs(dynamic.baseline.kcal - targets.kcal) > 1 || Math.abs(dynamic.dynamic.kcal - targets.kcal) < 1) return null;
-  return `With today's adjustment: ${foodLeft(dynamic.dynamic, consumed, partial).kcal}.`;
+  const why = dynamic.exercise.addedKcal > 0 && (dynamic.delta?.kcal ?? 0) > 0 ? `${dynamic.summary} ` : "";
+  return `${why}With today's adjustment: ${foodLeft(dynamic.dynamic, consumed, partial).kcal}.`;
 }
 
 export type LiftLine = { key: string; exercise: string; best: string; change: string | null; up: boolean };

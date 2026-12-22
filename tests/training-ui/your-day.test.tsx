@@ -7,7 +7,7 @@ import { writeAccountItem } from "@/lib/device/account-storage";
 import { getDay, loadStore, saveStore } from "@/lib/store";
 import { PROGRAM_DOC_KEY } from "@/lib/training/program-client";
 import type { Store } from "@/lib/types";
-import { body, button, clock, finishedLift, h, openTrain, reopen, setUp, signal, tap } from "./_harness";
+import { body, button, clock, finishedLift, h, openTrain, reopen, setUp, signal, tap, type } from "./_harness";
 
 const plans = vi.hoisted(() => ({ save: vi.fn() }));
 const rules = vi.hoisted(() => ({ ids: new Set<string>() }));
@@ -31,9 +31,9 @@ function food(training = 2200): void {
 }
 const daily = (over: object = {}) => ({ date: TODAY, status: "off", recoveryState: "steady", baseline: null, dynamic: null, delta: null, exercise: { addedKcal: 0 }, summary: "", ...over });
 const offer = () => screen.queryByRole("button", { name: "Fuel today as a training day" });
-const program = (weekday: number) => writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify({ id: "p", templateId: "t", name: "Strong", weeks: 4, equipment: "dumbbells",
+const program = (weekday: number, exercises = ["Goblet squat"]) => writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify({ id: "p", templateId: "t", name: "Strong", weeks: 4, equipment: "dumbbells",
   schedule: { start: "2027-03-08", count: 2, weekdays: [weekday] },
-  days: [{ name: "Lower A", kind: "lift", focus: "Legs", routineId: null, exercises: ["Goblet squat"], guide: { sets: 3, reps: "8", restSeconds: 60 }, minutes: 35, weekday }] }));
+  days: [{ name: "Lower A", kind: "lift", focus: "Legs", routineId: null, exercises, guide: { sets: 3, reps: "8", restSeconds: 60 }, minutes: 35, weekday }] }));
 const card = async () => { const c = await screen.findByRole("region", { name: "Your day" }); await waitFor(() => expect(c.isConnected && !c.hasAttribute("aria-busy")
   || screen.getByRole("region", { name: "Your day" }).textContent?.includes("kcal")).toBe(true)); return screen.getByRole("region", { name: "Your day" }); };
 
@@ -58,7 +58,7 @@ describe("your day", () => {
     expect(offer()).toBeNull();
   });
   it.each<[string, unknown]>([["is unreadable", null], ["runs", daily({ status: "active", baseline: macrosOf(2000), dynamic: macrosOf(2180), delta: macrosOf(180), exercise: { addedKcal: 180 }, summary: "Your lift added 180." })],
-    ["is on hold", daily({ status: "held" })], ["answers for another day", daily({ date: "2027-03-09" })]])("offers no training food while the daily adjustment %s", async (_, answer) => {
+    ["is on hold", daily({ status: "held" })], ["fails on the server", new Response(JSON.stringify({ error: { code: "unavailable" } }), { status: 503 })], ["answers for another day", daily({ date: "2027-03-09" })]])("offers no training food while the daily adjustment %s", async (_, answer) => {
     food(); program(2); body.dynamic = answer; await openTrain(); const c = await card(); await within(c).findByText("Not read"); expect(offer()).toBeNull();
     expect(c.textContent).toContain("900 kcal left"); expect(!!c.textContent?.includes("Your lift added 180. With today's adjustment: 1,080 kcal left.")).toBe((answer as { status?: string } | null)?.status === "active");
   });
@@ -68,7 +68,7 @@ describe("your day", () => {
   });
   it("offers nothing offline, and shows a night typed in by hand once it is saved", async () => {
     food(); program(2); body.dynamic = daily(); body.nights = { nights: [] }; await openTrain(); const c = await card(); await within(c).findByText("No reading"); await button("Fuel today as a training day");
-    body.nights = { nights: [{ date: "2027-03-09", minutes: null, manual: { minutes: 330 } }] };
+    body.nights = { nights: [{ date: "2027-03-09", minutes: null, manual: { minutes: 330, end: `${TODAY}T11:00:00Z` } }] };
     await act(async () => { window.dispatchEvent(new Event("body-changed")); }); await within(c).findByText("5 h 30 min");
     await signal("offline"); await act(async () => { window.dispatchEvent(new Event("focus")); }); await waitFor(() => expect(offer()).toBeNull());
   });
@@ -87,14 +87,27 @@ describe("your day", () => {
 });
 describe("the finish", () => {
   it("shows what was done, then the food left; the next visit counts the session as done", async () => {
-    food(); program(2); await finishedLift();
+    food(); program(2, ["Squat"]); await finishedLift();
     const done = await screen.findByRole("region", { name: "Session finished" });
     expect(done.textContent).toMatch(/45min1set300 (kg|lb)lifted/); expect(done.textContent).toContain("Squat");
     await waitFor(() => expect(document.activeElement).toBe(within(done).getByRole("heading"))); expect(document.querySelector("[role=status]")).not.toBeNull();
     await screen.findByText(/900 kcal left · /);
     await reopen(); food(); await act(async () => { window.dispatchEvent(new Event("focus")); });
-    const c = await card(); expect(c.textContent).toContain("Training's done. Next up is Bean stew"); expect(document.activeElement).toBe(document.body);
+    const c = await card(); await waitFor(() => expect(c.textContent).toContain("Training's done. Next up is Bean stew")); expect(document.activeElement).toBe(document.body);
     expect(screen.getByRole("button", { name: "Do Lower A again" }).className).toContain("btn-secondary");
+  });
+  it("a run logged by hand gets the finish too, and today's open lift is what comes next", async () => {
+    food(); program(2); await openTrain(); await tap("Log run"); type("Minutes", "30"); await tap("Save run");
+    const done = await screen.findByRole("region", { name: "Session finished" });
+    expect(done.textContent).toContain("30min"); expect(done.textContent).toContain("Next: Lower A, today."); await screen.findByText(/900 kcal left · /);
+  });
+  it("names the adjustment only beside the target it is about, and reads a night saved meanwhile", async () => {
+    const active = { status: "active", dynamic: macrosOf(2180), delta: macrosOf(180), exercise: { addedKcal: 180 }, summary: "Your lift added 180." };
+    food(); program(2); body.nights = { nights: [] }; body.dynamic = daily({ ...active, baseline: macrosOf(2000) }); await finishedLift();
+    await screen.findByText("Your lift added 180. With today's adjustment: 1,080 kcal left.");
+    body.dynamic = daily({ ...active, baseline: macrosOf(1700) }); body.nights = { nights: [{ date: "2027-03-09", minutes: 320 }] };
+    await act(async () => { window.dispatchEvent(new Event("body-changed")); });
+    await screen.findByText(/You slept 5 h 20 min last night/); expect(screen.queryByText(/Your lift added/)).toBeNull();
   });
   it("opened from history the page stays where it was", async () => {
     food(); program(2); await finishedLift(); await reopen(); food(); await tap(/Lift.*Mar 10/);
