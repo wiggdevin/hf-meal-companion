@@ -64,6 +64,10 @@ describe("two nights that began on one date", () => {
     const [ring, watch] = [slept("2027-03-07T05:30:00Z", "2027-03-07T10:30:00Z", "oura", "Oura"), slept("2027-03-07T05:00:00Z", "2027-03-07T12:00:00Z")];
     expect(minutes(watch, ring)).toMatchObject({ split: 2, by: { "2027-03-06": 300 } });
   });
+  it("a ring that writes to Apple Health is not joined to the watch", () => {
+    const [watch, ring] = [slept("2027-03-08T04:00:00Z", "2027-03-08T11:00:00Z", "apple_healthkit", "Apple Watch"), slept("2027-03-08T04:00:00Z", "2027-03-08T09:00:00Z", "apple_healthkit", "Oura")];
+    expect(filedNights([rollUpDay([watch, ring], TZ)], [], TZ).get("2027-03-07")).toMatchObject({ minutes: 300, kind: "oura", shortest: 300 });
+  });
   it("a watch's record of a night's first hours stays in evidence beside the ring's whole night", () => {
     const days = [rollUpDay([slept("2027-03-08T04:50:00Z", "2027-03-08T07:40:00Z")], TZ), rollUpDay([slept("2027-03-08T05:05:00Z", "2027-03-08T12:05:00Z", "oura", "Oura")], TZ)];
     expect(filedNights(days, [], TZ).get("2027-03-07")).toMatchObject({ minutes: 420, kind: "oura", shortest: 170 });

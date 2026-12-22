@@ -19,6 +19,8 @@ const daytime = (s: Span, tz: string) => { const [from, to] = [local(s.start, tz
 /** Asleep this long, a sleep is a main sleep at any hour, measured or typed. */
 const NAP_UNDER_MIN = 180;
 const isNap = (s: Span, minutes: number, tz: string) => minutes < NAP_UNDER_MIN && daytime(s, tz);
+/** Begun between the evening and 6 am. */
+const begunAtNight = (s: Span, tz: string) => { const [from, to] = [local(s.start, tz), local(s.end, tz)]; return from.date !== to.date || from.hour < 6; };
 const eveningOf = (s: Span, tz: string) => addDays(local(s.end, tz).date, -1);
 
 /** Nights typed in by hand, each under the evening before the morning it ended, whichever side of midnight it began. Saving the same
@@ -71,8 +73,9 @@ export function filedNights<D extends Measured, T extends Typed>(days: readonly 
     const slept = speaker(main.length || night ? main : all); const spoken = slept ?? manual;
     // Measured and typed weigh the same here. Of the same hours every record counts, however short and whichever morning it was filed under
     // (two devices can end one sleep on either side of midnight); of other hours, only one that could itself be the main sleep.
+    // The phone's own control asks how long, not when, so its hours are a guess: beside a typed night, anything measured that night counts too.
     const said = [...every, ...standing]; const morning = said.filter((s) => s.minutes >= NAP_UNDER_MIN && eveningOf(s, tz) === evening);
-    const least = [...(throughNight(morning, tz) ?? morning), ...said.filter((s) => spoken && overlap(s, spoken))].map((s) => s.minutes);
+    const least = [...(throughNight(morning, tz) ?? morning), ...said.filter((s) => spoken && overlap(s, spoken)), ...(slept ? [] : all.filter((s) => begunAtNight(s, tz)))].map((s) => s.minutes);
     out.set(evening, { day: slept?.day ?? null, minutes: slept?.minutes ?? null, kind: slept?.kind ?? null, manual,
       shortest: spoken === null ? null : Math.min(slept?.minutes ?? spanMinutes(spoken), ...least) });
   }

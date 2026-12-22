@@ -137,14 +137,18 @@ export function healthKitSleepDates(samples: NormalizedSample[]): Map<Normalized
  * share it. HealthKit sends stages, which join into one sleep across gaps of up to 3 h; any other provider's record is already a whole sleep.
  * Records of the same hours all stay: which one speaks is decided once, for the morning it ended, in lib/health/night.ts. */
 function sleepsOf(ordered: NormalizedSample[]): DailySleep[] {
-  const sessions: NormalizedSample[][] = []; let until = Number.NEGATIVE_INFINITY;
-  for (const s of ordered.filter(isHealthKit)) {
-    if (Date.parse(s.start_time) - until > SLEEP_SESSION_GAP_MS) sessions.push([]);
-    sessions.at(-1)!.push(s); until = Math.max(until, Date.parse(s.end_time));
+  const sessions: NormalizedSample[][] = []; const stages = ordered.filter(isHealthKit);
+  // A ring that writes to Apple Health keeps its own sleep: joined to the watch's, a shorter record would disappear.
+  for (const device of [stages.filter((s) => isOura(s.device_label)), stages.filter((s) => !isOura(s.device_label))]) {
+    let until = Number.NEGATIVE_INFINITY;
+    for (const s of device) {
+      if (Date.parse(s.start_time) - until > SLEEP_SESSION_GAP_MS) sessions.push([]);
+      sessions.at(-1)!.push(s); until = Math.max(until, Date.parse(s.end_time));
+    }
   }
   return [...sessions, ...ordered.filter((s) => !isHealthKit(s)).map((s) => [s])].map((samples) => {
     const { value, source } = unionAttribution(samples);
-    return { minutes: Math.round(value), start: samples[0].start_time, end: latestByEnd(samples).end_time, kind: isOuraSample(samples[0]) && !isHealthKit(samples[0]) ? "oura" : source.kind };
+    return { minutes: Math.round(value), start: samples[0].start_time, end: latestByEnd(samples).end_time, kind: isOura(samples[0].device_label) ? "oura" : source.kind };
   }).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
 }
 
