@@ -361,7 +361,7 @@ describe("JF-013: Leave the community UI", () => {
     await waitFor(() => { expect(screen.queryByText(SAMPLE_POST.caption)).toBeNull(); expect(screen.queryByText(SALTY_POST.caption)).toBeNull(); });
     expect(screen.getByRole("heading", { name: "Join JADOS Community" })).toBeTruthy();
     const leftText = screen.getByText(/You left the community/i);
-    expect(document.activeElement).not.toBe(document.body);
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
     expect(document.activeElement?.contains(leftText)).toBe(true);
   });
 
