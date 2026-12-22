@@ -23,8 +23,8 @@ const DOZE_UNDER_MIN = 60;
 /** A sleep that ended before midnight is the start of that evening's night, for the evidence against a cut: any begun from 8 pm,
  * and from 5 pm one that ran 3 h or more from falling asleep to waking, however little of it was slept and however many records it was split into. */
 const [NIGHT_FROM_HOUR, EARLY_NIGHT_FROM_HOUR] = [20, 17];
-/** Records less than this apart are one stretch of sleep: a short waking, or one device taking over from another. */
-const SAME_STRETCH_MIN = 60;
+/** Records an hour or less apart are one stretch of sleep: a short waking, or one device taking over from another. */
+const SAME_STRETCH_MIN = 61;
 /** Records in runs: each begins less than `gap` minutes after everything before it in its run had ended. At 0, those that overlap. */
 function runs<S extends Span>(all: readonly S[], gap: number): S[][] {
   const out: S[][] = []; let to = -Infinity;

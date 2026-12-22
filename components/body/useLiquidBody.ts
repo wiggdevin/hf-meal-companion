@@ -32,7 +32,7 @@ export function useLiquidBody() {
   const [sleep, setSleep] = useState<CachedRead<SleepNight[]> | null>(null);
   const today = useToday();
   const handle = useRef<AccountHandle | null>(null), failedLog = useRef<WorkoutCreate | null>(null);
-  const week = useRef({ read: 0, day: "" });
+  const week = useRef({ read: 0, live: "", shown: "" });
   const reads = useRef({ dynamic: 0, workouts: 0, sleep: 0 });
 
   const readDynamic = useCallback((h: AccountHandle) => {
@@ -46,11 +46,11 @@ export function useLiquidBody() {
   const readWorkouts = useCallback((h: AccountHandle) => {
     const mine = ++reads.current.workouts, day = localDate();
     return fetchWorkouts(h, localDate(-6), day).then((n) => {
-      if (day !== localDate() || (n.offline ? week.current.day === day : mine <= week.current.read)) return; // A stored copy fills in only until a live answer comes.
-      if (!n.offline) week.current = { read: mine, day };
+      if (day !== localDate() || (n.offline ? week.current.live === day : mine <= week.current.read)) return; // A stored copy fills in only until a live answer comes.
+      week.current = n.offline ? { ...week.current, shown: day } : { read: mine, live: day, shown: day };
       setWorkouts(n);
     },
-      () => { if (week.current.day && week.current.day !== day) setWorkouts(UNREAD); }); // This week's sessions stand; last week's do not.
+      () => { if (day === localDate() && week.current.shown !== day) setWorkouts(UNREAD); }); // This week's sessions stand; last week's do not.
   }, []);
   const readSleep = useCallback((h: AccountHandle) => {
     const mine = ++reads.current.sleep;

@@ -50,7 +50,9 @@ it("keeps today's sleep for offline while another day is looked at", async () =>
   const offline = (date: string) => fetchSleepWeek(h, date, as(async () => { throw new TypeError("offline"); }));
   expect([(await offline(todayIso())).value, (await offline("2026-01-09")).value]).toEqual([[{ minutes: 480 }], [{ minutes: 300 }]]);
   vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 86_400_000 }); const yesterday = localIsoDate(new Date(Date.now() - 86_400_000));
-  try { expect((await offline(yesterday)).value).toEqual([{ minutes: 480 }]); } finally { vi.useRealTimers(); }
+  try { expect((await offline(yesterday)).value).toEqual([{ minutes: 480 }]);
+    await fetchSleepWeek(h, yesterday, as(async () => jsonRes({ nights: [{ minutes: 420 }] }))); expect((await offline(yesterday)).value).toEqual([{ minutes: 420 }]);
+    await fetchSleepWeek(h, "2026-01-09", as(async () => jsonRes({ nights: [] }))); expect((await offline(yesterday)).value).toBeNull(); } finally { vi.useRealTimers(); }
 });
 it.each([["is refused", async () => jsonRes({}, 500)], ["finds no connection", async () => { throw new TypeError("offline"); }]])("keeps the first answers when a sync asks again and that read %s, and drops sessions from a week that is over", async (_, fails) => {
   bindAccount(TEST_UID); const day = "2026-12-09"; let answer!: () => void, failing = false; const gate = new Promise<void>((done) => { answer = done; });
@@ -68,5 +70,22 @@ it.each([["is refused", async () => jsonRes({}, 500)], ["finds no connection", a
     expect([result.current.body.row?.steps, result.current.minutes, result.current.liquid.workouts?.value?.length]).toEqual([7200, 30, 1]);
     vi.setSystemTime(new Date(2026, 11, 10, 0, 1)); await act(async () => { window.dispatchEvent(new Event("focus")); await new Promise((done) => setTimeout(done, 20)); });
     expect(result.current.liquid.workouts).toMatchObject({ value: null });
+  } finally { vi.useRealTimers(); }
+});
+it("ignores yesterday's late failure, and drops a stored week once it is over", async () => {
+  bindAccount(TEST_UID); const wait = () => act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 9, 23, 58) });
+  let workouts: () => Promise<Response> = async () => jsonRes({ workouts: [makeWorkoutRow()] });
+  vi.spyOn(globalThis, "fetch").mockImplementation((input) => String(input).includes("/api/health/workouts") ? workouts() : Promise.resolve(jsonRes({})));
+  const midnight = () => { vi.setSystemTime(new Date(2026, 11, 10, 0, 1)); window.dispatchEvent(new Event("focus")); };
+  try {
+    const first = renderHook(() => useLiquidBody()); await wait();
+    const good = workouts; let fail!: () => void; workouts = () => new Promise((done) => { fail = () => done(jsonRes({}, 500)); });
+    act(() => { window.dispatchEvent(new Event(SYNCED_EVENT)); }); workouts = good; act(midnight); await wait(); fail(); await wait();
+    expect(first.result.current.workouts?.value).toHaveLength(1); first.unmount();
+    vi.setSystemTime(new Date(2026, 11, 9, 23, 58)); const online = renderHook(() => useLiquidBody()); await wait(); online.unmount();
+    workouts = async () => { throw new TypeError("offline"); };
+    const stored = renderHook(() => useLiquidBody()); await wait(); expect(stored.result.current.workouts).toMatchObject({ offline: true, value: [{}] });
+    workouts = async () => jsonRes({}, 500); act(midnight); await wait(); expect(stored.result.current.workouts).toMatchObject({ value: null });
   } finally { vi.useRealTimers(); }
 });

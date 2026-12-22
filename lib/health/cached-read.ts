@@ -1,6 +1,6 @@
 // Account-scoped GET with offline cache fallback (same key only; rejects on non-feature-off HTTP errors).
 import { accountFetch, accountJson, assertCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
-import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
+import { readAccountItem, removeAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { isHealthFeatureOff, readErrorBody } from "@/lib/health/feature-off";
 
 export type CachedRead<T> = { value: T | null; fetchedAt: string | null; offline: boolean; disabled: boolean };
@@ -44,7 +44,10 @@ export async function cachedRead<T>(
   if (!res.ok) throw new HttpStatusError(res.status, (await readErrorBody(res)).code);
   const value = await accountJson<T>(h, res);
   const fetchedAt = (opts.now?.() ?? new Date()).toISOString();
-  storeIfNewest(h, name, mine, () => writeAccountItem(h, name, JSON.stringify({ fetchedAt, key, value } satisfies Entry<T>)));
+  storeIfNewest(h, name, mine, () => {
+    writeAccountItem(h, name, JSON.stringify({ fetchedAt, key, value } satisfies Entry<T>));
+    if (opts.alsoIn && readCached<T>(h, opts.alsoIn, key)) removeAccountItem(h, opts.alsoIn); // Superseded: it must not come back once this copy is replaced.
+  });
   return { value, fetchedAt, offline: false, disabled: false };
 }
 
