@@ -7,13 +7,15 @@ import CardFrame from "@/components/ui/CardFrame";
 import Disclosure from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
 import Segmented, { tabId } from "@/components/ui/Segmented";
+import { activeProgramProgress, parseProgramDoc, storedActiveProgram, subscribeActiveProgram, workoutAfter, workoutOn } from "@/lib/training/active-program";
 import { type AccountHandle } from "@/lib/device/account";
-import { todayIso } from "@/lib/settings/date";
+import { localIsoDate, todayIso } from "@/lib/settings/date";
+import { useToday } from "./useFoodToday";
+import { finishedOn, todaysWorkout } from "@/lib/training/day-brief";
 import type { DistanceUnit } from "@/lib/training/device-prefs";
 import { timeText, titleText } from "@/lib/training/figures";
 import { movementGuideFor } from "@/lib/training/movement-guide";
 import type { ProgramDayDoc, ProgramDoc } from "@/lib/training/program-builder";
-import { activeProgramProgress, parseProgramDoc, storedActiveProgram, subscribeActiveProgram } from "@/lib/training/program-client";
 import { guideSummary, PROGRAM_LIBRARY, type ProgramTemplate } from "@/lib/training/program-library";
 import { parseSchedule, plannedOn, storedSchedule, subscribeSchedule } from "@/lib/training/schedule";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
@@ -37,6 +39,8 @@ import StrengthProgram from "./StrengthProgram";
 import TrainingInsights from "./TrainingInsights";
 import { AlertLine, BtnRow, CuesList, equipLabel, LIST_CLS, MovementArt, preferredDistance, Stack } from "./ui";
 import { useTrainingStore } from "./useTrainingStore";
+import FinishMoment from "./studio/FinishMoment";
+import YourDay from "./YourDay";
 
 const ProgramBuilder = dynamic(() => import("./ProgramBuilder"), { ssr: false });
 type TrainTab = "programs" | "routines" | "endurance" | "history";
@@ -58,6 +62,7 @@ function countLast28Days(view: TrainingView): number {
 /** Everything of one account's training: notices, live session, hero, breakdown, segmented panels, and recent list. */
 export default function AccountTraining({ h, client, tabId }: { h: AccountHandle; client: TrainingClient; tabId?: string }) {
   const [chosen, setChosen] = useState<string | null>(null);
+  const [arrived, setArrived] = useState<string | null>(null); // Finished here, just now.
   const { store, view } = useTrainingStore(h, client, { openSessionId: chosen, tabId });
   const [logging, setLogging] = useState<DistanceKind | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -67,15 +72,18 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   const scheduleRaw = useSyncExternalStore(subscribeSchedule, storedSchedule, () => null);
   const programRaw = useSyncExternalStore(subscribeActiveProgram, storedActiveProgram, () => null);
   const activeProgram = useMemo(() => parseProgramDoc(programRaw), [programRaw]);
-  const planned = useMemo(() => plannedOn(parseSchedule(scheduleRaw), todayIso()), [scheduleRaw]);
-  const progress = useMemo(() => (activeProgram ? activeProgramProgress(activeProgram, todayIso()) : null), [activeProgram]);
+  const today = useToday();
+  const planned = useMemo(() => plannedOn(parseSchedule(scheduleRaw), today), [scheduleRaw, today]);
+  const progress = useMemo(() => (activeProgram ? activeProgramProgress(activeProgram, today) : null), [activeProgram, today]);
   const logRun = useRef<HTMLButtonElement>(null);
   const logRide = useRef<HTMLButtonElement>(null);
   const wasLogging = useRef<DistanceKind | null>(null);
   useEffect(() => {
-    if (wasLogging.current && !logging) (wasLogging.current === "ride" ? logRide : logRun).current?.focus();
-    wasLogging.current = logging;
-  }, [logging]);
+    if (logging) { wasLogging.current = logging; return; }
+    // The finish of a run just logged keeps the focus until it is closed; then the button it came from has it again.
+    if (wasLogging.current === null || arrived !== null) return;
+    (wasLogging.current === "ride" ? logRide : logRun).current?.focus(); wasLogging.current = null;
+  }, [logging, arrived]);
   const sessions = view.sessions ?? [];
   const shown = shownSession(sessions, chosen !== null && !view.ended.includes(chosen) ? chosen : null);
   const liveId = shown && isLive(shown.session) ? shown.session.id : null;
@@ -91,7 +99,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   const open = async (id: string) => {
     const failed = await store.open(id);
     setRefusal(failed ? "That session can't be opened without a connection. Try again when you are online." : null);
-    if (!failed) { setChosen(id); store.dismissEnded(id); setLogging(null); }
+    if (!failed) { setChosen(id); setArrived(null); store.dismissEnded(id); setLogging(null); }
   };
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const start = async (kind: "lift" | "ride", title: string | null) => setStartRefusal(await store.start(kind, tz, title));
@@ -103,6 +111,8 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
     action={{ label: "Try again", onClick: () => { void store.reload().then(() => store.sync(true)); } }}>
     Training sessions are kept there first, so none can be started until it works. Private browsing can cause this.</Notice>;
   if (!view.sessions) return null;
+  const onPlan = workoutOn(activeProgram, null, today);
+  const due = !onPlan ? "later" : todaysWorkout(onPlan, finishedOn(today, view.sessions, view.recent)).met ? "done" : "now";
   return (
     <section aria-label="Training sessions" className="flex flex-col gap-4">
       <SessionMessages store={store} sessions={sessions} unreadable={view.unreadable} shownId={shown?.session.id ?? null} />
@@ -114,20 +124,25 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
         title={`${titleText({ kind: session.kind, title: session.details.title })} in progress, started ${timeText(session.startedAt, session.tz)}`}
         action={{ label: "Open it", onClick: () => setChosen(session.id) }}>
         This session is open as well. Open it to go on with it, finish it or discard it.</Notice>)}
-      {shown?.session.status === "finished" && <NextMealRow h={h} endedAt={shown.session.endedAt} />}
+      {shown && <FinishMoment key={`done:${shown.session.id}`} h={h} held={shown} sessions={sessions} recent={view.recent} program={activeProgram}
+        planned={planned} today={today} arrived={arrived === shown.session.id} onClose={() => { setChosen(null); setArrived(null); }} />}
+      {shown?.session.status === "finished" && <NextMealRow h={h} held={shown} />}
       {shown && <SessionView key={shown.session.id} store={store} held={shown}
-        onFinished={() => setChosen(shown.session.id)} onDiscarded={() => setChosen(null)} onClose={() => setChosen(null)} />}
-      {shown && <SendState store={store} held={shown} reached={view.reached} />}
+        onFinished={() => { setChosen(shown.session.id); setArrived(shown.session.id); }} onDiscarded={() => setChosen(null)}
+        onClose={() => { setChosen(null); setArrived(null); }} />}
+      {shown && <SendState store={store} held={shown} reached={view.reached} announce={arrived === shown.session.id} />}
       {!shown && logging && <RunForm kind={logging} store={store} tz={tz}
-        onLogged={() => setLogging(null)} onCancel={() => setLogging(null)} />}
+        onLogged={(id, end) => { setLogging(null); if (localIsoDate(end) === todayIso()) { setChosen(id); setArrived(id); } }} onCancel={() => setLogging(null)} />}
       <CoachSheets h={h} />
       {!shown && !logging && <>
+        <YourDay h={h} view={view} program={activeProgram} planned={planned} />
         <CoachCorner h={h} store={store} tz={tz} />
-        <TrainHero program={activeProgram} planned={planned} logRun={logRun} logRide={logRide} refusal={startRefusal}
+        <TrainHero program={activeProgram} due={due} next={due === "later" ? workoutAfter(activeProgram, today)?.when ?? null : null} planned={planned} logRun={logRun} logRide={logRide} refusal={startRefusal}
           onStartDay={(d, e) => { void startDay(d, e); }} onStartPlanned={(n) => { void start("lift", n); }}
           onStartLift={() => { void start("lift", null); }} onStartRide={() => { void start("ride", null); }}
           onLog={setLogging} onPick={() => setActiveTab("programs")} onBuild={() => setBuilderOpen(true)} />
-        {progress && <SessionBreakdown day={progress.todayDay} />}
+        {progress && (due !== "later" || today < activeProgram!.schedule.start || workoutAfter(activeProgram, today)) && <SessionBreakdown day={progress.todayDay}
+          today={due !== "later"} />}
       </>}
       <div hidden={shown !== null || logging !== null}>
         <TrainTabs h={h} store={store} view={view} tz={tz} unit={preferredDistance(h)} activeTab={activeTab}
@@ -155,19 +170,20 @@ function EndedElsewhere({ view, id, shown, onOpen, onDismiss }: {
     action={finished && !shown ? { label: "See what was recorded", onClick: onOpen } : undefined}>
     {hasConflict ? "Your unresolved edits from this phone are listed above so you can review or dismiss them." : undefined}</Notice>;
 }
-function SendState({ store, held, reached }: { store: TrainingStore; held: LocalTrainingSession; reached: boolean | null }) {
+function SendState({ store, held, reached, announce }: { store: TrainingStore; held: LocalTrainingSession; reached: boolean | null; announce: boolean }) {
   const online = useOnline();
   if (held.sync === "conflict") return null;
-  if (held.sync === "synced") return <p className="m-0 text-caption text-muted">Saved to your account.</p>;
+  const saved = held.sync === "synced";
+  // One line that stays in place, so a change of its words is read out. Only for the session just finished: a live lift saves after every set.
   return <div className="flex flex-wrap items-center gap-2">
-    <p className="m-0 min-w-0 flex-1 basis-48 text-caption text-muted">{online
+    <p role={announce ? "status" : undefined} className="m-0 min-w-0 flex-1 basis-48 text-caption text-muted">{saved ? "Saved to your account." : online
       ? "Saved on this phone. Not sent to your account yet."
       : "You are offline. Saved on this phone, and sent when you are back online."}</p>
-    {online && reached === false && <Button variant="ghost" onClick={() => { void store.sync(true); }}>Send now</Button>}
+    {!saved && online && reached === false && <Button variant="ghost" onClick={() => { void store.sync(true); }}>Send now</Button>}
   </div>;
 }
-function TrainHero({ program, planned, logRun, logRide, refusal, onStartDay, onStartPlanned, onStartLift, onStartRide, onLog, onPick, onBuild }: {
-  program: ProgramDoc | null; planned: string | null; logRun: Ref<HTMLButtonElement>; logRide: Ref<HTMLButtonElement>; refusal: Refusal;
+function TrainHero({ program, due, next, planned, logRun, logRide, refusal, onStartDay, onStartPlanned, onStartLift, onStartRide, onLog, onPick, onBuild }: {
+  program: ProgramDoc | null; due: "now" | "done" | "later"; next: string | null; planned: string | null; logRun: Ref<HTMLButtonElement>; logRide: Ref<HTMLButtonElement>; refusal: Refusal;
   onStartDay: (d: ProgramDayDoc, e: Equipment) => void; onStartPlanned: (n: string) => void;
   onStartLift: () => void; onStartRide: () => void; onLog: (k: DistanceKind) => void; onPick: () => void; onBuild: () => void;
 }) {
@@ -182,12 +198,12 @@ function TrainHero({ program, planned, logRun, logRide, refusal, onStartDay, onS
         {program && <Button variant="ghost" size="sm" onClick={onBuild}>Edit</Button>}</div>
       <div className="media-card-layer flex flex-col gap-3">
         {program && progress ? <>
-          <div className="flex flex-col gap-1"><p className="train-mono-meta m-0">{program.name}</p>
+          <div className="flex flex-col gap-1"><p className="train-mono-meta m-0">{next ? `Next, ${next}` : program.name}</p>
             <h2 className="train-hero-title m-0">{progress.todayDay.name}</h2></div>
           <div className="train-hero-stats"><span>{`${progress.todayDay.exercises.length} exercises`}</span>
             <span>{`~${progress.todayDay.minutes} min`}</span><span>{equipLabel(program.equipment)}</span></div>
-          <BtnRow><Button variant="primary" size="lg" block
-            onClick={() => onStartDay(progress.todayDay, program.equipment)}>{`Start ${progress.todayDay.name}`}</Button></BtnRow>
+          <BtnRow><Button variant={due === "now" ? "primary" : "secondary"} size="lg" block
+            onClick={() => onStartDay(progress.todayDay, program.equipment)}>{due === "done" ? `Do ${progress.todayDay.name} again` : next ? "Start early" : `Start ${progress.todayDay.name}`}</Button></BtnRow>
         </> : <>
           <div className="flex flex-col gap-1"><h2 className="train-hero-title m-0">Pick a program</h2>
             <p className="m-0 text-body opacity-70">Strength, hybrid run + lift, mobility, or 25-min circuits fitted to your week.</p></div>
@@ -195,7 +211,7 @@ function TrainHero({ program, planned, logRun, logRide, refusal, onStartDay, onS
             <Button variant="secondary" size="lg" onClick={onBuild}>Build mine with Dash</Button></BtnRow>
         </>}</div></section>
     <CardFrame as="section" size="sm" title="Train now"
-      meta={planned === null ? "No watch needed" : "Today is a day of your training week"}>
+      meta={(program ? due === "later" : planned === null) ? "No watch needed" : "Today is a day of your training week"}>
       {!program && planned !== null && <Button variant="primary" size="lg" block
         onClick={() => onStartPlanned(planned)}><span className="truncate">{`Start ${planned}`}</span></Button>}
       <BtnRow>
@@ -206,10 +222,10 @@ function TrainHero({ program, planned, logRun, logRide, refusal, onStartDay, onS
       <RideHint />{refusal && <AlertLine text={refusal.message} />}</CardFrame>
   </Stack>;
 }
-function SessionBreakdown({ day }: { day: ProgramDayDoc }) {
+function SessionBreakdown({ day, today }: { day: ProgramDayDoc; today: boolean }) {
   const guideText = guideSummary(day.guide);
   const equipmentItems = [...new Set(day.exercises.map((ex) => movementGuideFor(ex).equipmentLabel))];
-  return <CardFrame as="section" title={`Today's session · ${day.name}`} meta="Program guide">
+  return <CardFrame as="section" title={`${today ? "Today's" : "Next"} session · ${day.name}`} meta="Program guide">
     <div className="flex flex-col gap-1.5"><span className="train-mono-overline">What you need</span>
       <div className="train-equip-strip">{equipmentItems.map((i) => <span key={i} className="train-equip-tag">{i}</span>)}</div></div>
     <ol className={LIST_CLS}>{day.exercises.map((ex) => {

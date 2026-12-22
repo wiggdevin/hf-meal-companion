@@ -24,6 +24,13 @@ function coachAnswer(init?: RequestInit): Response | Promise<Response> {
   const action = JSON.parse(String(init.body)) as CoachAction; coach.asked.push(action);
   return action.action === "audio" ? Response.json({ audioUrl: `${coach.audio}${action.id}` }) : coach.answer(action);
 }
+/** What the server holds of the body: null is a server that has nothing to say (an error). */
+export const body: { dynamic: unknown; nights: unknown } = { dynamic: null, nights: null };
+const bodyAnswer = async (answer: unknown) => {
+  if (net.signal === "offline") throw new TypeError("Failed to fetch");
+  const held = await answer;
+  return held === null ? Response.json({ error: { code: "internal", message: "no" } }, { status: 500 }) : held instanceof Response ? held.clone() : Response.json(held);
+};
 async function fetchOfDevice(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const path = String(input);
   if (path.startsWith("/api/training/sessions")) return opts().fetchImpl(input, init);
@@ -33,12 +40,15 @@ async function fetchOfDevice(input: RequestInfo | URL, init?: RequestInit): Prom
   }
   if (path === "/api/training/coach") return coachAnswer(init);
   if (path.startsWith(coach.audio)) return net.signal === "offline" ? Promise.reject(new TypeError("Failed to fetch")) : new Response("sound");
+  if (path.startsWith("/api/nutrition/dynamic?")) return bodyAnswer(body.dynamic);
+  if (path.startsWith("/api/health/sleep?")) return bodyAnswer(body.nights);
   strays.push(path); throw new TypeError("Failed to fetch");
 }
 export function setUpScreen(): void {
   setUpDevices(); configure({ asyncUtilTimeout: 5000 });
   const realFetch = globalThis.fetch;
   beforeEach(() => { nativeDialogs(); localStorage.clear(); strays.length = 0;
+    body.dynamic = null; body.nights = null;
     coach.feed = nobody(); coach.asked = []; coach.answer = () => Response.json({ ok: true });
     globalThis.fetch = fetchOfDevice as typeof fetch; });
   afterEach(() => { cleanup(); globalThis.fetch = realFetch; expect(strays).toEqual([]); });

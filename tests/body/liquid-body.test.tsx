@@ -78,6 +78,12 @@ describe("LiquidDynamicCard, ExerciseSection, and SleepRecoveryCard", () => {
     ["offline", { offline: true, fetchedAt: new Date().toISOString() }, ["Offline"], []],
   ])("LiquidDynamicCard %s", (_name, props, present, absent) => { expectText(card(props), present, absent); });
 
+  it("calls a night last night only when it is the one the food is eased by", () => {
+    const typed = (date: string, minutes: number) => ({ ...NIGHT, date, minutes: null, source: null, manual: { id: date, localDate: date, start: "", end: "", minutes, quality: null, notes: null, savedAt: "" } });
+    expectText(sleep({ nights: [typed("2026-09-14", 300), typed("2026-09-13", 480)] }), ["5 h 00 m", "Last night"]);
+    const older = sleep({ nights: [typed("2026-09-13", 480)] }); expectText(older, ["8 h 00 m", "Night of"]); expect(older).not.toContain("Last night ·");
+    expectText(sleep({ nights: [{ ...NIGHT, date: "2026-09-15", minutes: 60 }, NIGHT] }), ["7 h 24 m"]);
+  });
   it("checks macro helpers, ExerciseSection populated/empty/loading/offline, and SleepRecoveryCard populated states (JE-019)", () => {
     expect(macroRows(BASE, UP).find((r) => r.key === "kcal")).toMatchObject({ delta: 200, width: 100 });
     expect([formatDelta(-50, "kcal"), formatDelta(0, "g")]).toEqual(["−50 kcal", "no change"]);
@@ -93,7 +99,7 @@ describe("LiquidDynamicCard, ExerciseSection, and SleepRecoveryCard", () => {
     expect(sleep({ nights: null, loading: true })).toContain("Loading your nights");
     expectText(sleep({ nights: [], recovery: null }), ["No sleep recorded", "No read yet"]);
     expectText(sleep(), [hoursText(444), "45 ms", "48 bpm", "Primed", "never lowers what you eat", "Last night · Oura"]);
-    expect(sleep({ today: "2026-09-14" })).toContain("Last night · Oura");
+    expectText(sleep({ today: "2026-09-14" }), ["Tonight so far · Oura"], ["Last night ·"]);
     expectText(sleep({ today: "2026-09-16" }), ["Night of Mon, Sep 14 · Oura"], ["Last night ·"]);
     expectText(sleep({ offline: true }), ["Offline"], ["Log last night"]);
   });
@@ -113,6 +119,16 @@ describe("useLiquidBody and NativeAppleHealthCard", () => {
     await act(async () => { window.dispatchEvent(new Event(SYNCED_EVENT)); });
     await waitFor(() => expect(result.current.dynamicStatus).toBe("error"));
     expect(result.current.dynamic).toBeNull();
+  });
+
+  it("reads the night again with the food after a sync", async () => {
+    bindAccount(TEST_UID); mockLiquidFetch();
+    const { result } = renderHook(() => useLiquidBody());
+    await waitFor(() => expect(result.current.sleep).not.toBeNull());
+    const asked = () => vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes("/api/health/sleep")).length;
+    const before = asked();
+    await act(async () => { window.dispatchEvent(new Event(SYNCED_EVENT)); });
+    expect(asked()).toBe(before + 1);
   });
 
   it("JE-003 re-sends the same workout after a lost answer, then generates a new requestId", async () => {

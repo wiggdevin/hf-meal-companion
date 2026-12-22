@@ -33,6 +33,10 @@ describe("GET /api/health/daily", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
+  it("keeps exact bed and wake times on the server", async () => {
+    vi.mocked(mergedDays).mockResolvedValue([{ ...WATCH_DAY, sleeps: [{ minutes: 420, start: "2026-09-15T04:00:00Z", end: "2026-09-15T11:00:00Z", kind: "oura" }] }]);
+    expect(await (await get(Q)).json()).toEqual({ days: [WATCH_DAY], sources: [SRC] });
+  });
   it("503s when flag unset, 401s without session, and returns user-1 days/unrounded RHR+HRV", async () => {
     vi.stubEnv("HEALTH_INGEST_ENABLED", "");
     expect((await get(Q)).status).toBe(503);
@@ -67,10 +71,11 @@ describe("registerHealthTools", () => {
       get_workouts: "health:read", get_sleep: "health:read", get_dynamic_nutrition: "health:read",
       log_workout: "health:write", log_sleep: "health:write" });
     const body = tool("get_body_data");
-    vi.mocked(mergedDays).mockResolvedValueOnce([mergedDayRow()]);
+    vi.mocked(mergedDays).mockResolvedValueOnce([mergedDayRow({ sleeps: [{ minutes: 444, start: "2026-09-15T03:00:00Z", end: "2026-09-15T10:24:00Z", kind: "oura" }] })]);
     const out = await body.run({ from: "2026-09-15", to: "2026-09-15", user_id: "someone-else" });
     expect([vi.mocked(mergedDays).mock.calls[0][1], j(out)[0].sleep_minutes, j(out)[0].readiness_score])
       .toEqual(["user-1", 444, 78]);
+    expect(j(out)[0]).not.toHaveProperty("sleeps");
     const wide = await body.run({ from: "2026-01-01", to: "2026-09-15" });
     expect([wide.isError, wide.content[0].text]).toEqual([true, expect.stringMatching(/90 days/)]);
     vi.mocked(mergedDays).mockResolvedValueOnce([mergedDayRow({ resting_heart_rate: 47.4, hrv_sdnn: 45.375 })]);

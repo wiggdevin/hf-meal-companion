@@ -1,69 +1,43 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { useAcceptedRecipes } from "@/components/today/useAcceptedRecipes";
+import { buttonClasses } from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import RuleMark from "@/components/ui/RuleMark";
-import { isCurrent, type AccountHandle } from "@/lib/device/account";
-import { loadEligibleLocalFoodIds } from "@/lib/foods/eligible-client";
-import { LOG_QUEUED_EVENT } from "@/lib/log-commit-client";
-import { useRecipeAccess } from "@/lib/recipe-access-client";
+import type { AccountHandle } from "@/lib/device/account";
 import { clock12 } from "@/lib/recipes-hub/put-in-meal";
-import { resolveDay } from "@/lib/resolve";
-import { RULES_TO_REVIEW, RULES_UNCHECKED } from "@/lib/rule-mark";
-import { localIsoDate, todayIso } from "@/lib/settings/date";
-import { loadStore } from "@/lib/store";
-import { SYNCED_EVENT } from "@/lib/sync/client";
-import { nextMeal } from "@/lib/today/board";
-import { todayResolveInputs } from "@/lib/today/resolve-inputs";
-import type { RuleMark as RuleMarkValue } from "@/lib/types";
+import { dayHasPartialNutrition } from "@/lib/resolve";
+import { localIsoDate } from "@/lib/settings/date";
+import { adjustmentNote, foodLeft, mealsAhead, minutesUntil, SHORT_NIGHT_MIN, sleepText } from "@/lib/training/day-brief";
+import type { LocalTrainingSession } from "@/lib/training/sessions-client";
+import { hasTargets, useDayNow, useFoodToday, useRecovery, type DayNow } from "./useFoodToday";
 
-const RECIPES_UNREAD: RuleMarkValue = { verdict: "unknown", reason: "Your planned recipes could not be checked just now." };
-/** After a session finished today: the next planned meal, checked against the person's rules. */
-export default function NextMealRow({ h, endedAt }: { h: AccountHandle; endedAt: string | null }) {
-  const read = () => { const n = new Date(); return { store: loadStore(), today: todayIso(), minutes: n.getHours() * 60 + n.getMinutes() }; };
-  const [day, setDay] = useState(() => ({ ...read(), pass: 0 }));
-  useEffect(() => {
-    const again = () => setDay((prev) => ({ ...read(), pass: prev.pass + 1 }));
-    const tick = window.setInterval(() => setDay((prev) => ({ ...read(), pass: prev.pass })), 60_000);
-    const vis = () => { if (document.visibilityState === "visible") again(); };
-    const evs = [SYNCED_EVENT, LOG_QUEUED_EVENT, "focus"];
-    evs.forEach((n) => window.addEventListener(n, again)); document.addEventListener("visibilitychange", vis);
-    return () => { window.clearInterval(tick); evs.forEach((n) => window.removeEventListener(n, again));
-      document.removeEventListener("visibilitychange", vis); };
-  }, []);
-  if (endedAt === null || localIsoDate(new Date(endedAt)) !== day.today) return null;
-  if (resolveDay(day.store, day.today).targets === null) return null;
-  return <NextMealBody h={h} day={day} />;
+/** After a session finished today: the next planned meal, checked against the person's rules, the food left, and a short night. */
+export default function NextMealRow({ h, held }: { h: AccountHandle; held: LocalTrainingSession }) {
+  const { day } = useDayNow(); const { endedAt } = held.session;
+  if (endedAt === null || localIsoDate(new Date(endedAt)) !== day.today || !hasTargets(day)) return null;
+  return <NextMealBody h={h} now={day} held={held} />;
 }
-function NextMealBody({ h, day }: { h: AccountHandle; day: { store: ReturnType<typeof loadStore>; today: string; minutes: number; pass: number } }) {
-  const { store, today, minutes, pass } = day;
-  const access = useRecipeAccess();
-  const { accepted, acceptedError } = useAcceptedRecipes(today, access.enabled);
-  const [elig, setElig] = useState<{ ids?: ReadonlySet<string>; failed: boolean } | null>(null);
-  useEffect(() => {
-    let live = true;
-    loadEligibleLocalFoodIds(h, loadStore().foods).then(
-      (ids) => { if (live && isCurrent(h)) setElig({ ids, failed: false }); },
-      () => { if (live) setElig((held) => ({ ids: held?.ids, failed: true })); });
-    return () => { live = false; };
-  }, [h, pass]);
+function NextMealBody({ h, now, held }: { h: AccountHandle; now: DayNow; held: LocalTrainingSession }) {
+  const food = useFoodToday(h, now); const synced = held.sync === "synced";
+  // Asked again once the session, or a correction of it, has reached the account.
+  const { sleep, dynamic } = useRecovery(h, now.today, `${now.pass}|${synced}|${held.session.detailsRev}`);
   const frame = { as: "section", size: "sm", "aria-label": "Next meal" } as const;
-  if (!elig || access.loading || (access.enabled && accepted?.date !== today && acceptedError === null)) {
-    return <CardFrame {...frame} title="Next meal" meta="Checking your plan" />;
-  }
-  const reviewed = store.settings.ruleReviewReady === true;
-  const { args } = todayResolveInputs(store, today, {
-    eligibleFoodIds: elig.ids, accepted, recipeAccessEnabled: access.enabled, ruleReviewReady: reviewed, });
-  const { slots } = resolveDay(...args);
-  const hold = !reviewed ? RULES_TO_REVIEW : elig.failed ? RULES_UNCHECKED
-    : access.unavailable || acceptedError !== null ? RECIPES_UNREAD : null;
-  const next = nextMeal(slots, minutes, hold);
-  const words = next?.name ?? (slots.some((s) => s.meal) ? "Every planned meal is logged" : "Nothing planned yet");
-  return <CardFrame {...frame} title={next ? `Next meal, ${clock12(next.time)}` : "Next meal"}>
+  if (!food) return <CardFrame {...frame} title="Next meal" meta="Checking your plan" />;
+  const { day, next, checking } = food;
+  const partial = dayHasPartialNutrition(day);
+  const left = day.targets && foodLeft(day.targets, day.consumed, partial);
+  const moved = synced && day.targets ? adjustmentNote(dynamic, day.targets, day.consumed, partial) : null;
+  // A meal the rules have not cleared is not named: the mark says why, and Today is where it is settled.
+  const words = checking ? "Checking your plan" : next ? (next.mark ? "Check this meal before you eat it" : next.name)
+    : mealsAhead(day.slots, next) === "done" ? "Every planned meal is logged" : "No other meal is planned yet";
+  const title = !next || checking ? "Next meal" : minutesUntil(next.time, now.minutes) < 0 ? `Planned for ${clock12(next.time)}` : `Next meal, ${clock12(next.time)}`;
+  return <CardFrame {...frame} title={title}
+    meta={left ? `${left.kcal} · ${left.protein}` : undefined}>
     <div className="flex items-center gap-3">
       <p className="m-0 min-w-0 flex-1 break-words text-body text-charcoal">{words}</p>
-      <Link href="/" className="inline-flex min-h-11 shrink-0 items-center px-2 text-body text-charcoal underline">Open Today</Link>
-    </div><RuleMark mark={next?.mark} />
+      <Link href="/" className={buttonClasses({ variant: next && !checking ? "primary" : "secondary" })}>Open Today</Link>
+    </div><RuleMark mark={checking ? null : next?.mark} />
+    {moved && <p className="m-0 text-caption text-muted">{moved}</p>}
+    {sleep !== null && sleep < SHORT_NIGHT_MIN && <p className="m-0 text-caption text-muted">{`You slept ${sleepText(sleep)} last night. An early night will help you recover.`}</p>}
   </CardFrame>;
 }

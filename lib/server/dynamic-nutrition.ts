@@ -11,6 +11,7 @@ import { readTargetEligibility } from "@/lib/server/target-eligibility";
 import { activeProfile } from "@/lib/server/targets";
 import { categoryFor } from "@/lib/targets";
 import { listManualSleep, listWorkouts } from "@/lib/server/workouts";
+import { filedNights, nightMinutes, nightReach } from "@/lib/health/night";
 import { isHourlyTotal, localDateOf, reconcileHourlyTotals } from "@/lib/health/daily";
 import { targetRevisionFromProfile } from "@/lib/targets/revision";
 import { dayTypeFor } from "@/lib/plan";
@@ -92,11 +93,12 @@ export async function dynamicNutritionFor(
   const { date, zone, now } = opts;
   const weekFrom = addIsoDays(date, -WEEKLY_ROLL_DAYS);
   const weekTo = addIsoDays(date, -1);
+  const reach = nightReach(weekFrom, weekTo); // The nights before the day, wherever their rows were dated.
   const [profile, preferences, eligibility, health, workouts, manualSleep, intake, qualified, settingsRow] = await Promise.all([
     activeProfile(client, userId, date), readPreferences(client, userId),
     eligibilityOf(client, userId, date < opts.today ? date : opts.today),
-    mergedDays(client, userId, addIsoDays(date, -ACTIVITY_BASELINE_DAYS), date),
-    listWorkouts(client, userId, date, date), listManualSleep(client, userId, weekFrom, date),
+    mergedDays(client, userId, addIsoDays(date, -ACTIVITY_BASELINE_DAYS), reach.to),
+    listWorkouts(client, userId, date, date), listManualSleep(client, userId, reach.from, reach.to),
     readIntakeWindow(client, userId, { from: weekFrom, to: weekTo }, { today: opts.today }),
     intakeDays(client, userId, weekFrom, weekTo),
     readUserSettings<{ day_marks_started_on?: string | null }>(client, userId, "day_marks_started_on"),
@@ -112,7 +114,7 @@ export async function dynamicNutritionFor(
   }
   const energy = await activeEnergyWindows(client, userId, date, zone, health.find((d) => d.local_date === date)?.active_kcal ?? null);
   const prior = health.filter((d) => d.local_date < date && d.active_kcal !== null).map((d) => d.active_kcal as number);
-  const manualByDate = new Map(manualSleep.map((s) => [s.localDate, s.minutes]));
+  const nights = filedNights(health, manualSleep, zone);
   const intakeByDate = new Map(intake.map((d) => [d.date, d]));
   const qualifiedByDate = new Map(qualified.map((d) => [d.date, d]));
   return computeLiquidDynamicNutrition({
@@ -127,10 +129,10 @@ export async function dynamicNutritionFor(
     todayWorkouts: workouts.map((w) => ({ id: w.id, modality: w.modality, start: w.start, end: w.end,
       activeKcal: w.activeKcal, rpe: w.rpe, source: w.source, ...(w.unlinkedWorkoutIds ? { unlinkedWorkoutIds: w.unlinkedWorkoutIds } : {}) })),
     todayActiveEnergy: energy,
-    recentDays: health.filter((d) => d.local_date >= weekFrom).map((d) => {
+    recentDays: health.filter((d) => d.local_date >= weekFrom && d.local_date <= date).map((d) => {
       const eaten = intakeByDate.get(d.local_date);
       return { date: d.local_date, activeKcal: d.active_kcal, steps: d.steps,
-        sleepMinutes: d.sleep_minutes ?? manualByDate.get(d.local_date) ?? null,
+        sleepMinutes: nightMinutes(nights.get(d.local_date)), shortestSleepMinutes: nights.get(d.local_date)?.shortest ?? null,
         hrv: d.hrv_sdnn, rhr: d.resting_heart_rate, readiness: d.readiness_score,
         intakeKcal: qualifiedWeeklyIntakeKcal(qualifiedByDate.get(d.local_date), eaten ? eaten.kcal.partial : true, opts.today, marksStartedOn),
         targetKcal: eaten?.target?.kcal ?? null };

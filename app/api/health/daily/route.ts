@@ -21,7 +21,8 @@ export async function GET(req: Request): Promise<Response> {
     if (span < 0) throw new HttpError(400, "bad_request", "to is before from.");
     if (span + 1 > MAX_DAILY_WINDOW_DAYS) throw new HttpError(400, "bad_request", `Window over ${MAX_DAILY_WINDOW_DAYS} days.`);
     return Response.json({
-      days: await mergedDays(client, userId, from, to),
+      // Exact bed and wake times stay on the server: the phone reads nights from /api/health/sleep.
+      days: (await mergedDays(client, userId, from, to)).map((d) => ({ ...d, sleeps: undefined })),
       sources: await listSources(client, userId),
     } satisfies DailyHealthResponse);
   });

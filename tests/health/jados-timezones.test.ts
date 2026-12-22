@@ -185,7 +185,7 @@ describe("travel/delayed import (JE-005) & MCP zones (JE-006, JE-012)", () => {
       expect(warn).toHaveBeenCalledWith(expect.stringMatching(/mcp log_workout.*UTC/));
     } finally { warn.mockRestore(); }
     const log = async (settings: { data: unknown; error: unknown }, extra = {}) => {
-      const db = dbFor(settings, () => ({ id: "s-1", start_time: sArgs.start, end_time: sArgs.end }));
+      const db = dbFor(settings, () => ({ id: "s-1", start_time: sArgs.start, end_time: sArgs.end, created_at: sArgs.end }));
       const out = await callMcpTool(db.client, "log_sleep", { ...sArgs, ...extra });
       return { failed: out.isError === true,
         savedOn: (db.calls.find((c) => c.op === "insert")?.args[0] as { local_date: string } | undefined)?.local_date };

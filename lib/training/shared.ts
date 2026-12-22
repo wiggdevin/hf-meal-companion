@@ -41,3 +41,7 @@ export function setNumber(s: Pick<TrainingSession, "sets">, setId: string): numb
   if (!target) return null;
   return live.filter((x) => x.side === target.side && exerciseKey(x.exercise) === exerciseKey(target.exercise)).indexOf(target) + 1;
 }
+
+export const REFUSED_FOR_GOOD = ["unreadable_ended", "session_not_found", "workout_taken"] as const;
+/** The account refused this session for good: it is kept for reading, and is no proof that training was done. */
+export const isRefusedSession = (held: { blocked?: string | null }): boolean => (REFUSED_FOR_GOOD as readonly string[]).includes(held.blocked ?? "");

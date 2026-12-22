@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { PROGRAM_DOC_KEY } from "@/lib/training/active-program";
 import { writeAccountItem } from "@/lib/device/account-storage";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
-import { PROGRAM_DOC_KEY } from "@/lib/training/program-client";
 import { addSet, button, chooseExercise, clock, EFFORT, figures, gone, h, held, inputVal, lift, live, noBtn, noText, openTrain, record, reopen, SAVED, seedSession, sees, sets,
   setUp, tap, type, wait } from "./_harness";
 

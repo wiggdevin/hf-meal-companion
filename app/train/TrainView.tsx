@@ -6,6 +6,7 @@ import "@/app/jados-train.css";
 import "@/app/jados-lift.css";
 import "@/app/jados-voice.css";
 import "@/app/jados-music.css";
+import "@/app/jados-day.css";
 import Notice from "@/components/ui/Notice";
 import CardFrame from "@/components/ui/CardFrame";
 import PageTitle from "@/components/ui/PageTitle";
@@ -15,8 +16,8 @@ import HeaderAvatar from "@/components/HeaderAvatar";
 import Training from "@/components/jados/Training";
 import TrainingArea from "@/components/training/TrainingArea";
 import HealthSourcesSheet from "@/components/HealthSourcesSheet";
+import { parseProgramDoc, storedActiveProgram, subscribeActiveProgram } from "@/lib/training/active-program";
 import { useBodyDashboard } from "@/lib/health/body-page";
-import { parseProgramDoc, storedActiveProgram, subscribeActiveProgram } from "@/lib/training/program-client";
 
 export default function TrainView() {
   const [sheetOpen, setSheetOpen] = useState(false);

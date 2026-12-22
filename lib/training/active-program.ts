@@ -1,0 +1,83 @@
+// The program this phone holds: read, watched and asked what a date asks for. Saving one is program-client, building one program-builder;
+// neither is imported here, so Today can name the day's session without them.
+import { currentAccountOrNull, isAccountClosing, isCurrent, onAccountGone, onAccountReady, type AccountHandle } from "@/lib/device/account";
+import { readAccountItem } from "@/lib/device/account-storage";
+import { shiftCalendarDay } from "@/lib/today/calendar";
+import { MAX_ROUTINE_NAME } from "@/lib/training/limits";
+import type { ProgramDayDoc, ProgramDoc } from "@/lib/training/program-builder";
+
+export const PROGRAM_DOC_KEY = "training-program";
+export const PROGRAM_CHANGED = "jados:training-program";
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+export function routineNameForDay(programName: string, dayName: string): string {
+  const [head, tail] = [programName.trim(), dayName.trim()];
+  const full = `${head} · ${tail}`;
+  if (full.length <= MAX_ROUTINE_NAME) return full;
+  const suffix = ` · ${tail}`;
+  return `${head.slice(0, Math.max(1, MAX_ROUTINE_NAME - suffix.length)).trimEnd()}${suffix}`.slice(0, MAX_ROUTINE_NAME);
+}
+
+export function parseProgramDoc(raw: string | null): ProgramDoc | null {
+  if (!raw) return null;
+  try {
+    const v: unknown = JSON.parse(raw);
+    if (!isObj(v) || typeof v.id !== "string" || !v.id || typeof v.templateId !== "string" || typeof v.name !== "string" || !v.name.trim()) return null;
+    if (v.weeks !== 4 || !Array.isArray(v.days) || v.days.length === 0 || !isObj(v.schedule)) return null;
+    if (typeof v.schedule.start !== "string" || ![2, 3, 4].includes(v.schedule.count as number) || !Array.isArray(v.schedule.weekdays)) return null;
+    if (v.days.some((d) => !isObj(d) || typeof d.name !== "string" || !Array.isArray(d.exercises) || !isObj(d.guide))) return null;
+    return v as ProgramDoc;
+  } catch { return null; }
+}
+
+export const readActiveProgram = (h: AccountHandle): ProgramDoc | null =>
+  isCurrent(h) && !isAccountClosing() ? parseProgramDoc(readAccountItem(h, PROGRAM_DOC_KEY)) : null;
+
+export function storedActiveProgram(): string | null {
+  const owner = currentAccountOrNull();
+  return owner && !isAccountClosing() ? readAccountItem(owner, PROGRAM_DOC_KEY) : null;
+}
+
+export function subscribeActiveProgram(refresh: () => void): () => void {
+  const ready = onAccountReady(refresh);
+  const gone = onAccountGone(refresh);
+  window.addEventListener(PROGRAM_CHANGED, refresh);
+  window.addEventListener("storage", refresh);
+  return () => { ready(); gone(); window.removeEventListener(PROGRAM_CHANGED, refresh); window.removeEventListener("storage", refresh); };
+}
+
+/** `saved` is the name its saved routine starts under; `exercises` is what the plan asks for, when it says. */
+export type PlannedWorkout = { name: string; kind: "lift" | "run"; minutes: number | null; saved?: string; exercises?: readonly string[] };
+
+const programDay = (doc: ProgramDoc, date: string): PlannedWorkout | null => {
+  if (date < doc.schedule.start || date >= shiftCalendarDay(doc.schedule.start, doc.weeks * 7)) return null;
+  const weekday = (new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7;
+  const day = doc.days.find((d) => d.weekday === weekday);
+  return day ? { name: day.name, kind: day.kind, minutes: day.minutes, saved: routineNameForDay(doc.name, day.name), exercises: day.exercises } : null;
+};
+/** What the plan holds on that very date, never the next session standing in for it. */
+export function workoutOn(program: ProgramDoc | null, planned: string | null, date: string): PlannedWorkout | null {
+  if (program) return programDay(program, date);
+  return planned === null ? null : { name: planned, kind: "lift", minutes: null };
+}
+export function workoutAfter(program: ProgramDoc | null, date: string): { name: string; when: string } | null {
+  if (!program) return null;
+  for (let n = 1; n <= 7; n++) {
+    const next = shiftCalendarDay(date, n); const day = programDay(program, next);
+    if (day) return { name: day.name, when: n === 1 ? "tomorrow" : `${n === 7 ? "next" : "on"} ${WEEKDAYS[new Date(`${next}T12:00:00Z`).getUTCDay()]}` };
+  }
+  return null;
+}
+
+export function activeProgramProgress(doc: ProgramDoc, todayIso: string): { week: number; dayIndex: number; todayDay: ProgramDayDoc } {
+  const [startMs, todayMs] = [Date.parse(`${doc.schedule.start}T12:00:00Z`), Date.parse(`${todayIso}T12:00:00Z`)];
+  const diffDays = Number.isFinite(startMs) && Number.isFinite(todayMs) ? Math.max(0, Math.floor((todayMs - startMs) / 86_400_000)) : 0;
+  const week = Math.min(doc.weeks, Math.floor(diffDays / 7) + 1);
+  const todayWeekday = Number.isFinite(todayMs) ? (new Date(todayMs).getUTCDay() + 6) % 7 : 0; // Mon=0..Sun=6
+  const exact = doc.days.findIndex((d) => d.weekday === todayWeekday);
+  const next = exact >= 0 ? exact : Math.max(0, doc.days.findIndex((d) => d.weekday > todayWeekday));
+  const dayIndex = next >= 0 && next < doc.days.length ? next : 0;
+  return { week, dayIndex, todayDay: doc.days[dayIndex] ?? doc.days[0] };
+}

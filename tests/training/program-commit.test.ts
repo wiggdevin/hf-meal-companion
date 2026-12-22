@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 /** Program commit partial-failure rollback, idempotent retry, and undo receipt verification. */
 import { beforeEach, describe, expect, it } from "vitest";
+import { readActiveProgram } from "@/lib/training/active-program";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
-import { commitProgram, readActiveProgram, undoProgramCommit } from "@/lib/training/program-client";
+import { commitProgram, undoProgramCommit } from "@/lib/training/program-client";
 import type { Routine, RoutineSave, RoutineSaved, RoutinesRead } from "@/lib/training/routines-client";
 import { parseSchedule, SCHEDULE_KEY } from "@/lib/training/schedule";
 

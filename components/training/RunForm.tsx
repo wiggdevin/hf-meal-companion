@@ -22,7 +22,7 @@ const totalSeconds = (h: string, m: string, s: string) => {
 };
 /** Manual entry form for a finished run or ride. */
 export default function RunForm({ kind = "run", store, tz, onLogged, onCancel }: {
-  kind?: DistanceKind; store: TrainingStore; tz: string; onLogged: () => void; onCancel: () => void;
+  kind?: DistanceKind; store: TrainingStore; tz: string; onLogged: (id: string, ended: Date) => void; onCancel: () => void;
 }) {
   const noun = kindText(kind).toLowerCase();
   const [opened] = useState(() => new Date(Math.floor(Date.now() / 60_000) * 60_000));
@@ -47,9 +47,10 @@ export default function RunForm({ kind = "run", store, tz, onLogged, onCancel }:
       : !end ? `Enter when the ${noun} ended.` : end.getTime() > now.getTime() ? "That end time has not come yet." : null;
     if (wrong !== null || !end || !length) { setProblem(wrong ?? `Enter how long the ${noun} took.`); return; }
     setSaving(true); setProblem(null);
+    let made = "";
     const refusal = await store.logDistance({ kind, tz, startedAt: new Date(end.getTime() - length * 1000), endedAt: end,
-      details: { distanceM: metres.value, rpe: rpe.value, activeKcal: kcal.value } });
-    setSaving(false); if (!refusal) onLogged(); else setProblem(refusal.message);
+      details: { distanceM: metres.value, rpe: rpe.value, activeKcal: kcal.value } }, (id) => { made = id; });
+    setSaving(false); if (!refusal) onLogged(made, end); else setProblem(refusal.message);
   };
   const part = (k: keyof typeof time, label: string) => <Field id={`${kind}-${k}`} label={label} className="flex-1"
     inputMode="numeric" autoComplete="off" value={time[k]} onChange={(e) => setTime({ ...time, [k]: e.target.value })} />;

@@ -51,17 +51,19 @@ describe("the next meal after a session", () => {
     expect(card.querySelector("[data-rule-mark]")).toBeNull();
   });
   it.each<[string, { store?: Partial<Store["settings"]> }, () => void, (c: HTMLElement) => void]>([
-    ["a meal the rules have not cleared carries its mark", {}, () => { reads.eligible.mockResolvedValue(new Set()); },
-      (c) => { expect([c.textContent?.includes("Bean stew"), !!c.querySelector("[data-rule-mark]")]).toEqual([true, true]); }],
+    ["a meal the rules have not cleared carries its mark and no name", {}, () => { reads.eligible.mockResolvedValue(new Set()); },
+      (c) => { expect(!!c.querySelector("[data-rule-mark]")).toBe(true); expect(c.textContent).toContain("Check this meal before you eat it"); }],
     ["the rules wait for a review: the meal says so", { store: { ruleReviewReady: false } }, () => undefined,
       (c) => { expect(c.textContent).toContain("Your food rules need a review first."); }],
     ["the planned recipes could not be read: the meal says the plan may be another one", {},
       () => { reads.access.enabled = true; reads.accepted.mockRejectedValue(new Error("offline")); },
       (c) => { expect(c.textContent).toContain("Your planned recipes could not be checked just now."); }],
-  ])("%s", async (_, over, setup, check) => { setup(); check(await runFinished(over)); });
+  ])("%s", async (_, over, setup, check) => { setup(); const c = await runFinished(over); check(c);
+    expect(within(c).queryByText("Bean stew")).toBeNull(); }); // Only the warning itself may name the food.
   it("the rules could not be read: no meal looks checked, at first or after a later read failed", async () => {
-    reads.eligible.mockRejectedValueOnce(new Error("503"));
+    reads.eligible.mockRejectedValue(new Error("503"));
     expect((await runFinished()).querySelector('[data-rule-mark="unknown"]')).not.toBeNull();
+    reads.eligible.mockResolvedValue(CLEARED);
     await act(async () => { window.dispatchEvent(new Event("focus")); });
     await waitFor(() => expect(document.querySelector("[data-rule-mark]")).toBeNull());
     reads.eligible.mockRejectedValueOnce(new Error("503"));
@@ -94,8 +96,12 @@ describe("the next meal after a session", () => {
   });
   it("coming back into view reads the day and the rules again", async () => {
     await runFinished(); const asked = reads.eligible.mock.calls.length;
-    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    let answer: (ids: ReadonlySet<string>) => void = () => undefined;
+    reads.eligible.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); window.dispatchEvent(new Event("focus")); });
     await waitFor(() => expect(reads.eligible.mock.calls.length).toBe(asked + 1));
+    expect((await row()).textContent).toContain("Checking your plan"); noText("Bean stew"); // The old verdict is not good enough to eat by.
+    await act(async () => { answer(CLEARED); }); await screen.findByText("Bean stew"); expect(reads.eligible.mock.calls.length).toBe(asked + 1);
   });
   it("an account with no target asks for nothing and shows nothing", async () => {
     plan({ kcal: null }); await finishedLift(); noRow(); expect(reads.eligible).not.toHaveBeenCalled();
@@ -103,6 +109,6 @@ describe("the next meal after a session", () => {
   it("a session of another day shows no meal", async () => {
     plan(); await openTrain(); await tap("Log run"); type("Minutes", "30"); await tap("Yesterday"); type("Ended at", "19:00");
     await tap("Save run"); await tap(/Run.*Mar 9/); await button("Correct details");
-    noRow(); expect(reads.eligible).not.toHaveBeenCalled();
+    noRow(); expect(screen.queryByRole("region", { name: "Session finished" })).toBeNull();
   });
 });

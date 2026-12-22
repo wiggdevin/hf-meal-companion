@@ -1,5 +1,8 @@
 /** GET/POST /api/health/sleep — reads merged + manual sleep nights or logs a manual night. */
+import { isIanaTimeZone } from "@/lib/health/contract";
+import { nightReach, nightsIn } from "@/lib/health/night";
 import { sleepCreateSchema, type SleepNight } from "@/lib/health/workouts";
+import { ACCOUNT_DAY_LAST_RESORT_ZONE, readAccountZone } from "@/lib/server/account-day";
 import { requireUser } from "@/lib/server/auth";
 import { mergedDays } from "@/lib/server/health-daily";
 import { readJson } from "@/lib/server/http";
@@ -16,15 +19,14 @@ export async function GET(req: Request): Promise<Response> {
     await enforceRateLimit(`health:sleep:user:${userId}`, 60, 60);
     const { from, to } = dateRangeOf(req);
     checkRange(from, to);
-    const [days, manual] = await Promise.all([
-      mergedDays(client, userId, from, to), listManualSleep(client, userId, from, to),
+    const asked = new URL(req.url).searchParams.get("tz");
+    const reach = nightReach(from, to);
+    const [days, typed, zone] = await Promise.all([
+      mergedDays(client, userId, reach.from, reach.to), listManualSleep(client, userId, reach.from, reach.to),
+      isIanaTimeZone(asked) ? asked : readAccountZone(client, userId),
     ]);
-    const manualByDate = new Map(manual.map((m) => [m.localDate, m]));
-    const nights: SleepNight[] = days.map((d) => ({
-      date: d.local_date, minutes: d.sleep_minutes, source: d.provenance.sleep_asleep?.kind ?? null,
-      hrv: d.hrv_sdnn, rhr: d.resting_heart_rate, readiness: d.readiness_score,
-      manual: manualByDate.get(d.local_date) ?? null,
-    }));
+    const nights: SleepNight[] = nightsIn(days, typed, zone ?? ACCOUNT_DAY_LAST_RESORT_ZONE, from, to).map(({ date, minutes, kind, manual, body }) => ({
+      date, minutes, source: kind, hrv: body?.hrv_sdnn ?? null, rhr: body?.resting_heart_rate ?? null, readiness: body?.readiness_score ?? null, manual }));
     return noStoreJson({ nights: nights.reverse() });
   });
 }

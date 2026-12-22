@@ -5,12 +5,12 @@ import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import manifest from "@/public/training-art/manifest.json";
+import { routineNameForDay } from "@/lib/training/active-program";
 import { ianaTimeZoneSchema, MAX_WORKOUT_KCAL } from "@/lib/health/contract";
 import { MAX_WORKOUT_MINUTES } from "@/lib/health/workouts";
 import { movementArtSrc, movementGuideFor } from "@/lib/training/movement-guide";
 import { pastInstantAt } from "@/lib/training/past-instant";
-import { buildProgram, buildProgramFromTemplate, contextChecklist, prefillAnswers, routineNameForDay,
-  setProgramDayCount, toggleProgramWeekday } from "@/lib/training/program-builder";
+import { buildProgram, buildProgramFromTemplate, contextChecklist, prefillAnswers, setProgramDayCount, toggleProgramWeekday } from "@/lib/training/program-builder";
 import { guideSummary, PROGRAM_LIBRARY } from "@/lib/training/program-library";
 import { MAX_EXERCISES, MAX_ROUTINE_NAME } from "@/lib/training/routines-client";
 import { trainingOpSchema, trainingStartSchema } from "@/lib/training/schema";

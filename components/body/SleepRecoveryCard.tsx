@@ -4,6 +4,7 @@ import { Button, CardFrame, Chip } from "@/components/ui";
 import Tag from "@/components/ui/Tag";
 import { SLEEP_QUALITIES, type SleepNight } from "@/lib/health/workouts";
 import { dayLabel } from "@/lib/coach/actions/copy";
+import { lastNight, nightMinutes } from "@/lib/health/night";
 import type { RecoveryState } from "@/lib/nutrition/liquid-dynamic-types";
 import { addDays } from "@/lib/recipes-hub/put-in-meal";
 
@@ -25,16 +26,16 @@ export type SleepRecoveryCardProps = {
 export default function SleepRecoveryCard({ nights, today, recovery, offline, loading, onLog }: SleepRecoveryCardProps) {
   const [hours, setHours] = useState(7), [quality, setQuality] = useState<number | null>(null);
   const [status, setStatus] = useState<"idle" | "pending" | "success" | "error">("idle");
-  const last = nights?.find((n) => n.minutes !== null || n.manual !== null) ?? null;
+  const last = nights && (lastNight(nights, today) ?? nights.find((n) => nightMinutes(n) !== null) ?? null);
   const badge = BADGE[recovery ?? "unknown"];
   const stats = last ? [
-    ["Asleep", hoursText(last.minutes ?? last.manual?.minutes ?? null)],
+    ["Asleep", hoursText(nightMinutes(last))],
     ["Readiness", last.readiness === null ? "—" : String(Math.round(last.readiness))],
     ["HRV", last.hrv === null ? "—" : `${Math.round(last.hrv)} ms`],
     ["Resting heart rate", last.rhr === null ? "—" : `${Math.round(last.rhr)} bpm`],
   ] : null;
   const meta = offline ? "Offline — last synced copy"
-    : last ? `${last.date >= addDays(today, -1) ? "Last night" : `Night of ${dayLabel(last.date)}`} · ${sourceText(last)}` : undefined;
+    : last ? `${last.date === addDays(today, -1) ? "Last night" : last.date === today ? "Tonight so far" : `Night of ${dayLabel(last.date)}`} · ${sourceText(last)}` : undefined;
   const log = async () => { setStatus("pending"); setStatus((await onLog(hours, quality)) ? "success" : "error"); };
 
   return <CardFrame as="section" className="jados-sleep" size="md" title="Sleep & recovery"

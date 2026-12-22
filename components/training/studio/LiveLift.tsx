@@ -3,13 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import Disclosure from "@/components/ui/Disclosure";
+import { readActiveProgram, routineNameForDay } from "@/lib/training/active-program";
 import { loadStore } from "@/lib/store";
 import { keepSetDraft, readHowToOpen, readSetDraft, readTrainingPrefs, rememberHowToOpen, rememberTrainingPrefs,
   type IntervalTimerState, type SetDraft } from "@/lib/training/device-prefs";
 import { lengthText } from "@/lib/training/figures";
 import { movementGuideFor } from "@/lib/training/movement-guide";
-import { routineNameForDay } from "@/lib/training/program-builder";
-import { readActiveProgram } from "@/lib/training/program-client";
 import { plannedSetsDone, repRange } from "@/lib/training/progression";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
 import { exerciseKey, liveSets, refuseChanged, refuseUnlessActive, SET_FIGURES, TrainingRefused } from "@/lib/training/shared";
