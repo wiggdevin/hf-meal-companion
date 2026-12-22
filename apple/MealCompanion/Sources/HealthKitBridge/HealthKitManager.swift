@@ -46,19 +46,25 @@ public enum HealthAnchorKey: String, Sendable, CaseIterable {
     case activeEnergy = "active_energy", basalEnergy = "basal_energy", stepCount = "step_count"
     case bodyMass = "body_mass", restingHeartRate = "resting_heart_rate", hrvSdnn = "hrv_sdnn"
     case sleep = "sleep_analysis", workouts = "workouts"
-    /// Steps, active and basal energy as hourly totals. Replaces the three raw feeds on the live provider.
-    case hourlyTotals = "hourly_totals"
-    public var isV2Only: Bool { self == .basalEnergy || self == .workouts }
+    /// Hourly totals replace the three raw feeds on the live provider.
+    case hourlySteps = "hourly_step_count", hourlyActiveEnergy = "hourly_active_energy", hourlyBasalEnergy = "hourly_basal_energy"
+    public var isV2Only: Bool { self == .basalEnergy || self == .hourlyBasalEnergy || self == .workouts }
 }
 public protocol HealthDataProvider: Sendable {
     var isAvailable: Bool { get }
     func requestAuthorization() async throws
+    /// Hourly steps and energy, today first. Uploaded before `changes` is read, so nothing there can hold it back.
+    func totals(since anchors: [String: Data], timeZone: TimeZone, now: Date) async throws -> HealthChangeSet
     func changes(since anchors: [String: Data], timeZone: TimeZone, now: Date) async throws -> HealthChangeSet
     func write(_ entry: NutritionEntry) async throws
     func recentWorkouts(days: Int) async throws -> [WorkoutRecord]
     func lastNightSleep(timeZone: TimeZone, now: Date) async throws -> SleepSummary?
     func hasRequestedAuthorization() async -> Bool
     func startObserving(_ onChange: @escaping @Sendable () async -> Void) async throws }
+public extension HealthDataProvider {
+    func totals(since anchors: [String: Data], timeZone: TimeZone, now: Date) async throws -> HealthChangeSet {
+        HealthChangeSet(changes: [], sentAt: now, timeZone: timeZone) }
+}
 public struct UnavailableHealthProvider: HealthDataProvider {
     public init() {}
     public var isAvailable: Bool { false }
@@ -134,34 +140,50 @@ public actor HealthSyncCoordinator {
         guard provider.isAvailable else { throw HealthBridgeError.unavailable }
         guard !running else { return .init(samples: 0, workouts: 0, deleted: 0, rejected: 0, uploaded: false) }
         running = true; defer { running = false }
-        var totalS = 0, totalW = 0, totalD = 0, totalR = 0, uploaded = false
+        var report = HealthSyncReport(samples: 0, workouts: 0, deleted: 0, uploaded: false)
+        var unread: (any Error)?
+        var totals: HealthChangeSet?
+        do { totals = try await provider.totals(since: await anchors(), timeZone: timeZone, now: now) } catch { unread = error }
+        if let totals { _ = try await send(totals.changes, timeZone: timeZone, now: now, into: &report) }
         for _ in 0..<64 {
-            var anchors: [String: Data] = [:]
-            for k in HealthAnchorKey.allCases { if let d = await store.anchor(for: k.rawValue, mode: mode) { anchors[k.rawValue] = d } }
-            let set = try await provider.changes(since: anchors, timeZone: timeZone, now: now); var advanced = false
-            for c in set.changes where !(mode == .v1Compatible && c.key.isV2Only) {
-                let payload = mode == .v1Compatible
-                    ? HealthIngestV2Payload(sentAt: now, timeZone: timeZone,
-                                            samples: c.samples.filter { HealthSampleType.v1Ingest.contains($0.type) })
-                    : HealthIngestV2Payload(sentAt: now, timeZone: timeZone,
-                                            samples: c.samples, workouts: c.workouts, deleted: c.deleted)
-                var rejected = false
-                for b in payload.batches() {
-                    let res = try await upload(b); uploaded = true; totalR += res.rejected.count
-                    if res.hasRejections { rejected = true }
-                    let rep = res.accepted + res.updated
-                    totalS += (rep > 0 || res.skipped > 0) ? rep : (res.hasRejections ? 0 : b.samples.count)
-                    totalW += res.workouts?.written ?? (res.hasRejections ? 0 : b.workouts.count)
-                    totalD += res.deleted ?? (res.hasRejections ? 0 : b.deleted.count)
-                }
-                if !rejected, let next = c.newAnchor {
-                    try await store.setAnchor(next, for: c.key.rawValue, mode: mode)
-                    if next != anchors[c.key.rawValue] { advanced = true }
-                }
-            }
+            let set = try await provider.changes(since: await anchors(), timeZone: timeZone, now: now)
+            let advanced = try await send(set.changes, timeZone: timeZone, now: now, into: &report)
             if !set.hasMore || !advanced { break }
         }
-        return .init(samples: totalS, workouts: totalW, deleted: totalD, rejected: totalR, uploaded: uploaded)
+        if let unread { throw unread }
+        return report
+    }
+    private func anchors() async -> [String: Data] {
+        var out: [String: Data] = [:]
+        for k in HealthAnchorKey.allCases { if let d = await store.anchor(for: k.rawValue, mode: mode) { out[k.rawValue] = d } }
+        return out
+    }
+    /// Uploads each feed and saves its anchor only when nothing in it was refused. True when an anchor moved.
+    private func send(_ changes: [HealthTypeChanges], timeZone: TimeZone, now: Date,
+                      into report: inout HealthSyncReport) async throws -> Bool {
+        var advanced = false
+        for c in changes where !(mode == .v1Compatible && c.key.isV2Only) {
+            let payload = mode == .v1Compatible
+                ? HealthIngestV2Payload(sentAt: now, timeZone: timeZone,
+                                        samples: c.samples.filter { HealthSampleType.v1Ingest.contains($0.type) })
+                : HealthIngestV2Payload(sentAt: now, timeZone: timeZone,
+                                        samples: c.samples, workouts: c.workouts, deleted: c.deleted)
+            var rejected = false
+            for b in payload.batches() {
+                let res = try await upload(b); report.uploaded = true; report.rejected += res.rejected.count
+                if res.hasRejections { rejected = true }
+                let rep = res.accepted + res.updated
+                report.samples += (rep > 0 || res.skipped > 0) ? rep : (res.hasRejections ? 0 : b.samples.count)
+                report.workouts += res.workouts?.written ?? (res.hasRejections ? 0 : b.workouts.count)
+                report.deleted += res.deleted ?? (res.hasRejections ? 0 : b.deleted.count)
+            }
+            if !rejected, let next = c.newAnchor {
+                let previous = await store.anchor(for: c.key.rawValue, mode: mode)
+                try await store.setAnchor(next, for: c.key.rawValue, mode: mode)
+                if next != previous { advanced = true }
+            }
+        }
+        return advanced
     }
 }
 public enum HealthProviders {

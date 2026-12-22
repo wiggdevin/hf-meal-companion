@@ -43,6 +43,8 @@ describe("eachLocalDate & mergedDays", () => {
     const shortcut = rs("12:00", "13:00", { value: 100, device_label: "iPhone", health_sources: { kind: "apple_health_shortcut" } });
     expect((await md([raw, hourly("12:00", "13:00", 400), hourly("13:00", "14:00", 250), shortcut]))[0].steps).toBe(650);
     expect((await md([raw]))[0].steps).toBe(9000);
+    const morning = rs("08:00", "09:00", { ...hk, value: 8000, device_label: "iPhone", vendor_sample_id: "uuid-2" });
+    expect((await md([morning, raw, hourly("12:00", "13:00", 500)]))[0].steps).toBe(8500);
   });
 
   it("pages past 1,000 rows, keeps exact 1,000-row cap, and resists mid-walk inserts", async () => {

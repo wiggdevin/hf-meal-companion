@@ -51,17 +51,24 @@ function unionAttribution(samples: NormalizedSample[]): { value: number; source:
 }
 
 /** The iPhone app's hourly totals (`hourly:<type>:<epoch>`), which Apple Health has already de-duplicated
- *  across devices. A day that has them ignores the raw readings an older app build uploaded. */
+ *  across devices. A raw reading an older app build uploaded for the same hour is left out; a raw reading in
+ *  an hour with no total still counts. */
 export const HOURLY_TOTAL_PREFIX = "hourly:";
-const isHourlyTotal = (s: NormalizedSample) => s.vendor_sample_id?.startsWith(HOURLY_TOTAL_PREFIX) === true;
-function preferHourlyTotals(samples: NormalizedSample[]): NormalizedSample[] {
-  const hourly = samples.filter((s) => isHealthKit(s) && isHourlyTotal(s));
-  return hourly.length === 0 ? samples : [...hourly, ...samples.filter((s) => !isHealthKit(s))];
+type Timed = { start_time: string; end_time: string; vendor_sample_id?: string | null };
+export const isHourlyTotal = (s: Timed) => s.vendor_sample_id?.startsWith(HOURLY_TOTAL_PREFIX) === true;
+export function withoutRawUnderTotals<T extends Timed>(rows: T[], replaceable: (row: T) => boolean): T[] {
+  const totals = rows.filter(isHourlyTotal).map((s) => [Date.parse(s.start_time), Date.parse(s.end_time)]).sort((a, b) => a[0] - b[0]);
+  if (totals.length === 0) return rows;
+  return rows.filter((s) => {
+    if (isHourlyTotal(s) || !replaceable(s)) return true;
+    const [start, end] = [Date.parse(s.start_time), Date.parse(s.end_time)];
+    return !totals.some(([lo, hi]) => start < hi && Math.max(end, start + 1) > lo);
+  });
 }
 
 /** One provider per day: pick largest total; tie-break apple_healthkit > Apple export/legacy > Oura. */
 function activityAttribution(all: NormalizedSample[]) {
-  const samples = preferHourlyTotals(all);
+  const samples = withoutRawUnderTotals(all, isHealthKit);
   const buckets = [
     samples.filter((s) => !isOuraSample(s) && isHealthKit(s)),
     samples.filter((s) => !isOuraSample(s) && !isHealthKit(s)),

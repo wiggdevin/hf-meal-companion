@@ -150,20 +150,79 @@ import Testing
         #expect(await store.anchor(for: HealthAnchorKey.basalEnergy.rawValue, mode: .v2) != nil)
         #expect(await store.anchor(for: HealthAnchorKey.workouts.rawValue, mode: .v2) == nil)
     }
-    @Test("Hourly totals: 100-day first window, 3-day resend, stable ids, running hour ends now")
-    func hourlyTotals() {
-        let now = ISOInstant.date("2026-12-22T18:20:00Z")!, day = CalendarDay(now, in: .gmt)
-        #expect(HourlyTotals.windowStart(anchor: nil, now: now, timeZone: .gmt) == day.adding(days: -100).start(in: .gmt))
-        let yesterday = HourlyTotals.anchor(at: now.addingTimeInterval(-86_400))
-        #expect(HourlyTotals.windowStart(anchor: yesterday, now: now, timeZone: .gmt) == day.adding(days: -4).start(in: .gmt))
-        #expect(HourlyTotals.windowStart(anchor: HourlyTotals.anchor(at: now), now: now, timeZone: .gmt) == nil)
-        #expect(HourlyTotals.windowStart(anchor: Data("junk".utf8), now: now, timeZone: .gmt) == day.adding(days: -100).start(in: .gmt))
-        let hour = ISOInstant.date("2026-12-22T18:00:00Z")!
-        let out = HourlyTotals.samples(.stepCount, [.init(start: hour.addingTimeInterval(-3600), value: 300),
-                                                    .init(start: hour, value: 120), .init(start: hour, value: 0)], now: now)
-        #expect(out.count == 2 && out.map(\.value) == [300, 120])
-        #expect(out[1].vendorSampleId == "hourly:step_count:\(Int(hour.timeIntervalSince1970))")
-        #expect(out[0].endTime == ISOInstant.string(hour) && out[1].endTime == ISOInstant.string(now))
+    static let steps = (type: HealthSampleType.stepCount, key: HealthAnchorKey.hourlySteps)
+    static func at(_ iso: String) -> Date { ISOInstant.date(iso)! }
+    @Test("Hourly window: 100-day backfill, 3-day resend, weekly full resend, junk cursor starts over")
+    func hourlyWindow() {
+        let now = Self.at("2026-12-22T18:20:00Z"), day = CalendarDay(now, in: .gmt)
+        let full = day.adding(days: -100).start(in: .gmt)
+        func window(_ last: Double, _ lastFull: Double) -> HourlyTotals.Window? {
+            HourlyTotals.window(cursor: HourlyTotals.Cursor(last: now - last, full: now - lastFull).data, now: now, timeZone: .gmt) }
+        for junk in [nil, Data("junk".utf8), Data("1,x".utf8)] {
+            let w = HourlyTotals.window(cursor: junk, now: now, timeZone: .gmt)
+            #expect(w?.start == full && w?.clearsEmptyHours == false)
+        }
+        #expect(window(0, 0) == nil)
+        let recent = window(86_400, 2 * 86_400)
+        #expect(recent?.start == day.adding(days: -4).start(in: .gmt) && recent?.clearsEmptyHours == true)
+        #expect(recent?.next == .init(last: now, full: now - 2 * 86_400))
+        let weekly = window(3600, 7 * 86_400)
+        #expect(weekly?.start == full && weekly?.clearsEmptyHours == true && weekly?.next.full == now)
+    }
+    @Test("Hourly buckets stay on the UTC grid across DST and half-hour zones")
+    func hourlyGrid() {
+        for (zone, iso) in [("America/Los_Angeles", "2026-03-09T18:20:00Z"), ("America/Los_Angeles", "2026-11-02T18:20:00Z"),
+                            ("Asia/Kolkata", "2026-12-22T18:20:00Z"), ("Asia/Kathmandu", "2026-12-22T18:20:00Z")] {
+            let now = Self.at(iso), tz = TimeZone(identifier: zone)!
+            let w = HourlyTotals.window(cursor: HourlyTotals.Cursor(last: now - 3600, full: now - 3600).data, now: now, timeZone: tz)!
+            #expect(w.start.timeIntervalSince1970.truncatingRemainder(dividingBy: 3600) == 0)
+            let midnight = CalendarDay(now - 3600, in: tz).adding(days: -3).start(in: tz)
+            #expect(w.start <= midnight && midnight.timeIntervalSince(w.start) < 3600)
+        }
+    }
+    @Test("Hourly changes: newest first, running hour ends now, emptied hours withdrawn, no data changes nothing")
+    func hourlyChanges() {
+        let now = Self.at("2026-12-22T18:20:00Z"), hour = Self.at("2026-12-22T18:00:00Z")
+        func changes(_ totals: [Date: Double], clears: Bool) -> HealthTypeChanges {
+            HourlyTotals.changes(Self.steps.type, key: Self.steps.key, totals: totals,
+                window: .init(start: hour - 7200, next: .init(last: now, full: now), clearsEmptyHours: clears), now: now) }
+        let id = { (d: Date) in "hourly:step_count:\(Int(d.timeIntervalSince1970))" }
+        let out = changes([hour - 7200: 300, hour - 3600: 0, hour: 120], clears: true)
+        #expect(out.samples.map(\.value) == [120, 300] && out.samples.map(\.vendorSampleId) == [id(hour), id(hour - 7200)])
+        #expect(out.samples[0].endTime == ISOInstant.string(now) && out.samples[1].endTime == ISOInstant.string(hour - 3600))
+        #expect(out.deleted == [.init(kind: .sample, vendorId: id(hour - 3600))] && out.newAnchor != nil)
+        #expect(changes([hour: 120], clears: false).deleted.isEmpty)
+        let none = changes([:], clears: true)
+        #expect(none.isEmpty && none.newAnchor == nil)
+    }
+    @Test("Today's totals upload first, and a failing feed cannot hold them back")
+    func totalsSurviveOtherFeeds() async throws {
+        struct Broken: Error {}
+        struct Provider: HealthDataProvider {
+            var isAvailable: Bool { true }
+            func requestAuthorization() async throws {}
+            func hasRequestedAuthorization() async -> Bool { true }
+            func totals(since anchors: [String: Data], timeZone: TimeZone, now: Date) async throws -> HealthChangeSet {
+                let hour = HourlyTotals.floorToHour(now)
+                let list = HourlyTotals.keys.compactMap { type, key in
+                    HourlyTotals.window(cursor: anchors[key.rawValue], now: now, timeZone: timeZone).map {
+                        HourlyTotals.changes(type, key: key, totals: [hour: 50, hour - 5 * 86_400: 70], window: $0, now: now) } }
+                return .init(changes: HourlyTotals.todayFirst(list, now: now, timeZone: timeZone), sentAt: now, timeZone: timeZone)
+            }
+            func changes(since anchors: [String: Data], timeZone: TimeZone, now: Date) async throws -> HealthChangeSet { throw Broken() }
+            func write(_ entry: NutritionEntry) async throws {}
+            func recentWorkouts(days: Int) async throws -> [WorkoutRecord] { [] }
+            func lastNightSleep(timeZone: TimeZone, now: Date) async throws -> SleepSummary? { nil }
+            func startObserving(_ onChange: @escaping @Sendable () async -> Void) async throws {}
+        }
+        actor Sent { var all: [HealthIngestV2Payload] = []; func add(_ p: HealthIngestV2Payload) { all.append(p) } }
+        let sent = Sent(), dir = TempRoot(), store = LocalStore(account: "u1", serverURL: Self.appURL, root: dir.url)
+        let sync = HealthSyncCoordinator(provider: Provider(), store: store, mode: .v2) { await sent.add($0); return .init() }
+        await #expect(throws: Broken.self) { try await sync.sync(timeZone: .gmt, now: Self.at("2026-12-22T18:20:00Z")) }
+        let all = await sent.all
+        #expect(all.count == 4 && all[0].samples.map(\.type) == [.stepCount, .activeEnergy, .basalEnergy])
+        #expect(all[1].samples.map(\.type) == [.stepCount, .stepCount])
+        #expect(await store.anchor(for: HealthAnchorKey.hourlySteps.rawValue, mode: .v2) != nil)
     }
     @Test("WARN #20: Non-finite and out-of-range activeKcal never reaches snapshot or crashes Int conversion")
     @MainActor func finiteWorkoutKcalValidation() async {

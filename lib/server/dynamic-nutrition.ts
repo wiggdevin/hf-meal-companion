@@ -11,7 +11,7 @@ import { readTargetEligibility } from "@/lib/server/target-eligibility";
 import { activeProfile } from "@/lib/server/targets";
 import { categoryFor } from "@/lib/targets";
 import { listManualSleep, listWorkouts } from "@/lib/server/workouts";
-import { localDateOf } from "@/lib/health/daily";
+import { isHourlyTotal, localDateOf, withoutRawUnderTotals } from "@/lib/health/daily";
 import { targetRevisionFromProfile } from "@/lib/targets/revision";
 import { dayTypeFor } from "@/lib/plan";
 import { computeLiquidDynamicNutrition, WEEKLY_ROLL_DAYS } from "@/lib/nutrition/liquid-dynamic";
@@ -50,16 +50,18 @@ async function eligibilityOf(client: SupabaseClient, userId: string, date: strin
   catch { return { status: "unknown" }; }
 }
 async function activeEnergyWindows(client: SupabaseClient, userId: string, date: string, zone: string, kcal: number | null): Promise<LiquidActiveEnergy> {
-  type Row = { id: string; start_time: string; end_time: string; tz: string; health_sources: { kind: string } | null };
+  type Row = { id: string; value: number | string; vendor_sample_id: string | null; start_time: string; end_time: string; tz: string; health_sources: { kind: string } | null };
   const data = await fetchAllRows<Row>((from, to) => client.from("health_samples")
-    .select("id, start_time, end_time, tz, health_sources(kind)").eq("user_id", userId).eq("type", "active_energy")
+    .select("id, value, vendor_sample_id, start_time, end_time, tz, health_sources(kind)").eq("user_id", userId).eq("type", "active_energy")
     .gte("start_time", `${addIsoDays(date, -1)}T00:00:00Z`).lt("start_time", `${addIsoDays(date, 2)}T00:00:00Z`)
     .order("start_time", { ascending: true }).order("id", { ascending: true }).range(from, to) as PromiseLike<{
       data: Row[] | null; error: { message: string } | null }>);
-  const rows = data.filter((r) => localDateOf(r.start_time, r.tz || zone) === date);
+  const rows = withoutRawUnderTotals(data.filter((r) => localDateOf(r.start_time, r.tz || zone) === date),
+    (r) => r.health_sources?.kind === "apple_healthkit");
   return rows.some((r) => r.health_sources?.kind !== "apple_healthkit")
     ? { kcal, coverage: "whole_day", windows: [] }
-    : { kcal, coverage: "intervals", windows: rows.map((r) => ({ start: r.start_time, end: r.end_time })) };
+    : { kcal, coverage: "intervals", windows: rows.map((r) => ({
+      start: r.start_time, end: r.end_time, ...(isHourlyTotal(r) ? { kcal: Number(r.value) } : {}) })) };
 }
 export const qualifiedWeeklyIntakeKcal = (day: IntakeDay | undefined, partial: boolean, asOf: string, marksStartedOn: string | null) =>
   !day || partial ? null : isQualifiedDay(day, asOf, marksStartedOn) ? day.kcal : null;

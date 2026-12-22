@@ -34,9 +34,8 @@ public final class LiveHealthKitProvider: HealthDataProvider {
         return (try? await store.statusForAuthorizationRequest(toShare: Self.writeTypes, read: Self.readTypes)) == .unnecessary }
     public func changes(since anchors: [String: Data], timeZone: TimeZone, now: Date) async throws -> HealthChangeSet {
         guard isAvailable else { throw HealthBridgeError.unavailable }
-        // Totals first: today's numbers go up before anything that may have a backlog.
-        var out = [try await hourlyTotals(anchor: anchors[HealthAnchorKey.hourlyTotals.rawValue], timeZone: timeZone, now: now)]
-        for spec in Self.quantities where !HourlyTotals.types.contains(spec.sampleType) {
+        var out: [HealthTypeChanges] = []
+        for spec in Self.quantities where !HourlyTotals.keys.contains(where: { $0.type == spec.sampleType }) {
             let unit = spec.unit()
             out.append(try await anchored(key: spec.key, predicate: .quantitySample(type: HKQuantityType(spec.identifier)),
                                           anchor: anchors[spec.key.rawValue], limit: 2000, deleteKind: .sample) { s, d, n, m in
@@ -62,28 +61,34 @@ public final class LiveHealthKitProvider: HealthDataProvider {
         })
         return HealthChangeSet(changes: out, sentAt: now, timeZone: timeZone)
     }
-    private func hourlyTotals(anchor: Data?, timeZone: TimeZone, now: Date) async throws -> HealthTypeChanges {
-        guard let start = HourlyTotals.windowStart(anchor: anchor, now: now, timeZone: timeZone) else {
-            return .init(key: .hourlyTotals)
-        }
-        var samples: [HealthIngestSample] = []
-        for spec in Self.quantities where HourlyTotals.types.contains(spec.sampleType) {
-            let unit = spec.unit()
-            let desc = HKStatisticsCollectionQueryDescriptor(
-                predicate: .quantitySample(type: HKQuantityType(spec.identifier),
-                                           predicate: HKQuery.predicateForSamples(withStart: start, end: now)),
-                options: .cumulativeSum, anchorDate: start, intervalComponents: DateComponents(hour: 1))
-            var buckets: [HourlyTotals.Bucket] = []
+    /// One type failing to read does not hold back the others; its cursor stays put and it is read again.
+    public func totals(since anchors: [String: Data], timeZone: TimeZone, now: Date) async throws -> HealthChangeSet {
+        guard isAvailable else { throw HealthBridgeError.unavailable }
+        var out: [HealthTypeChanges] = [], failure: (any Error)?
+        for (type, key) in HourlyTotals.keys {
+            guard let spec = Self.quantities.first(where: { $0.sampleType == type }),
+                  let window = HourlyTotals.window(cursor: anchors[key.rawValue], now: now, timeZone: timeZone) else { continue }
             do {
-                try await desc.result(for: store).enumerateStatistics(from: start, to: now) { stats, _ in
-                    guard let sum = stats.sumQuantity()?.doubleValue(for: unit) else { return }
-                    buckets.append(.init(start: stats.startDate, value: sum))
-                }
-            } catch let e as HKError where e.code == .errorNoData { continue }
-            catch { _ = try await run { throw error } }
-            samples += HourlyTotals.samples(spec.sampleType, buckets, now: now)
+                let totals = try await run { try await self.hourlySums(spec, from: window.start, to: now) }
+                out.append(HourlyTotals.changes(type, key: key, totals: totals, window: window, now: now))
+            } catch { failure = failure ?? error }
         }
-        return .init(key: .hourlyTotals, samples: samples, newAnchor: HourlyTotals.anchor(at: now))
+        if out.isEmpty, let failure { throw failure }
+        return HealthChangeSet(changes: HourlyTotals.todayFirst(out, now: now, timeZone: timeZone), sentAt: now, timeZone: timeZone)
+    }
+    private func hourlySums(_ spec: QuantitySpec, from start: Date, to now: Date) async throws -> [Date: Double] {
+        let unit = spec.unit()
+        let desc = HKStatisticsCollectionQueryDescriptor(
+            predicate: .quantitySample(type: HKQuantityType(spec.identifier),
+                                       predicate: HKQuery.predicateForSamples(withStart: start, end: now)),
+            options: .cumulativeSum, anchorDate: start, intervalComponents: DateComponents(hour: 1))
+        var sums: [Date: Double] = [:]
+        do {
+            try await desc.result(for: store).enumerateStatistics(from: start, to: now) { stats, _ in
+                if let sum = stats.sumQuantity()?.doubleValue(for: unit) { sums[HourlyTotals.floorToHour(stats.startDate)] = sum }
+            }
+        } catch let e as HKError where e.code == .errorNoData { return [:] }
+        return sums
     }
     private func anchored<S: HKSample>(key: HealthAnchorKey, predicate: HKSamplePredicate<S>, anchor: Data?, limit: Int,
                                      deleteKind: DeletedHealthRecord.Kind,
@@ -175,7 +180,7 @@ public final class LiveHealthKitProvider: HealthDataProvider {
         let types: [HKSampleType] = Self.quantities.map { HKQuantityType($0.identifier) }
             + [HKCategoryType(.sleepAnalysis), HKObjectType.workoutType()]
         var failure: (any Error)?
-        let bulk = Set(HourlyTotals.types), hourly = Set(Self.quantities.filter { bulk.contains($0.sampleType) }
+        let bulk = Set(HourlyTotals.keys.map(\.type)), hourly = Set(Self.quantities.filter { bulk.contains($0.sampleType) }
             .map { HKQuantityType($0.identifier) as HKSampleType })
         for t in types {
             store.execute(HKObserverQuery(sampleType: t, predicate: nil) { @Sendable _, done, err in

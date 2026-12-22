@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { applyIngest, HEALTHKIT_BULK_WINDOW_DAYS } from "@/lib/server/health-ingest";
-import { MAX_DAILY_WINDOW_DAYS } from "@/lib/health/contract";
+import { applyIngest } from "@/lib/server/health-ingest";
 
 const NOW = new Date("2026-12-22T12:00:00Z");
 const at = (daysAgo: number, plusMin = 0) => new Date(NOW.getTime() - daysAgo * 86_400_000 + plusMin * 60_000).toISOString();
@@ -18,19 +17,19 @@ async function ingest(kind: string, samples: unknown[]) {
 }
 
 describe("HealthKit bulk window", () => {
-  it("covers every day the daily read can ask for", () => {
-    expect(HEALTHKIT_BULK_WINDOW_DAYS).toBeGreaterThan(MAX_DAILY_WINDOW_DAYS);
+  it("keeps last year's steps, which a daily read can still ask for", async () => {
+    expect((await ingest("apple_healthkit", [sample("step_count", "count", 365, "last-year")])).stored).toEqual(["last-year"]);
   });
   it("skips, and never rejects, old raw steps and energy so the phone's anchor advances", async () => {
     const { res, stored } = await ingest("apple_healthkit", [
-      sample("step_count", "count", 3000, "old-steps"), sample("active_energy", "kcal", 400, "old-active"),
-      sample("basal_energy", "kcal", 121, "old-basal"), sample("step_count", "count", 1, "new-steps"),
+      sample("step_count", "count", 3000, "old-steps"), sample("active_energy", "kcal", 402, "old-active"),
+      sample("basal_energy", "kcal", 401, "old-basal"), sample("step_count", "count", 1, "new-steps"),
       sample("body_mass", "kg", 3000, "old-weight"), sample("sleep_asleep", "min", 3000, "old-sleep"),
     ]);
     expect(stored).toEqual(["new-steps", "old-weight", "old-sleep"]);
     expect(res).toMatchObject({ status: "applied", accepted: 3, skipped: 3, rejected: [] });
   });
   it("leaves other sources alone", async () => {
-    expect((await ingest("apple_health_shortcut", [sample("step_count", "count", 400, "s")])).stored).toEqual(["s"]);
+    expect((await ingest("apple_health_shortcut", [sample("step_count", "count", 500, "s")])).stored).toEqual(["s"]);
   });
 });

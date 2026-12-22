@@ -39,10 +39,9 @@ describe("POST /api/health/ingest", () => {
     for (let i = 0; i < 240; i += 1) expect((await POST(post(BODY))).status).toBe(200);
     expect((await POST(post(BODY))).status).toBe(429);
   });
-  it("429s the 31st wrong token/hour from one address while a real token there still syncs", async () => {
+  it("401s wrong tokens without spending the real phone's budget", async () => {
     resolve.mockResolvedValue(null);
-    for (let i = 0; i < 30; i += 1) expect((await POST(post(BODY, `fake-token-${i}`))).status).toBe(401);
-    expect((await POST(post(BODY, "fake-token-30"))).status).toBe(429);
+    for (let i = 0; i < 300; i += 1) expect((await POST(post(BODY, `fake-token-${i}`))).status).toBe(401);
     resolve.mockResolvedValue(SRC);
     expect((await POST(post(BODY))).status).toBe(200);
   });

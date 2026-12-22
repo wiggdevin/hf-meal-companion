@@ -80,6 +80,21 @@ describe("2027 US DST transitions, dayProgress (JE-007), and midnight", () => {
     expect(computeLiquidDynamicNutrition(liquidInput({ date: "2027-03-12", asOf: end,
       todayWorkouts: [{ modality: "strength", start, end, activeKcal: 310, rpe: null, source: "apple_healthkit" }],
       todayActiveEnergy: { kcal: 160, coverage: "intervals", windows: [{ start, end: mid }] } })).exercise.addedKcal).toBe(0);
+    expect(computeLiquidDynamicNutrition(liquidInput({ date: "2027-03-12", asOf: end,
+      todayWorkouts: [{ modality: "strength", start, end, activeKcal: 310, rpe: null, source: "apple_healthkit" }],
+      todayActiveEnergy: { kcal: 160, coverage: "intervals", windows: [{ start: "2027-03-13T04:00:00.000Z", end: mid, kcal: 160 }] },
+    })).exercise.addedKcal).toBe(0);
+  });
+
+  it.each([
+    ["a synced session the hours hold in full", "apple_healthkit", 320, 0],
+    ["a synced session in an hour with 30 kcal of walking", "apple_healthkit", 30, 270],
+    ["a logged session in an hour with 30 kcal of walking", "manual", 30, 270],
+  ])("hourly totals: %s", (_name, source, kcal, added) => {
+    const [start, end] = ["2027-03-12T18:00:00.000Z", "2027-03-12T19:00:00.000Z"];
+    expect(computeLiquidDynamicNutrition(liquidInput({ date: "2027-03-12", asOf: "2027-03-12T20:00:00.000Z",
+      todayWorkouts: [{ modality: "strength", start, end, activeKcal: 300, rpe: null, source }],
+      todayActiveEnergy: { kcal, coverage: "intervals", windows: [{ start, end, kcal }] } })).exercise.addedKcal).toBe(added);
   });
 
   it.each([

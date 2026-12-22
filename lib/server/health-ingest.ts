@@ -11,9 +11,9 @@ export type ResolvedSource = { id: string; userId: string; kind: string };
 export const HAE_FRESHNESS_WINDOW_DAYS = 8;
 export const MAX_SAMPLE_AGE_MS = HAE_FRESHNESS_WINDOW_DAYS * 86_400_000;
 export const payloadHash = (body: unknown): Buffer => createHash("sha256").update(JSON.stringify(body), "utf8").digest();
-/** Raw HealthKit readings of these types arrive by the thousand per day. Nothing reads them past the 90-day
- *  daily window, so an older one is skipped (never rejected: a rejection stops the phone's anchor). */
-export const HEALTHKIT_BULK_WINDOW_DAYS = 120;
+/** Retention rule (docs/decisions/2026-12-22-health-raw-retention.md): raw HealthKit steps and energy are kept
+ *  for 400 days. An older one is skipped (never rejected: a rejection stops the phone's anchor). */
+export const HEALTHKIT_BULK_WINDOW_DAYS = 400;
 const HEALTHKIT_BULK_TYPES = new Set<NormalizedSample["type"]>(["active_energy", "basal_energy", "step_count"]);
 type V2Parts = { workouts: NormalizedWorkout[]; deleted: DeletedHealthRecord[] } | null;
 
