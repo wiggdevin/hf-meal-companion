@@ -12,7 +12,7 @@ import { useCountdown } from "./useClock";
 const PHASE_LABEL: Record<IntervalPhase, string> = { ready: "GET READY", work: "WORK", rest: "REST" };
 export type IntervalTimerProps = {
   h: AccountHandle; sessionId: string; workSeconds: number; restSeconds: number; totalRounds: number;
-  holdOnly?: boolean; includeReady?: boolean;
+  holdOnly?: boolean; includeReady?: boolean; /** Told of every phase, and null when the timer is cleared or gone. */ onState?: (state: IntervalTimerState | null) => void;
 };
 const makePhase = (phase: IntervalPhase, round: number,
   { totalRounds, workSeconds, restSeconds }: Pick<IntervalTimerState, "totalRounds" | "workSeconds" | "restSeconds">,
@@ -22,11 +22,12 @@ const makePhase = (phase: IntervalPhase, round: number,
 };
 /** Lock-safe interval / timed-hold player persisting `endsAt` in `device-prefs.ts`. */
 export default function IntervalTimer({
-  h, sessionId, workSeconds, restSeconds, totalRounds, holdOnly = false, includeReady = true,
+  h, sessionId, workSeconds, restSeconds, totalRounds, holdOnly = false, includeReady = true, onState,
 }: IntervalTimerProps) {
   const [state, setState] = useState<IntervalTimerState | null>(() => readIntervalState(h, sessionId));
   const [announcement, setAnnouncement] = useState("");
   const handled = useRef("");
+  useEffect(() => { onState?.(state); return () => onState?.(null); }, [state, onState]);
   const paused = state?.pausedLeftSeconds !== undefined;
   const resetKey = state && !paused ? `${state.phase}:${state.round}:${state.endsAt}` : "";
   const ticked = useCountdown((now) => (!state || paused ? 0 : Date.parse(state.endsAt) - now.getTime()),
@@ -47,7 +48,8 @@ export default function IntervalTimer({
   useEffect(() => {
     if (!state || paused || left > 0) return;
     const tok = `${state.phase}:${state.round}:${state.endsAt}`; if (handled.current === tok) return;
-    handled.current = tok; const id = window.setTimeout(() => advance(state, Date.now()), 0);
+    // Marked only once it runs: a render in between cancels this and schedules it again.
+    const id = window.setTimeout(() => { handled.current = tok; advance(state, Date.now()); }, 0);
     return () => window.clearTimeout(id); });
   const start = () => { tapFeedback("select"); setAnnouncement(includeReady ? "Get ready." : "Work started.");
     persist(makePhase(includeReady ? "ready" : "work", 1, { totalRounds, workSeconds, restSeconds }, Date.now())); };

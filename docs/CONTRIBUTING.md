@@ -79,8 +79,10 @@ scripts exist so that cannot be silent again:
     python3 scripts/apply-migrations.py --commit
 
 Both read `SUPABASE_ACCESS_TOKEN` plus `SUPABASE_PROJECT_REF` (or
-`SUPABASE_URL`). Applying to production is a human action, not an agent one —
-ruling R11a, `docs/decisions/2026-09-13-audit-rulings.md`. Back up first;
+`SUPABASE_URL`). An agent on the owner's Mac applies a committed migration itself
+(owner rule, 2026-10-08, which replaces ruling R11a in
+`docs/decisions/2026-09-13-audit-rulings.md`): dry-run the pending list, back up,
+apply, verify, and keep a receipt. A cloud thread never applies one. Back up first;
 `~/Backups/supabase/` is where the 2026-09-14 backup went.
 
 The CI job is a safe no-op until `SUPABASE_ACCESS_TOKEN` and

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import IntervalTimer from "@/components/training/IntervalTimer";
@@ -7,6 +8,7 @@ import ProgramSheet from "@/components/training/ProgramSheet";
 import MovementStage from "@/components/training/studio/MovementStage";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { readAccountItem } from "@/lib/device/account-storage";
+import { keepIntervalState, type IntervalTimerState } from "@/lib/training/device-prefs";
 import { readActiveProgram } from "@/lib/training/program-client";
 import { PROGRAM_LIBRARY } from "@/lib/training/program-library";
 import { SCHEDULE_KEY } from "@/lib/training/schedule";
@@ -71,6 +73,12 @@ describe("MovementStage and IntervalTimer", () => {
     expect([screen.getByText("GET READY"), screen.getByRole("status").textContent][1]).toBe("Get ready.");
     tap("Next phase");
     expect([screen.getByText("WORK"), screen.getByRole("status").textContent][1]).toBe("Round 1 work started.");
+  });
+  it("goes on from a phase that ran out while the lift was closed, with a parent that listens", async () => {
+    const h = bind(); keepIntervalState(h, "sess-over", { phase: "work", round: 1, totalRounds: 3, workSeconds: 40, restSeconds: 20, phaseSeconds: 40, endsAt: new Date(Date.now() - 1000).toISOString() });
+    function Lift() { const [phase, setPhase] = useState<IntervalTimerState | null>(null); return <><p>{`Now ${phase?.phase}`}</p>
+      <IntervalTimer h={h} sessionId="sess-over" workSeconds={40} restSeconds={20} totalRounds={3} onState={setPhase} /></>; }
+    render(<Lift />); await screen.findByText("Now rest"); expect(screen.getByText("REST")).toBeTruthy();
   });
 });
 

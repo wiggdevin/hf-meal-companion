@@ -5,6 +5,7 @@ import { AnimatePresence, MotionConfig } from "motion/react";
 import "@/app/jados-train.css";
 import "@/app/jados-lift.css";
 import "@/app/jados-voice.css";
+import "@/app/jados-music.css";
 import Notice from "@/components/ui/Notice";
 import CardFrame from "@/components/ui/CardFrame";
 import PageTitle from "@/components/ui/PageTitle";

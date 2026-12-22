@@ -119,18 +119,20 @@ self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
 });
 
-function putInCache(request, response) {
+function putInCache(event, response) {
   // A redirect (a signed-out visit sent to /sign-in) is never kept as the page it was asked for.
   if (response && response.ok && !response.redirected) {
     const copy = response.clone();
-    caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+    // The worker may be stopped once the page has its answer; this keeps it alive until the copy is stored.
+    event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => undefined));
   }
   return response;
 }
 
-function networkFirst(request, fallbackToRoot) {
+function networkFirst(event, fallbackToRoot) {
+  const { request } = event;
   return fetch(request)
-    .then((response) => putInCache(request, response))
+    .then((response) => putInCache(event, response))
     .catch(() =>
       caches.match(request).then((cached) => {
         if (cached) return cached;
@@ -157,8 +159,9 @@ function logNavigation(request, url) {
   return fetch(request).catch(() => Response.redirect(logTarget(url), 302));
 }
 
-function cacheFirst(request) {
-  return caches.match(request).then((cached) => cached || fetch(request).then((response) => putInCache(request, response)));
+function cacheFirst(event) {
+  const { request } = event;
+  return caches.match(request).then((cached) => cached || fetch(request).then((response) => putInCache(event, response)));
 }
 
 self.addEventListener("fetch", (event) => {
@@ -179,26 +182,31 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (request.mode === "navigate") {
-    event.respondWith(networkFirst(request, true));
+    event.respondWith(networkFirst(event, true));
     return;
   }
   // Dev chunks are not content-hashed, so cache-first would pin stale code
   // on localhost. Production chunk URLs change on every build.
   if (url.pathname.startsWith("/_next/static/") && url.hostname !== "localhost") {
-    event.respondWith(cacheFirst(request));
+    event.respondWith(cacheFirst(event));
     return;
   }
   // The ground video is versioned in its filename; fetch it once, keep it.
   if (/^\/ground-v\d+/.test(url.pathname)) {
-    event.respondWith(cacheFirst(request));
+    event.respondWith(cacheFirst(event));
     return;
   }
   // Movement clips go straight to the browser: Safari asks for byte ranges, which a cached whole file cannot answer.
   if (/^\/training-clips\/.+\.mp4$/.test(url.pathname)) return;
-  // Local static JADOS art, movement drawings and movement photos stay available offline mid-workout.
-  if (/^\/(training-art|training-clips|jados)\//.test(url.pathname)) {
-    event.respondWith(cacheFirst(request));
+  // A mix is versioned in its filename and read whole, so once played it plays without a connection too.
+  if (/^\/training-music\/.+-v\d+\.m4a$/.test(url.pathname)) {
+    event.respondWith(cacheFirst(event));
     return;
   }
-  event.respondWith(networkFirst(request, false));
+  // Local static JADOS art, movement drawings and movement photos stay available offline mid-workout.
+  if (/^\/(training-art|training-clips|jados)\//.test(url.pathname)) {
+    event.respondWith(cacheFirst(event));
+    return;
+  }
+  event.respondWith(networkFirst(event, false));
 });

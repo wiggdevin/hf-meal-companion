@@ -15,14 +15,14 @@ function loadSw(opts: {
   fetch?: (req: string | { url: string }) => Promise<Response>;
   cached?: Record<string, string>;
   cacheKeys?: string[];
-  windows?: WindowClient[];
+  windows?: WindowClient[]; full?: boolean;
 } = {}) {
   const store = new Map<string, Response>(Object.entries(opts.cached ?? {}).map(([k, v]) => [k, new Response(v, { status: 200 })]));
   const put: string[] = [];
   const deleted: string[] = [];
   const keyOf = (req: string | { url: string }) => new URL(typeof req === "string" ? req : req.url, ORIGIN).pathname;
   const cache = {
-    put: async (req: string | { url: string }, res: Response) => { const k = keyOf(req); put.push(k); store.set(k, res); },
+    put: async (req: string | { url: string }, res: Response) => { if (opts.full) throw new DOMException("full", "QuotaExceededError"); const k = keyOf(req); put.push(k); store.set(k, res); },
     match: async (req: string | { url: string }) => store.get(keyOf(req)),
   };
   const caches = {
@@ -39,9 +39,9 @@ function loadSw(opts: {
   return { listeners, store, put, deleted, clients, self };
 }
 
-const dispatchFetch = (listeners: Record<string, Handler>, url: string, mode = "same-origin") => {
+const dispatchFetch = (listeners: Record<string, Handler>, url: string, mode = "same-origin", kept: Promise<unknown>[] = []) => {
   let out: Promise<Response> | undefined;
-  listeners.fetch({ request: { method: "GET", url, mode }, respondWith: (p: Promise<Response>) => { out = p; } });
+  listeners.fetch({ request: { method: "GET", url, mode }, respondWith: (p: Promise<Response>) => { out = p; }, waitUntil: (p: Promise<unknown>) => { kept.push(p); } });
   return out!;
 };
 const runEvent = async (listeners: Record<string, Handler>, type: string) => {
@@ -139,6 +139,21 @@ describe("SW offline reload, /train precache, and art cache-first", () => {
     expect([taken, fetches]).toEqual([false, 0]);
     for (let i = 0; i < 2; i++) await dispatchFetch(listeners, `${ORIGIN}/training-clips/goblet-squat-v1.jpg`);
     expect(fetches).toBe(1);
+  });
+
+  it("keeps a workout mix after its first play", async () => {
+    let fetches = 0;
+    const { listeners } = loadSw({ fetch: async () => (++fetches, new Response("x", { headers: { "Content-Type": "audio/mp4" } })) });
+    for (let i = 0; i < 2; i++) expect((await dispatchFetch(listeners, `${ORIGIN}/training-music/drive-v1.m4a`)).status).toBe(200);
+    expect(fetches).toBe(1);
+  });
+  it("stays alive until the copy is stored, and a full phone does not break the answer", async () => {
+    const kept: Promise<unknown>[] = []; const { listeners, put } = loadSw({ fetch: async () => new Response("x") });
+    await dispatchFetch(listeners, `${ORIGIN}/training-music/calm-v1.m4a`, "same-origin", kept); expect(kept).toHaveLength(1);
+    await kept[0]; expect(put).toEqual(["/training-music/calm-v1.m4a"]);
+    const full = loadSw({ fetch: async () => new Response("x"), full: true }); kept.length = 0;
+    expect(await (await dispatchFetch(full.listeners, `${ORIGIN}/training-music/calm-v1.m4a`, "same-origin", kept)).text()).toBe("x");
+    await expect(kept[0]).resolves.toBeUndefined();
   });
 });
 
