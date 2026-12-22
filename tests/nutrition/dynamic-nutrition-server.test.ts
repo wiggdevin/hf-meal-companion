@@ -96,6 +96,11 @@ describe("dynamicNutritionFor server safety", () => {
     ["a short night, then an evening sleep that two devices end on either side of midnight", [["2026-12-09", 300, `${D}T09:30:00.000Z`, `${D}T04:15:00.000Z`], [D, 370, "2026-12-11T04:55:00.000Z"], [D, 330, "2026-12-11T05:05:00.000Z", `${D}T22:45:00.000Z`]], [], 300, "recovering", false],
     ["a day sleep corrected from seven hours to five by its start", null, [typed(300, "2026-12-09T22:30:00.000Z", "2026-12-09T22:45:00.000Z"), typed(420, `${D}T22:30:00.000Z`, `${D}T22:40:00.000Z`), typed(300, `${D}T22:30:00.000Z`, `${D}T22:45:00.000Z`)], 300, "recovering", false],
     ["a short night typed in, then a long evening sleep", null, [typed(300, SEVEN_AM, NOON), typed(370, "2026-12-11T04:55:00.000Z", "2026-12-11T04:56:00.000Z")], 370, "steady", false],
+    ["seven hours typed in to just past midnight, over a ring that stopped just before", [["2026-12-09", 330, `${D}T04:55:00.000Z`, "2026-12-09T22:00:00.000Z"]], [typed(420, `${D}T05:05:00.000Z`, `${D}T05:10:00.000Z`)], 420, "steady", false],
+    ["a full night beside an equal device's record of its first hours", [["2026-12-09", 170, `${D}T07:40:00.000Z`], [D, 420, `${D}T12:25:00.000Z`, `${D}T05:05:00.000Z`]], [], 170, "recovering", false],
+    ["a full night beside its first hours typed in", [[D, 420, `${D}T12:05:00.000Z`]], [typed(170, `${D}T07:45:00.000Z`, `${D}T14:00:00.000Z`)], 420, "steady", false],
+    ["a late-morning nap measured beside a full night typed in", [[D, 30, `${D}T17:15:00.000Z`]], [typed(480, SEVEN_AM, NOON)], 480, "primed", true],
+    ["a full night and a long afternoon sleep typed in", [["2026-12-09", 450, SEVEN_AM]], [typed(195, `${D}T21:15:00.000Z`, `${D}T21:20:00.000Z`)], 450, "primed", true],
     ["a full night and a long afternoon sleep", [["2026-12-09", 450, SEVEN_AM], [D, 200, `${D}T21:00:00.000Z`]], [], 450, "primed", true],
     ["a measured nap beside a short night typed in", [[D, 90, `${D}T21:00:00.000Z`]], [typed(300, SEVEN_AM, NOON)], 300, "recovering", false],
   ])("eases the food by the same night the training card names: %s", async (_, measured, logged, minutes, recovery, cuts) => {

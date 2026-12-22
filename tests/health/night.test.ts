@@ -64,6 +64,10 @@ describe("two nights that began on one date", () => {
     const [ring, watch] = [slept("2027-03-07T05:30:00Z", "2027-03-07T10:30:00Z", "oura", "Oura"), slept("2027-03-07T05:00:00Z", "2027-03-07T12:00:00Z")];
     expect(minutes(watch, ring)).toMatchObject({ split: 2, by: { "2027-03-06": 300 } });
   });
+  it("a watch's record of a night's first hours stays in evidence beside the ring's whole night", () => {
+    const days = [rollUpDay([slept("2027-03-08T04:50:00Z", "2027-03-08T07:40:00Z")], TZ), rollUpDay([slept("2027-03-08T05:05:00Z", "2027-03-08T12:05:00Z", "oura", "Oura")], TZ)];
+    expect(filedNights(days, [], TZ).get("2027-03-07")).toMatchObject({ minutes: 420, kind: "oura", shortest: 170 });
+  });
   it("a night typed in never speaks over a measured main sleep of that morning", () => {
     let seed = 362; const rand = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n; };
     const base = Date.parse("2027-03-08T00:00:00Z"); const at = (min: number) => new Date(base + min * 60_000).toISOString();
@@ -89,8 +93,9 @@ describe("two nights that began on one date", () => {
       const days = [...Map.groupBy(samples, (s) => localDateOf(s.start_time, TZ)).values()].map((s) => rollUpDay(s, TZ));
       const wake = (s: { end: string }) => addDays(localDateOf(s.end, TZ), -1);
       for (const [evening, n] of filedNights(days, manual, TZ)) {
-        const main = days.flatMap((d) => d.sleeps ?? []).filter((s) => s.minutes >= 180 && wake(s) === evening && !(hourOf(s.start) >= 12 && localDateOf(s.start, TZ) === localDateOf(s.end, TZ)));
-        for (const minutes of [...main.map((s) => s.minutes), ...manual.filter((m) => wake(m) === evening).map((m) => m.minutes), nightMinutes(n)!]) expect(n.shortest).toBeLessThanOrEqual(minutes);
+        const main = days.flatMap((d) => d.sleeps ?? []).concat(manual.map((m) => ({ ...m, kind: "manual" })))
+          .filter((s) => s.minutes >= 180 && wake(s) === evening && !(hourOf(s.start) >= 12 && localDateOf(s.start, TZ) === localDateOf(s.end, TZ)));
+        for (const minutes of [...main.map((s) => s.minutes), nightMinutes(n)!]) expect(n.shortest).toBeLessThanOrEqual(minutes);
       }
     }
   });

@@ -49,25 +49,32 @@ function speaker<D extends Measured>(all: readonly Slept<D>[]): Slept<D> | null 
     if (!kept.some((k) => overlap(k, s))) kept.push(s);
   return kept.reduce<Slept<D> | null>((held, s) => (!held || s.minutes > held.minutes ? s : held), null);
 }
+/** Those that ran through the night, once one of them is a main sleep: a sleep begun later that day then neither stands in for them nor contradicts them. */
+function throughNight<S extends Span & { minutes: number }>(all: readonly S[], tz: string): S[] | null {
+  const kept = all.filter((s) => !daytime(s, tz));
+  return kept.some((s) => s.minutes >= NAP_UNDER_MIN) ? kept : null;
+}
 /** Measured and typed nights side by side, both under the evening before the morning they ended where the person is, so two records of one
- * morning always meet and the measured one speaks. A measured afternoon nap (under 3 h) never stands in for a night, measured or typed; one that
+ * morning always meet and the measured one speaks. A measured nap (under 3 h, at any hour) never stands in for a night, measured or typed; one that
  * overlaps the sleep typed in is no nap but a record of that same sleep. A sleep that ran through the night (3 h or more) speaks before one begun later that day. */
 export function filedNights<D extends Measured, T extends Typed>(days: readonly D[], typed: readonly T[], tz: string): Map<string, FiledNight<D, T>> {
   const measured = new Map<string, Slept<D>[]>(); const every = days.flatMap((day) => (day.sleeps ?? []).map((s) => ({ ...s, day })));
   for (const s of every) measured.set(eveningOf(s, tz), [...(measured.get(eveningOf(s, tz)) ?? []), s]);
+  // Typed sleeps nobody corrected since: a later save of the same hours replaces the earlier one.
+  const standing = typed.filter((s) => !typed.some((o) => overlap(o, s) && Date.parse(o.savedAt) > Date.parse(s.savedAt))).map((s) => ({ ...s, minutes: spanMinutes(s) }));
   const logged = typedNights(typed, tz); const out = new Map<string, FiledNight<D, T>>();
   for (const evening of new Set([...measured.keys(), ...logged.keys()])) {
     const manual = logged.get(evening) ?? null; const all = measured.get(evening) ?? [];
     const night = manual && !isNap(manual, spanMinutes(manual), tz) ? manual : null;
-    const nights = all.filter((s) => !isNap(s, s.minutes, tz) || (night && overlap(s, night)));
-    const overnight = nights.filter((s) => !daytime(s, tz)); const main = overnight.some((s) => s.minutes >= NAP_UNDER_MIN) ? overnight : nights;
-    const slept = speaker(main.length || night ? main : all);
-    // Two devices can end one sleep on either side of midnight, so a record of the same hours counts whichever morning it was filed under.
-    const said = [...main, ...(slept ? every.filter((s) => overlap(s, slept)) : [])].map((s) => s.minutes);
-    const typedToo = typed.filter((s) => eveningOf(s, tz) === evening && (s === manual || !typed.some((o) => o !== s && overlap(o, s) && Date.parse(o.savedAt) >= Date.parse(s.savedAt)))).map(spanMinutes);
-    const least = [...said, ...typedToo].filter((m) => m >= NAP_UNDER_MIN);
-    const spoken = slept?.minutes ?? (manual && spanMinutes(manual));
-    out.set(evening, { day: slept?.day ?? null, minutes: slept?.minutes ?? null, kind: slept?.kind ?? null, manual, shortest: spoken === null ? null : Math.min(spoken, ...least) });
+    const nights = all.filter((s) => s.minutes >= NAP_UNDER_MIN || (night ? overlap(s, night) : !daytime(s, tz)));
+    const main = throughNight(nights, tz) ?? nights;
+    const slept = speaker(main.length || night ? main : all); const spoken = slept ?? manual;
+    // Measured and typed weigh the same here. Of the same hours every record counts, however short and whichever morning it was filed under
+    // (two devices can end one sleep on either side of midnight); of other hours, only one that could itself be the main sleep.
+    const said = [...every, ...standing]; const morning = said.filter((s) => s.minutes >= NAP_UNDER_MIN && eveningOf(s, tz) === evening);
+    const least = [...(throughNight(morning, tz) ?? morning), ...said.filter((s) => spoken && overlap(s, spoken))].map((s) => s.minutes);
+    out.set(evening, { day: slept?.day ?? null, minutes: slept?.minutes ?? null, kind: slept?.kind ?? null, manual,
+      shortest: spoken === null ? null : Math.min(slept?.minutes ?? spanMinutes(spoken), ...least) });
   }
   return out;
 }

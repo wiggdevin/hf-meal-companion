@@ -33,6 +33,10 @@ describe("GET /api/health/daily", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
+  it("keeps exact bed and wake times on the server", async () => {
+    vi.mocked(mergedDays).mockResolvedValue([{ ...WATCH_DAY, sleeps: [{ minutes: 420, start: "2026-09-15T04:00:00Z", end: "2026-09-15T11:00:00Z", kind: "oura" }] }]);
+    expect(await (await get(Q)).json()).toEqual({ days: [WATCH_DAY], sources: [SRC] });
+  });
   it("503s when flag unset, 401s without session, and returns user-1 days/unrounded RHR+HRV", async () => {
     vi.stubEnv("HEALTH_INGEST_ENABLED", "");
     expect((await get(Q)).status).toBe(503);
