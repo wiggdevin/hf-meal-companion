@@ -72,6 +72,7 @@ describe("the sentence", () => {
     ["a meal hours past is not a reason to wait", { workout: pending, meal: meal("08:00"), meals: "next", minutes: 780, after: null }, "Bean stew was planned for 8:00 am and isn't logged. Lower A is still open."],
     ["no meal planned is not all meals eaten", { workout: todaysWorkout(null, [ran]), meal: null, meals: "unplanned", minutes: 780, after: null }, "Training's done. No other meal is planned yet."],
     ["everything done", { workout: todaysWorkout(null, [ran]), meal: null, meals: "done", minutes: 780, after: null }, "Training and meals are done. The rest is sleep."],
+    ["done, food hours away", { workout: todaysWorkout(null, [ran]), meal: meal("18:30"), meals: "next", minutes: 800, after: null }, "Training's done. Next up is Bean stew at 6:30 pm."],
     ["done, food left", { workout: todaysWorkout(null, [ran]), meal: meal("18:30"), meals: "next", minutes: 1050, after: null }, "Training's done. Now eat: Bean stew, planned for 6:30 pm."],
     ["rest", { workout: todaysWorkout(null, []), meal: meal("18:30"), meals: "next", minutes: 1050, after: { name: "Lower A", when: "tomorrow" } }, "Rest day. Lower A is next, tomorrow."],
   ])("%s", (_, input, words) => { expect(daySentence(input)).toBe(words); });
@@ -83,6 +84,7 @@ describe("food and sleep", () => {
     expect(foodLeft(macros(2000), macros(800, 60), true).kcal).toBe("Up to 1,200 kcal left");
   });
   it("a short night eases the session and leaves the food alone; after the session it says nothing", () => {
+    expect(easeOff({ workout: pending, sleep: 300, dynamic: null, offered: true })).toBe("Short night. Leave two reps in reserve on every set.");
     expect(easeOff({ workout: pending, sleep: 300, dynamic: null })).toBe("Short night. Leave two reps in reserve on every set. Your food isn't cut for it.");
     expect(easeOff({ workout: pending, sleep: 420, dynamic: dynamic({ recoveryState: "recovering" }) })).toContain("still recovering");
     expect(easeOff({ workout: pending, sleep: null, dynamic: null })).toBeNull();

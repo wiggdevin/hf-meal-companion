@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { buttonClasses } from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import RuleMark from "@/components/ui/RuleMark";
 import type { AccountHandle } from "@/lib/device/account";
@@ -29,7 +30,7 @@ function NextMealBody({ h, now }: { h: AccountHandle; now: DayNow }) {
     meta={left ? `${left.kcal} · ${left.protein}` : undefined}>
     <div className="flex items-center gap-3">
       <p className="m-0 min-w-0 flex-1 break-words text-body text-charcoal">{words}</p>
-      <Link href="/" className="inline-flex min-h-11 shrink-0 items-center px-2 text-body text-charcoal underline">Open Today</Link>
+      <Link href="/" className={buttonClasses({ variant: next && !checking ? "primary" : "secondary" })}>Open Today</Link>
     </div><RuleMark mark={checking ? null : next?.mark} />
   </CardFrame>;
 }

@@ -12,5 +12,5 @@ export default function TrainRow({ date, minutes }: { date: string; minutes?: nu
   const workout = useMemo(() => workoutOn(parseProgramDoc(program), plannedOn(parseSchedule(schedule), date), date), [program, schedule, date]);
   if (!workout) return null;
   const amount = minutes ? `${minutes} min today` : workout.minutes ? `About ${workout.minutes} min` : "Open";
-  return <Link href="/train" className="nextMeal trainRow"><div><span>Train</span><b>{workout.name}</b></div><span>{amount}</span></Link>;
+  return <Link href="/train" className="nextMeal trainRow"><div><span>Train</span><b>{workout.name}</b></div><span>{amount}</span><span aria-hidden="true">›</span></Link>;
 }

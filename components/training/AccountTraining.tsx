@@ -123,7 +123,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
         action={{ label: "Open it", onClick: () => setChosen(session.id) }}>
         This session is open as well. Open it to go on with it, finish it or discard it.</Notice>)}
       {shown && <FinishMoment key={`done:${shown.session.id}`} h={h} held={shown} sessions={sessions} program={activeProgram}
-        today={today} arrived={arrived === shown.session.id} />}
+        today={today} arrived={arrived === shown.session.id} onClose={() => { setChosen(null); setArrived(null); }} />}
       {shown?.session.status === "finished" && <NextMealRow h={h} endedAt={shown.session.endedAt} />}
       {shown && <SessionView key={shown.session.id} store={store} held={shown}
         onFinished={() => { setChosen(shown.session.id); setArrived(shown.session.id); }} onDiscarded={() => setChosen(null)}
@@ -135,7 +135,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
       {!shown && !logging && <>
         <YourDay h={h} view={view} program={activeProgram} planned={planned} />
         <CoachCorner h={h} store={store} tz={tz} />
-        <TrainHero program={activeProgram} due={due} planned={planned} logRun={logRun} logRide={logRide} refusal={startRefusal}
+        <TrainHero program={activeProgram} due={due} next={due === "later" ? workoutAfter(activeProgram, today)?.when ?? null : null} planned={planned} logRun={logRun} logRide={logRide} refusal={startRefusal}
           onStartDay={(d, e) => { void startDay(d, e); }} onStartPlanned={(n) => { void start("lift", n); }}
           onStartLift={() => { void start("lift", null); }} onStartRide={() => { void start("ride", null); }}
           onLog={setLogging} onPick={() => setActiveTab("programs")} onBuild={() => setBuilderOpen(true)} />
@@ -180,8 +180,8 @@ function SendState({ store, held, reached, announce }: { store: TrainingStore; h
     {!saved && online && reached === false && <Button variant="ghost" onClick={() => { void store.sync(true); }}>Send now</Button>}
   </div>;
 }
-function TrainHero({ program, due, planned, logRun, logRide, refusal, onStartDay, onStartPlanned, onStartLift, onStartRide, onLog, onPick, onBuild }: {
-  program: ProgramDoc | null; due: "now" | "done" | "later"; planned: string | null; logRun: Ref<HTMLButtonElement>; logRide: Ref<HTMLButtonElement>; refusal: Refusal;
+function TrainHero({ program, due, next, planned, logRun, logRide, refusal, onStartDay, onStartPlanned, onStartLift, onStartRide, onLog, onPick, onBuild }: {
+  program: ProgramDoc | null; due: "now" | "done" | "later"; next: string | null; planned: string | null; logRun: Ref<HTMLButtonElement>; logRide: Ref<HTMLButtonElement>; refusal: Refusal;
   onStartDay: (d: ProgramDayDoc, e: Equipment) => void; onStartPlanned: (n: string) => void;
   onStartLift: () => void; onStartRide: () => void; onLog: (k: DistanceKind) => void; onPick: () => void; onBuild: () => void;
 }) {
@@ -196,12 +196,12 @@ function TrainHero({ program, due, planned, logRun, logRide, refusal, onStartDay
         {program && <Button variant="ghost" size="sm" onClick={onBuild}>Edit</Button>}</div>
       <div className="media-card-layer flex flex-col gap-3">
         {program && progress ? <>
-          <div className="flex flex-col gap-1"><p className="train-mono-meta m-0">{program.name}</p>
+          <div className="flex flex-col gap-1"><p className="train-mono-meta m-0">{next ? `Next, ${next}` : program.name}</p>
             <h2 className="train-hero-title m-0">{progress.todayDay.name}</h2></div>
           <div className="train-hero-stats"><span>{`${progress.todayDay.exercises.length} exercises`}</span>
             <span>{`~${progress.todayDay.minutes} min`}</span><span>{equipLabel(program.equipment)}</span></div>
           <BtnRow><Button variant={due === "now" ? "primary" : "secondary"} size="lg" block
-            onClick={() => onStartDay(progress.todayDay, program.equipment)}>{due === "done" ? `Do ${progress.todayDay.name} again` : `Start ${progress.todayDay.name}`}</Button></BtnRow>
+            onClick={() => onStartDay(progress.todayDay, program.equipment)}>{due === "done" ? `Do ${progress.todayDay.name} again` : next ? "Start early" : `Start ${progress.todayDay.name}`}</Button></BtnRow>
         </> : <>
           <div className="flex flex-col gap-1"><h2 className="train-hero-title m-0">Pick a program</h2>
             <p className="m-0 text-body opacity-70">Strength, hybrid run + lift, mobility, or 25-min circuits fitted to your week.</p></div>

@@ -86,6 +86,8 @@ export const mealsAhead = (slots: ResolvedDay["slots"], next: NextMeal | null): 
 export const minutesUntil = (time: string, minutes: number) => { const [h, m] = time.split(":").map(Number); return h * 60 + m - minutes; };
 
 const about = (n: number | null) => (n === null ? "" : `, about ${n} min`);
+/** A meal this close is eaten now; one further off is only what comes next. */
+export const EAT_NOW_MIN = 90;
 const LOOK_FIRST = "Check your next meal on Today before you eat it.";
 
 /** One sentence on what comes next. A meal the rules have not cleared is never named, and never told to be eaten. */
@@ -104,7 +106,7 @@ export function daySentence(p: {
   }
   if (done.length > 0) {
     if (!meal) return meals === "done" ? "Training and meals are done. The rest is sleep." : "Training's done. No other meal is planned yet.";
-    return meal.mark ? `Training's done. ${LOOK_FIRST}` : `Training's done. Now eat: ${meal.name}, planned for ${at}.`;
+    return meal.mark ? `Training's done. ${LOOK_FIRST}` : gap > EAT_NOW_MIN ? `Training's done. Next up is ${meal.name} at ${at}.` : `Training's done. Now eat: ${meal.name}, planned for ${at}.`;
   }
   if (after) return `Rest day. ${after.name} is next, ${after.when}.`;
   if (!meal) return meals === "done" ? "No session planned today, and every planned meal is logged." : "No session planned today, and no other meal yet.";
@@ -128,13 +130,14 @@ export function lastNight(nights: readonly Night[], today: string): number | nul
   const of = (d: string) => { const n = nights.find((x) => x.date === d); return n?.minutes ?? n?.manual?.minutes ?? null; };
   return of(shiftCalendarDay(today, -1)) ?? of(today);
 }
-export function easeOff(p: { workout: TodaysWorkout; sleep: number | null; dynamic: LiquidDynamicResult | null }): string | null {
+export function easeOff(p: { workout: TodaysWorkout; sleep: number | null; dynamic: LiquidDynamicResult | null;
+  /** The rest-day food offer is on screen and speaks for the food. */ offered?: boolean }): string | null {
   const { workout: { planned, met }, sleep, dynamic } = p;
   if (!planned || met) return null;
   const short = sleep !== null && sleep < SHORT_NIGHT_MIN;
   if (!short && dynamic?.recoveryState !== "recovering") return null;
   const why = short ? "Short night." : "You're still recovering.";
-  return `${why} ${planned.kind === "run" ? "Keep the pace easy" : "Leave two reps in reserve on every set"}. Your food isn't cut for it.`;
+  return `${why} ${planned.kind === "run" ? "Keep the pace easy" : "Leave two reps in reserve on every set"}.${p.offered ? "" : " Your food isn't cut for it."}`;
 }
 
 /** Food is on rest-day numbers while a session is planned or done, and nobody chose that. `unadjusted` is a fresh answer that no daily adjustment runs:

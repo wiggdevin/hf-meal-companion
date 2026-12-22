@@ -2,12 +2,12 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import RuleMark from "@/components/ui/RuleMark";
-import Button from "@/components/ui/Button";
+import Button, { buttonClasses } from "@/components/ui/Button";
 import type { AccountHandle } from "@/lib/device/account";
 import { savePlanDay } from "@/lib/plan-day-client";
 import { dayHasPartialNutrition } from "@/lib/resolve";
 import { resolveTargets } from "@/lib/targets";
-import { adjustedLeft, daySentence, easeOff, finishedOn, foodLeft, foodMoved, mealsAhead, restDayFood, SHORT_NIGHT_MIN, sleepText, todaysWorkout,
+import { adjustedLeft, daySentence, EAT_NOW_MIN, easeOff, finishedOn, foodLeft, foodMoved, mealsAhead, minutesUntil, restDayFood, SHORT_NIGHT_MIN, sleepText, todaysWorkout,
   trainNote, workoutAfter, workoutOn } from "@/lib/training/day-brief";
 import type { ProgramDoc } from "@/lib/training/program-builder";
 import type { StoredDay } from "@/lib/types";
@@ -23,6 +23,7 @@ export default function YourDay(props: Props) {
   const { day, again } = useDayNow();
   return hasTargets(day) ? <Card {...props} now={day} again={again} /> : null;
 }
+const LINK = "inline-flex min-h-11 items-center underline underline-offset-4";
 const Part = ({ label, value, note, state }: { label: string; value: ReactNode; note: string | null; state: "done" | "next" | "quiet" }) =>
   <li className="day-part" data-state={state}><span className="train-mono-overline">{label}</span>
     <strong>{value}</strong>{note && <span>{note}</span>}</li>;
@@ -41,12 +42,12 @@ function Card({ h, view, program, planned, now, again }: Props & { now: DayNow; 
     <p className="train-mono-overline m-0">Your day</p><p className="day-words m-0">Checking your plan</p></section>;
   const { day, next, checking } = food; const partial = dayHasPartialNutrition(day);
   const left = foodLeft(food.day.targets, day.consumed, partial);
-  const ease = easeOff({ workout, sleep, dynamic });
   const moved = [foodMoved(dynamic), adjustedLeft(dynamic, food.day.targets, day.consumed, partial)].filter(Boolean).join(" ");
   const swap = restDayFood({ workout, dayType: day.dayType, override, unadjusted,
     training: resolveTargets("training-10", store.settings, today)?.macros ?? null,
     rest: resolveTargets("rest", store.settings, today)?.macros ?? null });
-  const plan = workout.planned;
+  const ease = easeOff({ workout, sleep, dynamic, offered: swap !== null });
+  const plan = workout.planned; const eatNow = !checking && workout.met && next !== null && !next.mark && minutesUntil(next.time, minutes) <= EAT_NOW_MIN;
   const fuelUp = async () => {
     setSave("saving");
     let changed = false;
@@ -62,9 +63,10 @@ function Card({ h, view, program, planned, now, again }: Props & { now: DayNow; 
     <h2 className="day-words m-0">{checking ? "Checking your plan"
       : daySentence({ workout, meal: next, meals: mealsAhead(day.slots, next), minutes, after: workoutAfter(program, today) })}</h2>
     {!checking && next?.mark && <div className="flex flex-wrap items-center gap-x-4 gap-y-1"><RuleMark mark={next.mark} />
-      <Link href="/" className="inline-flex min-h-11 items-center underline">Open Today</Link></div>}
+      <Link href="/" className={LINK}>Open Today</Link></div>}
+    {eatNow && <Link href="/" className={buttonClasses({ variant: "primary" })}>Open Today</Link>}
     <ul className="day-strip">
-      <Part label="Fuel" value={left.kcal} note={left.protein} state={workout.met && next && !next.mark ? "next" : "quiet"} />
+      <Part label="Fuel" value={left.kcal} note={left.protein} state={eatNow ? "next" : "quiet"} />
       <Part label="Train" value={plan && !workout.met ? plan.name : workout.done.length > 0 ? "Done" : "Rest day"}
         note={trainNote(workout)}
         state={plan && !workout.met ? "next" : workout.met ? "done" : "quiet"} />
@@ -74,10 +76,10 @@ function Card({ h, view, program, planned, now, again }: Props & { now: DayNow; 
     {ease && <p className="day-note m-0">{ease}</p>}
     {moved && <p className="day-note m-0">{moved}</p>}
     {swap && <div className="day-swap">
-      <p className="m-0">{`Your food is set for a rest day. A training day moves it from ${swap.from.toLocaleString("en-US")} to ${swap.to.toLocaleString("en-US")} kcal.`}</p>
+      <p className="m-0">{`Your food is set for a rest day: ${swap.from.toLocaleString("en-US")} kcal. A training day is ${swap.to.toLocaleString("en-US")}.`}</p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button variant="secondary" disabled={save === "saving"} onClick={() => { void fuelUp(); }}>Fuel today as a training day</Button>
-        <Link href="/settings#goals" className="inline-flex min-h-11 items-center underline">Set training days</Link></div>
+        <Link href="/settings#goals" className={LINK}>Set training days</Link></div>
       {save !== null && save !== "saving" && <AlertLine text={save} />}</div>}
   </section>;
 }
