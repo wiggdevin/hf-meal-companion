@@ -28,35 +28,46 @@ export function typedNights<T extends Typed>(typed: readonly T[], tz: string): M
   return out;
 }
 
-type Measured = Pick<DailyHealthRow, "local_date" | "sleep_minutes" | "provenance">;
-/** One evening: the day's row that measured its sleep, if any, and what was typed in for it. `minutes` is the measured figure. */
-export type FiledNight<D, T> = { day: D | null; minutes: number | null; manual: T | null };
-/** Measured and typed nights side by side, both under the evening before the morning they ended, so two records of one morning always meet
- * and the measured one speaks. A day's row files its sleep under the date it began, which for a bedtime past midnight is a day later. The row
- * that began in the evening wins over a later sleep that day, and a measured afternoon nap never stands in for a night. */
+type Measured = Pick<DailyHealthRow, "local_date" | "sleeps">;
+/** One evening: the measured sleep with the daily row it came from, if any, and what was typed in for it. `minutes` is the measured figure. */
+export type FiledNight<D, T> = { day: D | null; minutes: number | null; kind: string | null; manual: T | null };
+type Slept<D> = { day: D; minutes: number; kind: string; from: number; to: number };
+/** The longest sleep of a morning speaks for it, and pieces hours apart are never added up. Two records of the same hours are one sleep: the earlier start stands. */
+const speaksOver = <D>(a: Slept<D>, b: Slept<D>) => (a.from < b.to && b.from < a.to ? a.from < b.from : a.minutes > b.minutes);
+/** Measured and typed nights side by side, both under the evening before the morning they ended where the person is, so two records of one
+ * morning always meet and the measured one speaks. A measured afternoon nap never stands in for a night, measured or typed. */
 export function filedNights<D extends Measured, T extends Typed>(days: readonly D[], typed: readonly T[], tz: string): Map<string, FiledNight<D, T>> {
-  const out = new Map<string, FiledNight<D, T>>(); const naps = new Map<string, D>();
-  for (const day of days) {
-    if (day.sleep_minutes === null) continue;
-    const end = day.provenance.sleep_asleep?.end;
-    const evening = end ? addDays(local(end, tz).date, -1) : day.local_date;
-    // Only the end is kept with the row; time asleep puts the start late enough to tell an afternoon from a night.
-    const nap = end !== undefined && isNap({ start: new Date(Date.parse(end) - day.sleep_minutes * 60_000).toISOString(), end }, tz);
-    if (nap) naps.set(evening, day);
-    else if (!out.has(evening) || day.local_date === evening) out.set(evening, { day, minutes: day.sleep_minutes, manual: null });
+  const [nights, naps] = [new Map<string, Slept<D>>(), new Map<string, Slept<D>>()];
+  for (const day of days) for (const s of day.sleeps ?? []) {
+    const into = isNap(s, tz) ? naps : nights; const evening = addDays(local(s.end, tz).date, -1); const held = into.get(evening);
+    const slept = { day, minutes: s.minutes, kind: s.kind, from: Date.parse(s.start), to: Date.parse(s.end) };
+    if (!held || speaksOver(slept, held)) into.set(evening, slept);
   }
-  for (const [evening, manual] of typedNights(typed, tz)) out.set(evening, { ...(out.get(evening) ?? { day: null, minutes: null }), manual });
-  for (const [evening, day] of naps) if (!out.has(evening)) out.set(evening, { day, minutes: day.sleep_minutes, manual: null });
+  const logged = typedNights(typed, tz); const out = new Map<string, FiledNight<D, T>>();
+  for (const evening of new Set([...nights.keys(), ...naps.keys(), ...logged.keys()])) {
+    const manual = logged.get(evening) ?? null;
+    const slept = nights.get(evening) ?? (manual && !isNap(manual, tz) ? undefined : naps.get(evening));
+    out.set(evening, { day: slept?.day ?? null, minutes: slept?.minutes ?? null, kind: slept?.kind ?? null, manual });
+  }
   return out;
+}
+/** How far around a range the rows of its nights can lie: one begun after midnight is a day on, and a row dated in another time zone one more either way. */
+export const nightReach = (from: string, to: string) => ({ from: addDays(from, -1), to: addDays(to, 2) });
+/** The nights of a range, one for each daily row in it, with that row's heart and readiness figures. They go with the first night the row measured, and are shown once. */
+export function nightsIn<D extends Measured, T extends Typed>(days: readonly D[], typed: readonly T[], tz: string, from: string, to: string) {
+  const filed = filedNights(days, typed, tz); const owner = new Map<D, string>();
+  for (const [evening, { day }] of filed) if (day && evening < (owner.get(day) ?? "9999")) owner.set(day, evening);
+  return days.filter((d) => d.local_date >= from && d.local_date <= to).map((d) => {
+    const date = d.local_date; const night = filed.get(date) ?? { day: null, minutes: null, kind: null, manual: null };
+    const body = night.day && owner.get(night.day) === date ? night.day : (owner.get(d) ?? date) === date ? d : null;
+    return { date, ...night, body };
+  });
 }
 
 type Night = Pick<SleepNight, "date" | "minutes"> & { manual?: Pick<ManualSleep, "minutes"> | null };
 export const nightMinutes = (n: { minutes: number | null; manual?: Pick<ManualSleep, "minutes"> | null } | undefined): number | null => n?.minutes ?? n?.manual?.minutes ?? null;
-/** The night filed under yesterday evening, else one filed today: the order the food engine reads them in. */
+/** The night that ended this morning, or none: the one the food engine reads. */
 export function lastNight<T extends Night>(nights: readonly T[], today: string): T | null {
-  for (const date of [addDays(today, -1), today]) {
-    const night = nights.find((n) => n.date === date);
-    if (night && nightMinutes(night) !== null) return night;
-  }
-  return null;
+  const night = nights.find((n) => n.date === addDays(today, -1));
+  return night && nightMinutes(night) !== null ? night : null;
 }

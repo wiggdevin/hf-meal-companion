@@ -106,7 +106,7 @@ function dominantOf(sessions: Session[]): WorkoutModality | null {
 function recoveryOf(date: string, days: LiquidRecentDay[]): { recovery: RecoveryState; sleepMinutes: number | null } {
   const byDate = new Map(days.map((d) => [d.date, d]));
   const [today, prev] = [byDate.get(date), byDate.get(addDays(date, -1))];
-  const sleep = prev?.sleepMinutes ?? today?.sleepMinutes ?? null; // night filed under day it began
+  const sleep = prev?.sleepMinutes ?? null; // Filed under the evening before the morning it ended (lib/health/night.ts): one under today has not ended yet.
   const [readiness, hrv, rhr] = [today?.readiness ?? prev?.readiness ?? null, today?.hrv ?? prev?.hrv ?? null, today?.rhr ?? prev?.rhr ?? null];
   const history = days.filter((d) => d.date < addDays(date, -1) && d.date >= addDays(date, -WEEKLY_ROLL_DAYS));
   const [hrvs, rhrs] = [history.map((d) => d.hrv).filter((v): v is number => v !== null), history.map((d) => d.rhr).filter((v): v is number => v !== null)];

@@ -85,7 +85,10 @@ export type DailyHealthRow = {
   local_date: string; steps: number | null; active_kcal: number | null; sleep_minutes: number | null;
   body_mass_kg: number | null; sources: string[]; resting_heart_rate: number | null; hrv_sdnn: number | null;
   readiness_score: number | null; provenance: Record<string, { kind: string; end: string }>;
+  /** Each sleep that began on this date, with its real start and end. `sleep_minutes` is the whole date: it can add up two nights and a nap. */
+  sleeps?: DailySleep[];
 };
+export type DailySleep = { minutes: number; start: string; end: string; kind: string };
 export type DailyHealthResponse = {
   days: DailyHealthRow[];
   sources: { id: string; kind: string; device_label: string | null; last_received_at: string | null; revoked: boolean }[];

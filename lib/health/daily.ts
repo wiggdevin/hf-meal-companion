@@ -1,5 +1,5 @@
 // Pure daily health merge rules matching the §3.5 contract (shared by dashboard, MCP, and roll-up).
-import type { DailyHealthRow, NormalizedSample } from "@/lib/health/contract";
+import type { DailyHealthRow, DailySleep, NormalizedSample } from "@/lib/health/contract";
 import { unionNonOverlappingDetail, type Interval } from "@/lib/health/intervals";
 import { LB_PER_KG, toCanonical } from "@/lib/health/units";
 
@@ -133,6 +133,18 @@ export function healthKitSleepDates(samples: NormalizedSample[]): Map<Normalized
   return dates;
 }
 
+/** The sleeps that began on one date, apart: a night begun after midnight, a nap and the next night can share it. Each is measured by the same rule as the date. */
+function sleepsOf(ordered: NormalizedSample[]): DailySleep[] {
+  const sessions: { samples: NormalizedSample[]; start: string; end: string }[] = [];
+  for (const s of ordered) {
+    const held = sessions.at(-1);
+    if (held && Date.parse(s.start_time) - Date.parse(held.end) <= SLEEP_SESSION_GAP_MS) {
+      held.samples.push(s); if (Date.parse(s.end_time) > Date.parse(held.end)) held.end = s.end_time;
+    } else sessions.push({ samples: [s], start: s.start_time, end: s.end_time });
+  }
+  return sessions.map(({ samples, start, end }) => { const { value, source } = sleepAttribution(samples); return { minutes: Math.round(value), start, end, kind: source.kind }; });
+}
+
 export function rollUpDay(samples: NormalizedSample[], tz: string): DailyHealthRow {
   if (samples.length === 0) throw new Error("rollUpDay needs at least one sample");
   const ordered = [...samples].sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
@@ -143,7 +155,7 @@ export function rollUpDay(samples: NormalizedSample[], tz: string): DailyHealthR
   const energy = ordered.filter((s) => s.type === "active_energy");
   if (energy.length > 0) { const r = activityAttribution(energy); row.active_kcal = Math.round(r.value); row.provenance.active_energy = r.source; }
   const sleep = ordered.filter((s) => s.type === "sleep_asleep");
-  if (sleep.length > 0) { const r = sleepAttribution(sleep); row.sleep_minutes = Math.round(r.value); row.provenance.sleep_asleep = r.source; }
+  if (sleep.length > 0) { const r = sleepAttribution(sleep); row.sleep_minutes = Math.round(r.value); row.provenance.sleep_asleep = r.source; row.sleeps = sleepsOf(sleep); }
   const weighIns = ordered.filter((s) => s.type === "body_mass");
   if (weighIns.length > 0) {
     const ingest = weighIns.filter((s) => s.source_kind !== "manual"); // scale beats manual entry
