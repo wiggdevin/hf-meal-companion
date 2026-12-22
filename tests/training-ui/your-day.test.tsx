@@ -38,6 +38,7 @@ describe("your day", () => {
   it("joins the plan, the next meal and a short night, and offers training food on a rest-day target", async () => {
     food(); program(2); body.nights = { nights: [{ date: "2027-03-09", minutes: 320 }] };
     await openTrain(); const c = await card();
+    expect(screen.getByRole("button", { name: "Start Lower A" }).className).toContain("btn-primary");
     expect(c.textContent).toContain("There's time for Lower A before Bean stew at 6:30 pm.");
     expect(c.textContent).toContain("900 kcal left"); await within(c).findByText("5 h 20 min");
     expect(c.textContent).toContain("Leave two reps in reserve on every set. Your food isn't cut for it.");
@@ -56,16 +57,18 @@ describe("your day", () => {
     expect(c.textContent).toContain("Rest day. Lower A is next, on Friday."); await within(c).findByText("No reading");
     expect(within(c).queryByRole("button")).toBeNull();
     expect(screen.getByText("Next session · Lower A")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Start Lower A" }).className).toContain("btn-secondary");
   });
   it("without targets there is no card", async () => { program(2); await openTrain(); expect(screen.queryByRole("region", { name: "Your day" })).toBeNull(); });
 });
 describe("the finish", () => {
   it("shows what was done, then the food left; the next visit counts the session as done", async () => {
-    food(); await finishedLift();
+    food(); program(2); await finishedLift();
     const done = await screen.findByRole("region", { name: "Session finished" });
     expect(done.textContent).toMatch(/45min1set300 (kg|lb)lifted/); expect(done.textContent).toContain("Squat");
     await screen.findByText(/900 kcal left · /);
     await reopen(); food(); await act(async () => { window.dispatchEvent(new Event("focus")); });
     const c = await card(); expect(c.textContent).toContain("Training's done. Now eat: Bean stew");
+    expect(screen.getByRole("button", { name: "Do Lower A again" }).className).toContain("btn-secondary");
   });
 });

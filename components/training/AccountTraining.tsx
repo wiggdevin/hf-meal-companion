@@ -9,7 +9,7 @@ import Notice from "@/components/ui/Notice";
 import Segmented, { tabId } from "@/components/ui/Segmented";
 import { type AccountHandle } from "@/lib/device/account";
 import { todayIso } from "@/lib/settings/date";
-import { workoutOn } from "@/lib/training/day-brief";
+import { finishedOn, todaysWorkout, workoutOn } from "@/lib/training/day-brief";
 import type { DistanceUnit } from "@/lib/training/device-prefs";
 import { timeText, titleText } from "@/lib/training/figures";
 import { movementGuideFor } from "@/lib/training/movement-guide";
@@ -106,6 +106,8 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
     action={{ label: "Try again", onClick: () => { void store.reload().then(() => store.sync(true)); } }}>
     Training sessions are kept there first, so none can be started until it works. Private browsing can cause this.</Notice>;
   if (!view.sessions) return null;
+  const onPlan = workoutOn(activeProgram, null, todayIso());
+  const due = !onPlan ? "later" : todaysWorkout(onPlan, finishedOn(todayIso(), view.sessions, view.recent)).met ? "done" : "now";
   return (
     <section aria-label="Training sessions" className="flex flex-col gap-4">
       <SessionMessages store={store} sessions={sessions} unreadable={view.unreadable} shownId={shown?.session.id ?? null} />
@@ -128,12 +130,12 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
       {!shown && !logging && <>
         <YourDay h={h} view={view} program={activeProgram} planned={planned} />
         <CoachCorner h={h} store={store} tz={tz} />
-        <TrainHero program={activeProgram} planned={planned} logRun={logRun} logRide={logRide} refusal={startRefusal}
+        <TrainHero program={activeProgram} due={due} planned={planned} logRun={logRun} logRide={logRide} refusal={startRefusal}
           onStartDay={(d, e) => { void startDay(d, e); }} onStartPlanned={(n) => { void start("lift", n); }}
           onStartLift={() => { void start("lift", null); }} onStartRide={() => { void start("ride", null); }}
           onLog={setLogging} onPick={() => setActiveTab("programs")} onBuild={() => setBuilderOpen(true)} />
         {progress && <SessionBreakdown day={progress.todayDay}
-          today={workoutOn(activeProgram, null, todayIso())?.name === progress.todayDay.name} />}
+          today={due !== "later"} />}
       </>}
       <div hidden={shown !== null || logging !== null}>
         <TrainTabs h={h} store={store} view={view} tz={tz} unit={preferredDistance(h)} activeTab={activeTab}
@@ -172,8 +174,8 @@ function SendState({ store, held, reached }: { store: TrainingStore; held: Local
     {online && reached === false && <Button variant="ghost" onClick={() => { void store.sync(true); }}>Send now</Button>}
   </div>;
 }
-function TrainHero({ program, planned, logRun, logRide, refusal, onStartDay, onStartPlanned, onStartLift, onStartRide, onLog, onPick, onBuild }: {
-  program: ProgramDoc | null; planned: string | null; logRun: Ref<HTMLButtonElement>; logRide: Ref<HTMLButtonElement>; refusal: Refusal;
+function TrainHero({ program, due, planned, logRun, logRide, refusal, onStartDay, onStartPlanned, onStartLift, onStartRide, onLog, onPick, onBuild }: {
+  program: ProgramDoc | null; due: "now" | "done" | "later"; planned: string | null; logRun: Ref<HTMLButtonElement>; logRide: Ref<HTMLButtonElement>; refusal: Refusal;
   onStartDay: (d: ProgramDayDoc, e: Equipment) => void; onStartPlanned: (n: string) => void;
   onStartLift: () => void; onStartRide: () => void; onLog: (k: DistanceKind) => void; onPick: () => void; onBuild: () => void;
 }) {
@@ -192,8 +194,8 @@ function TrainHero({ program, planned, logRun, logRide, refusal, onStartDay, onS
             <h2 className="train-hero-title m-0">{progress.todayDay.name}</h2></div>
           <div className="train-hero-stats"><span>{`${progress.todayDay.exercises.length} exercises`}</span>
             <span>{`~${progress.todayDay.minutes} min`}</span><span>{equipLabel(program.equipment)}</span></div>
-          <BtnRow><Button variant="primary" size="lg" block
-            onClick={() => onStartDay(progress.todayDay, program.equipment)}>{`Start ${progress.todayDay.name}`}</Button></BtnRow>
+          <BtnRow><Button variant={due === "now" ? "primary" : "secondary"} size="lg" block
+            onClick={() => onStartDay(progress.todayDay, program.equipment)}>{due === "done" ? `Do ${progress.todayDay.name} again` : `Start ${progress.todayDay.name}`}</Button></BtnRow>
         </> : <>
           <div className="flex flex-col gap-1"><h2 className="train-hero-title m-0">Pick a program</h2>
             <p className="m-0 text-body opacity-70">Strength, hybrid run + lift, mobility, or 25-min circuits fitted to your week.</p></div>
