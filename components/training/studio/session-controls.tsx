@@ -16,6 +16,11 @@ import { BtnRow, Stack } from "../ui";
 import { useElapsed } from "../useClock";
 
 export type LiveProps = { store: TrainingStore; session: TrainingSession; onFinished: () => void; onDiscarded: () => void };
+/** The tap, or the last thing recorded since in another tab: a pause or an end never begins before what was already done. */
+const notBefore = (s: TrainingSession, tapped: string) => {
+  const now = Date.now();
+  return new Date(Math.max(Date.parse(tapped), ...s.history.map(({ op }) => Date.parse(op.at)).filter((t) => t <= now))).toISOString();
+};
 type Given = { details: Partial<SessionDetails>; baseRev: number };
 
 function finishText(s: TrainingSession): string {
@@ -53,14 +58,14 @@ export function useSessionControls({ store: base, session, onFinished, onDiscard
     try { if ((await Promise.all(inFlight.current)).every((failed) => failed === null)) await work(tapped); else unsaved(); }
     finally { closing.current = false; setHeld(false); }
   };
-  const pause = () => afterWrites(async (at) => {
-    const failed = await base.change(session.id, () => [{ type: paused ? "resume" : "pause", at }]);
+  const pause = () => afterWrites(async (tapped) => {
+    const failed = await base.change(session.id, (s) => [{ type: paused ? "resume" : "pause", at: notBefore(s, tapped) }]);
     setRefusal(failed); if (!failed) onSaid(paused ? "Resumed." : "Paused.");
   }, () => setRefusal({ code: "unsaved", message: `Not ${paused ? "resumed" : "paused"}: your last change could not be saved.` }));
   const finish = async (endedAt?: string) => {
     if (finishDisabled) { setAsking(null); return; }
     await afterWrites(async (tapped) => {
-      const failed = await base.end(session.id, { type: "finish", ...(endedAt ? { at: endedAt, endGiven: true } : { at: tapped }), ...given });
+      const failed = await base.end(session.id, (s) => ({ type: "finish", ...(endedAt ? { at: endedAt, endGiven: true } : { at: notBefore(s, tapped) }), ...given }));
       setAsking(null); setRefusal(failed); if (!failed) onFinished();
     }, () => setAsking(null));
   };
@@ -94,7 +99,7 @@ export function LiftBar({ session, controls: c }: { session: TrainingSession; co
         <span className="text-tiny text-muted">{c.paused ? "paused" : "active"}</span></div></div>
     {!tooLong && <><Button variant={c.paused ? "primary" : "secondary"} {...(c.held ? BUSY : {})} onClick={c.pause}>{c.paused ? "Resume" : "Pause"}</Button>
       <Button variant="secondary" {...(c.held ? BUSY : {})} onClick={() => c.ask("finish")}>Finish lift</Button></>}
-    {tooLong && <div className="basis-full"><EndTime session={session} disabled={c.held} onEnd={c.finishAt} /></div>}
+    {tooLong && <div className="basis-full"><EndTime session={session} held={c.held} onEnd={c.finishAt} /></div>}
     {c.refusal && <p role="alert" className="m-0 basis-full text-caption">{c.refusal.message}</p>}
   </header>;
 }
@@ -109,23 +114,25 @@ export function SessionHeader({ children, ...p }: Parameters<typeof useSessionCo
       <div className="flex items-baseline gap-2">
         <p role="timer" className="numeral m-0 text-numeral-lg">{clockText(seconds)}</p>
         <span className="text-caption text-muted">{c.paused ? "active time, paused" : "active time"}</span></div>
-      {children}{c.refusal && <p role="alert" className="m-0 text-caption">{c.refusal.message}</p>}
-      {seconds > MAX_SESSION_MINUTES * 60 ? <EndTime session={session} disabled={finishDisabled || c.held} onEnd={c.finishAt} />
+      <Held held={c.held}>{children}</Held>{c.refusal && <p role="alert" className="m-0 text-caption">{c.refusal.message}</p>}
+      {seconds > MAX_SESSION_MINUTES * 60 ? <EndTime session={session} disabled={finishDisabled} held={c.held} onEnd={c.finishAt} />
         : <BtnRow><Button variant={c.paused ? "primary" : "secondary"} {...(c.held ? BUSY : {})} onClick={c.pause}>{c.paused ? "Resume" : "Pause"}</Button>
           <Button variant="secondary" disabled={finishDisabled} {...(c.held ? BUSY : {})} onClick={() => c.ask("finish")}>{`Finish ${c.noun}`}</Button></BtnRow>}
       <DiscardButton controls={c} /></CardFrame>{c.sheets}</>;
 }
-function EndTime({ session, disabled, onEnd }: { session: TrainingSession; disabled: boolean; onEnd: (at: string) => void }) {
+/** Fields that go with the end take no more typing while it is being stored: it would be dropped. */
+const Held = ({ held, children }: { held: boolean; children: ReactNode }) => <fieldset disabled={held} className="contents">{children}</fieldset>;
+function EndTime({ session, disabled = false, held, onEnd }: { session: TrainingSession; disabled?: boolean; held: boolean; onEnd: (at: string) => void }) {
   const last = liveSets(session).findLast((s) => s.doneAt !== null)?.doneAt ?? session.startedAt;
   const [day, setDay] = useState(() => dateInZone(new Date(last), session.tz) ?? "");
   const [time, setTime] = useState(() => timeInput(new Date(last), session.tz));
   const end = day && time ? pastInstantAt(day, time, session.tz, new Date()) : null;
   return <Stack>
     <p className="m-0 text-caption">This has been open for more than a day. Enter when it really ended.</p>
-    <BtnRow>
+    <Held held={held}><BtnRow>
       <Field id="end-day" label="Day it ended" type="date" value={day} onChange={(e) => setDay(e.target.value)} />
-      <Field id="end-time" label="Time it ended" type="time" value={time} onChange={(e) => setTime(e.target.value)} /></BtnRow>
-    <div><Button variant="primary" disabled={disabled || !end}
+      <Field id="end-time" label="Time it ended" type="time" value={time} onChange={(e) => setTime(e.target.value)} /></BtnRow></Held>
+    <div><Button variant="primary" disabled={disabled || held || !end}
       onClick={() => { if (end) onEnd(end.toISOString()); }}>Finish at this time</Button></div>
   </Stack>;
 }

@@ -110,8 +110,10 @@ export const BUSY = { "aria-disabled": true, "aria-busy": true } as const;
 export function SetRow({ store, session, set, onComplete, busy = false, readOnly = false, live = false }: {
   store: TrainingStore; session: TrainingSession; set: TrainingSet; onComplete?: (s: TrainingSet) => void; busy?: boolean; readOnly?: boolean; live?: boolean;
 }) {
-  const [open, setOpen] = useState(false); const panel = useId();
-  if (readOnly && open) setOpen(false); // Closed by the pause, so resuming does not open it again by itself.
+  const [open, setOpen] = useState(false); const [unsaved, setUnsaved] = useState(false); const panel = useId();
+  // Closed by the pause, so resuming does not open it again by itself. A correction that was not saved stays, with the reason, until it is closed or saved.
+  if (readOnly && open && !unsaved) setOpen(false);
+  const close = () => { setOpen(false); setUnsaved(false); };
   const name = [`Set ${setNumber(session, set.id)}`, sideText(set.side)].filter(Boolean).join(", ");
   return <li className="flex flex-col py-2"><div className="flex flex-wrap items-center gap-2">
     <div className="flex min-w-0 flex-1 basis-32 flex-col gap-0.5">
@@ -123,13 +125,13 @@ export function SetRow({ store, session, set, onComplete, busy = false, readOnly
     </div>
     {!set.done && onComplete && <Button variant="secondary" aria-label={`Complete ${name} of ${set.exercise}`}
       {...(busy ? BUSY : {})} onClick={() => onComplete(set)}>Complete</Button>}
-    {!readOnly && <Button variant="ghost" aria-expanded={open} aria-controls={panel}
-      aria-label={`Correct ${name} of ${set.exercise}`} onClick={() => setOpen(!open)}>{open ? "Close" : "Correct"}</Button>}
+    {(!readOnly || open) && <Button variant="ghost" aria-expanded={open} aria-controls={panel}
+      aria-label={`Correct ${name} of ${set.exercise}`} onClick={() => (open ? close() : setOpen(true))}>{open ? "Close" : "Correct"}</Button>}
   </div><DisclosurePanel id={panel} open={open} keepMounted={false}>
-    <SetEditor store={store} session={session} set={set} name={name} live={live} onDone={() => setOpen(false)} /></DisclosurePanel></li>;
+    <SetEditor store={store} session={session} set={set} name={name} live={live} onDone={close} onWrite={() => setUnsaved(true)} /></DisclosurePanel></li>;
 }
-function SetEditor({ store, session, set, name, live, onDone }: {
-  store: TrainingStore; session: TrainingSession; set: TrainingSet; name: string; live: boolean; onDone: () => void;
+function SetEditor({ store, session, set, name, live, onDone, onWrite }: {
+  store: TrainingStore; session: TrainingSession; set: TrainingSet; name: string; live: boolean; onDone: () => void; onWrite: () => void;
 }) {
   const [seen] = useState(set);
   const [draft, setDraft] = useState<SetDraft>(() => draftOf(set, set.suggestion?.unit ?? "kg"));
@@ -138,6 +140,7 @@ function SetEditor({ store, session, set, name, live, onDone }: {
   const exercise = draft.exercise.trim();
   const relabelled = seen.load !== null && seen.unit !== draft.unit && figures.load !== null;
   const write = async (op: "save" | "open" | "remove") => {
+    onWrite();
     const failed = await store.change(session.id, (s) => {
       if (live) refuseUnlessActive(s);
       refuseChanged(seen, s.sets.find((x) => x.id === seen.id), SET_FIGURES);

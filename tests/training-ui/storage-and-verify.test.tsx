@@ -3,7 +3,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  addLater, at, button, chooseExercise, clock, confirm, db, DIST, elapsed, FAILED, figures, gone, held, inputVal,
+  addLater, at, button, chooseExercise, clock, confirm, db, DIST, EFFORT, elapsed, FAILED, figures, gone, held, inputVal,
   isDisabled, lift, live, net, noText, onOther, openBehind, openTrain, patchMeta, record, reopen, restLeft, runForm,
   SAVED, seedRun, seedSession, sees, sets, setUp, signal, spoil, STALE, sync, tap, type, USER_ID, wait,
 } from "./_harness";
@@ -70,9 +70,10 @@ describe("slow and failing storage", () => {
     await actFn(btn); await write.release(); await check();
   });
   describe("one set is stored at a time", () => {
+    let legs = "";
     const begin = async () => {
-      await seedSession("lift", () => [{ type: "details" as const, baseRev: 1, patch: { title: "Legs" } },
-        { type: "set_add" as const, setId: crypto.randomUUID(), exercise: "Squat" }]);
+      ({ id: legs } = await seedSession("lift", () => [{ type: "details" as const, baseRev: 1, patch: { title: "Legs" } },
+        { type: "set_add" as const, setId: crypto.randomUUID(), exercise: "Squat" }]));
       await openTrain(); await button("Complete set 1"); await figures("60", "5"); const write = holding("set_complete");
       await tap("Complete set 1"); await settled(); clock(1.5 * SECOND); return write;
     };
@@ -127,6 +128,23 @@ describe("slow and failing storage", () => {
       const write = await begin(); await wait(6); await tap("Finish lift"); await confirm("Finish"); await wait(10); await write.release();
       await button("Correct details"); expect((await live()).endedAt).toBe(at(6).toISOString());
       expect((await live()).history.at(-1)?.op).not.toHaveProperty("endGiven");
+    });
+    it.each([["Finish lift", "finished"], ["Pause", "paused"]])(
+      "%s, tapped before a set of another tab that is stored first, comes after that set", async (name, status) => {
+        const write = await begin(); await wait(6); await tap(name); if (name !== "Pause") await confirm("Finish"); await wait(7);
+        const setId = crypto.randomUUID();
+        const other = record(legs, { type: "set_add", setId, exercise: "Row", fields: { reps: 9 } })
+          .then(() => record(legs, { type: "set_complete", setId, baseRev: 1 }));
+        await write.release(); await act(async () => { await other; }); await button(name === "Pause" ? "Resume" : "Correct details");
+        const s = await live(); expect(s.status).toBe(status); expect(s.sets.find((x) => x.id === setId)?.doneAt).toBe(at(7).toISOString());
+        expect(s.endedAt ?? s.pauses[0]?.startedAt).toBe(at(7).toISOString());
+      });
+    it("a correction tapped while the lift is being paused stays as typed, with the reason, and is saved after resuming", async () => {
+      await lift(); await addLater("60", "5", false); await tap("Correct Set 1 of Squat"); fireEvent.change(correcting("Reps"), { target: { value: "8" } });
+      const write = holding("pause"); await tap("Pause"); await settled(); await tap("Save set"); await sees(/^Not saved/); await write.release();
+      await button("Resume"); await sees(/^Not saved/); expect((correcting("Reps") as HTMLInputElement).value).toBe("8");
+      await wait(2); await tap("Resume"); await button("Pause"); await tap("Save set"); await waitFor(async () => expect((await sets())[0].reps).toBe(8));
+      await waitFor(() => { noText(/^Not saved/); expect(screen.queryByRole("button", { name: "Save set" })).toBeNull(); });
     });
     it("a pause waits for a correction, starts at its tap, and is not made over one that could not be stored", async () => {
       await lift(); await addLater("60", "5", false); await tap("Correct Set 1 of Squat");
@@ -224,6 +242,13 @@ describe("verify-round regressions", () => {
     type("Time it ended", "14:00"); type(DIST, "six"); expect(await isDisabled("Finish at this time")).toBe(true);
     type(DIST, "7"); await tap("Finish at this time");
     await waitFor(() => expect(db.workouts(USER_ID)).toMatchObject([{ distance_m: 7000 }]));
+  });
+  it("what goes with the end of a long ride takes no typing while it is stored, and comes back if that fails", async () => {
+    await seedSession("ride"); clock(25 * HOUR); await openTrain(); await tap("km"); type("Time it ended", "14:00"); type(DIST, "7");
+    const fields = () => ["Day it ended", "Time it ended", DIST, EFFORT].map((l) => screen.getByLabelText(l).closest("fieldset")?.disabled);
+    expect(fields()).toEqual([false, false, false, false]); const write = holding("finish"); await tap("Finish at this time"); await settled();
+    expect(fields()).toEqual([true, true, true, true]); await write.fail(); await sees(FAILED);
+    expect(fields()).toEqual([false, false, false, false]); expect(inputVal(DIST)).toBe("7");
   });
   it("a lift left open ends at the time given, also when another device had a pause in it", async () => {
     await lift(); await sees(SAVED); const { id } = await live();

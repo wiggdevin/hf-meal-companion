@@ -16,6 +16,7 @@ export type TrainingView = {
 };
 export type Refusal = { code: string; message: string } | null;
 export type TimedOp = TimedOpInput;
+type EndOp = Extract<TimedOp, { type: "finish" | "discard" }>;
 export type RunEntry = { startedAt: Date; endedAt: Date; tz: string; details: Partial<SessionDetails> };
 export type DistanceKind = Exclude<SessionKind, "lift">;
 export type DistanceEntry = { kind: DistanceKind; startedAt: Date; endedAt: Date; tz: string; details: Partial<SessionDetails> };
@@ -138,8 +139,8 @@ export function createTrainingStore(h: AccountHandle, client: TrainingClient, ta
     change: (id: string, build: (s: TrainingSession, tapped: Date) => TimedOp[]) => {
       const t = new Date(); return oneThenSync(() => client.recordTrainingOps(h, id, (s) => build(s, t).map(at(t)), opts()), false, id);
     },
-    end: (id: string, op: Extract<TimedOp, { type: "finish" | "discard" }>) => {
-      const t = new Date(); return ends(id, () => client.recordTrainingOps(h, id, () => [at(t)(op)], opts()));
+    end: (id: string, op: EndOp | ((s: TrainingSession) => EndOp)) => {
+      const t = new Date(); return ends(id, () => client.recordTrainingOps(h, id, (s) => [at(t)(typeof op === "function" ? op(s) : op)], opts()));
     },
     open: (id: string): Promise<Refusal> => {
       if (!view.sessions?.some((s) => s.session.id === id)) return one(() => client.openTrainingSession(h, id, opts()), id);

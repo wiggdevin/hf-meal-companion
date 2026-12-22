@@ -90,7 +90,8 @@ describe("a lift that is not running", () => {
     fireEvent.click(await button("2 more reps")); fireEvent.click(await button("Skip rest"));
     fireEvent.click(await button("+30 s, add 30 seconds of rest")); fireEvent.click(await button("Remove Set 1 of Squat"));
     await waitFor(() => noBtn("Skip rest")); await sees("Resume the lift to record the next set.");
-    const now = await live(); expect([now.sets, now.rest]).toEqual([before.sets, before.rest]); noBtn("Correct Set 1 of Squat");
+    const now = await live(); expect([now.sets, now.rest]).toEqual([before.sets, before.rest]);
+    await tap("Correct Set 1 of Squat"); await waitFor(() => noBtn("Correct Set 1 of Squat")); // Stays with its reason until it is closed.
   });
   it("closes a correction that was open when it was paused, and leaves it closed on resume", async () => {
     await lift(); await addSet(); await sees(SAVED); await tap("Correct Set 1 of Squat"); await button("Remove Set 1 of Squat");
@@ -116,11 +117,11 @@ describe("the rest belongs to the set that started it", () => {
 });
 
 describe("a rest that another tab replaced", () => {
-  it("is not ended by Skip rest on the one before it", async () => {
+  it.each(["Skip rest", "+30 s, add 30 seconds of rest"])("is left as it is by %s on the one before it", async (name) => {
     await lift(); await addSet(); await sees(SAVED); await wait(0.5); const { id } = await live(); const setId = crypto.randomUUID();
-    const skip = await button("Skip rest");
+    const tapped = await button(name);
     await record(id, { type: "set_add", setId, exercise: "Squat", fields: { reps: 6 } }); await record(id, { type: "set_complete", setId, baseRev: 1, restSeconds: 90 });
-    fireEvent.click(skip); await screen.findByText("1:30"); expect((await live()).rest?.setId).toBe(setId);
+    const { rest } = await live(); fireEvent.click(tapped); await screen.findByText("1:30"); await wait(0.6); expect(rest?.setId).toBe(setId); expect((await live()).rest).toEqual(rest);
   });
   it("is not ended either when the same set was undone and completed again", async () => {
     await lift(); await addSet(); await sees(SAVED); const skip = await button("Skip rest");

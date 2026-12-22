@@ -37,15 +37,15 @@ export default function RestPanel({ store, session, onSaid }: {
     if (rest && !over) counted.current = true;
     else if (over && counted.current) { counted.current = false; tapFeedback("select"); }
   }, [rest, over]);
+  // The rest on screen, also when it was made longer a moment ago. One begun since in another tab, even by the same set, is left as it is.
+  const sameRest = (s: TrainingSession) => s.rest !== null && restOrigin(s)?.opId === restOrigin(session)?.opId;
   const add = async () => setRefusal(await store.change(session.id, (s, now) => {
-    refuseUnlessActive(s);
+    refuseUnlessActive(s); if (!sameRest(s)) return [];
     const base = s.rest?.endsAt === rest?.endsAt ? Math.min(restLeftSec(s, now), left) : restLeftSec(s, now);
     return [{ type: "rest_start", seconds: Math.min(3600, Math.max(0, base) + 30) }];
   }));
   const skip = async () => setRefusal(await store.change(session.id, (s) => {
-    refuseUnlessActive(s);
-    // The rest on screen, also when it was made longer a moment ago. One begun since in another tab, even by the same set, keeps running.
-    return s.rest && restOrigin(s)?.opId === restOrigin(session)?.opId ? [{ type: "rest_clear" }] : []; }));
+    refuseUnlessActive(s); return sameRest(s) ? [{ type: "rest_clear" }] : []; }));
   const last = restedSet(session);
   const rate = async (set: TrainingSet, rpe: number, spoken: string) => {
     tapFeedback("light");
