@@ -106,6 +106,12 @@ describe("dynamicNutritionFor server safety", () => {
     ["a full night typed in and a doze before six", [[D, 20, `${D}T10:50:00.000Z`]], [typed(480, `${D}T10:00:00.000Z`, `${D}T10:00:00.000Z`)], 480, "primed", true],
     ["a full night and a long afternoon sleep typed in", [["2026-12-09", 450, SEVEN_AM]], [typed(195, `${D}T21:15:00.000Z`, `${D}T21:20:00.000Z`)], 450, "primed", true],
     ["a full night and a long afternoon sleep", [["2026-12-09", 450, SEVEN_AM], [D, 200, `${D}T21:00:00.000Z`]], [], 450, "primed", true],
+    ["a night broken into minutes, then six hours saved from the phone", [["2026-12-09", 25, `${D}T02:55:00.000Z`], [D, 15, `${D}T05:45:00.000Z`], [D, 15, `${D}T08:30:00.000Z`]], [quickLog(6, `${D}T15:00:00.000Z`)], 360, "steady", false],
+    ["one record of a broken night, then six hours saved from the phone", [["2026-12-09", 55, `${D}T08:30:00.000Z`, `${D}T02:30:00.000Z`]], [quickLog(6, `${D}T15:00:00.000Z`)], 360, "steady", false],
+    ["a short night typed in and a doze before it saved later", [[D, 390, `${D}T11:30:00.000Z`]], [typed(300, `${D}T09:45:00.000Z`, `${D}T13:00:00.000Z`), typed(50, `${D}T04:50:00.000Z`, `${D}T13:10:00.000Z`)], 390, "steady", false],
+    ["a short night measured, then a long evening sleep", [["2026-12-09", 165, `${D}T07:15:00.000Z`], [D, 390, "2026-12-11T04:30:00.000Z"]], [], 390, "steady", false],
+    ["a short night typed in, then a long evening sleep measured", [[D, 390, "2026-12-11T04:30:00.000Z"]], [typed(165, `${D}T07:15:00.000Z`, `${D}T13:55:00.000Z`)], 390, "steady", false],
+    ["a short morning sleep after a night shift, then seven hours saved from the phone", [[D, 150, `${D}T14:30:00.000Z`]], [quickLog(7, `${D}T22:00:00.000Z`)], 420, "steady", false],
     ["a measured nap beside a short night typed in", [[D, 90, `${D}T21:00:00.000Z`]], [typed(300, SEVEN_AM, NOON)], 300, "recovering", false],
   ])("eases the food by the same night the training card names: %s", async (_, measured, logged, minutes, recovery, cuts) => {
     const days = [4, 5, 6, 7, 8].map((n) => merged(`2026-12-0${n}`, 900, 8000, null)).concat(merged("2026-12-09", 900, 8000, null), merged(D, 100, 900, null))

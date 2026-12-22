@@ -86,6 +86,8 @@ describe("the sentence", () => {
     ["done, a meal two hours late", { workout: todaysWorkout(null, [ran]), meal: meal("18:30"), meals: "next", minutes: 1230, after: null }, "Training's done. Now eat: Bean stew, planned for 6:30 pm."],
     ["done, a meal long past", { workout: todaysWorkout(null, [ran]), meal: meal("08:00"), meals: "next", minutes: 1200, after: null }, "Training's done. Bean stew was planned for 8:00 am and isn't logged."],
     ["rest", { workout: todaysWorkout(null, []), meal: meal("18:30"), meals: "next", minutes: 1050, after: { name: "Lower A", when: "tomorrow" } }, "Rest day. Lower A is next, tomorrow."],
+    ["training-day food, nothing picked", { workout: todaysWorkout(null, []), meal: meal("18:30"), meals: "next", minutes: 1050, after: null, fuelled: true }, "Your food is set for a training day. Pick a lift, run or ride to go with it."],
+    ["training-day food, the program rests", { workout: todaysWorkout(null, []), meal: meal("18:30"), meals: "next", minutes: 1050, after: { name: "Lower A", when: "tomorrow" }, fuelled: true }, "Your food is set for a training day, but your program has no session today. Lower A is next, tomorrow."],
   ])("%s", (_, input, words) => { expect(daySentence(input)).toBe(words); });
 });
 describe("food and sleep", () => {

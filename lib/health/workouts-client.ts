@@ -6,7 +6,7 @@ import type { ManualSleep, SleepCreate, SleepNight, Workout, WorkoutCreate, Work
 export const WORKOUTS_CACHE_NAME = "health_workouts";
 const SLEEP_CACHE_NAME = "health_sleep";
 /** Part of the key of every stored answer that rests on which night is last night. Raise it when lib/health/night.ts changes its answer: an old copy is then never shown offline. */
-export const NIGHT_RULE = "n6";
+export const NIGHT_RULE = "n7";
 type FetchOpts = { fetchImpl?: typeof fetch };
 
 export async function fetchWorkouts(h: AccountHandle, from: string, to: string, opts: FetchOpts = {}): Promise<CachedRead<Workout[]>> {

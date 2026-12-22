@@ -47,6 +47,8 @@ function Card({ h, view, program, planned, now, again }: Props & { now: DayNow; 
     training: resolveTargets("training-10", store.settings, today)?.macros ?? null,
     rest: resolveTargets("rest", store.settings, today)?.macros ?? null });
   const ease = easeOff({ workout, sleep, dynamic, offered: swap !== null });
+  // Food on training numbers with nothing planned is not a rest day: the card must not say what the food denies.
+  const fuelled = !workout.planned && workout.done.length === 0 && day.dayType !== "rest";
   const plan = workout.planned; const eatNow = !checking && workout.met && next !== null && !next.mark && isMealNow(next.time, minutes);
   const fuelUp = async () => {
     setSave("saving");
@@ -61,14 +63,14 @@ function Card({ h, view, program, planned, now, again }: Props & { now: DayNow; 
   return <section aria-label="Your day" className="day-card">
     <p className="train-mono-overline m-0">Your day</p>
     <h2 className="day-words m-0">{checking ? "Checking your plan"
-      : daySentence({ workout, meal: next, meals: mealsAhead(day.slots, next), minutes, after: workoutAfter(program, today) })}</h2>
+      : daySentence({ workout, meal: next, meals: mealsAhead(day.slots, next), minutes, after: workoutAfter(program, today), fuelled })}</h2>
     {!checking && next?.mark && <div className="flex flex-wrap items-center gap-x-4 gap-y-1"><RuleMark mark={next.mark} />
       <Link href="/" className={LINK}>Open Today</Link></div>}
     {eatNow && <Link href="/" className={buttonClasses({ variant: "primary" })}>Open Today</Link>}
     <ul className="day-strip">
       <Part label="Fuel" value={left.kcal} note={left.protein} state={eatNow ? "next" : "quiet"} />
-      <Part label="Train" value={plan && !workout.met ? plan.name : workout.done.length > 0 ? "Done" : "Rest day"}
-        note={trainNote(workout)}
+      <Part label="Train" value={plan && !workout.met ? plan.name : workout.done.length > 0 ? "Done" : fuelled ? "Not picked yet" : "Rest day"}
+        note={fuelled ? "Training-day food" : trainNote(workout)}
         state={plan && !workout.met ? "next" : workout.met ? "done" : "quiet"} />
       <Part label="Sleep" value={sleep === null ? (!settled ? "Checking" : sleepUnread ? "Not read" : "No reading") : sleepText(sleep)}
         note={sleep === null ? null : sleep < SHORT_NIGHT_MIN ? "Short night" : "Last night"} state="quiet" />

@@ -18,12 +18,13 @@ const spanMinutes = (s: Span) => Math.round((Date.parse(s.end) - Date.parse(s.st
 const daytime = (s: Span, tz: string) => { const [from, to] = [local(s.start, tz), local(s.end, tz)]; return from.date === to.date && from.hour >= 12; };
 /** Asleep this long, a sleep is a main sleep at any hour, measured or typed. */
 const NAP_UNDER_MIN = 180;
-/** Asleep less than this, it is a doze: never the whole of a night. */
+/** From falling asleep to waking in less than this, it is a doze: never the whole of a night. Minutes asleep do not say that: a broken night can hold very few. */
 const DOZE_UNDER_MIN = 60;
 const isNap = (s: Span, minutes: number, tz: string) => minutes < NAP_UNDER_MIN && daytime(s, tz);
-/** Begun between the evening and 6 am. */
-const begunAtNight = (s: Span, tz: string) => { const [from, to] = [local(s.start, tz), local(s.end, tz)]; return from.date !== to.date || from.hour < 6; };
 const eveningOf = (s: Span, tz: string) => addDays(local(s.end, tz).date, -1);
+/** A later save replaces an earlier one only when it is of the same morning and covers at least half of it; hours that merely touch are another sleep. */
+const corrects = (later: Typed, s: Typed, tz: string) => Date.parse(later.savedAt) > Date.parse(s.savedAt) && eveningOf(later, tz) === eveningOf(s, tz)
+  && (Math.min(Date.parse(later.end), Date.parse(s.end)) - Math.max(Date.parse(later.start), Date.parse(s.start))) * 2 >= Date.parse(s.end) - Date.parse(s.start);
 
 /** Nights typed in by hand, each under the evening before the morning it ended, whichever side of midnight it began. Saving the same
  * morning again is a correction, so the latest save speaks for it; an afternoon nap does so only when no night was typed in. */
@@ -42,7 +43,7 @@ export function typedNights<T extends Typed>(typed: readonly T[], tz: string): M
 
 type Measured = Pick<DailyHealthRow, "local_date" | "sleeps">;
 /** One evening: the measured sleep with the daily row it came from, if any, and what was typed in for it. `minutes` is the measured figure.
- * `shortest` is the least any record of a main sleep that morning says, spoken for or not: food is never cut while it is short. */
+ * `shortest` is the least any record of that morning says, spoken for or not: food is never cut while it is short. */
 export type FiledNight<D, T> = { day: D | null; minutes: number | null; kind: string | null; manual: T | null; shortest: number | null };
 type Slept<D> = DailySleep & { day: D };
 /** The one measured sleep that speaks for a morning. Records that overlap are one sleep: Oura's, else the one on the earlier row, else the longest.
@@ -64,8 +65,7 @@ function throughNight<S extends Span & { minutes: number }>(all: readonly S[], t
 export function filedNights<D extends Measured, T extends Typed>(days: readonly D[], typed: readonly T[], tz: string): Map<string, FiledNight<D, T>> {
   const measured = new Map<string, Slept<D>[]>(); const every = days.flatMap((day) => (day.sleeps ?? []).map((s) => ({ ...s, day })));
   for (const s of every) measured.set(eveningOf(s, tz), [...(measured.get(eveningOf(s, tz)) ?? []), s]);
-  // Typed sleeps nobody corrected since: a later save of the same hours replaces the earlier one.
-  const standing = typed.filter((s) => !typed.some((o) => overlap(o, s) && Date.parse(o.savedAt) > Date.parse(s.savedAt))).map((s) => ({ ...s, minutes: spanMinutes(s) }));
+  const said = [...every, ...typed.filter((s) => !typed.some((o) => corrects(o, s, tz))).map((s) => ({ ...s, minutes: spanMinutes(s) }))];
   const logged = typedNights(typed, tz); const out = new Map<string, FiledNight<D, T>>();
   for (const evening of new Set([...measured.keys(), ...logged.keys()])) {
     const manual = logged.get(evening) ?? null; const all = measured.get(evening) ?? [];
@@ -73,12 +73,14 @@ export function filedNights<D extends Measured, T extends Typed>(days: readonly 
     const nights = all.filter((s) => s.minutes >= NAP_UNDER_MIN || (night ? overlap(s, night) : !daytime(s, tz)));
     const main = throughNight(nights, tz) ?? nights;
     const slept = speaker(main.length || night ? main : all); const spoken = slept ?? manual;
-    // Measured and typed weigh the same here. Of the same hours every record counts, however short and whichever morning it was filed under
-    // (two devices can end one sleep on either side of midnight); of other hours, only one that could itself be the main sleep.
-    // The phone's own control asks how long, not when, so its hours are a guess: when a typed night speaks, any other
-    // sleep of an hour or more begun that night counts too, measured or typed.
-    const said = [...every, ...standing]; const morning = said.filter((s) => s.minutes >= NAP_UNDER_MIN && eveningOf(s, tz) === evening);
-    const least = [...(throughNight(morning, tz) ?? morning), ...said.filter((s) => spoken && overlap(s, spoken)), ...(slept ? [] : said.filter((s) => s.minutes >= DOZE_UNDER_MIN && eveningOf(s, tz) === evening && begunAtNight(s, tz)))].map((s) => s.minutes);
+    // Every record of that morning counts against a cut, measured or typed, unless it is plainly not last night's sleep: a doze, or a sleep begun
+    // after noon when a main sleep ran through the night. A record of the very hours that speak always counts, whichever morning it was filed under.
+    // The list is of what is left out, so a case nobody thought of keeps the food as planned.
+    // Dozes hours apart are what a broken night leaves behind, so they are one record of it.
+    const ended = said.filter((s) => eveningOf(s, tz) === evening); const dozes = ended.filter((s) => spanMinutes(s) < DOZE_UNDER_MIN).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+    const broken = dozes.length > 1 ? [{ start: dozes[0].start, end: dozes[dozes.length - 1].end, minutes: dozes.reduce((sum, s) => sum + s.minutes, 0) }] : [];
+    const morning = [...ended, ...broken].filter((s) => spanMinutes(s) >= DOZE_UNDER_MIN);
+    const least = [...(throughNight(morning, tz) ?? morning), ...said.filter((s) => spoken && overlap(s, spoken))].map((s) => s.minutes);
     out.set(evening, { day: slept?.day ?? null, minutes: slept?.minutes ?? null, kind: slept?.kind ?? null, manual,
       shortest: spoken === null ? null : Math.min(slept?.minutes ?? spanMinutes(spoken), ...least) });
   }
