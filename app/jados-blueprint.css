@@ -17,7 +17,7 @@
 .step-bar { display: flex; gap: 6px; width: 100% }
 .step-bar > span { flex: 1 1 0; height: 4px; border-radius: 999px; background: rgb(255 255 255 / 0.2); overflow: hidden }
 .step-bar > span:is([data-state="done"], [data-state="active"]) { background: var(--dash-hot) }
-html[data-ground="white"] .step-bar > span:not([data-state="done"], [data-state="active"]) { background: rgb(11 12 14 / 0.14) }
+:is(html[data-ground="white"], .sheet-surface) .step-bar > span:not([data-state="done"], [data-state="active"]) { background: rgb(11 12 14 / 0.14) }
 
 .tile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }
 .tile-grid > button {

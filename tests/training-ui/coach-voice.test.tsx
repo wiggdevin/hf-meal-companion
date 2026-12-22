@@ -42,7 +42,10 @@ describe("hearing a note", () => {
   });
   it("shows an older note in the list only", async () => {
     coach.feed.notes = [noteOf({ day: "2020-01-01", createdAt: "2020-01-01T08:00:00Z" })]; await openTrain(); await sees("Coached by Ada"); noBtn("Play the note, 1:00");
-    await tap("Open"); expect(within(await dialog()).getByRole("button", { name: /^Play Lower body, steady/ })).toBeTruthy();
+    await tap("Open");
+    // A true modal outside the page: a plain `open` block would have no backdrop, no Escape and no focus trap.
+    expect((await dialog()).dataset.modal).toBe("true"); expect((await dialog()).parentElement).toBe(document.body);
+    expect(within(await dialog()).getByRole("button", { name: /^Play Lower body, steady/ })).toBeTruthy();
   });
   it("ends coaching only after asking", async () => {
     await openTrain(); await tap("Open"); await tap("End Ada"); await sees(/no longer hear their notes/); expect(asked("end")).toEqual([]);
@@ -55,7 +58,7 @@ describe("nobody to hear", () => {
     await lift(); expect(document.querySelector(".voice-stage, .voice-card")).toBeNull();
   });
   it("says so without a connection, and loads by itself when it is back", async () => {
-    await signal("offline"); await openTrain(); await tap("Open"); await sees(/could not be loaded/); await button("Try again");
+    await signal("offline"); await openTrain(); await tap("Open"); await sees(/could not be loaded/); expect((await dialog()).textContent).toContain("Try again");
     await signal("online"); await sees(/Nobody coaches you/);
   });
 });

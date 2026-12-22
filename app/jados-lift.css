@@ -33,7 +33,7 @@ main:has(.lift-studio) > :not(:has(.lift-studio)) { display: none }
 .lift-demo-toggle > span { width: 0; height: 0; margin-left: 3px; border-block: 7px solid transparent; border-left: 12px solid currentColor }
 .lift-demo-toggle > span[data-playing] { width: 12px; height: 14px; margin: 0; border: solid currentColor; border-width: 0 4px }
 
-.lift-stage .btn-secondary { color: #fff; background: rgb(255 255 255 / 0.14); border: 1px solid rgb(255 255 255 / 0.28) }
+:is(.lift-stage, .train-hero-card) .btn-secondary { color: #fff; background: rgb(255 255 255 / 0.14); border: 1px solid rgb(255 255 255 / 0.28) }
 .lift-stage :focus-visible { outline-color: var(--dash-hot) }
 .lift-stage-next { font-size: 17px; font-weight: 700; line-height: 1.2; color: #fff; overflow-wrap: anywhere }
 

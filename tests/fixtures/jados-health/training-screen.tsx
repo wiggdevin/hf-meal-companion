@@ -8,6 +8,11 @@ import type { CoachAction, CoachFeed } from "@/lib/training/coach-notes";
 import { clock, h, net, opts, pickUp, routes, setUpDevices } from "@/tests/fixtures/jados-health/training-devices";
 export const strays: string[] = [];
 const nobody = (): CoachFeed => ({ clients: [], coaches: [], notes: [] });
+/** jsdom has no modal dialogs: these open and close one the way a browser does. */
+export function nativeDialogs(): void {
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; this.dataset.modal = "true"; };
+  HTMLDialogElement.prototype.close = function () { if (this.open) { this.open = false; this.dispatchEvent(new Event("close")); } };
+}
 /** The coach endpoint: a feed to show, what was asked of it, and the answer to each request. */
 export const coach = {
   audio: "https://audio.test/", feed: nobody(), asked: [] as CoachAction[],
@@ -33,7 +38,7 @@ async function fetchOfDevice(input: RequestInfo | URL, init?: RequestInit): Prom
 export function setUpScreen(): void {
   setUpDevices(); configure({ asyncUtilTimeout: 5000 });
   const realFetch = globalThis.fetch;
-  beforeEach(() => { localStorage.clear(); strays.length = 0;
+  beforeEach(() => { nativeDialogs(); localStorage.clear(); strays.length = 0;
     coach.feed = nobody(); coach.asked = []; coach.answer = () => Response.json({ ok: true });
     globalThis.fetch = fetchOfDevice as typeof fetch; });
   afterEach(() => { cleanup(); globalThis.fetch = realFetch; expect(strays).toEqual([]); });
