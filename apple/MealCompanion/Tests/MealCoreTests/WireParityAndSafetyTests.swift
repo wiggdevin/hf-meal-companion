@@ -160,14 +160,14 @@ import Testing
             HourlyTotals.window(cursor: HourlyTotals.Cursor(last: now - last, full: now - lastFull).data, now: now, timeZone: .gmt) }
         for junk in [nil, Data("junk".utf8), Data("1,x".utf8)] {
             let w = HourlyTotals.window(cursor: junk, now: now, timeZone: .gmt)
-            #expect(w?.start == full && w?.clearsEmptyHours == false)
+            #expect(w?.start == full && w?.next.sent.isEmpty == true)
         }
         #expect(window(0, 0) == nil)
         let recent = window(86_400, 2 * 86_400)
-        #expect(recent?.start == day.adding(days: -4).start(in: .gmt) && recent?.clearsEmptyHours == true)
+        #expect(recent?.start == day.adding(days: -4).start(in: .gmt))
         #expect(recent?.next == .init(last: now, full: now - 2 * 86_400))
         let weekly = window(3600, 7 * 86_400)
-        #expect(weekly?.start == full && weekly?.clearsEmptyHours == true && weekly?.next.full == now)
+        #expect(weekly?.start == full && weekly?.next.full == now)
     }
     @Test("Hourly buckets stay on the UTC grid across DST and half-hour zones")
     func hourlyGrid() {
@@ -180,20 +180,25 @@ import Testing
             #expect(w.start <= midnight && midnight.timeIntervalSince(w.start) < 3600)
         }
     }
-    @Test("Hourly changes: newest first, running hour ends now, emptied hours go up as zero, no data changes nothing")
+    @Test("Hourly changes: newest first, running hour ends now, only hours this phone sent go back to zero, no data changes nothing")
     func hourlyChanges() {
         let now = Self.at("2026-12-22T18:20:00Z"), hour = Self.at("2026-12-22T18:00:00Z")
-        func changes(_ totals: [Date: Double], clears: Bool) -> HealthTypeChanges {
+        func changes(_ totals: [Date: Double], sent: Set<Date>) -> HealthTypeChanges {
             HourlyTotals.changes(Self.steps.type, key: Self.steps.key, totals: totals,
-                window: .init(start: hour - 7200, next: .init(last: now, full: now), clearsEmptyHours: clears), now: now) }
+                window: .init(start: hour - 7200, next: .init(last: now, full: now, sent: sent)), now: now) }
         let id = { (d: Date) in "hourly:step_count:\(Int(d.timeIntervalSince1970))" }
-        let out = changes([hour - 7200: 300, hour - 3600: 0, hour: 120], clears: true)
+        let out = changes([hour - 7200: 300, hour - 3600: 0, hour: 120], sent: [hour - 3600])
         #expect(out.samples.map(\.value) == [120, 0, 300])
         #expect(out.samples.map(\.vendorSampleId) == [id(hour), id(hour - 3600), id(hour - 7200)])
         #expect(out.samples[0].endTime == ISOInstant.string(now) && out.samples[2].endTime == ISOInstant.string(hour - 3600))
-        #expect(changes([hour: 120], clears: true).samples.count == 1)
-        #expect(changes([hour - 7200: 300, hour: 120], clears: false).samples.map(\.value) == [120, 300])
-        let none = changes([:], clears: true)
+        #expect(HourlyTotals.Cursor(out.newAnchor)?.sent == [hour - 7200, hour])
+        // The earliest hour was emptied; the one before the window is left alone and stays remembered.
+        let first = changes([hour: 120], sent: [hour - 10_800, hour - 7200, hour])
+        #expect(first.samples.map(\.value) == [120, 0] && first.samples.last?.vendorSampleId == id(hour - 7200))
+        #expect(HourlyTotals.Cursor(first.newAnchor)?.sent == [hour - 10_800, hour])
+        // Hours this phone never sent may be another phone's: no zeros for them.
+        #expect(changes([hour - 7200: 300, hour: 120], sent: []).samples.map(\.value) == [120, 300])
+        let none = changes([:], sent: [hour])
         #expect(none.isEmpty && none.newAnchor == nil)
         // Access denied, then allowed: the denied read left no cursor, so the first allowed read goes back 100 days.
         let allowed = HourlyTotals.window(cursor: none.newAnchor, now: now, timeZone: .gmt)

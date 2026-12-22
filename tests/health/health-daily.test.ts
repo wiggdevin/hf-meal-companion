@@ -48,6 +48,10 @@ describe("eachLocalDate & mergedDays", () => {
     // An hour emptied in Apple Health hides the old raw reading, and a day of zeros is a day without data.
     expect((await md([morning, raw, hourly("12:00", "13:00", 0)]))[0].steps).toBe(8000);
     expect((await md([raw, hourly("12:00", "13:00", 0)]))[0].steps).toBe(null);
+    // The same hour from two sources (a reconnect, a second phone) counts once, in either order; a zero from one leaves the other.
+    for (const [a, b, steps] of [[400, 450, 450], [450, 400, 450], [0, 400, 400], [400, 0, 400], [400, 400, 400]]) {
+      expect((await md([hourly("12:00", "13:00", a), hourly("12:00", "13:00", b)]))[0].steps).toBe(steps);
+    }
     // Kolkata: 00:10 on the 15th is 18:40Z on the 14th, inside the total that began at 23:30 the day before.
     const ist = { ...hk, tz: "Asia/Kolkata", value: 100 };
     const days = await md([rs("18:40", "18:45", { ...ist, vendor_sample_id: "uuid-3" }, "14"),

@@ -13,6 +13,10 @@ Date: 2026-12-22. Status: in force.
 - If every reading in the last three days is deleted in Apple Health, the change arrives with the weekly full
   resend. If a type is emptied completely, Apple Health answers exactly as it does when access is off, so the last
   totals stay.
+- Two sources can hold a total for one hour: a reconnected phone is a new source, and an account can have two
+  phones. The larger total counts, once. So a reading deleted after a reconnect can still show through the old
+  source's total until that source is revoked and its rows are gone.
+- A phone zeroes only the hours it sent itself. After a reinstall it no longer knows which those were.
 - One raw reading that crosses into an hour with a total is left out whole.
 
 ## Why

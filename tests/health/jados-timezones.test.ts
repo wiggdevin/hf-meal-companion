@@ -104,6 +104,17 @@ describe("2027 US DST transitions, dayProgress (JE-007), and midnight", () => {
       todayActiveEnergy: { kcal: 5, coverage: "intervals", windows: [
         { start: "2027-03-12T18:00:00.000Z", end: "2027-03-12T19:00:00.000Z", kcal: 5 }] } })).exercise.addedKcal).toBeGreaterThan(290);
   });
+  it("hourly totals: a session's energy counts once, and two sessions cannot share the same energy", () => {
+    const at = (t: string) => `2027-03-12T${t}:00.000Z`;
+    const added = (sessions: [string, string, number][], kcal: number) => computeLiquidDynamicNutrition(liquidInput({
+      date: "2027-03-12", asOf: at("21:00"), todayWorkouts: sessions.map(([start, end, activeKcal]) =>
+        ({ modality: "strength", start: at(start), end: at(end), activeKcal, rpe: null, source: "apple_healthkit" })),
+      todayActiveEnergy: { kcal, coverage: "intervals", windows: [{ start: at("18:00"), end: at("19:00"), kcal }] } })).exercise.addedKcal;
+    expect(added([["18:30", "19:30", 300]], 300)).toBe(0); // all recorded before 19:00
+    expect(added([["18:00", "18:20", 100], ["18:30", "18:50", 100]], 100)).toBe(100);
+    expect(added([["18:00", "18:20", 100], ["18:30", "18:50", 100]], 200)).toBe(0);
+    expect(added([["18:00", "18:20", 100], ["18:00", "18:20", 100]], 100)).toBe(0); // the same session twice
+  });
 
   it.each([
     ["2027-03-14", new Date(spring.at), 120 / 1380], ["2027-11-07", new Date(fall.at + 30 * 60_000), 150 / 1500],

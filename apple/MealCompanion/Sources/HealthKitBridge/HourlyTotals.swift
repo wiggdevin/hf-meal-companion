@@ -21,20 +21,27 @@ public enum HourlyTotals {
 
     public struct Cursor: Sendable, Hashable {
         public var last: Date, full: Date
-        public init(last: Date, full: Date) { (self.last, self.full) = (last, full) }
+        /// The hours this phone has a total on the server for. Only these can be set back to zero.
+        public var sent: Set<Date>
+        public init(last: Date, full: Date, sent: Set<Date> = []) { (self.last, self.full, self.sent) = (last, full, sent) }
         init?(_ data: Data?) {
-            let parts = data.flatMap { String(data: $0, encoding: .utf8) }?.split(separator: ",").compactMap { TimeInterval($0) }
-            guard let parts, parts.count == 2 else { return nil }
-            self.init(last: Date(timeIntervalSince1970: parts[0]), full: Date(timeIntervalSince1970: parts[1]))
+            guard let fields = data.flatMap({ String(data: $0, encoding: .utf8) })?.split(separator: ","), fields.count >= 2 else { return nil }
+            let numbers = fields.compactMap { Int($0) }
+            guard numbers.count == fields.count else { return nil }
+            self.init(last: Date(timeIntervalSince1970: TimeInterval(numbers[0])), full: Date(timeIntervalSince1970: TimeInterval(numbers[1])),
+                      sent: Set(numbers.dropFirst(2).map { Date(timeIntervalSince1970: TimeInterval($0) * hour) }))
         }
-        public var data: Data { Data("\(Int(last.timeIntervalSince1970)),\(Int(full.timeIntervalSince1970))".utf8) }
+        /// `last,full` in epoch seconds, then one epoch-hour number per sent hour.
+        public var data: Data {
+            let numbers = [Int(last.timeIntervalSince1970), Int(full.timeIntervalSince1970)]
+                + sent.map { Int($0.timeIntervalSince1970 / hour) }.sorted()
+            return Data(numbers.map(String.init).joined(separator: ",").utf8)
+        }
     }
     public struct Window: Sendable, Hashable {
         public var start: Date
-        /// Written back as the cursor once the window has uploaded.
+        /// Written back as the cursor, with the hours just sent added, once the window has uploaded.
         public var next: Cursor
-        /// False on a first upload: this phone has nothing on the server to correct.
-        public var clearsEmptyHours: Bool
     }
 
     public static func floorToHour(_ date: Date) -> Date {
@@ -45,34 +52,35 @@ public enum HourlyTotals {
     public static func window(cursor data: Data?, now: Date, timeZone: TimeZone) -> Window? {
         let oldest = floorToHour(CalendarDay(now, in: timeZone).adding(days: -backfillDays).start(in: timeZone))
         guard let cursor = Cursor(data), cursor.last <= now, cursor.full <= now else {
-            return .init(start: oldest, next: .init(last: now, full: now), clearsEmptyHours: false)
+            return .init(start: oldest, next: .init(last: now, full: now))
         }
         guard now.timeIntervalSince(cursor.last) >= minimumGap else { return nil }
+        let sent = cursor.sent.filter { $0 >= oldest }
         if now.timeIntervalSince(cursor.full) >= Double(fullResendDays) * 24 * hour {
-            return .init(start: oldest, next: .init(last: now, full: now), clearsEmptyHours: true)
+            return .init(start: oldest, next: .init(last: now, full: now, sent: sent))
         }
         let recent = floorToHour(CalendarDay(cursor.last, in: timeZone).adding(days: -resendDays).start(in: timeZone))
-        return .init(start: max(oldest, recent), next: .init(last: now, full: cursor.full), clearsEmptyHours: true)
+        return .init(start: max(oldest, recent), next: .init(last: now, full: cursor.full, sent: sent))
     }
 
     /// The id is stable per type and hour, so a resend replaces the total.
-    /// Newest hour first; the running hour ends at `now`. After the first upload, an hour with no readings goes up
-    /// as zero, which also hides raw readings an older build sent for it. Zeros start at the first hour that has
-    /// data, so a phone with a short history says nothing about the time before it.
+    /// Newest hour first; the running hour ends at `now`. An hour this phone sent before and that is empty
+    /// now goes up as zero. It says nothing about hours it never sent: another phone may hold those.
     /// A window with nothing in it looks the same as access being off, so it changes nothing and keeps the cursor.
     public static func changes(_ type: HealthSampleType, key: HealthAnchorKey, totals: [Date: Double],
                                window: Window, now: Date) -> HealthTypeChanges {
         var hours = totals.filter { $0.value.isFinite && $0.value > 0 && $0.key >= window.start && $0.key < now }
-        guard let first = hours.keys.min() else { return .init(key: key) }
-        if window.clearsEmptyHours {
-            for t in stride(from: first, to: now, by: hour) where hours[t] == nil { hours[t] = 0 }
-        }
+        guard !hours.isEmpty else { return .init(key: key) }
+        var next = window.next
+        let emptied = next.sent.filter { $0 >= window.start && $0 < now && hours[$0] == nil }
+        next.sent = next.sent.subtracting(emptied).union(hours.keys)
+        for start in emptied { hours[start] = 0 }
         let samples = hours.sorted { $0.key > $1.key }.map { start, value in
             HealthIngestSample(type: type, value: value, start: start, end: min(start.addingTimeInterval(hour), now),
                                vendorSampleId: "hourly:\(type.rawValue):\(Int(start.timeIntervalSince1970))",
                                vendorUpdatedAt: now, deviceLabel: "Apple Health")
         }
-        return .init(key: key, samples: samples, newAnchor: window.next.data)
+        return .init(key: key, samples: samples, newAnchor: next.data)
     }
 
     /// Today's hours of every type in one small payload, ahead of the per-type windows. It carries no

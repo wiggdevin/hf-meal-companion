@@ -12,7 +12,7 @@ export type LiquidWorkout = {
   id?: string; modality: WorkoutModality; start: string; end: string;
   activeKcal: number | null; rpe: number | null; source?: string; unlinkedWorkoutIds?: readonly string[];
 };
-export type LiquidActiveEnergy = { kcal: number | null; coverage: "whole_day" | "intervals"; 
+export type LiquidActiveEnergy = { kcal: number | null; coverage: "whole_day" | "intervals";
   /** `kcal` is set on an hourly total, whose hour can hold far less energy than a workout inside it. */
   windows: { start: string; end: string; kcal?: number }[] };
 export type LiquidRecentDay = {
