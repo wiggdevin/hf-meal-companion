@@ -18,7 +18,7 @@ export const coach = {
   audio: "https://audio.test/", feed: nobody(), asked: [] as CoachAction[],
   answer: ((): Response => Response.json({ ok: true })) as (action: CoachAction) => Response | Promise<Response>,
 };
-function coachAnswer(init?: RequestInit): Response {
+function coachAnswer(init?: RequestInit): Response | Promise<Response> {
   if (net.signal === "offline") throw new TypeError("Failed to fetch");
   if (init?.method !== "POST") return Response.json(coach.feed);
   const action = JSON.parse(String(init.body)) as CoachAction; coach.asked.push(action);
