@@ -1,5 +1,5 @@
 // Which night is "last night", in one place: the food engine, the training card and Sleep & recovery must all name the same one.
-import type { DailyHealthRow } from "@/lib/health/contract";
+import type { DailyHealthRow, DailySleep } from "@/lib/health/contract";
 import { addDays } from "@/lib/recipes-hub/put-in-meal";
 import type { ManualSleep, SleepNight } from "@/lib/health/workouts";
 
@@ -31,22 +31,27 @@ export function typedNights<T extends Typed>(typed: readonly T[], tz: string): M
 type Measured = Pick<DailyHealthRow, "local_date" | "sleeps">;
 /** One evening: the measured sleep with the daily row it came from, if any, and what was typed in for it. `minutes` is the measured figure. */
 export type FiledNight<D, T> = { day: D | null; minutes: number | null; kind: string | null; manual: T | null };
-type Slept<D> = { day: D; minutes: number; kind: string; from: number; to: number };
-/** The longest sleep of a morning speaks for it, and pieces hours apart are never added up. Two records of the same hours are one sleep: the earlier start stands. */
-const speaksOver = <D>(a: Slept<D>, b: Slept<D>) => (a.from < b.to && b.from < a.to ? a.from < b.from : a.minutes > b.minutes);
+type Span = Pick<Typed, "start" | "end">;
+export const sleepsOverlap = (a: Span, b: Span) => Date.parse(a.start) < Date.parse(b.end) && Date.parse(b.start) < Date.parse(a.end);
+type Slept<D> = DailySleep & { day: D };
+/** The longest sleep of a morning speaks for it, and pieces hours apart are never added up. Two records of the same hours are one sleep: Oura's, else the one that started first. */
+const speaksOver = <D>(a: Slept<D>, b: Slept<D>) => !sleepsOverlap(a, b) ? a.minutes > b.minutes
+  : (a.kind === "oura") !== (b.kind === "oura") ? a.kind === "oura" : Date.parse(a.start) < Date.parse(b.start);
+const speaker = <D>(all: readonly Slept<D>[]) => all.reduce<Slept<D> | null>((held, s) => (!held || speaksOver(s, held) ? s : held), null);
 /** Measured and typed nights side by side, both under the evening before the morning they ended where the person is, so two records of one
- * morning always meet and the measured one speaks. A measured afternoon nap never stands in for a night, measured or typed. */
+ * morning always meet and the measured one speaks. A measured afternoon nap never stands in for a night, measured or typed; one that
+ * overlaps the sleep typed in is no nap but a record of that same sleep. */
 export function filedNights<D extends Measured, T extends Typed>(days: readonly D[], typed: readonly T[], tz: string): Map<string, FiledNight<D, T>> {
-  const [nights, naps] = [new Map<string, Slept<D>>(), new Map<string, Slept<D>>()];
+  const measured = new Map<string, Slept<D>[]>();
   for (const day of days) for (const s of day.sleeps ?? []) {
-    const into = isNap(s, tz) ? naps : nights; const evening = addDays(local(s.end, tz).date, -1); const held = into.get(evening);
-    const slept = { day, minutes: s.minutes, kind: s.kind, from: Date.parse(s.start), to: Date.parse(s.end) };
-    if (!held || speaksOver(slept, held)) into.set(evening, slept);
+    const evening = addDays(local(s.end, tz).date, -1);
+    measured.set(evening, [...(measured.get(evening) ?? []), { ...s, day }]);
   }
   const logged = typedNights(typed, tz); const out = new Map<string, FiledNight<D, T>>();
-  for (const evening of new Set([...nights.keys(), ...naps.keys(), ...logged.keys()])) {
-    const manual = logged.get(evening) ?? null;
-    const slept = nights.get(evening) ?? (manual && !isNap(manual, tz) ? undefined : naps.get(evening));
+  for (const evening of new Set([...measured.keys(), ...logged.keys()])) {
+    const manual = logged.get(evening) ?? null; const all = measured.get(evening) ?? [];
+    const nights = all.filter((s) => !isNap(s, tz) || (manual && !isNap(manual, tz) && sleepsOverlap(s, manual)));
+    const slept = speaker(nights.length || (manual && !isNap(manual, tz)) ? nights : all);
     out.set(evening, { day: slept?.day ?? null, minutes: slept?.minutes ?? null, kind: slept?.kind ?? null, manual });
   }
   return out;

@@ -99,7 +99,7 @@ describe("LiquidDynamicCard, ExerciseSection, and SleepRecoveryCard", () => {
     expect(sleep({ nights: null, loading: true })).toContain("Loading your nights");
     expectText(sleep({ nights: [], recovery: null }), ["No sleep recorded", "No read yet"]);
     expectText(sleep(), [hoursText(444), "45 ms", "48 bpm", "Primed", "never lowers what you eat", "Last night · Oura"]);
-    expect(sleep({ today: "2026-09-14" })).toContain("Last night · Oura");
+    expectText(sleep({ today: "2026-09-14" }), ["Tonight so far · Oura"], ["Last night ·"]);
     expectText(sleep({ today: "2026-09-16" }), ["Night of Mon, Sep 14 · Oura"], ["Last night ·"]);
     expectText(sleep({ offline: true }), ["Offline"], ["Log last night"]);
   });
@@ -119,6 +119,16 @@ describe("useLiquidBody and NativeAppleHealthCard", () => {
     await act(async () => { window.dispatchEvent(new Event(SYNCED_EVENT)); });
     await waitFor(() => expect(result.current.dynamicStatus).toBe("error"));
     expect(result.current.dynamic).toBeNull();
+  });
+
+  it("reads the night again with the food after a sync", async () => {
+    bindAccount(TEST_UID); mockLiquidFetch();
+    const { result } = renderHook(() => useLiquidBody());
+    await waitFor(() => expect(result.current.sleep).not.toBeNull());
+    const asked = () => vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes("/api/health/sleep")).length;
+    const before = asked();
+    await act(async () => { window.dispatchEvent(new Event(SYNCED_EVENT)); });
+    expect(asked()).toBe(before + 1);
   });
 
   it("JE-003 re-sends the same workout after a lost answer, then generates a new requestId", async () => {

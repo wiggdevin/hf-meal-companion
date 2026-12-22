@@ -35,7 +35,7 @@ export default function SleepRecoveryCard({ nights, today, recovery, offline, lo
     ["Resting heart rate", last.rhr === null ? "—" : `${Math.round(last.rhr)} bpm`],
   ] : null;
   const meta = offline ? "Offline — last synced copy"
-    : last ? `${last.date >= addDays(today, -1) ? "Last night" : `Night of ${dayLabel(last.date)}`} · ${sourceText(last)}` : undefined;
+    : last ? `${last.date === addDays(today, -1) ? "Last night" : last.date === today ? "Tonight so far" : `Night of ${dayLabel(last.date)}`} · ${sourceText(last)}` : undefined;
   const log = async () => { setStatus("pending"); setStatus((await onLog(hours, quality)) ? "success" : "error"); };
 
   return <CardFrame as="section" className="jados-sleep" size="md" title="Sleep & recovery"

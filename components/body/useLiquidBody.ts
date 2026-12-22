@@ -52,7 +52,7 @@ export function useLiquidBody() {
     if (!h) return;
     void readDynamic(h); void readWorkouts(h); void readSleep(h);
     void fetchDynamicPreferences(h).then(setPrefs, () => {});
-    const onSynced = () => { void readDynamic(h); };
+    const onSynced = () => { void readDynamic(h); void readSleep(h); }; // Together: the food read rests on last night.
     window.addEventListener(SYNCED_EVENT, onSynced);
     return () => window.removeEventListener(SYNCED_EVENT, onSynced);
   }, [readDynamic, readWorkouts, readSleep]);

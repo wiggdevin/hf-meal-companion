@@ -86,6 +86,7 @@ describe("dynamicNutritionFor server safety", () => {
     ["two nights measured after midnight, the last one short", [["2026-12-09", 420, "2026-12-09T12:00:00.000Z"], [D, 300, SEVEN_AM]], [], 300, "recovering", false],
     ["a measured night and nap on one date beside a night typed in", [[D, 300, `${D}T10:15:00.000Z`], [D, 60, `${D}T20:00:00.000Z`]], [typed(330, `${D}T10:15:00.000Z`, NOON)], 300, "recovering", false],
     ["a broken day sleep beside a longer one typed in", [[D, 300, `${D}T22:30:00.000Z`, `${D}T15:30:00.000Z`]], [typed(420, `${D}T22:30:00.000Z`, `${D}T22:40:00.000Z`)], 300, "recovering", false],
+    ["a day sleep measured from past noon beside a longer record of it typed in", [[D, 300, `${D}T22:30:00.000Z`]], [typed(420, `${D}T22:30:00.000Z`, `${D}T22:40:00.000Z`)], 300, "recovering", false],
     ["a measured nap beside a short night typed in", [[D, 90, `${D}T21:00:00.000Z`]], [typed(300, SEVEN_AM, NOON)], 300, "recovering", false],
   ])("eases the food by the same night the training card names: %s", async (_, measured, logged, minutes, recovery, cuts) => {
     const days = [4, 5, 6, 7, 8].map((n) => merged(`2026-12-0${n}`, 900, 8000, null)).concat(merged("2026-12-09", 900, 8000, null), merged(D, 100, 900, null))

@@ -56,6 +56,13 @@ describe("two nights that began on one date", () => {
   it("are told apart for a ring too, which keeps only the longest for the day", () => {
     expect(minutes(slept(early[0], "2027-03-07T12:30:00Z", "oura", "Oura"), slept(...late, "oura", "Oura"))).toEqual({ all: 420, split: 2, by: { "2027-03-06": 420, "2027-03-07": 300 } });
   });
+  it("two whole records from a ring stay two sleeps, however close together", () => {
+    expect(minutes(slept("2027-03-07T17:30:00Z", "2027-03-08T00:30:00Z", "oura", "Oura"), slept("2027-03-08T03:00:00Z", "2027-03-08T08:00:00Z", "oura", "Oura"))).toEqual({ all: 420, split: 2, by: { "2027-03-06": 420, "2027-03-07": 300 } });
+  });
+  it("two records of the same hours are one sleep with one record's own times, the ring's first", () => {
+    const [ring, watch] = [slept("2027-03-07T05:30:00Z", "2027-03-07T10:30:00Z", "oura", "Oura"), slept("2027-03-07T05:00:00Z", "2027-03-07T12:00:00Z")];
+    expect(rollUpDay([watch, ring], TZ).sleeps).toEqual([{ minutes: 300, start: ring.start_time, end: ring.end_time, kind: "oura" }]);
+  });
   it("pieces more than three hours apart are never added up, and the longest speaks", () => {
     expect(minutes(slept("2027-03-07T05:30:00Z", "2027-03-07T08:00:00Z"), slept("2027-03-07T11:30:00Z", "2027-03-07T14:00:00Z"))).toEqual({ all: 300, split: 2, by: { "2027-03-06": 150 } });
     expect(rollUpDay([slept(...late)], TZ).sleeps).toEqual([{ minutes: 300, start: late[0], end: late[1], kind: "apple_healthkit" }]);

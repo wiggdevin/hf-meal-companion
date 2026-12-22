@@ -5,6 +5,8 @@ import type { ManualSleep, SleepCreate, SleepNight, Workout, WorkoutCreate, Work
 
 export const WORKOUTS_CACHE_NAME = "health_workouts";
 const SLEEP_CACHE_NAME = "health_sleep";
+/** Part of the key of every stored answer that rests on which night is last night. Raise it when lib/health/night.ts changes its answer: an old copy is then never shown offline. */
+export const NIGHT_RULE = "n2";
 type FetchOpts = { fetchImpl?: typeof fetch };
 
 export async function fetchWorkouts(h: AccountHandle, from: string, to: string, opts: FetchOpts = {}): Promise<CachedRead<Workout[]>> {
@@ -22,7 +24,7 @@ export async function deleteWorkout(h: AccountHandle, id: string, rev: number | 
 }
 export async function fetchSleep(h: AccountHandle, from: string, to: string, opts: FetchOpts = {}): Promise<CachedRead<SleepNight[]>> {
   const tz = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
-  const read = await cachedRead<{ nights: SleepNight[] }>(h, SLEEP_CACHE_NAME, `${from}..${to}|${tz}`, `/api/health/sleep?from=${from}&to=${to}&tz=${tz}`, opts);
+  const read = await cachedRead<{ nights: SleepNight[] }>(h, SLEEP_CACHE_NAME, `${NIGHT_RULE}|${from}..${to}|${tz}`, `/api/health/sleep?from=${from}&to=${to}&tz=${tz}`, opts);
   return { ...read, value: read.value?.nights ?? null };
 }
 export async function logSleep(h: AccountHandle, body: SleepCreate, opts: FetchOpts = {}): Promise<ManualSleep> {
