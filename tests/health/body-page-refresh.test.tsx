@@ -48,6 +48,13 @@ beforeEach(() => {
 afterEach(teardownDomTest);
 
 describe("the body page's days", () => {
+  it("are read again when the day turns", async () => {
+    const { rerender } = renderHook(({ today }) => useBodyDashboard(today), { initialProps: { today: "2026-10-06" } });
+    await act(async () => {}); rerender({ today: "2026-10-06" }); await act(async () => {});
+    expect(mocks.daily).toHaveBeenCalledTimes(1);
+    rerender({ today: "2026-10-07" }); await act(async () => {});
+    expect(mocks.daily).toHaveBeenCalledTimes(2);
+  });
   it("follow a sync pass", async () => {
     mocks.daily.mockResolvedValueOnce(day("2026-10-06", 80)).mockResolvedValueOnce(day("2026-10-07", 79.6));
     const { result } = renderHook(() => useBodyDashboard());

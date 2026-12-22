@@ -15,7 +15,6 @@ import { RULES_TO_REVIEW, RULES_UNCHECKED } from "@/lib/rule-mark";
 import { todayIso } from "@/lib/settings/date";
 import { loadStore } from "@/lib/store";
 import { SYNCED_EVENT } from "@/lib/sync/client";
-import { msUntilNextLocalDay } from "@/lib/targets/day-roll";
 import { nextMeal, type NextMeal } from "@/lib/today/board";
 import { todayResolveInputs } from "@/lib/today/resolve-inputs";
 import type { ResolvedDay, RuleMark, Store } from "@/lib/types";
@@ -94,16 +93,4 @@ export function useRecovery(h: AccountHandle, today: string, key: string): Recov
     return () => { live = false; };
   }, [h, today, day, key]);
   return held?.day === day ? { ...held.value, settled: held.key === key } : NOTHING;
-}
-
-/** The local date, moved on at midnight and on a return to the screen. */
-export function useToday(): string {
-  const [today, setToday] = useState(todayIso);
-  useEffect(() => {
-    let timer = 0;
-    const look = () => { setToday(todayIso()); window.clearTimeout(timer); timer = window.setTimeout(look, msUntilNextLocalDay()); };
-    look(); window.addEventListener("focus", look); document.addEventListener("visibilitychange", look);
-    return () => { window.clearTimeout(timer); window.removeEventListener("focus", look); document.removeEventListener("visibilitychange", look); };
-  }, []);
-  return today;
 }

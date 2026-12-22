@@ -17,7 +17,8 @@ export function useNights(date: string | null, enabled: boolean): (morning: stri
     let latest = 0; // An answer that comes back after a later question is dropped: it can be from before a night was saved.
     const read = () => {
       const mine = ++latest;
-      void fetchSleepWeek(owner, date).then(({ value }) => { if (mine === latest && isCurrent(owner) && value) setHeld({ date, nights: value }); }).catch(() => {});
+      // A refresh that fails leaves no figure: the one on screen can be from before the night was saved.
+      void fetchSleepWeek(owner, date).then(({ value }) => value, () => null).then((nights) => { if (mine === latest && isCurrent(owner)) setHeld(nights ? { date, nights } : undefined); });
     };
     read(); const events = [BODY_CHANGED_EVENT, SYNCED_EVENT]; events.forEach((n) => window.addEventListener(n, read));
     return () => { latest = -1; events.forEach((n) => window.removeEventListener(n, read)); };

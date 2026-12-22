@@ -116,6 +116,7 @@ describe("dynamicNutritionFor server safety", () => {
     ["under two hours before midnight, then six hours saved from the phone", [["2026-12-09", 110, `${D}T04:50:00.000Z`]], [quickLog(6, `${D}T15:00:00.000Z`)], 360, "steady", false],
     ["two dozes under an hour from first to last, then six hours saved from the phone", [["2026-12-09", 40, `${D}T04:55:00.000Z`], [D, 14, `${D}T05:14:00.000Z`]], [quickLog(6, `${D}T15:00:00.000Z`)], 360, "steady", false],
     ["an early night broken at midnight, then six hours saved from the phone", [["2026-12-09", 240, `${D}T04:55:00.000Z`], [D, 35, `${D}T05:40:00.000Z`]], [quickLog(6, `${D}T15:00:00.000Z`)], 360, "steady", false],
+    ["an early night with under three hours asleep in four, then six hours saved from the phone", [["2026-12-09", 165, `${D}T04:55:00.000Z`, `${D}T00:55:00.000Z`], [D, 35, `${D}T05:40:00.000Z`]], [quickLog(6, `${D}T15:00:00.000Z`)], 360, "steady", false],
     ["a full night, then two short naps", [["2026-12-09", 480, SEVEN_AM], [D, 20, `${D}T16:50:00.000Z`], [D, 20, `${D}T21:20:00.000Z`]], [], 480, "primed", true],
     ["an evening nap, then a full night", [["2026-12-09", 90, `${D}T00:30:00.000Z`], ["2026-12-09", 480, `${D}T12:30:00.000Z`]], [], 480, "primed", true],
     ["a measured nap beside a short night typed in", [[D, 90, `${D}T21:00:00.000Z`]], [typed(300, SEVEN_AM, NOON)], 300, "recovering", false],

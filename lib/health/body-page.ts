@@ -27,7 +27,8 @@ export type BodyDashboardData = {
   reload: () => void; onProposalDecided: (decision: "approve" | "reject") => void;
 };
 
-export function useBodyDashboard(): BodyDashboardData {
+/** `today` moves the window on: when it changes, the days are read again. */
+export function useBodyDashboard(today?: string): BodyDashboardData {
   const [daily, setDaily] = useState<DailyResult>(null);
   const [estimate, setEstimate] = useState<ExpenditureResponse | null>(null);
   const [estimateStatus, setEstimateStatus] = useState<EstimateStatus>("loading");
@@ -59,7 +60,7 @@ export function useBodyDashboard(): BodyDashboardData {
     read();
     window.addEventListener(SYNCED_EVENT, read);
     return () => { live = false; window.removeEventListener(SYNCED_EVENT, read); };
-  }, []);
+  }, [today]);
 
   useEffect(() => {
     const h = currentAccountOrNull();

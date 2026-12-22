@@ -2,7 +2,6 @@
 import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
 import { Button, CardFrame } from "@/components/ui";
 import type { MealReminderMessage } from "@/components/settings/use-meal-reminders";
-import { SYNCED_EVENT } from "@/lib/sync/client";
 import { sanitizeUserErrorMessage } from "@/lib/errors/user-message";
 
 type NativeHealthDetail = { available?: boolean; authorized?: boolean; syncing?: boolean; status?: string | null; lastSync?: string | null };
@@ -24,7 +23,7 @@ export default function NativeAppleHealthCard({ onSynced }: { onSynced?: () => v
   const nativeReady = useNativeHealth();
   const [detail, setDetail] = useState<NativeHealthDetail>({});
   // Asking for the status is answered with the last sync, so a caller's new callback must never ask again: it would read and ask without end.
-  const synced = useEffectEvent(() => { window.dispatchEvent(new Event(SYNCED_EVENT)); onSynced?.(); });
+  const synced = useEffectEvent(() => { onSynced?.(); }); // SyncBootstrap tells every other screen.
   useEffect(() => {
     if (!nativeReady) return;
     const onStatus = (e: Event) => {

@@ -13,6 +13,9 @@ export class HttpStatusError extends Error {
   }
 }
 
+/** The newest question whose answer was stored, by account and cache: an answer to an older one that arrives later is not stored over it. */
+let asked = 0; const stored = new Map<string, number>();
+
 function readCached<T>(h: AccountHandle | null, name: string, key: string): Entry<T> | null {
   if (!h) return null;
   try {
@@ -24,7 +27,7 @@ function readCached<T>(h: AccountHandle | null, name: string, key: string): Entr
 export async function cachedRead<T>(
   h: AccountHandle, name: string, key: string, url: string, opts: { fetchImpl?: typeof fetch; now?: () => Date } = {},
 ): Promise<CachedRead<T>> {
-  let res: Response;
+  const mine = ++asked; let res: Response;
   try {
     res = await accountFetch(h, url, { cache: "no-store" }, { fetchImpl: opts.fetchImpl });
   } catch (e) {
@@ -36,7 +39,8 @@ export async function cachedRead<T>(
   if (!res.ok) throw new HttpStatusError(res.status, (await readErrorBody(res)).code);
   const value = await accountJson<T>(h, res);
   const fetchedAt = (opts.now?.() ?? new Date()).toISOString();
-  writeAccountItem(h, name, JSON.stringify({ fetchedAt, key, value } satisfies Entry<T>));
+  const slot = `${h.userId}:${name}`;
+  if (mine > (stored.get(slot) ?? 0)) { stored.set(slot, mine); writeAccountItem(h, name, JSON.stringify({ fetchedAt, key, value } satisfies Entry<T>)); }
   return { value, fetchedAt, offline: false, disabled: false };
 }
 
