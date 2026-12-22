@@ -2,9 +2,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { tapFeedback } from "@/components/jados/phone-motion";
 import Button from "@/components/ui/Button";
-import { clockText } from "@/lib/training/figures";
+import { clockText, sideText } from "@/lib/training/figures";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
-import { liveSets, refuseChanged, restRemainingMs, SET_FIGURES, setNumber } from "@/lib/training/shared";
+import { liveSets, refuseChanged, refuseUnlessActive, restRemainingMs, SET_FIGURES, setNumber } from "@/lib/training/shared";
 import type { Refusal, TrainingStore } from "../store";
 import { useCountdown } from "../useClock";
 
@@ -14,9 +14,10 @@ const RESERVE: readonly [label: string, spoken: string, rpe: number][] = [
 const restLeftSec = (s: Pick<TrainingSession, "rest">, now: Date) => Math.ceil(restRemainingMs(s, now) / 1000);
 /** The set this rest follows, or null once it is removed or undone: the rating never moves to an earlier set. */
 function restedSet(session: TrainingSession): TrainingSet | null {
-  // Adding 30 s starts a rest that names no set, so the last completion says which one it was.
-  const op = session.history.findLast((e) => e.op.type === "set_complete")?.op;
-  const id = session.rest?.setId ?? (op?.type === "set_complete" ? op.setId : null);
+  // Adding 30 s starts a rest that names no set. It belongs to the last completion that started one, unless that rest was put away.
+  const from = session.history.findLast(({ op, before }) => op.type === "rest_clear"
+    || (op.type === "set_complete" && op.restSeconds !== undefined && before !== null))?.op;
+  const id = session.rest?.setId ?? (from?.type === "set_complete" ? from.setId : null);
   return liveSets(session).find((s) => s.id === id && s.done) ?? null;
 }
 
@@ -24,7 +25,7 @@ function restedSet(session: TrainingSession): TrainingSet | null {
 export default function RestPanel({ store, session, onSaid }: {
   store: TrainingStore; session: TrainingSession; onSaid: (t: string) => void;
 }) {
-  const { rest } = session;
+  const { rest } = session; const paused = session.status === "paused";
   const left = useCountdown((now) => (rest ? Date.parse(rest.endsAt) - now.getTime() : 0),
     rest ? `${rest.endsAt}:${rest.seconds}` : "", rest ? rest.seconds * 1000 : 0);
   const over = rest !== null && left === 0;
@@ -36,15 +37,17 @@ export default function RestPanel({ store, session, onSaid }: {
     else if (over && counted.current) { counted.current = false; tapFeedback("select"); }
   }, [rest, over]);
   const add = async () => setRefusal(await store.change(session.id, (s, now) => {
+    refuseUnlessActive(s);
     const base = s.rest?.endsAt === rest?.endsAt ? Math.min(restLeftSec(s, now), left) : restLeftSec(s, now);
     return [{ type: "rest_start", seconds: Math.min(3600, Math.max(0, base) + 30) }];
   }));
-  const skip = async () => setRefusal(await store.change(session.id, (s) => (s.rest ? [{ type: "rest_clear" }] : [])));
+  const skip = async () => setRefusal(await store.change(session.id, (s) => {
+    refuseUnlessActive(s); return s.rest ? [{ type: "rest_clear" }] : []; }));
   const last = restedSet(session);
   const rate = async (set: TrainingSet, rpe: number, spoken: string) => {
     tapFeedback("light");
     const failed = await store.change(session.id, (s) => {
-      refuseChanged(set, s.sets.find((x) => x.id === set.id), SET_FIGURES);
+      refuseUnlessActive(s); refuseChanged(set, s.sets.find((x) => x.id === set.id), SET_FIGURES);
       return [{ type: "set_update", setId: set.id, baseRev: set.rev, patch: { rpe } }]; });
     setRefusal(failed); if (!failed) onSaid(`${spoken} left. Effort ${rpe} saved with the set.`);
   };
@@ -53,11 +56,11 @@ export default function RestPanel({ store, session, onSaid }: {
       <div className="lift-ring" style={{ "--p": progress } as CSSProperties}>
         <span className="lift-stage-meta">{over ? "Time to lift" : "Rest"}</span>
         <p role="timer" aria-label="Rest left" className="lift-ring-time m-0">{clockText(left)}</p></div>
-      <div className="flex justify-center gap-2">
+      {!paused && <div className="flex justify-center gap-2">
         <Button variant="secondary" aria-label="+30 s, add 30 seconds of rest" onClick={() => { void add(); }}>+30 s</Button>
-        <Button variant="secondary" onClick={() => { void skip(); }}>{over ? "Hide" : "Skip rest"}</Button></div>
-      {last && <div className="lift-reserve" role="group" aria-label="How many more reps could you have done?">
-        <p className="m-0 text-caption">{`Set ${setNumber(session, last.id)}: how many more could you have done?`}</p>
+        <Button variant="secondary" onClick={() => { void skip(); }}>{over ? "Hide" : "Skip rest"}</Button></div>}
+      {last && !paused && <div className="lift-reserve" role="group" aria-label="How many more reps could you have done?">
+        <p className="m-0 text-caption">{`${[`${last.exercise}, set ${setNumber(session, last.id)}`, sideText(last.side)].filter(Boolean).join(", ")}: how many more could you have done?`}</p>
         <div className="flex gap-1.5">{RESERVE.map(([label, spoken, rpe]) => <button key={rpe} type="button" aria-label={spoken}
           aria-pressed={last.rpe === rpe} onClick={() => { void rate(last, rpe, spoken); }}>{label}</button>)}</div></div>}
       {refusal && <p role="alert" className="m-0 text-caption">{refusal.message}</p>}

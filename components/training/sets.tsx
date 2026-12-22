@@ -9,7 +9,7 @@ import type { WeightUnit } from "@/lib/health/units";
 import type { DistanceUnit, LoadKind, SetDraft, TrainingPrefs } from "@/lib/training/device-prefs";
 import { loadText, parseFigure, repsText, setText, sideText, toMetres, type Typed } from "@/lib/training/figures";
 import type { PriorPerformance, TrainingSession, TrainingSet } from "@/lib/training/schema";
-import { exerciseKey, liveSets, MAX_DISTANCE_M, MAX_LOAD, MAX_SESSION_KCAL, refuseChanged, SET_FIGURES, setNumber } from "@/lib/training/shared";
+import { exerciseKey, liveSets, MAX_DISTANCE_M, MAX_LOAD, MAX_SESSION_KCAL, refuseChanged, refuseUnlessActive, SET_FIGURES, setNumber } from "@/lib/training/shared";
 import type { Refusal, TrainingStore } from "./store";
 import { AlertLine, BtnRow } from "./ui";
 
@@ -105,8 +105,8 @@ export const EffortAndEnergy = ({ id, effort, energy, onEffort, onEnergy }: {
   <EffortField id={`${id}-effort`} text={effort} onText={onEffort} />
   <Field id={`${id}-energy`} label="Active energy, kcal (optional)" className="flex-1" inputMode="decimal" autoComplete="off"
     value={energy} error={parseEnergy(energy).valid ? null : "Enter a number of kcal."} onChange={(e) => onEnergy(e.target.value)} /></div>;
-export function SetRow({ store, session, set, onComplete, readOnly = false }: {
-  store: TrainingStore; session: TrainingSession; set: TrainingSet; onComplete?: (s: TrainingSet) => void; readOnly?: boolean;
+export function SetRow({ store, session, set, onComplete, readOnly = false, live = false }: {
+  store: TrainingStore; session: TrainingSession; set: TrainingSet; onComplete?: (s: TrainingSet) => void; readOnly?: boolean; live?: boolean;
 }) {
   const [open, setOpen] = useState(false); const panel = useId();
   const name = [`Set ${setNumber(session, set.id)}`, sideText(set.side)].filter(Boolean).join(", ");
@@ -123,10 +123,10 @@ export function SetRow({ store, session, set, onComplete, readOnly = false }: {
     {!readOnly && <Button variant="ghost" aria-expanded={open} aria-controls={panel}
       aria-label={`Correct ${name} of ${set.exercise}`} onClick={() => setOpen(!open)}>{open ? "Close" : "Correct"}</Button>}
   </div><DisclosurePanel id={panel} open={open} keepMounted={false}>
-    <SetEditor store={store} session={session} set={set} name={name} onDone={() => setOpen(false)} /></DisclosurePanel></li>;
+    <SetEditor store={store} session={session} set={set} name={name} live={live} onDone={() => setOpen(false)} /></DisclosurePanel></li>;
 }
-function SetEditor({ store, session, set, name, onDone }: {
-  store: TrainingStore; session: TrainingSession; set: TrainingSet; name: string; onDone: () => void;
+function SetEditor({ store, session, set, name, live, onDone }: {
+  store: TrainingStore; session: TrainingSession; set: TrainingSet; name: string; live: boolean; onDone: () => void;
 }) {
   const [seen] = useState(set);
   const [draft, setDraft] = useState<SetDraft>(() => draftOf(set, set.suggestion?.unit ?? "kg"));
@@ -136,6 +136,7 @@ function SetEditor({ store, session, set, name, onDone }: {
   const relabelled = seen.load !== null && seen.unit !== draft.unit && figures.load !== null;
   const write = async (op: "save" | "open" | "remove") => {
     const failed = await store.change(session.id, (s) => {
+      if (live) refuseUnlessActive(s);
       refuseChanged(seen, s.sets.find((x) => x.id === seen.id), SET_FIGURES);
       return [op === "remove" ? { type: "set_remove", setId: seen.id, baseRev: seen.rev }
         : { type: "set_update", setId: seen.id, baseRev: seen.rev, patch: op === "open" ? { done: false } : { ...figures, exercise } }];

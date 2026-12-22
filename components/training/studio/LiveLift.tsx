@@ -12,7 +12,7 @@ import { routineNameForDay } from "@/lib/training/program-builder";
 import { readActiveProgram } from "@/lib/training/program-client";
 import { plannedSetsDone, repRange } from "@/lib/training/progression";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
-import { exerciseKey, liveSets, refuseChanged, SET_FIGURES, TrainingRefused } from "@/lib/training/shared";
+import { exerciseKey, liveSets, refuseChanged, refuseUnlessActive, SET_FIGURES, TrainingRefused } from "@/lib/training/shared";
 import IntervalTimer from "../IntervalTimer";
 import { afterSet, checkDraft, draftOf, draftUnit, nextDraft, nextSetNumber, priorFigures, SetRow, setsByExercise } from "../sets";
 import type { Refusal } from "../store";
@@ -30,8 +30,14 @@ const seeded = (session: TrainingSession, set: TrainingSet) =>
   && !set.done && set.side === null && set.group === null && set.suggestion === null
   && set.load === null && set.unit === null && set.reps === null && set.rpe === null;
 
-/** A tap that arrives after a pause, here or in another tab, records nothing. */
-const refusePaused = (s: TrainingSession) => { if (s.status === "paused") throw new TrainingRefused("paused", "The lift is paused."); };
+/** The button named one set of one side. A tap is stale when those sets are no longer the ones it was drawn from, leaving out `own`:
+    this screen's sets that were still being stored at the tap, so a quick second tap counts. */
+function refuseStaleTap(shown: TrainingSession, now: TrainingSession, d: SetDraft, own: ReadonlySet<string>): void {
+  const ids = (s: TrainingSession) => liveSets(s)
+    .filter((x) => x.side === d.side && exerciseKey(x.exercise) === exerciseKey(d.exercise) && !own.has(x.id)).map((x) => x.id);
+  const [before, after] = [ids(shown), ids(now)];
+  if (before.length !== after.length || before.some((id) => !after.includes(id))) throw new TrainingRefused("stale", "This changed since it was shown.");
+}
 
 /** A lift in progress: the movement on screen, the next set under the thumb, the rest of the workout below. */
 export default function LiveLift({ store, session, onFinished, onDiscarded }: LiveProps) {
@@ -55,7 +61,7 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Li
   const [addedByUser, setAddedByUser] = useState<ReadonlySet<string>>(() => new Set());
   const newest = useRef(draft);
   const lastTap = useRef<number | null>(null);
-  const mine = useRef(new Set<string>());
+  const storing = useRef(new Set<string>());
   const completing = useRef(new Set<string>());
   const fields = useRef<HTMLDivElement>(null);
   const went = useRef(false);
@@ -86,23 +92,22 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Li
     const delta = tapped - (lastTap.current ?? -Infinity);
     if (!valid || (delta >= 0 && delta < 1000)) return;
     lastTap.current = tapped;
-    const setId = pending?.id ?? crypto.randomUUID();
-    if (!pending) setAddedByUser((prev) => new Set(prev).add(setId));
-    mine.current.add(setId); const known = new Set([...liveSets(session).map((s) => s.id), ...mine.current]);
+    // The first tap takes the routine's empty set at once. One that comes while it is being stored adds the next set.
+    const seed = pending && !storing.current.has(pending.id) ? pending : null;
+    const setId = seed?.id ?? crypto.randomUUID(); const own = new Set(storing.current);
+    if (!seed) setAddedByUser((prev) => new Set(prev).add(setId));
+    storing.current.add(setId);
     let number = 0;
     const failed = await store.change(session.id, (s) => {
-      refusePaused(s);
-      if (pending) {
-        number = 1; const upd = { type: "set_update" as const, setId, baseRev: pending.rev, patch: figures };
-        return done ? [upd, { type: "set_complete", setId, baseRev: pending.rev + 1, ...restOpt() }] : [upd];
+      refuseUnlessActive(s); refuseStaleTap(session, s, draft, own);
+      if (seed) {
+        number = 1; const upd = { type: "set_update" as const, setId, baseRev: seed.rev, patch: figures };
+        return done ? [upd, { type: "set_complete", setId, baseRev: seed.rev + 1, ...restOpt() }] : [upd];
       }
       number = nextSetNumber(s, draft);
-      // The button named a set. If another tab recorded that one meanwhile, this tap is not a request for one more.
-      // Sets of this screen still being stored are its own, so a quick second tap counts.
-      if (number > num && liveSets(s).some((x) => !known.has(x.id) && x.side === draft.side && exerciseKey(x.exercise) === key)) throw new TrainingRefused("stale", "This changed since it was shown.");
       const add = { type: "set_add" as const, setId, exercise: draft.exercise, fields: figures };
       return done ? [add, { type: "set_complete", setId, baseRev: 1, ...restOpt() }] : [add]; });
-    setRefusal(failed);
+    storing.current.delete(setId); setRefusal(failed);
     if (failed) { if (lastTap.current === tapped) lastTap.current = null; return; }
     if (draft.load !== "") rememberTrainingPrefs(h, { loadUnit: draft.unit });
     if (newest.current === draft) change(afterSet(draft));
@@ -113,12 +118,12 @@ export default function LiveLift({ store, session, onFinished, onDiscarded }: Li
     completing.current.add(set.id); let made = false;
     const failed = await store.change(session.id, (s) => {
       const now = s.sets.find((x) => x.id === set.id);
-      made = !now?.done; if (made) { refusePaused(s); refuseChanged(set, now, SET_FIGURES); }
+      made = !now?.done; if (made) { refuseUnlessActive(s); refuseChanged(set, now, SET_FIGURES); }
       return made ? [{ type: "set_complete", setId: set.id, baseRev: set.rev, ...restOpt() }] : []; });
     completing.current.delete(set.id); setRefusal(failed); if (!failed && made) setSaid(`Set recorded.${restText()}`);
   };
   const rows = (sets: TrainingSet[]) => <ol className={LIST_CLS}>{sets.map((s) => (
-    <SetRow key={s.id} store={store} session={session} set={s} onComplete={paused ? undefined : (x) => { void complete(x); }} />))}</ol>;
+    <SetRow key={s.id} store={store} session={session} set={s} live readOnly={paused} onComplete={paused ? undefined : (x) => { void complete(x); }} />))}</ol>;
   // With a plan, a movement is finished when its planned sets are (on both sides, when sides are used); without one, any set counts.
   const planned = guide?.mode === "lift" ? guide.sets : null;
   const finished = (g: { sets: TrainingSet[] }) => {

@@ -15,6 +15,12 @@ export function refuseChanged<T extends object>(seen: T, now: T | undefined, key
   if (now && keys.some((key) => seen[key] !== now[key])) throw new TrainingRefused("stale", "This changed since it was shown.");
 }
 
+/** The live screen changes a lift only while it runs: a tap that arrives after a pause or the end, here or in another tab, changes nothing. */
+export function refuseUnlessActive(s: Pick<TrainingSession, "status">): void {
+  if (s.status === "paused") throw new TrainingRefused("paused", "The lift is paused.");
+  if (s.status !== "active") throw new TrainingRefused("ended", "The lift has ended.");
+}
+
 const ms = (t: string) => Date.parse(t);
 export const clamp = (t: number, lo: number, hi: number) => Math.max(lo, Math.min(t, hi));
 export const exerciseKey = (name: string): string => name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();

@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { writeAccountItem } from "@/lib/device/account-storage";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
 import { PROGRAM_DOC_KEY } from "@/lib/training/program-client";
-import { addSet, button, chooseExercise, EFFORT, figures, gone, h, inputVal, lift, live, noBtn, noText, openTrain, record, SAVED, seedSession, sees, sets,
+import { addSet, button, chooseExercise, EFFORT, figures, gone, h, held, inputVal, lift, live, noBtn, noText, openTrain, record, reopen, SAVED, seedSession, sees, sets,
   setUp, tap, type, wait } from "./_harness";
 
 setUp({ quiet: true });
+const STALE_TAP = /^This changed (in another tab|on your other device)/;
 
 describe("RestPanel", () => {
   it("counting down: shows the time left outside any live region, and adds 30 seconds or goes straight on", async () => {
@@ -49,6 +50,63 @@ describe("a lift that changed under the screen", () => {
     await lift(); await addSet(); await button("2 more reps");
     if (longer) { await tap("+30 s, add 30 seconds of rest"); await screen.findByText("2:00"); await button("2 more reps"); }
     await tap("Correct Set 1 of Squat"); await tap("Remove Set 1 of Squat"); await waitFor(() => noBtn("2 more reps"));
+  });
+});
+
+const seededRoutine = async (...names: string[]) => {
+  const session = await seedSession("lift", () => [{ type: "details" as const, baseRev: 1, patch: { title: "Legs" } },
+    ...names.map((exercise) => ({ type: "set_add" as const, setId: crypto.randomUUID(), exercise }))]);
+  await openTrain(); return session.id;
+};
+const row = async (n = 0) => (await sets())[n];
+
+describe("a tap names one set of one side", () => {
+  it("is refused when another tab swapped the set before it, though the count is the same", async () => {
+    await lift(); await addSet(); await sees(SAVED); await wait(1); const [{ id: old, rev }, { id }] = [await row(), await live()];
+    await figures("60", "4");
+    await record(id, { type: "set_remove", setId: old, baseRev: rev });
+    await record(id, { type: "set_add", setId: crypto.randomUUID(), exercise: "Squat", fields: { reps: 9 } });
+    await tap("Complete set 2"); await sees(STALE_TAP); expect((await sets()).filter((s) => !s.removedAt).map((s) => s.reps)).toEqual([9]);
+  });
+  it("is refused when another tab moved the last set to the side on the button", async () => {
+    await lift(); await figures("60", "5"); await tap("Bodyweight, sides and rest"); await tap("Left");
+    await tap("Complete set 1, left"); await button("Complete set 1, right"); await sees(SAVED); await wait(1);
+    const { id, rev } = await row(); await record((await live()).id, { type: "set_update", setId: id, baseRev: rev, patch: { side: "right" } });
+    await tap("Complete set 1, right"); await sees(STALE_TAP); expect(await sets()).toHaveLength(1);
+  });
+  it("is refused when another tab added the set while the routine's empty one waited", async () => {
+    const id = await seededRoutine("Squat"); await button("Complete set 1"); await figures("60", "5"); await sees(SAVED);
+    await act(() => new Promise((done) => setTimeout(done, 50))); // the opening sync redraws the screen once; the tap must come after it
+    const shown = await button("Complete set 1");
+    await record(id, { type: "set_add", setId: crypto.randomUUID(), exercise: "Squat", fields: { reps: 9 } });
+    expect(shown.textContent).toBe("Complete set 1"); fireEvent.click(shown); await sees(STALE_TAP); expect((await sets()).map((s) => [s.reps, s.done])).toEqual([[null, false], [9, false]]);
+  });
+});
+
+describe("a lift that is not running", () => {
+  it("takes no effort, rest or correction from a screen that has not heard of the pause", async () => {
+    await lift(); await addSet(); await sees(SAVED); await tap("Correct Set 1 of Squat");
+    await record((await live()).id, { type: "pause" }); const before = await live();
+    fireEvent.click(await button("2 more reps")); fireEvent.click(await button("Skip rest"));
+    fireEvent.click(await button("+30 s, add 30 seconds of rest")); fireEvent.click(await button("Remove Set 1 of Squat"));
+    await waitFor(() => noBtn("Skip rest")); await sees("Resume the lift to record the next set.");
+    const now = await live(); expect([now.sets, now.rest]).toEqual([before.sets, before.rest]); noBtn("Correct Set 1 of Squat");
+  });
+  it("takes no set after another tab finished it", async () => {
+    await lift(); await addSet(); await sees(SAVED); await wait(5); await figures("60", "4");
+    await record((await live()).id, { type: "finish", baseRev: 1 });
+    await tap("Complete set 2"); await waitFor(() => noBtn("Complete set 2"));
+    expect((await held())[0].session.sets.map((s) => s.reps)).toEqual([5]);
+  });
+});
+
+describe("the rest belongs to the set that started it", () => {
+  it("rates that set after another one without rest, 30 more seconds and a reload", async () => {
+    await lift(); await addSet(); await tap("Switch or add exercise"); await chooseExercise("Row"); await wait(0.5);
+    await tap("Bodyweight, sides and rest"); await tap("Off"); type("Reps", "9"); await tap("Complete set 1"); await button("Complete set 2");
+    await tap("+30 s, add 30 seconds of rest"); await waitFor(async () => expect((await live()).rest?.setId).toBeNull()); await reopen();
+    await sees("Squat, set 1: how many more could you have done?"); await tap("2 more reps");
+    await waitFor(async () => expect((await sets()).map((s) => [s.exercise, s.rpe])).toEqual([["Squat", 8], ["Row", null]]));
   });
 });
 

@@ -39,6 +39,7 @@ const OTHER_TAB_CONFLICTS: Record<string, string> = {
 };
 const REFUSALS: Record<string, string> = {
   paused: "The lift is paused. Resume it to record the set.",
+  ended: "This lift has already ended, so nothing was changed. You can correct it in your finished workouts.",
   active_session: "Another session is in progress. Finish or discard it first.",
   not_cleared: "It is discarded in your account, but this phone could not remove its copy. Try again.",
   not_found: "That is no longer on this phone.",

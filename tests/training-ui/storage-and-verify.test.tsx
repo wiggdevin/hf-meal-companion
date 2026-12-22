@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   addLater, at, button, chooseExercise, clock, confirm, db, DIST, elapsed, FAILED, figures, gone, held, inputVal,
   isDisabled, lift, live, net, noText, onOther, openBehind, openTrain, patchMeta, record, reopen, restLeft, runForm,
-  SAVED, seedRun, sees, sets, setUp, signal, spoil, STALE, sync, tap, type, USER_ID, wait,
+  SAVED, seedRun, seedSession, sees, sets, setUp, signal, spoil, STALE, sync, tap, type, USER_ID, wait,
 } from "./_harness";
 
 type Written = { queue: { type: string }[] }[];
@@ -70,6 +70,14 @@ describe("slow and failing storage", () => {
     await lift(); if (later) await addLater("60", "5", false); else await figures("60", "5");
     const btn = await button(label); const write = holding(opType);
     await actFn(btn); await write.release(); await check();
+  });
+  it("a second set tapped while the routine's first one is being stored counts too", async () => {
+    await seedSession("lift", () => [{ type: "details" as const, baseRev: 1, patch: { title: "Legs" } },
+      { type: "set_add" as const, setId: crypto.randomUUID(), exercise: "Squat" }]);
+    await openTrain(); await button("Complete set 1"); await figures("60", "5"); const write = holding("set_complete");
+    await tap("Complete set 1"); await settled(); clock(1.5 * SECOND); type("Reps", "4"); await tap("Complete set 1");
+    await write.release(); await button("Complete set 3"); expect(screen.queryByRole("alert")).toBeNull();
+    expect((await sets()).map((s) => [s.reps, s.done])).toEqual([[5, true], [4, true]]);
   });
   it.each([
     ["figures typed while the last set is being stored are kept, on the screen and after a restart",
