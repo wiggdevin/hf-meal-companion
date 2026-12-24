@@ -2,7 +2,7 @@
 export type LookupSource = { uri: string; title: string | null };
 export type GroundingChunk = { web?: { uri?: string | null; title?: string | null } | null };
 export type GroundingSupport = {
-  segment?: { startIndex?: number | null; endIndex?: number | null } | null;
+  segment?: { partIndex?: number | null; startIndex?: number | null; endIndex?: number | null } | null;
   groundingChunkIndices?: readonly number[] | null;
 };
 export type GroundingMetadata = {
@@ -18,13 +18,15 @@ function linkOf(chunks: readonly GroundingChunk[], i: number): LookupSource | nu
   return typeof web?.uri === "string" && web.uri.length > 0 ? { uri: web.uri, title: web.title ?? null } : null;
 }
 
+/** `byte` is a UTF-8 position, because Gemini gives a segment's start and end in bytes. It may leave out a start of 0.
+ *  Positions count from the start of their own part, so a later part's segment says nothing about the joined text. */
 function linkedChunksFor(
-  index: number, supports: readonly GroundingSupport[], chunks: readonly GroundingChunk[],
+  byte: number, supports: readonly GroundingSupport[], chunks: readonly GroundingChunk[],
 ): number[] | null {
   for (const support of supports) {
-    const start = support.segment?.startIndex;
+    const start = support.segment?.startIndex ?? 0;
     const end = support.segment?.endIndex;
-    if (start == null || end == null || index < start || index >= end) continue;
+    if (end == null || (support.segment?.partIndex ?? 0) > 0 || byte < start || byte >= end) continue;
     const linked = (support.groundingChunkIndices ?? []).filter((i) => linkOf(chunks, i) !== null);
     if (linked.length > 0) return linked;
   }
@@ -36,7 +38,7 @@ export function filterGroundedAnswer(text: string, metadata: GroundingMetadata):
   const chunks = metadata?.groundingChunks ?? [];
   const kept = new Set<number>();
   const filtered = text.replace(NUMBER, (match, offset: number) => {
-    const linked = linkedChunksFor(offset, supports, chunks);
+    const linked = linkedChunksFor(Buffer.byteLength(text.slice(0, offset), "utf8"), supports, chunks);
     if (!linked) return REDACTED;
     for (const i of linked) kept.add(i);
     return match;
