@@ -66,14 +66,15 @@ async function readImportLinks(client: SupabaseClient, userId: string, rows: Wor
   return [...seen.values()];
 }
 /** The rows of a range. A hand-logged copy whose synced session began on the other side of midnight counts with that session, on
- *  its day, and hands it its effort and energy. Rows that name different zones stay apart until the person links them (JE-015). */
+ *  its day, and hands it its effort and energy. Rows that name different zones are not matched here (JE-015). */
 function settledRange(all: Workout[], inRange: (w: Workout) => boolean): Workout[] {
   const hand = (w: Workout) => w.source === "manual", settled = new Map<string, Workout>();
   for (const tz of new Set(all.map((w) => w.tz))) {
     const zone = all.filter((w) => w.tz === tz);
-    // Only pairs that the edge of the range parts: a pair inside it stays two rows, and every reader counts it once.
-    for (const w of withoutManualCopies(zone.filter((o) => !hand(o) || !inRange(o)))) if (!hand(w)) settled.set(w.id, w);
+    // Hand logs of the range that have no synced copy outside it. A pair inside the range stays two rows for the reader to match.
     for (const w of withoutManualCopies(zone.filter((o) => hand(o) === inRange(o)))) if (hand(w)) settled.set(w.id, w);
+    // Every other hand log is not listed, so it hands over here.
+    for (const w of withoutManualCopies(zone.filter((o) => !hand(o) || !settled.has(o.id)))) if (!hand(w)) settled.set(w.id, w);
   }
   return all.filter(inRange).flatMap((w) => settled.get(w.id) ?? []);
 }

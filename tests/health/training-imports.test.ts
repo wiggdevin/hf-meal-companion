@@ -67,7 +67,11 @@ describe("training session imports", () => {
 
     synced(1, 46); quickLog(-14, 46);
     expect([await days(), (await t.dayOf(EVE)).liquid]).toEqual([[[0, 0, null], [1, 45, 320]], [0, 0, 0]]);
-    expect([(await both()).length, summarizeWorkouts(await both()).sessions]).toEqual([2, 1]); // Inside one range both rows stay.
+    expect([(await both()).map((w) => w.source), summarizeWorkouts(await both()).sessions]).toEqual([["apple_healthkit", "manual"], 1]); // Inside one range both rows stay.
+    // The same for an account that has linked another session.
+    await t.link(await t.finish([finOp(at(-240, midnight))], { startedAt: at(-300, midnight).toISOString() }, at(-200, midnight)),
+      synced(-300, -240, { vendorId: "LINKED" }), randomUUID());
+    expect(await days()).toEqual([[1, 60, 320], [1, 45, 320]]);
     t.reset(); synced(-15, 30); quickLog(1, 31);
     expect(await days()).toEqual([[1, 45, 320], [0, 0, null]]);
 
@@ -75,6 +79,11 @@ describe("training session imports", () => {
     t.reset(); synced(1, 25, { vendorId: "A", activeKcal: null }); synced(25, 49, { vendorId: "B", activeKcal: null });
     quickLog(-10, 50, { rpe: 9, active_kcal: 400 });
     expect([await days(), (await t.workoutsOn(NEXT)).map((w) => w.rpe)]).toEqual([[[0, 0, null], [2, 48, 400]], [9, 9]]);
+    for (const from of [-65, 1]) { // A half on each side of midnight, and a hand log that began before or after it.
+      t.reset(); synced(-20, 24, { vendorId: "A", activeKcal: null }); synced(24, 68, { vendorId: "B", activeKcal: null });
+      quickLog(from, 68, { rpe: 9, active_kcal: 400 });
+      expect([await days(), (await t.workoutsOn(EVE))[0].rpe, (await t.workoutsOn(NEXT))[0].rpe]).toEqual([[[1, 44, 200], [1, 44, 200]], 9, 9]);
+    }
 
     // A finished session follows the same rule, until the person says it is another session.
     t.reset(); const wid = synced(1, 46);
