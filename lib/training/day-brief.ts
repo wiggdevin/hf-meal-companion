@@ -2,13 +2,13 @@
 import type { LiquidDynamicResult } from "@/lib/nutrition/liquid-dynamic-types";
 import { localDateOf } from "@/lib/health/daily";
 import { clock12 } from "@/lib/recipes-hub/put-in-meal";
-import type { NextMeal } from "@/lib/today/board";
+import type { MealsAhead, NextMeal } from "@/lib/today/board";
 import { loadText, repsText } from "@/lib/training/figures";
 import type { PlannedWorkout } from "@/lib/training/active-program";
 import type { SessionKind, TrainingSession, TrainingSet, TrainingSummary } from "@/lib/training/schema";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
 import { activeMs, exerciseKey, isLatestCopy, isRefusedSession, liveSets } from "@/lib/training/shared";
-import type { DayType, Macros, ResolvedDay } from "@/lib/types";
+import type { DayType, Macros } from "@/lib/types";
 
 /** Under six hours counts as a short night, as in the food engine. */
 export const SHORT_NIGHT_MIN = 360;
@@ -64,10 +64,7 @@ export function trainNote({ planned, done, met }: TodaysWorkout): string | null 
   return total < 1 ? "Under 1 min trained" : `${Math.round(total)} min trained`;
 }
 
-/** What is ahead on the plate. An empty place in the plan is not a meal eaten. */
-export type MealsAhead = "next" | "done" | "unplanned";
-export const mealsAhead = (slots: ResolvedDay["slots"], next: NextMeal | null): MealsAhead =>
-  next ? "next" : slots.length > 0 && slots.every((s) => s.eaten) ? "done" : "unplanned";
+export { mealsAhead } from "@/lib/today/board";
 export const minutesUntil = (time: string, minutes: number) => { const [h, m] = time.split(":").map(Number); return h * 60 + m - minutes; };
 
 const about = (n: number | null) => (n === null ? "" : `, about ${n} min`);

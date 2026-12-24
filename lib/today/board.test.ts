@@ -60,7 +60,7 @@ describe("nextMeal, weekSummary, nextStep & dayHeading", () => {
       nextStep({ when: "today", planned: 3, next, water: { cups: 2, goal: 8 } }),
       nextStep({ when: "today", planned: 3, next, water: { cups: 0, goal: 8 } }), nextStep({ when: "today", planned: 3, next: null }),
     ]).toEqual(["Tick each meal once you've had it.", "No water yet today. Tap the cup to log some.",
-      "Every meal is in. Mark the day fully logged when you're done."])],
+      "No other meal is planned. Mark the day fully logged when you're done."])],
     ["nextStep never reads unread water as none", () => expect([
       nextStep({ when: "today", planned: 3, next }), nextStep({ when: "today", planned: 3, next, water: { cups: 0, goal: 0 } }),
     ]).toEqual(["Tick each meal once you've had it.", "Tick each meal once you've had it."])],
