@@ -13,10 +13,11 @@ const MAIN = "gemini-3.6-flash", FALLBACK = "gemini-3.8-flash";
 const STEP = { kind: "final", text: "Have the chicken.", calls: [], actions: [], suggestions: [], memory: [], reason: "" };
 const LIMITS = ["maxItems", "minItems", "maxLength", "minLength", "minimum", "maximum"];
 
-const geminiReply = (step: Json = STEP) => new Response(`data: ${JSON.stringify({
-  candidates: [{ content: { role: "model", parts: [{ text: JSON.stringify(step) }] } }],
+const geminiChunk = (text: string, finishReason = "STOP") => new Response(`data: ${JSON.stringify({
+  candidates: [{ content: { role: "model", parts: [{ text }] }, finishReason }],
   usageMetadata: { promptTokenCount: 9, candidatesTokenCount: 9 },
 })}\n\n`, { headers: { "content-type": "text/event-stream" } });
+const geminiReply = (step: Json = STEP) => geminiChunk(JSON.stringify(step));
 const refusal = (code: number, status: string) =>
   new Response(JSON.stringify({ error: { code, status, message: status } }), { status: code });
 
@@ -50,10 +51,13 @@ function expectLightSchema(s: Sent): void {
   // The shape is unchanged: the same keys in the same order, all of them required.
   expect(schema.required).toEqual(plain.required);
   expect(Object.keys(schema.properties as Json)).toEqual(Object.keys(plain.properties as Json));
-  // The model is still told every list limit the request no longer enforces.
-  const told = nodes(schema).filter(([, n]) => /At most \d+ items\.$/.test(String(n.description)));
-  expect(told).toHaveLength(nodes(plain).filter(([, n]) => typeof n.maxItems === "number").length);
-  expect(told.length).toBeGreaterThan(0);
+  // The model is still told every list and text limit the request no longer enforces.
+  for (const [key, words] of [["maxItems", /At most \d+ items\.$/], ["maxLength", /At most \d+ characters\.$/]] as const) {
+    const told = nodes(schema).filter(([, n]) => words.test(String(n.description)));
+    expect(told).toHaveLength(nodes(plain).filter(([, n]) => typeof n[key] === "number").length);
+    expect(told.length).toBeGreaterThan(0);
+  }
+  expect(schema).toMatchObject({ properties: { text: { description: "At most 4000 characters." } } });
 }
 
 beforeEach(() => {
@@ -100,6 +104,27 @@ describe("the coach's outgoing requests", () => {
     await expect(turn()).resolves.toMatchObject({ model: { modelId: MAIN } });
     stubProviders(() => geminiReply(rice(9)));
     await expect(turn()).rejects.toMatchObject({ status: 503, code: "coach_unavailable" });
+  });
+
+  it.each([
+    ["is over the text limit", () => geminiReply({ ...STEP, text: "a ".repeat(2001) })],
+    ["is cut off", () => geminiChunk(JSON.stringify(STEP).slice(0, 40), "MAX_TOKENS")],
+  ])("asks the same model three times, then gives up, when every reply %s", async (_why, reply) => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const sent = stubProviders(reply);
+    await expect(turn()).rejects.toMatchObject({ status: 503, code: "coach_unavailable" });
+    expect(sent.map(modelOf)).toEqual([MAIN, MAIN, MAIN]);
+  });
+
+  it("uses the next reply when only the first one is cut off", async () => {
+    let first = true;
+    const sent = stubProviders(() => {
+      if (!first) return geminiReply();
+      first = false;
+      return geminiChunk(JSON.stringify(STEP).slice(0, 40), "MAX_TOKENS");
+    });
+    await expect(turn()).resolves.toMatchObject({ model: { modelId: MAIN } });
+    expect(sent.map(modelOf)).toEqual([MAIN, MAIN]);
   });
 });
 
