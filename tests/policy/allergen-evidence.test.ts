@@ -5,7 +5,8 @@ import {
   mergeStoredEvidence, namedAllergenHints, textNames, withCrustaceanAllowance,
 } from "@/lib/policy/allergens";
 import { capLookupEvidence } from "@/lib/policy/lookup-evidence";
-import { COMPLETE_LABEL as CL } from "./_helpers";
+import { evaluatePolicy, loadProfile } from "@/lib/policy/constraints";
+import { COMPLETE_LABEL as CL, policyEv } from "./_helpers";
 
 const NL = { level: "not_listed" as const, labelComplete: true };
 const LI = { level: "listed" as const, labelComplete: true };
@@ -110,6 +111,12 @@ describe("allergenFinding: major, named, crustacean and cross-contact", () => {
       expect(af("crustacean", { ingredientsText: text }).outcome, text).toBe("unknown");
     }
     expect(af("crustacean", { ingredientsText: "Water, clams, salt." }).outcome).toBe("absent");
+    for (const foodName of ["Shellfish stock", "Shellfish freeze-dried stock"]) {
+      expect(evaluatePolicy(loadProfile({ avoid_allergens: ["crustacean shellfish"] }), policyEv({
+        foodName, packaged: true, ingredientsText: "Water, rice, salt.", ingredientsTextIsLabel: true,
+      })).verdict, foodName).toBe("blocked");
+    }
+    expect(af("crustacean", { stored: NL, ingredientsText: "Water, shellfish, salt." }).outcome).toBe("present");
   });
 });
 

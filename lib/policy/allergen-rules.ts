@@ -43,7 +43,7 @@ export const ALLERGEN_RULES: Readonly<Record<string, AllergenRule>> = {
   crustacean: {
     label: "crustacean shellfish", major: true, facets: [],
     keywords: list("crustacean|crustaceans|shellfish|shrimp|shrimps|prawn|prawns|crab|crabs|lobster|lobsters|crayfish|crawfish|langoustine|krill|crabmeat"),
-    exclusions: list("molluscan shellfish|shellfish-free|shellfish free"),
+    exclusions: list("molluscan shellfish|shellfish-free"),
   },
 };
 const ALIASES: Readonly<Record<string, string>> = {
