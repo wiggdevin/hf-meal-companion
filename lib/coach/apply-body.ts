@@ -1,11 +1,11 @@
 "use client";
 import { accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/account";
 import type { CoachAction } from "@/lib/coach/actions";
-import { syncProfileSettings, targetPredecessorFor } from "@/lib/coach/apply-profile";
+import { syncProfileSettings, targetNumbers, targetPredecessorFor } from "@/lib/coach/apply-profile";
 import { dateInZone, type ApplyContext, type ApplyResult, type UndoToken } from "@/lib/coach/apply-shared";
 import { replayId } from "@/lib/coach/replay";
 import { drainWeighIns, saveWeighIn } from "@/lib/health/weigh-in-client";
-import { LB_PER_KG } from "@/lib/health/units";
+import { LB_PER_KG, lbToKg } from "@/lib/health/units";
 import { isProfileComplete } from "@/lib/profile/energy";
 import { targetDayFor } from "@/lib/targets/revision";
 import { getDay, loadStore, saveStore, updateDay } from "@/lib/store";
@@ -22,6 +22,24 @@ type WeightToken = Extract<UndoToken, { kind: "log_weight" }> & { fetchImpl?: ty
 type PartialTargetApplyResult = { status: "applied"; ok: true; partial: "targets"; message: string; token: WeightToken };
 const WEIGHT_UNDO_FAILED = "Weight kept — edit it in Settings";
 const WEIGHT_CHANGED = "Your weight has changed since, so Undo left it alone.";
+const TARGETS_CHANGED = "Your targets have changed since, so Undo left this weight alone. Log the right weight to replace it.";
+/** What the person chose for their targets. The weight is left out, because the card itself changes it. */
+const targetChoices = (): string => {
+  const s = loadStore().settings;
+  return JSON.stringify([s.sex, s.birthYear, s.heightCm, s.bodyFatPct, s.activityLevel, s.goal, s.goalRateBpWeek, s.trainingWeekdays,
+    s.trainingKcal, s.restKcal, s.proteinG].map((v) => v ?? null));
+};
+const targetsNow = () => JSON.stringify(targetNumbers(loadStore().settings.activeTargetProfile));
+/**
+ * JG-024: Undo puts the targets from before the card back, so a later change by the person must not be lost. The targets now
+ * must be the ones this weight made, at once or when its request had waited, or the ones from before the card.
+ */
+const laterTargets = (token: WeightToken): boolean => {
+  const { lb, choices, targets } = token, active = loadStore().settings.activeTargetProfile;
+  if (!token.previousTargetRevisionId || lb === undefined || targets === undefined || !active) return false;
+  const fromThisWeight = active.source !== "proposal" && active.inputs?.weightSource === "weigh-in" && Math.abs(active.inputs.weightKg - lbToKg(lb)) < 0.001;
+  return choices !== targetChoices() || (!fromThisWeight && targets !== targetsNow());
+};
 /** JG-024: the weight logged after this card, if any. A day already back on `previousLb` is a second try at the same Undo. */
 const laterWeight = ({ date, lb, previousLb }: WeightToken): number | null => {
   const now = getDay(date)?.weightLb;
@@ -58,18 +76,23 @@ export async function undoLogWater(token: WaterToken): Promise<void> {
 export async function applyLogWeight(action: WeightAction, ctx: Pick<ApplyContext, "tz" | "now" | "fetchImpl">): Promise<ApplyResult | PartialTargetApplyResult> {
   const date = actionDate(action.date, ctx);
   if (!date) return { status: "failed", reason: "Could not read that weight date." };
-  const targetDate = targetDayFor(ctx.now ?? new Date()), previousLb = getDay(date)?.weightLb ?? null, lb = action.kg * LB_PER_KG, store = loadStore();
+  const targetDate = targetDayFor(ctx.now ?? new Date()), previousLb = getDay(date)?.weightLb ?? null, lb = action.kg * LB_PER_KG, store = loadStore(), targets = targetsNow();
   const predecessor = isProfileComplete(store.settings) ? targetPredecessorFor(store.settings, ctx, targetDate) : undefined;
   const saved = await saveMorningWeight(date, lb, () => {}, { tz: ctx.tz, fetchImpl: ctx.fetchImpl, targetDate, detailed: true, predecessor });
   if (!saved.ok) return { status: "failed", reason: saved.reason };
   const token: WeightToken = {
-    kind: "log_weight", date, previousLb, lb, tz: ctx.tz, fetchImpl: ctx.fetchImpl, previousTargetRevisionId: saved.previousTargetRevisionId,
+    kind: "log_weight", date, previousLb, lb, choices: targetChoices(), targets, tz: ctx.tz, fetchImpl: ctx.fetchImpl,
+    previousTargetRevisionId: saved.previousTargetRevisionId,
     ...("partial" in saved && saved.targetRequestId ? { targetRequestId: saved.targetRequestId } : {}),
   };
   return "partial" in saved ? { status: "applied", ok: true, partial: "targets", message: saved.message, token, notices: [saved.message] } : { status: "applied", token };
 }
-export async function undoLogWeight(token: WeightToken, ctx: { now?: Date } = {}): Promise<void> {
+export async function undoLogWeight(saved: WeightToken, ctx: { now?: Date } = {}): Promise<void> {
+  // The targets follow the newest weight. When a later day has one, this card's targets are gone, and Undo takes back only its weight.
+  const weighedLater = Object.values(loadStore().days).some((d) => d.date > saved.date && typeof d.weightLb === "number");
+  const token = weighedLater ? { ...saved, previousTargetRevisionId: null } : saved;
   const h = accountHandle();
+  if (laterWeight(token) === null && laterTargets(token)) throw new Error(TARGETS_CHANGED);
   if (laterWeight(token) !== null) throw new Error(WEIGHT_CHANGED);
   if (token.targetRequestId) await cancelPendingTargetRevision(token.targetRequestId, h);
   if (token.previousLb !== null) {

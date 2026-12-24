@@ -25,7 +25,7 @@ vi.mock("@/lib/today/water-and-weight", async (orig) => ({
 }));
 vi.mock("@/lib/health/weigh-in-client", () => ({ drainWeighIns: mocks.drainWeighIns, saveWeighIn: mocks.saveWeighIn }));
 vi.mock("@/lib/coach/apply-profile", () => ({
-  targetPredecessorFor: vi.fn(() => undefined), syncProfileSettings: mocks.syncProfileSettings,
+  targetNumbers: vi.fn(() => null), targetPredecessorFor: vi.fn(() => undefined), syncProfileSettings: mocks.syncProfileSettings,
 }));
 
 import { applyLogWater, applyLogWeight, undoLogWater, undoLogWeight } from "@/lib/coach/apply-body";
@@ -51,7 +51,7 @@ beforeEach(async () => {
   mocks.addCups.mockResolvedValue(2);
   mocks.drainWeighIns.mockResolvedValue({ posted: 0, pending: 0 });
   mocks.getDay.mockReturnValue({ date: DATE, weightLb: 125 });
-  mocks.loadStore.mockReturnValue({ settings: { activeTargetProfile: { id: PREV_ID } } });
+  mocks.loadStore.mockReturnValue({ days: {}, settings: { activeTargetProfile: { id: PREV_ID } } });
   mocks.cancelPendingTargetRevision.mockResolvedValue(undefined);
   mocks.restoreTargetRevisionOnline.mockResolvedValue(RESTORED);
   mocks.saveMorningWeight.mockResolvedValue({ ok: true, previousTargetRevisionId: PREV_ID });
@@ -119,7 +119,7 @@ describe("coach body logging", () => {
   });
 
   it("handles first-write predecessor and queued partial target persistence", async () => {
-    mocks.loadStore.mockReturnValue({ settings: {
+    mocks.loadStore.mockReturnValue({ days: {}, settings: {
       sex: "female", birthYear: 1996, heightCm: 165, weightKg: 60, activityLevel: "moderate", goal: "recomp",
       trainingWeekdays: [1, 3, 4, 5], trainingKcal: null, restKcal: null, proteinG: null, proteinLocked: true,
       rampOverride: null, slotTimes: {}, shiftMinutes: 0, changedAt: null,
@@ -193,7 +193,7 @@ describe("coach body logging", () => {
     it("projects landing day for post-midnight restore and surfaces floor refusal", async () => {
       const nextDay = { ...RESTORED, id: "00000000-0000-4000-8000-000000000099", revision: 50,
         effectiveFrom: "2026-10-06", inputs: { ...RESTORED.inputs, effectiveDate: "2026-10-06" } };
-      mocks.loadStore.mockReturnValue({ settings: {
+      mocks.loadStore.mockReturnValue({ days: {}, settings: {
         activeTargetProfile: { id: PREV_ID }, targetHistory: [nextDay], targetHistorySince: "2026-10-06",
       } });
       let resolveFn!: (v: typeof RESTORED) => void;
