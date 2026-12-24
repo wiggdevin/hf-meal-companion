@@ -13,6 +13,8 @@ export type Workout = {
   id: string; modality: WorkoutModality; title: string | null; start: string; end: string; tz: string;
   activeKcal: number | null; distanceM: number | null; avgHrBpm: number | null; rpe: number | null;
   notes: string | null; source: string; rev: number; unlinkedWorkoutIds?: readonly string[];
+  /** Only in the answer to a repeated request: it was saved, and removed since. */
+  removed?: true;
 };
 export type ManualSleep = { id: string; localDate: string; start: string; end: string; minutes: number; quality: number | null; notes: string | null; savedAt: string };
 /** `manual` is the night typed in for the evening of `date`, whichever side of midnight it began. */

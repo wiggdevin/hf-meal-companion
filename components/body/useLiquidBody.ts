@@ -78,8 +78,9 @@ export function useLiquidBody() {
   }, []);
   const sentLog = <K extends keyof Sent>(h: AccountHandle, name: K): Sent[K] | null => failed.current[name] ?? stored(h, name);
   const keepLog = <K extends keyof Sent>(h: AccountHandle, name: K, log?: Sent[K]) => {
-    failed.current[name] = log;
-    if (log) writeAccountItem(h, name, JSON.stringify(log)); else removeAccountItem(h, name);
+    // Here only when the phone cannot store it: every open screen must see the same log.
+    failed.current[name] = log && !writeAccountItem(h, name, JSON.stringify(log)) ? log : undefined;
+    if (!log) removeAccountItem(h, name);
   };
   const refreshW = (h: AccountHandle) => Promise.all([readWorkouts(h), readDynamic(h)]);
   const setPreferences = useCallback(async (next: LiquidPreferences) => {
@@ -91,8 +92,13 @@ export function useLiquidBody() {
   return {
     dynamic, dynamicStatus, preferences, savingPreferences, workouts, sleep, setPreferences,
     logWorkout: (input: WorkoutLogInput) => withHandle(async (h) => {
-      const body = quickLogBody(sentLog(h, "workout_log_sent"), input, new Date(), localZone());
-      keepLog(h, "workout_log_sent", body); await logWorkout(h, body); keepLog(h, "workout_log_sent"); await refreshW(h);
+      const log = async (sent: WorkoutCreate | null): Promise<unknown> => {
+        const body = quickLogBody(sent, input, new Date(), localZone());
+        keepLog(h, "workout_log_sent", body);
+        // Removed on another device since: this tap is a new session. When it was removed here meanwhile, the log is not kept any more.
+        return (await logWorkout(h, body)).removed && sentLog(h, "workout_log_sent")?.requestId === body.requestId && log(null);
+      };
+      await log(sentLog(h, "workout_log_sent")); keepLog(h, "workout_log_sent"); await refreshW(h);
     }),
     removeWorkout: (w: Workout) => withHandle(async (h) => {
       const sent = sentLog(h, "workout_log_sent"); // Forgotten first: sent again, it would answer "saved" for the removed session.
