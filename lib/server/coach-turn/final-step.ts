@@ -7,6 +7,7 @@ import { GUT_CARD_ABSENT, GUT_CARD_TAP } from "@/lib/coach/actions/log-gut";
 import { withoutShoppingMirrors } from "@/lib/coach/shopping-confirmation";
 import { actionSpecFor, claimsAction, groundAndExpandActions } from "@/lib/coach/actions";
 import { joinChanges } from "@/lib/coach/actions/change-exercises";
+import { chainWorkouts } from "@/lib/coach/actions/log-workout";
 import { joinMoves } from "@/lib/coach/actions/move-workout";
 import { changesPlan } from "@/lib/coach/training-plan";
 import { runDirectBlockTool } from "@/lib/coach/blocks";
@@ -30,7 +31,7 @@ import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-tu
 
 export const RECIPE_WIDGET_NO_WRITE = "Nothing was logged or changed from here. Tap Log it on a recipe to log it.";
 const forTraining = (a: { kind: string }) => changesPlan(a) || a.kind === "log_workout";
-const askedFor = <A extends { kind: string }>(actions: readonly A[]) => joinChanges(joinMoves(actions));
+const askedFor = <A extends { kind: string }>(actions: readonly A[], today: string) => chainWorkouts(joinChanges(joinMoves(actions)), today);
 const isListMark = (kind: string) => (LIST_MARK_KINDS as readonly string[]).includes(kind);
 
 export async function settleFinalStep(
@@ -41,7 +42,7 @@ export async function settleFinalStep(
   const { profile, turnAbort, turnPorts } = kit, { context } = env;
   const recipeWidget = req.surface === "recipes";
   if (recipeWidget && finalStep.actions?.length) finalStep.actions = [];
-  let scopeDropped: string | null = null; const trainingAsks = askedFor(finalStep.actions ?? []).filter(forTraining).length;
+  let scopeDropped: string | null = null; const trainingAsks = askedFor(finalStep.actions ?? [], kit.blocks.today).filter(forTraining).length;
   if (req.scope && finalStep.actions) {
     const kept = actionsInScope(finalStep.actions, req.scope);
     const dropped = finalStep.actions.filter((a) => !kept.includes(a));
@@ -57,7 +58,7 @@ export async function settleFinalStep(
     && (state.toolCalls.every((c) => c.name === "suggest_options") || isGenericRefusal(finalStep.text))) {
     finalStep.text = state.suggestMessage;
   }
-  const groundStarted = Date.now(), pendingActions = askedFor(finalStep.actions ?? []);
+  const groundStarted = Date.now(), pendingActions = askedFor(finalStep.actions ?? [], kit.blocks.today);
   let resolveGroundedLogged!: (value: LoggedIdentities) => void;
   const groundedLogged = new Promise<LoggedIdentities>((resolve) => { resolveGroundedLogged = resolve; });
   const loggedNames = pendingActions.flatMap((raw) => {
