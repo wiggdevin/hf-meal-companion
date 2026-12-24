@@ -2,7 +2,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { WorkoutModality } from "@/lib/health/contract";
 import { localDateOf } from "@/lib/health/daily";
-import { MAX_WORKOUT_MINUTES, VENDOR_EDITABLE_FIELDS, type ManualSleep, type SleepCreate, type Workout, type WorkoutCreate, type WorkoutPatch } from "@/lib/health/workouts";
+import { MAX_WORKOUT_MINUTES, VENDOR_EDITABLE_FIELDS, withoutManualCopies, type ManualSleep, type SleepCreate, type Workout, type WorkoutCreate, type WorkoutPatch } from "@/lib/health/workouts";
 import { addIsoDays } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
 import { failDb, finiteNum, isMissingSchema, ok, toIso } from "@/lib/server/training-shared";
@@ -65,13 +65,25 @@ async function readImportLinks(client: SupabaseClient, userId: string, rows: Wor
   }
   return [...seen.values()];
 }
+/** The rows of a range. A hand-logged copy whose synced session began on the other side of midnight counts with that session, on
+ *  its day, and hands it its effort and energy. Rows that name different zones stay apart until the person links them (JE-015). */
+function settledRange(all: Workout[], inRange: (w: Workout) => boolean): Workout[] {
+  const hand = (w: Workout) => w.source === "manual", settled = new Map<string, Workout>();
+  for (const tz of new Set(all.map((w) => w.tz))) {
+    const zone = all.filter((w) => w.tz === tz);
+    // Only pairs that the edge of the range parts: a pair inside it stays two rows, and every reader counts it once.
+    for (const w of withoutManualCopies(zone.filter((o) => !hand(o) || !inRange(o)))) if (!hand(w)) settled.set(w.id, w);
+    for (const w of withoutManualCopies(zone.filter((o) => hand(o) === inRange(o)))) if (hand(w)) settled.set(w.id, w);
+  }
+  return all.filter(inRange).flatMap((w) => settled.get(w.id) ?? []);
+}
 export async function listWorkouts(client: SupabaseClient, userId: string, from: string, to: string): Promise<Workout[]> {
   const rows = (q(await client.from("health_workouts").select(WORKOUT_COLS).eq("user_id", userId).is("deleted_at", null)
     .gte("start_time", `${addIsoDays(from, -1)}T00:00:00Z`).lt("start_time", `${addIsoDays(to, 2)}T00:00:00Z`)
     .order("start_time", { ascending: false }).limit(1000), "health_workouts read") ?? []) as unknown as WorkoutRow[];
   const inRange = (w: Workout) => { const d = localDateOf(w.start, w.tz); return d >= from && d <= to; };
   const links = await readImportLinks(client, userId, rows);
-  if (!links.length) return rows.map(toWorkout).filter(inRange);
+  if (!links.length) return settledRange(rows.map(toWorkout), inRange);
   const liveImports = new Set(rows.filter((r) => r.source_id !== null).map((r) => r.id));
   const manualBySession = new Map<string, Pick<WorkoutRow, "rpe" | "active_kcal">>();
   for (const r of rows) { const sid = sessionIdOf(r); if (sid !== null) manualBySession.set(sid, r); }
@@ -100,15 +112,15 @@ export async function listWorkouts(client: SupabaseClient, userId: string, from:
     if (l.status === "linked" && liveImports.has(l.workout_id)) { suppressed.add(l.session_id); linkedByWorkout.set(l.workout_id, l.session_id); }
     else if (l.status === "unlinked") unlinkedBySession.set(l.session_id, [...(unlinkedBySession.get(l.session_id) ?? []), l.workout_id]);
   }
-  return rows.flatMap((row) => {
+  return settledRange(rows.flatMap((row) => {
     const sid = sessionIdOf(row);
     if (sid !== null && suppressed.has(sid)) return [];
     const workout = toWorkout(row), manual = row.source_id !== null ? manualBySession.get(linkedByWorkout.get(row.id) ?? "") : undefined;
     if (manual) { workout.rpe = workout.rpe ?? manual.rpe; workout.activeKcal = workout.activeKcal ?? finiteNum(manual.active_kcal); }
     const unlinked = sid !== null ? unlinkedBySession.get(sid) : undefined;
     if (unlinked?.length) workout.unlinkedWorkoutIds = unlinked;
-    return inRange(workout) ? [workout] : [];
-  });
+    return [workout];
+  }), inRange);
 }
 export async function createWorkout(client: SupabaseClient, userId: string, input: WorkoutCreate): Promise<Workout> {
   const { data, error } = await client.from("health_workouts").insert({
