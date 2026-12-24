@@ -7,7 +7,7 @@ import { summarizeWorkouts } from "@/lib/health/workouts";
 import { listWorkouts } from "@/lib/server/workouts";
 import { SCHEDULE_KEY } from "@/lib/training/schedule";
 import {
-  addSet, at, button, clock, DAY, db, discardHere, DIST, editSet, EFFORT, elapsed, finishedLift, finishLift, h, held, inputVal,
+  addSet, at, button, clock, DAY, db, discardHere, DIST, editSet, record, seedSession, EFFORT, elapsed, finishedLift, finishLift, h, held, inputVal,
   lift, liquid, live, net, noBtn, noText, onOther, openTrain, OTHER_USER, recorded, reopen, restLeft, runForm, SAVED, sees,
   setUp, signal, tap, type, until, USER_ID, wait, waitWorkouts,
 } from "./_harness";
@@ -150,6 +150,12 @@ describe("finished lift review and watch-import linking", () => {
     clock(60 * 30); await reopen(); await sees(/open for more than a day/); noBtn("Finish lift");
     type("Time it ended", "14:00"); await tap("Finish at this time"); await button("Correct details");
     expect(recorded("Active time")).toBe("1 h");
+  });
+  it("a lift left open offers the time of the set done last, whatever its place in the plan", async () => {
+    await seedSession("lift", () => ["Squat", "Row"].map((exercise) => ({ type: "set_add" as const, setId: crypto.randomUUID(), exercise, at: at(0).toISOString() })));
+    const { id, sets: [squat, row] } = await live(); const done = (s: typeof squat, min: number) => record(id, { type: "set_complete", setId: s.id, baseRev: s.rev, at: at(min).toISOString() });
+    clock(20); await done(row, 20); clock(40); await done(squat, 40);
+    clock(60 * 30); await openTrain(); await sees(/open for more than a day/); expect(inputVal("Time it ended")).toBe("13:40");
   });
   it("lists same-account unlinked imports within a day; link counts once and unlink brings it back", async () => {
     imp(USER_ID, "WK-WATCH-1", "hiit", 310, 0, 50); imp(USER_ID, "WK-TOO-FAR", "endurance", 400, -48 * 60, -47 * 60);
