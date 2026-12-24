@@ -245,9 +245,11 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
             const done = isDone(l); const busy = winFor(l) ? winBusy.has(winFor(l)!.id) : false;
             const mark = l.ruleMark ?? null; const meta = rowMeta(l); const entry = entries[l.id];
             const markLabel = mark ? `. ${RULE_MARK_LABEL[mark.verdict]}: ${ruleMarkReason(mark)}` : "";
+            // The label replaces the text inside the button, so it has to say the amount, the meals and the note too.
+            const said = `${l.name}, ${done ? "in cart" : "to buy"}${markLabel}`;
             return <li key={l.id} className="flex flex-col gap-2">
               <button type="button" role="checkbox" aria-checked={done} aria-disabled={busy || undefined} aria-busy={busy || undefined}
-                aria-label={`${l.name}, ${done ? "in cart" : "to buy"}${markLabel}`} onClick={() => void toggle(l)}
+                aria-label={meta ? `${said.replace(/\.$/, "")}. ${meta}` : said} onClick={() => void toggle(l)}
                 className="tap flex min-h-14 w-full items-center gap-3 rounded-2xl px-1 text-left">
                 <span aria-hidden="true" className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
                   done ? "bg-selected text-on-selected" : "well"}`}>{done && <Check size={18} strokeWidth={2.4} />}</span>
