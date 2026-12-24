@@ -173,6 +173,12 @@ export default function OnboardingFlow({
   const safetyScreen = state?.step === 2 && (safetyRound === null || safetyOpen);
   const stepKey = state ? `${state.step}:${cuisine.at ? "c" : ""}:${safetyScreen ? "s" : ""}` : null;
   const confirmSkip = confirmSkipAt !== null && confirmSkipAt === stepKey;
+  // "Skip for now" and "Keep going" take each other's place: focus goes to the one that is shown.
+  const swapped = useRef(false);
+  useEffect(() => {
+    if (swapped.current) footerRef.current?.querySelector<HTMLElement>("[data-skip-swap]")?.focus();
+    swapped.current = false;
+  }, [confirmSkipAt]);
   const shownStep = useRef<string | null>(null);
   useEffect(() => {
     if (stepKey === null) return;
@@ -281,10 +287,11 @@ export default function OnboardingFlow({
   }
   const requestSkip = () => {
     if ((edited || restored || currentState.step > 0) && !persistence.hasTriedSkip() && !confirmSkip) {
-      setConfirmSkipAt(stepKey); footerRef.current?.scrollIntoView?.({ block: "nearest" }); return;
+      swapped.current = true; setConfirmSkipAt(stepKey); footerRef.current?.scrollIntoView?.({ block: "nearest" }); return;
     }
     void skip();
   };
+  const keepGoing = () => { swapped.current = true; setConfirmSkipAt(null); };
   const requestClose = () => {
     if (deviceShown) { finish(); return; }
     if (embedded) { leave(onClose ?? onFinished ?? (() => undefined)); return; }
@@ -293,7 +300,10 @@ export default function OnboardingFlow({
   };
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (!keyBelongsTo(e.target, e.currentTarget)) return;
-    if (e.key === "Escape") { e.preventDefault(); requestClose(); }
+    if (e.key === "Escape") {
+      // On the skip question Escape is "Keep going": one key never throws the answers away.
+      e.preventDefault(); if (confirmSkip) keepGoing(); else requestClose();
+    }
     else if (e.key === "Tab" && embedded) {
       const els = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => keyBelongsTo(el, e.currentTarget));
       const target = nextTrapFocus(els, document.activeElement as HTMLElement | null, e.shiftKey);
@@ -413,15 +423,16 @@ export default function OnboardingFlow({
             </div>
             {confirmSkip && !completed
               ? <div role="group" aria-label="Skip setup" className="flex flex-col gap-2">
-                  <p role="status" className="m-0 text-center text-caption text-graphite">Skip setup? Your answers won’t be saved.</p>
+                  <p id="skip-setup-question" className="m-0 text-center text-caption text-graphite">Skip setup? Your answers won’t be saved.</p>
                   <div className="flex gap-2">
-                    <Button variant="tertiary" className="flex-1" disabled={saving} onClick={() => setConfirmSkipAt(null)}>Keep going</Button>
+                    <Button variant="tertiary" className="flex-1" data-skip-swap aria-describedby="skip-setup-question" disabled={saving}
+                      onClick={keepGoing}>Keep going</Button>
                     <Button variant="ghost" {...feedback.controlPropsFor("skip")} className={`flex-1 ${feedback.controlPropsFor("skip").className}`}
                       disabled={saving} onClick={() => { void skip(); }}>Skip setup</Button>
                   </div>
                 </div>
               : embedded ? <Button variant="ghost" block disabled={saving || completed} onClick={requestClose}>Cancel</Button>
-                : <Button variant="ghost" block {...feedback.controlPropsFor("skip")} disabled={saving || completed} onClick={requestSkip}>Skip for now</Button>}
+                : <Button variant="ghost" block data-skip-swap {...feedback.controlPropsFor("skip")} disabled={saving || completed} onClick={requestSkip}>Skip for now</Button>}
           </footer>}
         </div>
       </div>
