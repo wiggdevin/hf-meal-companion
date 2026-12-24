@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import PostMediaCard from "@/components/social/PostMediaCard";
 import { makePost } from "./_ui-harness";
 
@@ -8,6 +8,9 @@ const noop = () => {};
 const post = makePost({ kind: "video", mimeType: "video/mp4", mediaUrl: "https://media.example.test/clip.mp4", durationSec: 20 });
 
 describe("Video post controls", () => {
+  // The card loads the player on first use, which can take longer than a findBy waits.
+  beforeAll(async () => { await import("@/components/social/FeedVideoPlayer"); });
+  afterEach(cleanup);
   beforeEach(() => {
     vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
     vi.spyOn(HTMLMediaElement.prototype, "pause").mockReturnValue(undefined);
@@ -35,9 +38,9 @@ describe("Video post controls", () => {
     expect(await screen.findByRole("button", { name: "Play video" })).toBeTruthy();
   });
 
-  it("keeps the space of the controls when the post is not the active one, in a card that can grow to hold them", () => {
+  it("keeps the space of the controls when the post is not the active one, in a card that can grow to hold them", async () => {
     const { container, rerender } = render(card(false));
-    const controls = container.querySelector(".post-video-transport");
+    const controls = (await screen.findByLabelText("Scrub story")).closest(".post-video-transport");
     expect(controls?.classList.contains("invisible")).toBe(true);
     // A small phone needs more height than 4:5. A card that is a scroll container cannot grow and cuts the controls off.
     expect(container.querySelector(".post-media-card")?.classList.contains("overflow-clip!")).toBe(true);
@@ -46,8 +49,9 @@ describe("Video post controls", () => {
     expect(controls?.classList.contains("invisible")).toBe(false);
   });
 
-  it("puts the clock back to the start when a paused video is loaded again", () => {
+  it("puts the clock back to the start when a paused video is loaded again", async () => {
     const { container, rerender } = render(card(true));
+    await screen.findByLabelText("Scrub story");
     const seek = (seconds: number) => {
       const video = container.querySelector("video")!;
       Object.defineProperty(video, "currentTime", { configurable: true, value: seconds });
