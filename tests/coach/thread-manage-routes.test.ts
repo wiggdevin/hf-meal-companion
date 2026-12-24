@@ -12,6 +12,7 @@ import {
 } from "@/lib/server/coach-threads";
 import { resetRateLimits } from "@/lib/server/ratelimit";
 import { makeFakeSupabase, routeParams, type Db, type Row } from "./_w4c3_undo_thread_harness";
+import { makeFakeSupabase as columnDb } from "@/tests/server/_helpers";
 
 vi.mock("@/lib/server/auth", async (orig) => ({ ...(await orig<typeof import("@/lib/server/auth")>()), requireUser: vi.fn() }));
 
@@ -206,6 +207,14 @@ describe("saved chat cap, seqCeiling, pending draft, and searchChatThreads", () 
     [null, INT4_MAX], ["100", 100], ["1", 1], [String(INT4_MAX + 1), INT4_MAX], [String(Number.MAX_SAFE_INTEGER), INT4_MAX],
     ["not-a-number", INT4_MAX], ["", INT4_MAX], ["Infinity", INT4_MAX], ["-5", INT4_MAX], ["0", INT4_MAX],
   ])("seqCeiling(%j) -> %i", (input, expected) => expect(seqCeiling(input)).toBe(expected));
+  it("reads the refusal mark, and marks a refused question with its reply", async () => {
+    const said = (role: string, seq: number, deflected = false): Row => ({ thread_id: OWN_CHAT, role, content: `m${seq}`, seq, tool_calls: [], deflected });
+    let columns = "";
+    const db = columnDb({ coach_threads: [{ id: OWN_CHAT, summary: null }], coach_messages: [said("assistant", 2), said("user", 3), said("assistant", 4, true), said("user", 5)] },
+      { onQuery: (q) => { if (q.table === "coach_messages") columns += q.selectCols; return undefined; } });
+    expect((await threadHistory(db, OWN_CHAT)).messages.map((m) => [m.content, m.refused ?? false])).toEqual([["m2", false], ["m3", true], ["m4", true], ["m5", false]]);
+    expect(columns).toContain("deflected");
+  });
   it("handles pending drafts and ranks searchChatThreads per thread before capping", async () => {
     const di = (seq: number, label: string, grams: number) => ({ seq, label, foodRefId: null, catalogFoodRevisionId: null,
       grams, qty: grams, unit: "g", portionId: null, confidence: 0.8, policy: { verdict: "unverified" as const },

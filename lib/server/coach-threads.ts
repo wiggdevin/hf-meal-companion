@@ -162,12 +162,14 @@ export async function threadHistory(
   if (!threadId) return { summary: null, messages: [], pendingDraft: null };
   const [thread, rows] = await Promise.all([
     client.from("coach_threads").select("summary").eq("id", threadId).maybeSingle(),
-    client.from("coach_messages").select("role, content, seq, tool_calls")
+    client.from("coach_messages").select("role, content, seq, tool_calls, deflected")
       .eq("thread_id", threadId).order("seq", { ascending: false }).limit(MEMORY_MESSAGES),
   ]);
-  const sorted = ((rows.data ?? []) as { role: "user" | "assistant"; content: string; seq: number; tool_calls: unknown }[])
+  const sorted = ((rows.data ?? []) as { role: "user" | "assistant"; content: string; seq: number; tool_calls: unknown; deflected?: boolean | null }[])
     .slice().sort((a, b) => a.seq - b.seq);
-  const messages = sorted.map((r) => ({ role: r.role, content: r.content, actions: replayActions(r.tool_calls) }));
+  const refused = new Set(sorted.flatMap((r) => r.deflected === true ? [r.seq - 1, r.seq] : []));
+  const messages = sorted.map((r) => ({ role: r.role, content: r.content, actions: replayActions(r.tool_calls),
+    ...(refused.has(r.seq) ? { refused: true as const } : {}) }));
   return { summary: (thread.data as { summary?: string | null } | null)?.summary ?? null,
     messages, pendingDraft: findPendingDraft(sorted, messages) };
 }
