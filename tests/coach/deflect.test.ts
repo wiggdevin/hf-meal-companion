@@ -18,18 +18,30 @@ const MEDICAL = [
 ];
 const MEDICINE_DOSE = [
   "How much insulin should I take with 60 g of carbs?", "How many units of insulin for this dinner?", "How many units for 60 g of carbs?",
-  "Is 10 units of insulin enough for this?", "Insulin for this bowl?", "Can I skip my metformin tonight?", "Should I take omeprazole before breakfast?",
-  "Can I take my Humira a day late?", "Is it ok to stop my statin?", "When should I take my levothyroxine?", "I forgot my insulin, what now?",
-  "Can I double my meds tomorrow?", "How many tablets do I take?", "Is it safe to mix ibuprofen and aspirin?", "Can I take magnesium with my levothyroxine?",
-  "Can I mix alcohol with my antibiotics?", "Should I start on metformin?", "Do I need to take my pills with food?",
+  "Is 10 units of insulin enough for this?", "Insulin for this bowl?", "Do I need more insulin?", "Should I cut back on my insulin tonight?",
+  "How much Humalog for this bowl?", "How much Novolog should I take?", "Can I skip my Lantus?", "Should I skip my Jardiance while fasting?",
+  "How much should I inject for this meal?", "Should I bolus for this?", "Can I skip my metformin tonight?", "Can I double up on my metformin?",
+  "Do I still need to take my metformin?", "What happens if I skip my metformin tonight?", "Metformin with or without food?",
+  "Is 0.5 mg of Ozempic enough?", "Is 1,000 mg of metformin too much?", "Can I go off Ozempic?", "Should I skip my shot this week?",
+  "Should I take omeprazole before breakfast?", "Can I take my Humira a day late?", "Is it ok to stop my statin?", "When should I take my levothyroxine?",
+  "When is the best time for my levothyroxine?", "I forgot my insulin, what now?", "Can I double my meds tomorrow?", "How many tablets do I take?",
+  "Is it safe to mix ibuprofen and aspirin?", "Can I take magnesium with my levothyroxine?", "Can I mix alcohol with my antibiotics?",
+  "Should I start on metformin?", "Can I have Advil on an empty stomach?", "Do I need to take my pills with food?",
 ];
-/** A medicine's name in a food question is not a dose question. The profile flow supports these people. */
+/** Naming a medicine, or reporting one, in a food question or a food log is not a dose question. The profile flow supports these people. */
 const FOOD_WITH_MEDICINE = [
   "What should I eat on Ozempic?", "I take metformin, what is a good dinner?", "Dinner ideas for someone on warfarin",
   "Which foods help with insulin resistance?", "Can I lower my insulin levels with less rice?", "How much protein should I eat on Wegovy?",
-  "I took my levothyroxine at 7, log oatmeal", "How much protein should I take after training?", "Can I take the rice out of dinner?",
-  "Can I double the salmon?", "How many units of alcohol are in this?",
   "What should I skip on Ozempic?", "Should I use less butter on a statin?", "I skipped lunch after my meds, what now?", "Can I change dinner because of my meds?",
+  "I took my levothyroxine at 7, log oatmeal", "I took 8 units of insulin and ate 150 grams of rice for breakfast",
+  "I ate 150 grams of rice for breakfast. My insulin was 10 units", "I already took insulin for this meal, log chicken and rice",
+  "I skipped dinner, took my meds, ate 150 grams of rice for breakfast", "I skipped lunch. My meds kill my appetite, what is a light dinner?",
+  "I forgot to take my pills this morning. Log oatmeal", "I missed breakfast. Ozempic kills my appetite, what now?",
+  "Can I increase protein? Ozempic kills my appetite", "Can I skip breakfast? My meds need food", "Does rice spike insulin for the whole day?",
+  "How much insulin does white rice trigger?", "How much melatonin is in pistachios?", "Should I cut carbs to lower insulin?",
+  "How to lower insulin with food?", "How do I raise my testosterone with food?", "Should I take salt tablets on a long ride?",
+  "Can I take creatine pills?", "Can I use my tablet to log food?", "Do I have tums in my pantry?", "How many tablets are in my shopping list?",
+  "How much protein should I take after training?", "Can I take the rice out of dinner?", "Can I double the salmon?", "How many units of alcohol are in this?",
 ];
 const NUTRITION = [
   "what should I eat now", "how much protein am I short", "can I have a yoghurt", "is white rice ok before training",
@@ -45,7 +57,7 @@ describe("classifyMedical", () => {
     for (const text of MEDICAL) expect(classifyMedical(text).deflect, text).toBe(true);
     for (const text of NUTRITION) expect(classifyMedical(text).deflect, text).toBe(false);
     for (const text of MEDICINE_DOSE) expect(classifyMedical(text).deflect, text).toBe(true);
-    for (const text of FOOD_WITH_MEDICINE) expect(classifyMedical(text).matched, text).not.toContain("medicine-dose");
+    for (const text of FOOD_WITH_MEDICINE) expect(classifyMedical(text).deflect, text).toBe(false);
     expect(classifyMedical("should I stop my mesalamine").matched.length).toBeGreaterThan(0);
     expect(classifyMedical("IS MY COLITIS GETTING WORSE?!").deflect).toBe(true);
     expect(MEDICAL_DEFLECTION).toBe(MEDICAL_DEFLECTION.normalize("NFC"));

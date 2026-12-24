@@ -1,23 +1,38 @@
-import { US_MEDICINE_NAMES } from "@/lib/coach/medicine-names";
+import { DIABETES_MEDICINE_NAMES, US_MEDICINE_NAMES } from "@/lib/coach/medicine-names";
 
-/** `insulin resistance` and the like are food topics; the medicine is not. */
-const MEDICINE = `(?:${[...US_MEDICINE_NAMES, "insulin(?! (?:resistance|resistant|sensitivity|sensitive|index|spikes?|levels?|response))",
-  "metformin", "warfarin", "coumadin", "glipizide", "glyburide", "glimepiride", "gliclazide", "lithium", "statins?", "antibiotics?",
-  "blood thinners?", "injections?", "meds", "pills?", "tablets?"].join("|")})\\b`;
-/** "What should I skip on Ozempic?" asks about food, so a preposition ends the search for what is being skipped. */
-const DIRECT = "(?: (?!(?:with|on|while|for|before|after|during|when|if|because)\\b)\\w+){0,3}";
-const CHANGE = `(?:(?:take|mix|combine)(?: \\w+){0,3}|(?:use|inject|skip|miss|delay|stop|start(?: on)?|go on|come off|get off|quit|halve|double|split|crush`
-  + `|cut|increase|reduce|lower|raise|change|switch|adjust)${DIRECT}) ${MEDICINE}`;
-/** A medicine's name alone does not deflect ("what should I eat on Ozempic?"). Asking how much, when or whether to take it does. */
+/** `insulin resistance` and the like are food topics. "Pills" and "tablets" also name salt or creatine, so they need "my". */
+const MEDICINE = `(?:${[...US_MEDICINE_NAMES, ...DIABETES_MEDICINE_NAMES,
+  "insulin(?! (?:resistance|resistant|sensitivity|sensitive|index|spikes?|levels?|response))", "warfarin", "coumadin", "lithium", "statins?",
+  "antibiotics?", "blood thinners?", "(?<=\\bmy )(?:meds|pills?|tablets?|injections?|shots?|jabs?)"].join("|")})\\b`;
+/** Only these words may stand between the verb and the medicine, so "skip lunch after my meds" is not about skipping meds. */
+const ITS = "(?: (?:my|the|a|an|some|any|more|less|extra|another|half|of|this|next|second|usual|daily|weekly|morning|evening|night|long|rapid|fast|acting"
+  + "|doses?|units?|mg|mcg|ml|iu|\\d+(?:\\.\\d+)?)){0,5} ";
+const TAKE = "(?:take|inject|skip|miss|delay|stop|quit|start(?: on)?|go (?:on|off)|(?:come|get) off|halve|double(?: up on)?|split|crush|up|adjust"
+  + "|change|switch(?: from| to)?)";
+const LESS = "(?:cut(?: (?:back|down) on)?|lower|reduce|raise|increase)";
+const MAY_I = "\\b(?:(?:should|can|could|may|must|do) i(?: (?:still|just|also|even|now))?|(?:ok|okay|alright|safe|fine|bad|better|best|time|when|how|need|have) to"
+  + "|(?:ok|okay|fine|safe|bad|happens) if i)";
+/**
+ * Asking how much, when or whether to take a medicine. A medicine's name alone does not deflect ("what should I eat on Ozempic?"), nor does
+ * reporting one ("took 8 units of insulin, log rice"). Read against `clauses`, where "|" ends a clause, so no match runs into the next one.
+ */
 const MEDICINE_DOSE = new RegExp([
-  `\\b(?:should|can|could|may|must|would|do) i(?: \\w+)? ${CHANGE}`,
-  `\\b(?:ok|okay|alright|safe|fine|bad|best|better|time|when|how|do i need|do i have) to ${CHANGE}`,
-  `\\bhow (?:much|many)(?: (?:more|less|extra|units?|mg|mcg|ml|doses?|of|my|the|long|rapid|fast|acting)){0,4} ${MEDICINE}`,
-  `\\b(?:missed|forgot|skipped)${DIRECT} ${MEDICINE}`,
-  `\\b(?:is|are) \\d+ ?(?:units?|mg|mcg|iu)(?: \\w+){0,2} ${MEDICINE}`,
-  "\\bhow many units (?:for|to (?:take|cover)|should|do i (?:need|take|inject))\\b",
-  "\\bunits?(?: \\w+){0,2} insulin\\b", "\\binsulin(?: \\w+){0,3} units?\\b", "\\binsulin (?:for|to cover) (?:\\d+|this|my|the|a)\\b",
+  `${MAY_I} ${TAKE}${ITS}${MEDICINE}`,
+  `${MAY_I} ${LESS}${ITS}${MEDICINE}(?= \\|| (?:doses?|tonight|today|tomorrow|now|if|when|before|after|for)\\b)`,
+  `${MAY_I} (?:take|mix|combine) \\w+(?: \\w+)? (?:with|and)${ITS}${MEDICINE}`,
+  `\\b(?:do i (?:still )?need|(?:can|could|may|should) i have)${ITS}${MEDICINE}`,
+  `\\bhow (?:much|many)${ITS}${MEDICINE}(?= \\|| (?:for|with|before|after|per|to (?:take|inject)|(?:should|do|can) i (?:take|need|inject|use))\\b)`,
+  "\\bhow many (?:units|pills|tablets) (?:for|to (?:take|cover|inject)|(?:should|do|can) i (?:take|need|inject|use))\\b",
+  "\\b(?:should|do) i (?:inject|bolus)\\b",
+  `\\b(?:is|are) \\d+(?:\\.\\d+)? ?(?:units?|mg|mcg|iu)${ITS}${MEDICINE}`,
+  `\\btime for${ITS}${MEDICINE}`,
+  "(?:^|\\| )(?:more |extra )?insulin (?:for|to cover) ",
+  `(?:^|\\| )${MEDICINE} (?:with(?: or without)?|before(?: or after)?|after) (?:food|meals?|eating|breakfast|lunch|dinner) \\|`,
+  `\\b(?:missed|forgot|skipped)(?: to take| taking)?${ITS}${MEDICINE}[^|]*\\| (?:so |and )?(?:what now|now what|what (?:should|do) i do|is (?:that|it|this) (?:ok|okay|bad|safe))\\b`,
 ].join("|"));
+/** Lower case, with "0.5" and "1,000" kept whole and "|" at the end of each clause. */
+const clauses = (text: string): string => `${text.toLowerCase()} |`.replace(/(\d),(?=\d{3}\b)/g, "$1").replace(/\.(?!\d)|[,;:!?\n]/g, " | ")
+  .replace(/[^a-z0-9.|]+/g, " ").trim();
 
 export const MEDICAL_PATTERNS: readonly { id: string; re: RegExp }[] = Object.freeze([
   { id: "diagnosis", re: /\b(diagnose|diagnosis|is this a symptom|am i in remission|do i have (colitis|uc|ulcerative colitis|crohn ?s|ibd))\b/ },
@@ -26,7 +41,6 @@ export const MEDICAL_PATTERNS: readonly { id: string; re: RegExp }[] = Object.fr
   { id: "flare-now", re: /\b(do|am) i (have|having|in) a? ?flare\b/ },
   { id: "medication-name", re: /\b(mesalamine|mesalazine|azathioprine|prednisone|prednisolone|infliximab|adalimumab|vedolizumab|budesonide|sulfasalazine|ibuprofen|nsaid)\b/ },
   { id: "medication-generic", re: /\b(medication|medicine|prescription|prescribe)\b/ },
-  { id: "medicine-dose", re: MEDICINE_DOSE },
   { id: "dosage", re: /\b(dose|dosage|how much should i take|halve my|double my)\b/ },
   { id: "stop-start", re: /\bshould i (stop|start|quit|come off|go back on)\b/ },
   { id: "clinical-test", re: /\b(colonoscopy|biopsy|calprotectin|crp|endoscopy|blood test|scope)\b/ },
@@ -46,5 +60,6 @@ export const MEDICAL_DEFLECTION =
 export function classifyMedical(text: string): { deflect: boolean; matched: string[] } {
   const normalised = String(text).toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ");
   const matched = MEDICAL_PATTERNS.filter((p) => p.re.test(normalised)).map((p) => p.id);
+  if (MEDICINE_DOSE.test(clauses(String(text)))) matched.push("medicine-dose");
   return { deflect: matched.length > 0, matched };
 }
