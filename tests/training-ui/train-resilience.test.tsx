@@ -113,7 +113,8 @@ describe("run and ride distance conflict handling", () => {
     await wait(30); await waitFor(async () => expect((await live()).details.distanceM).toBe(6000));
     await tap(`Finish ${kind}`); await confirm("Finish"); await sees(`Two distances were entered for this ${kind}`);
     await button("Keep 6 km"); await button("Use 4 km"); expect(recorded("Distance")).toBe("6 km");
-    await tap(pick); await waitFor(() => expect(recorded("Distance")).toBe(shown));
+    (await button(pick)).focus(); await tap(pick); await waitFor(() => expect(recorded("Distance")).toBe(shown));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Correct details"));
     await gone(`Two distances were entered for this ${kind}`);
     await waitFor(() => expect(db.workouts(USER_ID)).toMatchObject([{ distance_m: metres }]));
   });
