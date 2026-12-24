@@ -31,7 +31,8 @@ export function buildOnboardingStateFromFacts(settings: Settings, facts: FactsLi
   const activityLevel = plan?.activityLevel ?? facts.activity ?? "sedentary";
   const flags = facts.dietFlags !== undefined ? knownPreferenceFlags(facts.dietFlags) : state.flags;
   return {
-    ...state, flags, goalRateBpWeek, activityLevel,
+    // `savedFlags` only serves the classic flow's text reading. Here it would change the target request key once the rules are saved.
+    ...state, savedFlags: undefined, flags, goalRateBpWeek, activityLevel,
     ...(plan ? {
       trainingWeekdays: [...plan.trainingWeekdays].sort((a, b) => a - b),
       mealsPerDay: plan.mealsPerDay, firstMealTime: plan.firstMealTime,
