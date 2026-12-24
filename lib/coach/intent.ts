@@ -152,9 +152,12 @@ const WHOLE_DAY = /^(?:(?:my|the|this|it|them|all|whole|entire|rest|remaining|ot
 const TRAINING_WORD = /\b(?:workout|training|gym|session|lift|run|ride|cardio|yoga|swim|exercise|leg day)s?\b/i, ENDS_IN_TRAINING = new RegExp(`${TRAINING_WORD.source}\\W*$`, "i");
 /** "No squats today, give me something else" asks for no meal. */
 export const LIFT_WORD = /\b(?:squats?|lunges?|deadlifts?|bench|push[- ]?ups?|pull[- ]?ups?|planks?|dumbbells?|barbells?|kettlebells?|reps|exercises?)\b/i;
-/** Or their own weight: "I did 100 kg on the bench" is no weigh-in. */
+/** Or a weight: "I did 100 kg on the bench" is no weigh-in. */
 const LIFTED = new RegExp(`${TRAINING_WORD.source}|${LIFT_WORD.source}|\\b(?:lift(?:ed|ing)|bench(?:ed|es|ing)|squatt(?:ed|ing)|deadlift(?:ed|ing)|press(?:ed|es|ing)?|curl(?:ed|s|ing)?|rows?|rowed|sets|ohp|thrusts?|snatch(?:ed)?|clean and jerk|\\d\\s?rm|\\d+\\s?[x×]\\s?\\d+)\\b`, "i");
-export const liftsWeight = (message: string): boolean => LIFTED.test(message);
+const WEIGH_WORD = /\b(?:weigh(?:s|ed|ing|[- ]?ins?)?|(?:body ?)?weight|scales?)\b/i;
+const ONLY_A_WEIGHT = /^(?:\W|\d|\b(?:log|record|save|add|please|just|ok|okay|hey|i|am|i['’]?m|it['’]?s|is|was|me|at|about|around|up|down|to|now|still|again|today|yesterday|this|morning|evening|tonight|on|(?:mon|tues|wednes|thurs|fri|satur|sun)day|and)\b|(?:kgs?|kilos?|lbs?|pounds?)\b)*$/i;
+/** Their own weight, by a word for it or with nothing else in the message. "RDL 90 kg" is for the model to read: that is only slower. */
+export const weighsIn = (message: string): boolean => !LIFTED.test(message) && (WEIGH_WORD.test(message) || ONLY_A_WEIGHT.test(message));
 const PRONOUN = /^(?:it|that|this|them)$/i, ALL_OF_IT = /\b(?:everything|schedule|timeline|running (?:\S+ ){0,3}late|(?:woke|got|slept|getting) (?:\S+ )?(?:up )?late|i['’]?m late)\b/i;
 /** Nothing in it says what moves. */
 const BARE = /^(?:\W|\d|\b(?:please|can|could|you|just|ok|okay|hey|now|by|an?|half|one|two|hours?|hrs?|h|min(?:ute)?s?|later|earlier|today|and|then)\b)*$/i;
@@ -171,7 +174,7 @@ export function intentFallbackReason(value: ClassifiedIntentResult, message = ""
   if (value.args.missing?.length) return "missing_arg";
   const threshold = value.intent === "suggest_options" || value.intent === "show_chart" ? FAST_PATH_CONFIDENCE_SUGGEST : FAST_PATH_CONFIDENCE_MUTATING;
   if (value.confidence < threshold || minArgumentConfidence(value) < FAST_PATH_ARGUMENT_CONFIDENCE) return "below_threshold";
-  if (value.intent === "log_weight" && liftsWeight(message)) return "clarifying";
+  if (value.intent === "log_weight" && !weighsIn(message)) return "clarifying";
   if (value.intent === "shift_schedule" && !shiftsMeals(message)) return "clarifying";
   return value.intent === "suggest_options" && (LIFT_WORD.test(message) || suggestionHasWish(value, message)) ? "clarifying" : "none";
 }

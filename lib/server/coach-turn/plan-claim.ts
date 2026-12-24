@@ -6,7 +6,7 @@ import { allCatalogMovements } from "@/lib/training/strength-program";
 export const PLAN_NOT_CHANGED = "I have not changed your workout yet. Tell me which exercise to change, and in which workout, and I will.";
 const CHANGED = /(?:^(?:\W*(?:done|ok|okay|sure|alright|got it)\b)?\W*(?:(?:just|already|now)\s+)?|\bI(?:['’]ve| have)?\s+(?:(?:just|already|now)\s+)?)(?:swapped|switched|replaced|changed|took out|taken out|dropped|added|removed)\b/i;
 const EARLIER = /\b(?:yesterday|ago|earlier|last\s+(?:week|month|time|night|session|workout|(?:mon|tues|wednes|thurs|fri|satur|sun)day))\b/i;
-const ASKS_OF_THE_PAST = /\b(?:did|have|has)\s+(?:you|we|i|it)\s+(?:\w+\s+){0,2}?(?:swap|switch|replace|chang|add|remove|drop|t[ao]ke|do\b)|\bwhat\s+(?:has\s+)?changed\b/i;
+const ASKS_OF_THE_PAST = /\bdid\s+(?:you|we)\s+(?:\w+\s+){0,2}?(?:swap|switch|replace|change|add|remove|drop|take|do)\b|\b(?:have|has)\s+(?:you|we|it)\s+(?:\w+\s+){0,2}?(?:swapped|switched|replaced|changed|added|removed|dropped|taken|done)\b|\bwhat\s+(?:has\s+)?changed\b/i;
 const letters = (text: string) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
 
 /** One sentence has both the change and an exercise: without one it can be about food. A change of another day is no claim, nor is the answer to "what did you change?". */
