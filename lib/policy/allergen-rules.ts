@@ -54,7 +54,7 @@ const ALIASES: Readonly<Record<string, string>> = {
 };
 export const allergenKey = (name: string): string => {
   const key = name.toLowerCase().trim();
-  return ALIASES[key] ?? key;
+  return Object.hasOwn(ALIASES, key) ? ALIASES[key] : key;
 };
 export const isBuiltInAllergen = (key: string): boolean =>
   Object.prototype.hasOwnProperty.call(ALLERGEN_RULES, key);
