@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import IntervalTimer from "@/components/training/IntervalTimer";
 import { PROGRAM_DOC_KEY } from "@/lib/training/active-program";
 import { writeAccountItem } from "@/lib/device/account-storage";
+import { keepIntervalState } from "@/lib/training/device-prefs";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
 import { addLater, addSet, button, chooseExercise, clock, EFFORT, figures, finishedLift, gone, h, held, inputVal, lift, live, noBtn, noText, openTrain, record, reopen, SAVED, seedSession, sees, sets,
   setUp, tap, type, wait } from "./_harness";
@@ -259,6 +260,14 @@ describe("SetConsole", () => {
 });
 
 describe("LiveLift with a plan", () => {
+  it("the timer of an exercise that is over is ready again for the next one", async () => {
+    const doc = buildProgramFromTemplate("express-25", { today: "2026-12-22" })!, day = doc.days.find((d) => d.guide.mode === "interval")!;
+    writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(doc));
+    const row = (exercise: string) => ({ type: "set_add" as const, setId: crypto.randomUUID(), exercise, fields: { reps: 6 } });
+    const { id } = await seedSession("lift", () => [{ type: "details" as const, baseRev: 1, patch: { title: day.name } }, row("Squat"), row("Bench")]);
+    keepIntervalState(h, id, { phase: "work", round: 3, totalRounds: 3, workSeconds: 40, restSeconds: 20, phaseSeconds: 40, endsAt: new Date(Date.now() - 60_000).toISOString() });
+    await openTrain(); await sees("DONE"); await tap(/^Start (Bench|Squat)$/); await sees("READY"); noText("DONE");
+  });
   it("offers the next movement when the planned sets are done, one left part way last, then the end of the workout", async () => {
     const doc = buildProgramFromTemplate("strength-foundation", { today: "2026-12-22" })!;
     const day = doc.days.find((d) => d.guide?.mode === "lift")!;
