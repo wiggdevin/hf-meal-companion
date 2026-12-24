@@ -100,5 +100,5 @@ export const trainingSessionSchema = z.object({
   sets: z.array(setSchema), rest: restSchema.nullable(), history: z.array(historySchema), rev,
 }).transform(clampSetTimestamps);
 export type TrainingSession = z.infer<typeof trainingSessionSchema>;
-export type TrainingSummary = Pick<TrainingSession, "id" | "kind" | "startedAt" | "endedAt" | "tz"> & { title: string | null };
+export type TrainingSummary = Pick<TrainingSession, "id" | "kind" | "startedAt" | "endedAt" | "tz"> & { title: string | null; rev?: number }; // No rev from a server that is a version behind.
 export type PriorPerformance = { sessionId: string; startedAt: string; sets: Pick<TrainingSet, "load" | "unit" | "reps" | "rpe" | "side" | "bodyweight">[] };

@@ -33,6 +33,13 @@ describe("training insights", () => {
       expect.objectContaining({ exercise: "Bench press", latestBestLoad: 135, unit: "lb", loadDelta: 0, repsDelta: 2, direction: "up" }),
     ]]);
   });
+  it("compares no lift across one that was done on another device or whose saved copy may be old", () => {
+    const at = (day: number, load: number) => ({ ...loc({ startedAt: `2027-03-${day}T10:00:00.000Z`, endedAt: `2027-03-${day}T10:40:00.000Z`, sets: [makeSet({ load })] }), sync: "synced" as const });
+    const [first, last] = [at(10, 60), at(14, 70)]; const listed = [first, last].map(({ session: s }) => makeSummary({ id: s.id, kind: "lift", startedAt: s.startedAt, endedAt: s.endedAt, rev: s.rev }));
+    const delta = (...recent: ReturnType<typeof makeSummary>[]) => summarize({ sessions: [first, last], recent }, NOW)!.progression.map((p) => p.loadDelta);
+    const other = (day: number) => makeSummary({ kind: "lift", startedAt: `2027-03-${day}T10:00:00.000Z`, endedAt: `2027-03-${day}T10:40:00.000Z` });
+    expect([delta(...listed), delta(other(12), ...listed), delta(other(15), ...listed), delta({ ...listed[0], rev: 9 }, listed[1]), delta()]).toEqual([[10], [], [10], [], []]);
+  });
   it("renders summary, progression, Unknown energy, partial coverage, summary-only time, and hides when empty", () => {
     const empty = render(<TrainingInsights view={{ sessions: [], recent: [] }} unit="mi" now={NOW} />);
     expect(empty.container.firstChild).toBeNull(); empty.unmount();

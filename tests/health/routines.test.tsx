@@ -109,7 +109,7 @@ const openLostLegs = async () => {
   stub.intercept = (call, runServe) => { if (call.method === "POST") runServe(); return lost(); };
   await saveSee("We couldn't confirm that this was saved");
 };
-const rowsOf = async () => (await held())[0].session.sets.map(
+const rowsOf = async () => ((await held()).find((s) => isLive(s.session)) ?? (await held())[0]).session.sets.map(
   ({ exercise, done, load, unit, reps, rpe, suggestion }) => ({ exercise, done, load, unit, reps, rpe, suggestion }),
 );
 const blank = (exercise: string) => ({ exercise, done: false, load: null, unit: null, reps: null, rpe: null, suggestion: null });
