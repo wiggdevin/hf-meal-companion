@@ -107,6 +107,10 @@ describe("proposeDraft", () => {
     await expect(call(makeProposeDb(), REQ, { runCapture: async () => { throw new SchemaErr(); } }))
       .rejects.toMatchObject({ status: 422, code: "schema_invalid" });
   });
+  // Firefox sends the current names; Intl.supportedValuesOf in Node lists only the older ones.
+  it.each(["Asia/Kolkata", "Asia/Calcutta", "Europe/Kyiv", "America/Argentina/Buenos_Aires", "UTC"])("takes a meal from a phone in %s", async (tz) => {
+    expect((await call(makeProposeDb(), { ...REQ, tz }, { runCapture: captureOk, searchFoods: searchOk })).items).toHaveLength(1);
+  });
   it.each([
     ["banned policy category", { constraints: RULES }, { verdict: "blocked", reason: "category:onion_garlic" }],
     ["rule added while model ran", { constraintReads: [null, RULES] as const }, { verdict: "blocked", reason: "category:onion_garlic" }],
