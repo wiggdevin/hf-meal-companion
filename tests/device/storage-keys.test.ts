@@ -22,7 +22,7 @@ const STORAGE_FILES = [
   "components/InstallPrompt.tsx", "components/InstallPromptCapture.tsx", "components/RecipeResults.tsx",
   "components/ShoppingRoot.tsx", "components/shopping/BuildListCard.tsx", "components/shopping/build/StepStores.tsx",
   "lib/shopping/legacy-store-picks.ts", "lib/shopping/pantry-levels.ts", "components/coach/RoleConfirm.tsx",
-  "components/coach/coach-resume.ts", "components/coach/taste-chips-storage.ts", "components/Onboarding/v2/draft-store.ts",
+  "components/coach/coach-resume.ts", "components/coach/taste-chips-storage.ts", "components/coach/MemoryLine.tsx", "components/Onboarding/v2/draft-store.ts",
   "components/today/care/sound.ts",
 ];
 const LITERAL = /["'`]((?:smc|meal-companion)[:-][A-Za-z0-9_:.-]*)/g;

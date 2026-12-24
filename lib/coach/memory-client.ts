@@ -1,5 +1,5 @@
 /** Online-only client of the coach's memory (GET/POST /api/coach/memory). */
-import { FACT_PROBLEMS, FACT_TOPICS, MEMORY_STATUSES, type CoachFact, type CoachMemory, type FactProblem, type MemoryChange, type MemoryStatus } from "@/lib/coach/account-memory";
+import { FACT_PROBLEMS, FACT_TOPICS, MEMORY_STATUSES, type CoachFact, type CoachMemory, type FactProblem, type MemoryChange, type MemoryStatus } from "@/lib/coach/memory-types";
 import { accountFetch, accountJson, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 
 const ENDPOINT = "/api/coach/memory", BASES: readonly unknown[] = ["said", "typed", "pattern"];
