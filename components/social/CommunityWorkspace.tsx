@@ -129,6 +129,7 @@ export default function CommunityWorkspace() {
 
   const epochRef = useRef(0);
   const feedEpochRef = useRef(0);
+  const savingRef = useRef(new Set<string>());
   const mountedRef = useRef(true);
   const leftNoticeRef = useRef<HTMLDivElement | null>(null);
   const cardRefs = useRef(new Map<string, HTMLElement>());
@@ -309,13 +310,15 @@ export default function CommunityWorkspace() {
     );
   };
   const onSave = (post: SocialPostView) => {
-    if (post.viewerSaved || !post.recipePayload?.ingredients?.length) return;
+    if (savingRef.current.has(post.id) || !post.recipePayload?.ingredients?.length) return;
+    savingRef.current.add(post.id);
     void runOpt(
-      () => patchPost(post.id, { viewerSaved: true, saveCount: post.saveCount + 1 }),
+      // Saving again brings back a recipe that was removed from Recipes. After Adapt, it adds the meal as posted.
+      () => patchPost(post.id, { viewerSaved: true, saveCount: post.saveCount + (post.viewerSaved ? 0 : 1) }),
       () => interactPost(post.id, { action: "save_recipe" }),
       () => patchPost(post.id, { viewerSaved: post.viewerSaved, saveCount: post.saveCount }),
       "Could not save recipe.", post,
-    );
+    ).finally(() => savingRef.current.delete(post.id));
   };
   const onFollow = (post: SocialPostView) => {
     const next = !post.author.isFollowing;
