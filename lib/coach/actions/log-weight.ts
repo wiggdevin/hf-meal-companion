@@ -9,7 +9,8 @@ const input = z.object({ kind: z.literal("log_weight"), date: localDate().option
 type Types = {
   kind: "log_weight"; input: z.infer<typeof input>;
   action: GroundedBase & { kind: "log_weight"; date?: string; kg: number };
-  token: { kind: "log_weight"; date: string; previousLb: number | null; tz: string };
+  /** `lb` is what the action wrote; cards saved before it existed have none. */
+  token: { kind: "log_weight"; date: string; previousLb: number | null; lb?: number; tz: string };
   intentArgs: MissingArgs & { kg?: number; dayOffset?: number };
 };
 
@@ -36,7 +37,7 @@ export const logWeight: ActionSpec<Types> = {
     },
   },
   fastPath: {
-    candidate: (args, today) => args.kg === undefined ? null : { kind: "log_weight", kg: args.kg, ...(args.dayOffset ? { date: addLocalDays(today, args.dayOffset) } : {}) },
+    candidate: (args, today) => args.kg === undefined ? null : { kind: "log_weight", kg: args.kg, date: args.dayOffset ? addLocalDays(today, args.dayOffset) : today },
     reply: (a) => `Logging ${Math.round(a.kg * 10) / 10} kg.`,
   },
   card: { title: (a) => `Weight ${a.kg.toLocaleString()} kg`, pending: (a) => `Logging weight ${a.kg.toLocaleString()} kg` },

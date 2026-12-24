@@ -23,20 +23,20 @@ export default function DmPreferencesCard({ defaultOpen = false }: { defaultOpen
   const panelId = useId().replace(/:/g, "");
   const [open, setOpen] = useState(defaultOpen);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [vals, setVals] = useState(DEFAULTS);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open || loaded) return;
+    if (!open || loaded || loadError) return;
     let live = true;
     void getDmPreferences()
-      .then((res) => { if (live) { setVals(res.preferences ? fromView(res.preferences) : DEFAULTS); setError(null); } })
-      .catch((c) => { if (live) setError(socialErrMsg(c, "Could not load messaging settings.")); })
-      .finally(() => { if (live) setLoaded(true); });
+      .then((res) => { if (live) { setVals(res.preferences ? fromView(res.preferences) : DEFAULTS); setLoaded(true); } })
+      .catch((c) => { if (live) setLoadError(socialErrMsg(c, "Could not load messaging settings.")); });
     return () => { live = false; };
-  }, [open, loaded]);
+  }, [open, loaded, loadError]);
 
   async function handleSave(e: FormEvent) {
     e.preventDefault();
@@ -71,7 +71,10 @@ export default function DmPreferencesCard({ defaultOpen = false }: { defaultOpen
           </p>
           {error && <Notice tone="error" title={error} onDismiss={() => setError(null)} />}
           {savedNotice && <Notice tone="info" title={savedNotice} onDismiss={() => setSavedNotice(null)} />}
-          {!loaded ? (
+          {/* No form after a failed load: saving its defaults would replace the settings that could not be read. */}
+          {loadError ? (
+            <Notice tone="error" title={loadError} action={{ label: "Try again", onClick: () => setLoadError(null) }} />
+          ) : !loaded ? (
             <div className="h-16 rounded-[12px] bg-fog" role="status" aria-label="Loading messaging settings" />
           ) : (
             <>

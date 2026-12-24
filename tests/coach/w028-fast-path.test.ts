@@ -56,14 +56,14 @@ describe("W028 fast path & coach reply verification", () => {
     expect([isFastPathEligible(shift), isFastPathEligible(yWater)]).toEqual([true, true]);
     expect(fastPathAction(shift, TODAY)).toMatchObject({ minutes: 90, date: TODAY });
     expect(fastPathAction(cls("shift_schedule", "move meals 1 hour 30 minutes later"), TODAY)).toMatchObject({ minutes: 90 });
-    expect(fastPathAction(cls("log_water", "log 1 1/2 cups of water"), TODAY)).toEqual({ kind: "log_water", ml: 360 });
+    expect(fastPathAction(cls("log_water", "log 1 1/2 cups of water"), TODAY)).toEqual({ kind: "log_water", ml: 360, date: TODAY });
     expect([addLocalDays("2026-10-01", -1), addLocalDays("2026-12-31", 1)]).toEqual(["2026-09-30", "2027-01-01"]);
     expect(fastPathAction(yWater, TODAY)).toEqual({ kind: "log_water", ml: 720, date: "2026-09-18" });
     expect(fastPathAction(cls("log_weight", "I weighed 58 kg yesterday"), TODAY))
       .toEqual({ kind: "log_weight", kg: 58, date: "2026-09-18" });
     expect(fastPathAction(cls("shift_schedule", "move my meals 30 minutes later tomorrow"), TODAY))
       .toMatchObject({ date: "2026-09-20", minutes: 30 });
-    expect(fastPathAction(cls("log_water", "log 2 cups of water"), TODAY)).toEqual({ kind: "log_water", ml: 480 });
+    expect(fastPathAction(cls("log_water", "log 2 cups of water"), TODAY)).toEqual({ kind: "log_water", ml: 480, date: TODAY });
     expect(fastPathAction(cls("shift_schedule", "move my meals 30 minutes later"), TODAY)).toMatchObject({ date: TODAY });
     for (const [intent, m] of [
       ["log_water", "I drank 3 cups of water on Monday"], ["log_water", "I'll drink 3 cups of water tomorrow"],

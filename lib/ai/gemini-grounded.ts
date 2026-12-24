@@ -5,7 +5,7 @@ import { assertPinnedSdk, geminiHttpError, geminiUsage, inputHashFor, installedG
   type RouteOverride } from "@/lib/ai/adapter";
 import { callModel } from "@/lib/ai/call";
 import { geminiProvenance } from "@/lib/ai/gemini-payloads";
-import { REJECTS_MINIMAL_THINKING } from "@/lib/ai/lanes";
+import { rejectsMinimalThinking } from "@/lib/ai/lanes";
 import type { GroundingMetadata } from "@/lib/ai/lookup-grounding";
 import { estimateCostUsd, inputTokensUpperBound, reserveCostUsd } from "@/lib/ai/models";
 import type { GeminiPayload } from "@/lib/ai/payloads";
@@ -25,7 +25,7 @@ async function geminiGroundedCall(
       model, contents: [{ role: "user", parts }],
       config: {
         temperature, tools: [{ googleSearch: {} }],
-        thinkingConfig: { thinkingLevel: REJECTS_MINIMAL_THINKING.has(model) ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL },
+        thinkingConfig: { thinkingLevel: rejectsMinimalThinking(model) ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL },
         ...(signal === undefined ? {} : { abortSignal: signal }),
       },
     });

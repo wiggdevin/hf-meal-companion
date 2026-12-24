@@ -6,11 +6,11 @@ import { HttpError } from "@/lib/server/auth";
 import { finiteNum, isMissingSchema, lowerUuidSchema, safeText, toIso } from "@/lib/server/training-shared";
 import type { ImportLinkMutationResult, SessionImportLinkState, WatchImportItem } from "@/lib/training/import-link-client";
 
-const WINDOW_MS = 86_400_000, WORKOUT_SELECT = "id, source_id, modality, title, start_time, end_time, tz, active_kcal, health_sources(kind)";
+const WINDOW_MS = 86_400_000, WORKOUT_SELECT = "id, source_id, vendor_workout_id, modality, title, start_time, end_time, tz, active_kcal, health_sources(kind)";
 export const importLinkRequestSchema = z.object({ workoutId: lowerUuidSchema, requestId: safeText("a character that cannot be stored").trim().min(1).max(100) });
 type SessionRow = { id: string; status: string; started_at: string; ended_at: string | null; tz: string };
 type ImportWorkoutRow = {
-  id: string; source_id: string | null; modality: string; title: string | null; start_time: string;
+  id: string; source_id: string | null; vendor_workout_id?: string | null; modality: string; title: string | null; start_time: string;
   end_time: string; tz: string; active_kcal: number | string | null; health_sources: { kind: string } | null;
 };
 const RPC_ERRORS: Record<string, [number, string]> = {
@@ -61,7 +61,10 @@ export async function getSessionImportLink(client: SupabaseClient, userId: strin
       .eq("user_id", userId).eq("status", "linked").in("workout_id", candidateIds), "training_import_links candidates") ?? [];
     for (const row of taken as { workout_id: string }[]) takenIds.add(row.workout_id);
   }
-  const candidates = windowImports.filter((r) => !takenIds.has(r.id)).map(toItem)
+  // Two sources can each hold a row of one Apple Health workout: it is offered once, and taken when either row is.
+  const workoutOf = (r: ImportWorkoutRow) => r.vendor_workout_id ?? r.id;
+  const seen = new Set(windowImports.filter((r) => takenIds.has(r.id)).map(workoutOf));
+  const candidates = windowImports.filter((r) => !seen.has(workoutOf(r)) && seen.add(workoutOf(r))).map(toItem)
     .sort((a, b) => Math.abs(ms(a.start) - startedMs) - Math.abs(ms(b.start) - startedMs) || ms(a.start) - ms(b.start));
   return { linked: linkedRow ? toItem(linkedRow) : null, candidates };
 }

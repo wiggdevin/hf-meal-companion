@@ -37,12 +37,12 @@ export async function loadSuggestionEvidence(
   const revisionIds = [...new Set(items.map((i) => i.catalogFoodRevisionId).filter((id): id is number => id !== null))];
   const refIds = [...new Set(items.map((i) => i.foodRefId))];
   try {
-    const [adminMod, catalogMod, keyMod, facetsMod, profileMod, categoryMod, evidenceMod, starterMod, starterEvMod, logEvMod] =
+    const [adminMod, catalogMod, keyMod, facetsMod, profileMod, categoryMod, evidenceMod, starterMod, starterEvMod, logEvMod, serverCatalogMod] =
       await Promise.all([
         import("@/lib/server/admin"), import("@/lib/foods/catalog-ingredients"), import("@/lib/foods/facet-keys"),
         import("@/lib/foods/facets"), import("@/lib/profile/onboarding-state"), import("@/lib/catalog/category-map"),
         import("@/lib/server/allergen-evidence"), import("@/lib/foods/starter-attestation"),
-        import("@/lib/foods/starter-evidence"), import("@/lib/server/log-evidence"),
+        import("@/lib/foods/starter-evidence"), import("@/lib/server/log-evidence"), import("@/lib/server/catalog"),
       ]);
     const admin = options.client ?? adminMod.adminClient();
     const [settings, prefRows, revisionRows, refRows] = await Promise.all([
@@ -104,7 +104,7 @@ export async function loadSuggestionEvidence(
       const tags = item.row.catalog_ingredients ? [...new Set(item.row.catalog_ingredients.flatMap((i) => i.allergen_tags ?? []))] : null;
       const completeness = catalogMod.completenessText((item.row.catalog_ingredients ?? []).filter((i) => i.seq >= 1));
       const packaged = categoryMod.isPackagedCatalogSource(one(item.row.catalog_foods)?.source ?? null);
-      const policyCategories = item.row.policy_categories ?? categoryMod.policyCategoriesFor(item.row);
+      const policyCategories = serverCatalogMod.policyCategoriesOf(item.row.policy_categories, item.row);
       for (const matching of items.filter((food) => revisionFor(food) === item.row.id)) {
         if (userPrepared.some((u) => u.ref.id === matching.foodRefId)) continue;
         byIdentity[suggestionFoodIdentity(matching)] = {

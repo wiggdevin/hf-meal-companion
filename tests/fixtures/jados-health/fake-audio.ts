@@ -7,11 +7,14 @@ export class FakeAudio extends EventTarget {
   static refuse: string | null = null;
   preload = ""; currentTime = 0; readyState = 4; paused = true; plays = 0;
   private source: string | null = null;
+  /** What a media key would play: a real element keeps its clip when `src` goes, until `load()`. */
+  clip: string | null = null;
   constructor() { super(); FakeAudio.made.push(this); }
   get src() { return this.source ?? ""; }
-  set src(v: string) { this.source = v; this.currentTime = 0; }
+  set src(v: string) { this.source = v; this.clip = v; this.currentTime = 0; }
   getAttribute(name: string) { return name === "src" ? this.source : null; }
   removeAttribute(name: string) { if (name === "src") this.source = null; }
+  load() { this.clip = this.source; }
   async play() {
     if (FakeAudio.refuse) throw Object.assign(new Error("no"), { name: FakeAudio.refuse });
     this.paused = false; this.plays += 1;

@@ -348,6 +348,15 @@ describe("coach shell lifecycle", () => {
     expect(view.getAllByRole("alert")).toHaveLength(1); txt(/This reply may have saved/);
     expect(view.container.querySelector('[data-feedback-state="failed"]')).toBeNull(); expect(vibrate).not.toHaveBeenCalled();
   });
+  it("keeps Try again through a signal drop, so an unconfirmed first message is never sent twice as new", async () => {
+    mocks.postTurn.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValue(t([]));
+    const online = vi.spyOn(window.navigator, "onLine", "get"); renderShell(); sendViaDock("Log my lunch"); await findBtn("Try again");
+    for (const up of [false, true]) { online.mockReturnValue(up); act(() => { window.dispatchEvent(new Event(up ? "online" : "offline")); }); }
+    sendViaDock("Log my lunch"); expect(mocks.postTurn).toHaveBeenCalledTimes(1);
+    tap("Try again"); await waitFor(() => expect(mocks.postTurn).toHaveBeenCalledTimes(2));
+    const [first, second] = mocks.postTurn.mock.calls.map((c) => c[0] as { messageId: string; text: string });
+    expect(second).toMatchObject({ messageId: first.messageId, text: "Log my lunch" });
+  });
 });
 describe("the opening read (thread-opened)", () => {
   const page = makePage([m("m-1", "assistant", "Your week", 1)],

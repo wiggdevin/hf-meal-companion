@@ -188,6 +188,21 @@ describe("streak: cached Jev facets mark logs without refusing them", () => {
     expect(granola.notices).toEqual(["Not verified: Granola (your vegetarian preference)."]);
   });
 
+  it.each([
+    [["halal"], [], "Banana", "your halal preference"], [["kosher"], [], "Banana", "your kosher preference"],
+    [["no_soy", "kosher"], [], "Banana", "your kosher preference"], [["halal"], ["gluten"], "Oats", "check the label for gluten"],
+  ] as const)("names the real reason for %j with allergies %j", async (flags, avoid, name, reason) => {
+    const res = await mark([logAct([{ ...itemBase, name }])], READY([...flags], { "ref:food-ref-1": facts({ foodName: name }) }),
+      { ...DEFAULT_PROFILE, avoid_allergens: [...avoid] });
+    expect(res.notices).toEqual([`Not verified: ${name} (${reason}).`]);
+  });
+
+  it.each(["no_soy", "halal", "kosher"] as const)("names the kind of tuna in pregnancy before the diet %s", async (flag) => {
+    const res = await mark([logAct([{ ...itemBase, name: "Tuna" }])], READY([flag], { "ref:food-ref-1": facts({ foodName: "Tuna" }) }),
+      { ...DEFAULT_PROFILE, avoid_allergens: [], conditions: ["pregnant"] });
+    expect(res.notices).toEqual(["Not verified: Tuna (check the label for the kind of tuna)."]);
+  });
+
   it("handles commit-time soy name vs Jev facet, unavailable evidence, allergens, and tuna mercury", () => {
     const id = suggestionFoodIdentity({ foodRefId: commitItem.food_ref_id, catalogFoodRevisionId: commitItem.food_revision_id });
     const soyEv = READY(["no_soy"], { [id]: facts({ facets: soyFacet }) });

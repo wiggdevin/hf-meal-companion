@@ -2,14 +2,15 @@
 /** Track 2 Pantry level chips & partial amounts (Blueprint §3.4, §8) plus ShoppingIngredientPicker UI. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
+import { bindAccount, currentAccountOrNull, markAccountReady, unbindAccount } from "@/lib/device/account";
 import { formatLevelSummary, getFullGrams, gramsForLevel, nearestLevel, setFullGrams } from "@/lib/shopping/pantry-levels";
+import { shoppingPreviewBody } from "@/lib/shopping/preview-contract";
 import { ShoppingStaleRevision } from "@/lib/shopping-client";
 import PantryLevelChips from "@/components/shopping/PantryLevelChips";
 import PantryPanel from "@/components/shopping/PantryPanel";
 import PantryPhotoCapture from "@/components/PantryPhotoCapture";
 import ShoppingIngredientPicker from "@/components/ShoppingIngredientPicker";
-import { pantryRow } from "./_s2_plan";
+import { pantryRow, previewDraft } from "./_s2_plan";
 import { identity } from "./fixture";
 const mocked = vi.hoisted(() => ({ upload: vi.fn(async () => "media/pantry-levels.jpg"),
   draft: vi.fn(async () => ["Greek yogurt"]), confirm: vi.fn() }));
@@ -87,6 +88,44 @@ describe("pantry levels and ShoppingIngredientPicker UI", () => {
     await tapQuarter(vi.fn(async () => { throw new ShoppingStaleRevision(); }));
     expect(await screen.findByText(/Changed on another device/)).toBeTruthy();
   });
+  it("saves a typed pack size once, on Apply, never digit by digit", async () => {
+    const onUpdateGrams = vi.fn(async () => {});
+    render(<PantryPanel pantry={[rice]} removing={new Set()} error={null} onUpdateGrams={onUpdateGrams} />);
+    fireEvent.click(screen.getByRole("button", { name: /Rice · 200 g/ }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Rice amount left" })).getByRole("button", { name: "Half" }));
+    const pack = screen.getByLabelText("Full pack size? (g)") as HTMLInputElement;
+    for (const value of ["", "4", "40", "400"]) await act(async () => { fireEvent.change(pack, { target: { value } }); });
+    expect([onUpdateGrams.mock.calls, pack.disabled, getFullGrams(currentAccountOrNull(), "pi-rice")]).toEqual([[], false, null]);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Apply" })); });
+    expect(onUpdateGrams.mock.calls).toEqual([[rice, 200]]);
+    expect(getFullGrams(currentAccountOrNull(), "pi-rice")).toBe(400);
+  });
+  it("keeps a typed pack size when another level is tapped, and saves it on Enter", async () => {
+    const onUpdateGrams = vi.fn(async () => {});
+    render(<PantryPanel pantry={[rice]} removing={new Set()} error={null} onUpdateGrams={onUpdateGrams} />);
+    fireEvent.click(screen.getByRole("button", { name: /Rice · 200 g/ }));
+    const level = (name: string) => fireEvent.click(
+      within(screen.getByRole("group", { name: "Rice amount left" })).getByRole("button", { name }));
+    level("Half");
+    fireEvent.change(screen.getByLabelText("Full pack size? (g)"), { target: { value: "400" } });
+    level("Full"); level("¼");
+    const pack = screen.getByLabelText("Full pack size? (g)") as HTMLInputElement;
+    expect([pack.value, onUpdateGrams.mock.calls]).toEqual(["400", []]);
+    await act(async () => { fireEvent.keyDown(pack, { key: "Enter" }); });
+    expect(onUpdateGrams.mock.calls).toEqual([[rice, 100]]);
+  });
+  it("does not cut the stock to an older, smaller pack size", async () => {
+    setFullGrams(currentAccountOrNull()!, "pi-rice", 400);
+    const onUpdateGrams = vi.fn(async () => {}), stock = { ...rice, confirmedGrams: 1000 };
+    render(<PantryPanel pantry={[stock]} removing={new Set()} error={null} onUpdateGrams={onUpdateGrams} />);
+    fireEvent.click(screen.getByRole("button", { name: "Rice · 1000 g. Change amount left" }));
+    const level = (name: string) => within(screen.getByRole("group", { name: "Rice amount left" })).getByRole("button", { name });
+    expect(level("Full").getAttribute("aria-pressed")).toBe("false");
+    await act(async () => { fireEvent.click(level("Full")); });
+    expect([onUpdateGrams.mock.calls, getFullGrams(currentAccountOrNull(), "pi-rice")]).toEqual([[[stock, 1000]], 1000]);
+    await act(async () => { fireEvent.click(level("Half")); });
+    expect(onUpdateGrams).toHaveBeenLastCalledWith(stock, 500);
+  });
   it("keeps purchase state in basket identity and resets search/state on account switch", () => {
     unbindAccount();
     const change = vi.fn();
@@ -103,5 +142,20 @@ describe("pantry levels and ShoppingIngredientPicker UI", () => {
     expect((screen.getByLabelText("Search foods") as HTMLInputElement).value).toBe("");
     fireEvent.change(screen.getByLabelText("Search foods"), { target: { value: "chicken" } });
     expect(screen.getByRole("combobox", { name: "Purchase state" }).textContent).toContain("Raw");
+  });
+  it("does not offer a photo item with no food id, because the preview refuses the whole basket with it", () => {
+    markAccountReady(bindAccount(USER_A));
+    const change = vi.fn();
+    const photo = pantryRow("Greek yogurt", { confirmedGrams: 200, identity: { foodRefId: null, foodDbId: null,
+      catalogFoodRevisionId: null, purchaseState: "as_purchased", variantKey: "greek yogurt" } });
+    const known = pantryRow("Chicken breast", { confirmedGrams: 500, identity: { foodRefId: null, foodDbId: "chicken-breast-raw",
+      catalogFoodRevisionId: null, purchaseState: "raw", variantKey: "raw" } });
+    render(<ShoppingIngredientPicker lines={[]} pantry={[photo, known]} selected={[]} onChange={change} />);
+    screen.getAllByRole("checkbox").forEach((box) => fireEvent.click(box));
+    const basket = change.mock.calls.flatMap(([next]) => next);
+    expect(basket).toEqual([known.identity]);
+    const draft = previewDraft();
+    expect(shoppingPreviewBody.safeParse({ draft, basket }).success).toBe(true);
+    expect(shoppingPreviewBody.safeParse({ draft, basket: [photo.identity] }).success).toBe(false);
   });
 });

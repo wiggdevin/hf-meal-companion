@@ -19,6 +19,7 @@ import type { TrainingSession } from "@/lib/training/schema";
 import { activeMs, DETAILS, exerciseKey, liveSets, refuseChanged } from "@/lib/training/shared";
 import { useOnline } from "@/lib/use-online";
 import { dateInZone } from "@/lib/zoned-time";
+import { focusAfter } from "./place";
 import { DistanceField, EffortAndEnergy, parseDistance, parseEffort, parseEnergy, SetRow, setsByExercise } from "./sets";
 import { distanceConflictOf, type Refusal, type TimedOp, type TrainingStore } from "./store";
 import { AccountGate, AlertLine, Aside, BtnRow, Figure, LIST_CLS, preferredDistance, Stack } from "./ui";
@@ -68,7 +69,7 @@ export default function SessionReview({ store, session, conflicts = [], readOnly
   const online = useOnline();
   const prevOnline = useRef(online);
   const onlineRef = useRef(online);
-  const panel = useId();
+  const panel = useId(); const correct = useRef<HTMLButtonElement>(null);
   const { details, tz } = session;
   const end = session.endedAt;
   const active = end === null ? null : activeMs(session, new Date(end));
@@ -113,7 +114,7 @@ export default function SessionReview({ store, session, conflicts = [], readOnly
         <Figure label="Active energy" value={details.activeKcal === null ? UNKNOWN : `${Math.round(details.activeKcal)} kcal`} />
         {details.notes && <Figure label="Notes" value={details.notes} />}</dl>
       {!readOnly && <div>
-        <Button variant="secondary" aria-expanded={editing} aria-controls={panel}
+        <Button ref={correct} variant="secondary" aria-expanded={editing} aria-controls={panel}
           onClick={() => setEditing(!editing)}>{editing ? "Close details" : "Correct details"}</Button>
         <DisclosurePanel id={panel} open={editing} keepMounted={false}>
           <DetailsForm store={store} session={session} onDone={() => setEditing(false)} /></DisclosurePanel>
@@ -123,7 +124,8 @@ export default function SessionReview({ store, session, conflicts = [], readOnly
       {!readOnly && session.status === "finished" && <ImportLinkRow key={session.id} h={store.h}
         session={session} synced={synced} refreshKey={reconnectTick} />}</CardFrame>
     {setsByExercise(session).map(({ name, sets }) => <CardFrame key={exerciseKey(name)} as="section" size="sm" title={name}>
-      <ol className={LIST_CLS}>{sets.map((s) => <SetRow key={s.id} store={store} session={session} set={s} readOnly={readOnly} />)}</ol>
+      <ol className={LIST_CLS}>{sets.map((s) => <SetRow key={s.id} store={store} session={session} set={s} readOnly={readOnly}
+        onRemoved={(pressed) => focusAfter(pressed, correct.current)} />)}</ol>
     </CardFrame>)}
   </>;
 }

@@ -1,5 +1,6 @@
 // t24b: server target dating and active reads use the account's day (or plausible client day), never UTC.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { registerExpenditureTools } from "@/lib/mcp/expenditure-tools";
 import { ACCOUNT_DAY_LAST_RESORT_ZONE, plausibleClientDay, resolveAccountDay as rad } from "@/lib/server/account-day";
 import { recomputeDerivedTarget as rec } from "@/lib/server/target-recompute";
 import { activeProfile } from "@/lib/server/targets";
@@ -73,5 +74,25 @@ describe("resolveAccountDay and server day boundaries", () => {
     const noZone = fakeClient(settingsRow({ time_zone: null }), [staleTarget()]);
     await rec(noZone.client, USER, { requestZone: AUCKLAND.zone });
     expect(noZone.writes[0].effective_from).toBe("2026-10-06");
+  });
+  it("get_targets and get_expenditure_status answer for the account's day, or with an error when its zone cannot be read", async () => {
+    vi.setSystemTime(new Date(DENVER.before)); // 23:30 on the 5th in Denver, the 6th in UTC.
+    const ask = async (name: string, { zone = DENVER.zone as string | null, readable = true, tables = {} } = {}) => {
+      const { client } = fakeClient(settingsRow({ time_zone: zone }), two(), [], tables);
+      const failed = { eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: "secret_table is gone" } }) }) };
+      const admin = { from: (table: string) => ({ ...client.from(table), select: (cols: string) =>
+        cols === "time_zone" && !readable ? failed : client.from(table).select(cols) }) } as unknown as typeof client;
+      let run: (args: object) => Promise<{ isError?: boolean; content: { text: string }[] }>;
+      registerExpenditureTools({ registerTool: (n: string, _c: unknown, h: typeof run) => { if (n === name) run = h; } } as never, { userId: USER, admin });
+      const { isError, content } = await run!({}); const body = JSON.parse(content[0].text);
+      return isError ? body : body.target?.id ?? body.localDate;
+    };
+    const unavailable = { error: "unavailable" };
+    expect([await ask("get_targets"), await ask("get_targets", { zone: null }), await ask("get_targets", { readable: false })])
+      .toEqual(["oct5", "oct6", unavailable]);
+    expect([await ask("get_expenditure_status"), await ask("get_expenditure_status", { zone: null }), await ask("get_expenditure_status", { readable: false })])
+      .toEqual(["2026-10-05", "2026-10-06", unavailable]);
+    const tables = { expenditure_estimates: [{ user_id: USER, local_date: "2026-10-04", status: "estimating" }] };
+    expect(await ask("get_expenditure_status", { readable: false, tables })).toBe("2026-10-04"); // An estimate has its own date.
   });
 });

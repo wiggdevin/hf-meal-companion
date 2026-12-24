@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 /** JADOS 05a: clock/DST changes, focus, saved week, watch-import linking, manual runs and session review. Synthetic data only. */
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { writeAccountItem } from "@/lib/device/account-storage";
 import { summarizeWorkouts } from "@/lib/health/workouts";
 import { listWorkouts } from "@/lib/server/workouts";
 import { SCHEDULE_KEY } from "@/lib/training/schedule";
 import {
-  addSet, at, button, clock, DAY, db, discardHere, DIST, editSet, EFFORT, elapsed, finishedLift, finishLift, h, held, inputVal,
+  addSet, at, button, clock, DAY, db, discardHere, DIST, editSet, record, seedSession, EFFORT, elapsed, finishedLift, finishLift, h, held, inputVal,
   lift, liquid, live, net, noBtn, noText, onOther, openTrain, OTHER_USER, recorded, reopen, restLeft, runForm, SAVED, sees,
   setUp, signal, tap, type, until, USER_ID, wait, waitWorkouts,
 } from "./_harness";
@@ -100,6 +100,18 @@ describe("manual runs (including DST jump and double hour)", () => {
       await reopen(); await tap("Log run"); expect((await button("mi")).getAttribute("aria-pressed")).toBe("true");
     }
   });
+  it.each([
+    ["Yesterday stays the day that was picked", ["Yesterday"], "19:00", "Tue, Mar 9", "2027-03-10T00:00:00.000Z"],
+    ["the day it was opened on is Yesterday from then on", [], "", "Yesterday", "2027-03-11T04:50:00.000Z"],
+    ["a time typed then is of the new day", [], "00:05", "Yesterday", "2027-03-11T05:05:00.000Z"],
+    ["Today can be picked again", ["", "Today"], "00:05", "Today", "2027-03-11T05:05:00.000Z"],
+  ])("a form that stays open past midnight: %s", async (_, taps, ended, shown, stored) => {
+    clock(until("2027-03-11T04:50:00Z")); await runForm(); if (taps[0]) await tap(taps[0]);
+    clock(until("2027-03-11T05:10:00Z")); act(() => { window.dispatchEvent(new Event("focus")); }); if (taps[1]) await tap(taps[1]);
+    expect(screen.getAllByRole("button", { pressed: true }).map((b) => b.textContent)).toContain(shown);
+    type("Minutes", "5"); if (ended) type("Ended at", ended); await tap("Save run"); await waitWorkouts();
+    expect(db.workouts(USER_ID)[0]).toMatchObject({ end_time: stored });
+  });
   it("refuses no length, future time, and >1 day in words without storing", async () => {
     await runForm(); await tap("Save run"); await sees("Enter how long the run took.");
     type("Minutes", "30"); type("Ended at", "23:00"); await tap("Save run"); await sees("That end time has not come yet.");
@@ -150,6 +162,12 @@ describe("finished lift review and watch-import linking", () => {
     clock(60 * 30); await reopen(); await sees(/open for more than a day/); noBtn("Finish lift");
     type("Time it ended", "14:00"); await tap("Finish at this time"); await button("Correct details");
     expect(recorded("Active time")).toBe("1 h");
+  });
+  it("a lift left open offers the time of the set done last, whatever its place in the plan", async () => {
+    await seedSession("lift", () => ["Squat", "Row"].map((exercise) => ({ type: "set_add" as const, setId: crypto.randomUUID(), exercise, at: at(0).toISOString() })));
+    const { id, sets: [squat, row] } = await live(); const done = (s: typeof squat, min: number) => record(id, { type: "set_complete", setId: s.id, baseRev: s.rev, at: at(min).toISOString() });
+    clock(20); await done(row, 20); clock(40); await done(squat, 40);
+    clock(60 * 30); await openTrain(); await sees(/open for more than a day/); expect(inputVal("Time it ended")).toBe("13:40");
   });
   it("lists same-account unlinked imports within a day; link counts once and unlink brings it back", async () => {
     imp(USER_ID, "WK-WATCH-1", "hiit", 310, 0, 50); imp(USER_ID, "WK-TOO-FAR", "endurance", 400, -48 * 60, -47 * 60);

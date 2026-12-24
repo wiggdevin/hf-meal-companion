@@ -172,6 +172,12 @@ export function createMockDb(
           return content ? { data: new Blob([Buffer.from(content, "base64")]), error: null }
             : { data: null, error: { message: "Not found" } };
         },
+        move: async (from: string, to: string) => {
+          const content = storageFiles.get(from);
+          if (content === undefined) return { data: null, error: { message: "Object not found" } };
+          storageFiles.delete(from); storageFiles.set(to, content);
+          return { data: { message: "Successfully moved" }, error: null };
+        },
         remove: async (paths: string[]) => {
           for (const p of paths) { removedPaths.push(p); storageFiles.delete(p); }
           return { data: [], error: null };

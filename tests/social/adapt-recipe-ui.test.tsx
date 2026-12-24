@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import CommunityWorkspace from "@/components/social/CommunityWorkspace";
 import { forgetUnsavedPrefRefs, MEMBERSHIP_CACHE_PREFIX, writeStoredPrefRefs } from "@/lib/foods/pref-ref-store";
+import { OUTBOX_QUEUED_EVENT } from "@/lib/sync/outbox";
 import { makeAuthor, makeMe, makePost, mockSocialFetch, setupSocialUi, UI_USER_1 } from "./_ui-harness";
 
 const SHRIMP_POST = makePost({
@@ -90,10 +91,15 @@ describe("JF-020 & JF-021: Adapt for me UI and plain Save refusal words", () => 
     expect(dialog.textContent).toContain("398 kcal");
     expect(dialog.textContent).toContain("388 kcal");
 
+    const synced = vi.fn();
+    window.addEventListener(OUTBOX_QUEUED_EVENT, synced);
     fireEvent.click(saveBtn);
     await within(dialog).findByText("Could not save right now.");
+    expect(synced).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Save adapted recipe" }));
     await within(dialog).findByText(/Garlic Shrimp Bowl \(Adapted from @creator_bowl\)/);
+    expect(synced).toHaveBeenCalledTimes(1);
+    window.removeEventListener(OUTBOX_QUEUED_EVENT, synced);
     expect(adaptPosts).toHaveLength(2);
     expect(adaptPosts[0].requestId).toBe(adaptPosts[1].requestId);
   });
