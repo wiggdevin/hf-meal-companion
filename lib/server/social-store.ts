@@ -29,7 +29,7 @@ import { universeFoodRefs } from "@/lib/server/universe-refs";
 import type { AdaptMacros } from "@/lib/social/adapt-types";
 import {JadasQualityGateError, ModerationUnavailableError, moderateSocialMedia, moderateSocialText, type ModerateMediaImage,
 } from "@/lib/social/moderation";
-import { decodeCursor, encodeCursor, rankSocialFeed, type CandidatePost } from "@/lib/social/ranker";
+import { citiesMatch, decodeCursor, encodeCursor, rankSocialFeed, type CandidatePost } from "@/lib/social/ranker";
 import {JADAS_SPECTRUM_PASS_THRESHOLD, type FlexChip, type ModerationResult, type ModerationTextKind, type PostKind,
   type SocialCircle, type SocialCommentView, type SocialMessageView, type SocialPostView, type SocialProfilePublic, type Tribe,
 } from "@/lib/social/types";
@@ -598,6 +598,7 @@ export async function listFeedPosts(
   const circleById = new Map(allCircles.map((c) => [c.id, c]));
   const joinedCircleCities = viewerCircles.map((r) => circleById.get(r.circle_id)?.city).filter((c): c is string => Boolean(c));
   let effectiveCityFilter = query.city;
+  let inCityCircle = (_row: SocialPostDbRow, _authorCity: string | null): boolean => true;
   let candidateRows = rawWindow.filter((row) => {
     if (blockedIds.has(row.author_profile_id)) return false;
     if (asOfMs !== null && Number.isFinite(asOfMs)) {
@@ -615,6 +616,11 @@ export async function listFeedPosts(
     const memberIds = new Set(members.map((m) => m.public_profile_id));
     if (matched.city && !effectiveCityFilter) effectiveCityFilter = matched.city;
     candidateRows = candidateRows.filter((row) => matchesCircle(row, matched, memberIds));
+    // matchesCircle lets every post into a city circle, and a typed city replaces the circle's own in the ranker.
+    // The circle's city is checked below, because it can come from the author.
+    if (matched.city && query.city) {
+      inCityCircle = (row, authorCity) => citiesMatch(matched.city, row.city ?? authorCity) || matchesCircle(row, { ...matched, city: null }, memberIds);
+    }
   }
   const optInCache = createOptInCache();
   const authorProfileRows = await socByKeys<ProfileRow>(admin, "profiles", uniq(candidateRows.map((r) => r.author_profile_id)),
@@ -622,7 +628,8 @@ export async function listFeedPosts(
   const visibleAuthorIds = await visibleOptedInProfileIds(admin, authorProfileRows, optInCache);
   assertOptIn(optInCache);
   const authorRowById = new Map(authorProfileRows.map((r) => [r.public_profile_id, r]));
-  const visibleRows = candidateRows.filter((r) => visibleAuthorIds.has(r.author_profile_id));
+  const visibleRows = candidateRows.filter((r) => visibleAuthorIds.has(r.author_profile_id)
+    && inCityCircle(r, authorRowById.get(r.author_profile_id)?.city ?? null));
   const likedIds = new Set(viewerLikeRows.map((r) => r.post_id));
   const preferredTags = new Set<string>();
   for (const r of visibleRows) if (likedIds.has(r.id) && Array.isArray(r.tags)) for (const t of r.tags) preferredTags.add(t);

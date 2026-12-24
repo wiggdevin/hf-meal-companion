@@ -299,6 +299,29 @@ describe("JADOS social end-to-end route behavior", () => {
       .toEqual({ protein: 25.7, carbohydrate: 28, fat_total: 1.5, energy_kcal: 228.3 });
   });
 
+  it("keeps a city circle to its own city and its members when another city is typed", async () => {
+    await setupAdultUsers();
+    ctx.activeUser = USER_2;
+    const post = (caption: string, city?: string) => postRecipe({
+      kind: "recipe", caption, tribe: "salty", city,
+      recipePayload: { title: caption, ingredients: [{ name: "Chicken, breast, raw", grams: 170 }] },
+    });
+    const noCity = await post("Bowl from an LA author");
+    const inLa = await post("Echo Park bowl", "LA");
+    const inAustin = await post("Austin bowl", "Austin");
+
+    ctx.activeUser = USER_1;
+    const ids = async (query: string) =>
+      ((await (await feedRoute.GET(req(`${BASE_URL}/feed?${query}`))).json()).items as { id: string }[]).map((p) => p.id).sort();
+    expect(await ids("city=Austin")).toEqual([inAustin]);
+    expect(await ids("circle=la-lunches")).toEqual([noCity, inLa].sort());
+    expect(await ids("circle=la-lunches&city=Austin")).toEqual([]);
+
+    const author = ctx.db!.tables["social.profiles"].find((p) => p.user_id === USER_2)!;
+    ctx.db!.tables["social.circle_members"].push({ circle_id: "c-la", public_profile_id: author.public_profile_id });
+    expect(await ids("circle=la-lunches&city=Austin")).toEqual([inAustin]);
+  });
+
   it("paginates 110 synthetic posts across 4 pages via /api/social/feed with 0 repeats and rejects malformed cursors with 400", async () => {
     await setupAdultUsers();
     const db = ctx.db!;
