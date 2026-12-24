@@ -8,8 +8,7 @@ const storageKey = (): string | null => {
 };
 const stored = (key: string) => parseCookieHeader(document.cookie).filter((c) => isChunkLike(c.name, key));
 
-async function ownerOf(key: string): Promise<string | null> {
-  const cookies = stored(key);
+async function ownerOf(key: string, cookies: ReturnType<typeof stored>): Promise<string | null> {
   const raw = await combineChunks(key, (name) => cookies.find((c) => c.name === name)?.value);
   try {
     const text = raw?.startsWith(PREFIX) ? stringFromBase64URL(raw.slice(PREFIX.length)) : raw;
@@ -22,9 +21,15 @@ async function ownerOf(key: string): Promise<string | null> {
 export async function removeStoredSession(userId: string): Promise<"none" | "removed" | "another-account"> {
   const key = storageKey();
   if (key === null || typeof document === "undefined" || stored(key).length === 0) return "none";
-  const owner = await ownerOf(key);
-  if (owner !== null && owner !== userId) return "another-account";
-  for (const { name } of stored(key)) document.cookie = serializeCookieHeader(name, "", { ...DEFAULT_COOKIE_OPTIONS, secure: true, maxAge: 0 });
+  for (let tries = 0; tries < 5; tries += 1) {
+    const cookies = stored(key);
+    if (cookies.length === 0) return "removed";
+    const owner = await ownerOf(key, cookies);
+    if (owner !== null && owner !== userId) return "another-account";
+    // Another tab may have signed someone in while the owner was read: only what was read is removed.
+    if (JSON.stringify(stored(key)) !== JSON.stringify(cookies)) continue;
+    for (const { name } of cookies) document.cookie = serializeCookieHeader(name, "", { ...DEFAULT_COOKIE_OPTIONS, secure: true, maxAge: 0 });
+  }
   if (stored(key).length > 0) throw new Error("session_not_removed");
   return "removed";
 }

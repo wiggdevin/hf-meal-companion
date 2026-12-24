@@ -71,4 +71,37 @@ describe("signing out clears the sign-in this phone stores", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(await signOutHere(client(offline).auth, A)).toBe("leaving"); expect(names()).toEqual([]);
   });
+
+  it.each([["expired", -60], ["valid", 3600]])("a server that never answers does not hold up an %s sign-out", async (_n, expiresIn) => {
+    store(session(A, expiresIn));
+    const silent = (() => new Promise(() => {})) as unknown as typeof fetch;
+    expect(await signOutHere(client(silent).auth, A)).toBe("leaving");
+    expect([names(), await nextUser()]).toEqual([[], null]);
+  });
+
+  it("an auth client that throws does not keep the sign-in", async () => {
+    store(session(A, -60));
+    const fail = async () => { throw new Error("Auth session missing!"); };
+    expect(await signOutHere({ getSession: fail, signOut: fail }, A)).toBe("leaving"); expect(names()).toEqual([]);
+  });
+
+  it("with nothing stored and no answer from the auth client, sign-out is not reported as done", async () => {
+    const fail = async () => { throw new Error("unavailable"); };
+    expect(await signOutHere({ getSession: fail, signOut: fail }, A)).toBe("blocked");
+  });
+
+  it("someone who signs in from another tab during the check stays signed in", async () => {
+    store(session(A, -60));
+    const auth = { getSession: async () => ({ data: { session: null } }), signOut: async () => ({ error: null }) };
+    const read = Object.getOwnPropertyDescriptor(Document.prototype, "cookie")!;
+    let reads = 0;
+    vi.spyOn(document, "cookie", "get").mockImplementation(() => {
+      const value = read.get!.call(document) as string;
+      // Right after the owner's cookies were read, the other tab writes its own.
+      if ((reads += 1) === 2) store(session(B, 3600));
+      return value;
+    });
+    expect(await signOutHere(auth, A)).toBe("leaving"); vi.restoreAllMocks();
+    expect(await nextUser()).toBe(B);
+  });
 });
