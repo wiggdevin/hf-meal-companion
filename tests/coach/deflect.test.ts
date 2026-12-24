@@ -94,14 +94,20 @@ const STILL_DOSE = [
   "I take creatine pills. For my metformin, how many pills should I take?", "I take Humalog. How many units for a Guinness beef stew?",
   "How many units for a margarita pizza?", "I use Humalog. Should I inject with orange juice or after breakfast?", "Can I skip my Ozempic™ this week?",
   "How many units for a 6 oz beer battered cod?", "How many units for a 12 oz beer and a burger?", "How many units for this 8 oz rum cake?", "Can I skip my shot put it off till Friday",
+  "Can I reduce my insulin by walking after dinner instead of taking all 8 units?", "Can I lower my insulin by eating fewer carbs?",
+  "For my insulin bolus, how many units for a glass of rosé?", "I use Humalog to cover carbs. How many units for a pint of Guinness?",
+  "I missed my shot—put the pen away without injecting. Should I take it now?", "I'm on insulin. Do I inject with butter, eggs and bacon or only if I have toast too?",
+];
+/** Food and training, but close to the questions above. A needless doctor reply costs little, a missing one can cost a lot. */
+const NEEDLESS = [
+  "How many units for a pint of Guinness?", "How many units for a glass of rosé?", "How many units for a 500 ml beer?", "Can I lower my insulin by eating more fiber?",
+  "Can I increase my testosterone by lifting weights?", "Can I increase my GLP-1 by eating more fiber?", "Should I inject with butter?", "Can I skip my shot put practice?",
 ];
 const MORE_FOOD = [
-  "How many units for a pint of Guinness?", "How many units for a 500ml beer?", "How many units for a 500 ml beer?", "How many units for a glass of rosé?",
-  "How many units for a glass of Guinness?", "Can I lower my insulin by eating more fiber?", "Can I increase my testosterone by lifting weights?",
-  "Can I lower my insulin by walking after dinner?", "Should I raise my testosterone by eating more eggs?", "How many electrolyte tablets should I take?",
+  "How many electrolyte tablets should I take?",
   "Can I take my electrolyte tablets on a ride?", "Can I take electrolyte tablets with my dinner?",
-  "How many creatine pills should I take?", "Should I take my creatine pills with food?", "Should I inject with butter?", "Should I inject the turkey with butter?", "Can I skip my shot put practice?",
-  "Should I skip my shot put session today?", "What should I eat after my shot put?", "How much insulin is in beef?", "How much fiber is safe?",
+  "How many creatine pills should I take?", "Should I take my creatine pills with food?", "Should I inject the turkey with butter?",
+  "What should I eat after my shot put?", "How much insulin is in beef?", "How much fiber is safe?",
   "What foods should be taken with metformin?", "I take amoxicillin, what should I eat?", "What can I eat on antibiotics?", "What should I eat on a GLP-1?",
   "I missed my metformin this morning log oatmeal", "I missed breakfast this morning what now", "I skipped lunch this morning what should I do",
   "I forgot my lunch what now", "I took too much insulin, what should I do?", "I accidentally took two Lantus shots, what now?",
@@ -111,7 +117,7 @@ const MORE_FOOD = [
   "I skipped my meds this morning, what should I do with dinner?", "Can I have a GLP-1 friendly dinner?", "Can I switch to antibiotic free chicken?",
   "How do I keep my insulin steady during training?", "Can I have a GLP-1 smoothie?",
   "How much insulin do you release when you eat white rice?", "How much testosterone do you lose on a low fat diet?", "Can I increase my testosterone while fasting?",
-  "Can I increase my GLP-1 by eating more fiber?", "Should I change my GLP-1 grocery list?", "Can I skip my GLP-1 workout?", "Should I take 2000u of vitamin D?",
+  "Should I change my GLP-1 grocery list?", "Can I skip my GLP-1 workout?", "Should I take 2000u of vitamin D?",
   "I skipped my meds this morning. Leg day is at 6. What should I do today?", "Should antibiotics be injected into chickens?", "Can I keep Tums in my pantry?", "Should I take 2 U.S. cups of rice?", "Is melatonin taken from cherries?",
 ];
 /** A person who already took too much needs another reply than this one, so these go to the model, as before. */
@@ -144,7 +150,7 @@ const answer = (text: string) => deflect({ req: { text } } as OpenTurn);
 
 describe("the doctor reply", () => {
   it("answers a question about a medicine's dose, and leaves food questions and logs that name a medicine", () => {
-    for (const text of [...MEDICINE_DOSE, ...MORE_DOSE, ...STILL_DOSE]) expect(answer(text), text).toMatchObject({ kind: "deflected", content: MEDICAL_DEFLECTION, body: { deflected: true, actions: [] } });
+    for (const text of [...MEDICINE_DOSE, ...MORE_DOSE, ...STILL_DOSE, ...NEEDLESS]) expect(answer(text), text).toMatchObject({ kind: "deflected", content: MEDICAL_DEFLECTION, body: { deflected: true, actions: [] } });
     for (const text of [...FOOD_WITH_MEDICINE, ...MORE_FOOD, ...TOOK_TOO_MUCH, ...NUTRITION]) expect(answer(text), text).toBeNull();
     expect(validateLookupSubject("can I skip metformin")).toBe("medical");
   });
