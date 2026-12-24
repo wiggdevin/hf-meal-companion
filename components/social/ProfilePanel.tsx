@@ -77,12 +77,17 @@ export default function ProfilePanel({
     avg_meal_cost: Boolean(me.consents?.avg_meal_cost),
     active_streak: Boolean(me.consents?.active_streak),
   });
+  const [known, setKnown] = useState(consents);
   const [saving, setSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [busyCircleId, setBusyCircleId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedNote, setSavedNote] = useState<string | null>(null);
   const badges = new Map([...(me.badges ?? []), ...(me.profile?.badges ?? [])].map((b) => [b.metric, b]));
+
+  /** A chip goes on only when it was switched on here: another device may have switched it off since this screen opened. */
+  const choices = () => Object.fromEntries(FLEX_META.flatMap(({ metric }) =>
+    (consents[metric] && known[metric] ? [] : [[metric, consents[metric]]]))) as Partial<Record<FlexMetric, boolean>>;
 
   async function handleSave(e: FormEvent) {
     e.preventDefault();
@@ -91,8 +96,14 @@ export default function ProfilePanel({
     try {
       const updated = await saveSocialProfile({
         handle: me.profile.handle, displayName: draft.displayName.trim() || me.profile.displayName,
-        bio: draft.bio.trim(), tribe: draft.tribe, city: draft.city.trim() || null, consents,
+        bio: draft.bio.trim(), tribe: draft.tribe, city: draft.city.trim() || null, consents: choices(),
       });
+      if (updated.consents) {
+        setKnown({ ...updated.consents });
+        // A switch tapped during the save keeps its new position.
+        setConsents((now) => Object.fromEntries(FLEX_META.map(({ metric }) =>
+          [metric, now[metric] === consents[metric] ? updated.consents[metric] : now[metric]])) as Record<FlexMetric, boolean>);
+      }
       onSaved(updated); setSavedNote("Profile and Flex Chip settings saved.");
     } catch (c) { setError(qualityOrErrMsg(c, "Could not save profile.")); } finally { setSaving(false); }
   }

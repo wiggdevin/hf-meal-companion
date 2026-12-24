@@ -574,6 +574,36 @@ describe("JADOS social end-to-end route behavior", () => {
     expect(meJson.badges).toEqual(expect.arrayContaining([expect.objectContaining({ metric: "active_streak", displayValue: "3-day active streak", asOf: "2026-12-12" })]));
   });
 
+  it("a chip switched off never stays public: during a refresh, after one failed removal, and on the next visit", async () => {
+    await setupAdultUsers();
+    const db = ctx.db!;
+    const profAId = String(db.tables["social.profiles"][0].public_profile_id);
+    const badge = (metric: string, as_of: string) => ({ public_profile_id: profAId, metric, label: metric, display_value: "1", window_label: "now", as_of, consent_version: 1 });
+    const shown = () => db.tables["social.profile_badges"].filter((b) => b.public_profile_id === profAId).map((b) => b.metric);
+    db.tables["public.social_metric_consents"] = [{ user_id: USER_1, metric: "active_streak", enabled: true, consent_version: 1 }];
+    db.tables["social.profile_badges"] = [badge("active_streak", "2026-12-10")];
+    db.tables["public.log_entries"].push({ id: "streak-race", user_id: USER_1, local_date: "2026-12-12", deleted_at: null });
+
+    // Another device switches the chip off while this refresh is writing the badge.
+    db.setOnQuery(({ mode, key }) => {
+      if (mode === "upsert" && key === "social.profile_badges") db.tables["public.social_metric_consents"][0].enabled = false;
+    });
+    try {
+      expect((await (await profileRoute.GET(req(`${BASE_URL}/profile`))).json()).badges).toEqual([]);
+    } finally { db.setOnQuery(null); }
+    expect(shown()).toEqual([]);
+
+    // The first removal fails: the other two still happen, and the next visit removes the last one.
+    db.tables["social.profile_badges"] = [badge("weight_milestone", "2026-12-12"), badge("avg_meal_cost", "2026-12-12"), badge("active_streak", "2026-12-12")];
+    let failures = 1;
+    db.setOnQuery(({ mode, key }) => (mode === "delete" && key === "social.profile_badges" && failures-- > 0
+      ? { data: null, error: { message: "down" } } : undefined));
+    try { await profileRoute.GET(req(`${BASE_URL}/profile`)); } finally { db.setOnQuery(null); }
+    expect(shown()).toEqual(["weight_milestone"]);
+    expect((await (await profileRoute.GET(req(`${BASE_URL}/profile`))).json()).badges).toEqual([]);
+    expect(shown()).toEqual([]);
+  });
+
   it("returns newest 100 comments/messages chronologically with ?before cursor and fetches per-conversation DM previews (WARN #9, NIT #1)", async () => {
     vi.stubEnv("JADOS_SOCIAL_FREE_TEXT", "on");
     try {

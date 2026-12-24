@@ -156,6 +156,25 @@ describe("ProfilePanel", () => {
     const saveCall = fetchSpy.mock.calls.find(([u, init]) => String(u) === "/api/social/profile" && init?.method === "PUT");
     expect(JSON.parse(String(saveCall?.[1]?.body ?? "{}")).consents.weight_milestone).toBe(true);
   });
+
+  it("flex chips: a save from a screen that still shows a chip on does not switch it on again", async () => {
+    const off = { weight_milestone: false, avg_meal_cost: false, active_streak: false };
+    const fetchSpy = mockRoutes({ profilePut: () => Response.json(makeMe({ consents: off })) });
+    const onSaved = vi.fn();
+    render(<ProfilePanel me={makeMe({ consents: { ...off, weight_milestone: true } })} circles={CIRCLES} onSaved={onSaved} onCircleToggled={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("City (optional)"), { target: { value: "Oslo" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    const sent = () => fetchSpy.mock.calls.filter(([u, init]) => String(u) === "/api/social/profile" && init?.method === "PUT")
+      .map(([, init]) => JSON.parse(String(init?.body)).consents);
+    expect(sent()).toEqual([{ avg_meal_cost: false, active_streak: false }]);
+    const weightSwitch = screen.getByRole("switch", { name: "Share Weight milestone" });
+    expect(weightSwitch.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(weightSwitch);
+    fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ weight_milestone: true, avg_meal_cost: false, active_streak: false });
+  });
 });
 
 describe("PostComposerSheet", () => {

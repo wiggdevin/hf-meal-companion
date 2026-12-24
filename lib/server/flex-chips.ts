@@ -207,16 +207,33 @@ async function computeActiveStreak(
     `${streak}-day active streak`, "Current streak", today, consentVersion);
 }
 
+async function readConsents(admin: SupabaseClient, userId: string): Promise<Map<string, ConsentRow>> {
+  const { data, error } = await admin.from("social_metric_consents").select("metric, enabled, consent_version").eq("user_id", userId);
+  if (error) throw new Error(`social_metric_consents read failed: ${error.message}`);
+  return new Map(((data ?? []) as ConsentRow[]).map((r) => [r.metric, r]));
+}
+
+/** The member can switch a chip off while its badge is computed. The badge written last would then stay public, so ask again. */
+async function stillShared(admin: SupabaseClient, userId: string, publicProfileId: string, metric: string): Promise<boolean> {
+  let shared = false;
+  try { shared = (await readConsents(admin, userId)).get(metric)?.enabled === true; }
+  finally { if (!shared) await deleteBadge(admin, publicProfileId, metric); }
+  return shared;
+}
+
 export async function recomputeFlexChips(
   admin: SupabaseClient, userId: string, publicProfileId: string, today: string,
 ): Promise<FlexChip[]> {
-  const { data, error } = await admin.from("social_metric_consents").select("metric, enabled, consent_version").eq("user_id", userId);
-  if (error) throw new Error(`social_metric_consents read failed: ${error.message}`);
-  const consents = new Map(((data ?? []) as ConsentRow[]).map((r) => [r.metric, r]));
+  const consents = await readConsents(admin, userId);
+  const metrics = [...new Set<string>([...FLEX_METRICS, ...consents.keys()])];
+  // Everything switched off goes first, and one failure does not keep the others public.
+  const removed = await Promise.allSettled(metrics.filter((m) => !consents.get(m)?.enabled).map((m) => deleteBadge(admin, publicProfileId, m)));
+  const failed = removed.find((r) => r.status === "rejected");
+  if (failed) throw failed.reason;
   const badges: FlexChip[] = [];
-  for (const metric of new Set<string>([...FLEX_METRICS, ...consents.keys()])) {
+  for (const metric of metrics) {
     const consent = consents.get(metric);
-    if (!consent?.enabled) { await deleteBadge(admin, publicProfileId, metric); continue; }
+    if (!consent?.enabled) continue;
     let computed: BadgeRow | null = null;
     if (metric === "weight_milestone") {
       // Suppress weight badges for minors and accounts under RATE_HOLDS.
@@ -227,6 +244,7 @@ export async function recomputeFlexChips(
     if (!computed) { await deleteBadge(admin, publicProfileId, metric); continue; }
     const { error: upsertErr } = await admin.schema("social").from("profile_badges").upsert(computed, { onConflict: "public_profile_id,metric" });
     if (upsertErr) throw new Error(`profile_badges upsert (${metric}) failed: ${upsertErr.message}`);
+    if (!await stillShared(admin, userId, publicProfileId, metric)) continue;
     badges.push({ metric: computed.metric, label: computed.label, displayValue: computed.display_value, windowLabel: computed.window_label, asOf: computed.as_of });
   }
   return badges;

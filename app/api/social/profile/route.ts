@@ -88,7 +88,8 @@ export const GET = (req: Request): Promise<Response> => socialRun(async () => {
   if (!profile) throw err503("Could not load social profile.");
   const avatarUrl = await signSocialMediaUrl(admin, row.avatar_path, true);
   const badgeMap = new Map(profile.badges.map((b) => [b.metric, b]));
-  if (FLEX_METRICS.some((m) => consents.flags[m] && (!badgeMap.get(m) || badgeMap.get(m)!.asOf < day.date))) {
+  // Also when a badge is still there for a chip that is off: an earlier removal failed.
+  if (FLEX_METRICS.some((m) => (consents.flags[m] ? !badgeMap.get(m) || badgeMap.get(m)!.asOf < day.date : badgeMap.has(m)))) {
     try { profile = { ...profile, badges: await recomputeFlexChips(admin, userId, row.public_profile_id, day.date) }; } catch {}
   }
   return resBody(
