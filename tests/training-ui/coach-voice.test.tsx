@@ -118,7 +118,11 @@ describe("recording a note", () => {
     let arrive = () => {}; const slow = new Promise<void>((done) => { arrive = done; });
     coach.answer = async (a) => { if (a.action === "sign") return Response.json({ uploadUrl: null }); await slow; stores(a); return Response.json({ ok: true }); };
     await tap("Send to Ben"); await waitFor(() => expect(asked("post")).toHaveLength(1)); await tap("Close"); await sees("Your voice note is not sent yet");
-    arrive(); await gone("Your voice note is not sent yet"); expect(coachRoom(accountHandle()).snapshot().take).toBeNull();
+    // Opened again meanwhile: it can't be sent twice, recorded over or thrown away, and it ends on "Sent", not on an empty form.
+    await tap("Open the recording"); const off = async (name: string) => (await button(name)).hasAttribute("disabled");
+    expect([await off("Send to Ben"), await off("Record again or delete")]).toEqual([true, true]);
+    arrive(); await sees(/Your note is waiting/); expect(asked("post")).toHaveLength(1);
+    await tap("Done"); await gone("Your voice note is not sent yet"); expect(coachRoom(accountHandle()).snapshot().take).toBeNull();
   });
   it("is sent when only the answer was lost, and is not offered again", async () => {
     await recorded(); coach.answer = (a) => { stores(a); return a.action === "sign" ? Response.json({ uploadUrl: null }) : Response.json({ error: "internal" }, { status: 500 }); };
@@ -129,6 +133,11 @@ describe("recording a note", () => {
     await recorded(); coach.answer = (a) => a.action === "sign" ? Response.json({ uploadUrl: null }) : Response.json({ error: "internal" }, { status: 500 });
     await tap("Send to Ben"); await sees(/That didn't work/); await tap("Close"); await sees("Your voice note is not sent yet");
     stores(asked("post")[0]); await act(async () => { await coachRoom(accountHandle()).refresh(true); }); await gone("Your voice note is not sent yet");
+  });
+  it.each([["is opened again", ["Close", "Open the recording"]], ["might be deleted", ["Record again or delete"]]])("looks again whether it arrived when it %s", async (_, taps) => {
+    await recorded(); coach.answer = (a) => a.action === "sign" ? Response.json({ uploadUrl: null }) : Response.json({ error: "internal" }, { status: 500 });
+    await tap("Send to Ben"); await sees(/That didn't work/); await act(async () => { await coachRoom(accountHandle()).refresh(true); });
+    stores(asked("post")[0]); for (const name of taps) await tap(name); await sees(/Your note is waiting/); noBtn("Delete it");
   });
   it("asks before recording over one, and says when it was too short or the microphone is off", async () => {
     await openTrain(); await tap("Record it"); await tap("Start recording"); await waitFor(() => expect(mic.on).not.toBeNull()); stopAt(0.4); await sees(/too short to keep/);

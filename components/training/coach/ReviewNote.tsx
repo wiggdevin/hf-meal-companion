@@ -12,11 +12,10 @@ import { AlertLine, Stack, useAbortSlot, useFocusSwap } from "../ui";
 
 const bar = (values: Record<`--${string}`, number>) => values as CSSProperties;
 /** The coach hears it as the client will, and can tap each lift to check it starts in the right place. */
-export default function ReviewNote({ h, take, people, room, onEdit, onAgain, onDiscard, onSent }: {
+export default function ReviewNote({ h, take, people, room, onEdit, onAgain, onDiscard }: {
   h: AccountHandle; take: Take; people: CoachFeed["clients"]; room: CoachRoom;
-  onEdit: (patch: Partial<Take>) => void; onAgain: () => void; onDiscard: () => void; onSent: () => void;
+  onEdit: (patch: Partial<Take>) => void; onAgain: () => void; onDiscard: () => void;
 }) {
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [at, setAt] = useState(0);
@@ -26,6 +25,7 @@ export default function ReviewNote({ h, take, people, room, onEdit, onAgain, onD
   const yes = useRef<HTMLButtonElement>(null); const again = useRef<HTMLButtonElement>(null);
   const { begin } = useAbortSlot(h);
   const { clip } = take;
+  const busy = take.state === "sending"; // Kept with the recording: a sheet closed and opened again still knows.
   useFocusSwap(asking, yes, again);
   useEffect(() => { send.current?.focus(); }, []);
   useEffect(() => {
@@ -35,14 +35,13 @@ export default function ReviewNote({ h, take, people, room, onEdit, onAgain, onD
   }, [clip]);
   const to = forWhom(take, people);
   const submit = async () => {
-    if (busy || !clip) return; const job = begin(); setBusy(true); setError(null); player.current?.pause();
+    if (busy || !clip) return; const job = begin(); room.edit({ state: "sending" }); setError(null); player.current?.pause();
     try {
       const got = await sendNote(h, { id: take.id, linkId: take.linkId, day: todayIso(), title: take.title.trim() || "Today's session",
         words: take.words.trim() || null, items: take.items.map((i) => ({ ...i, cue: i.cue?.trim() || null })) }, clip, job.signal);
-      if (got.ok && room.snapshot().take?.id === take.id) room.keep(null);
+      room.edit({ state: got.ok ? "sent" : undefined });
       void room.refresh(true); // After a failure too: the note may be there although its answer was lost, and the list knows.
-      if (!job.alive()) return; job.done(); setBusy(false);
-      if (got.ok) { onSent(); return; }
+      if (!job.alive()) return; job.done(); if (got.ok) return;
       if (got.code === "note_conflict") onEdit({ id: crypto.randomUUID() });
       setError(got.message);
     } catch { /* another account is signed in now */ }
@@ -86,6 +85,6 @@ export default function ReviewNote({ h, take, people, room, onEdit, onAgain, onD
       <div className="flex flex-wrap gap-2"><Button ref={yes} variant="danger" disabled={busy} onClick={onAgain}>Record over it</Button>
         <Button variant="secondary" disabled={busy} onClick={onDiscard}>Delete it</Button>
         <Button variant="ghost" onClick={() => setAsking(false)}>Keep it</Button></div></Stack>
-      : <Button ref={again} variant="ghost" disabled={busy} onClick={() => setAsking(true)}>Record again or delete</Button>}
+      : <Button ref={again} variant="ghost" disabled={busy} onClick={() => { setAsking(true); void room.refresh(true); }}>Record again or delete</Button>}
   </Stack>;
 }

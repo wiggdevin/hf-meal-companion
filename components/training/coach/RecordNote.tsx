@@ -29,6 +29,6 @@ export default function RecordNote({ h, room, view, onClose }: { h: AccountHandl
     {step === "plan" && <PlanNote h={h} take={take} people={people} notes={view.feed?.notes ?? []} onEdit={edit} onSpeak={speak} />}
     {step === "speak" && <SpeakNote take={take} room={room} onEdit={edit} onStop={() => setSpeaking(false)} />}
     {step === "review" && <ReviewNote h={h} take={take} people={people} room={room} onEdit={edit}
-      onAgain={speak} onDiscard={() => { room.keep(null); onClose(); }} onSent={() => setSent(true)} />}
+      onAgain={speak} onDiscard={() => { room.keep(null); onClose(); }} />}
   </SheetDialog>;
 }
