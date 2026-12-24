@@ -26,7 +26,7 @@ type FormVals = {
   recipeTitle: string; kcal: string; proteinG: string; carbsG: string; fatG: string;
 };
 const baseMime = (raw: string | null | undefined, fb = "") => (raw ?? "").split(";")[0].trim().toLowerCase() || fb;
-const numOrNull = (s: string) => (s ? Number(s) || null : null);
+const numOrNull = (s: string) => (s ? Number(s) : null);
 
 function useCameraRecorder(onDone: (file: File, sec: number) => void, onErr: (msg: string) => void) {
   const [recording, setRecording] = useState(false);
@@ -127,14 +127,18 @@ export default function PostComposerSheet({
     return { name, grams, valid, hasInput: name.length > 0 || r.grams.trim().length > 0 };
   });
   const validIngs = parsed.filter((r) => r.valid).map(({ name, grams }) => ({ name, grams }));
-  const recipeOk = kind !== "recipe" || (validIngs.length >= 1 && !parsed.some((r) => r.hasInput && !r.valid));
+  const unfinished = parsed.some((r) => r.hasInput && !r.valid);
+  const recipeOk = kind !== "recipe" || (validIngs.length >= 1 && !unfinished);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     const caption = vals.caption.trim();
     if (!caption || submitting) { if (!caption) setError("Write a short caption before posting."); return; }
-    if (!recipeOk) {
-      setError("Add at least one recipe ingredient with an explicit positive gram weight (up to 5000g)."); return;
+    if (unfinished || !recipeOk) {
+      setError("In the recipe, every ingredient needs a name and grams (up to 5000g). Finish or clear the row."); return;
+    }
+    if (MACROS.some(([k]) => Number(vals[k]) < 0 || Number(vals[k]) > (k === "kcal" ? 10000 : 1000))) {
+      setError("In the recipe, calories go from 0 to 10000, and protein, carbs and fat from 0 to 1000 g."); return;
     }
     setSubmitting(true); setError(null);
     try {
@@ -153,7 +157,8 @@ export default function PostComposerSheet({
       const tags = vals.tags.split(",").map((p) => p.trim().replace(/^#/, "")).filter(Boolean);
       const cost = vals.cost.trim() ? Number.parseFloat(vals.cost) : NaN;
       const mealCostCents = Number.isFinite(cost) && cost >= 0 ? Math.round(cost * 100) : null;
-      const hasRecipe = kind === "recipe" || vals.recipeTitle.trim().length > 0 || validIngs.length > 0;
+      const hasRecipe = kind === "recipe" || vals.recipeTitle.trim().length > 0 || validIngs.length > 0
+        || MACROS.some(([k]) => vals[k]);
       const recipePayload = hasRecipe ? {
         title: vals.recipeTitle.trim() || caption.slice(0, 120),
         kcal: numOrNull(vals.kcal), proteinG: numOrNull(vals.proteinG),
@@ -211,14 +216,16 @@ export default function PostComposerSheet({
       title="New JADOS post" subtitle="Food, fitness & health · Swimwear OK · 4.5+ JADOS standard"
       onClose={() => { stopStream(); onClose(); }}
       footer={(
-        <Button type="submit" form={formId} variant="primary" block
-          disabled={submitting || recording || !recipeOk} status={submitting ? "pending" : "idle"}>
-          Publish post
-        </Button>
+        <>
+          {error && <Notice tone="error" title={error} className="mb-2" />}
+          <Button type="submit" form={formId} variant="primary" block
+            disabled={submitting || recording || !recipeOk} status={submitting ? "pending" : "idle"}>
+            Publish post
+          </Button>
+        </>
       )}
     >
       <form id={formId} onSubmit={(e) => { void handleSubmit(e); }} className="flex flex-col gap-3">
-        {error && <Notice tone="error" title={error} />}
         <TribeChips value={tribe} onChange={setTribe} label="Tribe" ariaLabel="Post tribe"
           sweetLabel="Sugar · Sweet" saltyLabel="Salt · Salty" />
         <span className="text-caption text-muted">Post type</span>
