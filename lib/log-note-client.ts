@@ -2,6 +2,7 @@
 import { accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/account";
 import { withAccount } from "@/lib/device/account-supabase";
 import { getDay, updateExtra } from "@/lib/store";
+import { editDeferred } from "@/lib/log/deferred-store";
 import { isCompleteEntryRow, serverFields } from "@/lib/log/entry-row";
 import { inEntryTurn } from "@/lib/log/entry-turn";
 import { canonicalNote } from "@/lib/log/note-text";
@@ -25,6 +26,7 @@ async function saveOnce(h: AccountHandle, date: string, id: string, note: string
   const mirrored = (await getRow(h, "log_entries", id)) as Record<string, unknown> | undefined;
   let row = pending ? (pending.kind === "delete" ? undefined : { ...pending.payload, rev: (pending.base_rev ?? 0) + 1 }) : mirrored;
   if (pending?.kind === "delete") throw new Error("This entry has been removed.");
+  if (!row && await editDeferred(h, id, { note })) { assertCurrent(h); updateExtra(date, id, { note: note || undefined }); return; }
   if (!row && entry.items?.some((item) => !item.food_ref_id.startsWith("local:"))) {
     const result = await withAccount(h, () => browserClient().from("log_entries").select("*, items:log_items(*)").eq("id", id).maybeSingle());
     if (result.error || !result.data) throw new Error("Could not load the entry for editing.");

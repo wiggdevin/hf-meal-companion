@@ -2,6 +2,7 @@
 import { accountHandle, assertCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import { withAccount } from "@/lib/device/account-supabase";
 import type { CoachAction } from "@/lib/coach/actions";
+import { editDeferred, type DeferredEdits } from "@/lib/log/deferred-store";
 import { forgetLoggedEntry } from "@/lib/log/delete-entry";
 import { isCompleteEntryRow, serverFields } from "@/lib/log/entry-row";
 import { inEntryTurn } from "@/lib/log/entry-turn";
@@ -103,13 +104,13 @@ export async function undoDeleteEntry(token: Extract<UndoToken, { kind: "delete_
   return commitNutritionUnchecked(result) ? { nutritionUnchecked: true } : undefined;
 }
 
-async function completeRow(h: AccountHandle, entryId: string, entry: LoggedFood):
+async function completeRow(h: AccountHandle, entryId: string, entry: LoggedFood, moved: DeferredEdits):
   Promise<{ row: Record<string, unknown> | null; unchanged: QueuePrecondition }> {
   const pending = latestQueued(await allOps(h), "log_entries", entryId);
   if (pending?.kind === "delete") throw new Error("This entry has been removed.");
   const mirrored = await getRow(h, "log_entries", entryId) as Record<string, unknown> | undefined;
   let row = pending ? { ...pending.payload, rev: (pending.base_rev ?? 0) + 1 } : mirrored;
-  if (!row && entry.items?.some((item) => !item.food_ref_id.startsWith("local:"))) {
+  if (!row && !await editDeferred(h, entryId, moved) && entry.items?.some((item) => !item.food_ref_id.startsWith("local:"))) {
     const result = await withAccount(h, () => browserClient().from("log_entries").select("*, items:log_items(*)").eq("id", entryId).maybeSingle());
     if (result.error || !result.data) throw new Error("Could not load the entry to move it.");
     row = result.data as Record<string, unknown>;
@@ -123,7 +124,7 @@ const entryHere = (date: string, entryId: string): LoggedFood => {
 };
 async function queueMove(h: AccountHandle, entryId: string, date: string, patch: Record<string, unknown>, atIso: string) {
   await inEntryTurn(h, entryId, () => retryStaleRead(async () => {
-    const { row, unchanged } = await completeRow(h, entryId, entryHere(date, entryId));
+    const { row, unchanged } = await completeRow(h, entryId, entryHere(date, entryId), { at: atIso, ...(typeof patch.tz === "string" ? { tz: patch.tz } : {}) });
     if (!row) return;
     if (!isCompleteEntryRow(row)) throw new Error("The entry is not ready for editing.");
     const rev = row.rev as number, payload = { ...serverFields(row), id: entryId, ...patch };
