@@ -98,6 +98,7 @@ describe("training session imports", () => {
     expect(await days()).toEqual([[1, 60, null], [1, 45, 320]]);
     t.reset(); synced(1, 46); quickLog(-14, 46, { tz: "America/Toronto" });
     expect(await days()).toEqual([[1, 60, null], [1, 45, 320]]);
+    expect(summarizeWorkouts(await both()).sessions).toBe(1); // A range that holds both counts them once, and moves nothing to another day.
   });
   it.each([
     ["Asia/Kolkata", "Asia/Calcutta", "2027-03-10T18:30:00.000Z", true], ["America/Buenos_Aires", "America/Argentina/Buenos_Aires", "2027-03-11T03:00:00.000Z", true],
