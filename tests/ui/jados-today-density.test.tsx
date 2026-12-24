@@ -101,7 +101,7 @@ describe("JB-004: one primary action, Dash and at most two secondary actions", (
     expect(screen.getByText("Every planned meal is logged")).toBeTruthy(); expect(btn("Log what you ate")).toBeTruthy();
   });
   it.each([
-    ["today", BASE_DAY.date, "Your next meal isn't planned yet"],
+    ["today", BASE_DAY.date, "No other meal is planned"],
     ["a day that is over", "2026-12-31", "No other meal was planned"],
   ])("does not say every meal is logged when one of three is and the others are not planned: %s", (_when, today, words) => {
     mount({ today, day: { ...DAY, slots: DAY.slots.map((s) => (s.eaten ? s : { ...s, meal: null })) } });

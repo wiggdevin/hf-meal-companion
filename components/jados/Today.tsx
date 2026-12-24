@@ -71,7 +71,7 @@ function MealRows({ day, store, live, onEntry, onDate, today, onLeave }: Props &
 function noMealAhead({ date, slots }: ResolvedDay, today: string): string {
   if (!slots.some((s) => s.meal)) return "Nothing planned yet";
   if (mealsAhead(slots, null) === "done") return "Every planned meal is logged";
-  return date < today ? "No other meal was planned" : "Your next meal isn't planned yet";
+  return date < today ? "No other meal was planned" : "No other meal is planned";
 }
 
 export default function Today(props: Props) {

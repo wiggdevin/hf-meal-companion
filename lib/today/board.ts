@@ -70,6 +70,6 @@ export function nextStep({ when, planned, next, water }: NextStepInput): string 
   if (planned === 0) return when === "future" ? "Nothing is planned for this day yet." : "Nothing is planned. Tap + to log what you have.";
   if (when === "future") return "Coming up. Tap a meal below to change it.";
   if (when === "past") return next ? "Tick the meals you had so this day counts." : "Mark this day fully logged if nothing else went in.";
-  if (!next) return "Every meal is in. Mark the day fully logged when you're done.";
+  if (!next) return "No other meal is planned. Mark the day fully logged when you're done.";
   return water && water.goal > 0 && water.cups === 0 ? "No water yet today. Tap the cup to log some." : "Tick each meal once you've had it.";
 }
