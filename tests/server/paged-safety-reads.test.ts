@@ -11,7 +11,8 @@ vi.mock("@/lib/recipe-catalog/repository", () => ({
   getPinnedRecipeRevisions: vi.fn(), searchCatalog: vi.fn(async () => [recipe()]), getCatalogRecipe: vi.fn(async () => recipe()),
 }));
 vi.mock("@/lib/server/constraints", () => ({ getRuleReviewStatus: vi.fn(async () => ({ required: false })) }));
-vi.mock("@/lib/server/policy-profile", () => ({
+vi.mock("@/lib/server/policy-profile", async (orig) => ({
+  ...(await orig<typeof import("@/lib/server/policy-profile")>()),
   readPolicyProfile: vi.fn(async () => ({ profile: EMPTY_PROFILE, rev: 1, instances: [] })),
 }));
 vi.mock("@/lib/server/recipe-pilot-identity", () => ({ resolvePilotCatalogRevisions: vi.fn(async () => new Map()) }));

@@ -38,7 +38,7 @@ export function mapCatalogFoodHit(hit: FoodSearchHit, detail: FoodDetail, foodRe
     prefStatus: hit.prefStatus, allergenTags: tags.length ? tags : blockedAllergen === null ? null : [blockedAllergen],
     allergenEvidence: detail.allergenEvidence, checkedAllergens: detail.checkedAllergens,
     ingredientsText: detail.ingredientsText, ingredientsTextIsLabel: detail.ingredientsTextIsLabel,
-    category: detail.policyCategories, rowRead: true,
+    category: detail.policyCategories, rowRead: true, ...(hit.policy.verdict === "blocked" ? { blocked: true } : {}),
     portionGrams: detail.defaultPortion?.grams ?? null, portionLabel: detail.defaultPortion?.label ?? null,
     packaged: isPackagedCatalogSource(hit.source),
   };

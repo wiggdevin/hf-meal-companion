@@ -12,7 +12,7 @@ export function hydrateFoodSearch(
   const limit = args.limit ?? 5;
   const results = hits.flatMap((hit) => {
     if (!hit.foodRefId || !Number.isInteger(hit.catalogFoodRevisionId)) return [];
-    const blocked = evaluatePolicy(profile, {
+    const blocked = hit.blocked === true || evaluatePolicy(profile, {
       profileRules: profile.profileRules, foodRefId: hit.foodRefId,
       allergenTags: hit.allergenTags ?? null, ...allergenFacts(hit), foodName: hit.name,
       category: hit.category ?? null, rowRead: hit.rowRead,

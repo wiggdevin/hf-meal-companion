@@ -21,20 +21,22 @@ export async function readStoredProfileInstances(client: SupabaseClient, userId:
   if (error) throw new HttpError(500, "internal", "Could not read dietary profiles.");
   return ((data ?? []) as Row[]).map(instanceFromRow);
 }
-async function readLegacySettings(client: SupabaseClient, userId: string) {
+/** The diet choices from the setup (vegetarian, halal, no eggs …). `readable` is false when the stored list is damaged. */
+export async function readLegacySettings(client: SupabaseClient, userId: string) {
   let row: { diet_prefs?: { flags?: unknown } | null; changed_at?: string | null; onboarded_at?: string | null } | null;
   try { row = await readUserSettings(client, userId, "diet_prefs, changed_at, onboarded_at"); }
   catch { throw new HttpError(500, "internal", "Could not read dietary profiles."); }
-  const rawFlags = row?.diet_prefs?.flags;
+  const rawFlags = row?.diet_prefs?.flags ?? [];
+  const readable = Array.isArray(rawFlags) && rawFlags.every((f) => typeof f === "string");
   const flags = normalizePreferenceFlags(Array.isArray(rawFlags) ? rawFlags.filter((f): f is string => typeof f === "string") : []);
-  return { flags: flags as LegacyPreferenceFlag[], since: row?.changed_at ?? row?.onboarded_at ?? "1970-01-01T00:00:00.000Z" };
+  return { flags: flags as LegacyPreferenceFlag[], readable, since: row?.changed_at ?? row?.onboarded_at ?? "1970-01-01T00:00:00.000Z" };
 }
 export const readAccountProfileInstances = async (client: SupabaseClient, userId: string) =>
   (await readAccountProfileSets(client, userId)).all;
 export async function readAccountProfileSets(client: SupabaseClient, userId: string) {
   const [stored, legacy] = await Promise.all([readStoredProfileInstances(client, userId), readLegacySettings(client, userId)]);
   const ids = new Set(stored.map((i) => i.profileId));
-  return { stored, all: [...stored, ...profileInstancesForLegacyFlags(legacy.flags, legacy.since).filter((i) => !ids.has(i.profileId))] };
+  return { stored, legacy, all: [...stored, ...profileInstancesForLegacyFlags(legacy.flags, legacy.since).filter((i) => !ids.has(i.profileId))] };
 }
 export const legacyBackedProfileIds = async (client: SupabaseClient, userId: string) =>
   legacyProfileIdsFor((await readLegacySettings(client, userId)).flags);

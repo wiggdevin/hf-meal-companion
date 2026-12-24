@@ -23,7 +23,8 @@ import { isPackagedCatalogSource } from "@/lib/catalog/category-map";
 import { completenessText } from "@/lib/foods/catalog-ingredients";
 import { allergenRule, deriveEvidence, labelEvidence, labelFindings, mergeStoredEvidence, namedAllergenHints, withCrustaceanAllowance,
   type AllergenFinding, type StoredAllergenEvidence } from "@/lib/policy/allergens";
-import { evaluatePolicy, type ConstraintProfile, type PolicyVerdict } from "@/lib/policy/constraints";
+import type { ConstraintProfile, PolicyVerdict } from "@/lib/policy/constraints";
+import { facetRulesFor } from "@/lib/policy/facet-rules";
 import { pregnancyTunaFinding } from "@/lib/policy/pregnancy-tuna";
 import { readAllergenChecks, readAllergenEvidence } from "@/lib/server/allergen-evidence";
 import { ACCOUNT_DAY_LAST_RESORT_ZONE, readAccountZone, resolveAccountDay } from "@/lib/server/account-day";
@@ -34,7 +35,7 @@ import type { MealComponentRoleAdvice } from "@/lib/coach/role-advice";
 import { searchFoods as searchFoodsImpl } from "@/lib/server/catalog";
 import { draftIdFromPath, fetchOwnedObject as fetchOwnedObjectImpl } from "@/lib/server/media";
 import { fetchAllRows } from "@/lib/server/paged-read";
-import { readVerdictProfile } from "@/lib/server/policy-profile";
+import { judgeFood, readVerdictProfile, type VerdictProfile } from "@/lib/server/policy-profile";
 import { mintCatalogFoodRef } from "@/lib/server/query-helpers";
 import { readRulesToken } from "@/lib/server/rules-clock";
 
@@ -122,8 +123,8 @@ const hazardsOnly = (stored: Record<string, StoredAllergenEvidence>) =>
   Object.fromEntries(Object.entries(stored).filter(([, evidence]) => evidence.level === "listed"));
 
 const profileFacets = (p: ConstraintProfile): string[] => (p.profileRules?.items ?? []).map((rule) => rule.facet);
-const banned = (categories: readonly string[], p: ConstraintProfile) => {
-  const groups = [...p.banned_categories, ...profileFacets(p)].map((group) => group.toLowerCase().trim());
+const banned = (categories: readonly string[], p: VerdictProfile) => {
+  const groups = [...p.banned_categories, ...profileFacets(p), ...facetRulesFor(p.preferenceFlags ?? []).map((rule) => rule.facet)].map((group) => group.toLowerCase().trim());
   return categories.filter((c) => groups.includes(c.toLowerCase().trim()));
 };
 
@@ -132,9 +133,9 @@ const hasFoodRule = (p: ConstraintProfile): boolean => [p.avoid_allergens, p.ban
 
 export async function groundItem(
   client: SupabaseClient, userId: string, item: CaptureItem, label: LabelNutrients | null,
-  profile: ConstraintProfile, searchFoods: typeof searchFoodsImpl,
+  profile: VerdictProfile, searchFoods: typeof searchFoodsImpl,
 ): Promise<GroundResult> {
-  const found = await searchFoods(client, { q: [item.brand, item.label].filter(Boolean).join(" "), limit: 25 }, userId);
+  const found = await searchFoods(client, { q: [item.brand, item.label].filter(Boolean).join(" "), limit: 25 }, userId, { profile });
   const hits = found.hits as unknown as ScoredHit[];
   const picked = pickCandidate(hits, found.queryClass);
   const alternatives: DraftItem["alternatives"] = [];
@@ -179,7 +180,7 @@ export async function groundItem(
   const [top, other] = [found.hits[0], !picked?.autoResolved], topCategories = top?.policyCategories ?? null;
   const ruled = hasFoodRule(profile), risky = other && topCategories ? banned(topCategories, profile) : [];
   const mergedAllergenTags = label ? combineAllergenTags(allergenTagsFromIngredients(label.ingredientsText), allergenTags) : allergenTags;
-  const judged = evaluatePolicy(profile, {
+  const judged = judgeFood(profile, {
     foodRefId, foodName: label ? label.name : other && top ? `${top.description}, ${item.label}` : top?.description ?? item.label, allergenTags: mergedAllergenTags,
     ...(label
       ? { allergenEvidence: mergeStoredEvidence(labelEvidence(withCrustaceanAllowance(profile.avoid_allergens), label.ingredientsText), stored),

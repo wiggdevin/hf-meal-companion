@@ -7,7 +7,6 @@ import { AFTER_RESPONSE_BUDGET_MS } from "@/lib/coach/turn";
 import { captureDraftSchema, type LogDraftBlockV1 } from "@/lib/coach/ui-blocks";
 import type { CoachTurnRequest, CoachTurnResponse } from "@/lib/coach/types";
 import { completenessText } from "@/lib/foods/catalog-ingredients";
-import { evaluatePolicy } from "@/lib/policy/constraints";
 import { assertChatCapacity, loadTurnPair, nextSeq, persist, resolveThread, type MessageRow }
   from "@/lib/server/coach-threads";
 import { errMsg, logErr } from "@/lib/server/coach-helpers";
@@ -21,7 +20,7 @@ import { HttpError } from "@/lib/server/auth";
 import { mergeScannedAllergenFacts, policyEvidence, readScannedAllergenSources, scannedAllergenTags }
   from "@/lib/server/barcode-policy";
 import { attributionFor, policyCategoriesOf, type CatalogSource } from "@/lib/server/catalog";
-import { readVerdictProfile } from "@/lib/server/policy-profile";
+import { judgeFood, readVerdictProfile } from "@/lib/server/policy-profile";
 import { ASSISTANT_NAME } from "@/lib/brand";
 import { BY_APP, byModel, parseProvenance } from "@/lib/provenance";
 
@@ -82,7 +81,7 @@ export async function barcodeDraft(
   if (barcodeRead.error || refRead.error) throw new HttpError(500, "catalog_failed", "That product could not be checked right now.");
   if (!barcode || !ref || barcode.catalog_food_id !== revision.catalog_food_id || ref.catalog_food_id !== revision.catalog_food_id) mismatch();
   const status = (prefRead.data as { status?: string } | null)?.status;
-  const policy = evaluatePolicy(profile, {
+  const policy = judgeFood(profile, {
     ...policyEvidence({
       foodRefId: attachment.foodRefId, prefStatus: status === "eats" || status === "avoid" ? status : null,
       description: revision.description, category: revision.category,

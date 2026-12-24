@@ -21,6 +21,8 @@ export type FoodHit = {
   allergenTags?: string[] | null; allergenEvidence?: Readonly<Record<string, StoredAllergenEvidence>>;
   checkedAllergens?: readonly string[]; ingredientsText?: string | null; ingredientsTextIsLabel?: boolean;
   category?: string[] | null; rowRead?: true; portionGrams?: number | null; portionLabel?: string | null; packaged?: boolean;
+  /** The search itself blocks this food, also by a diet choice from the setup. */
+  blocked?: boolean;
   favor?: FavorClearance;
 };
 export type ExecutorPorts = {
