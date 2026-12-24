@@ -34,9 +34,9 @@ describe("GET /api/foods/search and GET /api/foods/[id]", () => {
   it("serves search filters and enforces 401/413/503/500/429", async () => {
     const ok = await getSearch(sReq("?q=chicken"));
     expect([ok.status, await ok.json()]).toEqual([200, SEARCH_RES]);
-    expect(mockedSearch).toHaveBeenCalledWith({}, { q: "chicken", brand: undefined, prep: undefined, limit: 25 });
+    expect(mockedSearch).toHaveBeenCalledWith({}, { q: "chicken", brand: undefined, prep: undefined, limit: 25 }, "user-a");
     await getSearch(sReq("?q=oil&brand=Kirkland&prep=roasted&limit=5"));
-    expect(mockedSearch).toHaveBeenCalledWith({}, { q: "oil", brand: "Kirkland", prep: "roasted", limit: 5 });
+    expect(mockedSearch).toHaveBeenCalledWith({}, { q: "oil", brand: "Kirkland", prep: "roasted", limit: 5 }, "user-a");
     mockedUser.mockRejectedValueOnce(new HttpError(401, "unauthorized", "Sign in to continue."));
     const unauth = await getSearch(sReq("?q=chicken"));
     mockedSearch.mockRejectedValueOnce(new NoActiveCatalogVersion());
@@ -58,7 +58,7 @@ describe("GET /api/foods/search and GET /api/foods/[id]", () => {
   it("serves detail, enforces 401/404/503/429, and 400s invalid ids", async () => {
     const ok = await getDetail(dReq("7"), ctx("7"));
     expect([ok.status, await ok.json()]).toEqual([200, DETAIL]);
-    expect(mockedDetail).toHaveBeenCalledWith({}, 7);
+    expect(mockedDetail).toHaveBeenCalledWith({}, 7, "user-a");
     mockedUser.mockRejectedValueOnce(new HttpError(401, "unauthorized", "Sign in to continue."));
     const r401 = await getDetail(dReq("7"), ctx("7"));
     mockedDetail.mockRejectedValueOnce(new HttpError(404, "not_found", "No active revision for that food."));

@@ -148,7 +148,7 @@ async function assertNoAvoidedReturn(client: SupabaseClient, userId: string, bac
     ]);
     let catalog = named.map((r) => r.catalog_food_id);
     if (!catalog.length && !own.length) {
-      const { hits } = await (await import("@/lib/server/catalog")).searchFoods(client, { q: name, limit: 25 });
+      const { hits } = await (await import("@/lib/server/catalog")).searchFoods(client, { q: name, limit: 25 }, userId);
       catalog = hits.slice(0, 1).map((h) => h.catalogFoodId);
     }
     const readRefs = (kind: "user" | "catalog", col: string, ids: (string | number)[]) =>

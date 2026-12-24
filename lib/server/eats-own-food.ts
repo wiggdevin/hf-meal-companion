@@ -36,7 +36,7 @@ export function eatsOwnFood(
     const ref = (await read.catch((error: unknown) => { if (signal?.aborted) throw error; return new Map<string, CatalogRef>(); })).get(norm(name));
     if (!ref) return null;
     signal?.throwIfAborted();
-    const detail = await getFoodDetail(client, ref.catalogFoodId).catch(() => null);
+    const detail = await getFoodDetail(client, ref.catalogFoodId, userId).catch(() => null);
     return detail ? mapCatalogFoodHit(detail as unknown as FoodSearchHit, detail, ref.refId) : null;
   };
 }

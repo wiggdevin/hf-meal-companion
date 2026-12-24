@@ -12,7 +12,8 @@ import { namedAllergenHints, type StoredAllergenEvidence } from "@/lib/policy/al
 import { heldAllergenKeys } from "@/lib/policy/held-allergens";
 import { evaluatePolicy, type ConstraintProfile, type PolicyVerdict } from "@/lib/policy/constraints";
 import { readAllergenChecks, readAllergenEvidence } from "@/lib/server/allergen-evidence";
-import { loadConstraintProfile, readKeysetPages, sortBySeq } from "@/lib/server/query-helpers";
+import { readVerdictProfile } from "@/lib/server/policy-profile";
+import { readKeysetPages, sortBySeq } from "@/lib/server/query-helpers";
 
 if (typeof window !== "undefined") throw new Error("lib/server/catalog.ts is server-only and must never reach the browser bundle.");
 
@@ -57,7 +58,6 @@ export function withRetryAfter(res: Response, seconds: number): Response {
 /** NULL = un-annotated (derive; empty stays null/undetermined), '{}' or non-empty = trust stored. */
 export const policyCategoriesOf = (stored: string[] | null | undefined, row: CategorizableRevision): string[] | null =>
   stored ?? (policyCategoriesFor(row).length > 0 ? policyCategoriesFor(row) : null);
-export const loadUserProfile = (client: SupabaseClient): Promise<ConstraintProfile> => loadConstraintProfile(client);
 export function refsOfEmbed(embed: unknown): string[] {
   return (Array.isArray(embed) ? embed : embed ? [embed] : [])
     .map((r) => (r as { id?: string }).id).filter((id): id is string => !!id);
@@ -181,7 +181,7 @@ const judgeCatalogFood = (
   onEatsList: row.prefStatus === "eats", onAvoidList: row.prefStatus === "avoid",
 });
 
-export async function searchFoods(client: SupabaseClient, req: FoodSearchRequest): Promise<FoodSearchResponse> {
+export async function searchFoods(client: SupabaseClient, req: FoodSearchRequest, userId: string): Promise<FoodSearchResponse> {
   const parsed = parseQuery(req.q);
   const brand = req.brand ?? parsed.brand;
   const prep = req.prep && req.prep !== "unknown" ? req.prep : parsed.prep;
@@ -198,7 +198,7 @@ export async function searchFoods(client: SupabaseClient, req: FoodSearchRequest
   const revIds = hits.map((h) => h.revisionId);
   const revKeys = revIds.map((id) => `catalog_revision:${id}`);
   const [profile, ingredients, refIds, evidence, checks, servings] = await Promise.all([
-    loadUserProfile(client), allergenTagsByRevision(client, revIds),
+    readVerdictProfile(client, userId), allergenTagsByRevision(client, revIds),
     refIdsByCatalogFood(client, hits.map((h) => h.catalogFoodId)),
     readAllergenEvidence(client, revKeys), readAllergenChecks(client, null, revKeys),
     portionsAndNutrientsByRevision(client, revIds),
@@ -250,7 +250,9 @@ async function prefStatusFor(client: SupabaseClient, catalogFoodId: number, desc
   return own === "eats" || (mark?.status === "eats" && mark.favor_rev !== mark.rev) ? "eats" : null;
 }
 
-export async function getFoodDetail(client: SupabaseClient, id: number, opts: { catalogVersion?: string } = {}): Promise<FoodDetail> {
+export async function getFoodDetail(
+  client: SupabaseClient, id: number, userId: string, opts: { catalogVersion?: string; profile?: ConstraintProfile } = {},
+): Promise<FoodDetail> {
   const [version, { data, error }] = await Promise.all([
     opts.catalogVersion === undefined ? settle(activeVersionLabel(client)) : Promise.resolve({ ok: true as const, value: opts.catalogVersion }),
     client.from("catalog_food_revisions").select(DETAIL_SELECT).eq("catalog_food_id", id).eq("is_active", true).maybeSingle(),
@@ -273,7 +275,7 @@ export async function getFoodDetail(client: SupabaseClient, id: number, opts: { 
     portions.map((p) => ({ id: String(p.id), label: p.description ?? "", grams: p.gramWeight, isDefault: p.isDefault })), kcalPer100g);
   const revKey = `catalog_revision:${row.id}`;
   const [prefStatus, profile, refIds, evidence, checks] = await Promise.all([
-    prefStatusFor(client, row.catalog_food_id, row.description), loadUserProfile(client),
+    prefStatusFor(client, row.catalog_food_id, row.description), opts.profile ?? readVerdictProfile(client, userId),
     refIdsByCatalogFood(client, [row.catalog_food_id]), readAllergenEvidence(client, [revKey]), readAllergenChecks(client, null, [revKey]),
   ]);
   const allergenEvidence = evidence.get(revKey) ?? {};

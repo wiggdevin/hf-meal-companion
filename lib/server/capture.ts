@@ -31,9 +31,10 @@ import { HttpError } from "@/lib/server/auth";
 import { claimUnderRules, releaseClaim, storeDraft, type ClaimKey } from "@/lib/server/capture-claim";
 import { adviseDraftFoodRoles } from "@/lib/server/food-role-advice";
 import type { MealComponentRoleAdvice } from "@/lib/coach/role-advice";
-import { loadUserProfile, searchFoods as searchFoodsImpl } from "@/lib/server/catalog";
+import { searchFoods as searchFoodsImpl } from "@/lib/server/catalog";
 import { draftIdFromPath, fetchOwnedObject as fetchOwnedObjectImpl } from "@/lib/server/media";
 import { fetchAllRows } from "@/lib/server/paged-read";
+import { readVerdictProfile } from "@/lib/server/policy-profile";
 import { mintCatalogFoodRef } from "@/lib/server/query-helpers";
 import { readRulesToken } from "@/lib/server/rules-clock";
 
@@ -133,7 +134,7 @@ export async function groundItem(
   client: SupabaseClient, userId: string, item: CaptureItem, label: LabelNutrients | null,
   profile: ConstraintProfile, searchFoods: typeof searchFoodsImpl,
 ): Promise<GroundResult> {
-  const found = await searchFoods(client, { q: [item.brand, item.label].filter(Boolean).join(" "), limit: 25 });
+  const found = await searchFoods(client, { q: [item.brand, item.label].filter(Boolean).join(" "), limit: 25 }, userId);
   const hits = found.hits as unknown as ScoredHit[];
   const picked = pickCandidate(hits, found.queryClass);
   const alternatives: DraftItem["alternatives"] = [];
@@ -278,7 +279,7 @@ async function proposeClaimed(
       sdkVersion: installedGenai().version, inputHash, error: `daily cap ${caps.hard} reached` });
     throw new HttpError(429, "spend_cap", "That is today's capture limit. Search still works.");
   }
-  await loadUserProfile(client);
+  await readVerdictProfile(client, userId);
   const twin = openRouterCapturePurpose(purpose);
   const openRouterPayload = twin && captureOpenRouterReady()
     ? captureOpenRouterPayload(twin, { text, slot: req.slot, localDate: req.localDate }, media ?? undefined) : undefined;
@@ -296,7 +297,7 @@ async function proposeClaimed(
   };
   const parsed = purpose === "photoToItems" ? withoutCutWords(read) : read;
   const groundStarted = Date.now();
-  const profile = await loadUserProfile(client);
+  const profile = await readVerdictProfile(client, userId);
   const searchFoods = deps.searchFoods ?? searchFoodsImpl;
   const results = await Promise.all(parsed.items.map((item) =>
     groundItem(client, userId, item, label, profile, searchFoods).catch((e: unknown) => ungroundable(item, e))));
