@@ -9,6 +9,7 @@ import {
 import FoodsStep from "@/components/Onboarding/FoodsStep";
 import { saveConstraints as putConstraints } from "@/lib/constraints-client";
 import { defaultSettings } from "@/lib/store";
+import type { Settings } from "@/lib/types";
 import { deriveTargets, energyProfileFrom } from "@/lib/profile/energy";
 import {
   advisoryFlags, buildCompletedSettings, buildSkippedSettings, constraintPatchForFlags,
@@ -16,7 +17,7 @@ import {
   type PreferenceFlag,
 } from "@/lib/profile/onboarding-state";
 import {
-  CONSTRAINT_SAVE_WARNING, CONSTRAINTS_UNAVAILABLE, persistCompletedOnboarding, persistSkippedOnboarding,
+  CONSTRAINT_SAVE_WARNING, CONSTRAINTS_UNAVAILABLE, persistCompletedOnboarding, persistSkippedOnboarding, planWeighInKg,
 } from "@/lib/profile/onboarding-client";
 import {
   classifyDietaryPreferences, createPreferenceClassifier, suggestedPreferenceFlags, type PrefsResponse,
@@ -54,7 +55,8 @@ describe("onboarding completion", () => {
   it("writes the required profile, derived targets, onboarding stamp, constraints, and one weigh-in", async () => {
     const state = completeState();
     const base = defaultSettings();
-    const settings = buildCompletedSettings(base, state, NOW);
+    // The typed weight is logged as today's weigh-in, so the plan is made from that weigh-in.
+    const settings = buildCompletedSettings(base, state, NOW, undefined, planWeighInKg(base, state, "2026-09-19", false));
     const deps = makePersistence({
       loadConstraints: vi.fn(async () => ({ rev: 4, profile: FULL_PROFILE })),
       saveConstraints: vi.fn((patch, rev) => putConstraints(patch, rev, {
@@ -338,6 +340,10 @@ describe("the five onboarding steps", () => {
       .toMatchObject({ trainingKcal: 2400, restKcal: 1900, proteinG: 140 });
     expect(buildCompletedSettings(PINS_BASE(), onboardingReducer(completeState(), { type: "reset_plan" }), NOW))
       .toMatchObject({ trainingKcal: null, restKcal: null, proteinG: null });
+    const plan = (base: Settings, planState: OnboardingState) => html(PlanStep, { state: planState, base, dispatch });
+    expect(plan(PINS_BASE(), completeState())).not.toBe(plan(defaultSettings(), completeState()));
+    expect(plan(PINS_BASE(), onboardingReducer(completeState(), { type: "reset_plan" })))
+      .toBe(plan(defaultSettings(), completeState()));
   });
 });
 
