@@ -118,6 +118,29 @@ describe("allergenFinding: major, named, crustacean and cross-contact", () => {
     }
     expect(af("crustacean", { stored: NL, ingredientsText: "Water, shellfish, salt." }).outcome).toBe("present");
   });
+
+  it("never clears wheat on a complete label that says only gluten", () => {
+    for (const text of ["Water, gluten, salt.", "Water, sugar, salt. Contains: Gluten.", "Water, sugar, salt. May contain gluten.",
+      "Water, corn gluten, gluten, salt."]) {
+      expect(complete(text), text).toBe(true);
+      expect(af("wheat", { ingredientsText: text }), text).toMatchObject({ outcome: "present", text: "Contains wheat" });
+    }
+    expect(af("wheat", { stored: NL, ingredientsText: "Water, gluten, salt." }).outcome).toBe("present");
+    expect(evaluatePolicy(loadProfile({ avoid_allergens: ["wheat"] }), policyEv({
+      foodName: "Seasoned strips", packaged: true, ingredientsText: "Water, gluten, salt.", ingredientsTextIsLabel: true,
+    })).verdict).toBe("blocked");
+  });
+
+  it("does not read wheat into another grain's gluten, a gluten-free claim or a gluten tag", () => {
+    for (const text of ["Water, barley malt, salt.", "Water, corn gluten, salt.", "Water, barley (gluten), salt.", "Water, sugar, salt. Contains: gluten (rye)."]) {
+      expect(af("wheat", { ingredientsText: text }).outcome, text).toBe("absent");
+    }
+    for (const foodName of ["Gluten-free crackers", "Crackers, gluten free", "Crackers with no gluten"]) {
+      expect(textNames("wheat", foodName), foodName).toBe(false);
+    }
+    expect(textNames("wheat", "Gluten-free wheat starch")).toBe(true);
+    expect(de("wheat", { ingredientsText: "Water, rice, salt.", labelComplete: true, tags: ["gluten"] })).toEqual(NL);
+  });
 });
 
 describe("completeness, hints, labelFindings and capLookupEvidence", () => {

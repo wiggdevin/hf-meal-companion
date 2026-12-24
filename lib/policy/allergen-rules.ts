@@ -9,6 +9,9 @@ export type AllergenRule = {
   exclusions?: readonly string[];
 };
 const list = (s: string) => s.split("|");
+/** Gluten that a label ties to a grain other than wheat: "corn gluten", "barley (gluten)", "gluten (rye)". */
+const OTHER_GLUTENS = list("barley|rye|oat|oats|corn|maize|rice")
+  .flatMap((grain) => [`${grain} gluten`, `${grain} (gluten)`, `gluten (${grain})`, `gluten from ${grain}`]);
 export const ALLERGEN_RULES: Readonly<Record<string, AllergenRule>> = {
   dairy: {
     label: "dairy", major: true, facets: ["contains_dairy"],
@@ -28,7 +31,13 @@ export const ALLERGEN_RULES: Readonly<Record<string, AllergenRule>> = {
     keywords: list("fish|anchovy|anchovies|salmon|tuna|cod|haddock|pollock|tilapia|sardine|sardines|mackerel|trout|halibut|bass|herring|catfish|swordfish|snapper|flounder|sole|worcestershire"),
   },
   sesame: { label: "sesame", major: true, facets: ["contains_sesame"], keywords: list("sesame|tahini|tahina|benne|gingelly") },
-  wheat: { label: "wheat", major: true, facets: [], keywords: list("wheat|spelt|semolina|durum|farina|farro|couscous|seitan|bulgur|kamut|einkorn|emmer|triticale|wholewheat|breadcrumb|breadcrumbs") },
+  // The bare word "gluten" on a label cannot rule wheat out: the dietary map's wheat entry falls back
+  // to contains_gluten. A `gluten` tag does not count: lib/catalog/off-map.ts gives it to barley and rye too.
+  wheat: {
+    label: "wheat", major: true, facets: [],
+    keywords: list("wheat|gluten|spelt|semolina|durum|farina|farro|couscous|seitan|bulgur|kamut|einkorn|emmer|triticale|wholewheat|breadcrumb|breadcrumbs"),
+    exclusions: [...list("gluten-free|gluten free|no gluten|not contain gluten|free from gluten|without gluten"), ...OTHER_GLUTENS],
+  },
   gluten: {
     label: "gluten", major: false, facets: ["contains_gluten"],
     keywords: list("gluten|wheat|barley|rye|spelt|malt|semolina|durum|farina|farro|couscous|seitan|bulgur|kamut|einkorn|emmer|triticale|malted|wholewheat|breadcrumb|breadcrumbs"),
