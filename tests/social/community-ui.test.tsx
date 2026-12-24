@@ -170,7 +170,8 @@ describe("ProfilePanel", () => {
     expect(sent()).toEqual([{ avg_meal_cost: false, active_streak: false }]);
     const weightSwitch = screen.getByRole("switch", { name: "Share Weight milestone" });
     expect(weightSwitch.getAttribute("aria-checked")).toBe("false");
-    fireEvent.click(weightSwitch);
+    // Off and on again here is a choice made here, so it is sent, even where the screen already said on.
+    for (let i = 0; i < 3; i++) fireEvent.click(weightSwitch);
     fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
     await waitFor(() => expect(sent()).toHaveLength(2));
     expect(sent()[1]).toEqual({ weight_milestone: true, avg_meal_cost: false, active_streak: false });

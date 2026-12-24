@@ -77,7 +77,7 @@ export default function ProfilePanel({
     avg_meal_cost: Boolean(me.consents?.avg_meal_cost),
     active_streak: Boolean(me.consents?.active_streak),
   });
-  const [known, setKnown] = useState(consents);
+  const [touched, setTouched] = useState<ReadonlySet<FlexMetric>>(new Set());
   const [saving, setSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [busyCircleId, setBusyCircleId] = useState<string | null>(null);
@@ -87,25 +87,26 @@ export default function ProfilePanel({
 
   /** A chip goes on only when it was switched on here: another device may have switched it off since this screen opened. */
   const choices = () => Object.fromEntries(FLEX_META.flatMap(({ metric }) =>
-    (consents[metric] && known[metric] ? [] : [[metric, consents[metric]]]))) as Partial<Record<FlexMetric, boolean>>;
+    (consents[metric] && !touched.has(metric) ? [] : [[metric, consents[metric]]]))) as Partial<Record<FlexMetric, boolean>>;
 
   async function handleSave(e: FormEvent) {
     e.preventDefault();
     if (saving || leaving || !me.profile) return;
-    setSaving(true); setError(null); setSavedNote(null);
+    setSaving(true); setError(null); setSavedNote(null); setTouched(new Set());
     try {
       const updated = await saveSocialProfile({
         handle: me.profile.handle, displayName: draft.displayName.trim() || me.profile.displayName,
         bio: draft.bio.trim(), tribe: draft.tribe, city: draft.city.trim() || null, consents: choices(),
       });
       if (updated.consents) {
-        setKnown({ ...updated.consents });
         // A switch tapped during the save keeps its new position.
         setConsents((now) => Object.fromEntries(FLEX_META.map(({ metric }) =>
           [metric, now[metric] === consents[metric] ? updated.consents[metric] : now[metric]])) as Record<FlexMetric, boolean>);
       }
       onSaved(updated); setSavedNote("Profile and Flex Chip settings saved.");
-    } catch (c) { setError(qualityOrErrMsg(c, "Could not save profile.")); } finally { setSaving(false); }
+    } catch (c) {
+      setTouched((now) => new Set([...touched, ...now])); setError(qualityOrErrMsg(c, "Could not save profile."));
+    } finally { setSaving(false); }
   }
 
   async function handleToggleCircle(c: SocialCircle) {
@@ -154,7 +155,10 @@ export default function ProfilePanel({
                   </div>
                   <Button variant={on ? "secondary" : "tertiary"} size="sm" role="switch" aria-checked={on}
                     aria-label={`Share ${item.title}`}
-                    onClick={() => setConsents((prev) => ({ ...prev, [item.metric]: !prev[item.metric] }))}>
+                    onClick={() => {
+                      setTouched((prev) => new Set(prev).add(item.metric));
+                      setConsents((prev) => ({ ...prev, [item.metric]: !prev[item.metric] }));
+                    }}>
                     {on ? "On" : "Off"}
                   </Button>
                 </div>
