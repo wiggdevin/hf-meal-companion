@@ -122,6 +122,11 @@ describe("moving several at once", () => {
     expect(days.map(on), "this Tuesday is over").toEqual([A, null, null, B, null, C]); expect(days.map((d) => on(shiftCalendarDay(d, 21)))).toEqual([null, A, null, B, null, C]);
     expect(undoWorkoutMove(h, receiptOf(done))).toEqual({ ok: true }); expect(days.map(on)).toEqual(before);
   });
+  it("leaves this week alone where the days are over, and does not mix it up", () => {
+    fill(); for (const n of [7, 14, 21]) moveWorkouts(h, { moves: [m(shiftCalendarDay(MON, n), shiftCalendarDay(TUE, n)), m(shiftCalendarDay(FRI, n), shiftCalendarDay(THU, n))] }, MON);
+    expect(moveWorkouts(h, { moves: [m(TUE, MON), m(WED, TUE), m(THU, WED)], everyWeek: true }, WED)).toMatchObject({ moved: { names: [A, B, C], weeks: 3, swapped: [] } });
+    expect([0, 7, 21].map((n) => days.map((d) => on(shiftCalendarDay(d, n))))).toEqual([[null, A, B, C, null, null], [A, B, C, null, null, null], [A, B, C, null, null, null]]);
+  });
   it("moves none of them when one cannot go, or when two want one day", () => {
     const before = readAccountItem(h, PROGRAM_DOC_KEY);
     for (const [moves, everyWeek, reason] of [[[m(WED, THU), m(FRI, MON)], false, `${C}: That day is over`], [[m(WED, THU), m(TUE, FRI)], false, "No workout"], [[m(MON, THU), m(WED, THU)], false, "a day of its own"], [[m(WED, THU), m(WED, FRI)], false, "a day of its own"],
@@ -139,8 +144,8 @@ describe("moving several at once", () => {
     const next = (n: number, date: string) => shiftCalendarDay(date, 7 * n), weeks = () => [0, 1, 2, 3].map((n) => days.map((d) => on(next(n, d))?.slice(-1) ?? "-").join("")), again = () => writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(program()));
     expect(moveWorkouts(h, { moves: [m(MON, FRI), m(FRI, next(1, MON))], everyWeek: true }, MON), "the last Friday has no Monday behind it").toMatchObject({ moved: { names: [A, C], weeks: 4, swapped: [{ name: C, to: [MON] }] } });
     expect(weeks()).toEqual(["C-B-A-", "C-B-A-", "C-B-A-", "C-B-A-"]); again();
-    expect(moveWorkouts(h, { moves: [m(FRI, THU), m(next(1, MON), FRI)], everyWeek: true }, FRI), "this Thursday is over").toMatchObject({ moved: { weeks: 4, swapped: [{ name: C, to: [next(1, MON)] }] } });
-    expect(weeks()).toEqual(["A-B-A-", "C-BCA-", "--BCA-", "--BC--"]); again();
+    expect(moveWorkouts(h, { moves: [m(FRI, THU), m(next(1, MON), FRI)], everyWeek: true }, FRI), "this Thursday is over, so Friday is not free").toMatchObject({ moved: { weeks: 3, swapped: [] } });
+    expect(weeks()).toEqual(["A-B-C-", "A-BCA-", "--BCA-", "--BC--"]); again();
     expect(moveWorkouts(h, { moves: [m(FRI, next(1, MON)), m(next(1, MON), next(1, FRI))], everyWeek: true }, MON)).toMatchObject({ moved: { weeks: 3, swapped: [] } });
     expect(weeks()).toEqual(["A-B-C-", "C-B-A-", "C-B-A-", "C-B-A-"]);
   });

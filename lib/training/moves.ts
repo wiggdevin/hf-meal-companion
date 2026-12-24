@@ -74,7 +74,9 @@ export function planMoves(plan: MovablePlan, ask: MoveAsk, today: string): Plann
     const next = left.find((w) => !left.some((o) => o !== w && placeOf(after, o.own) === w.to)) ?? left[0]; left = left.filter((w) => w !== next);
     const from = placeOf(after, next.own), origin = originOf(after, next.to), there = origin && plan.planned(origin);
     if (from === next.to && placeOf(plan.moves, next.own) !== from) continue; // One of the others brought it there.
-    const no = next.to < plan.start || next.to >= plan.end ? "Your training plan does not cover that day." : moveProblem({ from, to: next.to }, { name: next.name, there, asked: next.from }, today);
+    // Another one of the ask that could not leave: it gives way only for a day of the week that it was to have.
+    const stays = asked.find((w) => w.own === origin && !left.includes(w) && weekday(w.to) !== weekday(from));
+    const no = next.to < plan.start || next.to >= plan.end ? "Your training plan does not cover that day." : stays ? `${stays.name} is still on that day.` : moveProblem({ from, to: next.to }, { name: next.name, there, asked: next.from }, today);
     if (!no) { after = withMove(after, { from, to: next.to }, (date) => plan.planned(date) !== null); continue; }
     why ??= { reason: no, name: next.name }; if (!ask.everyWeek) return why;
   }
