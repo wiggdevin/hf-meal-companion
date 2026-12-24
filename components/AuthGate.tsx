@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { holdLogIntent } from "@/lib/log/held-log-intent";
 import { parseLogIntent } from "@/lib/log/log-intent";
 import { withFragment } from "@/lib/return-fragment";
@@ -11,6 +12,7 @@ import { currentAccountOrNull, onAccountReady, SESSION_CHECK_EVENT } from "@/lib
 import { applySessionAccount, bootPhase, documentAccountId, onAccountMismatch, onBootPhase, retryBoot, useHere, watchTabSignals, type BootPhase } from "@/lib/device/boot";
 import { departurePhase, onDeparturePhase, retryDeparture, type DeparturePhase } from "@/lib/device/departure";
 import { signOutHere, signOutNotice } from "@/lib/device/sign-out";
+import { storedSessionUser } from "@/lib/device/stored-session";
 import { ActivityPromptProvider } from "@/components/ActivityMismatchPrompt";
 import Button from "@/components/ui/Button";
 import { designGalleryOpen } from "@/app/design/gallery-access";
@@ -98,10 +100,12 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const boot = useSyncExternalStore<BootPhase>(onBootPhase, bootPhase, () => "idle");
   const departure = useSyncExternalStore<DeparturePhase>(onDeparturePhase, departurePhase, () => "none");
   const account = useRef<{ userId: string | null; disposition: OnboardingDisposition | null }>({ userId: null, disposition: null });
+  /** The stored sign-in the server refused. The auth client can keep it for a minute; it must not open the app meanwhile. */
+  const refused = useRef<string | null>(null);
 
   useEffect(() => watchTabSignals(), []);
   useEffect(() => {
-    let alive = true, authEventSeen = false; let read: AbortController | null = null;
+    let alive = true, turn = 0; let read: AbortController | null = null;
     const supabase = browserClient();
     const dropRead = () => { read?.abort(); read = null; account.current = { userId: null, disposition: null }; };
     const settle = (disposition: OnboardingDisposition) => {
@@ -113,21 +117,25 @@ export default function AuthGate({ children }: { children: ReactNode }) {
       holdLogIntentAcross(dest, pathname, window.location.search);
       if (dest) router.replace(dest);
     };
-    const applySession = (session: SessionLike) => {
+    const offline = () => navigator.onLine === false;
+    const usable = () => { const id = storedSessionUser(); return id === refused.current ? null : id; };
+    const applyUser = (userId: string | null, live: boolean) => {
       if (!alive) return;
-      const userId = sessionUserId(session);
       if (exempt) { if (documentAccountId() !== null) applySessionAccount(userId); return; }
-      const outcome = applySessionAccount(userId);
+      const outcome = applySessionAccount(userId, live ? null : () => storedSessionUser() === userId);
       if (outcome === "departing") { dropRead(); return; }
       if (outcome === "signed-out" || userId === null) { dropRead(); setState((s) => (s.gate === "out" ? s : { ...s, gate: "out" })); return; }
       const known = account.current.userId === userId ? account.current.disposition : null;
       account.current.userId = userId;
       if (known !== null && known !== "force") { settle(known); return; }
+      const cached = offline() ? readCachedDisposition(userId) : null;
+      if (cached !== null) settle(cached.disposition);
       const controller = new AbortController(); read?.abort(); read = controller;
       void applyAccountOnboardingRead(supabase as unknown as AccountOnboardingClient, controller.signal, (row) => {
         if (read === controller) read = null;
         if (!alive || account.current.userId !== userId) return;
-        const res = resolveGate(row, readCachedDisposition(userId));
+        // Without a live session the server shows no row to anyone, so "no row" says nothing about this account.
+        const res = resolveGate(row === null && !live ? undefined : row, readCachedDisposition(userId));
         if (res.status === "blocked") { account.current.disposition = null; setState((s) => (s.gate === "unknown" && s.blocked ? s : { ...s, gate: "unknown", blocked: true })); return; }
         const cache = res.cache;
         if (cache !== null) whenReady(userId, () => {
@@ -137,8 +145,30 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         settle(res.disposition);
       }, userId);
     };
-    void supabase.auth.getSession().then(({ data }) => { if (!authEventSeen) applySession(data.session); });
-    const { data } = supabase.auth.onAuthStateChange((_e, session) => { authEventSeen = true; applySession(session); });
+    // An expired sign-in that could not be refreshed also gives "no session". Only the error tells a lost network, where
+    // the stored sign-in still counts, from a refused refresh, where it does not.
+    const ask = (mine: number) => {
+      const held = storedSessionUser();
+      return supabase.auth.getSession().then(({ data, error }) => {
+        const userId = sessionUserId(data.session), lost = isAuthRetryableFetchError(error);
+        if (userId === null && error && !lost) refused.current = held;
+        if (mine !== turn) return;
+        // The answer is about the sign-in that was stored when it was asked for, not one that replaced it since.
+        applyUser(userId ?? (lost && storedSessionUser() === held ? held : null), userId !== null);
+      }).catch(() => { if (alive && mine === turn) setState((s) => (s.gate === "unknown" ? { ...s, blocked: true } : s)); });
+    };
+    const applyEvent = (session: SessionLike, event: string) => {
+      const mine = turn += 1, userId = sessionUserId(session), kept = userId === null && event !== "SIGNED_OUT" ? usable() : null;
+      if (userId !== null) refused.current = null;
+      if (kept === null) applyUser(userId, userId !== null);
+      else if (offline()) applyUser(kept, false);
+      else void ask(mine); // Events carry no error.
+    };
+    // Offline, the auth client retries for many seconds before it answers. Open with the stored sign-in meanwhile.
+    const known = offline() ? usable() : null;
+    if (known !== null) applyUser(known, false);
+    void ask(turn);
+    const { data } = supabase.auth.onAuthStateChange((event, session) => applyEvent(session, event));
     const recheck = () => onAccountMismatch();
     window.addEventListener(SESSION_CHECK_EVENT, recheck);
     return () => { alive = false; read?.abort(); data.subscription.unsubscribe(); window.removeEventListener(SESSION_CHECK_EVENT, recheck); };
