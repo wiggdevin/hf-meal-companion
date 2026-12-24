@@ -583,14 +583,17 @@ export async function listFeedPosts(
   const snapshotNowMs = decoded ? Date.parse(decoded.asOf) : Date.now();
   const [asOfIso, beforeId] = [decoded?.asOf ?? null, decoded?.beforeId ?? null];
   const asOfMs = asOfIso ? Date.parse(asOfIso) : null;
-  const reactionIds = (kinds: string[], msg: string) => socAll<{ post_id: string }>(admin, "post_reactions", (q) =>
-    q.select("post_id").eq("viewer_profile_id", viewerId).in("kind", kinds).order("post_id").order("kind"), msg);
+  const reactionIds = (kinds: string[], msg: string, until?: string) => socAll<{ post_id: string }>(admin, "post_reactions", (q) => {
+    const own = q.select("post_id").eq("viewer_profile_id", viewerId).in("kind", kinds);
+    return (until ? own.lte("created_at", until) : own).order("post_id").order("kind");
+  }, msg);
   const [blockedIds, followedIds, viewerCircles, hiddenRows, viewerLikeRows, allCircles, rawWindow] = await Promise.all([
     getMutualBlockedIds(admin, viewerId), getViewerFollowedIds(admin, viewerId),
     socAll<{ circle_id: string }>(admin, "circle_members", (q) =>
       q.select("circle_id").eq("public_profile_id", viewerId).order("circle_id"), "Could not load circle memberships."),
     reactionIds(["not_interested", "report"], "Could not load hidden posts."),
-    reactionIds(["like", "save_recipe"], "Could not load viewer reactions."),
+    // Likes raise posts with the same tags, so every page counts the same ones: those given before the first page.
+    reactionIds(["like", "save_recipe"], "Could not load viewer reactions.", asOfIso ?? new Date(snapshotNowMs).toISOString()),
     socAll<CircleRow>(admin, "circles", (q) => q.select(CIRCLE_COLS).order("id"), "Could not load circles."),
     fetchPublishedFeedCandidateRows(admin, MAX_FEED_CANDIDATE_SCAN, asOfIso),]);
   const hasMoreUnscanned = rawWindow.length >= MAX_FEED_CANDIDATE_SCAN;
