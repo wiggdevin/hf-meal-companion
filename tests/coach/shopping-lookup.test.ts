@@ -88,11 +88,11 @@ describe("get_shopping", () => {
 });
 
 describe("a list that the food check holds back", () => {
-  const answer = async (message: string, text: string, over: Record<string, Row[]> = {}) => {
+  const answer = async (message: string, text: string, over: Record<string, Row[]> = {}, evidence = {}) => {
     vi.stubEnv("TYPESAFE_API_KEY", "");
     const state = newModelState([], 0); state.step = { kind: "final", text }; state.shopping = await read(over);
     const out = await modelReply({ req: { text: message }, newId: () => "3f1b1a2c-0000-4000-8000-000000000001", userId: "a", client: {}, replyDeadlineAt: Date.now() + 1000, clock: { date: CLOCK.today, now: "2026-10-12T12:00:00Z", tz: "UTC" } } as never,
-      { profile: { ...EMPTY_PROFILE, avoid_allergens: ["peanut"] }, profileInstances: [], foodEvidence: {}, logEntryExists: async () => true, turnAbort: new AbortController(), replyPorts: { searchFoods: async () => [], profileRules: async () => null } } as never,
+      { profile: { ...EMPTY_PROFILE, avoid_allergens: ["peanut"] }, profileInstances: [], foodEvidence: evidence, logEntryExists: async () => true, turnAbort: new AbortController(), replyPorts: { searchFoods: async () => [], profileRules: async () => null } } as never,
       { context: null } as never, state, { history: { summary: null }, intentMs: 0 } as never);
     vi.unstubAllEnvs(); return out.content;
   };
@@ -103,6 +103,10 @@ describe("a list that the food check holds back", () => {
     expect(await answer("What's in my pantry?", "At home you have peanuts and rice.")).toBe(`At home: Rice (900 g) and Oats. I could not check Rice against your food rules. ${NAMES.replace("the names", "the other names")}`);
     expect(await answer("What is on my shopping list?", SAID, { shopping_periods: [] }), "no list").not.toContain("Still to buy");
   });
+  it("keeps the reason that the check found by itself", async () => {
+    const over = { shopping_pantry: [food("s1", "a", "Satay sauce", null, "2026-10-11T12:00:00Z")] }, peanut = { foodRefId: "r1", allergenTags: ["peanut"], category: null, onEatsList: false, onAvoidList: false };
+    expect(await answer("What do I have at home?", "At home you have satay sauce.", over, { "Satay sauce": peanut })).toBe("At home: Satay sauce. Satay sauce has peanut, which your rules exclude.");
+  });
   it("still holds back advice", async () => {
     for (const ask of ["What can I make with what is at home?", "What should I eat tonight?", "Any snack ideas from my list?", "Should I buy peanut butter?", "Add peanut butter to my list"]) {
       const said = await answer(ask, "Try peanut butter on toast."); expect(said, ask).not.toMatch(/Still to buy|At home:|Try peanut/);
@@ -110,8 +114,14 @@ describe("a list that the food check holds back", () => {
   });
   it("says which food it could not check, or that it checked none", () => {
     const pantry = [{ item: "Satay sauce" }, { item: "Rice" }, { item: "Peanut butter", rule_mark: "Peanut butter contains peanut." }], home = "At home: Satay sauce, Rice and Peanut butter. Peanut butter contains peanut.";
-    expect(shoppingReport({ pantry }, "What's at home?", ["satay sauce", "peanut butter"])).toBe(`${home} I could not check Satay sauce against your food rules. I only matched the other names to your food rules, so a food without a note is not checked.`);
-    for (const held of [null, []]) expect(shoppingReport({ pantry }, "What do I have at home?", held)).toBe(`${home} ${NAMES}`);
+    const held = (...pairs: [string, string | null][]) => pairs.map(([name, reason]) => ({ name, reason }));
+    expect(shoppingReport({ pantry }, "What's at home?", held(["satay sauce", null], ["peanut butter", "allergen:peanut"]))).toBe(`${home} I could not check Satay sauce against your food rules. I only matched the other names to your food rules, so a food without a note is not checked.`);
+    for (const none of [held(["reply", "reply_check_incomplete"]), []]) expect(shoppingReport({ pantry }, "What do I have at home?", none)).toBe(`${home} ${NAMES}`);
+    const known = "Satay sauce has peanut, which your rules exclude.";
+    expect(shoppingReport({ pantry }, "What do I have at home?", held(["satay sauce", "allergen:peanut"], ["rice", "unchecked_id"])), "a reason the check knows").toBe(`${home} ${known} I could not check Rice against your food rules.`);
+    const five = Array.from({ length: 7 }, (_, i) => ({ item: `Bar ${i}`, rule_mark: `Bar ${i} is on your Avoid list.` }));
+    expect(shoppingReport({ pantry: [...five, ...pantry] }, "What do I have at home?", held(["satay sauce", "allergen:peanut"])), "past the limit of five").toContain(known);
+    expect(shoppingReport({ pantry: [{ item: "Almond butter" }] }, "What do I have at home?", held(["butter", "allergen:milk"])), "a part of a name").toMatch(/Butter has milk.* I could not check Almond butter/);
     expect(shoppingReport({ pantry: pantry.slice(2) }, "What is in my pantry?", [])).toBe("At home: Peanut butter. Peanut butter contains peanut.");
   });
   it("never takes the list for the answer to another question", async () => {

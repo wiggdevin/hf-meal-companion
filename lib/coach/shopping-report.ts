@@ -1,6 +1,8 @@
 /** The list or the pantry in the app's own words, from what `get_shopping` returned. It answers when the food check holds back the
  *  model's reply: the check cannot tell a list that is read out from advice, and each marked food keeps its reason here. */
+import { REPLY_CHECK_INCOMPLETE, type ReaskFailure } from "@/lib/coach/reask";
 import { normalizeFoodText } from "@/lib/coach/reply-mentions";
+import { reasonFragment } from "@/lib/policy/reason-words";
 
 type Row = { item: string; buy_grams?: number; grams?: number; may_be_used_up?: boolean; rule_mark?: string };
 type Read = { list?: { to_buy?: Row[]; to_buy_left_out?: number; ticked_off?: Row[] } | null; pantry?: Row[]; pantry_left_out?: number };
@@ -25,8 +27,9 @@ function told(rows: Row[], leftOut = 0): string {
   return joined(more ? [...names, `${more} more`] : names);
 }
 
-/** `held` are the foods that the check held back, null when it did not finish. A mark matches words only, so the text says so of a food without one. */
-export function shoppingReport(read: unknown, message: string, held: readonly string[] | null): string | null {
+/** `held` are the foods that the check held back. One that it knows to break a rule is told with its reason, the others as not checked.
+ *  A mark matches words only, so the text says so of a food without one. */
+export function shoppingReport(read: unknown, message: string, held: readonly ReaskFailure[]): string | null {
   const ask = plain(message), { list, pantry = [], pantry_left_out } = (read ?? {}) as Read;
   if (!ASKS.test(ask)) return null;
   const buy = LIST.test(ask) ? list?.to_buy ?? [] : [], home = PANTRY.test(ask) ? pantry : [];
@@ -34,9 +37,15 @@ export function shoppingReport(read: unknown, message: string, held: readonly st
   if (!parts.length) return null;
   const shown = [...buy.slice(0, SHOWN), ...home.slice(0, SHOWN)], reasons = [...new Set(shown.flatMap((r) => r.rule_mark ?? []))];
   const unmarked = [...new Set(shown.filter((r) => !r.rule_mark).map((r) => r.item))];
-  const unchecked = unmarked.filter((item) => held?.some((name) => sameFood(plain(item), plain(name))));
+  const found = held.filter((f) => f.reason !== REPLY_CHECK_INCOMPLETE && unmarked.some((item) => overlaps(item, f.name))), against = found.filter((f) => f.reason !== null && f.reason !== "unchecked_id");
+  const broken = (item: string) => against.some((f) => plain(f.name) === plain(item)), left = unmarked.filter((item) => !broken(item));
+  const unchecked = left.filter((item) => found.some((f) => overlaps(item, f.name)));
   return [...parts, ...reasons.slice(0, REASONS), ...(reasons.length > REASONS ? [`${reasons.length - REASONS} more have a mark on the list.`] : []),
+    ...new Set(against.map((f) => `${f.name.charAt(0).toUpperCase()}${f.name.slice(1)} ${reasonFragment(f.reason)}`)),
     ...(unchecked.length ? [`I could not check ${joined(unchecked)} against your food rules.`] : []),
-    ...(unmarked.length > unchecked.length ? [`I only matched ${unchecked.length ? "the other" : "the"} names to your food rules, so a food without a note is not checked.`] : [])].join(" ");
+    ...(left.length > unchecked.length ? [`I only matched ${unchecked.length ? "the other" : "the"} names to your food rules, so a food without a note is not checked.`] : [])].join(" ");
 }
-const sameFood = (a: string, b: string) => !!a && !!b && (` ${a} `.includes(` ${b} `) || ` ${b} `.includes(` ${a} `));
+function overlaps(item: string, name: string): boolean {
+  const [a, b] = [plain(item), plain(name)];
+  return !!a && !!b && (` ${a} `.includes(` ${b} `) || ` ${b} `.includes(` ${a} `));
+}
