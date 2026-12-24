@@ -1,5 +1,6 @@
 "use client";
-import type { DeriveTargetRevisionInput } from "@/lib/profile/derive";
+import { targetSourceFor, type DeriveTargetRevisionInput } from "@/lib/profile/derive";
+import { isProfileComplete } from "@/lib/profile/energy";
 import type { TargetsResponse } from "@/lib/api-types";
 import { AccountChanged, accountFetch, accountHandle, accountJson, currentAccountOrNull, isCurrent, rethrowAccountChanged,
   type AccountHandle } from "@/lib/device/account";
@@ -37,7 +38,8 @@ type AuthorityBody = {
 export const PENDING_TARGET_REVISIONS_KEY = "pending_target_revisions";
 const TARGET_RETRY_LIMIT = 20;
 const TARGET_LOCK_NAME = "mc-pending-target-revisions";
-export type PendingTargetRevision = { ownerId: string; requestId: string; body: AuthorityBody };
+/** `basis` is set on a queued weigh-in only: the target in force when it was made. */
+export type PendingTargetRevision = { ownerId: string; requestId: string; body: AuthorityBody; basis?: string | null };
 
 export class TargetRevisionQueuedError extends Error {
   constructor(public readonly requestId: string) { super("target revision queued"); this.name = "TargetRevisionQueuedError"; }
@@ -70,6 +72,13 @@ async function postRevisionSet(h: AccountHandle, body: object, fetchImpl: typeof
   const result = await accountJson<TargetsResponse & { predecessor?: TargetRevision }>(h, response);
   if (!result.revision) throw new Error("save targets returned no authority revision");
   return { revision: result.revision, ...(result.predecessor ? { predecessor: result.predecessor } : {}) };
+}
+/** A target made on another phone while a weigh-in waited keeps its pins, days and profile: only the weight is ours to add. */
+function bodyToReplay({ basis, body, requestId }: PendingTargetRevision): AuthorityBody {
+  const { settings } = loadStore(), active = settings.activeTargetProfile?.id;
+  if (basis === undefined || !active || active === basis || !isProfileComplete(settings)) return body;
+  return authorityBody({ settings, latestWeighInKg: body.latestWeighInKg, today: body.effectiveFrom,
+    trainingWeekdays: settings.trainingWeekdays ?? [], source: targetSourceFor(settings) }, requestId);
 }
 let pendingLock: Promise<unknown> = Promise.resolve();
 const withLocalLock = <T>(work: () => Promise<T>): Promise<T> => {
@@ -110,7 +119,8 @@ const restorePendingForOwner = (
 async function sendRevision(
   h: AccountHandle, body: AuthorityBody, send: typeof fetch, opts: { requestId: string; queue: boolean },
 ): Promise<TargetRevisionSet> {
-  const entry: PendingTargetRevision = { ownerId: h.userId, requestId: opts.requestId, body };
+  const entry: PendingTargetRevision = { ownerId: h.userId, requestId: opts.requestId, body,
+    ...(opts.queue ? { basis: loadStore().settings.activeTargetProfile?.id ?? null } : {}) };
   let written = true;
   let previous: PendingTargetRevision | undefined;
   try {
@@ -166,7 +176,7 @@ export async function drainPendingTargetRevisions(
     if (!(await readPendingTargetRevisions(h)).some((i) => i.requestId === entry.requestId)) continue;
     let result: TargetRevisionSet;
     try {
-      result = await postRevisionSet(h, entry.body, options.fetchImpl ?? fetch);
+      result = await postRevisionSet(h, bodyToReplay(entry), options.fetchImpl ?? fetch);
     } catch (e) {
       rethrowAccountChanged(e);
       if (isFinalRefusal(e)) await cancelPendingTargetRevision(entry.requestId, h);

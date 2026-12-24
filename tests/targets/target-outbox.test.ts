@@ -10,7 +10,9 @@ import { DB_VERSION } from "@/lib/sync/idb";
 import { decodeKey, encodeKey } from "@/lib/sync/keys";
 import { MergeRefusedError, mergeEntity, NEVER_MERGED } from "@/lib/sync/merge";
 import { ENTITIES } from "@/lib/sync/types";
-import { completeSettings, sampleRevision, stubLocalStorage, UID_A, UID_B, WEEKDAYS } from "./_harness";
+import { settingsWithTargetRevision } from "@/lib/targets/revision";
+import type { TargetRevision } from "@/lib/types";
+import { completeSettings, REV_1, REV_2, sampleRevision, stubLocalStorage, UID_A, UID_B, WEEKDAYS } from "./_harness";
 
 const enqueue = vi.fn();
 vi.mock("@/lib/sync/outbox", async () => ({
@@ -79,6 +81,30 @@ describe("target revision retry outbox and account switching", () => {
     await drain(a, { fetchImpl: dr });
     expect(weights(dr)).toEqual([61]);
     if (mode === "queued") expect(await readQ(a)).toEqual([]);
+  });
+  it("keeps a newer target's pins and days when a waiting weigh-in is sent", async () => {
+    const apply = (revision: unknown, trainingWeekdays: number[]) => saveStore({ ...loadStore(),
+      settings: settingsWithTargetRevision({ ...loadStore().settings, trainingWeekdays }, revision as TargetRevision, "2026-09-19") }, { silent: true });
+    const sent = (f: ReturnType<typeof jRes>) => JSON.parse(String(f.mock.calls[0][1]?.body));
+    apply(REV, WEEKDAYS); await q60();
+    const [queued] = await readQ(h);
+    // Nothing newer: sent as it was made.
+    await drain(h, { fetchImpl: down() });
+    const same = down(); await drain(h, { fetchImpl: same });
+    expect(sent(same)).toEqual(queued.body);
+    // Another account's target, opened in between, changes nothing.
+    unbindAccount(); bindAccount(UID_B);
+    saveStore({ ...defaultStore(), settings: completeSettings({ trainingWeekdays: [0] }) }, { silent: true });
+    apply(sampleRevision({ id: REV_1, revision: 9, pins: { trainingKcal: 3000, restKcal: null, proteinG: null } }), [0]);
+    const a = backToA();
+    saveStore({ ...defaultStore(), settings: completeSettings() }, { silent: true });
+    apply(REV, WEEKDAYS);
+    // Another phone set a pin and other days while the weigh-in waited.
+    apply(sampleRevision({ id: REV_2, revision: 3, source: "manual", pins: { trainingKcal: 2300, restKcal: null, proteinG: null } }), [1, 2, 3]);
+    const retry = jRes({ revision: sampleRevision({ id: UUID, revision: 4 }) });
+    await expect(drain(a, { fetchImpl: retry })).resolves.toEqual({ posted: 1, pending: 0 });
+    expect(sent(retry)).toMatchObject({ requestId: queued.requestId, effectiveFrom: "2026-09-19", latestWeighInKg: 60,
+      source: "manual", trainingWeekdays: [1, 2, 3], settings: { trainingKcal: 2300, restKcal: null } });
   });
   it("retires queued write on direct success, never queues restore, keeps queued write on direct failure", async () => {
     await q60();
