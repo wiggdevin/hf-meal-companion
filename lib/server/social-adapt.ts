@@ -11,7 +11,7 @@ import { HttpError } from "@/lib/server/auth";
 import { rankSwapCandidates } from "@/lib/server/recipe-swaps";
 import { readRulesToken } from "@/lib/server/rules-clock";
 import type { AdultSocialContext } from "@/lib/server/social-auth";
-import { MAX_RECIPE_INGREDIENT_GRAMS, loadViewerAdmission, mustData, persistVerifiedRecipeDraft, readPublishedPostWithCreator,
+import { MAX_RECIPE_INGREDIENT_GRAMS, loadViewerAdmission, markRecipeSaved, mustData, persistVerifiedRecipeDraft, readPublishedPostWithCreator,
   recordFeedEventNonFatal, resolveAdmittedIngredient, resolveUniverseLookups, round2, scaleMacros,
   validPer100gMacros, type RecipeIngredientInput, type ResolvedRecipeItem, type SocialPostDbRow, type UniverseItemLookup,
   type ValidPer100g, type ViewerAdmission } from "@/lib/server/social-store";
@@ -202,10 +202,8 @@ export async function saveAdaptedRecipe(
       : "That request was already used for a different set of changes.");
   }
   if (saved.outcome === "unavailable") throw new HttpError(503, "recipe_adapt_failed", saved.message);
-  // Also for a repeated request: the first one may have saved the recipe and then failed here.
-  const { error: reactionErr } = await admin.schema("social").from("post_reactions")
-    .upsert({ post_id: post.id, viewer_profile_id: ctx.publicProfileId, kind: "save_recipe" }, { onConflict: "post_id,viewer_profile_id,kind" });
-  if (reactionErr) throw new HttpError(503, "social_unavailable", "Could not record saved recipe attribution.");
+  // Also for a repeated request: the first one may have saved the recipe without marking the post.
+  await markRecipeSaved(admin, ctx.publicProfileId, post.id);
   if (saved.outcome === "created") await recordFeedEventNonFatal(admin, ctx.publicProfileId, post.id, "save_recipe");
   return {
     ok: true, idempotent: saved.outcome === "existing",

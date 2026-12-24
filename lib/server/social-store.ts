@@ -14,6 +14,7 @@ import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
 import { errMsg } from "@/lib/server/log-shared";
 import { macroKcal } from "@/lib/scaling";
 import { isoDateIn } from "@/lib/server/account-day";
+import { afterResponse } from "@/lib/server/after-response";
 import { HttpError } from "@/lib/server/auth";
 import { readAvoidList } from "@/lib/server/avoid-list";
 import { candidateFoods, type AdmittedFact } from "@/lib/server/candidate-foods";
@@ -39,6 +40,7 @@ export const MAX_RECIPE_INGREDIENT_GRAMS = 5000;
 const POLICY_VERSION = "jadas-1";
 const MAX_MODERATION_IMAGE_BYTES = 12 * 1024 * 1024;
 const MAX_FEED_CANDIDATE_SCAN = 2000;
+const MARK_RETRY_MS = 2_000;
 const CLONE_NS = "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d";
 const POST_COLS = "id,author_profile_id,kind,caption,media_path,poster_path,mime_type,duration_sec," +
   "tribe,city,tags,recipe_payload,meal_cost_cents,status,spectrum_score,created_at";
@@ -131,7 +133,9 @@ export type CreatePostInput = {
   tags?: string[]; recipePayload?: RecipePayload | null; mealCostCents?: number | null;
 };
 export type PublishedPostCreator = { handle: string; displayName: string };
-export type PostInteractionInput = | { action: "like" | "unlike" | "save_recipe" | "follow" | "unfollow" | "not_interested" | "block" }
+export type PostInteractionInput = | { action: "like" | "unlike" | "follow" | "unfollow" | "not_interested" | "block" }
+  /** `removed`: recipes that the phone has removed while the removal itself is still on its way. */
+  | { action: "save_recipe"; removed?: string[] }
   | { action: "report"; reason?: string } | { action: "watch_event"; watchMs: number; completed?: boolean };
 export type ValidPer100g = { protein: number; carbs: number; fat: number; kcal: number };
 export type ViewerAdmission = {
@@ -1048,10 +1052,11 @@ async function readExistingRecipeDraft(admin: SupabaseClient, userId: string, re
       kcal: numOr(s.energy_kcal, fallbackNutrition.kcal), proteinG: numOr(s.protein, fallbackNutrition.proteinG),
       carbsG: numOr(s.carbohydrate, fallbackNutrition.carbsG), fatG: numOr(s.fat_total, fallbackNutrition.fatG),} : fallbackNutrition,};
 }
-async function hasChangeLogRow(admin: SupabaseClient, userId: string, recipeId: string): Promise<boolean> {
+/** `null`: the read failed, so nobody knows. */
+async function hasChangeLogRow(admin: SupabaseClient, userId: string, recipeId: string): Promise<boolean | null> {
   const { data, error } = await admin.from("change_log").select("seq").eq("user_id", userId).eq("entity", "recipes")
     .eq("entity_key", recipeId).limit(1).maybeSingle();
-  return Boolean(error || data);
+  return error ? null : Boolean(data);
 }
 /** Saves through the sync writer: a phone learns of a recipe only from the change log that `apply_sync_op` writes. */
 export async function persistVerifiedRecipeDraft(admin: SupabaseClient, input: {
@@ -1064,7 +1069,12 @@ export async function persistVerifiedRecipeDraft(admin: SupabaseClient, input: {
   const existing = await readExisting();
   // A recipe saved before this writer was used has no change-log row, so no phone shows it. Writing it again adds the row.
   // Such a recipe is still at revision 1. A later one holds edits of the member, which a save must never replace.
-  if (existing && (existing.outcome !== "existing" || existing.rev > 1 || await hasChangeLogRow(admin, input.userId, input.recipeId))) return existing;
+  if (existing) {
+    if (existing.outcome !== "existing" || existing.rev > 1) return existing;
+    const logged = await hasChangeLogRow(admin, input.userId, input.recipeId);
+    if (logged === null) return { outcome: "unavailable", message: "Could not check your saved recipes." };
+    if (logged) return existing;
+  }
   const { data, error } = await input.client.rpc("apply_sync_op", { p_user_id: input.userId, p_op: {
     op_id: crypto.randomUUID(), entity: "recipes", entity_id: input.recipeId, kind: existing ? "update" : "create", base_rev: existing?.rev ?? null,
     client_ts: new Date().toISOString(),
@@ -1075,14 +1085,31 @@ export async function persistVerifiedRecipeDraft(admin: SupabaseClient, input: {
       })),
     },
   } });
-  // Any other answer than "applied" is not an error: on a conflict, a second request saved the same recipe first.
-  const stored = error ? null : await readExisting();
-  if (!stored) return { outcome: "unavailable", message: "Could not save this recipe." };
-  const created = !existing && stored.outcome === "existing" && (data as { status?: string } | null)?.status === "applied";
-  return created ? { ...stored, outcome: "created" } : stored;
+  const status = error ? null : (data as { status?: string } | null)?.status;
+  // "conflict" and "deleted" mean that the recipe changed after the read above, and the next read tells how. Any other answer wrote nothing.
+  const stored = status === "applied" || status === "conflict" || status === "deleted" ? await readExisting() : null;
+  const unchanged = existing && status !== "applied" && stored?.outcome === "existing" && stored.rev === existing.rev;
+  if (!stored || unchanged) return { outcome: "unavailable", message: "Could not save this recipe." };
+  return status === "applied" && !existing && stored.outcome === "existing" ? { ...stored, outcome: "created" } : stored;
+}
+/**
+ * Marks the post as saved. The recipe is already in the account, so a failed write here is not a failed save:
+ * the answer stays "saved" and the mark is tried again after the response.
+ */
+export async function markRecipeSaved(admin: SupabaseClient, viewerId: string, postId: string): Promise<void> {
+  const mark = async () => {
+    const { error } = await soc(admin, "post_reactions").upsert(
+      { post_id: postId, viewer_profile_id: viewerId, kind: "save_recipe" }, { onConflict: "post_id,viewer_profile_id,kind" });
+    return !error;
+  };
+  if (await mark()) return;
+  afterResponse(async () => {
+    await new Promise((done) => { setTimeout(done, MARK_RETRY_MS); });
+    if (!(await mark())) console.error("social recipe saved, but the post was not marked as saved");
+  });
 }
 export async function cloneRecipeToUserDraft(admin: SupabaseClient, userId: string, post: SocialPostDbRow, client: SupabaseClient = admin,
-  options?: { authorVerifiedVisible?: boolean },
+  options?: { authorVerifiedVisible?: boolean; removed?: string[] },
 ): Promise<{ recipeId: string; revisionId: string; name: string; ingredientCount: number }> {
   if (post.status !== "published" || (!options?.authorVerifiedVisible &&
     !(await loadVisibleProfileIds(admin, [post.author_profile_id])).has(post.author_profile_id))) throw postNotFound();
@@ -1120,10 +1147,14 @@ export async function cloneRecipeToUserDraft(admin: SupabaseClient, userId: stri
   }
   await resolveUniverseLookups(admin, userId, universeLookups, resolvedItems, UNVERIFIED_SUFFIX);
   resolvedItems.sort((a, b) => a.seq - b.seq);
-  const saveCopy = async (copy: number) => persistVerifiedRecipeDraft(admin, {
-    client, userId, recipeId: await uuidV5(CLONE_NS, `${userId}:${post.id}${copy ? `:${copy}` : ""}`), name: title.slice(0, 120),
-    items: resolvedItems, totalGrams: round2(resolvedItems.reduce((sum, item) => sum + item.grams, 0)),
-    displayNutrition: { kcal: round2(k), proteinG: round2(p), carbsG: round2(c), fatG: round2(f) }, checkItemsMatch: false,});
+  const saveCopy = async (copy: number): Promise<RecipePersistResult> => {
+    const recipeId = await uuidV5(CLONE_NS, `${userId}:${post.id}${copy ? `:${copy}` : ""}`);
+    if (options?.removed?.includes(recipeId)) return { outcome: "conflict", reason: "deleted" };
+    return persistVerifiedRecipeDraft(admin, {
+      client, userId, recipeId, name: title.slice(0, 120),
+      items: resolvedItems, totalGrams: round2(resolvedItems.reduce((sum, item) => sum + item.grams, 0)),
+      displayNutrition: { kcal: round2(k), proteinG: round2(p), carbsG: round2(c), fatG: round2(f) }, checkItemsMatch: false,});
+  };
   // A recipe that the member removed stays removed. Saving the meal again makes a new one.
   let result = await saveCopy(0);
   for (let copy = 1; copy < 20 && result.outcome === "conflict"; copy += 1) result = await saveCopy(copy);
@@ -1163,8 +1194,8 @@ export async function interactWithPost(admin: SupabaseClient, client: SupabaseCl
         "Could not remove like.");
       return { ok: true, action: "unlike", liked: false };
     case "save_recipe": {
-      const cloned = await cloneRecipeToUserDraft(admin, ctx.userId, post, client, { authorVerifiedVisible: true });
-      await upsertRx("save_recipe"); await recordFeedEventNonFatal(admin, viewerId, postId, "save_recipe");
+      const cloned = await cloneRecipeToUserDraft(admin, ctx.userId, post, client, { authorVerifiedVisible: true, removed: input.removed });
+      await markRecipeSaved(admin, viewerId, postId); await recordFeedEventNonFatal(admin, viewerId, postId, "save_recipe");
       return { ok: true, action: "save_recipe", saved: true, cloned };
     }
     case "follow": if (post.author_profile_id === viewerId) throw new HttpError(400, "cannot_follow_self", "You cannot follow yourself.");
