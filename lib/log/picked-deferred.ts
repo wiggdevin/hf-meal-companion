@@ -4,9 +4,9 @@ import { commitLogEntry, type CommitResult } from "@/lib/log-commit-client";
 import { refreshCatalogPicks, type CurrentRevision } from "@/lib/log/deferred-refresh";
 import { inEntryTurn } from "@/lib/log/entry-turn";
 import { outcomeFor } from "@/lib/log/outcome";
-import { announceLog } from "@/lib/log/pending";
+import { announceLog, unsavedRequest } from "@/lib/log/pending";
 import { localOnlyCard, preparePickedCommit, provisionalPickedEntry, type CatalogRefResolver, type NotSent, type PickedCommit, type PickedCommitInput, type RefMinter } from "@/lib/log/picked-commit";
-import { deferredKey as keyFor, patchDeferred, readAllDeferred, readDeferred, type DeferredEdits, type DeferredPickedCommit } from "@/lib/log/deferred-store";
+import { deferredKey as keyFor, patchDeferred, readAllDeferred, readDeferred, takeDeferred, type DeferredEdits, type DeferredPickedCommit } from "@/lib/log/deferred-store";
 import { removeExtra, updateExtra, upsertExtra } from "@/lib/store";
 import { deleteMeta, putMeta } from "@/lib/sync/idb";
 import type { LoggedFood } from "@/lib/types";
@@ -27,8 +27,10 @@ export const refusalReason = (r: CommitResult) =>
   r.status === "stale_revision" ? "Not saved: a food in it changed in the catalog. Log it again to save it."
     : r.status === "invalid" ? "Not saved: the server could not accept it as sent." : "Not saved: the server would not take it. Try again.";
 
-const patchIfPresent = (h: AccountHandle, entryId: string, build: (r: DeferredPickedCommit) => DeferredPickedCommit): Promise<boolean> =>
-  patchDeferred(h, entryId, build).catch((e) => { rethrowAccountChanged(e); return false; });
+async function waitLonger(h: AccountHandle, entryId: string, now: number, report: DrainReport): Promise<void> {
+  report.waiting.push(entryId);
+  await patchDeferred(h, entryId, (r) => ({ ...r, attempts: r.attempts + 1, nextAttemptAt: now + nextGap(r.attempts + 1) })).catch(rethrowAccountChanged);
+}
 
 export async function deferPickedCommit(input: PickedCommitInput, notSent: NotSent): Promise<Deferred | NotSent> {
   if (notSent.status !== "no_ref" || notSent.reason !== "unresolved") return notSent;
@@ -68,21 +70,22 @@ export async function drainDeferredPicks(h: AccountHandle, opts: DrainOptions = 
 async function drainOne(h: AccountHandle, record: DeferredPickedCommit, now: number, opts: DrainOptions, report: DrainReport): Promise<void> {
   const prepared = await preparePickedCommit({ picks: record.picks, slot: record.slot, meal: record.meal, at: new Date(record.at), tz: record.tz, entryId: record.entryId, account: h, ...(opts.mint ? { mint: opts.mint } : {}), ...(opts.catalogRef ? { catalogRef: opts.catalogRef } : {}) });
   if (prepared.status !== "ready") {
-    await inEntryTurn(h, record.entryId, () => patchIfPresent(h, record.entryId, (r) => ({ ...r, attempts: r.attempts + 1, nextAttemptAt: now + nextGap(r.attempts + 1) })));
-    report.waiting.push(record.entryId);
-    return;
+    return inEntryTurn(h, record.entryId, () => waitLonger(h, record.entryId, now, report));
   }
   // One turn with edits: an edit lands in the record before this reads it, or finds the queued commit after it.
   await inEntryTurn(h, record.entryId, async () => {
-    const held = await readDeferred(h, record.entryId);
-    if (!held || held.refused) return;
+    const held = await takeDeferred(h, record.entryId);
+    if (!held) return;
     const { edits } = held, entry = editedCard(prepared.entry, edits);
     const req = { ...prepared.req, ...noteEdit(edits), ...(edits?.at ? { eaten_at: edits.at, tz: edits.tz ?? prepared.req.tz } : {}) };
     const result = await commitLogEntry(req, { optimistic: { date: prepared.date, entry }, account: h, automatic: true, fetchImpl: opts.fetchImpl });
     if (result.status === "owned_elsewhere") { report.waiting.push(record.entryId); return; }
+    // Neither the outbox nor the pending records took it, so this record is the last copy.
+    if ((result.status === "unqueued" || result.status === "unsettled") && await unsavedRequest(h, record.entryId) === null) return waitLonger(h, record.entryId, now, report);
     if (isRefusal(result)) {
-      const reason = refusalReason(result);
-      if (await patchIfPresent(h, record.entryId, (r) => ({ ...r, refused: { status: result.status, reason, at: new Date().toISOString() } }))) {
+      const reason = refusalReason(result), refused = { status: result.status, reason, at: new Date().toISOString() };
+      // The commit took the card down. It goes back unless the person removed the entry, also when the refusal cannot be saved.
+      if (await patchDeferred(h, record.entryId, (r) => ({ ...r, sending: undefined, refused })).catch((e) => { rethrowAccountChanged(e); return true; })) {
         upsertExtra(record.localDate, { ...localOnlyCard(entry), notSaved: reason });
         report.refused.push({ entryId: record.entryId, result, reason });
       }

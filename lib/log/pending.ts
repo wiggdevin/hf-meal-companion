@@ -50,6 +50,7 @@ const upsert = (h: AccountHandle, entryId: string, build: (held: PendingLogEntry
 
 export const markInFlight = (h: AccountHandle, entryId: string, userId: string | null, about: { request?: LogCommitRequest; baseRev?: number; automatic?: boolean; card?: LoggedFood } = {}) =>
   upsert(h, entryId, (held) => {
+    if (about.automatic && held?.state === "deleted") return null;
     const localDate = about.request?.local_date ?? held?.localDate;
     return {
       entryId, userId: userId ?? held?.userId ?? null, state: "in_flight",

@@ -1,7 +1,7 @@
 /** Per-account `meta` records backing deferred picked logs (no commit imports to avoid cycles). */
 import { assertCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import type { LogPick } from "@/lib/log/picked-commit";
-import { deleteMeta, getMeta, META_STORE, openAccountDb } from "@/lib/sync/idb";
+import { getMeta, META_STORE, openAccountDb } from "@/lib/sync/idb";
 import type { LoggedFood, SlotId } from "@/lib/types";
 
 export const DEFERRED_KEY_PREFIX = "deferred_pick:";
@@ -13,6 +13,8 @@ export type DeferredPickedCommit = {
   meal?: { name: string; note: string }; at: string; tz: string; localDate: string;
   card: LoggedFood; createdAt: string; attempts: number; nextAttemptAt: number;
   refused?: { status: string; reason: string; at: string }; edits?: DeferredEdits;
+  /** Set in the same step that hands the entry to a send, and kept until the server refuses it: a delete then knows that it can still arrive. */
+  sending?: true;
 };
 
 export const deferredKey = (entryId: string) => `${DEFERRED_KEY_PREFIX}${entryId}`;
@@ -25,6 +27,18 @@ export async function patchDeferred(h: AccountHandle, entryId: string, build: (r
   const held = await store.get(deferredKey(entryId)) as DeferredPickedCommit | undefined;
   await Promise.all([held && store.put(build(held), deferredKey(entryId)), done]);
   return held !== undefined;
+}
+
+/** Hands the waiting entry to a send, unless it was removed or refused meanwhile. */
+export async function takeDeferred(h: AccountHandle, entryId: string): Promise<DeferredPickedCommit | undefined> {
+  let held: DeferredPickedCommit | undefined;
+  try {
+    await patchDeferred(h, entryId, (r) => { held = r; return r.refused ? r : { ...r, sending: true }; });
+  } catch (e) {
+    // Without room for the mark it is still sent: the server may be the only place left to keep it.
+    rethrowAccountChanged(e); held = await readDeferred(h, entryId);
+  }
+  return held?.refused ? undefined : held;
 }
 
 /** The drain rebuilds a waiting entry from its record, so an edit must reach the record, not only the card. */
@@ -50,10 +64,12 @@ export const deferredEntryIds = async (h: AccountHandle) =>
 export const refusedDeferred = async (h: AccountHandle) =>
   (await readAllDeferred(h)).flatMap((r) => (r.refused ? [{ entryId: r.entryId, localDate: r.localDate, ...r.refused }] : []));
 
-export async function forgetDeferred(h: AccountHandle, entryId: string): Promise<boolean | "unreadable"> {
+/** Reads and removes in one step. "sending" means that the entry may still reach the server. */
+export async function forgetDeferred(h: AccountHandle, entryId: string): Promise<"none" | "waiting" | "sending" | "unreadable"> {
   try {
-    if ((await readDeferred(h, entryId)) === undefined) return false;
-    await deleteMeta(h, deferredKey(entryId));
-    return true;
+    const { store, done } = (await openAccountDb(h)).transaction(META_STORE, "readwrite");
+    const held = await store.get(deferredKey(entryId)) as DeferredPickedCommit | undefined;
+    await Promise.all([held && store.delete(deferredKey(entryId)), done]);
+    return held === undefined ? "none" : held.sending ? "sending" : "waiting";
   } catch (e) { rethrowAccountChanged(e); return "unreadable"; }
 }

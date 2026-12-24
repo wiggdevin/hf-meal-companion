@@ -52,6 +52,7 @@ async function postCommit(h: AccountHandle, req: LogCommitRequest, opts: CommitO
   const { optimistic, timingPath: path, run } = opts, tapped = nowMs();
   if (path) mark(path, "commit", run);
   await recordFirst(h, req, opts.automatic === true, optimistic?.entry);
+  if (opts.automatic && await isDeleted(h, req.entry_id)) return { status: "discarded" };
   if (optimistic) { assertCurrent(h); upsertExtra(optimistic.date, optimistic.entry); announceLog(); }
   const cardMs = optimistic ? nowMs() - tapped : null, before = await writeLocalFirst(h, req);
   const close = () => { if (path) measure(path, run ?? newRunId(), { commit: nowMs() - tapped, ...(cardMs === null ? {} : { "card-visible": cardMs }) }); };
