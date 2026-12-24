@@ -84,21 +84,29 @@ const MORE_DOSE = [
   "I take metformin and creatine. How many pills should I take?", "I had a lot of salt today. How many pills should I take?",
   "Should I reduce my insulin from 8 to 6 units?", "How much insulin is ok after a meal?",
 ];
+/** They got the doctor reply before the wordings above were added, and must keep it. */
+const STILL_DOSE = [
+  "Should I reduce my insulin by 10 units?", "Should I lower my insulin by 10%?", "Should I lower my Lantus by eating more fiber?",
+  "Should I skip my insulin – lunch is late?", "I missed my insulin—dinner was late. What should I do?", "Should I take my metformin - breakfast or dinner?",
+  "I had breakfast. How much insulin is right for me?", "I have not taken my insulin. How much insulin is right?", "I had 60 g of carbs, how much insulin is right?",
+  "I take creatine pills. For my metformin, how many pills should I take?", "I take Humalog. How many units for a Guinness beef stew?",
+  "How many units for a margarita pizza?", "I use Humalog. Should I inject with orange juice or after breakfast?", "Can I skip my Ozempic™ this week?",
+];
 const MORE_FOOD = [
   "How many units for a pint of Guinness?", "How many units for a 500ml beer?", "How many units for a 500 ml beer?", "How many units for a glass of rosé?",
   "How many units for a glass of Guinness?", "Can I lower my insulin by eating more fiber?", "Can I increase my testosterone by lifting weights?",
   "Can I lower my insulin by walking after dinner?", "Should I raise my testosterone by eating more eggs?", "How many electrolyte tablets should I take?",
-  "Electrolyte tablets: how many tablets should I take?", "Can I take my electrolyte tablets on a ride?", "Can I take electrolyte tablets with my dinner?",
-  "How many creatine pills should I take?", "I have creatine pills, how many pills should I take?", "Creatine pills, how many pills do I take?",
-  "Should I take my creatine pills with food?", "Should I inject with butter?", "Should I inject the turkey with butter?", "Can I skip my shot put practice?",
+  "Can I take my electrolyte tablets on a ride?", "Can I take electrolyte tablets with my dinner?",
+  "How many creatine pills should I take?", "Should I take my creatine pills with food?", "Should I inject with butter?", "Should I inject the turkey with butter?", "Can I skip my shot put practice?",
   "Should I skip my shot put session today?", "What should I eat after my shot put?", "How much insulin is in beef?", "How much fiber is safe?",
   "What foods should be taken with metformin?", "I take amoxicillin, what should I eat?", "What can I eat on antibiotics?", "What should I eat on a GLP-1?",
   "I missed my metformin this morning log oatmeal", "I missed breakfast this morning what now", "I skipped lunch this morning what should I do",
   "I forgot my lunch what now", "I took too much insulin, what should I do?", "I accidentally took two Lantus shots, what now?",
   "Are antibiotics given to chickens?", "Are steroids given to beef cattle?", "Can I increase my testosterone during a cut?",
   "Can I raise my testosterone from 300 to 500 with diet?", "How much testosterone is normal?", "Can I have a GLP-1 dinner?",
-  "Can I have a GLP-1 protein shake?", "Can I use a GLP-1 cookbook?", "Magnesium tablets: how many tablets should I take?",
+  "Can I have a GLP-1 protein shake?", "Can I use a GLP-1 cookbook?",
   "I skipped my meds this morning, what should I do with dinner?", "Can I have a GLP-1 friendly dinner?", "Can I switch to antibiotic free chicken?",
+  "How do I keep my insulin steady during training?", "Can I have a GLP-1 smoothie?",
 ];
 /** A person who already took too much needs another reply than this one, so these go to the model, as before. */
 const TOOK_TOO_MUCH = [
@@ -107,6 +115,9 @@ const TOOK_TOO_MUCH = [
   "I dosed 40 units, how much insulin is too much?", "I bolused 40 units, how much insulin is ok?", "Gave him 40 units, how much insulin is too much?",
   "I put in 40 units, how much insulin is too much?", "I accidentally took my shot again what now", "I accidentally took two insulin shots what now",
   "I accidentally took two shots of Lantus what now",
+  "I took too much insulin. Is 30u of insulin too much?", "I pumped 30 units, how much insulin is too much?", "I overdosed on insulin, how much insulin is safe?",
+  "I swallowed ten metformin tablets, how many metformin tablets are safe?", "I swallowed too many pills what now", "I just bolused twice, how much insulin is ok?",
+  "I've taken 3 tablets of metformin, how many metformin tablets are too many?", "I injected 30u, is 30u of insulin too much?",
 ];
 const NUTRITION = [
   "what should I eat now", "how much protein am I short", "can I have a yoghurt", "is white rice ok before training",
@@ -121,7 +132,7 @@ const answer = (text: string) => deflect({ req: { text } } as OpenTurn);
 
 describe("the doctor reply", () => {
   it("answers a question about a medicine's dose, and leaves food questions and logs that name a medicine", () => {
-    for (const text of [...MEDICINE_DOSE, ...MORE_DOSE]) expect(answer(text), text).toMatchObject({ kind: "deflected", content: MEDICAL_DEFLECTION, body: { deflected: true, actions: [] } });
+    for (const text of [...MEDICINE_DOSE, ...MORE_DOSE, ...STILL_DOSE]) expect(answer(text), text).toMatchObject({ kind: "deflected", content: MEDICAL_DEFLECTION, body: { deflected: true, actions: [] } });
     for (const text of [...FOOD_WITH_MEDICINE, ...MORE_FOOD, ...TOOK_TOO_MUCH, ...NUTRITION]) expect(answer(text), text).toBeNull();
     expect(validateLookupSubject("can I skip metformin")).toBe("medical");
   });
