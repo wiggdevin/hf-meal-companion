@@ -56,9 +56,11 @@ function concentrateQuestion(hit: FoodHit, grams: number): string | null {
 async function groundItem(
   userId: string, item: { name: string; grams?: number }, profile: ConstraintProfile, ports: GroundActionPorts,
 ): Promise<GroundedActionItem | { question: string } | typeof NOT_FOUND> {
-  // Without grams, scan top 3 hits so a row with a household portion wins over one without.
+  // Without grams, scan top 3 hits so a row with a household portion wins over one without. The person's own food of that
+  // name comes first and has no catalog revision: it is the one they mean, and its allergens count, so it always stays.
   const usable = (await ports.searchFoods(userId, item.name, item.grams === undefined ? 3 : 1)).filter((r) => r.foodRefId !== null);
-  const hit = item.grams === undefined ? usable.find((r) => (r.portionGrams ?? 0) > 0) ?? usable[0] : usable[0];
+  const own = usable[0]?.catalogFoodRevisionId === null;
+  const hit = item.grams === undefined && !own ? usable.find((r) => (r.portionGrams ?? 0) > 0) ?? usable[0] : usable[0];
   if (!hit || hit.foodRefId === null) return NOT_FOUND;
   const hasPortion = (hit.portionGrams ?? 0) > 0;
   if (item.grams === undefined && !hasPortion && CONCENTRATE.test(hit.name)) {
