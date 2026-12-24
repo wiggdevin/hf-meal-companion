@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { useState } from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import IntervalTimer from "@/components/training/IntervalTimer";
 import ProgramBuilder from "@/components/training/ProgramBuilder";
@@ -108,6 +108,14 @@ describe("ProgramSheet states", () => {
       render(<ProgramSheet h={h} template={PROGRAM_LIBRARY[0]} onClose={() => undefined} />);
       await check(h, release);
     });
+});
+
+it("a program keeps the training days that were picked when the equipment is changed after them", async () => {
+  mockRoutines(); const h = bind(); render(<ProgramSheet h={h} template={PROGRAM_LIBRARY[0]} onClose={() => undefined} />);
+  const days = () => within(screen.getByRole("group", { name: "Training days in the week" })).getAllByRole("button", { pressed: true }).map((b) => b.textContent);
+  tap("Mon scheduled"); tap("Wed scheduled"); const picked = days(); expect(picked).toHaveLength(3); expect(screen.queryByRole("button", { name: "Mon scheduled" })).toBeNull();
+  tap("Bodyweight"); expect(days()).toEqual(picked);
+  tap("Start this program"); await screen.findByText(/✓ Weekly program/); expect(readActiveProgram(h)).toMatchObject({ equipment: "bodyweight", schedule: { weekdays: [1, 3, 4] } });
 });
 
 describe("ProgramBuilder 3-step survey and review-before-write", () => {
