@@ -27,17 +27,26 @@ export const namedAllergenHints = (text: string | null | undefined, extraKeys: r
 const CRUSTACEAN_CLASS_TAGS = new Set(["crustacean", "crustaceans", "shellfish"]);
 const tagCovers = (tag: string, key: string): boolean => allergenKey(tag) === key
   || (key === "crustacean" && CRUSTACEAN_CLASS_TAGS.has(tag.toLowerCase().trim().replace(/^en:/, "")));
+const OTHER_GRAIN = "(?:barley|rye|oats?|malt)";
+/** Gluten that a label says is absent, or ties to a grain other than wheat: "no gluten", "corn gluten", "rye flour (gluten)", "gluten (oats, barley)". */
+const EXPLAINED_GLUTEN = [/\bno gluten\b/g, /\bno (?:(?!contain)[a-z ,])*\bor gluten\b/g, /\b(?:barley|rye|oat|corn|maize|rice) gluten\b/g,
+  new RegExp(`\\b${OTHER_GRAIN}(?: [a-z]+)* ?[([] ?(?:contains )?gluten ?[)\\]]`, "g"),
+  new RegExp(`\\bgluten ?(?:[([:]|from )(?:[ ,]|(?:${OTHER_GRAIN}|malted|and|or)\\b)+(?=[)\\].;]|$)`, "g")];
+/** A label that says "gluten" and not from which grain cannot rule wheat out: the dietary map's wheat entry falls back to contains_gluten. */
+const leavesWheatOpen = (text: string): boolean =>
+  /\bgluten\b/.test(EXPLAINED_GLUTEN.reduce((cur, said) => cur.replace(said, " "), text.toLowerCase().replace(/\s+/g, " ")));
 export function deriveEvidence(name: string, input: {
   ingredientsText: string | null | undefined; labelComplete: boolean;
   tags?: readonly string[] | null; foodName?: string | null;
 }): StoredAllergenEvidence {
   const key = allergenKey(name);
   const tagged = (input.tags ?? []).some((tag) => tagCovers(tag, key));
-  const labelComplete = typeof input.ingredientsText === "string" && input.ingredientsText.trim() !== "" && input.labelComplete;
-  if (tagged || textNames(key, input.ingredientsText) || textNames(key, nameForScan(input.foodName))) {
+  const text = input.ingredientsText ?? "", labelComplete = text.trim() !== "" && input.labelComplete;
+  if (tagged || textNames(key, text) || textNames(key, nameForScan(input.foodName))) {
     return { level: "listed", labelComplete };
   }
-  return { level: labelComplete ? "not_listed" : "no_evidence", labelComplete };
+  const clears = labelComplete && !(key === "wheat" && leavesWheatOpen(text));
+  return { level: clears ? "not_listed" : "no_evidence", labelComplete: clears };
 }
 /** Monotonic merge: deterministic listed > held > not_listed > no_evidence. */
 export function mergeEvidence(
