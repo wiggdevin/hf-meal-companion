@@ -22,6 +22,8 @@ export const SETTINGS_CARDS: CardManifestEntry[] = [
     "a country chosen"),
   c(D + "FoodWorldSection.tsx", "FoodWorldSection", "components/settings/FoodWorldSection.test.tsx",
     "is hidden while the account cannot open", "turns the open food list on", "switches back off"),
+  c(D + "CoachMemorySection.tsx", "CoachMemorySection", "components/settings/CoachMemorySection.test.tsx",
+    "lists each fact with its source", "deletes everything only after a yes", "shows nothing before the storage exists"),
   c(D + "BackgroundSection.tsx", "BackgroundSection", "components/settings/BackgroundSection.test.tsx", "White on",
     "paints and keeps the choice", "moves with the arrow keys"),
   c(D + "SignOutCard.tsx", "SignOutCard", "tests/cards/sign-out.test.tsx", "default", "unsent notice"),

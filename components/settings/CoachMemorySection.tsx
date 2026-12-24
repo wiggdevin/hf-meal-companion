@@ -25,13 +25,13 @@ const SOURCE: Record<FactBasis, string> = { said: "You said this in a chat", typ
 export const FACT_REFUSED: Record<FactProblem, string> = {
   empty: "Write a fact first.",
   long: `Keep it to ${FACT_MAX} characters.`,
-  food_rule: "Foods you cannot or do not eat belong in your food rules, so that every meal follows them.",
+  food_rule: "The coach does not keep allergies or diets here, yours or another person’s. Your own belong in your food rules, so that every meal follows them.",
   number: "Calories, macros and weight belong in your targets and your profile.",
   instruction: "Write it as a fact about yourself, such as “Likes short answers”.",
 };
 const ANSWER: Partial<Record<MemoryStatus, string>> = {
   known: "Your coach knows this already.", full: `The list holds ${FACTS_MAX} facts. Delete one first.`,
-  changed: "This fact changed on another device. This is the latest list.", gone: "This fact was already deleted.",
+  changed: "This fact changed on another device. Try again.", gone: "This fact was already deleted.",
 };
 const SHORT = 5;
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -57,10 +57,15 @@ export default function CoachMemorySection() {
     const h = currentAccountOrNull(); if (!h || busy) return COACH_MEMORY_COPY.retry;
     const run = ++latest.current; setBusy(true); setMessage(null);
     try {
-      const res = await changeCoachMemory(h, next);
+      let res = await changeCoachMemory(h, next);
+      const now = res.state === "done" && res.status === "changed" && "id" in next ? res.memory.facts.find((f) => f.id === next.id) : undefined;
+      // The first try was stored and its answer was lost: the new words are an edit of it.
+      if (now && next.op === "add" && isCurrent(h)) res = await changeCoachMemory(h, { op: "edit", id: now.id, rev: now.rev, text: next.text });
       if (!isCurrent(h)) return null;
+      if (res.state === "refused") return FACT_REFUSED[res.why];
       if (res.state !== "done") return res.state === "offline" ? COACH_MEMORY_COPY.offline : COACH_MEMORY_COPY.retry;
       if (run === latest.current) setMemory(res.memory);
+      if (now && res.status === "changed" && next.op !== "add") { setEditing(now); return `Another device changed this to “${now.text}”. Try again if you still want your change.`; }
       const said = ANSWER[res.status] ?? null;
       if (said && next.op === "add") return said; // The words stay in the open sheet.
       setMessage(said); return null;

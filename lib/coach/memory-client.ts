@@ -1,10 +1,10 @@
 /** Online-only client of the coach's memory (GET/POST /api/coach/memory). */
-import { FACT_TOPICS, MEMORY_STATUSES, type CoachFact, type CoachMemory, type MemoryChange, type MemoryStatus } from "@/lib/coach/account-memory";
+import { FACT_PROBLEMS, FACT_TOPICS, MEMORY_STATUSES, type CoachFact, type CoachMemory, type FactProblem, type MemoryChange, type MemoryStatus } from "@/lib/coach/account-memory";
 import { accountFetch, accountJson, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 
 const ENDPOINT = "/api/coach/memory", BASES: readonly unknown[] = ["said", "typed", "pattern"];
 export type MemoryRead = { state: "read"; memory: CoachMemory } | { state: "offline" | "unavailable" | "failed" };
-export type MemoryChanged = { state: "done"; status: MemoryStatus; memory: CoachMemory } | { state: "offline" | "failed" };
+export type MemoryChanged = { state: "done"; status: MemoryStatus; memory: CoachMemory } | { state: "refused"; why: FactProblem } | { state: "offline" | "failed" };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isFact = (v: unknown): v is CoachFact => isObj(v) && typeof v.id === "string" && typeof v.text === "string" && v.text !== "" && typeof v.learnedAt === "string"
@@ -28,7 +28,9 @@ export async function changeCoachMemory(h: AccountHandle, change: MemoryChange):
   if (navigator.onLine === false) return { state: "offline" };
   try {
     const res = await accountFetch(h, ENDPOINT, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(change) }, { budget: "commit" });
-    const body = res.ok ? await accountJson<unknown>(h, res) : null, memory = memoryIn(body), status = isObj(body) ? MEMORY_STATUSES.find((s) => s === body.status) : undefined;
+    const body = res.ok || res.status === 422 ? await accountJson<unknown>(h, res) : null, why = isObj(body) ? FACT_PROBLEMS.find((p) => body.error === `fact_${p}`) : undefined;
+    if (why) return { state: "refused", why };
+    const memory = memoryIn(body), status = isObj(body) ? MEMORY_STATUSES.find((s) => s === body.status) : undefined;
     return memory && status ? { state: "done", status, memory } : { state: "failed" };
   } catch (e) { rethrowAccountChanged(e); return { state: "failed" }; }
 }

@@ -19,7 +19,8 @@ export type MemoryChange = { op: "add"; id: string; text: string } | { op: "edit
   | { op: "remove"; id: string; rev: number } | { op: "clear" } | { op: "learning"; on: boolean };
 export const MEMORY_STATUSES = ["kept", "known", "full", "changed", "gone", "undone"] as const;
 export type MemoryStatus = (typeof MEMORY_STATUSES)[number];
-export type FactProblem = "empty" | "long" | "food_rule" | "number" | "instruction";
+export const FACT_PROBLEMS = ["empty", "long", "food_rule", "number", "instruction"] as const;
+export type FactProblem = (typeof FACT_PROBLEMS)[number];
 export type FactCheck = { ok: true; text: string } | { ok: false; why: FactProblem };
 
 const UNPRINTABLE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\p{Cs}\p{Co}\p{Cn}]/gu;

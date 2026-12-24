@@ -24,6 +24,7 @@ it("sends one change and believes only a full answer", async () => {
   expect(await changeCoachMemory(accountHandle(), { op: "remove", id: "f1", rev: 1 })).toEqual({ state: "done", status: "kept", memory: MEMORY });
   expect(JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body))).toEqual({ op: "remove", id: "f1", rev: 1 });
   answers({ status: "maybe", memory: MEMORY }); expect(await changeCoachMemory(accountHandle(), { op: "clear" })).toEqual({ state: "failed" });
+  answers({ error: "fact_food_rule" }, 422); expect(await changeCoachMemory(accountHandle(), { op: "clear" })).toEqual({ state: "refused", why: "food_rule" });
   answers({ error: "busy" }, 503); expect(await changeCoachMemory(accountHandle(), { op: "clear" })).toEqual({ state: "failed" });
 });
 it("asks nothing of the server while offline", async () => {
