@@ -77,8 +77,9 @@ const stopsMidway = (text: string): boolean => CONNECTING_WORDS.has(wordsOf(text
 const endMarks = (part: string): string => part.match(/(?<!\P{L})\P{L}+$/u)?.[0] ?? "";
 /** A part that breaks off right before the next clause: "Contains: milk/" or "Contains: milk and", then "(May contain: soy)". */
 function stopsBeforeNext(part: string): boolean {
-  const marks = endMarks(part), stop = marks.search(/[.;!([\n\r\u2028\u2029]/);
-  return /[/&+]/.test(marks) || stop >= 0 && stopsMidway(part.slice(0, part.length - marks.length + stop).trimEnd());
+  const marks = endMarks(part), stop = marks.search(/[.;!\n\r\u2028\u2029]/);
+  return /[/&+]/.test(marks) || (/[([]/.test(marks) && CONNECTING_WORDS.has(wordsOf(part).at(-1) ?? ""))
+    || (stop >= 0 && stopsMidway(part.slice(0, part.length - marks.length + stop).trimEnd()));
 }
 /** What a clause says after its own sentence or line: "Rice flour, soy" in "Contains: milk. Rice flour, soy". */
 const afterClause = (clause: string): string => clause.replace(/^\s*:?\s*/, "").split(/[.\n\r\u2028\u2029]/).slice(1).join(" ").trim();
