@@ -243,8 +243,9 @@ export function normalizeSocialTags(rawTags: readonly string[] | undefined): str
 }
 export function assertOwnedMediaPath(profileId: string, path: string, label: string): string {
   const trimmed = path.trim();
-  const prefix = `${profileId}/`;
-  if (!trimmed.startsWith(prefix) || trimmed.length <= prefix.length || trimmed.includes("..")) {
+  const [folder, name, ...rest] = trimmed.split("/");
+  // One spelling per file: `<profile>//<file>` would pass every check made on `<profile>/<file>`.
+  if (folder !== profileId || !name || rest.length || !/^[0-9A-Za-z._-]+$/.test(name) || name.includes("..")) {
     throw new HttpError(400, "invalid_media_path", `${label} must belong to your profile folder.`);
   }
   return trimmed;
@@ -289,8 +290,11 @@ async function takeUpload(admin: SupabaseClient, path: string): Promise<string> 
   return taken;
 }
 /** A published file's name shows in its signed address. Posting it again would move it away from the post that shows it. */
-async function refusePublishedMedia(admin: SupabaseClient, authorId: string, paths: readonly string[]): Promise<void> {
+async function refusePublishedMedia(
+  admin: SupabaseClient, authorId: string, avatar: string | null | undefined, paths: readonly string[],
+): Promise<void> {
   if (!paths.length) return;
+  if (avatar && paths.includes(avatar)) throw new HttpError(400, "media_already_posted", "That is your profile picture. Upload it again to post it.");
   const used = await Promise.all((["media_path", "poster_path"] as const).map((col) => mustData(
     soc(admin, "posts").select("id").eq("author_profile_id", authorId).in(col, [...paths]).limit(1), "Could not verify uploaded media.")));
   if (used.some((rows) => ((rows ?? []) as unknown[]).length)) {
@@ -789,7 +793,7 @@ export async function createPublishedPost(
   try {
     const isVideo = mediaPath !== null && storedVideo(mediaPath, input.kind, input.mimeType);
     const samePoster = posterPath !== null && posterPath === mediaPath;
-    await refusePublishedMedia(admin, authorId, uniq([mediaPath, posterPath]));
+    await refusePublishedMedia(admin, authorId, ctx.profileRow?.avatar_path, uniq([mediaPath, posterPath]));
     if (mediaPath) mediaPath = await take(mediaPath);
     if (posterPath) posterPath = samePoster ? mediaPath : await take(posterPath);
     const frames: ModerateMediaImage[] = [];

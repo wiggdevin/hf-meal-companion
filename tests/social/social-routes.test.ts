@@ -281,6 +281,21 @@ describe("JADOS social end-to-end route behavior", () => {
     expect(db.tables["social.posts"]).toHaveLength(1);
   });
 
+  it("refuses another spelling of a stored file, and the profile picture, before it moves anything", async () => {
+    await setupAdultUsers();
+    const db = ctx.db!, profile = db.tables["social.profiles"][0], mine = String(profile.public_profile_id);
+    profile.avatar_path = `${mine}/avatar.jpg`;
+    const spellings = [`${mine}//up.jpg`, `${mine}/./up.jpg`, `${mine}/sub/up.jpg`, `${mine}/`, `${mine}/a%2Fup.jpg`, `${mine}/avatar.jpg`];
+    for (const path of [`${mine}/up.jpg`, ...spellings]) db.storageFiles.set(path, "c3RvcmVk");
+    const before = [...db.storageFiles.keys()];
+    for (const path of spellings) for (const over of [{ mediaPath: path }, { mediaPath: `${mine}/up.jpg`, posterPath: path }]) {
+      const res = await postsRoute.POST(req(`${BASE_URL}/posts`, "POST", {
+        kind: "photo", caption: "Lunch", tribe: "sweet", mimeType: "image/jpeg", ...over }));
+      expect([over, res.status]).toEqual([over, 400]);
+    }
+    expect([...db.storageFiles.keys()]).toEqual(before); expect(db.tables["social.posts"]).toHaveLength(0);
+  });
+
   it("leaves a second request's files alone when the first one already took the upload", async () => {
     await setupAdultUsers();
     const db = ctx.db!, mine = String(db.tables["social.profiles"][0].public_profile_id), posterPath = `${mine}/poster.jpg`;
