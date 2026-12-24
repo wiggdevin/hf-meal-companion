@@ -10,14 +10,14 @@ export type RouteSize = { route: string; kb: number };
 export type BudgetVerdict = { ok: boolean; routes: RouteSize[]; totalKb: number; errors: string[] };
 
 // Next 16.5 writes the manifest as a script with string tables, no longer as one JSON literal. So run it
-// the way Next does (`evalManifest`), and fail when the entry list is missing: a page must never pass as only the shared files.
+// the way Next does (`evalManifest`), and fail when the entry list is missing or empty: every page has at least its layout.
 type ClientManifest = { entryJSFiles?: Record<string, string[]> };
 export function entryFiles(manifestSource: string): string[] {
   const scope: { __RSC_MANIFEST?: Record<string, ClientManifest> } = {};
   compileFunction(manifestSource, ["globalThis", "process"])(scope, { env: {} });
-  const entries = Object.values(scope.__RSC_MANIFEST ?? {}).map((page) => page.entryJSFiles);
-  if (!entries.length || entries.some((e) => !e)) throw new Error("not a client reference manifest");
-  return [...new Set(entries.flatMap((e) => Object.values(e!).flat()))];
+  const entries = Object.values(scope.__RSC_MANIFEST ?? {}).map((page) => Object.values(page.entryJSFiles ?? {}));
+  if (!entries.length || entries.some((e) => !e.length)) throw new Error("not a client reference manifest");
+  return [...new Set(entries.flat(2))];
 }
 
 export function checkBudget(routes: RouteSize[], totalKb: number, budget: Budget): BudgetVerdict {

@@ -3,7 +3,7 @@ import { checkBudget, entryFiles } from "../../scripts/bundle-budget";
 import { ciWorkflow } from "./_helpers";
 describe("bundle budget", () => {
   it("reads the script manifest Next 16.5 writes, and never measures an unreadable one as empty", () => {
-    // Cut down from .next/server/app/log/page_client-reference-manifest.js of a 16.5.3 build.
+    // The layout of a page_client-reference-manifest.js from a 16.5.3 build, with short names.
     const src = (entries: string) => `(() => {
 const p0 = "/_next/static/chunks/", p1 = "static/chunks/";
 const s = [p0+"a.js",p1+"a.js",p1+"b.js",p1+"c.js",p1+"d.js"];
@@ -18,6 +18,7 @@ const m = {"moduleLoading":{"prefix":""},"clientModules":{"[project]/app/error.t
       .toEqual(["static/chunks/a.js", "static/chunks/b.js", "static/chunks/c.js", "static/chunks/d.js"]);
     expect(globalThis).not.toHaveProperty("__RSC_MANIFEST");
     expect(() => entryFiles(src(""))).toThrow("not a client reference manifest");
+    expect(() => entryFiles(src(',"entryJSFiles":{}'))).toThrow("not a client reference manifest");
     expect(() => entryFiles("")).toThrow("not a client reference manifest");
   });
   it("reads entry chunks once each, enforces budgets, and wires both Build gates", () => {
