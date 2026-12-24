@@ -27,8 +27,11 @@ export const labelKey = (text: string | null | undefined): string =>
 const closeEnough = (a: number, b: number) => Math.abs(a - b) <= Math.max(0.5, 0.02 * Math.max(Math.abs(a), Math.abs(b)));
 /** Match repeat scans only when identity, ingredients, core presence, numbers, and allergen tags agree. */
 export function sameLabelFood(label: LabelFoodInput, allergenTags: string[], row: StoredLabelFood): boolean {
+  const ingredients = labelKey(label.ingredientsText);
+  // Without a list the recipe can differ under one brand and name, and a check of one would count for the other.
+  if (!ingredients) return false;
   if (labelKey(row.name) !== labelKey(label.name) || labelKey(row.brand) !== labelKey(label.brand)
-    || labelKey(row.ingredients_text) !== labelKey(label.ingredientsText)) return false;
+    || labelKey(row.ingredients_text) !== ingredients) return false;
   const [stored, read] = [row.per_100g ?? {}, label.per100g as Record<string, number | null | undefined>];
   for (const code of new Set([...Object.keys(stored), ...Object.keys(read)])) {
     const [a, b] = [stored[code], read[code]];
