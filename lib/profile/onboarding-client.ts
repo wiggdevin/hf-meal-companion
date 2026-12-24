@@ -17,7 +17,7 @@ import type { Settings, TargetRevision } from "@/lib/types";
 import { eligibilityFromSafetyAnswers, RATE_HOLDS, safetyConditionEntries, type SafetyAnswers,
   type TargetEligibility } from "@/lib/profile/rate-eligibility";
 import { buildCompletedSettings, buildSkippedSettings, changedPlanFields, constraintPatchForFlags, type OnboardingState,
-  type PlanField, type PreferenceFlag, weightLbFor } from "./onboarding-state";
+  type PlanField, type PreferenceFlag, parsedWeightKg, weightLbFor } from "./onboarding-state";
 
 export type OnboardingSaveMode = "complete" | "skip";
 export const CONSTRAINTS_UNAVAILABLE = "constraints_unavailable" as const;
@@ -58,7 +58,8 @@ export async function saveOnboardingSettings(
     targetRequestId === undefined ? writeTargets(input) : writeTargets(input, undefined, undefined, targetRequestId);
   const revision = mode === "complete" && targetDate && isProfileComplete(settings)
     ? await write({
-      settings, latestWeighInKg: readLatestWeighIn(targetDate, settings),
+      // The stored settings, not these: an unsaved target does not say which weigh-in was the last.
+      settings, latestWeighInKg: readLatestWeighIn(targetDate),
       today: targetDate, trainingWeekdays: settings.trainingWeekdays ?? [], source: targetSourceFor(settings),
     }) : undefined;
   await mutateUserSettings(h, (row) => {
@@ -139,6 +140,13 @@ export async function retryOnboardingConstraints(flags: readonly PreferenceFlag[
 }
 export const sameWeightKg = (a: number | null | undefined, b: number | null | undefined): boolean =>
   a == null || b == null ? a == b : Math.round(a * 1000) === Math.round(b * 1000);
+/** A new weight, or the first one, is logged as today's weigh-in by the save. */
+const logsTypedWeight = (base: Settings, state: OnboardingState, hasWeighIn: boolean) => weightLbFor(state) !== null
+  && (!sameWeightKg(parsedWeightKg(state), base.weightKg) || (!base.onboardedAt && !hasWeighIn));
+/** The weigh-in the saved plan will use, or `null` when that is the typed weight. */
+export const planWeighInKg = (
+  base: Settings, state: OnboardingState, today = todayIso(), hasWeighIn = persistence.hasWeighIn(today),
+): number | null => logsTypedWeight(base, state, hasWeighIn) ? null : latestWeighInKg(today, base);
 export type CompletedOnboardingResult = {
   settings: Settings; constraintsSaved: boolean; error?: string;
   profileWritten?: false; stamp?: () => Promise<void>;
@@ -158,17 +166,15 @@ export async function persistCompletedOnboarding(
     holds: RATE_HOLDS.filter((hold) => round.holds.includes(hold) || storedEligibility.holds.includes(hold)),
     minor: round.minor || storedEligibility.minor,
   } : round;
-  const settings = buildCompletedSettings(base, state, now, eligibility);
+  const localDate = deps.localDate(), hasWeighIn = deps.hasWeighIn(localDate);
+  const settings = buildCompletedSettings(base, state, now, eligibility, planWeighInKg(base, state, localDate, hasWeighIn));
   // Write safety-round conditions before target derivation so the server enforces the hold immediately.
   if (conditions.length > 0) {
     const first = await applyFlagConstraints(h, state.flags, deps, conditions);
     if (!first.constraintsSaved) return { settings: base, ...first, profileWritten: false };
   }
   const weightLb = weightLbFor(state);
-  const localDate = deps.localDate();
-  if (weightLb !== null && (!sameWeightKg(settings.weightKg, base.weightKg) || (!base.onboardedAt && !deps.hasWeighIn(localDate)))) {
-    await deps.saveWeighIn(localDate, weightLb);
-  }
+  if (weightLb !== null && logsTypedWeight(base, state, hasWeighIn)) await deps.saveWeighIn(localDate, weightLb);
   assertCurrent(h);
   const changed = changedPlanFields(base, settings);
   const syncArgs: Parameters<OnboardingPersistence["saveSynced"]> = deferStamp

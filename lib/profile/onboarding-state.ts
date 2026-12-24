@@ -249,38 +249,44 @@ export function missingProfileFields(state: OnboardingState, eligibility?: Targe
   return missing;
 }
 
+const PLAN_FIELDS = ["trainingKcal", "restKcal", "proteinG"] as const;
 export function buildCompletedSettings(
-  base: Settings, state: OnboardingState, now: Date, eligibility?: TargetEligibility,
+  base: Settings, state: OnboardingState, now: Date, eligibility?: TargetEligibility, weighInKg?: number | null,
 ): Settings {
   if (missingProfileFields(state, eligibility).length > 0) throw new Error("Cannot use an incomplete onboarding profile");
   const candidate = candidateSettings(base, state, now.toISOString());
   const settings = paceAllowed(eligibility) ? candidate : { ...candidate, goalRateBpWeek: null };
-  const derived = applyDerivedProfile(settings, now, undefined, settings.trainingWeekdays ?? [], eligibility);
+  // A field edited or reset here is measured against the suggestion, not against the pin the account already had.
+  for (const field of PLAN_FIELDS) if (state.planEdits[field] !== undefined) settings[field] = null;
+  const derived = applyDerivedProfile(settings, now, weighInKg, settings.trainingWeekdays ?? [], eligibility);
   const targets = derived.activeTargetProfile!;
   const defaults: Record<PlanField, number> = {
     trainingKcal: targets.training.kcal, restKcal: targets.rest.kcal, proteinG: targets.training.protein,
   };
   const pins: Partial<Pick<Settings, PlanField>> = {};
-  for (const field of ["trainingKcal", "restKcal", "proteinG"] as const) {
+  for (const field of PLAN_FIELDS) {
     const value = state.planEdits[field];
     if (value !== undefined) pins[field] = value === defaults[field] ? null : value;
   }
   const completed = { ...derived, ...pins };
   const pinned = Object.values(pins).some((v) => v != null)
-    ? applyDerivedProfile(completed, now, undefined, completed.trainingWeekdays ?? [], eligibility) : derived;
+    ? applyDerivedProfile(completed, now, weighInKg, completed.trainingWeekdays ?? [], eligibility) : derived;
   const shift = state.firstMealTime ? shiftForFirstMeal(state.firstMealTime, pinned) : null;
   return { ...completed, ...(shift !== null ? { shiftMinutes: shift } : {}) };
 }
 
+/** The settings a save would write, with the target they lead to: pins and the latest weigh-in included. */
 export function previewCompletedSettings(
-  base: Settings, state: OnboardingState, now: Date, eligibility?: TargetEligibility,
+  base: Settings, state: OnboardingState, now: Date, eligibility?: TargetEligibility, weighInKg?: number | null,
 ): Settings | null {
   if (missingProfileFields(state, eligibility).length > 0) return null;
-  try { return buildCompletedSettings(base, state, now, eligibility); }
-  catch (error) { if (error instanceof AdultOnlyError) return null; throw error; }
+  try {
+    const done = buildCompletedSettings(base, state, now, eligibility, weighInKg);
+    return applyDerivedProfile(done, now, weighInKg, done.trainingWeekdays ?? [], eligibility);
+  } catch (error) { if (error instanceof AdultOnlyError) return null; throw error; }
 }
 export const changedPlanFields = (base: Settings, completed: Settings): PlanField[] =>
-  (["trainingKcal", "restKcal", "proteinG"] as const).filter((f) => base[f] !== completed[f]);
+  PLAN_FIELDS.filter((f) => base[f] !== completed[f]);
 export const buildSkippedSettings = (base: Settings, now: Date): Settings => ({ ...base, onboardedAt: now.toISOString() });
 type ConstraintPatch = Omit<ConstraintsPut, "baseRev">;
 const FLAG_ALLERGENS: Partial<Record<PreferenceFlag, string[]>> = {

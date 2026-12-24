@@ -9,6 +9,7 @@ import {
 import FoodsStep from "@/components/Onboarding/FoodsStep";
 import { saveConstraints as putConstraints } from "@/lib/constraints-client";
 import { defaultSettings } from "@/lib/store";
+import type { Settings } from "@/lib/types";
 import { deriveTargets, energyProfileFrom } from "@/lib/profile/energy";
 import {
   advisoryFlags, buildCompletedSettings, buildSkippedSettings, constraintPatchForFlags,
@@ -317,6 +318,10 @@ describe("the five onboarding steps", () => {
       .toMatchObject({ trainingKcal: 2400, restKcal: 1900, proteinG: 140 });
     expect(buildCompletedSettings(PINS_BASE(), onboardingReducer(completeState(), { type: "reset_plan" }), NOW))
       .toMatchObject({ trainingKcal: null, restKcal: null, proteinG: null });
+    const plan = (base: Settings, planState: OnboardingState) => html(PlanStep, { state: planState, base, dispatch });
+    expect(plan(PINS_BASE(), completeState())).not.toBe(plan(defaultSettings(), completeState()));
+    expect(plan(PINS_BASE(), onboardingReducer(completeState(), { type: "reset_plan" })))
+      .toBe(plan(defaultSettings(), completeState()));
   });
 });
 

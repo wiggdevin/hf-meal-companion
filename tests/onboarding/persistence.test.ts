@@ -3,14 +3,16 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  mirroredOnboardedAt, persistCompletedOnboarding, persistSkippedOnboarding, saveOnboardingSettings,
+  mirroredOnboardedAt, persistCompletedOnboarding, persistSkippedOnboarding, planWeighInKg, saveOnboardingSettings,
 } from "@/lib/profile/onboarding-client";
 import {
-  buildCompletedSettings, constraintPatchForFlags, createOnboardingState, missingProfileFields, onboardingReducer,
+  buildCompletedSettings, constraintPatchForFlags, createOnboardingState, missingProfileFields, onboardingReducer, previewCompletedSettings,
+  type OnboardingAction,
 } from "@/lib/profile/onboarding-state";
 import { AdultOnlyError, eligibilityFromSafetyAnswers } from "@/lib/profile/rate-eligibility";
 import { AccountChanged, bindAccount, unbindAccount, type AccountHandle } from "@/lib/device/account";
-import { defaultSettings, loadStore, saveStoreFor } from "@/lib/store";
+import { deriveTargetRevision } from "@/lib/profile/derive";
+import { defaultSettings, defaultStore, getDay, loadStore, saveStore, saveStoreFor, updateDay } from "@/lib/store";
 import { allOps } from "@/lib/sync/idb";
 import { flushOnboardingWritesNow, flushOutboxNow, pushOutbox } from "@/lib/sync/client";
 import { enqueue, mutateUserSettings, USER_SETTINGS_KEY } from "@/lib/sync/outbox";
@@ -20,6 +22,7 @@ import {
 import { starterFood } from "@/lib/foods/starter";
 import { normalizeFoodName } from "@/lib/foods/normalize";
 import type { OpsResponse, SyncOp } from "@/lib/sync/types";
+import type { Settings } from "@/lib/types";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { EMPTY_PROFILE, answeredProfile, jsonRes, makePersistence, makeState } from "./_helpers";
 
@@ -221,6 +224,43 @@ describe("normalized settings write, request id, and deferred stamp", () => {
     expect([first.birth_year, first.onboarded_at ?? null]).toEqual([1996, null]);
     await saveOnboardingSettings(s, "skip");
     expect(((await allOps(h)).at(-1)!.payload as Record<string, unknown>).onboarded_at).toBe(NOON.toISOString());
+  });
+});
+
+describe("the Plan step shows the plan that is saved", () => {
+  const TODAY = "2026-09-19", kg = (n: number) => n * 2.2046226218;
+  const PAST = { onboardedAt: "2026-06-01T12:00:00.000Z", weightKg: 70, goal: "lose_fat" as const, goalRateBpWeek: -50, trainingWeekdays: [1, 3, 5] };
+  const pinned = { trainingKcal: 2400, proteinG: 150 };
+  /** The weigh-in is known only from the revision another phone made. */
+  const fromRevision = () => {
+    const { training, rest, pins, inputs } = deriveTargetRevision({ settings: answeredProfile(PAST), latestWeighInKg: 62,
+      today: "2026-09-01", trainingWeekdays: [1, 3, 5] });
+    return { activeTargetProfile: { training, rest, pins, inputs, id: "00000000-0000-4000-8000-0000000000dd", revision: 3, effectiveFrom: "2026-09-01" } };
+  };
+  it.each<[string, Partial<Settings>, OnboardingAction[], { weighInLb?: number; weight: number; pins?: (number | null)[] }]>([
+    ["an older profile weight with a newer weigh-in", {}, [], { weighInLb: kg(62), weight: 62 }],
+    ["a weigh-in known only from the target in force", fromRevision(), [], { weight: 62 }],
+    ["a new weight typed over an older weigh-in", {}, [{ type: "set_weight_unit", value: "kg" }, { type: "edit_weight", value: "66" }], { weighInLb: kg(62), weight: 66 }],
+    ["saved pins left alone", pinned, [], { weight: 70, pins: [2400, null, 150] }],
+    ["saved pins reset", pinned, [{ type: "reset_plan" }], { weight: 70, pins: [null, null, null] }],
+    ["a saved pin tapped up and back down", pinned, [{ type: "edit_plan", field: "trainingKcal", value: 2450 },
+      { type: "edit_plan", field: "trainingKcal", value: 2400 }], { weight: 70, pins: [2400, null, 150] }],
+  ])("%s", async (_, over, actions, expected) => {
+    const base = answeredProfile({ ...PAST, ...over });
+    saveStore({ ...defaultStore(), settings: base });
+    if (expected.weighInLb) updateDay("2026-09-18", { weightLb: expected.weighInLb });
+    const state = actions.reduce(onboardingReducer, createOnboardingState(base));
+    const shown = previewCompletedSettings(base, state, NOON, undefined, planWeighInKg(base, state, TODAY))!.activeTargetProfile!;
+    const posted: Parameters<typeof deriveTargetRevision>[0][] = [];
+    await persistCompletedOnboarding(base, state, NOON, makePersistence({
+      hasWeighIn: (date) => typeof getDay(date)?.weightLb === "number",
+      saveWeighIn: async (date, weightLb) => { updateDay(date, { weightLb }); return null; },
+      saveSynced: (settings, mode, fields) => saveOnboardingSettings(settings, mode, fields, async (input) => { posted.push(input); return undefined as never; }),
+    }));
+    const saved = deriveTargetRevision(posted[0]);
+    expect([shown.training, shown.rest]).toEqual([saved.training, saved.rest]);
+    expect(saved.inputs!.weightKg).toBeCloseTo(expected.weight, 2);
+    if (expected.pins) expect([saved.pins.trainingKcal, saved.pins.restKcal, saved.pins.proteinG]).toEqual(expected.pins);
   });
 });
 

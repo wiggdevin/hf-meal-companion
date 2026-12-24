@@ -12,7 +12,7 @@ import { createOnboardingState, missingProfileFields, onboardingReducer, preview
 import { AdultOnlyError, paceAllowed, safetyConditionEntries } from "@/lib/profile/rate-eligibility";
 import { TargetSaveRefusedError } from "@/lib/targets/client";
 import { todayIso } from "@/lib/settings/date";
-import { loadOnboardingSettings, ONBOARDING_SYNC_WARNING } from "@/lib/profile/onboarding-client";
+import { loadOnboardingSettings, ONBOARDING_SYNC_WARNING, planWeighInKg } from "@/lib/profile/onboarding-client";
 import { classifyDietaryPreferences, createPreferenceClassifier, type PreferenceClassifier, type PrefsResponse } from "@/lib/profile/prefs-client";
 import type { DietaryTextOffer } from "@/components/ui/DietaryTextHint";
 import { parseCookingEffort, type CookingEffort } from "@/lib/sync/user-settings";
@@ -301,7 +301,8 @@ export default function OnboardingFlow({
   const planEligibility = pace.eligibility;
   const minorStop = step > 0 && (serverMinor || legacyMinor(currentState, today, planEligibility));
   const incomplete = missingProfileFields(currentState, planEligibility).length > 0;
-  const preview = incomplete || minorStop ? null : previewCompletedSettings(currentBase, currentState, new Date(), planEligibility);
+  const weighInKg = step < 4 || incomplete ? null : planWeighInKg(currentBase, currentState);
+  const preview = incomplete || minorStop ? null : previewCompletedSettings(currentBase, currentState, new Date(), planEligibility, weighInKg);
   const plannedCount = preview ? mealCountFor(preview) : 0;
   const showSafety = step === 2 && !minorStop && (safetyRound === null || safetyOpen);
   const paceNote = !(currentState.goal === "lose_fat" || currentState.goal === "gain_muscle") || pace.check === "answered" ? null
@@ -378,7 +379,7 @@ export default function OnboardingFlow({
                       action={{ label: "Retry", onClick: foodAccess.status === "legacy" ? starter.retry : foodAccess.retry }} />
                   : <p role="status" className="m-0 text-caption text-graphite">Checking your food rules…</p>)}
             {step === 5 && !minorStop && <>
-              <PlanStep state={currentState} base={currentBase} dispatch={dispatch} eligibility={planEligibility} paceNote={paceNote}
+              <PlanStep state={currentState} base={currentBase} dispatch={dispatch} eligibility={planEligibility} weighInKg={weighInKg} paceNote={paceNote}
                 proteinAvailability={optionalFoods ? undefined : proteinAvailability}
                 starterSelectionReady={optionalFoods ? undefined : starterSelectionReady} optionalFoods={optionalFoods} />
               <div className="mt-4">
