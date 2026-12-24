@@ -149,7 +149,7 @@ describe("BuildListCard", () => {
       fx.addLine.mockRejectedValue(new Error("offline")); await act(async () => { fail(); });
       has("Your list is saved, but a few things did not finish.");
       await act(async () => { fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }); });
-      expect(events).toEqual(["recipe-plan-accepted", "shopping-list-saved:period-1"]);
+      expect([screen.queryByRole("dialog"), events]).toEqual([null, ["recipe-plan-accepted", "shopping-list-saved:period-1"]]);
     }));
 });
 describe("listLocale", () => {

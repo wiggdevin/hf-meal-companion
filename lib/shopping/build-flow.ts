@@ -1,3 +1,4 @@
+import { isDeadline } from "@/lib/fetch-with-deadline";
 import { candidateKey, type BuildCandidate } from "@/lib/shopping/build-candidates";
 import type { PlaceStore, ShoppingDraft, ShoppingPreviewInput } from "@/lib/shopping/contracts";
 import { DAY_MS, plural } from "@/lib/shopping/shared";
@@ -178,11 +179,14 @@ export async function runSave(plan: SavePlan, start: SaveProgress, deps: SaveDep
     else try { progress.period = { id: period.id, revision: (await deps.rename(period.id, plan.title, period.revision, progress.renameRequestId)).revision }; progress.titled = true; }
     catch { failed.push("title"); }
   }
+  let hung = false;
   for (const item of plan.items) {
     if (progress.added.includes(item.key)) continue;
+    // Two tries without an answer: leave the rest for "Finish saving", so the sheet is not held for minutes.
+    if (hung) { failed.push(item.name); continue; }
     const reqId = (progress.lineRequestIds[item.key] ??= deps.newId());
     let saved = false;
-    for (let i = 0; i < 2 && !saved; i += 1) { try { await deps.addLine(period.id, item.name, reqId); saved = true; } catch { /* retry once */ } }
+    for (let i = 0; i < 2 && !saved; i += 1) { try { await deps.addLine(period.id, item.name, reqId); saved = true; } catch (c) { hung = i === 1 && isDeadline(c); /* retry once */ } }
     if (saved) progress.added.push(item.key); else failed.push(item.name);
   }
   return failed.length ? { status: "partial", progress, failed } : { status: "done", progress };
