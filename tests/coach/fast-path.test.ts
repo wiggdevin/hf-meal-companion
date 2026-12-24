@@ -251,6 +251,9 @@ describe("coach mechanical intent fast path", () => {
     const gen4 = vi.fn().mockResolvedValue({ kind: "final", text: "Your workout is on Tuesday." });
     expect((await turn("move leg day back 30 minutes", { intent: shift(0.99), generate: gen4 })).result).toMatchObject({ actions: [] });
     expect(gen4.mock.calls[0][0].payload.parts[0].text, "no word of moving the meals").not.toContain("Likely intent:");
+    const gen5 = vi.fn().mockResolvedValue({ kind: "final", text: "How long did it take?" });
+    for (const text of ["benching 100 kg today", "I weigh 82 kg today"]) await turn(text, { intent: cls("log_weight", { kg: 82 }, 0.61), generate: gen5 });
+    expect(gen5.mock.calls.map(([call]) => call.payload.parts[0].text.includes("Likely intent: log_weight")), "a weight that they lifted is no body weight").toEqual([false, true]);
 
     sameNameRefIdsMock.mockResolvedValue([REF_ONE, REF_TWO]);
     const avoid = await turn("add watermelon to my avoid list", { intent: cls("add_to_avoid", { name: "watermelon" }) });

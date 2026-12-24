@@ -14,9 +14,10 @@ const tellPage = () => window.dispatchEvent(new Event(BODY_CHANGED_EVENT));
 export async function applyLogWorkout(action: LogAction, ctx: Pick<ApplyContext, "fetchImpl"> & { account: AccountHandle }): Promise<ApplyResult> {
   const { modality, title, start, end, tz, distanceM, effort, burned } = action;
   const saved = await logWorkout(ctx.account, { requestId: `coach:${action.actionId}`, modality, title: title ?? null, start, end, tz, distanceM: distanceM ?? null, rpe: effort ?? null, activeKcal: burned ?? null }, { fetchImpl: ctx.fetchImpl })
-    .catch((e: unknown) => { rethrowAccountChanged(e); return null; });
+    .catch((e: unknown) => { rethrowAccountChanged(e); return e instanceof HttpStatusError && e.status < 500 && ![401, 408, 429].includes(e.status) ? "refused" as const : null; });
   assertCurrent(ctx.account);
-  if (!saved) return { status: "failed", reason: "The app could not be reached, so this may not be saved. Try again: it is never saved twice." };
+  if (saved === "refused") return { status: "failed", reason: "That workout did not save. Log it on Body." };
+  if (!saved) return { status: "failed", reason: "The app could not be reached, so this may not be saved. Try again on this card: one card never saves twice." };
   if (saved.removed) return { status: "failed", reason: "This workout was saved and removed since, so it was not saved again." };
   tellPage();
   return { status: "applied", token: { kind: "log_workout", id: saved.id, rev: saved.rev } };
@@ -25,7 +26,7 @@ export async function applyLogWorkout(action: LogAction, ctx: Pick<ApplyContext,
 export async function undoLogWorkout(token: LogToken, account: AccountHandle): Promise<UndoOutcome> {
   try { await deleteWorkout(account, token.id, token.rev); } catch (e) {
     rethrowAccountChanged(e);
-    if (e instanceof HttpStatusError && e.status === 404) return { already: true };
+    if (e instanceof HttpStatusError && e.status === 404) { tellPage(); return { already: true }; }
     throw new Error(e instanceof HttpStatusError && e.status === 409 ? "You changed this workout since, so Undo left it alone. Remove it on Body." : "Undo did not save. Try again.");
   }
   tellPage();

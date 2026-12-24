@@ -43,16 +43,21 @@ describe("on the phone", () => {
     await run(action({ title: undefined, distanceM: undefined, unit: undefined, effort: undefined, burned: undefined })); expect(sent[0].body).toMatchObject({ title: null, distanceM: null, rpe: null, activeKcal: null }); expect(workoutCreateSchema.safeParse(sent[0].body).success).toBe(true);
   });
   it("saves it once after a lost answer", async () => {
-    lose = true; const a = action(); expect(await run(a)).toMatchObject({ status: "failed", reason: expect.stringContaining("it is never saved twice") }); expect(told).not.toHaveBeenCalled();
+    lose = true; const a = action(); expect(await run(a)).toMatchObject({ status: "failed", reason: expect.stringContaining("one card never saves twice") }); expect(told).not.toHaveBeenCalled();
     lose = false; expect(await run(a)).toMatchObject({ status: "applied", token: { id: "w1" } }); expect(rows).toHaveLength(1);
     const gone = action(); rows.push({ id: "w9", rev: 2, requestId: `coach:${gone.actionId}`, removed: true }); expect(await run(gone), "removed on Body since").toMatchObject({ status: "failed", reason: expect.stringContaining("removed since") });
   });
   it("says so when there is no connection", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline"))); expect(await run(action())).toMatchObject({ status: "failed" }); expect(rows).toEqual([]);
   });
+  it("says so when the server refuses it, and when it is only busy", async () => {
+    for (const [status, said] of [[422, "did not save"], [400, "did not save"], [500, "could not be reached"], [429, "could not be reached"], [408, "could not be reached"]] as const) {
+      vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "x" }, { status }))); expect(await run(action()), `${status}`).toMatchObject({ status: "failed", reason: expect.stringContaining(said) });
+    }
+  });
   it("leaves a workout alone that was changed or removed since", async () => {
     const a = action(), done = await run(a); rows[0].rev = 2; await expect(takeBack(a, done)).rejects.toThrow("You changed this workout since"); expect(rows[0].removed).toBeUndefined();
-    rows[0].removed = true; expect(await takeBack(a, done)).toEqual({ already: true });
+    rows[0].removed = true; told.mockReset(); expect(await takeBack(a, done)).toEqual({ already: true }); expect(told, "the page reads again").toHaveBeenCalledOnce();
     const b = action(), kept = await run(b); vi.stubGlobal("fetch", vi.fn(async (url: string) => String(url).startsWith(PATH) ? Response.json({}, { status: 500 }) : Response.json({ undos: [], next: null }))); await expect(takeBack(b, kept)).rejects.toThrow("Undo did not save");
     online(); await takeBack(b, kept); expect(rows[1].removed).toBe(true);
   });

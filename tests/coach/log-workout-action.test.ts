@@ -1,7 +1,7 @@
 /** The coach logs a workout that the person did: what the server reads, which times it works out, and what it asks back. */
 import { describe, expect, it, vi } from "vitest";
 import { actionSpecFor, coachActionWireSchemaFor, groundActions } from "@/lib/coach/actions";
-import { logWorkoutOf } from "@/lib/coach/actions/log-workout";
+import { chainWorkouts, logWorkoutOf } from "@/lib/coach/actions/log-workout";
 import { intentFallbackReason } from "@/lib/coach/intent";
 import { buildSystemPrompt } from "@/lib/coach/prompt";
 import { actionsInScope } from "@/lib/coach/scope";
@@ -27,10 +27,12 @@ describe("on the server", () => {
     expect(await made({ ...run, at: "23:40", date: BEFORE, minutes: 60 }), "over midnight").toMatchObject({ end: "2027-03-08T05:40:00.000Z" });
   });
   it("keeps the distance in the words of the person, and never makes one up", async () => {
-    for (const [distance, distanceM, unit] of [["5k", 5000, "km"], ["5.5 kilometers", 5500, "km"], ["1500 m", 1500, "km"], ["3 miles", 4828.03, "mi"], ["3.1 mi", 4988.97, "mi"]] as const) {
+    for (const [distance, distanceM, unit] of [["5k", 5000, "km"], ["5.000 km", 5000, "km"], ["1,500 m", 1500, "km"], ["10.000 m", 10000, "km"], ["5.5 kilometers", 5500, "km"], ["1500 m", 1500, "km"], ["3 miles", 4828.03, "mi"], ["3.1 mi", 4988.97, "mi"]] as const) {
       const a = await made({ ...run, distance }); expect(a, distance).toMatchObject({ unit }); expect(a.distanceM, distance).toBeCloseTo(distanceM, 0);
     }
-    expect(await made(run)).not.toHaveProperty("distanceM"); for (const distance of ["far", "5", "0 km", "20 laps", "9000 km"]) expect(await asks({ ...run, distance }), distance).toContain("How far was Run, in km or miles?");
+    for (const distance of [undefined, "", "0", "0 km", "0.0 mi", "none", "-", "n/a"]) expect(await made({ ...run, distance }), distance).not.toHaveProperty("distanceM");
+    expect(await asks({ ...run, distance: "50 km" })).toBe("50 km in 30 minutes cannot be right. How far was Run, and how long did it take?"); expect(await made({ ...run, distance: "45 km" })).toMatchObject({ distanceM: 45000 });
+    for (const distance of ["far", "5", "20 laps", "9000 km", "5,000 km"]) expect(await asks({ ...run, distance }), distance).toContain("How far was Run, in km or miles?");
   });
   it("knows the kind of a workout by its words, the word of the coach first", async () => {
     for (const [sport, name, modality] of [["strength", "Leg day", "strength"], ["cardio", "Boxing", "endurance"], ["intervals", "Rowing", "hiit"], ["mobility", "Yoga", "recovery"], ["other", "Bouldering", "other"], [undefined, "Swimming", "endurance"], [undefined, "Full body A", "strength"], ["weights", undefined, "strength"], [undefined, undefined, "other"]] as const)
@@ -45,15 +47,17 @@ describe("on the server", () => {
   });
   it("logs no workout twice that a watch, Train or the person logged already", async () => {
     const reads: unknown[] = [], ports = (list: object[]) => ({ workoutsOn: async (...a: unknown[]) => { reads.push(a); return list; } });
-    expect(await asks(run, ports([saved()])), "the same time").toBe("Your log has Morning run already: Mon, Mar 8, 8:25 AM to 8:55 AM. I did not log it twice. If this is another one, tell me when it started."); expect(reads).toEqual([["u1", DAY]]);
+    expect(await asks(run, ports([saved()])), "the same time").toBe("Your log has Morning run already: Mon, Mar 8, 8:25 AM to 8:55 AM. I did not log it twice. If this is another one, tell me when it started. To correct that one, take it out first, with Undo on its card or on Body."); expect(reads).toEqual([["u1", DAY]]);
     expect(await asks(run, ports([saved({ start: "2027-03-08T11:00:00Z", end: "2027-03-08T11:35:00Z", title: null })])), "told later, with no time").toContain("Your log has Cardio already");
     for (const other of [{ start: "2027-03-08T11:00:00Z", end: "2027-03-08T11:35:00Z", modality: "strength" }, { start: "2027-03-08T10:00:00Z", end: "2027-03-08T11:35:00Z" }]) expect(await made(run, ports([saved(other)])), JSON.stringify(other)).toBeDefined();
-    expect(await made({ ...run, at: "7:15" }, ports([saved()])), "it began at another time").toBeDefined(); expect(await asks({ ...run, at: "8:30", name: "Weights", sport: "strength" }, ports([saved()])), "one body, one workout").toContain("already");
+    expect(await made({ ...run, at: "7:15" }, ports([saved()])), "it began at another time").toBeDefined(); expect(await asks({ ...run, at: "8:30", name: "Weights", sport: "strength" }, ports([saved()])), "one body, one workout").toMatch(/ already: .* twice\. To correct/);
     reads.length = 0; await made({ ...run, date: BEFORE, at: "23:50" }, ports([])); expect(reads, "the day that it began on").toEqual([["u1", BEFORE]]);
     expect(await made(run, { workoutsOn: async () => { throw new Error("down"); } }), "their word counts when the log cannot be read").toBeDefined();
   });
   it("logs two of one answer only when they are not at the same time", async () => {
-    const lift = { name: "Weights", minutes: 20, sport: "strength" }, both = await groundAll([run, lift]);
+    const lift = { kind: "log_workout", name: "Weights", minutes: 20, sport: "strength" }, first = { ...run, kind: "log_workout" }, water = { kind: "log_water", ml: 240 }, both = await groundAll([{ ...run, at: "8:20" }, { ...lift, at: "8:30" }]);
+    const chained = chainWorkouts<{ kind: string; [field: string]: unknown }>([first, water, lift, { ...lift, at: "7:00" }, { ...lift, date: BEFORE }, { ...lift, minutes: undefined }], DAY); expect(chained.map((a) => a.endedAgo)).toEqual([20, undefined, 0, undefined, undefined, undefined]);
+    expect((await groundAll([chained[0], chained[2]])).actions, "one after the other, the last one ended now").toEqual([expect.objectContaining({ title: "Run", start: "2027-03-08T13:10:00.000Z", end: "2027-03-08T13:40:00.000Z" }), expect.objectContaining({ title: "Weights", start: "2027-03-08T13:40:00.000Z", end: "2027-03-08T14:00:00.000Z" })]);
     expect(both.actions).toEqual([expect.objectContaining({ title: "Run" })]); expect(both.clarifications).toEqual(["Weights would be at the same time as another one that you told me about. When did it start?"]);
     expect((await groundAll([{ ...run, at: "7:15" }, lift])).actions).toHaveLength(2);
   });
@@ -62,7 +66,9 @@ describe("on the server", () => {
     expect(read({})).toEqual({ kind: "log_workout", name: "Run", minutes: 30, sport: "cardio", distance: "5 km" });
     expect(read({ date: `Sun ${BEFORE}`, numericArgs: [45.4, 7, 300], stringArgs: ["18:00", "strength", ""] })).toEqual({ kind: "log_workout", name: "Run", date: BEFORE, minutes: 45, effort: 7, burned: 300, at: "18:00", sport: "strength" });
     expect(read({ name: "", numericArgs: [0, 0, 0] })).toEqual({ kind: "log_workout", sport: "cardio", distance: "5 km" });
-    for (const bad of [{ numericArgs: [900, 0, 0] }, { numericArgs: [-30, 0, 0] }, { numericArgs: [30, 12, 0] }, { date: "yesterday" }]) expect(read(bad), JSON.stringify(bad)).toBeUndefined();
+    for (const felt of [0.4, 11, -2]) expect(read({ numericArgs: [780, felt, 0] }), `${felt}`).toEqual({ kind: "log_workout", name: "Run", minutes: 780, sport: "cardio", distance: "5 km" });
+    expect(read({ numericArgs: [30.4, 6.6, 0] })).toMatchObject({ minutes: 30, effort: 7 });
+    for (const bad of [{ numericArgs: [1441, 0, 0] }, { numericArgs: [-30, 0, 0] }, { date: "yesterday" }]) expect(read(bad), JSON.stringify(bad)).toBeUndefined();
   });
   it("replays only what the server made, and says on the card and in the history what was logged", async () => {
     const a = await made({ ...run, distance: "3 mi", effort: 6, burned: 310 }) as never, bare = await made({ minutes: 45, sport: "strength" }) as never, { card, history, replay } = logWorkoutOf;
@@ -77,24 +83,29 @@ describe("on the server", () => {
   });
   it("takes a lifted weight for no weigh-in", () => {
     const reason = (text: string) => intentFallbackReason({ intent: "log_weight", confidence: 0.99, args: { kg: 100 }, argConfidence: {}, raw: {} } as never, text);
-    for (const text of ["I did 100 kg on the bench", "deadlifted 100 kg today", "100 kg squats, 3 sets", "log my workout, 100 kg"]) expect(reason(text), text).toBe("clarifying"); for (const text of ["I weigh 80 kg", "80 kg this morning"]) expect(reason(text), text).toBe("none");
+    for (const text of ["I did 100 kg on the bench", "deadlifted 100 kg today", "100 kg squats, 3 sets", "log my workout, 100 kg", "benching 100 kg", "deadlifting 140 kg today", "OHP 60 kg", "5x5 at 80 kg", "1RM 100 kg", "hip thrust 90 kg"]) expect(reason(text), text).toBe("clarifying"); for (const text of ["I weigh 80 kg", "80 kg this morning"]) expect(reason(text), text).toBe("none");
   });
 });
 
 describe("in a turn", () => {
   const row = { id: "w1", user_id: "u-log", source_id: null, modality: "endurance", title: "Morning run", start_time: "2027-03-08T13:25:00Z", end_time: "2027-03-08T13:55:00Z", tz: NY, active_kcal: null, distance_m: null, rpe: null, notes: null, rev: 1, deleted_at: null };
-  const turn = async (text: string, rows: object[] = [], req: object = {}) => {
+  const RUN = [{ kind: "log_workout", name: "Run", numericArgs: [30, 0, 0], stringArgs: ["", "cardio", "5 km"] }];
+  const turn = async (text: string, rows: object[] = [], req: object = {}, actions: object[] = RUN) => {
     vi.stubEnv("COACH_ENABLED", "1"); vi.stubEnv("TYPESAFE_API_KEY", "");
-    const generate = vi.fn().mockResolvedValue({ kind: "final", text, actions: [{ kind: "log_workout", name: "Run", numericArgs: [30, 0, 0], stringArgs: ["", "cardio", "5 km"] }] });
+    const generate = vi.fn().mockResolvedValue({ kind: "final", text, actions });
     try {
       const out = await runFakeTurn(makeFakeDb({ tables: { health_workouts: rows } } as never).client, "u-log", { threadId: null, messageId: crypto.randomUUID(), text: "just got back from a 30 min run, 5k", now: NOW.toISOString(), tz: NY, ...req } as never,
         { generate: generate as never, ports: { ...emptyCoachPorts, dayTotals: async () => ({ local_date: DAY, nutrients: [] }) } as never, now: () => 0 }) as unknown as { actions: object[]; messages: { role: string; content: string }[] };
-      return { actions: out.actions, answer: out.messages.findLast((x) => x.role === "assistant")!.content };
+      return { actions: out.actions, prompt: JSON.stringify(generate.mock.calls[0]), answer: out.messages.findLast((x) => x.role === "assistant")!.content };
     } finally { vi.unstubAllEnvs(); }
   };
   it("logs it by the clock of the phone, and keeps the words of the answer", async () => {
     const text = "Logged your run: 30 minutes, 5 km.", { actions, answer } = await turn(text);
     expect(actions).toEqual([expect.objectContaining({ kind: "log_workout", start: "2027-03-08T13:30:00.000Z", end: "2027-03-08T14:00:00.000Z", tz: NY, distanceM: 5000 })]); expect(answer).toBe(text);
+  });
+  it("logs two of one message, one after the other", async () => {
+    const two = [{ kind: "log_workout", name: "Run", numericArgs: [30, 0, 0], stringArgs: ["", "cardio", ""] }, { kind: "log_workout", name: "Weights", numericArgs: [20, 0, 0], stringArgs: ["", "strength", ""] }];
+    const { actions, prompt } = await turn("Logged both.", [], { text: "30 min run then 20 min weights, just got back" }, two); expect(actions).toMatchObject([{ title: "Run", end: "2027-03-08T13:40:00.000Z" }, { title: "Weights", start: "2027-03-08T13:40:00.000Z" }]); expect(prompt).toContain("never one that they plan or ask about");
   });
   it("always says why nothing was logged", async () => {
     for (const [rows, req, why] of [[[row], {}, "Your log has Morning run already"], [[], { scope: { kind: "page", page: "foods" } }, "it cannot be done from the Foods page"]] as const) {

@@ -521,7 +521,12 @@
     }
   },
   {
-    "ok": false
+    "ok": true,
+    "data": {
+      "kind": "log_workout",
+      "name": "Run",
+      "minutes": 30
+    }
   },
   {
     "ok": false
