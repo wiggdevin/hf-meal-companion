@@ -4,6 +4,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import { unbindAccount } from "@/lib/device/account";
 import ShoppingView from "@/components/ShoppingView";
 import ShoppingPreview from "@/components/ShoppingPreview";
+import { identityKey } from "@/lib/shopping/aggregate";
 import { shoppingDate } from "@/lib/shopping/labels";
 import { defaultShoppingDraft } from "@/components/ShoppingControls";
 import type { ShoppingLine, ShoppingPeriod } from "@/lib/shopping/types";
@@ -113,6 +114,11 @@ describe("shopping UI", () => {
     rp([bought], { lines: [{ ...bought, checked: false }], blockingIssues: [] });
     expect([txt(/a bought mark would reset without increased need/), btn("Accept plan and list").disabled])
       .toEqual([expect.anything(), true]);
+  });
+  it("names the pinned ingredients that a plan could not use", () => {
+    rp([mkPlanLine({ pinned: true })], { unmetPins: [identityKey(mkPlanLine().identity!), "other"] });
+    expect(within(screen.getByText("Pins not met").closest("[role=alert]") as HTMLElement).getAllByRole("listitem").map((el) => el.textContent))
+      .toEqual(["Beans", "A pinned ingredient"]);
   });
   it("lets a replan be accepted when a bought item's amount is unknown, and says the mark comes off", () => {
     const unknown = mkPlanLine({ checked: true, needGrams: null, buyGrams: null, purchaseConversionStatus: "unknown" });
