@@ -241,8 +241,11 @@ describe("completion drain, zero-food pilot, and device offer", () => {
     h.nav.replace.mockImplementation(() => { order.push("navigate"); });
     const v = openFlow(); click("Use this plan"); await waitNav(); expect(order).toEqual(["drain", "navigate"]); v.unmount();
 
-    order.length = 0; h.nav.replace.mockClear(); openFlow(); click("Skip for now");
-    expect(screen.getByText("Skip setup? Your answers won’t be saved.")).toBeTruthy();
+    order.length = 0; h.nav.replace.mockClear(); openFlow(); btn("Skip for now").focus(); click("Skip for now");
+    const question = screen.getByText("Skip setup? Your answers won’t be saved.");
+    expect([document.activeElement, btn("Keep going").getAttribute("aria-describedby")]).toEqual([btn("Keep going"), question.id]);
+    click("Keep going"); expect(document.activeElement).toBe(btn("Skip for now")); click("Skip for now");
+    fireEvent.keyDown(btn("Keep going"), { key: "Escape" }); expect(document.activeElement).toBe(btn("Skip for now")); click("Skip for now");
     expect(h.nav.replace).not.toHaveBeenCalled(); click("Skip setup"); await waitNav();
     expect(order).toEqual(["drain", "navigate"]);
 
