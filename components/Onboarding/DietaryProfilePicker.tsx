@@ -201,11 +201,11 @@ export default function DietaryProfilePicker({ onRulesChanged, onWriteState }: {
     if (ok) setSaved(`${rule.text} added.`); else setCustomError(SAVE_ERROR);
     return ok;
   }
-  async function runRowAction(profileId: string, done: string, errorMessage: string, fn: (h: AccountHandle) => Promise<void>) {
+  async function runRowAction(profileId: string, errorMessage: string, fn: (h: AccountHandle) => Promise<string>) {
     if (handle === null) return;
     setBusyId(profileId); setRowError(null); setSaved(null);
     const label = catalog.find((p) => p.id === profileId)?.label ?? "Profile";
-    try { await fn(handle); setSaved(`${label}: ${done}.`); onRulesChanged?.(); } catch { setRowError({ profileId, message: errorMessage }); } finally { setBusyId(null); }
+    try { setSaved(`${label}: ${await fn(handle)}.`); onRulesChanged?.(); } catch { setRowError({ profileId, message: errorMessage }); } finally { setBusyId(null); }
   }
   if (handle === null) return null;
   return <DietaryProfilePickerView catalog={catalog} instances={instances} legacyProfileIds={legacyProfileIds} query={query}
@@ -216,13 +216,17 @@ export default function DietaryProfilePicker({ onRulesChanged, onWriteState }: {
       if (c.length === 0 && !o) return;
       const profile = catalog.find((p) => p.id === id);
       const item = profile?.items.find((i) => i.facet === c[0]?.facet && needsOwnConfirmation(profile, i));
-      const done = item ? `${itemLabel(item)} rule confirmed` : c.length > 0 ? "added to your profile" : "choice saved";
-      void runRowAction(id, done, SAVE_ERROR, async (h) => {
+      void runRowAction(id, SAVE_ERROR, async (h) => {
         const inst = await confirmProfileInstance(h, id, c, o);
         setInstances((cur) => [...cur.filter((i) => i.profileId !== id), inst]);
+        if (!item) return c.length > 0 ? "added to your profile" : "choice saved";
+        // A rule with a time window stays unconfirmed until it has its date.
+        const active = inst.rules.some((r) => r.facet === item.facet && r.confirmation === "confirmed");
+        return `${itemLabel(item)} rule ${active ? "confirmed" : "saved, but not active yet"}`;
       });
     }}
-    onRemove={(id) => void runRowAction(id, "removed", REMOVE_ERROR, async (h) => {
+    onRemove={(id) => void runRowAction(id, REMOVE_ERROR, async (h) => {
       await removeProfileInstance(h, id); setInstances((cur) => cur.filter((i) => i.profileId !== id));
+      return "removed";
     })} />;
 }

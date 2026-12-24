@@ -140,6 +140,10 @@ describe("DietaryProfilePicker after a save", () => {
     search("halal");
     await press("Confirm pork", "Halal: pork rule confirmed.", "Halal");
     await press("Confirm alcohol", "Halal: alcohol rule confirmed.", "Halal");
+    // The server keeps a rule that still needs a date unconfirmed: it must not be called confirmed.
+    api.confirm.mockImplementationOnce(async () => ({ ...halal, rules: [...halal.rules, { facet: "blood_product", confirmation: "unconfirmed" } as never] }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm blood product" }));
+    await waitFor(() => expect(status.textContent).toBe("Halal: blood product rule saved, but not active yet."));
     search("vegan");
     await press("Add to my profile", "Vegan: added to your profile.", "Vegan");
     await press("Remove", "Vegan: removed.", "Vegan");
