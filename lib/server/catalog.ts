@@ -29,6 +29,8 @@ export type FoodSearchHit = {
 export type FoodSearchResponse = {
   hits: FoodSearchHit[]; queryClass: "branded" | "generic";
   autoResolve: { revisionId: number; score: number; margin: number } | null; catalogVersion: string;
+  /** The person avoids foods, and whether these hits are among them could not be read in full. */
+  avoidUnread?: true;
 };
 export type FoodDetail = Omit<FoodSearchHit, "per100g" | "portions"> & {
   category: string | null; catalogVersion: string; attribution: string;
@@ -142,9 +144,9 @@ async function portionsAndNutrientsByRevision(client: SupabaseClient, revisionId
   return out;
 }
 
-async function refIdsByCatalogFood(client: SupabaseClient, catalogFoodIds: number[]): Promise<Map<number, string[]>> {
+async function refIdsByCatalogFood(client: SupabaseClient, catalogFoodIds: number[]): Promise<{ byFood: Map<number, string[]>; failed: boolean }> {
   const byFood = new Map<number, string[]>();
-  if (catalogFoodIds.length === 0) return byFood;
+  if (catalogFoodIds.length === 0) return { byFood, failed: false };
   const add = (id: number, refId: string) => byFood.set(id, [...(byFood.get(id) ?? []), refId]);
   const [catalog, mine] = await Promise.all([
     client.from("food_refs").select("id, catalog_food_id").eq("kind", "catalog").in("catalog_food_id", catalogFoodIds),
@@ -156,7 +158,7 @@ async function refIdsByCatalogFood(client: SupabaseClient, catalogFoodIds: numbe
   else for (const r of (mine.data ?? []) as { catalog_food_id: number; food_refs: unknown }[]) {
     for (const refId of refsOfEmbed(r.food_refs)) add(r.catalog_food_id, refId);
   }
-  return byFood;
+  return { byFood, failed: Boolean(catalog.error || mine.error) };
 }
 
 const settle = <T>(p: Promise<T>) => p.then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }));
@@ -168,18 +170,21 @@ export async function activeVersionLabel(client: SupabaseClient): Promise<string
 }
 
 const judgeCatalogFood = (
-  profile: VerdictProfile, refIds: string[], hasTags: boolean, tags: string[], nameHints: string[],
+  profile: VerdictProfile, refIds: string[], avoidUnread: boolean, hasTags: boolean, tags: string[], nameHints: string[],
   allergenEvidence: Record<string, StoredAllergenEvidence>, checkedAllergens: string[],
   ingredientsText: string | null, ingredientsTextIsLabel: boolean,
   row: { description: string; brand: string | null; source: CatalogSource; policyCategories: string[] | null; prefStatus: "eats" | "avoid" | null },
-) => judgeFood(profile, {
-  foodRefId: refIds.find((id) => profile.avoid_food_ref_ids.includes(id)) ?? refIds[0] ?? null,
-  allergenTags: hasTags || nameHints.length > 0 ? [...tags, ...nameHints] : null,
-  allergenEvidence, checkedAllergens, ingredientsText, ingredientsTextIsLabel,
-  foodName: row.description, foodBrand: row.brand, packaged: isPackagedCatalogSource(row.source),
-  category: row.policyCategories, rowRead: true,
-  onEatsList: row.prefStatus === "eats", onAvoidList: row.prefStatus === "avoid",
-});
+): PolicyVerdict => {
+  const policy = judgeFood(profile, {
+    foodRefId: refIds.find((id) => profile.avoid_food_ref_ids.includes(id)) ?? refIds[0] ?? null,
+    allergenTags: hasTags || nameHints.length > 0 ? [...tags, ...nameHints] : null,
+    allergenEvidence, checkedAllergens, ingredientsText, ingredientsTextIsLabel,
+    foodName: row.description, foodBrand: row.brand, packaged: isPackagedCatalogSource(row.source),
+    category: row.policyCategories, rowRead: true,
+    onEatsList: row.prefStatus === "eats", onAvoidList: row.prefStatus === "avoid",
+  });
+  return avoidUnread && policy.verdict === "allowed" ? { ...policy, verdict: "unverified" } : policy;
+};
 
 export async function searchFoods(
   client: SupabaseClient, req: FoodSearchRequest, userId: string, opts: { profile?: VerdictProfile } = {},
@@ -199,12 +204,13 @@ export async function searchFoods(
   const hits = searched.value.rows.map(toHit);
   const revIds = hits.map((h) => h.revisionId);
   const revKeys = revIds.map((id) => `catalog_revision:${id}`);
-  const [profile, ingredients, refIds, evidence, checks, servings] = await Promise.all([
+  const [profile, ingredients, refs, evidence, checks, servings] = await Promise.all([
     opts.profile ?? readVerdictProfile(client, userId), allergenTagsByRevision(client, revIds),
     refIdsByCatalogFood(client, hits.map((h) => h.catalogFoodId)),
     readAllergenEvidence(client, revKeys), readAllergenChecks(client, null, revKeys),
     portionsAndNutrientsByRevision(client, revIds),
   ]);
+  const avoidUnread = refs.failed && profile.avoid_food_ref_ids.length > 0;
   for (const hit of hits) {
     const key = `catalog_revision:${hit.revisionId}`;
     const serving = servings.get(hit.revisionId);
@@ -212,14 +218,14 @@ export async function searchFoods(
     Object.assign(hit, buildPortions(serving?.realPortions ?? [], kcalPer100g),
       { kcalPer100g, per100g: serving ? { kcal: kcalPer100g, ...serving.per100g } : null });
     const nameHints = namedAllergenHints((ingredients.names.get(hit.revisionId) ?? []).join(", "), profile.avoid_allergens);
-    hit.policy = judgeCatalogFood(profile, refIds.get(hit.catalogFoodId) ?? [], ingredients.tags.has(hit.revisionId),
+    hit.policy = judgeCatalogFood(profile, refs.byFood.get(hit.catalogFoodId) ?? [], avoidUnread, ingredients.tags.has(hit.revisionId),
       ingredients.tags.get(hit.revisionId) ?? [], nameHints, evidence.get(key) ?? {}, checks.get(key) ?? [],
       ingredients.ingredientsText.get(hit.revisionId) ?? null, ingredients.ingredientsVerbatim.get(hit.revisionId) ?? true, hit);
   }
   const queryClass = classifyQuery({ ...parsed, brand: brand ?? null });
   const autoResolve = shouldAutoResolve(hits, queryClass)
     ? { revisionId: hits[0].revisionId, score: hits[0].score, margin: Number((hits[0].score - hits[1].score).toFixed(4)) } : null;
-  return { hits, queryClass, autoResolve, catalogVersion: version.value };
+  return { hits, queryClass, autoResolve, catalogVersion: version.value, ...(avoidUnread ? { avoidUnread } : {}) };
 }
 
 const DETAIL_SELECT = `id, catalog_food_id, description, brand, category, policy_categories, prep_state, quality_class, quality_flags,
@@ -276,7 +282,7 @@ export async function getFoodDetail(
   const { portions: servingPortions, defaultPortion } = buildPortions(
     portions.map((p) => ({ id: String(p.id), label: p.description ?? "", grams: p.gramWeight, isDefault: p.isDefault })), kcalPer100g);
   const revKey = `catalog_revision:${row.id}`;
-  const [prefStatus, profile, refIds, evidence, checks] = await Promise.all([
+  const [prefStatus, profile, refs, evidence, checks] = await Promise.all([
     prefStatusFor(client, row.catalog_food_id, row.description), opts.profile ?? readVerdictProfile(client, userId),
     refIdsByCatalogFood(client, [row.catalog_food_id]), readAllergenEvidence(client, [revKey]), readAllergenChecks(client, null, [revKey]),
   ]);
@@ -291,7 +297,8 @@ export async function getFoodDetail(
     catalogFoodId: row.catalog_food_id, revisionId: row.id, description: row.description, brand: row.brand,
     source, qualityClass: row.quality_class, qualityFlags: row.quality_flags ?? [], prepState: row.prep_state,
     score: 0, prefStatus, allergenEvidence, checkedAllergens, heldAllergens: heldAllergenKeys(allergenEvidence),
-    policy: judgeCatalogFood(profile, refIds.get(row.catalog_food_id) ?? [], ingredients.length > 0,
+    policy: judgeCatalogFood(profile, refs.byFood.get(row.catalog_food_id) ?? [],
+      refs.failed && profile.avoid_food_ref_ids.length > 0, ingredients.length > 0,
       ingredients.flatMap((i) => i.allergenTags), nameHints, allergenEvidence, checkedAllergens,
       list.text, list.verbatim, { description: row.description, brand: row.brand, source, policyCategories, prefStatus }),
     ingredientsText: list.text, ingredientsTextIsLabel: list.verbatim, nameOnlyAllergenHints: nameHints,
