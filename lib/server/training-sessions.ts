@@ -74,15 +74,15 @@ export async function getSession(client: SupabaseClient, userId: string, id: str
 export async function listSessions(client: SupabaseClient, userId: string): Promise<{ active: TrainingSession | null; unreadable: string | null; recent: TrainingSummary[] }> {
   const [live, done] = await Promise.all([
     client.from(TABLE).select(COLS).eq("user_id", userId).in("status", ["active", "paused"]).maybeSingle(),
-    client.from(TABLE).select("id, kind, title, started_at, ended_at, tz").eq("user_id", userId).eq("status", "finished").order("started_at", { ascending: false }).limit(RECENT),
+    client.from(TABLE).select("id, kind, title, started_at, ended_at, tz, rev").eq("user_id", userId).eq("status", "finished").order("started_at", { ascending: false }).limit(RECENT),
   ]);
   const row = q(live, "training_sessions read") as unknown as Row | null;
-  const rows = (q(done, "training_sessions read") ?? []) as Pick<Row, "id" | "kind" | "title" | "started_at" | "ended_at" | "tz">[];
+  const rows = (q(done, "training_sessions read") ?? []) as Pick<Row, "id" | "kind" | "title" | "started_at" | "ended_at" | "tz" | "rev">[];
   const active = row && parsed(row);
   return {
     active, unreadable: row && !active ? row.id : null,
     recent: rows.filter((r) => isZone(r.tz) && isTime(r.started_at) && (r.ended_at === null || isTime(r.ended_at)))
-      .map((r) => ({ id: r.id, kind: r.kind as TrainingSummary["kind"], title: r.title, tz: r.tz, startedAt: utc(r.started_at), endedAt: r.ended_at === null ? null : utc(r.ended_at) })),
+      .map((r) => ({ id: r.id, kind: r.kind as TrainingSummary["kind"], title: r.title, tz: r.tz, startedAt: utc(r.started_at), endedAt: r.ended_at === null ? null : utc(r.ended_at), rev: r.rev })),
   };
 }
 /** All live/finished sessions starting on `date` in their own zone; unreadable zones stay in `unreadable`. */

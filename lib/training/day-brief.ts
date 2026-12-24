@@ -7,7 +7,7 @@ import { loadText, repsText } from "@/lib/training/figures";
 import type { PlannedWorkout } from "@/lib/training/active-program";
 import type { SessionKind, TrainingSession, TrainingSet, TrainingSummary } from "@/lib/training/schema";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
-import { activeMs, exerciseKey, isRefusedSession, liveSets } from "@/lib/training/shared";
+import { activeMs, exerciseKey, isLatestCopy, isRefusedSession, liveSets } from "@/lib/training/shared";
 import type { DayType, Macros, ResolvedDay } from "@/lib/types";
 
 /** Under six hours counts as a short night, as in the food engine. */
@@ -181,14 +181,17 @@ function changeFrom(now: TrainingSet, before: TrainingSet): Pick<LiftLine, "chan
   return more === 0 ? { change: "Same as last time", up: false }
     : { change: more > 0 ? `Up ${repsText(more)}` : `Last time ${repsText(before.reps)}`, up: more > 0 };
 }
-/** Each movement's best set against the last lift on this phone that had one like it. Gains come first. */
-export function liftLines(s: TrainingSession, sessions: readonly LocalTrainingSession[]): LiftLine[] {
-  const earlier = sessions.filter((x) => !isRefusedSession(x)).map((x) => x.session)
-    .filter((x) => x.kind === "lift" && x.status === "finished" && x.id !== s.id && Date.parse(x.startedAt) < Date.parse(s.startedAt))
+/** Each movement's best set against the last lift on this phone that had one like it. Gains come first. A lift in `recent` that this phone
+ *  does not hold may have been the better one, so nothing before it is compared with. */
+export function liftLines(s: TrainingSession, sessions: readonly LocalTrainingSession[], recent: readonly TrainingSummary[]): LiftLine[] {
+  const before = (x: { kind: SessionKind; id: string; startedAt: string }) => x.kind === "lift" && x.id !== s.id && Date.parse(x.startedAt) < Date.parse(s.startedAt);
+  const held = sessions.filter((x) => !isRefusedSession(x) && isLatestCopy(x, recent)).map((x) => x.session);
+  const unseen = Math.max(0, ...recent.filter((r) => before(r) && !held.some((x) => x.id === r.id)).map((r) => Date.parse(r.startedAt)));
+  const earlier = held.filter((x) => before(x) && x.status === "finished" && Date.parse(x.startedAt) > unseen)
     .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt)).map(setGroups);
   return [...setGroups(s)].map(([key, { exercise, side, sets }]): LiftLine => {
-    const now = bestSet(sets), before = earlier.find((e) => e.has(key))?.get(key);
+    const now = bestSet(sets), last = earlier.find((e) => e.has(key))?.get(key);
     return { key, exercise: side ? `${exercise}, ${side}` : exercise, best: `${loadText(now)}${now.reps === null ? "" : ` × ${repsText(now.reps)}`}`,
-      ...(before ? changeFrom(now, bestSet(before.sets)) : { change: null, up: false }) };
+      ...(last ? changeFrom(now, bestSet(last.sets)) : { change: null, up: false }) };
   }).sort((a, b) => Number(b.up) - Number(a.up));
 }
