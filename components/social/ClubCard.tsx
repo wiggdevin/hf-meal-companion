@@ -79,7 +79,7 @@ export default function ClubCard({
               </Button>
             )}
             <Button variant={club.joined ? "secondary" : "primary"} size="sm"
-              disabled={busyId === club.id} onClick={() => onToggleClub(club)}>{club.joined ? "Leave" : "Join"}</Button>
+              disabled={busyId !== null} onClick={() => onToggleClub(club)}>{club.joined ? "Leave" : "Join"}</Button>
           </div>
         </div>
         {club.challenges.length > 0 && (
@@ -93,7 +93,7 @@ export default function ClubCard({
                   </span>
                 </div>
                 <Button variant={ch.joined ? "secondary" : "tertiary"} size="sm"
-                  disabled={!club.joined || busyId === ch.id}
+                  disabled={!club.joined || busyId !== null}
                   onClick={() => onToggleChallenge(club.id, ch.id, ch.joined)}>{ch.joined ? "Leave" : "Join"}</Button>
               </div>
             ))}
