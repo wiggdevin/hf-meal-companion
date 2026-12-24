@@ -189,5 +189,11 @@ describe("falling food lanes, reward card times, and legacy draft clamp", () => 
     expect(draft).toMatchObject({ step: 2, prefsText: "no mushrooms" });
     expect([draft.body.heightCm, draft.body.birthYear]).toEqual(["170", fresh.body.birthYear]);
     expect(readLegacyDraft({ userId: "someone-else", epoch: 1 }, fresh)).toBeNull();
+    // The rules saved now win over the ones a draft remembers as saved.
+    const now = createOnboardingState({ ...defaultSettings(), dietPrefs: { flags: ["halal"] } });
+    window.localStorage.setItem(accountKey(handle, "onboarding-legacy-draft"), JSON.stringify({
+      savedAt: Date.now(), state: { ...now, savedPrefs: { text: "", flags: ["vegan"] } },
+    }));
+    expect(readLegacyDraft(handle, now)?.savedPrefs).toEqual({ text: "", flags: ["halal"] });
   });
 });
