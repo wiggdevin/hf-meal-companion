@@ -99,6 +99,18 @@ describe("allergenFinding: major, named, crustacean and cross-contact", () => {
     }
     expect(de("crustacean", { ingredientsText: text, labelComplete: true, tags: ["molluscs"] })).toEqual(NL);
   });
+
+  it("never clears crustacean on a complete label that says shellfish", () => {
+    for (const text of ["Water, rice, salt. Contains: Shellfish.", "Water, shellfish, salt.", "Water, rice, salt. May contain shellfish."]) {
+      expect(complete(text), text).toBe(true);
+      expect(af("crustacean shellfish", { ingredientsText: text }), text)
+        .toMatchObject({ outcome: "present", text: "Contains crustacean shellfish" });
+    }
+    for (const text of ["Water, molluscan shellfish, salt.", "Water, rice, salt. Shellfish-free."]) {
+      expect(af("crustacean", { ingredientsText: text }).outcome, text).toBe("unknown");
+    }
+    expect(af("crustacean", { ingredientsText: "Water, clams, salt." }).outcome).toBe("absent");
+  });
 });
 
 describe("completeness, hints, labelFindings and capLookupEvidence", () => {

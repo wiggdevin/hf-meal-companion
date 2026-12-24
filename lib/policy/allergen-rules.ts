@@ -39,9 +39,11 @@ export const ALLERGEN_RULES: Readonly<Record<string, AllergenRule>> = {
     keywords: list("shellfish|crustacean|crustaceans|shrimp|shrimps|prawn|prawns|crab|crabs|lobster|lobsters|crayfish|crawfish|langoustine|mussel|mussels|clam|clams|oyster|oysters|scallop|scallops|squid|calamari|octopus|krill|crabmeat"),
   },
   // No facet escalation: combined shellfish facet cannot distinguish molluscs from crustaceans.
+  // The bare class word on a label cannot rule crustaceans out, as the `shellfish` tag cannot (A026).
   crustacean: {
     label: "crustacean shellfish", major: true, facets: [],
-    keywords: list("crustacean|crustaceans|shrimp|shrimps|prawn|prawns|crab|crabs|lobster|lobsters|crayfish|crawfish|langoustine|krill|crabmeat"),
+    keywords: list("crustacean|crustaceans|shellfish|shrimp|shrimps|prawn|prawns|crab|crabs|lobster|lobsters|crayfish|crawfish|langoustine|krill|crabmeat"),
+    exclusions: list("molluscan shellfish|shellfish-free|shellfish free"),
   },
 };
 const ALIASES: Readonly<Record<string, string>> = {
