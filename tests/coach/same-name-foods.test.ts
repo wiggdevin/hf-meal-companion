@@ -1,12 +1,26 @@
 // Two of a person's own foods can share a name. The coach must never call the name safe because of only one of them.
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/server/catalog", async (load) => ({ ...await load<object>(), searchFoods: async () => ({ hits: [], catalogVersion: 1 }) }));
+const catalog = vi.hoisted(() => ({ foods: [] as { id: number; portion: number | null }[] }));
+vi.mock("@/lib/server/catalog", async (load) => ({ ...await load<object>(),
+  searchFoods: async (_db: unknown, { limit }: { limit: number }) => ({ catalogVersion: 1, hits: catalog.foods.slice(0, limit)
+    .map(({ id }) => ({ catalogFoodId: id, description: "Granola", brand: null, policy: { verdict: "allowed" }, prefStatus: null, source: "usda_sr" })) }),
+  getFoodDetail: async (_db: unknown, id: number) => ({ catalogFoodId: id, revisionId: id, per100g: {}, ingredients: [], kcalPer100g: 400,
+    defaultPortion: catalog.foods.find((f) => f.id === id)?.portion ? { grams: 60, label: "1 cup" } : null }),
+}));
+vi.mock("@/lib/server/day-context", async (load) => ({ ...await load<object>(), buildDayContext: async () => ({
+  date: "2026-10-05", slots: [], remaining: { kcal: 2000, protein: 140, carbs: 200, fat: 60 } }) }));
+vi.mock("@/lib/server/coach-context", () => ({ eatsForSuggestions: async () => ({ all: [], anchors: [] }) }));
+vi.mock("@/lib/coach/suggest", () => ({ suggestOptions: async (_args: unknown, ports: { ownFood: (user: string, name: string) => Promise<unknown> }) =>
+  [await ports.ownFood("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "granola")] }));
 import type { CoachAction, GroundedActionItem } from "@/lib/coach/actions";
 import { groundItems } from "@/lib/coach/actions/ground-kit";
 import { markLoggedActions } from "@/lib/coach/log-policy";
+import { foodEvidenceFor } from "@/lib/coach/food-evidence";
+import { projectLogText } from "@/lib/coach/log-confirmation";
 import { judgePlanFood } from "@/lib/coach/plan-item-policy";
 import type { EvidenceByName } from "@/lib/coach/policy";
+import { retainRequestedLogs } from "@/lib/coach/retain-logs";
 import { loadSuggestionEvidence } from "@/lib/coach/suggest-policy";
 import { evaluatePolicy, type ConstraintProfile } from "@/lib/policy/constraints";
 import type { StoredProfile } from "@/lib/server/constraints";
@@ -81,6 +95,14 @@ async function ask(foods: DbRow[], account: Account = {}) {
   return { picked: item.foodRefId, log: log.kind === "log_meal" ? log.items[0].verdict : null, plan: judgePlanFood(item, evidence, profile).verdict };
 }
 
+/** The ports of one turn, with the record of each food it looked up. */
+function turnOf(foods: DbRow[], account: Account) {
+  const db = database(foods, account), profile = { ...account.profile ?? NO_RULES, notes: null } as StoredProfile, evidence: EvidenceByName = {};
+  const ports = defaultPorts(db, db, () => "id", { tz: "UTC", date: "2026-10-05" }, { profile, onFoodHits: (_user, hits) => recordFoodHits(evidence, hits) });
+  return { ports, evidence, profile };
+}
+beforeEach(() => { catalog.foods = []; });
+
 describe("a food name that several of the person's own foods share", () => {
   it("trusts the label check when only one food has the name", async () => {
     expect(await ask([food(A, 1)], { profile: NUT_FREE, checked: [A] })).toMatchObject({ picked: A, log: "allowed" });
@@ -120,7 +142,8 @@ describe("a food name that several of the person's own foods share", () => {
   });
 
   it("lets the allergy decide between two on the Avoid list", async () => {
-    expect(await inReply([plainLabel(A, 1), nutty(B, 2)], { profile: NUT_FREE, checked: [A], avoid: [A, B] })).toBe("blocked");
+    const profile = { ...NUT_FREE, avoid_food_ref_ids: [A, B] };
+    expect(await ask([plainLabel(A, 1), nutty(B, 2)], { profile, checked: [A], avoid: [A, B] })).toMatchObject({ picked: B });
   });
 
   describe.each([["the turn looked it up", true], ["only the reply names it", false]])("in a reply, when %s", (_when, looked) => {
@@ -137,6 +160,46 @@ describe("a food name that several of the person's own foods share", () => {
     it("is safe when each food is verified for the allergy", async () => {
       expect(await replyScan([eggy(A, 1), food(B, 2)], { profile: NUT_FREE, checked: [A, B], flags: ["no_eggs"] }, looked)).toEqual({ complete: true, failing: [] });
     });
+  });
+
+  // The diet blocks A and B is not verified for the allergy, so both foods come back for the name.
+  const TWO = [eggy(A, 1), food(B, 2)], BOTH: Account = { profile: NUT_FREE, checked: [A], flags: ["no_eggs"] };
+  const refs = (hits: { foodRefId: string | null }[]) => hits.map((h) => h.foodRefId);
+
+  it("keeps the log that the person asked for, and still does not know the name for advice", async () => {
+    const { ports, evidence, profile } = turnOf(TWO, BOTH);
+    const grounded = await groundItems({ userId: USER, profile, ports: { searchFoods: ports.searchFoods, newActionId: () => "a1" }, knownEntries: () => null },
+      [{ name: "granola", grams: 50 }]);
+    if ("missing" in grounded) throw new Error("not found");
+    const log = { kind: "log_meal", actionId: "a1", date: "2026-10-05", slot: "meal-1", at: "08:00", flagged: [], items: grounded.items } as unknown as CoachAction;
+    const logged = grounded.items.map((i) => ({ name: i.name, grams: i.grams, foodRefId: i.foodRefId, slot: "meal-1", at: "08:00" }));
+    expect(refs(grounded.items)).toEqual([A]);
+    expect(retainRequestedLogs("log 50 g of granola", [log], logged, evidence)).toEqual([log]);
+    expect(projectLogText("Logged 50 g of granola. Granola is a good snack.", logged, evidence).advice).toBe("Granola is a good snack.");
+    expect(foodEvidenceFor(evidence, "granola")).toMatchObject({ ambiguous: true, foodRefId: null });
+    const other = logged.map((i) => ({ ...i, foodRefId: C }));
+    expect(retainRequestedLogs("log 50 g of granola", [log], other, evidence)).toEqual([]);
+    expect(projectLogText("Logged 50 g of granola.", other, evidence).advice).toBe("Logged 50 g of granola.");
+  });
+
+  it("puts the person's own foods first, and leaves the catalog foods their places", async () => {
+    catalog.foods = [{ id: 7, portion: null }, { id: 8, portion: null }, { id: 9, portion: 60 }];
+    const search = async (foods: DbRow[], limit: number) => (await turnOf(foods, BOTH).ports.searchFoods(USER, "granola", limit)).map((h) => h.foodRefId ?? h.catalogFoodRevisionId);
+    expect(await search(TWO, 1)).toEqual([A]);
+    expect(await search(TWO, 2)).toEqual([A, B, 7]);
+    expect(await search(TWO, 3)).toEqual([A, B, 7, 8]);
+    expect(await search([food(A, 1)], 3)).toEqual([A, 7, 8]);
+    expect(await search([], 2)).toEqual([7, 8]);
+  });
+
+  it("records both foods when an idea looks the name up, and gives it the picked one", async () => {
+    const { ports, evidence } = turnOf(TWO, BOTH);
+    expect(await ports.suggest(USER, { kind: "meal" })).toMatchObject([{ foodRefId: A }]);
+    expect(foodEvidenceFor(evidence, "granola")).toMatchObject({ ambiguous: true, foodRefId: null });
+  });
+
+  it("lets an Avoid mark decide before the allergy between two that the diet blocks", async () => {
+    expect(await ask([eggy(A, 1), eggy(B, 2)], { profile: NUT_FREE, avoid: [B], checked: [B], flags: ["no_eggs"] })).toMatchObject({ picked: B, log: "blocked" });
   });
 
   it("fails the search when more foods share the name than it reads", async () => {
