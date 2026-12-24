@@ -21,6 +21,8 @@ it.each([
   ["gluten", "Gluten-free oats, honey.", "unverified", "unknown", []],
   ["dairy", "Cocoa mass, sugar, cocoa butter, milk powder.", "blocked", "present", ["dairy"]],
   ["dairy", "Coconut milk, rice. May contain milk.", "blocked", "present", ["dairy"]],
+  ["dairy", "Coconut milk (contains caseinate)", "blocked", "present", ["dairy"]],
+  ["dairy", "Cocoa butter, may contain milk", "blocked", "present", ["dairy"]],
   ["dairy", "Sugar, rice, salt. Contains soy milk egg", "blocked", "present", ["dairy"]],
   ["dairy", "Rice, almond milk chocolate, salt.", "blocked", "present", ["dairy"]],
   ["dairy", "Goat milk, salt.", "blocked", "present", ["dairy"]],
