@@ -99,6 +99,17 @@ describe("training session imports", () => {
     t.reset(); synced(1, 46); quickLog(-14, 46, { tz: "America/Toronto" });
     expect(await days()).toEqual([[1, 60, null], [1, 45, 320]]);
   });
+  it.each([
+    ["Asia/Kolkata", "Asia/Calcutta", "2027-03-10T18:30:00.000Z", true], ["America/Buenos_Aires", "America/Argentina/Buenos_Aires", "2027-03-11T03:00:00.000Z", true],
+    ["Asia/Kolkata", "Asia/Colombo", "2027-03-10T18:30:00.000Z", false], // The same clock, but two zones (JE-015).
+  ])("a copy across midnight counts once when %s and %s name one zone", async (phone, browser, midnight, one) => {
+    const from = (minutes: number) => at(minutes, Date.parse(midnight));
+    for (const [synced, hand] of [[phone, browser], [browser, phone]]) {
+      t.reset(); t.watch(from(1), from(46), { tz: synced });
+      expect(t.db.insert("health_workouts", USER_ID, { user_id: USER_ID, modality: "strength", tz: hand, start_time: from(-14).toISOString(), end_time: from(46).toISOString() })).toBeNull();
+      expect([(await t.dayOf("2027-03-10")).week, (await t.dayOf("2027-03-11")).week]).toEqual([one ? [0, 0, null] : [1, 60, null], [1, 45, 320]]);
+    }
+  });
   it("preserves explicit link/unlink across re-import and enforces account, state, 1:1, and idempotency rules", async () => {
     const [s1, w1] = [await t.finish(), t.watch(at(0), at(60), { modality: "hiit", activeKcal: 260 })];
     await t.link(s1, w1, randomUUID()); t.watch(at(0), at(65), { modality: "hiit", activeKcal: 340 });
