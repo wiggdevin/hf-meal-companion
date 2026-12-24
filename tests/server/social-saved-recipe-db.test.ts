@@ -77,6 +77,20 @@ describe.skipIf(!HAS_BRANCH)("a recipe saved from a community post (real sync wr
     expect((await admin.from("recipes").select("name,rev").eq("id", recipeId).single()).data).toEqual({ name: "My bowl", rev: 2 });
   });
 
+  it.each(["update", "delete"] as const)("keeps an owner's %s that lands between the check and the write", async (kind) => {
+    await save(a.client);
+    expect((await admin.from("change_log").delete().eq("user_id", a.userId).eq("entity", "recipes")).error).toBeNull();
+    const racing = { rpc: async (fn: string, args: Record<string, unknown>) => {
+      await rpcOp(a.client, a.userId, "recipes", recipeId, kind, 1, kind === "delete" ? {} : {
+        id: recipeId, name: "My bowl", servings: 1, yield_grams: 90,
+        items: [{ seq: 0, food_ref_id: foodRefId, qty: 90, unit: "g", grams: 90, state: "raw" }],
+      });
+      return a.client.rpc(fn, args);
+    } } as unknown as SupabaseClient;
+    expect(await save(racing)).toMatchObject(kind === "delete"
+      ? { outcome: "conflict", reason: "deleted" } : { outcome: "existing", name: "My bowl", rev: 2 });
+  });
+
   it("writes nothing for another account", async () => {
     expect(await save(b.client)).toMatchObject({ outcome: "unavailable" });
     expect((await admin.from("recipes").select("id").eq("id", recipeId)).data).toEqual([]);

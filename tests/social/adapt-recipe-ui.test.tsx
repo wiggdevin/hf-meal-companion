@@ -61,7 +61,7 @@ describe("JF-020 & JF-021: Adapt for me UI and plain Save refusal words", () => 
           recipe: {
             recipeId: "rec-adapted-1", revisionId: "rev-adapted-1", name: "Garlic Shrimp Bowl (Adapted from @creator_bowl)",
             ingredientCount: 2, adapted: true, attribution: { postId: SHRIMP_POST.id, handle: "creator_bowl", displayName: "Creator Bowl" },
-            nutrition: { kcal: 388, proteinG: 39.4, carbsG: 50.4, fatG: 2.3 },
+            nutrition: { kcal: 371, proteinG: 39.4, carbsG: 50.4, fatG: 2.3 },
           },
         });
       },
@@ -99,6 +99,9 @@ describe("JF-020 & JF-021: Adapt for me UI and plain Save refusal words", () => 
     fireEvent.click(within(dialog).getByRole("button", { name: "Save adapted recipe" }));
     await within(dialog).findByText(/Garlic Shrimp Bowl \(Adapted from @creator_bowl\)/);
     expect(synced).toHaveBeenCalledTimes(1);
+    // The database computes the numbers of the saved recipe, and they can differ from the preview.
+    expect(dialog.textContent).toContain("371 kcal");
+    expect(dialog.textContent).not.toContain("388 kcal");
     window.removeEventListener(OUTBOX_QUEUED_EVENT, synced);
     expect(adaptPosts).toHaveLength(2);
     expect(adaptPosts[0].requestId).toBe(adaptPosts[1].requestId);

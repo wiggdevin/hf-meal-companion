@@ -166,7 +166,7 @@ export default function AdaptRecipeSheet({
               </div>
               <div className="flex gap-2">
                 <MacroCell label="Before" macros={preview.before} />
-                <MacroCell label="After" macros={afterMacros} />
+                <MacroCell label="After" macros={saved?.recipe.nutrition ?? afterMacros} />
               </div>
             </section>
             <section className="flex flex-col gap-2" aria-label="Ingredients">

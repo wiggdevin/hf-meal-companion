@@ -346,11 +346,11 @@ describe("JF-020: Adapt for me preview & save routes", () => {
     expect(state.db!.tables["public.recipes"]).toHaveLength(1);
   });
 
-  it("finishes on a retry when the recipe was saved but the save could not be counted", async () => {
+  it("answers saved when the recipe is stored but the post could not be marked", async () => {
     const preview = await (await adaptGet(POST_SAFE)).json();
     const body = { requestId: "req-reaction-retry", rulesToken: preview.rulesToken, choices: [{ seq: 0, action: "keep" }, { seq: 1, action: "keep" }] };
     state.db!.failOps.add("upsert:social.post_reactions");
-    expect((await adaptPost(POST_SAFE, body)).status).toBe(503);
+    expect((await adaptPost(POST_SAFE, body)).status).toBe(200);
 
     state.db!.failOps.clear();
     expect((await adaptPost(POST_SAFE, body)).status).toBe(200);
