@@ -13,6 +13,7 @@ import type { LoggedFood } from "@/lib/types";
 import { deleteRow, getRow, putRow } from "@/lib/sync/idb";
 import { hasQueuedOp, ownWriteQueued, reconcileFromEntity } from "@/lib/log-commit-settle";
 import { deriveMealTitle } from "@/lib/coach/meal-title";
+import { titledWithPlaceholder, UNNAMED_ITEM } from "@/lib/log/card-items";
 import { amountLabel } from "@/lib/log/mass";
 import { snapshotMacros } from "@/lib/plan/entry-macros";
 import { loadPartialRecipeRefIds } from "@/lib/recipes-client";
@@ -43,7 +44,7 @@ export function entryPatchFromRow(entry: LoggedFood, row: Record<string, unknown
   if (typeof row.eaten_at === "string" && !Number.isNaN(Date.parse(row.eaten_at))) patch.at = row.eaten_at;
   const title = typeof row.title === "string" ? row.title.trim() : "";
   if (title) patch.name = title;
-  else if (row.title === null) { const derived = deriveMealTitle(patch.items ?? entry.items ?? []); if (derived) patch.name = derived; }
+  else if (row.title === null) { const derived = deriveMealTitle((patch.items ?? entry.items ?? []).filter((i) => i.name !== UNNAMED_ITEM)); if (derived) patch.name = derived; else if (titledWithPlaceholder(entry)) patch.name = "Logged meal"; }
   if (typeof row.slot === "string" && LOGGED_SLOTS.has(row.slot as NonNullable<LoggedFood["slot"]>)) patch.slot = row.slot as NonNullable<LoggedFood["slot"]>;
   return patch;
 }

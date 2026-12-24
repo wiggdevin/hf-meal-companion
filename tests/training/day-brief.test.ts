@@ -23,6 +23,10 @@ const lift = (id: string, day: string, sets: TrainingSet[]) => ({ sync: "synced"
 describe("what the plan holds", () => {
   it.each([["2027-03-08", "Lower A"], ["2027-03-09", undefined], ["2027-03-11", "Easy run"], ["2027-03-07", undefined],
     ["2027-04-01", "Easy run"], ["2027-04-05", undefined]])("%s", (date, name) => { expect(workoutOn(program, null, date)?.name).toBe(name); });
+  it("goes by the week planned by hand once the program is over, and by the program alone until then", () => {
+    const on = (date: string) => workoutOn(program, "Upper body", date)?.name;
+    expect(["2027-03-07", "2027-03-08", "2027-03-09", "2027-04-04", "2027-04-05"].map(on)).toEqual([undefined, "Lower A", undefined, undefined, "Upper body"]);
+  });
   it("names the next one, and none after the program ends", () => {
     expect(workoutAfter(program, "2027-03-08")).toEqual({ name: "Easy run", when: "on Thursday" });
     expect(workoutAfter(program, "2027-03-10")?.when).toBe("tomorrow");

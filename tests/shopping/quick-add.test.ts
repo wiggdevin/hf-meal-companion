@@ -2,11 +2,13 @@
 import { describe, expect, it } from "vitest";
 import { realCalendarDate } from "@/components/ShoppingControls";
 import { favoriteIngredientOption } from "@/components/ShoppingIngredientPicker";
+import { rowMeta } from "@/components/ShoppingRow";
 import { FOOD_DB } from "@/lib/food-db";
 import { compareLists, currentShoppingPeriod } from "@/lib/shopping/current";
 import { coverageOf, defaultFocusEnd, endOfLocalDay, FOCUS_DEFAULT_DAYS, FOCUS_MAX_DAYS, focusKeysFrom,
   focusRankingOn, isUsedLine, lineActiveOn, lineBoxEnd, maxFocusEnd, pantryActiveOn, pantryAmountCounts,
   shoppingFocusActive } from "@/lib/shopping/focus";
+import { buildExportPayload } from "@/lib/shopping/export-roundtrip";
 import { preserveEditedLines } from "@/lib/shopping/preserve";
 import { recipePreviewBody, shoppingPreviewBody } from "@/lib/shopping/preview-contract";
 import { boughtName, listAsText, parseListText, parseQuickAdd, planQuickAdd, quickAddParts } from "@/lib/shopping/quick-add";
@@ -56,6 +58,15 @@ describe("quick-add, list text, preservation, current period, contracts, choices
         false, "Week 1\n\nNo store\n☐ Chickpeas — 500 g\n☐ Dish soap"]);
   });
 
+  it("the row, the shared text and the export show what is left to buy when the pantry covers a part", () => {
+    const rice = shopLine({ name: "Rice", origin: "plan", needGrams: 800, confirmedStockGrams: 300, purchaseConversionStatus: "known" });
+    const said = (line: typeof rice) => [rowMeta(line), listAsText("Week", [line]).split("\n").at(-1),
+      buildExportPayload("Week", [line]).items[0].quantity];
+    expect(said(rice)).toEqual(["500 g", "☐ Rice — 500 g", 500]);
+    expect(said({ ...rice, buyGrams: 1000 })).toEqual(["1,000 g", "☐ Rice — 1000 g", 1000]);
+    expect(said({ ...rice, confirmedStockGrams: null })).toEqual(["800 g", "☐ Rice — 800 g", 800]);
+    expect(said({ ...rice, needGrams: null })).toEqual([null, "☐ Rice", null]);
+  });
   it("preserves edits, picks current period, validates preview contracts, and maps favorite choices", () => {
     const old = [core("bought", { checked: true }), core("pinned", { pinned: true }),
       core("noted", { note: "Look for large tins" }), core("plain")];

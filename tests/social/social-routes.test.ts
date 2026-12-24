@@ -108,7 +108,7 @@ const saveRecipe = (id: string) =>
 describe("JADOS social end-to-end route behavior", () => {
   beforeEach(() => {
     resetRateLimits();
-    ctx.db = createMockDb({ attachLogItems: true });
+    ctx.db = createMockDb({ attachLogItems: true, per100g: (id) => ctx.admittedFacts.find((f) => f.refId === id)?.nutrition });
     ctx.db.setOnQuery(({ mode, key, filters }) => {
       if (mode === "select" && key === "social.profiles" && ctx.failNextSocialProfileSelect && filters.some((f) => f.kind === "in" && f.col === "public_profile_id")) {
         ctx.failNextSocialProfileSelect = false;
@@ -206,7 +206,7 @@ describe("JADOS social end-to-end route behavior", () => {
     }));
     expect(rejText.status).toBe(422);
     expect(await rejText.json()).toMatchObject({ error: "jadas_quality_gate", message: JADAS_QUALITY_GATE_MESSAGE });
-    expect(db.removedPaths).toContain(upJson.path);
+    expect(db.storageFiles.size).toBe(0);
     expect(JSON.stringify(db.tables["social.moderation_audit"])).not.toContain("toxic_slur");
 
     const nudePath = `${profAId}/nude.jpg`;
@@ -217,7 +217,7 @@ describe("JADOS social end-to-end route behavior", () => {
     }));
     expect(rejMedia.status).toBe(422);
     expect((await rejMedia.json()).message).toBe(JADAS_QUALITY_GATE_MESSAGE);
-    expect(db.removedPaths).toContain(nudePath);
+    expect(db.storageFiles.size).toBe(0);
 
     const swimPath = `${profAId}/swimwear.jpg`;
     db.storageFiles.set(swimPath, "ZmFrZS1qcGc=");
@@ -229,6 +229,81 @@ describe("JADOS social end-to-end route behavior", () => {
     const okSwimJson = await okSwim.json();
     expect(okSwimJson.post.spectrumScore).toBe(52);
     expect(okSwimJson.post.mediaUrl).toContain("?ttl=300");
+  });
+
+  it("reviews the stored file of every kind of post, and refuses one whose type or kind says otherwise", async () => {
+    await setupAdultUsers();
+    const db = ctx.db!;
+    const mine = String(db.tables["social.profiles"][0].public_profile_id);
+    const STORED = "c3RvcmVkLWZpbGU=", PREVIEW = "cHJldmlldy1mcmFtZQ==";
+    const send = async (kind: string, file: string, mimeType?: string) => {
+      const mediaPath = `${mine}/${kind}-${file}`; db.storageFiles.set(mediaPath, STORED); ctx.mediaModSpy!.mockClear();
+      const res = await postsRoute.POST(req(`${BASE_URL}/posts`, "POST", {
+        kind, caption: "Lunch", tribe: "sweet", mediaPath, previewFramesBase64: [PREVIEW], ...(mimeType ? { mimeType } : {}) }));
+      return { status: res.status, reviewed: JSON.stringify(ctx.mediaModSpy!.mock.calls) };
+    };
+    for (const kind of ["photo", "recipe", "routine", "tip"]) {
+      const sent = await send(kind, "a.jpg");
+      expect([kind, sent.status]).toEqual([kind, 201]); expect(sent.reviewed).toContain(STORED);
+    }
+    const refused: Array<[string, string, string?]> = [
+      ["tip", "b.jpg", "video/mp4"], ["photo", "c.mp4", "video/mp4"], ["recipe", "d.mp4"], ["video", "e.jpg", "video/mp4"],
+      ["video", "f.jpg", "image/jpeg"], ["video", "g.mp4", "image/jpeg"], ["video", "h.mp4"],
+      ["video", "j.mp4", "video/webm"], ["tip", "k.mp4", "image/jpeg"],
+      ["tip", "l.webm", "video/webm"], ["photo", "m.constructor", "video/mp4"],
+    ];
+    for (const args of refused) expect([args, (await send(...args)).status]).toEqual([args, 400]);
+    // Refused before the server took the file in: nothing is published, and the daily sweep clears the upload.
+    expect(db.tables["social.posts"]).toHaveLength(4);
+    expect((await send("video", "i.webm", "video/webm")).status).toBe(201);
+  });
+
+  it("publishes under a name the upload link does not reach, so a reviewed file cannot be swapped", async () => {
+    await setupAdultUsers();
+    const db = ctx.db!, mine = String(db.tables["social.profiles"][0].public_profile_id);
+    const mediaPath = `${mine}/up.jpg`, posterPath = `${mine}/poster.jpg`;
+    const post = (over: Record<string, unknown> = {}) => postsRoute.POST(req(`${BASE_URL}/posts`, "POST", {
+      kind: "photo", caption: "Lunch", tribe: "sweet", mediaPath, posterPath, mimeType: "image/jpeg", ...over }));
+    db.storageFiles.set(mediaPath, "cmV2aWV3ZWQ="); db.storageFiles.set(posterPath, "cG9zdGVy");
+    expect((await post()).status).toBe(201);
+    const [row] = db.tables["social.posts"] as Array<{ media_path: string; poster_path: string }>;
+    for (const taken of [row.media_path, row.poster_path]) expect(taken).toMatch(new RegExp(`^${mine}/[0-9a-f-]{36}\\.jpg$`));
+    expect(db.storageFiles.has(mediaPath)).toBe(false); expect(db.storageFiles.has(posterPath)).toBe(false);
+    expect((await post()).status).toBe(400);
+    db.storageFiles.set(mediaPath, "c3dhcHBlZA=="); db.storageFiles.set(posterPath, "c3dhcHBlZA==");
+    expect((await post({ kind: "video" })).status).toBe(400);
+    expect(db.storageFiles.get(row.media_path)).toBe("cmV2aWV3ZWQ="); expect(db.storageFiles.get(row.poster_path)).toBe("cG9zdGVy");
+    // Neither published file can be posted again, moved away or cleaned up by a refused request.
+    for (const over of [{ mediaPath: row.media_path }, { mediaPath: row.poster_path }, { posterPath: row.media_path }, { mediaPath: row.media_path, kind: "video" }]) {
+      expect((await post(over)).status).toBe(400);
+    }
+    expect(db.storageFiles.get(row.media_path)).toBe("cmV2aWV3ZWQ="); expect(db.storageFiles.get(row.poster_path)).toBe("cG9zdGVy");
+    expect(db.tables["social.posts"]).toHaveLength(1);
+  });
+
+  it("refuses another spelling of a stored file, and the profile picture, before it moves anything", async () => {
+    await setupAdultUsers();
+    const db = ctx.db!, profile = db.tables["social.profiles"][0], mine = String(profile.public_profile_id);
+    profile.avatar_path = `${mine}/avatar.jpg`;
+    const spellings = [`${mine}//up.jpg`, `${mine}/./up.jpg`, `${mine}/sub/up.jpg`, `${mine}/`, `${mine}/a%2Fup.jpg`, `${mine}/avatar.jpg`];
+    for (const path of [`${mine}/up.jpg`, ...spellings]) db.storageFiles.set(path, "c3RvcmVk");
+    const before = [...db.storageFiles.keys()];
+    for (const path of spellings) for (const over of [{ mediaPath: path }, { mediaPath: `${mine}/up.jpg`, posterPath: path }]) {
+      const res = await postsRoute.POST(req(`${BASE_URL}/posts`, "POST", {
+        kind: "photo", caption: "Lunch", tribe: "sweet", mimeType: "image/jpeg", ...over }));
+      expect([over, res.status]).toEqual([over, 400]);
+    }
+    expect([...db.storageFiles.keys()]).toEqual(before); expect(db.tables["social.posts"]).toHaveLength(0);
+  });
+
+  it("leaves a second request's files alone when the first one already took the upload", async () => {
+    await setupAdultUsers();
+    const db = ctx.db!, mine = String(db.tables["social.profiles"][0].public_profile_id), posterPath = `${mine}/poster.jpg`;
+    db.storageFiles.set(posterPath, "cG9zdGVy");
+    const res = await postsRoute.POST(req(`${BASE_URL}/posts`, "POST", {
+      kind: "photo", caption: "Lunch", tribe: "sweet", mediaPath: `${mine}/gone.jpg`, posterPath, mimeType: "image/jpeg" }));
+    expect(res.status).toBe(400);
+    expect(db.storageFiles.get(posterPath)).toBe("cG9zdGVy");
   });
 
   it("supports feed filtering/pagination and enforces recipe cloning dietary/Avoid safety", async () => {
@@ -268,6 +343,8 @@ describe("JADOS social end-to-end route behavior", () => {
     expect(ctx.db!.tables["public.recipe_revisions"][0].nutrients_per_serving).toEqual({ protein: 43.96, carbohydrate: 50.4, fat_total: 2.58, energy_kcal: 400.66 });
     const repeatJson = await (await saveRecipe(safePostId)).json();
     expect(repeatJson.cloned).toMatchObject({ recipeId: safeJson.cloned.recipeId, revisionId: safeJson.cloned.revisionId });
+    // The phone's Recipes list reads the change log, so a recipe without a row there is never shown.
+    expect(ctx.db!.tables["public.change_log"]).toMatchObject([{ user_id: USER_1, entity: "recipes", entity_key: safeJson.cloned.recipeId, op: "create" }]);
     expect(ctx.db!.tables["public.recipes"]).toHaveLength(1);
     expect(ctx.db!.tables["public.recipe_items"]).toHaveLength(2);
 
@@ -297,6 +374,12 @@ describe("JADOS social end-to-end route behavior", () => {
     const tamperedJson = await (await saveRecipe(tamperedId)).json();
     expect(ctx.db!.tables["public.recipe_revisions"].find((r) => r.id === tamperedJson.cloned.revisionId)?.nutrients_per_serving)
       .toEqual({ protein: 25.7, carbohydrate: 28, fat_total: 1.5, energy_kcal: 228.3 });
+
+    // Removed from Recipes, then saved again: a new recipe, once.
+    ctx.db!.tables["public.recipes"].find((r) => r.id === tamperedJson.cloned.recipeId)!.deleted_at = "2026-12-12T12:00:00Z";
+    const againJson = await (await saveRecipe(tamperedId)).json();
+    expect(againJson.cloned.recipeId).not.toBe(tamperedJson.cloned.recipeId);
+    expect((await (await saveRecipe(tamperedId)).json()).cloned.recipeId).toBe(againJson.cloned.recipeId);
   });
 
   it("paginates 110 synthetic posts across 4 pages via /api/social/feed with 0 repeats and rejects malformed cursors with 400", async () => {
@@ -355,9 +438,10 @@ describe("JADOS social end-to-end route behavior", () => {
       mimeType: "image/jpeg", previewFramesBase64: ["ZmFrZS1qcGc="], tribe: "sweet",
     }));
     expect(res.status).toBe(201);
-    expect(db.tables["social.posts"].some((p) => p.media_path === keepMedia)).toBe(true);
-    expect(db.removedPaths).not.toContain(keepMedia);
-    expect(db.storageFiles.has(keepMedia)).toBe(true);
+    const kept = String(db.tables["social.posts"][0].media_path);
+    expect(db.tables["social.posts"][0].status).toBe("published");
+    expect(db.removedPaths).toEqual([]);
+    expect(db.storageFiles.has(kept)).toBe(true);
 
     db.tables["public.social_metric_consents"].push({ user_id: USER_1, metric: "active_streak", enabled: true, consent_version: 1 });
     db.tables["social.profile_badges"].push({

@@ -11,16 +11,20 @@ const CAPTION = "text-tiny font-normal text-muted";
 export default function DietaryProfileProposalBlock({ block }: { block: DietaryProfileProposalBlockV1 }) {
   const [dismissed, setDismissed] = useState(false), [blanketDone, setBlanketDone] = useState(false);
   const [busy, setBusy] = useState(false), [confirmedFacets, setConfirmedFacets] = useState<ReadonlySet<string>>(new Set());
+  const [notOn, setNotOn] = useState<readonly string[]>([]);
   const feedback = useActionFeedback();
   const own = block.items.filter((i) => needsOwnConfirmation(block, i));
   const blanket = block.items.filter((i) => !needsOwnConfirmation(block, i));
   const remainingOwn = own.filter((i) => !confirmedFacets.has(i.facet));
-  async function write(confirmations: FacetConfirmation[]) {
+  /** Returns the facets that were saved but not switched on: a rule with a time limit stays off until it has its dates. */
+  async function write(confirmations: FacetConfirmation[]): Promise<string[]> {
     const item = block.items[0];
     if (block.profileId === FOOD_PREFERENCE_PROFILE_ID && (item.strength === "prefer" || item.strength === "avoid")) {
-      await confirmFoodPreference(accountHandle(), item.facet.replace(/^food_named:/, ""), item.strength); return;
+      await confirmFoodPreference(accountHandle(), item.facet.replace(/^food_named:/, ""), item.strength); return [];
     }
-    await confirmProfileInstance(accountHandle(), block.profileId, confirmations);
+    const saved = await confirmProfileInstance(accountHandle(), block.profileId, confirmations);
+    const off = new Set(saved?.rules.filter((rule) => rule.confirmation === "unconfirmed").map((rule) => rule.facet));
+    return confirmations.map((c) => c.facet).filter((facet) => off.has(facet));
   }
   async function confirm(confirmations: FacetConfirmation[], isBlanket: boolean) {
     if (!confirmations.length) return;
@@ -28,6 +32,7 @@ export default function DietaryProfileProposalBlock({ block }: { block: DietaryP
     const res = await feedback.run(() => write(confirmations), { kind: "commit", failureMessage: "That did not save. Try again." });
     if (res.ok) {
       setConfirmedFacets((cur) => new Set([...cur, ...confirmations.map((c) => c.facet)]));
+      setNotOn((cur) => [...cur, ...res.value]);
       if (isBlanket) setBlanketDone(true);
     }
     setBusy(false);
@@ -62,7 +67,10 @@ export default function DietaryProfileProposalBlock({ block }: { block: DietaryP
               className="tap min-h-11 text-tiny font-normal text-charcoal underline disabled:opacity-40">Confirm</button>
           </div>)}
         </div>}
-        {done && <p className={`m-0 ${CAPTION}`}>Added to your profile.</p>}
+        {notOn.length > 0 && <p className={`m-0 ${CAPTION}`}>{notOn.length === 1
+          ? `Saved, but not on yet: ${itemLabel({ facet: notOn[0] })}. This rule needs dates, and the app cannot set them yet, so it blocks no food.`
+          : `${notOn.length} rules are saved, but not on yet. They need dates, and the app cannot set them yet, so they block no food.`}</p>}
+        {done && notOn.length === 0 && <p className={`m-0 ${CAPTION}`}>Added to your profile.</p>}
       </div>
     </div>
     <ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} />

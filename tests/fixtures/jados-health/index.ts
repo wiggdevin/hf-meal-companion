@@ -22,7 +22,7 @@ export const workoutRow = (over: Partial<WorkoutRow> & Pick<WorkoutRow, "id" | "
   source_id: null, modality: "strength", title: null, tz: "America/New_York", active_kcal: null,
   distance_m: null, avg_hr_bpm: null, rpe: null, notes: null, rev: 1, health_sources: null, ...over });
 export type Call = { table: string; op: string; args: unknown[] };
-const OPS = ["select", "insert", "update", "upsert", "eq", "is", "gte", "lte", "lt", "gt", "order", "limit", "range", "or", "in"];
+const OPS = ["select", "insert", "update", "upsert", "eq", "is", "gte", "lte", "lt", "gt", "order", "limit", "range", "or", "in", "not"];
 /** PostgREST-shaped fake: records calls without applying filters; RPCs record as `rpc:<name>`. */
 export function fakeClient(answer: (table: string, calls: Call[]) => { data: unknown; error: unknown }):
 { client: SupabaseClient; calls: Call[] } {

@@ -140,11 +140,11 @@ export function buildProgram(answers: BuilderAnswers, context: { today: string; 
   };
 }
 
-export function buildProgramFromTemplate(templateId: ProgramTemplateId, options: { today: string; equipment?: Equipment; days?: ScheduleCount; level?: ProgramLevel }): ProgramDoc {
+export function buildProgramFromTemplate(templateId: ProgramTemplateId, options: { today: string; equipment?: Equipment; days?: ScheduleCount; weekdays?: number[]; level?: ProgramLevel }): ProgramDoc {
   const template = programTemplateById(templateId);
   const equipment = options.equipment && template.equipment.includes(options.equipment) ? options.equipment : template.defaultEquipment;
   const lengthMinutes: SessionLengthMinutes = template.id === "express-25" || template.id === "mobility-recovery" ? 25 : template.id === "hypertrophy-split" ? 45 : 35;
-  return buildProgram({ goal: template.goal, level: options.level ?? "some", days: options.days ?? template.defaultDays, equipment, lengthMinutes }, { today: options.today });
+  return buildProgram({ goal: template.goal, level: options.level ?? "some", days: options.days ?? template.defaultDays, weekdays: options.weekdays, equipment, lengthMinutes }, { today: options.today });
 }
 
 export function setProgramDayCount(doc: ProgramDoc, count: ScheduleCount): ProgramDoc {

@@ -15,7 +15,7 @@ import { dayText } from "@/lib/training/figures";
 import * as client from "@/lib/training/sessions-client";
 import { DAY } from "@/tests/fixtures/jados-health/training";
 import { h, held } from "@/tests/fixtures/jados-health/training-devices";
-import { button, gone, sees, setUpScreen, tap, type } from "@/tests/fixtures/jados-health/training-screen";
+import { button, gone, sees, setUpScreen, tap, type, wait } from "@/tests/fixtures/jados-health/training-screen";
 import { planScreen } from "./_training_ui_harness";
 vi.mock("@/lib/training/endurance-plan", { spy: true });
 vi.mock("@/lib/training/sessions-client", { spy: true });
@@ -103,6 +103,11 @@ describe("endurance plan UI", () => {
   });
   it("opens on the week of today", async () => {
     const begun = mk("2027-03-01", "run", null); await openSaved(begun); await expectWeek(begun, 1, E3);
+  });
+  it("moves on with the day while it stays open: the start, and the week it shows", async () => {
+    const begun = mk("2027-03-01", "run", null); await openSaved(begun); await expectWeek(begun, 1, E3);
+    await wait(7 * 24 * 60); await expectWeek(begun, 2, E3);
+    await tap("Cycling"); await wait(8 * 24 * 60); await tap("Preview plan"); await expectWeek(mk("2027-03-18", "ride", null), 0, R3);
   });
   it("creates cycling plan with no pace and leaves run plan intact", async () => {
     await openSaved(RUNS); await tap("Cycling"); expect(screen.queryByLabelText("Pace minutes")).toBeNull();

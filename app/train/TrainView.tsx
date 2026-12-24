@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState, useSyncExternalStore } from "react";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import "@/app/jados-train.css";
@@ -17,15 +18,18 @@ import Training from "@/components/jados/Training";
 import TrainingArea from "@/components/training/TrainingArea";
 import { useNights } from "@/components/training/useNights";
 import { useToday } from "@/components/training/useToday";
-import HealthSourcesSheet from "@/components/HealthSourcesSheet";
-import { parseProgramDoc, storedActiveProgram, subscribeActiveProgram } from "@/lib/training/active-program";
+import { parseProgramDoc, programOver, storedActiveProgram, subscribeActiveProgram } from "@/lib/training/active-program";
 import { useBodyDashboard } from "@/lib/health/body-page";
+
+// Three pages open this sheet. Loaded on demand it ships once, not once per page.
+const HealthSourcesSheet = dynamic(() => import("@/components/HealthSourcesSheet"), { ssr: false });
 
 export default function TrainView() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const programRaw = useSyncExternalStore(subscribeActiveProgram, storedActiveProgram, () => null);
-  const hasActiveProgram = parseProgramDoc(programRaw) !== null;
+  const program = parseProgramDoc(programRaw);
   const today = useToday();
+  const hasActiveProgram = program !== null && !programOver(program, today);
   const { daily: state, chart, estimate, estimateStatus, retryEstimate, pendingProposal, profile, reload, onProposalDecided } = useBodyDashboard(today);
   const slept = useNights(today, state !== null && !state.disabled);
   const week = chart.map((d) => ({ ...d, sleep_minutes: slept(d.local_date) ?? null })); // Never the row's own total: it can add up two nights.

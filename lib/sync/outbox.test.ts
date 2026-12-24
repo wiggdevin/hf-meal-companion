@@ -70,7 +70,7 @@ describe("drainOutbox", () => {
       .toMatchObject({ conflicts: 1, applied: 0 });
     const q = await firstOp();
     expect([q.base_rev, q.payload, q.op_id !== OP.op_id]).toEqual([5, expect.objectContaining({ cups: 7 }), true]);
-    expect(await getRow(h, "water_log", DAY)).toMatchObject({ cups: 7, rev: 5 });
+    expect(await getRow(h, "water_log", DAY)).toMatchObject({ cups: 7, rev: 6 });
   });
   it("rebases on the op's intent, not on the server row in the mirror", async () => {
     await putRow(h, "plan_days", DAY, { local_date: DAY, floor_day: false, rev: 5 });
