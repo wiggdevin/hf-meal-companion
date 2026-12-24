@@ -27,14 +27,18 @@ export const namedAllergenHints = (text: string | null | undefined, extraKeys: r
 const CRUSTACEAN_CLASS_TAGS = new Set(["crustacean", "crustaceans", "shellfish"]);
 const tagCovers = (tag: string, key: string): boolean => allergenKey(tag) === key
   || (key === "crustacean" && CRUSTACEAN_CLASS_TAGS.has(tag.toLowerCase().trim().replace(/^en:/, "")));
-const OTHER_GRAIN = "(?:barley|rye|oats?|malt)";
+const OTHER_GRAIN = "(?:barley|rye|oats?|malt)", NOT_JOINED = "(?!(?:and|or|with)\\b)";
 /** Gluten that a label says is absent, or ties to a grain other than wheat: "no gluten", "corn gluten", "rye flour (gluten)", "gluten (oats, barley)". */
-const EXPLAINED_GLUTEN = [/\bno gluten\b/g, /\bno (?:(?!contain)[a-z ,])*\bor gluten\b/g, /\b(?:barley|rye|oat|corn|maize|rice) gluten\b/g,
-  new RegExp(`\\b${OTHER_GRAIN}(?: [a-z]+)* ?[([] ?(?:contains )?gluten ?[)\\]]`, "g"),
-  new RegExp(`\\bgluten ?(?:[([:]|from )(?:[ ,]|(?:${OTHER_GRAIN}|malted|and|or)\\b)+(?=[)\\].;]|$)`, "g")];
+const EXPLAINED_GLUTEN = [
+  /\bno\sgluten\b/g, /\bno(?:\s(?!contain)[a-z]+)+\sor\sgluten\b/g,
+  /(?<=^|[.;!]\s?)(?:contains\s)?no\s(?:(?!contain|with\b|may\b|but\b)[a-z,\s])*\s(?:or|nor|and)\s[a-z\s]+(?=[.;!]|$)/g, // a whole sentence: "no egg, gluten or soy"
+  /(?<=(?:^|[,.;:(]|\band|\bor)\s?)(?:barley|rye|oat|corn|maize|rice) gluten\b/g,
+  new RegExp(`\\b${OTHER_GRAIN}(?:\\s${NOT_JOINED}[a-z]+)*\\s?[([]\\s?(?:contains:?\\s)?gluten\\s?[)\\]]`, "g"),
+  new RegExp(`\\bgluten\\s?(?:[([:]|from\\s)(?:[\\s,]|(?:${OTHER_GRAIN}|corn|maize|rice|malted|extract|flour|and|or)\\b)+(?=[)\\].;]|$)`, "g"),
+];
 /** A label that says "gluten" and not from which grain cannot rule wheat out: the dietary map's wheat entry falls back to contains_gluten. */
-const leavesWheatOpen = (text: string): boolean =>
-  /\bgluten\b/.test(EXPLAINED_GLUTEN.reduce((cur, said) => cur.replace(said, " "), text.toLowerCase().replace(/\s+/g, " ")));
+const leavesWheatOpen = (text: string): boolean => /\bgluten\b/.test(EXPLAINED_GLUTEN.reduce((cur, said) => cur.replace(said, " "),
+  text.toLowerCase().replace(/[_*\d]+/g, " ").replace(/[^\S\n]+/g, " ").replace(/ ?\n\s*/g, "\n").trim()));
 export function deriveEvidence(name: string, input: {
   ingredientsText: string | null | undefined; labelComplete: boolean;
   tags?: readonly string[] | null; foodName?: string | null;

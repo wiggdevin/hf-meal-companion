@@ -122,7 +122,9 @@ describe("allergenFinding: major, named, crustacean and cross-contact", () => {
   it("asks for a check on wheat when a complete label says gluten and not from which grain", () => {
     const open = { outcome: "unknown", text: "Check the label for wheat", checkable: true };
     for (const text of ["Water, gluten, salt.", "Water, sugar, salt. Contains: Gluten.", "Water, sugar, salt. May contain gluten.",
-      "Water, corn gluten, gluten, salt.", "Water, barley malt, gluten, salt.", "Water, rice, salt. Contains: Milk Oats Gluten."]) {
+      "Water, corn gluten, gluten, salt.", "Water, barley malt, gluten, salt.", "Water, rice, salt. Contains: Milk Oats Gluten.",
+      "Water, sugar, _gluten_, salt.", "Water, oats and natural flavor (gluten), salt.", "Water, malt and spices (contains gluten), salt.",
+      "Water, sugar, salt. Contains:\nSoy\nCorn\nGluten.", "Water, rice, no artificial flavors, soy, gluten, malt or gluten.", "Water, sugar, salt. No milk, contains gluten and soy."]) {
       expect(complete(text), text).toBe(true);
       expect(af("wheat", { ingredientsText: text }), text).toMatchObject(open);
       expect(af("wheat", { stored: NL, ingredientsText: text }), text).toMatchObject(open);
@@ -138,7 +140,8 @@ describe("allergenFinding: major, named, crustacean and cross-contact", () => {
   it("still clears wheat when the gluten comes from another grain, or the label says there is none", () => {
     for (const text of ["Water, barley malt, salt.", "Water, corn gluten, salt.", "Water, barley malt extract (gluten), salt.",
       "Water, salt, malt vinegar (contains gluten).", "Water, sugar, salt. Contains: gluten (oats, barley).", "WATER, SUGAR, SALT. CONTAINS GLUTEN: RYE.",
-      "Water, sugar, salt. Contains gluten from barley.", "Water, rice, salt. Contains no milk, egg or gluten.", "Water, rice, salt. No gluten."]) {
+      "Water, sugar, salt. Contains gluten from barley.", "Water, rice, salt. Contains no milk, egg or gluten.", "Water, rice, salt. No gluten.",
+      "Rice, corn, salt. No egg, gluten or nuts.", "Water, rice, salt. Contains no milk and gluten.", "Water, sugar, salt. Contains gluten from corn.", "Water, barley malt\n(contains: gluten), salt."]) {
       expect(af("wheat", { ingredientsText: text }).outcome, text).toBe("absent");
     }
     expect(de("wheat", { ingredientsText: "Water, rye, salt.", labelComplete: true, tags: ["gluten"] })).toEqual(NL);
