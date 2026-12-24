@@ -67,6 +67,8 @@ const INIT_FEED: FeedState = {
   posts: [], nextCursor: null, loadingMore: false, settledKey: null, error: null, errorKind: "initial",
 };
 type FilterState = { section: "feed" | "discover" | "clubs"; tab: FeedTab; circle: string | null; search: string };
+/** Two filters with the same key show the same feed. */
+const feedKeyOf = (f: FilterState) => `${f.tab}:${f.circle ?? ""}:${f.search.trim()}`;
 function feedParams(f: FilterState) {
   const t = f.search.trim(), isTag = t.startsWith("#") || t.includes("-"), isUnder8 = /^under\s*\$?8/i.test(t);
   return {
@@ -134,7 +136,7 @@ export default function CommunityWorkspace() {
 
   const { me } = acct;
   const canLoadFeed = Boolean(me?.adultVerified && me.socialOptedIn && me.hasProfile);
-  const feedKey = `${filter.tab}:${filter.circle ?? ""}:${filter.search.trim()}`;
+  const feedKey = feedKeyOf(filter);
   const feedLoading = canLoadFeed && feed.settledKey !== feedKey;
   const visiblePosts = savedOnly ? feed.posts.filter((p) => p.viewerSaved) : feed.posts;
   const isMember = Boolean(canLoadFeed && me?.profile && !acct.minorLocked);
@@ -257,7 +259,7 @@ export default function CommunityWorkspace() {
     let live = true;
     void fetchFeed(undefined, () => live);
     return () => { live = false; };
-  }, [canLoadFeed, filter.tab, filter.circle, filter.search]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [canLoadFeed, feedKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const patchPosts = (fn: (prev: SocialPostView[]) => SocialPostView[]) => setFeed((p) => ({ ...p, posts: fn(p.posts) }));
   const patchPost = (id: string, patch: Partial<SocialPostView>) =>
@@ -274,10 +276,11 @@ export default function CommunityWorkspace() {
     }
   }
 
-  const updateFilter = (patch: Partial<FilterState>, reset = false) => {
-    if (reset) {
+  const updateFilter = (patch: Partial<FilterState>) => {
+    // The feed loads again only for a new key, so it is emptied only then.
+    if (feedKeyOf({ ...filter, ...patch }) !== feedKey) {
       feedEpochRef.current += 1;
-      setFeed((p) => ({ ...INIT_FEED, settledKey: p.settledKey }));
+      setFeed(INIT_FEED);
       setActionErr(null);
     }
     setFilter((p) => ({ ...p, ...patch }));
@@ -288,15 +291,11 @@ export default function CommunityWorkspace() {
   const selectSeg = (next: CommunitySegment) => {
     if (next === "clubs" || next === "discover") { updateFilter({ section: next }); return; }
     const tab = next === "following" ? "following" : "for_you";
-    updateFilter({ section: "feed", tab }, filter.tab !== tab);
+    updateFilter({ section: "feed", tab });
   };
 
   // Following hides the search box, so a tag tapped there opens For You, where the filter can be seen and cleared.
-  const onTag = (tag: string) => {
-    const search = `#${tag}`;
-    const tab = filter.tab === "following" ? "for_you" : filter.tab;
-    if (search !== filter.search || tab !== filter.tab) updateFilter({ tab, search }, true);
-  };
+  const onTag = (tag: string) => updateFilter({ tab: filter.tab === "following" ? "for_you" : filter.tab, search: `#${tag}` });
   const onLike = (post: SocialPostView) => {
     const liked = !post.viewerLiked;
     void runOpt(
@@ -485,7 +484,7 @@ export default function CommunityWorkspace() {
                       )}
                       <div role="group" aria-label="Feed filter" className="pill-in flex gap-1 rounded-full p-1">
                         {FEED_TABS.map((i) => (
-                          <Chip key={i.id} selected={filter.tab === i.id} onClick={() => updateFilter({ tab: i.id }, filter.tab !== i.id)}>
+                          <Chip key={i.id} selected={filter.tab === i.id} onClick={() => updateFilter({ tab: i.id })}>
                             {i.label}
                           </Chip>
                         ))}
@@ -494,7 +493,7 @@ export default function CommunityWorkspace() {
                         {circleChips.map((c) => (
                           <Chip
                             key={c.slug} selected={filter.circle === c.slug}
-                            onClick={() => updateFilter({ circle: filter.circle === c.slug ? null : c.slug }, true)}
+                            onClick={() => updateFilter({ circle: filter.circle === c.slug ? null : c.slug })}
                           >
                             {c.label}
                           </Chip>
@@ -502,7 +501,7 @@ export default function CommunityWorkspace() {
                       </div>
                       <SearchField
                         id="community-search" label="Search city or tag" value={filter.search}
-                        onValueChange={(search) => updateFilter({ search }, true)}
+                        onValueChange={(search) => updateFilter({ search })}
                         placeholder='Search city or tag (e.g. "LA", "under $8")'
                       />
                     </div>
