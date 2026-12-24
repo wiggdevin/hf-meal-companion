@@ -1,6 +1,7 @@
 /** JADOS 07a Clubs & Challenges store (service_role only, after requireAdultSocialUser). */
 import { randomBytes, randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { uuidV5 } from "@/lib/foods/uuid5";
 import { HttpError } from "@/lib/server/auth";
 import { chunk, fetchAllRows, fetchByKeyChunks, IN_CHUNK_SIZE } from "@/lib/server/paged-read";
 import type { AdultSocialContext } from "@/lib/server/social-auth";
@@ -21,6 +22,13 @@ type CreatorSummary = { publicProfileId: string; handle: string; displayName: st
 const CLUB_COLS = "id,slug,name,description,focus,creator_profile_id,is_active,created_at,updated_at";
 const CHALLENGE_COLS = "id,club_id,title,summary,metric_kind,starts_on,ends_on,created_by,is_active,created_at";
 const DEFAULT_CLUB_LIMIT = 100;
+const CREATE_NS = "6a0c1f52-7d8e-4c39-b1a4-2f9e5d7c8b10";
+/** A repeated request gets the same row id, so it finds the first row and adds no second one. */
+const createId = async (kind: "club" | "challenge", profileId: string, requestId?: string): Promise<string> =>
+  requestId ? uuidV5(CREATE_NS, `${kind}:${profileId}:${requestId}`) : randomUUID();
+const readCreated = async <T>(admin: SupabaseClient, tbl: string, cols: string, id: string, requestId?: string): Promise<T | null> =>
+  requestId ? (await mustData(soc(admin, tbl).select(cols).eq("id", id).eq("is_active", true).maybeSingle(),
+    "Could not check for an earlier request.") ?? null) as T | null : null;
 const clubNotFound = () => fail404("club_not_found", "Club not found.");
 const chalNotFound = () => fail404("challenge_not_found", "Challenge not found.");
 const upsertMem = (admin: SupabaseClient, tbl: string, row: Record<string, unknown>, conflict: string, msg: string) =>
@@ -150,34 +158,36 @@ async function requireClubMembership(admin: SupabaseClient, clubId: string, prof
   if (!data) throw new HttpError(403, "club_membership_required", message);
 }
 export async function createClub(admin: SupabaseClient, ctx: AdultSocialContext & { publicProfileId: string },
-  input: { name: string; description?: string; focus: ClubFocus; slug?: string }): Promise<SocialClubView> {
-  const [cleanName, cleanDesc, clubId] = [input.name.trim(), (input.description ?? "").trim(), randomUUID()];
-  await moderatePair(admin, clubId, cleanName, cleanDesc, ctx.userId);
-  const explicitSlug = input.slug?.trim().toLowerCase();
-  const baseSlug = explicitSlug || slugify(cleanName);
-  let candidateSlug = baseSlug;
-  const taken = () => new HttpError(409, "club_slug_taken", "A club with that slug already exists.");
-  if (await mustData(soc(admin, "clubs").select("id").eq("slug", candidateSlug).maybeSingle(), "Could not verify club slug.")) {
-    if (explicitSlug) throw taken();
-    candidateSlug = randomSlug(baseSlug);
-  }
-  const nowIso = new Date().toISOString();
-  let insertedClub: ClubRow | null = null;
-  for (let attempt = 0; attempt < (explicitSlug ? 1 : 4); attempt += 1) {
-    const { data, error } = await soc(admin, "clubs").insert({id: clubId, slug: candidateSlug, name: cleanName, description: cleanDesc,
-      focus: input.focus, creator_profile_id: ctx.publicProfileId, is_active: true, created_at: nowIso, updated_at: nowIso,
-    }).select(CLUB_COLS).single();
-    if (!error && data) { insertedClub = data as ClubRow; break; }
-    if (errCodeOf(error) === "23505") {
+  input: { name: string; description?: string; focus: ClubFocus; slug?: string; requestId?: string }): Promise<SocialClubView> {
+  const [cleanName, cleanDesc] = [input.name.trim(), (input.description ?? "").trim()];
+  const clubId = await createId("club", ctx.publicProfileId, input.requestId);
+  const readSaved = () => readCreated<ClubRow>(admin, "clubs", CLUB_COLS, clubId, input.requestId);
+  let club = await readSaved();
+  if (!club) {
+    await moderatePair(admin, clubId, cleanName, cleanDesc, ctx.userId);
+    const explicitSlug = input.slug?.trim().toLowerCase();
+    const baseSlug = explicitSlug || slugify(cleanName);
+    let candidateSlug = baseSlug;
+    const taken = () => new HttpError(409, "club_slug_taken", "A club with that slug already exists.");
+    if (await mustData(soc(admin, "clubs").select("id").eq("slug", candidateSlug).maybeSingle(), "Could not verify club slug.")) {
       if (explicitSlug) throw taken();
-      candidateSlug = randomSlug(baseSlug); continue;
+      candidateSlug = randomSlug(baseSlug);
     }
-    throw fail503("Could not create club.");
+    const nowIso = new Date().toISOString();
+    for (let attempt = 0; !club && attempt < (explicitSlug ? 1 : 4); attempt += 1) {
+      const { data, error } = await soc(admin, "clubs").insert({id: clubId, slug: candidateSlug, name: cleanName, description: cleanDesc,
+        focus: input.focus, creator_profile_id: ctx.publicProfileId, is_active: true, created_at: nowIso, updated_at: nowIso,
+      }).select(CLUB_COLS).single();
+      if (!error && data) club = data as ClubRow;
+      else if (errCodeOf(error) !== "23505") throw fail503("Could not create club.");
+      else { club = await readSaved(); candidateSlug = randomSlug(baseSlug); }
+    }
+    if (!club) throw taken();
   }
-  if (!insertedClub) throw taken();
-  await upsertMem(admin, "club_members", { club_id: clubId, profile_id: ctx.publicProfileId, role: "owner", joined_at: nowIso },
+  // Also for a repeated request: the first one may have saved the club and then failed here.
+  await upsertMem(admin, "club_members", { club_id: clubId, profile_id: ctx.publicProfileId, role: "owner", joined_at: club.created_at },
     "club_id,profile_id", "Could not register club owner.");
-  return clubView(insertedClub, { handle: ctx.profile?.handle ?? "", displayName: ctx.profile?.displayName ?? "" }, 1, true, "owner", []);
+  return clubView(club, { handle: ctx.profile?.handle ?? "", displayName: ctx.profile?.displayName ?? "" }, 1, true, "owner", []);
 }
 export async function joinClub(admin: SupabaseClient, viewerProfileId: string, clubId: string, seedUserId?: string,
 ): Promise<SocialClubView> {
@@ -203,7 +213,8 @@ export async function leaveClub(admin: SupabaseClient, viewerProfileId: string, 
   return { clubId };
 }
 export async function createChallenge(admin: SupabaseClient, ctx: AdultSocialContext & { publicProfileId: string },
-  input: { clubId: string; title: string; summary?: string; metricKind: ChallengeMetricKind; startsOn: string; endsOn: string },
+  input: { clubId: string; title: string; summary?: string; metricKind: ChallengeMetricKind; startsOn: string; endsOn: string;
+    requestId?: string },
 ): Promise<SocialChallengeView> {
   if (!isCalendarDate(input.startsOn) || !isCalendarDate(input.endsOn) || input.endsOn < input.startsOn) {
     throw new HttpError(400, "invalid_date_range", "Challenge dates must be valid YYYY-MM-DD dates with endsOn on or after startsOn.");
@@ -211,16 +222,23 @@ export async function createChallenge(admin: SupabaseClient, ctx: AdultSocialCon
   await readVisibleClubOrThrow(admin, ctx.publicProfileId, input.clubId, ctx.userId);
   await requireClubMembership(admin, input.clubId, ctx.publicProfileId, "Join this club before creating a challenge.");
   const [cleanTitle, cleanSummary] = [input.title.trim(), (input.summary ?? "").trim()];
-  const [challengeId, nowIso] = [randomUUID(), new Date().toISOString()];
-  await moderatePair(admin, challengeId, cleanTitle, cleanSummary, ctx.userId);
-  const inserted = await mustData(soc(admin, "challenges").insert({
-    id: challengeId, club_id: input.clubId, title: cleanTitle, summary: cleanSummary, metric_kind: input.metricKind,
-    starts_on: input.startsOn, ends_on: input.endsOn, created_by: ctx.publicProfileId, is_active: true, created_at: nowIso,
-  }).select(CHALLENGE_COLS).single(), "Could not create challenge.");
-  if (!inserted) throw fail503("Could not create challenge.");
-  await upsertMem(admin, "challenge_participants", { challenge_id: challengeId, profile_id: ctx.publicProfileId, joined_at: nowIso },
+  const challengeId = await createId("challenge", ctx.publicProfileId, input.requestId);
+  const readSaved = () => readCreated<ChallengeRow>(admin, "challenges", CHALLENGE_COLS, challengeId, input.requestId);
+  let challenge = await readSaved();
+  if (!challenge) {
+    await moderatePair(admin, challengeId, cleanTitle, cleanSummary, ctx.userId);
+    const { data, error } = await soc(admin, "challenges").insert({
+      id: challengeId, club_id: input.clubId, title: cleanTitle, summary: cleanSummary, metric_kind: input.metricKind,
+      starts_on: input.startsOn, ends_on: input.endsOn, created_by: ctx.publicProfileId, is_active: true,
+      created_at: new Date().toISOString(),
+    }).select(CHALLENGE_COLS).single();
+    challenge = !error ? data as ChallengeRow | null : errCodeOf(error) === "23505" ? await readSaved() : null;
+  }
+  if (!challenge) throw fail503("Could not create challenge.");
+  await upsertMem(admin, "challenge_participants",
+    { challenge_id: challengeId, profile_id: ctx.publicProfileId, joined_at: challenge.created_at },
     "challenge_id,profile_id", "Could not enroll challenge creator.");
-  return challengeView(inserted as ChallengeRow, ctx.profile?.handle ?? "", 1, true);
+  return challengeView(challenge, ctx.profile?.handle ?? "", 1, true);
 }
 export async function joinChallenge(admin: SupabaseClient, viewerProfileId: string, challengeId: string, seedUserId?: string,
 ): Promise<SocialChallengeView> {

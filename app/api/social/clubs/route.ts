@@ -12,19 +12,21 @@ const METRICS = ["sessions", "consistency_learning", "distance_km"] as const;
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,46}[a-z0-9]$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const uuid = z.string().uuid();
+const requestId = uuid.optional();
 
 const clubsPostSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("create_club"), name: z.string().trim().min(2).max(60),
     description: z.string().trim().max(300).optional(), focus: z.enum(FOCUSES),
     slug: z.string().trim().toLowerCase().regex(SLUG_RE, "Slug must be 3-48 lowercase letters, digits, or hyphens.").optional(),
+    requestId,
   }),
   z.object({ action: z.literal("join_club"), clubId: uuid }),
   z.object({ action: z.literal("leave_club"), clubId: uuid }),
   z.object({
     action: z.literal("create_challenge"), clubId: uuid, title: z.string().trim().min(2).max(80),
     summary: z.string().trim().max(300).optional(), metricKind: z.enum(METRICS),
-    startsOn: z.string().regex(DATE_RE), endsOn: z.string().regex(DATE_RE),
+    startsOn: z.string().regex(DATE_RE), endsOn: z.string().regex(DATE_RE), requestId,
   }),
   z.object({ action: z.literal("join_challenge"), challengeId: uuid }),
   z.object({ action: z.literal("leave_challenge"), challengeId: uuid }),
