@@ -35,7 +35,9 @@ export async function forgetLoggedEntry(date: string, entryId: string, h: Accoun
   removeExtra(date, entryId); opts.onRemoved?.();
   await dropQueuedOps(h, entryId);
   await deleteRow(h, "log_entries", entryId).catch(() => undefined);
-  if (neverOnTheWire(records, queued, mirror, card, entryId) || (deferred === true && !(await isCommitting(entryId)) && nothingSent(records, queued, mirror, entryId))) {
+  // A waiting entry that a sync is sending right now needs its delete kept, or it comes back from the server.
+  if (deferred !== "sending" && (neverOnTheWire(records, queued, mirror, card, entryId)
+    || (deferred === "waiting" && !(await isCommitting(entryId)) && nothingSent(records, queued, mirror, entryId)))) {
     await clearPending(h, entryId);
     return "done";
   }
