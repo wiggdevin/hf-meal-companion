@@ -147,8 +147,13 @@ export async function applyMoveEntry(action: Extract<CoachAction, { kind: "move_
   const h = ctx.account ?? accountHandle(), found = dateOf(action.entryId);
   if (!found) return { status: "failed", reason: "That entry is not on this phone." };
   await retime(h, action.entryId, found.date, action.at, ctx.tz);
-  return { status: "applied", token: { kind: "move_entry", date: found.date, entryId: action.entryId, previousAt: found.entry.at } };
+  return { status: "applied", token: { kind: "move_entry", date: found.date, entryId: action.entryId, previousAt: found.entry.at,
+    movedTo: entryHere(found.date, action.entryId).at } };
 }
 export async function undoMoveEntry(token: Extract<UndoToken, { kind: "move_entry" }>): Promise<void> {
+  // An older receipt does not say which time the coach set.
+  if (token.movedTo && Date.parse(entryHere(token.date, token.entryId).at) !== Date.parse(token.movedTo)) {
+    throw new Error("That meal has another time since, so Undo left it alone.");
+  }
   await queueMove(accountHandle(), token.entryId, token.date, { eaten_at: token.previousAt }, new Date(token.previousAt).toISOString());
 }
