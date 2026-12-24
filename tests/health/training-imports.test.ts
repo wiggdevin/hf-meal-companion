@@ -89,6 +89,41 @@ describe("training session imports", () => {
     await t.unlink(live.id, importA, randomUUID());
     expect(await t.link(live.id, importA, req1)).toMatchObject({ status: "replayed", linked: null });
   });
+  it("JE-001: one Apple Health workout sent by two sources counts once, is linked once and is removed once", async () => {
+    const send = (source_id: string, created_at: string, over: Record<string, unknown> = {}, user = USER_ID) => {
+      expect(t.db.insert("health_workouts", user, { user_id: user, source_id, vendor_workout_id: "FIXTURE-WK-05A", modality: "strength",
+        start_time: at(0).toISOString(), end_time: at(60).toISOString(), tz: "America/New_York", active_kcal: 320, created_at,
+        health_sources: { kind: "apple_healthkit" }, ...over })).toBeNull();
+      return t.db.tables.health_workouts.at(-1)!.id as string;
+    };
+    const shown = async () => (await t.workoutsOn()).map((w) => w.id), [JAN, FEB] = ["2027-01-01T00:00:00Z", "2027-02-01T00:00:00Z"];
+    // Connected again: the first stored row stays, in either order of arrival, and takes the energy it misses.
+    for (const flip of [false, true]) {
+      t.reset();
+      const add = [() => send("old", JAN, { active_kcal: null }), () => send("new", FEB)];
+      const ids = flip ? [add[1](), add[0]()].reverse() : [add[0](), add[1]()];
+      expect([await shown(), await t.dayOf()]).toEqual([[ids[0]], ONCE]);
+    }
+    send("new", FEB, { vendor_workout_id: "ANOTHER" }); // The same times under another id are another workout.
+    expect((await shown()).length).toBe(2);
+
+    // The row with the person's effort stays. Removing it leaves no copy behind and never reaches another account.
+    t.reset(); send("old", JAN); const rated = send("new", FEB, { rpe: 8 }), theirs = send("theirs", JAN, {}, OTHER_USER);
+    expect((await t.workoutsOn()).map((w) => [w.id, w.rpe])).toEqual([[rated, 8]]);
+    expect(await refusal(deleteWorkout(t.mine(), USER_ID, rated, 7))).toEqual([409, "stale"]);
+    expect(t.wk().length).toBe(2);
+    await deleteWorkout(t.mine(), USER_ID, rated, 1);
+    expect([await shown(), t.db.workouts(OTHER_USER).map((w) => w.id)]).toEqual([[], [theirs]]);
+
+    // A session linked to either copy counts once; one the person unlinked stays apart from both.
+    for (const pick of [0, 1]) {
+      t.reset(); const sid = await t.finish(), ids = [send("old", JAN), send("new", FEB)];
+      await t.link(sid, ids[pick], randomUUID());
+      expect([await shown(), await t.dayOf()]).toEqual([[ids[0]], ONCE]);
+      await t.unlink(sid, ids[pick], randomUUID());
+      expect((await t.dayOf()).week[0]).toBe(2);
+    }
+  });
   it("carries RPE/kcal fallback, restores manual on delete, and filters candidates within ±1 day", async () => {
     const sid = await t.finish([finOp(at(60), 1, { rpe: 9, activeKcal: 410 })]);
     const wid = t.watch(at(121), at(180), { modality: "strength", activeKcal: null });
