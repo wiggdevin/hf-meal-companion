@@ -118,11 +118,13 @@ describe("cut species, pescatarian, look-alikes, Option A, holds and reason voca
     const ruled = (foodName: string, label?: string) => evaluatePolicy(rule, policyEv({ foodRefId: "f1", allergenTags: [],
       category: [], onEatsList: true, foodName, profileRules: rule.profileRules, ...(label ? lbl(label) : {}) })).verdict;
     for (const f of ["Dry mead", "Milk stout", "Baltic porter", "Czech pilsner", "Hard seltzer", "Hard lemonade", "Makgeolli", "Kvass",
-      "Pear cider", "Ginger kombucha", "Water kefir", "Soy sauce", "Soya sauce", "Soy-sauce", "Pale ales", "Tamari", "Miso paste", "Fermented plum drink", "Vanilla extract"]) {
+      "Pear cider", "Ginger kombucha", "Water kefir", "Soy sauce", "Soya sauce", "Soy-sauce", "Pale ales", "Tamari", "Miso paste", "Fermented plum drink", "Vanilla extract",
+      "Double IPA", "Session IPAs", "Hard-seltzer", "Hard seltzers", "Oatmeal stouts", "Meads", "Spiked seltzer", "Hard iced tea",
+      "Hard root beer", "Lemon shandy", "Kölsch", "Ko\u0308lsch", "Bock", "Hard black cherry seltzer", "Hard strawberry lemonade", "Spiked tea", "Spiked punch", "Hard  seltzer", "Malt beverage"]) {
       expect(ruled(f, "Water, sugar, salt."), f).toBe("unverified");
       expect(ruled(f), f).toBe("unverified");
     }
-    for (const f of ["Lemonade", "Seltzer water", "Porterhouse roll", "Apple cider vinegar", "Ginger beer", "Tomato sauce", "Snack"]) {
+    for (const f of ["Lemonade", "Seltzer water", "Porterhouse roll", "Apple cider vinegar", "Ginger beer", "Ginger ale", "Tomato sauce", "Snack", "Iced tea", "Meadow herb tea", "Root beer", "Hard tea biscuits", "Hard soda bread", "Hard root beer candy", "Hard candy", "Cherry lemonade"]) {
       expect(ruled(f, "Water, sugar, salt."), f).toBe("allowed");
     }
     expect(ruled("Beer", "Water, sugar, salt.")).toBe("blocked");
