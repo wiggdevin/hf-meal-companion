@@ -7,8 +7,8 @@
 import { z } from "zod";
 import { checkFact, FACT_TOPICS, factWords, type CoachFact, type FactTopic, type MemoryOp } from "@/lib/coach/account-memory";
 import {
-  AGAINST, ALWAYS, CHANGED, CHANGES, CUTS, DATED, FILLER, FIRST_PERSON, FORGETS, HOW_OFTEN, isPromise, LEAVES_OUT, LIGHT, LIGHT_FOR_STYLE, MEALS, MOMENT, MY_BODY, namesIn, NEVER, NO, NOT_PLAIN, NOT_SURE, NOW, OFFERS, OFTEN, ONCE, ORDERS, OTHERS, OVER,
-  PEOPLE, PLAIN, QUESTION, REMINDS, SAYS, SENSITIVE, SINCE, STOCK, STORY, STYLE, TASTE, TO_MEMORY, WANT, YES,
+  A_TIME, AGAINST, AIMS, ALWAYS, CHANGED, CHANGES, CUTS, DATED, FILLER, FIRST_PERSON, FOOD_SAID, FORGETS, GOALS, HOW_OFTEN, isPromise, LEAVES_OUT, LIGHT, LIGHT_FOR_STYLE, MEALS, MOMENT, MY_BODY, namesIn, NEVER, NO, NO_FOOD, NOT_PLAIN, NOT_SURE, NOW, OFFERS, OFTEN, ONCE, ORDERS, OTHERS, OVER,
+  PEOPLE, PLAIN, QUESTION, REMINDS, SAYS, SENSITIVE, SINCE, STAYS, STOCK, STORY, STYLE, TALK, TASTE, TO_MEMORY, USUAL, WANT, YES,
 } from "@/lib/coach/learn-words";
 import type { MemoryAsk } from "@/lib/coach/memory-note";
 import { mentionsSymptom } from "@/lib/profile/taste-safety";
@@ -58,8 +58,10 @@ const isRule = (text: string) => { const c = checkFact(text); return (!c.ok && c
 /** They tell a food rule: not "can I have fish?", not "log my burger without cheese". */
 const tellsRule = (message: string) => sentences(message).some((s) => { const words = factWords(s); return !s.trim().endsWith("?") && !QUESTION.test(words) && !ORDERS.test(words) && isRule(s); });
 
-/** Around a plain statement: a filler, a question, an order or another plain one. "When I travel", "because my gym is closed" and "sorry, 7" say more. */
-const quiet = (text: string) => { const w = factWords(text); return FILLER.test(`${w} `) || QUESTION.test(w) || (ORDERS.test(w) && !/(?<!for )\b(?:that|it|this)\b|\b\w+day\b|tomorrow|tonight/.test(w)) || (PLAIN.test(w) && !NOT_PLAIN.test(w) && !ONCE.test(w)); };
+/** Around a plain statement: a filler, a question, an order or another plain one. "When I travel", "because my gym is closed" and "sorry, 7" say more.
+ * "What can I have tonight?" makes "I work late" one evening, and does nothing to a statement that `stays`. */
+const quiet = (text: string, stays: boolean) => { const w = factWords(text), asks = text.trim().endsWith("?") || QUESTION.test(w), once = ONCE.test(w);
+  return FILLER.test(`${w} `) || (asks && (stays || !once)) || (ORDERS.test(w) && (stays || !once) && !/(?<!for )\b(?:that|it|this|them)\b|\b\w+day\b/.test(w)) || (PLAIN.test(w) && !NOT_PLAIN.test(w) && !once); };
 /** What decides about a fact: the clause of the quote, or the whole sentence when the clause has no "I" and no taste of its own. `alone`: all around it is quiet. */
 type Said = { clause: string; sentence: string; alone: boolean };
 function around(message: string, quote: string, fact: string): Said | null {
@@ -70,12 +72,12 @@ function around(message: string, quote: string, fact: string): Said | null {
   const clause = factWords(at < 0 ? sentence : clauses[at]), own = FIRST_PERSON.test(clause);
   // A question tells nothing. In "I train at noon, what should I eat?" only the last clause asks.
   if ((QUESTION.test(clause) && !reminder) || (asked && (at < 0 || at === clauses.length - 1 || !own))) return null;
-  const others = !/:(?!\d)|["“]/.test(message) && all.every((s, i) => i === nth || s.trim().endsWith("?") || s.split(CLAUSE).every(quiet));
+  const stays = STAYS.test(clause), calm = (c: string) => quiet(c, stays), others = !/:(?!\d)|["“]/.test(message) && all.every((s, i) => i === nth || (s.trim().endsWith("?") && calm(s)) || s.split(CLAUSE).every(calm));
   if (at < 0 || !(own || TASTE.test(clause))) return { clause: sentence, sentence, alone: others };
   const from = sentence.indexOf(clauses[at]), before = sentence.slice(0, from < 0 ? sentence.indexOf(clauses[at].slice(2)) : from);
   // "My wife says: I eat late" is not theirs.
   if (/[:"“]\s*$/.test(before) && (PEOPLE.test(factWords(before)) || SAYS.test(factWords(before)))) return null;
-  return { clause: clauses[at].replace(/^\W*(?:please )?(?:(?:can|could|will) you (?:please )?)?(?:remember|note|keep in mind) that /i, ""), sentence, alone: others && clauses.every((c, i) => i === at || quiet(c)) };
+  return { clause: clauses[at].replace(/^\W*(?:please )?(?:(?:can|could|will) you (?:please )?)?(?:remember|note|keep in mind) that /i, ""), sentence, alone: others && clauses.every((c, i) => i === at || calm(c)) };
 }
 /** "I skip breakfast and eat lunch at 11" says two things: the second starts with the verb of the fact. */
 function clausesOf(sentence: string, verb: string | undefined): string[] {
@@ -126,13 +128,26 @@ function aboutThem(fact: string, clause: string): boolean {
   const words = factWords(clause), told = factWords(fact), whose = /^(?:(?:and|but|so|also) )?my (\w+)/.exec(words)?.[1], their = (re: RegExp) => re.test(words) && !re.test(told);
   return !MY_BODY.test(words) && namesIn(clause).every((name) => fact.includes(name)) && !their(PEOPLE) && !their(OTHERS) && (whose === undefined || /^(?:favou?rite|usual|weekly|daily|goal)$/.test(whose) || stems(told).includes(stem(whose)));
 }
+const FOLLOWS = new Set(USUAL.map(stem)), WITH_GOALS = new Set([...USUAL, ...GOALS].map(stem)), HOW_TO_TALK = new Set([...LIGHT_FOR_STYLE, ...TALK].map(stem));
+/** Every word after the verb is on a list: "on crutches", "in my car" and "2 meals left" are not. Only of food any word fits, in its own place. */
+function usual(topic: FactTopic, clause: string): boolean {
+  const words = factWords(clause), food = topic === "food" ? FOOD_SAID.exec(words) : null, places = [...clause.matchAll(/\b(?:in|at|near|from) ([A-Z]\w+)/g)].map((m) => stem(factWords(m[1])));
+  if (topic === "style") return stems(clause).every((w) => HOW_TO_TALK.has(w));
+  if ((topic === "goal" && !AIMS.test(words)) || (/\b(?:budget|spend)\b/.test(words) && !(A_TIME.test(words) && /\d/.test(words)))) return false;
+  // "I eat oats" may be this meal; "every morning" makes it a habit.
+  if (food && ((food[1] && !HOW_OFTEN.test(words)) || stems(food[2]).length > 4 || (!food[1] && NO_FOOD.test(food[2])))) return false;
+  const list = topic === "goal" ? WITH_GOALS : FOLLOWS, rest = (food ? words.replace(food[0], " ") : words.replace(PLAIN, " ")).replace(/\bon (?:food|groceries)\b/, " ");
+  return stems(rest).every((w) => list.has(w) || /\d/.test(w) || WEEKDAY.test(w) || places.includes(w) || (food !== null && /^(?:big|favou?rit)$/.test(w)));
+}
+/** The coach asked about today, or offered two things: the answer holds for that. */
+const forNow = (lastCoach: string | null) => { const q = sentences(lastCoach ?? "").findLast((s) => s.trim())?.trim() ?? "", w = factWords(q); return q.endsWith("?") && (ONCE.test(w) || OFFERS.test(w) || / or |day\b/.test(w)); };
 /** Kept without a question only when the clause is a plain statement and the fact leaves nothing out. */
-function plain(topic: FactTopic, fact: string, { clause, sentence, alone }: Said, message: string): boolean {
+function plain(topic: FactTopic, fact: string, { clause, sentence, alone }: Said, { message, lastCoach }: Told): boolean {
   const words = factWords(clause), told = factWords(fact), lasts = /\d|noon|days|nights|morning|evening|home/.test(told) || TASTE.test(told), all = `${told} ${factWords(sentence)}`, raw = told.split(" "), kept = new Set(stems(fact)), light = (w: string) => LIGHT.has(w) || (w === "now" && lasts) || (topic === "style" && LIGHT_FOR_STYLE.has(w));
   const rest = spaced(clause.replace(/\bevery (?=\w+day\b)/gi, "")).split(" ").filter((w) => !light(w) && !raw.includes(w) && !kept.has(stem(SAME[w] ?? w)));
   // "I work late on Friday" may be one Friday.
   const oneDay = days(content(clause)).length === 1 && !HOW_OFTEN.test(words);
-  return alone && rest.length === 0 && !oneDay && (topic === "style" ? ALWAYS.test(words) : PLAIN.test(words) && !NOT_PLAIN.test(words) && (topic === "goal" || !DATED.test(words)))
+  return alone && rest.length === 0 && !oneDay && usual(topic, clause) && !forNow(lastCoach) && (topic === "style" ? ALWAYS.test(words) : PLAIN.test(words) && !NOT_PLAIN.test(words) && (topic === "goal" || !DATED.test(words)))
     && topic !== "health" && topic !== "people" && !SENSITIVE.test(all) && !PEOPLE.test(all) && (topic === "food" || namesIn(fact).length === 0) && !mentionsSymptom(sentence) && (against(fact) === 0 || !mentionsSymptom(message));
 }
 const FORGET_STEMS = new Set("forget delete remove erase memory memories fact stopped quit gave up used more longer about what when where which how remember".split(" ").map(stem));
@@ -173,7 +188,7 @@ export function learnFrom(lines: readonly string[] | undefined, told: Told, newI
     const twin = facts.find((f) => same(f.text, text)), changed = old && old !== twin && standsIn(old.text, text, said.sentence) ? old : undefined;
     if (twin) { learned.known = true; if (changed) learned.ops.push({ op: "remove", ...leave(changed) }); continue; }
     const replaces = changed && leave(changed), kept = { topic, body: text, basis: "said" as const };
-    if (!plain(topic, text, said, message)) learned.asks.push({ id: newId(), topic, text, ...(replaces ? { replaces } : {}) });
+    if (!plain(topic, text, said, told)) learned.asks.push({ id: newId(), topic, text, ...(replaces ? { replaces } : {}) });
     else learned.ops.push(replaces ? { op: "replace", ...replaces, ...kept } : { op: "add", id: newId(), ...kept });
   }
   return learned;

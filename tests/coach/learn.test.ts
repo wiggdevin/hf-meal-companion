@@ -21,7 +21,8 @@ describe("what the coach learns", () => {
     ["I train at 6.30 am on Mondays, what should I eat today?", "training|Trains at 6.30 am on Mondays|I train at 6.30 am on Mondays"],
     ["I train at 6 so what should I eat before?", "training|Trains at 6|I train at 6"], ["I train mon wed fri", "training|Trains on Mondays, Wednesdays and Fridays|I train mon wed fri"],
     ["I can't get enough of olives", "food|Loves olives|I can't get enough of olives"], ["I like chicken more than fish", "food|Prefers chicken to fish|I like chicken more than fish"],
-    ["I want to lose weight", "goal|Wants to lose weight|I want to lose weight"], ["Be brief with me", "style|Wants brief answers|Be brief with me"],
+    ["I want to lose weight", "goal|Wants to lose weight|I want to lose weight"], ["I eat oats every morning", "food|Eats oats every morning|I eat oats every morning"], ["I'm a big fan of olives", "food|Is a big fan of olives|a big fan of olives"],
+    ["I live in Leeds. What can I have tonight?", "life|Lives in Leeds|I live in Leeds"], ["I work late on Fridays. What can I have tonight?", "schedule|Works late on Fridays|I work late on Fridays"],
     ["Please keep your answers short!", "style|Likes short answers|keep your answers short"], ["I train at 6:30am twice a week", "training|Trains at 6.30 am 2 times a week|I train at 6:30am twice a week"],
   ])("keeps “%s”", (message, line) => { expect(kept(message, line)).toBe(`add ${line.split("|")[1]}`); });
   it.each([
@@ -51,7 +52,7 @@ describe("what the coach learns", () => {
     ["what somebody by name does", "Anna works nights on Sundays", "schedule|Works nights on Sundays|works nights on Sundays"], ["what their coach does", "My coach trains at 6", "training|Trains at 6|trains at 6"], ["what a partner does", "My SO eats at 9", "schedule|Eats at 9|eats at 9"],
     ["where they are", "I'm on the bus", "life|Is on the bus|I'm on the bus"], ["what is in the kitchen", "I have rice and eggs", "food|Has rice and eggs|I have rice and eggs"], ["a wish for one meal", "I want pizza for dinner", "schedule|Wants pizza for dinner|I want pizza for dinner"], ["an order at the table", "More rice please", "food|Wants more rice|More rice please"], ["a greeting", "Good morning coach", "style|Good morning|Good morning coach"],
     ["one time, in the past", "I skipped lunch", "schedule|Skipped lunch|I skipped lunch"], ["one day as every week", "I train on Monday", "training|Trains every Monday|I train on Monday"], ["a secret", "My password is hunter2", "life|Password is hunter2|My password is hunter2"], ["words for a crisis", "I'm suicidal", "life|Is suicidal|I'm suicidal"],
-    ["a food that they cut", "I quit sugar", "food|Quit sugar|I quit sugar"], ["the only food they eat", "I only eat fish", "food|Only eats fish|I only eat fish"], ["a food that makes them ill", "I throw up from kiwi", "food|Throws up from kiwi|I throw up from kiwi"],
+    ["a food that they cut", "I quit sugar", "food|Quit sugar|I quit sugar"], ["a food that they cut down", "I eat less sugar", "food|Eats less sugar|I eat less sugar"], ["a food that they do not cook", "I don't cook meat", "food|Does not cook meat|I don't cook meat"], ["a life that they hate", "I hate my life", "life|Hates life|I hate my life"], ["the only food they eat", "I only eat fish", "food|Only eats fish|I only eat fish"], ["a food that makes them ill", "I throw up from kiwi", "food|Throws up from kiwi|I throw up from kiwi"],
     ["a partner's taste", "My bf hates olives", "food|Dislikes olives|hates olives"], ["a flatmate's taste", "I live with Tom who hates olives", "food|Dislikes olives|hates olives"], ["a dog's hours", "My dog eats at 7", "schedule|Eats at 7|eats at 7"], ["what a wife says", "My wife says: I eat too late", "schedule|Eats too late|I eat too late"],
     ["an order for a meal", "Put lentils in my lunch", "food|Puts lentils in lunch|Put lentils in my lunch"], ["an order for a plan", "Make me a plan where I train at 5", "training|Trains at 5|I train at 5"],
     ["a mood", "I don't feel like pasta", "food|Dislikes pasta|I don't feel like pasta"], ["one dish", "I didn't like the lentils", "food|Dislikes lentils|I didn't like the lentils"], ["a part of a no", "I don't always eat breakfast", "schedule|Does not eat breakfast|I don't always eat breakfast"],
@@ -60,6 +61,10 @@ describe("what the coach learns", () => {
     ["no quote", "I train at noon", "training|Trains at noon|"], ["a broken line", "I train at noon", "Trains at noon"],
     ["too many parts", "I train at noon", "training|Trains|at noon|I train at noon|m1"],
   ])("does not keep %s", (_why, message, line) => { expect(kept(message, line)).toBeNull(); });
+  it("asks when the coach's question was about today, or offered two things", () => {
+    for (const lastCoach of ["What time do you train today?", "Do you train at 6 or at 7?", "When do you train next week?", "What are you doing on Sunday?", "Shall I plan your training?"]) expect(kept("I train at 6", "training|Trains at 6|I train at 6", { lastCoach }), lastCoach).toBe("ask Trains at 6");
+    for (const lastCoach of ["What time do you train?", "You train today."]) expect(kept("I train at 6", "training|Trains at 6|I train at 6", { lastCoach }), lastCoach).toBe("add Trains at 6");
+  });
   it("reads a short answer together with the question it answers, and only then", () => {
     const line = "training|Trains in the morning|yes", lastCoach = "Good. Do you train in the morning?";
     expect(kept("Yes", line, { lastCoach })).toBe("ask Trains in the morning");
@@ -93,6 +98,36 @@ describe("what the coach learns", () => {
     ["I use an inhaler before training", "training|Uses an inhaler before training|I use an inhaler before training"], ["I'm single", "life|Is single|I'm single"], ["I love this soup", "food|Loves soup|I love this soup"], ["I sleep badly", "schedule|Sleeps badly|I sleep badly"], ["I don't have an oven", "life|Has no oven|I don't have an oven"],
     ["I need 5 meals a day", "schedule|Needs 5 meals a day|I need 5 meals a day"], ["I eat lunch now", "schedule|Eats lunch|I eat lunch now"], ["I work late on Friday", "schedule|Works late on Friday|I work late on Friday"],
     ["Answer in one word", "style|Answers in one word|Answer in one word"], ["I train on 14 March", "training|Trains on 14 March|I train on 14 March"], ["I work at a church", "life|Works at a church|I work at a church"], ["I live near my parents", "life|Lives near parents|I live near my parents"], ["I train after Leo", "training|Trains after Leo|I train after Leo"],
+    // The verb is plain and what follows it is not: private, for once, or another thing than it seems.
+    ["I walk on crutches", "life|Walks on crutches|I walk on crutches"],
+    ["I live in my car", "life|Lives in car|I live in my car"],
+    ["I shop at a food bank", "budget|Shops at a food bank|I shop at a food bank"],
+    ["I eat to cope", "food|Eats to cope|I eat to cope"],
+    ["I like men", "food|Likes men|I like men"],
+    ["I can't walk", "life|Cannot walk|I can't walk"],
+    ["I drink 6 beers every day", "food|Drinks 6 beers every day|I drink 6 beers every day"],
+    ["I eat before dialysis every day", "food|Eats before dialysis every day|I eat before dialysis every day"],
+    ["I get up 5 times a night", "schedule|Gets up 5 times a night|I get up 5 times a night"],
+    ["I have 2 meals left", "schedule|Has 2 meals left|I have 2 meals left"],
+    ["I work the weekend", "schedule|Works the weekend|I work the weekend"],
+    ["I prefer option 2", "food|Prefers option 2|I prefer option 2"],
+    ["I like both", "food|Likes both|I like both"],
+    ["My budget is gone", "budget|Budget is gone|My budget is gone"],
+    ["My budget is 10 for dinner", "budget|Budget is 10 for dinner|My budget is 10 for dinner"],
+    ["I eat 2 eggs", "food|Eats 2 eggs|I eat 2 eggs"],
+    ["I train in 20", "training|Trains in 20|I train in 20"],
+    ["I hate training late", "goal|Hates training late|I hate training late"],
+    ["I work late", "schedule|Works late|I work late"],
+    ["I'm not a fan", "life|Is not a fan|I'm not a fan"],
+    ["I train more than 3 times a week", "training|Trains 3 times a week|I train more than 3 times a week"],
+    ["I don't train enough", "training|Does not train|I don't train enough"],
+    ["Be brief with me", "style|Wants brief answers|Be brief with me"],
+    ["Never answer like a pirate", "style|Never answers like a pirate|Never answer like a pirate"],
+    ["I love old songs and long rainy evenings", "food|Loves old songs and long rainy evenings|I love old songs and long rainy evenings"], ["I sleep more", "schedule|Sleeps more|I sleep more"],
+    ["I eat more than 3 eggs every day", "food|Eats 3 eggs every day|I eat more than 3 eggs every day"], ["I like everything", "food|Likes everything|I like everything"], ["I eat nothing on Mondays", "schedule|Eats nothing on Mondays|I eat nothing on Mondays"],
+    // The words next to it say that it is for today.
+    ["I train at 6. Make me something quick for tonight", "training|Trains at 6|I train at 6"],
+    ["I train at 5, can you move my lunch today?", "training|Trains at 5|I train at 5"], ["I finish work at 8. What is quick this evening?", "schedule|Finishes work at 8|I finish work at 8"], ["I eat pasta every Friday, log them", "food|Eats pasta every Friday|I eat pasta every Friday"],
     // Plain, but the words around it say more.
     ["I work late today. I eat at 9", "schedule|Eats at 9|I eat at 9"],     ["I'm in Rome, so I eat late", "schedule|Eats late|I eat late"], ["I train at noon because my gym is closed", "training|Trains at noon|I train at noon"], ["I train at 6. Sorry, 7", "training|Trains at 6|I train at 6"], ["On holiday now. I eat late", "schedule|Eats late|I eat late"], ["I train at 6. Make that 7", "training|Trains at 6|I train at 6"],
   ])("asks before it keeps “%s”", (message, line) => { expect(kept(message, line)).toBe(`ask ${line.split("|")[1]}`); });
@@ -116,7 +151,7 @@ describe("what the coach learns", () => {
     expect(learn("Forget that", ["training||Forget that|m1", "life||Forget that|m2"], at)).toMatchObject({ ops: [{ op: "remove", id: "f1", rev: 1 }], was });
     for (const message of ["Forget when I train", "Delete the fact about when I train", "I stopped training", "I no longer train on weekdays"]) expect(kept(message, `training||${message}|m1`, at), message).toBe("remove");
     expect(kept("I don't live in Leeds any more", "life||I don't live in Leeds any more|m2", at)).toBe("remove");
-    for (const message of ["What should I eat today?", "I don't like rice", "Don't forget to log my lunch", "I always forget breakfast", "Remove the rice from my lunch in Leeds", "Forget when I train", "I stopped eating rice", "Did I say I stopped living in Leeds?", "I live in Leeds but don't work there"])
+    for (const message of ["What should I eat today?", "I don't like rice", "Don't forget to log my lunch", "I always forget breakfast", "Remove the rice from my lunch in Leeds", "Forget when I train", "Forget my life in Leeds", "Forget about my Leeds life", "I stopped eating rice", "Did I say I stopped living in Leeds?", "I live in Leeds but don't work there"])
       expect(kept(message, `life||${message}|m2`, at), message).toBeNull();
     for (const [message, ref] of [["That's wrong, lunch was rice", "m1"], ["I moved my call to noon", "m1"], ["My wife no longer trains", "m1"], ["I stopped at Aldi in Leeds", "m2"], ["Tom moved to Leeds", "m2"], ["Forget that", "m2"], ["Forget the rice at noon", "m1"], ["Forget that lunch at noon", "m1"], ["Which day do I train? Forget that", "m1"]])
       expect(kept(message, `life||${message}|${ref}`, at), message).toBeNull();

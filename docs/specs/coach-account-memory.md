@@ -50,8 +50,13 @@ that cut is met.
 5. **Ask first, unless it is plain.** A fact is kept without a question only when all of this holds:
    - the clause is on the list of plain statements (`PLAIN` in `learn-words.ts`): a habit ("I train …", "I
      eat …"), a taste, a home, a job, a budget, a goal, or how the coach should answer every time;
+   - every word after the verb is on a list too (`USUAL`): a time, a day, a number, how often, a usual
+     place, a kind of training. "I walk on crutches", "I live in my car" and "I have 2 meals left" hold a
+     word that is not on it. Only the food of a taste or of a habit can be any word;
    - the fact leaves out no word of it except small ones ("really", "usually");
-   - every other sentence of the message is a plain statement too, a question, an order or a filler;
+   - every other sentence of the message is a plain statement too, a question, an order or a filler, and
+     none of them is about today, unless the fact says how often or is a taste, a home or a job;
+   - the coach's last question was not about today and offered nothing to choose from;
    - it is not about health, belief or another person, by the model's topic or by a word list.
 
    Everything else that rule 3 lets through is asked about. The list says what is plain, not what is
