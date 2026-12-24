@@ -16,6 +16,10 @@ export function parseDayExercises(value: unknown): DayExercises[] {
   return good.length === value.length && new Set(good.map((v) => v.date)).size === good.length ? good.map(({ date, exercises }) => ({ date, exercises })) : [];
 }
 
+/** The list after those of the changes that it can take. */
+export const changeWhatFits = (list: readonly string[], changes: readonly ExerciseChange[]): string[] =>
+  changes.reduce<string[]>((now, change) => { const next = changeExercises(now, [change]); return "reason" in next ? now : next; }, [...list]);
+
 /** The list after all of the changes, or why none of them is made. */
 export function changeExercises(list: readonly string[], changes: readonly ExerciseChange[]): string[] | { reason: string } {
   const after = [...list], at = (name: string) => after.findIndex((x) => exerciseKey(x) === exerciseKey(name));
