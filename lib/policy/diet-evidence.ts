@@ -43,7 +43,12 @@ const OTHER_RED_SPECIES = /\b(?:lamb|mutton|goat|venison|bison)\b/;
 const NOT_BEEF_SPECIES = /\b(?:lamb|mutton|goat|venison)\b/;
 const PORK_SPECIES = /\b(?:pork|ham|boar|pig|hog)\b/;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const lowerText = (e: DietEvidence) => [e.foodName, e.ingredientsText].filter(Boolean).join(" ").toLowerCase();
+/**
+ * The name and the label, read as one text and, when both are there, read apart too. Read as one, "red wine" and
+ * "Vinegar, beef" hide the wine; read apart, "Cheddar, raw" and "Milk, salt" hide the raw milk.
+ */
+export const nameAndLabel = (e: Pick<DietEvidence, "foodName" | "ingredientsText">): string[] =>
+  [...new Set([" ", " | "].map((between) => [e.foodName, e.ingredientsText].filter(Boolean).join(between)))];
 const names = (text: string, words: readonly string[], exclusions: readonly string[] = []) => {
   const stripped = exclusions.reduce((cur, p) => cur.replaceAll(p, " "), text);
   return words.some((w) => new RegExp(`(^|[^a-z])${escape(w)}([^a-z]|$)`).test(stripped));
@@ -96,7 +101,7 @@ function classNames(facet: TextFacet, e: DietEvidence): boolean {
 
 function textFacetOutcome(facet: TextFacet, e: DietEvidence): FacetOutcome {
   const related = RELATED_ALLERGENS[facet];
-  if (namesFacet(facet, lowerText(e)) || tagged(e, related) || storedListed(e, related) || classNames(facet, e)) return "present";
+  if (nameAndLabel(e).some((text) => namesFacet(facet, text.toLowerCase())) || tagged(e, related) || storedListed(e, related) || classNames(facet, e)) return "present";
   if (held(e, related)) return "unknown";
   if (classRulesOut(facet, e)) return "absent";
   if (facet === "alcohol") return alcoholLabelRulesOut(e) ? "absent" : "unknown";
