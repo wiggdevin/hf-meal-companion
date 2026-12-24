@@ -38,7 +38,8 @@ describe("moving a workout", () => {
   });
   it("changes places with the workout that stands there", () => {
     expect(moveWorkout(h, { from: MON, to: WED }, MON)).toMatchObject({ moved: { names: [A], swapped: [{ name: B, to: [MON] }], weeks: 1 } });
-    expect([MON, WED, FRI].map(on)).toEqual([B, A, C]);
+    expect([MON, WED, FRI].map(on)).toEqual([B, A, C]); const swapped = readAccountItem(h, PROGRAM_DOC_KEY)!;
+    expect(moveWorkout(h, { from: WED, to: MON }, MON), "and back").toMatchObject({ moved: { names: [A], swapped: [{ name: B, to: [WED] }], weeks: 1 } }); expect([MON, WED, FRI].map(on)).toEqual([A, B, C]); writeAccountItem(h, PROGRAM_DOC_KEY, swapped);
     expect(moveWorkout(h, { from: MON, to: FRI }, MON)).toMatchObject({ moved: { names: [B], swapped: [{ name: C, to: [MON] }] } }); expect([MON, WED, FRI].map(on)).toEqual([C, A, B]);
   });
   it("moves it in every week that is left, and leaves the weeks behind", () => {
@@ -134,6 +135,15 @@ describe("moving several at once", () => {
   it("brings a missed workout to a day that another one of them leaves", () => {
     expect(moveWorkouts(h, { moves: [m(MON, WED), m(WED, THU)] }, TUE)).toMatchObject({ moved: { names: [A, B], swapped: [] } }); expect(days.map(on)).toEqual([null, null, A, B, C, null]);
   });
+  it("moves them into the week behind too, and says which of them had to give way", () => {
+    const next = (n: number, date: string) => shiftCalendarDay(date, 7 * n), weeks = () => [0, 1, 2, 3].map((n) => days.map((d) => on(next(n, d))?.slice(-1) ?? "-").join("")), again = () => writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(program()));
+    expect(moveWorkouts(h, { moves: [m(MON, FRI), m(FRI, next(1, MON))], everyWeek: true }, MON), "the last Friday has no Monday behind it").toMatchObject({ moved: { names: [A, C], weeks: 4, swapped: [{ name: C, to: [MON] }] } });
+    expect(weeks()).toEqual(["C-B-A-", "C-B-A-", "C-B-A-", "C-B-A-"]); again();
+    expect(moveWorkouts(h, { moves: [m(FRI, THU), m(next(1, MON), FRI)], everyWeek: true }, FRI), "this Thursday is over").toMatchObject({ moved: { weeks: 4, swapped: [{ name: C, to: [next(1, MON)] }] } });
+    expect(weeks()).toEqual(["A-B-A-", "C-BCA-", "--BCA-", "--BC--"]); again();
+    expect(moveWorkouts(h, { moves: [m(FRI, next(1, MON)), m(next(1, MON), next(1, FRI))], everyWeek: true }, MON)).toMatchObject({ moved: { weeks: 3, swapped: [] } });
+    expect(weeks()).toEqual(["A-B-C-", "C-B-A-", "C-B-A-", "C-B-A-"]);
+  });
   it("never loses or doubles a workout, once or every week", () => {
     let seed = 11; const pick = <T,>(list: readonly T[]) => { seed = (seed * 1103515245 + 12345) % 2147483648; return list[(seed >> 8) % list.length]; };
     const count = () => dates.map(on).filter(Boolean).sort(), all = count(); let done = 0;
@@ -166,6 +176,12 @@ describe("a week that was planned by name", () => {
     expect(moveWorkout(h, { from: later, to: "2027-03-13" }, WED)).toEqual({ state: "refused", reason: "Your training plan does not cover that day." }); expect(readAccountItem(h, SCHEDULE_KEY)).toBe(before);
     expect(moveWorkout(h, { from: later, to: "2027-03-16", everyWeek: true }, WED), "the hidden first week stays hidden").toMatchObject({ moved: { weeks: 3 } });
     expect(["2027-03-09", WED, "2027-03-16", later].map(on)).toEqual([null, B, "Upper body", null]);
+  });
+  it("does not mix the days of two plans in one ask", () => {
+    writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(program("2027-02-15"))); writeAccountItem(h, SCHEDULE_KEY, named({ start: WED })); const before = [PROGRAM_DOC_KEY, SCHEDULE_KEY].map((key) => readAccountItem(h, key));
+    const week = { from: "2027-03-17", to: "2027-03-18" }, own = { from: FRI, to: "2027-03-20" };
+    for (const moves of [[week, own], [own, week]]) expect(moveWorkouts(h, { moves }, WED)).toEqual({ state: "refused", reason: expect.stringContaining("two training plans") });
+    expect([PROGRAM_DOC_KEY, SCHEDULE_KEY].map((key) => readAccountItem(h, key))).toEqual(before); expect(moveWorkouts(h, { moves: [week] }, WED).state).toBe("moved");
   });
 });
 

@@ -66,23 +66,26 @@ export function planMoves(plan: MovablePlan, ask: MoveAsk, today: string): Plann
     if (wanted.some((w) => (ask.everyWeek ? weekday(w.origin) === weekday(mine.origin) : w.origin === mine.origin))) return { reason: OWN_DAY };
     wanted.push({ ...mine, from, to });
   }
-  let after = [...plan.moves], why: NoMove | null = null; const ours = new Map<string, number>();
-  for (const days of weeks) {
-    let left = wanted.map((w) => ({ ...w, own: shiftCalendarDay(w.origin, days), to: shiftCalendarDay(w.to, days) })).filter((w) => plan.planned(w.own) === w.name);
-    for (const w of left) ours.set(w.own, days);
-    while (left.length) {
-      // First one whose new day none of the others still holds. Two change places only when each waits for the other.
-      const next = left.find((w) => !left.some((o) => o !== w && placeOf(after, o.own) === w.to)) ?? left[0]; left = left.filter((w) => w !== next);
-      const from = placeOf(after, next.own), origin = originOf(after, next.to), there = origin && plan.planned(origin);
-      if (from === next.to && placeOf(plan.moves, next.own) !== from) continue; // One of the others brought it there.
-      const no = next.to < plan.start || next.to >= plan.end ? "Your training plan does not cover that day." : moveProblem({ from, to: next.to }, { name: next.name, there, asked: next.from }, today);
-      if (!no) { after = withMove(after, { from, to: next.to }, (date) => plan.planned(date) !== null); continue; }
-      why ??= { reason: no, name: next.name }; if (!ask.everyWeek) return why;
-    }
+  let after = [...plan.moves], why: NoMove | null = null;
+  // All weeks in one list: a workout can move into the week behind it.
+  const asked = weeks.flatMap((days) => wanted.map((w) => ({ ...w, days, own: shiftCalendarDay(w.origin, days), to: shiftCalendarDay(w.to, days) }))).filter((w) => plan.planned(w.own) === w.name);
+  for (let left = asked; left.length;) {
+    // First one whose new day none of the others still holds. Two change places only when each waits for the other.
+    const next = left.find((w) => !left.some((o) => o !== w && placeOf(after, o.own) === w.to)) ?? left[0]; left = left.filter((w) => w !== next);
+    const from = placeOf(after, next.own), origin = originOf(after, next.to), there = origin && plan.planned(origin);
+    if (from === next.to && placeOf(plan.moves, next.own) !== from) continue; // One of the others brought it there.
+    const no = next.to < plan.start || next.to >= plan.end ? "Your training plan does not cover that day." : moveProblem({ from, to: next.to }, { name: next.name, there, asked: next.from }, today);
+    if (!no) { after = withMove(after, { from, to: next.to }, (date) => plan.planned(date) !== null); continue; }
+    why ??= { reason: no, name: next.name }; if (!ask.everyWeek) return why;
   }
-  const changed = [...new Set([...plan.moves, ...after].map((m) => m.from))].filter((own) => placeOf(plan.moves, own) !== placeOf(after, own)), swapped = new Map<string, string[]>();
-  for (const own of changed.filter((o) => !ours.has(o)).sort()) { const name = plan.planned(own); if (name) swapped.set(name, [...(swapped.get(name) ?? []), placeOf(after, own)]); }
-  const moved = new Set(changed.flatMap((own) => ours.get(own) ?? [])).size;
+  const on = (moves: readonly WorkoutMove[], date: string) => { const own = originOf(moves, date); return own && plan.planned(own); };
+  const moved = new Set(asked.filter((w) => on(after, w.to) === w.name && on(plan.moves, w.to) !== w.name).map((w) => w.days)).size;
+  // What nobody asked for: another workout that gave way, or one of these where its new day could not take it.
+  const swapped = new Map<string, string[]>();
+  for (const { from: own } of [...plan.moves, ...after].filter((m, i, all) => all.findIndex((x) => x.from === m.from) === i)) {
+    const name = plan.planned(own), to = placeOf(after, own);
+    if (name && to !== placeOf(plan.moves, own) && !asked.some((w) => w.name === name && w.to === to)) swapped.set(name, [...(swapped.get(name) ?? []), to]);
+  }
   return moved ? { after, names: wanted.map((w) => w.name), weeks: moved, swapped: [...swapped].map(([name, to]) => ({ name, to })) } : why ?? { reason: ALREADY };
 }
 
