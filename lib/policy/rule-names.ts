@@ -4,11 +4,11 @@ import { normalizeRuleText } from "@/lib/policy/custom-rules";
 /** One row per food or group: a rule that uses one name covers them all. */
 const SAME_FOOD = [
   "peanut|groundnut|arachis|cacahuate|cacahuete", "soy|soya|soybean|soya bean|soy bean", "soy lecithin|soya lecithin|soybean lecithin",
-  "soy oil|soya oil|soybean oil", "dairy|milk protein|cow milk|cow s milk", "sesame|sesame seed",
+  "soy oil|soya oil|soybean oil", "dairy|milk protein|cow milk|cow s milk", "sesame|sesame seed", "tahini|tahina|sesame paste|sesame seed paste",
   "egg|egg white|egg yolk|yolk|albumen|albumin", "corn|maize|sweetcorn|sweet corn", "corn starch|cornstarch|maize starch",
   "shrimp|prawn", "crayfish|crawfish", "squid|calamari", "mollusc|mollusk", "yogurt|yoghurt", "gelatin|gelatine",
   "canola oil|rapeseed oil", "glucose|dextrose", "stabilizer|stabiliser",
-  "sulfite|sulphite", "canola|rapeseed", "cocoa|cacao", "tapioca|cassava|yuca|manioc", "hazelnut|filbert",
+  "sulfite|sulphite|sulfur dioxide|sulphur dioxide", "canola|rapeseed", "cocoa|cacao", "tapioca|cassava|yuca|manioc", "hazelnut|filbert",
   "msg|monosodium glutamate", "legume|pulse", "grain|cereal", "nightshade|nightshade vegetable",
   "artificial color|artificial colour|color|colour|food color|food colour|food coloring|food colouring|food dye|artificial dye|dye",
 ];
@@ -55,7 +55,7 @@ for (const [group, row] of Object.entries(MEMBERS)) RELATED.set(group, [...(RELA
 
 /** One rule may name several foods ("onion and garlic") or a food's products ("egg products"). */
 const namedFoods = (ruleText: string): string[] => ruleText.split(/[,;/&+]|\b(?:and|or)\b/i)
-  .map((part) => normalizeRuleText(part).replace(/^(?:(?:no|any|all|avoid) )+/, ""))
+  .map(normalizeRuleText).flatMap((part) => [part.replace(/^(?:no|any|all|avoid) /, ""), part.replace(/^(?:(?:no|any|all|avoid) )+/, "")])
   .flatMap((food) => [food, food.replace(/ product$/, "")]).filter(Boolean);
 
 const FIRST_NAMES = new Map(ROWS.flatMap((row) => row.map((name) => [name, row[0]])));

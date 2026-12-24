@@ -58,6 +58,7 @@ describe("group rules", () => {
     ["onion and garlic", "garlic"], ["milk, eggs", "egg"], ["no dairy", "whey"],
     ["peanut butter", "groundnut butter"], ["soya flour", "soy flour"], ["soy flour", "soya flour"], ["soy yogurt", "soya yoghurt"],
     ["no animal products", "honey"], ["avoid all peanuts", "groundnuts"], ["avoid any animal product", "whey"],
+    ["tahini", "tahina"], ["tahina", "tahini"], ["sesame paste", "tahini"], ["sulfur dioxide", "sulfites"], ["sulphur dioxide", "sulphites"], ["avoid no products", "no sugar"],
   ])("a complete label never clears %s under its other name, %s", (rule, word) => {
     expect(onLabel(rule, word)).toBe("unverified");
   });
@@ -67,7 +68,7 @@ describe("group rules", () => {
       ["pork", "beef|chicken"], ["chicken", "beef|fish"], ["salmon", "tuna"], ["corn", "rice|oats"], ["onion", "garlic"],
       ["honey", "sugar"], ["olive oil", "sunflower oil"], ["poultry", "beef|egg"], ["seafood", "chicken"], ["legumes", "rice"],
       ["artificial sweeteners", "sugar|honey"], ["cilantro", "tomato"], ["tree nuts", "tiger nuts"], ["soy lecithin", "sunflower lecithin"], ["onion and garlic", "tomato"],
-      ["peanut butter", "almond butter"], ["soy flour", "rice flour"], ["constructor", "salt"],
+      ["peanut butter", "almond butter"], ["soy flour", "rice flour"], ["tahini", "sesame seeds|sunflower seeds"], ["constructor", "salt"],
     ]) for (const word of words.split("|")) expect(onLabel(rule, word), `${rule}:${word}`).toBe("allowed");
   });
 });
