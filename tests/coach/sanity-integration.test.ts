@@ -101,6 +101,21 @@ describe("coach sanity integration", () => {
       .toEqual([1, ["ok", "unknown", "unknown", "unknown", "unknown", "unknown", "unknown", "unknown"]]);
   });
 
+  it("keeps the scheduled work open until the checked warning is saved", async () => {
+    const draft = annotate(barcode(130, [])), { client, writes } = clientWrites();
+    const check = vi.fn(async () => {
+      await new Promise((done) => setTimeout(done, 20));
+      return { sanityStatus: "warn" as const, warnings: [{ itemId: food.foodRefId, kind: "not_food" as const, level: "not_food" as const,
+        message: "This may not be food or drink." }] };
+    });
+    let after: Promise<unknown> | undefined;
+    startPersistedCoachSanity(client, "user-1", "message-1", { blocks: [block(draft)] }, new AbortController().signal,
+      { check: check as never, schedule: (task) => { after = Promise.resolve(task()); } });
+    await after;
+    expect(writes).toHaveLength(1);
+    expect(JSON.stringify(writes[0])).toContain("This may not be food or drink.");
+  });
+
   it("isolates client graphs, strips private fields, and invokes sanity strictly after persist", () => {
     for (const entry of ["lib/capture/propose.ts", "lib/coach/ui-blocks.ts"]) {
       const g = graphFrom(entry);
