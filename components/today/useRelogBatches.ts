@@ -37,14 +37,14 @@ export function useRelogBatches(onChange: () => void, deps: RelogDeps = {}) {
 
   const start: RelogStart = useCallback((entries, opts) =>
     withLock(`${currentAccountOrNull()?.userId ?? "none"}:${opts.durableKey ?? "relog"}`, async () => {
-      let planned = await planRelog(entries, opts), listed = listRef.current.find((b) => b.opId === planned.opId);
-      if (listed && spendGoneReceipts(listed)) {
-        const stale = listed.opId;
-        listRef.current = listRef.current.filter((b) => b.opId !== stale);
-        setBatches((l) => l.filter((b) => b.opId !== stale));
-        planned = await planRelog(entries, opts); listed = listRef.current.find((b) => b.opId === planned.opId);
+      const user = currentAccountOrNull()?.userId;
+      const stale = new Set(listRef.current.filter((b) => opts.durableKey !== undefined && b.durableKey === opts.durableKey && b.account.userId === user && spendGoneReceipts(b)).map((b) => b.opId));
+      if (stale.size > 0) {
+        listRef.current = listRef.current.filter((b) => !stale.has(b.opId));
+        setBatches((l) => l.filter((b) => !stale.has(b.opId)));
       }
-      const done = await runRelog(listed ?? planned, depsRef.current);
+      const planned = await planRelog(entries, opts);
+      const done = await runRelog(listRef.current.find((b) => b.opId === planned.opId) ?? planned, depsRef.current);
       put(done); changeRef.current(); return done;
     }).catch(() => null), [put, withLock]);
 
