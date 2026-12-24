@@ -20,7 +20,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-async function answer(req: Request, startedAt: number, ctx: ToolContext, client: SupabaseClient) {
+async function answer(req: Request, startedAt: number, ctx: ToolContext, client: SupabaseClient, connected = false) {
   const raw = await readCappedText(req);
   let parsedJson: unknown;
   try { parsedJson = JSON.parse(raw); } catch { throw new HttpError(400, "invalid_json"); }
@@ -46,7 +46,7 @@ async function answer(req: Request, startedAt: number, ctx: ToolContext, client:
       threadId: existing.data ? thread : null, messageId, text,
       now: new Date(startedAt).toISOString(), tz: snapshot.zone ?? "UTC",
     }, {
-      startedAt, signal,
+      startedAt, signal, connected,
       newId: () => { if (!first) return crypto.randomUUID(); first = false; return thread; },
     }),
   });
@@ -62,7 +62,7 @@ export async function POST(req: Request): Promise<Response> {
       return await withTokenUser(req, "read", async ({ userId, tokenId }, admin) => {
         await enforceRateLimit(`mcp:${tokenId}`, 60, 60);
         const ctx = { admin, userId };
-        return answer(req, startedAt, ctx, tokenCoachReads(ctx));
+        return answer(req, startedAt, ctx, tokenCoachReads(ctx), true);
       });
     }
     const { userId, client } = await requireUser(req);

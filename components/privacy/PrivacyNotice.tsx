@@ -20,6 +20,8 @@ const HEALTH_ITEMS = [
     + "goes to the coach like any other message.",
   "A coach message that involves your health notes can go to Google Gemini on a paid plan, with request "
     + "log storage turned off in our project settings.",
+  "What the coach remembers about you, health facts included, goes with your messages to the AI model that answers "
+    + "as the coach. Delete a fact or switch the memory off in Settings and it is no longer sent.",
   "The weekly review sends only seven days of nutrition totals and an energy estimate, not your conditions or notes.",
   "TypeSafe (Jev) sorts and checks requests. It gets only the text a question needs, such as what you type "
     + "to the coach, meal names and the coach's replies, so that text can include health details you wrote. "

@@ -53,6 +53,7 @@ it("streams only verified final text, authoritative state and proposed UI in ord
   expect(rows[0]).toMatchObject({ protocolVersion: "1.0", parentRunId: "parent", threadId: input.threadId });
   expect([rows[1].snapshot, rows[2].stepName, rows[3].content.cards, rows[5].delta, JSON.stringify(rows).includes("forged")])
     .toEqual([snapshot, "coach_turn", [{ type: "chart" }, { kind: "proposal" }], "Verified\nanswer.", false]);
+  expect(turn.mock.calls[0][4].connected, "the person, in the app").toBe(false);
   expect([turn.mock.calls[0][2], turn.mock.calls[0][3], "draft" in turn.mock.calls[0][4]]).toEqual([
     account, { messageId: expect.any(String), threadId: null, text: user.content, tz: "UTC", now: expect.any(String) }, false]);
 });
@@ -62,6 +63,7 @@ it("accepts a read PAT, keeps replay ids stable, and does not fall back to cooki
   await events(await post(input, headers));
   expect(turn.mock.calls[1][3]).toMatchObject({ threadId: newThread, messageId: turn.mock.calls[0][3].messageId });
   expect(claims).not.toHaveBeenCalled();
+  expect(turn.mock.calls.map((c) => c[4].connected), "a connected app gets none of the coach's memory").toEqual([true, true]);
   lookup.mockResolvedValueOnce({ data: [{ id: "t", user_id: account, scopes: ["shopping:read"] }] })
     .mockResolvedValueOnce({ data: [] });
   expect([(await post(input, headers)).status, (await post(input, headers)).status, turn.mock.calls.length]).toEqual([403, 401, 2]);

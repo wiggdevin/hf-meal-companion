@@ -253,6 +253,12 @@ REJECT. See `docs/decisions/2026-09-12-wave4-rulings.md` ruling 1 for the full r
   so free model prose cannot name a food, supplement, symptom, condition, or medication.
 - Medical questions are classified and replaced with the fixed `MEDICAL_DEFLECTION` in
   `lib/server/coach.ts` before any model call. The model pin therefore cannot weaken that refusal.
+- What the coach remembers about a person (`coach_memories`, at most 60 lines of 140 characters, health
+  facts included) goes to the coach's model with each of that person's messages in the app
+  (`renderFacts`, `lib/server/coach-turn/model-context.ts`), behind the same provider attestation as
+  every coach payload. Not with the switch off, not in a turn that a connected app starts, and never
+  to Jev on its own. A reply can repeat a fact, and a connection with `read` can list the person's
+  chats (`list_coach_messages`), so it can read what a reply said.
 
 ## Production rollback
 
