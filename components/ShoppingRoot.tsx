@@ -345,6 +345,8 @@ export default function ShoppingRoot() {
     const rest = withoutId(periods, id);
     setPeriods(rest);
     const wasOpen = snapshot.period?.id === id;
+    // Deleted before it was on screen: go back to the list that still is.
+    if (!wasOpen && s.current.opening === id) void openList(account, snapshot.period?.id ?? null);
     if (wasOpen) {
       s.current.hasSelection = false; s.current.startedPeriod = null;
       void openList(account, currentShoppingPeriod(rest, initialDraft().startDate)?.id ?? cycleOrder(rest)[0]?.id ?? null);
