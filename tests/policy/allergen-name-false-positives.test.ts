@@ -69,3 +69,19 @@ describe("goat milk is dairy, though it contains the letters of oat milk", () =>
     expect(evaluatePolicy(avoiding("dairy"), policyEv({ category: [], foodName: "Oat milk" })).verdict).toBe("unverified");
   });
 });
+
+describe("an allergen statement names milk, not a plant milk", () => {
+  const LIST = "Sugar, rice, salt.";
+  it.each(["Contains soy milk egg", "Contains: Egg Soy Milk.", "CONTAINS\nSOY MILK", "Contains: almonds, coconut milk.",
+    "*Contains soy milk egg.", "May  contain soy milk egg."])("%s", (statement) => {
+    const evidence = { foodName: "Synthetic bar", packaged: true, ingredientsText: `${LIST} ${statement}`, ingredientsTextIsLabel: true };
+    expect(evaluatePolicy(avoiding("dairy"), policyEv(evidence)).verdict).toBe("blocked");
+  });
+  it.each([
+    ["SALT CONTAINS: SOY MILK EGG", true], ["Rice flour, salt CONTAINS SOY MILK EGG", true], ["Sugar, salt May contain soy milk", true],
+    ["Rice, flavor [contains soy milk], salt.", true], ["Oat milk chocolate bar", false], ["WATER CONTAINS 2% OR LESS OF OAT MILK", false],
+    ["Water, coconut milk, salt.", false], ["Cocoa butter, sugar.", false], ["Water, contains 2% or less of oat milk.", false],
+    ["Contains: almonds. Ingredients: water, almond milk.", false], ["The shake contains oat milk", false], ["Contains milk thistle", false],
+  ])("%s names dairy: %s", (text, expected) => expect(textNames("dairy", text)).toBe(expected));
+  it("leaves a custom allergen on coconut milk alone", () => expect(textNames("coconut milk", "Contains coconut milk.")).toBe(true));
+});
