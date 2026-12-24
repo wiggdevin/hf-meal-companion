@@ -1,13 +1,17 @@
 // @vitest-environment jsdom
 /** Coach voice notes on the real Train screen: hearing one, starting its lift, joining by invite, recording and sending. */
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { inspect } from "node:util";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CoachSheets } from "@/components/training/coach/CoachCorner";
 import type { MicHandlers } from "@/lib/capture-mic";
 import { accountHandle } from "@/lib/device/account";
 import { todayIso } from "@/lib/settings/date";
 import type { CoachAction, CoachNote } from "@/lib/training/coach-notes";
 import { coachRoom } from "@/lib/training/coach-room";
+import { dropInvite, heldInvite, holdInvite } from "@/lib/training/held-invite";
 import { LINK_1, LINK_2, NOTE_2, noteOf, speaker, useFakeAudio } from "@/tests/fixtures/jados-health/fake-audio";
+import { OTHER_USER } from "@/tests/fixtures/jados-health/training";
 import { button, chooseExercise, coach, gone, lift, openTrain, reopen, sees, setUpScreen, signal, tap, type } from "@/tests/fixtures/jados-health/training-screen";
 
 const mic = vi.hoisted(() => ({ on: null as MicHandlers | null, stop: vi.fn(), cancel: vi.fn(), refuse: false, allowed: null as Promise<void> | null }));
@@ -132,6 +136,70 @@ describe("an invite", () => {
     coach.answer = () => Response.json({ token: TOKEN }); await openTrain(); await tap("Open"); await tap("Invite someone");
     type("Your name, as they will see it", " Ada "); type("Their name, for your list", "Ben"); await tap("Make the link");
     await sees(`${window.location.origin}/train?coach=${TOKEN}`); expect(asked("invite")).toEqual([{ action: "invite", coachName: "Ada", clientLabel: "Ben" }]);
+  });
+});
+
+describe("an invite that was opened before the account was set up", () => {
+  const h = () => accountHandle(), kept = () => heldInvite(h()), again = async () => { cleanup(); coachRoom(h()).show(null); await openTrain(); };
+  const look = () => Response.json({ coachName: "Ada", accepted: false }), refuse = (error: string, status: number) => Response.json({ error }, { status });
+  const nothing = async () => { await button("Start lift"); await act(async () => {}); expect(screen.queryByRole("dialog")).toBeNull(); };
+  const said = vi.fn(); // The code is in no line of the console, whatever the answer.
+  beforeEach(() => { holdInvite(h(), TOKEN); coach.answer = look; said.mockReset(); for (const level of ["log", "info", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation(said); });
+  afterEach(() => { vi.restoreAllMocks(); expect(inspect(said.mock.calls, { depth: 9 })).not.toContain(TOKEN); });
+  it("is asked on the first visit to Train, joins only on the button, and is gone then", async () => {
+    await openTrain(); await sees("Ada wants to coach you by voice"); expect([asked("accept"), kept()]).toEqual([[], TOKEN]);
+    await tap("Let Ada coach me"); await sees("Connected with Ada."); expect([asked("accept").length, kept()]).toEqual([1, null]);
+    await again(); await nothing();
+  });
+  it("is gone after Not now, and asked again when the sheet was only closed", async () => {
+    await openTrain(); await sees("Ada wants to coach you by voice"); await tap("Close"); await nothing(); expect(kept()).toBe(TOKEN);
+    await again(); await tap("Not now"); await nothing(); expect(kept()).toBeNull(); await again(); await nothing(); expect(asked("accept")).toEqual([]);
+  });
+  it.each([["invite_unusable", 404], ["own_invite", 409]])("is gone once the server refuses it with %s", async (code, status) => {
+    coach.answer = () => refuse(code, status); await openTrain(); await screen.findByRole("alert"); expect(kept()).toBeNull(); await again(); await nothing();
+  });
+  it("is gone when the coach is one they already have", async () => {
+    coach.answer = (a) => a.action === "look" ? look() : refuse("conflict", 409);
+    await openTrain(); await tap("Let Ada coach me"); await sees("You are already connected with this coach."); expect(kept()).toBeNull();
+  });
+  it("waits for the birth date, and says where to give it", async () => {
+    coach.answer = () => refuse("adult_required", 403); await openTrain(); await sees(/Confirm your birth date in Community first/);
+    const link = screen.getByRole("link", { name: "Open Community" }); expect(link.getAttribute("href")).toBe("/community");
+    link.addEventListener("click", (e) => e.preventDefault()); fireEvent.click(link); await nothing(); expect(kept()).toBe(TOKEN);
+    coach.answer = look; await again(); await tap("Let Ada coach me"); await sees("Connected with Ada."); expect(kept()).toBeNull();
+  });
+  it("does not wait for the birth date of someone who says no", async () => {
+    coach.answer = () => refuse("adult_required", 403); await openTrain(); await tap("No, thanks"); await nothing(); expect(kept()).toBeNull();
+  });
+  it("is shown to its own account only", async () => {
+    await reopen("phone", OTHER_USER); await nothing(); expect(coach.asked).toEqual([]);
+  });
+  it("is asked once a visit, also when the page is drawn again, and never takes the place of a newer link or an open sheet", async () => {
+    // Every redraw of Train hands down a new handle of the same account.
+    const page = render(<CoachSheets h={h()} />), redraw = async () => { page.rerender(<CoachSheets h={{ ...h() }} />); await act(async () => {}); };
+    await tap("Close"); await redraw(); expect(screen.queryByRole("dialog")).toBeNull(); page.unmount();
+    const now = "B".repeat(43); window.history.replaceState(null, "", `/train?coach=${now}`); coach.asked = [];
+    const next = render(<CoachSheets h={h()} />); await sees("Ada wants to coach you by voice"); next.rerender(<CoachSheets h={{ ...h() }} />); await act(async () => {});
+    expect(coach.asked.filter((x) => "token" in x && x.token !== now)).toEqual([]); await button("Let Ada coach me"); next.unmount();
+    coachRoom(h()).show({ kind: "coaching" }); render(<CoachSheets h={h()} />); await sees(/Nobody coaches you by voice yet/); expect(screen.queryByRole("button", { name: "Not now" })).toBeNull();
+  });
+  it("is gone when the answer comes after the sheet was closed, and when they are connected already", async () => {
+    let answer = (_: Response) => {}; coach.answer = (a) => a.action === "look" ? look() : new Promise((go) => { answer = go; });
+    await openTrain(); await tap("Let Ada coach me"); await waitFor(() => expect(asked("accept").length).toBe(1)); await tap("Close");
+    await act(async () => { answer(Response.json({ coachName: "Ada" })); }); await waitFor(() => expect(kept()).toBeNull());
+    holdInvite(h(), TOKEN); coach.answer = () => Response.json({ coachName: "Ada", accepted: true }); await again(); await sees("Connected with Ada."); expect(kept()).toBeNull();
+  });
+  it("is still there after a try without a connection", async () => {
+    await signal("offline"); await openTrain(); await screen.findByRole("alert"); expect(kept()).toBe(TOKEN);
+    await signal("online"); await tap("Try again"); await sees("Ada wants to coach you by voice");
+  });
+  it("comes after a link that is opened now, whose answer leaves it alone", async () => {
+    const now = "B".repeat(43); window.history.replaceState(null, "", `/train?coach=${now}`); await openTrain(); await tap("Let Ada coach me"); await sees("Connected with Ada.");
+    expect([asked("accept"), kept()]).toEqual([[{ action: "accept", token: now }], TOKEN]);
+  });
+  it("shows a link that was opened after the setup as before, with nothing kept", async () => {
+    dropInvite(h(), TOKEN); window.history.replaceState(null, "", `/train?coach=${TOKEN}`); coach.answer = () => refuse("adult_required", 403);
+    await openTrain(); await sees(/Confirm your birth date in Community first/); expect([screen.queryByRole("link", { name: "Open Community" }), kept()]).toEqual([null, null]);
   });
 });
 
