@@ -21,6 +21,17 @@ describe("explicit history recall", () => {
     ["What did I say about breakfast earlier?", true],
     ["What should I eat for breakfast?", false],
     ["What was my breakfast plan?", false],
+    ["What did I plan for dinner on Friday?", false],
+    ["what did we plan to eat tomorrow?", false],
+    ["What did I plan for Friday?", false],
+    ["Can you remind me what I planned for lunch tomorrow?", false],
+    ["Can you remind me what I planned for this week?", true],
+    ["What did we plan for the trip?", true],
+    ["What did we plan for the trip this weekend?", true],
+    ["What did I plan for my workout on Friday?", true],
+    ["What did we plan for meal prep?", true],
+    ["What did we decide about dinner on Friday?", true],
+    ["Remind me what I said about dinner?", true],
     ["Please change my breakfast plan", false],
     ["What did I say about breakfast? Change my plan to toast.", false],
     ["What was my breakfast idea, and log it today?", false],
@@ -74,6 +85,14 @@ describe("owner-scoped full-history recall", () => {
     const latest = await recallSavedMessages(broad.client, "u1", FOREIGN, "What did we discuss last time?");
     expect(latest.sources.map((s) => s.seq)).toEqual([130, 129, 128, 127]);
     expect(broad.reads[1].search).toBeUndefined();
+  });
+
+  it("finds what was said, not an older question about the same meal", async () => {
+    const said = { 1: "Salmon for dinner on Friday sounds good", 20: "What did I plan for dinner on Friday?" } as Record<number, string>;
+    const db = fakeDb({ filterAll: true, tables: { coach_threads: [{ id: FOREIGN, user_id: "u1", title: "Food ideas", kind: "chat" }],
+      coach_messages: Object.entries(said).map(([seq, content]) => ({ id: `m${seq}`, thread_id: FOREIGN, user_id: "u1", seq: Number(seq), role: "user", content, created_at: "2026-09-25T14:00:00Z" })) } });
+    const hit = await recallSavedMessages(db.client, "u1", FOREIGN, "What did I say about dinner on Friday?", { includeNeighbors: true });
+    expect(hit.sources.map((s) => s.seq)).toEqual([1]);
   });
 
   it("only accepts bounded syntheses with valid citations", () => {

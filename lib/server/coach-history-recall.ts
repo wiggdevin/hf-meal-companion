@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { historyAnswer, historyExcerpt, historySearchTerms, isPastThreadQuestion, type HistorySource } from "@/lib/coach/history-recall";
+import { asksWhatWasSaid, historyAnswer, historyExcerpt, historySearchTerms, type HistorySource } from "@/lib/coach/history-recall";
 import { ACCOUNT_DAY_LAST_RESORT_ZONE, readAccountZone, resolveAccountDay } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
 
@@ -54,7 +54,7 @@ export async function recallSavedMessages(
   type SourceRow = { id: string; thread_id: string; seq: number; role: "user" | "assistant"; content: string; created_at: string };
   let matches = (result.data ?? []) as SourceRow[];
   if (includeNeighbors) {
-    const statements = matches.filter((r) => !isPastThreadQuestion(r.content));
+    const statements = matches.filter((r) => !asksWhatWasSaid(r.content));
     matches = (statements.length ? statements : matches).slice(0, 4);
   }
   if (includeNeighbors && matches.length && terms) {
