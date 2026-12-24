@@ -81,6 +81,8 @@ vi.mock("@/lib/server/universe-refs", () => ({ universeFoodRefs: vi.fn(async () 
 
 import * as interactRoute from "@/app/api/social/posts/[id]/interact/route";
 import { resetRateLimits } from "@/lib/server/ratelimit";
+import { readRulesToken } from "@/lib/server/rules-clock";
+import { universeFoodRefs } from "@/lib/server/universe-refs";
 
 const loadAdapt = () => import("@/app/api/social/posts/[id]/adapt/route");
 const adaptGet = async (id: string) => (await loadAdapt()).GET(req(`http://localhost/api/social/posts/${id}/adapt`), idParam(id));
@@ -274,6 +276,33 @@ describe("JF-020: Adapt for me preview & save routes", () => {
     expect(newlyAvoided.status).toBe(422);
     expect((await newlyAvoided.json()).error).toBe("recipe_policy_blocked");
     expect(state.db!.tables["public.recipes"]).toHaveLength(0);
+  });
+
+  describe("when one food has never been used before", () => {
+    const NEW_REF = "91000000-0000-4000-8000-000000000099";
+    const keepBoth = (requestId: string) => ({ requestId, rulesToken: { rulesVersion: 5, evidenceVersion: 2 }, choices: [{ seq: 0, action: "keep" }, { seq: 1, action: "keep" }] });
+    beforeEach(() => {
+      state.admittedUniverseIds = ["white-rice-cooked"];
+      const post = state.db!.tables["social.posts"].find((p) => p.id === POST_SAFE)!;
+      post.recipe_payload = { title: "Chicken Rice Bowl", ingredients: [{ name: "Chicken, breast, raw", grams: 170 }, { name: "White rice, cooked", grams: 180 }] };
+      // In the database, the first reference to a food moves the evidence clock.
+      vi.mocked(universeFoodRefs).mockReset().mockImplementation(async (_admin, _userId, ids) => {
+        state.evidenceVersion += 1;
+        return Object.fromEntries(ids.map((id) => [id, { foodRefId: NEW_REF, catalogFoodRevisionId: 7 }]));
+      });
+    });
+
+    it("saves on the first try", async () => {
+      expect((await adaptPost(POST_SAFE, keepBoth("req-first-use"))).status).toBe(200);
+      expect(state.db!.tables["public.recipe_items"].map((i) => i.food_ref_id)).toEqual([REF_CHICKEN, NEW_REF]);
+    });
+
+    it("still refuses when the rules change during the save, before it adds the reference", async () => {
+      vi.mocked(readRulesToken).mockResolvedValueOnce({ rulesVersion: 5, evidenceVersion: 2 }).mockResolvedValueOnce({ rulesVersion: 6, evidenceVersion: 2 });
+      expect((await adaptPost(POST_SAFE, keepBoth("req-late-change"))).status).toBe(409);
+      expect(universeFoodRefs).not.toHaveBeenCalled();
+      expect(state.db!.tables["public.recipes"]).toHaveLength(0);
+    });
   });
 
   it("refuses blocked creator, creator who left community, minor viewer, and opted-out viewer just like Save recipe", async () => {
