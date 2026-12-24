@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, expect, it } from "vitest";
 import { applyIngest } from "@/lib/server/health-ingest";
 import { listWorkoutTracks, readWorkoutTrack, saveWorkoutTrack } from "@/lib/server/workout-tracks";
-import { listWorkouts } from "@/lib/server/workouts";
+import { deleteWorkout, listWorkouts } from "@/lib/server/workouts";
 import { exampleTrack, trackSchema } from "@/lib/training/track";
 import { createTestUsers, HAS_BRANCH, resetUser } from "../helpers/supabase";
 
@@ -48,3 +48,24 @@ it.skipIf(!HAS_BRANCH).each(["workout", "track"])(
     expect(await listWorkouts(a.client, a.userId, date, date)).toEqual([]);
   },
 );
+
+it.skipIf(!HAS_BRANCH)("keeps a removed workout removed when the phone connects again", async () => {
+  const { a, b, admin } = await createTestUsers();
+  owner = a.userId;
+  await Promise.all([resetUser(a.userId), resetUser(b.userId)]);
+  const [removed, other] = [randomUUID().toUpperCase(), randomUUID().toUpperCase()], end = "2027-03-10T19:00:00.000Z";
+  const workout = (vendor_workout_id: string) => ({ vendor_workout_id, modality: "strength", start_time: "2027-03-10T18:00:00.000Z", end_time: end });
+  const connectAndSend = async (userId: string, ids: string[]) => { // Every connection is a new source.
+    const source = { id: randomUUID(), userId, kind: "apple_healthkit" };
+    expect((await admin.from("health_sources").insert({ id: source.id, user_id: userId, kind: source.kind, device_label: "Synthetic phone" })).error).toBeNull();
+    return applyIngest(admin, source, { version: 2, source_kind: source.kind, tz: "UTC", samples: [], sent_at: end, workouts: ids.map(workout) }, new Date(end));
+  };
+  const listed = async (user: typeof a) => (await listWorkouts(user.client, user.userId, "2027-03-10", "2027-03-10"));
+  await connectAndSend(a.userId, [removed]);
+  await deleteWorkout(a.client, a.userId, (await listed(a))[0].id, null);
+  expect(await connectAndSend(a.userId, [removed, other])).toMatchObject({ status: "applied", workouts: { written: 1, skipped: 1 } });
+  expect(await listed(a)).toHaveLength(1);
+  await connectAndSend(b.userId, [removed]);
+  expect(await listed(b)).toHaveLength(1);
+  await resetUser(b.userId);
+});

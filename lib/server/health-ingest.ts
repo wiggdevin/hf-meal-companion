@@ -58,18 +58,31 @@ function withinBulkWindow(samples: NormalizedSample[], now: Date): NormalizedSam
   const oldest = now.getTime() - HEALTHKIT_BULK_WINDOW_DAYS * 86_400_000;
   return samples.filter((s) => !HEALTHKIT_BULK_TYPES.has(s.type) || Date.parse(s.end_time) >= oldest);
 }
+/** A workout the account removed stays removed. The RPC keeps that for each source, and a phone that connects again is a new source:
+ *  it sends its history again. Only the same Apple Health workout id counts, never a similar time. */
+async function withoutRemovedWorkouts(admin: SupabaseClient, source: ResolvedSource, workouts: NormalizedWorkout[]): Promise<NormalizedWorkout[]> {
+  const ids = [...new Set(workouts.map((w) => w.vendor_workout_id))], removed = new Set<string>();
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await admin.from("health_workouts").select("vendor_workout_id").eq("user_id", source.userId)
+      .in("vendor_workout_id", ids.slice(i, i + 100)).not("deleted_at", "is", null);
+    if (error) { console.error("removed workouts read failed", { sourceId: source.id, code: error.code }); throw new HttpError(500, "internal", "could not check the workouts"); }
+    for (const row of (data ?? []) as { vendor_workout_id: string }[]) removed.add(row.vendor_workout_id);
+  }
+  return workouts.filter((w) => !removed.has(w.vendor_workout_id));
+}
 export async function applyIngest(admin: SupabaseClient, source: ResolvedSource, body: unknown, now: Date = new Date()): Promise<HealthIngestResponse> {
   const { result, v2 } = await parsePayload(admin, source, body, now);
   const samples = source.kind === "apple_healthkit" ? withinBulkWindow(result.samples, now) : result.samples;
   const tooOld = result.samples.length - samples.length;
   const base = { p_user_id: source.userId, p_source_id: source.id, p_payload_hash: `\\x${payloadHash(body).toString("hex")}`, p_samples: samples };
-  const recorded = v2 ? await admin.rpc("health_ingest_record_v2", { ...base, p_workouts: v2.workouts, p_deleted: v2.deleted })
+  const workouts = v2 ? await withoutRemovedWorkouts(admin, source, v2.workouts) : [], left = (v2?.workouts.length ?? 0) - workouts.length;
+  const recorded = v2 ? await admin.rpc("health_ingest_record_v2", { ...base, p_workouts: workouts, p_deleted: v2.deleted })
     : await admin.rpc("health_ingest_record", base);
   if (recorded.error) { console.error("health ingest record failed", { sourceId: source.id, code: recorded.error.code }); throw new HttpError(500, "internal", "could not apply the samples"); }
   type RecordRow = { event_id: string; is_new: boolean; accepted: number; updated: number; skipped: number; workouts_written?: number; workouts_skipped?: number; deleted?: number };
   const row = (Array.isArray(recorded.data) ? recorded.data[0] : recorded.data) as RecordRow | null;
   if (!row?.event_id) throw new HttpError(500, "internal", "could not record the ingest event");
-  const extras = v2 ? { workouts: { written: row.is_new ? row.workouts_written ?? 0 : 0, skipped: row.is_new ? row.workouts_skipped ?? 0 : 0 }, deleted: row.is_new ? row.deleted ?? 0 : 0 } : {};
+  const extras = v2 ? { workouts: { written: row.is_new ? row.workouts_written ?? 0 : 0, skipped: row.is_new ? (row.workouts_skipped ?? 0) + left : 0 }, deleted: row.is_new ? row.deleted ?? 0 : 0 } : {};
   return row.is_new
     ? { event_id: row.event_id, status: "applied", accepted: row.accepted ?? 0, updated: row.updated ?? 0, skipped: (row.skipped ?? 0) + tooOld, rejected: result.rejected, ...extras }
     : { event_id: row.event_id, status: "duplicate", accepted: 0, updated: 0, skipped: 0, rejected: [], ...extras };
