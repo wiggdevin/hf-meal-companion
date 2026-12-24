@@ -39,7 +39,8 @@ export function profileFacetOutcome(facet: string, evidence: ProfileFacetEvidenc
   const text = [evidence.foodName, evidence.ingredientsText].filter(Boolean).join(" ");
   if (NEW_FACET_SET.has(facet)) {
     const [asOne, apart] = nameAndLabel(evidence).map((text) => evaluateNewFacet(facet as NewFacet, { text, nutrientsPerServing: evidence.nutrientsPerServing }));
-    return asOne === "unknown" && apart === "present" ? "present" : asOne;
+    if (apart !== "present" || asOne === "present") return asOne;
+    return asOne === "absent" ? "unknown" : "present"; // a phrase that only the two form together ("canned" + "tuna") clears nothing
   }
   if (facet.startsWith(ALLERGEN_PREFIX)) return textNames(allergenKey(facet.slice(ALLERGEN_PREFIX.length)), evidence.ingredientsText) ? "present" : "unknown";
   if (facet.startsWith(FOOD_NAMED_PREFIX)) return namesFood(facet.slice(FOOD_NAMED_PREFIX.length), text) ? "present" : "unknown";
