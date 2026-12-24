@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { readTrainingPlan } from "@/lib/coach/training-plan-client";
 import { bindAccount, closeAccount, unbindAccount } from "@/lib/device/account";
 import { writeAccountItem } from "@/lib/device/account-storage";
+import { shiftCalendarDay } from "@/lib/today/calendar";
 import { PROGRAM_DOC_KEY } from "@/lib/training/active-program";
 import { guideSummary } from "@/lib/training/guide-text";
 import { MAX_EXERCISES } from "@/lib/training/limits";
@@ -26,6 +27,11 @@ describe("the phone's plan", () => {
     expect(readTrainingPlan(h, "2027-03-07"), "it starts tomorrow").not.toHaveProperty("program");
     expect(readTrainingPlan(h, "2027-03-15")!.days[0].date, "a week back").toBe(MONDAY); expect(readTrainingPlan(h, "2027-03-16")!.days[0].date).toBe(WEDNESDAY);
     expect(readTrainingPlan(h, "2027-05-01")).toEqual({ days: [], workouts: [] });
+  });
+  it("says of a moved workout what it asks for, on its new day", () => {
+    const h = bindAccount(A), doc = program(); writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify({ ...doc, moves: Array.from({ length: 4 }, (_, n) => ({ from: shiftCalendarDay(MONDAY, 7 * n), to: shiftCalendarDay(MONDAY, 7 * n + 1) })) }));
+    const plan = readTrainingPlan(h, WEDNESDAY)!; expect(plan.days[0]).toEqual({ date: "2027-03-09", workout: doc.days[0].name });
+    expect(plan.workouts[0]).toMatchObject({ name: doc.days[0].name, kind: doc.days[0].kind, guide: guideSummary(doc.days[0].guide) });
   });
   it("holds a week that was planned by name, after a program that is over too", () => {
     const h = bindAccount(A); writeAccountItem(h, SCHEDULE_KEY, JSON.stringify({ start: MONDAY, count: 2, name: "Upper body" }));
