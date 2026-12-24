@@ -53,10 +53,33 @@ function itemIsResolved(item: string): boolean {
   });
 }
 
+const CLAUSE = /\b(?:may\s+contain|contains?)\b/i;
+const CONNECTING_WORDS = new Set(["less", "than", "of", "and", "or", "in", "with", "no", "not", "an", "the", "for", "per", "may", "from"]);
+const wordsOf = (text: string): string[] => text.toLowerCase().match(/\p{L}+/gu) ?? [];
+const namesAnItem = (clause: string): boolean => wordsOf(clause).some((word) => !CONNECTING_WORDS.has(word));
+/** The text without its bracketed parts, or null when a bracket has no partner. */
+function outsideBrackets(text: string): string | null {
+  let depth = 0, outside = "";
+  for (const ch of text) {
+    if (ch === "(" || ch === "[") depth += 1;
+    else if (ch === ")" || ch === "]") depth -= 1;
+    else if (depth === 0) outside += ch;
+    if (depth < 0) return null;
+  }
+  return depth === 0 ? outside : null;
+}
+
+/** The list ends with a period, or with a Contains/May-contain clause that follows it. Every such clause must name an
+ * item, or the text was cut off. A clause in brackets belongs to one ingredient and does not end the list. */
 function hasTerminator(trimmed: string): boolean {
-  // Check Contains/May-contain first so a truncated "Contains." never passes as a sentence period.
-  const match = /\b(?:may\s+contain|contains?)\b\s*:?\s*(.*)$/i.exec(trimmed);
-  return match ? match[1].trim().replace(/[.!]+$/, "").length > 0 : /\.$/.test(trimmed);
+  const outside = outsideBrackets(trimmed), clauses = trimmed.split(CLAUSE).slice(1);
+  if (outside === null || !clauses.every(namesAnItem)) return false;
+  if (/(?:\.\s*\.|…)$/.test(trimmed) || CONNECTING_WORDS.has(wordsOf(trimmed).at(-1) ?? "")) return false;
+  if (/\.$/.test(trimmed)) return true;
+  const [list, ...following] = outside.split(CLAUSE);
+  // Without a period, a clause that runs over a line break may be a wrapped list and not the end.
+  const lastLine = !/[\n\r\u2028\u2029]/.test((clauses.at(-1) ?? "").replace(/^\s*:?\s*/, ""));
+  return /\p{L}/u.test(list) && namesAnItem(following.at(-1) ?? "") && lastLine;
 }
 
 export function isCompleteLabelStatement(source: LabelStatementSource): boolean {
