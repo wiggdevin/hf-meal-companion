@@ -35,7 +35,9 @@ function macrosWithPins(base: Macros, category: DayCategory, kcalPin: number | n
   if (kcalPin === null && proteinPin === null) return { ...base };
   const protein = proteinPin ?? base.protein;
   const baseline = { protein, carbs: base.carbs, fat: base.fat, kcal: base.kcal + (protein - base.protein) * KCAL_PER_G_PROTEIN };
-  return atRevisionFloors(adjustCalories(baseline, kcalPin ?? base.kcal, category).macros);
+  const day = atRevisionFloors(adjustCalories(baseline, kcalPin ?? base.kcal, category).macros);
+  // A protein goal such as 130.1 g gives part calories, and a target holds whole ones.
+  return { ...day, kcal: Math.round(day.kcal) };
 }
 
 function withProteinCap(settings: Settings, eligibility: TargetEligibility | undefined, base: TargetSet): Settings {
