@@ -9,13 +9,17 @@ const CHIPS: readonly { id: Exclude<DiscoverFilter, "all">; label: string }[] = 
   { id: "sweet", label: "Sweet" }, { id: "salty", label: "Salty" },
 ];
 
+const toCents = (maxPrice: string): number | null => {
+  const num = maxPrice.trim() === "" ? NaN : Number(maxPrice);
+  return Number.isFinite(num) && num >= 0 ? Math.round(num * 100) : null;
+};
 export function filterDiscoverPosts(posts: SocialPostView[], filter: DiscoverFilter, maxPrice: string): SocialPostView[] {
-  const num = maxPrice.trim() === "" ? null : Number(maxPrice);
-  const maxCents = num !== null && Number.isFinite(num) && num >= 0 ? Math.round(num * 100) : null;
+  const maxCents = toCents(maxPrice);
   const out = posts.filter((p) => {
     if (maxCents !== null && (p.mealCostCents == null || p.mealCostCents > maxCents)) return false;
     switch (filter) {
-      case "under_8": return p.mealCostCents != null && p.mealCostCents <= 800;
+      // A price typed in "Max $" takes the place of $8, and the line above already applied it.
+      case "under_8": return maxCents !== null || (p.mealCostCents != null && p.mealCostCents <= 800);
       case "high_protein": return (p.recipePayload?.proteinG ?? 0) >= 30 || p.tags.some((t) => /protein/i.test(t));
       case "quick":
         return p.tags.some((t) => /quick|fast|15|20|express/i.test(t))
@@ -37,8 +41,8 @@ export default function DiscoverChips({
   activeFilter: DiscoverFilter; onFilterChange: (next: DiscoverFilter) => void;
   customMaxPrice: string; onCustomMaxPriceChange: (value: string) => void;
 }) {
-  const hasCustom = customMaxPrice.trim() !== "";
-  const underLabel = hasCustom && Number.isFinite(Number(customMaxPrice)) ? `Under $${customMaxPrice.trim()}` : "Under $8";
+  const hasCustom = toCents(customMaxPrice) !== null;
+  const underLabel = hasCustom ? `Under $${customMaxPrice.trim()}` : "Under $8";
   return (
     <div className="discover-chips-bar">
       <div role="group" aria-label="Discover filters" className="discover-chips-scroll">
