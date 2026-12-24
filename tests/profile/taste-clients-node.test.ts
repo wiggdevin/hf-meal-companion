@@ -17,7 +17,7 @@ const { HttpError } = await import("@/lib/server/auth");
 const { GET } = await import("@/app/api/profile/taste/enabled/route");
 const { readTasteChipsEnabled, TASTE_ENABLED_PATH } = await import("@/lib/profile/taste-enabled-client");
 const {
-  classifyDietaryPreferences, createPreferenceClassifier, requestTasteChips, suggestTasteChips,
+  classifyDietaryPreferences, createPreferenceClassifier, localDietSuggestion, requestTasteChips, suggestTasteChips,
 } = await import("@/lib/profile/prefs-client");
 const {
   confirmFoodPreference, confirmProfileInstance, fetchProfileInstances, removeProfileInstance,
@@ -136,6 +136,20 @@ describe("prefs-client local safety and flag suggester", () => {
     const down503 = await suggestTasteChips("I love salmon");
     nextFail();
     expect([down503, await suggestTasteChips("I love salmon")]).toEqual([null, null]);
+  });
+  it("reads a very long list quickly, whatever it is made of", () => {
+    const long = (part: string) => part.repeat(Math.ceil(4000 / part.length));
+    expect(Object.keys(localDietSuggestion(`Allergic to ${long("milk, soy, wheat, ")}eggs and peanuts`, "rules").flags).sort())
+      .toEqual(["no_eggs", "no_peanuts", "no_soy"]);
+    for (const part of [",", ", ", "eggs, ", "eggs,soy,", "eggs and ", "eggs/", "eggs ", "mango, eggs, ", "eggs, any the ",
+      "no eggs, ", "not a b ", "don't avoid ", "egg allergy ", "eggs and soy are ", "eggs\n"]) {
+      for (const text of [long(part), `Allergic to ${long(part)}mango!`, `I'm not allergic to ${long(part)}allergies`]) {
+        const start = performance.now();
+        localDietSuggestion(text, "rules");
+        // Measured: 0.04 s at most. A nested pattern that backtracks would take minutes.
+        expect(performance.now() - start, `${text.slice(0, 40)} (${text.length} characters)`).toBeLessThan(2000);
+      }
+    }
   });
 });
 describe("taste enabled route, probe, requestTasteChips, and instances-client", () => {
