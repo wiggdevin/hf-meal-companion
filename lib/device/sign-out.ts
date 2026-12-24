@@ -2,6 +2,7 @@
 import { currentAccountOrNull } from "./account";
 import { beginDeparture, departurePhase, isDeparting, type DeparturePhase } from "./departure";
 import { pendingTotal, pendingWork } from "./forget";
+import { removeStoredSession } from "./stored-session";
 
 type AuthPort = { signOut: () => Promise<{ error: unknown }>; getSession: () => Promise<{ data: { session: unknown } }> };
 const sessionUser = (session: unknown): string | null => {
@@ -16,8 +17,10 @@ export function signOutHere(auth: AuthPort, userId: string): Promise<DeparturePh
     signOut: async () => {
       const before = sessionUser((await auth.getSession()).data.session);
       if (before !== null && before !== userId) return "another-account";
+      if (before !== null) await auth.signOut();
+      // Offline, an expired session reads as none and `signOut` keeps it, so the phone's own copy is checked as well.
+      if ((await removeStoredSession(userId)) === "another-account") return "another-account";
       if (before === null) return;
-      await auth.signOut();
       if (sessionUser((await auth.getSession()).data.session) === userId) throw new Error("session_not_removed");
     },
   });
