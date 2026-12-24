@@ -36,7 +36,7 @@ const BREWED_NAMES = split("cider|kombucha|kefir|kvass|mead|ales|lager|stout|por
 /** "Hard seltzer", "Hard black cherry lemonade", "Spiked tea"; not "Hard soda bread", "Hard root beer candy" or "Hard boiled eggs, iced tea". */
 const FLAVOR = "(?:(?!boiled|cooked|chees|cand|pretzel|roll)[a-z]+ ){0,2}";
 const HARD_DRINK = new RegExp(`(?<![a-z])(?:(?:hard|spiked) ${FLAVOR}(?:seltzer|lemonade|limeade|iced? tea|soda|cola|root beer|ginger beer|ginger ale|sparkling water|punch|egg ?nog)`
-  + `|spiked ${FLAVOR}(?:tea|coffee|cocoa|hot chocolate))s?(?![a-z]| (?:bread|biscuit|cracker|cand|barrel|drop))`);
+  + `|spiked ${FLAVOR}(?:tea|cocoa))s?(?![a-z]| (?:bread|biscuit|cracker|cand|barrel|drop))`);
 const SEAFOOD_NAME_EXCLUSIONS = split("oyster mushrooms|oyster mushroom|crab apples|crab apple|crabapples|crabapple");
 type TextFacet = "meat" | "pork" | "beef" | "shellfish" | "fish_seafood" | "animal_product" | "alcohol";
 const RELATED_ALLERGENS: Record<TextFacet, readonly string[]> = {
