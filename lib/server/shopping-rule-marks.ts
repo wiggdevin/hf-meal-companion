@@ -5,7 +5,7 @@ import { loadSuggestionEvidence, type SuggestionFoodEvidence } from "@/lib/coach
 import { baseFoodName } from "@/lib/foods/base-name";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
 import { profileRuleFacets } from "@/lib/policy/profiles/account-rules";
-import { avoidedFoodDbIds, readAvoidList, readAvoidMarks } from "@/lib/server/avoid-list";
+import { avoidedFoodDbIds, avoidRefNames, readAvoidList, readAvoidMarks } from "@/lib/server/avoid-list";
 import { errMsg } from "@/lib/server/plan-shopping-shared";
 import { readPolicyProfile } from "@/lib/server/policy-profile";
 import { evidenceKey, UNAVAILABLE_CONTEXT, withShoppingRuleMarks, type MarkableItem, type ShoppingAvoid, type ShoppingEvidence,
@@ -19,7 +19,10 @@ const logFailure = (stage: "rules" | "avoid" | "evidence" | "context", error: un
 export async function loadShoppingRuleContext(client: SupabaseClient, userId: string,
   items: readonly MarkableItem[], asOf: Date = new Date()): Promise<ShoppingRuleContext> {
   try {
-    const [policy, avoid] = await Promise.allSettled([readPolicyProfile(client, userId, asOf), readAvoid(client, userId)]);
+    const reading = readPolicyProfile(client, userId, asOf);
+    // Without the rules every line is already "unknown", so the marked foods alone are enough then.
+    const ruleRefIds = reading.then(({ profile }) => profile.avoid_food_ref_ids, () => []);
+    const [policy, avoid] = await Promise.allSettled([reading, readAvoid(client, userId, ruleRefIds)]);
     if (policy.status === "rejected") logFailure("rules", policy.reason);
     if (avoid.status === "rejected") logFailure("avoid", avoid.reason);
     const profile = policy.status === "fulfilled" ? policy.value.profile : null;
@@ -70,8 +73,9 @@ async function readEvidence(userId: string, refItems: readonly RefItem[], profil
     return { status: "ready", preferenceFlags: answers[0].preferenceFlags, facts };
   } catch (error) { logFailure("evidence", error); return { status: "unavailable" }; }
 }
-async function readAvoid(client: SupabaseClient, userId: string): Promise<ShoppingAvoid> {
-  const [{ refIds, names: refNames }, marks] = await Promise.all([readAvoidList(client, userId), readAvoidMarks(client, userId)]);
-  const names = [...refNames, ...marks];
+async function readAvoid(client: SupabaseClient, userId: string, ruleRefIds: Promise<readonly string[]>): Promise<ShoppingAvoid> {
+  const [{ refIds, names: refNames }, marks, ruleNames] = await Promise.all([readAvoidList(client, userId), readAvoidMarks(client, userId),
+    ruleRefIds.then((ids) => avoidRefNames(client, userId, ids))]);
+  const names = [...refNames, ...marks, ...ruleNames];
   return { refIds: new Set(refIds), names: new Set(names.map(baseFoodName).filter(Boolean)), foodDbIds: new Set(avoidedFoodDbIds(names)) };
 }
