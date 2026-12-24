@@ -1,6 +1,7 @@
 import { RUBRIC_VERSION, type Facet } from "@/lib/foods/facet-vocabulary";
 import type { Starter } from "@/lib/foods/starter";
 import type { SuggestionFoodEvidence } from "@/lib/coach/suggest-evidence-types";
+import { classifyWholeFood } from "@/lib/policy/whole-foods";
 
 export type StarterEvidenceOptions = { denyOnly?: boolean };
 
@@ -31,9 +32,11 @@ export function starterSuggestionEvidence(
   const attestedFacets = Object.fromEntries((Object.entries(derived) as [Facet, boolean][])
     .filter(([facet, present]) => facet !== "human_food" && (present || !denyOnly))
     .map(([facet, present]) => [facet, present ? "present" : "absent"] as const));
+  // The curated list names what a starter is, not everything it is not: only a plain whole food closes the other categories.
+  const curated = starter.categories?.length && classifyWholeFood({ foodName: current.foodName }) ? [...starter.categories] : current.policyCategories;
   return {
     ...current, facets, attestedFacets,
     allergenTags: [...new Set([...(starter.allergens ?? []), ...(starter.mayContain ?? [])])],
-    policyCategories: denyOnly && !starter.categories?.length ? current.policyCategories : [...(starter.categories ?? [])],
+    policyCategories: denyOnly ? curated : [...(starter.categories ?? [])],
   };
 }

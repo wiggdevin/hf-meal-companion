@@ -89,6 +89,13 @@ describe("starter catalog, filtering, mentions, and validation", () => {
       expect([off([inst("texture", "contains_ingredient:zzz-unknown-term")]), list.includes(GB), list.length])
         .toEqual([[], false, S.STARTERS.length - 1 - FORMULATED.length]);
       for (const id of FORMULATED) expect(list).not.toContain(id); }],
+    ["withholds every formulated starter from a category rule its curated list does not answer", () => {
+      for (const list of [off([], ["low_fodmap"]), ...["onion_garlic", "beans", "simple_sugars", "raw_cruciferous", "raw_leafy_greens"]
+        .map((key) => off([], [], wr({ banned_categories: [key] })))]) {
+        for (const id of FORMULATED) expect(list).not.toContain(id);
+        expect(list).toEqual(expect.arrayContaining([CB, GB, "salmon-wild-sockeye-cooked", "cod-cooked"]));
+      }
+      expect(S.starterRuleHits([], wr({ banned_categories: ["beans"] })).get("lentils-cooked")).toMatchObject({ verdict: "violates" }); }],
     ["lowers role floor to available items and names rule problems", () => {
       const [beanRules, bf] = [wr({ banned_categories: ["beans"] }), sc([], wr({ banned_categories: ["beans"] }))];
       expect([S.starterRoleRequirement("protein", bf), S.starterRoleRequirement("protein",
