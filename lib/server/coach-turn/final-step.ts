@@ -8,8 +8,7 @@ import { withoutShoppingMirrors } from "@/lib/coach/shopping-confirmation";
 import { actionSpecFor, claimsAction, groundAndExpandActions } from "@/lib/coach/actions";
 import { joinChanges } from "@/lib/coach/actions/change-exercises";
 import { joinMoves } from "@/lib/coach/actions/move-workout";
-import { changesPlan, type TrainingPlan } from "@/lib/coach/training-plan";
-import { allCatalogMovements } from "@/lib/training/strength-program";
+import { changesPlan } from "@/lib/coach/training-plan";
 import { runDirectBlockTool } from "@/lib/coach/blocks";
 import { hydrateComparison } from "@/lib/coach/blocks/hydrate-comparison";
 import { INVALID_ARGS_PREFIX } from "@/lib/coach/dispatch";
@@ -26,12 +25,10 @@ import { scanReply, type ModelEnv, type ModelState } from "@/lib/server/coach-tu
 import { validatedBlocks } from "@/lib/server/coach-turn/outcome";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { judgeUnderRules, needsStamp } from "@/lib/server/rules-stamp";
+import { claimsPlanChange } from "@/lib/server/coach-turn/plan-claim";
 import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-turn/skip-gate";
 
 export const RECIPE_WIDGET_NO_WRITE = "Nothing was logged or changed from here. Tap Log it on a recipe to log it.";
-/** "Swapped Goblet squat for a lunge", with no action behind it. Without the name of an exercise it can be about food. */
-const claimsChange = (text: string, plan?: TrainingPlan) => /(?:^|[.!?]\s+|\bI(?:['’]ve| have)?\s+)(?:swapped|switched|replaced|changed|took out|taken out|dropped)\b/i.test(text)
-  && [...(plan?.workouts ?? []).flatMap((w) => w.exercises), ...allCatalogMovements()].some((x) => text.toLowerCase().includes(x.toLowerCase()));
 const askedFor = <A extends { kind: string }>(actions: readonly A[]) => joinChanges(joinMoves(actions));
 const isListMark = (kind: string) => (LIST_MARK_KINDS as readonly string[]).includes(kind);
 
@@ -130,7 +127,7 @@ export async function settleFinalStep(
   if (recipeWidget && claimsAnyWrite) { state.actionClarifications = [...state.actionClarifications, RECIPE_WIDGET_NO_WRITE]; state.replyClaimDropped = true; }
   const verdict = !actions.length && !recipeWidget
     ? await beforeDeadline(() => (deps.verifyReply ?? verifyReply)({ reply, actions, toolResults: state.toolCalls }, { userId }), replyDeadlineAt) : null;
-  const claimFlagged = verdict !== null && ((verdict === LATE ? heuristic(reply, actions) : verdict.flagged) || claimsChange(reply, req.trainingPlan));
+  const claimFlagged = verdict !== null && ((verdict === LATE ? heuristic(reply, actions) : verdict.flagged) || claimsPlanChange(reply, req.text, req.trainingPlan));
   if (state.claimCorrectionRequested) { state.claimWithoutAction = !state.actionClarifications.length && claimFlagged; return "done"; }
   if (!state.actionClarifications.length && claimFlagged) {
     if (round < TURN_LIMITS.maxToolCalls) {

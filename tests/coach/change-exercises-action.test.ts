@@ -7,6 +7,7 @@ import { buildSystemPrompt } from "@/lib/coach/prompt";
 import { actionsInScope } from "@/lib/coach/scope";
 import type { TrainingPlan } from "@/lib/coach/training-plan";
 import { groundPorts } from "./action-golden/ground-corpus";
+import { claimsPlanChange } from "@/lib/server/coach-turn/plan-claim";
 import { emptyCoachPorts, makeFakeDb, runFakeTurn } from "./_w4c1_db";
 
 // 2027-03-08 is a Monday.
@@ -54,12 +55,12 @@ describe("on the server", () => {
     expect(read({ date: WED, stringArgs: ["Goblet squat -> Dumbbell reverse lunge"] })).toEqual({ kind: "change_exercises", workout: SECOND, date: WED, changes: [swap] });
     expect(read({ stringArgs: [" Weekly ", " ", " + Plank "] }), "no day is made up").toEqual({ kind: "change_exercises", workout: SECOND, everyWeek: true, changes: [{ add: "Plank" }] });
     expect(read({ date: `Wed ${WED}`, stringArgs: ["once", "+ Plank"] })).toEqual({ kind: "change_exercises", workout: SECOND, date: WED, changes: [{ add: "Plank" }] }); expect(read({ name: "", date: WED, stringArgs: ["+ Plank"] })).not.toHaveProperty("workout");
-    for (const text of ["Push-up → Pike push-up", "swap: Push-up -> Pike push-up", "Swap Push-up for Pike push-up", "replace Push-up with Pike push-up", "Push-up - Pike push-up", "Push-up=>Pike push-up"]) expect(one(text), text).toEqual([{ remove: "Push-up", add: "Pike push-up" }]);
-    for (const text of ["Push-up — Pike push-up", "- Push-up -> Pike push-up", "Push-up -> Pike push-up 3x10", "Push-up --> Pike push-up, 3 sets of 10"]) expect(one(text), text).toEqual([{ remove: "Push-up", add: "Pike push-up" }]);
-    for (const text of ["- Push-up", "remove Push-up", "Remove: Push-up", "drop Push-up", "Take out Push-up", "delete Push-up", "Skip Push-up", "— Push-up", "Push-up -> none", "Push-up -> (removed)", "- Push-up - 3x30s"]) expect(one(text), text).toEqual([{ remove: "Push-up" }]);
+    for (const text of ["Push-up → Pike push-up", "swap: Push-up -> Pike push-up", "Swap Push-up for Pike push-up", "replace Push-up with Pike push-up", "Push-up=>Pike push-up"]) expect(one(text), text).toEqual([{ remove: "Push-up", add: "Pike push-up" }]);
+    for (const text of ["- Push-up -> Pike push-up", "Push-up -> Pike push-up today only", "Push-up -> Pike push-up (just this time)", "Push-up -> Pike push-up 3x10", "Push-up --> Pike push-up, 3 sets of 10"]) expect(one(text), text).toEqual([{ remove: "Push-up", add: "Pike push-up" }]);
+    for (const text of ["- Push-up", "remove Push-up", "Remove: Push-up", "drop Push-up", "Take out Push-up", "delete Push-up", "Skip Push-up", "— Push-up", "Push-up -> none", "Push-up -> (removed)", "Push-up -> skip", "Push-up -> n/a", "- Push-up - 3x30s", "- Push-up, once"]) expect(one(text), text).toEqual([{ remove: "Push-up" }]);
     for (const text of ["+ Push-up", "add Push-up", "Add: Push-up", "+ Push-up - 3x30s", "none -> Push-up"]) expect(one(text), text).toEqual([{ add: "Push-up" }]); expect(one("+ 90/90 hip switch")).toEqual([{ add: "90/90 hip switch" }]); expect(one("+ Squat to press")).toEqual([{ add: "Squat to press" }]);
-    for (const text of ["Push-up", "Adductor squeeze", "Push-up to Pike push-up", "+ Push-up -> Pike push-up", "today only"]) expect(one(text), `${text}: a guess could do the opposite`).toBeUndefined();
-    for (const [first, more] of [["Every Week.", ["+ Plank"]], ["weekly: + Plank", []], ["each week", ["+ Plank"]]] as const) expect(read({ stringArgs: [first, ...more] }), first).toMatchObject({ everyWeek: true, changes: [{ add: "Plank" }] });
+    for (const text of ["Push-up", "Adductor squeeze", "Push-up to Pike push-up", "+ Push-up -> Pike push-up", "today only", "Push-up -> 4x8", "Push-up -> 3 sets", "Push-up - 3x10", "switch Push-up to 4x8", "Push-up - slow tempo", "Push-up - Pike push-up", "+ Plank, - Push-up", "Push-up -> Plank; add Dead bug", "+ 3x10"]) expect(one(text), `${text}: a guess could do the opposite`).toBeUndefined();
+    for (const [first, more] of [["Every Week.", ["+ Plank"]], ["weekly: + Plank", []], ["each week", ["+ Plank"]], ["from now on", ["+ Plank"]], ["+ Plank, every week", []], ["+ Plank (weekly)", []], ["+ Plank from now on.", []]] as const) expect(read({ stringArgs: [first, ...more] }), first).toMatchObject({ everyWeek: true, changes: [{ add: "Plank" }] });
     for (const bad of [{ stringArgs: [] }, { stringArgs: ["weekly"] }, { stringArgs: ["- Push-up", "Pike push-up"] }, { date: "soon", stringArgs: ["+ Plank"] }, { stringArgs: Array(8).fill("+ Plank") }, { stringArgs: ["x".repeat(130)] }]) expect(read(bad), JSON.stringify(bad)).toBeUndefined();
   });
   it("makes one ask of several for one workout, so that all of it is done, or none", () => {
@@ -90,7 +91,7 @@ describe("in a turn", () => {
     vi.stubEnv("COACH_ENABLED", "1"); vi.stubEnv("TYPESAFE_API_KEY", "");
     const generate = vi.fn().mockResolvedValue({ kind: "final", text, actions });
     try {
-      const out = await runFakeTurn(makeFakeDb({ tables: {} }).client, "u-change", { threadId: null, messageId: crypto.randomUUID(), text: "No squats on Wednesday please", now: "2027-03-09T02:00:00Z", tz: "America/Denver", ...req } as never,
+      const out = await runFakeTurn(makeFakeDb({ tables: {} }).client, `u-${crypto.randomUUID()}`, { threadId: null, messageId: crypto.randomUUID(), text: "No squats on Wednesday please", now: "2027-03-09T02:00:00Z", tz: "America/Denver", ...req } as never,
         { generate: generate as never, ports: { ...emptyCoachPorts, dayTotals: async () => ({ local_date: MON, nutrients: [] }) } as never, now: () => 0 }) as unknown as { actions: object[]; blocks?: { kind: string }[]; messages: { role: string; content: string }[] };
       return { actions: out.actions, asked: generate.mock.calls.length, out: JSON.stringify(out), answer: out.messages.findLast((x) => x.role === "assistant")!.content };
     } finally { vi.unstubAllEnvs(); }
@@ -106,8 +107,11 @@ describe("in a turn", () => {
     const done = await turn(req, "Swapped Goblet squat for Dumbbell reverse lunge."); expect(done.actions).toHaveLength(1); expect(done.out).not.toContain("food_named"); expect((await turn(req, "Which day do you mean?", [], [])).out, "the same words with no change").toContain("food_named");
   });
   it("asks the model again when it tells of a change and sends none", async () => {
-    for (const text of ["Swapped Goblet squat for a lunge, today only. Want it every week?", "Sure. Took out the forearm plank for today."]) expect((await turn({ trainingPlan: plan }, text, [], [])).asked, text).toBeGreaterThan(1);
-    for (const text of ["I swapped the soy sauce for coconut aminos.", "You swapped Goblet squat on Monday.", "Goblet squat is on Wednesday."]) expect((await turn({ trainingPlan: plan }, text, [], [])).asked, text).toBe(1);
+    for (const text of ["Swapped Goblet squat for a lunge, today only. Want it every week?", "Sure. Took out the forearm plank for today.", "Done, swapped the squats for lunges today.", "I just added Dead bug to Upper Body."]) expect((await turn({ trainingPlan: plan }, text, [], [])).asked, text).toBeGreaterThan(1);
+    for (const text of ["I swapped the soy sauce for coconut aminos.", "You swapped Goblet squat on Monday.", "Goblet squat is on Wednesday.", "I changed nothing. See you tomorrow at the gorilla row.", "You did 3 sets of Goblet squat. Dropped sets cost you a little.", "I swapped Goblet squat for a lunge last week.", "What if I swapped Goblet squat for a lunge?"]) expect((await turn({ trainingPlan: plan }, text, [], [])).asked, text).toBe(1);
+    const own = { days: [], workouts: [{ ...kindOf, name: "Gym", exercises: ["Row", "Zercher hold"] }] }; expect(["Swapped Zercher hold for a carry.", "I changed nothing for tomorrow.", "I changed the row."].map((text) => claimsPlanChange(text, "", own))).toEqual([true, false, true]);
+    const stuck = "Swapped Goblet squat for a lunge."; expect((await turn({ trainingPlan: plan }, stuck, [], [])).answer, "it says so twice").toBe("I have not changed your workout yet. Tell me which exercise to change, and in which workout, and I will.");
+    expect((await turn({ trainingPlan: plan, text: "What did you change on Monday?" }, stuck, [], [])).answer, "an answer about the past").toBe(stuck);
   });
   it("always says why nothing changed", async () => {
     const text = "Your legs get lunges on Wednesday. Want that every week?";
