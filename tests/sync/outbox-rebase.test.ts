@@ -14,6 +14,8 @@ import { resetLiveCommits } from "@/lib/log/live-commits";
 import { FakeSyncServer } from "@/tests/helpers/fake-sync-server";
 import { device, onDevice } from "@/tests/helpers/sync-devices";
 import type { AccountHandle } from "@/lib/device/account";
+import { hideFood, unhideFood } from "@/lib/foods/hide-client";
+import type { Food } from "@/lib/foods";
 import type { SlotOverride } from "@/lib/types";
 import { DAY, EMPTY_FOODS, EMPTY_PLAN_DAY, logNoteFixture, mockLogBrowserClient } from "./_fixtures";
 import { applyElsewhere, freshSync, syncPass } from "./_harness";
@@ -113,6 +115,31 @@ describe("per-row queuing, folding, echoes & snapshot epoch (A165, WARN 3, A077)
     for (let i = 0; i < 5; i += 1) { await pass(); seen[i + 1] = await shown(); }
     expect(seen).toEqual(Array(6).fill(last));
     expect([await allOps(h), server.row("favorites_foods", REF)?.deleted_at]).toEqual([[], last ? null : expect.any(String)]);
+  });
+  it("keeps a star off that another phone removed while this phone taps it off, on, off", async () => {
+    const REF = "cccccccc-cccc-4ccc-8ccc-cccccccccccc", shown = async () => (await listFavorites()).some((r) => r.id === REF);
+    server.seed("favorites_foods", REF, { food_ref_id: REF, sort: 1, deleted_at: null }); await pass();
+    expect(server.apply({ op_id: crypto.randomUUID(), entity: "favorites_foods", entity_id: REF, kind: "delete",
+      base_rev: Number(server.row("favorites_foods", REF)?.rev), payload: {}, client_ts: new Date().toISOString() }).status).toBe("applied");
+    for (const tap of [false, true, false]) await setFavorite("food", REF, tap, undefined, h);
+    await pushOutbox(h, { fetchFn: server.fetch }); // sent before the phone reads the other phone's change
+    const seen = [await shown()];
+    for (let i = 1; i < 5; i += 1) { await pass(); seen[i] = await shown(); }
+    expect(seen).toEqual(Array(5).fill(false));
+    await setFavorite("food", REF, true, undefined, h); await pass(3);
+    expect([await shown(), await allOps(h), server.row("favorites_foods", REF)?.deleted_at]).toEqual([true, [], null]);
+  });
+  it("keeps a food on screen that is hidden and shown again while another phone changed it", async () => {
+    const ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd", food = { id: ID, name: "Rice", role: "carb" } as Food;
+    const hidden = async () => Boolean((await getRow(h, "user_foods", ID))?.deleted_at);
+    server.seed("user_foods", ID, { id: ID, name: "Rice", kind: "custom", deleted_at: null }); await pass();
+    applyElsewhere(server, "user_foods", ID, { note: "from the other phone" });
+    expect([await hideFood(food), await unhideFood(food)]).toEqual([true, true]);
+    await pushOutbox(h, { fetchFn: server.fetch });
+    const seen = [await hidden()];
+    for (let i = 1; i < 5; i += 1) { await pass(); seen[i] = await hidden(); }
+    expect([seen, await allOps(h), server.row("user_foods", ID)]).toEqual([Array(5).fill(false), [],
+      expect.objectContaining({ deleted_at: null, note: "from the other phone" })]);
   });
   it("holds a pulled delete echo while a re-star is queued & bumps snapshot epoch on writes/holds", async () => {
     const [REF, ID] = ["eeeeeeee-5555-4555-8555-555555555555", "ffffffff-6666-4666-8666-666666666666"];
