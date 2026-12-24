@@ -11,7 +11,7 @@ import ShoppingFocusToggle from "@/components/ShoppingFocusToggle";
 import { draftProblem, type ShoppingDraft } from "@/components/ShoppingControls";
 import type { ShoppingPreviewData } from "@/components/ShoppingPreview";
 import type { ShoppingLinePatch } from "@/components/ShoppingLineCard";
-import { BlankListFeedback, draftFromPeriod, initialDraft, snapshotFingerprint } from "@/components/shopping/root-helpers";
+import { BlankListFeedback, draftFromPeriod, initialDraft, rebaseDraft, snapshotFingerprint } from "@/components/shopping/root-helpers";
 import { useShoppingExtras } from "@/components/shopping/useShoppingExtras";
 import { AccountChanged, AccountNotBound, accountHandle, assertCurrent, currentAccountOrNull, onAccountGone, onAccountReady,
   type AccountHandle } from "@/lib/device/account";
@@ -69,6 +69,7 @@ const freshRefs = () => ({
   createRequest: null as { key: string; id: string } | null, pendingCreate: null as Promise<ShoppingPeriod> | null,
   startedPeriod: null as ShoppingPeriod | null, itemRequests: new Map<string, string>(),
   savedPeriods: new Map<string, ShoppingPeriod>(), fingerprint: null as string | null,
+  loaded: null as ShoppingDraft | null, // The plan settings as the server last gave them.
 });
 
 export default function ShoppingRoot() {
@@ -157,7 +158,8 @@ export default function ShoppingRoot() {
         }
       }
       setPeriods(live); setSnapshot(next); setPantry(stock);
-      setDraft((cur) => (changed || !cur ? (next.period ? draftFromPeriod(next.period) : seed) : cur));
+      const read = refs.loaded, incoming = next.period ? draftFromPeriod(next.period) : seed; refs.loaded = incoming;
+      setDraft((cur) => (changed || !cur || !read ? incoming : rebaseDraft(cur, read, incoming)));
       setStatus("ready"); setError(null);
     } catch (cause) { if (isFresh()) { s.current.opening = undefined; throw cause; } }
   }, [newest]);
@@ -277,7 +279,7 @@ export default function ShoppingRoot() {
     refs.blankRequestId = requestId;
     const promise: Promise<ShoppingPeriod> = createShoppingPeriod(draft ?? initialDraft(), requestId).then((saved) => {
       assertCurrent(account);
-      refs.blankRequestId = null; refs.startedPeriod = saved; refs.selectedId = saved.id; refs.hasSelection = true;
+      refs.blankRequestId = null; refs.startedPeriod = saved; refs.selectedId = saved.id; refs.hasSelection = true; refs.loaded = draftFromPeriod(saved);
       setPeriods((cur) => upsertById(cur, saved));
       setSnapshot({ period: saved, lines: [], readComplete: true });
       return saved;
@@ -319,7 +321,7 @@ export default function ShoppingRoot() {
     setPeriods((cur) => upsertById(cur, saved));
     await openList(account, saved.id);
   }
-  async function patchPeriod(row: ShoppingPeriod | undefined, missing: string, run: (r: ShoppingPeriod) => Promise<ShoppingPeriod>) {
+  async function patchPeriod(row: ShoppingPeriod | undefined, missing: string, key: keyof ShoppingDraft, run: (r: ShoppingPeriod) => Promise<ShoppingPeriod>) {
     const account = accountHandle();
     if (!row) throw new Error(missing);
     const saved = await run(row).catch((cause) => recoverStaleEdit(account, cause));
@@ -327,18 +329,19 @@ export default function ShoppingRoot() {
     setPeriods((cur) => replaceById(cur, saved));
     setSnapshot((cur) => (cur.period?.id === saved.id ? { ...cur, period: saved } : cur));
     if (s.current.selectedId === saved.id) {
-      const { currency, priceMode, budgetAmount } = saved;
-      setDraft((cur) => (cur ? { ...cur, title: saved.title ?? null, currency, priceMode, budgetAmount } : cur));
+      const read = s.current.loaded, now = draftFromPeriod(saved); s.current.loaded = now;
+      // What this save changed, and the saved setting itself also when the list already had that value.
+      setDraft((cur) => (cur ? { ...rebaseDraft(now, read ?? cur, cur), [key]: now[key] } : cur));
     }
   }
-  const patchCurrent = (run: (r: ShoppingPeriod) => Promise<ShoppingPeriod>) =>
-    patchPeriod(snapshot.period ?? undefined, "Open a list first.", run);
+  const patchCurrent = (key: keyof ShoppingDraft, run: (r: ShoppingPeriod) => Promise<ShoppingPeriod>) =>
+    patchPeriod(snapshot.period ?? undefined, "Open a list first.", key, run);
   const renameList = (id: string, title: string | null) =>
-    patchPeriod(periods.find((r) => r.id === id), "That list is gone. Refresh your lists.",
+    patchPeriod(periods.find((r) => r.id === id), "That list is gone. Refresh your lists.", "title",
       (r) => renameShoppingPeriod(id, title, r.revision, crypto.randomUUID()));
-  const setCurrency = (v: string) => patchCurrent((r) => setShoppingPeriodCurrency(r.id, v, r.revision, crypto.randomUUID()));
-  const setPriceMode = (v: PriceMode) => patchCurrent((r) => setShoppingPeriodPriceMode(r.id, v, r.revision, crypto.randomUUID()));
-  const setBudget = (v: number | null) => patchCurrent((r) => setShoppingPeriodBudget(r.id, v, r.revision, crypto.randomUUID()));
+  const setCurrency = (v: string) => patchCurrent("currency", (r) => setShoppingPeriodCurrency(r.id, v, r.revision, crypto.randomUUID()));
+  const setPriceMode = (v: PriceMode) => patchCurrent("priceMode", (r) => setShoppingPeriodPriceMode(r.id, v, r.revision, crypto.randomUUID()));
+  const setBudget = (v: number | null) => patchCurrent("budgetAmount", (r) => setShoppingPeriodBudget(r.id, v, r.revision, crypto.randomUUID()));
   function deleteList(id: string) {
     const account = accountHandle(), row = periods.find((item) => item.id === id);
     if (!row) return;
@@ -390,7 +393,7 @@ export default function ShoppingRoot() {
           assertCurrent(account); window.dispatchEvent(new Event("recipe-plan-accepted"));
           if (gen !== serials.current.selection) { void refresh(account).catch(() => undefined); return; }
           s.current.selectedId = accepted.period?.id ?? null; s.current.hasSelection = true;
-          setSnapshot(accepted);
+          setSnapshot(accepted); if (accepted.period) s.current.loaded = draftFromPeriod(accepted.period);
           try { await refresh(account, accepted.period?.id ?? null); }
           catch { assertCurrent(account); setError(stale("Plan accepted")); }
         },

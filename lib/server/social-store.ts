@@ -30,7 +30,7 @@ import { universeFoodRefs } from "@/lib/server/universe-refs";
 import type { AdaptMacros } from "@/lib/social/adapt-types";
 import {JadasQualityGateError, ModerationUnavailableError, moderateSocialMedia, moderateSocialText, type ModerateMediaImage,
 } from "@/lib/social/moderation";
-import { decodeCursor, encodeCursor, rankSocialFeed, type CandidatePost } from "@/lib/social/ranker";
+import { citiesMatch, decodeCursor, encodeCursor, rankSocialFeed, type CandidatePost } from "@/lib/social/ranker";
 import {JADAS_SPECTRUM_PASS_THRESHOLD, type FlexChip, type ModerationResult, type ModerationTextKind, type PostKind,
   type SocialCircle, type SocialCommentView, type SocialMessageView, type SocialPostView, type SocialProfilePublic, type Tribe,
 } from "@/lib/social/types";
@@ -124,6 +124,8 @@ export type ModerationAuditInput = {
 export type OptInLookupCache = { users: Map<string, boolean>; failed: boolean };
 export type FeedQuery = {
   filter?: "for_you" | "following" | "sweet" | "salty"; city?: string; circle?: string; tag?: string; cursor?: string; limit?: number;
+  /** Keeps only posts with a price of at most this. A post without a price stays out. */
+  maxCostCents?: number;
 };
 export type CreatePostInput = {
   kind: PostKind; caption: string; mediaPath?: string | null; posterPath?: string | null; mimeType?: string | null;
@@ -137,7 +139,7 @@ export type PostInteractionInput = | { action: "like" | "unlike" | "follow" | "u
   | { action: "report"; reason?: string } | { action: "watch_event"; watchMs: number; completed?: boolean };
 export type ValidPer100g = { protein: number; carbs: number; fat: number; kcal: number };
 export type ViewerAdmission = {
-  token: RulesToken | null; policy: Awaited<ReturnType<typeof readPolicyProfile>>; families: Set<string>;
+  token: RulesToken; policy: Awaited<ReturnType<typeof readPolicyProfile>>; families: Set<string>;
   flags: PolicyPreferenceFlag[]; admittedFacts: AdmittedFact[]; admittedUniverseSet: Set<string>;
   swapFacts: AdmittedFact[]; swapRefFoods: Map<string, SwapFood>;
 };
@@ -606,8 +608,9 @@ async function fetchPublishedFeedCandidateRows(
   return out;
 }
 function matchesCircle(row: SocialPostDbRow, circle: CircleRow, memberIds: ReadonlySet<string>): boolean {
-  if (memberIds.has(row.author_profile_id) || (circle.tribe && row.tribe === circle.tribe)) return true;
+  // The circle promises a price, so it also holds for posts of its members.
   if (circle.slug === "under-8-meals") return typeof row.meal_cost_cents === "number" && row.meal_cost_cents <= 800;
+  if (memberIds.has(row.author_profile_id) || (circle.tribe && row.tribe === circle.tribe)) return true;
   if (circle.slug === "fitness-routines") return row.kind === "routine" || (row.tags ?? []).some((t) => /fitness|workout|routine/.test(t));
   if (circle.slug === "high-protein-recipes") {
     return row.kind === "recipe" && ((row.recipe_payload?.proteinG ?? 0) >= 25 || (row.tags ?? []).some((t) => /protein/.test(t)));
@@ -624,14 +627,17 @@ export async function listFeedPosts(
   const snapshotNowMs = decoded ? Date.parse(decoded.asOf) : Date.now();
   const [asOfIso, beforeId] = [decoded?.asOf ?? null, decoded?.beforeId ?? null];
   const asOfMs = asOfIso ? Date.parse(asOfIso) : null;
-  const reactionIds = (kinds: string[], msg: string) => socAll<{ post_id: string }>(admin, "post_reactions", (q) =>
-    q.select("post_id").eq("viewer_profile_id", viewerId).in("kind", kinds).order("post_id").order("kind"), msg);
+  const reactionIds = (kinds: string[], msg: string, until?: string) => socAll<{ post_id: string }>(admin, "post_reactions", (q) => {
+    const own = q.select("post_id").eq("viewer_profile_id", viewerId).in("kind", kinds);
+    return (until ? own.lte("created_at", until) : own).order("post_id").order("kind");
+  }, msg);
   const [blockedIds, followedIds, viewerCircles, hiddenRows, viewerLikeRows, allCircles, rawWindow] = await Promise.all([
     getMutualBlockedIds(admin, viewerId), getViewerFollowedIds(admin, viewerId),
     socAll<{ circle_id: string }>(admin, "circle_members", (q) =>
       q.select("circle_id").eq("public_profile_id", viewerId).order("circle_id"), "Could not load circle memberships."),
     reactionIds(["not_interested", "report"], "Could not load hidden posts."),
-    reactionIds(["like", "save_recipe"], "Could not load viewer reactions."),
+    // Likes raise posts with the same tags, so every page counts the same ones: those given before the first page.
+    reactionIds(["like", "save_recipe"], "Could not load viewer reactions.", asOfIso ?? new Date(snapshotNowMs).toISOString()),
     socAll<CircleRow>(admin, "circles", (q) => q.select(CIRCLE_COLS).order("id"), "Could not load circles."),
     fetchPublishedFeedCandidateRows(admin, MAX_FEED_CANDIDATE_SCAN, asOfIso),]);
   const hasMoreUnscanned = rawWindow.length >= MAX_FEED_CANDIDATE_SCAN;
@@ -639,8 +645,10 @@ export async function listFeedPosts(
   const circleById = new Map(allCircles.map((c) => [c.id, c]));
   const joinedCircleCities = viewerCircles.map((r) => circleById.get(r.circle_id)?.city).filter((c): c is string => Boolean(c));
   let effectiveCityFilter = query.city;
+  let inCityCircle = (_row: SocialPostDbRow, _authorCity: string | null): boolean => true;
   let candidateRows = rawWindow.filter((row) => {
     if (blockedIds.has(row.author_profile_id)) return false;
+    if (query.maxCostCents !== undefined && (row.meal_cost_cents ?? Infinity) > query.maxCostCents) return false;
     if (asOfMs !== null && Number.isFinite(asOfMs)) {
       const createdMs = Date.parse(row.created_at);
       if (Number.isFinite(createdMs) && (createdMs > asOfMs || (beforeId && createdMs === asOfMs && row.id >= beforeId))) return false;
@@ -656,6 +664,11 @@ export async function listFeedPosts(
     const memberIds = new Set(members.map((m) => m.public_profile_id));
     if (matched.city && !effectiveCityFilter) effectiveCityFilter = matched.city;
     candidateRows = candidateRows.filter((row) => matchesCircle(row, matched, memberIds));
+    // matchesCircle lets every post into a city circle, and a typed city replaces the circle's own in the ranker.
+    // The circle's city is checked below, because it can come from the author.
+    if (matched.city && query.city) {
+      inCityCircle = (row, authorCity) => citiesMatch(matched.city, row.city ?? authorCity) || matchesCircle(row, { ...matched, city: null }, memberIds);
+    }
   }
   const optInCache = createOptInCache();
   const authorProfileRows = await socByKeys<ProfileRow>(admin, "profiles", uniq(candidateRows.map((r) => r.author_profile_id)),
@@ -663,7 +676,8 @@ export async function listFeedPosts(
   const visibleAuthorIds = await visibleOptedInProfileIds(admin, authorProfileRows, optInCache);
   assertOptIn(optInCache);
   const authorRowById = new Map(authorProfileRows.map((r) => [r.public_profile_id, r]));
-  const visibleRows = candidateRows.filter((r) => visibleAuthorIds.has(r.author_profile_id));
+  const visibleRows = candidateRows.filter((r) => visibleAuthorIds.has(r.author_profile_id)
+    && inCityCircle(r, authorRowById.get(r.author_profile_id)?.city ?? null));
   const likedIds = new Set(viewerLikeRows.map((r) => r.post_id));
   const preferredTags = new Set<string>();
   for (const r of visibleRows) if (likedIds.has(r.id) && Array.isArray(r.tags)) for (const t of r.tags) preferredTags.add(t);
@@ -971,7 +985,7 @@ export async function loadViewerAdmission(client: SupabaseClient, userId: string
       .eq("user_id", userId).eq("status", "avoid").order("name_norm").range(f, t)),
   ]), RULE_ERR);
   const token = parseRulesToken(candidates.token);
-  if (options.buildSwapPool && !token) throw new HttpError(503, "admission_unavailable", RULE_ERR);
+  if (!token) throw new HttpError(503, "admission_unavailable", RULE_ERR);
   const families = avoidFamilies([...avoidList.names, ...membershipAvoids.map((m) => m.name_norm)]);
   const flags = normalizePreferenceFlags(candidates.flags ?? []);
   const admittedRefSet = new Set(candidates.admittedRefIds);
@@ -984,7 +998,7 @@ export async function loadViewerAdmission(client: SupabaseClient, userId: string
     isPolicyBlocked(policy, flags, f.name, f.refId, true).verdict !== "blocked");
   const refFoods = await guardAdmission(async () => {
     const swapData = await readSwapFoods(client, [], safeFacts);
-    if (!sameRulesToken(await readRulesToken(client, userId), token!)) {
+    if (!sameRulesToken(await readRulesToken(client, userId), token)) {
       throw new HttpError(409, "rules_changed", "Your food rules just changed. Check again.");
     }
     return swapData.refs;
@@ -1125,6 +1139,11 @@ export async function cloneRecipeToUserDraft(admin: SupabaseClient, userId: stri
     p += match.per100g.protein * s; c += match.per100g.carbs * s; f += match.per100g.fat * s; k += match.per100g.kcal * s;
     if (match.universeId) universeLookups.push({ seq: idx, grams, universeId: match.universeId, name });
     else resolvedItems.push({ seq: idx, grams, foodRefId: match.foodRefId!, catalogRevisionId: match.catalogRevisionId });
+  }
+  // The foods were checked under these rules, so they must still hold when the recipe is written. This comes before the
+  // lookups: the first use of a food adds a reference, and that moves the clock by itself.
+  if (!sameRulesToken(await readRulesToken(client, userId), admission.token)) {
+    throw new HttpError(409, "rules_changed", "Your food rules just changed. Try again.");
   }
   await resolveUniverseLookups(admin, userId, universeLookups, resolvedItems, UNVERIFIED_SUFFIX);
   resolvedItems.sort((a, b) => a.seq - b.seq);

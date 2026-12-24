@@ -52,12 +52,16 @@ export default function RestPanel({ store, session, onSaid, onAway }: {
       refuseUnlessActive(s); gone = sameRest(s); return gone ? [{ type: "rest_clear" }] : []; });
     setRefusal(failed); if (failed || !gone) away.current = null;
   };
-  const last = restedSet(session);
+  const last = restedSet(session); const own = useRef<{ id: string; rev: number; rpe: number } | null>(null);
   const rate = async (set: TrainingSet, rpe: number, spoken: string) => {
     tapFeedback("light");
     const failed = await store.change(session.id, (s) => {
-      refuseUnlessActive(s); refuseChanged(set, s.sets.find((x) => x.id === set.id), SET_FIGURES);
-      return [{ type: "set_update", setId: set.id, baseRev: set.rev, patch: { rpe } }]; });
+      refuseUnlessActive(s); const now = s.sets.find((x) => x.id === set.id); const mine = own.current;
+      // A quick second tap comes before the screen shows the first one: that is this panel's own answer, not a change made elsewhere.
+      const seen = mine && mine.id === set.id && mine.rev === now?.rev && mine.rpe === now.rpe ? { ...set, rev: mine.rev, rpe: mine.rpe } : set;
+      refuseChanged(seen, now, SET_FIGURES); if (now?.rpe === rpe) return [];
+      own.current = { id: set.id, rev: seen.rev + 1, rpe };
+      return [{ type: "set_update", setId: set.id, baseRev: seen.rev, patch: { rpe } }]; });
     setRefusal(failed); if (!failed) onSaid(`${spoken} left. Effort ${rpe} saved with the set.`);
   };
   return <><p role="status" className="sr-only">{over ? "Rest is over." : ""}</p>

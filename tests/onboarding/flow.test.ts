@@ -9,13 +9,15 @@ import {
 import FoodsStep from "@/components/Onboarding/FoodsStep";
 import { saveConstraints as putConstraints } from "@/lib/constraints-client";
 import { defaultSettings } from "@/lib/store";
+import type { Settings } from "@/lib/types";
 import { deriveTargets, energyProfileFrom } from "@/lib/profile/energy";
 import {
   advisoryFlags, buildCompletedSettings, buildSkippedSettings, constraintPatchForFlags,
   createOnboardingState, enforcedFlags, missingProfileFields, onboardingReducer, type OnboardingState,
+  type PreferenceFlag,
 } from "@/lib/profile/onboarding-state";
 import {
-  CONSTRAINT_SAVE_WARNING, CONSTRAINTS_UNAVAILABLE, persistCompletedOnboarding, persistSkippedOnboarding,
+  CONSTRAINT_SAVE_WARNING, CONSTRAINTS_UNAVAILABLE, persistCompletedOnboarding, persistSkippedOnboarding, planWeighInKg,
 } from "@/lib/profile/onboarding-client";
 import {
   classifyDietaryPreferences, createPreferenceClassifier, suggestedPreferenceFlags, type PrefsResponse,
@@ -53,7 +55,8 @@ describe("onboarding completion", () => {
   it("writes the required profile, derived targets, onboarding stamp, constraints, and one weigh-in", async () => {
     const state = completeState();
     const base = defaultSettings();
-    const settings = buildCompletedSettings(base, state, NOW);
+    // The typed weight is logged as today's weigh-in, so the plan is made from that weigh-in.
+    const settings = buildCompletedSettings(base, state, NOW, undefined, planWeighInKg(base, state, "2026-09-19", false));
     const deps = makePersistence({
       loadConstraints: vi.fn(async () => ({ rev: 4, profile: FULL_PROFILE })),
       saveConstraints: vi.fn((patch, rev) => putConstraints(patch, rev, {
@@ -209,6 +212,26 @@ describe("dietary preference constraint mapping & suggestions", () => {
     expect(res).not.toHaveProperty("error", CONSTRAINTS_UNAVAILABLE);
   });
 
+  it("reading the preferences text never removes a rule the account already has", () => {
+    const saved = (text: string, flags: PreferenceFlag[]) =>
+      createOnboardingState({ ...defaultSettings(), dietPrefs: { text, flags } });
+    const read = (state: OnboardingState, text: string, flags: PreferenceFlag[]) =>
+      onboardingReducer(onboardingReducer(state, { type: "set_prefs_text", value: text }), { type: "merge_flags", flags });
+    // Text left alone: the saved rules stay, and a rule the text names that was never read, as after a failed request, is still added.
+    expect(read(saved("quick easy meals", ["no_beef", "halal"]), "quick easy meals", []).flags).toEqual(["no_beef", "halal"]);
+    expect(read(saved("veggie", []), "veggie", ["vegetarian"]).flags).toEqual(["vegetarian"]);
+    expect(read(saved("no eggs and peanuts", ["no_eggs"]), "no eggs and peanuts", ["no_eggs", "no_peanuts"]).flags)
+      .toEqual(["no_eggs", "no_peanuts"]);
+    // New text adds rules, and taking those words out again takes only that reading back.
+    const added = read(saved("no pork", ["no_pork", "halal"]), "no pork, no eggs", ["no_pork", "no_eggs"]);
+    expect(added.flags).toEqual(["no_pork", "no_eggs", "halal"]);
+    expect(read(added, "no pork", ["no_pork"]).flags).toEqual(["no_pork", "halal"]);
+    expect(read(saved("", ["kosher"]), "vegetarian", ["vegetarian"]).flags).toEqual(["vegetarian", "kosher"]);
+    // A tap still removes a saved rule, and a later reading does not bring it back.
+    const tapped = onboardingReducer(saved("no pork", ["no_pork", "halal"]), { type: "toggle_flag", flag: "halal" });
+    expect(read(tapped, "no pork, quick", ["no_pork"]).flags).toEqual(["no_pork"]);
+  });
+
   it("pre-ticks >= 0.8, keeps overrides sticky, discards stale Jev replies, and handles errors", async () => {
     expect(suggestedPreferenceFlags({ vegetarian: 0.8, vegan: 0.79, no_shellfish: 0.96 }))
       .toEqual(["vegetarian", "no_shellfish"]);
@@ -317,6 +340,10 @@ describe("the five onboarding steps", () => {
       .toMatchObject({ trainingKcal: 2400, restKcal: 1900, proteinG: 140 });
     expect(buildCompletedSettings(PINS_BASE(), onboardingReducer(completeState(), { type: "reset_plan" }), NOW))
       .toMatchObject({ trainingKcal: null, restKcal: null, proteinG: null });
+    const plan = (base: Settings, planState: OnboardingState) => html(PlanStep, { state: planState, base, dispatch });
+    expect(plan(PINS_BASE(), completeState())).not.toBe(plan(defaultSettings(), completeState()));
+    expect(plan(PINS_BASE(), onboardingReducer(completeState(), { type: "reset_plan" })))
+      .toBe(plan(defaultSettings(), completeState()));
   });
 });
 

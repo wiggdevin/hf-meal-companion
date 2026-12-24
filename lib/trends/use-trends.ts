@@ -8,7 +8,7 @@ import { buildTrendDays, windowDates, type TrendDay } from "@/lib/trends/series"
 import type { DayType, Store } from "@/lib/types";
 
 const TREND_WINDOW_DAYS = 28;
-type WaterRead = { key: string; cups: Map<string, number> | null; goal: ((date: string, dayType: DayType) => number) | null };
+type WaterRead = { key: string; cups: Map<string, number> | null; goal: ((date: string, dayType: DayType, store?: Store) => number) | null };
 
 export function useTrends({ store, today, active, cupsNow }: { store: Store | undefined; today: string; active: boolean; cupsNow?: number }): {
   days: TrendDay[] | null; health: HealthWindow | { status: "loading" };

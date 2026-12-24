@@ -84,6 +84,35 @@ describe("Nearby lunch evaluation & NearbyLunchPanel (JADOS 04a / A4)", () => {
     expect([unreadable.eligible, unreadable.needsVerification[0].ruleMark?.verdict]).toEqual([[], "unknown"]);
   });
 
+  it("saves one area when the first answer is lost, and a new one after that", async () => {
+    const rows = new Map<string, Awaited<ReturnType<NearbyLunchPorts["saveArea"]>>>(); let lost = true;
+    const ports: NearbyLunchPorts = {
+      listAreas: async () => [], deleteArea: async () => {}, searchLunch: async (req) => evalLunch(req, false),
+      saveArea: async (d) => {
+        const row = { id: d.id ?? `new-${rows.size}`, userId: "u1", kind: d.kind, label: d.label, query: d.query, lat: null, lng: null, createdAt: AS_OF, updatedAt: AS_OF };
+        rows.set(row.id, row); if (lost) { lost = false; throw new TypeError("Failed to fetch"); }
+        return row;
+      },
+    };
+    render(createElement(NearbyLunchPanel, { ports, initialLocationDenied: true }));
+    const save = async (query: string) => {
+      fireEvent.change(screen.getByLabelText("ZIP code or neighborhood"), { target: { value: query } });
+      fireEvent.click(screen.getByRole("button", { name: "Save travel area" }));
+    };
+    await save("80202"); await screen.findByRole("alert");
+    await save("80202"); await screen.findByRole("button", { name: "Travel (80202)" });
+    expect([...rows.values()].map((r) => r.query)).toEqual(["80202"]);
+    await save("80301"); await screen.findByRole("button", { name: "Travel (80301)" });
+    expect([...rows.values()].map((r) => r.query)).toEqual(["80202", "80301"]);
+    // Another area is not a retry: it must not replace the one whose answer was lost.
+    lost = true; await save("10001"); await screen.findByRole("alert");
+    await save("60601"); await screen.findByRole("button", { name: "Travel (60601)" });
+    await save("10001"); await screen.findByRole("button", { name: "Travel (10001)" });
+    expect([...rows.values()].map((r) => r.query)).toEqual(["80202", "80301", "10001", "60601"]);
+    // The next save of the same area is a new one.
+    await save("10001"); await waitFor(() => expect([...rows.values()].map((r) => r.query)).toEqual(["80202", "80301", "10001", "60601", "10001"]));
+  });
+
   it("supports denied location manual fallback, independent home/travel area save & erase, and renders honest fallback", async () => {
     const area = (id: string, kind: "home" | "travel", label: string, query: string) => ({
       id, userId: "u1", kind, label, query, lat: null, lng: null, createdAt: AS_OF, updatedAt: AS_OF,
@@ -101,7 +130,7 @@ describe("Nearby lunch evaluation & NearbyLunchPanel (JADOS 04a / A4)", () => {
     fireEvent.change(screen.getByLabelText("Area label (optional, when saving)"), { target: { value: "Denver trip" } });
     fireEvent.click(screen.getByRole("button", { name: "Save travel area" }));
     expect(await screen.findByRole("button", { name: "Denver trip" })).toBeTruthy();
-    expect(ports.saveArea).toHaveBeenCalledWith({ kind: "travel", label: "Denver trip", query: "80202" });
+    expect(ports.saveArea).toHaveBeenCalledWith({ id: expect.any(String), kind: "travel", label: "Denver trip", query: "80202" });
 
     fireEvent.click(screen.getByRole("button", { name: "Check nearby lunch" }));
     expect(await screen.findByText(/will not invent restaurant prices/i)).toBeTruthy();

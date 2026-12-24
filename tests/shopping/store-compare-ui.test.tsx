@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
+import { readdirSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import ShoppingList, { type ShopConfig, type ShoppingListActions } from "@/components/ShoppingList";
+import { defaultShoppingDraft } from "@/components/ShoppingControls";
+import ShoppingView from "@/components/ShoppingView";
 import StoreCompareSheet from "@/components/shopping/StoreCompareSheet";
 import { identityKey } from "@/lib/shopping/aggregate";
 import type { PriceBookState } from "@/lib/shopping/price-book-client";
@@ -10,41 +12,43 @@ import {
   AS_OF, CEDAR, HARBOR, VALLEY, completeMultiStoreFixture, controlledMultiStoreFixture,
   idOf, sLine as line, sPeriod as period, sQuote as quote,
 } from "./_s1_fixtures";
+import { mkExtras, viewActions } from "./_s3_ui";
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 const renderSheet = (over: Partial<Parameters<typeof StoreCompareSheet>[0]> = {}) =>
   render(<StoreCompareSheet openLines={[]} windows={[]} period={period()} stores={[HARBOR, CEDAR]}
     prices={{ status: "ready", quotes: [] }} today={AS_OF} readComplete onClose={vi.fn()} {...over} />);
 
-describe("ShoppingList + StoreCompareSheet", () => {
+describe("Store comparison", () => {
   it("keeps comparison one tap away (not open by default) and preserves explicit store selections until chosen", async () => {
     const { lines, quotes, stores } = controlledMultiStoreFixture();
     const assigned = lines.map((l, i) => (i === 0 ? { ...l, storePlaceId: HARBOR.placeId } : l));
-    const actions: ShoppingListActions = {
-      setChecked: vi.fn(async () => {}), removeLine: vi.fn(async () => {}),
-      patchLine: vi.fn(async () => {}), confirmPantry: vi.fn(async () => {}),
-    };
-    const shop: ShopConfig = {
-      windows: [], prices: { status: "ready", quotes }, period: period(), readComplete: true, stores,
-      today: AS_OF, recordQuote: vi.fn(), removeQuote: vi.fn(), setCurrency: vi.fn(),
-    };
-    render(<ShoppingList title="Synthetic week" lines={assigned} actions={actions} shop={shop} />);
-    expect(screen.queryByRole("dialog", { name: "Compare stores" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Compare stores" }));
-    const dialog = await screen.findByRole("dialog", { name: "Compare stores" });
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(`${AS_OF}T12:00:00`) });
+    const actions = viewActions();
+    render(<ShoppingView period={period()} lines={assigned} initialDraft={defaultShoppingDraft(AS_OF, "UTC")} actions={actions}
+      extras={mkExtras({ prices: { status: "ready", quotes }, stores })} />);
+    expect(screen.queryByText("No whole-list winner")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Compare stores/ }));
+    const tab = within(await screen.findByRole("region", { name: "Compare for this list" }));
     expect(actions.patchLine).not.toHaveBeenCalled();
     for (const expected of [
       "1 of 3 set here", "No whole-list winner", /Compared on the same 2 of 3 items priced at all 3 stores/i,
       "At least $7.00", "2 of 3 priced", "Oldest price: 1 day old", "Olive oil", /Taxes, fees, and travel are not included/i,
-    ]) expect(within(dialog).getByText(expected)).toBeTruthy();
-    expect(within(dialog).queryByText("Cheapest")).toBeNull();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Use Valley Foods" }));
+    ]) expect(tab.getAllByText(expected).length).toBeGreaterThan(0);
+    expect(tab.queryByText("Cheapest")).toBeNull();
+    fireEvent.click(tab.getByRole("button", { name: "Use Valley Foods" }));
     await waitFor(() => expect(actions.patchLine).toHaveBeenCalledTimes(3));
     expect(actions.patchLine).toHaveBeenCalledWith(
       expect.objectContaining({ id: "l-chickpeas" }), { storePlaceId: VALLEY.placeId },
     );
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Compare stores" })).toBeNull());
+  });
+
+  it("ships the comparison once, with the Stores tab that shows it", () => {
+    const lazy = ["app", "components", "lib"].flatMap((dir) => readdirSync(dir, { recursive: true, encoding: "utf8" })
+      .filter((file) => /\.tsx?$/.test(file) && !file.includes(".test.")).map((file) => `${dir}/${file}`))
+      .filter((file) => /import\(\s*["'][^"']*\/StoreCompareSheet["']/.test(readFileSync(file, "utf8")));
+    expect(lazy).toEqual([]);
   });
 
   it("calls a store cheapest only when every saved store has fresh prices for every open item in one currency", () => {

@@ -5,6 +5,7 @@ import { currentAccountOrNull, isAccountClosing, isCurrent } from "@/lib/device/
 import { removeAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { todayIso } from "@/lib/settings/date";
+import { parseProgramDoc, storedActiveProgram, subscribeActiveProgram, workoutOn } from "@/lib/training/active-program";
 import { accountEpoch, parseSchedule, SCHEDULE_CHANGED, SCHEDULE_KEY, SCHEDULE_LAYOUTS, storedSchedule, subscribeSchedule,
   type Schedule, type ScheduleCount } from "@/lib/training/schedule";
 import { Icon, Kit } from "./Kit";
@@ -27,7 +28,19 @@ function Calendar({ raw, saved, source }: { raw: string | null; saved: Schedule 
   const [name, setName] = useState(source?.slice(0, 60) || saved?.name || "Training");
   const [start, setStart] = useState(() => (source ? todayIso() : saved?.start ?? todayIso()));
   const [week, setWeek] = useState(0), [error, setError] = useState("");
+  // Written elsewhere since, by a program added on this page: that is the week to show, and what "Replace schedule" starts from.
+  const [shownRaw, setShownRaw] = useState(raw);
+  if (raw !== shownRaw) {
+    setShownRaw(raw);
+    if (!source && saved && raw !== before?.written) { setStart(saved.start); setCount(saved.count); setName(saved.name); setWeek(0); }
+  }
   const dates = Array.from({ length: 7 }, (_, i) => shiftCalendarDay(start, week * 7 + i));
+  // A program writes its own week here, and trains on its own weekdays. The even spread is for a week planned by hand, or one being edited.
+  const program = parseProgramDoc(useSyncExternalStore(subscribeActiveProgram, storedActiveProgram, () => null));
+  const isProgram = (w: Schedule | null) => program !== null && w?.start === program.schedule.start && w.count === program.schedule.count
+    && w.name === program.name.slice(0, 60);
+  const ofProgram = isProgram(saved) && isProgram({ start, count, name });
+  const trains = (date: string, i: number) => (ofProgram ? workoutOn(program, null, date) !== null : SCHEDULE_LAYOUTS[count].includes(i));
   function commit(value: string | null, undo = false) {
     if (!owner || !isCurrent(owner) || isAccountClosing() || raw !== storedSchedule()) return;
     if (value === null) removeAccountItem(owner, SCHEDULE_KEY); else writeAccountItem(owner, SCHEDULE_KEY, value);
@@ -53,7 +66,7 @@ function Calendar({ raw, saved, source }: { raw: string | null; saved: Schedule 
       <button type="button" aria-label="Next training week" disabled={week === 3}
         onClick={() => setWeek(week + 1)}><Icon name="next" /></button>
     </div>
-    <div className="weekStrip">{dates.map((date, i) => <div key={date} className={SCHEDULE_LAYOUTS[count].includes(i) ? "lit" : ""}>
+    <div className="weekStrip">{dates.map((date, i) => <div key={date} className={trains(date, i) ? "lit" : ""}>
       <small>{new Date(date + "T12:00:00").toLocaleDateString("en-US", { weekday: "narrow" })}</small>{date.slice(8)}</div>)}</div>
     <p>Highlighted training dates repeat for four weeks. Saving here won’t log a workout or change your calorie targets.</p>
     {error && <p role="alert" aria-live="assertive">{error}</p>}

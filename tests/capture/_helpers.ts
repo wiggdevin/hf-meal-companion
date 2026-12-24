@@ -60,6 +60,8 @@ export type ProposeDbOpts = {
   mediaObject?: typeof DEFAULT_MEDIA | null; mediaObjectError?: boolean;
   constraints?: Record<string, unknown> | null; constraintReads?: readonly (Record<string, unknown> | null | "error")[];
   timeZone?: string | null; evidenceRows?: unknown[]; checkRows?: unknown[]; ingredientRows?: unknown[]; ledger?: boolean;
+  /** account_rules_clock; "error" is a failed read. */
+  rulesRev?: number | "error";
 };
 
 export function makeProposeDb(opts: ProposeDbOpts = {}) {
@@ -106,6 +108,10 @@ export function makeProposeDb(opts: ProposeDbOpts = {}) {
         return opts.mediaObjectError ? { data: null, error: { message: "boom" } }
           : { data: opts.mediaObject === undefined ? DEFAULT_MEDIA : opts.mediaObject, error: null };
       }
+      if (table === "account_rules_clock") {
+        return opts.rulesRev === "error" ? { data: null, error: { message: "clock down" } } : { data: { rules_rev: opts.rulesRev ?? 1 }, error: null };
+      }
+      if (table === "evidence_clock") return { data: { evidence_rev: 1 }, error: null };
       return table === "user_settings" ? { data: opts.timeZone ? { time_zone: opts.timeZone } : null, error: null }
         : { data: null, error: null };
     });
@@ -118,7 +124,8 @@ export function makeProposeDb(opts: ProposeDbOpts = {}) {
     c.match = vi.fn(async (m: Record<string, unknown>) => {
       if (table === "capture_attempts") {
         attempts.push({ ...pending, match: m });
-        if (opts.ledger && ledgerMap.get(`${m.purpose}|${m.input_hash}`)?.claimId === m.claim_id) {
+        const held = ledgerMap.get(`${m.purpose}|${m.input_hash}`);
+        if (opts.ledger && held && (m.claim_id ? held.claimId === m.claim_id : held.state === m.state && (held.draft as { draftId?: unknown } | null)?.draftId === m.draft_id)) {
           if (pending.op === "delete") ledgerMap.delete(`${m.purpose}|${m.input_hash}`);
           else ledgerMap.set(`${m.purpose}|${m.input_hash}`,
             { claimId: m.claim_id, state: String(pending.row?.state), draft: pending.row?.draft });

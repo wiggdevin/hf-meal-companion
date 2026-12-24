@@ -4,7 +4,7 @@ import type { LogPick } from "@/lib/log/picked-commit";
 import { deleteMeta, getMeta, META_STORE, openAccountDb } from "@/lib/sync/idb";
 import type { LoggedFood, SlotId } from "@/lib/types";
 
-const KEY_PREFIX = "deferred_pick:";
+export const DEFERRED_KEY_PREFIX = "deferred_pick:";
 
 /** Note ("" clears it) and time changed on the card while the entry still waits. */
 export type DeferredEdits = { note?: string; at?: string; tz?: string };
@@ -15,7 +15,7 @@ export type DeferredPickedCommit = {
   refused?: { status: string; reason: string; at: string }; edits?: DeferredEdits;
 };
 
-export const deferredKey = (entryId: string) => `${KEY_PREFIX}${entryId}`;
+export const deferredKey = (entryId: string) => `${DEFERRED_KEY_PREFIX}${entryId}`;
 export const readDeferred = (h: AccountHandle, entryId: string) =>
   getMeta<DeferredPickedCommit>(h, deferredKey(entryId));
 
@@ -35,7 +35,7 @@ export const editDeferred = (h: AccountHandle, entryId: string, edits: DeferredE
 export async function readAllDeferred(h: AccountHandle): Promise<DeferredPickedCommit[]> {
   try {
     const db = await openAccountDb(h);
-    const keys = (await db.getAllKeys(META_STORE)).filter((k): k is string => typeof k === "string" && k.startsWith(KEY_PREFIX));
+    const keys = (await db.getAllKeys(META_STORE)).filter((k): k is string => typeof k === "string" && k.startsWith(DEFERRED_KEY_PREFIX));
     const rows = await Promise.all(keys.map((k) => db.get(META_STORE, k)));
     assertCurrent(h);
     return (rows as (DeferredPickedCommit | undefined)[])

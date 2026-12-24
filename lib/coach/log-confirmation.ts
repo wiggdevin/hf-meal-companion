@@ -1,4 +1,5 @@
 import type { EvidenceByName } from "@/lib/coach/policy";
+import { isFoodOfEntry } from "@/lib/coach/food-evidence";
 import { catalogFoodNames, foodNameKey } from "@/lib/coach/food-names";
 
 export type LoggedConfirmationItem = { name: string; grams: number; foodRefId: string; slot?: string; at?: string; occasion?: string; verdict?: string };
@@ -21,7 +22,7 @@ function confirmation(sentence: string, items: readonly LoggedConfirmationItem[]
     if (!p) return false;
     const i = items.findIndex((item, idx) => !used.has(idx) && item.grams === Number(p[1]) && !!item.foodRefId
       && sameDestination(match[2], item) && sameDestination(match[3], item)
-      && Object.entries(evidence).filter(([, e]) => e.foodRefId === item.foodRefId).flatMap(([n]) => aliases(n)).includes(foodNameKey(p[2])));
+      && Object.entries(evidence).filter(([, e]) => isFoodOfEntry(e, item.foodRefId)).flatMap(([n]) => aliases(n)).includes(foodNameKey(p[2])));
     if (i < 0) return false;
     used.add(i); return true;
   });

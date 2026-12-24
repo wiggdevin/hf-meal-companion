@@ -41,6 +41,36 @@ describe("ShoppingList ticks and add-field shortcuts", () => {
       .toEqual(["1 of 1 in cart · This week", null, null, [true, true]]);
   });
 
+  it("goes on in the next row, and says what happened, when the row in use is ticked or removed", async () => {
+    const names = ["Milk", "Oats", "Soap"], at = () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
+    const press = (el: HTMLElement) => act(async () => { el.focus(); fireEvent.click(el); });
+    const { container } = render(<ShoppingList title="This week" actions={actions()} onOpenPick={vi.fn()}
+      lines={names.map((name, i) => line({ id: `l${i}`, name }))} />);
+    const order = screen.getAllByRole("checkbox").map((el) => el.getAttribute("aria-label")!), said = () => container.querySelector("[aria-live=polite]")!.textContent;
+    await press(role("checkbox", order[0])); expect([at(), said()]).toEqual([order[1], order[0].replace("to buy", "in cart")]);
+    const last = order[2].split(",")[0]; await press(btn(`Remove ${last}`)); expect([at(), said()]).toEqual([order[1], `${last} removed`]);
+    expect(fireEvent.keyDown(document.activeElement!, { key: "Enter", repeat: true })).toBe(false);
+    await press(role("checkbox", order[1])); expect(at()).toMatch(/^In cart/);
+    // With the cart open, the last open item leads to the cart's own heading.
+    await press(btn(/In cart/)); await press(role("checkbox", order[0].replace("to buy", "in cart"))); expect(at()).toBe(order[1].replace("to buy", "in cart"));
+    await press(role("checkbox", order[0])); expect(at()).toMatch(/^In cart/);
+    await press(btn("Clear 2 bought items")); expect([at(), said()]).toEqual(["Pick from your foods", "2 items removed"]);
+    // The only bought item goes back to the list, and so does the focus.
+    cleanup(); render(list([line({ checked: true })], actions())); await press(btn(/In cart/));
+    await press(role("checkbox", "Milk, in cart")); expect(at()).toBe("Milk, to buy");
+    // The last row on its side leads to the other side when it is removed.
+    cleanup(); render(list([line({ checked: true }), line({ id: "oats", name: "Oats" })], actions())); await press(btn("Remove Oats"));
+    expect(at()).toMatch(/^In cart/);
+    cleanup(); render(list([line({ checked: true }), line({ id: "oats", name: "Oats" })], actions())); await press(btn(/In cart/));
+    await press(btn("Remove Milk")); expect(at()).toBe("Oats, to buy");
+  });
+  it("leaves the focus alone after a tap, and when it was not in the row", async () => {
+    render(list([line(), line({ id: "oats", name: "Oats" }), line({ id: "soap", name: "Soap" })], actions()));
+    await tick("Milk, to buy"); expect(document.activeElement).toBe(document.body);
+    const box = role("checkbox", "Oats, to buy"); await act(async () => { box.focus(); fireEvent.click(box, { detail: 1 }); });
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it("checks off a partial match once and hides marked/recalled rows from shortcuts", async () => {
     const a = actions(), add = vi.fn();
     render(<ShoppingList title="This week" lines={[line()]} actions={a} onAddItems={add} />);

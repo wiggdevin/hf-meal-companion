@@ -595,4 +595,39 @@ describe("JF-013: community exit, revocation of consents, and visibility enforce
     expect(legacyBody.items).toHaveLength(16);
     expect(legacyBody.nextCursor).toBeTruthy();
   });
+
+  it.each([
+    ["given between two pages", false],
+    ["saved while the first page loads, with a time just after it", true],
+  ])("a like %s does not make the next pages skip or repeat posts", async (_when, early) => {
+    const db = state.db!;
+    for (const k of ["social.posts", "social.post_reactions", "social.comments", "social.feed_events"]) db.tables[k] = [];
+    const authors = seedSyntheticAuthors(db, 45, "61000000-0000-4000-8000", "62000000-0000-4000-8000", "likes45", () => true);
+    const ids = authors.map((author, i) => {
+      const id = `c0000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`;
+      seedPost(db, {
+        id, author_profile_id: author, caption: `Post ${i}`, tribe: "sweet", tags: i === 0 || i >= 35 ? ["vegan"] : ["prep"],
+        spectrum_score: 99 - i, created_at: "2026-12-12T12:00:00.000Z",
+      });
+      return id;
+    });
+    state.activeUser = USER_B;
+    const page = async (cursor?: string) =>
+      (await (await feed.GET(req(`${BASE_URL}/feed?limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`))).json()) as
+        { items: { id: string }[]; nextCursor: string };
+    const firstPageAt = Date.now();
+    const like = async (at: number) => {
+      vi.setSystemTime(at);
+      const res = await interact.POST(req(`${BASE_URL}/posts/${ids[0]}/interact`, "POST", { action: "like" }), idParam(ids[0]));
+      expect(res.status).toBe(200);
+    };
+    if (early) await like(firstPageAt + 5);
+    vi.setSystemTime(firstPageAt);
+    const first = await page();
+    expect(first.items.map((p) => p.id)).toContain(ids[0]);
+    if (!early) await like(firstPageAt + 60_000);
+    const second = await page(first.nextCursor);
+    const third = await page(second.nextCursor);
+    expect([first, second, third].flatMap((b) => b.items.map((p) => p.id)).sort()).toEqual(ids);
+  });
 });

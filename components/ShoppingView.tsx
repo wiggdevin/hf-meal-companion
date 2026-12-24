@@ -6,6 +6,7 @@ import Basket from "@/components/jados/Basket";
 import { runBatch } from "@/components/ShoppingList";
 import type { ShoppingPreviewData } from "@/components/ShoppingPreview";
 import ListTab from "@/components/shopping/tabs/ListTab";
+import { rebaseDraft } from "@/components/shopping/root-helpers";
 import PantryTab from "@/components/shopping/tabs/PantryTab";
 import PlanTab from "@/components/shopping/tabs/PlanTab";
 import { useRecallAlerts } from "@/components/shopping/useRecallAlerts";
@@ -37,13 +38,8 @@ export default function ShoppingView({
   buildSlot, onPantryPhoto, extras, recipeSearch,
 }: ShoppingViewProps) {
   const [draft, setDraft] = useState(initialDraft);
-  const ext = { title: initialDraft.title, currency: initialDraft.currency, budgetAmount: initialDraft.budgetAmount,
-    priceMode: initialDraft.priceMode };
-  const [seenExt, setSeenExt] = useState(ext);
-  if (seenExt.title !== ext.title || seenExt.currency !== ext.currency || seenExt.budgetAmount !== ext.budgetAmount
-    || seenExt.priceMode !== ext.priceMode) {
-    setSeenExt(ext); setDraft((cur) => ({ ...cur, ...ext }));
-  }
+  const [seenDraft, setSeenDraft] = useState(initialDraft);
+  if (seenDraft !== initialDraft) { setSeenDraft(initialDraft); setDraft((cur) => rebaseDraft(cur, seenDraft, initialDraft)); }
   const [tab, setTab] = useState<ShopTab>("list"), [busy, setBusy] = useState(false);
   const [prepared, setPrepared] = useState<{ revision: number; draft: ShoppingDraft; basket: IngredientIdentity[]; data: ShoppingPreviewData } | null>(null);
   const [error, setError] = useState<string | null>(null), [pantryError, setPantryError] = useState<string | null>(null);
@@ -138,14 +134,14 @@ export default function ShoppingView({
             listActions={{
               setChecked: (l, checked) => actions.patchLine(l, { checked }),
               removeLine: after(actions.removeLine), removeLines: actions.removeLines ? after(actions.removeLines) : undefined,
-              patchLine: async (l, patch) => { await actions.patchLine(l, patch); setPreview(null); }, setStoreForLines: actions.setStoreForLines ? after(actions.setStoreForLines) : undefined,
+              patchLine: async (l, patch) => { await actions.patchLine(l, patch); setPreview(null); },
               confirmPantry: after(actions.confirmPantry),
               pantryGrams: (l) => (l.identity ? pantry.find((i) => identityKey(i.identity) === identityKey(l.identity!))?.confirmedGrams ?? null : null),
             }}
             patchWindow={actions.patchWindow}
             shop={extras ? {
               windows: windowed ? purchaseWindows : [], patchWindow: actions.patchWindow, today, prices: extras.prices,
-              period, readComplete: extras.readComplete, retryPrices: extras.retryPrices, setPriceMode: extras.setPriceMode,
+              period, readComplete: extras.readComplete,
               stores: extras.stores, editStore: extras.editStore, recordQuote: extras.recordQuote, removeQuote: extras.removeQuote,
               setCurrency: extras.setCurrency, recalls: recalls.lines,
             } : undefined}

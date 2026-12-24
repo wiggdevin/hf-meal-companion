@@ -38,7 +38,7 @@ export function makeLocalSession(
     details: { title: null, notes: null, rpe: null, activeKcal: null, distanceM: null, ...details },
     detailsRev: 1, sets: [], rest: null, history: [], rev: 1, ...rest,
   };
-  return { session, sync: "synced", conflicts: [], blocked: null, recorded: session };
+  return { session, sync: "pending", conflicts: [], blocked: null, recorded: session };
 }
 export const makeSummary = (over: Partial<TrainingSummary> = {}): TrainingSummary => ({
   id: randomUUID(), kind: "run", title: "Run",

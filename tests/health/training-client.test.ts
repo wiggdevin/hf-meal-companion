@@ -7,11 +7,11 @@ import { summarizeWorkouts } from "@/lib/health/workouts";
 import { listWorkouts } from "@/lib/server/workouts";
 import { getMeta, putMeta } from "@/lib/sync/idb";
 import { trainingOpSchema } from "@/lib/training/schema";
-import { openLiveTrainingSession, openTrainingSession, TRAINING_SESSIONS_KEY } from "@/lib/training/sessions-client";
+import { openLiveTrainingSession, openTrainingSession, startTrainingSession, TRAINING_SESSIONS_KEY } from "@/lib/training/sessions-client";
 import { USER_ID } from "@/tests/fixtures/jados-health";
-import { at, liquid, OTHER_USER } from "@/tests/fixtures/jados-health/training";
+import { at, liquid, OTHER_USER, ZONE } from "@/tests/fixtures/jados-health/training";
 import {
-  begin, clock, db, h, held, net, opts, pickUp, record, routes, setUpDevices, sync,
+  begin, clock, db, elsewhere, h, held, net, opts, pickUp, record, routes, setUpDevices, sync,
 } from "@/tests/fixtures/jados-health/training-devices";
 import { expectTop, sendSync, step, syncOn } from "./_training_devices_harness";
 
@@ -67,7 +67,36 @@ describe("training client and routes", () => {
     let id = "";
     net.inTransit = async () => { id = (await begin()).session.id; await sync(); };
     expect([(await openLiveTrainingSession(h, opts())).live, (await held()).map((e) => [e.session.id, e.sync]),
-      db.sessions(USER_ID).map((r) => r.id).includes(id)]).toEqual([null, [[id, "synced"]], true]);
+      db.sessions(USER_ID).map((r) => r.id).includes(id)]).toEqual([null, [[session.id, "synced"], [id, "synced"]], true]);
+  });
+  it("keeps the five newest finished lifts when another session starts, nothing else, and asks nothing about them", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 8; i++) {
+      clock(i * 10); const { session: { id } } = await startTrainingSession(h, { kind: i === 6 ? "run" : "lift", origin: "web", tz: ZONE }, opts()); ids.push(id);
+      await sendSync(id, [i * 10 + 5, { type: i === 4 ? "discard" : "finish" }]);
+    }
+    clock(80); const { session } = await begin(); await sync();
+    expect((await held()).map((e) => e.session.id)).toEqual([...[1, 2, 3, 5, 7].map((i) => ids[i]), session.id]);
+    net.requests.length = 0; await sync(); await openLiveTrainingSession(h, opts());
+    expect(net.requests).toEqual(["GET /api/training/sessions"]);
+  });
+  it("fetches a kept lift once more after its set was corrected on another device", async () => {
+    const [{ session: { id } }, setId] = [await begin(), randomUUID()];
+    await sendSync(id, [{ type: "set_add", setId, exercise: "Squat", fields: { load: 60, unit: "lb", reps: 5 } }, 30, { type: "finish" }]);
+    clock(40); await begin(); await sync(); const load = async () => (await held()).find((e) => e.session.id === id)?.session.sets[0].load;
+    await elsewhere(id, trainingOpSchema.parse({ opId: randomUUID(), at: at(50).toISOString(), type: "set_update", setId, baseRev: 1, patch: { load: 100 } }));
+    net.requests.length = 0; expect(await load()).toBe(60); await openLiveTrainingSession(h, opts()); expect(await load()).toBe(100);
+    await openLiveTrainingSession(h, opts()); expect(net.requests.filter((r) => r.endsWith(id))).toHaveLength(1);
+  });
+  it("keeps each account's own lifts through a switch, also when the next one starts offline", async () => {
+    const finished = async (from: number) => { clock(from); const { session: { id } } = await begin(); await sendSync(id, [from + 30, { type: "finish" }]); return id; };
+    const holds = async () => (await held()).map((e) => e.session.id);
+    const mine = await finished(0); await pickUp("phone", OTHER_USER); const theirs = await finished(40); expect(await holds()).toEqual([theirs]);
+    await pickUp("phone"); expect(await holds()).toEqual([mine]);
+    net.signal = "offline"; clock(80); const { session: next } = await begin(); expect(await holds()).toEqual([mine, next.id]);
+    net.signal = "online"; await sync(); await openLiveTrainingSession(h, opts()); expect(await holds()).toEqual([mine, next.id]);
+    expect([db.sessions(USER_ID).length, db.sessions(OTHER_USER).length]).toEqual([2, 1]);
+    await pickUp("phone", OTHER_USER); await sync(); expect(await holds()).toEqual([theirs]);
   });
   it("chunks 700 long UTF-8 notes under 1 MiB and refuses oversized timestamps and bad ops", async () => {
     net.signal = "offline"; const { session } = await begin();

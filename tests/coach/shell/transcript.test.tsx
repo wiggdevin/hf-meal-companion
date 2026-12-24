@@ -124,6 +124,11 @@ describe("coach transcript bottom follow", () => {
     t.rerender(seqMsgs(1, 4), 2); expect(live.textContent).toContain("Message 4");
     expect(t.scroller.getAttribute("aria-live")).toBeNull();
   });
+  it("stays silent when a failed question is taken away and the old reply is last again", () => {
+    const t = mount(seqMsgs(1, 2)); const live = t.view.getByRole("status");
+    t.rerender(seqMsgs(1, 3), 1); t.rerender(seqMsgs(1, 2), 2); expect(live.textContent).toBe("");
+    t.rerender(seqMsgs(1, 3), 3); t.rerender(seqMsgs(1, 4), 4); expect(live.textContent).toContain("Message 4");
+  });
   it("keeps the bottom pinned on card growth and corrects a prepend anchor until scroll", () => {
     const getResize = stubResizeObserver();
     const a = mount([msg(1)], { scrollHeight: 1_000, clientHeight: 200, scrollTop: 800 });

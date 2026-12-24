@@ -6,6 +6,7 @@ import type { ConstraintProfile } from "@/lib/policy/constraints";
 import type { GroundedActionItem, GroundedNamedFood } from "@/lib/coach/actions/fields";
 import type { GroundActionPorts, GroundKit, GroundOutcome } from "@/lib/coach/actions/spec";
 import { portionBand, sidePartOf } from "@/lib/coach/portion-bands";
+import { catalogNutritionGaps } from "@/lib/plan/catalog-component";
 
 export const clarify = <A>(...text: string[]): GroundOutcome<A> => ({ clarifications: text });
 export const act = <A>(build: (actionId: string) => A): GroundOutcome<A> => ({ clarifications: [], action: build });
@@ -56,10 +57,16 @@ function concentrateQuestion(hit: FoodHit, grams: number): string | null {
 async function groundItem(
   userId: string, item: { name: string; grams?: number }, profile: ConstraintProfile, ports: GroundActionPorts,
 ): Promise<GroundedActionItem | { question: string } | typeof NOT_FOUND> {
-  // Without grams, scan top 3 hits so a row with a household portion wins over one without.
+  // Without grams, scan top 3 hits so a row with a household portion wins over one without. The person's own food comes first
+  // (no catalog revision) and always stays, because its allergens count. It has no portion, so it takes the one found here.
   const usable = (await ports.searchFoods(userId, item.name, item.grams === undefined ? 3 : 1)).filter((r) => r.foodRefId !== null);
-  const hit = item.grams === undefined ? usable.find((r) => (r.portionGrams ?? 0) > 0) ?? usable[0] : usable[0];
+  const sized = item.grams === undefined ? usable.find((r) => (r.portionGrams ?? 0) > 0) : undefined, own = usable[0]?.catalogFoodRevisionId === null;
+  const hit = own ? { ...usable[0], portionGrams: sized?.portionGrams ?? null, portionLabel: sized?.portionLabel ?? null } : sized ?? usable[0];
   if (!hit || hit.foodRefId === null) return NOT_FOUND;
+  if (item.grams === undefined && own && catalogNutritionGaps({
+    energy_kcal: hit.kcalPer100g, protein: hit.proteinPer100g, carbohydrate: hit.carbsPer100g, fat_total: hit.fatPer100g }).length > 0) {
+    return { question: `Your saved "${sanitizeText(item.name)}" is missing some nutrition facts — what should I log it as?` };
+  }
   const hasPortion = (hit.portionGrams ?? 0) > 0;
   if (item.grams === undefined && !hasPortion && CONCENTRATE.test(hit.name)) {
     return { question: `How much ${sanitizeText(hit.name)}?` };

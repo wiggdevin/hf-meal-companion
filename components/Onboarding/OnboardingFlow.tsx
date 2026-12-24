@@ -8,11 +8,12 @@ import { useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } 
 import { motion, useIsPresent, useReducedMotion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { ActivityStep, BodyStep, GoalStep, PlanStep, PreferencesStep } from "./OnboardingSteps";
-import { createOnboardingState, missingProfileFields, onboardingReducer, previewCompletedSettings, type OnboardingAction, type OnboardingState } from "@/lib/profile/onboarding-state";
+import { createOnboardingState, missingProfileFields, normalizePreferenceFlags, onboardingReducer, PREFERENCE_FLAGS, previewCompletedSettings,
+  type OnboardingAction, type OnboardingState, type PreferenceFlag } from "@/lib/profile/onboarding-state";
 import { AdultOnlyError, paceAllowed, safetyConditionEntries } from "@/lib/profile/rate-eligibility";
 import { TargetSaveRefusedError } from "@/lib/targets/client";
 import { todayIso } from "@/lib/settings/date";
-import { loadOnboardingSettings, ONBOARDING_SYNC_WARNING } from "@/lib/profile/onboarding-client";
+import { loadOnboardingSettings, ONBOARDING_SYNC_WARNING, planWeighInKg } from "@/lib/profile/onboarding-client";
 import { classifyDietaryPreferences, createPreferenceClassifier, type PreferenceClassifier, type PrefsResponse } from "@/lib/profile/prefs-client";
 import type { DietaryTextOffer } from "@/components/ui/DietaryTextHint";
 import { parseCookingEffort, type CookingEffort } from "@/lib/sync/user-settings";
@@ -56,6 +57,17 @@ export const isNextDisabled = (step: number, saving: boolean, classifying: boole
   saving || (step === 0 && !bodyComplete) || (step === 1 && !answered.activity) || (step === 2 && !answered.goal) || (step === 3 && classifying);
 export const OnboardingNotice = ({ message }: { message: string | null }) => (message ? <Notice tone="error" title={message} /> : null);
 
+/** A rule saved after the draft was written stays on, and one taken off since then stays off. Only a tap in the draft changes a rule it already showed. */
+function draftRules(saved: Partial<OnboardingState>, now: readonly PreferenceFlag[]): Pick<OnboardingState, "flags" | "userOverrides"> {
+  const [drafted, shown] = [normalizePreferenceFlags(saved.flags), normalizePreferenceFlags(saved.savedFlags)];
+  const taps = Object.entries(saved.userOverrides ?? {});
+  const [on, off] = [true, false].map((v) => normalizePreferenceFlags(taps.filter((tap) => tap[1] === v).map((tap) => tap[0])));
+  const keptOff = off.filter((f) => !on.includes(f) && (shown.includes(f) || !now.includes(f)));
+  return {
+    flags: PREFERENCE_FLAGS.filter((f) => on.includes(f) || (!keptOff.includes(f) && (now.includes(f) || (drafted.includes(f) && !shown.includes(f))))),
+    userOverrides: Object.fromEntries([...on.map((f) => [f, true]), ...keptOff.map((f) => [f, false])]),
+  };
+}
 export function readLegacyDraft(handle: AccountHandle, fresh: OnboardingState, now = Date.now()): OnboardingState | null {
   try {
     const raw = readAccountItem(handle, DRAFT_NAME);
@@ -68,7 +80,7 @@ export function readLegacyDraft(handle: AccountHandle, fresh: OnboardingState, n
     const saved = draft as Partial<OnboardingState>;
     const body = saved.body && typeof saved.body === "object" && !Array.isArray(saved.body) ? { ...fresh.body, ...saved.body } : fresh.body;
     const step = typeof saved.step === "number" && Number.isInteger(saved.step) ? Math.max(0, Math.min(2, saved.step)) : fresh.step;
-    return { ...fresh, ...saved, body, step };
+    return { ...fresh, ...saved, ...draftRules(saved, fresh.savedFlags ?? []), savedFlags: fresh.savedFlags, body, step };
   } catch { return null; }
 }
 const writeLegacyDraft = (handle: AccountHandle, state: OnboardingState) => {
@@ -145,7 +157,10 @@ export default function OnboardingFlow({
   const foodAccess = useOnboardingFoodAccess(state);
   const optionalFoods = foodAccess.status === "pilot";
   const pendingConditions = useMemo(() => safetyConditionEntries(safetyAnswersFrom(safetyRound)), [safetyRound]);
-  const starter = useStarterStep(state, foodAccess.status === "legacy", { pendingConditions });
+  const starter = useStarterStep(state, foodAccess.status === "legacy", { pendingConditions,
+    savedText: base?.onboardedAt ? base.dietPrefs?.text ?? "" : undefined });
+  // An account that finished setup and has its own foods: save only what the person adds now.
+  const settled = starter.settled;
   const cuisine = useCuisineStep(state?.step ?? 0);
 
   useEffect(() => {
@@ -170,6 +185,12 @@ export default function OnboardingFlow({
   const safetyScreen = state?.step === 2 && (safetyRound === null || safetyOpen);
   const stepKey = state ? `${state.step}:${cuisine.at ? "c" : ""}:${safetyScreen ? "s" : ""}` : null;
   const confirmSkip = confirmSkipAt !== null && confirmSkipAt === stepKey;
+  // "Skip for now" and "Keep going" take each other's place: focus goes to the one that is shown.
+  const swapped = useRef(false);
+  useEffect(() => {
+    if (swapped.current) footerRef.current?.querySelector<HTMLElement>("[data-skip-swap]")?.focus();
+    swapped.current = false;
+  }, [confirmSkipAt]);
   const shownStep = useRef<string | null>(null);
   useEffect(() => {
     if (stepKey === null) return;
@@ -214,13 +235,17 @@ export default function OnboardingFlow({
     const fresh = await starter.reread();
     if (!fresh) throw new Blocked("Couldn’t verify your food rules. Go back to Foods and retry.");
     const allowed = new Set(fresh.map((i) => i.id));
-    if (Object.entries(starter.marks).some(([id, m]) => m === "eats" && !allowed.has(id))) throw new Blocked(STARTER_RULE_CHANGED_ERROR);
-    const marks = Object.fromEntries(Object.entries(starter.marks).filter(([, m]) => m === "eats" || m === "avoid"));
+    const picked = Object.entries(settled ? starter.changes : starter.marks);
+    if (picked.some(([id, m]) => m === "eats" && !allowed.has(id))) throw new Blocked(STARTER_RULE_CHANGED_ERROR);
+    const marks = Object.fromEntries(picked.filter(([, m]) => m === "eats" || m === "avoid"));
+    // The two-per-group minimum is for a first set of foods, so an addition is checked on its own.
+    if (settled) return { marks, choices: fresh.filter((i) => marks[i.id] === "eats") };
     if (!starterReadiness(marks, fresh, plannedCount).ready) throw new Blocked(STARTER_RULE_CHANGED_ERROR);
     return { marks, choices: fresh };
   }
   async function writeFoods(foods: { marks: Record<string, StarterMark>; choices: Starter[] }) {
     if (Object.keys(foods.marks).length > 0) await persistStarterSelection(foods.marks, foods.choices, undefined, "reviewed", currentState.flags);
+    await starter.saveUnticked();
     persistence.markFoodsSaved();
   }
   async function savePlan() {
@@ -232,7 +257,7 @@ export default function OnboardingFlow({
     if (!completed) {
       const access = await foodAccess.revalidate();
       if (access === "review" || access === "unavailable" || access === "checking") throw new Blocked("Couldn’t verify your food rules. Go back to Foods and retry.");
-      if (access === "legacy" && !(starterSelectionReady && proteinAvailability?.ready)) throw new Blocked("Go back to Foods and choose foods for your plan.");
+      if (access === "legacy" && !starterSelectionReady) throw new Blocked("Go back to Foods and choose foods for your plan.");
       const foods = access === "legacy" && !foodsSatisfied ? await preflightFoods() : null;
       let result: Awaited<ReturnType<typeof persistence.persistCompleted>>;
       try {
@@ -275,10 +300,11 @@ export default function OnboardingFlow({
   }
   const requestSkip = () => {
     if ((edited || restored || currentState.step > 0) && !persistence.hasTriedSkip() && !confirmSkip) {
-      setConfirmSkipAt(stepKey); footerRef.current?.scrollIntoView?.({ block: "nearest" }); return;
+      swapped.current = true; setConfirmSkipAt(stepKey); footerRef.current?.scrollIntoView?.({ block: "nearest" }); return;
     }
     void skip();
   };
+  const keepGoing = () => { swapped.current = true; setConfirmSkipAt(null); };
   const requestClose = () => {
     if (deviceShown) { finish(); return; }
     if (embedded) { leave(onClose ?? onFinished ?? (() => undefined)); return; }
@@ -287,7 +313,10 @@ export default function OnboardingFlow({
   };
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (!keyBelongsTo(e.target, e.currentTarget)) return;
-    if (e.key === "Escape") { e.preventDefault(); requestClose(); }
+    if (e.key === "Escape") {
+      // On the skip question Escape is "Keep going": one key never throws the answers away.
+      e.preventDefault(); if (confirmSkip) keepGoing(); else requestClose();
+    }
     else if (e.key === "Tab" && embedded) {
       const els = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => keyBelongsTo(el, e.currentTarget));
       const target = nextTrapFocus(els, document.activeElement as HTMLElement | null, e.shiftKey);
@@ -301,7 +330,8 @@ export default function OnboardingFlow({
   const planEligibility = pace.eligibility;
   const minorStop = step > 0 && (serverMinor || legacyMinor(currentState, today, planEligibility));
   const incomplete = missingProfileFields(currentState, planEligibility).length > 0;
-  const preview = incomplete || minorStop ? null : previewCompletedSettings(currentBase, currentState, new Date(), planEligibility);
+  const weighInKg = step < 4 || incomplete ? null : planWeighInKg(currentBase, currentState);
+  const preview = incomplete || minorStop ? null : previewCompletedSettings(currentBase, currentState, new Date(), planEligibility, weighInKg);
   const plannedCount = preview ? mealCountFor(preview) : 0;
   const showSafety = step === 2 && !minorStop && (safetyRound === null || safetyOpen);
   const paceNote = !(currentState.goal === "lose_fat" || currentState.goal === "gain_muscle") || pace.check === "answered" ? null
@@ -313,9 +343,9 @@ export default function OnboardingFlow({
             action={{ label: "Retry", onClick: () => { void stored.refresh(); } }} />
         : <p role="status" className="m-0 text-caption text-graphite">Checking your saved health answers…</p>;
   const readiness = starter.choices ? starterReadiness(starter.marks, starter.choices, plannedCount) : null;
-  const starterSelectionReady = readiness?.ready === true;
-  const proteinAvailability = readiness?.proteins ?? null;
-  const planReady = optionalFoods || (foodAccess.status === "legacy" && starterSelectionReady && proteinAvailability?.ready === true);
+  const starterSelectionReady = readiness !== null && (settled || readiness.ready);
+  const proteinAvailability = readiness && settled ? undefined : readiness?.proteins ?? null;
+  const planReady = optionalFoods || (foodAccess.status === "legacy" && starterSelectionReady);
   const deviceShown = showDevice && activeDeviceCapability?.enabled === true;
   const hidden = { y: "100%" };
   const exitAnim = { ...SPRINGS.smooth, visualDuration: 0.32 };
@@ -370,7 +400,7 @@ export default function OnboardingFlow({
             {step === 4 && !minorStop && (optionalFoods
               ? <p className="m-0 text-caption text-graphite">You can discover recipes right away. Save ingredients you love as Favored whenever you like.</p>
               : foodAccess.status === "legacy" && starter.choices
-                ? <FoodsStep choices={starter.choices} marks={starter.marks} onMark={starter.mark} plannedMeals={plannedCount} safetyAnswered={safetyRound !== null}
+                ? <FoodsStep choices={starter.choices} marks={starter.marks} onMark={starter.mark} settled={settled} listed={starter.listed} plannedMeals={plannedCount} safetyAnswered={safetyRound !== null}
                     onRulesConfirmed={async () => { const fresh = await starter.reread(); if (fresh === null) throw new Error("starter reread failed"); void stored.refresh(); }} />
                 : (foodAccess.status === "unavailable" || foodAccess.status === "review" || starter.error)
                   ? <Notice tone="attention" title={foodAccess.status === "review" ? "Review your food rules in Foods › Avoids before continuing."
@@ -378,9 +408,10 @@ export default function OnboardingFlow({
                       action={{ label: "Retry", onClick: foodAccess.status === "legacy" ? starter.retry : foodAccess.retry }} />
                   : <p role="status" className="m-0 text-caption text-graphite">Checking your food rules…</p>)}
             {step === 5 && !minorStop && <>
-              <PlanStep state={currentState} base={currentBase} dispatch={dispatch} eligibility={planEligibility} paceNote={paceNote}
+              {/* Once written, Continue only sends what is left, so the plan on screen stays the one that was saved. */}
+              <fieldset disabled={saving || completed} className="contents"><PlanStep state={currentState} base={currentBase} dispatch={dispatch} eligibility={planEligibility} weighInKg={weighInKg} paceNote={paceNote}
                 proteinAvailability={optionalFoods ? undefined : proteinAvailability}
-                starterSelectionReady={optionalFoods ? undefined : starterSelectionReady} optionalFoods={optionalFoods} />
+                starterSelectionReady={optionalFoods ? undefined : starterSelectionReady} optionalFoods={optionalFoods} /></fieldset>
               <div className="mt-4">
                 {!embedded && <div className="mb-3"><CompanionPicker /></div>}
                 <TribeSelector value={tribe} disabled={saving || completed} onChange={(nextTribe) => { setTribe(nextTribe); stashTribePreference(nextTribe); }} />
@@ -407,15 +438,16 @@ export default function OnboardingFlow({
             </div>
             {confirmSkip && !completed
               ? <div role="group" aria-label="Skip setup" className="flex flex-col gap-2">
-                  <p role="status" className="m-0 text-center text-caption text-graphite">Skip setup? Your answers won’t be saved.</p>
+                  <p id="skip-setup-question" className="m-0 text-center text-caption text-graphite">Skip setup? Your answers won’t be saved.</p>
                   <div className="flex gap-2">
-                    <Button variant="tertiary" className="flex-1" disabled={saving} onClick={() => setConfirmSkipAt(null)}>Keep going</Button>
+                    <Button variant="tertiary" className="flex-1" data-skip-swap aria-describedby="skip-setup-question" disabled={saving}
+                      onClick={keepGoing}>Keep going</Button>
                     <Button variant="ghost" {...feedback.controlPropsFor("skip")} className={`flex-1 ${feedback.controlPropsFor("skip").className}`}
                       disabled={saving} onClick={() => { void skip(); }}>Skip setup</Button>
                   </div>
                 </div>
               : embedded ? <Button variant="ghost" block disabled={saving || completed} onClick={requestClose}>Cancel</Button>
-                : <Button variant="ghost" block {...feedback.controlPropsFor("skip")} disabled={saving || completed} onClick={requestSkip}>Skip for now</Button>}
+                : <Button variant="ghost" block data-skip-swap {...feedback.controlPropsFor("skip")} disabled={saving || completed} onClick={requestSkip}>Skip for now</Button>}
           </footer>}
         </div>
       </div>

@@ -6,6 +6,7 @@ import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/accou
 import ShoppingRoot from "@/components/ShoppingRoot";
 import ShoppingView, { type ShoppingExtras } from "@/components/ShoppingView";
 import { defaultShoppingDraft } from "@/components/ShoppingControls";
+import { rebaseDraft } from "@/components/shopping/root-helpers";
 import { localToday, shoppingDate } from "@/lib/shopping/labels";
 import { SHOPPING_COMING_SOON } from "@/lib/recipe-pilot-copy";
 import { addDays } from "@/lib/recipes-hub/put-in-meal";
@@ -20,7 +21,7 @@ const mocks = vi.hoisted(() => ({
   Stale: class ShoppingStaleRevision extends Error {},
   Failed: class ShoppingRequestFailed extends Error { constructor(m: string, readonly status = 500) { super(m); } },
   listPeriods: vi.fn(), getPeriod: vi.fn(), listPantry: vi.fn(), preview: vi.fn(), accept: vi.fn(),
-  createPeriod: vi.fn(), patchLine: vi.fn(), deletePeriod: vi.fn(), rename: vi.fn(), setCurrency: vi.fn(), setPriceMode: vi.fn(),
+  createPeriod: vi.fn(), patchLine: vi.fn(), deletePeriod: vi.fn(), rename: vi.fn(), setCurrency: vi.fn(), setPriceMode: vi.fn(), setBudget: vi.fn(),
   deleteLine: vi.fn(), addManual: vi.fn(), reconfirm: vi.fn(), loadPriceBook: vi.fn(),
 }));
 vi.mock("@/lib/foods/eligible-client", () => ({ loadEligibleLocalFoodIds: () => Promise.reject(new Error("offline")) }));
@@ -39,7 +40,7 @@ vi.mock("@/lib/shopping/stores-client", async (orig) => ({
 }));
 vi.mock("@/lib/shopping/list-client", () => ({
   deleteShoppingPeriod: mocks.deletePeriod, renameShoppingPeriod: mocks.rename, setShoppingPeriodCurrency: mocks.setCurrency,
-  setShoppingPeriodPriceMode: mocks.setPriceMode,
+  setShoppingPeriodPriceMode: mocks.setPriceMode, setShoppingPeriodBudget: mocks.setBudget,
 }));
 vi.mock("@/lib/shopping-client", () => ({
   listShoppingPeriods: mocks.listPeriods, getShoppingPeriod: mocks.getPeriod, createShoppingPeriod: mocks.createPeriod,
@@ -370,6 +371,38 @@ describe("saved list delete durability, Undo, timezone draft, create retry, late
       await waitFor(() => expect(nav()).toContain("New list")); openPlan(); await fromIs(startDate);
     },
   );
+  it("plans with settings changed on another device, and keeps the ones typed here", async () => {
+    const elsewhere = { ...SEP, revision: SEP.revision + 1, startDate: "2026-09-28", people: 4, budgetAmount: 150, currency: "USD", priceMode: "save_money" as const };
+    const plan = async (type: () => void) => {
+      setP(SEP); mocks.preview.mockClear(); await openRoot(); await waitFor(() => expect(nav()).toMatch(/27 Sep/)); openPlan(); type();
+      setP(elsewhere); await act(async () => { setVisible(); }); await waitFor(() => expect(mocks.getPeriod).toHaveBeenCalled());
+      clickBtn("Preview changes"); await waitFor(() => expect(mocks.preview).toHaveBeenCalled()); cleanup();
+      const [{ draft }, period] = mocks.preview.mock.calls[0];
+      return [draft.people, draft.budgetAmount, draft.currency, draft.priceMode, draft.startDate, draft.endDate, period.revision];
+    };
+    expect(await plan(() => {})).toEqual([4, 150, "USD", "save_money", "2026-09-28", "2026-10-03", elsewhere.revision]);
+    // Both dates stay together when one of them was changed here.
+    expect(await plan(() => { fill("People", "3"); clickBtn("Month"); })).toEqual([3, 150, "USD", "save_money", "2026-09-27", "2026-10-26", elsewhere.revision]);
+  });
+  it("keeps a typed budget when another setting is saved, and reads diners in any order", async () => {
+    setP(SEP); mocks.rename.mockResolvedValue({ ...SEP, title: "Autumn", revision: SEP.revision + 1 });
+    await openRoot(); await waitFor(() => expect(nav()).toMatch(/27 Sep/)); openPlan(); fill("Budget (optional)", "80");
+    clickBtn(/Open your saved lists/); tap(await fBtn(/^Rename /)); fill("List name", "Autumn"); clickBtn("Save");
+    await waitFor(() => expect(mocks.rename).toHaveBeenCalled()); closeSheet(); openPlan();
+    clickBtn("Preview changes"); await waitFor(() => expect(mocks.preview).toHaveBeenCalled());
+    expect(mocks.preview.mock.calls[0][0].draft).toMatchObject({ budgetAmount: 80, title: "Autumn" });
+    // A budget saved for the list replaces the typed one, also when the list already had that value.
+    cleanup(); const hundred = { ...SEP, budgetAmount: 100, currency: "USD" }; setP(hundred);
+    mocks.setBudget.mockResolvedValue({ ...hundred, revision: SEP.revision + 1 }); mocks.preview.mockClear();
+    await openRoot(); await waitFor(() => expect(nav()).toMatch(/27 Sep/)); openPlan(); fill("Budget (optional)", "80");
+    clickTab("List"); tap(await fBtn("Budget details")); tap(await fBtn("Save"));
+    await waitFor(() => expect(mocks.setBudget).toHaveBeenCalled()); closeSheet(); openPlan();
+    clickBtn("Preview changes"); await waitFor(() => expect(mocks.preview).toHaveBeenCalled());
+    expect([mocks.setBudget.mock.calls[0][1], mocks.preview.mock.calls[0][0].draft.budgetAmount]).toEqual([100, 100]);
+    const draft = (mealPeople: Record<string, number>) => ({ ...defaultShoppingDraft(today, "UTC"), mealPeople });
+    const next = draft({ lunch: 5, breakfast: 5 });
+    expect(rebaseDraft(draft({ breakfast: 2, lunch: 2 }), draft({ lunch: 2, breakfast: 2 }), next)).toEqual(next);
+  });
   it("handles late currency/prices, F6/F7 pantry reconfirm, and rule marks on edit/refresh", async () => {
     const trip = () => within(dlg("Shop mode")); const tickEggs = () => tap(trip().getByRole("checkbox", { name: "Eggs, to buy" }));
     const p = mkPeriod("p1", today, d(6), "Weekly shop", { revision: 3, currency: null });

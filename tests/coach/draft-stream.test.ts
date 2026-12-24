@@ -3,6 +3,7 @@ import { draftEatenAt, stampCapture } from "@/lib/capture/draft-eaten-at";
 import { draftNamesBlocked, draftsHeldFor } from "@/lib/coach/draft-guard";
 import { draftTextOf } from "@/lib/coach/draft-text";
 import type { EvidenceByName } from "@/lib/coach/policy";
+import { REPLY_MAX_CHARS } from "@/lib/coach/turn";
 import { EMPTY_PROFILE, type ConstraintProfile } from "@/lib/policy/constraints";
 import { DRAFT_INTERVAL_MS, draftStream } from "@/lib/server/coach-turn/draft";
 import { deferred } from "@/tests/coach/_w4c1_helpers";
@@ -51,6 +52,20 @@ describe("draftStream and draft guard", () => {
     ["clears on retry", ["I logged it.", ["raw", ""], D], ["I logged it.", ""]],
     ["drops draft after close", ["A ", "A B ", "close", D, "A B C "], ["A"]],
   ])("%s", (_n, steps, exp) => { expect(drive(steps)).toEqual(exp); });
+
+  it("stops a preview with no sentence end at the reply limit, on a whole word", () => {
+    const words = (count: number) => Array.from({ length: count }, (_, i) => `food${i} `).join("");
+    const whole = words(400).trim(), [capped] = drive([words(400)]);
+    expect([capped.length <= REPLY_MAX_CHARS, capped.length > REPLY_MAX_CHARS - 10, whole.startsWith(`${capped} `)]).toEqual([true, true, true]);
+    expect(drive([words(400), D, words(401), "flush"])).toEqual([capped]);
+    expect(drive([words(100)])).toEqual([words(100).trim()]);
+  });
+
+  it("keeps a long preview that has almost no spaces", () => {
+    const [chinese] = drive([`建议： ${"鸡肉和米饭，".repeat(200)}`]), [emoji] = drive([`Eat a ${"🍚".repeat(600)}`]);
+    expect(chinese.length).toBeGreaterThan(REPLY_MAX_CHARS - 10);
+    expect([emoji.length > REPLY_MAX_CHARS - 10, emoji.isWellFormed()]).toEqual([true, true]);
+  });
 
   it("handles missing sink and holds blocked evidence, allergens, or conditions", () => {
     const sinkless = draftStream(undefined, EMPTY_PROFILE, () => ({}));

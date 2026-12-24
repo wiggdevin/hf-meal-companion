@@ -6,13 +6,14 @@ import { editDeferred, type DeferredEdits } from "@/lib/log/deferred-store";
 import { forgetLoggedEntry } from "@/lib/log/delete-entry";
 import { isCompleteEntryRow, serverFields } from "@/lib/log/entry-row";
 import { inEntryTurn } from "@/lib/log/entry-turn";
+import { joinCommit } from "@/lib/log/live-commits";
 import { buildCommitRequest } from "@/lib/log-client";
 import { commitLogEntry } from "@/lib/log-commit-client";
 import { commitNutritionUnchecked } from "@/lib/nutrition-display";
 import { addExtra, getDay, loadStore, updateExtra } from "@/lib/store";
 import { allOps, getRow, type QueuePrecondition } from "@/lib/sync/idb";
 import { enqueueWithRow } from "@/lib/sync/outbox";
-import { latestQueued, retryStaleRead, unchangedSince } from "@/lib/sync/row-queue";
+import { isWaitingSave, latestQueued, retryStaleRead, unchangedSince } from "@/lib/sync/row-queue";
 import { browserClient } from "@/lib/supabase/client";
 import type { LoggedFood, LoggedItem, SlotId } from "@/lib/types";
 import { instantAt, revisionRef, type ApplyContext, type ApplyResult, type UndoOutcome, type UndoToken } from "@/lib/coach/apply-shared";
@@ -106,6 +107,7 @@ export async function undoDeleteEntry(token: Extract<UndoToken, { kind: "delete_
 
 async function completeRow(h: AccountHandle, entryId: string, entry: LoggedFood, moved: DeferredEdits):
   Promise<{ row: Record<string, unknown> | null; unchanged: QueuePrecondition }> {
+  await joinCommit(entryId);
   const pending = latestQueued(await allOps(h), "log_entries", entryId);
   if (pending?.kind === "delete") throw new Error("This entry has been removed.");
   const mirrored = await getRow(h, "log_entries", entryId) as Record<string, unknown> | undefined;
@@ -115,6 +117,7 @@ async function completeRow(h: AccountHandle, entryId: string, entry: LoggedFood,
     if (result.error || !result.data) throw new Error("Could not load the entry to move it.");
     row = result.data as Record<string, unknown>;
   }
+  if (row && !isCompleteEntryRow(row) && !isWaitingSave(pending)) throw new Error("The entry is not ready for editing.");
   return { row: row ?? null, unchanged: unchangedSince("log_entries", entryId, pending, mirrored?.rev) };
 }
 const entryHere = (date: string, entryId: string): LoggedFood => {
@@ -126,7 +129,6 @@ async function queueMove(h: AccountHandle, entryId: string, date: string, patch:
   await inEntryTurn(h, entryId, () => retryStaleRead(async () => {
     const { row, unchanged } = await completeRow(h, entryId, entryHere(date, entryId), { at: atIso, ...(typeof patch.tz === "string" ? { tz: patch.tz } : {}) });
     if (!row) return;
-    if (!isCompleteEntryRow(row)) throw new Error("The entry is not ready for editing.");
     const rev = row.rev as number, payload = { ...serverFields(row), id: entryId, ...patch };
     await enqueueWithRow(h, { ...payload, rev: rev + 1 }, {
       op_id: crypto.randomUUID(), entity: "log_entries", entity_id: entryId,
@@ -147,8 +149,13 @@ export async function applyMoveEntry(action: Extract<CoachAction, { kind: "move_
   const h = ctx.account ?? accountHandle(), found = dateOf(action.entryId);
   if (!found) return { status: "failed", reason: "That entry is not on this phone." };
   await retime(h, action.entryId, found.date, action.at, ctx.tz);
-  return { status: "applied", token: { kind: "move_entry", date: found.date, entryId: action.entryId, previousAt: found.entry.at } };
+  return { status: "applied", token: { kind: "move_entry", date: found.date, entryId: action.entryId, previousAt: found.entry.at,
+    movedTo: entryHere(found.date, action.entryId).at } };
 }
 export async function undoMoveEntry(token: Extract<UndoToken, { kind: "move_entry" }>): Promise<void> {
+  // An older receipt does not say which time the coach set.
+  if (token.movedTo && Date.parse(entryHere(token.date, token.entryId).at) !== Date.parse(token.movedTo)) {
+    throw new Error("That meal has another time since, so Undo left it alone.");
+  }
   await queueMove(accountHandle(), token.entryId, token.date, { eaten_at: token.previousAt }, new Date(token.previousAt).toISOString());
 }

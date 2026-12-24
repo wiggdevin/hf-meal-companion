@@ -4,24 +4,27 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, describe, expect, it } from "vitest";
 import { applyLogWeight, undoLogWeight } from "@/lib/coach/apply-body";
-import { bindAccount, unbindAccount } from "@/lib/device/account";
-import { __resetWeighInDrain, drainWeighIns } from "@/lib/health/weigh-in-client";
+import { accountHandle, bindAccount, unbindAccount } from "@/lib/device/account";
+import { __resetWeighInDrain, drainWeighIns, readPendingWeighIns } from "@/lib/health/weigh-in-client";
 import { LB_PER_KG } from "@/lib/health/units";
-import { __resetStoreCache, getDay, updateDay } from "@/lib/store";
+import { __resetStoreCache, defaultStore, getDay, saveStore, updateDay } from "@/lib/store";
 import { closeAllAccountDbs } from "@/lib/sync/idb";
+import { readPendingTargetRevisions } from "@/lib/targets/client";
+import type { Settings } from "@/lib/types";
 import { resetTestAccount, TEST_USER } from "@/tests/helpers/account";
 import { expectAppliedToken, stubLocalStorage } from "./_w4c1_helpers";
 
 const DATE = "2026-09-19";
 const OTHER_USER = "22222222-2222-4222-8222-222222222222";
-const LEFT_ALONE = "Your weight has changed since, so Undo left it alone.";
+const LEFT_ALONE = "Your weight has changed since, so Undo left it alone.", KEPT = "Weight kept — edit it in Settings";
 const WRONG_KG = 85, RIGHT_KG = 58.1;
-const server = { online: true, weights: new Map<string, number>(), deletes: 0, beforeWrite: null as null | (() => Promise<void>) };
+const server = { online: true, answers: true, weights: new Map<string, number>(), deletes: 0, beforeWrite: null as null | (() => Promise<void>) };
 const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (!server.online) throw new TypeError("Failed to fetch");
   const wait = server.beforeWrite; server.beforeWrite = null; await wait?.();
   if (init?.method === "DELETE") {
     server.deletes += 1;
+    if (!server.answers) { server.weights.delete(DATE); throw new TypeError("Failed to fetch"); }
     return new Response(null, { status: server.weights.delete(new URL(String(input), "http://x").searchParams.get("date")!) ? 204 : 404 });
   }
   const { localDate, lb } = JSON.parse(String(init?.body)) as { localDate: string; lb: number };
@@ -43,8 +46,12 @@ beforeEach(async () => {
   await resetTestAccount();
   globalThis.indexedDB = new IDBFactory();
   stubLocalStorage(); __resetStoreCache(); __resetWeighInDrain();
-  Object.assign(server, { online: true, weights: new Map(), deletes: 0, beforeWrite: null });
+  Object.assign(server, { online: true, answers: true, weights: new Map(), deletes: 0, beforeWrite: null });
 });
+const waiting = async () => ({ weights: (await readPendingWeighIns(accountHandle())).map((e) => e.request.lb),
+  targets: (await readPendingTargetRevisions(accountHandle())).map((e) => e.requestId) });
+/** The connection is back and the app sends what waits. */
+const reconnect = async () => { server.online = true; await drainWeighIns(accountHandle(), { fetchImpl }); };
 
 describe("Undo of a coach weigh-in", () => {
   it("keeps the correction logged after the wrong weight", async () => {
@@ -96,6 +103,37 @@ describe("Undo of a coach weigh-in", () => {
     server.online = true;
     const h = await resume();
     expect(await drainWeighIns(h, { fetchImpl })).toEqual({ posted: 1, pending: 0 });
+    expect(held()).toEqual(both(RIGHT_KG * LB_PER_KG));
+  });
+
+  it.each([["no earlier weight", null], ["an earlier weight", 129]])("changes nothing without a connection, with %s", async (_label, earlier) => {
+    saveStore({ ...defaultStore(), settings: { ...defaultStore().settings, sex: "female", birthYear: 1992, heightCm: 165, weightKg: 58,
+      activityLevel: "moderate", goal: "maintain", trainingWeekdays: [1, 3, 5] } as Settings });
+    if (earlier !== null) { updateDay(DATE, { weightLb: earlier }); server.weights.set(DATE, earlier); }
+    server.online = false;
+    const token = await log(RIGHT_KG), before = await waiting();
+    expect(before).toEqual({ weights: [RIGHT_KG * LB_PER_KG], targets: [expect.any(String)] });
+    await expect(undoLogWeight(token)).rejects.toThrow(KEPT);
+    expect(await waiting()).toEqual(before);
+    await reconnect();
+    expect(held()).toEqual(both(RIGHT_KG * LB_PER_KG));
+  });
+
+  it("keeps the logged weight on the server too when the connection drops before Undo", async () => {
+    updateDay(DATE, { weightLb: 129 }); server.weights.set(DATE, 129);
+    const token = await log(RIGHT_KG);
+    server.online = false;
+    await expect(undoLogWeight(token)).rejects.toThrow(KEPT);
+    await reconnect();
+    expect(held()).toEqual(both(RIGHT_KG * LB_PER_KG));
+    await undoLogWeight(token); // With a connection the same Undo works.
+    expect(held()).toEqual(both(129));
+  });
+
+  it("puts the weight back on the server when the answer to its delete is lost", async () => {
+    const token = await log(RIGHT_KG);
+    server.answers = false;
+    await expect(undoLogWeight(token)).rejects.toThrow(KEPT);
     expect(held()).toEqual(both(RIGHT_KG * LB_PER_KG));
   });
 

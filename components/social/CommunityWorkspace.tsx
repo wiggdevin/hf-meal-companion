@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import CommunityTop from "@/components/jados/CommunityTop";
@@ -74,7 +74,7 @@ function feedParams(f: FilterState) {
   if (f.tab === "following") return { filter: f.tab };
   const t = f.search.trim(), isTag = t.startsWith("#") || t.includes("-"), isUnder8 = /^under\s*\$?8/i.test(t);
   return {
-    filter: f.tab, circle: f.circle ?? (isUnder8 ? "under-8-meals" : undefined),
+    filter: f.tab, circle: f.circle ?? undefined, maxCostCents: isUnder8 ? 800 : undefined,
     city: t && !isTag && !isUnder8 ? t : undefined,
     tag: t && !isUnder8 && isTag ? (t.startsWith("#") ? t.slice(1) : t).toLowerCase() : undefined,
   };
@@ -122,6 +122,7 @@ export default function CommunityWorkspace() {
   const [actionErr, setActionErr] = useState<{ msg: string; adaptPost?: SocialPostView } | null>(null);
   const [filter, setFilter] = useState<FilterState>({ section: "feed", tab: "for_you", circle: null, search: "" });
   const [savedOnly, setSavedOnly] = useState(false);
+  const [blocked, setBlocked] = useState<SocialPostView[]>([]);
   const [showProfile, setShowProfile] = useState(false);
   const [sheet, setSheet] = useState<SheetState>(null);
   const [sessionEpoch, setSessionEpoch] = useState(0);
@@ -141,7 +142,8 @@ export default function CommunityWorkspace() {
   const canLoadFeed = Boolean(me?.adultVerified && me.socialOptedIn && me.hasProfile);
   const feedKey = feedKeyOf(filter);
   const feedLoading = canLoadFeed && feed.settledKey !== feedKey;
-  const visiblePosts = savedOnly ? feed.posts.filter((p) => p.viewerSaved) : feed.posts;
+  const visiblePosts = useMemo(() => savedOnly || blocked.length ? feed.posts.filter((p) => (!savedOnly || p.viewerSaved)
+    && !blocked.some((b) => b.author.publicProfileId === p.author.publicProfileId)) : feed.posts, [feed.posts, savedOnly, blocked]);
   const isMember = Boolean(canLoadFeed && me?.profile && !acct.minorLocked);
   const currentPostId = visiblePosts.some((p) => p.id === activePostId) ? activePostId : (visiblePosts[0]?.id ?? null);
 
@@ -163,7 +165,7 @@ export default function CommunityWorkspace() {
   const clearSocial = useCallback(() => {
     setSessionEpoch(++epochRef.current);
     feedEpochRef.current += 1;
-    setFeed(INIT_FEED); setActionErr(null); setCircles([]);
+    setFeed(INIT_FEED); setActionErr(null); setCircles([]); setBlocked([]);
     setFilter((p) => ({ ...p, section: "feed" }));
     setShowProfile(false); setSavedOnly(false); setSheet(null);
   }, []);
@@ -332,10 +334,11 @@ export default function CommunityWorkspace() {
     );
   };
   const onBlock = (post: SocialPostView) => {
-    const snap = feed.posts;
     void runOpt(
-      () => patchPosts((ps) => ps.filter((p) => p.author.publicProfileId !== post.author.publicProfileId)),
-      () => interactPost(post.id, { action: "block" }), () => patchPosts(() => snap), "Could not block account.",
+      // The posts are hidden, not removed: a page that arrives later can hold more of them, and a failed block shows them again.
+      () => setBlocked((b) => [...b, post]),
+      () => interactPost(post.id, { action: "block" }).catch((c) => { setBlocked((b) => b.filter((x) => x !== post)); throw c; }),
+      () => {}, "Could not block account.",
     );
   };
   const onWithdraw = (post: SocialPostView) => {
@@ -357,7 +360,19 @@ export default function CommunityWorkspace() {
 
   const closeSheet = () => setSheet(null);
   const scrollTop = () => window.scrollTo({ top: 0 });
+  // The post cards are on the feed only, so Discover and Clubs go there first.
+  const showPost = (post: SocialPostView) => {
+    updateFilter({ section: "feed" });
+    requestAnimationFrame(() => {
+      const card = document.getElementById(`post-${post.id}`);
+      card?.scrollIntoView({ block: "center" });
+      card?.focus({ preventScroll: true });
+    });
+  };
   const getEpoch = useCallback(() => epochRef.current, []);
+  const skeleton = (
+    <div className="flex flex-col gap-3 px-4" role="status" aria-label="Loading posts"><div className="community-skeleton-hero" /></div>
+  );
   const circleChips = circles.length > 0 ? circles.map((c) => ({ slug: c.slug, label: c.name })) : QUICK_CIRCLES;
 
   return (
@@ -419,6 +434,7 @@ export default function CommunityWorkspace() {
           <>
             <CommunityTop
               posts={visiblePosts} me={me.profile} saved={savedOnly} activeSegment={activeSeg} onSelectSegment={selectSeg}
+              onSelectPost={showPost}
               messages={() => setSheet({ kind: "dm", post: null, recipient: null })}
               create={() => setSheet({ kind: "composer" })}
               profile={() => { setShowProfile((p) => !p); scrollTop(); }}
@@ -440,12 +456,25 @@ export default function CommunityWorkspace() {
             )}
 
             {actionErr && (
+              // Sticky: a like, a follow or a post can fail while the person is far down the feed.
               <Notice
-                tone="error" title={actionErr.msg} onDismiss={() => setActionErr(null)}
+                className="sticky top-[calc(var(--safe-top)+12px)] z-30" tone="error" title={actionErr.msg} onDismiss={() => setActionErr(null)}
                 action={actionErr.adaptPost ? {
                   label: "Adapt for me",
                   onClick: () => { const p = actionErr.adaptPost!; setActionErr(null); setSheet({ kind: "adapt", post: p }); },
                 } : undefined}
+              />
+            )}
+            {feed.error && filter.section !== "clubs" && (
+              <Notice
+                tone="error" title={feed.error}
+                action={{
+                  label: "Try again",
+                  onClick: () => {
+                    if (feed.errorKind === "more" && feed.nextCursor) void fetchFeed(feed.nextCursor);
+                    else { setFeed((p) => ({ ...p, settledKey: null })); void fetchFeed(); }
+                  },
+                }}
               />
             )}
             {filter.section === "clubs" ? (
@@ -455,28 +484,12 @@ export default function CommunityWorkspace() {
                   kind: "report", target: { targetKind: "club", targetId: c.id, label: `club "${c.name}"` },
                 })}
               />
+            ) : filter.section === "discover" && !feed.posts.length && (feedLoading || feed.error) ? (
+              feedLoading && skeleton
             ) : filter.section === "discover" ? (
-              <Discover
-                posts={visiblePosts}
-                onSelectPost={(post) => {
-                  updateFilter({ section: "feed" });
-                  requestAnimationFrame(() => document.getElementById(`post-${post.id}`)?.scrollIntoView({ block: "center" }));
-                }}
-              />
+              <Discover posts={visiblePosts} onSelectPost={showPost} />
             ) : (
               <>
-                {feed.error && (
-                  <Notice
-                    tone="error" title={feed.error}
-                    action={{
-                      label: "Try again",
-                      onClick: () => {
-                        if (feed.errorKind === "more" && feed.nextCursor) void fetchFeed(feed.nextCursor);
-                        else { setFeed((p) => ({ ...p, settledKey: null })); void fetchFeed(); }
-                      },
-                    }}
-                  />
-                )}
                 <div
                   className="flex snap-y snap-mandatory flex-col overflow-y-auto"
                   data-testid="community-feed" aria-label="JADOS Community feed"
@@ -512,11 +525,7 @@ export default function CommunityWorkspace() {
                       />
                     </div>
                   )}
-                  {visiblePosts.length === 0 && (feedLoading ? (
-                    <div className="flex flex-col gap-3 px-4" role="status" aria-label="Loading posts">
-                      <div className="community-skeleton-hero" />
-                    </div>
-                  ) : (
+                  {visiblePosts.length === 0 && (feedLoading ? skeleton : (
                     <EmptyState
                       title="No posts in this view yet"
                       body="Share a meal, under-$8 find, recipe, or routine to kick off this circle."
@@ -559,6 +568,7 @@ export default function CommunityWorkspace() {
                 <PostComposerSheet
                   defaultTribe={me.profile?.tribe ?? "sweet"} defaultCity={me.profile?.city ?? ""}
                   onClose={closeSheet} onPublished={(c) => patchPosts((ps) => [c, ...ps])}
+                  onFailed={(msg) => { if (getEpoch() === sessionEpoch) setActionErr({ msg }); }}
                 />
               )}
               {sheet?.kind === "comments" && (

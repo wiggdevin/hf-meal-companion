@@ -9,7 +9,7 @@ const DynamicProgramBuilder = dynamic(() => import("@/components/training/Progra
   ssr: false, loading: () => <div className="coach-builder-loading" role="status">Loading program builder…</div>,
 });
 export type ProgramBuilderSlotProps = {
-  threadId: string | null; open: boolean; done?: boolean; undone?: boolean; source?: ProgramBuilderSource; note?: string;
+  threadId: string | null; open: boolean; done?: boolean; undone?: boolean; partly?: boolean; source?: ProgramBuilderSource; note?: string;
   onDone: (undo: BuilderSessionState["undo"]) => void; onUndo?: () => void | Promise<void>; onReopen?: () => void; onClose: () => void;
 };
 const Outcome = ({ label, slot, threadId, overline, title, body, children }: {
@@ -30,12 +30,13 @@ const UndoChange = ({ onUndo }: { onUndo: () => void | Promise<void> }) => {
     onClick={(e) => { card.current = e.currentTarget.closest("section"); void run(async () => onUndo()); }}>Undo change</Button>;
 };
 export default function ProgramBuilderSlot({
-  threadId, open, done = false, undone = false, source, note, onDone, onUndo, onReopen, onClose,
+  threadId, open, done = false, undone = false, partly = false, source, note, onDone, onUndo, onReopen, onClose,
 }: ProgramBuilderSlotProps) {
   if (!open) return null;
   const closeBtn = <Button variant="secondary" size="sm" onClick={onClose}>Close</Button>;
-  if (undone) return <Outcome label="Training program undone" slot="undone" threadId={threadId} overline="Weekly program"
-    title="Change undone" body={note ?? "Your previous schedule is restored."}>
+  if (undone) return <Outcome label={partly ? "Training program partly undone" : "Training program undone"} slot="undone"
+    threadId={threadId} overline="Weekly program" title={partly ? "Change partly undone" : "Change undone"}
+    body={note ?? "Your previous schedule is restored."}>
     {onReopen && <Button variant="secondary" size="sm" onClick={onReopen}>Build again</Button>}{closeBtn}
   </Outcome>;
   if (done) return <Outcome label="Training program added" slot="done" threadId={threadId} overline="✓ Weekly program"

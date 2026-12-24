@@ -6,7 +6,8 @@ import { probeBodyCapability, resetCapabilityCache } from "@/lib/health/capabili
 import { DEFAULT_TZ, healthTimeZone, type DailyHealthResponse } from "@/lib/health/contract";
 import { localDateOf, rollUpDay } from "@/lib/health/daily";
 import { normalizeHealthAutoExport } from "@/lib/health/normalize";
-import { oauthReturnTo, ouraReturnUrl, safeReturnTo } from "@/lib/health/oura-return";
+import { safeReturnTo } from "@/lib/health/oura-return";
+import { oauthReturnTo, ouraReturnUrl } from "@/lib/server/oura-return";
 import { REPLAY_WINDOW_MS, withinReplayWindow } from "@/lib/health/replay";
 import { ouraGet, OURA_RETRY_DELAYS_MS } from "@/lib/oura/client";
 import { ouraActivityToSamples, ouraReadinessToSamples, ouraSleepToSamples } from "@/lib/oura/map";

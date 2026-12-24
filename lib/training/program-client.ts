@@ -17,14 +17,26 @@ export type ProgramCommitResult =
   | { state: "partial"; savedCount: number; totalRoutines: number; completedIds: string[]; failedReason: "offline" | "conflict" | "failed" | "storage"; message: string };
 export type ProgramUndoResult = { ok: boolean; message: string };
 
-const restoreItem = (h: AccountHandle, key: string, raw: string | null) =>
-  raw === null ? removeAccountItem(h, key) : writeAccountItem(h, key, raw);
+const restoreItem = (h: AccountHandle, key: string, raw: string | null): boolean => {
+  if (raw !== null) return writeAccountItem(h, key, raw);
+  removeAccountItem(h, key); return readAccountItem(h, key) === null;
+};
 const notifyChanged = () => {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new Event(SCHEDULE_CHANGED));
   window.dispatchEvent(new Event(PROGRAM_CHANGED));
 };
 const sameExercises = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x.trim() === b[i].trim());
+
+/** Per routine: what stood there before a try that did not finish, what that try sent, and on which revision. */
+type Held = Map<string, { before: Routine | null; rev: number; sent: Pick<Routine, "name" | "exercises"> | null }>;
+/** One sign-in's own (its epoch), so it never crosses accounts and lives through a closed sheet. */
+let unfinished: { epoch: number; held: Held } = { epoch: -1, held: new Map() };
+const sameRoutine = (a: Pick<Routine, "name" | "exercises">, b: Pick<Routine, "name" | "exercises">) =>
+  a.name.trim() === b.name.trim() && sameExercises(a.exercises, b.exercises);
+/** Still as an unfinished try left it, or as it was sent when only the answer got lost. */
+const leftBy = (m: { rev: number; sent: Pick<Routine, "name" | "exercises"> | null }, now: Routine | undefined) =>
+  m.rev === (now?.rev ?? 0) || (now !== undefined && m.sent !== null && m.rev + 1 === now.rev && sameRoutine(now, m.sent));
 
 /** Commit order: lift-day routines (CAS), schedule, then program doc last so partial state never looks active. */
 export async function commitProgram(
@@ -37,7 +49,6 @@ export async function commitProgram(
     ({ state: "partial", savedCount: completedIds.length, totalRoutines, completedIds, failedReason, message });
 
   if (!isCurrent(h) || isAccountClosing()) return partial([], "failed", `0 of ${totalRoutines} days saved, retry`);
-  const [previousProgramRaw, previousScheduleRaw] = [readAccountItem(h, PROGRAM_DOC_KEY), readAccountItem(h, SCHEDULE_KEY)];
 
   let existingRoutines: Routine[] = [];
   if (totalRoutines > 0) {
@@ -52,21 +63,38 @@ export async function commitProgram(
   const completedIds: string[] = [];
   const replacedRoutines: { before: Routine; afterRev: number }[] = [];
   const createdRoutineIds: string[] = [];
+  if (unfinished.epoch !== h.epoch) unfinished = { epoch: h.epoch, held: new Map() };
+  const { held } = unfinished;
+  const undoes = (id: string, before: Routine | null, afterRev: number) => {
+    if (before) replacedRoutines.push({ before, afterRev }); else createdRoutineIds.push(id);
+  };
 
   for (const day of liftDays) {
-    const name = routineNameForDay(doc.name, day.name);
+    const sent = { name: routineNameForDay(doc.name, day.name), exercises: day.exercises };
     const existing = byId.get(day.routineId);
-    if (existing && existing.name.trim() === name.trim() && sameExercises(existing.exercises, day.exercises)) {
-      completedIds.push(day.routineId);
-      continue;
+    const rev = existing?.rev ?? 0;
+    // Written by an earlier try: Undo brings back what stood there before that one.
+    const mine = held.get(day.routineId);
+    const ours = mine && leftBy(mine, existing) ? mine : null;
+    if (existing && sameRoutine(existing, sent)) {
+      if (ours) { undoes(day.routineId, ours.before, rev); held.set(day.routineId, { ...ours, rev, sent: null }); }
+      completedIds.push(day.routineId); continue;
     }
-    const saved = await saveFn(h, { id: day.routineId, baseRev: existing?.rev ?? 0, name, exercises: day.exercises });
+    const before = ours ? ours.before : existing ?? null;
+    held.set(day.routineId, { before, rev, sent });
+    const saved = await saveFn(h, { id: day.routineId, baseRev: rev, ...sent });
     if (saved.state !== "saved") return partial(completedIds, saved.state, `${completedIds.length} of ${totalRoutines} days saved, retry`);
-    completedIds.push(day.routineId);
-    if (existing) replacedRoutines.push({ before: existing, afterRev: saved.routine.rev });
-    else createdRoutineIds.push(saved.routine.id);
+    completedIds.push(day.routineId); undoes(day.routineId, before, saved.routine.rev);
+    held.set(day.routineId, { before, rev: saved.routine.rev, sent: null });
+  }
+  // Days that an unfinished try saved and this program no longer has.
+  for (const [id, mine] of held) {
+    const now = byId.get(id);
+    if (now && !liftDays.some((d) => d.routineId === id) && now.rev > (mine.before?.rev ?? 0) && leftBy(mine, now)) undoes(id, mine.before, now.rev);
   }
 
+  // Read now and not before the requests: the person can change the week while they run, and Undo owes them that one.
+  const [previousProgramRaw, previousScheduleRaw] = [readAccountItem(h, PROGRAM_DOC_KEY), readAccountItem(h, SCHEDULE_KEY)];
   if (!writeAccountItem(h, SCHEDULE_KEY, JSON.stringify({ start: doc.schedule.start, count: doc.schedule.count, name: doc.name.slice(0, 60) }))) {
     return partial(completedIds, "storage", "Could not save schedule on this device, retry");
   }
@@ -74,6 +102,8 @@ export async function commitProgram(
     restoreItem(h, SCHEDULE_KEY, previousScheduleRaw);
     return partial(completedIds, "storage", "Could not save program on this device, retry");
   }
+  // What another program's unfinished try replaced stays known, for when that one is added after all.
+  for (const [id, mine] of held) if (!mine.before || liftDays.some((d) => d.routineId === id)) held.delete(id);
   notifyChanged();
   return { state: "committed", doc, savedCount: completedIds.length, totalRoutines, receipt: { previousProgramRaw, previousScheduleRaw, replacedRoutines, createdRoutineIds } };
 }
@@ -81,8 +111,19 @@ export async function commitProgram(
 export async function undoProgramCommit(h: AccountHandle, receipt: ProgramUndoReceipt, deps: { saveRoutineImpl?: typeof saveRoutine } = {}): Promise<ProgramUndoResult> {
   if (!isCurrent(h) || isAccountClosing()) return { ok: false, message: "Signed out — nothing was changed." };
   const saveFn = deps.saveRoutineImpl ?? saveRoutine;
-  restoreItem(h, SCHEDULE_KEY, receipt.previousScheduleRaw);
-  restoreItem(h, PROGRAM_DOC_KEY, receipt.previousProgramRaw);
+  // Both or neither: a schedule and a program that belong to different weeks would be worse than no Undo. The one that frees the most room
+  // goes first, so a phone that is nearly full still takes the other one, or takes the first one back.
+  const [first, second] = ([[SCHEDULE_KEY, receipt.previousScheduleRaw], [PROGRAM_DOC_KEY, receipt.previousProgramRaw]] as const)
+    .map(([key, before]) => { const added = readAccountItem(h, key); return { key, before, added, grows: (before?.length ?? 0) - (added?.length ?? 0) }; })
+    .sort((x, y) => x.grows - y.grows);
+  const firstBack = restoreItem(h, first.key, first.before);
+  if (!firstBack || !restoreItem(h, second.key, second.before)) {
+    if (firstBack && !restoreItem(h, first.key, first.added)) {
+      notifyChanged();
+      return { ok: false, message: "This phone could store only a part of your earlier week. Free some space, then add the program you want again." };
+    }
+    return { ok: false, message: "Nothing was undone: this phone could not store your earlier week." };
+  }
   notifyChanged();
 
   let restoredAll = true;
