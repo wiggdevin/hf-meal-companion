@@ -389,7 +389,7 @@ export default function CommunityWorkspace() {
               <CardFrame as="section" size="md" title="18+ Community" meta="Private planning stays active">
                 <p className="m-0 pt-2 text-body-md text-graphite">Private planning stays active — JADOS Community requires 18+.</p>
               </CardFrame>
-            ) : <GateHero onJoin={() => setSheet({ kind: "optIn" })} />}
+            ) : (me || !acct.error) && <GateHero onJoin={() => setSheet({ kind: "optIn" })} />}
             <PrivateLearningView
               eyebrow={acct.minorLocked ? "Private learning · Zero social access" : "Private learning · No opt-in needed"}
             />
