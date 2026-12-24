@@ -77,12 +77,17 @@ export default function ProfilePanel({
     avg_meal_cost: Boolean(me.consents?.avg_meal_cost),
     active_streak: Boolean(me.consents?.active_streak),
   });
+  const [touched, setTouched] = useState<ReadonlySet<FlexMetric>>(new Set());
   const [saving, setSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [busyCircleId, setBusyCircleId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedNote, setSavedNote] = useState<string | null>(null);
   const badges = new Map([...(me.badges ?? []), ...(me.profile?.badges ?? [])].map((b) => [b.metric, b]));
+
+  /** A chip goes on only when it was switched on here: another device may have switched it off since this screen opened. */
+  const choices = () => Object.fromEntries(FLEX_META.flatMap(({ metric }) =>
+    (consents[metric] && !touched.has(metric) ? [] : [[metric, consents[metric]]]))) as Partial<Record<FlexMetric, boolean>>;
 
   async function handleSave(e: FormEvent) {
     e.preventDefault();
@@ -91,8 +96,11 @@ export default function ProfilePanel({
     try {
       const updated = await saveSocialProfile({
         handle: me.profile.handle, displayName: draft.displayName.trim() || me.profile.displayName,
-        bio: draft.bio.trim(), tribe: draft.tribe, city: draft.city.trim() || null, consents,
+        bio: draft.bio.trim(), tribe: draft.tribe, city: draft.city.trim() || null, consents: choices(),
       });
+      // The switches are locked during a save, so the answer covers every choice made here.
+      if (updated.consents) setConsents({ ...updated.consents });
+      setTouched(new Set());
       onSaved(updated); setSavedNote("Profile and Flex Chip settings saved.");
     } catch (c) { setError(qualityOrErrMsg(c, "Could not save profile.")); } finally { setSaving(false); }
   }
@@ -142,8 +150,11 @@ export default function ProfilePanel({
                     {on && <Tag tone="sage" size="md">{badge ? badge.displayValue : "Verified preview pending logs"}</Tag>}
                   </div>
                   <Button variant={on ? "secondary" : "tertiary"} size="sm" role="switch" aria-checked={on}
-                    aria-label={`Share ${item.title}`}
-                    onClick={() => setConsents((prev) => ({ ...prev, [item.metric]: !prev[item.metric] }))}>
+                    aria-label={`Share ${item.title}`} disabled={saving}
+                    onClick={() => {
+                      setTouched((prev) => new Set(prev).add(item.metric));
+                      setConsents((prev) => ({ ...prev, [item.metric]: !prev[item.metric] }));
+                    }}>
                     {on ? "On" : "Off"}
                   </Button>
                 </div>

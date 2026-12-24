@@ -231,6 +231,9 @@ describe("Care accolades, private media isolation, and background lifecycle boun
     state.db!.tables["social.profile_badges"].push(
       badge(MINOR_PROF, "weight_milestone"), badge(MINOR_PROF, "active_streak"), badge(other, "weight_milestone"),
     );
+    state.db!.tables["public.social_metric_consents"].push(...([
+      [OTHER_USER, "weight_milestone"], [OTHER_USER, "active_streak"], [THIRD_USER, "weight_milestone"],
+    ] as const).map(([user_id, metric]) => ({ user_id, metric, enabled: true, consent_version: 1 })));
     const shown = async () => {
       const map = await hydrateProfiles(state.db!.client as never, [MINOR_PROF, other], null);
       return [MINOR_PROF, other].map((id) => map.get(id)!.badges.map((b) => b.metric));

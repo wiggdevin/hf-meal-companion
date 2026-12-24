@@ -450,6 +450,21 @@ export async function resolveVisibleProfileIdsStrict(admin: SupabaseClient, prof
   assertOptIn(lookupCache);
   return visible;
 }
+/** Only badges whose chip is on right now: a stored badge can outlive its switch. Hidden when that cannot be read. */
+async function sharedBadges(admin: SupabaseClient, profiles: readonly ProfileRow[], badges: readonly BadgeRow[]): Promise<BadgeRow[]> {
+  const ownerOf = new Map(profiles.map((r) => [r.public_profile_id, r.user_id]));
+  const owners = uniq(badges.flatMap((b) => ownerOf.get(b.public_profile_id) ?? []));
+  if (!owners.length) return [];
+  try {
+    const rows = await fetchByKeyChunks<string, { user_id: string; metric: string }>(
+      owners, (b) => admin.from("social_metric_consents").select("user_id,metric").in("user_id", b).eq("enabled", true));
+    const on = new Set(rows.map((r) => `${r.user_id}:${r.metric}`));
+    return badges.filter((b) => on.has(`${ownerOf.get(b.public_profile_id)}:${b.metric}`));
+  } catch (error) {
+    console.error("badge consent check failed; hidden", { error: errMsg(error) });
+    return [];
+  }
+}
 async function weightSharingProfiles(
   admin: SupabaseClient, profiles: readonly ProfileRow[], badges: readonly BadgeRow[],
 ): Promise<Set<string>> {
@@ -516,10 +531,11 @@ async function hydrateProfilesCore(admin: SupabaseClient, profileIds: readonly s
   if (extraVis === null) throw fail503(OPTIN_ERR);
   const visibleIds = await visibleOptedInProfileIds(admin, [...profileRows, ...extraVis], options?.cache);
   const visibleRows = profileRows.filter((r) => visibleIds.has(r.public_profile_id));
-  const weightAllowed = await weightSharingProfiles(admin, visibleRows, badgeRows);
+  const shared = await sharedBadges(admin, visibleRows, badgeRows);
+  const weightAllowed = await weightSharingProfiles(admin, visibleRows, shared);
   const badgesByProfile = new Map<string, FlexChip[]>();
-  for (const r of badgeRows) {
-    if (!visibleIds.has(r.public_profile_id) || (r.metric === "weight_milestone" && !weightAllowed.has(r.public_profile_id))) continue;
+  for (const r of shared) {
+    if (r.metric === "weight_milestone" && !weightAllowed.has(r.public_profile_id)) continue;
     pushTo(badgesByProfile, r.public_profile_id, {
       metric: r.metric, label: r.label, displayValue: r.display_value, windowLabel: r.window_label, asOf: r.as_of,});
   }
