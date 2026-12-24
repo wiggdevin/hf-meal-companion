@@ -15,6 +15,7 @@ import { withoutCutWords } from "@/lib/capture/photo-names";
 import { pickCandidate, topAlternatives, type ScoredHit } from "@/lib/capture/grounding";
 import { allergenTagsFromIngredients, buildDraft, type GroundedItem } from "@/lib/capture/propose";
 import { gramsFor, matchPortion, parseAmount, type CapturePortion } from "@/lib/capture/quantity";
+import { knownZone } from "@/lib/capture/draft-eaten-at";
 import type { DraftItem, ProposeRequest, ProposeResponse } from "@/lib/capture/types";
 import { stripImageMetadata, UnparseableImage } from "@/lib/media/strip-metadata";
 import { validateAudio, validateImage } from "@/lib/media/validate";
@@ -53,7 +54,6 @@ type GroundResult = {
   allergenTags: string[] | null; ingredientsUnread?: true;
 };
 type CapRead = { usedToday: number; soft: number; hard: number; state: CapState };
-const KNOWN_TIME_ZONES = new Set([...Intl.supportedValuesOf("timeZone"), "UTC"]);
 const mediaPathOf = (req: ProposeRequest): string | null => (req.method === "text" ? null : req.mediaPath);
 
 async function loadMedia(
@@ -242,7 +242,7 @@ export async function proposeDraft(
   client: SupabaseClient, admin: SupabaseClient, userId: string, req: ProposeRequest, deps: CaptureDeps = {},
 ): Promise<ProposeResponse> {
   if (!isMethodEnabled(req.method)) throw new HttpError(404, "method_disabled", "That way of logging is not switched on.");
-  if (!KNOWN_TIME_ZONES.has(req.tz)) throw new HttpError(400, "bad_request", "That time zone is not recognised.");
+  if (knownZone(req.tz) === null) throw new HttpError(400, "bad_request", "That time zone is not recognised.");
   const purpose = PURPOSE_BY_METHOD[req.method];
   assertGeminiAttested();
   const media = await loadMedia(admin, userId, req, deps.fetchOwnedObject ?? fetchOwnedObjectImpl);
