@@ -135,7 +135,7 @@ describe("DietaryProfilePicker after a save", () => {
       const button = await screen.findByRole("button", { name });
       button.focus(); fireEvent.click(button); expect(status.textContent).toBe("");
       await waitFor(() => expect(status.textContent).toBe(said));
-      expect(document.activeElement).toBe(screen.getByRole("heading", { name: heading }));
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: heading })));
     };
     search("halal");
     await press("Confirm pork", "Halal: pork rule confirmed.", "Halal");
