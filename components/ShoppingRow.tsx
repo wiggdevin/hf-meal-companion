@@ -28,13 +28,13 @@ export function rowMeta(line: ShoppingLine): string | null {
 
 export default function ShoppingRow({
   line, checked, busy = false, byWeek = false, onToggle, onDelete, onPatch,
-  onConfirmPantry, onCheckPantry, selected, onSelectedChange, section, store, recalls, estimatedPrice,
+  onConfirmPantry, pantryGrams, onCheckPantry, selected, onSelectedChange, section, store, recalls, estimatedPrice,
 }: {
   line: ShoppingLine; checked: boolean; busy?: boolean; byWeek?: boolean;
   onToggle: () => void; onDelete?: () => void;
   onPatch?: (line: ShoppingLine, patch: ShoppingLinePatch) => Promise<void>;
   onConfirmPantry?: (line: ShoppingLine, grams: number) => Promise<void>;
-  onCheckPantry?: () => void; selected?: boolean; onSelectedChange?: (selected: boolean) => void;
+  pantryGrams?: number | null; onCheckPantry?: () => void; selected?: boolean; onSelectedChange?: (selected: boolean) => void;
   section?: { current: Aisle; onMove: (section: Aisle) => void };
   store?: { current: string; options: { value: string; label: string }[]; onMove: (placeId: string | null) => void };
   recalls?: readonly RecallReportAlert[]; estimatedPrice?: string | null;
@@ -94,7 +94,7 @@ export default function ShoppingRow({
           onChange={(v) => store.onMove(v === "" ? null : v)} options={store.options} />
       </div>}
       <ShoppingLineCard line={line} showBought={false} focusStock={focusStock} selected={selected}
-        onSelectedChange={onSelectedChange} onPatch={onPatch} onConfirmPantry={onConfirmPantry} />
+        onSelectedChange={onSelectedChange} onPatch={onPatch} onConfirmPantry={onConfirmPantry} pantryGrams={pantryGrams} />
     </div></DisclosurePanel>
   </li>;
 }

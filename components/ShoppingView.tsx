@@ -136,6 +136,7 @@ export default function ShoppingView({
               removeLine: after(actions.removeLine), removeLines: actions.removeLines ? after(actions.removeLines) : undefined,
               patchLine: async (l, patch) => { await actions.patchLine(l, patch); setPreview(null); }, setStoreForLines: actions.setStoreForLines ? after(actions.setStoreForLines) : undefined,
               confirmPantry: after(actions.confirmPantry),
+              pantryGrams: (l) => (l.identity ? pantry.find((i) => identityKey(i.identity) === identityKey(l.identity!))?.confirmedGrams ?? null : null),
             }}
             patchWindow={actions.patchWindow}
             shop={extras ? {
