@@ -30,8 +30,9 @@ const seedFamily = (family: string, tag: string): [number, number] => {
   seeded.push(...ids);
   return ids;
 };
-const verdicts = async (c: SupabaseClient, q: string) =>
-  Object.fromEntries((await searchFoods(c, { q, limit: 10 })).hits
+type Account = { client: SupabaseClient; id: string };
+const verdicts = async (a: Account, q: string) =>
+  Object.fromEntries((await searchFoods(a.client, { q, limit: 10 }, a.id)).hits
     .map((h) => [h.description, `${h.policy?.verdict}:${h.policy?.reason ?? ""}:${h.prefStatus}`]));
 const avoidThenForeignMint = async (family: string, tag: string, onboardA = false) => {
   const [raw, dried] = seedFamily(family, tag);
@@ -45,9 +46,9 @@ const avoidThenForeignMint = async (family: string, tag: string, onboardA = fals
   expect((await ref(b.client, b.id, dried)).error).toBeNull();
   return { a, b, raw, dried };
 };
-const expectBlocked = async (c: SupabaseClient, family: string, id: number) => {
-  expect((await verdicts(c, family))[`${family}, dried`]).toBe("blocked:avoid_list:avoid");
-  const d = await getFoodDetail(c, id);
+const expectBlocked = async (a: Account, family: string, id: number) => {
+  expect((await verdicts(a, family))[`${family}, dried`]).toBe("blocked:avoid_list:avoid");
+  const d = await getFoodDetail(a.client, id, a.id);
   expect([d.prefStatus, d.policy?.verdict, d.policy?.reason]).toEqual(["avoid", "blocked", "avoid_list"]);
 };
 
@@ -67,11 +68,11 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("Avoid family mark reaches a same-family
     "blocks foreign-minted %s for A (onboarded=%s) while B stays unaffected", async (base, tag, onboard) => {
       const family = `${base}${STAMP}`;
       const { a, b, dried } = await avoidThenForeignMint(family, tag, onboard);
-      if (!onboard) expect((await verdicts(a.client, family))[`${family}, raw`]).toBe("blocked:avoid_list:avoid");
-      await expectBlocked(a.client, family, dried);
-      const forB = (await verdicts(b.client, family))[`${family}, dried`];
+      if (!onboard) expect((await verdicts(a, family))[`${family}, raw`]).toBe("blocked:avoid_list:avoid");
+      await expectBlocked(a, family, dried);
+      const forB = (await verdicts(b, family))[`${family}, dried`];
       expect([forB !== undefined, forB?.includes("avoid")]).toEqual([true, false]);
-      if (!onboard) expect((await getFoodDetail(b.client, dried)).prefStatus).toBeNull();
+      if (!onboard) expect((await getFoodDetail(b.client, dried, b.id)).prefStatus).toBeNull();
     });
   it("ignores Favor `eats`, inherits plain Eats, keys unaccented families, and overrides stale ref Eats", async () => {
     const fz = `plinkmelon${STAMP}`;
@@ -79,20 +80,20 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("Avoid family mark reaches a same-family
     const za = await newUser("za");
     runSql(`insert into food_membership_revisions (user_id, name_norm, status, rev, favor_rev)
       values ('${za.id}', '${fz}', 'eats', 3, 3);`);
-    expect([(await verdicts(za.client, fz))[`${fz}, dried`], (await getFoodDetail(za.client, dz)).prefStatus])
+    expect([(await verdicts(za, fz))[`${fz}, dried`], (await getFoodDetail(za.client, dz, za.id)).prefStatus])
       .toEqual([expect.stringMatching(/:null$/), null]);
     runSql(`update food_membership_revisions set rev = 4 where user_id = '${za.id}' and name_norm = '${fz}';`);
-    expect([(await verdicts(za.client, fz))[`${fz}, dried`], (await getFoodDetail(za.client, dz)).prefStatus])
+    expect([(await verdicts(za, fz))[`${fz}, dried`], (await getFoodDetail(za.client, dz, za.id)).prefStatus])
       .toEqual([expect.stringMatching(/:eats$/), "eats"]);
     for (const [base, tag] of [["æbleskiver", "ae"], ["straße", "ss"], ["smørbrød", "oe"]] as const) {
       const { a, dried } = await avoidThenForeignMint(`${base}${STAMP}`, tag);
-      await expectBlocked(a.client, `${base}${STAMP}`, dried);
+      await expectBlocked(a, `${base}${STAMP}`, dried);
     }
     const fw = `blorpnut${STAMP}`;
     const { a, dried } = await avoidThenForeignMint(fw, "w");
     runSql(`insert into user_food_prefs (user_id, food_ref_id, status)
       select '${a.id}', fr.id, 'eats' from food_refs fr where fr.catalog_food_id = ${dried}
       on conflict (user_id, food_ref_id) do update set status = 'eats';`);
-    await expectBlocked(a.client, fw, dried);
+    await expectBlocked(a, fw, dried);
   });
 });

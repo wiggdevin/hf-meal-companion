@@ -20,7 +20,7 @@ export const COACH_CARDS: CardManifestEntry[] = [
   c(D + "FoodIdeaCard.tsx", "FoodIdeaCard", R2, "idea", "tapped"),
   c(D + "quick_replies.tsx", "QuickRepliesBlock", "tests/coach/blocks-client/quick-replies.test.tsx", "offered", "used",
     "not the latest reply"),
-  c("components/coach/editors/BarcodeDraftEditor.tsx", "BarcodeDraftEditor", R3, "confirmation field", "no ingredient list",
+  c("components/coach/editors/BarcodeDraftEditor.tsx", "BarcodeDraftEditor", R3, "confirmation field", "not verified", "no ingredient list",
     "portion pills"),
   c("components/coach/editors/CaptureDraftEditor.tsx", "CaptureDraftEditor", R3, "confirmation field", "another match", "portion pills"),
   c("components/coach/editors/SanityNotices.tsx", "SanityNotices", R0, "silent", "warning", "not verified", "typical serving"),
