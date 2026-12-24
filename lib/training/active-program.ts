@@ -3,6 +3,7 @@
 import { currentAccountOrNull, isAccountClosing, isCurrent, onAccountGone, onAccountReady, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem } from "@/lib/device/account-storage";
 import { MONTHS, shiftCalendarDay, weekdayIndex } from "@/lib/today/calendar";
+import { parseDayExercises } from "@/lib/training/exercise-changes";
 import { MAX_ROUTINE_NAME } from "@/lib/training/limits";
 import { originOf, parseMoves, placeOf } from "@/lib/training/moves";
 import type { ProgramDayDoc, ProgramDoc } from "@/lib/training/program-builder";
@@ -29,8 +30,8 @@ export function parseProgramDoc(raw: string | null): ProgramDoc | null {
     if (v.weeks !== 4 || !Array.isArray(v.days) || v.days.length === 0 || !isObj(v.schedule)) return null;
     if (typeof v.schedule.start !== "string" || ![2, 3, 4].includes(v.schedule.count as number) || !Array.isArray(v.schedule.weekdays)) return null;
     if (v.days.some((d) => !isObj(d) || typeof d.name !== "string" || !Array.isArray(d.exercises) || !isObj(d.guide))) return null;
-    const { moves, ...doc } = v, moved = parseMoves(moves);
-    return { ...doc, ...(moved.length ? { moves: moved } : {}) } as ProgramDoc;
+    const { moves, once, ...doc } = v, moved = parseMoves(moves), lists = parseDayExercises(once);
+    return { ...doc, ...(moved.length ? { moves: moved } : {}), ...(lists.length ? { once: lists } : {}) } as ProgramDoc;
   } catch { return null; }
 }
 
@@ -56,10 +57,13 @@ export type PlannedWorkout = { name: string; kind: "lift" | "run"; minutes: numb
 /** Its weeks are behind. It stays on Train until another replaces it, but it no longer speaks for the day: a week planned since then does. */
 export const programOver = (doc: ProgramDoc, date: string): boolean => date >= shiftCalendarDay(doc.schedule.start, doc.weeks * 7);
 const within = (doc: ProgramDoc, date: string) => date >= doc.schedule.start && !programOver(doc, date);
-/** The day of the program that its weekdays give a date, before any move. */
+/** Tells one program from the next, whatever was moved or changed in it. */
+export const planKey = (doc: ProgramDoc): string => `${doc.id} ${doc.createdAt} ${doc.schedule.start} ${doc.days.map((d) => d.weekday)}`;
+/** The day of the program that its weekdays give a date, before any move, with the exercises of that date. */
 export function plannedDay(doc: ProgramDoc, date: string): ProgramDayDoc | null {
   const weekday = (new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7;
-  return within(doc, date) ? doc.days.find((d) => d.weekday === weekday) ?? null : null;
+  const day = within(doc, date) ? doc.days.find((d) => d.weekday === weekday) : undefined, own = doc.once?.find((o) => o.date === date);
+  return day ? (own ? { ...day, exercises: own.exercises } : day) : null;
 }
 /** The day the program holds on that very date, never another one standing in for it. */
 export function programDayOn(doc: ProgramDoc, date: string): ProgramDayDoc | null {
@@ -91,12 +95,12 @@ export function activeProgramProgress(doc: ProgramDoc, todayIso: string): { week
   const diffDays = Number.isFinite(startMs) && Number.isFinite(todayMs) ? Math.max(0, Math.floor((todayMs - startMs) / 86_400_000)) : 0;
   const week = Math.min(doc.weeks, Math.floor(diffDays / 7) + 1);
   const todayWeekday = Number.isFinite(todayMs) ? (new Date(todayMs).getUTCDay() + 6) % 7 : 0; // Mon=0..Sun=6
-  // With a moved workout the weekday says too little: the day is what stands today, or the next one that does.
-  const moved = doc.moves && Array.from({ length: reach(doc) + 1 }, (_, n) => programDayOn(doc, shiftCalendarDay(todayIso, n))).find((d) => d !== null);
-  const exact = moved ? doc.days.indexOf(moved) : doc.days.findIndex((d) => d.weekday === todayWeekday);
+  // With a workout that was moved, or changed for one date, the weekday says too little: the day is what stands today, or the next one that does.
+  const own = (doc.moves || doc.once) && Array.from({ length: reach(doc) + 1 }, (_, n) => programDayOn(doc, shiftCalendarDay(todayIso, n))).find((d) => d !== null);
+  const exact = doc.days.findIndex((d) => d.weekday === (own ? own.weekday : todayWeekday));
   const next = exact >= 0 ? exact : Math.max(0, doc.days.findIndex((d) => d.weekday > todayWeekday));
   const dayIndex = next >= 0 && next < doc.days.length ? next : 0;
-  return { week, dayIndex, todayDay: doc.days[dayIndex] ?? doc.days[0] };
+  return { week, dayIndex, todayDay: own || (doc.days[dayIndex] ?? doc.days[0]) };
 }
 
 /** The weekdays it trains on now. A day that was moved in both of the last two weeks was moved for good. */
