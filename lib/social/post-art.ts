@@ -22,8 +22,7 @@ export function resolvePostArt(
   if (post.kind === "routine") return { kind: "runner" };
   if (post.kind === "recipe") {
     const title = post.recipePayload?.title ?? post.caption;
-    const matched = illustrativeMealImage(title, post.recipePayload?.ingredients ?? [])
-      ?? illustrativeMealImage(post.caption, []);
+    const matched = illustrativeMealImage(title, post.recipePayload?.ingredients ?? []);
     return matched
       ? { kind: "image", src: matched, fit: "cover" }
       : { kind: "image", src: "/jados/dish.svg", fit: "contain" };

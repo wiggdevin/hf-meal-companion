@@ -136,6 +136,16 @@ describe("PostMediaCard and deterministic local art", () => {
     expect(screen.getByRole("button", { name: "Report or block @ari_moves" })).toBeTruthy();
   });
 
+  it("recipe photo: never shows a food that only the caption names", () => {
+    const recipe = (title: string, names: string[]) => resolvePostArt({
+      ...RECIPE_POST, caption: "Swapped the salmon for lentils",
+      recipePayload: { title, ingredients: names.map((name) => ({ name, grams: 200 })) },
+    });
+    const plainDish = { kind: "image", src: "/jados/dish.svg", fit: "contain" };
+    expect(recipe("Lentil bowl", ["Lentils, cooked"])).toEqual(plainDish);
+    expect(recipe("My bowl", [])).toEqual(plainDish);
+  });
+
   it("recipe post with Adapt and Save controls: renders local meal art, macro chip, Adapt for me, and Save", () => {
     const onAdapt = vi.fn();
     const onSave = vi.fn();
