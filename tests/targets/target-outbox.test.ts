@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultStore, __resetStoreCache, loadStore, saveStore } from "@/lib/store";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { AccountChanged, bindAccount, unbindAccount, type AccountHandle } from "@/lib/device/account";
-import { DB_VERSION } from "@/lib/sync/idb";
+import { DB_VERSION, putMeta } from "@/lib/sync/idb";
 import { decodeKey, encodeKey } from "@/lib/sync/keys";
 import { MergeRefusedError, mergeEntity, NEVER_MERGED } from "@/lib/sync/merge";
 import { ENTITIES } from "@/lib/sync/types";
@@ -93,7 +93,7 @@ describe("target revision retry outbox and account switching", () => {
     // Nothing newer: sent as it was made.
     await drain(h, { fetchImpl: down() });
     const same = down(); await drain(h, { fetchImpl: same });
-    expect(sent(same)).toEqual(queued.body);
+    expect(sent(same)).toEqual({ ...queued.body, expectedActiveId: REV.id });
     // Another account's target, opened in between, changes nothing.
     unbindAccount(); bindAccount(UID_B);
     saveStore({ ...defaultStore(), settings: completeSettings({ trainingWeekdays: [0] }) }, { silent: true });
@@ -104,7 +104,7 @@ describe("target revision retry outbox and account switching", () => {
     // Another phone changed the target on the next day only: the weigh-in's own day keeps its target.
     apply(other(REV_1, 4, 2600, [0], "2026-09-20"), [0], "2026-09-20");
     const nextDay = down(); await drain(a, { fetchImpl: nextDay });
-    expect(sent(nextDay)).toEqual(queued.body);
+    expect(sent(nextDay)).toEqual({ ...queued.body, expectedActiveId: REV.id });
     // It also set a pin and other days on the weigh-in's own day.
     apply(other(REV_2, 3, 2300, [1, 2, 3], "2026-09-19"), [0], "2026-09-20");
     const retry = jRes({ revision: sampleRevision({ id: UUID, revision: 4 }) });
@@ -122,6 +122,130 @@ describe("target revision retry outbox and account switching", () => {
     expect(await readQ(backToA())).toEqual(before);
     await expect(persist(inp(61), down(), h)).rejects.toThrow();
     expect(await readQ(h)).toEqual(before);
+  });
+});
+
+describe("a weigh-in and a target that was changed elsewhere", () => {
+  const apply = (revision: unknown, today = "2026-09-19") => saveStore({ ...loadStore(),
+    settings: settingsWithTargetRevision(loadStore().settings, revision as TargetRevision, today) }, { silent: true });
+  // Set on another phone: a protein pin, other days, another goal and another activity.
+  const NEWER = sampleRevision({ id: REV_1, revision: 5, source: "manual", pins: { trainingKcal: null, restKcal: null, proteinG: 130.1 },
+    inputs: { ...REV.inputs, weightKg: 64, trainingWeekdays: [1, 2], activity: "light", goal: "lose_fat", goalRateBpWeek: -25 } });
+  const APPROVED = sampleRevision({ id: REV_1, revision: 5, source: "proposal", inputs: { ...REV.inputs, formulaName: "adaptive-tdee-v1" } });
+  const OWN_GRAMS = sampleRevision({ id: REV_1, revision: 5, source: "manual", inputs: { ...REV.inputs, formulaName: "manual-macro-v1" } });
+  const JOINED = { source: "manual", latestWeighInKg: 60, effectiveFrom: "2026-09-19", trainingWeekdays: [1, 2], expectedActiveId: REV_1,
+    settings: expect.objectContaining({ activityLevel: "light", goal: "lose_fat", goalRateBpWeek: -25, trainingKcal: null, restKcal: null, proteinG: 130.1 }) };
+  /** Answers as the route does: it writes only over the target the phone names. */
+  const server = (active: { id: string }) => vi.fn<typeof fetch>(async (_url, init) => {
+    const body = JSON.parse(String(init?.body)) as { expectedActiveId?: string | null };
+    return body.expectedActiveId === undefined || body.expectedActiveId === active.id
+      ? Response.json({ revision: sampleRevision({ id: REV_2, revision: 6 }) })
+      : Response.json({ error: "target_changed", revision: active }, { status: 409 });
+  });
+  const bodies = (f: ReturnType<typeof server>) => f.mock.calls.map((c) => JSON.parse(String(c[1]?.body)));
+  beforeEach(() => apply(REV));
+
+  it("joins a target that has not arrived on this phone, when it waited and when it is sent at once", async () => {
+    await q60();
+    const [queued] = await readQ(h);
+    const waited = server(NEWER);
+    await expect(drain(h, { fetchImpl: waited })).resolves.toEqual({ posted: 1, pending: 0 });
+    expect(bodies(waited)).toEqual([{ ...queued.body, expectedActiveId: REV.id }, expect.objectContaining({ ...JOINED, requestId: queued.requestId })]);
+    expect(loadStore().settings.activeTargetProfile).toMatchObject({ id: REV_2 });
+
+    saveStore({ ...defaultStore(), settings: completeSettings() }, { silent: true }); apply(REV);
+    const now = server(NEWER);
+    await expect(persistSet(inp(60), { queueOnFailure: true, fetchImpl: now })).resolves.toMatchObject({ revision: { id: REV_2 } });
+    expect(bodies(now)[1]).toMatchObject(JOINED);
+    expect(await readQ(h)).toEqual([]);
+  });
+  it("joins the newer target when the app version that queued it did not store its basis", async () => {
+    await q60();
+    const [{ ownerId, requestId, body }] = await readQ(h);
+    const old = () => putMeta(h, "pending_target_revisions", [{ ownerId, requestId, body }]);
+    // No newer weight in the target: the person changed the target itself, so it goes out as it is.
+    await old();
+    const same = server(REV); await drain(h, { fetchImpl: same });
+    expect(bodies(same)).toEqual([body]);
+    saveStore({ ...defaultStore(), settings: completeSettings() }, { silent: true }); apply(NEWER); await old();
+    const retry = server(NEWER);
+    await expect(drain(h, { fetchImpl: retry })).resolves.toEqual({ posted: 1, pending: 0 });
+    expect(bodies(retry)).toEqual([expect.objectContaining(JOINED)]);
+  });
+  it("joins the newer target, with no first target to undo to, when it was made with none in force", async () => {
+    const first = async () => {
+      saveStore({ ...defaultStore(), settings: completeSettings() }, { silent: true });
+      await expect(persistSet(inp(60), { queueOnFailure: true, fetchImpl: down(), predecessor: { operation: "derive", input: { ...inp(60), latestWeighInKg: null } } }))
+        .rejects.toBeInstanceOf(TargetRevisionQueuedError);
+      return (await readQ(h))[0];
+    };
+    const waiting = await first();
+    expect([waiting.basis, waiting.body.predecessor?.latestWeighInKg]).toEqual([null, null]);
+    const told = server(NEWER);
+    await expect(drain(h, { fetchImpl: told })).resolves.toEqual({ posted: 1, pending: 0 });
+    expect(bodies(told)).toEqual([{ ...waiting.body, expectedActiveId: null }, expect.objectContaining(JOINED)]);
+    expect(bodies(told)[1]).not.toHaveProperty("predecessor");
+
+    await first(); apply(NEWER);
+    const known = server(NEWER);
+    await expect(drain(h, { fetchImpl: known })).resolves.toEqual({ posted: 1, pending: 0 });
+    expect(bodies(known)).toEqual([expect.objectContaining(JOINED)]);
+    expect(bodies(known)[0]).not.toHaveProperty("predecessor");
+  });
+  it("joins the newer target on a phone that has lost its profile", async () => {
+    await q60();
+    saveStore(defaultStore(), { silent: true }); apply(NEWER);
+    const sent = server(NEWER);
+    await expect(drain(h, { fetchImpl: sent })).resolves.toEqual({ posted: 1, pending: 0 });
+    expect(bodies(sent)).toEqual([expect.objectContaining({ ...JOINED, settings: expect.objectContaining({ goal: "lose_fat", proteinG: 130.1, heightCm: 165 }) })]);
+  });
+  it("sends the person's own change of the target as it was made, also when the app closed before the answer", async () => {
+    const own = { ...inp(60), settings: completeSettings({ goal: "gain_muscle", proteinG: 140 }) };
+    let entry: Awaited<ReturnType<typeof readQ>>[number] | undefined;
+    const closing = vi.fn<typeof fetch>(async () => { [entry] = await readQ(h); throw new Error("closed"); });
+    await expect(persistSet(own, { fetchImpl: closing })).rejects.toThrow("closed");
+    expect(entry).toMatchObject({ direct: true });
+    apply(NEWER);
+    // The version before this one stored no `direct`. A change made with no weigh-in on the phone is still known by that.
+    const { direct: _direct, ...unmarked } = { ...entry!, body: { ...entry!.body, latestWeighInKg: null } };
+    void _direct;
+    for (const waiting of [entry!, unmarked]) {
+      await putMeta(h, "pending_target_revisions", [waiting]);
+      const sent = server(NEWER);
+      await expect(drain(h, { fetchImpl: sent })).resolves.toEqual({ posted: 1, pending: 0 });
+      expect(bodies(sent)).toEqual([waiting.body]);
+    }
+  });
+  it("leaves a weigh-in from before the kept targets as it was made", async () => {
+    await q60();
+    const [queued] = await readQ(h);
+    const later = { ...NEWER, effectiveFrom: "2026-10-01" } as TargetRevision;
+    saveStore({ ...loadStore(), settings: { ...loadStore().settings, activeTargetProfile: later, targetHistory: [later],
+      targetHistorySince: "2026-09-01" } }, { silent: true });
+    const sent = server(REV);
+    await expect(drain(h, { fetchImpl: sent })).resolves.toEqual({ posted: 1, pending: 0 });
+    expect(bodies(sent)).toEqual([{ ...queued.body, expectedActiveId: REV.id }]);
+  });
+  it.each([["an approved target", APPROVED], ["own grams", OWN_GRAMS]])("keeps %s", async (_name, kept) => {
+    await q60();
+    const told = server(kept);
+    await expect(drain(h, { fetchImpl: told })).resolves.toEqual({ posted: 1, pending: 0 });
+    expect([told.mock.calls.length, loadStore().settings.activeTargetProfile]).toEqual([1, expect.objectContaining({ id: REV_1 })]);
+
+    saveStore({ ...defaultStore(), settings: completeSettings() }, { silent: true }); apply(REV);
+    await q60(); apply(kept);
+    const known = server(kept);
+    await expect(drain(h, { fetchImpl: known })).resolves.toEqual({ posted: 1, pending: 0 });
+    expect(known).not.toHaveBeenCalled();
+    expect(loadStore().settings.activeTargetProfile).toMatchObject({ id: REV_1 });
+  });
+  it("waits for the next sync when the target keeps changing", async () => {
+    let id = 0;
+    const moving = vi.fn<typeof fetch>(async () => Response.json({ error: "target_changed",
+      revision: { ...NEWER, id: `00000000-0000-4000-8000-0000000001${String(id += 1).padStart(2, "0")}` } }, { status: 409 }));
+    await expect(persistSet(inp(60), { queueOnFailure: true, fetchImpl: moving })).rejects.toBeInstanceOf(TargetRevisionQueuedError);
+    await expect(drain(h, { fetchImpl: moving })).resolves.toEqual({ posted: 0, pending: 1 });
+    expect(moving).toHaveBeenCalledTimes(6);
   });
 });
 

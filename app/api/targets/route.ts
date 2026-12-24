@@ -3,7 +3,7 @@ import { AdultOnlyError } from "@/lib/profile/rate-eligibility";
 import { validateRate } from "@/lib/profile/rate-goal";
 import { accountDay } from "@/lib/server/account-day";
 import { activeTargets, authorTargets, FloorViolationError, restoreTargetRevision, TargetBelowFloorError,
-  writeTargetRevisionSet } from "@/lib/server/targets";
+  writeTargetRevisionOver, writeTargetRevisionSet } from "@/lib/server/targets";
 import { BODY_FAT_SOURCES, type Settings, type TargetRevision } from "@/lib/types";
 import { requireUser, readJson, enforceRateLimit, requestIp, route } from "@/app/api/shopping/_route";
 export const runtime = "nodejs";
@@ -39,7 +39,9 @@ const authorityInputSchema = z.object({
   settings: settingsWithRateSchema,
 });
 const predecessorSchema = authorityInputSchema.extend({ operation: z.literal("derive") });
-const deriveSchema = authorityInputSchema.extend({ operation: z.literal("derive"), predecessor: predecessorSchema.optional() });
+const deriveSchema = authorityInputSchema.extend({
+  operation: z.literal("derive"), predecessor: predecessorSchema.optional(), expectedActiveId: z.uuid().nullable().optional(),
+});
 const restoreSchema = z.object({ operation: z.literal("restore"), revisionId: z.uuid(), effectiveFrom: dateSchema });
 const bodySchema = z.union([authoredSchema, deriveSchema, restoreSchema]);
 const responseForRevision = (revision: TargetRevision) => ({
@@ -73,9 +75,10 @@ export const POST = (req: Request) => route(async () => {
   const { userId, client } = await limits(req);
   const body = await readJson(req, bodySchema, 8 * 1024);
   if ("operation" in body && body.operation === "derive") {
-    const result = await writeTargetRevisionSet(
-      client, userId, revisionInput(body), body.predecessor ? revisionInput(body.predecessor) : undefined,
-    );
+    const [write, predecessor] = [revisionInput(body), body.predecessor ? revisionInput(body.predecessor) : undefined];
+    const result: Awaited<ReturnType<typeof writeTargetRevisionOver>> = body.expectedActiveId === undefined ? await writeTargetRevisionSet(client, userId, write, predecessor)
+      : await writeTargetRevisionOver(client, userId, write, body.expectedActiveId, predecessor);
+    if (result.newer) return Response.json({ error: "target_changed", revision: result.newer }, { status: 409 });
     return { ...responseForRevision(result.revision), ...(result.predecessor ? { predecessor: result.predecessor } : {}) };
   }
   if ("operation" in body && body.operation === "restore") {

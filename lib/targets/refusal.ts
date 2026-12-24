@@ -1,5 +1,6 @@
 /** Client error types and parsing for refused `POST /api/targets` responses. */
 import { accountJson, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
+import type { TargetRevision } from "@/lib/types";
 
 export class TargetSaveRefusedError extends Error {
   constructor(readonly status: number, readonly code: string | null) {
@@ -22,6 +23,13 @@ export class TargetMacroError extends TargetSaveRefusedError {
     super(422, code);
     this.message = message;
     this.name = "TargetMacroError";
+  }
+}
+/** A weigh-in met a target that this phone did not know yet. Not final: it can join that target. */
+export class TargetChangedError extends TargetSaveRefusedError {
+  constructor(readonly revision: TargetRevision) {
+    super(409, "target_changed");
+    this.name = "TargetChangedError";
   }
 }
 /** Final refusals never succeed on retry, so callers never queue them. */
@@ -54,6 +62,7 @@ export async function targetRefusal(h: AccountHandle, response: Response): Promi
   if ((code === "kcal_mismatch" || code === "invalid_macros") && typeof body?.message === "string" && body.message) {
     return new TargetMacroError(code, body.message);
   }
+  if (code === "target_changed" && body?.revision && typeof body.revision === "object") return new TargetChangedError(body.revision as TargetRevision);
   return new TargetSaveRefusedError(response.status, code);
 }
 export const refusalMessage = (error: unknown, fallback: string): string =>
