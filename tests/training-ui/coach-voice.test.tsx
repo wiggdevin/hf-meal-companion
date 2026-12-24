@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** Coach voice notes on the real Train screen: hearing one, starting its lift, joining by invite, recording and sending. */
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MicHandlers } from "@/lib/capture-mic";
 import { accountHandle } from "@/lib/device/account";
@@ -8,13 +8,13 @@ import { todayIso } from "@/lib/settings/date";
 import type { CoachAction, CoachNote } from "@/lib/training/coach-notes";
 import { coachRoom } from "@/lib/training/coach-room";
 import { LINK_1, LINK_2, NOTE_2, noteOf, speaker, useFakeAudio } from "@/tests/fixtures/jados-health/fake-audio";
-import { button, chooseExercise, coach, gone, lift, openTrain, sees, setUpScreen, signal, tap, type } from "@/tests/fixtures/jados-health/training-screen";
+import { button, chooseExercise, coach, gone, lift, openTrain, reopen, sees, setUpScreen, signal, tap, type } from "@/tests/fixtures/jados-health/training-screen";
 
-const mic = vi.hoisted(() => ({ on: null as MicHandlers | null, stop: vi.fn(), cancel: vi.fn(), refuse: false }));
+const mic = vi.hoisted(() => ({ on: null as MicHandlers | null, stop: vi.fn(), cancel: vi.fn(), refuse: false, allowed: null as Promise<void> | null }));
 vi.mock("@/lib/capture-mic", async (original) => ({ ...await original<typeof import("@/lib/capture-mic")>(),
   openMicRecorder: vi.fn(async (on: MicHandlers) => {
     if (mic.refuse) { on.onFailure("permission-denied", ""); return null; }
-    mic.on = on; return { mimeType: "audio/mp4", stop: mic.stop, cancel: mic.cancel };
+    await mic.allowed; mic.on = on; return { mimeType: "audio/mp4", stop: mic.stop, cancel: mic.cancel };
   }) }));
 setUpScreen();
 const TOKEN = "A".repeat(43);
@@ -23,8 +23,51 @@ const client = (id: string, label: string, active = true) => ({ id, label, activ
 const asked = (action: string) => coach.asked.filter((a) => a.action === action);
 const noBtn = (name: string | RegExp) => expect(screen.queryByRole("button", { name })).toBeNull();
 const dialog = () => screen.findByRole("dialog");
-beforeEach(() => { useFakeAudio(); mic.on = null; mic.refuse = false; mic.stop.mockReset(); mic.cancel.mockReset(); window.history.replaceState(null, "", "/train"); });
+beforeEach(() => { useFakeAudio(); mic.on = null; mic.refuse = false; mic.allowed = null; mic.stop.mockReset(); mic.cancel.mockReset(); window.history.replaceState(null, "", "/train"); });
 
+describe("the keyboard's place in coach notes", () => {
+  const at = () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
+  const press = async (name: string | RegExp) => { const b = await button(name); b.focus(); fireEvent.click(b); };
+  const lands = (name: string) => waitFor(() => expect(at()).toBe(name));
+  it("is on Stop once the microphone is open, also at a second try, and on the line that says the note is sent", async () => {
+    coach.feed.clients = [client(LINK_1, "Ben")]; await openTrain(); await tap("Record it"); await press("Start recording"); await lands("Stop and listen");
+    act(() => mic.on!.onFailure("unsupported", "")); await press("Try again"); await lands("Stop and listen");
+    act(() => mic.on!.onElapsed?.(9)); act(() => mic.on!.onClip(new Blob(["s"], { type: "audio/mp4" })));
+    coach.answer = (a) => Response.json(a.action === "sign" ? { uploadUrl: null } : { ok: true }); await press("Send to Ben"); await lands("Your note is waiting at the top of their Train page.");
+  });
+  it("stays where the person went while the microphone was asked for", async () => {
+    let allow = () => {}; mic.allowed = new Promise((r) => { allow = r; });
+    coach.feed.clients = [client(LINK_1, "Ben")]; await openTrain(); await tap("Record it"); await press("Start recording"); (await button("Close")).focus();
+    await act(async () => { allow(); }); await waitFor(async () => expect(await button("Stop and listen")).toHaveProperty("disabled", false)); expect(at()).toBe("Close");
+  });
+  it("goes on to Done when an invite is taken", async () => {
+    window.history.replaceState(null, "", `/train?coach=${TOKEN}`); coach.answer = () => Response.json({ coachName: "Ada", accepted: false });
+    await openTrain(); await press("Let Ada coach me"); await lands("Done");
+  });
+  it("goes to the title of the list a person was taken off, and to the first list when a list went with its last note", async () => {
+    coach.feed.clients = [client(LINK_1, "Ben"), client(LINK_2, "Cleo")]; coach.feed.notes = [today({ id: NOTE_2, mine: true, to: "Ben" })]; await openTrain(); await tap("Open");
+    await press(/^Delete /); coach.feed = { ...coach.feed, notes: [] }; await press("Delete"); await lands("Your coaches");
+    await press("End Ben"); coach.feed = { ...coach.feed, clients: [client(LINK_2, "Cleo")] }; await press("End"); await lands("People you coach");
+  });
+  it("goes to the button that adds more when the lifts of the last note are taken over", async () => {
+    coach.feed.clients = [client(LINK_1, "Ben")]; coach.feed.notes = [noteOf({ mine: true, day: "2020-01-01" })]; await openTrain(); await tap("Record it");
+    await press("Same lifts as last note"); await lands("Add another lift");
+  });
+  it("goes to Start recording when that fills the note, and to the button that adds more once one is removed", async () => {
+    coach.feed.clients = [client(LINK_1, "Ben")]; await openTrain();
+    coach.feed.notes = [noteOf({ mine: true, day: "2020-01-01", items: Array.from({ length: 8 }, (_, i) => ({ name: `Lift ${i}`, at: null, cue: null })) })];
+    await reopen(); await tap("Record it"); await press("Same lifts as last note"); await lands("Start recording"); await press("Remove Lift 7"); await lands("Add another lift");
+  });
+  it("goes to the next set when the coach is paused during a rest", async () => {
+    coach.feed.coaches = [{ id: LINK_1, name: "Ada" }]; coach.feed.notes = [today({ words: null })]; await openTrain(); await tap("Start this lift"); await tap("Hear Ada on Squat, 0:20"); await button("Pause Ada");
+    await tap("Complete set 1"); await button("Skip rest"); await press("Pause Ada"); await lands("Next: set 2");
+  });
+  it("goes there too when the coach only left a cue for this lift", async () => {
+    coach.feed.coaches = [{ id: LINK_1, name: "Ada" }]; coach.feed.notes = [today({ words: null, items: [{ name: "Squat", at: null, cue: "Chest up" }] })];
+    await openTrain(); await tap(/^Play the note/); await button("Pause the note"); await tap("Start this lift"); await press("Pause Ada");
+    await waitFor(() => noBtn("Pause Ada")); expect(document.activeElement).not.toBe(document.body);
+  });
+});
 describe("hearing a note", () => {
   beforeEach(() => { coach.feed.coaches = [{ id: LINK_1, name: "Ada" }]; coach.feed.notes = [today({ words: "Take it easy." })]; });
   it("plays today's note, jumps to a lift, and pauses", async () => {
