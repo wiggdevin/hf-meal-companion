@@ -211,6 +211,42 @@ describe("useLiquidBody and NativeAppleHealthCard", () => {
     open(OTHER); expect(await tap("saved")).toEqual(others);
   });
 
+  it("sends the same night again when a sleep log is retried after midnight, per account, and a new one after three hours", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 10, 23, 58) });
+    try {
+      const posts: { requestId: string; end: string; kept: boolean }[] = []; let lost = true;
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+        if (String(url).includes("/api/nutrition/dynamic")) return jsonRes(String(url).includes("preferences") ? PREFS : RESULT);
+        if (!init?.method) return jsonRes({ workouts: [], nights: [] });
+        posts.push({ ...JSON.parse(String(init.body)), kept: localStorage.getItem(`smc:u:${new Headers(init.headers).get("x-smc-account")}:sleep_log_sent`) !== null });
+        if (lost) throw new TypeError("the answer was lost");
+        return jsonRes({ sleep: {} });
+      });
+      const open = (user: string) => { cleanup(); unbindAccount(); bindAccount(user); render(<LiquidBody />); };
+      const tap = async (hours = 7) => {
+        fireEvent.click(screen.getByRole("button", { name: `${hours} h` }));
+        await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Save . h of sleep/ })); });
+        return posts.at(-1)!;
+      };
+      open(TEST_UID); const first = await tap();
+      expect(new Date(first.end)).toEqual(new Date(2026, 11, 10, 7));
+      vi.setSystemTime(new Date(2026, 11, 11, 0, 3));
+      open("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"); expect((await tap()).requestId).not.toBe(first.requestId);
+      open(TEST_UID); expect(new Date((await tap()).end)).toEqual(new Date(first.end));
+      expect([posts.at(-1), first.kept]).toEqual([first, true]); // Kept before it was sent: the app can be closed while it waits.
+      vi.setSystemTime(new Date(2026, 11, 11, 2, 57)); lost = false;
+      expect(await tap()).toEqual(first);
+      expect((await tap()).requestId).not.toBe(first.requestId); // Saved, so the next one is new.
+      lost = true; const ids = [(await tap(8)).requestId, (await tap(6)).requestId]; // Other hours or another feeling: another entry.
+      fireEvent.click(screen.getByRole("button", { name: "Good" })); const last = await tap(6);
+      expect(new Set([...ids, last.requestId]).size).toBe(3);
+      vi.setSystemTime(new Date(2026, 11, 11, 5, 56, 59)); expect(await tap(6)).toEqual(last);
+      for (const [h, m] of [[5, 57], [5, 56]]) { // Three hours later, and with the clock set back: a new entry.
+        vi.setSystemTime(new Date(2026, 11, 11, h, m)); expect(new Date((await tap(6)).end)).toEqual(new Date(2026, 11, 11, h, m));
+      }
+    } finally { vi.useRealTimers(); }
+  });
+
   it("renders NativeAppleHealthCard hidden on web, ready actions, connected, and syncing events on iOS", async () => {
     const { container, unmount } = render(<NativeAppleHealthCard />);
     expect(container.firstChild).toBeNull();

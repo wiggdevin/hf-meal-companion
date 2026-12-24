@@ -34,12 +34,14 @@
     null,
     {
       "kind": "log_water",
+      "date": "2026-09-18",
       "ml": 480
     },
     null,
     null,
     {
       "kind": "log_weight",
+      "date": "2026-09-18",
       "kg": 58.06
     },
     null,

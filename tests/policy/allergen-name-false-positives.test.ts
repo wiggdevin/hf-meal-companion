@@ -55,3 +55,17 @@ describe("allergen name false positives", () => {
       .toMatchObject({ outcome: "present" });
   });
 });
+
+describe("goat milk is dairy, though it contains the letters of oat milk", () => {
+  it.each([
+    ["Goat milk", true], ["Goat milk panna cotta", true], ["water, goat milk, salt", true], ["goat milk, oat milk", true],
+    ["Oat milk", false], ["water, oat milk, salt", false], ["Vanilla-oat milk", false], ["oat milk oat milk", false],
+    ["Hazelnut butter", false], ["Coconut milk", false],
+  ])("%s names dairy: %s", (text, expected) => expect(textNames("dairy", text)).toBe(expected));
+  it("blocks it for a dairy allergy, also after a label check", () => {
+    for (const checkedAllergens of [[], ["dairy"]]) {
+      expect(evaluatePolicy(avoiding("dairy"), policyEv({ category: [], foodName: "Goat milk", checkedAllergens })).verdict).toBe("blocked");
+    }
+    expect(evaluatePolicy(avoiding("dairy"), policyEv({ category: [], foodName: "Oat milk" })).verdict).toBe("unverified");
+  });
+});

@@ -13,6 +13,7 @@ import { deriveTargets, energyProfileFrom } from "@/lib/profile/energy";
 import {
   advisoryFlags, buildCompletedSettings, buildSkippedSettings, constraintPatchForFlags,
   createOnboardingState, enforcedFlags, missingProfileFields, onboardingReducer, type OnboardingState,
+  type PreferenceFlag,
 } from "@/lib/profile/onboarding-state";
 import {
   CONSTRAINT_SAVE_WARNING, CONSTRAINTS_UNAVAILABLE, persistCompletedOnboarding, persistSkippedOnboarding,
@@ -207,6 +208,26 @@ describe("dietary preference constraint mapping & suggestions", () => {
     expect(deps.saveConstraints).toHaveBeenCalledWith({ baseRev: 0 }, 0);
     expect(res).toMatchObject({ constraintsSaved: true });
     expect(res).not.toHaveProperty("error", CONSTRAINTS_UNAVAILABLE);
+  });
+
+  it("reading the preferences text never removes a rule the account already has", () => {
+    const saved = (text: string, flags: PreferenceFlag[]) =>
+      createOnboardingState({ ...defaultSettings(), dietPrefs: { text, flags } });
+    const read = (state: OnboardingState, text: string, flags: PreferenceFlag[]) =>
+      onboardingReducer(onboardingReducer(state, { type: "set_prefs_text", value: text }), { type: "merge_flags", flags });
+    // Text left alone: the saved rules stay, and a rule the text names that was never read, as after a failed request, is still added.
+    expect(read(saved("quick easy meals", ["no_beef", "halal"]), "quick easy meals", []).flags).toEqual(["no_beef", "halal"]);
+    expect(read(saved("veggie", []), "veggie", ["vegetarian"]).flags).toEqual(["vegetarian"]);
+    expect(read(saved("no eggs and peanuts", ["no_eggs"]), "no eggs and peanuts", ["no_eggs", "no_peanuts"]).flags)
+      .toEqual(["no_eggs", "no_peanuts"]);
+    // New text adds rules, and taking those words out again takes only that reading back.
+    const added = read(saved("no pork", ["no_pork", "halal"]), "no pork, no eggs", ["no_pork", "no_eggs"]);
+    expect(added.flags).toEqual(["no_pork", "no_eggs", "halal"]);
+    expect(read(added, "no pork", ["no_pork"]).flags).toEqual(["no_pork", "halal"]);
+    expect(read(saved("", ["kosher"]), "vegetarian", ["vegetarian"]).flags).toEqual(["vegetarian", "kosher"]);
+    // A tap still removes a saved rule, and a later reading does not bring it back.
+    const tapped = onboardingReducer(saved("no pork", ["no_pork", "halal"]), { type: "toggle_flag", flag: "halal" });
+    expect(read(tapped, "no pork, quick", ["no_pork"]).flags).toEqual(["no_pork"]);
   });
 
   it("pre-ticks >= 0.8, keeps overrides sticky, discards stale Jev replies, and handles errors", async () => {

@@ -116,6 +116,8 @@ function resetFixture() {
   state.admittedUniverseIds = [];
   const db = (state.db = createMockDb({
     uniqueIdTables: ["public.recipes"],
+    per100g: (id) => state.admittedFacts.find((f) => f.refId === id)?.nutrition,
+    onRecipeSaved: () => { state.rulesVersion += 1; state.evidenceVersion += 1; },
     extraTables: { "public.evidence_clock": [{ id: 1, evidence_rev: 2 }] },
   }));
   seedAccount(db, { userId: VIEWER_ID, profileId: VIEWER_PROF, handle: "viewer_one", displayName: "Viewer One", birthDate: "1991-04-12", tribe: "salty" });
@@ -334,6 +336,7 @@ describe("JF-020: Adapt for me preview & save routes", () => {
     expect(json1.idempotent).toBe(false);
     const json2 = await (await adaptPost(POST_SHRIMP_AVOID, body1)).json();
     expect(json2).toMatchObject({ idempotent: true, recipe: { recipeId: json1.recipe.recipeId, revisionId: json1.recipe.revisionId } });
+    expect(state.db!.tables["public.change_log"]).toMatchObject([{ user_id: VIEWER_ID, entity: "recipes", entity_key: json1.recipe.recipeId, op: "create" }]);
     expect(state.db!.tables["public.recipes"]).toHaveLength(1);
     expect(state.db!.tables["public.recipe_revisions"]).toHaveLength(1);
 
@@ -341,6 +344,18 @@ describe("JF-020: Adapt for me preview & save routes", () => {
     expect(conflict.status).toBe(409);
     expect((await conflict.json()).error).toBe("request_id_conflict");
     expect(state.db!.tables["public.recipes"]).toHaveLength(1);
+  });
+
+  it("finishes on a retry when the recipe was saved but the save could not be counted", async () => {
+    const preview = await (await adaptGet(POST_SAFE)).json();
+    const body = { requestId: "req-reaction-retry", rulesToken: preview.rulesToken, choices: [{ seq: 0, action: "keep" }, { seq: 1, action: "keep" }] };
+    state.db!.failOps.add("upsert:social.post_reactions");
+    expect((await adaptPost(POST_SAFE, body)).status).toBe(503);
+
+    state.db!.failOps.clear();
+    expect((await adaptPost(POST_SAFE, body)).status).toBe(200);
+    expect(state.db!.tables["public.recipes"]).toHaveLength(1);
+    expect(state.db!.tables["social.post_reactions"]).toMatchObject([{ post_id: POST_SAFE, viewer_profile_id: VIEWER_PROF, kind: "save_recipe" }]);
   });
 
   it("never leaks any private creator field in preview or save responses", async () => {

@@ -47,7 +47,7 @@ export const logWater: ActionSpec<Types> = {
   },
   fastPath: {
     candidate: (args, today) => args.ml === undefined || wholeCups(args.ml) === 0 ? null
-      : { kind: "log_water", ml: Math.round(args.ml), ...(args.dayOffset ? { date: addLocalDays(today, args.dayOffset) } : {}) },
+      : { kind: "log_water", ml: Math.round(args.ml), date: args.dayOffset ? addLocalDays(today, args.dayOffset) : today },
     reply: (a) => `Logging ${cupsLabel(wholeCups(a.ml))} of water.`,
   },
   card: { title: (a) => `Logged ${cupsLabel(wholeCups(a.ml))} of water`, pending: (a) => `Logging ${cupsLabel(wholeCups(a.ml))} of water` },

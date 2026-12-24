@@ -140,13 +140,12 @@ export type ViewerAdmission = {
 export type ResolvedRecipeItem = { seq: number; grams: number; foodRefId: string; catalogRevisionId: number | null };
 export type UniverseItemLookup = { seq: number; grams: number; universeId: string; name: string };
 export type RecipePersistResult =
-  | { outcome: "existing" | "created"; recipeId: string; revisionId: string; name: string; ingredientCount: number; nutrition: AdaptMacros }
+  | { outcome: "existing" | "created"; recipeId: string; revisionId: string; name: string; ingredientCount: number; nutrition: AdaptMacros; rev: number }
   | { outcome: "conflict"; reason: "deleted" | "mismatch" } | { outcome: "unavailable"; message: string };
 export type AdmittedIngredientMatch = | { ok: true; per100g: ValidPer100g; foodRefId: string | null; catalogRevisionId: number | null;
       universeId: string | null; dbId: string | null; name: string }
   | { ok: false; code: "avoid" | "policy" | "ambiguous" | "missing_nutrition" | "unverified"; reason: string };
 export const round2 = (v: number): number => Math.round(v * 100) / 100;
-export const round4 = (v: number): number => Math.round(v * 10_000) / 10_000;
 export const soc = (admin: SupabaseClient, table: string): SocialTable => admin.schema("social").from(table);
 export const fail503 = (msg: string) => new HttpError(503, "social_unavailable", msg);
 export const fail404 = (code: string, msg: string) => new HttpError(404, code, msg);
@@ -1003,18 +1002,13 @@ export async function loadViewerAdmission(client: SupabaseClient, userId: string
   }
   return { token, policy, families, flags, admittedFacts: rawFacts, admittedUniverseSet, swapFacts, swapRefFoods };
 }
-export async function rollbackNewRecipeDraft(admin: SupabaseClient, userId: string, recipeId: string, revisionId?: string): Promise<void> {
-  if (revisionId) await admin.from("recipe_items").delete().eq("recipe_revision_id", revisionId);
-  await admin.from("recipe_revisions").delete().eq("recipe_id", recipeId);
-  await admin.from("recipes").delete().eq("id", recipeId).eq("user_id", userId);
-}
 async function readExistingRecipeDraft(admin: SupabaseClient, userId: string, recipeId: string,
   desiredItems: readonly ResolvedRecipeItem[], fallbackNutrition: AdaptMacros, checkItemsMatch: boolean,
 ): Promise<RecipePersistResult | null> {
   const unavail = (message: string): RecipePersistResult => ({ outcome: "unavailable", message });
-  const rRes = await admin.from("recipes").select("id,name,deleted_at").eq("id", recipeId).eq("user_id", userId).maybeSingle();
+  const rRes = await admin.from("recipes").select("id,name,rev,deleted_at").eq("id", recipeId).eq("user_id", userId).maybeSingle();
   if (rRes.error) return unavail("Could not check your saved recipes.");
-  const recipe = (rRes.data ?? null) as { id: string; name: string; deleted_at: string | null } | null;
+  const recipe = (rRes.data ?? null) as { id: string; name: string; rev: number; deleted_at: string | null } | null;
   if (!recipe) return null;
   if (recipe.deleted_at) return { outcome: "conflict", reason: "deleted" };
   // Never delete existing live recipes or revisions as implicit repair.
@@ -1036,47 +1030,42 @@ async function readExistingRecipeDraft(admin: SupabaseClient, userId: string, re
   }
   const s = rev.nutrients_per_serving ?? null;
   const numOr = (val: unknown, fb: number | null) => (typeof val === "number" && Number.isFinite(val) ? round2(val) : fb);
-  return {outcome: "existing", recipeId, revisionId: rev.id, name: recipe.name, ingredientCount: existingItems.length, nutrition: s ? {
+  return {outcome: "existing", recipeId, revisionId: rev.id, name: recipe.name, rev: recipe.rev, ingredientCount: existingItems.length, nutrition: s ? {
       kcal: numOr(s.energy_kcal, fallbackNutrition.kcal), proteinG: numOr(s.protein, fallbackNutrition.proteinG),
       carbsG: numOr(s.carbohydrate, fallbackNutrition.carbsG), fatG: numOr(s.fat_total, fallbackNutrition.fatG),} : fallbackNutrition,};
 }
+async function hasChangeLogRow(admin: SupabaseClient, userId: string, recipeId: string): Promise<boolean> {
+  const { data, error } = await admin.from("change_log").select("seq").eq("user_id", userId).eq("entity", "recipes")
+    .eq("entity_key", recipeId).limit(1).maybeSingle();
+  return Boolean(error || data);
+}
+/** Saves through the sync writer: a phone learns of a recipe only from the change log that `apply_sync_op` writes. */
 export async function persistVerifiedRecipeDraft(admin: SupabaseClient, input: {
-    userId: string; recipeId: string; name: string; items: readonly ResolvedRecipeItem[]; totalGrams: number;
-    nutrients: { protein: number; carbohydrate: number; fat_total: number; energy_kcal: number };
+    client: SupabaseClient; userId: string; recipeId: string; name: string; items: readonly ResolvedRecipeItem[]; totalGrams: number;
     displayNutrition: AdaptMacros; checkItemsMatch: boolean;
   }): Promise<RecipePersistResult> {
   const readExisting = () => readExistingRecipeDraft(
     admin, input.userId, input.recipeId, input.items, input.displayNutrition, input.checkItemsMatch,
   );
   const existing = await readExisting();
-  if (existing) return existing;
-  const { data: recipeRow, error: recipeErr } = await admin.from("recipes").insert({
-    id: input.recipeId, name: input.name, user_id: input.userId, rev: 1, servings: 1,
-    yield_grams: input.totalGrams > 0 ? input.totalGrams : null,
-  }).select("id").single();
-  if (recipeErr || !recipeRow) {
-    if (errCodeOf(recipeErr) === "23505") { const raced = await readExisting(); if (raced) return raced; }
-    return { outcome: "unavailable", message: "Could not save this recipe." };
-  }
-  const recipeId = String((recipeRow as { id: string }).id);
-  const { data: revRow, error: revErr } = await admin.from("recipe_revisions")
-    .insert({ recipe_id: recipeId, rev: 1, nutrients_per_serving: input.nutrients }).select("id").single();
-  if (revErr || !revRow) {
-    await rollbackNewRecipeDraft(admin, input.userId, recipeId);
-    return { outcome: "unavailable", message: "Could not save recipe revision." };
-  }
-  const revisionId = String((revRow as { id: string }).id);
-  const { error: itemsErr } = await admin.from("recipe_items").insert(input.items.map((it) => ({
-    recipe_revision_id: revisionId, seq: it.seq, qty: it.grams, unit: "g", food_ref_id: it.foodRefId,
-    grams: it.grams, food_revision_id: it.catalogRevisionId, state: "raw",
-  })));
-  if (itemsErr) {
-    await rollbackNewRecipeDraft(admin, input.userId, recipeId, revisionId);
-    return { outcome: "unavailable", message: "Could not save recipe ingredients." };
-  }
-  return {
-    outcome: "created", recipeId, revisionId, name: input.name, ingredientCount: input.items.length, nutrition: input.displayNutrition,
-  };
+  // A recipe saved before this writer was used has no change-log row, so no phone shows it. Writing it again adds the row.
+  // Such a recipe is still at revision 1. A later one holds edits of the member, which a save must never replace.
+  if (existing && (existing.outcome !== "existing" || existing.rev > 1 || await hasChangeLogRow(admin, input.userId, input.recipeId))) return existing;
+  const { data, error } = await input.client.rpc("apply_sync_op", { p_user_id: input.userId, p_op: {
+    op_id: crypto.randomUUID(), entity: "recipes", entity_id: input.recipeId, kind: existing ? "update" : "create", base_rev: existing?.rev ?? null,
+    client_ts: new Date().toISOString(),
+    payload: {
+      id: input.recipeId, name: input.name, servings: 1, yield_grams: input.totalGrams > 0 ? input.totalGrams : null,
+      items: input.items.map((it) => ({
+        seq: it.seq, food_ref_id: it.foodRefId, qty: it.grams, unit: "g", grams: it.grams, state: "raw", food_revision_id: it.catalogRevisionId,
+      })),
+    },
+  } });
+  // Any other answer than "applied" is not an error: on a conflict, a second request saved the same recipe first.
+  const stored = error ? null : await readExisting();
+  if (!stored) return { outcome: "unavailable", message: "Could not save this recipe." };
+  const created = !existing && stored.outcome === "existing" && (data as { status?: string } | null)?.status === "applied";
+  return created ? { ...stored, outcome: "created" } : stored;
 }
 export async function cloneRecipeToUserDraft(admin: SupabaseClient, userId: string, post: SocialPostDbRow, client: SupabaseClient = admin,
   options?: { authorVerifiedVisible?: boolean },
@@ -1112,11 +1101,13 @@ export async function cloneRecipeToUserDraft(admin: SupabaseClient, userId: stri
   }
   await resolveUniverseLookups(admin, userId, universeLookups, resolvedItems, UNVERIFIED_SUFFIX);
   resolvedItems.sort((a, b) => a.seq - b.seq);
-  const result = await persistVerifiedRecipeDraft(admin, {
-    userId, recipeId: await uuidV5(CLONE_NS, `${userId}:${post.id}`), name: title.slice(0, 120), items: resolvedItems,
-    totalGrams: round2(resolvedItems.reduce((sum, item) => sum + item.grams, 0)),
-    nutrients: { protein: round4(p), carbohydrate: round4(c), fat_total: round4(f), energy_kcal: round4(k) },
+  const saveCopy = async (copy: number) => persistVerifiedRecipeDraft(admin, {
+    client, userId, recipeId: await uuidV5(CLONE_NS, `${userId}:${post.id}${copy ? `:${copy}` : ""}`), name: title.slice(0, 120),
+    items: resolvedItems, totalGrams: round2(resolvedItems.reduce((sum, item) => sum + item.grams, 0)),
     displayNutrition: { kcal: round2(k), proteinG: round2(p), carbsG: round2(c), fatG: round2(f) }, checkItemsMatch: false,});
+  // A recipe that the member removed stays removed. Saving the meal again makes a new one.
+  let result = await saveCopy(0);
+  for (let copy = 1; copy < 20 && result.outcome === "conflict"; copy += 1) result = await saveCopy(copy);
   if (result.outcome === "conflict") {
     throw new HttpError(409, "request_id_conflict", "That saved recipe was removed or conflicts with an existing record.");
   }

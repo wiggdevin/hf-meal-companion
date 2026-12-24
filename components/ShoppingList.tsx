@@ -111,6 +111,7 @@ export default function ShoppingList({
     try { await flight; } finally { if (flights.current.get(line.id) === flight) flights.current.delete(line.id); }
   }
   async function remove(targets: ShoppingLine[]) {
+    setError(null);
     setGone((cur) => new Set([...cur, ...targets.map((l) => l.id)]));
     await Promise.allSettled(targets.map((l) => flights.current.get(l.id)));
     const fresh = targets.map((l) => latest.current.get(l.id) ?? l);

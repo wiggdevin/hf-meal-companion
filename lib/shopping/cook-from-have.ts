@@ -1,5 +1,6 @@
 import type { RecipeCandidate } from "@/lib/recipe-catalog/types";
 import { focusNameKey, pantryActiveOn } from "./focus";
+import { isPlainTapWater, purchaseLineName } from "./purchase-form";
 import type { PantryItem, ShoppingLine } from "./types";
 
 export type HaveKeys = ReadonlySet<string>;
@@ -32,11 +33,11 @@ export function rankByHave(recipes: readonly RecipeCandidate[], have: HaveKeys):
     const missing: string[] = [];
     let had = 0;
     for (const ing of recipe.ingredients) {
-      const k = ing.required ? focusNameKey(ing.name) : "";
+      const buy = purchaseLineName(ing), k = ing.required && !isPlainTapWater(ing.name) ? focusNameKey(buy) : "";
       if (!k || seen.has(k)) continue;
       seen.add(k);
-      if (have.has(nameKey(ing.name)) || (ing.foodRefId !== null && have.has(refKey(ing.foodRefId)))) had++;
-      else missing.push(ing.name);
+      if (have.has(nameKey(buy)) || have.has(nameKey(ing.name)) || (ing.foodRefId !== null && have.has(refKey(ing.foodRefId)))) had++;
+      else missing.push(buy);
     }
     return seen.size ? [{ recipe, had, required: seen.size, missing, order }] : [];
   });

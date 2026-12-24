@@ -23,14 +23,16 @@ const neverOnTheWire = (records: PendingLogEntry[] | null, queued: boolean | "un
 const mirrorRow = (h: AccountHandle, entryId: string): Promise<Row | undefined | "unreadable"> =>
   getRow(h, "log_entries", entryId).then((r) => r as Row | undefined, (e) => { if (!isCurrent(h)) throw e; return "unreadable"; });
 
-export async function forgetLoggedEntry(date: string, entryId: string, h: AccountHandle = accountHandle(), opts: { expectRev?: number } = {}): Promise<"done" | "conflict"> {
+export async function forgetLoggedEntry(date: string, entryId: string, h: AccountHandle = accountHandle(),
+  /** `onRemoved` runs once the card is gone; the rest can take as long as the network does. */
+  opts: { expectRev?: number; onRemoved?: () => void } = {}): Promise<"done" | "conflict"> {
   const deferred = await forgetDeferred(h, entryId);
   const mirror = await mirrorRow(h, entryId);
   const mirrored = typeof mirror === "object" && typeof mirror?.rev === "number" ? mirror.rev : null;
   const card = getDay(date)?.extras?.find((extra) => extra.id === entryId);
   const [queued, records] = [await hasQueuedOp(h, entryId), await readPendingOrNull(h)];
   assertCurrent(h);
-  removeExtra(date, entryId);
+  removeExtra(date, entryId); opts.onRemoved?.();
   await dropQueuedOps(h, entryId);
   await deleteRow(h, "log_entries", entryId).catch(() => undefined);
   if (neverOnTheWire(records, queued, mirror, card, entryId) || (deferred === true && !(await isCommitting(entryId)) && nothingSent(records, queued, mirror, entryId))) {

@@ -50,6 +50,15 @@ describe("cook from what you have (D7) and preview price line", () => {
         "1 of 2 in pantry or on list · Missing 1", 1, [["o", 1]]]);
   });
 
+  it("leaves tap water out and names a cooked food as it is bought", () => {
+    const soup = cand("soup", ["Water", "cooked lentils", "kale"]);
+    soup.ingredients[1].state = "cooked";
+    const rank = (names: string[]) => rankByHave([soup], keys(names.map((name) => shopLine({ name })), []))[0];
+    expect(rank([])).toMatchObject({ had: 0, required: 2, missing: ["lentils", "kale"] });
+    expect(rank(["Lentils", "kale"])).toMatchObject({ had: 2, required: 2, missing: [] });
+    expect(rank(["cooked lentils"])).toMatchObject({ had: 1, required: 2, missing: ["kale"] });
+  });
+
   it("handles active-gated read, retry, rule re-read hiding, and ShoppingPreview price meter words", async () => {
     const search = vi.fn(async () => ({ recipes: [cand("a", ["beans", "kale", "leek"])], count: 1, limitations: [] }));
     const onAddMissing = vi.fn(async () => {});

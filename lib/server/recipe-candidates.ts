@@ -11,6 +11,7 @@ import { recipeEligibility, withRecipeEligibility, type RecipeEligibilityInput }
 import type { RuleMark } from "@/lib/types";
 import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
 import { HttpError } from "@/lib/server/auth";
+import { policyCategoriesOf } from "@/lib/server/catalog";
 import { readAllergenChecks, readAllergenEvidence } from "@/lib/server/allergen-evidence";
 import { getRuleReviewStatus } from "@/lib/server/constraints";
 import { avoidedFoodDbIds, readAvoidList, readAvoidMarks } from "@/lib/server/avoid-list";
@@ -106,7 +107,7 @@ async function revisionEvidence(client: SupabaseClient, userId: string, recipes:
     const facetKey = facetKeyByFood.get(key);
     const food = warmById.get(row.id);
     out.set(row.id, {
-      category: row.policy_categories ?? policyCategoriesFor({ description: row.description, category: row.category }),
+      category: policyCategoriesOf(row.policy_categories, { description: row.description, category: row.category }),
       foodName: row.description,
       // Branded/packaged catalog rows are never cleared as plain whole foods.
       foodBrand: row.brand ?? null,
