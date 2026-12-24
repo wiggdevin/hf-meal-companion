@@ -16,7 +16,7 @@ const fullErr = (e: unknown, key: string) => (e instanceof Error
   ? JSON.stringify(Object.fromEntries(Object.getOwnPropertyNames(e).map((n) => [n, (e as unknown as Node)[n]])), null, 2)
   : String(e)).replaceAll(key, "[redacted]");
 (async () => { const key = process.env.GEMINI_API_KEY; if (!key) throw new Error("GEMINI_API_KEY is not set");
-  const schema = toGeminiSchema(turnStepProviderSchema); console.log(JSON.stringify(schemaMetrics(schema)));
+  const schema = toGeminiSchema(turnStepProviderSchema, { describeLimits: true }); console.log(JSON.stringify(schemaMetrics(schema)));
   try { const res = await new GoogleGenAI({ apiKey: key }).models.generateContent({
       model: GEMINI_COACH, contents: [{ role: "user", parts: [{ text: "reply with kind final and text ok" }] }],
       config: geminiConfig({ model: GEMINI_COACH, jsonSchema: schema,
