@@ -12,6 +12,7 @@ import { projectShareTrace, SHARE_TRACE_HEIGHT, SHARE_TRACE_WIDTH } from "@/lib/
 import type { ActivityCard, SharePreview } from "@/lib/training/shares";
 import { actOnShare, confirmShare, previewShare, readOwnedShares, readShare, readShares, revokeShare, viewerHandle, type ReadyShare,
   type ShareAnswer, type ShareFeed, type ShareTrouble } from "@/lib/training/shares-client";
+import { focusAfter } from "./place";
 import { AccountGate, Aside, BtnRow, H3_CLS, LIST_CLS, preferredDistance, Stack, StatusLine, TraceSvg, useFocusSwap } from "./ui";
 
 type Slot = { id: string; card: ActivityCard | null; trouble: ShareTrouble | null };
@@ -68,9 +69,19 @@ function SharesPanel({ h }: { h: AccountHandle }) {
   // The same function on every render: a new one would pull the focus, and the page with it, back to the preview after each sync.
   const afterPreview = useCallback(() => formH.current ?? cardsH.current, []);
   useFocusSwap(ready !== null, previewH, afterPreview);
+  const pressed = useRef<{ at: HTMLElement; place: HTMLElement | null } | null>(null);
+  useEffect(() => { // A button waits disabled, which takes the keyboard off it, and may be gone or stay disabled once the answer is in.
+    const was = pressed.current; if (busy !== null || !was) return;
+    pressed.current = null;
+    const usable = was.at.isConnected && !was.at.matches(":disabled");
+    if (usable && document.activeElement === was.at) return; // It never lost the keyboard: the page stays where it was scrolled to.
+    focusAfter(was.at, usable ? was.at : was.place?.isConnected ? was.place : cardsH.current);
+  }, [busy]);
   const run = async <T,>(key: string, work: (s: AbortSignal) => Promise<ShareAnswer<T>>, isShare = false) => {
     if (job.current) return null;
     const mine = { ctrl: new AbortController(), share: isShare };
+    const at = document.activeElement;
+    pressed.current = at instanceof HTMLElement ? { at, place: at.closest<HTMLElement>("[data-place]") } : null;
     job.current = mine; setBusy(key);
     const ans = await work(mine.ctrl.signal).catch((): ShareAnswer<T> => ({ ok: false, trouble: "failed" }));
     if (job.current !== mine || !isCurrent(h)) return null;
@@ -133,10 +144,10 @@ function SharesPanel({ h }: { h: AccountHandle }) {
     if (!ans.ok) {
       if (ans.trouble === "forbidden") { shut(); return; }
       const gone = action === "read" || ans.trouble === "unavailable" || ans.trouble === "changed";
-      setSlot(id, { trouble: ans.trouble, ...(gone && { card: null }) }); if (gone) cardsH.current?.focus(); return;
+      setSlot(id, { trouble: ans.trouble, ...(gone && { card: null }) }); return;
     }
     if (ans.value === true) {
-      setSlot(id, null); setSaid("Sharing stopped. The card is no longer available to them."); cardsH.current?.focus(); return;
+      setSlot(id, null); setSaid("Sharing stopped. The card is no longer available to them."); return;
     }
     setSlot(id, { card: ans.value }); setSaid(ACT_SAID[action as keyof typeof ACT_SAID]);
   };
@@ -209,10 +220,11 @@ function SharesPanel({ h }: { h: AccountHandle }) {
               <SharedCard slot={slot} unit={unit} busy={busy} onAct={(a) => { void act(a, slot.id); }} /></li>
           ))}</ul>}
           <Button variant="ghost" disabled={busy !== null} onClick={() => { void manage(); }}>Find older or hidden shares</Button>
-          {hidden?.length === 0 && <Aside>No other shares to stop.</Aside>}
-          {!!hidden?.length && <Aside>Newest first. Private details stay hidden. Stopping a share is permanent.</Aside>}
-          {hidden?.map((id) => <Button key={id} variant="secondary" disabled={busy !== null}
-            onClick={() => { void withdraw(id); }}>Stop sharing card {id.slice(0, 8)}</Button>)}</section>
+          {hidden && <div data-place="" tabIndex={-1} role="group" aria-label="Older or hidden shares" className="flex flex-col gap-3 outline-none">
+            <Aside>{hidden.length === 0 ? "No other shares to stop."
+              : "Newest first. Private details stay hidden. Stopping a share is permanent."}</Aside>
+            {hidden.map((id) => <Button key={id} variant="secondary" disabled={busy !== null}
+              onClick={() => { void withdraw(id); }}>Stop sharing card {id.slice(0, 8)}</Button>)}</div>}</section>
       </>}
     </Stack></Disclosure>);
 }
@@ -229,7 +241,7 @@ function SharedCard({ slot: { id, card, trouble }, unit, busy, onAct }: {
     aria-label={`${text}: ${about}`} status={busy === `${a}:${id}` ? "pending" : "idle"}
     disabled={done || busy !== null} onClick={() => onAct(a)}>{text}</Button>;
   return <article aria-label={`${KIND[card.kind]} ${card.mine ? `shared with @${card.viewer}` : `from @${card.owner}`}`}
-    className="flex flex-col gap-3">
+    data-place="" tabIndex={-1} className="flex flex-col gap-3 outline-none">
     <CardFace shown={card} unit={unit} />
     {card.mine && <p className="m-0 break-words text-caption text-muted">
       {`You shared this with @${card.viewer} only.${card.kudos ? ` @${card.viewer} sent kudos.` : ""}`}</p>}
