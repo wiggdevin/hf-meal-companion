@@ -99,9 +99,10 @@ export default function CaptureDraftEditor({
   // Another match replaces the label, so the button is off then; a tap takes the label back.
   const toggleLabel = () => {
     setSaveLabel(labelSeq === null);
-    const first = draft.proposal.items[0];
+    const first = items[0];
     if (labelSeq === null && first) edit(first.seq, { foodRefId: undefined, label: undefined, catalogFoodRevisionId: undefined,
-      qty: undefined, unit: undefined, portionId: undefined });
+      qty: undefined, unit: undefined, portionId: undefined, removed: undefined,
+      ...(edits[first.seq]?.foodRefId && first.portionId !== null ? { grams: undefined } : {}) }); // The other food's portion.
   };
   const portionsOf = (item: EditedSanityItem): CachedPortion[] =>
     item.foodRefId === draft.proposal.items.find((r) => r.seq === item.seq)?.foodRefId ? draft.portions[item.seq] ?? []
