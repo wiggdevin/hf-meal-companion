@@ -151,7 +151,9 @@ def read_state(ref, token):
     try:
         status, rows = request_json(f"https://api.supabase.com/v1/projects/{ref}/database/query",
                                     {"Authorization": f"Bearer {token}"}, {"query": STATE_QUERY}, "POST")
-    except urllib.error.HTTPError as err: raise ManagementApiRefused(err.code) from None
+    except urllib.error.HTTPError as err:
+        err.close()  # An open one can end in a Python 3.14 ResourceWarning that prints the reason text.
+        raise ManagementApiRefused(err.code) from None
     if status not in (200, 201) or not isinstance(rows, list) or len(rows) != 1:
         raise RuntimeError("Management API returned an unexpected answer")
     return json.loads(s) if isinstance(s := rows[0]["state"], str) else s
