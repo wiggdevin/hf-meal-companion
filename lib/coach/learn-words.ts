@@ -11,24 +11,24 @@ export const SENSITIVE = /\b(?:asthma|diabet\w*|pregnan\w*|breastfeed\w*|medic\w
 export const MY_BODY = /\bmy (?:body|stomach|tummy|belly|gut|guts|skin|throat|face)\b/;
 
 const DAY = "(?:mon|tues|wednes|thurs|fri|satur|sun)day";
-export const ONCE = new RegExp(`\\b(?:today|todays|tonight|tomorrow|tmrw|tmr|yesterday|this (?:morning|afternoon|evening|week|weekend|month|time|${DAY})|next (?:week|weekend|month|year|time|${DAY})|last (?:night|week|weekend|month|year|time|${DAY})|ago|right now|just now|later today|for now|have (?:only )?\\d+ (?:min|mins|minutes|hours?) to|hungry|starving|(?:im|feel|feeling|am) (?:so |really |very |a bit |pretty |just )?(?:tired(?! of)|full(?! time)|busy(?! on| at| in| every)|bored|sore|sick(?! of)|back|here))\\b|\\blater$`);
+export const ONCE = new RegExp(`\\b(?:today|todays|tonight|soon|tomorrow|tmrw|tmr|yesterday|this (?:morning|afternoon|evening|week|weekend|month|time|${DAY})|next (?:week|weekend|month|year|time|${DAY})|last (?:night|week|weekend|month|year|time|${DAY})|ago|right now|just now|later today|for now|have (?:only )?\\d+ (?:min|mins|minutes|hours?)(?! (?:a|per|every|each))|in (?:an? |\\d+ )(?:half )?(?:hours?|minutes?|mins?|while|bit|moment)|hungry|starving|(?:im|feel|feeling|am) (?:so |really |very |a bit |pretty |just )?(?:tired(?! of)|full(?! time)|busy(?! on| at| in| every)|bored|thirsty|exhausted|stuffed|stuck|ready|confused|lost|home(?! by| at)|away|late for|sore|sick(?! of)|back|here))\\b|\\blater$`);
 export const SINCE = new RegExp(`\\b(?:from (?:now|today|tomorrow|this|next|${DAY})|starting|since|remember that)\\b`);
 /** It was, it may be, it should be, or somebody else is meant: nothing that stays true about them. */
 export const NOT_SURE = /\b(?:used to|wish|would(?! (?:like|love|rather|prefer))|could|should|forgot|meaning to|except|apart from|excluding|anything but|everything but|rather have|act like|who|might|i may|we may|doubt|maybe|perhaps|possibly|probably|thinking (?:of|about)|think(?:s)? about|consider\w*|almost|nearly|if|unless|whether|suppose[ds]?|supposing|imagine|assuming|pretend|unsure|not sure|do you|you (?:think|thought|say|said|told|know)|not true|wrong|never said|didnt say|translate|visited|moving to|move to|tried|failed|someone who)\b/;
 /** Said in a story, an example or a text to work on: nothing in the message is about them. */
 export const STORY = /\b(?:lets say|let us say|say that|hypothetic\w*|for example|imagine|pretend|suppose|translate|rewrite|role ?play|quote|act like)\b/;
-export const OFTEN = /\b(?:often|always|usually|sometimes|generally|mostly)\b/;
+export const OFTEN = /\b(?:every|often|always|usually|sometimes|generally|mostly)\b/;
 export const HOW_OFTEN = /\b(?:often|always|usually|sometimes|generally|mostly|every|each|a lot|normally|tend to|most|\w+days)\b/;
 export const WANT = /\b(?:wants?|wanna|needs?|hop(?:e|es|ing)|plan(?:s|ning)? to|aim(?:s|ing)?|try|tries|trying|would like|(?:id|i would) (?:really )?(?:like|love|want)|gonna|going to (?!the|my|a|work|bed|school|church)\w+|goal)\b/;
 export const QUESTION = /^(?:and |but |so |ok |hey |then )?(?:should|shall|do (?!not)|does|did|can|could|would|will|is|are|am|was|were|has|what|whats|why|how|where|who|which|whose|tell me)\b/;
 /** A question that offers something, or asks about now. */
-export const OFFERS = /\b(?:shall|should|want|would|could you|can i|may i|let me|ready|log|did|was|were|have you|had|today|tonight|tomorrow|now|yesterday|(?:with|like|have) (?:the|this|that|it)|have time|(?:are|re) you (?:\w+ )?\w+ing|(?:are|is) you (?!an? )|mind|feel like|think|at home|this (?:morning|afternoon|evening|week|weekend))\b/;
+export const OFFERS = /\b(?:shall|should|want|would|could you|can i|may i|let me|ready|log|did|was|were|have you|had|today|tonight|tomorrow|now|yesterday|(?:with|like|have) (?:the|this|that|it)|have time|(?:are|re) you (?:\w+ )?\w+ing|how (?:are|do) you (?:feel|today|doing|$)|how are you|how long do you have|(?:are|is) you (?!an? )|mind|feel like|think|at home|this (?:morning|afternoon|evening|week|weekend))\b/;
 const AFTER_YES = "(?: (?:yes|i do|i am|i have|they are|it is|thats right|correct|usually|always|mostly|definitely|please|thanks|coach|really))*$";
 export const YES = new RegExp(`^(?:yes|yeah|yep|yup|yea|ja|correct|right|exactly|true|i do|i am|sure|always|usually|mostly|definitely|of course|thats right)${AFTER_YES}`);
 export const NO = /^(?:no|nope|nah|never|not really|i dont|im not|i do not|not at all)(?: (?:no|never|i dont|im not|i do not|not at all|thanks|coach|really))*$/;
 
 /** Asking to forget what it knows: not "forget the rice, give me pasta", not "did you forget that I train?". */
-export const FORGETS = /^(?:(?:ok|okay|please|coach|can you|could you) )*(?:forget (?:that|this|what|when|where|which|how|about my|my)\b|(?:delete|remove|erase) (?:\w+ ){0,3}(?:memory|memories|fact)\b|(?:delete|remove|erase) (?:that|what) (?:i|my|you know|you remember)\b)/;
+export const FORGETS = /^(?:(?:ok|okay|please|coach|can you|could you) )*(?:forget (?:(?:that|this)(?= (?:i|im|ive|my|we)\b| please$|$)|what|when|where|which|how|about my|my)\b|(?:delete|remove|erase) (?:\w+ ){0,3}(?:memory|memories|fact)\b|(?:delete|remove|erase) (?:that|what) (?:i|my|you know|you remember)\b)/;
 /** "I no longer train", "I stopped running": not "I stopped at the shop". */
 export const OVER = /^(?:(?:and|also|ok|btw|by the way) )*i\b.*\b(?:any ?more|no longer|used to|(?:stopped|quit|gave up) \w+ing)\b/;
 /** The new fact stands in for the older one, and does not come next to it. */
@@ -36,22 +36,41 @@ export const CHANGES = /\b(?:now|instead|from now on|any ?more|no longer|changed
 export const MEALS = /\b(?:breakfast|lunch|dinner|supper|snacks?)\b/g;
 
 /** What may be missing in the fact when it is kept without a question. Any other word that the fact leaves out can change it. */
-export const LIGHT = new Set(("a an the and of to in on at for with from as my me i im ive id am is are be do does have has got it its this that really just also usually normally please ok okay yes hi hey thanks thank you btw well so but coach now by way "
+export const LIGHT = new Set(("a an the and of to in on at for with from as my me i im ive id am is are be do does have has got it its this that really just also usually normally please ok okay yes hi hey thanks thank you btw well so but coach by way fyi "
   + "remember note know like love enjoy hate prefer dislike dont doesnt not no never cant cannot isnt rather more than fan stand find get enough").split(" "));
 export const LIGHT_FOR_STYLE = new Set("your answers answer replies reply keep be with when to using use stop write talk call want".split(" "));
-/** They say it themselves: "I train at noon", "my budget is 60 a week". */
-export const THEY_SAY = /^(?:(?:ok|okay|yes|hi|hey|thanks|so|and|but|also|btw|well|please|coach|remember|that|note|by the way|can you|could you|starting|from|now|since|\w+days?|today|tomorrow|next week) )*(?:i|im|ive|my)\b/;
-/** Plain words that can still mean now, once, or an illness: "I'm in Rome", "I have a meeting at noon", "I have lupus". */
-export const NOT_PLAIN = /\b(?:(?:have|had|got) to|gotta|must|had|was|were|(?:im|i am) (?:at|in|on|out|off)|have an? \w+ (?:at|on)|(?:have|take) \w+$)\b/;
+const FILL = "(?:(?:ok|okay|yes|no|hi|hey|hello|thanks|thank you|great|cool|so|and|but|also|btw|by the way|well|fyi|just so you know|usually|normally|mostly|these days|please|coach|remember|that|note|starting|from|now|since|\\w+days) )*", MEAL = "(?:breakfast|lunch|dinner|supper)",
+  AIM = "(?:lose|gain|build|improve|maintain|cut down|(?:eat|cook|sleep|drink|train|move|walk|run) (?:more|less|better|healthier|earlier|later)|run an?|get (?:stronger|fitter|leaner|faster|healthier|in shape))";
+/** The plain statements: a habit, a taste, a home, a job, a budget, a goal. This is a list of what is plain: what is not on it is asked about. */
+export const PLAIN = new RegExp(`^${FILL}(?:i (?:(?:usually|normally|generally|mostly|always|often|never|rarely|only|also|just|really|still|dont|do not|cant|cannot) )*(?:${[
+  "train|exercise|work out|lift|run|jog|swim|cycle|row|climb|hike|walk|stretch|do (?:yoga|pilates|crossfit|cardio|weights)", `eat|drink|snack|cook|bake|batch cook|meal prep|(?:have|skip) (?:my )?${MEAL}|have \\d+ meals|have no (?:oven|car|microwave|freezer|kitchen|time (?:for|to) \\w+ (?:in|on|before|during))`,
+  "shop|spend|work|study|commute|live|sleep|nap|wake up|get up|get home|go to (?:bed|work|the gym)|(?:start|finish) work", "like|love|enjoy|prefer|hate|dislike|stand|get enough of",
+  `want to ${AIM}`].join("|")})`
+  + "|(?:im|i am) (?:(?:not|really|also) )*(?:an? (?:night owl|morning person|early bird|(?:big )?fan|teacher|nurse|student|developer|engineer|designer|chef|driver|writer|vet|lawyer|accountant|freelancer)|training for|trying to " + AIM + ")"
+  + "|my (?:\\w+ )?(?:budget|goal) is|my favou?rite \\w+ (?:is|are))\\b");
+/** In a plain statement, still a hint at this one thing, somebody else or something private. */
+export const NOT_PLAIN = /\b(?:this|that|these|those|it|your|without|raw|only|secret|strip|sleep (?:alone|badly|poorly|with)|drink (?:too|alone|every|a lot|heavily|at|in|on|after|before|with)|run (?:late|a (?!half|marathon)|on (?!\w+days))|live on|train (?:my|dogs|horses|people|others)|eat my (?!breakfast|lunch|dinner|supper)|the (?!gym|office|pool|park|mornings?|evenings?|afternoons?|night|way|weekends?|week)\w+|with (?!weights|dumbbells|kettlebells|bands|breakfast|lunch|dinner)\w+|(?:love|hate|like|enjoy|dislike|stand) my)\b/;
+/** A day or a person: fine in a goal ("a marathon in May"), and else a hint at one time. */
+export const DATED = /\b(?:until|on the \d\w*|(?:in|on) (?:\d+ )?(?:january|february|march|april|may|june|july|august|september|october|november|december)|for (?!breakfast|lunch|dinner|supper|work|an?|\d+|one|the)\w+)\b/;
+/** About how the coach should talk. */
+export const STYLE = /\b(?:answers?|repl(?:y|ies)|talk|speak|tone|emojis?|call me|brief|short|long|blunt|honest|direct|details?|detailed|jargon|numbers|grams|ounces|units|explain\w*|formal|jokes?|simple|sentences?|words)\b/;
+/** For every answer, and not for this one. */
+export const ALWAYS = /\b(?:answers|replies|always|never|every|no more|from now on|with me|call me|stop)\b/;
+/** Never kept and never asked about. */
+export const NEVER = /\b(?:suicid\w*|kill myself|harm(?:ing)? myself|hurt(?:ing)? myself|cut(?:ting)? myself|self harm\w*|end my life|want to die|passwords?|passcode|pin|cvv|card number|social security)\b/;
+/** What they have, need or do at this moment: a question about it would be silly. */
+export const MOMENT = new RegExp(`^${FILL}(?:(?:im|i am) (?:at|on|in) (?:the|my)|(?:im|i am) in a hurry|ill|i will|i ate|i was|i must|i have (?:to|a question|guests)|i had|ive got (?:to|a question|guests)|i need (?:an?|to|more|some|ideas)|i want (?!to\\b)(?!.*\\b(?:answers?|repl\\w+|recipes?|meals)\\b))\\b`);
+/** "I have eggs" is the kitchen, not a taste. */
+export const STOCK = new RegExp(`^${FILL}(?:i have|ive|i got|i need)\\b(?!.*\\b(?:breakfast|lunch|dinner|supper|every|always|usually|often|\\w+days)\\b)`);
 export const NOW = /\b(?:im|i am|we are|were) (?:\w+ )?(?!evening|morning)\w+ing\b/;
 export const REMINDS = /\b(?:remember|note|know|keep in mind) (?:that )?(?=i|im|my)|\bremember\b/;
 export const SAYS = /\b(?:says?|said|wrote|writes?|tells?|told|asks?|asked|motto|goes|from my)\b/;
-/** Around the clause: a filler, another thing they say, or a question. "When I travel" and "except on Fridays" are none. */
-export const BESIDE = /^(?:(?:ok|okay|yes|no|hi|hey|hello|thanks|thank you|btw|by the way|great|cool|well|so|and|but|also|please|coach|fyi) ?)*$|^(?:(?:and|but|so|also|because|ok) )*(?:i|im|ive|my|please|plan|give|make|show|log|add|suggest)\b/;
-export const TAKES_BACK = /^(?:not|just kidding|jk|kidding|or|at least|only|except|but|sometimes|mostly|when|if|unless|until|well|actually)\b/;
+export const FILLER = new RegExp(`^${FILL}$`);
+/** Of a food, these are for the food rules too: "I quit sugar", "I only eat fish". */
+export const CUTS = /\b(?:only (?:eats?|drinks?|have)|skips?|quit|(?:gave|given|giving) up|limits?|cuts?|cutting)\b(?!.*\b(?:breakfast|lunch|dinner|supper|snacks?|meals?|before|after|between|late|early|out|\w+days)\b)/;
 /** "I never eat kiwi" is for the food rules, where every meal respects it. "I never eat breakfast" and "no rice after 8" are habits. */
-export const LEAVES_OUT = /\b(?:(?:never|not|dont|doesnt|cant|cannot|no longer) (?:ever |really )?(?:eats?|have|drinks?|touch)|(?:eats?|drinks?) no|avoids?|avoiding|cutting(?: out)?|cut out)\b(?!.*\b(?:breakfast|lunch|dinner|supper|snacks?|meals?|before|after|until|between|late|early|out|alone|enough|much|home|work|\w+days?|morning|evening|night)\b)/;
-export const ORDERS = /^(?:please |can you |could you )?(?:say|explain|write|log|add|make|give|put|swap|change|remove|delete|move|plan|cook|find|show|suggest)\b/;
+export const LEAVES_OUT = /\b(?:(?:never|not|dont|doesnt|cant|cannot|no longer) (?:ever |really )?(?:eats?|have(?! an?\b)|drinks?|touch)|(?:eats?|drinks?) no|avoids?|avoiding|plants? only|(?:only|mostly) plants?|eats? raw|cutting(?: out)?|cut out)\b(?!.*\b(?:breakfast|lunch|dinner|supper|snacks?|meals?|before|after|until|between|late|early|out|alone|enough|much|home|work|\w+days?|morning|evening|night)\b)/;
+export const ORDERS = /^(?:(?:please|can you|could you|and|so|then|ok|also) )*(?:say|explain|write|log|add|make|give|put|swap|change|remove|delete|move|plan|cook|find|show|suggest)\b/;
 
 const REMEMBERS = /\b(?:I(?:['’]ll| will|['’]ve| have|['’]m going to| am going to)|let me|your coach will)\b[^.!?\n]{0,30}?\b(?:remember(?:ed)?(?! to\b)|(?:keep|kept|bear|have) (?:that |this |it |your \w+ )?in mind|never forget|(?:to|in|updated) (?:my |your |the )?memory)\b|\bI (?:won['’]t|will not) forget\b|\bnow in my memory\b|(?:^|[.!?]\s+)\W*(?:saved to (?:my |your )?memory|remembered)\b/im;
 const NOTES = /(?:^|[.!?]\s+)\W*(?:got it[,.!]? )?noted\s*(?:[.,!]|$)|\bI(?:['’]ll|['’]ve| will| have)(?: now| also)? (?:note[d]? (?:that|this|it)(?: down)?\s*(?:[.,!]|$)|ma[dk]e a note)/im;

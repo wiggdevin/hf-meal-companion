@@ -94,6 +94,8 @@ describe("what a turn learns", () => {
     expect(replyOf(res)).toBe("Removed. I will not use that again.");
     const none = await say(ME, "Delete the eggs I logged", { text: "Removed.", memory: ["life||Delete the eggs|m1"] }, { tables, steps: 2 });
     expect(none.calls).not.toHaveProperty("memory"); expect(replyOf(none.res)).toMatch(/^I have not logged that yet/);
+    const both = await say(ME, "I work days on Sundays now. Delete my lunch please", { text: "Done. I've deleted it.", memory: ["life|Works days on Sundays|I work days on Sundays now|m1"] }, { tables, steps: 2 });
+    expect(both.calls).toMatchObject({ memory: [{ op: "replace" }] }); expect(replyOf(both.res), "it can be about the lunch").toMatch(/^I have not logged that yet/);
   });
   it("reads a short answer with the question of the chat, and asks", async () => {
     const threadId = uid("7"), tables = { coach_threads: [{ id: threadId, user_id: ME, kind: "chat", summary: null }],
