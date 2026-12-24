@@ -120,9 +120,11 @@ function undoLater(h: AccountHandle, receipt: ProgramUndoReceipt): ProgramUndo {
       return { undid: "none", message: "Your training week has changed since, so Undo left it alone." };
     }
     // It rejects only when the account goes away after the week is back and before the routines are.
-    const { ok, message } = await undoProgramCommit(h, receipt).catch(() => ({ ok: false,
+    const saving = undoProgramCommit(h, receipt).catch(() => ({ ok: false,
       message: "You signed out before Undo finished, so a routine it replaced may not be back." }));
+    // The week goes back at once. Read it before the routines are saved, because the person can change it meanwhile.
     const back = live && heldWeek(h) === JSON.stringify([receipt.previousScheduleRaw, receipt.previousProgramRaw]);
+    const { ok, message } = await saving;
     return { undid: ok ? "all" : back ? "part" : "none", message };
   };
   // Nothing was undone: another tap may try again.

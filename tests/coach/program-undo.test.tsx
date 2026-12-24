@@ -28,17 +28,20 @@ vi.mock("@/lib/training/program-client", async (load) => {
 
 type Saved = { id: string; rev: number; name: string; exercises: string[] };
 let h: AccountHandle, routines: Saved[], saves: "ok" | "conflict" | "hold", letGo: (() => void) | null;
+let answers: "ok" | "hold", letAnswer: (() => void) | null;
 beforeEach(() => {
   unbindAccount(); localStorage.clear(); clearBuilderSession(); h = bindAccount(USER_A);
-  routines = []; saves = "ok"; letGo = null; let chat = false;
+  routines = []; saves = "ok"; letGo = null; answers = "ok"; letAnswer = null; let chat = false;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input), createdAt = "2026-12-20T12:00:00.000Z";
     if (url === "/api/coach") {
       const { messageId, text } = JSON.parse(String(init?.body)) as { messageId: string; text: string }; chat = true;
+      if (answers === "hold") await new Promise<void>((go) => { letAnswer = go; });
       return Response.json({ threadId: CHAT, suggestions: [], draft: null, actions: [], composed: null, messages: [
         { id: messageId, role: "user", content: text, seq: 1, createdAt },
         { id: "answer", role: "assistant", content: "An answer.", seq: 2, createdAt }] });
     }
+    if (url.startsWith(`/api/coach/threads/${CHAT}`)) return Response.json({ messages: [], actions: [] });
     if (url.startsWith("/api/coach/threads")) return Response.json(chat
       ? [{ id: CHAT, title: "First", kind: "chat", lastMessageAt: createdAt, unread: false }] : []);
     if (url !== "/api/training/routines") return Response.json({}, { status: 404 });
@@ -61,13 +64,14 @@ const review = () => {
 };
 const held = () => waitFor(() => expect(letGo).not.toBeNull());
 const release = () => act(async () => { saves = "ok"; letGo?.(); });
-/** Opens the coach and builds a two-day program, up to its last button. */
-async function buildProgram() {
-  writeAccountItem(h, SCHEDULE_KEY, OLD_WEEK);
+const openCoach = () =>
   render(<CapabilitiesProvider value={{ coach: true, scan: false, captureMethods: [] } as never}>
     <CoachConversation scope={{ kind: "global" }} variant="page" renderHeader={(c) =>
       <button type="button" disabled={!c.canNewThread} onClick={c.onNewThread}>New chat</button>} />
   </CapabilitiesProvider>);
+/** Opens the coach and builds a two-day program, up to its last button. */
+async function buildProgram() {
+  writeAccountItem(h, SCHEDULE_KEY, OLD_WEEK); openCoach();
   await screen.findAllByRole("button", { name: "Build a program" });
   tap("Build a program"); await screen.findByText("What are you into?", {}, { timeout: 8_000 }); review();
 }
@@ -164,6 +168,22 @@ describe("Undo change on the coach's program card", () => {
     await buildProgram(); saves = "hold"; tap("Add to my week"); await held(); first(); await saveChat(text); await release();
     expect(await screen.findByRole("region", { name: "Training program added" })).toBeTruthy();
     expect(card()?.getAttribute("data-thread-id")).toBe(CHAT); await newChatIsEmpty();
+  }, 20_000);
+
+  it("follows a new chat whose first answer comes after the coach was closed", async () => {
+    await buildProgram(); saves = "hold"; tap("Add to my week"); await held(); answers = "hold";
+    act(() => { window.dispatchEvent(new CustomEvent("coach:dock-submit", { detail: { text: "Plan dinner" } })); });
+    await waitFor(() => expect(letAnswer).not.toBeNull()); cleanup();
+    await act(async () => { letAnswer!(); }); await release(); openCoach();
+    expect(await screen.findByRole("region", { name: "Training program added" })).toBeTruthy();
+    expect(card()?.getAttribute("data-thread-id")).toBe(CHAT); await newChatIsEmpty();
+  }, 20_000);
+
+  it("says that the week is back when the person changes it while the routines are saved", async () => {
+    await replaceRoutine(); saves = "hold"; tap("Undo change"); await held();
+    const edited = JSON.stringify({ start: "2026-12-20", count: 4, name: "Edited in Train" }); writeAccountItem(h, SCHEDULE_KEY, edited);
+    await act(async () => { saves = "conflict"; letGo?.(); });
+    expect(await screen.findByText("Change partly undone")).toBeTruthy(); expect(week().schedule).toBe(edited);
   }, 20_000);
 
   it("follows a new chat that is saved while Undo is running", async () => {
