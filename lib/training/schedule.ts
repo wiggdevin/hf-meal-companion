@@ -2,11 +2,11 @@
 import { currentAccountOrNull, isAccountClosing, onAccountGone, onAccountReady } from "@/lib/device/account";
 import { readAccountItem } from "@/lib/device/account-storage";
 import { shiftCalendarDay } from "@/lib/today/calendar";
-import { originOf, parseMoves, type WorkoutMove } from "@/lib/training/moves";
+import { originOf, parseMoves, PLAN_WEEKS, type WorkoutMove } from "@/lib/training/moves";
 
 export const SCHEDULE_KEY = "training-schedule";
 export const SCHEDULE_CHANGED = "jados:training";
-export const SCHEDULE_WEEKS = 4;
+export const SCHEDULE_WEEKS = PLAN_WEEKS;
 export const SCHEDULE_LAYOUTS = { 2: [0, 3], 3: [0, 2, 4], 4: [0, 2, 4, 6] };
 export type ScheduleCount = keyof typeof SCHEDULE_LAYOUTS;
 export type Schedule = { start: string; count: ScheduleCount; name: string; moves?: WorkoutMove[] };

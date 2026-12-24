@@ -3,8 +3,9 @@ import { shiftCalendarDay } from "@/lib/today/calendar";
 
 const DATE = /^\d{4}-\d\d-\d\d$/;
 export type WorkoutMove = { from: string; to: string };
-/** More than a four-week plan holds. */
-const MAX_MOVES = 28;
+/** The longest that a program, or a week planned by name, runs. */
+export const PLAN_WEEKS = 4;
+const MAX_MOVES = PLAN_WEEKS * 7;
 
 /** Moves that are damaged move nothing: the plan then stands as it was made. */
 export function parseMoves(value: unknown): WorkoutMove[] {
@@ -35,8 +36,8 @@ export type MovablePlan = { moves: readonly WorkoutMove[]; start: string; end: s
 export type MoveAsk = { moves: readonly (WorkoutMove & { workout?: string })[]; everyWeek?: boolean };
 /** `weeks`: in how many weeks one of them moves. `swapped`: the others that gave way, and the days they stand on now. */
 export type PlannedMoves = { after: WorkoutMove[]; names: string[]; weeks: number; swapped: { name: string; to: string[] }[] };
-/** `name`: the workout that cannot go there. */
-export type NoMove = { reason: string; name?: string };
+/** `name`: the workout that cannot go there. `day`: the day that holds none. */
+export type NoMove = { reason: string; name?: string; day?: string };
 
 export const NO_WORKOUT = "No workout is planned on that day.";
 const OWN_DAY = "Each workout needs a day of its own.", ALREADY = "The workout is on that day already.";
@@ -49,18 +50,18 @@ export function askProblem({ moves, everyWeek }: MoveAsk): string | null {
   return new Set<string | number>(moves.map(({ to }) => (everyWeek ? weekday(to) : to))).size === moves.length ? null : OWN_DAY;
 }
 
-/** What the plan holds after this ask. It writes nothing. `maxWeeks`: the longest that a plan runs. */
-export function planMoves(plan: MovablePlan, ask: MoveAsk, today: string, maxWeeks: number): PlannedMoves | NoMove {
+/** What the plan holds after this ask. It writes nothing. */
+export function planMoves(plan: MovablePlan, ask: MoveAsk, today: string): PlannedMoves | NoMove {
   const wrong = askProblem(ask); if (wrong) return { reason: wrong };
   // One week more: the day can be in the week before a plan that starts on a later weekday.
-  const weeks = ask.everyWeek ? Array.from({ length: maxWeeks + 1 }, (_, n) => n * 7) : [0], wanted: { name: string; origin: string; from: string; to: string }[] = [];
+  const weeks = ask.everyWeek ? Array.from({ length: PLAN_WEEKS + 1 }, (_, n) => n * 7) : [0], wanted: { name: string; origin: string; from: string; to: string }[] = [];
   for (const { from, to, workout } of ask.moves) {
     // The workout that stands on the day. For every week also the one that the plan gives that day, when it was moved away from there.
     const found = weeks.flatMap((days) => {
       const date = shiftCalendarDay(from, days);
       return [originOf(plan.moves, date), ...(ask.everyWeek ? [date] : [])].flatMap((own) => { const name = own && plan.planned(own); return name ? [{ name, origin: shiftCalendarDay(own, -days) }] : []; });
     });
-    if (!found.length) return { reason: NO_WORKOUT };
+    if (!found.length) return { reason: NO_WORKOUT, day: from };
     const mine = found.find((f) => workout === undefined || f.name === workout.trim()); if (!mine) return { reason: "Your training plan changed since then, so nothing moved. Ask again." };
     if (wanted.some((w) => (ask.everyWeek ? weekday(w.origin) === weekday(mine.origin) : w.origin === mine.origin))) return { reason: OWN_DAY };
     wanted.push({ ...mine, from, to });
