@@ -116,7 +116,8 @@ function undoLater(h: AccountHandle, receipt: ProgramUndoReceipt): ProgramUndo {
   return () => (run ??= (async () => {
     const live = isCurrent(h) && !isAccountClosing();
     if (live && heldWeek(h) !== written) return { undone: false, message: "Your training week has changed since, so Undo left it alone." };
-    return { undone: live, message: (await undoProgramCommit(h, receipt)).message };
+    const message = await undoProgramCommit(h, receipt).then((res) => res.message, () => "A replaced routine could not be brought back.");
+    return { undone: live, message };
   })());
 }
 export function useProgramCommit(handleProp?: AccountHandle | null) {

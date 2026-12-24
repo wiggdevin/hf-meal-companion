@@ -51,9 +51,9 @@ async function addProgram() {
 
 describe("Undo change on the coach's program card", () => {
   it("brings back the week it says it brings back, and says which routines stay", async () => {
-    await addProgram(); tap("Undo change");
+    await addProgram(); screen.getByRole("button", { name: "Undo change" }).focus(); tap("Undo change");
     expect(await screen.findByText("Schedule and program restored. The 2 new routines stay in Routines.")).toBeTruthy();
-    expect(screen.getByText("Change undone")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByText("Change undone"));
     expect(week()).toEqual({ schedule: OLD_WEEK, program: null });
   }, 20_000);
 
@@ -61,9 +61,9 @@ describe("Undo change on the coach's program card", () => {
     await addProgram();
     const edited = JSON.stringify({ start: "2026-12-20", count: 4, name: "Edited in Train" });
     writeAccountItem(h, SCHEDULE_KEY, edited);
-    const before = week(); tap("Undo change");
+    const before = week(); screen.getByRole("button", { name: "Undo change" }).focus(); tap("Undo change");
     expect(await screen.findByText("Your training week has changed since, so Undo left it alone.")).toBeTruthy();
-    expect(week()).toEqual(before);
+    expect(week()).toEqual(before); expect(document.activeElement).toBe(screen.getByText("Added to your week"));
     expect(screen.queryByText("Change undone")).toBeNull(); expect(screen.queryByRole("button", { name: "Undo change" })).toBeNull();
   }, 20_000);
 
