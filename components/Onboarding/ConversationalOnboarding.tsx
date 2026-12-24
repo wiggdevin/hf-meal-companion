@@ -458,7 +458,8 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
       storedEligibility: serverHeldEligibility(mergeEligibility(stored), serverHeld),
       starter: writesFoods ? { status: foodAccess.status as "legacy" | "pilot", marks: starter.marks, plannedCount } : null,
     }, {
-      persistPlan: (s, st, now, deps, safety, reqId, held, opts) => persistCompleted(requestKey, s, st, now, deps, safety, reqId, held, opts),
+      persistPlan: (s, st, now, deps, safety, reqId, held, opts) => persistCompleted(requestKey, s, st, now, deps, safety, reqId, held,
+        { ...opts, loadedDiet: base?.dietPrefs ?? null }),
       retryConstraints,
     });
     if (!result.ok) {
@@ -476,7 +477,7 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
     if (tribe) void persistTribeBestEffort(tribe);
     setSavingState({ title: "Building your plan…", step: "Opening Today." });
     await clearOnboardingDraft(); await telemetry.finish(); router.replace("/");
-  }, [router, settings, onboardingState, safetyAnswers, foodAccess.status, plannedCount,
+  }, [router, base, settings, onboardingState, safetyAnswers, foodAccess.status, plannedCount,
     storedState, serverHeld, telemetry, starter, tribe, tryLockLeave, unlockLeave, persistCompleted, retryConstraints, advance]);
 
   const confirmSkip = confirmSkipAt !== null && confirmSkipAt === beat;
