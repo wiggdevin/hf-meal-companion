@@ -55,6 +55,10 @@ describe("playing a note", () => {
     FakeAudio.refuse = "NotAllowedError"; await room.refresh(); await flush(); await room.play(feed.notes[0]); expect(state().state).toBe("tap");
     FakeAudio.refuse = null; await room.play(feed.notes[0]); expect([state().state, downloads.length]).toEqual(["playing", 1]);
   });
+  it("leaves nothing for a headset button to play once the coach ends the link", async () => {
+    const a = await playing(); a.through(3); room.pause(); expect(a.clip).not.toBeNull();
+    feed = { ...feed, notes: [] }; await room.refresh(true); await flush(); expect([a.paused, a.clip]).toEqual([true, null]);
+  });
   it("only plays the last note that was tapped", async () => {
     feed.notes.push(noteOf({ id: NOTE_2 })); await room.refresh(); await flush();
     await Promise.all([room.play(feed.notes[1]), room.play(feed.notes[0])]); await flush();
