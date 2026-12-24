@@ -291,6 +291,12 @@ export default function CommunityWorkspace() {
     updateFilter({ section: "feed", tab }, filter.tab !== tab);
   };
 
+  // Following hides the search box, so a tag tapped there opens For You, where the filter can be seen and cleared.
+  const onTag = (tag: string) => {
+    const search = `#${tag}`;
+    const tab = filter.tab === "following" ? "for_you" : filter.tab;
+    if (search !== filter.search || tab !== filter.tab) updateFilter({ tab, search }, true);
+  };
   const onLike = (post: SocialPostView) => {
     const liked = !post.viewerLiked;
     void runOpt(
@@ -524,7 +530,7 @@ export default function CommunityWorkspace() {
                       onReport={(p) => setSheet({
                         kind: "report", target: { targetKind: "post", targetId: p.id, label: `post by @${p.author.handle}` },
                       })}
-                      onTagClick={(search) => updateFilter({ search }, true)}
+                      onTagClick={onTag}
                       registerRef={(el) => { if (el) cardRefs.current.set(post.id, el); else cardRefs.current.delete(post.id); }}
                     />
                   ))}
