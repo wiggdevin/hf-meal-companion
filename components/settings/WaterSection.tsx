@@ -77,7 +77,7 @@ export default function WaterSection({ settings }: { settings: Settings }) {
             disabled={d < 0 ? cups <= lim : cups >= lim} onClick={() => change({ cups: cups + d, dayType })}
             className="tap flex h-11 w-11 items-center justify-center disabled:opacity-40">
             <span aria-hidden="true" className={MARK}>{g}</span></button>,
-          ...(d < 0 ? [<span key="v" className={`min-w-20 text-center tabular-nums ${ROW_VALUE}`}>{formatWater(cups, unit)}</span>] : []),
+          ...(d < 0 ? [<output key="v" aria-live="polite" className={`min-w-20 text-center tabular-nums ${ROW_VALUE}`}>{formatWater(cups, unit)}</output>] : []),
         ])}
       </div>
     </div>

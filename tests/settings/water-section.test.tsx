@@ -41,6 +41,7 @@ describe("Settings › Water", () => {
       .toEqual([expect.stringContaining("80 oz"), expect.stringContaining("56 oz")]);
     fireEvent.click(screen.getByRole("button", { name: "Raise the training days goal" }));
     expect(water.setGoal).toHaveBeenCalledExactlyOnceWith(11, "training-10");
+    expect(screen.getByText("88 oz").getAttribute("aria-live")).toBe("polite");
     fireEvent.click(screen.getByRole("button", { name: "Auto (from your weight)" }));
     await vi.waitFor(() => expect(water.setWaterPrefs).toHaveBeenCalledWith({ goal: "auto" }));
   });
