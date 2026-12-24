@@ -35,19 +35,21 @@ export default function OnboardingInvite({ now }: { localState?: LocalOnboarding
   const [dismissedAt, setDismissedAt] = useState(readOnboardingInviteDismissedAt);
   const [open, setOpen] = useState(false);
   const [disposition, setDisposition] = useState<OnboardingDisposition | null>(null);
+  const [closed, setClosed] = useState(0);
 
   useEffect(() => {
     let live = true;
     const client = browserClient() as unknown as AccountOnboardingClient;
-    void readAccountOnboardingRow(client).then((row) => { if (live) setDisposition(inviteDisposition(row)); });
+    void readAccountOnboardingRow(client).then((row) => { if (live) setDisposition((known) => inviteDisposition(row) ?? known); });
     return () => { live = false; };
-  }, []);
+    // Closing the flow can mean finished or cancelled: only the account's row says which.
+  }, [closed]);
 
   if (disposition === null || !shouldShowOnboardingInvite(disposition, dismissedAt, now)) return null;
   return (
     <>
       <OnboardingInviteCard onSetUp={() => setOpen(true)} onDismiss={() => setDismissedAt(dismissOnboardingInvite(now))} />
-      {open && <OnboardingFlow returnTo="/" onFinished={() => { setOpen(false); globalThis.dispatchEvent?.(new Event(SYNCED_EVENT)); }} />}
+      {open && <OnboardingFlow returnTo="/" onFinished={() => { setOpen(false); setClosed((n) => n + 1); globalThis.dispatchEvent?.(new Event(SYNCED_EVENT)); }} />}
     </>
   );
 }
