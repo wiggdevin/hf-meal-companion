@@ -69,12 +69,14 @@ export async function weightTrendSeries(client: SupabaseClient, userId: string):
   if (error) throw error;
   return (data ?? []).map((r: Record<string, unknown>) => numOrNull(r.weight_trend_kg)).reverse();
 }
-export async function latestEstimate(client: SupabaseClient, userId: string): Promise<ExpenditureResponse> {
+/** `readToday` dates an account that has no estimate yet. */
+export async function latestEstimate(client: SupabaseClient, userId: string,
+  readToday = async () => (await accountDay(client, userId, { purpose: "latestEstimate" })).date): Promise<ExpenditureResponse> {
   const { data, error } = await client.from("expenditure_estimates")
     .select("local_date, status, tdee_kcal, weight_trend_kg, intake_completeness, qualified_days, weigh_in_count, confidence, reason, engine_version, activity_context, learning_days_remaining, phase, tdee_low_kcal, tdee_high_kcal, data_weight, seed_source, proposal_eligible, review_flag, fluid_cycle_days")
     .eq("user_id", userId).order("local_date", { ascending: false }).limit(1).maybeSingle();
   if (error) throw error;
-  const today = data ? null : (await accountDay(client, userId, { purpose: "latestEstimate" })).date;
+  const today = data ? null : await readToday();
   const profileTdeeKcal = await profileTdeeFor(client, userId, data?.local_date ?? today);
   if (!data && profileTdeeKcal === null) {
     const { intakeAvgKcal, weighInCompleteness, ...held } = heldWithoutProfile();

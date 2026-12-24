@@ -101,6 +101,21 @@ describe("live lift, sets, rest and pause", () => {
     await discardHere("Discard lift"); await waitDiscarded(); expect(db.workouts(USER_ID)).toEqual([]);
     await tap("Start lift"); await chooseExercise("Row"); expect((await button("kg")).getAttribute("aria-pressed")).toBe("true");
   });
+  it.each([["during the lift", false], ["after the finish", true]])("a weight added later takes the lift's unit, %s", async (_, finished) => {
+    await lift(); type("Reps", "5"); await tap("Complete set 1"); await button("Complete set 2"); if (finished) await finishLift(30);
+    await tap("Correct Set 1 of Squat"); await editSet("Weight", "135"); await sees("135 lb, 5 reps");
+    expect((await held())[0].session.sets).toMatchObject([{ load: 135, unit: "lb", reps: 5 }]);
+  });
+  it("a weight added later takes the unit picked for the lift, though no weight has kept it yet", async () => {
+    await lift(); await tap("kg"); type("Reps", "5"); await tap("Complete set 1"); await button("Complete set 2");
+    await tap("Correct Set 1 of Squat"); await editSet("Weight", "100"); await sees("100 kg, 5 reps");
+  });
+  it("a weight added later takes the unit of its own exercise, not of the last one lifted", async () => {
+    await lift(); await tap("kg"); await addSet("100"); clock(2); type("Weight", ""); await tap("Complete set 2"); await button("Complete set 3");
+    clock(4); await tap("Switch or add exercise"); await chooseExercise("Row"); await tap("lb"); await addSet("45"); await tap("Open Squat");
+    await tap("Correct Set 2 of Squat"); await editSet("Weight", "100", 2);
+    await waitFor(async () => expect((await held())[0].session.sets[1]).toMatchObject({ exercise: "Squat", load: 100, unit: "kg" }));
+  });
   it("last time fills only on tap; suggestion is never auto-recorded", async () => {
     await lift(); await addSet("80", "3"); await finishLift(30); await sees(SAVED);
     await tap("Close"); await tap("Start lift"); await chooseExercise(" squat ");

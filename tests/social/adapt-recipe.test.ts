@@ -81,6 +81,8 @@ vi.mock("@/lib/server/universe-refs", () => ({ universeFoodRefs: vi.fn(async () 
 
 import * as interactRoute from "@/app/api/social/posts/[id]/interact/route";
 import { resetRateLimits } from "@/lib/server/ratelimit";
+import { readRulesToken } from "@/lib/server/rules-clock";
+import { universeFoodRefs } from "@/lib/server/universe-refs";
 
 const loadAdapt = () => import("@/app/api/social/posts/[id]/adapt/route");
 const adaptGet = async (id: string) => (await loadAdapt()).GET(req(`http://localhost/api/social/posts/${id}/adapt`), idParam(id));
@@ -114,6 +116,8 @@ function resetFixture() {
   state.admittedUniverseIds = [];
   const db = (state.db = createMockDb({
     uniqueIdTables: ["public.recipes"],
+    per100g: (id) => state.admittedFacts.find((f) => f.refId === id)?.nutrition,
+    onRecipeSaved: () => { state.rulesVersion += 1; state.evidenceVersion += 1; },
     extraTables: { "public.evidence_clock": [{ id: 1, evidence_rev: 2 }] },
   }));
   seedAccount(db, { userId: VIEWER_ID, profileId: VIEWER_PROF, handle: "viewer_one", displayName: "Viewer One", birthDate: "1991-04-12", tribe: "salty" });
@@ -276,6 +280,33 @@ describe("JF-020: Adapt for me preview & save routes", () => {
     expect(state.db!.tables["public.recipes"]).toHaveLength(0);
   });
 
+  describe("when one food has never been used before", () => {
+    const NEW_REF = "91000000-0000-4000-8000-000000000099";
+    const keepBoth = (requestId: string) => ({ requestId, rulesToken: { rulesVersion: 5, evidenceVersion: 2 }, choices: [{ seq: 0, action: "keep" }, { seq: 1, action: "keep" }] });
+    beforeEach(() => {
+      state.admittedUniverseIds = ["white-rice-cooked"];
+      const post = state.db!.tables["social.posts"].find((p) => p.id === POST_SAFE)!;
+      post.recipe_payload = { title: "Chicken Rice Bowl", ingredients: [{ name: "Chicken, breast, raw", grams: 170 }, { name: "White rice, cooked", grams: 180 }] };
+      // In the database, the first reference to a food moves the evidence clock.
+      vi.mocked(universeFoodRefs).mockReset().mockImplementation(async (_admin, _userId, ids) => {
+        state.evidenceVersion += 1;
+        return Object.fromEntries(ids.map((id) => [id, { foodRefId: NEW_REF, catalogFoodRevisionId: 7 }]));
+      });
+    });
+
+    it("saves on the first try", async () => {
+      expect((await adaptPost(POST_SAFE, keepBoth("req-first-use"))).status).toBe(200);
+      expect(state.db!.tables["public.recipe_items"].map((i) => i.food_ref_id)).toEqual([REF_CHICKEN, NEW_REF]);
+    });
+
+    it("still refuses when the rules change during the save, before it adds the reference", async () => {
+      vi.mocked(readRulesToken).mockResolvedValueOnce({ rulesVersion: 5, evidenceVersion: 2 }).mockResolvedValueOnce({ rulesVersion: 6, evidenceVersion: 2 });
+      expect((await adaptPost(POST_SAFE, keepBoth("req-late-change"))).status).toBe(409);
+      expect(universeFoodRefs).not.toHaveBeenCalled();
+      expect(state.db!.tables["public.recipes"]).toHaveLength(0);
+    });
+  });
+
   it("refuses blocked creator, creator who left community, minor viewer, and opted-out viewer just like Save recipe", async () => {
     const keepBody = (requestId: string) => ({ requestId, rulesToken: { rulesVersion: 5, evidenceVersion: 2 }, choices: [{ seq: 0, action: "keep" }, { seq: 1, action: "keep" }] });
     state.activeUser = MINOR_ID;
@@ -305,6 +336,7 @@ describe("JF-020: Adapt for me preview & save routes", () => {
     expect(json1.idempotent).toBe(false);
     const json2 = await (await adaptPost(POST_SHRIMP_AVOID, body1)).json();
     expect(json2).toMatchObject({ idempotent: true, recipe: { recipeId: json1.recipe.recipeId, revisionId: json1.recipe.revisionId } });
+    expect(state.db!.tables["public.change_log"]).toMatchObject([{ user_id: VIEWER_ID, entity: "recipes", entity_key: json1.recipe.recipeId, op: "create" }]);
     expect(state.db!.tables["public.recipes"]).toHaveLength(1);
     expect(state.db!.tables["public.recipe_revisions"]).toHaveLength(1);
 
@@ -312,6 +344,18 @@ describe("JF-020: Adapt for me preview & save routes", () => {
     expect(conflict.status).toBe(409);
     expect((await conflict.json()).error).toBe("request_id_conflict");
     expect(state.db!.tables["public.recipes"]).toHaveLength(1);
+  });
+
+  it("finishes on a retry when the recipe was saved but the save could not be counted", async () => {
+    const preview = await (await adaptGet(POST_SAFE)).json();
+    const body = { requestId: "req-reaction-retry", rulesToken: preview.rulesToken, choices: [{ seq: 0, action: "keep" }, { seq: 1, action: "keep" }] };
+    state.db!.failOps.add("upsert:social.post_reactions");
+    expect((await adaptPost(POST_SAFE, body)).status).toBe(503);
+
+    state.db!.failOps.clear();
+    expect((await adaptPost(POST_SAFE, body)).status).toBe(200);
+    expect(state.db!.tables["public.recipes"]).toHaveLength(1);
+    expect(state.db!.tables["social.post_reactions"]).toMatchObject([{ post_id: POST_SAFE, viewer_profile_id: VIEWER_PROF, kind: "save_recipe" }]);
   });
 
   it("never leaks any private creator field in preview or save responses", async () => {

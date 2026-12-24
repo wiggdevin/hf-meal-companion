@@ -231,7 +231,8 @@ export default function PostComposerSheet({
           sweetLabel="Sugar · Sweet" saltyLabel="Salt · Salty" />
         <span className="text-caption text-muted">Post type</span>
         <div role="group" aria-label="Post type" className="pill-in flex flex-wrap gap-1 rounded-full p-1">
-          {POST_KINDS.map((o) => <Chip key={o} selected={kind === o} onClick={() => setKind(o)}>{o[0].toUpperCase() + o.slice(1)}</Chip>)}
+          {POST_KINDS.map((o) => <Chip key={o} selected={kind === o} onClick={() => setKind(o)}
+            disabled={file !== null && (o === "video") !== baseMime(file.type).startsWith("video/")}>{o[0].toUpperCase() + o.slice(1)}</Chip>)}
         </div>
         <span className="text-caption text-muted">Photo or selfie video (max 60s)</span>
         <div role="group" aria-label="Media source" className="pill-in flex gap-1.5 rounded-full p-1">

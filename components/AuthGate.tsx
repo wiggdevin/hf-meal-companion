@@ -105,7 +105,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
 
   useEffect(() => watchTabSignals(), []);
   useEffect(() => {
-    let alive = true, turn = 0; let read: AbortController | null = null;
+    let alive = true, turn = 0, signIns = 0; let read: AbortController | null = null;
     const supabase = browserClient();
     const dropRead = () => { read?.abort(); read = null; account.current = { userId: null, disposition: null }; };
     const settle = (disposition: OnboardingDisposition) => {
@@ -148,18 +148,21 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     // An expired sign-in that could not be refreshed also gives "no session". Only the error tells a lost network, where
     // the stored sign-in still counts, from a refused refresh, where it does not.
     const ask = (mine: number) => {
-      const held = storedSessionUser();
+      const held = storedSessionUser(), before = signIns;
       return supabase.auth.getSession().then(({ data, error }) => {
+        if (!alive) return;
         const userId = sessionUserId(data.session), lost = isAuthRetryableFetchError(error);
-        if (userId === null && error && !lost) refused.current = held;
-        if (mine !== turn) return;
+        // A refusal counts though an event came in between, unless someone has signed in since it was asked.
+        const over = userId === null && Boolean(error) && !lost && before === signIns;
+        if (over) refused.current = held;
+        if (mine !== turn && !(over && storedSessionUser() === held)) return;
         // The answer is about the sign-in that was stored when it was asked for, not one that replaced it since.
         applyUser(userId ?? (lost && storedSessionUser() === held ? held : null), userId !== null);
       }).catch(() => { if (alive && mine === turn) setState((s) => (s.gate === "unknown" ? { ...s, blocked: true } : s)); });
     };
     const applyEvent = (session: SessionLike, event: string) => {
       const mine = turn += 1, userId = sessionUserId(session), kept = userId === null && event !== "SIGNED_OUT" ? usable() : null;
-      if (userId !== null) refused.current = null;
+      if (userId !== null) { refused.current = null; signIns += 1; }
       if (kept === null) applyUser(userId, userId !== null);
       else if (offline()) applyUser(kept, false);
       else void ask(mine); // Events carry no error.

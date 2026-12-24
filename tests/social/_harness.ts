@@ -32,7 +32,7 @@ const BASE_TABLES = [
   "public.user_price_quotes", "public.food_refs", "public.catalog_foods",
   "public.catalog_food_revisions", "public.food_allergen_evidence", "public.user_foods",
   "public.health_workouts", "public.food_membership_revisions", "public.account_rules_clock",
-  "public.recipes", "public.recipe_revisions", "public.recipe_items",
+  "public.recipes", "public.recipe_revisions", "public.recipe_items", "public.change_log",
   "social.profiles", "social.circle_members", "social.profile_badges", "social.posts",
   "social.follows", "social.post_reactions", "social.comments", "social.blocks",
   "social.conversations", "social.conversation_members", "social.messages",
@@ -117,6 +117,10 @@ export type MockDbOptions = {
   attachLogItems?: boolean;
   uniqueIdTables?: string[];
   extraTables?: Record<string, Row[]>;
+  /** Nutrition of a food ref per 100 g, for the recipe numbers that the database computes on a save. */
+  per100g?: (foodRefId: string) => { protein: number; carbs: number; fat: number } | null | undefined;
+  /** Runs after a recipe create. In the database it adds a food for the recipe, which moves both rules clocks. */
+  onRecipeSaved?: () => void;
 };
 
 export function createMockDb(opts: MockDbOptions = {}) {
@@ -274,12 +278,54 @@ export function createMockDb(opts: MockDbOptions = {}) {
     return builder;
   }
 
+  /** The recipe `create` of the database's apply_sync_op: rows, nutrition and change log together, or nothing. */
+  async function createRecipeOp(role: DbRole, userId: string, op: Row): Promise<DbResult> {
+    const answer = (status: string): DbResult => ({ data: { op_id: op.op_id, status }, error: null });
+    if (op.entity !== "recipes" || op.kind !== "create") return answer("unsupported");
+    if (tables["public.recipes"].some((r) => r.id === op.entity_id)) return answer("conflict");
+    const payload = op.payload as Row & { items: Row[] };
+    const touched = ["public.recipes", "public.recipe_revisions", "public.recipe_items", "public.change_log"];
+    const before = touched.map((k) => [...tables[k]]);
+    const total: Record<string, number> = { protein: 0, carbohydrate: 0, fat_total: 0, energy_kcal: 0 };
+    for (const item of payload.items) {
+      const per = opts.per100g?.(String(item.food_ref_id));
+      if (!per) continue;
+      const share = Number(item.grams) / 100;
+      total.protein += per.protein * share;
+      total.carbohydrate += per.carbs * share;
+      total.fat_total += per.fat * share;
+      total.energy_kcal += (per.protein * 4 + per.carbs * 4 + per.fat * 9) * share;
+    }
+    const nutrients = Object.fromEntries(Object.entries(total).map(([code, v]) => [code, Math.round(v * 10_000) / 10_000]));
+    const revisionId = crypto.randomUUID();
+    const writes: Array<[string, unknown]> = [
+      ["recipes", {
+        id: op.entity_id, user_id: userId, name: payload.name, servings: payload.servings, yield_grams: payload.yield_grams,
+        rev: 1, deleted_at: null,
+      }],
+      ["recipe_revisions", { id: revisionId, recipe_id: op.entity_id, rev: 1, nutrients_per_serving: nutrients }],
+      ["recipe_items", payload.items.map((item) => ({ ...item, recipe_revision_id: revisionId }))],
+      ["change_log", { user_id: userId, entity: "recipes", entity_key: op.entity_id, rev: 1, op: "create", op_id: op.op_id }],
+    ];
+    for (const [table, rows] of writes) {
+      const target = makeBuilder("public", table, role) as { insert: (v: unknown) => PromiseLike<DbResult> };
+      const { error } = await target.insert(rows);
+      if (error) {
+        touched.forEach((k, i) => { tables[k] = before[i]; });
+        return { data: null, error };
+      }
+    }
+    opts.onRecipeSaved?.();
+    return answer("applied");
+  }
+
   function makeClient(role: DbRole) {
     return {
       schema: (s: string) => ({ from: (t: string) => makeBuilder(s, t, role) }),
       from: (t: string) => makeBuilder("public", t, role),
-      rpc: async (fn: string) => {
+      rpc: async (fn: string, args?: Row): Promise<DbResult> => {
         rpcCalls.push(fn);
+        if (fn === "apply_sync_op") return createRecipeOp(role, String(args?.p_user_id), args?.p_op as Row);
         if (fn === "care_accolades_sync") return { data: { granted: [] }, error: null };
         if (fn === "care_accolades_seen") return { data: 1, error: null };
         if (fn === "delete_account") return { data: { status: "deleted" }, error: null };
@@ -338,6 +384,12 @@ export function createMockDb(opts: MockDbOptions = {}) {
               return content
                 ? { data: new Blob([Buffer.from(content, "base64")]), error: null }
                 : { data: null, error: { message: "Not found" } };
+            },
+            move: async (from: string, to: string) => {
+              const content = storageFiles.get(from);
+              if (content === undefined || storageFiles.has(to)) return { data: null, error: { message: "Object not found" } };
+              storageFiles.delete(from); storageFiles.set(to, content);
+              return { data: { message: "Successfully moved" }, error: null };
             },
             remove: async (paths: string[]) => {
               if (failRemoveBuckets.has(bucketName)) {

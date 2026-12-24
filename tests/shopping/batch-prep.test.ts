@@ -32,6 +32,13 @@ const expectHidden = () => {
   expect(screen.queryByRole("button", { name: /Add missing/ })).toBeNull();
 };
 
+it("leaves tap water out of the missing foods and names a cooked food once, as it is bought", () => {
+  const set = { recipes: [make("a", [line(1, "warm water", null), { ...line(2, "cooked lentils", null), state: "cooked" }]),
+    make("b", [line(1, "Lentils", null), line(2, "water", null), line(3, "kale", null)])] };
+  expect([[], ["name:lentils"], ["name:cooked lentils", "name:kale"]].map((have) => batchMissing(set, new Set(have))))
+    .toEqual([["lentils", "kale"], ["kale"], []]);
+});
+
 describe("batch prep sets and panel", () => {
   it("excludes shelf-only, disjoint, ineligible, and rule-marked recipes", () => {
     expect([perishables(cand("a", ["rice", "salt", "olive oil"])).size,

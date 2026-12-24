@@ -97,7 +97,8 @@ function replenishmentByWindow(windows: readonly PlanWindow[], shopping: Shoppin
       if (!sources.length) continue;
       const needGrams = sources.some((s) => s.requiredGrams === null) ? null : round4(sources.reduce((s, x) => s + x.requiredGrams!, 0));
       const confirmedStockGrams = needGrams === null ? null : Math.min(needGrams, remaining);
-      if (confirmedStockGrams !== null) remaining = round4(remaining - confirmedStockGrams);
+      // The accept in the database subtracts exact decimals, so only float drift may go here.
+      if (confirmedStockGrams !== null) remaining = Number((remaining - confirmedStockGrams).toFixed(9));
       const net = needGrams === null || confirmedStockGrams === null ? null : round4(Math.max(0, needGrams - confirmedStockGrams));
       const buyGrams = net === null ? null : packageBuyGrams(net, line.packageGrams);
       const prior = existing.find((i) => i.lineId === line.id && i.windowStartDate === row.window.startDate);

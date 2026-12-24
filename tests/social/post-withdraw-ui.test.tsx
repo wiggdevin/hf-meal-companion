@@ -104,7 +104,7 @@ describe("CommunityFeed withdraw post UI", () => {
     });
     expect(screen.getByText(ACCT_2_POST.caption)).toBeTruthy();
     expect(screen.queryByText(OWN_POST.caption)).toBeNull();
-    expect(screen.queryByText("Stale withdraw error from account 1")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(articleIds(screen.getByTestId("community-feed"))).toEqual([ACCT_2_POST.id]);
   });
 

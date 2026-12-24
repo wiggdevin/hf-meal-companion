@@ -313,33 +313,51 @@ describe("<AuthGate> binds, adopts and readies the account (Phase 9 §0.1)", () 
 describe("<AuthGate> with a sign-in it could not refresh", () => {
   const online = (value: boolean) => vi.spyOn(navigator, "onLine", "get").mockReturnValue(value);
   const LOST = new AuthRetryableFetchError("Failed to fetch", 0);
+  const REFUSED = new AuthApiError("Invalid Refresh Token", 400, "refresh_token_not_found");
+  /** The client asks about the stored sign-in and hears nothing until the returned function gives the error. */
+  const lateAnswer = () => {
+    const late = deferred<{ data: { session: null }; error: Error }>(), base = client(null, "fail");
+    supa.client = { ...base, auth: { ...base.auth, getSession: () => late.promise } };
+    return (error: Error) => late.resolve({ data: { session: null }, error });
+  };
 
-  it("stays closed when the server refused the refresh, though the sign-in is still stored", async () => {
-    kept.user = "user-a"; writeCachedDisposition("user-a", CACHE);
-    supa.client = client(null, null, new AuthApiError("Invalid Refresh Token", 400, "refresh_token_not_found"));
+  it.each([["", false], [", also when the network drops afterwards", true]])("stays closed on a refused refresh, though the sign-in is still stored%s", async (_, drops) => {
+    kept.user = "user-a"; writeCachedDisposition("user-a", CACHE); supa.client = client(null, null, REFUSED);
     await withMounted(async () => {
       await flush(); expect(todayEl()).toBeNull(); expect(box.textContent).toContain("Sign in");
+      if (drops) online(false);
       await act(async () => { auth.listener?.("INITIAL_SESSION", null); }); await flush();
       expect(todayEl()).toBeNull(); expect(currentAccountOrNull()).toBeNull();
     });
   });
 
-  it("does not reopen a refused sign-in when the network drops afterwards", async () => {
-    kept.user = "user-a"; writeCachedDisposition("user-a", CACHE);
-    supa.client = client(null, null, new AuthApiError("Invalid Refresh Token", 400, "refresh_token_not_found"));
+  it("closes on a refusal that arrives after the network dropped and an event came in between", async () => {
+    online(true); kept.user = "user-a"; writeCachedDisposition("user-a", CACHE);
+    const answer = lateAnswer();
     await withMounted(async () => {
-      await flush(); online(false);
-      await act(async () => { auth.listener?.("INITIAL_SESSION", null); }); await flush();
-      expect(todayEl()).toBeNull(); expect(currentAccountOrNull()).toBeNull();
+      online(false); await act(async () => { auth.listener?.("INITIAL_SESSION", null); }); await flush();
+      expect(todayEl()).not.toBeNull();
+      await act(async () => { answer(REFUSED); }); await quiet();
+      expect(todayEl()).toBeNull();
+    });
+  });
+
+  it("keeps a new sign-in when the old one's refusal arrives late, also offline", async () => {
+    online(true); kept.user = "user-a"; writeCachedDisposition("user-a", CACHE);
+    const answer = lateAnswer();
+    await withMounted(async () => {
+      await act(async () => { auth.listener?.("SIGNED_IN", USER_A); }); await flush();
+      await act(async () => { answer(REFUSED); }); await flush();
+      online(false); await act(async () => { auth.listener?.("INITIAL_SESSION", null); }); await quiet();
+      expect(todayEl()).not.toBeNull(); expect(dev.reload).not.toHaveBeenCalled();
     });
   });
 
   it("does not open an account that signed in while the question about another one was out", async () => {
     online(true); kept.user = "user-a"; writeCachedDisposition("user-b", CACHE);
-    const late = deferred<{ data: { session: null }; error: Error }>(), base = client(null, "fail");
-    supa.client = { ...base, auth: { ...base.auth, getSession: () => late.promise } };
+    const answer = lateAnswer();
     await withMounted(async () => {
-      kept.user = "user-b"; await act(async () => { late.resolve({ data: { session: null }, error: LOST }); }); await flush();
+      kept.user = "user-b"; await act(async () => { answer(LOST); }); await flush();
       expect(currentAccountOrNull()).toBeNull(); expect(todayEl()).toBeNull();
     });
   });
