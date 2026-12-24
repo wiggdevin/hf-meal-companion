@@ -23,29 +23,41 @@ const PRACTICES: readonly [PreferenceFlag, RegExp][] = [
   ["low_fodmap", /\blow[- ]?fodmap\b/], ["halal", /\bhalal\b/], ["kosher", /\bkosher\b/],
 ];
 const CLAUSE_BREAK = /[;,.!?]|\b(?:but|and|though|however|except|although|while)\b/;
-const ALLERGY = "(?:allerg(?:y|ies)|intoleran(?:ce|t))";
-const ITEM = `(?:${FOODS.map(([, foods]) => foods).join("|")}|meat|poultry|chicken|turkey|lamb|fish|seafood|salmon|tuna|milk|dairy|cheese|`
-  + "gluten|wheat|corn|rice|bread|beans?|sesame|mustard|celery|nuts?|almonds?|cashews?|walnuts?|mushrooms?|onions?|garlic|tomato(?:es)?|"
-  + "bananas?|kiwis?|avocados?|strawberr(?:y|ies))";
-const JOIN = "(?:(?:\\s*[,&/]\\s*(?:(?:and|or) )?| (?:and|or) )(?:(?:any|the|also) )?)";
-const LIST_END = `(?:$|\\s*[;.!?(]|(?:\\s*,(?! ?(?:(?:and|or) )?${ITEM}\\b)| (?:and|or) (?!${ITEM}\\b))(?![^.;!?]* are (?:all )?(?:fine|ok|okay|good|great)\\b)`
-  + `| (?:but|however|except|although|while|so|because|since|please|too|as well|at all|either|no|${ALLERGY})\\b)`;
-const LIST_JOIN = new RegExp(`(?<=\\b${ITEM})(?:${JOIN}(?=${ITEM}(?:${JOIN}${ITEM})*${LIST_END})(?!${ITEM} ${ALLERGY})`
-  + `|(?:,? and |\\s*[&/]\\s*|\\s*,\\s*(?=${ITEM} allergies))(?=${ITEM} ${ALLERGY}))`, "g");
-/**
- * "eggs, soy and peanuts" becomes "eggs or soy or peanuts", so one avoiding word covers the whole list.
- * Only a list of bare foods joins: "no beef, eggs and tofu are fine" stays as it is.
- */
-const joinLists = (text: string) => text.replace(/\btree nuts?\b/g, "nuts").replace(LIST_JOIN, " or ");
 const ENJOYS = /\b(love|loves|like|likes|enjoy|enjoys|prefer|prefers|adore)\b/;
 const governed = (clause: string, foods: string) => {
   const food = `(?:${foods})`;
   const list = `(?:(?:any|the|a|an) )?(?:[a-z'-]+ or )*${food}\\b`;
   return new RegExp(`\\b${BEFORE} ${list}`).test(clause)
     || (!ENJOYS.test(clause) && new RegExp(`\\b${food} ?-?free(?:$| (?:diet|lifestyle|please|only|for me|household)\\b)`).test(clause))
-    || new RegExp(`\\b${food} ${ALLERGY}\\b`).test(clause)
-    || new RegExp(`(?:^|\\b(?:have|has|got|an?|my) )(?:[a-z'-]+ or )*${food}(?: or [a-z'-]+)+ ${ALLERGY}\\b`).test(clause);
+    || new RegExp(`\\b${food} (?:allerg(?:y|ies)|intoleran(?:ce|t))\\b`).test(clause);
 };
+
+const ITEM = `(?:${FOODS.map(([, foods]) => foods).join("|")}|meat|poultry|chicken|turkey|lamb|fish|seafood|salmon|tuna|milk|dairy|cheese|`
+  + "gluten|wheat|corn|rice|bread|beans?|sesame|mustard|celery|(?:tree )?nuts?|almonds?|cashews?|walnuts?|mushrooms?|onions?|garlic|"
+  + "tomato(?:es)?|bananas?|kiwis?|avocados?|strawberr(?:y|ies))";
+const JOIN = "(?:\\s*[,&/]\\s*(?:(?:and|or) )?| (?:and|or) )(?:(?:any|the|also) )?";
+const LIST = `${ITEM}(?:${JOIN}${ITEM})*`;
+const ALLERGY = "(?:allerg(?:y|ies)|intolerances?)\\b";
+const DENY = "\\b(?:not?|never|none|nobody|without|(?:do|does|is|are|was|have|has|need)n'?t) (?:(?!(?:and|but|because|so) )[a-z'-]+ ){0,5}?";
+/** A denial ("not allergic to", "can't live without"), then the avoiding word and its list; or a list that ends in "and Y allergy". */
+const LISTS = new RegExp(`(${DENY}(?=avoid|skip|exclud|allerg|intoler)|(?:n'?t|not|never) (?:[a-z]+ )?(?=without|cut|stay))?\\b${BEFORE} (?:(?:any|the|an?) )?(${LIST})`
+  + `(?=$|\\s*[;.!?(]|\\s*,(?! ?(?:(?:and|or) )?${ITEM}\\b)| (?:and|or) (?!${ITEM}\\b)| (?:but|however|except|although|while|so|because|since|please|too|as well|at all|either|no)\\b)`
+  + `|(?:^|[;,.!?] |\\b(?:have|has|got|an?|my) )((?:${ITEM}${JOIN})+${ITEM} allergies|(?:${ITEM}${JOIN})*${ITEM}(?:,? and |\\s*[&/]\\s*)${ITEM} ${ALLERGY})`, "g");
+const DENIED = new RegExp(`${DENY}(?:${ITEM}${JOIN})*$`);
+const NO_ALLERGIES = new RegExp(`${DENY}(?<!other (?:food )?)${ALLERGY}(?! to\\b)`);
+const FINE = " (?:(?!not |never )[a-z]+ )?(?:fine|ok|okay|good|great)\\b";
+/** The foods of whole lists such as "allergic to eggs, soy and peanuts". With "I have no allergies" a listed allergy is someone else's. */
+const listedFoods = (text: string) => [...text.matchAll(LISTS)].filter((m) => {
+  const end = m.index + m[0].length;
+  if (m[3]) return !DENIED.test(text.slice(0, end - m[3].length)) && !NO_ALLERGIES.test(text);
+  // "No meat, eggs and yogurt instead": the last words start something new.
+  return !m[1] && (/allerg|intoler/.test(m[0]) ? !NO_ALLERGIES.test(text)
+    : !/^ (?:and|or) [^.;!?]*\b(?:are|is|only|instead|please|every|for)\b/.test(text.slice(end)));
+}).map((m) => m[2] ?? m[3]).join(" ");
+/** "soy is fine", "eggs and tofu are both ok", "I eat soy". */
+const isFine = (food: string, text: string, clauses: string[]) =>
+  new RegExp(`${food}(?: is|(?:(?! (?:but|however|though|although|while|except|other|rest) )[^.;!?])* are)${FINE}`).test(text)
+  || clauses.some((c) => new RegExp(food).test(c) && /\b(?:eats?|can have|love|like|enjoy)\b/.test(c) && !/\b(?:no|not|never|cannot)\b|n'?t /.test(c));
 
 function cookingEffort(text: string): CookingEffortChoice | null {
   if (/\b(no|zero) cook(ing)?\b|\b(don'?t|can'?t|won'?t|never|do not) cook\b|\bno time to cook\b|\bwithout cooking\b/.test(text)) return "none";
@@ -59,10 +71,16 @@ export function localDietSuggestion(raw: string, kept: "rules" | "symptom" | "un
   if (kept === "symptom" || mentionsSymptom(text) || MEDICAL.test(text)) return { flags: {}, cookingEffort: null };
   const flags: Partial<Record<PreferenceFlag, number>> = {};
   if (/\bno meat (except|but) fish\b/.test(text)) flags.pescatarian = 1;
-  // Read as written and with lists joined: joining can only add a rule.
-  for (const clause of `${text}; ${joinLists(text)}`.split(CLAUSE_BREAK).map((p) => (p ?? "").trim()).filter(Boolean)) {
+  const clauses = text.split(CLAUSE_BREAK).map((p) => (p ?? "").trim()).filter(Boolean);
+  const lines = normalizeTasteText(raw.replace(/\n/g, "; ")), listed = listedFoods(lines);
+  for (const clause of clauses) {
     for (const [flag, pattern] of PRACTICES) if (pattern.test(clause) && !ENJOYS.test(clause)) flags[flag] = 1;
     for (const [flag, foods] of FOODS) if (governed(clause, foods)) flags[flag] = 1;
+  }
+  // A list can only add a rule, and never one for a food the text calls fine.
+  for (const [flag, foods] of FOODS) {
+    const food = `\\b(?:${foods})\\b`;
+    if (new RegExp(food).test(listed) && !isFine(food, lines, clauses)) flags[flag] = 1;
   }
   return { flags, cookingEffort: cookingEffort(text) };
 }
