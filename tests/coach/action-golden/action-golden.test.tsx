@@ -50,7 +50,7 @@ describe("action registry golden", () => {
 
   it("keeps wire schemas, kind list, and sample parses byte-identical", async () => {
     await snap(JSON.stringify(toGeminiSchema(providerActionSchema), null, 2), "provider-action.json");
-    await snap(JSON.stringify(toGeminiSchema(turnStepProviderSchema), null, 2), "provider-turn-step.json");
+    await snap(JSON.stringify(toGeminiSchema(turnStepProviderSchema, { describeLimits: true }), null, 2), "provider-turn-step.json");
     await snap(yearless(JSON.stringify(z.toJSONSchema(providerActionSchema), null, 2)), "provider-action.zod.json");
     await snap(yearless(JSON.stringify(sorted(z.toJSONSchema(flatCoachActionSchema)), null, 2)), "flat-action.json");
     await snap(json(ACTION_KINDS), "kinds.json");

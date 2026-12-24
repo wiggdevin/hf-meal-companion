@@ -27,5 +27,8 @@ export function laneCleared(name: LaneName): readonly DataClass[] {
   const provider = (LANES[name] as Lane).provider;
   return provider === null ? [] : CLEARED[provider];
 }
-export const REJECTS_MINIMAL_THINKING: ReadonlySet<string> =
+const REJECTS_MINIMAL_THINKING: ReadonlySet<string> =
   new Set(["gemini-3.8-flash", "gemini-3.7-flash"]);
+/** These models answer 400 to MINIMAL; LOW is their lowest level. Every Gemini 4 model is one of them (#313). */
+export const rejectsMinimalThinking = (model: string): boolean =>
+  model.startsWith("gemini-4-") || REJECTS_MINIMAL_THINKING.has(model);

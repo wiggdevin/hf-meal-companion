@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
   Stale: class ShoppingStaleRevision extends Error {},
   Failed: class ShoppingRequestFailed extends Error { constructor(m: string, readonly status = 500) { super(m); } },
   listPeriods: vi.fn(), getPeriod: vi.fn(), listPantry: vi.fn(), preview: vi.fn(), accept: vi.fn(),
-  createPeriod: vi.fn(), patchLine: vi.fn(), deletePeriod: vi.fn(), rename: vi.fn(), setCurrency: vi.fn(),
+  createPeriod: vi.fn(), patchLine: vi.fn(), deletePeriod: vi.fn(), rename: vi.fn(), setCurrency: vi.fn(), setPriceMode: vi.fn(),
   deleteLine: vi.fn(), addManual: vi.fn(), reconfirm: vi.fn(), loadPriceBook: vi.fn(),
 }));
 vi.mock("@/lib/foods/eligible-client", () => ({ loadEligibleLocalFoodIds: () => Promise.reject(new Error("offline")) }));
@@ -38,6 +38,7 @@ vi.mock("@/lib/shopping/stores-client", async (orig) => ({
 }));
 vi.mock("@/lib/shopping/list-client", () => ({
   deleteShoppingPeriod: mocks.deletePeriod, renameShoppingPeriod: mocks.rename, setShoppingPeriodCurrency: mocks.setCurrency,
+  setShoppingPeriodPriceMode: mocks.setPriceMode,
 }));
 vi.mock("@/lib/shopping-client", () => ({
   listShoppingPeriods: mocks.listPeriods, getShoppingPeriod: mocks.getPeriod, createShoppingPeriod: mocks.createPeriod,
@@ -252,6 +253,19 @@ describe("period lifecycle, preview/accept, stale lines, budget, and basket rese
     await waitFor(() => expect(mocks.deleteLine).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(mocks.getPeriod.mock.calls.length).toBe(before + 1));
   });
+});
+
+it("previews with the price mode just saved on the list, not the one the list opened with", async () => {
+  const listed = mkPeriod(SEP.id, d(0), d(6), null, { priceMode: "balanced", currency: "USD" });
+  setP(listed, [mkLine({ periodId: SEP.id, name: "Rice" })]);
+  mocks.setPriceMode.mockResolvedValue({ ...listed, priceMode: "save_money", revision: 2 });
+  await openRoot(); clickTab("Stores");
+  tap(await fBtn("Save money"));
+  await waitFor(() => expect(mocks.setPriceMode).toHaveBeenCalledWith(SEP.id, "save_money", 1, expect.any(String)));
+  openPlan(); clickBtn("Preview changes");
+  await waitFor(() => expect(mocks.preview).toHaveBeenCalledOnce());
+  const [input, period] = mocks.preview.mock.calls[0];
+  expect([input.draft.priceMode, period.priceMode, period.revision]).toEqual(["save_money", "save_money", 2]);
 });
 const hookSt = (hk: { result: { current: { prices: { status: string } } } }) => hk.result.current.prices.status;
 
