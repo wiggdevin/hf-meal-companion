@@ -134,4 +134,13 @@ describe("ProgramBuilder 3-step survey and review-before-write", () => {
     await screen.findByText(/Schedule and program restored\. The 3 new routines stay in Routines\./);
     expect(readActiveProgram(h)).toBeNull();
   });
+  it("keeps the days moved in the review when the answers are adjusted", () => {
+    render(<ProgramBuilder variant="inline" h={bind()} />);
+    const days = () => within(screen.getByRole("group", { name: "Move training days" })).getAllByRole("button", { pressed: true }).map((b) => b.getAttribute("aria-label"));
+    for (const name of ["Continue", "Continue", "Review plan"]) tap(name);
+    const usual = days(); tap(/^Wed/); const moved = days(); expect(moved).not.toEqual(usual);
+    tap("Adjust answers"); tap("35 min"); tap("Review plan"); expect(days()).toEqual(moved);
+    const count = (name: string) => fireEvent.click(within(screen.getByRole("group", { name: "Adjust days per week" })).getByRole("button", { name }));
+    count("4 days"); count("3 days"); expect(days()).toEqual(usual); tap("Adjust answers"); tap("Review plan"); expect(days()).toEqual(usual);
+  });
 });
