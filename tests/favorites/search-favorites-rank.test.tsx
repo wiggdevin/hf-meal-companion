@@ -91,6 +91,15 @@ it("keeps blocked and Avoid stars in place with tags, and never evicts allowed r
   expect(order()).toEqual(names([1, 2, 3, 4, 5]));
 });
 
+it("says that a food is not verified, also when its star moves it to the top", async () => {
+  state.hits = [hit(1), hit(2, { policy: BLOCKED }), hit(3, { policy: { verdict: "unverified" } })];
+  state.refs = { "catalog:3": "ref-3" }; state.favorites = [fav("ref-3", 1)];
+  await search();
+  await waitFor(() => expect(order()).toEqual(names([3, 1, 2])));
+  const said = (id: number) => screen.getAllByRole("button").find((b) => b.textContent?.includes(`Yogurt plain ${id}`))!.textContent!.includes("Not verified");
+  expect([1, 2, 3].map(said)).toEqual([false, false, true]);
+});
+
 it.each([SYNCED_EVENT, FAVORITES_CHANGED_EVENT])("rereads stars on %s", async (ev) => {
   await search();
   expect(order()).toEqual(names([1, 2, 3]));

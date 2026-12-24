@@ -11,7 +11,7 @@ export type CachedRevision = {
   per100g?: { kcal: number | null; protein: number | null; carbs: number | null; fat: number | null } | null;
   servingPortions?: Portion[]; defaultPortion?: Portion | null;
   gtin14?: string; food_ref_id?: string; allergen_tags?: string[]; policy?: PolicyVerdict;
-  rules_epoch?: number; membership_epoch?: number; cached_at: string;
+  rules_epoch?: number; membership_epoch?: number; verdict_epoch?: number; cached_at: string;
 };
 export async function getRevision(id: number, h: AccountHandle = accountHandle()): Promise<CachedRevision | undefined> {
   const row = (await (await openAccountDb(h)).get(CATALOG_STORE, id)) as CachedRevision | undefined;
