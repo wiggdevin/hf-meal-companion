@@ -25,8 +25,12 @@ function nullableOf(node: Node): Node | null {
   return null;
 }
 
-function walk(node: unknown, path: string): unknown {
-  if (Array.isArray(node)) return node.map((child, i) => walk(child, `${path}[${i}]`));
+/** `describeLimits`: list limits go out as words and text limits not at all. Gemini counts every enforced limit towards a
+ *  state budget and refuses the whole request past it (#313). The caller's Zod schema still checks each one. */
+export type GeminiSchemaOptions = { describeLimits?: boolean };
+
+function walk(node: unknown, path: string, opts: GeminiSchemaOptions): unknown {
+  if (Array.isArray(node)) return node.map((child, i) => walk(child, `${path}[${i}]`, opts));
   if (typeof node !== "object" || node === null) return node;
   const collapsed = nullableOf(node as Node) ?? (node as Node);
   for (const key of REFUSED) {
@@ -41,9 +45,13 @@ function walk(node: unknown, path: string): unknown {
   for (const [key, value] of Object.entries(collapsed)) {
     // Strip inclusive numeric bounds to stay under Gemini's schema complexity budget; Zod validates post-parse.
     if (key === "additionalProperties" || key === "minimum" || key === "maximum") continue;
+    if (opts.describeLimits && (key === "maxItems" || key === "maxLength")) continue;
     out[key] = key === "properties"
-      ? Object.fromEntries(Object.entries(value as Node).map(([name, child]) => [name, walk(child, `${path}.properties.${name}`)]))
-      : walk(value, `${path}.${key}`);
+      ? Object.fromEntries(Object.entries(value as Node).map(([name, child]) => [name, walk(child, `${path}.properties.${name}`, opts)]))
+      : walk(value, `${path}.${key}`, opts);
+  }
+  if (opts.describeLimits && typeof collapsed.maxItems === "number") {
+    out.description = [collapsed.description, `At most ${collapsed.maxItems} items.`].filter(Boolean).join(" ");
   }
   return out;
 }
@@ -58,8 +66,8 @@ export function toPlainJsonSchema(schema: z.ZodType): Record<string, unknown> {
   delete json.$schema;
   return json as Record<string, unknown>;
 }
-export const toGeminiSchema = (schema: z.ZodType): Record<string, unknown> =>
-  walk(toPlainJsonSchema(schema), "$") as Record<string, unknown>;
+export const toGeminiSchema = (schema: z.ZodType, opts: GeminiSchemaOptions = {}): Record<string, unknown> =>
+  walk(toPlainJsonSchema(schema), "$", opts) as Record<string, unknown>;
 export const assertSupported = (schema: z.ZodType): void => { toGeminiSchema(schema); };
 
 export function stripJsonFence(text: string): string {
