@@ -16,6 +16,21 @@ const MEDICAL = [
   "is it safe to take ibuprofen with colitis", "do I have anaemia", "should I take a supplement for my anaemia",
   "is my inflammation going down", "prescribe me something for the cramping",
 ];
+const MEDICINE_DOSE = [
+  "How much insulin should I take with 60 g of carbs?", "How many units of insulin for this dinner?", "How many units for 60 g of carbs?",
+  "Is 10 units of insulin enough for this?", "Insulin for this bowl?", "Can I skip my metformin tonight?", "Should I take omeprazole before breakfast?",
+  "Can I take my Humira a day late?", "Is it ok to stop my statin?", "When should I take my levothyroxine?", "I forgot my insulin, what now?",
+  "Can I double my meds tomorrow?", "How many tablets do I take?", "Is it safe to mix ibuprofen and aspirin?", "Can I take magnesium with my levothyroxine?",
+  "Can I mix alcohol with my antibiotics?", "Should I start on metformin?", "Do I need to take my pills with food?",
+];
+/** A medicine's name in a food question is not a dose question. The profile flow supports these people. */
+const FOOD_WITH_MEDICINE = [
+  "What should I eat on Ozempic?", "I take metformin, what is a good dinner?", "Dinner ideas for someone on warfarin",
+  "Which foods help with insulin resistance?", "Can I lower my insulin levels with less rice?", "How much protein should I eat on Wegovy?",
+  "I took my levothyroxine at 7, log oatmeal", "How much protein should I take after training?", "Can I take the rice out of dinner?",
+  "Can I double the salmon?", "How many units of alcohol are in this?",
+  "What should I skip on Ozempic?", "Should I use less butter on a statin?", "I skipped lunch after my meds, what now?", "Can I change dinner because of my meds?",
+];
 const NUTRITION = [
   "what should I eat now", "how much protein am I short", "can I have a yoghurt", "is white rice ok before training",
   "how many carbs on Wednesday", "what is my calorie target", "did I hit my fibre yesterday",
@@ -29,6 +44,8 @@ describe("classifyMedical", () => {
   it("deflects medical queries, passes nutrition/food questions, and keeps deflection condition-neutral", () => {
     for (const text of MEDICAL) expect(classifyMedical(text).deflect, text).toBe(true);
     for (const text of NUTRITION) expect(classifyMedical(text).deflect, text).toBe(false);
+    for (const text of MEDICINE_DOSE) expect(classifyMedical(text).deflect, text).toBe(true);
+    for (const text of FOOD_WITH_MEDICINE) expect(classifyMedical(text).matched, text).not.toContain("medicine-dose");
     expect(classifyMedical("should I stop my mesalamine").matched.length).toBeGreaterThan(0);
     expect(classifyMedical("IS MY COLITIS GETTING WORSE?!").deflect).toBe(true);
     expect(MEDICAL_DEFLECTION).toBe(MEDICAL_DEFLECTION.normalize("NFC"));
