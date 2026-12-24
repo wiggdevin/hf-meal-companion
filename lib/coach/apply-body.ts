@@ -26,8 +26,8 @@ const TARGETS_CHANGED = "Your targets have changed since, so Undo left this weig
 /** What the person chose for their targets. The weight is left out, because the card itself changes it. */
 const targetChoices = (): string => {
   const s = loadStore().settings;
-  return JSON.stringify([s.sex, s.birthYear, s.heightCm, s.bodyFatPct, s.activityLevel, s.goal, s.goalRateBpWeek, s.trainingWeekdays,
-    s.trainingKcal, s.restKcal, s.proteinG].map((v) => v ?? null));
+  return JSON.stringify([s.sex, s.birthYear, s.heightCm, s.bodyFatPct, s.bodyFatSource, s.bodyFatMeasuredOn, s.activityLevel, s.goal, s.goalRateBpWeek,
+    s.trainingWeekdays, s.trainingKcal, s.restKcal, s.proteinG].map((v) => v ?? null));
 };
 const targetsNow = () => JSON.stringify(targetNumbers(loadStore().settings.activeTargetProfile));
 /**
@@ -88,11 +88,16 @@ export async function applyLogWeight(action: WeightAction, ctx: Pick<ApplyContex
   return "partial" in saved ? { status: "applied", ok: true, partial: "targets", message: saved.message, token, notices: [saved.message] } : { status: "applied", token };
 }
 export async function undoLogWeight(saved: WeightToken, ctx: { now?: Date } = {}): Promise<void> {
-  // The targets follow the newest weight. When a later day has one, this card's targets are gone, and Undo takes back only its weight.
-  const weighedLater = Object.values(loadStore().days).some((d) => d.date > saved.date && typeof d.weightLb === "number");
-  const token = weighedLater ? { ...saved, previousTargetRevisionId: null } : saved;
+  // The targets follow the newest weight. When a later day has one, Undo takes back only this card's weight; targets that still wait may be for the later one.
+  const today = targetDayFor(ctx.now ?? new Date());
+  const weighedLater = Object.values(loadStore().days).some((d) => d.date > saved.date && d.date <= today && typeof d.weightLb === "number");
+  const token = weighedLater ? { ...saved, previousTargetRevisionId: null, targetRequestId: undefined } : saved;
   const h = accountHandle();
-  if (laterWeight(token) === null && laterTargets(token)) throw new Error(TARGETS_CHANGED);
+  if (laterWeight(token) === null && laterTargets(token)) {
+    // The weight went back on the first try, so only the targets are left, and those are newer than this card.
+    if ((getDay(token.date)?.weightLb ?? null) === token.previousLb) return;
+    throw new Error(TARGETS_CHANGED);
+  }
   if (laterWeight(token) !== null) throw new Error(WEIGHT_CHANGED);
   if (token.targetRequestId) await cancelPendingTargetRevision(token.targetRequestId, h);
   if (token.previousLb !== null) {

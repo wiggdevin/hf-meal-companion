@@ -127,6 +127,44 @@ describe("Undo of an older card", () => {
     expect(loadStore().settings.activeTargetProfile!.inputs!.weightKg).toBeCloseTo(kg, 2);
   });
 
+  it("puts the targets back when the later weight is dated after the phone's day", async () => {
+    const weighed = await weigh(60);
+    await weigh(62, "2026-10-21");
+    await undoLogWeight(weighed, ctx);
+    expect(revisions.at(-1)!.training).toEqual(revisions[0].training);
+  });
+
+  it("keeps the targets that wait when a later day has the same weight", async () => {
+    vi.stubGlobal("fetch", offline);
+    const first = await weigh(60, "2026-10-19");
+    await weigh(60);
+    vi.stubGlobal("fetch", server);
+    await undoLogWeight(first, ctx);
+    await online();
+    expect(getDay("2026-10-19")?.weightLb).toBeUndefined();
+    expect(revisions.at(-1)!.inputs!.weightKg).toBeCloseTo(60, 2);
+  });
+
+  it("keeps a body fat source set after a weigh-in", async () => {
+    const weighed = await weigh(60);
+    saveStore({ ...loadStore(), settings: { ...loadStore().settings, bodyFatSource: "dexa" } });
+    await expect(undoLogWeight(weighed, ctx)).rejects.toThrow("Your targets have changed since");
+  });
+
+  it("finishes a second try when the weight is back and the person set a target in between", async () => {
+    const weighed = await weigh(60);
+    vi.stubGlobal("fetch", (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(init?.body).includes('"restore"')) throw new TypeError("fetch failed");
+      return server(input, init);
+    }) as typeof fetch);
+    await expect(undoLogWeight(weighed, ctx)).rejects.toThrow();
+    vi.stubGlobal("fetch", server);
+    await kcal(2300);
+    await undoLogWeight(weighed, ctx);
+    expect(getDay(TODAY)?.weightLb).toBeUndefined();
+    expect(held()).toMatchObject({ phone: 2300, server: 2300 });
+  });
+
   it("keeps the rest-day target set after a training-day target card", async () => {
     const first = await kcal(2600);
     await kcal(1700, "rest");
