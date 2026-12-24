@@ -1861,6 +1861,33 @@
       "offlineBehaviour": "Works offline",
       "existingTest": "tests/coach/move-workout-action.test.ts, tests/coach/move-workout-phone.test.ts, tests/training/move-workout.test.ts",
       "authorityClass": "direct request"
+    },
+    {
+      "id": "ACT-075",
+      "description": "Swap, add or take out exercises of a planned workout, for one day or every week",
+      "ownerModule": "lib/training/exercise-client.ts:35",
+      "entryPoints": {
+        "ui": "none",
+        "dash": "lib/coach/actions/change-exercises.ts:1 -> lib/coach/apply-training.ts:33",
+        "mcp": "none",
+        "native": "none"
+      },
+      "dashActionKinds": [
+        "change_exercises"
+      ],
+      "dashInteractiveBlocks": [],
+      "mcpTools": [],
+      "accountScopeAndAuth": "Account-scoped device storage (writeAccountItem); for every week also the account's saved routine (POST /api/training/routines, requireUser)",
+      "requiredInputs": "workout, changes (one to seven: remove, add or both), optional date; without a date it is for every week",
+      "preview": "none",
+      "confirmation": "none (lib/coach/actions/confirm.ts:4)",
+      "idempotencyKey": "yes (lib/coach/apply-client.ts RUNS_ONCE receipt per actionId)",
+      "revisionOrStalenessCheck": "yes (the workout must have that name and hold those exercises; the saved routine by baseRev)",
+      "undo": "yes (lib/coach/apply-training.ts undoChangeExercises; refused after a later change of that workout)",
+      "policyOrAllergyCheckAtExecution": "none",
+      "offlineBehaviour": "Works offline; the saved routine then keeps its exercises, and the card says so",
+      "existingTest": "tests/coach/change-exercises-action.test.ts, tests/coach/change-exercises-phone.test.ts, tests/training/change-exercises.test.ts",
+      "authorityClass": "direct request"
     }
   ],
   "readOnlyMcpTools": [

@@ -1,0 +1,88 @@
+// change_exercises: swaps, adds or takes out exercises of a workout in the program that the person's phone holds, all of them or none.
+import { z } from "zod";
+import { groundedBaseSchema, LOCAL_DATE, localDate, type GroundedBase } from "@/lib/coach/actions/fields";
+import { dayLabel, displayName } from "@/lib/coach/actions/copy";
+import { act, clarify } from "@/lib/coach/actions/ground-kit";
+import type { ActionSpec } from "@/lib/coach/actions/spec";
+import { changeExercises, type ExerciseChange } from "@/lib/training/exercise-changes";
+import type { ExerciseReceipt } from "@/lib/training/exercise-client";
+import { MAX_EXERCISE_NAME, MAX_ROUTINE_NAME } from "@/lib/training/limits";
+import { exerciseKey } from "@/lib/training/shared";
+
+/** With "weekly" that makes the eight strings that an action can carry. */
+const MAX_CHANGES = 7;
+const exercise = z.string().min(1).max(MAX_EXERCISE_NAME), change = z.object({ remove: exercise.optional(), add: exercise.optional() });
+const input = z.object({ kind: z.literal("change_exercises"), workout: z.string().min(1).max(MAX_ROUTINE_NAME).optional(), date: localDate().optional(), everyWeek: z.boolean().optional(),
+  changes: z.array(change.refine((c) => c.remove || c.add)).min(1).max(MAX_CHANGES) });
+type Types = {
+  kind: "change_exercises"; input: z.infer<typeof input>;
+  /** Without a date it is for every week. */
+  action: GroundedBase & { kind: "change_exercises"; workout: string; date?: string; changes: ExerciseChange[] };
+  token: { kind: "change_exercises" } & ExerciseReceipt;
+};
+const said = ({ remove, add }: ExerciseChange) => !remove ? `Added ${add}` : add ? `Swapped ${remove} for ${add}` : `Took out ${remove}`;
+
+/** "Old -> New", "+ New" or "- Old". A bare name is one to add: it never takes anything out. */
+function readChange(text: string): ExerciseChange {
+  const pair = /^(?:swap:?\s+)?(.+?)(?:\s*(?:-+>|=>|→)\s*|\s+[-–]\s+)(.+)$/i.exec(text) ?? /^(?:swap|switch|replace):?\s+(.+?)\s+(?:for|with|to)\s+(.+)$/i.exec(text);
+  if (pair) return { remove: pair[1], add: pair[2] };
+  const out = /^(?:(?:remove|drop)(?:\s*:\s*|\s+)|[-−–]\s*)(.+)$/i.exec(text); if (out) return { remove: out[1] };
+  return { add: text.replace(/^(?:add(?:\s*:\s*|\s+)|\+\s*)/i, "") };
+}
+/** The exercise of the list that these words mean, when they can mean only one: "squats" in a list with one squat. */
+function meant(list: readonly string[], name: string): string {
+  const key = exerciseKey(name), words = key.split(" ").map((w) => w.replace(/s$/, "")), hits = list.filter((x) => words.every((w) => exerciseKey(x).includes(w)));
+  return list.find((x) => exerciseKey(x) === key) ?? (hits.length === 1 ? hits[0] : name);
+}
+
+export const changeExercisesOf: ActionSpec<Types> = {
+  kind: "change_exercises", input,
+  wire: {
+    named: ["date", "name"], stringsRest: { field: "changes", max: MAX_CHANGES + 1 }, fields: { changes: z.array(z.string().max(260)).max(MAX_CHANGES + 1) },
+    stringsDoc: ` — "Old -> New", "+ New" or "- Old" for each exercise, with "weekly" first for every week`,
+    // The date that the model wrote. One that was filled in for it does not count.
+    candidate: ({ kind, name, changes }, { date }) => {
+      const texts = (Array.isArray(changes) ? changes : []).filter((s): s is string => typeof s === "string").map((s) => s.trim()).filter(Boolean), often = /^(?:weekly|every week|once)$/i;
+      const day = typeof date === "string" ? /\d{4}-\d\d-\d\d/.exec(date)?.[0] ?? date : undefined;
+      return { kind, ...(name === undefined ? {} : { workout: name }), ...(day ? { date: day } : {}), ...(texts.some((s) => /^(?:weekly|every week)$/i.test(s)) ? { everyWeek: true } : {}), changes: texts.filter((s) => !often.test(s)).map(readChange) };
+    },
+  },
+  replay: z.object({ ...groundedBaseSchema, kind: z.literal("change_exercises"), workout: z.string().min(1).max(MAX_ROUTINE_NAME), date: z.string().regex(LOCAL_DATE).optional(), changes: z.array(change).min(1).max(MAX_CHANGES) }),
+  ground: async (value, { ports: { training } }) => {
+    if (!training?.plan) return clarify("I could not see the training plan of your phone just now, so no exercise changed.");
+    const { days, workouts } = training.plan, asked = value.workout && exerciseKey(value.workout), named = workouts.find((w) => exerciseKey(w.name) === asked);
+    // With no word for how often it is one time: the next day that has it.
+    const date = value.everyWeek ? undefined : value.date ?? days.find((d) => d.date >= training.today && d.workout === named?.name)?.date;
+    const day = days.find((d) => d.date === (date ?? value.date)), workout = named ?? (asked ? undefined : workouts.find((w) => w.name === day?.workout));
+    if (date && date < training.today) return clarify("That day is over, so no exercise changed. Pick today or a later day.");
+    if (date && !day) return clarify(`Your plan has no workout on ${dayLabel(date)}, so no exercise changed. Which one do you mean?`);
+    if (!workout) return clarify(`Which workout do you mean? Your plan has ${workouts.map((w) => w.name).join(", ") || "none"}.`);
+    if (!date && !value.everyWeek) return clarify(`${workout.name} has no day left in your plan, so no exercise changed.`);
+    if (date && day && day.workout !== workout.name) return clarify(`Your plan has ${day.workout} on ${dayLabel(date)}, not ${workout.name}, so no exercise changed. Which one do you mean?`);
+    if (workout.exercises.length === 0) return clarify(`Your plan holds only the name of ${workout.name}, so it has no exercises to change. A program from Train has them.`);
+    const list = (date && day?.exercises) || workout.exercises, changes = value.changes.map(({ remove, add }) => ({ ...(remove ? { remove: meant(list, remove) } : {}), ...(add ? { add: displayName(add.trim()) } : {}) }));
+    const after = changeExercises(list, changes);
+    if ("reason" in after) return clarify(`I did not change ${workout.name}. ${after.reason} It has ${list.join(", ")}.`);
+    return act((actionId) => ({ kind: "change_exercises", workout: workout.name, ...(date ? { date } : {}), changes, actionId, flagged: [] }));
+  },
+  history: (a) => ` ${a.workout} ${a.date ?? "every week"}: ${a.changes.map((c) => (!c.remove ? `+ ${c.add}` : c.add ? `${c.remove} → ${c.add}` : `- ${c.remove}`)).join("; ")}`,
+  prompt: { rank: 131, lines: [
+    "  change_exercises { name, date, stringArgs: [...changes] } — change the exercises of a planned workout.",
+    "    Call get_training first and copy the workout's name and the old exercises from its `plan`.",
+    "    A change is \"Old -> New\", \"+ New\" or \"- Old\". Put all of them in one action. date is the day",
+    "    they mean. When they mean from now on, leave date out and put \"weekly\" first. When they do not",
+    "    say, take the next day that has the workout, and offer every week. For a New that they did not",
+    "    name, pick one from `library` that trains the same muscles. It does not change a workout that",
+    "    they have started: there they tap Switch or add exercise. When something hurts, make the change",
+    "    they ask for, never say that a move is safe for it, and say who can: a doctor or physiotherapist.",
+  ] },
+  example: { rank: 131, lines: () => [
+    '  User: "no goblet squats today, give me something else"',
+    '  After get_training shows Full Body A today with Goblet squat:',
+    '  Final: { "kind": "final", "text": "Swapped Goblet squat for Dumbbell reverse lunge, today only. Want it every week?", "actions": [{ "kind": "change_exercises", "name": "Full Body A", "date": "<today>", "stringArgs": ["Goblet squat -> Dumbbell reverse lunge"] }] }',
+  ] },
+  card: {
+    title: (a) => a.changes.length === 1 ? said(a.changes[0]) : `Changed ${a.workout}`, pending: (a) => `Changing ${a.workout}`,
+    lines: (a) => [`${a.changes.length === 1 ? `${a.workout}, ` : ""}${a.date ? dayLabel(a.date) : "every week"}`, ...(a.changes.length === 1 ? [] : a.changes.map(said))].map((name) => ({ name: displayName(name), grams: null })),
+  },
+};

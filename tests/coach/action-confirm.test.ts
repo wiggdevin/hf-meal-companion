@@ -95,7 +95,7 @@ describe("needsConfirmation, ledger & lifecycle", () => {
       .toBe("undone");
     const { applyBindingFor } = await vi.importActual<typeof import("@/lib/coach/actions/apply")>("@/lib/coach/actions/apply");
     for (const k of ["remove_slot_item", "set_slot_item", "set_slot_meal", "move_slot", "shift_schedule", "move_entry",
-      "remove_from_eats", "log_weight", "restore_slot", "set_shopping_focus", "set_targets", "delete_entry", "update_profile", "move_workout"]) {
+      "remove_from_eats", "log_weight", "restore_slot", "set_shopping_focus", "set_targets", "delete_entry", "update_profile", "move_workout", "change_exercises"]) {
       expect(typeof applyBindingFor(k)?.undo, k).toBe("function");
     }
     expect(actionSpecFor("set_targets")!.card.title(UNGATED[3])).toBe("Both days kcal back to automatic · 50 g protein");

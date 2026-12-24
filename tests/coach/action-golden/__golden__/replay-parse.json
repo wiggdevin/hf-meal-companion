@@ -525,6 +525,39 @@
   {
     "ok": true,
     "data": {
+      "actionId": "a33",
+      "flagged": [],
+      "kind": "change_exercises",
+      "workout": "Upper Body",
+      "date": "2026-09-21",
+      "changes": [
+        {
+          "remove": "Push-up",
+          "add": "Pike push-up"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a34",
+      "flagged": [],
+      "kind": "change_exercises",
+      "workout": "Upper Body",
+      "changes": [
+        {
+          "add": "Forearm plank"
+        },
+        {
+          "remove": "Superman pull"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
       "actionId": "r1",
       "flagged": [],
       "kind": "log_meal",

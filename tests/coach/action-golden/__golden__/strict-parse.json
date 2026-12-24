@@ -212,6 +212,25 @@
     "ok": false
   },
   {
+    "ok": true,
+    "data": {
+      "kind": "change_exercises",
+      "workout": "Upper Body",
+      "changes": [
+        {
+          "remove": "Push-up",
+          "add": "Pike push-up"
+        }
+      ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
     "ok": false
   },
   {
@@ -398,6 +417,21 @@
       "kind": "remove_from_eats",
       "name": "salmon"
     }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
   },
   {
     "ok": false
