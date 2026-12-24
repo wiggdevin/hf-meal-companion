@@ -1,0 +1,78 @@
+# Chef partners
+
+A chef uses a normal account and applies on top of it to cook for other people. People find a chef in
+the app and then talk to them directly. Everything stays off until `CHEF_PARTNERS_ENABLED=1`.
+
+## What it is, and what it is not
+- **Introductions only.** No order, no booking and no payment happens in the app. The price on the page is
+  the chef's own. Taking payments is a separate decision with its own spec and legal review.
+- **No safety promise.** The app says what was checked and when, never that a chef or a meal is safe,
+  certified or free from an allergen. A chef's meal gets no allergy verdict, and nothing in `lib/policy`
+  reads these tables.
+- **Nothing about a person goes to a chef.** Not their name, foods, allergies, targets or health data. The
+  chef sees how many people asked for the contact. What to tell the chef is up to the person.
+
+## From account to listing
+1. Anyone with an account opens the application: how they cook, name, place, price, a few words, contact,
+   papers. It is saved as a draft after every step.
+2. The chef agrees to the terms and sends it. The version of the terms and the time are stored.
+3. A reviewer checks each paper with whoever issued it, tastes the food, and approves, asks for a change or
+   declines, with a note the chef reads.
+4. An approved chef is listed for as long as every check holds.
+
+An edit after approval goes through review again. The approved words stay up until then: `listing` is what
+the chef edits, `live` is what was approved, and other people only ever see `live`.
+
+## The checks
+| Check | Cooks at your home | Delivers meals | Ends |
+|---|---|---|---|
+| Identity | yes | yes | no |
+| Food safety certificate | yes | yes | yes |
+| Licensed kitchen | no | yes | yes |
+| Liability insurance | yes | yes | yes |
+| Background check | yes | no | yes |
+| Tasting by the team | yes | yes | no |
+
+- **A chef who sells food cooked in a private kitchen of their own is not listed.** The rules differ by state
+  and some put duties on the app that lists them.
+- The issuer, the number and the end date are stored. A scan, a photo of an ID or a background report is
+  never stored: the reviewer looks at those with the provider that made them.
+- The database computes on every read who is listed (`social.chef_partners_shown`): approved, not away, not
+  on hold, every check verified and in date. An insurance that ends takes the chef off without a job.
+- Identity and background belong to the legal name they were done for. With another name, the next approval
+  needs both again.
+- A renewed paper waits next to the verified one, so a chef can renew early and stay listed.
+
+## Featured
+Featured chefs come first, each with the reason in words. `pick` was chosen by the team. `paid` is a paid
+spot and the page says "Sponsored". A tie between a chef and the people who run the app belongs in the
+reason. A featured chef passes the same checks, and stops being shown the day one ends.
+
+## When something goes wrong
+- Anyone can report a chef who is listed. An illness, allergy or safety report from a person who had asked
+  for the contact takes the chef off the list at once, until a reviewer has looked at it. The chef is told
+  the listing is paused, not who reported it.
+- One person can do that to one chef once. Later reports still reach the reviewer.
+- A reviewer can put a chef on hold at any time.
+- Setting `CHEF_PARTNERS_ENABLED` to anything but `1` hides all of it.
+
+## Who can do what
+| Who | Can |
+|---|---|
+| Signed-in person | See the list, ask for one chef's contact, report a chef |
+| Chef | See and edit their own row, send it, switch it off |
+| Reviewer (`CHEF_REVIEWER_USER_IDS`) | See every application, check papers, approve, decline, hold, feature |
+
+The tables are in the private `social` schema. RLS is on and forced without a policy, and neither `anon` nor
+`authenticated` holds a grant: only the server reads or writes them, with the user id of the session. A
+reviewer cannot review their own row. Every decision is in `social.chef_partner_events`. Contact details are
+in no list; they are handed out one chef at a time, with a limit, and each time is noted once a day.
+Deleting the account deletes the chef's row, papers, leads and reports.
+
+## Before it is switched on
+1. The migration is applied and `CHEF_REVIEWER_USER_IDS` is set.
+2. A lawyer has read the terms and the checks for each state a chef may be listed in.
+3. Somebody is named to answer a report the same day.
+
+## Tests
+`tests/migrations/chef-partners-db.test.ts` runs the rules above against a real Postgres.
