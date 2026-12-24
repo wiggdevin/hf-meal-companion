@@ -242,6 +242,9 @@ export function labelFoodOf(
   };
 }
 
+const rulesVersionOf = (client: SupabaseClient, userId: string): Promise<number | null> =>
+  readRulesToken(client, userId).then((token) => token.rulesVersion, () => null);
+
 export async function proposeDraft(
   client: SupabaseClient, admin: SupabaseClient, userId: string, req: ProposeRequest, deps: CaptureDeps = {},
 ): Promise<ProposeResponse> {
@@ -256,13 +259,13 @@ export async function proposeDraft(
   const capsRead = readCaps(admin, userId); capsRead.catch(() => undefined);
   const key: ClaimKey = { userId, purpose, inputHash };
   // Read before the rules themselves, so a change in between makes the kept draft old.
-  const rules = readRulesToken(client, userId).then((token) => token.rulesVersion, () => null);
+  const rules = rulesVersionOf(client, userId);
   const claim = await claimUnderRules(admin, key, rules);
   if (claim.kind === "ready") return claim.draft;
   if (claim.kind === "running" || claim.kind === "saved") throw new DuplicateRequest();
   const claimId = claim.kind === "claimed" ? claim.claimId : null;
   try {
-    const response = await proposeClaimed(client, admin, userId, req, deps, { purpose, media, text, payload, inputHash, capsRead });
+    const response = await proposeClaimed(client, admin, userId, req, deps, { purpose, media, text, payload, inputHash, capsRead, rules });
     if (claimId) await storeDraft(admin, key, claimId, response, await rules);
     return response;
   } catch (error) { if (claimId) await releaseClaim(admin, key, claimId); throw error; }
@@ -271,7 +274,7 @@ export async function proposeDraft(
 async function proposeClaimed(
   client: SupabaseClient, admin: SupabaseClient, userId: string, req: ProposeRequest, deps: CaptureDeps,
   c: { purpose: CapturePurpose; media: Media | null; text: string | undefined;
-    payload: ReturnType<typeof capturePayload>; inputHash: string; capsRead: Promise<CapRead> },
+    payload: ReturnType<typeof capturePayload>; inputHash: string; capsRead: Promise<CapRead>; rules: Promise<number | null> },
 ): Promise<ProposeResponse> {
   const { purpose, media, text, payload, inputHash } = c;
   const caps = await c.capsRead;
@@ -298,10 +301,20 @@ async function proposeClaimed(
   };
   const parsed = purpose === "photoToItems" ? withoutCutWords(read) : read;
   const groundStarted = Date.now();
-  const profile = await readVerdictProfile(client, userId);
   const searchFoods = deps.searchFoods ?? searchFoodsImpl;
-  const results = await Promise.all(parsed.items.map((item) =>
-    groundItem(client, userId, item, label, profile, searchFoods).catch((e: unknown) => ungroundable(item, e))));
+  const judge = async () => {
+    const profile = await readVerdictProfile(client, userId);
+    return { profile, results: await Promise.all(parsed.items.map((item) =>
+      groundItem(client, userId, item, label, profile, searchFoods).catch((e: unknown) => ungroundable(item, e)))) };
+  };
+  let judged = await judge(), rulesVersion = await c.rules;
+  // A rule saved while the foods were judged: judge them again under it. The number of turns is only a stop.
+  for (let turn = 0; turn < 3; turn += 1) {
+    const now = await rulesVersionOf(client, userId);
+    if (now === rulesVersion) break;
+    rulesVersion = now; judged = await judge();
+  }
+  const { profile, results } = judged;
   const groundMs = Date.now() - groundStarted;
   const path = mediaPathOf(req);
   const labelFood = labelFoodOf(label, profile, results[0]?.storedEvidence,

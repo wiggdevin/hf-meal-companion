@@ -21,13 +21,15 @@ export async function readStoredProfileInstances(client: SupabaseClient, userId:
   if (error) throw new HttpError(500, "internal", "Could not read dietary profiles.");
   return ((data ?? []) as Row[]).map(instanceFromRow);
 }
-/** The diet choices from the setup (vegetarian, halal, no eggs …). `readable` is false when the stored list is damaged. */
+const isKnownFlag = (flag: unknown) => typeof flag === "string" && normalizePreferenceFlags([flag]).length === 1;
+/** The diet choices from the setup (vegetarian, halal, no eggs …). `readable` is false when the stored list is damaged or
+ *  names a choice that this app does not know. An account that never made a choice has no list, and that is readable. */
 export async function readLegacySettings(client: SupabaseClient, userId: string) {
   let row: { diet_prefs?: { flags?: unknown } | null; changed_at?: string | null; onboarded_at?: string | null } | null;
   try { row = await readUserSettings(client, userId, "diet_prefs, changed_at, onboarded_at"); }
   catch { throw new HttpError(500, "internal", "Could not read dietary profiles."); }
-  const rawFlags = row?.diet_prefs?.flags ?? [];
-  const readable = Array.isArray(rawFlags) && rawFlags.every((f) => typeof f === "string");
+  const prefs = row?.diet_prefs ?? {}, rawFlags = prefs.flags === undefined ? [] : prefs.flags;
+  const readable = typeof prefs === "object" && !Array.isArray(prefs) && Array.isArray(rawFlags) && rawFlags.every(isKnownFlag);
   const flags = normalizePreferenceFlags(Array.isArray(rawFlags) ? rawFlags.filter((f): f is string => typeof f === "string") : []);
   return { flags: flags as LegacyPreferenceFlag[], readable, since: row?.changed_at ?? row?.onboarded_at ?? "1970-01-01T00:00:00.000Z" };
 }

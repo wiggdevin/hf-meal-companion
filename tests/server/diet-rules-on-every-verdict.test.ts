@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hydrateFoodSearch } from "@/lib/coach/blocks/hydrate-food-search";
 import { loadSuggestionEvidence, suggestionFoodIdentity } from "@/lib/coach/suggest-policy";
 import { suggestionPolicyEvidence } from "@/lib/coach/suggest-verdict";
-import { evaluatePolicy } from "@/lib/policy/constraints";
+import { evaluatePolicy, resolvePolicyVerdict } from "@/lib/policy/constraints";
 import { PREFERENCE_FLAGS } from "@/lib/profile/onboarding-state";
 import { resolveBarcode } from "@/lib/server/barcode";
 import { proposeDraft } from "@/lib/server/capture";
@@ -24,7 +24,7 @@ const noPork = (over: Record<string, unknown> = {}) => [{ user_id: A, profile_id
   rules: [{ id: "halal::pork", profileId: "halal", facet: "pork", strength: "never", hardBasis: "religious",
     evidenceStrength: "religious_rule", confirmation: "confirmed", expiresAt: null, ...over }], options: {}, notes: null }];
 
-function db(description: string, diet: Diet, down: readonly string[] = [], customRules: unknown[] = []) {
+function db(description: string, diet: Diet, down: readonly string[] = [], customRules: unknown[] = [], pref?: string) {
   const version = { version_label: "v1", is_active: true, imported_at: DAY };
   const text = { food_revision_id: 34, seq: 1, name: description, allergen_tags: [], raw_text: null };
   const settings = { changed_at: DAY, onboarded_at: DAY }, groups = /beans/i.test(description) ? ["beans"] : [];
@@ -34,7 +34,7 @@ function db(description: string, diet: Diet, down: readonly string[] = [], custo
     catalog_food_revisions: [{ id: 34, catalog_food_id: 12, description, brand: "Acme", category: null, policy_categories: groups, prep_state: null,
       quality_class: "crowd", quality_flags: [], is_active: true, catalog_versions: version, catalog_foods: { source: "off" },
       catalog_food_nutrients: [], catalog_portions: [], catalog_ingredients: [text] }],
-    catalog_ingredients: [text], catalog_portions: [], catalog_food_nutrients: [], user_foods: [], user_food_prefs: [],
+    catalog_ingredients: [text], catalog_portions: [], catalog_food_nutrients: [], user_foods: [], user_food_prefs: pref ? [{ user_id: A, food_ref_id: REF, status: pref }] : [],
     food_refs: [{ id: REF, kind: "catalog", catalog_food_id: 12 }], food_allergen_evidence: [], user_allergen_checks: [],
     constraint_profiles: [A, B].map((user_id) => ({ user_id, ...rules })), user_settings: [A, B].map((user_id) => ({ user_id, ...settings, diet_prefs: user_id === A ? dietPrefs : {} })),
     user_dietary_profiles: diet === "error" ? [] : diet,
@@ -55,11 +55,9 @@ async function captured(description: string, diet: Diet, user: string) {
   });
   return draft.items[0].policy;
 }
-async function coachBarcode(client: ReturnType<typeof db>, user = A) {
-  const draft = await barcodeDraft(client, user, { kind: "barcode", gtin14: GTIN, revisionId: "34", foodRefId: REF } as never);
-  if (!("status" in draft) || draft.status !== "resolved") throw new Error("no match");
-  return draft.match.policy;
-}
+const coachCard = (client: ReturnType<typeof db>, user = A) =>
+  barcodeDraft(client, user, { kind: "barcode", gtin14: GTIN, revisionId: "34", foodRefId: REF } as never);
+const coachBarcode = async (client: ReturnType<typeof db>, user = A) => (await coachCard(client, user)).draft.match.policy;
 const PATHS: [string, (food: string, diet: Diet, user: string) => Promise<{ verdict: string; reason?: string }>][] = [
   ["search", async (food, diet, user) => (await searchFoods(db(food, diet), { q: food }, user)).hits[0].policy],
   ["food details", async (food, diet, user) => (await getFoodDetail(db(food, diet), 12, user)).policy],
@@ -98,9 +96,24 @@ describe.each(PATHS)("diet choices from the setup: %s", (_name, verdictOf) => {
     dietPrefs = { flags: ["vegetarian"] };
     expect(await verdictOf("Lasagna", [], A)).toMatchObject({ verdict: "unverified" });
   });
-  it("never says a food fits when the stored choices are damaged", async () => {
-    dietPrefs = { flags: "vegetarian" };
+  it.each([["one word", "vegetarian"], ["null", null], ["no list", { vegetarian: true }], ["a number", ["vegetarian", 3]], ["an unknown word", ["vegetarian", "vegetariann"]],
+    ["only an unknown word", ["vegetariann"]]])("never says a food fits when the stored choices are damaged: %s", async (_kind, flags) => {
+    dietPrefs = { flags };
     expect(await verdictOf("Rice crackers", [], A)).toMatchObject({ verdict: "unverified" });
+    if (Array.isArray(flags) && flags.length > 1) expect(await verdictOf("Pork sausage", [], A)).toMatchObject({ verdict: "blocked", reason: "facet:meat" });
+  });
+  it("reads an account without choices, and an older name of a choice", async () => {
+    for (const none of [null, {}, { water: { unit: "ml" } }, { flags: [] }]) {
+      dietPrefs = none as never;
+      expect(await verdictOf("Rice crackers", [], A), JSON.stringify(none)).toMatchObject({ verdict: "allowed" });
+    }
+    for (const food of ["Peanuts", "Rice crackers"]) {
+      dietPrefs = { flags: ["no_nuts"] };
+      const older = await verdictOf(food, [], A);
+      dietPrefs = { flags: ["no_peanuts"] };
+      expect(older, food).toEqual(await verdictOf(food, [], A));
+      expect(older).toMatchObject(food === "Peanuts" ? { verdict: "blocked", reason: "allergen:peanut" } : { verdict: "unverified" });
+    }
   });
   it("goes on blocking by a choice while the confirmed diet rules cannot be read", async () => {
     dietPrefs = { flags: ["vegetarian"] };
@@ -149,6 +162,38 @@ it("a captured food of a group that a diet choice bans is blocked, also when onl
     searchFoods: (async () => ({ hits: [hit], queryClass: "generic", autoResolve: null, catalogVersion: "v1" })) as never, adviseRoles: async () => new Map(),
   });
   expect(draft.items[0].policy).toMatchObject({ verdict: "blocked" });
+});
+
+it("the coach still lets a person log a product that only a choice from the setup blocks", async () => {
+  dietPrefs = { flags: ["vegetarian", "no_eggs"] };
+  const card = async (food: string, diet: Diet = [], own: unknown[] = [], pref?: string) => {
+    const client = db(food, diet, [], own, pref), { draft, policy } = await coachCard(client);
+    return [draft.match.policy.verdict, policy];
+  };
+  expect(await card("Pork sausage")).toEqual(["blocked", { blocked: false }]);
+  expect(await card("Boiled eggs")).toEqual(["blocked", { blocked: false }]);
+  // Every other rule stops the card as before, also next to such a choice.
+  expect(await card("Pork sausage", noPork())).toEqual(["blocked", { blocked: true, reason: "rule:pork", blockedItemIds: [REF] }]);
+  expect(await card("Pork sausage", [], [], "avoid")).toEqual(["blocked", { blocked: true, reason: "avoid_list", blockedItemIds: [REF] }]);
+  expect(await card("Pork sausage", [], [{ id: REF, kind: "ingredient", text: "pork" }]))
+    .toEqual(["blocked", { blocked: true, reason: "rule:custom_ingredient:pork", blockedItemIds: [REF] }]);
+});
+
+it("sends an installed app at most 40 marks, and the verdict still follows from them", () => {
+  const own = (texts: string[]) => texts.map((text, i) => ({ id: `11111111-1111-4111-8111-1111111111${10 + i}`, kind: "ingredient" as const, text }));
+  const food = { foodRefId: REF, foodName: "Rice crackers", allergenTags: [], category: null, rowRead: true as const, onEatsList: false, onAvoidList: false };
+  const spices = Array.from({ length: 29 }, (_, i) => `spice ${i}`), chosen = { preferenceFlags: [...PREFERENCE_FLAGS] };
+  // Twenty confirmed rules of the diet picker, for an account that chose nothing in the setup.
+  const confirmed = { profileRules: { asOf: new Date(DAY), items: Array.from({ length: 20 }, (_, i) => ({ ...noPork()[0].rules[0], facet: `contains_ingredient:herb ${i}` })) } as never };
+  for (const [last, verdict] of [["spice 29", "unverified"], ["rice", "blocked"]]) for (const more of [chosen, confirmed]) {
+    const rules = { avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [], conditions: [], custom_rules: own([...spices, last]), ...more };
+    const all = evaluatePolicy(rules, { ...food, ...(more === chosen ? chosen : {}) }), sent = judgeFood(rules, food);
+    expect(all.marks!.length).toBeGreaterThan(40);
+    expect(sent.marks).toHaveLength(40);
+    expect([sent.verdict, sent.reason]).toEqual([verdict, all.reason]);
+    expect(resolvePolicyVerdict(sent.marks!)).toEqual(resolvePolicyVerdict(all.marks!));
+    if (verdict === "blocked") expect(sent.marks![0]).toMatchObject({ facet: "custom_ingredient:rice", outcome: "present" });
+  }
 });
 
 it("the coach can answer for many own rules together with many diet choices", async () => {

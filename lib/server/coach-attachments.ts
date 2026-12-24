@@ -4,7 +4,7 @@ import type { BarcodeMatch } from "@/lib/barcode/client";
 import type { CoachAttachment } from "@/lib/coach/attachments";
 import { toMessageView, type CoachMessageView } from "@/lib/coach/message-view";
 import { AFTER_RESPONSE_BUDGET_MS } from "@/lib/coach/turn";
-import { captureDraftSchema, type LogDraftBlockV1 } from "@/lib/coach/ui-blocks";
+import { barcodeDraftSchema, proposeDraftSchema, type LogDraftBlockV1, type ResolvedBarcodeDraft } from "@/lib/coach/ui-blocks";
 import type { CoachTurnRequest, CoachTurnResponse } from "@/lib/coach/types";
 import { completenessText } from "@/lib/foods/catalog-ingredients";
 import { assertChatCapacity, loadTurnPair, nextSeq, persist, resolveThread, type MessageRow }
@@ -54,7 +54,7 @@ const elapsed = (startedAt: number, now: () => number) => Math.max(0, now() - st
 /** Exported for concurrency testing; production calls enter through `runAttachmentTurn`. */
 export async function barcodeDraft(
   client: SupabaseClient, userId: string, attachment: Extract<CoachAttachment, { kind: "barcode" }>,
-) {
+): Promise<{ draft: ResolvedBarcodeDraft; policy: LogDraftBlockV1["policy"] }> {
   const revisionId = Number(attachment.revisionId);
   if (!Number.isSafeInteger(revisionId) || revisionId <= 0) mismatch();
   const revisionRead = await client.from("catalog_food_revisions").select(REVISION_SELECT).eq("id", revisionId).maybeSingle();
@@ -81,7 +81,7 @@ export async function barcodeDraft(
   if (barcodeRead.error || refRead.error) throw new HttpError(500, "catalog_failed", "That product could not be checked right now.");
   if (!barcode || !ref || barcode.catalog_food_id !== revision.catalog_food_id || ref.catalog_food_id !== revision.catalog_food_id) mismatch();
   const status = (prefRead.data as { status?: string } | null)?.status;
-  const policy = judgeFood(profile, {
+  const evidence = {
     ...policyEvidence({
       foodRefId: attachment.foodRefId, prefStatus: status === "eats" || status === "avoid" ? status : null,
       description: revision.description, category: revision.category,
@@ -89,7 +89,10 @@ export async function barcodeDraft(
       qualityFlags: revision.quality_flags ?? [], ingredientCount: ingredients.length, allergenTags,
     }),
     ...facts, foodName: revision.description, foodBrand: revision.brand, packaged: true,
-  });
+  };
+  const policy = judgeFood(profile, evidence);
+  // Only a diet choice from the setup blocks it: the card warns and still offers "Log it", as the scanner does.
+  const rule = judgeFood({ ...profile, preferenceFlags: [] }, evidence);
   const per100g: Record<string, number | null> = {};
   for (const n of revision.catalog_food_nutrients ?? []) per100g[n.nutrient_code] = n.amount_per_100g;
   const match: BarcodeMatch = {
@@ -100,15 +103,14 @@ export async function barcodeDraft(
       .map((p) => ({ id: p.id, description: p.description, gramWeight: Number(p.gram_weight), isDefault: p.is_default })),
     ingredientsText, allergenTags, attribution: attributionFor(barcode.source, revision.catalog_versions.version_label), policy,
   };
-  return captureDraftSchema.parse({ status: "resolved", gtin14: attachment.gtin14, cached: false, match });
+  return {
+    draft: barcodeDraftSchema.parse({ status: "resolved", gtin14: attachment.gtin14, cached: false, match }),
+    policy: rule.verdict !== "blocked" ? { blocked: false }
+      : { blocked: true, ...(rule.reason ? { reason: rule.reason } : {}), blockedItemIds: [attachment.foodRefId] },
+  };
 }
 
-function blockPolicy(draft: ReturnType<typeof captureDraftSchema.parse>) {
-  if ("status" in draft) {
-    const blocked = draft.match.policy.verdict === "blocked";
-    return { blocked, ...(draft.match.policy.reason ? { reason: draft.match.policy.reason } : {}),
-      ...(blocked ? { blockedItemIds: [draft.match.foodRefId] } : {}) };
-  }
+function capturePolicy(draft: ReturnType<typeof proposeDraftSchema.parse>): LogDraftBlockV1["policy"] {
   const blocked = draft.items.filter((i) => i.policy.verdict === "blocked");
   const reason = blocked.find((i) => i.policy.reason)?.policy.reason;
   const blockedItemIds = blocked.flatMap((i) => i.foodRefId ? [i.foodRefId] : []);
@@ -175,16 +177,16 @@ export async function runAttachmentTurn(
   const slotField = req.attachment.slot ? { slot: req.attachment.slot } : {};
   const start = deps.now();
   const clockTz = accountClock(req, start).tz;
-  const makeBlock = (draft: ReturnType<typeof captureDraftSchema.parse>, stamp: ReturnType<typeof stampCapture>): LogDraftBlockV1 => ({
+  const makeBlock = ({ draft, policy }: Pick<LogDraftBlockV1, "draft" | "policy">, stamp: ReturnType<typeof stampCapture>): LogDraftBlockV1 => ({
     kind: "log_draft", v: 1, id: deps.newId(), localDate: req.attachment.localDate, ...stamp, ...slotField,
     ...(req.attachment.kind === "barcode" ? { source: "barcode" as const } : { source: "capture" as const, method: req.attachment.method }),
-    draft, policy: blockPolicy(draft), status: "pending",
+    draft, policy, status: "pending",
   });
   if (req.attachment.kind === "barcode") {
     const stamp = stampCapture(req.attachment, req.attachment.scannedAt, clockTz, start);
-    const draft = await barcodeDraft(client, userId, req.attachment);
+    const checked = await barcodeDraft(client, userId, req.attachment);
     return persistReply(client, admin, userId, req, deps,
-      "Here's what I found — check the portion and log it.", elapsed(start, deps.now), makeBlock(draft, stamp));
+      "Here's what I found — check the portion and log it.", elapsed(start, deps.now), makeBlock(checked, stamp));
   }
   if (!req.attachment.mediaPath.startsWith(`media/${userId}/`)) {
     throw new HttpError(400, "attachment_mismatch", "That photo is not available for this account.");
@@ -195,9 +197,10 @@ export async function runAttachmentTurn(
       method: req.attachment.method, mediaPath: req.attachment.mediaPath,
       localDate: req.attachment.localDate, tz: clockTz, ...slotField,
     });
+    const draft = proposeDraftSchema.parse(proposed);
     return persistReply(client, admin, userId, req, deps,
       "Here's what I found — check it and log it.", elapsed(start, deps.now),
-      makeBlock(captureDraftSchema.parse(proposed), stamp));
+      makeBlock({ draft, policy: capturePolicy(draft) }, stamp));
   } catch (error) {
     if (error instanceof HttpError && error.code !== "provider_unavailable" && error.code !== "schema_invalid") throw error;
     logErr("coach capture attachment failed", error);

@@ -39,7 +39,7 @@ export type PolicyMark = z.infer<typeof policyMarkSchema>;
 const allergenFindingSchema = z.object({ allergen: str(80), outcome: z.enum(["present", "absent", "unknown"]), text: str(240) });
 const policyVerdictSchema = z.object({
   verdict: z.enum(["allowed", "blocked", "unverified"]), reason: optStr(200),
-  marks: z.array(policyMarkSchema).max(120).optional(),
+  marks: z.array(policyMarkSchema).max(40).optional(),
   allergens: z.array(allergenFindingSchema.extend({ checkable: z.boolean() })).max(20).optional(),
 });
 const portionSchema = z.object({ id: z.number().int(), description: str(160), gramWeight: z.number().positive(), isDefault: z.boolean() });

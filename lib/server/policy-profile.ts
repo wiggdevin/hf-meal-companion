@@ -1,6 +1,6 @@
 // Loads constraint_profiles and dietary-profile hard rules in parallel; legacy flags stay on preferenceFlags only.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { evaluatePolicy, type ConstraintProfile, type PolicyEvidence, type PolicyVerdict } from "@/lib/policy/constraints";
+import { evaluatePolicy, unresolvedFacets, type ConstraintProfile, type PolicyEvidence, type PolicyMark, type PolicyVerdict } from "@/lib/policy/constraints";
 import type { PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
 import { activeHardRulesFor } from "@/lib/policy/profiles/account-rules";
 import type { ProfileRuleSet } from "@/lib/policy/profiles/hard-rules";
@@ -31,12 +31,21 @@ const UNREADABLE: ProfileRuleSet["items"][number] = {
 
 export type VerdictProfile = ConstraintProfile & { preferenceFlags?: readonly PolicyPreferenceFlag[] };
 const STRICTEST_FIRST: PolicyVerdict["verdict"][] = ["blocked", "unverified", "allowed"];
+/** An installed app refuses a coach card with more marks than this on one food. */
+const MAX_MARKS = 40;
+/** What decides the verdict comes first, so the marks that are left out never change it. */
+function withFewMarks(policy: PolicyVerdict): PolicyVerdict {
+  if (!policy.marks || policy.marks.length <= MAX_MARKS) return policy;
+  const open = unresolvedFacets(policy.marks);
+  const place = (m: PolicyMark) => m.outcome === "present" ? 0 : m.outcome === "absent" ? 2 : open.has(m.facet) ? 1 : 3;
+  return { ...policy, marks: [...policy.marks].sort((a, b) => place(a) - place(b)).slice(0, MAX_MARKS) };
+}
 /** One food under all rules of the account. The diet choices from the setup count as in the plan and the log, and never clear a food. */
 export function judgeFood(profile: VerdictProfile, evidence: PolicyEvidence): PolicyVerdict {
   const plain = evaluatePolicy(profile, evidence);
-  if (!profile.preferenceFlags?.length) return plain;
+  if (!profile.preferenceFlags?.length) return withFewMarks(plain);
   const judged = evaluatePolicy(profile, { ...evidence, preferenceFlags: profile.preferenceFlags });
-  return STRICTEST_FIRST.indexOf(plain.verdict) < STRICTEST_FIRST.indexOf(judged.verdict) ? plain : judged;
+  return withFewMarks(STRICTEST_FIRST.indexOf(plain.verdict) < STRICTEST_FIRST.indexOf(judged.verdict) ? plain : judged);
 }
 
 /** The rules behind a verdict on a searched, scanned or photographed food. A failed read of the diet rules clears no food. */
