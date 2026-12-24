@@ -96,6 +96,8 @@ export function useStarterStep(
 
   return {
     choices: current ? choices : null, marks, error, settled,
+    // Saved and tapped foods stay in the list without a mark, so no other row moves under the finger and the mark can come back.
+    listed: [...Object.keys(own).filter((id) => own[id] !== "neutral"), ...Object.keys(tapped)],
     changes: Object.fromEntries(Object.entries(marks).filter(([id, m]) => m !== (own[id] ?? "neutral"))),
     retry: () => setRevision((v) => v + 1), reread,
     mark: (id: string, value: StarterMark) => {

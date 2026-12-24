@@ -16,7 +16,7 @@ import type { AllergySafetyAnswer } from "./AllergyConditionGate";
 const ROLES: readonly FoodRole[] = ["protein", "carb", "fat"];
 type FoodsStepProps = {
   choices: readonly Starter[]; marks: Record<string, StarterMark>; onMark: (id: string, mark: StarterMark) => void;
-  plannedMeals?: number; safetyAnswered?: boolean; onRulesConfirmed?: () => Promise<unknown> | void; settled?: boolean;
+  plannedMeals?: number; safetyAnswered?: boolean; onRulesConfirmed?: () => Promise<unknown> | void; settled?: boolean; listed?: readonly string[];
 };
 
 const VarietyHint = ({ eligibleProteins }: { eligibleProteins: number }) => <>
@@ -79,9 +79,9 @@ function FallingFoodsStep({ choices, marks, onMark, plannedMeals, safetyAnswered
   </>;
 }
 
-function ClassicFoodsGrid({ choices, marks, onMark, settled = false }: FoodsStepProps) {
+function ClassicFoodsGrid({ choices, marks, onMark, settled = false, listed = [] }: FoodsStepProps) {
   const [search, setSearch] = useState(""); const query = search.trim().toLowerCase(); const allowed = new Set(choices.map((i) => i.id));
-  const visible = query ? choices.filter((i) => dbFood(i.id)?.name.toLowerCase().includes(query)) : STARTERS.filter((i) => marks[i.id] && marks[i.id] !== "neutral");
+  const visible = query ? choices.filter((i) => dbFood(i.id)?.name.toLowerCase().includes(query)) : STARTERS.filter((i) => (marks[i.id] ?? "neutral") !== "neutral" || listed.includes(i.id));
   return <div className="flex flex-col gap-4">
     <p className="m-0 text-caption text-graphite">{settled ? "These are the foods you saved. Take a mark off to remove one, or add foods you eat or avoid."
       : "These are starting suggestions, not your preferences yet. Choose foods you eat and mark any to avoid."}</p>

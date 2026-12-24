@@ -1,16 +1,17 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { bindAccount, unbindAccount } from "@/lib/device/account";
+import { AccountChanged, bindAccount, unbindAccount } from "@/lib/device/account";
 import { createOnboardingState } from "@/lib/profile/onboarding-state";
 import { defaultSettings, loadStore, saveStore } from "@/lib/store";
 import type { Food } from "@/lib/foods";
 import { starterFood } from "@/lib/foods/starter";
 import { persistStarterSelection } from "@/lib/foods/starter-client";
 import { safetyConditionEntries } from "@/lib/profile/rate-eligibility";
+import { ClassicFoodsGrid } from "./FoodsStep";
 import { useOnboardingFoodAccess } from "./useOnboardingFoodAccess";
 import { useStarterStep } from "./useStarterStep";
-import { ACCOUNT_A, ACCOUNT_B, EMPTY_RULES } from "@/tests/helpers/coloc/components/Onboarding/_test-helpers";
+import { ACCOUNT_A, ACCOUNT_B, EMPTY_RULES, pressed, tap } from "@/tests/helpers/coloc/components/Onboarding/_test-helpers";
 
 const TUNA = "tuna-canned-in-water-light";
 const membership = vi.hoisted(() => vi.fn(async (...args: unknown[]) => void args));
@@ -167,5 +168,42 @@ describe("useStarterStep", () => {
     expect([status("banana"), status("egg-whole-large"), status("olive-oil"), status("almonds")]).toEqual(["avoid", "avoid", "neutral", "eats"]);
     await act(async () => result.current.saveUnticked());
     expect([status("banana"), status("egg-whole-large"), status("almonds"), membership.mock.calls.length]).toEqual(["avoid", "avoid", "neutral", 3]);
+  });
+
+  it("keeps an un-ticked food in its place, so a double tap changes that food only and the mark can come back", async () => {
+    const own = [starterFood("banana", "avoid"), starterFood("blueberries", "avoid"), starterFood("peanut-butter", "avoid"), starterFood("egg-whole-large", "eats")];
+    saveStore({ ...loadStore(), foods: Object.fromEntries(own.map((f) => [f.id, f])) }, { silent: true });
+    reads.constraints.mockResolvedValue({ profile: { ...EMPTY_RULES, avoid_allergens: ["peanut"] }, rev: 0 });
+    let step!: ReturnType<typeof useStarterStep>;
+    function Step() {
+      step = useStarterStep(createOnboardingState(defaultSettings(), 4), true, { savedText: "" });
+      return step.choices && <ClassicFoodsGrid choices={step.choices} marks={step.marks} onMark={step.mark} settled={step.settled} listed={step.listed} />;
+    }
+    render(<Step />);
+    const rows = () => screen.getAllByRole("button", { name: /^Avoid / }).map((b) => b.getAttribute("aria-label"));
+    await waitFor(() => expect(rows()).toHaveLength(4)); const before = rows();
+    const third = screen.getAllByRole("button", { name: /^Avoid / })[2];
+    // The same place on the screen twice, for every kind of row: the second tap brings the saved mark back.
+    for (const name of [/^Avoid Banana/, /^Avoid Peanut butter/, /^I eat Egg, whole/]) {
+      tap(name); expect([pressed(name), rows()]).toEqual(["false", before]);
+      tap(name); expect([pressed(name), rows()]).toEqual(["true", before]);
+    }
+    expect(third.isConnected).toBe(true);
+    await act(async () => step.saveUnticked()); expect(membership).not.toHaveBeenCalled();
+    tap(/^Avoid Peanut butter/); await act(async () => step.saveUnticked());
+    expect(membership.mock.calls.map(([name, status]) => [name, status])).toEqual([[own[2].name, null]]);
+  });
+
+  it("stops when another account signs in between two writes, and leaves its foods alone", async () => {
+    const foods = Object.fromEntries([starterFood("egg-whole-large", "eats"), starterFood("olive-oil", "eats")].map((f) => [f.id, f]));
+    saveStore({ ...loadStore(), foods }, { silent: true });
+    const { result } = renderHook(() => useStarterStep(createOnboardingState(defaultSettings(), 4), true, { savedText: "" }));
+    await waitFor(() => expect(result.current.choices?.length).toBeGreaterThan(0));
+    act(() => { for (const id of ["egg-whole-large", "olive-oil"]) result.current.mark(id, "neutral"); });
+    const save = result.current.saveUnticked;
+    membership.mockImplementationOnce(async () => { bindAccount(ACCOUNT_B); saveStore({ ...loadStore(), foods }, { silent: true }); });
+    await expect(save()).rejects.toBeInstanceOf(AccountChanged);
+    expect(membership.mock.calls.map((call) => (call[2] as { account?: { userId: string } }).account?.userId)).toEqual([ACCOUNT_A]);
+    expect(loadStore().foods).toEqual(foods);
   });
 });

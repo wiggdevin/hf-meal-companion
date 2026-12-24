@@ -235,6 +235,15 @@ describe("completion drain, zero-food pilot, and device offer", () => {
     if (mode !== "rules") expect(h.sync.flushOutboxNow).toHaveBeenCalledTimes(2);
   });
 
+  it("does not finish before the marks that were taken off are saved, and saves the plan once", async () => {
+    h.starter.saveUnticked.mockRejectedValueOnce(new Error("offline"));
+    openFlow(); click("Use this plan");
+    await waitFor(() => expect(qBtn("Continue")).toBeTruthy());
+    expect([h.starter.saveUnticked.mock.calls.length, h.nav.replace.mock.calls.length, h.sync.flushOutboxNow.mock.calls.length]).toEqual([1, 0, 0]);
+    click("Continue"); await waitNav();
+    expect([h.starter.saveUnticked.mock.calls.length, h.persist.done.mock.calls.length]).toEqual([2, 1]);
+  });
+
   it("drains before navigating/skipping, confirms Skip setup, and retries drain without re-writing skip", async () => {
     const order: string[] = []; let accepted = true;
     h.sync.flushOutboxNow.mockImplementation(async () => { order.push("drain"); return accepted; });
