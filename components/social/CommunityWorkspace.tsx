@@ -68,6 +68,8 @@ const INIT_FEED: FeedState = {
 };
 type FilterState = { section: "feed" | "discover" | "clubs"; tab: FeedTab; circle: string | null; search: string };
 function feedParams(f: FilterState) {
+  // Following hides the circle chips and the search box, so a choice made on another tab must not narrow it.
+  if (f.tab === "following") return { filter: f.tab };
   const t = f.search.trim(), isTag = t.startsWith("#") || t.includes("-"), isUnder8 = /^under\s*\$?8/i.test(t);
   return {
     filter: f.tab, circle: f.circle ?? (isUnder8 ? "under-8-meals" : undefined),
