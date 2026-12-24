@@ -7,11 +7,14 @@ export type PantryLevelChipsProps = {
   itemName: string; grams: number | null; fullGrams: number | null; selectedLevel?: PantryLevelKey | null;
   disabled?: boolean; onSelectLevel: (level: PantryLevelKey, nextGrams: number, nextFullGrams: number) => void;
   onCustomGrams?: (grams: number | null) => void; onFocusCustom?: () => void;
+  /** Report a typed pack size only on Apply or Enter: for a caller that saves at once, not into a draft. */
+  packOnApply?: boolean;
 };
 
 /** Remaining-level chips (Full · 3/4 · Half · 1/4 · Almost out + Custom g). */
 export default function PantryLevelChips({
   itemName, grams, fullGrams, selectedLevel, disabled = false, onSelectLevel, onCustomGrams, onFocusCustom,
+  packOnApply = false,
 }: PantryLevelChipsProps) {
   const idBase = useId().replace(/:/g, "");
   const [pending, setPending] = useState<PantryLevelKey | null>(null);
@@ -25,10 +28,11 @@ export default function PantryLevelChips({
     if (fullGrams !== null && fullGrams > 0) {
       setPending(null); onSelectLevel(level, gramsForLevel(fullGrams, level), fullGrams); return;
     }
-    if (level === "full" && grams !== null && grams > 0) {
+    const typed = packOnApply && pending !== null; // An open box can hold a size that is not saved yet.
+    if (!typed && level === "full" && grams !== null && grams > 0) {
       setPending(null); onSelectLevel("full", Math.round(grams), Math.round(grams)); return;
     }
-    setPending(level); setPackText(grams !== null && grams > 0 ? String(Math.round(grams)) : "");
+    setPending(level); if (!typed) setPackText(grams !== null && grams > 0 ? String(Math.round(grams)) : "");
   };
   const applyPack = (raw: string, close: boolean) => {
     setPackText(raw); const n = Number(raw.trim());
@@ -63,7 +67,7 @@ export default function PantryLevelChips({
       }}><span>Custom g</span></button>
     </div>
     {pending && box(`${idBase}-pack`, "Full pack size? (g)", "e.g. 400", packText,
-      (v) => applyPack(v, false), () => applyPack(packText, true), "Apply", disabled || !(Number(packText.trim()) > 0))}
+      packOnApply ? setPackText : (v) => applyPack(v, false), () => applyPack(packText, true), "Apply", disabled || !(Number(packText.trim()) > 0))}
     {customOpen && onCustomGrams && box(`${idBase}-custom`, `Custom grams for ${itemName}`, "g", customText,
       setCustomText, saveCustom, "Save", disabled)}
   </div>;
