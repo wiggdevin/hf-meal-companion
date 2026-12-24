@@ -5,7 +5,7 @@ import { activeHardRulesFor } from "@/lib/policy/profiles/account-rules";
 import type { ProfileRuleSet } from "@/lib/policy/profiles/hard-rules";
 import { ruleId, type ProfileInstance } from "@/lib/policy/profiles/types";
 import { getProfile, type StoredProfile } from "@/lib/server/constraints";
-import { readAccountProfileSets } from "@/lib/server/dietary-profiles";
+import { readAccountProfileSets, readStoredProfileInstances } from "@/lib/server/dietary-profiles";
 import { loadConstraintProfile } from "@/lib/server/query-helpers";
 
 export type PolicyProfile = StoredProfile & { profileRules: ProfileRuleSet };
@@ -23,10 +23,10 @@ export async function readPolicyProfile(
 }
 
 /** A rule that no evidence can answer: nothing reads as allowed while it is in force. */
-const unreadableRules = (asOf: Date): ProfileRuleSet => ({ asOf, items: [{
+const UNREADABLE: ProfileRuleSet["items"][number] = {
   id: ruleId("unreadable", "rules_unreadable"), profileId: "unreadable", facet: "rules_unreadable", strength: "never",
   hardBasis: "user_rule", evidenceStrength: null, confirmation: "confirmed", expiresAt: null,
-}] });
+};
 
 /** The rules behind a verdict on a searched, scanned or photographed food. A failed read of the diet rules clears no food. */
 export async function readVerdictProfile(client: SupabaseClient, userId: string, asOf = new Date()): Promise<ConstraintProfile> {
@@ -37,7 +37,8 @@ export async function readVerdictProfile(client: SupabaseClient, userId: string,
       return null;
     }),
   ]);
-  return sets
-    ? { ...profile, profileRules: activeHardRulesFor(sets.stored, asOf), profileIds: sets.all.map((i) => i.profileId) }
-    : { ...profile, profileRules: unreadableRules(asOf) };
+  if (sets) return { ...profile, profileRules: activeHardRulesFor(sets.stored, asOf), profileIds: sets.all.map((i) => i.profileId) };
+  // One of the two reads may still answer: a rule we can read goes on blocking what it names.
+  const stored = await readStoredProfileInstances(client, userId).catch(() => []);
+  return { ...profile, profileRules: { asOf, items: [...activeHardRulesFor(stored, asOf).items, UNREADABLE] }, profileIds: stored.map((i) => i.profileId) };
 }

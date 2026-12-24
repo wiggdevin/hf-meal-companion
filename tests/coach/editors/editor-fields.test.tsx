@@ -31,11 +31,11 @@ const renderFollow = (items: DraftItem[], onCommit = vi.fn()) => {
 afterEach(cleanup);
 
 describe("draft editor fields", () => {
-  it("keeps every barcode confirmation field, the no ingredient list warning included, in the"
+  it("keeps every barcode confirmation field, the not verified warning included, in the"
     + " extracted editor", () => {
     const markup = renderToStaticMarkup(barEl({ onFavorite: noop }));
     expect(markup).toMatchSnapshot();
-    checkHtml(markup, ["No ingredient list — check the pack", "Favourite this food", "Portion", "6 crackers",
+    checkHtml(markup, ["Not verified — check the pack", "Favourite this food", "Portion", "6 crackers",
       "How many", "30 g", "Slot", "Meal 2", "Ingredients", "Rice, sea salt", "Log it", "Search manually", "Dismiss"]);
   });
 

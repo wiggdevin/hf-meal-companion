@@ -12,8 +12,10 @@ describe("ScanConfirmSheet helpers", () => {
 
   it.each([
     [BASE_MATCH, { tone: "alert", label: "Contains apple" }],
-    [{ ...BASE_MATCH, policy: { verdict: "unverified" as const }, allergenTags: [] },
+    [{ ...BASE_MATCH, policy: { verdict: "unverified" as const }, allergenTags: [], ingredientsText: null },
       { tone: "amber", label: "No ingredient list — check the pack" }],
+    [{ ...BASE_MATCH, policy: { verdict: "unverified" as const }, allergenTags: [], ingredientsText: "Rice, salt" },
+      { tone: "amber", label: "Not verified — check the pack" }],
     [{ ...BASE_MATCH, policy: { verdict: "blocked" as const, reason: "avoid_list" as const }, allergenTags: ["soy"] },
       { tone: "alert", label: "On your avoid list" }],
     [{ ...BASE_MATCH, policy: { verdict: "blocked" as const, reason: "category:simple_sugars" as const }, allergenTags: ["soy"] },
