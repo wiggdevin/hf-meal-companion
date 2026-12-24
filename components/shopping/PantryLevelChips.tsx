@@ -28,10 +28,11 @@ export default function PantryLevelChips({
     if (fullGrams !== null && fullGrams > 0) {
       setPending(null); onSelectLevel(level, gramsForLevel(fullGrams, level), fullGrams); return;
     }
-    if (level === "full" && grams !== null && grams > 0) {
+    const typed = packOnApply && pending !== null; // An open box can hold a size that is not saved yet.
+    if (!typed && level === "full" && grams !== null && grams > 0) {
       setPending(null); onSelectLevel("full", Math.round(grams), Math.round(grams)); return;
     }
-    setPending(level); setPackText(grams !== null && grams > 0 ? String(Math.round(grams)) : "");
+    setPending(level); if (!typed) setPackText(grams !== null && grams > 0 ? String(Math.round(grams)) : "");
   };
   const applyPack = (raw: string, close: boolean) => {
     setPackText(raw); const n = Number(raw.trim());

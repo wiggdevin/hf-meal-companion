@@ -99,6 +99,20 @@ describe("pantry levels and ShoppingIngredientPicker UI", () => {
     expect(onUpdateGrams.mock.calls).toEqual([[rice, 200]]);
     expect(getFullGrams(currentAccountOrNull(), "pi-rice")).toBe(400);
   });
+  it("keeps a typed pack size when another level is tapped, and saves it on Enter", async () => {
+    const onUpdateGrams = vi.fn(async () => {});
+    render(<PantryPanel pantry={[rice]} removing={new Set()} error={null} onUpdateGrams={onUpdateGrams} />);
+    fireEvent.click(screen.getByRole("button", { name: /Rice · 200 g/ }));
+    const level = (name: string) => fireEvent.click(
+      within(screen.getByRole("group", { name: "Rice amount left" })).getByRole("button", { name }));
+    level("Half");
+    fireEvent.change(screen.getByLabelText("Full pack size? (g)"), { target: { value: "400" } });
+    level("Full"); level("¼");
+    const pack = screen.getByLabelText("Full pack size? (g)") as HTMLInputElement;
+    expect([pack.value, onUpdateGrams.mock.calls]).toEqual(["400", []]);
+    await act(async () => { fireEvent.keyDown(pack, { key: "Enter" }); });
+    expect(onUpdateGrams.mock.calls).toEqual([[rice, 100]]);
+  });
   it("keeps purchase state in basket identity and resets search/state on account switch", () => {
     unbindAccount();
     const change = vi.fn();
