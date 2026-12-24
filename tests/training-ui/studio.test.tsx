@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import IntervalTimer from "@/components/training/IntervalTimer";
 import { PROGRAM_DOC_KEY } from "@/lib/training/active-program";
 import { writeAccountItem } from "@/lib/device/account-storage";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
-import { addSet, button, chooseExercise, clock, EFFORT, figures, gone, h, held, inputVal, lift, live, noBtn, noText, openTrain, record, reopen, SAVED, seedSession, sees, sets,
+import { addLater, addSet, button, chooseExercise, clock, EFFORT, figures, finishedLift, gone, h, held, inputVal, lift, live, noBtn, noText, openTrain, record, reopen, SAVED, seedSession, sees, sets,
   setUp, tap, type, wait } from "./_harness";
 
 setUp({ quiet: true });
@@ -146,6 +147,52 @@ describe("a rest that another tab replaced", () => {
     await record(id, { type: "set_update", setId, baseRev: rev, patch: { done: false } });
     await record(id, { type: "set_complete", setId, baseRev: rev + 1, restSeconds: 90 });
     const { rest } = await live(); fireEvent.click(skip); await screen.findByText("1:30"); expect((await live()).rest).toEqual(rest);
+  });
+});
+
+describe("the keyboard's place in a live lift", () => {
+  const at = () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
+  const press = async (name: string) => { const b = await button(name); b.focus(); expect(document.activeElement).toBe(b); fireEvent.click(b); };
+  const lands = (name: string) => waitFor(() => expect(at()).toBe(name));
+  it("goes to the set's own button when it is completed, corrected or undone, and to the next set when it is removed", async () => {
+    await lift(); await addLater(); await press("Complete Set 1 of Squat"); await lands("Correct Set 1 of Squat");
+    await tap("Correct Set 1 of Squat"); await press("Save set"); await lands("Correct Set 1 of Squat");
+    await tap("Correct Set 1 of Squat"); await press("Mark as not done"); await lands("Correct Set 1 of Squat");
+    await tap("Correct Set 1 of Squat"); await press("Remove Set 1 of Squat"); await lands("Next: set 1");
+  });
+  it("opens a correction again at once from the set as it is now", async () => {
+    await lift(); await addSet(); await tap("Correct Set 1 of Squat"); await press("Save set"); await lands("Correct Set 1 of Squat");
+    await tap("Correct Set 1 of Squat"); await press("Remove Set 1 of Squat"); await lands("Next: set 1"); noText(STALE_TAP); expect(await sets()).toMatchObject([{ removedAt: expect.any(String) }]);
+  });
+  it("goes to the next set when the rest is put away, and stays with someone who has moved on", async () => {
+    await lift(); await addSet(); await press("Skip rest"); await lands("Next: set 2");
+    clock(1); await tap("Complete set 2"); const skip = await button("Skip rest"); skip.focus(); fireEvent.click(skip);
+    screen.getByLabelText("Reps").focus(); await gone("Rest left"); await gone("Skip rest"); expect(document.activeElement).toBe(screen.getByLabelText("Reps"));
+  });
+  it("goes to the note that the lift is paused when another movement is opened then", async () => {
+    await lift(); await addSet(); await tap("Switch or add exercise"); await chooseExercise("Row"); await tap("Pause"); await button("Resume");
+    await press("Open Squat"); await lands("Resume the lift to record the next set.");
+  });
+  it("goes to the first exercise that Show all adds", async () => {
+    await openTrain(); await tap("Start lift"); const all = (await screen.findByRole("button", { name: /^Show all/ })).textContent!;
+    const seen = document.querySelectorAll(".lift-grid button").length; await press(all); expect(document.activeElement).toBe(document.querySelectorAll(".lift-grid button")[seen]);
+  });
+  it.each(["Reset", "Next phase"])("goes to Start when %s clears the interval timer", async (name) => {
+    render(<IntervalTimer h={h} sessionId="s" workSeconds={30} restSeconds={0} totalRounds={1} includeReady={false} />);
+    await tap("Start interval"); await press(name); expect(at()).toBe("Start interval");
+  });
+  it.each([["Next phase", true], ["Another button", false]])("the interval timer runs out while %s has the focus", async (name, moves) => {
+    render(<><button>Another button</button><IntervalTimer h={h} sessionId="s" workSeconds={30} restSeconds={0} totalRounds={1} includeReady={false} /></>);
+    await tap("Start interval"); (await button(name)).focus(); clock(1); await button("Start interval"); expect(at()).toBe(moves ? "Start interval" : name);
+  });
+  it("goes on when the change moves the set to another list", async () => {
+    await lift(); await addSet(); await tap("Correct Set 1 of Squat"); type("Exercise", "Front squat"); await press("Save set"); await button("Open Front squat"); await lands("Next: set 1");
+  });
+  it("goes to Correct details when a set of a finished lift is renamed", async () => {
+    await finishedLift(); await tap("Correct Set 1 of Squat"); type("Exercise", "Front squat"); await press("Save set"); await button("Correct Set 1 of Front squat"); await lands("Correct details");
+  });
+  it("goes to Correct details when a set of a finished lift is removed", async () => {
+    await finishedLift(); await tap("Correct Set 1 of Squat"); await press("Remove Set 1 of Squat"); await lands("Correct details");
   });
 });
 
