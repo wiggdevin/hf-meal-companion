@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CoachMessageView } from "@/lib/coach/message-view";
 import type { LogDraftBlockV1 } from "@/lib/coach/ui-blocks";
@@ -25,6 +25,8 @@ const { default: Block } = await import("@/components/coach/blocks/dietary_profi
 const { hydrateDietaryProfileProposal, hydrateFoodPreferenceProposal } =
   await import("@/lib/coach/blocks/hydrate-dietary-profile");
 const { profileSummary } = await import("@/lib/policy/profiles/catalog-summary");
+const { profileDefinition } = await import("@/lib/policy/profiles/catalog");
+const { buildProfileInstance } = await import("@/lib/policy/profiles/loader");
 const { CoachMessageExtras } = await import("@/components/CoachChat");
 const show = (id: string, summary = profileSummary(id)!) =>
   render(<Block block={hydrateDietaryProfileProposal("blk1", summary)} />);
@@ -79,6 +81,29 @@ describe("DietaryProfileProposalBlock and label rerun state", () => {
     const [h, food, str] = confirmFoodPreference.mock.calls[0];
     expect([h.userId, food, str]).toEqual(["u1", "cilantro", "avoid"]);
     expect(confirmProfileInstance).not.toHaveBeenCalled(); await waitFor(() => hasText("Added to your profile."));
+  });
+
+  it("says a saved rule is not on yet when the server keeps it off, and 'Added' only when it is on", async () => {
+    const saved = new Map<string, boolean>();
+    confirmProfileInstance.mockImplementation(async (_h: unknown, id: string, sent: { facet: string; confirmed: boolean }[]) => {
+      for (const c of sent) saved.set(c.facet, c.confirmed);
+      return buildProfileInstance(profileDefinition(id)!, { source: "user_stated", confirmedAt: "2026-09-19T16:00:00.000Z",
+        confirmations: [...saved].map(([facet, confirmed]) => ({ facet, confirmed })) });
+    });
+    show("metronidazole"); click("Confirm alcohol");
+    await waitFor(() => hasText(/^Saved, but not on yet: alcohol\. .*it blocks no food\.$/)); noText("Added to your profile.");
+    cleanup(); saved.clear();
+
+    const disulfiram = show("disulfiram");
+    for (const left of [2, 1, 0]) {
+      fireEvent.click(disulfiram.getAllByRole("button", { name: /^Confirm / })[0]);
+      await waitFor(() => expect(disulfiram.queryAllByRole("button", { name: /^Confirm / })).toHaveLength(left));
+    }
+    hasText(/^3 rules are saved, but not on yet\./); noText("Added to your profile.");
+    cleanup(); saved.clear();
+
+    show("no_alcohol"); click("Confirm alcohol");
+    await waitFor(() => hasText("Added to your profile.")); noText(/not on yet/);
   });
 
   it("keeps the original photo block unchanged and marks its rerun control used", async () => {
