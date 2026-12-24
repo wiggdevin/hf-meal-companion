@@ -3,34 +3,39 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import Button, { buttonClasses } from "@/components/ui/Button";
-import type { ProgramBuilderSource } from "@/lib/coach/program-intent";
+import { useButtonStatus } from "@/components/ui/useButtonStatus";
+import type { BuilderSessionState, ProgramBuilderSource } from "@/lib/coach/program-intent";
 const DynamicProgramBuilder = dynamic(() => import("@/components/training/ProgramBuilder"), {
   ssr: false, loading: () => <div className="coach-builder-loading" role="status">Loading program builder…</div>,
 });
 export type ProgramBuilderSlotProps = {
-  threadId: string | null; open: boolean; done?: boolean; undone?: boolean; source?: ProgramBuilderSource;
-  onDone: () => void; onUndo?: () => void; onReopen?: () => void; onClose: () => void;
+  threadId: string | null; open: boolean; done?: boolean; undone?: boolean; source?: ProgramBuilderSource; note?: string;
+  onDone: (undo: BuilderSessionState["undo"]) => void; onUndo?: () => void | Promise<void>; onReopen?: () => void; onClose: () => void;
 };
 const Outcome = ({ label, slot, threadId, overline, title, body, children }: {
   label: string; slot: "done" | "undone"; threadId: string | null; overline: string; title: string; body: string; children: ReactNode;
 }) => <section aria-label={label} data-program-builder-slot={slot} data-thread-id={threadId ?? "new"} className="coach-builder-slot">
   <p className="coach-builder-done-overline">{overline}</p>
   <h2 className="m-0 mt-1 text-title font-semibold">{title}</h2>
-  <p className="m-0 mt-1 text-caption text-muted">{body}</p>
+  <p role="status" className="m-0 mt-1 text-caption text-muted">{body}</p>
   <div className="coach-builder-actions">{children}</div>
 </section>;
+const UndoChange = ({ onUndo }: { onUndo: () => void | Promise<void> }) => {
+  const { status, run } = useButtonStatus();
+  return <Button variant="secondary" size="sm" status={status} confirmLabel="Undone" onClick={() => void run(async () => onUndo())}>Undo change</Button>;
+};
 export default function ProgramBuilderSlot({
-  threadId, open, done = false, undone = false, source, onDone, onUndo, onReopen, onClose,
+  threadId, open, done = false, undone = false, source, note, onDone, onUndo, onReopen, onClose,
 }: ProgramBuilderSlotProps) {
   if (!open) return null;
   const closeBtn = <Button variant="secondary" size="sm" onClick={onClose}>Close</Button>;
   if (undone) return <Outcome label="Training program undone" slot="undone" threadId={threadId} overline="Weekly program"
-    title="Change undone" body="Your previous schedule is restored. Nothing new was added.">
+    title="Change undone" body={note ?? "Your previous schedule is restored."}>
     {onReopen && <Button variant="secondary" size="sm" onClick={onReopen}>Build again</Button>}{closeBtn}
   </Outcome>;
   if (done) return <Outcome label="Training program added" slot="done" threadId={threadId} overline="✓ Weekly program"
-    title="Added to your week" body="Your training week is ready to review or start in Train.">
-    {onUndo && <Button variant="secondary" size="sm" onClick={onUndo}>Undo change</Button>}
+    title="Added to your week" body={note ?? "Your training week is ready to review or start in Train."}>
+    {onUndo && <UndoChange onUndo={onUndo} />}
     <Link href="/train" className={buttonClasses({ variant: "primary", size: "sm" })}>Open in Train ›</Link>{closeBtn}
   </Outcome>;
   return <div data-program-builder-slot="open" data-thread-id={threadId ?? "new"} className="coach-builder-slot">
