@@ -23,13 +23,17 @@ type Props = {
 function useReplyAnnouncement(messages: readonly ChatMessage[]): string {
   const latest = messages.at(-1), latestId = latest?.id ?? null;
   const prevId = useRef<string | null>(latestId);
+  // A failed question is taken away again, which makes the reply before it the last message for a second time.
+  const seen = useRef<ReadonlySet<string>>(new Set());
   const [text, setText] = useState("");
   useEffect(() => {
-    const prev = prevId.current; prevId.current = latestId;
-    if (prev !== null && prev !== latestId && latest?.role === "assistant" && !latest.pending) {
+    const prev = prevId.current, known = latestId !== null && seen.current.has(latestId);
+    prevId.current = latestId;
+    seen.current = new Set([...seen.current, ...messages.filter((m) => !m.pending).map((m) => m.id)]);
+    if (prev !== null && prev !== latestId && !known && latest?.role === "assistant" && !latest.pending) {
       setText(`${ASSISTANT_NAME}: ${latest.content}`);
     }
-  }, [latest, latestId]);
+  }, [latest, latestId, messages]);
   return text;
 }
 const Transcript = forwardRef<TranscriptHandle, Props>(function Transcript({
