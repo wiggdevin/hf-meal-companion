@@ -151,6 +151,21 @@ describe("finished lift review and watch-import linking", () => {
     type("Time it ended", "14:00"); await tap("Finish at this time"); await button("Correct details");
     expect(recorded("Active time")).toBe("1 h");
   });
+  it("lists same-account unlinked imports within a day; link counts once and unlink brings it back", async () => {
+    imp(USER_ID, "WK-WATCH-1", "hiit", 310, 0, 50); imp(USER_ID, "WK-TOO-FAR", "endurance", 400, -48 * 60, -47 * 60);
+    imp(OTHER_USER, "WK-OTHER", "recovery", 150, 0, 30); await finishedLift(45, true);
+    await waitFor(() => expect(db.sessions(USER_ID)[0]?.status).toBe("finished"));
+    const count = () => listWorkouts(db.client(USER_ID), USER_ID, DAY, DAY);
+    expect(summarizeWorkouts(await count()).sessions).toBe(2);
+    await tap("Link a watch workout"); await sees("Intervals · 50 min"); await sees("1:00 PM");
+    noText(/Cardio/); noText(/Mobility/); await tap("Link Intervals, 50 min, 1:00 PM");
+    await sees("Linked watch workout"); await button("Unlink"); const linked = await count();
+    expect(summarizeWorkouts(linked)).toMatchObject({ sessions: 1, minutes: 50, kcal: 310 });
+    expect(liquid(linked, DAY).exercise).toMatchObject({ sessions: 1, minutes: 50, addedKcal: 310 });
+    await reopen("tablet"); await tap(/Lift.*Mar 10/); await sees("Linked watch workout");
+    await tap("Unlink"); await button("Link a watch workout"); expect(summarizeWorkouts(await count()).sessions).toBe(2);
+    await tap("Link a watch workout"); await sees("Intervals · 50 min");
+  });
   it("a correction in the hour that comes twice stays in the hour it was in", async () => {
     clock(until("2027-11-07T04:30:00Z")); await lift(); await tap("Complete set 1"); await finishLift(until("2027-11-07T05:20:00Z"));
     await tap("Correct details"); type("Ended at", "01:25"); clock(until("2027-11-07T15:00:00Z")); await tap("Save details");
@@ -167,21 +182,6 @@ describe("finished lift review and watch-import linking", () => {
     clock(until("2027-11-07T04:30:00Z")); await lift(); clock(until("2027-11-07T05:20:00Z")); await tap("Complete set 1"); await button("Complete set 2");
     await wait(until("2027-11-08T06:00:00Z")); await sees(/open for more than a day/); expect(inputVal("Time it ended")).toBe("01:20");
     await tap("Finish at this time"); await button("Correct details"); expect(recorded("Active time")).toBe("50 min");
-  });
-  it("lists same-account unlinked imports within a day; link counts once and unlink brings it back", async () => {
-    imp(USER_ID, "WK-WATCH-1", "hiit", 310, 0, 50); imp(USER_ID, "WK-TOO-FAR", "endurance", 400, -48 * 60, -47 * 60);
-    imp(OTHER_USER, "WK-OTHER", "recovery", 150, 0, 30); await finishedLift(45, true);
-    await waitFor(() => expect(db.sessions(USER_ID)[0]?.status).toBe("finished"));
-    const count = () => listWorkouts(db.client(USER_ID), USER_ID, DAY, DAY);
-    expect(summarizeWorkouts(await count()).sessions).toBe(2);
-    await tap("Link a watch workout"); await sees("Intervals · 50 min"); await sees("1:00 PM");
-    noText(/Cardio/); noText(/Mobility/); await tap("Link Intervals, 50 min, 1:00 PM");
-    await sees("Linked watch workout"); await button("Unlink"); const linked = await count();
-    expect(summarizeWorkouts(linked)).toMatchObject({ sessions: 1, minutes: 50, kcal: 310 });
-    expect(liquid(linked, DAY).exercise).toMatchObject({ sessions: 1, minutes: 50, addedKcal: 310 });
-    await reopen("tablet"); await tap(/Lift.*Mar 10/); await sees("Linked watch workout");
-    await tap("Unlink"); await button("Link a watch workout"); expect(summarizeWorkouts(await count()).sessions).toBe(2);
-    await tap("Link a watch workout"); await sees("Intervals · 50 min");
   });
   it("offline import-link says it needs a connection and never queues anything", async () => {
     imp(USER_ID, "WK-OFFLINE", "hiit", 310, 0, 50); await finishedLift(45, true); await button("Link a watch workout");
