@@ -266,13 +266,14 @@ export default function CommunityWorkspace() {
     patchPosts((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)));
 
   async function runOpt(apply: () => void, req: () => Promise<unknown>, rollback: () => void, fb: string, adapt?: SocialPostView) {
-    const epoch = feedEpochRef.current;
+    const session = epochRef.current, epoch = feedEpochRef.current;
     setActionErr(null); apply();
     try { await req(); } catch (c) {
-      if (feedEpochRef.current !== epoch) return;
-      rollback();
+      if (epochRef.current !== session) return;
+      // A feed loaded since then is already the server's answer, so only the message is still owed.
+      if (feedEpochRef.current === epoch) rollback();
       const canAdapt = adapt && c instanceof SocialApiError && (c.code === "recipe_policy_blocked" || c.code === "recipe_unverified");
-      setActionErr({ msg: socialErrMsg(c, fb), adaptPost: canAdapt ? adapt : undefined });
+      setActionErr({ msg: c instanceof SocialApiError ? c.message : fb, adaptPost: canAdapt ? adapt : undefined });
     }
   }
 
@@ -436,6 +437,15 @@ export default function CommunityWorkspace() {
               />
             )}
 
+            {actionErr && (
+              <Notice
+                tone="error" title={actionErr.msg} onDismiss={() => setActionErr(null)}
+                action={actionErr.adaptPost ? {
+                  label: "Adapt for me",
+                  onClick: () => { const p = actionErr.adaptPost!; setActionErr(null); setSheet({ kind: "adapt", post: p }); },
+                } : undefined}
+              />
+            )}
             {filter.section === "clubs" ? (
               <ClubsPanel
                 viewerHandle={me.profile?.handle ?? null}
@@ -453,15 +463,6 @@ export default function CommunityWorkspace() {
               />
             ) : (
               <>
-                {actionErr && (
-                  <Notice
-                    tone="error" title={actionErr.msg} onDismiss={() => setActionErr(null)}
-                    action={actionErr.adaptPost ? {
-                      label: "Adapt for me",
-                      onClick: () => { const p = actionErr.adaptPost!; setActionErr(null); setSheet({ kind: "adapt", post: p }); },
-                    } : undefined}
-                  />
-                )}
                 {feed.error && (
                   <Notice
                     tone="error" title={feed.error}
