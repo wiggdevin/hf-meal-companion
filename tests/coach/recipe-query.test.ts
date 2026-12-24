@@ -112,7 +112,14 @@ describe("get_recipes", () => {
     expect(all.other_recipe_names).toEqual(["Bowl 041", "Bowl 042", "Bowl 043", "Bowl 044", "Bowl 045", "Crème brûlée", "Zucchini lasagna"]);
     expect(await recipeLookup(client, "u1", "lasagna zucchini")).toMatchObject({ recipes: [{ name: "Zucchini lasagna", perServing: { kcal: 146 } }] });
     expect((await recipeLookup(client, "u1", "creme brulee")).recipes.map((r) => r.name)).toEqual(["Crème brûlée"]);
-    expect(await recipeLookup(client, "u1", "pad thai")).toEqual({ recipes: [] });
+  });
+  it("gives the names when the words fit none, so a saved recipe is never called missing", async () => {
+    const client = saved(["BLT", "Mom’s chili", "Pancakes"]);
+    expect((await recipeLookup(client, "u1", "moms chili")).recipes.map((r) => r.name)).toEqual(["Mom’s chili"]);
+    expect((await recipeLookup(client, "u1", "mom's chili")).recipes.map((r) => r.name)).toEqual(["Mom’s chili"]);
+    expect(await recipeLookup(client, "u1", "the BLT recipe")).toEqual({
+      recipes: [], note: expect.stringContaining("other_recipe_names"), other_recipe_names: ["BLT", "Mom’s chili", "Pancakes"] });
+    expect(await recipeLookup(saved([]), "u1", "BLT")).toEqual({ recipes: [] });
   });
   it("says how many names it leaves out", async () => {
     const all = await recipeLookup(saved(many(RECIPE_LOOKUP_LIMIT + RECIPE_NAME_LIMIT + 3)), "u1");

@@ -119,7 +119,7 @@ export async function eatsForSuggestions(client: SupabaseClient, userId: string)
 }
 
 /** Each word of the query, as the person may type it, must be in the recipe's name. */
-const plainWords = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const plainWords = (text: string) => text.normalize("NFKD").replace(/[\p{M}'’‘`´]/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const nameFits = (query: string) => { const words = plainWords(query); return (name: string) => { const own = plainWords(name).join(" "); return words.every((w) => own.includes(w)); }; };
 
 export async function recipeSummaries(client: SupabaseClient, userId: string, { query = "", limit = RECIPE_LIMIT }: { query?: string; limit?: number } = {},
@@ -146,10 +146,13 @@ export async function recipeSummaries(client: SupabaseClient, userId: string, { 
   });
   return { recipes, more: rows.length - kept.length, otherNames: rows.slice(limit, limit + RECIPE_NAME_LIMIT).map((row) => row.name) };
 }
-/** What `get_recipes` answers: the first recipes in full, and every other one by name, so none is out of reach. */
+/** What `get_recipes` answers: the first recipes in full, and every other one by name, so none is out of reach. Words that fit no
+ *  name ("the BLT recipe", another spelling) give the names, so that the coach never says a saved recipe is not there. */
 export async function recipeLookup(client: SupabaseClient, userId: string, query?: string) {
-  const { recipes, more, otherNames } = await recipeSummaries(client, userId, { query, limit: RECIPE_LOOKUP_LIMIT });
-  return { recipes, ...(more ? { other_recipe_names: otherNames } : {}), ...(more > otherNames.length ? { names_left_out: more - otherNames.length } : {}) };
+  let { recipes, more, otherNames } = await recipeSummaries(client, userId, { query, limit: RECIPE_LOOKUP_LIMIT });
+  const missed = !!query && !recipes.length;
+  if (missed) ({ recipes, more, otherNames } = await recipeSummaries(client, userId, { limit: 0 }));
+  return { recipes, ...(missed && more ? { note: "No saved name has all of those words. Look for it in other_recipe_names, then ask again with a word of that name." } : {}), ...(more ? { other_recipe_names: otherNames } : {}), ...(more > otherNames.length ? { names_left_out: more - otherNames.length } : {}) };
 }
 
 export async function buildCoachContext(
