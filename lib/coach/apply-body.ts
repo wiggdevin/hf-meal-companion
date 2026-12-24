@@ -87,8 +87,10 @@ export async function undoLogWeight(token: WeightToken, ctx: { now?: Date } = {}
     const revId = token.previousTargetRevisionId;
     const restored = await undoRestore(() => restoreTargetRevisionOnline(revId, targetDayFor(ctx.now ?? new Date()), token.fetchImpl, h));
     assertCurrent(h);
-    const store = loadStore(), settings = settingsWithTargetRevision(store.settings, restored);
-    await syncProfileSettings(settings, h, ["trainingKcal", "restKcal", "proteinG"]);
-    assertCurrent(h); saveStore({ ...store, settings });
+    await syncProfileSettings(settingsWithTargetRevision(loadStore().settings, restored), h, ["trainingKcal", "restKcal", "proteinG"]);
+    assertCurrent(h);
+    // Meals, logs and settings can change during that write, so the revision joins the store as it is now.
+    const store = loadStore();
+    saveStore({ ...store, settings: settingsWithTargetRevision(store.settings, restored) });
   }
 }
