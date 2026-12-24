@@ -68,4 +68,32 @@ describe("group rules", () => {
       ["constructor", "salt"],
     ]) for (const word of words.split("|")) expect(onLabel(rule, word), `${rule}:${word}`).toBe("allowed");
   });
+
+  const listed = (key: string, held?: true) => ({ allergenEvidence: { [key]: { level: "listed" as const, labelComplete: true, held } } });
+  it.each<[string, string, Partial<PolicyEvidence>]>([
+    ["peanut", "tag", { allergenTags: ["peanut"] }], ["peanuts", "English tag", { allergenTags: ["en:peanuts"] }],
+    ["groundnut", "tag under another name", { allergenTags: ["peanut"] }], ["legumes", "tag of a member", { allergenTags: ["peanut"] }],
+    ["shrimp", "tag of the group", { allergenTags: ["en:crustaceans"] }], ["cheddar", "tag of the group", { allergenTags: ["en:milk"] }],
+    ["sulfites", "sulphites tag", { allergenTags: ["en:sulphur-dioxide-and-sulphites"] }],
+    ["cheese", "milk tag beside cocoa butter", { ingredientsText: "Sugar, cocoa butter, cocoa.", allergenTags: ["dairy"] }],
+    ["gluten", "gluten tag beside oats", { ingredientsText: "Water, oats, salt.", allergenTags: ["en:gluten"] }],
+    ["cheese", "milk tag under a dairy-free name", { foodName: "Dairy-free snack", allergenTags: ["en:milk"] }],
+    ["peanut", "stored evidence", listed("peanut")], ["almond", "stored evidence of the group", listed("tree-nut")],
+  ])("a label never clears %s when the product's own %s declares it", (rule, _how, extra) => {
+    expect(verdict(ingredient(rule), "Prepared snack", { ...label("Water, sugar, salt."), ...extra })).toBe("unverified");
+  });
+
+  it.each<[string, string, string, Partial<PolicyEvidence>]>([
+    // rule, food, label, evidence: another allergen, or one that the label (or the name, for stored evidence) explains
+    ["peanut", "Prepared snack", "Water, sugar, salt.", { allergenTags: ["en:milk"] }],
+    ["peanut", "Prepared snack", "Water, sugar, salt.", listed("dairy")],
+    ["peanut", "Prepared snack", "Water, sugar, salt.", listed("peanut", true)], // only Jev said so
+    ["shrimp", "Prepared snack", "Water, crab, salt.", { allergenTags: ["en:crustaceans"] }],
+    ["cheese", "Oat dessert", "Water, soya milk, salt.", { allergenTags: ["dairy"] }], // the tag was read from "milk"
+    ["barley", "Oat drink", "Water, oats, salt.", { allergenTags: ["en:gluten"] }], // oats carry this tag
+    ["milk", "Dairy-free dessert", "Water, sugar, salt.", listed("dairy")], // the evidence was read from the name
+    ["egg, sugar cane", "Prepared snack", "Water, rice, salt.", { allergenTags: ["constructor", ""] }],
+  ])("%s is still cleared for %s, %s", (rule, food, text, extra) => {
+    expect(verdict(ingredient(rule), food, { ...label(text), ...extra })).toBe("allowed");
+  });
 });
