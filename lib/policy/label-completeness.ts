@@ -70,15 +70,15 @@ function outsideBrackets(text: string): string | null {
   return open.length === 0 ? outside : null;
 }
 
-/** The text stops on a word or a mark that needs more after it: "soy and", "brazil", "milk &", "sugar...". */
+/** The text stops on a word or a mark that needs more after it: "soy and", "brazil", "milk &", "milk/.", "sugar...". */
 const stopsMidway = (text: string): boolean => CONNECTING_WORDS.has(wordsOf(text).at(-1) ?? "")
-  || /(?:\b(?:brazil|pine)|(?<!\bvitamin\s+)\ba|[;:,/&+\u2010-\u2015-])$/i.test(text) || /\.\s*\.|…/.test(text);
+  || /(?:\b(?:brazil|pine)|(?<!\bvitamin\s+)\ba|[;:,/&+\u2010-\u2015-][\s.)\]]*)$/i.test(text) || /\.\s*\.|…/.test(text);
 /** The marks and spaces after the last letter of a part, so also the star or bracket that opens the next clause. */
 const endMarks = (part: string): string => part.match(/(?<!\P{L})\P{L}+$/u)?.[0] ?? "";
-/** A part that breaks off right before the next clause: "Contains: milk and", then "(May contain: soy)" on a new line. */
+/** A part that breaks off right before the next clause: "Contains: milk/" or "Contains: milk and", then "(May contain: soy)". */
 function stopsBeforeNext(part: string): boolean {
-  const marks = endMarks(part), stop = marks.search(/[.;!\n\r\u2028\u2029]/);
-  return stop >= 0 && stopsMidway(part.slice(0, part.length - marks.length + stop).trimEnd());
+  const marks = endMarks(part), stop = marks.search(/[.;!([\n\r\u2028\u2029]/);
+  return /[/&+]/.test(marks) || stop >= 0 && stopsMidway(part.slice(0, part.length - marks.length + stop).trimEnd());
 }
 /** What a clause says after its own sentence or line: "Rice flour, soy" in "Contains: milk. Rice flour, soy". */
 const afterClause = (clause: string): string => clause.replace(/^\s*:?\s*/, "").split(/[.\n\r\u2028\u2029]/).slice(1).join(" ").trim();
