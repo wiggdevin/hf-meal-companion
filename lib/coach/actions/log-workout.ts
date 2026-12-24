@@ -20,8 +20,8 @@ const MAX_METRES_A_MINUTE = 1500;
 const minutes = z.number().int().min(1).max(MAX_WORKOUT_MINUTES), effort = z.number().int().min(1).max(10), kcal = z.number().min(1).max(MAX_WORKOUT_KCAL), instant = z.iso.datetime({ offset: true });
 const input = z.object({ kind: z.literal("log_workout"), date: localDate().optional(), name: z.string().min(1).max(MAX_NAME).optional(), minutes: minutes.optional(), effort: effort.optional(), burned: kcal.optional(),
   at: z.string().max(40).optional(), sport: z.string().max(40).optional(), distance: z.string().max(40).optional(),
-  /** Minutes since it ended, for the first of two in one answer (`chainWorkouts`). */
-  endedAgo: z.number().int().min(0).optional() });
+  /** For one that came before another in the same answer (`chainWorkouts`): the minutes from its end to now, or to the start of that one when it has its own time. */
+  before: z.object({ ago: z.number().int().min(0), name: z.string().optional(), at: z.string().optional(), minutes: minutes.optional() }).optional() });
 type Types = {
   kind: "log_workout"; input: z.infer<typeof input>;
   action: GroundedBase & { kind: "log_workout"; modality: WorkoutModality; title?: string; start: string; end: string; tz: string; distanceM?: number; unit?: "km" | "mi"; effort?: number; burned?: number };
@@ -44,18 +44,27 @@ function clockOf(text: string): string | null {
 /** "5 km", "5k", "3.1 miles" or "1500 m". Undefined for none, null when it cannot be read. */
 function distanceOf(text: string): { distanceM: number; unit: "km" | "mi" } | null | undefined {
   if (/^\W*(?:0(?:[.,]0+)?\s*[a-z]*|none|no|n\/a)?\W*$/i.test(text)) return undefined;
-  const [, figure, measure] = /^([\d.,]+)\s*(km?|kms|kilomet(?:er|re)s?|mi|miles?|m|met(?:er|re)s?)$/i.exec(text.trim()) ?? [], metres = /^m(?!i)/i.test(measure), value = figure ? parseFigure(metres ? figure.replace(/[.,](?=\d{3}$)/, "") : figure, { min: 0, max: MAX_DISTANCE_M }).value : null;
-  if (!value) return null;
+  const [, figure, measure] = /^([\d.,]+)\s*(km?|kms|kilomet(?:er|re)s?|mi|miles?|m|met(?:er|re)s?)\.?$/i.exec(text.trim()) ?? [], metres = /^m(?!i)/i.test(measure), value = figure ? parseFigure(metres ? figure.replace(/[.,](?=\d{3}$)/, "") : figure, { min: 0, max: MAX_DISTANCE_M }).value : null;
+  // "3m" is three miles for some people, and no workout.
+  if (!value || (metres && value < 100)) return null;
   const unit = /^mi/i.test(measure) ? "mi" as const : "km" as const, distanceM = metres ? value : toMetres(value, unit);
   return distanceM <= MAX_DISTANCE_M ? { distanceM, unit } : null;
 }
 const endedNow = (at?: string) => !at || /^(?:just )?now$/i.test(at.trim());
-/** Two that both ended "just now" were done one after the other, in the order of the answer. */
+const alike = (a: string | undefined, b: string | undefined) => a?.trim().toLowerCase() === b?.trim().toLowerCase();
+/** The workouts of one answer: the same one twice is one, and those of today with no time of their own were done one after the other, in the order of the answer. */
 export function chainWorkouts<A extends { kind: string }>(actions: readonly A[], today: string): A[] {
-  let since = 0;
-  return actions.toReversed().map((a) => {
-    const w = a.kind === "log_workout" ? a as A & Types["input"] : null; if (!w?.minutes || !endedNow(w.at) || (w.date ?? today) !== today) return a;
-    since += w.minutes; return { ...a, endedAgo: since - w.minutes };
+  const isLog = (a: A): a is A & Types["input"] => a.kind === "log_workout", once: A[] = [];
+  for (const a of actions) {
+    const twin = isLog(a) ? once.findIndex((b) => isLog(b) && alike(a.name, b.name) && a.minutes === b.minutes && alike(a.at, b.at) && (a.date ?? today) === (b.date ?? today) && (!a.distance || !b.distance || alike(a.distance, b.distance))) : -1;
+    if (twin < 0) once.push(a); else once[twin] = { ...a, ...once[twin] };
+  }
+  let next: NonNullable<Types["input"]["before"]> = { ago: 0 };
+  return once.toReversed().map((a) => {
+    if (!isLog(a) || (a.date ?? today) !== today) return a;
+    const own = endedNow(a.at), before = next;
+    next = !own || !a.minutes ? { ago: 0, name: a.name ?? "the other one", at: own ? undefined : a.at, minutes: a.minutes } : { ...before, ago: before.ago + a.minutes };
+    return own ? { ...a, before } : a;
   }).toReversed();
 }
 type Saved = Types["action"];
@@ -87,7 +96,11 @@ export const logWorkoutOf: ActionSpec<Types> = {
     if (far === null) return clarify(`How far was ${it}, in km or miles? Then I log it.`);
     if (far && far.distanceM / value.minutes > MAX_METRES_A_MINUTE) return clarify(`${distanceText(far.distanceM, far.unit)} in ${value.minutes} minutes cannot be right. How far was ${it}, and how long did it take?`);
     if (said ? !time : date !== today) return clarify(`At what time did ${it} start${date === today ? "" : ` on ${dayLabel(date)}`}? Then I log it.`);
-    const start = time ? pastInstantAt(date, time, tz, now) : new Date((Math.floor(now.getTime() / MINUTE_MS) - value.minutes - (value.endedAgo ?? 0)) * MINUTE_MS); if (!start) return clarify(`At what time did ${it} start? Then I log it.`);
+    const { ago = 0, name: after, at: until = "", minutes: long } = value.before ?? {}, ended = !after ? now : long ? pastInstantAt(today, clockOf(until) ?? "", tz, now) : null;
+    if (!ended || ended > now) return clarify(`I will log ${it} together with ${after}, so that both get the right time.`);
+    // The other one was over so long ago that this one can be from after it.
+    if (+now - +ended >= ((long ?? 0) + value.minutes) * MINUTE_MS) return clarify(`At what time did ${it} start? Then I log it.`);
+    const start = time ? pastInstantAt(date, time, tz, now) : new Date((Math.floor(ended.getTime() / MINUTE_MS) - value.minutes - ago) * MINUTE_MS); if (!start) return clarify(`At what time did ${it} start? Then I log it.`);
     const end = new Date(start.getTime() + value.minutes * MINUTE_MS), span = { start: start.toISOString(), end: end.toISOString() }, modality = modalityOf(value.sport, value.name);
     if (end > now) return clarify(`${value.minutes} minutes from ${timeText(span.start, tz)} are not over yet, so I did not log ${it}. When did it start, and how long did it take?`);
     // A watch or Train may have saved it already. When that cannot be read, their word counts, and Undo takes it out.

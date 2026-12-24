@@ -27,12 +27,12 @@ describe("on the server", () => {
     expect(await made({ ...run, at: "23:40", date: BEFORE, minutes: 60 }), "over midnight").toMatchObject({ end: "2027-03-08T05:40:00.000Z" });
   });
   it("keeps the distance in the words of the person, and never makes one up", async () => {
-    for (const [distance, distanceM, unit] of [["5k", 5000, "km"], ["5.000 km", 5000, "km"], ["1,500 m", 1500, "km"], ["10.000 m", 10000, "km"], ["5.5 kilometers", 5500, "km"], ["1500 m", 1500, "km"], ["3 miles", 4828.03, "mi"], ["3.1 mi", 4988.97, "mi"]] as const) {
+    for (const [distance, distanceM, unit] of [["5k", 5000, "km"], ["5.000 km", 5000, "km"], ["1,500 m", 1500, "km"], ["10.000 m", 10000, "km"], ["5 km.", 5000, "km"], ["100 m", 100, "km"], ["5.5 kilometers", 5500, "km"], ["1500 m", 1500, "km"], ["3 miles", 4828.03, "mi"], ["3.1 mi", 4988.97, "mi"]] as const) {
       const a = await made({ ...run, distance }); expect(a, distance).toMatchObject({ unit }); expect(a.distanceM, distance).toBeCloseTo(distanceM, 0);
     }
     for (const distance of [undefined, "", "0", "0 km", "0.0 mi", "none", "-", "n/a"]) expect(await made({ ...run, distance }), distance).not.toHaveProperty("distanceM");
     expect(await asks({ ...run, distance: "50 km" })).toBe("50 km in 30 minutes cannot be right. How far was Run, and how long did it take?"); expect(await made({ ...run, distance: "45 km" })).toMatchObject({ distanceM: 45000 });
-    for (const distance of ["far", "5", "20 laps", "9000 km", "5,000 km"]) expect(await asks({ ...run, distance }), distance).toContain("How far was Run, in km or miles?");
+    for (const distance of ["far", "5", "20 laps", "9000 km", "5,000 km", "3m", "99 M"]) expect(await asks({ ...run, distance }), distance).toContain("How far was Run, in km or miles?");
   });
   it("knows the kind of a workout by its words, the word of the coach first", async () => {
     for (const [sport, name, modality] of [["strength", "Leg day", "strength"], ["cardio", "Boxing", "endurance"], ["intervals", "Rowing", "hiit"], ["mobility", "Yoga", "recovery"], ["other", "Bouldering", "other"], [undefined, "Swimming", "endurance"], [undefined, "Full body A", "strength"], ["weights", undefined, "strength"], [undefined, undefined, "other"]] as const)
@@ -56,8 +56,14 @@ describe("on the server", () => {
   });
   it("logs two of one answer only when they are not at the same time", async () => {
     const lift = { kind: "log_workout", name: "Weights", minutes: 20, sport: "strength" }, first = { ...run, kind: "log_workout" }, water = { kind: "log_water", ml: 240 }, both = await groundAll([{ ...run, at: "8:20" }, { ...lift, at: "8:30" }]);
-    const chained = chainWorkouts<{ kind: string; [field: string]: unknown }>([first, water, lift, { ...lift, at: "7:00" }, { ...lift, date: BEFORE }, { ...lift, minutes: undefined }], DAY); expect(chained.map((a) => a.endedAgo)).toEqual([20, undefined, 0, undefined, undefined, undefined]);
-    expect((await groundAll([chained[0], chained[2]])).actions, "one after the other, the last one ended now").toEqual([expect.objectContaining({ title: "Run", start: "2027-03-08T13:10:00.000Z", end: "2027-03-08T13:40:00.000Z" }), expect.objectContaining({ title: "Weights", start: "2027-03-08T13:40:00.000Z", end: "2027-03-08T14:00:00.000Z" })]);
+    const all = (...list: object[]) => groundAll(chainWorkouts([water, ...list] as { kind: string }[], DAY).slice(1)), yoga = { ...lift, name: "Yoga", minutes: 10 }, spans = async (...list: object[]) => (await all(...list)).actions.map((a) => { const w = a as unknown as { title: string; start: string; end: string }; return `${w.title} ${w.start.slice(11, 16)} ${w.end.slice(11, 16)}`; });
+    expect(await spans(first, lift, yoga, { ...lift, name: "Swim", date: BEFORE, at: "7:00" })).toEqual(["Run 13:00 13:30", "Weights 13:30 13:50", "Yoga 13:50 14:00", "Swim 12:00 12:20"]);
+    expect(await spans(first, { ...lift, at: "8:40" }), "the second has its own time").toEqual(["Run 13:10 13:40", "Weights 13:40 14:00"]); expect(await spans(first, yoga, { ...lift, at: "8:40" })).toEqual(["Run 13:00 13:30", "Yoga 13:30 13:40", "Weights 13:40 14:00"]);
+    expect(await spans({ ...lift, at: "7:00" }, first), "the first has its own time").toEqual(["Weights 12:00 12:20", "Run 13:30 14:00"]); expect(await all(first, { ...lift, at: "7:00" }), "before or after it?").toMatchObject({ actions: [{ title: "Weights" }], clarifications: ["At what time did Run start? Then I log it."] });
+    for (const [open, why] of [[{ minutes: undefined }, "How long did Weights take?"], [{ minutes: undefined, at: "8:40" }, "How long did Weights take?"], [{ at: "evening" }, "At what time did Weights start?"], [{ at: "11:30" }, "are not over yet"]] as const) expect((await all(first, { ...lift, ...open })), why).toEqual({ actions: [], clarifications: ["I will log Run together with Weights, so that both get the right time.", expect.stringContaining(why)] });
+    for (const again of [{}, { distance: "5 km" }, { name: "run ", date: DAY, effort: 6 }]) expect((await all(first, { ...first, ...again })).actions, "the same one twice").toEqual([expect.objectContaining({ title: "Run", start: "2027-03-08T13:30:00.000Z", ...("effort" in again ? { effort: 6 } : {}) })]);
+    expect(await spans({ ...first, distance: "5 km" }, { ...first, distance: "3 km" })).toHaveLength(2); expect(await spans({ ...first, date: BEFORE, at: "7:00" }, { ...first, at: "7:00" }, first, { ...first, minutes: 20 }, { ...lift, minutes: 20 })).toHaveLength(5);
+    expect((await all(first, lift)).actions, "one after the other, the last one ended now").toEqual([expect.objectContaining({ title: "Run", start: "2027-03-08T13:10:00.000Z", end: "2027-03-08T13:40:00.000Z" }), expect.objectContaining({ title: "Weights", start: "2027-03-08T13:40:00.000Z", end: "2027-03-08T14:00:00.000Z" })]);
     expect(both.actions).toEqual([expect.objectContaining({ title: "Run" })]); expect(both.clarifications).toEqual(["Weights would be at the same time as another one that you told me about. When did it start?"]);
     expect((await groundAll([{ ...run, at: "7:15" }, lift])).actions).toHaveLength(2);
   });
@@ -83,7 +89,7 @@ describe("on the server", () => {
   });
   it("takes a lifted weight for no weigh-in", () => {
     const reason = (text: string) => intentFallbackReason({ intent: "log_weight", confidence: 0.99, args: { kg: 100 }, argConfidence: {}, raw: {} } as never, text);
-    for (const text of ["I did 100 kg on the bench", "deadlifted 100 kg today", "100 kg squats, 3 sets", "log my workout, 100 kg", "benching 100 kg", "deadlifting 140 kg today", "OHP 60 kg", "5x5 at 80 kg", "1RM 100 kg", "hip thrust 90 kg"]) expect(reason(text), text).toBe("clarifying"); for (const text of ["I weigh 80 kg", "80 kg this morning"]) expect(reason(text), text).toBe("none");
+    for (const text of ["I did 100 kg on the bench", "deadlifted 100 kg today", "100 kg squats, 3 sets", "log my workout, 100 kg", "benching 100 kg", "deadlifting 140 kg today", "OHP 60 kg", "5x5 at 80 kg", "1RM 100 kg", "hip thrust 90 kg", "RDL 90 kg", "clean & jerk 80 kg", "dips with 20 kg", "new PR: 100 kg", "lat pulldown 60 kg", "my bench weight is 100 kg"]) expect(reason(text), text).toBe("clarifying"); for (const text of ["", "I weigh 80 kg", "80 kg this morning", "80.4kg", "I'm 128 lbs today", "log 80 kilos", "Yesterday: 176,5 pounds", "the scale says 80", "Morning weigh-in 80", "my weight is down to 79 kg"]) expect(reason(text), text).toBe("none");
   });
 });
 
