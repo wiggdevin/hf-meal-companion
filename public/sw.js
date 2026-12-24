@@ -114,7 +114,8 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))),
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
+      .then(dropInvites),
   );
 });
 
@@ -124,9 +125,21 @@ self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
 });
 
+// A coach's code works once, so an address that holds one is never kept, nor answered with a copy that was kept for it. The
+// sign-in address holds the page's address in encoded form. The same rule is in lib/training/limits.ts.
+const INVITE = /([?&])(?:coach=[^&#]*(&|(?=#|$)))+|(%3F|%26)(?:coach%3D(?:(?!%2[36])[^&#])*(%26|(?=%23|[&#]|$)))+/gi;
+function withoutInvite(address) {
+  return address.replace(INVITE, (_all, sign, more, codedSign, codedMore) => (more && sign) || (codedMore && codedSign) || "");
+}
+// Removes what an older worker kept. (No new CACHE_VERSION for this either: the purge would delete every page and file kept so far.)
+function dropInvites() {
+  return caches.open(CACHE_NAME).then((cache) => cache.keys().then((kept) =>
+    Promise.all(kept.filter(({ url }) => withoutInvite(url) !== url).map((request) => cache.delete(request)))));
+}
+
 function putInCache(event, response) {
   // A redirect (a signed-out visit sent to /sign-in) is never kept as the page it was asked for.
-  if (response && response.ok && !response.redirected) {
+  if (response && response.ok && !response.redirected && withoutInvite(event.request.url) === event.request.url) {
     const copy = response.clone();
     // The worker may be stopped once the page has its answer; this keeps it alive until the copy is stored.
     event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => undefined));
@@ -136,10 +149,11 @@ function putInCache(event, response) {
 
 function networkFirst(event, fallbackToRoot) {
   const { request } = event;
+  const address = withoutInvite(request.url);
   return fetch(request)
     .then((response) => putInCache(event, response))
     .catch(() =>
-      caches.match(request).then((cached) => {
+      caches.match(address === request.url ? request : address).then((cached) => {
         if (cached) return cached;
         if (fallbackToRoot) return caches.match("/");
         return new Response("", { status: 504, statusText: "Offline" });

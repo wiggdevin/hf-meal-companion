@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { withFragment } from "@/lib/return-fragment";
 import { safePath } from "@/lib/supabase/client";
+import { withoutInvite } from "@/lib/training/limits";
 import { LIMITED_CODES, UNAVAILABLE_CODES, googleSignInUrl, signInAuth, type SignInError } from "@/lib/sign-in-client";
 import { SignInCodeForm } from "@/components/SignInCodeForm";
 import { PasswordSignInForm } from "@/components/PasswordSignInForm";
@@ -22,7 +23,6 @@ const sendErrorMessage = (error: SignInError | null): string | null =>
   !error ? null : LIMITED_CODES.has(error.code) ? SIGN_IN_LIMITED : UNAVAILABLE_CODES.has(error.code) ? SIGN_IN_OFFLINE : SEND_FAILED;
 const param = (key: string) => typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get(key);
 const currentNext = () => { const next = param("next"); return safePath(next && withFragment(next, window.location.hash)); };
-const leaveSignIn = () => window.location.replace(currentNext());
 
 export default function SignInPage() {
   const [email, setEmail] = useState("");
@@ -35,6 +35,9 @@ export default function SignInPage() {
   const creating = mode === "create";
   // The pressed button goes away with its view: put focus on the heading of the new one (the sent message focuses itself).
   const heading = useRef<HTMLHeadingElement>(null);
+  /** Where the sign-in goes on to, while the address no longer says it. */
+  const onward = useRef<string | null>(null);
+  const goesTo = () => onward.current ?? currentNext();
   const view = stage === "sent" ? "sent" : mode;
   const shownView = useRef(view);
   useEffect(() => {
@@ -49,12 +52,23 @@ export default function SignInPage() {
     if (!address) return;
     setStage("sending");
     const id = ++sendId.current;
-    const { error } = await signInAuth().signInWithOtp({ email: address, create: creating, next: currentNext() });
+    const { error } = await signInAuth().signInWithOtp({ email: address, create: creating, next: goesTo() });
+    if (!error) tidyAddress();
     if (id !== sendId.current) return;
     const failure = sendErrorMessage(error);
     setStage(failure ? "error" : "sent");
     if (failure) setMessage(failure);
   }
+  /** The email and Google's page take a coach's code along, and the address here does not keep it. Until the page is left, every
+   *  way to sign in still has it: a second press, a second email, the code from the email or a password. */
+  function tidyAddress(): void {
+    const here = window.location.href, bare = withoutInvite(here);
+    if (bare === here) return;
+    onward.current = goesTo(); window.history.replaceState(window.history.state, "", bare);
+    window.addEventListener("pagehide", () => { onward.current = null; }, { once: true });
+  }
+  function openGoogle(): void { const google = googleSignInUrl(goesTo()); tidyAddress(); window.location.assign(google); }
+  const leaveSignIn = () => window.location.replace(goesTo());
   function switchMode(to: Mode): void { sendId.current += 1; setMode(to); setStage("idle"); setMessage(""); }
   async function verifyCode(code: string): Promise<string | null> {
     const error = await verifyOtpCode(signInAuth(), email, code);
@@ -80,7 +94,7 @@ export default function SignInPage() {
 
       <div className="shell"><div className="surface flex flex-col gap-4 p-5">
         {stage !== "sent" && <>
-          <Button type="button" variant="secondary" size="lg" block onClick={() => window.location.assign(googleSignInUrl(currentNext()))}>Continue with Google</Button>
+          <Button type="button" variant="secondary" size="lg" block onClick={openGoogle}>Continue with Google</Button>
           <div className="flex items-center gap-3" aria-hidden="true">
             <span className="h-0 flex-1 border-t border-hairline" /><span className="text-tiny text-graphite">or</span><span className="h-0 flex-1 border-t border-hairline" />
           </div>

@@ -4,6 +4,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { describe, expect, it, vi } from "vitest";
 import { reloadTarget } from "@/lib/device/departure";
+import { withoutInvite } from "@/lib/training/limits";
 
 const SW_SOURCE = fs.readFileSync(path.resolve(__dirname, "../../public/sw.js"), "utf8");
 const ORIGIN = "https://hf.example";
@@ -20,10 +21,12 @@ function loadSw(opts: {
   const store = new Map<string, Response>(Object.entries(opts.cached ?? {}).map(([k, v]) => [k, new Response(v, { status: 200 })]));
   const put: string[] = [];
   const deleted: string[] = [];
-  const keyOf = (req: string | { url: string }) => new URL(typeof req === "string" ? req : req.url, ORIGIN).pathname;
+  const keyOf = (req: string | { url: string }) => { const { pathname, search } = new URL(typeof req === "string" ? req : req.url, ORIGIN); return pathname + search; };
   const cache = {
     put: async (req: string | { url: string }, res: Response) => { if (opts.full) throw new DOMException("full", "QuotaExceededError"); const k = keyOf(req); put.push(k); store.set(k, res); },
     match: async (req: string | { url: string }) => store.get(keyOf(req)),
+    keys: async () => [...store.keys()].map((k) => ({ url: ORIGIN + k })),
+    delete: async (req: string | { url: string }) => store.delete(keyOf(req)),
   };
   const caches = {
     open: async () => cache,
@@ -35,8 +38,9 @@ function loadSw(opts: {
   const listeners: Record<string, Handler> = {};
   const self = { addEventListener: (t: string, fn: Handler) => { listeners[t] = fn; },
     location: { origin: ORIGIN }, skipWaiting: vi.fn(), clients };
-  vm.runInContext(SW_SOURCE, vm.createContext({ self, caches, fetch: opts.fetch ?? offlineFetch, URL, URLSearchParams, Response, Promise, console }));
-  return { listeners, store, put, deleted, clients, self };
+  const context = vm.createContext({ self, caches, fetch: opts.fetch ?? offlineFetch, URL, URLSearchParams, Response, Promise, console });
+  vm.runInContext(SW_SOURCE, context);
+  return { listeners, store, put, deleted, clients, self, rule: (context as unknown as { withoutInvite: (address: string) => string }).withoutInvite };
 }
 
 const dispatchFetch = (listeners: Record<string, Handler>, url: string, mode = "same-origin", kept: Promise<unknown>[] = [], destination = "") => {
@@ -223,6 +227,39 @@ describe("SW shell install and escaped flight URLs", () => {
     expect(await reloadTarget(`${ORIGIN}/settings`, cached(["/"]))).toBe("/");
     expect(await reloadTarget(`${ORIGIN}/settings`, async () => { throw new Error("x"); })).toBe("/");
     expect(await reloadTarget(`${ORIGIN}/settings`, null)).toBe(`${ORIGIN}/settings`);
+  });
+});
+
+describe("SW and an address with a coach's code", () => {
+  const TOKEN = "A".repeat(43), INVITE = `/train?coach=${TOKEN}`, SIGN_IN = `/sign-in?next=${encodeURIComponent(INVITE)}`;
+  const settled = () => new Promise((r) => setTimeout(r, 0));
+
+  it.each([[INVITE, "navigate"], [`/train?day=2&coach=${TOKEN}`, "navigate"], [SIGN_IN, "navigate"], [`${INVITE}&_rsc=abc12`, "cors"]])(
+    "answers %s from the network and keeps no copy", async (address, mode) => {
+      const { listeners, store } = loadSw({ fetch: async () => new Response("<page>") });
+      expect(await (await dispatchFetch(listeners, ORIGIN + address, mode)).text()).toBe("<page>"); await settled(); expect([...store.keys()]).toEqual([]);
+    });
+  it.each([["/train?day=2", "navigate"], ["/sign-in?next=%2Ftrain", "navigate"], ["/train?_rsc=abc12", "cors"], ["/foods?q=coach", "navigate"]])(
+    "still keeps %s", async (address, mode) => {
+      const { listeners, store } = loadSw({ fetch: async () => new Response("<page>") });
+      await dispatchFetch(listeners, ORIGIN + address, mode); await settled(); expect([...store.keys()]).toEqual([address]);
+    });
+  it("answers offline with the page itself, never with a copy that an older worker kept for the whole address", async () => {
+    const { listeners } = loadSw({ cached: { "/": "<shell>", "/train": "<train>", "/train?day=2": "<day 2>", [INVITE]: "<old>", [`${INVITE}&day=2`]: "<old>", [SIGN_IN]: "<old>", [`${INVITE}&_rsc=a`]: "<old>" } });
+    const answer = async (address: string, mode = "navigate") => (await dispatchFetch(listeners, ORIGIN + address, mode)).text();
+    expect([await answer(INVITE), await answer(`${INVITE}&day=2`), await answer(SIGN_IN), await answer(`${INVITE}&_rsc=a`, "cors")])
+      .toEqual(["<train>", "<day 2>", "<shell>", ""]);
+  });
+  it("removes the copies an older worker kept for it once it is active, and no other", async () => {
+    const others = ["/", "/train", "/train?day=2", "/zxing/3.1.6/zxing_reader.wasm", "/_next/static/chunks/a.js"];
+    const { listeners, store, deleted } = loadSw({ cached: Object.fromEntries([...others, INVITE, SIGN_IN, `${INVITE}&_rsc=a`].map((k) => [k, "x"])), cacheKeys: ["hf-shell-v7"] });
+    await runEvent(listeners, "activate"); expect([[...store.keys()], deleted]).toEqual([others, []]);
+  });
+  it("follows the same rule as the app", () => {
+    const { rule } = loadSw(), app = fs.readFileSync(path.resolve(__dirname, "../../lib/training/limits.ts"), "utf8");
+    const pattern = (source: string) => /const INVITE = (.+);/.exec(source)![1];
+    expect(pattern(SW_SOURCE)).toBe(pattern(app));
+    for (const address of [INVITE, SIGN_IN, `/train?a=1&coach=${TOKEN}&b=2#c`, `${SIGN_IN}%26a%3D1`, "/train?a=1"]) expect(rule(address)).toBe(withoutInvite(address));
   });
 });
 

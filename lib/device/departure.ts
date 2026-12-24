@@ -4,6 +4,7 @@ import { announce } from "./tab-signal";
 import { writerFenceOk } from "./writer-lock";
 import { freezeStore, unsavedStoreFor, writeDepartingStore } from "@/lib/store";
 import { settleAccountDb } from "@/lib/sync/idb";
+import { withoutInvite } from "@/lib/training/limits";
 import type { Store } from "@/lib/types";
 
 const [QUIET_BUDGET_MS, SETTLE_BUDGET_MS, QUIET_PAUSE_MS] = [3_000, 5_000, 30];
@@ -29,10 +30,11 @@ export const departurePhase = (): DeparturePhase => phase;
 export const isDeparting = (): boolean => departing !== null;
 export function onDeparturePhase(fn: (p: DeparturePhase) => void): () => void { listeners.add(fn); return () => { listeners.delete(fn); }; }
 
-/** Falls back to "/" when SW cache lacks the current route so offline reloads always land cleanly. */
+/** Falls back to "/" when SW cache lacks the current route so offline reloads always land cleanly. A coach's code is not loaded again. */
 export async function reloadTarget(href: string, match: ((url: string) => Promise<unknown>) | null): Promise<string> {
-  if (!match) return href;
-  try { return (await match(href)) ? href : "/"; } catch { return "/"; }
+  const target = withoutInvite(href);
+  if (!match) return target;
+  try { return (await match(target)) ? target : "/"; } catch { return "/"; }
 }
 const defaultReload = () => {
   const match = typeof caches === "undefined" ? null : (url: string) => caches.match(url);

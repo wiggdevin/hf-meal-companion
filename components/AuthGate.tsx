@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { holdLogIntent } from "@/lib/log/held-log-intent";
 import { parseLogIntent } from "@/lib/log/log-intent";
 import { withFragment } from "@/lib/return-fragment";
 import { holdInvite } from "@/lib/training/held-invite";
+import { withoutInvite } from "@/lib/training/limits";
 import { browserClient } from "@/lib/supabase/client";
 import { captureTimeZone } from "@/lib/sync/settings";
 import { currentAccountOrNull, onAccountReady, SESSION_CHECK_EVENT } from "@/lib/device/account";
@@ -93,6 +94,21 @@ function whenReady(userId: string, fn: () => void) {
   if (done) off();
 }
 
+/** Its sign-in link holds the whole address. The address itself, and so the history, does not keep a coach's code, which works once:
+ *  `openedRef` has it for a sign-in that arrives on this page, which keeps it for that account, until the page is left. */
+function SignedOut({ pathname, openedRef }: { pathname: string | null; openedRef: RefObject<string | null> }) {
+  const [href, setHref] = useState(() => signedOutHref(pathname, window.location.search, window.location.hash));
+  useEffect(() => {
+    const full = window.location.href, bare = withoutInvite(full);
+    if (bare === full) return;
+    openedRef.current = window.location.search; window.history.replaceState(window.history.state, "", bare);
+    const left = () => { openedRef.current = null; setHref(withoutInvite); };
+    window.addEventListener("pagehide", left);
+    return () => window.removeEventListener("pagehide", left);
+  }, [openedRef]);
+  return <SignedOutCard href={href} />;
+}
+
 export default function AuthGate({ children }: { children: ReactNode }) {
   const pathname = usePathname(), router = useRouter(), exempt = isAuthExempt(pathname);
   const [state, setState] = useState<{ gate: Gate; blocked: boolean; attempt: number; notice: string | null; signingOut: boolean }>({
@@ -103,6 +119,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const account = useRef<{ userId: string | null; disposition: OnboardingDisposition | null }>({ userId: null, disposition: null });
   /** The stored sign-in the server refused. The auth client can keep it for a minute; it must not open the app meanwhile. */
   const refused = useRef<string | null>(null);
+  const openedRef = useRef<string | null>(null);
 
   useEffect(() => watchTabSignals(), []);
   useEffect(() => {
@@ -116,7 +133,8 @@ export default function AuthGate({ children }: { children: ReactNode }) {
       setState((s) => (s.blocked === false && s.gate === next ? s : { ...s, blocked: false, gate: next }));
       const dest = gateRedirect(next, pathname);
       holdLogIntentAcross(dest, pathname, window.location.search);
-      if (dest === "/onboarding" && pathname === "/train") holdInvite(currentAccountOrNull(), new URLSearchParams(window.location.search).get("coach"));
+      const opened = openedRef.current; openedRef.current = null;
+      if (pathname === "/train" && (opened || dest === "/onboarding")) holdInvite(currentAccountOrNull(), new URLSearchParams(opened ?? window.location.search).get("coach"));
       if (dest) router.replace(dest);
     };
     const offline = () => navigator.onLine === false;
@@ -186,10 +204,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
 
   const view = gateView(state.gate, pathname, state.blocked, boot === "ready", boot === "failed");
   if (view === "children") return <ActivityPromptProvider>{children}</ActivityPromptProvider>;
-  if (view === "signed-out") {
-    const here = typeof window === "undefined" ? { search: "", hash: "" } : window.location;
-    return <SignedOutCard href={signedOutHref(pathname, here.search, here.hash)} />;
-  }
+  if (view === "signed-out") return <SignedOut key={pathname} pathname={pathname} openedRef={openedRef} />;
   if (view === "blocked" || view === "adoption-failed") {
     const retry = () => (view === "adoption-failed" ? retryBoot() : setState((s) => ({ ...s, blocked: false, attempt: s.attempt + 1 })));
     const signOut = async () => {
