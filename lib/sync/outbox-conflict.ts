@@ -94,5 +94,7 @@ export async function settleConflict(h: AccountHandle, result: Extract<OpResult,
   const merged = mergeEntity(op.entity, local, server, folded.at(-1)?.client_ts ?? op.client_ts, serverTs);
   const clean = { ...merged };
   for (const col of SERVER_OWNED) delete clean[col];
-  return { op: rebaseOp(wireOp(op), clean, result.current_rev), retire: folded.map((o) => o.op_id), mirror: { ...merged, rev: result.current_rev }, seen };
+  // Water's next tap takes its base from the mirror, so it must queue behind this op, not beside it.
+  const rev = result.current_rev + (op.entity === "water_log" ? 1 : 0);
+  return { op: rebaseOp(wireOp(op), clean, result.current_rev), retire: folded.map((o) => o.op_id), mirror: { ...merged, rev }, seen };
 }
