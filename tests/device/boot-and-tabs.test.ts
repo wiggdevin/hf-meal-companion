@@ -53,6 +53,15 @@ describe("cold-start binding and writer tabs", () => {
     unload(f); await bootTab(A); expect(adoption.calls).toEqual([A, A, A]);
   });
 
+  it("does not open a stored sign-in that another tab removed while this one waited for the lock", async () => {
+    const one = await bootTab(A), two = await openTab(); let kept = true;
+    two.boot.applySessionAccount(A, () => kept);
+    await vi.waitFor(() => expect(two.boot.bootPhase()).toBe("elsewhere"));
+    two.boot.applySessionAccount(A); // A live event for the same account keeps the check.
+    two.boot.useHere(); kept = false; unload(one); await waitReload(two);
+    expect([two.account.isAccountReady(), two.boot.bootPhase() === "ready"]).toEqual([false, false]);
+  });
+
   it.each([[true, "Web Locks"], [false, "lease fallback"]])("keeps one writer and hands over (%s %s)", async (hasLocks) => {
     setLocks(hasLocks ? new FakeLocks() : undefined);
     const one = await bootTab(A); one.store.addExtra(DATE, extra("from-tab-1"));

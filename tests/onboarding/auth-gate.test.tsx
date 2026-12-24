@@ -17,6 +17,8 @@ const auth = vi.hoisted(() => ({
 }));
 
 vi.mock("next/navigation", () => ({ usePathname: () => nav.pathname, useRouter: () => nav.router }));
+const kept = vi.hoisted(() => ({ user: null as string | null }));
+vi.mock("@/lib/device/stored-session", async (load) => ({ ...(await load<object>()), storedSessionUser: () => kept.user }));
 vi.mock("@/lib/supabase/client", () => ({ browserClient: () => supa.client }));
 vi.mock("@/lib/sync/settings", () => ({ captureTimeZone: vi.fn(async () => true) }));
 vi.mock("@/components/ActivityMismatchPrompt", () => ({
@@ -28,6 +30,7 @@ vi.mock("@/lib/device/forget", () => ({
   pendingTotal: (w: unknown) => (w === "unknown" ? null : Object.values(w as Record<string, number>).reduce((a, b) => a + b, 0)),
 }));
 
+import { AuthApiError, AuthRetryableFetchError } from "@supabase/supabase-js";
 import AuthGate, {
   DISPOSITION_CACHE_PREFIX, clearCachedDisposition, dispositionCacheKey, gateRedirect,
   gateView, readCachedDisposition, resolveGate, writeCachedDisposition,
@@ -52,11 +55,11 @@ function deferred<T>() {
   const promise = new Promise<T>((r) => { resolve = r; });
   return { promise, resolve };
 }
-function client(initial: { user: { id: string } } | null, row: Record<string, unknown> | null | "fail") {
+function client(initial: { user: { id: string } } | null, row: Record<string, unknown> | null | "fail", error: Error | null = null) {
   let session = initial;
   return {
     auth: {
-      getSession: async () => ({ data: { session } }),
+      getSession: async () => ({ data: { session }, error }),
       onAuthStateChange: (fn: (event: string, s: unknown) => void) => {
         auth.listener = fn;
         return { data: { subscription: { unsubscribe: () => { auth.listener = null; } } } };
@@ -89,7 +92,7 @@ const resetPage = async () => {
 };
 
 beforeEach(async () => {
-  nav.pathname = "/"; nav.replace.mockClear(); vi.mocked(captureTimeZone).mockClear();
+  nav.pathname = "/"; nav.replace.mockClear(); vi.mocked(captureTimeZone).mockClear(); kept.user = null;
   await resetPage(); grantAllLocks(); dev.reload.mockReset();
   dev.adopt.mockReset().mockResolvedValue({ copied: 0, heldOps: 0 });
   dev.pending.mockReset().mockResolvedValue({ ops: 0 });
@@ -304,5 +307,74 @@ describe("<AuthGate> binds, adopts and readies the account (Phase 9 §0.1)", () 
       expect(dev.reload).not.toHaveBeenCalled();
       expect(localStorage.getItem("meal-companion:onboarding-disposition:user-a")).toBeNull();
     });
+  });
+});
+
+describe("<AuthGate> with a sign-in it could not refresh", () => {
+  const online = (value: boolean) => vi.spyOn(navigator, "onLine", "get").mockReturnValue(value);
+  const LOST = new AuthRetryableFetchError("Failed to fetch", 0);
+
+  it("stays closed when the server refused the refresh, though the sign-in is still stored", async () => {
+    kept.user = "user-a"; writeCachedDisposition("user-a", CACHE);
+    supa.client = client(null, null, new AuthApiError("Invalid Refresh Token", 400, "refresh_token_not_found"));
+    await withMounted(async () => {
+      await flush(); expect(todayEl()).toBeNull(); expect(box.textContent).toContain("Sign in");
+      await act(async () => { auth.listener?.("INITIAL_SESSION", null); }); await flush();
+      expect(todayEl()).toBeNull(); expect(currentAccountOrNull()).toBeNull();
+    });
+  });
+
+  it("does not reopen a refused sign-in when the network drops afterwards", async () => {
+    kept.user = "user-a"; writeCachedDisposition("user-a", CACHE);
+    supa.client = client(null, null, new AuthApiError("Invalid Refresh Token", 400, "refresh_token_not_found"));
+    await withMounted(async () => {
+      await flush(); online(false);
+      await act(async () => { auth.listener?.("INITIAL_SESSION", null); }); await flush();
+      expect(todayEl()).toBeNull(); expect(currentAccountOrNull()).toBeNull();
+    });
+  });
+
+  it("does not open an account that signed in while the question about another one was out", async () => {
+    online(true); kept.user = "user-a"; writeCachedDisposition("user-b", CACHE);
+    const late = deferred<{ data: { session: null }; error: Error }>(), base = client(null, "fail");
+    supa.client = { ...base, auth: { ...base.auth, getSession: () => late.promise } };
+    await withMounted(async () => {
+      kept.user = "user-b"; await act(async () => { late.resolve({ data: { session: null }, error: LOST }); }); await flush();
+      expect(currentAccountOrNull()).toBeNull(); expect(todayEl()).toBeNull();
+    });
+  });
+
+  it("offers Retry when the sign-in could not be read at all", async () => {
+    online(true); const base = client(null, "fail");
+    supa.client = { ...base, auth: { ...base.auth, getSession: () => Promise.reject(new Error("storage blocked")) } };
+    await withMounted(async () => { await flush(); expect(box.textContent).toContain("Retry"); expect(todayEl()).toBeNull(); });
+  });
+
+  it("opens at once offline, before the auth client has answered", async () => {
+    online(false); kept.user = "user-a"; writeCachedDisposition("user-a", CACHE);
+    const silent = client(null, "fail"), never = () => new Promise<never>(() => {});
+    silent.auth.getSession = never; silent.from = () => ({ select: () => ({ maybeSingle: never }) }); supa.client = silent;
+    await withMounted(async () => { await flush(); expect(todayEl()).not.toBeNull(); });
+  });
+
+  it("stays signed in on a null session, and leaves on a real sign-out", async () => {
+    kept.user = "user-a"; writeCachedDisposition("user-a", CACHE); supa.client = client(null, "fail", LOST);
+    await withMounted(async () => {
+      await flush(); expect(todayEl()).not.toBeNull();
+      await act(async () => { auth.listener?.("INITIAL_SESSION", null); }); await flush();
+      expect(todayEl()).not.toBeNull(); expect(dev.reload).not.toHaveBeenCalled();
+      await act(async () => { auth.listener?.("SIGNED_OUT", null); }); await quiet();
+      expect(todayEl()).toBeNull(); expect(dev.reload).toHaveBeenCalled();
+    });
+  });
+
+  it("does not send anyone to onboarding on an empty answer the server gave without a session", async () => {
+    kept.user = "user-a"; supa.client = client(null, null, LOST);
+    await withMounted(async () => {
+      await flush(); expect(nav.replace).not.toHaveBeenCalled(); expect(readCachedDisposition("user-a")).toBeNull();
+      expect(box.textContent).toContain("Connect once to finish setting up this device");
+    });
+    writeCachedDisposition("user-a", CACHE); await resetPage(); supa.client = client(null, null, LOST);
+    await withMounted(async () => { await flush(); expect(todayEl()).not.toBeNull(); expect(readCachedDisposition("user-a")?.disposition).toBe("none"); });
   });
 });
