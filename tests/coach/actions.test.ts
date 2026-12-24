@@ -186,6 +186,16 @@ describe("groundActions, act-not-ask & shopping", () => {
     expect(rec.actions[0].kind === "save_recipe" && [rec.actions[0].name, rec.actions[0].items.length]).toEqual(["Chicken wrap", 2]);
   });
 
+  it("logs the person's own food without an amount, not a catalog food of that name that has a portion", async () => {
+    const own = hit("0a", "Granola", 480, 10, 60, 20, { catalogFoodRevisionId: null, ingredientsText: "Oats, almonds, honey.", ingredientsTextIsLabel: true });
+    const catalog = hit("0b", "Granola", 450, 9, 64, 15, { prefStatus: null, portionGrams: 55, allergenTags: [], ingredientsText: "Oats, honey.", ingredientsTextIsLabel: true });
+    const profile = { ...TEST_PROFILE, avoid_allergens: ["tree_nut"] };
+    for (const grams of [{}, { grams: 50 }]) {
+      const [action] = (await g(lm("meal-1", [{ name: "granola", ...grams }]) as CoachActionInput, () => [own, catalog], profile)).actions;
+      expect(action.kind === "log_meal" && action.items[0]).toMatchObject({ foodRefId: own.foodRefId, kcalPer100g: 480, verdict: "blocked" });
+    }
+  });
+
   it("fills missing portions from household or usual servings, except misses and dry mixes", async () => {
     const p1 = await g(sm("meal-2", [{ name: "beef jerky" }], {}, D) as CoachActionInput, () => [jerky]);
     expect(p1.actions[0].kind === "set_slot_meal" && p1.actions[0].items[0].grams).toBe(28);
