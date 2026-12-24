@@ -143,9 +143,15 @@ def probe_health(base_url, attempts=HEALTH_ATTEMPTS, pause=HEALTH_PAUSE_SECONDS,
         if attempt + 1 < attempts: sleep(pause)
     return probes
 
+class ManagementApiRefused(RuntimeError):
+    """A refused request, cut down to what a public log may show: a fixed endpoint name and the status."""
+    def __init__(self, status): super().__init__(f"Management API database query: HTTP {status}")
+
 def read_state(ref, token):
-    status, rows = request_json(f"https://api.supabase.com/v1/projects/{ref}/database/query",
-                                {"Authorization": f"Bearer {token}"}, {"query": STATE_QUERY}, "POST")
+    try:
+        status, rows = request_json(f"https://api.supabase.com/v1/projects/{ref}/database/query",
+                                    {"Authorization": f"Bearer {token}"}, {"query": STATE_QUERY}, "POST")
+    except urllib.error.HTTPError as err: raise ManagementApiRefused(err.code) from None
     if status not in (200, 201) or not isinstance(rows, list) or len(rows) != 1:
         raise RuntimeError("Management API returned an unexpected answer")
     return json.loads(s) if isinstance(s := rows[0]["state"], str) else s
@@ -238,7 +244,8 @@ def main(argv=None):
     if (token := env.get("SUPABASE_ACCESS_TOKEN")) and (ref := env.get("SUPABASE_PROJECT_REF")):
         try: findings.update(state_findings(read_state(ref, token), spend_caps(env)))
         except Exception as err:  # noqa: BLE001 — never print response body or headers.
-            print(f"ops check: database state unreadable ({type(err).__name__}); its issues are unchanged")
+            reason = str(err) if isinstance(err, ManagementApiRefused) else type(err).__name__
+            print(f"ops check: database state unreadable ({reason}); its issues are unchanged")
             failed = True
     else: print("ops check: database checks skipped (SUPABASE_ACCESS_TOKEN / SUPABASE_PROJECT_REF not set)")
     for key, body in findings.items(): print(f"ops check: {key}: {'ALERT' if body else 'ok'}")
