@@ -208,11 +208,13 @@ export function labelFoodOf(
   const warnings = ingredientsUnread ? uncleared(found, checkedAllergens ?? []) : found;
   const tuna = pregnancyTunaFinding({ conditions: profile.conditions, profileIds: profile.profileIds,
     ingredientsText: label.ingredientsText, foodName: label.name });
+  // The saved food is judged from these tags later, so an allergen the draft found in the catalog goes with it.
+  const present = found.filter((f) => f.outcome === "present").map((f) => f.allergen);
   const allWarnings = tuna ? [...warnings, { allergen: tuna.allergen, outcome: tuna.outcome, text: tuna.text }] : warnings;
   return {
     name: label.name, ...(label.brand ? { brand: label.brand } : {}), per100g: label.per100g,
     ...(label.ingredientsText ? { ingredientsText: label.ingredientsText } : {}),
-    allergenTags: allergenTagsFromIngredients(label.ingredientsText) ?? [],
+    allergenTags: combineAllergenTags(allergenTagsFromIngredients(label.ingredientsText), present) ?? [],
     ...(allWarnings.length > 0 ? { allergenWarnings: allWarnings } : {}),
   };
 }

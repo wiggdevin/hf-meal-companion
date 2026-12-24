@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { CaptureItem, LabelNutrients } from "@/lib/ai/schemas";
 import type { ScoredHit } from "@/lib/capture/grounding";
-import type { ConstraintProfile } from "@/lib/policy/constraints";
+import { evaluatePolicy, type ConstraintProfile } from "@/lib/policy/constraints";
 import { combineAllergenTags, groundItem, labelFoodOf } from "@/lib/server/capture";
+import { labelPolicyEvidence, type LabelFoodInput } from "@/lib/server/log-label-food";
 import { rowsClient } from "./_ports_helpers";
 const prof = (a: string): ConstraintProfile => ({ avoid_allergens: [a], avoid_food_ref_ids: [], banned_categories: [] });
 const ITEM: CaptureItem = { label: "Trail mix bar", grams: 40, qty: 1, unit: "bar", confidence: 0.9 };
@@ -43,6 +44,17 @@ it("blocks on a later untagged row naming the allergen and denies whole-food cle
     expect.arrayContaining([expect.objectContaining({ allergen: "dairy", outcome: "unknown", text: "Check the label for dairy" })])]);
 });
 
+it.each([
+  ["a tag", { catalog_ingredients: PEANUT }, "blocked"],
+  ["a stored label", { food_allergen_evidence: [{ food_key: "catalog_revision:70", allergen: "peanut", level: "listed", label_complete: true, source: "label" }] }, "blocked"],
+  ["nothing", {}, "allowed"],
+])("saves the food with the allergen the catalog listed in %s", async (_name, rows, verdict) => {
+  const profile = prof("peanut"), text = "Rice flour, sunflower oil, honey, salt.", label = { ...LABEL, ingredientsText: text } as LabelNutrients;
+  const res = await groundItem(db(rows), "u1", ITEM, label, profile, find(HIT, OTHER));
+  const saved = labelFoodOf(label, profile, res.storedEvidence, res.checkedAllergens, res.allergenTags) as LabelFoodInput;
+  const later = evaluatePolicy(profile, { foodRefId: null, category: null, onEatsList: false, onAvoidList: false, ...labelPolicyEvidence(saved) });
+  expect([res.verdict.verdict, later.verdict]).toEqual([verdict, verdict]);
+});
 describe("a photographed label whose top search hit is another product", () => {
   const BAR: CaptureItem = { label: "Protein bar", grams: 50, qty: 1, unit: "whole", confidence: 0.9, brand: "Synthetic A" };
   const NEAR: ScoredHit = { catalogFoodId: 7, revisionId: 70, description: "Protein bar", brand: "Synthetic B", score: 0.7 };
