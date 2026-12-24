@@ -13,7 +13,7 @@ import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
 import { HttpError } from "@/lib/server/auth";
 import { readAllergenChecks, readAllergenEvidence } from "@/lib/server/allergen-evidence";
 import { getRuleReviewStatus } from "@/lib/server/constraints";
-import { avoidedFoodDbIds, readAvoidList, readAvoidMarks } from "@/lib/server/avoid-list";
+import { avoidedFoodDbIds, avoidRefNames, readAvoidList, readAvoidMarks } from "@/lib/server/avoid-list";
 import { readPolicyProfile } from "@/lib/server/policy-profile";
 import type { PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
 import { EMPTY_PROFILE, type PolicyEvidence } from "@/lib/policy/constraints";
@@ -124,7 +124,7 @@ async function revisionEvidence(client: SupabaseClient, userId: string, recipes:
 async function accountContext(client: SupabaseClient, userId: string, recipes: readonly CatalogRecipe[], asOf: Date) {
   const review = await getRuleReviewStatus(client, userId);
   if (review.required) throw new HttpError(409, "rule_review_required", "Review your existing food rules before getting recipe suggestions.");
-  const [policy, avoid, stars, foodStars, settings, evidence] = await Promise.all([
+  const [policy, marked, stars, foodStars, settings, evidence] = await Promise.all([
     readPolicyProfile(client, userId, asOf), readAvoid(client, userId),
     client.from("favorites_catalog_recipes").select("recipe_id").eq("user_id", userId).is("deleted_at", null),
     client.from("favorites_foods").select("food_ref_id").eq("user_id", userId).is("deleted_at", null),
@@ -132,6 +132,8 @@ async function accountContext(client: SupabaseClient, userId: string, recipes: r
     revisionEvidence(client, userId, recipes),
   ]);
   for (const res of [stars, foodStars, settings]) check(res.error);
+  const ruleNames = await avoidRefNames(client, userId, policy.profile.avoid_food_ref_ids).catch((cause) => { throw policyUnavailable(cause); });
+  const avoid = { refIds: marked.refIds, names: [...new Set([...marked.names, ...ruleNames])] };
   const foodDbIds = avoidedFoodDbIds(avoid.names);
   const flags = recipeFlagsFrom(settings.data?.diet_prefs);
   const forRecipe = (recipe: CatalogRecipe): RecipeEligibilityInput => ({

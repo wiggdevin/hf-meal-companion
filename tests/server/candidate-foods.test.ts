@@ -77,6 +77,27 @@ it("Avoid mark food_ref_id swap moves the token and excludes the new family", as
   expect([freshness(held.token, fresh.token), fresh.admittedUniverseIds.includes("chicken-breast-roasted"),
     fresh.admittedUniverseIds.includes("white-rice-cooked")]).toEqual([{ fresh: false, reason: "stale" }, false, true]);
 });
+it("a ref on the rules' avoid list excludes its family like an Avoid mark; another account's food adds nothing", async () => {
+  const fake = db({ world: "open" });
+  const rice = { id: "rice", user_id: A, name: "Rice, jasmine", per_100g: null };
+  const theirs = { id: "theirs", user_id: "someone-else", name: "Salmon, cooked", per_100g: null };
+  fake.tables.user_foods.push(rice, theirs);
+  addRef(fake, "ref-rice", rice); addRef(fake, "ref-theirs", theirs); addRef(fake, "ref-usda", null, 77);
+  fake.tables.catalog_food_revisions.push({ id: 7, catalog_food_id: 77, description: "Chicken breast, roasted", is_active: true,
+    catalog_food_nutrients: [] });
+  fake.tables.user_food_prefs = fake.tables.user_food_prefs.filter((row) => row.status !== "avoid");
+  fake.tables.food_membership_revisions = [];
+  const probe = ["white-rice-cooked", "chicken-breast-roasted", "salmon-wild-sockeye-cooked"];
+  const admitted = async (refs: string[]) => {
+    fake.tables.constraint_profiles[0].avoid_food_ref_ids = refs;
+    const ids = (await candidateFoods(fake.client, A)).admittedUniverseIds;
+    return probe.filter((id) => ids.includes(id));
+  };
+  expect(await admitted([])).toEqual(probe);
+  expect(await admitted(["ref-rice"])).toEqual(["chicken-breast-roasted", "salmon-wild-sockeye-cooked"]);
+  expect(await admitted(["ref-usda"])).toEqual(["white-rice-cooked", "salmon-wild-sockeye-cooked"]);
+  expect(await admitted(["ref-theirs"])).toEqual(probe);
+});
 it("catalog description or nutrient change is followed by fresh admission", async () => {
   const fake = db();
   addRef(fake, "ref-cat", null, 77);
