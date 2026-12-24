@@ -134,10 +134,13 @@ export function createMockDb(opts: MockDbOptions = {}) {
   const storageFiles = new Map<string, string>();
   const failOps = new Set<string>();
   const failRemoveBuckets = new Set<string>();
+  /** Storage calls that fail the next time: "move", "download", "upload" or "remove". */
+  const failStorage = new Set<string>();
   const failListPrefixes = new Set<string>();
   const missingBuckets = new Set<string>();
   const signedMediaPaths: string[] = [];
   const removedPaths: string[] = [];
+  const uploads: Array<{ path: string; contentType?: string }> = [];
   const rpcCalls: string[] = [];
   const uniqueIds = new Set(opts.uniqueIdTables ?? []);
   const updateCalls: Array<{ key: string; filters: Filter[]; patch: Row; matched: number }> = [];
@@ -380,18 +383,27 @@ export function createMockDb(opts: MockDbOptions = {}) {
               return { data: out.slice(offset, offset + limit), error: null };
             },
             download: async (path: string) => {
+              if (failStorage.delete("download")) throw new TypeError("terminated");
               const content = storageFiles.get(path);
               return content
                 ? { data: new Blob([Buffer.from(content, "base64")]), error: null }
                 : { data: null, error: { message: "Not found" } };
             },
             move: async (from: string, to: string) => {
+              if (failStorage.delete("move")) return { data: null, error: { message: "move failed" } };
               const content = storageFiles.get(from);
               if (content === undefined || storageFiles.has(to)) return { data: null, error: { message: "Object not found" } };
               storageFiles.delete(from); storageFiles.set(to, content);
               return { data: { message: "Successfully moved" }, error: null };
             },
+            upload: async (path: string, body: Uint8Array, uOpts?: { contentType?: string; upsert?: boolean }) => {
+              if (failStorage.delete("upload")) return { data: null, error: { message: "upload failed" } };
+              if (storageFiles.has(path) && !uOpts?.upsert) return { data: null, error: { message: "The resource already exists" } };
+              storageFiles.set(path, Buffer.from(body).toString("base64")); uploads.push({ path, contentType: uOpts?.contentType });
+              return { data: { path }, error: null };
+            },
             remove: async (paths: string[]) => {
+              if (failStorage.delete("remove")) return { data: null, error: { message: "remove failed" } };
               if (failRemoveBuckets.has(bucketName)) {
                 return { data: null, error: { message: `${bucketName} remove failed` } };
               }
@@ -411,8 +423,8 @@ export function createMockDb(opts: MockDbOptions = {}) {
   const userClient = makeClient("user");
   const adminClient = makeClient("admin");
   return {
-    tables, buckets, bucketCreatedAt, storageFiles, failOps, failRemoveBuckets,
-    failListPrefixes, missingBuckets, signedMediaPaths, removedPaths, rpcCalls, updateCalls,
+    tables, buckets, bucketCreatedAt, storageFiles, failOps, failRemoveBuckets, failStorage,
+    failListPrefixes, missingBuckets, signedMediaPaths, removedPaths, uploads, rpcCalls, updateCalls,
     get adminSocialAccountsReads() { return adminSocialAccountsReads; },
     get totalQueries() { return totalQueries; },
     setOnQuery(fn: typeof onQuery) { onQuery = fn; },
