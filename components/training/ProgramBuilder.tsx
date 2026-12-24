@@ -5,7 +5,7 @@ import { Icon } from "@/components/jados/Kit";
 import { tapFeedback } from "@/components/jados/phone-motion";
 import Button from "@/components/ui/Button";
 import Notice from "@/components/ui/Notice";
-import { readActiveProgram } from "@/lib/training/active-program";
+import { programDayOn, readActiveProgram } from "@/lib/training/active-program";
 import { currentAccountOrNull, type AccountHandle } from "@/lib/device/account";
 import { todayIso } from "@/lib/settings/date";
 import { buildProgram, contextChecklist, prefillAnswers, setProgramDayCount, toggleProgramWeekday, WEEKDAY_SHORT,
@@ -72,7 +72,7 @@ export default function ProgramBuilder({
     else if (phase === 3) { setDraftDoc(buildProgram(answers, { today: context.today })); setPhase("review"); }
   };
   const back = () => setPhase(phase === 2 ? 1 : phase === 3 ? 2 : 3);
-  const firstLift = draftDoc?.days.find((d) => d.kind === "lift") ?? draftDoc?.days[0];
+  const today = draftDoc && programDayOn(draftDoc, todayIso());
   const body = (
     <Stack gap={4}>
       <div className="flex items-center justify-between gap-2">
@@ -112,8 +112,8 @@ export default function ProgramBuilder({
         onCommit={() => { void (async () => { if (await commit(draftDoc, (_saved, undoSaved) => onDone?.(undoSaved))) setPhase("result"); })(); }} onBack={back} />}
       {phase === "result" && draftDoc && <ProgramResult doc={draftDoc}
         body={`${draftDoc.name} is active on this device and your training days are saved to Routines.`}
-        primaryLabel={source?.title ? "Back to post" : firstLift && onStartDay ? `Start ${firstLift.name}` : onClose ? "Done" : undefined}
-        onPrimary={source?.title || !firstLift || !onStartDay ? onClose : () => { onStartDay(firstLift, draftDoc.equipment); onClose?.(); }}
+        primaryLabel={source?.title ? "Back to post" : today && onStartDay ? `Start ${today.name}` : onClose ? "Done" : undefined}
+        onPrimary={source?.title || !today || !onStartDay ? onClose : () => { onStartDay(today, draftDoc.equipment); onClose?.(); }}
         onUndo={() => { void undo(() => setPhase("review")); }} />}</Stack>);
   return variant === "sheet" ? <SheetDialog title="Build a program" titleId={titleId} onClose={onClose} dataVariant="sheet">{body}</SheetDialog>
     : <section aria-label="Build a training program" data-program-builder-variant="inline"
