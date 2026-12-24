@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MapPin, Trash2 } from "lucide-react";
 import NearbyLunchResults from "@/components/shopping/NearbyLunchResults";
 import { ChipGroup, useBusyError } from "@/components/shopping/shared";
@@ -31,6 +31,8 @@ export default function NearbyLunchPanel({ ports = DEFAULT_PORTS, initialLocatio
   const [budgetText, setBudgetText] = useState(""); const [denied, setDenied] = useState(initialLocationDenied);
   const [result, setResult] = useState<NearbyLunchResponse | null>(null);
   const { busy, error, setError, run } = useBusyError();
+  /** An id per area until its save is answered: a retry after a lost answer then writes it again, not a second one. */
+  const unanswered = useRef(new Map<string, string>());
 
   useEffect(() => {
     let live = true; void ports.listAreas().then((r) => live && setAreas(r)).catch(() => undefined);
@@ -50,8 +52,9 @@ export default function NearbyLunchPanel({ ports = DEFAULT_PORTS, initialLocatio
   const save = () => {
     const q = query.trim(); if (!q) { setError("Enter a ZIP code, neighborhood, or city first."); return; }
     void run(async () => {
-      const saved = await ports.saveArea({ kind, query: q, label: label.trim() || `${kind === "home" ? "Home" : "Travel"} (${q})` });
-      setAreas((cur) => [saved, ...cur.filter((r) => r.id !== saved.id)]); setLabel("");
+      const key = `${kind}:${q}`, id = unanswered.current.get(key) ?? crypto.randomUUID(); unanswered.current.set(key, id);
+      const saved = await ports.saveArea({ id, kind, query: q, label: label.trim() || `${kind === "home" ? "Home" : "Travel"} (${q})` });
+      unanswered.current.delete(key); setAreas((cur) => [saved, ...cur.filter((r) => r.id !== saved.id)]); setLabel("");
     }, "Could not save this area.");
   };
   const remove = (t: { id?: string; kind?: ShoppingAreaKind }) => void run(async () => {
