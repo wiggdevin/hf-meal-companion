@@ -51,6 +51,30 @@ describe("playing a note", () => {
   it("shows a pause that came from outside the app, such as a phone call", async () => {
     const a = await playing(); a.through(3); a.pause(); expect(state()).toMatchObject({ state: "paused", at: 3 });
   });
+  describe("started again from outside the app, by a headset or after a call", () => {
+    beforeEach(() => {
+      // A browser reports every start of the sound, whoever made it.
+      const quiet = FakeAudio.prototype.play;
+      vi.spyOn(FakeAudio.prototype, "play").mockImplementation(async function (this: FakeAudio) {
+        const was = this.paused; await quiet.call(this); if (was) this.dispatchEvent(new Event("play"));
+      });
+    });
+    it("shows that it plays, counts it as heard, and still stops at the end of the chapter", async () => {
+      const a = await playing(10, 30); a.through(14); a.pause(); expect(state()).toMatchObject({ state: "paused", at: 14, until: 30 });
+      await a.play(); await flush(); expect(state()).toMatchObject({ state: "playing", at: 14, until: 30 });
+      a.through(40); expect([a.paused, a.currentTime, state()]).toEqual([true, 30, expect.objectContaining({ state: "paused", at: 30 })]);
+      expect(asked("heard")).toHaveLength(1);
+    });
+    it("can be paused here again, and stops when the note is gone", async () => {
+      const a = await playing(); a.through(3); room.pause(); await a.play(); await flush(); expect(state().state).toBe("playing");
+      room.pause(); expect([a.paused, state().state]).toEqual([true, "paused"]); await a.play(); await flush();
+      feed = { ...feed, notes: [] }; await room.refresh(true); expect([a.paused, state().id]).toEqual([true, null]);
+    });
+    it("a tap here starts it once, and a pause right after a tap stands", async () => {
+      const a = await playing(); expect(a.plays).toBe(1); a.through(3); room.pause();
+      const job = room.play(feed.notes[0]); room.pause(); await job; await flush(); expect([a.paused, state().state]).toEqual([true, "paused"]);
+    });
+  });
   it("asks for one more tap when the phone holds back sound", async () => {
     FakeAudio.refuse = "NotAllowedError"; await room.refresh(); await flush(); await room.play(feed.notes[0]); expect(state().state).toBe("tap");
     FakeAudio.refuse = null; await room.play(feed.notes[0]); expect([state().state, downloads.length]).toEqual(["playing", 1]);

@@ -82,6 +82,11 @@ export function createCoachRoom(h: AccountHandle) {
       if (until !== null && a.currentTime >= until) { a.pause(); say({ state: "paused", at: until, until: null }); } else say({ at: a.currentTime });
     });
     a.addEventListener("pause", () => { if (view.playback.state === "playing") say({ state: "paused", at: a.currentTime }); });
+    // Started again from outside the app, by a headset or after a call: it goes on as if tapped here, with its chapter end and its checks.
+    a.addEventListener("play", () => {
+      const { id, state, until } = view.playback;
+      if (!a.paused && id !== null && loaded === id && state !== "playing" && state !== "loading") void play({ id }, a.currentTime, until);
+    });
     a.addEventListener("ended", () => { const { id } = view.playback; if (id) tell(id); say({ state: "idle", at: 0, until: null }); });
     a.addEventListener("error", () => {
       const { id } = view.playback; if (id === null || !a.getAttribute("src")) return;
