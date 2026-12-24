@@ -31,17 +31,24 @@ export function useActionFeedback() {
   const activeRun = useRef<Promise<ActionFeedbackResult<unknown>> | null>(null);
   const shown = useRef<ActionFeedbackNotice | null>(null);
   const errorUnder = useRef(new WeakMap<ActionFeedbackNotice, ActionFeedbackNotice>());
+  // A write can finish after its screen has closed. No timer starts then, because nothing would clear it.
+  const gone = useRef(false);
+  const later = useCallback((done: () => void, ms: number) => (gone.current ? null : setTimeout(done, ms)), []);
 
   const show = useCallback((next: ActionFeedbackNotice | null, ms?: number) => {
     if (noticeTimer.current) clearTimeout(noticeTimer.current);
     noticeTimer.current = null; shown.current = next; setNotice(next);
-    if (next && ms !== undefined) noticeTimer.current = setTimeout(() => {
+    if (next && ms !== undefined) noticeTimer.current = later(() => {
       if (shown.current === next) { shown.current = null; setNotice(null); }
     }, ms);
-  }, []);
-  useEffect(() => () => {
-    if (phaseTimer.current) clearTimeout(phaseTimer.current);
-    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+  }, [later]);
+  useEffect(() => {
+    gone.current = false; // Strict Mode cleans up once and runs this again on the same refs.
+    return () => {
+      gone.current = true;
+      if (phaseTimer.current) clearTimeout(phaseTimer.current);
+      if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    };
   }, []);
   const dismiss = useCallback(() => show(null), [show]);
   const notify = useCallback((next: ActionFeedbackNotice) => {
@@ -78,20 +85,20 @@ export function useActionFeedback() {
             action: { label: undo.label, action: () => { undo.action(); if (!shown.current || shown.current === both) show(standing); } },
           };
           errorUnder.current.set(both, standing); show(both);
-          noticeTimer.current = setTimeout(() => { if (shown.current === both) show(standing); }, NOTICE_MS);
+          noticeTimer.current = later(() => { if (shown.current === both) show(standing); }, NOTICE_MS);
         }
-        phaseTimer.current = setTimeout(() => setPhase("idle"), duration);
+        phaseTimer.current = later(() => setPhase("idle"), duration);
         return { ok: true, value };
       } catch (error) {
         if (options.stale?.()) { setPhase("idle"); return { ok: false, error }; }
         const msg = typeof options.failureMessage === "function" ? options.failureMessage(error) : options.failureMessage ?? DEFAULT_FAILURE;
         setPhase("failed"); show({ tone: "error", message: msg });
-        phaseTimer.current = setTimeout(() => setPhase("idle"), NOTICE_MS);
+        phaseTimer.current = later(() => setPhase("idle"), NOTICE_MS);
         return { ok: false, error };
       } finally { activeRun.current = null; }
     })();
     activeRun.current = execution; return execution;
-  }, [show]);
+  }, [show, later]);
 
   const phaseFor = (key: string): ActionFeedbackPhase => (activeKey === key ? phase : "idle");
   return {
