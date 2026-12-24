@@ -4,6 +4,9 @@ import { describe, expect, it } from "vitest";
 import { classifyMedical, MEDICAL_DEFLECTION } from "@/lib/coach/deflect";
 import * as floors from "@/lib/coach/floors";
 import { FAT_G_FLOOR, violatesFloors } from "@/lib/coach/floors";
+import { validateLookupSubject } from "@/lib/coach/lookup-subject";
+import { deflect } from "@/lib/server/coach-turn/deflect";
+import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { accountClock, clockIn } from "@/lib/server/day-context";
 import { emptyThreads, parseArgs, reportLines, type ThreadRow } from "@/scripts/coach-empty-threads";
 
@@ -70,12 +73,20 @@ const NUTRITION = [
   "how many calories in this", "should I eat before or after the gym", "what is my expenditure estimate",
 ];
 
+const answer = (text: string) => deflect({ req: { text } } as OpenTurn);
+
+describe("the doctor reply", () => {
+  it("answers a question about a medicine's dose, and leaves food questions and logs that name a medicine", () => {
+    for (const text of MEDICINE_DOSE) expect(answer(text), text).toMatchObject({ kind: "deflected", content: MEDICAL_DEFLECTION, body: { deflected: true, actions: [] } });
+    for (const text of [...FOOD_WITH_MEDICINE, ...NUTRITION]) expect(answer(text), text).toBeNull();
+    expect(validateLookupSubject("can I skip metformin")).toBe("medical");
+  });
+});
+
 describe("classifyMedical", () => {
   it("deflects medical queries, passes nutrition/food questions, and keeps deflection condition-neutral", () => {
     for (const text of MEDICAL) expect(classifyMedical(text).deflect, text).toBe(true);
     for (const text of NUTRITION) expect(classifyMedical(text).deflect, text).toBe(false);
-    for (const text of MEDICINE_DOSE) expect(classifyMedical(text).matched, text).toContain("medicine-dose");
-    for (const text of FOOD_WITH_MEDICINE) expect(classifyMedical(text).deflect, text).toBe(false);
     expect(classifyMedical("should I stop my mesalamine").matched.length).toBeGreaterThan(0);
     expect(classifyMedical("IS MY COLITIS GETTING WORSE?!").deflect).toBe(true);
     expect(MEDICAL_DEFLECTION).toBe(MEDICAL_DEFLECTION.normalize("NFC"));

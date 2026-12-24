@@ -1,4 +1,5 @@
 import { classifyMedical } from "@/lib/coach/deflect";
+import { asksMedicineDose } from "@/lib/coach/medicine-questions";
 
 export const MAX_SUBJECT_LENGTH = 80;
 export type LookupSubjectContext = { userName?: string | null; conditions?: readonly string[]; allergens?: readonly string[] };
@@ -22,7 +23,7 @@ export function validateLookupSubject(candidate: string, ctx: LookupSubjectConte
   if (!subject) return "empty";
   if (subject.length > MAX_SUBJECT_LENGTH) return "too_long";
   if (hasNonProductDigits(subject)) return "digits";
-  if (classifyMedical(subject).deflect) return "medical";
+  if (classifyMedical(subject).deflect || asksMedicineDose(subject)) return "medical";
   if (FIRST_PERSON.test(subject.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " "))) return "first_person";
   if (ctx.userName && containsWord(subject, ctx.userName)) return "name";
   if ((ctx.conditions ?? []).some((t) => containsWord(subject, t))) return "condition";
