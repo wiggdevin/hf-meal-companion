@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { applyIngest } from "@/lib/server/health-ingest";
 import { resolveSourceByToken } from "@/lib/server/health-tokens";
 import { resetRateLimits } from "@/lib/server/ratelimit";
+import { fakeClient } from "@/tests/fixtures/jados-health";
 import { dbOk, postReq } from "./_oura_harness";
 
 vi.mock("@/lib/server/health-tokens", async (orig) => ({
@@ -107,6 +108,34 @@ describe("applyIngest and timezone boundaries", async () => {
       { event_id: "ev-1", status: "applied", accepted: 1 }, { event_id: "ev-1", status: "duplicate", accepted: 0 }]);
     const out = await real(mockDb({ eventId: "ev-2" }).value, SRC, sc({ samples: [step(), step({ value: 1, unit: "furlong" })] }), now);
     expect([out.accepted, out.rejected]).toEqual([1, [{ index: 1, reason: "schema: unit" }]]);
+  });
+
+  it("leaves out a workout the account removed, whichever source sends it again", async () => {
+    const wk = (id: string) => ({ vendor_workout_id: id, modality: "strength", start_time: "2026-09-14T12:00:00Z", end_time: "2026-09-14T13:00:00Z" });
+    const row = (user_id: string, id: string, deleted_at: string | null) => ({ user_id, vendor_workout_id: id, deleted_at });
+    const stored = [row("user-1", "REMOVED", "2026-09-14T15:00:00Z"), row("user-1", "LIVE", null), row("user-2", "NEW", "2026-09-14T15:00:00Z")];
+    const send = async (userId: string, ids: string[], error: unknown = null) => {
+      const { client, calls } = fakeClient((table, asked) => {
+        if (table === "rpc:health_ingest_record_v2") {
+          const sent = (asked[0].args[0] as { p_workouts: unknown[] }).p_workouts.length;
+          return { data: [{ event_id: "ev-1", is_new: true, accepted: 0, updated: 0, skipped: 0, workouts_written: sent, workouts_skipped: 0, deleted: 0 }], error: null };
+        }
+        const by = (op: string, col: string) => asked.find((c) => c.op === op && c.args[0] === col)?.args;
+        return { data: table !== "health_workouts" ? null : stored.filter((r) => (!by("eq", "user_id") || r.user_id === by("eq", "user_id")![1])
+          && (by("in", "vendor_workout_id")![1] as string[]).includes(r.vendor_workout_id) && (!by("not", "deleted_at") || r.deleted_at !== null)), error: table === "health_workouts" ? error : null };
+      });
+      const out = await real(client, { id: "reconnected", userId, kind: "apple_healthkit" }, { version: 2, source_kind: "apple_healthkit",
+        sent_at: "2026-09-15T14:00:00Z", tz: "America/New_York", samples: [], workouts: ids.map(wk) }, now).catch((e: unknown) => e);
+      const recorded = calls.find((c) => c.table === "rpc:health_ingest_record_v2")?.args[0] as { p_workouts: { vendor_workout_id: string }[] } | undefined;
+      return [out, recorded?.p_workouts.map((w) => w.vendor_workout_id)] as const;
+    };
+    expect(await send("user-1", ["REMOVED", "LIVE", "NEW"])).toMatchObject([{ status: "applied", workouts: { written: 2, skipped: 1 } }, ["LIVE", "NEW"]]);
+    expect((await send("user-2", ["REMOVED", "LIVE", "NEW"]))[1]).toEqual(["REMOVED", "LIVE"]); // Each account's own removals only.
+    const history = Array.from({ length: 499 }, (_, i) => `W${i}`);
+    expect((await send("user-1", [...history, "REMOVED"]))[1]).toEqual(history);
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined); // Not known: nothing is stored, and the phone sends it again.
+    try { expect(await send("user-1", ["LIVE"], { code: "57014" })).toMatchObject([{ status: 500, code: "internal" }, undefined]); }
+    finally { log.mockRestore(); }
   });
 
   it("enforces Shortcut/HAE timezones, 8-day freshness, and stale folded row indices (A012)", async () => {
