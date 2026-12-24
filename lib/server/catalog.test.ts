@@ -266,6 +266,11 @@ describe("getFoodDetail", () => {
       .toMatchObject(blk("avoid_list"));
     expect(logged).toHaveBeenCalled();
   }));
+  it.each([["the catalog reference", { refs: R_DOWN }, "ref-catalog-7"], ["the mapped own food", { refs: RC7, mapped: R_DOWN }, "ref-user-7"]])(
+    "leaves a detail not verified when %s cannot be read and may be on Avoid", async (_l, reads, ref) => withMutedError(async () => {
+      const policyWith = async (profile: DbRes) => (await detail({ revision: revOf(), pref: NO_PREF, ...reads, profile })).policy;
+      expect([await policyWith(avoid([ref])), await policyWith(avoid([]))]).toMatchObject([UNVER, ALLOWED]);
+    }));
   it("fails a detail closed when the whole food_refs table is unreadable (T9 §4)", async () => withMutedError(async () => {
     await expect(detail({ revision: revOf(), pref: R_DOWN, refs: R_DOWN, profile: avoid(["ref-catalog-7"]) }))
       .rejects.toMatchObject({ status: 500, code: "detail_failed" });
