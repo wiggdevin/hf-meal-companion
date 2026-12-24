@@ -1,11 +1,12 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import ActionFeedbackToast from "@/components/ui/ActionFeedback";
 import Chip from "@/components/ui/Chip";
 import { AccountChanged } from "@/lib/device/account";
 import { formatWeight } from "@/lib/health/units";
 import { todayIso } from "@/lib/settings/date";
 import { loadStore, saveStore } from "@/lib/store";
+import { SYNCED_EVENT } from "@/lib/sync/client";
 import type { ProfileDietPrefs } from "@/lib/sync/user-settings";
 import { waterGoalWeightKg } from "@/lib/today/water-and-weight";
 import type { Settings } from "@/lib/types";
@@ -33,11 +34,17 @@ function mirrorPrefs(prefs: WaterPrefs): void {
 
 export default function WaterSection({ settings }: { settings: Settings }) {
   const [water, setWater] = useState<WaterSettings | null>(null);
-  useEffect(() => {
-    let live = true;
-    void readWaterSettings().then((read) => { if (live) setWater(read); }).catch(() => {});
-    return () => { live = false; };
+  // A sync can bring a goal set on another device. An unsaved tap wins on screen until it is stored, then the row is read again.
+  const writes = useRef(0), latest = useRef(0);
+  const read = useCallback(() => {
+    if (writes.current > 0) return;
+    const run = ++latest.current;
+    void readWaterSettings().then((row) => { if (run === latest.current) setWater(row); }).catch(() => {});
   }, []);
+  useEffect(() => {
+    read(); window.addEventListener(SYNCED_EVENT, read);
+    return () => { latest.current += 1; window.removeEventListener(SYNCED_EVENT, read); };
+  }, [read]);
   const cur = water ?? EMPTY;
   const prefs: WaterPrefs = water?.prefs ?? (settings.dietPrefs as ProfileDietPrefs | null | undefined)?.water ?? {};
   const unit = waterUnitFor(prefs), weightKg = waterWeightKg(waterGoalWeightKg(todayIso(), settings), cur.profileWeightKg);
@@ -47,12 +54,15 @@ export default function WaterSection({ settings }: { settings: Settings }) {
     : `${formatWater(rest.autoCups, unit)} a day, ${formatWater(training.autoCups, unit)} on training days`;
 
   const { feedback, write } = useSettingsWrite<WaterPatch>(async (patch) => {
-    if ("unit" in patch || "mode" in patch) {
-      mirrorPrefs(await setWaterPrefs("unit" in patch ? { unit: patch.unit } : { goal: patch.mode })); return;
-    }
-    await setGoal(patch.cups, patch.dayType); mirrorPrefs({ ...prefs, goal: "manual" });
+    try {
+      if ("unit" in patch || "mode" in patch) {
+        mirrorPrefs(await setWaterPrefs("unit" in patch ? { unit: patch.unit } : { goal: patch.mode })); return;
+      }
+      await setGoal(patch.cups, patch.dayType); mirrorPrefs({ ...prefs, goal: "manual" });
+    } finally { writes.current -= 1; read(); }
   });
   const change = (p: WaterPatch) => {
+    writes.current += 1; latest.current += 1;
     setWater((w) => {
       const b = w ?? cur;
       if ("unit" in p) return { ...b, prefs: { ...b.prefs, unit: p.unit } };
