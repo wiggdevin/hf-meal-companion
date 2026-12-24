@@ -33,6 +33,7 @@ import { INVALID_ARGS_PREFIX } from "@/lib/coach/dispatch";
 import { changesPlan } from "@/lib/coach/training-plan";
 import { lookupTool } from "@/lib/coach/registry";
 import type { ReplyCheckResult } from "@/lib/coach/reply-check";
+import { claimsPlanChange, PLAN_NOT_CHANGED } from "@/lib/server/coach-turn/plan-claim";
 import { checkReplyLive } from "@/lib/server/reply-check";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
 import type { IntentRead } from "@/lib/server/coach-turn/intent";
@@ -70,7 +71,7 @@ export async function modelReply(
     recipeRefusals, logPolicyNotices, lookupSources, replyScan, replyClaimDropped } = state;
   const evidence = mergeFoodEvidence(state.evidence, kit.foodEvidence);
   let { draft, composed, blocks, actions } = state;
-  let text = claimWithoutAction ? "I have not logged that yet. Tell me the amounts once more and I will."
+  let text = claimWithoutAction ? step.kind === "final" && claimsPlanChange(sanitiseReply(step.text), req.text, req.trainingPlan) ? PLAN_NOT_CHANGED : "I have not logged that yet. Tell me the amounts once more and I will."
     : step.kind === "final" ? sanitiseReply(step.text) : abortMessage(step.kind === "abort" ? step.reason : "max_tool_calls");
   let scanText: string | null = !claimWithoutAction && step.kind === "final" ? text : null;
   const clarifying = !claimWithoutAction && actionClarifications.length > 0
