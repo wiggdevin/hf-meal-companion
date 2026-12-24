@@ -13,7 +13,7 @@ import { SYNCED_EVENT } from "@/lib/sync/client";
 import { targetDayType } from "@/lib/targets";
 import { isFinalRefusal, persistDerivedTargetRevisionSet, settingsWithTargetRevision, TargetRevisionQueuedError, type TargetPredecessor, type TargetRevisionSet } from "@/lib/targets/client";
 import { targetDayFor, targetRevisionOn } from "@/lib/targets/revision";
-import type { DayType, Settings } from "@/lib/types";
+import type { DayType, Settings, Store } from "@/lib/types";
 import { getWater, type WaterRead } from "@/lib/water-client";
 import { waterWeightKg } from "@/lib/water-goal";
 
@@ -24,9 +24,9 @@ export const ACCOUNT_CHANGED_REASON = "Signed in as someone else; that weight st
 export const readWater = async (date: string, dayType: DayType, weightKg?: number | null): Promise<DatedWater> => ({ date, ...(await getWater(date, dayType, weightKg)) });
 export const applyRead = (next: DatedWater, liveDate: string, current: DatedWater | undefined) => (next.date === liveDate ? next : current);
 
-export function waterGoalWeightKg(date: string, settings: Settings = loadStore().settings): number | null {
+export function waterGoalWeightKg(date: string, settings: Settings = loadStore().settings, days?: Store["days"]): number | null {
   let weighIn: number | null = null;
-  try { weighIn = latestWeighInKg(date, settings); } catch { /* unreadable cache */ }
+  try { weighIn = latestWeighInKg(date, settings, days); } catch { /* unreadable cache */ }
   return waterWeightKg(weighIn, targetRevisionOn(settings, date)?.inputs?.weightKg, settings.weightKg);
 }
 
@@ -61,13 +61,13 @@ export function headerPillLb(viewedDate: string, localLb: number | undefined): n
   return pillWeightLb(day?.body_mass_kg, bodyMassSource(day), localLb);
 }
 
-export function latestWeighInKg(effectiveDate: string, settings: Settings = loadStore().settings): number | null {
+export function latestWeighInKg(effectiveDate: string, settings: Settings = loadStore().settings, days: Store["days"] = loadStore().days): number | null {
   let latest: { date: string; kg: number; priority: number } | null = null;
   const consider = (date: string, kg: number, priority: number) => {
     if (date <= effectiveDate && Number.isFinite(kg) && kg > 0 && (!latest || date > latest.date || (date === latest.date && priority > latest.priority))) latest = { date, kg, priority };
   };
   for (const d of readCachedDaily(currentAccountOrNull())?.response.days ?? []) if (typeof d.body_mass_kg === "number") consider(d.local_date, d.body_mass_kg, bodyMassSource(d) === "manual" ? 0 : 2);
-  for (const d of Object.values(loadStore().days)) if (typeof d.weightLb === "number") consider(d.date, lbToKg(d.weightLb), 1);
+  for (const d of Object.values(days)) if (typeof d.weightLb === "number") consider(d.date, lbToKg(d.weightLb), 1);
   if (latest) return (latest as { kg: number }).kg;
   const inputs = targetRevisionOn(settings, effectiveDate)?.inputs;
   return inputs?.weightSource === "weigh-in" && inputs.effectiveDate <= effectiveDate ? inputs.weightKg : null;
