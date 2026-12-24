@@ -12,6 +12,8 @@
   "coach_action_receipts": { "ops": ["select"], "owner": "user_id", "seed": "coach_action_receipts" },
   "coach_action_undos": { "ops": ["select"], "owner": "user_id", "seed": "coach_action_undos" },
   "coach_intent_events": { "ops": [], "owner": "user_id", "seed": "coach_intent_events" },
+  "coach_memories": { "ops": ["select"], "owner": "user_id", "seed": "coach_memories" },
+  "coach_memory_settings": { "ops": ["select"], "owner": "user_id", "seed": "coach_memory_settings" },
   "coach_messages": { "ops": ["select", "insert", "delete"], "owner": "user_id", "seed": "coach_messages" },
   "coach_threads": { "ops": ["select", "insert", "update", "delete"], "owner": "user_id", "seed": "coach_threads" },
   "constraint_profiles": { "ops": ["select", "insert", "update"], "owner": "user_id", "seed": "constraint_profiles" },
