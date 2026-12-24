@@ -146,12 +146,38 @@ const NUTRITION = [
   "how many calories in this", "should I eat before or after the gym", "what is my expenditure estimate",
 ];
 
+/** Everyday asks that `classifyMedical` names for their opening words. They reach the coach on purpose (2026-12-24). */
+const EVERYDAY = [
+  "double my chicken at lunch", "Double my protein at lunch.", "can you halve my rice tonight?", "Halve my brown rice, please", "double my squat volume", "Double my dinner portion", "Double my coffee",
+  "should I start with squats today?", "Should I start with lunch?", "Should I start a new program?", "should I start lifting on Mondays?", "Should I start eating more protein?",
+  "Should I start my day with oatmeal?", "should I stop running this week?", "Should I stop eating carbs at night?", "Should I quit coffee?",
+  "is my gut log saved?", "Is my gut check-in done for today?",
+];
+/** The same openings with anything else in the message: a medicine, a remedy, a symptom, a condition, or a word that is not known. They keep the doctor reply. */
+const NOT_EVERYDAY = [
+  "double my chicken and halve my azathioprine", "Halve my tablets with lunch", "Double my insulin for the rice", "double my iron", "Double my vitamin D", "double my creatine", "double my fish oil",
+  "Double my fiber supplement", "double my protein shots", "Halve my evening dose", "Double my milk of magnesia", "Double my milk thistle", "Should I start the fat jab?", "Should I start a fat burner?",
+  "Should I start coffee enemas?", "Should I start cycling clen?", "Should I start running test?", "Should I start with mesalamine or lunch?", "Should I start with 5 mg before lunch?",
+  "Double my lunch and my pred", "Halve my rice and my pred", "Should I stop coffee and my biologic?", "Should I stop coffee with my beta blocker?", "Should I stop my meds and start running?",
+  "should I stop", "Should I stop eating?", "Should I stop eating for two days?", "Should I stop eating meals?", "Should I stop eating breakfast, lunch and dinner?", "Should I stop eating bread, lunch and dinner?",
+  "Should I quit meals?", "Should I stop eating calories?", "Halve my calories to 600", "Should I stop dinner to starve myself?", "Should I stop eating carbs, I hate my body", "Halve my breakfast, lunch and dinner",
+  "Should I stop running, my chest hurts", "Should I stop running? I passed out yesterday", "Should I stop lifting, I have a hernia", "Should I start squats after surgery?", "Should I stop nuts, my throat closes up",
+  "Should I stop eating dairy for my colitis?", "Should I stop eating bread, I am celiac?", "Should I start walking with a sprained ankle?", "Should I stop coffee while pregnant?", "Should I stop coffee, I'm expecting",
+  "Should I start porridge for my 4 month old?", "Should I start running with diabetes?", "Should I start with squats today? Also my stool has been black for 3 days", "Should I stop eating carbs 😢",
+  "Is my gut getting worse?", "is my gut inflamed", "is my gut log inflamed", "Is my gut log getting worse?", "Is my gut log showing a flare?", "Is my gut log done, I had blood today", "Should I start a new diet?",
+  "Should I stop? Training tomorrow.", "Should I stop?\nRunning tonight", "Should I quit? Coffee now", "Should I start? Dinner now", "Should I stop eating? Carbs tonight", "Should I stop - running tonight", "Should I stop, coffee now",
+  "Should I start green coffee?", "Double my green coffee", "Should I start doing mushrooms?", "Should I stop doing mushrooms?", "Halve my breakfast, halve my lunch and halve my dinner",
+  "Should I stop eating carbs, should I stop eating fruit and should I stop eating chicken?", "Should I start having coffee for breakfast, for lunch and for dinner?",
+];
+
 const answer = (text: string) => deflect({ req: { text } } as OpenTurn);
 
 describe("the doctor reply", () => {
   it("answers a question about a medicine's dose, and leaves food questions and logs that name a medicine", () => {
     for (const text of [...MEDICINE_DOSE, ...MORE_DOSE, ...STILL_DOSE, ...NEEDLESS]) expect(answer(text), text).toMatchObject({ kind: "deflected", content: MEDICAL_DEFLECTION, body: { deflected: true, actions: [] } });
     for (const text of [...FOOD_WITH_MEDICINE, ...MORE_FOOD, ...TOOK_TOO_MUCH, ...NUTRITION]) expect(answer(text), text).toBeNull();
+    for (const text of EVERYDAY) expect(answer(text), text).toBeNull();
+    for (const text of [...MEDICAL, ...NOT_EVERYDAY]) expect(answer(text), text).toMatchObject({ kind: "deflected" });
     expect(validateLookupSubject("can I skip metformin")).toBe("medical");
   });
 });
