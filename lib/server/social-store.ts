@@ -288,6 +288,15 @@ async function takeUpload(admin: SupabaseClient, path: string): Promise<string> 
   if (error) throw new HttpError(503, "storage_unavailable", "Could not take in the uploaded media.");
   return taken;
 }
+/** A published file's name shows in its signed address. Posting it again would move it away from the post that shows it. */
+async function refusePublishedMedia(admin: SupabaseClient, authorId: string, paths: readonly string[]): Promise<void> {
+  if (!paths.length) return;
+  const used = await Promise.all((["media_path", "poster_path"] as const).map((col) => mustData(
+    soc(admin, "posts").select("id").eq("author_profile_id", authorId).in(col, [...paths]).limit(1), "Could not verify uploaded media.")));
+  if (used.some((rows) => ((rows ?? []) as unknown[]).length)) {
+    throw new HttpError(400, "media_already_posted", "That photo or video is already in a post. Upload it again.");
+  }
+}
 export async function removeQuarantinedMedia(admin: SupabaseClient, paths: readonly (string | null | undefined)[]): Promise<void> {
   const clean = uniq(paths);
   if (clean.length) try { await admin.storage.from(SOCIAL_MEDIA_BUCKET).remove(clean); } catch { /* Best-effort cleanup. */ }
@@ -774,11 +783,15 @@ export async function createPublishedPost(
   }
   const postId = randomUUID();
   let insertedRow: SocialPostDbRow;
+  // Only files this request took in are cleaned up: until then the name can belong to a published post or another request.
+  const taken: string[] = [];
+  const take = async (path: string) => { const own = await takeUpload(admin, path); taken.push(own); return own; };
   try {
     const isVideo = mediaPath !== null && storedVideo(mediaPath, input.kind, input.mimeType);
     const samePoster = posterPath !== null && posterPath === mediaPath;
-    if (mediaPath) mediaPath = await takeUpload(admin, mediaPath);
-    if (posterPath) posterPath = samePoster ? mediaPath : await takeUpload(admin, posterPath);
+    await refusePublishedMedia(admin, authorId, uniq([mediaPath, posterPath]));
+    if (mediaPath) mediaPath = await take(mediaPath);
+    if (posterPath) posterPath = samePoster ? mediaPath : await take(posterPath);
     const frames: ModerateMediaImage[] = [];
     const seen = new Set<string>();
     const addFrame = (f: ModerateMediaImage | null) => {
@@ -821,7 +834,7 @@ export async function createPublishedPost(
       status: "published", spectrum_score: Math.min(textMod.spectrumScore, mediaMod.spectrumScore),
     }).select(POST_COLS).single(), "Could not publish post.")) as unknown as SocialPostDbRow;
   } catch (err) {
-    await removeQuarantinedMedia(admin, [mediaPath, posterPath]);
+    await removeQuarantinedMedia(admin, taken);
     throw err;
   }
   try {

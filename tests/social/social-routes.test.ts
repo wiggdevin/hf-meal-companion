@@ -253,7 +253,8 @@ describe("JADOS social end-to-end route behavior", () => {
       ["tip", "l.webm", "video/webm"], ["photo", "m.constructor", "video/mp4"],
     ];
     for (const args of refused) expect([args, (await send(...args)).status]).toEqual([args, 400]);
-    expect(db.storageFiles.size).toBe(4);
+    // Refused before the server took the file in: nothing is published, and the daily sweep clears the upload.
+    expect(db.tables["social.posts"]).toHaveLength(4);
     expect((await send("video", "i.webm", "video/webm")).status).toBe(201);
   });
 
@@ -272,6 +273,22 @@ describe("JADOS social end-to-end route behavior", () => {
     db.storageFiles.set(mediaPath, "c3dhcHBlZA=="); db.storageFiles.set(posterPath, "c3dhcHBlZA==");
     expect((await post({ kind: "video" })).status).toBe(400);
     expect(db.storageFiles.get(row.media_path)).toBe("cmV2aWV3ZWQ="); expect(db.storageFiles.get(row.poster_path)).toBe("cG9zdGVy");
+    // Neither published file can be posted again, moved away or cleaned up by a refused request.
+    for (const over of [{ mediaPath: row.media_path }, { mediaPath: row.poster_path }, { posterPath: row.media_path }, { mediaPath: row.media_path, kind: "video" }]) {
+      expect((await post(over)).status).toBe(400);
+    }
+    expect(db.storageFiles.get(row.media_path)).toBe("cmV2aWV3ZWQ="); expect(db.storageFiles.get(row.poster_path)).toBe("cG9zdGVy");
+    expect(db.tables["social.posts"]).toHaveLength(1);
+  });
+
+  it("leaves a second request's files alone when the first one already took the upload", async () => {
+    await setupAdultUsers();
+    const db = ctx.db!, mine = String(db.tables["social.profiles"][0].public_profile_id), posterPath = `${mine}/poster.jpg`;
+    db.storageFiles.set(posterPath, "cG9zdGVy");
+    const res = await postsRoute.POST(req(`${BASE_URL}/posts`, "POST", {
+      kind: "photo", caption: "Lunch", tribe: "sweet", mediaPath: `${mine}/gone.jpg`, posterPath, mimeType: "image/jpeg" }));
+    expect(res.status).toBe(400);
+    expect(db.storageFiles.get(posterPath)).toBe("cG9zdGVy");
   });
 
   it("supports feed filtering/pagination and enforces recipe cloning dietary/Avoid safety", async () => {
