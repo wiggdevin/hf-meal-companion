@@ -10,13 +10,13 @@ import { HttpError } from "@/lib/server/auth";
 import { decideProposal } from "@/lib/server/proposals";
 import { mapTargetWriteError } from "@/lib/server/target-write-errors";
 import { activeTargets, authorTargets as author, floorsFor, FloorViolationError, restoreTargetRevision,
-  TargetBelowFloorError, today, writeDerivedTargets, writeDerivedTargetsIfActive,
+  TargetBelowFloorError, today, writeDerivedTargets, writeDerivedTargetsIfActive, writeTargetRevisionOver as writeOver,
   writeTargetRevisionSet as writeSet } from "@/lib/server/targets";
 import { AdultOnlyError, NO_HOLDS, SAFETY_CONDITION_TEXT } from "@/lib/profile/rate-eligibility";
 import type { TargetProfile } from "@/lib/api-types";
 import { gramsModeKcal, previewGrams, targetModeRequest } from "@/components/TargetModeSheet";
 import type { GramTargets, MacroFloors } from "@/lib/targets/percent";
-import { authProfile as PROFILE, completeSettings, sentRow, WEEKDAYS } from "./_harness";
+import { authProfile as PROFILE, baseProfile, completeSettings, fakeClient, sentRow, UID_A, WEEKDAYS } from "./_harness";
 
 type Answers = { conditions?: readonly string[];
   profiles?: readonly { profile_id: string; source: string }[]; birthYear?: number | null; goal?: string };
@@ -175,6 +175,42 @@ describe("pace holds on every server write (onboarding v2 G1-G3)", () => {
       : (client as unknown as { from: (t: string) => unknown }).from(t), rpc } as never;
     await expect(writeSet(failing, "u1", drv(lose()))).rejects.toMatchObject({ status: 503, code: "eligibility_unavailable" });
     expect(rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe("a weigh-in writes over the target it was made on", () => {
+  const over = (targets: TargetProfile[], expected: string | null, settings = completeSettings()) => {
+    const fake = fakeClient(null, targets);
+    return writeOver(fake.client, UID_A, { operation: "derive", input: { ...DERIVE, settings }, requestId: "r1" }, expected)
+      .then((answer) => ({ answer, writes: fake.writes }));
+  };
+  it("writes with its request id, and writes nothing over another target of that day", async () => {
+    const own = await over([baseProfile({ id: "t1", rev: 1 })], "t1");
+    expect([own.answer.newer, own.writes]).toEqual([undefined, [expect.objectContaining({ request_id: "r1", target_source: "derived", input_weight_kg: 60 })]]);
+    const other = await over([baseProfile({ id: "t1", rev: 1 }), baseProfile({ id: "t2", rev: 2, pin_protein_g: 130 })], "t1");
+    expect([other.answer.newer, other.writes]).toEqual([expect.objectContaining({ id: "t2", pins: expect.objectContaining({ proteinG: 130 }) }), []]);
+    expect((await over([baseProfile({ id: "t2" })], null)).answer.newer).toMatchObject({ id: "t2" });
+    expect((await over([], null)).writes).toHaveLength(1);
+  });
+  it("still writes its own day when only a later day has another target", async () => {
+    const later = await over([baseProfile({ id: "t1", rev: 1 }), baseProfile({ id: "t2", rev: 2, effective_from: "2026-09-20" })], "t1");
+    expect([later.answer.newer, later.writes]).toEqual([undefined, [expect.objectContaining({ request_id: "r1" })]]);
+  });
+  it("a first weigh-in with the target before it writes both, and nothing when another phone has set a target", async () => {
+    const before = { operation: "derive" as const, input: { ...DERIVE, latestWeighInKg: null }, requestId: "r0" };
+    const first = { operation: "derive" as const, input: DERIVE, requestId: "r1" };
+    const none = cw(null, {}, () => ({ data: { predecessor: baseProfile({ id: "p1" }), revision: baseProfile({ id: "p2" }) } }));
+    await expect(writeOver(none.client, "u1", first, null, before)).resolves.toMatchObject({ predecessor: { id: "p1" }, revision: { id: "p2" } });
+    expect(none.rpc.mock.calls).toEqual([["write_target_revision_checked", expect.objectContaining({
+      p_row: expect.objectContaining({ request_id: "r1" }), p_predecessor: expect.objectContaining({ request_id: "r0" }) })]]);
+    const other = cw(baseProfile({ id: "t2" }));
+    await expect(writeOver(other.client, "u1", first, null, before)).resolves.toEqual({ newer: expect.objectContaining({ id: "t2" }) });
+    expect(other.rpc).not.toHaveBeenCalled();
+  });
+  it("sends whole calories for a protein goal with a decimal", async () => {
+    const { writes: [row] } = await over([baseProfile({ id: "t1" })], "t1", completeSettings({ proteinG: 130.1 }));
+    const [training, rest] = [row.training_macros, row.rest_macros] as { kcal: number; protein: number }[];
+    expect([row.pin_protein_g, training.protein, Number.isInteger(training.kcal), Number.isInteger(rest.kcal)]).toEqual([130.1, 130.1, true, true]);
   });
 });
 

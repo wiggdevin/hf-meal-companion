@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { REV_1, REV_2, sampleRevision, WEEKDAYS } from "./_harness";
 
-const [requireUser, enforceRateLimit, activeTargets, authorTargets, writeTargetRevisionSet, restoreTargetRevision] =
-  Array.from({ length: 6 }, () => vi.fn());
+const [requireUser, enforceRateLimit, activeTargets, authorTargets, writeTargetRevisionSet, writeTargetRevisionOver, restoreTargetRevision] =
+  Array.from({ length: 7 }, () => vi.fn());
 vi.mock("@/lib/server/auth", async () => ({
   ...(await vi.importActual<typeof import("@/lib/server/auth")>("@/lib/server/auth")),
   requireUser: (req: Request) => requireUser(req),
@@ -12,6 +12,7 @@ vi.mock("@/lib/server/targets", async () => ({
   ...(await vi.importActual<typeof import("@/lib/server/targets")>("@/lib/server/targets")),
   activeTargets: (...a: unknown[]) => activeTargets(...a), authorTargets: (...a: unknown[]) => authorTargets(...a),
   writeTargetRevisionSet: (...a: unknown[]) => writeTargetRevisionSet(...a),
+  writeTargetRevisionOver: (...a: unknown[]) => writeTargetRevisionOver(...a),
   restoreTargetRevision: (...a: unknown[]) => restoreTargetRevision(...a),
 }));
 const { GET, POST } = await import("@/app/api/targets/route");
@@ -92,6 +93,22 @@ describe("/api/targets", () => {
     for (const [v, s] of [[20, 400], [-40, 400], [0, 200]] as const) expect((await call(rate(v))).status).toBe(s);
     writeTargetRevisionSet.mockClear();
     expect((await call(dBody({ operation: "ramp", source: "manual", latestWeighInKg: 59.25 }))).status).toBe(400);
+    expect(writeTargetRevisionSet).not.toHaveBeenCalled();
+  });
+  it("POST writes a weigh-in over the target it names, and answers 409 with the one that is in force instead", async () => {
+    const revision = sampleRevision({ id: REV_2, revision: 3 });
+    writeTargetRevisionOver.mockReset().mockResolvedValueOnce({ revision }).mockResolvedValueOnce({ newer: revision }).mockResolvedValue({ revision });
+    const weighIn = (expectedActiveId: unknown) => call(dBody({ requestId: REV_2, latestWeighInKg: 60, expectedActiveId }));
+    const ok = await weighIn(REV_1);
+    expect([ok.status, await ok.json()]).toEqual([200, expect.objectContaining({ revision })]);
+    expect(writeTargetRevisionOver).toHaveBeenCalledWith({}, "u1", expect.objectContaining({ requestId: REV_2 }), REV_1, undefined);
+    const changed = await weighIn(REV_1);
+    expect([changed.status, await changed.json()]).toEqual([409, { error: "target_changed", revision }]);
+    expect((await weighIn(null)).status).toBe(200);
+    expect(writeTargetRevisionOver).toHaveBeenLastCalledWith({}, "u1", expect.anything(), null, undefined);
+    expect((await call(dBody({ requestId: REV_2, latestWeighInKg: 60, expectedActiveId: null, predecessor: dBody({ requestId: REV_1 }) }))).status).toBe(200);
+    expect(writeTargetRevisionOver).toHaveBeenLastCalledWith({}, "u1", expect.anything(), null, expect.objectContaining({ requestId: REV_1 }));
+    expect((await weighIn("not-an-id")).status).toBe(400);
     expect(writeTargetRevisionSet).not.toHaveBeenCalled();
   });
   it("POST restores a prior revision and passes a first-write predecessor atomically", async () => {

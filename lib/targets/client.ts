@@ -1,5 +1,5 @@
 "use client";
-import { targetSourceFor, type DeriveTargetRevisionInput } from "@/lib/profile/derive";
+import { TARGET_FORMULA_NAME, targetSourceFor, type DeriveTargetRevisionInput } from "@/lib/profile/derive";
 import { isProfileComplete } from "@/lib/profile/energy";
 import type { TargetsResponse } from "@/lib/api-types";
 import { AccountChanged, accountFetch, accountHandle, accountJson, currentAccountOrNull, isCurrent, rethrowAccountChanged,
@@ -9,8 +9,8 @@ import { getMeta, putMeta } from "@/lib/sync/idb";
 import { SYNCED_EVENT, lastError } from "@/lib/sync/client";
 import { announceQueued } from "@/lib/sync/outbox";
 import type { TargetRevision } from "@/lib/types";
-import { settingsWithTargetRevision, targetDayFor, targetRevisionOn } from "@/lib/targets/revision";
-import { isFinalRefusal, targetRefusal } from "@/lib/targets/refusal";
+import { revisionInForce, settingsWithTargetRevision, targetDayFor } from "@/lib/targets/revision";
+import { isFinalRefusal, TargetChangedError, targetRefusal } from "@/lib/targets/refusal";
 
 export { settingsWithTargetRevision } from "@/lib/targets/revision";
 export { isFinalRefusal, TargetFloorError, TargetMacroError, TargetSaveRefusedError } from "@/lib/targets/refusal";
@@ -38,8 +38,8 @@ type AuthorityBody = {
 export const PENDING_TARGET_REVISIONS_KEY = "pending_target_revisions";
 const TARGET_RETRY_LIMIT = 20;
 const TARGET_LOCK_NAME = "mc-pending-target-revisions";
-/** `basis` is set on a queued weigh-in only: the target in force when it was made. */
-export type PendingTargetRevision = { ownerId: string; requestId: string; body: AuthorityBody; basis?: string | null };
+/** `basis` is set on a weigh-in: the target in force when it was made. `direct`: the person changed the target itself. */
+export type PendingTargetRevision = { ownerId: string; requestId: string; body: AuthorityBody; basis?: string | null; direct?: true };
 
 export class TargetRevisionQueuedError extends Error {
   constructor(public readonly requestId: string) { super("target revision queued"); this.name = "TargetRevisionQueuedError"; }
@@ -73,17 +73,36 @@ async function postRevisionSet(h: AccountHandle, body: object, fetchImpl: typeof
   if (!result.revision) throw new Error("save targets returned no authority revision");
   return { revision: result.revision, ...(result.predecessor ? { predecessor: result.predecessor } : {}) };
 }
-/**
- * Another phone may have changed the target of the weigh-in's own day while it waited. Its pins, days,
- * goal and activity then win over those stored here; a target for a later day changes nothing.
- */
-function bodyToReplay({ basis, body, requestId }: PendingTargetRevision): AuthorityBody {
-  const stored = loadStore().settings, { id, pins, inputs } = targetRevisionOn(stored, body.effectiveFrom) ?? {};
-  if (basis === undefined || !id || id === basis || !pins || !inputs) return body;
-  const settings = { ...stored, ...pins, activityLevel: inputs.activity, goal: inputs.goal, goalRateBpWeek: inputs.goalRateBpWeek };
-  if (!isProfileComplete(settings)) return body;
+/** The waiting weigh-in, on the pins, days, goal and activity of the target that is in force now. */
+function joinedTo({ inputs, pins }: TargetRevision, body: AuthorityBody): AuthorityBody {
+  const stored = loadStore().settings;
+  const settings = { ...stored, ...(isProfileComplete(stored) ? {} : body.settings), ...pins,
+    activityLevel: inputs.activity, goal: inputs.goal, goalRateBpWeek: inputs.goalRateBpWeek };
   return authorityBody({ settings, latestWeighInKg: body.latestWeighInKg, today: body.effectiveFrom,
-    trainingWeekdays: inputs.trainingWeekdays, source: targetSourceFor(settings) }, requestId);
+    trainingWeekdays: inputs.trainingWeekdays, source: targetSourceFor(settings) }, body.requestId);
+}
+/**
+ * A weigh-in changes only the target it was made on. When another one is in force on its own day, known here or told by the
+ * server, the weigh-in joins that one; if the formula did not make it (approved, or own grams), it stays as it is.
+ * A weigh-in that was corrected or already sent meanwhile does not try again: its late answer must not undo the newer one.
+ */
+async function postEntry(h: AccountHandle, { basis, body, direct, requestId }: PendingTargetRevision, fetchImpl: typeof fetch, stored = true): Promise<TargetRevisionSet> {
+  if (direct) return postRevisionSet(h, body, fetchImpl);
+  let newer = revisionInForce(loadStore().settings.targetHistory ?? [], body.effectiveFrom);
+  // An older app version stored neither `basis` nor `direct`. Its weigh-ins carry a weight that the target does not have yet.
+  const { latestWeighInKg: kg } = body;
+  if (newer && (basis === undefined ? kg === null || kg === newer.inputs.weightKg : newer.id === basis)) newer = null;
+  for (let attempt = 1; ; attempt += 1) {
+    if (newer && (newer.source === "proposal" || newer.inputs.formulaName !== TARGET_FORMULA_NAME)) return { revision: newer };
+    const expectedActiveId = newer ? newer.id : basis;
+    try {
+      return await postRevisionSet(h, { ...(newer ? joinedTo(newer, body) : body), ...(expectedActiveId === undefined ? {} : { expectedActiveId }) }, fetchImpl);
+    } catch (e) {
+      if (!(e instanceof TargetChangedError) || attempt === 3) throw e;
+      if (stored && !(await readPendingTargetRevisions(h)).some((i) => i.requestId === requestId)) throw e;
+      newer = e.revision;
+    }
+  }
 }
 let pendingLock: Promise<unknown> = Promise.resolve();
 const withLocalLock = <T>(work: () => Promise<T>): Promise<T> => {
@@ -125,7 +144,7 @@ async function sendRevision(
   h: AccountHandle, body: AuthorityBody, send: typeof fetch, opts: { requestId: string; queue: boolean },
 ): Promise<TargetRevisionSet> {
   const entry: PendingTargetRevision = { ownerId: h.userId, requestId: opts.requestId, body,
-    ...(opts.queue ? { basis: loadStore().settings.activeTargetProfile?.id ?? null } : {}) };
+    ...(opts.queue ? { basis: loadStore().settings.activeTargetProfile?.id ?? null } : { direct: true }) };
   let written = true;
   let previous: PendingTargetRevision | undefined;
   try {
@@ -135,7 +154,7 @@ async function sendRevision(
     written = false;
   }
   try {
-    const result = await postRevisionSet(h, body, send);
+    const result = await postEntry(h, entry, send, written);
     if (written) await cancelPendingTargetRevision(opts.requestId, h);
     return result;
   } catch (error) {
@@ -181,7 +200,7 @@ export async function drainPendingTargetRevisions(
     if (!(await readPendingTargetRevisions(h)).some((i) => i.requestId === entry.requestId)) continue;
     let result: TargetRevisionSet;
     try {
-      result = await postRevisionSet(h, bodyToReplay(entry), options.fetchImpl ?? fetch);
+      result = await postEntry(h, entry, options.fetchImpl ?? fetch);
     } catch (e) {
       rethrowAccountChanged(e);
       if (isFinalRefusal(e)) await cancelPendingTargetRevision(entry.requestId, h);

@@ -90,13 +90,27 @@ export async function writeRevisionCopy(userId: string, revision: TargetRevision
 }
 
 export async function writeDerivedTargetsIfActive(
-  client: SupabaseClient, userId: string, rawInput: DeriveTargetRevisionInput, expectedActiveId: string | null, expectedSettingsRev: number | null = null,
+  client: SupabaseClient, userId: string, rawInput: DeriveTargetRevisionInput, expectedActiveId: string | null, expectedSettingsRev: number | null = null, requestId?: string,
 ): Promise<TargetRevision | null> {
   const { revision, settings } = await deriveForWrite(client, userId, rawInput, true);
   const { data, error } = await rpcWriteTargetRevisionIfActiveChecked(
-    userId, revisionPayload(revision, undefined, undefined, settings), expectedActiveId, expectedSettingsRev);
+    userId, revisionPayload(revision, undefined, requestId, settings), expectedActiveId, expectedSettingsRev);
   if (error) throw mapTargetWriteError(error);
   return (data as { conflict?: unknown } | null)?.conflict === true ? null : requireRevision(data as TargetProfile);
+}
+
+/** Writes over `expectedId` only. With another target in force on that day it writes nothing and returns that one as `newer`. */
+export async function writeTargetRevisionOver(
+  client: SupabaseClient, userId: string, write: TargetRevisionWrite, expectedId: string | null, predecessor?: TargetRevisionWrite,
+): Promise<{ revision: TargetRevision; predecessor?: TargetRevision; newer?: undefined } | { revision?: undefined; newer: TargetRevision }> {
+  // The database has no conditional write for a pair, so a pair is only checked just before it is written.
+  const revision = predecessor ? null
+    : await writeDerivedTargetsIfActive(client, userId, { ...write.input, source: undefined }, expectedId, null, write.requestId);
+  if (revision) return { revision };
+  const active = await activeProfile(client, userId, write.input.today);
+  const newer = active && active.id !== expectedId ? targetRevisionFromProfile(active) : null;
+  // A target dated later, or one that cannot be read, does not hold this write back.
+  return newer ? { newer } : writeTargetRevisionSet(client, userId, write, predecessor);
 }
 
 /** Writes the new revision and optional Undo predecessor in one transaction, checking eligibility per date. */
