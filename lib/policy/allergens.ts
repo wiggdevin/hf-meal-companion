@@ -16,14 +16,17 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** A plant milk starts a word: "oat milk" is not dairy, "goat milk" is. "Nut butter" also counts inside "hazelnut butter". */
 const withoutPhrase = (text: string, phrase: string): string => phrase.endsWith(" milk")
   ? text.replace(new RegExp(`(^|[^a-z])${escape(phrase)}`, "g"), "$1 ") : text.replaceAll(phrase, " ");
-/** A label's allergen statement names milk and no plant milk ("Contains soy milk egg"), and "almond milk chocolate" holds milk chocolate. */
-const STATEMENT = /(?:(?<=(?:^|[.,;!(\n])\s{0,9})(?:(?:may )?contains?|allergens?)\b|\bcontains?(?= ?:))(?!:?\s*(?:less|\d))(?:(?!\bingredients?\b)[^.])*/g;
-const milkApart = (text: string): string => text.replace(STATEMENT, (line) => line.replace(/\s(?=milk\b)/g, ", "))
-  .replace(/\s(?=(?:milk chocolate|butterfat)\b)/g, ", ");
+/** A label's allergen statement names milk and no plant milk: "Contains soy milk egg". It starts a clause, has a colon, or
+ * starts with a capital right after the list: "salt CONTAINS SOY MILK". In "the shake contains oat milk" it is no statement. */
+const REST = "(?!:?\\s*(?:less|LESS|\\d))(?:(?!\\b(?:[Ii]ngredient|INGREDIENT))[^.])*";
+const STATEMENTS = [new RegExp(`(?:(?<=(?:^|[.,;!*([\\n])\\s{0,9})(?:(?:may\\s+)?contains?|allergens?)\\b|\\bcontains?(?=\\s*:))${REST}`, "gi"),
+  new RegExp(`(?<=\\s)(?:Contains?|CONTAINS?|May\\s+[Cc]ontain|MAY\\s+CONTAIN)\\b${REST}`, "g")];
+const milkApart = (text: string): string => STATEMENTS.reduce((said, statement) =>
+  said.replace(statement, (line) => line.replace(/\s+(?=milk\b)/gi, ", ")), text);
 export function textNames(name: string, text: string | null | undefined): boolean {
   if (!text || text.trim() === "") return false;
-  const rule = allergenRule(name), said = text.toLowerCase();
-  const lower = (rule.exclusions ?? []).reduce(withoutPhrase, allergenKey(name) === "dairy" ? milkApart(said) : said);
+  const rule = allergenRule(name);
+  const lower = (rule.exclusions ?? []).reduce(withoutPhrase, (allergenKey(name) === "dairy" ? milkApart(text) : text).toLowerCase());
   return rule.keywords.some((w) => new RegExp(`(^|[^a-z])${escape(w)}([^a-z]|$)`).test(lower));
 }
 export const namedAllergenHints = (text: string | null | undefined, extraKeys: readonly string[] = []): string[] =>
