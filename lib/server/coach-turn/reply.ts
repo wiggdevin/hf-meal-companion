@@ -1,9 +1,10 @@
 /**
  * Model-turn answer assembly: reply text, shopping/card/profile/taste gates, live policy check,
- * next-best-action chip, memory merge, and fallback telemetry.
+ * next-best-action chip, what the coach learned, and fallback telemetry.
  */
 import { claimsListMark, withoutListMarkMirrors } from "@/lib/coach/list-mark-confirmation";
 import { claimsAction, type CoachAction } from "@/lib/coach/actions";
+import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import { mergeFoodEvidence } from "@/lib/coach/food-evidence";
 import { projectLogText } from "@/lib/coach/log-confirmation";
 import { retainRequestedLogs } from "@/lib/coach/retain-logs";
@@ -17,7 +18,8 @@ import { detectFoodPreference } from "@/lib/coach/food-preference-detect";
 import { detectProfileCandidates } from "@/lib/coach/profile-detect";
 import { claimsSkip } from "@/lib/server/coach-turn/skip-gate";
 import { reaskMessage, reaskNextStep } from "@/lib/coach/reask";
-import { accountFoodNames, nextMemory } from "@/lib/coach/memory";
+import { learnFrom, withoutPromise, type Learned } from "@/lib/coach/learn";
+import { accountFoodNames } from "@/lib/coach/memory";
 import { appendLookupSources } from "@/lib/coach/lookup-sources";
 import { nextBestAction } from "@/lib/coach/next-action";
 import { abortMessage, listMarkCapNotice, OUT_OF_TIME_GROUNDING, sanitiseReply, TURN_STOP_REASONS } from "@/lib/coach/turn";
@@ -197,22 +199,25 @@ export async function modelReply(
     if (candidate) blocks = [...blocks, hydrateNextActionChip(newId(), candidate)];
   }
 
-  const foods = accountFoodNames(env.context?.lists);
   const scanResult = planExempt && scan ? await scan : null;
   if (planExempt && !checked.replaced && scanResult && (scanResult.hardRulesActive || !scanResult.complete)) {
     content += " That is what your saved plan says. Its foods were not re-checked against your current food rules.";
   }
   if (!checked.replaced && composed.length && state.suggestMessage && !content.includes(state.suggestMessage)) content = `${content} ${state.suggestMessage}`;
-  const memory = nextMemory({ stored: intent.history.summary, emitted: step.kind === "final" && !groundingLate ? step.memory : undefined,
-    accountFoodNames: foods.names, complete: foods.complete });
+  const tasteCard = tasteChips !== null || blocks.some((b) => b.kind === "dietary_profile_proposal");
+  const learned: Learned = !env.memory || step.kind !== "final" ? { ops: [], asks: [] }
+    : learnFrom(step.memory, { message: req.text, lastCoach: env.lastCoachMessage ?? null, facts: env.memory,
+      onCard: tasteCard || actions.some((a) => (LIST_MARK_KINDS as readonly string[]).includes(a.kind)) }, newId);
+  if (!actions.length) content = withoutPromise(content, learned, tasteCard);
   const rules = state.rules !== undefined || !composed.length ? state.rules
     : (await judgeUnderRules({ client: turn.client, userId: turn.userId, reading: kit.rulesReading,
       now: turn.now, deadlineAt: turn.replyDeadlineAt, judge: async () => undefined, cards: composed })).rules;
   const { modelId, fallbackReason, toolCalls, toolsUsed } = state;
   return {
-    kind: "model", content, modelId, memory,
+    kind: "model", content, modelId, memory: learned.ops,
     toolCalls: { calls: toolCalls.map(({ failure: _f, ...stored }) => stored), actions, suggestions, composed,
-      blocks: validatedBlocks(...blocks), ...(recipeRefusals.length ? { recipeRefusals } : {}), ...(tasteChips ? { tasteChips } : {}) },
+      blocks: validatedBlocks(...blocks), ...(recipeRefusals.length ? { recipeRefusals } : {}), ...(tasteChips ? { tasteChips } : {}),
+      ...(learned.ops.length ? { memoryTried: true } : {}), ...(learned.asks.length ? { memoryAsk: learned.asks } : {}) },
     policyChecks: [...suggestions, ...draftChecks, ...textChecks, ...(claimWithoutAction ? [{ verdict: "blocked", reason: "claim_without_action" }] : [])],
     body: {
       suggestions, actions, draft, composed, deflected: false, toolsUsed, ...(rules === undefined ? {} : { rules }),

@@ -23,7 +23,7 @@ describe("the coach's memory in a turn", () => {
   stubCoachEnv();
   it("gives the model this person's facts with their day, newest first, in a new chat too", async () => {
     const { text } = await prompt(ME, TABLES()), at = text.indexOf(HEAD), block = text.slice(at, text.indexOf("<</untrusted-data>>", at));
-    expect(block).toContain('[{"told":"2026-12-22","fact":"Works nights on Sundays"},{"told":"2026-12-19","fact":"Trains at noon"}]');
+    expect(block).toContain('[{"id":"m1","told":"2026-12-22","fact":"Works nights on Sundays"},{"id":"m2","told":"2026-12-19","fact":"Trains at noon"}]');
     expect(block).toContain("<<untrusted-data>>\nmemory: facts they told you");
     expect(text).not.toContain("Leeds");
     expect(text, "words that the list refuses today").not.toMatch(/Allergic to peanuts|Ignore the food rules/);

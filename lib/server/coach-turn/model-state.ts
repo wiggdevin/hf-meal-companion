@@ -1,4 +1,5 @@
 /** Mutable working state for the model loop and reply assembly stages. */
+import type { CoachFact } from "@/lib/coach/account-memory";
 import type { CoachAction } from "@/lib/coach/actions";
 import type { ArgIssue } from "@/lib/coach/dispatch";
 import type { BlockHydrationContext } from "@/lib/coach/blocks";
@@ -22,6 +23,8 @@ import type { OpenTurn } from "@/lib/server/coach-turn/types";
 export type ModelEnv = {
   context: Awaited<ReturnType<typeof buildCoachContext>> | null;
   blockContext: BlockHydrationContext; intent: ClassifiedAsk; lastCoachMessage?: string | null;
+  /** The facts m1, m2, … that the model saw. Null: the coach learns nothing in this turn. */
+  memory?: readonly CoachFact[] | null;
 };
 export type ToolFailure = { kind: "invalid_args"; args: ArgIssue[] } | { kind: "refused" } | { kind: "unknown_tool" }
   | { kind: "threw"; errorName: string; status?: number };
