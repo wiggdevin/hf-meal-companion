@@ -96,10 +96,11 @@ describe("a list that the food check holds back", () => {
       { context: null } as never, state, { history: { summary: null }, intentMs: 0 } as never);
     vi.unstubAllEnvs(); return out.content;
   };
-  const SAID = "You still need eggs and peanut butter. Your rules mark the peanut butter.", LIST = "Still to buy: Eggs (600 g) and Peanut butter. Peanut butter contains peanut.";
+  const SAID = "You still need eggs and peanut butter. Your rules mark the peanut butter.", NAMES = "I only matched the names to your food rules, so a food without a note is not checked.";
+  const LIST = `Still to buy: Eggs (600 g) and Peanut butter. Peanut butter contains peanut. ${NAMES}`;
   it("is told in the app's own words, with the reason of each marked food", async () => {
     expect(await answer("What is on my shopping list?", SAID)).toBe(LIST);
-    expect(await answer("What's in my pantry?", "At home you have peanuts and rice.")).toBe("At home: Rice (900 g) and Oats.");
+    expect(await answer("What's in my pantry?", "At home you have peanuts and rice.")).toBe(`At home: Rice (900 g) and Oats. I could not check Rice against your food rules. ${NAMES.replace("the names", "the other names")}`);
     expect(await answer("What is on my shopping list?", SAID, { shopping_periods: [] }), "no list").not.toContain("Still to buy");
   });
   it("still holds back advice", async () => {
@@ -107,10 +108,30 @@ describe("a list that the food check holds back", () => {
       const said = await answer(ask, "Try peanut butter on toast."); expect(said, ask).not.toMatch(/Still to buy|At home:|Try peanut/);
     }
   });
+  it("says which food it could not check, or that it checked none", () => {
+    const pantry = [{ item: "Satay sauce" }, { item: "Rice" }, { item: "Peanut butter", rule_mark: "Peanut butter contains peanut." }], home = "At home: Satay sauce, Rice and Peanut butter. Peanut butter contains peanut.";
+    expect(shoppingReport({ pantry }, "What's at home?", ["satay sauce", "peanut butter"])).toBe(`${home} I could not check Satay sauce against your food rules. I only matched the other names to your food rules, so a food without a note is not checked.`);
+    for (const held of [null, []]) expect(shoppingReport({ pantry }, "What do I have at home?", held)).toBe(`${home} ${NAMES}`);
+    expect(shoppingReport({ pantry: pantry.slice(2) }, "What is in my pantry?", [])).toBe("At home: Peanut butter. Peanut butter contains peanut.");
+  });
+  it("never takes the list for the answer to another question", async () => {
+    const over = { shopping_pantry: [food("s1", "a", "Satay sauce", null, "2026-10-11T12:00:00Z"), food("s2", "a", "Peanut butter", null, "2026-10-11T12:00:00Z")] };
+    for (const ask of ["Which of the things at home are peanut free?", "Is anything at home safe for my peanut allergy?", "Can I have the satay sauce at home?", "Which foods at home fit my rules?", "Does anything on my list have peanuts?",
+      "What on my list is ok for my son?", "What has the most protein at home?", "What do I have at home without peanuts?", "What's on my list that I can eat?", "Tell me what is safe on my list", "What is on my list and safe for me?"]) {
+      expect(await answer(ask, "The satay sauce and the peanut butter.", over), ask).not.toMatch(/Still to buy|At home:/);
+    }
+    expect(await answer("What do I have at home?", "The satay sauce and the peanut butter.", over)).toBe(`At home: Satay sauce and Peanut butter. Peanut butter contains peanut. ${NAMES}`);
+  });
+  it("knows the plain ways to ask for it", () => {
+    const read = { list: { to_buy: [{ item: "Eggs" }] }, pantry: [{ item: "Rice" }] };
+    for (const ask of ["What’s on my shopping list?", "shopping list", "My list please", "Read me the list", "Can you read out my grocery list?", "Show me what is on the list", "What do I still need to buy?", "What's left to buy?", "What else do I have to get this week?", "whats still on my list"])
+      expect(shoppingReport(read, ask, []), ask).toMatch(/^Still to buy: Eggs\. I only/);
+    for (const ask of ["What's in the fridge?", "What food do I have at home?", "What do we have in the pantry?", "Show me my pantry", "Hey, what have I got in the freezer?", "pantry?"]) expect(shoppingReport(read, ask, []), ask).toMatch(/^At home: Rice\. I only/);
+  });
   it("keeps a long list short and counts the rest", () => {
     const to_buy = Array.from({ length: 34 }, (_, i) => ({ item: `Food ${i}`, rule_mark: `Food ${i} is on your Avoid list.` }));
-    const said = shoppingReport({ list: { to_buy, to_buy_left_out: 6 } }, "read me the list")!;
+    const said = shoppingReport({ list: { to_buy, to_buy_left_out: 6 } }, "read me the list", [])!;
     expect(said).toContain("Food 29 and 10 more."); expect(said).toContain("25 more have a mark on the list."); expect(said).not.toContain("Food 30");
-    expect(shoppingReport(null, "read me the list")).toBeNull();
+    expect(shoppingReport(null, "read me the list", [])).toBeNull();
   });
 });

@@ -139,7 +139,8 @@ export async function modelReply(
     }
   }
   const retainedRecord = checked.replaced !== undefined && actions.some((a) => a.kind === "log_meal");
-  const report = checked.replaced && !retainedRecord && !groundingLate ? shoppingReport(state.shopping, req.text) : null;
+  const report = !checked.replaced || retainedRecord || groundingLate ? null
+    : shoppingReport(state.shopping, req.text, checked.replaced.incomplete ? null : (checked.replaced.held ?? textChecks).map((f) => f.name));
   if (report) { content = report; suggestions = []; }
   if (content !== text) {
     const catalogReview = checked.replaced?.incomplete === false && catalogReviewIntent(req.text) !== null;
