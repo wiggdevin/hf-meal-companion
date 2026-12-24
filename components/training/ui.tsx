@@ -108,34 +108,44 @@ export const ProgramResult = ({ doc, body, primaryLabel, onPrimary, onUndo, done
   <p className="m-0 text-body text-charcoal">{body}</p>
   <BtnRow>{primaryLabel && onPrimary && <Button variant="primary" size="lg" onClick={onPrimary}>{primaryLabel}</Button>}
     <Button variant="secondary" onClick={onUndo}>Undo change</Button>{doneAction}</BtnRow></Stack>;
-export type ProgramUndo = () => Promise<{ undone: boolean; message: string }>;
+/** `undid`: everything, the week but not a replaced routine, or nothing. */
+export type ProgramUndo = () => Promise<{ undid: "all" | "part" | "none"; message: string }>;
 const heldWeek = (h: AccountHandle) => JSON.stringify([readAccountItem(h, SCHEDULE_KEY), readAccountItem(h, PROGRAM_DOC_KEY)]);
-/** Undo for a card that outlives the builder: it runs once, and only while the week still holds what this commit wrote. */
+/** Undo for one commit: only for the account that made it, and only while the week still holds what it wrote. */
 function undoLater(h: AccountHandle, receipt: ProgramUndoReceipt): ProgramUndo {
   const written = heldWeek(h); let run: ReturnType<ProgramUndo> | null = null;
-  return () => (run ??= (async () => {
-    const live = isCurrent(h) && !isAccountClosing();
-    if (live && heldWeek(h) !== written) return { undone: false, message: "Your training week has changed since, so Undo left it alone." };
-    const message = await undoProgramCommit(h, receipt).then((res) => res.message, () => "A replaced routine could not be brought back.");
-    return { undone: live, message };
-  })());
+  const undo: ProgramUndo = async () => {
+    const before = heldWeek(h);
+    if (isCurrent(h) && !isAccountClosing() && before !== written) {
+      return { undid: "none", message: "Your training week has changed since, so Undo left it alone." };
+    }
+    // It rejects only when the account goes away after the week is back and before the routines are.
+    const { ok, message } = await undoProgramCommit(h, receipt).catch(() => ({ ok: false,
+      message: "You signed out before Undo finished, so a routine it replaced may not be back." }));
+    return { undid: ok ? "all" : heldWeek(h) === before ? "none" : "part", message };
+  };
+  // Nothing was undone: another tap may try again.
+  return () => (run ??= undo().then((res) => { if (res.undid === "none") run = null; return res; }));
 }
 export function useProgramCommit(handleProp?: AccountHandle | null) {
   const [committing, setCommitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [receipt, setReceipt] = useState<ProgramUndoReceipt | null>(null);
+  const [undoSaved, setUndoSaved] = useState<ProgramUndo | null>(null);
   const [undoNotice, setUndoNotice] = useState<string | null>(null);
   const commit = async (doc: ProgramDoc, onCommitted?: (saved: ProgramDoc, undoSaved: ProgramUndo) => void) => {
     const owner = handleProp ?? currentAccountOrNull();
     if (!owner) { setError("Sign in to add a program to your week."); return false; }
     setCommitting(true); setError(null); setUndoNotice(null); tapFeedback("select");
     const res = await commitProgram(owner, doc); setCommitting(false);
-    if (res.state === "committed") { setReceipt(res.receipt); onCommitted?.(res.doc, undoLater(owner, res.receipt)); return true; }
+    if (res.state === "committed") {
+      const back = undoLater(owner, res.receipt); setUndoSaved(() => back); onCommitted?.(res.doc, back); return true;
+    }
     setError(res.message); return false;
   };
   const undo = async (onUndone: () => void) => {
-    const owner = handleProp ?? currentAccountOrNull(); if (!owner || !receipt) return;
-    const res = await undoProgramCommit(owner, receipt); setUndoNotice(res.message); setReceipt(null); onUndone();
+    if (!undoSaved) return;
+    const { undid, message } = await undoSaved(); setUndoNotice(message);
+    if (undid !== "none") { setUndoSaved(null); onUndone(); }
   };
   return { committing, error, undoNotice, commit, undo };
 }

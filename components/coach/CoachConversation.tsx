@@ -15,8 +15,8 @@ import { beginThreadOpen, beginThreadRead, dropThreadMark, isDeliveredAgain, not
   useUnreadThreads } from "@/components/coach/unread-threads";
 import type { ChatScope } from "@/components/dock/chat-scope";
 import { draftToProposeResponse, listThreads, writeCache, type ThreadSummary } from "@/lib/coach-client";
-import { clearBuilderSession, closedBuilderSession, extractSourceTitle, isProgramBuilderIntent, OPEN_PROGRAM_BUILDER_EVENT,
-  readBuilderSession, subscribeBuilderSession, writeBuilderSession, type BuilderSessionState,
+import { builderThread, closedBuilderSession, extractSourceTitle, isProgramBuilderIntent, moveBuilderSession,
+  OPEN_PROGRAM_BUILDER_EVENT, readBuilderSession, subscribeBuilderSession, writeBuilderSession, type BuilderSessionState,
   type ProgramBuilderSource } from "@/lib/coach/program-intent";
 import { clearThreadMessages, deleteThread, renameThread } from "@/lib/coach/threads-client";
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
@@ -93,11 +93,7 @@ export default function CoachConversation({ scope, variant, renderHeader }: {
   const rememberThread = useCallback((id: string | null) => {
     if (!resume.userId || activeUser.current !== resume.userId) return;
     // A new chat gets its id here and its builder card moves with it. Read it now: it can change while an answer is on its way.
-    if (id && id !== resume.threadId) {
-      const card = readBuilderSession(resume.threadId);
-      if (card.open) writeBuilderSession(id, card);
-      if (resume.threadId === null) clearBuilderSession(null);
-    }
+    if (id && resume.threadId === null) moveBuilderSession(id);
     rememberCoachThread(resume.userId, id);
     setResume((cur) => (cur.userId === resume.userId ? { ...cur, threadId: id } : cur));
     if (id) void refreshThreads(resume.userId);
@@ -198,14 +194,17 @@ export default function CoachConversation({ scope, variant, renderHeader }: {
   </>;
   const undoProgram = async () => {
     const [id, undo] = [resume.threadId, builder.undo]; if (!undo) return;
-    const { undone, message } = await undo();
-    if (readBuilderSession(id) === builder) syncBuilder(id, { ...builder, done: !undone, undone, undo: undefined, note: message });
+    const { undid, message } = await undo(), at = builderThread(builder, id), undone = undid !== "none";
+    if (readBuilderSession(at) === builder) {
+      syncBuilder(at, { ...builder, done: !undone, undone, partly: undid === "part", undo: undefined, note: message });
+    }
   };
   const programSlot = <ProgramBuilderSlot threadId={resume.threadId} open={builder.open}
-    done={builder.done} undone={builder.undone} source={builder.source} note={builder.note}
-    onDone={(undo) => syncBuilder(resume.threadId, { ...builder, open: true, done: true, undone: false, undo, note: undefined })}
+    done={builder.done} undone={builder.undone} partly={builder.partly} source={builder.source} note={builder.note}
+    onDone={(undo) => syncBuilder(builderThread(builder, resume.threadId),
+      { open: true, done: true, undone: false, source: builder.source, undo })}
     onUndo={builder.undo && undoProgram}
-    onReopen={() => syncBuilder(resume.threadId, { ...builder, open: true, done: false, undone: false, note: undefined })}
+    onReopen={() => syncBuilder(resume.threadId, { open: true, done: false, undone: false, source: builder.source })}
     onClose={() => syncBuilder(resume.threadId, { open: false, done: false, undone: false })} />;
   const notice = <div className="px-4 py-5">
     {resume.loading && <p role="status">Loading your conversation…</p>}
