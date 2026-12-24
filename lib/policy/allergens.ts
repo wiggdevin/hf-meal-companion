@@ -122,13 +122,23 @@ export function evidenceFromInputs(input: {
   return Object.fromEntries(EVIDENCE_KEYS.map((k) => [k, deriveEvidence(k, input)]));
 }
 
+/** A complete label's allergen statement up to its period or closing bracket. It names allergens, so milk in it is milk:
+ * "Contains soy milk egg" lists soy, milk and egg without commas. */
+const STATEMENT = /\bcontains?\b(?:\([^()]*\)|\[[^[\]]*\]|[^.()[\]])*/gi;
+/** A plant milk stays one name with its own ingredients in brackets, "oat milk (water, oats)", or first in brackets behind an item, "almonds (almond milk)". */
+const PLAIN_MILK = /(?<!\bcontains?\s?)(?<=[a-z]\s?)[([]\s?[a-z]+ milk\s?[)\],]|\bcoconut milk powder\b|\bmilk\b(?!\s?[([](?!\s?(?:may )?contains?\b))/gi;
+const statesMilk = (label: string) => textNames("dairy", label.replace(STATEMENT, (said) =>
+  said.replace(PLAIN_MILK, (name) => /^milk$/i.test(name) ? `, ${name}` : name)));
+/** For the text of a label itself, from a photo or a barcode. A stored list that joins several rows is no label. */
 export function labelEvidence(
   avoided: readonly string[], text: string | null | undefined, tags?: readonly string[] | null,
   opts: { verbatim?: boolean } = {},
 ): Record<string, StoredAllergenEvidence> {
   const labelComplete = looksLikeCompleteList(text, { verbatim: opts.verbatim ?? true });
-  return Object.fromEntries([...new Set(avoided.map(allergenKey))].map((k) =>
-    [k, deriveEvidence(k, { ingredientsText: text, labelComplete, tags })]));
+  return Object.fromEntries([...new Set(avoided.map(allergenKey))].map((k) => {
+    const found = deriveEvidence(k, { ingredientsText: text, labelComplete, tags });
+    return [k, k === "dairy" && labelComplete && statesMilk(text ?? "") ? { ...found, level: "listed" as const } : found];
+  }));
 }
 
 export function labelFindings(
