@@ -113,6 +113,12 @@ describe("registerHealthTools", () => {
       .toEqual([["watch", 7, 320, null, "Bench press, Bench", "Shoulder"]]);
     // Two synced parts of one hand log share its distance by length.
     expect((await listed(watch("first", "18:00", "18:14"), watch("rest", "18:14", "18:56"), copy)).map((w) => [w[0], w[3]])).toEqual([["first", 6000], ["rest", 18000]]);
+    // Parts that were measured keep their own, and the others share only what is left of it.
+    const parts = async (measured: number) => (await listed(watch("first", "18:00", "18:14", { distance_m: measured, active_kcal: 100 }),
+      ...[["second", "18:14", "18:42"], ["third", "18:42", "18:56"]].map(([id, from, to]) => watch(id, from, to, { active_kcal: null })), copy)).map((w) => [w[0], w[2], w[3]]);
+    expect(await parts(21000)).toEqual([["first", 100, 21000], ["second", 160, 2000], ["third", 80, 1000]]);
+    expect(await parts(0)).toEqual([["first", 100, 0], ["second", 160, 16000], ["third", 80, 8000]]);
+    expect(await parts(25000)).toEqual([["first", 100, 25000], ["second", 160, 0], ["third", 80, 0]]);
     // A copy that began before midnight (05:00 UTC) is not listed on this day, but its session still says what it knows.
     expect(await listed(watch("watch", "05:01", "05:46"), { ...copy, start_time: at("04:46"), end_time: at("05:46") })).toEqual([["watch", 7, 320, 24000, "Legs", "Left knee sore"]]);
     // With a second hand log on this side of midnight, the same words still come once.
