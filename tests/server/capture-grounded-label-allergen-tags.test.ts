@@ -29,6 +29,18 @@ it("blocks on revision allergen_tags despite omitted OCR, returns checkedAllerge
   const card = labelFoodOf(LABEL, profile, res.storedEvidence, res.checkedAllergens, res.allergenTags);
   expect(card?.allergenWarnings?.find((w) => w.allergen === "peanut")).toMatchObject({ outcome: "present", text: "Contains peanut" });
 });
+it("blocks a label when only the text of the catalog's ingredients names the allergen", async () => {
+  const rows = (raw_text: string) => ({ catalog_ingredients: [{ seq: 1, name: "Ingredients", raw_text, allergen_tags: [] }] });
+  const judge = async (raw_text: string, allergen = "peanut") => {
+    const profile = prof(allergen);
+    const res = await groundItem(db(rows(raw_text)), "u1", ITEM, LABEL, profile, find(HIT, OTHER));
+    const card = labelFoodOf(LABEL, profile, res.storedEvidence, res.checkedAllergens, res.allergenTags);
+    return [res.verdict.verdict, card?.allergenWarnings?.find((w) => w.allergen === allergen)?.outcome];
+  };
+  expect([await judge("Oats, honey, peanuts."), await judge("Oats, honey, raisins.")]).toEqual([["blocked", "present"], ["unverified", "unknown"]]);
+  expect([await judge("Oats, shrimp."), await judge("Oats, oyster extract."), await judge("Oats, shrimp.", "crustacean"),
+    await judge("Oats, oyster extract.", "crustacean")].map(([verdict]) => verdict)).toEqual(["unverified", "unverified", "blocked", "unverified"]);
+});
 it("blocks on a later untagged row naming the allergen and denies whole-food clearance to label captures", async () => {
   const sesameDb = db({ catalog_ingredients: [
     { seq: 1, name: "Oats, honey, raisins.", raw_text: "Oats, honey, raisins.", allergen_tags: null },
