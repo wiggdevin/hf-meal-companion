@@ -24,11 +24,11 @@ const said = ({ remove, add }: ExerciseChange) => !remove ? `Added ${add}` : add
 
 const OFTEN = /^(?:weekly|(?:every|each) week|from now on)\b[.!:,]?\s*/i, OFTEN_LAST = /[\s,;(–—-]+(?:weekly|(?:every|each) week|from now on)[)\s.!]*$/i;
 const ONCE_LAST = /[\s,;(–—-]+(?:once|(?:just |only )?(?:for )?today(?: only)?|(?:just |only )?this time(?: only)?)[)\s.!]*$/i;
-const NOTHING = /^\W*(?:none|nothing|nil|n\/?a|rest|skip(?:ped)?|drop(?:ped)?|removed?|deleted?|no exercise)?\W*$/i;
+const NOTHING = /^\W*(?:none|nothing|nil|n\/?a|rest(?: day)?|skip(?:ped)?|drop(?:ped)?|removed?|deleted?|no exercise)?\W*$/i;
 /** "Plank and remove Push-up", "Plank instead of Push-up": more than one name. "Clean and jerk" is one. */
-const SECOND_CHANGE = /[,;]\s*(?:[-+−–—]|(?:add|remove|drop|swap|replace)\b)|\b(?:and|then)\s+(?:add|remove|drop|delete|skip|swap|switch|replace|take)\b|\b(?:instead|rather than)\b|[-=]>|→/i;
-/** "Lighter weight" or "something easier" is a wish, and no exercise. */
-const NO_NAME = /^\W*$|^\W*\d+\s*(?:[x×*]\s*\d|sets?\b|reps?\b)|^(?:an?\s+|with\s+)?(?:lighter|heavier|less|more|fewer|slower|faster|easier|harder|something|anything|another|other)\b/i;
+const SECOND_CHANGE = /[,;]|\b(?:and|then)\s+(?:add|remove|drop|delete|skip|swap|switch|replace|take)\b|\b(?:instead|rather than)\b|[-=]>|→/i;
+/** "Lighter weight", "something easier" or "keep it" is a wish, and no exercise. */
+const NO_NAME = /^\W*$|^\W*\d+\s*(?:[x×*]\s*\d|sets?\b|reps?\b|s\b|sec|min)|^(?:keep|leave|the same)\b|^(?:an?\s+|with\s+)?(?:lighter|heavier|less|more|fewer|slower|faster|easier|harder|something|anything|another|other)\b/i;
 /** The name without its sets, reps and time: "Forearm plank - 3x30s", "Plank 3 sets". Null when no name of one exercise is left. */
 function nameIn(text: string): string | null {
   const name = text.replace(/(?!^)\s*[-−–—(,:]?\s*(?:\bfor\s+)?\b\d+\s*(?:[x×*]\s*\d+|sets?\b|reps?\b|s\b|sec(?:ond)?s?\b|min(?:ute)?s?\b).*$/i, "").trim();
