@@ -82,7 +82,7 @@ export async function humanA3(h) {
     "Whole packages; unknown named", async () => {
     if (!line) return { actual: "blocked: no planned line above one package", blocked: true };
     await tab(page, "List"); await tap(page, "Shop", { settle: 2_000 }); const mode = role(page, "dialog", "Shop mode");
-    await role(mode, "checkbox", `${line.name}, to buy`).click();
+    await role(mode, "checkbox", new RegExp(`^${line.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}, to buy`)).click();
     const price = role(mode, "group", `Price for ${line.name}`);
     await role(price, "textbox", "Currency for this list").fill("USD"); await btn(price, "Save currency").click();
     await role(price, "textbox", "Price (USD)").fill(PACKAGE_PRICE.toFixed(2));
