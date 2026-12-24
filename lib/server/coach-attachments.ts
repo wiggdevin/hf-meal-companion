@@ -20,7 +20,8 @@ import { stampCapture } from "@/lib/capture/draft-eaten-at";
 import { HttpError } from "@/lib/server/auth";
 import { mergeScannedAllergenFacts, policyEvidence, readScannedAllergenSources, scannedAllergenTags }
   from "@/lib/server/barcode-policy";
-import { attributionFor, loadUserProfile, policyCategoriesOf, type CatalogSource } from "@/lib/server/catalog";
+import { attributionFor, policyCategoriesOf, type CatalogSource } from "@/lib/server/catalog";
+import { readVerdictProfile } from "@/lib/server/policy-profile";
 import { ASSISTANT_NAME } from "@/lib/brand";
 import { BY_APP, byModel, parseProvenance } from "@/lib/provenance";
 
@@ -70,7 +71,7 @@ export async function barcodeDraft(
       .eq("gtin14", attachment.gtin14).eq("catalog_food_id", revision.catalog_food_id).limit(1).maybeSingle(),
     client.from("food_refs").select("id, catalog_food_id").eq("id", attachment.foodRefId).maybeSingle(),
     client.from("user_food_prefs").select("status").eq("user_id", userId).eq("food_ref_id", attachment.foodRefId).maybeSingle(),
-    loadUserProfile(client),
+    readVerdictProfile(client, userId),
     readScannedAllergenSources(client, userId, revision.id),
   ]);
   const allergenTags = scannedAllergenTags(ingredients, profile.avoid_allergens);

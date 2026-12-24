@@ -47,15 +47,16 @@ const clientWith = (o: Opts = {}) => {
   const inM: TableMap = { food_refs: (o.refs ?? EMPTY_RES) as DbRes, user_foods: (o.mapped ?? EMPTY_RES) as DbRes,
     catalog_portions: (o.portions ?? EMPTY_RES) as DbRes, catalog_food_nutrients: (o.nutrients ?? EMPTY_RES) as DbRes };
   const sM: TableMap = { catalog_versions: (o.version ?? VERSION) as DbRes,
-    constraint_profiles: (o.profile ?? NULL_RES) as DbRes, food_refs: (o.pref ?? NULL_RES) as DbRes };
-  return stubClient((t) => (IN_KEYS.includes(t as (typeof IN_KEYS)[number]) ? inM[t] : ((o.ingredients ?? EMPTY_RES) as DbRes)), {
+    constraint_profiles: (o.profile ?? NULL_RES) as DbRes, food_refs: (o.pref ?? NULL_RES) as DbRes, user_settings: NULL_RES };
+  return stubClient((t) => (IN_KEYS.includes(t as (typeof IN_KEYS)[number]) ? inM[t]
+    : t === "user_dietary_profiles" ? EMPTY_RES : ((o.ingredients ?? EMPTY_RES) as DbRes)), {
     filterIn: true, single: (t) => sM[t] ?? ((o.revision ?? NULL_RES) as DbRes), rpc: vi.fn().mockResolvedValue(o.rpc ?? EMPTY_RES),
   });
 };
 const search = (o: Opts, input = { q: "chicken" } as Parameters<typeof searchFoods>[1]) =>
-  searchFoods(clientWith(o) as never, input);
+  searchFoods(clientWith(o) as never, input, "u1");
 const hit = async (o: Opts, input = { q: "chicken" }) => (await search(o, input)).hits[0];
-const detail = (o: Opts, id = 7) => getFoodDetail(clientWith(o) as never, id);
+const detail = (o: Opts, id = 7) => getFoodDetail(clientWith(o) as never, id, "u1");
 const VEG = "Vegetables and Vegetable Products";
 describe("attributionFor", () => {
   it.each([
@@ -84,7 +85,7 @@ describe("searchFoods", () => {
   });
   it("passes the parsed query, brand, prep and a clamped limit to the RPC", async () => {
     const c = clientWith({ rpc: ok([ROW]) });
-    await searchFoods(c as never, { q: "chicken thigh roasted brand:Kirkland", limit: 99 });
+    await searchFoods(c as never, { q: "chicken thigh roasted brand:Kirkland", limit: 99 }, "u1");
     expect(c.rpc).toHaveBeenCalledWith("catalog_search",
       { p_q: "chicken thigh", p_brand: "Kirkland", p_prep: "roasted", p_limit: 25 });
   });
@@ -162,12 +163,12 @@ describe("searchFoods", () => {
   ])("%s", async (_l, rows, exp) => expect((await search({ rpc: ok(rows) })).autoResolve).toEqual(exp));
   it("turns an RPC error into a 500 without the SQL text", async () => {
     const c = clientWith({ rpc: err({ message: 'relation "x" does not exist' }) });
-    await expect(searchFoods(c as never, { q: "chicken" })).rejects.toMatchObject({ status: 500, code: "search_failed" });
-    await expect(searchFoods(c as never, { q: "chicken" })).rejects.not.toThrow(/relation/);
+    await expect(searchFoods(c as never, { q: "chicken" }, "u1")).rejects.toMatchObject({ status: 500, code: "search_failed" });
+    await expect(searchFoods(c as never, { q: "chicken" }, "u1")).rejects.not.toThrow(/relation/);
   });
   it("routes a misspelled discovery term to the SQL trigram and synonym search unchanged", async () => {
     const c = clientWith({ rpc: EMPTY_RES });
-    await searchFoods(c as never, { q: "brocoli" });
+    await searchFoods(c as never, { q: "brocoli" }, "u1");
     expect(c.rpc).toHaveBeenCalledWith("catalog_search", { p_q: "brocoli", p_brand: null, p_prep: null, p_limit: 25 });
   });
   it.each([
@@ -184,7 +185,7 @@ describe("searchFoods", () => {
   }));
   it("ignores a mapped food she has deleted", async () => {
     const c = clientWith({ rpc: srow(), ingredients: E_ING, refs: RC7, mapped: EMPTY_RES, profile: avoid(["ref-user-7"]) });
-    expect((await searchFoods(c as never, { q: "chicken" })).hits[0].policy).toEqual(ALLOWED);
+    expect((await searchFoods(c as never, { q: "chicken" }, "u1")).hits[0].policy).toEqual(ALLOWED);
     const uf = c.from.mock.results.find((_r, i) => c.from.mock.calls[i][0] === "user_foods")?.value as Row;
     expect(uf.is).toHaveBeenCalledWith("deleted_at", null);
   });
@@ -282,8 +283,8 @@ describe("getFoodDetail", () => {
   });
   it("turns a pref-read error into a 500 without the underlying message", async () => {
     const c = clientWith({ revision: revOf({ catalog_ingredients: [] }), pref: err({ message: "boom" }) });
-    await expect(getFoodDetail(c as never, 7)).rejects.toMatchObject({ status: 500, code: "detail_failed" });
-    await expect(getFoodDetail(c as never, 7)).rejects.not.toThrow(/boom/);
+    await expect(getFoodDetail(c as never, 7, "u1")).rejects.toMatchObject({ status: 500, code: "detail_failed" });
+    await expect(getFoodDetail(c as never, 7, "u1")).rejects.not.toThrow(/boom/);
   });
 });
 describe("getFoodDetail's policy reads", () => {
@@ -302,6 +303,6 @@ describe("getFoodDetail's policy reads", () => {
     const c = stubClient(settle, {
       single: settle, rpc: vi.fn(async (n: string) => (n === "food_name_norm" ? ok("chicken") : NULL_RES)),
     });
-    expect((await getFoodDetail(c as never, 7)).catalogFoodId).toBe(7);
+    expect((await getFoodDetail(c as never, 7, "u1")).catalogFoodId).toBe(7);
   }, 2000);
 });

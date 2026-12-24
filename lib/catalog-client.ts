@@ -31,7 +31,7 @@ const offline = (q: string, reason: "no_catalog" | "network" | "no_match", mine:
   ({ kind: "offline", reason, hits: searchBundledFoods(q, mine) });
 export const offPlanFor = (item: { description?: string; brand?: string | null; policy?: { verdict: string; reason?: string } | null }): string[] => {
   const reason = item.policy?.verdict === "blocked" ? item.policy.reason : undefined;
-  return reason ? [reason.replace(/^(?:allergen|category):/, "")] : [];
+  return reason ? [reason.replace(/^(?:allergen|category):|^rule:(?:.*:|contains_)?/, "")] : [];
 };
 const searchUrl = (q: string, opts: SearchOptions): string => {
   const params = new URLSearchParams({ q, limit: String(opts.limit ?? 25) });

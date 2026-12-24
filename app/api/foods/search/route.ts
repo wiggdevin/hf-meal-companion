@@ -29,6 +29,6 @@ export async function GET(req: Request): Promise<Response> {
     await enforceRateLimit(`foods:search:${userId}`, 120, WINDOW_SECONDS);
     const parsed = Query.safeParse(Object.fromEntries(new URL(req.url).searchParams));
     if (!parsed.success) throw new HttpError(400, "bad_request", "Check q, brand, prep and limit.");
-    return Response.json(await searchFoods(client, parsed.data));
+    return Response.json(await searchFoods(client, parsed.data, userId));
   }, { retryAfter: WINDOW_SECONDS });
 }

@@ -97,6 +97,9 @@ describe("searchFoods & toRows", () => {
     ["allergen", { description: "Trail Mix", brand: "Nature Valley", ...blk("allergen:gluten") }, ["gluten"]],
     ["category", { description: "Honey", ...blk("category:simple_sugars") }, ["simple_sugars"]],
     ["avoid_list", { description: "Reacted food", ...blk("avoid_list") }, ["avoid_list"]],
+    ["diet rule", { description: "Pork chop", ...blk("rule:pork") }, ["pork"]],
+    ["diet rule on an allergen", { description: "Trail mix", ...blk("rule:contains_allergen:peanut") }, ["peanut"]],
+    ["diet rule on milk", { description: "Kefir", ...blk("rule:contains_dairy") }, ["dairy"]],
   ])("maps policy verdict: %s", (_l, patch, offPlan) => expect(R(online([{ ...HIT, ...patch }]))[0].offPlan).toEqual(offPlan));
 });
 

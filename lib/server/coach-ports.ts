@@ -4,7 +4,7 @@ import { readAllergenChecks, readAllergenEvidence } from "@/lib/server/allergen-
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { evaluatePolicy, type ConstraintProfile } from "@/lib/policy/constraints";
 import { getProfile, getRuleReviewStatus, type StoredProfile } from "@/lib/server/constraints";
-import { readPolicyProfile } from "@/lib/server/policy-profile";
+import { readPolicyProfile, readVerdictProfile } from "@/lib/server/policy-profile";
 import { latestEstimate } from "@/lib/server/expenditure";
 import { activeTargets } from "@/lib/server/targets";
 import { addIsoDays, resolveAccountDay } from "@/lib/server/account-day";
@@ -204,13 +204,14 @@ export function defaultPorts(
     latestEstimate: (userId) => coachExpenditureStatus(admin, userId),
     searchFoods: async (userId, query, limit) => {
       const { getFoodDetail, searchFoods } = await import("@/lib/server/catalog");
-      const [result, own] = await Promise.all([searchFoods(client, { q: query, limit }), ownFoods(userId, query)]);
+      const [result, own, profile] = await Promise.all([searchFoods(client, { q: query, limit }, userId), ownFoods(userId, query),
+        readVerdictProfile(client, userId)]);
       opts.signal?.throwIfAborted();
       const catalog = await Promise.all(result.hits.map(async (hit) => {
         const [{ data }, detail] = await Promise.all([
           withSignal(admin.rpc("get_or_create_food_ref", {
             p_user_id: userId, p_kind: "catalog", p_catalog_food_id: hit.catalogFoodId, p_user_food_id: null }), opts.signal),
-          getFoodDetail(client, hit.catalogFoodId, { catalogVersion: result.catalogVersion }),
+          getFoodDetail(client, hit.catalogFoodId, userId, { catalogVersion: result.catalogVersion, profile }),
         ]);
         return mapCatalogFoodHit(hit, detail, typeof data === "string" ? data : null);
       }));

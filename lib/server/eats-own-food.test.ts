@@ -25,7 +25,7 @@ describe("eatsOwnFood", () => {
   it("resolves a catalog Eats food through its own ref and one detail read", async () => {
     getFoodDetail.mockResolvedValue({ description: "Banana, raw" });
     expect(await eatsOwnFood(base(), async () => null)("u", "banana,  raw")).toEqual(BANANA);
-    expect(getFoodDetail).toHaveBeenCalledWith(expect.anything(), 7);
+    expect(getFoodDetail).toHaveBeenCalledWith(expect.anything(), 7, "u");
   });
   it("answers null for a name not on Eats, so the caller searches", async () => {
     expect(await eatsOwnFood(base(), async () => null)("u", "Seitan")).toBeNull();
