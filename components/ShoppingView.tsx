@@ -37,9 +37,11 @@ export default function ShoppingView({
   buildSlot, onPantryPhoto, extras, recipeSearch,
 }: ShoppingViewProps) {
   const [draft, setDraft] = useState(initialDraft);
-  const ext = { title: initialDraft.title, currency: initialDraft.currency, budgetAmount: initialDraft.budgetAmount };
+  const ext = { title: initialDraft.title, currency: initialDraft.currency, budgetAmount: initialDraft.budgetAmount,
+    priceMode: initialDraft.priceMode };
   const [seenExt, setSeenExt] = useState(ext);
-  if (seenExt.title !== ext.title || seenExt.currency !== ext.currency || seenExt.budgetAmount !== ext.budgetAmount) {
+  if (seenExt.title !== ext.title || seenExt.currency !== ext.currency || seenExt.budgetAmount !== ext.budgetAmount
+    || seenExt.priceMode !== ext.priceMode) {
     setSeenExt(ext); setDraft((cur) => ({ ...cur, ...ext }));
   }
   const [tab, setTab] = useState<ShopTab>("list"), [busy, setBusy] = useState(false);
