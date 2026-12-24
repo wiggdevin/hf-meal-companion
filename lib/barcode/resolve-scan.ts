@@ -1,13 +1,20 @@
 /** Account-bound barcode resolution with offline cache fallback and retry queue. */
 import { AccountChanged, isCurrent, type AccountHandle } from "@/lib/device/account";
-import { BarcodeRejected, ScanUnavailable, offlineMatch, scanGtin, scanRulesStamp, toCachedRevision,
-  type BarcodeResponse } from "@/lib/barcode/client";
+import { BarcodeRejected, ScanUnavailable, offlineMatch, rulesStand, scanGtin, scanRulesStamp, toCachedRevision,
+  type BarcodeMatch, type BarcodeResponse, type ScanRulesStamp } from "@/lib/barcode/client";
 import { addPendingScan, rememberScan, resolveOffline } from "@/lib/barcode/scan-cache";
 import type { TimingRun } from "@/lib/timing";
 
 export type ScanOutcome =
   | { kind: "resolved"; response: BarcodeResponse }
   | { kind: "unreadable" | "offline" | "gone" };
+
+/** An answer that was on its way while the phone heard of newer rules allows no food. */
+function underNewestRules(answer: BarcodeResponse, stamp: ScanRulesStamp): BarcodeResponse {
+  const judged = (m: BarcodeMatch): BarcodeMatch => m.policy.verdict === "allowed" ? { ...m, policy: { verdict: "unverified" } } : m;
+  if (answer.status === "not_found" || rulesStand(stamp)) return answer;
+  return answer.status === "resolved" ? { ...answer, match: judged(answer.match) } : { ...answer, matches: answer.matches.map(judged) };
+}
 
 export async function resolveScan(
   h: AccountHandle, gtin: string, hint: { brand?: string; name?: string } | undefined,
@@ -23,7 +30,7 @@ export async function resolveScan(
         if (e instanceof AccountChanged) return { kind: "gone" };
       }
     }
-    return isCurrent(h) ? { kind: "resolved", response } : { kind: "gone" };
+    return isCurrent(h) ? { kind: "resolved", response: underNewestRules(response, stamp) } : { kind: "gone" };
   } catch (e) {
     if (e instanceof AccountChanged || !isCurrent(h)) return { kind: "gone" };
     if (e instanceof BarcodeRejected) return { kind: "unreadable" };

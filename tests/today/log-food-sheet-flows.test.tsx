@@ -4,6 +4,8 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { unbindAccount, type AccountHandle } from "@/lib/device/account";
+import { scanRulesStamp } from "@/lib/barcode/client";
+import { getFoodDetail } from "@/lib/catalog-client";
 import { dbFood, searchFoods } from "@/lib/food-db";
 import type { Food } from "@/lib/foods";
 import type { LogCommitRequest } from "@/lib/log/contract";
@@ -27,16 +29,19 @@ vi.mock("@/components/FavoritesStrip", () => ({
   default: ({ onPick }: { onPick: (row: unknown) => void }) => <>
     <button type="button" onClick={() => onPick({ kind: "meal", id: "m1", name: "Taco night", sort: 1 })}>Taco night</button>
     <button type="button" onClick={() => onPick({ kind: "food", id: "f1", name: "Skyr", sort: 2 })}>Skyr</button>
+    <button type="button" onClick={() => onPick({ kind: "food", id: "f2", name: "Bread", sort: 3, catalogFoodId: 7, revisionId: 910 })}>Star bread</button>
   </>,
 }));
 vi.mock("@/components/Sheet", () => ({
-  default: ({ children, footer, title }: { children: React.ReactNode; footer: React.ReactNode; title: string }) => <div><h1>{title}</h1>{children}{footer}</div>,
+  default: ({ children, footer, title, subtitle }: { children: React.ReactNode; footer: React.ReactNode; title: string; subtitle?: string }) => <div><h1>{title}</h1><p>{subtitle}</p>{children}{footer}</div>,
   Pill: ({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) => <button type="button" onClick={onClick}>{children}</button>,
 }));
 vi.mock("@/components/CatalogSearch", () => {
   const row = { brand: null, sourceTile: "USDA", prefStatus: null, qualityFlags: [], offPlan: [], score: 1 };
   return { default: ({ onPick }: { onPick: (row: unknown) => void }) => <>
     <button type="button" onClick={() => onPick({ ...row, key: "c7", catalogFoodId: 7, revisionId: 910, description: "Bread", offline: false })}>Catalog bread</button>
+    <button type="button" onClick={() => onPick({ ...row, key: "c8", catalogFoodId: 7, revisionId: 910, description: "Bread", offline: false, unverified: true })}>Unverified bread</button>
+    <button type="button" onClick={() => onPick({ ...row, key: "c9", catalogFoodId: 7, revisionId: 910, description: "Bread", offline: false, offPlan: ["dairy"] })}>Blocked bread</button>
     <button type="button" onClick={() => onPick({
       ...row, key: "b", catalogFoodId: null, revisionId: null, description: "Chicken",
       offline: true, offlineFoodId: CHICKEN_ID, offlineSource: "db",
@@ -116,6 +121,41 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup(); vi.clearAllMocks();
   if (savedFlag === undefined) delete process.env.NEXT_PUBLIC_CATALOG_SEARCH; else process.env.NEXT_PUBLIC_CATALOG_SEARCH = savedFlag;
+});
+
+describe("LogFoodSheet says what the food rules make of a picked food", () => {
+  const CHECK = "Not verified — check the pack", OFF_PLAN = "Off-plan: dairy. Logging it is still the right call.";
+  const detail = (policy: unknown) => ({ kind: "ok", detail: { catalogFoodId: 7, revisionId: 910, description: "Bread", brand: null, source: "fdc_sr_legacy",
+    catalogVersion: "v1", per100g: {}, portions: [], policy } }) as never;
+  const cached = (policy: unknown, stamp = scanRulesStamp()) => ({ kind: "cached", revision: { ...BREAD_REVISION, policy,
+    rules_epoch: stamp.rulesEpoch, membership_epoch: stamp.membershipEpoch, verdict_epoch: stamp.verdictEpoch } }) as never;
+  it.each([
+    ["a block that is newer than the search row", "Catalog bread", detail({ verdict: "blocked", reason: "allergen:dairy" }), OFF_PLAN],
+    ["a food that is not verified", "Catalog bread", detail({ verdict: "unverified" }), CHECK],
+    ["a blocked favourite", "Star bread", detail({ verdict: "blocked", reason: "allergen:dairy" }), OFF_PLAN],
+    ["a favourite that the last scan blocked, without a signal", "Star bread", cached({ verdict: "blocked", reason: "allergen:dairy" }), OFF_PLAN],
+    ["a favourite without a signal", "Star bread", cached({ verdict: "allowed" }), CHECK],
+    ["a search row that said not verified, without a signal", "Unverified bread", cached(undefined), CHECK],
+    ["a block in search that the opened food could not repeat", "Blocked bread", detail({ verdict: "unverified" }), OFF_PLAN],
+    ["a block in search that the opened food does not name", "Blocked bread", detail({ verdict: "allowed" }), OFF_PLAN],
+    ["a search row that said not verified, though the opened food is allowed", "Unverified bread", detail({ verdict: "allowed" }), CHECK],
+    ["an allowed search row that the last scan blocked, without a signal", "Catalog bread", cached({ verdict: "blocked", reason: "allergen:dairy" }), OFF_PLAN],
+    ["an allowed search row that the last scan left open, without a signal", "Catalog bread", cached({ verdict: "unverified" }), CHECK],
+    ["an allowed search row with a scan from before newer rules, without a signal", "Catalog bread",
+      cached({ verdict: "allowed" }, { ...scanRulesStamp(), verdictEpoch: 1 }), CHECK],
+    ["a blocked search row, without a signal", "Blocked bread", cached({ verdict: "allowed" }), OFF_PLAN],
+    ["an allowed search row that the last scan allowed too, without a signal", "Catalog bread", cached({ verdict: "allowed" }), null],
+    ["an allowed search row of a food that was never scanned, without a signal", "Catalog bread", cached(undefined), null],
+    ["an allowed favourite", "Star bread", detail({ verdict: "allowed" }), null],
+    ["an allowed food", "Catalog bread", detail({ verdict: "allowed" }), null],
+  ])("%s", async (_name, pick, answer, line) => {
+    process.env.NEXT_PUBLIC_CATALOG_SEARCH = "1";
+    vi.mocked(getFoodDetail).mockResolvedValueOnce(answer);
+    await sheet(); click(pick); fireEvent.click(await readyBtn(/^Log it · /));
+    expect([CHECK, OFF_PLAN].filter((text) => qtxt(text))).toEqual(line ? [line] : []);
+    await waitFor(() => expect(spies.commit).toHaveBeenCalledOnce());
+    expect(commitCall().opts.optimistic.entry.flags ?? []).toEqual(line === OFF_PLAN ? ["dairy"] : []);
+  });
 });
 
 describe("LogFoodSheet picks, meals, signed-out local cards, and UI audit copy", () => {

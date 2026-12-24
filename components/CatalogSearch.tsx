@@ -103,6 +103,7 @@ export default function CatalogSearch({ mine, autoFocus, onPick, maxResults }: {
                   <KcalText text={rowServingLine(row, mine) ?? (row.offline ? (row.offlineSource === "mine" ? "Your food" : "Built in") : "per 100 g")} />
                 </span>
                 {row.offPlan.length > 0 && <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-red-wash px-1.5 text-tiny font-medium leading-none text-red-ink">off-plan: {row.offPlan.join(", ")}</span>}
+                {row.unverified && <Tag>Not verified</Tag>}
               </span>
             </span>
             {(row.prefStatus !== null || row.qualityFlags.includes("energy_mismatch")) && <span className="flex shrink-0 items-center gap-1.5">
