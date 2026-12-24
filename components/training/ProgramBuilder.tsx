@@ -64,6 +64,8 @@ export default function ProgramBuilder({
   const { committing, error, undoNotice, commit, undo } = useProgramCommit(handleProp);
   const meta = headerFor(phase, Boolean(source?.title), committing);
   const update = (p: Partial<BuilderAnswers>) => setAnswers((prev) => ({ ...prev, ...p }));
+  // A change made in the review counts as an answer, so "Adjust answers" does not undo it.
+  const edit = (doc: ProgramDoc) => { setDraftDoc(doc); update({ days: doc.schedule.count, weekdays: doc.schedule.weekdays }); };
   const next = () => {
     tapFeedback("select");
     if (phase === 1) setPhase(2); else if (phase === 2) setPhase(3);
@@ -105,8 +107,8 @@ export default function ProgramBuilder({
         </Stack>}
       </Stack>}
       {phase === "review" && draftDoc && <ReviewView doc={draftDoc} checklist={checklist} committing={committing} error={error}
-        onChangeDays={(count) => { update({ days: count }); setDraftDoc((p) => (p ? setProgramDayCount(p, count) : p)); }}
-        onToggleWeekday={(wd) => setDraftDoc((p) => (p ? toggleProgramWeekday(p, wd) : p))}
+        onChangeDays={(count) => edit(setProgramDayCount(draftDoc, count))}
+        onToggleWeekday={(wd) => edit(toggleProgramWeekday(draftDoc, wd))}
         onCommit={() => { void (async () => { if (await commit(draftDoc, (_saved, undoSaved) => onDone?.(undoSaved))) setPhase("result"); })(); }} onBack={back} />}
       {phase === "result" && draftDoc && <ProgramResult doc={draftDoc}
         body={`${draftDoc.name} is active on this device and your training days are saved to Routines.`}
