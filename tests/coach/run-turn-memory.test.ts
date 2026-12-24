@@ -95,11 +95,11 @@ describe("what a turn learns", () => {
     const none = await say(ME, "Delete the eggs I logged", { text: "Removed.", memory: ["life||Delete the eggs|m1"] }, { tables, steps: 2 });
     expect(none.calls).not.toHaveProperty("memory"); expect(replyOf(none.res)).toMatch(/^I have not logged that yet/);
   });
-  it("reads a short answer with the question of the chat", async () => {
+  it("reads a short answer with the question of the chat, and asks", async () => {
     const threadId = uid("7"), tables = { coach_threads: [{ id: threadId, user_id: ME, kind: "chat", summary: null }],
       coach_messages: [{ id: uid("70"), thread_id: threadId, user_id: ME, role: "assistant", content: "Do you train in the morning?", tool_calls: null, created_at: "2026-12-24T15:59:00Z" }] };
     const { calls } = await say(ME, "Yes", { memory: ["training|Trains in the morning|Yes"] }, { tables, req: { threadId } });
-    expect(calls.memory).toMatchObject([{ op: "add", body: "Trains in the morning" }]);
+    expect(calls).not.toHaveProperty("memory"); expect(calls.memoryAsk).toMatchObject([{ text: "Trains in the morning" }]);
   });
   it("leaves a taste to the card of the same turn", async () => {
     const { calls, res } = await say(ME, "I hate mushrooms", { text: "I'll remember that.", memory: [] });
@@ -116,7 +116,7 @@ describe("what a turn learns", () => {
     const food = { foodRefId: uid("1a"), name: "rice", brand: null, kcalPer100g: 130, proteinPer100g: 3, carbsPer100g: 28, fatPer100g: 0, prefStatus: "eats" };
     await say(ME, "Log 100 g rice for breakfast. I train at noon on weekdays", { actions: [log], memory: [NOON] }, { deps: { sanity, ports: emptyPorts({ searchFoods: async () => [food] }) } });
     expect(seen).toMatchObject([{ memory: [{ status: "kept", body: "Trains at noon on weekdays" }] }]);
-    const { res } = await say(ME, "Log 100 g rice for breakfast", { text: "Noted. Rice is on your plate.", actions: [log] }, { deps: { ports: emptyPorts({ searchFoods: async () => [food] }) } });
+    const { res } = await say(ME, "I had 100 g rice for breakfast", { text: "Noted. Rice is on your plate.", actions: [log] }, { deps: { ports: emptyPorts({ searchFoods: async () => [food] }) } });
     expect(replyOf(res), "it notes a meal").not.toContain("not in my memory");
   });
 });
