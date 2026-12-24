@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import type { ActivityLevel, Goal, Settings } from "@/lib/types";
 import GoalRateField, { goalChangePatch } from "@/components/GoalRateField";
+import { TARGET_FORMULA_NAME } from "@/lib/profile/derive";
 import { deriveTargets, energyProfileFrom, isProfileComplete, type RateOutcome } from "@/lib/profile/energy";
 import ActivityMismatchPrompt from "@/components/ActivityMismatchPrompt";
 import GlassSelect from "@/components/ui/GlassSelect";
@@ -22,9 +23,15 @@ const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frida
 const SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], FIELD = "well min-h-11 w-full px-3 text-body outline-none";
 const toggleDay = (cur: number[], d: number) => cur.includes(d) ? cur.filter((x) => x !== d) : [...cur, d].sort((a, b) => a - b);
 function rateOutcome(settings: Settings): RateOutcome | undefined {
-  if (!isProfileComplete(settings)) return undefined;
+  // The plan in force knows the weight it was made from. With calories the person set, an approved proposal
+  // or a pace held at 0, this formula's deficit is not in force.
+  const inputs = settings.activeTargetProfile?.inputs, pins = settings.activeTargetProfile?.pins;
+  if (inputs?.formulaName && inputs.formulaName !== TARGET_FORMULA_NAME || pins?.trainingKcal != null || pins?.restKcal != null) return undefined;
+  if (inputs?.goal === settings.goal && inputs?.goalRateBpWeek === 0 && settings.goalRateBpWeek) return undefined;
+  const basis = { ...settings, weightKg: inputs?.weightKg ?? settings.weightKg };
+  if (!isProfileComplete(basis)) return undefined;
   const noon = new Date(); noon.setUTCHours(12, 0, 0, 0);
-  try { return deriveTargets(energyProfileFrom(settings), noon, settings.trainingWeekdays?.length ?? 0).rate; } catch { return undefined; }
+  try { return deriveTargets(energyProfileFrom(basis), noon, settings.trainingWeekdays?.length ?? 0).rate; } catch { return undefined; }
 }
 
 export default function TargetsSection({ settings, onProfileChange, children }: {
