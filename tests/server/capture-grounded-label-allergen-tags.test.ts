@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { makeRule, TEST_AS_OF } from "@/tests/policy/profiles/_helpers";
 import type { CaptureItem, LabelNutrients } from "@/lib/ai/schemas";
 import type { ScoredHit } from "@/lib/capture/grounding";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
@@ -41,6 +42,11 @@ describe("a typed or photographed food without a certain match", () => {
   ])("is never allowed for a person with any food rule: %s", async (_name, label, description, profile) => {
     const hit = { ...TOP, description, policyCategories: [] } as ScoredHit;
     expect([await judge(CLEAN, [hit, NEXT], label, profile), await judge({}, [hit], label, profile)]).toEqual(["unverified", "unverified"]);
+  });
+  it.each(["onion_garlic", "beans"])("is still blocked by a confirmed profile rule on a group of the top hit: %s", async (group) => {
+    const profile = { ...NONE, profileRules: { items: [makeRule(group)], asOf: TEST_AS_OF } };
+    const hit = (policyCategories: string[]) => [{ ...TOP, policyCategories } as ScoredHit, NEXT];
+    expect([await judge(CLEAN, hit([group]), "Granola bar", profile), await judge(CLEAN, hit([]), "Granola bar", profile)]).toEqual(["blocked", "unverified"]);
   });
   it("reads the top hit's name as before, so a coconut is not blocked as a tree nut", async () => {
     expect(await judge({}, [{ ...TOP, description: "Nuts, coconut meat, raw", brand: null }], "coconut", prof("tree nuts"))).toBe("unverified");

@@ -119,11 +119,14 @@ export const combineAllergenTags = (a: string[] | null, b: string[] | null): str
 const hazardsOnly = (stored: Record<string, StoredAllergenEvidence>) =>
   Object.fromEntries(Object.entries(stored).filter(([, evidence]) => evidence.level === "listed"));
 
-const banned = (categories: readonly string[], profile: ConstraintProfile) =>
-  categories.filter((c) => profile.banned_categories.some((b) => b.toLowerCase().trim() === c.toLowerCase().trim()));
+const profileFacets = (p: ConstraintProfile): string[] => (p.profileRules?.items ?? []).map((rule) => rule.facet);
+const banned = (categories: readonly string[], p: ConstraintProfile) => {
+  const groups = [...p.banned_categories, ...profileFacets(p)].map((group) => group.toLowerCase().trim());
+  return categories.filter((c) => groups.includes(c.toLowerCase().trim()));
+};
 
 const hasFoodRule = (p: ConstraintProfile): boolean => [p.avoid_allergens, p.banned_categories, p.avoid_food_ref_ids,
-  p.conditions, p.custom_rules, p.profileIds].some((rules) => (rules?.length ?? 0) > 0);
+  p.conditions, p.custom_rules, p.profileIds, profileFacets(p)].some((rules) => (rules?.length ?? 0) > 0);
 
 export async function groundItem(
   client: SupabaseClient, userId: string, item: CaptureItem, label: LabelNutrients | null,
