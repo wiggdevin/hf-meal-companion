@@ -5,37 +5,44 @@ import { loadSuggestionEvidence, type SuggestionFoodEvidence } from "@/lib/coach
 import { baseFoodName } from "@/lib/foods/base-name";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
 import { profileRuleFacets } from "@/lib/policy/profiles/account-rules";
-import { avoidedFoodDbIds, avoidRefNames, readAvoidList, readAvoidMarks } from "@/lib/server/avoid-list";
+import { avoidedFoodDbIds, avoidRefNames, readAvoidMarks } from "@/lib/server/avoid-list";
 import { errMsg } from "@/lib/server/plan-shopping-shared";
 import { readPolicyProfile } from "@/lib/server/policy-profile";
+import { cancellableWait, readPrefRefIds } from "@/lib/server/query-helpers";
 import { evidenceKey, UNAVAILABLE_CONTEXT, withShoppingRuleMarks, type MarkableItem, type ShoppingAvoid, type ShoppingEvidence,
   type ShoppingRuleContext } from "@/lib/shopping/rule-marks";
 import type { RuleMark } from "@/lib/types";
 
 type RefItem = { foodRefId: string; catalogFoodRevisionId: number | null };
+/** `avoid` is null when a part of the Avoid list could not be read; `knownAvoid` then holds the parts that were. */
+type LoadedContext = ShoppingRuleContext & { knownAvoid?: ShoppingAvoid };
+const RULE_NAMES_MS = 3_000;
 const logFailure = (stage: "rules" | "avoid" | "evidence" | "context", error: unknown): void =>
   console.warn(`[shopping-rule-marks] ${stage} read failed; marking from what is known`, { error: errMsg(error, String(error)).slice(0, 200) });
 
 export async function loadShoppingRuleContext(client: SupabaseClient, userId: string,
-  items: readonly MarkableItem[], asOf: Date = new Date()): Promise<ShoppingRuleContext> {
+  items: readonly MarkableItem[], asOf: Date = new Date()): Promise<LoadedContext> {
   try {
     const reading = readPolicyProfile(client, userId, asOf);
     // Without the rules every line is already "unknown", so the marked foods alone are enough then.
     const ruleRefIds = reading.then(({ profile }) => profile.avoid_food_ref_ids, () => []);
-    const [policy, avoid] = await Promise.allSettled([reading, readAvoid(client, userId, ruleRefIds)]);
+    const [policy, { avoid, whole }] = await Promise.all([Promise.allSettled([reading]).then(([one]) => one), readAvoid(client, userId, ruleRefIds)]);
     if (policy.status === "rejected") logFailure("rules", policy.reason);
-    if (avoid.status === "rejected") logFailure("avoid", avoid.reason);
     const profile = policy.status === "fulfilled" ? policy.value.profile : null;
-    return { profile, avoid: avoid.status === "fulfilled" ? avoid.value : null, evidence: await readEvidence(userId, refItemsOf(items), profile) };
+    const evidence = await readEvidence(userId, refItemsOf(items), profile);
+    return whole ? { profile, avoid, evidence } : { profile, avoid: null, knownAvoid: avoid, evidence };
   } catch (error) { logFailure("context", error); return UNAVAILABLE_CONTEXT; }
 }
 export async function markShoppingItems<T extends MarkableItem>(client: SupabaseClient, userId: string,
   items: readonly T[] | null | undefined): Promise<(T & { ruleMark: RuleMark | null })[]> {
   if (!Array.isArray(items) || items.length === 0) return [];
-  let context: ShoppingRuleContext;
+  let context: LoadedContext;
   try { context = await loadShoppingRuleContext(client, userId, items); }
   catch (error) { logFailure("context", error); context = UNAVAILABLE_CONTEXT; }
-  return withShoppingRuleMarks(items, context);
+  const marked = withShoppingRuleMarks(items, context);
+  if (!context.knownAvoid) return marked;
+  const known = withShoppingRuleMarks(items, { ...context, avoid: context.knownAvoid });
+  return marked.map((line, i) => (known[i].ruleMark?.verdict === "blocked" ? known[i] : line));
 }
 function refItemsOf(items: readonly MarkableItem[]): RefItem[] {
   const out = new Map<string, RefItem>();
@@ -73,9 +80,20 @@ async function readEvidence(userId: string, refItems: readonly RefItem[], profil
     return { status: "ready", preferenceFlags: answers[0].preferenceFlags, facts };
   } catch (error) { logFailure("evidence", error); return { status: "unavailable" }; }
 }
-async function readAvoid(client: SupabaseClient, userId: string, ruleRefIds: Promise<readonly string[]>): Promise<ShoppingAvoid> {
-  const [{ refIds, names: refNames }, marks, ruleNames] = await Promise.all([readAvoidList(client, userId), readAvoidMarks(client, userId),
-    ruleRefIds.then((ids) => avoidRefNames(client, userId, ids))]);
-  const names = [...refNames, ...marks, ...ruleNames];
-  return { refIds: new Set(refIds), names: new Set(names.map(baseFoodName).filter(Boolean)), foodDbIds: new Set(avoidedFoodDbIds(names)) };
+/** Every part that can be read counts, so that one failed read does not hide a food that is known to be avoided. */
+async function readAvoid(client: SupabaseClient, userId: string, ruleRefIds: Promise<readonly string[]>): Promise<{ avoid: ShoppingAvoid; whole: boolean }> {
+  const marked = readPrefRefIds(client, userId, "avoid");
+  const parts = await Promise.allSettled([marked, ruleRefIds, marked.then((ids) => avoidRefNames(client, userId, ids)), readAvoidMarks(client, userId),
+    ruleRefIds.then((ids) => inTime(avoidRefNames(client, userId, ids)))]);
+  const [refIds, ruleIds, ...names] = parts.map((part) => (part.status === "fulfilled" ? part.value : []));
+  const failed = parts.find((part) => part.status === "rejected");
+  if (failed) logFailure("avoid", failed.reason);
+  const said = names.flat();
+  return { whole: !failed, avoid: { refIds: new Set([...refIds, ...(failed ? ruleIds : [])]), names: new Set(said.map(baseFoodName).filter(Boolean)),
+    foodDbIds: new Set(avoidedFoodDbIds(said)) } };
+}
+async function inTime<T>(work: Promise<T>): Promise<T> {
+  const timer = cancellableWait(RULE_NAMES_MS);
+  try { return await Promise.race([work, timer.done.then(() => { throw new Error("the names of the rules' avoided foods took too long"); })]); }
+  finally { timer.cancel(); }
 }
