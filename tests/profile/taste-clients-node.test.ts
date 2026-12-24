@@ -1,6 +1,7 @@
 /** Node client tests: taste/prefs local safety, local flag suggester, taste-enabled probe, and instances client. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACCEPTANCE_LOCAL, HEALTH_CORPUS, REDTEAM_CORPUS } from "@/tests/fixtures/taste-safety-corpus";
+import type { Profile } from "@/lib/constraints-client";
 import { expectJson, jsonRes } from "./_helpers";
 
 const mocked = vi.hoisted(() => ({ fetch: vi.fn(), requireUser: vi.fn() }));
@@ -16,12 +17,14 @@ const { HttpError } = await import("@/lib/server/auth");
 const { GET } = await import("@/app/api/profile/taste/enabled/route");
 const { readTasteChipsEnabled, TASTE_ENABLED_PATH } = await import("@/lib/profile/taste-enabled-client");
 const {
-  classifyDietaryPreferences, createPreferenceClassifier, requestTasteChips, suggestTasteChips,
+  classifyDietaryPreferences, createPreferenceClassifier, localDietSuggestion, requestTasteChips, suggestTasteChips,
 } = await import("@/lib/profile/prefs-client");
 const {
   confirmFoodPreference, confirmProfileInstance, fetchProfileInstances, removeProfileInstance,
 } = await import("@/lib/profile/instances-client");
 const { tasteTextRoute } = await import("@/lib/profile/taste-safety");
+const { constraintPatchForFlags, createOnboardingState, onboardingReducer } = await import("@/lib/profile/onboarding-state");
+const { defaultSettings } = await import("@/lib/store");
 
 const USER = "11111111-1111-4111-8111-111111111111";
 let handle: ReturnType<typeof bindAccount>;
@@ -56,6 +59,32 @@ const LOCAL_FLAGS: readonly [string, string[], (string | null)?][] = [
   ["Skip the tofu, keep the eggs", ["no_soy"]], ["Kosher, no shellfish or pork", ["kosher", "no_shellfish", "no_pork"]],
   ["Vegan, but I only eat tofu sometimes", ["vegan"]], ["Allergic to peanuts and I eat soy", ["no_peanuts"]],
   ["I only eat beef and pork", []],
+  ["I'm allergic to eggs and peanuts", ["no_eggs", "no_peanuts"]], ["No eggs, soy, peanuts", ["no_eggs", "no_soy", "no_peanuts"]],
+  ["Avoid pork, shellfish, and eggs", ["no_pork", "no_shellfish", "no_eggs"]],
+  ["I don't eat pork, beef or shellfish", ["no_pork", "no_beef", "no_shellfish"]],
+  ["Allergic to milk, tree nuts & eggs", ["no_eggs"]], ["No eggs/soy\nNo beef", ["no_eggs", "no_soy", "no_beef"]],
+  ["Peanut and egg allergy", ["no_peanuts", "no_eggs"]], ["I have soy, egg and peanut allergies", ["no_soy", "no_eggs", "no_peanuts"]],
+  ["No beef, eggs and tofu are fine", ["no_beef"]], ["No eggs, soy, quick meals", ["no_eggs", "no_soy"], "minimal"],
+  ["I eat eggs, tofu and pork, no beef", ["no_beef"]], ["No beef, eggs, tofu, beans are fine", ["no_beef"]],
+  ["No pork, chicken, eggs, quinoa and rice are fine", ["no_pork"]], ["Allergic to eggs, peanuts or mango", ["no_eggs", "no_peanuts"]],
+  ["Allergic to eggs and peanuts too", ["no_eggs", "no_peanuts"]], ["Egg, soy, peanut allergies", ["no_eggs", "no_soy", "no_peanuts"]],
+  ["I love eggs and tofu\nNo meat", ["vegetarian"]], ["I love tofu and eggs because I'm vegetarian", ["vegetarian"]],
+  ["Eggs, tofu, peanut allergy", ["no_peanuts"]], ["I eat eggs and tofu, peanut allergy", ["no_peanuts"]],
+  ["No beef, just eggs and tofu", ["no_beef"]], ["No cooking, eggs and tofu", [], "none"], ["No pork; eggs and tofu", ["no_pork"]],
+  // A denied list is not joined, and a food the text calls fine is never added by a list.
+  ["I'm not allergic to milk and eggs, only peanuts", []], ["Not allergic to milk, eggs, or peanuts", []],
+  ["I am not allergic to milk/soy/peanuts", []], ["No allergy to milk, soy and peanuts", []], ["I don't avoid milk and eggs", []],
+  ["I no longer avoid dairy, eggs or soy", []], ["I'm not allergic, I just don't eat eggs and soy", ["no_eggs", "no_soy"]],
+  ["I'm not allergic to milk but I'm allergic to eggs and peanuts", ["no_eggs", "no_peanuts"]],
+  ["I avoid milk, eggs and spinach are both fine", []], ["I avoid pork and tofu but soy is fine", ["no_pork"]],
+  ["I avoid pork and tofu but I eat soy", ["no_pork"]], ["Allergic to eggs and peanuts, other nuts are fine", ["no_eggs", "no_peanuts"]],
+  ["I'm not allergic or intolerant to milk and eggs", []], ["I do not think that I am allergic to milk and eggs", []],
+  ["I don't have milk, egg or nut allergies", []], ["No milk, soy or wheat allergies", []], ["Can't live without cheese and eggs", []],
+  ["No meat, eggs and yogurt instead", ["vegetarian"]], ["I avoid milk, eggs and spinach are my breakfast", []],
+  ["Allergic to eggs and peanuts. No other allergies.", ["no_eggs", "no_peanuts"]],
+  ["No pork\nAllergic to eggs and peanuts", ["no_pork", "no_eggs", "no_peanuts"]],
+  ["My child has peanut and milk allergies. I have no allergies.", []],
+  ["No allergies, I don't eat pork, beef or shellfish", ["no_pork", "no_beef", "no_shellfish"]],
 ];
 
 describe("prefs-client local safety and flag suggester", () => {
@@ -91,6 +120,13 @@ describe("prefs-client local safety and flag suggester", () => {
     const applied: string[][] = [];
     await createPreferenceClassifier((f) => applied.push(f), () => undefined).run("Vegetarian, no eggs");
     expect(applied).toEqual([["vegetarian", "no_eggs"]]);
+    // The peanut rule from the first text stays when the second one only denies other allergies.
+    let state = createOnboardingState(defaultSettings());
+    const typed = createPreferenceClassifier((flags) => { state = onboardingReducer(state, { type: "merge_flags", flags }); }, () => undefined);
+    await typed.run("Allergic to peanuts");
+    await typed.run("I'm not allergic to milk and eggs, only peanuts");
+    await typed.run("I don't have milk, egg or nut allergies");
+    expect(constraintPatchForFlags(state.flags, { avoid_allergens: [], banned_categories: [] } as unknown as Profile)).toEqual({ avoidAllergens: ["peanut"] });
     const chips = { route: "send", jev: true, likes: [{ key: "f:salmon", label: "salmon", p: 0.99 }], dislikes: [], cuisines: [] };
     next(Response.json(chips));
     expect(await suggestTasteChips("I love salmon")).toEqual(chips);
@@ -100,6 +136,20 @@ describe("prefs-client local safety and flag suggester", () => {
     const down503 = await suggestTasteChips("I love salmon");
     nextFail();
     expect([down503, await suggestTasteChips("I love salmon")]).toEqual([null, null]);
+  });
+  it("reads a very long list quickly, whatever it is made of", () => {
+    const long = (part: string) => part.repeat(Math.ceil(4000 / part.length));
+    expect(Object.keys(localDietSuggestion(`Allergic to ${long("milk, soy, wheat, ")}eggs and peanuts`, "rules").flags).sort())
+      .toEqual(["no_eggs", "no_peanuts", "no_soy"]);
+    for (const part of [",", ", ", "eggs, ", "eggs,soy,", "eggs and ", "eggs/", "eggs ", "mango, eggs, ", "eggs, any the ",
+      "no eggs, ", "not a b ", "don't avoid ", "egg allergy ", "eggs and soy are ", "eggs\n"]) {
+      for (const text of [long(part), `Allergic to ${long(part)}mango!`, `I'm not allergic to ${long(part)}allergies`]) {
+        const start = performance.now();
+        localDietSuggestion(text, "rules");
+        // Measured: 0.04 s at most. A nested pattern that backtracks would take minutes.
+        expect(performance.now() - start, `${text.slice(0, 40)} (${text.length} characters)`).toBeLessThan(2000);
+      }
+    }
   });
 });
 describe("taste enabled route, probe, requestTasteChips, and instances-client", () => {
