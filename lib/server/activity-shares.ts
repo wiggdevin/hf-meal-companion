@@ -95,7 +95,10 @@ const SHAREABLE_MOVEMENTS = new Map([
   "Dumbbell bent-over row", "Dumbbell gorilla row", "Dumbbell renegade row", "Dumbbell reverse fly",
   "Bodyweight squat", "Reverse lunge", "Split squat", "Sumo squat", "Push-up", "Pike push-up", "Wide push-up",
   "Diamond push-up", "Glute bridge", "Single-leg glute bridge", "Bodyweight good morning", "Single-leg hip hinge",
-  "Superman pull", "Reverse snow angel", "Prone W raise", "Prone T raise", "Bench press", "Bench", "Squat",
+  "Superman pull", "Reverse snow angel", "Prone W raise", "Prone T raise",
+  "Dumbbell suitcase carry", "Dumbbell Russian twist", "Weighted dead bug", "Dumbbell side bend",
+  "Forearm plank", "Dead bug", "Hollow body hold", "Mountain climber", "World's greatest stretch", "Cat-cow flow",
+  "90/90 hip switch", "Thoracic open book", "Deep squat hold", "Downward dog pedal", "Bench press", "Bench", "Squat",
   "Deadlift", "Overhead press", "Row", "Pull-up", "Barbell row",
 ].map((name) => [exerciseKey(name), name]));
 async function prepare(ctx: AdultSocialContext, draft: ShareDraft) {
