@@ -114,6 +114,15 @@ describe("shopping UI", () => {
     expect([txt(/a bought mark would reset without increased need/), btn("Accept plan and list").disabled])
       .toEqual([expect.anything(), true]);
   });
+  it("lets a replan be accepted when a bought item's amount is unknown, and says the mark comes off", () => {
+    const unknown = mkPlanLine({ checked: true, needGrams: null, buyGrams: null, purchaseConversionStatus: "unknown" });
+    for (const [was, next, why] of [[null, null, "the amount to buy is unknown"], [500, null, "the amount to buy is unknown"],
+      [null, 500, "the amount you bought was unknown"]] as const) {
+      rp([{ ...unknown, needGrams: was }], { lines: [{ ...unknown, needGrams: next, checked: false }], blockingIssues: [] });
+      expect([qTxt(/a bought mark would reset/), txt(`Beans: the bought mark comes off, because ${why}.`),
+        btn("Accept plan and list").disabled]).toEqual([null, expect.anything(), false]); cleanup();
+    }
+  });
   it("deduplicates evidence, rounded shopping amounts, readable meal source references, " +
     "persisted weekly Buy, saves a check, and saves pins/stock/manual name/note", async () => {
     rp([], { lines: [mkPlanLine({ id: "tofu", name: "Tofu", needGrams: 220.4537, buyGrams: null }),
