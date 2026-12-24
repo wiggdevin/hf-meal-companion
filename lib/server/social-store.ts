@@ -602,8 +602,9 @@ async function fetchPublishedFeedCandidateRows(
   return out;
 }
 function matchesCircle(row: SocialPostDbRow, circle: CircleRow, memberIds: ReadonlySet<string>): boolean {
-  if (memberIds.has(row.author_profile_id) || (circle.tribe && row.tribe === circle.tribe)) return true;
+  // The circle promises a price, so it also holds for posts of its members.
   if (circle.slug === "under-8-meals") return typeof row.meal_cost_cents === "number" && row.meal_cost_cents <= 800;
+  if (memberIds.has(row.author_profile_id) || (circle.tribe && row.tribe === circle.tribe)) return true;
   if (circle.slug === "fitness-routines") return row.kind === "routine" || (row.tags ?? []).some((t) => /fitness|workout|routine/.test(t));
   if (circle.slug === "high-protein-recipes") {
     return row.kind === "recipe" && ((row.recipe_payload?.proteinG ?? 0) >= 25 || (row.tags ?? []).some((t) => /protein/.test(t)));
