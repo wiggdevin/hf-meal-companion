@@ -18,7 +18,7 @@ export type SyncStatusState = {
   syncing: boolean; loaded: boolean; held?: number;
 };
 
-type SyncIdentityClient = { auth: { getSession: () => Promise<{ data: { session: { user: { email?: string | null } } | null } }> } };
+type SyncIdentityClient = { auth: { getSession: () => Promise<{ data: { session: { user: { id?: string; email?: string | null } } | null } }> } };
 
 function ago(iso: string | null): string {
   if (!iso) return "never";
@@ -82,7 +82,8 @@ export async function loadSyncStatus(
   const held = await legacyHeldCount().catch(() => 0);
   // Without a network an expired sign-in gives no session, but the account is still open here.
   const kept = h === null ? null : storedUser();
-  return { email: data.session?.user.email ?? (kept?.id === h?.userId ? kept?.email : null) ?? null, pending, lastSync, error, held };
+  const mine = [data.session?.user, kept].find((u) => u && (h === null || u.id === h.userId));
+  return { email: mine?.email ?? null, pending, lastSync, error, held };
 }
 
 export default function SyncStatus() {

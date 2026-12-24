@@ -324,6 +324,32 @@ describe("<AuthGate> with a sign-in it could not refresh", () => {
     });
   });
 
+  it("does not reopen a refused sign-in when the network drops afterwards", async () => {
+    kept.user = "user-a"; writeCachedDisposition("user-a", CACHE);
+    supa.client = client(null, null, new AuthApiError("Invalid Refresh Token", 400, "refresh_token_not_found"));
+    await withMounted(async () => {
+      await flush(); online(false);
+      await act(async () => { auth.listener?.("INITIAL_SESSION", null); }); await flush();
+      expect(todayEl()).toBeNull(); expect(currentAccountOrNull()).toBeNull();
+    });
+  });
+
+  it("does not open an account that signed in while the question about another one was out", async () => {
+    online(true); kept.user = "user-a"; writeCachedDisposition("user-b", CACHE);
+    const late = deferred<{ data: { session: null }; error: Error }>(), base = client(null, "fail");
+    supa.client = { ...base, auth: { ...base.auth, getSession: () => late.promise } };
+    await withMounted(async () => {
+      kept.user = "user-b"; await act(async () => { late.resolve({ data: { session: null }, error: LOST }); }); await flush();
+      expect(currentAccountOrNull()).toBeNull(); expect(todayEl()).toBeNull();
+    });
+  });
+
+  it("offers Retry when the sign-in could not be read at all", async () => {
+    online(true); const base = client(null, "fail");
+    supa.client = { ...base, auth: { ...base.auth, getSession: () => Promise.reject(new Error("storage blocked")) } };
+    await withMounted(async () => { await flush(); expect(box.textContent).toContain("Retry"); expect(todayEl()).toBeNull(); });
+  });
+
   it("opens at once offline, before the auth client has answered", async () => {
     online(false); kept.user = "user-a"; writeCachedDisposition("user-a", CACHE);
     const silent = client(null, "fail"), never = () => new Promise<never>(() => {});

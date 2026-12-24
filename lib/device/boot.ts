@@ -27,7 +27,7 @@ export function onBootPhase(fn: (p: BootPhase) => void): () => void { listeners.
 export function applySessionAccount(userId: string | null, recheck: (() => boolean) | null = null): "bound" | "signed-out" | "departing" {
   if (isDeparting()) return "departing";
   if (documentAccount !== null) {
-    if (userId === documentAccount) { stillSignedIn = recheck; return "bound"; }
+    if (userId === documentAccount) { stillSignedIn = recheck ?? stillSignedIn; return "bound"; }
     void beginDeparture({ announce: true });
     return "departing";
   }

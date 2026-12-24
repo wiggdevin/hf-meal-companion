@@ -100,6 +100,8 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const boot = useSyncExternalStore<BootPhase>(onBootPhase, bootPhase, () => "idle");
   const departure = useSyncExternalStore<DeparturePhase>(onDeparturePhase, departurePhase, () => "none");
   const account = useRef<{ userId: string | null; disposition: OnboardingDisposition | null }>({ userId: null, disposition: null });
+  /** The stored sign-in the server refused. The auth client can keep it for a minute; it must not open the app meanwhile. */
+  const refused = useRef<string | null>(null);
 
   useEffect(() => watchTabSignals(), []);
   useEffect(() => {
@@ -116,6 +118,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
       if (dest) router.replace(dest);
     };
     const offline = () => navigator.onLine === false;
+    const usable = () => { const id = storedSessionUser(); return id === refused.current ? null : id; };
     const applyUser = (userId: string | null, live: boolean) => {
       if (!alive) return;
       if (exempt) { if (documentAccountId() !== null) applySessionAccount(userId); return; }
@@ -144,19 +147,25 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     };
     // An expired sign-in that could not be refreshed also gives "no session". Only the error tells a lost network, where
     // the stored sign-in still counts, from a refused refresh, where it does not.
-    const ask = (mine: number) => supabase.auth.getSession().then(({ data, error }) => {
-      if (mine !== turn) return;
-      const userId = sessionUserId(data.session);
-      applyUser(userId ?? (isAuthRetryableFetchError(error) ? storedSessionUser() : null), userId !== null);
-    });
+    const ask = (mine: number) => {
+      const held = storedSessionUser();
+      return supabase.auth.getSession().then(({ data, error }) => {
+        const userId = sessionUserId(data.session), lost = isAuthRetryableFetchError(error);
+        if (userId === null && error && !lost) refused.current = held;
+        if (mine !== turn) return;
+        // The answer is about the sign-in that was stored when it was asked for, not one that replaced it since.
+        applyUser(userId ?? (lost && storedSessionUser() === held ? held : null), userId !== null);
+      }).catch(() => { if (alive && mine === turn) setState((s) => (s.gate === "unknown" ? { ...s, blocked: true } : s)); });
+    };
     const applyEvent = (session: SessionLike, event: string) => {
-      const mine = turn += 1, userId = sessionUserId(session), kept = userId === null && event !== "SIGNED_OUT" ? storedSessionUser() : null;
+      const mine = turn += 1, userId = sessionUserId(session), kept = userId === null && event !== "SIGNED_OUT" ? usable() : null;
+      if (userId !== null) refused.current = null;
       if (kept === null) applyUser(userId, userId !== null);
       else if (offline()) applyUser(kept, false);
       else void ask(mine); // Events carry no error.
     };
     // Offline, the auth client retries for many seconds before it answers. Open with the stored sign-in meanwhile.
-    const known = offline() ? storedSessionUser() : null;
+    const known = offline() ? usable() : null;
     if (known !== null) applyUser(known, false);
     void ask(turn);
     const { data } = supabase.auth.onAuthStateChange((event, session) => applyEvent(session, event));

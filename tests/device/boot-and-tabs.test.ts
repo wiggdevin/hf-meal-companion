@@ -57,6 +57,7 @@ describe("cold-start binding and writer tabs", () => {
     const one = await bootTab(A), two = await openTab(); let kept = true;
     two.boot.applySessionAccount(A, () => kept);
     await vi.waitFor(() => expect(two.boot.bootPhase()).toBe("elsewhere"));
+    two.boot.applySessionAccount(A); // A live event for the same account keeps the check.
     two.boot.useHere(); kept = false; unload(one); await waitReload(two);
     expect([two.account.isAccountReady(), two.boot.bootPhase() === "ready"]).toEqual([false, false]);
   });
