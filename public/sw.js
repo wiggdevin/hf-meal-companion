@@ -98,6 +98,11 @@ self.addEventListener("install", (event) => {
               .then((response) => (response && response.ok ? cache.put(url, response) : undefined))
               .catch(() => undefined),
           ),
+          // A phone that has scanned before holds 3.1.6 under the path without a version: keep it scanning offline.
+          // (No new CACHE_VERSION for this: the purge would delete that copy.)
+          cache.match("/zxing/zxing_reader.wasm")
+            .then((kept) => (kept ? cache.put("/zxing/3.1.6/zxing_reader.wasm", kept) : undefined))
+            .catch(() => undefined),
         ]),
       ),
   );
@@ -198,6 +203,11 @@ self.addEventListener("fetch", (event) => {
   }
   // The ground video is versioned in its filename; fetch it once, keep it.
   if (/^\/ground-v\d+/.test(url.pathname)) {
+    event.respondWith(cacheFirst(event));
+    return;
+  }
+  // The barcode decoder has its version in the path and only fits the page code of that version: fetch it once, keep it.
+  if (/^\/zxing\/\d[^/]*\/[^/]+\.wasm$/.test(url.pathname)) {
     event.respondWith(cacheFirst(event));
     return;
   }

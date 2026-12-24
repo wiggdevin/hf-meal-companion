@@ -1,9 +1,10 @@
 /** Off-main-thread barcode decoder serving zxing wasm from `/zxing/` (no CDN). */
-import { prepareZXingModule, readBarcodes } from "zxing-wasm/reader";
+import { prepareZXingModule, readBarcodes, ZXING_WASM_VERSION } from "zxing-wasm/reader";
 import { SCAN_FORMATS, type ScanReply, type ScanRequest } from "@/lib/barcode/client";
 
+// This code only works with the .wasm of its own version, so the path names it (scripts/copy-zxing-wasm.mjs).
 prepareZXingModule({
-  overrides: { locateFile: (path: string, prefix: string) => (path.endsWith(".wasm") ? `/zxing/${path}` : `${prefix}${path}`) },
+  overrides: { locateFile: (path: string, prefix: string) => (path.endsWith(".wasm") ? `/zxing/${ZXING_WASM_VERSION}/${path}` : `${prefix}${path}`) },
 });
 
 self.addEventListener("message", (event: MessageEvent<ScanRequest>) => {
