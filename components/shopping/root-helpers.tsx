@@ -29,6 +29,16 @@ export function draftFromPeriod(p: ShoppingPeriod): ShoppingDraft {
     ...(p.priceMode ? { priceMode: p.priceMode } : {}), effort: p.effort, maxActiveMinutes: p.maxActiveMinutes,
     variety: p.variety, budgetAmount: p.budgetAmount, currency: p.currency, locale: p.locale, lockMode: p.lockMode, title: p.title ?? null };
 }
+/** The list changed under an open planner: take what it says now, and keep only what the person changed since it was read. */
+export function rebaseDraft(cur: ShoppingDraft, read: ShoppingDraft, next: ShoppingDraft): ShoppingDraft {
+  // The database returns the keys of `mealPeople` in its own order.
+  const text = (v: unknown) => JSON.stringify(v && typeof v === "object" && !Array.isArray(v) ? Object.entries(v).sort() : v);
+  const same = (a: ShoppingDraft, b: ShoppingDraft, k: string) => text(a[k as keyof ShoppingDraft]) === text(b[k as keyof ShoppingDraft]);
+  const keys = Object.keys({ ...read, ...next, ...cur }), datesTyped = !same(cur, read, "startDate") || !same(cur, read, "endDate");
+  const typed = keys.filter((k) => (k === "startDate" || k === "endDate" ? datesTyped : !same(cur, read, k)));
+  const out = { ...next, ...Object.fromEntries(typed.map((k) => [k, cur[k as keyof ShoppingDraft]])) } as ShoppingDraft;
+  return keys.every((k) => same(out, cur, k)) ? cur : out;
+}
 export function snapshotFingerprint(next: ShoppingSnapshot, stock: PantryItem[]): string {
   const ver = (rows: { id: string; revision: number; ruleMark?: RuleMarkValue | null }[]) =>
     rows.map((r) => `${r.id}:${r.revision}:${ruleMarkKey(r.ruleMark)}`).sort();
