@@ -22,7 +22,8 @@ export function filterDiscoverPosts(posts: SocialPostView[], filter: DiscoverFil
       case "under_8": return maxCents !== null || (p.mealCostCents != null && p.mealCostCents <= 800);
       case "high_protein": return (p.recipePayload?.proteinG ?? 0) >= 30 || p.tags.some((t) => /protein/i.test(t));
       case "quick":
-        return p.tags.some((t) => /quick|fast|15|20|express/i.test(t))
+        // "breakfast", "2026" and "120g-protein" say nothing about time.
+        return p.tags.some((t) => /quick|\b(fast|express)\b|(^|\D)(15|20) ?min/i.test(t.replace(/[_-]/g, " ")))
           || /\b(quick|fast|15[\s-]?min|20[\s-]?min)\b/i.test(p.caption);
       case "routines": return p.kind === "routine";
       case "sweet": return p.tribe === "sweet";
