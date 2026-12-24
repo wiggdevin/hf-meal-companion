@@ -75,11 +75,19 @@ export function portionAmount(description: string): number {
 const usable = (p: CapturePortion) =>
   Number.isFinite(p.gramWeight) && p.gramWeight > 0 && !/[\p{No}\p{Nl}]|\d,\d/u.test(normalizedNotation(p.description));
 
+const SIZE_WORDS = new Set(["extra", "small", "medium", "large", "jumbo", "mini", "thin", "thick", "regular", "very", "or"]);
+/** The unit a row's weight is for: its first word after the amount and any size. "1 cup, whole" weighs a cup, not one whole. */
+function portionMeasure(description: string): string | null {
+  const head = normalizedNotation(description).toLowerCase().replace(/^[\d\s./]+/, "").split(/[,(]/)[0];
+  const word = head.split(/[^a-z]+/).find((w) => w !== "" && !SIZE_WORDS.has(w));
+  return word === undefined ? null : normalizedUnit(word);
+}
+
+/** No row stated in `unit` is null, so the caller keeps the model's own grams. */
 export function matchPortion(unit: string, portions: CapturePortion[]): CapturePortion | null {
   const want = unit.toLowerCase();
-  const words = (p: CapturePortion) => p.description.toLowerCase().split(/[^a-z]+/).filter(Boolean).map(normalizedUnit);
   for (const word of [want, `${want}s`]) {
-    const named = portions.filter((p) => usable(p) && words(p).includes(word));
+    const named = portions.filter((p) => usable(p) && portionMeasure(p.description) === word);
     const pick = named.find((p) => portionAmount(p.description) === 1) ?? named[0];
     if (pick) return pick;
   }
