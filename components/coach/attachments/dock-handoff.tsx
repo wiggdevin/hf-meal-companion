@@ -14,6 +14,8 @@ export const COACH_DOCK_ATTACH_EVENT = "coach:dock-attach";
 const SENT: Record<CaptureMethod, string> = { photo: "Sent a photo", label: "Sent a nutrition label" };
 let pendingIntent: DockIntent | null = null;
 export const queueDockIntent = (intent: DockIntent) => { pendingIntent = intent; };
+/** A photo that waits for a chat must not turn up in a later one, with that chat's day and meal. */
+export const clearDockIntent = () => { pendingIntent = null; };
 export function deliverDockIntent(intent: DockIntent): void {
   const detail: DockIntent & { received?: boolean } = { ...intent };
   window.dispatchEvent(new CustomEvent(COACH_DOCK_ATTACH_EVENT, { detail }));
