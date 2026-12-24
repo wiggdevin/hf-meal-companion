@@ -258,7 +258,9 @@ REJECT. See `docs/decisions/2026-09-12-wave4-rulings.md` ruling 1 for the full r
   (`renderFacts`, `lib/server/coach-turn/model-context.ts`), behind the same provider attestation as
   every coach payload. Not with the switch off, not in a turn that a connected app starts, and never
   to Jev on its own. A reply can repeat a fact, and a connection with `read` can list the person's
-  chats (`list_coach_messages`), so it can read what a reply said.
+  chats (`list_coach_messages`), so it can read what a reply said. A fact is learned only from the
+  person's own words of that turn (`lib/coach/learn.ts`), and one about health or about other people is
+  stored only after they tap Remember.
 
 ## Production rollback
 

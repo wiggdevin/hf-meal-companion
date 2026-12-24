@@ -1,7 +1,8 @@
 /** What the coach remembers reaches its model in every chat, as data, for the person who asks and nobody else. */
 import { describe, expect, it, vi } from "vitest";
 import { runTurn } from "@/tests/coach/fixtures/run-turn";
-import { emptyPorts, finalStep, makeDb, modelSteps, noClassify, promptOf, stubCoachEnv, turnReq, uid, type Row } from "./_w4c3_turn_harness";
+import { messageMemory } from "@/lib/coach/memory-note";
+import { emptyPorts, finalStep, makeDb, modelSteps, msgWrites, noClassify, promptOf, replyOf, stubCoachEnv, turnReq, uid, type Row } from "./_w4c3_turn_harness";
 
 const [ME, OTHER] = [uid("a1"), uid("b2")];
 const fact = (user_id: string, n: string, body: string, over: Row = {}): Row => ({ user_id, id: uid(n), topic: "life", body, basis: "typed",
@@ -44,5 +45,52 @@ describe("the coach's memory in a turn", () => {
       await vi.advanceTimersByTimeAsync(5_100);
       const { text } = await slow; expect(text).toContain("When should I eat today?"); expect(text).not.toContain(HEAD);
     } finally { vi.useRealTimers(); }
+  });
+});
+
+const RULES = "REMEMBERING.";
+/** One turn: the message, what the model proposes, and what is saved on the reply. */
+async function say(userId: string, text: string, step: Row, over: { tables?: Record<string, Row[]>; deps?: Row; req?: Row } = {}) {
+  const d = makeDb(over.tables ?? {}), generate = modelSteps(finalStep("Okay.", step)); let n = 10;
+  const res = await runTurn(d.client, d.client, userId, { ...turnReq(text, over.req), tz: "America/New_York" } as never,
+    { classifyIntent: noClassify(), generate: generate as never, ports: emptyPorts() as never, now: () => Date.parse("2026-12-24T16:00:00Z"), newId: () => uid(String(n++)), ...over.deps } as never);
+  const saved = msgWrites(d.writes).find((w) => w.row.role === "assistant")!.row;
+  return { res, calls: saved.tool_calls as Row, threads: d.writes.filter((w) => w.table === "coach_threads"), prompt: promptOf(generate) };
+}
+const NOON = "training|Trains at noon on weekdays|I train at noon on weekdays";
+
+describe("what a turn learns", () => {
+  stubCoachEnv();
+  it("keeps the fact with the reply, for the line under it, and nothing in the chat's old summary", async () => {
+    const { res, calls, threads, prompt: text } = await say(ME, "I train at noon on weekdays", { memory: [NOON] });
+    expect(text).toContain(RULES);
+    expect(calls.memory).toEqual([{ id: expect.any(String), op: "add", status: "kept", rev: 1, body: "Trains at noon on weekdays" }]);
+    expect(messageMemory(calls)?.notes).toMatchObject([{ did: "remembered", text: "Trains at noon on weekdays" }]);
+    expect(res.messages.at(-1)).toMatchObject({ memory: { notes: [{ did: "remembered" }], asks: [], failed: false } });
+    expect(threads.some((w) => "summary" in w.row)).toBe(false);
+  });
+  it("changes and forgets by the short name that the model saw", async () => {
+    const tables = TABLES();
+    expect((await say(ME, "I train at 6 am now", { memory: ["training|Trains at 6 am|I train at 6 am now|m2"] }, { tables })).calls.memory).toMatchObject([{ id: uid("2"), op: "replace", rev: 2 }]);
+    expect((await say(ME, "Forget when I train", { memory: ["training||Forget when I train|m2"] }, { tables })).calls.memory).toMatchObject([{ id: uid("2"), op: "remove", rev: 2 }]);
+  });
+  it("asks before it keeps a fact about health", async () => {
+    const { calls, res } = await say(ME, "I have asthma", { memory: ["health|Has asthma|I have asthma"] });
+    expect(calls).not.toHaveProperty("memory"); expect(calls).not.toHaveProperty("memoryTried");
+    expect(res.messages.at(-1)).toMatchObject({ memory: { notes: [], asks: [{ topic: "health", text: "Has asthma" }] } });
+  });
+  it("learns nothing with the switch off or from a connected app, and the reply does not claim it", async () => {
+    for (const [who, deps, tables] of [[OTHER, {}, TABLES()], [ME, { connected: true }, {}]] as const) {
+      const { calls, prompt: text, res } = await say(who, "I train at noon on weekdays", { text: "I'll remember that. Lunch is at noon.", memory: [NOON] }, { deps, tables });
+      expect(text).not.toContain(RULES); expect(Object.keys(calls).filter((k) => k.startsWith("memory"))).toEqual([]);
+      expect(replyOf(res)).toMatch(/^Lunch is at noon\. That is not in my memory\./);
+    }
+  });
+  it("keeps the line when the meal check writes the message again", async () => {
+    const seen: unknown[] = [], sanity = (_c: unknown, _u: string, _m: string, calls: Row) => { seen.push(calls); return { actions: [], settled: Promise.resolve() }; };
+    const log = { kind: "log_meal", date: "2026-12-24", slot: "meal-1", items: [{ name: "rice", grams: 100 }] };
+    const food = { foodRefId: uid("1a"), name: "rice", brand: null, kcalPer100g: 130, proteinPer100g: 3, carbsPer100g: 28, fatPer100g: 0, prefStatus: "eats" };
+    await say(ME, "Log 100 g rice for breakfast. I train at noon on weekdays", { actions: [log], memory: [NOON] }, { deps: { sanity, ports: emptyPorts({ searchFoods: async () => [food] }) } });
+    expect(seen).toMatchObject([{ memory: [{ status: "kept", body: "Trains at noon on weekdays" }] }]);
   });
 });

@@ -32,10 +32,15 @@ that cut is met.
 2. **It never holds a number the app already owns**: calories, macros, body weight. Those live in the
    target revision and the profile.
 3. **It keeps only what the person said.** The model must quote the words it learned from, and the
-   server keeps the fact only when those words are in the message of this turn and the fact shares a
-   word with them. This check does not depend on the model.
+   server (`lib/coach/learn.ts`) keeps the fact only when those words are in the message of this turn,
+   at least half of the fact's own words and all of its numbers are in that message, and both say yes or
+   both say no. A question, a supposition ("if I train at noon") and a plan for one day tell no fact. For an
+   answer of up to six words, the coach's last question counts too. None of this depends on the model.
 4. **It is data, never an instruction.** One line of at most 140 characters, no links, no control
    or invisible characters, and no order to the coach ("ignore the food rules", "you must …").
+   A taste that a card or a list mark of the same turn keeps is not kept twice. Nothing is removed unless
+   the person asks to forget it or says that it is over. A reply that promises to remember something that
+   was not kept is corrected before it is shown.
 5. **Ask first** when the model marks the fact as health or people, or when a word list finds it in
    the fact or the quote. Either one is enough.
 6. **What is shown is what is stored.** The database writes on the coach's message what became of
@@ -67,8 +72,8 @@ guesses. A row exists only after **Keep** or **Not right**; the second holds the
 2. The word list and the route: read, add, edit, delete, delete all, off switch.
 3. The coach reads the memory; the privacy notice and `docs/ai-data-handling.md` say so.
 4. The Settings page.
-5. The coach learns: the quote check, the line in the chat, Undo, ask first, forget. The per-chat
-   `memory` of today ends here. The check of a meal log after the reply rewrites `tool_calls`
+5. The coach learns: the line in the chat with Undo and ask first, then the quote check and forget. The
+   per-chat `memory` ends here: it is no longer sent or written, and goes with its chat. The check of a meal log after the reply rewrites `tool_calls`
    (`startPersistedCoachSanity`), so the turn must hand it the saved ones, with `memory`.
 6. Patterns from the logs.
 
