@@ -1,8 +1,8 @@
 "use client";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref } from "react";
-import { flushSync } from "react-dom";
 import "@/app/jados-train.css";
+import { flushSync } from "react-dom";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import Disclosure from "@/components/ui/Disclosure";
