@@ -1834,6 +1834,33 @@
       "offlineBehaviour": "Requires network",
       "existingTest": "tests/account/delete-route.test.ts, tests/account/delete-account-db.test.ts, tests/cards/delete-account.test.tsx",
       "authorityClass": "never delegated"
+    },
+    {
+      "id": "ACT-074",
+      "description": "Move a planned workout to another day of the training plan, once or every week",
+      "ownerModule": "lib/training/move-client.ts:41",
+      "entryPoints": {
+        "ui": "none",
+        "dash": "lib/coach/actions/move-workout.ts:1 -> lib/coach/apply-training.ts:11",
+        "mcp": "none",
+        "native": "none"
+      },
+      "dashActionKinds": [
+        "move_workout"
+      ],
+      "dashInteractiveBlocks": [],
+      "mcpTools": [],
+      "accountScopeAndAuth": "Account-scoped device storage only (writeAccountItem); no server write",
+      "requiredInputs": "from and to (YYYY-MM-DD), optional everyWeek",
+      "preview": "none",
+      "confirmation": "none (lib/coach/actions/confirm.ts:4)",
+      "idempotencyKey": "yes (lib/coach/apply-client.ts RUNS_ONCE receipt per actionId)",
+      "revisionOrStalenessCheck": "yes (the workout must still stand on its day under the name the coach saw)",
+      "undo": "yes (lib/coach/apply-training.ts undoMoveWorkout; refused after a later change of the plan)",
+      "policyOrAllergyCheckAtExecution": "none",
+      "offlineBehaviour": "Works offline",
+      "existingTest": "tests/coach/move-workout-action.test.ts, tests/coach/move-workout-phone.test.ts, tests/training/move-workout.test.ts",
+      "authorityClass": "direct request"
     }
   ],
   "readOnlyMcpTools": [

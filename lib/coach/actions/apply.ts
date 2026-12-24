@@ -10,6 +10,7 @@ import { applySetTargets, applyUpdateProfile, undoSettingsAction } from "@/lib/c
 import { applyShiftSchedule, undoShiftSchedule } from "@/lib/coach/apply-schedule";
 import { applyRestoreSlot, applySkipSlot, undoSkipSlot } from "@/lib/coach/apply-skip";
 import { applyMove, applySetSlotMeal, applySlot, undoMove, undoSlot } from "@/lib/coach/apply-slot";
+import { applyMoveWorkout, undoMoveWorkout } from "@/lib/coach/apply-training";
 import { accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/account";
 import type { RegisteredTypes } from "@/lib/coach/actions";
 import type { ApplyBinding, SpecTypes } from "@/lib/coach/actions/spec";
@@ -57,6 +58,7 @@ const BINDINGS: Bindings = {
     undo: (t) => online((m, acc) => m.undoSetShoppingFocus(t, acc)),
   },
   log_gut: { apply: applyLogGut, undo: undoLogGut },
+  move_workout: { apply: applyMoveWorkout, undo: undoMoveWorkout },
 };
 
 export const applyBindingFor = (kind: string): ApplyBinding<SpecTypes> | undefined =>

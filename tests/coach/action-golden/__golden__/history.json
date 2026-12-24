@@ -26,5 +26,7 @@
   "[action: remove_from_eats salmon]",
   "[action: add_to_shopping_list eggs, oat milk]",
   "[action: set_shopping_focus on for 10 days]",
-  "[action: set_shopping_focus off]"
+  "[action: set_shopping_focus off]",
+  "[action: move_workout Upper Body 2026-09-21 → 2026-09-22]",
+  "[action: move_workout Upper Body 2026-09-21 → 2026-09-22 every week]"
 ]

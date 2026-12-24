@@ -55,6 +55,8 @@ describe("intent pre-pass", () => {
     const lowArg = (await cls("move my meals later by 30 minutes", "shift_schedule", 0.96, { scope: ch("remaining", 0.85) }))!;
     expect(lowArg.argConfidence).toMatchObject({ minutes: 1, direction: 0.98, scope: 0.85 });
     expect(isFastPathEligible(lowArg)).toBe(false);
+    for (const [text, moves] of [["push my workout back 30 minutes", false], ["move the gym an hour later", false], ["my run is 30 minutes later, move my meals too", true], ["push everything back 30 minutes", true]] as const)
+      expect(isFastPathEligible(r, text), text).toBe(moves);
   });
 
   it("handles suggestions, slots, named foods, and recipe search", async () => {

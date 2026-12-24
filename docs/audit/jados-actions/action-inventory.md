@@ -136,7 +136,7 @@ All paths where menus, uploaded documents, recipe URLs, social posts/comments/DM
 
 ---
 
-## 5. Complete Write Action Inventory (73 Rows)
+## 5. Complete Write Action Inventory (74 Rows)
 
 | ID | What It Does | Owner Module | Entry Points (UI / Dash / MCP / Native) | Account Scope & Auth | Required Inputs | Preview | Confirmation | Idempotency Key | Revision / Staleness Check | Undo | Policy / Allergy Check at Exec | Offline Behaviour | Existing Test | Authority Class |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -213,6 +213,7 @@ All paths where menus, uploaded documents, recipe URLs, social posts/comments/DM
 | ACT-071 | Mark Sprout Care accolades seen or messages read/dismissed | `app/api/care/messages/[id]/read/route.ts:17` | **UI:** `app/api/care/{accolades/seen,messages/[id]/read,messages/[id]/dismiss}/route.ts`<br>**Dash:** none<br>**MCP:** none<br>**Native:** none | `requireUser` (`app/api/care/accolades/seen/route.ts:18`, `.../read/route.ts:20`, `.../dismiss/route.ts:20`) | accolade IDs / message ID | none | none | none | none | none | none | Requires network | `tests/care/care-points-routes.test.ts` | automatic display |
 | ACT-072 | Submit product feedback attached to the account | `app/api/feedback/route.ts:30` | **UI:** `components/settings/FeedbackCard.tsx:1` -> `lib/feedback.ts:16`<br>**Dash:** none<br>**MCP:** none<br>**Native:** none | `requireUser` (`app/api/feedback/route.ts:33`); daily quota | `message`, `category` | none | none | none | none | none | none | Requires network | `tests/tenancy/admin-feedback.test.ts` | direct request |
 | ACT-073 | Permanently delete the signed-in account and all owned data | `app/api/account/delete/route.ts:33` | **UI:** `components/settings/DeleteAccountCard.tsx:47` -> `lib/account-delete-client.ts:16`<br>**Dash:** none<br>**MCP:** none<br>**Native:** none | `requireUser` + `requireRecentSignIn` (<=10 min) + `ACCOUNT_DELETION_ENABLED=1` (`app/api/account/delete/route.ts:35-40`) | `confirm='DELETE'` | yes (`components/settings/DeleteAccountCard.tsx:22`) | yes (`app/api/account/delete/route.ts:17` typed `DELETE` + reauth) | yes (`app/api/account/delete/route.ts:26` `already_gone`) | yes (`app/api/account/delete/route.ts:40` recent sign-in) | none (irreversible) | none | Requires network | `tests/account/delete-route.test.ts`, `tests/account/delete-account-db.test.ts` | never delegated |
+| ACT-074 | Move a planned workout to another day, once or every week | `lib/training/move-client.ts:41` | **UI:** none<br>**Dash:** `lib/coach/actions/move-workout.ts:1` -> `lib/coach/apply-training.ts:11`<br>**MCP:** none<br>**Native:** none | Account-scoped device storage; no server write | `from`, `to`, optional `everyWeek` | none | none | yes (`lib/coach/apply-client.ts` receipt per action) | yes (the workout must still stand on its day under the name the coach saw) | yes (`lib/coach/apply-training.ts` `undoMoveWorkout`) | none | Works offline | `tests/coach/move-workout-action.test.ts`, `tests/coach/move-workout-phone.test.ts` | direct request |
 
 ---
 

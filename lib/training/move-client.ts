@@ -3,7 +3,7 @@ import { isAccountClosing, isCurrent, type AccountHandle } from "@/lib/device/ac
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { parseProgramDoc, plannedDay, PROGRAM_CHANGED, PROGRAM_DOC_KEY } from "@/lib/training/active-program";
-import { originOf, withMove, type WorkoutMove } from "@/lib/training/moves";
+import { moveProblem, originOf, withMove, type WorkoutMove } from "@/lib/training/moves";
 import { parseSchedule, SCHEDULE_CHANGED, SCHEDULE_KEY, SCHEDULE_WEEKS, scheduleDates } from "@/lib/training/schedule";
 
 /** `plan` names the plan that was changed, so an Undo never writes into the one that took its place. */
@@ -39,15 +39,14 @@ function save(h: AccountHandle, plan: Plan, moves: WorkoutMove[]): boolean {
   return true;
 }
 
-/** `everyWeek`: this week and each week that is left. The plan itself keeps its weekdays, so the weeks behind stay as they were. */
-export function moveWorkout(h: AccountHandle, { from, to, everyWeek }: { from: string; to: string; everyWeek?: boolean }, today: string): MoveResult {
+/** `workout`: the name it must still have on `from`. `everyWeek`: this week and each week that is left. The plan itself keeps its weekdays, so the weeks behind stay as they were. */
+export function moveWorkout(h: AccountHandle, { from, to, everyWeek, workout }: { from: string; to: string; everyWeek?: boolean; workout?: string }, today: string): MoveResult {
   const refused = (reason: string) => ({ state: "refused" as const, reason });
   const plan = planFor(h, from), before = plan?.doc.moves ?? [], name = plan && standsOn(plan, before, from);
   if (!plan || name === null) return refused("No workout is planned on that day.");
-  if (from === to) return refused("The workout is on that day already.");
-  if (to < today) return refused("That day is over. Pick today or a later day.");
+  if (workout !== undefined && workout.trim() !== name.trim()) return refused("Your training plan changed since then, so nothing moved. Ask again.");
+  const problem = moveProblem({ from, to, everyWeek }, today); if (problem) return refused(problem);
   if (to < plan.start || to >= plan.end) return refused("Your training plan does not cover that day.");
-  if (everyWeek && (to >= shiftCalendarDay(from, 7) || from >= shiftCalendarDay(to, 7))) return refused("To move it every week, pick a day less than a week away.");
   const swapped = standsOn(plan, before, to);
   let after = before, weeks = 0;
   for (let n = 0; n < (everyWeek ? SCHEDULE_WEEKS : 1); n += 1) {

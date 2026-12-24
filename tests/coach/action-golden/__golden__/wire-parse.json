@@ -384,6 +384,48 @@
     "ok": false
   },
   {
+    "ok": true,
+    "data": {
+      "kind": "move_workout",
+      "from": "2026-09-21",
+      "to": "2026-09-22"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "move_workout",
+      "from": "2026-09-21",
+      "to": "2026-09-22",
+      "everyWeek": true
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "move_workout",
+      "from": "2026-09-21",
+      "to": "2026-09-22"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "move_workout",
+      "from": "2026-09-18",
+      "to": "2026-09-22"
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
     "ok": false
   },
   {

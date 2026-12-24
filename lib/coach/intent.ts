@@ -144,9 +144,12 @@ export const minArgumentConfidence = (v: ClassifiedIntentResult) => {
   const c = Object.values(v.argConfidence ?? {});
   return c.length === 0 ? 1 : Math.min(...c);
 };
+/** "Push my workout back 30 minutes" is no wish to move the meals. */
+const aboutTraining = (message: string) => /\b(?:workout|training|gym|session|lift|run|ride)s?\b/i.test(message) && !/\b(?:meal|breakfast|lunch|dinner|snack|food|eat)/i.test(message);
 export function intentFallbackReason(value: ClassifiedIntentResult, message = ""): IntentFallbackReason {
   if (!MECHANICAL_INTENTS.includes(value.intent)) return "clarifying";
   if (value.args.missing?.length) return "missing_arg";
+  if (value.intent === "shift_schedule" && aboutTraining(message)) return "clarifying";
   const threshold = value.intent === "suggest_options" || value.intent === "show_chart" ? FAST_PATH_CONFIDENCE_SUGGEST : FAST_PATH_CONFIDENCE_MUTATING;
   if (value.confidence < threshold || minArgumentConfidence(value) < FAST_PATH_ARGUMENT_CONFIDENCE) return "below_threshold";
   return value.intent === "suggest_options" && suggestionHasWish(value, message) ? "clarifying" : "none";

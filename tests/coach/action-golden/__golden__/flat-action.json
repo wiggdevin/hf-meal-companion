@@ -135,7 +135,8 @@
         "skip_slot",
         "restore_slot",
         "set_shopping_focus",
-        "log_gut"
+        "log_gut",
+        "move_workout"
       ],
       "type": "string"
     },
@@ -189,6 +190,10 @@
         }
       ]
     },
+    "repeat": {
+      "description": "Allowed values: \"once\", \"weekly\"; \"\" means absent.",
+      "type": "string"
+    },
     "scope": {
       "description": "Allowed values: \"all\", \"remaining\"; \"\" means absent.",
       "type": "string"
@@ -233,6 +238,9 @@
     },
     "title": {
       "maxLength": 120,
+      "type": "string"
+    },
+    "to": {
       "type": "string"
     },
     "trainingWeekdays": {
