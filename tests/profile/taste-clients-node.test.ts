@@ -85,6 +85,22 @@ const LOCAL_FLAGS: readonly [string, string[], (string | null)?][] = [
   ["No pork\nAllergic to eggs and peanuts", ["no_pork", "no_eggs", "no_peanuts"]],
   ["My child has peanut and milk allergies. I have no allergies.", []],
   ["No allergies, I don't eat pork, beef or shellfish", ["no_pork", "no_beef", "no_shellfish"]],
+  ["I'm not vegetarian", []], ["I am not a vegetarian", []], ["im not vegan", []], ["Used to be vegan", []], ["I'm no longer vegan", []],
+  ["I don't need kosher", []], ["I'm non-vegetarian", []], ["I'm not vegan or vegetarian", []], ["I'm not vegan, no eggs", ["no_eggs"]],
+  ["I'm not vegan but vegetarian", ["vegetarian"]], ["I used to be vegetarian, now vegan", ["vegan"]],
+  // A denial must never cost a person a rule, so everything looser still counts as one.
+  ["I'm not just vegetarian, I'm vegan", ["vegetarian", "vegan"]], ["I don't eat pork and non-halal meat", ["halal", "no_pork"]],
+  ["Not halal, I don't eat it", ["halal"]], ["Non-kosher food is forbidden for me", ["kosher"]], ["I don't eat no meat", ["vegetarian"]],
+  ["The snacks were not vegan so I skipped them", ["vegan"]], ["Nothing that is not kosher", ["kosher"]],
+  ["We don't keep kosher except at home", ["kosher"]], ["I'm not vegan while travelling", ["vegan"]], ["Used to be vegetarian, still am", ["vegetarian"]],
+  ["I'm not vegan at weekends", ["vegan"]], ["Nobody can say I'm not kosher", ["kosher"]],
+  ["I'm not vegetarian, but I do not eat meat", ["vegetarian"]], ["I'm not vegetarian but I don't eat red meat", ["vegetarian"]],
+  ["I'm not vegetarian, I just avoid meat", ["vegetarian"]], ["I'm not vegetarian and I stay away from chicken and meat", ["vegetarian"]],
+  ["I'm not vegan but I don't eat animal products", ["vegan"]], ["I'm not vegetarian, I love meat", []],
+  ["I used to be vegetarian and I'm starting again", ["vegetarian"]], ["I used to be vegan, going back to it", ["vegan"]],
+  ["I'm not vegan, mostly", ["vegan"]], ["I'm not vegetarian, but I eat like one", ["vegetarian"]], ["I'm not vegan, I eat everything", []], ["I don't keep kosher, only at home", ["kosher"]],
+  ["No meat except fish sauce", ["pescatarian", "vegetarian"]], ["No meat except fish, and lately no fish", ["pescatarian", "vegetarian"]],
+  ["No meat except fish", ["pescatarian"]], ["No meat, no fish", ["vegetarian"]], ["My wife is pescatarian, I don't eat meat", ["pescatarian", "vegetarian"]],
 ];
 
 describe("prefs-client local safety and flag suggester", () => {
