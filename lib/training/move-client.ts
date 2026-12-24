@@ -40,6 +40,7 @@ function save(h: AccountHandle, plan: Plan, moves: WorkoutMove[]): boolean {
 /** The plan itself keeps its weekdays, so the weeks behind stay as they were. */
 export function moveWorkouts(h: AccountHandle, ask: MoveAsk, today: string): MoveResult {
   const plan = planFor(h, ask.moves[0].from), before = plan?.doc.moves ?? []; if (!plan) return { state: "refused", reason: NO_WORKOUT };
+  if (ask.moves.some((m) => planFor(h, m.from)?.key !== plan.key)) return { state: "refused", reason: "Those days are in two training plans, one after the other. Move the workouts of one plan at a time." };
   const done = planMoves({ ...plan, moves: before }, ask, today);
   if ("reason" in done) return { state: "refused", reason: done.name && ask.moves.length > 1 ? `${done.name}: ${done.reason}` : done.reason };
   const { after, ...moved } = done; if (!save(h, plan, after)) return { state: "refused", reason: "This phone could not store the change. Free some space and try again." };
