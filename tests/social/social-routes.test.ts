@@ -44,10 +44,11 @@ vi.mock("@/lib/server/policy-profile", () => ({
     },
   })),
 }));
+vi.mock("@/lib/server/rules-clock", () => ({ readRulesToken: vi.fn(async () => ({ rulesVersion: 1, evidenceVersion: 1 })) }));
 vi.mock("@/lib/server/avoid-list", () => ({ readAvoidList: vi.fn(async () => ({ refIds: [], names: ctx.avoidNames })) }));
 vi.mock("@/lib/server/candidate-foods", () => ({
   candidateFoods: vi.fn(async () => ({
-    world: "closed" as const, token: { rulesRev: 1, evidenceRev: 1 },
+    world: "closed" as const, token: { rulesVersion: 1, evidenceVersion: 1 },
     admittedRefIds: ctx.admittedFacts.map((f) => f.refId), admittedUniverseIds: [], excluded: [], flags: [], admittedFacts: ctx.admittedFacts,
   })),
 }));

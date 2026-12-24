@@ -133,7 +133,7 @@ export type PostInteractionInput = | { action: "like" | "unlike" | "save_recipe"
   | { action: "report"; reason?: string } | { action: "watch_event"; watchMs: number; completed?: boolean };
 export type ValidPer100g = { protein: number; carbs: number; fat: number; kcal: number };
 export type ViewerAdmission = {
-  token: RulesToken | null; policy: Awaited<ReturnType<typeof readPolicyProfile>>; families: Set<string>;
+  token: RulesToken; policy: Awaited<ReturnType<typeof readPolicyProfile>>; families: Set<string>;
   flags: PolicyPreferenceFlag[]; admittedFacts: AdmittedFact[]; admittedUniverseSet: Set<string>;
   swapFacts: AdmittedFact[]; swapRefFoods: Map<string, SwapFood>;
 };
@@ -967,7 +967,7 @@ export async function loadViewerAdmission(client: SupabaseClient, userId: string
       .eq("user_id", userId).eq("status", "avoid").order("name_norm").range(f, t)),
   ]), RULE_ERR);
   const token = parseRulesToken(candidates.token);
-  if (options.buildSwapPool && !token) throw new HttpError(503, "admission_unavailable", RULE_ERR);
+  if (!token) throw new HttpError(503, "admission_unavailable", RULE_ERR);
   const families = avoidFamilies([...avoidList.names, ...membershipAvoids.map((m) => m.name_norm)]);
   const flags = normalizePreferenceFlags(candidates.flags ?? []);
   const admittedRefSet = new Set(candidates.admittedRefIds);
@@ -980,7 +980,7 @@ export async function loadViewerAdmission(client: SupabaseClient, userId: string
     isPolicyBlocked(policy, flags, f.name, f.refId, true).verdict !== "blocked");
   const refFoods = await guardAdmission(async () => {
     const swapData = await readSwapFoods(client, [], safeFacts);
-    if (!sameRulesToken(await readRulesToken(client, userId), token!)) {
+    if (!sameRulesToken(await readRulesToken(client, userId), token)) {
       throw new HttpError(409, "rules_changed", "Your food rules just changed. Check again.");
     }
     return swapData.refs;
@@ -1098,6 +1098,11 @@ export async function cloneRecipeToUserDraft(admin: SupabaseClient, userId: stri
     p += match.per100g.protein * s; c += match.per100g.carbs * s; f += match.per100g.fat * s; k += match.per100g.kcal * s;
     if (match.universeId) universeLookups.push({ seq: idx, grams, universeId: match.universeId, name });
     else resolvedItems.push({ seq: idx, grams, foodRefId: match.foodRefId!, catalogRevisionId: match.catalogRevisionId });
+  }
+  // The foods were checked under these rules, so they must still hold when the recipe is written. This comes before the
+  // lookups: the first use of a food adds a reference, and that moves the clock by itself.
+  if (!sameRulesToken(await readRulesToken(client, userId), admission.token)) {
+    throw new HttpError(409, "rules_changed", "Your food rules just changed. Try again.");
   }
   await resolveUniverseLookups(admin, userId, universeLookups, resolvedItems, UNVERIFIED_SUFFIX);
   resolvedItems.sort((a, b) => a.seq - b.seq);
