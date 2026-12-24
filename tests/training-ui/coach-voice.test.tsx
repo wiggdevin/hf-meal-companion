@@ -80,6 +80,11 @@ describe("an invite", () => {
     await screen.findByLabelText("Paste an invite link"); type("Paste an invite link", "hello"); await tap("Open the invite"); await sees("That is not a complete invite link.");
     type("Paste an invite link", `https://x.test/train?coach=${TOKEN}`); await tap("Open the invite"); await sees(/expired or was already used/); noBtn(/coach me$/);
   });
+  it("says so when a second invite comes from a coach they already have", async () => {
+    window.history.replaceState(null, "", `/train?coach=${TOKEN}`);
+    coach.answer = (a) => a.action === "look" ? Response.json({ coachName: "Ada", accepted: false }) : Response.json({ error: "conflict" }, { status: 409 });
+    await openTrain(); await tap("Let Ada coach me"); await sees("You are already connected with this coach.");
+  });
   it("is made by the coach, who sends the link themselves", async () => {
     coach.answer = () => Response.json({ token: TOKEN }); await openTrain(); await tap("Open"); await tap("Invite someone");
     type("Your name, as they will see it", " Ada "); type("Their name, for your list", "Ben"); await tap("Make the link");
