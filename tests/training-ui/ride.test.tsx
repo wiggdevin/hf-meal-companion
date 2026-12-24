@@ -2,15 +2,17 @@
 /** First-class rides, endurance plan outlier preservation, and strength program launch. Synthetic data only. */
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { bindAccount } from "@/lib/device/account";
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { deriveTargetRevision } from "@/lib/profile/derive";
 import { defaultStore } from "@/lib/store";
+import { keepRunDraft, readRunDraft, type RunDraft } from "@/lib/training/device-prefs";
 import { makeEndurancePlan, moveLongRun, readEndurancePlan, saveEndurancePlan, toggleEasier } from "@/lib/training/endurance-plan";
 import { dayText } from "@/lib/training/figures";
 import { generateProgram, readProgram, saveProgram, swapExercise } from "@/lib/training/strength-program";
 import { openLane3Train, reopenLane3 } from "@/tests/fixtures/jados-health/training-lane3-host";
 import {
-  button, confirm, DAY, db, DIST, EFFORT, elapsed, elsewhere, h, held, inputVal, isDisabled, live, noBtn, recorded, SAVED,
+  button, confirm, DAY, db, DIST, EFFORT, elapsed, elsewhere, h, held, inputVal, isDisabled, live, noBtn, OTHER_USER, recorded, SAVED,
   sees, setUp, signal, tap, type, USER_ID, wait,
 } from "./_harness";
 
@@ -54,11 +56,25 @@ describe("rides, endurance plan and strength program launch", () => {
     expect(db.sessions(USER_ID)).toEqual([]); await signal("online");
     await waitFor(() => expect(db.sessions(USER_ID)).toMatchObject([{ kind: "ride", status: "finished" }]));
   });
-  it("never replaces an effort another device gave after this one was typed", async () => {
+  it("keeps the distance and the effort typed so far through a reload, and records them at the finish", async () => {
+    await openLane3Train(); await tap("Start ride"); await sees(SAVED); await wait(10);
+    await tap("km"); type(DIST, "12.5"); type(EFFORT, "6"); await reopenLane3(); await button("Finish ride");
+    expect([inputVal(DIST), inputVal(EFFORT)]).toEqual(["12.5", "6"]);
+    await tap("Finish ride"); await confirm("Finish"); await button("Correct details");
+    expect((await live()).details).toMatchObject({ distanceM: 12500, rpe: 6 });
+  });
+  it("keeps what was typed on a ride with its account and that ride", () => {
+    const typed: RunDraft = { unit: "km", distance: { text: "12.5", baseRev: 1, before: "", beforeUnit: "km" }, effort: { text: "6", baseRev: 1 } };
+    keepRunDraft(h, "ride-1", typed); expect([readRunDraft(h, "ride-1"), readRunDraft(h, "ride-2")]).toEqual([typed, null]);
+    const other = bindAccount(OTHER_USER); expect(readRunDraft(other, "ride-1")).toBeNull();
+    keepRunDraft(h, "ride-1", { ...typed, effort: null }); expect(readRunDraft(bindAccount(USER_ID), "ride-1")).toEqual(typed); // The account that has left writes nothing.
+  });
+  it.each([["", false], [", also after a reload", true]])("never replaces an effort another device gave after this one was typed%s", async (_, reload) => {
     await openLane3Train(); await tap("Start ride"); await sees(SAVED);
     await wait(10); type(EFFORT, "4"); const s = await live();
     await elsewhere(s.id, { type: "details", opId: crypto.randomUUID(), at: new Date().toISOString(),
       baseRev: s.detailsRev, patch: { rpe: 8 } });
+    if (reload) { await reopenLane3(); await sees(SAVED); }
     await tap("Finish ride"); await confirm("Finish");
     await waitFor(() => expect(db.sessions(USER_ID)).toMatchObject([{ status: "finished", rpe: 8 }]));
   });
