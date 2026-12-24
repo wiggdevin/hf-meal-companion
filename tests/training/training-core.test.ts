@@ -157,6 +157,9 @@ describe("buildProgram, movement art library, and shared rules", () => {
       ["2027-04-04", "01:45", "Australia/Lord_Howe", "2027-04-05T00:00:00Z", "2027-04-03T15:15:00.000Z"],
       ["2027-11-08", "04:30", NY, "2027-11-07T15:00:00Z", "2027-11-08T09:30:00.000Z"],
     ] as const) expect(pastInstantAt(d, t, tz, new Date(now))?.toISOString()).toBe(expected);
+    for (const [t, near, expected] of [["01:25", "05:20", "05:25"], ["01:25", "06:20", "06:25"], ["01:05", "05:10", "05:05"], ["04:30", "05:20", "09:30"]]) {
+      expect(pastInstantAt("2027-11-07", t, NY, new Date("2027-11-07T15:00:00Z"), new Date(`2027-11-07T${near}:00Z`))?.toISOString()).toBe(`2027-11-07T${expected}:00.000Z`);
+    }
     expect(pastInstantAt("2027-11-07", "", NY, new Date("2027-11-07T15:00:00Z"))).toBeNull();
     expect([MAX_SESSION_MINUTES, MAX_SESSION_KCAL]).toEqual([MAX_WORKOUT_MINUTES, MAX_WORKOUT_KCAL]);
     const base = { id: "0b7c2f5e-6f0e-4c9b-9a55-0d5b1c7f6a11", kind: "lift", origin: "web", startedAt: "2027-03-10T18:00:00.000Z" };
