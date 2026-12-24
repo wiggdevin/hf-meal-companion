@@ -101,3 +101,12 @@ describe("a photographed label whose top search hit is another product", () => {
     expect(await judge(CHECKED, PARTIAL, [MATCH, REST])).toEqual(["allowed", "absent"]);
   });
 });
+it.each([
+  ["Peanut bar", "peanut", ["blocked", "present"]], ["Honey bar", "peanut", ["allowed", "absent"]],
+  ["Oyster crackers", "crustacean", ["allowed", "absent"]], ["Nuts, coconut milk", "tree nuts", ["allowed", "absent"]],
+])("says on the card what the verdict says about %s", async (name, allergen, both) => {
+  const profile = prof(allergen), label = { ...LABEL, name, ingredientsText: "Rice flour, sunflower oil, honey, salt." } as LabelNutrients;
+  const res = await groundItem(db(), "u1", ITEM, label, profile, find(HIT, OTHER));
+  const card = labelFoodOf(label, profile, res.storedEvidence, res.checkedAllergens, res.allergenTags);
+  expect([res.verdict.verdict, card?.allergenWarnings?.[0]?.outcome, card?.allergenWarnings?.length]).toEqual([...both, 1]);
+});
