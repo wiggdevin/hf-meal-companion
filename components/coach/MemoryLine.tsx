@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import type { MemoryChange, MemoryStatus } from "@/lib/coach/account-memory";
+import type { MemoryChange, MemoryStatus } from "@/lib/coach/memory-types";
 import { changeCoachMemory } from "@/lib/coach/memory-client";
 import type { MemoryAsk, MemoryNote, MessageMemory } from "@/lib/coach/memory-note";
 import { AccountChanged, accountKey, currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";

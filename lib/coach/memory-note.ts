@@ -1,6 +1,6 @@
 /** What a coach message shows about the memory: what became of each fact of the turn, and the facts it asks about first. */
 import { z } from "zod";
-import { FACT_MAX, FACT_TOPICS, MEMORY_STATUSES } from "@/lib/coach/account-memory";
+import { FACT_MAX, FACT_TOPICS, MEMORY_STATUSES } from "@/lib/coach/memory-types";
 
 const words = z.string().min(1).max(FACT_MAX), rev = z.number().int().positive();
 /** `coach_save_turn_memory` writes these on the message, in the transaction that stored the facts. */
