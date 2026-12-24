@@ -20,9 +20,12 @@ export const GET = (req: Request): Promise<Response> => socialRun(async () => {
   if (!ALLOWED_FILTERS.has(filter)) throw new HttpError(400, "invalid_filter", "filter must be for_you, following, sweet, or salty.");
   const cursor = sp.get("cursor") || undefined;
   if (cursor !== undefined && !decodeCursor(cursor)) throw new HttpError(400, "invalid_cursor", "Invalid feed cursor.");
+  const maxCost = sp.get("maxCostCents");
+  if (maxCost !== null && !/^\d{1,5}$/.test(maxCost)) throw new HttpError(400, "invalid_price", "maxCostCents must be a whole number of cents.");
   return listFeedPosts(social.admin, social, {
     filter: filter as "for_you" | "following" | "sweet" | "salty",
     city: clean(sp.get("city"), 60), circle: clean(sp.get("circle"), 64), tag: clean(sp.get("tag"), 32),
+    maxCostCents: maxCost === null ? undefined : Number(maxCost),
     cursor, limit: parseLimit(sp.get("limit"), { max: 50, fallback: 20 }),
   });
 });

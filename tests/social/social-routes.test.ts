@@ -325,6 +325,28 @@ describe("JADOS social end-to-end route behavior", () => {
     expect(db.storageFiles.get(posterPath)).toBe("cG9zdGVy");
   });
 
+  it("maxCostCents keeps the feed and any circle to meals with a price of at most that, and refuses a price that is no number", async () => {
+    await setupAdultUsers();
+    ctx.activeUser = USER_2;
+    const post = (caption: string, city: string, mealCostCents?: number) => postRecipe({
+      kind: "recipe", caption, tribe: "salty", city, mealCostCents,
+      recipePayload: { title: caption, ingredients: [{ name: "Chicken, breast, raw", grams: 170 }] },
+    });
+    const cheapInLa = await post("Chicken bowl", "LA", 800);
+    const cheapInAustin = await post("Chicken wrap", "Austin", 450);
+    await post("Chicken feast", "LA", 801);
+    await post("Chicken plate", "LA");
+
+    ctx.activeUser = USER_1;
+    const ids = async (query: string) =>
+      ((await (await feedRoute.GET(req(`${BASE_URL}/feed?${query}`))).json()).items as { id: string }[]).map((p) => p.id).sort();
+    expect(await ids("maxCostCents=800")).toEqual([cheapInLa, cheapInAustin].sort());
+    expect(await ids("circle=la-lunches&maxCostCents=800")).toEqual([cheapInLa]);
+    for (const bad of ["cheap", "-1", "8.5", ""]) {
+      expect((await feedRoute.GET(req(`${BASE_URL}/feed?maxCostCents=${bad}`))).status).toBe(400);
+    }
+  });
+
   it("supports feed filtering/pagination and enforces recipe cloning dietary/Avoid safety", async () => {
     await setupAdultUsers();
     ctx.activeUser = USER_2;
