@@ -4,8 +4,10 @@ import { clampGoal, goalColumnFor, goalFor, mergeCups, WATER_GOAL_MIN, type Wate
 import { resolveWaterGoal, waterWeightKg } from "@/lib/water-goal";
 import { dietPrefsWithWater, waterPrefsOfDietPrefs, waterUnitFor, type WaterGoalMode, type WaterPrefs } from "@/lib/water-prefs";
 import type { WaterUnit } from "@/lib/water-units";
-import { getRow, setLastError } from "@/lib/sync/idb";
+import { allOps, getRow, setLastError } from "@/lib/sync/idb";
+import { syncOnce } from "@/lib/sync/client";
 import { enqueueWithRow, mutateUserSettings, USER_SETTINGS_KEY } from "@/lib/sync/outbox";
+import { pendingSettingsOps, readSettingsBaseline } from "@/lib/sync/settings";
 import type { DayType } from "@/lib/types";
 type Settings = Record<string, unknown> & WaterGoalSettings & { rev?: number };
 export type WaterRead = { cups: number; goal: number; unit: WaterUnit; goalMode: WaterGoalMode };
@@ -86,10 +88,28 @@ const settingsOp = (rev: number | null, payload: Record<string, unknown>) => ({
   kind: rev === null ? "create" as const : "update" as const,
   base_rev: rev, payload, client_ts: new Date().toISOString(),
 });
+/** Rev 0 is "the account had no saved settings"; another phone may have saved some since. An unsent create means the row was made here. */
+async function savedSettingsRead(h: AccountHandle): Promise<boolean> {
+  const baseline = await readSettingsBaseline(h);
+  if (baseline) return !!baseline.rev;
+  return typeof (await getRow(h, "user_settings", USER_SETTINGS_KEY))?.rev === "number"
+    && !pendingSettingsOps(await allOps(h)).some((op) => op.base_rev === null);
+}
+const READ_WAIT_MS = 10_000;
+/** A water edit sends the other goal and the diet switches along, so a phone that never read the saved ones must read them first. */
+async function mutateSavedSettings<T>(mutate: Parameters<typeof mutateUserSettings<T>>[1]): Promise<T> {
+  const h = accountHandle();
+  if (!(await savedSettingsRead(h))) {
+    const read = syncOnce(h).then(({ pull }) => !pull.hasMore, (e: unknown) => { if (e instanceof AccountChanged) throw e; return false; });
+    const whole = await Promise.race([read, new Promise<false>((done) => setTimeout(done, READ_WAIT_MS, false))]);
+    if (!whole && !(await savedSettingsRead(h))) throw new Error("The saved settings are not on this device yet.");
+  }
+  return mutateUserSettings(h, mutate);
+}
 export async function setGoal(cups: number, dayType: DayType): Promise<number> {
   const goal = clampGoal(cups);
   const column = goalColumnFor(dayType);
-  await mutateUserSettings(accountHandle(), (row) => {
+  await mutateSavedSettings((row) => {
     const settings = row as Settings;
     const rev = typeof settings.rev === "number" ? settings.rev : null;
     const { rev: _r, user_id: _u, ...columns } = settings;
@@ -106,7 +126,7 @@ export async function setGoal(cups: number, dayType: DayType): Promise<number> {
   return goal;
 }
 export async function setWaterPrefs(patch: WaterPrefs): Promise<WaterPrefs> {
-  return mutateUserSettings(accountHandle(), (row) => {
+  return mutateSavedSettings((row) => {
     const rev = typeof row.rev === "number" ? row.rev : null;
     const dietPrefs = dietPrefsWithWater(row.diet_prefs, patch);
     const payload = { diet_prefs: dietPrefs };
