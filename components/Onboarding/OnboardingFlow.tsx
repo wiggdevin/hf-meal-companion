@@ -233,6 +233,7 @@ export default function OnboardingFlow({
   }
   async function writeFoods(foods: { marks: Record<string, StarterMark>; choices: Starter[] }) {
     if (Object.keys(foods.marks).length > 0) await persistStarterSelection(foods.marks, foods.choices, undefined, "reviewed", currentState.flags);
+    await starter.saveUnticked();
     persistence.markFoodsSaved();
   }
   async function savePlan() {
@@ -387,7 +388,7 @@ export default function OnboardingFlow({
             {step === 4 && !minorStop && (optionalFoods
               ? <p className="m-0 text-caption text-graphite">You can discover recipes right away. Save ingredients you love as Favored whenever you like.</p>
               : foodAccess.status === "legacy" && starter.choices
-                ? <FoodsStep choices={starter.choices} marks={starter.marks} onMark={starter.mark} settled={settled} plannedMeals={plannedCount} safetyAnswered={safetyRound !== null}
+                ? <FoodsStep choices={starter.choices} marks={starter.marks} onMark={starter.mark} settled={settled} listed={starter.listed} plannedMeals={plannedCount} safetyAnswered={safetyRound !== null}
                     onRulesConfirmed={async () => { const fresh = await starter.reread(); if (fresh === null) throw new Error("starter reread failed"); void stored.refresh(); }} />
                 : (foodAccess.status === "unavailable" || foodAccess.status === "review" || starter.error)
                   ? <Notice tone="attention" title={foodAccess.status === "review" ? "Review your food rules in Foods › Avoids before continuing."

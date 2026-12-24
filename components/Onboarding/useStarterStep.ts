@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { assertCurrent, currentAccountOrNull, type AccountHandle } from "@/lib/device/account";
-import { loadStore } from "@/lib/store";
+import { accountHandle, assertCurrent, currentAccountOrNull, type AccountHandle } from "@/lib/device/account";
+import { loadStore, setFoodStatus } from "@/lib/store";
 import { loadConstraints } from "@/lib/constraints-client";
 import { loadRuleReview } from "@/lib/rule-review-client";
 import { fetchProfileInstances } from "@/lib/profile/instances-client";
-import { initialStarterSelection, starterChoices, type Starter, type StarterMark } from "@/lib/foods/starter";
+import { initialStarterSelection, starterChoices, starterForName, type Starter, type StarterMark } from "@/lib/foods/starter";
+import { setFoodMembership } from "@/lib/foods/prefs-client";
 import { projectedConstraintProfile, type OnboardingState, type PreferenceFlag } from "@/lib/profile/onboarding-state";
 
 const RULES_ERROR = "Couldn’t verify your food rules. Retry when you’re online.";
@@ -22,10 +23,23 @@ async function fetchStarterData(h: AccountHandle, flags: readonly string[], pend
   return { ok: true as const, profile, instances: profiles.instances, choices: starterChoices(flags, profile, profiles.instances) };
 }
 
+/** Takes these saved marks off, as "Remove" on Foods does. A mark that another device has changed since is left alone. */
+async function clearSavedMarks(shown: Readonly<Record<string, StarterMark>>) {
+  if (!Object.keys(shown).length) return;
+  const h = accountHandle();
+  for (const key of Object.keys(loadStore().foods)) {
+    const food = loadStore().foods[key]; const mark = food && shown[starterForName(food.name)?.id ?? ""];
+    if (!mark || food.status !== mark) continue;
+    await setFoodMembership(food.name, null, { food: { ...food, status: "neutral" }, account: h, acknowledge: false, note: null });
+    assertCurrent(h); setFoodStatus(key, "neutral");
+  }
+}
+
 /**
  * `preselectDefaults: false` leaves the v2 love round empty until the person taps or asks for picks.
  * `savedText` is the preferences text of an account that finished setup. When that account also has foods it eats it is
  * `settled`: only its own foods are ticked, plus foods named in text typed since. `changes` leaves its own foods out.
+ * `saveUnticked` clears own foods the person took the tick off; one that a changed rule took off keeps its mark.
  */
 export function useStarterStep(
   state: OnboardingState | null, enabled = true,
@@ -34,6 +48,7 @@ export function useStarterStep(
   const preselectDefaults = options.preselectDefaults ?? true; const savedText = options.savedText; const pendingKey = (options.pendingConditions ?? []).join("\u0001");
   const [choices, setChoices] = useState<Starter[] | null>(null); const [marks, setMarks] = useState<Record<string, StarterMark>>({});
   const [own, setOwn] = useState<Record<string, StarterMark>>({}); const [settled, setSettled] = useState(false);
+  const [tapped, setTapped] = useState<Record<string, StarterMark>>({});
   const [error, setError] = useState<string | null>(null); const [revision, setRevision] = useState(0);
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const step = state?.step; const flags = state?.flags.join("|") ?? ""; const text = state?.prefsText ?? "";
@@ -53,7 +68,7 @@ export function useStarterStep(
         activeFlags, res.profile, said, res.instances, foods, { preselectDefaults: defaults });
       const mine = selection(""); const hasOwn = savedText !== undefined && foods.some((f) => f.status === "eats");
       const before = hasOwn ? selection(savedText) : {};
-      setOwn(mine); setSettled(hasOwn);
+      setOwn(mine); setSettled(hasOwn); setTapped({});
       setMarks(hasOwn ? Object.fromEntries(Object.entries(selection(text)).filter(([id, m]) => mine[id] === m || before[id] !== m))
         : selection(text, preselectDefaults));
     }).catch(() => { if (live) { setChoices(null); setError(RULES_ERROR); } });
@@ -81,8 +96,16 @@ export function useStarterStep(
 
   return {
     choices: current ? choices : null, marks, error, settled,
+    // Saved and tapped foods stay in the list without a mark, so no other row moves under the finger and the mark can come back.
+    listed: [...Object.keys(own).filter((id) => own[id] !== "neutral"), ...Object.keys(tapped)],
     changes: Object.fromEntries(Object.entries(marks).filter(([id, m]) => m !== (own[id] ?? "neutral"))),
     retry: () => setRevision((v) => v + 1), reread,
-    mark: (id: string, value: StarterMark) => setMarks((prev) => ({ ...prev, [id]: value })),
+    mark: (id: string, value: StarterMark) => {
+      // Taking a new mark off brings the saved one back: a slip on Eat must not cost the person an Avoid.
+      const slip = value === "neutral" && marks[id] !== "neutral" && marks[id] !== own[id];
+      const next = slip ? own[id] ?? value : value;
+      setMarks((prev) => ({ ...prev, [id]: next })); setTapped((prev) => ({ ...prev, [id]: next }));
+    },
+    saveUnticked: () => clearSavedMarks(Object.fromEntries(Object.entries(own).filter(([id, m]) => tapped[id] === "neutral" && m !== "neutral"))),
   };
 }
