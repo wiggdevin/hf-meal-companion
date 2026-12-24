@@ -27,13 +27,14 @@ import { pregnancyTunaFinding } from "@/lib/policy/pregnancy-tuna";
 import { readAllergenChecks, readAllergenEvidence } from "@/lib/server/allergen-evidence";
 import { ACCOUNT_DAY_LAST_RESORT_ZONE, readAccountZone, resolveAccountDay } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
-import { claimCapture, releaseClaim, storeDraft, type ClaimKey } from "@/lib/server/capture-claim";
+import { claimUnderRules, releaseClaim, storeDraft, type ClaimKey } from "@/lib/server/capture-claim";
 import { adviseDraftFoodRoles } from "@/lib/server/food-role-advice";
 import type { MealComponentRoleAdvice } from "@/lib/coach/role-advice";
 import { loadUserProfile, searchFoods as searchFoodsImpl } from "@/lib/server/catalog";
 import { draftIdFromPath, fetchOwnedObject as fetchOwnedObjectImpl } from "@/lib/server/media";
 import { fetchAllRows } from "@/lib/server/paged-read";
 import { mintCatalogFoodRef } from "@/lib/server/query-helpers";
+import { readRulesToken } from "@/lib/server/rules-clock";
 
 export const MAX_CAPTURE_PHOTO_BYTES = 2.5 * 1024 * 1024;
 export class DuplicateRequest extends HttpError {
@@ -230,13 +231,15 @@ export async function proposeDraft(
   const inputHash = inputHashFor(payload.parts, payload.media);
   const capsRead = readCaps(admin, userId); capsRead.catch(() => undefined);
   const key: ClaimKey = { userId, purpose, inputHash };
-  const claim = await claimCapture(admin, key);
+  // Read before the rules themselves, so a change in between makes the kept draft old.
+  const rules = readRulesToken(client, userId).then((token) => token.rulesVersion, () => null);
+  const claim = await claimUnderRules(admin, key, rules);
   if (claim.kind === "ready") return claim.draft;
   if (claim.kind === "running" || claim.kind === "saved") throw new DuplicateRequest();
   const claimId = claim.kind === "claimed" ? claim.claimId : null;
   try {
     const response = await proposeClaimed(client, admin, userId, req, deps, { purpose, media, text, payload, inputHash, capsRead });
-    if (claimId) await storeDraft(admin, key, claimId, response);
+    if (claimId) await storeDraft(admin, key, claimId, response, await rules);
     return response;
   } catch (error) { if (claimId) await releaseClaim(admin, key, claimId); throw error; }
 }

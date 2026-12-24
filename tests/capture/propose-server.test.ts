@@ -62,10 +62,10 @@ describe("proposeDraft", () => {
       .toMatchObject({ status: 409, code: "duplicate_request", aiCallId: null });
     expect(pendingDb.attempts).toEqual([]);
     const stored = { draftId: "draft-1", method: "text", items: [] };
-    expect(await runWith(makeProposeDb({ claim: { claimed: false, state: "ready", draft: stored } }), captureOk)).toEqual(stored);
+    expect(await runWith(makeProposeDb({ claim: { claimed: false, state: "ready", draft: { ...stored, rulesVersion: 1 } } }), captureOk)).toEqual(stored);
     expect(captureOk).not.toHaveBeenCalled();
     const okDb = makeProposeDb(); const out = await runWith(okDb, captureOk);
-    expect(okDb.attempts).toEqual([{ op: "update", row: expect.objectContaining({ state: "ready", draft: out }),
+    expect(okDb.attempts).toEqual([{ op: "update", row: expect.objectContaining({ state: "ready", draft: { ...out, rulesVersion: 1 } }),
       match: expect.objectContaining({ user_id: "u1", purpose: "textToItems", claim_id: expect.any(String) }) }]);
     for (const [opts, code, cap] of [
       [{ constraintReads: [RULES, "error"] as const }, "policy_failed", undefined],
@@ -82,6 +82,26 @@ describe("proposeDraft", () => {
       await runWith(db, captureOk);
       expect(captureOk).toHaveBeenCalledTimes(1); expect(db.attempts).toEqual([]);
     }
+  });
+  it("never repeats a verdict from before the account's food rules changed", async () => {
+    const opts: Parameters<typeof makeProposeDb>[0] = { ledger: true, constraints: { ...RULES, avoid_allergens: [] }, rulesRev: 4 };
+    const db = makeProposeDb(opts);
+    const first = await runWith(db, captureOk, searchAuto);
+    expect(first.items[0].policy?.verdict).toBe("allowed");
+    // The same words again: the kept draft, and no second model call.
+    expect(await runWith(db, captureOk, searchAuto)).toEqual(first);
+    expect(captureOk).toHaveBeenCalledTimes(1);
+    opts.constraints = { ...RULES, avoid_allergens: ["egg"] }; opts.rulesRev = 5;
+    const changed = await runWith(db, captureOk, searchAuto);
+    expect(changed.items[0].policy?.verdict).toBe("blocked");
+    expect(captureOk).toHaveBeenCalledTimes(2);
+    expect(await runWith(db, captureOk, searchAuto)).toEqual(changed);
+    expect(captureOk).toHaveBeenCalledTimes(2);
+    // Whether the rules changed is not known: judge the food again.
+    opts.rulesRev = "error";
+    await runWith(db, captureOk, searchAuto);
+    await runWith(db, captureOk, searchAuto);
+    expect(captureOk).toHaveBeenCalledTimes(4);
   });
   it("429s at hard cap with blocked ai_calls row, warns at soft cap, grounds, and propagates 422/policy errors", async () => {
     vi.stubEnv("CAPTURE_DAILY_HARD_CAP", "100");
