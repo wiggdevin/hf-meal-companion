@@ -41,37 +41,40 @@ async function coachExpenditureStatus(admin: SupabaseClient, userId: string): Pr
 
 /** A failed read ends the search: a catalog food of the same name must not stand in for a food that could not be checked. */
 const unread = () => new HttpError(500, "search_failed", "Search is unavailable right now.");
-const STRICTEST_FIRST = ["blocked", "unverified", "allowed"] as const;
+const STRICTEST_FIRST = ["blocked", "unverified", "allowed"] as const, SAME_NAME_LIMIT = 50;
 /** The words do not say which of several own foods with one name is meant, and each later check reads the picked one again
- *  by its id. So the one that the food rules judge most strictly stands for all of them. Between equals, the allergy and
- *  profile rules alone decide, because the reply check reads only those; then the oldest. */
-async function strictestFood(
+ *  by its id. So the one that the food rules judge most strictly stands for all of them. Between equals, the rules without the
+ *  diet decide, then the allergy and profile rules alone, then the oldest. The reply check does not read the diet: when another
+ *  food is stricter for it than the picked one, that food comes second. */
+async function strictestFoods(
   admin: SupabaseClient, userId: string, rows: UserFoodSearchRow[], refOf: (row: UserFoodSearchRow) => Promise<string>, profile: ConstraintProfile,
-): Promise<UserFoodSearchRow> {
+): Promise<UserFoodSearchRow[]> {
   const [{ loadSuggestionEvidence, suggestionFoodIdentity }, { suggestionPolicyEvidence }] = await Promise.all([
     import("@/lib/coach/suggest-policy"), import("@/lib/coach/suggest-verdict")]);
   const foods = (await Promise.all(rows.map(refOf))).map((foodRefId) => ({ foodRefId, catalogFoodRevisionId: null }));
   const evidence = await loadSuggestionEvidence(userId, foods, { needsNoCook: false, client: admin });
   if (evidence.status !== "ready") throw unread();
-  const strictness = foods.map((food) => {
-    const facts = evidence.byIdentity[suggestionFoodIdentity(food)];
-    const all = evaluatePolicy(profile, suggestionPolicyEvidence(food.foodRefId, facts, evidence.preferenceFlags, profile));
-    const hard = evaluatePolicy({ ...profile, avoid_food_ref_ids: [] },
-      { ...suggestionPolicyEvidence(food.foodRefId, facts, [], profile), onAvoidList: false });
-    return STRICTEST_FIRST.indexOf(all.verdict) * STRICTEST_FIRST.length + STRICTEST_FIRST.indexOf(hard.verdict);
+  const judged = foods.map((food, i) => {
+    const facts = evidence.byIdentity[suggestionFoodIdentity(food)], withoutDiet = suggestionPolicyEvidence(food.foodRefId, facts, [], profile);
+    const rank = (rules: ConstraintProfile, about: typeof withoutDiet) => STRICTEST_FIRST.indexOf(evaluatePolicy(rules, about).verdict);
+    return { row: rows[i], all: rank(profile, { ...withoutDiet, preferenceFlags: evidence.preferenceFlags }), reply: rank(profile, withoutDiet),
+      hard: rank({ ...profile, avoid_food_ref_ids: [] }, { ...withoutDiet, onAvoidList: false }) };
   });
-  return rows[strictness.indexOf(Math.min(...strictness))];
+  const forReply = [...judged].sort((a, b) => a.reply - b.reply)[0];
+  const picked = [...judged].sort((a, b) => a.all - b.all || a.reply - b.reply || a.hard - b.hard)[0];
+  return forReply.reply < picked.reply ? [picked.row, forReply.row] : [picked.row];
 }
 
-/** Exact account-scoped fallback for custom/label-scan foods the catalog RPC cannot return. */
-export async function searchExactUserFood(
+/** Exact account-scoped fallback for custom/label-scan foods the catalog RPC cannot return. The first one stands for the name. */
+export async function searchExactUserFoods(
   admin: SupabaseClient, userId: string, query: string, profileOf: (userId: string) => Promise<ConstraintProfile>, signal?: AbortSignal,
-): Promise<FoodHit | null> {
+): Promise<FoodHit[]> {
   const foods = await admin.from("user_foods").select("id,name,brand,per_100g,allergen_tags,ingredients_text,rev,kind")
     .eq("user_id", userId).in("kind", ["custom", "label_scan"]).is("deleted_at", null).ilike("name", escapeLike(query))
-    .order("created_at").order("id").limit(50);
-  if (foods.error) throw unread();
-  if (!foods.data?.length) return null;
+    .order("created_at").order("id").limit(SAME_NAME_LIMIT + 1);
+  // One row more than the limit: a food past it would never be judged.
+  if (foods.error || (foods.data?.length ?? 0) > SAME_NAME_LIMIT) throw unread();
+  if (!foods.data?.length) return [];
   signal?.throwIfAborted();
   const rows = foods.data as UserFoodSearchRow[];
   const refOf = async (food: UserFoodSearchRow): Promise<string> => {
@@ -80,8 +83,14 @@ export async function searchExactUserFood(
     if (ref.error || typeof ref.data !== "string") throw unread();
     return ref.data;
   };
-  const row = rows.length === 1 ? rows[0] : await strictestFood(admin, userId, rows, refOf, await profileOf(userId));
+  const found = rows.length === 1 ? rows : await strictestFoods(admin, userId, rows, refOf, await profileOf(userId));
   signal?.throwIfAborted();
+  return Promise.all(found.map(async (row) => ownFoodHit(admin, userId, row, refOf)));
+}
+
+async function ownFoodHit(
+  admin: SupabaseClient, userId: string, row: UserFoodSearchRow, refOf: (row: UserFoodSearchRow) => Promise<string>,
+): Promise<FoodHit> {
   const foodKey = `user_food:${row.id}:${row.rev}`;
   // Run allergen reads beside the ref->pref chain to avoid a serial round trip.
   const factsRead = Promise.all([readAllergenEvidence(admin, [foodKey]), readAllergenChecks(admin, userId, [foodKey])]);
@@ -177,6 +186,13 @@ export function defaultPorts(
 ): ExecutorPorts {
   const policyProfile = async (userId: string): Promise<StoredProfile> => opts.profile
     ?? (await readPolicyProfile(client, userId, clock.now ? new Date(clock.now) : new Date())).profile;
+  /** Reports each food behind the name, also to a caller that takes only the first: the reply check reads what was reported. */
+  const ownFoods = async (userId: string, name: string, signal = opts.signal): Promise<FoodHit[]> => {
+    const found = await searchExactUserFoods(admin, userId, name, policyProfile, signal);
+    signal?.throwIfAborted();
+    if (found.length > 1) opts.onFoodHits?.(userId, found);
+    return found;
+  };
   const ports: ExecutorPorts = {
     dayTotals: async (userId, date) => (await (await import("@/lib/server/day-totals")).dayTotalsWithCaveats(admin, userId, [date]))[0],
     weekTotals: async (userId, weekStart) => {
@@ -188,7 +204,7 @@ export function defaultPorts(
     latestEstimate: (userId) => coachExpenditureStatus(admin, userId),
     searchFoods: async (userId, query, limit) => {
       const { getFoodDetail, searchFoods } = await import("@/lib/server/catalog");
-      const [result, custom] = await Promise.all([searchFoods(client, { q: query, limit }), searchExactUserFood(admin, userId, query, policyProfile, opts.signal)]);
+      const [result, own] = await Promise.all([searchFoods(client, { q: query, limit }), ownFoods(userId, query)]);
       opts.signal?.throwIfAborted();
       const catalog = await Promise.all(result.hits.map(async (hit) => {
         const [{ data }, detail] = await Promise.all([
@@ -198,7 +214,7 @@ export function defaultPorts(
         ]);
         return mapCatalogFoodHit(hit, detail, typeof data === "string" ? data : null);
       }));
-      const hits = [...(custom ? [custom] : []), ...catalog].slice(0, limit);
+      const hits = [...own, ...catalog].slice(0, limit);
       opts.signal?.throwIfAborted();
       opts.onFoodHits?.(userId, hits);
       return hits;
@@ -233,7 +249,7 @@ export function defaultPorts(
       const [target, profile] = await Promise.all([suggestionTarget(admin, userId, args, clock, day.viewed), policyProfile(userId)]);
       return suggestOptions({ ...args, date: args.date ?? clock.date }, {
         userId, profile, target: async () => target, searchFoods: ports.searchFoods,
-        ownFood: observedOwnFood(client, (uid, name, signal) => searchExactUserFood(admin, uid, name, policyProfile, signal ?? opts.signal), opts),
+        ownFood: observedOwnFood(client, async (uid, name, signal) => (await ownFoods(uid, name, signal))[0] ?? null, opts),
         eatsNames: async (uid) => (await suggestionEats(uid)).all, eatsAnchors: async (uid) => (await suggestionEats(uid)).anchors,
         ...composePoolPorts(client, admin, clock.now, clock.date),
         // Intentionally unmemoized per call so each call checks its own `uid` and `signal`.

@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { EMPTY_PROFILE } from "@/lib/policy/constraints";
-import { searchExactUserFood } from "@/lib/server/coach-ports";
+import { searchExactUserFoods } from "@/lib/server/coach-ports";
 import { makeQueryBuilder } from "./_helpers";
 const TEXT = "Water, sugar, salt, dried beans.";
 const BASE = { id: "user-food-1", name: "Grandma's chili", brand: null, per_100g: { energy_kcal: 200 },
@@ -17,6 +17,6 @@ it.each([
     { ingredientsText: TEXT, ingredientsTextIsLabel: true }],
   ["label scan is marked packaged regardless of brand",
     { ...BASE, name: "Chicken breast", kind: "label_scan" }, "chicken breast", { packaged: true }],
-])("searchExactUserFood: %s", async (_label, row, query, expected) => {
-  expect(await searchExactUserFood(admin(row), "u1", query, async () => EMPTY_PROFILE)).toMatchObject(expected);
+])("searchExactUserFoods: %s", async (_label, row, query, expected) => {
+  expect(await searchExactUserFoods(admin(row), "u1", query, async () => EMPTY_PROFILE)).toMatchObject([expected]);
 });
