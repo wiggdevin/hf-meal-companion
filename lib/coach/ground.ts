@@ -10,7 +10,7 @@ export async function groundActions(
   userId: string, inputs: CoachActionInput[], profile: ConstraintProfile, ports: GroundActionPorts,
 ): Promise<GroundActionsResult> {
   let entries: Promise<Map<string, string>> | null = null;
-  const kit: GroundKit = { userId, profile, ports, knownEntries: () => (ports.knownEntries ? (entries ??= ports.knownEntries(userId)) : null) };
+  const kit: GroundKit = { userId, profile, ports, workouts: [], knownEntries: () => (ports.knownEntries ? (entries ??= ports.knownEntries(userId)) : null) };
   const settled = await Promise.allSettled(inputs.map(async (input) => {
     const spec = actionSpecFor(input.kind);
     if (!spec) throw new Error(`coach action kind ${input.kind} is not registered`);

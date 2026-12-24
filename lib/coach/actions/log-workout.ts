@@ -31,11 +31,11 @@ const SPORTS: readonly [RegExp, WorkoutModality][] = [
 ];
 const modalityOf = (...texts: (string | undefined)[]): WorkoutModality =>
   texts.flatMap((text) => (text ? SPORTS.find(([words]) => words.test(text))?.[1] ?? [] : []))[0] ?? "other";
-/** "9:15", "09:15" or "7 pm", as HH:MM. */
+/** "9:15", "09:15" or "7 pm", as HH:MM. A bare "7" can be either half of the day. */
 function clockOf(text: string): string | null {
-  const [, hour, minute = "00", half] = /^(\d{1,2})(?::(\d\d))?\s*([ap])?\.?m?\.?$/i.exec(text.trim()) ?? [], h = Number(hour);
-  if (!hour || Number(minute) > 59 || h > (half ? 12 : 23) || (half && h === 0)) return null;
-  return `${String(half ? h % 12 + (/p/i.test(half) ? 12 : 0) : h).padStart(2, "0")}:${minute}`;
+  const [, hour, minute = "", half] = /^(\d{1,2})(?::(\d\d))?\s*([ap])?\.?m?\.?$/i.exec(text.trim()) ?? [], h = Number(hour);
+  if (!hour || !(minute || half) || Number(minute) > 59 || h > (half ? 12 : 23) || (half && h === 0)) return null;
+  return `${String(half ? h % 12 + (/p/i.test(half) ? 12 : 0) : h).padStart(2, "0")}:${minute || "00"}`;
 }
 /** "5 km", "5k", "3.1 miles" or "1500 m". */
 function distanceOf(text: string): { distanceM: number; unit: "km" | "mi" } | null {
@@ -63,7 +63,7 @@ export const logWorkoutOf: ActionSpec<Types> = {
   },
   replay: z.object({ ...groundedBaseSchema, kind: z.literal("log_workout"), modality: z.enum(WORKOUT_MODALITIES), title: z.string().min(1).max(MAX_NAME).optional(), start: instant, end: instant, tz: z.string().min(1).max(64),
     distanceM: z.number().min(0).max(MAX_DISTANCE_M).optional(), unit: z.enum(["km", "mi"]).optional(), effort: effort.optional(), burned: kcal.optional() }),
-  ground: async (value, { userId, ports: { clock, workoutsOn } }) => {
+  ground: async (value, { userId, workouts = [], ports: { clock, workoutsOn } }) => {
     const today = clock && dateInZone(clock.now, clock.tz); if (!clock || !today) return clarify("I could not tell the time where you are, so I did not log that workout.");
     const { now, tz } = clock, date = value.date ?? today, title = value.name && displayName(value.name.trim()), it = title ?? "that workout";
     if (date > today) return clarify(`${dayLabel(date)} has not come yet, so I did not log ${it}.`);
@@ -79,6 +79,8 @@ export const logWorkoutOf: ActionSpec<Types> = {
     const there = await workoutsOn?.(userId, dateInZone(start, tz) ?? date).catch(() => []) ?? [];
     const twin = there.find((w) => sameSession(w, span) || (!time && w.modality === modality && Math.abs(workoutMinutes(w) - value.minutes!) <= ABOUT_THE_SAME));
     if (twin) return clarify(`Your log has ${nameOf(twin)} already: ${whenOf(twin)}. I did not log it twice. If this is another one, tell me when it started.`);
+    if (workouts.some((w) => sameSession(w, span))) return clarify(`${title ?? "One workout"} would be at the same time as another one that you told me about. When did it start?`);
+    workouts.push(span);
     return act((actionId) => ({ kind: "log_workout", modality, ...(title ? { title } : {}), ...span, tz, ...(far ?? {}), ...(value.effort ? { effort: value.effort } : {}), ...(value.burned ? { burned: value.burned } : {}), actionId, flagged: [] }));
   },
   history: (a) => ` ${nameOf(a)}, ${whenOf(a)}, ${figuresOf(a).join(", ")}`,

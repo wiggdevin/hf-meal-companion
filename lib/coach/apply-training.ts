@@ -35,7 +35,7 @@ export async function applyChangeExercises(action: ChangeAction, ctx: Pick<Apply
   const today = dateInZone(ctx.now ?? new Date(), ctx.tz); if (!today) return { status: "failed", reason: "That did not save." };
   const done = await changeWorkout(account, action, today);
   if (done.state === "refused") return { status: "failed", reason: done.reason };
-  return { status: "applied", token: { kind: "change_exercises", ...done.receipt }, ...(done.copyKept ? { notices: [`${action.workout} in your saved routines keeps the exercises it has.`] } : {}) };
+  return { status: "applied", token: { kind: "change_exercises", ...done.receipt }, ...(done.copyKept ? { notices: [`${action.workout} in your saved routines may still have its old exercises.`] } : {}) };
 }
 
 export async function undoChangeExercises({ kind: _kind, ...receipt }: ChangeToken, ctx: UndoWriteContext = {}): Promise<void> {

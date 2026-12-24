@@ -30,6 +30,8 @@ export type GroundActionPorts = {
 export type GroundKit = {
   userId: string; profile: ConstraintProfile; ports: GroundActionPorts;
   knownEntries: () => Promise<Map<string, string>> | null;
+  /** When the workouts were that this answer logs. */
+  workouts?: Pick<Workout, "start" | "end">[];
 };
 export type GroundOutcome<A> = { clarifications: string[]; action?: (actionId: string) => A };
 
