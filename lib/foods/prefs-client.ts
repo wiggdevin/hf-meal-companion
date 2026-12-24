@@ -650,11 +650,14 @@ async function runBackfill(
   }
   const pending = pendingFor(userId, ordered);
   const fail = (f: Food) => prefsState.failedIds.has(`${prefix}${f.id}`);
-  const queue = [...pending.filter((f) => !fail(f)), ...pending.filter(fail)];
+  // Avoid goes first, and wins its name even when its own row fails or waits for the next run.
+  const queue = [...pending].sort((a, b) => Number(fail(a)) - Number(fail(b)) || Number(b.status === "avoid") - Number(a.status === "avoid"));
+  const avoided = new Set(ordered.filter((f) => f.status === "avoid").map((f) => normalizeFoodName(f.name)));
   let synced = 0;
   for (const food of queue.slice(0, BACKFILL_PER_RUN)) {
     if (!isCurrent(h)) break;
-    if (rowIdOf(food) && (food.status === "neutral" || readFoodMembership(userId, food.name))) await backfillRowRefs(h, supabase, food);
+    if (food.status !== "avoid" && avoided.has(normalizeFoodName(food.name))
+      || rowIdOf(food) && (food.status === "neutral" || readFoodMembership(userId, food.name))) await backfillRowRefs(h, supabase, food);
     else await syncFoodPref(food, { ...opts, supabase, account: h });
     if (!isCurrent(h)) break;
     if (readPrefRefCache(userId)[food.id]) { synced += 1; prefsState.failedIds.delete(`${prefix}${food.id}`); }

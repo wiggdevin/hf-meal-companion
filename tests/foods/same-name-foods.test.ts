@@ -121,6 +121,22 @@ it("never clears an Avoid mark while it looks up the refs, and still takes one o
   expect(readPrefRefCache(TEST_USER)[SECOND].status).toBe("avoid");
 });
 
+it.each([[FIRST, SECOND, 0], [SECOND, FIRST, 0], [SECOND, FIRST, 25], [SECOND, "starter-bar", 25]])(
+  "keeps an Avoid when another food of the name is Favored: Avoid %s, Favored %s, %i more foods", async (avoided, favored, more) => {
+    const marks = async () => (await allOps(h)).filter((op) => op.payload.name_norm === "protein bar").map((op) => op.payload.status);
+    await sync(h);
+    const base = loadStore().foods[FIRST], ids = Array.from({ length: more }, (_, i) => `food-${10 + i}`);
+    const foods = Object.fromEntries([...ids.map((k) => ({ ...base, id: k, name: `Other ${k}` })), { ...base, id: favored }, { ...base, id: avoided }]
+      .map((f) => [f.id, { ...f, status: f.id === avoided ? "avoid" as const : "eats" as const }]));
+    localStorage.removeItem(FOOD_PREF_REFS_KEY);
+    net.online = false; // The first run cannot look anything up.
+    await catchUpAfterSync(h, foods);
+    expect((await marks()).filter((status) => status !== "avoid")).toEqual([]);
+    net.online = true;
+    for (let i = 0; i < 3; i += 1) await catchUpAfterSync(h, foods);
+    expect([await marks(), readFoodMembership(TEST_USER, "Protein bar")?.status]).toEqual([["avoid"], "avoid"]);
+  });
+
 it("never takes another food of the name for one that is gone from the account", async () => {
   await sync(h);
   const gone = loadStore().foods[SECOND];
