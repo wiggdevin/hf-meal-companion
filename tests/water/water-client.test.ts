@@ -118,7 +118,7 @@ describe("water client", () => {
     await fresh(); await seedS({ rev: 3, training_kcal: 2400, water_goal_cups: 10 });
     expect([await setGoal(6, "rest"), (await ops())[0]]).toMatchObject([6, { kind: "update",
       payload: { training_kcal: 2400, water_goal_cups: 10, water_goal_cups_training: 10, water_goal_cups_rest: 6 } }]);
-    await fresh(); vi.stubGlobal("fetch", async () => Response.json({ changes: [], next_cursor: 0, has_more: false }));
+    await fresh(); vi.stubGlobal("fetch", async (url: string) => url.includes("/ops") ? new Response(null, { status: 503 }) : Response.json({ changes: [], next_cursor: 0, has_more: false }));
     expect([await setGoal(6, "rest"), (await ops())[0], await setGoal(99, "training-10")]).toMatchObject([6,
       { kind: "create", payload: { water_goal_cups: 8, water_goal_cups_training: 8, water_goal_cups_rest: 6 } }, 30]);
     vi.unstubAllGlobals();

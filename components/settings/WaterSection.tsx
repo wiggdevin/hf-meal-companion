@@ -20,7 +20,7 @@ import SettingsSection from "./Section";
 import { useSettingsWrite } from "./use-settings-write";
 import { CAPTION, FIELD_LABEL, ROW_TITLE, ROW_VALUE } from "./settings-styles";
 
-type WaterPatch = { unit: WaterUnit } | { mode: WaterGoalMode } | { cups: number; dayType: "training-10" | "rest" };
+type WaterPatch = { unit: WaterUnit } | { mode: WaterGoalMode; start?: [training: number, rest: number] } | { cups: number; dayType: "training-10" | "rest" };
 const EMPTY: WaterSettings = { stored: {}, prefs: {}, profileWeightKg: null };
 const MARK = "flex h-7 w-7 items-center justify-center rounded-full border border-hairline text-[16px] leading-none text-graphite";
 
@@ -56,7 +56,12 @@ export default function WaterSection({ settings }: { settings: Settings }) {
   const { feedback, write } = useSettingsWrite<WaterPatch>(async (patch) => {
     try {
       if ("unit" in patch || "mode" in patch) {
-        mirrorPrefs(await setWaterPrefs("unit" in patch ? { unit: patch.unit } : { goal: patch.mode })); return;
+        mirrorPrefs(await setWaterPrefs("unit" in patch ? { unit: patch.unit } : { goal: patch.mode }));
+        // The save may have read goals this phone had not seen: only an account without any starts from the auto numbers.
+        if ("mode" in patch && patch.start && !hasManualGoal((await readWaterSettings()).stored)) {
+          await setGoal(patch.start[0], "training-10"); await setGoal(patch.start[1], "rest");
+        }
+        return;
       }
       await setGoal(patch.cups, patch.dayType); mirrorPrefs({ ...prefs, goal: "manual" });
     } finally { writes.current -= 1; read(); }
@@ -66,17 +71,15 @@ export default function WaterSection({ settings }: { settings: Settings }) {
     setWater((w) => {
       const b = w ?? cur;
       if ("unit" in p) return { ...b, prefs: { ...b.prefs, unit: p.unit } };
-      if ("mode" in p) return { ...b, prefs: { ...b.prefs, goal: p.mode } };
+      if ("mode" in p) return { ...b, prefs: { ...b.prefs, goal: p.mode },
+        stored: p.start ? { ...b.stored, water_goal_cups_training: p.start[0], water_goal_cups_rest: p.start[1] } : b.stored };
       return { ...b, prefs: { ...b.prefs, goal: "manual" }, stored: { ...b.stored, [goalColumnFor(p.dayType)]: p.cups } };
     });
     write(p);
   };
   const chooseMode = (mode: WaterGoalMode) => {
     if (mode === rest.mode) return;
-    if (mode === "manual" && !hasManualGoal(cur.stored)) {
-      change({ cups: training.autoCups, dayType: "training-10" }); change({ cups: rest.autoCups, dayType: "rest" }); return;
-    }
-    change({ mode });
+    change(mode === "manual" && !hasManualGoal(cur.stored) ? { mode, start: [training.autoCups, rest.autoCups] } : { mode });
   };
   const stepper = (label: string, cups: number, dayType: "training-10" | "rest") => (
     <div key={dayType} className="flex min-h-11 items-center justify-between gap-3">

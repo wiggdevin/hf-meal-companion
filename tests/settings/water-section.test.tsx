@@ -46,6 +46,15 @@ describe("Settings › Water", () => {
     fireEvent.click(screen.getByRole("button", { name: "Auto (from your weight)" }));
     await vi.waitFor(() => expect(water.setWaterPrefs).toHaveBeenCalledWith({ goal: "auto" }));
   });
+  it.each([["goals that were saved but not read yet", { water_goal_cups_training: 11, water_goal_cups_rest: 7 }, []],
+    ["no goals", {}, [[8, "training-10"], [8, "rest"]]]] as const)("My own goal starts from the account's %s", async (_name, stored, started) => {
+    renderWith({ stored: {}, prefs: {}, profileWeightKg: null });
+    water.setWaterPrefs.mockImplementation(async (patch) => { water.read = { stored, prefs: patch, profileWeightKg: null }; return patch; });
+    fireEvent.click(await screen.findByRole("button", { name: "My own goal" }));
+    await vi.waitFor(() => expect(water.readWaterSettings.mock.calls.length).toBeGreaterThanOrEqual(3));
+    expect(water.setWaterPrefs).toHaveBeenCalledExactlyOnceWith({ goal: "manual" });
+    expect(water.setGoal.mock.calls).toEqual(started);
+  });
   it("shows a goal set on another device and steps on from it, but not over a tap that is still being saved", async () => {
     const goals = (training: number, rest: number): WaterSettings => ({ profileWeightKg: null, prefs: { unit: "cups", goal: "manual" },
       stored: { water_goal_cups: training, water_goal_cups_training: training, water_goal_cups_rest: rest } });

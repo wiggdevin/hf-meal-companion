@@ -3,7 +3,7 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AccountHandle } from "@/lib/device/account";
 import { syncOnce } from "@/lib/sync/client";
-import { allOps, getRow } from "@/lib/sync/idb";
+import { allOps, appendOp, getRow, putRow } from "@/lib/sync/idb";
 import { captureTimeZone } from "@/lib/sync/settings";
 import { setGoal, setWaterPrefs } from "@/lib/water-client";
 import { resetTestAccount } from "@/tests/helpers/account";
@@ -20,7 +20,7 @@ beforeEach(async () => {
   server = new FakeSyncServer(); server.seed("user_settings", "settings", SAVED);
   online(true);
 });
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 const goal = () => setGoal(13, "training-10"), unit = () => setWaterPrefs({ unit: "oz" });
 const GOAL = { ...SAVED, water_goal_cups_training: 13, diet_prefs: { ...DIET, water: { unit: "ml", goal: "manual" } } };
@@ -35,6 +35,39 @@ it("does the same when the phone's time zone is already waiting to be sent", asy
   await captureTimeZone(h, "America/Denver");
   await goal();
   expect(await saved()).toMatchObject(GOAL);
+});
+
+const pullOnly = (async (...args: Parameters<typeof fetch>) => String(args[0]).includes("/api/sync/ops") ? new Response(null, { status: 503 }) : server.fetch(...args)) as typeof fetch;
+const sentLater = async () => {
+  for (let i = 1; i < 4; i += 1) { vi.setSystemTime(Date.now() + 3_600_000); await saved(); }
+  return server.row("user_settings", "settings");
+};
+
+it("reads again when another phone saved the first settings after this one found none", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  server = new FakeSyncServer(); vi.stubGlobal("fetch", pullOnly);
+  await captureTimeZone(h, "America/Denver");
+  await syncOnce(h).catch(() => undefined);
+  server.seed("user_settings", "settings", SAVED); online(true);
+  await goal();
+  expect(await sentLater()).toMatchObject(GOAL);
+});
+
+it("does not take a row that an older app version made here for the saved one", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  await putRow(h, "user_settings", "settings", { time_zone: "America/Denver", rev: 1 });
+  await appendOp(h, { op_id: crypto.randomUUID(), entity: "user_settings", entity_id: "settings", kind: "create", base_rev: null, payload: { time_zone: "America/Denver" }, client_ts: new Date().toISOString() });
+  await goal();
+  expect(await sentLater()).toMatchObject({ ...GOAL, time_zone: "America/Denver" });
+});
+
+it("gives up on a network that does not answer, and says so", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.stubGlobal("fetch", () => new Promise(() => {}));
+  const saving = expect(goal()).rejects.toThrow("The saved settings are not on this device yet.");
+  for (let i = 0; i < 40; i += 1) { await new Promise((done) => setImmediate(done)); await vi.advanceTimersByTimeAsync(500); }
+  await saving;
+  expect(await allOps(h)).toEqual([]);
 });
 
 it.each([["goal", goal, GOAL], ["unit", unit, UNIT]] as const)("offline it saves nothing and says so, and the %s goes through later", async (_name, edit, want) => {
