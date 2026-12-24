@@ -50,9 +50,9 @@ describe("the coach's memory in a turn", () => {
 
 const RULES = "REMEMBERING.";
 /** One turn: the message, what the model proposes, and what is saved on the reply. */
-async function say(userId: string, text: string, step: Row, over: { tables?: Record<string, Row[]>; deps?: Row; req?: Row } = {}) {
-  const d = makeDb(over.tables ?? {}), generate = modelSteps(finalStep("Okay.", step)); let n = 10;
-  const res = await runTurn(d.client, d.client, userId, { ...turnReq(text, over.req), tz: "America/New_York" } as never,
+async function say(userId: string, text: string, step: Row, over: { tables?: Record<string, Row[]>; deps?: Row; req?: Row; steps?: number } = {}) {
+  const d = makeDb(over.tables ?? {}), generate = modelSteps(...Array.from({ length: over.steps ?? 1 }, () => finalStep("Okay.", step))); let n = 10;
+  const res = await runTurn(d.client, d.client, userId, { ...turnReq(text, { showsMemory: true, ...over.req }), tz: "America/New_York" } as never,
     { classifyIntent: noClassify(), generate: generate as never, ports: emptyPorts() as never, now: () => Date.parse("2026-12-24T16:00:00Z"), newId: () => uid(String(n++)), ...over.deps } as never);
   const saved = msgWrites(d.writes).find((w) => w.row.role === "assistant")!.row;
   return { res, calls: saved.tool_calls as Row, threads: d.writes.filter((w) => w.table === "coach_threads"), prompt: promptOf(generate) };
@@ -79,12 +79,36 @@ describe("what a turn learns", () => {
     expect(calls).not.toHaveProperty("memory"); expect(calls).not.toHaveProperty("memoryTried");
     expect(res.messages.at(-1)).toMatchObject({ memory: { notes: [], asks: [{ topic: "health", text: "Has asthma" }] } });
   });
-  it("learns nothing with the switch off or from a connected app, and the reply does not claim it", async () => {
-    for (const [who, deps, tables] of [[OTHER, {}, TABLES()], [ME, { connected: true }, {}]] as const) {
-      const { calls, prompt: text, res } = await say(who, "I train at noon on weekdays", { text: "I'll remember that. Lunch is at noon.", memory: [NOON] }, { deps, tables });
+  it("learns nothing with the switch off, from a connected app or where no line shows it, and the reply does not claim it", async () => {
+    for (const [who, deps, tables, req] of [[OTHER, {}, TABLES(), {}], [ME, { connected: true }, {}, {}], [ME, {}, {}, { showsMemory: undefined }], [ME, {}, {}, { surface: "recipes", showsMemory: undefined }]] as const) {
+      const { calls, prompt: text, res } = await say(who, "I train at noon on weekdays", { text: "I'll remember that. Lunch is at noon.", memory: [NOON] }, { deps, tables, req });
       expect(text).not.toContain(RULES); expect(Object.keys(calls).filter((k) => k.startsWith("memory"))).toEqual([]);
-      expect(replyOf(res)).toMatch(/^Lunch is at noon\. That is not in my memory\./);
+      expect(replyOf(res)).toMatch(/^Lunch is at noon\.\n\nI can use that in this chat, but it is not in my memory\./);
     }
+  });
+  it("takes the short name from the list that the model saw, says what the fact was, and lets the reply say it", async () => {
+    // m1 in the table is refused today, so the model's m1 is the next one.
+    const tables = { coach_memories: [fact(ME, "0", "Allergic to peanuts", { learned_at: "2026-12-23T12:00:00Z" }), ...TABLES().coach_memories] };
+    const { calls, res } = await say(ME, "Forget when I work nights", { text: "Removed. I will not use that again.", memory: ["life||Forget when I work nights|m1"] }, { tables });
+    expect(calls).toMatchObject({ memory: [{ id: uid("1"), op: "remove", status: "kept" }], memoryTried: true, memoryWas: { [uid("1")]: { topic: "life", text: "Works nights on Sundays" } } });
+    expect(replyOf(res)).toBe("Removed. I will not use that again.");
+    const none = await say(ME, "Delete the eggs I logged", { text: "Removed.", memory: ["life||Delete the eggs|m1"] }, { tables, steps: 2 });
+    expect(none.calls).not.toHaveProperty("memory"); expect(replyOf(none.res)).toMatch(/^I have not logged that yet/);
+  });
+  it("reads a short answer with the question of the chat", async () => {
+    const threadId = uid("7"), tables = { coach_threads: [{ id: threadId, user_id: ME, kind: "chat", summary: null }],
+      coach_messages: [{ id: uid("70"), thread_id: threadId, user_id: ME, role: "assistant", content: "Do you train in the morning?", tool_calls: null, created_at: "2026-12-24T15:59:00Z" }] };
+    const { calls } = await say(ME, "Yes", { memory: ["training|Trains in the morning|Yes"] }, { tables, req: { threadId } });
+    expect(calls.memory).toMatchObject([{ op: "add", body: "Trains in the morning" }]);
+  });
+  it("leaves a taste to the card of the same turn", async () => {
+    const { calls, res } = await say(ME, "I hate mushrooms", { text: "I'll remember that.", memory: [] });
+    expect(replyOf(res), "the card asks for it").toBe("I'll remember that."); expect(calls).not.toHaveProperty("memory");
+  });
+  it("keeps what else they said beside a card", async () => {
+    const { calls } = await say(ME, "I hate mushrooms and I train at noon on weekdays", { memory: ["food|Dislikes mushrooms|I hate mushrooms", NOON] });
+    expect((calls.blocks as Row[]).map((b) => b.kind)).toContain("dietary_profile_proposal");
+    expect(calls.memory).toMatchObject([{ body: "Trains at noon on weekdays" }]); expect(calls.memory).toHaveLength(1);
   });
   it("keeps the line when the meal check writes the message again", async () => {
     const seen: unknown[] = [], sanity = (_c: unknown, _u: string, _m: string, calls: Row) => { seen.push(calls); return { actions: [], settled: Promise.resolve() }; };
@@ -92,5 +116,7 @@ describe("what a turn learns", () => {
     const food = { foodRefId: uid("1a"), name: "rice", brand: null, kcalPer100g: 130, proteinPer100g: 3, carbsPer100g: 28, fatPer100g: 0, prefStatus: "eats" };
     await say(ME, "Log 100 g rice for breakfast. I train at noon on weekdays", { actions: [log], memory: [NOON] }, { deps: { sanity, ports: emptyPorts({ searchFoods: async () => [food] }) } });
     expect(seen).toMatchObject([{ memory: [{ status: "kept", body: "Trains at noon on weekdays" }] }]);
+    const { res } = await say(ME, "Log 100 g rice for breakfast", { text: "Noted. Rice is on your plate.", actions: [log] }, { deps: { ports: emptyPorts({ searchFoods: async () => [food] }) } });
+    expect(replyOf(res), "it notes a meal").not.toContain("not in my memory");
   });
 });

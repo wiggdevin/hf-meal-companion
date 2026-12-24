@@ -38,6 +38,8 @@ export type CoachTurnRequest = {
   surface?: CoachSurface; scope?: CoachScope; planSource?: PlanSource; planSkipped?: string[];
   historySourceThreadId?: string; attachment?: CoachAttachment;
   recentEntries?: { entryId: string; what: string }[];
+  /** Set by a chat that shows under a reply what the coach remembered. Without it the coach learns nothing. */
+  showsMemory?: boolean;
 };
 
 export type CoachSuggestion = {
@@ -71,7 +73,7 @@ export const coachTurnRequestSchema: z.ZodType<CoachTurnRequest> = z.object({
   surface: z.enum(COACH_SURFACES).optional(), planSource: planSourceSchema.optional(),
   planSkipped: planSkippedSchema.optional(), historySourceThreadId: z.uuid().optional(),
   recentEntries: z.array(z.object({ entryId: z.uuid(), what: z.string().min(1).max(120) })).max(20).optional(),
-  attachment: coachAttachmentSchema.optional(), scope: coachScopeSchema.optional(),
+  attachment: coachAttachmentSchema.optional(), scope: coachScopeSchema.optional(), showsMemory: z.boolean().optional(),
 }).superRefine((value, ctx) => {
   const issue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
   if (value.scope && (value.surface || value.planningSlot || value.planSlot)) {

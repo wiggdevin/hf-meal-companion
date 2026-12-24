@@ -64,6 +64,7 @@ export default function CoachMemorySection() {
       if (now && next.op === "add" && isCurrent(h)) res = await changeCoachMemory(h, { op: "edit", id: now.id, rev: now.rev, text: next.text });
       if (!isCurrent(h)) return null;
       if (res.state === "refused") return FACT_REFUSED[res.why];
+      if (res.state === "off") return COACH_MEMORY_COPY.off;
       if (res.state !== "done") return res.state === "offline" ? COACH_MEMORY_COPY.offline : COACH_MEMORY_COPY.retry;
       if (run === latest.current) setMemory(res.memory);
       if (now && res.status === "changed" && next.op !== "add") { setEditing(now); return `Another device changed this to “${now.text}”. Try again if you still want your change.`; }

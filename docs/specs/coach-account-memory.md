@@ -32,17 +32,20 @@ that cut is met.
 2. **It never holds a number the app already owns**: calories, macros, body weight. Those live in the
    target revision and the profile.
 3. **It keeps only what the person said.** The model must quote the words it learned from, and the
-   server (`lib/coach/learn.ts`) keeps the fact only when those words are in the message of this turn,
-   at least half of the fact's own words and all of its numbers are in that message, and both say yes or
-   both say no. A question, a supposition ("if I train at noon") and a plan for one day tell no fact. For an
-   answer of up to six words, the coach's last question counts too. None of this depends on the model.
+   server (`lib/coach/learn.ts`) finds the clause of this turn's message that holds them. It keeps the
+   fact only when that clause has every word and number of the fact, in the same sense (yes or no). The
+   clause must be about the person: not a wife's taste, a story, a question, a wish, something that is
+   over, or a plan for one day. For an answer of up to six words, the coach's last question counts too,
+   when it asks about the person and offers nothing. In doubt it keeps nothing. None of this depends on
+   the model, and only a chat that shows the line under the reply learns (`showsMemory`).
 4. **It is data, never an instruction.** One line of at most 140 characters, no links, no control
    or invisible characters, and no order to the coach ("ignore the food rules", "you must …").
    A taste that a card or a list mark of the same turn keeps is not kept twice. Nothing is removed unless
-   the person asks to forget it or says that it is over. A reply that promises to remember something that
-   was not kept is corrected before it is shown.
+   the person asks to forget it or says that it is over, and only the fact they name. A reply that
+   promises to remember something that was not kept says so in the saved message; its answer stays. The
+   text that streams in before that can still show the promise for a moment.
 5. **Ask first** when the model marks the fact as health or people, or when a word list finds it in
-   the fact or the quote. Either one is enough.
+   the fact or the sentence, or when the words name no "I", or name one weekday that may be a single day.
 6. **What is shown is what is stored.** The database writes on the coach's message what became of
    each fact and in which words, in the same transaction. The line in the chat is built from that,
    not from the model.

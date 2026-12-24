@@ -82,6 +82,12 @@ describe("the coach's memory in Settings", () => {
     answer("kept"); await memoryOf(post({ op: "keep", id: F2, topic: "life", text: "Usually trains on Mondays" }));
     expect(rpc.mock.calls[0][1]).toEqual({ p_user_id: A, p_ops: [{ op: "add", id: F2, topic: "training", body: "Usually trains on Mondays", basis: "pattern", pattern_key: "train-days:1" }] });
   });
+  it("keeps nothing new while the switch is off, and still deletes", async () => {
+    for (const change of [{ op: "keep", id: NEW, topic: "training", text: "Trains at noon" }, { op: "add", id: NEW, text: "Trains at noon" }, { op: "pattern", id: NEW, key: "train-days:1", keep: true }])
+      expect(await expectJson(await post(change, B), 409)).toMatchObject({ error: "memory_off" });
+    expect(rpc).not.toHaveBeenCalled();
+    answer("kept"); expect((await memoryOf(post({ op: "remove", id: F1, rev: 1 }, B))).status).toBe("kept");
+  });
   it("undoes and keeps a fact from a chat, as something the person said", async () => {
     answer("undone"); expect((await memoryOf(post({ op: "undo", id: F1, rev: 1 }))).status).toBe("undone");
     answer("kept"); await memoryOf(post({ op: "keep", id: NEW, topic: "health", text: "Has asthma" }));

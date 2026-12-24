@@ -85,6 +85,11 @@ export async function changeCoachMemory(client: SupabaseClient, admin: SupabaseC
     ok(await admin.from("coach_memories").delete().eq("user_id", userId), "coach memory clear", UNAVAILABLE);
     return "kept";
   }
+  // Off means off, for a tap on an older message too.
+  if (change.op === "add" || change.op === "keep" || (change.op === "pattern" && change.keep)) {
+    const set = ok(await client.from("coach_memory_settings").select("learning").eq("user_id", userId).maybeSingle(), "coach memory switch", UNAVAILABLE) as { learning: boolean } | null;
+    if (set?.learning === false) throw new HttpError(409, "memory_off", "The memory is off.");
+  }
   if (change.op === "remove" || change.op === "undo") return (await writeCoachMemory(admin, userId, [change]))[0];
   if (change.op === "pattern") {
     const fact = patternFact(change.key); if (!fact) throw new HttpError(400, "bad_request", "No such pattern.");

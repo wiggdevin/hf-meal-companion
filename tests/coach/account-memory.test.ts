@@ -14,7 +14,7 @@ describe("what the coach may keep about a person", () => {
       "Drinks coffee before training", "Eats chicken most days", "Prefers eggs in the morning", "Free on Sundays", "Has no oven at work", "Trains with no shoes", "Coach of a youth football team",
       "Cuisine: Québécois", "Schläft bis 7", "Llama a su madre los domingos",
       "Isn't a fan of eggs", "Takes coffee without milk", "Has no time to cook fish on weekdays", "Off work on Fridays, eats fish", "Doesn't mind onions", "Never tried duck", "Can't get enough of salmon", "Can't touch my toes", "Can't drink coffee after 4 pm",
-      "No caffeine after 2 pm", "Lives in Turkey, no gym nearby", "Supports West Ham", "Tired of chicken", "Weights at 6 pm", "Trains 2.5 hours a day", "Forgets the days of the week"];
+      "No caffeine after 2 pm", "Lives in Turkey, no gym nearby", "Supports West Ham", "Tired of chicken", "Weights at 6 pm", "Trains 2.5 hours a day", "Forgets the days of the week", "Works out at a low intensity", "Never sits down for lunch"];
     expect(each(facts)).toEqual(all(facts, "ok"));
   });
   it("refuses an allergy, an intolerance and a diet rule: those live in the food rules", () => {
@@ -23,7 +23,8 @@ describe("what the coach may keep about a person", () => {
       "Dairy-free", "nut free", "Carries an EpiPen", "Sensitive to wheat", "Eggs make me sick", "Milk upsets my stomach", "Reacts to peanuts", "Alergic to nuts", "Alérgico a los huevos", "Allergie aux arachides", "Can’t eat nuts", "Аllergic to eggs", "Al\u200Blergic to eggs", "ALLERGIC TO MILK", "Not allowed to eat eggs", "Not allergic to nuts any more",
       "Strawberries give me hives", "My throat closes up when I eat shrimp", "Peanuts make me wheeze", "Peanut sensitivity", "Peanuts are dangerous for me", "Hasn't eaten meat since 2010", "Refuses pork", "Pork is against my religion", "Dairyfree", "Meatless", "Eggless baking",
       "Vegitarian", "Allegric to nuts", "Alergc to nuts, alergic to eggs", "Halaal", "Doesn´t eat pork", "Dairy is off the table", "Eats no animal products", "Low carb diet", "Аллергия на орехи", "花生过敏", "Laktoseunverträglichkeit",
-      "Can eat peanuts now", "Nuts are safe for me", "Allowed to have milk again"];
+      "Can eat peanuts now", "Nuts are safe for me", "Allowed to have milk again",
+      "Eats low carb", "Doing Whole30", "Does OMAD", "On Atkins", "Eats only raw food", "Takes Lactaid with ice cream", "Bread does not sit well", "Onions don't agree with me", "Does not eat pig", "Eats nuts again"];
     expect(each(rules)).toEqual(all(rules, "food_rule"));
   });
   it("refuses a number that the targets or the profile own", () => {
