@@ -1,4 +1,5 @@
 import type { DraftItem, ProposeResponse } from "@/lib/capture/types";
+import { textNames } from "@/lib/policy/allergens";
 import type { PolicyVerdict } from "@/lib/policy/constraints";
 import type { DeterministicSanity } from "@/lib/log/sanity-types";
 import { attachDeterministicSanity } from "@/lib/server/coach-sanity";
@@ -17,16 +18,10 @@ export type DraftContext = {
 };
 
 const clamp01 = (n: number): number => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0);
-const ALLERGEN_KEYWORDS: [string, string[]][] = [
-  ["gluten", ["wheat", "barley", "rye", "spelt", "gluten", "malt", "semolina", "farro", "couscous", "seitan"]],
-  ["dairy", ["milk", "cheese", "butter", "cream", "whey", "casein", "caseinate", "butterfat", "yogurt", "yoghurt", "lactose", "ghee", "kefir"]],
-  ["apple", ["apple", "apples"]],
-];
-
+/** Reads a label with the app's own allergen words, so cocoa butter and coconut milk are not dairy here either. */
 export function allergenTagsFromIngredients(text: string | undefined | null): string[] | null {
   if (!text || text.trim().length === 0) return null;
-  const lower = text.toLowerCase();
-  return ALLERGEN_KEYWORDS.filter(([, words]) => words.some((w) => new RegExp(`\\b${w}\\b`).test(lower))).map(([tag]) => tag);
+  return ["gluten", "dairy", "apple"].filter((tag) => textNames(tag, text));
 }
 
 export function buildDraft(
