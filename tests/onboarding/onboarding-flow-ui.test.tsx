@@ -88,7 +88,8 @@ import FirstRun from "@/components/jados/FirstRun";
 import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
 import { ONBOARDING_SYNC_WARNING } from "@/lib/profile/onboarding-client";
 import { buildCompletedSettings, createOnboardingState, onboardingReducer } from "@/lib/profile/onboarding-state";
-import { defaultSettings } from "@/lib/store";
+import { todayIso } from "@/lib/settings/date";
+import { defaultSettings, updateDay } from "@/lib/store";
 import type { Settings } from "@/lib/types";
 import { allEatsMarks, answeredProfile } from "./_helpers";
 
@@ -254,6 +255,23 @@ describe("completion drain, zero-food pilot, and device offer", () => {
     expect([order, btn("Skip for now").disabled, h.persist.skip.mock.calls.length, h.sync.flushOutboxNow.mock.calls.length])
       .toEqual([["drain"], false, 1, 3]);
     expect(h.nav.replace).not.toHaveBeenCalled();
+  });
+
+  it("shows the plan for the latest weigh-in, not for an older profile weight", async () => {
+    const plan = () => screen.getByText(/^Estimated from your body/).parentElement!.textContent;
+    const base = answeredProfile({ onboardedAt: h.mirror.AT, weightKg: 90 });
+    let v = openFlow({ onFinished: vi.fn() }, base); const older = plan(); v.unmount();
+    updateDay(todayIso(), { weightLb: 154 });
+    v = openFlow({ onFinished: vi.fn() }, base); const shown = plan(); v.unmount();
+    updateDay(todayIso(), { weightLb: undefined });
+    v = openFlow({ onFinished: vi.fn() }, { ...base, weightKg: 154 / 2.2046226218 }); expect(shown).toEqual(plan()); v.unmount();
+    expect(shown).not.toEqual(older);
+    // The number of meals, and so of proteins the plan asks for, comes from the same weigh-in.
+    h.starter.marks = allEatsMarks(); for (const id of ["p4", "p5", "p6"]) delete h.starter.marks[id];
+    const light = { ...base, mealsPerDay: undefined };
+    v = openFlow({ onFinished: vi.fn() }, light); expect(btn("Use this plan").disabled).toBe(true); v.unmount();
+    updateDay(todayIso(), { weightLb: 110 });
+    openFlow({ onFinished: vi.fn() }, light); expect(btn("Use this plan").disabled).toBe(false);
   });
 
   it("keeps saved diet rules when the preferences step is passed without a change", async () => {
