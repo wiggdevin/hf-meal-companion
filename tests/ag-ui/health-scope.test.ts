@@ -20,11 +20,13 @@ async function portsFor(scopes: string[]) {
   await (await POST(new Request("https://app.test/api/ag-ui", { method: "POST", headers: { authorization: "Bearer test" },
     body: JSON.stringify({ threadId: "t", runId: "r", messages: [{ id: "m", role: "user", content: "How did I sleep?" }] }) }))).text();
   expect(runTurn).toHaveBeenCalledOnce();
-  return runTurn.mock.calls[0][4].ports as { bodyDays?: () => Promise<unknown> } | undefined;
+  return runTurn.mock.calls[0][4].ports as { bodyDays?: () => Promise<unknown>; training?: () => Promise<unknown> } | undefined;
 }
 
-it("reads sleep and body data for a connection only when it holds health:read", async () => {
-  await expect((await portsFor(["read"]))?.bodyDays?.()).rejects.toMatchObject({ status: 403 });
+it("reads sleep, body and training data for a connection only when it holds health:read", async () => {
+  const ports = await portsFor(["read"]);
+  await expect(ports?.bodyDays?.()).rejects.toMatchObject({ status: 403 });
+  await expect(ports?.training?.()).rejects.toMatchObject({ status: 403 });
   runTurn.mockReset();
-  expect((await portsFor(["read", "health:read"]))?.bodyDays).toBeUndefined();
+  expect(await portsFor(["read", "health:read"])).toBeUndefined();
 });

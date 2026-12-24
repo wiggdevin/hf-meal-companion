@@ -25,14 +25,18 @@ const hoursText = (minutes: number) => { const all = Math.round(minutes); return
 const said = (field: Field, value: number): [string, string | number] =>
   field === "sleep_minutes" || field === "nap_minutes" ? [field === "nap_minutes" ? "nap" : "sleep", hoursText(value)] : [field, Math.round(value * 10) / 10];
 
+/** The one range rule of the coach's day lookups. */
+export function checkDays(from: string, to: string): void {
+  const span = isCalendarDate(from) && isCalendarDate(to) ? spanDays(from, to) : 0;
+  if (span < 1 || span > MAX_BODY_DAYS) throw new HttpError(400, "bad_range", `Ask for 1 to ${MAX_BODY_DAYS} days, from before to.`);
+}
 export type BodyDays = { days: Record<string, unknown>[]; averages: Record<string, { average: string | number; days: number }>; weight_unit: "kg" | "lb" };
 
 /** Each day of the range that holds something. A night counts for the morning it ended, so last night is in today's row. */
 export async function bodyDays(
   client: SupabaseClient, userId: string, { from, to }: { from: string; to: string }, clock: { tz: string; today: string },
 ): Promise<BodyDays> {
-  const span = isCalendarDate(from) && isCalendarDate(to) ? spanDays(from, to) : 0;
-  if (span < 1 || span > MAX_BODY_DAYS) throw new HttpError(400, "bad_range", `Ask for 1 to ${MAX_BODY_DAYS} days, from before to.`);
+  checkDays(from, to);
   const [first, last] = [addIsoDays(from, -1), addIsoDays(to, -1)], reach = nightReach(first, last);
   const [merged, typed, water, settings] = await Promise.all([
     mergedDays(client, userId, reach.from, reach.to), listManualSleep(client, userId, reach.from, reach.to),

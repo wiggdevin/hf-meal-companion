@@ -22,9 +22,8 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 /** A token reads sleep, workouts and body data only with `health:read`, so its lookups are the stricter of the MCP server's two rules (`read` alone gives the daily figures there). */
-const noHealth: StageDeps["ports"] = {
-  bodyDays: async () => { throw new HttpError(403, "forbidden", "This connection may not read sleep or body data."); },
-};
+const refused = async () => { throw new HttpError(403, "forbidden", "This connection may not read sleep, body or training data."); };
+const noHealth: StageDeps["ports"] = { bodyDays: refused, training: refused };
 
 async function answer(req: Request, startedAt: number, ctx: ToolContext, client: SupabaseClient, ports?: StageDeps["ports"]) {
   const raw = await readCappedText(req);

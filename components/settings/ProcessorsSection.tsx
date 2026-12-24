@@ -6,7 +6,7 @@ import { CAPTION, CARD_TITLE } from "@/components/settings/settings-styles";
 export const PROCESSORS: readonly { name: string; what: string }[] = [
   { name: "Supabase", what: "Stores your account, logs, plans and settings." },
   { name: "Vercel", what: "Runs the app's servers." },
-  { name: "Google Gemini", what: "Reads coach messages and what the coach looks up for them (such as sleep or weight), meals you describe, voice notes, photos and plan documents, and writes the weekly review." },
+  { name: "Google Gemini", what: "Reads coach messages and what the coach looks up for them (such as sleep, weight or workouts), meals you describe, voice notes, photos and plan documents, and writes the weekly review." },
   { name: "OpenRouter", what: "Reads meals you describe, meal and label photos and plan documents, and can answer the coach. It passes each request to the model it names." },
   { name: "TypeSafe (Jev)", what: "Sorts short text: what a coach message asks for, your likes and dislikes, food facts, the order of suggestions, and whether a coach reply matches what it did." },
   { name: "USDA FoodData Central and Open Food Facts", what: "Receive the barcode number when you scan a product." },

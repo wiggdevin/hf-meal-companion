@@ -103,6 +103,20 @@ export async function sessionsOnDate(
   }
   return { sessions, unreadable: bad };
 }
+/** The live sessions that began in a range of dates in their own zone, and the finished ones with these ids. A finished one is found by
+ *  the id its workout carries: the person can move that workout to another time or day, or delete it. */
+export async function sessionsBehind(
+  client: SupabaseClient, userId: string, { from, to }: { from: string; to: string }, finishedIds: readonly string[],
+): Promise<{ found: TrainingSession[]; unreadable: number }> {
+  const [live, done] = await Promise.all([
+    client.from(TABLE).select(COLS).eq("user_id", userId).in("status", ["active", "paused"]).order("started_at", { ascending: false }).limit(5),
+    finishedIds.length ? client.from(TABLE).select(COLS).eq("user_id", userId).in("id", [...finishedIds]).eq("status", "finished") : { data: [], error: null },
+  ]);
+  const inRange = (r: Row) => { const day = isZone(r.tz) ? localDateOf(r.started_at, r.tz) : from; return day >= from && day <= to; };
+  const rows = [...((q(live, "training_sessions live read") ?? []) as unknown as Row[]).filter(inRange), ...(q(done, "training_sessions finished read") ?? []) as unknown as Row[]];
+  const found = rows.map(parsed).filter((s) => s !== null);
+  return { found, unreadable: rows.length - found.length };
+}
 export async function priorPerformance(client: SupabaseClient, userId: string, exercise: string, exceptId: string | null): Promise<PriorPerformance | null> {
   let query = client.from(TABLE).select(COLS).eq("user_id", userId).eq("status", "finished").contains("exercise_keys", arrayOf(exerciseKey(exercise)));
   if (exceptId !== null) query = query.neq("id", exceptId);

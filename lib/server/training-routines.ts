@@ -31,12 +31,16 @@ function fromRow(row: RoutineRow): TrainingRoutine {
   logUnreadable(TABLE, "id", row.id, parsed.error.issues);
   throw new HttpError(409, "routine_unreadable", "A saved routine could not be read.");
 }
-export async function listTrainingRoutines(client: SupabaseClient, userId: string): Promise<TrainingRoutine[]> {
-  return (await fetchAllRows<RoutineRow>(async (from, to) => ({
-    data: q(await client.from(TABLE).select(COLS).eq("user_id", userId)
-      .order("created_at", { ascending: true }).order("id", { ascending: true }).range(from, to), "training_routines list") as unknown as RoutineRow[] | null,
-    error: null,
-  }))).map(fromRow);
+const allRows = (client: SupabaseClient, userId: string) => fetchAllRows<RoutineRow>(async (from, to) => ({
+  data: q(await client.from(TABLE).select(COLS).eq("user_id", userId)
+    .order("created_at", { ascending: true }).order("id", { ascending: true }).range(from, to), "training_routines list") as unknown as RoutineRow[] | null,
+  error: null,
+}));
+export const listTrainingRoutines = async (client: SupabaseClient, userId: string): Promise<TrainingRoutine[]> => (await allRows(client, userId)).map(fromRow);
+/** For a reader that can say "one could not be read" and still use the others. */
+export async function readableRoutines(client: SupabaseClient, userId: string): Promise<{ routines: TrainingRoutine[]; unreadable: number }> {
+  const rows = await allRows(client, userId), routines = rows.flatMap((row) => { try { return [fromRow(row)]; } catch { return []; } });
+  return { routines, unreadable: rows.length - routines.length };
 }
 /** Creates (`baseRev === 0`) or CAS-updates (`baseRev >= 1`), treating identical retries as idempotent. */
 export async function saveTrainingRoutine(client: SupabaseClient, userId: string, input: z.infer<typeof trainingRoutineSaveSchema>, now: Date = new Date()): Promise<TrainingRoutine> {
