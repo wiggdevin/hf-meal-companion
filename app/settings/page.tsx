@@ -25,6 +25,7 @@ import { CAPTION, CARD_TITLE } from "@/components/settings/settings-styles";
 import TargetsSection from "@/components/settings/TargetsSection";
 import CuisinesSection from "@/components/settings/CuisinesSection";
 import FoodWorldSection from "@/components/settings/FoodWorldSection";
+import CoachMemorySection from "@/components/settings/CoachMemorySection";
 import BackgroundSection from "@/components/settings/BackgroundSection";
 import CompanionSection from "@/components/settings/CompanionSection";
 import ProcessorsSection from "@/components/settings/ProcessorsSection";
@@ -130,6 +131,7 @@ export default function SettingsPage() {
       {profileOpen && <OnboardingFlow initial={0} returnTo="/settings" offerDevice={setup}
         onFinished={() => { setProfileOpen(false); globalThis.dispatchEvent?.(new Event(SYNCED_EVENT)); retryTargets(); }} />}
       <WaterSection settings={settings} /><CuisinesSection settings={settings} /><FoodWorldSection />
+      <CoachMemorySection />
       {COMPANION_UI_ENABLED && <CompanionSection />}
       <BackgroundSection><CompanionPicker /></BackgroundSection><HowItWorksCard />
       <ScheduleSection shiftMinutes={settings.shiftMinutes} slotTimes={settings.slotTimes} timeZone={settings.timeZone}

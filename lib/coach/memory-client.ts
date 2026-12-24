@@ -1,0 +1,34 @@
+/** Online-only client of the coach's memory (GET/POST /api/coach/memory). */
+import { FACT_TOPICS, MEMORY_STATUSES, type CoachFact, type CoachMemory, type MemoryChange, type MemoryStatus } from "@/lib/coach/account-memory";
+import { accountFetch, accountJson, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
+
+const ENDPOINT = "/api/coach/memory", BASES: readonly unknown[] = ["said", "typed", "pattern"];
+export type MemoryRead = { state: "read"; memory: CoachMemory } | { state: "offline" | "unavailable" | "failed" };
+export type MemoryChanged = { state: "done"; status: MemoryStatus; memory: CoachMemory } | { state: "offline" | "failed" };
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const isFact = (v: unknown): v is CoachFact => isObj(v) && typeof v.id === "string" && typeof v.text === "string" && v.text !== "" && typeof v.learnedAt === "string"
+  && Number.isInteger(v.rev) && BASES.includes(v.basis) && (FACT_TOPICS as readonly unknown[]).includes(v.topic);
+function memoryIn(body: unknown): CoachMemory | null {
+  const m = isObj(body) ? body.memory : null;
+  return isObj(m) && typeof m.learning === "boolean" && Array.isArray(m.facts) && m.facts.every(isFact) ? { learning: m.learning, facts: m.facts } : null;
+}
+
+export async function readCoachMemory(h: AccountHandle): Promise<MemoryRead> {
+  if (navigator.onLine === false) return { state: "offline" };
+  try {
+    const res = await accountFetch(h, ENDPOINT, { cache: "no-store" }, { budget: "prefs" });
+    if (res.status === 503) return { state: "unavailable" };
+    const memory = res.ok ? memoryIn(await accountJson<unknown>(h, res)) : null;
+    return memory ? { state: "read", memory } : { state: "failed" };
+  } catch (e) { rethrowAccountChanged(e); return { state: "failed" }; }
+}
+
+export async function changeCoachMemory(h: AccountHandle, change: MemoryChange): Promise<MemoryChanged> {
+  if (navigator.onLine === false) return { state: "offline" };
+  try {
+    const res = await accountFetch(h, ENDPOINT, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(change) }, { budget: "commit" });
+    const body = res.ok ? await accountJson<unknown>(h, res) : null, memory = memoryIn(body), status = isObj(body) ? MEMORY_STATUSES.find((s) => s === body.status) : undefined;
+    return memory && status ? { state: "done", status, memory } : { state: "failed" };
+  } catch (e) { rethrowAccountChanged(e); return { state: "failed" }; }
+}

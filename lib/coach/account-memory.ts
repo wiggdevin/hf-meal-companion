@@ -14,6 +14,11 @@ export type FactBasis = "said" | "typed" | "pattern";
 export type CoachFact = { id: string; topic: FactTopic; text: string; basis: FactBasis; learnedAt: string; rev: number };
 export type CoachMemory = { learning: boolean; facts: CoachFact[] };
 export const FACT_MAX = 140, FACTS_MAX = 60;
+/** A change the person makes in Settings, and what became of it. */
+export type MemoryChange = { op: "add"; id: string; text: string } | { op: "edit"; id: string; rev: number; text: string }
+  | { op: "remove"; id: string; rev: number } | { op: "clear" } | { op: "learning"; on: boolean };
+export const MEMORY_STATUSES = ["kept", "known", "full", "changed", "gone", "undone"] as const;
+export type MemoryStatus = (typeof MEMORY_STATUSES)[number];
 export type FactProblem = "empty" | "long" | "food_rule" | "number" | "instruction";
 export type FactCheck = { ok: true; text: string } | { ok: false; why: FactProblem };
 
