@@ -1,5 +1,5 @@
 """scripts/ops-check.py (OD02): alert rules and the one-issue-per-outage sync, with no network."""
-import datetime as dt, importlib.util, unittest
+import contextlib, datetime as dt, importlib.util, io, unittest
 from pathlib import Path
 from unittest.mock import patch
 spec = importlib.util.spec_from_file_location("ops_check", Path(__file__).resolve().parents[2] / "scripts/ops-check.py")
@@ -62,6 +62,31 @@ class RulesTest(unittest.TestCase):
         with patch.object(ops, "request_json", side_effect=lambda *a, **k: next(answers)):
             probes = ops.probe_health("https://example.test/", sleep=pauses.append)
         self.assertEqual((len(probes), pauses), (2, [ops.HEALTH_PAUSE_SECONDS]))
+class RefusedRequestTest(unittest.TestCase):
+    def run_main(self, error):
+        """main() with a healthy site and a management API that raises error(url): the exit code and every printed line."""
+        def urlopen(req, timeout=None):
+            if req.full_url == "https://health.test/api/health":
+                answer = io.BytesIO(b'{"ok": true, "db": "ok"}'); answer.status = 200
+                return answer
+            self.assertEqual(req.full_url, "https://api.supabase.com/v1/projects/fake-ref/database/query")
+            self.assertEqual(req.get_header("Authorization"), "Bearer fake-key")
+            raise error(req.full_url)
+        env = {"HEALTH_URL": "https://health.test", "SUPABASE_ACCESS_TOKEN": "fake-key", "SUPABASE_PROJECT_REF": "fake-ref"}
+        out = io.StringIO()
+        with (patch.object(ops.urllib.request, "urlopen", urlopen), patch.dict(ops.os.environ, env, clear=True),
+              contextlib.redirect_stdout(out), contextlib.redirect_stderr(out)):
+            code = ops.main([])
+        return code, out.getvalue().splitlines()
+    def test_refusal_reports_the_endpoint_name_and_status_only(self):
+        rest = ["ops check: health: ok", "ops check: GITHUB_TOKEN / GITHUB_REPOSITORY not set, issues not filed"]
+        for status in (400, 401, 403, 429, 503):
+            refused = lambda url: ops.urllib.error.HTTPError(url, status, "fake-reason", {"X-Fake": "fake-header"},
+                                                             io.BytesIO(b'{"message": "fake-body"}'))
+            line = f"ops check: database state unreadable (Management API database query: HTTP {status}); its issues are unchanged"
+            self.assertEqual(self.run_main(refused), (1, [line, *rest]))
+        line = "ops check: database state unreadable (URLError); its issues are unchanged"
+        self.assertEqual(self.run_main(lambda url: ops.urllib.error.URLError(f"fake-reason {url}")), (1, [line, *rest]))
 class FakeIssues:
     def __init__(self, issues, labelled=True): self.issues, self.labelled, self.calls = issues, labelled, []
     def __call__(self, url, headers, body, method):

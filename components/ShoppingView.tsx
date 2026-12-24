@@ -14,7 +14,7 @@ import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFe
 import Segmented, { tabId } from "@/components/ui/Segmented";
 import { formatUnknownError } from "@/lib/errors/user-message";
 import { identityKey } from "@/lib/shopping/aggregate";
-import type { ShoppingPreviewInput } from "@/lib/shopping/contracts";
+import type { ShoppingDraft, ShoppingPreviewInput } from "@/lib/shopping/contracts";
 import { currentWindowChecked, localToday, shoppingRange } from "@/lib/shopping/labels";
 import type { IngredientIdentity, PantryItem, ShoppingLine } from "@/lib/shopping/types";
 import { pantryNeedsReconfirm } from "@/lib/shopping/value";
@@ -37,13 +37,15 @@ export default function ShoppingView({
   buildSlot, onPantryPhoto, extras, recipeSearch,
 }: ShoppingViewProps) {
   const [draft, setDraft] = useState(initialDraft);
-  const ext = { title: initialDraft.title, currency: initialDraft.currency, budgetAmount: initialDraft.budgetAmount };
+  const ext = { title: initialDraft.title, currency: initialDraft.currency, budgetAmount: initialDraft.budgetAmount,
+    priceMode: initialDraft.priceMode };
   const [seenExt, setSeenExt] = useState(ext);
-  if (seenExt.title !== ext.title || seenExt.currency !== ext.currency || seenExt.budgetAmount !== ext.budgetAmount) {
+  if (seenExt.title !== ext.title || seenExt.currency !== ext.currency || seenExt.budgetAmount !== ext.budgetAmount
+    || seenExt.priceMode !== ext.priceMode) {
     setSeenExt(ext); setDraft((cur) => ({ ...cur, ...ext }));
   }
   const [tab, setTab] = useState<ShopTab>("list"), [busy, setBusy] = useState(false);
-  const [prepared, setPrepared] = useState<{ revision: number; data: ShoppingPreviewData } | null>(null);
+  const [prepared, setPrepared] = useState<{ revision: number; draft: ShoppingDraft; basket: IngredientIdentity[]; data: ShoppingPreviewData } | null>(null);
   const [error, setError] = useState<string | null>(null), [pantryError, setPantryError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<Set<string>>(() => new Set());
   const [serials, setSerials] = useState({ pantryFocus: 0, reveal: 0, accepted: 0 });
@@ -53,8 +55,9 @@ export default function ShoppingView({
   const basketSource = useRef({ periodId: period?.id ?? null, planRevision: period?.planRevision ?? null,
     lineIds: new Set(lines.filter((l) => l.identity).map((l) => l.id)) });
   const feedback = useActionFeedback(), recalls = useRecallAlerts(period?.id ?? null, lines, pantry, String(period?.planRevision ?? ""));
-  const preview = prepared?.revision === invalidateRevision ? prepared.data : null;
-  const setPreview = (next: ShoppingPreviewData | null) => setPrepared(next ? { revision: invalidateRevision, data: next } : null);
+  // A preview counts only for the settings and ingredients it was asked for, also when they change while it loads.
+  const preview = prepared?.revision === invalidateRevision && prepared.draft === draft && prepared.basket === basket ? prepared.data : null;
+  const setPreview = (next: ShoppingPreviewData | null) => setPrepared(next ? { revision: invalidateRevision, draft, basket, data: next } : null);
   const selectTab = (next: ShopTab) => { if (tab === "list" && next !== "list") listScroll.current = window.scrollY; setTab(next); };
   const after = <A extends unknown[], R>(fn: (...args: A) => Promise<R>) => async (...args: A): Promise<R> => {
     const r = await fn(...args); setPreview(null); return r;
@@ -68,7 +71,8 @@ export default function ShoppingView({
     pantryFocusId.current = null;
     reveal([...pantryRef.current.querySelectorAll<HTMLElement>("[data-pantry-reconfirm]")].find((el) => el.dataset.pantryReconfirm === id) ?? pantryRef.current);
   }, [tab, serials.pantryFocus]);
-  useEffect(() => { if (serials.reveal) reveal(resultRef.current); }, [serials.reveal]);
+  // Nothing to show when the plan changed while its preview loaded: leave the person in the field they are typing in.
+  useEffect(() => { if (serials.reveal && resultRef.current?.childElementCount) reveal(resultRef.current); }, [serials.reveal]);
   useEffect(() => {
     if (!serials.accepted || !topRef.current) return;
     const top = topRef.current;
@@ -136,6 +140,7 @@ export default function ShoppingView({
               removeLine: after(actions.removeLine), removeLines: actions.removeLines ? after(actions.removeLines) : undefined,
               patchLine: async (l, patch) => { await actions.patchLine(l, patch); setPreview(null); }, setStoreForLines: actions.setStoreForLines ? after(actions.setStoreForLines) : undefined,
               confirmPantry: after(actions.confirmPantry),
+              pantryGrams: (l) => (l.identity ? pantry.find((i) => identityKey(i.identity) === identityKey(l.identity!))?.confirmedGrams ?? null : null),
             }}
             patchWindow={actions.patchWindow}
             shop={extras ? {

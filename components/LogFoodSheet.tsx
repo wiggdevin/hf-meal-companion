@@ -27,7 +27,7 @@ import type { CaptureMethod } from "@/lib/capture/flags";
 import { catalogSearchEnabled, getFoodDetail, toCachedRevision, type CatalogRow } from "@/lib/catalog-client";
 import { portionPill, rowServingLine } from "@/lib/catalog/serving";
 import type { CachedPortion, CachedRevision } from "@/lib/db/catalog-cache";
-import { AccountChanged } from "@/lib/device/account";
+import { AccountChanged, currentAccountOrNull } from "@/lib/device/account";
 import type { FavoriteRow } from "@/lib/favorites";
 import { dbFood, logPortionsFor, mineAsDb, searchFoods, type DbFood, type DbPortion } from "@/lib/food-db";
 import type { Food } from "@/lib/foods";
@@ -37,6 +37,7 @@ import { catalogCard, fmt } from "@/lib/log/catalog-card";
 import { gramsForPortion, parseGramsText, roundGrams } from "@/lib/log/grams";
 import { mealCard, sumMacros } from "@/lib/log/meal-card";
 import { localOnlyCard, preparePickedCommit, type LogPick } from "@/lib/log/picked-commit";
+import { deferPickedCommit } from "@/lib/log/picked-deferred";
 import { relogDetail, sameAsYesterdayCopy, sameAsYesterdayKey, yesterdayInSlot } from "@/lib/log/quick-relog";
 import { recentMeals } from "@/lib/log/recent-meals";
 import { NUTRITION_UNCHECKED_COPY, PARTIAL_NOTE, commitNutritionUnchecked } from "@/lib/nutrition-display";
@@ -239,12 +240,17 @@ export default function LogFoodSheet({
     if (inFlight.current) return;
     inFlight.current = true; setSubmitting(true);
     try {
-      let prepared: Awaited<ReturnType<typeof preparePickedCommit>>;
-      try { prepared = await preparePickedCommit({ picks, slot, meal, at }); }
+      const input = { picks, slot, meal, at: at ?? new Date(), account: currentAccountOrNull() };
+      let prepared: Awaited<ReturnType<typeof preparePickedCommit | typeof deferPickedCommit>>;
+      try {
+        prepared = await preparePickedCommit(input);
+        if (prepared.status !== "ready") prepared = await deferPickedCommit(input, prepared);
+      }
       catch (e) {
         if (!(e instanceof AccountChanged)) commitFeedback.notify({ tone: "error", message: LOG_ERROR });
         return;
       }
+      if (prepared.status === "deferred") { onAdd(prepared.entry, prepared.date); return; }
       if (prepared.status !== "ready") { onAdd(localOnlyCard(local), undefined, localOnlyMessage(prepared)); return; }
       const { req, entry, account } = prepared;
       const filed = req.local_date;

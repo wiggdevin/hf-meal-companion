@@ -104,7 +104,9 @@ export async function saveMorningWeight(viewedDate: string, lb: number, onStored
       { fetchImpl: opts.fetchImpl ?? fetch, predecessor: opts.predecessor, queueOnFailure: true, account: h },
     );
     if (!isCurrent(h)) return gone();
-    saveStoreFor(h, { ...store, settings: settingsWithTargetRevision(store.settings, result.revision) }); onStored();
+    // Meals, logs and settings can change during the request, so the revision joins the store as it is now.
+    const now = loadStore();
+    saveStoreFor(h, { ...now, settings: settingsWithTargetRevision(now.settings, result.revision) }); onStored();
     return opts.detailed ? { ok: true, previousTargetRevisionId: prevRevId ?? result.predecessor?.id ?? null } : null;
   } catch (error) {
     if (error instanceof AccountChanged || !isCurrent(h)) return gone();

@@ -1,4 +1,6 @@
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { CoachError, listThreads, type ThreadSummary } from "@/lib/coach-client";
+import { storedSessionUser } from "@/lib/device/stored-session";
 import { browserClient } from "@/lib/supabase/client";
 import { beginThreadRead } from "@/components/coach/unread-threads";
 export type Resume = { userId: string | null; threadId: string | null; loading: boolean; error: string | null };
@@ -21,7 +23,7 @@ export function subscribeCoachResume(
   onThreads?: (threads: ThreadSummary[], userId: string | null, all?: ThreadSummary[], startedAt?: number) => void,
 ): () => void {
   const auth = browserClient().auth;
-  let active = true, generation = 0, authEventSeen = false, failed = false, currentUser: string | null | undefined;
+  let active = true, generation = 0, events = 0, failed = false, currentUser: string | null | undefined;
   const change = (userId: string | null, retry = false) => {
     if (!active || (userId === currentUser && !retry)) return;
     failed = false; currentUser = userId; const req = ++generation;
@@ -44,9 +46,20 @@ export function subscribeCoachResume(
       });
     });
   };
-  void auth.getSession().then(({ data }) => { if (!authEventSeen) change(data.session?.user.id ?? null); })
-    .catch(() => { if (!authEventSeen) change(null); });
-  const { data } = auth.onAuthStateChange((_ev, s) => { authEventSeen = true; change(s?.user.id ?? null, failed); });
+  // Only a lost network leaves the stored sign-in good. A refused one is over, though the auth client can still hold it.
+  const ask = (current: () => boolean) => {
+    const held = storedSessionUser();
+    void auth.getSession().then(({ data, error }) => {
+      const lost = isAuthRetryableFetchError(error) && storedSessionUser() === held;
+      if (current()) change(data.session?.user.id ?? (lost ? held : null));
+    }).catch(() => { if (current()) change(null); });
+  };
+  ask(() => events === 0);
+  const { data } = auth.onAuthStateChange((ev, s) => {
+    const mine = events += 1;
+    if (s || ev === "SIGNED_OUT" || storedSessionUser() === null) change(s?.user.id ?? null, failed);
+    else ask(() => mine === events); // Events carry no error.
+  });
   const online = () => { if (failed && currentUser) change(currentUser, true); };
   globalThis.addEventListener?.("online", online);
   return () => { active = false; ++generation; data.subscription.unsubscribe(); globalThis.removeEventListener?.("online", online); };

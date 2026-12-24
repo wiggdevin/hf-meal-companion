@@ -434,4 +434,13 @@ describe("rule marks across UI components", () => {
     expect(txt("Off your rules").closest("[data-rule-mark]")?.getAttribute("title")).toBe(blocked.reason);
     expect(screen.getAllByText(blocked.reason).some((el) => !el.classList.contains("sr-only"))).toBe(true);
   });
+  it("Confirm stock starts from what the pantry holds, not from the part this list uses", async () => {
+    const actions = viewActions(); const line = mkPlanLine({ needGrams: 300, confirmedStockGrams: 300, buyGrams: 0 });
+    const view = (pantry: PantryItem[]) => <ShoppingView period={PERIOD} lines={[line]} pantry={pantry} initialDraft={DRAFT} actions={actions} />;
+    const v = render(view([mkPantry({ confirmedGrams: 1000 })])); clickBtn("Details for Beans");
+    expect(lbl("Have already (grams)").value).toBe("1000"); clickBtn("Confirm stock");
+    await waitFor(() => expect(actions.confirmPantry).toHaveBeenCalledWith(line, 1000));
+    v.rerender(view([mkPantry({ confirmedGrams: 800, revision: 2 })])); expect(lbl("Have already (grams)").value).toBe("800");
+    v.rerender(view([])); expect([lbl("Have already (grams)").value, btn("Confirm stock").disabled]).toEqual(["", true]);
+  });
 });

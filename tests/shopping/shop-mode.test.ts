@@ -142,9 +142,11 @@ describe("shop-mode, saved-lists, and walk-order rules", () => {
       .toEqual({ amount: "5", quantity: "1000", unit: "g", basis: "package" });
     expect([priceDraft(line({ origin: "manual" }), "name:oats", [qt({ amount: 12, currency: "CAD" })], null, "USD"),
       priceDraft(line({ buyGrams: 452.6 }), "name:oats", [], null, "USD"),
-      priceDraft(line({ origin: "manual" }), "name:oats", [], null, "USD")])
+      priceDraft(line({ origin: "manual" }), "name:oats", [], null, "USD"),
+      priceDraft(line({ needGrams: 800, confirmedStockGrams: 300, buyGrams: null }), "name:oats", [], null, "USD")])
       .toEqual([{ amount: "", quantity: "1", unit: "each", basis: "each" },
-        { amount: "", quantity: "453", unit: "g", basis: "package" }, { amount: "", quantity: "1", unit: "each", basis: "each" }]);
+        { amount: "", quantity: "453", unit: "g", basis: "package" }, { amount: "", quantity: "1", unit: "each", basis: "each" },
+        { amount: "", quantity: "500", unit: "g", basis: "package" }]);
     expect([unitFor("per_weight", "lb"), unitFor("per_weight", "ml"), unitFor("each", "g"),
       positiveNumber("3,49"), positiveNumber(" 2 ")]).toEqual(["lb", "g", "each", 3.49, 2]);
     for (const bad of ["", "0", "-1", "abc", "100001"]) expect(positiveNumber(bad)).toBeNull();

@@ -8,6 +8,8 @@ describe("geminiConfig", () => {
   it.each([
     ["gemini-3.6-flash", undefined, ThinkingLevel.MINIMAL],
     ["gemini-3.8-flash", undefined, ThinkingLevel.LOW],
+    ["gemini-4-hydrogen", undefined, ThinkingLevel.LOW],
+    ["gemini-4-neon", undefined, ThinkingLevel.LOW],
     ["gemini-3.8-flash", ThinkingLevel.MEDIUM, ThinkingLevel.MEDIUM],
     ["gemini-3.6-flash", ThinkingLevel.MEDIUM, ThinkingLevel.MEDIUM],
   ] as const)("sets thinkingLevel for %s (override=%s)", (model, thinkingLevel, expected) => {

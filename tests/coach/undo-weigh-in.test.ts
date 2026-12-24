@@ -1,0 +1,119 @@
+// @vitest-environment jsdom
+// JG-024: Undo of a coach weigh-in keeps a weight the person logged after it.
+import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
+import { beforeEach, describe, expect, it } from "vitest";
+import { applyLogWeight, undoLogWeight } from "@/lib/coach/apply-body";
+import { bindAccount, unbindAccount } from "@/lib/device/account";
+import { __resetWeighInDrain, drainWeighIns } from "@/lib/health/weigh-in-client";
+import { LB_PER_KG } from "@/lib/health/units";
+import { __resetStoreCache, getDay, updateDay } from "@/lib/store";
+import { closeAllAccountDbs } from "@/lib/sync/idb";
+import { resetTestAccount, TEST_USER } from "@/tests/helpers/account";
+import { expectAppliedToken, stubLocalStorage } from "./_w4c1_helpers";
+
+const DATE = "2026-09-19";
+const OTHER_USER = "22222222-2222-4222-8222-222222222222";
+const LEFT_ALONE = "Your weight has changed since, so Undo left it alone.";
+const WRONG_KG = 85, RIGHT_KG = 58.1;
+const server = { online: true, weights: new Map<string, number>(), deletes: 0, beforeWrite: null as null | (() => Promise<void>) };
+const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  if (!server.online) throw new TypeError("Failed to fetch");
+  const wait = server.beforeWrite; server.beforeWrite = null; await wait?.();
+  if (init?.method === "DELETE") {
+    server.deletes += 1;
+    return new Response(null, { status: server.weights.delete(new URL(String(input), "http://x").searchParams.get("date")!) ? 204 : 404 });
+  }
+  const { localDate, lb } = JSON.parse(String(init?.body)) as { localDate: string; lb: number };
+  server.weights.set(localDate, lb);
+  return Response.json({ kg: lb / LB_PER_KG, sampleId: "s" });
+}) as typeof fetch;
+
+let n = 0;
+/** The token as the chat keeps it (JSON), so nothing here depends on a live object. */
+async function log(kg: number) {
+  const token = expectAppliedToken(await applyLogWeight(
+    { kind: "log_weight", actionId: `w-${n += 1}`, flagged: [], date: DATE, kg }, { tz: "UTC", fetchImpl }), "log_weight");
+  return { ...(JSON.parse(JSON.stringify(token)) as typeof token), fetchImpl };
+}
+const held = () => ({ phone: getDay(DATE)?.weightLb ?? null, server: server.weights.get(DATE) ?? null });
+const both = (lb: number | null) => ({ phone: lb, server: lb });
+
+beforeEach(async () => {
+  await resetTestAccount();
+  globalThis.indexedDB = new IDBFactory();
+  stubLocalStorage(); __resetStoreCache(); __resetWeighInDrain();
+  Object.assign(server, { online: true, weights: new Map(), deletes: 0, beforeWrite: null });
+});
+
+describe("Undo of a coach weigh-in", () => {
+  it("keeps the correction logged after the wrong weight", async () => {
+    const wrong = await log(WRONG_KG);
+    await log(RIGHT_KG);
+    await expect(undoLogWeight(wrong)).rejects.toThrow(LEFT_ALONE);
+    expect(held()).toEqual(both(RIGHT_KG * LB_PER_KG));
+    expect(server.deletes).toBe(0);
+  });
+
+  it("does not bring back the morning's weight over the correction", async () => {
+    updateDay(DATE, { weightLb: 129 }); server.weights.set(DATE, 129);
+    const wrong = await log(WRONG_KG);
+    await log(RIGHT_KG);
+    await expect(undoLogWeight(wrong)).rejects.toThrow(LEFT_ALONE);
+    expect(held()).toEqual(both(RIGHT_KG * LB_PER_KG));
+  });
+
+  it("still undoes the newest weigh-in first and the one before it next", async () => {
+    updateDay(DATE, { weightLb: 129 }); server.weights.set(DATE, 129);
+    const first = await log(WRONG_KG), second = await log(RIGHT_KG);
+    await undoLogWeight(second);
+    expect(held()).toEqual(both(WRONG_KG * LB_PER_KG));
+    await undoLogWeight(first);
+    expect(held()).toEqual(both(129));
+    await undoLogWeight(first); // A second try at the same Undo is not a later change.
+    expect(held()).toEqual(both(129));
+  });
+
+  it("undoes a card saved before the token kept its weight", async () => {
+    await undoLogWeight({ ...await log(WRONG_KG), lb: undefined });
+    expect(held()).toEqual(both(null));
+  });
+
+  it.each([["no earlier weight", null], ["an earlier weight", 129]])("keeps a weight logged while the Undo request is on its way, with %s", async (_label, earlier) => {
+    if (earlier !== null) { updateDay(DATE, { weightLb: earlier }); server.weights.set(DATE, earlier); }
+    const wrong = await log(WRONG_KG);
+    server.beforeWrite = async () => { await log(RIGHT_KG); };
+    await expect(undoLogWeight(wrong)).rejects.toThrow(LEFT_ALONE);
+    expect(held()).toEqual(both(RIGHT_KG * LB_PER_KG));
+  });
+
+  it("sends a correction logged offline once the phone is back, whatever Undo was tapped meanwhile", async () => {
+    updateDay(DATE, { weightLb: 129 }); server.weights.set(DATE, 129);
+    const wrong = await log(WRONG_KG);
+    server.online = false;
+    await log(RIGHT_KG);
+    await expect(undoLogWeight(wrong)).rejects.toThrow(LEFT_ALONE);
+    server.online = true;
+    const h = await resume();
+    expect(await drainWeighIns(h, { fetchImpl })).toEqual({ posted: 1, pending: 0 });
+    expect(held()).toEqual(both(RIGHT_KG * LB_PER_KG));
+  });
+
+  it("leaves another account's weight alone across a switch and back", async () => {
+    const wrong = await log(WRONG_KG);
+    await log(RIGHT_KG);
+    await resume(OTHER_USER);
+    updateDay(DATE, { weightLb: 150 });
+    await resume();
+    await expect(undoLogWeight(wrong)).rejects.toThrow(LEFT_ALONE);
+    expect(getDay(DATE)?.weightLb).toBe(RIGHT_KG * LB_PER_KG);
+    await resume(OTHER_USER);
+    expect(getDay(DATE)?.weightLb).toBe(150);
+  });
+});
+
+/** Opens the app again as `userId`: a new account handle, the same storage. */
+async function resume(userId = TEST_USER) {
+  await closeAllAccountDbs(); unbindAccount(); __resetStoreCache();
+  return bindAccount(userId);
+}

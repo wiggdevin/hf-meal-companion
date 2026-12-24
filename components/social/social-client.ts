@@ -1,6 +1,7 @@
 import { accountFetch, accountHandle, accountJson, type AccountHandle } from "@/lib/device/account";
 import { formatUnknownError, formatUserError } from "@/lib/errors/user-message";
 import type { AdaptPreviewResponse, AdaptSaveRequest, AdaptSaveResponse } from "@/lib/social/adapt-types";
+import { announceQueued } from "@/lib/sync/outbox";
 import { JADAS_QUALITY_GATE_MESSAGE, type ChallengeMetricKind, type ClubFocus, type DmPreferencesView, type FlexChip,
   type FlexMetric, type ModerationReportReason, type ModerationReportTargetKind, type ModerationReportView, type PostKind,
   type SocialChallengeView, type SocialCircle, type SocialClubView, type SocialCommentView, type SocialMessageView,
@@ -78,7 +79,7 @@ async function parseRes<T>(h: AccountHandle, res: Response): Promise<T> {
   throw err;
 }
 
-async function req<T>(path: string, budget: "prefs" | "search" | "upload", method = "GET", body?: unknown): Promise<T> {
+async function req<T>(path: string, budget: "prefs" | "search" | "upload" | "propose", method = "GET", body?: unknown): Promise<T> {
   const h = accountHandle();
   const init: RequestInit = method === "GET" ? { cache: "no-store" }
     : body === undefined ? { method }
@@ -96,8 +97,18 @@ function withQuery(base: string, entries: Record<string, string | number | boole
 }
 
 const postPath = (id: string, suffix = "") => `/api/social/posts/${encodeURIComponent(id)}${suffix}`;
-const clubAct = <T>(action: string, data: Record<string, unknown>) =>
-  req<T>("/api/social/clubs", "prefs", "POST", { action, ...data });
+const clubAct = <T>(action: string, data: Record<string, unknown>, budget: "prefs" | "propose" = "prefs") =>
+  req<T>("/api/social/clubs", budget, "POST", { action, ...data });
+const createIds = new Map<string, string>();
+/** The safety check can take 20 s. The same draft keeps its request id until it is saved, so pressing Create again adds no second one. */
+const clubCreate = async <T>(action: string, data: Record<string, unknown>): Promise<T> => {
+  const draft = JSON.stringify([action, data]);
+  const requestId = createIds.get(draft) ?? crypto.randomUUID();
+  createIds.set(draft, requestId);
+  const created = await clubAct<T>(action, { ...data, requestId }, "propose");
+  createIds.delete(draft);
+  return created;
+};
 
 export const getSocialMe = () => req<SocialMeResponse>("/api/social/profile", "prefs");
 export const saveSocialProfile = (input: {
@@ -118,11 +129,15 @@ export const createSocialPost = (input: {
   recipePayload?: SocialPostView["recipePayload"];
 }) => req<{ post: SocialPostView }>("/api/social/posts", "upload", "POST", input);
 export const withdrawSocialPost = (id: string) => req<{ ok: boolean; id: string; status: "removed" }>(postPath(id), "prefs", "DELETE");
-export const interactPost = (id: string, body: PostInteractionInput) =>
-  req<Record<string, unknown>>(postPath(id, "/interact"), "prefs", "POST", body);
+/** The server wrote the recipe, so the phone pulls it now and not at its next sync. */
+const thenSync = <T>(saved: T): T => { announceQueued(); return saved; };
+export const interactPost = (id: string, body: PostInteractionInput) => {
+  const sent = req<Record<string, unknown>>(postPath(id, "/interact"), "prefs", "POST", body);
+  return body.action === "save_recipe" ? sent.then(thenSync) : sent;
+};
 export const getAdaptPreview = (id: string) => req<AdaptPreviewResponse>(postPath(id, "/adapt"), "search");
 export const saveAdaptedMeal = (id: string, input: AdaptSaveRequest) =>
-  req<AdaptSaveResponse>(postPath(id, "/adapt"), "prefs", "POST", input);
+  req<AdaptSaveResponse>(postPath(id, "/adapt"), "prefs", "POST", input).then(thenSync);
 export const getComments = (id: string) => req<{ items: SocialCommentView[] }>(postPath(id, "/comments"), "search");
 export const postComment = (id: string, body: { body: string }) =>
   req<{ comment: SocialCommentView }>(postPath(id, "/comments"), "prefs", "POST", body);
@@ -152,11 +167,11 @@ export async function getClubs(p: { q?: string; focus?: ClubFocus; joinedOnly?: 
   return { clubs: Array.isArray(d.clubs) ? d.clubs : [] };
 }
 export const createSocialClub = (input: { name: string; description?: string; focus: ClubFocus; slug?: string }) =>
-  clubAct<{ club: SocialClubView }>("create_club", input);
+  clubCreate<{ club: SocialClubView }>("create_club", input);
 export const joinSocialClub = (clubId: string) => clubAct<{ club: SocialClubView }>("join_club", { clubId });
 export const leaveSocialClub = (clubId: string) => clubAct<{ ok: boolean; clubId: string }>("leave_club", { clubId });
 export const createClubChallenge = (input: ClubChallengeInput) =>
-  clubAct<{ challenge: SocialChallengeView }>("create_challenge", input);
+  clubCreate<{ challenge: SocialChallengeView }>("create_challenge", input);
 export const joinClubChallenge = (challengeId: string) => clubAct<{ challenge: SocialChallengeView }>("join_challenge", { challengeId });
 export const leaveClubChallenge = (challengeId: string) =>
   clubAct<{ ok: boolean; challengeId: string }>("leave_challenge", { challengeId });
@@ -181,7 +196,10 @@ export async function extractVideoFrames(file: File, maxFrames = 3): Promise<str
   const v = Object.assign(document.createElement("video"), { muted: true, playsInline: true, preload: "metadata" });
   try {
     if (!(await waitVideo(v, "onloadedmetadata", 5_000, () => { v.src = url; })) || !v.videoWidth || !v.videoHeight) return [];
-    const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 1, scale = Math.min(1, 480 / v.videoWidth);
+    // A clip recorded in the browser states no length until it is played to the end, so jump there first.
+    if (!Number.isFinite(v.duration) || v.duration <= 0) await waitVideo(v, "onseeked", 2_000, () => { v.currentTime = 1e7; });
+    const known = [v.duration, v.currentTime].find((n) => Number.isFinite(n) && n > 0 && n < 1e7);
+    const dur = known ?? 1, scale = Math.min(1, 480 / v.videoWidth);
     const canvas = Object.assign(document.createElement("canvas"), {
       width: Math.max(1, Math.round(v.videoWidth * scale)), height: Math.max(1, Math.round(v.videoHeight * scale)),
     });

@@ -95,6 +95,12 @@ describe("whole-period planner", () => {
     expect([planWith({ period: period({ effort: "standard", mode: "simple" }), candidates: [salad] }).choices.length,
       planWith({ period: period({ effort: "none", mode: "simple" }), candidates: [salad] }).choices.length]).toEqual([1, 1]);
   });
+  it.each([[80.12345, 30.12345], [80.6, 30.6]])("carries %s g of stock into the next week without rounding it", (confirmedGrams, left) => {
+    const plan = planWith({ period: period({ endDate: "2026-10-08" }), slots: slotsOn("2026-10-01", "2026-10-08"),
+      aggregate: { identityFor, pantry: [pantryRow("beans", { confirmedGrams })] } });
+    const { id } = byName(plan.shopping.lines, "beans");
+    expect(plan.replenishment.map((w) => w.lines.find((l) => l.lineId === id)!.confirmedStockGrams)).toEqual([50, left]);
+  });
   it("handles pins, batch windows, pantry reservation, unknown conversion, checkout cost, and kept slots", () => {
     const salad = eligible({ recipeId: "salad", revisionId: "salad-v1", name: "Bean salad", effort: "none",
       steps: [{ seq: 1, text: "Mix the beans and oil." }],

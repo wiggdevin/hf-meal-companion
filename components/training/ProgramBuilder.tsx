@@ -14,10 +14,10 @@ import { buildProgram, contextChecklist, prefillAnswers, setProgramDayCount, tog
 import { guideSummary, type ProgramGoal, type ProgramLevel } from "@/lib/training/program-library";
 import { parseSchedule, storedSchedule, type ScheduleCount } from "@/lib/training/schedule";
 import { readProgram, type Equipment } from "@/lib/training/strength-program";
-import { BtnRow, equipLabel, OptionPills, ProgramResult, SheetDialog, Stack, useProgramCommit, WeekdayStrip } from "./ui";
+import { BtnRow, equipLabel, OptionPills, ProgramResult, SheetDialog, Stack, useProgramCommit, WeekdayStrip, type ProgramUndo } from "./ui";
 
 export interface ProgramBuilderProps {
-  variant: "sheet" | "inline"; source?: { title?: string }; onDone?: () => void; onClose?: () => void;
+  variant: "sheet" | "inline"; source?: { title?: string }; onDone?: (undo: ProgramUndo) => void; onClose?: () => void;
   h?: AccountHandle | null; sessionsLast28Days?: number; healthConnected?: boolean;
   onStartDay?: (day: ProgramDayDoc, equipment: Equipment) => void;
 }
@@ -107,7 +107,7 @@ export default function ProgramBuilder({
       {phase === "review" && draftDoc && <ReviewView doc={draftDoc} checklist={checklist} committing={committing} error={error}
         onChangeDays={(count) => { update({ days: count }); setDraftDoc((p) => (p ? setProgramDayCount(p, count) : p)); }}
         onToggleWeekday={(wd) => setDraftDoc((p) => (p ? toggleProgramWeekday(p, wd) : p))}
-        onCommit={() => { void (async () => { if (await commit(draftDoc, () => onDone?.())) setPhase("result"); })(); }} onBack={back} />}
+        onCommit={() => { void (async () => { if (await commit(draftDoc, (_saved, undoSaved) => onDone?.(undoSaved))) setPhase("result"); })(); }} onBack={back} />}
       {phase === "result" && draftDoc && <ProgramResult doc={draftDoc}
         body={`${draftDoc.name} is active on this device and your training days are saved to Routines.`}
         primaryLabel={source?.title ? "Back to post" : firstLift && onStartDay ? `Start ${firstLift.name}` : onClose ? "Done" : undefined}

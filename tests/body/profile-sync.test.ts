@@ -137,10 +137,12 @@ describe("honest offline sync status", () => {
     const offlineClient = {
       auth: {
         getUser: async () => { throw new TypeError("offline"); },
-        getSession: async () => ({ data: { session: { user: { email: "synthetic@example.test" } } } }),
+        getSession: async () => ({ data: { session: { user: { id: h.userId, email: "synthetic@example.test" } } } }),
       },
     };
     await expect(loadSyncStatus(offlineClient)).resolves.toMatchObject({ email: "synthetic@example.test", pending: 1 });
+    const other = { auth: { getSession: async () => ({ data: { session: { user: { id: "someone-else", email: "other@example.test" } } } }) } };
+    await expect(loadSyncStatus(other)).resolves.toMatchObject({ email: null, pending: 1 });
 
     const before = (await allOps(h))[0];
     expect(before).toBeDefined();

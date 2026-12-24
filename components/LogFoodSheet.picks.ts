@@ -3,8 +3,8 @@ import { loggedFoodFor, mineAsDb, type DbFood, type DbPortion } from "@/lib/food
 import type { Food } from "@/lib/foods";
 import { syncFoodPref } from "@/lib/foods/prefs-client";
 import { committedEntry, outcomeFor } from "@/lib/log-commit-client";
-import { accountFoodRowId, commitPickedFoods, localOnlyCard, sheetPreview, type LogPick,
-  type NotSent } from "@/lib/log/picked-commit";
+import { accountFoodRowId, localOnlyCard, sheetPreview, type LogPick, type NotSent } from "@/lib/log/picked-commit";
+import { commitOrDeferPickedFoods } from "@/lib/log/picked-deferred";
 import { addExtra, upsertExtra } from "@/lib/store";
 import type { LoggedFood, SlotId } from "@/lib/types";
 
@@ -54,7 +54,8 @@ export async function logLabelFood(food: Food, slot: SlotId, at = new Date()): P
 async function commitLabelServing(food: Food, slot: SlotId, at: Date, account: AccountHandle | null): Promise<LabelLog> {
   const card = labelCard(food, at);
   try {
-    const sent = await commitPickedFoods({ picks: [{ source: "account", food, card }], slot, at, account });
+    const sent = await commitOrDeferPickedFoods({ picks: [{ source: "account", food, card }], slot, at, account });
+    if (sent.status === "deferred") return { kind: "committed", date: sent.date, entry: sent.entry, message: null };
     if (sent.status !== "sent") return { kind: "local", entry: localOnlyCard(card), message: localOnlyMessage(sent) };
     const outcome = outcomeFor(sent.result);
     if (!outcome.keep) return { kind: "refused", message: outcome.message ?? "That did not log. Try again." };

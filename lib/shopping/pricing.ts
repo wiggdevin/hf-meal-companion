@@ -4,7 +4,7 @@ import { dbFood } from "@/lib/food-db";
 import { identityKey, packageCount } from "./aggregate";
 import { formatMoney as fmtCurrency } from "./labels";
 import { normalizedNameKey } from "./name-key";
-import { money, round4, utcDay } from "./shared";
+import { money, netGrams, utcDay } from "./shared";
 import { PRICE_MODES, type IngredientIdentity, type PriceMode, type ShoppingLine, type ShoppingPeriod, type ShoppingPurchaseWindow } from "./types";
 
 export { PRICE_MODES, type PriceMode };
@@ -87,8 +87,7 @@ export function foodItemGrams(foodDbId: string | null | undefined): number | nul
 }
 export const quoteKeyForLine = (line: { identity: IngredientIdentity | null; name: string }) =>
   line.identity ? identityKey(line.identity) : `name:${normalizedNameKey(line.name)}`;
-export const netGrams = (row: { needGrams: number | null; confirmedStockGrams: number | null; buyGrams: number | null }) =>
-  row.buyGrams !== null ? row.buyGrams : row.needGrams === null ? null : Math.max(0, round4(row.needGrams - (row.confirmedStockGrams ?? 0)));
+export { netGrams };
 export function costOfNet(net: number, quote: PriceBookQuote, itemGrams: number | null): number | null {
   if (net === 0) return 0;
   const denom = quote.basis === "each" ? itemGrams : quote.gramsPerUnit;
