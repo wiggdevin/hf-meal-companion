@@ -180,11 +180,11 @@ export async function saveAdaptedRecipe(
   if (!finalCount) throw new HttpError(422, "too_few_ingredients", "Keep at least 2 ingredients to save.");
   if (omittedCount > 0 && finalCount < MIN_INGREDIENTS_TO_OMIT) throw new HttpError(422, "too_few_ingredients", "A recipe needs at least 2 ingredients when you leave one out.");
   if (!checkPlateRules(admission.flags, finalPlates).ok) throw new HttpError(422, "recipe_policy_blocked", "These ingredients cannot be combined under your food rules.");
+  // Last check before the save writes: the first use of a food adds a reference, and that moves the clock by itself.
+  if (!sameRulesToken(await readRulesToken(client, ctx.userId).catch(() => null), token)) throw rulesChanged();
   await resolveUniverseLookups(admin, ctx.userId, universeLookups, resolvedItems, " right now.");
   resolvedItems.sort((a, b) => a.seq - b.seq);
   const renumbered = resolvedItems.map((item, idx) => ({ ...item, seq: idx }));
-
-  if (!sameRulesToken(await readRulesToken(client, ctx.userId).catch(() => null), token)) throw rulesChanged();
 
   const saved = await persistVerifiedRecipeDraft(admin, {
     userId: ctx.userId, recipeId: await uuidV5(SOCIAL_RECIPE_ADAPT_NAMESPACE, `${ctx.userId}:${post.id}:${input.requestId}`),
