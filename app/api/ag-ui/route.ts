@@ -21,9 +21,11 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-/** A token reads sleep, workouts and body data only with `health:read`, so its lookups are the stricter of the MCP server's two rules (`read` alone gives the daily figures there). */
-const refused = async () => { throw new HttpError(403, "forbidden", "This connection may not read sleep, body or training data."); };
-const noHealth: StageDeps["ports"] = { bodyDays: refused, training: refused };
+/** A token reads sleep, workouts and body data only with `health:read`, and the shopping list and pantry only with `shopping:read`. For the daily figures this is stricter than the MCP server, where `read` alone gives them. */
+const refused = (what: string) => async () => { throw new HttpError(403, "forbidden", `This connection may not read ${what}.`); };
+const noHealth: StageDeps["ports"] = { bodyDays: refused("sleep and body data"), training: refused("training data") };
+const portsFor = (scopes: readonly string[]): StageDeps["ports"] => ({
+  ...(scopes.includes("health:read") ? {} : noHealth), ...(scopes.includes("shopping:read") ? {} : { shopping: refused("the shopping list") }) });
 
 async function answer(req: Request, startedAt: number, ctx: ToolContext, client: SupabaseClient, ports?: StageDeps["ports"]) {
   const raw = await readCappedText(req);
@@ -67,7 +69,7 @@ export async function POST(req: Request): Promise<Response> {
       return await withTokenUser(req, "read", async ({ userId, tokenId, scopes }, admin) => {
         await enforceRateLimit(`mcp:${tokenId}`, 60, 60);
         const ctx = { admin, userId };
-        return answer(req, startedAt, ctx, tokenCoachReads(ctx), scopes.includes("health:read") ? undefined : noHealth);
+        return answer(req, startedAt, ctx, tokenCoachReads(ctx), portsFor(scopes));
       });
     }
     const { userId, client } = await requireUser(req);

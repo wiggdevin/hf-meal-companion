@@ -9,6 +9,7 @@ import { projectLogText } from "@/lib/coach/log-confirmation";
 import { retainRequestedLogs } from "@/lib/coach/retain-logs";
 import { catalogReviewIntent } from "@/lib/coach/catalog-review";
 import { planReadsForRequest, withoutPlanReports } from "@/lib/coach/plan-report";
+import { shoppingReport } from "@/lib/coach/shopping-report";
 import { shoppingItemNames, withoutShoppingMirrors } from "@/lib/coach/shopping-confirmation";
 import { hydrateNextActionChip } from "@/lib/coach/blocks/hydrate-next-action";
 import { hydrateQuickReplies } from "@/lib/coach/blocks/quick-replies";
@@ -138,12 +139,14 @@ export async function modelReply(
     }
   }
   const retainedRecord = checked.replaced !== undefined && actions.some((a) => a.kind === "log_meal");
+  const report = checked.replaced && !retainedRecord && !groundingLate ? shoppingReport(state.shopping, req.text) : null;
+  if (report) { content = report; suggestions = []; }
   if (content !== text) {
     const catalogReview = checked.replaced?.incomplete === false && catalogReviewIntent(req.text) !== null;
     composed = [];
     blocks = retainedRecord ? [] : blocks.filter((b) => b.kind === "dietary_profile_proposal"
       || (catalogReview && b.kind === "food_search" && (b.intent === "eats" || b.intent === "avoid") && catalogReviewIntent(req.text, b.query) === b.intent));
-    const held = !retainedRecord && checked.replaced?.by === "reply_scan" && !blocks.length ? checked.replaced.held ?? [] : [];
+    const held = !retainedRecord && !report && checked.replaced?.by === "reply_scan" && !blocks.length ? checked.replaced.held ?? [] : [];
     const next = held.length ? reaskNextStep(held, accountFoodNames(env.context?.lists)) : null;
     const chips = next ? hydrateQuickReplies(newId(), next.options) : null;
     if (next && chips) { content = reaskMessage(held, next.foods); blocks = [...blocks, chips]; }

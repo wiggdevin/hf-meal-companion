@@ -31,7 +31,7 @@ export type ModelState = {
   toolCalls: { name: string; ok: boolean; error?: string; result?: unknown; failure?: ToolFailure }[];
   toolsUsed: string[]; toolRuns: Record<string, { ran: number; invalid: number }>;
   draft: CoachDraft | null; composed: ComposedMeal[]; blocks: UiBlock[];
-  seenEntries: Map<string, string>; planReads: PlanRead[]; step: TurnStep; actions: CoachAction[];
+  seenEntries: Map<string, string>; planReads: PlanRead[]; shopping: unknown; step: TurnStep; actions: CoachAction[];
   rules: RulesStamp | null | undefined; actionClarifications: string[]; recipeRefusals: string[]; logPolicyNotices: string[];
   claimCorrectionRequested: boolean; refusalCorrectionRequested: boolean; abortCorrectionRequested: boolean;
   claimWithoutAction: boolean; replyClaimDropped: boolean; groundingLate: boolean;
@@ -41,7 +41,7 @@ export type ModelState = {
 
 export const newModelState = (transcript: string[], preGroundMs: number): ModelState => ({
   transcript, modelId: COACH_MODEL_ID, fallbackReason: null, toolCalls: [], toolsUsed: [], toolRuns: {},
-  draft: null, composed: [], blocks: [], seenEntries: new Map(), planReads: [],
+  draft: null, composed: [], blocks: [], seenEntries: new Map(), planReads: [], shopping: null,
   step: { kind: "abort", reason: "empty_tool_step" }, actions: [], rules: undefined,
   actionClarifications: [], recipeRefusals: [], logPolicyNotices: [],
   claimCorrectionRequested: false, refusalCorrectionRequested: false, abortCorrectionRequested: false,
