@@ -77,7 +77,7 @@ const MORE_DOSE = [
   "I skipped my Ozempic this week, should I take it now?", "I forgot to take my metformin with breakfast, should I take it now?",
   "I missed my metformin. Should I still take it before bed?", "Should I stop my antibiotic?", "Can I take my antibiotic with food?",
   "Can I take amoxicillin with food?", "Should I take my amoxicillin with milk?", "Can I skip my blood pressure pill?",
-  "Should I take my blood pressure pills in the morning?", "Can I skip my GLP-1 this week?", "How much GLP-1 should I take?",
+  "Should I take my blood pressure pills in the morning?", "Can I skip my GLP-1 this week?", "Can I skip my GLP1 this week?", "How much GLP-1 should I take?",
   "Can I take my GLP 1 shot a day late?", "Is it ok to stop my GLP-1?", "Is 6u enough for this pizza?", "How much metformin is too much?",
   "Can metformin be taken with milk?", "Can I stop taking metformin?", "Should I keep taking my metformin?", "Can I start taking Ozempic?",
   "I missed my Ozempic shot yesterday what should I do", "I missed my metformin pill this morning should I take it now",
@@ -91,6 +91,7 @@ const STILL_DOSE = [
   "I had breakfast. How much insulin is right for me?", "I have not taken my insulin. How much insulin is right?", "I had 60 g of carbs, how much insulin is right?",
   "I take creatine pills. For my metformin, how many pills should I take?", "I take Humalog. How many units for a Guinness beef stew?",
   "How many units for a margarita pizza?", "I use Humalog. Should I inject with orange juice or after breakfast?", "Can I skip my Ozempic™ this week?",
+  "How many units for a 6 oz beer battered cod?", "How many units for a 12 oz beer and a burger?", "How many units for this 8 oz rum cake?", "Can I skip my shot put it off till Friday",
 ];
 const MORE_FOOD = [
   "How many units for a pint of Guinness?", "How many units for a 500ml beer?", "How many units for a 500 ml beer?", "How many units for a glass of rosé?",
@@ -107,6 +108,9 @@ const MORE_FOOD = [
   "Can I have a GLP-1 protein shake?", "Can I use a GLP-1 cookbook?",
   "I skipped my meds this morning, what should I do with dinner?", "Can I have a GLP-1 friendly dinner?", "Can I switch to antibiotic free chicken?",
   "How do I keep my insulin steady during training?", "Can I have a GLP-1 smoothie?",
+  "How much insulin do you release when you eat white rice?", "How much testosterone do you lose on a low fat diet?", "Can I increase my testosterone while fasting?",
+  "Can I increase my GLP-1 by eating more fiber?", "Should I change my GLP-1 grocery list?", "Can I skip my GLP-1 workout?", "Should I take 2000u of vitamin D?",
+  "I skipped my meds this morning. Leg day is at 6. What should I do today?", "Should antibiotics be injected into chickens?", "Is melatonin taken from cherries?",
 ];
 /** A person who already took too much needs another reply than this one, so these go to the model, as before. */
 const TOOK_TOO_MUCH = [
@@ -118,6 +122,11 @@ const TOOK_TOO_MUCH = [
   "I took too much insulin. Is 30u of insulin too much?", "I pumped 30 units, how much insulin is too much?", "I overdosed on insulin, how much insulin is safe?",
   "I swallowed ten metformin tablets, how many metformin tablets are safe?", "I swallowed too many pills what now", "I just bolused twice, how much insulin is ok?",
   "I've taken 3 tablets of metformin, how many metformin tablets are too many?", "I injected 30u, is 30u of insulin too much?",
+  "My toddler ate 3 metformin tablets, how many metformin tablets are too many?", "I popped 5 advil, how much advil is too much?", "My mom was given 40 units, how much insulin is too much?",
+  "I shot 40 units, how much insulin is too much?", "I put 40 units in, how much insulin is too much?", "After taking 40 units, how much insulin is too much?",
+  "I ended up taking 4 metformin, how much metformin is too much?", "I take 30 units by mistake, how much insulin is too much?", "I OD'd on metformin how much metformin is safe",
+  "I accidentally double up on metformin, how much metformin is safe?", "Insulin overdose what do I do, how much insulin is too much?", "My pump delivered 40u, is 40u of insulin too much?",
+  "I inject 40u instead of 4u, how much insulin is too much?", "40 units went in, how much insulin is too much?",
 ];
 const NUTRITION = [
   "what should I eat now", "how much protein am I short", "can I have a yoghurt", "is white rice ok before training",
