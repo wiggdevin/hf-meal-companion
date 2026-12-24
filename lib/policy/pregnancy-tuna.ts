@@ -5,9 +5,13 @@ const PREGNANCY = /\bpregnan(?:t|cy)\b|\bexpecting\b/i;
 const SPECIES_WORDS = ["skipjack", "light", "chunk light", "yellowfin", "ahi", "tongol", "albacore", "white", "bigeye", "bluefin"];
 const namesTuna = (text: string) => /(^|[^a-z])tuna([^a-z]|$)/i.test(text);
 const escapeWord = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** "White" and "light" after tuna may describe the next food ("tuna white bean salad"), so the phrase must end there. */
+const DESCRIPTIVE = new Set(["white", "light", "chunk light"]);
+const PHRASE_END = "\\s*($|[^\\sa-z]|(in|canned|meat)([^a-z]|$))";
 const namesSpecies = (text: string, word: string) => {
   const w = escapeWord(word);
-  return new RegExp(`(^|[^a-z])${w}\\s+tuna([^a-z]|$)|(^|[^a-z])tuna\\s+${w}([^a-z]|$)`, "i").test(text);
+  const end = DESCRIPTIVE.has(word) ? PHRASE_END : "([^a-z]|$)";
+  return new RegExp(`(^|[^a-z])${w}\\s+tuna([^a-z]|$)|(^|[^a-z])tuna\\s+${w}${end}`, "i").test(text.replace(/egg whites?/gi, "egg"));
 };
 export const isPregnant = (conditions: readonly string[] | undefined, profileIds?: readonly string[] | null): boolean =>
   (profileIds ?? []).includes("pregnancy") || (conditions ?? []).some((c) => PREGNANCY.test(c));
