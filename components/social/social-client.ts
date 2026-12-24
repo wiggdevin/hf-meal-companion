@@ -1,6 +1,7 @@
 import { accountFetch, accountHandle, accountJson, type AccountHandle } from "@/lib/device/account";
 import { formatUnknownError, formatUserError } from "@/lib/errors/user-message";
 import type { AdaptPreviewResponse, AdaptSaveRequest, AdaptSaveResponse } from "@/lib/social/adapt-types";
+import { announceQueued } from "@/lib/sync/outbox";
 import { JADAS_QUALITY_GATE_MESSAGE, type ChallengeMetricKind, type ClubFocus, type DmPreferencesView, type FlexChip,
   type FlexMetric, type ModerationReportReason, type ModerationReportTargetKind, type ModerationReportView, type PostKind,
   type SocialChallengeView, type SocialCircle, type SocialClubView, type SocialCommentView, type SocialMessageView,
@@ -128,11 +129,15 @@ export const createSocialPost = (input: {
   recipePayload?: SocialPostView["recipePayload"];
 }) => req<{ post: SocialPostView }>("/api/social/posts", "upload", "POST", input);
 export const withdrawSocialPost = (id: string) => req<{ ok: boolean; id: string; status: "removed" }>(postPath(id), "prefs", "DELETE");
-export const interactPost = (id: string, body: PostInteractionInput) =>
-  req<Record<string, unknown>>(postPath(id, "/interact"), "prefs", "POST", body);
+/** The server wrote the recipe, so the phone pulls it now and not at its next sync. */
+const thenSync = <T>(saved: T): T => { announceQueued(); return saved; };
+export const interactPost = (id: string, body: PostInteractionInput) => {
+  const sent = req<Record<string, unknown>>(postPath(id, "/interact"), "prefs", "POST", body);
+  return body.action === "save_recipe" ? sent.then(thenSync) : sent;
+};
 export const getAdaptPreview = (id: string) => req<AdaptPreviewResponse>(postPath(id, "/adapt"), "search");
 export const saveAdaptedMeal = (id: string, input: AdaptSaveRequest) =>
-  req<AdaptSaveResponse>(postPath(id, "/adapt"), "prefs", "POST", input);
+  req<AdaptSaveResponse>(postPath(id, "/adapt"), "prefs", "POST", input).then(thenSync);
 export const getComments = (id: string) => req<{ items: SocialCommentView[] }>(postPath(id, "/comments"), "search");
 export const postComment = (id: string, body: { body: string }) =>
   req<{ comment: SocialCommentView }>(postPath(id, "/comments"), "prefs", "POST", body);
