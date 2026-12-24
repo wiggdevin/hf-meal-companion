@@ -16,8 +16,9 @@ vi.mock("@/lib/device/account-storage", () => ({
   readAccountItem: (h: { userId: string }, k: string) => s.storage.get(`${h.userId}:${k}`) ?? null,
   writeAccountItem: (h: { userId: string }, k: string, v: string) => (s.storage.set(`${h.userId}:${k}`, v), true),
 }));
-vi.mock("@/lib/sync/idb", () => ({ getRow: async (_h: unknown, _e: string, id: string) => {
-  const row = s.rows.get(id); if (row instanceof Error) throw row; return row;
+vi.mock("@/lib/sync/idb", () => ({ allOps: async () => [], getRow: async (_h: unknown, _e: string, id: string) => {
+  const row = s.rows.get(id); if (row instanceof Error) throw row;
+  return row ?? (Object.values(s.days).some((day) => day.extras.some((e) => e.id === id)) ? { deleted_at: null } : undefined);
 } }));
 vi.mock("@/lib/store", () => ({ getDay: (d: string) => s.days[d], loadStore: () => ({ days: s.days }) }));
 vi.mock("@/lib/log-commit-client", () => ({ commitLogEntry: vi.fn(),

@@ -8,7 +8,7 @@ import { logAgainRequest } from "@/lib/log/log-again";
 import { outcomeFor } from "@/lib/log/outcome";
 import { commitNutritionUnchecked } from "@/lib/nutrition-display";
 import { getDay, loadStore } from "@/lib/store";
-import { getRow } from "@/lib/sync/idb";
+import { allOps, getRow } from "@/lib/sync/idb";
 import type { LoggedFood, SlotId } from "@/lib/types";
 
 const [RELOG_NAMESPACE, MAX_GENERATION, CREATED_REV, LOGGED, MAX_LOGGED] = ["6f0d8c2a-3e41-4b7a-9c55-1d2e3f405162", 50, 1, "relog-logged", 60] as const;
@@ -48,13 +48,20 @@ export const spendRelogGeneration = (h: AccountHandle, key: string, sourceId: st
   if (isCurrent(h)) writeAccountItem(h, genKey(key, sourceId), String(Math.min(Math.max(relogGeneration(h, key, sourceId), from + 1), MAX_GENERATION)));
 };
 const loggedIds = (h: AccountHandle) => (readAccountItem(h, LOGGED) ?? "").split(",");
-function rememberLogged(b: RelogBatch, receipts: RelogReceipt[]): void {
-  const ids = receipts.filter((r) => (r.state === "done" && !r.undone) || r.state === "replayed").map((r) => r.entryId);
+/** Only a stored entry: one that a full phone could not store would read as deleted on the next tap, and log twice. */
+async function rememberLogged(b: RelogBatch, receipts: RelogReceipt[]): Promise<void> {
+  const ids: string[] = [];
+  for (const r of b.durableKey ? receipts : []) {
+    if (((r.state === "done" && !r.undone) || r.state === "replayed") && await getRow(b.account, "log_entries", r.entryId).catch(() => null)) ids.push(r.entryId);
+  }
   if (b.durableKey && ids.length && isCurrent(b.account)) writeAccountItem(b.account, LOGGED, [...loggedIds(b.account).filter((id) => !ids.includes(id)), ...ids].slice(-MAX_LOGGED).join(","));
 }
+/** Also a delete that still waits to be sent: a pull can put the row and the card back until then. */
+const deleting = async (h: AccountHandle, id: string) => (await isDeleted(h, id))
+  || (await allOps(h).catch(() => [])).some((op) => op.kind === "delete" && op.entity_id === id);
 /** The server drops a deleted entry's id. A lost card alone proves nothing: the row of an entry that still exists stays. */
 async function wasDeleted(h: AccountHandle, entryId: string, near: string): Promise<boolean> {
-  if (await isDeleted(h, entryId)) return true;
+  if (await deleting(h, entryId)) return true;
   if (findCard(entryId, near)) return false;
   const row = await getRow(h, "log_entries", entryId).catch(() => ({ deleted_at: null }));
   return row ? Boolean(row.deleted_at) : loggedIds(h).includes(entryId);
@@ -74,7 +81,7 @@ export async function planRelog(entries: readonly LoggedFood[], opts: { at?: Dat
     while (key && n < MAX_GENERATION && (await wasDeleted(account, entryId, at.toISOString().slice(0, 10)))) { spendRelogGeneration(account, key, entry.id, n); n += 1; entryId = await uuidV5(RELOG_NAMESPACE, idNames(base, entry.id, n).entry); }
     if (key && n > 0) {
       const back = await uuidV5(RELOG_NAMESPACE, idNames(base, entry.id, n - 1).entry);
-      if (findCard(back, at.toISOString().slice(0, 10)) && !(await isDeleted(account, back))) { n -= 1; entryId = back; }
+      if (findCard(back, at.toISOString().slice(0, 10)) && !(await deleting(account, back))) { n -= 1; entryId = back; }
     }
     generations.push(n);
     const names = idNames(base, entry.id, n);
@@ -114,7 +121,7 @@ export async function runRelog(batch: RelogBatch, deps: RelogDeps = {}): Promise
     } else if (result.status === "discarded") { spendIfDurable(batch, r); receipts.push({ ...r, state: "skipped", message: batch.durableKey ? TOMBSTONED : outcome.message ?? undefined }); }
     else receipts.push({ ...r, state: "failed", message: outcome.message ?? FAILED });
   }
-  rememberLogged(batch, receipts);
+  await rememberLogged(batch, receipts);
   return { ...batch, receipts, warnings, nutritionUnchecked, note };
 }
 
