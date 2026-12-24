@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { holdLogIntent } from "@/lib/log/held-log-intent";
 import { parseLogIntent } from "@/lib/log/log-intent";
 import { withFragment } from "@/lib/return-fragment";
@@ -102,7 +103,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
 
   useEffect(() => watchTabSignals(), []);
   useEffect(() => {
-    let alive = true, authEventSeen = false; let read: AbortController | null = null;
+    let alive = true, turn = 0; let read: AbortController | null = null;
     const supabase = browserClient();
     const dropRead = () => { read?.abort(); read = null; account.current = { userId: null, disposition: null }; };
     const settle = (disposition: OnboardingDisposition) => {
@@ -118,7 +119,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     const applyUser = (userId: string | null, live: boolean) => {
       if (!alive) return;
       if (exempt) { if (documentAccountId() !== null) applySessionAccount(userId); return; }
-      const outcome = applySessionAccount(userId);
+      const outcome = applySessionAccount(userId, live ? null : () => storedSessionUser() === userId);
       if (outcome === "departing") { dropRead(); return; }
       if (outcome === "signed-out" || userId === null) { dropRead(); setState((s) => (s.gate === "out" ? s : { ...s, gate: "out" })); return; }
       const known = account.current.userId === userId ? account.current.disposition : null;
@@ -141,16 +142,24 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         settle(res.disposition);
       }, userId);
     };
-    // No session while a sign-in is still stored means it could not be refreshed (no network), not that the person signed out.
-    const applySession = (session: SessionLike, event?: string) => {
-      const userId = sessionUserId(session);
-      applyUser(userId ?? (event === "SIGNED_OUT" ? null : storedSessionUser()), userId !== null);
+    // An expired sign-in that could not be refreshed also gives "no session". Only the error tells a lost network, where
+    // the stored sign-in still counts, from a refused refresh, where it does not.
+    const ask = (mine: number) => supabase.auth.getSession().then(({ data, error }) => {
+      if (mine !== turn) return;
+      const userId = sessionUserId(data.session);
+      applyUser(userId ?? (isAuthRetryableFetchError(error) ? storedSessionUser() : null), userId !== null);
+    });
+    const applyEvent = (session: SessionLike, event: string) => {
+      const mine = turn += 1, userId = sessionUserId(session), kept = userId === null && event !== "SIGNED_OUT" ? storedSessionUser() : null;
+      if (kept === null) applyUser(userId, userId !== null);
+      else if (offline()) applyUser(kept, false);
+      else void ask(mine); // Events carry no error.
     };
     // Offline, the auth client retries for many seconds before it answers. Open with the stored sign-in meanwhile.
     const known = offline() ? storedSessionUser() : null;
     if (known !== null) applyUser(known, false);
-    void supabase.auth.getSession().then(({ data }) => { if (!authEventSeen) applySession(data.session); });
-    const { data } = supabase.auth.onAuthStateChange((event, session) => { authEventSeen = true; applySession(session, event); });
+    void ask(turn);
+    const { data } = supabase.auth.onAuthStateChange((event, session) => applyEvent(session, event));
     const recheck = () => onAccountMismatch();
     window.addEventListener(SESSION_CHECK_EVENT, recheck);
     return () => { alive = false; read?.abort(); data.subscription.unsubscribe(); window.removeEventListener(SESSION_CHECK_EVENT, recheck); };

@@ -108,6 +108,11 @@ describe("signing out clears the sign-in this phone stores", () => {
 });
 
 describe("whose sign-in the phone still holds", () => {
+  it("names nobody when the browser blocks cookies", () => {
+    const blocked = vi.spyOn(document, "cookie", "get").mockImplementation(() => { throw new DOMException("blocked", "SecurityError"); });
+    expect(storedSessionUser()).toBeNull(); blocked.mockRestore();
+  });
+
   it("names the owner of an expired sign-in in one cookie or several, and nobody without one", () => {
     project += 1; URL_ = `https://p${project}.supabase.co`; KEY = `sb-p${project}-auth-token`; vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", URL_);
     expect(storedSessionUser()).toBeNull();

@@ -3,6 +3,7 @@
 import { currentAccountOrNull, type AccountHandle } from "@/lib/device/account";
 import { useCallback, useEffect, useState } from "react";
 import { BODY_PROFILE_CHANGED_EVENT } from "@/lib/body-profile-client";
+import { storedUser } from "@/lib/device/stored-session";
 import { browserClient } from "@/lib/supabase/client";
 import { lastError, lastSyncAt, SYNCED_EVENT, syncOnce } from "@/lib/sync/client";
 import { pendingCount, retryParked } from "@/lib/sync/outbox";
@@ -79,7 +80,9 @@ export async function loadSyncStatus(
   const { data } = await client.auth.getSession();
   const [pending, lastSync, error] = h === null ? [0, null, null] : await Promise.all([pendingCount(h), lastSyncAt(h), lastError(h)]);
   const held = await legacyHeldCount().catch(() => 0);
-  return { email: data.session?.user.email ?? null, pending, lastSync, error, held };
+  // Without a network an expired sign-in gives no session, but the account is still open here.
+  const kept = h === null ? null : storedUser();
+  return { email: data.session?.user.email ?? (kept?.id === h?.userId ? kept?.email : null) ?? null, pending, lastSync, error, held };
 }
 
 export default function SyncStatus() {

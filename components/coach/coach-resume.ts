@@ -1,4 +1,5 @@
 import { CoachError, listThreads, type ThreadSummary } from "@/lib/coach-client";
+import { storedSessionUser } from "@/lib/device/stored-session";
 import { browserClient } from "@/lib/supabase/client";
 import { beginThreadRead } from "@/components/coach/unread-threads";
 export type Resume = { userId: string | null; threadId: string | null; loading: boolean; error: string | null };
@@ -44,9 +45,9 @@ export function subscribeCoachResume(
       });
     });
   };
-  void auth.getSession().then(({ data }) => { if (!authEventSeen) change(data.session?.user.id ?? null); })
+  void auth.getSession().then(({ data }) => { if (!authEventSeen) change(data.session?.user.id ?? storedSessionUser()); })
     .catch(() => { if (!authEventSeen) change(null); });
-  const { data } = auth.onAuthStateChange((_ev, s) => { authEventSeen = true; change(s?.user.id ?? null, failed); });
+  const { data } = auth.onAuthStateChange((ev, s) => { authEventSeen = true; change(s?.user.id ?? (ev === "SIGNED_OUT" ? null : storedSessionUser()), failed); });
   const online = () => { if (failed && currentUser) change(currentUser, true); };
   globalThis.addEventListener?.("online", online);
   return () => { active = false; ++generation; data.subscription.unsubscribe(); globalThis.removeEventListener?.("online", online); };
