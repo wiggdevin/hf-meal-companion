@@ -246,6 +246,12 @@ REJECT. See `docs/decisions/2026-09-12-wave4-rulings.md` ruling 1 for the full r
   the only path. Never a Nous call, never an unpaid project. The repository default (`.env.example`)
   leaves both unset; **Vercel production has both set**, so the path is live there for every
   health-context turn that reaches `runTurn`.
+- Sleep, HRV, resting heart rate, readiness, steps, active calories, weight and water reach the coach's
+  model only as the answer to its `get_body_days` call (`lib/server/coach-body.ts`), at most 31 days a
+  call and two calls a turn, for the signed-in person. Every coach payload already needs the provider
+  attestation above. A connected app needs `health:read` for it. Sleep notes are never sent.
+  A reply can repeat these figures, and a connection with `read` can list the person's chats
+  (`list_coach_messages`), so it can read what a reply said.
 - Weekly review sends only seven days of nutrition totals and the advisory expenditure estimate;
   it does not load the constraint profile, gut log, condition list, or notes. It still uses the
   paid Gemini key and remains behind `COACH_ENABLED` plus the scheduled-job secret. The provider
