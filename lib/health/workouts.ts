@@ -128,3 +128,11 @@ export function lastNightWake(now: Date, tz: string): Date {
 export const sleepFromHours = (hours: number, wake: Date, tz: string, quality: number | null, requestId: string): SleepCreate => ({
   requestId, start: new Date(wake.getTime() - Math.round(hours * 60) * 60_000).toISOString(), end: wake.toISOString(), tz, quality,
 });
+
+export type SentSleep = { at: number; body: SleepCreate };
+/** Within three hours (the shortest night is five) the same tap sends the same night again. After midnight "last night" would name another one. */
+export function quickSleepBody(sent: SentSleep | null, hours: number, quality: number | null, now: Date, tz: string): SentSleep {
+  const at = now.getTime(), again = sent && at >= sent.at && at - sent.at < 10_800_000 && sent.body.quality === quality
+    && Date.parse(sent.body.end) - Date.parse(sent.body.start) === hours * 3_600_000;
+  return again ? sent : { at, body: sleepFromHours(hours, lastNightWake(now, tz), tz, quality, freshRequestId()) };
+}
