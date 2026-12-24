@@ -96,6 +96,9 @@ describe("starter catalog, filtering, mentions, and validation", () => {
         expect(list).toEqual(expect.arrayContaining([CB, GB, "salmon-wild-sockeye-cooked", "cod-cooked"]));
       }
       expect(S.starterRuleHits([], wr({ banned_categories: ["beans"] })).get("lentils-cooked")).toMatchObject({ verdict: "violates" }); }],
+    ["a ban on a category the starter's own list names says so, also for a formulated starter", () => {
+      const hits = S.starterRuleHits([], wr({ banned_categories: ["Gluten "] }));
+      expect(["white-bread", "whole-wheat-bread", "white-rice-cooked"].map((id) => hits.get(id)?.verdict)).toEqual(["violates", "violates", "unverified"]); }],
     ["lowers role floor to available items and names rule problems", () => {
       const [beanRules, bf] = [wr({ banned_categories: ["beans"] }), sc([], wr({ banned_categories: ["beans"] }))];
       expect([S.starterRoleRequirement("protein", bf), S.starterRoleRequirement("protein",
