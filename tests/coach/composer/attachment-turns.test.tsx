@@ -176,7 +176,8 @@ describe("coach attachment turns and scan sheet", () => {
     const h = accountHandle(); let done: (v: unknown) => void = () => {};
     mocks.resize.mockResolvedValue(new Blob(["x"])); mocks.upload.mockReturnValue(new Promise((r) => { done = r; }));
     localStorage.clear(); const work = keepPhotoCopy(h, MEDIA, new Blob(["x"]));
-    await waitFor(() => expect(mocks.upload).toHaveBeenCalled());
+    // The upload itself carries the account too, so a photo never goes up under the next one.
+    await waitFor(() => expect(mocks.upload).toHaveBeenCalledWith("image", expect.any(Blob), fetch, { account: h }));
     unbindAccount(); bindAccount("22222222-2222-4222-8222-222222222222"); done({ kind: "uploaded", path: "media/u/copy.jpg" });
     await work; expect(localStorage).toHaveLength(0);
   });
