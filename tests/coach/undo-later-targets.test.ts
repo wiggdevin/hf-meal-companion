@@ -118,7 +118,7 @@ describe("Undo of an older card", () => {
     expect(revisions.at(-1)!.training).toEqual(revisions[0].training);
   });
 
-  it.each([62, 60.04, 60])("takes back only the weight when a later day has one (%s kg)", async (kg) => {
+  it.each([62, 60.04])("takes back only the weight when a later day has another one (%s kg)", async (kg) => {
     const first = await weigh(60, "2026-10-19");
     await weigh(kg);
     const written = revisions.length;
@@ -127,22 +127,88 @@ describe("Undo of an older card", () => {
     expect(loadStore().settings.activeTargetProfile!.inputs!.weightKg).toBeCloseTo(kg, 2);
   });
 
-  it("puts the targets back when the later weight is dated after the phone's day", async () => {
-    const weighed = await weigh(60);
-    await weigh(62, "2026-10-21");
-    await undoLogWeight(weighed, ctx);
+  it.each([["sent", false, false], ["logged offline", true, false], ["logged offline and sent later", true, true]])("leaves no targets of a removed weight when two days had the same one, %s", async (_how, waits, sent) => {
+    if (waits) vi.stubGlobal("fetch", offline);
+    const first = await weigh(60, "2026-10-19"), second = await weigh(60);
+    vi.stubGlobal("fetch", server);
+    if (sent) await online();
+    await undoLogWeight(first, ctx); await undoLogWeight(second, ctx); await online();
+    expect([getDay("2026-10-19")?.weightLb, getDay(TODAY)?.weightLb]).toEqual([undefined, undefined]);
     expect(revisions.at(-1)!.training).toEqual(revisions[0].training);
   });
 
-  it("keeps the targets that wait when a later day has the same weight", async () => {
-    vi.stubGlobal("fetch", offline);
+  it("keeps the targets of a later day that was corrected to the same weight", async () => {
     const first = await weigh(60, "2026-10-19");
-    await weigh(60);
-    vi.stubGlobal("fetch", server);
+    await weigh(62); await weigh(60);
+    const written = revisions.length;
     await undoLogWeight(first, ctx);
+    expect([getDay("2026-10-19")?.weightLb, revisions.length]).toEqual([undefined, written]);
+  });
+
+  it.each([["", false], [" and then recomputed them by itself", true]])("puts the targets back when the server refused the ones of the later weight%s", async (_then, recomputed) => {
+    const first = await weigh(60, "2026-10-19");
+    vi.stubGlobal("fetch", (async (input: RequestInfo | URL, init?: RequestInit) => (String(input).startsWith("/api/targets")
+      ? Response.json({ error: "below_floor", floor: "kcal", dayType: "rest", minimum: 1500, message: "Too low." }, { status: 422 }) : server(input, init))) as typeof fetch);
+    await weigh(62);
+    vi.stubGlobal("fetch", server);
+    expect(loadStore().settings.activeTargetProfile!.inputs!.weightKg).toBeCloseTo(60, 2);
+    if (recomputed) pull(add({ ...revisions.at(-1)!, training: { ...revisions.at(-1)!.training, kcal: revisions.at(-1)!.training.kcal - 5 } }));
+    await undoLogWeight(first, ctx);
+    expect(revisions.at(-1)!.training).toEqual(revisions[0].training);
+  });
+
+  it("puts the targets back for a card saved before it kept what it wrote, also with a later weight", async () => {
+    const { choices: _c, targets: _t, made: _m, ...first } = await weigh(60, "2026-10-19");
+    void _c; void _t; void _m;
+    await weigh(62);
+    await undoLogWeight(first, ctx);
+    expect(revisions.at(-1)!.training).toEqual(revisions[0].training);
+  });
+
+  it.each([["before", true], ["after", false]])("undoes a weigh-in when the server recomputed the targets by itself %s it was sent", async (_when, waits) => {
+    if (waits) vi.stubGlobal("fetch", offline);
+    const weighed = await weigh(60), { id: _id, revision: _n, ...made } = revisions.at(-1)!;
+    void _id; void _n;
+    vi.stubGlobal("fetch", server);
+    pull(add({ ...made, training: { ...made.training, kcal: made.training.kcal - 5 }, inputs: { ...made.inputs, goalRateBpWeek: 0 } }));
+    await undoLogWeight(weighed, ctx);
     await online();
-    expect(getDay("2026-10-19")?.weightLb).toBeUndefined();
-    expect(revisions.at(-1)!.inputs!.weightKg).toBeCloseTo(60, 2);
+    expect(getDay(TODAY)?.weightLb).toBeUndefined();
+    expect(revisions.at(-1)!.training).toEqual(revisions[0].training);
+  });
+
+  it("keeps the training days that another phone set after a weigh-in", async () => {
+    vi.stubGlobal("fetch", offline);
+    const weighed = await weigh(60), { id: _id, revision: _n, ...made } = revisions.at(-1)!;
+    void _id; void _n;
+    vi.stubGlobal("fetch", server);
+    pull(add({ ...made, inputs: { ...made.inputs, trainingWeekdays: [0, 2] } }));
+    const written = revisions.length;
+    await expect(undoLogWeight(weighed, ctx)).rejects.toThrow("Your targets have changed since");
+    expect(revisions).toHaveLength(written);
+  });
+
+  it("takes back only the weight when another phone logged a later one", async () => {
+    const weighed = await weigh(60), { id: _id, revision: _n, ...made } = revisions.at(-1)!;
+    void _id; void _n;
+    pull(add({ ...made, inputs: { ...made.inputs, weightKg: 62 } }));
+    const written = revisions.length;
+    await undoLogWeight(weighed, ctx);
+    expect([getDay(TODAY)?.weightLb, revisions.length]).toEqual([undefined, written]);
+  });
+
+  it("never refuses when three days are undone from the middle", async () => {
+    const first = await weigh(60, "2026-10-18"), second = await weigh(62, "2026-10-19"), third = await weigh(60);
+    for (const card of [second, third, first]) await undoLogWeight(card, ctx);
+    expect(["2026-10-18", "2026-10-19", TODAY].map((date) => getDay(date)?.weightLb)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it.each([62, 60])("puts the targets back when the later weight is dated after the phone's day (%s kg)", async (kg) => {
+    const weighed = await weigh(60);
+    await weigh(kg, "2026-10-21");
+    if (kg === 60) pull(add({ ...revisions.at(-1)! })); // The server wrote the same targets again.
+    await undoLogWeight(weighed, ctx);
+    expect(revisions.at(-1)!.training).toEqual(revisions[0].training);
   });
 
   it("keeps a body fat source set after a weigh-in", async () => {

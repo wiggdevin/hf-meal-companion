@@ -12,6 +12,7 @@ import { getDay, loadStore, saveStore, updateDay } from "@/lib/store";
 import { deleteMorningWeight, saveMorningWeight } from "@/lib/today/water-and-weight";
 import { cancelPendingTargetRevision, restoreTargetRevisionOnline, settingsWithTargetRevision } from "@/lib/targets/client";
 import { undoRestore } from "@/lib/targets/refusal";
+import type { TargetRevision } from "@/lib/types";
 import { wholeCups } from "@/lib/water";
 import { addCupsWithRev, undoAddedCups } from "@/lib/water-client";
 
@@ -29,16 +30,36 @@ const targetChoices = (): string => {
   return JSON.stringify([s.sex, s.birthYear, s.heightCm, s.bodyFatPct, s.bodyFatSource, s.bodyFatMeasuredOn, s.activityLevel, s.goal, s.goalRateBpWeek,
     s.trainingWeekdays, s.trainingKcal, s.restKcal, s.proteinG].map((v) => v ?? null));
 };
-const targetsNow = () => JSON.stringify(targetNumbers(loadStore().settings.activeTargetProfile));
+/** What the targets rest on, the weight last. Their numbers count for an approved proposal only: else the server recomputes them by itself, as on a birthday. */
+const targetBasis = (): string => {
+  const { source, pins, inputs: i, ...numbers } = loadStore().settings.activeTargetProfile ?? {};
+  return JSON.stringify([source === "proposal" ? targetNumbers({ pins, ...numbers } as TargetRevision) : null, pins?.trainingKcal, pins?.restKcal, pins?.proteinG,
+    i?.activity, i?.goal, i?.trainingWeekdays.slice().sort(), i?.weightSource, i?.weightKg.toFixed(3)].map((v) => v ?? null));
+};
+const withoutWeight = (basis: string) => JSON.stringify((JSON.parse(basis) as unknown[]).slice(0, -2));
+/** The active targets were made from this weight. */
+const madeFrom = (lb: number): boolean => {
+  const active = loadStore().settings.activeTargetProfile;
+  return active?.source !== "proposal" && active?.inputs?.weightSource === "weigh-in" && Math.abs(active.inputs.weightKg - lbToKg(lb)) < 0.001;
+};
 /**
  * JG-024: Undo puts the targets from before the card back, so a later change by the person must not be lost. The targets now
  * must be the ones this weight made, at once or when its request had waited, or the ones from before the card.
  */
 const laterTargets = (token: WeightToken): boolean => {
-  const { lb, choices, targets } = token, active = loadStore().settings.activeTargetProfile;
-  if (!token.previousTargetRevisionId || lb === undefined || targets === undefined || !active) return false;
-  const fromThisWeight = active.source !== "proposal" && active.inputs?.weightSource === "weigh-in" && Math.abs(active.inputs.weightKg - lbToKg(lb)) < 0.001;
-  return choices !== targetChoices() || (!fromThisWeight && targets !== targetsNow());
+  const { lb, choices, targets } = token;
+  if (!token.previousTargetRevisionId || lb === undefined || targets === undefined || !loadStore().settings.activeTargetProfile) return false;
+  return choices !== targetChoices() || (!madeFrom(lb) && targets !== targetBasis());
+};
+/**
+ * The targets come from another weigh-in: of a later day, or one that this phone no longer has or never had. The same weight
+ * again changed no target, so then they still come from this card.
+ */
+const followOtherWeighIn = ({ date, lb, targets, made }: WeightToken, today: string): boolean => {
+  const active = loadStore().settings.activeTargetProfile, basis = targetBasis();
+  if (lb === undefined || targets === undefined || (madeFrom(lb) && (made ?? active?.id) === active?.id)) return false;
+  return Object.values(loadStore().days).some((d) => d.date > date && d.date <= today && typeof d.weightLb === "number" && madeFrom(d.weightLb))
+    || (!madeFrom(lb) && active?.inputs?.weightSource === "weigh-in" && targets !== basis && withoutWeight(targets) === withoutWeight(basis));
 };
 /** JG-024: the weight logged after this card, if any. A day already back on `previousLb` is a second try at the same Undo. */
 const laterWeight = ({ date, lb, previousLb }: WeightToken): number | null => {
@@ -76,22 +97,20 @@ export async function undoLogWater(token: WaterToken): Promise<void> {
 export async function applyLogWeight(action: WeightAction, ctx: Pick<ApplyContext, "tz" | "now" | "fetchImpl">): Promise<ApplyResult | PartialTargetApplyResult> {
   const date = actionDate(action.date, ctx);
   if (!date) return { status: "failed", reason: "Could not read that weight date." };
-  const targetDate = targetDayFor(ctx.now ?? new Date()), previousLb = getDay(date)?.weightLb ?? null, lb = action.kg * LB_PER_KG, store = loadStore(), targets = targetsNow();
+  const targetDate = targetDayFor(ctx.now ?? new Date()), previousLb = getDay(date)?.weightLb ?? null, lb = action.kg * LB_PER_KG, store = loadStore(), targets = targetBasis();
   const predecessor = isProfileComplete(store.settings) ? targetPredecessorFor(store.settings, ctx, targetDate) : undefined;
   const saved = await saveMorningWeight(date, lb, () => {}, { tz: ctx.tz, fetchImpl: ctx.fetchImpl, targetDate, detailed: true, predecessor });
   if (!saved.ok) return { status: "failed", reason: saved.reason };
   const token: WeightToken = {
-    kind: "log_weight", date, previousLb, lb, choices: targetChoices(), targets, tz: ctx.tz, fetchImpl: ctx.fetchImpl,
+    kind: "log_weight", date, previousLb, lb, choices: targetChoices(), targets, made: "partial" in saved ? undefined : loadStore().settings.activeTargetProfile?.id, tz: ctx.tz, fetchImpl: ctx.fetchImpl,
     previousTargetRevisionId: saved.previousTargetRevisionId,
     ...("partial" in saved && saved.targetRequestId ? { targetRequestId: saved.targetRequestId } : {}),
   };
   return "partial" in saved ? { status: "applied", ok: true, partial: "targets", message: saved.message, token, notices: [saved.message] } : { status: "applied", token };
 }
 export async function undoLogWeight(saved: WeightToken, ctx: { now?: Date } = {}): Promise<void> {
-  // The targets follow the newest weight. When a later day has one, Undo takes back only this card's weight; targets that still wait may be for the later one.
-  const today = targetDayFor(ctx.now ?? new Date());
-  const weighedLater = Object.values(loadStore().days).some((d) => d.date > saved.date && d.date <= today && typeof d.weightLb === "number");
-  const token = weighedLater ? { ...saved, previousTargetRevisionId: null, targetRequestId: undefined } : saved;
+  // The targets follow the newest weight. When another weigh-in made them, Undo takes back only this card's weight.
+  const token = followOtherWeighIn(saved, targetDayFor(ctx.now ?? new Date())) ? { ...saved, previousTargetRevisionId: null } : saved;
   const h = accountHandle();
   if (laterWeight(token) === null && laterTargets(token)) {
     // The weight went back on the first try, so only the targets are left, and those are newer than this card.

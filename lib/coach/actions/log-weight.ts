@@ -9,8 +9,9 @@ const input = z.object({ kind: z.literal("log_weight"), date: localDate().option
 type Types = {
   kind: "log_weight"; input: z.infer<typeof input>;
   action: GroundedBase & { kind: "log_weight"; date?: string; kg: number };
-  /** `lb` is what the action wrote, `choices` what the targets followed then, `targets` their numbers before; older cards have none. */
-  token: { kind: "log_weight"; date: string; previousLb: number | null; lb?: number; choices?: string; targets?: string; tz: string };
+  /** `lb` is what the action wrote, `choices` the person's settings then, `targets` what the targets rested on before, `made` the
+   *  revision after it when the server answered; older cards have none. */
+  token: { kind: "log_weight"; date: string; previousLb: number | null; lb?: number; choices?: string; targets?: string; made?: string; tz: string };
   intentArgs: MissingArgs & { kg?: number; dayOffset?: number };
 };
 
