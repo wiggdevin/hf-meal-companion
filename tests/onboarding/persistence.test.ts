@@ -26,6 +26,9 @@ import type { Settings } from "@/lib/types";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { EMPTY_PROFILE, answeredProfile, jsonRes, makePersistence, makeState } from "./_helpers";
 
+const daily = vi.hoisted(() => ({ days: [] as unknown[] }));
+vi.mock("@/lib/health-client", async (orig) => ({ ...(await orig<typeof import("@/lib/health-client")>()),
+  readCachedDaily: () => ({ response: { days: daily.days } }) }));
 vi.mock("@/lib/sync/food-refs", () => ({ loadAccountFoodSnapshot: async () => ({ foods: [], prefs: [], refs: [] }) }));
 
 let h: AccountHandle;
@@ -106,7 +109,7 @@ const planDeps = () => ({
   marksStand: vi.fn(() => true),
 });
 
-beforeEach(freshDb);
+beforeEach(async () => { daily.days = []; await freshDb(); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("normalized settings write, request id, and deferred stamp", () => {
@@ -237,18 +240,21 @@ describe("the Plan step shows the plan that is saved", () => {
       today: "2026-09-01", trainingWeekdays: [1, 3, 5] });
     return { activeTargetProfile: { training, rest, pins, inputs, id: "00000000-0000-4000-8000-0000000000dd", revision: 3, effectiveFrom: "2026-09-01" } };
   };
-  it.each<[string, Partial<Settings>, OnboardingAction[], { weighInLb?: number; weight: number; pins?: (number | null)[] }]>([
+  it.each<[string, Partial<Settings>, OnboardingAction[], { weighInLb?: number; scaleKg?: number; weight: number; pins?: (number | null)[] }]>([
     ["an older profile weight with a newer weigh-in", {}, [], { weighInLb: kg(62), weight: 62 }],
     ["a weigh-in known only from the target in force", fromRevision(), [], { weight: 62 }],
     ["a new weight typed over an older weigh-in", {}, [{ type: "set_weight_unit", value: "kg" }, { type: "edit_weight", value: "66" }], { weighInLb: kg(62), weight: 66 }],
     ["saved pins left alone", pinned, [], { weight: 70, pins: [2400, null, 150] }],
     ["saved pins reset", pinned, [{ type: "reset_plan" }], { weight: 70, pins: [null, null, null] }],
-    ["a saved pin tapped up and back down", pinned, [{ type: "edit_plan", field: "trainingKcal", value: 2450 },
-      { type: "edit_plan", field: "trainingKcal", value: 2400 }], { weight: 70, pins: [2400, null, 150] }],
+    ["a saved pin tapped up and back down", pinned, [{ type: "edit_plan", field: "proteinG", value: 155 },
+      { type: "edit_plan", field: "proteinG", value: 150 }], { weight: 70, pins: [2400, null, 150] }],
+    ["a new weight typed on a day the scale sent one", {}, [{ type: "set_weight_unit", value: "kg" }, { type: "edit_weight", value: "66" }],
+      { scaleKg: 64, weight: 64 }],
   ])("%s", async (_, over, actions, expected) => {
     const base = answeredProfile({ ...PAST, ...over });
     saveStore({ ...defaultStore(), settings: base });
     if (expected.weighInLb) updateDay("2026-09-18", { weightLb: expected.weighInLb });
+    daily.days = expected.scaleKg ? [{ local_date: TODAY, body_mass_kg: expected.scaleKg, provenance: { body_mass: { kind: "ingest" } } }] : [];
     const state = actions.reduce(onboardingReducer, createOnboardingState(base));
     const shown = previewCompletedSettings(base, state, NOON, undefined, planWeighInKg(base, state, TODAY))!.activeTargetProfile!;
     const posted: Parameters<typeof deriveTargetRevision>[0][] = [];

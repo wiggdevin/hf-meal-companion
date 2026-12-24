@@ -88,7 +88,8 @@ import FirstRun from "@/components/jados/FirstRun";
 import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
 import { ONBOARDING_SYNC_WARNING } from "@/lib/profile/onboarding-client";
 import { buildCompletedSettings, createOnboardingState, onboardingReducer } from "@/lib/profile/onboarding-state";
-import { defaultSettings } from "@/lib/store";
+import { todayIso } from "@/lib/settings/date";
+import { defaultSettings, updateDay } from "@/lib/store";
 import type { Settings } from "@/lib/types";
 import { allEatsMarks, answeredProfile } from "./_helpers";
 
@@ -229,6 +230,17 @@ describe("completion drain, zero-food pilot, and device offer", () => {
     expect([order, btn("Skip for now").disabled, h.persist.skip.mock.calls.length, h.sync.flushOutboxNow.mock.calls.length])
       .toEqual([["drain"], false, 1, 3]);
     expect(h.nav.replace).not.toHaveBeenCalled();
+  });
+
+  it("shows the plan for the latest weigh-in, not for an older profile weight", async () => {
+    const plan = () => screen.getByText(/^Estimated from your body/).parentElement!.textContent;
+    const base = answeredProfile({ onboardedAt: h.mirror.AT, weightKg: 90 });
+    let v = openFlow({ onFinished: vi.fn() }, base); const older = plan(); v.unmount();
+    updateDay(todayIso(), { weightLb: 154 });
+    v = openFlow({ onFinished: vi.fn() }, base); const shown = plan(); v.unmount();
+    updateDay(todayIso(), { weightLb: undefined });
+    v = openFlow({ onFinished: vi.fn() }, { ...base, weightKg: 154 / 2.2046226218 }); expect(shown).toEqual(plan()); v.unmount();
+    expect(shown).not.toEqual(older);
   });
 
   it("gates device offer on drain, focuses heading, supports Apple Health & Oura, and closes cleanly", async () => {

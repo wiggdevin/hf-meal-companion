@@ -16,7 +16,7 @@ import {
   createOnboardingState, enforcedFlags, missingProfileFields, onboardingReducer, type OnboardingState,
 } from "@/lib/profile/onboarding-state";
 import {
-  CONSTRAINT_SAVE_WARNING, CONSTRAINTS_UNAVAILABLE, persistCompletedOnboarding, persistSkippedOnboarding,
+  CONSTRAINT_SAVE_WARNING, CONSTRAINTS_UNAVAILABLE, persistCompletedOnboarding, persistSkippedOnboarding, planWeighInKg,
 } from "@/lib/profile/onboarding-client";
 import {
   classifyDietaryPreferences, createPreferenceClassifier, suggestedPreferenceFlags, type PrefsResponse,
@@ -54,7 +54,8 @@ describe("onboarding completion", () => {
   it("writes the required profile, derived targets, onboarding stamp, constraints, and one weigh-in", async () => {
     const state = completeState();
     const base = defaultSettings();
-    const settings = buildCompletedSettings(base, state, NOW);
+    // The typed weight is logged as today's weigh-in, so the plan is made from that weigh-in.
+    const settings = buildCompletedSettings(base, state, NOW, undefined, planWeighInKg(base, state, "2026-09-19", false));
     const deps = makePersistence({
       loadConstraints: vi.fn(async () => ({ rev: 4, profile: FULL_PROFILE })),
       saveConstraints: vi.fn((patch, rev) => putConstraints(patch, rev, {
