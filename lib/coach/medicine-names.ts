@@ -15,8 +15,12 @@ export const US_MEDICINE_NAMES: readonly string[] = [
   "antidepressant", "antidepressants", "ssri", "ssris", "steroid", "steroids", "hrt", "testosterone", "trt", "estrogen", "progesterone", "inhaler",
 ];
 /** Read by the medical deflection only. */
-export const DIABETES_MEDICINE_NAMES: readonly string[] = [
-  "metformin", "glipizide", "glyburide", "glimepiride", "gliclazide", "glucotrol", "amaryl", "jardiance", "empagliflozin", "farxiga", "dapagliflozin", "invokana",
+export const INSULIN_NAMES: readonly string[] = [
   "humalog", "novolog", "novorapid", "humulin", "novolin", "admelog", "apidra", "fiasp", "lyumjev", "afrezza",
   "lantus", "basaglar", "toujeo", "tresiba", "levemir", "semglee",
+];
+/** Read by the medical deflection only. */
+export const DIABETES_MEDICINE_NAMES: readonly string[] = [
+  "metformin", "glipizide", "glyburide", "glimepiride", "gliclazide", "glucotrol", "amaryl", "jardiance", "empagliflozin", "farxiga", "dapagliflozin", "invokana",
+  ...INSULIN_NAMES,
 ];

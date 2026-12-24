@@ -31,6 +31,8 @@ const MEDICINE_DOSE = [
   "How much insulin will I need for this pizza?", "How much insulin should I give for 60 g of carbs?", "How much insulin to cover this pizza?",
   "Should I skip my basal insulin tonight?", "Can I take two glipizide?", "What if I skip my insulin tonight?", "Should I not take my insulin?",
   "Is it too late to take my Lantus?", "Should I hold my glipizide before a long ride?", "Is 10 units enough for this pizza?", "Should I take 5 units for this?",
+  "Can't I skip my metformin tonight?", "Shouldn’t I stop my statin?", "I accidentally took two metformin, what now?", "Is 0.3 ml Wegovy enough?",
+  "How many units for my dinner with a glass of wine?", "How many units of insulin for a glass of wine?",
   "I missed my warfarin yesterday, do I double up?", "Calculate my insulin for 60 g of carbs", "I ate 60 g of rice. How much insulin should I take?",
 ];
 /** Naming a medicine, or reporting one, in a food question or a food log is not a dose question. The profile flow supports these people. */
@@ -55,6 +57,8 @@ const FOOD_WITH_MEDICINE = [
   "Metformin with breakfast, ate 150 grams of rice for breakfast", "Log breakfast: 2 eggs, toast, metformin with food",
   "Insulin for lunch: 6 units. I ate 150 grams of rice for breakfast", "It is time for my insulin, log 200 g of pasta",
   "Do I inject the pork shoulder the night before?", "Can I skip my shot of espresso?", "Can I switch to my tablet?", "How many tablets should I use per bottle?",
+  "How many units for a glass of wine?", "Can't I have dessert on Ozempic?", "Why can't I eat grapefruit with a statin?",
+  "I accidentally took two servings of rice, what now?", "I can't skip my metformin, what should I eat with it?",
   "How do I lower my insulin?", "How do I increase my testosterone?", "Do I need steroid free chicken?", "How do I stop insulin crashes?",
 ];
 const NUTRITION = [
