@@ -124,8 +124,9 @@ export function startPersistedCoachSanity(
     return checked;
   };
   const settled = new Promise<ToolCalls>((resolve, reject) => {
-    const run = () => void task().then(resolve, reject);
-    try { (deps.schedule ?? ((cb) => queueMicrotask(() => void cb())))(async () => run()); } catch { queueMicrotask(run); }
+    // The host keeps the function alive only while the scheduled promise is open, so it must last as long as the check.
+    const run = () => task().then(resolve, reject);
+    try { (deps.schedule ?? ((cb) => queueMicrotask(() => void cb())))(run); } catch { queueMicrotask(() => void run()); }
   }).catch((e: unknown) => { console.error("coach sanity failed open", { error: errMsg(e) }); return tc; });
   return { toolCalls: tc, actions: tc.actions ?? [], settled };
 }
