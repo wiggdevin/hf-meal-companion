@@ -8,9 +8,10 @@ import { logAgainRequest } from "@/lib/log/log-again";
 import { outcomeFor } from "@/lib/log/outcome";
 import { commitNutritionUnchecked } from "@/lib/nutrition-display";
 import { getDay, loadStore } from "@/lib/store";
+import { getRow } from "@/lib/sync/idb";
 import type { LoggedFood, SlotId } from "@/lib/types";
 
-const [RELOG_NAMESPACE, MAX_GENERATION, CREATED_REV] = ["6f0d8c2a-3e41-4b7a-9c55-1d2e3f405162", 50, 1] as const;
+const [RELOG_NAMESPACE, MAX_GENERATION, CREATED_REV, LOGGED, MAX_LOGGED] = ["6f0d8c2a-3e41-4b7a-9c55-1d2e3f405162", 50, 1, "relog-logged", 60] as const;
 export type ReceiptState = "pending" | "done" | "replayed" | "failed" | "skipped";
 export type RelogReceipt = { sourceId: string; entryId: string; itemIds: string[]; name: string; date: string; state: ReceiptState; generation?: number; rev?: number; fingerprint?: string; message?: string; undone?: true };
 export type RelogBatch = { opId: string; at: string; tz: string; slot?: SlotId; account: AccountHandle; durableKey?: string; sources: LoggedFood[]; receipts: RelogReceipt[]; warnings: string[]; nutritionUnchecked: boolean; note?: string };
@@ -46,6 +47,18 @@ export const relogGeneration = (h: AccountHandle, key: string, sourceId: string)
 export const spendRelogGeneration = (h: AccountHandle, key: string, sourceId: string, from: number) => {
   if (isCurrent(h)) writeAccountItem(h, genKey(key, sourceId), String(Math.min(Math.max(relogGeneration(h, key, sourceId), from + 1), MAX_GENERATION)));
 };
+const loggedIds = (h: AccountHandle) => (readAccountItem(h, LOGGED) ?? "").split(",");
+function rememberLogged(b: RelogBatch, receipts: RelogReceipt[]): void {
+  const ids = receipts.filter((r) => (r.state === "done" && !r.undone) || r.state === "replayed").map((r) => r.entryId);
+  if (b.durableKey && ids.length && isCurrent(b.account)) writeAccountItem(b.account, LOGGED, [...loggedIds(b.account).filter((id) => !ids.includes(id)), ...ids].slice(-MAX_LOGGED).join(","));
+}
+/** The server drops a deleted entry's id. A lost card alone proves nothing: the row of an entry that still exists stays. */
+async function wasDeleted(h: AccountHandle, entryId: string, near: string): Promise<boolean> {
+  if (await isDeleted(h, entryId)) return true;
+  if (findCard(entryId, near)) return false;
+  const row = await getRow(h, "log_entries", entryId).catch(() => ({ deleted_at: null }));
+  return row ? Boolean(row.deleted_at) : loggedIds(h).includes(entryId);
+}
 const spendIfDurable = (b: RelogBatch, r: RelogReceipt) => { if (b.durableKey) spendRelogGeneration(b.account, b.durableKey, r.sourceId, r.generation ?? 0); };
 const idNames = (base: string, sourceId: string, n: number) => ({ entry: `relog:${base}:${sourceId}${n > 0 ? `:${n}` : ""}`, item: (i: number) => `relog-item:${base}:${sourceId}:${i}${n > 0 ? `:${n}` : ""}` });
 const createdRev = (r: RelogReceipt) => r.rev ?? CREATED_REV;
@@ -58,7 +71,7 @@ export async function planRelog(entries: readonly LoggedFood[], opts: { at?: Dat
   for (const entry of entries) {
     let n = key ? relogGeneration(account, key, entry.id) : 0;
     let entryId = key ? await uuidV5(RELOG_NAMESPACE, idNames(base, entry.id, n).entry) : crypto.randomUUID();
-    while (key && n < MAX_GENERATION && (await isDeleted(account, entryId))) { spendRelogGeneration(account, key, entry.id, n); n += 1; entryId = await uuidV5(RELOG_NAMESPACE, idNames(base, entry.id, n).entry); }
+    while (key && n < MAX_GENERATION && (await wasDeleted(account, entryId, at.toISOString().slice(0, 10)))) { spendRelogGeneration(account, key, entry.id, n); n += 1; entryId = await uuidV5(RELOG_NAMESPACE, idNames(base, entry.id, n).entry); }
     if (key && n > 0) {
       const back = await uuidV5(RELOG_NAMESPACE, idNames(base, entry.id, n - 1).entry);
       if (findCard(back, at.toISOString().slice(0, 10)) && !(await isDeleted(account, back))) { n -= 1; entryId = back; }
@@ -101,6 +114,7 @@ export async function runRelog(batch: RelogBatch, deps: RelogDeps = {}): Promise
     } else if (result.status === "discarded") { spendIfDurable(batch, r); receipts.push({ ...r, state: "skipped", message: batch.durableKey ? TOMBSTONED : outcome.message ?? undefined }); }
     else receipts.push({ ...r, state: "failed", message: outcome.message ?? FAILED });
   }
+  rememberLogged(batch, receipts);
   return { ...batch, receipts, warnings, nutritionUnchecked, note };
 }
 
