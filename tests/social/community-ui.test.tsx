@@ -156,6 +156,29 @@ describe("ProfilePanel", () => {
     const saveCall = fetchSpy.mock.calls.find(([u, init]) => String(u) === "/api/social/profile" && init?.method === "PUT");
     expect(JSON.parse(String(saveCall?.[1]?.body ?? "{}")).consents.weight_milestone).toBe(true);
   });
+
+  it("flex chips: a save from a screen that still shows a chip on does not switch it on again", async () => {
+    const off = { weight_milestone: false, avg_meal_cost: false, active_streak: false };
+    const fetchSpy = mockRoutes({ profilePut: () => Response.json(makeMe({ consents: off })) });
+    const onSaved = vi.fn();
+    render(<ProfilePanel me={makeMe({ consents: { ...off, weight_milestone: true } })} circles={CIRCLES} onSaved={onSaved} onCircleToggled={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("City (optional)"), { target: { value: "Oslo" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    const sent = () => fetchSpy.mock.calls.filter(([u, init]) => String(u) === "/api/social/profile" && init?.method === "PUT")
+      .map(([, init]) => JSON.parse(String(init?.body)).consents);
+    expect(sent()).toEqual([{ avg_meal_cost: false, active_streak: false }]);
+    const weightSwitch = screen.getByRole("switch", { name: "Share Weight milestone" });
+    expect(weightSwitch.getAttribute("aria-checked")).toBe("false");
+    // Off and on again here is a choice made here, so it is sent, even where the screen already said on.
+    for (let i = 0; i < 3; i++) fireEvent.click(weightSwitch);
+    fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    // Locked while saving, so the note after the save never covers a tap it did not send.
+    expect((weightSwitch as HTMLButtonElement).disabled).toBe(true);
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    await waitFor(() => expect((weightSwitch as HTMLButtonElement).disabled).toBe(false));
+    expect(sent()[1]).toEqual({ weight_milestone: true, avg_meal_cost: false, active_streak: false });
+  });
 });
 
 describe("PostComposerSheet", () => {

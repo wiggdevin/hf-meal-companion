@@ -214,6 +214,15 @@ describe("JADOS social routes tenancy, 18+ gate, block isolation, and fail-close
       expect(res.status).toBe(200);
       return res.text();
     };
+    // A stored badge is only shown while its own chip is on.
+    const consents = mocks.db!.tables["public.social_metric_consents"];
+    consents.push({ user_id: USER_B, metric: "active_streak", enabled: true, consent_version: 1 },
+      { user_id: USER_A, metric: "weight_milestone", enabled: true, consent_version: 1 });
+    expect(await view()).not.toContain("Lost 30 lbs");
+    const chip = { user_id: USER_B, metric: "weight_milestone", enabled: false, consent_version: 1 };
+    consents.push(chip);
+    expect(await view()).not.toContain("Lost 30 lbs");
+    chip.enabled = true;
     mocks.db!.tables["public.constraint_profiles"].push({ user_id: USER_A, conditions: ["Eating disorder recovery"] });
     expect(await view()).toContain("Lost 30 lbs");
     mocks.db!.tables["public.constraint_profiles"].push({ user_id: USER_B, conditions: ["Eating disorder recovery canary-note"] });
