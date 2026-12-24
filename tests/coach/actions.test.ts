@@ -13,7 +13,7 @@ import { usualServing } from "@/lib/coach/actions/ground-kit";
 import { setShoppingFocus } from "@/lib/coach/actions/set-shopping-focus";
 import type { FoodHit } from "@/lib/coach/executors";
 import { actionLine } from "@/lib/coach/history";
-import { buildSystemPrompt } from "@/lib/coach/prompt";
+import { buildSystemPrompt, SHOPPING_LOOKUP_PROMPT } from "@/lib/coach/prompt";
 import { TEST_PROFILE } from "@/tests/helpers/constraint-profile";
 
 const AID = "3f1b1a2c-0000-4000-8000-0000000000a1";
@@ -269,7 +269,8 @@ describe("groundActions, act-not-ask & shopping", () => {
         + '"actions": [{ "kind": "add_to_shopping_list", "stringArgs": ["eggs", "oat milk"] }] }',
       ...setShoppingFocus.prompt!.lines, ...setShoppingFocus.example!.lines({ today: ctx.today }),
     ];
-    expect(on.split("\n").filter((l) => !added.includes(l)).join("\n")).toBe(off);
+    expect(on).toContain(SHOPPING_LOOKUP_PROMPT);
+    expect(on.replace(`${SHOPPING_LOOKUP_PROMPT}\n`, "").split("\n").filter((l) => !added.includes(l)).join("\n")).toBe(off);
     const actPrompt = buildSystemPrompt({ constraints: { avoid_allergens: [], avoid_food_ref_ids: [],
       banned_categories: [], conditions: [], notes: null }, today: "2026-10-17" } as never);
     for (const s of ["make me 5 suggestions from my eats list", "Never ask what kind of meal first.",

@@ -112,6 +112,7 @@ export async function runToolBatch(turn: OpenTurn, kit: TurnKit, env: ModelEnv, 
     state.toolCalls.push(o.persistResult ? { name, ok: true, result: data } : { name, ok: true });
     const internal = o.resolvedData ?? data;
     if (name === "get_plan") { const read = planRead(internal); if (read) state.planReads.push(read); }
+    if (name === "get_shopping") state.shopping = internal;
     if (name === "draft_log_entry") state.draft = (internal as DraftResult).draft;
     if (name === "lookup") state.lookupSources = [...state.lookupSources, ...lookupSourcesOf(internal)];
     if (!(name === "compose_meal" && o.resolvedData === null)) state.composed = collectComposed(state.composed, name, internal);

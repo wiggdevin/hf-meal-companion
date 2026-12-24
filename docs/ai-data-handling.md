@@ -255,6 +255,9 @@ REJECT. See `docs/decisions/2026-09-12-wave4-rulings.md` ruling 1 for the full r
 - Workouts (kind, title, time, distance, heart rate, effort), the sets of lifts and saved routines reach the
   coach's model only as the answer to its `get_training` call (`lib/server/coach-training.ts`), at most 31
   days a call and three calls a turn, under the same rules. Workout notes are never sent.
+- The shopping list for today, its budget and the pantry reach the coach's model only as the answer to its
+  `get_shopping` call (`lib/server/coach-shopping.ts`), once a turn, for the signed-in person. A connected app
+  needs `shopping:read` for it. Notes on a line, stores and prices are never sent.
 - Weekly review sends only seven days of nutrition totals and the advisory expenditure estimate;
   it does not load the constraint profile, gut log, condition list, or notes. It still uses the
   paid Gemini key and remains behind `COACH_ENABLED` plus the scheduled-job secret. The provider

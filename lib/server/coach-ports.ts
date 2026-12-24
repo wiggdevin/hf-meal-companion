@@ -188,6 +188,8 @@ export function defaultPorts(
 ): ExecutorPorts {
   const policyProfile = async (userId: string): Promise<StoredProfile> => opts.profile
     ?? (await readPolicyProfile(client, userId, clock.now ? new Date(clock.now) : new Date())).profile;
+  /** `clock.date` can be a day the person is looking at, so today comes from the clock itself. */
+  const realDay = () => ({ tz: clock.tz, today: isoDateIn(clock.tz, clock.now ? new Date(clock.now) : new Date()) });
   /** Reports each food behind the name, also to a caller that takes only the first: the reply check reads what was reported. */
   const ownFoods = async (userId: string, name: string, signal = opts.signal): Promise<FoodHit[]> => {
     const found = await searchExactUserFoods(admin, userId, name, policyProfile, signal);
@@ -280,10 +282,9 @@ export function defaultPorts(
         { allergens: profile.avoid_allergens, conditions: profile.conditions }, { signal: opts.signal });
     },
     skipPreview: (userId, date, slot) => skipPreview(admin, userId, date, slot),
-    // `clock.date` can be a day the person is looking at, so today comes from the clock itself.
-    bodyDays: async (userId, range) => (await import("@/lib/server/coach-body")).bodyDays(client, userId, range,
-      { tz: clock.tz, today: isoDateIn(clock.tz, clock.now ? new Date(clock.now) : new Date()) }),
+    bodyDays: async (userId, range) => (await import("@/lib/server/coach-body")).bodyDays(client, userId, range, realDay()),
     training: async (userId, range) => (await import("@/lib/server/coach-training")).trainingDays(client, userId, range, clock.now ? new Date(clock.now) : new Date()),
+    shopping: async (userId) => (await import("@/lib/server/coach-shopping")).shoppingNow(client, userId, realDay()),
     newDraftId: newId,
   };
   return ports;
