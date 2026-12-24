@@ -151,6 +151,23 @@ describe("finished lift review and watch-import linking", () => {
     type("Time it ended", "14:00"); await tap("Finish at this time"); await button("Correct details");
     expect(recorded("Active time")).toBe("1 h");
   });
+  it("a correction in the hour that comes twice stays in the hour it was in", async () => {
+    clock(until("2027-11-07T04:30:00Z")); await lift(); await tap("Complete set 1"); await finishLift(until("2027-11-07T05:20:00Z"));
+    await tap("Correct details"); type("Ended at", "01:25"); clock(until("2027-11-07T15:00:00Z")); await tap("Save details");
+    await waitFor(() => expect(recorded("Active time")).toBe("55 min"));
+  });
+  it.each(["Correct details", "Finish at this time"])("an end that only fits the second of the two hours is taken there: %s", async (way) => {
+    clock(until("2027-11-07T05:50:00Z")); await lift(); clock(until("2027-11-07T05:52:00Z")); await tap("Complete set 1"); await button("Complete set 2");
+    if (way === "Correct details") {
+      await finishLift(until("2027-11-07T05:55:00Z")); clock(until("2027-11-07T15:00:00Z")); await tap(way); type("Ended at", "01:25"); await tap("Save details");
+    } else { await wait(until("2027-11-08T06:30:00Z")); await sees(/open for more than a day/); type("Time it ended", "01:25"); await tap(way); }
+    await waitFor(() => expect(recorded("Active time")).toBe("35 min"));
+  });
+  it("a lift left open since that hour offers its last set's own moment", async () => {
+    clock(until("2027-11-07T04:30:00Z")); await lift(); clock(until("2027-11-07T05:20:00Z")); await tap("Complete set 1"); await button("Complete set 2");
+    await wait(until("2027-11-08T06:00:00Z")); await sees(/open for more than a day/); expect(inputVal("Time it ended")).toBe("01:20");
+    await tap("Finish at this time"); await button("Correct details"); expect(recorded("Active time")).toBe("50 min");
+  });
   it("lists same-account unlinked imports within a day; link counts once and unlink brings it back", async () => {
     imp(USER_ID, "WK-WATCH-1", "hiit", 310, 0, 50); imp(USER_ID, "WK-TOO-FAR", "endurance", 400, -48 * 60, -47 * 60);
     imp(OTHER_USER, "WK-OTHER", "recovery", 150, 0, 30); await finishedLift(45, true);

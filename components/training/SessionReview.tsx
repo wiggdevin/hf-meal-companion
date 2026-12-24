@@ -152,8 +152,8 @@ function DetailsForm({ store, session, onDone }: { store: TrainingStore; session
   const save = async (e: FormEvent) => {
     e.preventDefault(); setRefusal(null);
     const d = new Date();
-    const start = now.startDay && now.startTime ? pastInstantAt(now.startDay, now.startTime, session.tz, d) : null;
-    const end = now.endDay && now.endTime ? pastInstantAt(now.endDay, now.endTime, session.tz, d) : null;
+    const start = now.startDay && now.startTime ? pastInstantAt(now.startDay, now.startTime, session.tz, d, new Date(seen.startedAt)) : null;
+    const end = now.endDay && now.endTime ? pastInstantAt(now.endDay, now.endTime, session.tz, d, new Date(seen.endedAt ?? seen.startedAt), start ?? undefined) : null;
     if (!start || !end) { setProblem("Enter a day and a time for the start and the end."); return; }
     setProblem(null);
     const patch: Patch = {

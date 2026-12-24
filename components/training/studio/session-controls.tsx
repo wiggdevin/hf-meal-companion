@@ -129,7 +129,7 @@ function EndTime({ session, disabled = false, held, onEnd }: { session: Training
   const last = liveSets(session).findLast((s) => s.doneAt !== null)?.doneAt ?? session.startedAt;
   const [day, setDay] = useState(() => dateInZone(new Date(last), session.tz) ?? "");
   const [time, setTime] = useState(() => timeInput(new Date(last), session.tz));
-  const end = day && time ? pastInstantAt(day, time, session.tz, new Date()) : null;
+  const end = day && time ? pastInstantAt(day, time, session.tz, new Date(), new Date(last), new Date(session.startedAt)) : null;
   return <Stack>
     <p className="m-0 text-caption">This has been open for more than a day. Enter when it really ended.</p>
     <Held held={held}><BtnRow>
