@@ -131,6 +131,21 @@ const banned = (categories: readonly string[], p: VerdictProfile) => {
 const hasFoodRule = (p: ConstraintProfile): boolean => [p.avoid_allergens, p.banned_categories, p.avoid_food_ref_ids,
   p.conditions, p.custom_rules, p.profileIds, profileFacets(p)].some((rules) => (rules?.length ?? 0) > 0);
 
+/** A certain match is the food that search judged, so a block stays, also when no reference could be made for it. A label may
+ *  answer what search left open, but not whether the food is on Avoid. */
+function asStrictAsSearch(judged: PolicyVerdict, searched: PolicyVerdict | undefined, fromLabel: boolean, avoidUnread: boolean): PolicyVerdict {
+  if (judged.verdict === "blocked") return judged;
+  if (searched?.verdict === "blocked") {
+    // The block of search and what it found, but never its word that something is absent: the label may not say so.
+    const named = (searched.allergens ?? []).filter((f) => f.outcome === "present");
+    const allergens = [...named, ...(judged.allergens ?? []).filter((f) => !named.some((n) => n.allergen === f.allergen))];
+    return { ...searched, allergens: allergens.length > 0 ? allergens : undefined };
+  }
+  if (judged.verdict === "unverified") return judged;
+  if (searched?.verdict === "unverified" && !fromLabel) return searched;
+  return avoidUnread ? { ...judged, verdict: "unverified" } : judged;
+}
+
 export async function groundItem(
   client: SupabaseClient, userId: string, item: CaptureItem, label: LabelNutrients | null,
   profile: VerdictProfile, searchFoods: typeof searchFoodsImpl,
@@ -180,7 +195,7 @@ export async function groundItem(
   const [top, other] = [found.hits[0], !picked?.autoResolved], topCategories = top?.policyCategories ?? null;
   const ruled = hasFoodRule(profile), risky = other && topCategories ? banned(topCategories, profile) : [];
   const mergedAllergenTags = label ? combineAllergenTags(allergenTagsFromIngredients(label.ingredientsText), allergenTags) : allergenTags;
-  const judged = judgeFood(profile, {
+  const own = judgeFood(profile, {
     foodRefId, foodName: label ? label.name : other && top ? `${top.description}, ${item.label}` : top?.description ?? item.label, allergenTags: mergedAllergenTags,
     ...(label
       ? { allergenEvidence: mergeStoredEvidence(labelEvidence(withCrustaceanAllowance(profile.avoid_allergens), label.ingredientsText), stored),
@@ -191,6 +206,7 @@ export async function groundItem(
     foodBrand: label?.brand ?? item.brand ?? top?.brand ?? null,
     packaged: label !== null || other || isPackagedCatalogSource(top?.source),
   });
+  const judged = other ? own : asStrictAsSearch(own, top?.policy, label !== null, found.avoidUnread === true);
   return {
     grounded: { foodRefId, catalogFoodRevisionId: foodRefId && picked ? picked.hit.revisionId : null,
       grams, portionId, alternatives, autoResolved: picked?.autoResolved ?? false },
