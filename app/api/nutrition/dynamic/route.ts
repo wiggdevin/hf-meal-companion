@@ -16,8 +16,8 @@ export const GET = (req: Request) => noStoreRoute(async () => {
   const now = new Date();
   const asked = { purpose: "dynamicNutrition", requestZone, now };
   const day = await accountDay(client, userId, { ...asked, clientDay: params.get("today") });
-  // The phone's own day names no zone. Without a usable `tz` the account's zone comes before the logged last resort.
-  const zone = requestZone ?? day.zone ?? (await accountDay(client, userId, asked)).zone;
+  // One zone for the day and for its progress. The phone's own day names none: then its `tz`, the account's zone, the logged last resort.
+  const zone = day.zone ?? requestZone ?? (await accountDay(client, userId, asked)).zone;
   return dynamicNutritionFor(client, userId, {
     date, today: day.date, zone: zone ?? ACCOUNT_DAY_LAST_RESORT_ZONE, now,
   });
