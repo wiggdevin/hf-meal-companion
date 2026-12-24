@@ -46,7 +46,7 @@ describe("coach intent telemetry", () => {
     await recordCoachIntentEvent(fakeTurnDb({}, writes), "user-1", intentEvent(sensitive, false, "grounding", 12));
     expect(JSON.stringify(writes.rows.find((w) => w.table === "coach_intent_events")?.row))
       .not.toMatch(/private utterance token|private food token|private health token/);
-    expect([await telemetryRow(shift(0.97)), await telemetryRow(shift(0.94))]).toEqual([
+    expect([await telemetryRow(shift(0.97), { text: "move my meals later by 30 minutes" }), await telemetryRow(shift(0.94))]).toEqual([
       expect.objectContaining({ fast_path_taken: true, fallback_reason: "none" }),
       expect.objectContaining({ fast_path_taken: false, fallback_reason: "below_threshold" })]);
     let now = 1_000; vi.spyOn(Date, "now").mockImplementation(() => now);

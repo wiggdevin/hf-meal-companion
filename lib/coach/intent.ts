@@ -144,24 +144,29 @@ export const minArgumentConfidence = (v: ClassifiedIntentResult) => {
   const c = Object.values(v.argConfidence ?? {});
   return c.length === 0 ? 1 : Math.min(...c);
 };
-const SHIFT_VERB = /\b(?:push|mov(?:e|ing)|shift|delay|postpone|bump|slide|bring|pull)(?:ing)?\b\s*(?:(?:back|forward|up|out)\b\s*)?/i;
+const SHIFT_VERB = /\b(?:(?:push|pull)(?:ing)?(?!\s+days?\b)|mov(?:e|ing)|(?<!\b(?:my|the|a|work|night)\s)shift(?:ing)?|delay|postpone|bump|slide|bring)\b\s*(?:(?:back|forward|up|out)\b\s*)?/i;
 /** What ends the words for the thing that moves: how far, in which direction, or why. */
 const SHIFT_END = /\b(?:back|forward|later|earlier|sooner|up|out|by|to|until|till|from|for|so|because|since|after|before|and|if|an?|half|about|around|\d+|[a-z]*(?:teen|ty)|one|two|three|five|ten)\b|[.,;:!?]/i;
 const MEAL_WORD = /\b(?:meal|breakfast|brunch|lunch|dinner|supper|snack|food|eating)s?\b/i;
-const WHOLE_DAY = /^(?:(?:my|the|this|all|whole|entire|rest|remaining|other|of|today['’]?s|next|daily|current|day['’]?s)\s+)*(?:day|today|schedule|plan|timeline|times?|everything|things|stuff|all|rest|it|them|that|this)(?:\s+(?:today|else|left|please))*$/i;
-const TRAINING_WORD = /\b(?:workout|training|gym|session|lift|run|ride|cardio|yoga|swim|exercise|leg day)s?\b/i;
-/** "Push my workout back 30 minutes" is no wish to move the meals. An unknown thing counts as another thing: the model then answers. */
+const WHOLE_DAY = /^(?:(?:my|the|this|it|them|all|whole|entire|rest|remaining|other|of|today['’]?s|next|daily|current|day['’]?s)\s+)*(?:day|today|schedule|plan|timeline|times?|everything|things|stuff|all|rest)(?:\s+(?:today|else|left|please))*$/i;
+const TRAINING_WORD = /\b(?:workout|training|gym|session|lift|run|ride|cardio|yoga|swim|exercise|leg day)s?\b/i, ENDS_IN_TRAINING = new RegExp(`${TRAINING_WORD.source}\\W*$`, "i");
+const PRONOUN = /^(?:it|that|this|them)$/i, ALL_OF_IT = /\b(?:everything|schedule|timeline|running (?:\S+ ){0,3}late|(?:woke|got|slept|getting) (?:\S+ )?(?:up )?late|i['’]?m late)\b/i;
+/** Nothing in it says what moves. */
+const BARE = /^(?:\W|\d|\b(?:please|can|could|you|just|ok|okay|hey|now|by|an?|half|one|two|hours?|hrs?|h|min(?:ute)?s?|later|earlier|today|and|then)\b)*$/i;
+/** "Push my workout back 30 minutes" is no wish to move the meals. When the words do not say what moves, the model answers: that is only slower. */
 export function shiftsMeals(message: string): boolean {
   const verb = SHIFT_VERB.exec(message), rest = verb ? message.slice(verb.index + verb[0].length) : "", end = SHIFT_END.exec(rest);
-  const thing = (end ? rest.slice(0, end.index) : rest).trim();
-  return thing ? MEAL_WORD.test(thing) || WHOLE_DAY.test(thing) : MEAL_WORD.test(message) || !TRAINING_WORD.test(message);
+  const thing = (end ? rest.slice(0, end.index) : rest).trim(), pronoun = PRONOUN.test(thing);
+  if (thing && !pronoun) return WHOLE_DAY.test(thing) || (MEAL_WORD.test(thing) && !ENDS_IN_TRAINING.test(thing));
+  if (TRAINING_WORD.test(message)) return !pronoun && MEAL_WORD.test(message);
+  return MEAL_WORD.test(message) || ALL_OF_IT.test(message) || BARE.test(verb ? message.slice(0, verb.index) : message);
 }
 export function intentFallbackReason(value: ClassifiedIntentResult, message = ""): IntentFallbackReason {
   if (!MECHANICAL_INTENTS.includes(value.intent)) return "clarifying";
   if (value.args.missing?.length) return "missing_arg";
-  if (value.intent === "shift_schedule" && !shiftsMeals(message)) return "clarifying";
   const threshold = value.intent === "suggest_options" || value.intent === "show_chart" ? FAST_PATH_CONFIDENCE_SUGGEST : FAST_PATH_CONFIDENCE_MUTATING;
   if (value.confidence < threshold || minArgumentConfidence(value) < FAST_PATH_ARGUMENT_CONFIDENCE) return "below_threshold";
+  if (value.intent === "shift_schedule" && !shiftsMeals(message)) return "clarifying";
   return value.intent === "suggest_options" && suggestionHasWish(value, message) ? "clarifying" : "none";
 }
 export const isFastPathEligible = (value: ClassifiedIntentResult, message = "") => intentFallbackReason(value, message) === "none";

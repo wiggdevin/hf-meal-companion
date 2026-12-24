@@ -40,14 +40,16 @@ describe("on the server", () => {
   });
   it("reads the provider's shape, and no other word for how often", () => {
     const read = (...stringArgs: string[]) => coachActionWireSchemaFor(MON).safeParse({ kind: "move_workout", stringArgs }).data, pair = `${MON} to ${TUE}`;
-    expect(read("once", pair)).toEqual({ kind: "move_workout", moves: [m(MON, TUE)] }); expect(read(pair), "no word is one time").toEqual(read(" once ", ` ${pair} `));
+    expect(read("once", pair)).toEqual({ kind: "move_workout", moves: [m(MON, TUE)] }); expect(read(pair), "no word is one time").toEqual(read(" once ", ` ${pair} `)); expect(read("Once", pair, "", " "), "blanks and capitals").toEqual(read(pair));
+    expect(read(`Mon ${MON} to Tue ${TUE}`, `Wednesday, ${WED} to ${THU}`), "as the plan writes its days").toEqual(read(pair, `${WED} to ${THU}`));
     expect(read("weekly", pair, `${WED} -> ${THU}`)).toEqual({ kind: "move_workout", moves: [m(MON, TUE), m(WED, THU)], everyWeek: true });
     for (const bad of [["monthly", pair], ["once"], ["once", "weekly", pair], ["once", "Monday to Tuesday"], ["once", TUE], ["once", ...Array<string>(8).fill(pair)]]) expect(read(...bad), bad.join()).toBeUndefined();
   });
   it("makes one of several in one answer, so that none swaps another on the way", () => {
     const one = { kind: "move_workout", moves: [m(THU, WED)] }, two = { kind: "move_workout", moves: [m(WED, TUE)] }, water = { kind: "log_water" }, weekly = { ...two, everyWeek: true };
     expect(joinMoves<{ kind: string }>([one, water, two])).toEqual([{ kind: "move_workout", moves: [m(THU, WED), m(WED, TUE)] }, water]); expect(joinMoves([weekly, { ...one, everyWeek: true }])).toEqual([{ ...weekly, moves: [m(WED, TUE), m(THU, WED)] }]);
-    for (const same of [[], [water], [one, water], [one, weekly], [{ ...one, moves: Array(5).fill(m(MON, TUE)) }, { ...two, moves: Array(3).fill(m(MON, TUE)) }]]) expect(joinMoves<{ kind: string }>(same)).toEqual(same);
+    for (const same of [[], [water], [one, water], [one, weekly], [{ ...one, moves: [MON, TUE, WED, THU, SUN].map((d) => m(d, MON)) }, { ...two, moves: [MON, TUE, WED].map((d) => m(d, SUN)) }]]) expect(joinMoves<{ kind: string }>(same)).toEqual(same);
+    expect(joinMoves([one, one]), "the same one twice").toEqual([one]);
   });
   it("names what moves on the card and in the history", () => {
     const { card, history } = moveWorkout, a = { kind: "move_workout" as const, actionId: "a", flagged: [], moves: [{ ...m(MON, TUE), workout: FIRST }] }, two = { ...a, moves: [...a.moves, { ...m(WED, THU), workout: SECOND }] }, every = { everyWeek: true };
@@ -92,7 +94,7 @@ describe("in a turn", () => {
     }
     const { out } = await turn({ trainingPlan: plan }, { text, moves: [["once", `${MON} to ${TUE}`], ["weekly", `${THU} to ${SUN}`]] });
     expect(out.actions).toHaveLength(1); expect(out.messages.findLast((x) => x.role === "assistant")!.content, "one of two").toContain("no workout on Thu, Mar 11");
-    for (const claim of ["Swapped them.", "I've rescheduled your run.", "Pushed it to Friday.", "Shifted your lift to Friday.", "I switched the two."]) expect(claimsAction(claim), claim).toBe(true);
-    for (const plain of ["Your push day is on Friday.", "You swapped them last week."]) expect(claimsAction(plain), plain).toBe(false);
+    for (const claim of ["Swapped them.", "I've rescheduled your run.", "Pushed it to Friday.", "Shifted your lift to Friday.", "I switched the two.", "I swapped Upper Body and Lower Body.", "Switched both", "I've pushed your workout back a day."]) expect(claimsAction(claim), claim).toBe(true);
+    for (const plain of ["Your push day is on Friday.", "You swapped them last week.", "I swapped the soy sauce for coconut aminos so it stays gluten free.", "I shifted the carbs toward your post-workout meal, since that is when you eat most.", "I swapped them for black beans.", "Swapped the rice for quinoa: 30 g protein."]) expect(claimsAction(plain), plain).toBe(false);
   });
 });

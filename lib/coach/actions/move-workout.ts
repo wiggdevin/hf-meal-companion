@@ -19,13 +19,14 @@ type Types = {
 };
 const target = (a: Pick<Input, "everyWeek">, to: string) => a.everyWeek ? `${weekdayName(to)}s` : dayLabel(to);
 const what = ({ moves, ...a }: Types["action"]) => moves.length === 1 ? `${moves[0].workout} to ${target(a, moves[0].to)}` : `${moves.length} workouts${a.everyWeek ? ", every week" : ""}`;
-const PAIR = /^(\d{4}-\d\d-\d\d)\s*(?:to|-+>|→)\s*(\d{4}-\d\d-\d\d)$/;
+/** The plan that the model reads gives each date its weekday, so that can come along. */
+const PAIR = /^(?:[a-z]{3,9},?\s+)?(\d{4}-\d\d-\d\d)\s*(?:to|-+>|→)\s*(?:[a-z]{3,9},?\s+)?(\d{4}-\d\d-\d\d)$/i;
 
 /** Several of these in one answer are one ask: "a day earlier" for three workouts must not swap them on the way. */
 export function joinMoves<A extends { kind: string }>(actions: readonly A[]): A[] {
   const isMove = (a: A): a is A & Input => a.kind === "move_workout", all = actions.filter(isMove);
-  const one = all.every((a) => !!a.everyWeek === !!all[0].everyWeek) ? all.flatMap((a) => a.moves) : [];
-  return one.length === 0 || one.length > MAX_MOVES ? [...actions] : actions.flatMap((a) => !isMove(a) ? [a] : a === all[0] ? [{ ...a, moves: one }] : []);
+  const one = all.every((a) => !!a.everyWeek === !!all[0].everyWeek) ? all.flatMap((a) => a.moves).filter((m, i, list) => list.findIndex((x) => x.from === m.from && x.to === m.to) === i) : [];
+  return one.length === 0 || one.length > MAX_MOVES ? [...actions] : actions.flatMap((a, i) => !isMove(a) ? [a] : i === actions.findIndex(isMove) ? [{ ...a, moves: one }] : []);
 }
 
 export const moveWorkout: ActionSpec<Types> = {
@@ -36,7 +37,7 @@ export const moveWorkout: ActionSpec<Types> = {
     stringsDoc: ` — once or weekly, then "YYYY-MM-DD to YYYY-MM-DD" for each workout`,
     // With no word for how often it is one time. Any other word is no answer to go by.
     candidate: ({ repeat, moves, ...c }) => {
-      const said = [repeat, moves].flat().filter((s): s is string => typeof s === "string").map((s) => s.trim()), [often = "once", ...more] = said.filter((s) => !PAIR.test(s));
+      const said = [repeat, moves].flat().filter((s): s is string => typeof s === "string").map((s) => s.trim()).filter(Boolean), [often = "once", ...more] = said.filter((s) => !PAIR.test(s)).map((s) => s.toLowerCase());
       return more.length || (often !== "once" && often !== "weekly") ? null
         : { ...c, moves: said.flatMap((s) => { const m = PAIR.exec(s); return m ? [{ from: m[1], to: m[2] }] : []; }), ...(often === "weekly" ? { everyWeek: true } : {}) };
     },

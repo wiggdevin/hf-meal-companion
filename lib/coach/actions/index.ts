@@ -51,9 +51,11 @@ export const coachActionWireSchemaFor = (today?: string) => SCHEMAS.wireFor(toda
 export const coachActionWireSchema = coachActionWireSchemaFor();
 export const groundedCoachActionSchema = SCHEMAS.replay as unknown as z.ZodType<CoachAction>;
 
-const DIRECT_ACTION_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:logged|added|removed|moved|updated|deleted|saved|swapped|switched|rescheduled|shifted|pushed)\b/i;
+const DIRECT_ACTION_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:logged|added|removed|moved|updated|deleted|saved|rescheduled)\b/i;
+/** These also tell of food in a recipe: "I swapped the soy sauce for coconut aminos". */
+const MOVED_WORKOUT_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:swapped|switched|shifted|pushed)\b(?:\s+(?:it|them|both|the two)\s*(?:[.!]|$)|[^.!?]*\b(?:(?<!(?:pre|post)[- ])workouts?|sessions?|(?:upper|lower|full)[- ]body|(?:push|pull|leg) day|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b)/i;
 const QUALIFIED_ACTION_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:changed|set)\b(?=[^.!?]*(?:\d+(?:\.\d+)?\s*(?:g|grams?)\b|\b(?:meal|slot|item|breakfast|lunch|dinner)\b))/i;
-export const claimsAction = (text: string): boolean => DIRECT_ACTION_CLAIM.test(text) || QUALIFIED_ACTION_CLAIM.test(text);
+export const claimsAction = (text: string): boolean => DIRECT_ACTION_CLAIM.test(text) || MOVED_WORKOUT_CLAIM.test(text) || QUALIFIED_ACTION_CLAIM.test(text);
 
 export { deriveMealTitle, sanitizeMealTitle } from "@/lib/coach/meal-title";
 export { LOG_SLOT_IDS } from "@/lib/coach/actions/fields";

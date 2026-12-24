@@ -62,13 +62,16 @@ describe("intent pre-pass", () => {
     "push everything back 30 minutes", "move all my meals by 30 minutes", "Push back lunch by an hour", "shift my schedule 30 minutes later", "delay dinner half an hour", "can you move the rest of my day back an hour?", "push it back 30 min",
     "bring my snack forward 20 minutes", "I'm running late, push 30 minutes", "running 30 minutes late today", "my gym session ran long, push everything back 45 minutes", "my ride is late, push my meals back 30 minutes", "my run is 30 minutes later, move my meals too",
     "push everything after my workout back an hour", "move today’s meals up 30 minutes", "push my post-workout meal back an hour", "shift the whole day by 30 minutes", "moving breakfast an hour later", "everything 30 minutes later please", "push my day back an hour",
-    "move it later by 30 minutes", "the gym ran over, lunch 30 minutes later",
+    "move it later by 30 minutes", "the gym ran over, lunch 30 minutes later", "my shift ran over, push everything back 30 minutes", "lunch is too early, move it an hour later", "push it all back an hour", "30 minutes later please",
+    "Can you please push it back 30 minutes?", "I woke up late, push it back an hour", "I'm late, move it an hour","shifting my meals an hour later",
   ])("moves the meals for: %s", (text) => { expect(shiftsMeals(text)).toBe(true); });
   it.each([
     "push my workout back 30 minutes", "move the gym an hour later", "move leg day back 30 minutes", "push my cardio back an hour", "move yoga an hour later", "push my swim back 30 minutes", "push my exercise back an hour",
     "push my workout 30 minutes later so I can eat first", "move my run an hour later, after lunch", "move my run an hour later after lunch", "push back training by an hour", "my workout is 30 minutes later today", "shift my training schedule 30 minutes",
     "push my bedtime back 30 minutes", "Can you delay the pilates class by an hour? I want lunch first", "push my workout until dinner",
     "push back pilates by an hour", "the gym is 30 minutes later today", "my session starts 30 minutes later", "cardio 30 minutes later please",
+    "I can't make the gym at 5, push it back 30 minutes", "my run is too early, move it an hour later", "reschedule my pilates 30 minutes later", "start my hike 30 minutes later", "I'll train an hour later today", "do push day an hour later", "move my lunch run back 30 minutes",
+    "my call is too early, move it an hour later", "my run is at lunch, move it an hour later",
   ])("does not move the meals for: %s", (text) => { expect(shiftsMeals(text)).toBe(false); });
 
   it("handles suggestions, slots, named foods, and recipe search", async () => {
