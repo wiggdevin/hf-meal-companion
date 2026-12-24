@@ -23,7 +23,9 @@ export default function PickRow({ item, last, busy, onToggle }: {
         <RuleMark mark={item.ruleMark} className="flex-wrap" />
       </span>
       {!blocked && <Button variant={item.onList ? "primary" : "secondary"} shape="circle" className="shrink-0"
-        aria-pressed={item.onList} aria-label={label} disabled={busy || (item.onList && !item.removable)} onClick={() => onToggle(item)}>
+        aria-pressed={item.onList} aria-label={label} disabled={!busy && item.onList && !item.removable}
+        // Not `disabled` while it saves: that drops the keyboard's place, and the list already ignores a second press.
+        aria-disabled={busy || undefined} aria-busy={busy || undefined} onClick={() => onToggle(item)}>
         {item.onList ? <Check size={18} aria-hidden="true" /> : <Plus size={18} aria-hidden="true" />}
       </Button>}
     </div>
