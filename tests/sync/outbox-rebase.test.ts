@@ -102,6 +102,18 @@ describe("per-row queuing, folding, echoes & snapshot epoch (A165, WARN 3, A077)
     await pass(4); expect(await allOps(h)).toEqual([]);
     expect(String(server.row("log_entries", f.entryId)?.note).split("\n").sort()).toEqual(["a bit heavy", "felt fine, then good"]);
   });
+  it.each([
+    ["a star tapped off, on", null, [false, true]], ["a star tapped off, on, off", null, [false, true, false]],
+    ["a removed star tapped on, off", "2026-10-01T00:00:00.000Z", [true, false]],
+  ])("keeps the last tap on screen through the conflict of its own quick taps: %s", async (_name, deleted_at, taps) => {
+    const REF = "cccccccc-cccc-4ccc-8ccc-cccccccccccc", shown = async () => (await listFavorites()).some((r) => r.id === REF);
+    server.seed("favorites_foods", REF, { food_ref_id: REF, sort: 1, deleted_at }); if (!deleted_at) await pass(); // a phone keeps no row of a removed star
+    for (const tap of taps) await setFavorite("food", REF, tap, undefined, h);
+    const last = taps.at(-1), seen = [await shown()];
+    for (let i = 0; i < 5; i += 1) { await pass(); seen[i + 1] = await shown(); }
+    expect(seen).toEqual(Array(6).fill(last));
+    expect([await allOps(h), server.row("favorites_foods", REF)?.deleted_at]).toEqual([[], last ? null : expect.any(String)]);
+  });
   it("holds a pulled delete echo while a re-star is queued & bumps snapshot epoch on writes/holds", async () => {
     const [REF, ID] = ["eeeeeeee-5555-4555-8555-555555555555", "ffffffff-6666-4666-8666-666666666666"];
     await setFavorite("food", REF, true, { name: "Rice" }, h); await pass(2);

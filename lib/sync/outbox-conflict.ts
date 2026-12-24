@@ -77,8 +77,9 @@ export async function settleConflict(h: AccountHandle, result: Extract<OpResult,
     return null;
   }
   const seen = await opsAfter(h, op);
+  const mirror = ((await getRow(h, op.entity, op.entity_id)) ?? {}) as Row;
   if (op.kind === "create" && FAVORITES.has(op.entity) && server.deleted_at) {
-    return { op: restarAsRestore(op, result.current_rev, now()), retire: [], seen, mirror: { ...server, deleted_at: null, rev: result.current_rev } };
+    return { op: restarAsRestore(op, result.current_rev, now()), retire: [], seen, mirror: { ...server, deleted_at: mirror.deleted_at ?? null, rev: result.current_rev } };
   }
   if (op.entity === "gut_log") { const gut = await settleGut(h, op, seen, server, result.current_rev, now()); if (gut !== undefined) return gut; }
   if (isRoleDelta(op)) {
@@ -89,10 +90,11 @@ export async function settleConflict(h: AccountHandle, result: Extract<OpResult,
   const serverTs = serverTimestampOf(server, new Date(now()).toISOString(), result.at);
   if (op.entity === "plan_days") { const day = rebasePlanDay(seen, op, server, result.current_rev, serverTs); if (day) return day; }
   const folded = foldable(seen, op);
-  const mirror = ((await getRow(h, op.entity, op.entity_id)) ?? {}) as Row;
   const local = Object.assign({ ...mirror }, op.payload, ...folded.map((o) => o.payload)) as Row;
   const merged = mergeEntity(op.entity, local, server, folded.at(-1)?.client_ts ?? op.client_ts, serverTs);
   const clean = { ...merged };
+  // A queued restore still stands, so the screen keeps what the last tap left there.
+  if (op.kind === "restore") merged.deleted_at = mirror.deleted_at ?? null;
   for (const col of SERVER_OWNED) delete clean[col];
   return { op: rebaseOp(wireOp(op), clean, result.current_rev), retire: folded.map((o) => o.op_id), mirror: { ...merged, rev: result.current_rev }, seen };
 }
