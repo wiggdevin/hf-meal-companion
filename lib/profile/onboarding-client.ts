@@ -20,7 +20,7 @@ import type { Settings, TargetRevision } from "@/lib/types";
 import { eligibilityFromSafetyAnswers, RATE_HOLDS, safetyConditionEntries, type SafetyAnswers,
   type TargetEligibility } from "@/lib/profile/rate-eligibility";
 import { buildCompletedSettings, buildSkippedSettings, changedPlanFields, constraintPatchForFlags, normalizePreferenceFlags, type OnboardingState,
-  type PlanField, type PreferenceFlag, parsedWeightKg, weightLbFor } from "./onboarding-state";
+  PREFERENCE_FLAGS, type PlanField, type PreferenceFlag, parsedWeightKg, weightLbFor } from "./onboarding-state";
 
 export type OnboardingSaveMode = "complete" | "skip";
 export const CONSTRAINTS_UNAVAILABLE = "constraints_unavailable" as const;
@@ -58,7 +58,8 @@ type Diet = ProfileDietPrefs | null | undefined;
 export function dietAsEdited(loaded: Diet, edited: ProfileDietPrefs, saved: Diet): ProfileDietPrefs {
   const held = saved === undefined ? loaded : saved, name = (f: string): string => normalizePreferenceFlags([f])[0] ?? f;
   const now = edited.flags.map(name), off: string[] = normalizePreferenceFlags(loaded?.flags).filter((f) => !now.includes(f));
-  const kept = (Array.isArray(held?.flags) ? held.flags : []).map(name).filter((f) => !off.includes(f));
+  // A stored value that is not text would make the settings sync read the whole list as empty.
+  const kept = (Array.isArray(held?.flags) ? held.flags : []).filter((f) => typeof f === "string").map(name).filter((f) => !off.includes(f));
   const next: ProfileDietPrefs = { ...held, flags: [...new Set([...kept, ...now])] };
   if ((edited.text ?? "").trim() !== (loaded?.text ?? "").trim()) next.text = edited.text;
   for (const key of ["lifestyle", "water", "taste"] as const) {
@@ -214,7 +215,10 @@ export async function persistCompletedOnboarding(
   if (weightLb !== null && logsTypedWeight(base, state, hasWeighIn)) await deps.saveWeighIn(localDate, weightLb);
   assertCurrent(h);
   const changed = changedPlanFields(base, settings);
-  const loadedDiet = options.loadedDiet === undefined ? base.dietPrefs : options.loadedDiet;
+  const loaded = options.loadedDiet === undefined ? base.dietPrefs : options.loadedDiet;
+  // A rule switched on and off again here was shown too, so switching it off takes it off.
+  const tappedOff = PREFERENCE_FLAGS.filter((f) => state.userOverrides[f] === false);
+  const loadedDiet = tappedOff.length ? { text: "", ...loaded, flags: [...(loaded?.flags ?? []), ...tappedOff] } : loaded;
   const syncArgs: Parameters<OnboardingPersistence["saveSynced"]> = deferStamp || loadedDiet
     ? [settings, "complete", changed, targetRequestId, deferStamp, loadedDiet]
     : targetRequestId !== undefined ? [settings, "complete", changed, targetRequestId] : [settings, "complete", changed];

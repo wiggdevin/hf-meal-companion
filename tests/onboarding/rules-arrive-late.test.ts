@@ -132,6 +132,25 @@ describe("rules that arrive while the profile editor is open", () => {
     expect(server.row()?.diet_prefs).toEqual({ ...SAVED, flags: ["halal", "no_peanuts"] });
   });
 
+  it("a rule switched on and off again goes away, also when it arrived in between", async () => {
+    const server = account(SAVED), { base, state } = await open();
+    const on = edit(state, { type: "toggle_flag", flag: "halal" });
+    await pull(server);
+    await persistCompletedOnboarding(base, onboardingReducer(on, { type: "toggle_flag", flag: "halal" }));
+    expect(loadStore().settings.dietPrefs?.flags).toEqual(["no_peanuts"]);
+    await sync(server);
+    expect(server.row()?.diet_prefs).toEqual({ ...SAVED, flags: ["no_peanuts"] });
+  });
+
+  it("stay when a value that is not a rule is stored next to them", async () => {
+    const server = account({ ...SAVED, flags: ["vegan", 3] }), { base, state } = await open();
+    await pull(server);
+    await persistCompletedOnboarding(base, edit(state, { type: "toggle_flag", flag: "no_pork" }));
+    expect(loadStore().settings.dietPrefs?.flags).toEqual(["vegan", "no_pork"]);
+    await sync(server);
+    expect(server.row()?.diet_prefs).toEqual({ ...SAVED, flags: ["vegan", "no_pork"] });
+  });
+
   it("belong to one account only", async () => {
     const [a, b] = [account(SAVED), account({ flags: ["no_shellfish"] })];
     h = await resetTestAccount(USER_A);
