@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** JADOS 05a: clock/DST changes, focus, saved week, watch-import linking, manual runs and session review. Synthetic data only. */
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { writeAccountItem } from "@/lib/device/account-storage";
 import { summarizeWorkouts } from "@/lib/health/workouts";
@@ -99,6 +99,18 @@ describe("manual runs (including DST jump and double hour)", () => {
     if ((taps as readonly string[]).includes("mi")) {
       await reopen(); await tap("Log run"); expect((await button("mi")).getAttribute("aria-pressed")).toBe("true");
     }
+  });
+  it.each([
+    ["Yesterday stays the day that was picked", ["Yesterday"], "19:00", "Tue, Mar 9", "2027-03-10T00:00:00.000Z"],
+    ["the day it was opened on is Yesterday from then on", [], "", "Yesterday", "2027-03-11T04:50:00.000Z"],
+    ["a time typed then is of the new day", [], "00:05", "Yesterday", "2027-03-11T05:05:00.000Z"],
+    ["Today can be picked again", ["", "Today"], "00:05", "Today", "2027-03-11T05:05:00.000Z"],
+  ])("a form that stays open past midnight: %s", async (_, taps, ended, shown, stored) => {
+    clock(until("2027-03-11T04:50:00Z")); await runForm(); if (taps[0]) await tap(taps[0]);
+    clock(until("2027-03-11T05:10:00Z")); act(() => { window.dispatchEvent(new Event("focus")); }); if (taps[1]) await tap(taps[1]);
+    expect(screen.getAllByRole("button", { pressed: true }).map((b) => b.textContent)).toContain(shown);
+    type("Minutes", "5"); if (ended) type("Ended at", ended); await tap("Save run"); await waitWorkouts();
+    expect(db.workouts(USER_ID)[0]).toMatchObject({ end_time: stored });
   });
   it("refuses no length, future time, and >1 day in words without storing", async () => {
     await runForm(); await tap("Save run"); await sees("Enter how long the run took.");
