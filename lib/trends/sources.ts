@@ -4,6 +4,7 @@ import { fetchDaily } from "@/lib/health-client";
 import type { DailyHealthRow } from "@/lib/health/contract";
 import { allRows, getRow } from "@/lib/sync/idb";
 import { USER_SETTINGS_KEY } from "@/lib/sync/outbox";
+import { waterGoalWeightKg } from "@/lib/today/water-and-weight";
 import type { WaterGoalSettings } from "@/lib/water";
 import { resolveWaterGoal, waterWeightKg } from "@/lib/water-goal";
 import { waterPrefsOfDietPrefs } from "@/lib/water-prefs";
@@ -29,8 +30,9 @@ export async function readWaterGoal(h: AccountHandle): Promise<((date: string, d
     const row = (await getRow(h, "user_settings", USER_SETTINGS_KEY)) as (Record<string, unknown> & WaterGoalSettings) | undefined;
     if (!row) return null;
     const stored: WaterGoalSettings = { water_goal_cups: row.water_goal_cups ?? null, water_goal_cups_training: row.water_goal_cups_training ?? null, water_goal_cups_rest: row.water_goal_cups_rest ?? null };
-    const [prefs, weightKg] = [waterPrefsOfDietPrefs(row.diet_prefs), waterWeightKg(row.weight_kg)];
-    return (_date, dayType) => resolveWaterGoal({ dayType, stored, prefs, weightKg }).cups;
+    const prefs = waterPrefsOfDietPrefs(row.diet_prefs);
+    // The weight known on that date, as the cup on Today reads it: a weigh-in comes before the profile.
+    return (date, dayType) => resolveWaterGoal({ dayType, stored, prefs, weightKg: waterWeightKg(waterGoalWeightKg(date), row.weight_kg) }).cups;
   } catch (e) { rethrowAccountChanged(e); return null; }
 }
 
