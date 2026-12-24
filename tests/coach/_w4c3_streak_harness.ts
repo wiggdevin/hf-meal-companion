@@ -10,11 +10,12 @@ export function postJson(url: string, body: unknown, headers: Record<string, str
   });
 }
 
-export function queryChain(maybeSingleResult: unknown) {
+export function queryChain(maybeSingleResult: unknown, listResult?: unknown) {
   const chain: Record<string, unknown> = {};
   for (const method of ["select", "eq", "in", "is", "ilike", "limit", "order", "range"]) {
     chain[method] = () => chain;
   }
   chain.maybeSingle = async () => maybeSingleResult;
+  if (listResult !== undefined) chain.then = (done: (v: unknown) => unknown) => Promise.resolve(listResult).then(done);
   return chain;
 }
