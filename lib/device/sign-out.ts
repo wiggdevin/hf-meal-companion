@@ -3,6 +3,7 @@ import { currentAccountOrNull } from "./account";
 import { beginDeparture, departurePhase, isDeparting, type DeparturePhase } from "./departure";
 import { pendingTotal, pendingWork } from "./forget";
 import { removeStoredSession } from "./stored-session";
+import { announce } from "./tab-signal";
 
 type AuthPort = { signOut: () => Promise<{ error: unknown }>; getSession: () => Promise<{ data: { session: unknown } }> };
 const sessionUser = (session: unknown): string | null => {
@@ -33,7 +34,8 @@ export function signOutHere(auth: AuthPort, userId: string): Promise<DeparturePh
       // Offline, an expired session reads as none and `signOut` keeps it, so the phone's own copy is checked as well.
       const kept = await removeStoredSession(userId);
       if (kept === "another-account") return "another-account";
-      if (kept === "removed") return;
+      // The auth client told nobody about a sign-in removed here, and a tab opened since the first signal missed that one.
+      if (kept === "removed") { announce({ type: "leaving", userId }); return; }
       // Nothing was stored: the client's own answer decides, and no answer means the sign-in may still be there.
       for (const step of [first, out]) if (step !== null && "error" in step) throw step.error;
       if (before === null) return;

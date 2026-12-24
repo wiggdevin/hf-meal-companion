@@ -15,7 +15,7 @@ let handle: AccountHandle | null = null;
 let writer = false;
 let phase: BootPhase = "idle";
 let deps: BootDeps = {};
-/** Set while the sign-in is known only from storage: another tab can sign out before this one gets the writer lock. */
+/** Asks whether the stored sign-in is still there: another tab can sign out before this one gets the writer lock. */
 let stillSignedIn: (() => boolean) | null = null;
 const listeners = new Set<(p: BootPhase) => void>();
 

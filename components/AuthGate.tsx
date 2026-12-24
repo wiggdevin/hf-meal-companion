@@ -142,7 +142,9 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     const applyUser = (userId: string | null, live: boolean) => {
       if (!alive) return;
       if (exempt) { if (documentAccountId() !== null) applySessionAccount(userId); return; }
-      const outcome = applySessionAccount(userId, live ? null : () => storedSessionUser() === userId);
+      // A live sign-in is checked again too, if this page could read it: another tab may sign out before this one takes over.
+      const stored = () => storedSessionUser() === userId;
+      const outcome = applySessionAccount(userId, !live || stored() ? stored : null);
       if (outcome === "departing") { dropRead(); return; }
       if (outcome === "signed-out" || userId === null) { dropRead(); setState((s) => (s.gate === "out" ? s : { ...s, gate: "out" })); return; }
       const known = account.current.userId === userId ? account.current.disposition : null;

@@ -9,6 +9,7 @@ import { __resetBoot } from "@/lib/device/boot";
 import { __resetDeparture, __setDepartureDeps } from "@/lib/device/departure";
 import { signOutHere } from "@/lib/device/sign-out";
 import { storedSessionUser } from "@/lib/device/stored-session";
+import { TAB_SIGNAL_KEY } from "@/lib/device/tab-signal";
 import { A, B } from "./_harness";
 
 /** Each test has its own project, so a client left over from an earlier one never shares its cookies. */
@@ -53,6 +54,19 @@ describe("signing out clears the sign-in this phone stores", () => {
     store(session(A, -60, pad)); expect(names()).toHaveLength(pad ? 3 : 1);
     expect(await signOutHere(client(offline).auth, A)).toBe("leaving");
     expect([names(), reload.mock.calls.length, await nextUser()]).toEqual([[], 1, null]);
+  });
+
+  it("tells the other tabs again once a sign-in the server would not end is removed", async () => {
+    store(session(A, 3600));
+    const busy = (async () => new Response("{}", { status: 503 })) as typeof fetch;
+    const signals: [string, number][] = [];
+    const real = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, k: string, v: string) {
+      if (k === TAB_SIGNAL_KEY) signals.push([(JSON.parse(v) as { type: string }).type, names().length]);
+      real.call(this, k, v);
+    });
+    expect(await signOutHere(client(busy).auth, A)).toBe("leaving");
+    expect([names(), signals]).toEqual([[], [["leaving", 1], ["leaving", 0]]]);
   });
 
   it("offline with a session that is still valid", async () => {
