@@ -13,41 +13,36 @@ import { getDay, loadStore, saveStore } from "@/lib/store";
 import { getRow } from "@/lib/sync/idb";
 import { openFoodWorldAtOnboarding } from "@/lib/foods/world-open-client";
 import { mutateUserSettings, USER_SETTINGS_KEY } from "@/lib/sync/outbox";
-import { settingsProfileFromRow, settingsProfileToRow, type UserSettingsProfileRow } from "@/lib/sync/user-settings";
+import { settingsProfileFromRow, settingsProfileToRow, type ProfileDietPrefs, type ProfileSettings, type UserSettingsProfileRow } from "@/lib/sync/user-settings";
 import { persistDerivedTargetRevision, settingsWithTargetRevision } from "@/lib/targets/client";
 import { latestWeighInKg, saveMorningWeight } from "@/lib/today/water-and-weight";
 import type { Settings, TargetRevision } from "@/lib/types";
 import { eligibilityFromSafetyAnswers, RATE_HOLDS, safetyConditionEntries, type SafetyAnswers,
   type TargetEligibility } from "@/lib/profile/rate-eligibility";
-import { buildCompletedSettings, buildSkippedSettings, changedPlanFields, constraintPatchForFlags, type OnboardingState,
-  type PlanField, type PreferenceFlag, parsedWeightKg, weightLbFor } from "./onboarding-state";
+import { buildCompletedSettings, buildSkippedSettings, changedPlanFields, constraintPatchForFlags, normalizePreferenceFlags, type OnboardingState,
+  PREFERENCE_FLAGS, type PlanField, type PreferenceFlag, parsedWeightKg, weightLbFor } from "./onboarding-state";
 
 export type OnboardingSaveMode = "complete" | "skip";
 export const CONSTRAINTS_UNAVAILABLE = "constraints_unavailable" as const;
 export const CONSTRAINT_SAVE_WARNING = "Your allergy rules didn’t save. Try again.";
 export const ONBOARDING_SYNC_WARNING = "Your setup could not be saved to your account — check your connection and try again";
-export async function loadOnboardingSettings(): Promise<Settings> {
-  const h = accountHandle();
-  const local = loadStore().settings;
-  try {
-    const row = await getRow(h, "user_settings", USER_SETTINGS_KEY) as UserSettingsProfileRow | undefined;
-    return row ? { ...local, ...settingsProfileFromRow(row) } : local;
-  } catch (e) {
-    rethrowAccountChanged(e);
-    return local;
-  }
-}
-/** Fails closed (`null`) if the mirror cannot be read so accounts never leave onboarding unconfirmed. */
-export async function mirroredOnboardedAt(): Promise<string | null> {
+/** The profile in the phone's copy of the account row, or null when there is none or it cannot be read. */
+async function mirroredProfile(): Promise<ProfileSettings | null> {
   const h = accountHandle();
   try {
     const row = await getRow(h, "user_settings", USER_SETTINGS_KEY) as UserSettingsProfileRow | undefined;
-    return settingsProfileFromRow(row ?? {}).onboardedAt ?? null;
+    return row ? settingsProfileFromRow(row) : null;
   } catch (e) {
     rethrowAccountChanged(e);
     return null;
   }
 }
+export async function loadOnboardingSettings(): Promise<Settings> {
+  const local = loadStore().settings;
+  return { ...local, ...await mirroredProfile() };
+}
+/** Fails closed (`null`) if the mirror cannot be read so accounts never leave onboarding unconfirmed. */
+export const mirroredOnboardedAt = async (): Promise<string | null> => (await mirroredProfile())?.onboardedAt ?? null;
 
 /** The weigh-in of the plan being saved, so the server gets the weight that the Plan step showed. */
 const plannedWeighInKg: typeof latestWeighInKg = (date, settings) => {
@@ -55,12 +50,36 @@ const plannedWeighInKg: typeof latestWeighInKg = (date, settings) => {
   if (!plan?.inputs || typeof plan.revision === "number") return latestWeighInKg(date);
   return plan.inputs.weightSource === "weigh-in" ? plan.inputs.weightKg : null;
 };
+type Diet = ProfileDietPrefs | null | undefined;
+/**
+ * The saved diet with only what the editor changed, so a rule or text that reached this phone while it was open stays.
+ * A rule another phone took off meanwhile comes back, because the editor still shows it. With no saved row, `loaded` is all there is.
+ */
+export function dietAsEdited(loaded: Diet, edited: ProfileDietPrefs, saved: Diet): ProfileDietPrefs {
+  const held = saved === undefined ? loaded : saved, name = (f: string): string => normalizePreferenceFlags([f])[0] ?? f;
+  const now = edited.flags.map(name), off: string[] = normalizePreferenceFlags(loaded?.flags).filter((f) => !now.includes(f));
+  // A stored value that is not text would make the settings sync read the whole list as empty.
+  const kept = (Array.isArray(held?.flags) ? held.flags : []).filter((f) => typeof f === "string").map(name).filter((f) => !off.includes(f));
+  const next: ProfileDietPrefs = { ...held, flags: [...new Set([...kept, ...now])] };
+  if ((edited.text ?? "").trim() !== (loaded?.text ?? "").trim()) next.text = edited.text;
+  for (const key of ["lifestyle", "water", "taste"] as const) {
+    if (JSON.stringify(edited[key]) === JSON.stringify(loaded?.[key])) continue;
+    delete next[key];
+    if (edited[key]) Object.assign(next, { [key]: edited[key] });
+  }
+  return next;
+}
+/** The phone's copy of the settings takes the diet that was really saved, not the one the editor started from. */
+async function withSavedDiet(settings: Settings): Promise<Settings> {
+  const dietPrefs = (await mirroredProfile())?.dietPrefs;
+  return dietPrefs ? { ...settings, dietPrefs } : settings;
+}
 
 export async function saveOnboardingSettings(
   settings: Settings, mode: OnboardingSaveMode = "complete", pinFields: readonly PlanField[] = [],
   writeTargets: typeof persistDerivedTargetRevision = persistDerivedTargetRevision,
   readLatestWeighIn: typeof latestWeighInKg = plannedWeighInKg,
-  targetRequestId?: string, omitOnboardedAt = false,
+  targetRequestId?: string, omitOnboardedAt = false, loadedDiet?: Diet,
 ): Promise<TargetRevision | undefined> {
   const h = accountHandle();
   const targetDate = settings.onboardedAt ? localIsoDay(settings.onboardedAt) : undefined;
@@ -75,12 +94,14 @@ export async function saveOnboardingSettings(
     const rev = typeof row.rev === "number" ? row.rev : null;
     const { rev: _rev, user_id: _userId, ...stored } = row;
     void _rev; void _userId;
-    const { onboarded_at: _stamp, ...withoutStamp } = settingsProfileToRow(settings);
+    const edited = settingsProfileToRow(settings);
+    if (edited.diet_prefs) edited.diet_prefs = dietAsEdited(loadedDiet, edited.diet_prefs, row.diet_prefs as Diet);
+    const { onboarded_at: _stamp, ...withoutStamp } = edited;
     void _stamp;
     const profile = mode === "skip"
       ? { onboarded_at: settings.onboardedAt ?? null }
       : {
-        ...(omitOnboardedAt ? withoutStamp : settingsProfileToRow(settings)),
+        ...(omitOnboardedAt ? withoutStamp : edited),
         ...(pinFields.includes("trainingKcal") ? { training_kcal: settings.trainingKcal } : {}),
         ...(pinFields.includes("restKcal") ? { rest_kcal: settings.restKcal } : {}),
         ...(pinFields.includes("proteinG") ? { protein_g: settings.proteinG } : {}),
@@ -103,7 +124,7 @@ export type OnboardingPersistence = {
   saveLocal: (settings: Settings) => void;
   saveSynced: (
     settings: Settings, mode: OnboardingSaveMode, pinFields?: readonly PlanField[],
-    targetRequestId?: string, omitOnboardedAt?: boolean,
+    targetRequestId?: string, omitOnboardedAt?: boolean, loadedDiet?: Diet,
   ) => Promise<TargetRevision | undefined | void>;
   saveWeighIn: (localDate: string, lb: number) => Promise<string | null>;
   loadConstraints: () => Promise<ConstraintLoad>;
@@ -118,8 +139,8 @@ export async function openFoodWorld(h: AccountHandle): Promise<void> {
 }
 const persistence: OnboardingPersistence = {
   saveLocal: (settings) => saveStore({ ...loadStore(), settings }),
-  saveSynced: (settings, mode, pinFields, targetRequestId, omitOnboardedAt) =>
-    saveOnboardingSettings(settings, mode, pinFields, undefined, undefined, targetRequestId, omitOnboardedAt),
+  saveSynced: (settings, mode, pinFields, targetRequestId, omitOnboardedAt, loadedDiet) =>
+    saveOnboardingSettings(settings, mode, pinFields, undefined, undefined, targetRequestId, omitOnboardedAt, loadedDiet),
   saveWeighIn: (date, lb) => saveMorningWeight(date, lb, () => {}, { skipTargets: true }),
   loadConstraints: () => loadConstraints(), saveConstraints: (patch, rev) => saveConstraints(patch, rev),
   localDate: todayIso, hasWeighIn: (localDate) => typeof getDay(localDate)?.weightLb === "number", openFoodWorld,
@@ -164,8 +185,11 @@ export function planWeighInKg(
 export type CompletedOnboardingResult = {
   settings: Settings; constraintsSaved: boolean; error?: string;
   profileWritten?: false; stamp?: () => Promise<void>;
+  /** What the editor showed when it saved. A rule that arrived meanwhile is in `settings` only. */
+  shownDiet?: ProfileDietPrefs | null;
 };
-export type CompletedOnboardingOptions = { deferStamp?: boolean };
+/** `loadedDiet` is the diet the editor started from, when `base` already holds edits. */
+export type CompletedOnboardingOptions = { deferStamp?: boolean; loadedDiet?: ProfileDietPrefs | null };
 
 export async function persistCompletedOnboarding(
   base: Settings, state: OnboardingState, now = new Date(), deps: OnboardingPersistence = persistence,
@@ -191,29 +215,34 @@ export async function persistCompletedOnboarding(
   if (weightLb !== null && logsTypedWeight(base, state, hasWeighIn)) await deps.saveWeighIn(localDate, weightLb);
   assertCurrent(h);
   const changed = changedPlanFields(base, settings);
-  const syncArgs: Parameters<OnboardingPersistence["saveSynced"]> = deferStamp
-    ? [settings, "complete", changed, targetRequestId, true]
+  const loaded = options.loadedDiet === undefined ? base.dietPrefs : options.loadedDiet;
+  // A rule switched on and off again here was shown too, so switching it off takes it off.
+  const tappedOff = PREFERENCE_FLAGS.filter((f) => state.userOverrides[f] === false);
+  const loadedDiet = tappedOff.length ? { text: "", ...loaded, flags: [...(loaded?.flags ?? []), ...tappedOff] } : loaded;
+  const syncArgs: Parameters<OnboardingPersistence["saveSynced"]> = deferStamp || loadedDiet
+    ? [settings, "complete", changed, targetRequestId, deferStamp, loadedDiet]
     : targetRequestId !== undefined ? [settings, "complete", changed, targetRequestId] : [settings, "complete", changed];
   const [revision, constraints] = await Promise.all([
     deps.saveSynced(...syncArgs),
     conditions.length > 0 ? Promise.resolve({ constraintsSaved: true } as const) : applyFlagConstraints(h, state.flags, deps),
   ]);
-  const savedSettings = revision ? settingsWithTargetRevision(settings, revision) : settings;
+  const savedSettings = await withSavedDiet(revision ? settingsWithTargetRevision(settings, revision) : settings);
   assertCurrent(h);
   if (deferStamp) {
     deps.saveLocal({ ...savedSettings, onboardedAt: base.onboardedAt ?? null });
     let stamped: Promise<void> | null = null;
     const stamp = () => {
       stamped ??= (async () => {
+        const latest = await withSavedDiet(savedSettings);
         assertCurrent(h);
-        deps.saveLocal(savedSettings);
+        deps.saveLocal(latest);
         await deps.saveSynced(savedSettings, "skip");
         assertCurrent(h);
         if (!base.onboardedAt && conditions.length === 0) await deps.openFoodWorld(h);
       })().catch((error) => { stamped = null; throw error; });
       return stamped;
     };
-    return { settings: savedSettings, ...constraints, stamp };
+    return { settings: savedSettings, ...constraints, stamp, shownDiet: settings.dietPrefs };
   }
   deps.saveLocal(savedSettings);
   if (!base.onboardedAt && conditions.length === 0) await deps.openFoodWorld(h);
@@ -227,7 +256,7 @@ export async function persistSkippedOnboarding(
   const h = accountHandle();
   const constraints = await applyFlagConstraints(h, [], deps);
   if (!constraints.constraintsSaved) throw new Error(CONSTRAINTS_UNAVAILABLE);
-  const settings = buildSkippedSettings(base, now);
+  const settings = await withSavedDiet(buildSkippedSettings(base, now));
   assertCurrent(h);
   deps.saveLocal(settings);
   await deps.saveSynced(settings, "skip");
