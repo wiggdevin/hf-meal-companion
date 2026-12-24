@@ -166,6 +166,19 @@ describe("settings saved by another phone in the meantime", () => {
       expect(diet(server)).toEqual(saved ?? { flags: [] });
     });
 
+  it.each([["none", [], ["italian", "thai"]], ["another one", ["greek"], ["greek", "italian", "thai"]]])(
+    "keeps cuisines picked before the first save arrived, with %s saved elsewhere", async (_name, saved, cuisines) => {
+      const server = casServer(null);
+      await editSettings(h, () => ({ cuisines: ["italian"] }));
+      await firstPull(server);
+      await pushOutbox(h, { fetchFn: offline });
+      await editSettings(h, () => ({ cuisines: ["italian", "thai"] }));
+      server.moveTo({ ...FRESH_SETTINGS, rev: 1, cuisines: saved });
+      await pullChanges(h, 0, { fetchFn: serverFetch(server) });
+      await later(() => sync(server));
+      expect(server.row()?.cuisines).toEqual(cuisines);
+    });
+
   it("keeps every rule edit made on this phone while it was offline", async () => {
     const server = casServer(withDiet({ flags: ["no_beef", "halal"] }));
     await sync(server, 1);

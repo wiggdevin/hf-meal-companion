@@ -56,8 +56,7 @@ const tasteList = (taste: unknown): string[] | null =>
     : !has(taste, "dislikes") ? [] : isStrArr(taste.dislikes) ? taste.dislikes : null;
 
 function editIntent(key: string, before: unknown, after: unknown): SettingsIntent {
-  if (key === "cuisines" && isStrArr(before) && isStrArr(after)) return { key, value: after, delta: deltaOf(before, after) };
-  if (key === "companions_hidden" && (before === undefined || isStrArr(before)) && isStrArr(after)) return { key, value: after, delta: deltaOf(before ?? [], after) };
+  if (SET_COLUMNS.has(key) && (before === undefined || isStrArr(before)) && isStrArr(after)) return { key, value: after, delta: deltaOf(before ?? [], after) };
   if (SUBKEYED.has(key) && (isObj(before) || !before) && isObj(after)) {
     const old = isObj(before) ? before : {};
     // Diet rules are saved as the rules added and removed here, so a rule this phone never showed cannot be cleared by it.

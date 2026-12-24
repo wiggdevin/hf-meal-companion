@@ -95,7 +95,7 @@ describe("settings intent algebra (W5b-2, W3)", () => {
     expect(p({ diet_prefs: null }, [{ key: "diet_prefs", value: OLD, sub: ["water"] }]).diet_prefs).toEqual({ water: { unit: "ml" } });
     expect(normalizeBaseline({ row: {}, rev: 1, generation: 1, sent: null,
       intents: [{ key: "diet_prefs", value: OLD, sub: [1] }, { key: "cuisines", value: ["korean"], delta: { add: [2] } }] })?.intents)
-      .toEqual([...first, { key: "cuisines", value: ["korean"] }]);
+      .toEqual([...first, { key: "cuisines", value: ["korean"], delta: { add: ["korean"], remove: [] } }]);
     expect(normalizeBaseline({ row: {}, rev: 1, generation: 1, sent: null,
       intents: [{ key: "diet_prefs", value: OLD, sub: ["flags"], flags: { add: [2] } }] })?.intents).toEqual(first);
 
