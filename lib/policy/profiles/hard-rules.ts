@@ -3,7 +3,7 @@ import { allergenKey, textNames } from "@/lib/policy/allergens";
 import { FACETS, NEW_FACETS, type Facet, type NewFacet } from "@/lib/foods/facet-vocabulary";
 import type { FacetOutcome } from "@/lib/policy/facet-rules";
 import type { NutrientCode } from "@/lib/nutrients/codes";
-import { dietFacetOutcome, type DietEvidence } from "@/lib/policy/diet-evidence";
+import { dietFacetOutcome, nameAndLabel, type DietEvidence } from "@/lib/policy/diet-evidence";
 import { evaluateNewFacet } from "@/lib/policy/profiles/new-facets";
 import { isActiveHardRule, type RuleItem } from "@/lib/policy/profiles/types";
 
@@ -38,7 +38,8 @@ export function profileFacetOutcome(facet: string, evidence: ProfileFacetEvidenc
   if (FACET_SET.has(facet)) return dietFacetOutcome(facet as Facet, evidence);
   const text = [evidence.foodName, evidence.ingredientsText].filter(Boolean).join(" ");
   if (NEW_FACET_SET.has(facet)) {
-    return evaluateNewFacet(facet as NewFacet, { text, nutrientsPerServing: evidence.nutrientsPerServing });
+    const [asOne, apart] = nameAndLabel(evidence).map((text) => evaluateNewFacet(facet as NewFacet, { text, nutrientsPerServing: evidence.nutrientsPerServing }));
+    return asOne === "unknown" && apart === "present" ? "present" : asOne;
   }
   if (facet.startsWith(ALLERGEN_PREFIX)) return textNames(allergenKey(facet.slice(ALLERGEN_PREFIX.length)), evidence.ingredientsText) ? "present" : "unknown";
   if (facet.startsWith(FOOD_NAMED_PREFIX)) return namesFood(facet.slice(FOOD_NAMED_PREFIX.length), text) ? "present" : "unknown";
