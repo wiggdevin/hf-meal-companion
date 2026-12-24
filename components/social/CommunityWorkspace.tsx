@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import CommunityTop from "@/components/jados/CommunityTop";
@@ -120,6 +120,7 @@ export default function CommunityWorkspace() {
   const [actionErr, setActionErr] = useState<{ msg: string; adaptPost?: SocialPostView } | null>(null);
   const [filter, setFilter] = useState<FilterState>({ section: "feed", tab: "for_you", circle: null, search: "" });
   const [savedOnly, setSavedOnly] = useState(false);
+  const [blocked, setBlocked] = useState<SocialPostView[]>([]);
   const [showProfile, setShowProfile] = useState(false);
   const [sheet, setSheet] = useState<SheetState>(null);
   const [sessionEpoch, setSessionEpoch] = useState(0);
@@ -138,7 +139,8 @@ export default function CommunityWorkspace() {
   const canLoadFeed = Boolean(me?.adultVerified && me.socialOptedIn && me.hasProfile);
   const feedKey = `${filter.tab}:${filter.circle ?? ""}:${filter.search.trim()}`;
   const feedLoading = canLoadFeed && feed.settledKey !== feedKey;
-  const visiblePosts = savedOnly ? feed.posts.filter((p) => p.viewerSaved) : feed.posts;
+  const visiblePosts = useMemo(() => savedOnly || blocked.length ? feed.posts.filter((p) => (!savedOnly || p.viewerSaved)
+    && !blocked.some((b) => b.author.publicProfileId === p.author.publicProfileId)) : feed.posts, [feed.posts, savedOnly, blocked]);
   const isMember = Boolean(canLoadFeed && me?.profile && !acct.minorLocked);
   const currentPostId = visiblePosts.some((p) => p.id === activePostId) ? activePostId : (visiblePosts[0]?.id ?? null);
 
@@ -160,7 +162,7 @@ export default function CommunityWorkspace() {
   const clearSocial = useCallback(() => {
     setSessionEpoch(++epochRef.current);
     feedEpochRef.current += 1;
-    setFeed(INIT_FEED); setActionErr(null); setCircles([]);
+    setFeed(INIT_FEED); setActionErr(null); setCircles([]); setBlocked([]);
     setFilter((p) => ({ ...p, section: "feed" }));
     setShowProfile(false); setSavedOnly(false); setSheet(null);
   }, []);
@@ -330,10 +332,11 @@ export default function CommunityWorkspace() {
     );
   };
   const onBlock = (post: SocialPostView) => {
-    const snap = feed.posts;
     void runOpt(
-      () => patchPosts((ps) => ps.filter((p) => p.author.publicProfileId !== post.author.publicProfileId)),
-      () => interactPost(post.id, { action: "block" }), () => patchPosts(() => snap), "Could not block account.",
+      // The posts are hidden, not removed: a page that arrives later can hold more of them, and a failed block shows them again.
+      () => setBlocked((b) => [...b, post]),
+      () => interactPost(post.id, { action: "block" }).catch((c) => { setBlocked((b) => b.filter((x) => x !== post)); throw c; }),
+      () => {}, "Could not block account.",
     );
   };
   const onWithdraw = (post: SocialPostView) => {
