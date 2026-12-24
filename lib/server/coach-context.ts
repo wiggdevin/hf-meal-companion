@@ -4,7 +4,8 @@ import { renderDataBlock } from "@/lib/coach/envelope";
 import { estimateTokens } from "@/lib/coach/tokens";
 import type { Intent } from "@/lib/coach/intent";
 import type { ActivityContextV1 } from "@/lib/activity/summary";
-import { buildDayContext, clockIn, foodNamesFor, type DayContext } from "@/lib/server/day-context";
+import type { ShownDay } from "@/lib/coach/shown-day";
+import { buildDayContext, clockIn, foodNamesFor, unseenPlates, UNSEEN_PLATES, withShownDay, type DayContext } from "@/lib/server/day-context";
 import { latestEstimate } from "@/lib/server/expenditure";
 import { mergedDays } from "@/lib/server/health-daily";
 import { classifyWholeFood } from "@/lib/policy/whole-foods";
@@ -35,6 +36,7 @@ export type CoachActivity = {
 export type CoachContext = {
   now: string; tz: string; date: string; day: DayContext; lists: FoodLists;
   recipes: RecipeSummary[]; recipesMore: number; profile?: string | null; activity?: CoachActivity;
+  platesUnseen?: true;
 };
 export type CoachContextIntent = { intent: Intent | null; message: string };
 type ProfileRow = { weight_kg: number | string | null; activity_level: string | null; goal: string | null; diet_prefs: { flags?: unknown } | null };
@@ -141,11 +143,11 @@ export async function recipeSummaries(client: SupabaseClient, userId: string): P
 }
 
 export async function buildCoachContext(
-  admin: SupabaseClient, client: SupabaseClient, userId: string, clock: { now: string; tz: string; date: string },
+  admin: SupabaseClient, client: SupabaseClient, userId: string, { shown, ...clock }: { now: string; tz: string; date: string; shown?: ShownDay },
   classified: CoachContextIntent | Promise<CoachContextIntent> = { intent: null, message: "" },
 ): Promise<CoachContext> {
   const [day, lists, recipes, profile, activity] = await Promise.all([
-    buildDayContext(admin, userId, clock.date, clock.tz), foodLists(client, userId), recipeSummaries(client, userId),
+    buildDayContext(admin, userId, clock.date, clock.tz).then((read) => withShownDay(read, shown)), foodLists(client, userId), recipeSummaries(client, userId),
     Promise.resolve(classified).then(async (v) => {
       if (!needsProfileContext(v)) return null;
       const { data, error } = await client.from("user_settings").select("weight_kg, activity_level, goal, diet_prefs").eq("user_id", userId).maybeSingle();
@@ -154,7 +156,7 @@ export async function buildCoachContext(
     }),
     process.env.COACH_ACTIVITY_CONTEXT_ENABLED === "true" ? activityContext(admin, userId, clock.date) : undefined,
   ]);
-  return { ...clock, day, lists, recipes: recipes.recipes, recipesMore: recipes.more, profile, ...(activity ? { activity } : {}) };
+  return { ...clock, day, ...(unseenPlates(day) ? { platesUnseen: true as const } : {}), lists, recipes: recipes.recipes, recipesMore: recipes.more, profile, ...(activity ? { activity } : {}) };
 }
 
 export function renderCoachContext(context: CoachContext): string {
@@ -167,6 +169,7 @@ export function renderCoachContext(context: CoachContext): string {
       remaining: ctx.day.remaining, ...(ctx.day.consumedPartial ? { remaining_is_upper_bound: true } : {}),
       still_to_eat: ctx.day.targets ? ctx.day.stillToEat : "Targets are not set. Ask the user to finish the profile.",
       slots: ctx.day.slots.map(({ totals: _t, prepAllowed: _p, ...slot }) => slot), entries: ctx.day.entries,
+      ...(ctx.platesUnseen ? { slots_note: UNSEEN_PLATES } : {}),
       ...(ctx.day.entriesMore ? { entries_not_shown: more(ctx.day.entriesMore, "get_entries") } : {}),
       ...(ctx.activity ? { activity: {
         steps_today: ctx.activity.stepsToday, device_active_kcal_estimate_today: ctx.activity.deviceActiveKcalToday,

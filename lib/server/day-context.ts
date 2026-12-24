@@ -5,6 +5,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { DEFAULT_TZ, localDateIn } from "@/lib/server/jobs";
 import { activeTargets } from "@/lib/server/targets";
 import type { CoachTurnRequest } from "@/lib/coach/types";
+import { unpacked, type ShownDay } from "@/lib/coach/shown-day";
+import { isSkipped } from "@/lib/plan/skip-override";
 import { dayHasPartialNutrition, entryMacros, planningSlotTarget, resolveDay } from "@/lib/resolve";
 import { judgePartialItems } from "@/lib/server/log-recipe-coverage";
 import { itemKcal } from "@/lib/nutrients/energy";
@@ -24,7 +26,7 @@ import type { LoggedFood, LoggedItem, Macros, ResolvedDay, SlotId, Store, Stored
 
 export type ContextSlot = {
   slot: SlotId; label: string; title: string; time: string; state: "empty" | "eaten" | "pending";
-  items: string[]; macros: string; note?: string; prepAllowed?: boolean; totals: Macros;
+  items: string[]; macros: string; note?: string; prepAllowed?: boolean; totals: Macros; skipped?: true; rule_mark?: string;
 };
 export type ContextEntry = {
   entryId: string; at: string; slot: string; name: string;
@@ -223,14 +225,42 @@ export async function buildDayContext(
   ]);
   const withEntries: Store = { ...store, days: { ...store.days, [date]: { ...(store.days[date] ?? { date }), extras: logged.map(({ entry }) => entry) } } };
   const day = resolveDay(withEntries, date);
-  const judged = toDayContext(day, tz, logged);
+  const overrides = withEntries.days[date]?.itemOverrides;
+  const read = toDayContext(day, tz, logged);
+  const judged: DayContext = { ...read, slots: read.slots.map((slot) => slot.state === "empty" && isSkipped(overrides?.[slot.slot])
+    ? { ...slot, title: "Skipped", skipped: true } : slot) };
   const context: DayContext = unchecked ? { ...judged, nutritionUnchecked: true } : judged;
   const named = planningSlot ? day.slots.find((slot) => slot.slot === planningSlot && !slot.eaten) : undefined;
   const planningTarget = named ? planningSlotTarget(withEntries, date, day.dayType, named.slot) : undefined;
   return planningTarget ? { ...context, planningTarget } : context;
 }
 
-export function accountClock(req: CoachTurnRequest, nowMs: number): { now: string; tz: string; date: string } {
+export const RULE_MARK = "Today marks this meal: a food in it is not cleared by their food rules.";
+/** Puts the plates that only the person's phone has into the server's day: a meal the app picked, or a planned recipe. What was eaten or
+ *  skipped stays as the server holds it, and so does a saved meal, which another device can have changed since. */
+export function withShownDay(day: DayContext, shown: ShownDay | undefined): DayContext {
+  if (shown?.date !== day.date) return day;
+  const plates = new Map<SlotId, ShownDay["slots"][number]>(shown.slots.map((plate) => [plate.slot, plate]));
+  return { ...day, slots: day.slots.map((slot) => {
+    const plate = plates.get(slot.slot);
+    if (!plate || slot.state === "eaten" || slot.skipped || (slot.state === "pending" && !plate.recipe)) return slot;
+    const totals = unpacked(plate.macros);
+    return { ...slot, title: plate.title, state: "pending", macros: macroLine(totals), totals: round(totals),
+      items: [...plate.items.map((item) => foodLine(`${item.qty} ${item.unit} ${item.name}`, unpacked(item.macros))),
+        ...(plate.more ? [`and ${plate.more} more, not listed here`] : [])],
+      prepAllowed: plate.clear, ...(plate.clear ? {} : { rule_mark: RULE_MARK }) };
+  }) };
+}
+/** The meals the app picks are built on the phone. An open slot that its copy does not fill is unknown, not unplanned (prompt rule 11). */
+export const UNSEEN_PLATES = "The app picks the meals of the slots with no meal here on the phone, and this copy does not have them.";
+export const unseenPlates = (day: DayContext): boolean => day.slots.some((slot) => slot.state === "empty" && !slot.skipped);
+
+export type AccountClock = { now: string; tz: string; date: string; shown?: ShownDay };
+export function accountClock(req: CoachTurnRequest, nowMs: number): AccountClock {
+  const { shownDay } = req, clock = clockOf(req, nowMs);
+  return shownDay ? { ...clock, shown: shownDay } : clock;
+}
+function clockOf(req: CoachTurnRequest, nowMs: number): AccountClock {
   const tz = req.tz ?? DEFAULT_TZ;
   const at = req.now ? new Date(req.now) : new Date(nowMs);
   const instant = Number.isNaN(at.getTime()) ? new Date(nowMs) : at;

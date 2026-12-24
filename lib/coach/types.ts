@@ -4,6 +4,7 @@ import type { CoachAction } from "@/lib/coach/actions";
 import { coachAttachmentSchema, type CoachAttachment } from "@/lib/coach/attachments";
 import type { ComposedMeal } from "@/lib/coach/compose";
 import type { Intent } from "@/lib/coach/intent-types";
+import { shownDaySchema, type ShownDay } from "@/lib/coach/shown-day";
 import type { CoachMessageView } from "@/lib/coach/message-view";
 import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 import { planSkippedSchema, planSourceSchema, type PlanSource } from "@/lib/plan/inspire-types";
@@ -37,7 +38,7 @@ export type CoachTurnRequest = {
   now?: string; tz?: string; planningSlot?: MealSlotId; planSlot?: MealSlotId;
   surface?: CoachSurface; scope?: CoachScope; planSource?: PlanSource; planSkipped?: string[];
   historySourceThreadId?: string; attachment?: CoachAttachment;
-  recentEntries?: { entryId: string; what: string }[];
+  recentEntries?: { entryId: string; what: string }[]; shownDay?: ShownDay;
 };
 
 export type CoachSuggestion = {
@@ -71,6 +72,8 @@ export const coachTurnRequestSchema: z.ZodType<CoachTurnRequest> = z.object({
   surface: z.enum(COACH_SURFACES).optional(), planSource: planSourceSchema.optional(),
   planSkipped: planSkippedSchema.optional(), historySourceThreadId: z.uuid().optional(),
   recentEntries: z.array(z.object({ entryId: z.uuid(), what: z.string().min(1).max(120) })).max(20).optional(),
+  // The plates are an extra: a malformed copy is dropped and never costs the person their question.
+  shownDay: shownDaySchema.optional().catch(undefined),
   attachment: coachAttachmentSchema.optional(), scope: coachScopeSchema.optional(),
 }).superRefine((value, ctx) => {
   const issue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });

@@ -53,7 +53,7 @@ async function handle(req: Request, arrivedAt: number): Promise<Response> {
     assertCoachEnabled();
     await enforceRateLimit(`coach:pre:ip:${requestIp(req)}`, 120, 60);
     const { userId, client } = await requireUser(req);
-    const body = await readJson(req, coachTurnRequestSchema, 16 * 1024);
+    const body = await readJson(req, coachTurnRequestSchema, 24 * 1024);
     const answer = async (draft?: (text: string) => void) => {
       const turn = await runTurn(client, adminClient(), userId, body, {
         startedAt: arrivedAt, signal: req.signal, ...(draft ? { draft } : {}),

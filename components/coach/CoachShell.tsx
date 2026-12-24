@@ -33,6 +33,8 @@ import { HISTORY_PAGE_SIZE, oldestMessageSeq, pageMayHaveOlder, prependMessages 
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 import type { CoachDraft, CoachTurnRequest } from "@/lib/coach/types";
+import { scopeDate } from "@/lib/coach/scope";
+import { readShownDay } from "@/lib/coach/shown-day-client";
 import { loadStore } from "@/lib/store";
 export { default as CoachFrame } from "@/components/coach/CoachFrame";
 export { COMPOSER_OFFLINE_COPY };
@@ -218,10 +220,11 @@ export default function CoachShell({
     void (async () => {
       try {
         const now = new Date();
+        const shownDay = account ? await readShownDay(account, scopeDate(scope) ?? localDate(tz, now)) : undefined;
         const request: CoachTurnRequest & { historySourceThreadId?: string } = {
           threadId: state.threadId, messageId, text, now: now.toISOString(), tz,
           recentEntries: recentEntriesFor(localDate(tz, now), tz, loadStore),
-          ...(historySourceThreadId ? { historySourceThreadId } : {}), ...(scope ? { scope } : {}),
+          ...(shownDay ? { shownDay } : {}), ...(historySourceThreadId ? { historySourceThreadId } : {}), ...(scope ? { scope } : {}),
         };
         const onDraft = (next: string) => {
           if (!alive.current || draftTurn.current !== messageId) return;

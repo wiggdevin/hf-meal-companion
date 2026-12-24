@@ -30,14 +30,15 @@ describe("POST /api/coach", () => {
   });
   afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
-  it("enforces flag 404, auth order, 16KB cap, schema 400, and CoachRateLimited 429", async () => {
+  it("enforces flag 404, auth order, 24KB cap, schema 400, and CoachRateLimited 429", async () => {
     vi.stubEnv("COACH_ENABLED", "");
     expect((await POST(post(BODY))).status).toBe(404);
     expect(requireUser).not.toHaveBeenCalled();
     vi.stubEnv("COACH_ENABLED", "1");
     expect((await POST(post(BODY))).status).toBe(200);
     expect(requireUser).toHaveBeenCalledTimes(1);
-    expect((await POST(post({ ...BODY, text: "x".repeat(20_000) }))).status).toBe(413);
+    expect((await POST(post({ ...BODY, text: "x".repeat(25_000) }))).status).toBe(413);
+    expect((await POST(post({ ...BODY, padding: "x".repeat(20_000) }))).status).toBe(200);
     expect((await POST(post({ threadId: null, messageId: "nope", text: "hi" }))).status).toBe(400);
     vi.mocked(runTurn).mockRejectedValue(new CoachRateLimited(1800));
     const limited = await POST(post(BODY));
