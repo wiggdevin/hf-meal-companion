@@ -15,7 +15,7 @@ the app and then talk to them directly. Everything stays off until `CHEF_PARTNER
 ## From account to listing
 1. Anyone with an account opens the application: how they cook, name, place, price, a few words, contact,
    papers. It is saved as a draft after every step.
-2. The chef agrees to the terms and sends it. The version of the terms and the time are stored.
+2. The chef agrees to the terms (`lib/chefs/terms.ts`) and sends it. Their version and the time are stored.
 3. A reviewer checks each paper with whoever issued it, tastes the food, and approves, asks for a change or
    declines, with a note the chef reads.
 4. An approved chef is listed for as long as every check holds.
@@ -27,14 +27,17 @@ the chef edits, `live` is what was approved, and other people only ever see `liv
 | Check | Cooks at your home | Delivers meals | Ends |
 |---|---|---|---|
 | Identity | yes | yes | no |
-| Food safety certificate | yes | yes | yes |
+| Food protection manager certificate | yes | yes | yes |
 | Licensed kitchen | no | yes | yes |
 | Liability insurance | yes | yes | yes |
 | Background check | yes | no | yes |
 | Tasting by the team | yes | yes | no |
 
-- **A chef who sells food cooked in a private kitchen of their own is not listed.** The rules differ by state
-  and some put duties on the app that lists them.
+- **A chef who cooks at a customer's home** uses that kitchen, the customer buys the groceries, and everything
+  stays there. That is what the states whose rules were read ask of a personal chef without a food permit.
+- **A chef who delivers** cooks in a licensed kitchen whose permit covers that chef, and delivers in that state.
+- **Food cooked in a chef's own home is not listed**, whatever permit there is. The rules differ by state, and
+  some put duties on the app that lists the chef.
 - The issuer, the number and the end date are stored. A scan, a photo of an ID or a background report is
   never stored: the reviewer looks at those with the provider that made them.
 - The database computes on every read who is listed (`social.chef_partners_shown`): approved, not away, not
@@ -74,5 +77,23 @@ Deleting the account deletes the chef's row, papers, leads and reports.
 2. A lawyer has read the terms and the checks for each state a chef may be listed in.
 3. Somebody is named to answer a report the same day.
 
+## What a chef writes
+`lib/chefs/words.ts` holds one set of rules for the phone and the server. A listing with a promise about
+allergies or health is refused, and so are a link, an email or a phone number outside the contact step.
+A reviewer reads every listing after that.
+
+## API
+| Route | Does |
+|---|---|
+| `GET /api/chefs` | The listed chefs, featured first, without contact |
+| `POST /api/chefs` | `contact`: one chef's contact, 20 a day. `report`: a problem with a chef, 10 a day |
+| `GET, POST /api/chefs/me` | The chef's own row: `save`, `send`, `away` |
+| `GET, POST /api/chefs/review` | For reviewers; for anyone else a 404 |
+
+With the switch off every route answers 404. A report writes `[chef-report]` to the server log, without
+the words or the person.
+
 ## Tests
-`tests/migrations/chef-partners-db.test.ts` runs the rules above against a real Postgres.
+- `tests/migrations/chef-partners-db.test.ts`: the rules above against a real Postgres.
+- `tests/chefs/words.test.ts`, `tests/server/chefs-route.test.ts`: words, bodies, switch, reviewers, limits.
+- `tests/tenancy/admin-chefs.test.ts`: the whole way with real accounts, and what each one can't see.

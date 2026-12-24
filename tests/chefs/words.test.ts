@@ -1,0 +1,59 @@
+/** What a chef may write (lib/chefs/words.ts) and promise (lib/chefs/terms.ts). */
+import { createHash } from "node:crypto";
+import { expect, it } from "vitest";
+import { CHEF_TERMS, termsFor } from "@/lib/chefs/terms";
+import { CHEF_STYLES, checksFor, papersFor, type ChefDraft } from "@/lib/chefs/types";
+import { contactProblem, draftProblem, wordsProblem } from "@/lib/chefs/words";
+
+const TODAY = "2026-12-24";
+const whole = (over: Partial<ChefDraft["listing"]> = {}): ChefDraft => ({
+  listing: { name: "Test Kitchen", service: "home", city: "Austin", state: "TX", about: "Grilled fish, rice bowls and slow stews, cooked for your week.",
+    styles: ["batch"], weekFrom: 300, weekTo: 500, contact: { kind: "web", value: "https://chef.example.com" }, ...over },
+  details: { legalName: "Test Person", phone: "512 555 0100" },
+  papers: [{ kind: "insurance", issuer: "Issuer", reference: "1", expiresOn: "2027-01-01" }],
+});
+
+it.each(["All meals are gluten-free", "Gluten\u2011free bowls", "nut free kitchen", "Free of dairy", "free from all allergens", "No peanuts, ever",
+  "Celiac safe", "Safe for kids with allergies", "Hypoallergenic menu", "My food reverses type 2 diabetes", "zero gluten"])(
+  "refuses the promise in %j", (text) => expect(wordsProblem(text)).toMatch(/promises about allergies or health/));
+it.each(["Grilled fish, eggs and milk bread", "Sweet treats on Friday", "House cured ham and smoked fish", "I cook nut roasts, soy glazed salmon and cheese",
+  "Free delivery inside the city", "$300-500 for 14 meals", "Ten years in restaurants. Now in your kitchen \u{1F469}\u200d\u{1F373}"])(
+  "keeps ordinary words: %j", (text) => expect(wordsProblem(text)).toBeNull());
+it.each(["Write me at a@b.co", "see www.example.com", "find me on mychef.com", "Call 512-555-0100", "call (512) 555 0100", "I am @mychef on there"])(
+  "sends a way around the contact step back: %j", (text) => expect(wordsProblem(text)).toMatch(/contact step/));
+
+it("takes a contact people can use, and no address that hides something", () => {
+  for (const value of ["http://chef.example.com", "javascript:alert(1)", "https://user:pw@chef.example.com", "https://localhost", "https://chef.example.com:8443", "chef"]) {
+    expect(contactProblem({ kind: "web", value }), value).not.toBeNull();
+  }
+  expect(contactProblem({ kind: "web", value: "https://chef.example.com/book" })).toBeNull();
+  expect([contactProblem({ kind: "email", value: "a@b.co" }), contactProblem({ kind: "email", value: "a b@c" })]).toEqual([null, expect.any(String)]);
+  expect([contactProblem({ kind: "phone", value: "+1 (512) 555-0100" }), contactProblem({ kind: "phone", value: "555" })]).toEqual([null, expect.any(String)]);
+});
+
+it("checks a draft step by step, and the whole of it when it is sent", () => {
+  expect(draftProblem(whole(), TODAY, true)).toBeNull();
+  const empty: ChefDraft = { listing: {}, details: {}, papers: [] };
+  expect([draftProblem(empty, TODAY), draftProblem(empty, TODAY, true)]).toEqual([null, expect.stringMatching(/still missing/)]);
+  expect(draftProblem(whole({ state: "XX" }), TODAY)).toMatch(/two letters/);
+  expect(draftProblem(whole({ weekFrom: 500, weekTo: 300 }), TODAY)).toMatch(/comes second/);
+  expect(draftProblem(whole({ weekFrom: 1 }), TODAY)).toMatch(/between/);
+  expect(draftProblem(whole({ about: "Good food" }), TODAY)).toMatch(/sentence/);
+  expect(draftProblem({ ...whole(), papers: [{ ...whole().papers[0], expiresOn: "2026-12-23" }] }, TODAY, true)).toMatch(/run out/);
+});
+it("does not let a cook who comes home call it catering, which needs other permits", () => {
+  const about = "Catering for families, cooked fresh every Monday.";
+  expect(draftProblem(whole({ about }), TODAY)).toMatch(/personal chef/);
+  expect(draftProblem(whole({ about, service: "delivery" }), TODAY)).toBeNull();
+});
+it("names no style that reads as a promise, and asks each kind of chef for its own papers", () => {
+  for (const label of Object.values(CHEF_STYLES)) expect(wordsProblem(label), label).toBeNull();
+  expect(papersFor("home")).toEqual(["food_safety", "insurance"]);
+  expect(papersFor("delivery")).toEqual(["food_safety", "kitchen", "insurance"]);
+  expect([checksFor("home").includes("background"), checksFor("delivery").includes("background")]).toEqual([true, false]);
+});
+it("keeps the text of each version of the terms: what a chef agreed to can always be read again", () => {
+  const hash = createHash("sha256").update(JSON.stringify([termsFor("home"), termsFor("delivery")])).digest("hex").slice(0, 12);
+  // A changed line needs a new CHEF_TERMS and a new row here. Never edit a row that was live.
+  expect({ [CHEF_TERMS]: hash }).toEqual({ "2026-12": "96e61b701e3c" });
+});
