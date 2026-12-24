@@ -38,6 +38,11 @@ describe("the coach's memory in a turn", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const down = await prompt(ME, TABLES(), {}, { onFrom: (t: string) => { if (t === "coach_memories") throw new Error("down"); } });
     expect(down.text).not.toContain(HEAD); expect(log.mock.calls.some(([m]) => m === "coach memory failed")).toBe(true);
-    log.mockRestore();
+    log.mockRestore(); vi.useFakeTimers();
+    try {
+      const slow = prompt(ME, TABLES(), {}, { stall: ["coach_memories:select"] });
+      await vi.advanceTimersByTimeAsync(5_100);
+      const { text } = await slow; expect(text).toContain("When should I eat today?"); expect(text).not.toContain(HEAD);
+    } finally { vi.useRealTimers(); }
   });
 });
