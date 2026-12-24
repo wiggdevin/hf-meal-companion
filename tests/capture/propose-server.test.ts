@@ -210,7 +210,7 @@ describe("proposeDraft", () => {
         { seq: 2, name: "rice", raw_text: "rice", allergen_tags: [] }], { verdict: "unverified" }],
     ] as const) {
       expect((await runWith(makeProposeDb({ constraints: { ...RULES, avoid_allergens: [...avoid] },
-        ingredientRows: [...ingredientRows] }), captureOk)).items[0].policy).toMatchObject(policy);
+        ingredientRows: [...ingredientRows] }), captureOk, searchAuto)).items[0].policy).toMatchObject(policy);
     }
   });
 });

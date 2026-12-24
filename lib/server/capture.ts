@@ -115,9 +115,15 @@ async function resolveFoodRef(client: SupabaseClient, userId: string, catalogFoo
 export const combineAllergenTags = (a: string[] | null, b: string[] | null): string[] | null =>
   a === null && b === null ? null : [...new Set([...(a ?? []), ...(b ?? [])])];
 
-/** A label's unmatched top hit is another product: its evidence may add an allergen, never clear one. */
+/** An unmatched top hit is another product: its evidence may add an allergen, never clear one. */
 const hazardsOnly = (stored: Record<string, StoredAllergenEvidence>) =>
   Object.fromEntries(Object.entries(stored).filter(([, evidence]) => evidence.level === "listed"));
+
+const banned = (categories: readonly string[], profile: ConstraintProfile) =>
+  categories.filter((c) => profile.banned_categories.some((b) => b.toLowerCase().trim() === c.toLowerCase().trim()));
+
+const hasFoodRule = (p: ConstraintProfile): boolean => [p.avoid_allergens, p.banned_categories, p.avoid_food_ref_ids,
+  p.conditions, p.custom_rules, p.profileIds].some((rules) => (rules?.length ?? 0) > 0);
 
 export async function groundItem(
   client: SupabaseClient, userId: string, item: CaptureItem, label: LabelNutrients | null,
@@ -144,7 +150,7 @@ export async function groundItem(
       readAllergenEvidence(client, [revKey]), readAllergenChecks(client, userId, [revKey]),
     ]);
     stored = evidence.get(revKey) ?? {}; checked = checks.get(revKey) ?? [];
-    if (label && !picked.autoResolved) { stored = hazardsOnly(stored); checked = []; }
+    if (!picked.autoResolved) { stored = hazardsOnly(stored); checked = []; }
     const amount = parseAmount(`${item.qty} ${item.unit} ${item.label}`) ?? { qty: item.qty, unit: item.unit };
     const sized = (rows: CapturePortion[]) => gramsFor(amount.qty, amount.unit, rows) ?? item.grams;
     grams = sized(portions); portionId = matchPortion(amount.unit, portions)?.id ?? null;
@@ -159,22 +165,25 @@ export async function groundItem(
       });
     });
   }
+  // Until a match is certain, the top hit is another product. What it names may add a mark; nothing about it clears one.
+  const [top, other] = [found.hits[0], !picked?.autoResolved], topCategories = top?.policyCategories ?? null;
+  const ruled = hasFoodRule(profile), risky = other && topCategories ? banned(topCategories, profile) : [];
   const mergedAllergenTags = label ? combineAllergenTags(allergenTagsFromIngredients(label.ingredientsText), allergenTags) : allergenTags;
   const judged = evaluatePolicy(profile, {
-    foodRefId, foodName: label ? label.name : found.hits[0]?.description ?? item.label, allergenTags: mergedAllergenTags,
+    foodRefId, foodName: label ? label.name : other && top ? `${top.description}, ${item.label}` : top?.description ?? item.label, allergenTags: mergedAllergenTags,
     ...(label
       ? { allergenEvidence: mergeStoredEvidence(labelEvidence(withCrustaceanAllowance(profile.avoid_allergens), label.ingredientsText), stored),
         ingredientsText: label.ingredientsText ?? null, checkedAllergens: checked }
-      : { allergenEvidence: stored, checkedAllergens: checked, ingredientsText: catalogIngredientsText, ingredientsTextIsLabel: catalogIngredientsVerbatim }),
-    category: found.hits[0]?.policyCategories ?? null,
-    onEatsList: (found.hits[0]?.prefStatus ?? null) === "eats", onAvoidList: (found.hits[0]?.prefStatus ?? null) === "avoid",
-    foodBrand: label?.brand ?? item.brand ?? found.hits[0]?.brand ?? null,
-    packaged: label !== null || isPackagedCatalogSource(found.hits[0]?.source),
+      : { allergenEvidence: stored, checkedAllergens: checked, ingredientsText: catalogIngredientsText, ingredientsTextIsLabel: catalogIngredientsVerbatim && !other }),
+    category: other ? (risky.length > 0 ? risky : null) : topCategories, ...(topCategories ? { rowRead: true as const } : {}),
+    onEatsList: !(other && ruled) && top?.prefStatus === "eats", onAvoidList: top?.prefStatus === "avoid",
+    foodBrand: label?.brand ?? item.brand ?? top?.brand ?? null,
+    packaged: label !== null || other || isPackagedCatalogSource(top?.source),
   });
   return {
     grounded: { foodRefId, catalogFoodRevisionId: foodRefId && picked ? picked.hit.revisionId : null,
       grams, portionId, alternatives, autoResolved: picked?.autoResolved ?? false },
-    verdict: ingredientsUnread ? withUnreadIngredients(judged, checked) : judged,
+    verdict: ingredientsUnread || (other && ruled && !label && judged.verdict === "allowed") ? withUnreadIngredients(judged, checked) : judged,
     storedEvidence: stored, checkedAllergens: checked, allergenTags: mergedAllergenTags,
     ...(ingredientsUnread ? { ingredientsUnread: true } : {}),
   };
