@@ -6,7 +6,7 @@ import { showCardArgsSchema } from "@/lib/coach/blocks/show-card";
 export type ToolName =
   | "get_day" | "get_week_totals" | "get_targets" | "get_expenditure_status"
   | "search_foods" | "get_constraints" | "get_recent_gut_log" | "draft_log_entry"
-  | "get_plan" | "get_entries" | "get_recipes" | "compose_meal" | "suggest_options" | "lookup" | "preview_skip" | "get_body_days";
+  | "get_plan" | "get_entries" | "get_recipes" | "compose_meal" | "suggest_options" | "lookup" | "preview_skip" | "get_body_days" | "get_training";
 export type BlockToolName = "show_chart" | "quick_replies" | "gut_checkin" | "show_card";
 export type RegistryToolName = ToolName | BlockToolName;
 export type CoachTool = {
@@ -17,6 +17,7 @@ export type CoachTool = {
 const LOCAL_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const noArgs = z.object({});
 const dateInput = z.object({ date: z.string().regex(LOCAL_DATE, "must be YYYY-MM-DD") });
+const rangeInput = z.object({ from: z.string().regex(LOCAL_DATE, "must be YYYY-MM-DD"), to: z.string().regex(LOCAL_DATE, "must be YYYY-MM-DD") });
 
 function expenditureStatusDescription(): string {
   if (process.env.COACH_ACTIVITY_CONTEXT_ENABLED === "true") {
@@ -73,9 +74,10 @@ export const REGISTRY: readonly CoachTool[] = Object.freeze([
   { name: "preview_skip", effect: "read", maxCallsPerTurn: 2,
     input: z.object({ date: z.string().regex(LOCAL_DATE, "must be YYYY-MM-DD"), slot: z.enum(MEAL_SLOT_IDS) }),
     description: "What skipping one meal on one date would do, before anything changes: whether it can be skipped, the kcal it frees, and every meal's kcal and protein before and after (open meals grow; a saved meal keeps its size). Call it before you offer skip_slot, and quote its numbers. It writes nothing." },
-  { name: "get_body_days", effect: "read", maxCallsPerTurn: 2,
-    input: z.object({ from: z.string().regex(LOCAL_DATE, "must be YYYY-MM-DD"), to: z.string().regex(LOCAL_DATE, "must be YYYY-MM-DD") }),
+  { name: "get_body_days", input: rangeInput, effect: "read", maxCallsPerTurn: 2,
     description: "Their sleep, heart rate variability, resting heart rate, readiness, steps, active calories, weight and water for each day from one local date to another, at most 31 days, with the average of each. `sleep` is the night that ended that morning, so last night is in today's row; `nap` means only a daytime sleep was recorded. A day or a figure that is left out was not recorded; it is not zero. Call it only when the question needs one of these." },
+  { name: "get_training", input: rangeInput, effect: "read", maxCallsPerTurn: 3,
+    description: "Their workouts from one local date to another, at most 31 days, newest first: kind, minutes, distance, heart rate and effort, and for a lift the weight and reps of each set they did. Also their saved routines. To find the last time they did an exercise, look back 31 days at a time. An empty list means nothing was recorded, not that they did not train." },
 ] as const satisfies readonly CoachTool[]);
 
 const SEARCH_FOODS_BLOCK_TOOL = {
