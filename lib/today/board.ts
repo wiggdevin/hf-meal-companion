@@ -3,7 +3,7 @@ import { dayHasPartialNutrition, resolveDay } from "@/lib/resolve";
 import { plannedRuleMark, ruleMarkKey } from "@/lib/rule-mark";
 import { completionFor, mondayFor, shiftCalendarDay } from "@/lib/today/calendar";
 import { illustrativeMealImage } from "@/lib/today/meal-art";
-import type { ResolvedSlot, RuleMark, Store } from "@/lib/types";
+import type { ResolvedDay, ResolvedSlot, RuleMark, Store } from "@/lib/types";
 
 export type NextMeal = {
   slot: ResolvedSlot["slot"]; label: string; name: string; time: string;
@@ -41,6 +41,11 @@ export function nextMeal(slots: ResolvedSlot[], nowMinutes: number | null, hold:
   };
 }
 
+/** What is ahead on the plate. An empty place in the plan is not a meal eaten. */
+export type MealsAhead = "next" | "done" | "unplanned";
+export const mealsAhead = (slots: ResolvedDay["slots"], next: NextMeal | null): MealsAhead =>
+  next ? "next" : slots.length > 0 && slots.every((s) => s.eaten) ? "done" : "unplanned";
+
 export function weekSummary(store: Store, viewed: string, today: string, eligibleIds?: ReadonlySet<string>): WeekSummary {
   const monday = mondayFor(viewed);
   const days = LETTERS.map((letter, index): WeekDay => {
@@ -65,6 +70,6 @@ export function nextStep({ when, planned, next, water }: NextStepInput): string 
   if (planned === 0) return when === "future" ? "Nothing is planned for this day yet." : "Nothing is planned. Tap + to log what you have.";
   if (when === "future") return "Coming up. Tap a meal below to change it.";
   if (when === "past") return next ? "Tick the meals you had so this day counts." : "Mark this day fully logged if nothing else went in.";
-  if (!next) return "Every meal is in. Mark the day fully logged when you're done.";
+  if (!next) return "No other meal is planned. Mark the day fully logged when you're done.";
   return water && water.goal > 0 && water.cups === 0 ? "No water yet today. Tap the cup to log some." : "Tick each meal once you've had it.";
 }
