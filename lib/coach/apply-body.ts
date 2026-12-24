@@ -21,6 +21,11 @@ type WaterToken = Extract<UndoToken, { kind: "log_water" }>;
 type WeightToken = Extract<UndoToken, { kind: "log_weight" }> & { fetchImpl?: typeof fetch; previousTargetRevisionId?: string | null; targetRequestId?: string };
 type PartialTargetApplyResult = { status: "applied"; ok: true; partial: "targets"; message: string; token: WeightToken };
 const WEIGHT_UNDO_FAILED = "Weight kept — edit it in Settings";
+/** JG-024: true once the day holds another weight. A day already back on `previousLb` is a second try at the same Undo. */
+const weightChangedSince = ({ date, lb, previousLb }: WeightToken): boolean => {
+  const now = getDay(date)?.weightLb ?? null;
+  return lb !== undefined && now !== previousLb && (now === null || Math.abs(now - lb) > 0.01);
+};
 const actionDate = (date: string | undefined, ctx?: Pick<ApplyContext, "tz" | "now">) =>
   date || dateInZone(ctx?.now ?? new Date(), ctx?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
 async function drainOrFail(h: AccountHandle, token: WeightToken, writePrevious = false): Promise<void> {
@@ -45,18 +50,19 @@ export async function undoLogWater(token: WaterToken): Promise<void> {
 export async function applyLogWeight(action: WeightAction, ctx: Pick<ApplyContext, "tz" | "now" | "fetchImpl">): Promise<ApplyResult | PartialTargetApplyResult> {
   const date = actionDate(action.date, ctx);
   if (!date) return { status: "failed", reason: "Could not read that weight date." };
-  const targetDate = targetDayFor(ctx.now ?? new Date()), previousLb = getDay(date)?.weightLb ?? null, store = loadStore();
+  const targetDate = targetDayFor(ctx.now ?? new Date()), previousLb = getDay(date)?.weightLb ?? null, lb = action.kg * LB_PER_KG, store = loadStore();
   const predecessor = isProfileComplete(store.settings) ? targetPredecessorFor(store.settings, ctx, targetDate) : undefined;
-  const saved = await saveMorningWeight(date, action.kg * LB_PER_KG, () => {}, { tz: ctx.tz, fetchImpl: ctx.fetchImpl, targetDate, detailed: true, predecessor });
+  const saved = await saveMorningWeight(date, lb, () => {}, { tz: ctx.tz, fetchImpl: ctx.fetchImpl, targetDate, detailed: true, predecessor });
   if (!saved.ok) return { status: "failed", reason: saved.reason };
   const token: WeightToken = {
-    kind: "log_weight", date, previousLb, tz: ctx.tz, fetchImpl: ctx.fetchImpl, previousTargetRevisionId: saved.previousTargetRevisionId,
+    kind: "log_weight", date, previousLb, lb, tz: ctx.tz, fetchImpl: ctx.fetchImpl, previousTargetRevisionId: saved.previousTargetRevisionId,
     ...("partial" in saved && saved.targetRequestId ? { targetRequestId: saved.targetRequestId } : {}),
   };
   return "partial" in saved ? { status: "applied", ok: true, partial: "targets", message: saved.message, token, notices: [saved.message] } : { status: "applied", token };
 }
 export async function undoLogWeight(token: WeightToken, ctx: { now?: Date } = {}): Promise<void> {
   const h = accountHandle();
+  if (weightChangedSince(token)) throw new Error("Your weight has changed since, so Undo left it alone.");
   if (token.targetRequestId) await cancelPendingTargetRevision(token.targetRequestId, h);
   if (token.previousLb !== null) {
     await drainOrFail(h, token, true); assertCurrent(h); updateDay(token.date, { weightLb: token.previousLb });
