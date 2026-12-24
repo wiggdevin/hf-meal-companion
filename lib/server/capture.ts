@@ -115,6 +115,10 @@ async function resolveFoodRef(client: SupabaseClient, userId: string, catalogFoo
 export const combineAllergenTags = (a: string[] | null, b: string[] | null): string[] | null =>
   a === null && b === null ? null : [...new Set([...(a ?? []), ...(b ?? [])])];
 
+/** A label's unmatched top hit is another product: its evidence may add an allergen, never clear one. */
+const hazardsOnly = (stored: Record<string, StoredAllergenEvidence>) =>
+  Object.fromEntries(Object.entries(stored).filter(([, evidence]) => evidence.level === "listed"));
+
 export async function groundItem(
   client: SupabaseClient, userId: string, item: CaptureItem, label: LabelNutrients | null,
   profile: ConstraintProfile, searchFoods: typeof searchFoodsImpl,
@@ -140,6 +144,7 @@ export async function groundItem(
       readAllergenEvidence(client, [revKey]), readAllergenChecks(client, userId, [revKey]),
     ]);
     stored = evidence.get(revKey) ?? {}; checked = checks.get(revKey) ?? [];
+    if (label && !picked.autoResolved) { stored = hazardsOnly(stored); checked = []; }
     const amount = parseAmount(`${item.qty} ${item.unit} ${item.label}`) ?? { qty: item.qty, unit: item.unit };
     const sized = (rows: CapturePortion[]) => gramsFor(amount.qty, amount.unit, rows) ?? item.grams;
     grams = sized(portions); portionId = matchPortion(amount.unit, portions)?.id ?? null;
