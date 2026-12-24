@@ -40,6 +40,8 @@ export type ShoppingListActions = {
   patchLine: (line: ShoppingLine, patch: ShoppingLinePatch) => Promise<void>;
   setStoreForLines?: (lines: ShoppingLine[], placeId: string) => Promise<readonly ShoppingLine[]>;
   confirmPantry: (line: ShoppingLine, grams: number) => Promise<void>;
+  /** What the pantry holds now. The line itself knows only the part this list uses. */
+  pantryGrams?: (line: ShoppingLine) => number | null;
 };
 export async function runBatch(
   targets: ShoppingLine[], batchFn: ((lines: ShoppingLine[]) => Promise<readonly ShoppingLine[]>) | undefined,
@@ -139,7 +141,7 @@ export default function ShoppingList({
     const estimatedPrice = pricing ? (!entry || entry.amount === null ? "—" : formatMoney(entry.amount, pricing.currency)) : undefined;
     return <ShoppingRow key={line.id} line={line} checked={isDone(line)} onToggle={() => void toggle(line)} byWeek={byWeek(line)}
       onDelete={line.origin === "manual" ? () => void remove([line]) : undefined} onPatch={actions.patchLine}
-      onConfirmPantry={actions.confirmPantry} onCheckPantry={pantryCheckAction?.(line)} selected={selectedKeys?.(line)}
+      onConfirmPantry={actions.confirmPantry} pantryGrams={actions.pantryGrams?.(line)} onCheckPantry={pantryCheckAction?.(line)} selected={selectedKeys?.(line)}
       onSelectedChange={(v) => onSelectedChange?.(line, v)} recalls={recalls?.get(line.id)} estimatedPrice={estimatedPrice}
       section={onMoveSection ? { current: aisleFor(line), onMove: (sec) => void runLineOp(() => onMoveSection(line, sec === aisleOfLine(line) ? null : sec), moveErr) } : undefined}
       store={stores.length ? {

@@ -12,12 +12,12 @@ import { isCookedUnknownRaw } from "@/lib/shopping/purchase-form";
 
 export type ShoppingLinePatch = Partial<Pick<ShoppingLine, "name" | "checked" | "pinned" | "note" | "storePlaceId">>;
 
-export default function ShoppingLineCard({ line, selected = true, showBought = true, focusStock = 0, onSelectedChange, onPatch, onConfirmPantry }: {
+export default function ShoppingLineCard({ line, selected = true, showBought = true, focusStock = 0, onSelectedChange, onPatch, onConfirmPantry, pantryGrams }: {
   line: ShoppingLine; selected?: boolean; onSelectedChange?: (selected: boolean) => void; showBought?: boolean;
   focusStock?: number; onPatch?: (line: ShoppingLine, patch: ShoppingLinePatch) => Promise<void>;
-  onConfirmPantry?: (line: ShoppingLine, grams: number) => Promise<void>;
+  onConfirmPantry?: (line: ShoppingLine, grams: number) => Promise<void>; pantryGrams?: number | null;
 }) {
-  const initialStock = (line.confirmedStockGrams && line.confirmedStockGrams > 0 ? line.confirmedStockGrams : (line.pantryCheck?.staleGrams ?? line.confirmedStockGrams))?.toString() ?? "";
+  const initialStock = (pantryGrams !== undefined ? pantryGrams : line.confirmedStockGrams && line.confirmedStockGrams > 0 ? line.confirmedStockGrams : (line.pantryCheck?.staleGrams ?? line.confirmedStockGrams))?.toString() ?? "";
   const [noteDraft, setNoteDraft] = useState({ base: line.note ?? "", value: line.note ?? "" });
   const [nameDraft, setNameDraft] = useState({ base: line.name, value: line.name });
   const [stockDraft, setStockDraft] = useState({ base: initialStock, value: initialStock });
