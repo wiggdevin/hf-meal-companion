@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 // A planned workout moves to another day of the plan on this phone, and comes back with Undo.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { bindAccount, closeAccount, unbindAccount } from "@/lib/device/account";
+import { accountKey, bindAccount, closeAccount, unbindAccount } from "@/lib/device/account";
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { activeProgramProgress, PROGRAM_CHANGED, PROGRAM_DOC_KEY, programDayOn, readActiveProgram, workoutAfter, workoutOn } from "@/lib/training/active-program";
 import { moveWorkout, undoWorkoutMove, type MoveReceipt } from "@/lib/training/move-client";
 import { parseMoves } from "@/lib/training/moves";
-import { buildProgram } from "@/lib/training/program-builder";
+import { buildProgram, prefillAnswers } from "@/lib/training/program-builder";
 import { parseSchedule, plannedOn, SCHEDULE_CHANGED, SCHEDULE_KEY } from "@/lib/training/schedule";
 
 const [USER_A, USER_B] = ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"];
@@ -26,7 +26,7 @@ describe("moving a workout", () => {
   beforeEach(() => { writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(program())); });
   it("puts it on a free day, that week only, everywhere the plan is read", () => {
     const heard = vi.fn(); window.addEventListener(PROGRAM_CHANGED, heard);
-    expect(moveWorkout(h, { from: MON, to: TUE }, MON)).toMatchObject({ state: "moved", moved: { name: A, swapped: null, weeks: 1 } });
+    expect(moveWorkout(h, { from: MON, to: TUE }, MON)).toMatchObject({ state: "moved", moved: { name: A, swapped: [], weeks: 1 } });
     window.removeEventListener(PROGRAM_CHANGED, heard); expect(heard).toHaveBeenCalledTimes(1);
     expect([MON, TUE, WED, shiftCalendarDay(MON, 7), shiftCalendarDay(TUE, 7)].map(on)).toEqual([null, A, B, A, null]);
     const doc = readActiveProgram(h)!;
@@ -36,28 +36,42 @@ describe("moving a workout", () => {
     expect(activeProgramProgress(doc, shiftCalendarDay(MON, 28)).todayDay.name, "after the end").toBe(A);
   });
   it("changes places with the workout that stands there", () => {
-    expect(moveWorkout(h, { from: MON, to: WED }, MON)).toMatchObject({ moved: { name: A, swapped: B, weeks: 1 } });
+    expect(moveWorkout(h, { from: MON, to: WED }, MON)).toMatchObject({ moved: { name: A, swapped: [{ name: B, weeks: 1 }], weeks: 1 } });
     expect([MON, WED, FRI].map(on)).toEqual([B, A, C]);
-    expect(moveWorkout(h, { from: MON, to: FRI }, MON)).toMatchObject({ moved: { name: B, swapped: C } }); expect([MON, WED, FRI].map(on)).toEqual([C, A, B]);
+    expect(moveWorkout(h, { from: MON, to: FRI }, MON)).toMatchObject({ moved: { name: B, swapped: [{ name: C, weeks: 1 }] } }); expect([MON, WED, FRI].map(on)).toEqual([C, A, B]);
   });
   it("moves it in every week that is left, and leaves the weeks behind", () => {
     const week2 = shiftCalendarDay(WED, 7), next = (n: number, date = WED) => shiftCalendarDay(date, 7 * n);
     expect(moveWorkout(h, { from: week2, to: shiftCalendarDay(week2, 1), everyWeek: true }, week2)).toMatchObject({ moved: { name: B, weeks: 3 } });
     expect([0, 1, 2, 3].map((n) => [on(next(n)), on(next(n, THU))])).toEqual([[B, null], [null, B], [null, B], [null, B]]);
   });
-  it("leaves another workout alone that stands there in a later week, and stops at the end of the plan", () => {
-    moveWorkout(h, { from: shiftCalendarDay(MON, 7), to: shiftCalendarDay(WED, 7) }, MON);
-    expect(moveWorkout(h, { from: MON, to: TUE, everyWeek: true }, MON)).toMatchObject({ moved: { weeks: 3 } });
-    expect([7, 8, 9].map((n) => on(shiftCalendarDay(MON, n)))).toEqual([B, null, A]);
+  it("moves that workout every week, wherever it stands, and says in how many weeks another one gave way", () => {
+    const next = (n: number, date: string) => shiftCalendarDay(date, 7 * n), week = (n: number) => [0, 1, 2, 3, 4].map((d) => on(next(n, shiftCalendarDay(MON, d))));
+    moveWorkout(h, { from: next(1, MON), to: next(1, WED) }, MON); moveWorkout(h, { from: next(2, WED), to: next(2, THU) }, MON); moveWorkout(h, { from: MON, to: TUE }, MON);
+    // It stands on Tuesday already in this week, on Wednesday in the next one, and on Monday after that.
+    expect(moveWorkout(h, { from: MON, to: TUE, everyWeek: true }, MON), "the same again, every week").toMatchObject({ moved: { name: A, weeks: 3, swapped: [] } });
+    expect([0, 1, 2, 3].map(week)).toEqual([[null, A, B, null, C], [B, A, null, null, C], [null, A, null, B, C], [null, A, B, null, C]]);
+    expect(moveWorkout(h, { from: TUE, to: WED, everyWeek: true }, MON)).toMatchObject({ moved: { name: A, weeks: 4, swapped: [{ name: B, weeks: 2 }] } });
+    expect([0, 1, 2, 3].map(week)).toEqual([[null, B, A, null, C], [B, null, A, null, C], [null, null, A, B, C], [null, B, A, null, C]]);
+  });
+  it("moves it every week from a week that was moved alone, and stops at the end of the plan", () => {
+    moveWorkout(h, { from: MON, to: TUE }, MON); expect(moveWorkout(h, { from: TUE, to: THU, everyWeek: true }, MON)).toMatchObject({ moved: { name: A, weeks: 4 } });
+    expect(moveWorkout(h, { from: MON, to: TUE, everyWeek: true, workout: "Another" }, MON)).toMatchObject({ state: "refused", reason: expect.stringContaining("plan changed") });
     // Friday to Monday: the last Monday is behind the plan.
     expect(moveWorkout(h, { from: FRI, to: shiftCalendarDay(FRI, 2), everyWeek: true }, MON)).toMatchObject({ moved: { weeks: 4 } });
     const sunday = shiftCalendarDay(FRI, 2); expect(moveWorkout(h, { from: sunday, to: shiftCalendarDay(sunday, 1), everyWeek: true }, MON)).toMatchObject({ moved: { weeks: 3 } });
-    expect(on(LAST)).toBe(C);
+    expect(on(LAST)).toBe(C); expect(moveWorkout(h, { from: sunday, to: shiftCalendarDay(sunday, 1), everyWeek: true, workout: ` ${C} ` }, MON)).toEqual({ state: "refused", reason: "The workout is on that day already." });
+  });
+  it("never sends another workout to a day that is over", () => {
+    expect(moveWorkout(h, { from: MON, to: WED }, TUE)).toEqual({ state: "refused", reason: `${B} is on that day, and the old day is over. Pick a free day.` }); expect([MON, WED].map(on)).toEqual([A, B]);
+    expect(moveWorkout(h, { from: MON, to: WED, everyWeek: true }, TUE), "this week stays, the next ones change").toMatchObject({ moved: { weeks: 3, swapped: [{ name: B, weeks: 3 }] } });
+    expect([MON, WED, shiftCalendarDay(MON, 7), shiftCalendarDay(WED, 7)].map(on)).toEqual([A, B, B, A]);
+    expect(moveWorkout(h, { from: FRI, to: THU, everyWeek: true }, shiftCalendarDay(FRI, 1)), "this Thursday is over").toMatchObject({ moved: { name: C, weeks: 3 } }); expect([THU, FRI, shiftCalendarDay(THU, 7)].map(on)).toEqual([null, C, C]);
   });
   it("brings a missed workout to today, and says why it cannot move one", () => {
     expect(moveWorkout(h, { from: MON, to: THU }, THU)).toMatchObject({ state: "moved" });
     for (const [ask, today, reason] of [[{ from: TUE, to: THU }, MON, "No workout"], [{ from: WED, to: WED }, MON, "already"], [{ from: FRI, to: TUE }, WED, "is over"], [{ from: FRI, to: shiftCalendarDay(LAST, 1) }, MON, "does not cover"],
-      [{ from: "2027-03-01", to: TUE }, MON, "No workout"], [{ from: WED, to: "2027-03-07" }, "2027-03-01", "does not cover"], [{ from: WED, to: shiftCalendarDay(WED, 7), everyWeek: true }, MON, "less than a week"], [{ from: shiftCalendarDay(WED, 7), to: WED, everyWeek: true }, MON, "less than a week"]] as const)
+      [{ from: "2027-03-01", to: TUE }, MON, "No workout"], [{ from: WED, to: "2027-03-07" }, "2027-03-01", "does not cover"], [{ from: WED, to: shiftCalendarDay(WED, 7) }, MON, "already"], [{ from: MON, to: "2027-02-29" }, "2027-02-01", "not in the calendar"], [{ from: MON, to: "2027-03-2x" }, MON, "not in the calendar"], [{ from: WED, to: TUE, workout: C }, MON, "plan changed"], [{ from: WED, to: shiftCalendarDay(WED, 7), everyWeek: true }, MON, "less than a week"], [{ from: shiftCalendarDay(WED, 7), to: WED, everyWeek: true }, MON, "less than a week"]] as const)
       expect(moveWorkout(h, ask, today), JSON.stringify(ask)).toEqual({ state: "refused", reason: expect.stringContaining(reason) });
   });
   it("never loses or doubles a workout, whatever is moved after what", () => {
@@ -65,7 +79,7 @@ describe("moving a workout", () => {
     const wall = new Map(dates.map((d) => [d, on(d)]));
     for (let i = 0; i < 300; i += 1) {
       const from = pick(dates), to = pick(dates), r = moveWorkout(h, { from, to }, MON);
-      expect(r.state === "moved", `${from} ${to}`).toBe(wall.get(from) !== null && from !== to);
+      expect(r.state === "moved", `${from} ${to}`).toBe(wall.get(from) !== null && wall.get(from) !== wall.get(to));
       if (r.state === "moved") { const [a, b] = [wall.get(from)!, wall.get(to)!]; wall.set(to, a); wall.set(from, b); }
       expect(dates.map(on)).toEqual(dates.map((d) => wall.get(d)));
     }
@@ -75,11 +89,19 @@ describe("moving a workout", () => {
 describe("a week that was planned by name", () => {
   it("moves in the same way, before a program and after one that is over", () => {
     writeAccountItem(h, SCHEDULE_KEY, named()); const heard = vi.fn(); window.addEventListener(SCHEDULE_CHANGED, heard);
-    expect(moveWorkout(h, { from: MON, to: TUE, everyWeek: true }, MON)).toMatchObject({ moved: { name: "Upper body", swapped: null, weeks: 4 } });
+    expect(moveWorkout(h, { from: MON, to: TUE, everyWeek: true }, MON)).toMatchObject({ moved: { name: "Upper body", swapped: [], weeks: 4 } });
     window.removeEventListener(SCHEDULE_CHANGED, heard); expect(heard).toHaveBeenCalledTimes(1);
     expect(dates.filter(on)).toEqual([1, 3, 8, 10, 15, 17, 22, 24].map((n) => dates[n]));
     writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(program("2027-02-08")));
     expect(moveWorkout(h, { from: THU, to: FRI }, MON)).toMatchObject({ moved: { name: "Upper body" }, receipt: { key: SCHEDULE_KEY } });
+    expect(moveWorkout(h, { from: MON, to: THU }, MON)).toMatchObject({ state: "refused" });
+  });
+  it("stays out of the days of a program that still runs", () => {
+    writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(program("2027-02-15"))); writeAccountItem(h, SCHEDULE_KEY, named({ start: WED })); // The program ends on Sunday the 14th.
+    const before = readAccountItem(h, SCHEDULE_KEY), later = "2027-03-17"; expect([on(later), on("2027-03-13")]).toEqual(["Upper body", null]);
+    expect(moveWorkout(h, { from: later, to: "2027-03-13" }, WED)).toEqual({ state: "refused", reason: "Your training plan does not cover that day." }); expect(readAccountItem(h, SCHEDULE_KEY)).toBe(before);
+    expect(moveWorkout(h, { from: later, to: "2027-03-16", everyWeek: true }, WED), "the hidden first week stays hidden").toMatchObject({ moved: { weeks: 3 } });
+    expect(["2027-03-09", WED, "2027-03-16", later].map(on)).toEqual([null, B, "Upper body", null]);
   });
 });
 
@@ -98,11 +120,32 @@ describe("taking a move back", () => {
     writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(moved)); const a = h;
     unbindAccount(); h = bindAccount(USER_B); writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(program()));
     expect([undoWorkoutMove(h, receipt).ok, undoWorkoutMove(a, receipt).ok, moveWorkout(a, { from: WED, to: THU }, MON).state, on(MON)]).toEqual([false, false, "refused", A]);
+    writeAccountItem(h, SCHEDULE_KEY, named()); localStorage.removeItem(accountKey(h, PROGRAM_DOC_KEY)); const week = receiptOf(moveWorkout(h, { from: MON, to: TUE }, MON)), changed = JSON.stringify({ ...JSON.parse(readAccountItem(h, SCHEDULE_KEY)!), count: 3 });
+    writeAccountItem(h, SCHEDULE_KEY, changed); expect(undoWorkoutMove(h, week).ok, "the week has other days now").toBe(false); expect(readAccountItem(h, SCHEDULE_KEY)).toBe(changed);
     closeAccount(); expect(moveWorkout(h, { from: WED, to: THU }, MON).state).toBe("refused");
   });
   it("says so when the phone has no room, and leaves the plan alone", () => {
-    writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(program())); const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
-    expect(moveWorkout(h, { from: MON, to: TUE }, MON)).toMatchObject({ state: "refused", reason: expect.stringContaining("Free some space") }); full.mockRestore(); expect(on(MON)).toBe(A);
+    writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(program())); const receipt = receiptOf(moveWorkout(h, { from: WED, to: THU }, MON)), full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+    expect(moveWorkout(h, { from: MON, to: TUE }, MON)).toMatchObject({ state: "refused", reason: expect.stringContaining("Free some space") });
+    expect(undoWorkoutMove(h, receipt)).toMatchObject({ ok: false, reason: expect.stringContaining("Free some space") }); full.mockRestore(); expect(on(THU)).toBe(B); expect(on(MON)).toBe(A);
+  });
+});
+
+describe("what reads a moved plan", () => {
+  const move = (from: string, to: string, everyWeek = false) => expect(moveWorkout(h, { from, to, everyWeek }, MON).state).toBe("moved"), doc = () => readActiveProgram(h)!;
+  beforeEach(() => { writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(program())); });
+  it("finds the next workout after a week away, and names its date", () => {
+    for (const [n, date] of [[1, MON], [1, WED], [1, FRI]] as const) move(shiftCalendarDay(date, 7 * n), shiftCalendarDay(date, 7 * n + 8));
+    expect(workoutAfter(doc(), FRI)).toEqual({ name: A, when: "on March 22" }); expect(activeProgramProgress(doc(), shiftCalendarDay(FRI, 1)).todayDay.name).toBe(A);
+    expect(workoutAfter(doc(), shiftCalendarDay(MON, 7))).toEqual({ name: A, when: "next Monday" }); expect(workoutAfter(program("2027-03-22"), MON), "a plan that starts in two weeks").toBeNull();
+    expect(workoutAfter(doc(), shiftCalendarDay(FRI, 2))!.when, "eight days").toBe("on March 22");
+    writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(program())); move(shiftCalendarDay(MON, 7), shiftCalendarDay(MON, 13)); expect(activeProgramProgress(doc(), shiftCalendarDay(FRI, 1)).todayDay.name, "four days ahead").toBe(B);
+  });
+  it("offers the builder the weekdays it trains on now, but not a day that was moved once", () => {
+    const offered = () => prefillAnswers({ today: MON, sessionsLast28Days: 0, activeProgram: doc(), legacyStrength: null, schedule: null, healthConnected: false }).weekdays;
+    expect(offered()).toEqual([0, 2, 4]); move(shiftCalendarDay(FRI, 21), shiftCalendarDay(FRI, 22)); expect(offered(), "one Saturday").toEqual([0, 2, 4]);
+    move(MON, FRI, true); expect(offered(), "two on one weekday say nothing").toEqual([0, 2, 4]);
+    writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(program())); move(MON, TUE, true); expect(offered()).toEqual([1, 2, 4]); move(TUE, FRI, true); expect(offered(), "two that changed places").toEqual([1, 2, 4]);
   });
 });
 

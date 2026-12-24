@@ -45,14 +45,21 @@ describe("on the phone", () => {
     expect(await run(lost)).toEqual({ status: "failed", reason: MAYBE_DONE_REASON }); expect(stored()).toBe(before);
   });
   it("moves it in each week that is left", async () => {
-    expect(await run(action({ everyWeek: true }))).toMatchObject({ status: "applied", notices: ["In 4 weeks of your plan."] }); expect(on(TUE, "2027-03-16", "2027-03-30")).toEqual([FIRST, FIRST, FIRST]);
-    expect(await run(action({ from: TUE, to: WED, everyWeek: true }))).toMatchObject({ notices: ["In 4 weeks of your plan.", `${SECOND} is on Tuesdays now.`] });
+    expect(await run(action({ everyWeek: true }))).toMatchObject({ status: "applied", notices: ["Changed 4 weeks of your plan."] }); expect(on(TUE, "2027-03-16", "2027-03-30")).toEqual([FIRST, FIRST, FIRST]);
+    expect(await run(action({ from: TUE, to: WED, everyWeek: true }))).toMatchObject({ notices: ["Changed 4 weeks of your plan.", `${SECOND} took its old day in 4 weeks.`] });
+  });
+  it("counts the weeks in which another workout gave way", async () => {
+    await run(action({ from: "2027-03-17", to: "2027-03-16", workout: SECOND }));
+    expect(await run(action({ everyWeek: true }))).toMatchObject({ notices: ["Changed 4 weeks of your plan.", `${SECOND} took its old day in 1 week.`] }); expect(on("2027-03-15", "2027-03-16")).toEqual([SECOND, FIRST]);
   });
   it("changes nothing when the plan is not the one the coach saw, or the day is over", async () => {
     const before = stored();
     expect(await run(action({ workout: THIRD }))).toMatchObject({ status: "failed", reason: expect.stringContaining("Your training plan changed") });
     expect(await run(action({ from: TUE, to: WED }))).toMatchObject({ status: "failed", reason: "No workout is planned on that day." });
-    expect(await run(action({ from: WED, to: "2027-03-07", workout: SECOND }))).toMatchObject({ status: "failed", reason: expect.stringContaining("That day is over") }); expect(stored()).toBe(before);
+    expect(await run(action({ from: WED, to: "2027-03-07", workout: SECOND }))).toMatchObject({ status: "failed", reason: "Your training plan does not cover that day." });
+    const aDayLater = (a: CoachAction) => applyCoachAction(a, { owner: A, rules: STAMP, tz: "UTC", now: new Date("2027-03-09T09:00:00Z") });
+    expect(await aDayLater(action({ from: WED, to: MON, workout: SECOND }))).toMatchObject({ status: "failed", reason: expect.stringContaining("That day is over") });
+    expect(await aDayLater(action({ to: WED })), "the other one would land on a day that is over").toMatchObject({ status: "failed", reason: expect.stringContaining("Pick a free day") }); expect(stored()).toBe(before);
   });
   it("keeps a later change when the Undo comes too late", async () => {
     const a = action(), done = await run(a); await run(action({ from: FRI, to: "2027-03-13", workout: THIRD }));

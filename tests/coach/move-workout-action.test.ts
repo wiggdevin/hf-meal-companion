@@ -16,8 +16,15 @@ describe("on the server", () => {
     expect((await ground({ from: MON, to: TUE, everyWeek: true }, { plan, today: MON })).actions).toEqual([{ actionId: "g1", kind: "move_workout", from: MON, to: TUE, everyWeek: true, workout: FIRST, flagged: [] }]);
     expect((await ground({ from: WED, to: TUE }, { plan, today: MON })).actions, "a day sooner").toHaveLength(1);
     for (const [input, training, said] of [[{ from: MON, to: TUE }, undefined, "could not see the training plan"], [{ from: MON, to: TUE }, { today: MON }, "could not see the training plan"], [{ from: TUE, to: WED }, { plan, today: MON }, "no workout on Tue, Mar 9"],
-      [{ from: MON, to: MON }, { plan, today: MON }, `I did not move ${FIRST}. The workout is on that day already.`], [{ from: WED, to: MON }, { plan, today: TUE }, "That day is over"], [{ from: MON, to: "2027-03-15", everyWeek: true }, { plan, today: MON }, "less than a week away"]] as const)
+      [{ from: MON, to: MON }, { plan, today: MON }, "I moved nothing. The workout is on that day already."], [{ from: MON, to: MON, everyWeek: true }, { plan, today: MON }, "I moved nothing. The workout is on that day already."],
+      [{ from: MON, to: "2027-02-30" }, { plan, today: MON }, "not in the calendar"], [{ from: WED, to: MON }, { plan, today: TUE }, "That day is over"], [{ from: MON, to: WED }, { plan, today: TUE }, `I did not move ${FIRST}. ${SECOND} is on that day, and the old day is over. Pick a free day.`], [{ from: MON, to: "2027-03-15", everyWeek: true }, { plan, today: MON }, "less than a week away"]] as const)
       expect(await ground(input, training), said).toEqual({ actions: [], clarifications: [expect.stringContaining(said)] });
+  });
+  it("names the workout of a later week when this week's stands on another day", async () => {
+    const days = [{ date: TUE, workout: SECOND }, { date: "2027-03-22", workout: FIRST }], every = { from: MON, to: TUE, everyWeek: true };
+    expect((await ground(every, { plan: { days, workouts: [] }, today: MON })).actions).toEqual([expect.objectContaining({ workout: FIRST, everyWeek: true })]);
+    expect((await ground({ ...every, everyWeek: undefined }, { plan: { days, workouts: [] }, today: MON })).clarifications[0], "one time means this day").toContain("no workout on Mon, Mar 8");
+    expect((await ground(every, { plan, today: WED })).actions, "this week's day is over, the next weeks move").toHaveLength(1);
   });
   it("reads the provider's shape, with today for a day that is left out, and no other word for how often", () => {
     const read = (over: object) => coachActionWireSchemaFor(MON).safeParse({ kind: "move_workout", ...over }).data;

@@ -6,7 +6,8 @@ import { act, clarify } from "@/lib/coach/actions/ground-kit";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
 import { MAX_ROUTINE_NAME } from "@/lib/training/limits";
 import type { MoveReceipt } from "@/lib/training/move-client";
-import { moveProblem } from "@/lib/training/moves";
+import { askProblem, moveProblem } from "@/lib/training/moves";
+import { shiftCalendarDay } from "@/lib/today/calendar";
 
 const input = z.object({ kind: z.literal("move_workout"), from: localDate(), to: localDate(), everyWeek: z.boolean().optional() });
 type Types = {
@@ -28,9 +29,12 @@ export const moveWorkout: ActionSpec<Types> = {
     everyWeek: z.boolean().optional(), workout: z.string().min(1).max(MAX_ROUTINE_NAME) }),
   ground: async (value, { ports: { training } }) => {
     if (!training?.plan) return clarify("I could not see the training plan of your phone just now, so I moved nothing.");
-    const workout = training.plan.days.find((d) => d.date === value.from)?.workout;
+    const on = (date: string) => training.plan?.days.find((d) => d.date === date)?.workout ?? null, wrong = askProblem(value);
+    if (wrong) return clarify(`I moved nothing. ${wrong}`);
+    // For every week, the first one that has it: this week's can stand on another day already.
+    const workout = (value.everyWeek ? [0, 7, 14, 21] : [0]).map((days) => on(shiftCalendarDay(value.from, days))).find((name) => name !== null);
     if (!workout) return clarify(`Your plan has no workout on ${dayLabel(value.from)}, so I moved nothing. Which one do you mean?`);
-    const problem = moveProblem(value, training.today);
+    const problem = value.everyWeek ? null : moveProblem(value, workout, on(value.to), training.today);
     return problem ? clarify(`I did not move ${workout}. ${problem}`) : act((actionId) => ({ ...value, workout, actionId, flagged: [] }));
   },
   history: (a) => ` ${a.workout} ${a.from} → ${a.to}${a.everyWeek ? " every week" : ""}`,
@@ -38,8 +42,9 @@ export const moveWorkout: ActionSpec<Types> = {
     "  move_workout { from, stringArgs: [to, repeat] } — move a planned workout to another day.",
     "    Both are YYYY-MM-DD. Call get_training first and take them from its `plan`. repeat is",
     "    \"weekly\" only when they mean every week from now on, else \"once\". When a workout stands on",
-    "    the new day, the two change places: say so. To move several, start with the last one. It",
-    "    moves a day in the plan, never a clock time or a workout they did.",
+    "    the new day, the two change places: say so. A missed workout needs a free day. To move",
+    "    several, start with the last one. It moves a day in the plan, never a clock time or a",
+    "    workout they did.",
   ] },
   example: { rank: 130, lines: () => [
     '  User: "I can\'t train Monday, do it Tuesday"',

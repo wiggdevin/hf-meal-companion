@@ -1,6 +1,6 @@
 "use client";
 import type { CoachAction } from "@/lib/coach/actions";
-import { dayLabel, weekdayName } from "@/lib/coach/actions/copy";
+import { dayLabel } from "@/lib/coach/actions/copy";
 import { dateInZone, type ApplyContext, type ApplyResult, type UndoToken, type UndoWriteContext } from "@/lib/coach/apply-shared";
 import { accountHandle, assertCurrent } from "@/lib/device/account";
 import { moveWorkout, undoWorkoutMove } from "@/lib/training/move-client";
@@ -15,8 +15,9 @@ export async function applyMoveWorkout(action: MoveAction, ctx: Pick<ApplyContex
   const done = moveWorkout(account, action, today);
   if (done.state === "refused") return { status: "failed", reason: done.reason };
   const { swapped, weeks } = done.moved;
-  const notices = [...(action.everyWeek ? [`In ${weeks} ${weeks === 1 ? "week" : "weeks"} of your plan.`] : []),
-    ...(swapped ? [`${swapped} is on ${action.everyWeek ? `${weekdayName(action.from)}s` : dayLabel(action.from)} now.`] : [])];
+  const count = (n: number) => `${n} ${n === 1 ? "week" : "weeks"}`;
+  const notices = action.everyWeek ? [`Changed ${count(weeks)} of your plan.`, ...swapped.map((other) => `${other.name} took its old day in ${count(other.weeks)}.`)]
+    : swapped.map((other) => `${other.name} is on ${dayLabel(action.from)} now.`);
   return { status: "applied", token: { kind: "move_workout", ...done.receipt }, ...(notices.length ? { notices } : {}) };
 }
 

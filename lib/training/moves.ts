@@ -17,6 +17,9 @@ export function parseMoves(value: unknown): WorkoutMove[] {
 export const originOf = (moves: readonly WorkoutMove[] | undefined, date: string): string | null =>
   moves?.find((m) => m.to === date)?.from ?? (moves?.some((m) => m.from === date) ? null : date);
 
+/** Where the workout of that date stands now. */
+export const placeOf = (moves: readonly WorkoutMove[] | undefined, origin: string): string => moves?.find((m) => m.from === origin)?.to ?? origin;
+
 /** Puts the workout that stands on `from` on `to`. When `to` holds one, the two change places. `holds`: was a workout planned for that date? */
 export function withMove(moves: readonly WorkoutMove[], { from, to }: WorkoutMove, holds: (date: string) => boolean): WorkoutMove[] {
   const [here, there] = [originOf(moves, from), originOf(moves, to)], back = there !== null && holds(there) ? there : null;
@@ -26,8 +29,15 @@ export function withMove(moves: readonly WorkoutMove[], { from, to }: WorkoutMov
 }
 
 /** Why these dates make no move, whatever the plan holds. */
-export function moveProblem({ from, to, everyWeek }: WorkoutMove & { everyWeek?: boolean }, today: string): string | null {
+export function askProblem({ from, to, everyWeek }: WorkoutMove & { everyWeek?: boolean }): string | null {
+  if ([from, to].some((d) => shiftCalendarDay(d, 0) !== d)) return "That day is not in the calendar.";
   if (from === to) return "The workout is on that day already.";
-  if (to < today) return "That day is over. Pick today or a later day.";
   return everyWeek && (to >= shiftCalendarDay(from, 7) || from >= shiftCalendarDay(to, 7)) ? "To move it every week, pick a day less than a week away." : null;
+}
+/** Why the workout `name` cannot go there now. `there` is the workout that the new day holds. */
+export function moveProblem({ from, to }: WorkoutMove, name: string, there: string | null, today: string): string | null {
+  if (to < today) return "That day is over. Pick today or a later day.";
+  if (there === name) return "The workout is on that day already.";
+  // The two would change places, and the other one would stand on a day that is over: nobody would do it.
+  return there !== null && from < today ? `${there} is on that day, and the old day is over. Pick a free day.` : null;
 }

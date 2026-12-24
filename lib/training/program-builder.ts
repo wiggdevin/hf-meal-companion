@@ -1,4 +1,5 @@
 // Deterministic 3-step program builder: maps goal/level/days/equipment/length to a curated template.
+import { weekdaysNow } from "@/lib/training/active-program";
 import { MAX_EXERCISES, MAX_ROUTINE_NAME } from "@/lib/training/limits";
 import type { WorkoutMove } from "@/lib/training/moves";
 import type { Schedule, ScheduleCount } from "@/lib/training/schedule";
@@ -55,7 +56,7 @@ export function prefillAnswers(context: BuilderContext, sourceTitle?: string): B
   const lengthMinutes: SessionLengthMinutes = goal === "express" || goal === "mobility" ? 25 : toLength(context.activeProgram?.minutesPerSession);
   return {
     goal, level, days, equipment, lengthMinutes,
-    weekdays: context.activeProgram?.schedule.weekdays.length === days ? [...context.activeProgram.schedule.weekdays] : defaultWeekdaysForCount(days),
+    weekdays: context.activeProgram?.schedule.weekdays.length === days ? weekdaysNow(context.activeProgram) : defaultWeekdaysForCount(days),
     ...(sourceTitle ? { sourceTitle } : {}),
   };
 }

@@ -2,9 +2,9 @@
 // neither is imported here, so Today can name the day's session without them.
 import { currentAccountOrNull, isAccountClosing, isCurrent, onAccountGone, onAccountReady, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem } from "@/lib/device/account-storage";
-import { shiftCalendarDay } from "@/lib/today/calendar";
+import { MONTHS, shiftCalendarDay, weekdayIndex } from "@/lib/today/calendar";
 import { MAX_ROUTINE_NAME } from "@/lib/training/limits";
-import { originOf, parseMoves } from "@/lib/training/moves";
+import { originOf, parseMoves, placeOf } from "@/lib/training/moves";
 import type { ProgramDayDoc, ProgramDoc } from "@/lib/training/program-builder";
 
 export const PROGRAM_DOC_KEY = "training-program";
@@ -75,11 +75,13 @@ export function workoutOn(program: ProgramDoc | null, planned: string | null, da
   if (program && !programOver(program, date)) return programDay(program, date);
   return planned === null ? null : { name: planned, kind: "lift", minutes: null };
 }
+/** How many days ahead the next workout can be. Only moves can leave more than a week between two. */
+const reach = (doc: ProgramDoc) => doc.moves ? doc.weeks * 7 : 7;
 export function workoutAfter(program: ProgramDoc | null, date: string): { name: string; when: string } | null {
   if (!program) return null;
-  for (let n = 1; n <= 7; n++) {
+  for (let n = 1; n <= reach(program); n++) {
     const next = shiftCalendarDay(date, n); const day = programDay(program, next);
-    if (day) return { name: day.name, when: n === 1 ? "tomorrow" : `${n === 7 ? "next" : "on"} ${WEEKDAYS[new Date(`${next}T12:00:00Z`).getUTCDay()]}` };
+    if (day) return { name: day.name, when: n === 1 ? "tomorrow" : n > 7 ? `on ${MONTHS[Number(next.slice(5, 7)) - 1]} ${Number(next.slice(8))}` : `${n === 7 ? "next" : "on"} ${WEEKDAYS[new Date(`${next}T12:00:00Z`).getUTCDay()]}` };
   }
   return null;
 }
@@ -90,9 +92,20 @@ export function activeProgramProgress(doc: ProgramDoc, todayIso: string): { week
   const week = Math.min(doc.weeks, Math.floor(diffDays / 7) + 1);
   const todayWeekday = Number.isFinite(todayMs) ? (new Date(todayMs).getUTCDay() + 6) % 7 : 0; // Mon=0..Sun=6
   // With a moved workout the weekday says too little: the day is what stands today, or the next one that does.
-  const moved = doc.moves && Array.from({ length: 8 }, (_, n) => programDayOn(doc, shiftCalendarDay(todayIso, n))).find((d) => d !== null);
+  const moved = doc.moves && Array.from({ length: reach(doc) + 1 }, (_, n) => programDayOn(doc, shiftCalendarDay(todayIso, n))).find((d) => d !== null);
   const exact = moved ? doc.days.indexOf(moved) : doc.days.findIndex((d) => d.weekday === todayWeekday);
   const next = exact >= 0 ? exact : Math.max(0, doc.days.findIndex((d) => d.weekday > todayWeekday));
   const dayIndex = next >= 0 && next < doc.days.length ? next : 0;
   return { week, dayIndex, todayDay: doc.days[dayIndex] ?? doc.days[0] };
+}
+
+/** The weekdays it trains on now. A day that was moved in both of the last two weeks was moved for good. */
+export function weekdaysNow(doc: ProgramDoc): number[] {
+  const last = Array.from({ length: 7 }, (_, n) => shiftCalendarDay(doc.schedule.start, (doc.weeks - 1) * 7 + n));
+  const now = doc.schedule.weekdays.map((weekday) => {
+    const own = last.find((date) => weekdayIndex(date) === weekday); if (!own) return weekday;
+    const [a, b] = [own, shiftCalendarDay(own, -7)].map((date) => weekdayIndex(placeOf(doc.moves, date)));
+    return a === b ? a : weekday;
+  });
+  return new Set(now).size === now.length ? now.sort((a, b) => a - b) : [...doc.schedule.weekdays];
 }
