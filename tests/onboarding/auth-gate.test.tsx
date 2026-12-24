@@ -17,6 +17,8 @@ const auth = vi.hoisted(() => ({
 }));
 
 vi.mock("next/navigation", () => ({ usePathname: () => nav.pathname, useRouter: () => nav.router }));
+const kept = vi.hoisted(() => ({ user: null as string | null }));
+vi.mock("@/lib/device/stored-session", async (load) => ({ ...(await load<object>()), storedSessionUser: () => kept.user }));
 vi.mock("@/lib/supabase/client", () => ({ browserClient: () => supa.client }));
 vi.mock("@/lib/sync/settings", () => ({ captureTimeZone: vi.fn(async () => true) }));
 vi.mock("@/components/ActivityMismatchPrompt", () => ({
@@ -89,7 +91,7 @@ const resetPage = async () => {
 };
 
 beforeEach(async () => {
-  nav.pathname = "/"; nav.replace.mockClear(); vi.mocked(captureTimeZone).mockClear();
+  nav.pathname = "/"; nav.replace.mockClear(); vi.mocked(captureTimeZone).mockClear(); kept.user = null;
   await resetPage(); grantAllLocks(); dev.reload.mockReset();
   dev.adopt.mockReset().mockResolvedValue({ copied: 0, heldOps: 0 });
   dev.pending.mockReset().mockResolvedValue({ ops: 0 });
@@ -304,5 +306,36 @@ describe("<AuthGate> binds, adopts and readies the account (Phase 9 §0.1)", () 
       expect(dev.reload).not.toHaveBeenCalled();
       expect(localStorage.getItem("meal-companion:onboarding-disposition:user-a")).toBeNull();
     });
+  });
+});
+
+describe("<AuthGate> with a sign-in it could not refresh", () => {
+  const online = (value: boolean) => vi.spyOn(navigator, "onLine", "get").mockReturnValue(value);
+
+  it("opens at once offline, before the auth client has answered", async () => {
+    online(false); kept.user = "user-a"; writeCachedDisposition("user-a", CACHE);
+    const silent = client(null, "fail"); silent.auth.getSession = () => new Promise(() => {}); supa.client = silent;
+    await withMounted(async () => { await flush(); expect(todayEl()).not.toBeNull(); });
+  });
+
+  it("stays signed in on a null session, and leaves on a real sign-out", async () => {
+    kept.user = "user-a"; writeCachedDisposition("user-a", CACHE); supa.client = client(null, "fail");
+    await withMounted(async () => {
+      await flush(); expect(todayEl()).not.toBeNull();
+      await act(async () => { auth.listener?.("INITIAL_SESSION", null); }); await flush();
+      expect(todayEl()).not.toBeNull(); expect(dev.reload).not.toHaveBeenCalled();
+      await act(async () => { auth.listener?.("SIGNED_OUT", null); }); await quiet();
+      expect(todayEl()).toBeNull(); expect(dev.reload).toHaveBeenCalled();
+    });
+  });
+
+  it("does not send anyone to onboarding on an empty answer the server gave without a session", async () => {
+    kept.user = "user-a"; supa.client = client(null, null);
+    await withMounted(async () => {
+      await flush(); expect(nav.replace).not.toHaveBeenCalled(); expect(readCachedDisposition("user-a")).toBeNull();
+      expect(box.textContent).toContain("Connect once to finish setting up this device");
+    });
+    writeCachedDisposition("user-a", CACHE); await resetPage(); supa.client = client(null, null);
+    await withMounted(async () => { await flush(); expect(todayEl()).not.toBeNull(); expect(readCachedDisposition("user-a")?.disposition).toBe("none"); });
   });
 });

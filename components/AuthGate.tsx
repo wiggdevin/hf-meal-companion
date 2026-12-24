@@ -11,6 +11,7 @@ import { currentAccountOrNull, onAccountReady, SESSION_CHECK_EVENT } from "@/lib
 import { applySessionAccount, bootPhase, documentAccountId, onAccountMismatch, onBootPhase, retryBoot, useHere, watchTabSignals, type BootPhase } from "@/lib/device/boot";
 import { departurePhase, onDeparturePhase, retryDeparture, type DeparturePhase } from "@/lib/device/departure";
 import { signOutHere, signOutNotice } from "@/lib/device/sign-out";
+import { storedSessionUser } from "@/lib/device/stored-session";
 import { ActivityPromptProvider } from "@/components/ActivityMismatchPrompt";
 import Button from "@/components/ui/Button";
 import { designGalleryOpen } from "@/app/design/gallery-access";
@@ -113,9 +114,9 @@ export default function AuthGate({ children }: { children: ReactNode }) {
       holdLogIntentAcross(dest, pathname, window.location.search);
       if (dest) router.replace(dest);
     };
-    const applySession = (session: SessionLike) => {
+    const offline = () => navigator.onLine === false;
+    const applyUser = (userId: string | null, live: boolean) => {
       if (!alive) return;
-      const userId = sessionUserId(session);
       if (exempt) { if (documentAccountId() !== null) applySessionAccount(userId); return; }
       const outcome = applySessionAccount(userId);
       if (outcome === "departing") { dropRead(); return; }
@@ -123,11 +124,14 @@ export default function AuthGate({ children }: { children: ReactNode }) {
       const known = account.current.userId === userId ? account.current.disposition : null;
       account.current.userId = userId;
       if (known !== null && known !== "force") { settle(known); return; }
+      const cached = offline() ? readCachedDisposition(userId) : null;
+      if (cached !== null) settle(cached.disposition);
       const controller = new AbortController(); read?.abort(); read = controller;
       void applyAccountOnboardingRead(supabase as unknown as AccountOnboardingClient, controller.signal, (row) => {
         if (read === controller) read = null;
         if (!alive || account.current.userId !== userId) return;
-        const res = resolveGate(row, readCachedDisposition(userId));
+        // Without a live session the server shows no row to anyone, so "no row" says nothing about this account.
+        const res = resolveGate(row === null && !live ? undefined : row, readCachedDisposition(userId));
         if (res.status === "blocked") { account.current.disposition = null; setState((s) => (s.gate === "unknown" && s.blocked ? s : { ...s, gate: "unknown", blocked: true })); return; }
         const cache = res.cache;
         if (cache !== null) whenReady(userId, () => {
@@ -137,8 +141,16 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         settle(res.disposition);
       }, userId);
     };
+    // No session while a sign-in is still stored means it could not be refreshed (no network), not that the person signed out.
+    const applySession = (session: SessionLike, event?: string) => {
+      const userId = sessionUserId(session);
+      applyUser(userId ?? (event === "SIGNED_OUT" ? null : storedSessionUser()), userId !== null);
+    };
+    // Offline, the auth client retries for many seconds before it answers. Open with the stored sign-in meanwhile.
+    const known = offline() ? storedSessionUser() : null;
+    if (known !== null) applyUser(known, false);
     void supabase.auth.getSession().then(({ data }) => { if (!authEventSeen) applySession(data.session); });
-    const { data } = supabase.auth.onAuthStateChange((_e, session) => { authEventSeen = true; applySession(session); });
+    const { data } = supabase.auth.onAuthStateChange((event, session) => { authEventSeen = true; applySession(session, event); });
     const recheck = () => onAccountMismatch();
     window.addEventListener(SESSION_CHECK_EVENT, recheck);
     return () => { alive = false; read?.abort(); data.subscription.unsubscribe(); window.removeEventListener(SESSION_CHECK_EVENT, recheck); };

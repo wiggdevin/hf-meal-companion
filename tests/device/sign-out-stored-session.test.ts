@@ -8,6 +8,7 @@ import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { __resetBoot } from "@/lib/device/boot";
 import { __resetDeparture, __setDepartureDeps } from "@/lib/device/departure";
 import { signOutHere } from "@/lib/device/sign-out";
+import { storedSessionUser } from "@/lib/device/stored-session";
 import { A, B } from "./_harness";
 
 /** Each test has its own project, so a client left over from an earlier one never shares its cookies. */
@@ -103,5 +104,15 @@ describe("signing out clears the sign-in this phone stores", () => {
     });
     expect(await signOutHere(auth, A)).toBe("leaving"); vi.restoreAllMocks();
     expect(await nextUser()).toBe(B);
+  });
+});
+
+describe("whose sign-in the phone still holds", () => {
+  it("names the owner of an expired sign-in in one cookie or several, and nobody without one", () => {
+    project += 1; URL_ = `https://p${project}.supabase.co`; KEY = `sb-p${project}-auth-token`; vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", URL_);
+    expect(storedSessionUser()).toBeNull();
+    store(session(A, -60, 9000)); expect(names().length).toBeGreaterThan(2); expect(storedSessionUser()).toBe(A);
+    for (const n of names()) document.cookie = `${n}=; Path=/; Max-Age=0; Secure`;
+    store(session(B, -60)); expect(storedSessionUser()).toBe(B);
   });
 });
