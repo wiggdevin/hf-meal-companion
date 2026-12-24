@@ -145,12 +145,14 @@ export async function groundItem(
   if (picked) {
     const altHits = picked.autoResolved ? [] : topAlternatives(hits);
     const revKey = `catalog_revision:${picked.hit.revisionId}`;
-    const topPortions = portionsFor(client, picked.hit.revisionId);
+    // A label prints its own serving, so no portion of a search result resizes it.
+    const portionsOf = async (revisionId: number) => (label && item.grams > 0 ? [] : portionsFor(client, revisionId));
+    const topPortions = portionsOf(picked.hit.revisionId);
     const [portions, ingredients, ownRef, altRefs, altPortions, evidence, checks] = await Promise.all([
       topPortions, allergenTagsFor(client, picked.hit.revisionId),
       picked.autoResolved ? resolveFoodRef(client, userId, picked.hit.catalogFoodId) : null,
       Promise.all(altHits.map((h) => resolveFoodRef(client, userId, h.catalogFoodId))),
-      Promise.all(altHits.map((h) => (h.revisionId === picked.hit.revisionId ? topPortions : portionsFor(client, h.revisionId)))),
+      Promise.all(altHits.map((h) => (h.revisionId === picked.hit.revisionId ? topPortions : portionsOf(h.revisionId)))),
       readAllergenEvidence(client, [revKey]), readAllergenChecks(client, userId, [revKey]),
     ]);
     stored = evidence.get(revKey) ?? {}; checked = checks.get(revKey) ?? [];

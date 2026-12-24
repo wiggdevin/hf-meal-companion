@@ -138,6 +138,16 @@ describe("proposeDraft", () => {
   ])("applies constraint policy for %s", async (_name, opts, policy) => {
     expect((await runWith(makeProposeDb(opts), captureOk, searchOnion)).items[0].policy).toMatchObject(policy);
   });
+  it("keeps the serving a label prints, whatever portions the search result has", async () => {
+    const scan = (servingGrams: number, search: typeof searchOk, uuid: string) =>
+      call(makeProposeDb({ portionRows: [{ id: 5, description: "1 whole", gram_weight: 143 }] }), labelReq(uuid), {
+        runCapture: async () => ({ name: "Rice crackers", servingGrams, per100g: {} }), searchFoods: search, fetchOwnedObject: pngFetch() });
+    for (const search of [searchOk, searchAuto]) {
+      const [item] = (await scan(28, search, uId(8))).items;
+      expect([item.grams, item.portionId, ...item.alternatives.map((a) => a.grams)].filter((v) => v !== null && v !== 28)).toEqual([]);
+    }
+    expect((await scan(0, searchOk, uId(9))).items[0]).toMatchObject({ grams: 143, portionId: 5 });
+  });
   it("handles portion sizing and lookup errors without inventing 100 g per piece", async () => {
     const shrimp = async () => ({ items: [{ label: "shrimp", grams: 120, qty: 8, unit: "piece", confidence: 0.8 }], notes: [] });
     expect((await runWith(makeProposeDb({ portionRows: [{ id: 3, description: "1 large", gram_weight: 6 }] }), shrimp))
