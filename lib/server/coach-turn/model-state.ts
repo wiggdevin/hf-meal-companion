@@ -1,5 +1,6 @@
 /** Mutable working state for the model loop and reply assembly stages. */
 import type { CoachFact } from "@/lib/coach/account-memory";
+import { NOTHING_LEARNED, type Learned } from "@/lib/coach/learn";
 import type { CoachAction } from "@/lib/coach/actions";
 import type { ArgIssue } from "@/lib/coach/dispatch";
 import type { BlockHydrationContext } from "@/lib/coach/blocks";
@@ -39,7 +40,7 @@ export type ModelState = {
   claimCorrectionRequested: boolean; refusalCorrectionRequested: boolean; abortCorrectionRequested: boolean;
   claimWithoutAction: boolean; replyClaimDropped: boolean; groundingLate: boolean;
   lookupSources: LookupSource[]; suggestMessage: string | null; used: number; modelMs: number; groundMs: number;
-  evidence: EvidenceByName; replyScan: { text: string; scan: Promise<ReplyScan> } | null;
+  learned: Learned; evidence: EvidenceByName; replyScan: { text: string; scan: Promise<ReplyScan> } | null;
 };
 
 export const newModelState = (transcript: string[], preGroundMs: number): ModelState => ({
@@ -49,7 +50,7 @@ export const newModelState = (transcript: string[], preGroundMs: number): ModelS
   actionClarifications: [], recipeRefusals: [], logPolicyNotices: [],
   claimCorrectionRequested: false, refusalCorrectionRequested: false, abortCorrectionRequested: false,
   claimWithoutAction: false, replyClaimDropped: false, groundingLate: false,
-  lookupSources: [], suggestMessage: null, used: 0, modelMs: 0, groundMs: preGroundMs, evidence: {}, replyScan: null,
+  lookupSources: [], suggestMessage: null, used: 0, modelMs: 0, groundMs: preGroundMs, learned: NOTHING_LEARNED, evidence: {}, replyScan: null,
 });
 
 /** Starts the reply scan alongside grounding/verify on its own deadline. */

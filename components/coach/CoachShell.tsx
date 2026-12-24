@@ -219,7 +219,7 @@ export default function CoachShell({
       try {
         const now = new Date();
         const request: CoachTurnRequest & { historySourceThreadId?: string } = {
-          threadId: state.threadId, messageId, text, now: now.toISOString(), tz,
+          threadId: state.threadId, messageId, text, now: now.toISOString(), tz, showsMemory: true,
           recentEntries: recentEntriesFor(localDate(tz, now), tz, loadStore),
           ...(historySourceThreadId ? { historySourceThreadId } : {}), ...(scope ? { scope } : {}),
         };
