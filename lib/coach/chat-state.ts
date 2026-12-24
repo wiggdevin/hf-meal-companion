@@ -114,8 +114,10 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
       };
     }
     case "connection": {
-      const cleared = event.online && state.error === COMPOSER_OFFLINE_COPY;
-      return { ...state, composerDisabled: !event.online, error: event.online ? (cleared ? null : state.error) : COMPOSER_OFFLINE_COPY, ...(cleared ? { errorCode: null } : {}) };
+      // A failed turn's own error outlives a signal drop: its Try again reuses the message ID, so the server can replay the first
+      // send. The code stays too: a retry still on its way keeps "may have saved" from the try before it.
+      const turnError = state.error === COMPOSER_OFFLINE_COPY ? null : state.error;
+      return { ...state, composerDisabled: !event.online, error: turnError ?? (event.online ? null : COMPOSER_OFFLINE_COPY) };
     }
     case "restore": return {
       ...state, messages: event.messages,
