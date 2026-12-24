@@ -12,11 +12,13 @@ export const memoryChangeSchema: z.ZodType<MemoryChange> = z.discriminatedUnion(
   z.strictObject({ op: z.literal("add"), id: lowerUuidSchema, text: wordsSchema }),
   z.strictObject({ op: z.literal("edit"), id: lowerUuidSchema, rev: revSchema, text: wordsSchema }),
   z.strictObject({ op: z.literal("remove"), id: lowerUuidSchema, rev: revSchema }),
+  z.strictObject({ op: z.literal("undo"), id: lowerUuidSchema, rev: revSchema }),
+  z.strictObject({ op: z.literal("keep"), id: lowerUuidSchema, topic: z.enum(FACT_TOPICS), text: wordsSchema, replaces: z.strictObject({ id: lowerUuidSchema, rev: revSchema }).optional() }),
   z.strictObject({ op: z.literal("clear") }),
   z.strictObject({ op: z.literal("learning"), on: z.boolean() }),
 ]);
 type FactWords = { topic: FactTopic; body: string; basis: FactBasis };
-export type MemoryOp = ({ op: "add"; id: string } & FactWords) | ({ op: "replace"; id: string; rev: number } & FactWords) | { op: "remove"; id: string; rev: number };
+export type MemoryOp = ({ op: "add"; id: string } & FactWords) | ({ op: "replace"; id: string; rev: number } & FactWords) | { op: "remove" | "undo"; id: string; rev: number };
 const answerSchema = z.array(z.object({ status: z.enum(MEMORY_STATUSES) }));
 
 type FactRow = { id: string; topic: FactTopic; body: string; basis: FactBasis; learned_at: string; rev: number };
@@ -48,7 +50,7 @@ function words(text: string): string {
   return fact.text;
 }
 
-/** A change the person makes in Settings. `client` reads as the person, `admin` writes. */
+/** A change the person makes. `client` reads as the person, `admin` writes. */
 export async function changeCoachMemory(client: SupabaseClient, admin: SupabaseClient, userId: string, change: MemoryChange): Promise<MemoryStatus> {
   if (change.op === "learning") {
     ok(await admin.from("coach_memory_settings").upsert({ user_id: userId, learning: change.on, updated_at: new Date().toISOString() }, { onConflict: "user_id" }), "coach memory switch", UNAVAILABLE);
@@ -58,7 +60,11 @@ export async function changeCoachMemory(client: SupabaseClient, admin: SupabaseC
     ok(await admin.from("coach_memories").delete().eq("user_id", userId), "coach memory clear", UNAVAILABLE);
     return "kept";
   }
-  if (change.op === "remove") return (await writeCoachMemory(admin, userId, [change]))[0];
+  if (change.op === "remove" || change.op === "undo") return (await writeCoachMemory(admin, userId, [change]))[0];
+  if (change.op === "keep") {
+    const said = { topic: change.topic, body: words(change.text), basis: "said" as const };
+    return (await writeCoachMemory(admin, userId, [change.replaces ? { op: "replace", ...change.replaces, ...said } : { op: "add", id: change.id, ...said }]))[0];
+  }
   const typed = { body: words(change.text), basis: "typed" as const };
   if (change.op === "add") return (await writeCoachMemory(admin, userId, [{ op: "add", id: change.id, topic: "life", ...typed }]))[0];
   const held = ok(await client.from("coach_memories").select("topic").eq("user_id", userId).eq("id", change.id).maybeSingle(), "coach memory read", UNAVAILABLE) as { topic: FactTopic } | null;
