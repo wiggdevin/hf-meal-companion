@@ -22,7 +22,7 @@ export function SignInCodeForm({ onVerify, startOpen = false }: { onVerify: (cod
   return (
     <form onSubmit={submit} className="flex flex-col gap-3.5">
       <label htmlFor="otp" className="pl-1.5 text-tiny text-graphite">Code from the email</label>
-      <input id="otp" type="text" inputMode="numeric" autoComplete="one-time-code"
+      <input id="otp" type="text" inputMode="numeric" autoComplete="one-time-code" autoFocus={!startOpen}
         aria-invalid={stage === "error" || undefined} aria-describedby={stage === "error" ? "sign-in-code-error" : undefined}
         value={code} onChange={(e) => setCode(toCodeInput(e.target.value))} placeholder="12345678"
         className="well tap h-[52px] w-full rounded-[16px] bg-transparent px-4 text-body-sm font-normal text-charcoal outline-none placeholder:text-muted" />
