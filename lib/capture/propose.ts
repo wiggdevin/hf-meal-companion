@@ -1,4 +1,5 @@
 import type { DraftItem, ProposeResponse } from "@/lib/capture/types";
+import { textNames } from "@/lib/policy/allergens";
 import type { PolicyVerdict } from "@/lib/policy/constraints";
 import type { DeterministicSanity } from "@/lib/log/sanity-types";
 import { attachDeterministicSanity } from "@/lib/server/coach-sanity";
@@ -17,16 +18,21 @@ export type DraftContext = {
 };
 
 const clamp01 = (n: number): number => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0);
-const ALLERGEN_KEYWORDS: [string, string[]][] = [
-  ["gluten", ["wheat", "barley", "rye", "spelt", "gluten", "malt", "semolina", "farro", "couscous", "seitan"]],
-  ["dairy", ["milk", "cheese", "butter", "cream", "whey", "casein", "caseinate", "butterfat", "yogurt", "yoghurt", "lactose", "ghee", "kefir"]],
-  ["apple", ["apple", "apples"]],
-];
+/** Behind these words allergens are often listed without commas: "soy milk egg" is soy, milk and egg. */
+const STATEMENT = /\b(?:contain(?:s|ing)?|allerg\w*|advice|traces?|shared|equipment|facilit\w*|factory|handles?|process(?:es|ed(?!\s+with\s+alkali))?)\b(?:[^.]|\.(?=\d))*/gi;
+const PLANTS = "coconuts?|almonds?|cashews?|oats?|rice|soya?|soybeans?|peanuts?|hazelnuts?|cocoa";
+/** A bracket that names plants and nothing doubtful: "(coconut extract 60%, water)", never "(skim)" or "(60%)". */
+const PLANT_BRACKET = String.raw`\((?=[^()]*\b(?:${PLANTS})\b)(?:(?:${PLANTS}|organic|filtered|water|extract|salt|and|\d+(?:\.\d+)?\s*%)[\s,]*)+\)`;
+const ITEM_ENDS = String.raw`[*†‡]*\s*(?:${PLANT_BRACKET}\s*)?(?:[,;)\]]|\.(?!\d)|$)`;
+/** "Rice milk (whole)" or "cocoa butterfat" can be a lost comma, so only a phrase that ends its item stays together. */
+const LOST_COMMA = new RegExp(String.raw`\s+(?=(?:milk|butter|cream)(?!${ITEM_ENDS}))`, "gi");
+const NOT_GLUTEN_FREE = /(?:(?:\b(?:not|cannot|never)|n['’]t)\b[^.;]*?|\bnon[\s-]+)\bgluten(?=[\s-]free)|\bgluten(?=[\s-]free(?:[\w-]|\s+range))/gi;
 
+/** Reads a label with the app's own allergen words, so cocoa butter and coconut milk are not dairy here either. */
 export function allergenTagsFromIngredients(text: string | undefined | null): string[] | null {
   if (!text || text.trim().length === 0) return null;
-  const lower = text.toLowerCase();
-  return ALLERGEN_KEYWORDS.filter(([, words]) => words.some((w) => new RegExp(`\\b${w}\\b`).test(lower))).map(([tag]) => tag);
+  const apart = text.replace(STATEMENT, (line) => line.replace(/\s+(?=milk\b)/gi, ", ")).replace(LOST_COMMA, ", ").replace(NOT_GLUTEN_FREE, "$&,");
+  return ["gluten", "dairy", "apple"].filter((tag) => textNames(tag, apart));
 }
 
 export function buildDraft(
