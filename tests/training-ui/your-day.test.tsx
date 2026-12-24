@@ -51,8 +51,11 @@ describe("your day", () => {
     await within(c).findByText("Couldn't save. Try again.");
     plans.save.mockImplementationOnce(async () => { const s = loadStore();
       saveStore({ ...s, days: { ...s.days, [TODAY]: { ...getDay(TODAY)!, dayTypeOverride: "training-10" } } }); });
-    await act(async () => { fireEvent.click(within(c).getByRole("button", { name: "Fuel today as a training day" })); });
-    await waitFor(() => expect(c.textContent).toContain("1,100 kcal left"));
+    const press = within(c).getByRole("button", { name: "Fuel today as a training day" }); press.focus();
+    fireEvent.click(press); fireEvent.click(press); await act(async () => undefined);
+    await waitFor(() => expect(c.textContent).toContain("1,100 kcal left")); expect(plans.save).toHaveBeenCalledTimes(2);
+    expect(within(c).getByRole("status").textContent).toBe("Your food today is set for a training day: 2,200 kcal.");
+    expect(document.activeElement).toBe(within(c).getByRole("heading", { level: 2 }));
     expect(plans.save).toHaveBeenLastCalledWith(TODAY, { dayTypeOverride: "training-10" }, { account: h, guard: expect.any(Function) });
     const { guard } = plans.save.mock.lastCall![2] as { guard: (d: unknown) => void };
     expect(() => guard({ dayTypeOverride: "rest" })).toThrow(); expect(() => guard(undefined)).not.toThrow(); clock(24 * 60); expect(() => guard(undefined)).toThrow();
