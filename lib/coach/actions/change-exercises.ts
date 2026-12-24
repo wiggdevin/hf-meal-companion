@@ -22,17 +22,35 @@ type Types = {
 };
 const said = ({ remove, add }: ExerciseChange) => !remove ? `Added ${add}` : add ? `Swapped ${remove} for ${add}` : `Took out ${remove}`;
 
-/** "Old -> New", "+ New" or "- Old". A bare name is one to add: it never takes anything out. */
-function readChange(text: string): ExerciseChange {
-  const pair = /^(?:swap:?\s+)?(.+?)(?:\s*(?:-+>|=>|→)\s*|\s+[-–]\s+)(.+)$/i.exec(text) ?? /^(?:swap|switch|replace):?\s+(.+?)\s+(?:for|with|to)\s+(.+)$/i.exec(text);
-  if (pair) return { remove: pair[1], add: pair[2] };
-  const out = /^(?:(?:remove|drop)(?:\s*:\s*|\s+)|[-−–]\s*)(.+)$/i.exec(text); if (out) return { remove: out[1] };
-  return { add: text.replace(/^(?:add(?:\s*:\s*|\s+)|\+\s*)/i, "") };
+const OFTEN = /^(?:weekly|(?:every|each) week)\b[.!:,]?\s*/i, NOTHING = /^\W*(?:none|nothing|nil|removed?|deleted?)?\W*$/i;
+/** How many sets and reps is no part of a name: "Forearm plank - 3x30s". */
+const nameIn = (text: string) => text.replace(/(?!^)\s*[-−–—(,:]?\s*\b\d+\s*(?:[x×*]|sets?\s+of)\s*\d+.*$/i, "").trim();
+/** "Old -> New", "+ New" or "- Old", and the words that say the same. Null for anything else: a guess could do the opposite of the ask. */
+function readChange(text: string): ExerciseChange | null {
+  const added = /^(?:\+\s*|add(?:\s*:\s*|\s+))(.+)$/i.exec(text), arrow = /^(?:(?:swap|switch|replace)(?:\s*:\s*|\s+)|[-−–—]\s*)?(.+?)\s*(?:[-−–—=]+>|→)\s*(.+)$/i.exec(text);
+  const out = /^(?:(?:remove|drop|delete|skip|take out|cut)(?:\s*:\s*|\s+)|[-−–—]\s*)(.+)$/i.exec(text), pair = /^(?:swap|switch|replace):?\s+(.+?)\s+(?:for|with|to)\s+(.+)$/i.exec(text) ?? /^(.+?)\s+[-−–—]\s+(.+)$/.exec(text);
+  if (added) return arrow ? null : { add: nameIn(added[1]) };
+  const [, from, to] = arrow ?? (out ? [] : pair) ?? [];
+  if (from && to) return NOTHING.test(from) ? { add: nameIn(to) } : NOTHING.test(to) ? { remove: nameIn(from) } : { remove: nameIn(from), add: nameIn(to) };
+  return out ? { remove: nameIn(out[1]) } : null;
 }
-/** The exercise of the list that these words mean, when they can mean only one: "squats" in a list with one squat. */
+const wordsOf = (name: string) => exerciseKey(name).split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((w) => w.replace(/(?<=..)s$/, ""));
+/** The exercise of the list that these words mean, when they can mean only one: "squats" in a list with one squat. Whole words, so "pull ups" is no "Superman pull". */
 function meant(list: readonly string[], name: string): string {
-  const key = exerciseKey(name), words = key.split(" ").map((w) => w.replace(/s$/, "")), hits = list.filter((x) => words.every((w) => exerciseKey(x).includes(w)));
-  return list.find((x) => exerciseKey(x) === key) ?? (hits.length === 1 ? hits[0] : name);
+  const said = wordsOf(name), hits = list.filter((x) => { const has = wordsOf(x); return said.length > 0 && said.every((w) => has.includes(w)); });
+  return list.find((x) => wordsOf(x).join("") === said.join("")) ?? (hits.length === 1 ? hits[0] : name);
+}
+
+/** Several of these for one workout in one answer are one ask, so that all of it is done, or none. */
+export function joinChanges<A extends { kind: string }>(actions: readonly A[]): A[] {
+  const isChange = (a: A): a is A & Types["input"] => a.kind === "change_exercises", groups = new Map<string, A & Types["input"]>(), out: A[] = [];
+  for (const a of actions) {
+    const key = isChange(a) ? JSON.stringify([a.workout && exerciseKey(a.workout), a.date, !!a.everyWeek]) : "", first = isChange(a) ? groups.get(key) : undefined;
+    const more = isChange(a) && first ? a.changes.filter((c) => !first.changes.some((x) => x.remove === c.remove && x.add === c.add)) : [];
+    if (first && first.changes.length + more.length <= MAX_CHANGES) { first.changes = [...first.changes, ...more]; continue; }
+    const own = isChange(a) ? { ...a, changes: [...a.changes] } : a; out.push(own); if (isChange(own) && !first) groups.set(key, own);
+  }
+  return out;
 }
 
 export const changeExercisesOf: ActionSpec<Types> = {
@@ -42,9 +60,10 @@ export const changeExercisesOf: ActionSpec<Types> = {
     stringsDoc: ` — "Old -> New", "+ New" or "- Old" for each exercise, with "weekly" first for every week`,
     // The date that the model wrote. One that was filled in for it does not count.
     candidate: ({ kind, name, changes }, { date }) => {
-      const texts = (Array.isArray(changes) ? changes : []).filter((s): s is string => typeof s === "string").map((s) => s.trim()).filter(Boolean), often = /^(?:weekly|every week|once)$/i;
+      const said = (Array.isArray(changes) ? changes : []).filter((s): s is string => typeof s === "string").map((s) => s.trim()), weekly = said.some((s) => OFTEN.test(s));
+      const read = said.map((s) => s.replace(OFTEN, "")).filter((s) => s && !/^once[.!]?$/i.test(s)).map(readChange), sure = read.filter((c) => c !== null);
       const day = typeof date === "string" ? /\d{4}-\d\d-\d\d/.exec(date)?.[0] ?? date : undefined;
-      return { kind, ...(name === undefined ? {} : { workout: name }), ...(day ? { date: day } : {}), ...(texts.some((s) => /^(?:weekly|every week)$/i.test(s)) ? { everyWeek: true } : {}), changes: texts.filter((s) => !often.test(s)).map(readChange) };
+      return sure.length < read.length ? null : { kind, ...(name === undefined ? {} : { workout: name }), ...(day ? { date: day } : {}), ...(weekly ? { everyWeek: true } : {}), changes: sure };
     },
   },
   replay: z.object({ ...groundedBaseSchema, kind: z.literal("change_exercises"), workout: z.string().min(1).max(MAX_ROUTINE_NAME), date: z.string().regex(LOCAL_DATE).optional(), changes: z.array(change).min(1).max(MAX_CHANGES) }),
@@ -71,10 +90,11 @@ export const changeExercisesOf: ActionSpec<Types> = {
     "    Call get_training first and copy the workout's name and the old exercises from its `plan`.",
     "    A change is \"Old -> New\", \"+ New\" or \"- Old\". Put all of them in one action. date is the day",
     "    they mean. When they mean from now on, leave date out and put \"weekly\" first. When they do not",
-    "    say, take the next day that has the workout, and offer every week. For a New that they did not",
-    "    name, pick one from `library` that trains the same muscles. It does not change a workout that",
-    "    they have started: there they tap Switch or add exercise. When something hurts, make the change",
-    "    they ask for, never say that a move is safe for it, and say who can: a doctor or physiotherapist.",
+    "    say, take the next day that has the workout, not today when `workouts` shows that they did it",
+    "    today, and offer every week. For a New that they did not name, pick one from `library` that",
+    "    trains the same muscles. It does not change a workout that they have started: there they tap",
+    "    Switch or add exercise. When something hurts, make the change they ask for, never say that a",
+    "    move is safe for it, and say who can: a doctor or physiotherapist.",
   ] },
   example: { rank: 131, lines: () => [
     '  User: "no goblet squats today, give me something else"',

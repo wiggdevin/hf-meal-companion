@@ -150,6 +150,8 @@ const SHIFT_END = /\b(?:back|forward|later|earlier|sooner|up|out|by|to|until|til
 const MEAL_WORD = /\b(?:meal|breakfast|brunch|lunch|dinner|supper|snack|food|eating)s?\b/i;
 const WHOLE_DAY = /^(?:(?:my|the|this|it|them|all|whole|entire|rest|remaining|other|of|today['’]?s|next|daily|current|day['’]?s)\s+)*(?:day|today|schedule|plan|timeline|times?|everything|things|stuff|all|rest)(?:\s+(?:today|else|left|please))*$/i;
 const TRAINING_WORD = /\b(?:workout|training|gym|session|lift|run|ride|cardio|yoga|swim|exercise|leg day)s?\b/i, ENDS_IN_TRAINING = new RegExp(`${TRAINING_WORD.source}\\W*$`, "i");
+/** "No squats today, give me something else" asks for no meal. */
+const LIFT_WORD = /\b(?:squats?|lunges?|deadlifts?|bench|push[- ]?ups?|pull[- ]?ups?|planks?|dumbbells?|barbells?|kettlebells?|reps|exercises?)\b/i;
 const PRONOUN = /^(?:it|that|this|them)$/i, ALL_OF_IT = /\b(?:everything|schedule|timeline|running (?:\S+ ){0,3}late|(?:woke|got|slept|getting) (?:\S+ )?(?:up )?late|i['’]?m late)\b/i;
 /** Nothing in it says what moves. */
 const BARE = /^(?:\W|\d|\b(?:please|can|could|you|just|ok|okay|hey|now|by|an?|half|one|two|hours?|hrs?|h|min(?:ute)?s?|later|earlier|today|and|then)\b)*$/i;
@@ -167,7 +169,7 @@ export function intentFallbackReason(value: ClassifiedIntentResult, message = ""
   const threshold = value.intent === "suggest_options" || value.intent === "show_chart" ? FAST_PATH_CONFIDENCE_SUGGEST : FAST_PATH_CONFIDENCE_MUTATING;
   if (value.confidence < threshold || minArgumentConfidence(value) < FAST_PATH_ARGUMENT_CONFIDENCE) return "below_threshold";
   if (value.intent === "shift_schedule" && !shiftsMeals(message)) return "clarifying";
-  return value.intent === "suggest_options" && suggestionHasWish(value, message) ? "clarifying" : "none";
+  return value.intent === "suggest_options" && (LIFT_WORD.test(message) || suggestionHasWish(value, message)) ? "clarifying" : "none";
 }
 export const isFastPathEligible = (value: ClassifiedIntentResult, message = "") => intentFallbackReason(value, message) === "none";
 export function hintLine(value: ClassifiedIntentResult): string {

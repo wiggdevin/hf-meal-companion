@@ -5,7 +5,7 @@ import { bindAccount, closeAccount, unbindAccount } from "@/lib/device/account";
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { activeProgramProgress, PROGRAM_CHANGED, PROGRAM_DOC_KEY, programDayOn, readActiveProgram, routineNameForDay, workoutOn } from "@/lib/training/active-program";
-import { changeExercises, parseDayExercises } from "@/lib/training/exercise-changes";
+import { changeExercises, changeWhatFits, parseDayExercises } from "@/lib/training/exercise-changes";
 import { changeWorkout, undoWorkoutChange, type ExerciseAsk, type ExerciseReceipt, type ExerciseResult } from "@/lib/training/exercise-client";
 import { moveWorkouts } from "@/lib/training/move-client";
 import { buildProgram } from "@/lib/training/program-builder";
@@ -50,6 +50,7 @@ describe("a list of exercises", () => {
       const before = [...list]; expect(changeExercises(list, changes), reason).toEqual({ reason: expect.stringContaining(reason) }); expect(list).toEqual(before);
     }
     expect(changeExercises(full, [{ remove: "Move 3", add: "Plank" }]), "a full one can swap").toHaveLength(12);
+    const list = ["Row", "Lunge"]; expect(changeWhatFits(list, [{ remove: "Squat", add: "Lunge" }, { remove: "Row" }, { add: "Plank" }, { add: "Lunge" }]), "those that fit").toEqual(["Lunge", "Plank"]); expect(list).toEqual(["Row", "Lunge"]);
   });
   it("reads damaged lists as no lists", () => {
     const good = { date: MON, exercises: ["Row"] }; expect(parseDayExercises([good])).toEqual([good]);
@@ -69,7 +70,8 @@ describe("changing a workout for every week", () => {
     server.held.set(a.routineId!, { ...copyOf(), rev: 3, exercises: ["Theirs"] }); expect(await change({})).toMatchObject({ state: "changed", copyKept: true }); expect(server.saves).toEqual([]); expect(on(MON)).toEqual(swapped);
     for (const fail of [{ read: "offline" }, { read: "failed" }, { save: "failed" }] as const) {
       writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(program())); server = fakeServer([{ id: a.routineId!, rev: 1, name: "Mine", exercises: a.exercises }]); Object.assign(server.fail, fail);
-      const done = await change({}); expect(done, JSON.stringify(fail)).toMatchObject({ state: "changed", copyKept: true }); expect(on(MON)).toEqual(swapped); expect(receiptOf(done).copy).toBeUndefined();
+      const done = await change({}); expect(done, JSON.stringify(fail)).toMatchObject({ state: "changed", copyKept: true }); expect(on(MON)).toEqual(swapped); expect(receiptOf(done).copy).toBe("save" in fail ? a.routineId : undefined);
+      Object.assign(server.fail, { read: undefined, save: undefined }); expect(await undo(receiptOf(done))).toEqual({ ok: true }); expect(copyOf(), "it never arrived").toMatchObject({ rev: 1, exercises: a.exercises });
     }
   });
   it("needs no saved routine", async () => {
@@ -92,6 +94,7 @@ describe("changing it for one date", () => {
   it("takes a later change for every week too, where its own list can", async () => {
     await change({ date: MON }); await change({ date: MON2, changes: [{ add: PLANK }] }); await change({ workout: b.name, date: WED, changes: [{ remove: b.exercises[0] }] });
     await change({ changes: [{ add: PLANK }] }); expect([on(MON), on(MON2), on(shiftCalendarDay(MON2, 7)), on(WED)]).toEqual([[...swapped, PLANK], [...a.exercises, PLANK], [...a.exercises, PLANK], b.exercises.slice(1)]);
+    writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(program())); await change({ date: MON }); await change({ changes: [{ remove: SQUAT, add: LUNGE }, { remove: a.exercises[1] }] }); expect([on(MON), on(MON2)], "the swap was made there before").toEqual(Array(2).fill([LUNGE, ...a.exercises.slice(2)]));
   });
 });
 
@@ -119,6 +122,13 @@ describe("taking it back", () => {
     server.fail.save = undefined; expect(await undo(receipt)).toEqual({ ok: true }); expect(copyOf().exercises).toEqual(a.exercises);
     const next = receiptOf(await change({})); Object.assign(server.fail, { save: "failed", lost: true }); expect((await undo(next)).ok, "only the answer got lost").toBe(false); server.fail.save = undefined; expect(await undo(next)).toEqual({ ok: true }); expect(copyOf().exercises).toEqual(a.exercises);
     const last = receiptOf(await change({})); server.held.set(a.routineId!, { ...copyOf(), rev: 99, exercises: ["Theirs"] }); expect(await undo(last)).toEqual({ ok: true }); expect(copyOf().exercises).toEqual(["Theirs"]);
+  });
+  it("finds a routine whose answer got lost, and one that got another name", async () => {
+    Object.assign(server.fail, { save: "failed", lost: true }); const done = await change({}); expect(done).toMatchObject({ copyKept: true }); expect(copyOf().exercises, "it did arrive").toEqual(swapped);
+    server.fail.save = undefined; server.held.set(a.routineId!, { ...copyOf(), rev: 3, name: "Leg day" }); server.fail.read = "offline"; expect(await undo(receiptOf(done))).toEqual({ ok: false, reason: expect.stringContaining("Tap Undo again") });
+    server.fail.read = undefined; expect(await undo(receiptOf(done))).toEqual({ ok: true }); expect(copyOf()).toMatchObject({ rev: 4, name: "Leg day", exercises: a.exercises });
+    const none = receiptOf(await change({})); server.held.clear(); expect(await undo(none)).toEqual({ ok: true }); expect(server.held.size).toBe(0);
+    server.fail.read = "offline"; expect(await undo(receiptOf(await change({ date: MON }))), "one date needs no connection").toEqual({ ok: true });
   });
   it("never writes into another program, another account or an account that closes", async () => {
     const receipt = receiptOf(await change({})), changed = raw()!, other = JSON.stringify({ ...JSON.parse(changed), createdAt: "2027-03-09T00:00:00.000Z" }); writeAccountItem(h, PROGRAM_DOC_KEY, other);

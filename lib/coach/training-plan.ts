@@ -26,6 +26,9 @@ export const trainingPlanSchema = z.object({
 });
 export type TrainingPlan = z.infer<typeof trainingPlanSchema>;
 
+/** The actions that change this plan. It lives on one phone, so only that phone can take them back. */
+export const changesPlan = (a: { kind: string }): boolean => a.kind === "move_workout" || a.kind === "change_exercises";
+
 const weekday = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" });
 /** What the coach reads. The model is poor at weekdays, so each date says its own. The date in the prompt can be the day on screen, so the plan says which day is today. */
 export function planForCoach({ program, equipment, covers, days, workouts }: TrainingPlan, now: string) {
