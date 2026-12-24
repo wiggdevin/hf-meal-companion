@@ -92,7 +92,7 @@ describe("focus-client ticket ordering and W024 pantry refresh", () => {
   const item = pantryRow("rice", { id: "p1", userId: TEST_USER, confirmedGrams: 200,
     confirmedAt: "2026-10-05T12:00:00Z", revision: 2 });
   it.each([
-    ["set to 0 g", () => confirmPantryForLine({ name: "rice", identity: item.identity } as ShoppingLine, 0)],
+    ["set to 0 g", () => confirmPantryForLine({ name: "rice", identity: item.identity } as ShoppingLine, 0, [item])],
     ["removed", () => removePantryItem(item)],
     ["photo confirmed", () => confirmPantryPhoto(accountHandle(), "req-1", [{ name: "rice", grams: null }])],
   ])("re-reads focus after a pantry row is %s", async (_label, act) => {
