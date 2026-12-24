@@ -197,10 +197,53 @@ describe("Undo of an older card", () => {
     expect([getDay(TODAY)?.weightLb, revisions.length]).toEqual([undefined, written]);
   });
 
-  it("never refuses when three days are undone from the middle", async () => {
-    const first = await weigh(60, "2026-10-18"), second = await weigh(62, "2026-10-19"), third = await weigh(60);
-    for (const card of [second, third, first]) await undoLogWeight(card, ctx);
-    expect(["2026-10-18", "2026-10-19", TODAY].map((date) => getDay(date)?.weightLb)).toEqual([undefined, undefined, undefined]);
+  it("follows the newest weight that is left, in whatever order three days are undone", async () => {
+    const wrong: string[] = [];
+    for (let mix = 0; mix < 8; mix += 1) for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
+      const dates = ["2026-10-18", "2026-10-19", TODAY], kg = dates.map((_, i) => ((mix >> i) % 2 ? 62 : 60)), cards = [];
+      for (const [i, date] of dates.entries()) cards.push(await weigh(kg[i], date));
+      const left = new Map(kg.entries()), after: number[] = [], expected: number[] = [];
+      for (const i of order) {
+        await undoLogWeight(cards[i], ctx);
+        left.delete(i);
+        after.push(Math.round(loadStore().settings.activeTargetProfile!.inputs!.weightKg * 100) / 100);
+        expected.push([...left.values()].at(-1) ?? 58);
+      }
+      if (String(after) !== String(expected)) wrong.push(`${kg} undone ${order}: ${after}, not ${expected}`);
+      expect(dates.map((date) => getDay(date)?.weightLb)).toEqual([undefined, undefined, undefined]);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("skips the targets of a weigh-in that was undone before, also after the app was closed", async () => {
+    const first = await weigh(60, "2026-10-19"), second = await weigh(62);
+    await undoLogWeight(first, ctx);
+    await resume();
+    await undoLogWeight(second, ctx);
+    expect(revisions.at(-1)!.training).toEqual(revisions[0].training);
+  });
+
+  it.each([
+    ["the person", () => { saveStore({ ...loadStore(), settings: { ...loadStore().settings, bodyFatSource: "dexa" } }); pull(add({ ...revisions.at(-1)! })); }],
+    ["another phone", () => pull(add({ ...revisions.at(-1)!, inputs: { ...revisions.at(-1)!.inputs, trainingWeekdays: [0, 2] } }))],
+  ])("keeps what %s changed between two weigh-ins of the same weight when the older one is undone first", async (_who, change) => {
+    const first = await weigh(60, "2026-10-19");
+    change();
+    const second = await weigh(60), written = revisions.length;
+    await undoLogWeight(first, ctx); await undoLogWeight(second, ctx);
+    expect(revisions).toHaveLength(written);
+  });
+
+  it("keeps the targets of a later weigh-in when the newest one changed none", async () => {
+    const first = await weigh(60, "2026-10-18");
+    await weigh(62, "2026-10-19");
+    vi.stubGlobal("fetch", (async (input: RequestInfo | URL, init?: RequestInit) => (String(input).startsWith("/api/targets")
+      ? Response.json({ error: "below_floor", floor: "kcal", dayType: "rest", minimum: 1500, message: "Too low." }, { status: 422 }) : server(input, init))) as typeof fetch);
+    await weigh(64);
+    vi.stubGlobal("fetch", server);
+    const written = revisions.length;
+    await undoLogWeight(first, ctx);
+    expect(revisions).toHaveLength(written);
   });
 
   it.each([62, 60])("puts the targets back when the later weight is dated after the phone's day (%s kg)", async (kg) => {
