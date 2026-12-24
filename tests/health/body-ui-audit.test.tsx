@@ -3,7 +3,8 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MotionConfig } from "motion/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { oauthReturnTo, safeReturnTo } from "@/lib/health/oura-return";
+import { safeReturnTo } from "@/lib/health/oura-return";
+import { oauthReturnTo } from "@/lib/server/oura-return";
 import { TEST_USER } from "@/tests/helpers/account";
 import { btnDisabled, clickBtn, goneText, seesAll, setOnline, setupDomTest, teardownDomTest } from "./_body_harness";
 

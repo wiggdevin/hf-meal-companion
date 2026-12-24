@@ -1,8 +1,8 @@
 /**
  * Takes the place of @supabase/realtime-js, storage-js and functions-js in the browser build (next.config.ts).
  * supabase-js creates these clients with every client it makes, but only the server uses them: photos, videos and
- * voice notes go through signed addresses from our own API. Without them the client files are about 37 KB smaller.
- * The server keeps the real packages. A browser that needs one of them again: remove its alias.
+ * voice notes go through signed addresses from our own API. The server keeps the real packages.
+ * To use one of them in the browser again, remove its alias and its name from BrowserClient (client.ts).
  */
 const missing = (part: string) => (): never => {
   throw new Error(`Supabase ${part} is not in the browser build (lib/supabase/not-in-browser.ts)`);

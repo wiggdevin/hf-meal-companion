@@ -178,7 +178,7 @@ that it is unconsumed and unexpired, marks it consumed in the same transaction, 
 Errors: `400` missing or unknown state, consumed state, expired state, provider `error` parameter; `502` token exchange failure. On
 any error it redirects to `/settings?oura=error&reason=<code>` and writes nothing.
 The return page is one of an allowlist (`/`, `/settings`, `/onboarding`, `/body`, `/foods`, with its own query and hash;
-`lib/health/oura-return.ts`), and the redirect is rebuilt on this origin, so a crafted `state` cannot send the browser off-site (W025).
+`lib/health/oura-return.ts`), and the redirect is rebuilt on this origin (`lib/server/oura-return.ts`), so a crafted `state` cannot send the browser off-site (W025).
 A 401 from Oura forces one token refresh per pull, ignoring the stored expiry; the rotated pair is stored by a compare-and-swap whose
 result is checked (no row matched: the stored winner's pair is used; a failed write is retried once, then the pull fails).
 
