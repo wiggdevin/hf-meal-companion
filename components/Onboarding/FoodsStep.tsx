@@ -16,7 +16,7 @@ import type { AllergySafetyAnswer } from "./AllergyConditionGate";
 const ROLES: readonly FoodRole[] = ["protein", "carb", "fat"];
 type FoodsStepProps = {
   choices: readonly Starter[]; marks: Record<string, StarterMark>; onMark: (id: string, mark: StarterMark) => void;
-  plannedMeals?: number; safetyAnswered?: boolean; onRulesConfirmed?: () => Promise<unknown> | void;
+  plannedMeals?: number; safetyAnswered?: boolean; onRulesConfirmed?: () => Promise<unknown> | void; settled?: boolean;
 };
 
 const VarietyHint = ({ eligibleProteins }: { eligibleProteins: number }) => <>
@@ -79,11 +79,12 @@ function FallingFoodsStep({ choices, marks, onMark, plannedMeals, safetyAnswered
   </>;
 }
 
-function ClassicFoodsGrid({ choices, marks, onMark }: FoodsStepProps) {
+function ClassicFoodsGrid({ choices, marks, onMark, settled = false }: FoodsStepProps) {
   const [search, setSearch] = useState(""); const query = search.trim().toLowerCase(); const allowed = new Set(choices.map((i) => i.id));
   const visible = query ? choices.filter((i) => dbFood(i.id)?.name.toLowerCase().includes(query)) : STARTERS.filter((i) => marks[i.id] && marks[i.id] !== "neutral");
   return <div className="flex flex-col gap-4">
-    <p className="m-0 text-caption text-graphite">These are starting suggestions, not your preferences yet. Choose foods you eat and mark any to avoid.</p>
+    <p className="m-0 text-caption text-graphite">{settled ? "The foods you saved are kept. Add foods you eat or mark any to avoid."
+      : "These are starting suggestions, not your preferences yet. Choose foods you eat and mark any to avoid."}</p>
     <label className="flex flex-col gap-1 text-caption text-graphite">
       Find a starter food<SearchField value={search} onValueChange={setSearch} label="Find a starter food" placeholder="Search foods" />
     </label>
@@ -101,10 +102,11 @@ function ClassicFoodsGrid({ choices, marks, onMark }: FoodsStepProps) {
             <Button size="sm" aria-label={`Avoid ${name}`} aria-pressed={mark === "avoid"} variant={mark === "avoid" ? "danger" : "tertiary"}
               data-armed={mark === "avoid" ? "true" : undefined} onClick={() => onMark(item.id, mark === "avoid" ? "neutral" : "avoid")}>Avoid</Button>
           </div>;
-        }) : <p className="m-0 text-caption text-muted">{query ? "No matching starter foods." : "Search to add foods."}</p>}
+        }) : <p className="m-0 text-caption text-muted">{query ? "No matching starter foods."
+          : settled ? "None of your saved foods is on this list. Search to add foods that fit your rules." : "Search to add foods."}</p>}
       </section>;
     })}
-    <VarietyHint eligibleProteins={choices.filter((i) => i.role === "protein").length} />
+    {!settled && <VarietyHint eligibleProteins={choices.filter((i) => i.role === "protein").length} />}
   </div>;
 }
 

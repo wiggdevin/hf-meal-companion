@@ -116,7 +116,7 @@ describe("taste parser and diet_prefs inventory", () => {
     "lib/sync/user-settings.ts", "lib/profile/onboarding-state.ts", "lib/foods/diet-client.ts", "lib/water-prefs.ts",
     "lib/profile/onboarding-prefs-parse.ts", "lib/water-client.ts", "components/settings/WaterSection.tsx",
     "scripts/eval/coach-streak-jev.ts", "scripts/coach-live-check.ts", "scripts/eval/coach-streak-harness.ts",
-    "components/Onboarding/ConversationalOnboarding.tsx", "lib/profile/prefs-client.ts", "lib/profile/taste-safety.ts",
+    "components/Onboarding/ConversationalOnboarding.tsx", "components/Onboarding/OnboardingFlow.tsx", "lib/profile/prefs-client.ts", "lib/profile/taste-safety.ts",
     "lib/profile/taste-confirm.ts", "lib/profile/taste-dislike-remove.ts", "lib/sync/settings-intents.ts",
     "scripts/audit/data-integrity.ts", "lib/profile/taste.ts", "lib/types.ts", "lib/store.ts", "lib/today/widget-prefs.ts",
     "lib/server/dietary-profiles.ts", "lib/server/recipe-plan.ts", "lib/server/export.ts", "lib/server/log.ts",
