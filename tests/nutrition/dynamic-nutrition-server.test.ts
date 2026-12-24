@@ -30,12 +30,13 @@ const merged = (local_date: string, active_kcal: number, steps: number, sleep_mi
   local_date, active_kcal, steps, sleep_minutes, hrv_sdnn: null, resting_heart_rate: null,
   readiness_score: null, body_mass_kg: null, sources: [], provenance: {},
 });
-const fakeClient = (samples: unknown[], onReq?: (u: URL) => void) =>
+const fakeClient = (samples: unknown[], onReq?: (u: URL) => void, zoneReads = true) =>
   createClient("https://example.test", "fixture", { global: { fetch: async (input) => {
     const u = new URL(String(input)); const table = u.pathname.split("/").at(-1)!;
     if (table === "dynamic_nutrition_preferences") {
       return Response.json({ enabled: true, mode: "balanced", weekly_rebalance: true });
     }
+    if (!zoneReads && u.searchParams.get("select") === "time_zone") return Response.json({ message: "timeout" }, { status: 500 });
     if (table === "user_settings") return Response.json({ day_marks_started_on: null, time_zone: "Pacific/Honolulu" });
     if (table === "plan_days") return Response.json(null);
     if (table !== "health_samples") return Response.json([]);
@@ -160,6 +161,18 @@ describe("dynamicNutritionFor server safety", () => {
     }
     const food = await dynamicNutritionFor(fakeClient([]), USER, { date: D, today: D, zone, now: new Date("2026-12-11T05:00:00.000Z") });
     expect([food.recoveryState, food.delta!.kcal < 0]).toEqual(["recovering", false]);
+  });
+  it.each([["get_sleep", { from: "2026-12-09", to: D }], ["get_dynamic_nutrition", {}]])("JE-006 %s reports an error, not UTC's day, when the account's zone cannot be read", async (name, args) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-11T05:00:00.000Z") }); // Still the 10th in Honolulu.
+    try {
+      const ask = async (zoneReads: boolean) => {
+        const mcp = fakeMcpServer(); registerHealthTools(mcp.server, { userId: USER, admin: fakeClient([], undefined, zoneReads) });
+        const out = await mcp.tool(name).run(args);
+        return { failed: out.isError === true, ...JSON.parse(out.content[0].text) as object };
+      };
+      expect(await ask(true)).toMatchObject(name === "get_sleep" ? { failed: false, nights: expect.any(Array) } : { failed: false, date: D });
+      expect(await ask(false)).toEqual({ failed: true, error: "unavailable" });
+    } finally { vi.useRealTimers(); }
   });
   it("shows a morning's heart figures on one night only", async () => {
     const days = [merged("2026-12-09", 0, 0, null), { ...withSleeps(merged(D, 0, 0, null), [[D, 300, SEVEN_AM]]), hrv_sdnn: 42, resting_heart_rate: 56 }, merged("2026-12-11", 0, 0, null)];
