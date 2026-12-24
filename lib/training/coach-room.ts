@@ -40,7 +40,8 @@ export function createCoachRoom(h: AccountHandle) {
   const mayPlay = (id: string) => noteOf(id)?.playable === true;
 
   /** Empties the speaker, so the next play can never start the note before it. */
-  const unload = () => { audio?.pause(); audio?.removeAttribute("src"); loaded = null; };
+  // Without `load()` the element keeps the clip it already has, and a headset button can play it.
+  const unload = () => { audio?.pause(); audio?.removeAttribute("src"); audio?.load(); loaded = null; };
   const drop = (id: string) => { const url = clips.get(id); if (url) URL.revokeObjectURL(url); clips.delete(id); };
   const load = (id: string): Promise<CoachAnswer<string>> => {
     const kept = clips.get(id);

@@ -102,6 +102,8 @@ export type GenerateArgs<T> = {
 export type StructuredArgs<T> = GenerateArgs<T> & {
   maxOutputTokens?: number; timeoutMs?: number; attemptTimeoutMs?: number; temperature?: number;
   abandonOnCapacity?: boolean; beforeRetry?: () => Promise<boolean>; providerSchema?: ZodType;
+  /** Send limits as words when the schema is too large for Gemini to enforce them; `schema` still checks the reply. */
+  describeLimits?: boolean;
   onText?: (raw: string) => void;
 } & RefuseArg<T>;
 export type GenerateDeps = {
@@ -132,7 +134,7 @@ async function deleteFromFiles(name: string): Promise<void> {
 export async function generateStructured<T>(args: StructuredArgs<T>, deps: GenerateDeps = {}): Promise<T> {
   assertPinnedSdk();
   const { payload } = args;
-  const schemaOf = () => toGeminiSchema(args.providerSchema ?? args.schema);
+  const schemaOf = () => toGeminiSchema(args.providerSchema ?? args.schema, { describeLimits: args.describeLimits });
   let parts: Part[] = [];
   let uploaded: UploadedFile | null = null;
   let jsonSchema: unknown;
