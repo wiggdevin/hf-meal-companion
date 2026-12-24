@@ -156,7 +156,7 @@ export default function PostMediaCard({
               {confirm === "safety" ? (
                 <>
                   <Button variant="secondary" size="sm" leading={<Flag size={14} aria-hidden="true" />}
-                    onClick={() => { setConfirm(null); onReport(post); }}>Report</Button>
+                    onClick={() => onReport(post)}>Report</Button>
                   <Button variant="danger" size="sm" leading={<ShieldBan size={14} aria-hidden="true" />}
                     onClick={() => { setConfirm(null); onBlock(post); }}>Block</Button>
                 </>
