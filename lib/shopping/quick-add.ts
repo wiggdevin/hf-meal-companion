@@ -85,6 +85,14 @@ function isFlatInCartDivider(raw: readonly string[], idx: number, sawStore: bool
   for (let j = idx + 1; j < raw.length && raw[j].trim(); j++) next.push(raw[j].trim());
   return next.length > 0 && next.every((l) => l.startsWith("☑")) && (seen > 0 || (idx >= 3 && !raw[idx - 1].trim() && !raw[idx - 2].trim()));
 }
+/** The foods of a list copied from the app, or none when somebody wrote more into it: those lines would be lost as headings. */
+export function copiedNames(text: string): string[] {
+  const rows = text.trim().split(/\r?\n/).map((r) => r.trim()), item = (i: number) => ITEM_LINE.test(rows[i] ?? "");
+  // A list without stores has no heading but "In cart".
+  const heading = (r: string, i: number) => !rows[i - 1] && item(i + 1) && (r === "In cart" || !item(2));
+  const known = rows.every((r, i) => i ? !r || item(i) || heading(r, i) : !item(0) && rows[1] === "");
+  return known ? parseListText(rows.join("\n")).items.map((i) => i.name) : [];
+}
 export function parseListText(text: string): { title: string; items: ExportedListItem[] } {
   const raw = text.split(/\r?\n/); const items: ExportedListItem[] = [];
   let store: string | null = null; let sawStore = false;
