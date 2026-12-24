@@ -57,9 +57,22 @@ describe("resolveScan", () => {
   });
 
   it("does not trust an answer that was on its way while the phone heard of newer rules", async () => {
-    await run(vi.fn(async () => (noteRulesToken({ rulesVersion: 9, evidenceVersion: 1 }, A), Response.json(RESOLVED))));
+    const out = await run(vi.fn(async () => (noteRulesToken({ rulesVersion: 9, evidenceVersion: 1 }, A), Response.json(RESOLVED))));
+    expect(out).toMatchObject({ kind: "resolved", response: { status: "resolved", match: { description: "Oats", policy: { verdict: "unverified" } } } });
     const [row] = await catalogRows(A) as CachedRevision[];
     expect(offlineMatch(row)?.policy).toEqual({ verdict: "unverified" });
+  });
+
+  it("shows a block and the open questions of such an answer as they came, and an answer under standing rules whole", async () => {
+    const answer = (policies: unknown[]) => ({ status: "ambiguous", gtin14: GTIN, cached: false, matches: policies.map((policy) => ({ ...RESOLVED.match, policy })) });
+    const blocked = { verdict: "blocked", reason: "allergen:dairy" };
+    const open = { verdict: "unverified", allergens: [{ allergen: "dairy", outcome: "unknown", text: "Check the label for dairy", checkable: true }] };
+    const said = async (change: () => void, policies: unknown[]) => {
+      const out = await run(vi.fn(async () => (change(), Response.json(answer(policies)))));
+      return out.kind === "resolved" && out.response.status === "ambiguous" ? out.response.matches.map((m) => m.policy) : out;
+    };
+    expect(await said(() => {}, [{ verdict: "allowed" }, blocked, open])).toEqual([{ verdict: "allowed" }, blocked, open]);
+    expect(await said(noteFoodRulesChanged, [{ verdict: "allowed" }, blocked, open])).toEqual([{ verdict: "unverified" }, blocked, open]);
   });
 
   it("caches for A with the pre-lookup rules epoch and survives offline cache read errors", async () => {

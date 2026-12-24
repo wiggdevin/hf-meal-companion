@@ -61,16 +61,21 @@ export const toCachedRevision = (m: BarcodeMatch, gtin14: string, now: number = 
   allergen_tags: m.allergenTags, policy: m.policy, rules_epoch: stamp.rulesEpoch, membership_epoch: stamp.membershipEpoch, verdict_epoch: stamp.verdictEpoch, cached_at: new Date(now).toISOString(),
 });
 
+/** Whether the phone has heard of no newer rules since `stamp`. */
+export const rulesStand = (stamp: Partial<ScanRulesStamp>): boolean => {
+  const cur = scanRulesStamp();
+  return stamp.rulesEpoch === cur.rulesEpoch && stamp.membershipEpoch === cur.membershipEpoch && stamp.verdictEpoch === cur.verdictEpoch;
+};
+/** What a saved scan still says: a block stays, and any other verdict only while its rules stand. */
+export const savedPolicy = (c: CachedRevision): PolicyVerdict => c.policy && (c.policy.verdict === "blocked"
+  || rulesStand({ rulesEpoch: c.rules_epoch, membershipEpoch: c.membership_epoch, verdictEpoch: c.verdict_epoch })) ? c.policy : { verdict: "unverified" };
+
 export function offlineMatch(cached: CachedRevision): BarcodeMatch | null {
   if (!cached.food_ref_id) return null;
-  const cur = scanRulesStamp();
-  const policy: PolicyVerdict = !cached.policy ? { verdict: "unverified" }
-    : cached.policy.verdict === "blocked" || (cached.rules_epoch === cur.rulesEpoch && cached.membership_epoch === cur.membershipEpoch
-      && cached.verdict_epoch === cur.verdictEpoch) ? cached.policy : { verdict: "unverified" };
   return {
     foodRefId: cached.food_ref_id, catalogFoodId: cached.catalog_food_id, revisionId: cached.revision_id,
     description: cached.description, brand: cached.brand, source: cached.source as BarcodeMatch["source"],
     qualityClass: "crowd", qualityFlags: [], per100g: cached.per_100g, portions: cached.portions,
-    ingredientsText: null, allergenTags: cached.allergen_tags ?? [], attribution: cached.version_label, policy,
+    ingredientsText: null, allergenTags: cached.allergen_tags ?? [], attribution: cached.version_label, policy: savedPolicy(cached),
   };
 }
