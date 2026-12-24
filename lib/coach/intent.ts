@@ -151,7 +151,7 @@ const MEAL_WORD = /\b(?:meal|breakfast|brunch|lunch|dinner|supper|snack|food|eat
 const WHOLE_DAY = /^(?:(?:my|the|this|it|them|all|whole|entire|rest|remaining|other|of|today['’]?s|next|daily|current|day['’]?s)\s+)*(?:day|today|schedule|plan|timeline|times?|everything|things|stuff|all|rest)(?:\s+(?:today|else|left|please))*$/i;
 const TRAINING_WORD = /\b(?:workout|training|gym|session|lift|run|ride|cardio|yoga|swim|exercise|leg day)s?\b/i, ENDS_IN_TRAINING = new RegExp(`${TRAINING_WORD.source}\\W*$`, "i");
 /** "No squats today, give me something else" asks for no meal. */
-const LIFT_WORD = /\b(?:squats?|lunges?|deadlifts?|bench|push[- ]?ups?|pull[- ]?ups?|planks?|dumbbells?|barbells?|kettlebells?|reps|exercises?)\b/i;
+export const LIFT_WORD = /\b(?:squats?|lunges?|deadlifts?|bench|push[- ]?ups?|pull[- ]?ups?|planks?|dumbbells?|barbells?|kettlebells?|reps|exercises?)\b/i;
 /** Or their own weight: "I did 100 kg on the bench" is no weigh-in. */
 const LIFTED = new RegExp(`${TRAINING_WORD.source}|${LIFT_WORD.source}|\\b(?:lifted|benched|squatted|deadlifted|press(?:es|ed)?|curl(?:s|ed)?|rows?|sets)\\b`, "i");
 const PRONOUN = /^(?:it|that|this|them)$/i, ALL_OF_IT = /\b(?:everything|schedule|timeline|running (?:\S+ ){0,3}late|(?:woke|got|slept|getting) (?:\S+ )?(?:up )?late|i['’]?m late)\b/i;

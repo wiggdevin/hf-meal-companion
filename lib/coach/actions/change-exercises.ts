@@ -22,17 +22,24 @@ type Types = {
 };
 const said = ({ remove, add }: ExerciseChange) => !remove ? `Added ${add}` : add ? `Swapped ${remove} for ${add}` : `Took out ${remove}`;
 
-const OFTEN = /^(?:weekly|(?:every|each) week)\b[.!:,]?\s*/i, NOTHING = /^\W*(?:none|nothing|nil|removed?|deleted?)?\W*$/i;
-/** How many sets and reps is no part of a name: "Forearm plank - 3x30s". */
-const nameIn = (text: string) => text.replace(/(?!^)\s*[-−–—(,:]?\s*\b\d+\s*(?:[x×*]|sets?\s+of)\s*\d+.*$/i, "").trim();
+const OFTEN = /^(?:weekly|(?:every|each) week|from now on)\b[.!:,]?\s*/i, OFTEN_LAST = /[\s,;(–—-]+(?:weekly|(?:every|each) week|from now on)[)\s.!]*$/i;
+const ONCE_LAST = /[\s,;(–—-]+(?:once|(?:just |only )?(?:for )?today(?: only)?|(?:just |only )?this time(?: only)?)[)\s.!]*$/i;
+const NOTHING = /^\W*(?:none|nothing|nil|n\/?a|rest|skip(?:ped)?|drop(?:ped)?|removed?|deleted?|no exercise)?\W*$/i;
+/** The name without its sets and reps: "Forearm plank - 3x30s". Null when only those are left, or when it holds a second change. */
+function nameIn(text: string): string | null {
+  const name = text.replace(/(?!^)\s*[-−–—(,:]?\s*\b\d+\s*(?:[x×*]|sets?\s+of)\s*\d+.*$/i, "").trim();
+  return /^\W*$|^\W*\d+\s*(?:[x×*]\s*\d|sets?\b|reps?\b)|[,;]\s*(?:[-+−–—]|(?:add|remove|drop|swap|replace)\b)|[-=]>|→/i.test(name) ? null : name;
+}
 /** "Old -> New", "+ New" or "- Old", and the words that say the same. Null for anything else: a guess could do the opposite of the ask. */
 function readChange(text: string): ExerciseChange | null {
   const added = /^(?:\+\s*|add(?:\s*:\s*|\s+))(.+)$/i.exec(text), arrow = /^(?:(?:swap|switch|replace)(?:\s*:\s*|\s+)|[-−–—]\s*)?(.+?)\s*(?:[-−–—=]+>|→)\s*(.+)$/i.exec(text);
-  const out = /^(?:(?:remove|drop|delete|skip|take out|cut)(?:\s*:\s*|\s+)|[-−–—]\s*)(.+)$/i.exec(text), pair = /^(?:swap|switch|replace):?\s+(.+?)\s+(?:for|with|to)\s+(.+)$/i.exec(text) ?? /^(.+?)\s+[-−–—]\s+(.+)$/.exec(text);
-  if (added) return arrow ? null : { add: nameIn(added[1]) };
-  const [, from, to] = arrow ?? (out ? [] : pair) ?? [];
-  if (from && to) return NOTHING.test(from) ? { add: nameIn(to) } : NOTHING.test(to) ? { remove: nameIn(from) } : { remove: nameIn(from), add: nameIn(to) };
-  return out ? { remove: nameIn(out[1]) } : null;
+  const out = /^(?:(?:remove|drop|delete|skip|take out|cut)(?:\s*:\s*|\s+)|[-−–—]\s*)(.+)$/i.exec(text), pair = /^(?:swap|switch|replace):?\s+(.+?)\s+(?:for|with|to)\s+(.+)$/i.exec(text);
+  const [, from, to] = arrow ?? pair ?? [], one = (key: "add" | "remove", name: string | null) => (name === null ? null : { [key]: name });
+  if (added) return one("add", nameIn(added[1]));
+  if (!from || !to) return out && one("remove", nameIn(out[1]));
+  if (NOTHING.test(from)) return one("add", nameIn(to));
+  const remove = nameIn(from), add = NOTHING.test(to) ? undefined : nameIn(to);
+  return remove === null || add === null ? null : { remove, ...(add === undefined ? {} : { add }) };
 }
 const wordsOf = (name: string) => exerciseKey(name).split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((w) => w.replace(/(?<=..)s$/, ""));
 /** The exercise of the list that these words mean, when they can mean only one: "squats" in a list with one squat. Whole words, so "pull ups" is no "Superman pull". */
@@ -59,8 +66,8 @@ export const changeExercisesOf: ActionSpec<Types> = {
     named: ["date", "name"], stringsRest: { field: "changes", max: MAX_CHANGES + 1 }, fields: { changes: z.array(z.string().max(260)).max(MAX_CHANGES + 1) },
     stringsDoc: ` — "Old -> New", "+ New" or "- Old" for each exercise, with "weekly" first for every week`,
     candidate: ({ kind, name, changes }, { date }) => {
-      const said = (Array.isArray(changes) ? changes : []).filter((s): s is string => typeof s === "string").map((s) => s.trim()), weekly = said.some((s) => OFTEN.test(s));
-      const read = said.map((s) => s.replace(OFTEN, "")).filter((s) => s && !/^once[.!]?$/i.test(s)).map(readChange), sure = read.filter((c) => c !== null);
+      const said = (Array.isArray(changes) ? changes : []).filter((s): s is string => typeof s === "string").map((s) => s.trim()), weekly = said.some((s) => OFTEN.test(s) || OFTEN_LAST.test(s));
+      const read = said.map((s) => s.replace(OFTEN, "").replace(OFTEN_LAST, "").replace(ONCE_LAST, "")).filter((s) => s && !/^once[.!]?$/i.test(s)).map(readChange), sure = read.filter((c) => c !== null);
       const day = writtenDate(date);
       return sure.length < read.length ? null : { kind, ...(name === undefined ? {} : { workout: name }), ...(day ? { date: day } : {}), ...(weekly ? { everyWeek: true } : {}), changes: sure };
     },

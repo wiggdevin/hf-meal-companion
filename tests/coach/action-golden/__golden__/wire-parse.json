@@ -484,6 +484,49 @@
     "ok": false
   },
   {
+    "ok": true,
+    "data": {
+      "kind": "log_workout",
+      "name": "Run",
+      "minutes": 30,
+      "sport": "cardio",
+      "distance": "5 km"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "log_workout",
+      "date": "2026-09-17",
+      "name": "Leg day",
+      "minutes": 45,
+      "effort": 7,
+      "burned": 300,
+      "at": "18:00",
+      "sport": "strength"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "log_workout",
+      "minutes": 30
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "log_workout",
+      "name": "Run"
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
     "ok": false
   },
   {
