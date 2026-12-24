@@ -51,6 +51,7 @@ describe("a list of exercises", () => {
     }
     expect(changeExercises(full, [{ remove: "Move 3", add: "Plank" }]), "a full one can swap").toHaveLength(12);
     const list = ["Row", "Lunge"]; expect(changeWhatFits(list, [{ remove: "Squat", add: "Lunge" }, { remove: "Row" }, { add: "Plank" }, { add: "Lunge" }]), "those that fit").toEqual(["Lunge", "Plank"]); expect(list).toEqual(["Row", "Lunge"]);
+    expect(changeWhatFits(["Squat", "Row", "Lunge"], [{ remove: "Squat", add: "lunge" }]), "the new one is there already").toEqual(["Row", "Lunge"]); expect(changeWhatFits(["Lunge"], [{ remove: "Squat", add: "Lunge" }])).toEqual(["Lunge"]);
   });
   it("reads damaged lists as no lists", () => {
     const good = { date: MON, exercises: ["Row"] }; expect(parseDayExercises([good])).toEqual([good]);
