@@ -233,6 +233,7 @@ export default function OnboardingFlow({
   }
   async function writeFoods(foods: { marks: Record<string, StarterMark>; choices: Starter[] }) {
     if (Object.keys(foods.marks).length > 0) await persistStarterSelection(foods.marks, foods.choices, undefined, "reviewed", currentState.flags);
+    await starter.saveUnticked();
     persistence.markFoodsSaved();
   }
   async function savePlan() {

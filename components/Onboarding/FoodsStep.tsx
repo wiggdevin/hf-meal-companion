@@ -83,7 +83,7 @@ function ClassicFoodsGrid({ choices, marks, onMark, settled = false }: FoodsStep
   const [search, setSearch] = useState(""); const query = search.trim().toLowerCase(); const allowed = new Set(choices.map((i) => i.id));
   const visible = query ? choices.filter((i) => dbFood(i.id)?.name.toLowerCase().includes(query)) : STARTERS.filter((i) => marks[i.id] && marks[i.id] !== "neutral");
   return <div className="flex flex-col gap-4">
-    <p className="m-0 text-caption text-graphite">{settled ? "The foods you saved are kept. Add foods you eat or mark any to avoid."
+    <p className="m-0 text-caption text-graphite">{settled ? "These are the foods you saved. Take a mark off to remove one, or add foods you eat or avoid."
       : "These are starting suggestions, not your preferences yet. Choose foods you eat and mark any to avoid."}</p>
     <label className="flex flex-col gap-1 text-caption text-graphite">
       Find a starter food<SearchField value={search} onValueChange={setSearch} label="Find a starter food" placeholder="Search foods" />

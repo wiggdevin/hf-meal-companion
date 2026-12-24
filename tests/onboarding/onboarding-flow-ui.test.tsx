@@ -20,7 +20,7 @@ const h = vi.hoisted(() => ({
       ...["p1", "p2", "p3", "p4", "p5", "p6"].map((id) => ({ id, role: "protein" })),
       { id: "c1", role: "carb" }, { id: "c2", role: "carb" }, { id: "f1", role: "fat" }, { id: "f2", role: "fat" },
     ],
-    useNull: false, marks: {} as Record<string, string>, changes: {} as Record<string, string>, settled: false, hook: vi.fn(), retry: vi.fn(), persistSel: vi.fn(async () => 6),
+    useNull: false, marks: {} as Record<string, string>, changes: {} as Record<string, string>, settled: false, hook: vi.fn(), retry: vi.fn(), saveUnticked: vi.fn(async () => {}), persistSel: vi.fn(async () => 6),
     reread: vi.fn<() => Promise<unknown[]>>(async () => []),
   },
   access: {
@@ -51,7 +51,7 @@ vi.mock("@/lib/foods/starter-client", async (orig) => ({
 vi.mock("@/components/Onboarding/useStarterStep", () => ({
   useStarterStep: (_state: unknown, _enabled: boolean, options: unknown) => (h.starter.hook(options), {
     choices: h.starter.useNull ? null : h.starter.choices, marks: h.starter.marks, changes: h.starter.changes, settled: h.starter.settled,
-    mark: vi.fn(), retry: h.starter.retry, reread: h.starter.reread, error: null,
+    mark: vi.fn(), saveUnticked: h.starter.saveUnticked, retry: h.starter.retry, reread: h.starter.reread, error: null,
   }),
 }));
 vi.mock("@/components/Onboarding/useOnboardingFoodAccess", () => ({
@@ -136,7 +136,7 @@ beforeEach(async () => {
   h.persist.done.mockReset().mockImplementation(async (base) => ({ settings: base, constraintsSaved: true }));
   h.persist.skip.mockReset().mockImplementation(async (base) => base);
   h.persist.retryRules.mockReset().mockResolvedValue(true);
-  h.starter.useNull = false; h.starter.marks = allEatsMarks(); h.starter.changes = {}; h.starter.settled = false; h.starter.hook.mockClear(); h.starter.retry.mockReset();
+  h.starter.useNull = false; h.starter.marks = allEatsMarks(); h.starter.changes = {}; h.starter.settled = false; h.starter.hook.mockClear(); h.starter.saveUnticked.mockClear(); h.starter.retry.mockReset();
   h.starter.persistSel.mockClear(); h.starter.reread.mockReset().mockResolvedValue(h.starter.choices);
   h.access.status = "legacy"; h.access.revalidate.mockReset().mockImplementation(async () => h.access.status);
   h.stored.value = { status: "ready", eligibility: { holds: [], minor: false } };
@@ -204,7 +204,7 @@ describe("completion drain, zero-food pilot, and device offer", () => {
     expect([screen.queryByText(/starting suggestions|at least two/), btn("Next").disabled]).toEqual([null, false]); click("Next");
     expect([screen.queryByText(/distinct proteins|Back to Foods/), btn("Use this plan").disabled]).toEqual([null, false]);
     click("Use this plan"); await waitNav();
-    expect([h.persist.done.mock.calls.length, h.starter.persistSel.mock.calls.length]).toEqual([1, 0]); v.unmount();
+    expect([h.persist.done.mock.calls.length, h.starter.persistSel.mock.calls.length, h.starter.saveUnticked.mock.calls.length]).toEqual([1, 0, 1]); v.unmount();
 
     h.nav.replace.mockReset(); h.starter.marks = { p1: "eats", p2: "eats", c1: "avoid" }; h.starter.changes = { p2: "eats", c1: "avoid" };
     v = openFlow({}, own); click("Use this plan"); await waitNav();
