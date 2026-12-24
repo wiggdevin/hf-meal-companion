@@ -23,7 +23,11 @@ function unverifiedNotice(name: string, marks: readonly PolicyMark[], accountFla
   const flags = accountFlags.filter((flag) => FACET_RULES[flag].some((rule) => openFacets.has(rule.facet)));
   if (flags.length > 0) return unverifiedNoticeForFlags(name, flags);
   const allergens = [...new Set(marks.filter((m) => m.outcome === "unknown" && m.source === "floor" && m.facet !== "tuna_mercury" && m.facet !== "allergens").map((m) => m.facet))];
-  return allergens.length > 0 ? `Not verified: ${name} (check the label for ${allergens.join(", ")}).` : `Not verified: ${name} (allergen details missing).`;
+  if (allergens.length > 0) return `Not verified: ${name} (check the label for ${allergens.join(", ")}).`;
+  if (openFacets.has("tuna_mercury")) return `Not verified: ${name} (check the label for the kind of tuna).`;
+  // Halal and kosher can stay open as a whole, with no single food behind them.
+  const whole = accountFlags.filter((flag) => openFacets.has(flag));
+  return whole.length > 0 ? unverifiedNoticeForFlags(name, whole) : `Not verified: ${name} (allergen details missing).`;
 }
 function itemPolicy(profile: ConstraintProfile, evidence: SuggestionEvidence, facts: SuggestionEvidence["byIdentity"][string] | undefined, base: PolicyEvidence) {
   const ready = evidence.status === "ready";
