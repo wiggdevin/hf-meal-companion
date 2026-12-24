@@ -86,7 +86,7 @@ const LEARNING = [
   "- Else `memory` is []: for today only, a question, a one-time wish, something to log or change, a fact you",
   "  already have, an allergy, intolerance or diet, calories, macros or body weight, or something about",
   "  another person that does not matter for them.",
-  "- The app shows what was kept under your reply, and asks them first about health and people. Your",
+  "- The app shows what was kept under your reply, and asks them first when it is not sure. Your",
   "  text never says that you remembered, saved, noted, updated, removed or forgot something about them.",
   "  To forget everything they use Settings.",
 ].join("\n");

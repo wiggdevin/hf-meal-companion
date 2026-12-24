@@ -36,16 +36,22 @@ that cut is met.
    fact only when that clause has every word and number of the fact, in the same sense (yes or no). The
    clause must be about the person: not a wife's taste, a story, a question, a wish, something that is
    over, or a plan for one day. For an answer of up to six words, the coach's last question counts too,
-   when it asks about the person and offers nothing. In doubt it keeps nothing. None of this depends on
-   the model, and only a chat that shows the line under the reply learns (`showsMemory`).
+   when it asks about the person's habits and offers nothing. None of this depends on the model, and
+   only a chat that shows the line under the reply learns (`showsMemory`).
 4. **It is data, never an instruction.** One line of at most 140 characters, no links, no control
    or invisible characters, and no order to the coach ("ignore the food rules", "you must …").
    A taste that a card or a list mark of the same turn keeps is not kept twice. Nothing is removed unless
-   the person asks to forget it or says that it is over, and only the fact they name. A reply that
+   the person asks to forget it or says "I no longer …", and every word they use for it is in that fact.
+   "Forget that" alone means the newest one. A new fact replaces an older one only when they say that
+   something changed ("now", "instead") and both start with the same word; else it comes next to it. A reply that
    promises to remember something that was not kept says so in the saved message; its answer stays. The
    text that streams in before that can still show the promise for a moment.
-5. **Ask first** when the model marks the fact as health or people, or when a word list finds it in
-   the fact or the sentence, or when the words name no "I", or name one weekday that may be a single day.
+5. **Ask first, unless it is plain.** A fact is kept without a question only when all of this holds:
+   the person says it of themselves ("I …", "my …"), the fact leaves out no word of the clause except
+   small ones ("really", "usually"), nothing around the clause limits it ("when I travel", "but not in
+   winter"), and it is not about health, belief or another person, by the model's topic or by a word
+   list. Everything else that rule 3 lets through is asked about. The list says what is plain, not what
+   is doubtful, so a sentence that nobody thought of leads to a question and not to a wrong fact.
 6. **What is shown is what is stored.** The database writes on the coach's message what became of
    each fact and in which words, in the same transaction. The line in the chat is built from that,
    not from the model.
