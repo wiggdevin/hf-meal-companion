@@ -14,6 +14,7 @@ const WEBP_KEEPS = new Set(["VP8X", "ICCP", "ANIM", "ANMF", "ALPH", "VP8 ", "VP8
 const MOST_FRAMES = 10_000;
 const EXIF = "Exif\0\0", TURN_TAG = 0x0112;
 const text = (b: Buffer, from: number, length: number) => b.toString("latin1", from, from + length);
+const written = (word: string) => Buffer.from(word, "latin1");
 
 /** Phones store a photo as the sensor saw it and say here how to turn it: 1 (as it is) to 8. */
 function turnOf(tiff: Buffer): number {
@@ -45,7 +46,7 @@ function plainJpeg(b: Buffer): Uint8Array {
     if ((marker === 0xe2 && name === "ICC_PROFILE\0") || (marker === 0xee && name.startsWith("Adobe"))) kept.push(b.subarray(at, end));
     at = end;
   }
-  const record = turn <= 1 ? [] : [Buffer.from([0xff, 0xe1, 0, 34]), Buffer.from(EXIF, "latin1"), turnRecord(turn)];
+  const record = turn <= 1 ? [] : [Buffer.from([0xff, 0xe1, 0, 34]), written(EXIF), turnRecord(turn)];
   return Buffer.concat([plain.subarray(0, 2), ...record, ...kept, plain.subarray(2)]);
 }
 
@@ -59,7 +60,7 @@ function plainPng(b: Buffer): Uint8Array {
     at += 12 + size;
   }
   if (turn === 1) return plain;
-  const body = Buffer.concat([Buffer.from("eXIf", "latin1"), turnRecord(turn)]), length = Buffer.alloc(4), check = Buffer.alloc(4);
+  const body = Buffer.concat([written("eXIf"), turnRecord(turn)]), length = Buffer.alloc(4), check = Buffer.alloc(4);
   length.writeUInt32BE(body.length - 4); check.writeUInt32BE(crc32(body));
   // Right after the 8-byte signature and the 25 bytes of the first chunk.
   return Buffer.concat([plain.subarray(0, 33), length, body, check, plain.subarray(33)]);
@@ -87,7 +88,7 @@ function plainWebp(b: Buffer): Uint8Array {
   const extended = kept.find((x) => x.type === "VP8X")?.bytes, turned = extended !== undefined && turn !== 1;
   // The header lists what follows: 0x08 is the record about the photo, 0x04 the descriptive text.
   if (extended) extended[8] = (extended[8] & ~0x0c) | (turned ? 0x08 : 0);
-  const body = Buffer.concat([Buffer.from("WEBP", "latin1"), ...kept.map((x) => x.bytes), ...(turned ? [chunk("EXIF", turnRecord(turn))] : [])]);
+  const body = Buffer.concat([written("WEBP"), ...kept.map((x) => x.bytes), ...(turned ? [chunk("EXIF", turnRecord(turn))] : [])]);
   return chunk("RIFF", body);
 }
 
