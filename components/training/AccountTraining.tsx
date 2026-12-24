@@ -209,16 +209,16 @@ function TrainHero({ program, due, next, planned, startLift, logRun, logRide, re
   onStartDay: (d: ProgramDayDoc, e: Equipment) => void; onStartPlanned: (n: string) => void;
   onStartLift: () => void; onStartRide: () => void; onLog: (k: DistanceKind) => void; onPick: () => void; onBuild: () => void;
 }) {
-  const progress = program ? activeProgramProgress(program, todayIso()) : null;
-  const running = program !== null && !programOver(program, todayIso());
+  const over = program !== null && programOver(program, todayIso());
+  const progress = program && !over ? activeProgramProgress(program, todayIso()) : null;
   return <Stack>
     <section aria-label="Training program hero" className="media-card train-hero-card">
       <div className="media-card-bg train-hero-bg" aria-hidden="true">
         <MovementArt exercise={progress?.todayDay.exercises[0] ?? "Goblet squat"} size="stage" decorative className="train-hero-art-bg" /></div>
       <div className="media-card-layer flex items-center justify-between gap-2">
         <span className="glass-pill glass-pill-compact">
-          {program && progress ? `PROGRAM / WEEK ${progress.week} OF ${program.weeks}` : "TRAINING / PROGRAMS"}</span>
-        {program && <Button variant="ghost" size="sm" onClick={onBuild}>Edit</Button>}</div>
+          {program && progress ? `PROGRAM / WEEK ${progress.week} OF ${program.weeks}` : over ? "PROGRAM / FINISHED" : "TRAINING / PROGRAMS"}</span>
+        {progress && <Button variant="ghost" size="sm" onClick={onBuild}>Edit</Button>}</div>
       <div className="media-card-layer flex flex-col gap-3">
         {program && progress ? <>
           <div className="flex flex-col gap-1"><p className="train-mono-meta m-0">{next ? `Next, ${next}` : program.name}</p>
@@ -228,14 +228,16 @@ function TrainHero({ program, due, next, planned, startLift, logRun, logRide, re
           <BtnRow><Button variant={due === "now" ? "primary" : "secondary"} size="lg" block
             onClick={() => onStartDay(progress.todayDay, program.equipment)}>{due === "done" ? `Do ${progress.todayDay.name} again` : next ? "Start early" : `Start ${progress.todayDay.name}`}</Button></BtnRow>
         </> : <>
-          <div className="flex flex-col gap-1"><h2 className="train-hero-title m-0">Pick a program</h2>
-            <p className="m-0 text-body opacity-70">Strength, hybrid run + lift, mobility, or 25-min circuits fitted to your week.</p></div>
-          <BtnRow><Button variant="primary" size="lg" onClick={onPick}>Pick a program</Button>
+          <div className="flex flex-col gap-1">{over && <p className="train-mono-meta m-0">{program.name}</p>}
+            <h2 className="train-hero-title m-0">{over ? "Your program is finished" : "Pick a program"}</h2>
+            <p className="m-0 text-body opacity-70">{over ? `Its ${program.weeks} weeks are over. What comes next?`
+              : "Strength, hybrid run + lift, mobility, or 25-min circuits fitted to your week."}</p></div>
+          <BtnRow><Button variant={over && planned !== null ? "secondary" : "primary"} size="lg" onClick={onPick}>{over ? "Pick the next one" : "Pick a program"}</Button>
             <Button variant="secondary" size="lg" onClick={onBuild}>Build mine with Dash</Button></BtnRow>
         </>}</div></section>
     <CardFrame as="section" size="sm" title="Train now"
-      meta={(running ? due === "later" : planned === null) ? "No watch needed" : "Today is a day of your training week"}>
-      {!running && planned !== null && <Button variant="primary" size="lg" block
+      meta={(progress ? due === "later" : planned === null) ? "No watch needed" : "Today is a day of your training week"}>
+      {!progress && planned !== null && <Button variant="primary" size="lg" block
         onClick={() => onStartPlanned(planned)}><span className="truncate">{`Start ${planned}`}</span></Button>}
       <BtnRow>
         <Button ref={startLift} variant={!program && planned === null ? "primary" : "secondary"} onClick={onStartLift}>Start lift</Button>
@@ -312,7 +314,8 @@ function ProgramLibrary({ h, activeProgram, onOpenBuilder, onProgramCommitted, o
           <p className="m-0 text-caption opacity-70">{t.tagline}</p>
           <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-tiny opacity-70">
             <span>{`${t.level} · ${t.equipment.length === 2 ? "Dumbbells or bodyweight" : equipLabel(t.equipment[0])}`}</span>
-            {active && progress && <span className="train-active-badge">{`Week ${progress.week} of ${activeProgram.weeks}`}</span>}</div>
+            {active && progress && <span className="train-active-badge">
+              {programOver(activeProgram, todayIso()) ? "Finished" : `Week ${progress.week} of ${activeProgram.weeks}`}</span>}</div>
         </div>
       </button>;
     })}</div>
