@@ -38,13 +38,13 @@ const ITEM = `(?:${FOODS.map(([, foods]) => foods).join("|")}|meat|poultry|chick
 const JOIN = "(?:\\s*[,&/]\\s*(?:(?:and|or) )?| (?:and|or) )(?:(?:any|the|also) )?";
 const LIST = `${ITEM}(?:${JOIN}${ITEM})*`;
 const ALLERGY = "(?:allerg(?:y|ies)|intolerances?)\\b";
-const DENY = "\\b(?:not?|never|none|nobody|without|(?:do|does|is|are|was|have|has|need)n'?t) (?:(?!(?:and|but|because|so) )[a-z'-]+ ){0,5}?";
+const DENY = "\\b(?:not?|never|none|nobody|without|(?:do|does|is|are|was|have|has|need)n'?t) (?:(?!(?:and|but|because|so|other) )[a-z'-]+ ){0,5}?";
 /** A denial ("not allergic to", "can't live without"), then the avoiding word and its list; or a list that ends in "and Y allergy". */
 const LISTS = new RegExp(`(${DENY}(?=avoid|skip|exclud|allerg|intoler)|(?:n'?t|not|never) (?:[a-z]+ )?(?=without|cut|stay))?\\b${BEFORE} (?:(?:any|the|an?) )?(${LIST})`
   + `(?=$|\\s*[;.!?(]|\\s*,(?! ?(?:(?:and|or) )?${ITEM}\\b)| (?:and|or) (?!${ITEM}\\b)| (?:but|however|except|although|while|so|because|since|please|too|as well|at all|either|no)\\b)`
   + `|(?:^|[;,.!?] |\\b(?:have|has|got|an?|my) )((?:${ITEM}${JOIN})+${ITEM} allergies|(?:${ITEM}${JOIN})*${ITEM}(?:,? and |\\s*[&/]\\s*)${ITEM} ${ALLERGY})`, "g");
 const DENIED = new RegExp(`${DENY}(?:${ITEM}${JOIN})*$`);
-const NO_ALLERGIES = new RegExp(`${DENY}(?<!other (?:food )?)${ALLERGY}(?! to\\b)`);
+const NO_ALLERGIES = new RegExp(`${DENY}${ALLERGY}(?! to\\b)`);
 const FINE = " (?:(?!not |never )[a-z]+ )?(?:fine|ok|okay|good|great)\\b";
 /** The foods of whole lists such as "allergic to eggs, soy and peanuts". With "I have no allergies" a listed allergy is someone else's. */
 const listedFoods = (text: string) => [...text.matchAll(LISTS)].filter((m) => {
