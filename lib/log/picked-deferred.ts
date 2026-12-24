@@ -81,7 +81,7 @@ async function drainOne(h: AccountHandle, record: DeferredPickedCommit, now: num
     const result = await commitLogEntry(req, { optimistic: { date: prepared.date, entry }, account: h, automatic: true, fetchImpl: opts.fetchImpl });
     if (result.status === "owned_elsewhere") { report.waiting.push(record.entryId); return; }
     // Neither the outbox nor the pending records took it, so this record is the last copy.
-    if (result.status === "unqueued" && await unsavedRequest(h, record.entryId) === null) return waitLonger(h, record.entryId, now, report);
+    if ((result.status === "unqueued" || result.status === "unsettled") && await unsavedRequest(h, record.entryId) === null) return waitLonger(h, record.entryId, now, report);
     if (isRefusal(result)) {
       const reason = refusalReason(result), refused = { status: result.status, reason, at: new Date().toISOString() };
       // The commit took the card down. It goes back unless the person removed the entry, also when the refusal cannot be saved.

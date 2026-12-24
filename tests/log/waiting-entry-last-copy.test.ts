@@ -70,6 +70,15 @@ it("keeps waiting when the phone has no space for it and the server does not ans
   expect([sent.map((r) => r.entry_id), await readAllDeferred(h)]).toEqual([[id], []]);
 });
 
+it("keeps waiting when the phone has no space for it and something in front of the server answers", async () => {
+  const full = storage(() => true), page = (async () => new Response("<html></html>", { status: 403, headers: { "content-type": "text/html" } })) as unknown as typeof fetch;
+  expect((await drainDeferredPicks(h, { mint, fetchImpl: page })).waiting).toEqual([id]);
+  full.mockRestore();
+  const { sent, fetchImpl } = server();
+  await drainDeferredPicks(h, { mint, fetchImpl });
+  expect([sent.map((r) => r.entry_id), await readAllDeferred(h)]).toEqual([[id], []]);
+});
+
 it("still sends it when the phone has no space and the server answers", async () => {
   storage(() => true);
   const { sent, fetchImpl } = server();
@@ -127,6 +136,8 @@ it("is counted by the sync line, so it does not say that everything is sent", as
   const signedIn = { auth: { getSession: async () => ({ data: { session: { user: { id: h.userId, email: "synthetic@example.test" } } } }) } };
   const line = async () => statusLine({ ...await loadSyncStatus(signedIn, h), syncing: false, loaded: true });
   expect(await line()).toContain("1 change waiting to send.");
-  await drainDeferredPicks(h, { mint, fetchImpl: server().fetchImpl });
+  let during = "";
+  await drainDeferredPicks(h, { mint, fetchImpl: server(200, async () => { during = await line(); }).fetchImpl });
+  expect(during).toContain("1 change waiting to send.");
   expect(await line()).toContain("Everything is sent.");
 });

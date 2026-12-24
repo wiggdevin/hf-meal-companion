@@ -7,6 +7,7 @@ import { storedUser } from "@/lib/device/stored-session";
 import { deferredEntryIds } from "@/lib/log/deferred-store";
 import { browserClient } from "@/lib/supabase/client";
 import { lastError, lastSyncAt, SYNCED_EVENT, syncOnce } from "@/lib/sync/client";
+import { queuedEntityIds } from "@/lib/sync/idb";
 import { pendingCount, retryParked } from "@/lib/sync/outbox";
 import { HELD_LINE, legacyHeldCount } from "@/lib/device/legacy-adoption";
 import { installHeldChangesConsole } from "@/lib/device/legacy-recovery";
@@ -79,13 +80,13 @@ export async function loadSyncStatus(
   client: SyncIdentityClient = browserClient(), h: AccountHandle | null = currentAccountOrNull(),
 ): Promise<Pick<SyncStatusState, "email" | "pending" | "lastSync" | "error" | "held">> {
   const { data } = await client.auth.getSession();
-  const [queued, waiting, lastSync, error] = h === null ? [0, [], null, null]
-    : await Promise.all([pendingCount(h), deferredEntryIds(h), lastSyncAt(h), lastError(h)]);
+  const [queued, sending, waiting, lastSync, error] = h === null ? [0, new Set<string>(), [], null, null]
+    : await Promise.all([pendingCount(h), queuedEntityIds(h, "log_entries"), deferredEntryIds(h), lastSyncAt(h), lastError(h)]);
   const held = await legacyHeldCount().catch(() => 0);
   // Without a network an expired sign-in gives no session, but the account is still open here.
   const kept = h === null ? null : storedUser();
   const mine = [data.session?.user, kept].find((u) => u && (h === null || u.id === h.userId));
-  return { email: mine?.email ?? null, pending: queued + waiting.length, lastSync, error, held };
+  return { email: mine?.email ?? null, pending: queued + waiting.filter((id) => !sending.has(id)).length, lastSync, error, held };
 }
 
 export default function SyncStatus() {
