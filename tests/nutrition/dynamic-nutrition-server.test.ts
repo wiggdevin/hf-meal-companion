@@ -162,15 +162,19 @@ describe("dynamicNutritionFor server safety", () => {
     const food = await dynamicNutritionFor(fakeClient([]), USER, { date: D, today: D, zone, now: new Date("2026-12-11T05:00:00.000Z") });
     expect([food.recoveryState, food.delta!.kcal < 0]).toEqual(["recovering", false]);
   });
-  it.each([["get_sleep", { from: "2026-12-09", to: D }], ["get_dynamic_nutrition", {}]])("JE-006 %s reports an error, not UTC's day, when the account's zone cannot be read", async (name, args) => {
+  it.each([
+    ["get_sleep", { from: "2026-12-08", to: "2026-12-09" }, { nights: [{ date: "2026-12-08", minutes: 420 }, { date: "2026-12-09", minutes: null }] }],
+    ["get_dynamic_nutrition", {}, { date: D }],
+  ])("JE-006 %s reports an error, not UTC's day, when the account's zone cannot be read", async (name, args, answer) => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-11T05:00:00.000Z") }); // Still the 10th in Honolulu.
+    mocks.mergedDays.mockResolvedValue([merged("2026-12-08", 0, 0, null), withSleeps(merged("2026-12-09", 0, 0, null), [["2026-12-09", 420, "2026-12-10T06:00:00.000Z"]])]); // In UTC this is the night of the 9th.
     try {
       const ask = async (zoneReads: boolean) => {
         const mcp = fakeMcpServer(); registerHealthTools(mcp.server, { userId: USER, admin: fakeClient([], undefined, zoneReads) });
         const out = await mcp.tool(name).run(args);
         return { failed: out.isError === true, ...JSON.parse(out.content[0].text) as object };
       };
-      expect(await ask(true)).toMatchObject(name === "get_sleep" ? { failed: false, nights: expect.any(Array) } : { failed: false, date: D });
+      expect(await ask(true)).toMatchObject({ failed: false, ...answer });
       expect(await ask(false)).toEqual({ failed: true, error: "unavailable" });
     } finally { vi.useRealTimers(); }
   });
