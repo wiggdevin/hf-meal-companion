@@ -1,9 +1,15 @@
 /** Reconcile a card's items against the server row by item id, preserving unsent `local:` lines. */
+import { deriveMealTitle } from "@/lib/coach/meal-title";
 import { amountLabel, massOf, relabelLostMass } from "@/lib/log/mass";
 import type { LoggedFood } from "@/lib/types";
 import { LABEL_FOOD_PLACEHOLDER_REF } from "@/lib/capture/label-food";
 
+/** Stands in for a food name this phone does not have. Never part of a meal title. */
+export const UNNAMED_ITEM = "Added on another device";
 type Item = NonNullable<LoggedFood["items"]>[number];
+/** A title built from the stand-in, also one that was cut short, by this version or an earlier one. */
+export const titledWithPlaceholder = ({ name, items = [] }: LoggedFood): boolean =>
+  name.includes(UNNAMED_ITEM) || (items.some((i) => i.name === UNNAMED_ITEM) && name === deriveMealTitle(items));
 
 export function mergedItems(entry: LoggedFood, rows: Record<string, unknown>[]): Item[] {
   const fromRow = new Map(rows.map((row, i) => {
@@ -31,7 +37,7 @@ function itemFor(row: Record<string, unknown>, index: number, entry: LoggedFood)
   }
   return {
     id: String(row.id ?? `${entry.id}:${index}`), seq, food_ref_id, grams, qty, unit, snapshot,
-    foodId: "catalog:0", name: "Added on another device", portionLabel: amountLabel({ grams, qty, unit }),
+    foodId: "catalog:0", name: UNNAMED_ITEM, portionLabel: amountLabel({ grams, qty, unit }),
     macros: { kcal: 0, protein: 0, carbs: 0, fat: 0 },
   };
 }
