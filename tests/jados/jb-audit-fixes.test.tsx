@@ -97,9 +97,9 @@ it("JB-016: removes prototype links, keeps companion off, groups appearance, and
   const { container } = render(<SettingsPage />);
   expect([container.querySelector('a[href*="/jados/guide"]'), screen.queryByText("Try Ask Dash"),
     screen.queryByText("Your companion")]).toEqual([null, null, null]);
-  const bg = container.querySelector<HTMLElement>('section[aria-label="Background"]')!;
-  expect(within(bg).getByRole("button", { name: /Chat companion/i })).toBeTruthy();
-  for (const name of ["White", "Black"]) expect(within(bg).getByRole("radio", { name })).toBeTruthy();
+  // The look has one home, the agent's page, and Settings leads there.
+  expect(container.querySelector('a[href="/settings/agent"]')).toBeTruthy();
+  expect([screen.queryByRole("radiogroup", { name: "Background" }), container.querySelector("dialog")]).toEqual([null, null]);
   cleanup();
   hoisted.settingsState.current = { ...loadedSettings(), trainingResolved: null, restResolved: null, targetsStatus: "needs_profile" };
   render(<SettingsPage />);

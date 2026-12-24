@@ -12,7 +12,8 @@ import WeightField from "@/components/WeightField";
 import { Kit } from "@/components/jados/Kit";
 import Stepper from "@/components/Stepper";
 import BodyFatSourceField from "@/components/BodyFatSourceField";
-import GoalRateField, { rateClampCopy, rateSentence } from "@/components/GoalRateField";
+import GoalRateField from "@/components/GoalRateField";
+import { rateClampCopy, rateSentence } from "@/components/goal-rate-copy";
 import { deriveTargets, energyProfileFrom } from "@/lib/profile/energy";
 import { enforcedFlags, missingProfileFields, parsedWeightKg, previewCompletedSettings, type OnboardingAction, type OnboardingState,
   type PreferenceFlag } from "@/lib/profile/onboarding-state";

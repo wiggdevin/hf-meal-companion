@@ -6,10 +6,10 @@ const code = (path: string) => readText(path).replace(/\/\*[\s\S]*?\*\//g, "").r
 const OWNERS = [
   "app/page.tsx", "components/LogFoodSheet.tsx", "components/NoteSheet.tsx", "components/FoodSheet.tsx",
   "components/CaptureConfirm.tsx", "components/ScanConfirmSheet.tsx", "components/MyFoods.tsx",
-  "components/settings/TargetsSection.tsx", "components/Onboarding/OnboardingFlow.tsx",
+  "components/settings/TargetsSection.tsx", "app/settings/agent/page.tsx", "components/Onboarding/OnboardingFlow.tsx",
 ];
 const RENDERERS = ["components/SlotCard.tsx", "components/LoggedExtras.tsx"];
-const PRESSABLE_FILES = [...OWNERS, ...RENDERERS, "components/Onboarding/FoodsStep.tsx"];
+const PRESSABLE_FILES = [...OWNERS, ...RENDERERS, "components/Onboarding/FoodsStep.tsx", "components/settings/PickButton.tsx"];
 
 /** Opening JSX tags of native buttons, read to their closing `>` across nested braces. */
 function buttonTags(text: string): string[] {

@@ -167,7 +167,7 @@ premium cards with a hairline, one black hero object per screen, and food photog
 large colour. It is a 390 px phone app first.
 
 - **Pages are pure white `#FFFFFF` or pure black `#000000`**, never a tint: no grey, oat, porcelain,
-  beige or brown ground. Settings › Background offers exactly these two (§Techniques, Grounds).
+  beige or brown ground. Your agent › What it looks like offers exactly these two (§Techniques, Grounds).
 - **Black is for hero surfaces:** the dock, the Today hero card (`CardFrame tone="ink"`), the meal
   card's macro panel and the hero area of a sheet. The matte is basalt `#1C2220 → #141917`, flat.
 - **Cards on white are white** with an `#E6E6E3` hairline and a soft shadow; recessed tiles are
@@ -428,7 +428,7 @@ over a charcoal scrim at 45 %. The dock is matte charcoal at 94 % with a light b
 
 ### Techniques
 - **Ground:** `.harvest-ground`, pure CSS and still: flat white (`--color-paper`), no grain, no wash.
-- **Grounds (selectable):** Settings › Background offers two, White `#FFFFFF` (default) and Black
+- **Grounds (selectable):** Your agent › What it looks like offers two, White `#FFFFFF` (default) and Black
   `#000000` (`lib/design/grounds.ts`; the same values are written in `app/globals.css` as
   `html[data-ground]`). A ground moves the bare page and its text roles only: its base
   (`--color-paper`, `--color-background`) and the browser chrome colour (`themeColorFor`). On Black the

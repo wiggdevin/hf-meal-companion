@@ -41,7 +41,7 @@ const markupFor = (store: Store) => {
 const SUB_SECTIONS = new Set(["Meals per day", "Meal times", "Export", "Sync", "Send feedback", "Sign out"]);
 const SECTIONS = [
   "Your details", "Health connections", "AI Connectors &amp; MCP", "Goals &amp; targets", "Water",
-  "Cuisines and country", "Background", "How JADOS works", "Schedule &amp; reminders", "Meals per day",
+  "Cuisines and country", "How JADOS works", "Schedule &amp; reminders", "Meals per day",
   "Meal times", "Data &amp; account", "Export", "Sync", "Send feedback", "Sign out", "Who handles your data",
 ];
 const GROUPS = SECTIONS.filter((s) => !SUB_SECTIONS.has(s));
