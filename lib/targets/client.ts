@@ -9,7 +9,7 @@ import { getMeta, putMeta } from "@/lib/sync/idb";
 import { SYNCED_EVENT, lastError } from "@/lib/sync/client";
 import { announceQueued } from "@/lib/sync/outbox";
 import type { TargetRevision } from "@/lib/types";
-import { settingsWithTargetRevision, targetDayFor } from "@/lib/targets/revision";
+import { settingsWithTargetRevision, targetDayFor, targetRevisionOn } from "@/lib/targets/revision";
 import { isFinalRefusal, targetRefusal } from "@/lib/targets/refusal";
 
 export { settingsWithTargetRevision } from "@/lib/targets/revision";
@@ -73,12 +73,17 @@ async function postRevisionSet(h: AccountHandle, body: object, fetchImpl: typeof
   if (!result.revision) throw new Error("save targets returned no authority revision");
   return { revision: result.revision, ...(result.predecessor ? { predecessor: result.predecessor } : {}) };
 }
-/** A target made on another phone while a weigh-in waited keeps its pins, days and profile: only the weight is ours to add. */
+/**
+ * Another phone may have changed the target of the weigh-in's own day while it waited. Its pins, days,
+ * goal and activity then win over those stored here; a target for a later day changes nothing.
+ */
 function bodyToReplay({ basis, body, requestId }: PendingTargetRevision): AuthorityBody {
-  const { settings } = loadStore(), active = settings.activeTargetProfile?.id;
-  if (basis === undefined || !active || active === basis || !isProfileComplete(settings)) return body;
+  const stored = loadStore().settings, { id, pins, inputs } = targetRevisionOn(stored, body.effectiveFrom) ?? {};
+  if (basis === undefined || !id || id === basis || !pins || !inputs) return body;
+  const settings = { ...stored, ...pins, activityLevel: inputs.activity, goal: inputs.goal, goalRateBpWeek: inputs.goalRateBpWeek };
+  if (!isProfileComplete(settings)) return body;
   return authorityBody({ settings, latestWeighInKg: body.latestWeighInKg, today: body.effectiveFrom,
-    trainingWeekdays: settings.trainingWeekdays ?? [], source: targetSourceFor(settings) }, requestId);
+    trainingWeekdays: inputs.trainingWeekdays, source: targetSourceFor(settings) }, requestId);
 }
 let pendingLock: Promise<unknown> = Promise.resolve();
 const withLocalLock = <T>(work: () => Promise<T>): Promise<T> => {

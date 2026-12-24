@@ -83,8 +83,10 @@ describe("target revision retry outbox and account switching", () => {
     if (mode === "queued") expect(await readQ(a)).toEqual([]);
   });
   it("keeps a newer target's pins and days when a waiting weigh-in is sent", async () => {
-    const apply = (revision: unknown, trainingWeekdays: number[]) => saveStore({ ...loadStore(),
-      settings: settingsWithTargetRevision({ ...loadStore().settings, trainingWeekdays }, revision as TargetRevision, "2026-09-19") }, { silent: true });
+    const apply = (revision: unknown, trainingWeekdays: number[], today = "2026-09-19") => saveStore({ ...loadStore(),
+      settings: settingsWithTargetRevision({ ...loadStore().settings, trainingWeekdays }, revision as TargetRevision, today) }, { silent: true });
+    const other = (id: string, revision: number, trainingKcal: number, trainingWeekdays: number[], effectiveFrom: string) => sampleRevision({
+      id, revision, source: "manual", effectiveFrom, pins: { trainingKcal, restKcal: null, proteinG: null }, inputs: { ...REV.inputs, trainingWeekdays } });
     const sent = (f: ReturnType<typeof jRes>) => JSON.parse(String(f.mock.calls[0][1]?.body));
     apply(REV, WEEKDAYS); await q60();
     const [queued] = await readQ(h);
@@ -95,12 +97,16 @@ describe("target revision retry outbox and account switching", () => {
     // Another account's target, opened in between, changes nothing.
     unbindAccount(); bindAccount(UID_B);
     saveStore({ ...defaultStore(), settings: completeSettings({ trainingWeekdays: [0] }) }, { silent: true });
-    apply(sampleRevision({ id: REV_1, revision: 9, pins: { trainingKcal: 3000, restKcal: null, proteinG: null } }), [0]);
+    apply(other(REV_1, 9, 3000, [0], "2026-09-19"), [0]);
     const a = backToA();
     saveStore({ ...defaultStore(), settings: completeSettings() }, { silent: true });
     apply(REV, WEEKDAYS);
-    // Another phone set a pin and other days while the weigh-in waited.
-    apply(sampleRevision({ id: REV_2, revision: 3, source: "manual", pins: { trainingKcal: 2300, restKcal: null, proteinG: null } }), [1, 2, 3]);
+    // Another phone changed the target on the next day only: the weigh-in's own day keeps its target.
+    apply(other(REV_1, 4, 2600, [0], "2026-09-20"), [0], "2026-09-20");
+    const nextDay = down(); await drain(a, { fetchImpl: nextDay });
+    expect(sent(nextDay)).toEqual(queued.body);
+    // It also set a pin and other days on the weigh-in's own day.
+    apply(other(REV_2, 3, 2300, [1, 2, 3], "2026-09-19"), [0], "2026-09-20");
     const retry = jRes({ revision: sampleRevision({ id: UUID, revision: 4 }) });
     await expect(drain(a, { fetchImpl: retry })).resolves.toEqual({ posted: 1, pending: 0 });
     expect(sent(retry)).toMatchObject({ requestId: queued.requestId, effectiveFrom: "2026-09-19", latestWeighInKg: 60,
