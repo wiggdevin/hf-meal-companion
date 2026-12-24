@@ -16,7 +16,7 @@ import {
 const m = vi.hoisted(() => ({
   replace: vi.fn(), load: vi.fn(), skip: vi.fn(), complete: vi.fn(), mirrored: vi.fn(), retryC: vi.fn(),
   flush: vi.fn(), saveStarter: vi.fn(), savePlan: vi.fn(), mark: vi.fn(), retry: vi.fn(), reread: vi.fn(),
-  events: [] as Record<string, unknown>[],
+  events: [] as Record<string, unknown>[], options: undefined as unknown,
   access: "unavailable" as "checking" | "pilot" | "legacy" | "review" | "unavailable",
   choices: null as readonly { id: string; role: string }[] | null,
   marks: {} as Record<string, string>, error: null as string | null,
@@ -27,7 +27,9 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: m.replace }) })
 vi.mock("@/lib/sync/client", () => ({ flushOutboxNow: () => m.flush() }));
 vi.mock("@/lib/profile/onboarding-client", () => ({
   loadOnboardingSettings: () => m.load(), persistSkippedOnboarding: (b: unknown) => m.skip(b),
-  persistCompletedOnboarding: (s: unknown, st: unknown, _n?: unknown, _d?: unknown, sf?: unknown) => m.complete(s, st, sf),
+  persistCompletedOnboarding: (s: unknown, st: unknown, _n?: unknown, _d?: unknown, sf?: unknown, _r?: unknown, _h?: unknown, o?: unknown) => {
+    m.options = o; return m.complete(s, st, sf);
+  },
   mirroredOnboardedAt: () => m.mirrored(), retryOnboardingConstraints: (f: unknown) => m.retryC(f),
   ONBOARDING_SYNC_WARNING: "Your setup could not be saved to your account — check your connection and try again",
   CONSTRAINT_SAVE_WARNING: "Your allergen rules could not be saved — retry from Foods › Avoids",
@@ -411,6 +413,7 @@ describe("saved food rules", () => {
     await findTap("Done · 6 loved"); await findTap("Use this plan");
     await vi.waitFor(() => expect(m.complete).toHaveBeenCalledTimes(1));
     expect([...(m.complete.mock.calls[0][1] as { flags: string[] }).flags].sort()).toEqual(flags);
+    expect(m.options).toEqual({ loadedDiet: { flags: ["halal", "no_peanuts"] } });
   });
 });
 

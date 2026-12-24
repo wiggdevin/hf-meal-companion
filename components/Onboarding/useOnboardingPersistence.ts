@@ -22,6 +22,7 @@ export async function drainAndMirrorOnboarded(): Promise<boolean> {
 export function useOnboardingPersistence() {
   const writtenRef = useRef(false);
   const writtenKeyRef = useRef<string | null>(null);
+  const shownDietRef = useRef<PersistResult["shownDiet"]>(undefined);
   const constraintsRef = useRef(false);
   const skipPersistedRef = useRef(false);
   const skipTriedRef = useRef(false);
@@ -33,7 +34,7 @@ export function useOnboardingPersistence() {
 
   const reset = useCallback(() => {
     writtenRef.current = constraintsRef.current = skipPersistedRef.current = skipTriedRef.current = leavingRef.current = false;
-    writtenKeyRef.current = null; pendingStampRef.current = null;
+    writtenKeyRef.current = null; shownDietRef.current = undefined; pendingStampRef.current = null;
     setCompleted(false); setConstraintsSaved(false); setFoodsSaved(false);
   }, []);
 
@@ -46,9 +47,11 @@ export function useOnboardingPersistence() {
       return { settings: planSettings, constraintsSaved: constraintsRef.current,
         ...(pendingStampRef.current ? { stamp: pendingStampRef.current } : {}) };
     }
-    const written = await persistCompletedOnboarding(planSettings, state, now, deps, safety, requestId, held ?? undefined, options);
+    // A second save is compared with what the editor showed at the first one.
+    const written = await persistCompletedOnboarding(planSettings, state, now, deps, safety, requestId, held ?? undefined,
+      shownDietRef.current ? { ...options, loadedDiet: shownDietRef.current } : options);
     if (written.profileWritten === false) return written;
-    writtenRef.current = true; writtenKeyRef.current = requestKey;
+    writtenRef.current = true; writtenKeyRef.current = requestKey; shownDietRef.current = written.shownDiet;
     pendingStampRef.current = written.stamp ?? null; constraintsRef.current = written.constraintsSaved;
     setCompleted(true); setConstraintsSaved(written.constraintsSaved);
     return written;
