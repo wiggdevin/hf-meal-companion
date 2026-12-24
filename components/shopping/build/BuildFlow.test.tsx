@@ -5,7 +5,7 @@ import type { Food } from "@/lib/foods";
 const fx = vi.hoisted(() => ({
   foods: {} as Record<string, Food>,
   settings: { countryCode: "US", mealsPerDay: 3, dietPrefs: null } as Record<string, unknown>,
-  ranked: false, accept: vi.fn(), rename: vi.fn(), addLine: vi.fn(), preview: vi.fn(), create: vi.fn(),
+  pantry: [] as { name: string; confirmedGrams?: number | null }[], ranked: false, accept: vi.fn(), rename: vi.fn(), addLine: vi.fn(), preview: vi.fn(), create: vi.fn(),
 }));
 const account = { userId: "u1", epoch: 1 };
 vi.mock("@/lib/device/account", () => ({
@@ -28,12 +28,12 @@ vi.mock("@/lib/shopping/build-rank-client", () => ({
 }));
 vi.mock("@/lib/shopping-client", () => ({
   shoppingAnswerStatus: (e: { status?: number }) => e.status ?? null,
-  listPantry: async () => [{ name: "Oats" }],
+  listPantry: async () => fx.pantry,
   createShoppingPeriod: (...a: unknown[]) => fx.create(...a), previewShopping: (...a: unknown[]) => fx.preview(...a),
   acceptShopping: (...a: unknown[]) => fx.accept(...a), addManualShoppingLine: (...a: unknown[]) => fx.addLine(...a),
 }));
 vi.mock("@/lib/shopping/list-client", () => ({ renameShoppingPeriod: (...a: unknown[]) => fx.rename(...a) }));
-import BuildListCard, { listLocale } from "@/components/shopping/BuildListCard";
+import BuildListCard, { listLocale, loadDeck } from "@/components/shopping/BuildListCard";
 const food = (id: string, name: string, status: Food["status"]) => ({
   id, name, role: "protein", unit: "g", perUnit: { protein: 1, carbs: 0, fat: 0 }, status, updatedAt: "2026-10-01T00:00:00Z",
 }) as Food;
@@ -56,7 +56,7 @@ const NO_RECIPES = new Error("No recipes fit these days.");
 beforeEach(() => {
   fx.foods = { eggs: food("eggs", "Eggs", "eats"), lentils: food("lentils", "Lentils", "eats"),
     peanuts: food("peanuts", "Peanuts", "avoid"), milk: food("milk", "Milk", "eats"), tofu: food("tofu", "Tofu", "eats") };
-  fx.ranked = false;
+  fx.ranked = false; fx.pantry = [{ name: "Oats" }];
   fx.preview.mockReset().mockResolvedValue({ previewId: "p1", blockingIssues: [],
     choices: [choice("meal-1", "r1", "Shakshuka"), choice("meal-3", "r2", "Dal")] });
   fx.accept.mockReset().mockResolvedValue({ period: { id: "period-1", revision: 1 }, lines: [] });
@@ -66,6 +66,11 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 describe("BuildListCard", () => {
+  it("offers a food again once its pantry amount is 0", async () => {
+    fx.pantry = [{ name: "Tofu", confirmedGrams: 0 }, { name: "Eggs", confirmedGrams: 120 }, { name: "Milk", confirmedGrams: null }];
+    const names = (await loadDeck(account as Parameters<typeof loadDeck>[0])).cards.map((c) => c.name);
+    expect(["Tofu", "Eggs", "Milk"].map((n) => names.includes(n))).toEqual([true, false, false]);
+  });
   it("collapsed with Start, opens the flow in place on Budget/USD, discards on Close, retains currency", async () => {
     const { container } = render(<BuildListCard />);
     expect(screen.getByRole("heading", { name: "Have AI build my list" })).toBeTruthy();
