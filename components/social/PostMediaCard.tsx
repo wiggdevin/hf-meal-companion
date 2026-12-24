@@ -97,11 +97,6 @@ export default function PostMediaCard({
                     {typeof proteinG === "number" && `${proteinG} g protein`}
                   </span>
                 )}
-                {post.kind === "routine" && (
-                  <span className="post-chip">
-                    {post.durationSec ? `${Math.max(1, Math.round(post.durationSec / 60))} min` : "4 × 45 min"}
-                  </span>
-                )}
                 {post.author.badges.map((b) => <span key={b.metric} className="post-chip">{b.displayValue}</span>)}
               </div>
             </div>
