@@ -151,6 +151,22 @@ describe("BuildListCard", () => {
     fx.ranked = true; await open(); await click("Skip");
     has("AI ranked"); expect(screen.queryByText("In your usual order")).toBeNull();
   });
+  it("the Dash sheet stays open while a save runs, and closing a part-way save opens the saved list", () =>
+    withEvents(["shopping-list-saved", "recipe-plan-accepted"], async (events) => {
+      let fail!: () => void;
+      fx.addLine.mockImplementation(() => new Promise((_r, rej) => { fail = () => rej(new Error("offline")); }));
+      render(<BuildListCard variant="hero" />); await click("Have Dash build my list");
+      await screen.findByRole("button", { name: "Skip" }); await toSave();
+      const closeAll = async () => {
+        await act(async () => { fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }); });
+        for (const b of screen.queryAllByRole("button", { name: "Close" })) await act(async () => { fireEvent.click(b); });
+      };
+      await closeAll(); expect([Boolean(screen.queryByRole("dialog")), events]).toEqual([true, []]);
+      fx.addLine.mockRejectedValue(new Error("offline")); await act(async () => { fail(); });
+      has("Your list is saved, but a few things did not finish.");
+      await act(async () => { fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }); });
+      expect([screen.queryByRole("dialog"), events]).toEqual([null, ["recipe-plan-accepted", "shopping-list-saved:period-1"]]);
+    }));
 });
 describe("listLocale", () => {
   afterEach(() => window.localStorage.clear());

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
+import { useEffect, useReducer, useRef, useState, type ReactNode, type RefObject } from "react";
 import StepBudget from "@/components/shopping/build/StepBudget";
 import StepStores, { type PlacesPort } from "@/components/shopping/build/StepStores";
 import styles from "@/components/shopping/build/build.module.css";
@@ -61,9 +61,11 @@ function PlanDaysEditor({ draft: start, mealCount, onCancel, onPlan }: {
 }
 
 /** Five-step inline list builder: Budget -> Foods -> Meals -> Stores -> Save. */
-export default function BuildFlow({ accountId, countryCode, mealCount, initialDraft, ports, onClose, onSaved }: {
+export default function BuildFlow({ accountId, countryCode, mealCount, initialDraft, ports, onClose, onSaved, closeRef }: {
   accountId: string; countryCode: string | null; mealCount: number; initialDraft: ShoppingDraft;
   ports: BuildFlowPorts; onClose: () => void; onSaved: (periodId: string) => void;
+  /** The host sheet's X, scrim and Escape close through this, so they follow the flow's own Close button. */
+  closeRef?: RefObject<(() => void) | null>;
 }) {
   const [state, dispatch] = useReducer(buildReducer, initialDraft, initialBuildState);
   const [deckError, setDeckError] = useState(false); const [editing, setEditing] = useState(false);
@@ -116,6 +118,17 @@ export default function BuildFlow({ accountId, countryCode, mealCount, initialDr
         ? "This plan is out of date. Tap Change days to plan again." : errMsg(c, "The list did not save. Try again.") });
     }
   }
+  const close = () => {
+    if (saving) return;
+    const id = progress.current?.period?.id;
+    if (saved && id) announce(id);
+    onClose();
+  };
+  useEffect(() => {
+    if (!closeRef) return;
+    closeRef.current = close;
+    return () => { closeRef.current = null; };
+  });
   const deckView = (label: string, done: boolean, counter: string, name: string,
     title: ReactNode, meta: ReactNode, detail: ReactNode, doneNode: ReactNode) => done ? doneNode : (
     <div className="flex flex-col gap-3" role="group" aria-label={label}>
@@ -213,7 +226,7 @@ export default function BuildFlow({ accountId, countryCode, mealCount, initialDr
       <div className="flex items-center gap-2"><p className="m-0 text-caption text-muted" aria-live="polite">
         Step {stepIndex + 1} of {BUILD_STEPS.length} · {STEP_LABEL[state.step]}</p></div>
       <CloseButton disabled={saving} label={saved ? "Close" : "Close without saving"}
-        onClick={() => { if (saving) return; const id = progress.current?.period?.id; if (saved && id) announce(id); onClose(); }} />
+        onClick={close} />
     </div>
     <ol className={styles.rail} aria-hidden="true">{BUILD_STEPS.map((s, i) => <li key={s}
       className={`${styles.railStep} ${i < stepIndex ? styles.railDone : ""} ${i === stepIndex ? styles.railCurrent : ""}`} />)}</ol>
