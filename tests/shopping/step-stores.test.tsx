@@ -21,6 +21,7 @@ vi.mock("@/lib/shopping/stores-client", async (orig) => ({
   onStoresChange: (l: (c: unknown, e: number) => void) => { fx.listeners.add(l); return () => { fx.listeners.delete(l); }; },
 }));
 import StepStores, { type PlacesPort } from "@/components/shopping/build/StepStores";
+import { AccountChanged } from "@/lib/device/account";
 import { StoreRequestFailed } from "@/lib/shopping/stores-client";
 import { clickBtn, fill, flush, held, mkStore, qBtn, txt } from "./_s3_ui";
 
@@ -42,6 +43,18 @@ beforeEach(() => { window.localStorage.clear(); fx.load.mockReset(); fx.save.moc
 afterEach(cleanup);
 
 describe("the Stores step", () => {
+  it("says when a store did not save or could not be removed without a connection", async () => {
+    fx.load.mockResolvedValue([mkStore("b", "Birch Foods")]); const onToggle = vi.fn();
+    fx.save.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockRejectedValueOnce(new AccountChanged());
+    fx.remove.mockRejectedValue(new TypeError("Failed to fetch"));
+    mount({ onToggle }); await flush(); await openMap();
+    await act(async () => { clickBtn("Pick Alder Market"); });
+    expect([onToggle.mock.calls.length, screen.getByRole("alert").textContent]).toEqual([0, "Alder Market didn't save. Try again."]);
+    await act(async () => { clickBtn("Pick Alder Market"); });
+    expect(screen.queryByRole("alert")).toBeNull();
+    await act(async () => { clickBtn("Remove Birch Foods"); });
+    expect(screen.getByRole("alert").textContent).toBe("Birch Foods wasn't removed. Try again.");
+  });
   it("gates Next, saves once before picking, reports cap error, picks saved immediately, and guards races", async () => {
     fx.load.mockResolvedValue([mkStore("a", "Alder Market")]); const onNext = vi.fn();
     mount({ picked: [nearby("a", "Alder Market")], onNext }); await flush();
