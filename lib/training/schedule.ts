@@ -2,13 +2,14 @@
 import { currentAccountOrNull, isAccountClosing, onAccountGone, onAccountReady } from "@/lib/device/account";
 import { readAccountItem } from "@/lib/device/account-storage";
 import { shiftCalendarDay } from "@/lib/today/calendar";
+import { originOf, parseMoves, type WorkoutMove } from "@/lib/training/moves";
 
 export const SCHEDULE_KEY = "training-schedule";
 export const SCHEDULE_CHANGED = "jados:training";
-const SCHEDULE_WEEKS = 4;
+export const SCHEDULE_WEEKS = 4;
 export const SCHEDULE_LAYOUTS = { 2: [0, 3], 3: [0, 2, 4], 4: [0, 2, 4, 6] };
 export type ScheduleCount = keyof typeof SCHEDULE_LAYOUTS;
-export type Schedule = { start: string; count: ScheduleCount; name: string };
+export type Schedule = { start: string; count: ScheduleCount; name: string; moves?: WorkoutMove[] };
 
 export function parseSchedule(raw: string | null): Schedule | null {
   if (!raw) return null;
@@ -16,7 +17,8 @@ export function parseSchedule(raw: string | null): Schedule | null {
     const v = JSON.parse(raw);
     if (!v || typeof v.name !== "string" || v.name.length > 60 || typeof v.start !== "string"
       || !/^\d{4}-\d\d-\d\d$/.test(v.start) || shiftCalendarDay(v.start, 0) !== v.start || ![2, 3, 4].includes(v.count)) return null;
-    return v;
+    const { moves, ...week } = v, moved = parseMoves(moves);
+    return { ...week, ...(moved.length ? { moves: moved } : {}) };
   } catch { return null; }
 }
 
@@ -33,9 +35,12 @@ export const storedSchedule = (): string | null => {
   return owner && !isAccountClosing() ? readAccountItem(owner, SCHEDULE_KEY) : null;
 };
 
+/** The dates that the even spread of a week gives, before any move. */
+export const scheduleDates = (schedule: Schedule): string[] =>
+  Array.from({ length: SCHEDULE_WEEKS }, (_, w) => SCHEDULE_LAYOUTS[schedule.count].map((d) => shiftCalendarDay(schedule.start, w * 7 + d))).flat();
 export function plannedOn(schedule: Schedule | null, today: string): string | null {
   const name = schedule?.name.trim();
   if (!schedule || !name) return null;
-  const dates = Array.from({ length: SCHEDULE_WEEKS }, (_, w) => SCHEDULE_LAYOUTS[schedule.count].map((d) => shiftCalendarDay(schedule.start, w * 7 + d))).flat();
-  return dates.includes(today) ? name : null;
+  const origin = originOf(schedule.moves, today);
+  return origin !== null && scheduleDates(schedule).includes(origin) ? name : null;
 }
