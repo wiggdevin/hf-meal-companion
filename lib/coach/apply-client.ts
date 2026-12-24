@@ -10,6 +10,7 @@ import { findReceipt, keepReceipt } from "@/lib/coach/action-receipt";
 import { alreadyDone, isPartlySaved, type AlreadyDone, type ApplyActionContext, type ApplyContext, type ApplyResult,
   type UndoOutcome, type UndoToken, type UndoWriteContext } from "@/lib/coach/apply-shared";
 import { accountKey, assertCurrent, currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
+import { changesPlan } from "@/lib/coach/training-plan";
 import { undoRefusal } from "@/lib/coach/plan-write";
 import { parseRulesStamp, type RulesStamp } from "@/lib/foods/world/rules-stamp";
 import { projectServerUndo } from "@/lib/coach/undo-projection";
@@ -144,7 +145,8 @@ async function undoWork(h: AccountHandle | null, actionId: string, token: UndoTo
   const held = token && !isUndoneHere(h, actionId) ? undoRefusal(h, token) : null;
   if (held) throw new Error(held);
   if (token?.kind === "log_meal" && !isUndoneHere(h, actionId)) await assertNoQueuedEdit(h, token.entryId);
-  const plan = await undoViaServer(h, actionId, token !== null, { fetchImpl: ctx.fetchImpl });
+  // The training plan is on this phone alone, so its Undo needs no answer from the server.
+  const plan = token && changesPlan(token) ? { via: "local" as const } : await undoViaServer(h, actionId, token !== null, { fetchImpl: ctx.fetchImpl });
   if (plan.via === "server") { await projectServerUndo(h, plan.record, token); return plan.already ? { already: true } : undefined; }
   if (plan.via === "none") return { already: true };
   if (!token || isUndoneHere(h, actionId)) return token ? { already: true } : undefined;

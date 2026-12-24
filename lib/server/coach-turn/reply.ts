@@ -30,6 +30,7 @@ import type { ProfileInstance } from "@/lib/policy/profiles/types";
 import { hasUnloggedMeal } from "@/lib/server/coach-unlogged-meal";
 import { errMsg, logItemsOf, normNameKey } from "@/lib/server/coach-helpers";
 import { INVALID_ARGS_PREFIX } from "@/lib/coach/dispatch";
+import { changesPlan } from "@/lib/coach/training-plan";
 import { lookupTool } from "@/lib/coach/registry";
 import type { ReplyCheckResult } from "@/lib/coach/reply-check";
 import { checkReplyLive } from "@/lib/server/reply-check";
@@ -112,7 +113,9 @@ export async function modelReply(
   }
   if (!claimWithoutAction && !groundingLate) text = appendLookupSources(text, lookupSources);
 
-  if (!blocks.length && !groundingLate && mayPropose(req.text)) {
+  // "I hate goblet squats, swap them" is about a workout: no food rule comes of it.
+  const forPlan = step.kind === "final" && step.actions?.some(changesPlan);
+  if (!blocks.length && !groundingLate && !forPlan && mayPropose(req.text)) {
     try { const p = await proposalBlock(profileInstances, req.text, newId); if (p) blocks = validatedBlocks(p); }
     catch (error) { console.error("dietary profile proposal failed", { error: errMsg(error) }); }
   }

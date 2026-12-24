@@ -48,8 +48,13 @@ describe("on the phone", () => {
     const plan = readTrainingPlan(h, MON)!; expect(plan.workouts[0].exercises).toEqual(day.exercises); expect(plan.days.filter((d) => d.exercises)).toEqual([{ date: MON2, workout: day.name, exercises: [PLANK, ...REST] }]);
     expect(readTrainingPlan(h, "2027-03-16")!.days.filter((d) => d.exercises), "a day that is over").toEqual([]); await takeBack(a, done); expect(JSON.parse(stored()!)).toEqual(program);
   });
+  it("takes back offline what was changed online", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(String(url).includes("/api/coach/undo") ? { undos: [], next: null } : { routines: [] }))); const before = stored(), a = action({ date: MON }), done = await run(a); expect(stored()).not.toBe(before);
+    const { startRecording } = await vi.importActual<typeof import("@/lib/coach/undo-client")>("@/lib/coach/undo-client"); await startRecording(h, a, (done as { token: object }).token);
+    offline(); await takeBack(a, done); expect(stored()).toBe(before); expect(await takeBack(a, done).catch((e: Error) => e.message), "once only").toEqual({ already: true });
+  });
   it("changes the plan offline for every week, and says that the routine keeps its own", async () => {
-    offline(); expect(await run(action())).toMatchObject({ status: "applied", notices: [`${day.name} in your saved routines keeps the exercises it has.`] }); expect(on(MON)).toEqual([PLANK, ...REST]);
+    offline(); expect(await run(action())).toMatchObject({ status: "applied", notices: [`${day.name} in your saved routines may still have its old exercises.`] }); expect(on(MON)).toEqual([PLANK, ...REST]);
   });
   it("changes nothing when the plan is not the one the coach saw", async () => {
     const before = stored();
