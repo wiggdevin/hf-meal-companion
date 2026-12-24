@@ -18,7 +18,7 @@ import { BtnRow, equipLabel, OptionPills, ProgramResult, SheetDialog, Stack, use
 
 export interface ProgramBuilderProps {
   variant: "sheet" | "inline"; source?: { title?: string }; onDone?: (undo: ProgramUndo) => void; onClose?: () => void;
-  h?: AccountHandle | null; sessionsLast28Days?: number; healthConnected?: boolean;
+  h?: AccountHandle | null; /** Null where it is not known: then nothing is claimed about it. */ sessionsLast28Days?: number | null; healthConnected?: boolean;
   onStartDay?: (day: ProgramDayDoc, equipment: Equipment) => void;
 }
 type Phase = 1 | 2 | 3 | "review" | "result";
@@ -48,7 +48,7 @@ const headerFor = (phase: Phase, hasSource: boolean, committing: boolean) => com
   : { expression: "think" as const, title: "Reading your selection" };
 /** 3-step AI Program Builder (sheet on `/train`, inline in Coach/AskDash); zero writes before "Add to my week". */
 export default function ProgramBuilder({
-  variant, source, onDone, onClose, h: handleProp, sessionsLast28Days = 0, healthConnected = false, onStartDay,
+  variant, source, onDone, onClose, h: handleProp, sessionsLast28Days = null, healthConnected = false, onStartDay,
 }: ProgramBuilderProps) {
   const titleId = useId();
   const account = handleProp ?? currentAccountOrNull();

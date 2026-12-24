@@ -166,3 +166,8 @@ it("openLiveTrainingSession refreshes ended-with-conflict entry directly at clie
   clock(20); await onOther(session.id, { type: "finish" }, 20); await openBehind();
   const [after] = await held(); expect([after.session.status, after.conflicts.length]).toEqual(["finished", 1]);
 });
+
+it("the program builder says that there are no sessions only once the account has answered", async () => {
+  net.signal = "offline"; await openTrain(); await tap("Help me pick"); await sees("What are you into?"); await gone(/No sessions logged/);
+  await signal("online"); await sees("Using: No sessions logged in the last 4 weeks");
+});

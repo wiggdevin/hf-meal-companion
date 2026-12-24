@@ -142,6 +142,12 @@ it("a program keeps the training days that were picked when the equipment is cha
 });
 
 describe("ProgramBuilder 3-step survey and review-before-write", () => {
+  it("claims no training history where it does not know it, as in Coach", () => {
+    const { rerender } = render(<ProgramBuilder variant="inline" h={bind()} />); expect(screen.queryByText(/^Using:/)).toBeNull();
+    for (const name of ["Continue", "Continue", "Review plan"]) tap(name);
+    expect([screen.queryByText(/No sessions logged/), screen.queryByRole("list", { name: "What Dash read" })]).toEqual([null, null]);
+    rerender(<ProgramBuilder key="train" variant="inline" h={bind()} sessionsLast28Days={0} />); expect(screen.getByText("Using: No sessions logged in the last 4 weeks")).toBeTruthy();
+  });
   it("writes nothing until Add to my week, then commits and supports Undo change", async () => {
     const h = bind(); const { saved } = mockRoutines();
     render(<ProgramBuilder variant="inline" h={h} sessionsLast28Days={3} />);
