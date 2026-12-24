@@ -22,7 +22,7 @@ const localZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().t
 const requestId = () => typeof crypto !== "undefined" && "randomUUID" in crypto
   ? crypto.randomUUID() : `sleep-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-/** The quick log whose answer has not come, on the phone too: after a reload the same tap sends the same session again. */
+/** The quick log not known to be saved, on the phone too: after a reload the same tap sends the same session again. */
 const SENT_LOG = "workout_log_sent";
 function storedLog(h: AccountHandle): WorkoutCreate | null {
   try { return JSON.parse(readAccountItem(h, SENT_LOG) ?? "null") as WorkoutCreate | null; } catch { return null; }
@@ -96,10 +96,9 @@ export function useLiquidBody() {
       keepLog(h, body); await logWorkout(h, body); keepLog(h, null); await refreshW(h);
     }),
     removeWorkout: (w: Workout) => withHandle(async (h) => {
-      await deleteWorkout(h, w.id, w.rev);
-      const sent = failedLog.current ?? storedLog(h); // Sent again, it would answer "saved" for the session just removed.
-      if (sent?.modality === w.modality && Date.parse(sent.start) === Date.parse(w.start)) keepLog(h, null);
-      await refreshW(h);
+      const sent = failedLog.current ?? storedLog(h); // Forgotten first: sent again, it would answer "saved" for the removed session.
+      if (w.source === "manual" && sent?.modality === w.modality && Date.parse(sent.start) === Date.parse(w.start)) keepLog(h, null);
+      await deleteWorkout(h, w.id, w.rev); await refreshW(h);
     }),
     setWorkoutRpe: (w: Workout, rpe: number | null) => withHandle(async (h) => {
       await editWorkout(h, w.id, { rev: w.rev, rpe }); await refreshW(h);
