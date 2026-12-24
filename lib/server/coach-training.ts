@@ -1,5 +1,6 @@
 /** What the coach looks up about a person's training: each workout of a range with its sets, and the saved routines. */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { planForCoach, type TrainingPlan } from "@/lib/coach/training-plan";
 import { localDateOf } from "@/lib/health/daily";
 import { MODALITY_LABELS, withoutManualCopies, workoutMinutes, type Workout } from "@/lib/health/workouts";
 import { checkDays } from "@/lib/server/coach-body";
@@ -39,7 +40,7 @@ const ofLive = (s: TrainingSession, unit: Unit, now: Date) => known({
   in_progress: true, distance: far(s.details.distanceM, unit), effort_of_10: s.details.rpe,
 });
 
-export async function trainingDays(client: SupabaseClient, userId: string, { from, to }: { from: string; to: string }, now: Date) {
+export async function trainingDays(client: SupabaseClient, userId: string, { from, to }: { from: string; to: string }, now: Date, phone?: { plan: TrainingPlan; today: string }) {
   checkDays(from, to);
   const [listed, saved, settings] = await Promise.all([
     listWorkouts(client, userId, from, to, { sessions: true }), readableRoutines(client, userId),
@@ -72,5 +73,6 @@ export async function trainingDays(client: SupabaseClient, userId: string, { fro
     routines: saved.routines.slice(0, MAX_ROUTINES).map((r) => ({ name: r.name, exercises: r.exercises })),
     ...(saved.routines.length > MAX_ROUTINES ? { routines_left_out: saved.routines.length - MAX_ROUTINES } : {}),
     ...(saved.unreadable ? { routines_that_could_not_be_read: saved.unreadable } : {}),
+    ...(phone ? { plan: planForCoach(phone.plan, phone.today) } : {}),
   };
 }

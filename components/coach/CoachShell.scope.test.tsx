@@ -4,8 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import CoachShell from "@/components/coach/CoachShell";
 import type { CoachAttachment } from "@/lib/coach/attachments";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
-const mocks = vi.hoisted(() => ({ postTurn: vi.fn(), postAttachmentTurn: vi.fn(), readShownDay: vi.fn() }));
+const mocks = vi.hoisted(() => ({ postTurn: vi.fn(), postAttachmentTurn: vi.fn(), readShownDay: vi.fn(), readTrainingPlan: vi.fn() }));
 vi.mock("@/lib/coach/shown-day-client", () => ({ readShownDay: mocks.readShownDay }));
+vi.mock("@/lib/coach/training-plan-client", () => ({ readTrainingPlan: mocks.readTrainingPlan }));
 vi.mock("@/lib/coach-client", async (orig) => ({
   ...(await orig<typeof import("@/lib/coach-client")>()),
   postTurn: mocks.postTurn, postAttachmentTurn: mocks.postAttachmentTurn,
@@ -39,5 +40,16 @@ describe("CoachShell turn scope", () => {
     expect(mocks.readShownDay).toHaveBeenCalledWith(account, "2026-10-04"); expect(mocks.postTurn.mock.calls[0][0]).toMatchObject({ shownDay }); cleanup();
     mount(scope); send("What is for dinner?"); await waitFor(() => expect(mocks.postTurn).toHaveBeenCalledTimes(2));
     expect("shownDay" in mocks.postTurn.mock.calls[1][0]).toBe(false); unbindAccount();
+  });
+  it("sends the training plan of the phone with a question, from today and not from the day that is open", async () => {
+    unbindAccount(); const account = bindAccount("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), trainingPlan = { days: [], workouts: [] };
+    // Noon in London is the next day in Auckland.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-10T12:00:00Z") }); vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "Pacific/Auckland" } as Intl.ResolvedDateTimeFormatOptions);
+    mocks.postTurn.mockReturnValue(new Promise(() => {})); mocks.readTrainingPlan.mockReturnValueOnce(trainingPlan);
+    mount(scope); send("What do I train on Friday?");
+    await waitFor(() => expect(mocks.postTurn).toHaveBeenCalledTimes(1));
+    expect(mocks.postTurn.mock.calls[0][0]).toMatchObject({ trainingPlan });
+    expect(mocks.readTrainingPlan).toHaveBeenCalledWith(account, "2026-10-11"); vi.useRealTimers(); vi.restoreAllMocks();
+    unbindAccount();
   });
 });
