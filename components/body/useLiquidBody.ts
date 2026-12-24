@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { currentAccountOrNull, type AccountHandle } from "@/lib/device/account";
+import { readAccountItem, removeAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import type { CachedRead } from "@/lib/health/cached-read";
 import { deleteWorkout, editWorkout, fetchSleepWeek, fetchWorkouts, logSleep, logWorkout } from "@/lib/health/workouts-client";
 import { lastNightWake, quickLogBody, sleepFromHours, type SleepNight, type Workout, type WorkoutCreate } from "@/lib/health/workouts";
@@ -20,6 +21,12 @@ export function localDate(offsetDays = 0, now = new Date()): string {
 const localZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } };
 const requestId = () => typeof crypto !== "undefined" && "randomUUID" in crypto
   ? crypto.randomUUID() : `sleep-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+/** The quick log whose answer has not come, on the phone too: after a reload the same tap sends the same session again. */
+const SENT_LOG = "workout_log_sent";
+function storedLog(h: AccountHandle): WorkoutCreate | null {
+  try { return JSON.parse(readAccountItem(h, SENT_LOG) ?? "null") as WorkoutCreate | null; } catch { return null; }
+}
 
 const UNREAD = { value: null, fetchedAt: null, offline: false, disabled: false };
 
@@ -71,6 +78,10 @@ export function useLiquidBody() {
     if (!handle.current) return false;
     try { await fn(handle.current); window.dispatchEvent(new Event(BODY_CHANGED_EVENT)); return true; } catch { return false; }
   }, []);
+  const keepLog = (h: AccountHandle, body: WorkoutCreate | null) => {
+    failedLog.current = body;
+    if (body) writeAccountItem(h, SENT_LOG, JSON.stringify(body)); else removeAccountItem(h, SENT_LOG);
+  };
   const refreshW = (h: AccountHandle) => Promise.all([readWorkouts(h), readDynamic(h)]);
   const setPreferences = useCallback(async (next: LiquidPreferences) => {
     setSaving(true);
@@ -81,10 +92,15 @@ export function useLiquidBody() {
   return {
     dynamic, dynamicStatus, preferences, savingPreferences, workouts, sleep, setPreferences,
     logWorkout: (input: WorkoutLogInput) => withHandle(async (h) => {
-      const body = quickLogBody(failedLog.current, input, new Date(), localZone());
-      failedLog.current = body; await logWorkout(h, body); failedLog.current = null; await refreshW(h);
+      const body = quickLogBody(failedLog.current ?? storedLog(h), input, new Date(), localZone());
+      keepLog(h, body); await logWorkout(h, body); keepLog(h, null); await refreshW(h);
     }),
-    removeWorkout: (w: Workout) => withHandle(async (h) => { await deleteWorkout(h, w.id, w.rev); await refreshW(h); }),
+    removeWorkout: (w: Workout) => withHandle(async (h) => {
+      await deleteWorkout(h, w.id, w.rev);
+      const sent = failedLog.current ?? storedLog(h); // Sent again, it would answer "saved" for the session just removed.
+      if (sent?.modality === w.modality && Date.parse(sent.start) === Date.parse(w.start)) keepLog(h, null);
+      await refreshW(h);
+    }),
     setWorkoutRpe: (w: Workout, rpe: number | null) => withHandle(async (h) => {
       await editWorkout(h, w.id, { rev: w.rev, rpe }); await refreshW(h);
     }),
