@@ -86,7 +86,7 @@ describe("action registry golden", () => {
       ["suggest_options", { kind: "meal", count: 3, fitRemaining: false }],
     ] as const).map(([intent, args]) => ({ intent, confidence: 0.99, args, argConfidence: {}, raw: {} }) as ClassifiedIntentResult);
     await snap(json({ actions: intents.map((v) => fastPathAction(v, TODAY)),
-      replies: [...SAMPLE_ACTIONS, UNKNOWN_ACTION].map(fastPathReply) }), "fast-path.json");
+      replies: [...SAMPLE_ACTIONS, UNKNOWN_ACTION].map((action) => fastPathReply(action)) }), "fast-path.json");
   });
 
   it("extracts the same intent arguments and renders identical cards", async () => {
