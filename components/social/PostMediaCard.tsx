@@ -48,7 +48,7 @@ export default function PostMediaCard({
   return (
     <article ref={registerRef} data-post-id={post.id} id={`post-${post.id}`} className="feed-post post-editorial snap-start">
       <Kit screen="community">
-        <div className="media-card post-media-card">
+        <div className="media-card post-media-card overflow-clip!">
           {post.kind === "video" && post.mediaUrl ? <FeedVideoPlayer post={post} active={active} />
             : post.mediaUrl ? <img className="media-card-bg" alt="" src={post.mediaUrl} /> // eslint-disable-line @next/next/no-img-element
               : <PostArt post={post} />}
