@@ -28,6 +28,16 @@ export function storedUser(): StoredUser | null {
 }
 export const storedSessionUser = (): string | null => storedUser()?.id ?? null;
 
+/** Nothing is stored, or it is someone else's. Cookies that cannot be read, or that another tab is just rewriting, prove nothing. */
+export function storedSessionGone(userId: string | null): boolean {
+  const key = storageKey();
+  if (key === null || typeof document === "undefined") return false;
+  try {
+    const cookies = stored(key), owner = userOf(key, cookies)?.id ?? null;
+    return cookies.length === 0 || (owner !== null && owner !== userId);
+  } catch { return false; }
+}
+
 /** Removes the stored sign-in unless it is another account's. One that names no owner goes too. */
 export async function removeStoredSession(userId: string): Promise<"none" | "removed" | "another-account"> {
   const key = storageKey();
