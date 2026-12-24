@@ -450,6 +450,20 @@ describe.skipIf(!LOCAL)("recipe proof RPCs on an approved local test stack", () 
     await ok(admin.from("food_allergen_evidence").insert({ food_key: `user_food:${uuid()}:1`,
       allergen: "soy", level: "no_evidence", label_complete: false, source: "legacy", user_id: a.id }));
   });
+  it("accepts a plan made in the second week of a list from today on and leaves the days already gone alone", async () => {
+    await seedPilotCatalog(admin);
+    const zone = "America/Denver", today = new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(new Date());
+    const at = (days: number) => new Date(Date.parse(`${today}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+    await ins("target_profiles", targetRow(a.id, at(-8), targetRev + 1, 2000, 200));
+    const gone = await acceptStew(at(-7), "meal-1", 0.5);
+    const preview = await shopPreview(makeDraft(at(-8), at(5), ["meal-1"], "repeat_friendly"));
+    const left = [0, 1, 2, 3, 4, 5].map(at);
+    expect([preview.blockingIssues, preview.choices.map((r) => r.localDate)]).toEqual([[], left]);
+    const accepted = await shopAccept(preview.previewId);
+    expect([accepted.period!.startDate, accepted.selections.map((r) => r.localDate)]).toEqual([at(-8), left]);
+    expect([...new Set(accepted.purchaseWindows.map((r) => r.windowStartDate))]).toEqual([at(-1)]);
+    expect(await supAt(gone.id)).toBeNull();
+  }, 20_000);
   it("JD-005, JD-006 agrees on 14/15-day-old stock and reopens a bought line", async () => {
     await seedPilotCatalog(admin);
     const draft = makeDraft("2099-07-01", "2099-07-03", ["meal-1"], "repeat_friendly");

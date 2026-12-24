@@ -38,13 +38,18 @@ export const planWith = (over: Partial<PlannerInput> = {}) => planShoppingPeriod
   slots: [{ localDate: "2026-10-01", slotId: "dinner", targetKcal: null }],
   basket: [], pins: [], aggregate: { identityFor }, ...over,
 });
-/** Read-only PostgREST stand-in: equality and null filters only; range filters pass. */
-export function fakeClient(tables: Record<string, Row[]>): SupabaseClient {
+/** Read-only PostgREST stand-in: equality and null filters; range filters pass unless `ranges` is set. */
+export function fakeClient(tables: Record<string, Row[]>, ranges = false): SupabaseClient {
   return { from(table: string) {
-    const filters: [string, unknown][] = [];
-    const rows = () => (tables[table] ?? []).filter((r) => filters.every(([k, v]) => !(k in r) || r[k] === v));
+    const filters: [string, unknown][] = [], bounds: ((r: Row) => boolean)[] = [];
+    const rows = () => (tables[table] ?? []).filter((r) => filters.every(([k, v]) => !(k in r) || r[k] === v)
+      && bounds.every((ok) => !ranges || ok(r)));
+    const range = (ok: (a: string, b: string) => boolean) => (k: string, v: string) => {
+      bounds.push((r) => !(k in r) || ok(String(r[k]), v)); return b;
+    };
     const b: Row = {
-      select: () => b, gte: () => b, lte: () => b, gt: () => b, order: () => b, limit: () => b,
+      select: () => b, order: () => b, limit: () => b,
+      gte: range((x, y) => x >= y), lte: range((x, y) => x <= y), gt: range((x, y) => x > y),
       eq: (k: string, v: unknown) => { filters.push([k, v]); return b; },
       is: (k: string, v: unknown) => { filters.push([k, v]); return b; },
       maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }),
