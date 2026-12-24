@@ -63,8 +63,16 @@ account, idempotent by id, a stale `rev` changes nothing, the same words never t
 `coach_save_turn_memory` saves a turn and its facts together: a fact that fails costs no turn, and a
 turn that fails keeps no fact.
 
-Patterns are computed from the logs when they are read, by plain code, and are never stored as
-guesses. A row exists only after **Keep** or **Not right**; the second holds the key and no words.
+Patterns (`lib/coach/patterns.ts`) are computed when Settings opens, by plain code, from the eight whole
+weeks before today, and are never stored as guesses. Three kinds: the weekdays a person trains on (six of
+eight weeks or more, up to five days), the time of day they train (three of four sessions, at least ten
+sessions), and a meal that is missing on a weekday. A missing log is not a skipped meal, so the last one
+counts only days with another meal in the log, only when the same meal is there on most other days, and
+it stays a guess like the rest. The coach's model never sees a guess.
+A row exists only after **Keep** or **Not right**; the second holds the key and no words. The server
+makes the words from the key, so no other words can be kept as a pattern. A newer pattern of the same
+kind takes the place of the older one. **Delete all** also forgets what was turned down, so a guess can
+come back after it.
 
 ## Slices
 

@@ -39,7 +39,7 @@ const content = (text: string) => tokens(text).filter((w) => !EMPTY.has(w)).map(
 const numbers = (text: string) => tokens(text).filter((w) => /^\d+$/.test(w));
 const share = (a: string, b: string) => { const known = new Set(content(b)); return content(a).some((w) => known.has(w)); };
 /** The same words in another order are the same fact. */
-const same = (a: string, b: string) => factWords(a) === factWords(b)
+export const sameFact = (a: string, b: string) => factWords(a) === factWords(b)
   || ([...new Set(content(a))].sort().join(" ") === [...new Set(content(b))].sort().join(" ") && AGAINST.test(factWords(a)) === AGAINST.test(factWords(b)));
 /** The pieces keep their spaces, so joined they are the text again; "6.30" is one word. */
 const sentences = (text: string) => text.split(/(?<=[.!?])(?=\s)|(?=\n)/);
@@ -87,7 +87,7 @@ export function learnFrom(lines: readonly string[] | undefined, told: Told, newI
     const fact = checkFact(raw);
     if (!fact.ok || isFoodRule(quote) || !said(fact.text, quote, told) || (topic === "food" && told.onCard)) continue;
     const words = factWords(fact.text);
-    if (told.facts.some((f) => same(f.text, fact.text))) { known = true; continue; }
+    if (told.facts.some((f) => sameFact(f.text, fact.text))) { known = true; continue; }
     if (used.has(words)) continue;
     used.add(words);
     // A fact on another subject is new: it does not write over the one the model named.

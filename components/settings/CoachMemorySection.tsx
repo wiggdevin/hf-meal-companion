@@ -6,7 +6,7 @@ import Button from "@/components/ui/Button";
 import ConfirmSheet from "@/components/ui/ConfirmSheet";
 import ListRow from "@/components/ui/ListRow";
 import Notice from "@/components/ui/Notice";
-import { FACT_MAX, FACTS_MAX, type CoachFact, type CoachMemory, type FactBasis, type FactProblem, type MemoryChange, type MemoryStatus } from "@/lib/coach/memory-types";
+import { FACT_MAX, FACTS_MAX, type CoachFact, type CoachMemory, type FactBasis, type FactProblem, type MemoryChange, type MemoryPattern, type MemoryStatus } from "@/lib/coach/memory-types";
 import { changeCoachMemory, readCoachMemory } from "@/lib/coach/memory-client";
 import { AccountChanged, currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import Card from "./Card";
@@ -20,6 +20,7 @@ export const COACH_MEMORY_COPY = {
   empty: "Nothing yet. Add what helps your coach help you, such as “Trains at noon on weekdays”.",
   unread: "Your coach’s memory did not load.", offline: "You are offline. Connect to see or change this.",
   retry: "That did not save. Try again.",
+  patterns: "These are guesses. Your coach uses one only after you keep it.",
 } as const;
 const SOURCE: Record<FactBasis, string> = { said: "You said this in a chat", typed: "You wrote this", pattern: "Seen in your logs" };
 export const FACT_REFUSED: Record<FactProblem, string> = {
@@ -37,7 +38,7 @@ const SHORT = 5;
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
 export default function CoachMemorySection() {
-  const [memory, setMemory] = useState<CoachMemory | null>(null), [unread, setUnread] = useState<string | null>(null);
+  const [memory, setMemory] = useState<CoachMemory | null>(null), [patterns, setPatterns] = useState<MemoryPattern[]>([]), [unread, setUnread] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null), [busy, setBusy] = useState(false), [all, setAll] = useState(false);
   const [editing, setEditing] = useState<CoachFact | "new" | null>(null), [clearing, setClearing] = useState(false);
   const latest = useRef(0);
@@ -46,7 +47,7 @@ export default function CoachMemorySection() {
     const run = ++latest.current;
     void readCoachMemory(h).then((res) => {
       if (run !== latest.current || !isCurrent(h)) return;
-      if (res.state === "read") setMemory(res.memory);
+      if (res.state === "read") { setMemory(res.memory); setPatterns(res.patterns); }
       setUnread(res.state === "offline" ? COACH_MEMORY_COPY.offline : res.state === "failed" ? COACH_MEMORY_COPY.unread : null);
     }).catch((e: unknown) => { if (!(e instanceof AccountChanged)) throw e; });
   };
@@ -66,12 +67,14 @@ export default function CoachMemorySection() {
       if (res.state !== "done") return res.state === "offline" ? COACH_MEMORY_COPY.offline : COACH_MEMORY_COPY.retry;
       if (run === latest.current) setMemory(res.memory);
       if (now && res.status === "changed" && next.op !== "add") { setEditing(now); return `Another device changed this to “${now.text}”. Try again if you still want your change.`; }
-      const said = ANSWER[res.status] ?? null;
-      if (said && next.op === "add") return said; // The words stay in the open sheet.
+      const said = next.op === "pattern" && res.status === "known" ? null : ANSWER[res.status] ?? null;
+      if (said && (next.op === "add" || next.op === "pattern")) return said; // The words stay in the open sheet, and a guess in its list.
       setMessage(said); return null;
     } catch (e) { if (!(e instanceof AccountChanged)) throw e; return null; } finally { setBusy(false); }
   };
   const act = (next: MemoryChange) => { void change(next).then((said) => { if (said) setMessage(said); }); };
+  const judge = (p: MemoryPattern, keep: boolean) => { void change({ op: "pattern", id: crypto.randomUUID(), key: p.key, keep }).then((said) => {
+    if (said) setMessage(said); else setPatterns((all) => all.filter((o) => o.key !== p.key)); }); };
 
   if (!memory) return !unread ? null : <SettingsSection anchor="coach-memory" title={COACH_MEMORY_COPY.title}><Card>
     <p className={`m-0 ${CAPTION}`} role="status">{unread}</p>
@@ -82,6 +85,15 @@ export default function CoachMemorySection() {
     {facts.length > 0 && <ul className="m-0 flex list-none flex-col p-0" aria-label="Facts">{shown.map((f) => <li key={f.id}>
       <ListRow title={f.text} meta={`${SOURCE[f.basis]} · ${dayOf(f.learnedAt)}`} trailing="Edit" onClick={() => { setMessage(null); setEditing(f); }} /></li>)}</ul>}
     {facts.length > SHORT && <Button variant="ghost" size="sm" className="self-start" aria-expanded={all} onClick={() => setAll((v) => !v)}>{all ? "Show fewer" : `Show all ${facts.length}`}</Button>}
+    {learning && patterns.length > 0 && <section aria-label="Seen in your logs" className="flex flex-col gap-3">
+      <div><h3 className={`m-0 ${FIELD_LABEL}`}>Seen in your logs</h3><p className={`m-0 ${CAPTION}`}>{COACH_MEMORY_COPY.patterns}</p></div>
+      <ul className="m-0 flex list-none flex-col gap-3 p-0">{patterns.map((p) => <li key={p.key} className="flex flex-col gap-2 px-3">
+        <div><p className="m-0 text-body font-medium text-charcoal">{p.text}</p><p className={`m-0 ${CAPTION}`}>{p.seen}</p></div>
+        <div className="flex gap-2">
+          <Button variant="secondary" size="sm" disabled={busy} aria-label={`Keep: ${p.text}`} onClick={() => judge(p, true)}>Keep</Button>
+          <Button variant="ghost" size="sm" disabled={busy} aria-label={`Not right: ${p.text}`} onClick={() => judge(p, false)}>Not right</Button>
+        </div></li>)}</ul>
+    </section>}
     {message && <Notice tone="attention" title={message} />}
     {learning && <Button variant="secondary" disabled={busy} onClick={() => { setMessage(null); setEditing("new"); }}>Add a fact</Button>}
     <div className={`grid gap-2 ${facts.length ? "grid-cols-2" : ""}`}>

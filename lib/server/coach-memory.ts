@@ -1,9 +1,16 @@
 /** The coach's memory of a person: the one place that reads and writes it (docs/specs/coach-account-memory.md). */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { checkFact, FACT_TOPICS, FACTS_MAX, MEMORY_STATUSES, type CoachFact, type CoachMemory, type FactBasis, type FactTopic, type MemoryChange, type MemoryOp, type MemoryStatus } from "@/lib/coach/account-memory";
+import { checkFact, FACT_TOPICS, FACTS_MAX, MEMORY_STATUSES, type CoachFact, type CoachMemory, type FactBasis, type FactTopic, type MemoryChange, type MemoryOp, type MemoryPattern, type MemoryStatus } from "@/lib/coach/account-memory";
+import { sameFact } from "@/lib/coach/learn";
+import { findPatterns, patternFact, patternFamily, PATTERN_WEEKS, PATTERNS_MAX } from "@/lib/coach/patterns";
+import { localDateOf } from "@/lib/health/daily";
+import { OCCASIONS, type Occasion } from "@/lib/meals/occasion";
+import { accountDay, addIsoDays } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
+import { readByDateChunks } from "@/lib/server/date-chunks";
 import { ok, lowerUuidSchema } from "@/lib/server/training-shared";
+import { listWorkouts } from "@/lib/server/workouts";
 
 const UNAVAILABLE = "The coach's memory is not available yet.", LOCKED = "55P03";
 const revSchema = z.number().int().min(1).max(2_147_483_646), wordsSchema = z.string().max(1_000);
@@ -14,6 +21,7 @@ export const memoryChangeSchema: z.ZodType<MemoryChange> = z.discriminatedUnion(
   z.strictObject({ op: z.literal("remove"), id: lowerUuidSchema, rev: revSchema }),
   z.strictObject({ op: z.literal("undo"), id: lowerUuidSchema, rev: revSchema }),
   z.strictObject({ op: z.literal("keep"), id: lowerUuidSchema, topic: z.enum(FACT_TOPICS), text: wordsSchema, replaces: z.strictObject({ id: lowerUuidSchema, rev: revSchema }).optional() }),
+  z.strictObject({ op: z.literal("pattern"), id: lowerUuidSchema, key: z.string().max(80).refine((key) => patternFact(key) !== null), keep: z.boolean() }),
   z.strictObject({ op: z.literal("clear") }),
   z.strictObject({ op: z.literal("learning"), on: z.boolean() }),
 ]);
@@ -31,6 +39,25 @@ export async function readCoachMemory(client: SupabaseClient, userId: string): P
   const off = (ok(settings, "coach memory switch", UNAVAILABLE) as { learning: boolean } | null)?.learning === false;
   const rows = (ok(facts, "coach memory read", UNAVAILABLE) ?? []) as unknown as FactRow[];
   return { learning: !off, facts: rows.filter((r) => FACT_TOPICS.includes(r.topic)).map(toFact) };
+}
+
+type KeyRow = { id: string; basis: FactBasis; pattern_key: string; dismissed: boolean; rev: number };
+const readKeys = async (client: SupabaseClient, userId: string) => (ok(await client.from("coach_memories").select("id, basis, pattern_key, dismissed, rev")
+  .eq("user_id", userId).not("pattern_key", "is", null).limit(1000), "coach memory read", UNAVAILABLE) ?? []) as unknown as KeyRow[];
+const hourAt = (iso: string, tz: string) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", hourCycle: "h23" }).format(new Date(iso)));
+
+/** Guesses from the logs of the last eight weeks, computed when read. Not one that was kept, turned down, or told in other words. */
+export async function readPatterns(client: SupabaseClient, userId: string, memory: CoachMemory, now = new Date()): Promise<MemoryPattern[]> {
+  if (!memory.learning) return [];
+  const to = addIsoDays((await accountDay(client, userId, { purpose: "coach patterns", now })).date, -1), from = addIsoDays(to, 1 - 7 * PATTERN_WEEKS);
+  const [keys, workouts, meals] = await Promise.all([readKeys(client, userId), listWorkouts(client, userId, from, to),
+    readByDateChunks(from, to, async (start, end) => (ok(await client.from("log_entries").select("local_date, occasion").eq("user_id", userId).is("deleted_at", null)
+      .gte("local_date", start).lte("local_date", end), "coach patterns read", UNAVAILABLE) ?? []) as { local_date: string; occasion: string | null }[])]);
+  const known = new Set(keys.map((k) => k.pattern_key));
+  return findPatterns({
+    workouts: workouts.filter((w) => w.modality !== "recovery").map((w) => ({ date: localDateOf(w.start, w.tz), hour: hourAt(w.start, w.tz) })),
+    meals: meals.map((m) => ({ date: m.local_date, occasion: OCCASIONS.find((o): o is Occasion => o === m.occasion) ?? null })),
+  }).filter((p) => !known.has(p.key) && !memory.facts.some((f) => sameFact(f.text, p.text))).slice(0, PATTERNS_MAX);
 }
 
 /** Answers the status of each op, in order. The words must have passed `checkFact`. */
@@ -59,7 +86,18 @@ export async function changeCoachMemory(client: SupabaseClient, admin: SupabaseC
     return "kept";
   }
   if (change.op === "remove" || change.op === "undo") return (await writeCoachMemory(admin, userId, [change]))[0];
+  if (change.op === "pattern") {
+    const fact = patternFact(change.key); if (!fact) throw new HttpError(400, "bad_request", "No such pattern.");
+    if (!change.keep) return (await writeCoachMemory(admin, userId, [{ op: "dismiss", id: change.id, pattern_key: change.key }]))[0];
+    // The newer habit takes the place of the older one, unless the person wrote that one over.
+    const older = (await readKeys(client, userId)).filter((k) => !k.dismissed && k.basis === "pattern" && k.pattern_key !== change.key && patternFamily(k.pattern_key) === patternFamily(change.key));
+    return (await writeCoachMemory(admin, userId, [...older.slice(0, 7).map((k) => ({ op: "remove" as const, id: k.id, rev: k.rev })),
+      { op: "add", id: change.id, topic: fact.topic, body: fact.text, basis: "pattern", pattern_key: change.key }])).at(-1)!;
+  }
   if (change.op === "keep") {
+    // A forgotten pattern comes back under its key.
+    const key = change.replaces ? undefined : (await readKeys(client, userId)).find((k) => k.id === change.id && k.dismissed)?.pattern_key;
+    if (key) return (await writeCoachMemory(admin, userId, [{ op: "add", id: change.id, topic: patternFact(key)?.topic ?? change.topic, body: words(change.text), basis: "pattern", pattern_key: key }]))[0];
     const said = { topic: change.topic, body: words(change.text), basis: "said" as const };
     return (await writeCoachMemory(admin, userId, [change.replaces ? { op: "replace", ...change.replaces, ...said } : { op: "add", id: change.id, ...said }]))[0];
   }
