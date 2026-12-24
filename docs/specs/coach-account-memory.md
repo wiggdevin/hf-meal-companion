@@ -26,6 +26,9 @@ that cut is met.
    word list of `lib/coach/account-memory.ts` stands before every write (a turn, a tap on Remember,
    Settings, Keep). Nothing in `lib/policy` or in the reply check reads the memory, so a fact cannot
    loosen or replace a rule.
+   The list is a net for plain words in English (and the word allergy in other scripts), not a proof: a
+   sentence it does not know can pass, and it still decides nothing about what is safe. A fact that names
+   milk, nuts, meat, fish or alcohol stays only when it tells a taste or a habit.
 2. **It never holds a number the app already owns**: calories, macros, body weight. Those live in the
    target revision and the profile.
 3. **It keeps only what the person said.** The model must quote the words it learned from, and the
@@ -50,7 +53,7 @@ one row a fact. A replacement updates the row and keeps the older words in `prev
 Delete removes the row, with the older words; a confirmed pattern keeps its key and no words. To undo
 a removal, the same fact is added again. `coach_memory_settings(user_id, learning)` is the switch.
 
-The owner may read both. Every write goes through the server and `coach_memory_write`: one lock an
+The owner may read both. Every write goes through the server. Facts go through `coach_memory_write`: one lock an
 account, idempotent by id, a stale `rev` changes nothing, the same words never twice.
 `coach_save_turn_memory` saves a turn and its facts together: a fact that fails costs no turn, and a
 turn that fails keeps no fact.
