@@ -6,7 +6,7 @@ export const TASTE = /\b(?:(?:dis)?lik(?:e|es|ed|ing)|lov(?:e|es|ed|ing)|enjoy\w
 export const FIRST_PERSON = /\b(?:i|im|ive|id|ill|my|me|mine|we|weve|our|us)\b/;
 export const OTHERS = /\b(?:s?he|s?hes|they|theyre|theyve|his|h[ei]rs?|their|someone|somebody|everyone|people|you (?:think|thought|say|said|told|know))\b/;
 export const PEOPLE = /\b(?:wife|husband|partner|spouse|girlfriend|boyfriend|fiance\w*|ex|mother|mom|mum|father|dad|parents?|sons?|daughters?|kids?|child|children|baby(?! (?:spinach|carrots?|corn|potato\w*|kale|leaf|leaves|food))|babies|toddler|twins?|brothers?|sisters?|siblings?|grand(?:dad|ma|pa|mother|father|parents?|sons?|daughters?|kids?|child\w*)|gran|granny|nana?|aunt\w*|uncle|cousins?|nieces?|nephews?|friends?|mates?|roommates?|flatmates?|housemates?|colleagues?|coworkers?|trainer|boss|manager|clients?|neighbou?rs?|family|married|bf|gf|hubby|other half|little ones?|lady)\b/;
-export const SENSITIVE = /\b(?:asthma|diabet\w*|pregnan\w*|breastfeed\w*|medic\w*|meds|pills?|tablets?|doctors?|nurse said|physio\w*|surger\w*|operation|injur\w*|condition|disease|disorders?|syndrome|blood|bp|cholesterol|cancer|chemo|depress\w*|antidepress\w*|anxi\w*|panic|bipolar|therap\w*|diagnos\w*|insulin|ozempic|wegovy|mounjaro|statins?|heart|kidneys?|liver|thyroid|arthritis|gout|crohns?|colitis|ibs|ulcers?|reflux|hernia|acl|sprain\w*|fractur\w*|torn|tore|broke|broken|bad (?:back|knees?|shoulders?|hips?|ankles?)|epilep\w*|seizures?|hiv|pcos|endometrio\w*|hypertens\w*|an(?:a)?emi[ac]|insomnia|migraines?|hearing|blind|deaf|anorexi\w*|bulimi\w*|bing\w*|adhd|autis\w*|menopaus\w*|periods?|ivf|conceive|fertil\w*|disab\w*|wheelchair|addict\w*|alcoholic|sober|recovering|smok\w*|vap(?:e|es|ing)|weed|drugs?|christian|catholic|muslim|jewish|hindu|sikh|buddhis\w*|church|mosque|pray\w*|ramadan|lent|fast(?:s|ing)|i fast|gay|lesbian|bisexual|queer|trans|transgender|politic\w*|visa|immigra\w*|salary|debts?|unemployed|laid off|divorc\w*|widow\w*|lupus|psoriasis|stroke|apn(?:o)?ea|sciatica|slipped|disc|metformin|melatonin|testosterone|steroids?|hormones?|obese|starv\w*|purg\w*|shabbat|sabbath|temple|synagogue|pregnancy|ptsd|ocd|chronic|allergist|vodka|whisk\w*|drunk|hangover|\w{3,}(?:itis|osis|algia|pathy|emia|mycin|cillin|pril|olol|azole|oxetine))\b/;
+export const SENSITIVE = /\b(?:laxatives?|methadone|antacids?|edibles|beers?|wines?|gin|rum|booze|alcohol|drinking|cocktails?|cocaine|cannabis|dialysis|asthma|diabet\w*|pregnan\w*|breastfeed\w*|medic\w*|meds|pills?|tablets?|doctors?|nurse said|physio\w*|surger\w*|operation|injur\w*|condition|disease|disorders?|syndrome|blood|bp|cholesterol|cancer|chemo|depress\w*|antidepress\w*|anxi\w*|panic|bipolar|therap\w*|diagnos\w*|insulin|ozempic|wegovy|mounjaro|statins?|heart|kidneys?|liver|thyroid|arthritis|gout|crohns?|colitis|ibs|ulcers?|reflux|hernia|acl|sprain\w*|fractur\w*|torn|tore|broke|broken|bad (?:back|knees?|shoulders?|hips?|ankles?)|epilep\w*|seizures?|hiv|pcos|endometrio\w*|hypertens\w*|an(?:a)?emi[ac]|insomnia|migraines?|hearing|blind|deaf|anorexi\w*|bulimi\w*|bing\w*|adhd|autis\w*|menopaus\w*|periods?|ivf|conceive|fertil\w*|disab\w*|wheelchair|addict\w*|alcoholic|sober|recovering|smok\w*|vap(?:e|es|ing)|weed|drugs?|christian|catholic|muslim|jewish|hindu|sikh|buddhis\w*|church|mosque|pray\w*|ramadan|lent|fast(?:s|ing)|i fast|gay|lesbian|bisexual|queer|trans|transgender|politic\w*|visa|immigra\w*|salary|debts?|unemployed|laid off|divorc\w*|widow\w*|lupus|psoriasis|stroke|apn(?:o)?ea|sciatica|slipped|disc|metformin|melatonin|testosterone|steroids?|hormones?|obese|starv\w*|purg\w*|shabbat|sabbath|temple|synagogue|pregnancy|ptsd|ocd|chronic|allergist|vodka|whisk\w*|drunk|hangover|\w{3,}(?:itis|osis|algia|pathy|emia|mycin|cillin|pril|olol|azole|oxetine))\b/;
 /** "My stomach hates dairy" belongs in the food rules. */
 export const MY_BODY = /\bmy (?:body|stomach|tummy|belly|gut|guts|skin|throat|face)\b/;
 
@@ -16,7 +16,7 @@ export const SINCE = new RegExp(`\\b(?:from (?:now|today|tomorrow|this|next|${DA
 /** It was, it may be, it should be, or somebody else is meant: nothing that stays true about them. */
 export const NOT_SURE = /\b(?:used to|wish|would(?! (?:like|love|rather|prefer))|could|should|forgot|meaning to|except|apart from|excluding|anything but|everything but|rather have|act like|who|might|i may|we may|doubt|maybe|perhaps|possibly|probably|thinking (?:of|about)|think(?:s)? about|consider\w*|almost|nearly|if|unless|whether|suppose[ds]?|supposing|imagine|assuming|pretend|unsure|not sure|do you|you (?:think|thought|say|said|told|know)|not true|wrong|never said|didnt say|translate|visited|moving to|move to|tried|failed|someone who)\b/;
 /** Said in a story, an example or a text to work on: nothing in the message is about them. */
-export const STORY = /\b(?:lets say|let us say|say that|hypothetic\w*|for example|imagine|pretend|suppose|translate|rewrite|role ?play|quote|act like)\b/;
+export const STORY = /\b(?:a story|lets say|let us say|say that|hypothetic\w*|for example|imagine|pretend|suppose|translate|rewrite|role ?play|quote|act like)\b/;
 export const OFTEN = /\b(?:every|often|always|usually|sometimes|generally|mostly)\b/;
 export const HOW_OFTEN = /\b(?:often|always|usually|sometimes|generally|mostly|every|each|a lot|normally|tend to|most|\w+days)\b/;
 export const WANT = /\b(?:wants?|wanna|needs?|hop(?:e|es|ing)|plan(?:s|ning)? to|aim(?:s|ing)?|try|tries|trying|would like|(?:id|i would) (?:really )?(?:like|love|want)|gonna|going to (?!the|my|a|work|bed|school|church)\w+|goal)\b/;
@@ -28,7 +28,7 @@ export const YES = new RegExp(`^(?:yes|yeah|yep|yup|yea|ja|correct|right|exactly
 export const NO = /^(?:no|nope|nah|never|not really|i dont|im not|i do not|not at all)(?: (?:no|never|i dont|im not|i do not|not at all|thanks|coach|really))*$/;
 
 /** Asking to forget what it knows: not "forget the rice, give me pasta", not "did you forget that I train?". */
-export const FORGETS = /^(?:(?:ok|okay|please|coach|can you|could you) )*(?:forget (?:(?:that|this)(?= (?:i|im|ive|my|we)\b| please$|$)|what|when|where|which|how|about my|my)\b|(?:delete|remove|erase) (?:\w+ ){0,3}(?:memory|memories|fact)\b|(?:delete|remove|erase) (?:that|what) (?:i|my|you know|you remember)\b)/;
+export const FORGETS = /^(?:(?:ok|okay|please|coach|can you|could you) )*(?:forget (?:(?:that|this)(?= (?:i|im|ive|my|we)\b| please$|$)|what|when|where|which|how)\b|(?:delete|remove|erase) (?:\w+ ){0,3}(?:memory|memories|fact)\b|(?:delete|remove|erase) (?:that|what) (?:i|my|you know|you remember)\b)/;
 /** "I no longer train", "I stopped running": not "I stopped at the shop". */
 export const OVER = /^(?:(?:and|also|ok|btw|by the way) )*i\b.*\b(?:any ?more|no longer|used to|(?:stopped|quit|gave up) \w+ing)\b/;
 /** The new fact stands in for the older one, and does not come next to it. */
@@ -40,24 +40,43 @@ export const LIGHT = new Set(("a an the and of to in on at for with from as my m
   + "remember note know like love enjoy hate prefer dislike dont doesnt not no never cant cannot isnt rather more than fan stand find get enough").split(" "));
 export const LIGHT_FOR_STYLE = new Set("your answers answer replies reply keep be with when to using use stop write talk call want".split(" "));
 const FILL = "(?:(?:ok|okay|yes|no|hi|hey|hello|thanks|thank you|great|cool|so|and|but|also|btw|by the way|well|fyi|just so you know|usually|normally|mostly|these days|please|coach|remember|that|note|starting|from|now|since|\\w+days) )*", MEAL = "(?:breakfast|lunch|dinner|supper)",
-  AIM = "(?:lose|gain|build|improve|maintain|cut down|(?:eat|cook|sleep|drink|train|move|walk|run) (?:more|less|better|healthier|earlier|later)|run an?|get (?:stronger|fitter|leaner|faster|healthier|in shape))";
+  AIM = "(?:lose|gain|build|improve|maintain|(?:eat|cook|sleep|train|move|walk|run) (?:more|less|better|healthier|earlier|later)|run an?|get (?:stronger|fitter|leaner|faster|healthier|in shape))";
 /** The plain statements: a habit, a taste, a home, a job, a budget, a goal. This is a list of what is plain: what is not on it is asked about. */
-export const PLAIN = new RegExp(`^${FILL}(?:i (?:(?:usually|normally|generally|mostly|always|often|never|rarely|only|also|just|really|still|dont|do not|cant|cannot) )*(?:${[
-  "train|exercise|work out|lift|run|jog|swim|cycle|row|climb|hike|walk|stretch|do (?:yoga|pilates|crossfit|cardio|weights)", `eat|drink|snack|cook|bake|batch cook|meal prep|(?:have|skip) (?:my )?${MEAL}|have \\d+ meals|have no (?:oven|car|microwave|freezer|kitchen|time (?:for|to) \\w+ (?:in|on|before|during))`,
-  "shop|spend|work|study|commute|live|sleep|nap|wake up|get up|get home|go to (?:bed|work|the gym)|(?:start|finish) work", "like|love|enjoy|prefer|hate|dislike|stand|get enough of",
+export const PLAIN = new RegExp(`^${FILL}(?:i (?:(?:usually|normally|generally|mostly|always|often|never|rarely|only|also|just|really|still|dont|do not|(?:cant|cannot)(?= stand| get enough)) )*(?:${[
+  "train|exercise|work out|lift|run|jog|swim|cycle|row|climb|hike|walk|stretch|do (?:yoga|pilates|crossfit|cardio|weights)", `eat|snack|cook|batch cook|meal prep|(?:have|skip) (?:my )?${MEAL}|have \\d+ meals|have no (?:oven|car|microwave|freezer|kitchen|time (?:for|to) (?:${MEAL}|cook|eat|train|shop) (?:in|on|before|during))`,
+  "shop|spend|work|study|commute|live|wake up|get up|get home|go to (?:bed|work|the gym)|(?:start|finish) work", "like|love|enjoy|prefer|hate|dislike|stand|get enough of",
   `want to ${AIM}`].join("|")})`
   + "|(?:im|i am) (?:(?:not|really|also) )*(?:an? (?:night owl|morning person|early bird|(?:big )?fan|teacher|nurse|student|developer|engineer|designer|chef|driver|writer|vet|lawyer|accountant|freelancer)|training for|trying to " + AIM + ")"
-  + "|my (?:\\w+ )?(?:budget|goal) is|my favou?rite \\w+ (?:is|are))\\b");
+  + "|my (?:(?:food|grocery|weekly|monthly|daily|main|big|fitness|training) )?(?:budget|goal) is|my favou?rite \\w+ (?:is|are))\\b");
 /** In a plain statement, still a hint at this one thing, somebody else or something private. */
-export const NOT_PLAIN = /\b(?:this|that|these|those|it|your|without|raw|only|secret|strip|sleep (?:alone|badly|poorly|with)|drink (?:too|alone|every|a lot|heavily|at|in|on|after|before|with)|run (?:late|a (?!half|marathon)|on (?!\w+days))|live on|train (?:my|dogs|horses|people|others)|eat my (?!breakfast|lunch|dinner|supper)|the (?!gym|office|pool|park|mornings?|evenings?|afternoons?|night|way|weekends?|week)\w+|with (?!weights|dumbbells|kettlebells|bands|breakfast|lunch|dinner)\w+|(?:love|hate|like|enjoy|dislike|stand) my)\b/;
+export const NOT_PLAIN = /\b(?:(?:more|less) than (?:\d+|once|twice)|in \d+$|times a night|work late$|(?:dont|do not) work$|(?:dont|do not|never|rarely) get up|on (?:one|1) leg|too (?:little|much)|very little|out of|fan$|nothing|everything|this|that|these|those|it|your|without|raw|only|secret|strip|sleep (?:alone|badly|poorly|with)|drink (?:too|alone|every|a lot|heavily|at|in|on|after|before|with)|run (?:late|a (?!half|marathon)|on (?!\w+days))|live on|train (?:my|dogs|horses|people|others)|eat my (?!breakfast|lunch|dinner|supper)|the (?!gym|office|pool|park|mornings?|evenings?|afternoons?|night|way|weekends\b|week\b)\w+|with (?!weights|dumbbells|kettlebells|bands|breakfast|lunch|dinner)\w+|(?:love|hate|like|enjoy|dislike|stand) my)\b/;
 /** A day or a person: fine in a goal ("a marathon in May"), and else a hint at one time. */
 export const DATED = /\b(?:until|on the \d\w*|(?:in|on) (?:\d+ )?(?:january|february|march|april|may|june|july|august|september|october|november|december)|for (?!breakfast|lunch|dinner|supper|work|an?|\d+|one|the)\w+)\b/;
+/** What may follow in a plain statement, apart from a number, a day and a place with a capital: when, where, how often and which training. Any other word asks. */
+export const USUAL = ("breakfast lunch dinner supper snack meal day daily week weekly weekday weekend month monthly morning evening afternoon night noon midday midnight late early later earlier before after between then time hour minute min am pm oclock half past quarter until till "
+  + "home office gym pool park desk school work shift full part remote remotely flat house apartment dorm city town village campus bus bike foot alone out indoors people person per km k mile "
+  + "train workout exercise lift run jog swim cycle row climb hike walk stretch yoga pilates crossfit cardio weight leg arm chest back strength cook batch prep shop study commute sleep").split(" ");
+/** The same for a goal. */
+export const GOALS = ("muscle fat strong fit lean fast healthy healthier shape marathon triathlon race protein vegetable veg fibre fiber water more less better kg kilo lb pound stone "
+  + "january february march april may june july august september october november december").split(" ");
+/** The same for how the coach talks. */
+export const TALK = "answer reply short long brief blunt honest direct detail emoji joke number gram ounce unit metric imperial formal simple sentence word jargon explain exclamation mark plain".split(" ");
+/** Where the food stands in a plain statement about food. It is the one place where any word fits. */
+export const FOOD_SAID = /\b(?:(eat|snack on)|like|love|enjoy|prefer|hate|dislike|stand|get enough of|fan of|favou?rite \w+ (?:is|are)) (?!(?:to|with|when|while|through|for|because|before|after|at|in|on|by|from|as|if|until)\b)(.+?)(?= (?:when|while|through|because|before|after|at|in|on|by|from|as|for|until|every|each|most)\b|$)/;
+/** No food, but a choice of what was offered, or everything at once. */
+export const NO_FOOD = /\b(?:option|number|being|what|whatever|who|h[ei]r|his|their)\b|^(?:the )?(?:foods?|eating|both|all|none|neither|either|one|first|second|last|men|women|girls|boys|life|living)$/;
+/** True whatever they ask about tonight: how often, a taste, a home, a job. */
+export const STAYS = new RegExp(`${HOW_OFTEN.source}|\\b(?:like|love|enjoy|hate|dislike|live|(?:im|i am) an?)\\b`);
+/** An aim, said as one. */
+export const AIMS = /\b(?:want to|trying to|training for|goal is)\b/;
+/** A budget is for a time. */
+export const A_TIME = /\b(?:day|week|month|daily|weekly|monthly)\b/;
 /** About how the coach should talk. */
 export const STYLE = /\b(?:answers?|repl(?:y|ies)|talk|speak|tone|emojis?|call me|brief|short|long|blunt|honest|direct|details?|detailed|jargon|numbers|grams|ounces|units|explain\w*|formal|jokes?|simple|sentences?|words)\b/;
 /** For every answer, and not for this one. */
-export const ALWAYS = /\b(?:answers|replies|always|never|every|no more|from now on|with me|call me|stop)\b/;
+export const ALWAYS = /\b(?:answers|replies|always|never|every|no more|from now on|stop)\b/;
 /** Never kept and never asked about. */
-export const NEVER = /\b(?:suicid\w*|kill myself|harm(?:ing)? myself|hurt(?:ing)? myself|cut(?:ting)? myself|self harm\w*|end my life|want to die|passwords?|passcode|pin|cvv|card number|social security)\b/;
+export const NEVER = /\b(?:suicid\w*|hat(?:e|ing) (?:my )?(?:life|living|myself)|kill myself|harm(?:ing)? myself|hurt(?:ing)? myself|cut(?:ting)? myself|self harm\w*|end my life|want to die|passwords?|passcode|pin|cvv|card number|social security)\b/;
 /** What they have, need or do at this moment: a question about it would be silly. */
 export const MOMENT = new RegExp(`^${FILL}(?:(?:im|i am) (?:at|on|in) (?:the|my)|(?:im|i am) in a hurry|ill|i will|i ate|i was|i must|i have (?:to|a question|guests)|i had|ive got (?:to|a question|guests)|i need (?:an?|to|more|some|ideas)|i want (?!to\\b)(?!.*\\b(?:answers?|repl\\w+|recipes?|meals)\\b))\\b`);
 /** "I have eggs" is the kitchen, not a taste. */
@@ -67,7 +86,7 @@ export const REMINDS = /\b(?:remember|note|know|keep in mind) (?:that )?(?=i|im|
 export const SAYS = /\b(?:says?|said|wrote|writes?|tells?|told|asks?|asked|motto|goes|from my)\b/;
 export const FILLER = new RegExp(`^${FILL}$`);
 /** Of a food, these are for the food rules too: "I quit sugar", "I only eat fish". */
-export const CUTS = /\b(?:only (?:eats?|drinks?|have)|skips?|quit|(?:gave|given|giving) up|limits?|cuts?|cutting)\b(?!.*\b(?:breakfast|lunch|dinner|supper|snacks?|meals?|before|after|between|late|early|out|\w+days)\b)/;
+export const CUTS = /\b(?:(?:eats?|drinks?) (?:less|little|zero|minimal)|instead of|prefers? no)\b|\b(?:(?:not|dont|doesnt|never) (?:cooks?|do|takes?)|(?:im|i am) (?:off|done with)|low|without|watch(?:es)? my|small bits|only (?:eats?|drinks?|have)|skips?|quit|(?:gave|given|giving) up|limits?|cuts?|cutting)\b(?!.*\b(?:breakfast|lunch|dinner|supper|snacks?|meals?|before|after|between|late|early|out|\w+days)\b)/;
 /** "I never eat kiwi" is for the food rules, where every meal respects it. "I never eat breakfast" and "no rice after 8" are habits. */
 export const LEAVES_OUT = /\b(?:(?:never|not|dont|doesnt|cant|cannot|no longer) (?:ever |really )?(?:eats?|have(?! an?\b)|drinks?|touch)|(?:eats?|drinks?) no|avoids?|avoiding|plants? only|(?:only|mostly) plants?|eats? raw|cutting(?: out)?|cut out)\b(?!.*\b(?:breakfast|lunch|dinner|supper|snacks?|meals?|before|after|until|between|late|early|out|alone|enough|much|home|work|\w+days?|morning|evening|night)\b)/;
 export const ORDERS = /^(?:(?:please|can you|could you|and|so|then|ok|also) )*(?:say|explain|write|log|add|make|give|put|swap|change|remove|delete|move|plan|cook|find|show|suggest)\b/;
