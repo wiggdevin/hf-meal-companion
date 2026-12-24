@@ -36,7 +36,9 @@ export default function PostMediaCard({
   const tribeLabel = post.tribe === "sweet" ? "Sugar" : "Salt";
   const ings = post.recipePayload?.ingredients ?? [];
   const hasIngs = ings.length > 0;
-  const isLong = post.caption.trim().length > 110;
+  const recipeTitle = post.recipePayload?.title?.trim();
+  // Without a recipe title the caption is the card's large title, and two lines hold about 40 characters at most.
+  const isLong = post.caption.trim().length > (recipeTitle ? 110 : 40);
   const kcal = post.recipePayload?.kcal;
   const proteinG = post.recipePayload?.proteinG;
   const source = [
@@ -48,7 +50,7 @@ export default function PostMediaCard({
   return (
     <article ref={registerRef} data-post-id={post.id} id={`post-${post.id}`} className="feed-post post-editorial snap-start">
       <Kit screen="community">
-        <div className="media-card post-media-card">
+        <div className="media-card post-media-card overflow-clip!">
           {post.kind === "video" && post.mediaUrl ? <FeedVideoPlayer post={post} active={active} />
             : post.mediaUrl ? <img className="media-card-bg" alt="" src={post.mediaUrl} /> // eslint-disable-line @next/next/no-img-element
               : <PostArt post={post} />}
@@ -74,15 +76,17 @@ export default function PostMediaCard({
             )}
           </div>
           <div className="media-card-layer post-card-lower">
-            <div className="post-bottom-scrim">
-              {post.recipePayload?.title?.trim() ? (
+            {/* An open caption can reach the bright top of the picture, so it gets a dark ground. */}
+            <div className={expanded ? "post-bottom-scrim rounded-2xl bg-well-dark/80 p-3" : "post-bottom-scrim"}>
+              {recipeTitle ? (
                 <>
-                  <h3 className="post-editorial-title">{post.recipePayload.title}</h3>
+                  <h3 className="post-editorial-title">{recipeTitle}</h3>
                   <p className={!expanded && isLong ? "post-editorial-caption post-editorial-caption-clamped" : "post-editorial-caption"}>
                     {post.caption}
                   </p>
                 </>
-              ) : <h3 className="post-editorial-title">{post.caption}</h3>}
+              ) : expanded ? <p className="post-editorial-caption">{post.caption}</p>
+                : <h3 className={isLong ? "post-editorial-title" : "post-editorial-title line-clamp-none!"}>{post.caption}</h3>}
               {isLong && (
                 <button type="button" className="post-more-caption-btn" aria-expanded={expanded} onClick={() => setExpanded((p) => !p)}>
                   {expanded ? "less" : "more"}
