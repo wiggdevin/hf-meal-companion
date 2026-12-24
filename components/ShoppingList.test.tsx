@@ -41,6 +41,31 @@ describe("ShoppingList ticks and add-field shortcuts", () => {
       .toEqual(["1 of 1 in cart · This week", null, null, [true, true]]);
   });
 
+  it("names each item whose tick failed, also when a newer tick on another item worked", async () => {
+    const fail: Record<string, (cause: Error) => void> = {};
+    const setChecked = vi.fn((l: ShoppingLine) => l.name === "Soap" ? Promise.resolve()
+      : new Promise<void>((_r, reject) => { fail[l.name] = reject; }));
+    render(list(["Milk", "Oats", "Soap"].map((name) => line({ id: name, name })), actions({ setChecked })));
+    for (const name of ["Milk", "Oats", "Soap"]) await tick(`${name}, to buy`);
+    await act(async () => { fail.Milk(new TypeError("Failed to fetch")); });
+    expect(role("alert").textContent).toBe("Milk did not save. Couldn't connect. Check your internet connection and try again.");
+    expect([summary(), Boolean(role("checkbox", "Milk, to buy"))]).toEqual(["2 of 3 in cart · This week", true]);
+    await act(async () => { fail.Oats(new Error("")); });
+    expect([role("alert").textContent, summary()]).toEqual(["Milk, Oats did not save. Try again.", "1 of 3 in cart · This week"]);
+    // A tap on another item leaves the message; a new try takes only its own name out.
+    fireEvent.click(btn(/In cart/)); await tick("Soap, in cart"); expect(role("alert").textContent).toBe("Milk, Oats did not save. Try again.");
+    await tick("Milk, to buy"); expect(role("alert").textContent).toBe("Oats did not save. Try again.");
+    await act(async () => { fail.Milk(new Error("")); }); expect(role("alert").textContent).toBe("Milk, Oats did not save. Try again.");
+  });
+  it("stops naming an item that left the list or is in the cart after all", async () => {
+    const a = actions({ setChecked: vi.fn(async () => { throw new Error(""); }) }), oats = line({ id: "oats", name: "Oats" });
+    const { rerender } = render(list([line(), oats], a));
+    await tick("Milk, to buy"); await tick("Oats, to buy"); expect(role("alert").textContent).toBe("Milk, Oats did not save. Try again.");
+    await act(async () => { fireEvent.click(btn("Remove Milk")); }); expect(role("alert").textContent).toBe("Oats did not save. Try again.");
+    // Another phone ticked it.
+    rerender(list([line(), { ...oats, checked: true, revision: 2 }], a)); expect(qrole("alert")).toBeNull();
+  });
+
   it("goes on in the next row, and says what happened, when the row in use is ticked or removed", async () => {
     const names = ["Milk", "Oats", "Soap"], at = () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
     const press = (el: HTMLElement) => act(async () => { el.focus(); fireEvent.click(el); });

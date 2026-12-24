@@ -67,6 +67,7 @@ export default function ShoppingList({
   const [ticks, setTicks] = useState<Record<string, { revision: number; value: boolean; seq: number; hold?: boolean }>>({});
   const [gone, setGone] = useState<Set<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
+  const [missed, setMissed] = useState<{ want: Record<string, boolean>; why: string }>({ want: {}, why: "" });
   const tickSeq = useRef(0), flights = useRef(new Map<string, Promise<void>>());
   const inFlight = useRef(new Map<string, { queued: boolean | null }>()), latest = useRef(new Map<string, ShoppingLine>());
   const rootRef = useRef<HTMLElement>(null), leaving = useRef<{ from: string; to: string[] } | null>(null), tapped = useRef(false);
@@ -97,6 +98,9 @@ export default function ShoppingList({
   const stores = shop?.stores ?? [], byStore = view === "store" && stores.length > 0;
   const shown = lines.filter((l) => !gone.has(l.id));
   const isChecked = (l: ShoppingLine) => { const t = ticks[l.id]; return t && (t.hold || t.revision === l.revision) ? t.value : l.checked; };
+  // Names each item whose tick failed, until it is tapped again, leaves the list or turns out as wanted after all.
+  const unsaved = shown.filter((l) => missed.want[l.id] === !l.checked).map((l) => l.name).join(", ");
+  const notice = error ?? (unsaved && `${unsaved} did not save. ${missed.why}`);
   const byWeek = (l: ShoppingLine) => !showChecks && l.origin === "plan" && (weekChecked?.(l) ?? null) !== null;
   const isDone = (l: ShoppingLine) => (byWeek(l) ? weekChecked?.(l) === true : isChecked(l));
   const open = shown.filter((l) => !isDone(l)), done = shown.filter(isDone), clearable = done.filter((l) => l.origin === "manual");
@@ -115,7 +119,8 @@ export default function ShoppingList({
       const base = latest.current.get(line.id);
       if (await sendQueued(line.id, queued, base, base?.checked ?? !queued)) return;
       setTicks((cur) => { if (cur[line.id]?.seq !== seq) return cur; const { [line.id]: _dropped, ...rest } = cur; return rest; });
-      if (tickSeq.current === seq) setError(formatUnknownError(cause, { subject: "Shopping", fallback: "That tick did not save." }));
+      const why = formatUnknownError(cause, { subject: "Shopping", fallback: "Try again." });
+      setError(null); setMissed((cur) => ({ want: { ...cur.want, [line.id]: value }, why }));
       return;
     }
     const queued = inFlight.current.get(line.id)?.queued ?? null; inFlight.current.delete(line.id);
@@ -124,7 +129,8 @@ export default function ShoppingList({
   async function toggle(line: ShoppingLine) {
     const next = !isChecked(line), seq = ++tickSeq.current, pending = inFlight.current.get(line.id);
     leave([line], next ? ", in cart" : ", to buy");
-    setError(null); setTicks((cur) => ({ ...cur, [line.id]: { revision: line.revision, value: next, seq, hold: !!pending } }));
+    setError(null); setMissed(({ want: { [line.id]: _again, ...want }, why }) => ({ want, why }));
+    setTicks((cur) => ({ ...cur, [line.id]: { revision: line.revision, value: next, seq, hold: !!pending } }));
     if (pending) { inFlight.current.set(line.id, { queued: next }); return; }
     const flight = send(line, next, seq); flights.current.set(line.id, flight);
     try { await flight; } finally { if (flights.current.get(line.id) === flight) flights.current.delete(line.id); }
@@ -192,7 +198,7 @@ export default function ShoppingList({
     {onAddItems && <QuickAddBar lines={shown} onAdd={onAddItems}
       onPick={(l) => (byWeek(l) || recalls?.has(l.id) || isDone(l) ? undefined : () => void toggle(l))}
       isChecked={(l) => isDone(l) && !byWeek(l)} onUncheck={(l) => void toggle(l)} />}
-    {error && <Notice tone="error" title={error} />}
+    {notice && <Notice tone="error" title={notice} />}
     {shown.length === 0 ? empty : <>
       {stores.length > 0 && <Segmented label="List layout" panel={`${idPrefix}-groups`} value={view} onChange={setView}
         options={[{ value: "aisle", label: "By aisle" }, { value: "store", label: "By store" }]} />}
@@ -219,7 +225,7 @@ export default function ShoppingList({
       pricedLines={pricing?.pricedLines ?? 0} requiredLines={pricing?.requiredLines ?? shown.length}
       currency={pricing?.currency ?? shop.period?.currency ?? null} onCompareStores={onCompareStores} />}
     {shop && sheet === "shop" && <ShopMode {...shop} title={title} lines={shown} lineChecked={isChecked}
-      onToggleLine={(l) => void toggle(l)} aisleFor={aisleFor} tickError={error} onAddItems={onAddItems} onExit={closeSheet} />}
+      onToggleLine={(l) => void toggle(l)} aisleFor={aisleFor} tickError={notice || null} onAddItems={onAddItems} onExit={closeSheet} />}
     {shop?.period && sheet === "handoff" && <RetailerHandoffSheet periodId={shop.period.id} stores={stores} onClose={closeSheet} />}
     {sheet === "share" && <SharePreviewSheet title={title} lines={shown.map((l) => ({ ...l, checked: isDone(l) }))}
       stores={stores} overrides={overrides} onClose={closeSheet} />}
