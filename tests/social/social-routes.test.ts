@@ -231,6 +231,24 @@ describe("JADOS social end-to-end route behavior", () => {
     expect(okSwimJson.post.mediaUrl).toContain("?ttl=300");
   });
 
+  it("keeps meals above $8 and meals without a price out of Under $8 Meals, also from its own members", async () => {
+    await setupAdultUsers();
+    ctx.activeUser = USER_2;
+    const post = (caption: string, mealCostCents?: number) => postRecipe({
+      kind: "recipe", caption, tribe: "salty", mealCostCents,
+      recipePayload: { title: caption, ingredients: [{ name: "Chicken, breast, raw", grams: 170 }] },
+    });
+    const cheap = await post("Chicken bowl", 800);
+    await post("Chicken feast", 2500);
+    await post("Chicken plate");
+    const author = ctx.db!.tables["social.profiles"].find((p) => p.user_id === USER_2)!;
+    ctx.db!.tables["social.circle_members"].push({ circle_id: "c-under8", public_profile_id: author.public_profile_id });
+
+    ctx.activeUser = USER_1;
+    const feed = await (await feedRoute.GET(req(`${BASE_URL}/feed?circle=under-8-meals`))).json();
+    expect(feed.items.map((p: { id: string }) => p.id)).toEqual([cheap]);
+  });
+
   it("supports feed filtering/pagination and enforces recipe cloning dietary/Avoid safety", async () => {
     await setupAdultUsers();
     ctx.activeUser = USER_2;
