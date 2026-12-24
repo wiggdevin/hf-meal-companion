@@ -16,7 +16,8 @@ import type { RuleMark } from "@/lib/types";
 type RefItem = { foodRefId: string; catalogFoodRevisionId: number | null };
 /** `avoid` is null when a part of the Avoid list could not be read; `knownAvoid` then holds the parts that were. */
 type LoadedContext = ShoppingRuleContext & { knownAvoid?: ShoppingAvoid };
-const RULE_NAMES_MS = 3_000;
+/** Long enough for two retries of the database client (1 + 2 s), short enough for the phone, which waits 6 s for the list. */
+const RULE_NAMES_MS = 4_500;
 const logFailure = (stage: "rules" | "avoid" | "evidence" | "context", error: unknown): void =>
   console.warn(`[shopping-rule-marks] ${stage} read failed; marking from what is known`, { error: errMsg(error, String(error)).slice(0, 200) });
 

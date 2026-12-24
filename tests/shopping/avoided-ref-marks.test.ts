@@ -63,12 +63,15 @@ it("a failed read of the rules' food names keeps the foods that are known to be 
   expect((await markShoppingItems(client(), A, [byId]))[0].ruleMark?.verdict).toBe("blocked");
 });
 
-it("a read of those names that hangs does not hold the list back", async () => {
+it.each<[string, () => Promise<unknown>, (string | null)[]]>([
+  ["hangs", () => new Promise(() => {}), ["unknown", "unknown", "blocked"]],
+  ["answers after two dropped connections", () => new Promise((ok) => setTimeout(() => ok({ data: [foods[0]], error: null }), 3_600)), ["blocked", null, "blocked"]],
+])("a read of those names that %s does not hold the list back", async (_case, answer, expected) => {
   vi.useFakeTimers();
   try {
     state.avoid = { [A]: ["ref-own-a"] };
-    const answer = marks(A, withUserFoods([{ user_id: A, name_norm: "olive oil", status: "avoid" }], () => new Promise(() => {})));
-    await vi.advanceTimersByTimeAsync(3_000);
-    expect(await answer).toEqual(["unknown", "unknown", "blocked"]);
+    const read = marks(A, withUserFoods([{ user_id: A, name_norm: "olive oil", status: "avoid" }], answer));
+    await vi.advanceTimersByTimeAsync(4_500);
+    expect(await read).toEqual(expected);
   } finally { vi.useRealTimers(); }
 });
