@@ -21,7 +21,10 @@ const clamp01 = (n: number): number => (Number.isFinite(n) ? Math.min(1, Math.ma
 /** Reads a label with the app's own allergen words, so cocoa butter and coconut milk are not dairy here either. */
 export function allergenTagsFromIngredients(text: string | undefined | null): string[] | null {
   if (!text || text.trim().length === 0) return null;
-  return ["gluten", "dairy", "apple"].filter((tag) => textNames(tag, text));
+  // A "Contains" line often has no commas: "soy milk egg" names milk there, and "almond milk chocolate" names it anywhere.
+  const apart = text.replace(/\b(?:contains?|allergens?)\b[^.]*/gi, (line) => line.replace(/\s(?=milk\b)/gi, ", "))
+    .replace(/\s(?=(?:milk chocolate|butterfat)\b)/gi, ", ");
+  return ["gluten", "dairy", "apple"].filter((tag) => textNames(tag, apart));
 }
 
 export function buildDraft(
