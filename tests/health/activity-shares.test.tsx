@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Activity sharing UI and online-only client against a contract stub of /api/training/shares. */
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ActivityShares from "@/components/training/ActivityShares";
 import { bindAccount, type AccountHandle } from "@/lib/device/account";
 import type { ActivityCard, ShareAction, ShareDraft, SharePreview } from "@/lib/training/shares";
@@ -107,6 +107,9 @@ describe("shares-client", () => {
     expect(stub.calls).toEqual([]);
   });
 });
+
+/** A browser takes the focus off a button once it is disabled. jsdom leaves it there, and ignores blur() on it. */
+const dropFocus = () => { const gone = document.body.appendChild(document.createElement("button")); act(() => { gone.focus(); gone.remove(); }); };
 
 describe("ActivityShares", () => {
   it("reads nothing until opened, keeps nothing, and reads again on every open", async () => {
@@ -248,6 +251,40 @@ describe("ActivityShares", () => {
       goneText(["Bench press"]);
       if (recover) { stub.intercept = null; clickBtn(recover); await screen.findByText("Bench press"); }
     }
+  });
+
+  it("gives the keyboard back to the button that waited, or to the place it was in", async () => {
+    const on = () => document.activeElement; const button = (name: string | RegExp) => screen.findByRole("button", { name });
+    const press = async (name: string | RegExp, code?: number, body: object = { error: "no" }) => {
+      const release = holdSettled(stub, () => true, code ? { answer: () => jsonRes(body, code) } : {}); const pressed = await button(name); pressed.focus(); fireEvent.click(pressed);
+      if (pressed.matches(":disabled")) dropFocus();
+      await release(); return pressed;
+    };
+    const cardsTitle = () => screen.getByRole("heading", { name: "Shared cards" });
+    cards = [cardOf(ID_D, ID_A)]; const viewerView = await opened(ACCOUNT_B);
+    for (const name of [/^Check again/, "Refresh"]) { await press(name); expect(on()).toBe(await button(name)); }
+    await press(/^Send kudos/); expect(on()).toBe(screen.getByRole("article", { name: "Lift from @alice_owner" }));
+    await press(/^Check again/, 500); expect(on()).toBe(cardsTitle());
+    await press("Read it again"); await screen.findByText("Bench press"); expect(on()).toBe(cardsTitle());
+    await press(/^Copy to my routines/, 403); expect(on()).toBe(cardsTitle());
+    viewerView.unmount(); cards = []; await opened(); cards = [cardOf(ID_D, ID_A), cardOf(ID_E, ID_B)];
+    const find = await press("Find older or hidden shares", 200, { owned: [ID_D, ID_E] }); expect(on()).toBe(find);
+    for (const left of [1, 0]) {
+      await press(new RegExp(`^Stop sharing card ${(left ? ID_D : ID_E).slice(0, 8)}`)); expect(cards).toHaveLength(left);
+      expect(on()).toBe(screen.getByRole("group", { name: "Older or hidden shares" }));
+    }
+    changeLabel("Share with one handle", "@bob_viewer"); fireEvent.click(screen.getByRole("combobox", { name: "Activity" }));
+    fireEvent.click(screen.getByRole("option", { name: "Run, 5 km" }));
+    const preview = await press("Preview card", 429); expect(on()).toBe(preview);
+    await press("Preview card"); expect(on()).toBe(screen.getByRole("heading", { name: "What @bob_viewer will see" }));
+  });
+  it("leaves the page and someone who went on where they are when an answer comes in", async () => {
+    cards = [cardOf(ID_D, ID_A)]; const read = holdSettled(stub, () => true); render(<ActivityShares h={h} />);
+    const title = screen.getByRole("button", { name: "Activity sharing" }); title.focus(); fireEvent.click(title);
+    const scrolled = title.scrollIntoView = vi.fn(); title.matches = (q) => q === ":focus-visible" || HTMLElement.prototype.matches.call(title, q); // As for a key press in a browser.
+    await read(); expect(await screen.findByText("Bench press")).toBeTruthy(); expect(scrolled).not.toHaveBeenCalled(); expect(document.activeElement).toBe(title);
+    const stopped = holdSettled(stub, () => true); const stop = screen.getByRole("button", { name: /^Stop sharing/ }); stop.focus(); fireEvent.click(stop);
+    title.focus(); await stopped(); expect(cards).toHaveLength(0); expect(document.activeElement).toBe(title);
   });
 
   it("drops in-flight reads and share confirmations when the account changes", async () => {
