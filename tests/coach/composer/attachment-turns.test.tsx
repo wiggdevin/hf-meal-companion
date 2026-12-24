@@ -12,7 +12,8 @@ import type { CoachAttachment } from "@/lib/coach/attachments";
 import { postAttachmentTurn } from "@/lib/coach-client";
 import { clearBuilderSession, readBuilderSession, writeBuilderSession } from "@/lib/coach/program-intent";
 import type { CoachMessageView } from "@/lib/coach/message-view";
-import { bindAccount, unbindAccount } from "@/lib/device/account";
+import { keepPhotoCopy, photoCopyFor } from "@/lib/capture/photo-copy";
+import { accountHandle, bindAccount, unbindAccount } from "@/lib/device/account";
 import { btn, click, draftBlock, hasRole, hasText, noop, noRole } from "@/tests/coach/_w4c1_b3_helpers";
 import { jsonRes } from "@/tests/coach/_w4c1_helpers";
 import { barcodeResponse, captureProposal } from "@/tests/coach/editors/fixtures";
@@ -148,14 +149,36 @@ describe("coach attachment turns and scan sheet", () => {
     noRole("button", RERUN); cleanup();
     const retryAttach = vi.fn(); mocks.upload.mockReset();
     mocks.upload.mockResolvedValueOnce({ kind: "failed", outcome: { kind: "error", status: 0, message: "Try again." } })
-      .mockResolvedValueOnce({ kind: "uploaded", path: "media/retry/ok.jpg" });
+      .mockResolvedValueOnce({ kind: "uploaded", path: "media/retry/ok.jpg" }).mockResolvedValue({ kind: "uploaded", path: "media/retry/small.jpg" });
     render(<DockIntentReceiver ready onAttachment={retryAttach} />); await dispatchPhoto(file);
     await waitFor(() => hasRole("button", "Try again")); click("Try again");
     await waitFor(() => expect(retryAttach).toHaveBeenCalledWith(
       expect.objectContaining({ mediaPath: "media/retry/ok.jpg" }), "Sent a photo"));
-    expect(mocks.upload).toHaveBeenCalledTimes(2); cleanup();
+    await waitFor(() => expect(mocks.upload).toHaveBeenCalledTimes(3)); cleanup(); // the failed try, the photo, its small copy
     const refused = vi.fn<Parameters<typeof CoachMessageExtras>[0]["onAttachment"]>(); renderExtras("label", refused); click(RERUN);
     expect(refused).not.toHaveBeenCalled(); hasText("Can’t rerun — take the photo again");
+  });
+
+  it("keeps a small copy of a photo of a meal for its draft, and none of a label", async () => {
+    const h = accountHandle(), draft = "3f1b1a2c-0000-4000-8000-000000000002", file = new File(["source"], "plate.jpg", { type: "image/jpeg" });
+    const big = new Blob(["big"]), small = new Blob(["small"]);
+    mocks.resize.mockImplementation(async (_f: Blob, o?: { longEdge: number }) => o?.longEdge === 512 ? small : big);
+    mocks.upload.mockImplementation(async (_k: string, blob: Blob) => ({ kind: "uploaded", path: blob === small ? "media/u/copy.jpg" : MEDIA }));
+    render(<DockIntentReceiver ready onAttachment={vi.fn()} />);
+    act(() => { window.dispatchEvent(new CustomEvent(COACH_DOCK_ATTACH_EVENT, { detail: { kind: "label", file } })); });
+    await waitFor(() => expect(mocks.upload).toHaveBeenCalledTimes(1));
+    await dispatchPhoto(file);
+    await waitFor(() => expect(photoCopyFor(h, draft)).toBe("media/u/copy.jpg"));
+    expect(mocks.upload.mock.calls.map(([, blob]) => blob)).toEqual([big, big, small]);
+    unbindAccount(); expect(photoCopyFor(bindAccount("22222222-2222-4222-8222-222222222222"), draft)).toBeNull();
+  });
+  it("drops the copy when the account changes while it uploads, and logs nothing about it", async () => {
+    const h = accountHandle(); let done: (v: unknown) => void = () => {};
+    mocks.resize.mockResolvedValue(new Blob(["x"])); mocks.upload.mockReturnValue(new Promise((r) => { done = r; }));
+    localStorage.clear(); const work = keepPhotoCopy(h, MEDIA, new Blob(["x"]));
+    await waitFor(() => expect(mocks.upload).toHaveBeenCalled());
+    unbindAccount(); bindAccount("22222222-2222-4222-8222-222222222222"); done({ kind: "uploaded", path: "media/u/copy.jpg" });
+    await work; expect(localStorage).toHaveLength(0);
   });
 
   it("closes scan sheet on dispatch, returns false on refusal, announces refused choices, and marks pending", async () => {
