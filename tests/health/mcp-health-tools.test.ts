@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HEALTH_TOOL_SCOPES, registerHealthTools } from "@/lib/mcp/health-tools";
+import type { Workout } from "@/lib/health/workouts";
 import { requireUser } from "@/lib/server/auth";
 import { listSources, mergedDays } from "@/lib/server/health-daily";
 import { resetRateLimits } from "@/lib/server/ratelimit";
 import { listSessions } from "@/lib/server/training-sessions";
+import { callMcpTool, fakeClient, workoutRow } from "@/tests/fixtures/jados-health";
 import { fakeMcpServer, mergedDayRow } from "./_daily_harness";
 
 vi.mock("@/lib/server/auth", async (orig) => ({ ...(await orig<typeof import("@/lib/server/auth")>()), requireUser: vi.fn() }));
@@ -91,6 +93,34 @@ describe("registerHealthTools", () => {
     expect((await body.run({ from, to })).content[0].text).toMatch(/real calendar dates/);
     expect(mergedDays).not.toHaveBeenCalled();
     expect(() => body.config.inputSchema.parse({ from: "2028-02-29", to: "2028-03-01" })).not.toThrow();
+  });
+
+  it("get_workouts gives a synced session and its hand-logged copy as one workout, with what only the copy knows", async () => {
+    const at = (time: string) => `2027-03-10T${time}:00.000Z`;
+    const watch = (id: string, from: string, to: string, over = {}) => workoutRow({ id, start_time: at(from), end_time: at(to), source_id: "s", active_kcal: 320, health_sources: { kind: "apple_healthkit" }, ...over });
+    const hand = (id: string, from: string, to: string, over = {}) => workoutRow({ id, start_time: at(from), end_time: at(to), rpe: 7, ...over });
+    const listed = async (...rows: unknown[]) => {
+      const { client } = fakeClient((table) => ({ data: table === "health_workouts" ? rows : [], error: null }));
+      const out = await callMcpTool(client, "get_workouts", { from: "2027-03-10", to: "2027-03-10" });
+      return (JSON.parse(out.content[0].text) as { workouts: Workout[] }).workouts.map((w) => [w.id, w.rpe, w.activeKcal, w.distanceM, w.title, w.notes]);
+    };
+    const copy = hand("copy", "18:02", "18:58", { active_kcal: 340, distance_m: 24000, title: "Legs", notes: "Left knee sore" }), session = watch("watch", "18:00", "19:00");
+    expect(await listed(session, copy)).toEqual([["watch", 7, 320, 24000, "Legs", "Left knee sore"]]);
+    expect(await listed(session, hand("copy", "18:02", "18:58"))).toEqual([["watch", 7, 320, null, null, null]]);
+    // The session keeps its own numbers. The words of both stay, and the same words are not said twice.
+    expect(await listed({ ...session, rpe: 5, distance_m: 0, title: "Legs", notes: "Easy" }, copy)).toEqual([["watch", 5, 320, 0, "Legs", "Easy\nLeft knee sore"]]);
+    expect(await listed(session, hand("a", "18:00", "18:30", { title: "Bench press", notes: "Shoulder" }), hand("b", "18:30", "19:00", { title: "Bench", notes: "" })))
+      .toEqual([["watch", 7, 320, null, "Bench press, Bench", "Shoulder"]]);
+    // Two synced parts of one hand log share its distance by length.
+    expect((await listed(watch("first", "18:00", "18:14"), watch("rest", "18:14", "18:56"), copy)).map((w) => [w[0], w[3]])).toEqual([["first", 6000], ["rest", 18000]]);
+    // A copy that began before midnight (05:00 UTC) is not listed on this day, but its session still says what it knows.
+    expect(await listed(watch("watch", "05:01", "05:46"), { ...copy, start_time: at("04:46"), end_time: at("05:46") })).toEqual([["watch", 7, 320, 24000, "Legs", "Left knee sore"]]);
+    // With a second hand log on this side of midnight, the same words still come once.
+    const night = [watch("watch", "05:01", "05:46", { title: "Strength", notes: "Easy" }), ...["04:46", "05:02"].map((from) => ({ ...copy, id: from, start_time: at(from), end_time: at("05:46") }))];
+    expect(await listed(...night)).toEqual([["watch", 7, 320, 24000, "Strength, Legs", "Easy\nLeft knee sore"]]);
+    // Another time or another kind of session is another workout, and keeps its own words.
+    const others = [hand("later", "20:00", "20:30", { notes: "Stretching" }), hand("ride", "18:02", "18:58", { modality: "endurance", title: "Ride" })];
+    expect(await listed(session, ...others)).toEqual([["watch", null, 320, null, null, null], ["later", 7, null, null, null, "Stretching"], ["ride", 7, null, null, "Ride", null]]);
   });
 
   it("sanitizes DB errors, rejects invalid tz, enforces JG-005, and scopes list_training_sessions", async () => {
