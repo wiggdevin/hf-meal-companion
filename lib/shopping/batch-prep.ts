@@ -2,6 +2,7 @@ import { aisleOf, type Aisle } from "@/lib/foods/aisle";
 import type { RecipeCandidate } from "@/lib/recipe-catalog/types";
 import type { HaveKeys } from "./cook-from-have";
 import { focusNameKey } from "./focus";
+import { isPlainTapWater, purchaseLineName } from "./purchase-form";
 
 export const BATCH_STORAGE_COPY = "Plans reuse a prepared batch for at most three days. Follow each recipe's storage instructions.";
 export const BATCH_EMPTY_COPY = "No batch found for your current recipes.";
@@ -69,10 +70,10 @@ export function batchMissing(set: Pick<BatchSet, "recipes">, have: HaveKeys): st
   for (const recipe of set.recipes) {
     if (recipe.eligibility.status !== "eligible" || recipe.ruleMark) continue;
     for (const line of recipe.ingredients) {
-      const key = foodKey(line);
-      if (!line.required || !key || seen.has(key)) continue;
-      seen.add(key);
-      if (!lineKeys(line).some((k) => have.has(k))) missing.push(line.name);
+      const key = foodKey(line), name = purchaseLineName(line), buyKey = `name:${focusNameKey(name)}`;
+      if (!line.required || isPlainTapWater(line.name) || !key || seen.has(key) || seen.has(buyKey)) continue;
+      seen.add(key).add(buyKey);
+      if (![buyKey, ...lineKeys(line)].some((k) => have.has(k))) missing.push(name);
     }
   }
   return missing;
