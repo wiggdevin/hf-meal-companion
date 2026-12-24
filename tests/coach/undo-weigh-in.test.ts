@@ -16,9 +16,10 @@ const DATE = "2026-09-19";
 const OTHER_USER = "22222222-2222-4222-8222-222222222222";
 const LEFT_ALONE = "Your weight has changed since, so Undo left it alone.";
 const WRONG_KG = 85, RIGHT_KG = 58.1;
-const server = { online: true, weights: new Map<string, number>(), deletes: 0 };
+const server = { online: true, weights: new Map<string, number>(), deletes: 0, beforeWrite: null as null | (() => Promise<void>) };
 const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (!server.online) throw new TypeError("Failed to fetch");
+  const wait = server.beforeWrite; server.beforeWrite = null; await wait?.();
   if (init?.method === "DELETE") {
     server.deletes += 1;
     return new Response(null, { status: server.weights.delete(new URL(String(input), "http://x").searchParams.get("date")!) ? 204 : 404 });
@@ -42,7 +43,7 @@ beforeEach(async () => {
   await resetTestAccount();
   globalThis.indexedDB = new IDBFactory();
   stubLocalStorage(); __resetStoreCache(); __resetWeighInDrain();
-  Object.assign(server, { online: true, weights: new Map(), deletes: 0 });
+  Object.assign(server, { online: true, weights: new Map(), deletes: 0, beforeWrite: null });
 });
 
 describe("Undo of a coach weigh-in", () => {
@@ -78,7 +79,16 @@ describe("Undo of a coach weigh-in", () => {
     expect(held()).toEqual(both(null));
   });
 
+  it.each([["no earlier weight", null], ["an earlier weight", 129]])("keeps a weight logged while the Undo request is on its way, with %s", async (_label, earlier) => {
+    if (earlier !== null) { updateDay(DATE, { weightLb: earlier }); server.weights.set(DATE, earlier); }
+    const wrong = await log(WRONG_KG);
+    server.beforeWrite = async () => { await log(RIGHT_KG); };
+    await expect(undoLogWeight(wrong)).rejects.toThrow(LEFT_ALONE);
+    expect(held()).toEqual(both(RIGHT_KG * LB_PER_KG));
+  });
+
   it("sends a correction logged offline once the phone is back, whatever Undo was tapped meanwhile", async () => {
+    updateDay(DATE, { weightLb: 129 }); server.weights.set(DATE, 129);
     const wrong = await log(WRONG_KG);
     server.online = false;
     await log(RIGHT_KG);

@@ -21,11 +21,19 @@ type WaterToken = Extract<UndoToken, { kind: "log_water" }>;
 type WeightToken = Extract<UndoToken, { kind: "log_weight" }> & { fetchImpl?: typeof fetch; previousTargetRevisionId?: string | null; targetRequestId?: string };
 type PartialTargetApplyResult = { status: "applied"; ok: true; partial: "targets"; message: string; token: WeightToken };
 const WEIGHT_UNDO_FAILED = "Weight kept — edit it in Settings";
-/** JG-024: true once the day holds another weight. A day already back on `previousLb` is a second try at the same Undo. */
-const weightChangedSince = ({ date, lb, previousLb }: WeightToken): boolean => {
-  const now = getDay(date)?.weightLb ?? null;
-  return lb !== undefined && now !== previousLb && (now === null || Math.abs(now - lb) > 0.01);
+const WEIGHT_CHANGED = "Your weight has changed since, so Undo left it alone.";
+/** JG-024: the weight logged after this card, if any. A day already back on `previousLb` is a second try at the same Undo. */
+const laterWeight = ({ date, lb, previousLb }: WeightToken): number | null => {
+  const now = getDay(date)?.weightLb;
+  return lb === undefined || now === undefined || now === previousLb || Math.abs(now - lb) <= 0.01 ? null : now;
 };
+/** A weight logged while this Undo was talking to the server: the server may have lost it, so send it again. */
+async function keepLaterWeight(h: AccountHandle, token: WeightToken): Promise<void> {
+  const later = laterWeight(token);
+  if (later === null) return;
+  await saveWeighIn(token.date, later, { tz: token.tz, fetchImpl: token.fetchImpl, account: h });
+  throw new Error(WEIGHT_CHANGED);
+}
 const actionDate = (date: string | undefined, ctx?: Pick<ApplyContext, "tz" | "now">) =>
   date || dateInZone(ctx?.now ?? new Date(), ctx?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
 async function drainOrFail(h: AccountHandle, token: WeightToken, writePrevious = false): Promise<void> {
@@ -62,16 +70,18 @@ export async function applyLogWeight(action: WeightAction, ctx: Pick<ApplyContex
 }
 export async function undoLogWeight(token: WeightToken, ctx: { now?: Date } = {}): Promise<void> {
   const h = accountHandle();
-  if (weightChangedSince(token)) throw new Error("Your weight has changed since, so Undo left it alone.");
+  if (laterWeight(token) !== null) throw new Error(WEIGHT_CHANGED);
   if (token.targetRequestId) await cancelPendingTargetRevision(token.targetRequestId, h);
   if (token.previousLb !== null) {
-    await drainOrFail(h, token, true); assertCurrent(h); updateDay(token.date, { weightLb: token.previousLb });
+    await drainOrFail(h, token, true); assertCurrent(h); await keepLaterWeight(h, token);
+    updateDay(token.date, { weightLb: token.previousLb });
   } else {
     // Drain IDB upsert before deleting so the delete is the final server write.
     await drainOrFail(h, token); assertCurrent(h);
     const deleted = await deleteMorningWeight(token.date, { fetchImpl: token.fetchImpl, account: h });
     if (!deleted.ok) throw new Error(deleted.reason);
-    assertCurrent(h); updateDay(token.date, { weightLb: undefined });
+    assertCurrent(h); await keepLaterWeight(h, token);
+    updateDay(token.date, { weightLb: undefined });
   }
   if (token.previousTargetRevisionId) {
     const revId = token.previousTargetRevisionId;
