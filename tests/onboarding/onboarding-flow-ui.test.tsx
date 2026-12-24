@@ -241,6 +241,12 @@ describe("completion drain, zero-food pilot, and device offer", () => {
     updateDay(todayIso(), { weightLb: undefined });
     v = openFlow({ onFinished: vi.fn() }, { ...base, weightKg: 154 / 2.2046226218 }); expect(shown).toEqual(plan()); v.unmount();
     expect(shown).not.toEqual(older);
+    // The number of meals, and so of proteins the plan asks for, comes from the same weigh-in.
+    h.starter.marks = allEatsMarks(); for (const id of ["p4", "p5", "p6"]) delete h.starter.marks[id];
+    const light = { ...base, mealsPerDay: undefined };
+    v = openFlow({ onFinished: vi.fn() }, light); expect(btn("Use this plan").disabled).toBe(true); v.unmount();
+    updateDay(todayIso(), { weightLb: 110 });
+    openFlow({ onFinished: vi.fn() }, light); expect(btn("Use this plan").disabled).toBe(false);
   });
 
   it("gates device offer on drain, focuses heading, supports Apple Health & Oura, and closes cleanly", async () => {

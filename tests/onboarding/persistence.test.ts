@@ -240,7 +240,7 @@ describe("the Plan step shows the plan that is saved", () => {
       today: "2026-09-01", trainingWeekdays: [1, 3, 5] });
     return { activeTargetProfile: { training, rest, pins, inputs, id: "00000000-0000-4000-8000-0000000000dd", revision: 3, effectiveFrom: "2026-09-01" } };
   };
-  it.each<[string, Partial<Settings>, OnboardingAction[], { weighInLb?: number; scaleKg?: number; weight: number; pins?: (number | null)[] }]>([
+  it.each<[string, Partial<Settings>, OnboardingAction[], { weighInLb?: number; scaleKg?: number; from?: "ingest" | "manual"; weight: number; pins?: (number | null)[] }]>([
     ["an older profile weight with a newer weigh-in", {}, [], { weighInLb: kg(62), weight: 62 }],
     ["a weigh-in known only from the target in force", fromRevision(), [], { weight: 62 }],
     ["a new weight typed over an older weigh-in", {}, [{ type: "set_weight_unit", value: "kg" }, { type: "edit_weight", value: "66" }], { weighInLb: kg(62), weight: 66 }],
@@ -250,11 +250,13 @@ describe("the Plan step shows the plan that is saved", () => {
       { type: "edit_plan", field: "proteinG", value: 150 }], { weight: 70, pins: [2400, null, 150] }],
     ["a new weight typed on a day the scale sent one", {}, [{ type: "set_weight_unit", value: "kg" }, { type: "edit_weight", value: "66" }],
       { scaleKg: 64, weight: 64 }],
+    ["a new weight typed over one typed earlier that day", {}, [{ type: "set_weight_unit", value: "kg" }, { type: "edit_weight", value: "66" }],
+      { scaleKg: 64, from: "manual", weight: 66 }],
   ])("%s", async (_, over, actions, expected) => {
     const base = answeredProfile({ ...PAST, ...over });
     saveStore({ ...defaultStore(), settings: base });
     if (expected.weighInLb) updateDay("2026-09-18", { weightLb: expected.weighInLb });
-    daily.days = expected.scaleKg ? [{ local_date: TODAY, body_mass_kg: expected.scaleKg, provenance: { body_mass: { kind: "ingest" } } }] : [];
+    daily.days = expected.scaleKg ? [{ local_date: TODAY, body_mass_kg: expected.scaleKg, provenance: { body_mass: { kind: expected.from ?? "ingest" } } }] : [];
     const state = actions.reduce(onboardingReducer, createOnboardingState(base));
     const shown = previewCompletedSettings(base, state, NOON, undefined, planWeighInKg(base, state, TODAY))!.activeTargetProfile!;
     const posted: Parameters<typeof deriveTargetRevision>[0][] = [];
