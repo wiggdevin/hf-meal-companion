@@ -88,6 +88,9 @@ async function openAndDecide(decisionLabel: string) {
 beforeEach(() => { hA = setupDomTest(ACCOUNT_A); calls = []; });
 afterEach(teardownDomTest);
 
+/** A browser takes the focus off a button once it is disabled. jsdom leaves it there, and ignores blur() on it. */
+const dropFocus = () => { const gone = document.body.appendChild(document.createElement("button")); act(() => { gone.focus(); gone.remove(); }); };
+
 describe("NutritionReview", () => {
   it("fetches on demand with no-store, renders explanations, and switches to read-only simulations", async () => {
     stubFetch(() => jsonRes(makeReview()));
@@ -237,6 +240,17 @@ describe("NutritionReview", () => {
     goneText(["Rev 2"]);
   });
 
+  it("keeps the keyboard on the review while it is read again, and leaves someone who moved on alone", async () => {
+    const replies = [() => jsonRes({ error: "server_error" }, 500), ...Array.from({ length: 4 }, () => () => jsonRes(makeReview()))];
+    let read = 0; stubFetch((call) => (call.url === REVIEW_URL ? replies[read++]() : call.url === DECIDE_URL ? jsonRes({ status: "rejected" }) : readyTarget()));
+    mountOpen(); const review = () => screen.getByRole("group", { name: "Your review" });
+    const press = async (name: string) => { const button = await screen.findByRole("button", { name }); button.focus(); fireEvent.click(button);
+      if (button.matches(":disabled")) dropFocus(); };
+    for (const name of ["Try again", "Refresh"]) { await press(name); expect(document.activeElement).toBe(review()); await screen.findByText("Rev 3"); expect(document.activeElement).toBe(review()); }
+    await press("Keep mine"); await waitFor(() => expect(document.activeElement).toBe(review()), { timeout: 3000 }); expect(read).toBe(4);
+    await press("Keep mine"); const title = screen.getByRole("button", { name: "Nutrition review" }); title.focus();
+    await waitFor(() => expect(read).toBe(5), { timeout: 3000 }); expect(document.activeElement).toBe(title);
+  });
   it("handles server errors, schema validation failures, and offline state with retry recovery", async () => {
     const replies = [
       () => jsonRes({ error: "server_error" }, 500),

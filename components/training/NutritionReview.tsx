@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import ProposalCard from "@/components/ProposalCard";
 import Button from "@/components/ui/Button";
 import CardFrame, { CardToneContext } from "@/components/ui/CardFrame";
@@ -15,7 +15,8 @@ import { fetchTargetState } from "@/lib/targets/client";
 import { settingsWithTargetRevision } from "@/lib/targets/revision";
 import { nutritionReviewSchema, type Estimate, type NutritionReviewData } from "@/lib/training/nutrition-review";
 import { useOnline } from "@/lib/use-online";
-import { AccountGate, Aside, Stack, StatCell, StatusLine, useAbortSlot } from "./ui";
+import { focusAfter } from "./place";
+import { AccountGate, Aside, StatCell, StatusLine, useAbortSlot } from "./ui";
 
 type Scenario = "current" | "partial" | "stale";
 type Trouble = "offline" | "busy" | "failed";
@@ -51,6 +52,7 @@ function NutritionReviewPanel({ h, initiallyOpen }: { h: AccountHandle; initiall
   const [said, setSaid] = useState("");
   const scenarioGroupId = useId();
   const slot = useAbortSlot(h);
+  const place = useRef<HTMLDivElement>(null);
   const load = useCallback(async (doneNote = "") => {
     if (!slot.isMounted() || !isCurrent(h)) return;
     const req = slot.begin(); setReview({ state: "reading" }); setSaid("");
@@ -78,8 +80,12 @@ function NutritionReviewPanel({ h, initiallyOpen }: { h: AccountHandle; initiall
     if (!next) { slot.cancel(); setReview({ state: "unread" }); setSaid(""); return; }
     void load();
   };
+  // What was pressed goes while the review is read again: the keyboard waits on the review itself.
+  const hold = () => { const at = document.activeElement; focusAfter(at && place.current?.contains(at) ? at : document.body, place.current); };
+  const again = () => { place.current?.focus({ preventScroll: true }); void load(); };
   const onDecided = async () => {
     if (!slot.isMounted() || !isCurrent(h)) return;
+    hold();
     setScenario("current"); const reread = load("Review refreshed.");
     try {
       const next = await fetchTargetState(fetch, h);
@@ -100,13 +106,14 @@ function NutritionReviewPanel({ h, initiallyOpen }: { h: AccountHandle; initiall
   const tr = review.state === "trouble" ? TROUBLE[review.trouble] : null;
   return (
     <Disclosure title="Nutrition review" heading={2} open={open} onOpenChange={toggle}>
-      <CardToneContext.Provider value={{ depth: 0, face: "raised" }}><Stack gap={4}>
+      <CardToneContext.Provider value={{ depth: 0, face: "raised" }}><div ref={place} tabIndex={-1} role="group" aria-label="Your review"
+        className="flex flex-col gap-4 outline-none">
         <StatusLine text={said} />
         {review.state === "reading" && <p aria-live="polite" className="m-0 text-caption text-muted">Reading nutrition review…</p>}
-        {tr && <Notice tone={tr[0]} title={tr[1]} action={{ label: "Try again", onClick: () => { void load(); } }}>{tr[2]}</Notice>}
+        {tr && <Notice tone={tr[0]} title={tr[1]} action={{ label: "Try again", onClick: again }}>{tr[2]}</Notice>}
         {data && <>
           <div className="flex items-center justify-between gap-2">
-            <Aside>{`As of ${data.date}`}</Aside><Button variant="ghost" size="sm" onClick={() => { void load(); }}>Refresh</Button></div>
+            <Aside>{`As of ${data.date}`}</Aside><Button variant="ghost" size="sm" onClick={again}>Refresh</Button></div>
           {!data.target ? <Notice tone="neutral" title="No active target revision">
             Missing profile — training and rest day calorie targets are not set yet.</Notice>
             : <CardFrame as="section" size="sm" titleAs="h3" title="Active target" aside={<Tag tone="olive">{`Rev ${data.target.rev}`}</Tag>}>
@@ -138,7 +145,7 @@ function NutritionReviewPanel({ h, initiallyOpen }: { h: AccountHandle; initiall
             {scenario === "current" && !data.proposal && <Aside>No pending target proposal.</Aside>}
           </>}
         </>}
-      </Stack></CardToneContext.Provider></Disclosure>);
+      </div></CardToneContext.Provider></Disclosure>);
 }
 function EstimateSection({ title, e, simulation, current }: { title: string; e: Estimate; simulation: boolean; current: Estimate }) {
   const [label, tone, summary] = STATUS[e.status];
