@@ -62,7 +62,10 @@ const LOCAL_FLAGS: readonly [string, string[], (string | null)?][] = [
   ["Allergic to milk, tree nuts & eggs", ["no_eggs"]], ["No eggs/soy\nNo beef", ["no_eggs", "no_soy", "no_beef"]],
   ["Peanut and egg allergy", ["no_peanuts", "no_eggs"]], ["I have soy, egg and peanut allergies", ["no_soy", "no_eggs", "no_peanuts"]],
   ["No beef, eggs and tofu are fine", ["no_beef"]], ["No eggs, soy, quick meals", ["no_eggs", "no_soy"], "minimal"],
-  ["I eat eggs, tofu and pork, no beef", ["no_beef"]],
+  ["I eat eggs, tofu and pork, no beef", ["no_beef"]], ["No beef, eggs, tofu, beans are fine", ["no_beef"]],
+  ["No pork, chicken, eggs, quinoa and rice are fine", ["no_pork"]], ["Allergic to eggs, peanuts or mango", ["no_eggs", "no_peanuts"]],
+  ["Allergic to eggs and peanuts too", ["no_eggs", "no_peanuts"]], ["Egg, soy, peanut allergies", ["no_eggs", "no_soy", "no_peanuts"]],
+  ["I love eggs and tofu\nNo meat", ["vegetarian"]], ["I love tofu and eggs because I'm vegetarian", ["vegetarian"]],
   ["Eggs, tofu, peanut allergy", ["no_peanuts"]], ["I eat eggs and tofu, peanut allergy", ["no_peanuts"]],
   ["No beef, just eggs and tofu", ["no_beef"]], ["No cooking, eggs and tofu", [], "none"], ["No pork; eggs and tofu", ["no_pork"]],
 ];

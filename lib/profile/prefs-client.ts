@@ -25,11 +25,13 @@ const PRACTICES: readonly [PreferenceFlag, RegExp][] = [
 const CLAUSE_BREAK = /[;,.!?]|\b(?:but|and|though|however|except|although|while)\b/;
 const ALLERGY = "(?:allerg(?:y|ies)|intoleran(?:ce|t))";
 const ITEM = `(?:${FOODS.map(([, foods]) => foods).join("|")}|meat|poultry|chicken|turkey|lamb|fish|seafood|salmon|tuna|milk|dairy|cheese|`
-  + "gluten|wheat|corn|sesame|mustard|nuts?|almonds?|cashews?|walnuts?|mushrooms?|onions?|garlic|tomato(?:es)?)";
+  + "gluten|wheat|corn|rice|bread|beans?|sesame|mustard|celery|nuts?|almonds?|cashews?|walnuts?|mushrooms?|onions?|garlic|tomato(?:es)?|"
+  + "bananas?|kiwis?|avocados?|strawberr(?:y|ies))";
 const JOIN = "(?:(?:\\s*[,&/]\\s*(?:(?:and|or) )?| (?:and|or) )(?:(?:any|the|also) )?)";
-const LIST_END = `(?:$|\\s*[;.!?]|\\s*,(?! ?(?:(?:and|or) )?${ITEM}\\b)| and (?!${ITEM}\\b)| (?:but|though|however|except|although|while|so|because|since|please|no|${ALLERGY})\\b)`;
+const LIST_END = `(?:$|\\s*[;.!?(]|(?:\\s*,(?! ?(?:(?:and|or) )?${ITEM}\\b)| (?:and|or) (?!${ITEM}\\b))(?![^.;!?]* are (?:all )?(?:fine|ok|okay|good|great)\\b)`
+  + `| (?:but|however|except|although|while|so|because|since|please|too|as well|at all|either|no|${ALLERGY})\\b)`;
 const LIST_JOIN = new RegExp(`(?<=\\b${ITEM})(?:${JOIN}(?=${ITEM}(?:${JOIN}${ITEM})*${LIST_END})(?!${ITEM} ${ALLERGY})`
-  + `|(?:,? and |\\s*[&/]\\s*)(?=${ITEM} ${ALLERGY}))`, "g");
+  + `|(?:,? and |\\s*[&/]\\s*|\\s*,\\s*(?=${ITEM} allergies))(?=${ITEM} ${ALLERGY}))`, "g");
 /**
  * "eggs, soy and peanuts" becomes "eggs or soy or peanuts", so one avoiding word covers the whole list.
  * Only a list of bare foods joins: "no beef, eggs and tofu are fine" stays as it is.
@@ -57,7 +59,8 @@ export function localDietSuggestion(raw: string, kept: "rules" | "symptom" | "un
   if (kept === "symptom" || mentionsSymptom(text) || MEDICAL.test(text)) return { flags: {}, cookingEffort: null };
   const flags: Partial<Record<PreferenceFlag, number>> = {};
   if (/\bno meat (except|but) fish\b/.test(text)) flags.pescatarian = 1;
-  for (const clause of joinLists(text).split(CLAUSE_BREAK).map((p) => (p ?? "").trim()).filter(Boolean)) {
+  // Read as written and with lists joined: joining can only add a rule.
+  for (const clause of `${text}; ${joinLists(text)}`.split(CLAUSE_BREAK).map((p) => (p ?? "").trim()).filter(Boolean)) {
     for (const [flag, pattern] of PRACTICES) if (pattern.test(clause) && !ENJOYS.test(clause)) flags[flag] = 1;
     for (const [flag, foods] of FOODS) if (governed(clause, foods)) flags[flag] = 1;
   }
