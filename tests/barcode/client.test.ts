@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SCAN_FORMATS, ScanUnavailable, offlineMatch, scanGtin, scanRulesStamp, toCachedRevision } from "@/lib/barcode/client";
 import type { CachedRevision } from "@/lib/db/catalog-cache";
-import { foodMembershipEpoch, foodRulesEpoch, noteFoodRulesChanged, noteFoodStatuses } from "@/lib/foods/rules-epoch";
+import { foodMembershipEpoch, foodRulesEpoch, noteFoodRulesChanged, noteFoodStatuses, noteRulesToken, recipeVerdictEpoch } from "@/lib/foods/rules-epoch";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { TEST_USER } from "@/tests/helpers/account";
 import { BASE_MATCH, GTIN, jsonRes, mockFetch, NOW_ISO, REF_ID } from "./_helpers";
@@ -45,7 +45,7 @@ describe("toCachedRevision, offlineMatch & SCAN_FORMATS", () => {
       portions: [{ id: 5, description: "1 pouch (90 g)", gramWeight: 90, isDefault: true }],
       gtin14: GTIN, food_ref_id: REF_ID, allergen_tags: ["apple"],
       policy: { verdict: "blocked", reason: "allergen:apple" },
-      rules_epoch: foodRulesEpoch(), membership_epoch: foodMembershipEpoch(), cached_at: NOW_ISO,
+      rules_epoch: foodRulesEpoch(), membership_epoch: foodMembershipEpoch(), verdict_epoch: recipeVerdictEpoch(), cached_at: NOW_ISO,
     });
     expect(CACHED.per_100g.iron).toBeNull();
     expect(offlineMatch(CACHED)).toEqual({ ...BASE_MATCH, ingredientsText: null });
@@ -82,6 +82,17 @@ describe("toCachedRevision, offlineMatch & SCAN_FORMATS", () => {
     noteFoodRulesChanged();
     const mid = toCachedRevision({ ...BASE_MATCH, policy: { verdict: "allowed" } }, GTIN, Date.now(), stamp);
     expect(offlineMatch(mid)?.policy).toEqual({ verdict: "unverified" });
+  });
+
+  it("is not verified offline once the phone has heard of rules that changed on another device", () => {
+    const token = { rulesVersion: 7, evidenceVersion: 3 };
+    noteRulesToken(token, TEST_USER);
+    const allowed = allowedRow(), blocked = toCachedRevision(BASE_MATCH, GTIN);
+    noteRulesToken(token, TEST_USER);
+    expect(offlineMatch(allowed)?.policy).toEqual({ verdict: "allowed" });
+    noteRulesToken({ ...token, rulesVersion: 8 }, TEST_USER);
+    expect(offlineMatch(allowed)?.policy).toEqual({ verdict: "unverified" });
+    expect(offlineMatch(blocked)?.policy).toEqual({ verdict: "blocked", reason: "allergen:apple" });
   });
 
   it("lists the six grocery package symbologies", () => {

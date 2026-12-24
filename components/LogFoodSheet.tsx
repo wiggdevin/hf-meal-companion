@@ -24,7 +24,7 @@ import SearchField from "@/components/ui/SearchField";
 import WorkingLine from "@/components/WorkingLine";
 import { captureActions } from "@/lib/capture-client";
 import type { CaptureMethod } from "@/lib/capture/flags";
-import { catalogSearchEnabled, getFoodDetail, toCachedRevision, type CatalogRow } from "@/lib/catalog-client";
+import { catalogSearchEnabled, getFoodDetail, isUnverified, offPlanFor, toCachedRevision, type CatalogRow } from "@/lib/catalog-client";
 import { portionPill, rowServingLine } from "@/lib/catalog/serving";
 import type { CachedPortion, CachedRevision } from "@/lib/db/catalog-cache";
 import { AccountChanged, currentAccountOrNull } from "@/lib/device/account";
@@ -64,7 +64,7 @@ type PickerState =
   | { kind: "loading" }
   | { kind: "bundled"; food: DbFood; portion: DbPortion; qty: number }
   | {
-      kind: "catalog"; revision: CachedRevision; offPlan: string[]; portion: CachedPortion | null;
+      kind: "catalog"; revision: CachedRevision; offPlan: string[]; unverified?: boolean; portion: CachedPortion | null;
       qty: number; grams: number; gramsText: string; typedPer: number | null;
       detail: FoodDetail | null; detailsOpen: boolean; ref: CatalogRef;
     };
@@ -209,8 +209,11 @@ export default function LogFoodSheet({
     const revision = usablePortions(result.kind === "ok" ? toCachedRevision(result.detail) : result.revision);
     const preferred = revision.portions.find((p) => p.isDefault) ?? revision.portions[0] ?? null;
     const startGrams = preferred ? gramsForPortion({ gramWeight: preferred.gramWeight }, 1) : 100;
+    // The answer for this food is newer than the row it was picked from. Without a signal a star has only the last scan to go by.
+    const { offPlan, unverified } = result.kind === "ok" ? { offPlan: offPlanFor(result.detail), unverified: isUnverified(result.detail) }
+      : row.unverified ? { offPlan: offPlanFor(result.revision), unverified: true } : row;
     setPicker({
-      kind: "catalog", revision, offPlan: row.offPlan, portion: preferred, qty: 1, grams: startGrams,
+      kind: "catalog", revision, offPlan, unverified, portion: preferred, qty: 1, grams: startGrams,
       gramsText: String(startGrams), typedPer: preferred ? null : 100,
       detail: result.kind === "ok" ? result.detail : null, detailsOpen: false, ref: { status: "pending" },
     });
@@ -232,7 +235,7 @@ export default function LogFoodSheet({
     void pickCatalogRow({
       key: `fav:${fav.id}`, catalogFoodId: fav.catalogFoodId, revisionId: fav.revisionId ?? null,
       description: fav.name, brand: null, sourceTile: "USDA", prefStatus: null,
-      qualityFlags: [], offPlan: [], offline: false, score: 1,
+      qualityFlags: [], offPlan: [], unverified: true, offline: false, score: 1,
     } as CatalogRow);
   }
 
@@ -373,7 +376,7 @@ export default function LogFoodSheet({
     const foodRefId = picker.ref.status === "ready" ? picker.ref.foodRefId : null;
     return (
       <LogFoodPortion revision={picker.revision}
-        subtitle={picker.offPlan.length ? offPlanLine(picker.offPlan) : undefined}
+        subtitle={picker.offPlan.length ? offPlanLine(picker.offPlan) : picker.unverified ? "Not verified — check the pack" : undefined}
         portion={picker.portion} qty={picker.qty} grams={picker.grams} gramsText={picker.gramsText}
         mode={mode} projection={projection} mealSoFar={mealSoFar}
         canCommit={canConfirmPortion(picker.grams, foodRefId, submitting)} saving={submitting}

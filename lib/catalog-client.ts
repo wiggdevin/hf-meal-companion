@@ -20,7 +20,7 @@ export type SearchResult =
 export type CatalogRow = {
   key: string; catalogFoodId: number | null; revisionId: number | null; description: string; brand: string | null;
   sourceTile: "USDA" | "MINE" | "OFF"; qualityFlags: string[]; prefStatus: "eats" | "avoid" | null; score: number;
-  offline: boolean; offPlan: string[]; offlineFoodId?: string; offlineSource?: "db" | "mine"; kcalPer100g?: number | null;
+  offline: boolean; offPlan: string[]; unverified?: boolean; offlineFoodId?: string; offlineSource?: "db" | "mine"; kcalPer100g?: number | null;
   per100g?: { kcal: number | null; protein: number | null; carbs: number | null; fat: number | null } | null;
   portions?: Portion[]; defaultPortion?: Portion | null;
 };
@@ -33,6 +33,7 @@ export const offPlanFor = (item: { description?: string; brand?: string | null; 
   const reason = item.policy?.verdict === "blocked" ? item.policy.reason : undefined;
   return reason ? [reason.replace(/^(?:allergen|category):|^rule:(?:.*:|contains_)?/, "")] : [];
 };
+export const isUnverified = (item: { policy?: { verdict: string } | null }) => item.policy?.verdict === "unverified";
 const searchUrl = (q: string, opts: SearchOptions): string => {
   const params = new URLSearchParams({ q, limit: String(opts.limit ?? 25) });
   if (opts.brand) params.set("brand", opts.brand);
@@ -101,7 +102,7 @@ export function toRows(result: SearchResult): CatalogRow[] {
     key: `catalog:${h.revisionId}`, catalogFoodId: h.catalogFoodId, revisionId: h.revisionId,
     description: h.description, brand: h.brand, sourceTile: h.source === "off" ? "OFF" : "USDA",
     qualityFlags: h.qualityFlags, prefStatus: h.prefStatus, score: h.score, offline: false,
-    offPlan: offPlanFor(h), kcalPer100g: h.kcalPer100g, per100g: h.per100g, portions: h.portions, defaultPortion: h.defaultPortion,
+    offPlan: offPlanFor(h), unverified: isUnverified(h), kcalPer100g: h.kcalPer100g, per100g: h.per100g, portions: h.portions, defaultPortion: h.defaultPortion,
   }));
 }
 export function createSearchController(opts: { debounceMs?: number } = {}): SearchController {

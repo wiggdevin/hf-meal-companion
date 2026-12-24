@@ -9,7 +9,7 @@ import { resolveScan } from "@/lib/barcode/resolve-scan";
 import * as scanCache from "@/lib/barcode/scan-cache";
 import { offlineMatch } from "@/lib/barcode/client";
 import type { CachedRevision } from "@/lib/db/catalog-cache";
-import { foodRulesEpoch, noteFoodRulesChanged } from "@/lib/foods/rules-epoch";
+import { foodRulesEpoch, noteFoodRulesChanged, noteRulesToken } from "@/lib/foods/rules-epoch";
 import { GTIN } from "./_helpers";
 
 const [A, B] = ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"];
@@ -54,6 +54,12 @@ describe("resolveScan", () => {
     fail.reject(new TypeError("offline"));
     await expect(p2).resolves.toEqual({ kind: "gone" });
     expect(scanCache.readPendingScans()).toEqual([]);
+  });
+
+  it("does not trust an answer that was on its way while the phone heard of newer rules", async () => {
+    await run(vi.fn(async () => (noteRulesToken({ rulesVersion: 9, evidenceVersion: 1 }, A), Response.json(RESOLVED))));
+    const [row] = await catalogRows(A) as CachedRevision[];
+    expect(offlineMatch(row)?.policy).toEqual({ verdict: "unverified" });
   });
 
   it("caches for A with the pre-lookup rules epoch and survives offline cache read errors", async () => {
