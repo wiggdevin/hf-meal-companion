@@ -7,7 +7,7 @@ import Field from "@/components/ui/Field";
 import Tag from "@/components/ui/Tag";
 import type { WeightUnit } from "@/lib/health/units";
 import { loadStore } from "@/lib/store";
-import { readTrainingPrefs, type DistanceUnit, type LoadKind, type SetDraft, type TrainingPrefs } from "@/lib/training/device-prefs";
+import { readSetDraft, readTrainingPrefs, type DistanceUnit, type LoadKind, type SetDraft, type TrainingPrefs } from "@/lib/training/device-prefs";
 import { loadText, parseFigure, repsText, setText, sideText, toMetres, type Typed } from "@/lib/training/figures";
 import type { PriorPerformance, TrainingSession, TrainingSet } from "@/lib/training/schema";
 import { exerciseKey, liveSets, MAX_DISTANCE_M, MAX_LOAD, MAX_SESSION_KCAL, refuseChanged, refuseUnlessActive, SET_FIGURES, setNumber } from "@/lib/training/shared";
@@ -51,6 +51,10 @@ export const afterSet = (d: SetDraft): SetDraft =>
   ({ ...d, rpe: "", side: d.side === null ? null : d.side === "left" ? "right" : "left" });
 export const draftUnit = (session: TrainingSession, prefs: TrainingPrefs, setting?: WeightUnit): WeightUnit =>
   liveSets(session).findLast((s) => s.unit !== null)?.unit ?? prefs.loadUnit ?? setting ?? "lb";
+/** The unit a set without a weight is corrected in: its suggestion's, that of the same exercise, the one last picked in this lift, or the lift's own. */
+const unitFor = (h: TrainingStore["h"], session: TrainingSession, set: TrainingSet): WeightUnit => set.suggestion?.unit
+  ?? liveSets(session).findLast((s) => s.unit !== null && exerciseKey(s.exercise) === exerciseKey(set.exercise))?.unit
+  ?? readSetDraft(h, session.id)?.unit ?? draftUnit(session, readTrainingPrefs(h), loadStore().settings.weightUnit);
 export const nextSetNumber = (session: TrainingSession, d: Pick<SetDraft, "exercise" | "side">) =>
   liveSets(session).filter((s) => s.side === d.side && exerciseKey(s.exercise) === exerciseKey(d.exercise)).length + 1;
 export function priorFigures(prior: PriorPerformance, side: SetDraft["side"], number: number): Figures {
@@ -139,8 +143,7 @@ function SetEditor({ store, session, set, name, live, storing, onDone, onEdit, o
   storing: boolean; onDone: () => void; onEdit: () => void; onStoring: (on: boolean) => void;
 }) {
   const [seen] = useState(set);
-  const [draft, setDraft] = useState<SetDraft>(() =>
-    draftOf(set, set.suggestion?.unit ?? draftUnit(session, readTrainingPrefs(store.h), loadStore().settings.weightUnit)));
+  const [draft, setDraft] = useState<SetDraft>(() => draftOf(set, unitFor(store.h, session, set)));
   const sending = useRef(false);
   const edit = (next: SetDraft) => { onEdit(); setDraft(next); };
   const [refusal, setRefusal] = useState<Refusal>(null);
