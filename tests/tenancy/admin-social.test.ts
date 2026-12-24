@@ -192,7 +192,9 @@ describe("JADOS social routes tenancy, 18+ gate, block isolation, and fail-close
     const failPost = await postsRoute.POST(req("/posts", "POST", photo("Fresh blueberry protein waffles", ownMedia)));
     expect(failPost.status).toBe(503);
     expect((await failPost.json()).error).toBe("moderation_unavailable");
-    expect(mocks.db!.removedPaths).toContain(ownMedia);
+    // The server moves an upload to its own name before the review, and removes that one.
+    expect(mocks.db!.removedPaths).toEqual([expect.stringMatching(new RegExp(`^${PROF_A}/[0-9a-f-]{36}\\.jpg$`))]);
+    expect([...mocks.db!.storageFiles.keys()].filter((p) => p.startsWith(PROF_A))).toEqual([]);
     expect(mocks.db!.signedUrlCalls).toHaveLength(0);
     expect(mocks.db!.tables["social.posts"].filter((p) => p.author_profile_id === PROF_A)).toHaveLength(0);
     expect((await commentsRoute.POST(req(`/posts/${POST_B}/comments`, "POST", { body: "Nice bowl!" }), postCtx)).status).toBe(503);

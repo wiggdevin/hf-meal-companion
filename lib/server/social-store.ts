@@ -243,8 +243,9 @@ export function normalizeSocialTags(rawTags: readonly string[] | undefined): str
 }
 export function assertOwnedMediaPath(profileId: string, path: string, label: string): string {
   const trimmed = path.trim();
-  const prefix = `${profileId}/`;
-  if (!trimmed.startsWith(prefix) || trimmed.length <= prefix.length || trimmed.includes("..")) {
+  const [folder, name, ...rest] = trimmed.split("/");
+  // One spelling per file: `<profile>//<file>` would pass every check made on `<profile>/<file>`.
+  if (folder !== profileId || !name || rest.length || !/^[0-9A-Za-z._-]+$/.test(name) || name.includes("..")) {
     throw new HttpError(400, "invalid_media_path", `${label} must belong to your profile folder.`);
   }
   return trimmed;
@@ -254,6 +255,19 @@ export async function signSocialMediaUrl(admin: SupabaseClient, path: string | n
   const { data, error } = await admin.storage.from(SOCIAL_MEDIA_BUCKET).createSignedUrl(path, SIGNED_URL_TTL_SEC);
   return error || !data?.signedUrl ? null : data.signedUrl;
 }
+/** The endings `media/upload-url` gives to uploads. */
+const MIME_BY_ENDING: ReadonlyMap<string, string> = new Map([
+  ["jpg", "image/jpeg"], ["png", "image/png"], ["webp", "image/webp"], ["mp4", "video/mp4"], ["mov", "video/quicktime"], ["webm", "video/webm"],
+]);
+/** Whether the stored file is a video, going by its own ending. Refuses a stated type or kind that says otherwise. */
+function storedVideo(path: string, kind: CreatePostInput["kind"], stated: string | null | undefined): boolean {
+  const type = MIME_BY_ENDING.get(path.slice(path.lastIndexOf(".") + 1).toLowerCase()) ?? "image/jpeg", isVideo = type.startsWith("video/");
+  if ((stated ?? "image/jpeg").startsWith("video/") !== isVideo || (stated && isVideo && stated !== type)
+    || (kind === "video") !== isVideo) {
+    throw new HttpError(400, "media_kind_mismatch", kind === "video" ? "A video post needs a video file." : "Choose Video to post a video, or add a photo.");
+  }
+  return isVideo;
+}
 async function verifyMediaExistsInBucket(admin: SupabaseClient, path: string): Promise<void> {
   const slash = path.lastIndexOf("/");
   const [folder, fileName] = slash >= 0 ? [path.slice(0, slash), path.slice(slash + 1)] : ["", path];
@@ -261,6 +275,30 @@ async function verifyMediaExistsInBucket(admin: SupabaseClient, path: string): P
   if (error) throw new HttpError(503, "storage_unavailable", "Could not verify uploaded media.");
   if (!(data ?? []).some((item: { name?: string }) => item.name === fileName)) {
     throw new HttpError(400, "media_not_found", "Uploaded media was not found in storage.");
+  }
+}
+/**
+ * Moves an upload to a name only the server knows, before it is reviewed. The uploader's link stays valid for two hours and
+ * belongs to the old name, so it can no longer reach the file that was reviewed and published.
+ */
+async function takeUpload(admin: SupabaseClient, path: string): Promise<string> {
+  await verifyMediaExistsInBucket(admin, path);
+  const slash = path.lastIndexOf("/"), dot = path.lastIndexOf(".");
+  const taken = `${path.slice(0, path.indexOf("/"))}/${randomUUID()}${dot > slash ? path.slice(dot).toLowerCase() : ""}`;
+  const { error } = await admin.storage.from(SOCIAL_MEDIA_BUCKET).move(path, taken);
+  if (error) throw new HttpError(503, "storage_unavailable", "Could not take in the uploaded media.");
+  return taken;
+}
+/** A published file's name shows in its signed address. Posting it again would move it away from the post that shows it. */
+async function refusePublishedMedia(
+  admin: SupabaseClient, authorId: string, avatar: string | null | undefined, paths: readonly string[],
+): Promise<void> {
+  if (!paths.length) return;
+  if (avatar && paths.includes(avatar)) throw new HttpError(400, "media_already_posted", "That is your profile picture. Upload it again to post it.");
+  const used = await Promise.all((["media_path", "poster_path"] as const).map((col) => mustData(
+    soc(admin, "posts").select("id").eq("author_profile_id", authorId).in(col, [...paths]).limit(1), "Could not verify uploaded media.")));
+  if (used.some((rows) => ((rows ?? []) as unknown[]).length)) {
+    throw new HttpError(400, "media_already_posted", "That photo or video is already in a post. Upload it again.");
   }
 }
 export async function removeQuarantinedMedia(admin: SupabaseClient, paths: readonly (string | null | undefined)[]): Promise<void> {
@@ -742,15 +780,22 @@ export async function createPublishedPost(
   admin: SupabaseClient, ctx: AdultSocialContext & { publicProfileId: string; profile: SocialProfilePublic }, input: CreatePostInput,
 ): Promise<SocialPostView> {
   const authorId = ctx.publicProfileId;
-  const mediaPath = input.mediaPath ? assertOwnedMediaPath(authorId, input.mediaPath, "mediaPath") : null;
-  const posterPath = input.posterPath ? assertOwnedMediaPath(authorId, input.posterPath, "posterPath") : null;
+  let mediaPath = input.mediaPath ? assertOwnedMediaPath(authorId, input.mediaPath, "mediaPath") : null;
+  let posterPath = input.posterPath ? assertOwnedMediaPath(authorId, input.posterPath, "posterPath") : null;
   if ((input.kind === "photo" || input.kind === "video") && !mediaPath) {
     throw new HttpError(400, "media_required", "Photo and video posts require uploaded media.");
   }
   const postId = randomUUID();
   let insertedRow: SocialPostDbRow;
+  // Only files this request took in are cleaned up: until then the name can belong to a published post or another request.
+  const taken: string[] = [];
+  const take = async (path: string) => { const own = await takeUpload(admin, path); taken.push(own); return own; };
   try {
-    for (const p of [mediaPath, posterPath]) if (p) await verifyMediaExistsInBucket(admin, p);
+    const isVideo = mediaPath !== null && storedVideo(mediaPath, input.kind, input.mimeType);
+    const samePoster = posterPath !== null && posterPath === mediaPath;
+    await refusePublishedMedia(admin, authorId, ctx.profileRow?.avatar_path, uniq([mediaPath, posterPath]));
+    if (mediaPath) mediaPath = await take(mediaPath);
+    if (posterPath) posterPath = samePoster ? mediaPath : await take(posterPath);
     const frames: ModerateMediaImage[] = [];
     const seen = new Set<string>();
     const addFrame = (f: ModerateMediaImage | null) => {
@@ -763,13 +808,13 @@ export async function createPublishedPost(
       if (!f) throw new HttpError(503, "storage_unavailable", `Could not download uploaded ${label} for safety review.`);
       addFrame(f);
     };
-    // Always moderate stored media bytes; client preview frames cannot bypass moderation.
-    if (mediaPath && (input.mimeType?.startsWith("image/") || input.kind === "photo")) {
+    // Always moderate stored media bytes; client preview frames cannot bypass moderation. A video's own frames come from the client.
+    if (mediaPath && !isVideo) {
       await addStored(mediaPath, input.mimeType?.startsWith("image/") ? input.mimeType : "image/jpeg", "media");
     }
     if (posterPath) await addStored(posterPath, "image/jpeg", "poster");
     for (const raw of input.previewFramesBase64 ?? []) {
-      addFrame(parseBase64Frame(raw, input.kind === "video" ? "image/jpeg" : input.mimeType));
+      addFrame(parseBase64Frame(raw, isVideo ? "image/jpeg" : input.mimeType));
     }
     if ((mediaPath || input.kind === "photo" || input.kind === "video") && !frames.length) {
       await recordModerationAudit(admin, {
@@ -793,7 +838,7 @@ export async function createPublishedPost(
       status: "published", spectrum_score: Math.min(textMod.spectrumScore, mediaMod.spectrumScore),
     }).select(POST_COLS).single(), "Could not publish post.")) as unknown as SocialPostDbRow;
   } catch (err) {
-    await removeQuarantinedMedia(admin, [mediaPath, posterPath]);
+    await removeQuarantinedMedia(admin, taken);
     throw err;
   }
   try {
