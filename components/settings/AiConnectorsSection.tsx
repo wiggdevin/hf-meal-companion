@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Sheet from "@/components/Sheet";
 import Button from "@/components/ui/Button";
 import Disclosure from "@/components/ui/Disclosure";
@@ -53,8 +53,11 @@ function Remove({ label, target, remove }: { label: string; target?: string; rem
 }
 function TokenSheet({ created, close }: { created: (t: Token) => void; close: () => void }) {
   const [raw, setRaw] = useState(""), [error, setError] = useState(""), mint = useButtonStatus();
+  // The token takes the place of the form, so the pressed button is gone: the warning takes focus and is read out.
+  const once = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (raw) once.current?.focus(); }, [raw]);
   if (raw) return <Sheet title="Copy your token" onClose={close}><div className="flex flex-col gap-4">
-    <p className={CAPTION}>This is the only time you can see this token. Save it in a password manager.</p>
+    <p ref={once} tabIndex={-1} className={`outline-none ${CAPTION}`}>This is the only time you can see this token. Save it in a password manager.</p>
     <code className="well select-all break-all p-3 text-caption text-charcoal">{raw}</code>
     <Copy text={raw} target="token" /><Button variant="primary" onClick={close}>Done</Button>
   </div></Sheet>;
