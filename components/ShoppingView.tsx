@@ -69,7 +69,8 @@ export default function ShoppingView({
     pantryFocusId.current = null;
     reveal([...pantryRef.current.querySelectorAll<HTMLElement>("[data-pantry-reconfirm]")].find((el) => el.dataset.pantryReconfirm === id) ?? pantryRef.current);
   }, [tab, serials.pantryFocus]);
-  useEffect(() => { if (serials.reveal) reveal(resultRef.current); }, [serials.reveal]);
+  // Nothing to show when the plan changed while its preview loaded: leave the person in the field they are typing in.
+  useEffect(() => { if (serials.reveal && resultRef.current?.childElementCount) reveal(resultRef.current); }, [serials.reveal]);
   useEffect(() => {
     if (!serials.accepted || !topRef.current) return;
     const top = topRef.current;

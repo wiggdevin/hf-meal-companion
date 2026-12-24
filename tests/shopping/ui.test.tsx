@@ -181,8 +181,8 @@ describe("shopping UI", () => {
     "drops a preview when %s change while it loads, and shows the next one", async (_what, change) => {
       const first = held<ReturnType<typeof emptyPv>>(); const preview = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(emptyPv());
       rv({ actions: viewActions({ preview }) }); openPlan(); clickBtn("Preview changes");
-      await change(); await act(async () => { first.resolve(emptyPv()); });
-      expect(qBtn("Accept plan and list")).toBeNull();
+      await change(); const field = qLbl("People"); field?.focus(); await act(async () => { first.resolve(emptyPv()); });
+      expect(qBtn("Accept plan and list")).toBeNull(); if (field) expect(document.activeElement).toBe(field);
       if (!qBtn("Preview changes")) openPlan();
       clickBtn("Preview changes"); expect(await fBtn("Accept plan and list")).toBeTruthy(); expect(preview).toHaveBeenCalledTimes(2);
       expect(preview.mock.calls[1][0]).not.toEqual(preview.mock.calls[0][0]);
