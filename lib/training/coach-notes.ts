@@ -1,5 +1,6 @@
 // Coach voice notes: what the phone and the server agree on (GET/POST /api/training/coach).
 import { z } from "zod";
+import { INVITE_TOKEN } from "@/lib/training/limits";
 import { exerciseKey } from "@/lib/training/shared";
 
 export const NOTE_SECONDS = 180;
@@ -9,7 +10,6 @@ export const NOTE_BYTES = 6 * 1024 * 1024;
 export const NOTE_ITEMS = 8;
 export const NOTE_DAYS = 14;
 export const NOTE_MIME = "audio/mp4";
-export const INVITE_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 const words = (max: number) => z.string().trim().min(1).max(max).refine((v) => !/[\0\p{Cs}]/u.test(v), "unsupported character");
 const day = z.iso.date();
