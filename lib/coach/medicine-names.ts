@@ -16,7 +16,7 @@ export const US_MEDICINE_NAMES: readonly string[] = [
 ];
 /** Read by the medical deflection only. */
 export const DIABETES_MEDICINE_NAMES: readonly string[] = [
-  "metformin", "glipizide", "glyburide", "glimepiride", "gliclazide", "jardiance", "empagliflozin", "farxiga", "dapagliflozin", "invokana",
+  "metformin", "glipizide", "glyburide", "glimepiride", "gliclazide", "glucotrol", "amaryl", "jardiance", "empagliflozin", "farxiga", "dapagliflozin", "invokana",
   "humalog", "novolog", "novorapid", "humulin", "novolin", "admelog", "apidra", "fiasp", "lyumjev", "afrezza",
   "lantus", "basaglar", "toujeo", "tresiba", "levemir", "semglee",
 ];

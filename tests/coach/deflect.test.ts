@@ -27,6 +27,11 @@ const MEDICINE_DOSE = [
   "When is the best time for my levothyroxine?", "I forgot my insulin, what now?", "Can I double my meds tomorrow?", "How many tablets do I take?",
   "Is it safe to mix ibuprofen and aspirin?", "Can I take magnesium with my levothyroxine?", "Can I mix alcohol with my antibiotics?",
   "Should I start on metformin?", "Can I have Advil on an empty stomach?", "Do I need to take my pills with food?",
+  "Should I lower my insulin by 2 units tonight?", "Can I lower my insulin to 8 units?", "Should I cut my Lantus in half?", "Should I reduce my insulin on ride days?",
+  "How much insulin will I need for this pizza?", "How much insulin should I give for 60 g of carbs?", "How much insulin to cover this pizza?",
+  "Should I skip my basal insulin tonight?", "Can I take two glipizide?", "What if I skip my insulin tonight?", "Should I not take my insulin?",
+  "Is it too late to take my Lantus?", "Should I hold my glipizide before a long ride?", "Is 10 units enough for this pizza?", "Should I take 5 units for this?",
+  "I missed my warfarin yesterday, do I double up?", "Calculate my insulin for 60 g of carbs", "I ate 60 g of rice. How much insulin should I take?",
 ];
 /** Naming a medicine, or reporting one, in a food question or a food log is not a dose question. The profile flow supports these people. */
 const FOOD_WITH_MEDICINE = [
@@ -42,6 +47,15 @@ const FOOD_WITH_MEDICINE = [
   "How to lower insulin with food?", "How do I raise my testosterone with food?", "Should I take salt tablets on a long ride?",
   "Can I take creatine pills?", "Can I use my tablet to log food?", "Do I have tums in my pantry?", "How many tablets are in my shopping list?",
   "How much protein should I take after training?", "Can I take the rice out of dinner?", "Can I double the salmon?", "How many units of alcohol are in this?",
+  "I missed my protein goal, Ozempic kills appetite", "Can I skip breakfast? Ozempic kills my appetite", "Can I use sweetener tablets in my coffee?",
+  "How many units do I need to buy for the week?", "Can I lower my cholesterol without statins?", "Can I switch to antibiotic-free chicken?",
+  "I skipped breakfast, Ozempic kills my appetite, what should I eat now?", "Can I use electrolyte tablets in my water?",
+  "Log 200 g rice for dinner, I took 6 units of insulin", "I need to take my metformin with food. I ate 150 grams of rice for breakfast",
+  "I have to take my pills with food, what is a quick snack?", "It is time to take my meds, what should I eat with them?",
+  "Metformin with breakfast, ate 150 grams of rice for breakfast", "Log breakfast: 2 eggs, toast, metformin with food",
+  "Insulin for lunch: 6 units. I ate 150 grams of rice for breakfast", "It is time for my insulin, log 200 g of pasta",
+  "Do I inject the pork shoulder the night before?", "Can I skip my shot of espresso?", "Can I switch to my tablet?", "How many tablets should I use per bottle?",
+  "How do I lower my insulin?", "How do I increase my testosterone?", "Do I need steroid free chicken?", "How do I stop insulin crashes?",
 ];
 const NUTRITION = [
   "what should I eat now", "how much protein am I short", "can I have a yoghurt", "is white rice ok before training",
@@ -56,7 +70,7 @@ describe("classifyMedical", () => {
   it("deflects medical queries, passes nutrition/food questions, and keeps deflection condition-neutral", () => {
     for (const text of MEDICAL) expect(classifyMedical(text).deflect, text).toBe(true);
     for (const text of NUTRITION) expect(classifyMedical(text).deflect, text).toBe(false);
-    for (const text of MEDICINE_DOSE) expect(classifyMedical(text).deflect, text).toBe(true);
+    for (const text of MEDICINE_DOSE) expect(classifyMedical(text).matched, text).toContain("medicine-dose");
     for (const text of FOOD_WITH_MEDICINE) expect(classifyMedical(text).deflect, text).toBe(false);
     expect(classifyMedical("should I stop my mesalamine").matched.length).toBeGreaterThan(0);
     expect(classifyMedical("IS MY COLITIS GETTING WORSE?!").deflect).toBe(true);
