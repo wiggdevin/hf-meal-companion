@@ -6,6 +6,7 @@ import Basket from "@/components/jados/Basket";
 import { runBatch } from "@/components/ShoppingList";
 import type { ShoppingPreviewData } from "@/components/ShoppingPreview";
 import ListTab from "@/components/shopping/tabs/ListTab";
+import { rebaseDraft } from "@/components/shopping/root-helpers";
 import PantryTab from "@/components/shopping/tabs/PantryTab";
 import PlanTab from "@/components/shopping/tabs/PlanTab";
 import { useRecallAlerts } from "@/components/shopping/useRecallAlerts";
@@ -37,13 +38,8 @@ export default function ShoppingView({
   buildSlot, onPantryPhoto, extras, recipeSearch,
 }: ShoppingViewProps) {
   const [draft, setDraft] = useState(initialDraft);
-  const ext = { title: initialDraft.title, currency: initialDraft.currency, budgetAmount: initialDraft.budgetAmount,
-    priceMode: initialDraft.priceMode };
-  const [seenExt, setSeenExt] = useState(ext);
-  if (seenExt.title !== ext.title || seenExt.currency !== ext.currency || seenExt.budgetAmount !== ext.budgetAmount
-    || seenExt.priceMode !== ext.priceMode) {
-    setSeenExt(ext); setDraft((cur) => ({ ...cur, ...ext }));
-  }
+  const [seenDraft, setSeenDraft] = useState(initialDraft);
+  if (seenDraft !== initialDraft) { setSeenDraft(initialDraft); setDraft((cur) => rebaseDraft(cur, seenDraft, initialDraft)); }
   const [tab, setTab] = useState<ShopTab>("list"), [busy, setBusy] = useState(false);
   const [prepared, setPrepared] = useState<{ revision: number; data: ShoppingPreviewData } | null>(null);
   const [error, setError] = useState<string | null>(null), [pantryError, setPantryError] = useState<string | null>(null);
