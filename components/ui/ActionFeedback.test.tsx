@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
 import { clickBtn, deferred, flush, role } from "@/tests/helpers/coloc/components/ui/_test-helpers";
@@ -143,6 +144,36 @@ describe("useActionFeedback and ActionFeedbackToast", () => {
     gone = true; await act(async () => { first.resolve(); await sr1; }); const out = await act(async () => sr2);
     expect([s2.mock.calls.length, out.ok, sr.current.notice, sr.current.phaseFor("eaten:meal-2"), vib().mock.calls.length])
       .toEqual([0, false, null, "idle", 1]);
+  });
+
+  it.each([
+    ["is saved", true, {}], ["is saved with an Undo", true, { undo: { action: () => {} } }], ["fails", false, {}],
+  ] as const)("starts no timer when a write %s after its screen has closed", async (_how, saved, more) => {
+    const op = deferred<string>(), { result, unmount } = renderHook(() => useActionFeedback());
+    let settled!: ReturnType<typeof result.current.run<string>>;
+    act(() => { settled = result.current.run(() => op.promise, { kind: "commit", successMessage: "Saved.", ...more }); });
+    await act(async () => { await flush(); }); unmount();
+    await act(async () => { if (saved) op.resolve("saved"); else op.reject(new Error("offline")); await settled; });
+    expect((await settled).ok).toBe(saved); expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("starts no timer for an Undo that joins an earlier error after its screen has closed", async () => {
+    const op = deferred(), { result, unmount } = renderHook(() => useActionFeedback()); let first!: Promise<unknown>, second!: Promise<unknown>;
+    act(() => {
+      first = result.current.run(...fail("First did not save.", true));
+      second = result.current.run(() => op.promise, { kind: "commit", queue: true, successMessage: "Second saved.", undo: { action: () => {} } });
+    });
+    await act(async () => { await first; await flush(); }); expect(result.current.notice?.message).toBe("First did not save."); unmount();
+    await act(async () => { op.resolve(); await second; }); expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("still ends the confirmation and the notice under Strict Mode, which runs every effect twice", async () => {
+    const { result: r } = renderHook(() => useActionFeedback(), { wrapper: StrictMode });
+    await act(async () => { await r.current.run(async () => "ok", { kind: "commit", successMessage: "Saved.", confirm: "notice" }); });
+    expect([r.current.phase, r.current.notice?.message]).toEqual(["success", "Saved."]);
+    act(() => vi.advanceTimersByTime(1_600)); expect([r.current.phase, r.current.notice]).toEqual(["idle", null]);
+    await act(async () => { await r.current.run(...fail("That did not save.")); }); expect(r.current.phase).toBe("failed");
+    act(() => vi.advanceTimersByTime(5_000)); expect(r.current.phase).toBe("idle");
   });
 
   it("notify handles success/Undo timeouts and persistent error dismiss; toast announces alert and Undo", () => {
