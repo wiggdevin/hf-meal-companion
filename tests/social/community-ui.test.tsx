@@ -173,7 +173,10 @@ describe("ProfilePanel", () => {
     // Off and on again here is a choice made here, so it is sent, even where the screen already said on.
     for (let i = 0; i < 3; i++) fireEvent.click(weightSwitch);
     fireEvent.click(screen.getByRole("button", { name: "Save profile" }));
+    // Locked while saving, so the note after the save never covers a tap it did not send.
+    expect((weightSwitch as HTMLButtonElement).disabled).toBe(true);
     await waitFor(() => expect(sent()).toHaveLength(2));
+    await waitFor(() => expect((weightSwitch as HTMLButtonElement).disabled).toBe(false));
     expect(sent()[1]).toEqual({ weight_milestone: true, avg_meal_cost: false, active_streak: false });
   });
 });

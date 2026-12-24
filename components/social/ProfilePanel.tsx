@@ -92,21 +92,17 @@ export default function ProfilePanel({
   async function handleSave(e: FormEvent) {
     e.preventDefault();
     if (saving || leaving || !me.profile) return;
-    setSaving(true); setError(null); setSavedNote(null); setTouched(new Set());
+    setSaving(true); setError(null); setSavedNote(null);
     try {
       const updated = await saveSocialProfile({
         handle: me.profile.handle, displayName: draft.displayName.trim() || me.profile.displayName,
         bio: draft.bio.trim(), tribe: draft.tribe, city: draft.city.trim() || null, consents: choices(),
       });
-      if (updated.consents) {
-        // A switch tapped during the save keeps its new position.
-        setConsents((now) => Object.fromEntries(FLEX_META.map(({ metric }) =>
-          [metric, now[metric] === consents[metric] ? updated.consents[metric] : now[metric]])) as Record<FlexMetric, boolean>);
-      }
+      // The switches are locked during a save, so the answer covers every choice made here.
+      if (updated.consents) setConsents({ ...updated.consents });
+      setTouched(new Set());
       onSaved(updated); setSavedNote("Profile and Flex Chip settings saved.");
-    } catch (c) {
-      setTouched((now) => new Set([...touched, ...now])); setError(qualityOrErrMsg(c, "Could not save profile."));
-    } finally { setSaving(false); }
+    } catch (c) { setError(qualityOrErrMsg(c, "Could not save profile.")); } finally { setSaving(false); }
   }
 
   async function handleToggleCircle(c: SocialCircle) {
@@ -154,7 +150,7 @@ export default function ProfilePanel({
                     {on && <Tag tone="sage" size="md">{badge ? badge.displayValue : "Verified preview pending logs"}</Tag>}
                   </div>
                   <Button variant={on ? "secondary" : "tertiary"} size="sm" role="switch" aria-checked={on}
-                    aria-label={`Share ${item.title}`}
+                    aria-label={`Share ${item.title}`} disabled={saving}
                     onClick={() => {
                       setTouched((prev) => new Set(prev).add(item.metric));
                       setConsents((prev) => ({ ...prev, [item.metric]: !prev[item.metric] }));
