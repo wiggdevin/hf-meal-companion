@@ -125,7 +125,7 @@ describe("shopping client requests and ruleMark wire validation", () => {
       { id: "i1", name: "Peanut butter", identity: id, ruleMark: blocked }, { id: "i2", name: "Rice", identity: id },
     ] });
     expect((await listPantry()).map((i) => i.ruleMark)).toEqual([blocked, null]);
-    serveBodies({ items: [] }, { item: { id: "i3", name: "Granola", identity: id, ruleMark: unknown } });
-    expect((await confirmPantryForLine({ id: "l1", name: "Granola", identity: id } as ShoppingLine, 200)).ruleMark).toEqual(unknown);
+    serveBodies({ item: { id: "i3", name: "Granola", identity: id, ruleMark: unknown } });
+    expect((await confirmPantryForLine({ id: "l1", name: "Granola", identity: id } as ShoppingLine, 200, [])).ruleMark).toEqual(unknown);
   });
 });
