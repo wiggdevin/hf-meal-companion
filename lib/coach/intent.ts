@@ -144,12 +144,22 @@ export const minArgumentConfidence = (v: ClassifiedIntentResult) => {
   const c = Object.values(v.argConfidence ?? {});
   return c.length === 0 ? 1 : Math.min(...c);
 };
-/** "Push my workout back 30 minutes" is no wish to move the meals. */
-const aboutTraining = (message: string) => /\b(?:workout|training|gym|session|lift|run|ride)s?\b/i.test(message) && !/\b(?:meal|breakfast|lunch|dinner|snack|food|eat)/i.test(message);
+const SHIFT_VERB = /\b(?:push|mov(?:e|ing)|shift|delay|postpone|bump|slide|bring|pull)(?:ing)?\b\s*(?:(?:back|forward|up|out)\b\s*)?/i;
+/** What ends the words for the thing that moves: how far, in which direction, or why. */
+const SHIFT_END = /\b(?:back|forward|later|earlier|sooner|up|out|by|to|until|till|from|for|so|because|since|after|before|and|if|an?|half|about|around|\d+|[a-z]*(?:teen|ty)|one|two|three|five|ten)\b|[.,;:!?]/i;
+const MEAL_WORD = /\b(?:meal|breakfast|brunch|lunch|dinner|supper|snack|food|eating)s?\b/i;
+const WHOLE_DAY = /^(?:(?:my|the|this|all|whole|entire|rest|remaining|other|of|today['’]?s|next|daily|current|day['’]?s)\s+)*(?:day|today|schedule|plan|timeline|times?|everything|things|stuff|all|rest|it|them|that|this)(?:\s+(?:today|else|left|please))*$/i;
+const TRAINING_WORD = /\b(?:workout|training|gym|session|lift|run|ride|cardio|yoga|swim|exercise|leg day)s?\b/i;
+/** "Push my workout back 30 minutes" is no wish to move the meals. An unknown thing counts as another thing: the model then answers. */
+export function shiftsMeals(message: string): boolean {
+  const verb = SHIFT_VERB.exec(message), rest = verb ? message.slice(verb.index + verb[0].length) : "", end = SHIFT_END.exec(rest);
+  const thing = (end ? rest.slice(0, end.index) : rest).trim();
+  return thing ? MEAL_WORD.test(thing) || WHOLE_DAY.test(thing) : MEAL_WORD.test(message) || !TRAINING_WORD.test(message);
+}
 export function intentFallbackReason(value: ClassifiedIntentResult, message = ""): IntentFallbackReason {
   if (!MECHANICAL_INTENTS.includes(value.intent)) return "clarifying";
   if (value.args.missing?.length) return "missing_arg";
-  if (value.intent === "shift_schedule" && aboutTraining(message)) return "clarifying";
+  if (value.intent === "shift_schedule" && !shiftsMeals(message)) return "clarifying";
   const threshold = value.intent === "suggest_options" || value.intent === "show_chart" ? FAST_PATH_CONFIDENCE_SUGGEST : FAST_PATH_CONFIDENCE_MUTATING;
   if (value.confidence < threshold || minArgumentConfidence(value) < FAST_PATH_ARGUMENT_CONFIDENCE) return "below_threshold";
   return value.intent === "suggest_options" && suggestionHasWish(value, message) ? "clarifying" : "none";

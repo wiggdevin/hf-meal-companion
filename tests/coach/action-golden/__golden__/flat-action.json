@@ -150,6 +150,14 @@
       "minimum": 0,
       "type": "integer"
     },
+    "moves": {
+      "items": {
+        "maxLength": 40,
+        "type": "string"
+      },
+      "maxItems": 7,
+      "type": "array"
+    },
     "name": {
       "maxLength": 120,
       "type": "string"
@@ -238,9 +246,6 @@
     },
     "title": {
       "maxLength": 120,
-      "type": "string"
-    },
-    "to": {
       "type": "string"
     },
     "trainingWeekdays": {

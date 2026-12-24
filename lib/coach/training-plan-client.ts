@@ -6,7 +6,7 @@ import { readAccountItem } from "@/lib/device/account-storage";
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { activeProgramProgress, programDayOn, programOver, readActiveProgram, workoutOn } from "@/lib/training/active-program";
 import { guideSummary } from "@/lib/training/guide-text";
-import { parseSchedule, plannedOn, SCHEDULE_KEY } from "@/lib/training/schedule";
+import { parseSchedule, plannedOn, SCHEDULE_KEY, SCHEDULE_WEEKS } from "@/lib/training/schedule";
 
 /** The same days that Train and Today show. A plan that does not fit the wire is left out: the coach then knows that it cannot see one. */
 export function readTrainingPlan(account: AccountHandle, today: string): TrainingPlan | undefined {
@@ -20,8 +20,10 @@ export function readTrainingPlan(account: AccountHandle, today: string): Trainin
       const day = program && !programOver(program, date) ? programDayOn(program, date) : null;
       return [w.name, { name: w.name, kind: day && w.kind, minutes: w.minutes, guide: day && guideSummary(day.guide), exercises: [...(w.exercises ?? [])] }];
     }));
+    const spans = [...(program ? [{ from: program.schedule.start, weeks: program.weeks }] : []), ...(schedule ? [{ from: schedule.start, weeks: SCHEDULE_WEEKS }] : [])];
+    const covers = spans.length ? { from: spans.map((s) => s.from).sort()[0], to: spans.map((s) => shiftCalendarDay(s.from, s.weeks * 7 - 1)).sort().at(-1)! } : null;
     const runs = program && today >= program.schedule.start && !programOver(program, today);
-    const plan = trainingPlanSchema.safeParse({ ...(runs ? { program: { name: program.name, week: activeProgramProgress(program, today).week, weeks: program.weeks } } : {}), days: planned.map((p) => ({ date: p.date, workout: p.workout.name })), workouts: [...each.values()] }).data;
+    const plan = trainingPlanSchema.safeParse({ ...(runs ? { program: { name: program.name, week: activeProgramProgress(program, today).week, weeks: program.weeks } } : {}), ...(covers ? { covers } : {}), days: planned.map((p) => ({ date: p.date, workout: p.workout.name })), workouts: [...each.values()] }).data;
     return plan && JSON.stringify(plan).length <= PLAN_MAX_CHARS ? plan : undefined;
   } catch { return undefined; }
 }

@@ -51,7 +51,7 @@ export const coachActionWireSchemaFor = (today?: string) => SCHEMAS.wireFor(toda
 export const coachActionWireSchema = coachActionWireSchemaFor();
 export const groundedCoachActionSchema = SCHEMAS.replay as unknown as z.ZodType<CoachAction>;
 
-const DIRECT_ACTION_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:logged|added|removed|moved|updated|deleted|saved)\b/i;
+const DIRECT_ACTION_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:logged|added|removed|moved|updated|deleted|saved|swapped|switched|rescheduled|shifted|pushed)\b/i;
 const QUALIFIED_ACTION_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:changed|set)\b(?=[^.!?]*(?:\d+(?:\.\d+)?\s*(?:g|grams?)\b|\b(?:meal|slot|item|breakfast|lunch|dinner)\b))/i;
 export const claimsAction = (text: string): boolean => DIRECT_ACTION_CLAIM.test(text) || QUALIFIED_ACTION_CLAIM.test(text);
 

@@ -3,7 +3,7 @@ import type { CoachAction } from "@/lib/coach/actions";
 import { dayLabel } from "@/lib/coach/actions/copy";
 import { dateInZone, type ApplyContext, type ApplyResult, type UndoToken, type UndoWriteContext } from "@/lib/coach/apply-shared";
 import { accountHandle, assertCurrent } from "@/lib/device/account";
-import { moveWorkout, undoWorkoutMove } from "@/lib/training/move-client";
+import { moveWorkouts, undoWorkoutMove } from "@/lib/training/move-client";
 
 type MoveAction = Extract<CoachAction, { kind: "move_workout" }>;
 type MoveToken = Extract<UndoToken, { kind: "move_workout" }>;
@@ -12,12 +12,11 @@ type MoveToken = Extract<UndoToken, { kind: "move_workout" }>;
 export async function applyMoveWorkout(action: MoveAction, ctx: Pick<ApplyContext, "account" | "tz" | "now">): Promise<ApplyResult> {
   const account = ctx.account ?? accountHandle(); assertCurrent(account);
   const today = dateInZone(ctx.now ?? new Date(), ctx.tz); if (!today) return { status: "failed", reason: "That did not save." };
-  const done = moveWorkout(account, action, today);
+  const done = moveWorkouts(account, action, today);
   if (done.state === "refused") return { status: "failed", reason: done.reason };
-  const { swapped, weeks } = done.moved;
-  const count = (n: number) => `${n} ${n === 1 ? "week" : "weeks"}`;
-  const notices = action.everyWeek ? [`Changed ${count(weeks)} of your plan.`, ...swapped.map((other) => `${other.name} took its old day in ${count(other.weeks)}.`)]
-    : swapped.map((other) => `${other.name} is on ${dayLabel(action.from)} now.`);
+  const { swapped, weeks } = done.moved, count = (n: number) => `${n} ${n === 1 ? "week" : "weeks"}`;
+  const notices = [...(action.everyWeek ? [`Changed ${count(weeks)} of your plan.`] : []),
+    ...swapped.map(({ name, to }) => to.length === 1 ? `${name} is on ${dayLabel(to[0])} now.` : `${name} changed days too, in ${count(to.length)}.`)];
   return { status: "applied", token: { kind: "move_workout", ...done.receipt }, ...(notices.length ? { notices } : {}) };
 }
 

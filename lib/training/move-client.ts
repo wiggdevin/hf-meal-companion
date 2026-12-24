@@ -1,16 +1,14 @@
-// Moves a planned workout to another day of the plan that this phone holds, and takes that move back.
+// Moves planned workouts to other days of the plan that this phone holds, and takes that back.
 import { isAccountClosing, isCurrent, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { parseProgramDoc, plannedDay, PROGRAM_CHANGED, PROGRAM_DOC_KEY } from "@/lib/training/active-program";
-import { askProblem, moveProblem, originOf, placeOf, withMove, type WorkoutMove } from "@/lib/training/moves";
+import { NO_WORKOUT, planMoves, type MoveAsk, type PlannedMoves, type WorkoutMove } from "@/lib/training/moves";
 import { parseSchedule, SCHEDULE_CHANGED, SCHEDULE_KEY, SCHEDULE_WEEKS, scheduleDates } from "@/lib/training/schedule";
 
 /** `plan` names the plan that was changed, so an Undo never writes into the one that took its place. */
 export type MoveReceipt = { key: typeof PROGRAM_DOC_KEY | typeof SCHEDULE_KEY; plan: string; before: WorkoutMove[]; after: WorkoutMove[] };
-/** `weeks`: in how many weeks it moves. Each of `swapped` stood on the new day in that many of them, and takes the old one. */
-export type MovedWorkout = { name: string; weeks: number; swapped: { name: string; weeks: number }[] };
-export type MoveResult = { state: "moved"; moved: MovedWorkout; receipt: MoveReceipt } | { state: "refused"; reason: string };
+export type MoveResult = { state: "moved"; moved: Omit<PlannedMoves, "after">; receipt: MoveReceipt } | { state: "refused"; reason: string };
 
 /** A program and a week planned by name, each as: what does it plan for a date, before any move? */
 type Plan = { key: MoveReceipt["key"]; event: string; id: string; doc: { moves?: WorkoutMove[] }; start: string; end: string; planned: (date: string) => string | null };
@@ -32,7 +30,6 @@ function planFor(h: AccountHandle, date: string): Plan | null {
   const week = planAt(h, SCHEDULE_KEY);
   return week && program && week.start < program.end ? { ...week, start: program.end } : week;
 }
-const standsOn = (plan: Plan, moves: readonly WorkoutMove[], date: string): string | null => { const origin = originOf(moves, date); return origin === null ? null : plan.planned(origin); };
 function save(h: AccountHandle, plan: Plan, moves: WorkoutMove[]): boolean {
   const { moves: _old, ...doc } = plan.doc;
   if (!writeAccountItem(h, plan.key, JSON.stringify({ ...doc, ...(moves.length ? { moves } : {}) }))) return false;
@@ -40,33 +37,13 @@ function save(h: AccountHandle, plan: Plan, moves: WorkoutMove[]): boolean {
   return true;
 }
 
-const NONE = "No workout is planned on that day.";
-/** `everyWeek`: this workout, wherever it stands, in this week and each week that is left. The plan itself keeps its weekdays, so the
- *  weeks behind stay as they were. `workout`: the name that the person was told. */
-export function moveWorkout(h: AccountHandle, ask: { from: string; to: string; everyWeek?: boolean; workout?: string }, today: string): MoveResult {
-  const refused = (reason: string) => ({ state: "refused" as const, reason }), wrong = askProblem(ask); if (wrong) return refused(wrong);
-  const plan = planFor(h, ask.from), before = plan?.doc.moves ?? []; if (!plan) return refused(NONE);
-  const weeksOf = Array.from({ length: ask.everyWeek ? SCHEDULE_WEEKS : 1 }, (_, n) => n * 7), wanted = ask.workout?.trim();
-  // The workout that stands on the day. For every week also the one that the plan gives that day, when it was moved away from there.
-  const found = weeksOf.flatMap((days) => {
-    const date = shiftCalendarDay(ask.from, days);
-    return [originOf(before, date), ...(ask.everyWeek ? [date] : [])].flatMap((own) => { const name = own && plan.planned(own); return name ? [{ name, origin: shiftCalendarDay(own, -days) }] : []; });
-  });
-  if (!found.length) return refused(NONE);
-  const mine = found.find((f) => wanted === undefined || f.name === wanted); if (!mine) return refused("Your training plan changed since then, so nothing moved. Ask again.");
-  const { name, origin } = mine;
-  let after = before, weeks = 0, why: string | null = null; const swapped = new Map<string, number>();
-  for (const days of weeksOf) {
-    const own = shiftCalendarDay(origin, days), move = { from: placeOf(after, own), to: shiftCalendarDay(ask.to, days) }, there = standsOn(plan, after, move.to);
-    if (plan.planned(own) !== name) continue;
-    const no = move.to < plan.start || move.to >= plan.end ? "Your training plan does not cover that day." : moveProblem(move, name, there, today);
-    if (no) { why ??= no; continue; }
-    after = withMove(after, move, (date) => plan.planned(date) !== null); weeks += 1;
-    if (there !== null) swapped.set(there, (swapped.get(there) ?? 0) + 1);
-  }
-  if (weeks === 0) return refused(why ?? NONE);
-  if (!save(h, plan, after)) return refused("This phone could not store the change. Free some space and try again.");
-  return { state: "moved", moved: { name, weeks, swapped: [...swapped].map(([other, times]) => ({ name: other, weeks: times })) }, receipt: { key: plan.key, plan: plan.id, before, after } };
+/** The plan itself keeps its weekdays, so the weeks behind stay as they were. */
+export function moveWorkouts(h: AccountHandle, ask: MoveAsk, today: string): MoveResult {
+  const plan = planFor(h, ask.moves[0].from), before = plan?.doc.moves ?? []; if (!plan) return { state: "refused", reason: NO_WORKOUT };
+  const done = planMoves({ ...plan, moves: before }, ask, today);
+  if ("reason" in done) return { state: "refused", reason: done.name && ask.moves.length > 1 ? `${done.name}: ${done.reason}` : done.reason };
+  const { after, ...moved } = done; if (!save(h, plan, after)) return { state: "refused", reason: "This phone could not store the change. Free some space and try again." };
+  return { state: "moved", moved, receipt: { key: plan.key, plan: plan.id, before, after } };
 }
 
 /** Only while the plan is as the move left it: a later move, or another plan, stays. */

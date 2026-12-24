@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import Training from "@/components/jados/Training";
 import { bindAccount, unbindAccount, type AccountHandle } from "@/lib/device/account";
 import { writeAccountItem } from "@/lib/device/account-storage";
-import { moveWorkout } from "@/lib/training/move-client";
+import { moveWorkouts } from "@/lib/training/move-client";
 import { buildProgramFromTemplate, toggleProgramWeekday } from "@/lib/training/program-builder";
 import { commitProgram } from "@/lib/training/program-client";
 import type { RoutineSave } from "@/lib/training/routines-client";
@@ -61,5 +61,5 @@ it("marks where a workout was moved to, and keeps the move when only the name ch
   press("3 days"); expect(lit()).toBe("10,12,14"); press("Replace schedule"); expect(lit()).toBe("10,12,14");
   press("Undo"); expect(lit()).toBe("11,13"); cleanup();
   await commitProgram(h, buildProgramFromTemplate("strength-foundation", { today: WEDNESDAY, days: 3 }), server);
-  expect(moveWorkout(h, { from: WEDNESDAY, to: "2027-03-11" }, WEDNESDAY).state).toBe("moved"); render(<Training />); expect(lit()).toBe("11,12,15");
+  expect(moveWorkouts(h, { moves: [{ from: WEDNESDAY, to: "2027-03-11" }] }, WEDNESDAY).state).toBe("moved"); render(<Training />); expect(lit()).toBe("11,12,15");
 });

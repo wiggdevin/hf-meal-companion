@@ -63,5 +63,5 @@ export const GROUND_SAMPLES: CoachActionInput[] = [
   { kind: "set_targets", dayType: "both", kcal: 2100, proteinG: null },
   { kind: "add_to_shopping_list", names: ["eggs", "oat milk"] },
   { kind: "set_shopping_focus", on: true, days: 10 }, { kind: "set_shopping_focus", on: false },
-  { kind: "move_workout", from: "2026-09-21", to: "2026-09-22", everyWeek: true }, { kind: "move_workout", from: "2026-09-22", to: "2026-09-23" },
+  { kind: "move_workout", moves: [{ from: "2026-09-21", to: "2026-09-22" }], everyWeek: true }, { kind: "move_workout", moves: [{ from: "2026-09-22", to: "2026-09-23" }] },
 ] as CoachActionInput[];

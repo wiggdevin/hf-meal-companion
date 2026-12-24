@@ -45,8 +45,10 @@ export const SAMPLE_ACTIONS: CoachAction[] = [
   act("a25", { kind: "remove_from_eats", ...food, name: "salmon" }, ["salmon"]),
   act("a26", { kind: "add_to_shopping_list", names: ["eggs", "oat milk"] }),
   act("a27", { kind: "set_shopping_focus", on: true, days: 10 }), act("a28", { kind: "set_shopping_focus", on: false }),
-  act("a29", { kind: "move_workout", from: "2026-09-21", to: "2026-09-22", workout: "Upper Body" }),
-  act("a30", { kind: "move_workout", from: "2026-09-21", to: "2026-09-22", everyWeek: true, workout: "Upper Body" }),
+  act("a29", { kind: "move_workout", moves: [{ from: "2026-09-21", to: "2026-09-22", workout: "Upper Body" }] }),
+  act("a30", { kind: "move_workout", moves: [{ from: "2026-09-21", to: "2026-09-22", workout: "Upper Body" }], everyWeek: true }),
+  act("a31", { kind: "move_workout", moves: [{ from: "2026-09-21", to: "2026-09-22", workout: "Upper Body" }, { from: "2026-09-23", to: "2026-09-24", workout: "Lower Body" }] }),
+  act("a32", { kind: "move_workout", moves: [{ from: "2026-09-21", to: "2026-09-22", workout: "Upper Body" }, { from: "2026-09-23", to: "2026-09-24", workout: "Lower Body" }], everyWeek: true }),
 ];
 
 /** An action kind a newer server may send an older phone (design §8.5). */
@@ -99,9 +101,9 @@ export const WIRE_SAMPLES: Record<string, unknown>[] = [
   w("add_to_shopping_list", { stringArgs: ["eggs", "oat milk"] }), w("add_to_shopping_list", { stringArgs: [] }),
   w("set_shopping_focus", { stringArgs: ["on"], numericArgs: [10] }),
   w("set_shopping_focus", { stringArgs: ["off"] }), w("set_shopping_focus"),
-  w("move_workout", { from: "2026-09-21", stringArgs: ["2026-09-22", "once"] }), w("move_workout", { from: "2026-09-21", stringArgs: ["2026-09-22", "weekly"] }),
-  w("move_workout", { date: "2026-09-21", stringArgs: ["2026-09-22"] }), w("move_workout", { stringArgs: ["2026-09-22"] }),
-  w("move_workout", { from: "2026-09-21", stringArgs: ["2026-09-22", "sometimes"] }), w("move_workout", { from: "2026-09-21" }), w("move_workout", { from: "Monday", stringArgs: ["Tuesday"] }),
+  w("move_workout", { stringArgs: ["once", "2026-09-21 to 2026-09-22"] }), w("move_workout", { stringArgs: ["weekly", "2026-09-21 to 2026-09-22", "2026-09-23 -> 2026-09-24"] }),
+  w("move_workout", { stringArgs: ["2026-09-21 to 2026-09-22"] }), w("move_workout", { stringArgs: ["sometimes", "2026-09-21 to 2026-09-22"] }),
+  w("move_workout", { stringArgs: ["once"] }), w("move_workout", { stringArgs: ["once", "Monday to Tuesday"] }), w("move_workout", { from: "2026-09-21", stringArgs: ["once", "2026-09-22"] }),
   { kind: "log_mood", mood: "fine" }, { kind: "log_water", ml: 250, numericArgs: [480] },
 ];
 
@@ -122,7 +124,7 @@ export const STRICT_SAMPLES: Record<string, unknown>[] = [
   { kind: "add_to_shopping_list", names: ["eggs", "oat milk"] }, { kind: "add_to_shopping_list", names: [] },
   { kind: "add_to_shopping_list", names: Array.from({ length: 21 }, (_, i) => `item${i}`) },
   { kind: "set_shopping_focus", on: true, days: 32 }, { kind: "set_shopping_focus", on: true },
-  { kind: "move_workout", from: TODAY, to: "2026-09-22" }, { kind: "move_workout", from: TODAY },
+  { kind: "move_workout", moves: [{ from: TODAY, to: "2026-09-22" }] }, { kind: "move_workout", moves: [] }, { kind: "move_workout", from: TODAY, to: "2026-09-22" },
 ];
 
 export const REPLAY_SAMPLES: Record<string, unknown>[] = [

@@ -3,8 +3,9 @@ import { shiftCalendarDay } from "@/lib/today/calendar";
 
 const DATE = /^\d{4}-\d\d-\d\d$/;
 export type WorkoutMove = { from: string; to: string };
-/** More than a four-week plan holds. */
-const MAX_MOVES = 28;
+/** The longest that a program, or a week planned by name, runs. */
+export const PLAN_WEEKS = 4;
+const MAX_MOVES = PLAN_WEEKS * 7;
 
 /** Moves that are damaged move nothing: the plan then stands as it was made. */
 export function parseMoves(value: unknown): WorkoutMove[] {
@@ -28,16 +29,68 @@ export function withMove(moves: readonly WorkoutMove[], { from, to }: WorkoutMov
   return [...rest, { from: here, to }, ...(back === null ? [] : [{ from: back, to: from }])].filter((m) => m.from !== m.to);
 }
 
-/** Why these dates make no move, whatever the plan holds. */
-export function askProblem({ from, to, everyWeek }: WorkoutMove & { everyWeek?: boolean }): string | null {
-  if ([from, to].some((d) => shiftCalendarDay(d, 0) !== d)) return "That day is not in the calendar.";
-  if (from === to) return "The workout is on that day already.";
-  return everyWeek && (to >= shiftCalendarDay(from, 7) || from >= shiftCalendarDay(to, 7)) ? "To move it every week, pick a day less than a week away." : null;
+/** `end`: the first day behind the plan. `planned`: what the plan gives a date, before any move. */
+export type MovablePlan = { moves: readonly WorkoutMove[]; start: string; end: string; planned: (date: string) => string | null };
+/** Several workouts move as one: all of them, or none. `workout`: the name that the person was told. `everyWeek`: that workout, wherever it
+ *  stands, in this week and each week that is left. */
+export type MoveAsk = { moves: readonly (WorkoutMove & { workout?: string })[]; everyWeek?: boolean };
+/** `weeks`: in how many weeks one of them moves. `swapped`: the others that gave way, and the days they stand on now. */
+export type PlannedMoves = { after: WorkoutMove[]; names: string[]; weeks: number; swapped: { name: string; to: string[] }[] };
+/** `name`: the workout that cannot go there. `day`: the day that holds none. */
+export type NoMove = { reason: string; name?: string; day?: string };
+
+export const NO_WORKOUT = "No workout is planned on that day.";
+const OWN_DAY = "Each workout needs a day of its own.", ALREADY = "The workout is on that day already.";
+const weekday = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
+
+/** Why this ask makes no move, whatever the plan holds. */
+export function askProblem({ moves, everyWeek }: MoveAsk): string | null {
+  if (moves.some((m) => [m.from, m.to].some((d) => shiftCalendarDay(d, 0) !== d))) return "That day is not in the calendar.";
+  if (everyWeek && moves.some(({ from, to }) => to >= shiftCalendarDay(from, 7) || from >= shiftCalendarDay(to, 7))) return "To move it every week, pick a day less than a week away.";
+  return new Set<string | number>(moves.map(({ to }) => (everyWeek ? weekday(to) : to))).size === moves.length ? null : OWN_DAY;
 }
-/** Why the workout `name` cannot go there now. `there` is the workout that the new day holds. */
-export function moveProblem({ from, to }: WorkoutMove, name: string, there: string | null, today: string): string | null {
+
+/** What the plan holds after this ask. It writes nothing. */
+export function planMoves(plan: MovablePlan, ask: MoveAsk, today: string): PlannedMoves | NoMove {
+  const wrong = askProblem(ask); if (wrong) return { reason: wrong };
+  // One week more: the day can be in the week before a plan that starts on a later weekday.
+  const weeks = ask.everyWeek ? Array.from({ length: PLAN_WEEKS + 1 }, (_, n) => n * 7) : [0], wanted: { name: string; origin: string; from: string; to: string }[] = [];
+  for (const { from, to, workout } of ask.moves) {
+    // The workout that stands on the day. For every week also the one that the plan gives that day, when it was moved away from there.
+    const found = weeks.flatMap((days) => {
+      const date = shiftCalendarDay(from, days);
+      return [originOf(plan.moves, date), ...(ask.everyWeek ? [date] : [])].flatMap((own) => { const name = own && plan.planned(own); return name ? [{ name, origin: shiftCalendarDay(own, -days) }] : []; });
+    });
+    if (!found.length) return { reason: NO_WORKOUT, day: from };
+    const mine = found.find((f) => workout === undefined || f.name === workout.trim()); if (!mine) return { reason: "Your training plan changed since then, so nothing moved. Ask again." };
+    if (wanted.some((w) => (ask.everyWeek ? weekday(w.origin) === weekday(mine.origin) : w.origin === mine.origin))) return { reason: OWN_DAY };
+    wanted.push({ ...mine, from, to });
+  }
+  let after = [...plan.moves], why: NoMove | null = null; const ours = new Map<string, number>();
+  for (const days of weeks) {
+    let left = wanted.map((w) => ({ ...w, own: shiftCalendarDay(w.origin, days), to: shiftCalendarDay(w.to, days) })).filter((w) => plan.planned(w.own) === w.name);
+    for (const w of left) ours.set(w.own, days);
+    while (left.length) {
+      // First one whose new day none of the others still holds. Two change places only when each waits for the other.
+      const next = left.find((w) => !left.some((o) => o !== w && placeOf(after, o.own) === w.to)) ?? left[0]; left = left.filter((w) => w !== next);
+      const from = placeOf(after, next.own), origin = originOf(after, next.to), there = origin && plan.planned(origin);
+      if (from === next.to && placeOf(plan.moves, next.own) !== from) continue; // One of the others brought it there.
+      const no = next.to < plan.start || next.to >= plan.end ? "Your training plan does not cover that day." : moveProblem({ from, to: next.to }, { name: next.name, there, asked: next.from }, today);
+      if (!no) { after = withMove(after, { from, to: next.to }, (date) => plan.planned(date) !== null); continue; }
+      why ??= { reason: no, name: next.name }; if (!ask.everyWeek) return why;
+    }
+  }
+  const changed = [...new Set([...plan.moves, ...after].map((m) => m.from))].filter((own) => placeOf(plan.moves, own) !== placeOf(after, own)), swapped = new Map<string, string[]>();
+  for (const own of changed.filter((o) => !ours.has(o)).sort()) { const name = plan.planned(own); if (name) swapped.set(name, [...(swapped.get(name) ?? []), placeOf(after, own)]); }
+  const moved = new Set(changed.flatMap((own) => ours.get(own) ?? [])).size;
+  return moved ? { after, names: wanted.map((w) => w.name), weeks: moved, swapped: [...swapped].map(([name, to]) => ({ name, to })) } : why ?? { reason: ALREADY };
+}
+
+/** Why the workout `name` cannot go there now. `there`: the workout that the new day holds. `asked`: the day that the person said. */
+function moveProblem({ from, to }: WorkoutMove, { name, there, asked }: { name: string; there: string | null; asked: string }, today: string): string | null {
   if (to < today) return "That day is over. Pick today or a later day.";
-  if (there === name) return "The workout is on that day already.";
+  if (there === name) return ALREADY;
+  if (from < today && from !== asked) return "The day it stood on is over."; // Nobody said that it was missed, so it can be done.
   // The two would change places, and the other one would stand on a day that is over: nobody would do it.
   return there !== null && from < today ? `${there} is on that day, and the old day is over. Pick a free day.` : null;
 }

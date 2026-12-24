@@ -22,7 +22,8 @@ const program = buildProgram({ goal: "strength", level: "some", days: 3, equipme
 const [FIRST, SECOND, THIRD] = program.days.map((d) => d.name);
 
 describe("on the phone", () => {
-  const action = (over: object = {}): CoachAction => ({ actionId: crypto.randomUUID(), kind: "move_workout", from: MON, to: TUE, workout: FIRST, flagged: [], ...over }) as CoachAction;
+  const many = (moves: { from: string; to: string; workout: string }[], everyWeek?: boolean): CoachAction => ({ actionId: crypto.randomUUID(), kind: "move_workout", moves, everyWeek, flagged: [] });
+  const action = ({ everyWeek, ...over }: { from?: string; to?: string; workout?: string; everyWeek?: boolean } = {}) => many([{ from: MON, to: TUE, workout: FIRST, ...over }], everyWeek);
   const run = (a: CoachAction, owner = A) => applyCoachAction(a, { owner, rules: STAMP, tz: "UTC", now: NOW });
   let h: ReturnType<typeof bindAccount>;
   const on = (...dates: string[]) => dates.map((date) => readTrainingPlan(h, MON)!.days.find((d) => d.date === date)?.workout ?? null);
@@ -46,11 +47,11 @@ describe("on the phone", () => {
   });
   it("moves it in each week that is left", async () => {
     expect(await run(action({ everyWeek: true }))).toMatchObject({ status: "applied", notices: ["Changed 4 weeks of your plan."] }); expect(on(TUE, "2027-03-16", "2027-03-30")).toEqual([FIRST, FIRST, FIRST]);
-    expect(await run(action({ from: TUE, to: WED, everyWeek: true }))).toMatchObject({ notices: ["Changed 4 weeks of your plan.", `${SECOND} took its old day in 4 weeks.`] });
+    expect(await run(action({ from: TUE, to: WED, everyWeek: true }))).toMatchObject({ notices: ["Changed 4 weeks of your plan.", `${SECOND} changed days too, in 4 weeks.`] });
   });
-  it("counts the weeks in which another workout gave way", async () => {
+  it("says which other workout gave way, and in how many weeks", async () => {
     await run(action({ from: "2027-03-17", to: "2027-03-16", workout: SECOND }));
-    expect(await run(action({ everyWeek: true }))).toMatchObject({ notices: ["Changed 4 weeks of your plan.", `${SECOND} took its old day in 1 week.`] }); expect(on("2027-03-15", "2027-03-16")).toEqual([SECOND, FIRST]);
+    expect(await run(action({ everyWeek: true }))).toMatchObject({ notices: ["Changed 4 weeks of your plan.", `${SECOND} is on Mon, Mar 15 now.`] }); expect(on("2027-03-15", "2027-03-16")).toEqual([SECOND, FIRST]);
   });
   it("changes nothing when the plan is not the one the coach saw, or the day is over", async () => {
     const before = stored();
@@ -60,6 +61,19 @@ describe("on the phone", () => {
     const aDayLater = (a: CoachAction) => applyCoachAction(a, { owner: A, rules: STAMP, tz: "UTC", now: new Date("2027-03-09T09:00:00Z") });
     expect(await aDayLater(action({ from: WED, to: MON, workout: SECOND }))).toMatchObject({ status: "failed", reason: expect.stringContaining("That day is over") });
     expect(await aDayLater(action({ to: WED })), "the other one would land on a day that is over").toMatchObject({ status: "failed", reason: expect.stringContaining("Pick a free day") }); expect(stored()).toBe(before);
+  });
+  it("says one week, in the last week of the plan", async () => {
+    expect(await applyCoachAction(action({ from: "2027-03-29", to: "2027-03-30", everyWeek: true }), { owner: A, rules: STAMP, tz: "UTC", now: new Date("2027-03-29T09:00:00Z") })).toMatchObject({ notices: ["Changed 1 week of your plan."] });
+  });
+  it("moves several with one card, all or none, and one Undo", async () => {
+    const before = stored(), later = [{ from: MON, to: WED, workout: FIRST }, { from: WED, to: FRI, workout: SECOND }, { from: FRI, to: "2027-03-13", workout: THIRD }], a = many(later), done = await run(a);
+    expect(done).toMatchObject({ status: "applied" }); expect(done).not.toHaveProperty("notices"); expect(on(MON, WED, FRI, "2027-03-13")).toEqual([null, FIRST, SECOND, THIRD]);
+    await undoCoachAction(a.actionId, done.status === "applied" ? done.token : null, { owner: A }); expect(stored()).toBe(before);
+    expect(await run(many([later[2], { ...later[0], to: "2027-03-07" }]))).toEqual({ status: "failed", reason: `${FIRST}: Your training plan does not cover that day.` }); expect(stored()).toBe(before);
+  });
+  it("takes today from the person's own time zone", async () => {
+    const back = action({ from: WED, to: MON, workout: SECOND }), at = (tz: string) => applyCoachAction({ ...back, actionId: crypto.randomUUID() }, { owner: A, rules: STAMP, tz, now: new Date("2027-03-09T02:00:00Z") });
+    expect(await at("UTC")).toMatchObject({ status: "failed", reason: expect.stringContaining("That day is over") }); expect(await at("America/Denver")).toMatchObject({ status: "applied" });
   });
   it("keeps a later change when the Undo comes too late", async () => {
     const a = action(), done = await run(a); await run(action({ from: FRI, to: "2027-03-13", workout: THIRD }));

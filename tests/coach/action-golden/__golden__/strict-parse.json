@@ -197,9 +197,16 @@
     "ok": true,
     "data": {
       "kind": "move_workout",
-      "from": "2026-09-18",
-      "to": "2026-09-22"
+      "moves": [
+        {
+          "from": "2026-09-18",
+          "to": "2026-09-22"
+        }
+      ]
     }
+  },
+  {
+    "ok": false
   },
   {
     "ok": false
