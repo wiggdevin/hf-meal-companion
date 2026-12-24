@@ -24,6 +24,8 @@ export default function ClubsPanel({
   const [clubs, setClubs] = useState<SocialClubView[]>([]);
   const [settledKey, setSettledKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
   const [focus, setFocus] = useState<ClubFocus | "all">("all");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -31,18 +33,20 @@ export default function ClubsPanel({
   const [draft, setDraft] = useState({ name: "", desc: "", focus: "hybrid" as ClubFocus });
   const [creating, setCreating] = useState(false);
 
-  const requestKey = `${focus}:${query.trim()}`;
+  const search = query.trim();
+  const requestKey = `${focus}:${search}:${attempt}`;
+  const reload = () => setAttempt((n) => n + 1);
   const patchClub = (id: string, fn: (c: SocialClubView) => SocialClubView) =>
     setClubs((prev) => prev.map((c) => (c.id === id ? fn(c) : c)));
 
   useEffect(() => {
     let live = true;
-    void getClubs({ q: query.trim() || undefined, focus: focus === "all" ? undefined : focus })
-      .then((res) => { if (live) { setClubs(res.clubs); setError(null); } })
-      .catch((c) => { if (live) setError(socialErrMsg(c, "Could not load clubs.")); })
+    void getClubs({ q: search || undefined, focus: focus === "all" ? undefined : focus })
+      .then((res) => { if (live) { setClubs(res.clubs); setError(null); setLoadError(null); } })
+      .catch((c) => { if (live) setLoadError(socialErrMsg(c, "Could not load clubs.")); })
       .finally(() => { if (live) setSettledKey(requestKey); });
     return () => { live = false; };
-  }, [focus, query, requestKey]);
+  }, [focus, search, requestKey]);
 
   async function runBusy(id: string, fb: string, fn: () => Promise<void>) {
     if (busyId) return;
@@ -58,6 +62,7 @@ export default function ClubsPanel({
       const res = await createSocialClub({ name: draft.name.trim(), description: draft.desc.trim() || undefined, focus: draft.focus });
       setClubs((prev) => [res.club, ...prev.filter((c) => c.id !== res.club.id)]);
       setDraft({ name: "", desc: "", focus: "hybrid" }); setCreateOpen(false);
+      if (loadError) reload();
     } catch (c) { setError(socialErrMsg(c, "Could not create club.")); } finally { setCreating(false); }
   }
 
@@ -129,6 +134,8 @@ export default function ClubsPanel({
           </div>
           {settledKey !== requestKey ? (
             <div className="h-28 rounded-[16px] bg-fog" role="status" aria-label="Loading clubs" />
+          ) : loadError ? (
+            <Notice tone="error" title={loadError} action={{ label: "Try again", onClick: reload }} />
           ) : clubs.length === 0 ? (
             <p className="m-0 rounded-[16px] bg-fog p-3 text-caption text-muted">
               No clubs match this filter yet. Start the first one above.
