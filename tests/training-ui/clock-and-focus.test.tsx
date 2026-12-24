@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 /** JADOS 05a: clock/DST changes, focus, saved week, watch-import linking, manual runs and session review. Synthetic data only. */
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { writeAccountItem } from "@/lib/device/account-storage";
 import { summarizeWorkouts } from "@/lib/health/workouts";
+import { getSessionImportLink, linkSessionImport } from "@/lib/server/training-import-links";
 import { listWorkouts } from "@/lib/server/workouts";
 import { SCHEDULE_KEY } from "@/lib/training/schedule";
 import {
@@ -165,6 +166,22 @@ describe("finished lift review and watch-import linking", () => {
     await reopen("tablet"); await tap(/Lift.*Mar 10/); await sees("Linked watch workout");
     await tap("Unlink"); await button("Link a watch workout"); expect(summarizeWorkouts(await count()).sessions).toBe(2);
     await tap("Link a watch workout"); await sees("Intervals · 50 min");
+  });
+  it("a list of watch workouts that arrives after the link does not take the link away again", async () => {
+    imp(USER_ID, "WK-SLOW", "hiit", 310, 0, 50); await finishedLift(45, true);
+    await tap("Link a watch workout"); await sees("Intervals · 50 min"); await tap("Link a watch workout"); await waitFor(() => noBtn(/^Link Intervals/));
+    let answer = () => {}; net.inTransit = () => new Promise<void>((resolve) => { answer = resolve; });
+    await tap("Link a watch workout"); await tap("Link Intervals, 50 min, 1:00 PM"); await sees("Linked watch workout");
+    answer(); await act(() => new Promise((r) => setTimeout(r, 50))); await sees("Linked watch workout"); noBtn("Link a watch workout");
+  });
+  it("a list that arrives after a refused link still shows what another device linked", async () => {
+    imp(USER_ID, "WK-ONE", "hiit", 310, 0, 50); imp(USER_ID, "WK-TWO", "endurance", 200, 0, 40); await finishedLift(45, true);
+    await waitFor(() => expect(db.sessions(USER_ID)[0]?.status).toBe("finished"));
+    await tap("Link a watch workout"); await sees("Intervals · 50 min"); await tap("Link a watch workout"); await waitFor(() => noBtn(/^Link Intervals/));
+    const id = String(db.sessions(USER_ID)[0].id), theirs = db.client(USER_ID), { candidates } = await getSessionImportLink(theirs, USER_ID, id);
+    await linkSessionImport(theirs, USER_ID, id, candidates.find((c) => c.modality === "hiit")!.id, "11111111-1111-4111-8111-111111111111");
+    let answer = () => {}; net.inTransit = () => new Promise<void>((resolve) => { answer = resolve; });
+    await tap("Link a watch workout"); await tap(/^Link Cardio/); await sees(/already linked/); answer(); await sees("Linked watch workout"); await button("Unlink");
   });
   it("offline import-link says it needs a connection and never queues anything", async () => {
     imp(USER_ID, "WK-OFFLINE", "hiit", 310, 0, 50); await finishedLift(45, true); await button("Link a watch workout");
