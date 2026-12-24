@@ -6,6 +6,7 @@ import Disclosure from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
 import type { AccountHandle } from "@/lib/device/account";
 import { todayIso } from "@/lib/settings/date";
+import { programDayOn, workoutAfter } from "@/lib/training/active-program";
 import { buildProgramFromTemplate, setProgramDayCount, toggleProgramWeekday, WEEKDAY_SHORT, type ProgramDayDoc,
   type ProgramDoc } from "@/lib/training/program-builder";
 import { guideSummary, type ProgramTemplate } from "@/lib/training/program-library";
@@ -25,9 +26,9 @@ export default function ProgramSheet({ h, template, onClose, onCommitted, onStar
   const { committing, error, undoNotice, commit, undo } = useProgramCommit(h);
   const changeEquipment = (next: Equipment) => {
     setEquipment(next);
-    setDoc(buildProgramFromTemplate(template.id, { today: doc.schedule.start, equipment: next, days: doc.schedule.count }));
+    setDoc(buildProgramFromTemplate(template.id, { today: doc.schedule.start, equipment: next, days: doc.schedule.count, weekdays: doc.schedule.weekdays }));
   };
-  const firstLift = doc.days.find((d) => d.kind === "lift") ?? doc.days[0];
+  const today = programDayOn(doc, todayIso()), first = workoutAfter(doc, todayIso());
   return <SheetDialog title={template.name} titleId={titleId} onClose={onClose}>
     <div className="train-sheet-hero">
       <div className="train-sheet-art"><MovementArt exercise={template.coverExercise} size="lg" decorative /></div>
@@ -57,9 +58,9 @@ export default function ProgramSheet({ h, template, onClose, onCommitted, onStar
         {phase === "partial" ? "Retry adding program" : "Start this program"}</Button>
       <Disclosure variant="row" size="sm" title="Edit schedule" divider><Training /></Disclosure>
     </> : <ProgramResult doc={doc}
-      body="Added to your week. Routines are saved to your account and today's session is ready on Train."
-      primaryLabel={firstLift && onStartDay ? `Start ${firstLift.name}` : undefined}
-      onPrimary={firstLift && onStartDay ? () => { onStartDay(firstLift, doc.equipment); onClose(); } : undefined}
+      body={`Added to your week. Routines are saved to your account${today ? " and today's session is ready on Train." : first ? `. ${first.name} is first, ${first.when}.` : "."}`}
+      primaryLabel={today && onStartDay ? `Start ${today.name}` : undefined}
+      onPrimary={today && onStartDay ? () => { onStartDay(today, doc.equipment); onClose(); } : undefined}
       onUndo={() => { void undo(() => setPhase("overview")); }} doneAction={<Button variant="ghost" onClick={onClose}>Done</Button>} />}
   </SheetDialog>;
 }

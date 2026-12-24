@@ -30,6 +30,8 @@ const ANIMAL_EXTRA_WORDS = split("honey|gelatin|gelatine|lard|tallow|suet|carmin
 const ALCOHOL_WORDS = split("alcohol|ethanol|wine|wines|beer|beers|ale|lager|rum|vodka|whiskey|whisky|bourbon|brandy|cognac|gin|tequila|mezcal|sake|mirin|liqueur|liquor|sherry|vermouth|champagne|prosecco|hard cider|soju|shochu|baijiu");
 const ALCOHOL_EXCLUSIONS = split("wine vinegar|sugar alcohol|sugar alcohols|alcohol-free|alcohol free|ginger ale|root beer|ginger beer|birch beer|sherry vinegar|champagne vinegar");
 const ALCOHOL_UNCERTAIN = split("natural|artificial|flavor|flavour|flavors|flavours|flavoring|flavorings|flavouring|flavourings|extract|extracts|fermented|cider|kombucha|kefir|sauce|sauces|miso|tamari|shoyu");
+/** Brewed foods: the alcohol forms in the making, so the label never lists it. */
+const BREWED_NAMES = split("cider|ciders|kombucha|kombuchas|kefir|kvass|mead|ales|lagers|stout|porter|pilsner|pilsener|hefeweizen|hard seltzer|hard lemonade|makgeolli|soy sauce|soy-sauce|soya sauce|tamari|shoyu|miso|fermented|vanilla extract");
 const SEAFOOD_NAME_EXCLUSIONS = split("oyster mushrooms|oyster mushroom|crab apples|crab apple|crabapples|crabapple");
 type TextFacet = "meat" | "pork" | "beef" | "shellfish" | "fish_seafood" | "animal_product" | "alcohol";
 const RELATED_ALLERGENS: Record<TextFacet, readonly string[]> = {
@@ -43,7 +45,12 @@ const OTHER_RED_SPECIES = /\b(?:lamb|mutton|goat|venison|bison)\b/;
 const NOT_BEEF_SPECIES = /\b(?:lamb|mutton|goat|venison)\b/;
 const PORK_SPECIES = /\b(?:pork|ham|boar|pig|hog)\b/;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const lowerText = (e: DietEvidence) => [e.foodName, e.ingredientsText].filter(Boolean).join(" ").toLowerCase();
+/**
+ * The name and the label, read as one text and, when both are there, read apart too. Read as one, "red wine" and
+ * "Vinegar, beef" hide the wine; read apart, "Cheddar, raw" and "Milk, salt" hide the raw milk.
+ */
+export const nameAndLabel = (e: Pick<DietEvidence, "foodName" | "ingredientsText">): string[] =>
+  [...new Set([" ", " | "].map((between) => [e.foodName, e.ingredientsText].filter(Boolean).join(between)))];
 const names = (text: string, words: readonly string[], exclusions: readonly string[] = []) => {
   const stripped = exclusions.reduce((cur, p) => cur.replaceAll(p, " "), text);
   return words.some((w) => new RegExp(`(^|[^a-z])${escape(w)}([^a-z]|$)`).test(stripped));
@@ -84,7 +91,8 @@ function classRulesOut(facet: TextFacet, e: DietEvidence): boolean {
 }
 const alcoholLabelRulesOut = (e: DietEvidence): boolean =>
   e.ingredientsTextIsLabel !== false && looksLikeCompleteList(e.ingredientsText, { verbatim: true })
-  && !names((e.ingredientsText ?? "").toLowerCase(), ALCOHOL_UNCERTAIN);
+  && !names((e.ingredientsText ?? "").toLowerCase(), ALCOHOL_UNCERTAIN)
+  && !names((e.foodName ?? "").toLowerCase(), BREWED_NAMES, ["cider vinegar"]);
 function classNames(facet: TextFacet, e: DietEvidence): boolean {
   const label = wholeFoodOf(e)?.label;
   if (facet === "meat") return label === "poultry" || label === "red meat";
@@ -96,7 +104,7 @@ function classNames(facet: TextFacet, e: DietEvidence): boolean {
 
 function textFacetOutcome(facet: TextFacet, e: DietEvidence): FacetOutcome {
   const related = RELATED_ALLERGENS[facet];
-  if (namesFacet(facet, lowerText(e)) || tagged(e, related) || storedListed(e, related) || classNames(facet, e)) return "present";
+  if (nameAndLabel(e).some((text) => namesFacet(facet, text.toLowerCase())) || tagged(e, related) || storedListed(e, related) || classNames(facet, e)) return "present";
   if (held(e, related)) return "unknown";
   if (classRulesOut(facet, e)) return "absent";
   if (facet === "alcohol") return alcoholLabelRulesOut(e) ? "absent" : "unknown";

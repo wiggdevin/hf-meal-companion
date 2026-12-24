@@ -6,16 +6,15 @@ import DateField from "@/components/ui/DateField";
 import Disclosure from "@/components/ui/Disclosure";
 import Field from "@/components/ui/Field";
 import Notice from "@/components/ui/Notice";
-import { todayIso } from "@/lib/settings/date";
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { makeEndurancePlan, moveLongRun, readEndurancePlan, saveEndurancePlan, toggleEasier, type EndurancePlan as Plan,
   type EnduranceSession, type Sport } from "@/lib/training/endurance-plan";
 import { clockText, dayText, parseFigure } from "@/lib/training/figures";
-import { dateInZone } from "@/lib/zoned-time";
 import RideHint from "./RideHint";
 import { ChipGroup } from "./sets";
 import type { TrainingStore } from "./store";
 import { AccountGate, AlertLine, Aside, BtnRow, H3_CLS, LIST_CLS, Stack, StatusLine, useStepFocus } from "./ui";
+import { useToday } from "./useToday";
 
 type Work = { draft: Plan | null; choosing: boolean; start: string | null; minutes: string; seconds: string; week: number | null };
 type Problem = { at: "pace" | "move" | "save" | "start"; text: string } | null;
@@ -46,7 +45,7 @@ export default function EndurancePlan({ store, tz }: { store: TrainingStore; tz:
 function Planner({ store, tz }: { store: TrainingStore; tz: string }) {
   const { h } = store;
   const [open, setOpen] = useState(false);
-  const [today, setToday] = useState("");
+  const today = useToday();
   const [sport, setSport] = useState<Sport>("run");
   const [plans, setPlans] = useState<Record<Sport, Plan | null>>({ run: null, ride: null });
   const [works, setWorks] = useState<Record<Sport, Work>>({ run: FRESH, ride: FRESH });
@@ -62,7 +61,6 @@ function Planner({ store, tz }: { store: TrainingStore; tz: string }) {
   const go = (next: Partial<Work>, text = "") => { markMoved(); change(next); tell(text); };
   const toggle = (next: boolean) => {
     setOpen(next); if (!next) return;
-    setToday(dateInZone(new Date(), tz) ?? todayIso());
     setPlans({ run: readEndurancePlan(h, "run"), ride: readEndurancePlan(h, "ride") }); tell("", true);
   };
   const preview = () => {
@@ -107,7 +105,7 @@ function Planner({ store, tz }: { store: TrainingStore; tz: string }) {
       {step === "choose" && <>
         <div className="flex flex-col gap-1"><span aria-hidden="true" className="text-caption text-muted">Start date</span>
           <DateField label="Start date" className="min-h-11 w-full px-3" value={work.start ?? today}
-            today={today || undefined} onChange={(next) => change({ start: next })} /></div>
+            today={today} onChange={(next) => change({ start: next })} /></div>
         {sport === "run" && <PaceFields work={work} problem={problem?.at === "pace" ? problem.text : null}
           onChange={(next) => { change(next); setProblem(null); }} />}
         <Aside>{`Three ${sport}s a week: one easy, one steady and one long.`}</Aside>

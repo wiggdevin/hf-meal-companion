@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { unbindAccount } from "@/lib/device/account";
 import ShoppingView from "@/components/ShoppingView";
 import ShoppingPreview from "@/components/ShoppingPreview";
+import { identityKey } from "@/lib/shopping/aggregate";
 import { shoppingDate } from "@/lib/shopping/labels";
 import { defaultShoppingDraft } from "@/components/ShoppingControls";
 import type { ShoppingLine, ShoppingPeriod } from "@/lib/shopping/types";
 import {
-  btn, cbx, chk, clickBtn, DRAFT, emptyPv, fill, fTxt, held, lbl,
+  btn, cbx, chk, clickBtn, clickTab, DRAFT, emptyPv, fBtn, fill, fTxt, held, lbl,
   mkPlanLine, mkWindow, openPlan, PERIOD, qBtn, qLbl, qTxt, rgn, tap, txt, viewActions,
 } from "./_s3_ui";
 
@@ -114,6 +115,11 @@ describe("shopping UI", () => {
     expect([txt(/a bought mark would reset without increased need/), btn("Accept plan and list").disabled])
       .toEqual([expect.anything(), true]);
   });
+  it("names the pinned ingredients that a plan could not use", () => {
+    rp([mkPlanLine({ pinned: true })], { unmetPins: [identityKey(mkPlanLine().identity!), "other"] });
+    expect(within(screen.getByText("Pins not met").closest("[role=alert]") as HTMLElement).getAllByRole("listitem").map((el) => el.textContent))
+      .toEqual(["Beans", "A pinned ingredient"]);
+  });
   it("lets a replan be accepted when a bought item's amount is unknown, and says the mark comes off", () => {
     const unknown = mkPlanLine({ checked: true, needGrams: null, buyGrams: null, purchaseConversionStatus: "unknown" });
     for (const [was, next, why] of [[null, null, "the amount to buy is unknown"], [500, null, "the amount to buy is unknown"],
@@ -185,4 +191,15 @@ describe("shopping UI", () => {
     v.rerender(<ShoppingView period={PERIOD} lines={[{ ...s, note: "Large bottle", revision: 2 }]} initialDraft={DRAFT} actions={d} />);
     expect([lbl("Note").value, btn("Save note").getAttribute("data-status")]).toEqual(["Large bottle", "success"]);
   });
+  it.each([["the plan settings", async () => { fill("People", "4"); }],
+    ["the chosen ingredients", async () => { clickTab("List"); clickBtn("Details for Beans"); tap(lbl("Use in next plan")); clickTab("Plan"); }]] as const)(
+    "drops a preview when %s change while it loads, and shows the next one", async (_what, change) => {
+      const first = held<ReturnType<typeof emptyPv>>(); const preview = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(emptyPv());
+      rv({ actions: viewActions({ preview }) }); openPlan(); clickBtn("Preview changes");
+      await change(); const field = qLbl("People"); field?.focus(); await act(async () => { first.resolve(emptyPv()); });
+      expect(qBtn("Accept plan and list")).toBeNull(); if (field) expect(document.activeElement).toBe(field);
+      if (!qBtn("Preview changes")) openPlan();
+      clickBtn("Preview changes"); expect(await fBtn("Accept plan and list")).toBeTruthy(); expect(preview).toHaveBeenCalledTimes(2);
+      expect(preview.mock.calls[1][0]).not.toEqual(preview.mock.calls[0][0]);
+    });
 });

@@ -55,7 +55,7 @@ describe("the target authority revision", () => {
     expect([cleared.pins, cleared.training.protein === 140, resolveTargets("training-10", defaultSettings())])
       .toEqual([{ trainingKcal: null, restKcal: null, proteinG: null }, false, null]);
     const base = completeSettings();
-    const applied = applyDerivedProfile(base, new Date(`${DAY}T12:00:00.000Z`), 59.25, WEEKDAYS);
+    const applied = applyDerivedProfile(base, new Date(`${DAY}T12:00:00`), 59.25, WEEKDAYS);
     const { revision: _rev, id: _id, ...cand } = dtr(dIn({ settings: base }));
     expect([applied.activeTargetProfile, resolveTargets("training-10", applied)]).toEqual([cand, null]);
   });

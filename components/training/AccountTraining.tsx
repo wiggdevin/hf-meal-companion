@@ -1,13 +1,14 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import "@/app/jados-train.css";
+import { flushSync } from "react-dom";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import Disclosure from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
 import Segmented, { tabId } from "@/components/ui/Segmented";
-import { activeProgramProgress, parseProgramDoc, storedActiveProgram, subscribeActiveProgram, workoutAfter, workoutOn } from "@/lib/training/active-program";
+import { activeProgramProgress, parseProgramDoc, programOver, storedActiveProgram, subscribeActiveProgram, workoutAfter, workoutOn } from "@/lib/training/active-program";
 import { type AccountHandle } from "@/lib/device/account";
 import { localIsoDate, todayIso } from "@/lib/settings/date";
 import { useToday } from "./useToday";
@@ -43,6 +44,7 @@ import FinishMoment from "./studio/FinishMoment";
 import YourDay from "./YourDay";
 
 const ProgramBuilder = dynamic(() => import("./ProgramBuilder"), { ssr: false });
+const LIBRARY_ID = "train-program-library";
 type TrainTab = "programs" | "routines" | "endurance" | "history";
 const TAB_OPTIONS: { value: TrainTab; label: string }[] = [
   { value: "programs", label: "Programs" }, { value: "routines", label: "Routines" },
@@ -53,11 +55,12 @@ const shownSession = (sessions: LocalTrainingSession[], chosen: string | null) =
   const live = open.filter((s) => isLive(s.session));
   return open.find((s) => s.session.id === chosen) ?? live.find((s) => s.blocked === "active_session") ?? live[0] ?? null;
 };
-function countLast28Days(view: TrainingView): number {
+/** Null while the account has not answered: then "none" would be a guess. */
+function countLast28Days(view: TrainingView): number | null {
   const cutoff = Date.now() - 28 * 86_400_000; const seen = new Set<string>();
   for (const s of view.sessions ?? []) if (s.session.status === "finished" && Date.parse(s.session.startedAt) >= cutoff) seen.add(s.session.id);
   for (const r of view.recent) if (Date.parse(r.startedAt) >= cutoff) seen.add(r.id);
-  return seen.size;
+  return seen.size || (view.reached ? 0 : null);
 }
 /** Everything of one account's training: notices, live session, hero, breakdown, segmented panels, and recent list. */
 export default function AccountTraining({ h, client, tabId }: { h: AccountHandle; client: TrainingClient; tabId?: string }) {
@@ -107,6 +110,10 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
     if (d.kind === "run") { setLogging("run"); return; }
     setStartRefusal(await store.startRoutine(tz, d.name, d.exercises, eq === "bodyweight"));
   };
+  const pickProgram = () => {
+    flushSync(() => setActiveTab("programs")); // From another tab the library has to be there before it can be shown.
+    const library = document.getElementById(LIBRARY_ID); library?.focus({ preventScroll: true }); library?.scrollIntoView?.({ block: "start" });
+  };
   if (view.unavailable) return <Notice tone="error" title="This phone's storage can't be read"
     action={{ label: "Try again", onClick: () => { void store.reload().then(() => store.sync(true)); } }}>
     Training sessions are kept there first, so none can be started until it works. Private browsing can cause this.</Notice>;
@@ -140,7 +147,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
         <TrainHero program={activeProgram} due={due} next={due === "later" ? workoutAfter(activeProgram, today)?.when ?? null : null} planned={planned} logRun={logRun} logRide={logRide} refusal={startRefusal}
           onStartDay={(d, e) => { void startDay(d, e); }} onStartPlanned={(n) => { void start("lift", n); }}
           onStartLift={() => { void start("lift", null); }} onStartRide={() => { void start("ride", null); }}
-          onLog={setLogging} onPick={() => setActiveTab("programs")} onBuild={() => setBuilderOpen(true)} />
+          onLog={setLogging} onPick={pickProgram} onBuild={() => setBuilderOpen(true)} />
         {progress && (due !== "later" || today < activeProgram!.schedule.start || workoutAfter(activeProgram, today)) && <SessionBreakdown day={progress.todayDay}
           today={due !== "later"} />}
       </>}
@@ -188,6 +195,7 @@ function TrainHero({ program, due, next, planned, logRun, logRide, refusal, onSt
   onStartLift: () => void; onStartRide: () => void; onLog: (k: DistanceKind) => void; onPick: () => void; onBuild: () => void;
 }) {
   const progress = program ? activeProgramProgress(program, todayIso()) : null;
+  const running = program !== null && !programOver(program, todayIso());
   return <Stack>
     <section aria-label="Training program hero" className="media-card train-hero-card">
       <div className="media-card-bg train-hero-bg" aria-hidden="true">
@@ -211,8 +219,8 @@ function TrainHero({ program, due, next, planned, logRun, logRide, refusal, onSt
             <Button variant="secondary" size="lg" onClick={onBuild}>Build mine with Dash</Button></BtnRow>
         </>}</div></section>
     <CardFrame as="section" size="sm" title="Train now"
-      meta={(program ? due === "later" : planned === null) ? "No watch needed" : "Today is a day of your training week"}>
-      {!program && planned !== null && <Button variant="primary" size="lg" block
+      meta={(running ? due === "later" : planned === null) ? "No watch needed" : "Today is a day of your training week"}>
+      {!running && planned !== null && <Button variant="primary" size="lg" block
         onClick={() => onStartPlanned(planned)}><span className="truncate">{`Start ${planned}`}</span></Button>}
       <BtnRow>
         <Button variant={!program && planned === null ? "primary" : "secondary"} onClick={onStartLift}>Start lift</Button>
@@ -250,17 +258,18 @@ function TrainTabs(p: {
 }) {
   const { h, store, view, tz, unit, activeTab, hidden, activeProgram } = p;
   const panelId = "train-tab-panel";
+  // These three hold what is being typed, so a look at another tab only hides them. They read nothing until they are opened.
+  const kept = (tab: TrainTab, panel: ReactNode) => <div hidden={activeTab !== tab}>{panel}</div>;
   return <Stack gap={4}>
     <Segmented label="Training sections" options={TAB_OPTIONS} value={activeTab} onChange={p.onTabChange} panel={panelId} />
     <div id={panelId} role="tabpanel" aria-labelledby={tabId(activeTab)} className="flex flex-col gap-4">
-      {activeTab === "programs" && <>
-        {!hidden && <ProgramLibrary h={h} activeProgram={activeProgram} onOpenBuilder={p.onOpenBuilder}
-          onProgramCommitted={p.onProgramCommitted} onStartDay={p.onStartDay} />}
-        <Stack gap={1}><p className="train-mono-overline m-0">Strength program (on this device)</p>
-          <StrengthProgram store={store} tz={tz} /></Stack>
-      </>}
-      {activeTab === "routines" && <Routines store={store} tz={tz} />}
-      {activeTab === "endurance" && <><EndurancePlan store={store} tz={tz} /><PrivateTracks h={h} /><ActivityShares h={h} /></>}
+      {activeTab === "programs" && !hidden && <ProgramLibrary h={h} activeProgram={activeProgram} onOpenBuilder={p.onOpenBuilder}
+        onProgramCommitted={p.onProgramCommitted} onStartDay={p.onStartDay} />}
+      {kept("programs", <Stack gap={1}><p className="train-mono-overline m-0">Strength program (on this device)</p>
+        <StrengthProgram store={store} tz={tz} /></Stack>)}
+      {kept("routines", <Routines store={store} tz={tz} shown={activeTab === "routines"} />)}
+      {kept("endurance", <EndurancePlan store={store} tz={tz} />)}
+      {activeTab === "endurance" && <><PrivateTracks h={h} /><ActivityShares h={h} /></>}
       {activeTab === "history" && <><TrainingInsights view={view} unit={unit} />
         <RecentSessions view={view} onOpen={p.onOpenSession} onRetry={p.onRetryRecent} /><NutritionReview h={h} /></>}</div>
   </Stack>;
@@ -271,7 +280,7 @@ function ProgramLibrary({ h, activeProgram, onOpenBuilder, onProgramCommitted, o
 }) {
   const [selected, setSelected] = useState<ProgramTemplate | null>(null);
   const progress = activeProgram ? activeProgramProgress(activeProgram, todayIso()) : null;
-  return <section aria-label="Program library" className="flex flex-col gap-3">
+  return <section id={LIBRARY_ID} tabIndex={-1} aria-label="Program library" className="flex scroll-mt-[calc(var(--safe-top)+16px)] flex-col gap-3 outline-none">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex flex-col gap-0.5"><p className="train-mono-overline m-0">TRAINING / PROGRAMS</p>
         <h2 className="m-0 text-title font-semibold text-charcoal">Curated programs</h2></div>

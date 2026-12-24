@@ -23,7 +23,7 @@ const TROUBLE: Record<Trouble, readonly [string, string]> = {
   unloaded: ["The saved copy couldn't be loaded", "What you typed is still here. Try again in a moment."],
 };
 /** Saved lift routines read on open; starting one copies its names into a new live lift. */
-export default function Routines({ store, tz }: { store: TrainingStore; tz: string }) {
+export default function Routines({ store, tz, shown = true }: { store: TrainingStore; tz: string; shown?: boolean }) {
   const { h } = store;
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<List>({ state: "unread" });
@@ -44,6 +44,12 @@ export default function Routines({ store, tz }: { store: TrainingStore; tz: stri
     const next = await readRoutines(h).catch((): List => ({ state: "failed" }));
     setList((held) => (held === mine ? next : held));
   };
+  // Back from another tab: starting a program there saves routines too. The list stays until the new one is in.
+  const wasShown = useRef(shown);
+  useEffect(() => {
+    const back = shown && !wasShown.current; wasShown.current = shown;
+    if (back && open && !draft) void readRoutines(h).then((next) => { if (next.state === "read") setList((held) => (held === list ? next : held)); }, () => undefined);
+  }, [shown, open, draft, h, list]);
   const toggle = (next: boolean) => { setOpen(next); if (next && !draft) { setSaid(""); setRefusal(null); void read(); } };
   const edit = (next: Draft) => { setSaid(""); setRefusal(null); setDraft(next); };
   const saved = (r: Routine) => {

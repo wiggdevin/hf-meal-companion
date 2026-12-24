@@ -6,7 +6,7 @@ import { ChipGroup } from "@/components/shopping/shared";
 import Button from "@/components/ui/Button";
 import Chip from "@/components/ui/Chip";
 import Field from "@/components/ui/Field";
-import { currentAccountOrNull, type AccountHandle } from "@/lib/device/account";
+import { AccountChanged, currentAccountOrNull, type AccountHandle } from "@/lib/device/account";
 import { MAX_STORES } from "@/lib/shopping/build-flow";
 import type { GeocodeResult, PlaceStore } from "@/lib/shopping/contracts";
 import { geocodePlace, nearbyStores, PLACES_UNAVAILABLE_COPY, roundCoord,
@@ -92,7 +92,9 @@ export default function StepStores({ accountId, countryCode, picked, onToggle, o
     } else if (a.status === "unavailable") setPhase({ kind: "unavailable" });
     else { setPhase({ kind: "confirm", place }); setError("Stores didn't load. Try again."); }
   });
-  const onStoreErr = (c: unknown) => { if (mounted.current && c instanceof StoreRequestFailed) setNote(c.message); };
+  const onStoreErr = (fallback: string) => (c: unknown) => {
+    if (mounted.current && !(c instanceof AccountChanged)) setNote(c instanceof StoreRequestFailed ? c.message : fallback);
+  };
   const toggle = (s: PlaceStore) => {
     const owner = handle();
     if (picked.some((r) => r.id === s.id) || !owner || saved.some((r) => r.placeId === s.id)) { onToggle(s); return; }
@@ -100,12 +102,12 @@ export default function StepStores({ accountId, countryCode, picked, onToggle, o
     setNote(null); saving.current.add(s.id);
     void saveStore(owner, { placeId: s.id, name: s.name, lat: s.lat, lon: s.lon }).then(() => {
       if (mounted.current && !pickedNow.current.some((r) => r.id === s.id) && pickedNow.current.length < MAX_STORES) onToggle(s);
-    }, onStoreErr).finally(() => { saving.current.delete(s.id); });
+    }, onStoreErr(`${s.name} didn't save. Try again.`)).finally(() => { saving.current.delete(s.id); });
   };
   const drop = (s: SavedStore) => {
     const owner = handle(); if (!owner) return; setNote(null);
     if (picked.some((r) => r.id === s.placeId)) onToggle(asPlace(s));
-    void removeStore(owner, s.placeId).catch(onStoreErr);
+    void removeStore(owner, s.placeId).catch(onStoreErr(`${s.name} wasn't removed. Try again.`));
   };
   const countries = countryCode && !(COUNTRIES as readonly string[]).includes(countryCode) ? [countryCode, ...COUNTRIES] : [...COUNTRIES];
   return <div className="flex flex-col gap-3">

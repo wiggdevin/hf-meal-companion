@@ -13,7 +13,8 @@ export type PolicyItem = {
   ingredientsTextIsLabel?: boolean; foodBrand?: string | null; packaged?: boolean;
   catalogFoodRevisionId?: number | null;
 };
-export type EvidenceByName = Record<string, Omit<PolicyItem, "name" | "grams"> & { ambiguous?: true }>;
+/** An ambiguous name stands for no single food; `refs` are the foods behind it. */
+export type EvidenceByName = Record<string, Omit<PolicyItem, "name" | "grams"> & { ambiguous?: true; refs?: readonly string[] }>;
 
 export const allergenFacts = (hit: {
   allergenEvidence?: Readonly<Record<string, StoredAllergenEvidence>>;

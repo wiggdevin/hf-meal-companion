@@ -8,7 +8,7 @@ import { writeAccountItem } from "@/lib/device/account-storage";
 import { getDay, loadStore, saveStore } from "@/lib/store";
 import { SCHEDULE_KEY } from "@/lib/training/schedule";
 import type { Store } from "@/lib/types";
-import { body, button, clock, finishedLift, h, openTrain, reopen, setUp, signal, tap, type } from "./_harness";
+import { addSet, body, button, chooseExercise, clock, finishedLift, finishLift, h, openTrain, reopen, setUp, signal, tap, type } from "./_harness";
 
 const plans = vi.hoisted(() => ({ save: vi.fn() }));
 const rules = vi.hoisted(() => ({ ids: new Set<string>() }));
@@ -84,6 +84,11 @@ describe("your day", () => {
     food(); writeAccountItem(h, SCHEDULE_KEY, JSON.stringify({ start: "2027-03-08", count: 3, name: "Upper body" })); program(4); await openTrain(); await card();
     expect(screen.queryByText("Today is a day of your training week")).toBeNull(); expect(screen.getByText("No watch needed")).toBeTruthy();
   });
+  it("Train now offers the training week that was planned after the program ended", async () => {
+    food(); program(2); clock(30 * 24 * 60); writeAccountItem(h, SCHEDULE_KEY, JSON.stringify({ start: "2027-04-09", count: 3, name: "Upper body" }));
+    await openTrain(); await button("Start Upper body"); expect(screen.getByText("Today is a day of your training week")).toBeTruthy();
+    await tap("Start Upper body"); await button("Finish lift"); expect(screen.getByRole("heading", { name: "Upper body" })).toBeTruthy();
+  });
   it("offers nothing offline, and shows a night typed in by hand once it is saved", async () => {
     food(); program(2); body.dynamic = daily(); body.nights = { nights: [] }; await openTrain(); const c = await card(); await within(c).findByText("No reading"); await button("Fuel today as a training day");
     body.nights = { nights: [{ date: "2027-03-09", minutes: null, manual: { minutes: 330 } }] };
@@ -119,6 +124,10 @@ describe("the finish", () => {
     await reopen(); food(); await act(async () => { window.dispatchEvent(new Event("focus")); });
     const c = await card(); await waitFor(() => expect(c.textContent).toContain("Training's done. Next up is Bean stew")); expect(document.activeElement).toBe(document.body);
     expect(screen.getByRole("button", { name: "Do Lower A again" }).className).toContain("btn-secondary");
+  });
+  it("compares a lift with the one before it, online as well", async () => {
+    food(); await finishedLift(45, true); await tap("Close"); clock(60); await tap("Start lift"); await chooseExercise("Squat");
+    await addSet("70"); await finishLift(90); await screen.findByRole("heading", { name: "Stronger on Squat" });
   });
   it("a breakfast hours late is named as not logged, never as what to eat now", async () => {
     food(); program(2, ["Squat"]); await finishedLift(); await reopen();

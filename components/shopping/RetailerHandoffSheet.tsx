@@ -24,16 +24,19 @@ export default function RetailerHandoffSheet({
 }: RetailerHandoffSheetProps) {
   const [retailerKey, setRetailerKey] = useState<string>(RETAILER_CATALOG[0].key);
   const [channel, setChannel] = useState<HandoffChannel>("pickup"); const [storePlaceId, setStorePlaceId] = useState("");
-  const [prepared, setPrepared] = useState<{ session: HandoffSessionRecord; handoff: RetailerHandoffPayload } | null>(null);
+  const [prepared, setPrepared] = useState<{ choice: string; session: HandoffSessionRecord; handoff: RetailerHandoffPayload } | null>(null);
   const { busy, error, setError, run } = useBusyError();
   const retailer = findRetailer(retailerKey) ?? RETAILER_CATALOG[0];
   const supported = retailer.supportedChannels.includes(channel);
-  const h = prepared?.handoff;
+  // A basket or an error that comes late belongs to the choices it was asked for, not to the ones made since.
+  const choice = JSON.stringify([retailerKey, channel, storePlaceId]), [asked, setAsked] = useState(choice);
+  const h = prepared?.choice === choice ? prepared.handoff : null;
   const prepare = () => {
+    setAsked(choice);
     if (!supported) { setError(`${retailer.label} does not support ${CH_LABEL[channel].toLowerCase()} handoff.`); return; }
     void run(async () => {
       const r = await prepareHandoff({ periodId, retailerKey, channel, storePlaceId: storePlaceId || null });
-      setPrepared({ session: r.session, handoff: r.handoff });
+      setPrepared({ choice, session: r.session, handoff: r.handoff });
     }, "Could not prepare retailer handoff. Try again.");
   };
 
@@ -45,20 +48,20 @@ export default function RetailerHandoffSheet({
         className={buttonClasses({ variant: "secondary", size: "md", className: "flex-1 no-underline" })}>
         <span className="btn-label"><span>Open {h.retailerLabel}</span><ExternalLink size={16} aria-hidden="true" /></span></a>}</div>}>
     <div className="flex flex-col gap-3"><Notice tone="info" title="Not an order or checkout">{HANDOFF_NON_ORDER_WARNING}</Notice>
-      {error && <Notice tone="error" title={error} />}
+      {error && asked === choice && <Notice tone="error" title={error} />}
       <div className="flex flex-col gap-1.5"><span className="text-overline uppercase text-muted">Retailer</span>
         <ChipGroup label="Retailer" options={RETAILER_CATALOG.map((e) => ({ value: e.key, label: e.label }))}
-          selected={(k) => retailerKey === k} onPick={(k) => { setRetailerKey(k); setPrepared(null); }} /></div>
+          selected={(k) => retailerKey === k} onPick={setRetailerKey} /></div>
       <div className="flex flex-col gap-1.5"><span className="text-overline uppercase text-muted">Channel</span>
         <ChipGroup label="Fulfillment channel" selected={(c) => channel === c}
           options={HANDOFF_CHANNELS.map((c) => ({ value: c, label: CH_LABEL[c], disabled: !retailer.supportedChannels.includes(c) }))}
-          onPick={(c) => { setChannel(c); setPrepared(null); setError(null); }} />
+          onPick={(c) => { setChannel(c); setError(null); }} />
         {!supported && <Notice tone="attention" title={`${retailer.label} does not support ${CH_LABEL[channel].toLowerCase()} handoff.`}>
           Choose {retailer.supportedChannels.map((c) => CH_LABEL[c].toLowerCase()).join(" or ")} to prepare this basket.</Notice>}</div>
       {stores.length > 0 && <div className="flex flex-col gap-1.5">
         <label htmlFor="handoff-store-select" className="text-overline uppercase text-muted">Store scope</label>
         <select id="handoff-store-select" value={storePlaceId}
-          onChange={(e) => { setStorePlaceId(e.target.value); setPrepared(null); }}
+          onChange={(e) => setStorePlaceId(e.target.value)}
           className="well min-h-11 rounded-2xl px-3 text-caption text-charcoal"><option value="">All open items</option>
           {stores.map((s) => <option key={s.placeId} value={s.placeId}>{s.name}</option>)}</select></div>}
       {h && <div className="flex flex-col gap-3 border-t border-hairline pt-2" aria-live="polite">

@@ -29,7 +29,7 @@ import { universeFoodRefs } from "@/lib/server/universe-refs";
 import type { AdaptMacros } from "@/lib/social/adapt-types";
 import {JadasQualityGateError, ModerationUnavailableError, moderateSocialMedia, moderateSocialText, type ModerateMediaImage,
 } from "@/lib/social/moderation";
-import { decodeCursor, encodeCursor, rankSocialFeed, type CandidatePost } from "@/lib/social/ranker";
+import { citiesMatch, decodeCursor, encodeCursor, rankSocialFeed, type CandidatePost } from "@/lib/social/ranker";
 import {JADAS_SPECTRUM_PASS_THRESHOLD, type FlexChip, type ModerationResult, type ModerationTextKind, type PostKind,
   type SocialCircle, type SocialCommentView, type SocialMessageView, type SocialPostView, type SocialProfilePublic, type Tribe,
 } from "@/lib/social/types";
@@ -122,6 +122,8 @@ export type ModerationAuditInput = {
 export type OptInLookupCache = { users: Map<string, boolean>; failed: boolean };
 export type FeedQuery = {
   filter?: "for_you" | "following" | "sweet" | "salty"; city?: string; circle?: string; tag?: string; cursor?: string; limit?: number;
+  /** Keeps only posts with a price of at most this. A post without a price stays out. */
+  maxCostCents?: number;
 };
 export type CreatePostInput = {
   kind: PostKind; caption: string; mediaPath?: string | null; posterPath?: string | null; mimeType?: string | null;
@@ -133,20 +135,19 @@ export type PostInteractionInput = | { action: "like" | "unlike" | "save_recipe"
   | { action: "report"; reason?: string } | { action: "watch_event"; watchMs: number; completed?: boolean };
 export type ValidPer100g = { protein: number; carbs: number; fat: number; kcal: number };
 export type ViewerAdmission = {
-  token: RulesToken | null; policy: Awaited<ReturnType<typeof readPolicyProfile>>; families: Set<string>;
+  token: RulesToken; policy: Awaited<ReturnType<typeof readPolicyProfile>>; families: Set<string>;
   flags: PolicyPreferenceFlag[]; admittedFacts: AdmittedFact[]; admittedUniverseSet: Set<string>;
   swapFacts: AdmittedFact[]; swapRefFoods: Map<string, SwapFood>;
 };
 export type ResolvedRecipeItem = { seq: number; grams: number; foodRefId: string; catalogRevisionId: number | null };
 export type UniverseItemLookup = { seq: number; grams: number; universeId: string; name: string };
 export type RecipePersistResult =
-  | { outcome: "existing" | "created"; recipeId: string; revisionId: string; name: string; ingredientCount: number; nutrition: AdaptMacros }
+  | { outcome: "existing" | "created"; recipeId: string; revisionId: string; name: string; ingredientCount: number; nutrition: AdaptMacros; rev: number }
   | { outcome: "conflict"; reason: "deleted" | "mismatch" } | { outcome: "unavailable"; message: string };
 export type AdmittedIngredientMatch = | { ok: true; per100g: ValidPer100g; foodRefId: string | null; catalogRevisionId: number | null;
       universeId: string | null; dbId: string | null; name: string }
   | { ok: false; code: "avoid" | "policy" | "ambiguous" | "missing_nutrition" | "unverified"; reason: string };
 export const round2 = (v: number): number => Math.round(v * 100) / 100;
-export const round4 = (v: number): number => Math.round(v * 10_000) / 10_000;
 export const soc = (admin: SupabaseClient, table: string): SocialTable => admin.schema("social").from(table);
 export const fail503 = (msg: string) => new HttpError(503, "social_unavailable", msg);
 export const fail404 = (code: string, msg: string) => new HttpError(404, code, msg);
@@ -243,8 +244,9 @@ export function normalizeSocialTags(rawTags: readonly string[] | undefined): str
 }
 export function assertOwnedMediaPath(profileId: string, path: string, label: string): string {
   const trimmed = path.trim();
-  const prefix = `${profileId}/`;
-  if (!trimmed.startsWith(prefix) || trimmed.length <= prefix.length || trimmed.includes("..")) {
+  const [folder, name, ...rest] = trimmed.split("/");
+  // One spelling per file: `<profile>//<file>` would pass every check made on `<profile>/<file>`.
+  if (folder !== profileId || !name || rest.length || !/^[0-9A-Za-z._-]+$/.test(name) || name.includes("..")) {
     throw new HttpError(400, "invalid_media_path", `${label} must belong to your profile folder.`);
   }
   return trimmed;
@@ -254,6 +256,19 @@ export async function signSocialMediaUrl(admin: SupabaseClient, path: string | n
   const { data, error } = await admin.storage.from(SOCIAL_MEDIA_BUCKET).createSignedUrl(path, SIGNED_URL_TTL_SEC);
   return error || !data?.signedUrl ? null : data.signedUrl;
 }
+/** The endings `media/upload-url` gives to uploads. */
+const MIME_BY_ENDING: ReadonlyMap<string, string> = new Map([
+  ["jpg", "image/jpeg"], ["png", "image/png"], ["webp", "image/webp"], ["mp4", "video/mp4"], ["mov", "video/quicktime"], ["webm", "video/webm"],
+]);
+/** Whether the stored file is a video, going by its own ending. Refuses a stated type or kind that says otherwise. */
+function storedVideo(path: string, kind: CreatePostInput["kind"], stated: string | null | undefined): boolean {
+  const type = MIME_BY_ENDING.get(path.slice(path.lastIndexOf(".") + 1).toLowerCase()) ?? "image/jpeg", isVideo = type.startsWith("video/");
+  if ((stated ?? "image/jpeg").startsWith("video/") !== isVideo || (stated && isVideo && stated !== type)
+    || (kind === "video") !== isVideo) {
+    throw new HttpError(400, "media_kind_mismatch", kind === "video" ? "A video post needs a video file." : "Choose Video to post a video, or add a photo.");
+  }
+  return isVideo;
+}
 async function verifyMediaExistsInBucket(admin: SupabaseClient, path: string): Promise<void> {
   const slash = path.lastIndexOf("/");
   const [folder, fileName] = slash >= 0 ? [path.slice(0, slash), path.slice(slash + 1)] : ["", path];
@@ -261,6 +276,30 @@ async function verifyMediaExistsInBucket(admin: SupabaseClient, path: string): P
   if (error) throw new HttpError(503, "storage_unavailable", "Could not verify uploaded media.");
   if (!(data ?? []).some((item: { name?: string }) => item.name === fileName)) {
     throw new HttpError(400, "media_not_found", "Uploaded media was not found in storage.");
+  }
+}
+/**
+ * Moves an upload to a name only the server knows, before it is reviewed. The uploader's link stays valid for two hours and
+ * belongs to the old name, so it can no longer reach the file that was reviewed and published.
+ */
+async function takeUpload(admin: SupabaseClient, path: string): Promise<string> {
+  await verifyMediaExistsInBucket(admin, path);
+  const slash = path.lastIndexOf("/"), dot = path.lastIndexOf(".");
+  const taken = `${path.slice(0, path.indexOf("/"))}/${randomUUID()}${dot > slash ? path.slice(dot).toLowerCase() : ""}`;
+  const { error } = await admin.storage.from(SOCIAL_MEDIA_BUCKET).move(path, taken);
+  if (error) throw new HttpError(503, "storage_unavailable", "Could not take in the uploaded media.");
+  return taken;
+}
+/** A published file's name shows in its signed address. Posting it again would move it away from the post that shows it. */
+async function refusePublishedMedia(
+  admin: SupabaseClient, authorId: string, avatar: string | null | undefined, paths: readonly string[],
+): Promise<void> {
+  if (!paths.length) return;
+  if (avatar && paths.includes(avatar)) throw new HttpError(400, "media_already_posted", "That is your profile picture. Upload it again to post it.");
+  const used = await Promise.all((["media_path", "poster_path"] as const).map((col) => mustData(
+    soc(admin, "posts").select("id").eq("author_profile_id", authorId).in(col, [...paths]).limit(1), "Could not verify uploaded media.")));
+  if (used.some((rows) => ((rows ?? []) as unknown[]).length)) {
+    throw new HttpError(400, "media_already_posted", "That photo or video is already in a post. Upload it again.");
   }
 }
 export async function removeQuarantinedMedia(admin: SupabaseClient, paths: readonly (string | null | undefined)[]): Promise<void> {
@@ -565,8 +604,9 @@ async function fetchPublishedFeedCandidateRows(
   return out;
 }
 function matchesCircle(row: SocialPostDbRow, circle: CircleRow, memberIds: ReadonlySet<string>): boolean {
-  if (memberIds.has(row.author_profile_id) || (circle.tribe && row.tribe === circle.tribe)) return true;
+  // The circle promises a price, so it also holds for posts of its members.
   if (circle.slug === "under-8-meals") return typeof row.meal_cost_cents === "number" && row.meal_cost_cents <= 800;
+  if (memberIds.has(row.author_profile_id) || (circle.tribe && row.tribe === circle.tribe)) return true;
   if (circle.slug === "fitness-routines") return row.kind === "routine" || (row.tags ?? []).some((t) => /fitness|workout|routine/.test(t));
   if (circle.slug === "high-protein-recipes") {
     return row.kind === "recipe" && ((row.recipe_payload?.proteinG ?? 0) >= 25 || (row.tags ?? []).some((t) => /protein/.test(t)));
@@ -583,14 +623,17 @@ export async function listFeedPosts(
   const snapshotNowMs = decoded ? Date.parse(decoded.asOf) : Date.now();
   const [asOfIso, beforeId] = [decoded?.asOf ?? null, decoded?.beforeId ?? null];
   const asOfMs = asOfIso ? Date.parse(asOfIso) : null;
-  const reactionIds = (kinds: string[], msg: string) => socAll<{ post_id: string }>(admin, "post_reactions", (q) =>
-    q.select("post_id").eq("viewer_profile_id", viewerId).in("kind", kinds).order("post_id").order("kind"), msg);
+  const reactionIds = (kinds: string[], msg: string, until?: string) => socAll<{ post_id: string }>(admin, "post_reactions", (q) => {
+    const own = q.select("post_id").eq("viewer_profile_id", viewerId).in("kind", kinds);
+    return (until ? own.lte("created_at", until) : own).order("post_id").order("kind");
+  }, msg);
   const [blockedIds, followedIds, viewerCircles, hiddenRows, viewerLikeRows, allCircles, rawWindow] = await Promise.all([
     getMutualBlockedIds(admin, viewerId), getViewerFollowedIds(admin, viewerId),
     socAll<{ circle_id: string }>(admin, "circle_members", (q) =>
       q.select("circle_id").eq("public_profile_id", viewerId).order("circle_id"), "Could not load circle memberships."),
     reactionIds(["not_interested", "report"], "Could not load hidden posts."),
-    reactionIds(["like", "save_recipe"], "Could not load viewer reactions."),
+    // Likes raise posts with the same tags, so every page counts the same ones: those given before the first page.
+    reactionIds(["like", "save_recipe"], "Could not load viewer reactions.", asOfIso ?? new Date(snapshotNowMs).toISOString()),
     socAll<CircleRow>(admin, "circles", (q) => q.select(CIRCLE_COLS).order("id"), "Could not load circles."),
     fetchPublishedFeedCandidateRows(admin, MAX_FEED_CANDIDATE_SCAN, asOfIso),]);
   const hasMoreUnscanned = rawWindow.length >= MAX_FEED_CANDIDATE_SCAN;
@@ -598,8 +641,10 @@ export async function listFeedPosts(
   const circleById = new Map(allCircles.map((c) => [c.id, c]));
   const joinedCircleCities = viewerCircles.map((r) => circleById.get(r.circle_id)?.city).filter((c): c is string => Boolean(c));
   let effectiveCityFilter = query.city;
+  let inCityCircle = (_row: SocialPostDbRow, _authorCity: string | null): boolean => true;
   let candidateRows = rawWindow.filter((row) => {
     if (blockedIds.has(row.author_profile_id)) return false;
+    if (query.maxCostCents !== undefined && (row.meal_cost_cents ?? Infinity) > query.maxCostCents) return false;
     if (asOfMs !== null && Number.isFinite(asOfMs)) {
       const createdMs = Date.parse(row.created_at);
       if (Number.isFinite(createdMs) && (createdMs > asOfMs || (beforeId && createdMs === asOfMs && row.id >= beforeId))) return false;
@@ -615,6 +660,11 @@ export async function listFeedPosts(
     const memberIds = new Set(members.map((m) => m.public_profile_id));
     if (matched.city && !effectiveCityFilter) effectiveCityFilter = matched.city;
     candidateRows = candidateRows.filter((row) => matchesCircle(row, matched, memberIds));
+    // matchesCircle lets every post into a city circle, and a typed city replaces the circle's own in the ranker.
+    // The circle's city is checked below, because it can come from the author.
+    if (matched.city && query.city) {
+      inCityCircle = (row, authorCity) => citiesMatch(matched.city, row.city ?? authorCity) || matchesCircle(row, { ...matched, city: null }, memberIds);
+    }
   }
   const optInCache = createOptInCache();
   const authorProfileRows = await socByKeys<ProfileRow>(admin, "profiles", uniq(candidateRows.map((r) => r.author_profile_id)),
@@ -622,7 +672,8 @@ export async function listFeedPosts(
   const visibleAuthorIds = await visibleOptedInProfileIds(admin, authorProfileRows, optInCache);
   assertOptIn(optInCache);
   const authorRowById = new Map(authorProfileRows.map((r) => [r.public_profile_id, r]));
-  const visibleRows = candidateRows.filter((r) => visibleAuthorIds.has(r.author_profile_id));
+  const visibleRows = candidateRows.filter((r) => visibleAuthorIds.has(r.author_profile_id)
+    && inCityCircle(r, authorRowById.get(r.author_profile_id)?.city ?? null));
   const likedIds = new Set(viewerLikeRows.map((r) => r.post_id));
   const preferredTags = new Set<string>();
   for (const r of visibleRows) if (likedIds.has(r.id) && Array.isArray(r.tags)) for (const t of r.tags) preferredTags.add(t);
@@ -742,15 +793,22 @@ export async function createPublishedPost(
   admin: SupabaseClient, ctx: AdultSocialContext & { publicProfileId: string; profile: SocialProfilePublic }, input: CreatePostInput,
 ): Promise<SocialPostView> {
   const authorId = ctx.publicProfileId;
-  const mediaPath = input.mediaPath ? assertOwnedMediaPath(authorId, input.mediaPath, "mediaPath") : null;
-  const posterPath = input.posterPath ? assertOwnedMediaPath(authorId, input.posterPath, "posterPath") : null;
+  let mediaPath = input.mediaPath ? assertOwnedMediaPath(authorId, input.mediaPath, "mediaPath") : null;
+  let posterPath = input.posterPath ? assertOwnedMediaPath(authorId, input.posterPath, "posterPath") : null;
   if ((input.kind === "photo" || input.kind === "video") && !mediaPath) {
     throw new HttpError(400, "media_required", "Photo and video posts require uploaded media.");
   }
   const postId = randomUUID();
   let insertedRow: SocialPostDbRow;
+  // Only files this request took in are cleaned up: until then the name can belong to a published post or another request.
+  const taken: string[] = [];
+  const take = async (path: string) => { const own = await takeUpload(admin, path); taken.push(own); return own; };
   try {
-    for (const p of [mediaPath, posterPath]) if (p) await verifyMediaExistsInBucket(admin, p);
+    const isVideo = mediaPath !== null && storedVideo(mediaPath, input.kind, input.mimeType);
+    const samePoster = posterPath !== null && posterPath === mediaPath;
+    await refusePublishedMedia(admin, authorId, ctx.profileRow?.avatar_path, uniq([mediaPath, posterPath]));
+    if (mediaPath) mediaPath = await take(mediaPath);
+    if (posterPath) posterPath = samePoster ? mediaPath : await take(posterPath);
     const frames: ModerateMediaImage[] = [];
     const seen = new Set<string>();
     const addFrame = (f: ModerateMediaImage | null) => {
@@ -763,13 +821,13 @@ export async function createPublishedPost(
       if (!f) throw new HttpError(503, "storage_unavailable", `Could not download uploaded ${label} for safety review.`);
       addFrame(f);
     };
-    // Always moderate stored media bytes; client preview frames cannot bypass moderation.
-    if (mediaPath && (input.mimeType?.startsWith("image/") || input.kind === "photo")) {
+    // Always moderate stored media bytes; client preview frames cannot bypass moderation. A video's own frames come from the client.
+    if (mediaPath && !isVideo) {
       await addStored(mediaPath, input.mimeType?.startsWith("image/") ? input.mimeType : "image/jpeg", "media");
     }
     if (posterPath) await addStored(posterPath, "image/jpeg", "poster");
     for (const raw of input.previewFramesBase64 ?? []) {
-      addFrame(parseBase64Frame(raw, input.kind === "video" ? "image/jpeg" : input.mimeType));
+      addFrame(parseBase64Frame(raw, isVideo ? "image/jpeg" : input.mimeType));
     }
     if ((mediaPath || input.kind === "photo" || input.kind === "video") && !frames.length) {
       await recordModerationAudit(admin, {
@@ -793,7 +851,7 @@ export async function createPublishedPost(
       status: "published", spectrum_score: Math.min(textMod.spectrumScore, mediaMod.spectrumScore),
     }).select(POST_COLS).single(), "Could not publish post.")) as unknown as SocialPostDbRow;
   } catch (err) {
-    await removeQuarantinedMedia(admin, [mediaPath, posterPath]);
+    await removeQuarantinedMedia(admin, taken);
     throw err;
   }
   try {
@@ -923,7 +981,7 @@ export async function loadViewerAdmission(client: SupabaseClient, userId: string
       .eq("user_id", userId).eq("status", "avoid").order("name_norm").range(f, t)),
   ]), RULE_ERR);
   const token = parseRulesToken(candidates.token);
-  if (options.buildSwapPool && !token) throw new HttpError(503, "admission_unavailable", RULE_ERR);
+  if (!token) throw new HttpError(503, "admission_unavailable", RULE_ERR);
   const families = avoidFamilies([...avoidList.names, ...membershipAvoids.map((m) => m.name_norm)]);
   const flags = normalizePreferenceFlags(candidates.flags ?? []);
   const admittedRefSet = new Set(candidates.admittedRefIds);
@@ -936,7 +994,7 @@ export async function loadViewerAdmission(client: SupabaseClient, userId: string
     isPolicyBlocked(policy, flags, f.name, f.refId, true).verdict !== "blocked");
   const refFoods = await guardAdmission(async () => {
     const swapData = await readSwapFoods(client, [], safeFacts);
-    if (!sameRulesToken(await readRulesToken(client, userId), token!)) {
+    if (!sameRulesToken(await readRulesToken(client, userId), token)) {
       throw new HttpError(409, "rules_changed", "Your food rules just changed. Check again.");
     }
     return swapData.refs;
@@ -958,18 +1016,13 @@ export async function loadViewerAdmission(client: SupabaseClient, userId: string
   }
   return { token, policy, families, flags, admittedFacts: rawFacts, admittedUniverseSet, swapFacts, swapRefFoods };
 }
-export async function rollbackNewRecipeDraft(admin: SupabaseClient, userId: string, recipeId: string, revisionId?: string): Promise<void> {
-  if (revisionId) await admin.from("recipe_items").delete().eq("recipe_revision_id", revisionId);
-  await admin.from("recipe_revisions").delete().eq("recipe_id", recipeId);
-  await admin.from("recipes").delete().eq("id", recipeId).eq("user_id", userId);
-}
 async function readExistingRecipeDraft(admin: SupabaseClient, userId: string, recipeId: string,
   desiredItems: readonly ResolvedRecipeItem[], fallbackNutrition: AdaptMacros, checkItemsMatch: boolean,
 ): Promise<RecipePersistResult | null> {
   const unavail = (message: string): RecipePersistResult => ({ outcome: "unavailable", message });
-  const rRes = await admin.from("recipes").select("id,name,deleted_at").eq("id", recipeId).eq("user_id", userId).maybeSingle();
+  const rRes = await admin.from("recipes").select("id,name,rev,deleted_at").eq("id", recipeId).eq("user_id", userId).maybeSingle();
   if (rRes.error) return unavail("Could not check your saved recipes.");
-  const recipe = (rRes.data ?? null) as { id: string; name: string; deleted_at: string | null } | null;
+  const recipe = (rRes.data ?? null) as { id: string; name: string; rev: number; deleted_at: string | null } | null;
   if (!recipe) return null;
   if (recipe.deleted_at) return { outcome: "conflict", reason: "deleted" };
   // Never delete existing live recipes or revisions as implicit repair.
@@ -991,47 +1044,42 @@ async function readExistingRecipeDraft(admin: SupabaseClient, userId: string, re
   }
   const s = rev.nutrients_per_serving ?? null;
   const numOr = (val: unknown, fb: number | null) => (typeof val === "number" && Number.isFinite(val) ? round2(val) : fb);
-  return {outcome: "existing", recipeId, revisionId: rev.id, name: recipe.name, ingredientCount: existingItems.length, nutrition: s ? {
+  return {outcome: "existing", recipeId, revisionId: rev.id, name: recipe.name, rev: recipe.rev, ingredientCount: existingItems.length, nutrition: s ? {
       kcal: numOr(s.energy_kcal, fallbackNutrition.kcal), proteinG: numOr(s.protein, fallbackNutrition.proteinG),
       carbsG: numOr(s.carbohydrate, fallbackNutrition.carbsG), fatG: numOr(s.fat_total, fallbackNutrition.fatG),} : fallbackNutrition,};
 }
+async function hasChangeLogRow(admin: SupabaseClient, userId: string, recipeId: string): Promise<boolean> {
+  const { data, error } = await admin.from("change_log").select("seq").eq("user_id", userId).eq("entity", "recipes")
+    .eq("entity_key", recipeId).limit(1).maybeSingle();
+  return Boolean(error || data);
+}
+/** Saves through the sync writer: a phone learns of a recipe only from the change log that `apply_sync_op` writes. */
 export async function persistVerifiedRecipeDraft(admin: SupabaseClient, input: {
-    userId: string; recipeId: string; name: string; items: readonly ResolvedRecipeItem[]; totalGrams: number;
-    nutrients: { protein: number; carbohydrate: number; fat_total: number; energy_kcal: number };
+    client: SupabaseClient; userId: string; recipeId: string; name: string; items: readonly ResolvedRecipeItem[]; totalGrams: number;
     displayNutrition: AdaptMacros; checkItemsMatch: boolean;
   }): Promise<RecipePersistResult> {
   const readExisting = () => readExistingRecipeDraft(
     admin, input.userId, input.recipeId, input.items, input.displayNutrition, input.checkItemsMatch,
   );
   const existing = await readExisting();
-  if (existing) return existing;
-  const { data: recipeRow, error: recipeErr } = await admin.from("recipes").insert({
-    id: input.recipeId, name: input.name, user_id: input.userId, rev: 1, servings: 1,
-    yield_grams: input.totalGrams > 0 ? input.totalGrams : null,
-  }).select("id").single();
-  if (recipeErr || !recipeRow) {
-    if (errCodeOf(recipeErr) === "23505") { const raced = await readExisting(); if (raced) return raced; }
-    return { outcome: "unavailable", message: "Could not save this recipe." };
-  }
-  const recipeId = String((recipeRow as { id: string }).id);
-  const { data: revRow, error: revErr } = await admin.from("recipe_revisions")
-    .insert({ recipe_id: recipeId, rev: 1, nutrients_per_serving: input.nutrients }).select("id").single();
-  if (revErr || !revRow) {
-    await rollbackNewRecipeDraft(admin, input.userId, recipeId);
-    return { outcome: "unavailable", message: "Could not save recipe revision." };
-  }
-  const revisionId = String((revRow as { id: string }).id);
-  const { error: itemsErr } = await admin.from("recipe_items").insert(input.items.map((it) => ({
-    recipe_revision_id: revisionId, seq: it.seq, qty: it.grams, unit: "g", food_ref_id: it.foodRefId,
-    grams: it.grams, food_revision_id: it.catalogRevisionId, state: "raw",
-  })));
-  if (itemsErr) {
-    await rollbackNewRecipeDraft(admin, input.userId, recipeId, revisionId);
-    return { outcome: "unavailable", message: "Could not save recipe ingredients." };
-  }
-  return {
-    outcome: "created", recipeId, revisionId, name: input.name, ingredientCount: input.items.length, nutrition: input.displayNutrition,
-  };
+  // A recipe saved before this writer was used has no change-log row, so no phone shows it. Writing it again adds the row.
+  // Such a recipe is still at revision 1. A later one holds edits of the member, which a save must never replace.
+  if (existing && (existing.outcome !== "existing" || existing.rev > 1 || await hasChangeLogRow(admin, input.userId, input.recipeId))) return existing;
+  const { data, error } = await input.client.rpc("apply_sync_op", { p_user_id: input.userId, p_op: {
+    op_id: crypto.randomUUID(), entity: "recipes", entity_id: input.recipeId, kind: existing ? "update" : "create", base_rev: existing?.rev ?? null,
+    client_ts: new Date().toISOString(),
+    payload: {
+      id: input.recipeId, name: input.name, servings: 1, yield_grams: input.totalGrams > 0 ? input.totalGrams : null,
+      items: input.items.map((it) => ({
+        seq: it.seq, food_ref_id: it.foodRefId, qty: it.grams, unit: "g", grams: it.grams, state: "raw", food_revision_id: it.catalogRevisionId,
+      })),
+    },
+  } });
+  // Any other answer than "applied" is not an error: on a conflict, a second request saved the same recipe first.
+  const stored = error ? null : await readExisting();
+  if (!stored) return { outcome: "unavailable", message: "Could not save this recipe." };
+  const created = !existing && stored.outcome === "existing" && (data as { status?: string } | null)?.status === "applied";
+  return created ? { ...stored, outcome: "created" } : stored;
 }
 export async function cloneRecipeToUserDraft(admin: SupabaseClient, userId: string, post: SocialPostDbRow, client: SupabaseClient = admin,
   options?: { authorVerifiedVisible?: boolean },
@@ -1065,13 +1113,20 @@ export async function cloneRecipeToUserDraft(admin: SupabaseClient, userId: stri
     if (match.universeId) universeLookups.push({ seq: idx, grams, universeId: match.universeId, name });
     else resolvedItems.push({ seq: idx, grams, foodRefId: match.foodRefId!, catalogRevisionId: match.catalogRevisionId });
   }
+  // The foods were checked under these rules, so they must still hold when the recipe is written. This comes before the
+  // lookups: the first use of a food adds a reference, and that moves the clock by itself.
+  if (!sameRulesToken(await readRulesToken(client, userId), admission.token)) {
+    throw new HttpError(409, "rules_changed", "Your food rules just changed. Try again.");
+  }
   await resolveUniverseLookups(admin, userId, universeLookups, resolvedItems, UNVERIFIED_SUFFIX);
   resolvedItems.sort((a, b) => a.seq - b.seq);
-  const result = await persistVerifiedRecipeDraft(admin, {
-    userId, recipeId: await uuidV5(CLONE_NS, `${userId}:${post.id}`), name: title.slice(0, 120), items: resolvedItems,
-    totalGrams: round2(resolvedItems.reduce((sum, item) => sum + item.grams, 0)),
-    nutrients: { protein: round4(p), carbohydrate: round4(c), fat_total: round4(f), energy_kcal: round4(k) },
+  const saveCopy = async (copy: number) => persistVerifiedRecipeDraft(admin, {
+    client, userId, recipeId: await uuidV5(CLONE_NS, `${userId}:${post.id}${copy ? `:${copy}` : ""}`), name: title.slice(0, 120),
+    items: resolvedItems, totalGrams: round2(resolvedItems.reduce((sum, item) => sum + item.grams, 0)),
     displayNutrition: { kcal: round2(k), proteinG: round2(p), carbsG: round2(c), fatG: round2(f) }, checkItemsMatch: false,});
+  // A recipe that the member removed stays removed. Saving the meal again makes a new one.
+  let result = await saveCopy(0);
+  for (let copy = 1; copy < 20 && result.outcome === "conflict"; copy += 1) result = await saveCopy(copy);
   if (result.outcome === "conflict") {
     throw new HttpError(409, "request_id_conflict", "That saved recipe was removed or conflicts with an existing record.");
   }

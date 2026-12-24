@@ -126,10 +126,11 @@ export function SessionHeader({ children, ...p }: Parameters<typeof useSessionCo
 /** Fields that go with the end take no more typing while it is being stored: it would be dropped. */
 const Held = ({ held, children }: { held: boolean; children: ReactNode }) => <fieldset disabled={held} className="contents">{children}</fieldset>;
 function EndTime({ session, disabled = false, held, onEnd }: { session: TrainingSession; disabled?: boolean; held: boolean; onEnd: (at: string) => void }) {
-  const last = liveSets(session).findLast((s) => s.doneAt !== null)?.doneAt ?? session.startedAt;
+  // The set done last: sets that waited in a plan stand in its order, not in the order they were done.
+  const last = liveSets(session).reduce((at, s) => (s.doneAt !== null && Date.parse(s.doneAt) > Date.parse(at) ? s.doneAt : at), session.startedAt);
   const [day, setDay] = useState(() => dateInZone(new Date(last), session.tz) ?? "");
   const [time, setTime] = useState(() => timeInput(new Date(last), session.tz));
-  const end = day && time ? pastInstantAt(day, time, session.tz, new Date()) : null;
+  const end = day && time ? pastInstantAt(day, time, session.tz, new Date(), new Date(last), new Date(session.startedAt)) : null;
   return <Stack>
     <p className="m-0 text-caption">This has been open for more than a day. Enter when it really ended.</p>
     <Held held={held}><BtnRow>

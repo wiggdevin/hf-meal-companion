@@ -111,4 +111,20 @@ describe("cut species, pescatarian, look-alikes, Option A, holds and reason voca
     expect(evaluatePolicy(EMPTY_PROFILE, policyEv({ ...evBase, foodName: "Chicken breast", preferenceFlags: ["vegetarian"] })))
       .toMatchObject({ verdict: "blocked", reason: "facet:meat" });
   });
+
+  it("a complete label never clears alcohol for a brewed food, whose label does not list it", () => {
+    const rule: ConstraintProfile = { ...EMPTY_PROFILE, profileRules: { asOf: new Date("2026-09-25T00:00:00.000Z"),
+      items: [makeRule("alcohol", "p", { hardBasis: "religious", evidenceStrength: null })] } };
+    const ruled = (foodName: string, label?: string) => evaluatePolicy(rule, policyEv({ foodRefId: "f1", allergenTags: [],
+      category: [], onEatsList: true, foodName, profileRules: rule.profileRules, ...(label ? lbl(label) : {}) })).verdict;
+    for (const f of ["Dry mead", "Milk stout", "Baltic porter", "Czech pilsner", "Hard seltzer", "Hard lemonade", "Makgeolli", "Kvass",
+      "Pear cider", "Ginger kombucha", "Water kefir", "Soy sauce", "Soya sauce", "Soy-sauce", "Pale ales", "Tamari", "Miso paste", "Fermented plum drink", "Vanilla extract"]) {
+      expect(ruled(f, "Water, sugar, salt."), f).toBe("unverified");
+      expect(ruled(f), f).toBe("unverified");
+    }
+    for (const f of ["Lemonade", "Seltzer water", "Porterhouse roll", "Apple cider vinegar", "Ginger beer", "Tomato sauce", "Snack"]) {
+      expect(ruled(f, "Water, sugar, salt."), f).toBe("allowed");
+    }
+    expect(ruled("Beer", "Water, sugar, salt.")).toBe("blocked");
+  });
 });

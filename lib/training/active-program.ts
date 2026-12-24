@@ -51,15 +51,17 @@ export function subscribeActiveProgram(refresh: () => void): () => void {
 /** `saved` is the name its saved routine starts under; `exercises` is what the plan asks for, when it says. */
 export type PlannedWorkout = { name: string; kind: "lift" | "run"; minutes: number | null; saved?: string; exercises?: readonly string[] };
 
+/** Its weeks are behind. It stays on Train until another replaces it, but it no longer speaks for the day: a week planned since then does. */
+export const programOver = (doc: ProgramDoc, date: string): boolean => date >= shiftCalendarDay(doc.schedule.start, doc.weeks * 7);
 const programDay = (doc: ProgramDoc, date: string): PlannedWorkout | null => {
-  if (date < doc.schedule.start || date >= shiftCalendarDay(doc.schedule.start, doc.weeks * 7)) return null;
+  if (date < doc.schedule.start || programOver(doc, date)) return null;
   const weekday = (new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7;
   const day = doc.days.find((d) => d.weekday === weekday);
   return day ? { name: day.name, kind: day.kind, minutes: day.minutes, saved: routineNameForDay(doc.name, day.name), exercises: day.exercises } : null;
 };
 /** What the plan holds on that very date, never the next session standing in for it. */
 export function workoutOn(program: ProgramDoc | null, planned: string | null, date: string): PlannedWorkout | null {
-  if (program) return programDay(program, date);
+  if (program && !programOver(program, date)) return programDay(program, date);
   return planned === null ? null : { name: planned, kind: "lift", minutes: null };
 }
 export function workoutAfter(program: ProgramDoc | null, date: string): { name: string; when: string } | null {
@@ -81,3 +83,6 @@ export function activeProgramProgress(doc: ProgramDoc, todayIso: string): { week
   const dayIndex = next >= 0 && next < doc.days.length ? next : 0;
   return { week, dayIndex, todayDay: doc.days[dayIndex] ?? doc.days[0] };
 }
+/** The day the program holds on that very date, never another one standing in for it. */
+export const programDayOn = (doc: ProgramDoc, date: string): ProgramDayDoc | null =>
+  workoutOn(doc, null, date) && activeProgramProgress(doc, date).todayDay;

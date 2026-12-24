@@ -29,7 +29,7 @@ function Moment({ h, held, sessions, recent, program, planned, today, arrived, o
   useEffect(() => { if (arrived) heading.current?.focus(); }, [arrived]);
   const lift = session.kind === "lift";
   const totals = lift ? liftTotals(session) : null;
-  const lines = useMemo(() => (lift ? liftLines(session, sessions) : []), [lift, session, sessions]);
+  const lines = useMemo(() => (lift ? liftLines(session, sessions, recent) : []), [lift, session, sessions, recent]);
   const gains = lines.filter((l) => l.up).length;
   const ms = activeMs(session, new Date(endedAt));
   // Today's own session comes next while it is open: after another activity, or a lift that ran past midnight.

@@ -3,7 +3,7 @@ import { AISLES, aisleLabel, aisleOf, aisleRank, type Aisle } from "@/lib/foods/
 import { NO_STORE_LABEL } from "@/lib/shopping/by-store";
 import { listAsText } from "@/lib/shopping/quick-add";
 import type { SavedStore } from "@/lib/shopping/saved-stores";
-import { finite, packBreakdown, positiveNum } from "@/lib/shopping/shared";
+import { finite, netGrams, packBreakdown, positiveNum } from "@/lib/shopping/shared";
 import type { ShoppingLine } from "@/lib/shopping/types";
 
 export type ExportFormat = "text" | "markdown" | "csv" | "json";
@@ -29,7 +29,7 @@ const normalizeItem = (r: Partial<Record<keyof StructuredExportItem, unknown>>, 
 export function buildExportPayload(title: string, lines: readonly ShoppingLine[], opts: StructuredExportOptions = {}): StructuredExportPayload {
   const storeById = new Map((opts.stores ?? []).map((s) => [s.placeId, s.name]));
   const items = lines.map((line, idx) => {
-    const raw = line.buyGrams ?? line.needGrams;
+    const raw = netGrams(line);
     const quantity = raw === null ? null : Math.round(raw);
     return { idx, item: {
       name: line.name, store: line.storePlaceId ? (storeById.get(line.storePlaceId) ?? null) : null,

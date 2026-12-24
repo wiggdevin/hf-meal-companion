@@ -149,10 +149,11 @@ function keepLateChanges(foods: Record<string, Food>, before: Record<string, Foo
   }
 }
 async function refreshFoodProjection(h: AccountHandle): Promise<number> {
-  const { adoptServerMemberships, foodMembershipWriteMark, legacyFoodRowId, restoreQueuedMemberships } =
+  const { adoptServerMemberships, foodMembershipWriteMark, forgetMismatchedRefs, legacyFoodRowId, restoreQueuedMemberships } =
     await import("@/lib/foods/prefs-client");
   const { accountFoodRowId } = await import("@/lib/log/picked-commit");
   const [writeMark, before, snapshot] = [foodMembershipWriteMark(), loadStore().foods, await loadAccountFoodSnapshot(h)];
+  forgetMismatchedRefs(h, snapshot.refs);
   const rowIds = new Map<string, string>();
   for (const food of Object.values(before)) {
     if (food.nutritionUnknown) continue;

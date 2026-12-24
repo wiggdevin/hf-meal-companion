@@ -4,7 +4,7 @@ import { currentAccountOrNull, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem, removeAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import type { CachedRead } from "@/lib/health/cached-read";
 import { deleteWorkout, editWorkout, fetchSleepWeek, fetchWorkouts, logSleep, logWorkout } from "@/lib/health/workouts-client";
-import { lastNightWake, quickLogBody, sleepFromHours, type SleepNight, type Workout, type WorkoutCreate } from "@/lib/health/workouts";
+import { quickLogBody, quickSleepBody, type SentSleep, type SleepNight, type Workout, type WorkoutCreate } from "@/lib/health/workouts";
 import type { WorkoutModality } from "@/lib/health/contract";
 import { fetchDynamic, fetchDynamicPreferences, saveDynamicPreferences } from "@/lib/nutrition/dynamic-client";
 import type { LiquidDynamicResult, LiquidPreferences } from "@/lib/nutrition/liquid-dynamic-types";
@@ -19,13 +19,11 @@ export function localDate(offsetDays = 0, now = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 const localZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } };
-const requestId = () => typeof crypto !== "undefined" && "randomUUID" in crypto
-  ? crypto.randomUUID() : `sleep-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-/** The quick log not known to be saved, on the phone too: after a reload the same tap sends the same session again. */
-const SENT_LOG = "workout_log_sent";
-function storedLog(h: AccountHandle): WorkoutCreate | null {
-  try { return JSON.parse(readAccountItem(h, SENT_LOG) ?? "null") as WorkoutCreate | null; } catch { return null; }
+/** The quick logs not known to be saved, on the phone too: after a reload the same tap sends the same entry again. */
+type Sent = { workout_log_sent: WorkoutCreate; sleep_log_sent: SentSleep };
+function stored<K extends keyof Sent>(h: AccountHandle, name: K): Sent[K] | null {
+  try { return JSON.parse(readAccountItem(h, name) ?? "null") as Sent[K] | null; } catch { return null; }
 }
 
 const UNREAD = { value: null, fetchedAt: null, offline: false, disabled: false };
@@ -38,7 +36,7 @@ export function useLiquidBody() {
   const [workouts, setWorkouts] = useState<CachedRead<Workout[]> | null>(null);
   const [sleep, setSleep] = useState<CachedRead<SleepNight[]> | null>(null);
   const today = useToday();
-  const handle = useRef<AccountHandle | null>(null), failedLog = useRef<WorkoutCreate | null>(null);
+  const handle = useRef<AccountHandle | null>(null), failed = useRef<Partial<Sent>>({});
   const week = useRef({ read: 0, live: "", shown: "" });
   const reads = useRef({ dynamic: 0, workouts: 0, sleep: 0 });
 
@@ -78,9 +76,11 @@ export function useLiquidBody() {
     if (!handle.current) return false;
     try { await fn(handle.current); window.dispatchEvent(new Event(BODY_CHANGED_EVENT)); return true; } catch { return false; }
   }, []);
-  const keepLog = (h: AccountHandle, body: WorkoutCreate | null) => {
-    failedLog.current = body;
-    if (body) writeAccountItem(h, SENT_LOG, JSON.stringify(body)); else removeAccountItem(h, SENT_LOG);
+  const sentLog = <K extends keyof Sent>(h: AccountHandle, name: K): Sent[K] | null => failed.current[name] ?? stored(h, name);
+  const keepLog = <K extends keyof Sent>(h: AccountHandle, name: K, log?: Sent[K]) => {
+    // Here only when the phone cannot store it: every open screen must see the same log.
+    failed.current[name] = log && !writeAccountItem(h, name, JSON.stringify(log)) ? log : undefined;
+    if (!log) removeAccountItem(h, name);
   };
   const refreshW = (h: AccountHandle) => Promise.all([readWorkouts(h), readDynamic(h)]);
   const setPreferences = useCallback(async (next: LiquidPreferences) => {
@@ -92,20 +92,25 @@ export function useLiquidBody() {
   return {
     dynamic, dynamicStatus, preferences, savingPreferences, workouts, sleep, setPreferences,
     logWorkout: (input: WorkoutLogInput) => withHandle(async (h) => {
-      const body = quickLogBody(failedLog.current ?? storedLog(h), input, new Date(), localZone());
-      keepLog(h, body); await logWorkout(h, body); keepLog(h, null); await refreshW(h);
+      const log = async (sent: WorkoutCreate | null): Promise<unknown> => {
+        const body = quickLogBody(sent, input, new Date(), localZone());
+        keepLog(h, "workout_log_sent", body);
+        // Removed on another device since: this tap is a new session. When it was removed here meanwhile, the log is not kept any more.
+        return (await logWorkout(h, body)).removed && sentLog(h, "workout_log_sent")?.requestId === body.requestId && log(null);
+      };
+      await log(sentLog(h, "workout_log_sent")); keepLog(h, "workout_log_sent"); await refreshW(h);
     }),
     removeWorkout: (w: Workout) => withHandle(async (h) => {
-      const sent = failedLog.current ?? storedLog(h); // Forgotten first: sent again, it would answer "saved" for the removed session.
-      if (w.source === "manual" && sent?.modality === w.modality && Date.parse(sent.start) === Date.parse(w.start)) keepLog(h, null);
+      const sent = sentLog(h, "workout_log_sent"); // Forgotten first: sent again, it would answer "saved" for the removed session.
+      if (w.source === "manual" && sent?.modality === w.modality && Date.parse(sent.start) === Date.parse(w.start)) keepLog(h, "workout_log_sent");
       await deleteWorkout(h, w.id, w.rev); await refreshW(h);
     }),
     setWorkoutRpe: (w: Workout, rpe: number | null) => withHandle(async (h) => {
       await editWorkout(h, w.id, { rev: w.rev, rpe }); await refreshW(h);
     }),
     logSleep: (hours: number, quality: number | null) => withHandle(async (h) => {
-      const tz = localZone();
-      await logSleep(h, sleepFromHours(hours, lastNightWake(new Date(), tz), tz, quality, requestId()));
+      const log = quickSleepBody(sentLog(h, "sleep_log_sent"), hours, quality, new Date(), localZone());
+      keepLog(h, "sleep_log_sent", log); await logSleep(h, log.body); keepLog(h, "sleep_log_sent");
       await Promise.all([readSleep(h), readDynamic(h)]);
     }),
     retry: () => { if (handle.current) { setDynamicStatus("loading"); void readDynamic(handle.current); } },

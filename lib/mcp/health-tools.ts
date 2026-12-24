@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { ianaTimeZoneSchema, MAX_DAILY_WINDOW_DAYS, WORKOUT_MODALITIES } from "@/lib/health/contract";
 import { nightMinutes, nightReach, nightsIn } from "@/lib/health/night";
-import { sleepCreateSchema, workoutCreateSchema } from "@/lib/health/workouts";
+import { sleepCreateSchema, withoutManualCopies, workoutCreateSchema } from "@/lib/health/workouts";
 import { ACCOUNT_DAY_LAST_RESORT_ZONE, readAccountZoneStrict, resolveAccountDay, type AccountDay } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
 import { dynamicNutritionFor } from "@/lib/server/dynamic-nutrition";
@@ -58,11 +58,11 @@ export function registerHealthTools(server: McpServerLike, ctx: Ctx): void {
       return { active, unreadable, recent: limit === undefined ? recent : recent.slice(0, limit) };
     });
   reg("get_workouts", "Read workouts",
-    "Live HealthKit and manually logged workouts for a calendar date range (max 90 days).",
+    "Live HealthKit and manually logged workouts for a calendar date range (max 90 days). A synced session and its hand-logged copy are one workout.",
     z.object({ from: isoDate, to: isoDate }),
     async ({ from, to }: { from: string; to: string }) => {
       assertValidRange(from, to);
-      return { workouts: await listWorkouts(ctx.admin, ctx.userId, from, to) };
+      return { workouts: withoutManualCopies(await listWorkouts(ctx.admin, ctx.userId, from, to)) };
     });
   reg("get_sleep", "Read sleep and recovery",
     "Device sleep, HRV, RHR, readiness, and manually logged sleep nights for a date range (max 90 days).",

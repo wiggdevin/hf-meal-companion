@@ -73,6 +73,8 @@ export default function TasteChipsCard({ card, messageId, confirm = confirmTaste
       if (now) { setSaved(now); setSeenSaved((cur) => new Set([...cur, ...now])); }
       if (!account || status === "confirming" || status === "undoing") return;
       const latest = readStoredTasteChips(account, card.id);
+      // Nothing was saved from this card yet, so the person's own picks stand.
+      if (!latest && pendingActionId === null) return;
       if (latest?.actionId !== pendingActionId || latest.status !== status) applyStored(latest);
     };
     window.addEventListener(SYNCED_EVENT, onSynced);

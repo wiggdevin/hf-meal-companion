@@ -2,10 +2,11 @@
 import { assertCurrent, type AccountHandle, currentAccountOrNull, rethrowAccountChanged } from "@/lib/device/account";
 import { commitLogEntry, type CommitResult } from "@/lib/log-commit-client";
 import { refreshCatalogPicks, type CurrentRevision } from "@/lib/log/deferred-refresh";
+import { inEntryTurn } from "@/lib/log/entry-turn";
 import { outcomeFor } from "@/lib/log/outcome";
 import { announceLog } from "@/lib/log/pending";
 import { localOnlyCard, preparePickedCommit, provisionalPickedEntry, type CatalogRefResolver, type NotSent, type PickedCommit, type PickedCommitInput, type RefMinter } from "@/lib/log/picked-commit";
-import { deferredKey as keyFor, readAllDeferred, readDeferred, type DeferredPickedCommit } from "@/lib/log/deferred-store";
+import { deferredKey as keyFor, patchDeferred, readAllDeferred, readDeferred, type DeferredEdits, type DeferredPickedCommit } from "@/lib/log/deferred-store";
 import { removeExtra, updateExtra, upsertExtra } from "@/lib/store";
 import { deleteMeta, putMeta } from "@/lib/sync/idb";
 import type { LoggedFood } from "@/lib/types";
@@ -19,19 +20,15 @@ export type DrainReport = { committed: { entryId: string; result: CommitResult }
 export type RetryResult = { status: "waiting"; repinned: boolean } | { status: "gone" | "offline"; reason: string } | { status: "none" };
 
 const nextGap = (attempts: number) => (attempts < DEFERRED_FREE_ATTEMPTS ? 0 : Math.min(DEFERRED_MAX_GAP_MS, DEFERRED_BACKOFF_MS * 2 ** (attempts - DEFERRED_FREE_ATTEMPTS)));
+const noteEdit = (e?: DeferredEdits) => (e?.note === undefined ? {} : { note: e.note || undefined });
+const editedCard = (card: LoggedFood, e?: DeferredEdits): LoggedFood => ({ ...card, ...noteEdit(e), ...(e?.at ? { at: e.at } : {}) });
 const isRefusal = (r: CommitResult) => r.status !== "discarded" && r.status !== "owned_elsewhere" && !outcomeFor(r).keep;
 export const refusalReason = (r: CommitResult) =>
   r.status === "stale_revision" ? "Not saved: a food in it changed in the catalog. Log it again to save it."
     : r.status === "invalid" ? "Not saved: the server could not accept it as sent." : "Not saved: the server would not take it. Try again.";
 
-async function patchIfPresent(h: AccountHandle, entryId: string, build: (r: DeferredPickedCommit) => DeferredPickedCommit): Promise<boolean> {
-  try {
-    const cur = await readDeferred(h, entryId);
-    if (cur === undefined) return false;
-    await putMeta(h, keyFor(entryId), build(cur));
-    return true;
-  } catch (e) { rethrowAccountChanged(e); return false; }
-}
+const patchIfPresent = (h: AccountHandle, entryId: string, build: (r: DeferredPickedCommit) => DeferredPickedCommit): Promise<boolean> =>
+  patchDeferred(h, entryId, build).catch((e) => { rethrowAccountChanged(e); return false; });
 
 export async function deferPickedCommit(input: PickedCommitInput, notSent: NotSent): Promise<Deferred | NotSent> {
   if (notSent.status !== "no_ref" || notSent.reason !== "unresolved") return notSent;
@@ -42,7 +39,7 @@ export async function deferPickedCommit(input: PickedCommitInput, notSent: NotSe
   if (!provisional) return notSent;
   const record: DeferredPickedCommit = { entryId: provisional.entryId, userId: h.userId, picks: input.picks, slot: input.slot, ...(input.meal ? { meal: input.meal } : {}), at: at.toISOString(), tz, localDate: provisional.date, card: provisional.entry, createdAt: new Date().toISOString(), attempts: 0, nextAttemptAt: 0 };
   try { await putMeta(h, keyFor(record.entryId), record); } catch (e) { rethrowAccountChanged(e); return notSent; }
-  upsertExtra(record.localDate, record.card);
+  assertCurrent(h); upsertExtra(record.localDate, record.card);
   announceLog();
   return { status: "deferred", date: record.localDate, entry: record.card };
 }
@@ -60,33 +57,45 @@ export async function drainDeferredPicks(h: AccountHandle, opts: DrainOptions = 
   for (const record of await readAllDeferred(h)) {
     if (record.refused) continue;
     if (record.nextAttemptAt > now) { report.waiting.push(record.entryId); continue; }
-    const prepared = await preparePickedCommit({ picks: record.picks, slot: record.slot, meal: record.meal, at: new Date(record.at), tz: record.tz, entryId: record.entryId, account: h, ...(opts.mint ? { mint: opts.mint } : {}), ...(opts.catalogRef ? { catalogRef: opts.catalogRef } : {}) });
-    if (prepared.status !== "ready") {
-      await patchIfPresent(h, record.entryId, (r) => ({ ...r, attempts: r.attempts + 1, nextAttemptAt: now + nextGap(r.attempts + 1) }));
-      report.waiting.push(record.entryId);
-      continue;
-    }
-    if ((await readDeferred(h, record.entryId)) === undefined) continue;
-    const result = await commitLogEntry(prepared.req, { optimistic: { date: prepared.date, entry: prepared.entry }, account: h, automatic: true, fetchImpl: opts.fetchImpl });
-    if (result.status === "owned_elsewhere") { report.waiting.push(record.entryId); continue; }
-    if (isRefusal(result)) {
-      const reason = refusalReason(result);
-      const stillThere = (await readDeferred(h, record.entryId)) !== undefined;
-      if (stillThere) {
-        await patchIfPresent(h, record.entryId, (r) => ({ ...r, refused: { status: result.status, reason, at: new Date().toISOString() } }));
-        upsertExtra(record.localDate, { ...localOnlyCard(prepared.entry), notSaved: reason });
-        report.refused.push({ entryId: record.entryId, result, reason });
-      }
-      continue;
-    }
-    try { await deleteMeta(h, keyFor(record.entryId)); } catch (e) { rethrowAccountChanged(e); }
-    report.committed.push({ entryId: record.entryId, result });
+    // An entry another tab holds waits for the next pass; the ones after it still go.
+    try { await drainOne(h, record, now, opts, report); }
+    catch (e) { rethrowAccountChanged(e); report.waiting.push(record.entryId); }
   }
   if (report.committed.length > 0 || report.refused.length > 0) announceLog();
   return report;
 }
 
-export async function retryDeferred(h: AccountHandle, entryId: string, opts: { currentRevision?: CurrentRevision } = {}): Promise<RetryResult> {
+async function drainOne(h: AccountHandle, record: DeferredPickedCommit, now: number, opts: DrainOptions, report: DrainReport): Promise<void> {
+  const prepared = await preparePickedCommit({ picks: record.picks, slot: record.slot, meal: record.meal, at: new Date(record.at), tz: record.tz, entryId: record.entryId, account: h, ...(opts.mint ? { mint: opts.mint } : {}), ...(opts.catalogRef ? { catalogRef: opts.catalogRef } : {}) });
+  if (prepared.status !== "ready") {
+    await inEntryTurn(h, record.entryId, () => patchIfPresent(h, record.entryId, (r) => ({ ...r, attempts: r.attempts + 1, nextAttemptAt: now + nextGap(r.attempts + 1) })));
+    report.waiting.push(record.entryId);
+    return;
+  }
+  // One turn with edits: an edit lands in the record before this reads it, or finds the queued commit after it.
+  await inEntryTurn(h, record.entryId, async () => {
+    const held = await readDeferred(h, record.entryId);
+    if (!held || held.refused) return;
+    const { edits } = held, entry = editedCard(prepared.entry, edits);
+    const req = { ...prepared.req, ...noteEdit(edits), ...(edits?.at ? { eaten_at: edits.at, tz: edits.tz ?? prepared.req.tz } : {}) };
+    const result = await commitLogEntry(req, { optimistic: { date: prepared.date, entry }, account: h, automatic: true, fetchImpl: opts.fetchImpl });
+    if (result.status === "owned_elsewhere") { report.waiting.push(record.entryId); return; }
+    if (isRefusal(result)) {
+      const reason = refusalReason(result);
+      if (await patchIfPresent(h, record.entryId, (r) => ({ ...r, refused: { status: result.status, reason, at: new Date().toISOString() } }))) {
+        upsertExtra(record.localDate, { ...localOnlyCard(entry), notSaved: reason });
+        report.refused.push({ entryId: record.entryId, result, reason });
+      }
+      return;
+    }
+    try { await deleteMeta(h, keyFor(record.entryId)); } catch (e) { rethrowAccountChanged(e); }
+    report.committed.push({ entryId: record.entryId, result });
+  });
+}
+
+export const retryDeferred = (h: AccountHandle, entryId: string, opts: { currentRevision?: CurrentRevision } = {}): Promise<RetryResult> =>
+  inEntryTurn(h, entryId, () => retryInTurn(h, entryId, opts));
+async function retryInTurn(h: AccountHandle, entryId: string, opts: { currentRevision?: CurrentRevision }): Promise<RetryResult> {
   const record = await readDeferred(h, entryId);
   if (!record?.refused) return { status: "none" };
   let [picks, repinned] = [record.picks, false];
@@ -94,16 +103,16 @@ export async function retryDeferred(h: AccountHandle, entryId: string, opts: { c
     const refreshed = await refreshCatalogPicks(record.picks, h, opts.currentRevision);
     if (refreshed.status !== "ok") {
       const reason = refreshed.status === "gone" ? `Not saved: ${refreshed.name} is no longer in the catalog. Log it again with another food.` : "Not saved: the catalog cannot be reached right now. Try again when you are online.";
-      await putMeta(h, keyFor(entryId), { ...record, refused: { ...record.refused, reason, at: new Date().toISOString() } });
+      const refused = { ...record.refused, reason, at: new Date().toISOString() };
+      if (!await patchDeferred(h, entryId, (r) => ({ ...r, refused }))) return { status: "none" };
       assertCurrent(h); updateExtra(record.localDate, entryId, { notSaved: reason }); announceLog();
       return { status: refreshed.status, reason };
     }
     picks = refreshed.picks; repinned = refreshed.changed;
   }
   const provisional = await provisionalPickedEntry({ picks, slot: record.slot, meal: record.meal, at: new Date(record.at), tz: record.tz, entryId, account: h }, h);
-  const card = provisional?.entry ?? record.card;
-  const rest = { ...record }; delete rest.refused;
-  await putMeta(h, keyFor(entryId), { ...rest, picks, card, attempts: 0, nextAttemptAt: 0 });
+  const card = editedCard(provisional?.entry ?? record.card, record.edits);
+  if (!await patchDeferred(h, entryId, (r) => ({ ...r, refused: undefined, picks, card, attempts: 0, nextAttemptAt: 0 }))) return { status: "none" };
   assertCurrent(h); removeExtra(record.localDate, entryId); upsertExtra(record.localDate, card); announceLog();
   return { status: "waiting", repinned };
 }

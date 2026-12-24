@@ -7,7 +7,7 @@ import { fetchNoteAudio, markHeard, readCoachFeed, type CoachAnswer } from "@/li
 export type PlayState = "idle" | "loading" | "playing" | "paused" | "tap" | "failed";
 export type Playback = { id: string | null; state: PlayState; at: number; until: number | null; message: string | null };
 /** A recording being made. It outlives the sheet, so closing that by mistake loses nothing. */
-export type Take = { id: string; linkId: string | null; title: string; words: string; items: NoteItem[]; clip: Blob | null; seconds: number };
+export type Take = { id: string; linkId: string | null; title: string; words: string; items: NoteItem[]; clip: Blob | null; seconds: number; state?: "sending" | "sent"; problem?: string | null };
 export type RoomSheet = { kind: "coaching" } | { kind: "record" } | { kind: "invite"; token: string };
 export type RoomView = { feed: CoachFeed | null; reached: boolean | null; playback: Playback; take: Take | null; sheet: RoomSheet | null };
 export type CoachRoom = ReturnType<typeof createCoachRoom>;
@@ -34,7 +34,11 @@ export function createCoachRoom(h: AccountHandle) {
   let audio: HTMLAudioElement | null = null, loaded: string | null = null;
   let readAt = -Infinity, seenAt = -Infinity, reading: Promise<void> | null = null, turn = 0, last = 0, gone = false;
 
-  const set = (patch: Partial<RoomView>) => { if (gone) return; view = { ...view, ...patch }; watchers.forEach((fn) => fn()); };
+  const set = (patch: Partial<RoomView>) => {
+    if (gone) return; view = { ...view, ...patch };
+    if (view.sheet?.kind !== "record" && arrived(view)) view = { ...view, take: null }; // An open sheet still shows that it was sent.
+    watchers.forEach((fn) => fn());
+  };
   const say = (patch: Partial<Playback>) => set({ playback: { ...view.playback, ...patch } });
   const noteOf = (id: string | null) => view.feed?.notes.find((n) => n.id === id);
   const mayPlay = (id: string) => noteOf(id)?.playable === true;
@@ -157,9 +161,12 @@ export function createCoachRoom(h: AccountHandle) {
     },
     keep: (take: Take | null) => set({ take }),
     edit: (patch: Partial<Take>) => { if (view.take) set({ take: { ...view.take, ...patch } }); },
-    show: (sheet: RoomSheet | null) => set({ sheet }),
+    show: (sheet: RoomSheet | null) => { set({ sheet }); if (sheet?.kind === "record" && view.take?.clip) void refresh(true); },
   };
 }
+/** The server took this very recording, or lists it: it was sent, also when the answer that said so was lost. */
+export const arrived = ({ take, feed }: Pick<RoomView, "take" | "feed">): boolean =>
+  take?.clip != null && (take.state === "sent" || feed?.notes.some((n) => n.mine && n.id === take.id) === true);
 /** Who a recording is for, in words, or null once that person no longer gets notes. "Everyone" stays everyone, also with one person
  *  left: anyone who joins before it is sent hears it too. */
 export const forWhom = (take: Pick<Take, "linkId">, people: CoachFeed["clients"]): string | null =>

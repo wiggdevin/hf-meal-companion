@@ -1,6 +1,6 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Sheet from "@/components/Sheet";
 import BuildFlow, { type BuildFlowPorts, type DeckLoad } from "@/components/shopping/build/BuildFlow";
 import { dateInZone } from "@/components/shopping/root-helpers";
@@ -20,6 +20,7 @@ import { buildCandidates, type CandidateInput } from "@/lib/shopping/build-candi
 import type { MealCard } from "@/lib/shopping/build-flow";
 import { rankCandidates } from "@/lib/shopping/build-rank-client";
 import { defaultShoppingDraft, type ShoppingDraft } from "@/lib/shopping/contracts";
+import { pantryAmountCounts } from "@/lib/shopping/focus";
 import { renameShoppingPeriod } from "@/lib/shopping/list-client";
 import type { ShoppingPreviewResult } from "@/lib/shopping/preview-contract";
 import { loadStore } from "@/lib/store";
@@ -78,7 +79,7 @@ export async function loadDeck(account: AccountHandle): Promise<DeckLoad> {
   const toSrc = (ns: string[], source: CandidateInput["source"]) =>
     ns.map((name) => ({ name, source, ruleMark: componentRuleMark({ name }, foods, view) }));
   const built = buildCandidates({
-    avoid: all.filter((f) => f.status === "avoid").map((f) => f.name), pantry: pantry.map((i) => i.name), listed: [],
+    avoid: all.filter((f) => f.status === "avoid").map((f) => f.name), pantry: pantry.filter((i) => pantryAmountCounts(i.confirmedGrams)).map((i) => i.name), listed: [],
     sources: [
       ...toSrc(all.filter((f) => f.status === "eats").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((f) => f.name), "favored"),
       ...toSrc(favs.filter((r) => r.kind === "food").map((r) => r.name), "starred"),
@@ -125,6 +126,7 @@ export default function BuildListCard({ variant = "default", secondaryAction }: 
     const ready = onAccountReady(reset); const gone = onAccountGone(() => reset(null));
     return () => { ready(); gone(); };
   }, []);
+  const closeFlow = useRef<(() => void) | null>(null);
   const settings = loadStore().settings;
   const ports = useMemo(() => (account ? portsFor(account) : null), [account]);
   if (!account || !ports) return null;
@@ -145,6 +147,6 @@ export default function BuildListCard({ variant = "default", secondaryAction }: 
         <Button variant="primary" onClick={start}>Have Dash build my list</Button>{secondaryAction}</div>
         : <Button variant="tertiary" onClick={start}>Start</Button>} />
     {hero && open && <Sheet title="Have Dash build my list" subtitle="One step at a time. Nothing is saved until the last step."
-      onClose={() => setOpen(false)}><LazyBuildFlow key={run} {...flowProps} /></Sheet>}
+      onClose={() => (closeFlow.current ?? flowProps.onClose)()}><LazyBuildFlow key={run} {...flowProps} closeRef={closeFlow} /></Sheet>}
   </>;
 }

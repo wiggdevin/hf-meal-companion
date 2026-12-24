@@ -1,6 +1,6 @@
 /** GET /api/health/oura/callback — OAuth redirect verified by single-use oauth_states row. */
 import { randomUUID } from "node:crypto";
-import { ouraReturnUrl } from "@/lib/health/oura-return";
+import { ouraReturnUrl } from "@/lib/server/oura-return";
 import { adminClient } from "@/lib/server/admin";
 import { HttpError } from "@/lib/server/auth";
 import { completeOura, pullTwoDays } from "@/lib/server/oura";

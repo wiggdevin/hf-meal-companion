@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { Camera, Square, Trash2, Upload } from "lucide-react";
+import { useIsPresent } from "motion/react";
 import Sheet from "@/components/Sheet";
 import { TribeChips } from "@/components/social/CommunityOptInCard";
 import { uploadMediaToSignedUrl } from "@/components/social/media-upload";
@@ -15,6 +16,8 @@ import type { PostKind, SocialPostView, Tribe } from "@/lib/social/types";
 
 const MAX_VIDEO_SEC = 60;
 const MAX_GRAMS = 5000;
+/** The server refuses Matroska, which some browsers record by default. Best first: H.264 plays on every phone. */
+const RECORD_TYPES = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"];
 const POST_KINDS: readonly PostKind[] = ["photo", "video", "recipe", "routine", "tip"];
 const MACROS = [
   ["kcal", "post-kcal", "Calories (kcal)"], ["proteinG", "post-protein", "Protein (g)"],
@@ -60,7 +63,8 @@ function useCameraRecorder(onDone: (file: File, sec: number) => void, onErr: (ms
       streamRef.current = stream;
       if (videoRef.current) videoRef.current.srcObject = stream;
       const chunks: BlobPart[] = [];
-      const rec = new MediaRecorder(stream);
+      const mimeType = RECORD_TYPES.find((type) => MediaRecorder.isTypeSupported?.(type));
+      const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       recRef.current = rec;
       const startedAt = Date.now();
       rec.ondataavailable = (ev) => { if (ev.data.size > 0) chunks.push(ev.data); };
@@ -88,9 +92,11 @@ function useCameraRecorder(onDone: (file: File, sec: number) => void, onErr: (ms
 }
 
 export default function PostComposerSheet({
-  defaultTribe = "sweet", defaultCity = "", onClose, onPublished,
+  defaultTribe = "sweet", defaultCity = "", onClose, onPublished, onFailed,
 }: {
   defaultTribe?: Tribe; defaultCity?: string; onClose: () => void; onPublished: (post: SocialPostView) => void;
+  /** The post failed after the person had closed the sheet, so the sheet can no longer say it. */
+  onFailed?: (message: string) => void;
 }) {
   const [kind, setKind] = useState<PostKind>("photo");
   const [tribe, setTribe] = useState<Tribe>(defaultTribe);
@@ -105,6 +111,9 @@ export default function PostComposerSheet({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const nextIdRef = useRef(2);
+  const present = useIsPresent();
+  const openRef = useRef(true);
+  useEffect(() => { openRef.current = present; return () => { openRef.current = false; }; }, [present]);
   const setV = (k: keyof FormVals, v: string) => setVals((p) => ({ ...p, [k]: v }));
 
   const replacePreview = (next: File | null, sec?: number) => {
@@ -170,8 +179,13 @@ export default function PostComposerSheet({
         kind, caption, tribe, city: vals.city.trim() || null, tags, mediaPath, mimeType,
         durationSec, previewFramesBase64: frames, mealCostCents, recipePayload,
       });
-      onPublished(post); onClose();
-    } catch (c) { setError(qualityOrErrMsg(c, "Could not publish post.")); } finally { setSubmitting(false); }
+      onPublished(post);
+      // onClose closes whatever sheet is open, which is another one when the person closed this one before.
+      if (openRef.current) onClose();
+    } catch (c) {
+      const message = qualityOrErrMsg(c, "Could not publish post.");
+      if (openRef.current) setError(message); else onFailed?.(`New post: ${message}`);
+    } finally { setSubmitting(false); }
   }
 
   const patchRow = (id: number, p: { name?: string; grams?: string }) =>
@@ -231,7 +245,8 @@ export default function PostComposerSheet({
           sweetLabel="Sugar · Sweet" saltyLabel="Salt · Salty" />
         <span className="text-caption text-muted">Post type</span>
         <div role="group" aria-label="Post type" className="pill-in flex flex-wrap gap-1 rounded-full p-1">
-          {POST_KINDS.map((o) => <Chip key={o} selected={kind === o} onClick={() => setKind(o)}>{o[0].toUpperCase() + o.slice(1)}</Chip>)}
+          {POST_KINDS.map((o) => <Chip key={o} selected={kind === o} onClick={() => setKind(o)}
+            disabled={file !== null && (o === "video") !== baseMime(file.type).startsWith("video/")}>{o[0].toUpperCase() + o.slice(1)}</Chip>)}
         </div>
         <span className="text-caption text-muted">Photo or selfie video (max 60s)</span>
         <div role="group" aria-label="Media source" className="pill-in flex gap-1.5 rounded-full p-1">

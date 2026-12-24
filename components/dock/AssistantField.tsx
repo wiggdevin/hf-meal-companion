@@ -9,7 +9,7 @@ import { useCapabilities } from "@/components/CapabilitiesProvider";
 import CoachMic from "@/components/CoachMic";
 import { useComposerInput } from "@/components/coach/use-composer-input";
 import { clearCoachDockText, deliverDockText } from "@/components/coach/use-dock-submit";
-import { deliverDockIntent, type DockIntent } from "@/components/coach/attachments/dock-handoff";
+import { clearDockIntent, deliverDockIntent, type DockIntent } from "@/components/coach/attachments/dock-handoff";
 import { useDockComposerState } from "@/components/coach/use-dock-composer-state";
 import WeighInField, { type WeightUnit } from "@/components/coach/attachments/WeighInField";
 import { COACH_UNAVAILABLE_COPY, COMPOSER_OFFLINE_COPY } from "@/lib/coach/chat-state";
@@ -114,7 +114,10 @@ export default function AssistantField({ open, width, split, onCoach, reduce, on
   }
 
   const wasLive = useRef(live);
-  useEffect(() => { if (wasLive.current && !live) clearCoachDockText(); wasLive.current = live; }, [live]);
+  useEffect(() => {
+    if (wasLive.current && !live) { clearCoachDockText(); clearDockIntent(); }
+    wasLive.current = live;
+  }, [live]);
   const { input, draft, editing, caretAtEnd, listening, reviewNeeded, micNotice, readBox, send, textEvents, micEvents } =
     useComposerInput(dockState.disabled, (text) => submitText(text));
   const notice = micNotice ?? (coachOff ? COACH_UNAVAILABLE_COPY : null);
@@ -244,7 +247,7 @@ export default function AssistantField({ open, width, split, onCoach, reduce, on
         {showMic && <motion.div className={`${styles.micButton} flex size-11 shrink-0 items-center justify-center`} initial={false}
           animate={open ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.6 }}
           transition={reduce ? INSTANT : open ? { ...PRESS, delay: 0.16 } : { duration: 0.1 }}>
-          <CoachMic {...micEvents} disabled={dockState.disabled}
+          <CoachMic {...micEvents} open={open} disabled={dockState.disabled}
             sendFeedbackState={dockState.sendFeedbackState} sendFeedbackClassName={dockState.sendFeedbackClassName} /></motion.div>}
       </motion.form>
       <AnimatePresence initial={false}>{!open && <motion.button key="ask" type="button" onClick={onOpen} data-dock-ask=""

@@ -6,7 +6,7 @@ import { allOps, getRow, mealSnapshotEpoch, settleSnapshotForget, snapshotInputW
 import { applyResult, enqueueWithRow } from "@/lib/sync/outbox";
 import { listFavorites, setFavorite } from "@/lib/favorites-client";
 import type { OpResult } from "@/lib/sync/types";
-import { addCups } from "@/lib/water-client";
+import { addCups, addCupsWithRev, setCups, undoAddedCups } from "@/lib/water-client";
 import { saveExtraNote } from "@/lib/log-note-client";
 import { saveItemOverride, savePlanDay, saveSlotNote, saveSwap, toggleFloorDay } from "@/lib/plan-day-client";
 import { addExtra, getDay } from "@/lib/store";
@@ -14,6 +14,8 @@ import { resetLiveCommits } from "@/lib/log/live-commits";
 import { FakeSyncServer } from "@/tests/helpers/fake-sync-server";
 import { device, onDevice } from "@/tests/helpers/sync-devices";
 import type { AccountHandle } from "@/lib/device/account";
+import { applyLogGut } from "@/lib/coach/apply-gut";
+import { gutRowId } from "@/lib/sync/gut-days";
 import type { SlotOverride } from "@/lib/types";
 import { DAY, EMPTY_FOODS, EMPTY_PLAN_DAY, logNoteFixture, mockLogBrowserClient } from "./_fixtures";
 import { applyElsewhere, freshSync, syncPass } from "./_harness";
@@ -48,6 +50,24 @@ describe("water taps, echoes & holds (A138, A164, A168)", () => {
     const [op] = await allOps(h); const applied = server.apply(op) as Extract<OpResult, { status: "applied" }>;
     await Promise.all([applyResult(h, applied, op), addCups(DAY, 1)]);
     expect(await cups()).toBe(6); await pass(); expect(server.row("water_log", DAY)?.cups).toBe(6);
+  });
+  it.each([["a minus", () => addCups(DAY, -1)], ["a lower typed count", () => setCups(DAY, 6)]])(
+    "keeps %s made while the merged count waits to be sent", async (_name, lower) => {
+      await seedWater(4); await addCups(DAY, 1); elsewhere("water_log", DAY, { cups: 7 });
+      await pushOutbox(h, { fetchFn: server.fetch }); expect(await cups()).toBe(7);
+      await lower(); expect((await allOps(h)).map((op) => op.base_rev)).toEqual([2, 3]);
+      await pass(3); expect([await cups(), server.row("water_log", DAY)?.cups, await allOps(h)]).toEqual([6, 6, []]);
+    });
+  it("still merges a count another phone raised after the minus, and refuses an undo of merged water", async () => {
+    await seedWater(4); await addCups(DAY, 1); elsewhere("water_log", DAY, { cups: 7 });
+    await pushOutbox(h, { fetchFn: server.fetch }); await addCups(DAY, -1);
+    elsewhere("water_log", DAY, { cups: 9 });
+    await pass(4); expect([await cups(), server.row("water_log", DAY)?.cups, await allOps(h)]).toEqual([9, 9, []]);
+
+    await reset(); await seedWater(4); const added = await addCupsWithRev(DAY, 1, h);
+    elsewhere("water_log", DAY, { cups: 5 }); await pushOutbox(h, { fetchFn: server.fetch });
+    expect(await undoAddedCups(DAY, 1, added.cups, added.rev ?? undefined, h)).toBe(false);
+    await pass(3); expect([await cups(), server.row("water_log", DAY)?.cups]).toEqual([5, 5]);
   });
   it("never rolls back past a queued tap on a pulled echo (A164)", async () => {
     await seedWater(3); await addCups(DAY, 1); await pass(); await addCups(DAY, 1);
@@ -101,6 +121,43 @@ describe("per-row queuing, folding, echoes & snapshot epoch (A165, WARN 3, A077)
     vi.setSystemTime(Date.now() + 1_000); elsewhere("log_entries", f.entryId, { note: "a bit heavy" });
     await pass(4); expect(await allOps(h)).toEqual([]);
     expect(String(server.row("log_entries", f.entryId)?.note).split("\n").sort()).toEqual(["a bit heavy", "felt fine, then good"]);
+  });
+  it.each([
+    ["a star tapped off, on", null, [false, true]], ["a star tapped off, on, off", null, [false, true, false]],
+    ["a removed star tapped on, off", "2026-10-01T00:00:00.000Z", [true, false]],
+  ])("keeps the last tap on screen through the conflict of its own quick taps: %s", async (_name, deleted_at, taps) => {
+    const REF = "cccccccc-cccc-4ccc-8ccc-cccccccccccc", shown = async () => (await listFavorites()).some((r) => r.id === REF);
+    server.seed("favorites_foods", REF, { food_ref_id: REF, sort: 1, deleted_at }); if (!deleted_at) await pass(); // a phone keeps no row of a removed star
+    for (const tap of taps) await setFavorite("food", REF, tap, undefined, h);
+    const last = taps.at(-1), seen = [await shown()];
+    for (let i = 0; i < 5; i += 1) { await pass(); seen[i + 1] = await shown(); }
+    expect(seen).toEqual(Array(6).fill(last));
+    expect([await allOps(h), server.row("favorites_foods", REF)?.deleted_at]).toEqual([[], last ? null : expect.any(String)]);
+  });
+  it("keeps a star off that another phone removed while this phone taps it off, on, off", async () => {
+    const REF = "cccccccc-cccc-4ccc-8ccc-cccccccccccc", shown = async () => (await listFavorites()).some((r) => r.id === REF);
+    server.seed("favorites_foods", REF, { food_ref_id: REF, sort: 1, deleted_at: null }); await pass();
+    expect(server.apply({ op_id: crypto.randomUUID(), entity: "favorites_foods", entity_id: REF, kind: "delete",
+      base_rev: Number(server.row("favorites_foods", REF)?.rev), payload: {}, client_ts: new Date().toISOString() }).status).toBe("applied");
+    for (const tap of [false, true, false]) await setFavorite("food", REF, tap, undefined, h);
+    await pushOutbox(h, { fetchFn: server.fetch }); // sent before the phone reads the other phone's change
+    const seen = [await shown()];
+    for (let i = 1; i < 5; i += 1) { await pass(); seen[i] = await shown(); }
+    expect(seen).toEqual(Array(5).fill(false));
+    await setFavorite("food", REF, true, undefined, h); await pass(3);
+    expect([await shown(), await allOps(h), server.row("favorites_foods", REF)?.deleted_at]).toEqual([true, [], null]);
+  });
+  it("shows a check-in as removed that another phone removed again before this phone's restore arrived", async () => {
+    const ID = await gutRowId(h.userId, DAY);
+    const gone = async () => [await getRow(h, "gut_log", ID), server.row("gut_log", ID)].map((row) => Boolean((row as Record<string, unknown>).deleted_at));
+    const there = (kind: "delete" | "restore") => expect(server.apply({ op_id: crypto.randomUUID(), entity: "gut_log", entity_id: ID, kind,
+      base_rev: Number(server.row("gut_log", ID)?.rev), payload: {}, client_ts: new Date().toISOString() }).status).toBe("applied");
+    server.seed("gut_log", ID, { id: ID, local_date: DAY, tz: "UTC", state: "fine", note: null, deleted_at: null }); there("delete");
+    expect((await applyLogGut({ kind: "log_gut", date: DAY, state: "flare", actionId: "a", flagged: [] } as never, { tz: "UTC" })).status).toBe("applied");
+    await pushOutbox(h, { fetchFn: server.fetch }); expect((await allOps(h)).map((op) => op.kind)).toEqual(["restore", "update"]);
+    there("restore"); there("delete");
+    await pushOutbox(h, { fetchFn: server.fetch }); expect(await gone()).toEqual([true, true]);
+    await pass(4); const [phone, account] = await gone(); expect([await allOps(h), phone]).toEqual([[], account]);
   });
   it("holds a pulled delete echo while a re-star is queued & bumps snapshot epoch on writes/holds", async () => {
     const [REF, ID] = ["eeeeeeee-5555-4555-8555-555555555555", "ffffffff-6666-4666-8666-666666666666"];

@@ -138,6 +138,12 @@ describe("ActivityShares", () => {
     await settled();
     expect([sent("share"), cards]).toEqual([[], []]);
   });
+  it("takes the focus when the preview opens, and not again when Train is drawn again after a sync", async () => {
+    const { view: { rerender }, region } = await openPreview();
+    const share = within(region).getByRole("button", { name: "Share with @bob_viewer" }); share.focus(); expect(document.activeElement).toBe(share);
+    rerender(<ActivityShares h={h} />); expect(document.activeElement).toBe(share);
+    clickBtn("Don't share"); expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Share one activity" })); await settled();
+  });
   it("draws the route locally without printing a point, and says when the map is hidden", async () => {
     const { region } = await openPreview("Run, 5 km");
     expect(within(region).getByRole("img", { name: /^Run route shape/ }).querySelectorAll("path")).toHaveLength(2);

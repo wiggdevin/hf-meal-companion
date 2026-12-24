@@ -9,13 +9,14 @@ import { failDb, finiteNum, isMissingSchema, ok, toIso } from "@/lib/server/trai
 
 export const MAX_RANGE_DAYS = 92;
 const UNAVAILABLE = "Workouts are not available yet.", TRAINING_REQ_PREFIX = "training:";
-const WORKOUT_COLS = "id, source_id, request_id, modality, title, start_time, end_time, tz, active_kcal, distance_m, avg_hr_bpm, rpe, notes, rev, health_sources(kind)";
+const WORKOUT_COLS = "id, source_id, request_id, modality, title, start_time, end_time, tz, active_kcal, distance_m, avg_hr_bpm, rpe, notes, rev, vendor_workout_id, created_at, health_sources(kind)";
 const SLEEP_COLS = "id, local_date, start_time, end_time, duration_minutes, quality, notes, rev, created_at";
 const PATCH_COLS = { modality: "modality", title: "title", start: "start_time", end: "end_time", activeKcal: "active_kcal", rpe: "rpe", notes: "notes" } as const;
 type WorkoutRow = {
   id: string; source_id: string | null; request_id?: string | null; modality: string; title: string | null;
   start_time: string; end_time: string; tz: string; active_kcal: number | string | null; distance_m: number | string | null;
   avg_hr_bpm: number | string | null; rpe: number | null; notes: string | null; rev: number; health_sources: { kind: string } | null;
+  vendor_workout_id?: string | null; created_at?: string; copyIds?: string[];
 };
 type LinkRow = { session_id: string; workout_id: string; status: "linked" | "unlinked" };
 type SleepRow = { id: string; local_date: string; start_time: string; end_time: string; duration_minutes: number; quality: number | null; notes: string | null; rev: number; created_at: string };
@@ -52,25 +53,40 @@ async function replayByRequestId<R extends { start_time: string; end_time: strin
   if (row.rev === 1 && !same) throw new HttpError(409, "idempotency_conflict", "This request id was already used for another entry. Use a new one.");
   return row;
 }
+/** A phone that connects again is a new source and sends its workouts again, so one Apple Health workout can have a row per source.
+ *  Its vendor id says so, never similar times. The row with the person's effort or notes counts, else the first stored. */
+function oneRowPerWorkout(rows: WorkoutRow[]): WorkoutRow[] {
+  const kept = new Map<string, WorkoutRow>(), own = (r: WorkoutRow) => Number(r.rpe !== null || r.notes !== null);
+  const age = (r: WorkoutRow) => Date.parse(r.created_at ?? "");
+  for (const r of [...rows].sort((a, b) => own(b) - own(a) || age(a) - age(b) || (a.id < b.id ? -1 : 1))) {
+    const key = r.vendor_workout_id ?? r.id, first = kept.get(key);
+    kept.set(key, first ? { ...first, active_kcal: first.active_kcal ?? r.active_kcal, copyIds: [...(first.copyIds ?? []), r.id] } : r);
+  }
+  return rows.flatMap((r) => { const k = kept.get(r.vendor_workout_id ?? r.id); return k?.id === r.id ? [k] : []; });
+}
 async function readImportLinks(client: SupabaseClient, userId: string, rows: WorkoutRow[]): Promise<LinkRow[]> {
   const sessionIds = [...new Set(rows.map(sessionIdOf).filter((id): id is string => id !== null))];
-  const importIds = [...new Set(rows.filter((r) => r.source_id !== null).map((r) => r.id))];
+  const importIds = [...new Set(rows.filter((r) => r.source_id !== null).flatMap((r) => [r.id, ...(r.copyIds ?? [])]))];
+  const keptId = new Map(rows.flatMap((r) => (r.copyIds ?? []).map((id) => [id, r.id] as const))); // A link to a copy is a link to its workout.
   if (!sessionIds.length && !importIds.length) return [];
   const fetchLinks = (col: "session_id" | "workout_id", ids: string[]) => chunksOf(ids).map((b) =>
     client.from("training_import_links").select("session_id, workout_id, status").eq("user_id", userId).in(col, b));
   const seen = new Map<string, LinkRow>();
   for (const { data, error } of await Promise.all([...fetchLinks("session_id", sessionIds), ...fetchLinks("workout_id", importIds)])) {
     if (error) { if (isMissingSchema(error.code)) return []; fail("training_import_links read", error); }
-    for (const item of data ?? []) if (isLinkRow(item)) seen.set(`${item.session_id}:${item.workout_id}`, item);
+    for (const item of data ?? []) if (isLinkRow(item)) seen.set(`${item.session_id}:${item.workout_id}`, { ...item, workout_id: keptId.get(item.workout_id) ?? item.workout_id });
   }
   return [...seen.values()];
 }
+/** One zone can have two names: a browser says Asia/Calcutta where the phone says Asia/Kolkata. */
+const zoneName = (tz: string) => new Intl.DateTimeFormat("en", { timeZone: tz }).resolvedOptions().timeZone;
 /** The rows of a range. A hand-logged copy whose synced session began on the other side of midnight counts with that session, on
  *  its day, and hands it its effort and energy. Rows that name different zones are not matched here (JE-015). */
 function settledRange(all: Workout[], inRange: (w: Workout) => boolean): Workout[] {
   const hand = (w: Workout) => w.source === "manual", settled = new Map<string, Workout>();
-  for (const tz of new Set(all.map((w) => w.tz))) {
-    const zone = all.filter((w) => w.tz === tz);
+  const names = new Map([...new Set(all.map((w) => w.tz))].map((tz) => [tz, zoneName(tz)]));
+  for (const name of new Set(names.values())) {
+    const zone = all.filter((w) => names.get(w.tz) === name);
     // Hand logs of the range that have no synced copy outside it. A pair inside the range stays two rows for the reader to match.
     for (const w of withoutManualCopies(zone.filter((o) => hand(o) === inRange(o)))) if (hand(w)) settled.set(w.id, w);
     // Every other hand log is not listed, so it hands over here.
@@ -79,9 +95,9 @@ function settledRange(all: Workout[], inRange: (w: Workout) => boolean): Workout
   return all.filter(inRange).flatMap((w) => settled.get(w.id) ?? []);
 }
 export async function listWorkouts(client: SupabaseClient, userId: string, from: string, to: string): Promise<Workout[]> {
-  const rows = (q(await client.from("health_workouts").select(WORKOUT_COLS).eq("user_id", userId).is("deleted_at", null)
+  const rows = oneRowPerWorkout((q(await client.from("health_workouts").select(WORKOUT_COLS).eq("user_id", userId).is("deleted_at", null)
     .gte("start_time", `${addIsoDays(from, -1)}T00:00:00Z`).lt("start_time", `${addIsoDays(to, 2)}T00:00:00Z`)
-    .order("start_time", { ascending: false }).limit(1000), "health_workouts read") ?? []) as unknown as WorkoutRow[];
+    .order("start_time", { ascending: false }).limit(1000), "health_workouts read") ?? []) as unknown as WorkoutRow[]);
   const inRange = (w: Workout) => { const d = localDateOf(w.start, w.tz); return d >= from && d <= to; };
   const links = await readImportLinks(client, userId, rows);
   if (!links.length) return settledRange(rows.map(toWorkout), inRange);
@@ -129,9 +145,10 @@ export async function createWorkout(client: SupabaseClient, userId: string, inpu
     tz: input.tz, active_kcal: input.activeKcal ?? null, rpe: input.rpe ?? null, notes: input.notes ?? null, ...(input.requestId !== undefined ? { request_id: input.requestId } : {}),
   }).select(WORKOUT_COLS).single();
   if (error?.code === "23505" && input.requestId) {
-    return toWorkout(await replayByRequestId<WorkoutRow>(
-      client, "health_workouts", WORKOUT_COLS, userId, input.requestId, input, (r) => r.modality === input.modality,
-    ));
+    const row = await replayByRequestId<WorkoutRow & { deleted_at?: string | null }>(
+      client, "health_workouts", `${WORKOUT_COLS}, deleted_at`, userId, input.requestId, input, (r) => r.modality === input.modality,
+    );
+    return { ...toWorkout(row), ...(row.deleted_at ? { removed: true } : {}) };
   }
   if (error) fail("health_workouts insert", error);
   return toWorkout(data as unknown as WorkoutRow);
@@ -164,6 +181,9 @@ export async function deleteWorkout(client: SupabaseClient, userId: string, id: 
   const row = await liveWorkout(client, userId, id);
   if (rev !== null && row.rev !== rev) throw stale();
   const now = new Date().toISOString();
+  // Its copies from other sources go first: they are not listed, and one would take this row's place.
+  if (row.vendor_workout_id) q(await client.from("health_workouts").update({ deleted_at: now, updated_at: now }).eq("user_id", userId)
+    .eq("vendor_workout_id", row.vendor_workout_id).neq("id", id).is("deleted_at", null).select("id"), "health_workouts copies delete");
   const data = q(await client.from("health_workouts").update({ deleted_at: now, updated_at: now, rev: row.rev + 1 })
     .eq("user_id", userId).eq("id", id).eq("rev", row.rev).is("deleted_at", null).select("id"), "health_workouts delete");
   if (!data?.length) throw stale();

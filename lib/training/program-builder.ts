@@ -14,7 +14,7 @@ export type ProgramDoc = {
   schedule: { count: ScheduleCount; start: string; weekdays: number[] }; sourceTitle?: string; createdAt: string;
 };
 export type BuilderAnswers = { goal: ProgramGoal; level: ProgramLevel; days: ScheduleCount; equipment: Equipment; lengthMinutes: SessionLengthMinutes; weekdays?: number[]; sourceTitle?: string };
-export type BuilderContext = { today: string; sessionsLast28Days: number; activeProgram: ProgramDoc | null; legacyStrength: StrengthProgram | null; schedule: Schedule | null; healthConnected: boolean };
+export type BuilderContext = { today: string; sessionsLast28Days: number | null; activeProgram: ProgramDoc | null; legacyStrength: StrengthProgram | null; schedule: Schedule | null; healthConnected: boolean };
 
 export const WEEKDAY_LABELS = ["M", "T", "W", "T", "F", "S", "S"] as const;
 export const WEEKDAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
@@ -48,7 +48,7 @@ function inferGoalFromTitle(sourceTitle?: string): ProgramGoal | null {
 
 export function prefillAnswers(context: BuilderContext, sourceTitle?: string): BuilderAnswers {
   const goal: ProgramGoal = context.activeProgram?.goal ?? inferGoalFromTitle(sourceTitle) ?? "strength";
-  const level: ProgramLevel = context.activeProgram?.level ?? inferLevelFromSessions(context.sessionsLast28Days);
+  const level: ProgramLevel = context.activeProgram?.level ?? inferLevelFromSessions(context.sessionsLast28Days ?? 0);
   const days: ScheduleCount = context.activeProgram?.schedule.count ?? context.schedule?.count ?? context.legacyStrength?.count ?? 3;
   const equipment: Equipment = context.activeProgram?.equipment ?? context.legacyStrength?.equipment ?? "dumbbells";
   const lengthMinutes: SessionLengthMinutes = goal === "express" || goal === "mobility" ? 25 : toLength(context.activeProgram?.minutesPerSession);
@@ -60,7 +60,7 @@ export function prefillAnswers(context: BuilderContext, sourceTitle?: string): B
 }
 
 export function contextChecklist(context: BuilderContext): string[] {
-  const items = [context.sessionsLast28Days === 0
+  const items = context.sessionsLast28Days === null ? [] : [context.sessionsLast28Days === 0
     ? "No sessions logged in the last 4 weeks"
     : `${context.sessionsLast28Days} ${context.sessionsLast28Days === 1 ? "session" : "sessions"} in the last 4 weeks`];
   if (context.schedule) items.push(`${context.schedule.count}-day schedule on this device`);
@@ -140,11 +140,11 @@ export function buildProgram(answers: BuilderAnswers, context: { today: string; 
   };
 }
 
-export function buildProgramFromTemplate(templateId: ProgramTemplateId, options: { today: string; equipment?: Equipment; days?: ScheduleCount; level?: ProgramLevel }): ProgramDoc {
+export function buildProgramFromTemplate(templateId: ProgramTemplateId, options: { today: string; equipment?: Equipment; days?: ScheduleCount; weekdays?: number[]; level?: ProgramLevel }): ProgramDoc {
   const template = programTemplateById(templateId);
   const equipment = options.equipment && template.equipment.includes(options.equipment) ? options.equipment : template.defaultEquipment;
   const lengthMinutes: SessionLengthMinutes = template.id === "express-25" || template.id === "mobility-recovery" ? 25 : template.id === "hypertrophy-split" ? 45 : 35;
-  return buildProgram({ goal: template.goal, level: options.level ?? "some", days: options.days ?? template.defaultDays, equipment, lengthMinutes }, { today: options.today });
+  return buildProgram({ goal: template.goal, level: options.level ?? "some", days: options.days ?? template.defaultDays, weekdays: options.weekdays, equipment, lengthMinutes }, { today: options.today });
 }
 
 export function setProgramDayCount(doc: ProgramDoc, count: ScheduleCount): ProgramDoc {

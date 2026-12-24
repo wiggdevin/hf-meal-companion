@@ -238,5 +238,27 @@ describe("falling food lanes, reward card times, and legacy draft clamp", () => 
     expect(draft).toMatchObject({ step: 2, prefsText: "no mushrooms" });
     expect([draft.body.heightCm, draft.body.birthYear]).toEqual(["170", fresh.body.birthYear]);
     expect(readLegacyDraft({ userId: "someone-else", epoch: 1 }, fresh)).toBeNull();
+    // The rules saved now win over the ones a draft remembers as saved.
+    const now = createOnboardingState({ ...defaultSettings(), dietPrefs: { flags: ["halal"] } });
+    window.localStorage.setItem(accountKey(handle, "onboarding-legacy-draft"), JSON.stringify({
+      savedAt: Date.now(), state: { ...now, savedFlags: ["vegan"] },
+    }));
+    expect(readLegacyDraft(handle, now)?.savedFlags).toEqual(["halal"]);
+
+    const restore = (state: Record<string, unknown>, flags: string[]) => {
+      window.localStorage.setItem(accountKey(handle, "onboarding-legacy-draft"), JSON.stringify({ savedAt: Date.now(), state: { ...fresh, ...state } }));
+      const back = readLegacyDraft(handle, createOnboardingState({ ...defaultSettings(), dietPrefs: { flags } as never }))!;
+      return [back.flags, back.userOverrides];
+    };
+    // Saved after the draft, with nothing about it in the draft, or with a tap from before it was saved.
+    expect(restore({}, ["halal", "no_peanuts"])).toEqual([["no_peanuts", "halal"], {}]);
+    expect(restore({ userOverrides: { halal: false } }, ["halal"])).toEqual([["halal"], {}]);
+    // Shown by the draft: a tap there takes it off, and one that Settings took off since does not come back.
+    expect(restore({ savedFlags: ["halal", "kosher"], flags: ["kosher"], userOverrides: { halal: false } }, ["halal", "kosher"]))
+      .toEqual([["kosher"], { halal: false }]);
+    expect(restore({ savedFlags: ["halal"], flags: ["halal", "no_eggs"] }, [])).toEqual([["no_eggs"], {}]);
+    // Picked in the draft, also under the old name for peanuts.
+    expect(restore({ flags: ["no_nuts", "vegan"], userOverrides: { no_nuts: true } }, ["halal"]))
+      .toEqual([["vegan", "no_peanuts", "halal"], { no_peanuts: true }]);
   });
 });

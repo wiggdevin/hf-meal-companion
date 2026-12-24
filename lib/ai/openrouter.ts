@@ -16,6 +16,9 @@ const DEFAULT_CALL_TIMEOUT_MS = 20_000;
 const ATTEMPT_TIMEOUT_MS = 10_000;
 const BACKOFF_MS = [500];
 const RETRYABLE_STATUSES = new Set([429, 503]);
+/** The upstream was lost: a cut stream (502), a 504, or a socket that never opened or dropped halfway. */
+const droppedUpstream = (e: unknown): boolean => (e instanceof ProviderHttpError && (e.status === 502 || e.status === 504))
+  || (e instanceof TypeError && (e.message === "fetch failed" || e.message === "terminated"));
 const AUDIO_FORMATS: Record<string, string> = { mpeg: "mp3", mp4: "m4a", aac: "aac", wav: "wav" };
 type OpenRouterResult = { text: string; inputTokens: number; outputTokens: number; costUsd: number; finishReason?: string | null };
 const siteUrl = () => (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000");
@@ -197,8 +200,9 @@ export async function generateOpenRouter<T>(args: OpenRouterArgs<T>, deps: OpenR
     policy: {
       attempts: RETRIES + 1, budgetMs: args.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS,
       attemptMs: args.attemptTimeoutMs ?? ATTEMPT_TIMEOUT_MS, backoffMs: BACKOFF_MS,
-      retryable: (e) => !isFinalReply(e) && !args.abandonOnCapacity
-        && e instanceof ProviderHttpError && RETRYABLE_STATUSES.has(e.status),
+      // A streamed reply that was cut off is asked for once more (docs/specs/w091-coach-streaming.md, "Providers").
+      retryable: (e) => !isFinalReply(e) && ((args.onText !== undefined && droppedUpstream(e))
+        || (!args.abandonOnCapacity && e instanceof ProviderHttpError && RETRYABLE_STATUSES.has(e.status))),
       beforeRetry: args.beforeRetry, sleep: deps.sleep,
     },
     transport: {

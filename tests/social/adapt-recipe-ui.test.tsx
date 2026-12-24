@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import CommunityWorkspace from "@/components/social/CommunityWorkspace";
 import { forgetUnsavedPrefRefs, MEMBERSHIP_CACHE_PREFIX, writeStoredPrefRefs } from "@/lib/foods/pref-ref-store";
+import { OUTBOX_QUEUED_EVENT } from "@/lib/sync/outbox";
 import { makeAuthor, makeMe, makePost, mockSocialFetch, setupSocialUi, UI_USER_1 } from "./_ui-harness";
 
 const SHRIMP_POST = makePost({
@@ -29,6 +30,12 @@ const basePreview = (overrides: Record<string, unknown>) => ({
 });
 
 setupSocialUi(UI_USER_1, { after: forgetUnsavedPrefRefs });
+
+/** The sheet's code loads on first use, in a loading sheet that is another element. Wait for a text of the real one. */
+async function openedSheet(text: string) {
+  await screen.findByText(text, {}, { timeout: 5000 });
+  return screen.getByRole("dialog", { name: "Adapt for me" });
+}
 
 describe("JF-020 & JF-021: Adapt for me UI and plain Save refusal words", () => {
   it("shows plain Save refusal words on screen (no 'cannot be cloned') and opens Adapt for me from the meal post", async () => {
@@ -75,8 +82,7 @@ describe("JF-020 & JF-021: Adapt for me UI and plain Save refusal words", () => 
     expect(alert.textContent).not.toMatch(/cloned/i);
 
     fireEvent.click(within(screen.getByRole("article")).getByRole("button", { name: "Adapt for me" }));
-    const dialog = await screen.findByRole("dialog", { name: "Adapt for me" });
-    await within(dialog).findByText("Shrimp is on your Avoid list.", {}, { timeout: 5000 });
+    const dialog = await openedSheet("Shrimp is on your Avoid list.");
     expect(dialog.textContent).not.toMatch(/\bcost\b|\$/i);
 
     const saveBtn = within(dialog).getByRole("button", { name: "Save adapted recipe" }) as HTMLButtonElement;
@@ -90,10 +96,15 @@ describe("JF-020 & JF-021: Adapt for me UI and plain Save refusal words", () => 
     expect(dialog.textContent).toContain("398 kcal");
     expect(dialog.textContent).toContain("388 kcal");
 
+    const synced = vi.fn();
+    window.addEventListener(OUTBOX_QUEUED_EVENT, synced);
     fireEvent.click(saveBtn);
     await within(dialog).findByText("Could not save right now.");
+    expect(synced).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Save adapted recipe" }));
     await within(dialog).findByText(/Garlic Shrimp Bowl \(Adapted from @creator_bowl\)/);
+    expect(synced).toHaveBeenCalledTimes(1);
+    window.removeEventListener(OUTBOX_QUEUED_EVENT, synced);
     expect(adaptPosts).toHaveLength(2);
     expect(adaptPosts[0].requestId).toBe(adaptPosts[1].requestId);
   });
@@ -114,8 +125,7 @@ describe("JF-020 & JF-021: Adapt for me UI and plain Save refusal words", () => 
     render(<CommunityWorkspace />);
     await screen.findByText("Garlic shrimp rice bowl");
     fireEvent.click(within(screen.getByRole("article")).getByRole("button", { name: "Adapt for me" }));
-    const dialog = await screen.findByRole("dialog", { name: "Adapt for me" });
-    await within(dialog).findByText("No safe replacement found under your food rules.");
+    const dialog = await openedSheet("No safe replacement found under your food rules.");
     expect(within(dialog).getAllByText(/Unknown/i).length).toBeGreaterThanOrEqual(1);
     expect(dialog.textContent).not.toContain("0 kcal");
 
@@ -161,8 +171,7 @@ describe("JF-020 & JF-021: Adapt for me UI and plain Save refusal words", () => 
       render(<CommunityWorkspace />);
       await screen.findByText("Garlic shrimp rice bowl");
       fireEvent.click(within(screen.getByRole("article")).getByRole("button", { name: "Adapt for me" }));
-      const dialog = within(await screen.findByRole("dialog", { name: "Adapt for me" }));
-      await dialog.findByText("Peanut sauce has peanut.");
+      const dialog = within(await openedSheet("Peanut sauce has peanut."));
       return { saves, dialog, save: dialog.getByRole("button", { name: "Save adapted recipe" }) as HTMLButtonElement };
     }
 

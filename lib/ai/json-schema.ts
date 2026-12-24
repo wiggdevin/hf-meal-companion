@@ -25,7 +25,7 @@ function nullableOf(node: Node): Node | null {
   return null;
 }
 
-/** `describeLimits`: list limits go out as words and text limits not at all. Gemini counts every enforced limit towards a
+/** `describeLimits`: list and text limits go out as words. Gemini counts every enforced limit towards a
  *  state budget and refuses the whole request past it (#313). The caller's Zod schema still checks each one. */
 export type GeminiSchemaOptions = { describeLimits?: boolean };
 
@@ -50,8 +50,10 @@ function walk(node: unknown, path: string, opts: GeminiSchemaOptions): unknown {
       ? Object.fromEntries(Object.entries(value as Node).map(([name, child]) => [name, walk(child, `${path}.properties.${name}`, opts)]))
       : walk(value, `${path}.${key}`, opts);
   }
-  if (opts.describeLimits && typeof collapsed.maxItems === "number") {
-    out.description = [collapsed.description, `At most ${collapsed.maxItems} items.`].filter(Boolean).join(" ");
+  if (opts.describeLimits) {
+    const limit = typeof collapsed.maxItems === "number" ? `At most ${collapsed.maxItems} items.`
+      : typeof collapsed.maxLength === "number" ? `At most ${collapsed.maxLength} characters.` : null;
+    if (limit) out.description = [collapsed.description, limit].filter(Boolean).join(" ");
   }
   return out;
 }

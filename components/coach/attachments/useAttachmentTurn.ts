@@ -3,6 +3,7 @@ import { useCallback, useRef, useState, type RefObject } from "react";
 import type { CoachShellEvent } from "@/components/coach/attachments/shell-state";
 import type { ChatScope } from "@/components/dock/chat-scope";
 import type { CoachAttachment } from "@/lib/coach/attachments";
+import { moveBuilderSession } from "@/lib/coach/program-intent";
 import type { LogDraftBlockV1 } from "@/lib/coach/ui-blocks";
 import { CoachError, NO_CONNECTION_COPY, postAttachmentTurn } from "@/lib/coach-client";
 import type { AccountHandle } from "@/lib/device/account";
@@ -37,7 +38,7 @@ export function useAttachmentControls({
         threadId: turn.threadId, messageId: turn.messageId, text: "", attachment: turn.attachment, tz,
         ...(scope ? { scope } : {}),
       } as Parameters<typeof postAttachmentTurn>[0], { account: account ?? undefined });
-      if (!alive.current) return false;
+      if (!alive.current) { if (turn.threadId === null) moveBuilderSession(response.threadId); return false; }
       dispatch({ type: "turn", response }); onThreadSaved(response.threadId);
       pending.current.delete(turn.messageId);
       setFailedMessageId((cur) => (cur === turn.messageId ? null : cur));

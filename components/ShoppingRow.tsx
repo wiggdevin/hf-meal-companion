@@ -13,10 +13,11 @@ import { AISLES, type Aisle } from "@/lib/foods/aisle";
 import { RULE_MARK_LABEL, ruleMarkReason } from "@/lib/rule-mark";
 import { displayAmount } from "@/lib/recipes/preview-display";
 import { isCookedUnknownRaw } from "@/lib/shopping/purchase-form";
+import { netGrams } from "@/lib/shopping/shared";
 import type { ShoppingLine } from "@/lib/shopping/types";
 
 export function rowMeta(line: ShoppingLine): string | null {
-  const grams = line.buyGrams ?? line.needGrams;
+  const grams = netGrams(line);
   const meals = new Set(line.sources.map((s) => `${s.localDate}:${s.slotId}`)).size;
   const parts = [
     grams === null ? (isCookedUnknownRaw(line) ? "Raw weight unknown" : null) : `${displayAmount(grams)} g`,
@@ -28,13 +29,13 @@ export function rowMeta(line: ShoppingLine): string | null {
 
 export default function ShoppingRow({
   line, checked, busy = false, byWeek = false, onToggle, onDelete, onPatch,
-  onConfirmPantry, onCheckPantry, selected, onSelectedChange, section, store, recalls, estimatedPrice,
+  onConfirmPantry, pantryGrams, onCheckPantry, selected, onSelectedChange, section, store, recalls, estimatedPrice,
 }: {
   line: ShoppingLine; checked: boolean; busy?: boolean; byWeek?: boolean;
   onToggle: () => void; onDelete?: () => void;
   onPatch?: (line: ShoppingLine, patch: ShoppingLinePatch) => Promise<void>;
   onConfirmPantry?: (line: ShoppingLine, grams: number) => Promise<void>;
-  onCheckPantry?: () => void; selected?: boolean; onSelectedChange?: (selected: boolean) => void;
+  pantryGrams?: number | null; onCheckPantry?: () => void; selected?: boolean; onSelectedChange?: (selected: boolean) => void;
   section?: { current: Aisle; onMove: (section: Aisle) => void };
   store?: { current: string; options: { value: string; label: string }[]; onMove: (placeId: string | null) => void };
   recalls?: readonly RecallReportAlert[]; estimatedPrice?: string | null;
@@ -94,7 +95,7 @@ export default function ShoppingRow({
           onChange={(v) => store.onMove(v === "" ? null : v)} options={store.options} />
       </div>}
       <ShoppingLineCard line={line} showBought={false} focusStock={focusStock} selected={selected}
-        onSelectedChange={onSelectedChange} onPatch={onPatch} onConfirmPantry={onConfirmPantry} />
+        onSelectedChange={onSelectedChange} onPatch={onPatch} onConfirmPantry={onConfirmPantry} pantryGrams={pantryGrams} />
     </div></DisclosurePanel>
   </li>;
 }

@@ -4,6 +4,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MotionConfig } from "motion/react";
+import { accountFetch, accountJson } from "@/lib/device/account";
 import { defaultSettings } from "@/lib/store";
 import { saveOnboardingDraft } from "./v2/draft-store";
 import ConversationalOnboarding, { ONBOARDING_SCOPE } from "./ConversationalOnboarding";
@@ -385,6 +386,31 @@ describe("ConversationalOnboarding", () => {
       expect(saved.cuisines).toEqual(["italian", "korean"]);
       expect(saved.dietPrefs?.taste?.dislikes).toEqual(["f:mushrooms", "f:okra"]);
     });
+  });
+});
+
+describe("saved food rules", () => {
+  it.each([
+    ["no", "keeps them when the member has nothing to add", ["halal", "no_peanuts", "vegetarian"]],
+    ["skip", "keeps them when the step is skipped in words", ["halal", "no_peanuts", "vegetarian"]],
+    ["no beef", "adds the new one", ["halal", "no_beef", "no_peanuts", "vegetarian"]],
+    ["no restrictions", "takes them off when the member says there are none", ["no_peanuts"]],
+    ["I eat everything", "takes them off when the member eats everything", ["no_peanuts"]],
+    [null, "takes off what the member clears", ["no_peanuts"]],
+  ])("answer %s: %s", async (answer, _name, flags) => {
+    readyPilot(); m.load.mockImplementation(async () => ({ ...defaultSettings(), dietPrefs: { flags: ["halal", "no_peanuts"] } }));
+    mount(); await findBtn("Keep my weight");
+    vi.mocked(accountFetch).mockResolvedValueOnce(Response.json({}));
+    vi.mocked(accountJson).mockResolvedValueOnce({ status: "ok", facts: { goal: "maintain", dietFlags: ["vegetarian"], confidence: { goal: 1, dietFlags: 0.9 } } });
+    typeBox("I enjoy quick meals"); tap("Send");
+    await fillRemainingRequiredFacts(); tap("That’s me"); await findTap("Skip this"); await findTap("No, none of these");
+    await findTap("Looks right"); await screen.findByText("Any food rules you keep?");
+    screen.getByText("Chosen: Vegetarian · Halal");
+    if (answer === null) { tap("Clear choices"); tap("None of these"); } else { fill("Food rules", answer); tap("Next"); }
+    for (const q of ["Any foods you’d rather skip?", "Which cuisines do you love?"]) { await screen.findByText(q); tap("None of these"); }
+    await findTap("Done · 6 loved"); await findTap("Use this plan");
+    await vi.waitFor(() => expect(m.complete).toHaveBeenCalledTimes(1));
+    expect([...(m.complete.mock.calls[0][1] as { flags: string[] }).flags].sort()).toEqual(flags);
   });
 });
 

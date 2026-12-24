@@ -37,7 +37,7 @@ export const logWeight: ActionSpec<Types> = {
     },
   },
   fastPath: {
-    candidate: (args, today) => args.kg === undefined ? null : { kind: "log_weight", kg: args.kg, ...(args.dayOffset ? { date: addLocalDays(today, args.dayOffset) } : {}) },
+    candidate: (args, today) => args.kg === undefined ? null : { kind: "log_weight", kg: args.kg, date: args.dayOffset ? addLocalDays(today, args.dayOffset) : today },
     reply: (a) => `Logging ${Math.round(a.kg * 10) / 10} kg.`,
   },
   card: { title: (a) => `Weight ${a.kg.toLocaleString()} kg`, pending: (a) => `Logging weight ${a.kg.toLocaleString()} kg` },

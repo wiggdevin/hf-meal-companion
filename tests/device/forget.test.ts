@@ -12,13 +12,15 @@ import { __resetBoot, applySessionAccount } from "@/lib/device/boot";
 import { __resetDeparture, __setDepartureDeps, beginDeparture, retryDeparture } from "@/lib/device/departure";
 import { eraseAccountStorage, eraseDeletedAccountHere } from "@/lib/device/erase";
 import { DEVICE_ACCOUNTS_KEY, hasPendingWork, pendingWork, touchAccount } from "@/lib/device/forget";
-import { signOutHere } from "@/lib/device/sign-out";
+import { signOutHere, signOutNotice } from "@/lib/device/sign-out";
 import { PENDING_WEIGH_INS_KEY } from "@/lib/health/weigh-in-client";
 import { resolveFoodRef } from "@/lib/log-client";
+import { deferredKey } from "@/lib/log/deferred-store";
 import { PENDING_LOG_KEY } from "@/lib/log/pending";
 import { addExtra, loadStore } from "@/lib/store";
 import { accountDbName, allOps, appendOp, closeAllAccountDbs, deleteOp, putMeta } from "@/lib/sync/idb";
 import { PENDING_TARGET_REVISIONS_KEY } from "@/lib/targets/client";
+import { TRAINING_SESSIONS_KEY } from "@/lib/training/storage-key";
 import { newPage } from "@/tests/helpers/new-page";
 import { A, DATE, dbNames, op, resetBrowserStorage } from "./_harness";
 
@@ -67,6 +69,17 @@ describe("leaving an account keeps its data and offline resources", () => {
     const failure = vi.fn();
     expect(await resolveFoodRef(7, failure, back!)).toBe(REF);
     expect(failure).not.toHaveBeenCalled();
+  });
+
+  it("counts unsent workouts and food picks still waiting, but nothing already sent or refused", async () => {
+    const a = bindAccount(ids[0]); touchAccount(ids[0], 1);
+    const entry = (over: object) => ({ start: null, base: {}, queue: [], conflicts: [], blocked: null, refresh: false, ...over });
+    await putMeta(a, TRAINING_SESSIONS_KEY, [entry({ start: { id: "w1" } }), entry({ queue: [{ opId: "1" }, { opId: "2" }] }), entry({}), null]);
+    await putMeta(a, deferredKey("e1"), { entryId: "e1" });
+    await putMeta(a, deferredKey("e2"), { entryId: "e2", refused: { status: "invalid" } });
+    await closeAllAccountDbs(); unbindAccount();
+    expect(await pendingWork(ids[0])).toMatchObject({ ops: 0, workouts: 2, logRecords: 1 });
+    expect(await signOutNotice(ids[0])).toMatch(/^3 changes are not synced yet/);
   });
 
   it("counts pendingWork, reports unknown when unreadable, and skips missing DBs", async () => {

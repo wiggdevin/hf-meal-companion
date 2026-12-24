@@ -15,25 +15,27 @@ import { withoutCutWords } from "@/lib/capture/photo-names";
 import { pickCandidate, topAlternatives, type ScoredHit } from "@/lib/capture/grounding";
 import { allergenTagsFromIngredients, buildDraft, type GroundedItem } from "@/lib/capture/propose";
 import { gramsFor, matchPortion, parseAmount, type CapturePortion } from "@/lib/capture/quantity";
+import { knownZone } from "@/lib/capture/draft-eaten-at";
 import type { DraftItem, ProposeRequest, ProposeResponse } from "@/lib/capture/types";
 import { stripImageMetadata, UnparseableImage } from "@/lib/media/strip-metadata";
 import { validateAudio, validateImage } from "@/lib/media/validate";
 import { isPackagedCatalogSource } from "@/lib/catalog/category-map";
 import { completenessText } from "@/lib/foods/catalog-ingredients";
-import { allergenRule, labelEvidence, labelFindings, mergeStoredEvidence, namedAllergenHints, withCrustaceanAllowance,
+import { allergenRule, deriveEvidence, labelEvidence, labelFindings, mergeStoredEvidence, namedAllergenHints, withCrustaceanAllowance,
   type AllergenFinding, type StoredAllergenEvidence } from "@/lib/policy/allergens";
 import { evaluatePolicy, type ConstraintProfile, type PolicyVerdict } from "@/lib/policy/constraints";
 import { pregnancyTunaFinding } from "@/lib/policy/pregnancy-tuna";
 import { readAllergenChecks, readAllergenEvidence } from "@/lib/server/allergen-evidence";
 import { ACCOUNT_DAY_LAST_RESORT_ZONE, readAccountZone, resolveAccountDay } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
-import { claimCapture, releaseClaim, storeDraft, type ClaimKey } from "@/lib/server/capture-claim";
+import { claimUnderRules, releaseClaim, storeDraft, type ClaimKey } from "@/lib/server/capture-claim";
 import { adviseDraftFoodRoles } from "@/lib/server/food-role-advice";
 import type { MealComponentRoleAdvice } from "@/lib/coach/role-advice";
 import { loadUserProfile, searchFoods as searchFoodsImpl } from "@/lib/server/catalog";
 import { draftIdFromPath, fetchOwnedObject as fetchOwnedObjectImpl } from "@/lib/server/media";
 import { fetchAllRows } from "@/lib/server/paged-read";
 import { mintCatalogFoodRef } from "@/lib/server/query-helpers";
+import { readRulesToken } from "@/lib/server/rules-clock";
 
 export const MAX_CAPTURE_PHOTO_BYTES = 2.5 * 1024 * 1024;
 export class DuplicateRequest extends HttpError {
@@ -52,7 +54,6 @@ type GroundResult = {
   allergenTags: string[] | null; ingredientsUnread?: true;
 };
 type CapRead = { usedToday: number; soft: number; hard: number; state: CapState };
-const KNOWN_TIME_ZONES = new Set([...Intl.supportedValuesOf("timeZone"), "UTC"]);
 const mediaPathOf = (req: ProposeRequest): string | null => (req.method === "text" ? null : req.mediaPath);
 
 async function loadMedia(
@@ -115,9 +116,18 @@ async function resolveFoodRef(client: SupabaseClient, userId: string, catalogFoo
 export const combineAllergenTags = (a: string[] | null, b: string[] | null): string[] | null =>
   a === null && b === null ? null : [...new Set([...(a ?? []), ...(b ?? [])])];
 
-/** A label's unmatched top hit is another product: its evidence may add an allergen, never clear one. */
+/** An unmatched top hit is another product: its evidence may add an allergen, never clear one. */
 const hazardsOnly = (stored: Record<string, StoredAllergenEvidence>) =>
   Object.fromEntries(Object.entries(stored).filter(([, evidence]) => evidence.level === "listed"));
+
+const profileFacets = (p: ConstraintProfile): string[] => (p.profileRules?.items ?? []).map((rule) => rule.facet);
+const banned = (categories: readonly string[], p: ConstraintProfile) => {
+  const groups = [...p.banned_categories, ...profileFacets(p)].map((group) => group.toLowerCase().trim());
+  return categories.filter((c) => groups.includes(c.toLowerCase().trim()));
+};
+
+const hasFoodRule = (p: ConstraintProfile): boolean => [p.avoid_allergens, p.banned_categories, p.avoid_food_ref_ids,
+  p.conditions, p.custom_rules, p.profileIds, profileFacets(p)].some((rules) => (rules?.length ?? 0) > 0);
 
 export async function groundItem(
   client: SupabaseClient, userId: string, item: CaptureItem, label: LabelNutrients | null,
@@ -135,21 +145,26 @@ export async function groundItem(
   if (picked) {
     const altHits = picked.autoResolved ? [] : topAlternatives(hits);
     const revKey = `catalog_revision:${picked.hit.revisionId}`;
-    const topPortions = portionsFor(client, picked.hit.revisionId);
+    // A label prints its own serving, so no portion of a search result resizes it.
+    const portionsOf = async (revisionId: number) => (label && item.grams > 0 ? [] : portionsFor(client, revisionId));
+    const topPortions = portionsOf(picked.hit.revisionId);
     const [portions, ingredients, ownRef, altRefs, altPortions, evidence, checks] = await Promise.all([
       topPortions, allergenTagsFor(client, picked.hit.revisionId),
       picked.autoResolved ? resolveFoodRef(client, userId, picked.hit.catalogFoodId) : null,
       Promise.all(altHits.map((h) => resolveFoodRef(client, userId, h.catalogFoodId))),
-      Promise.all(altHits.map((h) => (h.revisionId === picked.hit.revisionId ? topPortions : portionsFor(client, h.revisionId)))),
+      Promise.all(altHits.map((h) => (h.revisionId === picked.hit.revisionId ? topPortions : portionsOf(h.revisionId)))),
       readAllergenEvidence(client, [revKey]), readAllergenChecks(client, userId, [revKey]),
     ]);
     stored = evidence.get(revKey) ?? {}; checked = checks.get(revKey) ?? [];
-    if (label && !picked.autoResolved) { stored = hazardsOnly(stored); checked = []; }
+    if (!picked.autoResolved) { stored = hazardsOnly(stored); checked = []; }
     const amount = parseAmount(`${item.qty} ${item.unit} ${item.label}`) ?? { qty: item.qty, unit: item.unit };
     const sized = (rows: CapturePortion[]) => gramsFor(amount.qty, amount.unit, rows) ?? item.grams;
     grams = sized(portions); portionId = matchPortion(amount.unit, portions)?.id ?? null;
+    // A label is judged by its own text, so what the catalog's text names has to go with the tags.
+    const avoided = withCrustaceanAllowance(profile.avoid_allergens);
+    const textHints = label ? namedAllergenHints(ingredients.ingredientsText, avoided).filter((k) => avoided.includes(k)) : [];
     const nameHints = namedAllergenHints(ingredients.names.join(", "), profile.avoid_allergens);
-    allergenTags = ingredients.tags === null ? null : combineAllergenTags(ingredients.tags, nameHints);
+    allergenTags = ingredients.tags === null ? null : combineAllergenTags(ingredients.tags, [...nameHints, ...textHints]);
     catalogIngredientsText = ingredients.ingredientsText; catalogIngredientsVerbatim = ingredients.verbatim;
     ingredientsUnread = ingredients.unread === true; foodRefId = ownRef;
     altHits.forEach((h, i) => {
@@ -159,22 +174,25 @@ export async function groundItem(
       });
     });
   }
+  // Until a match is certain, the top hit is another product. What it names may add a mark; nothing about it clears one.
+  const [top, other] = [found.hits[0], !picked?.autoResolved], topCategories = top?.policyCategories ?? null;
+  const ruled = hasFoodRule(profile), risky = other && topCategories ? banned(topCategories, profile) : [];
   const mergedAllergenTags = label ? combineAllergenTags(allergenTagsFromIngredients(label.ingredientsText), allergenTags) : allergenTags;
   const judged = evaluatePolicy(profile, {
-    foodRefId, foodName: label ? label.name : found.hits[0]?.description ?? item.label, allergenTags: mergedAllergenTags,
+    foodRefId, foodName: label ? label.name : other && top ? `${top.description}, ${item.label}` : top?.description ?? item.label, allergenTags: mergedAllergenTags,
     ...(label
       ? { allergenEvidence: mergeStoredEvidence(labelEvidence(withCrustaceanAllowance(profile.avoid_allergens), label.ingredientsText), stored),
         ingredientsText: label.ingredientsText ?? null, checkedAllergens: checked }
-      : { allergenEvidence: stored, checkedAllergens: checked, ingredientsText: catalogIngredientsText, ingredientsTextIsLabel: catalogIngredientsVerbatim }),
-    category: found.hits[0]?.policyCategories ?? null,
-    onEatsList: (found.hits[0]?.prefStatus ?? null) === "eats", onAvoidList: (found.hits[0]?.prefStatus ?? null) === "avoid",
-    foodBrand: label?.brand ?? item.brand ?? found.hits[0]?.brand ?? null,
-    packaged: label !== null || isPackagedCatalogSource(found.hits[0]?.source),
+      : { allergenEvidence: stored, checkedAllergens: checked, ingredientsText: catalogIngredientsText, ingredientsTextIsLabel: catalogIngredientsVerbatim && !other }),
+    category: other ? (risky.length > 0 ? risky : null) : topCategories, ...(topCategories ? { rowRead: true as const } : {}),
+    onEatsList: !(other && ruled) && top?.prefStatus === "eats", onAvoidList: top?.prefStatus === "avoid",
+    foodBrand: label?.brand ?? item.brand ?? top?.brand ?? null,
+    packaged: label !== null || other || isPackagedCatalogSource(top?.source),
   });
   return {
     grounded: { foodRefId, catalogFoodRevisionId: foodRefId && picked ? picked.hit.revisionId : null,
       grams, portionId, alternatives, autoResolved: picked?.autoResolved ?? false },
-    verdict: ingredientsUnread ? withUnreadIngredients(judged, checked) : judged,
+    verdict: ingredientsUnread || (other && ruled && !label && judged.verdict === "allowed") ? withUnreadIngredients(judged, checked) : judged,
     storedEvidence: stored, checkedAllergens: checked, allergenTags: mergedAllergenTags,
     ...(ingredientsUnread ? { ingredientsUnread: true } : {}),
   };
@@ -203,16 +221,21 @@ export function labelFoodOf(
   checkedAllergens?: readonly string[], allergenTags?: readonly string[] | null, ingredientsUnread = false,
 ): ProposeResponse["labelFood"] | undefined {
   if (!label) return undefined;
-  const found = labelFindings(profile.avoid_allergens, label.ingredientsText, revisionEvidence, checkedAllergens, allergenTags)
+  // The draft's verdict reads the name too, so the card must not say "No peanut listed" about a "Peanut bar".
+  const named = withCrustaceanAllowance(profile.avoid_allergens)
+    .filter((k) => deriveEvidence(k, { foodName: label.name, ingredientsText: null, labelComplete: false }).level === "listed");
+  const found = labelFindings(profile.avoid_allergens, label.ingredientsText, revisionEvidence, checkedAllergens, [...allergenTags ?? [], ...named])
     .map(({ allergen, outcome, text }) => ({ allergen, outcome, text }));
   const warnings = ingredientsUnread ? uncleared(found, checkedAllergens ?? []) : found;
   const tuna = pregnancyTunaFinding({ conditions: profile.conditions, profileIds: profile.profileIds,
     ingredientsText: label.ingredientsText, foodName: label.name });
+  // The saved food is judged from these tags later, so an allergen the draft found in the catalog goes with it.
+  const present = found.filter((f) => f.outcome === "present").map((f) => f.allergen);
   const allWarnings = tuna ? [...warnings, { allergen: tuna.allergen, outcome: tuna.outcome, text: tuna.text }] : warnings;
   return {
     name: label.name, ...(label.brand ? { brand: label.brand } : {}), per100g: label.per100g,
     ...(label.ingredientsText ? { ingredientsText: label.ingredientsText } : {}),
-    allergenTags: allergenTagsFromIngredients(label.ingredientsText) ?? [],
+    allergenTags: combineAllergenTags(allergenTagsFromIngredients(label.ingredientsText), present) ?? [],
     ...(allWarnings.length > 0 ? { allergenWarnings: allWarnings } : {}),
   };
 }
@@ -221,7 +244,7 @@ export async function proposeDraft(
   client: SupabaseClient, admin: SupabaseClient, userId: string, req: ProposeRequest, deps: CaptureDeps = {},
 ): Promise<ProposeResponse> {
   if (!isMethodEnabled(req.method)) throw new HttpError(404, "method_disabled", "That way of logging is not switched on.");
-  if (!KNOWN_TIME_ZONES.has(req.tz)) throw new HttpError(400, "bad_request", "That time zone is not recognised.");
+  if (knownZone(req.tz) === null) throw new HttpError(400, "bad_request", "That time zone is not recognised.");
   const purpose = PURPOSE_BY_METHOD[req.method];
   assertGeminiAttested();
   const media = await loadMedia(admin, userId, req, deps.fetchOwnedObject ?? fetchOwnedObjectImpl);
@@ -230,13 +253,15 @@ export async function proposeDraft(
   const inputHash = inputHashFor(payload.parts, payload.media);
   const capsRead = readCaps(admin, userId); capsRead.catch(() => undefined);
   const key: ClaimKey = { userId, purpose, inputHash };
-  const claim = await claimCapture(admin, key);
+  // Read before the rules themselves, so a change in between makes the kept draft old.
+  const rules = readRulesToken(client, userId).then((token) => token.rulesVersion, () => null);
+  const claim = await claimUnderRules(admin, key, rules);
   if (claim.kind === "ready") return claim.draft;
   if (claim.kind === "running" || claim.kind === "saved") throw new DuplicateRequest();
   const claimId = claim.kind === "claimed" ? claim.claimId : null;
   try {
     const response = await proposeClaimed(client, admin, userId, req, deps, { purpose, media, text, payload, inputHash, capsRead });
-    if (claimId) await storeDraft(admin, key, claimId, response);
+    if (claimId) await storeDraft(admin, key, claimId, response, await rules);
     return response;
   } catch (error) { if (claimId) await releaseClaim(admin, key, claimId); throw error; }
 }

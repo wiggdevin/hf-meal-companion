@@ -1,6 +1,8 @@
 "use client";
+import { useRef, useState } from "react";
 import type { ActivityLevel, Goal, Settings } from "@/lib/types";
 import GoalRateField, { goalChangePatch } from "@/components/GoalRateField";
+import { TARGET_FORMULA_NAME } from "@/lib/profile/derive";
 import { deriveTargets, energyProfileFrom, isProfileComplete, type RateOutcome } from "@/lib/profile/energy";
 import ActivityMismatchPrompt from "@/components/ActivityMismatchPrompt";
 import GlassSelect from "@/components/ui/GlassSelect";
@@ -19,18 +21,34 @@ const GOALS: Array<{ value: Goal; label: string }> = [
   { value: "maintain", label: "Maintain" }, { value: "gain_muscle", label: "Gain muscle" }];
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], FIELD = "well min-h-11 w-full px-3 text-body outline-none";
-const toggleDay = (cur: number[] | null | undefined, d: number) =>
-  (cur ?? []).includes(d) ? (cur ?? []).filter((x) => x !== d) : [...(cur ?? []), d].sort((a, b) => a - b);
+const toggleDay = (cur: number[], d: number) => cur.includes(d) ? cur.filter((x) => x !== d) : [...cur, d].sort((a, b) => a - b);
 function rateOutcome(settings: Settings): RateOutcome | undefined {
-  if (!isProfileComplete(settings)) return undefined;
+  // The plan in force knows the weight it was made from. With calories the person set, an approved proposal
+  // or a pace held at 0, this formula's deficit is not in force.
+  const inputs = settings.activeTargetProfile?.inputs, pins = settings.activeTargetProfile?.pins;
+  if (inputs?.formulaName && inputs.formulaName !== TARGET_FORMULA_NAME || pins?.trainingKcal != null || pins?.restKcal != null) return undefined;
+  if (inputs?.goal === settings.goal && inputs?.goalRateBpWeek === 0 && settings.goalRateBpWeek) return undefined;
+  const basis = { ...settings, weightKg: inputs?.weightKg ?? settings.weightKg };
+  if (!isProfileComplete(basis)) return undefined;
   const noon = new Date(); noon.setUTCHours(12, 0, 0, 0);
-  try { return deriveTargets(energyProfileFrom(settings), noon, settings.trainingWeekdays?.length ?? 0).rate; } catch { return undefined; }
+  try { return deriveTargets(energyProfileFrom(basis), noon, settings.trainingWeekdays?.length ?? 0).rate; } catch { return undefined; }
 }
 
 export default function TargetsSection({ settings, onProfileChange, children }: {
   settings: Settings; onProfileChange: (patch: GoalProfilePatch) => void | Promise<unknown>; children: React.ReactNode;
 }) {
-  const { feedback, write } = useSettingsWrite(onProfileChange);
+  // Each tap adds to the days already tapped, saved or not. Once every tap has settled, the saved days show again.
+  const [tapped, setTapped] = useState<number[] | null>(null), daysInFlight = useRef(0);
+  const days = tapped ?? settings.trainingWeekdays ?? [];
+  const { feedback, write } = useSettingsWrite(async (patch: GoalProfilePatch) => {
+    try { await onProfileChange(patch); } finally {
+      if (patch.trainingWeekdays && (daysInFlight.current -= 1) === 0) setTapped(null);
+    }
+  });
+  const tapDay = (day: number) => {
+    const next = toggleDay(days, day);
+    daysInFlight.current += 1; setTapped(next); write({ trainingWeekdays: next });
+  };
   return <SettingsSection anchor="goals" title="Goals & targets">
     <ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} />
     <Card feedback={feedback.phase}>
@@ -49,9 +67,9 @@ export default function TargetsSection({ settings, onProfileChange, children }: 
         <legend className={`mb-2.5 ${FIELD_LABEL}`}>Training days</legend>
         <div className="grid grid-cols-7 gap-1.5">
           {WEEKDAYS.map((day, v) => {
-            const active = settings.trainingWeekdays?.includes(v) ?? false;
+            const active = days.includes(v);
             return <button key={day} type="button" aria-label={`Training day ${day}`} aria-pressed={active}
-              onClick={() => write({ trainingWeekdays: toggleDay(settings.trainingWeekdays, v) })}
+              onClick={() => tapDay(v)}
               className={`tap day-pill min-h-11 min-w-0 rounded-full px-0 text-caption font-medium ${active ? "chip-on" : "chip-idle"}`}>
               {SHORT[v]}</button>;
           })}
