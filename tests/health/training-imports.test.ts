@@ -56,6 +56,48 @@ describe("training session imports", () => {
     await t.unlink(sid, wid, randomUUID());
     expect([(await t.dayOf("2027-03-09")).liquid[0], (await t.dayOf("2027-03-10")).liquid[0]]).toEqual([1, 1]);
   });
+  it("JE-002: a copy on the other side of midnight counts once, on the synced session's day", async () => {
+    const [EVE, NEXT, midnight] = ["2027-03-10", "2027-03-11", Date.parse("2027-03-11T05:00:00.000Z")]; // New York
+    const quickLog = (from: number, to: number, over: Record<string, unknown> = {}) => expect(t.db.insert("health_workouts", USER_ID, {
+      user_id: USER_ID, modality: "strength", start_time: at(from, midnight).toISOString(), end_time: at(to, midnight).toISOString(),
+      tz: "America/New_York", ...over })).toBeNull();
+    const synced = (from: number, to: number, over = {}) => t.watch(at(from, midnight), at(to, midnight), over);
+    const days = async () => [(await t.dayOf(EVE)).week, (await t.dayOf(NEXT)).week];
+    const both = async () => listWorkouts(t.mine(), USER_ID, EVE, NEXT);
+
+    synced(1, 46); quickLog(-14, 46);
+    expect([await days(), (await t.dayOf(EVE)).liquid]).toEqual([[[0, 0, null], [1, 45, 320]], [0, 0, 0]]);
+    expect([(await both()).map((w) => w.source), summarizeWorkouts(await both()).sessions]).toEqual([["apple_healthkit", "manual"], 1]); // Inside one range both rows stay.
+    // The same for an account that has linked another session.
+    await t.link(await t.finish([finOp(at(-240, midnight))], { startedAt: at(-300, midnight).toISOString() }, at(-200, midnight)),
+      synced(-300, -240, { vendorId: "LINKED" }), randomUUID());
+    expect(await days()).toEqual([[1, 60, 320], [1, 45, 320]]);
+    t.reset(); synced(-15, 30); quickLog(1, 31);
+    expect(await days()).toEqual([[1, 45, 320], [0, 0, null]]);
+
+    // The synced halves of one hand log share its energy and keep its effort.
+    t.reset(); synced(1, 25, { vendorId: "A", activeKcal: null }); synced(25, 49, { vendorId: "B", activeKcal: null });
+    quickLog(-10, 50, { rpe: 9, active_kcal: 400 });
+    expect([await days(), (await t.workoutsOn(NEXT)).map((w) => w.rpe)]).toEqual([[[0, 0, null], [2, 48, 400]], [9, 9]]);
+    for (const from of [-65, 1]) { // A half on each side of midnight, and a hand log that began before or after it.
+      t.reset(); synced(-20, 24, { vendorId: "A", activeKcal: null }); synced(24, 68, { vendorId: "B", activeKcal: null });
+      quickLog(from, 68, { rpe: 9, active_kcal: 400 });
+      expect([await days(), (await t.workoutsOn(EVE))[0].rpe, (await t.workoutsOn(NEXT))[0].rpe]).toEqual([[[1, 44, 200], [1, 44, 200]], 9, 9]);
+    }
+
+    // A finished session follows the same rule, until the person says it is another session.
+    t.reset(); const wid = synced(1, 46);
+    const sid = await t.finish([finOp(at(46, midnight))], { startedAt: at(-1, midnight).toISOString() }, at(60, midnight));
+    expect(await days()).toEqual([[0, 0, null], [1, 45, 320]]);
+    await t.unlink(sid, wid, randomUUID());
+    expect(await days()).toEqual([[1, 47, null], [1, 45, 320]]);
+
+    // Two sessions that only touch, and rows of two zones, stay two.
+    t.reset(); synced(1, 46); quickLog(-59, 1);
+    expect(await days()).toEqual([[1, 60, null], [1, 45, 320]]);
+    t.reset(); synced(1, 46); quickLog(-14, 46, { tz: "America/Toronto" });
+    expect(await days()).toEqual([[1, 60, null], [1, 45, 320]]);
+  });
   it("preserves explicit link/unlink across re-import and enforces account, state, 1:1, and idempotency rules", async () => {
     const [s1, w1] = [await t.finish(), t.watch(at(0), at(60), { modality: "hiit", activeKcal: 260 })];
     await t.link(s1, w1, randomUUID()); t.watch(at(0), at(65), { modality: "hiit", activeKcal: 340 });
