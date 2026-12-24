@@ -6,7 +6,8 @@ import { saveBodyProfile } from "@/lib/body-profile-client";
 import { pullChanges, pushOutbox } from "@/lib/sync/client";
 import { allOps, getRow, setCursor } from "@/lib/sync/idb";
 import { USER_SETTINGS_KEY } from "@/lib/sync/outbox";
-import { setGoal, setWaterPrefs } from "@/lib/water-client";
+import { setGoal } from "@/lib/water-client";
+import { dietPrefsWithWater, type WaterPrefs } from "@/lib/water-prefs";
 import { casServer, enqueueLegacy, FRESH_SETTINGS, gatedServerFetch, serverFetch, type CasServer } from "@/tests/body/cas-server-fixture";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { USER_A, USER_B } from "./_fixtures";
@@ -23,6 +24,8 @@ const diet = (server: CasServer) => server.row()?.diet_prefs;
 const mirrored = async () => ((await getRow(h, "user_settings", USER_SETTINGS_KEY)) as Record<string, unknown>).diet_prefs;
 const setFlags = (flags: string[]) =>
   editSettings(h, (row) => ({ diet_prefs: { ...(row.diet_prefs as object | undefined), flags } }));
+/** The water edit of an app version that does not read the saved settings first (`setGoal` now does). */
+const setWater = (water: WaterPrefs) => editSettings(h, (row) => ({ diet_prefs: dietPrefsWithWater(row.diet_prefs, water) }));
 const sync = async (server: CasServer, passes = 3) => {
   for (let i = 0; i < passes; i += 1) {
     await pushOutbox(h, { fetchFn: serverFetch(server) });
@@ -42,8 +45,8 @@ beforeEach(async () => { h = await freshSync(); });
 
 describe("a settings change made before the saved settings were read", () => {
   it.each<[string, () => Promise<unknown>, Record<string, unknown>]>([
-    ["the water goal", () => setGoal(10, "training-10"), { water: { goal: "manual" } }],
-    ["the water unit", () => setWaterPrefs({ unit: "ml" }), { water: { unit: "ml" } }],
+    ["the water goal", () => setWater({ goal: "manual" }), { water: { goal: "manual" } }],
+    ["the water unit", () => setWater({ unit: "ml" }), { water: { unit: "ml" } }],
     ["a whole profile without diet preferences", () => editSettings(h, () => ({ height_cm: 165, diet_prefs: null })), {}],
     ["the body profile", () => saveBodyProfile({ height_cm: 165 }), {}],
   ])("keeps every saved diet preference after %s, sent when the phone is back online", async (_name, edit, added) => {
@@ -98,9 +101,9 @@ describe("a settings change made before the saved settings were read", () => {
   it("keeps each account's own rules across a switch", async () => {
     const [a, b] = [casServer(withDiet(SAVED)), casServer(withDiet({ flags: ["no_shellfish"] }))];
     h = await resetTestAccount(USER_A);
-    await setGoal(10, "training-10");
+    await setWater({ goal: "manual" });
     h = await resetTestAccount(USER_B);
-    await setWaterPrefs({ unit: "ml" });
+    await setWater({ unit: "ml" });
     await sync(b);
     expect(diet(b)).toEqual({ flags: ["no_shellfish"], water: { unit: "ml" } });
     h = await resetTestAccount(USER_A);
@@ -113,8 +116,8 @@ describe("settings saved by another phone in the meantime", () => {
   const firstPull = (server: CasServer) => pullChanges(h, undefined, { fetchFn: serverFetch(server) });
 
   it.each<[string, unknown, () => Promise<unknown>, Record<string, unknown>]>([
-    ["the water goal, with no diet saved", null, () => setGoal(10, "training-10"), { water: { goal: "manual" } }],
-    ["the water unit, with only water saved", { water: { goal: "manual" } }, () => setWaterPrefs({ unit: "ml" }), { water: { goal: "manual", unit: "ml" } }],
+    ["the water goal, with no diet saved", null, () => setWater({ goal: "manual" }), { water: { goal: "manual" } }],
+    ["the water unit, with only water saved", { water: { goal: "manual" } }, () => setWater({ unit: "ml" }), { water: { goal: "manual", unit: "ml" } }],
     ["a first rule, with no diet saved", null, () => setFlags(["no_eggs"]), { flags: ["no_peanuts", "halal", "no_eggs"] }],
     ["another rule", { flags: ["no_beef"] }, () => setFlags(["no_beef", "no_eggs"]), { flags: ["no_peanuts", "halal", "no_eggs"] }],
   ])("keeps rules the other phone saved while this one was offline and changed %s", async (_name, read, edit, added) => {
@@ -128,7 +131,7 @@ describe("settings saved by another phone in the meantime", () => {
 
   it("keeps the other phone's rules when this phone's first save is refused", async () => {
     const server = casServer(null);
-    await setGoal(10, "training-10");
+    await setWater({ goal: "manual" });
     await firstPull(server);
     server.moveTo(withDiet(SAVED, 1));
     await sync(server);
@@ -139,7 +142,7 @@ describe("settings saved by another phone in the meantime", () => {
     "keeps them when they arrive while %s is being sent", async (_name, flags) => {
       const server = casServer(null);
       await setFlags(flags);
-      await setGoal(10, "training-10");
+      await setWater({ goal: "manual" });
       await firstPull(server);
       server.moveTo(withDiet(SAVED, 1));
       const gate = gatedServerFetch(server);
