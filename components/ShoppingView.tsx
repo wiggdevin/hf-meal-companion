@@ -138,14 +138,14 @@ export default function ShoppingView({
             listActions={{
               setChecked: (l, checked) => actions.patchLine(l, { checked }),
               removeLine: after(actions.removeLine), removeLines: actions.removeLines ? after(actions.removeLines) : undefined,
-              patchLine: async (l, patch) => { await actions.patchLine(l, patch); setPreview(null); }, setStoreForLines: actions.setStoreForLines ? after(actions.setStoreForLines) : undefined,
+              patchLine: async (l, patch) => { await actions.patchLine(l, patch); setPreview(null); },
               confirmPantry: after(actions.confirmPantry),
               pantryGrams: (l) => (l.identity ? pantry.find((i) => identityKey(i.identity) === identityKey(l.identity!))?.confirmedGrams ?? null : null),
             }}
             patchWindow={actions.patchWindow}
             shop={extras ? {
               windows: windowed ? purchaseWindows : [], patchWindow: actions.patchWindow, today, prices: extras.prices,
-              period, readComplete: extras.readComplete, retryPrices: extras.retryPrices, setPriceMode: extras.setPriceMode,
+              period, readComplete: extras.readComplete,
               stores: extras.stores, editStore: extras.editStore, recordQuote: extras.recordQuote, removeQuote: extras.removeQuote,
               setCurrency: extras.setCurrency, recalls: recalls.lines,
             } : undefined}
