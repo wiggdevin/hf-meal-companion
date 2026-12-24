@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { allOps, deleteRow, getRow, putRow } from "@/lib/sync/idb";
 import { AccountChanged, bindAccount, type AccountHandle } from "@/lib/device/account";
+import { enqueue } from "@/lib/sync/outbox";
 import { SyncOpSchema } from "@/lib/sync/types";
 import { DATE, E1, E2, GROUP_ID, OTHER_USER, resetDupAccount } from "@/tests/helpers/coloc-duplicates-helpers";
 
-const forget = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => {}));
+const forget = vi.hoisted(() => vi.fn(async (..._args: unknown[]): Promise<"done" | "conflict" | void> => {}));
 vi.mock("@/lib/log/delete-entry", () => ({ forgetLoggedEntry: forget }));
 
 import { flushHeldMerges, isMergeHeld, keepBoth, MERGE_UNDO_MS, mergeGroup, scheduleMerge, undoKeepBoth } from "./actions";
@@ -26,8 +27,8 @@ const ROW = { id: GROUP_ID, user_id: "u", local_date: DATE, fingerprint: FP, slo
   merged_into_entry_id: null, decided_at: null, rev: 3, created_at: "2026-10-08T12:40:00Z" };
 const OPEN: OpenDuplicateGroup = {
   group: { id: GROUP_ID, localDate: DATE, fingerprint: FP, slot: "meal-2", state: "open", rev: 3 },
-  members: [{ entryId: E1, at: AT1, name: "Chicken", itemNames: ["Chicken"], kcal: 300 },
-    { entryId: E2, at: AT2, name: "Chicken", itemNames: ["Chicken"], kcal: 300 }],
+  members: [{ entryId: E1, at: AT1, name: "Chicken", itemNames: ["Chicken"], kcal: 300, rev: 1 },
+    { entryId: E2, at: AT2, name: "Chicken", itemNames: ["Chicken"], kcal: 300, rev: 1 }],
 };
 const AT3 = "2026-10-08T12:34:00Z", THREE = { ...OPEN, members: [...OPEN.members, { ...OPEN.members[1], entryId: E3, at: AT3 }] };
 const remove = async (_date: unknown, id: unknown) => { removeExtra(DATE, String(id)); await deleteRow(h, "log_entries", String(id)); };
@@ -70,7 +71,7 @@ describe("duplicate actions", () => {
     }],
     ["mergeGroup deletes newer and merges into oldest", async () => {
       expect(await mergeGroup(h, OPEN, NOW)).toBe("queued");
-      expect(forget).toHaveBeenCalledTimes(1); expect(forget).toHaveBeenCalledWith(DATE, E2, h);
+      expect(forget).toHaveBeenCalledTimes(1); expect(forget).toHaveBeenCalledWith(DATE, E2, h, { expectRev: 1 });
       const [op] = await opsOf(h);
       expect(op).toMatchObject({ kind: "update", base_rev: 3, payload: { state: "merged", merged_into_entry_id: E1 } });
       expect(SyncOpSchema.safeParse(op).success).toBe(true);
@@ -108,6 +109,11 @@ describe("duplicate actions", () => {
       expect(getDay(DATE)?.extras?.map((e) => e.id)).toEqual([E1]);
       expect((await opsOf(h))[0].payload).toMatchObject({ state: "merged", merged_into_entry_id: E1 });
     }],
+    ["a copy whose own change waits to be sent is not deleted", async () => {
+      await enqueue(h, { op_id: crypto.randomUUID(), entity: "log_entries", entity_id: E2, kind: "update", base_rev: 1, payload: { id: E2, note: "with rice" }, client_ts: AT2 });
+      expect(await mergeGroup(h, OPEN, NOW)).toBe("missing");
+      expect(forget).not.toHaveBeenCalled(); await noOps(h);
+    }],
     ["the last copy stays when the oldest is removed by hand between two deletes", async () => {
       await log(E3, AT3); forget.mockImplementation(async (date, id) => { await remove(date, id); await remove(date, E1); });
       expect(await mergeGroup(h, THREE, NOW)).toBe("missing");
@@ -118,7 +124,7 @@ describe("duplicate actions", () => {
       scheduleMerge(h, OPEN, 80); expect(isMergeHeld(h, GROUP_ID)).toBe(true);
       expect(forget).not.toHaveBeenCalled(); await noOps(h);
       await vi.waitFor(async () => expect(await opsOf(h)).toHaveLength(1));
-      expect(forget).toHaveBeenCalledWith(DATE, E2, h); expect(isMergeHeld(h, GROUP_ID)).toBe(false);
+      expect(forget).toHaveBeenCalledWith(DATE, E2, h, { expectRev: 1 }); expect(isMergeHeld(h, GROUP_ID)).toBe(false);
     }],
     ["scheduleMerge Undo leaves state untouched", async () => {
       const held = scheduleMerge(h, OPEN, 40); expect(held.undo()).toBe(true);
