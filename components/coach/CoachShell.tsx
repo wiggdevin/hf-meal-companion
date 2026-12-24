@@ -25,7 +25,7 @@ import type { CoachAction } from "@/lib/coach/actions";
 import type { ComposedMeal } from "@/lib/coach/compose";
 import { asksAboutAnotherConversation, COMPOSER_OFFLINE_COPY, initialChatState, localDate, nextChatState, type ChatAction,
   type ChatMessage } from "@/lib/coach/chat-state";
-import { moveBuilderSession } from "@/lib/coach/program-intent";
+import { builderChat, leaveNewChat, moveBuilderSession, returnToNewChat, type BuilderChat } from "@/lib/coach/program-intent";
 import { carriedCode, turnErrorView, turnFailureMessage } from "@/lib/coach/turn-error";
 import { CoachError, fetchOlder, getThread, NO_CONNECTION_COPY, postTurn, readCache, recentEntriesFor,
   writeCache } from "@/lib/coach-client";
@@ -129,7 +129,9 @@ export default function CoachShell({
     transcript.current?.captureBeforeUpdate(event.type === "send" || event.type === "restore" || event.type === "reset");
     dispatch(event); setFollowVersion((v) => v + 1);
   }, []);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const firstAnswerDue = useRef<BuilderChat | null>(null);
+  useEffect(() => { firstAnswerDue.current = state.typing && state.threadId === null ? builderChat(null) : null; }, [state.typing, state.threadId]);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; if (firstAnswerDue.current) leaveNewChat(firstAnswerDue.current); }; }, []);
   useEffect(() => {
     const entry = nextPendingAction(state.actions);
     if (!entry || actionInFlight.current !== null) return;
@@ -210,7 +212,7 @@ export default function CoachShell({
     if (onOpenHistorySource && !historySourceThreadId && asksAboutAnotherConversation(text)) {
       onOpenHistorySource(); return false;
     }
-    const messageId = retryOf ?? crypto.randomUUID();
+    const messageId = retryOf ?? crypto.randomUUID(), chat = builderChat(state.threadId);
     setDraft(""); draftTurn.current = messageId; followDispatch({ type: "send", messageId, text });
     const clearDraft = () => { if (draftTurn.current === messageId) setDraft(""); };
     void (async () => {
@@ -227,7 +229,8 @@ export default function CoachShell({
         };
         const res = await runSendFeedback(() => postTurn(request, { onDraft, account: account ?? undefined }),
           carriedCode(state.pendingMessageId, state.errorCode, messageId));
-        if (!alive.current) return void (res.ok && request.threadId === null && moveBuilderSession(res.value.threadId));
+        if (!alive.current && request.threadId === null) return void (res.ok ? moveBuilderSession(res.value.threadId, chat) : returnToNewChat(chat));
+        if (!alive.current) return;
         clearDraft(); if (!res.ok) throw res.error;
         followDispatch({ type: "turn", response: res.value }); onThreadSaved(res.value.threadId);
         if (historySourceThreadId) onClearHistorySource?.();
