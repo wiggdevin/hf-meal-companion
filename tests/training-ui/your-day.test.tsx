@@ -32,7 +32,7 @@ function food(training = 2200): void {
 }
 const daily = (over: object = {}) => ({ date: TODAY, status: "off", recoveryState: "steady", baseline: macrosOf(2000), dynamic: null, delta: null, exercise: { addedKcal: 0 }, summary: "", ...over });
 const offer = () => screen.queryByRole("button", { name: "Fuel today as a training day" });
-const program = (weekday: number, exercises = ["Goblet squat"]) => writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify({ id: "p", templateId: "t", name: "Strong", weeks: 4, equipment: "dumbbells",
+const program = (weekday: number, exercises = ["Goblet squat"], templateId = "t") => writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify({ id: "p", templateId, name: "Strong", weeks: 4, equipment: "dumbbells",
   schedule: { start: "2027-03-08", count: 2, weekdays: [weekday] },
   days: [{ name: "Lower A", kind: "lift", focus: "Legs", routineId: null, exercises, guide: { sets: 3, reps: "8", restSeconds: 60 }, minutes: 35, weekday }] }));
 const card = async () => { const c = await screen.findByRole("region", { name: "Your day" }); await waitFor(() => expect(c.isConnected && !c.hasAttribute("aria-busy")
@@ -90,6 +90,8 @@ describe("your day", () => {
   it("Train now offers the training week that was planned after the program ended", async () => {
     food(); program(2); clock(30 * 24 * 60); writeAccountItem(h, SCHEDULE_KEY, JSON.stringify({ start: "2027-04-09", count: 3, name: "Upper body" }));
     await openTrain(); await button("Start Upper body"); expect(screen.getByText("Today is a day of your training week")).toBeTruthy();
+    // One first choice on the page: today's session, not the next program.
+    expect([await button("Start Upper body"), await button("Pick the next one")].map((b) => b.classList.contains("btn-primary"))).toEqual([true, false]);
     await tap("Start Upper body"); await button("Finish lift"); expect(screen.getByRole("heading", { name: "Upper body" })).toBeTruthy();
   });
   it("offers nothing offline, and shows a night typed in by hand once it is saved", async () => {
@@ -164,5 +166,14 @@ describe("the finish", () => {
   it("no session is called next once the program is over", async () => {
     food(); program(2); clock(27 * 24 * 60); await openTrain(); await screen.findByRole("region", { name: "Training program hero" });
     expect(screen.queryByText(/^(Next|Today's) session/)).toBeNull();
+  });
+  it("its last day still has its session, and the day after the card says that it is finished and offers the next one", async () => {
+    food(); program(6, ["Squat"], "strength-foundation"); clock(25 * 24 * 60); await openTrain();
+    const hero = () => screen.findByRole("region", { name: "Training program hero" }), badge = (text: string) => within(screen.getByRole("region", { name: "Program library" })).getByText(text);
+    await within(await hero()).findByRole("button", { name: "Start Lower A" }); expect(within(await hero()).getByText("PROGRAM / WEEK 4 OF 4")).toBeTruthy(); badge("Week 4 of 4");
+    clock(26 * 24 * 60); await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await within(await hero()).findByRole("heading", { name: "Your program is finished" });
+    expect((await hero()).textContent).toBe("PROGRAM / FINISHEDStrongYour program is finishedIts 4 weeks are over. What comes next?Pick the next oneBuild mine with Dash"); badge("Finished");
+    await tap("Pick the next one"); expect(document.activeElement).toBe(screen.getByRole("region", { name: "Program library" }));
   });
 });
