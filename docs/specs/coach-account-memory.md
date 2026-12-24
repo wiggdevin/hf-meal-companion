@@ -43,15 +43,20 @@ that cut is met.
    A taste that a card or a list mark of the same turn keeps is not kept twice. Nothing is removed unless
    the person asks to forget it or says "I no longer …", and every word they use for it is in that fact.
    "Forget that" alone means the newest one. A new fact replaces an older one only when they say that
-   something changed ("now", "instead") and both start with the same word; else it comes next to it. A reply that
+   something changed ("now", "instead"), both start with the same word and both fix the same kind of thing
+   (a time, a day, a place, a food); else it comes next to it. A reply that
    promises to remember something that was not kept says so in the saved message; its answer stays. The
    text that streams in before that can still show the promise for a moment.
 5. **Ask first, unless it is plain.** A fact is kept without a question only when all of this holds:
-   the person says it of themselves ("I …", "my …"), the fact leaves out no word of the clause except
-   small ones ("really", "usually"), nothing around the clause limits it ("when I travel", "but not in
-   winter"), and it is not about health, belief or another person, by the model's topic or by a word
-   list. Everything else that rule 3 lets through is asked about. The list says what is plain, not what
-   is doubtful, so a sentence that nobody thought of leads to a question and not to a wrong fact.
+   - the clause is on the list of plain statements (`PLAIN` in `learn-words.ts`): a habit ("I train …", "I
+     eat …"), a taste, a home, a job, a budget, a goal, or how the coach should answer every time;
+   - the fact leaves out no word of it except small ones ("really", "usually");
+   - every other sentence of the message is a plain statement too, a question, an order or a filler;
+   - it is not about health, belief or another person, by the model's topic or by a word list.
+
+   Everything else that rule 3 lets through is asked about. The list says what is plain, not what is
+   doubtful, so a sentence that nobody thought of leads to a question and not to a wrong fact. Passwords
+   and words of self-harm are never kept and never asked about.
 6. **What is shown is what is stored.** The database writes on the coach's message what became of
    each fact and in which words, in the same transaction. The line in the chat is built from that,
    not from the model.

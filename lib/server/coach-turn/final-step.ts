@@ -121,7 +121,7 @@ export async function settleFinalStep(
   if (skips.dropped && (claimsSkip(reply) || claimsAction(reply))) state.replyClaimDropped = true;
   if (recipeWidget && claimsAnyWrite) { state.actionClarifications = [...state.actionClarifications, RECIPE_WIDGET_NO_WRITE]; state.replyClaimDropped = true; }
   // "Removed." about a fact is no claim to have changed a meal.
-  const claimed = withoutMemoryClaims(reply, state.learned);
+  const claimed = withoutMemoryClaims(reply, state.learned, turn.req.text);
   const verdict = !actions.length && !recipeWidget && claimed.trim()
     ? await beforeDeadline(() => (deps.verifyReply ?? verifyReply)({ reply: claimed, actions, toolResults: state.toolCalls }, { userId }), replyDeadlineAt) : null;
   const claimFlagged = verdict === null ? false : verdict === LATE ? heuristic(claimed, actions) : verdict.flagged;
