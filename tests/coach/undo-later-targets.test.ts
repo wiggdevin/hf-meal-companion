@@ -177,15 +177,31 @@ describe("Undo of an older card", () => {
     expect(revisions.at(-1)!.training).toEqual(revisions[0].training);
   });
 
-  it("keeps the training days that another phone set after a weigh-in", async () => {
+  it.each([["training days", { trainingWeekdays: [0, 2] }], ["activity", { activity: "active" }], ["goal", { goal: "gain" }]] as const)("keeps the %s that another phone set after a weigh-in", async (_what, inputs) => {
     vi.stubGlobal("fetch", offline);
     const weighed = await weigh(60), { id: _id, revision: _n, ...made } = revisions.at(-1)!;
     void _id; void _n;
     vi.stubGlobal("fetch", server);
-    pull(add({ ...made, inputs: { ...made.inputs, trainingWeekdays: [0, 2] } }));
+    pull(add({ ...made, inputs: { ...made.inputs, ...inputs } as TargetRevision["inputs"] }));
     const written = revisions.length;
     await expect(undoLogWeight(weighed, ctx)).rejects.toThrow("Your targets have changed since");
     expect(revisions).toHaveLength(written);
+  });
+
+  it.each([["target", () => kcal(2600)], ["profile", () => profile({ activityLevel: "active" })]])("undoes a %s card when the server recomputed the targets by itself after it", async (_kind, tap) => {
+    const first = await tap(), { id: _id, revision: _n, ...made } = revisions.at(-1)!;
+    void _id; void _n;
+    pull(add({ ...made, rest: { ...made.rest, kcal: made.rest.kcal - 5 } }));
+    await undoSettingsAction(first, ctx);
+    expect(held()).toEqual({ phone: null, server: null, activity: "moderate" });
+    expect(revisions.at(-1)!.training).toEqual(revisions[0].training);
+  });
+
+  it("keeps the targets of a body fat value set after a profile card", async () => {
+    const first = await profile({ activityLevel: "active" });
+    saveStore({ ...loadStore(), settings: { ...loadStore().settings, bodyFatPct: 30 } });
+    pull(add({ ...revisions.at(-1)! }));
+    await expect(undoSettingsAction(first, ctx)).rejects.toThrow("changed since");
   });
 
   it("takes back only the weight when another phone logged a later one", async () => {
@@ -213,6 +229,58 @@ describe("Undo of an older card", () => {
       expect(dates.map((date) => getDay(date)?.weightLb)).toEqual([undefined, undefined, undefined]);
     }
     expect(wrong).toEqual([]);
+  });
+
+  it("follows the newest weight that is left when a weight came back after another one", async () => {
+    const cards = [await weigh(60, "2026-10-17"), await weigh(62, "2026-10-18"), await weigh(60, "2026-10-19"), await weigh(60)];
+    for (const [i, left] of [[2, 60], [0, 60], [3, 62], [1, 58]] as const) {
+      await undoLogWeight(cards[i], ctx);
+      expect(loadStore().settings.activeTargetProfile!.inputs!.weightKg).toBeCloseTo(left, 2);
+    }
+  });
+
+  it.each([["a target card was undone", async () => undoSettingsAction(await kcal(2300), ctx)],
+    ["the server recomputed the targets by itself", async () => pull(add({ ...revisions.at(-1)! }))]])("leaves no targets of a removed weight when two days had the same one and %s in between", async (_what, between) => {
+    const first = await weigh(60, "2026-10-19"), second = await weigh(60);
+    await undoLogWeight(first, ctx);
+    await between();
+    await undoLogWeight(second, ctx);
+    expect(loadStore().settings.activeTargetProfile!.inputs!.weightKg).toBeCloseTo(58, 2);
+  });
+
+  it("leaves no targets of a removed weight when the first of two equal ones was logged offline and a third day was undone before", async () => {
+    vi.stubGlobal("fetch", offline);
+    const first = await weigh(60, "2026-10-18");
+    vi.stubGlobal("fetch", server);
+    await online();
+    const second = await weigh(60, "2026-10-19"), third = await weigh(62);
+    for (const [undone, left] of [[third, 60], [first, 60], [second, 58]] as const) {
+      await undoLogWeight(undone, ctx);
+      expect(loadStore().settings.activeTargetProfile!.inputs!.weightKg).toBeCloseTo(left, 2);
+    }
+  });
+
+  it("puts the targets back with the older card when the Undo of the newest one could not", async () => {
+    const first = await weigh(60, "2026-10-19"), second = await weigh(62);
+    vi.stubGlobal("fetch", (async (input, init) => { if (String(init?.body).includes('"restore"')) throw new TypeError("fetch failed"); return server(input, init); }) as typeof fetch);
+    await expect(undoLogWeight(second, ctx)).rejects.toThrow();
+    vi.stubGlobal("fetch", server);
+    await undoLogWeight(first, ctx);
+    expect(loadStore().settings.activeTargetProfile!.inputs!.weightKg).toBeCloseTo(58, 2);
+  });
+
+  it("keeps a macro split set after a weigh-in", async () => {
+    const split = (carbs: number, fat: number) => {
+      const { id: _id, revision: _n, ...made } = revisions.at(-1)!, day = { kcal: 2200, protein: 130, carbs, fat };
+      void _id; void _n;
+      pull(add({ ...made, source: "manual", training: day, rest: day, pins: { trainingKcal: 2200, restKcal: 2200, proteinG: 130 },
+        inputs: { ...revisions[0].inputs!, formulaName: "manual-macro-v1" } } as Omit<TargetRevision, "id" | "revision">));
+    };
+    split(240, 80);
+    const weighed = await weigh(60);
+    split(285, 60);
+    await expect(undoLogWeight(weighed, ctx)).rejects.toThrow("Your targets have changed since");
+    expect(loadStore().settings.activeTargetProfile!.training.fat).toBe(60);
   });
 
   it("skips the targets of a weigh-in that was undone before, also after the app was closed", async () => {

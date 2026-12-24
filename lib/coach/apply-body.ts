@@ -1,7 +1,7 @@
 "use client";
 import { accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/account";
 import type { CoachAction } from "@/lib/coach/actions";
-import { syncProfileSettings, targetNumbers, targetPredecessorFor } from "@/lib/coach/apply-profile";
+import { syncProfileSettings, targetBasis, targetChoices, targetPredecessorFor } from "@/lib/coach/apply-profile";
 import { dateInZone, type ApplyContext, type ApplyResult, type UndoToken } from "@/lib/coach/apply-shared";
 import { replayId } from "@/lib/coach/replay";
 import { leadOn, targetsBefore } from "@/lib/coach/undone-weights";
@@ -13,7 +13,6 @@ import { getDay, loadStore, saveStore, updateDay } from "@/lib/store";
 import { deleteMorningWeight, saveMorningWeight } from "@/lib/today/water-and-weight";
 import { cancelPendingTargetRevision, restoreTargetRevisionOnline, settingsWithTargetRevision } from "@/lib/targets/client";
 import { undoRestore } from "@/lib/targets/refusal";
-import type { TargetRevision } from "@/lib/types";
 import { wholeCups } from "@/lib/water";
 import { addCupsWithRev, undoAddedCups } from "@/lib/water-client";
 
@@ -25,19 +24,7 @@ type PartialTargetApplyResult = { status: "applied"; ok: true; partial: "targets
 const WEIGHT_UNDO_FAILED = "Weight kept — edit it in Settings";
 const WEIGHT_CHANGED = "Your weight has changed since, so Undo left it alone.";
 const TARGETS_CHANGED = "Your targets have changed since, so Undo left this weight alone. Log the right weight to replace it.";
-/** What the person chose for their targets. The weight is left out, because the card itself changes it. */
-const targetChoices = (): string => {
-  const s = loadStore().settings;
-  return JSON.stringify([s.sex, s.birthYear, s.heightCm, s.bodyFatPct, s.bodyFatSource, s.bodyFatMeasuredOn, s.activityLevel, s.goal, s.goalRateBpWeek,
-    s.trainingWeekdays, s.trainingKcal, s.restKcal, s.proteinG].map((v) => v ?? null));
-};
-/** What the targets rest on, the weight last. Their numbers count for an approved proposal only: else the server recomputes them by itself, as on a birthday. */
-const targetBasis = (): string => {
-  const { source, pins, inputs: i, ...numbers } = loadStore().settings.activeTargetProfile ?? {};
-  return JSON.stringify([source === "proposal" ? targetNumbers({ pins, ...numbers } as TargetRevision) : null, pins?.trainingKcal, pins?.restKcal, pins?.proteinG,
-    i?.activity, i?.goal, i?.trainingWeekdays.slice().sort(), i?.weightSource, i?.weightKg.toFixed(3)].map((v) => v ?? null));
-};
-const withoutWeight = (basis: string) => JSON.stringify((JSON.parse(basis) as unknown[]).slice(0, -2));
+const withoutWeight = (basis: string) => JSON.stringify((JSON.parse(basis) as unknown[]).slice(0, -1));
 /** The active targets were made from this weight. */
 const madeFrom = (lb: number): boolean => {
   const active = loadStore().settings.activeTargetProfile;
@@ -54,10 +41,10 @@ const laterTargets = (token: WeightToken): boolean => {
 };
 /** The targets come from another weigh-in: one of a later day, or one that this phone never had. */
 const followOtherWeighIn = ({ date, lb, targets }: WeightToken, today: string): boolean => {
-  const active = loadStore().settings.activeTargetProfile, basis = targetBasis();
+  const basis = targetBasis();
   if (lb === undefined || targets === undefined) return false;
   return Object.values(loadStore().days).some((d) => d.date > date && d.date <= today && typeof d.weightLb === "number" && madeFrom(d.weightLb))
-    || (!madeFrom(lb) && active?.inputs?.weightSource === "weigh-in" && targets !== basis && withoutWeight(targets) === withoutWeight(basis));
+    || (!madeFrom(lb) && targets !== basis && withoutWeight(targets) === withoutWeight(basis));
 };
 /** The newest weigh-in on this phone has this weight. */
 const isNewestWeight = (lb: number, today: string): boolean => {
@@ -140,11 +127,13 @@ export async function undoLogWeight(token: WeightToken, ctx: { now?: Date } = {}
   assertCurrent(h); await keepLaterWeight(h, token);
   updateDay(token.date, { weightLb: token.previousLb ?? undefined });
   if (token.targetRequestId) await cancelPendingTargetRevision(token.targetRequestId, h);
-  if (before) await leadOn(h, Object.fromEntries([token.made, own].flatMap((id) => (id && id !== before ? [[id, { before, lb }]] : []))));
-  const from = weightOnly ? null : before ?? own;
-  if (from) {
-    const revId = await targetsBefore(h, from, (kept) => isNewestWeight(kept, today));
-    if (!before && revId === from) return;
+  if (before) await leadOn(h, token.made && token.made !== before ? { [token.made]: { before, lb } } : {}, own, { before, lb });
+  const lead = (id: string) => targetsBefore(h, id, (kept) => isNewestWeight(kept, today));
+  /** Where the list leads from targets that this card did not replace; nothing when they may stay. */
+  const moved = async (id?: string) => { const to = id && await lead(id); return to === id ? undefined : to; };
+  // The other weigh-in can be gone too, when its own Undo could not put the targets back.
+  const revId = weightOnly ? await moved(active) : before ? await lead(before) : own && (await moved(own) ?? await moved(token.made));
+  if (revId) {
     const restored = await undoRestore(() => restoreTargetRevisionOnline(revId, today, token.fetchImpl, h));
     assertCurrent(h);
     if (restored.id) await leadOn(h, { [restored.id]: { before: revId } });

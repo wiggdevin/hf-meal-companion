@@ -11,8 +11,12 @@ const KEY = "undone_weights", KEPT = 50;
 type Link = { before: string; lb?: number };
 const read = (h: AccountHandle) => getMeta<Record<string, Link>>(h, KEY).then((v) => v ?? {}, (): Record<string, Link> => ({}));
 
-export async function leadOn(h: AccountHandle, links: Record<string, Link>): Promise<void> {
-  const kept = { ...await read(h), ...links };
+/** `guess`: these targets rest on the weight that was taken back, but maybe another weigh-in with the same weight made them. A link that is there stays. */
+export async function leadOn(h: AccountHandle, links: Record<string, Link>, guess?: string, to?: Link): Promise<void> {
+  const had = await read(h), seen = new Set<string>();
+  let at = guess;
+  while (at && had[at] && had[at].lb === undefined && !seen.has(at)) { seen.add(at); at = had[at].before; }
+  const kept = { ...had, ...(at && to && !had[at] && at !== to.before ? { [at]: to } : {}), ...links };
   await putMeta(h, KEY, Object.fromEntries(Object.entries(kept).slice(-KEPT))).catch(() => undefined);
 }
 /** The targets to restore instead of `id`. `isNewest` tells that the newest weigh-in left on the phone has this weight. */

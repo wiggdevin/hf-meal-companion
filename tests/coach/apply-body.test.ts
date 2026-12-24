@@ -25,7 +25,7 @@ vi.mock("@/lib/today/water-and-weight", async (orig) => ({
 }));
 vi.mock("@/lib/health/weigh-in-client", () => ({ drainWeighIns: mocks.drainWeighIns, saveWeighIn: mocks.saveWeighIn }));
 vi.mock("@/lib/coach/apply-profile", () => ({
-  targetNumbers: vi.fn(() => null), targetPredecessorFor: vi.fn(() => undefined), syncProfileSettings: mocks.syncProfileSettings,
+  targetBasis: vi.fn(() => "[]"), targetChoices: vi.fn(() => "[]"), targetPredecessorFor: vi.fn(() => undefined), syncProfileSettings: mocks.syncProfileSettings,
 }));
 
 import { applyLogWater, applyLogWeight, undoLogWater, undoLogWeight } from "@/lib/coach/apply-body";
