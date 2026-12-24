@@ -17,7 +17,7 @@ const dynamic = (over: object) => ({ status: "off", recoveryState: "steady", del
 let n = 0;
 const set = (exercise: string, load: number | null, reps: number | null, over: Partial<TrainingSet> = {}) =>
   ({ id: `s${n++}`, exercise, load, unit: load === null ? null : "lb", reps, side: null, bodyweight: load === null, done: true, removedAt: null, ...over }) as unknown as TrainingSet;
-const lift = (id: string, day: string, sets: TrainingSet[]) => ({ sync: "synced", session: { id, kind: "lift", status: "finished", startedAt: `${day}T10:00:00Z`,
+const lift = (id: string, day: string, sets: TrainingSet[]) => ({ sync: "pending", session: { id, kind: "lift", status: "finished", startedAt: `${day}T10:00:00Z`,
   endedAt: `${day}T11:00:00Z`, tz: "UTC", pauses: [], details: { title: null }, sets } as unknown as TrainingSession }) as unknown as LocalTrainingSession;
 
 describe("what the plan holds", () => {
@@ -139,7 +139,7 @@ describe("the finished lift", () => {
   it("compares each movement with the last lift that had it, gains first", () => {
     const now = lift("c", "2027-03-08", [set("Row", 40, 8), set("Squat", 105, 5), set("Press", 30, 9), set("Curl", 20, 8, { side: "left" })]);
     const old = [lift("a", "2027-03-01", [set("squat", 100, 5), set("Press", 30, 9)]), lift("b", "2027-03-05", [set("Row", 45, 8), set("Curl", 15, 8)])];
-    expect(liftLines(now.session, [now, ...old]).map(({ exercise, best, change, up }) => ({ exercise, best, change, up }))).toEqual([
+    expect(liftLines(now.session, [now, ...old], []).map(({ exercise, best, change, up }) => ({ exercise, best, change, up }))).toEqual([
       { exercise: "Squat", best: "105 lb × 5 reps", change: "Up 5 lb", up: true },
       { exercise: "Row", best: "40 lb × 8 reps", change: "Last time 45 lb", up: false },
       { exercise: "Press", best: "30 lb × 9 reps", change: "Same as last time", up: false },
@@ -149,12 +149,23 @@ describe("the finished lift", () => {
     const was = lift("a", "2027-03-01", [set("Pull-up", -20, 6, { unit: "lb", bodyweight: true }), set("Squat", 60, 5, { unit: "kg" }), set("Hinge", null, 8, { bodyweight: false }), set("Dip", null, 8)]);
     const now = lift("b", "2027-03-08", [set("Pull-up", -10, 6, { unit: "lb", bodyweight: true }), set("Squat", 100, 5), set("Hinge", null, 10, { bodyweight: false }),
       set("Dip", 0, 9, { unit: "lb", bodyweight: true }), set("Curl", 20, 8, { side: "left" }), set("Curl", 25, 8, { side: "right" })]);
-    expect(liftLines(now.session, [now, was]).map((l) => [l.exercise, l.best, l.change])).toEqual([
+    expect(liftLines(now.session, [now, was], []).map((l) => [l.exercise, l.best, l.change])).toEqual([
       ["Pull-up", "bodyweight with 10 lb of help × 6 reps", "10 lb less help"], ["Dip", "bodyweight × 9 reps", "Up 1 rep"], ["Squat", "100 lb × 5 reps", null],
       ["Hinge", "load unknown × 10 reps", null], ["Curl, left", "20 lb × 8 reps", null], ["Curl, right", "25 lb × 8 reps", null]]);
   });
+  it("compares with nothing before a lift that was done on another device", () => {
+    const now = lift("c", "2027-03-08", [set("Squat", 70, 5)]); const old = lift("a", "2027-03-01", [set("Squat", 60, 5)]);
+    const done = (id: string, date: string, kind: "lift" | "run" = "lift") => ({ id, kind, title: null, tz: "UTC", startedAt: `${date}T10:00:00.000Z`, endedAt: `${date}T11:00:00.000Z` });
+    const change = (...recent: ReturnType<typeof done>[]) => liftLines(now.session, [now, old], [done("c", "2027-03-08"), ...recent, done("a", "2027-03-01")])[0].change;
+    expect([change(), change(done("b", "2027-03-05")), change(done("b", "2027-03-05", "run")), change(done("b", "2027-02-20")), change(done("b", "2027-03-09"))])
+      .toEqual(["Up 10 lb", null, "Up 10 lb", "Up 10 lb", "Up 10 lb"]);
+    // A saved lift counts once the account's list is read and holds no later copy of it; one that was never sent is only here.
+    const saved = { ...old, sync: "synced" as const, session: { ...old.session, rev: 3 } };
+    const against = (...list: { rev: number }[]) => liftLines(now.session, [now, saved], list.map((r) => ({ ...done("a", "2027-03-01"), ...r })))[0].change;
+    expect([against(), against({ rev: 3 }), against({ rev: 4 })]).toEqual([null, "Up 10 lb", null]);
+  });
   it("never compares with a session the account refused", () => {
     const now = lift("b", "2027-03-08", [set("Squat", 100, 5)]); const refused = { ...lift("a", "2027-03-01", [set("Squat", 90, 5)]), blocked: "workout_taken" };
-    expect(liftLines(now.session, [now, refused])[0].change).toBeNull();
+    expect(liftLines(now.session, [now, refused], [])[0].change).toBeNull();
   });
 });

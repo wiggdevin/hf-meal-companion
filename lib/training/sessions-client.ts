@@ -26,6 +26,12 @@ const clock = (opts: TrainingClientOptions) => opts.now?.() ?? new Date();
 const isLive = (s: TrainingSession) => s.status === "active" || s.status === "paused";
 const isOver = (e: Entry) => [...TERMINAL, MALFORMED].includes(e.blocked ?? "");
 const settled = (e: Entry) => e.start === null && e.base !== null && !isLive(e.base) && e.queue.length === 0 && e.conflicts.length === 0;
+/** Finished lifts that stay on the phone when the next session starts: the next lift is compared with them. */
+const KEPT_LIFTS = 5;
+const keptLifts = (entries: Entry[]) => entries.filter((e) => settled(e) && e.blocked === null && e.base?.kind === "lift" && e.base.status === "finished")
+  .sort((a, b) => Date.parse(b.base!.startedAt) - Date.parse(a.base!.startedAt)).slice(0, KEPT_LIFTS);
+/** A finished session that was corrected on another device: the account's list holds a later revision of it. */
+const correctedElsewhere = (e: Entry, r: TrainingSummary | undefined) => settled(e) && e.base !== null && (r?.rev ?? 0) > e.base.rev;
 const replay = (s: TrainingSession, ops: TrainingOp[], now: Date) => ops.reduce((on, op) => applyOp(on, op, now).session ?? on, s);
 const sessionOf = (e: Entry, now: Date) => replay(e.base ?? startSession(e.start as TrainingStart, now), e.queue, now);
 const recordedOf = (e: Entry, session: TrainingSession, now: Date) =>
@@ -60,7 +66,8 @@ export async function startTrainingSession(
   const local = await changeEntries(h, (entries) => {
     if (entries.some((e) => isLive(sessionOf(e, now)))) throw new TrainingRefused("active_session", "Another session is in progress.");
     const entry = withOps(emptyEntry(start.id, start), build, now, opts.tabId);
-    return { entries: [...entries.filter((e) => !settled(e)), entry], result: viewOf(entry, now) };
+    const kept = keptLifts(entries);
+    return { entries: [...entries.filter((e) => !settled(e) || kept.includes(e)), entry], result: viewOf(entry, now) };
   }, opts.tabId);
   recordTabActivity({ userId: h.userId, sessionId: start.id, action: isLive(local.session) ? "start" : "end", tabId: opts.tabId });
   return local;
@@ -131,16 +138,17 @@ export async function openLiveTrainingSession(h: AccountHandle, opts: TrainingCl
   const { active, unreadable, recent } = await call<{ active: TrainingSession | null; unreadable: string | null; recent: TrainingSummary[] }>(h, ENDPOINT, undefined, opts);
   if (active === null && beforeEntries.length === 0) return { live: null, unreadable, recent };
   // Fetch conflicted live entries with empty queues so remote finish/discard still transitions them out of live.
-  const staleLive = beforeEntries.filter(
-    (e) => e.base !== null && isLive(e.base) && e.id !== active?.id && e.id !== unreadable && e.queue.length === 0 && e.conflicts.length > 0,
+  const staleCopies = beforeEntries.filter(
+    (e) => (e.base !== null && isLive(e.base) && e.id !== active?.id && e.id !== unreadable && e.queue.length === 0 && e.conflicts.length > 0)
+      || correctedElsewhere(e, recent.find((r) => r.id === e.id)),
   );
   const resolved = new Map<string, { session: TrainingSession } | { blocked: string }>();
-  for (const stale of staleLive) {
+  for (const stale of staleCopies) {
     try {
       resolved.set(stale.id, { session: (await call<{ session: TrainingSession }>(h, `${ENDPOINT}/${stale.id}`, undefined, opts)).session });
     } catch (e) {
       rethrowAccountChanged(e);
-      if (isFinal(e) && TERMINAL.includes(e.code as string)) resolved.set(stale.id, { blocked: e.code as string });
+      if (!settled(stale) && isFinal(e) && TERMINAL.includes(e.code as string)) resolved.set(stale.id, { blocked: e.code as string });
     }
   }
   return changeEntries<LiveTraining>(h, (entries) => {
@@ -229,8 +237,9 @@ async function sendEntry(h: AccountHandle, id: string, opts: TrainingClientOptio
 const inFlight = new Map<string, Promise<void>>();
 export function drainTrainingSessions(h: AccountHandle, opts: TrainingClientOptions = {}): Promise<void> {
   const run = (inFlight.get(h.userId) ?? Promise.resolve()).catch(() => undefined).then(async () => {
-    for (const { id } of await withLock(() => readEntries(h), { userId: h.userId, tabId: opts.tabId, mode: "read" })) {
-      try { await sendEntry(h, id, opts); } catch (e) { rethrowAccountChanged(e); }
+    for (const e of await withLock(() => readEntries(h), { userId: h.userId, tabId: opts.tabId, mode: "read" })) {
+      if (settled(e) && !e.refresh) continue; // Nothing to send, and each look reads every stored session again.
+      try { await sendEntry(h, e.id, opts); } catch (error) { rethrowAccountChanged(error); }
     }
   });
   inFlight.set(h.userId, run);

@@ -1,7 +1,7 @@
 // Pure weekly training volume & progression roll-up (types only from schema/sessions-client).
 import type { SessionKind, TrainingSession, TrainingSet, TrainingSummary } from "@/lib/training/schema";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
-import { activeMs, exerciseKey, liveSets } from "@/lib/training/shared";
+import { activeMs, exerciseKey, isLatestCopy, liveSets } from "@/lib/training/shared";
 
 const [WEEK_MS, MAX_TRENDS] = [7 * 86_400_000, 3];
 export type ExerciseProgression = { exercise: string; latestBestLoad: number | null; unit: "kg" | "lb" | null; loadDelta: number | null; latestReps: number | null; repsDelta: number | null; direction: "up" | "steady" | "down" };
@@ -11,14 +11,14 @@ export type WeeklyTrainingInsights = {
   distanceKindCount: number; totalActiveMinutes: number | null; includesSummaryElapsed: boolean;
   recordedActiveKcal: number | null; activeKcalKnownCount: number; progression: ExerciseProgression[];
 };
-type CompletedRecord = { id: string; kind: SessionKind; startedAt: string; endedAt: string | null; full: TrainingSession | null };
+type CompletedRecord = { id: string; kind: SessionKind; startedAt: string; endedAt: string | null; full: TrainingSession | null; sure: boolean };
 
 function mergeCompleted(sessions: readonly LocalTrainingSession[] | null, recent: readonly TrainingSummary[]): CompletedRecord[] {
   const byId = new Map<string, CompletedRecord>();
   for (const item of sessions ?? []) {
-    if (item.session.status === "finished") byId.set(item.session.id, { id: item.session.id, kind: item.session.kind, startedAt: item.session.startedAt, endedAt: item.session.endedAt, full: item.session });
+    if (item.session.status === "finished") byId.set(item.session.id, { id: item.session.id, kind: item.session.kind, startedAt: item.session.startedAt, endedAt: item.session.endedAt, full: item.session, sure: isLatestCopy(item, recent) });
   }
-  for (const s of recent) if (!byId.has(s.id)) byId.set(s.id, { id: s.id, kind: s.kind, startedAt: s.startedAt, endedAt: s.endedAt, full: null });
+  for (const s of recent) if (!byId.has(s.id)) byId.set(s.id, { id: s.id, kind: s.kind, startedAt: s.startedAt, endedAt: s.endedAt, full: null, sure: false });
   return [...byId.values()].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
 }
 
@@ -41,7 +41,9 @@ const dirOf = (delta: number): ExerciseProgression["direction"] => (delta > 0 ? 
 function computeProgression(allCompleted: readonly CompletedRecord[]): ExerciseProgression[] {
   const byExercise = new Map<string, { name: string; appearances: ReturnType<typeof bestOfExercise>[] }>();
   for (const lift of allCompleted) {
-    if (lift.kind !== "lift" || !lift.full) continue;
+    if (lift.kind !== "lift") continue;
+    // A lift this phone knows too little of may have been the better one: nothing is compared across it.
+    if (!lift.full || !lift.sure) { if (byExercise.size > 0) break; continue; }
     const grouped = new Map<string, { name: string; sets: TrainingSet[] }>();
     for (const set of liveSets(lift.full)) {
       if (!set.done) continue;

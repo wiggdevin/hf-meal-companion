@@ -159,6 +159,13 @@ describe("the taste-chip card re-reads pulled settings (W103)", () => {
     mocked.confirm.mockResolvedValueOnce(C({ added: pair(SOFT) }));
     renderCard(); await actTap(ADD); syncPass(); expect(btn("Undo")).toBeTruthy();
   });
+  it("keeps a chip the person took out when a sync pass ends before Add", async () => {
+    mocked.confirm.mockResolvedValueOnce(C({ added: pair(NONE, LATIN) }));
+    renderCard(); tap("Soft textures"); syncPass();
+    expect([pressed("Soft textures"), pressed("Latin American")]).toEqual(["false", "true"]);
+    await actTap(ADD);
+    expect(mocked.confirm.mock.calls[0][0]).toMatchObject({ dislikes: [], cuisines: LATIN });
+  });
   it("sends only chips another device has not saved", async () => {
     mocked.confirm.mockResolvedValueOnce(C({ added: pair(NONE, LATIN) }));
     renderCard(); pulled(SOFT, []); syncPass();

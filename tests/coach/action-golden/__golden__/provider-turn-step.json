@@ -15,7 +15,8 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "At most 64 characters."
           },
           "args": {}
         },
@@ -76,7 +77,8 @@
             "description": "At most 7 items."
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "At most 120 characters."
           },
           "slot": {
             "type": "string",
@@ -100,7 +102,8 @@
               "type": "object",
               "properties": {
                 "name": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "At most 120 characters."
                 },
                 "grams": {
                   "type": "number"
@@ -117,7 +120,8 @@
             "type": "object",
             "properties": {
               "name": {
-                "type": "string"
+                "type": "string",
+                "description": "At most 120 characters."
               },
               "grams": {
                 "type": "number"
@@ -129,13 +133,15 @@
             ]
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "At most 120 characters."
           },
           "grams": {
             "type": "number"
           },
           "entryId": {
-            "type": "string"
+            "type": "string",
+            "description": "At most 64 characters."
           },
           "numericArgs": {
             "type": "array",
@@ -147,7 +153,8 @@
           "stringArgs": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "string",
+              "description": "At most 2000 characters."
             },
             "description": "Positional strings: log_meal [at, note], using an empty at placeholder for note-only logs; move_slot [time]; move_entry [at]; shift_schedule [scope]; update_profile [sex, activityLevel, goal, weightUnit, heightUnit] with empty placeholders; set_targets [dayType]; add/remove Eats [foodRefId] only when known; add_to_shopping_list [...names] — the shopping items to add, each in the user's own words; set_shopping_focus [on] with empty placeholders; log_gut [state]. Use [] otherwise. At most 8 items."
           }
@@ -177,11 +184,13 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "At most 120 characters."
           },
           "foodRefId": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "At most 64 characters."
           },
           "grams": {
             "type": "number",
@@ -195,17 +204,20 @@
       "description": "At most 8 items."
     },
     "text": {
-      "type": "string"
+      "type": "string",
+      "description": "At most 4000 characters."
     },
     "memory": {
       "type": "array",
       "items": {
-        "type": "string"
+        "type": "string",
+        "description": "At most 100 characters."
       },
       "description": "At most 8 items."
     },
     "reason": {
-      "type": "string"
+      "type": "string",
+      "description": "At most 200 characters."
     }
   },
   "required": [

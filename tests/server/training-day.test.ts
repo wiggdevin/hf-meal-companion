@@ -127,7 +127,8 @@ describe("the day and sessions", () => {
   it("finds old sessions, pages past 1,000, hides notes/history, names unreadable rows, and reloads", async () => {
     const old = await save(A, {});
     for (let i = 1; i <= 25; i += 1) await save(A, { startedAt: new Date(Date.parse(NOON) + i * 86_400_000).toISOString() });
-    expect((await listSessions(training.client(A), A)).recent.map((r) => r.id)).not.toContain(old);
+    const { recent } = await listSessions(training.client(A), A); expect(recent.map((r) => r.id)).not.toContain(old);
+    expect(recent[0].rev).toBe(training.tables.training_sessions.find((r) => r.id === recent[0].id)?.rev);
     expect(ids(await read())).toEqual([old]);
     const [sample] = training.tables.training_sessions;
     training.tables.training_sessions = Array.from({ length: 1001 }, () => ({ ...sample, id: randomUUID() }));

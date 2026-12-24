@@ -33,6 +33,15 @@ export default function SignInPage() {
   const [mode, setMode] = useState<Mode>("link");
   const sendId = useRef(0);
   const creating = mode === "create";
+  // The pressed button goes away with its view: put focus on the heading of the new one (the sent message focuses itself).
+  const heading = useRef<HTMLHeadingElement>(null);
+  const view = stage === "sent" ? "sent" : mode;
+  const shownView = useRef(view);
+  useEffect(() => {
+    if (shownView.current === view) return;
+    shownView.current = view;
+    if (view !== "sent") heading.current?.focus({ preventScroll: true });
+  }, [view]);
 
   async function send(e: React.FormEvent): Promise<void> {
     e.preventDefault();
@@ -59,7 +68,7 @@ export default function SignInPage() {
       <div className="flex flex-col gap-3">
         <Splash compact />
         <p className="ground-muted mt-2 text-overline font-semibold uppercase tracking-[0.18em]">{APP_TAGLINE}</p>
-        <h1 className="ground m-0 flex flex-col text-display-md leading-[0.95] tracking-display-md">
+        <h1 ref={heading} tabIndex={-1} className="ground m-0 flex outline-none flex-col text-display-md leading-[0.95] tracking-display-md">
           <span className="font-accent text-display-md font-normal leading-[1] tracking-normal">{creating ? "Create your" : "Welcome"}</span>{" "}
           <span className="font-display text-display-md">{creating ? "account." : "back."}</span>
         </h1>
