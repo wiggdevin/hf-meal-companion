@@ -82,6 +82,9 @@ const expectTrace = (root: HTMLElement, name: RegExp, texts: (string | RegExp)[]
 beforeEach(() => { hA = setupDomTest(ACCOUNT_A); store = {}; seq = 0; stub.reset(); stub.install(); });
 afterEach(teardownDomTest);
 
+/** A browser takes the focus off a button once it is disabled. jsdom leaves it there, and ignores blur() on it. */
+const dropFocus = () => { const gone = document.body.appendChild(document.createElement("button")); act(() => { gone.focus(); gone.remove(); }); };
+
 describe("RouteTrace", () => {
   it("draws one fitted SVG path per segment with no cross-pause lines, no tiles, and no raw coords", () => {
     const { container } = render(<RouteTrace segments={makeRideTrack().segments} />);
@@ -285,6 +288,32 @@ describe("PrivateTracks UI", () => {
     const postsBefore = posts().length;
     await saveSee("Saving a route needs a connection");
     expect(posts()).toHaveLength(postsBefore);
+  });
+
+  describe("keyboard focus", () => {
+    const on = () => document.activeElement; const button = (name: string | RegExp) => screen.findByRole("button", { name });
+    const press = async (name: string | RegExp) => { const pressed = await button(name); pressed.focus(); fireEvent.click(pressed); };
+    const routes = () => screen.getByRole("group", { name: "Your routes" });
+    it("goes back to the route's own button after its preview, and stays in place on every Try again", async () => {
+      seed(ACCOUNT_A, makeRideTrack(), ID_B); stub.intercept = lost; await openTracks("Private routes couldn't be read");
+      stub.intercept = null; await press("Try again"); expect(on()).toBe(routes());
+      const row = await button(/Preview Ride route/i); expect(on()).toBe(routes());
+      stub.intercept = () => jsonRes({}, 503); await press(/Preview Ride route/i); await screen.findByText("This route couldn't be loaded");
+      stub.intercept = null; await press("Try again"); expect(on()).toBe(screen.getByRole("heading", { name: "Saved route preview" }));
+      await screen.findByRole("img", { name: /Ride route trace/i }); await press("Close preview"); expect(on()).toBe(row);
+      stub.intercept = () => jsonRes({ error: "not_found" }, 404); await press(/Preview Ride route/i);
+      stub.intercept = null; await press("Refresh list"); expect(on()).toBe(routes()); await button(/Preview Ride route/i);
+    });
+    it("goes on from an import that is refused, not saved, or closed while the list is read again", async () => {
+      await openTracks(); upload("{}"); await screen.findByText("That file couldn't be previewed");
+      await press("Dismiss"); expect(on()).toBe(await button("Import route JSON"));
+      await uploadPreview(exampleTrack()); expect(on()).toBe(screen.getByRole("heading", { name: "Preview route" }));
+      const release = holdSettled(stub, (c) => c.method === "POST", { answer: () => jsonRes({}, 503) }); await press("Save");
+      const save = await button("Save"); expect(save).toHaveProperty("disabled", true); dropFocus();
+      await release(); await screen.findByText("We couldn't confirm that this route was saved"); expect(on()).toBe(save);
+      await press("Cancel"); expect(on()).toBe(routes()); await button("Import route JSON"); expect(on()).toBe(routes());
+      await press("Preview example route"); await press("Close preview"); expect(on()).toBe(await button("Import route JSON"));
+    });
   });
 
   it("leaks nothing across account switches, including delayed responses and open previews", async () => {
