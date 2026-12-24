@@ -5,6 +5,7 @@ import Button from "@/components/ui/Button";
 import { openMicRecorder, type MicRecorder } from "@/lib/capture-mic";
 import { clockText, NOTE_SECONDS } from "@/lib/training/coach-notes";
 import type { CoachRoom, Take } from "@/lib/training/coach-room";
+import { focusAfter } from "../place";
 import { AlertLine, Aside, Stack } from "../ui";
 import { useWakeLock } from "../useWakeLock";
 
@@ -24,6 +25,7 @@ export default function SpeakNote({ take, room, onEdit, onStop }: {
   const keep = useRef(onEdit);
   useEffect(() => { keep.current = onEdit; }, [onEdit]);
   useWakeLock(live);
+  useEffect(() => { if (live) focusAfter(document.body, stop.current); }, [live]); // Not sooner: a button that is still disabled takes no focus.
   useEffect(() => {
     let here = true; time.current = 0; room.pause();
     void openMicRecorder({
@@ -35,7 +37,7 @@ export default function SpeakNote({ take, room, onEdit, onStop }: {
       onElapsed: (s) => { time.current = s; if (here) setElapsed(s); },
     }, undefined, MIC).then((got) => {
       if (!here) { got?.cancel(); return; }
-      mic.current = got; if (got) { setLive(true); tapFeedback("light"); stop.current?.focus(); }
+      mic.current = got; if (got) { setLive(true); tapFeedback("light"); }
     }, () => { if (here) setProblem(HELP.unsupported); });
     return () => { here = false; mic.current?.stop(); };
   }, [room, tries]);
@@ -45,7 +47,7 @@ export default function SpeakNote({ take, room, onEdit, onStop }: {
     onEdit({ items: items.map((i) => (i.name === name ? { ...i, at: i === now ? null : Math.floor(time.current) } : i)) }); };
   const left = NOTE_SECONDS - second;
   if (problem) return <Stack gap={4}><AlertLine text={problem} />
-    <Button variant="primary" size="lg" block onClick={() => { setProblem(null); setElapsed(0); setTries((n) => n + 1); }}>Try again</Button>
+    <Button variant="primary" size="lg" block onClick={() => { setProblem(null); setLive(false); setElapsed(0); setTries((n) => n + 1); }}>Try again</Button>
     <Button variant="ghost" onClick={onStop}>Back</Button></Stack>;
   return <div className="voice-room">
     <div className="lift-ring voice-live" data-live={live || undefined} style={{ "--p": elapsed / NOTE_SECONDS } as CSSProperties}>

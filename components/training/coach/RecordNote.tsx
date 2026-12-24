@@ -1,7 +1,8 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AccountHandle } from "@/lib/device/account";
 import { arrived, forWhom, type CoachRoom, type RoomView, type Take } from "@/lib/training/coach-room";
+import { focusAfter } from "../place";
 import { Aside, SheetDialog, Stack } from "../ui";
 import Button from "@/components/ui/Button";
 import PlanNote from "./PlanNote";
@@ -16,6 +17,8 @@ export default function RecordNote({ h, room, view, onClose }: { h: AccountHandl
   const [speaking, setSpeaking] = useState(false);
   const [sent, setSent] = useState(false);
   if (!sent && arrived(view)) setSent(true);
+  const told = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (sent) focusAfter(document.body, told.current); }, [sent]);
   const take = view.take ?? first;
   const edit = (patch: Partial<Take>) => room.keep({ ...(room.snapshot().take ?? take), ...patch });
   // Nobody left to hear it: back to the first step, to choose someone else.
@@ -24,7 +27,7 @@ export default function RecordNote({ h, room, view, onClose }: { h: AccountHandl
   const step = sent ? "sent" : take.clip ? "review" : speaking ? "speak" : "plan";
   const title = { plan: "Today's voice note", speak: "Recording", review: "Listen, then send", sent: "Sent" }[step];
   return <SheetDialog title={title} titleId="coach-record-title" onClose={onClose}>
-    {step === "sent" && <Stack gap={4}><p role="status" className="m-0 text-body-md text-charcoal">Your note is waiting at the top of their Train page.</p>
+    {step === "sent" && <Stack gap={4}><p ref={told} tabIndex={-1} role="status" className="m-0 text-body-md text-charcoal outline-none">Your note is waiting at the top of their Train page.</p>
       <Aside>You can see how many people listened under Voice coaching.</Aside><Button variant="primary" size="lg" block onClick={onClose}>Done</Button></Stack>}
     {step === "plan" && <PlanNote h={h} take={take} people={people} notes={view.feed?.notes ?? []} onEdit={edit} onSpeak={speak} />}
     {step === "speak" && <SpeakNote take={take} room={room} onEdit={edit} onStop={() => setSpeaking(false)} />}
