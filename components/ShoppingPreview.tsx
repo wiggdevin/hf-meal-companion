@@ -53,7 +53,8 @@ export default function ShoppingPreview({ current, basket, confirmedPantry = [],
     const next = nextById.get(lineKey(line));
     if (!next && (line.origin === "manual" || line.checked || line.note)) return [`${line.name}: a manual item, bought mark or note would be lost.`];
     if (next && next.note !== line.note) return [`${line.name}: a note would change.`];
-    if (next && line.checked && !next.checked && (next.needGrams ?? 0) <= (line.needGrams ?? 0) && !reopened(line, next)) {
+    if (next && line.checked && !next.checked && line.needGrams !== null && next.needGrams !== null
+      && next.needGrams <= line.needGrams && !reopened(line, next)) {
       return [`${line.name}: a bought mark would reset without increased need.`];
     }
     return [];
@@ -65,7 +66,10 @@ export default function ShoppingPreview({ current, basket, confirmedPantry = [],
   const blockingIssues = [...new Set([...(preview.blockingIssues ?? []), ...preservationIssues, ...lockIssues])];
   const reopenedNotes = current.flatMap((line) => {
     const next = nextById.get(lineKey(line));
-    return next && line.checked && !next.checked && reopened(line, next)
+    if (!next || !line.checked || next.checked) return [];
+    if (next.needGrams === null) return [`${line.name}: the bought mark comes off, because the amount to buy is unknown.`];
+    if (line.needGrams === null) return [`${line.name}: the bought mark comes off, because the amount you bought was unknown.`];
+    return reopened(line, next)
       ? [`${line.name}: the bought mark comes off. Less of it is confirmed in the pantry, so there is ${displayAmount(netBuy(next)! - netBuy(line)!)} g more to buy.`] : [];
   });
   const notes = [...new Set([...reopenedNotes, ...preview.issues])].filter((i) => !preview.compromise?.includes(i));
