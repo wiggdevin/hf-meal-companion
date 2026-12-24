@@ -191,11 +191,16 @@ export default function CoachConversation({ scope, variant, renderHeader }: {
         } }} />
     </div>}
   </>;
+  const undoProgram = async () => {
+    const [id, undo] = [resume.threadId, builder.undo]; if (!undo) return;
+    const { undone, message } = await undo();
+    if (readBuilderSession(id) === builder) syncBuilder(id, { ...builder, done: !undone, undone, undo: undefined, note: message });
+  };
   const programSlot = <ProgramBuilderSlot threadId={resume.threadId} open={builder.open}
-    done={builder.done} undone={builder.undone} source={builder.source}
-    onDone={() => syncBuilder(resume.threadId, { ...builder, open: true, done: true, undone: false })}
-    onUndo={() => syncBuilder(resume.threadId, { ...builder, open: true, done: false, undone: true })}
-    onReopen={() => syncBuilder(resume.threadId, { ...builder, open: true, done: false, undone: false })}
+    done={builder.done} undone={builder.undone} source={builder.source} note={builder.note}
+    onDone={(undo) => syncBuilder(resume.threadId, { ...builder, open: true, done: true, undone: false, undo, note: undefined })}
+    onUndo={builder.undo && undoProgram}
+    onReopen={() => syncBuilder(resume.threadId, { ...builder, open: true, done: false, undone: false, note: undefined })}
     onClose={() => syncBuilder(resume.threadId, { open: false, done: false, undone: false })} />;
   const notice = <div className="px-4 py-5">
     {resume.loading && <p role="status">Loading your conversation…</p>}

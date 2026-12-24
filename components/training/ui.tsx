@@ -6,13 +6,16 @@ import "@/app/jados-train.css";
 import { Icon } from "@/components/jados/Kit";
 import { dismissSheet, pullSheet, restoreDialogFocus, tapFeedback } from "@/components/jados/phone-motion";
 import Button from "@/components/ui/Button";
-import { currentAccountOrNull, isCurrent, onAccountGone, type AccountHandle } from "@/lib/device/account";
+import { currentAccountOrNull, isAccountClosing, isCurrent, onAccountGone, type AccountHandle } from "@/lib/device/account";
+import { readAccountItem } from "@/lib/device/account-storage";
 import { loadStore } from "@/lib/store";
+import { PROGRAM_DOC_KEY } from "@/lib/training/active-program";
 import { readTrainingPrefs, type DistanceUnit } from "@/lib/training/device-prefs";
 import { movementMedia } from "@/lib/training/movement-clips";
 import { movementArtSrc } from "@/lib/training/movement-guide";
 import { WEEKDAY_LABELS, WEEKDAY_SHORT, type ProgramDoc } from "@/lib/training/program-builder";
 import { commitProgram, undoProgramCommit, type ProgramUndoReceipt } from "@/lib/training/program-client";
+import { SCHEDULE_KEY } from "@/lib/training/schedule";
 import type { Equipment } from "@/lib/training/strength-program";
 
 export const H3_CLS = "m-0 text-body font-semibold text-charcoal outline-none";
@@ -105,17 +108,29 @@ export const ProgramResult = ({ doc, body, primaryLabel, onPrimary, onUndo, done
   <p className="m-0 text-body text-charcoal">{body}</p>
   <BtnRow>{primaryLabel && onPrimary && <Button variant="primary" size="lg" onClick={onPrimary}>{primaryLabel}</Button>}
     <Button variant="secondary" onClick={onUndo}>Undo change</Button>{doneAction}</BtnRow></Stack>;
+export type ProgramUndo = () => Promise<{ undone: boolean; message: string }>;
+const heldWeek = (h: AccountHandle) => JSON.stringify([readAccountItem(h, SCHEDULE_KEY), readAccountItem(h, PROGRAM_DOC_KEY)]);
+/** Undo for a card that outlives the builder: it runs once, and only while the week still holds what this commit wrote. */
+function undoLater(h: AccountHandle, receipt: ProgramUndoReceipt): ProgramUndo {
+  const written = heldWeek(h); let run: ReturnType<ProgramUndo> | null = null;
+  return () => (run ??= (async () => {
+    const live = isCurrent(h) && !isAccountClosing();
+    if (live && heldWeek(h) !== written) return { undone: false, message: "Your training week has changed since, so Undo left it alone." };
+    const message = await undoProgramCommit(h, receipt).then((res) => res.message, () => "A replaced routine could not be brought back.");
+    return { undone: live, message };
+  })());
+}
 export function useProgramCommit(handleProp?: AccountHandle | null) {
   const [committing, setCommitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<ProgramUndoReceipt | null>(null);
   const [undoNotice, setUndoNotice] = useState<string | null>(null);
-  const commit = async (doc: ProgramDoc, onCommitted?: (saved: ProgramDoc) => void) => {
+  const commit = async (doc: ProgramDoc, onCommitted?: (saved: ProgramDoc, undoSaved: ProgramUndo) => void) => {
     const owner = handleProp ?? currentAccountOrNull();
     if (!owner) { setError("Sign in to add a program to your week."); return false; }
     setCommitting(true); setError(null); setUndoNotice(null); tapFeedback("select");
     const res = await commitProgram(owner, doc); setCommitting(false);
-    if (res.state === "committed") { setReceipt(res.receipt); onCommitted?.(res.doc); return true; }
+    if (res.state === "committed") { setReceipt(res.receipt); onCommitted?.(res.doc, undoLater(owner, res.receipt)); return true; }
     setError(res.message); return false;
   };
   const undo = async (onUndone: () => void) => {
