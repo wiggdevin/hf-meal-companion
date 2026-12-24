@@ -122,6 +122,8 @@ export type ModerationAuditInput = {
 export type OptInLookupCache = { users: Map<string, boolean>; failed: boolean };
 export type FeedQuery = {
   filter?: "for_you" | "following" | "sweet" | "salty"; city?: string; circle?: string; tag?: string; cursor?: string; limit?: number;
+  /** Keeps only posts with a price of at most this. A post without a price stays out. */
+  maxCostCents?: number;
 };
 export type CreatePostInput = {
   kind: PostKind; caption: string; mediaPath?: string | null; posterPath?: string | null; mimeType?: string | null;
@@ -642,6 +644,7 @@ export async function listFeedPosts(
   let inCityCircle = (_row: SocialPostDbRow, _authorCity: string | null): boolean => true;
   let candidateRows = rawWindow.filter((row) => {
     if (blockedIds.has(row.author_profile_id)) return false;
+    if (query.maxCostCents !== undefined && (row.meal_cost_cents ?? Infinity) > query.maxCostCents) return false;
     if (asOfMs !== null && Number.isFinite(asOfMs)) {
       const createdMs = Date.parse(row.created_at);
       if (Number.isFinite(createdMs) && (createdMs > asOfMs || (beforeId && createdMs === asOfMs && row.id >= beforeId))) return false;
