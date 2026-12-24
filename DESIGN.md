@@ -858,6 +858,7 @@ changed motion; a review cites the rule a motion follows.
 box (tier 2) acts on that card only and answers inside it. *Page*: the dock's ask bar (tier 3) knows the
 screen it was opened on (Today's meals, Body, Foods, Settings), opens the chat overlay over a dimmed page
 — no route change, the page keeps its place — and every turn carries `scope: { kind: "page", page }`.
+The page only tells the coach what the ask is likely about: every action works from every page.
 *Global*: the full chat at /coach.
 
 ### Action feedback
