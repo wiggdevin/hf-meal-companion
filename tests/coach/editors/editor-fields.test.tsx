@@ -39,6 +39,13 @@ describe("draft editor fields", () => {
       "How many", "30 g", "Slot", "Meal 2", "Ingredients", "Rice, sea salt", "Log it", "Search manually", "Dismiss"]);
   });
 
+  it("shows the no ingredient list warning only when the product has no list", () => {
+    const { match } = barcodeResponse;
+    const markup = renderToStaticMarkup(barEl({ draft: { response: { ...barcodeResponse, match: { ...match, ingredientsText: null } }, slot: "meal-2" } }));
+    checkHtml(markup, ["No ingredient list — check the pack"]);
+    expect(markup).not.toContain("Not verified");
+  });
+
   it("keeps every capture confirmation field, the try another match row included, in the"
     + " extracted editor", () => {
     const markup = renderToStaticMarkup(capEl({ proposal: captureProposal, slot: "meal-1", portions: palm },
