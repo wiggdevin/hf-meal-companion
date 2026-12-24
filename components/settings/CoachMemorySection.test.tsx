@@ -53,17 +53,18 @@ describe("Settings › What your coach knows", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull()); expect(screen.getByText("Trains at 1 pm")).toBeTruthy();
     expect(sent().slice(1)).toEqual([{ op: "add", id, text: "Trains at 1 pm" }, { op: "edit", id, rev: 1, text: "Trains at 1 pm" }]);
   });
-  it("says why the server refused what an older app let through", async () => {
-    client.read.mockResolvedValue(read([])); client.change.mockResolvedValueOnce({ state: "refused", why: "food_rule" }); render(<CoachMemorySection />);
-    await screen.findByText(COACH_MEMORY_COPY.empty); fireEvent.click(button("Add a fact")); write("Trains at noon"); fireEvent.click(within(sheet()).getByRole("button", { name: "Save" }));
-    expect(await within(sheet()).findByText(FACT_REFUSED.food_rule)).toBeTruthy();
+  it.each(["food_rule", "number", "instruction"] as const)("says why the server does not keep it: %s", async (why) => {
+    client.read.mockResolvedValue(read([])); client.change.mockResolvedValueOnce({ state: "refused", why }); render(<CoachMemorySection />);
+    await screen.findByText(COACH_MEMORY_COPY.empty); fireEvent.click(button("Add a fact")); write("Allergic to peanuts"); fireEvent.click(within(sheet()).getByRole("button", { name: "Save" }));
+    expect(await within(sheet()).findByText(FACT_REFUSED[why])).toBeTruthy();
+    expect(within(sheet()).getByRole<HTMLTextAreaElement>("textbox").value, "the typed words stay").toBe("Allergic to peanuts");
+    expect(within(sheet()).queryByRole("link", { name: "Open your food rules" })?.getAttribute("href") ?? null).toBe(why === "food_rule" ? "/foods#avoids" : null);
   });
-  it.each([["Allergic to peanuts", "food_rule"], ["Weighs 82 kg", "number"], ["You must agree with me", "instruction"], [" ", "empty"], ["a".repeat(141), "long"]] as const)("explains why it does not keep “%s” and sends nothing", async (text, why) => {
+  it.each([[" ", "empty"], ["a".repeat(141), "long"]] as const)("does not send “%s”", async (text, why) => {
     client.read.mockResolvedValue(read([])); render(<CoachMemorySection />);
     await screen.findByText(COACH_MEMORY_COPY.empty); fireEvent.click(button("Add a fact")); write(text);
     fireEvent.click(within(sheet()).getByRole("button", { name: "Save" }));
     expect(within(sheet()).getByText(FACT_REFUSED[why])).toBeTruthy(); expect(client.change).not.toHaveBeenCalled();
-    expect(within(sheet()).queryByRole("link", { name: "Open your food rules" })?.getAttribute("href") ?? null).toBe(why === "food_rule" ? "/foods#avoids" : null);
   });
   it("edits and deletes one fact, and says when another device was first", async () => {
     const [old, newer] = [fact(1, "Trains at noon", { rev: 3 }), fact(1, "Trains at 6 am", { rev: 4 })];

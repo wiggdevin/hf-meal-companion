@@ -6,7 +6,7 @@ import Button from "@/components/ui/Button";
 import ConfirmSheet from "@/components/ui/ConfirmSheet";
 import ListRow from "@/components/ui/ListRow";
 import Notice from "@/components/ui/Notice";
-import { checkFact, FACT_MAX, FACTS_MAX, type CoachFact, type CoachMemory, type FactBasis, type FactProblem, type MemoryChange, type MemoryStatus } from "@/lib/coach/account-memory";
+import { FACT_MAX, FACTS_MAX, type CoachFact, type CoachMemory, type FactBasis, type FactProblem, type MemoryChange, type MemoryStatus } from "@/lib/coach/memory-types";
 import { changeCoachMemory, readCoachMemory } from "@/lib/coach/memory-client";
 import { AccountChanged, currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import Card from "./Card";
@@ -105,13 +105,13 @@ function FactSheet({ fact, busy, change, onClose }: {
   const [error, setError] = useState<{ said: string; rules: boolean } | null>(null), [doing, setDoing] = useState<"save" | "delete" | null>(null);
   const run = async (what: "save" | "delete", next: MemoryChange) => {
     setDoing(what); setError(null); const said = await change(next); setDoing(null);
-    if (said) setError({ said, rules: false }); else onClose();
+    if (said) setError({ said, rules: said === FACT_REFUSED.food_rule }); else onClose();
   };
   const save = () => {
-    if (busy) return; const checked = checkFact(text);
-    if (!checked.ok) { setError({ said: FACT_REFUSED[checked.why], rules: checked.why === "food_rule" }); return; }
-    if (fact && checked.text === fact.text) { onClose(); return; }
-    void run("save", fact ? { op: "edit", id, rev: fact.rev, text: checked.text } : { op: "add", id, text: checked.text });
+    if (busy) return; const words = text.replace(/\s+/g, " ").trim(), why = !words ? "empty" : words.length > FACT_MAX ? "long" : null;
+    if (why) { setError({ said: FACT_REFUSED[why], rules: false }); return; } // The server says the other reasons.
+    if (fact && words === fact.text) { onClose(); return; }
+    void run("save", fact ? { op: "edit", id, rev: fact.rev, text: words } : { op: "add", id, text: words });
   };
   const close = () => { if (!busy) onClose(); };
   return <Sheet title={fact ? "Change this fact" : "Add a fact"} onClose={close} footer={<div className="flex flex-col gap-2.5">
