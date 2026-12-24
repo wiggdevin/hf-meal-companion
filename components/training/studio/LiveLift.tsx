@@ -7,11 +7,11 @@ import { readActiveProgram, routineNameForDay } from "@/lib/training/active-prog
 import { loadStore } from "@/lib/store";
 import { keepSetDraft, readHowToOpen, readSetDraft, readTrainingPrefs, rememberHowToOpen, rememberTrainingPrefs,
   type IntervalTimerState, type SetDraft } from "@/lib/training/device-prefs";
-import { lengthText } from "@/lib/training/figures";
+import { lengthText, sideText } from "@/lib/training/figures";
 import { movementGuideFor } from "@/lib/training/movement-guide";
 import { plannedSetsDone, repRange } from "@/lib/training/progression";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
-import { exerciseKey, liveSets, refuseChanged, refuseUnlessActive, SET_FIGURES, TrainingRefused } from "@/lib/training/shared";
+import { exerciseKey, liveSets, refuseChanged, refuseUnlessActive, SET_FIGURES, setNumber, TrainingRefused } from "@/lib/training/shared";
 import CoachOnStage from "../coach/CoachOnStage";
 import IntervalTimer from "../IntervalTimer";
 import { afterSet, BUSY, checkDraft, draftOf, draftUnit, nextDraft, nextSetNumber, priorFigures, SetRow, setsByExercise } from "../sets";
@@ -33,6 +33,8 @@ const seeded = (session: TrainingSession, set: TrainingSet) =>
   && !set.done && set.side === null && set.group === null && set.suggestion === null
   && set.load === null && set.unit === null && set.reps === null && set.rpe === null;
 
+/** Names the set: words that say the same twice in a row are not read out the second time. */
+const spoken = (set: Pick<TrainingSet, "exercise" | "side">, number: number | null) => [`${set.exercise}, set ${number ?? ""}`, sideText(set.side)].filter(Boolean).join(", ");
 /** The button named one set of one side. A tap is stale when those sets are no longer the ones it was drawn from. */
 function refuseStaleTap(shown: TrainingSession, now: TrainingSession, d: SetDraft): void {
   const ids = (s: TrainingSession) => liveSets(s)
@@ -120,7 +122,7 @@ export default function LiveLift({ store: base, session, onFinished, onDiscarded
     if (failed) { lastTap.current = null; if (newest.current !== draft) change(draft); return; }
     if (draft.load !== "") rememberTrainingPrefs(h, { loadUnit: draft.unit });
     if (newest.current === draft) change(afterSet(draft));
-    setSaid(done ? `Set ${number} recorded.${restText()}` : `Set ${number} added.`);
+    setSaid(`${spoken(draft, number)} ${done ? `recorded.${restText()}` : "added."}`);
   };
   const complete = async (set: TrainingSet) => {
     if (storing.current !== null) return;
@@ -129,7 +131,7 @@ export default function LiveLift({ store: base, session, onFinished, onDiscarded
       const now = s.sets.find((x) => x.id === set.id);
       made = !now?.done; if (made) { refuseUnlessActive(s); refuseChanged(set, now, SET_FIGURES); }
       return made ? [{ type: "set_complete", setId: set.id, baseRev: set.rev, ...restOpt() }] : []; });
-    if (!failed && made) setSaid(`Set recorded.${restText()}`);
+    if (!failed && made) setSaid(`Set recorded: ${spoken(set, setNumber(session, set.id))}.${restText()}`);
   };
   const rows = (sets: TrainingSet[]) => <ol className={LIST_CLS}>{sets.map((s) => (
     <SetRow key={s.id} store={store} session={session} set={s} live readOnly={paused} busy={saving !== null} onComplete={paused ? undefined : (x) => { void complete(x); }} />))}</ol>;

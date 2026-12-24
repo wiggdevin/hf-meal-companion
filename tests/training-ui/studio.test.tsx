@@ -35,6 +35,13 @@ describe("RestPanel", () => {
 });
 
 describe("a lift that changed under the screen", () => {
+  it("says every recorded set in words of its own, or a screen reader reads out only the first", async () => {
+    const heard = (text: string) => waitFor(() => expect(screen.getAllByRole("status").map((s) => s.textContent)).toContain(`${text} Rest started, 1 min 30 s.`));
+    await lift("Split squat"); await tap("Bodyweight, sides and rest"); await tap("Left"); await tap("Complete set 1, left"); await heard("Split squat, set 1, left recorded.");
+    clock(1); await tap("Complete set 1, right"); await heard("Split squat, set 1, right recorded.");
+    await tap("Switch or add exercise"); await chooseExercise("Row"); clock(2); await tap("Complete set 1"); await heard("Row, set 1 recorded.");
+    clock(3); await tap("Add for later"); await tap("Complete Set 2 of Row"); await heard("Set recorded: Row, set 2.");
+  });
   it("records no extra set when another tab recorded the one on the button", async () => {
     await lift(); await figures("60", "5"); await sees(SAVED); // nothing left to send, so nothing redraws the screen
     const { id } = await live(); const setId = crypto.randomUUID();
