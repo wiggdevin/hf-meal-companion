@@ -52,7 +52,8 @@ that cut is met.
      eat …"), a taste, a home, a job, a budget, a goal, or how the coach should answer every time;
    - every word after the verb is on a list too (`USUAL`): a time, a day, a number, how often, a usual
      place, a kind of training. "I walk on crutches", "I live in my car" and "I have 2 meals left" hold a
-     word that is not on it. Only the food of a taste or of a habit can be any word;
+     word that is not on it. Only the food of a taste, or of what they eat every day, can be any word. What they
+     drink and how they sleep are always asked about;
    - the fact leaves out no word of it except small ones ("really", "usually");
    - every other sentence of the message is a plain statement too, a question, an order or a filler, and
      none of them is about today, unless the fact says how often or is a taste, a home or a job;

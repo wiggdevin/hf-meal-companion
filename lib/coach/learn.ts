@@ -61,6 +61,8 @@ const tellsRule = (message: string) => sentences(message).some((s) => { const wo
 /** Around a plain statement: a filler, a question, an order or another plain one. "When I travel", "because my gym is closed" and "sorry, 7" say more.
  * "What can I have tonight?" makes "I work late" one evening, and does nothing to a statement that `stays`. */
 const quiet = (text: string, stays: boolean) => { const w = factWords(text), asks = text.trim().endsWith("?") || QUESTION.test(w), once = ONCE.test(w);
+  // "Would this work?" is about the statement.
+  if (asks && /^(?:is|does|would|will|could|can|how about|what about) (?:this|that|it)\b/.test(w)) return false;
   return FILLER.test(`${w} `) || (asks && (stays || !once)) || (ORDERS.test(w) && (stays || !once) && !/(?<!for )\b(?:that|it|this|them)\b|\b\w+day\b/.test(w)) || (PLAIN.test(w) && !NOT_PLAIN.test(w) && !once); };
 /** What decides about a fact: the clause of the quote, or the whole sentence when the clause has no "I" and no taste of its own. `alone`: all around it is quiet. */
 type Said = { clause: string; sentence: string; alone: boolean };
@@ -72,7 +74,7 @@ function around(message: string, quote: string, fact: string): Said | null {
   const clause = factWords(at < 0 ? sentence : clauses[at]), own = FIRST_PERSON.test(clause);
   // A question tells nothing. In "I train at noon, what should I eat?" only the last clause asks.
   if ((QUESTION.test(clause) && !reminder) || (asked && (at < 0 || at === clauses.length - 1 || !own))) return null;
-  const stays = STAYS.test(clause), calm = (c: string) => quiet(c, stays), others = !/:(?!\d)|["“]/.test(message) && all.every((s, i) => i === nth || (s.trim().endsWith("?") && calm(s)) || s.split(CLAUSE).every(calm));
+  const stays = STAYS.test(clause), calm = (c: string) => quiet(c, stays), others = !/:(?!\d)|["“]|[.,;!?\n]\s*(?:no|actually|sorry|wait|i mean|scratch that)\b/i.test(message) && all.every((s, i) => i === nth || (s.trim().endsWith("?") && calm(s)) || s.split(CLAUSE).every(calm));
   if (at < 0 || !(own || TASTE.test(clause))) return { clause: sentence, sentence, alone: others };
   const from = sentence.indexOf(clauses[at]), before = sentence.slice(0, from < 0 ? sentence.indexOf(clauses[at].slice(2)) : from);
   // "My wife says: I eat late" is not theirs.
@@ -131,11 +133,11 @@ function aboutThem(fact: string, clause: string): boolean {
 const FOLLOWS = new Set(USUAL.map(stem)), WITH_GOALS = new Set([...USUAL, ...GOALS].map(stem)), HOW_TO_TALK = new Set([...LIGHT_FOR_STYLE, ...TALK].map(stem));
 /** Every word after the verb is on a list: "on crutches", "in my car" and "2 meals left" are not. Only of food any word fits, in its own place. */
 function usual(topic: FactTopic, clause: string): boolean {
-  const words = factWords(clause), food = topic === "food" ? FOOD_SAID.exec(words) : null, places = [...clause.matchAll(/\b(?:in|at|near|from) ([A-Z]\w+)/g)].map((m) => stem(factWords(m[1])));
+  const words = factWords(clause), food = topic === "food" ? FOOD_SAID.exec(words) : null, places = [...clause.matchAll(/\b(?:in|from|shop at) ([A-Z][a-z]+)\b(?!['’])/g)].map((m) => stem(factWords(m[1])));
   if (topic === "style") return stems(clause).every((w) => HOW_TO_TALK.has(w));
   if ((topic === "goal" && !AIMS.test(words)) || (/\b(?:budget|spend)\b/.test(words) && !(A_TIME.test(words) && /\d/.test(words)))) return false;
   // "I eat oats" may be this meal; "every morning" makes it a habit.
-  if (food && ((food[1] && !HOW_OFTEN.test(words)) || stems(food[2]).length > 4 || (!food[1] && NO_FOOD.test(food[2])))) return false;
+  if (food && ((food[1] && !HOW_OFTEN.test(words)) || stems(food[2]).length > 4 || NO_FOOD.test(food[2]) || (!food[1] && /\d/.test(food[2])))) return false;
   const list = topic === "goal" ? WITH_GOALS : FOLLOWS, rest = (food ? words.replace(food[0], " ") : words.replace(PLAIN, " ")).replace(/\bon (?:food|groceries)\b/, " ");
   return stems(rest).every((w) => list.has(w) || /\d/.test(w) || WEEKDAY.test(w) || places.includes(w) || (food !== null && /^(?:big|favou?rit)$/.test(w)));
 }
