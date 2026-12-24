@@ -21,6 +21,7 @@ import { guideSummary, PROGRAM_LIBRARY, type ProgramTemplate } from "@/lib/train
 import { parseSchedule, plannedOn, storedSchedule, subscribeSchedule } from "@/lib/training/schedule";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
 import type { Equipment } from "@/lib/training/strength-program";
+import { dayInWeek } from "@/lib/training/week-plan";
 import { useOnline } from "@/lib/use-online";
 import { focusAfter } from "./place";
 import ActivityShares from "./ActivityShares";
@@ -163,7 +164,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
           onStartDay={(d, e) => { void startDay(d, e); }} onStartPlanned={(n) => { void start("lift", n); }}
           onStartLift={() => { void start("lift", null); }} onStartRide={() => { void start("ride", null); }}
           onLog={setLogging} onPick={pickProgram} onBuild={() => setBuilderOpen(true)} />
-        {progress && (due !== "later" || today < activeProgram!.schedule.start || workoutAfter(activeProgram, today)) && <SessionBreakdown day={progress.todayDay}
+        {progress && (due !== "later" || today < activeProgram!.schedule.start || workoutAfter(activeProgram, today)) && <SessionBreakdown day={dayInWeek(activeProgram!, progress.todayDay, progress.week)}
           today={due !== "later"} />}
       </>}
       <div hidden={shown !== null || logging !== null}>
