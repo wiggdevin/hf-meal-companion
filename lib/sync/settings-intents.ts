@@ -61,8 +61,8 @@ function editIntent(key: string, before: unknown, after: unknown): SettingsInten
   if (SUBKEYED.has(key) && (isObj(before) || !before) && isObj(after)) {
     const old = isObj(before) ? before : {};
     // Diet rules are saved as the rules added and removed here, so a rule this phone never showed cannot be cleared by it.
-    const rules = deltaOf(strings(old.flags), strings(after.flags)), flags = rules.add.length + rules.remove.length > 0 ? { flags: rules } : {};
-    const sub = [...new Set([...Object.keys(old), ...Object.keys(after)])].filter((k) => k === "flags" ? flags.flags : !sameValue(old[k], after[k]));
+    const sub = [...new Set([...Object.keys(old), ...Object.keys(after)])].filter((k) => !sameValue(old[k], after[k]));
+    const flags = sub.includes("flags") ? { flags: deltaOf(strings(old.flags), strings(after.flags)) } : {};
     if (key === "diet_prefs" && sub.includes("taste") && has(after, "taste")) {
       const [was, now] = [tasteList(old.taste), tasteList(after.taste)];
       if (was !== null && now !== null) return { key, value: after, sub, delta: deltaOf(was, now), ...flags };
@@ -264,7 +264,7 @@ export function nextState(stored: SettingsBaseline | null, settled: SettingsOp |
   const known = stored ?? EMPTY_STATE;
   if (settlement.status === "pull") {
     if (known.rev !== null && settlement.rev <= known.rev) return known;
-    return { ...known, row: stripServerOwned(settlement.row), rev: settlement.rev, intents: neverSawRow(known) ? looseRecovery(settlement.row, queued) : unmetIntents(settlement.row, known.intents) };
+    return { ...known, row: stripServerOwned(settlement.row), rev: settlement.rev, intents: neverSawRow(known) && inFlight(known, queued) === null ? looseRecovery(settlement.row, queued) : unmetIntents(settlement.row, known.intents) };
   }
   if (settlement.status === "conflict") {
     return { row: stripServerOwned(settlement.row), rev: settlement.rev, sent: null, generation: known.generation, intents: unmetIntents(settlement.row, mergeIntents((settled ? frozenIntents(known, settled)?.intents : undefined) ?? [], known.intents)) };

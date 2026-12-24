@@ -96,6 +96,8 @@ describe("settings intent algebra (W5b-2, W3)", () => {
     expect(normalizeBaseline({ row: {}, rev: 1, generation: 1, sent: null,
       intents: [{ key: "diet_prefs", value: OLD, sub: [1] }, { key: "cuisines", value: ["korean"], delta: { add: [2] } }] })?.intents)
       .toEqual([...first, { key: "cuisines", value: ["korean"] }]);
+    expect(normalizeBaseline({ row: {}, rev: 1, generation: 1, sent: null,
+      intents: [{ key: "diet_prefs", value: OLD, sub: ["flags"], flags: { add: [2] } }] })?.intents).toEqual(first);
 
     const base = { cuisines: ["italian"], diet_prefs: OLD };
     const intents = f(base, [], { cuisines: ["italian", "korean"], diet_prefs: OZ });

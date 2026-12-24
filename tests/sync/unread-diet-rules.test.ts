@@ -153,6 +153,38 @@ describe("settings saved by another phone in the meantime", () => {
       expect(diet(server)).toEqual({ ...SAVED, water: { goal: "manual" } });
     });
 
+  it.each([["other rules", { flags: ["no_peanuts"] }], ["no rules", { flags: [] }], ["no diet", null]])(
+    "leaves out a rule taken off again after a failed first save, with %s saved elsewhere", async (_name, saved) => {
+      const server = casServer(null);
+      await setFlags(["halal"]);
+      await firstPull(server);
+      await pushOutbox(h, { fetchFn: offline });
+      await setFlags([]);
+      server.moveTo(withDiet(saved, 1));
+      await pullChanges(h, 0, { fetchFn: serverFetch(server) });
+      await later(() => sync(server));
+      expect(diet(server)).toEqual(saved ?? { flags: [] });
+    });
+
+  it("keeps every rule edit made on this phone while it was offline", async () => {
+    const server = casServer(withDiet({ flags: ["no_beef", "halal"] }));
+    await sync(server, 1);
+    await setFlags(["no_beef", "halal", "no_eggs"]);
+    await setFlags(["halal", "no_eggs"]);
+    await setGoal(10, "training-10");
+    server.moveTo(withDiet({ flags: ["no_beef", "halal", "no_peanuts"] }, 5));
+    await sync(server);
+    expect(diet(server)).toEqual({ flags: ["halal", "no_peanuts", "no_eggs"], water: { goal: "manual" } });
+  });
+
+  it("starts the rule list with the first diet preference, so an older app version cannot read it as missing", async () => {
+    const server = casServer(withDiet(null));
+    await sync(server, 1);
+    await setGoal(10, "training-10");
+    await sync(server);
+    expect(diet(server)).toEqual({ flags: [], water: { goal: "manual" } });
+  });
+
   it("still clears a rule this phone saved itself when the answer to that save was lost", async () => {
     const server = casServer(null);
     await setFlags(["halal"]);
