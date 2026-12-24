@@ -121,6 +121,7 @@ export function createCoachRoom(h: AccountHandle) {
     set({ feed: { clients: next.clients.filter(left), coaches: next.coaches.filter(left), notes: next.notes.filter(left) } });
     const playing = view.playback.id;
     if (playing !== null && !mayPlay(playing)) { turn += 1; set({ playback: SILENT }); unload(); }
+    if (view.sheet?.kind !== "record" && arrived(view)) set({ take: null });
     for (const id of [...clips.keys()]) if (!mayPlay(id)) drop(id);
   };
   /** The server confirmed this link ended or this note is deleted: it goes from the phone now, whether or not the next read succeeds. */
@@ -156,9 +157,12 @@ export function createCoachRoom(h: AccountHandle) {
     },
     keep: (take: Take | null) => set({ take }),
     edit: (patch: Partial<Take>) => { if (view.take) set({ take: { ...view.take, ...patch } }); },
-    show: (sheet: RoomSheet | null) => set({ sheet }),
+    show: (sheet: RoomSheet | null) => set({ sheet, ...(arrived(view) && { take: null }) }),
   };
 }
+/** The server lists this very recording: it was sent, also when the answer that said so was lost. */
+export const arrived = ({ take, feed }: Pick<RoomView, "take" | "feed">): boolean =>
+  take?.clip != null && feed?.notes.some((n) => n.mine && n.id === take.id) === true;
 /** Who a recording is for, in words, or null once that person no longer gets notes. "Everyone" stays everyone, also with one person
  *  left: anyone who joins before it is sent hears it too. */
 export const forWhom = (take: Pick<Take, "linkId">, people: CoachFeed["clients"]): string | null =>

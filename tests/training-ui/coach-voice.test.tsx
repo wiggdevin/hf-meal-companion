@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MicHandlers } from "@/lib/capture-mic";
 import { accountHandle } from "@/lib/device/account";
 import { todayIso } from "@/lib/settings/date";
-import type { CoachNote } from "@/lib/training/coach-notes";
+import type { CoachAction, CoachNote } from "@/lib/training/coach-notes";
 import { coachRoom } from "@/lib/training/coach-room";
 import { LINK_1, LINK_2, NOTE_2, noteOf, speaker, useFakeAudio } from "@/tests/fixtures/jados-health/fake-audio";
 import { button, chooseExercise, coach, gone, lift, openTrain, sees, setUpScreen, signal, tap, type } from "@/tests/fixtures/jados-health/training-screen";
@@ -107,6 +107,28 @@ describe("recording a note", () => {
     coach.answer = () => Response.json({ error: "failed" }, { status: 500 }); await tap("Send to Ben"); await sees(/That didn't work/);
     coach.answer = (a) => Response.json(a.action === "sign" ? { uploadUrl: null } : { ok: true }); await tap("Send to Ben"); await sees(/Your note is waiting/);
     expect(new Set(asked("sign").map((a) => "id" in a && a.id)).size).toBe(1); expect(asked("post")).toHaveLength(1);
+  });
+  const recorded = async () => { await openTrain(); await tap("Record it"); await tap("Start recording"); await waitFor(() => expect(mic.on).not.toBeNull()); stopAt(9); };
+  /** What the server does with a post: it stores the note, and only then answers. */
+  const stores = (a: CoachAction) => { if (a.action === "post") coach.feed.notes = [today({ id: a.id, mine: true, to: "Ben" })]; };
+  it("is sent when the sheet is closed while the server stores it", async () => {
+    await recorded(); const send = globalThis.fetch;
+    globalThis.fetch = (url, init) => Promise.race([send(url, init), new Promise<never>((_, stop) => {
+      init?.signal?.addEventListener("abort", () => stop(new DOMException("closed", "AbortError"))); })]);
+    let arrive = () => {}; const slow = new Promise<void>((done) => { arrive = done; });
+    coach.answer = async (a) => { if (a.action === "sign") return Response.json({ uploadUrl: null }); await slow; stores(a); return Response.json({ ok: true }); };
+    await tap("Send to Ben"); await waitFor(() => expect(asked("post")).toHaveLength(1)); await tap("Close"); await sees("Your voice note is not sent yet");
+    arrive(); await gone("Your voice note is not sent yet"); expect(coachRoom(accountHandle()).snapshot().take).toBeNull();
+  });
+  it("is sent when only the answer was lost, and is not offered again", async () => {
+    await recorded(); coach.answer = (a) => { stores(a); return a.action === "sign" ? Response.json({ uploadUrl: null }) : Response.json({ error: "internal" }, { status: 500 }); };
+    await tap("Send to Ben"); await sees(/Your note is waiting/); noBtn("Send to Ben");
+    await tap("Done"); await gone("Your voice note is not sent yet"); noBtn("Open the recording"); expect(asked("post")).toHaveLength(1);
+  });
+  it("lets go of a recording that turns out to have arrived after the sheet was closed", async () => {
+    await recorded(); coach.answer = (a) => a.action === "sign" ? Response.json({ uploadUrl: null }) : Response.json({ error: "internal" }, { status: 500 });
+    await tap("Send to Ben"); await sees(/That didn't work/); await tap("Close"); await sees("Your voice note is not sent yet");
+    stores(asked("post")[0]); await act(async () => { await coachRoom(accountHandle()).refresh(true); }); await gone("Your voice note is not sent yet");
   });
   it("asks before recording over one, and says when it was too short or the microphone is off", async () => {
     await openTrain(); await tap("Record it"); await tap("Start recording"); await waitFor(() => expect(mic.on).not.toBeNull()); stopAt(0.4); await sees(/too short to keep/);

@@ -67,7 +67,8 @@ export async function sendNote(h: AccountHandle, draft: NoteDraft, clip: Blob, s
     assertCurrent(h);
     if (put !== null) return refuse("not_uploaded");
   }
-  return call(h, { action: "post", ...draft }, done, signal);
+  // Not stopped by a closed sheet: the server would post it all the same, and this phone would still call it unsent.
+  return call(h, { action: "post", ...draft }, done);
 }
 export async function fetchNoteAudio(h: AccountHandle, id: string): Promise<CoachAnswer<Blob>> {
   const link = await call(h, { action: "audio", id }, (b) => text(b, "audioUrl"));

@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { AccountHandle } from "@/lib/device/account";
-import { forWhom, type CoachRoom, type RoomView, type Take } from "@/lib/training/coach-room";
+import { arrived, forWhom, type CoachRoom, type RoomView, type Take } from "@/lib/training/coach-room";
 import { Aside, SheetDialog, Stack } from "../ui";
 import Button from "@/components/ui/Button";
 import PlanNote from "./PlanNote";
@@ -15,6 +15,7 @@ export default function RecordNote({ h, room, view, onClose }: { h: AccountHandl
   const [first] = useState(() => blank(people.length === 1 ? people[0].id : null));
   const [speaking, setSpeaking] = useState(false);
   const [sent, setSent] = useState(false);
+  if (!sent && arrived(view)) setSent(true);
   const take = view.take ?? first;
   const edit = (patch: Partial<Take>) => room.keep({ ...(room.snapshot().take ?? take), ...patch });
   // Nobody left to hear it: back to the first step, to choose someone else.

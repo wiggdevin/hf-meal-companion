@@ -39,7 +39,8 @@ export default function ReviewNote({ h, take, people, room, onEdit, onAgain, onD
     try {
       const got = await sendNote(h, { id: take.id, linkId: take.linkId, day: todayIso(), title: take.title.trim() || "Today's session",
         words: take.words.trim() || null, items: take.items.map((i) => ({ ...i, cue: i.cue?.trim() || null })) }, clip, job.signal);
-      if (got.ok) { if (room.snapshot().take?.id === take.id) room.keep(null); void room.refresh(true); }
+      if (got.ok && room.snapshot().take?.id === take.id) room.keep(null);
+      void room.refresh(true); // After a failure too: the note may be there although its answer was lost, and the list knows.
       if (!job.alive()) return; job.done(); setBusy(false);
       if (got.ok) { onSent(); return; }
       if (got.code === "note_conflict") onEdit({ id: crypto.randomUUID() });
