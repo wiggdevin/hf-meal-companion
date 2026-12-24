@@ -231,7 +231,7 @@ describe("JADOS social end-to-end route behavior", () => {
     expect(okSwimJson.post.mediaUrl).toContain("?ttl=300");
   });
 
-  it("reviews the stored file of every kind of post, and takes a video only as a video post", async () => {
+  it("reviews the stored file of every kind of post, and refuses one whose type or kind says otherwise", async () => {
     await setupAdultUsers();
     const db = ctx.db!;
     const mine = String(db.tables["social.profiles"][0].public_profile_id);
@@ -249,9 +249,11 @@ describe("JADOS social end-to-end route behavior", () => {
     const refused: Array<[string, string, string?]> = [
       ["tip", "b.jpg", "video/mp4"], ["photo", "c.mp4", "video/mp4"], ["recipe", "d.mp4"], ["video", "e.jpg", "video/mp4"],
       ["video", "f.jpg", "image/jpeg"], ["video", "g.mp4", "image/jpeg"], ["video", "h.mp4"],
+      ["video", "j.mp4", "video/webm"], ["tip", "k.mp4", "image/jpeg"],
     ];
     for (const args of refused) expect([args, (await send(...args)).status]).toEqual([args, 400]);
-    expect((await send("video", "i.webm", "video/webm")).status).toBe(201);
+    expect([...db.storageFiles.keys()].filter((k) => /-[b-k]\./.test(k))).toEqual([]);
+    for (const kind of ["video", "tip"]) expect((await send(kind, "i.webm", "video/webm")).status).toBe(201);
   });
 
   it("supports feed filtering/pagination and enforces recipe cloning dietary/Avoid safety", async () => {

@@ -254,8 +254,19 @@ export async function signSocialMediaUrl(admin: SupabaseClient, path: string | n
   const { data, error } = await admin.storage.from(SOCIAL_MEDIA_BUCKET).createSignedUrl(path, SIGNED_URL_TTL_SEC);
   return error || !data?.signedUrl ? null : data.signedUrl;
 }
-/** The endings `media/upload-url` gives to video uploads. */
-const VIDEO_PATH = /\.(mp4|mov|webm)$/i;
+/** The endings `media/upload-url` gives to uploads. */
+const MIME_BY_ENDING: Record<string, string> = {
+  jpg: "image/jpeg", png: "image/png", webp: "image/webp", mp4: "video/mp4", mov: "video/quicktime", webm: "video/webm",
+};
+/** Whether the stored file is a video, going by its own ending. Refuses a stated type or kind that says otherwise. */
+function storedVideo(path: string, kind: CreatePostInput["kind"], stated: string | null | undefined): boolean {
+  const type = MIME_BY_ENDING[path.slice(path.lastIndexOf(".") + 1).toLowerCase()] ?? "image/jpeg", isVideo = type.startsWith("video/");
+  if ((stated ?? "image/jpeg").startsWith("video/") !== isVideo || (stated && isVideo && stated !== type)
+    || (kind === "video" && !isVideo) || (kind === "photo" && isVideo)) {
+    throw new HttpError(400, "media_kind_mismatch", kind === "video" ? "A video post needs a video file." : "Choose Video to post a video, or add a photo.");
+  }
+  return isVideo;
+}
 async function verifyMediaExistsInBucket(admin: SupabaseClient, path: string): Promise<void> {
   const slash = path.lastIndexOf("/");
   const [folder, fileName] = slash >= 0 ? [path.slice(0, slash), path.slice(slash + 1)] : ["", path];
@@ -749,16 +760,10 @@ export async function createPublishedPost(
   if ((input.kind === "photo" || input.kind === "video") && !mediaPath) {
     throw new HttpError(400, "media_required", "Photo and video posts require uploaded media.");
   }
-  if (mediaPath) {
-    const isVideo = VIDEO_PATH.test(mediaPath);
-    const typeFits = input.kind === "video" ? input.mimeType?.startsWith("video/") : !input.mimeType?.startsWith("video/");
-    if (isVideo !== (input.kind === "video") || !typeFits) {
-      throw new HttpError(400, "media_kind_mismatch", input.kind === "video" ? "A video post needs a video file." : "Choose Video to post a video, or add a photo.");
-    }
-  }
   const postId = randomUUID();
   let insertedRow: SocialPostDbRow;
   try {
+    const isVideo = mediaPath !== null && storedVideo(mediaPath, input.kind, input.mimeType);
     for (const p of [mediaPath, posterPath]) if (p) await verifyMediaExistsInBucket(admin, p);
     const frames: ModerateMediaImage[] = [];
     const seen = new Set<string>();
@@ -773,12 +778,12 @@ export async function createPublishedPost(
       addFrame(f);
     };
     // Always moderate stored media bytes; client preview frames cannot bypass moderation. A video's own frames come from the client.
-    if (mediaPath && input.kind !== "video") {
+    if (mediaPath && !isVideo) {
       await addStored(mediaPath, input.mimeType?.startsWith("image/") ? input.mimeType : "image/jpeg", "media");
     }
     if (posterPath) await addStored(posterPath, "image/jpeg", "poster");
     for (const raw of input.previewFramesBase64 ?? []) {
-      addFrame(parseBase64Frame(raw, input.kind === "video" ? "image/jpeg" : input.mimeType));
+      addFrame(parseBase64Frame(raw, isVideo ? "image/jpeg" : input.mimeType));
     }
     if ((mediaPath || input.kind === "photo" || input.kind === "video") && !frames.length) {
       await recordModerationAudit(admin, {
