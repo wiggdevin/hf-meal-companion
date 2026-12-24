@@ -28,7 +28,10 @@ const CRUSTACEAN_CLASS_TAGS = new Set(["crustacean", "crustaceans", "shellfish"]
 /** A complete label's allergen statement up to its period or closing bracket. It names allergens, so milk in it is milk:
  * "Contains soy milk egg" lists soy, milk and egg without commas. */
 const STATEMENT = /\bcontains?\b(?:\([^()]*\)|\[[^[\]]*\]|[^.()[\]])*/gi;
-const milkApart = (label: string) => label.replace(STATEMENT, (said) => said.replace(/\bmilk\b/gi, ", $&"));
+/** A plant milk stays one name with its own ingredients in brackets, "oat milk (water, oats)", or alone in brackets behind an item, "almonds (almond milk)". */
+const PLAIN_MILK = /(?<=[a-z]\s?)[([]\s?[a-z]+ milk\s?[)\]]|\bmilk\b(?!\s?[([](?!\s?(?:may )?contains?\b))/gi;
+const milkApart = (label: string) => label.replace(STATEMENT, (said) => said.replace(PLAIN_MILK, (name, at: number) =>
+  /^milk$/i.test(name) || /^contains?\s*$/i.test(said.slice(0, at)) ? name.replace(/milk/i, ", $&") : name));
 const tagCovers = (tag: string, key: string): boolean => allergenKey(tag) === key
   || (key === "crustacean" && CRUSTACEAN_CLASS_TAGS.has(tag.toLowerCase().trim().replace(/^en:/, "")));
 const OTHER_GRAIN = "(?:barley|rye|oats?|malt)", NOT_JOINED = "(?!(?:and|or|with)\\b)", DENIED = "(?:(?!contain|with\\b|may\\b|but\\b)[a-z, ])";

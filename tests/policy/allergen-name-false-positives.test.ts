@@ -76,11 +76,13 @@ describe("a complete label's allergen statement names milk, not a plant milk", (
     policyEv({ category: [], foodName, packaged: true, ingredientsText, ingredientsTextIsLabel })).verdict;
   it.each(["Sugar, rice, salt. Contains soy milk egg", "Sugar, rice, salt. Contains: Egg Soy Milk.", "Sugar, rice, salt.\nCONTAINS\nSOY MILK",
     "Rice, sugar, salt. May  contain soy milk", "Rice, natural flavor [contains soy milk], salt.",
-    "Sugar, rice, salt. Contains: almonds, coconut milk."])("blocked: %s", (text) => {
+    "Sugar, rice, salt. Contains: almonds, coconut milk.", "Sugar, rice, salt. Contains (soy milk).", "Sugar, rice, salt. Contains: almonds (soy milk egg).",
+    "Sugar, rice, salt. Contains soy milk (may contain egg).", "Sugar, rice, salt. Contains: almonds (goat milk)."])("blocked: %s", (text) => {
     expect(verdict(text)).toBe("blocked");
   });
   it.each(["Water, coconut milk, salt.", "Water, natural flavor (contains soy), coconut milk, sugar.", "WATER, NATURAL FLAVOR (CONTAINS: SOY), OAT MILK, SALT.",
-    "Water, sugar, salt. Contains milk thistle."])("allowed: %s", (text) => expect(verdict(text)).toBe("allowed"));
+    "Water, sugar, salt. Contains milk thistle.", "Water, sugar, cocoa. Contains oat milk (water, oats).",
+    "Water, sugar, cocoa. Contains: Almonds (almond milk)."])("allowed: %s", (text) => expect(verdict(text)).toBe("allowed"));
   it.each(["Rice, sugar, salt CONTAINS SOY MILK EGG", "Sugar, rice, salt. Allergens: soy milk egg.", "Contains: almonds. Ingredients: water, almond milk.",
     ...["2% or less", "less than 2%", "<2%", "(2% or less)", "up to 2%"].map((share) => `Water, sugar, contains ${share} of: salt, coconut milk powder.`),
   ])("still to be checked, because the label is not complete: %s", (text) => expect(verdict(text)).toBe("unverified"));
