@@ -12,6 +12,7 @@ import { currentShoppingPeriod } from "@/lib/shopping/current";
 import { dayEditsSaved } from "@/lib/sync/day-edits";
 import { SHOPPING_COMING_SOON } from "@/lib/recipe-pilot-copy";
 import { httpUserError, jsonInit, readBodyOrEmpty } from "@/lib/client-http";
+import { localDate } from "@/lib/recipes-hub/put-in-meal";
 export type ShoppingSnapshot = {
   period: ShoppingPeriod | null; lines: ShoppingLine[];
   purchaseWindows?: ShoppingPurchaseWindow[]; readComplete?: boolean;
@@ -74,7 +75,7 @@ export async function previewShopping(input: ShoppingPreviewInput, period: Shopp
   }
   const result = await shoppingRequest<ShoppingPreviewResult>("/api/shopping/preview", jsonInit("POST", {
     ...(period ? { periodId: period.id, expectedRevision: period.revision } : {}),
-    draft: previewDraft(input.draft), basket: input.basket,
+    draft: previewDraft(input.draft), basket: input.basket, today: localDate(),
     ...(input.excludeRecipeIds?.length ? { excludeRecipeIds: input.excludeRecipeIds } : {}),
   }), "commit", h);
   return { ...result, lines: withRuleMarks(result.lines) };

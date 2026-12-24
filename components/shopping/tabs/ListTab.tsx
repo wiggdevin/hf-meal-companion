@@ -37,9 +37,9 @@ export default function ListTab(p: ListTabProps) {
   const prices = p.prices ?? { status: "off" as const, quotes: [] };
   const planLines = p.lines.filter((l) => l.origin === "plan"); const winList = p.windowed ? p.purchaseWindows : [];
   const winBlock = p.monthly && p.period ? <div className="flex flex-col gap-3 border-t border-hairline pt-3">
-    {p.windowed ? [...new Set(p.purchaseWindows.map((r) => r.windowStartDate))].sort().map((start, i) => (
-      <section key={start} className="flex flex-col gap-2" aria-label={`Week ${i + 1}`}>
-        <h3 className="m-0 text-base font-semibold">Week {i + 1} · {shoppingDate(start)}</h3>
+    {p.windowed ? [...new Set(p.purchaseWindows.map((r) => r.windowStartDate))].sort().map((start) => ({ start, week: `Week ${weekOf(p.period!.startDate, start) + 1}` })).map(({ start, week }) => (
+      <section key={start} className="flex flex-col gap-2" aria-label={week}>
+        <h3 className="m-0 text-base font-semibold">{week} · {shoppingDate(start)}</h3>
         {p.purchaseWindows.filter((r) => r.windowStartDate === start).map((r) => {
           const line = p.lines.find((it) => it.id === r.lineId);
           return line && p.patchWindow ? <ShoppingPurchaseWindowCard key={r.id} window={r} line={line} onPatch={p.patchWindow} /> : null;

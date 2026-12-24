@@ -10,6 +10,7 @@ import {
 import { defaultShoppingDraft } from "@/components/ShoppingControls";
 import { parseRuleMark } from "@/lib/shopping/rule-mark-wire";
 import type { ShoppingLine, ShoppingPurchaseWindow } from "@/lib/shopping/types";
+import { localDate } from "@/lib/recipes-hub/put-in-meal";
 import { jsonRes, sentCall, serveBodies, stubJson } from "./_s3_ui";
 
 const blocked = { verdict: "blocked", reason: "Peanut butter has peanut, which your rules exclude." } as const;
@@ -45,7 +46,7 @@ describe("shopping client requests and ruleMark wire validation", () => {
     await previewShopping({ draft, basket }, { id: "period-1", revision: 4 } as never);
     await acceptShopping("proof", "request-1");
     expect([sentCall(s6, 0).body, sentCall(s6, 1).body])
-      .toEqual([{ periodId: "period-1", expectedRevision: 4, draft, basket }, { previewId: "proof", requestId: "request-1" }]);
+      .toEqual([{ periodId: "period-1", expectedRevision: 4, draft, basket, today: localDate() }, { previewId: "proof", requestId: "request-1" }]);
   });
   it("handles rule_review_required, stale 409, account switch races, auto-create once, and uncertain flags", async () => {
     stubJson(409, { error: "rule_review_required", message: "A dated food rule needs review." });

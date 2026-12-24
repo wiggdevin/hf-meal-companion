@@ -171,6 +171,9 @@ describe("shopping UI", () => {
       .toEqual([expect.stringContaining("400 g"), expect.stringContaining("150 g")]);
     tap(chk("Bought Beans for 2026-09-27")); await waitFor(() => expect(patchWindow).toHaveBeenCalledWith(weekly[0], { checked: true }));
     expect([await fTxt("Marked bought this week."), qBtn("Bought Beans")]).toEqual([expect.anything(), null]); cleanup();
+    // A plan made in week 2 has no week 1 any more; week 2 keeps its number.
+    rv({ period: month, purchaseWindows: weekly.slice(1), actions: viewActions({ patchWindow }) });
+    expect(screen.getAllByRole("region", { name: /^Week/ }).map((el) => el.getAttribute("aria-label"))).toEqual(["Week 2"]); cleanup();
     const a = viewActions(); rv({ actions: a }); clickBtn("Details for Beans"); tap(lbl("Keep this ingredient in my plan"));
     await waitFor(() => expect(a.patchLine).toHaveBeenCalledWith(expect.objectContaining({ id: "l1" }), { pinned: true }));
     expect(await fTxt("Ingredient kept in plan.")).toBeTruthy(); fill("Have already (grams)", "100"); clickBtn("Confirm stock");
