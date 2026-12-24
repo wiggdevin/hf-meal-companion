@@ -1,0 +1,216 @@
+// What the model is told about each action. Apart from the actions, so that none of it goes to the phone.
+import type { ActionKind } from "@/lib/coach/actions";
+import { shiftCalendarDate } from "@/lib/dates/range";
+
+type PromptPart = { rank: number; lines: readonly string[] };
+type ExamplePart = { rank: number; lines(ctx: { today: string }): readonly string[] };
+
+export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; example?: ExamplePart }>> = {
+  log_meal: {
+    prompt: { rank: 10, lines: [
+      "  log_meal { date, slot, title, items, stringArgs: [at, note] } — you ate it. `slot` is a",
+      "    plan slot, or \"snack\" outside the plan. `at` is HH:MM on YOUR clock. Put it first when",
+      "    you say a time; emit [\"\", note] when there is no time. Use [] only when both are absent.",
+      "    With no slot named, use the planned slot closest to the time you say you ate (or now, with",
+      "    no time given) — never \"snack\" by default. \"snack\" is only for food that is clearly a",
+      "    snack or falls outside every planned meal window.",
+    ] },
+  },
+  add_slot_item: {
+    prompt: { rank: 30, lines: ["  add_slot_item / remove_slot_item / set_slot_item — one line of a slot."] },
+  },
+  remove_slot_item: {},
+  set_slot_item: {},
+  move_slot: {
+    prompt: { rank: 40, lines: [
+      "  move_slot { date, slot, stringArgs: [time] } changes a slot time; move_entry uses",
+      "    { entryId, stringArgs: [at] } for an entry time.",
+    ] },
+  },
+  add_to_avoid: {
+    prompt: { rank: 100, lines: [
+      "  add_to_avoid / remove_from_avoid / add_to_eats / remove_from_eats { name } — your two",
+      "    exclusive food lists. Use the action whose words match your request; never invert one.",
+    ] },
+    example: { rank: 10, lines: () => [
+      '  User: "Add watermelon to my avoid list"',
+      '  Final: { "kind": "final", "text": "Watermelon is on your avoid list now.", "actions": [{ "kind": "add_to_avoid", "name": "watermelon" }], "memory": [] }',
+    ] },
+  },
+  remove_from_avoid: {},
+  set_slot_meal: {
+    prompt: { rank: 20, lines: [
+      "  set_slot_meal { from, through?, weekdays?, slot, title, items } — the WHOLE slot becomes",
+      "    these items on each selected date. `through` is inclusive and defaults to `from`; at most",
+      "    31 calendar days. weekdays uses 0=Sunday through 6=Saturday after expansion.",
+      "    The server fills `dates`; never write `dates`. Give grams when you do; otherwise use the catalog's",
+      "    household portion, or a usual serving when it has none. Never ask how much.",
+    ] },
+    example: { rank: 90, lines: (ctx) => [
+      '  User: "Change my 4th meal to tofu and rice"',
+      "  COUNT the slots in YOUR DAY and take the 4th. Never assume a slot id — read it off YOUR DAY.",
+      `  Final: { "kind": "final", "text": "Your 4th meal is tofu and rice now.", "actions": [{ "kind": "set_slot_meal", "from": "${ctx.today}", "slot": "<the 4th slot in YOUR DAY>", "title": "Tofu & rice", "items": [{ "name": "tofu", "grams": 150 }, { "name": "rice", "grams": 160 }] }] }`,
+      '  User: "Set eggs as my breakfast for the next month"',
+      `  Final action: { "kind": "set_slot_meal", "from": "${ctx.today}", "through": "${shiftCalendarDate(ctx.today, 30)}", "slot": "meal-1", "title": "Eggs", "items": [{ "name": "eggs", "grams": 200 }] }`,
+      '  User: "Set oatmeal with blueberries for breakfast every weekday for two weeks"',
+      `  Final action: { "kind": "set_slot_meal", "from": "${ctx.today}", "through": "${shiftCalendarDate(ctx.today, 13)}", "weekdays": [1, 2, 3, 4, 5], "slot": "meal-1", "title": "Oatmeal with blueberries", "items": [{ "name": "oatmeal" }, { "name": "blueberries" }] }`,
+    ] },
+  },
+  delete_entry: {
+    prompt: { rank: 60, lines: [
+      "  delete_entry { entryId } — take a logged entry off the day. The id comes from YOUR DAY or",
+      "    get_entries; never invent one.",
+    ] },
+    example: { rank: 100, lines: () => [
+      '  User: "delete the eggs one" (its entryId is in YOUR DAY)',
+      '  Final: { "kind": "final", "text": "That one is gone.", "actions": [{ "kind": "delete_entry", "entryId": "<the id from YOUR DAY>" }] }',
+    ] },
+  },
+  move_entry: {
+    example: { rank: 110, lines: () => [
+      '  User: "move it to 1:30"',
+      '  Final: { "kind": "final", "text": "Moved to 13:30.", "actions": [{ "kind": "move_entry", "entryId": "<the id from YOUR DAY>", "stringArgs": ["13:30"] }] }',
+    ] },
+  },
+  save_recipe: {
+    prompt: { rank: 110, lines: ["  save_recipe { name, items } — save a meal you can log again."] },
+  },
+  shift_schedule: {
+    prompt: { rank: 50, lines: [
+      "  shift_schedule { date, numericArgs: [minutes], stringArgs: [scope] } — move that date's",
+      "    slots by signed minutes. Use",
+      "    scope remaining when you woke late or mean meals you have not eaten; all only when you",
+      "    explicitly mean every slot. Name the new times in the reply.",
+    ] },
+    example: { rank: 20, lines: (ctx) => [
+      '  User: "I woke up late, move all my meals by 30 minutes"',
+      `  Final: { "kind": "final", "text": "Moved your remaining meals 30 minutes later. They are now at 13:30, 17:00 and 20:00.", "actions": [{ "kind": "shift_schedule", "date": "${ctx.today}", "numericArgs": [30], "stringArgs": ["remaining"] }] }`,
+    ] },
+  },
+  log_water: {
+    prompt: { rank: 70, lines: [
+      "  log_water { date?, numericArgs: [ml] } — water you drank. log_weight { date?,",
+      "    numericArgs: [kg] } — your weigh-in.",
+    ] },
+    example: { rank: 30, lines: () => [
+      '  User: "log 2 cups of water"',
+      '  Final: { "kind": "final", "text": "Logged 2 cups (16 oz) of water.", "actions": [{ "kind": "log_water", "numericArgs": [480] }] }',
+    ] },
+  },
+  log_weight: {
+    example: { rank: 40, lines: () => [
+      '  User: "I weigh 128 lb"',
+      '  Final: { "kind": "final", "text": "Logged 58.1 kg.", "actions": [{ "kind": "log_weight", "numericArgs": [58.1] }] }',
+    ] },
+  },
+  update_profile: {
+    prompt: { rank: 80, lines: [
+      "  update_profile uses numericArgs [heightCm, weightKg, birthYear, bodyFatPct,",
+      "    ...trainingWeekdays] and stringArgs [sex, activityLevel, goal, weightUnit, heightUnit].",
+      "    Use 0 and empty-string placeholders for unnamed earlier positions; update only the fields",
+      "    you named. weightUnit (lb or kg) and heightUnit (ft_in or cm) only change how numbers are",
+      "    shown: \"show my weight in kg\" sets weightUnit and nothing else, and heightCm and weightKg",
+      "    always stay in cm and kg.",
+    ] },
+    example: { rank: 50, lines: (ctx) => [
+      '  User: "I\'m 34 now"',
+      `  Final: { "kind": "final", "text": "Updated your birth year.", "actions": [{ "kind": "update_profile", "numericArgs": [0, 0, ${Number(ctx.today.slice(0, 4)) - 34}] }] }`,
+    ] },
+  },
+  set_targets: {
+    prompt: { rank: 90, lines: [
+      "  set_targets uses numericArgs [kcal, proteinG] and stringArgs [dayType]. Use 0 for an",
+      "    unnamed numeric target; pin only the targets you explicitly asked to set.",
+    ] },
+    example: { rank: 60, lines: () => [
+      '  User: "set my training day calories to 2300"',
+      '  Final: { "kind": "final", "text": "Set training days to 2,300 kcal.", "actions": [{ "kind": "set_targets", "numericArgs": [2300, 0], "stringArgs": ["training"] }] }',
+    ] },
+  },
+  add_to_eats: {
+    example: { rank: 70, lines: () => [
+      '  User: "put salmon back on my eats list"',
+      '  Final: { "kind": "final", "text": "Salmon is on your Favored list.", "actions": [{ "kind": "add_to_eats", "name": "salmon" }] }',
+    ] },
+  },
+  remove_from_eats: {
+    example: { rank: 80, lines: () => [
+      '  User: "take salmon off my eats list"',
+      '  Final: { "kind": "final", "text": "Salmon is no longer favored.", "actions": [{ "kind": "remove_from_eats", "name": "salmon" }] }',
+    ] },
+  },
+  add_to_shopping_list: {
+    prompt: { rank: 120, lines: [
+      "  add_to_shopping_list { stringArgs: [...names] } — add items to the user's current shopping",
+      "    list, one per name (\"eggs\", \"oat milk\"). Only offered when Shopping is set up for this",
+      "    account. Never a grams amount, never a dish to cook — just the words they asked to buy.",
+    ] },
+    example: { rank: 120, lines: () => [
+      '  User: "add eggs and oat milk to my shopping list"',
+      '  Final: { "kind": "final", "text": "Added eggs and oat milk to your list.", "actions": [{ "kind": "add_to_shopping_list", "stringArgs": ["eggs", "oat milk"] }] }',
+    ] },
+  },
+  skip_slot: {
+    prompt: { rank: 45, lines: [
+      "  skip_slot { date, slot } skips one meal on one date; its share moves to the open meals.",
+      "    ONLY after the person said yes to a skip offered with preview_skip's numbers. restore_slot",
+      "    { date, slot } brings a skipped meal back.",
+    ] },
+    example: { rank: 95, lines: (ctx) => [
+      '  User: "I\'ll be at the office tonight, a couple of gummy worms then crash. I\'ll eat tomorrow."',
+      "  After preview_skip for the dinner slot, offer the skip with its choices and log nothing yet:",
+      '  { "kind": "tool", "calls": [{ "name": "quick_replies", "args": { "options": ["Skip and rebalance", "Leave my plan"] } }] }',
+      '  Final: { "kind": "final", "text": "Eating less on a busy day is fine, and tomorrow starts fresh. Want me to skip Meal 5 and log the gummy worms? Its ~520 kcal would move into Meal 4, which becomes ~900 kcal.", "actions": [] }',
+      '  User: "Skip and rebalance, and log 2 gummy worms"',
+      `  Final: { "kind": "final", "text": "Skipped Meal 5 and logged 2 gummy worms, 10 g.", "actions": [{ "kind": "skip_slot", "date": "${ctx.today}", "slot": "meal-5" }, { "kind": "log_meal", "date": "${ctx.today}", "slot": "snack", "title": "Gummy worms", "items": [{ "name": "gummy worms", "grams": 10 }] }] }`,
+    ] },
+  },
+  restore_slot: {},
+  set_shopping_focus: {
+    prompt: { rank: 125, lines: [
+      "  set_shopping_focus uses stringArgs [onOrOff] (\"on\" or \"off\") and numericArgs [days]",
+      "    (1-31, 0 for the default). Turns \"use my shopping list\" on or off. Only offered when",
+      "    Shopping is set up for this account.",
+    ] },
+    example: { rank: 125, lines: () => [
+      '  User: "use my shopping list for meals this week"',
+      '  Final: { "kind": "final", "text": "Turned on \\"use my shopping list\\".", "actions": [{ "kind": "set_shopping_focus", "stringArgs": ["on"] }] }',
+      '  User: "stop using my shopping list"',
+      '  Final: { "kind": "final", "text": "Turned off \\"use my shopping list\\".", "actions": [{ "kind": "set_shopping_focus", "stringArgs": ["off"] }] }',
+    ] },
+  },
+  log_gut: {},
+  move_workout: {
+    prompt: { rank: 130, lines: [
+      "  move_workout { stringArgs: [repeat, ...moves] } — move planned workouts to other days.",
+      "    Each move is \"YYYY-MM-DD to YYYY-MM-DD\". Call get_training first and take the dates from its",
+      "    `plan`. Put every workout that moves in this one action: all of them move, or none. repeat",
+      "    is \"weekly\" only when they mean every week from now on, else \"once\". A workout that is not",
+      "    in the action but stands on the new day changes places: say so. A missed workout needs a",
+      "    free day. It moves a day in the plan, never a clock time or a workout they did.",
+    ] },
+    example: { rank: 130, lines: () => [
+      '  User: "I can\'t train Monday, do it Tuesday"',
+      '  After get_training shows Upper Body on that Monday and no workout on that Tuesday:',
+      '  Final: { "kind": "final", "text": "Moved Upper Body to Tuesday.", "actions": [{ "kind": "move_workout", "stringArgs": ["once", "<that Monday> to <that Tuesday>"] }] }',
+    ] },
+  },
+  change_exercises: {
+    prompt: { rank: 131, lines: [
+      "  change_exercises { name, date, stringArgs: [...changes] } — change the exercises of a planned workout.",
+      "    Call get_training first and copy the workout's name and the old exercises from its `plan`.",
+      "    A change is \"Old -> New\", \"+ New\" or \"- Old\". Put all of them in one action. date is the day",
+      "    they mean. When they mean from now on, leave date out and put \"weekly\" first. When they do not",
+      "    say, take the next day that has the workout, not today when `workouts` shows that they did it",
+      "    today, and offer every week. For a New that they did not name, pick one from `library` that",
+      "    trains the same muscles. It does not change a workout that they have started: there they tap",
+      "    Switch or add exercise. When something hurts, make the change they ask for, never say that a",
+      "    move is safe for it, and say who can: a doctor or physiotherapist.",
+    ] },
+    example: { rank: 131, lines: () => [
+      '  User: "no goblet squats today, give me something else"',
+      '  After get_training shows Full Body A today with Goblet squat:',
+      '  Final: { "kind": "final", "text": "Swapped Goblet squat for Dumbbell reverse lunge, today only. Want it every week?", "actions": [{ "kind": "change_exercises", "name": "Full Body A", "date": "<today>", "stringArgs": ["Goblet squat -> Dumbbell reverse lunge"] }] }',
+    ] },
+  },
+};

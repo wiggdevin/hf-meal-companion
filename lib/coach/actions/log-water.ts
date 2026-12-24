@@ -22,14 +22,6 @@ export const logWater: ActionSpec<Types> = {
     ? clarify(`That is under half a cup (about ${a.ml} ml), so I did not log it. Say "log 1 cup" if you want it counted.`)
     : passThrough(a),
   history: (a) => `${a.date ? ` ${a.date}` : ""} ${cupsLabel(wholeCups(a.ml))}`,
-  prompt: { rank: 70, lines: [
-    "  log_water { date?, numericArgs: [ml] } — water you drank. log_weight { date?,",
-    "    numericArgs: [kg] } — your weigh-in.",
-  ] },
-  example: { rank: 30, lines: () => [
-    '  User: "log 2 cups of water"',
-    '  Final: { "kind": "final", "text": "Logged 2 cups (16 oz) of water.", "actions": [{ "kind": "log_water", "numericArgs": [480] }] }',
-  ] },
   intent: {
     extract: ({ numbers, raw, message }) => {
       const measured = measuredNumber(["cup", "ml", "oz"], numbers, raw);

@@ -29,14 +29,6 @@ export const setTargets: ActionSpec<Types> = {
   replay: z.object({ ...groundedBaseSchema, kind: z.literal("set_targets"), ...fields() }),
   ground: async (value) => passThrough(value),
   history: (a) => ` ${a.dayType}${a.kcal ? ` ${a.kcal} kcal` : ""}${a.proteinG ? ` ${a.proteinG} g protein` : ""}`,
-  prompt: { rank: 90, lines: [
-    "  set_targets uses numericArgs [kcal, proteinG] and stringArgs [dayType]. Use 0 for an",
-    "    unnamed numeric target; pin only the targets you explicitly asked to set.",
-  ] },
-  example: { rank: 60, lines: () => [
-    '  User: "set my training day calories to 2300"',
-    '  Final: { "kind": "final", "text": "Set training days to 2,300 kcal.", "actions": [{ "kind": "set_targets", "numericArgs": [2300, 0], "stringArgs": ["training"] }] }',
-  ] },
   card: {
     title: (a) => {
       const day = a.dayType === "both" ? "Both days" : `${displayName(a.dayType)} day`;

@@ -23,17 +23,6 @@ export const setShoppingFocus: ActionSpec<Types> = {
   replay: z.object({ ...groundedBaseSchema, kind: z.literal("set_shopping_focus"), on: z.boolean(), days: z.number().int().min(1).max(FOCUS_MAX_DAYS).optional() }),
   ground: async (value) => passThrough(value),
   history: (a) => (a.on ? ` on${a.days ? ` for ${a.days} days` : ""}` : " off"),
-  prompt: { rank: 125, lines: [
-    "  set_shopping_focus uses stringArgs [onOrOff] (\"on\" or \"off\") and numericArgs [days]",
-    "    (1-31, 0 for the default). Turns \"use my shopping list\" on or off. Only offered when",
-    "    Shopping is set up for this account.",
-  ] },
-  example: { rank: 125, lines: () => [
-    '  User: "use my shopping list for meals this week"',
-    '  Final: { "kind": "final", "text": "Turned on \\"use my shopping list\\".", "actions": [{ "kind": "set_shopping_focus", "stringArgs": ["on"] }] }',
-    '  User: "stop using my shopping list"',
-    '  Final: { "kind": "final", "text": "Turned off \\"use my shopping list\\".", "actions": [{ "kind": "set_shopping_focus", "stringArgs": ["off"] }] }',
-  ] },
   card: {
     title: (a) => a.on ? "Turned on \"use my shopping list\"" : "Turned off \"use my shopping list\"",
     pending: (a) => a.on ? "Turning on \"use my shopping list\"" : "Turning off \"use my shopping list\"",

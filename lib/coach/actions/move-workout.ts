@@ -54,19 +54,6 @@ export const moveWorkout: ActionSpec<Types> = {
     return clarify(value.moves.length === 1 && done.name ? `I did not move ${done.name}. ${done.reason}` : `No workout moved. ${done.name ? `${done.name}: ` : ""}${done.reason}`);
   },
   history: (a) => ` ${a.moves.map((m) => `${m.workout} ${m.from} → ${m.to}`).join("; ")}${a.everyWeek ? " every week" : ""}`,
-  prompt: { rank: 130, lines: [
-    "  move_workout { stringArgs: [repeat, ...moves] } — move planned workouts to other days.",
-    "    Each move is \"YYYY-MM-DD to YYYY-MM-DD\". Call get_training first and take the dates from its",
-    "    `plan`. Put every workout that moves in this one action: all of them move, or none. repeat",
-    "    is \"weekly\" only when they mean every week from now on, else \"once\". A workout that is not",
-    "    in the action but stands on the new day changes places: say so. A missed workout needs a",
-    "    free day. It moves a day in the plan, never a clock time or a workout they did.",
-  ] },
-  example: { rank: 130, lines: () => [
-    '  User: "I can\'t train Monday, do it Tuesday"',
-    '  After get_training shows Upper Body on that Monday and no workout on that Tuesday:',
-    '  Final: { "kind": "final", "text": "Moved Upper Body to Tuesday.", "actions": [{ "kind": "move_workout", "stringArgs": ["once", "<that Monday> to <that Tuesday>"] }] }',
-  ] },
   card: {
     title: (a) => `Moved ${what(a)}`, pending: (a) => `Moving ${what(a)}`,
     lines: (a) => a.moves.length === 1 ? [] : a.moves.map((m) => ({ name: `${m.workout} to ${target(a, m.to)}`, grams: null })),

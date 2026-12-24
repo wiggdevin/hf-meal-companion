@@ -20,9 +20,5 @@ export const moveSlot: ActionSpec<Types> = {
   replay: z.object({ ...groundedBaseSchema, kind: z.literal("move_slot"), date: z.string().regex(LOCAL_DATE), slot: z.enum(SLOT_IDS), time: z.string().regex(CLOCK_TIME) }),
   ground: async (value) => passThrough(value),
   history: (a) => ` ${a.slot} → ${a.time}`,
-  prompt: { rank: 40, lines: [
-    "  move_slot { date, slot, stringArgs: [time] } changes a slot time; move_entry uses",
-    "    { entryId, stringArgs: [at] } for an entry time.",
-  ] },
   card: { title: (a) => `Moved ${slotName(a.slot)} to ${a.time}` },
 };
