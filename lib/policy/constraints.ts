@@ -43,12 +43,14 @@ function ingredientRuleCleared(rule: CustomRule, text: string | null | undefined
   return ![rule.text, ...coveredNames(rule.text), ...COLLECTIVE_WORDS].some((name) => words.includes(` ${name} `)
     || (isBuiltInAllergen(allergenKey(name)) && textNames(name, text)));
 }
+/** The label's allergen statement, "Contains: fish." It declares an allergen and does not say which ingredient brings it. */
+const STATEMENT = /(?:^|[.,;!\n])\s{0,9}(?:may\s+contain|contains?)\b(?!\s*:?\s*no\b)[^]*/i;
 /**
- * Allergens that the product's tags or stored evidence declare and that its label does not explain. A tag can be our own
- * reading of the label ("soya milk" gives dairy), and stored evidence can also come from the food's name.
+ * Allergens that the product's tags or stored evidence declare and that its ingredient list does not explain. A tag can be
+ * our own reading of the label ("soya milk" gives dairy), and stored evidence can also come from the food's name.
  */
 function declaredElsewhere(e: PolicyEvidence): string[] {
-  const text = e.ingredientsText ?? "", read = new Set(splitIngredients(text).flatMap(scanAllergens));
+  const text = (e.ingredientsText ?? "").replace(STATEMENT, ""), read = new Set(splitIngredients(text).flatMap(scanAllergens));
   const unexplained = (key: string) => key !== "" && !read.has(key) && !textNames(key, text);
   const tags = (e.allergenTags ?? []).map((tag) => allergenKey(tag.trim().replace(/^(?:en:)?(?:sulphur-dioxide-and-)?/i, "")));
   const stored = Object.entries(e.allergenEvidence ?? {}).filter(([key, found]) => isDeterministicListed(found) && !textNames(key, e.foodName));
