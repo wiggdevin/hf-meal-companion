@@ -212,6 +212,20 @@ describe("period lifecycle, preview/accept, stale lines, budget, and basket rese
     expect(mocks.getPeriod).not.toHaveBeenCalledWith("pa"); expect(nav()).toContain("Beta");
     await delSheet("Beta"); expect([await fBtn("Undo"), qTxt("Your lists")]).toEqual([expect.anything(), null]);
   });
+  it.each([["the switch", async () => clickBtn("Older list")], ["the delete", () => delSheet("Alpha")]] as const)(
+    "opens the next list when a tick on the old one finishes during %s", async (_during, leave) => {
+      const a = mkPeriod("pa", today, d(6), "Alpha", { revision: 2 }); const b = mkPeriod("pb", d(-40), d(-34), "Beta", { revision: 2 });
+      const soap = mkLine({ id: "s1", periodId: "pa", name: "Soap" });
+      const tick = held<ShoppingLine>(), beta = held<{ period: ShoppingPeriod; lines: [] }>();
+      mocks.listPeriods.mockResolvedValue([a, b]); mocks.patchLine.mockReturnValue(tick.promise);
+      mocks.getPeriod.mockImplementation((id: string) => id === "pb" ? beta.promise : Promise.resolve({ period: a, lines: [soap] }));
+      render(<ShoppingRoot />); tap(await screen.findByRole("checkbox", { name: "Soap, to buy" }));
+      await waitFor(() => expect(mocks.patchLine).toHaveBeenCalled());
+      await leave(); await waitFor(() => expect(mocks.getPeriod).toHaveBeenCalledWith("pb"));
+      await act(async () => { tick.resolve({ ...soap, checked: true, revision: 2 }); });
+      await act(async () => { beta.resolve({ period: b, lines: [] }); });
+      await waitFor(() => expect(nav()).toContain("Beta"));
+    });
   it("retains list beyond 52, checks budget states/retryPrices/basket reset, and batch-clears bought", async () => {
     const many = Array.from({ length: 52 }, (_, i) => mkPeriod(`old-${i}`, d(-400 - i * 7), d(-394 - i * 7), `Old ${i}`,
       { revision: 2 }));
