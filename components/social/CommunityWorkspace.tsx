@@ -360,6 +360,15 @@ export default function CommunityWorkspace() {
 
   const closeSheet = () => setSheet(null);
   const scrollTop = () => window.scrollTo({ top: 0 });
+  // The post cards are on the feed only, so Discover and Clubs go there first.
+  const showPost = (post: SocialPostView) => {
+    updateFilter({ section: "feed" });
+    requestAnimationFrame(() => {
+      const card = document.getElementById(`post-${post.id}`);
+      card?.scrollIntoView({ block: "center" });
+      card?.focus({ preventScroll: true });
+    });
+  };
   const getEpoch = useCallback(() => epochRef.current, []);
   const skeleton = (
     <div className="flex flex-col gap-3 px-4" role="status" aria-label="Loading posts"><div className="community-skeleton-hero" /></div>
@@ -425,6 +434,7 @@ export default function CommunityWorkspace() {
           <>
             <CommunityTop
               posts={visiblePosts} me={me.profile} saved={savedOnly} activeSegment={activeSeg} onSelectSegment={selectSeg}
+              onSelectPost={showPost}
               messages={() => setSheet({ kind: "dm", post: null, recipient: null })}
               create={() => setSheet({ kind: "composer" })}
               profile={() => { setShowProfile((p) => !p); scrollTop(); }}
@@ -477,13 +487,7 @@ export default function CommunityWorkspace() {
             ) : filter.section === "discover" && !feed.posts.length && (feedLoading || feed.error) ? (
               feedLoading && skeleton
             ) : filter.section === "discover" ? (
-              <Discover
-                posts={visiblePosts}
-                onSelectPost={(post) => {
-                  updateFilter({ section: "feed" });
-                  requestAnimationFrame(() => document.getElementById(`post-${post.id}`)?.scrollIntoView({ block: "center" }));
-                }}
-              />
+              <Discover posts={visiblePosts} onSelectPost={showPost} />
             ) : (
               <>
                 <div

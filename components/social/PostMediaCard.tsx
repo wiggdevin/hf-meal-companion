@@ -48,7 +48,7 @@ export default function PostMediaCard({
   ].filter(Boolean).join("\n");
 
   return (
-    <article ref={registerRef} data-post-id={post.id} id={`post-${post.id}`} className="feed-post post-editorial snap-start">
+    <article ref={registerRef} data-post-id={post.id} id={`post-${post.id}`} tabIndex={-1} className="feed-post post-editorial snap-start">
       <Kit screen="community">
         <div className="media-card post-media-card overflow-clip!">
           {post.kind === "video" && post.mediaUrl ? <FeedVideoPlayer post={post} active={active} />
