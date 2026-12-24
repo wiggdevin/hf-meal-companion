@@ -46,7 +46,7 @@ export default function ShoppingFocusToggle() {
       }
     } catch (cause) {
       if (!isCurrent(h)) return;
-      if (kind === "undo") { setUndoId(null); setUntil(heldShoppingFocus(h.userId)?.until ?? null); }
+      if (kind === "undo") { if (cause instanceof ShoppingFocusSuperseded) setUndoId(null); setUntil(heldShoppingFocus(h.userId)?.until ?? null); }
       setMessage(kind === "undo"
         ? (cause instanceof ShoppingFocusSuperseded ? "A newer choice is already in place, so nothing was changed." : "That did not undo. Try again.")
         : "That did not save. Try again.");

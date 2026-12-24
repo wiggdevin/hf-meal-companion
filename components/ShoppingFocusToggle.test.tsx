@@ -64,6 +64,13 @@ describe("Shopping › Use my list", () => {
     expect(await screen.findByText(/newer choice is already in place/)).toBeTruthy();
     expect(qbtn("Undo")).toBeNull();
     cleanup();
+    focus.undo.mockReset().mockRejectedValueOnce(new TypeError("Failed to fetch")).mockImplementation(async () => { focus.held = null; });
+    render(<ShoppingFocusToggle />); toggle();
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("That did not undo. Try again.")).toBeTruthy();
+    fireEvent.click(role("button", "Undo")); await waitFor(() => expect(checked()).toBe("false"));
+    expect([focus.undo.mock.calls.map((c) => c[1]), qbtn("Undo")]).toEqual([["a1", "a1"], null]);
+    cleanup();
     focus.write.mockRejectedValue(new Error("x"));
     render(<ShoppingFocusToggle />); toggle();
     expect(await screen.findByText("That did not save. Try again.")).toBeTruthy();
