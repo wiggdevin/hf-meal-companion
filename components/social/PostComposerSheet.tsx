@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { Camera, Square, Trash2, Upload } from "lucide-react";
+import { useIsPresent } from "motion/react";
 import Sheet from "@/components/Sheet";
 import { TribeChips } from "@/components/social/CommunityOptInCard";
 import { uploadMediaToSignedUrl } from "@/components/social/media-upload";
@@ -88,9 +89,11 @@ function useCameraRecorder(onDone: (file: File, sec: number) => void, onErr: (ms
 }
 
 export default function PostComposerSheet({
-  defaultTribe = "sweet", defaultCity = "", onClose, onPublished,
+  defaultTribe = "sweet", defaultCity = "", onClose, onPublished, onFailed,
 }: {
   defaultTribe?: Tribe; defaultCity?: string; onClose: () => void; onPublished: (post: SocialPostView) => void;
+  /** The post failed after the person had closed the sheet, so the sheet can no longer say it. */
+  onFailed?: (message: string) => void;
 }) {
   const [kind, setKind] = useState<PostKind>("photo");
   const [tribe, setTribe] = useState<Tribe>(defaultTribe);
@@ -105,6 +108,9 @@ export default function PostComposerSheet({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const nextIdRef = useRef(2);
+  const present = useIsPresent();
+  const openRef = useRef(true);
+  useEffect(() => { openRef.current = present; return () => { openRef.current = false; }; }, [present]);
   const setV = (k: keyof FormVals, v: string) => setVals((p) => ({ ...p, [k]: v }));
 
   const replacePreview = (next: File | null, sec?: number) => {
@@ -170,8 +176,13 @@ export default function PostComposerSheet({
         kind, caption, tribe, city: vals.city.trim() || null, tags, mediaPath, mimeType,
         durationSec, previewFramesBase64: frames, mealCostCents, recipePayload,
       });
-      onPublished(post); onClose();
-    } catch (c) { setError(qualityOrErrMsg(c, "Could not publish post.")); } finally { setSubmitting(false); }
+      onPublished(post);
+      // onClose closes whatever sheet is open, which is another one when the person closed this one before.
+      if (openRef.current) onClose();
+    } catch (c) {
+      const message = qualityOrErrMsg(c, "Could not publish post.");
+      if (openRef.current) setError(message); else onFailed?.(`New post: ${message}`);
+    } finally { setSubmitting(false); }
   }
 
   const patchRow = (id: number, p: { name?: string; grams?: string }) =>
