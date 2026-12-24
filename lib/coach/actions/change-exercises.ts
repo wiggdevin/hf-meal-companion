@@ -95,22 +95,6 @@ export const changeExercisesOf: ActionSpec<Types> = {
     return act((actionId) => ({ kind: "change_exercises", workout: workout.name, ...(date ? { date } : {}), changes, actionId, flagged: [] }));
   },
   history: (a) => ` ${a.workout} ${a.date ?? "every week"}: ${a.changes.map((c) => (!c.remove ? `+ ${c.add}` : c.add ? `${c.remove} → ${c.add}` : `- ${c.remove}`)).join("; ")}`,
-  prompt: { rank: 131, lines: [
-    "  change_exercises { name, date, stringArgs: [...changes] } — change the exercises of a planned workout.",
-    "    Call get_training first and copy the workout's name and the old exercises from its `plan`.",
-    "    A change is \"Old -> New\", \"+ New\" or \"- Old\". Put all of them in one action. date is the day",
-    "    they mean. When they mean from now on, leave date out and put \"weekly\" first. When they do not",
-    "    say, take the next day that has the workout, not today when `workouts` shows that they did it",
-    "    today, and offer every week. For a New that they did not name, pick one from `library` that",
-    "    trains the same muscles. It does not change a workout that they have started: there they tap",
-    "    Switch or add exercise. When something hurts, make the change they ask for, never say that a",
-    "    move is safe for it, and say who can: a doctor or physiotherapist.",
-  ] },
-  example: { rank: 131, lines: () => [
-    '  User: "no goblet squats today, give me something else"',
-    '  After get_training shows Full Body A today with Goblet squat:',
-    '  Final: { "kind": "final", "text": "Swapped Goblet squat for Dumbbell reverse lunge, today only. Want it every week?", "actions": [{ "kind": "change_exercises", "name": "Full Body A", "date": "<today>", "stringArgs": ["Goblet squat -> Dumbbell reverse lunge"] }] }',
-  ] },
   card: {
     title: (a) => a.changes.length === 1 ? said(a.changes[0]) : `Changed ${a.workout}`, pending: (a) => `Changing ${a.workout}`,
     lines: (a) => [`${a.changes.length === 1 ? `${a.workout}, ` : ""}${a.date ? dayLabel(a.date) : "every week"}`, ...(a.changes.length === 1 ? [] : a.changes.map(said))].map((name) => ({ name: displayName(name), grams: null })),

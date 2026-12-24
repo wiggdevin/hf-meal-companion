@@ -26,15 +26,6 @@ export const addToShoppingList: ActionSpec<Types> = {
   replay: z.object({ ...groundedBaseSchema, kind: z.literal("add_to_shopping_list"), names: names() }),
   ground: async (value) => passThrough(value),
   history: (a) => ` ${a.names.join(", ")}`,
-  prompt: { rank: 120, lines: [
-    "  add_to_shopping_list { stringArgs: [...names] } — add items to the user's current shopping",
-    "    list, one per name (\"eggs\", \"oat milk\"). Only offered when Shopping is set up for this",
-    "    account. Never a grams amount, never a dish to cook — just the words they asked to buy.",
-  ] },
-  example: { rank: 120, lines: () => [
-    '  User: "add eggs and oat milk to my shopping list"',
-    '  Final: { "kind": "final", "text": "Added eggs and oat milk to your list.", "actions": [{ "kind": "add_to_shopping_list", "stringArgs": ["eggs", "oat milk"] }] }',
-  ] },
   card: {
     title: (a) => a.names.length === 1 ? `Added ${a.names[0]} to your list` : `Added ${a.names.length} items to your list`,
     pending: (a) => a.names.length === 1 ? `Adding ${a.names[0]} to your list` : `Adding ${a.names.length} items to your list`,
