@@ -43,11 +43,13 @@ describe("CoachShell turn scope", () => {
   });
   it("sends the training plan of the phone with a question, from today and not from the day that is open", async () => {
     unbindAccount(); const account = bindAccount("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), trainingPlan = { days: [], workouts: [] };
+    // Noon in London is the next day in Auckland.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-10T12:00:00Z") }); vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "Pacific/Auckland" } as Intl.ResolvedDateTimeFormatOptions);
     mocks.postTurn.mockReturnValue(new Promise(() => {})); mocks.readTrainingPlan.mockReturnValueOnce(trainingPlan);
     mount(scope); send("What do I train on Friday?");
     await waitFor(() => expect(mocks.postTurn).toHaveBeenCalledTimes(1));
     expect(mocks.postTurn.mock.calls[0][0]).toMatchObject({ trainingPlan });
-    expect(mocks.readTrainingPlan).toHaveBeenCalledWith(account, expect.stringMatching(/^\d{4}-\d\d-\d\d$/)); expect(mocks.readTrainingPlan).not.toHaveBeenCalledWith(account, scope.date);
+    expect(mocks.readTrainingPlan).toHaveBeenCalledWith(account, "2026-10-11"); vi.useRealTimers(); vi.restoreAllMocks();
     unbindAccount();
   });
 });

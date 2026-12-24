@@ -2,9 +2,11 @@
 // The program and the week are saved on the phone only. The phone sends them with a question.
 import { beforeEach, describe, expect, it } from "vitest";
 import { readTrainingPlan } from "@/lib/coach/training-plan-client";
-import { bindAccount, unbindAccount } from "@/lib/device/account";
+import { bindAccount, closeAccount, unbindAccount } from "@/lib/device/account";
 import { writeAccountItem } from "@/lib/device/account-storage";
 import { PROGRAM_DOC_KEY } from "@/lib/training/active-program";
+import { guideSummary } from "@/lib/training/guide-text";
+import { MAX_EXERCISES } from "@/lib/training/limits";
 import { buildProgram } from "@/lib/training/program-builder";
 import { SCHEDULE_KEY } from "@/lib/training/schedule";
 
@@ -19,20 +21,30 @@ describe("the phone's plan", () => {
     const plan = readTrainingPlan(h, WEDNESDAY)!;
     expect(plan.days.slice(0, 3)).toEqual([MONDAY, WEDNESDAY, FRIDAY].map((date, i) => ({ date, workout: doc.days[i].name })));
     expect(plan.days).toHaveLength(12); expect(plan.days.at(-1)!.date).toBe("2027-04-02");
-    expect(plan.workouts).toEqual(doc.days.map((d) => ({ name: d.name, kind: d.kind, minutes: d.minutes, exercises: d.exercises })));
+    expect(plan.workouts).toEqual(doc.days.map((d) => ({ name: d.name, kind: d.kind, minutes: d.minutes, guide: guideSummary(d.guide), exercises: d.exercises })));
+    expect(plan.program).toEqual({ name: doc.name, week: 1, weeks: 4 }); expect(readTrainingPlan(h, "2027-03-22")!.program!.week).toBe(3);
+    expect(readTrainingPlan(h, "2027-03-07"), "it starts tomorrow").not.toHaveProperty("program");
+    expect(readTrainingPlan(h, "2027-03-15")!.days[0].date, "a week back").toBe(MONDAY); expect(readTrainingPlan(h, "2027-03-16")!.days[0].date).toBe(WEDNESDAY);
     expect(readTrainingPlan(h, "2027-05-01")).toEqual({ days: [], workouts: [] });
   });
   it("holds a week that was planned by name, after a program that is over too", () => {
     const h = bindAccount(A); writeAccountItem(h, SCHEDULE_KEY, JSON.stringify({ start: MONDAY, count: 2, name: "Upper body" }));
-    const named = { days: expect.arrayContaining([{ date: "2027-03-11", workout: "Upper body" }]), workouts: [{ name: "Upper body", kind: "lift", minutes: null, exercises: [] }] };
+    const named = { days: expect.arrayContaining([{ date: "2027-03-11", workout: "Upper body" }]), workouts: [{ name: "Upper body", kind: null, minutes: null, guide: null, exercises: [] }] };
     expect(readTrainingPlan(h, WEDNESDAY)).toEqual(named);
     writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(program("2027-01-04")));
     expect(readTrainingPlan(h, WEDNESDAY)).toEqual(named);
+  });
+  it("holds all of a plan that starts in four weeks, and no plan that is too long to send", () => {
+    const h = bindAccount(A); writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(program("2027-04-07")));
+    expect(readTrainingPlan(h, WEDNESDAY)!.days).toHaveLength(12);
+    const long = program(); long.days = long.days.map((d, i) => ({ ...d, name: `${i}${"x".repeat(59)}`, exercises: Array.from({ length: MAX_EXERCISES }, (_, n) => `${n}${"y".repeat(115)}`) }));
+    writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(long)); expect(readTrainingPlan(h, WEDNESDAY)).toBeUndefined();
   });
   it("is empty with no plan, and never the plan of another account", () => {
     const a = bindAccount(A); writeAccountItem(a, PROGRAM_DOC_KEY, JSON.stringify(program()));
     unbindAccount(); const b = bindAccount(B);
     expect(readTrainingPlan(b, WEDNESDAY)).toEqual({ days: [], workouts: [] });
     expect(readTrainingPlan(a, WEDNESDAY), "a sign-in that is over").toBeUndefined();
+    closeAccount(); expect(readTrainingPlan(b, WEDNESDAY), "while the account closes").toBeUndefined();
   });
 });
