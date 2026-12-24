@@ -48,6 +48,13 @@ describe("isCompleteLabelStatement", () => {
     ["(b) a second clause on its own line passes", "Water, sugar, salt.\nContains: milk\nMay contain: nuts", true],
     ...["milk and\n", "milk and. ", "milk and; ", "milk,\n", "milk&\n", "milk and\n(", "milk,\n*"].map((stop): [string, string, boolean] =>
       [`(b) clause that stops at '${stop.trim()}' before the next clause fails`, `Water, sugar, salt.\nContains: ${stop}May contain: soy${stop.endsWith("(") ? ")" : ""}.`, false]),
+    ...["milk/ May contain soy.", "milk& May contain soy.", "milk/.", "milk&.", "milk (soy/).", "milk and (May contain: soy)."].map((end): [string, string, boolean] =>
+      [`(b) a clause that is not finished fails: '${end}'`, `Water, sugar, salt. Contains: ${end}`, false]),
+    ["(b) a bracket that stays open fails, also with a final period", "Water, sugar, salt. Contains: milk (soy.", false],
+    ...["milk(,\nMay contain: soy).", "milk[-\nMay contain: soy]."].map((end): [string, string, boolean] =>
+      [`(b) a bracket never hides the mark before a line break: '${end}'`, `Water, sugar, salt. Contains: ${end}`, false]),
+    ["(b) a clause in brackets after a comma passes", "Water, sugar, salt, (contains milk).", true],
+    ["(b) a clause in brackets after a finished one passes on the same line", "Water, sugar, salt. Contains: milk (May contain: soy).", true],
     ["(b) a list that stops at 'and' before its clause fails", "Water, sugar, salt and\nContains: milk.", false],
     ["(b) clauses split by a semicolon and a new line pass", "Water, sugar, salt. Contains: wheat, soy;\nMay contain: milk.", true],
     ["(b) a clause in brackets on its own line passes", "Water, sugar, salt.\nContains: milk\n(May contain: soy)", true],
