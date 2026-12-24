@@ -1,6 +1,7 @@
 import { accountFetch, accountHandle, accountJson, type AccountHandle } from "@/lib/device/account";
 import { formatUnknownError, formatUserError } from "@/lib/errors/user-message";
 import type { AdaptPreviewResponse, AdaptSaveRequest, AdaptSaveResponse } from "@/lib/social/adapt-types";
+import { allOps } from "@/lib/sync/idb";
 import { announceQueued } from "@/lib/sync/outbox";
 import { JADAS_QUALITY_GATE_MESSAGE, type ChallengeMetricKind, type ClubFocus, type DmPreferencesView, type FlexChip,
   type FlexMetric, type ModerationReportReason, type ModerationReportTargetKind, type ModerationReportView, type PostKind,
@@ -136,9 +137,12 @@ export const createSocialPost = (input: {
 export const withdrawSocialPost = (id: string) => req<{ ok: boolean; id: string; status: "removed" }>(postPath(id), "prefs", "DELETE");
 /** The server wrote the recipe, so the phone pulls it now and not at its next sync. */
 const thenSync = <T>(saved: T): T => { announceQueued(); return saved; };
-export const interactPost = (id: string, body: PostInteractionInput) => {
-  const sent = req<Record<string, unknown>>(postPath(id, "/interact"), "prefs", "POST", body);
-  return body.action === "save_recipe" ? sent.then(thenSync) : sent;
+/** The server may not know yet that a recipe was removed on this phone. The save names those, so it makes a new copy. */
+export const interactPost = async (id: string, body: PostInteractionInput): Promise<Record<string, unknown>> => {
+  if (body.action !== "save_recipe") return req(postPath(id, "/interact"), "prefs", "POST", body);
+  const removed = (await allOps(accountHandle()).catch(() => []))
+    .filter((op) => op.entity === "recipes" && op.kind === "delete").map((op) => op.entity_id).slice(-100);
+  return thenSync(await req<Record<string, unknown>>(postPath(id, "/interact"), "prefs", "POST", { ...body, removed }));
 };
 export const getAdaptPreview = (id: string) => req<AdaptPreviewResponse>(postPath(id, "/adapt"), "search");
 export const saveAdaptedMeal = (id: string, input: AdaptSaveRequest) =>

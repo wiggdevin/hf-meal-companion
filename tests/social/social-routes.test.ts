@@ -20,6 +20,7 @@ const ctx = vi.hoisted(() => ({
   failNextRecipeItemsInsert: false,
   failNextSocialProfileSelect: false,
   admittedFacts: [] as typeof DEFAULT_FACTS,
+  later: [] as Array<() => Promise<void>>,
 }));
 
 vi.mock("@/lib/server/auth", async () => ({
@@ -52,6 +53,7 @@ vi.mock("@/lib/server/candidate-foods", () => ({
     admittedRefIds: ctx.admittedFacts.map((f) => f.refId), admittedUniverseIds: [], excluded: [], flags: [], admittedFacts: ctx.admittedFacts,
   })),
 }));
+vi.mock("@/lib/server/after-response", () => ({ afterResponse: (task: () => Promise<void>) => { ctx.later.push(task); } }));
 vi.mock("@/lib/server/universe-refs", () => ({ universeFoodRefs: vi.fn(async () => ({})) }));
 vi.mock("@/lib/social/moderation", async () => {
   const actual = await vi.importActual<typeof import("@/lib/social/moderation")>("@/lib/social/moderation");
@@ -421,6 +423,59 @@ describe("JADOS social end-to-end route behavior", () => {
     const againJson = await (await saveRecipe(tamperedId)).json();
     expect(againJson.cloned.recipeId).not.toBe(tamperedJson.cloned.recipeId);
     expect((await (await saveRecipe(tamperedId)).json()).cloned.recipeId).toBe(againJson.cloned.recipeId);
+  });
+
+  it("makes a new recipe when the phone has removed the saved one and the server does not know it yet", async () => {
+    await setupAdultUsers();
+    ctx.activeUser = USER_2;
+    const postId = await postRecipe({ kind: "recipe", caption: "Chicken bowl", tribe: "salty", recipePayload: { title: "Chicken bowl", ingredients: [{ name: "Chicken, breast, raw", grams: 170 }] } });
+    ctx.activeUser = USER_1;
+    const save = async (removed?: string[]) => {
+      const res = await interactRoute.POST(req(`${BASE_URL}/posts/${postId}/interact`, "POST", { action: "save_recipe", removed }), idParam(postId));
+      return res.ok ? (await res.json()).cloned.recipeId as string : res.status;
+    };
+    const first = await save() as string;
+    expect(await save(["another-recipe"])).toBe(first);
+    const second = await save([first]) as string;
+    expect(second).not.toBe(first);
+    expect(await save([first])).toBe(second);
+
+    // The late removal reaches the first recipe only.
+    ctx.db!.tables["public.recipes"].find((r) => r.id === first)!.deleted_at = "2026-12-24T01:00:00Z";
+    expect(await save()).toBe(second);
+    expect(ctx.db!.tables["public.recipes"]).toHaveLength(2);
+    expect(await save(Array.from({ length: 101 }, () => first))).toBe(400);
+  });
+
+  it("answers saved only for a recipe that the phone can get, and never fails a stored one", async () => {
+    await setupAdultUsers();
+    ctx.activeUser = USER_2;
+    const postId = await postRecipe({ kind: "recipe", caption: "Chicken bowl", tribe: "salty", recipePayload: { title: "Chicken bowl", ingredients: [{ name: "Chicken, breast, raw", grams: 170 }] } });
+    ctx.activeUser = USER_1;
+    const db = ctx.db!;
+    ctx.later.length = 0;
+
+    // The recipe is stored, so a failed mark on the post is no failed save. The mark follows after the answer.
+    db.failOps.add("upsert:social.post_reactions");
+    expect((await saveRecipe(postId)).status).toBe(200);
+    expect(db.tables["public.recipes"]).toHaveLength(1);
+    expect(db.tables["social.post_reactions"]).toHaveLength(0);
+    db.failOps.clear();
+    vi.useFakeTimers();
+    try {
+      const marked = Promise.all(ctx.later.map((task) => task()));
+      await vi.runAllTimersAsync();
+      await marked;
+    } finally { vi.useRealTimers(); }
+    expect(db.tables["social.post_reactions"]).toMatchObject([{ post_id: postId, kind: "save_recipe" }]);
+
+    // Without a change-log row no phone shows the recipe. A failed read, or a writer that wrote nothing, is not "saved".
+    db.tables["public.change_log"] = [];
+    db.failOps.add("select:public.change_log");
+    expect((await saveRecipe(postId)).status).toBe(503);
+    db.failOps.clear();
+    expect((await saveRecipe(postId)).status).toBe(503); // The test writer answers "unsupported" to an update.
+    expect(db.tables["public.recipes"]).toHaveLength(1);
   });
 
   it("keeps a city circle to its own city and its members when another city is typed", async () => {
