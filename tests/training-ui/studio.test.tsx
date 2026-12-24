@@ -196,6 +196,15 @@ describe("the keyboard's place in a live lift", () => {
     render(<IntervalTimer h={h} sessionId="s" workSeconds={30} restSeconds={0} totalRounds={1} includeReady={false} />);
     await tap("Start interval"); await press(name); expect(at()).toBe("Start interval");
   });
+  it("a key that is held, or pressed twice, does not press the button that took the focus", async () => {
+    render(<IntervalTimer h={h} sessionId="s" workSeconds={30} restSeconds={0} totalRounds={1} includeReady={false} />);
+    // False when the browser was told not to press the button.
+    const works = (init: KeyboardEventInit) => fireEvent.keyDown(document.activeElement!, init), later = () => new Promise((r) => setTimeout(r, 450));
+    await tap("Start interval"); await press("Reset"); expect(at()).toBe("Start interval");
+    expect([works({ key: "Enter" }), works({ key: " " }), works({ key: "Enter", repeat: true })]).toEqual([false, false, false]);
+    await later(); expect(works({ key: "Enter", repeat: true })).toBe(false); expect([works({ key: "Enter" }), works({ key: "Enter", repeat: true })]).toEqual([true, true]);
+    await tap("Start interval"); await press("Reset"); expect([works({ key: "Tab" }), works({ key: "Enter" })]).toEqual([true, true]);
+  });
   it.each([["Next phase", true], ["Another button", false]])("the interval timer runs out while %s has the focus", async (name, moves) => {
     render(<><button>Another button</button><IntervalTimer h={h} sessionId="s" workSeconds={30} restSeconds={0} totalRounds={1} includeReady={false} /></>);
     await tap("Start interval"); (await button(name)).focus(); clock(1); await button("Start interval"); expect(at()).toBe(moves ? "Start interval" : name);
