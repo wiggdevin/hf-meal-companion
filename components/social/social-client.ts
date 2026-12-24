@@ -78,7 +78,7 @@ async function parseRes<T>(h: AccountHandle, res: Response): Promise<T> {
   throw err;
 }
 
-async function req<T>(path: string, budget: "prefs" | "search" | "upload", method = "GET", body?: unknown): Promise<T> {
+async function req<T>(path: string, budget: "prefs" | "search" | "upload" | "propose", method = "GET", body?: unknown): Promise<T> {
   const h = accountHandle();
   const init: RequestInit = method === "GET" ? { cache: "no-store" }
     : body === undefined ? { method }
@@ -96,8 +96,18 @@ function withQuery(base: string, entries: Record<string, string | number | boole
 }
 
 const postPath = (id: string, suffix = "") => `/api/social/posts/${encodeURIComponent(id)}${suffix}`;
-const clubAct = <T>(action: string, data: Record<string, unknown>) =>
-  req<T>("/api/social/clubs", "prefs", "POST", { action, ...data });
+const clubAct = <T>(action: string, data: Record<string, unknown>, budget: "prefs" | "propose" = "prefs") =>
+  req<T>("/api/social/clubs", budget, "POST", { action, ...data });
+const createIds = new Map<string, string>();
+/** The safety check can take 20 s. The same draft keeps its request id until it is saved, so pressing Create again adds no second one. */
+const clubCreate = async <T>(action: string, data: Record<string, unknown>): Promise<T> => {
+  const draft = JSON.stringify([action, data]);
+  const requestId = createIds.get(draft) ?? crypto.randomUUID();
+  createIds.set(draft, requestId);
+  const created = await clubAct<T>(action, { ...data, requestId }, "propose");
+  createIds.delete(draft);
+  return created;
+};
 
 export const getSocialMe = () => req<SocialMeResponse>("/api/social/profile", "prefs");
 export const saveSocialProfile = (input: {
@@ -152,11 +162,11 @@ export async function getClubs(p: { q?: string; focus?: ClubFocus; joinedOnly?: 
   return { clubs: Array.isArray(d.clubs) ? d.clubs : [] };
 }
 export const createSocialClub = (input: { name: string; description?: string; focus: ClubFocus; slug?: string }) =>
-  clubAct<{ club: SocialClubView }>("create_club", input);
+  clubCreate<{ club: SocialClubView }>("create_club", input);
 export const joinSocialClub = (clubId: string) => clubAct<{ club: SocialClubView }>("join_club", { clubId });
 export const leaveSocialClub = (clubId: string) => clubAct<{ ok: boolean; clubId: string }>("leave_club", { clubId });
 export const createClubChallenge = (input: ClubChallengeInput) =>
-  clubAct<{ challenge: SocialChallengeView }>("create_challenge", input);
+  clubCreate<{ challenge: SocialChallengeView }>("create_challenge", input);
 export const joinClubChallenge = (challengeId: string) => clubAct<{ challenge: SocialChallengeView }>("join_challenge", { challengeId });
 export const leaveClubChallenge = (challengeId: string) =>
   clubAct<{ ok: boolean; challengeId: string }>("leave_challenge", { challengeId });

@@ -56,7 +56,7 @@ export default function ClubsPanel({
     setCreating(true); setError(null);
     try {
       const res = await createSocialClub({ name: draft.name.trim(), description: draft.desc.trim() || undefined, focus: draft.focus });
-      setClubs((prev) => [res.club, ...prev]);
+      setClubs((prev) => [res.club, ...prev.filter((c) => c.id !== res.club.id)]);
       setDraft({ name: "", desc: "", focus: "hybrid" }); setCreateOpen(false);
     } catch (c) { setError(socialErrMsg(c, "Could not create club.")); } finally { setCreating(false); }
   }
@@ -85,7 +85,7 @@ export default function ClubsPanel({
     setError(null);
     try {
       const res = await createClubChallenge(input);
-      patchClub(input.clubId, (c) => ({ ...c, challenges: [res.challenge, ...c.challenges] }));
+      patchClub(input.clubId, (c) => ({ ...c, challenges: [res.challenge, ...c.challenges.filter((x) => x.id !== res.challenge.id)] }));
       return true;
     } catch (c) { setError(socialErrMsg(c, "Could not create challenge.")); return false; }
   }
