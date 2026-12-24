@@ -14,20 +14,49 @@ const read = async (allergen: string, ingredientsText: string) => {
   return [res.verdict.verdict, card?.allergenWarnings?.find((w) => w.allergen === allergen)?.outcome, card?.allergenTags];
 };
 
+const BLOCKED = ["blocked", "present"], CLEARED = ["allowed", "absent", []], OPEN = ["unverified", "unknown", []];
+
 it.each([
-  ["dairy", "Cocoa butter, sugar, salt.", "allowed", "absent", []],
-  ["dairy", "Cocoa mass, sugar, cocoa butter.", "unverified", "unknown", []],
-  ["dairy", "Coconut milk, rice, salt.", "allowed", "absent", []],
-  ["gluten", "Gluten-free oats, honey.", "unverified", "unknown", []],
-  ["dairy", "Cocoa mass, sugar, cocoa butter, milk powder.", "blocked", "present", ["dairy"]],
-  ["dairy", "Coconut milk, rice. May contain milk.", "blocked", "present", ["dairy"]],
-  ["dairy", "Coconut milk (contains caseinate)", "blocked", "present", ["dairy"]],
-  ["dairy", "Cocoa butter, may contain milk", "blocked", "present", ["dairy"]],
-  ["dairy", "Sugar, rice, salt. Contains soy milk egg", "blocked", "present", ["dairy"]],
-  ["dairy", "Rice, almond milk chocolate, salt.", "blocked", "present", ["dairy"]],
-  ["dairy", "Goat milk, salt.", "blocked", "present", ["dairy"]],
-  ["dairy", "Tomato, mozzarella, basil.", "blocked", "present", ["dairy"]],
-  ["gluten", "Gluten-free oats, barley malt.", "blocked", "present", ["gluten"]],
-])("%s in %s: %s", async (allergen, text, verdict, outcome, tags) => {
-  expect(await read(allergen, text)).toEqual([verdict, outcome, tags]);
+  ["dairy", "Cocoa butter, sugar, salt.", CLEARED],
+  ["dairy", "Cocoa mass, sugar, cocoa butter.", OPEN],
+  ["dairy", "Coconut milk, rice, salt.", CLEARED],
+  ["dairy", "Water, rice milk, salt.", CLEARED],
+  ["dairy", "Rice, coconut milk (coconut extract 60%, water), salt.", OPEN],
+  ["dairy", "Rice, sauce (water, coconut milk), salt.", OPEN],
+  ["dairy", "Sugar, cream of tartar, salt.", OPEN],
+  ["dairy", "Sugar, cocoa processed with alkali, coconut milk, salt.", OPEN],
+  ["gluten", "Gluten-free oats, honey.", OPEN],
+  ["gluten", "Non-GMO, gluten free oats, honey.", OPEN],
+])("%s in %s is not named", async (allergen, text, expected) => {
+  expect(await read(allergen, text)).toEqual(expected);
+});
+
+it.each([
+  "Cocoa mass, sugar, cocoa butter, milk powder.", "Coconut milk, rice. May contain milk.", "Coconut milk (contains caseinate)",
+  "Cocoa butter, may contain milk", "Goat milk, salt.", "Tomato, mozzarella, basil.",
+  // A comma that is lost before "milk", "butter" or "cream".
+  "Sugar, brown rice MILK (skim), salt.", "Sugar, rice MILK (from cows), salt.", "Sugar, rice milk (whole), salt.", "Sugar, rice milk (60%), salt.",
+  "Sugar, rice milk (goat, water), salt.", "Sugar, brown rice milk powder, salt.", "Sugar, rice milk solids, salt.", "Sugar, rice milk 3.5% fat, salt.",
+  "Rice, almond milk chocolate, salt.", "Rice, almond MILK Chocolate, salt.", "Sugar, almond milk\nchocolate, salt.", "Sugar, cocoa butterfat, salt.",
+  "Sugar, cocoa butter (salted), salt.", "Rice, coconut cream (pasteurized), salt.",
+])("dairy in %s is named", async (text) => {
+  expect(await read("dairy", text)).toEqual([...BLOCKED, ["dairy"]]);
+});
+
+it.each([
+  "Contains", "Contain", "May contain", "Containing", "Allergens:", "Allergen", "Allergy advice:", "Allergy information:", "Advice:", "Traces of", "May have trace",
+  "Made on shared equipment with", "Shared line with", "Made on equipment with", "Made in a facility with", "Made in a factory with", "Our bakery handles", "Our bakery also processes",
+  "Processed with", "Contains 0.5%", "CONTAINS",
+])("milk stands on its own in a statement: %s soy milk", async (opening) => {
+  for (const rest of ["soy milk.", "soy milk egg"]) {
+    expect(await read("dairy", `Sugar, rice, salt. ${opening} ${rest}`)).toEqual([...BLOCKED, ["dairy"]]);
+  }
+});
+
+it.each([
+  "Gluten-free oats, barley malt.", "Water, vital gluten free-range eggs, salt.", "Water, vital gluten free range eggs, salt.", "Water, vital gluten freeze-dried egg, salt.",
+  "Oats, honey. This product is not gluten free.", "Oats, honey. Not gluten-free.", "Oats, honey. May not be gluten free.", "Oats, honey. This isn't gluten free.",
+  "Oats, honey. Cannot be called gluten free.", "Oats, honey. Non gluten free.", "Oats, honey. Never gluten-free.", "Oats, honey. NOT GLUTEN FREE.",
+])("gluten in %s is named", async (text) => {
+  expect(await read("gluten", text)).toEqual([...BLOCKED, ["gluten"]]);
 });
