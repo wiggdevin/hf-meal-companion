@@ -55,22 +55,22 @@ export default function VoiceCapture({ onReady, busy = false }: { onReady: (clip
   const [clipUrl, setClipUrl] = useState<string | null>(null);
   const recorder = useRef<MicRecorder | null>(null);
   const clip = useRef<Blob | null>(null);
-  const held = useRef(false);
+  const held = useRef<object | null>(null);
   const stop = useCallback(() => { recorder.current?.stop(); recorder.current = null; }, []);
 
-  useEffect(() => () => { recorder.current?.cancel(); recorder.current = null; if (clipUrl !== null) URL.revokeObjectURL(clipUrl); }, [clipUrl]);
+  useEffect(() => () => { held.current = null; recorder.current?.cancel(); recorder.current = null; if (clipUrl !== null) URL.revokeObjectURL(clipUrl); }, [clipUrl]);
 
   async function handlePointerDown() {
     if (busy || phase === "recording") return;
-    held.current = true; setElapsed(0);
+    const press = held.current = {}; setElapsed(0);
     const next = await openMicRecorder({
       onClip: (blob) => { clip.current = blob; setClipUrl((old) => { if (old !== null) URL.revokeObjectURL(old); return URL.createObjectURL(blob); }); setPhase("ready"); },
       onFailure: (reason) => setPhase(reason),
       onElapsed: setElapsed,
     });
     if (next === null) return;
-    // Permission prompt may lift the finger before getUserMedia resolves.
-    if (!held.current) { next.cancel(); return; }
+    // Permission prompt may lift the finger before getUserMedia resolves, and a second press opens its own recorder.
+    if (held.current !== press) { next.cancel(); return; }
     recorder.current = next; clip.current = null; setPhase("recording");
   }
 
@@ -81,7 +81,7 @@ export default function VoiceCapture({ onReady, busy = false }: { onReady: (clip
   return (
     <div className="flex flex-col items-center gap-4">
       {phase === "recording" && <CountdownRing elapsed={elapsed} />}
-      {phase !== "ready" && <RecordButton onPointerDown={() => void handlePointerDown()} onPointerUp={() => { held.current = false; stop(); }} disabled={busy} />}
+      {phase !== "ready" && <RecordButton onPointerDown={() => void handlePointerDown()} onPointerUp={() => { held.current = null; stop(); }} disabled={busy} />}
       <p className="text-tiny font-normal text-muted">{phase === "recording" ? "Listening. Let go when you are done." : "Hold the button and say what you ate."}</p>
       {phase === "ready" && clipUrl !== null && (
         <div className="flex w-full flex-col items-center gap-3">
