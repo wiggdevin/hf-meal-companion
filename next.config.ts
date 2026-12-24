@@ -14,6 +14,8 @@ const nextConfig: NextConfig = {
     // can run an older build than the server's.
     NEXT_PUBLIC_BUILD_SHA: process.env.VERCEL_GIT_COMMIT_SHA ?? "",
   },
+  // Without this, `next dev` writes its own upgrade instructions into AGENTS.md and leaves the checkout changed.
+  experimental: { agentUpgrade: false },
   // Keep the development toolbar away from the phone dock and the header avatar (top-right).
   devIndicators: { position: "top-left" },
   turbopack: {
