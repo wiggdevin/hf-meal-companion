@@ -7,8 +7,8 @@ import { fetchAllChunked, fetchUpTo } from "@/lib/server/paged-read";
 import { fetchActiveRevisions, readFoodRefsChunked, readPrefRefIds } from "@/lib/server/query-helpers";
 
 export type AvoidList = { refIds: string[]; names: string[] };
-export async function readAvoidList(client: SupabaseClient, userId: string): Promise<AvoidList> {
-  const refIds = await readPrefRefIds(client, userId, "avoid");
+/** The names behind avoided food refs, own foods and active catalog foods only. */
+export async function avoidRefNames(client: SupabaseClient, userId: string, refIds: readonly string[]): Promise<string[]> {
   const refs = await readFoodRefsChunked<{ id: string; kind: "catalog" | "user"; catalog_food_id: number | null; user_food_id: string | null }>(
     client, refIds, "id,kind,catalog_food_id,user_food_id");
   const userFoodIds = refs.flatMap((r) => (r.kind === "user" && r.user_food_id ? [r.user_food_id] : []));
@@ -18,7 +18,11 @@ export async function readAvoidList(client: SupabaseClient, userId: string): Pro
       client.from("user_foods").select("name").eq("user_id", userId).in("id", ids).order("id").range(from, to)),
     fetchActiveRevisions<{ description: string }>(client, catalogIds, "description"),
   ]);
-  return { refIds, names: [...new Set([...mine.map((r) => r.name), ...catalog.map((r) => r.description)])] };
+  return [...new Set([...mine.map((r) => r.name), ...catalog.map((r) => r.description)])];
+}
+export async function readAvoidList(client: SupabaseClient, userId: string): Promise<AvoidList> {
+  const refIds = await readPrefRefIds(client, userId, "avoid");
+  return { refIds, names: await avoidRefNames(client, userId, refIds) };
 }
 export async function readAvoidMarks(client: SupabaseClient, userId: string): Promise<string[]> {
   const marks = await fetchUpTo<{ name_norm: string }>(Infinity, (after, size) => {

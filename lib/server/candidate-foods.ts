@@ -6,7 +6,7 @@ import { deriveItem, type UniverseItem } from "@/lib/foods/universe/derive";
 import { UNIVERSE } from "@/lib/foods/universe/manifest";
 import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
 import { HttpError } from "@/lib/server/auth";
-import { readAvoidNames } from "@/lib/server/avoid-list";
+import { avoidRefNames, readAvoidNames } from "@/lib/server/avoid-list";
 import { EVIDENCE_UNAVAILABLE, eligibleFoods, type EligibleFoods } from "@/lib/server/eligible-foods";
 import { readPolicyProfile } from "@/lib/server/policy-profile";
 import { fetchActiveRevisions, ownFoodRow, readFoodRefsChunked, readUserSettings } from "@/lib/server/query-helpers";
@@ -70,7 +70,8 @@ export async function candidateFoods(client: SupabaseClient, userId: string, dep
   if (eligible.preferenceFlags === undefined || eligible.excluded.some((r) => r.reason === EVIDENCE_UNAVAILABLE)) {
     unavailable(new Error("eats evidence unavailable"));
   }
-  const families = avoidFamilies(avoidNames);
+  const ruleNames = await avoidRefNames(client, userId, policy.profile.avoid_food_ref_ids).catch(unavailable);
+  const families = avoidFamilies([...avoidNames, ...ruleNames]);
   const refFacts = await readRefFacts(client, userId, eligible.eligibleRefIds).catch(unavailable);
   const refs = admitRefs(refFacts, new Set(eligible.eligibleRefIds), families);
   const universe = world === "open"
