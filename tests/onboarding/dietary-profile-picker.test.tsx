@@ -2,11 +2,18 @@
 // Phase 13 slice 4 DietaryProfilePickerView + UI audit 2026-10-18 §10 (errors, lanes, reward card, draft clamp).
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DietaryProfilePickerView } from "@/components/Onboarding/DietaryProfilePicker";
+import DietaryProfilePicker, { DietaryProfilePickerView } from "@/components/Onboarding/DietaryProfilePicker";
 import { laneCount, pickLane } from "@/components/Onboarding/FallingFoodPile";
 import RewardPlateCard from "@/components/Onboarding/reward/RewardPlateCard";
 import type { ProfileSummary } from "@/lib/policy/profiles/catalog-summary";
 import type { ProfileInstance } from "@/lib/policy/profiles/types";
+import { resetTestAccount } from "@/tests/helpers/account";
+
+const api = vi.hoisted(() => ({ fetch: vi.fn(), confirm: vi.fn(), remove: vi.fn(), load: vi.fn(), save: vi.fn() }));
+vi.mock("@/lib/profile/instances-client", () => ({
+  fetchProfileInstances: api.fetch, confirmProfileInstance: api.confirm, removeProfileInstance: api.remove }));
+vi.mock("@/lib/constraints-client", async (orig) => ({ ...(await orig<typeof import("@/lib/constraints-client")>()),
+  loadConstraints: api.load, saveConstraints: api.save }));
 
 afterEach(cleanup);
 
@@ -108,6 +115,48 @@ describe("DietaryProfilePickerView", () => {
     expect(screen.getByRole("radio", { name: "Cuisine" })).toBeTruthy();
     expect(screen.getByText("garlic · Avoid this ingredient")).toBeTruthy();
     expect(screen.getByText("Thai · Avoid this cuisine")).toBeTruthy();
+  });
+});
+
+describe("DietaryProfilePicker after a save", () => {
+  it("says what was saved and keeps focus in the group whose button went away", async () => {
+    await resetTestAccount();
+    let halal = inst("halal");
+    api.fetch.mockResolvedValue({ catalog: CATALOG, instances: [], legacyProfileIds: [] });
+    api.confirm.mockImplementation(async (_h: unknown, id: string, c: { facet: string }[]) => (id === "halal"
+      ? (halal = { ...halal, rules: [...halal.rules, ...c.map((f) => ({ facet: f.facet, confirmation: "confirmed" }) as never)] }) : inst(id)));
+    api.remove.mockResolvedValue(undefined);
+    api.load.mockResolvedValue({ profile: { custom_rules: [] }, rev: 1 });
+    api.save.mockImplementation(async (p: { customRules: unknown }) => ({ status: "ok", rev: 2, profile: { custom_rules: p.customRules } }));
+    render(<DietaryProfilePicker />);
+    const status = await screen.findByRole("status"); await waitFor(() => expect(api.fetch).toHaveBeenCalled());
+    const search = (value: string) => fireEvent.change(screen.getByLabelText("Search dietary profiles"), { target: { value } });
+    const press = async (name: string, said: string, heading: string) => {
+      const button = await screen.findByRole("button", { name });
+      button.focus(); fireEvent.click(button); expect(status.textContent).toBe("");
+      await waitFor(() => expect(status.textContent).toBe(said));
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: heading })));
+    };
+    search("halal");
+    await press("Confirm pork", "Halal: pork rule confirmed.", "Halal");
+    await press("Confirm alcohol", "Halal: alcohol rule confirmed.", "Halal");
+    // The server keeps a rule that still needs a date unconfirmed: it must not be called confirmed.
+    api.confirm.mockImplementationOnce(async () => ({ ...halal, rules: [...halal.rules, { facet: "blood_product", confirmation: "unconfirmed" } as never] }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm blood product" }));
+    await waitFor(() => expect(status.textContent).toBe("Halal: blood product rule saved, but not active yet."));
+    search("vegan");
+    await press("Add to my profile", "Vegan: added to your profile.", "Vegan");
+    await press("Remove", "Vegan: removed.", "Vegan");
+    search("garlic");
+    await press("Add rule", "garlic added.", "Add your own food rule");
+    // A person who has moved on is not pulled back, and a failed save claims nothing.
+    search("halal"); fireEvent.click(await screen.findByRole("button", { name: "Confirm blood product" }));
+    const box = screen.getByLabelText("Search dietary profiles"); box.focus();
+    await waitFor(() => expect(status.textContent).toBe("Halal: blood product rule confirmed."));
+    expect(document.activeElement).toBe(box);
+    api.remove.mockRejectedValueOnce(new Error("offline")); clickBtn("Remove");
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Couldn’t remove this rule"));
+    expect(status.textContent).toBe("");
   });
 });
 
