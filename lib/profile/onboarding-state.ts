@@ -42,8 +42,8 @@ export type OnboardingState = {
   weightSeed?: { text: string; unit: WeightUnit; kg: number };
   activityLevel: ActivityLevel | null; trainingWeekdays: number[]; goal: Goal | null;
   goalRateBpWeek: number | null; prefsText: string; flags: PreferenceFlag[];
-  /** The preferences the account already had, so reading the text can add a rule and only a tap removes one. */
-  savedPrefs?: { text: string; flags: PreferenceFlag[] };
+  /** The rules the account already had: reading the text can add a rule, and only a tap removes one of these. */
+  savedFlags?: PreferenceFlag[];
   cookingEffort: CookingEffort | null; userOverrides: Partial<Record<PreferenceFlag, boolean>>;
   planEdits: Partial<Record<PlanField, number | null>>; mealsPerDay: number | null;
   firstMealTime?: string | null; countryCode?: string | null; birthDate?: string | null;
@@ -142,7 +142,7 @@ export function createOnboardingState(settings: Settings, initial = 0): Onboardi
   const weightUnit = settings.weightUnit ?? "lb";
   const seededWeight = settings.weightKg == null ? ""
     : text(weightUnit === "lb" ? Math.round(kgToLb(settings.weightKg) * 10) / 10 : settings.weightKg);
-  const [savedText, savedFlags] = [settings.dietPrefs?.text ?? "", normalizePreferenceFlags(settings.dietPrefs?.flags)];
+  const savedFlags = normalizePreferenceFlags(settings.dietPrefs?.flags);
   return {
     step: Math.max(0, Math.min(5, initial)),
     body: {
@@ -155,8 +155,7 @@ export function createOnboardingState(settings: Settings, initial = 0): Onboardi
     activityLevel: settings.activityLevel ?? null,
     trainingWeekdays: settings.trainingWeekdays ? [...settings.trainingWeekdays] : [],
     goal: settings.goal ?? null, goalRateBpWeek: confirmedRate(settings.goal, settings.goalRateBpWeek),
-    prefsText: savedText, flags: savedFlags,
-    ...(savedText.trim() || savedFlags.length > 0 ? { savedPrefs: { text: savedText.trim(), flags: savedFlags } } : {}),
+    prefsText: settings.dietPrefs?.text ?? "", flags: savedFlags, ...(savedFlags.length > 0 ? { savedFlags } : {}),
     cookingEffort: cookingEffortFromDietPrefs(settings.dietPrefs), userOverrides: {}, planEdits: {},
     mealsPerDay: settings.mealsPerDay ?? null,
   };
@@ -205,11 +204,9 @@ export function onboardingReducer(state: OnboardingState, action: OnboardingActi
     case "set_prefs_text": return { ...state, prefsText: action.value };
     case "toggle_flag":
       return { ...state, flags: toggle(state.flags, action.flag), userOverrides: { ...state.userOverrides, [action.flag]: !state.flags.includes(action.flag) } };
-    case "merge_flags": {
-      const saved = state.savedPrefs;
-      const read = saved?.text && saved.text === state.prefsText.trim() ? [] : action.flags;
-      return { ...state, flags: PREFERENCE_FLAGS.filter((f) => state.userOverrides[f] ?? (saved?.flags.includes(f) || read.includes(f))) };
-    }
+    case "merge_flags":
+      return { ...state, flags: PREFERENCE_FLAGS.filter((f) =>
+        state.userOverrides[f] ?? (state.savedFlags?.includes(f) || action.flags.includes(f))) };
     case "set_cooking_effort": return { ...state, cookingEffort: action.value };
     case "edit_plan": return { ...state, planEdits: { ...state.planEdits, [action.field]: action.value } };
     case "set_meals_per_day": return Number.isInteger(action.value) && action.value >= 2 && action.value <= 6 ? { ...state, mealsPerDay: action.value } : state;

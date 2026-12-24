@@ -192,8 +192,8 @@ describe("falling food lanes, reward card times, and legacy draft clamp", () => 
     // The rules saved now win over the ones a draft remembers as saved.
     const now = createOnboardingState({ ...defaultSettings(), dietPrefs: { flags: ["halal"] } });
     window.localStorage.setItem(accountKey(handle, "onboarding-legacy-draft"), JSON.stringify({
-      savedAt: Date.now(), state: { ...now, savedPrefs: { text: "", flags: ["vegan"] } },
+      savedAt: Date.now(), state: { ...now, savedFlags: ["vegan"] },
     }));
-    expect(readLegacyDraft(handle, now)?.savedPrefs).toEqual({ text: "", flags: ["halal"] });
+    expect(readLegacyDraft(handle, now)?.savedFlags).toEqual(["halal"]);
   });
 });
