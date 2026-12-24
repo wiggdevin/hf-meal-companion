@@ -305,6 +305,19 @@ describe("JF-020: Adapt for me preview & save routes", () => {
       expect(universeFoodRefs).not.toHaveBeenCalled();
       expect(state.db!.tables["public.recipes"]).toHaveLength(0);
     });
+
+    it("a plain save also saves on the first try, and refuses when the rules change during the save", async () => {
+      const save = () => interactRoute.POST(req(`http://localhost/api/social/posts/${POST_SAFE}/interact`, "POST", { action: "save_recipe" }), idParam(POST_SAFE));
+      vi.mocked(readRulesToken).mockResolvedValueOnce({ rulesVersion: 6, evidenceVersion: 2 });
+      const refused = await save();
+      expect([refused.status, await refused.json()]).toMatchObject([409, { error: "rules_changed", message: "Your food rules just changed. Try again." }]);
+      expect(universeFoodRefs).not.toHaveBeenCalled();
+      expect(state.db!.tables["public.recipes"]).toHaveLength(0);
+      expect(state.db!.tables["social.post_reactions"]).toHaveLength(0);
+
+      expect((await save()).status).toBe(200);
+      expect(state.db!.tables["public.recipe_items"].map((i) => i.food_ref_id)).toEqual([REF_CHICKEN, NEW_REF]);
+    });
   });
 
   it("refuses blocked creator, creator who left community, minor viewer, and opted-out viewer just like Save recipe", async () => {
