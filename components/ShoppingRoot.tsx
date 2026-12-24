@@ -59,7 +59,9 @@ const replaceById = <T extends IdRow>(rows: T[], row: T) => rows.map((r) => (r.i
 const upsertById = <T extends IdRow>(rows: T[], row: T) => [row, ...rows.filter((r) => r.id !== row.id)];
 const withoutId = <T extends IdRow>(rows: T[], id: string) => rows.filter((r) => r.id !== id);
 const freshRefs = () => ({
-  selectedId: null as string | null, hasSelection: false, blankRequestId: null as string | null,
+  selectedId: null as string | null, hasSelection: false,
+  // The list being opened, until it is on screen. A refresh that starts meanwhile must not go back to the old one.
+  opening: undefined as string | null | undefined, blankRequestId: null as string | null,
   createRequest: null as { key: string; id: string } | null, pendingCreate: null as Promise<ShoppingPeriod> | null,
   startedPeriod: null as ShoppingPeriod | null, itemRequests: new Map<string, string>(),
   savedPeriods: new Map<string, ShoppingPeriod>(), fingerprint: null as string | null,
@@ -97,6 +99,8 @@ export default function ShoppingRoot() {
   const refresh = useCallback(async (account: AccountHandle, chooseId?: string | null) => {
     const serial = ++serials.current.refresh;
     const isFresh = () => serial === serials.current.refresh;
+    if (chooseId !== undefined) s.current.opening = chooseId;
+    const wanted = s.current.opening;
     try {
       const seed = { ...initialDraft(), locale: readStorage(keyOf("location", account.userId)) };
       const [rows, stock] = await Promise.all([listShoppingPeriods(), listPantry()]);
@@ -105,15 +109,15 @@ export default function ShoppingRoot() {
       const keep = (row: ShoppingPeriod) => !held.current.has(row.id) && !pending.has(row.id);
       const refs = s.current;
       let live = rows.filter(keep);
-      if (chooseId === undefined && !refs.hasSelection && rows.length >= LIST_PAGE
+      if (wanted === undefined && !refs.hasSelection && rows.length >= LIST_PAGE
         && !currentShoppingPeriod(live, seed.startDate)) {
         const covering = await listShoppingPeriods(seed.startDate, seed.startDate).catch(() => []);
         if (!isFresh()) return;
         live = [...live, ...covering.filter((r) => keep(r) && !live.some((item) => item.id === r.id))];
       }
-      const targetId = chooseId === null ? null : (chooseId ?? refs.selectedId);
+      const targetId = wanted === null ? null : (wanted ?? refs.selectedId);
       let period = targetId ? live.find((row) => row.id === targetId) ?? null
-        : chooseId === undefined && !refs.hasSelection
+        : wanted === undefined && !refs.hasSelection
           ? currentShoppingPeriod(live, seed.startDate) ?? cycleOrder(live)[0] ?? null : null;
       let next: ShoppingSnapshot = EMPTY_SNAPSHOT;
       if (period) next = await getShoppingPeriod(period.id);
@@ -128,7 +132,7 @@ export default function ShoppingRoot() {
           if (!live.some((item) => item.id === direct.period!.id)) live = [...live, direct.period];
         }
       }
-      if (!next.period && chooseId) {
+      if (!next.period && wanted) {
         throw new Error("That saved list is no longer available. Refresh and choose another.");
       }
       if (!isFresh()) return;
@@ -140,6 +144,7 @@ export default function ShoppingRoot() {
       const nextFingerprint = snapshotFingerprint(next, stock);
       if (refs.fingerprint !== nextFingerprint) setInvalidateRevision((v) => v + 1);
       refs.fingerprint = nextFingerprint; refs.selectedId = next.period?.id ?? null; refs.hasSelection = true;
+      refs.opening = undefined;
       if (next.period) {
         const listed = new Set(next.lines.map((line) => line.name));
         for (const key of refs.itemRequests.keys()) {
@@ -150,7 +155,7 @@ export default function ShoppingRoot() {
       setPeriods(live); setSnapshot(next); setPantry(stock);
       setDraft((cur) => (changed || !cur ? (next.period ? draftFromPeriod(next.period) : seed) : cur));
       setStatus("ready"); setError(null);
-    } catch (cause) { if (isFresh()) throw cause; }
+    } catch (cause) { if (isFresh()) { s.current.opening = undefined; throw cause; } }
   }, [newest]);
   const sendDelete = useCallback((account: AccountHandle, entry: PendingDelete, name: string) => {
     if (sending.current.has(entry.id)) return;
@@ -340,6 +345,8 @@ export default function ShoppingRoot() {
     const rest = withoutId(periods, id);
     setPeriods(rest);
     const wasOpen = snapshot.period?.id === id;
+    // Deleted before it was on screen: go back to the list that still is.
+    if (!wasOpen && s.current.opening === id) void openList(account, snapshot.period?.id ?? null);
     if (wasOpen) {
       s.current.hasSelection = false; s.current.startedPeriod = null;
       void openList(account, currentShoppingPeriod(rest, initialDraft().startDate)?.id ?? cycleOrder(rest)[0]?.id ?? null);
