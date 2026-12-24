@@ -115,14 +115,15 @@ const heldWeek = (h: AccountHandle) => JSON.stringify([readAccountItem(h, SCHEDU
 function undoLater(h: AccountHandle, receipt: ProgramUndoReceipt): ProgramUndo {
   const written = heldWeek(h); let run: ReturnType<ProgramUndo> | null = null;
   const undo: ProgramUndo = async () => {
-    const before = heldWeek(h);
-    if (isCurrent(h) && !isAccountClosing() && before !== written) {
+    const live = isCurrent(h) && !isAccountClosing();
+    if (live && heldWeek(h) !== written) {
       return { undid: "none", message: "Your training week has changed since, so Undo left it alone." };
     }
     // It rejects only when the account goes away after the week is back and before the routines are.
     const { ok, message } = await undoProgramCommit(h, receipt).catch(() => ({ ok: false,
       message: "You signed out before Undo finished, so a routine it replaced may not be back." }));
-    return { undid: ok ? "all" : heldWeek(h) === before ? "none" : "part", message };
+    const back = live && heldWeek(h) === JSON.stringify([receipt.previousScheduleRaw, receipt.previousProgramRaw]);
+    return { undid: ok ? "all" : back ? "part" : "none", message };
   };
   // Nothing was undone: another tap may try again.
   return () => (run ??= undo().then((res) => { if (res.undid === "none") run = null; return res; }));

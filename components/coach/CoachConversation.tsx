@@ -15,7 +15,7 @@ import { beginThreadOpen, beginThreadRead, dropThreadMark, isDeliveredAgain, not
   useUnreadThreads } from "@/components/coach/unread-threads";
 import type { ChatScope } from "@/components/dock/chat-scope";
 import { draftToProposeResponse, listThreads, writeCache, type ThreadSummary } from "@/lib/coach-client";
-import { builderThread, closedBuilderSession, extractSourceTitle, isProgramBuilderIntent, moveBuilderSession,
+import { builderChat, closedBuilderSession, extractSourceTitle, isProgramBuilderIntent, moveBuilderSession,
   OPEN_PROGRAM_BUILDER_EVENT, readBuilderSession, subscribeBuilderSession, writeBuilderSession, type BuilderSessionState,
   type ProgramBuilderSource } from "@/lib/coach/program-intent";
 import { clearThreadMessages, deleteThread, renameThread } from "@/lib/coach/threads-client";
@@ -192,17 +192,17 @@ export default function CoachConversation({ scope, variant, renderHeader }: {
         } }} />
     </div>}
   </>;
+  const chat = builderChat(resume.threadId);
   const undoProgram = async () => {
-    const [id, undo] = [resume.threadId, builder.undo]; if (!undo) return;
-    const { undid, message } = await undo(), at = builderThread(builder, id), undone = undid !== "none";
-    if (readBuilderSession(at) === builder) {
-      syncBuilder(at, { ...builder, done: !undone, undone, partly: undid === "part", undo: undefined, note: message });
+    if (!builder.undo) return;
+    const { undid, message } = await builder.undo(), undone = undid !== "none";
+    if (readBuilderSession(chat.id) === builder) {
+      syncBuilder(chat.id, { ...builder, done: !undone, undone, partly: undid === "part", undo: undefined, note: message });
     }
   };
   const programSlot = <ProgramBuilderSlot threadId={resume.threadId} open={builder.open}
     done={builder.done} undone={builder.undone} partly={builder.partly} source={builder.source} note={builder.note}
-    onDone={(undo) => syncBuilder(builderThread(builder, resume.threadId),
-      { open: true, done: true, undone: false, source: builder.source, undo })}
+    onDone={(undo) => syncBuilder(chat.id, { open: true, done: true, undone: false, source: builder.source, undo })}
     onUndo={builder.undo && undoProgram}
     onReopen={() => syncBuilder(resume.threadId, { open: true, done: false, undone: false, source: builder.source })}
     onClose={() => syncBuilder(resume.threadId, { open: false, done: false, undone: false })} />;

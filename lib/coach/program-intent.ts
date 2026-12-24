@@ -34,15 +34,16 @@ export const clearBuilderSession = (threadId?: string | null): void => {
   if (threadId === undefined) sessions.clear(); else sessions.delete(threadKey(threadId));
   notify();
 };
-const movedTo = new WeakMap<BuilderSessionState, string>();
+let newChat: { id: string | null } = { id: null };
+/** The chat that work on a card began in. A new chat gets its `id` when it is saved, so read it when the work is done. */
+export const builderChat = (threadId: string | null): { readonly id: string | null } => (threadId === null ? newChat : { id: threadId });
 /** The new chat was saved as `id`, and its open card goes with it. */
 export const moveBuilderSession = (id: string): void => {
   const card = readBuilderSession(null);
-  if (card.open) { movedTo.set(card, id); sessions.set(id, card); }
+  if (card.open) sessions.set(id, card);
+  newChat.id = id; newChat = { id: null };
   clearBuilderSession(null);
 };
-/** The chat a card is in now, for work that began on it in `began`. */
-export const builderThread = (card: BuilderSessionState, began: string | null): string | null => movedTo.get(card) ?? began;
 // The cards name one person's week. They go when that person signs out.
 onAccountGone(() => clearBuilderSession());
 export const subscribeBuilderSession = (listener: () => void): (() => void) => {

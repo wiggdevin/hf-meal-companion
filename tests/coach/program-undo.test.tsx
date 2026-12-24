@@ -86,9 +86,9 @@ async function replaceRoutine() {
   expect(routines.map((r) => r.name)).not.toContain("My own day");
 }
 /** Sends the first message, which saves the new chat. */
-async function saveChat() {
-  await act(async () => { window.dispatchEvent(new CustomEvent("coach:dock-submit", { detail: { text: "Plan dinner" } })); });
-  await waitFor(() => expect(card()?.getAttribute("data-thread-id")).toBe(CHAT));
+async function saveChat(text = "Plan dinner") {
+  await act(async () => { window.dispatchEvent(new CustomEvent("coach:dock-submit", { detail: { text } })); });
+  await screen.findByText("An answer.");
 }
 /** The card is in the saved chat only: a new chat starts without one. */
 async function newChatIsEmpty() {
@@ -144,8 +144,24 @@ describe("Undo change on the coach's program card", () => {
     expect(localStorage.getItem(accountKey({ userId: USER_B, epoch: 0 }, SCHEDULE_KEY))).toBe(theirs); expect(week()).toEqual(before);
   }, 20_000);
 
-  it("follows a new chat that is saved while the program is being added", async () => {
-    await buildProgram(); saves = "hold"; tap("Add to my week"); await held(); await saveChat(); await release();
+  it("says that the week is back when it was the same week, and a routine is not", async () => {
+    await addProgram(); routines = routines.map((r) => ({ ...r, name: "My own day" })); tap("Close");
+    tap("Build a program"); await screen.findByText("What are you into?"); review(); tap("Add to my week");
+    await screen.findByRole("region", { name: "Training program added" }); saves = "conflict"; tap("Undo change");
+    expect(await screen.findByText("Change partly undone")).toBeTruthy(); expect(screen.getByText(PARTLY)).toBeTruthy();
+  }, 20_000);
+
+  it("stays closed when the person closes the card while Undo is running", async () => {
+    await replaceRoutine(); saves = "hold"; tap("Undo change"); await held(); tap("Close"); await release();
+    await waitFor(() => expect(routines.map((r) => r.name)).toContain("My own day")); expect(card()).toBeNull();
+  }, 20_000);
+
+  it.each([
+    ["with the builder open", "Plan dinner", () => {}],
+    ["after the builder was closed", "Plan dinner", () => { fireEvent.click(card()!.querySelector('button[aria-label="Close"]')!); }],
+    ["by a message that opens the builder again", "Make a meal plan for dinner", () => {}],
+  ])("follows a new chat that is saved while the program is being added, %s", async (_how, text, first) => {
+    await buildProgram(); saves = "hold"; tap("Add to my week"); await held(); first(); await saveChat(text); await release();
     expect(await screen.findByRole("region", { name: "Training program added" })).toBeTruthy();
     expect(card()?.getAttribute("data-thread-id")).toBe(CHAT); await newChatIsEmpty();
   }, 20_000);
