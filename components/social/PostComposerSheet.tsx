@@ -34,54 +34,57 @@ function useCameraRecorder(onDone: (file: File, sec: number) => void, onErr: (ms
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const recRef = useRef<MediaRecorder | null>(null);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const startedRef = useRef<number | null>(null);
-  const chunksRef = useRef<BlobPart[]>([]);
+  const timerRef = useRef<ReturnType<typeof setInterval>>(undefined);
+  // Moves on whenever a recording is abandoned, so a camera or clip that arrives late is dropped.
+  const runRef = useRef(0);
 
   const stopStream = useCallback(() => {
-    if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
-    startedRef.current = null;
+    runRef.current += 1;
+    clearInterval(timerRef.current);
     for (const t of streamRef.current?.getTracks() ?? []) t.stop();
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
+    setRecording(false);
   }, []);
-  const stop = () => {
-    if (recRef.current && recRef.current.state !== "inactive") recRef.current.stop();
-    else { stopStream(); setRecording(false); }
-  };
+  // A second tap, or a timer tick, before onstop must not abandon the finished clip.
+  const stop = () => { if (recRef.current?.state === "recording") recRef.current.stop(); };
 
   async function start() {
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       onErr("Camera recording is not supported in this browser. Upload a video file instead."); return;
     }
+    const run = ++runRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: true });
+      if (run !== runRef.current) { for (const t of stream.getTracks()) t.stop(); return; }
       streamRef.current = stream;
       if (videoRef.current) videoRef.current.srcObject = stream;
-      chunksRef.current = [];
+      const chunks: BlobPart[] = [];
       const rec = new MediaRecorder(stream);
       recRef.current = rec;
-      rec.ondataavailable = (ev) => { if (ev.data.size > 0) chunksRef.current.push(ev.data); };
+      const startedAt = Date.now();
+      rec.ondataavailable = (ev) => { if (ev.data.size > 0) chunks.push(ev.data); };
       rec.onstop = () => {
+        if (run !== runRef.current) return;
         const mime = baseMime(rec.mimeType, "video/webm");
-        const dur = startedRef.current !== null ? Math.max(1, Math.round((Date.now() - startedRef.current) / 1000)) : 1;
-        stopStream(); setRecording(false);
-        onDone(new File([new Blob(chunksRef.current, { type: mime })], "jadas-selfie.webm", { type: mime }), dur);
+        stopStream();
+        onDone(new File([new Blob(chunks, { type: mime })], "jadas-selfie.webm", { type: mime }),
+          Math.max(1, Math.round((Date.now() - startedAt) / 1000)));
       };
-      setSec(0); setRecording(true); startedRef.current = Date.now(); rec.start();
+      setSec(0); setRecording(true); rec.start();
       timerRef.current = setInterval(() => {
-        if (startedRef.current === null) return;
-        const elapsed = Math.floor((Date.now() - startedRef.current) / 1000);
+        const elapsed = Math.floor((Date.now() - startedAt) / 1000);
         setSec(elapsed);
         if (elapsed >= MAX_VIDEO_SEC) stop();
       }, 500);
     } catch {
-      stopStream(); setRecording(false);
+      if (run !== runRef.current) return;
+      stopStream();
       onErr("Could not open camera and microphone. Check permissions or upload a video file.");
     }
   }
 
-  return { videoRef, recording, sec, start, stop, stopStream, reset: () => { stopStream(); setRecording(false); } };
+  return { videoRef, recording, sec, start, stop, stopStream };
 }
 
 export default function PostComposerSheet({
@@ -113,12 +116,10 @@ export default function PostComposerSheet({
     else if (kind === "video") setKind("photo");
   };
   const {
-    videoRef, recording, sec: recordSec, start: startRec, stop: stopRec, stopStream, reset: resetCam,
+    videoRef, recording, sec: recordSec, start: startRec, stop: stopRec, stopStream,
   } = useCameraRecorder(replacePreview, setError);
-  useEffect(() => () => {
-    stopStream();
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-  }, [previewUrl, stopStream]);
+  useEffect(() => stopStream, [stopStream]);
+  useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
 
   const parsed = ings.map((r) => {
     const name = r.name.trim();
@@ -227,7 +228,7 @@ export default function PostComposerSheet({
         </div>
         <span className="text-caption text-muted">Photo or selfie video (max 60s)</span>
         <div role="group" aria-label="Media source" className="pill-in flex gap-1.5 rounded-full p-1">
-          <Chip selected={mediaMode === "upload"} onClick={() => { resetCam(); setMediaMode("upload"); }}>Upload file</Chip>
+          <Chip selected={mediaMode === "upload"} onClick={() => { stopStream(); setMediaMode("upload"); }}>Upload file</Chip>
           <Chip selected={mediaMode === "camera"} onClick={() => setMediaMode("camera")}>Record selfie video</Chip>
         </div>
         {mediaMode === "upload" ? (
