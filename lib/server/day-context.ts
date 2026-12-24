@@ -6,6 +6,7 @@ import { DEFAULT_TZ, localDateIn } from "@/lib/server/jobs";
 import { activeTargets } from "@/lib/server/targets";
 import type { CoachTurnRequest } from "@/lib/coach/types";
 import { unpacked, type ShownDay } from "@/lib/coach/shown-day";
+import type { TrainingPlan } from "@/lib/coach/training-plan";
 import { isSkipped } from "@/lib/plan/skip-override";
 import { dayHasPartialNutrition, entryMacros, planningSlotTarget, resolveDay } from "@/lib/resolve";
 import { judgePartialItems } from "@/lib/server/log-recipe-coverage";
@@ -255,10 +256,10 @@ export function withShownDay(day: DayContext, shown: ShownDay | undefined): DayC
 export const UNSEEN_PLATES = "The app picks the meals of the slots with no meal here on the phone, and this copy does not have them.";
 export const unseenPlates = (day: DayContext): boolean => day.slots.some((slot) => slot.state === "empty" && !slot.skipped);
 
-export type AccountClock = { now: string; tz: string; date: string; shown?: ShownDay };
+export type AccountClock = { now: string; tz: string; date: string; shown?: ShownDay; training?: TrainingPlan };
 export function accountClock(req: CoachTurnRequest, nowMs: number): AccountClock {
-  const { shownDay } = req, clock = clockOf(req, nowMs);
-  return shownDay ? { ...clock, shown: shownDay } : clock;
+  const { shownDay, trainingPlan } = req;
+  return { ...clockOf(req, nowMs), ...(shownDay ? { shown: shownDay } : {}), ...(trainingPlan ? { training: trainingPlan } : {}) };
 }
 function clockOf(req: CoachTurnRequest, nowMs: number): AccountClock {
   const tz = req.tz ?? DEFAULT_TZ;
