@@ -97,7 +97,7 @@ export default function LiveLift({ store: base, session, onFinished, onDiscarded
   const restOpt = () => (rest > 0 ? { restSeconds: rest } : {});
   /** One set at a time, whichever button it came from: no tap is made against a set that may yet fail, and no success clears another's error. */
   const storeSet = async (what: string, build: Parameters<typeof store.change>[1]) => {
-    storing.current = what; setSaving(what); setRefusal(null);
+    storing.current = what; setSaving(what); setRefusal(null); setSaid(""); // Emptied first, or the same words would not be read out twice.
     try { const failed = await store.change(session.id, build); setRefusal(failed); return failed; }
     finally { storing.current = null; setSaving(null); }
   };

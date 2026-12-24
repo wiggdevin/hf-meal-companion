@@ -42,6 +42,13 @@ describe("a lift that changed under the screen", () => {
     await tap("Switch or add exercise"); await chooseExercise("Row"); clock(2); await tap("Complete set 1"); await heard("Row, set 1 recorded.");
     clock(3); await tap("Add for later"); await tap("Complete Set 2 of Row"); await heard("Set recorded: Row, set 2.");
   });
+  it("says a set again when it is removed and recorded once more", async () => {
+    await lift(); await addSet(); const words = "Squat, set 1 recorded. Rest started, 1 min 30 s.";
+    const line = await waitFor(() => { const at = screen.getAllByRole("status").find((s) => s.textContent === words); expect(at).toBeTruthy(); return at!; });
+    const seen = new Set<string | null>(); const watch = new MutationObserver(() => { seen.add(line.textContent); }); watch.observe(line, { childList: true, characterData: true, subtree: true });
+    await tap("Correct Set 1 of Squat"); await tap("Remove Set 1 of Squat"); clock(1); await tap("Complete set 1"); await button("Complete set 2");
+    await waitFor(() => expect([...seen]).toEqual(["", words])); watch.disconnect();
+  });
   it("records no extra set when another tab recorded the one on the button", async () => {
     await lift(); await figures("60", "5"); await sees(SAVED); // nothing left to send, so nothing redraws the screen
     const { id } = await live(); const setId = crypto.randomUUID();
