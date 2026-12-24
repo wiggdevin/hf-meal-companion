@@ -88,6 +88,6 @@ export function asksMedicineDose(text: string): boolean {
   if (asks(clauses, MEDICINE_DOSE, MISSED, WHAT_NOW)) return true;
   if (TOOK.test(clauses.join(" "))) return false;
   // "10u" reads as "10 units", and "500mg" as "500 mg".
-  const spaced = clausesOf(plain.replace(/(?<!\d)(\d{1,3}) ?u\b/g, "$1 units").replace(/(\d)(?=(?:mg|mcg|ml|iu|units?)\b)/g, "$1 "));
+  const spaced = clausesOf(plain.replace(/(?<!\d)(\d{1,3}) ?u\b(?!\.s)/g, "$1 units").replace(/(\d)(?=(?:mg|mcg|ml|iu|units?)\b)/g, "$1 "));
   return asks(spaced, MORE_DOSE, MORE_MISSED, ASKS_WHAT_NOW) || spaced.some((c) => MISSED_WHAT_NOW.test(c.replace(/ ?\?$/, "")));
 }
