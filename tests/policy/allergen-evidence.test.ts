@@ -124,7 +124,8 @@ describe("allergenFinding: major, named, crustacean and cross-contact", () => {
     for (const text of ["Water, gluten, salt.", "Water, sugar, salt. Contains: Gluten.", "Water, sugar, salt. May contain gluten.",
       "Water, corn gluten, gluten, salt.", "Water, barley malt, gluten, salt.", "Water, rice, salt. Contains: Milk Oats Gluten.",
       "Water, sugar, _gluten_, salt.", "Water, oats and natural flavor (gluten), salt.", "Water, malt and spices (contains gluten), salt.",
-      "Water, sugar, salt. Contains:\nSoy\nCorn\nGluten.", "Water, rice, no artificial flavors, soy, gluten, malt or gluten.", "Water, sugar, salt. No milk, contains gluten and soy."]) {
+      "Water, sugar, salt. Contains:\nSoy\nCorn\nGluten.", "Water, rice, no artificial flavors, soy, gluten, malt or gluten.", "Water, sugar, salt. No milk, contains gluten and soy.",
+      "Water, sugar, salt.\nNo artificial flavors or colors\nContains gluten.", "No artificial flavors\nWater, gluten, sugar and salt."]) {
       expect(complete(text), text).toBe(true);
       expect(af("wheat", { ingredientsText: text }), text).toMatchObject(open);
       expect(af("wheat", { stored: NL, ingredientsText: text }), text).toMatchObject(open);
