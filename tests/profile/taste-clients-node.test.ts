@@ -93,6 +93,12 @@ const LOCAL_FLAGS: readonly [string, string[], (string | null)?][] = [
   ["Not halal, I don't eat it", ["halal"]], ["Non-kosher food is forbidden for me", ["kosher"]], ["I don't eat no meat", ["vegetarian"]],
   ["The snacks were not vegan so I skipped them", ["vegan"]], ["Nothing that is not kosher", ["kosher"]],
   ["We don't keep kosher except at home", ["kosher"]], ["I'm not vegan while travelling", ["vegan"]], ["Used to be vegetarian, still am", ["vegetarian"]],
+  ["I'm not vegan at weekends", ["vegan"]], ["Nobody can say I'm not kosher", ["kosher"]],
+  ["I'm not vegetarian, but I do not eat meat", ["vegetarian"]], ["I'm not vegetarian but I don't eat red meat", ["vegetarian"]],
+  ["I'm not vegetarian, I just avoid meat", ["vegetarian"]], ["I'm not vegetarian and I stay away from chicken and meat", ["vegetarian"]],
+  ["I'm not vegan but I don't eat animal products", ["vegan"]], ["I'm not vegetarian, I love meat", []],
+  ["I used to be vegetarian and I'm starting again", ["vegetarian"]], ["I used to be vegan, going back to it", ["vegan"]],
+  ["I'm not vegan, mostly", ["vegan"]], ["I'm not vegetarian, but I eat like one", ["vegetarian"]], ["I'm not vegan, I eat everything", []], ["I don't keep kosher, only at home", ["kosher"]],
   ["No meat except fish sauce", ["pescatarian", "vegetarian"]], ["No meat except fish, and lately no fish", ["pescatarian", "vegetarian"]],
   ["No meat except fish", ["pescatarian"]], ["No meat, no fish", ["vegetarian"]], ["My wife is pescatarian, I don't eat meat", ["pescatarian", "vegetarian"]],
 ];
