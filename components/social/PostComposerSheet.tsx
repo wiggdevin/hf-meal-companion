@@ -16,6 +16,8 @@ import type { PostKind, SocialPostView, Tribe } from "@/lib/social/types";
 
 const MAX_VIDEO_SEC = 60;
 const MAX_GRAMS = 5000;
+/** The server refuses Matroska, which some browsers record by default. Best first: H.264 plays on every phone. */
+const RECORD_TYPES = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"];
 const POST_KINDS: readonly PostKind[] = ["photo", "video", "recipe", "routine", "tip"];
 const MACROS = [
   ["kcal", "post-kcal", "Calories (kcal)"], ["proteinG", "post-protein", "Protein (g)"],
@@ -61,7 +63,8 @@ function useCameraRecorder(onDone: (file: File, sec: number) => void, onErr: (ms
       streamRef.current = stream;
       if (videoRef.current) videoRef.current.srcObject = stream;
       const chunks: BlobPart[] = [];
-      const rec = new MediaRecorder(stream);
+      const mimeType = RECORD_TYPES.find((type) => MediaRecorder.isTypeSupported?.(type));
+      const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       recRef.current = rec;
       const startedAt = Date.now();
       rec.ondataavailable = (ev) => { if (ev.data.size > 0) chunks.push(ev.data); };
