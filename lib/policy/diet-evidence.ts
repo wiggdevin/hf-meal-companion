@@ -30,6 +30,8 @@ const ANIMAL_EXTRA_WORDS = split("honey|gelatin|gelatine|lard|tallow|suet|carmin
 const ALCOHOL_WORDS = split("alcohol|ethanol|wine|wines|beer|beers|ale|lager|rum|vodka|whiskey|whisky|bourbon|brandy|cognac|gin|tequila|mezcal|sake|mirin|liqueur|liquor|sherry|vermouth|champagne|prosecco|hard cider|soju|shochu|baijiu");
 const ALCOHOL_EXCLUSIONS = split("wine vinegar|sugar alcohol|sugar alcohols|alcohol-free|alcohol free|ginger ale|root beer|ginger beer|birch beer|sherry vinegar|champagne vinegar");
 const ALCOHOL_UNCERTAIN = split("natural|artificial|flavor|flavour|flavors|flavours|flavoring|flavorings|flavouring|flavourings|extract|extracts|fermented|cider|kombucha|kefir|sauce|sauces|miso|tamari|shoyu");
+/** Brewed foods: the alcohol forms in the making, so the label never lists it. */
+const BREWED_NAMES = split("cider|ciders|kombucha|kombuchas|kefir|kvass|mead|ales|lagers|stout|porter|pilsner|pilsener|hefeweizen|hard seltzer|hard lemonade|makgeolli|soy sauce|soy-sauce|soya sauce|tamari|shoyu|miso|fermented|vanilla extract");
 const SEAFOOD_NAME_EXCLUSIONS = split("oyster mushrooms|oyster mushroom|crab apples|crab apple|crabapples|crabapple");
 type TextFacet = "meat" | "pork" | "beef" | "shellfish" | "fish_seafood" | "animal_product" | "alcohol";
 const RELATED_ALLERGENS: Record<TextFacet, readonly string[]> = {
@@ -84,7 +86,8 @@ function classRulesOut(facet: TextFacet, e: DietEvidence): boolean {
 }
 const alcoholLabelRulesOut = (e: DietEvidence): boolean =>
   e.ingredientsTextIsLabel !== false && looksLikeCompleteList(e.ingredientsText, { verbatim: true })
-  && !names((e.ingredientsText ?? "").toLowerCase(), ALCOHOL_UNCERTAIN);
+  && !names((e.ingredientsText ?? "").toLowerCase(), ALCOHOL_UNCERTAIN)
+  && !names((e.foodName ?? "").toLowerCase(), BREWED_NAMES, ["cider vinegar"]);
 function classNames(facet: TextFacet, e: DietEvidence): boolean {
   const label = wholeFoodOf(e)?.label;
   if (facet === "meat") return label === "poultry" || label === "red meat";
