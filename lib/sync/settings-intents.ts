@@ -7,7 +7,7 @@ export const [SETTINGS_ENTITY, USER_SETTINGS_KEY, BASELINE_KEY, HELD_INTENTS_KEY
 
 export type SettingsRow = Record<string, unknown>;
 export type SetDelta = { add: string[]; remove: string[] };
-export type SettingsIntent = { key: string; value: unknown; sub?: string[]; delta?: SetDelta; fill?: true };
+export type SettingsIntent = { key: string; value: unknown; sub?: string[]; delta?: SetDelta; flags?: SetDelta; fill?: true };
 export type SettingsGeneration = { intents: SettingsIntent[]; generation: number };
 export type SettingsOp = OutboxOp & Partial<SettingsGeneration>;
 export type SettingsBaseline = { row: SettingsRow; rev: number | null; generation: number; intents: SettingsIntent[]; sent: string | null };
@@ -25,6 +25,8 @@ const SERVER_OWNED = new Set(["user_id", "rev", "seq", "created_at", "updated_at
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isStrArr = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
+const strings = (v: unknown): string[] => (isStrArr(v) ? v : []);
+const isDelta = (d: unknown) => d === undefined || (isObj(d) && isStrArr(d.add) && isStrArr(d.remove));
 const has = (o: Record<string, unknown>, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 const isServerWritable = (k: string) => k === "cuisines" || SUBKEYED.has(k);
 const neverSawRow = (s: SettingsBaseline) => s.rev === null || s.rev === 0;
@@ -32,7 +34,7 @@ const sameValue = (a: unknown, b: unknown) => Object.is(a, b) || (typeof a === "
 const unmetIntents = (row: SettingsRow, intents: readonly SettingsIntent[]) => intents.filter((i) => !i.fill || !isFilled(row[i.key]));
 const isIntent = (v: unknown): v is SettingsIntent => typeof v === "object" && v !== null && typeof (v as SettingsIntent).key === "string";
 const storedIntent = (i: SettingsIntent): SettingsIntent =>
-  (i.sub === undefined || isStrArr(i.sub)) && (i.delta === undefined || (isObj(i.delta) && isStrArr(i.delta.add) && isStrArr(i.delta.remove))) ? i : { key: i.key, value: i.value };
+  (i.sub === undefined || isStrArr(i.sub)) && isDelta(i.delta) && isDelta(i.flags) ? i : { key: i.key, value: i.value };
 
 export const isFilled = (v: unknown): boolean => (typeof v === "string" ? v.trim() !== "" : v !== null && v !== undefined);
 export const pendingSettingsOps = (ops: readonly OutboxOp[]): SettingsOp[] =>
@@ -45,7 +47,7 @@ const composeDelta = (a: SetDelta, b: SetDelta): SetDelta => ({
   remove: [...new Set([...a.remove.filter((k) => !b.add.includes(k)), ...b.remove])],
 });
 function applyDelta(base: unknown, delta: SetDelta, cap: number): string[] {
-  const out = (isStrArr(base) ? base : []).filter((k) => !delta.remove.includes(k));
+  const out = strings(base).filter((k) => !delta.remove.includes(k));
   for (const k of delta.add) if (!out.includes(k) && out.length < cap) out.push(k);
   return out;
 }
@@ -56,13 +58,16 @@ const tasteList = (taste: unknown): string[] | null =>
 function editIntent(key: string, before: unknown, after: unknown): SettingsIntent {
   if (key === "cuisines" && isStrArr(before) && isStrArr(after)) return { key, value: after, delta: deltaOf(before, after) };
   if (key === "companions_hidden" && (before === undefined || isStrArr(before)) && isStrArr(after)) return { key, value: after, delta: deltaOf(before ?? [], after) };
-  if (SUBKEYED.has(key) && isObj(before) && isObj(after)) {
-    const sub = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => !sameValue(before[k], after[k]));
+  if (SUBKEYED.has(key) && (isObj(before) || !before) && isObj(after)) {
+    const old = isObj(before) ? before : {};
+    // Diet rules are saved as the rules added and removed here, so a rule this phone never showed cannot be cleared by it.
+    const rules = deltaOf(strings(old.flags), strings(after.flags)), flags = rules.add.length + rules.remove.length > 0 ? { flags: rules } : {};
+    const sub = [...new Set([...Object.keys(old), ...Object.keys(after)])].filter((k) => k === "flags" ? flags.flags : !sameValue(old[k], after[k]));
     if (key === "diet_prefs" && sub.includes("taste") && has(after, "taste")) {
-      const [was, now] = [tasteList(before.taste), tasteList(after.taste)];
-      if (was !== null && now !== null) return { key, value: after, sub, delta: deltaOf(was, now) };
+      const [was, now] = [tasteList(old.taste), tasteList(after.taste)];
+      if (was !== null && now !== null) return { key, value: after, sub, delta: deltaOf(was, now), ...flags };
     }
-    return { key, value: after, sub };
+    return { key, value: after, sub, ...flags };
   }
   return { key, value: after };
 }
@@ -74,7 +79,8 @@ function applyIntent(current: unknown, intent: SettingsIntent): unknown {
   if (!intent.sub || !isObj(intent.value)) return intent.value;
   const next: Record<string, unknown> = isObj(current) ? { ...current } : {};
   for (const k of intent.sub) {
-    if (!has(intent.value, k)) delete next[k];
+    if (k === "flags" && intent.flags) next.flags = applyDelta(next.flags, intent.flags, Infinity);
+    else if (!has(intent.value, k)) delete next[k];
     else if (k === "taste" && intent.delta) next.taste = { dislikes: applyDelta(isObj(next.taste) ? next.taste.dislikes : undefined, intent.delta, SET_CAPS.tasteDislikes) };
     else next[k] = intent.value[k];
   }
@@ -85,11 +91,11 @@ function composeIntents(a: SettingsIntent, b: SettingsIntent): SettingsIntent {
   const { key, value } = b;
   if (b.fill) return b;
   if (SET_COLUMNS.has(key)) return a.delta && b.delta ? { key, value, delta: composeDelta(a.delta, b.delta) } : { key, value };
-  if (!a.sub || !b.sub) return { key, value };
-  const sub = [...new Set([...a.sub, ...b.sub])];
-  const [early, late] = [a.sub.includes("taste"), b.sub.includes("taste")];
-  const delta = !late ? a.delta : !early ? b.delta : a.delta && b.delta ? composeDelta(a.delta, b.delta) : undefined;
-  return delta && sub.includes("taste") ? { key, value, sub, delta } : { key, value, sub };
+  const [early, late] = [a.sub, b.sub];
+  if (!early || !late) return { key, value };
+  const joined = (k: string, x?: SetDelta, y?: SetDelta) => !late.includes(k) ? x : !early.includes(k) ? y : x && y && composeDelta(x, y);
+  const [delta, flags] = [joined("taste", a.delta, b.delta), joined("flags", a.flags, b.flags)];
+  return { key, value, sub: [...new Set([...early, ...late])], ...(delta ? { delta } : {}), ...(flags ? { flags } : {}) };
 }
 
 export const upgradeIntents = (row: SettingsRow, intents: readonly SettingsIntent[]) =>
@@ -191,7 +197,18 @@ export const settingsMirror = (state: SettingsBaseline | null, sent: SettingsOp 
 
 export function looseRecovery(row: SettingsRow, queued: readonly SettingsOp[]): SettingsIntent[] {
   let intents: SettingsIntent[] = [];
-  for (const op of queued) intents = foldQueued(row, intents, op.payload, (op.intents ?? []).filter((i) => isIntent(i) && i.fill));
+  // Without a baseline a queued diet is compared with the write before it. Only a write on this very row can be compared with the row.
+  let [diet, shown] = [row.diet_prefs, queued[0]?.base_rev === row.rev ? row.diet_prefs : null];
+  for (const op of queued) {
+    let payload = op.payload;
+    if (isObj(diet) && has(payload, "diet_prefs")) {
+      const sent = payload.diet_prefs ?? {};
+      diet = applyIntent(diet, editIntent("diet_prefs", shown, sent));
+      shown = sent;
+      payload = { ...payload, diet_prefs: diet };
+    }
+    intents = foldQueued(row, intents, payload, (op.intents ?? []).filter((i) => isIntent(i) && i.fill));
+  }
   return unmetIntents(row, intents).filter((i) => i.key !== "time_zone" || isFilled(i.value));
 }
 
