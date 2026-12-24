@@ -186,7 +186,7 @@ export default function LiveLift({ store: base, session, onFinished, onDiscarded
           resting={session.rest !== null}>
           {restPanel}
           <CoachOnStage h={h} exercise={draft.exercise} resting={session.rest !== null} onAway={goOn} /></MovementStage>
-        {guide?.mode === "interval" && guide.workSeconds < 600 && <IntervalTimer h={h} sessionId={session.id}
+        {guide?.mode === "interval" && guide.workSeconds < 600 && <IntervalTimer key={key} h={h} sessionId={session.id}
           workSeconds={guide.workSeconds} restSeconds={guide.restSeconds} totalRounds={guide.rounds} holdOnly={guide.holdOnly} onState={setPhase} />}
         <CardFrame as="section" aria-label={draft.exercise}>
           {past && nextUp && <Button variant="primary" size="lg" block {...held} onClick={() => go(nextUp)}>

@@ -80,6 +80,41 @@ describe("MovementStage and IntervalTimer", () => {
       <IntervalTimer h={h} sessionId="sess-over" workSeconds={40} restSeconds={20} totalRounds={3} onState={setPhase} /></>; }
     render(<Lift />); await screen.findByText("Now rest"); expect(screen.getByText("REST")).toBeTruthy();
   });
+  describe("the interval timer after the phone was locked: 3 rounds of 40 s work and 20 s rest", () => {
+    const NOON = Date.parse("2027-03-10T12:00:00.000Z"), shown = () => screen.getByRole("timer").parentElement!.textContent;
+    /** The phone was locked in round 1 and comes back this many seconds after the timer was started. */
+    const back = async (seconds: number) => { vi.setSystemTime(NOON + seconds * 1000);
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); }); await act(async () => { await new Promise((go) => setTimeout(go, 20)); }); };
+    const start = async (includeReady = false) => {
+      render(<IntervalTimer h={bind()} sessionId="s" workSeconds={40} restSeconds={20} totalRounds={3} includeReady={includeReady} />);
+      tap(/^Start/); await back(1);
+    };
+    beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOON); });
+    afterEach(() => { vi.useRealTimers(); });
+    it.each([
+      [45, "REST0:15Round 1 of 3", "Rest started."], [70, "WORK0:30Round 2 of 3", "Round 2 work started."],
+      [100, "REST0:20Round 2 of 3", "Rest started."], [130, "WORK0:30Round 3 of 3", "Round 3 work started."],
+      [180, "DONE0:403 rounds", "Interval rounds complete."],
+    ])("%i seconds after the start it shows %s", async (seconds, readout, said) => {
+      await start(); expect(shown()).toBe("WORK0:39Round 1 of 3");
+      await back(seconds); expect([shown(), screen.getByRole("status").textContent]).toEqual([readout, said]);
+    });
+    it("says so too when the lift was closed in between, and Start begins again", async () => {
+      await start(true); cleanup(); vi.setSystemTime(NOON + 600_000);
+      render(<IntervalTimer h={bind()} sessionId="s" workSeconds={40} restSeconds={20} totalRounds={3} />);
+      await back(600); expect(shown()).toBe("DONE0:403 rounds"); tap("Start (5 s ready)"); expect(shown()).toBe("GET READY0:05Round 1 of 3");
+      tap("Reset"); expect(shown()).toBe("READY0:403 rounds");
+    });
+    it("stays where it is while it is paused, and Next phase counts from the tap", async () => {
+      await start(); tap("Pause timer"); await back(180); expect(shown()).toBe("WORK0:39Round 1 of 3");
+      tap("Resume timer"); tap("Next phase"); expect(shown()).toBe("REST0:20Round 1 of 3");
+    });
+    it("goes on from now when the phone's clock was set back", async () => {
+      vi.useFakeTimers({ toFake: ["Date", "performance"] }); vi.setSystemTime(NOON); await start();
+      await back(-3600); vi.advanceTimersByTime(40_000); await back(-3560); expect(shown()).toBe("REST0:20Round 1 of 3");
+      vi.advanceTimersByTime(5_000); await back(-3555); expect(shown()).toBe("REST0:15Round 1 of 3");
+    });
+  });
 });
 
 describe("the button to start, right after a program is added on a Wednesday", () => {
