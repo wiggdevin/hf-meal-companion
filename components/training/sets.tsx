@@ -6,7 +6,8 @@ import { DisclosurePanel } from "@/components/ui/Disclosure";
 import Field from "@/components/ui/Field";
 import Tag from "@/components/ui/Tag";
 import type { WeightUnit } from "@/lib/health/units";
-import type { DistanceUnit, LoadKind, SetDraft, TrainingPrefs } from "@/lib/training/device-prefs";
+import { loadStore } from "@/lib/store";
+import { readTrainingPrefs, type DistanceUnit, type LoadKind, type SetDraft, type TrainingPrefs } from "@/lib/training/device-prefs";
 import { loadText, parseFigure, repsText, setText, sideText, toMetres, type Typed } from "@/lib/training/figures";
 import type { PriorPerformance, TrainingSession, TrainingSet } from "@/lib/training/schema";
 import { exerciseKey, liveSets, MAX_DISTANCE_M, MAX_LOAD, MAX_SESSION_KCAL, refuseChanged, refuseUnlessActive, SET_FIGURES, setNumber } from "@/lib/training/shared";
@@ -138,7 +139,8 @@ function SetEditor({ store, session, set, name, live, storing, onDone, onEdit, o
   storing: boolean; onDone: () => void; onEdit: () => void; onStoring: (on: boolean) => void;
 }) {
   const [seen] = useState(set);
-  const [draft, setDraft] = useState<SetDraft>(() => draftOf(set, set.suggestion?.unit ?? "kg"));
+  const [draft, setDraft] = useState<SetDraft>(() =>
+    draftOf(set, set.suggestion?.unit ?? draftUnit(session, readTrainingPrefs(store.h), loadStore().settings.weightUnit)));
   const sending = useRef(false);
   const edit = (next: SetDraft) => { onEdit(); setDraft(next); };
   const [refusal, setRefusal] = useState<Refusal>(null);

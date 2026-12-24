@@ -101,6 +101,11 @@ describe("live lift, sets, rest and pause", () => {
     await discardHere("Discard lift"); await waitDiscarded(); expect(db.workouts(USER_ID)).toEqual([]);
     await tap("Start lift"); await chooseExercise("Row"); expect((await button("kg")).getAttribute("aria-pressed")).toBe("true");
   });
+  it.each([["during the lift", false], ["after the finish", true]])("a weight added later takes the lift's unit, %s", async (_, finished) => {
+    await lift(); type("Reps", "5"); await tap("Complete set 1"); await button("Complete set 2"); if (finished) await finishLift(30);
+    await tap("Correct Set 1 of Squat"); await editSet("Weight", "135"); await sees("135 lb, 5 reps");
+    expect((await held())[0].session.sets).toMatchObject([{ load: 135, unit: "lb", reps: 5 }]);
+  });
   it("last time fills only on tap; suggestion is never auto-recorded", async () => {
     await lift(); await addSet("80", "3"); await finishLift(30); await sees(SAVED);
     await tap("Close"); await tap("Start lift"); await chooseExercise(" squat ");
