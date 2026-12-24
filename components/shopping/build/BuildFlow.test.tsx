@@ -27,12 +27,14 @@ vi.mock("@/lib/shopping/build-rank-client", () => ({
     : { items, provenance: { ai: false, source: "app" } },
 }));
 vi.mock("@/lib/shopping-client", () => ({
+  ShoppingStaleRevision: class ShoppingStaleRevision extends Error {},
   listPantry: async () => [{ name: "Oats" }],
   createShoppingPeriod: (...a: unknown[]) => fx.create(...a), previewShopping: (...a: unknown[]) => fx.preview(...a),
   acceptShopping: (...a: unknown[]) => fx.accept(...a), addManualShoppingLine: (...a: unknown[]) => fx.addLine(...a),
 }));
 vi.mock("@/lib/shopping/list-client", () => ({ renameShoppingPeriod: (...a: unknown[]) => fx.rename(...a) }));
 import BuildListCard, { listLocale } from "@/components/shopping/BuildListCard";
+import { ShoppingStaleRevision } from "@/lib/shopping-client";
 const food = (id: string, name: string, status: Food["status"]) => ({
   id, name, role: "protein", unit: "g", perUnit: { protein: 1, carbs: 0, fat: 0 }, status, updatedAt: "2026-10-01T00:00:00Z",
 }) as Food;
@@ -119,6 +121,21 @@ describe("BuildListCard", () => {
       fx.addLine.mockRejectedValue(new Error("offline")); await open(); await toSave(); await click("Close");
       expect(events).toEqual(["shopping-list-saved:period-1"]);
     }));
+  it("saves a new plan after the server refused the old one, but not after a lost answer", async () => {
+    const replan = () => go("Change days", "Plan these days", "Yes to the rest", "Next: stores", "Skip", "Save list");
+    const tryTwice = async (first: Error) => {
+      fx.accept.mockReset().mockRejectedValueOnce(first).mockResolvedValue({ period: { id: "period-1", revision: 1 }, lines: [] });
+      fx.preview.mockResolvedValueOnce({ previewId: "p1", blockingIssues: [], choices: [choice("meal-1", "r1", "Shakshuka")] })
+        .mockResolvedValueOnce({ previewId: "p2", blockingIssues: [], choices: [choice("meal-1", "r1", "Shakshuka")] });
+      await open(); await toSave(); await replan();
+      return fx.accept.mock.calls.map(([previewId, requestId]) => [previewId, requestId]);
+    };
+    const refused = await tryTwice(new ShoppingStaleRevision());
+    expect(refused.map(([previewId]) => previewId)).toEqual(["p1", "p2"]); expect(refused[0][1]).not.toBe(refused[1][1]);
+    has("List saved. It's open below."); cleanup();
+    expect((await tryTwice(new Error("timeout"))).map(([previewId]) => previewId)).toEqual(["p1"]);
+    has(/may have saved on the last try/);
+  });
   it("handles meal-plan failure (retry days or foods-only save) and AI ranked badge", async () => {
     fx.preview.mockRejectedValueOnce(NO_RECIPES);
     await open(); await go("Skip", "Yes to the rest", "Next: meals");

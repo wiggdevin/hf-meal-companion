@@ -12,6 +12,7 @@ import Field from "@/components/ui/Field";
 import Notice from "@/components/ui/Notice";
 import RuleMark from "@/components/ui/RuleMark";
 import Tag from "@/components/ui/Tag";
+import { ShoppingStaleRevision } from "@/lib/shopping-client";
 import { sourceLabel, type BuildCandidate } from "@/lib/shopping/build-candidates";
 import { BUILD_STEPS, buildReducer, canSwapMeals, deckCounter, deckDone, initialBuildState, MAX_MEAL_ROUNDS,
   newSaveProgress, noMeals, planDraftProblem, previewInput, runSave, savePlan, saveSummary, saveTarget,
@@ -107,7 +108,11 @@ export default function BuildFlow({ accountId, countryCode, mealCount, initialDr
       if (!live.current) return;
       const periodId = res.progress.period!.id;
       if (res.status === "done") { announce(periodId); onSaved(periodId); } else setSaveStatus({ kind: "partial", failed: res.failed });
-    } catch (c) { if (live.current) setSaveStatus({ kind: "error", message: errMsg(c, "The list did not save. Try again.") }); }
+    } catch (c) {
+      // A refused plan made no list, so the next plan may be saved. A lost answer keeps the guard in runSave.
+      if (c instanceof ShoppingStaleRevision) progress.current = null;
+      if (live.current) setSaveStatus({ kind: "error", message: errMsg(c, "The list did not save. Try again.") });
+    }
   }
   const deckView = (label: string, done: boolean, counter: string, name: string,
     title: ReactNode, meta: ReactNode, detail: ReactNode, doneNode: ReactNode) => done ? doneNode : (
