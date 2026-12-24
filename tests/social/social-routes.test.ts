@@ -206,7 +206,7 @@ describe("JADOS social end-to-end route behavior", () => {
     }));
     expect(rejText.status).toBe(422);
     expect(await rejText.json()).toMatchObject({ error: "jadas_quality_gate", message: JADAS_QUALITY_GATE_MESSAGE });
-    expect(db.removedPaths).toContain(upJson.path);
+    expect(db.storageFiles.size).toBe(0);
     expect(JSON.stringify(db.tables["social.moderation_audit"])).not.toContain("toxic_slur");
 
     const nudePath = `${profAId}/nude.jpg`;
@@ -217,7 +217,7 @@ describe("JADOS social end-to-end route behavior", () => {
     }));
     expect(rejMedia.status).toBe(422);
     expect((await rejMedia.json()).message).toBe(JADAS_QUALITY_GATE_MESSAGE);
-    expect(db.removedPaths).toContain(nudePath);
+    expect(db.storageFiles.size).toBe(0);
 
     const swimPath = `${profAId}/swimwear.jpg`;
     db.storageFiles.set(swimPath, "ZmFrZS1qcGc=");
@@ -250,10 +250,28 @@ describe("JADOS social end-to-end route behavior", () => {
       ["tip", "b.jpg", "video/mp4"], ["photo", "c.mp4", "video/mp4"], ["recipe", "d.mp4"], ["video", "e.jpg", "video/mp4"],
       ["video", "f.jpg", "image/jpeg"], ["video", "g.mp4", "image/jpeg"], ["video", "h.mp4"],
       ["video", "j.mp4", "video/webm"], ["tip", "k.mp4", "image/jpeg"],
+      ["tip", "l.webm", "video/webm"], ["photo", "m.constructor", "video/mp4"],
     ];
     for (const args of refused) expect([args, (await send(...args)).status]).toEqual([args, 400]);
-    expect([...db.storageFiles.keys()].filter((k) => /-[b-k]\./.test(k))).toEqual([]);
-    for (const kind of ["video", "tip"]) expect((await send(kind, "i.webm", "video/webm")).status).toBe(201);
+    expect(db.storageFiles.size).toBe(4);
+    expect((await send("video", "i.webm", "video/webm")).status).toBe(201);
+  });
+
+  it("publishes under a name the upload link does not reach, so a reviewed file cannot be swapped", async () => {
+    await setupAdultUsers();
+    const db = ctx.db!, mine = String(db.tables["social.profiles"][0].public_profile_id);
+    const mediaPath = `${mine}/up.jpg`, posterPath = `${mine}/poster.jpg`;
+    const post = (over: Record<string, unknown> = {}) => postsRoute.POST(req(`${BASE_URL}/posts`, "POST", {
+      kind: "photo", caption: "Lunch", tribe: "sweet", mediaPath, posterPath, mimeType: "image/jpeg", ...over }));
+    db.storageFiles.set(mediaPath, "cmV2aWV3ZWQ="); db.storageFiles.set(posterPath, "cG9zdGVy");
+    expect((await post()).status).toBe(201);
+    const [row] = db.tables["social.posts"] as Array<{ media_path: string; poster_path: string }>;
+    for (const taken of [row.media_path, row.poster_path]) expect(taken).toMatch(new RegExp(`^${mine}/[0-9a-f-]{36}\\.jpg$`));
+    expect(db.storageFiles.has(mediaPath)).toBe(false); expect(db.storageFiles.has(posterPath)).toBe(false);
+    expect((await post()).status).toBe(400);
+    db.storageFiles.set(mediaPath, "c3dhcHBlZA=="); db.storageFiles.set(posterPath, "c3dhcHBlZA==");
+    expect((await post({ kind: "video" })).status).toBe(400);
+    expect(db.storageFiles.get(row.media_path)).toBe("cmV2aWV3ZWQ="); expect(db.storageFiles.get(row.poster_path)).toBe("cG9zdGVy");
   });
 
   it("supports feed filtering/pagination and enforces recipe cloning dietary/Avoid safety", async () => {
@@ -380,9 +398,10 @@ describe("JADOS social end-to-end route behavior", () => {
       mimeType: "image/jpeg", previewFramesBase64: ["ZmFrZS1qcGc="], tribe: "sweet",
     }));
     expect(res.status).toBe(201);
-    expect(db.tables["social.posts"].some((p) => p.media_path === keepMedia)).toBe(true);
-    expect(db.removedPaths).not.toContain(keepMedia);
-    expect(db.storageFiles.has(keepMedia)).toBe(true);
+    const kept = String(db.tables["social.posts"][0].media_path);
+    expect(db.tables["social.posts"][0].status).toBe("published");
+    expect(db.removedPaths).toEqual([]);
+    expect(db.storageFiles.has(kept)).toBe(true);
 
     db.tables["public.social_metric_consents"].push({ user_id: USER_1, metric: "active_streak", enabled: true, consent_version: 1 });
     db.tables["social.profile_badges"].push({
