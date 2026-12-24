@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 /** The joined-up day on Train: plan, food and sleep in one card, and the finish moment. Synthetic data only. */
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import TrainingArea from "@/components/training/TrainingArea";
+import { markAccountReady } from "@/lib/device/account";
 import { PROGRAM_DOC_KEY } from "@/lib/training/active-program";
 import { account, macrosOf, saved } from "@/lib/rebalance/__fixtures__/days";
 import { writeAccountItem } from "@/lib/device/account-storage";
@@ -60,6 +63,12 @@ describe("your day", () => {
     const { guard } = plans.save.mock.lastCall![2] as { guard: (d: unknown) => void };
     expect(() => guard({ dayTypeOverride: "rest" })).toThrow(); expect(() => guard(undefined)).not.toThrow(); clock(24 * 60); expect(() => guard(undefined)).toThrow();
     expect(offer()).toBeNull();
+  });
+  it("does not read the day again when only the page around it is drawn again", async () => {
+    food(); program(2); body.dynamic = daily(); const asked = vi.spyOn(globalThis, "fetch"), reads = () => asked.mock.calls.filter(([url]) => String(url).startsWith("/api/nutrition/dynamic?")).length;
+    markAccountReady(h); const page = render(createElement(TrainingArea)); await button("Fuel today as a training day"); const before = reads(); expect(before).toBeGreaterThan(0);
+    for (let n = 0; n < 3; n += 1) { page.rerender(createElement(TrainingArea)); await act(async () => undefined); }
+    expect(reads()).toBe(before);
   });
   it.each<[string, unknown]>([["is unreadable", null], ["runs", daily({ status: "active", baseline: macrosOf(2000), dynamic: macrosOf(2180), delta: macrosOf(180), exercise: { addedKcal: 180 }, summary: "Your lift added 180." })],
     ["is on hold", daily({ status: "held" })], ["fails on the server", new Response(JSON.stringify({ error: "unavailable" }), { status: 503 })], ["answers for another day", daily({ date: "2027-03-09" })], ["is off for a target changed on another device", daily({ baseline: macrosOf(1800) })]])("offers no training food while the daily adjustment %s", async (_, answer) => {
