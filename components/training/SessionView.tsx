@@ -24,8 +24,12 @@ export default function SessionView({ store, held, onFinished, onDiscarded, onCl
 }
 function LiveRun({ store, session, onFinished, onDiscarded }: LiveProps) {
   const { h } = store;
-  const [draft, setDraft] = useState<RunDraft>(() => readRunDraft(h, session.id) ?? { unit: preferredDistance(h), distance: null, effort: null });
-  const { unit, distance: typed, effort: typedEffort } = draft;
+  const [kept] = useState(() => readRunDraft(h, session.id));
+  const [draft, setDraft] = useState<RunDraft>(() => kept ?? { unit: preferredDistance(h), distance: null, effort: null });
+  const { unit } = draft;
+  // A figure that comes back after a reload gives way to a newer one from another device; it counts again once it is typed again.
+  const counts = <T extends { baseRev: number }>(part: T | null, back?: T | null) => (part && part === back && part.baseRev < session.detailsRev ? null : part);
+  const typed = counts(draft.distance, kept?.distance), typedEffort = counts(draft.effort, kept?.effort);
   // Kept on this phone as it is typed: a reload, or a look at another screen, loses nothing.
   const change = (patch: Partial<RunDraft>) => { const next = { ...draft, ...patch }; setDraft(next); keepRunDraft(h, session.id, next); };
   const [said, setSaid] = useState("");

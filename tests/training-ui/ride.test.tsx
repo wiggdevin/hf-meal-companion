@@ -78,6 +78,13 @@ describe("rides, endurance plan and strength program launch", () => {
     await tap("Finish ride"); await confirm("Finish");
     await waitFor(() => expect(db.sessions(USER_ID)).toMatchObject([{ status: "finished", rpe: 8 }]));
   });
+  it("after a reload a newer effort from another device shows, and what is typed over it is recorded", async () => {
+    await openLane3Train(); await tap("Start ride"); await sees(SAVED); await wait(10); type(EFFORT, "4"); const s = await live();
+    await elsewhere(s.id, { type: "details", opId: crypto.randomUUID(), at: new Date().toISOString(), baseRev: s.detailsRev, patch: { rpe: 8 } });
+    await reopenLane3(); await waitFor(() => expect(inputVal(EFFORT)).toBe("8")); type(EFFORT, "5");
+    await tap("Finish ride"); await confirm("Finish");
+    await waitFor(() => expect(db.sessions(USER_ID)).toMatchObject([{ status: "finished", rpe: 5 }]));
+  });
   it("logged by hand: says ride throughout, gives the keyboard back, and is listed as a ride", async () => {
     await openLane3Train(); await tap("Log ride"); await sees("Log a ride"); await sees(HINT);
     await tap("Save ride"); await sees("Enter how long the ride took.");
