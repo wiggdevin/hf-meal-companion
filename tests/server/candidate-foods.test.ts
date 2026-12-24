@@ -98,6 +98,13 @@ it("a ref on the rules' avoid list excludes its family like an Avoid mark; anoth
   expect(await admitted(["ref-usda"])).toEqual(["white-rice-cooked", "salmon-wild-sockeye-cooked"]);
   expect(await admitted(["ref-theirs"])).toEqual(probe);
 });
+it("a failed read of an avoided ref's name admits nothing", async () => {
+  const fake = db({ world: "open" }, ["user_foods"]);
+  fake.tables.user_food_prefs = fake.tables.user_food_prefs.filter((row) => row.status !== "avoid");
+  addRef(fake, "ref-rice", { id: "rice", user_id: A, name: "Rice, jasmine", per_100g: null });
+  const run = (refs: string[]) => { fake.tables.constraint_profiles[0].avoid_food_ref_ids = refs; return code(candidateFoods(fake.client, A)); };
+  expect([await run([]), await run(["ref-rice"])]).toEqual(["admitted", "503 admission_unavailable"]);
+});
 it("catalog description or nutrient change is followed by fresh admission", async () => {
   const fake = db();
   addRef(fake, "ref-cat", null, 77);

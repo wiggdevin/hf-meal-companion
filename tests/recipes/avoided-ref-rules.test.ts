@@ -38,3 +38,13 @@ it.each<[string, string | null, string[], string]>([
   Object.assign(state, { line, avoid: { [A]: avoid, [B]: [] } });
   expect([await status(A), await status(B)]).toEqual([expected, "eligible"]);
 });
+
+it("a failed read of the avoided name gives no answer", async () => {
+  const { client } = db();
+  const from = client.from.bind(client);
+  (client as unknown as { from: unknown }).from = (table: string) => table === "user_foods"
+    ? stubClient(() => ({ data: null, error: { message: "down", code: "XX000" } })).from(table) : from(table);
+  Object.assign(state, { line: "ref-catalog", avoid: { [A]: ["ref-own-a"], [B]: [] } });
+  await expect(loadRecipeDetail(client, A, "stew")).rejects.toMatchObject({ status: 503, code: "recipe_policy_unavailable" });
+  expect((await loadRecipeDetail(client, B, "stew"))?.recipe.eligibility?.status).toBe("eligible");
+});
