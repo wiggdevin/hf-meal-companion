@@ -13,10 +13,13 @@ export const CROSS_CONTACT_NOTE = "Labels do not have to warn about cross-contac
 const USDA_COCONUT_HEAD = /^\s*nuts,\s*(?=coconut (?:meat|milk|cream|water)\b)/i;
 const nameForScan = (name: string | null | undefined) => (typeof name === "string" ? name.replace(USDA_COCONUT_HEAD, "") : name);
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A plant milk starts a word: "oat milk" is not dairy, "goat milk" is. "Nut butter" also counts inside "hazelnut butter". */
+const withoutPhrase = (text: string, phrase: string): string => phrase.endsWith(" milk")
+  ? text.replace(new RegExp(`(^|[^a-z])${escape(phrase)}`, "g"), "$1 ") : text.replaceAll(phrase, " ");
 export function textNames(name: string, text: string | null | undefined): boolean {
   if (!text || text.trim() === "") return false;
   const rule = allergenRule(name);
-  const lower = (rule.exclusions ?? []).reduce((cur, p) => cur.replaceAll(p, " "), text.toLowerCase());
+  const lower = (rule.exclusions ?? []).reduce(withoutPhrase, text.toLowerCase());
   return rule.keywords.some((w) => new RegExp(`(^|[^a-z])${escape(w)}([^a-z]|$)`).test(lower));
 }
 export const namedAllergenHints = (text: string | null | undefined, extraKeys: readonly string[] = []): string[] =>
