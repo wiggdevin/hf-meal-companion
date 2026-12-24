@@ -95,6 +95,17 @@ describe("runTurn", () => {
     expect([replyOf(res), res.messages.at(-1)!.provenance])
       .toEqual([MEDICAL_DEFLECTION, { ai: false, source: "app" }]);
   });
+  it("does not show the model a medical question it refused earlier, nor the fixed reply", async () => {
+    const generate = modelSteps(finalStep("eat rice")), question = "Should I stop my mesalamine?";
+    const first = await run(question, vi.fn());
+    const refused = msgWrites(first.writes).map((w, i): Row => ({ ...w.row, id: `r${i}`, thread_id: "t1", seq: 3 + i }));
+    const said = (role: string, seq: number, content: string): Row => ({ id: `m${seq}`, thread_id: "t1", user_id: "u1", role, content, seq, tool_calls: [], deflected: false });
+    await run("what should I eat", generate, { req: { threadId: "t1" }, tables: { coach_threads: [{ id: "t1", kind: "chat" }], coach_messages: [
+      said("user", 1, "I like salmon"), said("assistant", 2, "Noted."), ...refused, said("user", 5, "And I like plums"), said("assistant", 6, "Plums it is.")] } });
+    const prompt = promptOf(generate);
+    for (const kept of ["I like salmon", "Noted.", "And I like plums", "Plums it is."]) expect(prompt).toContain(kept);
+    expect(prompt).not.toContain("mesalamine"); expect(prompt).not.toContain(MEDICAL_DEFLECTION);
+  });
   it("tells the coach the account's local date, not the server process's UTC one", async () => {
     vi.stubEnv("TZ", "UTC");
     const generate = modelSteps(finalStep("eat rice"));
