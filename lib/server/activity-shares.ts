@@ -26,7 +26,7 @@ const trackBase = (client: SupabaseClient, userId: string) =>
   client.from("workout_tracks").select(TRACK_COLUMNS).eq("user_id", userId).is("health_workouts.deleted_at", null);
 /** The day and time where it was recorded, as the list of routes says it. A zone this server does not know is read as UTC, and says so. */
 const whenText = (at: string, tz: string): string => {
-  try { return `${dayText(at, tz)}, ${timeText(at, tz)}`; } catch { return `${at.slice(0, 16)} UTC`; }
+  try { return `${dayText(at, tz)}, ${timeText(at, tz)}`; } catch { return `${new Date(at).toISOString().slice(0, 16)} UTC`; }
 };
 async function listOwnTracks(client: SupabaseClient, userId: string) {
   const { data, error } = await trackBase(client, userId)

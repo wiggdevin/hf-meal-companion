@@ -298,7 +298,7 @@ describe("public.workout_tracks integration and graceful fallback", () => {
   it.each([
     ["America/New_York", "Run · 53 m · Sat, Dec 12, 9:15 PM"], ["Asia/Tokyo", "Run · 53 m · Sun, Dec 13, 11:15 AM"], ["Nowhere/Unknown", "Run · 53 m · 2026-12-13T02:15 UTC"],
   ])("names a track by the day and time where it was recorded, %s", async (tz, label) => {
-    const start = "2026-12-13T02:15:00.000Z"; state.liveWorkouts.set(TRACK_ID, { id: TRACK_ID, user_id: OWNER, request_id: null, deleted_at: null });
+    const start = "2026-12-13T11:15:00+09:00"; state.liveWorkouts.set(TRACK_ID, { id: TRACK_ID, user_id: OWNER, request_id: null, deleted_at: null });
     const segments = [[{ lat: 37.7749, lon: -122.4194, at: start }, { lat: 37.7749, lon: -122.4188, at: "2026-12-13T02:16:00.000Z" }]];
     state.tracks.set(TRACK_ID, { user_id: OWNER, workout_id: TRACK_ID,
       track: { version: 1, source: "recorder", id: TRACK_ID, sport: "run", start, end: "2026-12-13T02:16:00.000Z", tz, segments } });
