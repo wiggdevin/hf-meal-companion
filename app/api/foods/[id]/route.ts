@@ -17,6 +17,6 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     await enforceRateLimit(`foods:detail:${userId}`, 120, WINDOW_SECONDS);
     const parsed = Id.safeParse((await ctx.params).id);
     if (!parsed.success) throw new HttpError(400, "bad_request", "The food id must be a positive integer.");
-    return Response.json(await getFoodDetail(client, parsed.data));
+    return Response.json(await getFoodDetail(client, parsed.data, userId));
   }, { retryAfter: WINDOW_SECONDS });
 }

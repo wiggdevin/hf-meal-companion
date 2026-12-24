@@ -16,8 +16,8 @@ import { beginThreadOpen, beginThreadRead, dropThreadMark, isDeliveredAgain, not
 import type { ChatScope } from "@/components/dock/chat-scope";
 import { draftToProposeResponse, listThreads, writeCache, type ThreadSummary } from "@/lib/coach-client";
 import { builderChat, closedBuilderSession, extractSourceTitle, isProgramBuilderIntent, moveBuilderSession,
-  OPEN_PROGRAM_BUILDER_EVENT, readBuilderSession, subscribeBuilderSession, writeBuilderSession, type BuilderSessionState,
-  type ProgramBuilderSource } from "@/lib/coach/program-intent";
+  OPEN_PROGRAM_BUILDER_EVENT, readBuilderSession, subscribeBuilderSession, writeBuilderSession, type BuilderChat,
+  type BuilderSessionState, type ProgramBuilderSource } from "@/lib/coach/program-intent";
 import { clearThreadMessages, deleteThread, renameThread } from "@/lib/coach/threads-client";
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import type { CoachDraft } from "@/lib/coach/types";
@@ -53,7 +53,7 @@ export default function CoachConversation({ scope, variant, renderHeader }: {
   const reviewHeading = useRef<HTMLHeadingElement>(null), focusReview = useRef(false);
   const unread = useUnreadThreads(), { thinking = false } = useDockComposerState(true);
   const builder = useSyncExternalStore(subscribeBuilderSession, () => readBuilderSession(resume.threadId), closedBuilderSession);
-  const syncBuilder = useCallback((id: string | null, next: BuilderSessionState) => writeBuilderSession(id, next), []);
+  const syncBuilder = useCallback((to: BuilderChat | string | null, next: BuilderSessionState) => writeBuilderSession(to, next), []);
   const openBuilder = useCallback((source?: ProgramBuilderSource) => syncBuilder(resume.threadId, {
     open: true, done: false, undone: false, source: source ?? (attachedSource ? { title: attachedSource } : undefined),
   }), [attachedSource, resume.threadId, syncBuilder]);
@@ -195,17 +195,18 @@ export default function CoachConversation({ scope, variant, renderHeader }: {
   const chat = builderChat(resume.threadId);
   const undoProgram = async () => {
     if (!builder.undo) return;
-    const { undid, message } = await builder.undo(), undone = undid !== "none";
-    if (readBuilderSession(chat.id) === builder) {
-      syncBuilder(chat.id, { ...builder, done: !undone, undone, partly: undid === "part", undo: undefined, note: message });
+    const { undid, message, again } = await builder.undo(), undone = undid !== "none";
+    if (readBuilderSession(chat) === builder) {
+      syncBuilder(chat, { ...builder, done: !undone, undone, partly: undid === "part", undo: again && builder.undo, note: message });
     }
+    if (again) throw new Error(message); // The button stays, so it must not say "Undone".
   };
   const programSlot = <ProgramBuilderSlot threadId={resume.threadId} open={builder.open}
     done={builder.done} undone={builder.undone} partly={builder.partly} source={builder.source} note={builder.note}
-    onDone={(undo) => syncBuilder(chat.id, { open: true, done: true, undone: false, source: builder.source, undo })}
+    onDone={(undo) => syncBuilder(chat, { open: true, done: true, undone: false, source: builder.source, undo })}
     onUndo={builder.undo && undoProgram}
-    onReopen={() => syncBuilder(resume.threadId, { open: true, done: false, undone: false, source: builder.source })}
-    onClose={() => syncBuilder(resume.threadId, { open: false, done: false, undone: false })} />;
+    onReopen={() => syncBuilder(chat, { open: true, done: false, undone: false, source: builder.source })}
+    onClose={() => syncBuilder(chat, { open: false, done: false, undone: false })} />;
   const notice = <div className="px-4 py-5">
     {resume.loading && <p role="status">Loading your conversation…</p>}
     {resume.error && <Notice tone="error" title={resume.error}

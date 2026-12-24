@@ -7,11 +7,12 @@ import { Art, Avatar, Icon, Kit, Wordmark } from "./Kit";
 import type { SocialPostView, SocialProfilePublic } from "@/lib/social/types";
 
 export default function CommunityTop({
-  posts, me, messages, profile, create, following, discover, saved, showSaved, activeSegment = "for_you", onSelectSegment,
+  posts, me, messages, profile, create, following, discover, saved, showSaved, activeSegment = "for_you", onSelectSegment, onSelectPost,
 }: {
   posts: SocialPostView[]; me: SocialProfilePublic | null; messages?: () => void; profile: () => void;
   create: () => void; following: () => void; discover: () => void; saved: boolean; showSaved: () => void;
   activeSegment?: CommunitySegment; onSelectSegment?: (next: CommunitySegment) => void;
+  onSelectPost?: (post: SocialPostView) => void;
 }) {
   const [invite, setInvite] = useState(true), [shareLink, setLink] = useState("");
   const people = new Map(posts.filter((p) => p.author.isFollowing).map((p) => [p.author.publicProfileId, p]));
@@ -39,7 +40,7 @@ export default function CommunityTop({
     <div className="following">
       <button type="button" aria-label="Post" onClick={create}><Icon name="plus" /></button>
       {Array.from(people, ([id, post]) => <button key={id} type="button" aria-label={`View @${post.author.handle}’s post`}
-        onClick={() => document.getElementById(`post-${post.id}`)?.scrollIntoView({ block: "center" })}><Avatar seed={id} /></button>)}
+        onClick={() => onSelectPost?.(post)}><Avatar seed={id} /></button>)}
     </div>
     {invite && <div className="invite">
       <Art className="sparkle" name="sparkle" />

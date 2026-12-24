@@ -107,6 +107,17 @@ describe("JADOS duplicates & retries (JE-001..JE-004)", () => {
       .toEqual([["FIXTURE-WK-0001"], ["FIXTURE-WK-0001"]]);
   });
 
+  it("JE-002 a hand log changes nothing when one of two apps measured the same session", () => {
+    const hk = fixtureHealthKitWorkout(), other = { ...hk, id: "w-other", start: new Date(Date.parse(hk.start) - 60_000).toISOString(), activeKcal: null };
+    const added = (...todayWorkouts: LiquidWorkout[]) => liq({ todayWorkouts, todayActiveEnergy: noEnergy }).exercise.addedKcal;
+    for (const activeKcal of [340, 360]) { // Less and more than the measured 350.
+      const manual = { ...manualCopyOfFixtureWorkout(), activeKcal };
+      expect(added(manual, other, hk)).toBe(added(other, hk));
+      expect(sum(wk("w-m", manual), wk("w-other", other), wk("w-hk", hk)).kcal).toBe(350);
+    }
+    expect(added(other, hk)).toBeGreaterThan(300);
+  });
+
   it("JE-003/004 replays duplicate requestIds, rotates quickLogBody ids, and forwards MCP requestId", async () => {
     const NOW = new Date(at("19:00"));
     const dup = (start_time: string, end_time: string) => {

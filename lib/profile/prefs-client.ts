@@ -22,6 +22,10 @@ const PRACTICES: readonly [PreferenceFlag, RegExp][] = [
   ["pescatarian", /\bpesc[ae]tarian\b|\bonly (eat )?fish\b|\bfish but no (other )?meat\b|\bno meat (except|but) fish\b/],
   ["low_fodmap", /\blow[- ]?fodmap\b/], ["halal", /\bhalal\b/], ["kosher", /\bkosher\b/],
 ];
+const DIET = "(?:vegan|vegetarian|veggie|plant[- ]?based|pesc[ae]tarian|halal|kosher)";
+/** A whole clause that says "I'm not vegan" or "used to be vegan". Nothing looser: "non-halal meat? no" is a rule. */
+const NO_DIET = new RegExp(`^(?:(?:i'?m|i am|we're|we are) (?:not|no longer|a?\\s*non[- ]?(?=veg))|(?:i )?(?:no longer|used to be)|(?:i|we) (?:don'?t|do not) (?:need|keep))`
+  + `(?: an?)? ?${DIET}(?: n?or (?:an? )?${DIET})*(?: any ?more)?$`);
 const CLAUSE_BREAK = /[;,.!?]|\b(?:but|and|though|however|except|although|while)\b/;
 const ENJOYS = /\b(love|loves|like|likes|enjoy|enjoys|prefer|prefers|adore)\b/;
 const governed = (clause: string, foods: string) => {
@@ -59,6 +63,11 @@ const isFine = (food: string, text: string, clauses: string[]) =>
   new RegExp(`${food}(?: is|(?:(?! (?:but|however|though|although|while|except|other|rest) )[^.;!?])* are)${FINE}`).test(text)
   || clauses.some((c) => new RegExp(food).test(c) && /\b(?:eats?|can have|love|like|enjoy)\b/.test(c) && !/\b(?:no|not|never|cannot)\b|n'?t /.test(c));
 
+const PLAIN = new RegExp(`^(?:(?:i|we) (?:eat|love|like|enjoy) (?:everything|anything|${LIST})|(?:i have )?no (?:other |food |dietary )?(?:restrictions|rules|preferences|allergies))$`);
+/** A clause that is read in full. With any other beside it, "I'm not vegetarian" may not be the whole story: "… I just avoid meat", "… starting again". */
+const isPlain = (clause: string) => PLAIN.test(clause) || cookingEffort(clause) !== null
+  || PRACTICES.some(([, pattern]) => pattern.test(clause)) || FOODS.some(([, foods]) => governed(clause, foods));
+
 function cookingEffort(text: string): CookingEffortChoice | null {
   if (/\b(no|zero) cook(ing)?\b|\b(don'?t|can'?t|won'?t|never|do not) cook\b|\bno time to cook\b|\bwithout cooking\b/.test(text)) return "none";
   if (/\b(quick|easy|simple|fast|minimal|little|light)\b.{0,20}\bcook|\b(quick|easy|simple|fast)( and (quick|easy|simple|fast))? (meals?|food|recipes?)\b|\b(10|15|20)[- ]?min(ute)?s?\b/.test(text)) return "minimal";
@@ -73,10 +82,13 @@ export function localDietSuggestion(raw: string, kept: "rules" | "symptom" | "un
   if (/\bno meat (except|but) fish\b/.test(text)) flags.pescatarian = 1;
   const clauses = text.split(CLAUSE_BREAK).map((p) => (p ?? "").trim()).filter(Boolean);
   const lines = normalizeTasteText(raw.replace(/\n/g, "; ")), listed = listedFoods(lines);
+  const denialStands = clauses.every((c) => NO_DIET.test(c) || isPlain(c));
   for (const clause of clauses) {
-    for (const [flag, pattern] of PRACTICES) if (pattern.test(clause) && !ENJOYS.test(clause)) flags[flag] = 1;
+    for (const [flag, pattern] of PRACTICES) if (pattern.test(clause) && !(denialStands && NO_DIET.test(clause)) && !ENJOYS.test(clause)) flags[flag] = 1;
     for (const [flag, foods] of FOODS) if (governed(clause, foods)) flags[flag] = 1;
   }
+  // The vegetarian rule from "no meat" would block the fish this person eats.
+  if (/\bno meat except fish\s*(?:$|[;,.!?])/.test(text) && text.match(/\b(?:meat|fish|vegetarian|veggie)\b/g)?.length === 2) delete flags.vegetarian;
   // A list can only add a rule, and never one for a food the text calls fine.
   for (const [flag, foods] of FOODS) {
     const food = `\\b(?:${foods})\\b`;

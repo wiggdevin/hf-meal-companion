@@ -12,7 +12,8 @@ import { HttpError } from "@/lib/server/auth";
 import { attributionFor, type CatalogSource } from "@/lib/server/catalog";
 import { policyEvidence, scannedAllergenFacts, scannedAllergenTags } from "@/lib/server/barcode-policy";
 import { writeProviderRevision } from "@/lib/server/catalog-writer";
-import { cancellableWait, loadConstraintProfile, mintCatalogFoodRef, sortBySeq } from "@/lib/server/query-helpers";
+import { readVerdictProfile } from "@/lib/server/policy-profile";
+import { cancellableWait, mintCatalogFoodRef, sortBySeq } from "@/lib/server/query-helpers";
 
 export const NEGATIVE_CACHE_DAYS = 7;
 export const OFF_HEAD_START_MS = 3_000;
@@ -147,7 +148,7 @@ export async function resolveBarcode(
   const gtin14 = normalizeGtin(req.gtin);
   if (gtin14 === null) throw new HttpError(400, "invalid_gtin", "That is not a barcode we can read.");
   const now = (deps.now ?? (() => new Date()))();
-  const profile = await loadConstraintProfile(client, userId);
+  const profile = await readVerdictProfile(client, userId, now);
   const cached = await cachedMatches(client, userId, profile, gtin14, now);
   if (cached.matches.length > 0) {
     if (cached.stale) deps.scheduleRefresh?.(gtin14);

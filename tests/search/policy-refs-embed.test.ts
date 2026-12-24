@@ -17,7 +17,7 @@ describe("refsOfEmbed", () => {
 describe.skipIf(!HAS_BRANCH)("live branch catalog reads [needs branch]", () => {
   const [userFoodId, refId] = ["aaaaaaaa-0000-4000-8000-0000000009e1", "bbbbbbbb-0000-4000-8000-0000000009e1"];
   let [admin, client] = [null as unknown as SupabaseClient, null as unknown as SupabaseClient];
-  let catalogFoodId = 0;
+  let [catalogFoodId, userId] = [0, ""];
   const cleanup = async () => {
     await admin.from("food_refs").delete().eq("id", refId);
     await admin.from("user_foods").delete().eq("id", userFoodId);
@@ -27,6 +27,7 @@ describe.skipIf(!HAS_BRANCH)("live branch catalog reads [needs branch]", () => {
     admin = adminClient();
     const user = await ensureUser("a");
     client = await userClient(user);
+    userId = user.id;
     await cleanup();
     catalogFoodId = (await seedCatalogFood(admin, user.id, {
       sourceId: "t9-embed-1", description: "Embed probe food", per100g: { energy_kcal: 100, protein: 1 },
@@ -50,7 +51,7 @@ describe.skipIf(!HAS_BRANCH)("live branch catalog reads [needs branch]", () => {
     expect(error).toBeNull();
     const rows = (data ?? []) as { catalog_food_id: number; food_refs: unknown }[];
     expect([rows.length, Array.isArray(rows[0].food_refs), refsOfEmbed(rows[0].food_refs)]).toEqual([1, true, [refId]]);
-    const hit = (await searchFoods(client, { q: "Zzqportions probe chicken" }))
+    const hit = (await searchFoods(client, { q: "Zzqportions probe chicken" }, userId))
       .hits.find((h) => h.description === "Zzqportions probe chicken breast");
     expect(hit).toBeDefined();
     expect([hit!.kcalPer100g, hit!.per100g, hit!.defaultPortion]).toEqual([

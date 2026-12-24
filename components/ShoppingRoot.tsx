@@ -410,8 +410,9 @@ export default function ShoppingRoot() {
       stale("Week item saved"));
     },
     confirmPantry: async (line: ShoppingLine, grams: number) => {
-      await runMutation(() => confirmPantryForLine(line, grams),
-        (saved) => setPantry((cur) => [...withoutId(cur, saved.id), saved]), stale("Stock saved"));
+      await runMutation(() => confirmPantryForLine(line, grams, pantry),
+        (saved) => setPantry((cur) => [...withoutId(cur, saved.id), saved]), stale("Stock saved"),
+        "The pantry amount changed elsewhere. Check it and try again.");
     },
     addItems: async (names: string[]) => {
       const account = accountHandle(), gen = serials.current.selection;

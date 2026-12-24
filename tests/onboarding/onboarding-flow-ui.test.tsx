@@ -20,7 +20,7 @@ const h = vi.hoisted(() => ({
       ...["p1", "p2", "p3", "p4", "p5", "p6"].map((id) => ({ id, role: "protein" })),
       { id: "c1", role: "carb" }, { id: "c2", role: "carb" }, { id: "f1", role: "fat" }, { id: "f2", role: "fat" },
     ],
-    useNull: false, marks: {} as Record<string, string>, changes: {} as Record<string, string>, settled: false, hook: vi.fn(), retry: vi.fn(), persistSel: vi.fn(async () => 6),
+    useNull: false, marks: {} as Record<string, string>, changes: {} as Record<string, string>, settled: false, hook: vi.fn(), retry: vi.fn(), saveUnticked: vi.fn(async () => {}), persistSel: vi.fn(async () => 6),
     reread: vi.fn<() => Promise<unknown[]>>(async () => []),
   },
   access: {
@@ -51,7 +51,7 @@ vi.mock("@/lib/foods/starter-client", async (orig) => ({
 vi.mock("@/components/Onboarding/useStarterStep", () => ({
   useStarterStep: (_state: unknown, _enabled: boolean, options: unknown) => (h.starter.hook(options), {
     choices: h.starter.useNull ? null : h.starter.choices, marks: h.starter.marks, changes: h.starter.changes, settled: h.starter.settled,
-    mark: vi.fn(), retry: h.starter.retry, reread: h.starter.reread, error: null,
+    mark: vi.fn(), saveUnticked: h.starter.saveUnticked, retry: h.starter.retry, reread: h.starter.reread, error: null,
   }),
 }));
 vi.mock("@/components/Onboarding/useOnboardingFoodAccess", () => ({
@@ -86,7 +86,7 @@ import DeviceStep from "@/components/Onboarding/DeviceStep";
 import ConversationalOnboarding from "@/components/Onboarding/ConversationalOnboarding";
 import FirstRun from "@/components/jados/FirstRun";
 import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
-import { ONBOARDING_SYNC_WARNING } from "@/lib/profile/onboarding-client";
+import { loadOnboardingSettings, ONBOARDING_SYNC_WARNING } from "@/lib/profile/onboarding-client";
 import { buildCompletedSettings, createOnboardingState, onboardingReducer } from "@/lib/profile/onboarding-state";
 import { todayIso } from "@/lib/settings/date";
 import { defaultSettings, updateDay } from "@/lib/store";
@@ -137,7 +137,7 @@ beforeEach(async () => {
   h.persist.done.mockReset().mockImplementation(async (base) => ({ settings: base, constraintsSaved: true }));
   h.persist.skip.mockReset().mockImplementation(async (base) => base);
   h.persist.retryRules.mockReset().mockResolvedValue(true);
-  h.starter.useNull = false; h.starter.marks = allEatsMarks(); h.starter.changes = {}; h.starter.settled = false; h.starter.hook.mockClear(); h.starter.retry.mockReset();
+  h.starter.useNull = false; h.starter.marks = allEatsMarks(); h.starter.changes = {}; h.starter.settled = false; h.starter.hook.mockClear(); h.starter.saveUnticked.mockClear(); h.starter.retry.mockReset();
   h.starter.persistSel.mockClear(); h.starter.reread.mockReset().mockResolvedValue(h.starter.choices);
   h.access.status = "legacy"; h.access.revalidate.mockReset().mockImplementation(async () => h.access.status);
   h.stored.value = { status: "ready", eligibility: { holds: [], minor: false } };
@@ -205,7 +205,7 @@ describe("completion drain, zero-food pilot, and device offer", () => {
     expect([screen.queryByText(/starting suggestions|at least two/), btn("Next").disabled]).toEqual([null, false]); click("Next");
     expect([screen.queryByText(/distinct proteins|Back to Foods/), btn("Use this plan").disabled]).toEqual([null, false]);
     click("Use this plan"); await waitNav();
-    expect([h.persist.done.mock.calls.length, h.starter.persistSel.mock.calls.length]).toEqual([1, 0]); v.unmount();
+    expect([h.persist.done.mock.calls.length, h.starter.persistSel.mock.calls.length, h.starter.saveUnticked.mock.calls.length]).toEqual([1, 0, 1]); v.unmount();
 
     h.nav.replace.mockReset(); h.starter.marks = { p1: "eats", p2: "eats", c1: "avoid" }; h.starter.changes = { p2: "eats", c1: "avoid" };
     v = openFlow({}, own); click("Use this plan"); await waitNav();
@@ -227,6 +227,8 @@ describe("completion drain, zero-food pilot, and device offer", () => {
     if (mode === "mirror") h.mirror.fn.mockResolvedValueOnce(null).mockResolvedValue(h.mirror.AT);
     openFlow(); click("Use this plan");
     await waitAlert(mode === "rules" ? "allergy rules" : ONBOARDING_SYNC_WARNING);
+    // The plan is written: a change made now would be shown and then lost.
+    for (const name of ["Decrease Meals per day", "Increase Protein", "Reset to suggested"]) expect(btn(name).matches(":disabled")).toBe(true);
     expect(h.nav.replace).not.toHaveBeenCalled(); click("Continue");
     if (mode === "rules") {
       await waitFor(() => expect(h.persist.retryRules).toHaveBeenCalledTimes(1));
@@ -234,6 +236,15 @@ describe("completion drain, zero-food pilot, and device offer", () => {
     }
     await waitNav(); expect(h.persist.done).toHaveBeenCalledTimes(1);
     if (mode !== "rules") expect(h.sync.flushOutboxNow).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not finish before the marks that were taken off are saved, and saves the plan once", async () => {
+    h.starter.saveUnticked.mockRejectedValueOnce(new Error("offline"));
+    openFlow(); click("Use this plan");
+    await waitFor(() => expect(qBtn("Continue")).toBeTruthy());
+    expect([h.starter.saveUnticked.mock.calls.length, h.nav.replace.mock.calls.length, h.sync.flushOutboxNow.mock.calls.length]).toEqual([1, 0, 0]);
+    click("Continue"); await waitNav();
+    expect([h.starter.saveUnticked.mock.calls.length, h.persist.done.mock.calls.length]).toEqual([2, 1]);
   });
 
   it("drains before navigating/skipping, confirms Skip setup, and retries drain without re-writing skip", async () => {
@@ -282,6 +293,21 @@ describe("completion drain, zero-food pilot, and device offer", () => {
     click("Use this plan");
     await waitFor(() => expect(h.persist.done).toHaveBeenCalled());
     expect(h.persist.done.mock.calls[0][1]).toMatchObject({ flags: ["no_pork", "no_beef", "halal"] });
+  });
+
+  it("keeps rules saved in Settings after the setup draft was written", async () => {
+    unbindAccount(); markAccountReady(bindAccount(USER_ID)); const handle = currentAccountOrNull()!;
+    const setup = profile({ dietPrefs: { flags: [] } });
+    // The draft holds none of the rules: they were saved later.
+    writeAccountItem(handle, "onboarding-legacy-draft", JSON.stringify({ savedAt: Date.now(), state: { ...createOnboardingState(setup), step: 2 } }));
+    vi.mocked(loadOnboardingSettings).mockResolvedValueOnce({ ...setup, dietPrefs: { flags: ["halal", "no_peanuts"] } });
+    render(<OnboardingFlow returnTo="/" />);
+    await waitFor(() => expect(qBtn("No, none of these")).toBeTruthy()); click("No, none of these");
+    for (let i = 0; i < 6 && !qBtn("Use this plan"); i += 1) await next();
+    click("Use this plan");
+    await waitFor(() => expect(h.persist.done).toHaveBeenCalled());
+    expect((h.persist.done.mock.calls[0][1] as { flags: string[] }).flags.sort()).toEqual(["halal", "no_peanuts"]);
+    window.localStorage.clear();
   });
 
   it("gates device offer on drain, focuses heading, supports Apple Health & Oura, and closes cleanly", async () => {

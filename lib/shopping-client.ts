@@ -42,7 +42,7 @@ async function shoppingRequest<T>(
     const body = await readBodyOrEmpty<{ error?: unknown; message?: unknown }>(h, res);
     const code = typeof body?.error === "string" ? body.error : "";
     const message = typeof body?.message === "string" ? body.message : "";
-    if (code === "stale_revision" || code === "stale_preview") throw new ShoppingStaleRevision();
+    if (code === "stale_revision" || code === "stale_preview" || code === "pantry_identity_exists") throw new ShoppingStaleRevision();
     const fail = (text: string) => new ShoppingRequestFailed(text, res.status);
     if (code === "rule_review_required") throw fail("Confirm your food rules at the top of the planner, then preview again.");
     if (PASSTHROUGH_CODES.has(code) && message) throw fail(message);
@@ -139,10 +139,11 @@ export function updatePantryGrams(item: PantryItem, confirmedGrams: number | nul
   if (confirmedGrams !== null && (!Number.isFinite(confirmedGrams) || confirmedGrams < 0)) throw new Error("Enter a valid amount in grams.");
   return putPantry(accountHandle(), item.revision, { id: item.id, name: item.name, identity: item.identity, confirmedGrams });
 }
-export async function confirmPantryForLine(line: ShoppingLine, grams: number): Promise<PantryItem> {
+/** `shown` is the pantry on the screen: its revision lets the server refuse an amount that another device has changed since. */
+export async function confirmPantryForLine(line: ShoppingLine, grams: number, shown: readonly PantryItem[]): Promise<PantryItem> {
   if (!line.identity || !Number.isFinite(grams) || grams < 0) throw new Error("Choose a mapped ingredient and a valid amount.");
   const h = accountHandle();
-  const existing = (await listPantry()).find((item) => identityKey(item.identity) === identityKey(line.identity!));
+  const existing = shown.find((item) => identityKey(item.identity) === identityKey(line.identity!));
   return putPantry(h, existing?.revision ?? null, { id: existing?.id, name: line.name, identity: line.identity, confirmedGrams: grams });
 }
 export async function addToCurrentShoppingList(

@@ -232,6 +232,10 @@ describe("Shopping panels (S4/S5), F4/F5/F9, UI audit (§4), and pick list", () 
     clickBtn("Add Eggs to list"); expect(onToggle).toHaveBeenCalledOnce();
     v.rerender(<PickRow item={item({ onList: true, removable: { id: "l1" } as ShoppingLine })} last busy={false} onToggle={onToggle} />);
     expect([btn("Take Eggs off the list").getAttribute("aria-pressed"), Boolean(txt(/On list/))]).toEqual(["true", true]);
+    // While it saves the row is on the list and not yet removable. It must keep the keyboard focus.
+    v.rerender(<PickRow item={item({ onList: true })} last busy onToggle={onToggle} />); const saving = btn("Take Eggs off the list");
+    expect([saving.disabled, saving.getAttribute("aria-disabled"), saving.getAttribute("aria-busy")]).toEqual([false, "true", "true"]);
+    v.rerender(<PickRow item={item({ onList: true })} last busy={false} onToggle={onToggle} />); expect(saving.disabled).toBe(true);
     v.rerender(<PickRow item={item({ ruleMark: { verdict: "blocked",
       reason: "Eggs are an allergen for you." } })} last busy={false} onToggle={vi.fn()} />);
     expect([qBtn("Add Eggs to list"), Boolean(txt(/allergen/))]).toEqual([null, true]);

@@ -74,6 +74,8 @@ export default function ShoppingPreview({ current, basket, confirmedPantry = [],
   });
   const notes = [...new Set([...reopenedNotes, ...preview.issues])].filter((i) => !preview.compromise?.includes(i));
   const price = preview.price;
+  // The planner names a pin by its identity key, which is not for reading.
+  const pinNames = new Map([...preview.lines, ...current].flatMap((l) => l.identity ? [[identityKey(l.identity), l.name] as const] : []));
 
   async function accept() {
     setBusy(true); setError(null);
@@ -88,7 +90,7 @@ export default function ShoppingPreview({ current, basket, confirmedPantry = [],
     <ListBlock alert title="Fix these before accepting" items={blockingIssues}
       footer={<p className="ground-muted m-0 mt-1 text-sm">Change the meals, ingredients or list above, then preview again. Or keep the current plan.</p>} />
     <ListBlock title="Estimates and notes" items={notes} />
-    <ListBlock alert title="Pins not met" items={preview.unmetPins} />
+    <ListBlock alert title="Pins not met" items={preview.unmetPins.map((key) => pinNames.get(key) ?? "A pinned ingredient")} />
     {preview.choices && <section aria-label="Meal choices"><h3 className="mb-1 text-sm font-semibold">Meal choices</h3>
       <ul className="m-0 list-disc pl-5 text-sm">{preview.choices.map((c, i) => <li key={`${c.localDate}:${c.slotId}:${i}`}>
         {shoppingDate(c.localDate)} · {mealLabel(c.slotId)}: {c.recipeName} · {displayAmount(c.servingFraction, 2)} serving{c.servingFraction === 1 ? "" : "s"}

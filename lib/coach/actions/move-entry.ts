@@ -8,7 +8,7 @@ const input = z.object({ kind: z.literal("move_entry"), entryId: z.uuid(), at: c
 type Types = {
   kind: "move_entry"; input: z.infer<typeof input>;
   action: GroundedBase & { kind: "move_entry"; entryId: string; at: string; what: string };
-  token: { kind: "move_entry"; date: string; entryId: string; previousAt: string };
+  token: { kind: "move_entry"; date: string; entryId: string; previousAt: string; movedTo?: string };
 };
 
 export const moveEntry: ActionSpec<Types> = {

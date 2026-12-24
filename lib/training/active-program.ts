@@ -83,3 +83,6 @@ export function activeProgramProgress(doc: ProgramDoc, todayIso: string): { week
   const dayIndex = next >= 0 && next < doc.days.length ? next : 0;
   return { week, dayIndex, todayDay: doc.days[dayIndex] ?? doc.days[0] };
 }
+/** The day the program holds on that very date, never another one standing in for it. */
+export const programDayOn = (doc: ProgramDoc, date: string): ProgramDayDoc | null =>
+  workoutOn(doc, null, date) && activeProgramProgress(doc, date).todayDay;

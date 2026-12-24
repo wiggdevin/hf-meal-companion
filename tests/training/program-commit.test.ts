@@ -7,7 +7,7 @@ import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage"
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
 import { commitProgram, undoProgramCommit } from "@/lib/training/program-client";
 import type { Routine, RoutineSave, RoutineSaved, RoutinesRead } from "@/lib/training/routines-client";
-import { parseSchedule, SCHEDULE_KEY } from "@/lib/training/schedule";
+import { parseSchedule, SCHEDULE_CHANGED, SCHEDULE_KEY } from "@/lib/training/schedule";
 
 const USER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", USER_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", TODAY = "2027-03-10";
 function fakeServer(initial: Routine[] = []) {
@@ -85,6 +85,38 @@ describe("commitProgram", () => {
     full.mockRestore(); expect(await undoProgramCommit(h, done.receipt, server)).toMatchObject({ ok: true }); expect(week()).toEqual([before.name, before.name]);
   });
 
+  it("says that only a part of the earlier week is back when the phone stores nothing more after it", async () => {
+    const h = bindAccount(USER_A), [before, after] = (["express-25", "strength-foundation"] as const).map((id) => buildProgramFromTemplate(id, { today: TODAY, days: 3 }));
+    await commitProgram(h, before, fakeServer()); const server = fakeServer(), done = await commitProgram(h, after, server); if (done.state !== "committed") throw new Error(done.state);
+    const write = Storage.prototype.setItem, told = vi.fn(); let room = 1; window.addEventListener(SCHEDULE_CHANGED, told);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, name, value) {
+      if (room-- <= 0) throw new DOMException("full", "QuotaExceededError"); write.call(this, name, value); });
+    expect(await undoProgramCommit(h, done.receipt, server)).toEqual({ ok: false, message: "This phone could store only a part of your earlier week. Free some space, then add the program you want again." });
+    window.removeEventListener(SCHEDULE_CHANGED, told); expect(told).toHaveBeenCalledTimes(1);
+    expect([readActiveProgram(h)?.name, parseSchedule(readAccountItem(h, SCHEDULE_KEY))?.name].sort()).toEqual([before.name, after.name].sort());
+  });
+
+  it.each(["a longer schedule", "a longer program"])("brings back a week with %s that just fits on a full phone", async (longer) => {
+    const h = bindAccount(USER_A), week = JSON.stringify({ start: TODAY, count: 3, name: longer === "a longer schedule" ? "L".repeat(60) : "S" });
+    const earlier = longer === "a longer program" ? JSON.stringify({ ...buildProgramFromTemplate("strength-foundation", { today: TODAY, days: 3 }), name: "E".repeat(10) }) : null;
+    writeAccountItem(h, SCHEDULE_KEY, week); if (earlier) writeAccountItem(h, PROGRAM_DOC_KEY, earlier);
+    const server = fakeServer(), done = await commitProgram(h, { ...buildProgramFromTemplate("strength-foundation", { today: TODAY, days: 3 }), name: "Express" }, server); if (done.state !== "committed") throw new Error(done.state);
+    const held = () => Object.keys(localStorage).reduce((n, k) => n + k.length + localStorage.getItem(k)!.length, 0), write = Storage.prototype.setItem, limit = held();
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, name, value) {
+      if (held() + value.length - (this.getItem(name)?.length ?? 0) > limit) throw new DOMException("full", "QuotaExceededError"); write.call(this, name, value); });
+    expect(await undoProgramCommit(h, done.receipt, server)).toMatchObject({ ok: true });
+    expect([readAccountItem(h, SCHEDULE_KEY), readAccountItem(h, PROGRAM_DOC_KEY)]).toEqual([week, earlier]);
+  });
+
+  it("brings back a week that was changed while the program was still being saved", async () => {
+    const h = bindAccount(USER_A), server = fakeServer(), save = server.saveRoutineImpl as unknown as (...a: unknown[]) => Promise<RoutineSaved>;
+    const week = JSON.stringify({ start: TODAY, count: 4, name: "Changed meanwhile" });
+    const done = await commitProgram(h, buildProgramFromTemplate("strength-foundation", { today: TODAY, days: 3 }),
+      { ...server, saveRoutineImpl: (async (...a: unknown[]) => { writeAccountItem(h, SCHEDULE_KEY, week); return save(...a); }) as never });
+    if (done.state !== "committed") throw new Error(done.state);
+    expect(await undoProgramCommit(h, done.receipt, server)).toMatchObject({ ok: true }); expect(readAccountItem(h, SCHEDULE_KEY)).toBe(week);
+  });
+
   describe("undo after a try that did not finish", () => {
     const doc = buildProgramFromTemplate("strength-foundation", { today: TODAY, days: 3 }), ids = doc.days.map((d) => d.routineId!);
     const own = (i: number, exercises = ["Squat", "Push-up"]): Routine => ({ id: ids[i], rev: 2, name: `Mine ${i}`, exercises });
@@ -125,14 +157,18 @@ describe("commitProgram", () => {
       const done = await commitProgram(h, shorter, server); if (done.state !== "committed") throw new Error(done.state);
       await undoProgramCommit(h, done.receipt, server); expect(server.store.get(ids[0])).toEqual({ ...own(0), rev: 5 });
     });
-    it("keeps an edit made between the tries, and the other account's routine after a switch", async () => {
+    it("keeps an edit made between the tries", async () => {
       const a = bindAccount(USER_A), server = fakeServer([own(0)]);
       server.failNextCall(2); await commitProgram(a, doc, server); server.clearFailure();
       const edited = { ...own(0, ["Plank"]), rev: 4 }; server.store.set(ids[0], edited);
       await undoProgramCommit(a, await committed(a, server), server); expect(server.store.get(ids[0])).toEqual({ ...edited, rev: 6 });
-      server.failNextCall(server.saves.length + 2); await commitProgram(a, doc, server);
-      unbindAccount(); const b = bindAccount(USER_B), theirs = fakeServer([{ ...own(0, ["Row"]), rev: 1 }]);
-      const receipt = await committed(b, theirs); expect(receipt.replacedRoutines).toEqual([{ before: { ...own(0, ["Row"]), rev: 1 }, afterRev: 2 }]);
+    });
+    it("never brings back what an unfinished try of another account replaced", async () => {
+      const a = bindAccount(USER_A), server = fakeServer([own(0)]);
+      server.failNextCall(2); expect(await commitProgram(a, doc, server)).toMatchObject({ state: "partial", savedCount: 1 });
+      // The same day of the same program, on the very revision that the first account's try left behind.
+      unbindAccount(); const b = bindAccount(USER_B), theirs = fakeServer([{ ...own(0, ["Row"]), rev: 3 }]);
+      const receipt = await committed(b, theirs); expect(receipt.replacedRoutines).toEqual([{ before: { ...own(0, ["Row"]), rev: 3 }, afterRev: 4 }]);
       expect(receipt.createdRoutineIds).toEqual([ids[1], ids[2]]);
     });
   });

@@ -4,6 +4,8 @@ import type { NutrientCode } from "@/lib/nutrients/codes";
 import { ingredientRuleMatches, isCustomRule, normalizeRuleText, parseCustomRules, type CustomRule } from "@/lib/policy/custom-rules";
 import { allergenFinding, allergenKey, looksLikeCompleteList, mergeEvidence, textNames, withCrustaceanAllowance,
   type AllergenFinding, type StoredAllergenEvidence } from "@/lib/policy/allergens";
+import { scanAllergens, splitIngredients } from "@/lib/catalog/off-map";
+import { isDeterministicListed } from "@/lib/policy/allergen-holds";
 import { isBuiltInAllergen } from "@/lib/policy/allergen-rules";
 import { pregnancyTunaFinding } from "@/lib/policy/pregnancy-tuna";
 import { coveredNames, withFirstNames } from "@/lib/policy/rule-names";
@@ -41,6 +43,25 @@ function ingredientRuleCleared(rule: CustomRule, text: string | null | undefined
   return ![rule.text, ...coveredNames(rule.text), ...COLLECTIVE_WORDS].some((name) => words.includes(` ${name} `)
     || sameWords.includes(withFirstNames(` ${name} `))
     || (isBuiltInAllergen(allergenKey(name)) && textNames(name, text)));
+}
+/** The label's allergen statement, "Contains: fish." It declares an allergen and does not say which ingredient brings it. */
+const STATEMENT = /\b(?:may\s+contain|contains?)\b(?!\s*:?\s*no\b)(?:\([^()]*\)|[^.;()[\]])*/gi;
+/**
+ * Allergens that the product's tags or stored evidence declare and that its ingredient list does not explain. A tag can be
+ * our own reading of the label ("soya milk" gives dairy), and stored evidence can also come from the food's name.
+ */
+function declaredElsewhere(e: PolicyEvidence): string[] {
+  const text = (e.ingredientsText ?? "").replace(STATEMENT, " "), read = new Set(splitIngredients(text).flatMap(scanAllergens));
+  const unexplained = (key: string) => key !== "" && !read.has(key) && !textNames(key, text);
+  const tags = (e.allergenTags ?? []).map((tag) => allergenKey(tag.trim().replace(/^(?:en:)?(?:sulphur-dioxide-and-)?/i, "")));
+  const stored = Object.entries(e.allergenEvidence ?? {}).filter(([key, found]) => isDeterministicListed(found) && !textNames(key, e.foodName));
+  return [...new Set([...tags, ...stored.map(([key]) => allergenKey(key))])].filter(unexplained);
+}
+/** Oats carry a gluten tag of their own, so beside oats that tag speaks for gluten and not for wheat, barley or rye. */
+function coversAny(rule: CustomRule, allergens: readonly string[], text: string | null | undefined): boolean {
+  if (allergens.length === 0) return false;
+  const covered = [rule.text, ...coveredNames(rule.text)].join(", "), oats = /\boats?\b/i.test(text ?? "");
+  return allergens.some((key) => (key === "gluten" && oats ? /\bgluten\b/i.test(covered) : textNames(key, covered)));
 }
 
 export function evaluatePolicy(profile: ConstraintProfile, e: PolicyEvidence): PolicyVerdict {
@@ -116,6 +137,7 @@ function policyMarks(
   }
   const profileRules = "profileRules" in e ? e.profileRules : profile.profileRules;
   bySource.profile.push(...activeConfirmedHardMarks(profileRules, e));
+  const elsewhere = profile.custom_rules?.length ? declaredElsewhere(e) : [];
   for (const rule of profile.custom_rules ?? []) {
     if (!isCustomRule(rule)) {
       bySource.profile.push({ facet: "custom_rule_invalid", source: "profile", outcome: "unknown" });
@@ -123,7 +145,7 @@ function policyMarks(
     }
     if (ingredientRuleMatches(rule, [e.foodName ?? "", e.ingredientsText ?? ""])) {
       bySource.profile.push({ facet: `custom_ingredient:${rule.text}`, source: "profile", outcome: "present" });
-    } else if (rule.kind === "ingredient" && !ingredientRuleCleared(rule, e.ingredientsText, e.ingredientsTextIsLabel)) {
+    } else if (rule.kind === "ingredient" && (!ingredientRuleCleared(rule, e.ingredientsText, e.ingredientsTextIsLabel) || coversAny(rule, elsewhere, e.ingredientsText))) {
       bySource.profile.push({ facet: `custom_ingredient:${rule.text}`, source: "profile", outcome: "unknown" });
     }
   }

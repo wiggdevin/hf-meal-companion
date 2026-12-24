@@ -116,6 +116,10 @@ export function createTrainingStore(h: AccountHandle, client: TrainingClient, ta
   const oneThenSync = async (work: () => Promise<unknown>, read = false, id?: string): Promise<Refusal> => {
     const r = await one(work, id); if (!r) void sync(read); return r;
   };
+  /** A start that finds a session in the way says nothing: that session is on the page by then, and words kept from here outlive it. */
+  const starts = async (work: () => Promise<unknown>): Promise<Refusal> => {
+    const r = await oneThenSync(work); return r?.code === "active_session" ? null : r;
+  };
   const ends = async (id: string, work: () => Promise<unknown>): Promise<Refusal> => {
     ending.add(id); const r = await oneThenSync(work, true, id); if (r) ending.delete(id); return r;
   };
@@ -127,12 +131,12 @@ export function createTrainingStore(h: AccountHandle, client: TrainingClient, ta
     subscribe: (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
     conflictSource: (held: LocalTrainingSession) => sourceFor(h.userId, tabId, held.session, view.sessions ?? undefined, held.blocked),
     start: (kind: SessionKind, tz: string, title: string | null) =>
-      oneThenSync(() => client.startTrainingSession(h, { kind, origin: "web", tz, title, startedAt: new Date().toISOString() }, opts())),
+      starts(() => client.startTrainingSession(h, { kind, origin: "web", tz, title, startedAt: new Date().toISOString() }, opts())),
     startRoutine: (tz: string, title: string, exercises: readonly string[], bodyweight = false) => {
       const startedAt = new Date().toISOString();
       const sets = exercises.map((exercise) => ({ type: "set_add" as const, at: startedAt, setId: crypto.randomUUID(),
         exercise, ...(bodyweight ? { fields: { bodyweight: true } } : {}) }));
-      return oneThenSync(() => client.startTrainingSession(h, { kind: "lift", origin: "web", tz, title, startedAt }, opts(), () => sets));
+      return starts(() => client.startTrainingSession(h, { kind: "lift", origin: "web", tz, title, startedAt }, opts(), () => sets));
     },
     /** `made` hears the new session's id; it is saved only when no refusal comes back. */
     logDistance: ({ kind, startedAt, endedAt, tz, details }: DistanceEntry, made?: (id: string) => void) => finishPast(kind, startedAt, endedAt, tz, details, made),

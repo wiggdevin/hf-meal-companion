@@ -82,7 +82,7 @@ export async function humanA3(h) {
     "Whole packages; unknown named", async () => {
     if (!line) return { actual: "blocked: no planned line above one package", blocked: true };
     await tab(page, "List"); await tap(page, "Shop", { settle: 2_000 }); const mode = role(page, "dialog", "Shop mode");
-    await role(mode, "checkbox", `${line.name}, to buy`).click();
+    await role(mode, "checkbox", new RegExp(`^${line.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}, to buy`)).click();
     const price = role(mode, "group", `Price for ${line.name}`);
     await role(price, "textbox", "Currency for this list").fill("USD"); await btn(price, "Save currency").click();
     await role(price, "textbox", "Price (USD)").fill(PACKAGE_PRICE.toFixed(2));
@@ -97,11 +97,11 @@ export async function humanA3(h) {
       persisted: { prices: now.prices, line: row }, before, after: await h.shot(page, "a3-h4-after") }; });
   await h.s("A3-H5", "Compare stores", `Saved stores → Use ${CHEAPER}`, "Lower bounds; no winner; tap assigns", async () => {
     seedStores(h, h.accounts.H.id); await openShop(page, h.origin); await tab(page, "List");
-    await tap(page, "Compare stores", { settle: 1_500 }); const sheet = role(page, "dialog", "Compare stores");
-    await role(sheet, "list", "Saved store comparisons").waitFor({ timeout: 15_000 });
-    const text = collapse(await sheet.innerText()), before = await h.shot(page, "a3-h5-before");
+    await tap(page, "Compare stores", { settle: 1_500 }); const card = role(page, "region", "Compare for this list");
+    await role(card, "list", "Saved store comparisons").waitFor({ timeout: 15_000 });
+    const text = collapse(await card.innerText()), before = await h.shot(page, "a3-h5-before");
     const open = read().lines.filter((l) => !l.checked).length, held = assigned(h, h.accounts.H.id);
-    await btn(sheet, `Use ${CHEAPER}`).click(); await sheet.waitFor({ state: "hidden", timeout: 30_000 }); await sleep(2_000);
+    const use = btn(card, `Use ${CHEAPER}`); await use.click(); await use.waitFor({ state: "hidden", timeout: 30_000 }); await sleep(2_000);
     const after = assigned(h, h.accounts.H.id), winner = /is cheapest for all|Cheapest/.test(text);
     const bounds = ["At least $6.00", "At least $4.50"].filter((t) => text.includes(t)).length;
     return { actual: `bounds=${bounds}/2 winner=${winner} after=${JSON.stringify(after)} open=${open}`,

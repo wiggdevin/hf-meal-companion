@@ -28,3 +28,16 @@ describe("the Following tab", () => {
     await waitFor(() => expect(feedParamsOf(spy).at(-1)).toEqual(narrowed));
   });
 });
+
+describe('"under $8" in the search', () => {
+  it("is sent as a price, also inside a circle", async () => {
+    const spy = mockSocialFetch({}, { me: makeMe(), posts: [makePost()], circles: [{ id: "c1", slug: "la-lunches", name: "LA lunches", joined: false }] });
+    render(<CommunityWorkspace />);
+    fireEvent.click(await screen.findByRole("button", { name: "LA lunches" }));
+    const search = (value: string) => fireEvent.change(screen.getByLabelText("Search city or tag"), { target: { value } });
+    search("under $8");
+    await waitFor(() => expect(feedParamsOf(spy).at(-1)).toEqual({ filter: "for_you", circle: "la-lunches", maxCostCents: "800" }));
+    fireEvent.click(screen.getByRole("button", { name: "LA lunches" }));
+    await waitFor(() => expect(feedParamsOf(spy).at(-1)).toEqual({ filter: "for_you", maxCostCents: "800" }));
+  });
+});

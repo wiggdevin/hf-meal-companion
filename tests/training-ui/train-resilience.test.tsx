@@ -113,7 +113,8 @@ describe("run and ride distance conflict handling", () => {
     await wait(30); await waitFor(async () => expect((await live()).details.distanceM).toBe(6000));
     await tap(`Finish ${kind}`); await confirm("Finish"); await sees(`Two distances were entered for this ${kind}`);
     await button("Keep 6 km"); await button("Use 4 km"); expect(recorded("Distance")).toBe("6 km");
-    await tap(pick); await waitFor(() => expect(recorded("Distance")).toBe(shown));
+    (await button(pick)).focus(); await tap(pick); await waitFor(() => expect(recorded("Distance")).toBe(shown));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Correct details"));
     await gone(`Two distances were entered for this ${kind}`);
     await waitFor(() => expect(db.workouts(USER_ID)).toMatchObject([{ distance_m: metres }]));
   });
@@ -165,4 +166,9 @@ it("openLiveTrainingSession refreshes ended-with-conflict entry directly at clie
   expect((await held())[0].conflicts).toHaveLength(1); expect((await live()).status).toBe("active");
   clock(20); await onOther(session.id, { type: "finish" }, 20); await openBehind();
   const [after] = await held(); expect([after.session.status, after.conflicts.length]).toEqual(["finished", 1]);
+});
+
+it("the program builder says that there are no sessions only once the account has answered", async () => {
+  net.signal = "offline"; await openTrain(); await tap("Help me pick"); await sees("What are you into?"); await gone(/No sessions logged/);
+  await signal("online"); await sees("Using: No sessions logged in the last 4 weeks");
 });

@@ -3,9 +3,13 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bindAccount, unbindAccount, type AccountHandle } from "@/lib/device/account";
 import { fetchDaily, readCachedDaily, writeCachedDaily } from "@/lib/health-client";
+import { kgToLb } from "@/lib/health/units";
+import { defaultStore, loadStore, saveStore, updateDay } from "@/lib/store";
 import { closeAllAccountDbs, putRow } from "@/lib/sync/idb";
 import { USER_SETTINGS_KEY } from "@/lib/sync/outbox";
+import { waterGoalWeightKg } from "@/lib/today/water-and-weight";
 import { hasHealthField, readHealthWindow, readWaterGoal, readWaterWindow } from "@/lib/trends/sources";
+import { getWater } from "@/lib/water-client";
 import { healthRow } from "./fixtures";
 
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -39,6 +43,19 @@ describe("trend sources and health window", () => {
     const row = healthRow("d", { active_kcal: 120 });
     expect([goal?.("2026-10-18", "rest"), goal?.("2026-10-18", "training-10"),
       hasHealthField([row], "active_kcal"), hasHealthField([row], "sleep_minutes")]).toEqual([8, 10, true, false]);
+  });
+
+  it("gives each day the automatic water goal that its cup on Today shows", async () => {
+    await putRow(h, "user_settings", USER_SETTINGS_KEY, { weight_kg: 100, rev: 1 });
+    saveStore({ ...defaultStore(), settings: { ...defaultStore().settings, weightKg: 100 } });
+    updateDay("2026-10-18", { weightLb: kgToLb(80) }); // A weigh-in does not change the profile weight.
+    const goal = (await readWaterGoal(h))!, dates = ["2026-10-17", "2026-10-18", "2026-10-19"];
+    const cup = async (date: string) => (await getWater(date, "rest", waterGoalWeightKg(date))).goal;
+    expect(dates.map((date) => goal(date, "rest"))).toEqual(await Promise.all(dates.map(cup)));
+    // "Your week" hands over the store it has: reading the saved one again for each day is slow with a year of days.
+    const given = { ...loadStore(), days: { "2026-10-19": { ...loadStore().days["2026-10-18"], date: "2026-10-19", weightLb: kgToLb(50) } } };
+    expect(goal("2026-10-19", "rest", given)).toBeLessThan(goal("2026-10-19", "rest"));
+    expect(goal("2026-10-18", "rest")).toBeLessThan(goal("2026-10-17", "rest"));
   });
 
   it("never overwrites cache on cache:false, returns null on 503/offline, and keeps default caching", async () => {

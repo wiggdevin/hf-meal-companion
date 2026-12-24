@@ -27,6 +27,9 @@ it("control: a phrase inside one text still counts as that phrase", () => {
   expect(verdict("alcohol", "Salad dressing", "Red wine vinegar, olive oil, salt.")).toBe("unverified");
   expect(verdict("tyramine_rich", "Cream cheese", "Water, sugar, salt.")).toBe("unverified");
   expect(verdict("mollusc", "Oyster mushrooms", "Water, sugar, salt.")).toBe("unverified");
-  expect(verdict("high_mercury_fish", "Tuna, canned", "Light tuna, water, salt.")).toBe("allowed"); // together they name the kind
+  expect(verdict("high_mercury_fish", "Tuna, canned", "Light tuna, water, salt.")).toBe("unverified"); // only together "canned light tuna"
+  expect(verdict("high_mercury_fish", "Beans, canned", "Tuna, beans, salt.")).toBe("unverified"); // only together "canned tuna"
+  expect(verdict("high_mercury_fish", "Tuna salad", "Skipjack tuna, water, salt.")).toBe("allowed"); // the label names the kind
+  expect(verdict("high_mercury_fish", "Skipjack tuna", "Tuna, water, salt.")).toBe("allowed"); // the name does
   expect(verdict("unpasteurized", "Cheddar, raw", "Milk, salt.")).toBe("blocked"); // together they name raw milk
 });

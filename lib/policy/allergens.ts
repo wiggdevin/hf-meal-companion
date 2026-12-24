@@ -28,20 +28,34 @@ const CRUSTACEAN_CLASS_TAGS = new Set(["crustacean", "crustaceans", "shellfish"]
 /** A label's allergen statement up to its period or closing bracket, "contains 2% or less of ..." left out. */
 const STATEMENT = /\b(?:contains?\b|allergens?(?=\s*:))(?!\s*(?::\s*)?(?:less|\d))(?:\([^()]*\)|\[[^[\]]*\]|(?!\bingredients?\b)[^.()[\]])*/gi;
 /** The statement names allergens, so milk in it is milk: "Contains soy milk egg" lists soy, milk and egg without commas. */
-const milkApart = (label: string | null | undefined) => label?.replace(STATEMENT, (said) => said.replace(/\bmilk\b/gi, ", $&"));
+const milkApart = (label: string) => label.replace(STATEMENT, (said) => said.replace(/\bmilk\b/gi, ", $&"));
 const tagCovers = (tag: string, key: string): boolean => allergenKey(tag) === key
   || (key === "crustacean" && CRUSTACEAN_CLASS_TAGS.has(tag.toLowerCase().trim().replace(/^en:/, "")));
+const OTHER_GRAIN = "(?:barley|rye|oats?|malt)", NOT_JOINED = "(?!(?:and|or|with)\\b)", DENIED = "(?:(?!contain|with\\b|may\\b|but\\b)[a-z, ])";
+/** Gluten that a label says is absent, or ties to a grain other than wheat: "no gluten", "corn gluten", "rye flour (gluten)", "gluten (oats, barley)". */
+const EXPLAINED_GLUTEN = [
+  /\bno\sgluten\b/g, /\bno(?: (?!contain)[a-z]+)+ or gluten\b/g,
+  new RegExp(`(?<=^|[.;!(]\\s?|\\n)(?:contains:? )?no ${DENIED}* (?:or|nor|and) ${DENIED}+(?=[.;!)\\n]|$)`, "g"), // a whole sentence: "no egg, gluten or soy"
+  /(?<=(?:^|[,.;:(\n]|\b(?:and|or|contains))\s?)(?:barley|rye|oat|corn|maize|rice) gluten\b/g,
+  new RegExp(`\\b${OTHER_GRAIN}(?:\\s${NOT_JOINED}[a-z]+)*\\s?[([]\\s?(?:contains:?\\s)?gluten\\s?[)\\]]`, "g"),
+  new RegExp(`\\bgluten\\s?(?:[([:]|from\\s)(?:[\\s,]|(?:${OTHER_GRAIN}|corn|maize|rice|malted|extract|flour|and|or)\\b)+(?=[)\\].;]|$)`, "g"),
+];
+/** A label that says "gluten" and not from which grain cannot rule wheat out: the dietary map's wheat entry falls back to contains_gluten. */
+const leavesWheatOpen = (text: string): boolean => /\bgluten\b/.test(EXPLAINED_GLUTEN.reduce((cur, said) => cur.replace(said, " "),
+  text.toLowerCase().replace(/[_*\d]+/g, " ").replace(/[\r\u2028\u2029]/g, "\n").replace(/[^\S\n]+/g, " ").replace(/ ?\n\s*/g, "\n").trim()));
 export function deriveEvidence(name: string, input: {
   ingredientsText: string | null | undefined; labelComplete: boolean;
   tags?: readonly string[] | null; foodName?: string | null;
 }): StoredAllergenEvidence {
   const key = allergenKey(name);
   const tagged = (input.tags ?? []).some((tag) => tagCovers(tag, key));
-  const labelComplete = typeof input.ingredientsText === "string" && input.ingredientsText.trim() !== "" && input.labelComplete;
-  if (tagged || textNames(key, key === "dairy" ? milkApart(input.ingredientsText) : input.ingredientsText) || textNames(key, nameForScan(input.foodName))) {
+  const text = input.ingredientsText ?? "", labelComplete = text.trim() !== "" && input.labelComplete;
+  const said = key === "dairy" ? milkApart(text) : text;
+  if (tagged || textNames(key, said) || textNames(key, nameForScan(input.foodName))) {
     return { level: "listed", labelComplete };
   }
-  return { level: labelComplete ? "not_listed" : "no_evidence", labelComplete };
+  const clears = labelComplete && !(key === "wheat" && leavesWheatOpen(text));
+  return { level: clears ? "not_listed" : "no_evidence", labelComplete: clears };
 }
 /** Monotonic merge: deterministic listed > held > not_listed > no_evidence. */
 export function mergeEvidence(

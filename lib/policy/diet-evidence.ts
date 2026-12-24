@@ -30,8 +30,13 @@ const ANIMAL_EXTRA_WORDS = split("honey|gelatin|gelatine|lard|tallow|suet|carmin
 const ALCOHOL_WORDS = split("alcohol|ethanol|wine|wines|beer|beers|ale|lager|rum|vodka|whiskey|whisky|bourbon|brandy|cognac|gin|tequila|mezcal|sake|mirin|liqueur|liquor|sherry|vermouth|champagne|prosecco|hard cider|soju|shochu|baijiu");
 const ALCOHOL_EXCLUSIONS = split("wine vinegar|sugar alcohol|sugar alcohols|alcohol-free|alcohol free|ginger ale|root beer|ginger beer|birch beer|sherry vinegar|champagne vinegar");
 const ALCOHOL_UNCERTAIN = split("natural|artificial|flavor|flavour|flavors|flavours|flavoring|flavorings|flavouring|flavourings|extract|extracts|fermented|cider|kombucha|kefir|sauce|sauces|miso|tamari|shoyu");
-/** Brewed foods: the alcohol forms in the making, so the label never lists it. */
-const BREWED_NAMES = split("cider|ciders|kombucha|kombuchas|kefir|kvass|mead|ales|lagers|stout|porter|pilsner|pilsener|hefeweizen|hard seltzer|hard lemonade|makgeolli|soy sauce|soy-sauce|soya sauce|tamari|shoyu|miso|fermented|vanilla extract");
+/** Brewed foods: the alcohol forms in the making, so the label never lists it. A plural and a hyphen count too. */
+const BREWED_NAMES = split("cider|kombucha|kefir|kvass|mead|ales|lager|stout|porter|pilsner|pilsener|pils|hefeweizen|weissbier|witbier|altbier|schwarzbier|kellerbier|ipa|neipa|bock|doppelbock|maibock|weizenbock|eisbock|tripel|dubbel|gose|kolsch|lambic|barleywine|malt beverage|radler|shandy|shandie|hard seltzer|hard lemonade|makgeolli|pulque|tepache|soy sauce|soya sauce|soy-sauce|tamari|shoyu|miso|fermented|vanilla extract")
+  .flatMap((word) => [word, `${word}s`]);
+/** "Hard seltzer", "Hard black cherry lemonade", "Spiked tea"; not "Hard soda bread", "Hard root beer candy" or "Hard boiled eggs, iced tea". */
+const FLAVOR = "(?:(?!boiled|cooked|chees|cand|pretzel|roll)[a-z]+ ){0,2}";
+const HARD_DRINK = new RegExp(`(?<![a-z])(?:(?:hard|spiked) ${FLAVOR}(?:seltzer|lemonade|limeade|iced? tea|soda|cola|root beer|ginger beer|ginger ale|sparkling water|punch|egg ?nog)`
+  + `|spiked ${FLAVOR}(?:tea|cocoa))s?(?![a-z]| (?:bread|biscuit|cracker|cand|barrel|drop))`);
 const SEAFOOD_NAME_EXCLUSIONS = split("oyster mushrooms|oyster mushroom|crab apples|crab apple|crabapples|crabapple");
 type TextFacet = "meat" | "pork" | "beef" | "shellfish" | "fish_seafood" | "animal_product" | "alcohol";
 const RELATED_ALLERGENS: Record<TextFacet, readonly string[]> = {
@@ -89,10 +94,15 @@ function classRulesOut(facet: TextFacet, e: DietEvidence): boolean {
   if (facet === "beef") return (PORK_SPECIES.test(lower) || NOT_BEEF_SPECIES.test(lower)) && !BEEF_CUTS.test(lower) && !/\bbison\b/.test(lower);
   return false;
 }
+/** Read as written and once more in plain letters: "Kölsch", "Kéfir", "Hard cherry & lime seltzer". */
+const brewed = (name: string): boolean => {
+  const plain = name.normalize("NFKD").replace(/\p{M}/gu, "").replaceAll("ß", "ss").replace(/[^a-z]+/g, " ").replaceAll("cider vinegar", " ");
+  return names(name, BREWED_NAMES, ["cider vinegar"]) || names(plain, BREWED_NAMES) || HARD_DRINK.test(plain);
+};
 const alcoholLabelRulesOut = (e: DietEvidence): boolean =>
   e.ingredientsTextIsLabel !== false && looksLikeCompleteList(e.ingredientsText, { verbatim: true })
   && !names((e.ingredientsText ?? "").toLowerCase(), ALCOHOL_UNCERTAIN)
-  && !names((e.foodName ?? "").toLowerCase(), BREWED_NAMES, ["cider vinegar"]);
+  && !brewed((e.foodName ?? "").toLowerCase());
 function classNames(facet: TextFacet, e: DietEvidence): boolean {
   const label = wholeFoodOf(e)?.label;
   if (facet === "meat") return label === "poultry" || label === "red meat";

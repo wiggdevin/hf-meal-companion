@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
 import CartProgress from "@/components/jados/CartProgress";
@@ -16,6 +16,7 @@ import Notice from "@/components/ui/Notice";
 import RuleMark from "@/components/ui/RuleMark";
 import { AccountChanged } from "@/lib/device/account";
 import { lockBodyScroll } from "@/lib/dom/scroll-lock";
+import { FOCUSABLE_SELECTOR, isSheetCloseKey, keyBelongsTo, nextTrapFocus } from "@/lib/dom/sheet-a11y";
 import { aisleLabel, groupByAisle, type Aisle } from "@/lib/foods/aisle";
 import { useWakeLock } from "@/lib/hooks/useWakeLock";
 import { RULE_MARK_LABEL, ruleMarkReason } from "@/lib/rule-mark";
@@ -68,7 +69,31 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
   tickError?: string | null; onAddItems?: (names: string[]) => Promise<void>; onExit: () => void;
 }) {
   const wake = useWakeLock(); const rootRef = useRef<HTMLDivElement>(null); const noted = useRef<readonly Aisle[]>([]);
-  useEffect(() => { rootRef.current?.focus({ preventScroll: true }); }, []);
+  const leaveRef = useRef<() => void>(() => {});
+  const focused = useRef<{ el: Element; row: Element | null; aisle: string | null } | null>(null);
+  useLayoutEffect(() => {
+    const root = rootRef.current; if (!root) return;
+    const ae = document.activeElement, opener = ae instanceof HTMLElement && ae !== document.body ? ae : null;
+    root.focus({ preventScroll: true });
+    // Not in the capture phase: Escape in an open store menu closes the menu only.
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!keyBelongsTo(e.target, root)) return;
+      if (isSheetCloseKey(e.key)) { leaveRef.current(); return; }
+      if (e.key !== "Tab") return;
+      const stops = [...root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)].filter((el) => !el.hasAttribute("disabled") && !el.closest("[inert]"));
+      // A control that was disabled under the focus drops it to the page: go on from where it was.
+      const lost = document.activeElement === document.body && focused.current?.el.isConnected ? focused.current.el : null;
+      const near = (side: number) => stops.filter((el) => lost && lost.compareDocumentPosition(el) & side);
+      const next = (e.shiftKey ? near(Node.DOCUMENT_POSITION_PRECEDING).at(-1) : near(Node.DOCUMENT_POSITION_FOLLOWING)[0])
+        ?? nextTrapFocus(stops, document.activeElement as HTMLElement | null, e.shiftKey);
+      if (next) { e.preventDefault(); next.focus(); }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      if (opener?.isConnected && (root.contains(document.activeElement) || document.activeElement === document.body)) opener.focus({ preventScroll: true });
+    };
+  }, []);
   useEffect(() => lockBodyScroll(document.body), []);
   const [trip, setTrip] = useState<{ key: string; order: Aisle[] | null }>({ key: NO_STORE, order: null });
   const [winTicks, setWinTicks] = useState<Record<string, boolean>>({});
@@ -92,6 +117,14 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
     }
     onExit();
   };
+  // A saved price row or a finished section leaves the page with the focus in it: go to its item, or to its section.
+  useLayoutEffect(() => {
+    leaveRef.current = leave; const f = focused.current;
+    if (!f || f.el.isConnected || document.activeElement !== document.body) return;
+    focused.current = null;
+    (f.row?.isConnected ? f.row.querySelector<HTMLElement>("button")
+      : rootRef.current?.querySelector<HTMLElement>(`button[data-aisle="${f.aisle}"], [data-aisle="${f.aisle}"] button`) ?? rootRef.current)?.focus({ preventScroll: true });
+  });
   const pricing = prices.status === "ready" && !!recordQuote && period !== null;
   const currency = period?.currency ?? null;
   const patchEntry = (id: string, change: Partial<PriceEntry>) =>
@@ -171,7 +204,7 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
   const doneCount = lines.filter(isDone).length;
 
   return createPortal(<div ref={rootRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Shop mode"
-    onKeyDown={(e) => { if (e.key === "Escape") leave(); }}
+    onFocus={(e) => { focused.current = { el: e.target, row: e.target.closest("li"), aisle: e.target.closest("[data-aisle]")?.getAttribute("data-aisle") ?? null }; }}
     className="jados-trip fixed inset-0 z-[60] overflow-y-auto overscroll-contain bg-paper text-charcoal outline-none">
     <div className="mx-auto flex w-full max-w-xl flex-col gap-4 px-4 pb-16 pt-4">
       <header className="flex items-start justify-between gap-3">
@@ -197,12 +230,12 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
       {groupByAisle([...lines], aisleFor, walkOrder).map((g) => {
         const allDone = g.items.every(isDone); const pinned = g.items.some((l) => entries[l.id]);
         if (allDone && !pinned && !opened.has(g.aisle)) {
-          return <button key={g.aisle} type="button" aria-expanded={false} onClick={() => setAisle(g.aisle, true)}
+          return <button key={g.aisle} type="button" data-aisle={g.aisle} aria-expanded={false} onClick={() => setAisle(g.aisle, true)}
             className="tap flex min-h-14 items-center justify-between gap-2 rounded-2xl border border-hairline px-3 text-left">
             <span className="text-body-md font-medium">{g.label} · done</span><ChevronDown size={18} aria-hidden="true" className="text-muted" />
           </button>;
         }
-        return <section key={g.aisle} aria-label={g.label} className="flex flex-col">
+        return <section key={g.aisle} data-aisle={g.aisle} aria-label={g.label} className="flex flex-col">
           <div className="flex items-center justify-between gap-2 pb-1">
             <h3 className="m-0 text-overline uppercase text-muted">{g.label}</h3>
             {allDone && !pinned && opened.has(g.aisle) && <Button variant="quiet" size="sm"
@@ -212,9 +245,11 @@ export default function ShopMode({ title, lines, lineChecked, onToggleLine, wind
             const done = isDone(l); const busy = winFor(l) ? winBusy.has(winFor(l)!.id) : false;
             const mark = l.ruleMark ?? null; const meta = rowMeta(l); const entry = entries[l.id];
             const markLabel = mark ? `. ${RULE_MARK_LABEL[mark.verdict]}: ${ruleMarkReason(mark)}` : "";
+            // The label replaces the text inside the button, so it has to say the amount, the meals and the note too.
+            const said = `${l.name}, ${done ? "in cart" : "to buy"}${markLabel}`;
             return <li key={l.id} className="flex flex-col gap-2">
-              <button type="button" role="checkbox" aria-checked={done} disabled={busy} aria-busy={busy || undefined}
-                aria-label={`${l.name}, ${done ? "in cart" : "to buy"}${markLabel}`} onClick={() => void toggle(l)}
+              <button type="button" role="checkbox" aria-checked={done} aria-disabled={busy || undefined} aria-busy={busy || undefined}
+                aria-label={meta ? `${said.replace(/\.$/, "")}. ${meta}` : said} onClick={() => void toggle(l)}
                 className="tap flex min-h-14 w-full items-center gap-3 rounded-2xl px-1 text-left">
                 <span aria-hidden="true" className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
                   done ? "bg-selected text-on-selected" : "well"}`}>{done && <Check size={18} strokeWidth={2.4} />}</span>

@@ -59,8 +59,8 @@ export default function StoresTab({
   const myStoreId = useMemo(() => {
     const counts = new Map<string, number>();
     for (const l of openLines) if (l.storePlaceId) counts.set(l.storePlaceId, (counts.get(l.storePlaceId) ?? 0) + 1);
-    return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? stores[0]?.placeId ?? null;
-  }, [openLines, stores]);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  }, [openLines]);
   const cmp = useMemo(() => prices.status !== "ready" || !stores.length ? null
     : compareStores({ period, openLines, windows, stores, quotes: prices.quotes,
       priceMode: normalizePriceMode(period?.priceMode), asOf: today, readComplete }),
@@ -99,7 +99,7 @@ export default function StoresTab({
     catch (c) { throw new Error(c instanceof StoreRequestFailed ? c.message : "Could not update saved store."); }
   }, "Could not update saved store.");
   const setMine = (s: PlaceStore) => act(async (o) => {
-    try { if (!savedIds.has(s.id)) await saveStore(o, toDraft(s)); if (onChooseStore && openLines.length) await onChooseStore(s.id); }
+    try { if (!savedIds.has(s.id)) await saveStore(o, toDraft(s)); await onChooseStore?.(s.id); }
     catch (c) { throw new Error(errMsg(c, "Could not set your store.")); }
   }, "Could not set your store.");
 
@@ -118,7 +118,7 @@ export default function StoresTab({
       {mapCenter && mapStores.length > 0 ? <StoreMap tall hideRows center={mapCenter} stores={mapStores}
         pickedIds={[...savedIds]} onToggle={setSelected} onMarkerSelect={setSelected}
         overlay={selected ? <StoreCard store={selected} isSaved={savedIds.has(selected.id)} isMyStore={selected.id === myStoreId}
-          estimatedLabel={estFor(selected.id)} busy={busy} onToggleFavorite={toggleFav} onSetAsMyStore={setMine}
+          estimatedLabel={estFor(selected.id)} busy={busy} onToggleFavorite={toggleFav} onSetAsMyStore={onChooseStore && openLines.length ? setMine : undefined}
           onClose={() => setSelected(null)} /> : null} />
         : <div className="flex items-center gap-2 rounded-2xl border border-hairline px-3 py-3 text-caption text-muted">
           <MapPin size={18} aria-hidden="true" className="shrink-0" /><span>Search an area above to open the store map.</span></div>}

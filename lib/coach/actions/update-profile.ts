@@ -23,7 +23,8 @@ const fields = () => ({
 const input = z.object({ kind: z.literal("update_profile"), ...fields() })
   .refine((v) => Object.keys(v).some((k) => k !== "kind"), "at least one profile field is required");
 
-export type SettingsToken<K extends "update_profile" | "set_targets"> = { kind: K; previous: Settings; fields: (keyof Settings)[] };
+/** `written` is what the action left in each field, `made` the target revision after it; cards saved before them have none. */
+export type SettingsToken<K extends "update_profile" | "set_targets"> = { kind: K; previous: Settings; fields: (keyof Settings)[]; written?: string[]; made?: string };
 type Types = {
   kind: "update_profile"; input: z.infer<typeof input>;
   action: GroundedBase & {

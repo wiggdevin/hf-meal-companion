@@ -33,15 +33,17 @@ const utcDateTime = (d: Date) =>
   `${dateStamp(d)}T${pad2(d.getUTCHours())}${pad2(d.getUTCMinutes())}${pad2(d.getUTCSeconds())}Z`;
 const escapeText = (value: string) =>
   value.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+/** No Node Buffer here: for one use, the browser build ships a 23 KB copy of it. */
+const utf8 = new TextEncoder(), text = new TextDecoder("utf-8", { ignoreBOM: true });
 /** Fold at 75 UTF-8 octets per RFC 5545 §3.1 without splitting multi-byte chars. */
-function foldLine(line: string): string {
-  const bytes = Buffer.from(line, "utf8");
+export function foldLine(line: string): string {
+  const bytes = utf8.encode(line);
   if (bytes.length <= 75) return line;
   const chunks: string[] = [];
   for (let start = 0, limit = 75; start < bytes.length; limit = 74) {
     let end = Math.min(start + limit, bytes.length);
     while (end < bytes.length && (bytes[end] & 0xc0) === 0x80) end--;
-    chunks.push(bytes.subarray(start, end).toString("utf8"));
+    chunks.push(text.decode(bytes.subarray(start, end)));
     start = end;
   }
   return chunks.join("\r\n ");
@@ -74,9 +76,7 @@ export function generateMealPlanIcs(options: IcsGenerationOptions = {}): string 
   return lines.map(foldLine).join("\r\n") + "\r\n";
 }
 export function icsDataUri(ics: string): string {
-  const base64 = typeof Buffer !== "undefined"
-    ? Buffer.from(ics, "utf8").toString("base64")
-    : btoa(unescape(encodeURIComponent(ics)));
+  const base64 = btoa(Array.from(utf8.encode(ics), (byte) => String.fromCharCode(byte)).join(""));
   return `data:text/calendar;charset=utf-8;base64,${base64}`;
 }
 export function icsBlob(ics: string): Blob {
