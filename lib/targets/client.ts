@@ -84,8 +84,9 @@ function joinedTo({ inputs, pins }: TargetRevision, body: AuthorityBody): Author
 /**
  * A weigh-in changes only the target it was made on. When another one is in force on its own day, known here or told by the
  * server, the weigh-in joins that one; if the formula did not make it (approved, or own grams), it stays as it is.
+ * A weigh-in that was corrected or already sent meanwhile does not try again: its late answer must not undo the newer one.
  */
-async function postEntry(h: AccountHandle, { basis, body, direct }: PendingTargetRevision, fetchImpl: typeof fetch): Promise<TargetRevisionSet> {
+async function postEntry(h: AccountHandle, { basis, body, direct, requestId }: PendingTargetRevision, fetchImpl: typeof fetch, stored = true): Promise<TargetRevisionSet> {
   if (direct) return postRevisionSet(h, body, fetchImpl);
   let newer = revisionInForce(loadStore().settings.targetHistory ?? [], body.effectiveFrom);
   // An older app version stored neither `basis` nor `direct`. Its weigh-ins carry a weight that the target does not have yet.
@@ -98,6 +99,7 @@ async function postEntry(h: AccountHandle, { basis, body, direct }: PendingTarge
       return await postRevisionSet(h, { ...(newer ? joinedTo(newer, body) : body), ...(expectedActiveId === undefined ? {} : { expectedActiveId }) }, fetchImpl);
     } catch (e) {
       if (!(e instanceof TargetChangedError) || attempt === 3) throw e;
+      if (stored && !(await readPendingTargetRevisions(h)).some((i) => i.requestId === requestId)) throw e;
       newer = e.revision;
     }
   }
@@ -152,7 +154,7 @@ async function sendRevision(
     written = false;
   }
   try {
-    const result = await postEntry(h, entry, send);
+    const result = await postEntry(h, entry, send, written);
     if (written) await cancelPendingTargetRevision(opts.requestId, h);
     return result;
   } catch (error) {

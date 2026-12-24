@@ -239,6 +239,52 @@ describe("a weigh-in and a target that was changed elsewhere", () => {
     expect(known).not.toHaveBeenCalled();
     expect(loadStore().settings.activeTargetProfile).toMatchObject({ id: REV_1 });
   });
+  it.each(["sent at once", "waited"] as const)("a corrected weigh-in stays when the first one is answered late (%s)", async (first) => {
+    const corrected = sampleRevision({ id: REV_2, revision: 6, inputs: { ...REV.inputs, weightKg: 60 } });
+    let answer!: () => void;
+    const late = vi.fn<typeof fetch>(() => new Promise((resolve) => {
+      answer = () => resolve(Response.json({ error: "target_changed", revision: corrected }, { status: 409 }));
+    }));
+    let old: Promise<unknown>;
+    if (first === "waited") {
+      await expect(persistSet(inp(61), { queueOnFailure: true, fetchImpl: down() })).rejects.toBeInstanceOf(TargetRevisionQueuedError);
+      old = drain(h, { fetchImpl: late });
+    } else {
+      old = persistSet(inp(61), { queueOnFailure: true, fetchImpl: late });
+    }
+    const settled = Promise.allSettled([old]);
+    await vi.waitFor(() => expect(late).toHaveBeenCalledTimes(1));
+    // Corrected without signal: only the corrected weigh-in waits, and the late answer does not put the first one back.
+    await q60();
+    const [waiting] = await readQ(h);
+    answer();
+    const [result] = await settled;
+    expect(result).toMatchObject(first === "waited" ? { value: { posted: 0, pending: 1 } } : { reason: expect.any(TargetRevisionQueuedError) });
+    expect(late).toHaveBeenCalledTimes(1);
+    expect(await readQ(h)).toEqual([waiting]);
+    expect(waiting.body.latestWeighInKg).toBe(60);
+    expect(loadStore().settings.activeTargetProfile).toMatchObject({ id: REV.id });
+  });
+  it("a corrected weigh-in stays when it was sent before the first one is answered", async () => {
+    const corrected = sampleRevision({ id: REV_2, revision: 6, inputs: { ...REV.inputs, weightKg: 60 } });
+    let answer!: () => void;
+    const late = vi.fn<typeof fetch>(() => new Promise((resolve) => {
+      answer = () => resolve(Response.json({ error: "target_changed", revision: corrected }, { status: 409 }));
+    }));
+    const settled = Promise.allSettled([persistSet(inp(61), { queueOnFailure: true, fetchImpl: late })]);
+    await vi.waitFor(() => expect(late).toHaveBeenCalledTimes(1));
+    await expect(persistSet(inp(60), { queueOnFailure: true, fetchImpl: server(REV) })).resolves.toMatchObject({ revision: { id: REV_2 } });
+    answer();
+    expect((await settled)[0]).toMatchObject({ reason: expect.any(TargetRevisionQueuedError) });
+    expect(late).toHaveBeenCalledTimes(1);
+    expect(await readQ(h)).toEqual([]);
+  });
+  it("still joins the newer target when the phone cannot store the weigh-in", async () => {
+    vi.stubGlobal("indexedDB", { open: () => { throw new Error("no storage"); } });
+    const told = server(NEWER);
+    await expect(persistSet(inp(60), { queueOnFailure: true, fetchImpl: told })).resolves.toMatchObject({ revision: { id: REV_2 } });
+    expect(bodies(told)[1]).toMatchObject(JOINED);
+  });
   it("waits for the next sync when the target keeps changing", async () => {
     let id = 0;
     const moving = vi.fn<typeof fetch>(async () => Response.json({ error: "target_changed",
