@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Told = (event: string, session: { user: { id: string } } | null) => void;
 const nav = vi.hoisted(() => { const replace = vi.fn(); return { pathname: "/train", replace, router: { replace } }; });
-const auth = vi.hoisted(() => ({ tell: null as unknown, user: null as string | null, onboarded: null as string | null, otp: vi.fn(async (_args: { next: string }) => ({ error: null })) }));
+const auth = vi.hoisted(() => ({ tell: null as unknown, user: null as string | null, onboarded: null as string | null, otp: vi.fn(async (_args: { next: string }): Promise<{ error: { code: string } | null }> => ({ error: null })) }));
 vi.mock("next/navigation", () => ({ usePathname: () => nav.pathname, useRouter: () => nav.router }));
 vi.mock("@/lib/supabase/client", async (load) => ({ ...(await load<typeof import("@/lib/supabase/client")>()), browserClient: () => ({
   auth: {
@@ -131,7 +131,32 @@ describe("the sign-in page", () => {
     ["through Google", async () => { await press("Continue with Google"); return go.assign.mock.calls.map(([to]) => [safeNextPath(new URL(to).searchParams.get("next"))]); }],
   ];
   it.each(ways)("goes on to the whole address %s", async (_, take) => { openFor(INVITE); expect(await take()).toEqual([[INVITE]]); });
-  it.each(ways)("goes on to the food someone wants to log %s", async (_, take) => { openFor(LOG); expect(await take()).toEqual([[LOG]]); });
+  it.each(ways)("goes on to the food someone wants to log %s, and leaves its own address as it is", async (_, take) => {
+    openFor(LOG); const change = vi.spyOn(window.history, "replaceState"); expect([await take(), address(), change.mock.calls]).toEqual([[[LOG]], signIn(LOG), []]);
+  });
+  it.each([["", false], [" to a new account", true]])("does not keep the code in its own address once the email%s is on its way with it", async (_, create) => {
+    openFor(`${INVITE}&day=2`); const steps = window.history.length; await email(create);
+    expect([auth.otp.mock.calls[0][0].next, address(), window.history.length]).toEqual([`${INVITE}&day=2`, signIn("/train?day=2"), steps]);
+  });
+  it("does not keep it either when the person chose another way before the email was sent", async () => {
+    let sent = () => {}; auth.otp.mockReturnValueOnce(new Promise((done) => { sent = () => done({ error: null }); }));
+    openFor(INVITE); await email(false); expect(address()).toBe(signIn(INVITE)); await press("Use a password instead"); await act(async () => { sent(); }); expect(address()).toBe(signIn("/train"));
+    type("Password", "synthetic"); await submit("Password"); expect(go.replace.mock.calls).toEqual([[INVITE]]);
+  });
+  it("keeps it while no email was sent", async () => {
+    auth.otp.mockResolvedValueOnce({ error: { code: "send_failed" } }); openFor(INVITE); await email(false); expect(address()).toBe(signIn(INVITE));
+  });
+  it("still passes it on after the email, with a second email, Google or a password", async () => {
+    openFor(INVITE); await email(false); await press("Back"); await submit("Email"); await press("Back"); expect(auth.otp.mock.calls.map(([{ next }]) => next)).toEqual([INVITE, INVITE]);
+    await press("Continue with Google"); expect(new URL(go.assign.mock.calls[0][0]).searchParams.get("next")).toBe(INVITE);
+    await press("Use a password instead"); type("Password", "synthetic"); await submit("Password"); expect(go.replace.mock.calls).toEqual([[INVITE]]);
+  });
+  it.each([["shown again as it was left", false], ["loaded again", true]])("goes on to the page without it once it is %s, and the email has it still", async (_, again) => {
+    openFor(INVITE); await email(false); leave();
+    if (again) { cleanup(); render(<SignInPage />); await email(false); }
+    await press("Use the code instead"); type("Code from the email", "12345678"); await submit("Code from the email");
+    expect([go.replace.mock.calls, auth.otp.mock.calls[0][0].next]).toEqual([[["/train"]], INVITE]);
+  });
   it("does not keep the code in its own address once Google's page comes after it", async () => {
     openFor(`${INVITE}&day=2`); expect(address()).toContain(TOKEN); await press("Continue with Google"); expect(address()).toBe(signIn("/train?day=2"));
   });
@@ -139,9 +164,5 @@ describe("the sign-in page", () => {
     const asked = () => go.assign.mock.calls.map(([to]) => new URL(to).searchParams.get("next"));
     openFor(INVITE); await press("Continue with Google"); await press("Continue with Google"); expect(asked()).toEqual([INVITE, INVITE]);
     leave(); await press("Continue with Google"); expect(asked()).toEqual([INVITE, INVITE, "/train"]);
-  });
-  it("keeps every other address when Google's page comes after it", async () => {
-    openFor(LOG); const change = vi.spyOn(window.history, "replaceState"); await press("Continue with Google");
-    expect([address(), change.mock.calls]).toEqual([signIn(LOG), []]);
   });
 });

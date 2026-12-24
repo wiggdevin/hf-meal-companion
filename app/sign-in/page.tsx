@@ -23,7 +23,6 @@ const sendErrorMessage = (error: SignInError | null): string | null =>
   !error ? null : LIMITED_CODES.has(error.code) ? SIGN_IN_LIMITED : UNAVAILABLE_CODES.has(error.code) ? SIGN_IN_OFFLINE : SEND_FAILED;
 const param = (key: string) => typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get(key);
 const currentNext = () => { const next = param("next"); return safePath(next && withFragment(next, window.location.hash)); };
-const leaveSignIn = () => window.location.replace(currentNext());
 
 export default function SignInPage() {
   const [email, setEmail] = useState("");
@@ -36,7 +35,9 @@ export default function SignInPage() {
   const creating = mode === "create";
   // The pressed button goes away with its view: put focus on the heading of the new one (the sent message focuses itself).
   const heading = useRef<HTMLHeadingElement>(null);
-  const toGoogle = useRef<string | null>(null);
+  /** Where the sign-in goes on to, while the address no longer says it. */
+  const onward = useRef<string | null>(null);
+  const goesTo = () => onward.current ?? currentNext();
   const view = stage === "sent" ? "sent" : mode;
   const shownView = useRef(view);
   useEffect(() => {
@@ -51,22 +52,23 @@ export default function SignInPage() {
     if (!address) return;
     setStage("sending");
     const id = ++sendId.current;
-    const { error } = await signInAuth().signInWithOtp({ email: address, create: creating, next: currentNext() });
+    const { error } = await signInAuth().signInWithOtp({ email: address, create: creating, next: goesTo() });
+    if (!error) tidyAddress();
     if (id !== sendId.current) return;
     const failure = sendErrorMessage(error);
     setStage(failure ? "error" : "sent");
     if (failure) setMessage(failure);
   }
-  /** Google's page comes after this one in the history. It takes a coach's code along, and the address here does not keep it.
-   *  A second press before that page is there still has it. */
-  function openGoogle(): void {
-    const next = toGoogle.current ?? currentNext(), here = window.location.href, bare = withoutInvite(here);
-    if (bare !== here) {
-      toGoogle.current = next; window.history.replaceState(window.history.state, "", bare);
-      window.addEventListener("pagehide", () => { toGoogle.current = null; }, { once: true });
-    }
-    window.location.assign(googleSignInUrl(next));
+  /** The email and Google's page take a coach's code along, and the address here does not keep it. Until the page is left, every
+   *  way to sign in still has it: a second press, a second email, the code from the email or a password. */
+  function tidyAddress(): void {
+    const here = window.location.href, bare = withoutInvite(here);
+    if (bare === here) return;
+    onward.current = goesTo(); window.history.replaceState(window.history.state, "", bare);
+    window.addEventListener("pagehide", () => { onward.current = null; }, { once: true });
   }
+  function openGoogle(): void { const google = googleSignInUrl(goesTo()); tidyAddress(); window.location.assign(google); }
+  const leaveSignIn = () => window.location.replace(goesTo());
   function switchMode(to: Mode): void { sendId.current += 1; setMode(to); setStage("idle"); setMessage(""); }
   async function verifyCode(code: string): Promise<string | null> {
     const error = await verifyOtpCode(signInAuth(), email, code);
