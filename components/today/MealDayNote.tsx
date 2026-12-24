@@ -1,6 +1,6 @@
 "use client";
 
-import { UiNote } from "@/components/coach/blocks/ui";
+import Note from "@/components/genui/Note";
 import type { DayTotals } from "@/components/SlotCardDetail";
 import { mealNote } from "@/lib/today/meal-note";
 import type { Macros } from "@/lib/types";
@@ -10,5 +10,5 @@ export default function MealDayNote({ macros, day, eaten, slot }: {
   macros: Macros; day?: DayTotals; eaten: boolean; slot: string;
 }) {
   const note = day ? mealNote(macros, day, eaten, slot) : null;
-  return note ? <UiNote node={note} bare /> : null;
+  return note ? <Note eyebrow={note.eyebrow} text={note.text} bare /> : null;
 }

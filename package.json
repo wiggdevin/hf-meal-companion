@@ -23,6 +23,8 @@
   },
   "dependencies": {
     "@google/genai": "^2.30.0",
+    "@json-render/core": "0.24.0",
+    "@json-render/react": "0.24.0",
     "@modelcontextprotocol/server": "^2.3.1",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.1",
