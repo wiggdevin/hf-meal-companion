@@ -7,12 +7,11 @@ import { fdcBrandedToRevision } from "@/lib/catalog/fdc-map";
 import { fetchOffProduct, isProviderFailure } from "@/lib/catalog/off";
 import { offToRevision, type RevisionDraft } from "@/lib/catalog/off-map";
 import { completenessText } from "@/lib/foods/catalog-ingredients";
-import { evaluatePolicy, type ConstraintProfile } from "@/lib/policy/constraints";
 import { HttpError } from "@/lib/server/auth";
 import { attributionFor, type CatalogSource } from "@/lib/server/catalog";
 import { policyEvidence, scannedAllergenFacts, scannedAllergenTags } from "@/lib/server/barcode-policy";
 import { writeProviderRevision } from "@/lib/server/catalog-writer";
-import { readVerdictProfile } from "@/lib/server/policy-profile";
+import { judgeFood, readVerdictProfile, type VerdictProfile } from "@/lib/server/policy-profile";
 import { cancellableWait, mintCatalogFoodRef, sortBySeq } from "@/lib/server/query-helpers";
 
 export const NEGATIVE_CACHE_DAYS = 7;
@@ -39,7 +38,7 @@ type RevisionRow = {
 type LookupRow = { status: string; attempts: number; last_fetched_at: string };
 
 async function assembleMatch(
-  client: SupabaseClient, userId: string, profile: ConstraintProfile,
+  client: SupabaseClient, userId: string, profile: VerdictProfile,
   input: Omit<BarcodeMatch, "foodRefId" | "attribution" | "policy"> & {
     category: string | null; policyCategories: string[] | null | undefined;
     factsText: string | null; verbatim: boolean; ingredientCount: number; versionLabel: string;
@@ -51,21 +50,23 @@ async function assembleMatch(
   ]);
   if (refRes.error || !refRes.data) throw new HttpError(500, "food_ref_failed", "That product could not be prepared for logging.");
   const foodRefId = refRes.data;
-  const { data } = await client.from("user_food_prefs").select("status").eq("user_id", userId).eq("food_ref_id", foodRefId).maybeSingle();
-  const s = (data as { status?: string } | null)?.status;
+  const pref = await client.from("user_food_prefs").select("status").eq("user_id", userId).eq("food_ref_id", foodRefId).maybeSingle();
+  const s = (pref.data as { status?: string } | null)?.status;
   const prefStatus = s === "eats" || s === "avoid" ? s : null;
   const evidence = policyEvidence({ foodRefId, prefStatus, description: input.description, category: input.category,
     policyCategories: input.policyCategories, qualityFlags: input.qualityFlags, ingredientCount: input.ingredientCount, allergenTags: input.allergenTags });
+  const policy = judgeFood(profile, { ...evidence, ...facts, foodName: input.description, foodBrand: input.brand, packaged: true });
   return {
     foodRefId, catalogFoodId: input.catalogFoodId, revisionId: input.revisionId, description: input.description,
     brand: input.brand, source: input.source, qualityClass: input.qualityClass, qualityFlags: input.qualityFlags,
     per100g: input.per100g, portions: input.portions, ingredientsText: input.ingredientsText, allergenTags: input.allergenTags,
     attribution: attributionFor(input.source, input.versionLabel),
-    policy: evaluatePolicy(profile, { ...evidence, ...facts, foodName: input.description, foodBrand: input.brand, packaged: true }),
+    // The food may be on Avoid when that list cannot be read.
+    policy: pref.error && policy.verdict === "allowed" ? { ...policy, verdict: "unverified" } : policy,
   };
 }
 
-function toMatch(client: SupabaseClient, userId: string, profile: ConstraintProfile, row: RevisionRow, source: CatalogSource) {
+function toMatch(client: SupabaseClient, userId: string, profile: VerdictProfile, row: RevisionRow, source: CatalogSource) {
   const per100g = Object.fromEntries((row.catalog_food_nutrients ?? []).map((n) => [n.nutrient_code, n.amount_per_100g]));
   const ingredients = sortBySeq(row.catalog_ingredients ?? []);
   const list = completenessText(ingredients.filter((i) => i.seq >= 1));
@@ -83,7 +84,7 @@ function toMatch(client: SupabaseClient, userId: string, profile: ConstraintProf
 const rank = (a: { row: RevisionRow; at: string | null }, b: { row: RevisionRow; at: string | null }) =>
   (QUALITY_RANK[a.row.quality_class] - QUALITY_RANK[b.row.quality_class]) || (Date.parse(b.at ?? "") - Date.parse(a.at ?? ""));
 
-async function cachedMatches(client: SupabaseClient, userId: string, profile: ConstraintProfile, gtin14: string, now: Date) {
+async function cachedMatches(client: SupabaseClient, userId: string, profile: VerdictProfile, gtin14: string, now: Date) {
   const { data: barcodeData } = await client.from("catalog_barcodes").select("catalog_food_id, source, published_at").eq("gtin14", gtin14);
   const barcodes = (barcodeData ?? []) as { catalog_food_id: number; source: CatalogSource; published_at: string | null }[];
   if (barcodes.length === 0) return { matches: [] as BarcodeMatch[], stale: false };

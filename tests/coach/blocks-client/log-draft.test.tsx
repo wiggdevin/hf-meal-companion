@@ -108,6 +108,12 @@ describe("log_draft block", () => {
     tap("Search manually");
     expect(onSearchManually).toHaveBeenCalledWith(expect.objectContaining({ id: "barcode-block" }));
   });
+  it("warns about a product that a diet choice blocks and still logs it, as the scanner does", async () => {
+    const commitBarcode = okSave(), match = { ...barcodeResponse.match, policy: { verdict: "blocked" as const, reason: "facet:pork" } };
+    mount({ ...barcodeBlock, draft: { ...barcodeResponse, match } }, { commitBarcode });
+    expect(screen.getByText("Contains pork")).toBeTruthy();
+    await submit(commitBarcode);
+  });
   it("commits capture edits, real capture client, and lets a blocked line be removed", async () => {
     const commitCapture = okSave("entry-photo", "Roast chicken");
     mount(cap({ id: "capture-commit" }), { commitCapture });

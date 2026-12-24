@@ -23,8 +23,7 @@ it.each([
     constraint_profiles: [{ user_id: "u1", avoid_allergens: [allergen], avoid_food_ref_ids: [], banned_categories: [] }],
     food_allergen_evidence: [], user_allergen_checks: [],
   });
-  const draft = await barcodeDraft(client, "u1", { kind: "barcode", gtin14, revisionId, foodRefId } as never);
-  if (!("status" in draft) || draft.status !== "resolved") throw new Error("expected a resolved draft");
+  const { draft } = await barcodeDraft(client, "u1", { kind: "barcode", gtin14, revisionId, foodRefId } as never);
   expect(draft.match.policy.verdict).toBe("unverified");
   expect(draft.match.policy.allergens).toContainEqual(
     expect.objectContaining({ allergen, outcome: "unknown", text: `Check the label for ${allergen}` }));
