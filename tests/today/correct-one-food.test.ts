@@ -70,4 +70,8 @@ it("shows an amount that was corrected on another phone", () => {
   const fixed = portionItem(150, { qty: 150, unit: "g", portion_id: null }), patch = entryPatchFromRow(CARD, row(5, fixed));
   expect(patch).toMatchObject({ grams: 350, macros: { kcal: 700 } }); expect(patch.items!.map((i) => [i.portionLabel, i.macros.kcal])).toEqual([["150 g", 300], ["1 × cup", 400]]);
   expect(entryPatchFromRow(CARD, row(5, portionItem(100))), "nothing was corrected").not.toHaveProperty("grams");
+  const words = (bread: object, other: object = {}, held = CARD) => entryPatchFromRow(held, row(5, portionItem(150, { portion_id: null, was_edited: false, ...bread }), { items: [portionItem(150, { portion_id: null, was_edited: false, ...bread }), rice(other)] }));
+  for (const asWritten of [{ qty: 150, unit: "g" }, { qty: 150, unit: "ml", was_edited: true }, { qty: 1, unit: "g", was_edited: true }]) expect(words(asWritten).items!.map((i) => i.portionLabel), JSON.stringify(asWritten)).toEqual(["2 × slice", "1 × cup"]);
+  expect(words({ qty: 150, unit: "g" }, { grams: 200, qty: 200, unit: "g", was_edited: true }).items!.map((i) => i.portionLabel), "only the food that was corrected").toEqual(["2 × slice", "200 g"]);
+  expect(words({ qty: 150, unit: "g", was_edited: true }, {}, { ...CARD, items: patch.items }), "the card has it already").not.toHaveProperty("macros");
 });

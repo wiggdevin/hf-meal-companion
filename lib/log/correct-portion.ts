@@ -69,7 +69,7 @@ function canSendAgain(item: Row): boolean {
     const values = item.snapshot && typeof item.snapshot === "object" ? Object.values(item.snapshot) : [];
     if (item.food_revision_id !== null || !values.length || !values.every((v) => v?.source === "user" && v.basis === "per_100g")) return false;
   }
-  return typeof item.grams === "number" && (item.nutrition_partial ?? null) === null && (item.recipe_rev ?? null) === null;
+  return (item.nutrition_partial ?? null) === null && (item.recipe_rev ?? null) === null;
 }
 const itemOf = (item: Row, over: Row) => ({
   id: item.id, seq: item.seq, food_ref_id: item.food_ref_id, food_revision_id: item.food_revision_id, ...over, ...(typeof item.confidence === "number" ? { confidence: item.confidence } : {}),
@@ -103,7 +103,7 @@ async function patchCard(h: AccountHandle, shown: ShownPortion): Promise<void> {
   if (await isDeleted(h, shown.entryId)) return;
   assertCurrent(h);
   const found = findCard(loadStore().days, shown.entryId);
-  if (!found || !canPatchCard(row.rev as number, found.card.rev ?? null, null) || ((shown.foods ?? 1) === 1 && same(item.grams, shown.item.grams ?? NaN) && cardHolds(found.card, item.grams as number))) return;
+  if (!found || !canPatchCard(row.rev as number, found.card.rev ?? null, null) || (same(item.grams, shown.item.grams ?? NaN) && cardHolds(found.card, item.grams as number))) return;
   const patch = entryPatchFromRow(found.card, row);
   if (queued !== false) { delete patch.note; delete patch.at; }
   const held = patch.items?.find((i) => i.id === shown.item.id);

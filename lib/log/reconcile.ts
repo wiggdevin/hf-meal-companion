@@ -39,7 +39,7 @@ export function entryPatchFromRow(entry: LoggedFood, row: Record<string, unknown
   const rows = Array.isArray(row.items) ? (row.items as Record<string, unknown>[]) : [], only = patch.items?.length === 1;
   // An amount that was corrected is written in grams. The words and the macros of the card go along.
   const corrected = (patch.items ?? []).flatMap((item) => {
-    const macros = item.unit === "g" && item.grams != null && item.qty === item.grams && rows.find((r) => only || r?.id === item.id)?.was_edited === true ? snapshotMacros([item]) : null;
+    const macros = item.unit === "g" && item.grams != null && item.qty === item.grams && rows.find((r) => r?.id === item.id)?.was_edited === true ? snapshotMacros([item]) : null;
     return macros ? [{ ...item, macros, portionLabel: amountLabel(item) }] : [];
   });
   if (corrected.length) patch.items = patch.items!.map((item) => corrected.find((c) => c.id === item.id) ?? item);
