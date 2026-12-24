@@ -55,11 +55,12 @@ const shownSession = (sessions: LocalTrainingSession[], chosen: string | null) =
   const live = open.filter((s) => isLive(s.session));
   return open.find((s) => s.session.id === chosen) ?? live.find((s) => s.blocked === "active_session") ?? live[0] ?? null;
 };
-function countLast28Days(view: TrainingView): number {
+/** Null while the account has not answered: then "none" would be a guess. */
+function countLast28Days(view: TrainingView): number | null {
   const cutoff = Date.now() - 28 * 86_400_000; const seen = new Set<string>();
   for (const s of view.sessions ?? []) if (s.session.status === "finished" && Date.parse(s.session.startedAt) >= cutoff) seen.add(s.session.id);
   for (const r of view.recent) if (Date.parse(r.startedAt) >= cutoff) seen.add(r.id);
-  return seen.size;
+  return seen.size || (view.reached ? 0 : null);
 }
 /** Everything of one account's training: notices, live session, hero, breakdown, segmented panels, and recent list. */
 export default function AccountTraining({ h, client, tabId }: { h: AccountHandle; client: TrainingClient; tabId?: string }) {
