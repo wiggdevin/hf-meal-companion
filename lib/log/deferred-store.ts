@@ -4,7 +4,7 @@ import type { LogPick } from "@/lib/log/picked-commit";
 import { deleteMeta, getMeta, META_STORE, openAccountDb } from "@/lib/sync/idb";
 import type { LoggedFood, SlotId } from "@/lib/types";
 
-const KEY_PREFIX = "deferred_pick:";
+export const DEFERRED_KEY_PREFIX = "deferred_pick:";
 
 export type DeferredPickedCommit = {
   entryId: string; userId: string; picks: LogPick[]; slot: SlotId;
@@ -13,14 +13,14 @@ export type DeferredPickedCommit = {
   refused?: { status: string; reason: string; at: string };
 };
 
-export const deferredKey = (entryId: string) => `${KEY_PREFIX}${entryId}`;
+export const deferredKey = (entryId: string) => `${DEFERRED_KEY_PREFIX}${entryId}`;
 export const readDeferred = (h: AccountHandle, entryId: string) =>
   getMeta<DeferredPickedCommit>(h, deferredKey(entryId));
 
 export async function readAllDeferred(h: AccountHandle): Promise<DeferredPickedCommit[]> {
   try {
     const db = await openAccountDb(h);
-    const keys = (await db.getAllKeys(META_STORE)).filter((k): k is string => typeof k === "string" && k.startsWith(KEY_PREFIX));
+    const keys = (await db.getAllKeys(META_STORE)).filter((k): k is string => typeof k === "string" && k.startsWith(DEFERRED_KEY_PREFIX));
     const rows = await Promise.all(keys.map((k) => db.get(META_STORE, k)));
     assertCurrent(h);
     return (rows as (DeferredPickedCommit | undefined)[])
