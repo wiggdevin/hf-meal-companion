@@ -1,5 +1,5 @@
 "use client";
-import { useId, useRef, useState, type ChangeEvent, type RefObject } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type RefObject } from "react";
 import Button from "@/components/ui/Button";
 import Disclosure from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
@@ -9,6 +9,7 @@ import { dayText, distanceText, lengthText, timeText } from "@/lib/training/figu
 import { exampleTrack, trackSummary, type Track, type TrackSummary } from "@/lib/training/track";
 import { parseTrackFile, readTrack, readTracks, saveTrack, upsertTrackSummary, type TrackConflictReason, type TrackRead,
   type TrackSaved, type TracksRead } from "@/lib/training/tracks-client";
+import { focusAfter } from "./place";
 import RouteTrace from "./RouteTrace";
 import { AccountGate, Aside, BtnRow, Figure, H3_CLS, LIST_CLS, plural, preferredDistance, RowText, Stack, StatusLine, useAbortSlot,
   useFocusSwap } from "./ui";
@@ -84,7 +85,15 @@ function TracksPanel({ h }: { h: AccountHandle }) {
   const savingRef = useRef(false);
   const listSlot = useAbortSlot(h);
   const detailSlot = useAbortSlot(h);
-  useFocusSwap(candidate !== null, previewH, chooseFileBtn);
+  const place = useRef<HTMLDivElement>(null);
+  const saveBtn = useRef<HTMLButtonElement>(null);
+  // While the list is read again there is no import button to go back to.
+  const back = useCallback(() => chooseFileBtn.current ?? place.current, []);
+  useFocusSwap(candidate !== null, previewH, back);
+  useEffect(() => { // A browser takes the keyboard off a button that waits disabled.
+    const save = saveBtn.current; if (!saving || !save) return;
+    return () => { if (save.isConnected) focusAfter(save, save); };
+  }, [saving]);
   const unit = preferredDistance(h);
   const cancelDetail = () => { detailSlot.cancel(); setSelected(null); };
   const loadList = async () => {
@@ -149,15 +158,17 @@ function TracksPanel({ h }: { h: AccountHandle }) {
         {st && <Notice tone={st[0]} title={st[1]}
           action={st[3] ? { label: "Refresh list", onClick: () => closePreview(true), disabled: saving } : undefined}>{st[2]}</Notice>}
         <BtnRow>
-          {candidate.origin === "file" && <Button variant="secondary" status={saving ? "pending" : "idle"}
+          {candidate.origin === "file" && <Button ref={saveBtn} variant="secondary" status={saving ? "pending" : "idle"}
             disabled={saving} onClick={() => { void onSave(); }}>Save</Button>}
           <Button variant="tertiary" disabled={saving} onClick={() => closePreview(unsureSave)}>
             {candidate.origin === "example" ? "Close preview" : "Cancel"}</Button></BtnRow>
-      </section> : <SavedTracksView list={list} selected={selected} unit={unit} importError={importError}
+      </section> : <div ref={place} tabIndex={-1} role="group" aria-label="Your routes" className="flex flex-col gap-3 outline-none">
+        <SavedTracksView list={list} selected={selected} unit={unit} importError={importError}
         fileInputId={fileInputId} fileInputRef={fileInputRef} chooseFileBtn={chooseFileBtn}
-        onRetryList={() => { void loadList(); }} onFileChange={onFileChange} onDismissImportError={() => setImportError(null)}
+        onRetryList={() => { place.current?.focus({ preventScroll: true }); void loadList(); }} onFileChange={onFileChange}
+        onDismissImportError={() => { chooseFileBtn.current?.focus({ preventScroll: true }); setImportError(null); }}
         onPreviewExample={() => { fileSeq.current += 1; openCandidate(exampleTrack(), "example"); }}
-        onSelectTrack={(s) => { void onSelectTrack(s); }} onCloseSelected={cancelDetail} />}
+        onSelectTrack={(s) => { void onSelectTrack(s); }} onCloseSelected={cancelDetail} /></div>}
     </Stack></Disclosure>);
 }
 function SavedTracksView({
@@ -169,6 +180,8 @@ function SavedTracksView({
   onRetryList: () => void; onFileChange: (e: ChangeEvent<HTMLInputElement>) => void; onDismissImportError: () => void;
   onPreviewExample: () => void; onSelectTrack: (s: TrackSummary) => void; onCloseSelected: () => void;
 }) {
+  const savedH = useRef<HTMLHeadingElement>(null);
+  const viewed = useRef<HTMLButtonElement>(null);
   if (list.state === "unread") return null;
   if (list.state === "reading") return <Aside>Reading your private routes…</Aside>;
   if (list.state !== "read") {
@@ -194,18 +207,18 @@ function SavedTracksView({
         return <li key={s.workoutId} className="flex flex-wrap items-center gap-2 py-2">
           <RowText title={`${SPORT[s.sport]} · ${distanceText(s.distanceM, unit)}`}
             meta={`${lengthText(durationMs(s))} · ${SOURCE[s.source]} · ${date}`} />
-          <Button variant={active ? "tertiary" : "secondary"} aria-pressed={active}
+          <Button ref={active ? viewed : undefined} variant={active ? "tertiary" : "secondary"} aria-pressed={active}
             aria-label={`Preview ${SPORT[s.sport]} route from ${date}`}
             onClick={() => onSelectTrack(s)}>{active ? "Viewing" : "Preview"}</Button>
         </li>;
       })}</ul>}
     {selected && <section aria-label="Saved route preview" className="flex flex-col gap-3 border-t border-hairline pt-3">
       <div className="flex items-center justify-between gap-2">
-        <h3 className={H3_CLS}>Saved route preview</h3>
-        <Button variant="ghost" onClick={onCloseSelected}>Close preview</Button></div>
+        <h3 ref={savedH} tabIndex={-1} className={H3_CLS}>Saved route preview</h3>
+        <Button variant="ghost" onClick={() => { viewed.current?.focus({ preventScroll: true }); onCloseSelected(); }}>Close preview</Button></div>
       {selected.state === "reading" && <Aside>Loading route trace…</Aside>}
       {se && <Notice tone={se[0]} title={se[1]} action={{ label: se[3] ? "Try again" : "Refresh list",
-        onClick: se[3] ? () => onSelectTrack(selected.summary) : () => { onCloseSelected(); onRetryList(); } }}>{se[2]}</Notice>}
+        onClick: se[3] ? () => { savedH.current?.focus({ preventScroll: true }); onSelectTrack(selected.summary); } : () => { onCloseSelected(); onRetryList(); } }}>{se[2]}</Notice>}
       {selected.state === "read" && <RouteDetails summary={selected.summary} segments={selected.track.segments} unit={unit} />}
     </section>}
   </>;
