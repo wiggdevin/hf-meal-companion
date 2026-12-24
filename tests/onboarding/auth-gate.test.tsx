@@ -313,6 +313,7 @@ describe("<AuthGate> binds, adopts and readies the account (Phase 9 §0.1)", () 
 describe("<AuthGate> with a sign-in it could not refresh", () => {
   const online = (value: boolean) => vi.spyOn(navigator, "onLine", "get").mockReturnValue(value);
   const LOST = new AuthRetryableFetchError("Failed to fetch", 0);
+  const REFUSED = new AuthApiError("Invalid Refresh Token", 400, "refresh_token_not_found");
 
   it("stays closed when the server refused the refresh, though the sign-in is still stored", async () => {
     kept.user = "user-a"; writeCachedDisposition("user-a", CACHE);
@@ -331,6 +332,30 @@ describe("<AuthGate> with a sign-in it could not refresh", () => {
       await flush(); online(false);
       await act(async () => { auth.listener?.("INITIAL_SESSION", null); }); await flush();
       expect(todayEl()).toBeNull(); expect(currentAccountOrNull()).toBeNull();
+    });
+  });
+
+  it("closes on a refusal that arrives after the network dropped and an event came in between", async () => {
+    online(true); kept.user = "user-a"; writeCachedDisposition("user-a", CACHE);
+    const late = deferred<{ data: { session: null }; error: Error }>(), base = client(null, "fail");
+    supa.client = { ...base, auth: { ...base.auth, getSession: () => late.promise } };
+    await withMounted(async () => {
+      online(false); await act(async () => { auth.listener?.("INITIAL_SESSION", null); }); await flush();
+      expect(todayEl()).not.toBeNull();
+      await act(async () => { late.resolve({ data: { session: null }, error: REFUSED }); }); await quiet();
+      expect(todayEl()).toBeNull();
+    });
+  });
+
+  it("keeps a new sign-in when the old one's refusal arrives late, also offline", async () => {
+    online(true); kept.user = "user-a"; writeCachedDisposition("user-a", CACHE);
+    const late = deferred<{ data: { session: null }; error: Error }>(), base = client(null, "fail");
+    supa.client = { ...base, auth: { ...base.auth, getSession: () => late.promise } };
+    await withMounted(async () => {
+      await act(async () => { auth.listener?.("SIGNED_IN", USER_A); }); await flush();
+      await act(async () => { late.resolve({ data: { session: null }, error: REFUSED }); }); await flush();
+      online(false); await act(async () => { auth.listener?.("INITIAL_SESSION", null); }); await quiet();
+      expect(todayEl()).not.toBeNull(); expect(dev.reload).not.toHaveBeenCalled();
     });
   });
 
