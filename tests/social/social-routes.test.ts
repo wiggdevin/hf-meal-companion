@@ -231,6 +231,29 @@ describe("JADOS social end-to-end route behavior", () => {
     expect(okSwimJson.post.mediaUrl).toContain("?ttl=300");
   });
 
+  it("reviews the stored file of every kind of post, and takes a video only as a video post", async () => {
+    await setupAdultUsers();
+    const db = ctx.db!;
+    const mine = String(db.tables["social.profiles"][0].public_profile_id);
+    const STORED = "c3RvcmVkLWZpbGU=", PREVIEW = "cHJldmlldy1mcmFtZQ==";
+    const send = async (kind: string, file: string, mimeType?: string) => {
+      const mediaPath = `${mine}/${kind}-${file}`; db.storageFiles.set(mediaPath, STORED); ctx.mediaModSpy!.mockClear();
+      const res = await postsRoute.POST(req(`${BASE_URL}/posts`, "POST", {
+        kind, caption: "Lunch", tribe: "sweet", mediaPath, previewFramesBase64: [PREVIEW], ...(mimeType ? { mimeType } : {}) }));
+      return { status: res.status, reviewed: JSON.stringify(ctx.mediaModSpy!.mock.calls) };
+    };
+    for (const kind of ["photo", "recipe", "routine", "tip"]) {
+      const sent = await send(kind, "a.jpg");
+      expect([kind, sent.status]).toEqual([kind, 201]); expect(sent.reviewed).toContain(STORED);
+    }
+    const refused: Array<[string, string, string?]> = [
+      ["tip", "b.jpg", "video/mp4"], ["photo", "c.mp4", "video/mp4"], ["recipe", "d.mp4"], ["video", "e.jpg", "video/mp4"],
+      ["video", "f.jpg", "image/jpeg"], ["video", "g.mp4", "image/jpeg"], ["video", "h.mp4"],
+    ];
+    for (const args of refused) expect([args, (await send(...args)).status]).toEqual([args, 400]);
+    expect((await send("video", "i.webm", "video/webm")).status).toBe(201);
+  });
+
   it("supports feed filtering/pagination and enforces recipe cloning dietary/Avoid safety", async () => {
     await setupAdultUsers();
     ctx.activeUser = USER_2;

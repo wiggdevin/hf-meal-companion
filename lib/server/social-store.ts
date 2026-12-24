@@ -254,6 +254,8 @@ export async function signSocialMediaUrl(admin: SupabaseClient, path: string | n
   const { data, error } = await admin.storage.from(SOCIAL_MEDIA_BUCKET).createSignedUrl(path, SIGNED_URL_TTL_SEC);
   return error || !data?.signedUrl ? null : data.signedUrl;
 }
+/** The endings `media/upload-url` gives to video uploads. */
+const VIDEO_PATH = /\.(mp4|mov|webm)$/i;
 async function verifyMediaExistsInBucket(admin: SupabaseClient, path: string): Promise<void> {
   const slash = path.lastIndexOf("/");
   const [folder, fileName] = slash >= 0 ? [path.slice(0, slash), path.slice(slash + 1)] : ["", path];
@@ -747,6 +749,13 @@ export async function createPublishedPost(
   if ((input.kind === "photo" || input.kind === "video") && !mediaPath) {
     throw new HttpError(400, "media_required", "Photo and video posts require uploaded media.");
   }
+  if (mediaPath) {
+    const isVideo = VIDEO_PATH.test(mediaPath);
+    const typeFits = input.kind === "video" ? input.mimeType?.startsWith("video/") : !input.mimeType?.startsWith("video/");
+    if (isVideo !== (input.kind === "video") || !typeFits) {
+      throw new HttpError(400, "media_kind_mismatch", input.kind === "video" ? "A video post needs a video file." : "Choose Video to post a video, or add a photo.");
+    }
+  }
   const postId = randomUUID();
   let insertedRow: SocialPostDbRow;
   try {
@@ -763,8 +772,8 @@ export async function createPublishedPost(
       if (!f) throw new HttpError(503, "storage_unavailable", `Could not download uploaded ${label} for safety review.`);
       addFrame(f);
     };
-    // Always moderate stored media bytes; client preview frames cannot bypass moderation.
-    if (mediaPath && (input.mimeType?.startsWith("image/") || input.kind === "photo")) {
+    // Always moderate stored media bytes; client preview frames cannot bypass moderation. A video's own frames come from the client.
+    if (mediaPath && input.kind !== "video") {
       await addStored(mediaPath, input.mimeType?.startsWith("image/") ? input.mimeType : "image/jpeg", "media");
     }
     if (posterPath) await addStored(posterPath, "image/jpeg", "poster");

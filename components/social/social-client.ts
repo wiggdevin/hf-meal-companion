@@ -181,7 +181,10 @@ export async function extractVideoFrames(file: File, maxFrames = 3): Promise<str
   const v = Object.assign(document.createElement("video"), { muted: true, playsInline: true, preload: "metadata" });
   try {
     if (!(await waitVideo(v, "onloadedmetadata", 5_000, () => { v.src = url; })) || !v.videoWidth || !v.videoHeight) return [];
-    const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 1, scale = Math.min(1, 480 / v.videoWidth);
+    // A clip recorded in the browser states no length until it is played to the end, so jump there first.
+    if (!Number.isFinite(v.duration)) await waitVideo(v, "onseeked", 2_000, () => { v.currentTime = 1e7; });
+    const known = [v.duration, v.currentTime].find((n) => Number.isFinite(n) && n > 0 && n < 1e7);
+    const dur = known ?? 1, scale = Math.min(1, 480 / v.videoWidth);
     const canvas = Object.assign(document.createElement("canvas"), {
       width: Math.max(1, Math.round(v.videoWidth * scale)), height: Math.max(1, Math.round(v.videoHeight * scale)),
     });
