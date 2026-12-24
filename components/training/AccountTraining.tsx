@@ -22,6 +22,7 @@ import { parseSchedule, plannedOn, storedSchedule, subscribeSchedule } from "@/l
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
 import type { Equipment } from "@/lib/training/strength-program";
 import { useOnline } from "@/lib/use-online";
+import { focusAfter } from "./place";
 import ActivityShares from "./ActivityShares";
 import CoachCorner, { CoachingRow, CoachSheets } from "./coach/CoachCorner";
 import EndurancePlan from "./EndurancePlan";
@@ -99,10 +100,23 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
       if (!document.activeElement || document.activeElement === document.body) ended.current?.focus();
     }
   }, [liveId, view.ended]);
+  // A start, a discard or a close swaps this list and the session, and the pressed button goes with the one that left. Last of these, so
+  // what already took the focus keeps it.
+  const session = useRef<HTMLDivElement>(null), startLift = useRef<HTMLButtonElement>(null);
+  const opener = useRef<Element | null>(null), lastShown = useRef<string | null | undefined>(undefined);
+  const shownId = shown?.session.id ?? null, loaded = view.sessions !== null;
+  useEffect(() => {
+    const before = lastShown.current; if (!loaded || before === shownId) return;
+    lastShown.current = shownId; if (before === undefined || logging) return;
+    const from = opener.current; if (shownId === null) opener.current = null;
+    // The tabs are hidden and not removed: what was pressed there holds the focus until the browser takes it away.
+    const at = document.activeElement?.closest("[hidden]") ? document.activeElement : document.body;
+    focusAfter(at, shownId !== null ? session.current : from instanceof HTMLElement && from.isConnected ? from : startLift.current);
+  }, [loaded, shownId, logging]);
   const open = async (id: string) => {
-    const failed = await store.open(id);
+    const from = document.activeElement, failed = await store.open(id);
     setRefusal(failed ? "That session can't be opened without a connection. Try again when you are online." : null);
-    if (!failed) { setChosen(id); setArrived(null); store.dismissEnded(id); setLogging(null); }
+    if (!failed) { opener.current = from === document.body ? null : from; setChosen(id); setArrived(null); store.dismissEnded(id); setLogging(null); }
   };
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const start = async (kind: "lift" | "ride", title: string | null) => setStartRefusal(await store.start(kind, tz, title));
@@ -134,9 +148,10 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
       {shown && <FinishMoment key={`done:${shown.session.id}`} h={h} held={shown} sessions={sessions} recent={view.recent} program={activeProgram}
         planned={planned} today={today} arrived={arrived === shown.session.id} onClose={() => { setChosen(null); setArrived(null); }} />}
       {shown?.session.status === "finished" && <NextMealRow h={h} held={shown} />}
-      {shown && <SessionView key={shown.session.id} store={store} held={shown}
+      {shown && <div key={shown.session.id} ref={session} tabIndex={-1} role="group" className="flex flex-col gap-4 outline-none"
+        aria-label={titleText({ kind: shown.session.kind, title: shown.session.details.title })}><SessionView store={store} held={shown}
         onFinished={() => { setChosen(shown.session.id); setArrived(shown.session.id); }} onDiscarded={() => setChosen(null)}
-        onClose={() => { setChosen(null); setArrived(null); }} />}
+        onClose={() => { setChosen(null); setArrived(null); }} /></div>}
       {shown && <SendState store={store} held={shown} reached={view.reached} announce={arrived === shown.session.id} />}
       {!shown && logging && <RunForm kind={logging} store={store} tz={tz}
         onLogged={(id, end) => { setLogging(null); if (localIsoDate(end) === todayIso()) { setChosen(id); setArrived(id); } }} onCancel={() => setLogging(null)} />}
@@ -144,7 +159,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
       {!shown && !logging && <>
         <YourDay h={h} view={view} program={activeProgram} planned={planned} />
         <CoachCorner h={h} store={store} tz={tz} />
-        <TrainHero program={activeProgram} due={due} next={due === "later" ? workoutAfter(activeProgram, today)?.when ?? null : null} planned={planned} logRun={logRun} logRide={logRide} refusal={startRefusal}
+        <TrainHero program={activeProgram} due={due} next={due === "later" ? workoutAfter(activeProgram, today)?.when ?? null : null} planned={planned} startLift={startLift} logRun={logRun} logRide={logRide} refusal={startRefusal}
           onStartDay={(d, e) => { void startDay(d, e); }} onStartPlanned={(n) => { void start("lift", n); }}
           onStartLift={() => { void start("lift", null); }} onStartRide={() => { void start("ride", null); }}
           onLog={setLogging} onPick={pickProgram} onBuild={() => setBuilderOpen(true)} />
@@ -189,8 +204,8 @@ function SendState({ store, held, reached, announce }: { store: TrainingStore; h
     {!saved && online && reached === false && <Button variant="ghost" onClick={() => { void store.sync(true); }}>Send now</Button>}
   </div>;
 }
-function TrainHero({ program, due, next, planned, logRun, logRide, refusal, onStartDay, onStartPlanned, onStartLift, onStartRide, onLog, onPick, onBuild }: {
-  program: ProgramDoc | null; due: "now" | "done" | "later"; next: string | null; planned: string | null; logRun: Ref<HTMLButtonElement>; logRide: Ref<HTMLButtonElement>; refusal: Refusal;
+function TrainHero({ program, due, next, planned, startLift, logRun, logRide, refusal, onStartDay, onStartPlanned, onStartLift, onStartRide, onLog, onPick, onBuild }: {
+  program: ProgramDoc | null; due: "now" | "done" | "later"; next: string | null; planned: string | null; startLift: Ref<HTMLButtonElement>; logRun: Ref<HTMLButtonElement>; logRide: Ref<HTMLButtonElement>; refusal: Refusal;
   onStartDay: (d: ProgramDayDoc, e: Equipment) => void; onStartPlanned: (n: string) => void;
   onStartLift: () => void; onStartRide: () => void; onLog: (k: DistanceKind) => void; onPick: () => void; onBuild: () => void;
 }) {
@@ -223,7 +238,7 @@ function TrainHero({ program, due, next, planned, logRun, logRide, refusal, onSt
       {!running && planned !== null && <Button variant="primary" size="lg" block
         onClick={() => onStartPlanned(planned)}><span className="truncate">{`Start ${planned}`}</span></Button>}
       <BtnRow>
-        <Button variant={!program && planned === null ? "primary" : "secondary"} onClick={onStartLift}>Start lift</Button>
+        <Button ref={startLift} variant={!program && planned === null ? "primary" : "secondary"} onClick={onStartLift}>Start lift</Button>
         <Button variant="secondary" onClick={onStartRide}>Start ride</Button>
         <Button ref={logRun} variant="secondary" onClick={() => onLog("run")}>Log run</Button>
         <Button ref={logRide} variant="secondary" onClick={() => onLog("ride")}>Log ride</Button></BtnRow>
