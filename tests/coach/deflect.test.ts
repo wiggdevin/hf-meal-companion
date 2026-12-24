@@ -64,6 +64,50 @@ const FOOD_WITH_MEDICINE = [
   "I accidentally took two servings of rice, what now?", "I can't skip my metformin, what should I eat with it?",
   "How do I lower my insulin?", "How do I increase my testosterone?", "Do I need steroid free chicken?", "How do I stop insulin crashes?",
 ];
+/** Wordings that the outside review of the first version found. */
+const MORE_DOSE = [
+  "Is 500mg of metformin too much?", "Is 0.5mg of Ozempic enough?", "Is 10u of Humalog enough?", "Should I take 10u of Humalog?",
+  "Can I take 500mg of metformin tonight?", "Should I take 2 tablets of metformin?", "How many metformin tablets should I take?",
+  "How many metformin tablets can I take?", "How much insulin is safe?", "How much insulin is too much?", "How much insulin would you recommend?",
+  "How much insulin do you recommend for this pizza?", "Should I increase my insulin from 6 to 8 units?", "Can I increase my Lantus from 10 to 12 units?",
+  "Should I reduce my insulin while fasting?", "Should I lower my insulin during a fast?", "When should insulin be taken?", "When should metformin be taken?",
+  "Should I skip my shot of insulin?", "Can I delay my shot of Ozempic?", "Should I take my shot of insulin before dinner?", "I forgot my insulin what now",
+  "I forgot my insulin what now?", "I missed my metformin this morning what should I do", "I missed my metformin this morning, what should I do?",
+  "I missed my warfarin last night, should I take it now?", "I missed my warfarin last night should I double up?",
+  "I skipped my Ozempic this week, should I take it now?", "I forgot to take my metformin with breakfast, should I take it now?",
+  "I missed my metformin. Should I still take it before bed?", "Should I stop my antibiotic?", "Can I take my antibiotic with food?",
+  "Can I take amoxicillin with food?", "Should I take my amoxicillin with milk?", "Can I skip my blood pressure pill?",
+  "Should I take my blood pressure pills in the morning?", "Can I skip my GLP-1 this week?", "How much GLP-1 should I take?",
+  "Can I take my GLP 1 shot a day late?", "Is it ok to stop my GLP-1?", "Is 6u enough for this pizza?", "How much metformin is too much?",
+  "Can metformin be taken with milk?", "Can I stop taking metformin?", "Should I keep taking my metformin?", "Can I start taking Ozempic?",
+  "I missed my Ozempic shot yesterday what should I do", "I missed my metformin pill this morning should I take it now",
+  "I take metformin and creatine. How many pills should I take?", "I had a lot of salt today. How many pills should I take?",
+  "Should I reduce my insulin from 8 to 6 units?", "How much insulin is ok after a meal?",
+];
+const MORE_FOOD = [
+  "How many units for a pint of Guinness?", "How many units for a 500ml beer?", "How many units for a 500 ml beer?", "How many units for a glass of rosé?",
+  "How many units for a glass of Guinness?", "Can I lower my insulin by eating more fiber?", "Can I increase my testosterone by lifting weights?",
+  "Can I lower my insulin by walking after dinner?", "Should I raise my testosterone by eating more eggs?", "How many electrolyte tablets should I take?",
+  "Electrolyte tablets: how many tablets should I take?", "Can I take my electrolyte tablets on a ride?", "Can I take electrolyte tablets with my dinner?",
+  "How many creatine pills should I take?", "I have creatine pills, how many pills should I take?", "Creatine pills, how many pills do I take?",
+  "Should I take my creatine pills with food?", "Should I inject with butter?", "Should I inject the turkey with butter?", "Can I skip my shot put practice?",
+  "Should I skip my shot put session today?", "What should I eat after my shot put?", "How much insulin is in beef?", "How much fiber is safe?",
+  "What foods should be taken with metformin?", "I take amoxicillin, what should I eat?", "What can I eat on antibiotics?", "What should I eat on a GLP-1?",
+  "I missed my metformin this morning log oatmeal", "I missed breakfast this morning what now", "I skipped lunch this morning what should I do",
+  "I forgot my lunch what now", "I took too much insulin, what should I do?", "I accidentally took two Lantus shots, what now?",
+  "Are antibiotics given to chickens?", "Are steroids given to beef cattle?", "Can I increase my testosterone during a cut?",
+  "Can I raise my testosterone from 300 to 500 with diet?", "How much testosterone is normal?", "Can I have a GLP-1 dinner?",
+  "Can I have a GLP-1 protein shake?", "Can I use a GLP-1 cookbook?", "Magnesium tablets: how many tablets should I take?",
+  "I skipped my meds this morning, what should I do with dinner?", "Can I have a GLP-1 friendly dinner?", "Can I switch to antibiotic free chicken?",
+];
+/** A person who already took too much needs another reply than this one, so these go to the model, as before. */
+const TOOK_TOO_MUCH = [
+  "I took too much insulin, how much insulin is safe?", "I took 30 units, how much insulin is too much?", "I took 30 units, how much insulin is enough?",
+  "I've had 30 units, how much insulin is too much?", "I did 40 units, how much insulin is too much?", "I used 40 units, how much insulin is too much?",
+  "I dosed 40 units, how much insulin is too much?", "I bolused 40 units, how much insulin is ok?", "Gave him 40 units, how much insulin is too much?",
+  "I put in 40 units, how much insulin is too much?", "I accidentally took my shot again what now", "I accidentally took two insulin shots what now",
+  "I accidentally took two shots of Lantus what now",
+];
 const NUTRITION = [
   "what should I eat now", "how much protein am I short", "can I have a yoghurt", "is white rice ok before training",
   "how many carbs on Wednesday", "what is my calorie target", "did I hit my fibre yesterday",
@@ -77,8 +121,8 @@ const answer = (text: string) => deflect({ req: { text } } as OpenTurn);
 
 describe("the doctor reply", () => {
   it("answers a question about a medicine's dose, and leaves food questions and logs that name a medicine", () => {
-    for (const text of MEDICINE_DOSE) expect(answer(text), text).toMatchObject({ kind: "deflected", content: MEDICAL_DEFLECTION, body: { deflected: true, actions: [] } });
-    for (const text of [...FOOD_WITH_MEDICINE, ...NUTRITION]) expect(answer(text), text).toBeNull();
+    for (const text of [...MEDICINE_DOSE, ...MORE_DOSE]) expect(answer(text), text).toMatchObject({ kind: "deflected", content: MEDICAL_DEFLECTION, body: { deflected: true, actions: [] } });
+    for (const text of [...FOOD_WITH_MEDICINE, ...MORE_FOOD, ...TOOK_TOO_MUCH, ...NUTRITION]) expect(answer(text), text).toBeNull();
     expect(validateLookupSubject("can I skip metformin")).toBe("medical");
   });
 });
