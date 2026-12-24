@@ -99,17 +99,5 @@ export const logWorkoutOf: ActionSpec<Types> = {
     return act((actionId) => ({ kind: "log_workout", modality, ...(title ? { title } : {}), ...span, tz, ...(far ?? {}), ...(value.effort ? { effort: value.effort } : {}), ...(value.burned ? { burned: value.burned } : {}), actionId, flagged: [] }));
   },
   history: (a) => ` ${nameOf(a)}, ${whenOf(a)}, ${figuresOf(a).join(", ")}`,
-  prompt: { rank: 132, lines: [
-    "  log_workout { name, date, numericArgs: [minutes, effort, kcal], stringArgs: [at, sport, distance] }",
-    "    — a workout that they did, never one that they plan or ask about. at is when it started: leave it",
-    "    empty only when it ended just now. When they do not say how long it took, or when it was, ask.",
-    "    Put two in the order that they did them. sport is strength, cardio, intervals, mobility or other.",
-    "    distance keeps their unit: \"5 km\", \"3 mi\". effort (1 to 10) and kcal are only what they say, else",
-    "    0. It holds no sets or weights: those they log on Train.",
-  ] },
-  example: { rank: 132, lines: () => [
-    '  User: "just got back from a 30 min run, 5k"',
-    '  Final: { "kind": "final", "text": "Logged your run: 30 minutes, 5 km.", "actions": [{ "kind": "log_workout", "name": "Run", "numericArgs": [30, 0, 0], "stringArgs": ["", "cardio", "5 km"] }] }',
-  ] },
   card: { title: (a) => `Logged ${nameOf(a)}`, pending: (a) => `Logging ${nameOf(a)}`, lines: (a) => [whenOf(a), figuresOf(a).join(", ")].map((name) => ({ name, grams: null })) },
 };
