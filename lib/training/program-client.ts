@@ -49,7 +49,6 @@ export async function commitProgram(
     ({ state: "partial", savedCount: completedIds.length, totalRoutines, completedIds, failedReason, message });
 
   if (!isCurrent(h) || isAccountClosing()) return partial([], "failed", `0 of ${totalRoutines} days saved, retry`);
-  const [previousProgramRaw, previousScheduleRaw] = [readAccountItem(h, PROGRAM_DOC_KEY), readAccountItem(h, SCHEDULE_KEY)];
 
   let existingRoutines: Routine[] = [];
   if (totalRoutines > 0) {
@@ -94,6 +93,8 @@ export async function commitProgram(
     if (now && !liftDays.some((d) => d.routineId === id) && now.rev > (mine.before?.rev ?? 0) && leftBy(mine, now)) undoes(id, mine.before, now.rev);
   }
 
+  // Read now and not before the requests: the person can change the week while they run, and Undo owes them that one.
+  const [previousProgramRaw, previousScheduleRaw] = [readAccountItem(h, PROGRAM_DOC_KEY), readAccountItem(h, SCHEDULE_KEY)];
   if (!writeAccountItem(h, SCHEDULE_KEY, JSON.stringify({ start: doc.schedule.start, count: doc.schedule.count, name: doc.name.slice(0, 60) }))) {
     return partial(completedIds, "storage", "Could not save schedule on this device, retry");
   }
@@ -110,11 +111,17 @@ export async function commitProgram(
 export async function undoProgramCommit(h: AccountHandle, receipt: ProgramUndoReceipt, deps: { saveRoutineImpl?: typeof saveRoutine } = {}): Promise<ProgramUndoResult> {
   if (!isCurrent(h) || isAccountClosing()) return { ok: false, message: "Signed out — nothing was changed." };
   const saveFn = deps.saveRoutineImpl ?? saveRoutine;
-  // Both or neither: a schedule and a program that belong to different weeks would be worse than no Undo.
-  const added = readAccountItem(h, PROGRAM_DOC_KEY);
-  const programBack = restoreItem(h, PROGRAM_DOC_KEY, receipt.previousProgramRaw);
-  if (!programBack || !restoreItem(h, SCHEDULE_KEY, receipt.previousScheduleRaw)) {
-    if (programBack) restoreItem(h, PROGRAM_DOC_KEY, added);
+  // Both or neither: a schedule and a program that belong to different weeks would be worse than no Undo. The one that frees the most room
+  // goes first, so a phone that is nearly full still takes the other one, or takes the first one back.
+  const [first, second] = ([[SCHEDULE_KEY, receipt.previousScheduleRaw], [PROGRAM_DOC_KEY, receipt.previousProgramRaw]] as const)
+    .map(([key, before]) => { const added = readAccountItem(h, key); return { key, before, added, grows: (before?.length ?? 0) - (added?.length ?? 0) }; })
+    .sort((x, y) => x.grows - y.grows);
+  const firstBack = restoreItem(h, first.key, first.before);
+  if (!firstBack || !restoreItem(h, second.key, second.before)) {
+    if (firstBack && !restoreItem(h, first.key, first.added)) {
+      notifyChanged();
+      return { ok: false, message: "This phone could store only a part of your earlier week. Free some space, then add the program you want again." };
+    }
     return { ok: false, message: "Nothing was undone: this phone could not store your earlier week." };
   }
   notifyChanged();
