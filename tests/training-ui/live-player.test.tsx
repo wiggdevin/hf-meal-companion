@@ -82,6 +82,29 @@ describe("MovementStage and IntervalTimer", () => {
   });
 });
 
+describe("the button to start, right after a program is added on a Wednesday", () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2027-03-10T18:00:00.000Z")); mockRoutines(); });
+  afterEach(() => { vi.useRealTimers(); });
+  const start = vi.fn(); beforeEach(() => { start.mockReset(); });
+  const add = async (id: string) => {
+    render(<ProgramSheet h={bind()} template={PROGRAM_LIBRARY.find((t) => t.id === id)!} onClose={() => undefined} onStartDay={start} />);
+    tap("Start this program"); await screen.findByText(/✓ Weekly program/);
+  };
+  it("starts the day the program holds today, not its first one", async () => {
+    await add("strength-foundation"); expect(screen.getByText(/today's session is ready on Train/)).toBeTruthy();
+    tap("Start Full Body B"); expect(start.mock.calls[0]?.[0]).toMatchObject({ name: "Full Body B" });
+  });
+  it("offers no start on a day without a session, and says which one is first and when", async () => {
+    await add("hypertrophy-split"); expect(screen.queryByRole("button", { name: /^Start/ })).toBeNull();
+    expect(screen.getByText("Added to your week. Routines are saved to your account. Upper B is first, tomorrow.")).toBeTruthy();
+  });
+  it("the builder starts the same day", async () => {
+    render(<ProgramBuilder variant="sheet" h={bind()} onClose={() => undefined} onStartDay={start} />);
+    for (const name of ["Continue", "Continue", "Review plan", "Add to my week"]) tap(name);
+    await screen.findByText(/✓ Weekly program/); tap("Start Full Body B"); expect(start.mock.calls[0]?.[0]).toMatchObject({ name: "Full Body B" });
+  });
+});
+
 describe("ProgramSheet states", () => {
   it.each([
     ["overview", "ok", async () => {
