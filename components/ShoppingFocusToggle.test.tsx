@@ -16,7 +16,7 @@ vi.mock("@/lib/shopping/focus-client", () => ({
 }));
 
 const { default: ShoppingFocusToggle, focusEndLabel } = await import("./ShoppingFocusToggle");
-const UNTIL = "2026-10-24T12:00:00.000Z";
+const UNTIL = "2099-10-24T12:00:00.000Z";
 const toggle = (name = "Use my list") => fireEvent.click(role("switch", name));
 const checked = () => attr(role("switch"), "aria-checked");
 const mockTurnOn = () => focus.write.mockImplementation(async () => {
@@ -41,6 +41,13 @@ describe("Shopping › Use my list", () => {
     render(<ShoppingFocusToggle />); toggle();
     await waitFor(() => expect(checked()).toBe("false"));
     expect(focus.write).toHaveBeenCalledWith(expect.anything(), false);
+  });
+
+  it("is off once the end date has passed, and the first tap turns it on again", async () => {
+    focus.held = { until: "2026-10-24T12:00:00.000Z", keys: [] }; mockTurnOn(); render(<ShoppingFocusToggle />);
+    expect([checked(), screen.queryByText(/Meal ideas favor/)]).toEqual(["false", null]);
+    toggle(); await waitFor(() => expect(checked()).toBe("true"));
+    expect(focus.write).toHaveBeenCalledWith(expect.anything(), true);
   });
 
   it("restores held state on Undo and reports superseded Undo or write failure", async () => {

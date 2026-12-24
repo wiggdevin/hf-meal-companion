@@ -5,6 +5,7 @@ import Button from "@/components/ui/Button";
 import Notice from "@/components/ui/Notice";
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import { SYNCED_EVENT } from "@/lib/foods/rules-epoch";
+import { shoppingFocusActive } from "@/lib/shopping/focus";
 import { heldShoppingFocus, refreshShoppingFocus, ShoppingFocusSuperseded, undoShoppingFocusWrite, writeShoppingFocus } from "@/lib/shopping/focus-client";
 
 export const focusEndLabel = (until: string) =>
@@ -26,7 +27,8 @@ export default function ShoppingFocusToggle() {
     return () => { live = false; window.removeEventListener(SYNCED_EVENT, sync); };
   }, []);
 
-  const on = until !== null;
+  // The server keeps the last end date after it passes, and a past date is off.
+  const on = until !== null && shoppingFocusActive(until, new Date());
   async function run(kind: "toggle" | "undo") {
     const h = currentAccountOrNull();
     if (!h || busy || (kind === "undo" && !undoId)) return;
