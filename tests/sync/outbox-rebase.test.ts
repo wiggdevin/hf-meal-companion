@@ -6,7 +6,7 @@ import { allOps, getRow, mealSnapshotEpoch, settleSnapshotForget, snapshotInputW
 import { applyResult, enqueueWithRow } from "@/lib/sync/outbox";
 import { listFavorites, setFavorite } from "@/lib/favorites-client";
 import type { OpResult } from "@/lib/sync/types";
-import { addCups } from "@/lib/water-client";
+import { addCups, addCupsWithRev, setCups, undoAddedCups } from "@/lib/water-client";
 import { saveExtraNote } from "@/lib/log-note-client";
 import { saveItemOverride, savePlanDay, saveSlotNote, saveSwap, toggleFloorDay } from "@/lib/plan-day-client";
 import { addExtra, getDay } from "@/lib/store";
@@ -48,6 +48,24 @@ describe("water taps, echoes & holds (A138, A164, A168)", () => {
     const [op] = await allOps(h); const applied = server.apply(op) as Extract<OpResult, { status: "applied" }>;
     await Promise.all([applyResult(h, applied, op), addCups(DAY, 1)]);
     expect(await cups()).toBe(6); await pass(); expect(server.row("water_log", DAY)?.cups).toBe(6);
+  });
+  it.each([["a minus", () => addCups(DAY, -1)], ["a lower typed count", () => setCups(DAY, 6)]])(
+    "keeps %s made while the merged count waits to be sent", async (_name, lower) => {
+      await seedWater(4); await addCups(DAY, 1); elsewhere("water_log", DAY, { cups: 7 });
+      await pushOutbox(h, { fetchFn: server.fetch }); expect(await cups()).toBe(7);
+      await lower(); expect((await allOps(h)).map((op) => op.base_rev)).toEqual([2, 3]);
+      await pass(3); expect([await cups(), server.row("water_log", DAY)?.cups, await allOps(h)]).toEqual([6, 6, []]);
+    });
+  it("still merges a count another phone raised after the minus, and refuses an undo of merged water", async () => {
+    await seedWater(4); await addCups(DAY, 1); elsewhere("water_log", DAY, { cups: 7 });
+    await pushOutbox(h, { fetchFn: server.fetch }); await addCups(DAY, -1);
+    elsewhere("water_log", DAY, { cups: 9 });
+    await pass(4); expect([await cups(), server.row("water_log", DAY)?.cups, await allOps(h)]).toEqual([9, 9, []]);
+
+    await reset(); await seedWater(4); const added = await addCupsWithRev(DAY, 1, h);
+    elsewhere("water_log", DAY, { cups: 5 }); await pushOutbox(h, { fetchFn: server.fetch });
+    expect(await undoAddedCups(DAY, 1, added.cups, added.rev ?? undefined, h)).toBe(false);
+    await pass(3); expect([await cups(), server.row("water_log", DAY)?.cups]).toEqual([5, 5]);
   });
   it("never rolls back past a queued tap on a pulled echo (A164)", async () => {
     await seedWater(3); await addCups(DAY, 1); await pass(); await addCups(DAY, 1);

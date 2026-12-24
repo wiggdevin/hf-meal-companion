@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState, useSyncExternalStore } from "react";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import "@/app/jados-train.css";
@@ -17,9 +18,11 @@ import Training from "@/components/jados/Training";
 import TrainingArea from "@/components/training/TrainingArea";
 import { useNights } from "@/components/training/useNights";
 import { useToday } from "@/components/training/useToday";
-import HealthSourcesSheet from "@/components/HealthSourcesSheet";
 import { parseProgramDoc, programOver, storedActiveProgram, subscribeActiveProgram } from "@/lib/training/active-program";
 import { useBodyDashboard } from "@/lib/health/body-page";
+
+// Three pages open this sheet. Loaded on demand it ships once, not once per page.
+const HealthSourcesSheet = dynamic(() => import("@/components/HealthSourcesSheet"), { ssr: false });
 
 export default function TrainView() {
   const [sheetOpen, setSheetOpen] = useState(false);
