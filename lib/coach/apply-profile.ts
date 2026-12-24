@@ -13,7 +13,7 @@ import { persistDerivedTargetRevisionSet, restoreTargetRevisionOnline, settingsW
 import { undoRestore } from "@/lib/targets/refusal";
 import { targetDayFor } from "@/lib/targets/revision";
 import { latestWeighInKg } from "@/lib/today/water-and-weight";
-import type { Settings } from "@/lib/types";
+import type { Settings, TargetRevision } from "@/lib/types";
 
 type ProfileAction = Extract<CoachAction, { kind: "update_profile" }>;
 type TargetsAction = Extract<CoachAction, { kind: "set_targets" }>;
@@ -27,7 +27,14 @@ const deriveInput = (settings: Settings, today: string) => ({
   settings, latestWeighInKg: latestWeighInKg(today, settings) ?? cachedWeighIn(settings),
   today, trainingWeekdays: settings.trainingWeekdays ?? [], source: targetSourceFor(settings),
 });
-const writeSettings = (h: AccountHandle, next: Settings) => { assertCurrent(h); saveStore({ ...loadStore(), settings: next }); };
+/** What one write changes. It is applied to the settings of that moment, so an edit made during the request stays. */
+type SettingsPatch = (current: Settings) => Settings;
+const patched = (h: AccountHandle, patch: SettingsPatch): Settings => { assertCurrent(h); return patch(loadStore().settings); };
+const writeSettings = (h: AccountHandle, patch: SettingsPatch) => { const settings = patched(h, patch); saveStore({ ...loadStore(), settings }); };
+const patchOf = (next: Settings, fields: readonly (keyof Settings)[], revision?: TargetRevision): SettingsPatch => (current) => {
+  const merged: Settings = { ...current, ...Object.fromEntries(fields.map((f) => [f, next[f]])) };
+  return revision ? settingsWithTargetRevision(merged, revision) : merged;
+};
 
 export async function syncProfileSettings(settings: Settings, h: AccountHandle = accountHandle(), fields: readonly (keyof Settings)[]): Promise<void> {
   await mutateUserSettings(h, (row) => {
@@ -50,7 +57,7 @@ export async function syncProfileSettings(settings: Settings, h: AccountHandle =
 async function persistTargets(h: AccountHandle, settings: Settings, ctx: TargetWriteContext, previous: Settings) {
   const today = effectiveDate(ctx);
   const result = await persistDerivedTargetRevisionSet(deriveInput(settings, today), { fetchImpl: ctx.fetchImpl, predecessor: targetPredecessorFor(previous, ctx, today), account: h });
-  return { settings: settingsWithTargetRevision(settings, result.revision), undoPrevious: result.predecessor ? settingsWithTargetRevision(previous, result.predecessor) : previous };
+  return { revision: result.revision, undoPrevious: result.predecessor ? settingsWithTargetRevision(previous, result.predecessor) : previous };
 }
 export const targetPredecessorFor = (previous: Settings, ctx: TargetWriteContext, today: string = effectiveDate(ctx)): TargetPredecessor | undefined =>
   previous.activeTargetProfile?.id || !isProfileComplete(previous) ? undefined : { operation: "derive", input: deriveInput(previous, today) };
@@ -66,17 +73,17 @@ export async function applyUpdateProfile(action: ProfileAction, ctx: TargetWrite
   void _k; void _a; void _f;
   const touched = Object.keys(fields) as (keyof Settings)[], unitTouched = touched.filter((f) => UNIT_FIELDS.includes(f));
   if (unitTouched.length === touched.length) {
-    const unitsNext: Settings = { ...store.settings, ...fields };
-    await syncProfileSettings(unitsNext, h, touched); writeSettings(h, unitsNext); announceSettingsChanged();
+    const units: SettingsPatch = (current) => ({ ...current, ...fields });
+    await syncProfileSettings(patched(h, units), h, touched); writeSettings(h, units); announceSettingsChanged();
     return { status: "applied", token: { kind: "update_profile", previous, fields: touched } };
   }
-  let next: Settings = settingsWithGoalRate(store.settings, settingsWithBodyFatProvenance(store.settings, { ...store.settings, ...fields }));
-  let undoPrevious = previous;
-  if (isProfileComplete(next)) ({ settings: next, undoPrevious } = await persistTargets(h, next, ctx, previous));
+  const next: Settings = settingsWithGoalRate(store.settings, settingsWithBodyFatProvenance(store.settings, { ...store.settings, ...fields }));
+  const persisted = isProfileComplete(next) ? await persistTargets(h, next, ctx, previous) : null;
   const extra: (keyof Settings)[] = [...(touched.includes("bodyFatPct") ? (["bodyFatSource", "bodyFatMeasuredOn"] as const) : []), ...(touched.includes("goal") ? (["goalRateBpWeek"] as const) : [])];
-  await syncProfileSettings(next, h, [...touched, ...extra, ...(isProfileComplete(next) ? MACRO_FIELDS : [])]);
-  writeSettings(h, next); if (unitTouched.length > 0) announceSettingsChanged();
-  return { status: "applied", token: { kind: "update_profile", previous: undoPrevious, fields: [...new Set([...touched, ...extra, "activeTargetProfile" as const])] } };
+  const patch = patchOf(next, [...touched, ...extra], persisted?.revision);
+  await syncProfileSettings(patched(h, patch), h, [...touched, ...extra, ...(persisted ? MACRO_FIELDS : [])]);
+  writeSettings(h, patch); if (unitTouched.length > 0) announceSettingsChanged();
+  return { status: "applied", token: { kind: "update_profile", previous: persisted?.undoPrevious ?? previous, fields: [...new Set([...touched, ...extra, "activeTargetProfile" as const])] } };
 }
 export async function applySetTargets(action: TargetsAction, ctx: TargetWriteContext = {}): Promise<ApplyResult> {
   const h = accountHandle(), store = loadStore(), previous = structuredClone(store.settings);
@@ -88,19 +95,23 @@ export async function applySetTargets(action: TargetsAction, ctx: TargetWriteCon
   };
   if (!isProfileComplete(next)) return { status: "failed", reason: "Finish profile setup before changing targets." };
   const persisted = await persistTargets(h, next, ctx, previous);
-  await syncProfileSettings(persisted.settings, h, MACRO_FIELDS); writeSettings(h, persisted.settings);
-  const fields: (keyof Settings)[] = [
-    "changedAt", "activeTargetProfile", ...(setsTraining ? (["trainingKcal"] as const) : []),
-    ...(setsRest ? (["restKcal"] as const) : []), ...(action.proteinG !== undefined ? (["proteinG"] as const) : []),
+  const pinned: (keyof Settings)[] = [
+    ...(setsTraining ? (["trainingKcal"] as const) : []), ...(setsRest ? (["restKcal"] as const) : []),
+    ...(action.proteinG !== undefined ? (["proteinG"] as const) : []),
   ];
-  return { status: "applied", token: { kind: "set_targets", previous: persisted.undoPrevious, fields } };
+  const patch = patchOf(next, ["changedAt", ...pinned], persisted.revision);
+  await syncProfileSettings(patched(h, patch), h, MACRO_FIELDS); writeSettings(h, patch);
+  return { status: "applied", token: { kind: "set_targets", previous: persisted.undoPrevious, fields: ["changedAt", "activeTargetProfile", ...pinned] } };
 }
 export async function undoSettingsAction(token: SettingsToken, ctx: TargetWriteContext = {}): Promise<void> {
   const h = accountHandle();
-  let next = restoreFields(loadStore().settings, token.previous, token.fields);
   const revisionId = token.fields.includes("activeTargetProfile") ? token.previous.activeTargetProfile?.id : undefined;
-  if (revisionId) next = settingsWithTargetRevision(next, await undoRestore(() => restoreTargetRevisionOnline(revisionId, effectiveDate(ctx), ctx.fetchImpl, h)));
-  await syncProfileSettings(next, h, [...token.fields, ...(revisionId ? MACRO_FIELDS : [])]);
-  writeSettings(h, next);
+  const revision = revisionId ? await undoRestore(() => restoreTargetRevisionOnline(revisionId, effectiveDate(ctx), ctx.fetchImpl, h)) : null;
+  const patch: SettingsPatch = (current) => {
+    const restored = restoreFields(current, token.previous, token.fields);
+    return revision ? settingsWithTargetRevision(restored, revision) : restored;
+  };
+  await syncProfileSettings(patched(h, patch), h, [...token.fields, ...(revision ? MACRO_FIELDS : [])]);
+  writeSettings(h, patch);
   if (token.fields.some((f) => UNIT_FIELDS.includes(f))) announceSettingsChanged();
 }
