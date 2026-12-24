@@ -29,6 +29,18 @@ const matches = (p: ProfileSummary, query: string) => {
 const blanketConfirmations = (p: ProfileSummary): FacetConfirmation[] =>
   p.items.filter((i) => !needsOwnConfirmation(p, i)).map((i) => ({ facet: i.facet, confirmed: true }));
 
+/** A save disables or removes the button that started it. When that drops focus, the group's heading takes it. */
+function useFocusAfterSave(busy: boolean) {
+  const heading = useRef<HTMLHeadingElement>(null); const wasBusy = useRef(busy);
+  useEffect(() => {
+    const active = document.activeElement;
+    const lost = !active || active === document.body || (active instanceof HTMLButtonElement && active.disabled);
+    if (wasBusy.current && !busy && lost) heading.current?.focus({ preventScroll: true });
+    wasBusy.current = busy;
+  }, [busy]);
+  return heading;
+}
+
 function CustomRuleComposer({ suggestion, noMatch, rules, onAdd }: {
   suggestion: string; noMatch: boolean; rules: readonly CustomRule[]; onAdd: (rule: NewCustomRule) => Promise<boolean>;
 }) {
@@ -36,7 +48,7 @@ function CustomRuleComposer({ suggestion, noMatch, rules, onAdd }: {
   const [message, setMessage] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   const value = draft ?? (noMatch ? suggestion.trim().slice(0, MAX_RULE_LENGTH) : "");
   const text = value.trim();
-  const full = rules.length >= MAX_CUSTOM_RULES;
+  const full = rules.length >= MAX_CUSTOM_RULES; const heading = useFocusAfterSave(busy);
   async function add() {
     if (!isSavableText(text) || busy || full) return;
     if (kind !== "guidance" && !isLiteralName(text)) { setMessage(LITERAL_NAME_MESSAGE); return; }
@@ -46,7 +58,7 @@ function CustomRuleComposer({ suggestion, noMatch, rules, onAdd }: {
     if (saved) setDraft(""); else setMessage("That did not save. Try again.");
   }
   return <div className="flex flex-col gap-2 border-t border-graphite/20 pt-3">
-    <h3 className={`m-0 ${LABEL} font-medium`}>Add your own food rule</h3>
+    <h3 ref={heading} tabIndex={-1} className={`m-0 outline-none ${LABEL} font-medium`}>Add your own food rule</h3>
     <p className={`m-0 ${CAPTION}`}>
       {noMatch ? `No profile matches “${suggestion.trim()}”. ` : ""}Exclude one ingredient or cuisine by name. Guidance only does not block foods.
     </p>
@@ -75,9 +87,10 @@ function ProfileRow({ profile, instance, legacy, busy, error, onConfirm, onRemov
   const ownItems = profile.items.filter((i) => needsOwnConfirmation(profile, i));
   const hasBlanket = profile.items.some((i) => !needsOwnConfirmation(profile, i));
   const confirmed = new Set((instance?.rules ?? []).filter((r) => r.confirmation === "confirmed").map((r) => r.facet));
+  const heading = useFocusAfterSave(busy);
   return <section className="surface flex flex-col gap-2 p-4">
     <div className="flex items-start justify-between gap-3">
-      <h3 className={`m-0 ${LABEL} font-medium`}>{profile.label}</h3>
+      <h3 ref={heading} tabIndex={-1} className={`m-0 outline-none ${LABEL} font-medium`}>{profile.label}</h3>
       {instance
         ? <div className="flex items-center gap-3"><span className={CAPTION}>Added</span>
             {legacy ? <span className={CAPTION}>Set in your preferences</span>
@@ -110,13 +123,14 @@ function ProfileRow({ profile, instance, legacy, busy, error, onConfirm, onRemov
 /** Pure props-in/callbacks-out view used directly by unit tests. */
 export function DietaryProfilePickerView({
   catalog, instances, legacyProfileIds = [], query, busyId, onQueryChange, onConfirm, onRemove,
-  customRules = [], onAddCustomRule, catalogReady = true, rowError = null, catalogError = false, onRetryCatalog,
+  customRules = [], onAddCustomRule, catalogReady = true, rowError = null, catalogError = false, onRetryCatalog, saved = null,
 }: {
   catalog: readonly ProfileSummary[]; instances: readonly ProfileInstance[]; legacyProfileIds?: readonly string[];
   query: string; busyId: string | null; onQueryChange: (query: string) => void;
   onConfirm: OnConfirm; onRemove: (profileId: string) => void; customRules?: readonly CustomRule[];
   onAddCustomRule?: (rule: NewCustomRule) => Promise<boolean>; catalogReady?: boolean;
   rowError?: { profileId: string; message: string } | null; catalogError?: boolean; onRetryCatalog?: () => void;
+  saved?: string | null;
 }) {
   const byId = new Map(instances.map((i) => [i.profileId, i]));
   const results = useMemo(() => catalog.filter((p) => matches(p, query)).slice(0, 8), [catalog, query]);
@@ -132,6 +146,7 @@ export function DietaryProfilePickerView({
     </label>
     {catalogError && <Notice tone="error" title="Couldn’t load the dietary profiles."
       action={onRetryCatalog ? { label: "Try again", onClick: onRetryCatalog } : undefined}>Check your connection and try again.</Notice>}
+    <p role="status" className="sr-only">{saved}</p>
     {results.length > 0 && <div className="flex flex-col gap-2">
       {results.map((p) => <ProfileRow key={p.id} profile={p} instance={byId.get(p.id)}
         legacy={legacyProfileIds.includes(p.id)} busy={busyId === p.id}
@@ -151,7 +166,7 @@ export default function DietaryProfilePicker({ onRulesChanged, onWriteState }: {
   const [busyId, setBusyId] = useState<string | null>(null); const [customRules, setCustomRules] = useState<readonly CustomRule[]>([]);
   const [catalogReady, setCatalogReady] = useState(false); const [catalogError, setCatalogError] = useState(false);
   const [catalogAttempt, setCatalogAttempt] = useState(0); const [rowError, setRowError] = useState<{ profileId: string; message: string } | null>(null);
-  const [customPending, setCustomPending] = useState(false); const [customError, setCustomError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null); const [customPending, setCustomPending] = useState(false); const [customError, setCustomError] = useState<string | null>(null);
   const failure = rowError?.message ?? customError; const lastFailure = useRef<string | null>(null); const writeStateRef = useRef(onWriteState);
   useEffect(() => { onWriteState?.({ pending: busyId !== null || customPending, error: failure }); }, [onWriteState, busyId, customPending, failure]);
   useEffect(() => { lastFailure.current = failure; writeStateRef.current = onWriteState; });
@@ -170,8 +185,8 @@ export default function DietaryProfilePicker({ onRulesChanged, onWriteState }: {
 
   async function handleAddCustomRule(rule: NewCustomRule): Promise<boolean> {
     if (handle === null) return false;
-    setCustomPending(true); setCustomError(null);
-    let saved = false;
+    setCustomPending(true); setCustomError(null); setSaved(null);
+    let ok = false;
     try {
       const loaded = await loadConstraints({ account: handle });
       if (loaded) {
@@ -179,31 +194,35 @@ export default function DietaryProfilePicker({ onRulesChanged, onWriteState }: {
         const next = [...existing, { id: crypto.randomUUID(), ...rule }];
         const res = await saveConstraints({ baseRev: loaded.rev, customRules: next }, loaded.rev, { account: handle });
         if (res.status === "conflict") setCustomRules(res.profile.custom_rules ?? []);
-        if (res.status === "ok") { setCustomRules(res.profile.custom_rules ?? next); onRulesChanged?.(); saved = true; }
+        if (res.status === "ok") { setCustomRules(res.profile.custom_rules ?? next); onRulesChanged?.(); ok = true; }
       }
-    } catch { saved = false; }
+    } catch { ok = false; }
     setCustomPending(false);
-    if (!saved) setCustomError(SAVE_ERROR);
-    return saved;
+    if (ok) setSaved(`${rule.text} added.`); else setCustomError(SAVE_ERROR);
+    return ok;
   }
-  async function runRowAction(profileId: string, errorMessage: string, fn: (h: AccountHandle) => Promise<void>) {
+  async function runRowAction(profileId: string, done: string, errorMessage: string, fn: (h: AccountHandle) => Promise<void>) {
     if (handle === null) return;
-    setBusyId(profileId); setRowError(null);
-    try { await fn(handle); onRulesChanged?.(); } catch { setRowError({ profileId, message: errorMessage }); } finally { setBusyId(null); }
+    setBusyId(profileId); setRowError(null); setSaved(null);
+    const label = catalog.find((p) => p.id === profileId)?.label ?? "Profile";
+    try { await fn(handle); setSaved(`${label}: ${done}.`); onRulesChanged?.(); } catch { setRowError({ profileId, message: errorMessage }); } finally { setBusyId(null); }
   }
   if (handle === null) return null;
   return <DietaryProfilePickerView catalog={catalog} instances={instances} legacyProfileIds={legacyProfileIds} query={query}
-    customRules={customRules} catalogReady={catalogReady} rowError={rowError} catalogError={catalogError} busyId={busyId}
+    customRules={customRules} catalogReady={catalogReady} rowError={rowError} catalogError={catalogError} busyId={busyId} saved={saved}
     onRetryCatalog={() => { setCatalogError(false); setCatalogAttempt((n) => n + 1); }}
     onAddCustomRule={handleAddCustomRule} onQueryChange={setQuery}
     onConfirm={(id, c, o) => {
       if (c.length === 0 && !o) return;
-      void runRowAction(id, SAVE_ERROR, async (h) => {
+      const profile = catalog.find((p) => p.id === id);
+      const item = profile?.items.find((i) => i.facet === c[0]?.facet && needsOwnConfirmation(profile, i));
+      const done = item ? `${itemLabel(item)} rule confirmed` : c.length > 0 ? "added to your profile" : "choice saved";
+      void runRowAction(id, done, SAVE_ERROR, async (h) => {
         const inst = await confirmProfileInstance(h, id, c, o);
         setInstances((cur) => [...cur.filter((i) => i.profileId !== id), inst]);
       });
     }}
-    onRemove={(id) => void runRowAction(id, REMOVE_ERROR, async (h) => {
+    onRemove={(id) => void runRowAction(id, "removed", REMOVE_ERROR, async (h) => {
       await removeProfileInstance(h, id); setInstances((cur) => cur.filter((i) => i.profileId !== id));
     })} />;
 }
