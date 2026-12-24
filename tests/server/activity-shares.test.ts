@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { GET, POST } from "@/app/api/training/shares/route";
 import { ownedShareIds, type ShareRow } from "@/lib/server/activity-share-store";
+import { getSession } from "@/lib/server/training-sessions";
 import type { SharePreview } from "@/lib/training/shares";
+import { allCatalogMovements } from "@/lib/training/strength-program";
 import { claimsOf, type DbRow, expectJson, jsonReq, makeQueryBuilder, type QueryState, repeatUuid } from "./_helpers";
 
 const OWNER = repeatUuid("1"), VIEWER = repeatUuid("2"), OUTSIDER = repeatUuid("3");
@@ -174,6 +176,21 @@ describe("/api/training/shares production route & payload validation", () => {
     }
     const oversized = await post(OWNER, "x".repeat(4097));
     expect(oversized.status).toBe(413); noStore(oversized);
+  });
+});
+describe("which exercises are shared", () => {
+  const previewOf = async (...names: string[]) => {
+    const sets = names.map((exercise, i) => ({ id: `s${i}`, exercise, done: true, removedAt: null }));
+    vi.mocked(getSession).mockResolvedValueOnce({ id: LIFT_ID, kind: "lift", status: "finished", rev: 1, details: {}, sets } as unknown as Awaited<ReturnType<typeof getSession>>);
+    const res = await post(OWNER, { action: "preview", draft });
+    return res.status === 200 ? ((await res.json()) as { preview: SharePreview }).preview.exercises : res.status;
+  };
+  it("shares every exercise the app offers, core and mobility too", async () => {
+    const got = []; for (const name of allCatalogMovements()) got.push([name, await previewOf(name)]);
+    expect(got).toEqual(allCatalogMovements().map((name) => [name, [name]]));
+  });
+  it("leaves out a name the person made up, and refuses a lift with nothing else", async () => {
+    expect(await previewOf("My own move", "Row")).toEqual(["Row"]); expect(await previewOf("My own move")).toBe(409);
   });
 });
 describe("Gate 07a caller enforcement", () => {
