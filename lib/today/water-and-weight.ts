@@ -96,7 +96,7 @@ export async function saveMorningWeight(viewedDate: string, lb: number, onStored
   const prevRevId = store.settings.activeTargetProfile?.id ?? null;
   const effectiveKg = latestWeighInKg(targetDate, store.settings);
   if (opts.skipTargets || !isProfileComplete(store.settings) || (beforeEffectiveKg !== null && effectiveKg === beforeEffectiveKg)) {
-    return opts.detailed ? { ok: true, previousTargetRevisionId: prevRevId } : null;
+    return opts.detailed ? { ok: true, previousTargetRevisionId: null } : null; // No revision was written, so Undo has none to put back.
   }
   try {
     const result: TargetRevisionSet = await (opts.writeTargets ?? persistDerivedTargetRevisionSet)(
