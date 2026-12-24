@@ -193,7 +193,13 @@ export function useSettingsController() {
     bodySheetOpen, setBodySheetOpen, loadSources, resetTargets, saveTargets,
     writeProfile: (patch: ProfilePatch) => {
       setSaveError(null);
-      return persistProfilePatch(loadStore(), patch).then((n) => { setStore(n); refreshTargets(); },
+      // One queue with the pins: each save reads the store after the one before it has landed.
+      const h = currentAccountOrNull(), run = pinQueue.current.catch(() => {}).then(() => {
+        if (h !== null) assertCurrent(h);
+        return persistProfilePatch(loadStore(), patch);
+      });
+      pinQueue.current = run;
+      return run.then((n) => { setStore(n); refreshTargets(); },
         (e: unknown) => { if (!(e instanceof AccountChanged)) throw e; });
     },
     setTrainingKcal: (kcal: number) => writePin({ dayType: "training", kcal }, { training: kcal }),
