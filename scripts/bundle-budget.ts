@@ -2,17 +2,22 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { compileFunction } from "node:vm";
 import { gzipSync } from "node:zlib";
 
 export type Budget = { firstLoadKb: number; totalKb: number };
 export type RouteSize = { route: string; kb: number };
 export type BudgetVerdict = { ok: boolean; routes: RouteSize[]; totalKb: number; errors: string[] };
 
+// Next 16.5 writes the manifest as a script with string tables, no longer as one JSON literal. So run it
+// the way Next does (`evalManifest`), and fail when the entry list is missing: a page must never pass as only the shared files.
+type ClientManifest = { entryJSFiles?: Record<string, string[]> };
 export function entryFiles(manifestSource: string): string[] {
-  const at = manifestSource.indexOf("] = ");
-  if (at < 0) throw new Error("not a client reference manifest");
-  const json = JSON.parse(manifestSource.slice(at + 4).trim().replace(/;$/, "")) as { entryJSFiles?: Record<string, string[]> };
-  return [...new Set(Object.values(json.entryJSFiles ?? {}).flat())];
+  const scope: { __RSC_MANIFEST?: Record<string, ClientManifest> } = {};
+  compileFunction(manifestSource, ["globalThis", "process"])(scope, { env: {} });
+  const entries = Object.values(scope.__RSC_MANIFEST ?? {}).map((page) => page.entryJSFiles);
+  if (!entries.length || entries.some((e) => !e)) throw new Error("not a client reference manifest");
+  return [...new Set(entries.flatMap((e) => Object.values(e!).flat()))];
 }
 
 export function checkBudget(routes: RouteSize[], totalKb: number, budget: Budget): BudgetVerdict {
