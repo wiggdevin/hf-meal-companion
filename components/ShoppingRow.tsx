@@ -13,10 +13,11 @@ import { AISLES, type Aisle } from "@/lib/foods/aisle";
 import { RULE_MARK_LABEL, ruleMarkReason } from "@/lib/rule-mark";
 import { displayAmount } from "@/lib/recipes/preview-display";
 import { isCookedUnknownRaw } from "@/lib/shopping/purchase-form";
+import { netGrams } from "@/lib/shopping/shared";
 import type { ShoppingLine } from "@/lib/shopping/types";
 
 export function rowMeta(line: ShoppingLine): string | null {
-  const grams = line.buyGrams ?? line.needGrams;
+  const grams = netGrams(line);
   const meals = new Set(line.sources.map((s) => `${s.localDate}:${s.slotId}`)).size;
   const parts = [
     grams === null ? (isCookedUnknownRaw(line) ? "Raw weight unknown" : null) : `${displayAmount(grams)} g`,
