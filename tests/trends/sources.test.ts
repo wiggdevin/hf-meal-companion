@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bindAccount, unbindAccount, type AccountHandle } from "@/lib/device/account";
 import { fetchDaily, readCachedDaily, writeCachedDaily } from "@/lib/health-client";
 import { kgToLb } from "@/lib/health/units";
-import { defaultStore, saveStore, updateDay } from "@/lib/store";
+import { defaultStore, loadStore, saveStore, updateDay } from "@/lib/store";
 import { closeAllAccountDbs, putRow } from "@/lib/sync/idb";
 import { USER_SETTINGS_KEY } from "@/lib/sync/outbox";
 import { waterGoalWeightKg } from "@/lib/today/water-and-weight";
@@ -52,6 +52,9 @@ describe("trend sources and health window", () => {
     const goal = (await readWaterGoal(h))!, dates = ["2026-10-17", "2026-10-18", "2026-10-19"];
     const cup = async (date: string) => (await getWater(date, "rest", waterGoalWeightKg(date))).goal;
     expect(dates.map((date) => goal(date, "rest"))).toEqual(await Promise.all(dates.map(cup)));
+    // "Your week" hands over the store it has: reading the saved one again for each day is slow with a year of days.
+    const given = { ...loadStore(), days: { "2026-10-19": { ...loadStore().days["2026-10-18"], date: "2026-10-19", weightLb: kgToLb(50) } } };
+    expect(goal("2026-10-19", "rest", given)).toBeLessThan(goal("2026-10-19", "rest"));
     expect(goal("2026-10-18", "rest")).toBeLessThan(goal("2026-10-17", "rest"));
   });
 
