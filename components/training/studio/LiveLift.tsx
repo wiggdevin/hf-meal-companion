@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import Disclosure from "@/components/ui/Disclosure";
@@ -15,6 +15,7 @@ import { exerciseKey, liveSets, refuseChanged, refuseUnlessActive, SET_FIGURES, 
 import CoachOnStage from "../coach/CoachOnStage";
 import IntervalTimer from "../IntervalTimer";
 import { afterSet, BUSY, checkDraft, draftOf, draftUnit, nextDraft, nextSetNumber, priorFigures, SetRow, setsByExercise } from "../sets";
+import { focusAfter } from "../place";
 import type { Refusal } from "../store";
 import { AlertLine, CuesList, LIST_CLS, MovementArt, plural } from "../ui";
 import { useWakeLock } from "../useWakeLock";
@@ -70,6 +71,12 @@ export default function LiveLift({ store: base, session, onFinished, onDiscarded
   const held = saving === CONSOLE ? BUSY : {};
   const fields = useRef<HTMLDivElement>(null);
   const went = useRef(false);
+  /** A waiting set's button. When its whole row went with it, folded into the sets that are done, the next set takes the focus. */
+  const goneFrom = useRef<Element | null>(null);
+  useEffect(() => {
+    if (saving !== null) return; const pressed = goneFrom.current; goneFrom.current = null;
+    if (pressed && !pressed.isConnected) focusAfter(pressed, fields.current);
+  }, [saving]);
   const controls = useSessionControls({ store: base, session, onFinished, onDiscarded, onSaid: setSaid });
   const { paused, store } = controls;
   useWakeLock(!paused);
@@ -77,6 +84,8 @@ export default function LiveLift({ store: base, session, onFinished, onDiscarded
     if (went.current) (document.getElementById("exercise-name") ?? fields.current)?.focus();
     went.current = false;
   }, [draft.exercise]);
+  /** From a button that has gone, on to the next set. */
+  const goOn = useCallback((pressed: Element) => focusAfter(pressed, fields.current), []);
   const key = exerciseKey(draft.exercise);
   const groups = setsByExercise(session);
   const current = groups.find((g) => exerciseKey(g.name) === key);
@@ -122,9 +131,9 @@ export default function LiveLift({ store: base, session, onFinished, onDiscarded
     if (newest.current === draft) change(afterSet(draft));
     setSaid(done ? `Set ${number} recorded.${restText()}` : `Set ${number} added.`);
   };
-  const complete = async (set: TrainingSet) => {
+  const complete = async (set: TrainingSet, pressed: Element) => {
     if (storing.current !== null) return;
-    let made = false;
+    let made = false; goneFrom.current = pressed;
     const failed = await storeSet(set.id, (s) => {
       const now = s.sets.find((x) => x.id === set.id);
       made = !now?.done; if (made) { refuseUnlessActive(s); refuseChanged(set, now, SET_FIGURES); }
@@ -132,7 +141,8 @@ export default function LiveLift({ store: base, session, onFinished, onDiscarded
     if (!failed && made) setSaid(`Set recorded.${restText()}`);
   };
   const rows = (sets: TrainingSet[]) => <ol className={LIST_CLS}>{sets.map((s) => (
-    <SetRow key={s.id} store={store} session={session} set={s} live readOnly={paused} busy={saving !== null} onComplete={paused ? undefined : (x) => { void complete(x); }} />))}</ol>;
+    <SetRow key={s.id} store={store} session={session} set={s} live readOnly={paused} busy={saving !== null} onRemoved={goOn}
+      onComplete={paused ? undefined : (x, pressed) => { void complete(x, pressed); }} />))}</ol>;
   // With a plan, a movement is finished when its planned sets are (on both sides, when sides are used); without one, any set counts.
   const planned = guide?.mode === "lift" ? guide.sets : null;
   const finished = (g: { sets: TrainingSet[] }) => {
@@ -144,7 +154,7 @@ export default function LiveLift({ store: base, session, onFinished, onDiscarded
   const past = planned !== null && current !== undefined && finished(current);
   const nextUp = (others.find((g) => g.sets.every((s) => !s.done)) ?? others.find((g) => !finished(g)))?.name ?? null;
   const info = movementGuideFor(draft.exercise);
-  const restPanel = <RestPanel store={store} session={session} onSaid={setSaid} />;
+  const restPanel = <RestPanel store={store} session={session} onSaid={setSaid} onAway={goOn} />;
   const restOfWorkout = others.length > 0 && <CardFrame as="section" title="The rest of your workout">
     <ul className={LIST_CLS}>{others.map((g) => {
       const done = g.sets.filter((s) => s.done).length;
@@ -180,7 +190,7 @@ export default function LiveLift({ store: base, session, onFinished, onDiscarded
           {past && nextUp && <Button variant="primary" size="lg" block {...held} onClick={() => go(nextUp)}>
             <span className="truncate">{`Next up: ${nextUp}`}</span></Button>}
           {past && !nextUp && <Button variant="primary" size="lg" block onClick={() => controls.ask("finish")}>That&apos;s the workout. Finish</Button>}
-          {paused ? <p className="m-0 text-caption text-graphite">Resume the lift to record the next set.</p>
+          {paused ? <div ref={fields} tabIndex={-1} className="text-caption text-graphite outline-none">Resume the lift to record the next set.</div>
             : <SetConsole ref={fields} draft={draft} number={num} rest={rest} past={past} saving={saving !== null} onChange={change}
               onAdd={(done, tapped) => { void addSet(done, tapped); }}
               onRest={(s) => { setRest(s); rememberTrainingPrefs(h, { restSeconds: s }); }} />}

@@ -1,11 +1,13 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { flushSync } from "react-dom";
 import { tapFeedback } from "@/components/jados/phone-motion";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import type { AccountHandle } from "@/lib/device/account";
 import { keepIntervalState, readIntervalState, type IntervalPhase, type IntervalTimerState } from "@/lib/training/device-prefs";
 import { clockText } from "@/lib/training/figures";
+import { focusAfter } from "./place";
 import { Aside, BtnRow, TimerRing } from "./ui";
 import { useCountdown } from "./useClock";
 
@@ -59,6 +61,9 @@ export default function IntervalTimer({
     persist(paused ? { ...state, endsAt: new Date(Date.now() + ms).toISOString(), pausedLeftSeconds: undefined }
       : { ...state, pausedLeftSeconds: Math.max(1, left) });
   };
+  const starter = useRef<HTMLButtonElement>(null);
+  /** Its own buttons go once it is cleared, and Start takes their place. */
+  const press = ({ currentTarget }: MouseEvent, run: () => void) => { flushSync(run); if (starter.current) focusAfter(currentTarget, starter.current); };
   const progress = state && state.phaseSeconds > 0 ? Math.max(0, Math.min(1, left / state.phaseSeconds)) : 0;
   const label = state ? (holdOnly && state.phase === "work" ? "HOLD" : PHASE_LABEL[state.phase]) : "READY";
   return <CardFrame size="sm" tone="ink">
@@ -71,11 +76,11 @@ export default function IntervalTimer({
       </TimerRing>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <Aside>{holdOnly ? `${workSeconds} s hold · ${restSeconds} s transition` : `${workSeconds} s work · ${restSeconds} s rest`}</Aside>
-        <BtnRow>{!state ? <Button variant="primary" size="sm" onClick={start}>
+        <BtnRow>{!state ? <Button ref={starter} variant="primary" size="sm" onClick={start}>
           {includeReady ? "Start (5 s ready)" : "Start interval"}</Button> : <>
           <Button variant="secondary" size="sm" onClick={togglePause}>{paused ? "Resume timer" : "Pause timer"}</Button>
-          <Button variant="secondary" size="sm" onClick={() => advance(state, Date.now())}>Next phase</Button>
-          <Button variant="ghost" size="sm" onClick={() => {
-            tapFeedback("light"); setAnnouncement("Interval timer cleared."); persist(null); }}>Reset</Button>
+          <Button variant="secondary" size="sm" onClick={(e) => press(e, () => advance(state, Date.now()))}>Next phase</Button>
+          <Button variant="ghost" size="sm" onClick={(e) => press(e, () => {
+            tapFeedback("light"); setAnnouncement("Interval timer cleared."); persist(null); })}>Reset</Button>
         </>}</BtnRow></div></div></CardFrame>;
 }

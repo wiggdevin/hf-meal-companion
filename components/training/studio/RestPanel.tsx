@@ -23,8 +23,8 @@ function restedSet(session: TrainingSession): TrainingSet | null {
 }
 
 /** The rest between sets: time left, 30 s more or straight on, and how hard the last set was. Says once when it is over. */
-export default function RestPanel({ store, session, onSaid }: {
-  store: TrainingStore; session: TrainingSession; onSaid: (t: string) => void;
+export default function RestPanel({ store, session, onSaid, onAway }: {
+  store: TrainingStore; session: TrainingSession; onSaid: (t: string) => void; /** Told which button put the rest away. */ onAway: (pressed: Element) => void;
 }) {
   const { rest } = session; const paused = session.status === "paused";
   const left = useCountdown((now) => (rest ? Date.parse(rest.endsAt) - now.getTime() : 0),
@@ -37,6 +37,8 @@ export default function RestPanel({ store, session, onSaid }: {
     if (rest && !over) counted.current = true;
     else if (over && counted.current) { counted.current = false; tapFeedback("select"); }
   }, [rest, over]);
+  const away = useRef<Element | null>(null);
+  useEffect(() => { if (!rest && away.current) { onAway(away.current); away.current = null; } }, [rest, onAway]);
   // The rest on screen, also when it was made longer a moment ago. One begun since in another tab, even by the same set, is left as it is.
   const sameRest = (s: TrainingSession) => s.rest !== null && restOrigin(s)?.opId === restOrigin(session)?.opId;
   const add = async () => setRefusal(await store.change(session.id, (s, now) => {
@@ -44,8 +46,12 @@ export default function RestPanel({ store, session, onSaid }: {
     const base = s.rest?.endsAt === rest?.endsAt ? Math.min(restLeftSec(s, now), left) : restLeftSec(s, now);
     return [{ type: "rest_start", seconds: Math.min(3600, Math.max(0, base) + 30) }];
   }));
-  const skip = async () => setRefusal(await store.change(session.id, (s) => {
-    refuseUnlessActive(s); return sameRest(s) ? [{ type: "rest_clear" }] : []; }));
+  const skip = async (pressed: Element) => {
+    let gone = false; away.current = pressed;
+    const failed = await store.change(session.id, (s) => {
+      refuseUnlessActive(s); gone = sameRest(s); return gone ? [{ type: "rest_clear" }] : []; });
+    setRefusal(failed); if (failed || !gone) away.current = null;
+  };
   const last = restedSet(session);
   const rate = async (set: TrainingSet, rpe: number, spoken: string) => {
     tapFeedback("light");
@@ -61,7 +67,7 @@ export default function RestPanel({ store, session, onSaid }: {
         <p role="timer" aria-label="Rest left" className="lift-ring-time m-0">{clockText(left)}</p></div>
       {!paused && <div className="flex justify-center gap-2">
         <Button variant="secondary" aria-label="+30 s, add 30 seconds of rest" onClick={() => { void add(); }}>+30 s</Button>
-        <Button variant="secondary" onClick={() => { void skip(); }}>{over ? "Hide" : "Skip rest"}</Button></div>}
+        <Button variant="secondary" onClick={(e) => { void skip(e.currentTarget); }}>{over ? "Hide" : "Skip rest"}</Button></div>}
       {last && !paused && <div className="lift-reserve" role="group" aria-label="How many more reps could you have done?">
         <p className="m-0 text-caption">{`${[`${last.exercise}, set ${setNumber(session, last.id)}`, sideText(last.side)].filter(Boolean).join(", ")}: how many more could you have done?`}</p>
         <div className="flex gap-1.5">{RESERVE.map(([label, spoken, rpe]) => <button key={rpe} type="button" aria-label={spoken}
