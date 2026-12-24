@@ -1,6 +1,7 @@
 /** Rebuild a previous entry as a new durable commit under today's rules. */
 import { buildCommitRequest } from "@/lib/log-client";
 import { commitLogEntry, type CommitResult } from "@/lib/log-commit-client";
+import { titledWithPlaceholder } from "@/lib/log/card-items";
 import { canLogAgain } from "@/lib/log/recent-meals";
 import type { LoggedFood, SlotId } from "@/lib/types";
 
@@ -13,7 +14,7 @@ export function logAgainRequest(entry: LoggedFood, at: Date, tz: string, slot?: 
   const items = (entry.items ?? []).map((item, i) => ({ ...item, id: ids?.itemIds[i] ?? crypto.randomUUID(), seq: i + 1 }));
   const req = buildCommitRequest({
     entryId, eatenAt: at, tz: tz || "UTC", slot: slot ?? entry.slot ?? "snack",
-    title: entry.name === SYNTHETIC_TITLE ? undefined : entry.name,
+    title: entry.name === SYNTHETIC_TITLE || titledWithPlaceholder(entry) ? undefined : entry.name,
     items: items.map((item) => ({ id: item.id, foodRefId: item.food_ref_id, revision: { revision_id: null }, grams: item.grams, qty: item.qty, unit: item.unit })),
   });
   const card: LoggedFood = {
