@@ -25,5 +25,5 @@ it("barcodeDraft issues barcode, ref, pref, profile and allergen reads in one wa
   src.food_refs.resolve({ data: { id: "ref-1", catalog_food_id: 7 }, error: null });
   for (const t of ["user_food_prefs", "constraint_profiles"]) src[t].resolve({ data: null, error: null });
   for (const t of ["food_allergen_evidence", "user_allergen_checks"]) src[t].resolve({ data: [], error: null });
-  expect(await pending).toMatchObject({ status: "resolved", match: { foodRefId: "ref-1" } });
+  expect((await pending).draft).toMatchObject({ status: "resolved", match: { foodRefId: "ref-1" } });
 });

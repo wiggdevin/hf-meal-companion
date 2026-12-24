@@ -10,9 +10,9 @@ import { shouldAutoResolve } from "@/lib/search/thresholds";
 import { HttpError } from "@/lib/server/auth";
 import { namedAllergenHints, type StoredAllergenEvidence } from "@/lib/policy/allergens";
 import { heldAllergenKeys } from "@/lib/policy/held-allergens";
-import { evaluatePolicy, type ConstraintProfile, type PolicyVerdict } from "@/lib/policy/constraints";
+import type { PolicyVerdict } from "@/lib/policy/constraints";
 import { readAllergenChecks, readAllergenEvidence } from "@/lib/server/allergen-evidence";
-import { readVerdictProfile } from "@/lib/server/policy-profile";
+import { judgeFood, readVerdictProfile, type VerdictProfile } from "@/lib/server/policy-profile";
 import { readKeysetPages, sortBySeq } from "@/lib/server/query-helpers";
 
 if (typeof window !== "undefined") throw new Error("lib/server/catalog.ts is server-only and must never reach the browser bundle.");
@@ -168,11 +168,11 @@ export async function activeVersionLabel(client: SupabaseClient): Promise<string
 }
 
 const judgeCatalogFood = (
-  profile: ConstraintProfile, refIds: string[], hasTags: boolean, tags: string[], nameHints: string[],
+  profile: VerdictProfile, refIds: string[], hasTags: boolean, tags: string[], nameHints: string[],
   allergenEvidence: Record<string, StoredAllergenEvidence>, checkedAllergens: string[],
   ingredientsText: string | null, ingredientsTextIsLabel: boolean,
   row: { description: string; brand: string | null; source: CatalogSource; policyCategories: string[] | null; prefStatus: "eats" | "avoid" | null },
-) => evaluatePolicy(profile, {
+) => judgeFood(profile, {
   foodRefId: refIds.find((id) => profile.avoid_food_ref_ids.includes(id)) ?? refIds[0] ?? null,
   allergenTags: hasTags || nameHints.length > 0 ? [...tags, ...nameHints] : null,
   allergenEvidence, checkedAllergens, ingredientsText, ingredientsTextIsLabel,
@@ -181,7 +181,9 @@ const judgeCatalogFood = (
   onEatsList: row.prefStatus === "eats", onAvoidList: row.prefStatus === "avoid",
 });
 
-export async function searchFoods(client: SupabaseClient, req: FoodSearchRequest, userId: string): Promise<FoodSearchResponse> {
+export async function searchFoods(
+  client: SupabaseClient, req: FoodSearchRequest, userId: string, opts: { profile?: VerdictProfile } = {},
+): Promise<FoodSearchResponse> {
   const parsed = parseQuery(req.q);
   const brand = req.brand ?? parsed.brand;
   const prep = req.prep && req.prep !== "unknown" ? req.prep : parsed.prep;
@@ -198,7 +200,7 @@ export async function searchFoods(client: SupabaseClient, req: FoodSearchRequest
   const revIds = hits.map((h) => h.revisionId);
   const revKeys = revIds.map((id) => `catalog_revision:${id}`);
   const [profile, ingredients, refIds, evidence, checks, servings] = await Promise.all([
-    readVerdictProfile(client, userId), allergenTagsByRevision(client, revIds),
+    opts.profile ?? readVerdictProfile(client, userId), allergenTagsByRevision(client, revIds),
     refIdsByCatalogFood(client, hits.map((h) => h.catalogFoodId)),
     readAllergenEvidence(client, revKeys), readAllergenChecks(client, null, revKeys),
     portionsAndNutrientsByRevision(client, revIds),
@@ -251,7 +253,7 @@ async function prefStatusFor(client: SupabaseClient, catalogFoodId: number, desc
 }
 
 export async function getFoodDetail(
-  client: SupabaseClient, id: number, userId: string, opts: { catalogVersion?: string; profile?: ConstraintProfile } = {},
+  client: SupabaseClient, id: number, userId: string, opts: { catalogVersion?: string; profile?: VerdictProfile } = {},
 ): Promise<FoodDetail> {
   const [version, { data, error }] = await Promise.all([
     opts.catalogVersion === undefined ? settle(activeVersionLabel(client)) : Promise.resolve({ ok: true as const, value: opts.catalogVersion }),

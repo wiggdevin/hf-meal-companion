@@ -103,6 +103,22 @@ describe("proposeDraft", () => {
     await runWith(db, captureOk, searchAuto);
     expect(captureOk).toHaveBeenCalledTimes(4);
   });
+  it("judges the foods again when a food rule is saved while they are being judged", async () => {
+    const opts: Parameters<typeof makeProposeDb>[0] = { constraints: { ...RULES, avoid_allergens: [] }, rulesRev: 4 };
+    const answer = await searchAuto(), search = vi.fn(async () => answer);
+    expect((await runWith(makeProposeDb(opts), captureOk, search)).items[0].policy?.verdict).toBe("allowed");
+    expect(search).toHaveBeenCalledTimes(1);
+    search.mockImplementationOnce(async () => { opts.constraints = { ...RULES, avoid_allergens: ["egg"] }; opts.rulesRev = 5; return answer; });
+    expect((await runWith(makeProposeDb(opts), captureOk, search)).items[0].policy?.verdict).toBe("blocked");
+    expect(search).toHaveBeenCalledTimes(3);
+    // The clock cannot be read, or never stands still: one answer all the same, and no second model call.
+    captureOk.mockClear();
+    opts.rulesRev = "error";
+    expect((await runWith(makeProposeDb(opts), captureOk, search)).items).toHaveLength(1);
+    opts.rulesRev = 5; search.mockImplementation(async () => { opts.rulesRev = Number(opts.rulesRev) + 1; return answer; });
+    expect((await runWith(makeProposeDb(opts), captureOk, search)).items).toHaveLength(1);
+    expect([search.mock.calls.length, captureOk.mock.calls.length]).toEqual([8, 2]);
+  });
   it("429s at hard cap with blocked ai_calls row, warns at soft cap, grounds, and propagates 422/policy errors", async () => {
     vi.stubEnv("CAPTURE_DAILY_HARD_CAP", "100");
     const hardDb = makeProposeDb({ today: 100 });

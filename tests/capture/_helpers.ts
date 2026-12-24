@@ -62,6 +62,8 @@ export type ProposeDbOpts = {
   timeZone?: string | null; evidenceRows?: unknown[]; checkRows?: unknown[]; ingredientRows?: unknown[]; ledger?: boolean;
   /** user_dietary_profiles; "error" is a failed read. */
   dietProfiles?: unknown[] | "error";
+  /** user_settings.diet_prefs, with the diet choices from the setup in `flags`. */
+  dietPrefs?: unknown;
   /** account_rules_clock; "error" is a failed read. */
   rulesRev?: number | "error";
 };
@@ -116,7 +118,7 @@ export function makeProposeDb(opts: ProposeDbOpts = {}) {
         return opts.rulesRev === "error" ? { data: null, error: { message: "clock down" } } : { data: { rules_rev: opts.rulesRev ?? 1 }, error: null };
       }
       if (table === "evidence_clock") return { data: { evidence_rev: 1 }, error: null };
-      return table === "user_settings" ? { data: opts.timeZone ? { time_zone: opts.timeZone } : null, error: null }
+      return table === "user_settings" ? { data: opts.timeZone || opts.dietPrefs ? { time_zone: opts.timeZone, diet_prefs: opts.dietPrefs } : null, error: null }
         : { data: null, error: null };
     });
     c.insert = vi.fn(async (row: Record<string, unknown>) => {
