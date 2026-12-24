@@ -312,6 +312,16 @@ describe("public.workout_tracks integration and graceful fallback", () => {
     expect(body.preview.distanceM).toBeGreaterThan(1000);
     for (const secret of ["37.7749", "-122.4194", startAt]) expect(JSON.stringify(body)).not.toContain(secret);
   });
+  it.each([
+    ["America/New_York", "Run · 53 m · Sat, Dec 12, 9:15 PM"], ["Asia/Tokyo", "Run · 53 m · Sun, Dec 13, 11:15 AM"], ["Nowhere/Unknown", "Run · 53 m · 2026-12-13T02:15 UTC"],
+  ])("names a track by the day and time where it was recorded, %s", async (tz, label) => {
+    const start = "2026-12-13T11:15:00+09:00"; state.liveWorkouts.set(TRACK_ID, { id: TRACK_ID, user_id: OWNER, request_id: null, deleted_at: null });
+    const segments = [[{ lat: 37.7749, lon: -122.4194, at: start }, { lat: 37.7749, lon: -122.4188, at: "2026-12-13T02:16:00.000Z" }]];
+    state.tracks.set(TRACK_ID, { user_id: OWNER, workout_id: TRACK_ID,
+      track: { version: 1, source: "recorder", id: TRACK_ID, sport: "run", start, end: "2026-12-13T02:16:00.000Z", tz, segments } });
+    const { choices } = await expectJson<{ choices: { kind: string; label: string }[] }>(await get(OWNER), 200);
+    expect(choices.find((c) => c.kind === "track")?.label.replace(/\s/g, " ")).toBe(label);
+  });
   it("hoists mutual block lookup once per activityFeed request across multiple share cards", async () => {
     seedShare({ id: "11111111-2222-4333-8444-555555555551", viewer_id: VIEWER, preview: liftPreview("bob_viewer", ["Row"]) });
     seedShare({ id: "11111111-2222-4333-8444-555555555552", viewer_id: OUTSIDER, preview: liftPreview("carol_outsider", ["Squat"]) });
