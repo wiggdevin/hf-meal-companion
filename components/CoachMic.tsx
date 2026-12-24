@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CaptureGlyph } from "@/components/CaptureGlyph";
 import { StopGlyph, useHoldMic, useMicAvailable } from "@/components/DictateMic";
 import type { HoldView } from "@/lib/coach/hold";
@@ -8,6 +8,8 @@ import { SendGlyph } from "@/components/coach/round-button";
 import type { ActionFeedbackPhase } from "@/components/ui/ActionFeedback";
 
 export type CoachMicProps = {
+  /** False while the ask field is folded away: Stop is out of reach then, so the microphone must not stay on. */
+  open: boolean;
   readBox: () => string; writeBox: (text: string) => void; disabled: boolean; onSend: (text: string) => void;
   readyToSend: boolean; reviewNeeded: boolean; onReviewNeeded: (needed: boolean) => void;
   onRecordPointerDown: () => void; onRecordPointerDone: () => void;
@@ -19,7 +21,7 @@ export type CoachMicProps = {
 const IDLE: HoldView = { locked: false, listening: false, recording: false, secondsLeft: 0, busy: false, settling: false, notice: null };
 
 export default function CoachMic({
-  readBox, writeBox, disabled, onSend, readyToSend, reviewNeeded, onReviewNeeded,
+  open, readBox, writeBox, disabled, onSend, readyToSend, reviewNeeded, onReviewNeeded,
   onRecordPointerDown, onRecordPointerDone, onActionPointerUp, onActionStart, onActionClick,
   onListening, onNotice, sendFeedbackState, sendFeedbackClassName,
 }: CoachMicProps) {
@@ -37,6 +39,12 @@ export default function CoachMic({
       wasLocked.current = next.locked; setView(next); onListening(next.locked); onNotice(next.notice);
     },
   });
+
+  useEffect(() => {
+    const cur = hold.view();
+    // Nothing said until now is lost: a recorded clip is still written down, and words already heard stay in the box to review.
+    if (!open && cur.listening && !cur.busy) { if (cur.recording) hold.release(); else hold.cancel(); }
+  }, [open, hold]);
 
   const feedbackActive = !view.listening && (sendFeedbackState === "pending" || sendFeedbackState === "success");
   const mode = view.busy || view.settling ? "busy" : view.listening ? "stop" : feedbackActive ? "send" : reviewNeeded ? "review" : readyToSend ? "send" : "record";
