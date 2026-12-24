@@ -74,7 +74,7 @@ function feedParams(f: FilterState) {
   if (f.tab === "following") return { filter: f.tab };
   const t = f.search.trim(), isTag = t.startsWith("#") || t.includes("-"), isUnder8 = /^under\s*\$?8/i.test(t);
   return {
-    filter: f.tab, circle: f.circle ?? (isUnder8 ? "under-8-meals" : undefined),
+    filter: f.tab, circle: f.circle ?? undefined, maxCostCents: isUnder8 ? 800 : undefined,
     city: t && !isTag && !isUnder8 ? t : undefined,
     tag: t && !isUnder8 && isTag ? (t.startsWith("#") ? t.slice(1) : t).toLowerCase() : undefined,
   };

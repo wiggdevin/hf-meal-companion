@@ -118,7 +118,7 @@ export const saveSocialProfile = (input: {
 export const leaveSocialCommunity = () =>
   req<{ ok: boolean; socialOptedIn: boolean; consents: Record<FlexMetric, boolean> }>("/api/social/profile", "prefs", "DELETE");
 export const getSocialFeed = (p: {
-  filter?: FeedTab; circle?: string; city?: string; tag?: string; cursor?: string | null; limit?: number;
+  filter?: FeedTab; circle?: string; city?: string; tag?: string; maxCostCents?: number; cursor?: string | null; limit?: number;
 } = {}) => req<SocialFeedResponse>(withQuery("/api/social/feed", p), "search");
 export const requestUploadUrl = (input: { mimeType: string; byteLength: number; durationSec?: number }) =>
   req<{ bucket: string; path: string; signedUrl: string; token: string | null }>("/api/social/media/upload-url", "prefs", "POST", input);
