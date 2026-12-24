@@ -13,7 +13,7 @@ export async function GET(req: Request): Promise<Response> {
     const { userId } = await requireUser(req);
     await enforceRateLimit(`chefs:read:${userId}`, 60, 60);
     assertChefsOpen();
-    return privateNoStoreJson({ chefs: await listChefs(adminClient(), userId) });
+    return privateNoStoreJson(await listChefs(adminClient(), userId));
   });
 }
 

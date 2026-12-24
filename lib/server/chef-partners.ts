@@ -3,7 +3,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ChefMeInput, ChefReviewInput } from "@/lib/chefs/schema";
-import { checksFor, type ChefCheck, type ChefContact, type ChefDetails, type ChefDraft, type ChefListing, type ChefMe,
+import { checksFor, type ChefCheck, type ChefContact, type ChefDetails, type ChefDraft, type ChefList, type ChefListing, type ChefMe,
   type ChefPaper, type ChefStatus, type CheckKind, type CheckState, type FeaturedAs, type MyChef, type ReportKind, type ReviewChef,
   type ShownCheck, type ShownChef } from "@/lib/chefs/types";
 import { draftProblem } from "@/lib/chefs/words";
@@ -71,14 +71,15 @@ const shownRows = (admin: SupabaseClient, id: string | null = null) =>
 const featuredOf = (r: Pick<Row, "featured" | "featured_why">): ShownChef["featured"] =>
   r.featured && r.featured_why ? { as: r.featured, why: r.featured_why } : null;
 
-export async function listChefs(admin: SupabaseClient, userId: string): Promise<ShownChef[]> {
+export async function listChefs(admin: SupabaseClient, userId: string): Promise<ChefList> {
   const [rows, own] = await Promise.all([shownRows(admin), partners(admin).select("id").eq("user_id", userId).maybeSingle<{ id: string }>()]);
   if (own.error) fail("chef_partners", own.error);
-  return rows.map(({ id, live, checks, ...r }) => ({
+  const chefs = rows.map(({ id, live, checks, ...r }) => ({
     id, mine: own.data?.id === id, name: live.name, service: live.service, city: live.city, state: live.state, about: live.about,
     styles: live.styles, weekFrom: live.weekFrom, weekTo: live.weekTo,
     featured: featuredOf(r), checks: checks.filter((c) => checksFor(live.service).includes(c.kind)),
   }));
+  return { chefs, applied: own.data !== null, reviewer: isChefReviewer(userId) };
 }
 export const chefContact = (admin: SupabaseClient, userId: string, id: string) =>
   call<ChefContact>(admin, "chef_partner_contact", { p_user_id: userId, p_partner_id: id });

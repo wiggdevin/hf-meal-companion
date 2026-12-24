@@ -73,6 +73,7 @@ describe("the list, the contact and a report", () => {
     const body = await expectJson(res, 200) as { chefs: Record<string, unknown>[] };
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(JSON.stringify(body)).not.toContain("chef@example.test");
+    expect(body).toMatchObject({ applied: false, reviewer: false });
     expect(body.chefs[0]).toMatchObject({ id: CHEF_ID, mine: false, name: "Test Kitchen", featured: { as: "paid", why: "Sponsored spot" } });
     expect((body.chefs[0].checks as { kind: string }[]).map((c) => c.kind)).toEqual(["tasting"]);
   });
