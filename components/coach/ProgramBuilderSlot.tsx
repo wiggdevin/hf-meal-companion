@@ -21,13 +21,15 @@ const Outcome = ({ label, slot, threadId, overline, title, body, children }: {
   <div className="coach-builder-actions">{children}</div>
 </section>;
 const UndoChange = ({ onUndo }: { onUndo: () => void | Promise<void> }) => {
-  const { status, run } = useButtonStatus(), card = useRef<HTMLElement | null>(null);
+  const { status, run } = useButtonStatus(), card = useRef<HTMLElement | null>(null), button = useRef<HTMLButtonElement | null>(null);
   // The button goes away once Undo has answered. A keyboard that was on it moves to the card's new title.
   useEffect(() => () => {
     if (document.activeElement === document.body) card.current?.querySelector("h2")?.focus({ preventScroll: true });
   }, []);
-  return <Button variant="secondary" size="sm" status={status} confirmLabel="Undone"
-    onClick={(e) => { card.current = e.currentTarget.closest("section"); void run(async () => onUndo()); }}>Undo change</Button>;
+  // It stays when Undo can be tried again. It was off while Undo ran, so the keyboard needs to come back to it.
+  useEffect(() => { if (status === "error" && document.activeElement === document.body) button.current?.focus({ preventScroll: true }); }, [status]);
+  return <Button variant="secondary" size="sm" status={status} confirmLabel="Undone" errorLabel="Try again"
+    onClick={(e) => { button.current = e.currentTarget; card.current = e.currentTarget.closest("section"); void run(async () => onUndo()); }}>Undo change</Button>;
 };
 export default function ProgramBuilderSlot({
   threadId, open, done = false, undone = false, partly = false, source, note, onDone, onUndo, onReopen, onClose,

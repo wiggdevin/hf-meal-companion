@@ -108,8 +108,8 @@ export const ProgramResult = ({ doc, body, primaryLabel, onPrimary, onUndo, done
   <p className="m-0 text-body text-charcoal">{body}</p>
   <BtnRow>{primaryLabel && onPrimary && <Button variant="primary" size="lg" onClick={onPrimary}>{primaryLabel}</Button>}
     <Button variant="secondary" onClick={onUndo}>Undo change</Button>{doneAction}</BtnRow></Stack>;
-/** `undid`: everything, the week but not a replaced routine, or nothing. */
-export type ProgramUndo = () => Promise<{ undid: "all" | "part" | "none"; message: string }>;
+/** `undid`: everything, the week but not a replaced routine, or nothing. `again`: nothing was touched, so another tap may work. */
+export type ProgramUndo = () => Promise<{ undid: "all" | "part" | "none"; message: string; again?: true }>;
 const heldWeek = (h: AccountHandle) => JSON.stringify([readAccountItem(h, SCHEDULE_KEY), readAccountItem(h, PROGRAM_DOC_KEY)]);
 /** Undo for one commit: only for the account that made it, and only while the week still holds what it wrote. */
 function undoLater(h: AccountHandle, receipt: ProgramUndoReceipt): ProgramUndo {
@@ -123,10 +123,11 @@ function undoLater(h: AccountHandle, receipt: ProgramUndoReceipt): ProgramUndo {
     const saving = undoProgramCommit(h, receipt).catch(() => ({ ok: false,
       message: "You signed out before Undo finished, so a routine it replaced may not be back." }));
     // The week goes back at once. Read it before the routines are saved, because the person can change it meanwhile.
-    const back = live && heldWeek(h) === JSON.stringify([receipt.previousScheduleRaw, receipt.previousProgramRaw]);
+    const now = live ? heldWeek(h) : null, back = now === JSON.stringify([receipt.previousScheduleRaw, receipt.previousProgramRaw]);
     const { ok, message } = await saving;
-    if (ok && !back) return { undid: "none", message: "Nothing was undone: this phone could not store your earlier week." };
-    return { undid: !back ? "none" : ok ? "all" : "part", message };
+    if (back) return { undid: ok ? "all" : "part", message };
+    return { undid: "none", message: ok ? "Nothing was undone: this phone could not store your earlier week." : message,
+      ...(now === written ? { again: true } : {}) };
   };
   // Nothing was undone: another tap may try again.
   return () => (run ??= undo().then((res) => { if (res.undid === "none") run = null; return res; }));

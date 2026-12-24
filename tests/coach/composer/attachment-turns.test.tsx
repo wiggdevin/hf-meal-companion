@@ -10,6 +10,7 @@ import { CoachMessageExtras } from "@/components/CoachChat";
 import CoachShell from "@/components/coach/CoachShell";
 import type { CoachAttachment } from "@/lib/coach/attachments";
 import { postAttachmentTurn } from "@/lib/coach-client";
+import { clearBuilderSession, readBuilderSession, writeBuilderSession } from "@/lib/coach/program-intent";
 import type { CoachMessageView } from "@/lib/coach/message-view";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { btn, click, draftBlock, hasRole, hasText, noop, noRole } from "@/tests/coach/_w4c1_b3_helpers";
@@ -73,6 +74,21 @@ afterEach(() => {
 });
 
 describe("coach attachment turns and scan sheet", () => {
+  it.each(["answered", "failed"])("keeps the program cards of two new chats apart when a scan is %s after the coach closed", async (how) => {
+    const chat = "4f1b1a2c-0000-4000-8000-000000000001", titles = () => [chat, null].map((id) => readBuilderSession(id).source?.title);
+    const card = (title: string) => ({ open: true, done: true, undone: false, source: { title } });
+    let settle: { go: (r: Response) => void; stop: (e: Error) => void } | null = null;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((go, stop) => { settle = { go, stop }; })));
+    clearBuilderSession(); writeBuilderSession(null, card("first"));
+    shell((c) => <button type="button" onClick={() => void c.sendAttachment(attach, "Scanned")}>Send scan</button>);
+    click("Send scan"); await waitFor(() => expect(settle).not.toBeNull()); cleanup();
+    expect(titles()).toEqual([undefined, undefined]);
+    if (how === "answered") writeBuilderSession(null, card("second"));
+    await act(async () => { if (how === "failed") settle!.stop(new TypeError("Failed to fetch")); else settle!.go(jsonRes({ threadId: chat,
+      suggestions: [], actions: [], messages: [], draft: null, deflected: false, toolsUsed: [], model: { provider: "gemini", modelId: "" }, timings: { model: 0, ground: 0 } })); });
+    await waitFor(() => expect(titles()).toEqual(how === "answered" ? ["first", "second"] : [undefined, "first"])); clearBuilderSession();
+  });
+
   it("posts empty-text barcode attachments and generates messageId for optimistic bubbles", async () => {
     const fetchImpl = vi.fn().mockResolvedValue(jsonRes({ threadId: "4f1b1a2c-0000-4000-8000-000000000001",
       suggestions: [], actions: [], messages: [], draft: null, deflected: false, toolsUsed: [],
