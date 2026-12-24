@@ -1,7 +1,7 @@
 /** Per-account `meta` records backing deferred picked logs (no commit imports to avoid cycles). */
 import { assertCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import type { LogPick } from "@/lib/log/picked-commit";
-import { deleteMeta, getMeta, META_STORE, openAccountDb, putMeta } from "@/lib/sync/idb";
+import { deleteMeta, getMeta, META_STORE, openAccountDb } from "@/lib/sync/idb";
 import type { LoggedFood, SlotId } from "@/lib/types";
 
 const KEY_PREFIX = "deferred_pick:";
@@ -19,13 +19,18 @@ export const deferredKey = (entryId: string) => `${KEY_PREFIX}${entryId}`;
 export const readDeferred = (h: AccountHandle, entryId: string) =>
   getMeta<DeferredPickedCommit>(h, deferredKey(entryId));
 
-/** The drain rebuilds a waiting entry from its record, so an edit must reach the record, not only the card. */
-export async function editDeferred(h: AccountHandle, entryId: string, edits: DeferredEdits): Promise<boolean> {
-  const held = await readDeferred(h, entryId);
-  if (held === undefined) return false;
-  await putMeta(h, deferredKey(entryId), { ...held, edits: { ...held.edits, ...edits } });
-  return true;
+/** Reads and writes in one transaction, so a waiting entry removed meanwhile never comes back. False once it is gone. */
+export async function patchDeferred(h: AccountHandle, entryId: string, build: (r: DeferredPickedCommit) => DeferredPickedCommit): Promise<boolean> {
+  const { store, done } = (await openAccountDb(h)).transaction(META_STORE, "readwrite");
+  const held = await store.get(deferredKey(entryId)) as DeferredPickedCommit | undefined;
+  await Promise.all([held && store.put(build(held), deferredKey(entryId)), done]);
+  return held !== undefined;
 }
+
+/** The drain rebuilds a waiting entry from its record, so an edit must reach the record, not only the card. */
+export const editDeferred = (h: AccountHandle, entryId: string, edits: DeferredEdits): Promise<boolean> =>
+  // A time put back without its zone belongs to the zone the entry was logged in.
+  patchDeferred(h, entryId, (r) => ({ ...r, edits: { ...r.edits, ...(edits.at ? { tz: undefined } : {}), ...edits } }));
 
 export async function readAllDeferred(h: AccountHandle): Promise<DeferredPickedCommit[]> {
   try {

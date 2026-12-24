@@ -6,17 +6,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import LogFoodSheet from "@/components/LogFoodSheet";
 import { logLabelFood } from "@/components/LogFoodSheet.picks";
-import { undoMoveEntry } from "@/lib/coach/apply-entries";
-import { unbindAccount, type AccountHandle } from "@/lib/device/account";
+import { applyMoveEntry, undoMoveEntry } from "@/lib/coach/apply-entries";
+import { accountKey, unbindAccount, type AccountHandle } from "@/lib/device/account";
 import type { AdoptableFood } from "@/lib/foods/adopt-client";
 import type { LogCommitRequest } from "@/lib/log/contract";
-import { accountFoodRowId } from "@/lib/log/picked-commit";
+import { deferredKey } from "@/lib/log/deferred-store";
+import { forgetLoggedEntry } from "@/lib/log/delete-entry";
+import { accountFoodRowId, type LogPick } from "@/lib/log/picked-commit";
 import { drainDeferredPicks, readAllDeferred, retryDeferred } from "@/lib/log/picked-deferred";
 import { pendingEntryIds } from "@/lib/log-commit-client";
 import { rememberFoodRef, resetFoodRefCache } from "@/lib/log-client";
 import { saveExtraNote } from "@/lib/log-note-client";
 import { saveExtraTime } from "@/lib/log-time-client";
 import { getDay, loadStore, saveStore } from "@/lib/store";
+import { putMeta } from "@/lib/sync/idb";
 import type { LoggedFood } from "@/lib/types";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { makeFood } from "@/tests/today/_fixtures";
@@ -82,7 +85,7 @@ beforeEach(async () => {
   localStorage.clear(); h = await resetTestAccount(); resetFoodRefCache(); saveStore({ ...loadStore(), days: {} });
   vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); Reflect.deleteProperty(navigator, "locks"); });
 
 describe("a food logged for the first time without signal", () => {
   it("waits from the sheet, shows as pending and is sent once when the signal is back", async () => {
@@ -141,6 +144,43 @@ describe("a food logged for the first time without signal", () => {
     expect(extras()[0]).toMatchObject({ id: meal.id, note: "after the walk" });
     await drainDeferredPicks(h, { mint, fetchImpl });
     expect(sent.map((r) => r.note)).toEqual(["after the walk"]);
+  });
+
+  it("sends the zone of a move, and the zone of the log once the move is undone", async () => {
+    const { sent, fetchImpl } = server();
+    await logLabelFood(OATS, "meal-1", AT); await logLabelFood(CHICKEN, "meal-1", AT);
+    const [kept, undone] = extras();
+    const ctx = { account: h, tz: "Asia/Tokyo" } as Parameters<typeof applyMoveEntry>[1];
+    for (const { id } of [kept, undone]) await applyMoveEntry({ kind: "move_entry", entryId: id, at: "20:00" } as Parameters<typeof applyMoveEntry>[0], ctx);
+    await undoMoveEntry({ kind: "move_entry", date: DATE, entryId: undone.id, previousAt: undone.at });
+    await drainDeferredPicks(h, { mint, fetchImpl });
+    expect(Object.fromEntries(sent.map((r) => [r.entry_id, [r.eaten_at, r.tz]]))).toEqual({
+      [kept.id]: ["2026-11-02T11:00:00.000Z", "Asia/Tokyo"],
+      [undone.id]: [undone.at, Intl.DateTimeFormat().resolvedOptions().timeZone],
+    });
+  });
+
+  it("does not bring back an entry removed while its retry is running", async () => {
+    await logLabelFood(OATS, "meal-1", AT);
+    const [record] = await readAllDeferred(h), { id } = extras()[0];
+    const picks = [{ source: "catalog", revision: { catalog_food_id: 1, revision_id: 1 }, card: extras()[0] } as unknown as LogPick];
+    await putMeta(h, deferredKey(id), { ...record, picks, refused: { status: "stale_revision", reason: "Not saved", at: TS } });
+    const currentRevision = async () => { await forgetLoggedEntry(DATE, id, h); return "gone" as const; };
+    expect(await retryDeferred(h, id, { currentRevision })).toEqual({ status: "none" });
+    expect([await readAllDeferred(h), extras()]).toEqual([[], []]);
+  });
+
+  it("still sends the other entries when another tab holds the first one", async () => {
+    await logLabelFood(OATS, "meal-1", AT); await logLabelFood(CHICKEN, "meal-1", AT);
+    const [first, second] = await readAllDeferred(h), { sent, fetchImpl } = server();
+    const held = accountKey(h, `log-entry:${first.entryId}:lock`);
+    const request = async (name: string, _opts: unknown, work: () => unknown) => {
+      if (name === held) throw new DOMException("The lock request timed out", "AbortError");
+      return work();
+    };
+    Object.defineProperty(navigator, "locks", { value: { request }, configurable: true });
+    expect((await drainDeferredPicks(h, { mint, fetchImpl })).waiting).toEqual([first.entryId]);
+    expect([sent.map((r) => r.entry_id), (await readAllDeferred(h)).map((r) => r.entryId)]).toEqual([[second.entryId], [first.entryId]]);
   });
 
   it("never sends one account's waiting food from another account", async () => {
