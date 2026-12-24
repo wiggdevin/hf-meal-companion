@@ -214,7 +214,8 @@ export function defaultPorts(
         ]);
         return mapCatalogFoodHit(hit, detail, typeof data === "string" ? data : null);
       }));
-      const hits = [...own, ...catalog].slice(0, limit);
+      // A second own food takes no place from the catalog: a lookup and a usual portion still need the catalog foods.
+      const hits = [...own, ...catalog].slice(0, limit > 1 ? limit + Math.max(0, own.length - 1) : limit);
       opts.signal?.throwIfAborted();
       opts.onFoodHits?.(userId, hits);
       return hits;
