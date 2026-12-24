@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { applyEdits, type DraftEdits } from "@/lib/capture-client";
+import { labelItemSeq } from "@/lib/capture/label-food";
 import type { ProposeResponse } from "@/lib/capture/types";
 import CaptureConfirm from "./CaptureConfirm";
 import { fill, stubVibrate, tap } from "@/tests/helpers/coloc/components/_helpers-a";
@@ -47,4 +49,26 @@ it("CaptureConfirm hands edited meal details or null clock when untouched", asyn
   render(<CaptureConfirm draft={DRAFT} saving={false} details={SPEC} onSave={onSave} onDismiss={() => {}} />);
   await act(async () => { fireEvent.click(saveBtn(/^Save \d/)); });
   expect(onSave).toHaveBeenCalledWith({}, false, undefined, { title: "", clock: null, saveAsRecipe: false });
+});
+
+it("a scanned label says whether it is saved: off while another match is picked, and one tap takes it back", async () => {
+  const label: ProposeResponse = { ...DRAFT, method: "label", labelFood: { name: "Oat bar", per100g: { energy_kcal: 400 }, allergenTags: [] },
+    items: [{ ...DRAFT.items[0], label: "Oat bar", foodRefId: null, catalogFoodRevisionId: null, grams: 40, unit: "whole", autoResolved: false,
+      alternatives: [{ foodRefId: "22222222-2222-4222-8222-222222222222", label: "Granola bar", score: 0.7, catalogFoodRevisionId: 5, grams: 40 }] }] };
+  const onSave = vi.fn(async (_edits: DraftEdits, _saveLabel: boolean) => ({ ok: true as const }));
+  const saved = () => onSave.mock.calls.map(([edits, saveLabel]) => [labelItemSeq(label, edits, saveLabel), applyEdits(label.items, edits)[0]]);
+  const press = async (name: string) => { await act(async () => { fireEvent.click(screen.getByRole("button", { name })); }); };
+  const toggle = () => { const b = screen.getByRole("button", { name: /as my food$/ }); return [b.textContent, b.getAttribute("aria-pressed")]; };
+  render(<CaptureConfirm draft={label} saving={false} onSave={onSave} onDismiss={() => {}} />);
+  expect([toggle(), screen.queryByText(/No match yet/)]).toEqual([["Saving as my food", "true"], null]);
+  await press("Granola bar");
+  expect(toggle()).toEqual(["Save as my food", "false"]);
+  await press("Save 1 item");
+  await press("Save as my food");
+  expect([toggle(), screen.queryByText(/No match yet/)]).toEqual([["Saving as my food", "true"], null]);
+  await press("Save 1 item");
+  expect(saved()).toMatchObject([[null, { label: "Granola bar", catalogFoodRevisionId: 5 }],
+    [1, { label: "Oat bar", foodRefId: null, catalogFoodRevisionId: null, grams: 40, unit: "whole" }]]);
+  await press("Saving as my food"); // Neither saved nor matched, so now it does need a match.
+  expect([toggle(), screen.queryByText(/No match yet/) !== null]).toEqual([["Save as my food", "false"], true]);
 });
