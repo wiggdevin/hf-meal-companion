@@ -1,6 +1,6 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Sheet from "@/components/Sheet";
 import BuildFlow, { type BuildFlowPorts, type DeckLoad } from "@/components/shopping/build/BuildFlow";
 import { dateInZone } from "@/components/shopping/root-helpers";
@@ -125,6 +125,7 @@ export default function BuildListCard({ variant = "default", secondaryAction }: 
     const ready = onAccountReady(reset); const gone = onAccountGone(() => reset(null));
     return () => { ready(); gone(); };
   }, []);
+  const closeFlow = useRef<(() => void) | null>(null);
   const settings = loadStore().settings;
   const ports = useMemo(() => (account ? portsFor(account) : null), [account]);
   if (!account || !ports) return null;
@@ -145,6 +146,6 @@ export default function BuildListCard({ variant = "default", secondaryAction }: 
         <Button variant="primary" onClick={start}>Have Dash build my list</Button>{secondaryAction}</div>
         : <Button variant="tertiary" onClick={start}>Start</Button>} />
     {hero && open && <Sheet title="Have Dash build my list" subtitle="One step at a time. Nothing is saved until the last step."
-      onClose={() => setOpen(false)}><LazyBuildFlow key={run} {...flowProps} /></Sheet>}
+      onClose={() => (closeFlow.current ?? flowProps.onClose)()}><LazyBuildFlow key={run} {...flowProps} closeRef={closeFlow} /></Sheet>}
   </>;
 }

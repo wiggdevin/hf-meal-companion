@@ -1,8 +1,9 @@
 // Pure retailer handoff builder: never creates an order receipt or mutates pantry/cart state.
 import { z } from "zod";
 import { packageCount } from "@/lib/shopping/aggregate";
+import { netGrams } from "@/lib/shopping/pricing";
 import { shoppingRuleMark, type ShoppingRuleContext } from "@/lib/shopping/rule-marks";
-import type { ShoppingLine } from "@/lib/shopping/types";
+import type { ShoppingLine, ShoppingPurchaseWindow } from "@/lib/shopping/types";
 import type { RuleMark } from "@/lib/types";
 
 export const HANDOFF_CHANNELS = ["pickup", "delivery", "in_store"] as const;
@@ -48,6 +49,7 @@ export const findRetailer = (key: string) => RETAILER_CATALOG.find((e) => e.key 
 export function buildRetailerHandoffPayload(input: {
   periodId: string; retailerKey: string; storePlaceId?: string | null;
   channel: HandoffChannel; lines: readonly ShoppingLine[]; ruleContext: ShoppingRuleContext;
+  windows?: readonly ShoppingPurchaseWindow[];
 }): RetailerHandoffPayload {
   const retailer = findRetailer(input.retailerKey) ?? RETAILER_CATALOG[RETAILER_CATALOG.length - 1];
   const storePlaceId = input.storePlaceId?.trim() || null;
@@ -56,12 +58,23 @@ export function buildRetailerHandoffPayload(input: {
   const miss = (line: ShoppingLine, reasonCode: HandoffUncoveredReason, reason: string, ruleMark: RuleMark | null = null) =>
     uncovered.push({ lineId: line.id, name: line.name, reasonCode, reason, ruleMark });
 
+  /** Still to buy: less the pantry stock, and on a monthly list less the weeks already bought. */
+  const stillToBuy = (line: ShoppingLine): number | null => {
+    const weeks = (input.windows ?? []).filter((w) => w.lineId === line.id);
+    if (!weeks.some((w) => w.checked)) return netGrams(line);
+    return weeks.reduce<number | null>((sum, w) => {
+      const grams = w.checked ? 0 : netGrams(w);
+      return sum === null || grams === null ? null : sum + grams;
+    }, 0);
+  };
+
   for (const line of scoped) {
+    const grams = stillToBuy(line);
+    if (grams !== null && Math.round(grams) === 0) continue;
     const ruleMark = shoppingRuleMark(line, input.ruleContext);
     if (ruleMark?.verdict === "blocked") { miss(line, "rule_blocked", `Held back by your current food rules: ${ruleMark.reason}`, ruleMark); continue; }
     if (ruleMark?.verdict === "unknown") { miss(line, "rule_unverified", `Food-rule check could not be verified: ${ruleMark.reason}`, ruleMark); continue; }
     if (!line.identity?.foodRefId && !line.identity?.foodDbId) { miss(line, "missing_identity", "No matched catalog product yet; add this item manually at the retailer."); continue; }
-    const grams = line.buyGrams ?? line.needGrams;
     if (grams === null || !(grams > 0) || line.purchaseConversionStatus !== "known") { miss(line, "unknown_quantity", "Purchase quantity is not known reliably; confirm pack size at the retailer."); continue; }
     matched.push({
       lineId: line.id, name: line.name, buyGrams: Math.round(grams),

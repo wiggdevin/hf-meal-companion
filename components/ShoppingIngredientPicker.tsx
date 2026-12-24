@@ -53,7 +53,8 @@ export default function ShoppingIngredientPicker({ lines, pantry, selected, onCh
   }, [account]);
 
   const current: IngredientOption[] = lines.flatMap((l) => (l.identity ? [{ name: l.name, identity: l.identity, source: "list" as const, ruleMark: l.ruleMark ?? null }] : []));
-  const stocked: IngredientOption[] = pantry.flatMap((i) => (i.confirmedGrams !== null && i.confirmedGrams > 0 ? [{ name: i.name, identity: i.identity, source: "pantry" as const, ruleMark: i.ruleMark ?? null }] : []));
+  // A photo item can have no food id. The planner cannot use it, and the preview refuses the whole basket with it.
+  const stocked: IngredientOption[] = pantry.flatMap((i) => (i.confirmedGrams !== null && i.confirmedGrams > 0 && (i.identity.foodRefId || i.identity.foodDbId) ? [{ name: i.name, identity: i.identity, source: "pantry" as const, ruleMark: i.ruleMark ?? null }] : []));
   const searched: IngredientOption[] = query.trim()
     ? searchFoods(query.trim(), {}, 12).filter((h) => h.source === "db").map((h) => ({ name: h.name, identity: dbIdentity(h.id, state), source: "search" })) : [];
   const unique = new Map<string, IngredientOption>();

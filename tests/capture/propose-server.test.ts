@@ -178,9 +178,9 @@ describe("proposeDraft", () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("capture cap"));
   });
   it("blocks label allergens, emits label warnings, merges evidence/checks, and reads grounded ingredients", async () => {
-    const labelOut = async (opts: Parameters<typeof makeProposeDb>[0], name: string, text: string, uuid: string) =>
+    const labelOut = async (opts: Parameters<typeof makeProposeDb>[0], name: string, text: string, uuid: string, search = searchOk) =>
       call(makeProposeDb(opts), labelReq(uuid), { runCapture: async () => ({ name, servingGrams: 30, per100g: {}, ingredientsText: text }),
-        searchFoods: searchOk, fetchOwnedObject: pngFetch() });
+        searchFoods: search, fetchOwnedObject: pngFetch() });
     const apple = await labelOut({ constraints: RULES }, "Snack Bar", "apples, water", uId(2));
     expect([apple.items[0].policy, apple.labelFood?.allergenTags, apple.draftId])
       .toMatchObject([{ verdict: "blocked", reason: "allergen:apple" }, ["apple"], uId(2)]);
@@ -200,7 +200,7 @@ describe("proposeDraft", () => {
     expect(ev.labelFood?.allergenWarnings).toContainEqual({ allergen: "sesame", outcome: "present", text: "Contains sesame" });
     const chk = await labelOut({ constraints: { ...RULES, avoid_allergens: ["mustard"] },
       checkRows: [{ food_key: "catalog_revision:70", allergen: "mustard" }] },
-    "Rice crackers", "Rice flour, sunflower oil, salt.", uId(5));
+    "Rice crackers", "Rice flour, sunflower oil, salt.", uId(5), searchAuto);
     expect(chk.items[0].policy).toMatchObject({ verdict: "allowed" });
     for (const [avoid, ingredientRows, policy] of [
       [["mustard"], [{ seq: 1, raw_text: "Water, mustard seed, vinegar.", allergen_tags: null }],

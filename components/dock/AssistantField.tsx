@@ -244,7 +244,7 @@ export default function AssistantField({ open, width, split, onCoach, reduce, on
         {showMic && <motion.div className={`${styles.micButton} flex size-11 shrink-0 items-center justify-center`} initial={false}
           animate={open ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.6 }}
           transition={reduce ? INSTANT : open ? { ...PRESS, delay: 0.16 } : { duration: 0.1 }}>
-          <CoachMic {...micEvents} disabled={dockState.disabled}
+          <CoachMic {...micEvents} open={open} disabled={dockState.disabled}
             sendFeedbackState={dockState.sendFeedbackState} sendFeedbackClassName={dockState.sendFeedbackClassName} /></motion.div>}
       </motion.form>
       <AnimatePresence initial={false}>{!open && <motion.button key="ask" type="button" onClick={onOpen} data-dock-ask=""

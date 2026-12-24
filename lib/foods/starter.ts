@@ -96,7 +96,9 @@ function starterRuleHit(item: Starter, flags: readonly string[], profile: Profil
     { status: "ready", preferenceFlags, byIdentity: { [suggestionFoodIdentity({ foodRefId: refId, catalogFoodRevisionId: null })]: facts } },
     constraint, false,
   );
-  return v.outcome === "allowed" ? null : { rule: "food rules", verdict: v.outcome === "blocked" ? "violates" : "unverified" };
+  const banned = constraint.banned_categories.map((key) => key.trim().toLowerCase());
+  const violates = v.outcome === "blocked" || item.categories?.some((key) => banned.includes(key)); // the starter's own list always counts against it
+  return v.outcome === "allowed" && !violates ? null : { rule: "food rules", verdict: violates ? "violates" : "unverified" };
 }
 
 export const starterRuleHits = (flags: readonly string[], profile: Profile, instances: readonly ProfileInstance[] = [], asOf: Date = new Date()) => {

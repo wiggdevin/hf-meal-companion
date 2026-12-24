@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { rememberTrainingPrefs, type DistanceUnit } from "@/lib/training/device-prefs";
+import { keepRunDraft, readRunDraft, rememberTrainingPrefs, type RunDraft } from "@/lib/training/device-prefs";
 import { fromMetres } from "@/lib/training/figures";
 import { blockedMessage } from "@/lib/training/messages";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
@@ -11,7 +11,6 @@ import LiveLift from "./studio/LiveLift";
 import { SessionHeader, type LiveProps } from "./studio/session-controls";
 import { preferredDistance } from "./ui";
 
-type Typed = { text: string; baseRev: number; before: string; beforeUnit: DistanceUnit };
 /** One session: live lift/run/ride, or finished/closed review. */
 export default function SessionView({ store, held, onFinished, onDiscarded, onClose }: {
   store: TrainingStore; held: LocalTrainingSession; onFinished: () => void; onDiscarded: () => void; onClose: () => void;
@@ -24,9 +23,15 @@ export default function SessionView({ store, held, onFinished, onDiscarded, onCl
     : <LiveRun store={store} session={session} onFinished={onFinished} onDiscarded={onDiscarded} />;
 }
 function LiveRun({ store, session, onFinished, onDiscarded }: LiveProps) {
-  const [unit, setUnit] = useState<DistanceUnit>(() => preferredDistance(store.h));
-  const [typed, setTyped] = useState<Typed | null>(null);
-  const [typedEffort, setTypedEffort] = useState<{ text: string; baseRev: number } | null>(null);
+  const { h } = store;
+  const [kept] = useState(() => readRunDraft(h, session.id));
+  const [draft, setDraft] = useState<RunDraft>(() => kept ?? { unit: preferredDistance(h), distance: null, effort: null });
+  const { unit } = draft;
+  // A figure that comes back after a reload gives way to a newer one from another device; it counts again once it is typed again.
+  const counts = <T extends { baseRev: number }>(part: T | null, back?: T | null) => (part && part === back && part.baseRev < session.detailsRev ? null : part);
+  const typed = counts(draft.distance, kept?.distance), typedEffort = counts(draft.effort, kept?.effort);
+  // Kept on this phone as it is typed: a reload, or a look at another screen, loses nothing.
+  const change = (patch: Partial<RunDraft>) => { const next = { ...draft, ...patch }; setDraft(next); keepRunDraft(h, session.id, next); };
   const [said, setSaid] = useState("");
   const { distanceM, rpe } = session.details;
   const text = typed?.text ?? (distanceM === null ? "" : fromMetres(distanceM, unit));
@@ -36,7 +41,7 @@ function LiveRun({ store, session, onFinished, onDiscarded }: LiveProps) {
   const effort = parseEffort(effortText);
   const edit = (next: string) => {
     const before = typed?.before ?? text; const beforeUnit = typed?.beforeUnit ?? unit;
-    setTyped(next === before && unit === beforeUnit ? null : { text: next, before, beforeUnit, baseRev: typed?.baseRev ?? session.detailsRev });
+    change({ distance: next === before && unit === beforeUnit ? null : { text: next, before, beforeUnit, baseRev: typed?.baseRev ?? session.detailsRev } });
   };
   const given = !typed && !typedEffort ? undefined : {
     details: { ...(typed && { distanceM: distance.value }), ...(typedEffort && { rpe: effort.value }) },
@@ -46,8 +51,8 @@ function LiveRun({ store, session, onFinished, onDiscarded }: LiveProps) {
     <SessionHeader store={store} session={session} onSaid={setSaid} onFinished={onFinished} onDiscarded={onDiscarded}
       finishDisabled={!distance.valid || !effort.valid} given={given}>
       <DistanceField id="live-distance" text={text} unit={unit} valid={distance.valid} onText={edit}
-        onUnit={(n) => { setUnit(n); rememberTrainingPrefs(store.h, { distanceUnit: n }); }} />
+        onUnit={(n) => { change({ unit: n }); rememberTrainingPrefs(h, { distanceUnit: n }); }} />
       {session.kind === "ride" && <EffortField id="live-effort" text={effortText}
-        onText={(n) => setTypedEffort(n === storedEffort ? null : { text: n, baseRev: typedEffort?.baseRev ?? session.detailsRev })} />}
+        onText={(n) => change({ effort: n === storedEffort ? null : { text: n, baseRev: typedEffort?.baseRev ?? session.detailsRev } })} />}
     </SessionHeader></>;
 }

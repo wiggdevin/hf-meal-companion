@@ -7,6 +7,7 @@ import {
   planDraftProblem, runSave, SAVE_TARGET_CHANGED, savePlan, saveSummary, saveTarget, swappableRecipeIds,
   type BuildAction, type BuildState, type MealCard, type SaveDeps,
 } from "@/lib/shopping/build-flow";
+import { DeadlineExceeded } from "@/lib/fetch-with-deadline";
 import { defaultShoppingDraft, type ShoppingDraft } from "@/lib/shopping/contracts";
 
 const draft = { ...defaultShoppingDraft("2026-10-20", "UTC"), mealCoverage: ["meal-1", "meal-3"] };
@@ -171,6 +172,9 @@ describe("build candidates and build flow", () => {
     await expect(runSave(plan, start, guard)).rejects.toThrow(SAVE_TARGET_CHANGED);
     expect([calls(guard.accept), calls(guard.create)]).toEqual([0, 0]);
     expect((await runSave(foods, start, guard)).status).toBe("done");
+    const noAnswer = (f: () => boolean) => ({ addLine: vi.fn(async () => { if (f()) throw new DeadlineExceeded("commit", 10_000); return {}; }) });
+    const hung = await retryCase(foods, ["Eggs", "Rice"], noAnswer);
+    expect((hung.d.addLine as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[1])).toEqual(["Eggs", "Eggs", "Eggs", "Rice"]);
     const stale = mkDeps({ accept: vi.fn(async () => { throw new Error("stale"); }) });
     await expect(runSave(plan, newSaveProgress(stale.newId), stale)).rejects.toThrow("stale");
     expect([calls(stale.rename), calls(stale.addLine)]).toEqual([0, 0]);

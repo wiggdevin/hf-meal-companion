@@ -76,7 +76,7 @@ export async function runFastPath(turn: OpenTurn, kit: TurnKit, intent: IntentRe
       intentReason = "grounding";
     }
     const candidate = req.surface === "recipes" ? null : localAvoid
-      ? { kind: "add_to_avoid" as const, name: localAvoid } : intentResult ? fastPathAction(intentResult, today) : null;
+      ? { kind: "add_to_avoid" as const, name: localAvoid } : intentResult ? fastPathAction(intentResult, today, kit.blocks.today, req.text) : null;
     const input = candidate && actionsInScope([candidate], req.scope).length === 1 ? candidate : null;
     if (input && (intentResult || localAvoid)) {
       const actionIntent = localAvoid ? "add_to_avoid" : intentResult!.intent, started = Date.now();
@@ -92,7 +92,7 @@ export async function runFastPath(turn: OpenTurn, kit: TurnKit, intent: IntentRe
         preGroundMs = Date.now() - started;
         if (policy?.actions.length === 1 && !policy.recipeRefusals.length) {
           return fastOutcome({
-            content: [fastPathReply(policy.actions[0]), ...policy.logNotices].join(" "), messages: "plain",
+            content: [fastPathReply(policy.actions[0], kit.blocks.today), ...policy.logNotices].join(" "), messages: "plain",
             provenance: localAvoid ? BY_APP : JEV_INTENT, intent: actionIntent,
             bodyIntent: actionIntent === "show_chart" ? undefined : actionIntent,
             intentMs, groundMs: preGroundMs, calls: [], toolsUsed: [], actions: policy.actions, fastPath: true, ok: true, reason: "none", recordIntent,

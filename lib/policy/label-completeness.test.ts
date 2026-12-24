@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { labelFindings } from "@/lib/policy/allergens";
 import { isCompleteLabelStatement } from "@/lib/policy/label-completeness";
 
 const COMPLETE = "Sugar, salt, natural flavor. Contains: soy.";
@@ -19,11 +20,36 @@ describe("isCompleteLabelStatement", () => {
     ["(b) named 'May contain' terminates", "Water, rice flour, salt. May contain milk", true],
     ["(b) trailing '!' is not a terminator", "Water, rice flour, salt!", false],
     ["(b) unnamed 'Contains.' is not a terminator", "Water, rice flour, salt. Contains.", false],
+    ["(b) cropped 'May contain' after a named 'Contains' fails", "Water, sugar, salt. Contains: soy. May contain", false],
+    ["(b) cropped 'May contain.' after a named 'Contains' fails", "Water, sugar, salt. Contains: soy. May contain.", false],
+    ["(b) two named clauses pass", "Water, sugar, salt. Contains: soy. May contain milk", true],
+    ["(b) cropped 'contains less than' fails", "Water, sugar, salt, contains less than", false],
+    ["(b) '(contains milk)' inside an open list fails", "Water, natural flavor (contains milk), rice flour, salt", false],
+    ["(b) '[contains milk]' inside an open list fails", "Water, natural flavor [contains milk], rice flour, salt", false],
+    ["(b) '(contains milk)' inside a finished list passes", "Water, natural flavor (contains milk), rice flour, salt.", true],
+    ["(b) list cut off inside brackets fails", "Water, rice flour, natural flavor (contains milk", false],
+    ["(b) list that starts inside a bracket fails", "milk), rice flour, salt.", false],
+    ["(b) cropped 'May' fails", "Water, sugar, salt. Contains: soy. May", false],
+    ["(b) clause cropped after 'and' fails", "Water, sugar, salt. Contains: soy and", false],
+    ["(b) list that ends in 'vitamin A.' passes", "Water, rice flour, vitamin A.", true],
+    ["(b) trailing dots fail", "Water, sugar, salt...", false],
+    ["(b) clause that runs over a line break fails without a period", "Water, natural flavor contains milk,\nrice flour, salt", false],
+    ["(b) wrapped list with a period passes", "Water, rice flour,\nsalt. Contains: soy,\nmilk.", true],
+    ["(b) unnamed '(May contain).' fails", "Water, rice flour, salt. (May contain).", false],
+    ["(b) bracketed source inside the clause passes", "Water, rice flour, salt. Contains: milk (whey)", true],
+    ["(b) a bracket after the period does not end a list", "Water, rice flour, salt. (soy)", false],
+    ["(b) a 'Contains' line with no list before it fails", "Contains milk, soy, wheat", false],
     ["(c) two items fail floor", "Water, sugar.", false],
     ["(c) three items pass once terminated", "Water, rice flour, salt.", true],
     ["(d) empty item from double comma fails", "Water, , salt.", false],
     ["(d) bilingual gloss fails", "Agua con sal (salt), leche con arroz (rice), sugar.", false],
   ])("%s", (_l, text, expected) => expect(verbatim(text)).toBe(expected));
+  it("a label that was cut off never clears an allergen it does not name", () => {
+    const outcome = (allergen: string, text: string) => labelFindings([allergen], text).map((f) => f.outcome);
+    expect(outcome("peanut", "Water, sugar, salt. Contains: soy. May contain")).toEqual(["unknown"]);
+    expect(outcome("soy", "Water, natural flavor (contains milk), rice flour, salt")).toEqual(["unknown"]);
+    expect(outcome("peanut", "Water, sugar, salt. Contains: soy. May contain milk.")).toEqual(["absent"]);
+  });
   it("(a) non-verbatim fails", () => expect(isCompleteLabelStatement({ text: COMPLETE, verbatim: false })).toBe(false));
   it("(e) lossy fails", () => expect(isCompleteLabelStatement({ text: COMPLETE, verbatim: true, lossy: true })).toBe(false));
   it("null, empty and whitespace fail", () => {

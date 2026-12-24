@@ -3,6 +3,7 @@ import { isCompleteEntryRow } from "@/lib/log/entry-row";
 import { rowNutritionPartial } from "@/lib/log/partial-mark";
 import { canPatchCard, entryPatchFromRow } from "@/lib/log/reconcile";
 import { findCard } from "@/lib/log/card-find";
+import { entryMass } from "@/lib/log/mass";
 import type { LoggedFood, StoredDay } from "@/lib/types";
 
 type Days = Record<string, StoredDay>;
@@ -33,7 +34,9 @@ export function projectPulledEntry(
   const heldRev = held && typeof held.card.rev === "number" ? held.card.rev : null;
   if (held && !canPatchCard(incoming, heldRev, mirrorRev)) return days;
   const base = held?.card ?? blankCard(entryId, row);
-  const card: LoggedFood = { ...base, ...entryPatchFromRow(base, row) };
+  const patch = entryPatchFromRow(base, row);
+  const card: LoggedFood = { ...base, ...patch };
+  if (card.foodId === "meal" && patch.grams === undefined) card.grams = Math.round(entryMass(card.items ?? []).grams);
   const partial = rowNutritionPartial(row, null);
   if (partial !== null) card.nutritionPartial = partial || undefined;
   if (typeof row.eaten_at === "string") card.at = row.eaten_at;
