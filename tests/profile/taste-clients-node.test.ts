@@ -56,6 +56,15 @@ const LOCAL_FLAGS: readonly [string, string[], (string | null)?][] = [
   ["Skip the tofu, keep the eggs", ["no_soy"]], ["Kosher, no shellfish or pork", ["kosher", "no_shellfish", "no_pork"]],
   ["Vegan, but I only eat tofu sometimes", ["vegan"]], ["Allergic to peanuts and I eat soy", ["no_peanuts"]],
   ["I only eat beef and pork", []],
+  ["I'm allergic to eggs and peanuts", ["no_eggs", "no_peanuts"]], ["No eggs, soy, peanuts", ["no_eggs", "no_soy", "no_peanuts"]],
+  ["Avoid pork, shellfish, and eggs", ["no_pork", "no_shellfish", "no_eggs"]],
+  ["I don't eat pork, beef or shellfish", ["no_pork", "no_beef", "no_shellfish"]],
+  ["Allergic to milk, tree nuts & eggs", ["no_eggs"]], ["No eggs/soy\nNo beef", ["no_eggs", "no_soy", "no_beef"]],
+  ["Peanut and egg allergy", ["no_peanuts", "no_eggs"]], ["I have soy, egg and peanut allergies", ["no_soy", "no_eggs", "no_peanuts"]],
+  ["No beef, eggs and tofu are fine", ["no_beef"]], ["No eggs, soy, quick meals", ["no_eggs", "no_soy"], "minimal"],
+  ["I eat eggs, tofu and pork, no beef", ["no_beef"]],
+  ["Eggs, tofu, peanut allergy", ["no_peanuts"]], ["I eat eggs and tofu, peanut allergy", ["no_peanuts"]],
+  ["No beef, just eggs and tofu", ["no_beef"]], ["No cooking, eggs and tofu", [], "none"], ["No pork; eggs and tofu", ["no_pork"]],
 ];
 
 describe("prefs-client local safety and flag suggester", () => {

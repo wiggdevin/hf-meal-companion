@@ -23,13 +23,26 @@ const PRACTICES: readonly [PreferenceFlag, RegExp][] = [
   ["low_fodmap", /\blow[- ]?fodmap\b/], ["halal", /\bhalal\b/], ["kosher", /\bkosher\b/],
 ];
 const CLAUSE_BREAK = /[;,.!?]|\b(?:but|and|though|however|except|although|while)\b/;
+const ALLERGY = "(?:allerg(?:y|ies)|intoleran(?:ce|t))";
+const ITEM = `(?:${FOODS.map(([, foods]) => foods).join("|")}|meat|poultry|chicken|turkey|lamb|fish|seafood|salmon|tuna|milk|dairy|cheese|`
+  + "gluten|wheat|corn|sesame|mustard|nuts?|almonds?|cashews?|walnuts?|mushrooms?|onions?|garlic|tomato(?:es)?)";
+const JOIN = "(?:(?:\\s*[,&/]\\s*(?:(?:and|or) )?| (?:and|or) )(?:(?:any|the|also) )?)";
+const LIST_END = `(?:$|\\s*[;.!?]|\\s*,(?! ?(?:(?:and|or) )?${ITEM}\\b)| and (?!${ITEM}\\b)| (?:but|though|however|except|although|while|so|because|since|please|no|${ALLERGY})\\b)`;
+const LIST_JOIN = new RegExp(`(?<=\\b${ITEM})(?:${JOIN}(?=${ITEM}(?:${JOIN}${ITEM})*${LIST_END})(?!${ITEM} ${ALLERGY})`
+  + `|(?:,? and |\\s*[&/]\\s*)(?=${ITEM} ${ALLERGY}))`, "g");
+/**
+ * "eggs, soy and peanuts" becomes "eggs or soy or peanuts", so one avoiding word covers the whole list.
+ * Only a list of bare foods joins: "no beef, eggs and tofu are fine" stays as it is.
+ */
+const joinLists = (text: string) => text.replace(/\btree nuts?\b/g, "nuts").replace(LIST_JOIN, " or ");
 const ENJOYS = /\b(love|loves|like|likes|enjoy|enjoys|prefer|prefers|adore)\b/;
 const governed = (clause: string, foods: string) => {
   const food = `(?:${foods})`;
   const list = `(?:(?:any|the|a|an) )?(?:[a-z'-]+ or )*${food}\\b`;
   return new RegExp(`\\b${BEFORE} ${list}`).test(clause)
     || (!ENJOYS.test(clause) && new RegExp(`\\b${food} ?-?free(?:$| (?:diet|lifestyle|please|only|for me|household)\\b)`).test(clause))
-    || new RegExp(`\\b${food} (?:allerg(?:y|ies)|intoleran(?:ce|t))\\b`).test(clause);
+    || new RegExp(`\\b${food} ${ALLERGY}\\b`).test(clause)
+    || new RegExp(`(?:^|\\b(?:have|has|got|an?|my) )(?:[a-z'-]+ or )*${food}(?: or [a-z'-]+)+ ${ALLERGY}\\b`).test(clause);
 };
 
 function cookingEffort(text: string): CookingEffortChoice | null {
@@ -44,7 +57,7 @@ export function localDietSuggestion(raw: string, kept: "rules" | "symptom" | "un
   if (kept === "symptom" || mentionsSymptom(text) || MEDICAL.test(text)) return { flags: {}, cookingEffort: null };
   const flags: Partial<Record<PreferenceFlag, number>> = {};
   if (/\bno meat (except|but) fish\b/.test(text)) flags.pescatarian = 1;
-  for (const clause of text.split(CLAUSE_BREAK).map((p) => (p ?? "").trim()).filter(Boolean)) {
+  for (const clause of joinLists(text).split(CLAUSE_BREAK).map((p) => (p ?? "").trim()).filter(Boolean)) {
     for (const [flag, pattern] of PRACTICES) if (pattern.test(clause) && !ENJOYS.test(clause)) flags[flag] = 1;
     for (const [flag, foods] of FOODS) if (governed(clause, foods)) flags[flag] = 1;
   }
