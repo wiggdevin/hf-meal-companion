@@ -106,9 +106,9 @@ describe.each(["Web Locks", "lease fallback"])("taking over from another tab (%s
     document.cookie = `${KEY}=base64-eyJ1c2Vy; Path=/; Secure`; firstTabCloses(); await opens();
   });
 
-  it("opens when the browser stops letting the page read cookies", async () => {
+  it("stays closed when the browser stops letting the page read cookies", async () => {
     store(A); await open(); await takeOver();
     vi.spyOn(document, "cookie", "get").mockImplementation(() => { throw new DOMException("blocked", "SecurityError"); });
-    firstTabCloses(); await opens();
+    firstTabCloses(); await leaves();
   });
 });
