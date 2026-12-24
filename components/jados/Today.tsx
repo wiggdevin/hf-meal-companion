@@ -14,7 +14,7 @@ import RuleMark from "@/components/ui/RuleMark";
 import GeneratedMeal from "./MealPanel";
 import AskDash from "./AskDash";
 import { restoreDialogFocus, tapFeedback } from "./phone-motion";
-import { nextMeal } from "@/lib/today/board";
+import { mealsAhead, nextMeal } from "@/lib/today/board";
 import { plannedRuleMark } from "@/lib/rule-mark";
 import { dayHasPartialNutrition } from "@/lib/resolve";
 import { shiftCalendarDay } from "@/lib/today/calendar";
@@ -65,6 +65,13 @@ function MealRows({ day, store, live, onEntry, onDate, today, onLeave }: Props &
     </section>)}
     {!groups[0].items.length && <small>No meals logged for this day.</small>}
   </div>;
+}
+
+/** With an empty place in the plan the day is not done, however many meals are logged. */
+function noMealAhead({ date, slots }: ResolvedDay, today: string): string {
+  if (!slots.some((s) => s.meal)) return "Nothing planned yet";
+  if (mealsAhead(slots, null) === "done") return "Every planned meal is logged";
+  return date < today ? "No other meal was planned" : "Your next meal isn't planned yet";
 }
 
 export default function Today(props: Props) {
@@ -128,7 +135,7 @@ export default function Today(props: Props) {
       </div>
       <div className="nextMeal">
         <div><span>{next ? `Next · ${clock(next.time)}` : "Plan"}</span>
-          <b>{next?.name ?? (day.slots.some((s) => s.meal) ? "Every planned meal is logged" : "Nothing planned yet")}</b></div>
+          <b>{next?.name ?? noMealAhead(day, props.today)}</b></div>
         <AskDash title={next?.name ?? "Day plan"} flow="today" label="Ask Dash about tonight"
           context={next ? `${day.date} · ${clock(next.time)} · ${n(next.kcal)} kcal` : day.date} />
       </div>

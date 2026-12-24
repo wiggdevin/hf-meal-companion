@@ -3,7 +3,7 @@ import { dayHasPartialNutrition, resolveDay } from "@/lib/resolve";
 import { plannedRuleMark, ruleMarkKey } from "@/lib/rule-mark";
 import { completionFor, mondayFor, shiftCalendarDay } from "@/lib/today/calendar";
 import { illustrativeMealImage } from "@/lib/today/meal-art";
-import type { ResolvedSlot, RuleMark, Store } from "@/lib/types";
+import type { ResolvedDay, ResolvedSlot, RuleMark, Store } from "@/lib/types";
 
 export type NextMeal = {
   slot: ResolvedSlot["slot"]; label: string; name: string; time: string;
@@ -40,6 +40,11 @@ export function nextMeal(slots: ResolvedSlot[], nowMinutes: number | null, hold:
     mealId: pick.meal?.id, mark: plannedRuleMark(pick) ?? hold,
   };
 }
+
+/** What is ahead on the plate. An empty place in the plan is not a meal eaten. */
+export type MealsAhead = "next" | "done" | "unplanned";
+export const mealsAhead = (slots: ResolvedDay["slots"], next: NextMeal | null): MealsAhead =>
+  next ? "next" : slots.length > 0 && slots.every((s) => s.eaten) ? "done" : "unplanned";
 
 export function weekSummary(store: Store, viewed: string, today: string, eligibleIds?: ReadonlySet<string>): WeekSummary {
   const monday = mondayFor(viewed);
