@@ -250,7 +250,7 @@ describe("completion drain, zero-food pilot, and device offer", () => {
     expect([h.nav.replace.mock.calls.length, Boolean(qBtn("Set up Apple Health")), qBtn("Connect Oura")]).toEqual([0, true, null]);
     expect(screen.getByText(/cannot request Health access directly/)).toBeTruthy();
     click("Set up Apple Health");
-    const dlg = screen.getByRole("dialog", { name: "Apple Health setup" });
+    const dlg = await screen.findByRole("dialog", { name: "Apple Health setup" });
     expect(screen.getByText(/Most reliable \(Health Auto Export, paid app\)/)).toBeTruthy();
     fireEvent.click(within(dlg).getAllByRole("button", { name: "Close" })[0]);
     expect(qDev()).toBeTruthy(); click("Skip for now"); expect(h.nav.replace).toHaveBeenCalledWith("/"); v.unmount();
