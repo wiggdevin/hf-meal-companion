@@ -15,8 +15,8 @@ import { beginThreadOpen, beginThreadRead, dropThreadMark, isDeliveredAgain, not
   useUnreadThreads } from "@/components/coach/unread-threads";
 import type { ChatScope } from "@/components/dock/chat-scope";
 import { draftToProposeResponse, listThreads, writeCache, type ThreadSummary } from "@/lib/coach-client";
-import { closedBuilderSession, extractSourceTitle, isProgramBuilderIntent, OPEN_PROGRAM_BUILDER_EVENT, readBuilderSession,
-  subscribeBuilderSession, writeBuilderSession, type BuilderSessionState,
+import { clearBuilderSession, closedBuilderSession, extractSourceTitle, isProgramBuilderIntent, OPEN_PROGRAM_BUILDER_EVENT,
+  readBuilderSession, subscribeBuilderSession, writeBuilderSession, type BuilderSessionState,
   type ProgramBuilderSource } from "@/lib/coach/program-intent";
 import { clearThreadMessages, deleteThread, renameThread } from "@/lib/coach/threads-client";
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
@@ -92,11 +92,16 @@ export default function CoachConversation({ scope, variant, renderHeader }: {
   }, []);
   const rememberThread = useCallback((id: string | null) => {
     if (!resume.userId || activeUser.current !== resume.userId) return;
-    if (id && builder.open) writeBuilderSession(id, builder);
+    // A new chat gets its id here and its builder card moves with it. Read it now: it can change while an answer is on its way.
+    if (id && id !== resume.threadId) {
+      const card = readBuilderSession(resume.threadId);
+      if (card.open) writeBuilderSession(id, card);
+      if (resume.threadId === null) clearBuilderSession(null);
+    }
     rememberCoachThread(resume.userId, id);
     setResume((cur) => (cur.userId === resume.userId ? { ...cur, threadId: id } : cur));
     if (id) void refreshThreads(resume.userId);
-  }, [builder, refreshThreads, resume.userId]);
+  }, [refreshThreads, resume.threadId, resume.userId]);
   useEffect(() => subscribeCoachResume((next) => {
     if (activeUser.current !== next.userId) {
       activeUser.current = next.userId; ++listGeneration.current;
