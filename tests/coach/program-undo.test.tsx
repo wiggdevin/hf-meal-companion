@@ -223,6 +223,24 @@ describe("Undo from the program builder itself", () => {
     expect(await undo()).toMatchObject({ undid: "part" });
   });
 
+  it("undoes only its own commit when the same program is added again", async () => {
+    writeAccountItem(h, SCHEDULE_KEY, OLD_WEEK);
+    const first = await commitOnce(), once = week(); cleanup(); await new Promise((go) => setTimeout(go, 5));
+    const second = await commitOnce(), twice = week();
+    expect(await first()).toEqual({ undid: "none", message: "Your training week has changed since, so Undo left it alone." }); expect(week()).toEqual(twice);
+    expect(await second()).toMatchObject({ undid: "all" }); expect(week()).toEqual(once);
+    expect(await first()).toMatchObject({ undid: "all" }); expect(week()).toEqual({ schedule: OLD_WEEK, program: null });
+  });
+
+  it("does not say that the week is back when the phone could not store it, and tries again", async () => {
+    writeAccountItem(h, SCHEDULE_KEY, OLD_WEEK);
+    const undo = await commitOnce(), before = week();
+    vi.mocked(undoProgramCommit).mockResolvedValueOnce({ ok: true, message: "Schedule and program restored." });
+    expect(await undo()).toEqual({ undid: "none", message: "Nothing was undone: this phone could not store your earlier week." });
+    expect(week()).toEqual(before);
+    expect(await undo()).toMatchObject({ undid: "all" }); expect(week()).toEqual({ schedule: OLD_WEEK, program: null });
+  });
+
   it("does nothing for an account that has signed out", async () => {
     const undo = await commitOnce(), before = week(); unbindAccount(); bindAccount(USER_B);
     expect(await undo()).toEqual({ undid: "none", message: "Signed out — nothing was changed." }); expect(week()).toEqual(before);

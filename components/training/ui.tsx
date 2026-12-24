@@ -125,7 +125,8 @@ function undoLater(h: AccountHandle, receipt: ProgramUndoReceipt): ProgramUndo {
     // The week goes back at once. Read it before the routines are saved, because the person can change it meanwhile.
     const back = live && heldWeek(h) === JSON.stringify([receipt.previousScheduleRaw, receipt.previousProgramRaw]);
     const { ok, message } = await saving;
-    return { undid: ok ? "all" : back ? "part" : "none", message };
+    if (ok && !back) return { undid: "none", message: "Nothing was undone: this phone could not store your earlier week." };
+    return { undid: !back ? "none" : ok ? "all" : "part", message };
   };
   // Nothing was undone: another tap may try again.
   return () => (run ??= undo().then((res) => { if (res.undid === "none") run = null; return res; }));
@@ -139,7 +140,8 @@ export function useProgramCommit(handleProp?: AccountHandle | null) {
     const owner = handleProp ?? currentAccountOrNull();
     if (!owner) { setError("Sign in to add a program to your week."); return false; }
     setCommitting(true); setError(null); setUndoNotice(null); tapFeedback("select");
-    const res = await commitProgram(owner, doc); setCommitting(false);
+    // Its own time marks this commit: the same program added twice on one day is two weeks to Undo.
+    const res = await commitProgram(owner, { ...doc, createdAt: new Date().toISOString() }); setCommitting(false);
     if (res.state === "committed") {
       const back = undoLater(owner, res.receipt); setUndoSaved(() => back); onCommitted?.(res.doc, back); return true;
     }
