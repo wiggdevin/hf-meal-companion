@@ -161,7 +161,12 @@ function logNavigation(request, url) {
 
 function cacheFirst(event) {
   const { request } = event;
-  return caches.match(request).then((cached) => cached || fetch(request).then((response) => putInCache(event, response)));
+  return caches.match(request).then((cached) => {
+    // A stored answer brings its own address, so a worker started from it loses the "#params" it was asked with and stops
+    // (the barcode scanner). An answer without an address keeps the one the page asked for.
+    if (cached && request.destination === "worker") return new Response(cached.body, cached);
+    return cached || fetch(request).then((response) => putInCache(event, response));
+  });
 }
 
 self.addEventListener("fetch", (event) => {
