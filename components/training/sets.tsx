@@ -140,7 +140,7 @@ export function SetRow({ store, session, set, onComplete, onRemoved, busy = fals
   </div><DisclosurePanel id={panel} open={open} keepMounted={false}>
     {/* A new one each time: opened again while it still folds away, it would go on from the set as it was before. */}
     <SetEditor key={opened} store={store} session={session} set={set} name={name} live={live} storing={storing} onRemoved={onRemoved}
-      onDone={(pressed) => { close(); focusAfter(pressed, correct.current); }} onEdit={() => setUnsaved(true)} onStoring={setStoring} /></DisclosurePanel></li>;
+      onDone={(pressed) => { close(); if (correct.current) focusAfter(pressed, correct.current); else onRemoved(pressed); /* It moved to another list. */ }} onEdit={() => setUnsaved(true)} onStoring={setStoring} /></DisclosurePanel></li>;
 }
 function SetEditor({ store, session, set, name, live, storing, onDone, onRemoved, onEdit, onStoring }: {
   store: TrainingStore; session: TrainingSession; set: TrainingSet; name: string; live: boolean;

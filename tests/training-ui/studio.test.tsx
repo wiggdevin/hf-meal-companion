@@ -167,6 +167,16 @@ describe("the keyboard's place in a live lift", () => {
     render(<IntervalTimer h={h} sessionId="s" workSeconds={30} restSeconds={0} totalRounds={1} includeReady={false} />);
     await tap("Start interval"); await press(name); expect(at()).toBe("Start interval");
   });
+  it.each([["Next phase", true], ["Another button", false]])("the interval timer runs out while %s has the focus", async (name, moves) => {
+    render(<><button>Another button</button><IntervalTimer h={h} sessionId="s" workSeconds={30} restSeconds={0} totalRounds={1} includeReady={false} /></>);
+    await tap("Start interval"); (await button(name)).focus(); clock(1); await button("Start interval"); expect(at()).toBe(moves ? "Start interval" : name);
+  });
+  it("goes on when the change moves the set to another list", async () => {
+    await lift(); await addSet(); await tap("Correct Set 1 of Squat"); type("Exercise", "Front squat"); await press("Save set"); await button("Open Front squat"); await lands("Next: set 1");
+  });
+  it("goes to Correct details when a set of a finished lift is renamed", async () => {
+    await finishedLift(); await tap("Correct Set 1 of Squat"); type("Exercise", "Front squat"); await press("Save set"); await button("Correct Set 1 of Front squat"); await lands("Correct details");
+  });
   it("goes to Correct details when a set of a finished lift is removed", async () => {
     await finishedLift(); await tap("Correct Set 1 of Squat"); await press("Remove Set 1 of Squat"); await lands("Correct details");
   });
