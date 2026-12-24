@@ -75,11 +75,19 @@ async function keepLaterWeight(h: AccountHandle, token: WeightToken): Promise<vo
 }
 const actionDate = (date: string | undefined, ctx?: Pick<ApplyContext, "tz" | "now">) =>
   date || dateInZone(ctx?.now ?? new Date(), ctx?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
-async function drainOrFail(h: AccountHandle, token: WeightToken, writePrevious = false): Promise<void> {
-  try {
-    if (writePrevious && await saveWeighIn(token.date, token.previousLb!, { tz: token.tz, fetchImpl: token.fetchImpl, account: h })) throw new Error(WEIGHT_UNDO_FAILED);
-    if ((await drainWeighIns(h, { tz: token.tz, fetchImpl: token.fetchImpl })).pending > 0) throw new Error(WEIGHT_UNDO_FAILED);
-  } catch { throw new Error(WEIGHT_UNDO_FAILED); }
+const allSent = (h: AccountHandle, token: WeightToken) =>
+  drainWeighIns(h, { tz: token.tz, fetchImpl: token.fetchImpl }).then((r) => r.pending === 0, () => false);
+/** The Undo did not get through and the phone keeps its weight, so the server must end on that weight too. */
+async function keepPhoneWeight(h: AccountHandle, token: WeightToken): Promise<never> {
+  assertCurrent(h);
+  const lb = getDay(token.date)?.weightLb;
+  if (lb !== undefined) await saveWeighIn(token.date, lb, { tz: token.tz, fetchImpl: token.fetchImpl, account: h }).catch(() => null);
+  throw new Error(WEIGHT_UNDO_FAILED);
+}
+async function writePreviousWeight(h: AccountHandle, token: WeightToken, previousLb: number): Promise<void> {
+  const refused = await saveWeighIn(token.date, previousLb, { tz: token.tz, fetchImpl: token.fetchImpl, account: h }).catch(() => WEIGHT_UNDO_FAILED);
+  if (refused) throw new Error(WEIGHT_UNDO_FAILED);
+  if (!await allSent(h, token)) await keepPhoneWeight(h, token);
 }
 
 export async function applyLogWater(action: WaterAction, ctx?: Pick<ApplyContext, "tz" | "now" | "account">): Promise<ApplyResult> {
@@ -118,24 +126,22 @@ export async function undoLogWeight(saved: WeightToken, ctx: { now?: Date } = {}
     throw new Error(TARGETS_CHANGED);
   }
   if (laterWeight(token) !== null) throw new Error(WEIGHT_CHANGED);
+  // Send what waits before anything else: without a connection the Undo stops here and has changed nothing.
+  if (!await allSent(h, token)) throw new Error(WEIGHT_UNDO_FAILED);
+  assertCurrent(h);
+  if (token.previousLb !== null) await writePreviousWeight(h, token, token.previousLb);
+  else if (!(await deleteMorningWeight(token.date, { fetchImpl: token.fetchImpl, account: h })).ok) await keepPhoneWeight(h, token);
+  assertCurrent(h); await keepLaterWeight(h, token);
+  updateDay(token.date, { weightLb: token.previousLb ?? undefined });
   if (token.targetRequestId) await cancelPendingTargetRevision(token.targetRequestId, h);
-  if (token.previousLb !== null) {
-    await drainOrFail(h, token, true); assertCurrent(h); await keepLaterWeight(h, token);
-    updateDay(token.date, { weightLb: token.previousLb });
-  } else {
-    // Drain IDB upsert before deleting so the delete is the final server write.
-    await drainOrFail(h, token); assertCurrent(h);
-    const deleted = await deleteMorningWeight(token.date, { fetchImpl: token.fetchImpl, account: h });
-    if (!deleted.ok) throw new Error(deleted.reason);
-    assertCurrent(h); await keepLaterWeight(h, token);
-    updateDay(token.date, { weightLb: undefined });
-  }
   if (token.previousTargetRevisionId) {
     const revId = token.previousTargetRevisionId;
     const restored = await undoRestore(() => restoreTargetRevisionOnline(revId, targetDayFor(ctx.now ?? new Date()), token.fetchImpl, h));
     assertCurrent(h);
-    const store = loadStore(), settings = settingsWithTargetRevision(store.settings, restored);
-    await syncProfileSettings(settings, h, ["trainingKcal", "restKcal", "proteinG"]);
-    assertCurrent(h); saveStore({ ...store, settings });
+    await syncProfileSettings(settingsWithTargetRevision(loadStore().settings, restored), h, ["trainingKcal", "restKcal", "proteinG"]);
+    assertCurrent(h);
+    // Meals, logs and settings can change during that write, so the revision joins the store as it is now.
+    const store = loadStore();
+    saveStore({ ...store, settings: settingsWithTargetRevision(store.settings, restored) });
   }
 }

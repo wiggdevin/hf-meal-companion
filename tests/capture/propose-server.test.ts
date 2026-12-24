@@ -62,10 +62,10 @@ describe("proposeDraft", () => {
       .toMatchObject({ status: 409, code: "duplicate_request", aiCallId: null });
     expect(pendingDb.attempts).toEqual([]);
     const stored = { draftId: "draft-1", method: "text", items: [] };
-    expect(await runWith(makeProposeDb({ claim: { claimed: false, state: "ready", draft: stored } }), captureOk)).toEqual(stored);
+    expect(await runWith(makeProposeDb({ claim: { claimed: false, state: "ready", draft: { ...stored, rulesVersion: 1 } } }), captureOk)).toEqual(stored);
     expect(captureOk).not.toHaveBeenCalled();
     const okDb = makeProposeDb(); const out = await runWith(okDb, captureOk);
-    expect(okDb.attempts).toEqual([{ op: "update", row: expect.objectContaining({ state: "ready", draft: out }),
+    expect(okDb.attempts).toEqual([{ op: "update", row: expect.objectContaining({ state: "ready", draft: { ...out, rulesVersion: 1 } }),
       match: expect.objectContaining({ user_id: "u1", purpose: "textToItems", claim_id: expect.any(String) }) }]);
     for (const [opts, code, cap] of [
       [{ constraintReads: [RULES, "error"] as const }, "policy_failed", undefined],
@@ -82,6 +82,26 @@ describe("proposeDraft", () => {
       await runWith(db, captureOk);
       expect(captureOk).toHaveBeenCalledTimes(1); expect(db.attempts).toEqual([]);
     }
+  });
+  it("never repeats a verdict from before the account's food rules changed", async () => {
+    const opts: Parameters<typeof makeProposeDb>[0] = { ledger: true, constraints: { ...RULES, avoid_allergens: [] }, rulesRev: 4 };
+    const db = makeProposeDb(opts);
+    const first = await runWith(db, captureOk, searchAuto);
+    expect(first.items[0].policy?.verdict).toBe("allowed");
+    // The same words again: the kept draft, and no second model call.
+    expect(await runWith(db, captureOk, searchAuto)).toEqual(first);
+    expect(captureOk).toHaveBeenCalledTimes(1);
+    opts.constraints = { ...RULES, avoid_allergens: ["egg"] }; opts.rulesRev = 5;
+    const changed = await runWith(db, captureOk, searchAuto);
+    expect(changed.items[0].policy?.verdict).toBe("blocked");
+    expect(captureOk).toHaveBeenCalledTimes(2);
+    expect(await runWith(db, captureOk, searchAuto)).toEqual(changed);
+    expect(captureOk).toHaveBeenCalledTimes(2);
+    // Whether the rules changed is not known: judge the food again.
+    opts.rulesRev = "error";
+    await runWith(db, captureOk, searchAuto);
+    await runWith(db, captureOk, searchAuto);
+    expect(captureOk).toHaveBeenCalledTimes(4);
   });
   it("429s at hard cap with blocked ai_calls row, warns at soft cap, grounds, and propagates 422/policy errors", async () => {
     vi.stubEnv("CAPTURE_DAILY_HARD_CAP", "100");
@@ -107,12 +127,26 @@ describe("proposeDraft", () => {
     await expect(call(makeProposeDb(), REQ, { runCapture: async () => { throw new SchemaErr(); } }))
       .rejects.toMatchObject({ status: 422, code: "schema_invalid" });
   });
+  // Firefox sends the current names; Intl.supportedValuesOf in Node lists only the older ones.
+  it.each(["Asia/Kolkata", "Asia/Calcutta", "Europe/Kyiv", "America/Argentina/Buenos_Aires", "UTC"])("takes a meal from a phone in %s", async (tz) => {
+    expect((await call(makeProposeDb(), { ...REQ, tz }, { runCapture: captureOk, searchFoods: searchOk })).items).toHaveLength(1);
+  });
   it.each([
     ["banned policy category", { constraints: RULES }, { verdict: "blocked", reason: "category:onion_garlic" }],
     ["rule added while model ran", { constraintReads: [null, RULES] as const }, { verdict: "blocked", reason: "category:onion_garlic" }],
     ["no constraint_profiles row", {}, { verdict: "unverified" }],
   ])("applies constraint policy for %s", async (_name, opts, policy) => {
     expect((await runWith(makeProposeDb(opts), captureOk, searchOnion)).items[0].policy).toMatchObject(policy);
+  });
+  it("keeps the serving a label prints, whatever portions the search result has", async () => {
+    const scan = (servingGrams: number, search: typeof searchOk, uuid: string) =>
+      call(makeProposeDb({ portionRows: [{ id: 5, description: "1 whole", gram_weight: 143 }] }), labelReq(uuid), {
+        runCapture: async () => ({ name: "Rice crackers", servingGrams, per100g: {} }), searchFoods: search, fetchOwnedObject: pngFetch() });
+    for (const search of [searchOk, searchAuto]) {
+      const [item] = (await scan(28, search, uId(8))).items;
+      expect([item.grams, item.portionId, ...item.alternatives.map((a) => a.grams)].filter((v) => v !== null && v !== 28)).toEqual([]);
+    }
+    expect((await scan(0, searchOk, uId(9))).items[0]).toMatchObject({ grams: 143, portionId: 5 });
   });
   it("handles portion sizing and lookup errors without inventing 100 g per piece", async () => {
     const shrimp = async () => ({ items: [{ label: "shrimp", grams: 120, qty: 8, unit: "piece", confidence: 0.8 }], notes: [] });
@@ -210,7 +244,7 @@ describe("proposeDraft", () => {
         { seq: 2, name: "rice", raw_text: "rice", allergen_tags: [] }], { verdict: "unverified" }],
     ] as const) {
       expect((await runWith(makeProposeDb({ constraints: { ...RULES, avoid_allergens: [...avoid] },
-        ingredientRows: [...ingredientRows] }), captureOk)).items[0].policy).toMatchObject(policy);
+        ingredientRows: [...ingredientRows] }), captureOk, searchAuto)).items[0].policy).toMatchObject(policy);
     }
   });
 });

@@ -3,15 +3,19 @@ import { openDB } from "idb";
 import { ACCOUNT_KEY_PREFIX } from "./account";
 import { listAccountKeys, safeLocalStorage } from "./account-storage";
 import { accountDbName, META_STORE, OUTBOX_STORE } from "@/lib/sync/idb";
+import { DEFERRED_KEY_PREFIX } from "@/lib/log/deferred-store";
 import { PENDING_LOG_KEY } from "@/lib/log/pending";
 import { PENDING_WEIGH_INS_KEY } from "@/lib/health/weigh-in-client";
 import { PENDING_TARGET_REVISIONS_KEY } from "@/lib/targets/client";
+import { TRAINING_SESSIONS_KEY } from "@/lib/training/storage-key";
 
 export const DEVICE_ACCOUNTS_KEY = "smc:device:accounts";
 type Registered = { userId: string; lastUsedAt: number };
-type PendingWork = { ops: number; logRecords: number; targetRevisions: number; weighIns: number; drafts: number; scans: number };
-const NONE: PendingWork = { ops: 0, logRecords: 0, targetRevisions: 0, weighIns: 0, drafts: 0, scans: 0 };
+type PendingWork = { ops: number; logRecords: number; targetRevisions: number; weighIns: number; workouts: number; drafts: number; scans: number };
+const NONE: PendingWork = { ops: 0, logRecords: 0, targetRevisions: 0, weighIns: 0, workouts: 0, drafts: 0, scans: 0 };
 const listLength = (v: unknown) => (Array.isArray(v) ? v.length : 0);
+/** One per workout, matching the "pending" state in training/sessions-client.ts: an unsent start or any queued change. */
+const unsentWorkouts = (v: unknown) => (Array.isArray(v) ? v.filter((e) => e?.start || listLength(e?.queue) > 0).length : 0);
 
 function readRegistry(): Registered[] {
   try {
@@ -44,8 +48,12 @@ export async function pendingWork(userId: string): Promise<PendingWork | "unknow
     try {
       if (!db.objectStoreNames.contains(OUTBOX_STORE) || !db.objectStoreNames.contains(META_STORE)) return "unknown";
       const ops = await db.count(OUTBOX_STORE);
-      const [log, weighIns, targets] = await Promise.all([PENDING_LOG_KEY, PENDING_WEIGH_INS_KEY, PENDING_TARGET_REVISIONS_KEY].map((k) => db.get(META_STORE, k)));
-      return { ops, logRecords: listLength(log), weighIns: listLength(weighIns), targetRevisions: listLength(targets), ...storage };
+      const [log, weighIns, targets, training] = await Promise.all(
+        [PENDING_LOG_KEY, PENDING_WEIGH_INS_KEY, PENDING_TARGET_REVISIONS_KEY, TRAINING_SESSIONS_KEY].map((k) => db.get(META_STORE, k)));
+      const picks = await db.getAll(META_STORE, IDBKeyRange.bound(DEFERRED_KEY_PREFIX, `${DEFERRED_KEY_PREFIX}\uffff`));
+      const deferred = picks.filter((r) => r && !r.refused).length; // a refused pick needs an answer, it never sends by itself
+      return { ops, logRecords: listLength(log) + deferred, weighIns: listLength(weighIns), targetRevisions: listLength(targets),
+        workouts: unsentWorkouts(training), ...storage };
     } finally { db.close(); }
   } catch { return "unknown"; }
 }

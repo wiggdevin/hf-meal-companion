@@ -261,6 +261,18 @@ describe("label save as my food, validation, preview, confirm sheet, and dedupe 
     await commitLabelFood(s4.client, "u1", scanReq(E1), BAR);
     await commitLabelFood(s4.client, "u1", scanReq(E2), { ...BAR, ingredientsText: "oats, peanuts, honey, gelatin" });
     expect([s2.inserts.length, s3.inserts.length, s4.inserts.length]).toEqual([3, 2, 2]);
+    // Without an ingredients list, two products or two recipes may share the brand, the name and the numbers.
+    const [plain, listed, branded] = [labelDb(), labelDb(), labelDb()];
+    const PLAIN: LabelFoodInput = { name: "Protein bar", per100g: BAR.per100g, allergenTags: [] };
+    const [p1, p2] = [scanReq(E1), scanReq(E2)];
+    await commitLabelFood(plain.client, "u1", p1, PLAIN);
+    await commitLabelFood(plain.client, "u1", p2, { ...PLAIN, brand: " ", ingredientsText: "" });
+    expect([plain.inserts.length, p1.items[0].food_ref_id === p2.items[0].food_ref_id]).toEqual([2, false]);
+    for (const e of [E1, E2]) {
+      await commitLabelFood(listed.client, "u1", scanReq(e), { ...PLAIN, ingredientsText: "oats, honey" });
+      await commitLabelFood(branded.client, "u1", scanReq(e), { ...PLAIN, brand: "Trail Co" });
+    }
+    expect([listed.inserts.length, branded.inserts.length]).toEqual([1, 2]);
     const row = { id: "f1", name: BAR.name, brand: BAR.brand ?? null, allergen_tags: ["peanut"],
       ingredients_text: BAR.ingredientsText, per_100g: { ...BAR.per100g, protein: null } as Record<string, number | null> };
     expect([sameLabelFood(BAR, ["peanut"], row),

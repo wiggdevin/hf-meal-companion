@@ -9,6 +9,7 @@ import { opIdFor } from "@/lib/log/op-id";
 import { sameAsYesterdayKey } from "@/lib/log/quick-relog";
 import { batchMessage, planRelog, runRelog } from "@/lib/log/relog-batch";
 import { getDay, loadStore, removeExtra, saveStore, upsertExtra } from "@/lib/store";
+import { allOps, getRow, putRow } from "@/lib/sync/idb";
 import { drainOutbox } from "@/lib/sync/outbox";
 import type { LoggedFood } from "@/lib/types";
 import { resetTestAccount } from "@/tests/helpers/account";
@@ -73,6 +74,29 @@ it("reaches the account under a new id", async () => {
   await drainOutbox(h, send);
   expect(live()).toEqual([second.receipts[0].entryId]);
   expect(getDay(TODAY)?.extras).toHaveLength(1);
+});
+
+it("logs a new copy while the delete of the first one still waits to be sent and a pull has put it back", async () => {
+  upsertExtra("2026-11-02", YESTERDAYS);
+  const first = (await tap()).receipts[0].entryId, card = getDay(TODAY)!.extras!.find((e) => e.id === first)!;
+  await forgetLoggedEntry(TODAY, first);
+  expect((await allOps(h)).map((op) => op.kind)).toEqual(["delete"]);
+  await putRow(h, "log_entries", first, server.rows.get(first)!); upsertExtra(TODAY, card);
+  const second = await tap();
+  await drainOutbox(h, send);
+  expect([batchMessage(second), live()]).toEqual(["Logged.", [second.receipts[0].entryId]]);
+  expect(second.receipts[0].entryId).not.toBe(first);
+});
+
+it("logs once when the phone could store neither the card nor the row", async () => {
+  upsertExtra("2026-11-02", YESTERDAYS); vi.spyOn(console, "warn").mockImplementation(() => {});
+  const put = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+  const [first] = (await tap()).receipts;
+  put.mockRestore(); removeExtra(TODAY, first.entryId);
+  expect(await getRow(h, "log_entries", first.entryId)).toBeUndefined();
+  const [again] = (await tap()).receipts;
+  await drainOutbox(h, send);
+  expect([again.entryId, live()]).toEqual([first.entryId, [first.entryId]]);
 });
 
 it.each([["with", true], ["without", false]])("logs once when the phone lost the card and it was tapped %s signal", async (_name, online) => {

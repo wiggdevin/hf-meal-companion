@@ -11,12 +11,15 @@ export const unknownFoodEvidence = (onAvoidList = false): Entry => ({
 
 function combine(entries: Entry[]): Entry {
   const avoided = entries.some((e) => e.onAvoidList);
-  const ids = new Set(entries.map((e) => e.foodRefId).filter(Boolean));
+  const ids = new Set(entries.flatMap((e) => e.refs ?? (e.foodRefId ? [e.foodRefId] : [])));
   const revs = new Set(entries.map((e) => e.catalogFoodRevisionId).filter((id) => id != null));
   const tags = new Set(entries.filter((e) => e.allergenTags != null).map((e) => JSON.stringify([...e.allergenTags!].sort())));
   return ids.size > 1 || revs.size > 1 || tags.size > 1 || entries.some((e) => e.ambiguous)
-    ? unknownFoodEvidence(avoided) : { ...entries.at(-1)!, onAvoidList: avoided };
+    ? { ...unknownFoodEvidence(avoided), refs: [...ids] } : { ...entries.at(-1)!, onAvoidList: avoided };
 }
+
+/** True when the food is the one the name stands for, or one of several: enough to keep a record, never to call the name safe. */
+export const isFoodOfEntry = (entry: Entry, foodRefId: string): boolean => entry.foodRefId === foodRefId || !!entry.refs?.includes(foodRefId);
 
 export function foodEvidenceFor(evidence: EvidenceByName, name: string): Entry | undefined {
   const entries = Object.entries(evidence).filter(([held]) => catalogNameMatches(held, name)).map(([, v]) => v);

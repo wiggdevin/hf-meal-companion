@@ -13,6 +13,8 @@ export type Workout = {
   id: string; modality: WorkoutModality; title: string | null; start: string; end: string; tz: string;
   activeKcal: number | null; distanceM: number | null; avgHrBpm: number | null; rpe: number | null;
   notes: string | null; source: string; rev: number; unlinkedWorkoutIds?: readonly string[];
+  /** Only in the answer to a repeated request: it was saved, and removed since. */
+  removed?: true;
 };
 export type ManualSleep = { id: string; localDate: string; start: string; end: string; minutes: number; quality: number | null; notes: string | null; savedAt: string };
 /** `manual` is the night typed in for the evening of `date`, whichever side of midnight it began. */
@@ -55,9 +57,10 @@ function sameSession(a: Pick<Workout, "start" | "end">, b: Pick<Workout, "start"
   return shared > 0 && shared >= Math.min(aE - aS, bE - bS) / 2;
 }
 
-type Copyable = Pick<Workout, "modality" | "start" | "end" | "activeKcal" | "rpe"> & { id?: string; source?: string; unlinkedWorkoutIds?: readonly string[] };
+type Copyable = Pick<Workout, "modality" | "start" | "end" | "activeKcal" | "rpe"> & Partial<Pick<Workout, "id" | "source" | "title" | "notes" | "distanceM" | "unlinkedWorkoutIds">>;
 
-/** Drops hand-logged copies of synced sessions of the same modality unless explicitly unlinked. */
+/** Drops hand-logged copies of synced sessions of the same modality unless explicitly unlinked. A session keeps its own numbers and
+ *  takes the ones it misses from its copy, and it carries the words of both. */
 export function withoutManualCopies<T extends Copyable>(workouts: T[]): T[] {
   const copyOf = (manual: T, synced: T) =>
     manual.source === "manual" && synced.source !== undefined && synced.source !== "manual"
@@ -67,11 +70,18 @@ export function withoutManualCopies<T extends Copyable>(workouts: T[]): T[] {
   return workouts.filter((w) => !workouts.some((other) => copyOf(w, other))).map((w) => {
     const copies = workouts.filter((other) => copyOf(other, w));
     if (copies.length === 0) return w;
-    const known = copies.find((c) => c.activeKcal !== null);
-    const whole = workouts.reduce((sum, other) => sum + (known && copyOf(known, other) ? len(other) : 0), 0);
+    // Words that the row has already are not said again: `settledRange` can have handed them over before.
+    const words = (key: "title" | "notes", by: string) => copies.reduce((all, c) =>
+      !c[key] || `${by}${all ?? ""}${by}`.includes(`${by}${c[key]}${by}`) ? all : all ? `${all}${by}${c[key]}` : c[key], w[key]);
+    // A copy of several synced parts gives each part its share by length.
+    const shared = (key: "activeKcal" | "distanceM") => {
+      const known = copies.find((c) => typeof c[key] === "number");
+      if (!known || typeof w[key] === "number") return w[key];
+      return known[key]! * (len(w) / workouts.reduce((sum, other) => sum + (copyOf(known, other) ? len(other) : 0), 0));
+    };
     return {
-      ...w, rpe: w.rpe ?? copies.find((c) => c.rpe !== null)?.rpe ?? null,
-      activeKcal: w.activeKcal ?? (known ? (known.activeKcal as number) * (len(w) / whole) : null),
+      ...w, title: words("title", ", "), notes: words("notes", "\n"), rpe: w.rpe ?? copies.find((c) => c.rpe !== null)?.rpe ?? null,
+      activeKcal: shared("activeKcal") ?? null, distanceM: shared("distanceM"),
     };
   });
 }

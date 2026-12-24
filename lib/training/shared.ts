@@ -1,5 +1,5 @@
 // Pure training helpers & limits (type-only schema import to keep on-demand bundle split intact).
-import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
+import type { TrainingSession, TrainingSet, TrainingSummary } from "@/lib/training/schema";
 
 // Mirrors lib/health/{contract,workouts}.ts limits without importing health schemas (guarded by tests/training/shared.test.ts).
 export const [MAX_SESSION_MINUTES, MAX_SESSION_KCAL, MAX_LOAD, MAX_DISTANCE_M] = [24 * 60, 10_000, 2000, 1_000_000];
@@ -45,3 +45,6 @@ export function setNumber(s: Pick<TrainingSession, "sets">, setId: string): numb
 export const REFUSED_FOR_GOOD = ["unreadable_ended", "session_not_found", "workout_taken"] as const;
 /** The account refused this session for good: it is kept for reading, and is no proof that training was done. */
 export const isRefusedSession = (held: { blocked?: string | null }): boolean => (REFUSED_FOR_GOOD as readonly string[]).includes(held.blocked ?? "");
+/** This phone's copy of a finished session is the last word on it: it was never sent, or the account's own list, once read, knows no later one. */
+export const isLatestCopy = (held: { sync: string; session: Pick<TrainingSession, "id" | "rev"> }, recent: readonly TrainingSummary[]): boolean =>
+  held.sync !== "synced" || (recent.length > 0 && held.session.rev >= (recent.find((r) => r.id === held.session.id)?.rev ?? 0));

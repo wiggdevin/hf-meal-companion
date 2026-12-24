@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Shopping panels (S4/S5), F4/F5/F9, UI audit (§4), pick-list/section-move, shop-by-store (S8), shop-mode (D11), and rule marks. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
 import ShoppingView from "@/components/ShoppingView";
 import ShoppingList, { type ShoppingListActions } from "@/components/ShoppingList";
@@ -119,6 +119,24 @@ describe("Shopping panels (S4/S5), F4/F5/F9, UI audit (§4), and pick list", () 
     clickTab("Stores"); const tbl = within(await screen.findByRole("region", { name: "Value" })).getByRole("table");
     expect([within(tbl).queryByRole("row", { name: /Eggs/ }), Boolean(within(tbl).getByRole("row", { name: /Soap/ }))])
       .toEqual([null, true]);
+  });
+  it("pastes a list copied from the app as its foods, without the title and headings", async () => {
+    const copied = listAsText("Shopping 20 Dec – 26 Dec", [mkPlanLine({ id: "r", name: "Rice, white", buyGrams: 400, storePlaceId: "s1" }),
+      mkPlanLine({ id: "m", name: "Milk", checked: true })], { stores: [{ placeId: "s1", name: "Harbor Market" }] });
+    const onAdd = vi.fn().mockResolvedValue(undefined); render(<QuickAddBar lines={[]} onAdd={onAdd} />);
+    const box = lbl("Add something else"), paste = (text: string) => fireEvent.paste(box, { clipboardData: { getData: () => text } });
+    fill("Add something else", "eggs");
+    expect([paste(copied), box.value]).toEqual([false, "eggs ☐ Rice, white ☐ Milk"]);
+    clickBtn("Add"); await fTxt("3 items added.");
+    expect(onAdd).toHaveBeenCalledWith(["eggs", "Rice, white", "Milk"]);
+    // Anything else goes in as it is, also a copied list that somebody added foods to.
+    expect(["oat milk, bread", "oat milk\nbread", "Recipe\n\noat milk", `${copied}\nbutter`, `${copied}\n\nbutter\noat milk`,
+      "Groceries\n\nmilk\nbread\n☐ eggs", "Week\n\n☐ Milk\n\nbutter\n☐ Eggs"].map(paste)).toEqual(Array(7).fill(true));
+    // What was typed after the cursor stays its own food, and a paste replaces what is selected.
+    fill("Add something else", "eggs, bread"); box.setSelectionRange(4, 4);
+    expect([paste("Week\n\n☐ Milk"), box.value]).toEqual([false, "eggs, bread ☐ Milk"]);
+    fill("Add something else", "old text"); box.setSelectionRange(0, 8);
+    expect([paste("Week\r\n\r\n☐ Milk\r\n\r\nIn cart\r\n☑ Rice"), box.value]).toEqual([false, "☐ Milk ☐ Rice"]);
   });
   it("holds UI audit §4 fixes: quick-add cap, queued untick, monthly ticks, planner validation, and labels", async () => {
     const plan = planQuickAdd(["beans", ...Array.from({ length: 25 }, (_, i) => `item ${i + 1}`)].join(", "), [mkPlanLine()]);

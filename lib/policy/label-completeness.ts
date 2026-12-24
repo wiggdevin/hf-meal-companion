@@ -69,17 +69,22 @@ function outsideBrackets(text: string): string | null {
   return depth === 0 ? outside : null;
 }
 
-/** The list ends with a period, or with a Contains/May-contain clause that follows it. Every such clause must name an
- * item, or the text was cut off. A clause in brackets belongs to one ingredient and does not end the list. */
+/** The text stops on a word or a mark that needs more after it: "soy and", "brazil", "milk &", "sugar...". */
+const stopsMidway = (text: string): boolean => CONNECTING_WORDS.has(wordsOf(text).at(-1) ?? "")
+  || /(?:\b(?:brazil|pine)|(?<!\bvitamin\s+)\ba|[;:/&+\u2010-\u2015-])$/i.test(text) || /\.\s*\.|…/.test(text);
+/** What a clause says after its own sentence or line: "Rice flour, soy" in "Contains: milk. Rice flour, soy". */
+const afterClause = (clause: string): string => clause.replace(/^\s*:?\s*/, "").split(/[.\n\r\u2028\u2029]/).slice(1).join(" ").trim();
+
+/** An ingredient list that ends with a period, or with a Contains/May-contain clause that follows it. Every such clause
+ * must name an item, or the text was cut off. A clause in brackets belongs to one ingredient and does not end the list. */
 function hasTerminator(trimmed: string): boolean {
-  const outside = outsideBrackets(trimmed), clauses = trimmed.split(CLAUSE).slice(1);
-  if (outside === null || !clauses.every(namesAnItem)) return false;
-  if (/(?:\.\s*\.|…)$/.test(trimmed) || CONNECTING_WORDS.has(wordsOf(trimmed).at(-1) ?? "")) return false;
+  const outside = outsideBrackets(trimmed), [start, ...clauses] = trimmed.split(CLAUSE);
+  if (outside === null || !namesAnItem(start) || !clauses.every(namesAnItem) || stopsMidway(trimmed)) return false;
   if (/\.$/.test(trimmed)) return true;
+  // Without a final period the clauses must be the end: more text after one may be a list that was cut off.
   const [list, ...following] = outside.split(CLAUSE);
-  // Without a period, a clause that runs over a line break may be a wrapped list and not the end.
-  const lastLine = !/[\n\r\u2028\u2029]/.test((clauses.at(-1) ?? "").replace(/^\s*:?\s*/, ""));
-  return /\p{L}/u.test(list) && namesAnItem(following.at(-1) ?? "") && lastLine;
+  return /\p{L}/u.test(list) && namesAnItem(following.at(-1) ?? "")
+    && [...following, clauses.at(-1) ?? ""].every((clause) => afterClause(clause) === "");
 }
 
 export function isCompleteLabelStatement(source: LabelStatementSource): boolean {

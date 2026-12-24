@@ -3,6 +3,7 @@
  *   pnpm exec tsx scripts/coach-gemini-check.ts
  * Needs GEMINI_API_KEY, GEMINI_BILLING_ATTESTED=1 and HEALTH_CONTEXT_PROVIDER=gemini in the environment or .env.local.
  * It makes one billed coach step per model through the coach's own request builder, with synthetic input and no database.
+ * A reply that fails the check is asked for again, so one model can cost up to three calls. No ledger records this spending.
  */
 import { BENCH_COACH_DAY, BENCH_DATE } from "./eval/lane-bench/coach-day";
 import { memoryAdmin } from "./eval/lane-bench/memory-admin";

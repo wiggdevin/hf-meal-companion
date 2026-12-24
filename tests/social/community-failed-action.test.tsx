@@ -2,12 +2,12 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import CommunityWorkspace from "@/components/social/CommunityWorkspace";
-import { makeMe, makePost, mockSocialFetch, setupSocialUi } from "./_ui-harness";
+import { makeAuthor, makeMe, makePost, mockSocialFetch, setupSocialUi } from "./_ui-harness";
 
 setupSocialUi();
 
 const POST = makePost({ caption: "Quick lentil soup" });
-const SALTY = makePost({ id: "post-2", caption: "Miso noodles" });
+const SALTY = makePost({ id: "post-2", caption: "Miso noodles", author: makeAuthor({ publicProfileId: "prof-3", handle: "other_cook" }) });
 const refused = () => Response.json({ error: "social_unavailable", message: "Could not block right now." }, { status: 503 });
 let settle: (answer: Promise<Response>) => Promise<void>;
 

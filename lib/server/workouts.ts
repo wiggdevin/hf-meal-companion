@@ -78,12 +78,15 @@ async function readImportLinks(client: SupabaseClient, userId: string, rows: Wor
   }
   return [...seen.values()];
 }
+/** One zone can have two names: a browser says Asia/Calcutta where the phone says Asia/Kolkata. */
+const zoneName = (tz: string) => new Intl.DateTimeFormat("en", { timeZone: tz }).resolvedOptions().timeZone;
 /** The rows of a range. A hand-logged copy whose synced session began on the other side of midnight counts with that session, on
  *  its day, and hands it its effort and energy. Rows that name different zones are not matched here (JE-015). */
 function settledRange(all: Workout[], inRange: (w: Workout) => boolean): Workout[] {
   const hand = (w: Workout) => w.source === "manual", settled = new Map<string, Workout>();
-  for (const tz of new Set(all.map((w) => w.tz))) {
-    const zone = all.filter((w) => w.tz === tz);
+  const names = new Map([...new Set(all.map((w) => w.tz))].map((tz) => [tz, zoneName(tz)]));
+  for (const name of new Set(names.values())) {
+    const zone = all.filter((w) => names.get(w.tz) === name);
     // Hand logs of the range that have no synced copy outside it. A pair inside the range stays two rows for the reader to match.
     for (const w of withoutManualCopies(zone.filter((o) => hand(o) === inRange(o)))) if (hand(w)) settled.set(w.id, w);
     // Every other hand log is not listed, so it hands over here.
@@ -142,9 +145,10 @@ export async function createWorkout(client: SupabaseClient, userId: string, inpu
     tz: input.tz, active_kcal: input.activeKcal ?? null, rpe: input.rpe ?? null, notes: input.notes ?? null, ...(input.requestId !== undefined ? { request_id: input.requestId } : {}),
   }).select(WORKOUT_COLS).single();
   if (error?.code === "23505" && input.requestId) {
-    return toWorkout(await replayByRequestId<WorkoutRow>(
-      client, "health_workouts", WORKOUT_COLS, userId, input.requestId, input, (r) => r.modality === input.modality,
-    ));
+    const row = await replayByRequestId<WorkoutRow & { deleted_at?: string | null }>(
+      client, "health_workouts", `${WORKOUT_COLS}, deleted_at`, userId, input.requestId, input, (r) => r.modality === input.modality,
+    );
+    return { ...toWorkout(row), ...(row.deleted_at ? { removed: true } : {}) };
   }
   if (error) fail("health_workouts insert", error);
   return toWorkout(data as unknown as WorkoutRow);

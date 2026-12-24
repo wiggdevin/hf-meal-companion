@@ -16,6 +16,8 @@ export const latestQueued = (all: readonly OutboxOp[], entity: string, id: strin
   all.filter((op) => op.entity === entity && op.entity_id === id).sort((a, b) => b.seq - a.seq)[0];
 export const queuedAfter = (all: readonly OutboxOp[], op: OutboxOp) =>
   all.filter((o) => o.entity === op.entity && o.entity_id === op.entity_id && o.seq > op.seq).sort((a, b) => a.seq - b.seq);
+/** A meal saved here that still waits to sync. The server writes its snapshots, so an edit needs none; a label's own food has no ref yet. */
+export const isWaitingSave = (op: OutboxOp | undefined) => op?.payload.entry_id !== undefined && !op.payload.save_label_as_food;
 export class StaleQueueRead extends Error {}
 
 const sameOp = (a: OutboxOp | undefined, b: OutboxOp | undefined) =>

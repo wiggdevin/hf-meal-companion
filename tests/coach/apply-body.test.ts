@@ -106,6 +106,18 @@ describe("coach body logging", () => {
       expect.objectContaining({ settings: expect.objectContaining({ activeTargetProfile: RESTORED }) }));
   });
 
+  it("keeps a meal logged and a setting changed while Undo puts the targets back", async () => {
+    const token = await weight("weight");
+    let store = { days: {}, settings: { activeTargetProfile: { id: PREV_ID }, shiftMinutes: 0 } };
+    mocks.loadStore.mockImplementation(() => store);
+    const lunch = { [DATE]: { date: DATE, eaten: { "meal-2": true } } };
+    mocks.syncProfileSettings.mockImplementationOnce(async () => {
+      store = { days: lunch, settings: { ...store.settings, shiftMinutes: 30 } };
+    });
+    await undoLogWeight(token);
+    expect(mocks.saveStore).toHaveBeenCalledWith({ days: lunch, settings: expect.objectContaining({ shiftMinutes: 30, activeTargetProfile: RESTORED }) });
+  });
+
   describe("on a Los Angeles device with an Auckland account", () => {
     const NOW = new Date("2026-10-06T06:30:00.000Z");
     useTz("America/Los_Angeles");

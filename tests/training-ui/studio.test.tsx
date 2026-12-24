@@ -35,6 +35,21 @@ describe("RestPanel", () => {
   });
 });
 
+describe("two quick answers to how many more reps", () => {
+  it.each([[["2 more reps", "2 more reps"]], [["1 more rep", "2 more reps"]]])(
+    "%s keep the last one and blame nobody", async (names) => {
+      await lift(); await addSet(); const taps = []; for (const name of names) taps.push(await button(name));
+      taps.forEach((tapped) => fireEvent.click(tapped)); await sees("2 more reps left. Effort 8 saved with the set.");
+      await waitFor(async () => expect((await sets()).map((s) => s.rpe)).toEqual([8])); await act(() => new Promise((r) => setTimeout(r, 50)));
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+  it("still leave a figure that was changed elsewhere in between", async () => {
+    await lift(); await addSet(); const first = await button("2 more reps"); const { id, sets: [set] } = await live();
+    await record(id, { type: "set_update", setId: set.id, baseRev: set.rev, patch: { rpe: 5 } }); fireEvent.click(first);
+    await sees(STALE_TAP); expect((await sets()).map((s) => s.rpe)).toEqual([5]);
+  });
+});
+
 describe("a lift that changed under the screen", () => {
   it("says every recorded set in words of its own, or a screen reader reads out only the first", async () => {
     const heard = (text: string) => waitFor(() => expect(screen.getAllByRole("status").map((s) => s.textContent)).toContain(`${text} Rest started, 1 min 30 s.`));

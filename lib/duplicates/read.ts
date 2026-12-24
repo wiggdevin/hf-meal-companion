@@ -9,9 +9,9 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const HEX_RE = /^[0-9a-f]{64}$/i;
 
 export type DuplicateGroupRow = { id: string; localDate: string; fingerprint: string; slot: string; state: "open" | "dismissed" | "merged"; rev: number };
-export type DuplicateMember = { entryId: string; at: string; name: string; itemNames: string[]; kcal: number | null };
+export type DuplicateMember = { entryId: string; at: string; name: string; itemNames: string[]; kcal: number | null; rev?: unknown };
 export type OpenDuplicateGroup = { group: DuplicateGroupRow; members: DuplicateMember[] };
-type EntryRow = { id: string; local_date: string; slot: string; eaten_at: string; items: { food_ref_id: string; grams: number | null; qty?: number; unit?: string }[] };
+type EntryRow = { id: string; local_date: string; slot: string; eaten_at: string; rev?: unknown; items: { food_ref_id: string; grams: number | null; qty?: number; unit?: string }[] };
 
 export function parseGroupRow(row: Record<string, unknown>): DuplicateGroupRow | null {
   const { id, local_date: d, fingerprint: fp, slot, state, rev } = row;
@@ -29,7 +29,7 @@ function liveEntryRow(row: Record<string, unknown>): EntryRow | null {
     if (typeof item?.food_ref_id !== "string" || (grams !== null && !Number.isFinite(grams))) return null;
     parsed.push({ food_ref_id: item.food_ref_id, grams, qty: typeof item.qty === "number" ? item.qty : item.qty == null ? undefined : Number(item.qty), unit: typeof item.unit === "string" ? item.unit : undefined });
   }
-  return { id: id.toLowerCase(), local_date: d.slice(0, 10), slot, eaten_at: at, items: parsed };
+  return { id: id.toLowerCase(), local_date: d.slice(0, 10), slot, eaten_at: at, rev: row.rev, items: parsed };
 }
 export const fingerprintOfRow = (r: EntryRow) => entryFingerprint({
   localDate: r.local_date, slot: r.slot, eatenAt: r.eaten_at,
@@ -53,7 +53,7 @@ export async function openGroupsFor(date: string, groupRows: readonly Record<str
   return groups.flatMap((group) => {
     const rows = (byFp.get(group.fingerprint) ?? []).filter((r) => r.slot === group.slot);
     if (rows.length < 2) return [];
-    return [{ group, members: rows.map((r) => memberOf(cards.get(r.id)!)).sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.entryId.localeCompare(b.entryId)) }];
+    return [{ group, members: rows.map((r) => ({ ...memberOf(cards.get(r.id)!), rev: r.rev })).sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.entryId.localeCompare(b.entryId)) }];
   }).sort((a, b) => a.group.id.localeCompare(b.group.id));
 }
 export async function readOpenDuplicateGroups(h: AccountHandle, date: string, extras: readonly LoggedFood[]): Promise<OpenDuplicateGroup[]> {

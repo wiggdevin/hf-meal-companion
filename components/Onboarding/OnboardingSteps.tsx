@@ -211,17 +211,17 @@ const MissingProfileCard = ({ missing }: { missing: string[] }) => (
 );
 
 export function PlanStep({ state, base, dispatch, proteinAvailability, starterSelectionReady,
-  optionalFoods = false, eligibility, paceNote = null }: StepProps & {
+  optionalFoods = false, eligibility, weighInKg = null, paceNote = null }: StepProps & {
   base: Settings; proteinAvailability?: { selected: number; eligible: number; required: number; ready: boolean } | null;
-  starterSelectionReady?: boolean; optionalFoods?: boolean; eligibility?: TargetEligibility; paceNote?: ReactNode;
+  starterSelectionReady?: boolean; optionalFoods?: boolean; eligibility?: TargetEligibility; weighInKg?: number | null; paceNote?: ReactNode;
 }) {
   const missing = missingProfileFields(state, eligibility);
   if (missing.length > 0) return <MissingProfileCard missing={missing} />;
-  const settings = previewCompletedSettings(base, state, new Date(), eligibility);
+  const settings = previewCompletedSettings(base, state, new Date(), eligibility, weighInKg);
   const targets = settings?.activeTargetProfile;
   if (!settings || !targets) return <MissingProfileCard missing={missing} />;
   const derivedOn = targets.inputs?.effectiveDate ?? new Date().toISOString().slice(0, 10);
-  const { rate } = deriveTargets(energyProfileFrom(settings), new Date(`${derivedOn}T12:00:00Z`), settings.trainingWeekdays?.length ?? 0);
+  const { rate } = deriveTargets(energyProfileFrom({ ...settings, weightKg: weighInKg ?? settings.weightKg }), new Date(`${derivedOn}T12:00:00Z`), settings.trainingWeekdays?.length ?? 0);
   const clamp = settings.goalRateBpWeek ? rateClampCopy(rate, settings.goalRateBpWeek) : null;
   const steppers = [
     ["trainingKcal", "Training day calories", state.planEdits.trainingKcal ?? targets.training.kcal, 50, "kcal"],

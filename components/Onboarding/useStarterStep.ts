@@ -22,13 +22,18 @@ async function fetchStarterData(h: AccountHandle, flags: readonly string[], pend
   return { ok: true as const, profile, instances: profiles.instances, choices: starterChoices(flags, profile, profiles.instances) };
 }
 
-/** `preselectDefaults: false` leaves the v2 love round empty until the person taps or asks for picks. */
+/**
+ * `preselectDefaults: false` leaves the v2 love round empty until the person taps or asks for picks.
+ * `savedText` is the preferences text of an account that finished setup. When that account also has foods it eats it is
+ * `settled`: only its own foods are ticked, plus foods named in text typed since. `changes` leaves its own foods out.
+ */
 export function useStarterStep(
   state: OnboardingState | null, enabled = true,
-  options: { preselectDefaults?: boolean; pendingConditions?: readonly string[] } = {},
+  options: { preselectDefaults?: boolean; pendingConditions?: readonly string[]; savedText?: string } = {},
 ) {
-  const preselectDefaults = options.preselectDefaults ?? true; const pendingKey = (options.pendingConditions ?? []).join("\u0001");
+  const preselectDefaults = options.preselectDefaults ?? true; const savedText = options.savedText; const pendingKey = (options.pendingConditions ?? []).join("\u0001");
   const [choices, setChoices] = useState<Starter[] | null>(null); const [marks, setMarks] = useState<Record<string, StarterMark>>({});
+  const [own, setOwn] = useState<Record<string, StarterMark>>({}); const [settled, setSettled] = useState(false);
   const [error, setError] = useState<string | null>(null); const [revision, setRevision] = useState(0);
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const step = state?.step; const flags = state?.flags.join("|") ?? ""; const text = state?.prefsText ?? "";
@@ -43,11 +48,18 @@ export function useStarterStep(
       if (!live) return;
       if (!res.ok) { setError(res.error); setChoices(null); return; }
       setLoadedFor(key); setChoices(res.choices); setError(null);
-      setMarks(initialStarterSelection(activeFlags, res.profile, text, res.instances, Object.values(loadStore().foods), { preselectDefaults }));
+      const foods = Object.values(loadStore().foods);
+      const selection = (said: string, defaults = false) => initialStarterSelection(
+        activeFlags, res.profile, said, res.instances, foods, { preselectDefaults: defaults });
+      const mine = selection(""); const hasOwn = savedText !== undefined && foods.some((f) => f.status === "eats");
+      const before = hasOwn ? selection(savedText) : {};
+      setOwn(mine); setSettled(hasOwn);
+      setMarks(hasOwn ? Object.fromEntries(Object.entries(selection(text)).filter(([id, m]) => mine[id] === m || before[id] !== m))
+        : selection(text, preselectDefaults));
     }).catch(() => { if (live) { setChoices(null); setError(RULES_ERROR); } });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, step, flags, text, pendingKey, revision, loadedFor, preselectDefaults]);
+  }, [enabled, step, flags, text, pendingKey, revision, loadedFor, preselectDefaults, savedText]);
 
   const account = currentAccountOrNull();
   const current = enabled && account !== null && loadedFor === makeKey(account.userId, revision);
@@ -68,7 +80,9 @@ export function useStarterStep(
   }
 
   return {
-    choices: current ? choices : null, marks, error, retry: () => setRevision((v) => v + 1), reread,
+    choices: current ? choices : null, marks, error, settled,
+    changes: Object.fromEntries(Object.entries(marks).filter(([id, m]) => m !== (own[id] ?? "neutral"))),
+    retry: () => setRevision((v) => v + 1), reread,
     mark: (id: string, value: StarterMark) => setMarks((prev) => ({ ...prev, [id]: value })),
   };
 }

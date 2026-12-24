@@ -154,8 +154,8 @@ function DetailsForm({ store, session, onDone }: { store: TrainingStore; session
   const save = async (e: FormEvent) => {
     e.preventDefault(); setRefusal(null);
     const d = new Date();
-    const start = now.startDay && now.startTime ? pastInstantAt(now.startDay, now.startTime, session.tz, d) : null;
-    const end = now.endDay && now.endTime ? pastInstantAt(now.endDay, now.endTime, session.tz, d) : null;
+    const start = now.startDay && now.startTime ? pastInstantAt(now.startDay, now.startTime, session.tz, d, new Date(seen.startedAt)) : null;
+    const end = now.endDay && now.endTime ? pastInstantAt(now.endDay, now.endTime, session.tz, d, new Date(seen.endedAt ?? seen.startedAt), start ?? undefined) : null;
     if (!start || !end) { setProblem("Enter a day and a time for the start and the end."); return; }
     setProblem(null);
     const patch: Patch = {
@@ -248,12 +248,14 @@ function ImportLinkRow({ h, session, synced, refreshKey = 0 }: {
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const pendingReq = useRef<{ key: string; id: string } | null>(null);
+  const writes = useRef(0);
   useEffect(() => {
     if (!online || !synced) return;
     let active = true;
+    const before = writes.current, fresh = () => active && isCurrent(h) && before === writes.current; // Read before a link was made, it can say the opposite.
     readSessionImportLink(h, session.id).then(
-      (next) => { if (active && isCurrent(h)) { setLoadError(null); setState(next); } },
-      (e: unknown) => { if (active && !(e instanceof AccountChanged) && isCurrent(h)) setLoadError(linkErr(e, "load")); });
+      (next) => { if (fresh()) { setLoadError(null); setState(next); } },
+      (e: unknown) => { if (fresh() && !(e instanceof AccountChanged)) setLoadError(linkErr(e, "load")); });
     return () => { active = false; };
   }, [h, session.id, online, synced, reloadCount, refreshKey]);
   const act = async (action: "link" | "unlink", item: WatchImportItem) => {
@@ -267,7 +269,7 @@ function ImportLinkRow({ h, session, synced, refreshKey = 0 }: {
       const next = action === "link"
         ? await linkWatchImport(h, session.id, item.id, reqId) : await unlinkWatchImport(h, session.id, item.id, reqId);
       if (!isCurrent(h)) return;
-      pendingReq.current = null; setLoadError(null); setState({ linked: next.linked, candidates: next.candidates });
+      writes.current += 1; pendingReq.current = null; setLoadError(null); setState({ linked: next.linked, candidates: next.candidates });
       if (action === "link") setOpen(false);
     } catch (e) {
       if (e instanceof AccountChanged || !isCurrent(h)) return;

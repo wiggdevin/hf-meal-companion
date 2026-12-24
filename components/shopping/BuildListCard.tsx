@@ -20,6 +20,7 @@ import { buildCandidates, type CandidateInput } from "@/lib/shopping/build-candi
 import type { MealCard } from "@/lib/shopping/build-flow";
 import { rankCandidates } from "@/lib/shopping/build-rank-client";
 import { defaultShoppingDraft, type ShoppingDraft } from "@/lib/shopping/contracts";
+import { pantryAmountCounts } from "@/lib/shopping/focus";
 import { renameShoppingPeriod } from "@/lib/shopping/list-client";
 import type { ShoppingPreviewResult } from "@/lib/shopping/preview-contract";
 import { loadStore } from "@/lib/store";
@@ -78,7 +79,7 @@ export async function loadDeck(account: AccountHandle): Promise<DeckLoad> {
   const toSrc = (ns: string[], source: CandidateInput["source"]) =>
     ns.map((name) => ({ name, source, ruleMark: componentRuleMark({ name }, foods, view) }));
   const built = buildCandidates({
-    avoid: all.filter((f) => f.status === "avoid").map((f) => f.name), pantry: pantry.map((i) => i.name), listed: [],
+    avoid: all.filter((f) => f.status === "avoid").map((f) => f.name), pantry: pantry.filter((i) => pantryAmountCounts(i.confirmedGrams)).map((i) => i.name), listed: [],
     sources: [
       ...toSrc(all.filter((f) => f.status === "eats").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((f) => f.name), "favored"),
       ...toSrc(favs.filter((r) => r.kind === "food").map((r) => r.name), "starred"),

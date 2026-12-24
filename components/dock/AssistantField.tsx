@@ -9,7 +9,7 @@ import { useCapabilities } from "@/components/CapabilitiesProvider";
 import CoachMic from "@/components/CoachMic";
 import { useComposerInput } from "@/components/coach/use-composer-input";
 import { clearCoachDockText, deliverDockText } from "@/components/coach/use-dock-submit";
-import { deliverDockIntent, type DockIntent } from "@/components/coach/attachments/dock-handoff";
+import { clearDockIntent, deliverDockIntent, type DockIntent } from "@/components/coach/attachments/dock-handoff";
 import { useDockComposerState } from "@/components/coach/use-dock-composer-state";
 import WeighInField, { type WeightUnit } from "@/components/coach/attachments/WeighInField";
 import { COACH_UNAVAILABLE_COPY, COMPOSER_OFFLINE_COPY } from "@/lib/coach/chat-state";
@@ -114,7 +114,10 @@ export default function AssistantField({ open, width, split, onCoach, reduce, on
   }
 
   const wasLive = useRef(live);
-  useEffect(() => { if (wasLive.current && !live) clearCoachDockText(); wasLive.current = live; }, [live]);
+  useEffect(() => {
+    if (wasLive.current && !live) { clearCoachDockText(); clearDockIntent(); }
+    wasLive.current = live;
+  }, [live]);
   const { input, draft, editing, caretAtEnd, listening, reviewNeeded, micNotice, readBox, send, textEvents, micEvents } =
     useComposerInput(dockState.disabled, (text) => submitText(text));
   const notice = micNotice ?? (coachOff ? COACH_UNAVAILABLE_COPY : null);

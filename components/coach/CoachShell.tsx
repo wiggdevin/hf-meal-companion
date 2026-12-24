@@ -25,6 +25,7 @@ import type { CoachAction } from "@/lib/coach/actions";
 import type { ComposedMeal } from "@/lib/coach/compose";
 import { asksAboutAnotherConversation, COMPOSER_OFFLINE_COPY, initialChatState, localDate, nextChatState, type ChatAction,
   type ChatMessage } from "@/lib/coach/chat-state";
+import { moveBuilderSession } from "@/lib/coach/program-intent";
 import { carriedCode, turnErrorView, turnFailureMessage } from "@/lib/coach/turn-error";
 import { CoachError, fetchOlder, getThread, NO_CONNECTION_COPY, postTurn, readCache, recentEntriesFor,
   writeCache } from "@/lib/coach-client";
@@ -226,7 +227,8 @@ export default function CoachShell({
         };
         const res = await runSendFeedback(() => postTurn(request, { onDraft, account: account ?? undefined }),
           carriedCode(state.pendingMessageId, state.errorCode, messageId));
-        if (!alive.current) return; clearDraft(); if (!res.ok) throw res.error;
+        if (!alive.current) return void (res.ok && request.threadId === null && moveBuilderSession(res.value.threadId));
+        clearDraft(); if (!res.ok) throw res.error;
         followDispatch({ type: "turn", response: res.value }); onThreadSaved(res.value.threadId);
         if (historySourceThreadId) onClearHistorySource?.();
       } catch (caught) {

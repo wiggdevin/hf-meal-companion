@@ -4,7 +4,7 @@ import type { CoachAction } from "@/lib/coach/actions";
 import { logCommitPolicyIssues, markLoggedActions, RULES_UNREADABLE_MESSAGE } from "@/lib/coach/log-policy";
 import { suggestionFoodIdentity, type SuggestionEvidence } from "@/lib/coach/suggest-policy";
 import { adviseGroundedListActions } from "@/lib/server/coach-role-advice";
-import { searchExactUserFood } from "@/lib/server/coach-ports";
+import { searchExactUserFoods } from "@/lib/server/coach-ports";
 import { jevAssertions, type JevPersistedEvidence } from "@/scripts/eval/coach-streak-jev";
 import { TEST_PROFILE as DEFAULT_PROFILE } from "@/tests/helpers/constraint-profile";
 import { queryChain } from "./_w4c3_streak_harness";
@@ -95,12 +95,12 @@ describe("streak: role-less custom food advice", () => {
   it("grounds exact account-scoped custom food and attaches confirmable advice without saving role", async () => {
     const admin = {
       from: vi.fn((table: string) => queryChain(table === "user_foods"
-        ? { data: { id: "user-food-1", name: "Blue pea crunch", brand: null,
-          per_100g: { energy_kcal: 167, protein: 30, carbohydrate: 5, fat_total: 3 }, allergen_tags: [] }, error: null }
-        : { data: { status: "avoid" }, error: null })),
+        ? null : { data: { status: "avoid" }, error: null }, table === "user_foods"
+        ? { data: [{ id: "user-food-1", name: "Blue pea crunch", brand: null,
+          per_100g: { energy_kcal: 167, protein: 30, carbohydrate: 5, fat_total: 3 }, allergen_tags: [] }], error: null } : undefined)),
       rpc: vi.fn(async () => ({ data: "food-ref-1", error: null })),
     };
-    expect(await searchExactUserFood(admin as never, "user-1", "Blue pea crunch")).toMatchObject({
+    expect((await searchExactUserFoods(admin as never, "user-1", "Blue pea crunch", async () => DEFAULT_PROFILE))[0]).toMatchObject({
       foodRefId: "food-ref-1", name: "Blue pea crunch", catalogFoodRevisionId: null,
       proteinPer100g: 30, carbsPer100g: 5, fatPer100g: 3, prefStatus: "avoid",
     });

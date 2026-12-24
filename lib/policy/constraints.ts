@@ -6,7 +6,7 @@ import { allergenFinding, allergenKey, looksLikeCompleteList, mergeEvidence, tex
   type AllergenFinding, type StoredAllergenEvidence } from "@/lib/policy/allergens";
 import { isBuiltInAllergen } from "@/lib/policy/allergen-rules";
 import { pregnancyTunaFinding } from "@/lib/policy/pregnancy-tuna";
-import { coveredNames } from "@/lib/policy/rule-names";
+import { coveredNames, withFirstNames } from "@/lib/policy/rule-names";
 import type { FacetOutcome, FacetPolicyAction, PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
 import type { DietEvidence } from "@/lib/policy/diet-evidence";
 import { preferenceMarks } from "@/lib/policy/preference-marks";
@@ -37,8 +37,9 @@ const SOURCE_ORDER: Record<PolicyMarkSource, number> = { floor: 0, profile: 1, a
 const COLLECTIVE_WORDS = ["spice", "seasoning", "flavor", "flavour", "flavoring", "flavouring", "herb"];
 function ingredientRuleCleared(rule: CustomRule, text: string | null | undefined, isLabelText: boolean | undefined): boolean {
   if (isLabelText !== true || !looksLikeCompleteList(text)) return false;
-  const words = ` ${normalizeRuleText(text ?? "")} `;
+  const words = ` ${normalizeRuleText(text ?? "")} `, sameWords = withFirstNames(words);
   return ![rule.text, ...coveredNames(rule.text), ...COLLECTIVE_WORDS].some((name) => words.includes(` ${name} `)
+    || sameWords.includes(withFirstNames(` ${name} `))
     || (isBuiltInAllergen(allergenKey(name)) && textNames(name, text)));
 }
 
