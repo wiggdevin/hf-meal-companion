@@ -1,5 +1,5 @@
 import { STALE_AFTER_DAYS, VALID_BASIS_UNITS, type PriceBookQuote, type PriceUnit, type QuoteBasis } from "./pricing";
-import { DAY_MS } from "./shared";
+import { DAY_MS, netGrams } from "./shared";
 import type { ShoppingLine, ShoppingPurchaseWindow } from "./types";
 
 export type PriceDraft = { amount: string; quantity: string; unit: PriceUnit; basis: QuoteBasis };
@@ -14,7 +14,7 @@ export const lastQuote = (key: string, quotes: readonly PriceBookQuote[], storeI
 export function priceDraft(line: ShoppingLine, key: string, quotes: readonly PriceBookQuote[], storeId: string | null, currency: string | null): PriceDraft {
   const last = lastQuote(key, quotes, storeId, currency);
   if (last) return { amount: String(last.amount), quantity: String(last.quantity), unit: last.unit, basis: last.basis };
-  const grams = line.packageGrams ?? line.buyGrams ?? line.needGrams;
+  const grams = line.packageGrams ?? netGrams(line);
   return grams !== null && grams > 0
     ? { amount: "", quantity: String(Math.round(grams)), unit: "g", basis: "package" }
     : { amount: "", quantity: "1", unit: "each", basis: "each" };
