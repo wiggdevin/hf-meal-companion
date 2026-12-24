@@ -361,6 +361,9 @@ export default function CommunityWorkspace() {
   const closeSheet = () => setSheet(null);
   const scrollTop = () => window.scrollTo({ top: 0 });
   const getEpoch = useCallback(() => epochRef.current, []);
+  const skeleton = (
+    <div className="flex flex-col gap-3 px-4" role="status" aria-label="Loading posts"><div className="community-skeleton-hero" /></div>
+  );
   const circleChips = circles.length > 0 ? circles.map((c) => ({ slug: c.slug, label: c.name })) : QUICK_CIRCLES;
 
   return (
@@ -452,6 +455,18 @@ export default function CommunityWorkspace() {
                 } : undefined}
               />
             )}
+            {feed.error && filter.section !== "clubs" && (
+              <Notice
+                tone="error" title={feed.error}
+                action={{
+                  label: "Try again",
+                  onClick: () => {
+                    if (feed.errorKind === "more" && feed.nextCursor) void fetchFeed(feed.nextCursor);
+                    else { setFeed((p) => ({ ...p, settledKey: null })); void fetchFeed(); }
+                  },
+                }}
+              />
+            )}
             {filter.section === "clubs" ? (
               <ClubsPanel
                 viewerHandle={me.profile?.handle ?? null}
@@ -459,6 +474,8 @@ export default function CommunityWorkspace() {
                   kind: "report", target: { targetKind: "club", targetId: c.id, label: `club "${c.name}"` },
                 })}
               />
+            ) : filter.section === "discover" && !feed.posts.length && (feedLoading || feed.error) ? (
+              feedLoading && skeleton
             ) : filter.section === "discover" ? (
               <Discover
                 posts={visiblePosts}
@@ -469,18 +486,6 @@ export default function CommunityWorkspace() {
               />
             ) : (
               <>
-                {feed.error && (
-                  <Notice
-                    tone="error" title={feed.error}
-                    action={{
-                      label: "Try again",
-                      onClick: () => {
-                        if (feed.errorKind === "more" && feed.nextCursor) void fetchFeed(feed.nextCursor);
-                        else { setFeed((p) => ({ ...p, settledKey: null })); void fetchFeed(); }
-                      },
-                    }}
-                  />
-                )}
                 <div
                   className="flex snap-y snap-mandatory flex-col overflow-y-auto"
                   data-testid="community-feed" aria-label="JADOS Community feed"
@@ -516,11 +521,7 @@ export default function CommunityWorkspace() {
                       />
                     </div>
                   )}
-                  {visiblePosts.length === 0 && (feedLoading ? (
-                    <div className="flex flex-col gap-3 px-4" role="status" aria-label="Loading posts">
-                      <div className="community-skeleton-hero" />
-                    </div>
-                  ) : (
+                  {visiblePosts.length === 0 && (feedLoading ? skeleton : (
                     <EmptyState
                       title="No posts in this view yet"
                       body="Share a meal, under-$8 find, recipe, or routine to kick off this circle."
