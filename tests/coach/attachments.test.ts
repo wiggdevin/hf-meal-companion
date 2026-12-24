@@ -24,7 +24,7 @@ const catalog = (status?: "eats" | "avoid", cats: string[] = []) => ({
   }],
   catalog_barcodes: [{ gtin14: "00012345678905", catalog_food_id: 7, source: "fdc_branded" }],
   food_refs: [{ id: FOOD_REF, catalog_food_id: 7 }],
-  constraint_profiles: [{ avoid_allergens: ["gluten", "dairy", "apple"], avoid_food_ref_ids: [], banned_categories: ["simple_sugars"] }],
+  constraint_profiles: [{ user_id: USER, avoid_allergens: ["gluten", "dairy", "apple"], avoid_food_ref_ids: [], banned_categories: ["simple_sugars"] }],
   ...(status ? { user_food_prefs: [{ user_id: USER, food_ref_id: FOOD_REF, status }] } : {}),
 });
 const bcReq = (over: Record<string, unknown> = {}) => ({

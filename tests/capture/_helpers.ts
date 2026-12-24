@@ -60,6 +60,8 @@ export type ProposeDbOpts = {
   mediaObject?: typeof DEFAULT_MEDIA | null; mediaObjectError?: boolean;
   constraints?: Record<string, unknown> | null; constraintReads?: readonly (Record<string, unknown> | null | "error")[];
   timeZone?: string | null; evidenceRows?: unknown[]; checkRows?: unknown[]; ingredientRows?: unknown[]; ledger?: boolean;
+  /** user_dietary_profiles; "error" is a failed read. */
+  dietProfiles?: unknown[] | "error";
   /** account_rules_clock; "error" is a failed read. */
   rulesRev?: number | "error";
 };
@@ -93,6 +95,8 @@ export function makeProposeDb(opts: ProposeDbOpts = {}) {
     c.range = vi.fn(() => settled({ data: [], error: null }));
     c.eq = table === "catalog_portions" && opts.portionsError ? vi.fn().mockResolvedValue({ data: null, error: { message: "boom" } })
       : table === "catalog_portions" && opts.portionRows ? vi.fn().mockResolvedValue({ data: opts.portionRows, error: null })
+      : table === "user_dietary_profiles" && opts.dietProfiles ? vi.fn(() => settled(opts.dietProfiles === "error"
+        ? { data: null, error: { message: "diet rules down" } } : { data: opts.dietProfiles, error: null }))
       : table === "catalog_ingredients" && opts.ingredientRows ? vi.fn(() => settled({ data: opts.ingredientRows, error: null }))
       : vi.fn(self);
     c.in = table === "ai_calls" ? vi.fn(self) : vi.fn(() => settled({

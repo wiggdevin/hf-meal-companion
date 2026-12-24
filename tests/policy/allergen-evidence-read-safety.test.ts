@@ -39,8 +39,8 @@ describe("allergen evidence read safety", () => {
         constraint_profiles: [RULES],
       }, { catalog_search: [{ catalog_food_id: 12, revision_id: 34, description, brand, source, quality_class: "crowd",
         quality_flags: [], prep_state: null, score: 0.9, pref_status: null, category: null, policy_categories: [] }] });
-      const search = await searchFoods(client, { q: "granola" });
-      const detail = await getFoodDetail(client, 12, { catalogVersion: "v1" });
+      const search = await searchFoods(client, { q: "granola" }, "user-a");
+      const detail = await getFoodDetail(client, 12, "user-a", { catalogVersion: "v1" });
       for (const policy of [search.hits[0].policy, detail.policy]) {
         expect(policy.verdict).toBe("unverified");
         expect(policy.allergens).toEqual([expect.objectContaining({ allergen: "peanut", outcome: "unknown" })]);

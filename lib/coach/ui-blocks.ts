@@ -30,7 +30,7 @@ export const typicalServingSchema: z.ZodType<TypicalServing> = z.object({ grams:
 const sanityFields = { sanity: sanityAnnotationSchema.optional(), typicalServing: typicalServingSchema.optional() };
 
 export const policyMarkSchema = z.object({
-  facet: str(80), p: unitScore.optional(),
+  facet: str(160), p: unitScore.optional(),
   source: z.enum(["floor", "profile", "avoid", "ingredient", "category", "jev"]),
   outcome: z.enum(["present", "absent", "unknown"]),
 });
@@ -38,7 +38,7 @@ export type PolicyMark = z.infer<typeof policyMarkSchema>;
 
 const allergenFindingSchema = z.object({ allergen: str(80), outcome: z.enum(["present", "absent", "unknown"]), text: str(240) });
 const policyVerdictSchema = z.object({
-  verdict: z.enum(["allowed", "blocked", "unverified"]), reason: optStr(160),
+  verdict: z.enum(["allowed", "blocked", "unverified"]), reason: optStr(200),
   marks: z.array(policyMarkSchema).max(40).optional(),
   allergens: z.array(allergenFindingSchema.extend({ checkable: z.boolean() })).max(20).optional(),
 });

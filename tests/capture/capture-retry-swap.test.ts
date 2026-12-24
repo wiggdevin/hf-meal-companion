@@ -8,15 +8,15 @@ import { adminClient, HAS_BRANCH, userClient } from "@/tests/helpers/supabase";
 import { dropCatalogFoods, pointRequestClientAtBranch, seedCatalogFood } from "@/tests/log/fixtures";
 
 const profileReads = vi.hoisted(() => ({ n: 0, failOn: -1 }));
-vi.mock("@/lib/server/catalog", async (orig) => {
-  const base = await orig<typeof import("@/lib/server/catalog")>();
-  return { ...base, async loadUserProfile(client: SupabaseClient) {
+vi.mock("@/lib/server/policy-profile", async (orig) => {
+  const base = await orig<typeof import("@/lib/server/policy-profile")>();
+  return { ...base, async readVerdictProfile(client: SupabaseClient, userId: string) {
     profileReads.n += 1;
     if (profileReads.n === profileReads.failOn) {
       const { HttpError } = await import("@/lib/server/auth");
       throw new HttpError(503, "policy_failed", "simulated rules read failure after the model call");
     }
-    return base.loadUserProfile(client);
+    return base.readVerdictProfile(client, userId);
   } };
 });
 const { proposeDraft } = await import("@/lib/server/capture");
