@@ -65,6 +65,22 @@ describe("ScheduleSection meals-per-day confirmation preview (JA-004)", () => {
     expect([qbtn("Change to 5 meals"), out?.textContent?.includes("5"), out?.textContent !== draft]).toEqual([null, true, true]);
   });
 
+  it("reads out the day shift and keeps focus when Reset or Clear leaves the screen", () => {
+    function Harness() {
+      const [shift, setShift] = useState(0), [times, setTimes] = useState<Record<string, string>>({ "meal-1": "08:00" });
+      return <ScheduleSection shiftMinutes={shift} slotTimes={times} mealsPerDay={3} store={makeStore(3)} onShiftChange={setShift}
+        onSlotTimeChange={(id) => setTimes(({ [id]: _gone, ...rest }) => rest)} />;
+    }
+    render(<Harness />);
+    const label = screen.getByText("On schedule"); expect(attr(label, "aria-live")).toBe("polite");
+    tap("Shift the day later", 2); expect(label.textContent).toBe("30 minutes later");
+    btn("Reset to on schedule").focus(); tap("Reset to on schedule");
+    expect([label.textContent, qbtn("Reset to on schedule")]).toEqual(["On schedule", null]);
+    expect(document.activeElement).toBe(btn("Shift the day later"));
+    btn("Clear Meal 1 override").focus(); tap("Clear Meal 1 override");
+    expect([qbtn("Clear Meal 1 override"), document.activeElement]).toEqual([null, screen.getByText("Meal 1", { selector: "label" })]);
+  });
+
   it("previews added meals (3->5) and removed meals (5->3) with times and no macro claims", async () => {
     const macroRe = /\b(kcal|calori\w*|protein|carbs?|fat|macros?)\b/i;
     renderSchedule({ mealsPerDay: 3 }); tap("More meals", 2);
