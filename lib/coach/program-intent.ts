@@ -2,7 +2,11 @@
 export const PROGRAM_INTENT_RE = /\b(build|make|create).{0,20}(program|plan|routine|workout)/i;
 export const OPEN_PROGRAM_BUILDER_EVENT = "coach:open-program-builder";
 export type ProgramBuilderSource = { title?: string };
-export type BuilderSessionState = { open: boolean; done: boolean; undone: boolean; source?: ProgramBuilderSource };
+/** `undo` is the committed program's own Undo, gone once used; `note` is what that Undo answered. */
+export type BuilderSessionState = {
+  open: boolean; done: boolean; undone: boolean; source?: ProgramBuilderSource;
+  undo?: () => Promise<{ undone: boolean; message: string }>; note?: string;
+};
 
 const CLOSED_SESSION: BuilderSessionState = { open: false, done: false, undone: false };
 const sessions = new Map<string, BuilderSessionState>();
