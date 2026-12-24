@@ -211,6 +211,40 @@ describe("useLiquidBody and NativeAppleHealthCard", () => {
     open(OTHER); expect(await tap("saved")).toEqual(others);
   });
 
+  it("logs a new session when the one it sent before was removed on another device, and none when it is removed here meanwhile", async () => {
+    const posts: string[] = [], saved = new Map<string, Workout>(); let lost = true, held: Promise<void> | null = null;
+    const live = () => [...saved.values()].filter((w) => !w.removed);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (String(url).includes("/api/nutrition/dynamic")) return jsonRes(String(url).includes("preferences") ? PREFS : RESULT);
+      if (init?.method === "DELETE") { saved.forEach((w) => { if (String(url).includes(w.id)) w.removed = true; }); return new Response(null, { status: 204 }); }
+      if (init?.method !== "POST") return jsonRes({ workouts: live(), nights: [] });
+      const { requestId, start, end } = JSON.parse(String(init.body)) as { requestId: string; start: string; end: string };
+      posts.push(requestId); await held;
+      if (!saved.has(requestId)) saved.set(requestId, { ...WORKOUT, id: requestId, source: "manual", start, end });
+      if (lost) throw new TypeError("the answer was lost");
+      return jsonRes({ workout: saved.get(requestId) });
+    });
+    const open = () => { cleanup(); render(<LiquidBody />); };
+    const tap = async () => { await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Log 30 min/ })); }); return posts.splice(0); };
+    unbindAccount(); bindAccount(TEST_UID); open(); const [first] = await tap();
+    saved.get(first)!.removed = true; // The other device removes it.
+    lost = false; const again = await tap();
+    expect([again.length, again[0], live().length]).toEqual([2, first, 1]);
+    expect(screen.queryByText(/Couldn.t save/)).toBeNull();
+    const next = await tap(); // That one is saved, so the next tap starts from nothing.
+    expect([next.length, again.includes(next[0])]).toEqual([1, false]);
+    // The person removes it on this phone while the second tap still waits for its answer, on this screen or after opening it again.
+    for (const reopened of [false, true]) {
+      saved.clear(); lost = true; held = null; const [kept] = await tap(); open(); await screen.findByText("Remove session");
+      let answer = () => {}; held = new Promise((r) => { answer = r; }); lost = false; expect(await tap()).toEqual([kept]);
+      if (reopened) open();
+      const remove = await screen.findByText("Remove session"); await act(async () => { fireEvent.click(remove); });
+      expect(saved.get(kept)!.removed).toBe(true);
+      await act(async () => { answer(); });
+      expect([posts, live()]).toEqual([[], []]);
+    }
+  });
+
   it("sends the same night again when a sleep log is retried after midnight, per account, and a new one after three hours", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 10, 23, 58) });
     try {

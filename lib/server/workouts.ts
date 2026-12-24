@@ -145,9 +145,10 @@ export async function createWorkout(client: SupabaseClient, userId: string, inpu
     tz: input.tz, active_kcal: input.activeKcal ?? null, rpe: input.rpe ?? null, notes: input.notes ?? null, ...(input.requestId !== undefined ? { request_id: input.requestId } : {}),
   }).select(WORKOUT_COLS).single();
   if (error?.code === "23505" && input.requestId) {
-    return toWorkout(await replayByRequestId<WorkoutRow>(
-      client, "health_workouts", WORKOUT_COLS, userId, input.requestId, input, (r) => r.modality === input.modality,
-    ));
+    const row = await replayByRequestId<WorkoutRow & { deleted_at?: string | null }>(
+      client, "health_workouts", `${WORKOUT_COLS}, deleted_at`, userId, input.requestId, input, (r) => r.modality === input.modality,
+    );
+    return { ...toWorkout(row), ...(row.deleted_at ? { removed: true } : {}) };
   }
   if (error) fail("health_workouts insert", error);
   return toWorkout(data as unknown as WorkoutRow);
