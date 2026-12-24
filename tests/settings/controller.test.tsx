@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { TargetsResponse } from "@/lib/api-types";
+import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { deriveTargetRevision } from "@/lib/profile/derive";
 import type { TargetEligibility } from "@/lib/profile/rate-eligibility";
 import { todayIso } from "@/lib/settings/date";
@@ -14,7 +15,7 @@ import type { Settings, Store, TargetRevision } from "@/lib/types";
 const gates = vi.hoisted(() => ({ list: [] as { go: () => void }[], hold: false }));
 const state = vi.hoisted(() => ({
   store: null as unknown as Store, targetState: { target: null } as unknown,
-  posted: null as unknown, failure: null as unknown, acct: null as unknown, isCurrent: true,
+  sent: [] as unknown[], posted: null as unknown, failure: null as unknown, acct: null as unknown, isCurrent: true,
 }));
 const runAsync = async <T,>(fn: () => T): Promise<T> => fn();
 const held = <T,>(fn: () => T): Promise<T> => gates.hold
@@ -24,10 +25,17 @@ vi.mock("@/lib/store", async (orig) => ({ ...(await orig<typeof import("@/lib/st
 vi.mock("@/lib/coach/apply-profile", () => ({
   applySetTargets: (action: { proteinG?: number }) => held(() => {
     if (state.failure) throw state.failure;
+    state.sent.push(["pin", action.proteinG ?? null, state.store.settings.trainingWeekdays ?? []]);
     state.store = { ...state.store, settings: { ...state.store.settings, proteinG: action.proteinG ?? 0 } };
     return { ok: true };
   }),
-  applyUpdateProfile: async () => ({ status: "applied", ok: true }), syncProfileSettings: async () => {},
+  applyUpdateProfile: ({ trainingWeekdays }: { trainingWeekdays?: number[] }) => held(() => {
+    if (state.failure) throw state.failure;
+    state.sent.push(["profile", state.store.settings.proteinG, trainingWeekdays]);
+    state.store = { ...state.store, settings: { ...state.store.settings, trainingWeekdays } };
+    return { status: "applied", ok: true };
+  }),
+  syncProfileSettings: async () => {},
 }));
 vi.mock("@/lib/health-client", () => ({ fetchDaily: async () => ({ days: [] }) }));
 vi.mock("@/lib/targets/client", () => ({ fetchTargetState: async () => state.targetState }));
@@ -47,7 +55,7 @@ const { useSettingsController } = await import("@/components/settings/use-settin
 const { useSettingsWrite } = await import("@/components/settings/use-settings-write");
 type Ctrl = NonNullable<ReturnType<typeof useSettingsController>>;
 afterEach(() => {
-  cleanup(); gates.list = []; gates.hold = false; state.targetState = { target: null };
+  cleanup(); unbindAccount(); gates.list = []; gates.hold = false; state.sent = []; state.targetState = { target: null };
   state.posted = null; state.failure = null; state.acct = null; state.isCurrent = true;
 });
 const step = async (n: number) => {
@@ -72,6 +80,36 @@ describe("UI audit r1: tap order", () => {
     act(() => { second(result.current!); });
     await step(1); await step(2);
     await waitFor(() => expect(result.current!.store!.settings.proteinG).toBe(expected));
+  });
+  it("saves pins and profile edits one after another, each on top of the last", async () => {
+    const result = await mountHeld();
+    act(() => { result.current!.setProteinG(150); });
+    act(() => { void result.current!.writeProfile({ trainingWeekdays: [1] }); result.current!.setProteinG(155); });
+    await step(1); await step(2); await step(3);
+    expect(state.sent).toEqual([["pin", 150, []], ["profile", 150, [1]], ["pin", 155, [1]]]);
+    await waitFor(() => expect(result.current!.store!.settings).toMatchObject({ proteinG: 155, trainingWeekdays: [1] }));
+    expect(result.current!.saveError).toBeNull();
+  });
+  it("hands a failed profile edit to its caller and still runs the next save", async () => {
+    const result = await mount();
+    state.failure = new Error("offline");
+    await act(async () => { await expect(result.current!.writeProfile({ trainingWeekdays: [1] })).rejects.toThrow("offline"); });
+    state.failure = null;
+    act(() => { result.current!.setProteinG(150); });
+    await waitFor(() => expect(result.current!.store!.settings.proteinG).toBe(150));
+    expect(state.sent).toEqual([["pin", 150, []]]);
+  });
+  it("drops a profile edit still waiting when the account changes", async () => {
+    const result = await mountHeld();
+    state.acct = bindAccount("11111111-1111-4111-8111-111111111111");
+    act(() => { result.current!.setProteinG(150); });
+    let edit!: Promise<unknown>;
+    act(() => { edit = result.current!.writeProfile({ trainingWeekdays: [1] }); });
+    await waitFor(() => expect(gates.list).toHaveLength(1));
+    unbindAccount(); state.acct = bindAccount("22222222-2222-4222-8222-222222222222");
+    await step(1);
+    await act(async () => { await edit; });
+    expect(state.sent).toEqual([["pin", 150, []]]);
   });
   it("ignores a second Save tap while the first targets save is in flight", async () => {
     const result = await mountHeld();
