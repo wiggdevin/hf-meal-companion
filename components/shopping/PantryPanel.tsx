@@ -68,7 +68,7 @@ export default function PantryPanel({
             className="tap flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted">
             <X size={16} aria-hidden="true" /></button>}</div>
           {onUpdateGrams && <DisclosurePanel id={panelId} open={open} keepMounted={false} className="pb-2 pt-1">
-            <PantryLevelChips itemName={item.name} grams={item.confirmedGrams} fullGrams={fullGrams} disabled={savingId === item.id}
+            <PantryLevelChips itemName={item.name} grams={item.confirmedGrams} fullGrams={fullGrams} disabled={savingId === item.id} packOnApply
               onSelectLevel={(_l: PantryLevelKey, g, full) => void saveAmount(item, g, full)}
               onCustomGrams={(g) => void saveAmount(item, g)} /></DisclosurePanel>}</li>;
       })}</ul>}
