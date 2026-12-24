@@ -4,12 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
 import { formatLevelSummary, getFullGrams, gramsForLevel, nearestLevel, setFullGrams } from "@/lib/shopping/pantry-levels";
+import { shoppingPreviewBody } from "@/lib/shopping/preview-contract";
 import { ShoppingStaleRevision } from "@/lib/shopping-client";
 import PantryLevelChips from "@/components/shopping/PantryLevelChips";
 import PantryPanel from "@/components/shopping/PantryPanel";
 import PantryPhotoCapture from "@/components/PantryPhotoCapture";
 import ShoppingIngredientPicker from "@/components/ShoppingIngredientPicker";
-import { pantryRow } from "./_s2_plan";
+import { pantryRow, previewDraft } from "./_s2_plan";
 import { identity } from "./fixture";
 const mocked = vi.hoisted(() => ({ upload: vi.fn(async () => "media/pantry-levels.jpg"),
   draft: vi.fn(async () => ["Greek yogurt"]), confirm: vi.fn() }));
@@ -103,5 +104,20 @@ describe("pantry levels and ShoppingIngredientPicker UI", () => {
     expect((screen.getByLabelText("Search foods") as HTMLInputElement).value).toBe("");
     fireEvent.change(screen.getByLabelText("Search foods"), { target: { value: "chicken" } });
     expect(screen.getByRole("combobox", { name: "Purchase state" }).textContent).toContain("Raw");
+  });
+  it("does not offer a photo item with no food id, because the preview refuses the whole basket with it", () => {
+    markAccountReady(bindAccount(USER_A));
+    const change = vi.fn();
+    const photo = pantryRow("Greek yogurt", { confirmedGrams: 200, identity: { foodRefId: null, foodDbId: null,
+      catalogFoodRevisionId: null, purchaseState: "as_purchased", variantKey: "greek yogurt" } });
+    const known = pantryRow("Chicken breast", { confirmedGrams: 500, identity: { foodRefId: null, foodDbId: "chicken-breast-raw",
+      catalogFoodRevisionId: null, purchaseState: "raw", variantKey: "raw" } });
+    render(<ShoppingIngredientPicker lines={[]} pantry={[photo, known]} selected={[]} onChange={change} />);
+    screen.getAllByRole("checkbox").forEach((box) => fireEvent.click(box));
+    const basket = change.mock.calls.flatMap(([next]) => next);
+    expect(basket).toEqual([known.identity]);
+    const draft = previewDraft();
+    expect(shoppingPreviewBody.safeParse({ draft, basket }).success).toBe(true);
+    expect(shoppingPreviewBody.safeParse({ draft, basket: [photo.identity] }).success).toBe(false);
   });
 });
