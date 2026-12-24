@@ -56,6 +56,11 @@ describe("clock set back, DST and focus", () => {
   });
 });
 
+it.each(["Programs", "History"])("Pick a program goes to the program library, with the %s tab open", async (tab) => {
+  await openTrain(); if (tab !== "Programs") { const other = await screen.findByRole("tab", { name: tab }); act(() => other.click()); }
+  await tap("Pick a program"); expect(document.activeElement).toBe(screen.getByRole("region", { name: "Program library" }));
+  expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Programs");
+});
 describe("saved training week", () => {
   const plan = (start: string) => writeAccountItem(h, SCHEDULE_KEY, JSON.stringify({ start, count: 3, name: "Upper body" }));
   it("starts a saved week day under its name, keeping plain Start lift unnamed", async () => {

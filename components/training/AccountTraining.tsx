@@ -2,6 +2,7 @@
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import "@/app/jados-train.css";
+import { flushSync } from "react-dom";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import Disclosure from "@/components/ui/Disclosure";
@@ -43,6 +44,7 @@ import FinishMoment from "./studio/FinishMoment";
 import YourDay from "./YourDay";
 
 const ProgramBuilder = dynamic(() => import("./ProgramBuilder"), { ssr: false });
+const LIBRARY_ID = "train-program-library";
 type TrainTab = "programs" | "routines" | "endurance" | "history";
 const TAB_OPTIONS: { value: TrainTab; label: string }[] = [
   { value: "programs", label: "Programs" }, { value: "routines", label: "Routines" },
@@ -107,6 +109,10 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
     if (d.kind === "run") { setLogging("run"); return; }
     setStartRefusal(await store.startRoutine(tz, d.name, d.exercises, eq === "bodyweight"));
   };
+  const pickProgram = () => {
+    flushSync(() => setActiveTab("programs")); // From another tab the library has to be there before it can be shown.
+    const library = document.getElementById(LIBRARY_ID); library?.focus({ preventScroll: true }); library?.scrollIntoView?.({ block: "start" });
+  };
   if (view.unavailable) return <Notice tone="error" title="This phone's storage can't be read"
     action={{ label: "Try again", onClick: () => { void store.reload().then(() => store.sync(true)); } }}>
     Training sessions are kept there first, so none can be started until it works. Private browsing can cause this.</Notice>;
@@ -140,7 +146,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
         <TrainHero program={activeProgram} due={due} next={due === "later" ? workoutAfter(activeProgram, today)?.when ?? null : null} planned={planned} logRun={logRun} logRide={logRide} refusal={startRefusal}
           onStartDay={(d, e) => { void startDay(d, e); }} onStartPlanned={(n) => { void start("lift", n); }}
           onStartLift={() => { void start("lift", null); }} onStartRide={() => { void start("ride", null); }}
-          onLog={setLogging} onPick={() => setActiveTab("programs")} onBuild={() => setBuilderOpen(true)} />
+          onLog={setLogging} onPick={pickProgram} onBuild={() => setBuilderOpen(true)} />
         {progress && (due !== "later" || today < activeProgram!.schedule.start || workoutAfter(activeProgram, today)) && <SessionBreakdown day={progress.todayDay}
           today={due !== "later"} />}
       </>}
@@ -273,7 +279,7 @@ function ProgramLibrary({ h, activeProgram, onOpenBuilder, onProgramCommitted, o
 }) {
   const [selected, setSelected] = useState<ProgramTemplate | null>(null);
   const progress = activeProgram ? activeProgramProgress(activeProgram, todayIso()) : null;
-  return <section aria-label="Program library" className="flex flex-col gap-3">
+  return <section id={LIBRARY_ID} tabIndex={-1} aria-label="Program library" className="flex scroll-mt-[calc(var(--safe-top)+16px)] flex-col gap-3 outline-none">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex flex-col gap-0.5"><p className="train-mono-overline m-0">TRAINING / PROGRAMS</p>
         <h2 className="m-0 text-title font-semibold text-charcoal">Curated programs</h2></div>
