@@ -145,7 +145,10 @@ export default function OnboardingFlow({
   const foodAccess = useOnboardingFoodAccess(state);
   const optionalFoods = foodAccess.status === "pilot";
   const pendingConditions = useMemo(() => safetyConditionEntries(safetyAnswersFrom(safetyRound)), [safetyRound]);
-  const starter = useStarterStep(state, foodAccess.status === "legacy", { pendingConditions });
+  const starter = useStarterStep(state, foodAccess.status === "legacy", { pendingConditions,
+    savedText: base?.onboardedAt ? base.dietPrefs?.text ?? "" : undefined });
+  // An account that finished setup and has its own foods: save only what the person adds now.
+  const settled = starter.settled;
   const cuisine = useCuisineStep(state?.step ?? 0);
 
   useEffect(() => {
@@ -214,8 +217,11 @@ export default function OnboardingFlow({
     const fresh = await starter.reread();
     if (!fresh) throw new Blocked("Couldn’t verify your food rules. Go back to Foods and retry.");
     const allowed = new Set(fresh.map((i) => i.id));
-    if (Object.entries(starter.marks).some(([id, m]) => m === "eats" && !allowed.has(id))) throw new Blocked(STARTER_RULE_CHANGED_ERROR);
-    const marks = Object.fromEntries(Object.entries(starter.marks).filter(([, m]) => m === "eats" || m === "avoid"));
+    const picked = Object.entries(settled ? starter.changes : starter.marks);
+    if (picked.some(([id, m]) => m === "eats" && !allowed.has(id))) throw new Blocked(STARTER_RULE_CHANGED_ERROR);
+    const marks = Object.fromEntries(picked.filter(([, m]) => m === "eats" || m === "avoid"));
+    // The two-per-group minimum is for a first set of foods, so an addition is checked on its own.
+    if (settled) return { marks, choices: fresh.filter((i) => marks[i.id] === "eats") };
     if (!starterReadiness(marks, fresh, plannedCount).ready) throw new Blocked(STARTER_RULE_CHANGED_ERROR);
     return { marks, choices: fresh };
   }
@@ -232,7 +238,7 @@ export default function OnboardingFlow({
     if (!completed) {
       const access = await foodAccess.revalidate();
       if (access === "review" || access === "unavailable" || access === "checking") throw new Blocked("Couldn’t verify your food rules. Go back to Foods and retry.");
-      if (access === "legacy" && !(starterSelectionReady && proteinAvailability?.ready)) throw new Blocked("Go back to Foods and choose foods for your plan.");
+      if (access === "legacy" && !starterSelectionReady) throw new Blocked("Go back to Foods and choose foods for your plan.");
       const foods = access === "legacy" && !foodsSatisfied ? await preflightFoods() : null;
       let result: Awaited<ReturnType<typeof persistence.persistCompleted>>;
       try {
@@ -313,9 +319,9 @@ export default function OnboardingFlow({
             action={{ label: "Retry", onClick: () => { void stored.refresh(); } }} />
         : <p role="status" className="m-0 text-caption text-graphite">Checking your saved health answers…</p>;
   const readiness = starter.choices ? starterReadiness(starter.marks, starter.choices, plannedCount) : null;
-  const starterSelectionReady = readiness?.ready === true;
-  const proteinAvailability = readiness?.proteins ?? null;
-  const planReady = optionalFoods || (foodAccess.status === "legacy" && starterSelectionReady && proteinAvailability?.ready === true);
+  const starterSelectionReady = readiness !== null && (settled || readiness.ready);
+  const proteinAvailability = readiness && settled ? undefined : readiness?.proteins ?? null;
+  const planReady = optionalFoods || (foodAccess.status === "legacy" && starterSelectionReady);
   const deviceShown = showDevice && activeDeviceCapability?.enabled === true;
   const hidden = { y: "100%" };
   const exitAnim = { ...SPRINGS.smooth, visualDuration: 0.32 };
@@ -370,7 +376,7 @@ export default function OnboardingFlow({
             {step === 4 && !minorStop && (optionalFoods
               ? <p className="m-0 text-caption text-graphite">You can discover recipes right away. Save ingredients you love as Favored whenever you like.</p>
               : foodAccess.status === "legacy" && starter.choices
-                ? <FoodsStep choices={starter.choices} marks={starter.marks} onMark={starter.mark} plannedMeals={plannedCount} safetyAnswered={safetyRound !== null}
+                ? <FoodsStep choices={starter.choices} marks={starter.marks} onMark={starter.mark} settled={settled} plannedMeals={plannedCount} safetyAnswered={safetyRound !== null}
                     onRulesConfirmed={async () => { const fresh = await starter.reread(); if (fresh === null) throw new Error("starter reread failed"); void stored.refresh(); }} />
                 : (foodAccess.status === "unavailable" || foodAccess.status === "review" || starter.error)
                   ? <Notice tone="attention" title={foodAccess.status === "review" ? "Review your food rules in Foods › Avoids before continuing."
