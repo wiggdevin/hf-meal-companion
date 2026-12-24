@@ -19,6 +19,8 @@ describe.skipIf(!LOCAL_READY)("the coach's memory (canary)", () => {
     expect(await change({ op: "add", id: added, text: "Lives in Leeds" })).toMatchObject([200, { status: "kept", memory: { facts: [{ text: "Lives in Leeds" }, { text: "Trains at 6 am" }] } }]);
     expect(await change({ op: "remove", id, rev: 1 })).toMatchObject([200, { status: "changed" }]);
     expect(await change({ op: "remove", id, rev: 2 })).toMatchObject([200, { status: "kept", memory: { facts: [{ text: "Lives in Leeds" }] } }]);
+    expect(await change({ op: "pattern", id, key: "train-days:1", keep: true })).toMatchObject([200, { status: "kept", memory: { facts: expect.arrayContaining([expect.objectContaining({ text: "Usually trains on Mondays", basis: "pattern" })]) } }]);
+    expect(await change({ op: "pattern", id: crypto.randomUUID(), key: "skips:lunch:5", keep: false })).toMatchObject([200, { status: "kept" }]);
     expect(await change({ op: "learning", on: false })).toMatchObject([200, { memory: { learning: false } }]);
     expect(await change({ op: "clear" })).toMatchObject([200, { memory: { facts: [] } }]);
     expect(await held()).toEqual(before);

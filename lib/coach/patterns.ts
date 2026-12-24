@@ -26,7 +26,9 @@ const inWeek = (days: number[]) => [...days].sort((a, b) => ((a + 6) % 7) - ((b 
 
 /** The words of a key, or null for a key that this app does not write. */
 export function patternFact(key: string): { topic: FactTopic; text: string } | null {
-  const [kind, what, extra] = key.split(":"), days = (raw: string | undefined) => /^[0-6](?:,[0-6]){0,4}$/.test(raw ?? "") ? list(inWeek([...new Set(raw!.split(",").map(Number))]).map((d) => DAYS[d])) : null;
+  const [kind, what, extra, ...rest] = key.split(":"); if (rest.length || (kind !== "skips" && extra !== undefined)) return null;
+  // One habit has one key: each day once, Monday first.
+  const days = (raw = "") => { const all = raw.split(",").map(Number); return /^[0-6](?:,[0-6]){0,4}$/.test(raw) && inWeek([...new Set(all)]).join(",") === raw ? list(all.map((d) => DAYS[d])) : null; };
   if (kind === "train-days") { const on = days(what); return on ? { topic: "training", text: `Usually trains on ${on}` } : null; }
   if (kind === "train-time") return Object.hasOwn(TIMES, what ?? "") ? { topic: "training", text: `Usually trains ${what}` } : null;
   const on = days(extra);
@@ -54,8 +56,9 @@ export function findPatterns({ workouts, meals }: PatternLogs): MemoryPattern[] 
   for (const m of meals) days.set(m.date, (days.get(m.date) ?? new Set()).add(m.occasion));
   const logged = [...days].filter(([, had]) => !had.has(null) && !had.has("other") && MEALS.some((meal) => had.has(meal)));
   for (const meal of MEALS) {
-    const without = often(new Set(logged.filter(([, had]) => !had.has(meal)).map(([date]) => date)));
-    const others = logged.filter(([date]) => !without?.days.includes(weekday(date))), eaten = others.filter(([, had]) => had.has(meal)).length;
+    const full = logged.filter(([, had]) => MEALS.every((m) => m === meal || had.has(m)));
+    const without = often(new Set(full.filter(([, had]) => !had.has(meal)).map(([date]) => date)));
+    const others = full.filter(([date]) => !without?.days.includes(weekday(date))), eaten = others.filter(([, had]) => had.has(meal)).length;
     // Only a day that stands out: a person who never logs this meal has no such day.
     if (without && others.length >= 10 && eaten >= others.length * SHARE) add(`skips:${meal}:${without.days.join(",")}`, `No ${meal} in your log in ${ofWeeks(without.least)}`);
   }

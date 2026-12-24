@@ -87,11 +87,14 @@ Patterns (`lib/coach/patterns.ts`) are computed when Settings opens, by plain co
 weeks before today, and are never stored as guesses. Three kinds: the weekdays a person trains on (six of
 eight weeks or more, up to five days), the time of day they train (three of four sessions, at least ten
 sessions), and a meal that is missing on a weekday. A missing log is not a skipped meal, so the last one
-counts only days with another meal in the log, only when the same meal is there on most other days, and
-it stays a guess like the rest. The coach's model never sees a guess.
+counts only days with both other main meals in the log, only when the same meal is there on most other
+days, and it stays a guess like the rest. An account with the eating disorder hold (`RATE_HOLDS`) never
+gets one about meals. The coach's model never sees a guess.
 A row exists only after **Keep** or **Not right**; the second holds the key and no words. The server
-makes the words from the key, so no other words can be kept as a pattern. A newer pattern of the same
-kind takes the place of the older one. **Delete all** also forgets what was turned down, so a guess can
+makes the words from the key, and it takes only a key that it writes itself, so no other words can be
+kept as a pattern. A newer pattern of the same kind takes the place of the older one, and the older one is
+not offered again. Turning one down says nothing about a habit on other days, which may still be offered.
+**Delete all** also forgets what was turned down, so a guess can
 come back after it.
 
 ## Slices

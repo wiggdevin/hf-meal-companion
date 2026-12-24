@@ -74,10 +74,13 @@ describe("Settings › What your coach knows", () => {
     client.change.mockResolvedValueOnce(done([fact(1, "Usually trains on Mondays", { basis: "pattern" })])).mockResolvedValueOnce(done([])).mockResolvedValueOnce(done([], "full")).mockResolvedValueOnce({ state: "failed" });
     fireEvent.click(button("Keep: Usually trains on Mondays")); await waitFor(() => expect(screen.queryByRole("button", { name: "Keep: Usually trains on Mondays" })).toBeNull());
     expect(screen.getByRole("button", { name: /^Usually trains on Mondays/ }), "now a fact").toBeTruthy();
+    expect(document.activeElement, "its buttons are gone, the focus is not").toBe(screen.getByRole("heading", { name: "Seen in your logs" }));
     fireEvent.click(button("Not right: Usually trains in the evening")); await waitFor(() => expect(screen.queryByText("Usually trains in the evening")).toBeNull());
     fireEvent.click(button("Keep: Usually skips lunch on Fridays")); expect(await screen.findByText(/The list holds 60 facts/)).toBeTruthy();
     fireEvent.click(button("Keep: Usually skips lunch on Fridays")); expect(await screen.findByText(COACH_MEMORY_COPY.retry)).toBeTruthy();
     expect(screen.getByText("Usually skips lunch on Fridays"), "a guess that was not kept stays").toBeTruthy();
+    client.change.mockResolvedValueOnce(done([])); fireEvent.click(button("Not right: Usually skips lunch on Fridays"));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Seen in your logs" })).toBeNull()); expect(document.activeElement?.textContent, "the last one").toBe(COACH_MEMORY_COPY.empty);
     expect(sent().slice(0, 2)).toEqual([{ op: "pattern", id: expect.any(String), key: "train-days:1", keep: true }, { op: "pattern", id: expect.any(String), key: "train-time:in the evening", keep: false }]);
   });
   it("edits and deletes one fact, and says when another device was first", async () => {

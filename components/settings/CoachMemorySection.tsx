@@ -41,7 +41,7 @@ export default function CoachMemorySection() {
   const [memory, setMemory] = useState<CoachMemory | null>(null), [patterns, setPatterns] = useState<MemoryPattern[]>([]), [unread, setUnread] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null), [busy, setBusy] = useState(false), [all, setAll] = useState(false);
   const [editing, setEditing] = useState<CoachFact | "new" | null>(null), [clearing, setClearing] = useState(false);
-  const latest = useRef(0);
+  const latest = useRef(0), top = useRef<HTMLParagraphElement>(null), guesses = useRef<HTMLHeadingElement>(null);
   const load = () => {
     const h = currentAccountOrNull(); if (!h) return;
     const run = ++latest.current;
@@ -75,19 +75,21 @@ export default function CoachMemorySection() {
   };
   const act = (next: MemoryChange) => { void change(next).then((said) => { if (said) setMessage(said); }); };
   const judge = (p: MemoryPattern, keep: boolean) => { void change({ op: "pattern", id: crypto.randomUUID(), key: p.key, keep }).then((said) => {
-    if (said) setMessage(said); else setPatterns((all) => all.filter((o) => o.key !== p.key)); }); };
+    if (said) { setMessage(said); return; }
+    // Its buttons go with it, so the focus moves to a place that stays.
+    (patterns.length > 1 ? guesses : top).current?.focus(); setPatterns((all) => all.filter((o) => o.key !== p.key)); }); };
 
   if (!memory) return !unread ? null : <SettingsSection anchor="coach-memory" title={COACH_MEMORY_COPY.title}><Card>
     <p className={`m-0 ${CAPTION}`} role="status">{unread}</p>
     <Button variant="secondary" size="sm" className="self-start" onClick={load}>Try again</Button></Card></SettingsSection>;
   const { learning, facts } = memory, shown = all ? facts : facts.slice(0, SHORT);
   return <SettingsSection anchor="coach-memory" title={COACH_MEMORY_COPY.title}><Card>
-    <p className={`m-0 ${CAPTION}`}>{!learning ? COACH_MEMORY_COPY.off : facts.length ? COACH_MEMORY_COPY.on : COACH_MEMORY_COPY.empty}</p>
+    <p ref={top} tabIndex={-1} className={`m-0 ${CAPTION}`}>{!learning ? COACH_MEMORY_COPY.off : facts.length ? COACH_MEMORY_COPY.on : COACH_MEMORY_COPY.empty}</p>
     {facts.length > 0 && <ul className="m-0 flex list-none flex-col p-0" aria-label="Facts">{shown.map((f) => <li key={f.id}>
       <ListRow title={f.text} meta={`${SOURCE[f.basis]} · ${dayOf(f.learnedAt)}`} trailing="Edit" onClick={() => { setMessage(null); setEditing(f); }} /></li>)}</ul>}
     {facts.length > SHORT && <Button variant="ghost" size="sm" className="self-start" aria-expanded={all} onClick={() => setAll((v) => !v)}>{all ? "Show fewer" : `Show all ${facts.length}`}</Button>}
     {learning && patterns.length > 0 && <section aria-label="Seen in your logs" className="flex flex-col gap-3">
-      <div><h3 className={`m-0 ${FIELD_LABEL}`}>Seen in your logs</h3><p className={`m-0 ${CAPTION}`}>{COACH_MEMORY_COPY.patterns}</p></div>
+      <div><h3 ref={guesses} tabIndex={-1} className={`m-0 ${FIELD_LABEL}`}>Seen in your logs</h3><p className={`m-0 ${CAPTION}`}>{COACH_MEMORY_COPY.patterns}</p></div>
       <ul className="m-0 flex list-none flex-col gap-3 p-0">{patterns.map((p) => <li key={p.key} className="flex flex-col gap-2 px-3">
         <div><p className="m-0 text-body font-medium text-charcoal">{p.text}</p><p className={`m-0 ${CAPTION}`}>{p.seen}</p></div>
         <div className="flex gap-2">
