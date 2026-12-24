@@ -61,7 +61,7 @@ describe("JADOS duplicates & retries (JE-001..JE-004)", () => {
     ["an export the ring wrote, east of UTC", "Europe/Berlin", "+0100", "Oura", "health_auto_export", null],
     ["an export whose label names the watch and the ring", ZONE, "-0500", "Apple Watch|Oura", "health_auto_export", 480],
     ["the ring's own readings in Apple Health", ZONE, "-0500", "Oura", "apple_healthkit", null],
-  ])("JE-001 never adds Oura's own day total to %s", (_name, tz, offset, source, kind, healthKit) => {
+  ])("JE-001 counts the larger of Oura's own day total and %s", (_name, tz, offset, source, kind, healthKit) => {
     const row = { date: `${DATE} 00:00:00 ${offset}`, qty: 500, source };
     const apple = tag(normalizeHealthAutoExport(haePayload({ name: "active_energy", units: "kcal", data: [row] },
       { name: "step_count", units: "count", data: [row] }), tz, SENT_AT), kind);
@@ -74,8 +74,12 @@ describe("JADOS duplicates & retries (JE-001..JE-004)", () => {
       const { active_kcal, steps, provenance } = rollUpDay(day, tz);
       expect([active_kcal, steps, provenance.active_energy.kind]).toEqual([500, 500, kind]);
     }
-    expect(rollUpDay([...ring, ...apple.map((s) => ({ ...s, value: 400 }))], tz))
+    for (const value of [400, 450]) expect(rollUpDay([...apple.map((s) => ({ ...s, value })), ...ring], tz))
       .toMatchObject({ active_kcal: 450, steps: 450, provenance: { active_energy: { kind: "oura" } } });
+    const later = (t: string) => new Date(Date.parse(t) + 3 * 3_600_000).toISOString();
+    const otherWay = apple.map((s) => ({ ...s, source_kind: kind === "apple_healthkit" ? "health_auto_export" : "apple_healthkit",
+      start_time: later(s.start_time), end_time: later(s.end_time) }));
+    expect(rollUpDay([...apple, ...otherWay], tz)).toMatchObject({ active_kcal: 500, steps: 500 });
   });
 
   it("JE-002 dedupes HK + manual copy across Liquid, weekly summaries, edge overlaps, and re-imports", () => {

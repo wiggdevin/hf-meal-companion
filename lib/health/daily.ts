@@ -82,8 +82,8 @@ export function reconcileHourlyTotals<T extends Timed>(rows: T[], providerOf: (r
   });
 }
 
-/** One provider per day: pick largest total; tie-break apple_healthkit > Apple export/legacy > Oura. Apple rows a ring wrote (its
- *  name is in the label) stay apart from the watch's and phone's, and from Oura's own total: both can hold the ring's whole day. */
+/** One provider per day: pick largest total; tie-break apple_healthkit > Apple export/legacy > Oura > Apple rows with Oura in the
+ *  label. Those stay apart from other Apple rows and from Oura's own total, because each can already hold the ring's whole day. */
 function activityAttribution(samples: NormalizedSample[]) {
   const providerOf = (s: NormalizedSample) =>
     s.source_kind === "oura" ? 2 : (isHealthKit(s) ? 0 : 1) + (isOura(s.device_label) ? 3 : 0);
