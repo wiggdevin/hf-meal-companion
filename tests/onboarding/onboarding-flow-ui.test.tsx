@@ -227,6 +227,8 @@ describe("completion drain, zero-food pilot, and device offer", () => {
     if (mode === "mirror") h.mirror.fn.mockResolvedValueOnce(null).mockResolvedValue(h.mirror.AT);
     openFlow(); click("Use this plan");
     await waitAlert(mode === "rules" ? "allergy rules" : ONBOARDING_SYNC_WARNING);
+    // The plan is written: a change made now would be shown and then lost.
+    for (const name of ["Decrease Meals per day", "Increase Protein", "Reset to suggested"]) expect(btn(name).matches(":disabled")).toBe(true);
     expect(h.nav.replace).not.toHaveBeenCalled(); click("Continue");
     if (mode === "rules") {
       await waitFor(() => expect(h.persist.retryRules).toHaveBeenCalledTimes(1));

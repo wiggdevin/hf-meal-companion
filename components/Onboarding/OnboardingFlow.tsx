@@ -395,9 +395,10 @@ export default function OnboardingFlow({
                       action={{ label: "Retry", onClick: foodAccess.status === "legacy" ? starter.retry : foodAccess.retry }} />
                   : <p role="status" className="m-0 text-caption text-graphite">Checking your food rules…</p>)}
             {step === 5 && !minorStop && <>
-              <PlanStep state={currentState} base={currentBase} dispatch={dispatch} eligibility={planEligibility} weighInKg={weighInKg} paceNote={paceNote}
+              {/* Once written, Continue only sends what is left, so the plan on screen stays the one that was saved. */}
+              <fieldset disabled={saving || completed} className="contents"><PlanStep state={currentState} base={currentBase} dispatch={dispatch} eligibility={planEligibility} weighInKg={weighInKg} paceNote={paceNote}
                 proteinAvailability={optionalFoods ? undefined : proteinAvailability}
-                starterSelectionReady={optionalFoods ? undefined : starterSelectionReady} optionalFoods={optionalFoods} />
+                starterSelectionReady={optionalFoods ? undefined : starterSelectionReady} optionalFoods={optionalFoods} /></fieldset>
               <div className="mt-4">
                 {!embedded && <div className="mb-3"><CompanionPicker /></div>}
                 <TribeSelector value={tribe} disabled={saving || completed} onChange={(nextTribe) => { setTribe(nextTribe); stashTribePreference(nextTribe); }} />
