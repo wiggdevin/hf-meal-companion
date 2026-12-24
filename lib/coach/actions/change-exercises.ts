@@ -25,10 +25,14 @@ const said = ({ remove, add }: ExerciseChange) => !remove ? `Added ${add}` : add
 const OFTEN = /^(?:weekly|(?:every|each) week|from now on)\b[.!:,]?\s*/i, OFTEN_LAST = /[\s,;(–—-]+(?:weekly|(?:every|each) week|from now on)[)\s.!]*$/i;
 const ONCE_LAST = /[\s,;(–—-]+(?:once|(?:just |only )?(?:for )?today(?: only)?|(?:just |only )?this time(?: only)?)[)\s.!]*$/i;
 const NOTHING = /^\W*(?:none|nothing|nil|n\/?a|rest|skip(?:ped)?|drop(?:ped)?|removed?|deleted?|no exercise)?\W*$/i;
-/** The name without its sets and reps: "Forearm plank - 3x30s". Null when only those are left, or when it holds a second change. */
+/** "Plank and remove Push-up", "Plank instead of Push-up": more than one name. "Clean and jerk" is one. */
+const SECOND_CHANGE = /[,;]\s*(?:[-+−–—]|(?:add|remove|drop|swap|replace)\b)|\b(?:and|then)\s+(?:add|remove|drop|delete|skip|swap|switch|replace|take)\b|\b(?:instead|rather than)\b|[-=]>|→/i;
+/** "Lighter weight" or "something easier" is a wish, and no exercise. */
+const NO_NAME = /^\W*$|^\W*\d+\s*(?:[x×*]\s*\d|sets?\b|reps?\b)|^(?:an?\s+|with\s+)?(?:lighter|heavier|less|more|fewer|slower|faster|easier|harder|something|anything|another|other)\b/i;
+/** The name without its sets, reps and time: "Forearm plank - 3x30s", "Plank 3 sets". Null when no name of one exercise is left. */
 function nameIn(text: string): string | null {
-  const name = text.replace(/(?!^)\s*[-−–—(,:]?\s*\b\d+\s*(?:[x×*]|sets?\s+of)\s*\d+.*$/i, "").trim();
-  return /^\W*$|^\W*\d+\s*(?:[x×*]\s*\d|sets?\b|reps?\b)|[,;]\s*(?:[-+−–—]|(?:add|remove|drop|swap|replace)\b)|[-=]>|→/i.test(name) ? null : name;
+  const name = text.replace(/(?!^)\s*[-−–—(,:]?\s*(?:\bfor\s+)?\b\d+\s*(?:[x×*]\s*\d+|sets?\b|reps?\b|s\b|sec(?:ond)?s?\b|min(?:ute)?s?\b).*$/i, "").trim();
+  return NO_NAME.test(name) || SECOND_CHANGE.test(name) ? null : name;
 }
 /** "Old -> New", "+ New" or "- Old", and the words that say the same. Null for anything else: a guess could do the opposite of the ask. */
 function readChange(text: string): ExerciseChange | null {
