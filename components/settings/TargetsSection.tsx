@@ -33,7 +33,7 @@ export default function TargetsSection({ settings, onProfileChange, children }: 
   // Each tap adds to the days already tapped, saved or not. Once every tap has settled, the saved days show again.
   const [tapped, setTapped] = useState<number[] | null>(null), daysInFlight = useRef(0);
   const days = tapped ?? settings.trainingWeekdays ?? [];
-  const { feedback, write } = useSettingsWrite<GoalProfilePatch>(async (patch) => {
+  const { feedback, write } = useSettingsWrite(async (patch: GoalProfilePatch) => {
     try { await onProfileChange(patch); } finally {
       if (patch.trainingWeekdays && (daysInFlight.current -= 1) === 0) setTapped(null);
     }
