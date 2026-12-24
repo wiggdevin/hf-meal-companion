@@ -79,6 +79,8 @@ describe("group rules", () => {
     ["gluten", "gluten tag beside oats", { ingredientsText: "Water, oats, salt.", allergenTags: ["en:gluten"] }],
     ["cheese", "milk tag under a dairy-free name", { foodName: "Dairy-free snack", allergenTags: ["en:milk"] }],
     ["salmon", "fish tag and statement", { ingredientsText: "Water, potato, salt. Contains: fish.", allergenTags: ["en:fish"] }],
+    ["cheese", "milk tag and statement without a period", { ingredientsText: "Sugar, cocoa butter, salt CONTAINS: SOY, MILK.", allergenTags: ["dairy"] }],
+    ["cheese", "milk tag and statement in brackets", { ingredientsText: "Sugar, cocoa butter, salt. (Contains milk).", allergenTags: ["dairy"] }],
     ["almond", "nut tag and statement", { ingredientsText: "Sugar, cocoa, salt.\nMay contain nuts.", allergenTags: ["en:nuts"] }],
     ["peanut", "stored evidence", listed("peanut")], ["almond", "stored evidence of the group", listed("tree-nut")],
   ])("a label never clears %s when the product's own %s declares it", (rule, _how, extra) => {
@@ -94,6 +96,8 @@ describe("group rules", () => {
     ["cheese", "Oat dessert", "Water, soya milk, salt.", { allergenTags: ["dairy"] }], // the tag was read from "milk"
     ["cheddar", "Prepared snack", "Water, milk, salt. Contains: milk.", { allergenTags: ["en:milk"] }], // the list says which ingredient
     ["cheese", "Prepared snack", "Water, rice, salt. Contains no milk.", { allergenTags: ["dairy"] }],
+    ["cheese", "Prepared snack", "Water, rice, salt. Contains: soy. No milk.", { allergenTags: ["dairy"] }],
+    ["cheddar", "Prepared snack", "Cocoa (contains soy), milk, sugar.", { allergenTags: ["en:milk"] }],
     ["barley", "Oat drink", "Water, oats, salt.", { allergenTags: ["en:gluten"] }], // oats carry this tag
     ["milk", "Dairy-free dessert", "Water, sugar, salt.", listed("dairy")], // the evidence was read from the name
     ["egg, sugar cane", "Prepared snack", "Water, rice, salt.", { allergenTags: ["constructor", ""] }],
