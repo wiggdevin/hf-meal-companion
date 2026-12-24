@@ -26,7 +26,7 @@ import { judgeUnderRules, needsStamp } from "@/lib/server/rules-stamp";
 import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-turn/skip-gate";
 
 export const RECIPE_WIDGET_NO_WRITE = "Nothing was logged or changed from here. Tap Log it on a recipe to log it.";
-const changesPlan = (a: { kind: string }) => a.kind === "move_workout" || a.kind === "change_exercises";
+const forTraining = (a: { kind: string }) => ["move_workout", "change_exercises", "log_workout"].includes(a.kind);
 const isListMark = (kind: string) => (LIST_MARK_KINDS as readonly string[]).includes(kind);
 
 export async function settleFinalStep(
@@ -37,7 +37,7 @@ export async function settleFinalStep(
   const { profile, turnAbort, turnPorts } = kit, { context } = env;
   const recipeWidget = req.surface === "recipes";
   if (recipeWidget && finalStep.actions?.length) finalStep.actions = [];
-  let scopeDropped: string | null = null; const planChanges = joinMoves(finalStep.actions ?? []).filter(changesPlan).length;
+  let scopeDropped: string | null = null; const trainingAsks = joinMoves(finalStep.actions ?? []).filter(forTraining).length;
   if (req.scope && finalStep.actions) {
     const kept = actionsInScope(finalStep.actions, req.scope);
     const dropped = finalStep.actions.filter((a) => !kept.includes(a));
@@ -66,6 +66,8 @@ export async function settleFinalStep(
   const groundedFinal = await beforeDeadline(async () => {
     const grounded = await groundAndExpandActions(userId, pendingActions, profile, {
       searchFoods: turnPorts.searchFoods, newActionId: newId, training: { plan: req.trainingPlan, today: kit.blocks.today },
+      clock: { now: new Date(turn.clock.now), tz: turn.clock.tz },
+      workoutsOn: async (uid, date) => (await import("@/lib/server/workouts")).listWorkouts(client, uid, date, date),
       sameNameRefIds: async (uid, name) => (await import("@/lib/server/catalog-names")).sameNameRefIds(client, admin, uid, name),
       knownEntries: context === null && !state.seenEntries.size && !(req.recentEntries?.length ?? 0) ? undefined
         : async () => new Map([...(context?.day.entries ?? []).map((e) => [e.entryId, `${e.name} at ${e.at}`] as const),
@@ -106,8 +108,8 @@ export async function settleFinalStep(
   const reply = sanitiseReply(finalStep.text), actions = state.actions;
   const claimsAnyWrite = claimsSkip(reply) || claimsAction(reply) || claimsListMark(reply);
   if (scopeDropped && claimsAnyWrite) state.replyClaimDropped = true;
-  // "Upper Body is on Wednesday now" claims a change in words that no list of verbs holds. What stopped a change of the plan is always said.
-  if (actions.filter(changesPlan).length < planChanges) state.replyClaimDropped = true;
+  // "Upper Body is on Wednesday now" claims a change in words that no list of verbs holds. What stopped a change of the training is always said.
+  if (actions.filter(forTraining).length < trainingAsks) state.replyClaimDropped = true;
   const pendingList = pendingActions.filter((a) => isListMark(a.kind)), actualList = actions.filter((a) => isListMark(a.kind));
   const allListsGrounded = pendingList.length === actualList.length && pendingList.every((p) =>
     pendingList.filter((a) => a.kind === p.kind).length === actualList.filter((a) => a.kind === p.kind).length);

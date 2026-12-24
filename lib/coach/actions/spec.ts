@@ -4,6 +4,7 @@ import type { AlreadyDone, ApplyContext, ApplyResult, UndoOutcome, UndoWriteCont
 import type { FoodHit } from "@/lib/coach/executors";
 import type { IntentArgInput, IntentArgOutput } from "@/lib/coach/intent-args";
 import type { TrainingPlan } from "@/lib/coach/training-plan";
+import type { Workout } from "@/lib/health/workouts";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
 import type { GroundedActionItem } from "@/lib/coach/actions/fields";
 import type { NamedWireKey } from "@/lib/coach/actions/wire-fields";
@@ -21,6 +22,10 @@ export type GroundActionPorts = {
   sameNameRefIds?: (userId: string, catalogName: string) => Promise<string[]>;
   /** The training plan of the phone, when it sent one, and the person's own date. */
   training?: { plan?: TrainingPlan; today: string };
+  /** The moment of the message, where the person is. */
+  clock?: { now: Date; tz: string };
+  /** The workouts that began on this date, typed in or measured. */
+  workoutsOn?: (userId: string, date: string) => Promise<Workout[]>;
 };
 export type GroundKit = {
   userId: string; profile: ConstraintProfile; ports: GroundActionPorts;
