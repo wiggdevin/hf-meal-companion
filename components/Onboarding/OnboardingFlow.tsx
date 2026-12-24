@@ -8,7 +8,8 @@ import { useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } 
 import { motion, useIsPresent, useReducedMotion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { ActivityStep, BodyStep, GoalStep, PlanStep, PreferencesStep } from "./OnboardingSteps";
-import { createOnboardingState, missingProfileFields, onboardingReducer, previewCompletedSettings, type OnboardingAction, type OnboardingState } from "@/lib/profile/onboarding-state";
+import { createOnboardingState, missingProfileFields, normalizePreferenceFlags, onboardingReducer, PREFERENCE_FLAGS, previewCompletedSettings,
+  type OnboardingAction, type OnboardingState, type PreferenceFlag } from "@/lib/profile/onboarding-state";
 import { AdultOnlyError, paceAllowed, safetyConditionEntries } from "@/lib/profile/rate-eligibility";
 import { TargetSaveRefusedError } from "@/lib/targets/client";
 import { todayIso } from "@/lib/settings/date";
@@ -56,6 +57,17 @@ export const isNextDisabled = (step: number, saving: boolean, classifying: boole
   saving || (step === 0 && !bodyComplete) || (step === 1 && !answered.activity) || (step === 2 && !answered.goal) || (step === 3 && classifying);
 export const OnboardingNotice = ({ message }: { message: string | null }) => (message ? <Notice tone="error" title={message} /> : null);
 
+/** A rule saved after the draft was written stays on, and one taken off since then stays off. Only a tap in the draft changes a rule it already showed. */
+function draftRules(saved: Partial<OnboardingState>, now: readonly PreferenceFlag[]): Pick<OnboardingState, "flags" | "userOverrides"> {
+  const [drafted, shown] = [normalizePreferenceFlags(saved.flags), normalizePreferenceFlags(saved.savedFlags)];
+  const taps = Object.entries(saved.userOverrides ?? {});
+  const [on, off] = [true, false].map((v) => normalizePreferenceFlags(taps.filter((tap) => tap[1] === v).map((tap) => tap[0])));
+  const keptOff = off.filter((f) => !on.includes(f) && (shown.includes(f) || !now.includes(f)));
+  return {
+    flags: PREFERENCE_FLAGS.filter((f) => on.includes(f) || (!keptOff.includes(f) && (now.includes(f) || (drafted.includes(f) && !shown.includes(f))))),
+    userOverrides: Object.fromEntries([...on.map((f) => [f, true]), ...keptOff.map((f) => [f, false])]),
+  };
+}
 export function readLegacyDraft(handle: AccountHandle, fresh: OnboardingState, now = Date.now()): OnboardingState | null {
   try {
     const raw = readAccountItem(handle, DRAFT_NAME);
@@ -68,7 +80,7 @@ export function readLegacyDraft(handle: AccountHandle, fresh: OnboardingState, n
     const saved = draft as Partial<OnboardingState>;
     const body = saved.body && typeof saved.body === "object" && !Array.isArray(saved.body) ? { ...fresh.body, ...saved.body } : fresh.body;
     const step = typeof saved.step === "number" && Number.isInteger(saved.step) ? Math.max(0, Math.min(2, saved.step)) : fresh.step;
-    return { ...fresh, ...saved, savedFlags: fresh.savedFlags, body, step };
+    return { ...fresh, ...saved, ...draftRules(saved, fresh.savedFlags ?? []), savedFlags: fresh.savedFlags, body, step };
   } catch { return null; }
 }
 const writeLegacyDraft = (handle: AccountHandle, state: OnboardingState) => {

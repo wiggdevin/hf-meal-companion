@@ -86,7 +86,7 @@ import DeviceStep from "@/components/Onboarding/DeviceStep";
 import ConversationalOnboarding from "@/components/Onboarding/ConversationalOnboarding";
 import FirstRun from "@/components/jados/FirstRun";
 import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
-import { ONBOARDING_SYNC_WARNING } from "@/lib/profile/onboarding-client";
+import { loadOnboardingSettings, ONBOARDING_SYNC_WARNING } from "@/lib/profile/onboarding-client";
 import { buildCompletedSettings, createOnboardingState, onboardingReducer } from "@/lib/profile/onboarding-state";
 import { defaultSettings } from "@/lib/store";
 import type { Settings } from "@/lib/types";
@@ -264,6 +264,21 @@ describe("completion drain, zero-food pilot, and device offer", () => {
     click("Use this plan");
     await waitFor(() => expect(h.persist.done).toHaveBeenCalled());
     expect(h.persist.done.mock.calls[0][1]).toMatchObject({ flags: ["no_pork", "no_beef", "halal"] });
+  });
+
+  it("keeps rules saved in Settings after the setup draft was written", async () => {
+    unbindAccount(); markAccountReady(bindAccount(USER_ID)); const handle = currentAccountOrNull()!;
+    const setup = profile({ dietPrefs: { flags: [] } });
+    // The draft holds none of the rules: they were saved later.
+    writeAccountItem(handle, "onboarding-legacy-draft", JSON.stringify({ savedAt: Date.now(), state: { ...createOnboardingState(setup), step: 2 } }));
+    vi.mocked(loadOnboardingSettings).mockResolvedValueOnce({ ...setup, dietPrefs: { flags: ["halal", "no_peanuts"] } });
+    render(<OnboardingFlow returnTo="/" />);
+    await waitFor(() => expect(qBtn("No, none of these")).toBeTruthy()); click("No, none of these");
+    for (let i = 0; i < 6 && !qBtn("Use this plan"); i += 1) await next();
+    click("Use this plan");
+    await waitFor(() => expect(h.persist.done).toHaveBeenCalled());
+    expect((h.persist.done.mock.calls[0][1] as { flags: string[] }).flags.sort()).toEqual(["halal", "no_peanuts"]);
+    window.localStorage.clear();
   });
 
   it("gates device offer on drain, focuses heading, supports Apple Health & Oura, and closes cleanly", async () => {

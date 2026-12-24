@@ -9,10 +9,10 @@ import TileGrid, { type Tile } from "@/components/Onboarding/TileGrid";
 const HEALTH_NOTE = "That sounds like a health or allergy detail, so it is not read here.";
 const HEALTH_NOTE_NO_JUMP = `${HEALTH_NOTE} Clear it and carry on; you can add more once you are set up.`;
 
-export default function PrefsBeat({ question, helper, inputLabel, placeholder, tiles, labelFor, parse, initial, max, unreadNote, onReviewSafety, onDone }: {
+export default function PrefsBeat({ question, helper, inputLabel, placeholder, tiles, labelFor, parse, initial, max, keepOnNone, unreadNote, onReviewSafety, onDone }: {
   question: string; helper: string; inputLabel: string; placeholder: string; tiles: readonly Tile[];
   labelFor: (id: string) => string; parse: (text: string) => { ids: string[]; none: boolean };
-  initial: readonly string[] | null; max?: number; unreadNote: string; onReviewSafety?: () => void; onDone: (ids: string[]) => void;
+  initial: readonly string[] | null; max?: number; /** True when this "no" means nothing to add, not "clear my choices". */ keepOnNone?: (text: string) => boolean; unreadNote: string; onReviewSafety?: () => void; onDone: (ids: string[]) => void;
 }) {
   const [questionId, inputId, readId] = [useId(), useId(), useId()]; const [text, setText] = useState("");
   const [picked, setPicked] = useState<string[]>(() => [...(initial ?? [])]);
@@ -22,10 +22,10 @@ export default function PrefsBeat({ question, helper, inputLabel, placeholder, t
   const reading = useMemo(() => (text.trim() === "" || blocked ? null : parse(text)), [text, blocked, parse]);
   const unread = !!reading && reading.ids.length === 0 && !reading.none;
   const chosen = useMemo(() => {
-    if (reading?.none) return [];
+    if (reading?.none) return keepOnNone?.(text) ? picked : [];
     const all = [...picked, ...(reading?.ids ?? []).filter((id) => !picked.includes(id))];
     return max === undefined ? all : all.slice(0, max);
-  }, [picked, reading, max]);
+  }, [picked, reading, max, keepOnNone, text]);
   const addedIds = reading ? reading.ids.filter((id) => chosen.includes(id)) : []; const leftOut = reading ? reading.ids.filter((id) => !chosen.includes(id)) : [];
   const selected = useMemo(() => new Set(chosen), [chosen]);
   const allTiles = useMemo(() => [
@@ -48,7 +48,7 @@ export default function PrefsBeat({ question, helper, inputLabel, placeholder, t
         value={text} aria-describedby={readId} onChange={(e) => setText(e.target.value)} className={FIELD_CLASS} />
       <p id={readId} className="m-0 min-h-5 text-caption text-graphite" aria-live="polite">
         {addedIds.length > 0 ? `Got it: ${addedIds.map(labelFor).join(" · ")}`
-          : chosen.length > 0 && !text.trim() ? `Chosen: ${chosen.map(labelFor).join(" · ")}` : ""}
+          : chosen.length > 0 && (reading?.none || !text.trim()) ? `Chosen: ${chosen.map(labelFor).join(" · ")}` : ""}
       </p>
     </div>}
     {blocked && <div role="alert" className="flex flex-col items-start gap-2">
