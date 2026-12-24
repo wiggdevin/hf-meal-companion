@@ -108,7 +108,7 @@ const saveRecipe = (id: string) =>
 describe("JADOS social end-to-end route behavior", () => {
   beforeEach(() => {
     resetRateLimits();
-    ctx.db = createMockDb({ attachLogItems: true });
+    ctx.db = createMockDb({ attachLogItems: true, per100g: (id) => ctx.admittedFacts.find((f) => f.refId === id)?.nutrition });
     ctx.db.setOnQuery(({ mode, key, filters }) => {
       if (mode === "select" && key === "social.profiles" && ctx.failNextSocialProfileSelect && filters.some((f) => f.kind === "in" && f.col === "public_profile_id")) {
         ctx.failNextSocialProfileSelect = false;
@@ -268,6 +268,8 @@ describe("JADOS social end-to-end route behavior", () => {
     expect(ctx.db!.tables["public.recipe_revisions"][0].nutrients_per_serving).toEqual({ protein: 43.96, carbohydrate: 50.4, fat_total: 2.58, energy_kcal: 400.66 });
     const repeatJson = await (await saveRecipe(safePostId)).json();
     expect(repeatJson.cloned).toMatchObject({ recipeId: safeJson.cloned.recipeId, revisionId: safeJson.cloned.revisionId });
+    // The phone's Recipes list reads the change log, so a recipe without a row there is never shown.
+    expect(ctx.db!.tables["public.change_log"]).toMatchObject([{ user_id: USER_1, entity: "recipes", entity_key: safeJson.cloned.recipeId, op: "create" }]);
     expect(ctx.db!.tables["public.recipes"]).toHaveLength(1);
     expect(ctx.db!.tables["public.recipe_items"]).toHaveLength(2);
 
@@ -297,6 +299,12 @@ describe("JADOS social end-to-end route behavior", () => {
     const tamperedJson = await (await saveRecipe(tamperedId)).json();
     expect(ctx.db!.tables["public.recipe_revisions"].find((r) => r.id === tamperedJson.cloned.revisionId)?.nutrients_per_serving)
       .toEqual({ protein: 25.7, carbohydrate: 28, fat_total: 1.5, energy_kcal: 228.3 });
+
+    // Removed from Recipes, then saved again: a new recipe, once.
+    ctx.db!.tables["public.recipes"].find((r) => r.id === tamperedJson.cloned.recipeId)!.deleted_at = "2026-12-12T12:00:00Z";
+    const againJson = await (await saveRecipe(tamperedId)).json();
+    expect(againJson.cloned.recipeId).not.toBe(tamperedJson.cloned.recipeId);
+    expect((await (await saveRecipe(tamperedId)).json()).cloned.recipeId).toBe(againJson.cloned.recipeId);
   });
 
   it("paginates 110 synthetic posts across 4 pages via /api/social/feed with 0 repeats and rejects malformed cursors with 400", async () => {
