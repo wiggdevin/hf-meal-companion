@@ -1,4 +1,4 @@
-// Server previewShopping tests: price book off/on, kept selections (S1), schedule occasions (O4), ticked meals (E2E-3).
+// Server previewShopping tests: price book off/on, kept selections (S1), schedule occasions (O4), ticked meals (E2E-3), days already gone.
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { frozenTick, tickMutationId } from "@/lib/plan/tick-freeze";
@@ -28,6 +28,7 @@ vi.mock("@/lib/server/day-context", () => ({ loggedEntries: vi.fn(async () => []
 vi.mock("@/lib/recipes/slot-target", () => ({
   authoritativeSlotTarget: vi.fn(() => ({ kcal: 200, protein: 20, carbs: 20, fat: 5 })) }));
 const { previewShopping } = await import("@/lib/server/recipe-plan");
+const { activeProfile } = await import("@/lib/server/targets");
 const COVERAGE = "Price coverage is incomplete; the budget cannot be confirmed.";
 const priceDraft = previewDraft({ mealCoverage: ["breakfast", "lunch"], budgetAmount: 40 });
 const settings = (slotTimes: Record<string, string> = {}, extra: Record<string, Row[]> = {}) => ({
@@ -41,11 +42,12 @@ const quoteFor = (key: string, id: string) => ({ id, key, storeId: null, storeNa
   amount: 5, quantity: 1, unit: "kg" as const, gramsPerUnit: 1000, currency: "USD", source: "manual" as const,
   observedAt: new Date().toISOString(), createdAt: new Date().toISOString() });
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-01T12:00:00Z") });
   mocks.candidates = [oatsRecipe, bowlRecipe]; mocks.existing = null;
   mocks.detail.mockReset(); mocks.storePreview.mockClear();
   mocks.quotes.mockReset().mockResolvedValue([]); vi.stubEnv("PRICE_BOOK_ENABLED", "");
 });
-afterEach(() => { vi.unstubAllEnvs(); });
+afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
 describe("shopping preview with price book off and on", () => {
   it("matches pre-change budget notes and byte-identical fixtures when off", async () => {
     const newRes = await preview(settings());
@@ -198,5 +200,100 @@ describe("schedule occasions (O4) and ticked meals (E2E-3)", () => {
     const blocked = await preview(tables([{ ...ticked, eaten_slots: {} }]), d);
     expect(blocked.blockingIssues).toHaveLength(1);
     expect(blocked.blockingIssues[0]).toMatch(/Meal 1\)? on 2026-10-01 has a saved edit or swap\.$/);
+  });
+});
+
+describe("previewShopping part-way through a list", () => {
+  const draft = previewDraft({ endDate: "2026-10-04" });
+  const run = (now: string, over: Partial<typeof draft> = {}, zone: string | null = null, extra: Record<string, Row[]> = {}, body: Row = {}) => {
+    vi.setSystemTime(new Date(now));
+    return previewShopping(fakeClient({ recipe_plan_state: [{ rev: 1 }], recipe_plan_selections: [],
+      user_settings: [{ meals_per_day: 3, diet_prefs: null, time_zone: zone }], ...extra }, true),
+    "user-1", { draft: { ...draft, ...over }, basket: [], ...body });
+  };
+  const dates = (res: Awaited<ReturnType<typeof run>>) => res.choices.map((r) => r.localDate);
+  const proof = () => (mocks.storePreview.mock.calls.at(-1) as unknown as [string, { p_proof: {
+    authorityDate: string; period: { startDate: string }; choices: Row[]; replenishment: { lines: unknown[] }[] } }])[1].p_proof;
+
+  it("plans and shops for today and later only, and says so", async () => {
+    vi.mocked(activeProfile).mockClear();
+    const res = await run("2026-10-03T12:00:00Z");
+    expect(dates(res)).toEqual(["2026-10-03", "2026-10-04"]);
+    expect([...new Set(res.lines.flatMap((l) => l.sources.map((r) => r.localDate)))].sort()).toEqual(["2026-10-03", "2026-10-04"]);
+    expect(res.informationalIssues).toContain("This plan starts on 2026-10-03, because the days before it have passed.");
+    expect(vi.mocked(activeProfile).mock.calls.map((c) => c[2])).toEqual(["2026-10-03"]);
+    expect([proof().authorityDate, proof().period.startDate, proof().choices.length]).toEqual(["2026-10-03", "2026-10-01", 2]);
+  });
+
+  it("does not let a meal, an edit or a target change on a day already gone hold up the plan", async () => {
+    const res = await run("2026-10-03T12:00:00Z", {}, null, {
+      plan_days: [{ user_id: "user-1", local_date: "2026-10-01", rev: 2, eaten_slots: {}, item_overrides: {}, day_type_override: null,
+        swaps: { "meal-3": { id: "saved" } } }],
+      recipe_plan_selections: [{ id: FIXED_ID, user_id: "user-1", local_date: "2026-10-02", slot_id: "meal-3", recipe_id: "gone",
+        recipe_revision_id: "gone-v1", recipe_name: "Lentil soup", serving_fraction: 1, plan_revision: 4, superseded_at: null }],
+      target_profiles: [{ id: "target-1", user_id: "user-1", effective_from: "2026-10-02" }],
+    });
+    expect([res.blockingIssues, dates(res)]).toEqual([[], ["2026-10-03", "2026-10-04"]]);
+    await expect(run("2026-10-03T12:00:00Z", {}, null, { target_profiles: [{ id: "target-2", user_id: "user-1", effective_from: "2026-10-04" }] }))
+      .rejects.toMatchObject({ code: "target_changes_in_period", message: expect.stringContaining("Plan 2026-10-03 through 2026-10-03") });
+  });
+
+  it("keeps the evening in the US on its own day when it is already the next day in UTC", async () => {
+    const evening = "2026-10-03T02:30:00Z"; // 20:30 on 2 October in Denver
+    expect(dates(await run(evening, { timezone: "UTC" }, "America/Denver"))).toEqual(["2026-10-02", "2026-10-03", "2026-10-04"]);
+    expect(dates(await run(evening, { timezone: "America/Denver" }))).toEqual(["2026-10-02", "2026-10-03", "2026-10-04"]);
+    // The account's own zone wins over the zone the list was made in.
+    expect(dates(await run(evening, { timezone: "America/Denver" }, "Asia/Tokyo"))).toEqual(["2026-10-03", "2026-10-04"]);
+    // The last day still counts until it ends where the person is.
+    expect(dates(await run("2026-10-05T05:30:00Z", {}, "America/Denver"))).toEqual(["2026-10-04"]);
+  });
+
+  it("takes the phone's own day first, so a traveller does not lose today", async () => {
+    const at = "2026-10-02T00:30:00Z", oneDay = { endDate: "2026-10-01" }; // 18:30 on 1 October in Denver, 2 October in Tokyo
+    expect(dates(await run(at, oneDay, "Asia/Tokyo", {}, { today: "2026-10-01" }))).toEqual(["2026-10-01"]);
+    await expect(run(at, oneDay, "Asia/Tokyo")).rejects.toMatchObject({ code: "bad_period" });
+    // A phone whose day cannot be right does not count.
+    expect(dates(await run(at, {}, "Asia/Tokyo", {}, { today: "2026-09-20" }))).toEqual(["2026-10-02", "2026-10-03", "2026-10-04"]);
+  });
+
+  it("says how much more is needed when a bought item went partly to days already gone", async () => {
+    mocks.candidates = [bowlRecipe];
+    const list = { ...draft, people: 1 }, beef = (await run("2026-10-01T12:00:00Z", list)).lines.find((l) => l.name === "beef")!;
+    const perDay = beef.sources[0].requiredGrams!;
+    expect([beef.sources.length, beef.needGrams]).toEqual([4, perDay * 4]);
+    const existing = (checked: boolean) => ({ period: { id: FIXED_ID, userId: "user-1", ...list, title: null, planRevision: 1, revision: 4 },
+      purchaseWindows: [], readComplete: true, lines: [{ ...beef, id: "beef-1", periodId: FIXED_ID, checked, revision: 2 }] });
+    const body = { periodId: FIXED_ID, expectedRevision: 4 }, note = /^beef is marked bought/;
+    const again = async (people: number, checked = true) => {
+      mocks.existing = existing(checked); return (await run("2026-10-03T12:00:00Z", { people }, null, {}, body)).informationalIssues.filter((t) => note.test(t));
+    };
+    expect(await again(2)).toEqual([`beef is marked bought, but this plan needs about ${Math.ceil(perDay * 2)} g more.`]);
+    expect([await again(1), await again(2, false)]).toEqual([[], []]);
+    // A longer list carries the mark on the week: three days are left of seven, for two people now.
+    mocks.existing = { ...existing(false), purchaseWindows: [{ id: "w1", periodId: FIXED_ID, lineId: "beef-1", windowStartDate: "2026-10-01",
+      windowEndDate: "2026-10-07", needGrams: perDay * 7, confirmedStockGrams: 0, buyGrams: null, checked: true, note: null, revision: 1 }] };
+    (mocks.existing as { lines: { sources: unknown[] }[] }).lines[0].sources = [1, 2, 3, 4, 5, 6, 7]
+      .map((d) => ({ ...beef.sources[0], localDate: `2026-10-0${d}` }));
+    expect((await run("2026-10-05T12:00:00Z", { people: 2, endDate: "2026-10-10" }, null, {}, body)).informationalIssues.filter((t) => note.test(t)))
+      .toEqual([`beef is marked bought, but this plan needs about ${Math.ceil(perDay * 3)} g more.`]);
+  });
+
+  it("refuses a list whose days are all in the past and stores nothing", async () => {
+    await expect(run("2026-10-05T06:30:00Z", {}, "America/Denver")).rejects.toMatchObject({ status: 400, code: "bad_period",
+      message: "Every day on this list has passed. Choose new dates, then plan again." });
+    expect(mocks.storePreview).not.toHaveBeenCalled();
+  });
+
+  it("keeps every week in the stored plan but shows only the weeks that are left", async () => {
+    const res = await run("2026-10-09T12:00:00Z", { endDate: "2026-10-10" });
+    expect(dates(res)).toEqual(["2026-10-09", "2026-10-10"]);
+    expect(proof().replenishment.map((r) => r.lines.length > 0)).toEqual([false, true]);
+    expect(res.replenishment.map((r) => r.window.startDate)).toEqual(["2026-10-08"]);
+  });
+
+  it("plans every day of a list that has not started", async () => {
+    const res = await run("2026-09-20T12:00:00Z");
+    expect(dates(res)).toEqual(["2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04"]);
+    expect(res.informationalIssues.some((t) => t.startsWith("This plan starts on"))).toBe(false);
   });
 });

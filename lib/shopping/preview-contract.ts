@@ -33,7 +33,7 @@ export const recipePreviewBody = z.object({ date, slotId: mealSlot, servingFract
 export const recipePlanBody = z.object({ previewId: id, requestId: id, acceptApproximate: z.boolean() }).strict();
 export const shoppingPreviewBody = z.object({
   periodId: id.optional(), expectedRevision: z.number().int().positive().optional(),
-  draft: periodDraft, basket: z.array(identity).max(100), excludeRecipeIds: z.array(id).max(50).optional(),
+  draft: periodDraft, basket: z.array(identity).max(100), excludeRecipeIds: z.array(id).max(50).optional(), today: date.optional(),
 }).strict().refine((v) => Boolean(v.periodId) === (v.expectedRevision !== undefined));
 export const shoppingAcceptBody = z.object({ previewId: id, requestId: id }).strict();
 

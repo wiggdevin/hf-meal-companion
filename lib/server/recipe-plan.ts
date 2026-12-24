@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { z } from "zod";
 import { activeProfile } from "@/lib/server/targets";
+import { accountDay } from "@/lib/server/account-day";
 import { adminClient } from "@/lib/server/admin";
 import { HttpError } from "@/lib/server/auth";
 import {RecipeRulesUnchecked, acceptedSelectionRuleMarks, candidateRuleMark, loadMarkedRecipeDetail, loadRecipeCandidates, loadRecipeDetail,
@@ -10,7 +11,7 @@ import {RecipeRulesUnchecked, acceptedSelectionRuleMarks, candidateRuleMark, loa
 import { adaptRecipeServing, suggestedServingFraction } from "@/lib/recipes/adapt";
 import { planShoppingPeriod, periodWindows, type KeptSlot, type PlanSlot } from "@/lib/shopping/planner";
 import { getPeriod, listPantry } from "@/lib/shopping/repository";
-import { preserveEditedLines } from "@/lib/shopping/preserve";
+import { boughtButShort, preserveEditedLines } from "@/lib/shopping/preserve";
 import { withPreviewPrice } from "@/lib/server/preview-price";
 import { ingredientIdentity } from "@/lib/shopping/ingredient-identity";
 import type { ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
@@ -220,13 +221,19 @@ export async function previewShopping(client: SupabaseClient, userId: string, in
     throw new HttpError(400, "bad_coverage", "Choose breakfast, lunch, dinner, snack or meal 1–6.");
   }
   const coverage = parsed as CoverageLabel[];
-  const profile = await target(client, userId, period.startDate);
+  // Days already gone for this account are never planned or shopped for; today still counts.
+  const { date: today } = await accountDay(client, userId, { purpose: "shopping preview", clientDay: input.today, requestZone: period.timezone });
+  if (period.endDate < today) {
+    throw new HttpError(400, "bad_period", "Every day on this list has passed. Choose new dates, then plan again.");
+  }
+  const from = period.startDate < today ? today : period.startDate;
+  const profile = await target(client, userId, from);
   const transitions = await must(client.from("target_profiles").select("id,effective_from")
-    .eq("user_id", userId).gt("effective_from", period.startDate).lte("effective_from", period.endDate).order("effective_from").limit(1));
+    .eq("user_id", userId).gt("effective_from", from).lte("effective_from", period.endDate).order("effective_from").limit(1));
   if (transitions?.length) {
     const change = String(transitions[0].effective_from);
     throw new HttpError(409, "target_changes_in_period",
-      `A target revision starts on ${change}. Plan ${period.startDate} through ${addDay(change, -1)}, ` +
+      `A target revision starts on ${change}. Plan ${from} through ${addDay(change, -1)}, ` +
       `then start a new period on ${change}.`);
   }
   const schedule = await readSchedule(client, userId, profile.training_macros?.kcal);
@@ -234,21 +241,21 @@ export async function previewShopping(client: SupabaseClient, userId: string, in
     throw new HttpError(400, "slot_unavailable", "Choose meals in your current schedule.");
   }
   const [catalog, pantry, planned, acceptedRows, logDates] = await Promise.all([
-    loadRecipeCandidates(client, userId, { query: "", limit: 64 }, day(period.startDate), () => accountTasteValues(client, userId)),
+    loadRecipeCandidates(client, userId, { query: "", limit: 64 }, day(from), () => accountTasteValues(client, userId)),
     listPantry(client, userId), must(client.from("plan_days").select("local_date,rev,eaten_slots,day_type_override,item_overrides,swaps")
-      .eq("user_id", userId).gte("local_date", period.startDate).lte("local_date", period.endDate)),
+      .eq("user_id", userId).gte("local_date", from).lte("local_date", period.endDate)),
     must(client.from("recipe_plan_selections")
       .select("id,local_date,slot_id,recipe_id,recipe_revision_id,recipe_name,serving_fraction,plan_revision")
-      .eq("user_id", userId).gte("local_date", period.startDate).lte("local_date", period.endDate).is("superseded_at", null)),
+      .eq("user_id", userId).gte("local_date", from).lte("local_date", period.endDate).is("superseded_at", null)),
     must(client.from("log_entries").select("local_date").eq("user_id", userId)
-      .gte("local_date", period.startDate).lte("local_date", period.endDate).is("deleted_at", null)),]);
+      .gte("local_date", from).lte("local_date", period.endDate).is("deleted_at", null)),]);
   const days = new Map((planned ?? []).map((row) => [row.local_date, row]));
   const accepted = new Map((acceptedRows ?? []).map((row) => [`${row.local_date}:${row.slot_id}`, row]));
   const loggedByDate = new Map(await Promise.all([...new Set((logDates ?? []).map((r) => r.local_date as string))]
     .map(async (d) => [d, (await loggedEntries(client, userId, d)).map(({ entry }) => entry)] as const)));
   const [slots, blockedEdits, fallbacks]: [PlanSlot[], string[], CoverageFallback[]] = [[], [], []];
   const keptRows: (NonNullable<typeof acceptedRows>[number] & { occasion?: PlanSlot["occasion"]; coverageKey?: MealPeopleKey })[] = [];
-  for (let date = period.startDate; date <= period.endDate; date = addDay(date, 1)) {
+  for (let date = from; date <= period.endDate; date = addDay(date, 1)) {
     const row = days.get(date);
     const clocks = slotClocksFor(schedule, row?.item_overrides as Record<string, unknown> | null | undefined);
     const placed = placeCoverage(coverage, date, clocks);
@@ -300,7 +307,10 @@ export async function previewShopping(client: SupabaseClient, userId: string, in
     ...(period.lockMode !== "none" && preview.proposedAdditions.length ? ["The locked basket would need additional ingredients."] : []),];
   const unsupportedPolicy = await unsupportedPolicyForAccept(client, userId);
   if (unsupportedPolicy) blockingIssues.push(unsupportedPolicy);
-  const informationalIssues = [...keptKept, ...describeFallbacks(confirmFallbacks(fallbacks, new Set(preview.choices.map(slotKey)))),
+  const informationalIssues = [
+    ...(from > period.startDate ? [`This plan starts on ${from}, because the days before it have passed.`] : []),
+    ...boughtButShort(existing?.lines ?? [], preview, from),
+    ...keptKept, ...describeFallbacks(confirmFallbacks(fallbacks, new Set(preview.choices.map(slotKey)))),
     ...preview.shopping.issues, ...preview.shopping.price.unknownReasons, ...preview.compromise,
     ...retained.map((line) => `${line.name} will remain on your list as a manual item because it has a bought mark, pin or note.`),];
   const choices = await Promise.all(preview.choices.map(async (row) => {
@@ -320,7 +330,7 @@ export async function previewShopping(client: SupabaseClient, userId: string, in
     stateRevision: startRev, periodRevision: existing?.period.revision ?? null,
     pantryFingerprint: JSON.stringify(pantry.map((r) => [r.id, r.revision])),
     listFingerprint: JSON.stringify((existing?.lines ?? []).map((r) => [r.id, r.revision])),};
-  const proof = {authorityDate: period.startDate, authority, periodId: existing?.period.id ?? null,
+  const proof = {authorityDate: from, authority, periodId: existing?.period.id ?? null,
     periodRevision: existing?.period.revision ?? null, period, basket: input.basket, choices, lines: proposedLines,
     replenishment: preview.replenishment, blockingIssues,};
   const previewId = await storePreview(userId, "shopping", proof, startRev, await proofExpiry(client, userId));
@@ -328,7 +338,7 @@ export async function previewShopping(client: SupabaseClient, userId: string, in
       ...row, id: row.keptSelectionId ?? "", planRevision: row.expectedPlanRevision,
       proteinGapGrams: preview.choices[i]?.proteinGapGrams ?? null,})),
     lines: proposedLines, informationalIssues, blockingIssues, authority,
-    windows: preview.windows, replenishment: preview.replenishment, unmetPins: preview.unmetPins,
+    windows: preview.windows, replenishment: preview.replenishment.filter((r) => r.window.endDate >= from), unmetPins: preview.unmetPins,
     unfilledSlots: preview.unfilledSlots, proposedAdditions: preview.proposedAdditions, compromise: preview.compromise,
     price: preview.shopping.price,};
   return withPreviewPrice(client, userId, wire, existing?.readComplete ?? true);

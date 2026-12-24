@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeMealPeople } from "@/lib/shopping/diners";
 import { withShoppingRuleMarks } from "@/lib/shopping/rule-marks";
@@ -72,7 +72,9 @@ const stew = eligible({
 });
 
 describe("previewShopping: JD-009 per-meal diners & JD-012 purchase rules", () => {
+  afterEach(() => { vi.useRealTimers(); });
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-14T12:00:00Z") });
     mocks.candidates = [oats, stew]; mocks.existing = null;
     mocks.storePreview.mockClear(); vi.stubEnv("PRICE_BOOK_ENABLED", "");
   });
