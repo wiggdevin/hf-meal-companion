@@ -14,8 +14,8 @@ import { resetLiveCommits } from "@/lib/log/live-commits";
 import { FakeSyncServer } from "@/tests/helpers/fake-sync-server";
 import { device, onDevice } from "@/tests/helpers/sync-devices";
 import type { AccountHandle } from "@/lib/device/account";
-import { hideFood, unhideFood } from "@/lib/foods/hide-client";
-import type { Food } from "@/lib/foods";
+import { applyLogGut } from "@/lib/coach/apply-gut";
+import { gutRowId } from "@/lib/sync/gut-days";
 import type { SlotOverride } from "@/lib/types";
 import { DAY, EMPTY_FOODS, EMPTY_PLAN_DAY, logNoteFixture, mockLogBrowserClient } from "./_fixtures";
 import { applyElsewhere, freshSync, syncPass } from "./_harness";
@@ -129,17 +129,17 @@ describe("per-row queuing, folding, echoes & snapshot epoch (A165, WARN 3, A077)
     await setFavorite("food", REF, true, undefined, h); await pass(3);
     expect([await shown(), await allOps(h), server.row("favorites_foods", REF)?.deleted_at]).toEqual([true, [], null]);
   });
-  it("keeps a food on screen that is hidden and shown again while another phone changed it", async () => {
-    const ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd", food = { id: ID, name: "Rice", role: "carb" } as Food;
-    const hidden = async () => Boolean((await getRow(h, "user_foods", ID))?.deleted_at);
-    server.seed("user_foods", ID, { id: ID, name: "Rice", kind: "custom", deleted_at: null }); await pass();
-    applyElsewhere(server, "user_foods", ID, { note: "from the other phone" });
-    expect([await hideFood(food), await unhideFood(food)]).toEqual([true, true]);
-    await pushOutbox(h, { fetchFn: server.fetch });
-    const seen = [await hidden()];
-    for (let i = 1; i < 5; i += 1) { await pass(); seen[i] = await hidden(); }
-    expect([seen, await allOps(h), server.row("user_foods", ID)]).toEqual([Array(5).fill(false), [],
-      expect.objectContaining({ deleted_at: null, note: "from the other phone" })]);
+  it("shows a check-in as removed that another phone removed again before this phone's restore arrived", async () => {
+    const ID = await gutRowId(h.userId, DAY);
+    const gone = async () => [await getRow(h, "gut_log", ID), server.row("gut_log", ID)].map((row) => Boolean((row as Record<string, unknown>).deleted_at));
+    const there = (kind: "delete" | "restore") => expect(server.apply({ op_id: crypto.randomUUID(), entity: "gut_log", entity_id: ID, kind,
+      base_rev: Number(server.row("gut_log", ID)?.rev), payload: {}, client_ts: new Date().toISOString() }).status).toBe("applied");
+    server.seed("gut_log", ID, { id: ID, local_date: DAY, tz: "UTC", state: "fine", note: null, deleted_at: null }); there("delete");
+    expect((await applyLogGut({ kind: "log_gut", date: DAY, state: "flare", actionId: "a", flagged: [] } as never, { tz: "UTC" })).status).toBe("applied");
+    await pushOutbox(h, { fetchFn: server.fetch }); expect((await allOps(h)).map((op) => op.kind)).toEqual(["restore", "update"]);
+    there("restore"); there("delete");
+    await pushOutbox(h, { fetchFn: server.fetch }); expect(await gone()).toEqual([true, true]);
+    await pass(4); const [phone, account] = await gone(); expect([await allOps(h), phone]).toEqual([[], account]);
   });
   it("holds a pulled delete echo while a re-star is queued & bumps snapshot epoch on writes/holds", async () => {
     const [REF, ID] = ["eeeeeeee-5555-4555-8555-555555555555", "ffffffff-6666-4666-8666-666666666666"];

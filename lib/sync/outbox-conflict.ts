@@ -94,8 +94,8 @@ export async function settleConflict(h: AccountHandle, result: Extract<OpResult,
   const local = Object.assign({ ...mirror }, op.payload, ...folded.map((o) => o.payload)) as Row;
   const merged = mergeEntity(op.entity, local, server, folded.at(-1)?.client_ts ?? op.client_ts, serverTs);
   const clean = { ...merged };
-  // A queued restore still stands, so the screen keeps what the last tap left there. A phone without the row takes the server's.
-  if (op.kind === "restore" && held) merged.deleted_at = mirror.deleted_at ?? null;
+  // A queued restore of a star still stands, so the screen keeps what the last tap left there. A phone without the row takes the server's.
+  if (op.kind === "restore" && held && FAVORITES.has(op.entity)) merged.deleted_at = mirror.deleted_at ?? null;
   for (const col of SERVER_OWNED) delete clean[col];
   return { op: rebaseOp(wireOp(op), clean, result.current_rev), retire: folded.map((o) => o.op_id), mirror: { ...merged, rev: result.current_rev }, seen };
 }
