@@ -147,6 +147,21 @@ describe("SW offline reload, /train precache, and art cache-first", () => {
     for (let i = 0; i < 2; i++) expect((await dispatchFetch(listeners, `${ORIGIN}/training-music/drive-v1.m4a`)).status).toBe(200);
     expect(fetches).toBe(1);
   });
+  it("keeps each barcode decoder version, and hands the older copy to 3.1.6 only", async () => {
+    const [v316, v319, older] = ["/zxing/3.1.6/zxing_reader.wasm", "/zxing/3.1.9/zxing_reader.wasm", "/zxing/zxing_reader.wasm"];
+    let fetches = 0;
+    const online = loadSw({ fetch: async () => (++fetches, new Response("wasm")) });
+    for (let i = 0; i < 2; i++) expect(await (await dispatchFetch(online.listeners, `${ORIGIN}${v319}`)).text()).toBe("wasm");
+    expect([fetches, online.put]).toEqual([1, [v319]]);
+
+    let up = true;
+    const phone = loadSw({ cached: { [older]: "3.1.6" }, fetch: async () => { if (!up) throw new TypeError("Failed to fetch"); return new Response("<html></html>"); } });
+    await runEvent(phone.listeners, "install"); up = false;
+    expect(await (await dispatchFetch(phone.listeners, `${ORIGIN}${v316}`)).text()).toBe("3.1.6");
+    await expect(dispatchFetch(phone.listeners, `${ORIGIN}${v319}`)).rejects.toThrow("Failed to fetch");
+    const never = loadSw({ fetch: async () => new Response("<html></html>") });
+    await runEvent(never.listeners, "install"); expect(never.store.has(v316)).toBe(false);
+  });
   it("stays alive until the copy is stored, and a full phone does not break the answer", async () => {
     const kept: Promise<unknown>[] = []; const { listeners, put } = loadSw({ fetch: async () => new Response("x") });
     await dispatchFetch(listeners, `${ORIGIN}/training-music/calm-v1.m4a`, "same-origin", kept); expect(kept).toHaveLength(1);
