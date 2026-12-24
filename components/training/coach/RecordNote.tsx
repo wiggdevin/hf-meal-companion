@@ -20,7 +20,7 @@ export default function RecordNote({ h, room, view, onClose }: { h: AccountHandl
   const edit = (patch: Partial<Take>) => room.keep({ ...(room.snapshot().take ?? take), ...patch });
   // Nobody left to hear it: back to the first step, to choose someone else.
   // A new recording is a new note: the old one may have arrived without this phone hearing back.
-  const speak = () => { edit({ ...(take.clip && { id: crypto.randomUUID() }), clip: null, seconds: 0, items: take.items.map((i) => ({ ...i, at: null })) }); setSpeaking(forWhom(take, people) !== null); };
+  const speak = () => { edit({ ...(take.clip && { id: crypto.randomUUID() }), clip: null, seconds: 0, problem: null, items: take.items.map((i) => ({ ...i, at: null })) }); setSpeaking(forWhom(take, people) !== null); };
   const step = sent ? "sent" : take.clip ? "review" : speaking ? "speak" : "plan";
   const title = { plan: "Today's voice note", speak: "Recording", review: "Listen, then send", sent: "Sent" }[step];
   return <SheetDialog title={title} titleId="coach-record-title" onClose={onClose}>

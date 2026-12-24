@@ -124,6 +124,19 @@ describe("recording a note", () => {
     arrive(); await sees(/Your note is waiting/); expect(asked("post")).toHaveLength(1);
     await tap("Done"); await gone("Your voice note is not sent yet"); expect(coachRoom(accountHandle()).snapshot().take).toBeNull();
   });
+  it("says what went wrong also when the sheet was opened again meanwhile", async () => {
+    await recorded(); let answer = () => {}; const slow = new Promise<void>((done) => { answer = done; });
+    coach.answer = async (a) => { if (a.action === "sign") return Response.json({ uploadUrl: null }); await slow; return Response.json({ error: "too_many_notes" }, { status: 429 }); };
+    await tap("Send to Ben"); await waitFor(() => expect(asked("post")).toHaveLength(1)); await tap("Close"); await tap("Open the recording");
+    answer(); await sees("You have sent today's limit of voice notes."); expect((await button("Send to Ben")).hasAttribute("disabled")).toBe(false);
+  });
+  it("never calls a new recording sent when the answer for the one before it comes late", async () => {
+    await recorded(); let answer = () => {}; const slow = new Promise<void>((done) => { answer = done; });
+    coach.answer = async (a) => { if (a.action === "sign") return Response.json({ uploadUrl: null }); stores(a); await slow; return Response.json({ ok: true }); };
+    await tap("Send to Ben"); await waitFor(() => expect(asked("post")).toHaveLength(1)); await tap("Close"); await act(async () => { await coachRoom(accountHandle()).refresh(true); }); await gone("Your voice note is not sent yet");
+    mic.on = null; await tap("Open"); await tap("Record a note"); await tap("Start recording"); await waitFor(() => expect(mic.on).not.toBeNull());
+    await act(async () => { answer(); await slow; }); stopAt(9); await button("Send to Ben"); expect(coachRoom(accountHandle()).snapshot().take?.state).toBeUndefined();
+  });
   it("is sent when only the answer was lost, and is not offered again", async () => {
     await recorded(); coach.answer = (a) => { stores(a); return a.action === "sign" ? Response.json({ uploadUrl: null }) : Response.json({ error: "internal" }, { status: 500 }); };
     await tap("Send to Ben"); await sees(/Your note is waiting/); noBtn("Send to Ben");

@@ -16,7 +16,6 @@ export default function ReviewNote({ h, take, people, room, onEdit, onAgain, onD
   h: AccountHandle; take: Take; people: CoachFeed["clients"]; room: CoachRoom;
   onEdit: (patch: Partial<Take>) => void; onAgain: () => void; onDiscard: () => void;
 }) {
-  const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [at, setAt] = useState(0);
   const [running, setRunning] = useState(false);
@@ -25,7 +24,7 @@ export default function ReviewNote({ h, take, people, room, onEdit, onAgain, onD
   const yes = useRef<HTMLButtonElement>(null); const again = useRef<HTMLButtonElement>(null);
   const { begin } = useAbortSlot(h);
   const { clip } = take;
-  const busy = take.state === "sending"; // Kept with the recording: a sheet closed and opened again still knows.
+  const busy = take.state === "sending"; // This and what went wrong are kept with the recording: a sheet closed and opened again still knows.
   useFocusSwap(asking, yes, again);
   useEffect(() => { send.current?.focus(); }, []);
   useEffect(() => {
@@ -35,15 +34,15 @@ export default function ReviewNote({ h, take, people, room, onEdit, onAgain, onD
   }, [clip]);
   const to = forWhom(take, people);
   const submit = async () => {
-    if (busy || !clip) return; const job = begin(); room.edit({ state: "sending" }); setError(null); player.current?.pause();
+    if (busy || !clip) return; const job = begin(); room.edit({ state: "sending", problem: null }); player.current?.pause();
     try {
       const got = await sendNote(h, { id: take.id, linkId: take.linkId, day: todayIso(), title: take.title.trim() || "Today's session",
         words: take.words.trim() || null, items: take.items.map((i) => ({ ...i, cue: i.cue?.trim() || null })) }, clip, job.signal);
-      room.edit({ state: got.ok ? "sent" : undefined });
+      // The list may have told already, and another recording may be under way by now.
+      if (room.snapshot().take?.id === take.id) room.edit(got.ok ? { state: "sent" } : { state: undefined, problem: got.message,
+        ...(got.code === "note_conflict" && { id: crypto.randomUUID() }) });
       void room.refresh(true); // After a failure too: the note may be there although its answer was lost, and the list knows.
-      if (!job.alive()) return; job.done(); if (got.ok) return;
-      if (got.code === "note_conflict") onEdit({ id: crypto.randomUUID() });
-      setError(got.message);
+      if (job.alive()) job.done();
     } catch { /* another account is signed in now */ }
   };
   const marked = take.items.filter((i) => i.at !== null).length;
@@ -76,7 +75,7 @@ export default function ReviewNote({ h, take, people, room, onEdit, onAgain, onD
     <label className="flex flex-col gap-1 text-caption text-muted">In writing, for anyone who can&apos;t listen (optional)
       <textarea rows={3} maxLength={1000} disabled={busy} className="well w-full resize-none px-4 py-3 text-body text-charcoal outline-none"
         value={take.words} onChange={(e) => onEdit({ words: e.target.value })} /></label>
-    {error && <AlertLine text={error} />}
+    {take.problem && <AlertLine text={take.problem} />}
     {/* Another listener is another note: the first may have arrived without this phone hearing back. */}
     {to === null && !busy ? <><AlertLine text="This person no longer gets your notes. Choose who it is for now, or delete it below." />
       <NoteFor linkId={take.linkId} people={people} onChange={(linkId) => onEdit({ linkId, id: crypto.randomUUID() })} /></>

@@ -7,7 +7,7 @@ import { fetchNoteAudio, markHeard, readCoachFeed, type CoachAnswer } from "@/li
 export type PlayState = "idle" | "loading" | "playing" | "paused" | "tap" | "failed";
 export type Playback = { id: string | null; state: PlayState; at: number; until: number | null; message: string | null };
 /** A recording being made. It outlives the sheet, so closing that by mistake loses nothing. */
-export type Take = { id: string; linkId: string | null; title: string; words: string; items: NoteItem[]; clip: Blob | null; seconds: number; state?: "sending" | "sent" };
+export type Take = { id: string; linkId: string | null; title: string; words: string; items: NoteItem[]; clip: Blob | null; seconds: number; state?: "sending" | "sent"; problem?: string | null };
 export type RoomSheet = { kind: "coaching" } | { kind: "record" } | { kind: "invite"; token: string };
 export type RoomView = { feed: CoachFeed | null; reached: boolean | null; playback: Playback; take: Take | null; sheet: RoomSheet | null };
 export type CoachRoom = ReturnType<typeof createCoachRoom>;
