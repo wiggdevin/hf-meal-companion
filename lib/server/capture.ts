@@ -20,7 +20,7 @@ import { stripImageMetadata, UnparseableImage } from "@/lib/media/strip-metadata
 import { validateAudio, validateImage } from "@/lib/media/validate";
 import { isPackagedCatalogSource } from "@/lib/catalog/category-map";
 import { completenessText } from "@/lib/foods/catalog-ingredients";
-import { allergenRule, labelEvidence, labelFindings, mergeStoredEvidence, namedAllergenHints, withCrustaceanAllowance,
+import { allergenRule, deriveEvidence, labelEvidence, labelFindings, mergeStoredEvidence, namedAllergenHints, withCrustaceanAllowance,
   type AllergenFinding, type StoredAllergenEvidence } from "@/lib/policy/allergens";
 import { evaluatePolicy, type ConstraintProfile, type PolicyVerdict } from "@/lib/policy/constraints";
 import { pregnancyTunaFinding } from "@/lib/policy/pregnancy-tuna";
@@ -206,7 +206,10 @@ export function labelFoodOf(
   checkedAllergens?: readonly string[], allergenTags?: readonly string[] | null, ingredientsUnread = false,
 ): ProposeResponse["labelFood"] | undefined {
   if (!label) return undefined;
-  const found = labelFindings(profile.avoid_allergens, label.ingredientsText, revisionEvidence, checkedAllergens, allergenTags)
+  // The draft's verdict reads the name too, so the card must not say "No peanut listed" about a "Peanut bar".
+  const named = withCrustaceanAllowance(profile.avoid_allergens)
+    .filter((k) => deriveEvidence(k, { foodName: label.name, ingredientsText: null, labelComplete: false }).level === "listed");
+  const found = labelFindings(profile.avoid_allergens, label.ingredientsText, revisionEvidence, checkedAllergens, [...allergenTags ?? [], ...named])
     .map(({ allergen, outcome, text }) => ({ allergen, outcome, text }));
   const warnings = ingredientsUnread ? uncleared(found, checkedAllergens ?? []) : found;
   const tuna = pregnancyTunaFinding({ conditions: profile.conditions, profileIds: profile.profileIds,
