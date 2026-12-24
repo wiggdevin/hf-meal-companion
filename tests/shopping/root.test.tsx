@@ -7,6 +7,7 @@ import ShoppingRoot from "@/components/ShoppingRoot";
 import ShoppingView, { type ShoppingExtras } from "@/components/ShoppingView";
 import { defaultShoppingDraft } from "@/components/ShoppingControls";
 import { localToday, shoppingDate } from "@/lib/shopping/labels";
+import { SHOPPING_COMING_SOON } from "@/lib/recipe-pilot-copy";
 import { addDays } from "@/lib/recipes-hub/put-in-meal";
 import type { ShoppingLine, ShoppingPeriod } from "@/lib/shopping/types";
 import { identity } from "./fixture";
@@ -314,6 +315,22 @@ describe("saved list delete durability, Undo, timezone draft, create retry, late
     await waitFor(() => expect(mocks.createPeriod).toHaveBeenCalledTimes(2));
     const [f1, f2] = mocks.createPeriod.mock.calls;
     expect([f2[1] === f1[1], f1[0].title, f1[0].people >= 1, f1[0].mealCoverage.length > 0]).toEqual([true, "Camping", true, true]);
+  });
+  it("counts an item that is already gone as removed, and reloads when one is ticked", async () => {
+    const mk = (id: string, name: string) => mkLine({ id, periodId: SEP.id, name });
+    let onServer = [mk("s1", "Soap"), mk("s2", "Foil"), mk("s3", "Bags")];
+    mocks.getPeriod.mockImplementation(async () => ({ period: SEP, lines: onServer }));
+    render(<ShoppingRoot />); await fBtn("Remove Soap");
+    // The first delete reaches the server and its answer is lost, so the second one finds nothing.
+    mocks.deleteLine.mockImplementationOnce(async () => { onServer = onServer.slice(1); throw new Error("offline"); })
+      .mockRejectedValue(new mocks.Failed("Not found.", 404));
+    clickBtn("Remove Soap"); await fTxt("Soap was not removed. Try again."); clickBtn("Remove Soap");
+    await waitFor(() => expect([qBtn("Remove Soap"), qTxt(/was not removed/)]).toEqual([null, null])); expect(btn("Remove Foil")).toBeTruthy();
+    onServer = onServer.slice(1); mocks.patchLine.mockRejectedValue(new mocks.Failed("Not found.", 404)); tap(chk("Foil, to buy"));
+    await waitFor(() => expect(qBtn("Remove Foil")).toBeNull());
+    // An account without Shopping also answers 404: nothing was removed.
+    mocks.deleteLine.mockRejectedValue(new mocks.Failed(SHOPPING_COMING_SOON, 404));
+    clickBtn("Remove Bags"); await fTxt("Bags was not removed. Try again."); expect(btn("Remove Bags")).toBeTruthy();
   });
   it.each([{ timezone: "America/Los_Angeles", startDate: "2026-11-14" }, { timezone: "Asia/Tokyo", startDate: "2026-11-15" }])(
     "deleting only list starts fresh draft on local date ($timezone)", async ({ timezone, startDate }) => {

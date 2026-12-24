@@ -19,6 +19,7 @@ import { acceptShopping, addManualShoppingLine, confirmPantryForLine, createShop
   listPantry, listShoppingPeriods, patchShoppingLine, patchShoppingPurchaseWindow, previewShopping, reconfirmPantryItem,
   removePantryItem, ShoppingRequestFailed, ShoppingStaleRevision, updatePantryGrams,
   type ShoppingSnapshot } from "@/lib/shopping-client";
+import { SHOPPING_COMING_SOON } from "@/lib/recipe-pilot-copy";
 import { currentShoppingPeriod } from "@/lib/shopping/current";
 import { normalizeMealPeople } from "@/lib/shopping/diners";
 import { currentWindowChecked, localToday } from "@/lib/shopping/labels";
@@ -58,6 +59,9 @@ const stale = (what: string) => `${what}. The latest shopping list could not ref
 const replaceById = <T extends IdRow>(rows: T[], row: T) => rows.map((r) => (r.id === row.id ? row : r));
 const upsertById = <T extends IdRow>(rows: T[], row: T) => [row, ...rows.filter((r) => r.id !== row.id)];
 const withoutId = <T extends IdRow>(rows: T[], id: string) => rows.filter((r) => r.id !== id);
+/** The row is already gone on the server. An account without Shopping also gets a 404, and that is not the same. */
+const goneRow = (c: unknown) => c instanceof ShoppingRequestFailed && c.status === 404 && c.message !== SHOPPING_COMING_SOON;
+const deleteLine = (line: ShoppingLine) => deleteShoppingLine(line).catch((c) => { if (!goneRow(c)) throw c; });
 const freshRefs = () => ({
   selectedId: null as string | null, hasSelection: false, blankRequestId: null as string | null,
   createRequest: null as { key: string; id: string } | null, pendingCreate: null as Promise<ShoppingPeriod> | null,
@@ -230,7 +234,7 @@ export default function ShoppingRoot() {
   const bumpPantry = (fn: (cur: PantryItem[]) => PantryItem[]) => { setPantry(fn); setInvalidateRevision((v) => v + 1); };
   const updatePantryRow = (saved: PantryItem) => bumpPantry((cur) => replaceById(cur, saved));
   async function recoverStaleEdit(account: AccountHandle, cause: unknown, message?: string): Promise<never> {
-    if (!(cause instanceof ShoppingStaleRevision)) throw cause;
+    if (!(cause instanceof ShoppingStaleRevision) && !goneRow(cause)) throw cause;
     assertCurrent(account);
     try { await refresh(account); } catch {
       assertCurrent(account);
@@ -422,10 +426,10 @@ export default function ShoppingRoot() {
       if (failed) throw new Error(failed === results.length ? "Those items did not save. Try again." : `${failed} of ${results.length} items did not save. Try again.`);
     },
     removeLine: async (line: ShoppingLine) => {
-      await runMutation(() => deleteShoppingLine(line), () => setLines((cur) => withoutId(cur, line.id)), stale("Item removed"));
+      await runMutation(() => deleteLine(line), () => setLines((cur) => withoutId(cur, line.id)), stale("Item removed"));
     },
     removeLines: (lines: ShoppingLine[]) => runLineBatch(
-      lines, (line) => deleteShoppingLine(line).then(() => line.id),
+      lines, (line) => deleteLine(line).then(() => line.id),
       (ok, cur) => { const gone = new Set(ok); return cur.filter((r) => !gone.has(r.id)); }, "Items removed"),
     removePantry: async (item: PantryItem) => {
       await runMutation(() => removePantryItem(item), () => setPantry((cur) => withoutId(cur, item.id)), stale("Removed"));
