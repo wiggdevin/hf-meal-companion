@@ -20,9 +20,5 @@ export const moveEntry: ActionSpec<Types> = {
     return "clarification" in entry ? clarify(entry.clarification) : act((actionId) => ({ ...value, what: entry.what, actionId, flagged: [] }));
   },
   history: (a) => ` ${a.entryId} ${a.what} → ${a.at}`,
-  example: { rank: 110, lines: () => [
-    '  User: "move it to 1:30"',
-    '  Final: { "kind": "final", "text": "Moved to 13:30.", "actions": [{ "kind": "move_entry", "entryId": "<the id from YOUR DAY>", "stringArgs": ["13:30"] }] }',
-  ] },
   card: { title: (a) => `Moved ${a.what} to ${a.at}` },
 };

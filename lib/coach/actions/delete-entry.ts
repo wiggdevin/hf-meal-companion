@@ -28,13 +28,5 @@ export const deleteEntry: ActionSpec<Types> = {
     return "clarification" in entry ? clarify(entry.clarification) : act((actionId) => ({ ...value, what: entry.what, actionId, flagged: [] }));
   },
   history: (a) => ` ${a.entryId} ${a.what}`,
-  prompt: { rank: 60, lines: [
-    "  delete_entry { entryId } — take a logged entry off the day. The id comes from YOUR DAY or",
-    "    get_entries; never invent one.",
-  ] },
-  example: { rank: 100, lines: () => [
-    '  User: "delete the eggs one" (its entryId is in YOUR DAY)',
-    '  Final: { "kind": "final", "text": "That one is gone.", "actions": [{ "kind": "delete_entry", "entryId": "<the id from YOUR DAY>" }] }',
-  ] },
   card: { title: (a) => `Deleted ${a.what}` },
 };

@@ -61,17 +61,5 @@ export const updateProfile: ActionSpec<Types> = {
   ground: async (value) => passThrough(value),
   history: (a) => ` ${Object.entries(a).filter(([k]) => !["kind", "actionId", "flagged"].includes(k))
     .map(([k, v]) => k === "weightUnit" || k === "heightUnit" ? `${k} → ${v}` : k).join(", ")}`,
-  prompt: { rank: 80, lines: [
-    "  update_profile uses numericArgs [heightCm, weightKg, birthYear, bodyFatPct,",
-    "    ...trainingWeekdays] and stringArgs [sex, activityLevel, goal, weightUnit, heightUnit].",
-    "    Use 0 and empty-string placeholders for unnamed earlier positions; update only the fields",
-    "    you named. weightUnit (lb or kg) and heightUnit (ft_in or cm) only change how numbers are",
-    "    shown: \"show my weight in kg\" sets weightUnit and nothing else, and heightCm and weightKg",
-    "    always stay in cm and kg.",
-  ] },
-  example: { rank: 50, lines: (ctx) => [
-    '  User: "I\'m 34 now"',
-    `  Final: { "kind": "final", "text": "Updated your birth year.", "actions": [{ "kind": "update_profile", "numericArgs": [0, 0, ${Number(ctx.today.slice(0, 4)) - 34}] }] }`,
-  ] },
   card: { title: (a) => unitsOnly(a) ? unitTitle(a) : "Profile updated" },
 };
