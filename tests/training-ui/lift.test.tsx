@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
-  addSet, button, chooseExercise, clock, confirm, db, discardHere, DIST, editSet, EFFORT, elapsed, figures, finishedLift,
+  addSet, at, button, chooseExercise, clock, confirm, db, discardHere, DIST, editSet, EFFORT, elapsed, figures, finishedLift,
   finishLift, gone, held, inputVal, lift, live, lose, net, noBtn, noText, onOther, openBehind, openLiftWithSet, openTrain,
   record, recorded, removeHere, reopen, restLeft, SAVED, seedRun, seedSession, sees, sets, setUp, signal, spoil, STALE,
   sync, tap, type, USER_ID, wait, waitDiscarded,
@@ -114,7 +114,8 @@ describe("live lift, sets, rest and pause", () => {
       fields: { suggestion: { load: 70, unit: "kg", reps: 5 } } });
     await reopen(); await sees("Suggested, not done: 70 kg, 5 reps");
     clock(1); await tap("Complete Set 1 of Squat"); await gone("Not done");
-    expect((await sets())[0]).toMatchObject({ done: true, load: null, reps: null }); await sees("load unknown, reps unknown");
+    expect((await held()).find((e) => e.session.status === "active")?.session.sets[0]).toMatchObject({ done: true, load: null, reps: null });
+    await sees("load unknown, reps unknown");
   });
 });
 
@@ -195,6 +196,13 @@ describe("stale copies and newer remote state", () => {
     await signal("offline"); await tap(/Lift.*Mar 10/); await button("Correct details");
     expect(recorded("Effort")).toBe("Unknown"); await tap("Close");
     net.signal = "online"; await tap(/Lift.*Mar 10/); await waitFor(() => expect(recorded("Effort")).toBe("8 of 10"));
+  });
+  it("a finished session renamed and moved on another device shows so in the list, asked for once", async () => {
+    await finishedLift(45, true); const { id } = await live(); await tap("Close"); await button(/^Lift.*Mar 10/);
+    await onOther(id, { type: "details", baseRev: 1, patch: { title: "Leg day", startedAt: at(-1440).toISOString(), endedAt: at(-1400).toISOString() } }, 45);
+    net.requests.length = 0; await signal("online"); await button(/^Leg day.*Mar 9/); noBtn(/^Lift.*Mar 10/);
+    await signal("online"); await waitFor(() => expect(net.requests.filter((r) => r === "GET /api/training/sessions").length).toBeGreaterThan(1));
+    expect(net.requests.filter((r) => r.endsWith(id))).toHaveLength(1);
   });
   it("remote finish meeting queued sets tells user and links recorded view", async () => {
     const id = await offlineSet1(5); await onOther(id, { type: "finish" }, 5); await signal("online");

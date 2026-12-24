@@ -8,7 +8,7 @@ import { writeAccountItem } from "@/lib/device/account-storage";
 import { getDay, loadStore, saveStore } from "@/lib/store";
 import { SCHEDULE_KEY } from "@/lib/training/schedule";
 import type { Store } from "@/lib/types";
-import { body, button, clock, finishedLift, h, openTrain, reopen, setUp, signal, tap, type } from "./_harness";
+import { addSet, body, button, chooseExercise, clock, finishedLift, finishLift, h, openTrain, reopen, setUp, signal, tap, type } from "./_harness";
 
 const plans = vi.hoisted(() => ({ save: vi.fn() }));
 const rules = vi.hoisted(() => ({ ids: new Set<string>() }));
@@ -119,6 +119,10 @@ describe("the finish", () => {
     await reopen(); food(); await act(async () => { window.dispatchEvent(new Event("focus")); });
     const c = await card(); await waitFor(() => expect(c.textContent).toContain("Training's done. Next up is Bean stew")); expect(document.activeElement).toBe(document.body);
     expect(screen.getByRole("button", { name: "Do Lower A again" }).className).toContain("btn-secondary");
+  });
+  it("compares a lift with the one before it, online as well", async () => {
+    food(); await finishedLift(45, true); await tap("Close"); clock(60); await tap("Start lift"); await chooseExercise("Squat");
+    await addSet("70"); await finishLift(90); await screen.findByRole("heading", { name: "Stronger on Squat" });
   });
   it("a breakfast hours late is named as not logged, never as what to eat now", async () => {
     food(); program(2, ["Squat"]); await finishedLift(); await reopen();
