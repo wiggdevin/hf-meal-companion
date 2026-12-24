@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** JADOS 05a resilience: multi-tab wording, cross-device conflict, reconnect refresh, distance choice, monotonic clocks. */
-import { act, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { recordTrainingOp, startTrainingSession } from "@/lib/training/sessions-client";
 import { createTabId, deviceTagForTab, recordTabActivity } from "@/lib/training/tab-lock";
@@ -79,6 +79,31 @@ describe("finished SessionReview refresh on reconnect", () => {
   });
 });
 
+describe("a look at another tab", () => {
+  const tab = async (name: string) => { fireEvent.click(await screen.findByRole("tab", { name })); };
+  const shown = (label: string) => { const field = screen.getByLabelText(label); return [(field as HTMLInputElement).value, field.closest("[hidden]") === null]; };
+  it("keeps a routine that is being typed, and hides it meanwhile", async () => {
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", (async (to, init) => String(to) === "/api/training/routines" ? Response.json({ routines: [] }) : real(to, init)) as typeof fetch);
+    await openTrain(); await tab("Routines"); await tap("Routines"); await tap("New routine");
+    type("Routine name", "Legs"); type("Exercise 1", "Squat");
+    await tab("History"); expect(shown("Routine name")).toEqual(["Legs", false]); noBtn("Save routine");
+    await tab("Routines"); expect([shown("Routine name"), shown("Exercise 1")]).toEqual([["Legs", true], ["Squat", true]]);
+  });
+  it("reads the open list of routines again, and keeps showing it meanwhile", async () => {
+    const real = globalThis.fetch; let names = ["Legs"]; const id = crypto.randomUUID();
+    vi.stubGlobal("fetch", (async (to, init) => String(to) === "/api/training/routines"
+      ? Response.json({ routines: names.map((name) => ({ id, rev: 1, name, exercises: ["Squat"] })) }) : real(to, init)) as typeof fetch);
+    await openTrain(); await tab("Routines"); await tap("Routines"); await button("Start Legs");
+    await tab("Programs"); names = ["Lower A"]; await tab("Routines"); await button("Start Legs"); await button("Start Lower A"); noBtn("Start Legs");
+  });
+  it("keeps a strength program that is not saved yet", async () => {
+    await openTrain(); await tap("Strength program"); await tap("4 days a week");
+    await tab("History"); noBtn("4 days a week"); await tab("Programs");
+    expect((await button("4 days a week")).getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
 describe("run and ride distance conflict handling", () => {
   it.each([
     ["run", "Use 4 km", "4 km", 4000], ["ride", "Keep 6 km", "6 km", 6000],
@@ -140,4 +165,9 @@ it("openLiveTrainingSession refreshes ended-with-conflict entry directly at clie
   expect((await held())[0].conflicts).toHaveLength(1); expect((await live()).status).toBe("active");
   clock(20); await onOther(session.id, { type: "finish" }, 20); await openBehind();
   const [after] = await held(); expect([after.session.status, after.conflicts.length]).toEqual(["finished", 1]);
+});
+
+it("the program builder says that there are no sessions only once the account has answered", async () => {
+  net.signal = "offline"; await openTrain(); await tap("Help me pick"); await sees("What are you into?"); await gone(/No sessions logged/);
+  await signal("online"); await sees("Using: No sessions logged in the last 4 weeks");
 });

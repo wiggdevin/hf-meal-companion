@@ -4,9 +4,10 @@ import type { AccountHandle } from "@/lib/device/account";
 import { getMeta, putMeta } from "@/lib/sync/idb";
 import { trainingOpSchema, trainingSessionSchema, trainingStartSchema, type TrainingOp, type TrainingStart } from "@/lib/training/schema";
 import { startSession } from "@/lib/training/session";
+import { TRAINING_SESSIONS_KEY } from "@/lib/training/storage-key";
 import { withCrossTabLock } from "@/lib/training/tab-lock";
 
-export const TRAINING_SESSIONS_KEY = "training_sessions";
+export { TRAINING_SESSIONS_KEY };
 export const MALFORMED = "malformed";
 const LOCK_NAME = "mc-training-sessions";
 

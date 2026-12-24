@@ -2,6 +2,9 @@
 export const DAY_MS = 86_400_000;
 export const money = (value: number): number => Math.round(value * 100) / 100;
 export const round4 = (value: number): number => Math.round(value * 10_000) / 10_000;
+/** What is left to buy. A saved line keeps `buyGrams` null when stock covers only a part of the need. */
+export const netGrams = (row: { needGrams: number | null; confirmedStockGrams: number | null; buyGrams: number | null }) =>
+  row.buyGrams !== null ? row.buyGrams : row.needGrams === null ? null : Math.max(0, round4(row.needGrams - (row.confirmedStockGrams ?? 0)));
 export const utcDay = (iso: string): number => {
   const day = /^\d{4}-\d{2}-\d{2}/.exec(iso)?.[0];
   return day ? Date.parse(`${day}T00:00:00Z`) / DAY_MS : NaN;

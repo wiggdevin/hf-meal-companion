@@ -109,7 +109,7 @@ export function dayMacroIntake(day: StoredDay | undefined): DayMacroIntake | nul
 
 export function buildTrendDays({ store, today, dates, cups, waterGoal, health }: {
   store: Store; today: string; dates: string[]; cups: ReadonlyMap<string, number> | null;
-  waterGoal: ((date: string, dayType: DayType) => number | null) | null; health: DailyHealthRow[] | null;
+  waterGoal: ((date: string, dayType: DayType, store?: Store) => number | null) | null; health: DailyHealthRow[] | null;
 }): TrendDay[] {
   const rows = new Map((health ?? []).map((row) => [row.local_date, row]));
   return dates.map((date) => {
@@ -126,7 +126,7 @@ export function buildTrendDays({ store, today, dates, cups, waterGoal, health }:
       kcal: intake?.kcal ?? null, protein: intake?.protein ?? null,
       intakePartial: !!intake && (intake.partial || open), proteinPartial: !!intake && (intake.proteinPartial || open),
       kcalTarget: finite(targets?.kcal), proteinTarget: finite(targets?.protein), fullyLogged,
-      cups: finite(cups?.get(date)), waterGoal: waterGoal ? waterGoal(date, dayType) : null,
+      cups: finite(cups?.get(date)), waterGoal: waterGoal ? waterGoal(date, dayType, store) : null,
       sleepMin: finite(row?.sleep_minutes), activeKcal: finite(row?.active_kcal), steps: finite(row?.steps),
       weightKg: finite(row?.body_mass_kg) ?? (loggedLb !== null ? lbToKg(loggedLb) : null),
     };

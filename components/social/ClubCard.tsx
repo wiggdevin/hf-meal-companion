@@ -16,7 +16,8 @@ const METRICS: Record<ChallengeMetricKind, string> = {
   distance_km: "Distance (km)",
 };
 const initDraft = () => ({
-  title: "", summary: "", metric: "sessions" as ChallengeMetricKind, startsOn: localIsoDate(0), endsOn: localIsoDate(14),
+  title: "", summary: "", metric: "sessions" as ChallengeMetricKind,
+  startsOn: null as string | null, endsOn: null as string | null,
 });
 
 export default function ClubCard({
@@ -32,6 +33,9 @@ export default function ClubCard({
   const [draft, setDraft] = useState(initDraft);
   const [saving, setSaving] = useState(false);
   const art = resolveClubArt(club.focus);
+  // Read when they are used: the card can stay on screen past midnight.
+  const startsOn = () => draft.startsOn ?? localIsoDate(0);
+  const endsOn = () => draft.endsOn ?? localIsoDate(14);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -40,7 +44,7 @@ export default function ClubCard({
     try {
       const ok = await onCreateChallenge({
         clubId: club.id, title: draft.title.trim(), summary: draft.summary.trim() || undefined,
-        metricKind: draft.metric, startsOn: draft.startsOn, endsOn: draft.endsOn,
+        metricKind: draft.metric, startsOn: startsOn(), endsOn: endsOn(),
       });
       if (ok) { setDraft(initDraft()); setFormOpen(false); }
     } finally { setSaving(false); }
@@ -75,7 +79,7 @@ export default function ClubCard({
               </Button>
             )}
             <Button variant={club.joined ? "secondary" : "primary"} size="sm"
-              disabled={busyId === club.id} onClick={() => onToggleClub(club)}>{club.joined ? "Leave" : "Join"}</Button>
+              disabled={busyId !== null} onClick={() => onToggleClub(club)}>{club.joined ? "Leave" : "Join"}</Button>
           </div>
         </div>
         {club.challenges.length > 0 && (
@@ -89,7 +93,7 @@ export default function ClubCard({
                   </span>
                 </div>
                 <Button variant={ch.joined ? "secondary" : "tertiary"} size="sm"
-                  disabled={!club.joined || busyId === ch.id}
+                  disabled={!club.joined || busyId !== null}
                   onClick={() => onToggleChallenge(club.id, ch.id, ch.joined)}>{ch.joined ? "Leave" : "Join"}</Button>
               </div>
             ))}
@@ -117,9 +121,9 @@ export default function ClubCard({
                   ))}
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <Field id={`ch-start-${club.id}`} label="Starts" type="date" value={draft.startsOn}
+                  <Field id={`ch-start-${club.id}`} label="Starts" type="date" value={startsOn()}
                     onChange={(e) => setDraft((d) => ({ ...d, startsOn: e.target.value }))} />
-                  <Field id={`ch-end-${club.id}`} label="Ends" type="date" value={draft.endsOn}
+                  <Field id={`ch-end-${club.id}`} label="Ends" type="date" value={endsOn()}
                     onChange={(e) => setDraft((d) => ({ ...d, endsOn: e.target.value }))} />
                 </div>
                 <Button type="submit" variant="primary" size="sm" disabled={saving || draft.title.trim().length < 2}>

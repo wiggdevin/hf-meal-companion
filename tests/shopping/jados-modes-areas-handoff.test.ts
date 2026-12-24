@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import PriceModeSelector from "@/components/shopping/PriceModeSelector";
 import RetailerHandoffSheet from "@/components/shopping/RetailerHandoffSheet";
 import StoreCompareSheet from "@/components/shopping/StoreCompareSheet";
@@ -153,6 +153,32 @@ describe("Retailer handoff (04b)", () => {
     for (const label of ["1 uncovered", "No order placed", "Chickpeas", "Dish soap"]) {
       expect(within(dialog).getByText(label)).toBeTruthy();
     }
+  });
+
+  it("drops a basket that was prepared for choices changed since", async () => {
+    let answer!: () => void, fail!: () => void; const receipt = { isOrderReceipt: false as const };
+    const session = { ...receipt, id: "s", userId: "u", periodId: PERIOD_UUID, retailerKey: "instacart_handoff", storePlaceId: null,
+      channel: "pickup" as const, matchedCount: 1, uncoveredCount: 0, createdAt: "2026-12-16T10:00:00Z" };
+    const prepareHandoff = vi.fn(() => new Promise<{ session: typeof session; handoff: ReturnType<typeof handoff>; isOrderReceipt: false }>((resolve, reject) => {
+      fail = () => reject(new Error("The basket service is busy."));
+      answer = () => resolve({ ...receipt, session, handoff: handoff("pickup", [cp("l-1")]) });
+    }));
+    render(createElement(RetailerHandoffSheet, { periodId: PERIOD_UUID, stores: [HARBOR], prepareHandoff, onClose: vi.fn() }));
+    fireEvent.click(screen.getByRole("button", { name: "Prepare handoff" }));
+    fireEvent.click(screen.getByRole("button", { name: "Walmart" }));
+    await act(async () => { answer(); });
+    expect([screen.queryByText("1 matched"), screen.queryByRole("link")]).toEqual([null, null]);
+    fireEvent.click(screen.getByRole("button", { name: "Prepare handoff" }));
+    expect(prepareHandoff).toHaveBeenLastCalledWith(expect.objectContaining({ retailerKey: expect.stringContaining("walmart") }));
+    // The same retailer again, or another one and back, keeps the answer.
+    for (const name of ["Walmart", "Instacart", "Walmart"]) fireEvent.click(screen.getByRole("button", { name }));
+    await act(async () => { answer(); });
+    expect(screen.getByText("1 matched")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Re-check basket" }));
+    fireEvent.click(screen.getByRole("button", { name: "Instacart" }));
+    await act(async () => { fail(); }); expect(screen.queryByText("The basket service is busy.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Prepare handoff" })); await act(async () => { fail(); });
+    expect(screen.getByText("The basket service is busy.")).toBeTruthy();
   });
 
   it("blocks unsupported channel handoff URL generation and warns in RetailerHandoffSheet", () => {

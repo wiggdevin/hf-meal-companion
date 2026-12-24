@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 /** ActionFeedback writes on TargetsSection (FluidVoice F01-F09). */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import TargetsSection from "@/components/settings/TargetsSection";
 import { defaultSettings } from "@/lib/store";
+import type { Settings } from "@/lib/types";
 import { resetTestAccount } from "@/tests/helpers/account";
 
 afterEach(cleanup);
@@ -48,6 +50,30 @@ describe("Settings action feedback", () => {
     await act(async () => { first.go(); }); await flush();
     expect(onChange).toHaveBeenCalledTimes(2); await flush();
     expect(vibrate).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert").textContent).toContain(FAILED);
+  });
+  it("adds up training days tapped while earlier taps are still saving", async () => {
+    const gates = [deferred(), deferred(), deferred(), deferred()], sent: (number[] | null | undefined)[] = [];
+    function Host() {
+      const [cur, setCur] = useState<Settings>({ ...settings, trainingWeekdays: [] });
+      return <TargetsSection settings={cur} onProfileChange={async (patch) => {
+        const n = sent.length; sent[n] = patch.trainingWeekdays; await gates[n].p;
+        if (n === 3) throw new Error("offline");
+        setCur((c) => ({ ...c, ...patch }));
+      }}>{null}</TargetsSection>;
+    }
+    render(<Host />);
+    const on = () => screen.getAllByRole("button", { name: /^Training day / })
+      .filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
+    tapDay("Monday"); tapDay("Wednesday"); tapDay("Friday");
+    expect(on()).toEqual(["Mon", "Wed", "Fri"]);
+    for (const g of gates.slice(0, 3)) { await act(async () => { g.go(); }); await flush(); }
+    expect(sent).toEqual([[1], [1, 3], [1, 3, 5]]);
+    expect(on()).toEqual(["Mon", "Wed", "Fri"]);
+    // A tap that cannot be saved goes back to the saved days and says so.
+    tapDay("Monday"); await flush(); expect(on()).toEqual(["Wed", "Fri"]);
+    await act(async () => { gates[3].go(); }); await flush();
+    expect(on()).toEqual(["Mon", "Wed", "Fri"]);
     expect(screen.getByRole("alert").textContent).toContain(FAILED);
   });
   it("handles a rejection at once even while queued behind an earlier write", async () => {

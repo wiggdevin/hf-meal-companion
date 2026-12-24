@@ -116,6 +116,48 @@ describe("OpenRouter transport", () => {
     expect([fm().mock.calls.length, fresh]).toEqual([0, []]);
   });
 });
+describe("a streamed OpenRouter reply that is cut off", () => {
+  const REPLY = JSON.stringify({ kind: "final", text: "Have the oats." }), HALF = REPLY.slice(0, 30);
+  const chunk = (text: string) => `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`;
+  const sse = (body: ReadableStream<Uint8Array> | string) => new Response(body, { headers: { "content-type": "text/event-stream" } });
+  const whole = () => sse(`${chunk(REPLY)}data: [DONE]\n\n`), cut = () => sse(chunk(HALF));
+  /** Sends some text and then loses the socket, as Node reports it. */
+  const dropped = () => {
+    let sent = false;
+    return sse(new ReadableStream<Uint8Array>({ pull(c) {
+      if (sent) { c.error(new TypeError("terminated")); return; }
+      sent = true; c.enqueue(new TextEncoder().encode(chunk(HALF)));
+    } }));
+  };
+  const unreachable = (): Response => { throw new TypeError("fetch failed"); };
+  async function ask(first: () => Response, over: Record<string, unknown> = {}, second = whole) {
+    attest();
+    const shown: string[] = [], rows: Row[] = [];
+    let calls = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => { calls += 1; return calls === 1 ? first() : second(); }));
+    const result = await generateOpenRouter({ payload: orP.coachOpenRouterPayload(["USER: hi"]), userId: "u1",
+      admin: spendAdmin([], rows) as never, modelId: MODEL, schema: SCHEMA, abandonOnCapacity: true,
+      onText: (raw: string) => { shown.push(raw); }, ...over }, { sleep: async () => undefined }).catch((e: Error) => e.message);
+    return { result, calls, shown, rows };
+  }
+
+  it.each([["ends early", cut], ["loses its socket", dropped], ["answers 502", () => badRes(502)], ["answers 504", () => badRes(504)],
+    ["cannot be reached", unreachable]])("asks once more when the first try %s, and clears the half reply first", async (_what, first) => {
+    const { result, calls, shown, rows } = await ask(first);
+    expect([result, calls, rows.length]).toEqual([{ kind: "final", text: "Have the oats." }, 2, 1]);
+    expect(shown.slice(-2)).toEqual(["", REPLY]);
+  });
+  it("gives up after the second try", async () => {
+    expect(await ask(cut, {}, cut)).toMatchObject({ calls: 2, result: "openrouter 502" });
+  });
+  it.each([400, 429, 500, 503])("does not ask again after a %i", async (status) => {
+    expect(await ask(() => badRes(status))).toMatchObject({ calls: 1, result: expect.stringContaining(String(status)) });
+  });
+  it("does not ask again for a call that is not streamed", async () => {
+    expect(await ask(() => badRes(502), { onText: undefined, abandonOnCapacity: false })).toMatchObject({ calls: 1 });
+  });
+});
+
 describe("OpenRouter attestation, loose JSON, audio & document parts", () => {
   beforeEach(() => { vi.stubGlobal("fetch", vi.fn()); });
   it("gates coach-openrouter behind OPENROUTER_ATTESTED=1 and checks parseLooseObject", () => {

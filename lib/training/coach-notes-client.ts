@@ -13,6 +13,7 @@ const WORDS: Record<string, string> = {
   offline: "This needs a connection. Try again when you are online.",
   adult_required: "Voice coaching is for adults. Confirm your birth date in Community first.",
   invite_unusable: "This invite has expired or was already used. Ask your coach for a new one.",
+  conflict: "You are already connected with this coach.",
   own_invite: "This is your own invite. Send it to the person you coach.",
   no_listener: "Nobody can hear this note yet. Your client has to accept your invite first.",
   too_many_links: "You have reached the limit of people and open invites. End one first.",
@@ -67,7 +68,8 @@ export async function sendNote(h: AccountHandle, draft: NoteDraft, clip: Blob, s
     assertCurrent(h);
     if (put !== null) return refuse("not_uploaded");
   }
-  return call(h, { action: "post", ...draft }, done, signal);
+  // Not stopped by a closed sheet: the server would post it all the same, and this phone would still call it unsent.
+  return call(h, { action: "post", ...draft }, done);
 }
 export async function fetchNoteAudio(h: AccountHandle, id: string): Promise<CoachAnswer<Blob>> {
   const link = await call(h, { action: "audio", id }, (b) => text(b, "audioUrl"));

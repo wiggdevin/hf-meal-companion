@@ -13,6 +13,8 @@ export type Workout = {
   id: string; modality: WorkoutModality; title: string | null; start: string; end: string; tz: string;
   activeKcal: number | null; distanceM: number | null; avgHrBpm: number | null; rpe: number | null;
   notes: string | null; source: string; rev: number; unlinkedWorkoutIds?: readonly string[];
+  /** Only in the answer to a repeated request: it was saved, and removed since. */
+  removed?: true;
 };
 export type ManualSleep = { id: string; localDate: string; start: string; end: string; minutes: number; quality: number | null; notes: string | null; savedAt: string };
 /** `manual` is the night typed in for the evening of `date`, whichever side of midnight it began. */
@@ -55,9 +57,12 @@ function sameSession(a: Pick<Workout, "start" | "end">, b: Pick<Workout, "start"
   return shared > 0 && shared >= Math.min(aE - aS, bE - bS) / 2;
 }
 
-type Copyable = Pick<Workout, "modality" | "start" | "end" | "activeKcal" | "rpe"> & { id?: string; source?: string; unlinkedWorkoutIds?: readonly string[] };
+type Copyable = Pick<Workout, "modality" | "start" | "end" | "activeKcal" | "rpe"> & Partial<Pick<Workout, "id" | "source" | "title" | "notes" | "distanceM" | "unlinkedWorkoutIds">>;
 
-/** Drops hand-logged copies of synced sessions of the same modality unless explicitly unlinked. */
+/** Drops hand-logged copies of synced sessions of the same modality unless explicitly unlinked. A session keeps its own numbers and
+ *  takes the ones it misses from its copy, and it carries the words of both.
+ *  Two rows that name different zones match here too: they overlap in time, and both stay in the range that is read. To take a hand
+ *  log off its own day because of a session on another one is for the person to say (JE-015), so `settledRange` does not. */
 export function withoutManualCopies<T extends Copyable>(workouts: T[]): T[] {
   const copyOf = (manual: T, synced: T) =>
     manual.source === "manual" && synced.source !== undefined && synced.source !== "manual"
@@ -67,11 +72,22 @@ export function withoutManualCopies<T extends Copyable>(workouts: T[]): T[] {
   return workouts.filter((w) => !workouts.some((other) => copyOf(w, other))).map((w) => {
     const copies = workouts.filter((other) => copyOf(other, w));
     if (copies.length === 0) return w;
-    const known = copies.find((c) => c.activeKcal !== null);
-    const whole = workouts.reduce((sum, other) => sum + (known && copyOf(known, other) ? len(other) : 0), 0);
+    // Words that the row has already are not said again: `settledRange` can have handed them over before.
+    const words = (key: "title" | "notes", by: string) => copies.reduce((all, c) =>
+      !c[key] || `${by}${all ?? ""}${by}`.includes(`${by}${c[key]}${by}`) ? all : all ? `${all}${by}${c[key]}` : c[key], w[key]);
+    // A copy of several synced parts: what the measured ones leave over goes to the others, by length. A second row for the time of a
+    // measured one, from another app, is no other part and gets nothing.
+    const shared = (key: "activeKcal" | "distanceM") => {
+      const known = copies.find((c) => typeof c[key] === "number");
+      if (!known) return w[key];
+      const parts = workouts.filter((other) => copyOf(known, other)), measured = parts.filter((p) => typeof p[key] === "number");
+      const open = parts.filter((p) => !measured.some((m) => sameSession(m, p)));
+      if (!open.includes(w)) return w[key];
+      return Math.max(0, measured.reduce((left, m) => left - m[key]!, known[key]!)) * (len(w) / open.reduce((sum, p) => sum + len(p), 0));
+    };
     return {
-      ...w, rpe: w.rpe ?? copies.find((c) => c.rpe !== null)?.rpe ?? null,
-      activeKcal: w.activeKcal ?? (known ? (known.activeKcal as number) * (len(w) / whole) : null),
+      ...w, title: words("title", ", "), notes: words("notes", "\n"), rpe: w.rpe ?? copies.find((c) => c.rpe !== null)?.rpe ?? null,
+      activeKcal: shared("activeKcal") ?? null, distanceM: shared("distanceM"),
     };
   });
 }
@@ -128,3 +144,11 @@ export function lastNightWake(now: Date, tz: string): Date {
 export const sleepFromHours = (hours: number, wake: Date, tz: string, quality: number | null, requestId: string): SleepCreate => ({
   requestId, start: new Date(wake.getTime() - Math.round(hours * 60) * 60_000).toISOString(), end: wake.toISOString(), tz, quality,
 });
+
+export type SentSleep = { at: number; body: SleepCreate };
+/** Within three hours (the shortest night is five) the same tap sends the same night again. After midnight "last night" would name another one. */
+export function quickSleepBody(sent: SentSleep | null, hours: number, quality: number | null, now: Date, tz: string): SentSleep {
+  const at = now.getTime(), again = sent && at >= sent.at && at - sent.at < 10_800_000 && sent.body.quality === quality
+    && Date.parse(sent.body.end) - Date.parse(sent.body.start) === hours * 3_600_000;
+  return again ? sent : { at, body: sleepFromHours(hours, lastNightWake(now, tz), tz, quality, freshRequestId()) };
+}

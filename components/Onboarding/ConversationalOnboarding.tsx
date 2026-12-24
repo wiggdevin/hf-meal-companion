@@ -105,6 +105,8 @@ const PREFS_CFG = {
     helper: "Like halal, kosher, vegetarian, vegan, pescatarian, no pork or no beef. Your plan always follows them.",
     tiles: PRACTICE_IDS.map((id) => ({ id, label: PRACTICE_LABELS[id], ariaLabel: PRACTICE_LABELS[id] })), labelFor: practiceLabel,
     parse: (t: string) => { const r = parsePractices(t); return { ids: r.practices, none: r.none }; },
+    // "No" adds nothing to the saved rules. "No restrictions" or "I eat everything" clears them.
+    keepOnNone: (t: string) => !/\b(?:rules|restrictions|preferences?|none of these|everything|anything)\b/i.test(t),
     unreadNote: `${APP_NAME} didn’t catch that. Try words like vegetarian or no pork, or pick from the list.`,
   },
   dislikes: {
@@ -267,9 +269,10 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
     void saveOnboardingDraft({ beat, settings: factsToPartialSettings(confirmedFactsOnly(facts)), ...(extractCalls > 0 ? { callsUsed: extractCalls } : {}) });
   }, [base, draftChecked, beat, facts, extractCalls]);
 
-  const ruleFacts = useMemo<FactsLike>(() => !plan.practices ? facts
-    : { ...facts, dietFlags: flagsWithPractices(facts.dietFlags ?? normalizePreferenceFlags(base?.dietPrefs?.flags), plan.practices) },
-  [facts, plan.practices, base]);
+  // What the member writes in the chat adds to the saved rules. The food rules step can take one off.
+  const rules = useMemo(() => normalizePreferenceFlags([...(base?.dietPrefs?.flags ?? []), ...(facts.dietFlags ?? [])]), [facts, base]);
+  const ruleFacts = useMemo<FactsLike>(() => plan.practices ? { ...facts, dietFlags: flagsWithPractices(rules, plan.practices) }
+    : facts.dietFlags ? { ...facts, dietFlags: rules } : facts, [facts, plan.practices, rules]);
   const settings = useMemo(() => base ? settingsWithPrefsAnswers(
     { ...applyFactsToSettings(base, ruleFacts), heightUnit: "ft_in" as const, weightUnit: "lb" as const },
     { cuisines: plan.cuisines ?? null, dislikes: plan.dislikes ?? null },
@@ -545,12 +548,12 @@ export default function ConversationalOnboarding({ slots = {}, onSkip, onComplet
     if (beat === "day") return <YourDayBeat derivedCount={dayDefaults.derivedCount} initial={plan.day} onDone={(day) => answerPlan("day", { day })} />;
     if (beat === "practices" || beat === "dislikes" || beat === "cuisines") {
       const cfg = PREFS_CFG[beat];
-      const initial = beat === "practices" ? (plan.practices ?? (facts.dietFlags ?? normalizePreferenceFlags(base?.dietPrefs?.flags)).filter((f): f is PracticeId => (PRACTICE_IDS as readonly string[]).includes(f)))
+      const initial = beat === "practices" ? (plan.practices ?? rules.filter((f): f is PracticeId => (PRACTICE_IDS as readonly string[]).includes(f)))
         : beat === "dislikes" ? (plan.dislikes ?? null) : (plan.cuisines ?? (base?.cuisines ?? []).filter((k): k is CuisineKey => (CUISINES as readonly string[]).includes(k)));
       return <PrefsBeat key={beat} onReviewSafety={() => { setReturnToReward(false); advance("safety"); }}
         question={cfg.question} helper={cfg.helper} inputLabel={cfg.inputLabel} placeholder={cfg.placeholder} tiles={cfg.tiles}
         labelFor={cfg.labelFor} parse={cfg.parse} initial={initial} max={"max" in cfg ? cfg.max : undefined}
-        unreadNote={cfg.unreadNote} onDone={(ids) => answerPlan(beat, { [beat]: ids } as Partial<PlanAnswers>)} />;
+        keepOnNone={"keepOnNone" in cfg ? cfg.keepOnNone : undefined} unreadNote={cfg.unreadNote} onDone={(ids) => answerPlan(beat, { [beat]: ids } as Partial<PlanAnswers>)} />;
     }
     if (beat === "foods") return slots.foodGame ?? renderFoods();
     return slots.plateReward ?? <div className="flex w-full flex-col gap-3">

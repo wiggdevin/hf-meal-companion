@@ -20,12 +20,13 @@ function mockFrom(stored: typeof ROW, failAt?: number) {
       return { select: () => ({ single: async () => (++attempt === failAt
         ? { data: null, error: { code: "23505", message: "duplicate key value" } } : { data: stored, error: null }) }) };
     },
-    select: () => {
+    select: (cols: string) => {
+      const row = Object.fromEntries(Object.entries(stored).filter(([c]) => cols.replace(/\(.*?\)/g, "").split(", ").includes(c)));
       const f: Record<string, unknown> = {};
       const q = { eq: (c: string, v: unknown) => { f[c] = v; return q; }, is: () => q,
         maybeSingle: async () => {
           if (failAt) expect(f).toEqual({ user_id: USER_ID, request_id: "req-workout-1" });
-          return { data: stored, error: null };
+          return { data: row, error: null };
         } };
       return q;
     },
@@ -47,6 +48,8 @@ describe("workouts server", () => {
     const created2 = await createWorkout(db2.client, USER_ID, withoutReqId);
     expect([db.inserted[0], first, first.id, created2.id, "request_id" in db2.inserted[0]])
       .toEqual([expect.objectContaining({ user_id: USER_ID, request_id: "req-workout-1" }), replay, "w-1", "w-1", false]);
+    const again = await createWorkout(mockFrom({ ...ROW, rev: 2, deleted_at: "2026-09-15T18:00:00Z" } as typeof ROW, 1).client, USER_ID, INPUT);
+    expect([replay.removed, again]).toEqual([undefined, { ...replay, rev: 2, removed: true }]); // Saved, and removed since.
     const tooLong = mockFrom(ROW);
     await expect(updateWorkout(tooLong.client, USER_ID, ROW.id, { rev: 1, end: "2026-09-16T17:01:00.000Z" }))
       .rejects.toMatchObject({ status: 422, code: "invalid" });

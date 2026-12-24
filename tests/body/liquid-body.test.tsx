@@ -7,6 +7,7 @@ import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 import LiquidDynamicCard, { formatDelta, macroRows, type LiquidDynamicCardProps } from "@/components/body/LiquidDynamicCard";
 import NativeAppleHealthCard from "@/components/body/NativeAppleHealthCard";
+import LiquidBody from "@/components/body/LiquidBody";
 import { useLiquidBody } from "@/components/body/useLiquidBody";
 import ExerciseSection, { parseKcal, type ExerciseSectionProps } from "@/components/body/ExerciseSection";
 import SleepRecoveryCard, { hoursText, type SleepRecoveryCardProps } from "@/components/body/SleepRecoveryCard";
@@ -149,8 +150,9 @@ describe("useLiquidBody and NativeAppleHealthCard", () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it("JE-003 re-sends the same workout after a lost answer, then generates a new requestId", async () => {
+  it.each(["working", "full"])("JE-003 re-sends the same workout after a lost answer, then generates a new requestId (%s storage)", async (storage) => {
     bindAccount(TEST_UID);
+    if (storage === "full") vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
     const posts: { requestId: string; start: string; end: string }[] = [];
     mockLiquidFetch({
       onPost: (init) => {
@@ -167,6 +169,116 @@ describe("useLiquidBody and NativeAppleHealthCard", () => {
     expect(saved).toEqual([false, true, true]);
     expect(posts[1]).toEqual(posts[0]);
     expect(posts[2].requestId).not.toBe(posts[0].requestId);
+  });
+
+  it("JE-003 re-sends the same tap after a reload, per account, until its session is saved or removed", async () => {
+    const posts: { requestId: string; start: string; user: string; kept: boolean }[] = []; let lost = true, listed: Workout[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (String(url).includes("/api/nutrition/dynamic")) return jsonRes(String(url).includes("preferences") ? PREFS : RESULT);
+      if (!init?.method) return jsonRes({ workouts: listed, nights: [] });
+      if (init.method === "POST") {
+        const user = new Headers(init.headers).get("x-smc-account")!;
+        posts.push({ ...JSON.parse(String(init.body)), user, kept: localStorage.getItem(`smc:u:${user}:workout_log_sent`) !== null });
+      }
+      if (lost) throw new TypeError("the answer was lost");
+      return init.method === "DELETE" ? new Response(null, { status: 204 }) : jsonRes({ workout: WORKOUT });
+    });
+    const open = (user: string) => { cleanup(); unbindAccount(); bindAccount(user); render(<LiquidBody />); };
+    const tap = async (answer: "saved" | "lost") => {
+      lost = answer === "lost"; const before = posts.length;
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Log 30 min/ })); });
+      expect([posts.length, screen.queryByText(/Couldn.t save/) !== null]).toEqual([before + 1, lost]);
+      return posts[before];
+    };
+    const remove = async (row: number) => {
+      const buttons = await screen.findAllByText("Remove session");
+      await act(async () => { fireEvent.click(buttons[row]); });
+    };
+    const OTHER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    open(TEST_UID); const first = await tap("lost");
+    open(OTHER); const others = await tap("lost");
+    expect([others.user, others.requestId === first.requestId]).toEqual([OTHER, false]);
+    open(TEST_UID); expect(await tap("saved")).toEqual(first);
+    expect(first.kept).toBe(true); // Before it was sent: the app can be closed while it waits.
+    open(TEST_UID); const next = await tap("lost");
+    expect(next.requestId).not.toBe(first.requestId);
+    // The server had saved it, so it is in the list, between two other sessions.
+    const row = (id: string, over: Partial<Workout> = {}): Workout => ({ ...WORKOUT, id, source: "manual", start: next.start, ...over });
+    listed = [row("later", { start: new Date(Date.parse(next.start) + 60_000).toISOString() }), row("saved"), row("cardio", { modality: "endurance" })];
+    open(TEST_UID); await remove(0); await remove(2); expect(await tap("lost")).toEqual(next);
+    open(TEST_UID); await remove(1); // Its answer is lost too, but the session is gone on the server.
+    expect((await tap("saved")).requestId).not.toBe(next.requestId);
+    open(OTHER); expect(await tap("saved")).toEqual(others);
+  });
+
+  it("logs a new session when the one it sent before was removed on another device, and none when it is removed here meanwhile", async () => {
+    const posts: string[] = [], saved = new Map<string, Workout>(); let lost = true, held: Promise<void> | null = null;
+    const live = () => [...saved.values()].filter((w) => !w.removed);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (String(url).includes("/api/nutrition/dynamic")) return jsonRes(String(url).includes("preferences") ? PREFS : RESULT);
+      if (init?.method === "DELETE") { saved.forEach((w) => { if (String(url).includes(w.id)) w.removed = true; }); return new Response(null, { status: 204 }); }
+      if (init?.method !== "POST") return jsonRes({ workouts: live(), nights: [] });
+      const { requestId, start, end } = JSON.parse(String(init.body)) as { requestId: string; start: string; end: string };
+      posts.push(requestId); await held;
+      if (!saved.has(requestId)) saved.set(requestId, { ...WORKOUT, id: requestId, source: "manual", start, end });
+      if (lost) throw new TypeError("the answer was lost");
+      return jsonRes({ workout: saved.get(requestId) });
+    });
+    const open = () => { cleanup(); render(<LiquidBody />); };
+    const tap = async () => { await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Log 30 min/ })); }); return posts.splice(0); };
+    unbindAccount(); bindAccount(TEST_UID); open(); const [first] = await tap();
+    saved.get(first)!.removed = true; // The other device removes it.
+    lost = false; const again = await tap();
+    expect([again.length, again[0], live().length]).toEqual([2, first, 1]);
+    expect(screen.queryByText(/Couldn.t save/)).toBeNull();
+    const next = await tap(); // That one is saved, so the next tap starts from nothing.
+    expect([next.length, again.includes(next[0])]).toEqual([1, false]);
+    // The person removes it on this phone while the second tap still waits for its answer, on this screen or after opening it again.
+    for (const reopened of [false, true]) {
+      saved.clear(); lost = true; held = null; const [kept] = await tap(); open(); await screen.findByText("Remove session");
+      let answer = () => {}; held = new Promise((r) => { answer = r; }); lost = false; expect(await tap()).toEqual([kept]);
+      if (reopened) open();
+      const remove = await screen.findByText("Remove session"); await act(async () => { fireEvent.click(remove); });
+      expect(saved.get(kept)!.removed).toBe(true);
+      await act(async () => { answer(); });
+      expect([posts, live()]).toEqual([[], []]);
+    }
+  });
+
+  it("sends the same night again when a sleep log is retried after midnight, per account, and a new one after three hours", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 10, 23, 58) });
+    try {
+      const posts: { requestId: string; end: string; kept: boolean }[] = []; let lost = true;
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+        if (String(url).includes("/api/nutrition/dynamic")) return jsonRes(String(url).includes("preferences") ? PREFS : RESULT);
+        if (!init?.method) return jsonRes({ workouts: [], nights: [] });
+        posts.push({ ...JSON.parse(String(init.body)), kept: localStorage.getItem(`smc:u:${new Headers(init.headers).get("x-smc-account")}:sleep_log_sent`) !== null });
+        if (lost) throw new TypeError("the answer was lost");
+        return jsonRes({ sleep: {} });
+      });
+      const open = (user: string) => { cleanup(); unbindAccount(); bindAccount(user); render(<LiquidBody />); };
+      const tap = async (hours = 7) => {
+        fireEvent.click(screen.getByRole("button", { name: `${hours} h` }));
+        await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Save . h of sleep/ })); });
+        return posts.at(-1)!;
+      };
+      open(TEST_UID); const first = await tap();
+      expect(new Date(first.end)).toEqual(new Date(2026, 11, 10, 7));
+      vi.setSystemTime(new Date(2026, 11, 11, 0, 3));
+      open("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"); expect((await tap()).requestId).not.toBe(first.requestId);
+      open(TEST_UID); expect(new Date((await tap()).end)).toEqual(new Date(first.end));
+      expect([posts.at(-1), first.kept]).toEqual([first, true]); // Kept before it was sent: the app can be closed while it waits.
+      vi.setSystemTime(new Date(2026, 11, 11, 2, 57)); lost = false;
+      expect(await tap()).toEqual(first);
+      expect((await tap()).requestId).not.toBe(first.requestId); // Saved, so the next one is new.
+      lost = true; const ids = [(await tap(8)).requestId, (await tap(6)).requestId]; // Other hours or another feeling: another entry.
+      fireEvent.click(screen.getByRole("button", { name: "Good" })); const last = await tap(6);
+      expect(new Set([...ids, last.requestId]).size).toBe(3);
+      vi.setSystemTime(new Date(2026, 11, 11, 5, 56, 59)); expect(await tap(6)).toEqual(last);
+      for (const [h, m] of [[5, 57], [5, 56]]) { // Three hours later, and with the clock set back: a new entry.
+        vi.setSystemTime(new Date(2026, 11, 11, h, m)); expect(new Date((await tap(6)).end)).toEqual(new Date(2026, 11, 11, h, m));
+      }
+    } finally { vi.useRealTimers(); }
   });
 
   it("renders NativeAppleHealthCard hidden on web, ready actions, connected, and syncing events on iOS", async () => {

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { lbToKg } from "@/lib/health/units";
 import { defaultSettings } from "@/lib/store";
+import { SYNCED_EVENT } from "@/lib/sync/client";
 import type { WaterSettings } from "@/lib/water-client";
 
 const water = vi.hoisted(() => ({
@@ -41,8 +42,32 @@ describe("Settings › Water", () => {
       .toEqual([expect.stringContaining("80 oz"), expect.stringContaining("56 oz")]);
     fireEvent.click(screen.getByRole("button", { name: "Raise the training days goal" }));
     expect(water.setGoal).toHaveBeenCalledExactlyOnceWith(11, "training-10");
+    expect(screen.getByText("88 oz").getAttribute("aria-live")).toBe("polite");
     fireEvent.click(screen.getByRole("button", { name: "Auto (from your weight)" }));
     await vi.waitFor(() => expect(water.setWaterPrefs).toHaveBeenCalledWith({ goal: "auto" }));
+  });
+  it("shows a goal set on another device and steps on from it, but not over a tap that is still being saved", async () => {
+    const goals = (training: number, rest: number): WaterSettings => ({ profileWeightKg: null, prefs: { unit: "cups", goal: "manual" },
+      stored: { water_goal_cups: training, water_goal_cups_training: training, water_goal_cups_rest: rest } });
+    const shown = () => ["Training days", "Rest days"].map((day) => screen.getByRole("group", { name: `${day} water goal` }).textContent);
+    const cups = (...n: number[]) => n.map((v) => expect.stringContaining(`${v} cups`));
+    const raise = () => fireEvent.click(screen.getByRole("button", { name: "Raise the training days goal" }));
+    const sync = (row: WaterSettings) => { water.read = row; fireEvent(window, new Event(SYNCED_EVENT)); };
+    renderWith(goals(10, 9)); await vi.waitFor(() => expect(shown()).toEqual(cups(10, 9)));
+    sync(goals(14, 12)); await vi.waitFor(() => expect(shown()).toEqual(cups(14, 12)));
+    let stored = () => {};
+    water.setGoal.mockImplementation((n: number) => new Promise<number>((res) => { stored = () => { water.read = goals(n, 13); res(n); }; }));
+    raise(); expect(water.setGoal).toHaveBeenLastCalledWith(15, "training-10");
+    sync(goals(14, 13)); await act(async () => {}); expect(shown()).toEqual(cups(15, 12));
+    raise(); expect(shown()).toEqual(cups(16, 12));
+    await act(async () => { stored(); }); expect(shown()).toEqual(cups(16, 12));
+    await vi.waitFor(() => expect(water.setGoal).toHaveBeenLastCalledWith(16, "training-10"));
+    await act(async () => { stored(); }); await vi.waitFor(() => expect(shown()).toEqual(cups(16, 13)));
+    // A tap that could not be saved gives way to the stored goal, and later syncs still show up.
+    water.setGoal.mockRejectedValue(new Error("offline"));
+    raise(); expect(shown()).toEqual(cups(17, 13));
+    await vi.waitFor(() => expect(shown()).toEqual(cups(16, 13))); expect(screen.getByText(/Couldn't save that change/)).toBeTruthy();
+    sync(goals(11, 10)); await vi.waitFor(() => expect(shown()).toEqual(cups(11, 10)));
   });
   it("starts a custom goal from auto numbers, and says 64 oz until the profile has a weight", async () => {
     renderWith({ stored: {}, prefs: {}, profileWeightKg: lbToKg(215) });

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Button from "@/components/ui/Button";
 import Disclosure from "@/components/ui/Disclosure";
 import Field from "@/components/ui/Field";
@@ -65,7 +65,9 @@ function SharesPanel({ h }: { h: AccountHandle }) {
   const cardsH = useRef<HTMLHeadingElement>(null);
   const formH = useRef<HTMLHeadingElement>(null);
   useEffect(() => () => { job.current?.ctrl.abort(); job.current = null; }, []);
-  useFocusSwap(ready !== null, previewH, () => formH.current ?? cardsH.current);
+  // The same function on every render: a new one would pull the focus, and the page with it, back to the preview after each sync.
+  const afterPreview = useCallback(() => formH.current ?? cardsH.current, []);
+  useFocusSwap(ready !== null, previewH, afterPreview);
   const run = async <T,>(key: string, work: (s: AbortSignal) => Promise<ShareAnswer<T>>, isShare = false) => {
     if (job.current) return null;
     const mine = { ctrl: new AbortController(), share: isShare };

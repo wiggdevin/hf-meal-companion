@@ -1,0 +1,51 @@
+/** A food on the rules' avoid_food_ref_ids marks its shopping line too, also when the line carries no food id. */
+import { beforeEach, expect, it, vi } from "vitest";
+import { EMPTY_PROFILE } from "@/lib/policy/constraints";
+import type { MarkableItem } from "@/lib/shopping/rule-marks";
+import { fakeDb } from "@/tests/helpers/occasion-fake-db";
+import { stubClient } from "@/tests/recipes/_support";
+
+const [A, B] = ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"];
+const state = vi.hoisted(() => ({ avoid: {} as Record<string, string[]>, rulesDown: false }));
+vi.mock("@/lib/server/policy-profile", () => ({ readPolicyProfile: vi.fn(async (_client: unknown, userId: string) => {
+  if (state.rulesDown) throw new Error("rules are down");
+  return { profile: { ...EMPTY_PROFILE, avoid_food_ref_ids: state.avoid[userId] ?? [] }, rev: 1, instances: [] };
+}) }));
+vi.mock("@/lib/coach/suggest-policy", async (orig) => ({ ...(await orig<typeof import("@/lib/coach/suggest-policy")>()),
+  loadSuggestionEvidence: vi.fn(async () => ({ status: "ready", preferenceFlags: [], byIdentity: {} })) }));
+const { markShoppingItems } = await import("@/lib/server/shopping-rule-marks");
+
+const foods = [{ id: "own-a", user_id: A, name: "Firm tofu, cubed" }, { id: "own-b", user_id: B, name: "Firm tofu, cubed" }];
+const db = () => fakeDb({ user_foods: foods, user_food_prefs: [], food_membership_revisions: [],
+  catalog_food_revisions: [{ id: 7, catalog_food_id: 5, is_active: true, description: "Tofu, firm" }],
+  food_refs: [{ id: "ref-catalog", kind: "catalog", catalog_food_id: 5, user_food_id: null },
+    ...foods.map((f) => ({ id: `ref-${f.id}`, kind: "user", catalog_food_id: null, user_food_id: f.id }))] }).client;
+const line = (name: string, foodDbId: string | null = null): MarkableItem =>
+  ({ name, identity: foodDbId ? { foodRefId: null, catalogFoodRevisionId: null, foodDbId } as MarkableItem["identity"] : null });
+const LINES = [line("firm tofu", "tofu-firm"), line("Tofu, firm"), line("Olive oil")];
+const marks = async (userId: string, client = db()) => (await markShoppingItems(client, userId, LINES)).map((l) => l.ruleMark?.verdict ?? null);
+const NONE = [null, null, null];
+
+beforeEach(() => { Object.assign(state, { avoid: {}, rulesDown: false }); vi.spyOn(console, "warn").mockImplementation(() => {}); });
+
+it.each<[string, string[], (string | null)[]]>([
+  ["the catalog food", ["ref-catalog"], ["blocked", "blocked", null]],
+  ["the account's own food of that name", ["ref-own-a"], ["blocked", null, null]],
+  ["another account's private food", ["ref-own-b"], NONE],
+  ["nothing", [], NONE],
+])("avoiding %s marks its lines, and a second account keeps no mark", async (_case, avoid, expected) => {
+  state.avoid = { [A]: avoid, [B]: [] };
+  expect([await marks(A), await marks(B)]).toEqual([expected, NONE]);
+});
+
+it("a failed read never leaves a line unmarked", async () => {
+  const client = db();
+  const from = client.from.bind(client);
+  (client as unknown as { from: unknown }).from = (table: string) => table === "user_foods"
+    ? stubClient(() => ({ data: null, error: { message: "down", code: "XX000" } })).from(table) : from(table);
+  state.avoid = { [A]: ["ref-own-a"], [B]: [] };
+  expect(await marks(A, client)).toEqual(["unknown", "unknown", "unknown"]);
+  expect(await marks(B, client)).toEqual(NONE);
+  state.rulesDown = true;
+  expect(await marks(A)).toEqual(["unknown", "unknown", "unknown"]);
+});

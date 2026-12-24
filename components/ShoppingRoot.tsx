@@ -11,7 +11,7 @@ import ShoppingFocusToggle from "@/components/ShoppingFocusToggle";
 import { draftProblem, type ShoppingDraft } from "@/components/ShoppingControls";
 import type { ShoppingPreviewData } from "@/components/ShoppingPreview";
 import type { ShoppingLinePatch } from "@/components/ShoppingLineCard";
-import { BlankListFeedback, draftFromPeriod, initialDraft, snapshotFingerprint } from "@/components/shopping/root-helpers";
+import { BlankListFeedback, draftFromPeriod, initialDraft, rebaseDraft, snapshotFingerprint } from "@/components/shopping/root-helpers";
 import { useShoppingExtras } from "@/components/shopping/useShoppingExtras";
 import { AccountChanged, AccountNotBound, accountHandle, assertCurrent, currentAccountOrNull, onAccountGone, onAccountReady,
   type AccountHandle } from "@/lib/device/account";
@@ -19,6 +19,7 @@ import { acceptShopping, addManualShoppingLine, confirmPantryForLine, createShop
   listPantry, listShoppingPeriods, patchShoppingLine, patchShoppingPurchaseWindow, previewShopping, reconfirmPantryItem,
   removePantryItem, ShoppingRequestFailed, ShoppingStaleRevision, updatePantryGrams,
   type ShoppingSnapshot } from "@/lib/shopping-client";
+import { SHOPPING_COMING_SOON } from "@/lib/recipe-pilot-copy";
 import { currentShoppingPeriod } from "@/lib/shopping/current";
 import { normalizeMealPeople } from "@/lib/shopping/diners";
 import { currentWindowChecked, localToday } from "@/lib/shopping/labels";
@@ -58,11 +59,17 @@ const stale = (what: string) => `${what}. The latest shopping list could not ref
 const replaceById = <T extends IdRow>(rows: T[], row: T) => rows.map((r) => (r.id === row.id ? row : r));
 const upsertById = <T extends IdRow>(rows: T[], row: T) => [row, ...rows.filter((r) => r.id !== row.id)];
 const withoutId = <T extends IdRow>(rows: T[], id: string) => rows.filter((r) => r.id !== id);
+/** The row is already gone on the server. An account without Shopping also gets a 404, and that is not the same. */
+const goneRow = (c: unknown) => c instanceof ShoppingRequestFailed && c.status === 404 && c.message !== SHOPPING_COMING_SOON;
+const deleteLine = (line: ShoppingLine) => deleteShoppingLine(line).catch((c) => { if (!goneRow(c)) throw c; });
 const freshRefs = () => ({
-  selectedId: null as string | null, hasSelection: false, blankRequestId: null as string | null,
+  selectedId: null as string | null, hasSelection: false,
+  // The list being opened, until it is on screen. A refresh that starts meanwhile must not go back to the old one.
+  opening: undefined as string | null | undefined, blankRequestId: null as string | null,
   createRequest: null as { key: string; id: string } | null, pendingCreate: null as Promise<ShoppingPeriod> | null,
   startedPeriod: null as ShoppingPeriod | null, itemRequests: new Map<string, string>(),
   savedPeriods: new Map<string, ShoppingPeriod>(), fingerprint: null as string | null,
+  loaded: null as ShoppingDraft | null, // The plan settings as the server last gave them.
 });
 
 export default function ShoppingRoot() {
@@ -97,6 +104,8 @@ export default function ShoppingRoot() {
   const refresh = useCallback(async (account: AccountHandle, chooseId?: string | null) => {
     const serial = ++serials.current.refresh;
     const isFresh = () => serial === serials.current.refresh;
+    if (chooseId !== undefined) s.current.opening = chooseId;
+    const wanted = s.current.opening;
     try {
       const seed = { ...initialDraft(), locale: readStorage(keyOf("location", account.userId)) };
       const [rows, stock] = await Promise.all([listShoppingPeriods(), listPantry()]);
@@ -105,15 +114,15 @@ export default function ShoppingRoot() {
       const keep = (row: ShoppingPeriod) => !held.current.has(row.id) && !pending.has(row.id);
       const refs = s.current;
       let live = rows.filter(keep);
-      if (chooseId === undefined && !refs.hasSelection && rows.length >= LIST_PAGE
+      if (wanted === undefined && !refs.hasSelection && rows.length >= LIST_PAGE
         && !currentShoppingPeriod(live, seed.startDate)) {
         const covering = await listShoppingPeriods(seed.startDate, seed.startDate).catch(() => []);
         if (!isFresh()) return;
         live = [...live, ...covering.filter((r) => keep(r) && !live.some((item) => item.id === r.id))];
       }
-      const targetId = chooseId === null ? null : (chooseId ?? refs.selectedId);
+      const targetId = wanted === null ? null : (wanted ?? refs.selectedId);
       let period = targetId ? live.find((row) => row.id === targetId) ?? null
-        : chooseId === undefined && !refs.hasSelection
+        : wanted === undefined && !refs.hasSelection
           ? currentShoppingPeriod(live, seed.startDate) ?? cycleOrder(live)[0] ?? null : null;
       let next: ShoppingSnapshot = EMPTY_SNAPSHOT;
       if (period) next = await getShoppingPeriod(period.id);
@@ -128,7 +137,7 @@ export default function ShoppingRoot() {
           if (!live.some((item) => item.id === direct.period!.id)) live = [...live, direct.period];
         }
       }
-      if (!next.period && chooseId) {
+      if (!next.period && wanted) {
         throw new Error("That saved list is no longer available. Refresh and choose another.");
       }
       if (!isFresh()) return;
@@ -140,6 +149,7 @@ export default function ShoppingRoot() {
       const nextFingerprint = snapshotFingerprint(next, stock);
       if (refs.fingerprint !== nextFingerprint) setInvalidateRevision((v) => v + 1);
       refs.fingerprint = nextFingerprint; refs.selectedId = next.period?.id ?? null; refs.hasSelection = true;
+      refs.opening = undefined;
       if (next.period) {
         const listed = new Set(next.lines.map((line) => line.name));
         for (const key of refs.itemRequests.keys()) {
@@ -148,9 +158,10 @@ export default function ShoppingRoot() {
         }
       }
       setPeriods(live); setSnapshot(next); setPantry(stock);
-      setDraft((cur) => (changed || !cur ? (next.period ? draftFromPeriod(next.period) : seed) : cur));
+      const read = refs.loaded, incoming = next.period ? draftFromPeriod(next.period) : seed; refs.loaded = incoming;
+      setDraft((cur) => (changed || !cur || !read ? incoming : rebaseDraft(cur, read, incoming)));
       setStatus("ready"); setError(null);
-    } catch (cause) { if (isFresh()) throw cause; }
+    } catch (cause) { if (isFresh()) { s.current.opening = undefined; throw cause; } }
   }, [newest]);
   const sendDelete = useCallback((account: AccountHandle, entry: PendingDelete, name: string) => {
     if (sending.current.has(entry.id)) return;
@@ -230,7 +241,7 @@ export default function ShoppingRoot() {
   const bumpPantry = (fn: (cur: PantryItem[]) => PantryItem[]) => { setPantry(fn); setInvalidateRevision((v) => v + 1); };
   const updatePantryRow = (saved: PantryItem) => bumpPantry((cur) => replaceById(cur, saved));
   async function recoverStaleEdit(account: AccountHandle, cause: unknown, message?: string): Promise<never> {
-    if (!(cause instanceof ShoppingStaleRevision)) throw cause;
+    if (!(cause instanceof ShoppingStaleRevision) && !goneRow(cause)) throw cause;
     assertCurrent(account);
     try { await refresh(account); } catch {
       assertCurrent(account);
@@ -268,7 +279,7 @@ export default function ShoppingRoot() {
     refs.blankRequestId = requestId;
     const promise: Promise<ShoppingPeriod> = createShoppingPeriod(draft ?? initialDraft(), requestId).then((saved) => {
       assertCurrent(account);
-      refs.blankRequestId = null; refs.startedPeriod = saved; refs.selectedId = saved.id; refs.hasSelection = true;
+      refs.blankRequestId = null; refs.startedPeriod = saved; refs.selectedId = saved.id; refs.hasSelection = true; refs.loaded = draftFromPeriod(saved);
       setPeriods((cur) => upsertById(cur, saved));
       setSnapshot({ period: saved, lines: [], readComplete: true });
       return saved;
@@ -310,7 +321,7 @@ export default function ShoppingRoot() {
     setPeriods((cur) => upsertById(cur, saved));
     await openList(account, saved.id);
   }
-  async function patchPeriod(row: ShoppingPeriod | undefined, missing: string, run: (r: ShoppingPeriod) => Promise<ShoppingPeriod>) {
+  async function patchPeriod(row: ShoppingPeriod | undefined, missing: string, key: keyof ShoppingDraft, run: (r: ShoppingPeriod) => Promise<ShoppingPeriod>) {
     const account = accountHandle();
     if (!row) throw new Error(missing);
     const saved = await run(row).catch((cause) => recoverStaleEdit(account, cause));
@@ -318,18 +329,19 @@ export default function ShoppingRoot() {
     setPeriods((cur) => replaceById(cur, saved));
     setSnapshot((cur) => (cur.period?.id === saved.id ? { ...cur, period: saved } : cur));
     if (s.current.selectedId === saved.id) {
-      const { currency, priceMode, budgetAmount } = saved;
-      setDraft((cur) => (cur ? { ...cur, title: saved.title ?? null, currency, priceMode, budgetAmount } : cur));
+      const read = s.current.loaded, now = draftFromPeriod(saved); s.current.loaded = now;
+      // What this save changed, and the saved setting itself also when the list already had that value.
+      setDraft((cur) => (cur ? { ...rebaseDraft(now, read ?? cur, cur), [key]: now[key] } : cur));
     }
   }
-  const patchCurrent = (run: (r: ShoppingPeriod) => Promise<ShoppingPeriod>) =>
-    patchPeriod(snapshot.period ?? undefined, "Open a list first.", run);
+  const patchCurrent = (key: keyof ShoppingDraft, run: (r: ShoppingPeriod) => Promise<ShoppingPeriod>) =>
+    patchPeriod(snapshot.period ?? undefined, "Open a list first.", key, run);
   const renameList = (id: string, title: string | null) =>
-    patchPeriod(periods.find((r) => r.id === id), "That list is gone. Refresh your lists.",
+    patchPeriod(periods.find((r) => r.id === id), "That list is gone. Refresh your lists.", "title",
       (r) => renameShoppingPeriod(id, title, r.revision, crypto.randomUUID()));
-  const setCurrency = (v: string) => patchCurrent((r) => setShoppingPeriodCurrency(r.id, v, r.revision, crypto.randomUUID()));
-  const setPriceMode = (v: PriceMode) => patchCurrent((r) => setShoppingPeriodPriceMode(r.id, v, r.revision, crypto.randomUUID()));
-  const setBudget = (v: number | null) => patchCurrent((r) => setShoppingPeriodBudget(r.id, v, r.revision, crypto.randomUUID()));
+  const setCurrency = (v: string) => patchCurrent("currency", (r) => setShoppingPeriodCurrency(r.id, v, r.revision, crypto.randomUUID()));
+  const setPriceMode = (v: PriceMode) => patchCurrent("priceMode", (r) => setShoppingPeriodPriceMode(r.id, v, r.revision, crypto.randomUUID()));
+  const setBudget = (v: number | null) => patchCurrent("budgetAmount", (r) => setShoppingPeriodBudget(r.id, v, r.revision, crypto.randomUUID()));
   function deleteList(id: string) {
     const account = accountHandle(), row = periods.find((item) => item.id === id);
     if (!row) return;
@@ -340,6 +352,8 @@ export default function ShoppingRoot() {
     const rest = withoutId(periods, id);
     setPeriods(rest);
     const wasOpen = snapshot.period?.id === id;
+    // Deleted before it was on screen: go back to the list that still is.
+    if (!wasOpen && s.current.opening === id) void openList(account, snapshot.period?.id ?? null);
     if (wasOpen) {
       s.current.hasSelection = false; s.current.startedPeriod = null;
       void openList(account, currentShoppingPeriod(rest, initialDraft().startDate)?.id ?? cycleOrder(rest)[0]?.id ?? null);
@@ -379,7 +393,7 @@ export default function ShoppingRoot() {
           assertCurrent(account); window.dispatchEvent(new Event("recipe-plan-accepted"));
           if (gen !== serials.current.selection) { void refresh(account).catch(() => undefined); return; }
           s.current.selectedId = accepted.period?.id ?? null; s.current.hasSelection = true;
-          setSnapshot(accepted);
+          setSnapshot(accepted); if (accepted.period) s.current.loaded = draftFromPeriod(accepted.period);
           try { await refresh(account, accepted.period?.id ?? null); }
           catch { assertCurrent(account); setError(stale("Plan accepted")); }
         },
@@ -422,10 +436,10 @@ export default function ShoppingRoot() {
       if (failed) throw new Error(failed === results.length ? "Those items did not save. Try again." : `${failed} of ${results.length} items did not save. Try again.`);
     },
     removeLine: async (line: ShoppingLine) => {
-      await runMutation(() => deleteShoppingLine(line), () => setLines((cur) => withoutId(cur, line.id)), stale("Item removed"));
+      await runMutation(() => deleteLine(line), () => setLines((cur) => withoutId(cur, line.id)), stale("Item removed"));
     },
     removeLines: (lines: ShoppingLine[]) => runLineBatch(
-      lines, (line) => deleteShoppingLine(line).then(() => line.id),
+      lines, (line) => deleteLine(line).then(() => line.id),
       (ok, cur) => { const gone = new Set(ok); return cur.filter((r) => !gone.has(r.id)); }, "Items removed"),
     removePantry: async (item: PantryItem) => {
       await runMutation(() => removePantryItem(item), () => setPantry((cur) => withoutId(cur, item.id)), stale("Removed"));

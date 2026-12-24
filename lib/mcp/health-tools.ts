@@ -4,8 +4,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { ianaTimeZoneSchema, MAX_DAILY_WINDOW_DAYS, WORKOUT_MODALITIES } from "@/lib/health/contract";
 import { nightMinutes, nightReach, nightsIn } from "@/lib/health/night";
-import { sleepCreateSchema, workoutCreateSchema } from "@/lib/health/workouts";
-import { ACCOUNT_DAY_LAST_RESORT_ZONE, accountDay, readAccountZone, readAccountZoneStrict, resolveAccountDay } from "@/lib/server/account-day";
+import { sleepCreateSchema, withoutManualCopies, workoutCreateSchema } from "@/lib/health/workouts";
+import { ACCOUNT_DAY_LAST_RESORT_ZONE, readAccountZoneStrict, resolveAccountDay, type AccountDay } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
 import { dynamicNutritionFor } from "@/lib/server/dynamic-nutrition";
 import { mergedDays } from "@/lib/server/health-daily";
@@ -30,12 +30,12 @@ function assertValidRange(from: string, to: string): void {
     throw new HttpError(400, "invalid_arguments", `Ask for a range of at most ${MAX_DAILY_WINDOW_DAYS} days, from before to.`);
   }
 }
-// Fail on zone-read error rather than risking UTC shifting an evening log to the next day.
-async function storedZone(ctx: { userId: string; admin: SupabaseClient }, purpose: string): Promise<string> {
-  return resolveAccountDay({ purpose, storedZone: await readAccountZoneStrict(ctx.admin, ctx.userId) }).zone
-    ?? ACCOUNT_DAY_LAST_RESORT_ZONE;
-}
-export function registerHealthTools(server: McpServerLike, ctx: { userId: string; admin: SupabaseClient }): void {
+type Ctx = { userId: string; admin: SupabaseClient };
+// Fail on zone-read error rather than risking UTC shifting an evening to the next day.
+const storedDay = async (ctx: Ctx, purpose: string, now = new Date()): Promise<AccountDay> =>
+  resolveAccountDay({ purpose, now, storedZone: await readAccountZoneStrict(ctx.admin, ctx.userId) });
+const storedZone = async (ctx: Ctx, purpose: string): Promise<string> => (await storedDay(ctx, purpose)).zone ?? ACCOUNT_DAY_LAST_RESORT_ZONE;
+export function registerHealthTools(server: McpServerLike, ctx: Ctx): void {
   const reg = <Args,>(name: string, title: string, description: string, inputSchema: z.ZodType, run: (args: Args) => Promise<unknown>) =>
     server.registerTool(name, { title, description, inputSchema }, safeTool(run, true) as never);
   reg("get_body_data", "Their body data",
@@ -58,11 +58,11 @@ export function registerHealthTools(server: McpServerLike, ctx: { userId: string
       return { active, unreadable, recent: limit === undefined ? recent : recent.slice(0, limit) };
     });
   reg("get_workouts", "Read workouts",
-    "Live HealthKit and manually logged workouts for a calendar date range (max 90 days).",
+    "Live HealthKit and manually logged workouts for a calendar date range (max 90 days). A synced session and its hand-logged copy are one workout.",
     z.object({ from: isoDate, to: isoDate }),
     async ({ from, to }: { from: string; to: string }) => {
       assertValidRange(from, to);
-      return { workouts: await listWorkouts(ctx.admin, ctx.userId, from, to) };
+      return { workouts: withoutManualCopies(await listWorkouts(ctx.admin, ctx.userId, from, to)) };
     });
   reg("get_sleep", "Read sleep and recovery",
     "Device sleep, HRV, RHR, readiness, and manually logged sleep nights for a date range (max 90 days).",
@@ -72,9 +72,9 @@ export function registerHealthTools(server: McpServerLike, ctx: { userId: string
       const reach = nightReach(from, to);
       const [days, typed, zone] = await Promise.all([
         mergedDays(ctx.admin, ctx.userId, reach.from, reach.to), listManualSleep(ctx.admin, ctx.userId, reach.from, reach.to),
-        readAccountZone(ctx.admin, ctx.userId),
+        storedZone(ctx, "mcp get_sleep"),
       ]);
-      return { nights: nightsIn(days, typed, zone ?? ACCOUNT_DAY_LAST_RESORT_ZONE, from, to).map(({ date, minutes, manual, body }) => ({
+      return { nights: nightsIn(days, typed, zone, from, to).map(({ date, minutes, manual, body }) => ({
         date, minutes: nightMinutes({ minutes, manual }), hrv: body?.hrv_sdnn ?? null, rhr: body?.resting_heart_rate ?? null, readiness: body?.readiness_score ?? null, manual })) };
     });
   reg("get_dynamic_nutrition", "Read Liquid Dynamic Nutrition",
@@ -85,7 +85,7 @@ export function registerHealthTools(server: McpServerLike, ctx: { userId: string
         throw new HttpError(400, "invalid_arguments", "Ask with a real calendar date, YYYY-MM-DD.");
       }
       const now = new Date();
-      const day = await accountDay(ctx.admin, ctx.userId, { purpose: "mcp get_dynamic_nutrition", now });
+      const day = await storedDay(ctx, "mcp get_dynamic_nutrition", now);
       return dynamicNutritionFor(ctx.admin, ctx.userId, { date: date ?? day.date, today: day.date, zone: day.zone ?? "UTC", now });
     });
   reg("log_workout", "Log a workout",

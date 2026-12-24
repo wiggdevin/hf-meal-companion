@@ -42,6 +42,8 @@ export type OnboardingState = {
   weightSeed?: { text: string; unit: WeightUnit; kg: number };
   activityLevel: ActivityLevel | null; trainingWeekdays: number[]; goal: Goal | null;
   goalRateBpWeek: number | null; prefsText: string; flags: PreferenceFlag[];
+  /** The rules the account already had: reading the text can add a rule, and only a tap removes one of these. */
+  savedFlags?: PreferenceFlag[];
   cookingEffort: CookingEffort | null; userOverrides: Partial<Record<PreferenceFlag, boolean>>;
   planEdits: Partial<Record<PlanField, number | null>>; mealsPerDay: number | null;
   firstMealTime?: string | null; countryCode?: string | null; birthDate?: string | null;
@@ -140,6 +142,7 @@ export function createOnboardingState(settings: Settings, initial = 0): Onboardi
   const weightUnit = settings.weightUnit ?? "lb";
   const seededWeight = settings.weightKg == null ? ""
     : text(weightUnit === "lb" ? Math.round(kgToLb(settings.weightKg) * 10) / 10 : settings.weightKg);
+  const savedFlags = normalizePreferenceFlags(settings.dietPrefs?.flags);
   return {
     step: Math.max(0, Math.min(5, initial)),
     body: {
@@ -152,7 +155,7 @@ export function createOnboardingState(settings: Settings, initial = 0): Onboardi
     activityLevel: settings.activityLevel ?? null,
     trainingWeekdays: settings.trainingWeekdays ? [...settings.trainingWeekdays] : [],
     goal: settings.goal ?? null, goalRateBpWeek: confirmedRate(settings.goal, settings.goalRateBpWeek),
-    prefsText: settings.dietPrefs?.text ?? "", flags: normalizePreferenceFlags(settings.dietPrefs?.flags),
+    prefsText: settings.dietPrefs?.text ?? "", flags: savedFlags, ...(savedFlags.length > 0 ? { savedFlags } : {}),
     cookingEffort: cookingEffortFromDietPrefs(settings.dietPrefs), userOverrides: {}, planEdits: {},
     mealsPerDay: settings.mealsPerDay ?? null,
   };
@@ -202,7 +205,8 @@ export function onboardingReducer(state: OnboardingState, action: OnboardingActi
     case "toggle_flag":
       return { ...state, flags: toggle(state.flags, action.flag), userOverrides: { ...state.userOverrides, [action.flag]: !state.flags.includes(action.flag) } };
     case "merge_flags":
-      return { ...state, flags: PREFERENCE_FLAGS.filter((f) => state.userOverrides[f] ?? action.flags.includes(f)) };
+      return { ...state, flags: PREFERENCE_FLAGS.filter((f) =>
+        state.userOverrides[f] ?? (state.savedFlags?.includes(f) || action.flags.includes(f))) };
     case "set_cooking_effort": return { ...state, cookingEffort: action.value };
     case "edit_plan": return { ...state, planEdits: { ...state.planEdits, [action.field]: action.value } };
     case "set_meals_per_day": return Number.isInteger(action.value) && action.value >= 2 && action.value <= 6 ? { ...state, mealsPerDay: action.value } : state;
@@ -249,38 +253,44 @@ export function missingProfileFields(state: OnboardingState, eligibility?: Targe
   return missing;
 }
 
+const PLAN_FIELDS = ["trainingKcal", "restKcal", "proteinG"] as const;
 export function buildCompletedSettings(
-  base: Settings, state: OnboardingState, now: Date, eligibility?: TargetEligibility,
+  base: Settings, state: OnboardingState, now: Date, eligibility?: TargetEligibility, weighInKg?: number | null,
 ): Settings {
   if (missingProfileFields(state, eligibility).length > 0) throw new Error("Cannot use an incomplete onboarding profile");
   const candidate = candidateSettings(base, state, now.toISOString());
   const settings = paceAllowed(eligibility) ? candidate : { ...candidate, goalRateBpWeek: null };
-  const derived = applyDerivedProfile(settings, now, undefined, settings.trainingWeekdays ?? [], eligibility);
+  // A field edited or reset here is measured against the suggestion, not against the pin the account already had.
+  for (const field of PLAN_FIELDS) if (state.planEdits[field] !== undefined) settings[field] = null;
+  const derived = applyDerivedProfile(settings, now, weighInKg, settings.trainingWeekdays ?? [], eligibility);
   const targets = derived.activeTargetProfile!;
   const defaults: Record<PlanField, number> = {
     trainingKcal: targets.training.kcal, restKcal: targets.rest.kcal, proteinG: targets.training.protein,
   };
   const pins: Partial<Pick<Settings, PlanField>> = {};
-  for (const field of ["trainingKcal", "restKcal", "proteinG"] as const) {
+  for (const field of PLAN_FIELDS) {
     const value = state.planEdits[field];
     if (value !== undefined) pins[field] = value === defaults[field] ? null : value;
   }
   const completed = { ...derived, ...pins };
   const pinned = Object.values(pins).some((v) => v != null)
-    ? applyDerivedProfile(completed, now, undefined, completed.trainingWeekdays ?? [], eligibility) : derived;
+    ? applyDerivedProfile(completed, now, weighInKg, completed.trainingWeekdays ?? [], eligibility) : derived;
   const shift = state.firstMealTime ? shiftForFirstMeal(state.firstMealTime, pinned) : null;
   return { ...completed, ...(shift !== null ? { shiftMinutes: shift } : {}) };
 }
 
+/** The settings a save would write, with the target they lead to: pins and the latest weigh-in included. */
 export function previewCompletedSettings(
-  base: Settings, state: OnboardingState, now: Date, eligibility?: TargetEligibility,
+  base: Settings, state: OnboardingState, now: Date, eligibility?: TargetEligibility, weighInKg?: number | null,
 ): Settings | null {
   if (missingProfileFields(state, eligibility).length > 0) return null;
-  try { return buildCompletedSettings(base, state, now, eligibility); }
-  catch (error) { if (error instanceof AdultOnlyError) return null; throw error; }
+  try {
+    const done = buildCompletedSettings(base, state, now, eligibility, weighInKg);
+    return applyDerivedProfile(done, now, weighInKg, done.trainingWeekdays ?? [], eligibility);
+  } catch (error) { if (error instanceof AdultOnlyError) return null; throw error; }
 }
 export const changedPlanFields = (base: Settings, completed: Settings): PlanField[] =>
-  (["trainingKcal", "restKcal", "proteinG"] as const).filter((f) => base[f] !== completed[f]);
+  PLAN_FIELDS.filter((f) => base[f] !== completed[f]);
 export const buildSkippedSettings = (base: Settings, now: Date): Settings => ({ ...base, onboardedAt: now.toISOString() });
 type ConstraintPatch = Omit<ConstraintsPut, "baseRev">;
 const FLAG_ALLERGENS: Partial<Record<PreferenceFlag, string[]>> = {

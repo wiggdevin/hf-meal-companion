@@ -5,7 +5,7 @@ import type { Food } from "@/lib/foods";
 const fx = vi.hoisted(() => ({
   foods: {} as Record<string, Food>,
   settings: { countryCode: "US", mealsPerDay: 3, dietPrefs: null } as Record<string, unknown>,
-  ranked: false, accept: vi.fn(), rename: vi.fn(), addLine: vi.fn(), preview: vi.fn(), create: vi.fn(),
+  pantry: [] as { name: string; confirmedGrams?: number | null }[], ranked: false, accept: vi.fn(), rename: vi.fn(), addLine: vi.fn(), preview: vi.fn(), create: vi.fn(),
 }));
 const account = { userId: "u1", epoch: 1 };
 vi.mock("@/lib/device/account", () => ({
@@ -27,12 +27,13 @@ vi.mock("@/lib/shopping/build-rank-client", () => ({
     : { items, provenance: { ai: false, source: "app" } },
 }));
 vi.mock("@/lib/shopping-client", () => ({
-  listPantry: async () => [{ name: "Oats" }],
+  shoppingAnswerStatus: (e: { status?: number }) => e.status ?? null,
+  listPantry: async () => fx.pantry,
   createShoppingPeriod: (...a: unknown[]) => fx.create(...a), previewShopping: (...a: unknown[]) => fx.preview(...a),
   acceptShopping: (...a: unknown[]) => fx.accept(...a), addManualShoppingLine: (...a: unknown[]) => fx.addLine(...a),
 }));
 vi.mock("@/lib/shopping/list-client", () => ({ renameShoppingPeriod: (...a: unknown[]) => fx.rename(...a) }));
-import BuildListCard, { listLocale } from "@/components/shopping/BuildListCard";
+import BuildListCard, { listLocale, loadDeck } from "@/components/shopping/BuildListCard";
 const food = (id: string, name: string, status: Food["status"]) => ({
   id, name, role: "protein", unit: "g", perUnit: { protein: 1, carbs: 0, fat: 0 }, status, updatedAt: "2026-10-01T00:00:00Z",
 }) as Food;
@@ -55,7 +56,7 @@ const NO_RECIPES = new Error("No recipes fit these days.");
 beforeEach(() => {
   fx.foods = { eggs: food("eggs", "Eggs", "eats"), lentils: food("lentils", "Lentils", "eats"),
     peanuts: food("peanuts", "Peanuts", "avoid"), milk: food("milk", "Milk", "eats"), tofu: food("tofu", "Tofu", "eats") };
-  fx.ranked = false;
+  fx.ranked = false; fx.pantry = [{ name: "Oats" }];
   fx.preview.mockReset().mockResolvedValue({ previewId: "p1", blockingIssues: [],
     choices: [choice("meal-1", "r1", "Shakshuka"), choice("meal-3", "r2", "Dal")] });
   fx.accept.mockReset().mockResolvedValue({ period: { id: "period-1", revision: 1 }, lines: [] });
@@ -65,6 +66,11 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 describe("BuildListCard", () => {
+  it("offers a food again once its pantry amount is 0", async () => {
+    fx.pantry = [{ name: "Tofu", confirmedGrams: 0 }, { name: "Eggs", confirmedGrams: 120 }, { name: "Milk", confirmedGrams: null }];
+    const names = (await loadDeck(account as Parameters<typeof loadDeck>[0])).cards.map((c) => c.name);
+    expect(["Tofu", "Eggs", "Milk"].map((n) => names.includes(n))).toEqual([true, false, false]);
+  });
   it("collapsed with Start, opens the flow in place on Budget/USD, discards on Close, retains currency", async () => {
     const { container } = render(<BuildListCard />);
     expect(screen.getByRole("heading", { name: "Have AI build my list" })).toBeTruthy();
@@ -119,6 +125,21 @@ describe("BuildListCard", () => {
       fx.addLine.mockRejectedValue(new Error("offline")); await open(); await toSave(); await click("Close");
       expect(events).toEqual(["shopping-list-saved:period-1"]);
     }));
+  it.each([404, 409, 422])("saves a new plan after the server refused the old one (%i), but not after a lost answer", async (status) => {
+    const replan = (told: string | RegExp) => { has(told); return go("Change days", "Plan these days", "Yes to the rest", "Next: stores", "Skip", "Save list"); };
+    const tryTwice = async (first: Error, told: string | RegExp) => {
+      fx.accept.mockReset().mockRejectedValueOnce(first).mockResolvedValue({ period: { id: "period-1", revision: 1 }, lines: [] });
+      fx.preview.mockResolvedValueOnce({ previewId: "p1", blockingIssues: [], choices: [choice("meal-1", "r1", "Shakshuka")] })
+        .mockResolvedValueOnce({ previewId: "p2", blockingIssues: [], choices: [choice("meal-1", "r1", "Shakshuka")] });
+      await open(); await toSave(); await replan(told);
+      return fx.accept.mock.calls.map(([previewId, requestId]) => [previewId, requestId]);
+    };
+    const refused = await tryTwice(Object.assign(new Error("refused"), { status }), "This plan is out of date. Tap Change days to plan again.");
+    expect(refused.map(([previewId]) => previewId)).toEqual(["p1", "p2"]); expect(refused[0][1]).not.toBe(refused[1][1]);
+    has("List saved. It's open below."); cleanup();
+    expect((await tryTwice(new Error("timeout"), "timeout")).map(([previewId]) => previewId)).toEqual(["p1"]);
+    has(/may have saved on the last try/);
+  });
   it("handles meal-plan failure (retry days or foods-only save) and AI ranked badge", async () => {
     fx.preview.mockRejectedValueOnce(NO_RECIPES);
     await open(); await go("Skip", "Yes to the rest", "Next: meals");
@@ -135,6 +156,22 @@ describe("BuildListCard", () => {
     fx.ranked = true; await open(); await click("Skip");
     has("AI ranked"); expect(screen.queryByText("In your usual order")).toBeNull();
   });
+  it("the Dash sheet stays open while a save runs, and closing a part-way save opens the saved list", () =>
+    withEvents(["shopping-list-saved", "recipe-plan-accepted"], async (events) => {
+      let fail!: () => void;
+      fx.addLine.mockImplementation(() => new Promise((_r, rej) => { fail = () => rej(new Error("offline")); }));
+      render(<BuildListCard variant="hero" />); await click("Have Dash build my list");
+      await screen.findByRole("button", { name: "Skip" }); await toSave();
+      const closeAll = async () => {
+        await act(async () => { fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }); });
+        for (const b of screen.queryAllByRole("button", { name: "Close" })) await act(async () => { fireEvent.click(b); });
+      };
+      await closeAll(); expect([Boolean(screen.queryByRole("dialog")), events]).toEqual([true, []]);
+      fx.addLine.mockRejectedValue(new Error("offline")); await act(async () => { fail(); });
+      has("Your list is saved, but a few things did not finish.");
+      await act(async () => { fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }); });
+      expect([screen.queryByRole("dialog"), events]).toEqual([null, ["recipe-plan-accepted", "shopping-list-saved:period-1"]]);
+    }));
 });
 describe("listLocale", () => {
   afterEach(() => window.localStorage.clear());

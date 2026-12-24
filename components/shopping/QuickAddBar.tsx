@@ -1,9 +1,9 @@
 "use client";
-import { useState } from "react";
+import { useState, type ClipboardEvent } from "react";
 import { errMsg } from "@/components/shopping/shared";
 import ActionFeedbackToast, { useActionFeedback } from "@/components/ui/ActionFeedback";
 import Button from "@/components/ui/Button";
-import { planQuickAdd, quickAddParts } from "@/lib/shopping/quick-add";
+import { copiedNames, planQuickAdd, quickAddParts } from "@/lib/shopping/quick-add";
 import type { ShoppingLine } from "@/lib/shopping/types";
 
 const key = (n: string) => n.trim().toLocaleLowerCase().replace(/\s+/g, " ");
@@ -36,6 +36,14 @@ export default function QuickAddBar({ lines, onAdd, label = "Add something else"
       failureMessage: (c) => errMsg(c, "Those items didn't save.") });
     setBusy(false); if (out.ok) setText((c) => c === sent ? plan.rest : c);
   }
+  /** A one-line box drops line breaks, so the title and headings of a list copied from here would become foods. */
+  function onPaste(e: ClipboardEvent<HTMLInputElement>) {
+    const { value, selectionStart, selectionEnd } = e.currentTarget, names = copiedNames(e.clipboardData.getData("text"));
+    if (!names.length) return;
+    e.preventDefault();
+    const typed = `${value.slice(0, selectionStart ?? value.length)}${value.slice(selectionEnd ?? value.length)}`.trim();
+    setText([typed, ...names.map((n) => `☐ ${n}`)].filter(Boolean).join(" "));
+  }
   const putBack = (l: ShoppingLine) => {
     onUncheck?.(l); setText((c) => quickAddParts(c).filter((p) => key(p.name) !== key(l.name)).map((p) => p.text).join(", "));
   };
@@ -43,7 +51,7 @@ export default function QuickAddBar({ lines, onAdd, label = "Add something else"
     <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); void addTyped(); }}>
       <label className={`flex flex-1 flex-col gap-1 ${compact ? "text-tiny" : "text-sm"}`}>{label}
         <input className="well min-h-11 w-full px-3" value={text} enterKeyHint="done" autoComplete="off"
-          placeholder={placeholder} onChange={(e) => setText(e.target.value)} /></label>
+          placeholder={placeholder} onPaste={onPaste} onChange={(e) => setText(e.target.value)} /></label>
       <Button type="submit" disabled={busy || !plan.items.length}>{matches.length && plan.items.length ? "Add new" : "Add"}</Button>
     </form>
     {matches.length > 0 && <div className="shop-matches" role="group" aria-label="On your list">

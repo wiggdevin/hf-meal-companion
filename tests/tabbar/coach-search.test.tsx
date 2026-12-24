@@ -203,6 +203,14 @@ describe("the JADOS bubble away from /coach and coach-off", () => {
     expect([state.push.mock.calls.length, Boolean(dlg()), expanded()]).toEqual([0, true, "false"]);
   });
 
+  it("drops a photo that never reached a chat when that chat closes", async () => {
+    const { container, unmount } = mountOpen("/"); openTray(); click("Take a photo"); pickPhoto(container, "dinner.jpg");
+    expect(dlg()).toBeTruthy(); fireEvent.keyDown(field(), { key: "Escape" }); await waitFor(() => expect(qDlg()).toBeNull());
+    unmount(); const got: DockIntent[] = [];
+    render((() => { const C = () => (useDockIntents((i) => { got.push(i); }, true), null); return <C />; })());
+    expect(got).toEqual([]);
+  });
+
   it.each([["/coach", "how much protein is left today?"], ["/", "what should I eat for dinner"]])(
     "with coach off on %s, keeps draft and shows unavailable", (path, text) => {
       state.caps = { coach: false, scan: false, captureMethods: ["photo"] };

@@ -5,7 +5,7 @@ import { EGG, RICE, entry, item } from "./relog-fixtures";
 
 const s = vi.hoisted(() => ({
   days: {} as Record<string, { extras: LoggedFood[] }>, account: { userId: "u1", epoch: 1 }, live: true,
-  storage: new Map<string, string>(), tombstones: new Set<string>(),
+  storage: new Map<string, string>(), tombstones: new Set<string>(), rows: new Map<string, { deleted_at: string | null } | Error>(),
   server: new Map<string, { rev: number; date: string | null } | "gone" | "unreadable">(),
 }));
 vi.mock("@/lib/device/account", () => ({
@@ -16,6 +16,10 @@ vi.mock("@/lib/device/account-storage", () => ({
   readAccountItem: (h: { userId: string }, k: string) => s.storage.get(`${h.userId}:${k}`) ?? null,
   writeAccountItem: (h: { userId: string }, k: string, v: string) => (s.storage.set(`${h.userId}:${k}`, v), true),
 }));
+vi.mock("@/lib/sync/idb", () => ({ allOps: async () => [], getRow: async (_h: unknown, _e: string, id: string) => {
+  const row = s.rows.get(id); if (row instanceof Error) throw row;
+  return row ?? (Object.values(s.days).some((day) => day.extras.some((e) => e.id === id)) ? { deleted_at: null } : undefined);
+} }));
 vi.mock("@/lib/store", () => ({ getDay: (d: string) => s.days[d], loadStore: () => ({ days: s.days }) }));
 vi.mock("@/lib/log-commit-client", () => ({ commitLogEntry: vi.fn(),
   committedEntry: (d: string, fb: LoggedFood) => s.days[d]?.extras.find((e) => e.id === fb.id) ?? fb }));
@@ -61,7 +65,7 @@ const idsOf = (b: RelogBatch) => b.receipts.map((r) => [r.entryId, ...r.itemIds]
 const st = (b: RelogBatch) => b.receipts.map((r) => r.state);
 beforeEach(() => {
   s.days = {}; s.account = { userId: "u1", epoch: 1 }; s.live = true;
-  s.storage.clear(); s.tombstones.clear(); s.server.clear();
+  s.storage.clear(); s.tombstones.clear(); s.server.clear(); s.rows.clear();
 });
 
 describe("planRelog & runRelog", () => {
@@ -84,6 +88,27 @@ describe("planRelog & runRelog", () => {
       [["done", 3], ["done", 3]], "Logged Eggs, Rice bowl."]);
   });
 
+  it("logs again under new ids once the durable entry was deleted, on this phone or another", async () => {
+    const first = (await go([eggs, toast], () => ({ status: "queued" }), { durableKey: KEY })).done;
+    const [eggsId, toastId] = first.receipts.map((r) => r.entryId);
+    s.days[DAY].extras = s.days[DAY].extras.filter((e) => e.id !== eggsId);
+    const again = await go([eggs, toast], () => ({ status: "queued" }), { durableKey: KEY });
+    expect([st(again.done), again.commit.mock.calls.length, again.done.receipts[1].entryId]).toEqual([["done", "replayed"], 1, toastId]);
+    expect(again.done.receipts[0].entryId).not.toBe(eggsId);
+    expect(s.days[DAY].extras.map((e) => e.id).sort()).toEqual([toastId, again.done.receipts[0].entryId].sort());
+    s.days = {}; s.account = { userId: "u2", epoch: 2 };
+    const other = await plan([eggs], { durableKey: KEY });
+    expect(other.receipts[0].generation).toBe(0);
+  });
+  it.each([
+    ["a live row", { deleted_at: null }, true, true], ["a row that cannot be read", new Error("blocked"), true, true],
+    ["no row, never logged here", undefined, false, true], ["a deleted row, logged on another phone", { deleted_at: "x" }, false, false],
+  ])("with no card and %s, keeps or changes the id", async (_name, row, loggedHere, same) => {
+    const first = loggedHere ? (await go([eggs], () => ({ status: "queued" }), { durableKey: KEY })).done : await plan([eggs], { durableKey: KEY });
+    const id = first.receipts[0].entryId;
+    s.days = {}; if (row) s.rows.set(id, row);
+    expect((await plan([eggs], { durableKey: KEY })).receipts[0].entryId === id).toBe(same);
+  });
   it("continues past refusals/throws, lists reasons, and retries only failed entries", async () => {
     let refuse = true;
     const { commit, done: first } = await go([eggs, bowl, toast], (r) =>

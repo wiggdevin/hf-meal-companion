@@ -51,7 +51,9 @@ export default function PantryPanel({
     {children}
     {!pantry.length ? <p className="ground-muted m-0 text-sm">Nothing in your pantry yet.</p>
       : <ul className="shop-divided-list m-0 flex list-none flex-col gap-2 p-0 text-sm">{pantry.map((item) => {
-        const fullGrams = fullMap[item.id] ?? null; const summary = formatLevelSummary(item.confirmedGrams, fullGrams);
+        // More in stock than one pack holds: the kept size is of an older, smaller pack, so ask again.
+        const pack = fullMap[item.id] ?? null, fullGrams = pack !== null && Math.round(item.confirmedGrams ?? 0) > pack ? null : pack;
+        const summary = formatLevelSummary(item.confirmedGrams, fullGrams);
         const open = expandedId === item.id; const panelId = `pantry-level-${item.id}`;
         return <li key={item.id} className="flex flex-col"><div className="flex min-h-11 items-center justify-between gap-2">
           <div className="flex min-w-0 flex-1 flex-col gap-1 py-1">
@@ -68,7 +70,7 @@ export default function PantryPanel({
             className="tap flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted">
             <X size={16} aria-hidden="true" /></button>}</div>
           {onUpdateGrams && <DisclosurePanel id={panelId} open={open} keepMounted={false} className="pb-2 pt-1">
-            <PantryLevelChips itemName={item.name} grams={item.confirmedGrams} fullGrams={fullGrams} disabled={savingId === item.id}
+            <PantryLevelChips itemName={item.name} grams={item.confirmedGrams} fullGrams={fullGrams} disabled={savingId === item.id} packOnApply
               onSelectLevel={(_l: PantryLevelKey, g, full) => void saveAmount(item, g, full)}
               onCustomGrams={(g) => void saveAmount(item, g)} /></DisclosurePanel>}</li>;
       })}</ul>}

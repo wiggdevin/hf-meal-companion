@@ -41,8 +41,8 @@ function PolicyPill({ item }: { item: EditedItem }) {
     <span className="rounded-full" style={{ width: 6, height: 6, background }} /><span className={SECTION}>{copy}</span>
   </span></span>;
 }
-function ItemRow({ item, portions, firstRef, onEdit }: {
-  item: EditedSanityItem; portions: CachedPortion[]; firstRef?: React.RefObject<HTMLDivElement | null>;
+function ItemRow({ item, portions, isLabel, firstRef, onEdit }: {
+  item: EditedSanityItem; portions: CachedPortion[]; isLabel: boolean; firstRef?: React.RefObject<HTMLDivElement | null>;
   onEdit: (patch: Record<string, unknown>) => void;
 }) {
   const def = portions.find((p) => p.isDefault);
@@ -51,7 +51,7 @@ function ItemRow({ item, portions, firstRef, onEdit }: {
     <div className="flex items-start justify-between gap-3">
       <div className="flex min-w-0 flex-col gap-0.5">
         <span className="truncate text-caption font-normal">{item.label}</span>
-        {item.foodRefId === null && <span className={META}>No match yet. Choose one below, or remove it.</span>}
+        {item.foodRefId === null && !isLabel && <span className={META}>No match yet. Choose one below, or remove it.</span>}
         {item.confidence < LOW_CONFIDENCE && <span className={SECTION}>Best guess. Check it.</span>}
       </div><PolicyPill item={item} />
     </div>
@@ -96,6 +96,14 @@ export default function CaptureDraftEditor({
     if (autoFocusGrams && draft.proposal.method === "photo") firstGrams.current?.querySelector("button")?.focus();
   }, [autoFocusGrams, draft.proposal.method]);
   const edit = (seq: number, patch: Record<string, unknown>) => setEdits((c) => ({ ...c, [seq]: { ...c[seq], ...patch } }));
+  // Another match replaces the label, so the button is off then; a tap takes the label back.
+  const toggleLabel = () => {
+    setSaveLabel(labelSeq === null);
+    const first = items[0];
+    if (labelSeq === null && first) edit(first.seq, { foodRefId: undefined, label: undefined, catalogFoodRevisionId: undefined,
+      qty: undefined, unit: undefined, portionId: undefined, removed: undefined,
+      ...(edits[first.seq]?.foodRefId && first.portionId !== null ? { grams: undefined } : {}) }); // The other food's portion.
+  };
   const portionsOf = (item: EditedSanityItem): CachedPortion[] =>
     item.foodRefId === draft.proposal.items.find((r) => r.seq === item.seq)?.foodRefId ? draft.portions[item.seq] ?? []
       : selectedRevision(item, draft)?.portions.filter((p) => Number.isFinite(p.gramWeight) && p.gramWeight > 0) ?? [];
@@ -114,7 +122,7 @@ export default function CaptureDraftEditor({
       </div>)}
       <p className={`m-0 px-1.5 ${META}`}>Optional. You can set the grams below instead.</p>
     </div>}
-    {items.filter((i) => !i.removed).map((item, i) => <ItemRow key={item.seq} item={item} portions={portionsOf(item)}
+    {items.filter((i) => !i.removed).map((item, i) => <ItemRow key={item.seq} item={item} portions={portionsOf(item)} isLabel={item.seq === labelSeq}
       firstRef={i === 0 ? firstGrams : undefined} onEdit={(patch) => edit(item.seq, patch)} />)}
     {projection && kept.length > 0 && (added ? <ProjectedDayTotals projection={projection} added={added} />
       : <p role="status" className="m-0 text-caption text-muted">Resolve each food and portion to preview day totals.</p>)}
@@ -125,8 +133,8 @@ export default function CaptureDraftEditor({
         {labelFood.ingredientsText && <span className={META}>{labelFood.ingredientsText}</span>}
         <AllergenFindingLines findings={labelFood.allergenWarnings ?? []} />
       </div>
-      <button type="button" onClick={() => setSaveLabel((v) => !v)} aria-pressed={saveLabel}
-        className={`tap h-11 self-start px-1 ${SECTION}`}>{saveLabel ? "Saving as my food" : "Save as my food"}</button>
+      <button type="button" onClick={toggleLabel} aria-pressed={labelSeq !== null}
+        className={`tap h-11 self-start px-1 ${SECTION}`}>{labelSeq !== null ? "Saving as my food" : "Save as my food"}</button>
     </div>}
     {draft.details && kept.length > 0 && <CaptureMealDetails spec={draft.details} value={details} onChange={setDetails} />}
     {draft.canEditSlot !== false && slot !== undefined && <DraftSlotPicker value={slot} onChange={setSlot} />}

@@ -4,7 +4,7 @@ import type { CoachAction } from "@/lib/coach/actions";
 import { logCommitPolicyIssues, markLoggedActions, RULES_UNREADABLE_MESSAGE } from "@/lib/coach/log-policy";
 import { suggestionFoodIdentity, type SuggestionEvidence } from "@/lib/coach/suggest-policy";
 import { adviseGroundedListActions } from "@/lib/server/coach-role-advice";
-import { searchExactUserFood } from "@/lib/server/coach-ports";
+import { searchExactUserFoods } from "@/lib/server/coach-ports";
 import { jevAssertions, type JevPersistedEvidence } from "@/scripts/eval/coach-streak-jev";
 import { TEST_PROFILE as DEFAULT_PROFILE } from "@/tests/helpers/constraint-profile";
 import { queryChain } from "./_w4c3_streak_harness";
@@ -95,12 +95,12 @@ describe("streak: role-less custom food advice", () => {
   it("grounds exact account-scoped custom food and attaches confirmable advice without saving role", async () => {
     const admin = {
       from: vi.fn((table: string) => queryChain(table === "user_foods"
-        ? { data: { id: "user-food-1", name: "Blue pea crunch", brand: null,
-          per_100g: { energy_kcal: 167, protein: 30, carbohydrate: 5, fat_total: 3 }, allergen_tags: [] }, error: null }
-        : { data: { status: "avoid" }, error: null })),
+        ? null : { data: { status: "avoid" }, error: null }, table === "user_foods"
+        ? { data: [{ id: "user-food-1", name: "Blue pea crunch", brand: null,
+          per_100g: { energy_kcal: 167, protein: 30, carbohydrate: 5, fat_total: 3 }, allergen_tags: [] }], error: null } : undefined)),
       rpc: vi.fn(async () => ({ data: "food-ref-1", error: null })),
     };
-    expect(await searchExactUserFood(admin as never, "user-1", "Blue pea crunch")).toMatchObject({
+    expect((await searchExactUserFoods(admin as never, "user-1", "Blue pea crunch", async () => DEFAULT_PROFILE))[0]).toMatchObject({
       foodRefId: "food-ref-1", name: "Blue pea crunch", catalogFoodRevisionId: null,
       proteinPer100g: 30, carbsPer100g: 5, fatPer100g: 3, prefStatus: "avoid",
     });
@@ -186,6 +186,21 @@ describe("streak: cached Jev facets mark logs without refusing them", () => {
         ingredientsTextIsLabel: true }),
     }), { avoid_allergens: [], avoid_food_ref_ids: [], banned_categories: [] });
     expect(granola.notices).toEqual(["Not verified: Granola (your vegetarian preference)."]);
+  });
+
+  it.each([
+    [["halal"], [], "Banana", "your halal preference"], [["kosher"], [], "Banana", "your kosher preference"],
+    [["no_soy", "kosher"], [], "Banana", "your kosher preference"], [["halal"], ["gluten"], "Oats", "check the label for gluten"],
+  ] as const)("names the real reason for %j with allergies %j", async (flags, avoid, name, reason) => {
+    const res = await mark([logAct([{ ...itemBase, name }])], READY([...flags], { "ref:food-ref-1": facts({ foodName: name }) }),
+      { ...DEFAULT_PROFILE, avoid_allergens: [...avoid] });
+    expect(res.notices).toEqual([`Not verified: ${name} (${reason}).`]);
+  });
+
+  it.each(["no_soy", "halal", "kosher"] as const)("names the kind of tuna in pregnancy before the diet %s", async (flag) => {
+    const res = await mark([logAct([{ ...itemBase, name: "Tuna" }])], READY([flag], { "ref:food-ref-1": facts({ foodName: "Tuna" }) }),
+      { ...DEFAULT_PROFILE, avoid_allergens: [], conditions: ["pregnant"] });
+    expect(res.notices).toEqual(["Not verified: Tuna (check the label for the kind of tuna)."]);
   });
 
   it("handles commit-time soy name vs Jev facet, unavailable evidence, allergens, and tuna mercury", () => {

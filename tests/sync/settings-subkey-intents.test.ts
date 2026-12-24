@@ -64,7 +64,7 @@ describe("settings intent algebra (W5b-2, W3)", () => {
       .toEqual({ add: ["korean", "african"], remove: ["italian"] });
     const second = { ...OZ, flags: [] };
     expect(f({ diet_prefs: OZ }, f({ diet_prefs: OLD }, [], { diet_prefs: OZ }), { diet_prefs: second }))
-      .toEqual([{ key: "diet_prefs", value: second, sub: ["water", "flags"] }]);
+      .toEqual([{ key: "diet_prefs", value: second, sub: ["water", "flags"], flags: { add: [], remove: ["no_gluten"] } }]);
     const merged = mergeIntents([{ key: "diet_prefs", value: OZ, sub: ["water"] }],
       [{ key: "diet_prefs", value: second, sub: ["flags"] }]);
     expect(p({ diet_prefs: CONF }, merged).diet_prefs).toEqual({ ...CONF, water: { unit: "oz" }, flags: [] });
@@ -83,7 +83,10 @@ describe("settings intent algebra (W5b-2, W3)", () => {
     expect(sub.sub?.sort()).toEqual(["water", "widget"]);
     expect(p({ diet_prefs: CONF }, [sub]).diet_prefs).toEqual({ flags: ["no_gluten"], taste: CONF.taste, widget: { ring: "p" } });
     expect(f({ diet_prefs: OLD }, [], { diet_prefs: null })).toEqual([{ key: "diet_prefs", value: null }]);
-    expect(f({ diet_prefs: null }, [], { diet_prefs: OLD })).toEqual([{ key: "diet_prefs", value: OLD }]);
+    // The first diet is saved in full, and beside one that another phone saved first.
+    const first = f({ diet_prefs: null }, [], { diet_prefs: OLD });
+    expect(p({ diet_prefs: null }, first).diet_prefs).toEqual(OLD);
+    expect(p({ diet_prefs: { flags: ["halal"], text: "No ham" } }, first).diet_prefs).toEqual({ ...OLD, flags: ["halal", "no_gluten"], text: "No ham" });
     expect(f({ slot_times: { a: "08:00" } }, [], { slot_times: { a: "09:00" } }))
       .toEqual([{ key: "slot_times", value: { a: "09:00" } }]);
     const whole: SettingsIntent = { key: "diet_prefs", value: OLD };
@@ -92,7 +95,9 @@ describe("settings intent algebra (W5b-2, W3)", () => {
     expect(p({ diet_prefs: null }, [{ key: "diet_prefs", value: OLD, sub: ["water"] }]).diet_prefs).toEqual({ water: { unit: "ml" } });
     expect(normalizeBaseline({ row: {}, rev: 1, generation: 1, sent: null,
       intents: [{ key: "diet_prefs", value: OLD, sub: [1] }, { key: "cuisines", value: ["korean"], delta: { add: [2] } }] })?.intents)
-      .toEqual([{ key: "diet_prefs", value: OLD }, { key: "cuisines", value: ["korean"] }]);
+      .toEqual([...first, { key: "cuisines", value: ["korean"], delta: { add: ["korean"], remove: [] } }]);
+    expect(normalizeBaseline({ row: {}, rev: 1, generation: 1, sent: null,
+      intents: [{ key: "diet_prefs", value: OLD, sub: ["flags"], flags: { add: [2] } }] })?.intents).toEqual(first);
 
     const base = { cuisines: ["italian"], diet_prefs: OLD };
     const intents = f(base, [], { cuisines: ["italian", "korean"], diet_prefs: OZ });

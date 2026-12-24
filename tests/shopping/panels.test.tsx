@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Shopping panels (S4/S5), F4/F5/F9, UI audit (§4), pick-list/section-move, shop-by-store (S8), shop-mode (D11), and rule marks. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
 import ShoppingView from "@/components/ShoppingView";
 import ShoppingList, { type ShoppingListActions } from "@/components/ShoppingList";
@@ -120,6 +120,24 @@ describe("Shopping panels (S4/S5), F4/F5/F9, UI audit (§4), and pick list", () 
     expect([within(tbl).queryByRole("row", { name: /Eggs/ }), Boolean(within(tbl).getByRole("row", { name: /Soap/ }))])
       .toEqual([null, true]);
   });
+  it("pastes a list copied from the app as its foods, without the title and headings", async () => {
+    const copied = listAsText("Shopping 20 Dec – 26 Dec", [mkPlanLine({ id: "r", name: "Rice, white", buyGrams: 400, storePlaceId: "s1" }),
+      mkPlanLine({ id: "m", name: "Milk", checked: true })], { stores: [{ placeId: "s1", name: "Harbor Market" }] });
+    const onAdd = vi.fn().mockResolvedValue(undefined); render(<QuickAddBar lines={[]} onAdd={onAdd} />);
+    const box = lbl("Add something else"), paste = (text: string) => fireEvent.paste(box, { clipboardData: { getData: () => text } });
+    fill("Add something else", "eggs");
+    expect([paste(copied), box.value]).toEqual([false, "eggs ☐ Rice, white ☐ Milk"]);
+    clickBtn("Add"); await fTxt("3 items added.");
+    expect(onAdd).toHaveBeenCalledWith(["eggs", "Rice, white", "Milk"]);
+    // Anything else goes in as it is, also a copied list that somebody added foods to.
+    expect(["oat milk, bread", "oat milk\nbread", "Recipe\n\noat milk", `${copied}\nbutter`, `${copied}\n\nbutter\noat milk`,
+      "Groceries\n\nmilk\nbread\n☐ eggs", "Week\n\n☐ Milk\n\nbutter\n☐ Eggs"].map(paste)).toEqual(Array(7).fill(true));
+    // What was typed after the cursor stays its own food, and a paste replaces what is selected.
+    fill("Add something else", "eggs, bread"); box.setSelectionRange(4, 4);
+    expect([paste("Week\n\n☐ Milk"), box.value]).toEqual([false, "eggs, bread ☐ Milk"]);
+    fill("Add something else", "old text"); box.setSelectionRange(0, 8);
+    expect([paste("Week\r\n\r\n☐ Milk\r\n\r\nIn cart\r\n☑ Rice"), box.value]).toEqual([false, "☐ Milk ☐ Rice"]);
+  });
   it("holds UI audit §4 fixes: quick-add cap, queued untick, monthly ticks, planner validation, and labels", async () => {
     const plan = planQuickAdd(["beans", ...Array.from({ length: 25 }, (_, i) => `item ${i + 1}`)].join(", "), [mkPlanLine()]);
     expect([plan.items.length, plan.rest, plan.duplicates]).toEqual([MAX_QUICK_ITEMS, "item 21, item 22, item 23, item 24, item 25", 1]);
@@ -214,6 +232,10 @@ describe("Shopping panels (S4/S5), F4/F5/F9, UI audit (§4), and pick list", () 
     clickBtn("Add Eggs to list"); expect(onToggle).toHaveBeenCalledOnce();
     v.rerender(<PickRow item={item({ onList: true, removable: { id: "l1" } as ShoppingLine })} last busy={false} onToggle={onToggle} />);
     expect([btn("Take Eggs off the list").getAttribute("aria-pressed"), Boolean(txt(/On list/))]).toEqual(["true", true]);
+    // While it saves the row is on the list and not yet removable. It must keep the keyboard focus.
+    v.rerender(<PickRow item={item({ onList: true })} last busy onToggle={onToggle} />); const saving = btn("Take Eggs off the list");
+    expect([saving.disabled, saving.getAttribute("aria-disabled"), saving.getAttribute("aria-busy")]).toEqual([false, "true", "true"]);
+    v.rerender(<PickRow item={item({ onList: true })} last busy={false} onToggle={onToggle} />); expect(saving.disabled).toBe(true);
     v.rerender(<PickRow item={item({ ruleMark: { verdict: "blocked",
       reason: "Eggs are an allergen for you." } })} last busy={false} onToggle={vi.fn()} />);
     expect([qBtn("Add Eggs to list"), Boolean(txt(/allergen/))]).toEqual([null, true]);
@@ -433,5 +455,14 @@ describe("rule marks across UI components", () => {
     render(<ShoppingTodayCard enabled today="2026-10-02" />); expect(await fTxt("2 to buy")).toBeTruthy();
     expect(txt("Off your rules").closest("[data-rule-mark]")?.getAttribute("title")).toBe(blocked.reason);
     expect(screen.getAllByText(blocked.reason).some((el) => !el.classList.contains("sr-only"))).toBe(true);
+  });
+  it("Confirm stock starts from what the pantry holds, not from the part this list uses", async () => {
+    const actions = viewActions(); const line = mkPlanLine({ needGrams: 300, confirmedStockGrams: 300, buyGrams: 0 });
+    const view = (pantry: PantryItem[]) => <ShoppingView period={PERIOD} lines={[line]} pantry={pantry} initialDraft={DRAFT} actions={actions} />;
+    const v = render(view([mkPantry({ confirmedGrams: 1000 })])); clickBtn("Details for Beans");
+    expect(lbl("Have already (grams)").value).toBe("1000"); clickBtn("Confirm stock");
+    await waitFor(() => expect(actions.confirmPantry).toHaveBeenCalledWith(line, 1000));
+    v.rerender(view([mkPantry({ confirmedGrams: 800, revision: 2 })])); expect(lbl("Have already (grams)").value).toBe("800");
+    v.rerender(view([])); expect([lbl("Have already (grams)").value, btn("Confirm stock").disabled]).toEqual(["", true]);
   });
 });

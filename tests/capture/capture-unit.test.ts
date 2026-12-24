@@ -77,6 +77,19 @@ describe("quantity parsing, portion matching, and gram conversion", () => {
       [1, "cup", "2 cups", 480, 240], [2, "cup", "2 cups, chopped", 300, 300],
       [3, "slice", "1 1/2 slices", 45, 90], [1, "cup", "½ cup", 120, 240], [1, "cup", "1½ cups", 360, 240],
     ] as const) expect(gramsFor(qty, unit, [{ id: 1, description: desc, gramWeight }])).toBe(exp);
+    const rows = (...labels: [string, number][]) => labels.map(([description, gramWeight], i) => ({ id: i + 1, description, gramWeight }));
+    for (const [qty, unit, portions] of [
+      [10, "whole", rows(["1 cup, whole", 143], ["1 oz (23 whole kernels)", 28.35])],
+      [5, "slice", rows(["0.5 cup slices", 52], ["1 cup (about 17 slices)", 120])],
+      [3, "piece", rows(["1 cup pieces", 165], ["1 oz (8 pieces)", 28.35])],
+      [1, "fl oz", rows(["1 cup (8 fl oz)", 244])], [1, "cup", rows(["1 serving 1/2 cup", 87], ["1 bowl (2 cups)", 480])],
+    ] as const) expect([gramsFor(qty, unit, portions), matchPortion(unit, portions)], `${qty} ${unit}`).toEqual([null, null]);
+    for (const [qty, unit, portions, exp] of [
+      [3, "slice", rows(["1 cup, pieces or slices", 70], ["1 slice", 6]), 18],
+      [2, "whole", rows(["1 cup, whole", 150], ['1 large whole (3" dia)', 182]), 364],
+      [2, "slice", rows(["1 thin slice", 20]), 40], [1, "piece", rows(["1 extra large piece", 40]), 40],
+      [1, "whole", rows(["1/2 whole", 30]), 60], [2, "slice", rows(["1 medium or thin slice", 26], ["1 thick slice", 43]), 52],
+    ] as const) expect(gramsFor(qty, unit, portions), `${qty} ${unit}`).toBe(exp);
     for (const [qty, unit, grams] of [[500, "mg", 0.5], [1, "kg", 1000], [1, "pound", 453.59237]] as const) {
       const a = parseAmount(`${captureItemSchema.parse({ label: "salt", qty, unit, grams, confidence: 0.9 }).qty} ${unit} salt`)!;
       expect(gramsFor(a.qty, a.unit, [])).toBeCloseTo(grams, 8);

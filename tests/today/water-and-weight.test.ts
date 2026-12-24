@@ -9,7 +9,7 @@ import { clampPending, createWaterScrub, SCRUB_HOLD_MS, SCRUB_SLOP_PX, scrubStep
 import { createSaveGuard, parseWeightInput, WEIGHT_INVALID_MESSAGE, WEIGHT_RANGE_MESSAGE } from "@/lib/today/weight-input";
 import { lbToKg } from "@/lib/health/units";
 import { HEALTH_DAILY_CACHE_NAME } from "@/lib/health-client";
-import { defaultSettings, getDay, loadStore, saveStore } from "@/lib/store";
+import { defaultSettings, getDay, loadStore, saveStore, updateDay } from "@/lib/store";
 import { putRow } from "@/lib/sync/idb";
 import { TargetFloorError, TargetRevisionQueuedError } from "@/lib/targets/client";
 import { resetTestAccount } from "@/tests/helpers/account";
@@ -144,6 +144,32 @@ describe("water line, morning weight, scrub, and input guards", () => {
     await expect(deleteMorningWeight("2026-09-17", { fetchImpl: async () => jsonRes({ error: "unavailable" }, 503) })).resolves.toEqual({ ok: false, reason });
     await expect(deleteMorningWeight("2026-09-17", { fetchImpl: async () => { throw new TypeError("offline"); } })).resolves.toEqual({ ok: false, reason });
     expect([headerPillLb("2026-09-17", undefined), headerPillLb("2026-09-17", 170)]).toEqual([null, 170]);
+  });
+
+  it("keeps meals, logs, pulled days and settings that change while the target request runs", async () => {
+    const TODAY = "2026-09-19", landed = rev("000000000002", 2, TODAY);
+    resetProfile();
+    let release!: () => void;
+    const slow = vi.fn(() => new Promise<{ revision: typeof landed }>((r) => { release = () => r({ revision: landed }); }));
+    const start = () => saveMorningWeight(TODAY, 170, () => {}, { fetchImpl: okWeight(), writeTargets: slow, targetDate: TODAY });
+    const run = start(); await vi.waitFor(() => expect(slow).toHaveBeenCalled());
+    const apple = { id: "e1", name: "Apple", macros: { kcal: 95, protein: 0, carbs: 25, fat: 0 }, at: `${TODAY}T10:00:00.000Z` };
+    updateDay(TODAY, { eaten: { "meal-1": `${TODAY}T08:00:00.000Z` }, extras: [apple] as never });
+    updateDay("2026-09-18", { weightLb: 169 });
+    saveStore({ ...loadStore(), settings: { ...loadStore().settings, shiftMinutes: 30 } });
+    release(); expect(await run).toBeNull();
+    expect(getDay(TODAY)).toMatchObject({ weightLb: 170, eaten: { "meal-1": `${TODAY}T08:00:00.000Z` }, extras: [apple] });
+    expect(getDay("2026-09-18")).toMatchObject({ weightLb: 169 });
+    expect(loadStore().settings).toMatchObject({ shiftMinutes: 30, activeTargetProfile: { id: landed.id } });
+
+    // Another account signs in during the request: nothing of the first one lands there.
+    resetProfile(); slow.mockClear();
+    const switched = start(); await vi.waitFor(() => expect(slow).toHaveBeenCalled());
+    bindAccount(OTHER_ACCOUNT);
+    saveStore({ ...loadStore(), days: { [TODAY]: { date: TODAY, extras: [apple] as never } } });
+    const other = loadStore();
+    release(); await switched;
+    expect(loadStore()).toEqual(other);
   });
 
   it(`handles water scrub (${SCRUB_HOLD_MS} ms) and weight input/save-guard bounds`, () => {

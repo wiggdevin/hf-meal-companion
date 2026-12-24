@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { Camera, Square, Trash2, Upload } from "lucide-react";
+import { useIsPresent } from "motion/react";
 import Sheet from "@/components/Sheet";
 import { TribeChips } from "@/components/social/CommunityOptInCard";
 import { uploadMediaToSignedUrl } from "@/components/social/media-upload";
@@ -15,6 +16,8 @@ import type { PostKind, SocialPostView, Tribe } from "@/lib/social/types";
 
 const MAX_VIDEO_SEC = 60;
 const MAX_GRAMS = 5000;
+/** The server refuses Matroska, which some browsers record by default. Best first: H.264 plays on every phone. */
+const RECORD_TYPES = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"];
 const POST_KINDS: readonly PostKind[] = ["photo", "video", "recipe", "routine", "tip"];
 const MACROS = [
   ["kcal", "post-kcal", "Calories (kcal)"], ["proteinG", "post-protein", "Protein (g)"],
@@ -26,7 +29,7 @@ type FormVals = {
   recipeTitle: string; kcal: string; proteinG: string; carbsG: string; fatG: string;
 };
 const baseMime = (raw: string | null | undefined, fb = "") => (raw ?? "").split(";")[0].trim().toLowerCase() || fb;
-const numOrNull = (s: string) => (s ? Number(s) || null : null);
+const numOrNull = (s: string) => (s ? Number(s) : null);
 
 function useCameraRecorder(onDone: (file: File, sec: number) => void, onErr: (msg: string) => void) {
   const [recording, setRecording] = useState(false);
@@ -34,60 +37,66 @@ function useCameraRecorder(onDone: (file: File, sec: number) => void, onErr: (ms
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const recRef = useRef<MediaRecorder | null>(null);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const startedRef = useRef<number | null>(null);
-  const chunksRef = useRef<BlobPart[]>([]);
+  const timerRef = useRef<ReturnType<typeof setInterval>>(undefined);
+  // Moves on whenever a recording is abandoned, so a camera or clip that arrives late is dropped.
+  const runRef = useRef(0);
 
   const stopStream = useCallback(() => {
-    if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
-    startedRef.current = null;
+    runRef.current += 1;
+    clearInterval(timerRef.current);
     for (const t of streamRef.current?.getTracks() ?? []) t.stop();
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
+    setRecording(false);
   }, []);
-  const stop = () => {
-    if (recRef.current && recRef.current.state !== "inactive") recRef.current.stop();
-    else { stopStream(); setRecording(false); }
-  };
+  // A second tap, or a timer tick, before onstop must not abandon the finished clip.
+  const stop = () => { if (recRef.current?.state === "recording") recRef.current.stop(); };
 
   async function start() {
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       onErr("Camera recording is not supported in this browser. Upload a video file instead."); return;
     }
+    const run = ++runRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: true });
+      if (run !== runRef.current) { for (const t of stream.getTracks()) t.stop(); return; }
       streamRef.current = stream;
       if (videoRef.current) videoRef.current.srcObject = stream;
-      chunksRef.current = [];
-      const rec = new MediaRecorder(stream);
+      const chunks: BlobPart[] = [];
+      const mimeType = RECORD_TYPES.find((type) => MediaRecorder.isTypeSupported?.(type));
+      const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       recRef.current = rec;
-      rec.ondataavailable = (ev) => { if (ev.data.size > 0) chunksRef.current.push(ev.data); };
+      const startedAt = Date.now();
+      rec.ondataavailable = (ev) => { if (ev.data.size > 0) chunks.push(ev.data); };
       rec.onstop = () => {
+        if (run !== runRef.current) return;
         const mime = baseMime(rec.mimeType, "video/webm");
-        const dur = startedRef.current !== null ? Math.max(1, Math.round((Date.now() - startedRef.current) / 1000)) : 1;
-        stopStream(); setRecording(false);
-        onDone(new File([new Blob(chunksRef.current, { type: mime })], "jadas-selfie.webm", { type: mime }), dur);
+        stopStream();
+        onDone(new File([new Blob(chunks, { type: mime })], "jadas-selfie.webm", { type: mime }),
+          Math.max(1, Math.round((Date.now() - startedAt) / 1000)));
       };
-      setSec(0); setRecording(true); startedRef.current = Date.now(); rec.start();
+      setSec(0); setRecording(true); rec.start();
       timerRef.current = setInterval(() => {
-        if (startedRef.current === null) return;
-        const elapsed = Math.floor((Date.now() - startedRef.current) / 1000);
+        const elapsed = Math.floor((Date.now() - startedAt) / 1000);
         setSec(elapsed);
         if (elapsed >= MAX_VIDEO_SEC) stop();
       }, 500);
     } catch {
-      stopStream(); setRecording(false);
+      if (run !== runRef.current) return;
+      stopStream();
       onErr("Could not open camera and microphone. Check permissions or upload a video file.");
     }
   }
 
-  return { videoRef, recording, sec, start, stop, stopStream, reset: () => { stopStream(); setRecording(false); } };
+  return { videoRef, recording, sec, start, stop, stopStream };
 }
 
 export default function PostComposerSheet({
-  defaultTribe = "sweet", defaultCity = "", onClose, onPublished,
+  defaultTribe = "sweet", defaultCity = "", onClose, onPublished, onFailed,
 }: {
   defaultTribe?: Tribe; defaultCity?: string; onClose: () => void; onPublished: (post: SocialPostView) => void;
+  /** The post failed after the person had closed the sheet, so the sheet can no longer say it. */
+  onFailed?: (message: string) => void;
 }) {
   const [kind, setKind] = useState<PostKind>("photo");
   const [tribe, setTribe] = useState<Tribe>(defaultTribe);
@@ -102,6 +111,9 @@ export default function PostComposerSheet({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const nextIdRef = useRef(2);
+  const present = useIsPresent();
+  const openRef = useRef(true);
+  useEffect(() => { openRef.current = present; return () => { openRef.current = false; }; }, [present]);
   const setV = (k: keyof FormVals, v: string) => setVals((p) => ({ ...p, [k]: v }));
 
   const replacePreview = (next: File | null, sec?: number) => {
@@ -113,12 +125,10 @@ export default function PostComposerSheet({
     else if (kind === "video") setKind("photo");
   };
   const {
-    videoRef, recording, sec: recordSec, start: startRec, stop: stopRec, stopStream, reset: resetCam,
+    videoRef, recording, sec: recordSec, start: startRec, stop: stopRec, stopStream,
   } = useCameraRecorder(replacePreview, setError);
-  useEffect(() => () => {
-    stopStream();
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-  }, [previewUrl, stopStream]);
+  useEffect(() => stopStream, [stopStream]);
+  useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
 
   const parsed = ings.map((r) => {
     const name = r.name.trim();
@@ -127,14 +137,18 @@ export default function PostComposerSheet({
     return { name, grams, valid, hasInput: name.length > 0 || r.grams.trim().length > 0 };
   });
   const validIngs = parsed.filter((r) => r.valid).map(({ name, grams }) => ({ name, grams }));
-  const recipeOk = kind !== "recipe" || (validIngs.length >= 1 && !parsed.some((r) => r.hasInput && !r.valid));
+  const unfinished = parsed.some((r) => r.hasInput && !r.valid);
+  const recipeOk = kind !== "recipe" || (validIngs.length >= 1 && !unfinished);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     const caption = vals.caption.trim();
     if (!caption || submitting) { if (!caption) setError("Write a short caption before posting."); return; }
-    if (!recipeOk) {
-      setError("Add at least one recipe ingredient with an explicit positive gram weight (up to 5000g)."); return;
+    if (unfinished || !recipeOk) {
+      setError("In the recipe, every ingredient needs a name and grams (up to 5000g). Finish or clear the row."); return;
+    }
+    if (MACROS.some(([k]) => Number(vals[k]) < 0 || Number(vals[k]) > (k === "kcal" ? 10000 : 1000))) {
+      setError("In the recipe, calories go from 0 to 10000, and protein, carbs and fat from 0 to 1000 g."); return;
     }
     setSubmitting(true); setError(null);
     try {
@@ -153,7 +167,8 @@ export default function PostComposerSheet({
       const tags = vals.tags.split(",").map((p) => p.trim().replace(/^#/, "")).filter(Boolean);
       const cost = vals.cost.trim() ? Number.parseFloat(vals.cost) : NaN;
       const mealCostCents = Number.isFinite(cost) && cost >= 0 ? Math.round(cost * 100) : null;
-      const hasRecipe = kind === "recipe" || vals.recipeTitle.trim().length > 0 || validIngs.length > 0;
+      const hasRecipe = kind === "recipe" || vals.recipeTitle.trim().length > 0 || validIngs.length > 0
+        || MACROS.some(([k]) => vals[k]);
       const recipePayload = hasRecipe ? {
         title: vals.recipeTitle.trim() || caption.slice(0, 120),
         kcal: numOrNull(vals.kcal), proteinG: numOrNull(vals.proteinG),
@@ -164,8 +179,13 @@ export default function PostComposerSheet({
         kind, caption, tribe, city: vals.city.trim() || null, tags, mediaPath, mimeType,
         durationSec, previewFramesBase64: frames, mealCostCents, recipePayload,
       });
-      onPublished(post); onClose();
-    } catch (c) { setError(qualityOrErrMsg(c, "Could not publish post.")); } finally { setSubmitting(false); }
+      onPublished(post);
+      // onClose closes whatever sheet is open, which is another one when the person closed this one before.
+      if (openRef.current) onClose();
+    } catch (c) {
+      const message = qualityOrErrMsg(c, "Could not publish post.");
+      if (openRef.current) setError(message); else onFailed?.(`New post: ${message}`);
+    } finally { setSubmitting(false); }
   }
 
   const patchRow = (id: number, p: { name?: string; grams?: string }) =>
@@ -211,23 +231,26 @@ export default function PostComposerSheet({
       title="New JADOS post" subtitle="Food, fitness & health · Swimwear OK · 4.5+ JADOS standard"
       onClose={() => { stopStream(); onClose(); }}
       footer={(
-        <Button type="submit" form={formId} variant="primary" block
-          disabled={submitting || recording || !recipeOk} status={submitting ? "pending" : "idle"}>
-          Publish post
-        </Button>
+        <>
+          {error && <Notice tone="error" title={error} className="mb-2" />}
+          <Button type="submit" form={formId} variant="primary" block
+            disabled={submitting || recording || !recipeOk} status={submitting ? "pending" : "idle"}>
+            Publish post
+          </Button>
+        </>
       )}
     >
       <form id={formId} onSubmit={(e) => { void handleSubmit(e); }} className="flex flex-col gap-3">
-        {error && <Notice tone="error" title={error} />}
         <TribeChips value={tribe} onChange={setTribe} label="Tribe" ariaLabel="Post tribe"
           sweetLabel="Sugar · Sweet" saltyLabel="Salt · Salty" />
         <span className="text-caption text-muted">Post type</span>
         <div role="group" aria-label="Post type" className="pill-in flex flex-wrap gap-1 rounded-full p-1">
-          {POST_KINDS.map((o) => <Chip key={o} selected={kind === o} onClick={() => setKind(o)}>{o[0].toUpperCase() + o.slice(1)}</Chip>)}
+          {POST_KINDS.map((o) => <Chip key={o} selected={kind === o} onClick={() => setKind(o)}
+            disabled={file !== null && (o === "video") !== baseMime(file.type).startsWith("video/")}>{o[0].toUpperCase() + o.slice(1)}</Chip>)}
         </div>
         <span className="text-caption text-muted">Photo or selfie video (max 60s)</span>
         <div role="group" aria-label="Media source" className="pill-in flex gap-1.5 rounded-full p-1">
-          <Chip selected={mediaMode === "upload"} onClick={() => { resetCam(); setMediaMode("upload"); }}>Upload file</Chip>
+          <Chip selected={mediaMode === "upload"} onClick={() => { stopStream(); setMediaMode("upload"); }}>Upload file</Chip>
           <Chip selected={mediaMode === "camera"} onClick={() => setMediaMode("camera")}>Record selfie video</Chip>
         </div>
         {mediaMode === "upload" ? (

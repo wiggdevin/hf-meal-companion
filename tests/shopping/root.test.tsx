@@ -6,7 +6,9 @@ import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/accou
 import ShoppingRoot from "@/components/ShoppingRoot";
 import ShoppingView, { type ShoppingExtras } from "@/components/ShoppingView";
 import { defaultShoppingDraft } from "@/components/ShoppingControls";
+import { rebaseDraft } from "@/components/shopping/root-helpers";
 import { localToday, shoppingDate } from "@/lib/shopping/labels";
+import { SHOPPING_COMING_SOON } from "@/lib/recipe-pilot-copy";
 import { addDays } from "@/lib/recipes-hub/put-in-meal";
 import type { ShoppingLine, ShoppingPeriod } from "@/lib/shopping/types";
 import { identity } from "./fixture";
@@ -19,7 +21,7 @@ const mocks = vi.hoisted(() => ({
   Stale: class ShoppingStaleRevision extends Error {},
   Failed: class ShoppingRequestFailed extends Error { constructor(m: string, readonly status = 500) { super(m); } },
   listPeriods: vi.fn(), getPeriod: vi.fn(), listPantry: vi.fn(), preview: vi.fn(), accept: vi.fn(),
-  createPeriod: vi.fn(), patchLine: vi.fn(), deletePeriod: vi.fn(), rename: vi.fn(), setCurrency: vi.fn(),
+  createPeriod: vi.fn(), patchLine: vi.fn(), deletePeriod: vi.fn(), rename: vi.fn(), setCurrency: vi.fn(), setPriceMode: vi.fn(), setBudget: vi.fn(),
   deleteLine: vi.fn(), addManual: vi.fn(), reconfirm: vi.fn(), loadPriceBook: vi.fn(),
 }));
 vi.mock("@/lib/foods/eligible-client", () => ({ loadEligibleLocalFoodIds: () => Promise.reject(new Error("offline")) }));
@@ -38,6 +40,7 @@ vi.mock("@/lib/shopping/stores-client", async (orig) => ({
 }));
 vi.mock("@/lib/shopping/list-client", () => ({
   deleteShoppingPeriod: mocks.deletePeriod, renameShoppingPeriod: mocks.rename, setShoppingPeriodCurrency: mocks.setCurrency,
+  setShoppingPeriodPriceMode: mocks.setPriceMode, setShoppingPeriodBudget: mocks.setBudget,
 }));
 vi.mock("@/lib/shopping-client", () => ({
   listShoppingPeriods: mocks.listPeriods, getShoppingPeriod: mocks.getPeriod, createShoppingPeriod: mocks.createPeriod,
@@ -212,6 +215,34 @@ describe("period lifecycle, preview/accept, stale lines, budget, and basket rese
     expect(mocks.getPeriod).not.toHaveBeenCalledWith("pa"); expect(nav()).toContain("Beta");
     await delSheet("Beta"); expect([await fBtn("Undo"), qTxt("Your lists")]).toEqual([expect.anything(), null]);
   });
+  it.each([["the switch", async () => clickBtn("Older list")], ["the delete", () => delSheet("Alpha")]] as const)(
+    "opens the next list when a tick on the old one finishes during %s", async (_during, leave) => {
+      const a = mkPeriod("pa", today, d(6), "Alpha", { revision: 2 }); const b = mkPeriod("pb", d(-40), d(-34), "Beta", { revision: 2 });
+      const soap = mkLine({ id: "s1", periodId: "pa", name: "Soap" });
+      const tick = held<ShoppingLine>(), beta = held<{ period: ShoppingPeriod; lines: [] }>();
+      mocks.listPeriods.mockResolvedValue([a, b]); mocks.patchLine.mockReturnValue(tick.promise);
+      mocks.getPeriod.mockImplementation((id: string) => id === "pb" ? beta.promise : Promise.resolve({ period: a, lines: [soap] }));
+      render(<ShoppingRoot />); tap(await screen.findByRole("checkbox", { name: "Soap, to buy" }));
+      await waitFor(() => expect(mocks.patchLine).toHaveBeenCalled());
+      await leave(); await waitFor(() => expect(mocks.getPeriod).toHaveBeenCalledWith("pb"));
+      await act(async () => { tick.resolve({ ...soap, checked: true, revision: 2 }); });
+      await act(async () => { beta.resolve({ period: b, lines: [] }); });
+      await waitFor(() => expect(nav()).toContain("Beta"));
+    });
+  it.each([true, false])("stays on the open list when the list being opened is deleted (tick in between: %s)", async (ticks) => {
+    const a = mkPeriod("pa", today, d(6), "Alpha", { revision: 2 }); const b = mkPeriod("pb", d(-40), d(-34), "Beta", { revision: 2 });
+    const soap = mkLine({ id: "s1", periodId: "pa", name: "Soap" });
+    const tick = held<ShoppingLine>(), beta = held<{ period: ShoppingPeriod; lines: [] }>();
+    mocks.listPeriods.mockResolvedValue([a, b]); mocks.patchLine.mockReturnValue(tick.promise);
+    mocks.getPeriod.mockImplementation((id: string) => id === "pb" ? beta.promise : Promise.resolve({ period: a, lines: [soap] }));
+    render(<ShoppingRoot />); const box = await screen.findByRole("checkbox", { name: "Soap, to buy" });
+    if (ticks) { tap(box); await waitFor(() => expect(mocks.patchLine).toHaveBeenCalled()); }
+    clickBtn("Older list"); await waitFor(() => expect(mocks.getPeriod).toHaveBeenCalledWith("pb"));
+    await delSheet("Beta");
+    await act(async () => { if (ticks) tick.resolve({ ...soap, checked: true, revision: 2 }); beta.resolve({ period: b, lines: [] }); });
+    await fTxt("Beta deleted."); expect([nav().includes("Alpha"), nav().includes("Beta")]).toEqual([true, false]);
+    expect(qTxt(/could not refresh|no longer available/)).toBeNull();
+  });
   it("retains list beyond 52, checks budget states/retryPrices/basket reset, and batch-clears bought", async () => {
     const many = Array.from({ length: 52 }, (_, i) => mkPeriod(`old-${i}`, d(-400 - i * 7), d(-394 - i * 7), `Old ${i}`,
       { revision: 2 }));
@@ -252,6 +283,19 @@ describe("period lifecycle, preview/accept, stale lines, budget, and basket rese
     await waitFor(() => expect(mocks.deleteLine).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(mocks.getPeriod.mock.calls.length).toBe(before + 1));
   });
+});
+
+it("previews with the price mode just saved on the list, not the one the list opened with", async () => {
+  const listed = mkPeriod(SEP.id, d(0), d(6), null, { priceMode: "balanced", currency: "USD" });
+  setP(listed, [mkLine({ periodId: SEP.id, name: "Rice" })]);
+  mocks.setPriceMode.mockResolvedValue({ ...listed, priceMode: "save_money", revision: 2 });
+  await openRoot(); clickTab("Stores");
+  tap(await fBtn("Save money"));
+  await waitFor(() => expect(mocks.setPriceMode).toHaveBeenCalledWith(SEP.id, "save_money", 1, expect.any(String)));
+  openPlan(); clickBtn("Preview changes");
+  await waitFor(() => expect(mocks.preview).toHaveBeenCalledOnce());
+  const [input, period] = mocks.preview.mock.calls[0];
+  expect([input.draft.priceMode, period.priceMode, period.revision]).toEqual(["save_money", "save_money", 2]);
 });
 const hookSt = (hk: { result: { current: { prices: { status: string } } } }) => hk.result.current.prices.status;
 
@@ -301,6 +345,22 @@ describe("saved list delete durability, Undo, timezone draft, create retry, late
     const [f1, f2] = mocks.createPeriod.mock.calls;
     expect([f2[1] === f1[1], f1[0].title, f1[0].people >= 1, f1[0].mealCoverage.length > 0]).toEqual([true, "Camping", true, true]);
   });
+  it("counts an item that is already gone as removed, and reloads when one is ticked", async () => {
+    const mk = (id: string, name: string) => mkLine({ id, periodId: SEP.id, name });
+    let onServer = [mk("s1", "Soap"), mk("s2", "Foil"), mk("s3", "Bags")];
+    mocks.getPeriod.mockImplementation(async () => ({ period: SEP, lines: onServer }));
+    render(<ShoppingRoot />); await fBtn("Remove Soap");
+    // The first delete reaches the server and its answer is lost, so the second one finds nothing.
+    mocks.deleteLine.mockImplementationOnce(async () => { onServer = onServer.slice(1); throw new Error("offline"); })
+      .mockRejectedValue(new mocks.Failed("Not found.", 404));
+    clickBtn("Remove Soap"); await fTxt("Soap was not removed. Try again."); clickBtn("Remove Soap");
+    await waitFor(() => expect([qBtn("Remove Soap"), qTxt(/was not removed/)]).toEqual([null, null])); expect(btn("Remove Foil")).toBeTruthy();
+    onServer = onServer.slice(1); mocks.patchLine.mockRejectedValue(new mocks.Failed("Not found.", 404)); tap(chk("Foil, to buy"));
+    await waitFor(() => expect(qBtn("Remove Foil")).toBeNull());
+    // An account without Shopping also answers 404: nothing was removed.
+    mocks.deleteLine.mockRejectedValue(new mocks.Failed(SHOPPING_COMING_SOON, 404));
+    clickBtn("Remove Bags"); await fTxt("Bags was not removed. Try again."); expect(btn("Remove Bags")).toBeTruthy();
+  });
   it.each([{ timezone: "America/Los_Angeles", startDate: "2026-11-14" }, { timezone: "Asia/Tokyo", startDate: "2026-11-15" }])(
     "deleting only list starts fresh draft on local date ($timezone)", async ({ timezone, startDate }) => {
       vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-11-15T00:30:00Z"));
@@ -311,6 +371,38 @@ describe("saved list delete durability, Undo, timezone draft, create retry, late
       await waitFor(() => expect(nav()).toContain("New list")); openPlan(); await fromIs(startDate);
     },
   );
+  it("plans with settings changed on another device, and keeps the ones typed here", async () => {
+    const elsewhere = { ...SEP, revision: SEP.revision + 1, startDate: "2026-09-28", people: 4, budgetAmount: 150, currency: "USD", priceMode: "save_money" as const };
+    const plan = async (type: () => void) => {
+      setP(SEP); mocks.preview.mockClear(); await openRoot(); await waitFor(() => expect(nav()).toMatch(/27 Sep/)); openPlan(); type();
+      setP(elsewhere); await act(async () => { setVisible(); }); await waitFor(() => expect(mocks.getPeriod).toHaveBeenCalled());
+      clickBtn("Preview changes"); await waitFor(() => expect(mocks.preview).toHaveBeenCalled()); cleanup();
+      const [{ draft }, period] = mocks.preview.mock.calls[0];
+      return [draft.people, draft.budgetAmount, draft.currency, draft.priceMode, draft.startDate, draft.endDate, period.revision];
+    };
+    expect(await plan(() => {})).toEqual([4, 150, "USD", "save_money", "2026-09-28", "2026-10-03", elsewhere.revision]);
+    // Both dates stay together when one of them was changed here.
+    expect(await plan(() => { fill("People", "3"); clickBtn("Month"); })).toEqual([3, 150, "USD", "save_money", "2026-09-27", "2026-10-26", elsewhere.revision]);
+  });
+  it("keeps a typed budget when another setting is saved, and reads diners in any order", async () => {
+    setP(SEP); mocks.rename.mockResolvedValue({ ...SEP, title: "Autumn", revision: SEP.revision + 1 });
+    await openRoot(); await waitFor(() => expect(nav()).toMatch(/27 Sep/)); openPlan(); fill("Budget (optional)", "80");
+    clickBtn(/Open your saved lists/); tap(await fBtn(/^Rename /)); fill("List name", "Autumn"); clickBtn("Save");
+    await waitFor(() => expect(mocks.rename).toHaveBeenCalled()); closeSheet(); openPlan();
+    clickBtn("Preview changes"); await waitFor(() => expect(mocks.preview).toHaveBeenCalled());
+    expect(mocks.preview.mock.calls[0][0].draft).toMatchObject({ budgetAmount: 80, title: "Autumn" });
+    // A budget saved for the list replaces the typed one, also when the list already had that value.
+    cleanup(); const hundred = { ...SEP, budgetAmount: 100, currency: "USD" }; setP(hundred);
+    mocks.setBudget.mockResolvedValue({ ...hundred, revision: SEP.revision + 1 }); mocks.preview.mockClear();
+    await openRoot(); await waitFor(() => expect(nav()).toMatch(/27 Sep/)); openPlan(); fill("Budget (optional)", "80");
+    clickTab("List"); tap(await fBtn("Budget details")); tap(await fBtn("Save"));
+    await waitFor(() => expect(mocks.setBudget).toHaveBeenCalled()); closeSheet(); openPlan();
+    clickBtn("Preview changes"); await waitFor(() => expect(mocks.preview).toHaveBeenCalled());
+    expect([mocks.setBudget.mock.calls[0][1], mocks.preview.mock.calls[0][0].draft.budgetAmount]).toEqual([100, 100]);
+    const draft = (mealPeople: Record<string, number>) => ({ ...defaultShoppingDraft(today, "UTC"), mealPeople });
+    const next = draft({ lunch: 5, breakfast: 5 });
+    expect(rebaseDraft(draft({ breakfast: 2, lunch: 2 }), draft({ lunch: 2, breakfast: 2 }), next)).toEqual(next);
+  });
   it("handles late currency/prices, F6/F7 pantry reconfirm, and rule marks on edit/refresh", async () => {
     const trip = () => within(dlg("Shop mode")); const tickEggs = () => tap(trip().getByRole("checkbox", { name: "Eggs, to buy" }));
     const p = mkPeriod("p1", today, d(6), "Weekly shop", { revision: 3, currency: null });

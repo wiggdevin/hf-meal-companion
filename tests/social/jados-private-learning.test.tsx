@@ -157,6 +157,22 @@ describe("CommunityOptInCard, ReportSheet, and DmPreferencesCard", () => {
     await screen.findByText("Messaging safety preferences saved.");
     expect(putBodies[0]).toEqual({ allowDmsFrom: "mutuals", dailyCap: 10, cooldownSeconds: 60 });
   });
+
+  it("messaging settings that could not be loaded: offers a retry and no form that would save the defaults", async () => {
+    let up = false;
+    mockSocialFetch({
+      dmPrefsGet: () => up
+        ? Response.json({ preferences: { allowDmsFrom: "mutuals", dailyCap: 5, cooldownSeconds: 90, updatedAt: "2026-12-12T12:00:00.000Z" } })
+        : Response.json({ error: "social_unavailable" }, { status: 503 }),
+    });
+    render(<DmPreferencesCard defaultOpen />);
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.queryByRole("button", { name: "Save messaging settings" })).toBeNull();
+    up = true;
+    fireEvent.click(retry);
+    expect(((await screen.findByLabelText("Daily cap (1–100)")) as HTMLInputElement).value).toBe("5");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });
 
 describe("CommunityWorkspace ClubsPanel, Train share link, ReportSheet, and S10 revocation", () => {

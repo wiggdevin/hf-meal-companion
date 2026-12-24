@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 /** JADOS 05a: clock/DST changes, focus, saved week, watch-import linking, manual runs and session review. Synthetic data only. */
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { writeAccountItem } from "@/lib/device/account-storage";
 import { summarizeWorkouts } from "@/lib/health/workouts";
+import { getSessionImportLink, linkSessionImport } from "@/lib/server/training-import-links";
 import { listWorkouts } from "@/lib/server/workouts";
 import { SCHEDULE_KEY } from "@/lib/training/schedule";
 import {
-  addSet, at, button, clock, DAY, db, discardHere, DIST, editSet, EFFORT, elapsed, finishedLift, finishLift, h, held, inputVal,
+  addSet, at, button, clock, DAY, db, discardHere, DIST, editSet, record, seedSession, EFFORT, elapsed, finishedLift, finishLift, h, held, inputVal,
   lift, liquid, live, net, noBtn, noText, onOther, openTrain, OTHER_USER, recorded, reopen, restLeft, runForm, SAVED, sees,
   setUp, signal, tap, type, until, USER_ID, wait, waitWorkouts,
 } from "./_harness";
@@ -55,6 +56,11 @@ describe("clock set back, DST and focus", () => {
   });
 });
 
+it.each(["Programs", "History"])("Pick a program goes to the program library, with the %s tab open", async (tab) => {
+  await openTrain(); if (tab !== "Programs") { const other = await screen.findByRole("tab", { name: tab }); act(() => other.click()); }
+  await tap("Pick a program"); expect(document.activeElement).toBe(screen.getByRole("region", { name: "Program library" }));
+  expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Programs");
+});
 describe("saved training week", () => {
   const plan = (start: string) => writeAccountItem(h, SCHEDULE_KEY, JSON.stringify({ start, count: 3, name: "Upper body" }));
   it("starts a saved week day under its name, keeping plain Start lift unnamed", async () => {
@@ -100,6 +106,18 @@ describe("manual runs (including DST jump and double hour)", () => {
       await reopen(); await tap("Log run"); expect((await button("mi")).getAttribute("aria-pressed")).toBe("true");
     }
   });
+  it.each([
+    ["Yesterday stays the day that was picked", ["Yesterday"], "19:00", "Tue, Mar 9", "2027-03-10T00:00:00.000Z"],
+    ["the day it was opened on is Yesterday from then on", [], "", "Yesterday", "2027-03-11T04:50:00.000Z"],
+    ["a time typed then is of the new day", [], "00:05", "Yesterday", "2027-03-11T05:05:00.000Z"],
+    ["Today can be picked again", ["", "Today"], "00:05", "Today", "2027-03-11T05:05:00.000Z"],
+  ])("a form that stays open past midnight: %s", async (_, taps, ended, shown, stored) => {
+    clock(until("2027-03-11T04:50:00Z")); await runForm(); if (taps[0]) await tap(taps[0]);
+    clock(until("2027-03-11T05:10:00Z")); act(() => { window.dispatchEvent(new Event("focus")); }); if (taps[1]) await tap(taps[1]);
+    expect(screen.getAllByRole("button", { pressed: true }).map((b) => b.textContent)).toContain(shown);
+    type("Minutes", "5"); if (ended) type("Ended at", ended); await tap("Save run"); await waitWorkouts();
+    expect(db.workouts(USER_ID)[0]).toMatchObject({ end_time: stored });
+  });
   it("refuses no length, future time, and >1 day in words without storing", async () => {
     await runForm(); await tap("Save run"); await sees("Enter how long the run took.");
     type("Minutes", "30"); type("Ended at", "23:00"); await tap("Save run"); await sees("That end time has not come yet.");
@@ -116,6 +134,23 @@ describe("finished lift review and watch-import linking", () => {
   const imp = (user: string, vendorId: string, modality: "hiit" | "endurance" | "recovery", kcal: number, s: number, e: number) =>
     db.importWorkout(user, { vendorId, modality, activeKcal: kcal,
       start: at(s).toISOString(), end: at(e).toISOString(), tz: "America/New_York" });
+  it("a correction in the hour that comes twice stays in the hour it was in", async () => {
+    clock(until("2027-11-07T04:30:00Z")); await lift(); await tap("Complete set 1"); await finishLift(until("2027-11-07T05:20:00Z"));
+    await tap("Correct details"); type("Ended at", "01:25"); clock(until("2027-11-07T15:00:00Z")); await tap("Save details");
+    await waitFor(() => expect(recorded("Active time")).toBe("55 min"));
+  });
+  it.each(["Correct details", "Finish at this time"])("an end that only fits the second of the two hours is taken there: %s", async (way) => {
+    clock(until("2027-11-07T05:50:00Z")); await lift(); clock(until("2027-11-07T05:52:00Z")); await tap("Complete set 1"); await button("Complete set 2");
+    if (way === "Correct details") {
+      await finishLift(until("2027-11-07T05:55:00Z")); clock(until("2027-11-07T15:00:00Z")); await tap(way); type("Ended at", "01:25"); await tap("Save details");
+    } else { await wait(until("2027-11-08T06:30:00Z")); await sees(/open for more than a day/); type("Time it ended", "01:25"); await tap(way); }
+    await waitFor(() => expect(recorded("Active time")).toBe("35 min"));
+  });
+  it("a lift left open since that hour offers its last set's own moment", async () => {
+    clock(until("2027-11-07T04:30:00Z")); await lift(); clock(until("2027-11-07T05:20:00Z")); await tap("Complete set 1"); await button("Complete set 2");
+    await wait(until("2027-11-08T06:00:00Z")); await sees(/open for more than a day/); expect(inputVal("Time it ended")).toBe("01:20");
+    await tap("Finish at this time"); await button("Correct details"); expect(recorded("Active time")).toBe("50 min");
+  });
   it.each([
     ["shows recorded figures with unknown values honest", async () => {
       expect(["Active time", "Sets done", "Effort", "Active energy"].map(recorded)).toEqual(["45 min", "1", "Unknown", "Unknown"]);
@@ -151,6 +186,12 @@ describe("finished lift review and watch-import linking", () => {
     type("Time it ended", "14:00"); await tap("Finish at this time"); await button("Correct details");
     expect(recorded("Active time")).toBe("1 h");
   });
+  it("a lift left open offers the time of the set done last, whatever its place in the plan", async () => {
+    await seedSession("lift", () => ["Squat", "Row"].map((exercise) => ({ type: "set_add" as const, setId: crypto.randomUUID(), exercise, at: at(0).toISOString() })));
+    const { id, sets: [squat, row] } = await live(); const done = (s: typeof squat, min: number) => record(id, { type: "set_complete", setId: s.id, baseRev: s.rev, at: at(min).toISOString() });
+    clock(20); await done(row, 20); clock(40); await done(squat, 40);
+    clock(60 * 30); await openTrain(); await sees(/open for more than a day/); expect(inputVal("Time it ended")).toBe("13:40");
+  });
   it("lists same-account unlinked imports within a day; link counts once and unlink brings it back", async () => {
     imp(USER_ID, "WK-WATCH-1", "hiit", 310, 0, 50); imp(USER_ID, "WK-TOO-FAR", "endurance", 400, -48 * 60, -47 * 60);
     imp(OTHER_USER, "WK-OTHER", "recovery", 150, 0, 30); await finishedLift(45, true);
@@ -165,6 +206,22 @@ describe("finished lift review and watch-import linking", () => {
     await reopen("tablet"); await tap(/Lift.*Mar 10/); await sees("Linked watch workout");
     await tap("Unlink"); await button("Link a watch workout"); expect(summarizeWorkouts(await count()).sessions).toBe(2);
     await tap("Link a watch workout"); await sees("Intervals · 50 min");
+  });
+  it("a list of watch workouts that arrives after the link does not take the link away again", async () => {
+    imp(USER_ID, "WK-SLOW", "hiit", 310, 0, 50); await finishedLift(45, true);
+    await tap("Link a watch workout"); await sees("Intervals · 50 min"); await tap("Link a watch workout"); await waitFor(() => noBtn(/^Link Intervals/));
+    let answer = () => {}; net.inTransit = () => new Promise<void>((resolve) => { answer = resolve; });
+    await tap("Link a watch workout"); await tap("Link Intervals, 50 min, 1:00 PM"); await sees("Linked watch workout");
+    answer(); await act(() => new Promise((r) => setTimeout(r, 50))); await sees("Linked watch workout"); noBtn("Link a watch workout");
+  });
+  it("a list that arrives after a refused link still shows what another device linked", async () => {
+    imp(USER_ID, "WK-ONE", "hiit", 310, 0, 50); imp(USER_ID, "WK-TWO", "endurance", 200, 0, 40); await finishedLift(45, true);
+    await waitFor(() => expect(db.sessions(USER_ID)[0]?.status).toBe("finished"));
+    await tap("Link a watch workout"); await sees("Intervals · 50 min"); await tap("Link a watch workout"); await waitFor(() => noBtn(/^Link Intervals/));
+    const id = String(db.sessions(USER_ID)[0].id), theirs = db.client(USER_ID), { candidates } = await getSessionImportLink(theirs, USER_ID, id);
+    await linkSessionImport(theirs, USER_ID, id, candidates.find((c) => c.modality === "hiit")!.id, "11111111-1111-4111-8111-111111111111");
+    let answer = () => {}; net.inTransit = () => new Promise<void>((resolve) => { answer = resolve; });
+    await tap("Link a watch workout"); await tap(/^Link Cardio/); await sees(/already linked/); answer(); await sees("Linked watch workout"); await button("Unlink");
   });
   it("offline import-link says it needs a connection and never queues anything", async () => {
     imp(USER_ID, "WK-OFFLINE", "hiit", 310, 0, 50); await finishedLift(45, true); await button("Link a watch workout");

@@ -2,13 +2,18 @@
 import { draftNamesBlocked, draftsHeldFor } from "@/lib/coach/draft-guard";
 import { draftTextOf } from "@/lib/coach/draft-text";
 import type { EvidenceByName } from "@/lib/coach/policy";
-import { sanitiseReply } from "@/lib/coach/turn";
+import { REPLY_MAX_CHARS, sanitiseReply } from "@/lib/coach/turn";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
 
 export type DraftSink = (text: string) => void;
 export const DRAFT_INTERVAL_MS = 80;
 export type DraftStream = { onText: (raw: string) => void; reset: () => void; flush: () => void; close: () => void };
 const SILENT: DraftStream = { onText: () => {}, reset: () => {}, flush: () => {}, close: () => {} };
+
+/** A preview shows before the reply is checked, so text with no sentence end must not grow without limit. It ends on a
+ *  whole word, or on a whole character where the text has no spaces. */
+const previewOf = (reply: string): string =>
+  reply.length <= REPLY_MAX_CHARS ? reply : reply.slice(0, REPLY_MAX_CHARS).replace(/\s+\S{0,60}$|[\uD800-\uDBFF]$/, "");
 
 export function draftStream(
   sink: DraftSink | undefined, profile: ConstraintProfile, evidence: () => EvidenceByName,
@@ -48,7 +53,7 @@ export function draftStream(
       if (written === null || closed || held) return;
       if (draftNamesBlocked(written, profile, evidence())) { hold(); return; }
       const whole = written.replace(/[\p{L}\p{N}'’]+$/u, "");
-      const clean = whole.trim() === "" ? "" : sanitiseReply(whole);
+      const clean = whole.trim() === "" ? "" : previewOf(sanitiseReply(whole));
       if (clean !== (pending ?? shown)) offer(clean);
     },
     reset,

@@ -1,8 +1,14 @@
 // In-memory intent detection, handoff event, and session state for the training-program builder card.
+import { onAccountGone } from "@/lib/device/account";
+
 export const PROGRAM_INTENT_RE = /\b(build|make|create).{0,20}(program|plan|routine|workout)/i;
 export const OPEN_PROGRAM_BUILDER_EVENT = "coach:open-program-builder";
 export type ProgramBuilderSource = { title?: string };
-export type BuilderSessionState = { open: boolean; done: boolean; undone: boolean; source?: ProgramBuilderSource };
+/** `undo` is the committed program's own Undo, gone once used; `note` is what it answered, `partly` that a routine did not come back. */
+export type BuilderSessionState = {
+  open: boolean; done: boolean; undone: boolean; partly?: boolean; source?: ProgramBuilderSource;
+  undo?: () => Promise<{ undid: "all" | "part" | "none"; message: string }>; note?: string;
+};
 
 const CLOSED_SESSION: BuilderSessionState = { open: false, done: false, undone: false };
 const sessions = new Map<string, BuilderSessionState>();
@@ -28,6 +34,18 @@ export const clearBuilderSession = (threadId?: string | null): void => {
   if (threadId === undefined) sessions.clear(); else sessions.delete(threadKey(threadId));
   notify();
 };
+let newChat: { id: string | null } = { id: null };
+/** The chat that work on a card began in. A new chat gets its `id` when it is saved, so read it when the work is done. */
+export const builderChat = (threadId: string | null): { readonly id: string | null } => (threadId === null ? newChat : { id: threadId });
+/** The new chat was saved as `id`, and its open card goes with it. */
+export const moveBuilderSession = (id: string): void => {
+  const card = readBuilderSession(null);
+  if (card.open) sessions.set(id, card);
+  newChat.id = id; newChat = { id: null };
+  clearBuilderSession(null);
+};
+// The cards name one person's week. They go when that person signs out.
+onAccountGone(() => clearBuilderSession());
 export const subscribeBuilderSession = (listener: () => void): (() => void) => {
   listeners.add(listener); return () => { listeners.delete(listener); };
 };

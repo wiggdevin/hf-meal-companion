@@ -6,6 +6,7 @@ import { allergenFinding, allergenKey, looksLikeCompleteList, mergeEvidence, tex
   type AllergenFinding, type StoredAllergenEvidence } from "@/lib/policy/allergens";
 import { isBuiltInAllergen } from "@/lib/policy/allergen-rules";
 import { pregnancyTunaFinding } from "@/lib/policy/pregnancy-tuna";
+import { coveredNames, withFirstNames } from "@/lib/policy/rule-names";
 import type { FacetOutcome, FacetPolicyAction, PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
 import type { DietEvidence } from "@/lib/policy/diet-evidence";
 import { preferenceMarks } from "@/lib/policy/preference-marks";
@@ -33,18 +34,13 @@ export type PolicyMarkSource = "floor" | "profile" | "avoid" | "ingredient" | "c
 export type PolicyMark = { facet: string; p?: number; source: PolicyMarkSource; outcome: FacetOutcome };
 export type PolicyVerdict = { verdict: "allowed" | "blocked" | "unverified"; reason?: string; marks?: PolicyMark[]; allergens?: AllergenFinding[] };
 const SOURCE_ORDER: Record<PolicyMarkSource, number> = { floor: 0, profile: 1, avoid: 2, ingredient: 3, category: 4, jev: 5 };
-const RULE_MEMBERS: Readonly<Record<string, readonly string[]>> = {
-  nightshade: "potato|tomato|tomatillo|eggplant|aubergine|pepper|paprika|chili|chile|chilli|cayenne|pimento|pimiento|capsicum|goji".split("|"),
-  "red meat": "beef|veal|pork|ham|bacon|lamb|mutton|goat|venison|bison".split("|"),
-};
 const COLLECTIVE_WORDS = ["spice", "seasoning", "flavor", "flavour", "flavoring", "flavouring", "herb"];
 function ingredientRuleCleared(rule: CustomRule, text: string | null | undefined, isLabelText: boolean | undefined): boolean {
   if (isLabelText !== true || !looksLikeCompleteList(text)) return false;
-  const key = allergenKey(rule.text);
-  if (isBuiltInAllergen(key) && textNames(key, text)) return false;
-  const words = ` ${normalizeRuleText(text ?? "")} `;
-  return ![...(RULE_MEMBERS[normalizeRuleText(rule.text)] ?? []), ...COLLECTIVE_WORDS]
-    .some((member) => words.includes(` ${member} `));
+  const words = ` ${normalizeRuleText(text ?? "")} `, sameWords = withFirstNames(words);
+  return ![rule.text, ...coveredNames(rule.text), ...COLLECTIVE_WORDS].some((name) => words.includes(` ${name} `)
+    || sameWords.includes(withFirstNames(` ${name} `))
+    || (isBuiltInAllergen(allergenKey(name)) && textNames(name, text)));
 }
 
 export function evaluatePolicy(profile: ConstraintProfile, e: PolicyEvidence): PolicyVerdict {

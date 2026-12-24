@@ -15,8 +15,8 @@ import { beginThreadOpen, beginThreadRead, dropThreadMark, isDeliveredAgain, not
   useUnreadThreads } from "@/components/coach/unread-threads";
 import type { ChatScope } from "@/components/dock/chat-scope";
 import { draftToProposeResponse, listThreads, writeCache, type ThreadSummary } from "@/lib/coach-client";
-import { closedBuilderSession, extractSourceTitle, isProgramBuilderIntent, OPEN_PROGRAM_BUILDER_EVENT, readBuilderSession,
-  subscribeBuilderSession, writeBuilderSession, type BuilderSessionState,
+import { builderChat, closedBuilderSession, extractSourceTitle, isProgramBuilderIntent, moveBuilderSession,
+  OPEN_PROGRAM_BUILDER_EVENT, readBuilderSession, subscribeBuilderSession, writeBuilderSession, type BuilderSessionState,
   type ProgramBuilderSource } from "@/lib/coach/program-intent";
 import { clearThreadMessages, deleteThread, renameThread } from "@/lib/coach/threads-client";
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
@@ -92,11 +92,12 @@ export default function CoachConversation({ scope, variant, renderHeader }: {
   }, []);
   const rememberThread = useCallback((id: string | null) => {
     if (!resume.userId || activeUser.current !== resume.userId) return;
-    if (id && builder.open) writeBuilderSession(id, builder);
+    // A new chat gets its id here and its builder card moves with it. Read it now: it can change while an answer is on its way.
+    if (id && resume.threadId === null) moveBuilderSession(id);
     rememberCoachThread(resume.userId, id);
     setResume((cur) => (cur.userId === resume.userId ? { ...cur, threadId: id } : cur));
     if (id) void refreshThreads(resume.userId);
-  }, [builder, refreshThreads, resume.userId]);
+  }, [refreshThreads, resume.threadId, resume.userId]);
   useEffect(() => subscribeCoachResume((next) => {
     if (activeUser.current !== next.userId) {
       activeUser.current = next.userId; ++listGeneration.current;
@@ -191,11 +192,19 @@ export default function CoachConversation({ scope, variant, renderHeader }: {
         } }} />
     </div>}
   </>;
+  const chat = builderChat(resume.threadId);
+  const undoProgram = async () => {
+    if (!builder.undo) return;
+    const { undid, message } = await builder.undo(), undone = undid !== "none";
+    if (readBuilderSession(chat.id) === builder) {
+      syncBuilder(chat.id, { ...builder, done: !undone, undone, partly: undid === "part", undo: undefined, note: message });
+    }
+  };
   const programSlot = <ProgramBuilderSlot threadId={resume.threadId} open={builder.open}
-    done={builder.done} undone={builder.undone} source={builder.source}
-    onDone={() => syncBuilder(resume.threadId, { ...builder, open: true, done: true, undone: false })}
-    onUndo={() => syncBuilder(resume.threadId, { ...builder, open: true, done: false, undone: true })}
-    onReopen={() => syncBuilder(resume.threadId, { ...builder, open: true, done: false, undone: false })}
+    done={builder.done} undone={builder.undone} partly={builder.partly} source={builder.source} note={builder.note}
+    onDone={(undo) => syncBuilder(chat.id, { open: true, done: true, undone: false, source: builder.source, undo })}
+    onUndo={builder.undo && undoProgram}
+    onReopen={() => syncBuilder(resume.threadId, { open: true, done: false, undone: false, source: builder.source })}
     onClose={() => syncBuilder(resume.threadId, { open: false, done: false, undone: false })} />;
   const notice = <div className="px-4 py-5">
     {resume.loading && <p role="status">Loading your conversation…</p>}

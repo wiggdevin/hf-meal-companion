@@ -53,10 +53,50 @@ function itemIsResolved(item: string): boolean {
   });
 }
 
+const CLAUSE = /\b(?:may\s+contain|contains?)\b/i;
+const CONNECTING_WORDS = new Set(["less", "than", "of", "and", "or", "in", "with", "no", "not", "an", "the", "for", "per", "may", "from"]);
+const wordsOf = (text: string): string[] => text.toLowerCase().match(/\p{L}+/gu) ?? [];
+const namesAnItem = (clause: string): boolean => wordsOf(clause).some((word) => !CONNECTING_WORDS.has(word));
+/** The text without its bracketed parts, or null when a bracket has no partner of its own kind. */
+function outsideBrackets(text: string): string | null {
+  const open: string[] = [];
+  let outside = "";
+  for (const ch of text) {
+    if (ch === "(" || ch === "[") open.push(ch);
+    else if (ch === ")" || ch === "]") {
+      if (open.pop() !== (ch === ")" ? "(" : "[")) return null;
+    } else if (open.length === 0) outside += ch;
+  }
+  return open.length === 0 ? outside : null;
+}
+
+/** The text stops on a word or a mark that needs more after it: "soy and", "brazil", "milk &", "sugar...". */
+const stopsMidway = (text: string): boolean => CONNECTING_WORDS.has(wordsOf(text).at(-1) ?? "")
+  || /(?:\b(?:brazil|pine)|(?<!\bvitamin\s+)\ba|[;:,/&+\u2010-\u2015-])$/i.test(text) || /\.\s*\.|…/.test(text);
+/** The marks and spaces after the last letter of a part, so also the star or bracket that opens the next clause. */
+const endMarks = (part: string): string => part.match(/(?<!\P{L})\P{L}+$/u)?.[0] ?? "";
+/** A part that breaks off right before the next clause: "Contains: milk and", then "(May contain: soy)" on a new line. */
+function stopsBeforeNext(part: string): boolean {
+  const marks = endMarks(part), stop = marks.search(/[.;!\n\r\u2028\u2029]/);
+  return stop >= 0 && stopsMidway(part.slice(0, part.length - marks.length + stop).trimEnd());
+}
+/** What a clause says after its own sentence or line: "Rice flour, soy" in "Contains: milk. Rice flour, soy". */
+const afterClause = (clause: string): string => clause.replace(/^\s*:?\s*/, "").split(/[.\n\r\u2028\u2029]/).slice(1).join(" ").trim();
+
+/** An ingredient list that ends with a period, or with a Contains/May-contain clause that follows it. Every such clause
+ * must name an item, or the text was cut off. A clause in brackets belongs to one ingredient and does not end the list. */
 function hasTerminator(trimmed: string): boolean {
-  // Check Contains/May-contain first so a truncated "Contains." never passes as a sentence period.
-  const match = /\b(?:may\s+contain|contains?)\b\s*:?\s*(.*)$/i.exec(trimmed);
-  return match ? match[1].trim().replace(/[.!]+$/, "").length > 0 : /\.$/.test(trimmed);
+  const outside = outsideBrackets(trimmed), [start, ...clauses] = trimmed.split(CLAUSE);
+  if (outside === null || !namesAnItem(start) || !clauses.every(namesAnItem) || stopsMidway(trimmed)
+    || [start, ...clauses].slice(0, -1).some(stopsBeforeNext)) return false;
+  if (/\.$/.test(trimmed)) return true;
+  // Without a final period the clauses must be the end: more text after one may be a list that was cut off.
+  // One clause must start after a mark, on a new line or with a colon. In the middle of an item it ends nothing
+  // ("natural flavor contains milk").
+  const parts = outside.split(CLAUSE), [list, ...following] = parts;
+  return /\p{L}/u.test(list) && namesAnItem(following.at(-1) ?? "")
+    && following.some((clause, i) => /[.;,\n\r\u2028\u2029]/.test(endMarks(parts[i])) || /^\s*:/.test(clause))
+    && [...following, clauses.at(-1) ?? ""].every((clause) => afterClause(clause) === "");
 }
 
 export function isCompleteLabelStatement(source: LabelStatementSource): boolean {

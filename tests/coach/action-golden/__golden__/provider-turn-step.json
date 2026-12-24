@@ -10,14 +10,13 @@
       ]
     },
     "calls": {
-      "maxItems": 6,
       "type": "array",
       "items": {
         "type": "object",
         "properties": {
           "name": {
             "type": "string",
-            "maxLength": 64
+            "description": "At most 64 characters."
           },
           "args": {}
         },
@@ -25,10 +24,10 @@
           "name",
           "args"
         ]
-      }
+      },
+      "description": "At most 6 items."
     },
     "actions": {
-      "maxItems": 3,
       "type": "array",
       "items": {
         "type": "object",
@@ -71,15 +70,15 @@
             "type": "string"
           },
           "weekdays": {
-            "maxItems": 7,
             "type": "array",
             "items": {
               "type": "integer"
-            }
+            },
+            "description": "At most 7 items."
           },
           "title": {
             "type": "string",
-            "maxLength": 120
+            "description": "At most 120 characters."
           },
           "slot": {
             "type": "string",
@@ -98,14 +97,13 @@
             ]
           },
           "items": {
-            "maxItems": 8,
             "type": "array",
             "items": {
               "type": "object",
               "properties": {
                 "name": {
                   "type": "string",
-                  "maxLength": 120
+                  "description": "At most 120 characters."
                 },
                 "grams": {
                   "type": "number"
@@ -115,14 +113,15 @@
                 "name",
                 "grams"
               ]
-            }
+            },
+            "description": "At most 8 items."
           },
           "item": {
             "type": "object",
             "properties": {
               "name": {
                 "type": "string",
-                "maxLength": 120
+                "description": "At most 120 characters."
               },
               "grams": {
                 "type": "number"
@@ -135,31 +134,29 @@
           },
           "name": {
             "type": "string",
-            "maxLength": 120
+            "description": "At most 120 characters."
           },
           "grams": {
             "type": "number"
           },
           "entryId": {
             "type": "string",
-            "maxLength": 64
+            "description": "At most 64 characters."
           },
           "numericArgs": {
-            "maxItems": 11,
             "type": "array",
             "items": {
               "type": "number"
             },
-            "description": "Positional numbers: shift_schedule [minutes]; log_water [ml]; log_weight [kg]; update_profile [heightCm, weightKg, birthYear, bodyFatPct, ...trainingWeekdays] with zero placeholders; set_targets [kcal, proteinG]; set_shopping_focus [days] with zero placeholders. Use [] otherwise."
+            "description": "Positional numbers: shift_schedule [minutes]; log_water [ml]; log_weight [kg]; update_profile [heightCm, weightKg, birthYear, bodyFatPct, ...trainingWeekdays] with zero placeholders; set_targets [kcal, proteinG]; set_shopping_focus [days] with zero placeholders. Use [] otherwise. At most 11 items."
           },
           "stringArgs": {
-            "maxItems": 8,
             "type": "array",
             "items": {
               "type": "string",
-              "maxLength": 2000
+              "description": "At most 2000 characters."
             },
-            "description": "Positional strings: log_meal [at, note], using an empty at placeholder for note-only logs; move_slot [time]; move_entry [at]; shift_schedule [scope]; update_profile [sex, activityLevel, goal, weightUnit, heightUnit] with empty placeholders; set_targets [dayType]; add/remove Eats [foodRefId] only when known; add_to_shopping_list [...names] — the shopping items to add, each in the user's own words; set_shopping_focus [on] with empty placeholders; log_gut [state]. Use [] otherwise."
+            "description": "Positional strings: log_meal [at, note], using an empty at placeholder for note-only logs; move_slot [time]; move_entry [at]; shift_schedule [scope]; update_profile [sex, activityLevel, goal, weightUnit, heightUnit] with empty placeholders; set_targets [dayType]; add/remove Eats [foodRefId] only when known; add_to_shopping_list [...names] — the shopping items to add, each in the user's own words; set_shopping_focus [on] with empty placeholders; log_gut [state]. Use [] otherwise. At most 8 items."
           }
         },
         "required": [
@@ -178,22 +175,22 @@
           "numericArgs",
           "stringArgs"
         ]
-      }
+      },
+      "description": "At most 3 items."
     },
     "suggestions": {
-      "maxItems": 8,
       "type": "array",
       "items": {
         "type": "object",
         "properties": {
           "name": {
             "type": "string",
-            "maxLength": 120
+            "description": "At most 120 characters."
           },
           "foodRefId": {
             "type": "string",
-            "maxLength": 64,
-            "nullable": true
+            "nullable": true,
+            "description": "At most 64 characters."
           },
           "grams": {
             "type": "number",
@@ -203,23 +200,24 @@
         "required": [
           "name"
         ]
-      }
+      },
+      "description": "At most 8 items."
     },
     "text": {
       "type": "string",
-      "maxLength": 4000
+      "description": "At most 4000 characters."
     },
     "memory": {
-      "maxItems": 8,
       "type": "array",
       "items": {
         "type": "string",
-        "maxLength": 100
-      }
+        "description": "At most 100 characters."
+      },
+      "description": "At most 8 items."
     },
     "reason": {
       "type": "string",
-      "maxLength": 200
+      "description": "At most 200 characters."
     }
   },
   "required": [

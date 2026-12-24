@@ -284,7 +284,8 @@ Not cut and not forgotten; each one needs a call from Devin before it starts aga
 
 - **T3, label scan (W124).** A repeat scan of a product the account already saved reuses that
   `user_foods` row and its ref: same brand and name after case and spacing, every core per-100 g
-  code present on both or neither, and every shared code within half a unit or 2 %. A rescan that
+  code present on both or neither, and every shared code within half a unit or 2 %. A label without
+  an ingredients list never matches, so it always saves a new food. A rescan that
   names an allergen the saved food lacks saves a new food (`sameLabelFood`,
   `lib/server/log-label-food.ts`). The barcode confirm sheet stars the scanned food in Favorites
   wherever it opens. Left for the Mac: the 10-label eval and the p95 targets need live keys.

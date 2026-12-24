@@ -27,7 +27,7 @@ import type { CoachModel, StageDeps, Turn } from "@/lib/server/coach-turn/types"
 export type TurnDeps = StageDeps & { generate?: typeof generateStructured; generateOpenRouter?: typeof generateOpenRouter };
 
 /** Keeps `generate(` and `coachTurnPayload(` in this file for `lib/ai/call-registry.ts`. */
-function coachModel(turn: Turn, deps: TurnDeps): CoachModel {
+export function coachModel(turn: Pick<Turn, "userId" | "admin" | "req" | "today">, deps: TurnDeps = {}): CoachModel {
   const { userId, admin, req } = turn;
   const generate = deps.generate ?? generateStructured, generateOR = deps.generateOpenRouter ?? generateOpenRouter;
   const responseSchema = turnStepWireSchemaFor(turn.today);
@@ -47,7 +47,7 @@ function coachModel(turn: Turn, deps: TurnDeps): CoachModel {
         maxOutputTokens: TURN_LIMITS.maxOutputTokens, abandonOnCapacity: modelId === COACH_MODEL_ID, onText };
       return isOpenRouterModelId(modelId)
         ? generateOR({ ...opts, modelId, payload: coachOpenRouterPayload(transcript) })
-        : generate({ ...opts, route: { provider: "google", modelId }, payload: coachTurnPayload(transcript) });
+        : generate({ ...opts, describeLimits: true, route: { provider: "google", modelId }, payload: coachTurnPayload(transcript) });
     },
   };
 }

@@ -7,7 +7,7 @@ import CoachChat, {
 import { draftForSuggestion } from "@/components/CoachSuggestions";
 import CoachActionCard from "@/components/CoachActionCard";
 import CoachComposedCard from "@/components/CoachComposedCard";
-import { localDate } from "@/lib/coach/chat-state";
+import { localDate, type ChatState } from "@/lib/coach/chat-state";
 import type { CoachAction } from "@/lib/coach/actions";
 import type { ComposedMeal } from "@/lib/coach/compose";
 import type { CoachDraft, CoachSuggestion } from "@/lib/coach/types";
@@ -131,6 +131,18 @@ describe("nextChatState", () => {
       { type: "error", status: 503, code: "coach_unavailable", message: "The coach is unavailable." });
     expect(nextChatState(err, { type: "connection", online: true }))
       .toMatchObject({ composerDisabled: false, error: "The coach is unavailable.", retryable: true });
+  });
+
+  it("keeps a failed turn's retry and its wording when the signal drops after the failure", () => {
+    const drop = (state: ChatState) => nextChatState(nextChatState(state, { type: "connection", online: false }), { type: "connection", online: true });
+    const lost = { type: "error", status: 0, code: "network", message: "Connection lost", messageId: "m1" } as const;
+    const failed = nextChatState(send(null, "m1", "Log my lunch"), lost);
+    expect(nextChatState(failed, { type: "connection", online: false })).toEqual({ ...failed, composerDisabled: true });
+    expect(drop(failed)).toEqual(failed);
+    // The first try may have saved. A drop during the retry must not turn that into "Nothing was saved."
+    const retrying = drop(nextChatState(failed, { type: "send", messageId: "m1", text: "Log my lunch" }));
+    expect(retrying).toMatchObject({ typing: true, error: null });
+    expect(nextChatState(retrying, { ...lost, status: 503, code: "coach_unavailable" }).errorCode).toBe("maybe_saved");
   });
 
   it("gates 'Log this' to drafted foods and renders accessible error and live status markup", () => {

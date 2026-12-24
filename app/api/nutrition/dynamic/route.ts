@@ -14,10 +14,11 @@ export const GET = (req: Request) => noStoreRoute(async () => {
   const tz = params.get("tz");
   const requestZone = tz && isIanaTimeZone(tz) ? tz : null;
   const now = new Date();
-  const day = await accountDay(client, userId, {
-    purpose: "dynamicNutrition", clientDay: params.get("today"), requestZone, now,
-  });
+  const asked = { purpose: "dynamicNutrition", requestZone, now };
+  const day = await accountDay(client, userId, { ...asked, clientDay: params.get("today") });
+  // One zone for the day and for its progress. The phone's own day names none: then its `tz`, the account's zone, the logged last resort.
+  const zone = day.zone ?? requestZone ?? (await accountDay(client, userId, asked)).zone;
   return dynamicNutritionFor(client, userId, {
-    date, today: day.date, zone: requestZone ?? day.zone ?? ACCOUNT_DAY_LAST_RESORT_ZONE, now,
+    date, today: day.date, zone: zone ?? ACCOUNT_DAY_LAST_RESORT_ZONE, now,
   });
 });

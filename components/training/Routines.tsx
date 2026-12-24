@@ -23,7 +23,7 @@ const TROUBLE: Record<Trouble, readonly [string, string]> = {
   unloaded: ["The saved copy couldn't be loaded", "What you typed is still here. Try again in a moment."],
 };
 /** Saved lift routines read on open; starting one copies its names into a new live lift. */
-export default function Routines({ store, tz }: { store: TrainingStore; tz: string }) {
+export default function Routines({ store, tz, shown = true }: { store: TrainingStore; tz: string; shown?: boolean }) {
   const { h } = store;
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<List>({ state: "unread" });
@@ -32,13 +32,24 @@ export default function Routines({ store, tz }: { store: TrainingStore; tz: stri
   const [refusal, setRefusal] = useState<Refusal>(null);
   const [starting, setStarting] = useState(false);
   const create = useRef<HTMLButtonElement>(null);
+  const lists = useRef<HTMLDivElement>(null);
   const wasEditing = useRef(false);
-  useEffect(() => { if (wasEditing.current && !draft) create.current?.focus(); wasEditing.current = draft !== null; }, [draft]);
+  // A list that is being read has no button yet. Its own box stays while the list comes, so the keyboard keeps its place there.
+  useEffect(() => {
+    if (wasEditing.current && !draft && document.activeElement === document.body) (create.current ?? lists.current)?.focus();
+    wasEditing.current = draft !== null;
+  }, [draft]);
   const read = async () => {
     const mine: List = { state: "reading" }; setList(mine);
     const next = await readRoutines(h).catch((): List => ({ state: "failed" }));
     setList((held) => (held === mine ? next : held));
   };
+  // Back from another tab: starting a program there saves routines too. The list stays until the new one is in.
+  const wasShown = useRef(shown);
+  useEffect(() => {
+    const back = shown && !wasShown.current; wasShown.current = shown;
+    if (back && open && !draft) void readRoutines(h).then((next) => { if (next.state === "read") setList((held) => (held === list ? next : held)); }, () => undefined);
+  }, [shown, open, draft, h, list]);
   const toggle = (next: boolean) => { setOpen(next); if (next && !draft) { setSaid(""); setRefusal(null); void read(); } };
   const edit = (next: Draft) => { setSaid(""); setRefusal(null); setDraft(next); };
   const saved = (r: Routine) => {
@@ -59,10 +70,11 @@ export default function Routines({ store, tz }: { store: TrainingStore; tz: stri
       <StatusLine text={said} />
       {draft ? <RoutineForm store={store} opened={draft} onSaved={saved} onReload={reload}
         onCancel={(unsure) => { setDraft(null); if (unsure) void read(); }} />
-        : list.state === "unread" ? null : list.state === "reading" ? <Aside>Reading your routines…</Aside>
+        : <div ref={lists} tabIndex={-1} role="group" aria-label="Saved routines" className="flex flex-col gap-3 outline-none">
+        {list.state === "unread" ? null : list.state === "reading" ? <Aside>Reading your routines…</Aside>
         : list.state !== "read" ? <Notice tone={list.state === "offline" ? "attention" : "error"}
           title={list.state === "offline" ? "Your routines need a connection" : "Your routines couldn't be read"}
-          action={{ label: "Try again", onClick: () => { void read(); } }}>You can start a lift as usual.</Notice>
+          action={{ label: "Try again", onClick: () => { lists.current?.focus(); void read(); } }}>You can start a lift as usual.</Notice>
         : <>
           {list.routines.length === 0 ? <Notice tone="neutral" title="No routines yet">
             Save the exercises you do together, then start a lift from them.</Notice>
@@ -75,7 +87,7 @@ export default function Routines({ store, tz }: { store: TrainingStore; tz: stri
             ))}</ul>}
           <div><Button ref={create} variant="secondary" disabled={starting}
             onClick={() => edit({ id: crypto.randomUUID(), baseRev: 0, name: "", rows: [rowOf("")] })}>New routine</Button></div>
-        </>}
+        </>}</div>}
       {refusal && <Notice tone="error" title={refusal.message} />}
     </Stack></Disclosure>);
 }
@@ -89,12 +101,23 @@ function RoutineForm({ store, opened, onSaved, onReload, onCancel }: {
   const [unsure, setUnsure] = useState(false);
   const [trouble, setTrouble] = useState<Trouble | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const note = useRef<HTMLDivElement>(null);
+  const from = useRef<Element | null>(null);
   useEffect(() => { heading.current?.focus(); }, []);
+  // A busy form is disabled, and a browser then drops the focus. It goes back to the button that was used. When that is gone or off,
+  // or was a text field (its keyboard would open again), it goes to what went wrong, or to the top of the copy just loaded.
+  useEffect(() => {
+    const last = from.current; if (busy || last === null) return;
+    from.current = null; if (document.activeElement !== document.body) return;
+    const back = last instanceof HTMLElement && last.isConnected && !last.matches("input, :disabled") ? last : note.current ?? heading.current;
+    // Only a keyboard is taken there: the page never moves under a thumb.
+    back?.focus({ preventScroll: true }); if (back?.matches(":focus-visible")) back.scrollIntoView?.({ block: "nearest" });
+  }, [busy]);
   const exercises = draft.rows.map((r) => r.text);
   const problem = tried ? routineProblem({ name: draft.name, exercises }) : null;
   const stale = trouble === "conflict" || trouble === "unloaded";
   const run = async (work: () => Promise<void>, otherwise: Trouble) => {
-    setBusy(true); try { await work(); } catch { setTrouble(otherwise); } setBusy(false);
+    from.current = document.activeElement; setBusy(true); try { await work(); } catch { setTrouble(otherwise); } setBusy(false);
   };
   const save = (e: FormEvent) => {
     e.preventDefault(); setTried(true);
@@ -134,8 +157,9 @@ function RoutineForm({ store, opened, onSaved, onReload, onCancel }: {
         <div><Button variant="tertiary" disabled={draft.rows.length >= MAX_EXERCISES}
           onClick={() => setDraft({ ...draft, rows: [...draft.rows, rowOf("")] })}>Add exercise</Button></div>
         {draft.baseRev > 0 && <Aside>Changes apply to future lifts. Your logged lifts stay the same.</Aside>}
-        {tr && <Notice tone={trouble === "failed" || trouble === "unloaded" ? "error" : "attention"} title={tr[0]}
-          action={stale ? { label: "Load the saved copy", onClick: load, disabled: busy } : undefined}>{tr[1]}</Notice>}
+        {tr && <div ref={note} tabIndex={-1} className="outline-none">
+          <Notice tone={trouble === "failed" || trouble === "unloaded" ? "error" : "attention"} title={tr[0]}
+            action={stale ? { label: "Load the saved copy", onClick: load, disabled: busy } : undefined}>{tr[1]}</Notice></div>}
         <BtnRow>
           <Button variant="secondary" type="submit" status={busy ? "pending" : "idle"} disabled={stale}>Save routine</Button>
           <Button variant="tertiary" onClick={() => onCancel(unsure)}>Cancel</Button></BtnRow></fieldset></form>);

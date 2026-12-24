@@ -6,13 +6,14 @@ import { normalizeHealthAutoExport, normalizeHealthKit, normalizeWorkouts } from
 import { presetWorkout, quickLogBody, summarizeWorkouts, type Workout } from "@/lib/health/workouts";
 import { PROTEIN_BONUS_MAX_G, computeLiquidDynamicNutrition, splitDelta } from "@/lib/nutrition/liquid-dynamic";
 import { LIQUID_MODES, type LiquidWorkout } from "@/lib/nutrition/liquid-dynamic-types";
+import { ouraActivityToSamples } from "@/lib/oura/map";
 import { mergedDays } from "@/lib/server/health-daily";
 import { createWorkout } from "@/lib/server/workouts";
 import {
   HEALTHKIT_V2_STRENGTH_SESSION, USER_ID, callMcpTool, fakeClient, fixtureHealthKitWorkout,
   liquidInput, manualCopyOfFixtureWorkout, migrationText, recentDay, sampleRow, workoutRow, type SampleRow,
 } from "@/tests/fixtures/jados-health";
-import { JADOS_DATE as DATE, NY_TZ as ZONE, haeEnergyDay, mkWorkout } from "./_daily_harness";
+import { JADOS_DATE as DATE, NY_TZ as ZONE, haeEnergyDay, haePayload, mkWorkout } from "./_daily_harness";
 
 const SENT_AT = new Date(HEALTHKIT_V2_STRENGTH_SESSION.sent_at);
 const V2 = migrationText("20270113090100_health_ingest_v2.sql");
@@ -56,6 +57,31 @@ describe("JADOS duplicates & retries (JE-001..JE-004)", () => {
     expect([rollUpDay(hkDay, ZONE).active_kcal, rollUpDay(split, ZONE).active_kcal]).toEqual([600, 350]);
   });
 
+  it.each([
+    ["an export the ring wrote, east of UTC", "Europe/Berlin", "+0100", "Oura", "health_auto_export", null],
+    ["an export whose label names the watch and the ring", ZONE, "-0500", "Apple Watch|Oura", "health_auto_export", 480],
+    ["the ring's own readings in Apple Health", ZONE, "-0500", "Oura", "apple_healthkit", null],
+  ])("JE-001 counts the larger of Oura's own day total and %s", (_name, tz, offset, source, kind, healthKit) => {
+    const row = { date: `${DATE} 00:00:00 ${offset}`, qty: 500, source };
+    const apple = tag(normalizeHealthAutoExport(haePayload({ name: "active_energy", units: "kcal", data: [row] },
+      { name: "step_count", units: "count", data: [row] }), tz, SENT_AT), kind);
+    const hours = healthKit === null ? [] : tag(normalizeHealthKit({ samples: (["active_energy", "step_count"] as const).map((type) => ({
+      type, value: healthKit, unit: type === "step_count" ? "count" : "kcal", start_time: at("17:00"), end_time: at("18:00"),
+      vendor_sample_id: `hourly:${type}:1`, device_label: "Apple Health" })) }, tz), "apple_healthkit");
+    const ring = ouraActivityToSamples({ id: "ring-1", day: DATE, steps: 450, active_calories: 450 })
+      .map((s) => ({ ...s, source_kind: "oura" }));
+    for (const day of [[...apple, ...hours, ...ring], [...ring, ...hours, ...apple]]) {
+      const { active_kcal, steps, provenance } = rollUpDay(day, tz);
+      expect([active_kcal, steps, provenance.active_energy.kind]).toEqual([500, 500, kind]);
+    }
+    for (const value of [400, 450]) expect(rollUpDay([...apple.map((s) => ({ ...s, value })), ...ring], tz))
+      .toMatchObject({ active_kcal: 450, steps: 450, provenance: { active_energy: { kind: "oura" } } });
+    const later = (t: string) => new Date(Date.parse(t) + 3 * 3_600_000).toISOString();
+    const otherWay = apple.map((s) => ({ ...s, source_kind: kind === "apple_healthkit" ? "health_auto_export" : "apple_healthkit",
+      start_time: later(s.start_time), end_time: later(s.end_time) }));
+    expect(rollUpDay([...apple, ...otherWay], tz)).toMatchObject({ active_kcal: 500, steps: 500 });
+  });
+
   it("JE-002 dedupes HK + manual copy across Liquid, weekly summaries, edge overlaps, and re-imports", () => {
     const hk = fixtureHealthKitWorkout(), manual = manualCopyOfFixtureWorkout();
     expect(liq({ todayWorkouts: [manual, hk],
@@ -79,6 +105,17 @@ describe("JADOS duplicates & retries (JE-001..JE-004)", () => {
     expect([normalizeWorkouts(body.workouts ?? [], body.tz, body.sent_at).map((w) => w.vendor_workout_id),
       normalizeWorkouts(body.workouts ?? [], body.tz, "2027-03-12T07:00:00.000Z").map((w) => w.vendor_workout_id)])
       .toEqual([["FIXTURE-WK-0001"], ["FIXTURE-WK-0001"]]);
+  });
+
+  it("JE-002 a hand log changes nothing when one of two apps measured the same session", () => {
+    const hk = fixtureHealthKitWorkout(), other = { ...hk, id: "w-other", start: new Date(Date.parse(hk.start) - 60_000).toISOString(), activeKcal: null };
+    const added = (...todayWorkouts: LiquidWorkout[]) => liq({ todayWorkouts, todayActiveEnergy: noEnergy }).exercise.addedKcal;
+    for (const activeKcal of [340, 360]) { // Less and more than the measured 350.
+      const manual = { ...manualCopyOfFixtureWorkout(), activeKcal };
+      expect(added(manual, other, hk)).toBe(added(other, hk));
+      expect(sum(wk("w-m", manual), wk("w-other", other), wk("w-hk", hk)).kcal).toBe(350);
+    }
+    expect(added(other, hk)).toBeGreaterThan(300);
   });
 
   it("JE-003/004 replays duplicate requestIds, rotates quickLogBody ids, and forwards MCP requestId", async () => {

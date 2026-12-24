@@ -3,6 +3,7 @@ import type { DayType, Macros, Settings } from "./types";
 import { deriveTargetRevision } from "./profile/derive";
 import type { TargetEligibility } from "./profile/rate-eligibility";
 import { dayTypeFor } from "./plan";
+import { localIsoDate } from "./settings/date";
 import { targetRevisionOn } from "./targets/revision";
 export type ResolvedTargets = { macros: Macros; pinned: boolean };
 type TargetSettings = Pick<Settings, "activeTargetProfile" | "targetHistory">
@@ -31,7 +32,7 @@ export function applyDerivedProfile(
   trainingWeekdays: readonly number[] = settings.trainingWeekdays ?? [], eligibility?: TargetEligibility,
 ): Settings {
   const { revision: _r, id: _i, ...candidate } = deriveTargetRevision({
-    settings, latestWeighInKg: latestWeighInKg ?? null, today: today.toISOString().slice(0, 10),
+    settings, latestWeighInKg: latestWeighInKg ?? null, today: localIsoDate(today),
     trainingWeekdays, ...(eligibility ? { eligibility } : {}),
     source: settings.trainingKcal !== null || settings.restKcal !== null || settings.proteinG !== null ? "manual" : "derived",
   });

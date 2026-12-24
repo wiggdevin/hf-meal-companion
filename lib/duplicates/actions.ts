@@ -1,9 +1,13 @@
 import { assertCurrent, type AccountHandle } from "@/lib/device/account";
 import { forgetLoggedEntry } from "@/lib/log/delete-entry";
+import { isCommitting } from "@/lib/log/live-commits";
+import { hasQueuedOp } from "@/lib/log/queued-ops";
 import { getRow, mutateRowWithOp, type OutboxOp, type RowWrite } from "@/lib/sync/idb";
+import { isDeleted } from "@/lib/log/pending";
 import { announceQueued } from "@/lib/sync/outbox";
 import type { SyncOp } from "@/lib/sync/types";
-import { parseGroupRow, type DuplicateGroupRow, type OpenDuplicateGroup } from "./read";
+import { getDay } from "@/lib/store";
+import { parseGroupRow, readOpenDuplicateGroups, type DuplicateGroupRow, type OpenDuplicateGroup } from "./read";
 
 export type DecisionOutcome = "queued" | "already_decided" | "missing";
 type Decision = { state: "dismissed" } | { state: "merged"; survivorId: string } | { state: "open" };
@@ -75,9 +79,24 @@ export async function mergeGroup(h: AccountHandle, open: OpenDuplicateGroup, now
     const mirror = parseGroupRow(((await getRow(h, "duplicate_groups", group.id)) ?? {}) as Record<string, unknown>);
     if (!mirror) return "missing";
     if (mirror.state !== "open") return "already_decided";
-    assertCurrent(h);
-    const [survivor, ...others] = members;
-    for (const other of others) await forgetLoggedEntry(group.localDate, other.entryId, h);
-    return await writeDecision(h, group.id, "open", { state: "merged", survivorId: survivor.entryId }, now);
+    const left = members.map((m) => m.entryId);
+    let owed = false;
+    // The tap can be seconds old and each delete waits on the server, so read again before every one. If the copies are no
+    // longer exactly the ones on the card (removed, edited, being saved, a new one), stop: the group stays open and the card returns.
+    while (left.length > 1) {
+      const saving = (await Promise.all(left.map((id) => isCommitting(id)))).includes(true);
+      const fresh = (await readOpenDuplicateGroups(h, group.localDate, getDay(group.localDate)?.extras ?? [])).find((g) => g.group.id === group.id);
+      assertCurrent(h);
+      if (saving || fresh?.members.map((m) => m.entryId).join() !== left.join()) return "missing";
+      // Delete only the revision that was on the card: a change that waits to be sent, or one from another phone, keeps the copy.
+      const copy = left.pop()!, rev = members[left.length].rev;
+      if (typeof rev !== "number" || (await hasQueuedOp(h, copy)) !== false) return "missing";
+      assertCurrent(h);
+      if ((await forgetLoggedEntry(group.localDate, copy, h, { expectRev: rev })) === "conflict") return "missing";
+      owed ||= await isDeleted(h, copy);
+    }
+    // A delete that still waits for signal can be refused: the group stays open (hidden with one entry) so the card can return.
+    if (owed) return "queued";
+    return await writeDecision(h, group.id, "open", { state: "merged", survivorId: left[0] }, now);
   } finally { merging.delete(key); }
 }

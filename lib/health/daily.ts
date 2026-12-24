@@ -31,7 +31,6 @@ export const emptyDay = (localDate: string): DailyHealthRow => ({
 const isWatch = (deviceLabel?: string) => typeof deviceLabel === "string" && /watch/i.test(deviceLabel);
 const isOura = (deviceLabel?: string) => typeof deviceLabel === "string" && /oura/i.test(deviceLabel);
 export const isHealthKit = (s: NormalizedSample) => s.source_kind === HEALTHKIT_KIND;
-const isOuraSample = (s: NormalizedSample) => s.source_kind === "oura" || isOura(s.device_label);
 export const origin = (deviceLabel?: string): string => deviceLabel ?? "unknown";
 const sourceOf = (s: NormalizedSample) => ({ kind: s.source_kind ?? origin(s.device_label), end: s.end_time });
 const intervalsFor = (samples: NormalizedSample[]): Interval[] =>
@@ -83,18 +82,13 @@ export function reconcileHourlyTotals<T extends Timed>(rows: T[], providerOf: (r
   });
 }
 
-/** One provider per day: pick largest total; tie-break apple_healthkit > Apple export/legacy > Oura. */
+/** One provider per day: pick largest total; tie-break apple_healthkit > Apple export/legacy > Oura > Apple rows with Oura in the
+ *  label. Those stay apart from other Apple rows and from Oura's own total, because each can already hold the ring's whole day. */
 function activityAttribution(samples: NormalizedSample[]) {
-  const buckets = [
-    samples.filter((s) => !isOuraSample(s) && isHealthKit(s)),
-    samples.filter((s) => !isOuraSample(s) && !isHealthKit(s)),
-    samples.filter(isOuraSample),
-  ].filter((b) => b.length > 0);
-  if (buckets.length <= 1) return unionAttribution(samples);
-  return buckets.slice(1).reduce((best, b) => {
-    const candidate = unionAttribution(b);
-    return candidate.value > best.value ? candidate : best;
-  }, unionAttribution(buckets[0]));
+  const providerOf = (s: NormalizedSample) =>
+    s.source_kind === "oura" ? 2 : (isHealthKit(s) ? 0 : 1) + (isOura(s.device_label) ? 3 : 0);
+  const totals = [0, 1, 2, 3, 4].map((p) => samples.filter((s) => providerOf(s) === p)).filter((b) => b.length > 0).map(unionAttribution);
+  return totals.reduce((best, t) => (t.value > best.value ? t : best));
 }
 
 function heartAndReadiness(ordered: NormalizedSample[]): { values: Partial<DailyHealthRow>; provenance: DailyHealthRow["provenance"] } {

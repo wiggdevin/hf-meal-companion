@@ -109,7 +109,7 @@ const openLostLegs = async () => {
   stub.intercept = (call, runServe) => { if (call.method === "POST") runServe(); return lost(); };
   await saveSee("We couldn't confirm that this was saved");
 };
-const rowsOf = async () => (await held())[0].session.sets.map(
+const rowsOf = async () => ((await held()).find((s) => isLive(s.session)) ?? (await held())[0]).session.sets.map(
   ({ exercise, done, load, unit, reps, rpe, suggestion }) => ({ exercise, done, load, unit, reps, rpe, suggestion }),
 );
 const blank = (exercise: string) => ({ exercise, done: false, load: null, unit: null, reps: null, rpe: null, suggestion: null });
@@ -266,6 +266,66 @@ describe("another copy in the account", () => {
     await tap("Load the saved copy");
     await sees("That routine is no longer in your account.");
     await sees("No routines yet");
+  });
+});
+
+describe("where the keyboard is left", () => {
+  const focused = () => document.activeElement as HTMLElement;
+  /** A tap the way a keyboard makes it: on the control that has the focus. */
+  const press = async (name: string) => { const it = await button(name); act(() => it.focus()); expect(document.activeElement).toBe(it); fireEvent.click(it); };
+  /** jsdom leaves the focus on a control that a form turned off. A browser drops it to the page. */
+  const dropAsBrowsersDo = () => {
+    expect(focused().matches(":disabled")).toBe(true);
+    const gone = document.body.appendChild(document.createElement("button")); act(() => { gone.focus(); gone.remove(); });
+    expect(focused()).toBe(document.body);
+  };
+  const focusOn = async (role: "button" | "heading", name: string) => {
+    const it = await screen.findByRole(role, { name }); await waitFor(() => expect(focused()).toBe(it));
+  };
+
+  it("stays with the list while it is read again after an unconfirmed save is cancelled", async () => {
+    await openLostLegs(); stub.intercept = null;
+    const letThrough = holdSettled(stub, () => true, { eager: true });
+    await press("Cancel"); await sees("Reading your routines…");
+    await waitFor(() => expect(focused().textContent).toBe("Reading your routines…"));
+    await letThrough(); const start = await button("Start Legs");
+    expect(focused().contains(start)).toBe(true); expect(focused()).not.toBe(document.body);
+  });
+  it("stays with the list when a failed read is tried again", async () => {
+    stub.intercept = lost; await openHost(); await tap("Routines"); await sees("Your routines couldn't be read");
+    stub.intercept = null; saved[USER_ID] = [PUSH];
+    await press("Try again"); const start = await button("Start Push day");
+    expect(focused().contains(start)).toBe(true); expect(focused()).not.toBe(document.body);
+  });
+  it("comes back to Save after a save that failed", async () => {
+    await openEditPush();
+    const letThrough = holdSettled(stub, () => true, { answer: () => jsonRes({}, 503) });
+    await press("Save routine"); dropAsBrowsersDo(); await letThrough();
+    await sees("We couldn't confirm that this was saved"); await focusOn("button", "Save routine");
+  });
+  it("goes to the conflict, then to the top of the copy that replaced the form", async () => {
+    await openEditPush(); type("Routine name", "Mine"); saved[USER_ID] = [{ ...PUSH, rev: 4, name: "Push B" }];
+    let letThrough = holdSettled(stub, () => true, { eager: true });
+    await press("Save routine"); dropAsBrowsersDo(); await letThrough();
+    const load = await button("Load the saved copy");
+    await waitFor(() => expect(focused()).not.toBe(document.body)); expect(focused().contains(load)).toBe(true);
+    letThrough = holdSettled(stub, () => true, { eager: true });
+    await press("Load the saved copy"); await letThrough();
+    await waitFor(() => expect(val("Routine name")).toBe("Push B")); await focusOn("heading", "Edit routine");
+  });
+  it("goes to what went wrong, not back into a text field, when Enter there sent the form", async () => {
+    await openEditPush(); const letThrough = holdSettled(stub, () => true, { answer: () => jsonRes({}, 503) });
+    const field = screen.getByLabelText("Routine name"); act(() => field.focus()); fireEvent.submit(field.closest("form")!);
+    dropAsBrowsersDo(); await letThrough(); const said = await sees("We couldn't confirm that this was saved");
+    await waitFor(() => expect(focused()).not.toBe(document.body)); expect(focused()).not.toBe(field); expect(focused().contains(said)).toBe(true);
+  });
+  it.each([["failed", 503], ["worked", null]] as const)("leaves someone who moved on where they are, after a save that %s", async (_what, status) => {
+    await openEditPush();
+    const letThrough = holdSettled(stub, () => true, status === null ? { eager: true } : { answer: () => jsonRes({}, status) });
+    await press("Save routine"); dropAsBrowsersDo();
+    const elsewhere = await button("Log run"); act(() => elsewhere.focus()); await letThrough();
+    await sees(status === null ? "Push day is saved." : "We couldn't confirm that this was saved"); await settled();
+    expect(focused()).toBe(elsewhere);
   });
 });
 

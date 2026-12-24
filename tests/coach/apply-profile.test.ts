@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CoachAction } from "@/lib/coach/actions";
 import type { Settings, TargetRevision } from "@/lib/types";
 import { deriveTargetRevision } from "@/lib/profile/derive";
-import { defaultStore, __resetStoreCache, loadStore, saveStore } from "@/lib/store";
+import { defaultStore, __resetStoreCache, loadStore, saveStore, setOnScheduleEdit } from "@/lib/store";
 import { resolveTargets } from "@/lib/targets";
 import { targetRevisionOn } from "@/lib/targets/revision";
 import { resolveAccountDay } from "@/lib/server/account-day";
 import { resetTestAccount } from "@/tests/helpers/account";
 import type { ProfileSettings } from "@/lib/sync/user-settings";
-import type { AccountHandle } from "@/lib/device/account";
+import { AccountChanged, type AccountHandle } from "@/lib/device/account";
 import { deferred, expectAppliedToken, localNoon, stubLocalStorage, useTz } from "./_w4c1_helpers";
 
 const mocks = vi.hoisted(() => ({
@@ -285,6 +285,52 @@ describe("deferred server responses crossing local midnight (round 3 regression)
     await pending;
     expect(getS().activeTargetProfile?.id).toBe(nextDay.id);
     expect(getS().activeTargetProfile).toEqual(targetRevisionOn(getS(), "2026-10-06"));
+  });
+});
+
+describe("settings changed while the target request is in flight", () => {
+  const EDIT = { shiftMinutes: 30, slotTimes: { "meal-1": "07:15" }, proteinLocked: false, mealsPerDay: 5 } as Partial<Settings>;
+  const OTHER = "22222222-2222-4222-8222-222222222222";
+  afterEach(() => setOnScheduleEdit(null));
+  /** Starts one write, holds its request, and hands back what is needed to land it. */
+  async function held(run: "pin" | "profile" | "undo") {
+    const { approved } = seedRev({ shiftMinutes: 0, slotTimes: {}, proteinLocked: true, mealsPerDay: 4 }, "2026-09-18");
+    const wait = deferred<void>();
+    if (run === "undo") mocks.restoreTarget.mockImplementationOnce(async () => { await wait.promise; return { ...approved, revision: 9 }; });
+    else mocks.persistTargetSet.mockImplementationOnce(async (i) => {
+      const revision = { ...deriveTargetRevision(i), id: uid(9), revision: 9 }; await wait.promise; return { revision };
+    });
+    const ctx = { now: localNoon("2026-09-19") };
+    const pending: Promise<unknown> = run === "pin" ? applySetTargets(tAct("held", "training", { kcal: 2300 }), ctx)
+      : run === "profile" ? applyUpdateProfile(pAct({ trainingWeekdays: [2, 4] }), ctx)
+        : undoSettingsAction({ kind: "set_targets", previous: getS(), fields: ["activeTargetProfile", "trainingKcal"] }, ctx);
+    await vi.waitFor(() => expect(run === "undo" ? mocks.restoreTarget : mocks.persistTargetSet).toHaveBeenCalled());
+    return { pending, land: () => wait.resolve() };
+  }
+
+  it.each([
+    ["pin", { trainingKcal: 2300, activeTargetProfile: { revision: 9 } }],
+    ["profile", { trainingWeekdays: [2, 4], activeTargetProfile: { revision: 9 } }],
+    ["undo", { trainingKcal: null, activeTargetProfile: { revision: 9 } }],
+  ] as const)("%s keeps a meal time, day shift, meal count and protein unlock", async (run, landed) => {
+    const { pending, land } = await held(run);
+    saveStore({ ...loadStore(), settings: { ...getS(), ...EDIT } });
+    const resent = vi.fn(); setOnScheduleEdit(resent);
+    land(); await pending;
+    expect(getS()).toMatchObject({ ...EDIT, ...landed });
+    // Putting the old schedule back would count as a new edit and be sent to the server.
+    expect(resent).not.toHaveBeenCalled();
+  });
+
+  it.each(["pin", "profile", "undo"] as const)("%s never lands on the account signed in meanwhile", async (run) => {
+    const { pending, land } = await held(run);
+    await resetTestAccount(OTHER);
+    saveStore({ ...defaultStore(), settings: { ...defaultStore().settings, ...EDIT } }, { silent: true });
+    const other = getS();
+    land();
+    await expect(pending).rejects.toBeInstanceOf(AccountChanged);
+    expect(getS()).toEqual(other);
+    expect(mocks.mutateUserSettings).not.toHaveBeenCalled();
   });
 });
 

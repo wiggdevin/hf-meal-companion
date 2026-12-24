@@ -117,6 +117,21 @@ describe("sign-in / create-account contract (JA-010) and enumeration guard", () 
   });
 });
 
+describe("focus when the sign-in view changes", () => {
+  const press = (name: string) => { btn(name).focus(); fireEvent.click(btn(name)); };
+  it("moves to the heading of the new view, to the code box, and stays put on load", async () => {
+    render(<SignInPage />); expect(document.activeElement).toBe(document.body);
+    const heading = screen.getByRole("heading", { level: 1 });
+    for (const [name, title] of [["New here? Create an account", "Create your account."], ["Already have an account? Sign in", "Welcome back."],
+      ["Use a password instead", "Welcome back."], ["Back to the email link", "Welcome back."]]) {
+      press(name); expect([document.activeElement === heading, heading.textContent]).toEqual([true, title]);
+    }
+    await submit("tester@example.com");
+    press("Use the code instead"); expect(document.activeElement).toBe(screen.getByLabelText("Code from the email"));
+    press("Back"); expect(document.activeElement).toBe(heading);
+  });
+});
+
 describe("return fragment preservation and button variants", () => {
   it.each([
     ["/foods?from=plan", "#shopping", "/foods?from=plan#shopping"], ["/foods", "#recipes", "/foods#recipes"],

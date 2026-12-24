@@ -1,6 +1,9 @@
 "use client";
 /** Client persistence for onboarding completion, skip, settings mirror, and constraint patching. */
-import { accountHandle, assertCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
+import { accountHandle, assertCurrent, currentAccountOrNull, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
+import { readCachedDaily } from "@/lib/health-client";
+import { bodyMassSource } from "@/lib/health/daily";
+import { lbToKg } from "@/lib/health/units";
 import { publishBodyProfile } from "@/lib/body-profile-client";
 import { loadConstraints, saveConstraints, type Profile, type SaveResult } from "@/lib/constraints-client";
 import { localIsoDay, todayIso } from "@/lib/settings/date";
@@ -17,7 +20,7 @@ import type { Settings, TargetRevision } from "@/lib/types";
 import { eligibilityFromSafetyAnswers, RATE_HOLDS, safetyConditionEntries, type SafetyAnswers,
   type TargetEligibility } from "@/lib/profile/rate-eligibility";
 import { buildCompletedSettings, buildSkippedSettings, changedPlanFields, constraintPatchForFlags, type OnboardingState,
-  type PlanField, type PreferenceFlag, weightLbFor } from "./onboarding-state";
+  type PlanField, type PreferenceFlag, parsedWeightKg, weightLbFor } from "./onboarding-state";
 
 export type OnboardingSaveMode = "complete" | "skip";
 export const CONSTRAINTS_UNAVAILABLE = "constraints_unavailable" as const;
@@ -46,10 +49,17 @@ export async function mirroredOnboardedAt(): Promise<string | null> {
   }
 }
 
+/** The weigh-in of the plan being saved, so the server gets the weight that the Plan step showed. */
+const plannedWeighInKg: typeof latestWeighInKg = (date, settings) => {
+  const plan = settings?.activeTargetProfile;
+  if (!plan?.inputs || typeof plan.revision === "number") return latestWeighInKg(date);
+  return plan.inputs.weightSource === "weigh-in" ? plan.inputs.weightKg : null;
+};
+
 export async function saveOnboardingSettings(
   settings: Settings, mode: OnboardingSaveMode = "complete", pinFields: readonly PlanField[] = [],
   writeTargets: typeof persistDerivedTargetRevision = persistDerivedTargetRevision,
-  readLatestWeighIn: typeof latestWeighInKg = latestWeighInKg,
+  readLatestWeighIn: typeof latestWeighInKg = plannedWeighInKg,
   targetRequestId?: string, omitOnboardedAt = false,
 ): Promise<TargetRevision | undefined> {
   const h = accountHandle();
@@ -139,6 +149,18 @@ export async function retryOnboardingConstraints(flags: readonly PreferenceFlag[
 }
 export const sameWeightKg = (a: number | null | undefined, b: number | null | undefined): boolean =>
   a == null || b == null ? a == b : Math.round(a * 1000) === Math.round(b * 1000);
+/** A new weight, or the first one, is logged as today's weigh-in by the save. */
+const logsTypedWeight = (base: Settings, state: OnboardingState, hasWeighIn: boolean) => weightLbFor(state) !== null
+  && (!sameWeightKg(parsedWeightKg(state), base.weightKg) || (!base.onboardedAt && !hasWeighIn));
+/** The weigh-in the saved plan will use. A weight typed now counts as today's; only a scale's reading from today outranks it. */
+export function planWeighInKg(
+  base: Settings, state: OnboardingState, today = todayIso(), hasWeighIn = persistence.hasWeighIn(today),
+): number | null {
+  const typed = weightLbFor(state);
+  if (typed === null || !logsTypedWeight(base, state, hasWeighIn)) return latestWeighInKg(today, base);
+  const day = readCachedDaily(currentAccountOrNull())?.response.days.find((d) => d.local_date === today);
+  return typeof day?.body_mass_kg === "number" && bodyMassSource(day) !== "manual" ? day.body_mass_kg : lbToKg(typed);
+}
 export type CompletedOnboardingResult = {
   settings: Settings; constraintsSaved: boolean; error?: string;
   profileWritten?: false; stamp?: () => Promise<void>;
@@ -158,17 +180,15 @@ export async function persistCompletedOnboarding(
     holds: RATE_HOLDS.filter((hold) => round.holds.includes(hold) || storedEligibility.holds.includes(hold)),
     minor: round.minor || storedEligibility.minor,
   } : round;
-  const settings = buildCompletedSettings(base, state, now, eligibility);
+  const localDate = deps.localDate(), hasWeighIn = deps.hasWeighIn(localDate);
+  const settings = buildCompletedSettings(base, state, now, eligibility, planWeighInKg(base, state, localDate, hasWeighIn));
   // Write safety-round conditions before target derivation so the server enforces the hold immediately.
   if (conditions.length > 0) {
     const first = await applyFlagConstraints(h, state.flags, deps, conditions);
     if (!first.constraintsSaved) return { settings: base, ...first, profileWritten: false };
   }
   const weightLb = weightLbFor(state);
-  const localDate = deps.localDate();
-  if (weightLb !== null && (!sameWeightKg(settings.weightKg, base.weightKg) || (!base.onboardedAt && !deps.hasWeighIn(localDate)))) {
-    await deps.saveWeighIn(localDate, weightLb);
-  }
+  if (weightLb !== null && logsTypedWeight(base, state, hasWeighIn)) await deps.saveWeighIn(localDate, weightLb);
   assertCurrent(h);
   const changed = changedPlanFields(base, settings);
   const syncArgs: Parameters<OnboardingPersistence["saveSynced"]> = deferStamp

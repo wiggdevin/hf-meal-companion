@@ -25,6 +25,9 @@ import { accountUnitGrams } from "@/lib/foods/unit-grams";
 export { FOOD_PREF_REFS_KEY };
 export const BACKFILL_PER_RUN = 20;
 const LEGACY_FOOD_NAMESPACE = "6ba7b810-9dad-11d1-80b4-00c04fd430c8";
+const ROW_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A food pulled from the account carries its row's id; a food made on this phone has a name as its id. */
+const rowIdOf = (food: Pick<Food, "id">): string | undefined => (ROW_ID.test(food.id) ? food.id : undefined);
 const OWN_FOOD_KINDS = ["custom", "label_scan"] as const;
 const EATS_WARM_DEBOUNCE_MS = 2_000;
 const NOTE_LIMIT_ERR = "Keep food notes under 2,000 characters.";
@@ -190,7 +193,22 @@ function scheduleEatsFacetWarm(h: AccountHandle, fetchImpl?: typeof fetch): void
 export function readPrefRefCache(userId: string): FoodPrefRefCache {
   const entry = readStoredCache()[userId];
   if (typeof entry !== "object" || entry === null) return {};
-  return Object.fromEntries(Object.entries(entry).filter(([k]) => !k.startsWith(MEMBERSHIP_CACHE_PREFIX))) as FoodPrefRefCache;
+  const cache = Object.fromEntries(Object.entries(entry).filter(([k, v]) => v && !k.startsWith(MEMBERSHIP_CACHE_PREFIX))) as FoodPrefRefCache;
+  // Two account foods never share a ref. An earlier version matched one of them by name, so neither is trusted.
+  const byRef = new Map<string, string>();
+  for (const id of Object.keys(cache).filter((k) => ROW_ID.test(k))) {
+    const [ref, other] = [cache[id].userRefId, byRef.get(cache[id].userRefId)];
+    if (other !== undefined) { delete cache[id]; delete cache[other]; } else byRef.set(ref, id);
+  }
+  return cache;
+}
+/** Forget each stored ref that belongs to another food of the account; the next backfill looks it up by id. */
+export function forgetMismatchedRefs(h: AccountHandle, refs: readonly { id: string; user_food_id: string }[]): void {
+  assertCurrent(h);
+  const owner = new Map(refs.map((ref) => [ref.id, ref.user_food_id]));
+  const wrong = Object.entries((readStoredCache()[h.userId] ?? {}) as FoodPrefRefCache).filter(([id, cached]) =>
+    ROW_ID.test(id) && (owner.get(cached?.userRefId) ?? id) !== id);
+  if (wrong.length > 0) writeStoredPrefRefs(h.userId, Object.fromEntries(wrong.map(([id]) => [id, undefined])));
 }
 export function readFoodMembership(userId: string, name: string): FoodMembershipCacheEntry | undefined {
   const value = readStoredCache()[userId]?.[`${MEMBERSHIP_CACHE_PREFIX}${normalizeFoodName(name)}`] as unknown;
@@ -269,11 +287,13 @@ async function commitFoodMembership(nameNorm: string, status: MarkStatus, opts: 
     if (cached?.userRefId) refs = { userRefId: cached.userRefId, catalogRefId: cached.catalogRefId, complete: true };
     else {
       try { refs = await resolveRefs(h, supabase, opts.food, opts.userFoodId); }
-      catch (e) { rethrowAccountChanged(e); if (!stillLatest()) return null; throw new FoodMembershipSaveError(); }
+      catch (e) { rethrowAccountChanged(e); if (!stillLatest()) return null; if (!rowIdOf(opts.food)) throw new FoodMembershipSaveError(); }
+      // The mark goes by name, so a food that is in the account already gets it without its ref (offline).
+      if (!refs?.complete && rowIdOf(opts.food)) refs = null;
     }
   }
   if (!stillLatest()) return null;
-  if (opts.food && !refs?.complete) throw new FoodMembershipSaveError();
+  if (opts.food && !refs?.complete && !rowIdOf(opts.food)) throw new FoodMembershipSaveError();
   const queued = newestQueuedMarks(await allOps(h)).get(nameNorm);
   if (!stillLatest()) return null;
   const rev = Math.max(reserved.rev, (queued?.rev ?? 0) + 1);
@@ -424,7 +444,7 @@ export function per100gFor(food: Food): Record<string, number> {
   return grams === null ? {} : omitUnmeasured(food, perUnitTo100g(food.perUnit, grams, food.kcalPerUnit));
 }
 export const legacyFoodRowId = (userId: string, foodId: string) => uuidV5(LEGACY_FOOD_NAMESPACE, `legacy-food:${userId}:${foodId}`);
-const findUserFoodRow = (h: AccountHandle, supabase: SupabaseClient, food: Food, userFoodId?: string) =>
+const findUserFoodRow = (h: AccountHandle, supabase: SupabaseClient, food: Food, userFoodId = rowIdOf(food)) =>
   withAccount(h, (owner) => userFoodId
     ? supabase.from("user_foods").select(USER_FOOD_COLS).eq("id", userFoodId).eq("user_id", owner).is("deleted_at", null).maybeSingle()
     : supabase.from("user_foods").select(USER_FOOD_COLS).eq("user_id", owner).eq("name", food.name)
@@ -440,6 +460,7 @@ async function userFoodRowFor(h: AccountHandle, supabase: SupabaseClient, food: 
   const found = await findUserFoodRow(h, supabase, food, userFoodId);
   if (found.error) return null;
   if (found.data) return found.data as UserFoodRow;
+  if (!userFoodId && rowIdOf(food)) return null; // Deleted elsewhere or not sent yet; another food of this name is not it.
   const row: Record<string, unknown> = {id: userFoodId ?? await legacyFoodRowId(h.userId, food.id), user_id: h.userId, name: food.name,
     kind: "custom", per_100g: per100gFor(food), allergen_tags: [],
     ...(accountUnitGrams(food) === null ? { unit: food.unit, per_unit: accountPerUnit(food) ?? null } : {}),};
@@ -583,6 +604,16 @@ export async function syncFoodPref(food: Food, opts: SyncFoodPrefOptions = {}): 
   try { await setFoodMembership(food.name, normStatus(food), { ...opts, food, note: food.note ?? null }); }
   catch { /* backfill retries on next pass */ }
 }
+/** Finds the refs of a food that is in the account. Its name's mark stands: a food without one must not clear an Avoid. */
+async function backfillRowRefs(h: AccountHandle, supabase: SupabaseClient, food: Food): Promise<void> {
+  try {
+    const refs = await resolveRefs(h, supabase, food);
+    const mark = readFoodMembership(h.userId, food.name);
+    if (refs?.complete && isCurrent(h)) {
+      cacheFoodRefs(h.userId, food.id, refs, mark?.status ?? null, mark?.note ?? null, normalizeFoodName(food.name), new Date().toISOString());
+    }
+  } catch { /* backfill retries on next pass */ }
+}
 const pendingFor = (userId: string, ordered: Food[]) => {
   const cache = readPrefRefCache(userId);
   return ordered.filter((f) => !cache[f.id]);
@@ -619,11 +650,15 @@ async function runBackfill(
   }
   const pending = pendingFor(userId, ordered);
   const fail = (f: Food) => prefsState.failedIds.has(`${prefix}${f.id}`);
-  const queue = [...pending.filter((f) => !fail(f)), ...pending.filter(fail)];
+  // Avoid goes first, and wins its name even when its own row fails or waits for the next run.
+  const queue = [...pending].sort((a, b) => Number(fail(a)) - Number(fail(b)) || Number(b.status === "avoid") - Number(a.status === "avoid"));
+  const avoided = new Set(ordered.filter((f) => f.status === "avoid").map((f) => normalizeFoodName(f.name)));
   let synced = 0;
   for (const food of queue.slice(0, BACKFILL_PER_RUN)) {
     if (!isCurrent(h)) break;
-    await syncFoodPref(food, { ...opts, supabase, account: h });
+    if (food.status !== "avoid" && avoided.has(normalizeFoodName(food.name))
+      || rowIdOf(food) && (food.status === "neutral" || readFoodMembership(userId, food.name))) await backfillRowRefs(h, supabase, food);
+    else await syncFoodPref(food, { ...opts, supabase, account: h });
     if (!isCurrent(h)) break;
     if (readPrefRefCache(userId)[food.id]) { synced += 1; prefsState.failedIds.delete(`${prefix}${food.id}`); }
     else prefsState.failedIds.add(`${prefix}${food.id}`);
