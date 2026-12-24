@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { issuesFrom, localDateFor, logCommitRequestSchema, opIdFor } from "./contract";
 import { gramsForPortion, gramsFromUnit, isLogUnit, LOG_UNITS, parseGramsText, roundGrams } from "./grams";
+import { logAgainRequest } from "./log-again";
 import { projectPulledEntry } from "./pulled-entry";
 import { entryMacros } from "@/lib/resolve";
 import type { LoggedFood, StoredDay } from "@/lib/types";
@@ -92,6 +93,27 @@ describe("log contract, grams, and pulled entries", () => {
       const shown = first({});
       expect(shown).toMatchObject({ name: "Tuna bowl", note: "from the tablet", rev: 2 });
       expect(entryMacros(shown!)).toMatchObject({ kcal: 200, protein: 20, carbs: 10, fat: 5 });
+    }],
+    ["pulled: a new entry shows the row's weight, and no placeholder as its name", () => {
+      const other = { ...P_ITEM, id: "i2", seq: 2, food_ref_id: "ref-2", grams: 50, qty: 50 };
+      expect([first({}), first({}, { title: null, items: [P_ITEM, other] })].map((e) => [e?.name, e?.grams, e?.massUnknown]))
+        .toEqual([["Tuna bowl", 150, undefined], ["Logged meal", 200, undefined]]);
+      expect(first({ [D]: day(D, [card()]) }, { title: null, items: [P_ITEM, other] })).toMatchObject({ name: "Tuna", grams: 200 });
+      expect(first({}, { items: [P_ITEM, { ...other, grams: null, qty: 1, unit: "each" }] })).toMatchObject({ grams: 150, massUnknown: true });
+    }],
+    ["pulled: Log again never sends a placeholder as the title", () => {
+      const pulled = first({}, { title: null, items: [{ ...P_ITEM, food_ref_id: ITEM.food_ref_id }] })!, again = (name: string) => logAgainRequest({ ...pulled, name }, new Date(AT), "UTC");
+      expect([again(pulled.name)?.req.title, again("Added on another device")?.req.title, again("Tuna bowl")?.req.title, again("Tuna bowl")?.card.grams])
+        .toEqual([undefined, undefined, "Tuna bowl", 150]);
+    }],
+    ["pulled: a placeholder title an earlier version stored is replaced, and never sent", () => {
+      const [known, unnamed] = [{ ...card().items![0], food_ref_id: ITEM.food_ref_id }, { ...card().items![0], food_ref_id: ITEM.food_ref_id, id: "i2", seq: 2, name: "Added on another device" }];
+      const both = card({ name: "Added on another device & Added on anoth", items: [unnamed, { ...unnamed, id: "i1", seq: 1 }] });
+      const cut = card({ name: "Grilled chicken breast & Added on anothe", items: [{ ...known, name: "Grilled chicken breast" }, unnamed] });
+      const sent = [both, cut].map((e) => logAgainRequest(e, new Date(AT), "UTC")!.req);
+      expect(sent.map((r) => [r.title, r.items.length])).toEqual([[undefined, 2], [undefined, 2]]);
+      const line = { ...P_ITEM, food_ref_id: ITEM.food_ref_id }, rows = { title: null, items: [line, { ...line, id: "i2", seq: 2 }] };
+      expect([both, cut].map((e) => first({ [D]: day(D, [e]) }, rows)?.name)).toEqual(["Logged meal", "Grilled chicken breast"]);
     }],
     ["pulled: skips thin rows", () => expect([projectPulledEntry({}, "e1", row({ items: [] })),
       projectPulledEntry({}, "e1", row({ items: [{ id: "i1" }] }))]).toEqual([{}, {}])],

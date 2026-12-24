@@ -7,7 +7,7 @@ import CardFrame from "@/components/ui/CardFrame";
 import Disclosure from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
 import Segmented, { tabId } from "@/components/ui/Segmented";
-import { activeProgramProgress, parseProgramDoc, storedActiveProgram, subscribeActiveProgram, workoutAfter, workoutOn } from "@/lib/training/active-program";
+import { activeProgramProgress, parseProgramDoc, programOver, storedActiveProgram, subscribeActiveProgram, workoutAfter, workoutOn } from "@/lib/training/active-program";
 import { type AccountHandle } from "@/lib/device/account";
 import { localIsoDate, todayIso } from "@/lib/settings/date";
 import { useToday } from "./useToday";
@@ -188,6 +188,7 @@ function TrainHero({ program, due, next, planned, logRun, logRide, refusal, onSt
   onStartLift: () => void; onStartRide: () => void; onLog: (k: DistanceKind) => void; onPick: () => void; onBuild: () => void;
 }) {
   const progress = program ? activeProgramProgress(program, todayIso()) : null;
+  const running = program !== null && !programOver(program, todayIso());
   return <Stack>
     <section aria-label="Training program hero" className="media-card train-hero-card">
       <div className="media-card-bg train-hero-bg" aria-hidden="true">
@@ -211,8 +212,8 @@ function TrainHero({ program, due, next, planned, logRun, logRide, refusal, onSt
             <Button variant="secondary" size="lg" onClick={onBuild}>Build mine with Dash</Button></BtnRow>
         </>}</div></section>
     <CardFrame as="section" size="sm" title="Train now"
-      meta={(program ? due === "later" : planned === null) ? "No watch needed" : "Today is a day of your training week"}>
-      {!program && planned !== null && <Button variant="primary" size="lg" block
+      meta={(running ? due === "later" : planned === null) ? "No watch needed" : "Today is a day of your training week"}>
+      {!running && planned !== null && <Button variant="primary" size="lg" block
         onClick={() => onStartPlanned(planned)}><span className="truncate">{`Start ${planned}`}</span></Button>}
       <BtnRow>
         <Button variant={!program && planned === null ? "primary" : "secondary"} onClick={onStartLift}>Start lift</Button>

@@ -3,7 +3,8 @@ import { isCurrent, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import type { WeightUnit } from "@/lib/health/units";
 
-const [PREFS_KEY, DRAFT_KEY, INTERVAL_KEY, HOWTO_KEY] = ["training-prefs", "training-next-set", "training-interval", "training-howto"];
+const [PREFS_KEY, DRAFT_KEY, RUN_KEY, INTERVAL_KEY, HOWTO_KEY] =
+  ["training-prefs", "training-next-set", "training-run-figures", "training-interval", "training-howto"];
 
 export type IntervalPhase = "ready" | "work" | "rest";
 export type IntervalTimerState = {
@@ -14,6 +15,10 @@ export type DistanceUnit = "km" | "mi";
 export type TrainingPrefs = { loadUnit?: WeightUnit; distanceUnit?: DistanceUnit; restSeconds?: number };
 export type LoadKind = "weight" | "bodyweight" | "assisted";
 export type SetDraft = { exercise: string; load: string; unit: WeightUnit; reps: string; rpe: string; side: "left" | "right" | null; kind: LoadKind };
+/** What is typed on a live run or ride, with the revision it was typed over: a newer figure from another device is never replaced by it. */
+export type RunDraft = {
+  unit: DistanceUnit; distance: { text: string; baseRev: number; before: string; beforeUnit: DistanceUnit } | null; effort: { text: string; baseRev: number } | null;
+};
 
 const readRecord = (h: AccountHandle, key: string): Record<string, unknown> => {
   try {
@@ -47,6 +52,17 @@ export function readSetDraft(h: AccountHandle, sessionId: string): SetDraft | nu
   return { exercise: d.exercise as string, load: d.load as string, reps: d.reps as string, rpe: d.rpe as string, unit, kind, side: oneOf(d.side, ["left", "right"] as const) ?? null };
 }
 export const keepSetDraft = (h: AccountHandle, sessionId: string, draft: SetDraft): void => writeIfCurrent(h, DRAFT_KEY, { sessionId, draft });
+
+export function readRunDraft(h: AccountHandle, sessionId: string): RunDraft | null {
+  const d = readScoped(h, RUN_KEY, "draft", sessionId) as Partial<RunDraft> | null;
+  const unit = oneOf(d?.unit, ["km", "mi"] as const); if (!d || !unit) return null;
+  const typed = <T extends { text: string; baseRev: number }>(v: T | null | undefined): T | null =>
+    typeof v?.text === "string" && Number.isInteger(v.baseRev) ? v : null;
+  const distance = typed(d.distance);
+  return { unit, effort: typed(d.effort),
+    distance: typeof distance?.before === "string" && oneOf(distance.beforeUnit, ["km", "mi"] as const) ? distance : null };
+}
+export const keepRunDraft = (h: AccountHandle, sessionId: string, draft: RunDraft): void => writeIfCurrent(h, RUN_KEY, { sessionId, draft });
 
 export function readIntervalState(h: AccountHandle, sessionId: string): IntervalTimerState | null {
   const s = readScoped(h, INTERVAL_KEY, "state", sessionId);

@@ -22,6 +22,8 @@ const state = vi.hoisted(() => ({
   adminCalls: 0,
   moderationScore: 86,
   clubSlugConflicts: 0,
+  checking: 0,
+  checkDone: null as Promise<void> | null,
 }));
 
 vi.mock("@/lib/server/auth", async () => {
@@ -40,11 +42,15 @@ vi.mock("@/lib/server/admin", () => ({
 }));
 vi.mock("@/lib/social/moderation", async () => ({
   ...(await vi.importActual<typeof import("@/lib/social/moderation")>("@/lib/social/moderation")),
-  moderateSocialText: vi.fn(async () => ({
-    passed: state.moderationScore >= 45, spectrumScore: state.moderationScore,
-    domainOk: state.moderationScore >= 45, visualOk: true,
-    reasonCodes: state.moderationScore >= 45 ? ["supportive"] : ["below_threshold"],
-  })),
+  moderateSocialText: vi.fn(async () => {
+    state.checking += 1;
+    await state.checkDone;
+    return {
+      passed: state.moderationScore >= 45, spectrumScore: state.moderationScore,
+      domainOk: state.moderationScore >= 45, visualOk: true,
+      reasonCodes: state.moderationScore >= 45 ? ["supportive"] : ["below_threshold"],
+    };
+  }),
 }));
 
 import * as clubsRoute from "@/app/api/social/clubs/route";
@@ -59,7 +65,7 @@ describe("JADOS 07a-07b Clubs, Challenges, DM Safeguards, and Safety Reports", (
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-12T18:00:00.000Z"));
     resetRateLimits();
-    state.db = createMockDb();
+    state.db = createMockDb({ uniqueIdTables: ["social.clubs", "social.challenges"] });
     state.db.setOnQuery(({ mode, key }) => {
       if (mode === "insert" && key === "social.clubs" && state.clubSlugConflicts > 0) {
         state.clubSlugConflicts -= 1;
@@ -207,6 +213,76 @@ describe("JADOS 07a-07b Clubs, Challenges, DM Safeguards, and Safety Reports", (
     state.activeUser = USER_B;
     expect((await (await clubsRoute.GET(req(CLUBS_URL))).json()).clubs).toEqual([]);
     expect((await clubsRoute.POST(req(CLUBS_URL, "POST", { action: "join_club", clubId: createdClub.id }))).status).toBe(404);
+  });
+
+  describe("a create that is sent again with the same request id", () => {
+    const REQUEST = "77000000-0000-4000-8000-000000000001";
+    const post = (body: Record<string, unknown>) => clubsRoute.POST(req(CLUBS_URL, "POST", body));
+    const createClub = (requestId = REQUEST) => post({ action: "create_club", name: "Tempo Crew", focus: "running", requestId });
+
+    it("returns the first club, for each member their own", async () => {
+      const first = (await (await createClub()).json()).club;
+      const again = await createClub();
+      expect(again.status).toBe(201);
+      expect((await again.json()).club).toEqual(first);
+
+      state.activeUser = USER_B;
+      expect((await (await createClub()).json()).club.id).not.toBe(first.id);
+      state.activeUser = USER_A;
+      expect((await (await createClub("77000000-0000-4000-8000-000000000002")).json()).club.id).not.toBe(first.id);
+      expect(state.db!.tables["social.clubs"]).toHaveLength(3);
+    });
+
+    it("gives the club its owner when the first try failed after the club was saved", async () => {
+      state.db!.failOps.add("upsert:social.club_members");
+      expect((await createClub()).status).toBe(503);
+      state.db!.failOps.clear();
+      expect((await createClub()).status).toBe(201);
+
+      const { clubs } = await (await clubsRoute.GET(req(CLUBS_URL))).json();
+      expect(clubs).toMatchObject([{ name: "Tempo Crew", memberCount: 1, viewerRole: "owner" }]);
+    });
+
+    it("makes one club and one challenge when the second request comes during the safety check of the first", async () => {
+      const twice = async (send: () => Promise<Response>) => {
+        let finishCheck = () => {};
+        state.checking = 0;
+        state.checkDone = new Promise<void>((resolve) => { finishCheck = resolve; });
+        const answers = Promise.all([send(), send()]);
+        await vi.waitFor(() => expect(state.checking).toBe(2));
+        finishCheck();
+        state.checkDone = null;
+        const both = await answers;
+        expect(both.map((r) => r.status)).toEqual([201, 201]);
+        return Promise.all(both.map((r) => r.json()));
+      };
+      const [one, two] = await twice(createClub);
+      expect(two.club.id).toBe(one.club.id);
+      const [first, second] = await twice(() => post({
+        action: "create_challenge", clubId: one.club.id, title: "10 sessions in 14 days", metricKind: "sessions",
+        startsOn: "2026-12-12", endsOn: "2026-12-26", requestId: REQUEST,
+      }));
+      expect(second.challenge.id).toBe(first.challenge.id);
+      expect(state.db!.tables["social.clubs"]).toHaveLength(1);
+      expect(state.db!.tables["social.challenges"]).toHaveLength(1);
+      expect(state.db!.tables["social.challenge_participants"]).toHaveLength(1);
+    });
+
+    it("returns the first challenge and enrolls its creator", async () => {
+      const { club } = await (await createClub()).json();
+      const createChallenge = () => post({
+        action: "create_challenge", clubId: club.id, title: "10 sessions in 14 days", metricKind: "sessions",
+        startsOn: "2026-12-12", endsOn: "2026-12-26", requestId: REQUEST,
+      });
+      state.db!.failOps.add("upsert:social.challenge_participants");
+      expect((await createChallenge()).status).toBe(503);
+      state.db!.failOps.clear();
+      expect((await createChallenge()).status).toBe(201);
+      expect((await createChallenge()).status).toBe(201);
+
+      const { clubs } = await (await clubsRoute.GET(req(CLUBS_URL))).json();
+      expect(clubs[0].challenges).toMatchObject([{ title: "10 sessions in 14 days", participantCount: 1, joined: true }]);
+    });
   });
 
   it("keeps 07b DMs launch-restricted by default and enforces recipient opt-in, mutuals, cooldown, and daily cap when enabled", async () => {

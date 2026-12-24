@@ -65,8 +65,8 @@ describe("the next meal after a session", () => {
     expect((await runFinished()).querySelector('[data-rule-mark="unknown"]')).not.toBeNull();
     reads.eligible.mockResolvedValue(CLEARED);
     await act(async () => { window.dispatchEvent(new Event("focus")); });
-    await waitFor(() => expect(document.querySelector("[data-rule-mark]")).toBeNull());
-    reads.eligible.mockRejectedValueOnce(new Error("503"));
+    await screen.findByText("Bean stew"); expect(document.querySelector("[data-rule-mark]")).toBeNull(); // Read, not only being read.
+    reads.eligible.mockRejectedValue(new Error("503"));
     await act(async () => { window.dispatchEvent(new Event("focus")); });
     await screen.findByText("Your food rules could not be checked just now.");
   });

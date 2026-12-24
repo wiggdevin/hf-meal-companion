@@ -39,9 +39,9 @@ function loadSw(opts: {
   return { listeners, store, put, deleted, clients, self };
 }
 
-const dispatchFetch = (listeners: Record<string, Handler>, url: string, mode = "same-origin", kept: Promise<unknown>[] = []) => {
+const dispatchFetch = (listeners: Record<string, Handler>, url: string, mode = "same-origin", kept: Promise<unknown>[] = [], destination = "") => {
   let out: Promise<Response> | undefined;
-  listeners.fetch({ request: { method: "GET", url, mode }, respondWith: (p: Promise<Response>) => { out = p; }, waitUntil: (p: Promise<unknown>) => { kept.push(p); } });
+  listeners.fetch({ request: { method: "GET", url, mode, destination }, respondWith: (p: Promise<Response>) => { out = p; }, waitUntil: (p: Promise<unknown>) => { kept.push(p); } });
   return out!;
 };
 const runEvent = async (listeners: Record<string, Handler>, type: string) => {
@@ -83,6 +83,18 @@ describe("SW offline reload, /train precache, and art cache-first", () => {
     const { listeners } = loadSw({ cached: { "/": "<shell>", "/foods": "<foods page>" } });
     expect(await (await dispatchFetch(listeners, `${ORIGIN}/foods`, "navigate")).text()).toBe("<foods page>");
     expect(await (await dispatchFetch(listeners, `${ORIGIN}/settings`, "navigate")).text()).toBe("<shell>");
+  });
+
+  it("answers a worker's stored script without its stored address, so the worker keeps the #params it was asked with", async () => {
+    const path = "/_next/static/chunks/turbopack-worker-1.js", stored = "data:text/javascript,boot()";
+    const { listeners, store } = loadSw();
+    const answer = async (destination: string) => {
+      store.set(path, await fetch(stored)); // A fetched response has an address of its own, and keeps it in a clone.
+      const res = await dispatchFetch(listeners, `${ORIGIN}${path}#params=1`, "same-origin", [], destination);
+      return [res.url, res.status, res.headers.get("content-type"), await res.text()];
+    };
+    expect(await answer("worker")).toEqual(["", 200, "text/javascript", "boot()"]);
+    expect(await answer("script")).toEqual([stored, 200, "text/javascript", "boot()"]);
   });
 
   it("pre-caches /train, its HTML/flight/dynamic chunks, and skips redirected /train", async () => {
@@ -146,6 +158,21 @@ describe("SW offline reload, /train precache, and art cache-first", () => {
     const { listeners } = loadSw({ fetch: async () => (++fetches, new Response("x", { headers: { "Content-Type": "audio/mp4" } })) });
     for (let i = 0; i < 2; i++) expect((await dispatchFetch(listeners, `${ORIGIN}/training-music/drive-v1.m4a`)).status).toBe(200);
     expect(fetches).toBe(1);
+  });
+  it("keeps each barcode decoder version, and hands the older copy to 3.1.6 only", async () => {
+    const [v316, v319, older] = ["/zxing/3.1.6/zxing_reader.wasm", "/zxing/3.1.9/zxing_reader.wasm", "/zxing/zxing_reader.wasm"];
+    let fetches = 0;
+    const online = loadSw({ fetch: async () => (++fetches, new Response("wasm")) });
+    for (let i = 0; i < 2; i++) expect(await (await dispatchFetch(online.listeners, `${ORIGIN}${v319}`)).text()).toBe("wasm");
+    expect([fetches, online.put]).toEqual([1, [v319]]);
+
+    let up = true;
+    const phone = loadSw({ cached: { [older]: "3.1.6" }, fetch: async () => { if (!up) throw new TypeError("Failed to fetch"); return new Response("<html></html>"); } });
+    await runEvent(phone.listeners, "install"); up = false;
+    expect(await (await dispatchFetch(phone.listeners, `${ORIGIN}${v316}`)).text()).toBe("3.1.6");
+    await expect(dispatchFetch(phone.listeners, `${ORIGIN}${v319}`)).rejects.toThrow("Failed to fetch");
+    const never = loadSw({ fetch: async () => new Response("<html></html>") });
+    await runEvent(never.listeners, "install"); expect(never.store.has(v316)).toBe(false);
   });
   it("stays alive until the copy is stored, and a full phone does not break the answer", async () => {
     const kept: Promise<unknown>[] = []; const { listeners, put } = loadSw({ fetch: async () => new Response("x") });

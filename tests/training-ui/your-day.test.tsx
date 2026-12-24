@@ -84,6 +84,11 @@ describe("your day", () => {
     food(); writeAccountItem(h, SCHEDULE_KEY, JSON.stringify({ start: "2027-03-08", count: 3, name: "Upper body" })); program(4); await openTrain(); await card();
     expect(screen.queryByText("Today is a day of your training week")).toBeNull(); expect(screen.getByText("No watch needed")).toBeTruthy();
   });
+  it("Train now offers the training week that was planned after the program ended", async () => {
+    food(); program(2); clock(30 * 24 * 60); writeAccountItem(h, SCHEDULE_KEY, JSON.stringify({ start: "2027-04-09", count: 3, name: "Upper body" }));
+    await openTrain(); await button("Start Upper body"); expect(screen.getByText("Today is a day of your training week")).toBeTruthy();
+    await tap("Start Upper body"); await button("Finish lift"); expect(screen.getByRole("heading", { name: "Upper body" })).toBeTruthy();
+  });
   it("offers nothing offline, and shows a night typed in by hand once it is saved", async () => {
     food(); program(2); body.dynamic = daily(); body.nights = { nights: [] }; await openTrain(); const c = await card(); await within(c).findByText("No reading"); await button("Fuel today as a training day");
     body.nights = { nights: [{ date: "2027-03-09", minutes: null, manual: { minutes: 330 } }] };

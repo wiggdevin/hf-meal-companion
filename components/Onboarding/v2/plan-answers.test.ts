@@ -5,6 +5,7 @@ import { defaultSettings } from "@/lib/store";
 import { SAFETY_CONDITION_TEXT } from "@/lib/profile/rate-eligibility";
 import { emptyFacts } from "../facts";
 import { backTarget } from "./beat-history";
+import { onboardingTargetRequestKey } from "./draft-store";
 import { applyFactsToSettings, buildOnboardingStateFromFacts, knownPreferenceFlags } from "./facts-bridge";
 import {
   activityFor, clock12, eligibilityFor, emptyPlanAnswers, isMinor, paceBeatNeeded, planCardNotes,
@@ -86,6 +87,11 @@ describe("onboarding v2 pure logic & stored holds", () => {
     const saved = { ...defaultSettings(), dietPrefs: { flags: ["vegan", "halal"] } };
     expect(buildOnboardingStateFromFacts(saved, { ...emptyFacts(), goal: "maintain" }).flags).toEqual(["vegan", "halal"]);
     expect(buildOnboardingStateFromFacts(saved, { ...emptyFacts(), dietFlags: ["halal"] }).flags).toEqual(["halal"]);
+    // Rules saved by a first try must not make the second try a new target request.
+    const halal = { ...emptyFacts(), dietFlags: ["halal"] };
+    const [first, retry] = [s, { ...s, dietPrefs: { flags: ["halal"] } }].map((from) =>
+      onboardingTargetRequestKey(buildOnboardingStateFromFacts(from, halal), none));
+    expect(retry).toBe(first);
   });
 
   describe("stored pace holds", () => {

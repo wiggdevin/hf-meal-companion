@@ -9,6 +9,7 @@ import { isMissingTable } from "@/lib/server/query-helpers";
 import { assertSocialProfileReady, resolveVerifiedAdultBirthDate, type AdultSocialContext } from "@/lib/server/social-auth";
 import { getMutualBlockedIds } from "@/lib/server/social-store";
 import { getSession, listSessions } from "@/lib/server/training-sessions";
+import { dayText, timeText } from "@/lib/training/figures";
 import { exerciseKey, liveSets } from "@/lib/training/shared";
 import { shareTrace, trackDistanceMeters } from "@/lib/training/share-trace";
 import type { ActivityCard, ShareAction, ShareChoice, ShareDraft, SharePreview } from "@/lib/training/shares";
@@ -23,6 +24,10 @@ const storedTrackSchema = z.strictObject({
 });
 const trackBase = (client: SupabaseClient, userId: string) =>
   client.from("workout_tracks").select(TRACK_COLUMNS).eq("user_id", userId).is("health_workouts.deleted_at", null);
+/** The day and time where it was recorded, as the list of routes says it. A zone this server does not know is read as UTC, and says so. */
+const whenText = (at: string, tz: string): string => {
+  try { return `${dayText(at, tz)}, ${timeText(at, tz)}`; } catch { return `${new Date(at).toISOString().slice(0, 16)} UTC`; }
+};
 async function listOwnTracks(client: SupabaseClient, userId: string) {
   const { data, error } = await trackBase(client, userId)
     .order("start_time", { ascending: false }).order("created_at", { ascending: false }).order("workout_id", { ascending: false }).limit(30);
@@ -30,7 +35,7 @@ async function listOwnTracks(client: SupabaseClient, userId: string) {
   return ((data ?? []) as { workout_id?: unknown; track?: unknown }[]).flatMap((row) => {
     const parsed = typeof row.workout_id === "string" ? storedTrackSchema.safeParse(row.track) : null;
     return parsed?.success ? [{ workoutId: (row.workout_id as string).toLowerCase(), sport: parsed.data.sport,
-      distanceM: Math.round(trackDistanceMeters(parsed.data)), start: parsed.data.start }] : [];
+      distanceM: Math.round(trackDistanceMeters(parsed.data)), when: whenText(parsed.data.start, parsed.data.tz) }] : [];
   });
 }
 async function readOwnTrack(client: SupabaseClient, userId: string, workoutId: string) {
@@ -81,7 +86,7 @@ export async function activityFeed(ctx: AdultSocialContext) {
   const [sessions, tracks, rows] = await Promise.all([listSessions(ctx.client, ctx.userId), listOwnTracks(ctx.client, ctx.userId), listShares(ctx.admin, ctx.userId)]);
   const choices: ShareChoice[] = [
     ...sessions.recent.filter((s) => s.kind === "lift").map((s): ShareChoice => ({ kind: "lift", id: s.id, label: `${s.title ?? "Lift"} · ${s.startedAt.slice(0, 16)} UTC` })),
-    ...tracks.map((t): ShareChoice => ({ kind: "track", id: t.workoutId, label: `${t.sport === "ride" ? "Ride" : "Run"} · ${t.distanceM} m · ${t.start.slice(0, 16)}` })),
+    ...tracks.map((t): ShareChoice => ({ kind: "track", id: t.workoutId, label: `${t.sport === "ride" ? "Ride" : "Run"} · ${t.distanceM} m · ${t.when}` })),
   ];
   const blocked = rows.length > 0 ? await getMutualBlockedIds(ctx.admin, me.publicProfileId) : new Set<string>();
   const cards = await Promise.all(rows.map((row) => visible(ctx, row, blocked).catch((e) => { if (e instanceof HttpError && e.status === 404) return null; throw e; })));

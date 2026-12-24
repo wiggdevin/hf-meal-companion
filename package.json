@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "predev": "node scripts/dev-fetch.mjs",
+    "predev": "node scripts/dev-fetch.mjs && node scripts/copy-zxing-wasm.mjs",
     "dev": "next dev",
-    "build": "tsx scripts/check-dietary-profiles.ts && next build && node scripts/verify-ai-runtime-trace.mjs",
+    "build": "node scripts/copy-zxing-wasm.mjs && tsx scripts/check-dietary-profiles.ts && next build && node scripts/verify-ai-runtime-trace.mjs",
     "start": "next start",
     "postinstall": "node scripts/copy-zxing-wasm.mjs",
     "lint": "eslint --max-warnings 0 && pnpm lint:docs",
