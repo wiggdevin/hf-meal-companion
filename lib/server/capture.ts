@@ -148,8 +148,11 @@ export async function groundItem(
     const amount = parseAmount(`${item.qty} ${item.unit} ${item.label}`) ?? { qty: item.qty, unit: item.unit };
     const sized = (rows: CapturePortion[]) => gramsFor(amount.qty, amount.unit, rows) ?? item.grams;
     grams = sized(portions); portionId = matchPortion(amount.unit, portions)?.id ?? null;
+    // A label is judged by its own text, so what the catalog's text names has to go with the tags.
+    const avoided = withCrustaceanAllowance(profile.avoid_allergens);
+    const textHints = label ? namedAllergenHints(ingredients.ingredientsText, avoided).filter((k) => avoided.includes(k)) : [];
     const nameHints = namedAllergenHints(ingredients.names.join(", "), profile.avoid_allergens);
-    allergenTags = ingredients.tags === null ? null : combineAllergenTags(ingredients.tags, nameHints);
+    allergenTags = ingredients.tags === null ? null : combineAllergenTags(ingredients.tags, [...nameHints, ...textHints]);
     catalogIngredientsText = ingredients.ingredientsText; catalogIngredientsVerbatim = ingredients.verbatim;
     ingredientsUnread = ingredients.unread === true; foodRefId = ownRef;
     altHits.forEach((h, i) => {
