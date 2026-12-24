@@ -3,7 +3,7 @@ import { useCallback, useRef, useState, type RefObject } from "react";
 import type { CoachShellEvent } from "@/components/coach/attachments/shell-state";
 import type { ChatScope } from "@/components/dock/chat-scope";
 import type { CoachAttachment } from "@/lib/coach/attachments";
-import { moveBuilderSession } from "@/lib/coach/program-intent";
+import { builderChat, moveBuilderSession, returnToNewChat } from "@/lib/coach/program-intent";
 import type { LogDraftBlockV1 } from "@/lib/coach/ui-blocks";
 import { CoachError, NO_CONNECTION_COPY, postAttachmentTurn } from "@/lib/coach-client";
 import type { AccountHandle } from "@/lib/device/account";
@@ -29,7 +29,7 @@ export function useAttachmentControls({
   const [failedMessageId, setFailedMessageId] = useState<string | null>(null);
   const post = useCallback(async (turn: Pending, first: boolean, onDispatched?: () => void) => {
     if ((turn.attachment.kind === "barcode" ? scanBlocked : blocked) || inFlight.current !== null) return false;
-    inFlight.current = turn.messageId;
+    inFlight.current = turn.messageId; const chat = builderChat(turn.threadId);
     dispatch(first ? { type: "send", messageId: turn.messageId, text: turn.optimisticText, attachment: turn.attachment }
       : { type: "attachment_retry" });
     onDispatched?.();
@@ -38,13 +38,13 @@ export function useAttachmentControls({
         threadId: turn.threadId, messageId: turn.messageId, text: "", attachment: turn.attachment, tz,
         ...(scope ? { scope } : {}),
       } as Parameters<typeof postAttachmentTurn>[0], { account: account ?? undefined });
-      if (!alive.current) { if (turn.threadId === null) moveBuilderSession(response.threadId); return false; }
+      if (!alive.current) { if (turn.threadId === null) moveBuilderSession(response.threadId, chat); return false; }
       dispatch({ type: "turn", response }); onThreadSaved(response.threadId);
       pending.current.delete(turn.messageId);
       setFailedMessageId((cur) => (cur === turn.messageId ? null : cur));
       return true;
     } catch (caught) {
-      if (!alive.current) return false;
+      if (!alive.current) { if (turn.threadId === null) returnToNewChat(chat); return false; }
       const err = caught instanceof CoachError ? caught : new CoachError(0, "network", NO_CONNECTION_COPY);
       setFailedMessageId(turn.messageId);
       dispatch({ type: "attachment_error", status: err.status, code: err.code, message: err.message,
