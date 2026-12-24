@@ -440,8 +440,9 @@ export default function CommunityWorkspace() {
             )}
 
             {actionErr && (
+              // Sticky: a like, a follow or a post can fail while the person is far down the feed.
               <Notice
-                tone="error" title={actionErr.msg} onDismiss={() => setActionErr(null)}
+                className="sticky top-[calc(var(--safe-top)+12px)] z-30" tone="error" title={actionErr.msg} onDismiss={() => setActionErr(null)}
                 action={actionErr.adaptPost ? {
                   label: "Adapt for me",
                   onClick: () => { const p = actionErr.adaptPost!; setActionErr(null); setSheet({ kind: "adapt", post: p }); },
@@ -559,6 +560,7 @@ export default function CommunityWorkspace() {
                 <PostComposerSheet
                   defaultTribe={me.profile?.tribe ?? "sweet"} defaultCity={me.profile?.city ?? ""}
                   onClose={closeSheet} onPublished={(c) => patchPosts((ps) => [c, ...ps])}
+                  onFailed={(msg) => { if (getEpoch() === sessionEpoch) setActionErr({ msg }); }}
                 />
               )}
               {sheet?.kind === "comments" && (
