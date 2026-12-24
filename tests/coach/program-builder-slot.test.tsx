@@ -11,10 +11,12 @@ afterEach(() => { cleanup(); clearBuilderSession(); vi.restoreAllMocks(); });
 
 describe("program-intent helpers", () => {
   it("detects intent, parses Source lines, and isolates session by thread id", () => {
-    for (const s of ["Build a training program for me", "Can you make a 3 day workout plan?", "Create a beginner routine"]) {
-      expect(isProgramBuilderIntent(s)).toBe(true);
-    }
-    for (const s of ["Find a dinner under $8", "How much protein did I eat today?"]) expect(isProgramBuilderIntent(s)).toBe(false);
+    for (const s of ["Build a training program for me", "Can you make a 3 day workout plan?", "Create a beginner routine", "Make me 3 workouts for this week", "Make a mobility plan",
+      "Make me a plan to train 4 days a week", "Make a back and biceps workout", "Make a meal plan and a workout plan", "Create a meal and workout plan", "Make a plan to run a 10k and eat better",
+      "Make me a routine I can do before breakfast", "Build a plan to gain muscle, I already eat enough protein", "Make a high protein workout plan"]) expect(isProgramBuilderIntent(s), s).toBe(true);
+    for (const s of ["Find a dinner under $8", "How much protein did I eat today?", "Make me a meal plan", "Make me a meal plan for this week", "create a dinner plan for tonight", "Create a high-protein meal plan",
+      "Make a plan for dinner", "Build a routine for eating more protein", "Make a calorie plan for my rest days", "Make a grocery shopping plan", "Make me a pre-workout snack", "Make me a post workout meal",
+      "Build a workout day meal plan", "Make a meal plan for my workout days", "Make a food plan that fits my workout"]) expect(isProgramBuilderIntent(s), s).toBe(false);
     expect(extractSourceTitle("Adapt this workout.\n\nSource · Hill day · week 4\n4×800m repeats")).toBe("Hill day · week 4");
     expect(splitSourceLine("Here is a swap.\n\nSource · @ari.moves · Salmon rice bowl"))
       .toEqual({ body: "Here is a swap.", sourceLine: "Source · @ari.moves · Salmon rice bowl" });

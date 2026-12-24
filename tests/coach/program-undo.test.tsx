@@ -168,7 +168,7 @@ describe("Undo change on the coach's program card", () => {
   it.each([
     ["with the builder open", "Plan dinner", () => {}],
     ["after the builder was closed", "Plan dinner", () => { fireEvent.click(card()!.querySelector('button[aria-label="Close"]')!); }],
-    ["by a message that opens the builder again", "Make a meal plan for dinner", () => {}],
+    ["by a message that opens the builder again", "Make a workout plan", () => {}],
   ])("follows a new chat that is saved while the program is being added, %s", async (_how, text, first) => {
     await buildProgram(); saves = "hold"; tap("Add to my week"); await held(); first(); await saveChat(text); await release();
     expect(await screen.findByRole("region", { name: "Training program added" })).toBeTruthy();

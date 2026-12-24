@@ -1,7 +1,11 @@
 // In-memory intent detection, handoff event, and session state for the training-program builder card.
 import { onAccountGone } from "@/lib/device/account";
 
-export const PROGRAM_INTENT_RE = /\b(build|make|create).{0,20}(program|plan|routine|workout)/i;
+const PROGRAM_INTENT_RE = /\b(build|make|create)[^|\n]{0,20}(program|plan|routine|workout)/i;
+const FOOD = "(?:meals?|food|diet|eating|nutrition|breakfasts?|brunch|lunch(?:es)?|dinners?|supper|snacks?|recipes?|cooking|grocery|shopping|calories?|macros?|protein|carbs?|keto|vegan|smoothies?|shakes?)";
+/** Plans that are about food, by the words right beside them: "a dinner plan", "a plan for lunch", "a pre-workout snack". */
+const FOOD_PLAN_RE = new RegExp(`\\b${FOOD}(?:[ -](?!(?:and|or|workout|training|gym)\\b)[\\w'’-]+)?[ -](?:plan|program|routine)s?\\b`
+  + `|\\b(?:plan|program|routine)s? (?:for|of|to) (?:(?:my|the|a|more|some) )?(?:${FOOD}|eat|cook)\\b|\\bworkout(?: day)? ${FOOD}(?: plan)?\\b`, "gi");
 export const OPEN_PROGRAM_BUILDER_EVENT = "coach:open-program-builder";
 export type ProgramBuilderSource = { title?: string };
 /** `undo` is the committed program's own Undo, gone once it can do no more; `note` is what it answered, `partly` that a routine did not come back. */
@@ -20,7 +24,9 @@ const notify = () => { for (const listener of listeners) listener(); };
 const keyOf = (chat: BuilderChat | string | null | undefined) =>
   typeof chat === "object" && chat ? chat.id ?? chat : chat?.trim() ? chat : newChat;
 
-export const isProgramBuilderIntent = (text: string): boolean => PROGRAM_INTENT_RE.test(text);
+/** A request to build a training program. A food plan in the message is not one, and it leaves a training plan beside it alone. */
+export const isProgramBuilderIntent = (text: string): boolean => PROGRAM_INTENT_RE.test(
+  text.replaceAll("|", " ").replace(FOOD_PLAN_RE, "|").replace(/\| (?=(?:and|or|plus)\b)/g, ""));
 export const extractSourceTitle = (text: string): string | null => /(?:^|\n)Source\s*·\s*([^\n]+)/.exec(text)?.[1]?.trim() || null;
 export function splitSourceLine(content: string): { body: string; sourceLine: string | null } {
   const match = /\n+(Source\s*·\s*[^\n]+)\s*$/.exec(content);
