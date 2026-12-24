@@ -1,6 +1,7 @@
 /** W022 (B197): tahini ('sesame butter') and USDA coconut-milk head never falsely list dairy/tree-nut. */
 import { describe, expect, it } from "vitest";
-import { allergenFinding as af, deriveEvidence as de, textNames } from "@/lib/policy/allergens";
+import { allergenFinding as af, deriveEvidence as de, evidenceFromInputs, textNames } from "@/lib/policy/allergens";
+import { catalogWarmFood } from "@/lib/foods/catalog-ingredients";
 import { evaluatePolicy } from "@/lib/policy/constraints";
 import { recordAllergenEvidence } from "@/lib/server/allergen-evidence";
 import { avoiding, mockDb, policyEv, universeItem } from "./_helpers";
@@ -70,21 +71,32 @@ describe("goat milk is dairy, though it contains the letters of oat milk", () =>
   });
 });
 
-describe("a label's allergen statement names milk, not a plant milk", () => {
-  const verdict = (ingredientsText: string | null, foodName = "Synthetic bar") => evaluatePolicy(avoiding("dairy"),
-    policyEv({ category: [], foodName, packaged: true, ingredientsText, ingredientsTextIsLabel: true })).verdict;
+describe("a complete label's allergen statement names milk, not a plant milk", () => {
+  const verdict = (ingredientsText: string | null, foodName = "Synthetic bar", ingredientsTextIsLabel = true) => evaluatePolicy(avoiding("dairy"),
+    policyEv({ category: [], foodName, packaged: true, ingredientsText, ingredientsTextIsLabel })).verdict;
   it.each(["Sugar, rice, salt. Contains soy milk egg", "Sugar, rice, salt. Contains: Egg Soy Milk.", "Sugar, rice, salt.\nCONTAINS\nSOY MILK",
-    "Rice, sugar, salt CONTAINS SOY MILK EGG", "Rice, sugar, salt. May  contain soy milk", "Rice, natural flavor [contains soy milk], salt.",
-    "Sugar, rice, salt. Allergens: soy milk egg.", "Sugar, rice, salt. Contains: almonds, coconut milk."])("blocked: %s", (text) => {
+    "Rice, sugar, salt. May  contain soy milk", "Rice, natural flavor [contains soy milk], salt.",
+    "Sugar, rice, salt. Contains: almonds, coconut milk."])("blocked: %s", (text) => {
     expect(verdict(text)).toBe("blocked");
   });
   it.each(["Water, coconut milk, salt.", "Water, natural flavor (contains soy), coconut milk, sugar.", "WATER, NATURAL FLAVOR (CONTAINS: SOY), OAT MILK, SALT.",
     "Water, sugar, salt. Contains milk thistle."])("allowed: %s", (text) => expect(verdict(text)).toBe("allowed"));
-  it.each(["Water, contains 2% or less of oat milk.", "Contains: almonds. Ingredients: water, almond milk."])("not blocked: %s", (text) =>
-    expect(verdict(text)).toBe("unverified"));
-  it("leaves names and sentences alone", () => {
+  it.each(["Rice, sugar, salt CONTAINS SOY MILK EGG", "Sugar, rice, salt. Allergens: soy milk egg.", "Contains: almonds. Ingredients: water, almond milk.",
+    ...["2% or less", "less than 2%", "<2%", "(2% or less)", "up to 2%"].map((share) => `Water, sugar, contains ${share} of: salt, coconut milk powder.`),
+  ])("still to be checked, because the label is not complete: %s", (text) => expect(verdict(text)).toBe("unverified"));
+  it("leaves names, sentences and texts that are no label alone", () => {
     for (const name of ["Oat milk chocolate bar", "Allergen-free oat milk", "Chia pudding (contains coconut milk)"]) expect(verdict(null, name)).toBe("unverified");
     expect(textNames("dairy", "This smoothie contains: almond milk, banana and oats.")).toBe(false);
+  });
+  it("does not store milk for a plant milk after the declared allergens or in the joined list", () => {
+    const stored = (declared: string[], label: string, ...parts: string[]) => {
+      const rows = [...declared.map((name) => ({ seq: 0, name, raw_text: `Contains: ${name}` })), { seq: 1, name: "Water", raw_text: label },
+        ...parts.map((name, i) => ({ seq: i + 2, name }))];
+      const food = catalogWarmFood({ id: 1, description: "Synthetic drink", brand: null, category: null, prep_state: null, catalog_ingredients: rows, catalog_portions: [] });
+      return [food.labelComplete, evidenceFromInputs({ ingredientsText: food.ingredientsText, labelComplete: food.labelComplete === true }).dairy.level];
+    };
+    expect(stored(["gluten"], "Water, oat milk, salt.", "oat milk", "salt")).toEqual([true, "not_listed"]);
+    expect(stored([], "Water, coconut milk, salt. Contains: soy", "coconut milk", "salt")).toEqual([true, "not_listed"]);
   });
   it("leaves a custom allergen on coconut milk alone", () => expect(textNames("coconut milk", "Contains coconut milk.")).toBe(true));
 });

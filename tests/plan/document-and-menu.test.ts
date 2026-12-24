@@ -131,6 +131,12 @@ describe("menu caps, screening rules, lookup budget and document card fit", () =
       labelQuantity("1/2 cup", true), labelQuantity("2 slices", false), labelQuantity("100 g", false),
       labelQuantity("250 ml", false), labelQuantity("medium", false)]).toEqual([true, true, 1.5, 1.5, 0.5, 0.5, 2, 1, 1, 1]);
   });
+  it.each([["Goat curry (contains coconut milk)", ["rice", "salt"]], ["Thai green curry, contains nuts", ["coconut milk", "rice"]],
+    ["Vegan satay", ["tofu", "sauce (contains peanuts, coconut milk)"]]])("asks about dairy and does not block a coconut milk dish: %s", (name, foods) => {
+    const dairy: MenuProfile = { ...EMPTY_PROFILE, avoid_allergens: ["dairy"] };
+    expect(menuVerdict(dairy, makeMenuDish(name, 600, foods))).toEqual({ blocked: false, check: "Ask about dairy" });
+    expect(menuVerdict(dairy, makeMenuDish(name, 600, [...foods, "cream"])).blocked).toBe(true);
+  });
   it("enforces Avoid, diet flags, unreadable flags, profile rules, lookup budget and flag reads", async () => {
     const mv = (over: Partial<MenuProfile>, dish = PORK_BELLY) => menuVerdict({ ...EMPTY_PROFILE, ...over }, dish);
     expect([mv({}, CHICKEN_DISH).check, mv({ avoid_food_ref_ids: ["ref-1"] }, CHICKEN_DISH).check,

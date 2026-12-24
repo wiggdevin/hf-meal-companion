@@ -25,9 +25,9 @@ export function textNames(name: string, text: string | null | undefined): boolea
 export const namedAllergenHints = (text: string | null | undefined, extraKeys: readonly string[] = []): string[] =>
   [...new Set([...EVIDENCE_KEYS, ...extraKeys.map(allergenKey)])].filter((k) => textNames(k, text));
 const CRUSTACEAN_CLASS_TAGS = new Set(["crustacean", "crustaceans", "shellfish"]);
-/** A label's allergen statement up to its period or closing bracket, "contains 2% or less of ..." left out. */
-const STATEMENT = /\b(?:contains?\b|allergens?(?=\s*:))(?!\s*(?::\s*)?(?:less|\d))(?:\([^()]*\)|\[[^[\]]*\]|(?!\bingredients?\b)[^.()[\]])*/gi;
-/** The statement names allergens, so milk in it is milk: "Contains soy milk egg" lists soy, milk and egg without commas. */
+/** A complete label's allergen statement up to its period or closing bracket. It names allergens, so milk in it is milk:
+ * "Contains soy milk egg" lists soy, milk and egg without commas. */
+const STATEMENT = /\bcontains?\b(?:\([^()]*\)|\[[^[\]]*\]|[^.()[\]])*/gi;
 const milkApart = (label: string) => label.replace(STATEMENT, (said) => said.replace(/\bmilk\b/gi, ", $&"));
 const tagCovers = (tag: string, key: string): boolean => allergenKey(tag) === key
   || (key === "crustacean" && CRUSTACEAN_CLASS_TAGS.has(tag.toLowerCase().trim().replace(/^en:/, "")));
@@ -46,11 +46,13 @@ const leavesWheatOpen = (text: string): boolean => /\bgluten\b/.test(EXPLAINED_G
 export function deriveEvidence(name: string, input: {
   ingredientsText: string | null | undefined; labelComplete: boolean;
   tags?: readonly string[] | null; foodName?: string | null;
+  /** The text is the label itself. A stored list joins the declared allergens and the ingredients: "Contains: gluten, water, oat milk". */
+  exactLabel?: true;
 }): StoredAllergenEvidence {
   const key = allergenKey(name);
   const tagged = (input.tags ?? []).some((tag) => tagCovers(tag, key));
   const text = input.ingredientsText ?? "", labelComplete = text.trim() !== "" && input.labelComplete;
-  const said = key === "dairy" ? milkApart(text) : text;
+  const said = key === "dairy" && labelComplete && input.exactLabel ? milkApart(text) : text;
   if (tagged || textNames(key, said) || textNames(key, nameForScan(input.foodName))) {
     return { level: "listed", labelComplete };
   }
@@ -90,7 +92,7 @@ export function allergenFinding(name: string, input: {
   const live = deriveEvidence(key, {
     ingredientsText: input.ingredientsText,
     labelComplete: looksLikeCompleteList(input.ingredientsText, { verbatim: input.isLabelText !== false }),
-    tags: input.tags, foodName: input.foodName,
+    tags: input.tags, foodName: input.foodName, exactLabel: true,
   });
   // Drop stale stored not_listed if the current ingredient text no longer parses as complete.
   const recheck = input.stored?.level === "not_listed" && live.level !== "not_listed" && (input.ingredientsText ?? "").trim() !== "";
@@ -133,7 +135,7 @@ export function labelEvidence(
 ): Record<string, StoredAllergenEvidence> {
   const labelComplete = looksLikeCompleteList(text, { verbatim: opts.verbatim ?? true });
   return Object.fromEntries([...new Set(avoided.map(allergenKey))].map((k) =>
-    [k, deriveEvidence(k, { ingredientsText: text, labelComplete, tags })]));
+    [k, deriveEvidence(k, { ingredientsText: text, labelComplete, tags, exactLabel: true })]));
 }
 
 export function labelFindings(
