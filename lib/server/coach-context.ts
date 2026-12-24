@@ -14,6 +14,7 @@ import { fetchAllRows } from "@/lib/server/paged-read";
 export const CONTEXT_TOKEN_CAP = 2_500;
 export const LIST_LIMIT = 40;
 export const RECIPE_LIMIT = 15;
+export const RECIPE_LOOKUP_LIMIT = 40, RECIPE_NAME_LIMIT = 400;
 export const FOOD_PREF_MAX_PAGES = 10;
 const FOOD_PREF_PAGE_SIZE = 200;
 const PROTEIN_CLASSES = new Set(["fish", "shellfish", "poultry", "red meat", "egg", "soy", "legume"]);
@@ -117,15 +118,21 @@ export async function eatsForSuggestions(client: SupabaseClient, userId: string)
   return { all, anchors: [...proteinMarked, ...proteinReading, ...all.filter((n) => !already.has(n))] };
 }
 
-export async function recipeSummaries(client: SupabaseClient, userId: string): Promise<{ recipes: RecipeSummary[]; more: number }> {
+/** Each word of the query, as the person may type it, must be in the recipe's name. */
+const plainWords = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const nameFits = (query: string) => { const words = plainWords(query); return (name: string) => { const own = plainWords(name).join(" "); return words.every((w) => own.includes(w)); }; };
+
+export async function recipeSummaries(client: SupabaseClient, userId: string, { query = "", limit = RECIPE_LIMIT }: { query?: string; limit?: number } = {},
+): Promise<{ recipes: RecipeSummary[]; more: number; otherNames: string[] }> {
   const { data, error } = await client.from("recipes")
     .select("id, name, servings, rev, recipe_revisions(rev, nutrients_per_serving, recipe_items(seq, grams, food_ref_id))")
     .eq("user_id", userId).is("deleted_at", null).order("name", { ascending: true });
   if (error) throw error;
+  const fits = nameFits(query);
   type RevRow = { rev: number; nutrients_per_serving: Record<string, number | null> | null;
     recipe_items: { seq: number; grams: number | string; food_ref_id: string }[] };
-  const rows = (data ?? []) as unknown as { id: string; name: string; servings: number | string; rev: number; recipe_revisions: RevRow[] }[];
-  const kept = rows.slice(0, RECIPE_LIMIT);
+  const rows = ((data ?? []) as unknown as { id: string; name: string; servings: number | string; rev: number; recipe_revisions: RevRow[] }[]).filter((row) => fits(row.name));
+  const kept = rows.slice(0, limit);
   const names = await foodNamesFor(client, [...new Set(kept.flatMap((r) => (r.recipe_revisions ?? []).flatMap((rev) => rev.recipe_items?.map((i) => i.food_ref_id) ?? [])))]);
   const recipes = kept.map((row) => {
     const exact = (row.recipe_revisions ?? []).find((rev) => rev.rev === row.rev);
@@ -137,7 +144,12 @@ export async function recipeSummaries(client: SupabaseClient, userId: string): P
       items: [...(current?.recipe_items ?? [])].sort((a, b) => a.seq - b.seq).map((i) => names.get(i.food_ref_id) ?? "(unknown food)"),
     } satisfies RecipeSummary;
   });
-  return { recipes, more: Math.max(0, rows.length - RECIPE_LIMIT) };
+  return { recipes, more: rows.length - kept.length, otherNames: rows.slice(limit, limit + RECIPE_NAME_LIMIT).map((row) => row.name) };
+}
+/** What `get_recipes` answers: the first recipes in full, and every other one by name, so none is out of reach. */
+export async function recipeLookup(client: SupabaseClient, userId: string, query?: string) {
+  const { recipes, more, otherNames } = await recipeSummaries(client, userId, { query, limit: RECIPE_LOOKUP_LIMIT });
+  return { recipes, ...(more ? { other_recipe_names: otherNames } : {}), ...(more > otherNames.length ? { names_left_out: more - otherNames.length } : {}) };
 }
 
 export async function buildCoachContext(
