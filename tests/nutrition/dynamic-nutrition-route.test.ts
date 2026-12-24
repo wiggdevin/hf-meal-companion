@@ -29,5 +29,7 @@ it("reads the day in the account's zone when the phone names its day and no usab
 it("keeps the phone's zone first, and the account's day when the phone names none", async () => {
   expect([await ask("&today=2026-12-09&tz=America/Denver", "Pacific/Honolulu"), account.reads]).toEqual([{ date: "2026-12-09", today: "2026-12-09", zone: "America/Denver" }, 0]);
   expect(await ask("", "Pacific/Honolulu")).toEqual({ date: "2026-12-09", today: "2026-12-09", zone: "Pacific/Honolulu" });
+  // Another zone in the request does not mix: the day and its progress are both the account's.
+  expect(await ask("&tz=America/Denver", "Pacific/Honolulu")).toEqual({ date: "2026-12-09", today: "2026-12-09", zone: "Pacific/Honolulu" });
   expect(await ask("&tz=America/Denver", null)).toEqual({ date: "2026-12-09", today: "2026-12-10", zone: "America/Denver" });
 });
