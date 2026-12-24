@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import AutoHeight from "@/components/ui/AutoHeight";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
@@ -20,7 +21,7 @@ import { activeMs, DETAILS, exerciseKey, liveSets, refuseChanged } from "@/lib/t
 import { useOnline } from "@/lib/use-online";
 import { dateInZone } from "@/lib/zoned-time";
 import { focusAfter } from "./place";
-import { DistanceField, EffortAndEnergy, parseDistance, parseEffort, parseEnergy, SetRow, setsByExercise } from "./sets";
+import { BUSY, DistanceField, EffortAndEnergy, parseDistance, parseEffort, parseEnergy, SetRow, setsByExercise } from "./sets";
 import { distanceConflictOf, type Refusal, type TimedOp, type TrainingStore } from "./store";
 import { AccountGate, AlertLine, Aside, BtnRow, Figure, LIST_CLS, preferredDistance, Stack } from "./ui";
 
@@ -85,19 +86,24 @@ export default function SessionReview({ store, session, conflicts = [], readOnly
     const onOnline = () => { if (onlineRef.current) { setReconnectTick((n) => n + 1); void store.refreshSession(session.id); } };
     window.addEventListener("online", onOnline); return () => window.removeEventListener("online", onOnline);
   }, [readOnly, session.id, session.status, store]);
-  const chooseDist = async (choice: "keep_theirs" | "use_mine") => {
-    if (!dc) return; setResolving(true); setResolveError(null);
-    setResolveError(await store.resolveDistanceConflict(session.id, dc.opId, choice, dc.mineM)); setResolving(false);
+  const chooseDist = async (choice: "keep_theirs" | "use_mine", pressed: Element) => {
+    if (!dc || resolving) return; setResolving(true); setResolveError(null);
+    const failed = await store.resolveDistanceConflict(session.id, dc.opId, choice, dc.mineM); setResolveError(failed); setResolving(false);
+    if (!failed) focusAfter(pressed, correct.current);
+  };
+  const closeDetails = () => {
+    const at = document.activeElement; setEditing(false);
+    focusAfter(at && document.getElementById(panel)?.contains(at) ? at : document.body, correct.current);
   };
   return <>
     {dc && <CardFrame as="section" size="sm" title={`Two distances were entered for this ${kindText(session.kind).toLowerCase()}`}>
       <p className="m-0 text-caption text-graphite">Your account holds {distanceText(dc.theirsM, unit)}, while this device entered{" "}
         {distanceText(dc.mineM, unit)}. Choose which distance to keep.</p>
       <BtnRow>
-        <Button variant="secondary" disabled={resolving}
-          onClick={() => { void chooseDist("keep_theirs"); }}>{`Keep ${distanceText(dc.theirsM, unit)}`}</Button>
-        <Button variant="primary" disabled={resolving}
-          onClick={() => { void chooseDist("use_mine"); }}>{`Use ${distanceText(dc.mineM, unit)}`}</Button></BtnRow>
+        <Button variant="secondary" {...(resolving ? BUSY : {})}
+          onClick={(e) => { void chooseDist("keep_theirs", e.currentTarget); }}>{`Keep ${distanceText(dc.theirsM, unit)}`}</Button>
+        <Button variant="primary" {...(resolving ? BUSY : {})}
+          onClick={(e) => { void chooseDist("use_mine", e.currentTarget); }}>{`Use ${distanceText(dc.mineM, unit)}`}</Button></BtnRow>
       {resolveError && <AlertLine text={resolveError.message} />}
     </CardFrame>}
     <CardFrame as="section" title={titleText({ kind: session.kind, title: details.title })}
@@ -117,7 +123,7 @@ export default function SessionReview({ store, session, conflicts = [], readOnly
         <Button ref={correct} variant="secondary" aria-expanded={editing} aria-controls={panel}
           onClick={() => setEditing(!editing)}>{editing ? "Close details" : "Correct details"}</Button>
         <DisclosurePanel id={panel} open={editing} keepMounted={false}>
-          <DetailsForm store={store} session={session} onDone={() => setEditing(false)} /></DisclosurePanel>
+          <DetailsForm store={store} session={session} onDone={closeDetails} /></DisclosurePanel>
       </div>}
       {!readOnly && session.kind === "lift" && session.status === "finished" && (
         <AccountGate h={store.h}><NextTime store={store} session={session} synced={synced} /></AccountGate>)}
@@ -197,7 +203,7 @@ function NextTime({ store, session, synced }: { store: TrainingStore; session: T
   const [ask, setAsk] = useState<{ about: string; answer: NtAnswer | null } | null>(null);
   const about = [h.userId, h.epoch, session.id, session.rev, synced].join(":");
   const shown = ask?.about === about ? ask : null;
-  const answer = shown?.answer ?? null;
+  const answer = shown?.answer ?? null; const button = useRef<HTMLButtonElement>(null);
   const read = async () => {
     if (!synced || navigator.onLine === false) {
       setAsk({ about, answer: { state: navigator.onLine === false ? "offline" : "unsent" } }); return;
@@ -209,12 +215,14 @@ function NextTime({ store, session, synced }: { store: TrainingStore; session: T
   const retry = () => {
     if (answer?.state === "changed" || answer?.state === "missing") void store.open(session.id);
     if (answer?.state === "unsent") void store.sync(); void read();
+    // It goes while the day is read. Without a connection, or with something unsent, the same button is there again.
+    if (synced && navigator.onLine !== false) focusAfter(document.activeElement ?? document.body, button.current);
   };
   const busy = shown !== null && answer === null;
   return (
     <section aria-label="Next time" className="border-t border-hairline pt-3"><AutoHeight><Stack>
-      <div><Button variant="secondary" aria-busy={busy || undefined} disabled={busy}
-        onClick={() => { void read(); }}>Next time</Button></div>
+      <div><Button ref={button} variant="secondary" {...(busy ? BUSY : {})}
+        onClick={() => { if (!busy) void read(); }}>Next time</Button></div>
       <div aria-live="polite">
         {busy && <Aside>Reading your saved lift…</Aside>}
         {answer?.state === "advice" && <AdviceList advice={answer.advice} />}</div>
@@ -258,8 +266,9 @@ function ImportLinkRow({ h, session, synced, refreshKey = 0 }: {
       (e: unknown) => { if (fresh() && !(e instanceof AccountChanged)) setLoadError(linkErr(e, "load")); });
     return () => { active = false; };
   }, [h, session.id, online, synced, reloadCount, refreshKey]);
-  const act = async (action: "link" | "unlink", item: WatchImportItem) => {
-    setActionError(null);
+  const place = useRef<HTMLDivElement>(null);
+  const act = async (action: "link" | "unlink", item: WatchImportItem, pressed: Element) => {
+    if (busy !== null) return; setActionError(null);
     if (!online) { setActionError(action === "link" ? OFF_LINK : OFF_UNLINK); return; }
     if (!synced) { setActionError("Wait for this session to finish saving to your account."); return; }
     const key = `${action}:${item.id}`;
@@ -269,8 +278,9 @@ function ImportLinkRow({ h, session, synced, refreshKey = 0 }: {
       const next = action === "link"
         ? await linkWatchImport(h, session.id, item.id, reqId) : await unlinkWatchImport(h, session.id, item.id, reqId);
       if (!isCurrent(h)) return;
-      writes.current += 1; pendingReq.current = null; setLoadError(null); setState({ linked: next.linked, candidates: next.candidates });
-      if (action === "link") setOpen(false);
+      writes.current += 1; pendingReq.current = null;
+      flushSync(() => { setLoadError(null); setState({ linked: next.linked, candidates: next.candidates }); if (action === "link") setOpen(false); });
+      focusAfter(pressed, place.current?.querySelector("button"));
     } catch (e) {
       if (e instanceof AccountChanged || !isCurrent(h)) return;
       if (e instanceof ImportLinkError && [404, 409, 422].includes(e.status)) pendingReq.current = null;
@@ -284,25 +294,27 @@ function ImportLinkRow({ h, session, synced, refreshKey = 0 }: {
       <div className="min-w-0 flex-1">
         {action === "unlink" && <Aside>Linked watch workout</Aside>}
         <p className="m-0 break-words text-body text-charcoal">{label}</p><Aside>{when}</Aside></div>
-      <Button variant="secondary" disabled={busy !== null} onClick={() => { void act(action, item); }}
+      <Button variant="secondary" {...(busy !== null ? BUSY : {})} onClick={(e) => { void act(action, item, e.currentTarget); }}
         aria-label={action === "link" ? `Link ${importModalityLabel(item.modality)}, ${item.minutes} min, ${when}` : undefined}>
         {action === "link" ? "Link" : "Unlink"}</Button>
     </div>;
   };
-  if (state?.linked) return <AutoHeight className="border-t border-hairline pt-3"><Stack gap={2}>
+  if (state?.linked) return <div ref={place}><AutoHeight className="border-t border-hairline pt-3"><Stack gap={2}>
     {itemRow(state.linked, "unlink")}{!online && !actionError && <Aside>{OFF_UNLINK}</Aside>}
     {actionError && <AlertLine text={actionError} />}
-  </Stack></AutoHeight>;
+  </Stack></AutoHeight></div>;
   const cands = state?.candidates ?? [];
   return (
-    <Disclosure variant="row" size="sm" divider title="Link a watch workout" open={open} keepMounted={false}
+    <div ref={place}><Disclosure variant="row" size="sm" divider title="Link a watch workout" open={open} keepMounted={false}
       onOpenChange={(n) => { setOpen(n); setActionError(null); if (n && online && synced) setReloadCount((c) => c + 1); }}>
       <AutoHeight className="flex flex-col gap-2 pt-1">
         {!online ? <Aside>{OFF_LINK}</Aside> : !synced ? <Aside>Waiting for this session to finish saving to your account.</Aside>
           : loadError ? <Notice tone="error" title={loadError}
-            action={{ label: "Try again", onClick: () => { setLoadError(null); setReloadCount((c) => c + 1); } }} />
+            action={{ label: "Try again", onClick: () => {
+              setLoadError(null); setReloadCount((c) => c + 1);
+              focusAfter(document.activeElement ?? document.body, place.current?.querySelector("button")); } }} />
           : !state ? <Aside>Checking watch workouts…</Aside>
           : !cands.length ? <Aside>No unlinked watch workouts within a day of this session.</Aside>
           : <ul className={LIST_CLS}>{cands.map((item) => <li key={item.id} className="py-2">{itemRow(item, "link")}</li>)}</ul>}
-        {actionError && <AlertLine text={actionError} />}</AutoHeight></Disclosure>);
+        {actionError && <AlertLine text={actionError} />}</AutoHeight></Disclosure></div>);
 }

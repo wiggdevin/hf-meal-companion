@@ -231,6 +231,25 @@ describe("the action on the review", () => {
     await screen.findByText(ADVICE_8);
   });
 
+  it("keeps the focus on Next time while it reads, asks once, and takes the focus back from Try again", async () => {
+    const { session } = mount();
+    let send = holdRes();
+    btn()!.focus();
+    ask();
+    ask();
+    expect([document.activeElement, btnDisabled(btn()!), btn()!.getAttribute("aria-busy")]).toEqual([btn(), false, "true"]);
+    await waitFor(() => expect(reads()).toHaveLength(1));
+    send(jsonRes({ error: "unavailable" }, 503));
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    send = holdRes();
+    retry.focus();
+    fireEvent.click(retry);
+    expect(document.activeElement).toBe(btn());
+    send(jsonRes(dayOf([session])));
+    await screen.findByText(ADVICE);
+    expect([document.activeElement, btn()!.hasAttribute("aria-busy")]).toEqual([btn(), false]);
+  });
+
   it("handles sign-in mismatch, empty sets, offline retry, and unsent retry", async () => {
     answer = () => jsonRes({ error: "account_mismatch" }, 409);
     const v1 = render(review(lift()));
@@ -248,6 +267,10 @@ describe("the action on the review", () => {
     setOnline(false);
     const v3 = await mountAsk(lift(), "Next time needs a connection");
     expect(reads()).toEqual([]);
+    const still = screen.getByRole("button", { name: "Try again" });
+    still.focus();
+    fireEvent.click(still);
+    expect(document.activeElement?.textContent).toBe("Try again");
     setOnline(true);
     again();
     await screen.findByText(ADVICE);
