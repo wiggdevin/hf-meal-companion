@@ -1,6 +1,6 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import "@/app/jados-train.css";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
@@ -251,17 +251,18 @@ function TrainTabs(p: {
 }) {
   const { h, store, view, tz, unit, activeTab, hidden, activeProgram } = p;
   const panelId = "train-tab-panel";
+  // These three hold what is being typed, so a look at another tab only hides them. They read nothing until they are opened.
+  const kept = (tab: TrainTab, panel: ReactNode) => <div hidden={activeTab !== tab}>{panel}</div>;
   return <Stack gap={4}>
     <Segmented label="Training sections" options={TAB_OPTIONS} value={activeTab} onChange={p.onTabChange} panel={panelId} />
     <div id={panelId} role="tabpanel" aria-labelledby={tabId(activeTab)} className="flex flex-col gap-4">
-      {activeTab === "programs" && <>
-        {!hidden && <ProgramLibrary h={h} activeProgram={activeProgram} onOpenBuilder={p.onOpenBuilder}
-          onProgramCommitted={p.onProgramCommitted} onStartDay={p.onStartDay} />}
-        <Stack gap={1}><p className="train-mono-overline m-0">Strength program (on this device)</p>
-          <StrengthProgram store={store} tz={tz} /></Stack>
-      </>}
-      {activeTab === "routines" && <Routines store={store} tz={tz} />}
-      {activeTab === "endurance" && <><EndurancePlan store={store} tz={tz} /><PrivateTracks h={h} /><ActivityShares h={h} /></>}
+      {activeTab === "programs" && !hidden && <ProgramLibrary h={h} activeProgram={activeProgram} onOpenBuilder={p.onOpenBuilder}
+        onProgramCommitted={p.onProgramCommitted} onStartDay={p.onStartDay} />}
+      {kept("programs", <Stack gap={1}><p className="train-mono-overline m-0">Strength program (on this device)</p>
+        <StrengthProgram store={store} tz={tz} /></Stack>)}
+      {kept("routines", <Routines store={store} tz={tz} shown={activeTab === "routines"} />)}
+      {kept("endurance", <EndurancePlan store={store} tz={tz} />)}
+      {activeTab === "endurance" && <><PrivateTracks h={h} /><ActivityShares h={h} /></>}
       {activeTab === "history" && <><TrainingInsights view={view} unit={unit} />
         <RecentSessions view={view} onOpen={p.onOpenSession} onRetry={p.onRetryRecent} /><NutritionReview h={h} /></>}</div>
   </Stack>;
