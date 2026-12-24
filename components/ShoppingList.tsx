@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { ExternalLink, Plus, Share, ShoppingCart } from "lucide-react";
 import CartProgress from "@/components/jados/CartProgress";
 import Segmented, { tabId } from "@/components/Segmented";
@@ -69,7 +69,29 @@ export default function ShoppingList({
   const [error, setError] = useState<string | null>(null);
   const tickSeq = useRef(0), flights = useRef(new Map<string, Promise<void>>());
   const inFlight = useRef(new Map<string, { queued: boolean | null }>()), latest = useRef(new Map<string, ShoppingLine>());
+  const rootRef = useRef<HTMLElement>(null), leaving = useRef<{ from: string; to: string[] } | null>(null), tapped = useRef(false);
+  const [said, setSaid] = useState("");
   useIdlePreload(LAZY_SHEETS);
+  // A row ticked or removed with the keyboard takes the focus with it: go on in the next row, else the one before, else where the row went.
+  useLayoutEffect(() => {
+    const root = rootRef.current, gap = leaving.current; leaving.current = null;
+    if (!root || !gap || document.activeElement !== document.body) return;
+    const rowOf = (id: string) => root.querySelector(`[data-line-id="${CSS.escape(id)}"]`), from = rowOf(gap.from);
+    const next = gap.to.map(rowOf).find((el) => el && !el.closest("[inert]"));
+    (next?.querySelector("button") ?? from?.closest(".disclosure")?.querySelector<HTMLElement>("[aria-controls]") ?? from?.querySelector("button")
+      ?? root.querySelector<HTMLElement>(".disclosure [aria-controls]") ?? root.querySelector("button"))?.focus({ preventScroll: true });
+  });
+  /** Called before rows leave: keeps the keyboard's place among the rows on screen, and says what happened. */
+  const leave = (targets: readonly ShoppingLine[], what: string, gone = false) => {
+    if (sheet === "shop") return;
+    setSaid(`${targets.length === 1 ? targets[0].name : `${targets.length} items`}${what}`);
+    const rows = [...rootRef.current?.querySelectorAll<HTMLElement>("[data-line-id]") ?? []].filter((el) => !el.closest("[inert]"));
+    const here = rows.find((el) => el.contains(document.activeElement)), inCart = (el: Element) => Boolean(el.closest(".disclosure"));
+    if (tapped.current || (!here && !(gone && rootRef.current?.contains(document.activeElement)))) return;
+    const near = rows.filter((el) => !here || inCart(el) === inCart(here)), at = here ? near.indexOf(here) : near.length;
+    const far = gone ? rows.filter((el) => !near.includes(el)).reverse() : [];
+    leaving.current = { from: targets[0].id, to: [...near.slice(at + 1), ...near.slice(0, at).reverse(), ...far].map((el) => el.dataset.lineId!) };
+  };
   useEffect(() => { latest.current = new Map(lines.map((l) => [l.id, l])); }, [lines]);
 
   const stores = shop?.stores ?? [], byStore = view === "store" && stores.length > 0;
@@ -101,6 +123,7 @@ export default function ShoppingList({
   }
   async function toggle(line: ShoppingLine) {
     const next = !isChecked(line), seq = ++tickSeq.current, pending = inFlight.current.get(line.id);
+    leave([line], next ? ", in cart" : ", to buy");
     setError(null); setTicks((cur) => ({ ...cur, [line.id]: { revision: line.revision, value: next, seq, hold: !!pending } }));
     if (pending) { inFlight.current.set(line.id, { queued: next }); return; }
     const flight = send(line, next, seq); flights.current.set(line.id, flight);
@@ -109,6 +132,7 @@ export default function ShoppingList({
   async function remove(targets: ShoppingLine[]) {
     setError(null);
     setGone((cur) => new Set([...cur, ...targets.map((l) => l.id)]));
+    leave(targets, " removed", true);
     await Promise.allSettled(targets.map((l) => flights.current.get(l.id)));
     const fresh = targets.map((l) => latest.current.get(l.id) ?? l);
     let failed: ShoppingLine[];
@@ -143,7 +167,11 @@ export default function ShoppingList({
   const sectionId = (aisle: string) => `${idPrefix}-${aisle}`;
   const closeSheet = () => setSheet(null);
 
-  return <section className="shell jados-cart" aria-label="Shopping list" data-primary-card={primaryCard ? "list" : undefined}><div className="surface flex flex-col gap-3 p-4">
+  return <section ref={rootRef} className="shell jados-cart" aria-label="Shopping list" data-primary-card={primaryCard ? "list" : undefined}
+    // The focus moves on to the next row, but not after a tap or a click, and a held Enter must not tick that one too.
+    onClickCapture={(e) => { tapped.current = e.detail > 0; }}
+    onKeyDown={(e) => { if (e.repeat && e.key === "Enter" && e.target instanceof HTMLButtonElement) e.preventDefault(); }}><div className="surface flex flex-col gap-3 p-4">
+    <p aria-live="polite" className="sr-only">{said}</p>
     <CartProgress done={done.length} total={shown.length} />
     <div className="shop-heading flex flex-wrap items-start justify-between gap-2">
       <div className="min-w-0">
