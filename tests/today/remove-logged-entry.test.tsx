@@ -3,7 +3,7 @@
 import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import Today from "@/app/page";
 import { getDay, upsertExtra } from "@/lib/store";
 import type { LoggedFood } from "@/lib/types";
@@ -22,13 +22,14 @@ vi.mock("@/lib/supabase/client", () => {
 });
 
 const card = (synced: boolean): LoggedFood => ({
-  id: "11111111-aaaa-4aaa-8aaa-111111111111", foodId: synced ? "catalog:7" : "rice", name: "Zebra bread",
+  id: `${synced ? 1 : 2}1111111-aaaa-4aaa-8aaa-111111111111`, foodId: synced ? "catalog:7" : "rice", name: "Zebra bread",
   portionLabel: "100 g", qty: 100, grams: 100, ...(synced ? { rev: 1 } : {}),
   macros: { kcal: 777, protein: 9, carbs: 49, fat: 3 }, at: new Date().toISOString(),
 });
 
-beforeEach(async () => {
-  globalThis.indexedDB = new IDBFactory(); await resetTestAccount();
+// One account for the file: the page and a removal still read the phone's database when a test ends.
+beforeAll(async () => { globalThis.indexedDB = new IDBFactory(); await resetTestAccount(); });
+beforeEach(() => {
   HTMLElement.prototype.scrollTo = () => {};
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
