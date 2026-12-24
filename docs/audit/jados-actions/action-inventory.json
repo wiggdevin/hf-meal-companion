@@ -1888,6 +1888,31 @@
       "offlineBehaviour": "Works offline; the saved routine then keeps its exercises, and the card says so",
       "existingTest": "tests/coach/change-exercises-action.test.ts, tests/coach/change-exercises-phone.test.ts, tests/training/change-exercises.test.ts",
       "authorityClass": "direct request"
+    },
+    {
+      "id": "ACT-076",
+      "description": "Correct the grams of foods in a logged meal",
+      "ownerModule": "lib/log/correct-portion.ts:166",
+      "entryPoints": {
+        "ui": "components/CorrectPortion.tsx:1 (one-food meals) -> lib/log/correct-portion.ts:163",
+        "dash": "lib/coach/actions/correct-amount.ts:1 -> lib/coach/apply-amount.ts:58",
+        "mcp": "none",
+        "native": "none"
+      },
+      "dashActionKinds": ["correct_amount"],
+      "dashInteractiveBlocks": [],
+      "mcpTools": [],
+      "accountScopeAndAuth": "requireUser (app/api/log/commit/route.ts); RLS-scoped client + x-smc-account check",
+      "requiredInputs": "entryId, items (one to eight: name, grams)",
+      "preview": "none",
+      "confirmation": "none (lib/coach/actions/confirm.ts:4)",
+      "idempotencyKey": "yes (lib/coach/apply-client.ts receipt per actionId; the commit by entry_id and base_rev)",
+      "revisionOrStalenessCheck": "yes (base_rev CAS, and the foods on the card must be the stored ones)",
+      "undo": "yes (lib/coach/apply-amount.ts undoCorrectAmount writes the old amounts in their old words; refused after a later change)",
+      "policyOrAllergyCheckAtExecution": "none (the foods stay the same)",
+      "offlineBehaviour": "Needs a connection; nothing changes without one, and the card says so",
+      "existingTest": "tests/coach/correct-amount-action.test.ts, tests/coach/correct-amount-phone.test.ts, tests/today/correct-foods.test.ts",
+      "authorityClass": "direct request"
     }
   ],
   "readOnlyMcpTools": [

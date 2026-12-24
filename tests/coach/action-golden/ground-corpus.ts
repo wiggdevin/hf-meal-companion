@@ -67,4 +67,5 @@ export const GROUND_SAMPLES: CoachActionInput[] = [
   { kind: "move_workout", moves: [{ from: "2026-09-21", to: "2026-09-22" }], everyWeek: true }, { kind: "move_workout", moves: [{ from: "2026-09-22", to: "2026-09-23" }] },
   { kind: "change_exercises", workout: "Upper Body", changes: [{ remove: "Push-up", add: "Pike push-up" }] }, { kind: "change_exercises", workout: "Upper Body", everyWeek: true, changes: [{ remove: "Leg press" }] },
   { kind: "log_workout", name: "run", minutes: 30, distance: "3 mi", effort: 6 }, { kind: "log_workout", name: "Leg day", at: "7 am", minutes: 45, sport: "strength" }, { kind: "log_workout", name: "Leg day" },
+  { kind: "correct_amount", entryId: ENTRY, items: [{ name: "eggs", grams: 120.04 }] }, { kind: "correct_amount", entryId: ENTRY, items: [{ name: "eggs" }] }, { kind: "correct_amount", entryId: ENTRY }, { kind: "correct_amount", entryId: REF1, items: [{ name: "eggs", grams: 10 }] },
 ] as CoachActionInput[];

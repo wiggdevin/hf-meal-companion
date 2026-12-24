@@ -227,4 +227,16 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       '  Final: { "kind": "final", "text": "Logged your run: 30 minutes, 5 km.", "actions": [{ "kind": "log_workout", "name": "Run", "numericArgs": [30, 0, 0], "stringArgs": ["", "cardio", "5 km"] }] }',
     ] },
   },
+  correct_amount: {
+    prompt: { rank: 61, lines: [
+      "  correct_amount { entryId, items } — a food in a logged meal was more or less than it says. items",
+      "    has only the foods that change, named as in the entry, each with its new total in grams. For",
+      "    \"half\" or \"two, not one\" work it out from the grams in the entry. Never delete the meal and log",
+      "    it again for this. It cannot add a food or take one out.",
+    ] },
+    example: { rank: 101, lines: () => [
+      '  User: "the chicken at lunch was 200 g" (YOUR DAY has that entry with 100 g Chicken breast)',
+      '  Final: { "kind": "final", "text": "Corrected the chicken to 200 g.", "actions": [{ "kind": "correct_amount", "entryId": "<the id from YOUR DAY>", "items": [{ "name": "Chicken breast", "grams": 200 }] }] }',
+    ] },
+  },
 };
