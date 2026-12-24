@@ -5,7 +5,8 @@ import {
   mergeStoredEvidence, namedAllergenHints, textNames, withCrustaceanAllowance,
 } from "@/lib/policy/allergens";
 import { capLookupEvidence } from "@/lib/policy/lookup-evidence";
-import { COMPLETE_LABEL as CL } from "./_helpers";
+import { evaluatePolicy, loadProfile } from "@/lib/policy/constraints";
+import { COMPLETE_LABEL as CL, policyEv } from "./_helpers";
 
 const NL = { level: "not_listed" as const, labelComplete: true };
 const LI = { level: "listed" as const, labelComplete: true };
@@ -98,6 +99,24 @@ describe("allergenFinding: major, named, crustacean and cross-contact", () => {
       expect(de(k, { ingredientsText: "Water, crustaceans, salt.", labelComplete: true })).toMatchObject({ level: "listed" });
     }
     expect(de("crustacean", { ingredientsText: text, labelComplete: true, tags: ["molluscs"] })).toEqual(NL);
+  });
+
+  it("never clears crustacean on a complete label that says shellfish", () => {
+    for (const text of ["Water, rice, salt. Contains: Shellfish.", "Water, shellfish, salt.", "Water, rice, salt. May contain shellfish."]) {
+      expect(complete(text), text).toBe(true);
+      expect(af("crustacean shellfish", { ingredientsText: text }), text)
+        .toMatchObject({ outcome: "present", text: "Contains crustacean shellfish" });
+    }
+    for (const text of ["Water, molluscan shellfish, salt.", "Water, rice, salt. Shellfish-free."]) {
+      expect(af("crustacean", { ingredientsText: text }).outcome, text).toBe("unknown");
+    }
+    expect(af("crustacean", { ingredientsText: "Water, clams, salt." }).outcome).toBe("absent");
+    for (const foodName of ["Shellfish stock", "Shellfish freeze-dried stock"]) {
+      expect(evaluatePolicy(loadProfile({ avoid_allergens: ["crustacean shellfish"] }), policyEv({
+        foodName, packaged: true, ingredientsText: "Water, rice, salt.", ingredientsTextIsLabel: true,
+      })).verdict, foodName).toBe("blocked");
+    }
+    expect(af("crustacean", { stored: NL, ingredientsText: "Water, shellfish, salt." }).outcome).toBe("present");
   });
 });
 
