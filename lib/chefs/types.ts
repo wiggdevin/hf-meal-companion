@@ -27,6 +27,9 @@ export type ChefDraft = {
   listing: Partial<ChefListing & { contact: ChefContact }>; details: Partial<ChefDetails>; papers: ChefPaper[];
 };
 
+/** Chefs on a page at first, and how many each "show more" adds (`?take=`). `more` in an answer says that there are others. */
+export const CHEF_PAGE = 50;
+
 /** The checks a listing needs, in the order they are done. The database holds the same list and decides (`chef_partner_missing`). */
 export const checksFor = (service: ChefService): CheckKind[] => service === "home"
   ? ["identity", "food_safety", "insurance", "background", "tasting"]
@@ -39,8 +42,10 @@ export type ShownChef = ChefListing & {
 };
 /** The page of chefs, and what this account may open from it. `asked`: chefs whose contact this person got before and who
  *  are not on the list now. They can still be reported. */
-export type ChefList = { chefs: ShownChef[]; asked: Pick<ShownChef, "id" | "name">[]; applied: boolean; reviewer: boolean };
-export type ChefCheck = { kind: CheckKind; state: CheckState; issuer: string | null; reference: string | null; expiresOn: string | null };
+export type ChefList = { chefs: ShownChef[]; more: boolean; asked: Pick<ShownChef, "id" | "name">[]; applied: boolean; reviewer: boolean };
+/** `person`: the legal name it was checked for. `fits`: that is the person, and for a kitchen the state, the chef names now. */
+export type ChefCheck = { kind: CheckKind; state: CheckState; issuer: string | null; reference: string | null; expiresOn: string | null;
+  person: string | null; fits: boolean };
 /** A chef's own row, as the chef sees it. `live`: an approved copy exists. `listed`: people can see it right now. */
 export type MyChef = ChefDraft & {
   rev: number; status: ChefStatus; checks: ChefCheck[]; missing: CheckKind[];
@@ -57,6 +62,7 @@ export type ReviewChef = MyChef & {
   id: string; mine: boolean; submittedAt: string | null; heldBy: "report" | "reviewer" | null; liveName: string | null;
   featured: ShownChef["featured"]; reports: { kind: ReportKind; detail: string; at: string }[];
 };
+export type ReviewList = { chefs: ReviewChef[]; more: boolean };
 export type ReviewAction =
   | { action: "verify"; kind: CheckKind; expiresOn?: string } | { action: "refuse"; kind: CheckKind }
   | { action: "approve" } | { action: "release" } | { action: "changes" | "decline" | "hold"; note: string }
