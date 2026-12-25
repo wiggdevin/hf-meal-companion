@@ -121,9 +121,9 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   };
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const start = async (kind: "lift" | "ride", title: string | null) => setStartRefusal(await store.start(kind, tz, title));
-  const startDay = async (d: ProgramDayDoc, eq: Equipment) => {
+  const startDay = async (d: ProgramDayDoc, eq: Equipment, date = today) => {
     if (d.kind === "run") { setLogging("run"); return; }
-    setStartRefusal(await store.startRoutine(tz, d.name, d.exercises, eq === "bodyweight"));
+    setStartRefusal(await store.startRoutine(tz, d.name, d.exercises, eq === "bodyweight", date));
   };
   const pickProgram = () => {
     flushSync(() => setActiveTab("programs")); // From another tab the library has to be there before it can be shown.
@@ -135,6 +135,8 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   if (!view.sessions) return null;
   const onPlan = workoutOn(activeProgram, null, today);
   const due = !onPlan ? "later" : todaysWorkout(onPlan, finishedOn(today, view.sessions, view.recent)).met ? "done" : "now";
+  // The next workout can be one of the week after this one, and asks for what that week asks for.
+  const after = due === "later" ? workoutAfter(activeProgram, today) : null, nextWeek = activeProgram && after ? activeProgramProgress(activeProgram, after.date).week : progress?.week;
   return (
     <section aria-label="Training sessions" className="flex flex-col gap-4">
       <SessionMessages store={store} sessions={sessions} unreadable={view.unreadable} shownId={shown?.session.id ?? null} />
@@ -160,11 +162,11 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
       {!shown && !logging && <>
         <YourDay h={h} view={view} program={activeProgram} planned={planned} />
         <CoachCorner h={h} store={store} tz={tz} />
-        <TrainHero program={activeProgram} due={due} next={due === "later" ? workoutAfter(activeProgram, today)?.when ?? null : null} planned={planned} startLift={startLift} logRun={logRun} logRide={logRide} refusal={startRefusal}
-          onStartDay={(d, e) => { void startDay(d, e); }} onStartPlanned={(n) => { void start("lift", n); }}
+        <TrainHero program={activeProgram} due={due} next={after?.when ?? null} planned={planned} startLift={startLift} logRun={logRun} logRide={logRide} refusal={startRefusal}
+          onStartDay={(d, e) => { void startDay(d, e, after?.date); }} onStartPlanned={(n) => { void start("lift", n); }}
           onStartLift={() => { void start("lift", null); }} onStartRide={() => { void start("ride", null); }}
           onLog={setLogging} onPick={pickProgram} onBuild={() => setBuilderOpen(true)} />
-        {progress && (due !== "later" || today < activeProgram!.schedule.start || workoutAfter(activeProgram, today)) && <SessionBreakdown day={dayInWeek(activeProgram!, progress.todayDay, progress.week)}
+        {progress && (due !== "later" || today < activeProgram!.schedule.start || after) && <SessionBreakdown day={dayInWeek(activeProgram!, progress.todayDay, nextWeek!)}
           today={due !== "later"} />}
       </>}
       <div hidden={shown !== null || logging !== null}>

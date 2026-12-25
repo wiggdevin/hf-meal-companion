@@ -64,11 +64,11 @@ export function workoutOn(program: ProgramDoc | null, planned: string | null, da
   if (program && !programOver(program, date)) return programDay(program, date);
   return planned === null ? null : { name: planned, kind: "lift", minutes: null };
 }
-export function workoutAfter(program: ProgramDoc | null, date: string): { name: string; when: string } | null {
+export function workoutAfter(program: ProgramDoc | null, date: string): { name: string; date: string; when: string } | null {
   if (!program) return null;
   for (let n = 1; n <= 7; n++) {
     const next = shiftCalendarDay(date, n); const day = programDay(program, next);
-    if (day) return { name: day.name, when: n === 1 ? "tomorrow" : `${n === 7 ? "next" : "on"} ${WEEKDAYS[new Date(`${next}T12:00:00Z`).getUTCDay()]}` };
+    if (day) return { name: day.name, date: next, when: n === 1 ? "tomorrow" : `${n === 7 ? "next" : "on"} ${WEEKDAYS[new Date(`${next}T12:00:00Z`).getUTCDay()]}` };
   }
   return null;
 }

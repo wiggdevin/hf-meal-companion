@@ -28,7 +28,7 @@ describe("what the plan holds", () => {
     expect(["2027-03-07", "2027-03-08", "2027-03-09", "2027-04-04", "2027-04-05"].map(on)).toEqual([undefined, "Lower A", undefined, undefined, "Upper body"]);
   });
   it("names the next one, and none after the program ends", () => {
-    expect(workoutAfter(program, "2027-03-08")).toEqual({ name: "Easy run", when: "on Thursday" });
+    expect(workoutAfter(program, "2027-03-08")).toEqual({ name: "Easy run", date: "2027-03-11", when: "on Thursday" });
     expect(workoutAfter(program, "2027-03-10")?.when).toBe("tomorrow");
     expect(workoutAfter({ ...program, days: program.days.slice(0, 1) }, "2027-03-08")?.when).toBe("next Monday");
     expect(workoutAfter(program, "2027-04-01")).toBeNull();
