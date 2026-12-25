@@ -26,7 +26,8 @@ describe("the phone's plan", () => {
     expect(plan.program).toEqual({ name: doc.name, week: 1, weeks: 4 }); expect(readTrainingPlan(h, "2027-03-22")!.program!.week).toBe(3);
     expect(readTrainingPlan(h, "2027-03-07"), "it starts tomorrow").not.toHaveProperty("program");
     expect(readTrainingPlan(h, "2027-03-15")!.days[0].date, "a week back").toBe(MONDAY); expect(readTrainingPlan(h, "2027-03-16")!.days[0].date).toBe(WEDNESDAY);
-    expect(readTrainingPlan(h, "2027-05-01")).toEqual({ days: [], workouts: [] });
+    expect(plan.covers).toEqual({ from: MONDAY, to: "2027-04-04" });
+    expect(readTrainingPlan(h, "2027-05-01")).toMatchObject({ days: [], workouts: [] });
   });
   it("says of a moved workout what it asks for, on its new day", () => {
     const h = bindAccount(A), doc = program(); writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify({ ...doc, moves: Array.from({ length: 4 }, (_, n) => ({ from: shiftCalendarDay(MONDAY, 7 * n), to: shiftCalendarDay(MONDAY, 7 * n + 1) })) }));
@@ -35,10 +36,10 @@ describe("the phone's plan", () => {
   });
   it("holds a week that was planned by name, after a program that is over too", () => {
     const h = bindAccount(A); writeAccountItem(h, SCHEDULE_KEY, JSON.stringify({ start: MONDAY, count: 2, name: "Upper body" }));
-    const named = { days: expect.arrayContaining([{ date: "2027-03-11", workout: "Upper body" }]), workouts: [{ name: "Upper body", kind: null, minutes: null, guide: null, exercises: [] }] };
+    const named = { covers: { from: MONDAY, to: "2027-04-04" }, days: expect.arrayContaining([{ date: "2027-03-11", workout: "Upper body" }]), workouts: [{ name: "Upper body", kind: null, minutes: null, guide: null, exercises: [] }] };
     expect(readTrainingPlan(h, WEDNESDAY)).toEqual(named);
     writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(program("2027-01-04")));
-    expect(readTrainingPlan(h, WEDNESDAY)).toEqual(named);
+    expect(readTrainingPlan(h, WEDNESDAY)).toEqual({ ...named, covers: { from: "2027-01-04", to: "2027-04-04" } });
   });
   it("holds all of a plan that starts in four weeks, and no plan that is too long to send", () => {
     const h = bindAccount(A); writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(program("2027-04-07")));

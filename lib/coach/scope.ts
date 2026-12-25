@@ -9,8 +9,8 @@ const COMPONENT_KINDS: readonly ActionKind[] = [
   "add_slot_item", "remove_slot_item", "set_slot_item", "set_slot_meal", "move_slot", "skip_slot", "restore_slot", "log_meal",
 ];
 const PAGE_KINDS: Record<CoachPage, readonly ActionKind[]> = {
-  today: [...COMPONENT_KINDS, "delete_entry", "move_entry", "log_water", "log_weight", "shift_schedule"],
-  body: ["log_weight", "log_water", "update_profile", "set_targets"],
+  today: [...COMPONENT_KINDS, "delete_entry", "move_entry", "log_water", "log_weight", "shift_schedule", "move_workout"],
+  body: ["log_weight", "log_water", "update_profile", "set_targets", "move_workout"],
   foods: ["add_to_avoid", "remove_from_avoid", "add_to_eats", "remove_from_eats", "add_to_shopping_list", "save_recipe", "set_shopping_focus"],
   settings: ["update_profile", "set_targets", "shift_schedule"],
 };
@@ -37,8 +37,8 @@ export const scopeSlot = (scope: CoachScope | undefined): SlotId | null =>
   scope?.kind === "component" ? scope.slotId : null;
 
 const PAGE_LABEL: Record<CoachPage, string> = {
-  today: "Today (the day's meals, logging, water and weight)",
-  body: "Body (weight, activity, profile and targets)",
+  today: "Today (the day's meals, workout, logging, water and weight)",
+  body: "Body (weight, activity, workouts, profile and targets)",
   foods: "Foods (the Favorites and Avoid lists, recipes and shopping)",
   settings: "Settings (profile, targets and schedule)",
 };

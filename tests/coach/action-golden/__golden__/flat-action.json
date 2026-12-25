@@ -135,7 +135,8 @@
         "skip_slot",
         "restore_slot",
         "set_shopping_focus",
-        "log_gut"
+        "log_gut",
+        "move_workout"
       ],
       "type": "string"
     },
@@ -148,6 +149,14 @@
       "maximum": 3000,
       "minimum": 0,
       "type": "integer"
+    },
+    "moves": {
+      "items": {
+        "maxLength": 40,
+        "type": "string"
+      },
+      "maxItems": 7,
+      "type": "array"
     },
     "name": {
       "maxLength": 120,
@@ -188,6 +197,10 @@
           "type": "null"
         }
       ]
+    },
+    "repeat": {
+      "description": "Allowed values: \"once\", \"weekly\"; \"\" means absent.",
+      "type": "string"
     },
     "scope": {
       "description": "Allowed values: \"all\", \"remaining\"; \"\" means absent.",

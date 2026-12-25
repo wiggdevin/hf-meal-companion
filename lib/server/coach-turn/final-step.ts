@@ -6,6 +6,7 @@ import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import { GUT_CARD_ABSENT, GUT_CARD_TAP } from "@/lib/coach/actions/log-gut";
 import { withoutShoppingMirrors } from "@/lib/coach/shopping-confirmation";
 import { actionSpecFor, claimsAction, groundAndExpandActions } from "@/lib/coach/actions";
+import { joinMoves } from "@/lib/coach/actions/move-workout";
 import { runDirectBlockTool } from "@/lib/coach/blocks";
 import { hydrateComparison } from "@/lib/coach/blocks/hydrate-comparison";
 import { INVALID_ARGS_PREFIX } from "@/lib/coach/dispatch";
@@ -25,6 +26,7 @@ import { judgeUnderRules, needsStamp } from "@/lib/server/rules-stamp";
 import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-turn/skip-gate";
 
 export const RECIPE_WIDGET_NO_WRITE = "Nothing was logged or changed from here. Tap Log it on a recipe to log it.";
+const isMove = (a: { kind: string }) => a.kind === "move_workout";
 const isListMark = (kind: string) => (LIST_MARK_KINDS as readonly string[]).includes(kind);
 
 export async function settleFinalStep(
@@ -35,7 +37,7 @@ export async function settleFinalStep(
   const { profile, turnAbort, turnPorts } = kit, { context } = env;
   const recipeWidget = req.surface === "recipes";
   if (recipeWidget && finalStep.actions?.length) finalStep.actions = [];
-  let scopeDropped: string | null = null;
+  let scopeDropped: string | null = null; const movesAsked = joinMoves(finalStep.actions ?? []).filter(isMove).length;
   if (req.scope && finalStep.actions) {
     const kept = actionsInScope(finalStep.actions, req.scope);
     const dropped = finalStep.actions.filter((a) => !kept.includes(a));
@@ -51,7 +53,7 @@ export async function settleFinalStep(
     && (state.toolCalls.every((c) => c.name === "suggest_options") || isGenericRefusal(finalStep.text))) {
     finalStep.text = state.suggestMessage;
   }
-  const groundStarted = Date.now(), pendingActions = finalStep.actions ?? [];
+  const groundStarted = Date.now(), pendingActions = joinMoves(finalStep.actions ?? []);
   let resolveGroundedLogged!: (value: LoggedIdentities) => void;
   const groundedLogged = new Promise<LoggedIdentities>((resolve) => { resolveGroundedLogged = resolve; });
   const loggedNames = pendingActions.flatMap((raw) => {
@@ -63,7 +65,7 @@ export async function settleFinalStep(
     loggedNames, groundedLogged, pendingActions);
   const groundedFinal = await beforeDeadline(async () => {
     const grounded = await groundAndExpandActions(userId, pendingActions, profile, {
-      searchFoods: turnPorts.searchFoods, newActionId: newId,
+      searchFoods: turnPorts.searchFoods, newActionId: newId, training: { plan: req.trainingPlan, today: kit.blocks.today },
       sameNameRefIds: async (uid, name) => (await import("@/lib/server/catalog-names")).sameNameRefIds(client, admin, uid, name),
       knownEntries: context === null && !state.seenEntries.size && !(req.recentEntries?.length ?? 0) ? undefined
         : async () => new Map([...(context?.day.entries ?? []).map((e) => [e.entryId, `${e.name} at ${e.at}`] as const),
@@ -104,6 +106,8 @@ export async function settleFinalStep(
   const reply = sanitiseReply(finalStep.text), actions = state.actions;
   const claimsAnyWrite = claimsSkip(reply) || claimsAction(reply) || claimsListMark(reply);
   if (scopeDropped && claimsAnyWrite) state.replyClaimDropped = true;
+  // "Upper Body is on Wednesday now" claims a move in words that no list of verbs holds. What stopped the move is always said.
+  if (actions.filter(isMove).length < movesAsked) state.replyClaimDropped = true;
   const pendingList = pendingActions.filter((a) => isListMark(a.kind)), actualList = actions.filter((a) => isListMark(a.kind));
   const allListsGrounded = pendingList.length === actualList.length && pendingList.every((p) =>
     pendingList.filter((a) => a.kind === p.kind).length === actualList.filter((a) => a.kind === p.kind).length);
