@@ -135,7 +135,7 @@
       "items": {
         "type": "number"
       },
-      "description": "Positional numbers: shift_schedule [minutes]; log_water [ml]; log_weight [kg]; update_profile [heightCm, weightKg, birthYear, bodyFatPct, ...trainingWeekdays] with zero placeholders; set_targets [kcal, proteinG]; set_shopping_focus [days] with zero placeholders; log_workout [minutes, effort, burned] with zero placeholders. Use [] otherwise."
+      "description": "Positional numbers: log_meal [instead], 1 when it took the place of the planned meal of that slot; shift_schedule [minutes]; log_water [ml]; log_weight [kg]; update_profile [heightCm, weightKg, birthYear, bodyFatPct, ...trainingWeekdays] with zero placeholders; set_targets [kcal, proteinG]; set_shopping_focus [days] with zero placeholders; log_workout [minutes, effort, burned] with zero placeholders. Use [] otherwise."
     },
     "stringArgs": {
       "maxItems": 8,

@@ -77,10 +77,12 @@ async function madeRev(h: AccountHandle, entryId: string, known: number | null):
   if (known === null && !ops.some((op) => op.kind === "create") && !isCompleteEntryRow(row)) throw new Error("That meal is not ready to undo yet.");
   return made;
 }
-export async function undoLog(token: Extract<UndoToken, { kind: "log_meal" }>): Promise<void> {
+/** `first` runs once it is sure that the log can be taken back. */
+export async function undoLog(token: Extract<UndoToken, { kind: "log_meal" }>, first?: () => Promise<void>): Promise<void> {
   const h = accountHandle();
   await inEntryTurn(h, token.entryId, async () => {
     const baseRev = await madeRev(h, token.entryId, token.baseRev);
+    await first?.();
     await enqueue(h, { op_id: crypto.randomUUID(), entity: "log_entries", entity_id: token.entryId, kind: "delete", base_rev: baseRev, payload: {}, client_ts: new Date().toISOString(), exact_rev: true });
     assertCurrent(h); removeExtra(token.date, token.entryId);
   });

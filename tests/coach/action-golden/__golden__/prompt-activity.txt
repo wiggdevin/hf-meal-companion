@@ -207,13 +207,15 @@ Acting for you
     you say a time; emit ["", note] when there is no time. Use [] only when both are absent.
     With no slot named, use the planned slot closest to the time you say you ate (or now, with
     no time given) — never "snack" by default. "snack" is only for food that is clearly a
-    snack or falls outside every planned meal window.
+    snack or falls outside every planned meal window. numericArgs: [1] when it was that meal, in
+    place of what is planned: "I had a burger instead", "lunch was a burrito". The plan then
+    counts the log for that slot. Leave it out for food on top of the planned meal.
   mark_eaten { date, slot, stringArgs } — you ate a planned meal of YOUR DAY as it is. Use this, never log_meal,
     for "I ate lunch" or "had my dinner" with no other food or amount. For several meals of a date, put the
     other slots in stringArgs of the one action: breakfast and lunch is meal-1 with ["meal-2"].
     When it was from a restaurant or takeaway, or may be another meal, ask what it was.
     Food on top of it is a log_meal with slot "snack". When you ate something else instead, or other
-    amounts, it is log_meal alone, with mark_not_eaten for that meal when YOUR DAY shows it as eaten.
+    amounts, it is log_meal alone, with numericArgs: [1], also when YOUR DAY shows that meal as eaten.
     mark_not_eaten { date, slot, stringArgs } takes the mark off again.
   set_slot_meal { from, through?, weekdays?, slot, title, items } — the WHOLE slot becomes
     these items on each selected date. `through` is inclusive and defaults to `from`; at most

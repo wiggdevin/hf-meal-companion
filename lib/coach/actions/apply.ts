@@ -14,6 +14,8 @@ import { applyChangeExercises, applyMoveWorkout, undoChangeExercises, undoMoveWo
 import { accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/account";
 import type { RegisteredTypes } from "@/lib/coach/actions";
 import type { ApplyBinding, SpecTypes } from "@/lib/coach/actions/spec";
+import { COUNT_LOG_FAILURE } from "@/lib/today/count-log-once";
+import type { SlotId } from "@/lib/types";
 
 type Bindings = { [D in RegisteredTypes as D["kind"]]: ApplyBinding<D> };
 type Online = typeof import("@/lib/coach/apply-online");
@@ -29,6 +31,16 @@ async function online<T>(run: (m: Online, account: AccountHandle) => Promise<T>,
   return run(ready, account);
 }
 
+const logged: ApplyBinding<Extract<RegisteredTypes, { kind: "log_meal" }>> = {
+  apply: async (a, ctx) => {
+    const done = await applyLog(a, ctx);
+    if (!a.instead || done.status !== "applied") return done;
+    return online((m, acc) => m.inPlaceOfPlan(a.date, a.slot as SlotId, done, acc), ctx.account)
+      .catch(() => ({ ...done, notices: [COUNT_LOG_FAILURE] }));
+  },
+  undo: (t, ctx) => undoLog(t, t.instead && (() => online((m, acc) => m.backToPlan(t.date, t.instead!, acc, ctx?.rules), ctx?.account))),
+};
+
 type Marks = ApplyBinding<Extract<RegisteredTypes, { kind: "mark_eaten" | "mark_not_eaten" }>>;
 const eaten: Marks = {
   apply: (a, ctx) => online((m, acc) => m.applyMarkEaten(a, acc, ctx), ctx.account),
@@ -36,7 +48,7 @@ const eaten: Marks = {
 };
 
 const BINDINGS: Bindings = {
-  log_meal: { apply: applyLog, undo: undoLog },
+  log_meal: logged,
   add_slot_item: slotItem, remove_slot_item: slotItem, set_slot_item: slotItem,
   move_slot: { apply: applyMove, undo: undoMove },
   add_to_avoid: foodList, remove_from_avoid: foodList,

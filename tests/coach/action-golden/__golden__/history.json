@@ -37,5 +37,6 @@
   "[action: log_workout Strength, Thu, Sep 17, 6:00 PM to 6:45 PM, 45 min]",
   "[action: correct_amount 3f1b1a2c-0000-4000-8000-0000000000e1 Lunch at 12:30 → chicken breast 200 g, Rice 76 g]",
   "[action: mark_eaten meal-2 on 2026-09-18]",
-  "[action: mark_not_eaten meal-5 on 2026-09-17]"
+  "[action: mark_not_eaten meal-5 on 2026-09-17]",
+  "[action: log_meal meal-3 at 12:30 in place of the plan → chicken 150 g]"
 ]

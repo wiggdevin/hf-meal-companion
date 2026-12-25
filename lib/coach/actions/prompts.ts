@@ -13,7 +13,9 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       "    you say a time; emit [\"\", note] when there is no time. Use [] only when both are absent.",
       "    With no slot named, use the planned slot closest to the time you say you ate (or now, with",
       "    no time given) — never \"snack\" by default. \"snack\" is only for food that is clearly a",
-      "    snack or falls outside every planned meal window.",
+      "    snack or falls outside every planned meal window. numericArgs: [1] when it was that meal, in",
+      "    place of what is planned: \"I had a burger instead\", \"lunch was a burrito\". The plan then",
+      "    counts the log for that slot. Leave it out for food on top of the planned meal.",
     ] },
   },
   add_slot_item: {
@@ -247,7 +249,7 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       "    other slots in stringArgs of the one action: breakfast and lunch is meal-1 with [\"meal-2\"].",
       "    When it was from a restaurant or takeaway, or may be another meal, ask what it was.",
       "    Food on top of it is a log_meal with slot \"snack\". When you ate something else instead, or other",
-      "    amounts, it is log_meal alone, with mark_not_eaten for that meal when YOUR DAY shows it as eaten.",
+      "    amounts, it is log_meal alone, with numericArgs: [1], also when YOUR DAY shows that meal as eaten.",
       "    mark_not_eaten { date, slot, stringArgs } takes the mark off again.",
     ] },
     example: { rank: 85, lines: (ctx) => [
