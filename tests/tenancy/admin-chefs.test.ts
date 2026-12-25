@@ -22,6 +22,7 @@ const good = async <T>(res: Response, status = 200): Promise<T> => {
 const mine = async (a: LocalAccount) => good<ChefMe>(await me.GET(authReq(a, "/api/chefs/me")));
 const act = (a: LocalAccount, body: object) => me.POST(authReq(a, "/api/chefs/me", { body }));
 const list = async (a: LocalAccount) => (await good<{ chefs: ShownChef[] }>(await chefs.GET(authReq(a, "/api/chefs")))).chefs;
+const asked = async (a: LocalAccount) => (await good<{ asked: object[] }>(await chefs.GET(authReq(a, "/api/chefs")))).asked;
 const ask = (a: LocalAccount, body: object) => chefs.POST(authReq(a, "/api/chefs", { body }));
 const queue = async (a: LocalAccount) => (await good<{ chefs: ReviewChef[] }>(await review.GET(authReq(a, "/api/chefs/review")))).chefs;
 
@@ -65,11 +66,12 @@ describe.skipIf(!HAS_BRANCH)("chef partners, with real accounts (canary)", () =>
     vi.stubEnv("CHEF_STATES", "TX");
 
     expect(await good(await ask(eater, { action: "contact", id }))).toEqual({ contact: LISTING.contact });
+    expect(await asked(eater), "still on the list").toEqual([]);
     const after = await mine(chef);
     expect([after.leads, JSON.stringify(after).includes(eater.id)], "a count, never who").toEqual([1, false]);
 
     await good(await ask(eater, { action: "report", id, kind: "illness", detail: "Two of us got sick" }), 201);
-    expect(await list(eater)).toEqual([]);
+    expect([await list(eater), await asked(eater), await asked(reviewer)], "off the list, and still there to report").toEqual([[], [{ id, name: "Test Kitchen" }], []]);
     expect((await ask(eater, { action: "contact", id })).status).toBe(404);
     const held = await mine(chef);
     expect([held.chef!.held, JSON.stringify(held).includes("got sick")], "paused, without the words").toEqual([true, false]);
@@ -97,7 +99,9 @@ describe.skipIf(!HAS_BRANCH)("chef partners, with real accounts (canary)", () =>
     vi.stubEnv("CHEF_REVIEWER_USER_IDS", `${reviewer.id},${chef.id}`);
     const [{ id }] = await queue(reviewer);
     expect(await good(await decide(id, { action: "feature", as: "pick", why: "Me" }, chef), 403)).toMatchObject({ error: "chef_own" });
-    expect((await queue(chef))[0].mine).toBe(true);
+    await good(await ask(eater, { action: "report", id, kind: "other", detail: "Came late" }), 201);
+    expect((await queue(reviewer))[0].reports).toMatchObject([{ detail: "Came late" }]);
+    expect((await queue(chef))[0]).toMatchObject({ mine: true, reports: [] });
   });
   it("leaves nothing behind when the chef's account is deleted", async () => {
     const { error } = await adminClient().auth.admin.deleteUser(chef.id);

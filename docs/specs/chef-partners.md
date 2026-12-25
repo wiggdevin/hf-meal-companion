@@ -76,7 +76,7 @@ reason. A featured chef passes the same checks, and stops being shown the day af
 
 The tables are in the private `social` schema. RLS is on and forced without a policy, and neither `anon` nor
 `authenticated` holds a grant: only the server reads or writes them, with the user id of the session. A
-reviewer cannot review their own row. Every decision is in `social.chef_partner_events`. Contact details are
+reviewer cannot review their own row, and does not get to read the reports about it. Every decision is in `social.chef_partner_events`. Contact details are
 in no list; they are handed out one chef at a time, with a limit, and each time is noted once a day.
 Deleting the account deletes the chef's row, papers, leads and reports.
 
@@ -86,14 +86,15 @@ Deleting the account deletes the chef's row, papers, leads and reports.
 3. Somebody is named to answer a report the same day.
 
 ## What a chef writes
-`lib/chefs/words.ts` holds one set of rules for the phone and the server. A listing with a promise about
-allergies or health is refused, and so are a link, an email or a phone number outside the contact step.
-A reviewer reads every listing after that.
+`lib/chefs/words.ts` holds one set of rules for the phone and the server. The usual ways to promise something
+about allergies or health are refused, and so are a link, an email or a phone number outside the contact
+step. The line on a featured card holds to the same rule. No list of words is complete: a reviewer reads
+every listing after that.
 
 ## API
 | Route | Does |
 |---|---|
-| `GET /api/chefs` | The listed chefs, featured first, without contact |
+| `GET /api/chefs` | The listed chefs, featured first, without contact, and the chefs this person asked before who are off the list |
 | `POST /api/chefs` | `contact`: one chef's contact, 20 a day. `report`: a problem with a chef, 10 a day |
 | `GET, POST /api/chefs/me` | The chef's own row: `save`, `send`, `away` |
 | `GET, POST /api/chefs/review` | For reviewers; for anyone else a 404 |
