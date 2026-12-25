@@ -33,7 +33,7 @@ import { INVALID_ARGS_PREFIX } from "@/lib/coach/dispatch";
 import { changesPlan } from "@/lib/coach/training-plan";
 import { lookupTool } from "@/lib/coach/registry";
 import type { ReplyCheckResult } from "@/lib/coach/reply-check";
-import { claimsPlanChange, PLAN_NOT_CHANGED } from "@/lib/server/coach-turn/plan-claim";
+import { claimsPlanChange, hasWorkout, ONLY_IN_THE_CHAT, PLAN_NOT_CHANGED } from "@/lib/server/coach-turn/plan-claim";
 import { checkReplyLive } from "@/lib/server/reply-check";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
 import type { IntentRead } from "@/lib/server/coach-turn/intent";
@@ -106,6 +106,7 @@ export async function modelReply(
     scanText = null;
   }
   if (groundingLate) { text = OUT_OF_TIME_GROUNDING; draft = null; composed = []; blocks = []; scanText = null; }
+  if (!actions.length && hasWorkout(text, req.text) && claimsPlanChange(text, req.text, req.trainingPlan)) text = `${text} ${ONLY_IN_THE_CHAT}`;
   if (shoppingNotice) text = `${text} ${shoppingNotice}`;
   if (!claimWithoutAction && logPolicyNotices.length) text = [text, ...logPolicyNotices].join(" ");
   if (!claimWithoutAction && !groundingLate && !actionClarifications.length) {
