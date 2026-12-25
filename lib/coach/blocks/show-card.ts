@@ -1,5 +1,6 @@
 // Pure generative card hydrator: model chooses parts and order, server fills every number from CardContext.
 import { z } from "zod";
+import type { CardTexts } from "@/lib/coach/card-words";
 import { SLOT_IDS } from "@/lib/coach/types";
 import { UI_NUTRIENTS, UI_PAGES, uiBlockV1Schema, type UiBlockV1, type UiNode } from "@/lib/coach/ui-blocks";
 import type { Macros } from "@/lib/types";
@@ -19,12 +20,14 @@ const URL = /(?:https?:\/\/|www\.)/i;
 /** A meal's own name is not a figure. */
 const MEAL_NAME = /\bmeals? [1-9]\b/gi;
 /** The app fills in every amount of energy and nutrients, so a choice cannot carry one, in any order ("40g-protein", "Protein 40 g"). */
-const ENERGY = "k?cals?|k?calories?|kj|kilojoules?", NUTRIENT = "protein|carb(?:s|ohydrates?)?|fats?|fib(?:er|re)|sugars?|salt|sodium|macros?";
+const ENERGY = "k?cals?|k?calories?|kj|kilojoules?", NUTRIENT = "(?:protein|carb(?:s|ohydrates?)?|fats?|fib(?:er|re)|sugars?|salt|sodium|macros?)\\b(?![\\s-]free\\b)";
 const MASS = "(?:g|mg|mcg|grams?|milligrams?)\\b";
+/** Behind an amount of food, what the food is like is no figure: "150 g rice, low fat". */
+const LIKE = "(?<!\\b(?:low|lower|high|higher|full|reduced|zero|non)[\\s-])";
 const NUTRITION_FIGURE = new RegExp([
   `\\d[\\s-]*(?:${ENERGY})\\b`, `\\b(?:kcal|calories|kj)\\b\\D{0,12}\\d`,
-  `\\d[\\s-]*(?:${NUTRIENT})\\b`, `\\b(?:${NUTRIENT})[\\s:=~+-]*\\d+(?:[.,]\\d+)?\\s*(?:%|${MASS}|$)`,
-  `\\d[\\s-]*${MASS}.*\\b(?:${NUTRIENT})\\b`,
+  `\\d[\\s-]*${NUTRIENT}`, `\\b${NUTRIENT}[\\s:=~+-]*\\d+(?:[.,]\\d+)?\\s*(?:%|${MASS}|$)`,
+  `\\d[\\s-]*${MASS}.*\\b${LIKE}${NUTRIENT}`,
 ].join("|"), "i");
 const CHOICE_MAX = 40;
 const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
@@ -154,16 +157,16 @@ export function choicesLeftOut(args: ShowCardArgs, shown: readonly UiNode[]): st
   });
 }
 
-/** The words on the card that the model wrote or that name a food, for the checks on the reply. Each choice is a text of its own. */
-export function cardTexts(block: UiBlockV1): string[] {
-  const texts: string[] = [];
+/** The words on the card for the checks on the reply: what the model wrote, each choice a text of its own, and the names on a planned meal. */
+export function cardTexts(block: UiBlockV1): CardTexts {
+  const said: string[] = [], planned: string[] = [];
   const walk = (node: UiNode) => {
-    if (node.type === "card") { if (node.title) texts.push(node.title); (node.children as UiNode[]).forEach(walk); }
-    if (node.type === "note") texts.push(...(node.eyebrow ? [node.eyebrow] : []), node.text);
-    if (node.type === "meal") texts.push(node.name, ...(node.items ?? []));
-    if (node.type === "button_group") texts.push(...node.actions.map((a) => a.label));
-    if (node.type === "question") texts.push(node.ask, ...node.options);
+    if (node.type === "card") { if (node.title) said.push(node.title); (node.children as UiNode[]).forEach(walk); }
+    if (node.type === "note") said.push(...(node.eyebrow ? [node.eyebrow] : []), node.text);
+    if (node.type === "meal") planned.push(node.name, ...(node.items ?? []));
+    if (node.type === "button_group") said.push(...node.actions.map((a) => a.label));
+    if (node.type === "question") said.push(node.ask, ...node.options);
   };
   walk(block.root);
-  return texts;
+  return { said, planned };
 }

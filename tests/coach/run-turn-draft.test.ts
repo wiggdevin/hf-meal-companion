@@ -12,7 +12,7 @@ import {
   basePorts, emptyPorts, finalStep, makeDb, modelSteps, noClassify, noVerify, promptOf, replyOf,
   RICE_REF, toolStep, uid, stubCoachEnv, type Row,
 } from "./_w4c3_turn_harness";
-import { lexiconMentions } from "@/lib/coach/reply-mentions";
+import { lexiconSpans } from "@/lib/coach/reply-mentions";
 import { allowedHit, foodHit } from "./_w4c3_reply_harness";
 
 const MSG_20 = uid("20"), SOURCE = uid("2"), SOURCE_MSG = uid("3"), MSG_4 = uid("4");
@@ -326,44 +326,65 @@ describe("a generative card inside a coach turn", () => {
   });
 
   /** The kinds of block that an account with one allergy sees. The catalog has the common foods and these: true for one with the allergen. */
-  const shownTo = async (allergen: string, catalog: Record<string, boolean>, ...parts: unknown[]) => {
-    const searchFoods = vi.fn(async (_user: string, q: string) => !(q in catalog) && !lexiconMentions(q).length ? []
-      : [catalog[q] ? foodHit({ name: q, foodRefId: uid("61"), allergenTags: [allergen], checkedAllergens: [allergen] }) : allowedHit(q)]);
+  const shownAfter = (...before: ReturnType<typeof toolStep>[]) => async (allergen: string, catalog: Record<string, boolean>, ...parts: unknown[]) => {
+    const common = (q: string) => lexiconSpans(q.split(" ")).some(({ from, through }) => through - from === q.split(" ").length);
+    const searchFoods = vi.fn(async (_user: string, q: string) => !(q in catalog) && !common(q) ? []
+      : [catalog[q] ? foodHit({ name: q, foodRefId: uid("61"), allergenTags: [allergen], checkedAllergens: [allergen] }) : allowedHit(q, { checkedAllergens: [allergen] })]);
     const res = await runEmpty({ messageId: uid("503"), text: "help me choose a lunch" },
-      modelSteps(toolStep("show_card", { parts }), finalStep("Pick the one you like.")),
+      modelSteps(...before, toolStep("show_card", { parts }), finalStep("Here you go.")),
       { tables: { constraint_profiles: [{ rev: 1, conditions: [], notes: null, avoid_allergens: [allergen], avoid_food_ref_ids: [],
         banned_categories: [], custom_rules: [] }] },
       deps: { classifyIntent: noClassify(), verifyReply: noVerify(), newId: () => uid("504"),
         ports: emptyPorts({ searchFoods, getConstraints: async () => ({ avoid_allergens: [allergen] }) }) } });
     return { kinds: (res.messages.at(-1)?.blocks ?? []).map((b) => b.kind), looked: searchFoods.mock.calls.map(([, q]) => q) };
   };
+  const shownTo = shownAfter();
   const question = (...options: string[]) => ({ part: "question", ask: "Which of these sounds right?", options });
-  const DISHES = ["Tempeh stir fry", "Hummus plate", "Edamame cup", "Seitan strips", "Couscous mix", "Falafel wrap", "Miso ramen"];
+  const note = (text: string) => ({ part: "note", text });
+  const DISHES = ["Tempeh stir fry", "Hummus plate", "Edamame cup", "Lentils and carrots", "Couscous mix", "Falafel bowl", "Quinoa with spinach"];
 
   it("checks every choice of a question on its own, the last one as well as the first", async () => {
-    const fine = await shownTo("dairy", { halloumi: true }, question(...DISHES));
-    expect([fine.kinds, fine.looked.length <= 45]).toEqual([["ui"], true]);
-    const last = await shownTo("dairy", { halloumi: true }, question(...DISHES, "Halloumi stack"));
-    expect([last.kinds, last.looked.includes("halloumi")]).toEqual([[], true]);
+    const fine = await shownTo("dairy", { halloumi: false }, question(...DISHES, "Halloumi stack"));
+    expect([fine.kinds, fine.looked.length]).toEqual([["ui"], 10]);
+    expect((await shownTo("dairy", { halloumi: true }, question(...DISHES, "Halloumi stack"))).kinds).toEqual([]);
   });
 
-  it("reads a long note to its last word, and the names that a word search would miss", async () => {
-    const note = (end: string) => ({ part: "note", text: "Your afternoon session burned through most glycogen, therefore choose something "
-      + `substantial tonight, perhaps roasted peppers alongside quinoa, drizzled generously with squeezed lemon, finishing with ${end}.` });
-    expect((await shownTo("dairy", { halloumi: true }, note("grilled tempeh"))).kinds).toEqual(["ui"]);
-    expect((await shownTo("dairy", { halloumi: true }, note("grilled halloumi"))).kinds).toEqual([]);
-    for (const [allergen, food, choice] of [["peanut", "peanut butter", "PB & J"], ["citrus", "orange", "Orange"], ["citrus", "dates", "Dates"],
-      ["gluten", "rice krispies", "Rice krispies"]]) {
-      expect([choice, (await shownTo(allergen, { [food]: true }, question("Tempeh", choice))).kinds]).toEqual([choice, []]);
+  it("reads a long note to its last word", async () => {
+    const long = (end: string) => note("Your afternoon session burned through most of your glycogen, so choose something substantial tonight, perhaps "
+      + `roasted carrots alongside quinoa with a squeeze of lemon and a handful of spinach on the side, and finish strong with ${end}.`);
+    expect((await shownTo("dairy", {}, long("grilled tempeh"))).kinds).toEqual(["ui"]);
+    for (const end of ["grilled halloumi", "rice krispies", "a laughing cow wedge"]) expect([end, (await shownTo("dairy", {}, long(end))).kinds]).toEqual([end, []]);
+  });
+
+  it("does not show a food that is against the rules by its name, and looks nothing up for it", async () => {
+    for (const [allergen, choice] of [["dairy", "Cheese-stuffed peppers"], ["egg", "Egg‑white wrap"], ["fish", "Tuna-avocado roll"], ["peanut", "PB & J"],
+      ["dairy", "Mac-and-cheese"], ["soy", "Soy-ginger bowl"], ["shellfish", "Crawfish boil"], ["tree-nut", "Marzipan slice"], ["dairy", "Toast with almond, butter"]]) {
+      const { kinds, looked } = await shownTo(allergen, {}, question("Quinoa", choice));
+      expect([choice, kinds, looked]).toEqual([choice, [], []]);
     }
-    // No letter that the search knows: nothing can be said about it, so it is not shown.
-    expect((await shownTo("peanut", {}, question("Tempeh", "花生酱面"))).kinds).toEqual([]);
   });
 
-  it("does not show a card with more words than can be looked up in time", async () => {
-    const wordy = (from: number) => ({ part: "note", text: Array.from({ length: 34 }, (_, i) =>
-      `w${String.fromCharCode(97 + ((i + from) % 26))}${String.fromCharCode(97 + Math.floor((i + from) / 26))}x`).join(" ") });
-    const { kinds, looked } = await shownTo("dairy", {}, wordy(0), wordy(34));
-    expect([kinds, looked.filter((q) => /^w..x/.test(q))]).toEqual([[], []]);
+  it("does not show a word that it cannot place or read", async () => {
+    for (const choice of ["Snickers", "Reese's", "Mayo dip", "Ramen", "M&Ms", "Lunch 🥜", "Flat white", "Orange", "花生酱面"]) {
+      expect([choice, (await shownTo("sesame", {}, question("Quinoa", choice))).kinds]).toEqual([choice, []]);
+    }
+    // A word can be a part of a longer name: "krispies" alone is nothing, "rice krispies" is a food.
+    expect((await shownTo("sesame", { "rice krispies": false }, question("Quinoa", "Rice krispies"))).kinds).toEqual(["ui"]);
+  });
+
+  it("looks up the dish that is made from a food it has already checked", async () => {
+    const shown = shownAfter(toolStep("search_foods", { query: "chicken breast" }));
+    expect((await shown("gluten", {}, question("Quinoa", "Chicken breast"))).kinds).toEqual(["ui"]);
+    const dish = await shown("gluten", { "fried chicken breast": true }, question("Quinoa", "Fried chicken breast"));
+    expect([dish.kinds, dish.looked.includes("fried chicken breast")]).toEqual([[], true]);
+  });
+
+  it("looks nothing up for a card about the day, and does not show one with more foods than it can check in time", async () => {
+    const plain = await shownTo("peanut", {}, note("Your new squat PB is a big step. Boost your energy with a snack before the next session, and sleep early."),
+      question("More protein", "2 fat-free snacks", "Something Italian", "Move lunch to 1:30 pm"));
+    expect([plain.kinds, plain.looked]).toEqual([["ui"], []]);
+    const wordy = (from: number) => note(Array.from({ length: 34 }, (_, i) =>
+      `w${String.fromCharCode(97 + ((i + from) % 26))}${String.fromCharCode(97 + Math.floor((i + from) / 26))}x`).join(" "));
+    expect(await shownTo("dairy", {}, wordy(0), wordy(34))).toEqual({ kinds: [], looked: [] });
   });
 });

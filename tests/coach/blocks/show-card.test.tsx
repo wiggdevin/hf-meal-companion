@@ -103,7 +103,7 @@ describe("show_card & ui blocks", () => {
     }
     const card = hydrateShowCard("card-1", showCardArgsSchema.parse({ parts: [question] }), context)!;
     expect([cardTexts(card), askedLine([{ kind: "chart" }, card]), askedLine([TREE]), askedLine(undefined)])
-      .toEqual([["Which of these look good?", "Tofu", "Eggs"], "[asked on a card: Which of these look good? (Tofu / Eggs)]", null, null]);
+      .toEqual([{ said: ["Which of these look good?", "Tofu", "Eggs"], planned: [] }, "[asked on a card: Which of these look good? (Tofu / Eggs)]", null, null]);
   });
 
   it("never cuts a choice, lets a question name a meal, and says which parts are missing", async () => {
@@ -113,7 +113,9 @@ describe("show_card & ui blocks", () => {
       .toEqual([["Tofu", "Eggs"], undefined, ["2 eggs", "At 12:30"]]);
     const own = ["2 eggs", "Under $8, high protein", "20 minutes, low carb", "Meal 2 protein", "150 g of tofu"];
     expect(labels(own)).toEqual(own);
-    expect(labels(["Tofu", "400-calorie dinner", "Protein 40 g", "40g-protein bowl", "Under 10 g sugar", "+30 protein"])).toBeUndefined();
+    expect(labels(["Tofu", "400-calorie dinner", "Protein 40 g", "40g-protein bowl", "Under 10 g sugar", "+30 protein", "High protein 40 g"])).toBeUndefined();
+    const fine = ["2 fat-free yogurts", "150 g tofu, high protein", "150 g rice, low fat"];
+    expect(labels(fine)).toEqual(fine);
     expect(labels(["Tofu", "500 mg sodium", "1,200 kJ", "Calories: 400", "Protein: 40", "40 g of lean protein"])).toBeUndefined();
     expect([ch([{ ...question, ask: "What should change in Meal 2?" }])?.length, ch([{ ...question, ask: "Is 40 enough for Meal 2?" }])]).toEqual([1, null]);
     const told = async (...parts: unknown[]) => (await runDirectBlockTool("show_card", { parts },

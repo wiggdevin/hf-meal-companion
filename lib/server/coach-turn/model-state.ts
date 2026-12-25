@@ -1,5 +1,6 @@
 /** Mutable working state for the model loop and reply assembly stages. */
 import type { CoachAction } from "@/lib/coach/actions";
+import type { CardTexts } from "@/lib/coach/card-words";
 import type { ArgIssue } from "@/lib/coach/dispatch";
 import type { BlockHydrationContext } from "@/lib/coach/blocks";
 import type { ComposedMeal } from "@/lib/coach/compose";
@@ -53,7 +54,7 @@ export const newModelState = (transcript: string[], preGroundMs: number): ModelS
 export function scanReply(
   turn: OpenTurn, kit: TurnKit, state: ModelState, text: string, named: RawSuggestion[],
   loggedNames: readonly string[] = [], groundedLogged?: Promise<LoggedIdentities>,
-  pendingActions?: readonly { kind: string; names?: unknown }[], texts?: readonly string[],
+  pendingActions?: readonly { kind: string; names?: unknown }[], card?: CardTexts,
 ): { text: string; scan: Promise<ReplyScan> } {
   const evidence = mergeFoodEvidence(state.evidence, kit.foodEvidence);
   const completedGrounding = groundedLogged?.then((logged) => { Object.assign(evidence, mergeFoodEvidence(evidence, kit.foodEvidence)); return logged; });
@@ -62,7 +63,7 @@ export function scanReply(
       userId: turn.userId, text, named, evidence, profile: kit.profile, logNotices: state.logPolicyNotices,
       planReads: state.planReads.length ? planReadsForRequest(state.planReads, turn.req.text, turn.clock.date) : [],
       blockFoods: state.draft?.items.map(({ name, foodRefId }) => ({ name, foodRefId })) ?? [],
-      actions: state.actions, loggedNames, groundedLogged: completedGrounding, pendingActions, texts,
+      actions: state.actions, loggedNames, groundedLogged: completedGrounding, pendingActions, card,
     }, kit.replyPorts, Math.min(turn.replyDeadlineAt, Date.now() + REPLY_CHECK_BUDGET_MS)),
   };
 }

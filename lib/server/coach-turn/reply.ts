@@ -152,14 +152,14 @@ export async function modelReply(
   // Fail closed on generative `show_card` text: drop if actions ran, writes claimed, or rule check fails.
   const shownCard = state.toolCalls.some((c) => c.name === "show_card") ? blocks.find((b) => b.kind === "ui") : undefined;
   if (shownCard?.kind === "ui") {
-    const texts = cardTexts(shownCard), words = texts.join("\n");
+    const card = cardTexts(shownCard), texts = [...card.said, ...card.planned], words = texts.join("\n");
     let keep = !actions.length && !claimsAction(words) && !claimsSkip(words) && !claimsListMark(words);
     if (keep) {
       try {
         const asReply = (said: string) => ({ text: said, adviceText: said, named: [], draft: null, actions: [], evidence, profile });
         const passes = (said: string, check: ReplyCheckResult) => !check.replaced && check.content === said;
         keep = texts.every((each) => passes(each, checkReply(asReply(each))))
-          && passes(words, await checkReplyLive(asReply(words), scanReply(turn, kit, state, words, [], [], undefined, undefined, texts).scan));
+          && passes(words, await checkReplyLive(asReply(words), scanReply(turn, kit, state, words, [], [], undefined, undefined, card).scan));
       } catch { keep = false; }
     }
     if (!keep) blocks = blocks.filter((b) => b !== shownCard);
