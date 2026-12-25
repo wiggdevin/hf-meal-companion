@@ -115,7 +115,7 @@ export default function ApplySteps({ chef, start, send, onLeave }: {
     </>}
     {step === "send" && form.service && <>
       <p className="m-0 text-body text-graphite">By sending this you agree:</p>
-      <ul className="m-0 flex flex-col gap-2 pl-5 text-body text-charcoal">{termsFor(form.service).map((line) => <li key={line}>{line}</li>)}</ul>
+      <ul className="m-0 flex list-disc flex-col gap-2 pl-5 text-body text-charcoal">{termsFor(form.service).map((line) => <li key={line}>{line}</li>)}</ul>
       <p className="m-0 text-caption text-muted">
         {`Next, we check your papers, ask for ${form.service === "home" ? "an ID and a background check" : "an ID"}, and taste your food.`}</p>
     </>}
