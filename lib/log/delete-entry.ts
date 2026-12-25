@@ -4,9 +4,10 @@ import { browserClient } from "@/lib/supabase/client";
 import { withAccount } from "@/lib/device/account-supabase";
 import { withinBudget } from "@/lib/fetch-with-deadline";
 import { getDay, removeExtra } from "@/lib/store";
-import type { LoggedFood } from "@/lib/types";
+import type { LoggedFood, SlotId } from "@/lib/types";
 import { forgetDeferred } from "@/lib/log/deferred-store";
 import { isCommitting } from "@/lib/log/live-commits";
+import { planAgain } from "@/lib/log/plan-again";
 import { clearPending, countAttempt, isDeleted, markDeleted, type PendingLogEntry, readPendingOrNull, readyNow, recordFor, retireExactDelete } from "@/lib/log/pending";
 import { dropQueuedOps, hasQueuedOp } from "@/lib/log-commit-settle";
 import { readEntryRow, restoreEntry } from "@/lib/log/restore-entry";
@@ -24,12 +25,19 @@ const mirrorRow = (h: AccountHandle, entryId: string): Promise<Row | undefined |
   getRow(h, "log_entries", entryId).then((r) => r as Row | undefined, (e) => { if (!isCurrent(h)) throw e; return "unreadable"; });
 
 export async function forgetLoggedEntry(date: string, entryId: string, h: AccountHandle = accountHandle(),
-  /** `onRemoved` runs once the card is gone; the rest can take as long as the network does. */
+  /** `onRemoved` runs once the card is gone, and again when the planned meal is back; the rest can take as long as the network does. */
   opts: { expectRev?: number; onRemoved?: () => void } = {}): Promise<"done" | "conflict"> {
   const deferred = await forgetDeferred(h, entryId);
   const mirror = await mirrorRow(h, entryId);
   const mirrored = typeof mirror === "object" && typeof mirror?.rev === "number" ? mirror.rev : null;
   const card = getDay(date)?.extras?.find((extra) => extra.id === entryId);
+  const slot = card?.slot ?? (typeof mirror === "object" ? mirror.slot : undefined);
+  const reopen = async () => {
+    // A copy (`expectRev`) goes because the same food is logged elsewhere, so its meal was eaten.
+    if (opts.expectRev !== undefined || typeof slot !== "string") return;
+    try { if (await planAgain(h, date, slot as SlotId)) opts.onRemoved?.(); }
+    catch { console.warn("The planned meal did not come back after its log was deleted."); }
+  };
   const [queued, records] = [await hasQueuedOp(h, entryId), await readPendingOrNull(h)];
   assertCurrent(h);
   removeExtra(date, entryId); opts.onRemoved?.();
@@ -38,10 +46,11 @@ export async function forgetLoggedEntry(date: string, entryId: string, h: Accoun
   // A waiting entry that a sync is sending right now needs its delete kept, or it comes back from the server.
   if (deferred !== "sending" && (neverOnTheWire(records, queued, mirror, card, entryId)
     || (deferred === "waiting" && !(await isCommitting(entryId)) && nothingSent(records, queued, mirror, entryId)))) {
-    await clearPending(h, entryId);
+    await clearPending(h, entryId); await reopen();
     return "done";
   }
   await markDeleted(h, entryId, { confirmed: mirrored !== null, expectRev: opts.expectRev });
+  await reopen();
   return (await finishDelete(h, entryId)) === "conflict" ? "conflict" : "done";
 }
 

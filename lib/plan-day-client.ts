@@ -113,12 +113,25 @@ export function saveSwap(date: string, slot: SlotId, mealId: string | null): Pro
 }
 export function saveItemOverride(date: string, slot: SlotId, override: SlotOverride | null, opts?: PlanWriteOpts): Promise<StoredDay> {
   const mutationId = crypto.randomUUID();
-  return patchPlanDay(date, (day) => {
-    const current = { ...(day?.itemOverrides ?? {}) };
-    if (override === null) delete current[slot];
-    else current[slot] = !override.followPlan || override.cleared || override.removed || override.added ? { ...override, mutationId } : override;
-    return { itemOverrides: current };
-  }, opts);
+  return patchPlanDay(date, (day) => ({ itemOverrides: withOverride(day, slot, override, mutationId) }), opts);
+}
+function withOverride(day: StoredDay | undefined, slot: SlotId, override: SlotOverride | null, mutationId: string): NonNullable<StoredDay["itemOverrides"]> {
+  const current = { ...(day?.itemOverrides ?? {}) };
+  if (override === null) delete current[slot];
+  else current[slot] = !override.followPlan || override.cleared || override.removed || override.added ? { ...override, mutationId } : override;
+  return current;
+}
+/** A slot and its Eaten mark in one write, so that a failure cannot leave the one without the other. */
+export function saveSlotAndMark(date: string, slot: SlotId, override: SlotOverride | null, eatenAt: string | null, changedAt: string, opts: PlanWriteOpts = {}): Promise<StoredDay> {
+  const h = opts.account ?? accountHandle(), mutationId = crypto.randomUUID();
+  const write = async () => {
+    const mirror = await getRow(h, "plan_days", date) as PlanDayRow | undefined, day = getDay(date);
+    const patch: PlanDayPatch = { itemOverrides: withOverride(day, slot, override, mutationId), eatenSlots: withMark(day, mirror, slot, eatenAt, changedAt) };
+    const check = opts.guard && (() => opts.guard?.(day, patch));
+    check?.();
+    return writePlanDay(h, date, patch, check);
+  };
+  return opts.held ? write() : serializePlanDay(date, write);
 }
 async function recipeConsumedCall(
   h: AccountHandle, method: "POST" | "DELETE", body: Record<string, unknown>, conflictCopy: string, fallbackCopy: string,
@@ -179,17 +192,18 @@ export function saveEatenSlot(
         overridesChanged = true;
       }
     }
-    return writePlanDay(h, date, {
-      ...(overridesChanged ? { itemOverrides } : {}),
-      eatenSlots: {
-        ...localEatenSlots(day), ...(mirror?.eaten_slots ?? {}),
-        [slot]: {
-          eaten_at: eatenAt, changed_at: stampAfter(changedAt, previousMark?.changed_at ?? day?.eaten?.[slot]),
-          ...(previousMark?.history_epoch ? { history_epoch: previousMark.history_epoch } : {}),
-        },
-      },
-    });
+    return writePlanDay(h, date, { ...(overridesChanged ? { itemOverrides } : {}), eatenSlots: withMark(day, mirror, slot, eatenAt, changedAt) });
   });
+}
+function withMark(day: StoredDay | undefined, mirror: PlanDayRow | undefined, slot: SlotId, eatenAt: string | null, changedAt: string): NonNullable<PlanDayPatch["eatenSlots"]> {
+  const previous = mirror?.eaten_slots?.[slot];
+  return {
+    ...localEatenSlots(day), ...(mirror?.eaten_slots ?? {}),
+    [slot]: {
+      eaten_at: eatenAt, changed_at: stampAfter(changedAt, previous?.changed_at ?? day?.eaten?.[slot]),
+      ...(previous?.history_epoch ? { history_epoch: previous.history_epoch } : {}),
+    },
+  };
 }
 // Bump ties by +1 ms so same-instant undo wins against server tie-breaking.
 const stampAfter = (changedAt: string, current: string | undefined): string => {

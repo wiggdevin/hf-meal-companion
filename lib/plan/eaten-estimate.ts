@@ -9,6 +9,9 @@ const ZERO: Macros = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
 export const isLoggedShell = (override: SlotOverride | undefined) =>
   !!override && !override.followPlan && !override.cleared && override.components.length === 0 && override.title === EATEN_LOGGED_NAME;
 
+/** A slot while a log stood for its meal: the shell and its Eaten mark. */
+export type StoodFor = { slot: SlotId; shell: SlotOverride; eatenAt: string };
+
 // Once a logged shell marks the log as the record, any earlier consumed snapshot stops counting.
 export const consumedSnapshot = (day: StoredDay | undefined, id: SlotId) =>
   !day?.eaten?.[id] || isLoggedShell(day.itemOverrides?.[id]) ? undefined : day.consumedSlots?.[id];
