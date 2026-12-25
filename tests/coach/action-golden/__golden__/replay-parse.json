@@ -595,11 +595,15 @@
       "foods": [
         {
           "name": "chicken breast",
-          "grams": 200
+          "grams": 200,
+          "itemId": "3f1b1a2c-0000-4000-8000-000000000011",
+          "was": 150
         },
         {
           "name": "Rice",
-          "grams": 75.5
+          "grams": 75.5,
+          "itemId": "3f1b1a2c-0000-4000-8000-000000000012",
+          "was": 100
         }
       ]
     }

@@ -2,11 +2,10 @@
 import type { CoachAction } from "@/lib/coach/actions";
 import { itemLine } from "@/lib/coach/actions/copy";
 import type { ApplyResult, UndoOutcome, UndoToken } from "@/lib/coach/apply-shared";
-import { foodNamed } from "@/lib/coach/food-names";
 import type { AccountHandle } from "@/lib/device/account";
 import { findCard } from "@/lib/log/card-find";
 import { correctableItems, correctPortions, type AmountChange, type CorrectionOutcome, type NotSentReason } from "@/lib/log/correct-portion";
-import { amountLabel } from "@/lib/log/mass";
+import { reconcileFromServer } from "@/lib/log/reconcile";
 import { loadStore } from "@/lib/store";
 import { getRow } from "@/lib/sync/idb";
 import type { LoggedFood, LoggedItem } from "@/lib/types";
@@ -32,7 +31,7 @@ const FAILED: Record<Exclude<CorrectionOutcome["status"], "corrected" | "unchang
 };
 type OldAmount = AmountToken["was"][number]["before"];
 const inGrams = (grams: number): OldAmount => ({ grams, qty: grams, unit: "g", portionId: null, wasEdited: true, label: `${grams} g` });
-const same = (a: number | null | undefined, b: number | undefined) => typeof a === "number" && Math.abs(a - b!) < 0.05;
+const same = (a: number | null | undefined, b: number) => typeof a === "number" && Math.abs(a - b) < 0.05;
 const whyNot = (o: Exclude<CorrectionOutcome, { status: "corrected" | "unchanged" }>) => (o.status === "not_sent" ? NOT_SENT[o.reason] : FAILED[o.status]);
 
 /** How each amount is stored now, for Undo. The card has no portion id. */
@@ -48,26 +47,27 @@ const here = (entryId: string): { date: string; card: LoggedFood; items: LoggedI
   return found && { ...found, items: found.card.items ?? [] };
 };
 
-export async function applyCorrectAmount(action: AmountAction, account: AccountHandle): Promise<ApplyResult> {
-  const fail = (reason: string): ApplyResult => ({ status: "failed", reason }), found = here(action.entryId);
+export async function applyCorrectAmount({ entryId, foods }: AmountAction, account: AccountHandle): Promise<ApplyResult> {
+  const fail = (reason: string): ApplyResult => ({ status: "failed", reason });
+  let found = here(entryId);
   if (!found) return fail(NOT_HERE);
-  const { date, card, items } = found, held = action.foods.map((food) => food.itemId ? items.find((i) => i.id === food.itemId) ?? null : foodNamed(items, food.name, card.name));
-  if (held.some((item, i) => !item && action.foods[i].itemId)) return fail(NOT_SENT.changed_here);
-  const unclear = held.findIndex((item, i) => !item || held.indexOf(item) !== i);
-  if (unclear >= 0) return fail(`I could not tell which food is "${action.foods[unclear].name}". ${card.name} has ${items.map((i) => `${i.name} (${amountLabel(i)})`).join(", ")}.`);
-  if (!held.every((item) => correctableItems(card).includes(item!))) return fail(typeof card.rev === "number" ? NOT_SENT.unsupported : NOT_SENT.not_synced);
-  const now = held as LoggedItem[], wanted = action.foods.map((food) => food.grams), was = action.foods.map((food) => food.was);
+  if (navigator.onLine === false) return fail(NOT_SENT.offline);
+  const has = (key: "was" | "grams") => foods.every((food) => same(found?.items.find((i) => i.id === food.itemId)?.grams, food[key]));
+  // The server knows the meal better than this phone, when another phone changed it.
+  if (!has("was") && !has("grams")) { await reconcileFromServer(account, entryId); found = here(entryId); }
+  const landed = has("grams");
+  if (!found || (!landed && !has("was"))) return fail(NOT_SENT.changed_here);
+  const { date, card, items } = found, held = foods.map((food) => items.find((i) => i.id === food.itemId)!);
   const applied = (old: OldAmount[]): ApplyResult => ({
-    status: "applied", token: { kind: "correct_amount", date, entryId: action.entryId, was: now.map((item, i) => ({ itemId: item.id, grams: wanted[i], before: old[i] })) },
-    notices: [`Before: ${old.map(({ grams }, i) => itemLine({ name: action.foods[i].itemId ? action.foods[i].name : now[i].name, grams })).join(", ")}.`],
+    status: "applied", token: { kind: "correct_amount", date, entryId, was: foods.map(({ itemId, grams }, i) => ({ itemId, grams, before: old[i] })) },
+    notices: [`Before: ${foods.map(({ name, was }) => itemLine({ name, grams: was })).join(", ")}.`],
   });
   // An earlier try was saved, and its answer got lost. How the old amounts were written is not known any more.
-  if (now.every((item, i) => was[i] !== undefined && same(item.grams, wanted[i]))) return applied(was.map((grams) => inGrams(grams!)));
-  if (now.some((item, i) => was[i] !== undefined && !same(item.grams, was[i]))) return fail(NOT_SENT.changed_here);
-  const old = await storedWords(account, action.entryId, now);
-  const done = await correctPortions(account, { entryId: action.entryId, date, foods: items.length, changes: now.map((item, i): AmountChange => ({ item, grams: wanted[i] })) });
-  if (done.status === "unchanged") return fail("That is the amount that is logged already.");
-  return done.status === "corrected" ? applied(old) : fail(whyNot(done));
+  if (landed) return applied(foods.map(({ was }) => inGrams(was)));
+  if (!held.every((item) => correctableItems(card).includes(item))) return fail(typeof card.rev === "number" ? NOT_SENT.unsupported : NOT_SENT.not_synced);
+  const old = await storedWords(account, entryId, held);
+  const done = await correctPortions(account, { entryId, date, foods: items.length, changes: held.map((item, i): AmountChange => ({ item, grams: foods[i].grams })) });
+  return done.status === "corrected" ? applied(old) : fail(done.status === "unchanged" ? NOT_SENT.changed_here : whyNot(done));
 }
 
 export async function undoCorrectAmount(token: AmountToken, account: AccountHandle): Promise<UndoOutcome> {

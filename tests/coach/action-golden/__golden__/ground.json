@@ -736,8 +736,10 @@
           "what": "eggs at 09:00",
           "foods": [
             {
-              "name": "eggs",
-              "grams": 120
+              "name": "Egg, whole, boiled",
+              "grams": 120,
+              "itemId": "3f1b1a2c-0000-4000-8000-000000000011",
+              "was": 100
             }
           ],
           "actionId": "g1",
@@ -1340,8 +1342,10 @@
         "what": "eggs at 09:00",
         "foods": [
           {
-            "name": "eggs",
-            "grams": 120
+            "name": "Egg, whole, boiled",
+            "grams": 120,
+            "itemId": "3f1b1a2c-0000-4000-8000-000000000011",
+            "was": 100
           }
         ],
         "actionId": "g33",

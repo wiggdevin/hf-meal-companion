@@ -3,7 +3,7 @@ import { accountFetch, accountJson, assertCurrent, isCurrent, rethrowAccountChan
 import { MAX_CAPTURE_GRAMS } from "@/lib/capture/quantity";
 import { findCard } from "@/lib/log/card-find";
 import { logCommitRequestSchema, type LogCommitRequest, type LogCommitResponse } from "@/lib/log/contract";
-import { isCompleteEntryRow, isCompleteItem, loggedInWords, serverFields } from "@/lib/log/entry-row";
+import { canSendAgain, isCompleteEntryRow, isCompleteItem, loggedInWords, serverFields } from "@/lib/log/entry-row";
 import { inEntryTurn } from "@/lib/log/entry-turn";
 import { acquireCommitLock, isCommitting } from "@/lib/log/live-commits";
 import { amountLabel, entryMass } from "@/lib/log/mass";
@@ -62,14 +62,6 @@ export function parseGrams(text: string): number | null {
   return grams > 0 && grams <= MAX_CAPTURE_GRAMS ? grams : null;
 }
 
-/** A food that can be sent again as it is stored. */
-function canSendAgain(item: Row): boolean {
-  if (typeof item.food_revision_id !== "number") {
-    const values = item.snapshot && typeof item.snapshot === "object" ? Object.values(item.snapshot) : [];
-    if (item.food_revision_id !== null || !values.length || !values.every((v) => v?.source === "user" && v.basis === "per_100g")) return false;
-  }
-  return (item.nutrition_partial ?? null) === null && (item.recipe_rev ?? null) === null;
-}
 const amountOf = ({ grams, words }: AmountChange) =>
   ({ grams, ...(words ? { qty: words.qty, unit: words.unit, portion_id: words.portionId, was_edited: words.wasEdited } : { qty: grams, unit: "g", portion_id: null, was_edited: true }) });
 

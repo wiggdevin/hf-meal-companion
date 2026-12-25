@@ -21,6 +21,15 @@ export function isCompleteItem(item: unknown): boolean {
 const CORRECTABLE: readonly unknown[] = ["search", "plan", "text", "barcode"];
 export const loggedInWords = (row: { method?: unknown; media_ref?: unknown }): boolean => CORRECTABLE.includes(row.method) && (row.media_ref ?? null) === null;
 
+/** A food that can be sent again as it is stored. */
+export function canSendAgain(item: Record<string, unknown>): boolean {
+  if (typeof item.food_revision_id !== "number") {
+    const values = item.snapshot && typeof item.snapshot === "object" ? Object.values(item.snapshot) as { source?: unknown; basis?: unknown }[] : [];
+    if (item.food_revision_id !== null || !values.length || !values.every((v) => v?.source === "user" && v.basis === "per_100g")) return false;
+  }
+  return (item.nutrition_partial ?? null) === null && (item.recipe_rev ?? null) === null;
+}
+
 export function isCompleteEntryRow(row: unknown): boolean {
   if (row === null || typeof row !== "object") return false;
   const entry = row as Record<string, unknown>;

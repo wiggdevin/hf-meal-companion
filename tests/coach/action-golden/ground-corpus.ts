@@ -26,6 +26,7 @@ export function groundPorts(over: Partial<GroundActionPorts> = {}): GroundAction
     newActionId: () => `g${(next += 1)}`,
     knownEntries: async () => new Map([[ENTRY, "eggs at 09:00"]]),
     sameNameRefIds: async () => [REF1, REF2, REF3],
+    loggedFoods: async () => ({ title: "Eggs", foods: [{ itemId: REF1, name: "Egg, whole, boiled", grams: 100 }] }),
     training: { plan: { days: [{ date: "2026-09-21", workout: "Upper Body" }], workouts: [{ name: "Upper Body", kind: "lift", minutes: 35, guide: null, exercises: ["Push-up", "Superman pull"] }] }, today: TODAY },
     clock: { now: new Date(`${TODAY}T16:00:00Z`), tz: "America/New_York" }, workoutsOn: async () => [], ...over,
   };

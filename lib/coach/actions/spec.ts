@@ -15,7 +15,8 @@ export type SpecTypes = {
 };
 type Loose<D extends SpecTypes> = D["loose"] extends object ? D["loose"] : D["input"];
 
-export type LoggedFoods = { title: string; correctable: boolean; foods: { itemId: string; name: string; grams: number | null }[] };
+/** `fixed` is why the amounts cannot be corrected: how it was logged, or the name of a food that cannot be saved again. */
+export type LoggedFoods = { title: string; fixed?: "logged_by" | { food: string }; foods: { itemId: string; name: string; grams: number }[] };
 export type GroundActionPorts = {
   searchFoods: (userId: string, query: string, limit: number) => Promise<FoodHit[]>;
   newActionId: () => string;
