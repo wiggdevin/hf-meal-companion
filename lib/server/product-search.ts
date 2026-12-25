@@ -8,9 +8,9 @@ import { HttpError } from "@/lib/server/auth";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { SHOP_IMAGES } from "@/lib/security-headers";
 import { loadShoppingRuleContext } from "@/lib/server/shopping-rule-marks";
-import { besides, namesFood, promisedBy } from "@/lib/shopping/name-claims";
+import { besides, promisedBy } from "@/lib/shopping/name-claims";
 import { LEFT_OPEN, type OpenFood } from "@/lib/shopping/known-words";
-import { flavourOfKind, lookedFor, ofItsKind, ofItsKindIn } from "@/lib/shopping/own-kind";
+import { lookedFor, ofItsKind, ofItsKindIn, optionOfKind } from "@/lib/shopping/own-kind";
 import { avoidedIn, contentsOf, inIt, personal, refused, wanted } from "@/lib/shopping/product-words";
 import { minorUnits, type ProductAnswer, type ProductHit, type ProductQuery } from "@/lib/shopping/products";
 import { withShoppingRuleMarks, type ShoppingRuleContext } from "@/lib/shopping/rule-marks";
@@ -66,7 +66,7 @@ function offerOf(raw: unknown, fits: (price: ProductHit["price"]) => boolean, { 
     const more = (variant.data.title ?? "").split(" / ").map((one) => one.replace(data.title, " ").trim()).filter((one) => one && !options.includes(one)), all = [...kinds, ...more.map((label) => ({ of: "", label }))];
     const said = [data.title, ...(variant.data.title ? [variant.data.title] : []), ...options], about = [...new Set([wordsOf(data.description), wordsOf(description)])], promises = promisedBy(data.title, all), its = ofItsKind(data.title, promises), shop = plain(seller?.name ?? "", 60);
     return [{ id, title, kind: kind || null, shop: shop || host, host, url, price, image: image?.url ?? null,
-      said: said.map((name) => besides(name, promises)), kinds: [its.name, ...all.flatMap((one) => [ofItsKind(one.label, promises).name, namesFood(one)].map((words) => flavourOfKind(words, its.own)))],
+      said: said.map((name) => besides(name, promises)), kinds: [its.name, ...all.flatMap((one) => optionOfKind(one, its.own, promises, data.title))],
       contents: about.flatMap((text) => read(ofItsKindIn(text, its.own, promises))), ...openIn({ said, query, about, promises }) }];
   });
   const first = offers.find((o) => fits(o.price)) ?? offers[0] ?? null;
