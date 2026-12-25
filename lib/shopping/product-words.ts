@@ -1,5 +1,7 @@
 /** What the words of a search, and of a product in a shop, say: what the app does not look for, and which of them the food rules can judge. */
 
+import { cameWith, DISH, withTheirFoods } from "@/lib/shopping/dishes";
+
 /** Not looked for, whoever asks: medicines, drugs and pills for weight loss or muscle, drugs, tobacco. "Tablets" and "capsules" are supplements too. */
 const NEVER = new RegExp(`\\b(?:${[
   "prescription", "antibiotics?", "opioids?", "laxatives?", "diuretics?", "warfarin", "metformin", "insulin(?!\\s(?:cooler|cooling|travel)\\b)", "ibuprofen", "acetaminophen", "paracetamol", "aspirin", "naproxen", "codeine", "tramadol", "xanax", "alprazolam", "valium", "diazepam", "viagra", "sildenafil", "cialis", "tadalafil", "modafinil", "antidepressants?", "sleeping (?:pills?|tablets?)",
@@ -31,7 +33,7 @@ export const GRATIS = "(?![\\s-]+(?:(?:[\\p{L}\\d-]+\\s+){0,3}(?:ship\\w*|delive
 /** "Egg free" is about the egg only when nothing follows, or something to eat: "Egg Free Range" and "Peanut Free Next Day Courier" are not. A word that is not here leaves the product out for the one who may not eat it. */
 const HOW = "vegan|vegetarian|organic|natural|raw|crunchy|crispy|chewy|soft|mini|baked|oven|roasted|rolled|whole|dark|white|plain|salted|low|high|zero|carb|keto|paleo|protein|breakfast|school|kids?|gluten|dairy|lactose|nut|egg|soya?|wheat|sugar|free|chocolate|vanilla|fruit|oat|rice|corn|almond|coconut|and|plus";
 export const FOOD = "snacks?|foods?|granolas?|muesli|cereals?|oats?|oatmeal|porridge|bars?|bites?|balls?|cookies?|biscuits?|brownies?|cakes?|cupcakes?|muffins?|pancakes?|waffles?|crackers?|crisps|chips|pretzels?|popcorn|breads?|buns?|rolls?|bagels?|wraps?|tortillas?|pizzas?|pasta|noodles?|spaghetti|macaroni|flour|mix|batter|dough|crumbs|breadcrumbs|chocolates?|cand(?:y|ies)|sweets|gumm(?:y|ies)|gum|marshmallows?|desserts?|puddings?|ice cream|sorbet|yogh?urts?|cheeses?|milk|creamers?|butter|spreads?|margarine|mayo(?:nnaise)?|dressings?|sauces?|ketchup|pesto|hummus|dips?|soups?|broth|stock|seasonings?|spices?|syrups?|jams?|honey|drinks?|beverages?|juices?|smoothies|shakes?|tea|beers?|wine|powders?|supplements?|vitamins?|multivitamins?|capsules|tablets|softgels|whey|collagen|creatine|protein|omega[\\s-]3|probiotics?|fibre|fiber|formula|sausages?|burgers?|nuggets|jerky|meatballs|patties|trail mix|fruits?|raisins|dates|treats?|recipes|meals?|diets?|options?|products?|glucosamine|alternatives?|substitutes?|replace(?:r|ment)s?|facility|facilities|factory|kitchens?|bakery|environment";
-export const ABOUT_FOOD = `(?=(?:[\\s-]*[&+,]|[\\s-]+(?:${HOW})\\b){0,10}(?:[\\s-]+(?:${FOOD})\\b|\\s*(?:[.;:!?()|/]|$)))`;
+export const ABOUT_FOOD = `(?=(?:[\\s-]*[&+,]|[\\s-]+(?:${HOW})\\b){0,10}(?:[\\s-]+(?:${FOOD}|${DISH})\\b|\\s*(?:[.;:!?()|/]|$)|,?\\s(?:so\\s)?(?:safe|suitable)\\sfor\\b))`;
 /** What is not in it, one word at a time: "peanut-free", "no added sugar". A word next to it can be what it is made of: "Peanut & Gluten-Free Granola", "Zero Sugar/Milk Chocolate". Only "gluten and dairy free" can be read in one way. A "vegan egg replacer" has no egg, and an "egg substitute" can be egg white. */
 const NOT_IN_IT = new RegExp(`(?:(?:gluten|dairy|lactose)\\s?(?:and|&|/)\\s?){0,3}\\b(?:${GROUP}[\\s-]free\\b${GRATIS}|${ONE}[\\s-]free\\b${ABOUT_FOOD})|\\bfree\\s(?:of|from):?\\s(?:(?:(?:all|the|top|major|common|main|big|\\d+|eight|nine)\\s){1,5}(?:food\\s)?allergens\\s?[:(,–-]+\\s?)?${LIST}|(?<=\\bvegan\\s(?:[\\p{L}-]+\\s){0,2})(?:eggs?|milk|cheese|butter|cream|yogh?urt|meat|beef|chicken|fish|tuna|salmon)\\s(?:replacer|replacement|substitute|alternative)\\b|\\b(?:without|no|(?:does|do)\\snot\\scontain)\\s${LIST}(?!\\s(?:like|needed|required|necessary)\\b)`, "giu");
 /** "Not peanut free", "almost dairy free", "with or without nuts" and "we cannot guarantee, however, that it is free from nuts" promise nothing. "Not only", "does not contain nuts and is gluten free" and "not fried, gluten free" do. */
@@ -56,7 +58,7 @@ const SPOKEN: Record<string, string> = {
 const SPOKEN_WORD = new RegExp(`\\b(?:${Object.keys(SPOKEN).join("|")})\\b(?!\\s(?:soft|smooth)\\b)`, "gi");
 const spoken = (words: string): string => words.replace(SPOKEN_WORD, (word) => SPOKEN[word.toLowerCase()]).replace(/\s+/g, " ");
 /** The words that say what is in it. */
-export const inIt = (words: string): string => spoken(words.replace(/[\u2010\u2011]/g, "-")).replace(NOT_IN_IT, (free: string, at: number, all: string) => kept(free, at, all) ? free.replace(DENYING, " ") : " ").trim();
+export const inIt = (words: string): string => spoken(withTheirFoods(words.replace(/[\u2010\u2011]/g, "-"))).replace(NOT_IN_IT, (free: string, at: number, all: string) => kept(free, at, all) ? free.replace(DENYING, " ") : " ").trim();
 /** What a person asks not to have in it: every product that comes back is still judged by itself, so here all words before "free" count. */
 export const wanted = (query: string): string => inIt(query.replace(new RegExp(`\\p{L}+(?:\\s(?:and|or|&)\\s\\p{L}+)*[\\s-]free\\b${GRATIS}`, "giu"), " "));
 
@@ -85,7 +87,7 @@ const ON_A_LABEL: readonly (readonly [RegExp, string])[] = [
 ];
 /** What a description says about what is in it. All of it counts, however it is said, because a shop sends no label: only what stands beside the product goes. */
 export const contentsOf = (description: string): string[] =>
-  inIt(ON_A_LABEL.reduce((said, [words, food]) => said.replace(words, food), textOf(description))).split(ENDS).map((said) => CONTENTS.test(said) ? said : apart(said)).filter(Boolean);
+  inIt(ON_A_LABEL.reduce((said, [words, food]) => said.replace(words, food), cameWith(textOf(description)))).split(ENDS).map((said) => CONTENTS.test(said) ? said : apart(said)).filter(Boolean);
 
 /** One form for one and for many, and for two ways to write it: "eggs" and "egg", "cherries" and "cherry", "leaves" and "leaf", "chilies" and "chilli", "yoghurt" and "yogurt". */
 const one = (word: string) => word.replace(/(?<=..)(?<!s)s$/, "").replace(/ie$/, "y").replace(/(?<=..)e$/, "").replace(/(?<=..)f$/, "v").replace(/(?<=..)y$/, "i").replace(/ll/g, "l").replace(/gh/g, "g");
