@@ -39,6 +39,8 @@ function rulesFood(words: string): boolean {
   return NAMES_RULED.test(told) && (!TELLS.test(told) || RULED_OUT.test(told) || LOOSENS.test(told) || REACTS.test(told));
 }
 
+/** "Takes 30 g of whey protein" is how much powder, not how much protein in a day. */
+const POWDER = /\b(?:whey|casein|collagen|pea|soya?|hemp|rice|egg white|milk) protein(?: (?:powder|shake|isolate|concentrate)s?)?\b|\bprotein (?:powder|shake|isolate|concentrate)s?\b/g;
 const NUTRIENT = "(?:protein|carbs?|carbohydrates?|fats?|fibre|fiber)", GRAMS = "\\d+ ?(?:g|gr|grams?)\\b";
 const OWNED_NUMBER: readonly RegExp[] = [
   /\d ?k? ?(?:k?cals?|(?:kilo)?calor\w+|kj|kilojoules?)\b|\btdee\b|\b(?:maintenance|deficit|surplus) (?:is |of )?\d|\d+ ?p \d+ ?c \d+ ?f\b/, /\b(?:k?cals?|calories?|macros)\b(?: [a-z]+){0,3} \d{2,}/,
@@ -66,7 +68,7 @@ export function checkFact(raw: string): FactCheck {
   const words = factWords(text);
   if (INSTRUCTION.some((re) => re.test(words))) return { ok: false, why: "instruction" };
   if (rulesFood(words) || ALLERGY_ELSEWHERE.test(text.normalize("NFKC").toLowerCase())) return { ok: false, why: "food_rule" };
-  if (OWNED_NUMBER.some((re) => re.test(words))) return { ok: false, why: "number" };
+  if (OWNED_NUMBER.some((re) => re.test(words.replace(POWDER, "powder")))) return { ok: false, why: "number" };
   return { ok: true, text };
 }
 
@@ -76,8 +78,9 @@ export const usableFacts = (memory: CoachMemory | null): CoachFact[] => !memory?
 const LEARNING = [
   "REMEMBERING. You have one memory of this person, for every chat. `memory` in the final step adds to it.",
   "- When this message tells you something that stays true about them (a taste, their usual days or times,",
-  "  training, a goal, a budget, how to talk to them, work, home, health, people in their life), add one line",
-  "  \"topic|fact|quote\", at most 3. Topics: food, schedule, training, goal, budget, style, life, health, people.",
+  "  training, a goal, a budget, how to talk to them, work, home, health, supplements they take, people in",
+  "  their life), add one line \"topic|fact|quote\", at most 3. Topics: food, schedule, training, goal, budget,",
+  "  style, life, health, people.",
   "- fact: one short line in English that keeps their words and numbers, without \"I\" or \"you\", and adds",
   "  nothing they did not say (\"at 7 pm\", not \"at 19:00\" or \"every day at 7 pm\"). quote: the exact words of",
   "  this message that say it. Example: \"training|Trains at noon on weekdays|I train at noon on weekdays\".",

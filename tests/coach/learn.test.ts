@@ -61,6 +61,14 @@ describe("what the coach learns", () => {
     ["no quote", "I train at noon", "training|Trains at noon|"], ["a broken line", "I train at noon", "Trains at noon"],
     ["too many parts", "I train at noon", "training|Trains|at noon|I train at noon|m1"],
   ])("does not keep %s", (_why, message, line) => { expect(kept(message, line)).toBeNull(); });
+  it("asks before it keeps a supplement, in their words, and forgets it when they stop", () => {
+    for (const said of ["creatine", "creatine 5 g every morning", "30 g of whey protein after training", "creatine, magnesium and vitamin D", "fish oil every morning", "a multivitamin every day", "melatonin at night"]) expect(kept(`I take ${said}`, `health|Takes ${said}|I take ${said}`), said).toBe(`ask Takes ${said}`);
+    expect(kept("Order creatine, I take it every morning", "health|Takes creatine every morning|Order creatine, I take it every morning")).toBe("ask Takes creatine every morning");
+    const facts = [fact(1, "health", "Takes creatine 5 g every morning")];
+    expect(kept("I stopped taking creatine", "health||I stopped taking creatine|m1", { facts })).toBe("remove");
+    expect(learn("I take 10 g of creatine now", ["health|Takes 10 g of creatine|I take 10 g of creatine now|m1"], { facts }).asks[0]).toMatchObject({ text: "Takes 10 g of creatine", replaces: { id: "f1" } });
+    expect(kept("Should I take creatine?", "health|Takes creatine|I take creatine")).toBeNull(); expect(kept("My wife takes creatine", "health|Takes creatine|takes creatine")).toBeNull();
+  });
   it("asks when the coach's question was about today, or offered two things", () => {
     for (const lastCoach of ["What time do you train today?", "Do you train at 6 or at 7?", "When do you train next week?", "What are you doing on Sunday?", "Shall I plan your training?"]) expect(kept("I train at 6", "training|Trains at 6|I train at 6", { lastCoach }), lastCoach).toBe("ask Trains at 6");
     for (const lastCoach of ["What time do you train?", "You train today."]) expect(kept("I train at 6", "training|Trains at 6|I train at 6", { lastCoach }), lastCoach).toBe("add Trains at 6");
