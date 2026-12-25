@@ -1,15 +1,22 @@
 /** The rules for what a chef writes, one set for the phone and the server. Each answers in words a person can act on. */
 import type { ChefContact, ChefDraft, ChefPaper } from "./types";
 
-const ALLERGEN = "(?:allergens?|allerg(?:y|ies)|gluten|wheat|(?:tree[ -])?nuts?|peanuts?|dairy|lactose|milk|eggs?|soy|sesame|(?:shell)?fish|co?eliac)";
+const ALLERGEN = "(?:allergens?|allerg(?:y|ies)|gluten|wheat|(?:tree[ -])?nuts?|peanuts?|dairy|lactose|milk|eggs?|soy|sesame|(?:shell)?fish|co?eliacs?)";
 const GAP = "[^\\S\\n]*\\p{Pd}*[^\\S\\n]*", FEW = "(?:(?:any|all|added|the|top|major|big|common|eight|nine|\\d+) ){0,3}";
+/** "sugar, gluten or dairy": what may stand in a list before the allergen. Closed words only, so "no frozen meat or fish" stays. */
+const LIST = `(?:(?:(?:added|refined) )?(?:sugar|salt|oils?|grains?|additives|preservatives|${ALLERGEN})(?:,? (?:and|or)|,) ){0,4}`;
+const KEPT = "(?:microwave|freezer|oven|dishwasher|days?|reheating|freezing)";
 /** The usual ways to say it. No list is complete, so a reviewer reads every listing too. Nobody can check these from
  *  here, and a person who trusts one can be hurt by it. */
 const PROMISE = new RegExp([
-  `\\b${ALLERGEN}${GAP}(?:free(?! (?:range|delivery|tasting)\\b)|safe|friendly|proof|approved)\\b`, `\\bfree (?:of|from) ${FEW}${ALLERGEN}\\b`,
-  `\\b(?:no|zero|without|not contain) ${FEW}${ALLERGEN}\\b`, `\\b(?:hypo|anti)${GAP}aller`, `\\bdiabet(?:ic|es)${GAP}(?:safe|friendly|approved)\\b`,
-  "\\bsafe for\\b(?! (?:the |your |up to )?(?:\\w+ )?(?:microwave|freezer|oven|dishwasher|days?)\\b)",
-  "\\b(?:cur|heal|treat|revers|prevent)(?:e?s|e|ed|ing)?\\b.{0,30}\\b(?:diabetes|disease|cancer|illness|condition(?!e|i)|obesity|inflammation)",
+  // "Eggs - free range" and "Smoked fish - free tasting" are no promise. "Gluten-free tasting" is one: no spaces around the dash.
+  `\\b${ALLERGEN}${GAP}(?:free(?![ \\p{Pd}]range\\b)(?!(?<=\\s\\p{Pd}\\sfree) (?:delivery|tastings?|samples?)\\b)|safe|friendly|proof|approved)\\b`,
+  `\\bfree (?:of|from) ${LIST}${FEW}(?:[\\p{L}\\d'-]+ )?${ALLERGEN}\\b`,
+  `(?:\\b(?:no|zero|without|not contain)|n['\u2019]?t contain) ${LIST}${FEW}${ALLERGEN}\\b`,
+  `\\b(?:suitable|ok|okay|good|great|perfect) for (?:people with |a )?(?:${ALLERGEN}|diabet(?:ics?|es))\\b`,
+  `\\b(?:hypo|anti)${GAP}aller`, `\\bdiabet(?:ic|es)${GAP}(?:safe|friendly|approved)\\b`,
+  `\\bsafe for\\b(?! (?:the |your |up to )?(?:(?:\\d+ ?(?:\\p{Pd}|to) ?)?\\w+ )?${KEPT}\\b)`,
+  "\\b(?!treated for\\b|healing (?:after|from)\\b)(?:cur|heal|treat|revers|prevent)(?:e?s|e|ed|ing)?\\b.{0,30}\\b(?:diabetes|disease|cancer|illness|condition(?!e|i)|obesity|inflammation)",
 ].join("|"), "iu");
 const REACH = /https?:|www\.|\S@\S|\b\w+\.(?:com|net|org|co|io|me|app)\b|\b[\w-]+\.[a-z]{2,}\/\w|\d{3}[\s)./-]*\d{3}[\s./-]*\d{4}|(?:^|\s)@\w{3,}/i;
 /** As a person reads it: without invisible characters, and with every kind of dash as one. */
@@ -49,6 +56,7 @@ export function draftProblem({ listing, details, papers }: ChefDraft, today: str
     const wrong = text === undefined ? null : wordsProblem(text);
     if (wrong) return wrong;
   }
+  if (name !== undefined && !/[\p{L}\p{N}]/u.test(name)) return "Write a name with letters or numbers.";
   // A cook who comes home needs no food permit in many places, and a caterer does.
   if (service === "home" && /\bcater(?:s|ed|er|ers|ing)?\b/i.test(`${name ?? ""} ${about ?? ""}`)) return "Leave out the word catering: it needs other permits. Write personal chef.";
   if (about !== undefined && about.length < 20) return "Write a sentence or two about your food.";

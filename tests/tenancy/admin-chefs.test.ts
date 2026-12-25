@@ -75,6 +75,7 @@ describe.skipIf(!HAS_BRANCH)("chef partners, with real accounts (canary)", () =>
     expect((await ask(eater, { action: "contact", id })).status).toBe(404);
     const held = await mine(chef);
     expect([held.chef!.held, JSON.stringify(held).includes("got sick")], "paused, without the words").toEqual([true, false]);
+    expect(held.chef!.rev, "what the chef is typing can still be saved").toBe(after.chef!.rev);
     expect((await queue(reviewer))[0]).toMatchObject({ heldBy: "report", reports: [{ kind: "illness", detail: "Two of us got sick" }] });
     expect(JSON.stringify(await queue(reviewer))).not.toContain(eater.id);
     await good(await decide(id, { action: "release" }));
@@ -102,6 +103,14 @@ describe.skipIf(!HAS_BRANCH)("chef partners, with real accounts (canary)", () =>
     await good(await ask(eater, { action: "report", id, kind: "other", detail: "Came late" }), 201);
     expect((await queue(reviewer))[0].reports).toMatchObject([{ detail: "Came late" }]);
     expect((await queue(chef))[0]).toMatchObject({ mine: true, reports: [] });
+  });
+  it("still takes a report about a declined chef from a person who asked for the contact", async () => {
+    const [{ id }] = await queue(reviewer);
+    await good(await decide(id, { action: "decline", note: "Not any more." }));
+    expect([await list(eater), await asked(eater), (await mine(chef)).chef!.note]).toEqual([[], [{ id, name: "Test Kitchen" }], "Not any more."]);
+    await good(await ask(eater, { action: "report", id, kind: "illness", detail: "It was the soup" }), 201);
+    expect((await queue(reviewer))[0]).toMatchObject({ status: "declined", heldBy: null, reports: [{ detail: "It was the soup" }] });
+    expect((await ask(reviewer, { action: "report", id, kind: "illness", detail: "" })).status, "never asked").toBe(404);
   });
   it("leaves nothing behind when the chef's account is deleted", async () => {
     const { error } = await adminClient().auth.admin.deleteUser(chef.id);

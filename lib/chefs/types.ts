@@ -44,7 +44,9 @@ export type ChefCheck = { kind: CheckKind; state: CheckState; issuer: string | n
 /** A chef's own row, as the chef sees it. `live`: an approved copy exists. `listed`: people can see it right now. */
 export type MyChef = ChefDraft & {
   rev: number; status: ChefStatus; checks: ChefCheck[]; missing: CheckKind[];
-  live: boolean; listed: boolean; away: boolean; held: boolean; note: string;
+  live: boolean; listed: boolean; away: boolean;
+  /** `note`: what a reviewer asked to change, or why it was declined. `heldWhy`: what a reviewer said about the pause, if anything. */
+  held: boolean; heldWhy: string; note: string;
 };
 export type ChefMe = { chef: MyChef | null; leads: number; reviewer: boolean };
 export const REPORT_KINDS = {

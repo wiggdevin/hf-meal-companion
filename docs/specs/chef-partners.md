@@ -58,7 +58,7 @@ reason. A featured chef passes the same checks, and stops being shown the day af
 
 ## When something goes wrong
 - Anyone can report a chef who is listed, and a person who asked for the contact can report that chef later
-  too, on the list or not. An illness, allergy or safety report from a person who had asked for the contact
+  too, whatever became of the chef. An illness, allergy or safety report from a person who had asked for the contact
   takes the chef off the list at once, until a reviewer has looked at it. The chef is told the listing is
   paused, not that somebody reported it or who.
 - One person can do that to one chef once. Later reports still reach the reviewer.

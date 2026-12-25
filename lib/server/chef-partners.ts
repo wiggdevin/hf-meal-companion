@@ -8,21 +8,23 @@ import { checksFor, type ChefCheck, type ChefContact, type ChefDetails, type Che
   type ShownCheck, type ShownChef } from "@/lib/chefs/types";
 import { draftProblem, wordsProblem } from "@/lib/chefs/words";
 import { HttpError } from "@/lib/server/auth";
+import { fetchAllRows } from "@/lib/server/paged-read";
 import { isMissingFunction, isMissingSchemaOrTable } from "@/lib/server/query-helpers";
 
 type Env = { CHEF_PARTNERS_ENABLED?: string; CHEF_REVIEWER_USER_IDS?: string; CHEF_STATES?: string; NODE_ENV?: string };
 const DAY_MS = 86_400_000;
 const LEAD_DAYS = 30;
-/** The database API answers at most 1,000 rows at once; a review page this long is read by nobody. */
+/** Chefs on the review page from each of its questions. The reports of a chef on the page are never cut. */
 const REVIEW_ROWS = 100;
 /** The chefs a person can still report: from the newest days they asked for a contact. */
 const LEAD_ROWS = 200;
-const COLS = "id, user_id, status, listing, details, live, away, held, held_why, featured, featured_why, note, submitted_at, rev, "
+const COLS = "id, user_id, status, listing, details, live, live_name, away, held, held_why, featured, featured_why, note, submitted_at, rev, reports, "
   + "chef_partner_checks (kind, state, issuer, reference, expires_on)";
 type CheckRow = { kind: CheckKind; state: CheckState; issuer: string | null; reference: string | null; expires_on: string | null };
 type Row = { id: string; user_id: string; status: ChefStatus; listing: ChefDraft["listing"]; details: Partial<ChefDetails>;
-  live: ChefListing | null; away: boolean; held: "report" | "reviewer" | null; held_why: string;
-  featured: FeaturedAs | null; featured_why: string | null; note: string; submitted_at: string | null; rev: number; chef_partner_checks: CheckRow[] };
+  live: ChefListing | null; live_name: string | null; away: boolean; held: "report" | "reviewer" | null; held_why: string;
+  featured: FeaturedAs | null; featured_why: string | null; note: string; submitted_at: string | null; rev: number; reports: number; chef_partner_checks: CheckRow[] };
+type ReportRow = { partner_id: string; kind: ReportKind; detail: string; created_at: string };
 type ShownRow = { id: string; live: ChefListing; featured: FeaturedAs | null; featured_why: string | null; checks: ShownCheck[] };
 
 /** Off everywhere until it is switched on. Off reads as "there is no such page". */
@@ -68,6 +70,9 @@ async function call<T>(admin: SupabaseClient, name: string, args: object = {}): 
   if (error) fail(name, error);
   return data as T;
 }
+/** Every row, past the 1,000 the database API answers at once. The page needs an order without ties. */
+const everyRow = <T>(what: string, page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: DbError | null }>) =>
+  fetchAllRows<T>(async (from, to) => { const { data, error } = await page(from, to); if (error) fail(what, error); return { data, error: null }; });
 const partners = (admin: SupabaseClient) => admin.schema("social").from("chef_partners");
 const utcDay = (ms = Date.now()) => new Date(ms).toISOString().slice(0, 10);
 /** Who is on the list right now. Everything that says "listed" asks here. */
@@ -78,12 +83,12 @@ const featuredOf = (r: Pick<Row, "featured" | "featured_why">): ShownChef["featu
 
 export async function listChefs(admin: SupabaseClient, userId: string): Promise<ChefList> {
   const [rows, own, leads] = await Promise.all([shownRows(admin), partners(admin).select("id").eq("user_id", userId).maybeSingle<{ id: string }>(),
-    admin.schema("social").from("chef_leads").select("chef_partners (id, live)").eq("user_id", userId).order("day", { ascending: false })
-      .limit(LEAD_ROWS).returns<{ chef_partners: Pick<Row, "id" | "live"> }[]>()]);
+    admin.schema("social").from("chef_leads").select("chef_partners (id, live_name)").eq("user_id", userId).order("day", { ascending: false })
+      .limit(LEAD_ROWS).returns<{ chef_partners: Pick<Row, "id" | "live_name"> }[]>()]);
   if (own.error) fail("chef_partners", own.error);
   if (leads.error) fail("chef_leads", leads.error);
-  const asked = new Map(leads.data.flatMap(({ chef_partners: { id, live } }): [string, string][] =>
-    (live && !rows.some((r) => r.id === id) ? [[id, live.name]] : [])));
+  const asked = new Map(leads.data.flatMap(({ chef_partners: { id, live_name } }): [string, string][] =>
+    (live_name && !rows.some((r) => r.id === id) ? [[id, live_name]] : [])));
   const chefs = rows.map(({ id, live, checks, ...r }) => ({
     id, mine: own.data?.id === id, name: live.name, service: live.service, city: live.city, state: live.state, about: live.about,
     styles: live.styles, weekFrom: live.weekFrom, weekTo: live.weekTo,
@@ -110,7 +115,7 @@ function view(r: Row, listed: boolean): MyChef {
     .map(({ kind, issuer, reference, expiresOn }) => ({ kind, issuer, reference, expiresOn }));
   return { rev: r.rev, status: r.status, listing: r.listing, details: r.details, papers, checks,
     missing: missingOf(r.listing.service, r.chef_partner_checks, utcDay()), live: r.live !== null, listed, away: r.away,
-    held: r.held !== null, note: r.held ? r.held_why : r.note };
+    held: r.held !== null, heldWhy: r.held_why, note: r.note };
 }
 export async function myChef(admin: SupabaseClient, userId: string): Promise<ChefMe> {
   const reviewer = isChefReviewer(userId);
@@ -118,11 +123,10 @@ export async function myChef(admin: SupabaseClient, userId: string): Promise<Che
   if (error) fail("chef_partners", error);
   if (!row) return { chef: null, leads: 0, reviewer };
   const [shown, leads] = await Promise.all([row.live ? shownRows(admin, row.id) : [],
-    admin.schema("social").from("chef_leads").select("user_id").eq("partner_id", row.id)
-      .gte("day", utcDay(Date.now() - LEAD_DAYS * DAY_MS)).returns<{ user_id: string }[]>()]);
-  if (leads.error) fail("chef_leads", leads.error);
+    everyRow<{ user_id: string }>("chef_leads", (from, to) => admin.schema("social").from("chef_leads").select("user_id").eq("partner_id", row.id)
+      .gte("day", utcDay(Date.now() - LEAD_DAYS * DAY_MS)).order("day").order("user_id").range(from, to).returns<{ user_id: string }[]>())]);
   // A count of people and never who: one person can ask on more than one day.
-  return { chef: view(row, shown.length > 0), leads: new Set(leads.data.map((l) => l.user_id)).size, reviewer };
+  return { chef: view(row, shown.length > 0), leads: new Set(leads.map((l) => l.user_id)).size, reviewer };
 }
 export async function saveChef(admin: SupabaseClient, userId: string, input: Exclude<ChefMeInput, { action: "away" }>): Promise<number> {
   const send = input.action === "send";
@@ -140,11 +144,11 @@ export const setChefAway = (admin: SupabaseClient, userId: string, away: boolean
  *  read on its own, the longest wait first, so newer rows never crowd a report or an application out. A reviewer who is also
  *  a chef does not read the reports about their own listing: the person who wrote one was promised that. */
 export async function chefsToReview(admin: SupabaseClient, reviewerId: string): Promise<ReviewChef[]> {
-  const reports = await admin.schema("social").from("chef_reports").select("partner_id, kind, detail, created_at").is("closed_at", null)
-    .order("created_at", { ascending: true }).limit(REVIEW_ROWS)
-    .returns<{ partner_id: string; kind: ReportKind; detail: string; created_at: string }[]>();
-  if (reports.error) fail("chef_reports", reports.error);
-  const reported = [...new Set(reports.data.map((r) => r.partner_id))];
+  const reports = await everyRow<ReportRow>("chef_reports", (from, to) => admin.schema("social").from("chef_reports")
+    .select("partner_id, kind, detail, created_at").is("closed_at", null).order("created_at").order("id").range(from, to).returns<ReportRow[]>());
+  // Somebody got hurt goes before "something else" when there are more chefs than fit.
+  const about = (serious: boolean) => reports.filter((r) => (r.kind !== "other") === serious).map((r) => r.partner_id);
+  const reported = [...new Set([...about(true), ...about(false)])].slice(0, REVIEW_ROWS);
   const sent = (oldestFirst: boolean) => partners(admin).select(COLS).not("submitted_at", "is", null)
     .order("submitted_at", { ascending: oldestFirst }).limit(REVIEW_ROWS);
   const [urgent, waiting, newest, shown] = await Promise.all([
@@ -158,8 +162,9 @@ export async function chefsToReview(admin: SupabaseClient, reviewerId: string): 
   const listed = new Set(shown.map((s) => s.id));
   const all = [...rows.values()].map((r): ReviewChef => {
     const mine = r.user_id === reviewerId;
-    return { ...view(r, listed.has(r.id)), id: r.id, mine, submittedAt: r.submitted_at, heldBy: mine && r.held ? "reviewer" : r.held,
-      liveName: r.live?.name ?? null, featured: featuredOf(r), reports: mine ? [] : reports.data.filter((p) => p.partner_id === r.id)
+    // A reviewer answers to the row and its reports, so a new report makes an older screen out of date.
+    return { ...view(r, listed.has(r.id)), rev: mine ? r.rev : r.rev + r.reports, id: r.id, mine, submittedAt: r.submitted_at, heldBy: mine && r.held ? "reviewer" : r.held,
+      liveName: r.live?.name ?? null, featured: featuredOf(r), reports: mine ? [] : reports.filter((p) => p.partner_id === r.id)
         .map(({ kind, detail, created_at }) => ({ kind, detail, at: created_at })) };
   });
   const urgency = (c: ReviewChef) => (c.heldBy === "report" || c.reports.length > 0 ? 0 : c.status === "submitted" ? 1 : 2);

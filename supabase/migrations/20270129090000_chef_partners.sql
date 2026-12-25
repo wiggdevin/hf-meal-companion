@@ -38,6 +38,7 @@ create table if not exists social.chef_partners (
   details jsonb not null default '{}' check (jsonb_typeof(details) = 'object' and octet_length(details::text) <= 1000),
   live jsonb check (jsonb_typeof(live) = 'object'),
   live_at timestamptz,
+  live_name text, -- the last approved name. A person who asked this chef can still report them by it after a decline
   away boolean not null default false, -- the chef's own switch: takes no new customers now
   held text check (held in ('report', 'reviewer')), -- off the list until a reviewer releases it
   held_why text not null default '' check (char_length(held_why) <= 500), -- what a reviewer tells the chef about it
@@ -50,6 +51,7 @@ create table if not exists social.chef_partners (
   terms_at timestamptz,
   submitted_at timestamptz,
   rev integer not null default 1 check (rev >= 1),
+  reports integer not null default 0 check (reports >= 0), -- every report counts: a reviewer answers to rev + reports, the chef to rev
   created_at timestamptz not null default pg_catalog.now(),
   constraint chef_partners_live check ((live is null) = (live_at is null)),
   constraint chef_partners_featured check ((featured is null) = (featured_why is null) and (featured is null or live is not null)),
@@ -103,7 +105,7 @@ create table if not exists social.chef_reports (
   user_id uuid not null references auth.users(id) on delete cascade,
   partner_id uuid not null references social.chef_partners(id) on delete cascade,
   kind text not null check (kind in ('illness', 'allergy', 'safety', 'other')),
-  detail text not null default '' check (char_length(detail) <= 1000),
+  detail text not null default '' check (char_length(detail) <= 10000), -- one report is up to 1,000; later ones are added
   held boolean not null default false, -- this report took the chef off the list, which one person can do once
   closed_at timestamptz,
   closed_by uuid,
@@ -230,7 +232,7 @@ begin
   return v_rev;
 end $$;
 
--- Ends a pause and closes the reports. Every report raises `rev`, so a reviewer closes only what was on the screen.
+-- Ends a pause and closes the reports. Every report raises `reports`, so a reviewer closes only what was on the screen.
 create or replace function social.chef_partner_release(p_partner_id uuid, p_reviewer uuid) returns void
   language sql set search_path = '' as $$
   update social.chef_partners set held = null, held_why = '' where id = p_partner_id;
@@ -238,7 +240,7 @@ create or replace function social.chef_partner_release(p_partner_id uuid, p_revi
     where partner_id = p_partner_id and closed_at is null;
 $$;
 
--- The reviewer acts. p_rev is what the reviewer had on the screen: a newer row changes nothing.
+-- The reviewer acts. p_rev is what the reviewer had on the screen (rev + reports): a newer row or report changes nothing.
 create or replace function social.chef_partner_review(p_reviewer uuid, p_partner_id uuid, p_rev integer,
   p_action text, p_data jsonb) returns integer language plpgsql set search_path = '' as $$
 declare
@@ -252,7 +254,7 @@ begin
   select * into v_row from social.chef_partners where id = p_partner_id for update;
   if not found then raise exception 'chef_not_found'; end if;
   if v_row.user_id = p_reviewer then raise exception 'chef_own'; end if;
-  if v_row.rev is distinct from p_rev then raise exception 'chef_changed'; end if;
+  if v_row.rev + v_row.reports is distinct from p_rev then raise exception 'chef_changed'; end if;
 
   if p_action = 'verify' then
     if v_paper then
@@ -285,7 +287,7 @@ begin
         and c.reference is distinct from v_row.details->>'legalName') then
       raise exception 'chef_other_name'; -- another legal name since the check: that person was never checked
     end if;
-    update social.chef_partners set status = 'approved', live = listing, live_at = coalesce(live_at, pg_catalog.now()),
+    update social.chef_partners set status = 'approved', live = listing, live_name = listing->>'name', live_at = coalesce(live_at, pg_catalog.now()),
       note = '' where id = v_row.id;
   elsif p_action = 'changes' then
     if v_note = '' then raise exception 'chef_note'; end if;
@@ -307,7 +309,7 @@ begin
   end if;
   update social.chef_partners set rev = rev + 1 where id = v_row.id;
   insert into social.chef_partner_events (partner_id, actor, action, detail) values (v_row.id, p_reviewer, p_action, p_data);
-  return v_row.rev + 1;
+  return p_rev + 1;
 end $$;
 
 -- The contact of a listed chef, and a note that this person asked for it today.
@@ -324,25 +326,26 @@ begin
   return v_contact;
 end $$;
 
--- A person reports a chef, on the list or not. True when that took the chef off the list. The same person cannot
--- take the same chef off twice: a later report still reaches the reviewer, and so do the words of every report.
+-- A person reports a chef. Who asked for the contact can do that later too, whatever became of the chef. True when it took
+-- the chef off the list. The same person cannot take the same chef off twice: a later report still reaches the reviewer,
+-- and so do the words of every report. It leaves `rev` alone: the chef who is typing is not stopped and learns nothing.
 create or replace function social.chef_partner_report(p_user_id uuid, p_partner_id uuid, p_kind text, p_detail text)
   returns boolean language plpgsql set search_path = '' as $$
 declare
   v_row social.chef_partners%rowtype;
+  v_asked boolean := exists (select 1 from social.chef_leads l where l.user_id = p_user_id and l.partner_id = p_partner_id);
   v_hold boolean;
 begin
-  select * into v_row from social.chef_partners where id = p_partner_id and live is not null for update;
-  if not found or v_row.user_id = p_user_id then raise exception 'chef_not_found'; end if;
-  v_hold := p_kind in ('illness', 'allergy', 'safety') and v_row.held is null
-    and exists (select 1 from social.chef_leads l where l.user_id = p_user_id and l.partner_id = p_partner_id)
+  select * into v_row from social.chef_partners where id = p_partner_id for update;
+  if not found or v_row.user_id = p_user_id or (v_row.live is null and not v_asked) then raise exception 'chef_not_found'; end if;
+  v_hold := p_kind in ('illness', 'allergy', 'safety') and v_row.held is null and v_row.live is not null and v_asked
     and not exists (select 1 from social.chef_reports r
       where r.user_id = p_user_id and r.partner_id = p_partner_id and r.held);
   insert into social.chef_reports as r (user_id, partner_id, kind, detail, held)
     values (p_user_id, p_partner_id, p_kind, p_detail, v_hold)
     on conflict (user_id, partner_id, kind) where closed_at is null do update set held = r.held or excluded.held,
-      detail = left(concat_ws(E'\n', nullif(r.detail, ''), nullif(excluded.detail, '')), 1000);
-  update social.chef_partners set rev = rev + 1, held = case when v_hold then 'report' else held end where id = p_partner_id;
+      detail = right(concat_ws(E'\n', nullif(r.detail, ''), nullif(excluded.detail, '')), 10000);
+  update social.chef_partners set reports = reports + 1, held = case when v_hold then 'report' else held end where id = p_partner_id;
   if v_hold then
     insert into social.chef_partner_events (partner_id, actor, action, detail)
       values (p_partner_id, null, 'report', jsonb_build_object('kind', p_kind));
