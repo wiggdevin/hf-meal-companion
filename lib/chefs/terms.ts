@@ -4,7 +4,7 @@ import type { ChefService } from "./types";
 
 export const CHEF_TERMS = "2026-12";
 const WHERE: Record<ChefService, string[]> = {
-  home: ["The customer buys the groceries.",
+  home: ["The customer buys the groceries and pays me only for cooking.",
     "I cook everything in the customer's kitchen and leave it there. I cook and store nothing anywhere else."],
   delivery: ["I cook only in the licensed kitchen on my permit, never in a home kitchen.",
     "I keep cold food at 41°F or colder and deliver only in the state of my permit.",

@@ -36,7 +36,7 @@ describe.skipIf(!HAS_BRANCH)("chef partners, with real accounts (canary)", () =>
     [chef, reviewer, eater] = await Promise.all([pool.create("chef"), pool.create("reviewer"), pool.create("eater")]);
   });
   beforeEach(() => {
-    vi.stubEnv("CHEF_PARTNERS_ENABLED", "1"); vi.stubEnv("CHEF_REVIEWER_USER_IDS", reviewer.id);
+    vi.stubEnv("CHEF_PARTNERS_ENABLED", "1"); vi.stubEnv("CHEF_REVIEWER_USER_IDS", reviewer.id); vi.stubEnv("CHEF_STATES", "TX");
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
   });
   afterAll(async () => { vi.unstubAllEnvs(); await pool.cleanup(); });
@@ -60,6 +60,9 @@ describe.skipIf(!HAS_BRANCH)("chef partners, with real accounts (canary)", () =>
     expect(shown).toMatchObject([{ id, mine: false, name: "Test Kitchen", featured: { as: "pick" } }]);
     for (const secret of Object.values(CANARY)) expect(JSON.stringify(shown), secret).not.toContain(secret);
     expect((await list(chef))[0].mine).toBe(true);
+    vi.stubEnv("CHEF_STATES", "NV");
+    expect([await list(eater), (await mine(chef)).chef!.listed, (await ask(eater, { action: "contact", id })).status], "the state was closed").toEqual([[], false, 404]);
+    vi.stubEnv("CHEF_STATES", "TX");
 
     expect(await good(await ask(eater, { action: "contact", id }))).toEqual({ contact: LISTING.contact });
     const after = await mine(chef);

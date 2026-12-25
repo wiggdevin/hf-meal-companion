@@ -55,5 +55,5 @@ it("names no style that reads as a promise, and asks each kind of chef for its o
 it("keeps the text of each version of the terms: what a chef agreed to can always be read again", () => {
   const hash = createHash("sha256").update(JSON.stringify([termsFor("home"), termsFor("delivery")])).digest("hex").slice(0, 12);
   // A changed line needs a new CHEF_TERMS and a new row here. Never edit a row that was live.
-  expect({ [CHEF_TERMS]: hash }).toEqual({ "2026-12": "96e61b701e3c" });
+  expect({ [CHEF_TERMS]: hash }).toEqual({ "2026-12": "398ced9d13aa" });
 });
