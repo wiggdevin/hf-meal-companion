@@ -59,7 +59,7 @@ function Results({ query, found, retry, waiting }: { query: ProductQuery; found:
 export default function ShopProducts({ block }: { block: ProductsBlockV1 }) {
   const [account] = useState(accountHandle), key = `${account.userId}:${block.id}`, every = block.searches.map((_, i) => i);
   // An old chat that is opened again asks nobody anything by itself.
-  const [started, setStarted] = useState(() => !asked.has(key) && Date.now() - Date.parse(block.at) < FRESH_MS);
+  const [started, setStarted] = useState(() => !asked.has(key) && Math.abs(Date.now() - Date.parse(block.at)) < FRESH_MS);
   const [found, setFound] = useState<Record<number, Found>>(() => started ? busy(every) : {}), [waiting, setWaiting] = useState(started), claimed = useRef(false), live = useRef(true);
   const ask = async (which: readonly number[]) => {
     if (claimed.current) return;

@@ -9,7 +9,7 @@ export async function askShops(h: AccountHandle, query: ProductQuery): Promise<P
   try {
     const res = await accountFetch(h, "/api/shopping/products", jsonInit("POST", query), { budget: "places" });
     const body = await accountJson<(Partial<ProductAnswer> & { message?: unknown }) | null>(h, res);
-    if (Array.isArray(body?.products)) return body as ProductAnswer;
+    if (Array.isArray(body?.products) && Array.isArray(body.warnings) && body.products.every((p) => typeof p?.title === "string" && typeof p.url === "string" && typeof p.price?.amount === "number" && typeof p.price.currency === "string")) return body as ProductAnswer;
     if (typeof body?.message === "string") said = body.message;
   } catch (cause) { if (cause instanceof AccountChanged) throw cause; }
   throw new Error(said ?? SHOPS_FAILED);

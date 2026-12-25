@@ -32,6 +32,14 @@ beforeEach(() => { markAccountReady(bindAccount(USER)); });
 afterEach(() => { cleanup(); unbindAccount(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe("products from shops on the coach's card", () => {
+  it("asks nobody by itself when the clock of the phone is behind", async () => {
+    const { asked } = shops(ok(answer([hit("Creatine 300 g")])));
+    await show(block([{ query: "creatine" }], { at: new Date(Date.now() + FRESH_MS + 60_000).toISOString() })); expect(asked).toEqual([]);
+    await tap("See what shops have now"); expect(asked).toHaveLength(1);
+  });
+  it("says that it failed when the answer has another shape", async () => {
+    for (const bad of [{ products: [{ id: "x" }], leftOut: 0, country: null, warnings: [] }, { products: [], leftOut: 0, country: null }, { products: [{ ...hit("A"), price: "5" }], leftOut: 0, country: null, warnings: [] }, { products: [null], warnings: [] }]) { shops(() => Response.json(bad)); await expect(askShops(accountHandle(), { query: "creatine" })).rejects.toThrow("Shops cannot be searched right now"); }
+  });
   it("shows the price of now, the shop and where the link goes, and opens the page as the shop gave it", async () => {
     const { asked } = shops(ok(answer([hit("Creatine 300 g"), hit("Creatine 500 g", 3000, { price: { amount: 3000, currency: "JPY" }, shop: "", host: "www2.shop.example", image: null })])));
     await show(block([{ query: "creatine", max: { amount: 30, currency: "USD" }, sort: "price" }]));

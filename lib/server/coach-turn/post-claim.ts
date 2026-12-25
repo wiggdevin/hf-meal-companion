@@ -31,7 +31,7 @@ const IS_IT_OUT = any(`\\b(?:is|are|was|were|has|have)\\s${THE_POST}${STILL}\\s(
   `\\bdid\\s${THE_POST}${STILL}\\s(?:work|post|publish|share|upload|go\\s(?:live|up|out|through|(?:to|in|on)\\s${APP})|get\\s${OUT})${END}`, `\\b(?:did|have)\\syou${STILL}\\s(?:post|publish|share|upload|sen[dt])(?:ed|d)?\\s${THE_POST}`,
   `\\b(?:did|have)\\syou${STILL}\\s(?:put|get|got)\\s${THE_POST}${STILL}\\s(?:live|up|out|online|(?:in|on)\\s${APP})${END}`, `\\bcan\\s(?!(?:you|I)\\b)(?:my\\s)?[\\w'’]+${STILL}\\ssee\\s${THE_POST}`, `\\b(?:did|has|have)\\s(?!(?:you|I)\\b)(?:my\\s)?[\\w'’]+${STILL}\\s(?:see|seen|liked?|comment(?:ed)?\\son)\\s${THE_POST}`,
   `^\\W*(?:(?:so|and|ok|okay|wait|oh|then)\\W+)*(?:(?:it|that|my\\s(?:post|${MEAL}))(?:['’]?s|\\sis)\\s)?(?:(?:already|now|all)\\s)?(?:${OUT}|live\\b|up\\b|online\\b|out\\b)(?:\\s(?:now|already|then|yet|right))*\\W*\\?`);
-const YES = /^\W*(?:yes|yep|yeah|yup|sure|of course|absolutely|correct|it (?:is|did|has|was|does)|I did|they (?:can|do))\b(?![^.]*\b(?:once|when|after|if|not|tap|card)\b)/i;
+export const YES = /^\W*(?:yes|yep|yeah|yup|sure|of course|absolutely|correct|it (?:is|did|has|was|does)|I did|they (?:can|do))\b(?![^.]*\b(?:once|when|after|if|not|tap|card)\b)/i;
 export const GO = /^\W*(?:yes|yep|yeah|sure|ok(?:ay)?|please|go|do (?:it|that)|perfect|great|looks good|sounds good|thanks|thank you|thx|cool|nice|awesome)\b/i;
 export const words = (text: string) => (text.match(/[\p{L}\d'’]+/gu) ?? []).length;
 

@@ -24,8 +24,9 @@ export function searchesOf({ products }: z.infer<typeof findProductsInput>): Pro
   });
 }
 
+export const PRODUCTS_LINE = "[a card with products from shops:";
 /** What the model reads later, so that "a cheaper one" is about these. */
 export function productsLine(blocks: unknown): string | null {
   const [card] = (Array.isArray(blocks) ? blocks : []).flatMap((b) => { const p = productsBlockV1Schema.safeParse(b); return p.success ? [p.data] : []; });
-  return card ? `[a card with products from shops: ${card.searches.map((s) => s.query).join("; ")}]` : null;
+  return card ? `${PRODUCTS_LINE} ${card.searches.map((s) => s.query).join("; ")}]` : null;
 }
