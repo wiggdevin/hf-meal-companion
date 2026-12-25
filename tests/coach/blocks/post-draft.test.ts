@@ -70,6 +70,13 @@ describe("a turn that asks for a post", () => {
     expect(last.content).toBe("Your post is on the card. Tap Publish to share it."); expect(last.blocks).toMatchObject([{ kind: "post_draft", caption: CAPTION, photos: [{ entryId: UUID(1) }] }]);
     expect((saved!.tool_calls as { blocks: unknown[] }).blocks).toHaveLength(1); expect(heard(1)).toContain('"published":false');
   });
+  it("is for another app when they name one, and says Share there", async () => {
+    const other = call("draft_post", { caption: CAPTION, from: FRI, to: FRI, place: "other" });
+    const { last } = await turn([step(other), final("I shared it on Instagram."), final("It's posted.")], { text: "post my lunch photo from last friday on instagram" });
+    expect(last.blocks).toMatchObject([{ kind: "post_draft", place: "other", photos: [{ entryId: UUID(1) }] }]); expect(last.content).toBe("Your post is on the card. Nothing is posted until you tap Share.");
+    expect((await draft({ place: "community" })).block).not.toHaveProperty("place"); expect(postDraftLine([{ kind: "post_draft", v: 1, id: "c", caption: "Hi", photos: [], place: "other" }])).toBe("[post on a card, for them to share: Hi]");
+    expect(uiBlockSchema.safeParse({ kind: "post_draft", v: 1, id: "c", caption: "Hi", photos: [], place: "instagram" }).success).toBe(false);
+  });
   it("takes the place of the photos it was chosen from, and of nothing else", async () => {
     expect((await turn([step(photos), step(post), final(READY)])).last.blocks?.map((b) => b.kind)).toEqual(["post_draft"]);
     const { last, heard } = await turn([step(call("quick_replies", { options: ["Yes", "No"] }), post), final("Which one?")]);

@@ -63,7 +63,7 @@ export async function settleFinalStep(
     answeredToolCalls: state.toolCalls.filter((c) => c.ok || !(c.error ?? "").startsWith(INVALID_ARGS_PREFIX)).length,
     ask: env.intent, alreadyCorrected: state.refusalCorrectionRequested,
   })) { state.refusalCorrectionRequested = true; state.transcript.push(REFUSAL_CORRECTION); return "retry"; }
-  const said = sanitiseReply(finalStep.text), postCard = state.blocks.some((b) => b.kind === "post_draft");
+  const said = sanitiseReply(finalStep.text), postCard = state.blocks.find((b) => b.kind === "post_draft");
   if (claimsPosted(said) || (postCard && !finalStep.actions?.length && claimsAction(said))) {
     if (round < TURN_LIMITS.maxToolCalls && !state.postCorrectionRequested) { state.postCorrectionRequested = true; state.transcript.push(POST_CORRECTION); return "retry"; }
     finalStep.text = notPosted(postCard);

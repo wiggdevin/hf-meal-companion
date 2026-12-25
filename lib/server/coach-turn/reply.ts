@@ -154,7 +154,7 @@ export async function modelReply(
     composed = [];
     // The check is for advice. Their post stays on its card, with the plain line that says what to do with it.
     const post = retainedRecord || report ? undefined : blocks.find((b) => b.kind === "post_draft");
-    if (post) { content = notPosted(true); suggestions = []; }
+    if (post) { content = notPosted(post); suggestions = []; }
     blocks = post ? [post] : retainedRecord ? [] : blocks.filter((b) => b.kind === "dietary_profile_proposal"
       || (catalogReview && b.kind === "food_search" && (b.intent === "eats" || b.intent === "avoid") && catalogReviewIntent(req.text, b.query) === b.intent));
     const held = !retainedRecord && !report && checked.replaced?.by === "reply_scan" && !blocks.length ? checked.replaced.held ?? [] : [];

@@ -1,9 +1,10 @@
 "use client";
-/** A post for Community that the coach wrote. The person reads it, can change the words and the photo, and publishes it. */
+/** A post that the coach wrote. The person reads it, can change the words and the photo, and publishes it in Community or shares it in another app. */
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ImageOff } from "lucide-react";
 import { keepOutcome, publishDraft, readOutcome, type PickedPhoto, type PostOutcome } from "@/components/social/post-draft";
+import PostShare from "@/components/social/PostShare";
 import { getSocialMe, isSocialRevocationError, qualityOrErrMsg, SocialApiError, withdrawSocialPost, type SocialMeResponse }
   from "@/components/social/social-client";
 import Button, { buttonClasses } from "@/components/ui/Button";
@@ -40,12 +41,13 @@ export default function PostDraft({ block }: { block: PostDraftBlockV1 }) {
   const [caption, setCaption] = useState(block.caption), [photo, setPhoto] = useState<PickedPhoto>(block.photos[0] ?? null), [me, setMe] = useState<SocialMeResponse | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   const claimed = useRef(false), input = useRef<HTMLInputElement>(null), open = outcome === null, profile = profileOf(me);
+  const elsewhere = block.place === "other", [reopened] = useState(!open);
   useEffect(() => {
-    if (!open) return;
+    if (!open || elsewhere) return;
     let live = true;
     void getSocialMe().then((found) => { if (live) setMe(found); }, () => undefined); // Publish asks again and says what is wrong.
     return () => { live = false; };
-  }, [open]);
+  }, [open, elsewhere]);
 
   const once = async (work: () => Promise<void>, fallback: string) => {
     if (claimed.current) return;
@@ -73,7 +75,7 @@ export default function PostDraft({ block }: { block: PostDraftBlockV1 }) {
     settle({ ...post, state: "removed" });
   }, "Could not take the post down. Try again.");
 
-  const card = (title: string, body: React.ReactNode) => <section aria-label="Post for Community" className="shell">
+  const card = (title: string, body: React.ReactNode) => <section aria-label={elsewhere ? "Post for another app" : "Post for Community"} className="shell">
     <div className="surface card-sm card-ivory flex flex-col gap-3">
       <p role="status" className="m-0 text-caption font-semibold text-charcoal">{title}</p>{body}
       {error && <Notice tone="error" title={error} />}
@@ -84,8 +86,9 @@ export default function PostDraft({ block }: { block: PostDraftBlockV1 }) {
       <Link href="/community" className={buttonClasses({ variant: "secondary", size: "sm" })}>Open Community</Link>
       <Button variant="tertiary" size="sm" status={busy ? "pending" : "idle"} onClick={() => takeDown(outcome)}>Take it down</Button>
     </div>}
+    {outcome.state === "published" && !reopened && <PostShare account={account} caption={outcome.caption} photo={photo} disabled={busy} />}
   </>);
-  return card("Post for Community", <>
+  return card(elsewhere ? "Post for another app" : "Post for Community", <>
     {photo && <div className="aspect-[4/3] w-full overflow-hidden rounded-[16px] bg-fog">
       {photo instanceof File ? <PhonePicture file={photo} /> : <MealPicture photo={photo} />}</div>}
     {block.photos.length > 1 && <div role="group" aria-label="Your meal photos" className="flex flex-wrap gap-2">
@@ -102,12 +105,13 @@ export default function PostDraft({ block }: { block: PostDraftBlockV1 }) {
     <label htmlFor={`post-${block.id}`} className="text-caption text-muted">Caption</label>
     <textarea id={`post-${block.id}`} rows={3} maxLength={MAX_CAPTION} disabled={busy} value={caption}
       onChange={(e) => setCaption(e.target.value)} className="well w-full resize-none bg-transparent p-3 text-body-md text-charcoal outline-none" />
-    {me && !profile ? <>
+    {elsewhere ? <PostShare primary account={account} caption={caption} photo={photo} /> : <>{me && !profile ? <>
       <p className="m-0 text-caption text-graphite">Community is for adults who joined it. Join there, then come back to this post.</p>
       <Link href="/community" className={buttonClasses({ variant: "primary", block: true })}>Open Community</Link>
     </> : <>
       <p className="m-0 text-tiny text-muted">Everyone in Community sees it{profile ? `, from @${profile.handle}` : ""}. It is checked first, which can take a minute.</p>
       <Button variant="primary" block disabled={!caption.trim()} status={busy ? "pending" : "idle"} onClick={publish}>Publish</Button>
     </>}
+    <PostShare account={account} caption={caption} photo={photo} disabled={busy} /></>}
   </>);
 }

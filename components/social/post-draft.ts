@@ -35,6 +35,7 @@ async function mealPicture({ entryId }: MealPhoto): Promise<Blob> {
 const phonePicture = (file: File): Promise<Blob> => resizeImage(file).catch(() => {
   throw new Error("That photo could not be read. Choose a JPEG, PNG or WebP photo.");
 });
+export const pictureOf = (photo: NonNullable<PickedPhoto>): Promise<Blob> => photo instanceof File ? phonePicture(photo) : mealPicture(photo);
 
 /** `account` is the one the card was opened for. */
 export async function publishDraft({ account, draftId, caption, photo, tribe }: {
@@ -45,7 +46,7 @@ export async function publishDraft({ account, draftId, caption, photo, tribe }: 
   // Someone else can sign in on this phone while a step runs. Nothing of this person goes on under their name.
   assertCurrent(account);
   if (!photo) return (await createSocialPost({ kind: "tip", caption, tribe, requestId })).post;
-  const picture = await (photo instanceof File ? phonePicture(photo) : mealPicture(photo));
+  const picture = await pictureOf(photo);
   assertCurrent(account);
   const mimeType = ["image/png", "image/webp"].find((type) => type === picture.type) ?? "image/jpeg";
   const upload = await requestUploadUrl({ mimeType, byteLength: picture.size });

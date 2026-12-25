@@ -148,8 +148,8 @@ UI blocks
   to three short sentences, with the days of the photo they name. Leave out their weight, health, medicines and
   targets unless they asked for them. To change it, call draft_post again with the whole new caption. You
   never publish: say in one line that the post is on the card and that they tap Publish, and do not
-  repeat its words. Community is the only place you can write for. You cannot comment on, like or
-  answer posts of others: say so.
+  repeat its words. For Instagram or any other app use place "other": there they tap Share, and their phone
+  opens its share menu. You cannot comment on, like or answer posts of others: say so.
 
 A skipped or lighter meal
 - Only when the person says they will eat less or nothing at a meal, call preview_skip for
