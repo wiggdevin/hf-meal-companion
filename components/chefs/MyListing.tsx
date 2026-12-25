@@ -7,13 +7,14 @@ import Notice from "@/components/ui/Notice";
 import Tag, { type TagTone } from "@/components/ui/Tag";
 import type { ChefStep } from "@/lib/chefs/form";
 import { CHECK_LABELS, COOKS_AT, dayText, priceText } from "@/lib/chefs/labels";
-import { checksFor, PAPERS, type CheckKind, type MyChef } from "@/lib/chefs/types";
+import { checksFor, PAPERS, type ChefCheck, type CheckKind, type MyChef } from "@/lib/chefs/types";
 
 const listOf = (kinds: CheckKind[]) => new Intl.ListFormat("en-US").format(kinds.map((k) => CHECK_LABELS[k].toLowerCase().replace("id", "ID")));
+const ranOut = ({ expiresOn }: ChefCheck) => expiresOn !== null && expiresOn < new Date().toISOString().slice(0, 10);
 /** Where a chef stands, in one line and at most one thing to do. */
 function standing(chef: MyChef): { title: string; body: string } {
   if (chef.status === "declined") return { title: "Not this time", body: chef.note };
-  if (chef.held) return { title: "Your listing is paused", body: chef.note || "We are looking into something and will call you." };
+  if (chef.held) return { title: "Your listing is paused", body: chef.heldWhy || "We are looking into something and will call you." };
   if (chef.status === "changes") return { title: "One thing to change", body: chef.note };
   if (chef.away) return { title: "You are on a break", body: "Nobody sees your listing until you come back." };
   if (chef.live && !chef.listed) return { title: "Your listing is off", body: chef.missing.length > 0
@@ -27,7 +28,7 @@ function stateOf(chef: MyChef, kind: CheckKind): [tone: TagTone, label: string] 
   if (of.some((c) => c.state === "refused")) return ["red", "Not accepted"];
   if (of.some((c) => c.state === "given")) return ["yellow", done ? "New one waiting" : "Waiting for us"];
   if (done) return ["sage", "Checked"];
-  return of.length > 0 ? ["red", "Ran out"] : ["neutral", PAPERS.some((p) => p === kind) ? "To do" : "We call you"];
+  return of.some(ranOut) ? ["red", "Ran out"] : ["neutral", PAPERS.some((p) => p === kind) ? "To do" : "We call you"];
 }
 
 export default function MyListing({ chef, leads, send, onOpen }: {
@@ -59,7 +60,7 @@ export default function MyListing({ chef, leads, send, onOpen }: {
         {rows.map(([step, name, meta]) => <ListRow key={step} title={name} meta={meta} truncate onClick={() => onOpen(step)} />)}
         {checksFor(listing.service).map((kind) => {
           const [tone, label] = stateOf(chef, kind), paper = PAPERS.find((p) => p === kind);
-          const until = chef.checks.find((c) => c.kind === kind && c.state === "verified")?.expiresOn;
+          const until = chef.checks.find((c) => c.kind === kind && c.state === "verified" && (!chef.missing.includes(kind) || ranOut(c)))?.expiresOn;
           return <ListRow key={kind} title={CHECK_LABELS[kind]} meta={until ? `Until ${dayText(until)}` : undefined}
             trailing={<Tag tone={tone} size="md">{label}</Tag>} onClick={paper ? () => onOpen(paper) : undefined} />;
         })}
