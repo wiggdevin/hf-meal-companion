@@ -1,4 +1,5 @@
 /** Provider attestation, bounded day-context load, and model transcript assembly. */
+import { POST_LINE } from "@/lib/coach/blocks/post-draft";
 import { scopeGuidance } from "@/lib/coach/scope";
 import { assertGeminiAttested, assertOpenRouterAttested } from "@/lib/ai/attestation";
 import { COACH_MODEL_ID, isOpenRouterModelId } from "@/lib/ai/models";
@@ -48,7 +49,7 @@ export async function prepareModelTurn(
   return {
     env: { context, blockContext: { admin, userId, date: today, tz: clock.tz, context, profile: kit.profile, newId, ...kit.blocks, ...deps.blocks },
       intent: intentResult ? { intent: intentResult.intent, confidence: intentResult.confidence } : null,
-      lastCoachMessage: history.messages.findLast((m) => m.role === "assistant")?.content ?? null, postCard: history.messages.some((m) => m.card) },
+      lastCoachMessage: history.messages.findLast((m) => m.role === "assistant")?.content ?? null, postCard: history.messages.some((m) => m.card?.startsWith(POST_LINE)) },
     transcript,
   };
 }

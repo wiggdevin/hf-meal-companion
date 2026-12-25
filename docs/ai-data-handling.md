@@ -275,6 +275,9 @@ REJECT. See `docs/decisions/2026-09-12-wave4-rulings.md` ruling 1 for the full r
   every Community post goes through. A tap on Share gives the photo and the caption to the share menu of the phone;
   the app they pick there gets them, and our server does not know which. A photo from their phone is drawn again as a JPEG first, without its location.
   The caption the model wrote goes back to it with the earlier messages; what they changed on the card does not.
+- Products: when the person asks to buy something, the coach's model writes the words of the search
+  (`find_products`), at most four. The chat keeps those words. The products and the prices go from our server to
+  the phone only: the model never gets them, and they are not stored (see "Shopify" above).
 - Weekly review sends only seven days of nutrition totals and the advisory expenditure estimate;
   it does not load the constraint profile, gut log, condition list, or notes. It still uses the
   paid Gemini key and remains behind `COACH_ENABLED` plus the scheduled-job secret. The provider

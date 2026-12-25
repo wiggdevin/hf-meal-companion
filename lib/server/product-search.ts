@@ -6,10 +6,11 @@ import { z } from "zod";
 import { APP_NAME } from "@/lib/brand";
 import { HttpError } from "@/lib/server/auth";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
+import { SHOP_IMAGES } from "@/lib/security-headers";
 import { markShoppingItems } from "@/lib/server/shopping-rule-marks";
 import type { ProductAnswer, ProductHit, ProductQuery } from "@/lib/shopping/products";
 
-export const SHOP_ORIGIN = "https://mcp.shop.com/", SHOP_IMAGES = "https://cdn.shopify.com";
+export const SHOP_ORIGIN = "https://mcp.shop.com/";
 export const SHOP_BUDGET_MS = 8_000;
 const MCP_VERSION = "2026-07-28", TOOL = "search_catalog", ASKED = 20, SHOWN = 6;
 const unavailable = (why: string) => {

@@ -31,6 +31,7 @@ import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { judgeUnderRules, needsStamp } from "@/lib/server/rules-stamp";
 import { claimsPlanChange } from "@/lib/server/coach-turn/plan-claim";
 import { besidePost, CARD_CORRECTION, claimsPosted, NOT_POSTED, ON_THE_CARD, POST_CORRECTION, postReady } from "@/lib/server/coach-turn/post-claim";
+import { besideProducts, BUY_CORRECTION, claimsBought, NOT_BOUGHT } from "@/lib/server/coach-turn/buy-claim";
 import { mayPropose } from "@/lib/server/coach-turn/reply";
 import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-turn/skip-gate";
 
@@ -68,6 +69,11 @@ export async function settleFinalStep(
   else if (claimsPosted(sanitiseReply(finalStep.text), { said: req.text, before: env.lastCoachMessage, card: env.postCard })) {
     if (round < TURN_LIMITS.maxToolCalls && !state.postCorrectionRequested) { state.postCorrectionRequested = true; state.transcript.push(env.postCard ? CARD_CORRECTION : POST_CORRECTION); return "retry"; }
     finalStep.text = besidePost(sanitiseReply(finalStep.text), req.text, env.postCard ? ON_THE_CARD : NOT_POSTED);
+  }
+  if (state.blocks.some((b) => b.kind === "products")) { finalStep.text = besideProducts(sanitiseReply(finalStep.text), req.text); finalStep.suggestions = []; }
+  else if (claimsBought(sanitiseReply(finalStep.text), { said: req.text, before: env.lastCoachMessage, acted: (finalStep.actions ?? []).length > 0 })) {
+    if (round < TURN_LIMITS.maxToolCalls && !state.buyCorrectionRequested) { state.buyCorrectionRequested = true; state.transcript.push(BUY_CORRECTION); return "retry"; }
+    finalStep.text = besideProducts(sanitiseReply(finalStep.text), req.text, NOT_BOUGHT);
   }
   if (state.suggestMessage && !state.composed.length && !(finalStep.actions ?? []).length
     && (state.toolCalls.every((c) => c.name === "suggest_options") || isGenericRefusal(finalStep.text))) {

@@ -19,8 +19,9 @@ export function photoChoices(photos: readonly MealPhoto[], at?: string): MealPho
   return first ? [first, ...photos.filter((p) => p !== first).slice(1 - MAX_CHOICES)] : [];
 }
 
+export const POST_LINE = "[post on a card,";
 /** What the model reads later, so that it can change its own words. Whether they published it is not known here. */
 export function postDraftLine(blocks: unknown): string | null {
   const drafts = (Array.isArray(blocks) ? blocks : []).flatMap((b) => { const p = postDraftBlockV1Schema.safeParse(b); return p.success ? [p.data] : []; });
-  return drafts.length ? `[post on a card, for them to ${drafts[0].place ? "share" : "publish"}: ${drafts[0].caption}]` : null;
+  return drafts.length ? `${POST_LINE} for them to ${drafts[0].place ? "share" : "publish"}: ${drafts[0].caption}]` : null;
 }

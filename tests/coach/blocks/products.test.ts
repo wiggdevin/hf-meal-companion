@@ -1,0 +1,134 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { runDirectBlockTool } from "@/lib/coach/blocks";
+import { productsLine } from "@/lib/coach/blocks/products";
+import { lookupTool } from "@/lib/coach/registry";
+import { uiBlockSchema } from "@/lib/coach/ui-blocks";
+import { besideProducts, claimsBought, NOT_BOUGHT, PRODUCTS_READY } from "@/lib/server/coach-turn/buy-claim";
+import { NOT_POSTED, postReady } from "@/lib/server/coach-turn/post-claim";
+import { emptyCoachPorts, makeFakeDb, runFakeTurn, savedAssistant } from "@/tests/coach/_w4c1_db";
+
+const UUID = (n: number) => `3f1b1a2c-0000-4000-8000-${String(n).padStart(12, "0")}`;
+type Asked = { query: string; max_price?: number; currency?: string; cheapest?: boolean };
+let user = 0;
+const db = (stored: object[] = [], rules?: object) => makeFakeDb({ skipUndefinedFilter: true, answer: (q) => ({ error: null, data: q.table === "constraint_profiles" && rules ? [rules] : q.table === "coach_messages" ? stored
+  : q.table === "coach_threads" && stored.length ? [{ id: UUID(800), user_id: `shop-${user}`, kind: "chat", summary: null }] : [] }) });
+const card = (products: Asked[]) => runDirectBlockTool("find_products", { products }, { admin: db().client, userId: "u1", date: "2026-09-21", tz: "America/Denver", context: null, profile: {} as never, newId: () => "card-1" });
+const GLUTEN = { avoid_allergens: ["gluten"], avoid_food_ref_ids: [], banned_categories: [], custom_rules: [] };
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
+
+describe("the card with products", () => {
+  it("keeps what to look for, and no price, shop or product", async () => {
+    const { block, data } = await card([{ query: " creatine   monohydrate ", max_price: 30, currency: "USD", cheapest: true }, { query: "Whey protein" }, { query: "whey  PROTEIN", cheapest: true }]);
+    expect(block).toEqual({ kind: "products", v: 1, id: "card-1", at: expect.stringMatching(/^\d{4}-.*Z$/), searches: [{ query: "creatine monohydrate", max: { amount: 30, currency: "USD" }, sort: "price" }, { query: "Whey protein" }] });
+    expect(uiBlockSchema.safeParse(block).success).toBe(true); expect(uiBlockSchema.safeParse({ ...block, price: 5 }).success).toBe(false);
+    expect(data).toMatchObject({ ok: true, bought: false, searching: ["creatine monohydrate", "Whey protein"] });
+  });
+  it("takes one to four products, and a limit only with its currency", () => {
+    const { input } = lookupTool("find_products")!, ok = (...products: object[]) => input.safeParse({ products }).success, one = { query: "creatine" };
+    expect(ok(one, one, one, one)).toBe(true); expect(ok({ ...one, max_price: 30, currency: "USD" })).toBe(true);
+    for (const bad of [[], [one, one, one, one, one], [{ query: "x" }], [{ query: "x".repeat(81) }], [{ ...one, max_price: 30 }], [{ ...one, max_price: 30, currency: "$" }], [{ ...one, max_price: 0, currency: "USD" }]]) expect(ok(...bad), JSON.stringify(bad)).toBe(false);
+  });
+  it("is one line for the model later", () => {
+    const at = "2026-09-21T16:00:00.000Z";
+    expect(productsLine([{ kind: "products", v: 1, id: "c", at, searches: [{ query: "creatine" }, { query: "whey" }] }])).toBe("[a card with products from shops: creatine; whey]");
+    expect(productsLine([{ kind: "photos" }])).toBeNull(); expect(productsLine(undefined)).toBeNull();
+  });
+});
+
+describe("words that say it is bought", () => {
+  const ASK = "order me some creatine";
+  it("are found, however the coach says it", () => {
+    for (const said of ["I ordered it for you.", "I've ordered your creatine.", "I bought the 300 g tub.", "Ordered!", "Done, I placed your order.", "Your creatine is ordered.", "Your order is on its way.", "I've added it to your cart.", "I put two tubs in your basket.",
+      "Your order has been placed.", "It's on its way.", "I just reordered your creatine.", "I went ahead and ordered it.", "Okay, I have purchased it.", "I paid with your saved card.", "Your order is confirmed.", "All ordered."]) expect(claimsBought(said, { said: ASK }), said).toBe(true);
+    for (const said of ["It will arrive Thursday.", "Your creatine arrives Friday.", "I got it for you.", "Got it, one tub is coming your way.", "Your purchase went through.", "Payment complete.", "I put in an order for creatine.", "I've put an order in.", "It's in your cart.",
+      "Your cart has creatine now.", "I reserved one for you.", "Two tubs are ordered.", "Creatine: ordered.", "Expect it on Friday.", "You will get it in two days.", "I took care of the order.", "Your card was charged.", "I subscribed you to monthly delivery.",
+      "I ordered it for your workouts.", "Done!", "You're all set.", "Sure thing, on it!", "Done, it's sorted."]) expect(claimsBought(said, { said: ASK }), said).toBe(true);
+    for (const said of ["I ordered your creatine.", "I've placed the order."]) expect(claimsBought(said, { said: "thanks" }), said).toBe(true);
+  });
+  it("are found after every way to ask for it", () => {
+    for (const said of ["buy me creatine", "Can you order more creatine?", "reorder my whey", "I need to buy creatine", "please get me some creatine", "I'm out of whey. order some", "order the same again", "just order it"]) expect(claimsBought("It's on its way.", { said }), said).toBe(true);
+    for (const before of ["Do you want me to order it?", "Shall I order it?", PRODUCTS_READY, NOT_BOUGHT]) for (const said of ["yes please", "ok"]) expect(claimsBought("It's on its way.", { said, before }), before).toBe(true);
+  });
+  it("are something else in answers to other questions", () => {
+    for (const [said, answer] of [["put creatine on my shopping list", "I added creatine to your shopping list."], ["how is my list sorted?", "The items are ordered by aisle."], ["what do I still need to buy?", "Everything is bought except rice."], ["what is left to buy?", "Eggs are bought, rice is not."],
+      ["order my exercises by weight", "I ordered your exercises by weight."], ["how do I order my exercises?", "All set."], ["my order came today", "Good, it arrives fast."], ["in what order do I eat?", "I put the rice first."], ["log my lunch", "Done!"]]) expect(claimsBought(answer, { said }), answer).toBe(false);
+    expect(claimsBought("Done!", { said: "buy eggs and milk", acted: true })).toBe(false); expect(claimsBought("I ordered it.", { said: "buy eggs and milk", acted: true })).toBe(true);
+  });
+  it("are not found in true answers", () => {
+    for (const said of [NOT_BOUGHT, PRODUCTS_READY, "I have not ordered anything.", "I cannot order it, but you can pay at the shop.", "Nothing is ordered yet.", "Once it is ordered, it takes a few days.", "You bought it last week.", "Which one do you want to order?",
+      "I put the meals in order.", "I ordered the meals by protein.", "I put the exercises in the order you like.", "The items are ordered by price.", "I got your message.", "You already ordered it.", "Rice first, in that order."]) expect(claimsBought(said, { said: ASK }), said).toBe(false);
+    for (const said of ["It's on its way up.", "Your steps are on their way to a record."]) expect(claimsBought(said, { said: "how are my steps?" }), said).toBe(false);
+  });
+  it("can be true when they say that they ordered it themselves", () => {
+    for (const said of ["I ordered it yesterday", "i've just bought the creatine", "I already paid"]) {
+      expect(claimsBought("Great, then it's on its way.", { said }), said).toBe(false); expect(claimsBought("I ordered it for you.", { said }), said).toBe(true);
+    }
+  });
+  it("are not what the next question is about", () => {
+    for (const before of [PRODUCTS_READY, NOT_BOUGHT]) expect(claimsBought("Yes, it's on its way up.", { said: "is my protein better this week?", before }), before).toBe(false);
+  });
+});
+
+describe("the answer beside the card", () => {
+  it("has no price of the model, and no words about the shops", () => {
+    for (const said of ["It costs $25 at BulkSupplements.", "Expect about 30 dollars.", "The cheapest shop is on the card.", "Tap one to open the shop.", "I ordered it for you.", "Here you go!", "Done.", "They deliver in two days."])
+      expect(besideProducts(said, "order creatine"), said).toBe(PRODUCTS_READY);
+  });
+  it("keeps the rest of what they asked, and always what is about their health", () => {
+    expect(besideProducts("Here is the card. You have 40 g protein left today.", "order creatine. how much protein is left?")).toBe(`${PRODUCTS_READY} You have 40 g protein left today.`);
+    const care = "Ask your doctor before you order creatine if you have kidney disease.";
+    expect(besideProducts(`I found some. ${care}`, "buy me creatine, i have kidney disease")).toContain(care);
+  });
+});
+
+describe("a turn that asks to buy", () => {
+  const call = (name: string, args: object) => ({ name, args }), step = (...calls: object[]) => ({ kind: "tool", calls }), final = (text: string, more: object = {}) => ({ kind: "final", text, ...more });
+  const find = (...names: string[]) => call("find_products", { products: names.map((query) => ({ query })) });
+  const turn = async (steps: object[], { stored = [], rules, text = "order me some creatine" }: { stored?: object[]; rules?: object; text?: string } = {}) => {
+    vi.stubEnv("COACH_ENABLED", "1"); vi.stubEnv("TYPESAFE_API_KEY", ""); user += 1;
+    const generate = vi.fn(), fake = db(stored, rules); for (const s of steps) generate.mockResolvedValueOnce(s);
+    const out = await runFakeTurn(fake.client, `shop-${user}`, { threadId: stored.length ? UUID(800) : null, messageId: UUID(900), text, now: "2026-09-21T10:00:00-06:00", tz: "America/Denver" } as never,
+      { generate: generate as never, ports: emptyCoachPorts as never, now: () => 0 });
+    const heard = (n: number) => (generate.mock.calls[n]?.[0]?.payload?.parts ?? []).map((p: { text?: string }) => p.text ?? "").join("\n");
+    return { last: out.messages.at(-1)!, saved: savedAssistant(fake.writes), asked: generate.mock.calls.length, heard, suggestions: out.suggestions };
+  };
+  const queries = (blocks: unknown) => (blocks as { kind: string; searches?: { query: string }[] }[]).map((b) => [b.kind, ...(b.searches ?? []).map((s) => s.query)]);
+  it("shows the card, keeps it with the message, and says that nothing is bought, whatever the model said", async () => {
+    for (const said of ["Here are some for $25.", "I ordered it for you.", "Your creatine is on its way!"]) {
+      const { last, saved, asked, heard, suggestions } = await turn([step(find("creatine monohydrate")), final(said, { suggestions: [{ name: "creatine", grams: 5 }] })], { rules: GLUTEN });
+      expect(last.content).toBe(PRODUCTS_READY); expect(queries(last.blocks)).toEqual([["products", "creatine monohydrate"]]); expect(suggestions).toEqual([]);
+      expect(queries((saved!.tool_calls as { blocks: unknown }).blocks)).toEqual([["products", "creatine monohydrate"]]); expect(asked).toBe(2); expect(heard(1)).toContain('"bought":false');
+    }
+  });
+  it("shows the newest search, and gives its place to nothing", async () => {
+    expect(queries((await turn([step(find("creatine")), step(find("creatine capsules")), final("Ready.")])).last.blocks)).toEqual([["products", "creatine capsules"]]);
+    const chart = await turn([step(find("creatine")), step(call("show_chart", { chart: "weight_trend", days: 30 })), final("Ready.")]);
+    expect(queries(chart.last.blocks)).toEqual([["products", "creatine"]]);
+    const { last, heard } = await turn([step(call("quick_replies", { options: ["Yes", "No"] }), find("creatine")), final("Which one?")]); expect(queries(last.blocks)).toEqual([["quick_replies"]]); expect(heard(1)).toContain("the products were not shown");
+  });
+  it("without a card, asks once for a true answer, and then says it itself", async () => {
+    const card = await turn([final("I ordered it for you."), step(find("creatine")), final("Ready.")]); expect(card.heard(1)).toContain("You cannot buy"); expect(queries(card.last.blocks)).toEqual([["products", "creatine"]]);
+    const stubborn = await turn([final("I ordered it for you."), final("Your order is placed.")]); expect(stubborn.asked).toBe(2); expect(stubborn.last.content).toBe(NOT_BOUGHT);
+    const both = await turn([final("I ordered it. You have 40 g protein left."), final("Ordered! You have 40 g protein left.")], { text: "order creatine, and how much protein is left?" }); expect(both.last.content).toBe(`${NOT_BOUGHT} You have 40 g protein left.`);
+    expect((await turn([final("Done!"), final("All set!")])).last.content).toBe(NOT_BOUGHT); expect((await turn([final("Which size do you want to order?")])).asked).toBe(1);
+  });
+  it("says the truth about both when they ask to post and to buy", async () => {
+    const text = "post my lunch and order me creatine", post = call("draft_post", { caption: "Lunch." });
+    const posted = await turn([step(post), final("Your post is ready. I ordered your creatine."), final("I ordered your creatine.")], { text });
+    expect(posted.last.blocks?.map((b) => b.kind)).toEqual(["post_draft"]); expect(posted.last.content).toBe(`${postReady({})} ${NOT_BOUGHT}`);
+    const found = await turn([step(find("creatine")), final("I posted your lunch."), final("I posted your lunch.")], { text });
+    expect(queries(found.last.blocks)).toEqual([["products", "creatine"]]); expect(found.last.content).toBe(`${PRODUCTS_READY} ${NOT_POSTED.split(/(?<=\.) /)[0]}`);
+  });
+  it("keeps the card and its words when the rest of the answer does not pass the food rules", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { last } = await turn([step(find("creatine")), ...Array.from({ length: 4 }, () => final("Try wheat bread with pasta tonight."))], { rules: GLUTEN, text: "order creatine. what should I eat next?" });
+    expect(queries(last.blocks)).toEqual([["products", "creatine"]]); expect(last.content.startsWith(PRODUCTS_READY)).toBe(true); expect(last.content).not.toContain("Try wheat bread");
+  });
+  it("knows a turn later what the card was about, and does not take it for a post", async () => {
+    const row = (seq: number, role: string, content: string, tool_calls: unknown = null) => ({ id: UUID(700 + seq), thread_id: UUID(800), user_id: `shop-${user + 1}`, seq, role, content, tool_calls, deflected: false, created_at: "2026-09-21T15:00:00Z" });
+    const stored = () => [row(1, "user", "order creatine"), row(2, "assistant", PRODUCTS_READY, { blocks: [{ kind: "products", v: 1, id: "c", at: "2026-09-21T15:00:00.000Z", searches: [{ query: "creatine" }] }] })];
+    const { heard, last, asked } = await turn([final("Which size?")], { text: "a cheaper one", stored: stored() });
+    expect(heard(0)).toContain("[a card with products from shops: creatine]"); expect([last.content, asked]).toEqual(["Which size?", 1]);
+    const post = await turn([final("Your post is on the card."), final("Your post is on the card.")], { text: "post my lunch", stored: stored() }); expect(post.last.content).toBe(NOT_POSTED);
+  });
+});
