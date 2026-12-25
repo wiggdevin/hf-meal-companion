@@ -1,6 +1,6 @@
 "use client";
 /** The phone's side of /api/chefs. Online only: nothing of it is kept on the device. */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { httpUserError, jsonInit, readBodyOrEmpty } from "@/lib/client-http";
 import { accountFetch, currentAccountOrNull, isCurrent, onAccountGone, onAccountReady, type AccountHandle } from "@/lib/device/account";
 import { formatUnknownError } from "@/lib/errors/user-message";
@@ -24,35 +24,39 @@ export async function askChefs<T>(path: string, body?: object, h: AccountHandle 
 /** `clashes` counts the answers that were refused because the row had changed; a form on the old row starts again with it. */
 type State<T> = { data: T | null; at: string | null; off: boolean; error: string | null; clash: string | null; clashes: number };
 const NOTHING = { data: null, at: null, off: false, error: null, clash: null, clashes: 0 };
-/** One page's data. With another `path`, such as a longer page, the old data stays until the new one is here (`loading`). `send` posts, keeps the answer as the new data and returns null, or says in words what is wrong. When
- *  the row had changed it reads the page again first, so the next try is made on what the person sees. `again` may give the
- *  body to send once more at once, for a change that has nothing to do with what the person wrote. */
+/** One page's data. With another `path`, such as a longer page, the old data stays until the new one is here (`loading`), and
+ *  an answer for the old path that comes late is not kept. `send` posts, keeps the answer as the new data and returns null, or
+ *  says in words what is wrong. When the row had changed it reads the page again first, with the row of the body (`also`)
+ *  wherever it went, so the next try is made on what the person sees. `again` may give the body to send once more at once,
+ *  for a change that has nothing to do with what the person wrote. */
 export function useChefs<T>(path: string, again?: (body: object, was: T, now: T) => object | null) {
-  const [state, setState] = useState<State<T>>(NOTHING);
+  const [state, setState] = useState<State<T>>(NOTHING), now = useRef<{ path: string; read?: (h: AccountHandle | null) => void }>({ path });
   const read = useCallback((h: AccountHandle | null) => {
     void askChefs<T>(path, undefined, h).then((got) => {
-      if (h && !isCurrent(h)) return;
+      if ((h && !isCurrent(h)) || now.current.path !== path) return;
       setState((was) => (got.ok ? { ...NOTHING, data: got.value, at: path } : { ...was, off: got.off, error: got.words }));
     });
   }, [path]);
   useEffect(() => {
+    now.current = { path, read };
     const ready = onAccountReady(read), gone = onAccountGone(() => setState(NOTHING));
     return () => { ready(); gone(); };
-  }, [read]);
-  const send = async (body: object): Promise<string | null> => {
+  }, [path, read]);
+  const send = async (body: object & { id?: string }): Promise<string | null> => {
     const h = currentAccountOrNull(); let got = await askChefs<T>(path, body, h);
     if (!got.ok && got.changed) {
-      const latest = await askChefs<T>(path, undefined, h);
+      const latest = await askChefs<T>(body.id ? `${path}&also=${body.id}` : path, undefined, h);
       if (!latest.ok) return got.words;
       const next = state.data && again ? again(body, state.data, latest.value) : null;
       if (next) got = await askChefs<T>(path, next, h);
-      if (!got.ok && h && isCurrent(h)) {
+      if (!got.ok && h && isCurrent(h) && now.current.path === path) {
         setState((was) => ({ ...NOTHING, data: latest.value, at: path, clash: next ? null : LATEST, clashes: was.clashes + (next ? 0 : 1) }));
       }
       if (!got.ok && !next) return LATEST;
     }
     if (!got.ok) return got.words;
-    if (h && isCurrent(h)) setState((was) => ({ ...NOTHING, data: got.value, at: path, clashes: was.clashes }));
+    if (now.current.path !== path) now.current.read?.(h); // a longer page was asked for meanwhile
+    else if (h && isCurrent(h)) setState((was) => ({ ...NOTHING, data: got.value, at: path, clashes: was.clashes }));
     return null;
   };
   return { ...state, loading: state.at !== path && state.error === null, send, retry: () => { setState(NOTHING); read(currentAccountOrNull()); } };

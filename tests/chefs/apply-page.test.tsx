@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** Become a chef partner: one question at a time, saved after each, and later the chef's own listing. */
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import ChefApply from "@/components/chefs/ChefApply";
 import { CHEF_TERMS } from "@/lib/chefs/terms";
@@ -85,6 +85,15 @@ describe("the chef application page", () => {
     await open("We have your application");
     const row = screen.getByText("Background check").closest(".list-row")!.textContent;
     expect([row?.includes(label), row?.includes("Until")]).toEqual([true, dated]);
+  });
+  it("calls a check refused only for the name the chef has now", async () => {
+    const no = (more: Partial<MyChef["checks"][number]> = {}) => ({ kind: "identity" as const, state: "refused" as const, issuer: null, reference: null, expiresOn: null, person: "Test Person", fits: true, ...more });
+    const other = { person: "Other Name", fits: false };
+    for (const [checks, missing, label] of [[[no()], ["identity"], "Not accepted"], [[no(other)], ["identity"], "We call you"],
+      [[no(other), no({ state: "verified" as const })], [], "Checked"]] as [MyChef["checks"], MyChef["missing"], string][]) {
+      cleanup(); server(me(mine({ missing, checks }))); await open("We have your application");
+      expect(screen.getByText("ID").closest(".list-row")!.textContent).toBe(`ID${label}`);
+    }
   });
   it("keeps saying what the reviewer asked for until the chef sends it", async () => {
     const note = "Please lower the price.";

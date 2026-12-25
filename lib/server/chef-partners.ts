@@ -45,7 +45,7 @@ const SAID: Record<string, [status: number, message: string]> = {
   chef_unchecked: [409, "Not every check is done yet."],
   chef_expired: [409, "This paper has run out. The chef has to send a new one."],
   chef_note: [400, "Write the chef a note first."],
-  chef_not_live: [409, "Only an approved chef can be featured."],
+  chef_not_live: [409, "Only an approved chef can be featured or paused."],
 };
 type DbError = { code?: string; message?: string };
 function fail(what: string, error: DbError): never {
