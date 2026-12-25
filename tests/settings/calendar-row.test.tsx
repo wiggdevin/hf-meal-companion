@@ -142,3 +142,11 @@ it("looks again when they come back to the app, and an old note goes when it is 
   answers(ON); turn("visible"); expect(await screen.findByText(/^Connected\./)).toBeTruthy(); expect(screen.queryByRole("alert")).toBeNull(); expect(fetcher).toHaveBeenCalledTimes(2);
   cleanup(); fireEvent(document, new Event("visibilitychange")); expect(fetcher).toHaveBeenCalledTimes(2); vi.restoreAllMocks();
 });
+
+it("stays disconnected when an older answer comes late", async () => {
+  await show(ON); let late = (_: Response) => {}; fetcher.mockReturnValueOnce(new Promise<Response>((resolve) => { late = resolve; }));
+  fireEvent(document, new Event("visibilitychange")); expect(fetcher).toHaveBeenCalledTimes(2);
+  fireEvent.click(button("Disconnect Google Calendar")); answers({ revoked: false }); fireEvent.click(button("Disconnect now Google Calendar")); await waitFor(() => button("Connect"));
+  await act(async () => { late(Response.json(ON)); await new Promise((r) => setTimeout(r, 20)); }); button("Connect"); expect(screen.getByRole("alert").textContent).toContain("Google did not confirm it");
+  answers(ON); fireEvent(document, new Event("visibilitychange")); expect(await screen.findByText(/^Connected\./)).toBeTruthy();
+});

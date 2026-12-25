@@ -39,7 +39,7 @@ function cameBack(): string | null {
 }
 
 export default function CalendarRow() {
-  const online = useOnline(), row = useRef<HTMLDivElement>(null), connect = useButtonStatus(), answer = useRef<string | null | undefined>(undefined);
+  const online = useOnline(), row = useRef<HTMLDivElement>(null), connect = useButtonStatus(), answer = useRef<string | null | undefined>(undefined), forgets = useRef(0);
   const [status, setStatus] = useState<CalendarStatus | null>(null), [note, setNote] = useState<ReactNode>(null);
   const [asked, ask] = useReducer((n: number) => n + 1, 0);
   // They can connect it in Safari and come back to the app.
@@ -50,10 +50,11 @@ export default function CalendarRow() {
   useEffect(() => {
     if (answer.current === undefined) answer.current = cameBack();
     if (!online) return;
-    let live = true, later: ReturnType<typeof setTimeout> | undefined;
+    const before = forgets.current; let live = true, later: ReturnType<typeof setTimeout> | undefined;
     const off = onAccountGone(() => { live = false; setStatus(null); setNote(null); });
     void request<CalendarStatus>("GET").then((next) => {
-      if (!live) return;
+      // An answer that was on its way when they disconnected is old.
+      if (!live || before !== forgets.current) return;
       setStatus(next);
       // The address holds only what Google sent back. Whether it is connected is what the server says.
       if (answer.current && answer.current !== "connected" && (!next.connected || next.lost)) setNote(CAME_BACK.get(answer.current) ?? AGAIN);
@@ -73,7 +74,7 @@ export default function CalendarRow() {
   };
   const forget = async () => {
     const { revoked } = await request<{ revoked: boolean }>("DELETE");
-    setStatus({ configured: true, connected: false, lost: false }); row.current?.focus();
+    forgets.current += 1; setStatus({ configured: true, connected: false, lost: false }); row.current?.focus();
     setNote(revoked ? null : <>The app forgot your calendar, but Google did not confirm it. Remove the app in{" "}
       <a href={CONNECTIONS} target="_blank" rel="noreferrer" className="underline">your Google account</a> too.</>);
   };
