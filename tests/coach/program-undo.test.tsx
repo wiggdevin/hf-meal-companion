@@ -60,8 +60,8 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const tap = (name: string | RegExp) => fireEvent.click(screen.getAllByRole("button", { name })[0]);
 const week = () => ({ schedule: readAccountItem(h, SCHEDULE_KEY), program: readAccountItem(h, PROGRAM_DOC_KEY) });
-const card = () => document.querySelector<HTMLElement>("[data-program-builder-slot]");
-// The page of the builder can still be on its way out, with a Close of its own.
+// Only the card: the page of the builder, which has the same mark, can still be on its way out.
+const card = () => document.querySelector<HTMLElement>("section[data-program-builder-slot]");
 const closeCard = () => fireEvent.click(within(card()!).getByRole("button", { name: "Close" }));
 const review = () => {
   tap(/Get stronger/); tap("Continue"); tap(/Some experience/); tap("Continue"); tap("Review plan");
