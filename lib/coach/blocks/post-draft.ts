@@ -22,19 +22,3 @@ export function postDraftLine(blocks: unknown): string | null {
   const drafts = (Array.isArray(blocks) ? blocks : []).flatMap((b) => { const p = postDraftBlockV1Schema.safeParse(b); return p.success ? [p.data] : []; });
   return drafts.length ? `[post on a card, for them to publish: ${drafts[0].caption}]` : null;
 }
-
-/** The words under a post card are always these: the card has the post, and only their tap publishes it. */
-export const POST_READY = "Your post is on the card. Change what you like. Nothing is posted until you tap Publish.";
-const ASKED = /\bpost(?:s|ed|ing)?\b(?![\s-]?(?:work|train|exercise|ride|run|race|gym|meal))|\b(?:publish|upload)(?:es|s|ed|ing)?\b|\b(?:community|instagram|facebook|tiktok)\b|\bshar(?:e|ing)\b.*\b(?:photos?|pictures?|pics?|meals?|breakfast|lunch|dinner)\b/i;
-const ABOUT = /\b(?:your (?:\w+ )?(?:post|photo|picture)|community|instagram|facebook|tiktok)\b/i;
-const NOT = /\b(?:not|never|nothing|cannot|no|once|until|before|when|after|if|you(?:['’]ve| have)?|who|they|others?)\b[^,;]*$|\b(?:your|the|an?|recently)\s+$|n['’]t\b[^,;]*$/i;
-const CLAIM = /\b(?:posted|published|shared|uploaded)\b|(?:\b(?:is|are|went|goes|now)|['’]s)\s+(?:now\s+)?(?:live|up|out)\b|(?:\b(?:now|is|it)|['’]s)\s+(?:now\s+)?(?:in|on)\s+(?:the\s+)?(?:community|instagram|facebook|tiktok|card)\b/i;
-const DONE = /^(?:\W|\b(?:done|ok(?:ay)?|all set|yes|great|sure|and|its?|s|i|ve|have|has|been|is|just|already|now|went|ahead)\b)*(?:posted|published)(?:\W*$|\s+(?:it|that|this|them|your)\b)/i;
-/** The coach cannot publish, and here no card has a post either: an answer that says so is never true. */
-export const claimsPosted = (text: string, asked: string): boolean => text.split(/[.!?\n]+/).some((s) => {
-  if (DONE.test(s)) return true;
-  const claim = ASKED.test(asked) || ABOUT.test(text) ? CLAIM.exec(s) : null;
-  return claim !== null && !NOT.test(s.slice(0, claim.index));
-});
-export const POST_CORRECTION = "SYSTEM: You cannot publish, nothing is posted, and no card has a post. Call draft_post to put one on a card, or say plainly that you did not.";
-export const NOT_POSTED = "I have not posted anything. I can write a post for Community, and you publish it with a tap.";
