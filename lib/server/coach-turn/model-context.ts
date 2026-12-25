@@ -48,7 +48,7 @@ export async function prepareModelTurn(
   return {
     env: { context, blockContext: { admin, userId, date: today, tz: clock.tz, context, profile: kit.profile, newId, ...kit.blocks, ...deps.blocks },
       intent: intentResult ? { intent: intentResult.intent, confidence: intentResult.confidence } : null,
-      lastCoachMessage: history.messages.findLast((m) => m.role === "assistant")?.content ?? null },
+      lastCoachMessage: history.messages.findLast((m) => m.role === "assistant")?.content ?? null, postCard: history.messages.some((m) => m.card) },
     transcript,
   };
 }
