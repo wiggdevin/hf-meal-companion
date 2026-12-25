@@ -15,8 +15,8 @@ const input = z.object({
   instead: z.literal(true).optional(),
 });
 type Input = z.infer<typeof input>;
-/** The planned meal that the log took the place of, for Undo: how the slot was, how that left it (`slotState`), and the time of its mark. */
-export type TookPlace = { slot: SlotId; previous: SlotOverride | null; left: string; eatenAt: string };
+/** The planned meal that the log took the place of, for Undo: how the slot was, how that left it (`slotState`), the time of its mark, and the logs that were there before (`beside`). */
+export type TookPlace = { slot: SlotId; previous: SlotOverride | null; left: string; eatenAt: string; beside?: string[] };
 /** A word, because a number in its place could be how many they ate. */
 const WORDS = ["at", "note", "instead"] as const, isInstead = (value: unknown, key: string) =>
   typeof value === "string" && (key === "instead" ? /^\W*(?:instead|in place)\b/i : /^\W*instead\W*$/i).test(value);

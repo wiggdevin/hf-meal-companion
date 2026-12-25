@@ -9,8 +9,8 @@ import { inPlaceOfPlan } from "@/lib/coach/apply-instead";
 import { isServerUndoable } from "@/lib/coach/undo-types";
 import { bindAccount } from "@/lib/device/account";
 import type { LogCommitRequest } from "@/lib/log/contract";
-import { forgetLoggedEntry } from "@/lib/log/delete-entry";
 import { resetLiveCommits } from "@/lib/log/live-commits";
+import { unlogEntry } from "@/lib/log/plan-again";
 import { saveEatenSlot, saveItemOverride } from "@/lib/plan-day-client";
 import { EATEN_LOGGED_NAME } from "@/lib/plan/eaten-estimate";
 import { resolveDay } from "@/lib/resolve";
@@ -84,6 +84,17 @@ describe("I had a burger instead", () => {
   it("gives back the meal that the person made", async () => {
     await saveItemOverride(DATE, LUNCH, OWN as never); const a = burger(), done = await run(a); expect(plate().lines).toEqual([]); await takeBack(a, done); expect(plate()).toEqual({ name: "Tuna toast", eaten: false, lines: ["150 g Tuna"] });
   });
+  it("gives the meal back too when a drink was in the log next to it before", async () => {
+    await saveItemOverride(DATE, LUNCH, OWN as never); const at = `${DATE}T12:10:00.000Z`; await saveEatenSlot(DATE, LUNCH, at, at); await run(burger({ title: "Shake", instead: undefined })); expect(kcal()).toBe(680);
+    const a = burger(), done = await run(a); expect(kcal()).toBe(1000); await takeBack(a, done); expect([logged(), plate().name, getDay(DATE)!.eaten![LUNCH], kcal()]).toEqual([["Shake"], "Tuna toast", at, 680]);
+    const b = burger(), again = await run(b), c = burger({ title: "Wrap" }); await run(c); await takeBack(b, again); expect(logged()).toEqual(["Shake", "Wrap"]); expect(plate()).toMatchObject({ name: EATEN_LOGGED_NAME, eaten: true });
+  });
+  it("takes the place of a wrong log that goes in the same answer, and Undo of both gives each back", async () => {
+    const before = plate(); await run(burger()); const right = burger({ title: "Wrap" }), wrong = { kind: "delete_entry", actionId: crypto.randomUUID(), flagged: [], entryId: getDay(DATE)!.extras![0].id, what: "Burger" } as CoachAction;
+    const gone = await applyCoachAction(wrong, { owner: A, rules: STAMP, tz: "UTC", fetchImpl, next: [right] }); expect(plate()).toMatchObject({ name: EATEN_LOGGED_NAME, eaten: true });
+    const done = await run(right); expect([logged(), kcal(), plate().eaten]).toEqual([["Wrap"], 500, true]);
+    await takeBack(right, done); expect(plate()).toEqual(before); await takeBack(wrong, gone); expect([logged(), kcal()]).toEqual([["Burger"], 500]); expect(plate()).toMatchObject({ name: EATEN_LOGGED_NAME, eaten: true });
+  });
   it("works with no connection, also when the plan cannot be read", async () => {
     online = false; mocks.eligible.mockRejectedValue(new Error("offline")); const before = plate(), a = burger(), done = await run(a);
     expect(done).toMatchObject({ status: "applied", notices: [SAID] }); expect(plate()).toMatchObject({ eaten: true, lines: [] }); expect(kcal()).toBe(500); await takeBack(a, done); expect(plate()).toEqual(before); expect(logged()).toEqual([]);
@@ -110,7 +121,7 @@ describe("what stays as it is", () => {
     await takeBack(b, second); expect(logged()).toEqual([]); expect(plate()).toEqual(before); expect(kcal()).toBe(0);
   });
   it("gives the plan back when the log is deleted on Today, and the right log can take the place then", async () => {
-    const before = plate(); await run(burger()); await forgetLoggedEntry(DATE, getDay(DATE)!.extras![0].id, h); expect(plate()).toEqual(before);
+    const before = plate(); await run(burger()); await unlogEntry(DATE, getDay(DATE)!.extras![0].id, h); expect(plate()).toEqual(before);
     expect(await run(burger({ title: "Wrap" }))).toMatchObject({ notices: [SAID] }); expect(plate()).toMatchObject({ eaten: true, lines: [] });
   });
   it("removes only the log in Undo when the meal changed since", async () => {
