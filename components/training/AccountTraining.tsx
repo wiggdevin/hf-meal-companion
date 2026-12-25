@@ -5,14 +5,14 @@ import "@/app/jados-train.css";
 import Button from "@/components/ui/Button";
 import Notice from "@/components/ui/Notice";
 import { type AccountHandle } from "@/lib/device/account";
+import { localDateOf } from "@/lib/health/daily";
 import { localIsoDate, todayIso } from "@/lib/settings/date";
 import { timeText, titleText } from "@/lib/training/figures";
 import type { ProgramDayDoc, ProgramDoc } from "@/lib/training/program-builder";
 import type { ProgramTemplate } from "@/lib/training/program-library";
-import { plannedOn } from "@/lib/training/schedule";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
 import type { Equipment } from "@/lib/training/strength-program";
-import { countsToday, type DayCard } from "@/lib/training/week-calendar";
+import { countsFor, countsToday, type DayCard } from "@/lib/training/week-calendar";
 import { useOnline } from "@/lib/use-online";
 import CoachCorner, { CoachSheets } from "./coach/CoachCorner";
 import NextMealRow from "./NextMeal";
@@ -62,7 +62,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   const today = useToday();
   if (picked === today) setPicked(null); // The day that was chosen has come, and goes with midnight like any today.
   const calendar = useCalendar(h, view, today);
-  const { program: activeProgram } = calendar, planned = plannedOn(calendar.schedule, today);
+  const { program: activeProgram } = calendar;
   const sessions = view.sessions ?? [];
   const shown = shownSession(sessions, chosen !== null && !view.ended.includes(chosen) ? chosen : null);
   const liveId = shown && isLive(shown.session) ? shown.session.id : null;
@@ -119,7 +119,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   };
   const running = isRunning(calendar), week = hasWeek(calendar);
   const coach = <CoachCorner h={h} store={store} tz={tz} />;
-  const food = <YourDay h={h} view={view} program={activeProgram} planned={planned} slots={calendar.slots} />;
+  const food = <YourDay h={h} view={view} c={calendar} />;
   const problem = (inMore: boolean) => startRefusal?.inMore === inMore && startRefusal.why ? <AlertLine text={startRefusal.why.message} /> : null;
   // In the place of the week while nothing is planned, and under a week that is planned by hand.
   const picker = !running && <section aria-label="Pick a program" className="flex flex-col gap-4">
@@ -141,11 +141,10 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
         title={`${titleText({ kind: session.kind, title: session.details.title })} in progress, started ${timeText(session.startedAt, session.tz)}`}
         action={{ label: "Open it", onClick: () => setChosen(session.id) }}>
         This session is open as well. Open it to go on with it, finish it or discard it.</Notice>)}
-      {shown && <FinishMoment key={`done:${shown.session.id}`} h={h} held={shown} sessions={sessions} recent={view.recent} program={activeProgram}
-        planned={planned} today={today} arrived={arrived === shown.session.id} onClose={close} />}
+      {shown && <FinishMoment key={`done:${shown.session.id}`} h={h} held={shown} sessions={sessions} recent={view.recent} c={calendar} arrived={arrived === shown.session.id} onClose={close} />}
       {shown?.session.status === "finished" && <NextMealRow h={h} held={shown} />}
       {shown && <div key={shown.session.id} ref={session} tabIndex={-1} role="group" className="flex flex-col gap-4 outline-none"
-        aria-label={titleText({ kind: shown.session.kind, title: shown.session.details.title })}><SessionView store={store} held={shown}
+        aria-label={titleText({ kind: shown.session.kind, title: shown.session.details.title })}><SessionView store={store} held={shown} planDate={shown.session.id === liveId ? countsFor(calendar, { kind: shown.session.kind, name: shown.session.details.title, date: localDateOf(shown.session.startedAt, shown.session.tz) })[0] : null}
         onFinished={() => { setChosen(shown.session.id); setArrived(shown.session.id); }} onDiscarded={() => setChosen(null)}
         onClose={close} /></div>}
       {shown && <SendState store={store} held={shown} reached={view.reached} announce={arrived === shown.session.id} />}

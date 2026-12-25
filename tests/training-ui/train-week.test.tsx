@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 /** The week on Train: go to any day, see what comes and how an exercise grows, and start a program with one tap. Synthetic data only. */
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { writeAccountItem } from "@/lib/device/account-storage";
 import { loadStore, saveStore } from "@/lib/store";
 import { PROGRAM_DOC_KEY, readActiveProgram } from "@/lib/training/active-program";
 import { makeEndurancePlan } from "@/lib/training/endurance-plan";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
+import type { TrainingView } from "@/components/training/store";
+import { useCalendar } from "@/components/training/week/TrainWeek";
+import { liftPath } from "@/lib/training/week-calendar";
 import { button, FAILED, finishedLift, h, openRow, openTrain, sees, setUp, tap, type, wait } from "./_harness";
 
 setUp({ ny: true }); // Wednesday, 10 March 2027.
@@ -44,6 +47,13 @@ describe("the week", () => {
     program(0); await openTrain(); await day("Today, Rest");
     fireEvent.click(await within(week()).findByRole("button", { name: "Mon, 8, Lower A, missed" })); const card = await day("Mon 8, Lower A");
     expect(card.textContent).toContain("Missed"); await tap("Do it today"); await button("Finish lift"); expect(screen.getByRole("heading", { name: "Lower A" })).toBeTruthy();
+  });
+  it("calls nothing missed on the last day of a full list, which may end in the middle of it", () => {
+    program(2, "2027-02-08"); const rows = Array.from({ length: 20 }, (_, n) => ({ id: `r${n}`, kind: "run" as const, title: null, tz: "America/New_York", rev: 1, startedAt: `2027-02-${28 - n}T15:00:00Z`, endedAt: `2027-02-${28 - n}T15:30:00Z` }));
+    const held = (recent: TrainingView["recent"]) => renderHook(() => useCalendar(h, { ...none, recent }, "2027-03-10")).result.current, none: TrainingView = { sessions: [], unavailable: false, reached: true, unreadable: null, recent: [], ended: [], endedMeta: {} };
+    const states = (recent: TrainingView["recent"]) => liftPath(held(recent), "Lower A", "Goblet squat").map((w) => w.state);
+    rows[19] = { ...rows[19], startedAt: "2027-02-10T15:00:00Z", endedAt: "2027-02-10T15:30:00Z" };
+    expect(states(rows)).toEqual(["unknown", "missed", "missed", "missed"]); expect(states(rows.slice(1))).toEqual(["missed", "missed", "missed", "missed"]);
   });
   it("a day that was chosen before it came goes with midnight", async () => {
     program(3); await openTrain(); fireEvent.click(await within(week()).findByRole("button", { name: "Thu, 11, Lower A, planned" })); await day("Thu 11, Lower A");

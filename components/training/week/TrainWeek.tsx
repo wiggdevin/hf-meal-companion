@@ -26,7 +26,8 @@ export function useCalendar(h: AccountHandle, view: TrainingView, today: string)
   const enduranceRaw = useSyncExternalStore(subscribeSchedule, () => storedEndurance(h), () => "[]");
   return useMemo(() => {
     const { sessions, recent, reached } = view, program = parseProgramDoc(programRaw), endurance = JSON.parse(enduranceRaw) as EndurancePlan[], trained = finishedSessions(sessions ?? [], recent);
-    const oldest = recent.at(-1), knownFrom = !reached ? null : oldest && recent.length >= WHOLE_LIST ? localDateOf(oldest.startedAt, oldest.tz) : "0000-01-01";
+    const oldest = recent.at(-1), knownFrom = !reached ? null
+      : oldest && recent.length >= WHOLE_LIST ? shiftCalendarDay(localDateOf(oldest.startedAt, oldest.tz), 1) : "0000-01-01"; // The list may end in the middle of a day.
     return { today, program, slots: program ? planSlots(program, trained) : [], schedule: parseSchedule(scheduleRaw), endurance, runs: runSlots(endurance, trained),
       trained, knownFrom, distanceUnit: preferredDistance(h) };
   }, [h, view, today, programRaw, scheduleRaw, enduranceRaw]);

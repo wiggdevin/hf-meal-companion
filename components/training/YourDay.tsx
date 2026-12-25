@@ -3,14 +3,12 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import RuleMark from "@/components/ui/RuleMark";
 import Button, { buttonClasses } from "@/components/ui/Button";
-import { workoutOn } from "@/lib/training/active-program";
 import type { AccountHandle } from "@/lib/device/account";
 import { savePlanDay } from "@/lib/plan-day-client";
 import { dayHasPartialNutrition } from "@/lib/resolve";
 import { resolveTargets } from "@/lib/targets";
-import { adjustmentNote, daySentence, easeOff, finishedOn, isUnadjusted, isMealNow, mealsAhead, restDayFood, todaysWorkout } from "@/lib/training/day-brief";
-import type { ProgramDoc } from "@/lib/training/program-builder";
-import type { PlanSlot } from "@/lib/training/week-calendar";
+import { adjustmentNote, daySentence, easeOff, isUnadjusted, isMealNow, mealsAhead, restDayFood } from "@/lib/training/day-brief";
+import { workoutOf, type Calendar } from "@/lib/training/week-calendar";
 import type { StoredDay } from "@/lib/types";
 import { focusAfter } from "./place";
 import { BUSY } from "./sets";
@@ -19,7 +17,7 @@ import { AlertLine } from "./ui";
 import { todayIso } from "@/lib/settings/date";
 import { hasTargets, readDynamic, useDayNow, useFoodToday, useRecovery, type DayNow } from "./useFoodToday";
 
-type Props = { h: AccountHandle; view: TrainingView; program: ProgramDoc | null; planned: string | null; slots: readonly PlanSlot[] };
+type Props = { h: AccountHandle; view: TrainingView; c: Calendar };
 
 /** Whether today's food goes with today's training, and what to do about it. Nothing where there is nothing to say. */
 export default function YourDay(props: Props) {
@@ -27,13 +25,11 @@ export default function YourDay(props: Props) {
   return hasTargets(day) ? <Card {...props} now={day} again={again} /> : null;
 }
 const LINK = "inline-flex min-h-11 items-center underline underline-offset-4";
-function Card({ h, view, program, planned, slots, now, again }: Props & { now: DayNow; again: () => void }) {
+function Card({ h, view, c, now, again }: Props & { now: DayNow; again: () => void }) {
   const { today, store, minutes, pass } = now;
   const [save, setSave] = useState<"saving" | string | null>(null);
   const [said, setSaid] = useState(""); const words = useRef<HTMLElement>(null);
-  // A workout done a day early is not asked for again on its own day.
-  const early = slots.some((s) => s.date === today && s.done !== null && s.done.date !== today);
-  const workout = todaysWorkout(early ? null : workoutOn(program, planned, today), finishedOn(today, view.sessions ?? [], view.recent));
+  const workout = workoutOf(c, today);
   const override = store.days[today]?.dayTypeOverride;
   const food = useFoodToday(h, now);
   // What the account has of today's sessions decides its adjustment: a corrected time or a late send is a new question.

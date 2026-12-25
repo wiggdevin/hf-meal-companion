@@ -3,7 +3,7 @@ import type { Trained } from "@/lib/training/day-brief";
 import { makeEndurancePlan, toggleEasier } from "@/lib/training/endurance-plan";
 import { buildProgramFromTemplate, toggleProgramWeekday } from "@/lib/training/program-builder";
 import type { LiftedExercise } from "@/lib/training/schema";
-import { countsToday, dayCard, liftPath, nextCard, planSlots, runSlots, weekCards, type Calendar } from "@/lib/training/week-calendar";
+import { countsFor, countsToday, dayCard, liftPath, nextCard, planSlots, runSlots, weekCards, workoutOf, type Calendar } from "@/lib/training/week-calendar";
 
 // Monday 2027-03-01, on Mondays, Tuesdays, Thursdays and Saturdays.
 const doc = buildProgramFromTemplate("strength-foundation", { today: "2027-03-01", days: 4 });
@@ -58,6 +58,14 @@ describe("a week on the calendar", () => {
     const trained = [run("2027-03-02", "Easy Run"), run("2027-03-05", "Steady run")], c = cal("2027-03-06", trained, { program: hybrid, slots: planSlots(hybrid, trained), endurance: [makeEndurancePlan("2027-03-03", "run", null)] });
     expect(dayCard(c, "2027-03-06")).toMatchObject({ state: "now", title: "Steady Run" }); expect([dayCard(c, "2027-03-02").state, dayCard(c, "2027-03-05").state]).toEqual(["done", "done"]);
   });
+  it("a run or a ride with the name of a lift is not that lift, on no day", () => {
+    for (const kind of ["run", "ride"] as const) for (const date of ["2027-03-01", "2027-03-02"]) expect(cal("2027-03-03", [did(date, "Full Body A", { kind, lifts: null })]).slots.some((s) => s.done)).toBe(false);
+    expect(countsFor(cal("2027-03-03", []), { kind: "run", name: "Full Body A", date: "2027-03-03" })).toEqual([]);
+  });
+  it("says for which date of the program a lift counts, also across the end of a week", () => {
+    const c = cal("2027-03-07", [did("2027-03-01", "Full Body A")]), on = (name: string) => countsFor(c, { kind: "lift", name, date: "2027-03-07" });
+    expect(on("Full Body A")).toEqual(["2027-03-08"]); expect(on("Strength Foundation · Full Body A")).toEqual(["2027-03-08"]); expect(on("Full Body D")).toEqual(["2027-03-06"]); expect(on("Curls")).toEqual([]);
+  });
   it("offers an open day for today only where it would count for that day", () => {
     const c = cal("2027-03-10", [did("2027-03-01", "Full Body A"), did("2027-03-08", "Full Body A")]), counts = (date: string) => countsToday(c, dayCard(c, date));
     expect(["2027-03-02", "2027-03-04", "2027-03-06", "2027-03-09", "2027-03-11", "2027-03-13", "2027-03-15"].map(counts)).toEqual([false, false, true, true, true, false, false]);
@@ -84,6 +92,16 @@ describe("a week on the calendar", () => {
     const run = (date: string) => did(date, null, { kind: "run", distanceM: 5200, lifts: null });
     expect(dayCard(cal("2027-03-04", [run("2027-03-02")]), "2027-03-02")).toMatchObject({ state: "done", kind: "run", title: "Run", mark: "run", line: "5.2 km", sets: null, note: "Full Body B was planned" });
     expect(dayCard(cal("2027-03-04", [run("2027-03-04")]), "2027-03-04")).toMatchObject({ state: "now", title: "Full Body C", note: "Run done" });
+  });
+  it("tells the food around it what is still open that day, as long as that week makes it", () => {
+    const planned = (c: Calendar, date = c.today) => { const { planned: p, met, done } = workoutOf(c, date); return [p && [p.name, p.kind, p.minutes], met, done.length]; };
+    const none = { ...doc, equipment: "bodyweight" as const }, run = { endurance: [makeEndurancePlan("2027-03-04", "run", null)] };
+    expect(planned(cal("2027-03-01", [], { program: none, slots: planSlots(none, []) }))).toEqual([["Full Body A", "lift", 35], false, 0]);
+    expect(planned(cal("2027-03-15", [], { program: none, slots: planSlots(none, []) }))).toEqual([["Full Body A", "lift", 45], false, 0]); // One more set of everything.
+    expect(planned(cal("2027-03-01", [did("2027-03-01", "Full Body A")]))).toEqual([["Full Body A", "lift", 35], true, 1]);
+    expect(planned(cal("2027-03-02", [did("2027-03-01", "Full Body B")]))).toEqual([null, false, 0]); // Done a day early.
+    expect(planned(cal("2027-03-06", [did("2027-03-06", "Full Body D")], run))).toEqual([["Steady run", "run", null], false, 1]); expect(planned(cal("2027-03-05", [], run))).toEqual([null, false, 0]);
+    expect(planned(cal("2027-03-04", [], { ...run, program: null, slots: [], endurance: [makeEndurancePlan("2027-03-04", "ride", null)] }))).toEqual([["Easy ride", "ride", null], false, 0]);
   });
   it("shows the runs plan and the week planned by hand too", () => {
     const c = cal("2027-03-01", [], { endurance: [makeEndurancePlan("2027-03-01", "run", null)] });

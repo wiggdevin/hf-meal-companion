@@ -8,7 +8,7 @@ import { MovementArt } from "../ui";
 
 const weekday = (date: string) => WEEKDAYS[weekdayIndex(date)].slice(0, 3);
 export const dayName = (date: string, today: string) => date === today ? "today" : `${weekday(date)} ${Number(date.slice(8))}`;
-const away = (date: string, today: string) => {
+export const away = (date: string, today: string) => {
   const n = daysBetween(today, date);
   return n === 0 || Math.abs(n) > 6 ? "" : n === 1 ? "Tomorrow" : n === -1 ? "Yesterday" : n > 0 ? `In ${n} days` : `${-n} days ago`;
 };

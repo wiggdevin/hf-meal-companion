@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import IntervalTimer from "@/components/training/IntervalTimer";
 import { PROGRAM_DOC_KEY } from "@/lib/training/active-program";
 import { writeAccountItem } from "@/lib/device/account-storage";
-import { keepIntervalState } from "@/lib/training/device-prefs";
+import { keepIntervalState, keepPlanDate } from "@/lib/training/device-prefs";
 import { localIsoDate } from "@/lib/settings/date";
 import { shiftCalendarDay, weekdayIndex } from "@/lib/today/calendar";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
@@ -280,8 +280,14 @@ describe("LiveLift with a plan", () => {
     const today = localIsoDate(new Date()), on = (n: number) => weekdayIndex(shiftCalendarDay(today, n));
     const doc = buildProgramFromTemplate("strength-foundation", { today: shiftCalendarDay(today, -6), days: 2, weekdays: [on(1), on(3)] });
     writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(doc));
-    await openTrain(); expect((await screen.findAllByText(/^3 × 8–10/)).length).toBeGreaterThan(0); await tap("Start early"); await sees("3 × 8–10 · rest 90 s"); expect(inputVal("Reps")).toBe("8");
+    await openTrain(); fireEvent.click(await within(await screen.findByRole("region", { name: "Your week" })).findByRole("button", { name: "Thu, 11, Full Body A, planned" })); await tap("Do it today"); await sees("3 × 8–10 · rest 90 s"); expect(inputVal("Reps")).toBe("8");
     await reopen(); await sees("3 × 8–10 · rest 90 s");
+  });
+  it("one that was started from its saved routine asks for what the day it counts for asks for", async () => {
+    const doc = buildProgramFromTemplate("strength-foundation", { today: shiftCalendarDay(localIsoDate(new Date()), -6), days: 2, weekdays: [3, 5] });
+    writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(doc));
+    const { id } = await seedSession("lift", () => [{ type: "details" as const, baseRev: 1, patch: { title: `${doc.name} · ${doc.days[0].name}` } }, { type: "set_add" as const, setId: crypto.randomUUID(), exercise: "Goblet squat" }]);
+    await openTrain(); await sees("3 × 8–10 · rest 90 s"); keepPlanDate(h, id, "2027-03-18"); await reopen(); await sees("3 × 6–8 · rest 90 s"); // The day it was started for comes first.
   });
   it("offers the next movement when the planned sets are done, one left part way last, then the end of the workout", async () => {
     const doc = buildProgramFromTemplate("strength-foundation", { today: "2026-12-22" })!;

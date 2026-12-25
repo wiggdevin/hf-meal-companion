@@ -2,7 +2,7 @@
 // was done. Pure, and what it returns is plain data, so the same day can be drawn on Train and in the chat.
 import { shiftCalendarDay, weekdayIndex, WEEKDAYS } from "@/lib/today/calendar";
 import { activeProgramProgress, programOver, workoutOn } from "@/lib/training/active-program";
-import { meets, type Trained } from "@/lib/training/day-brief";
+import { meets, type TodaysWorkout, type Trained } from "@/lib/training/day-brief";
 import type { DistanceUnit } from "@/lib/training/device-prefs";
 import { enduranceName, type EndurancePlan, type Sport } from "@/lib/training/endurance-plan";
 import { distanceText, kindText } from "@/lib/training/figures";
@@ -22,8 +22,8 @@ const dayNumber = (date: string) => Math.floor(Date.parse(`${date}T12:00:00Z`) /
 export const daysBetween = (a: string, b: string) => dayNumber(b) - dayNumber(a);
 const weekNumber = (day: number) => Math.floor((day + 3) / 7); // Day 0 was a Thursday, and a week starts on Monday.
 
-/** What a date asks for: what counts on the date itself, and by which name on another. */
-type Ask = { date: string; meets: (s: Trained) => boolean; named: (name: string) => boolean };
+/** What a date asks for: what counts on the date itself, and by which name on another. A run with the name of a lift is not that lift. */
+type Ask = { date: string; kind: SessionKind; meets: (s: Trained) => boolean; named: (name: string) => boolean };
 /** Days late, in the order they are tried. The same workout of the next week is near too, so more than two days early comes last. */
 const IN_WEEK = [1, 2, 3, 4, 5, 6], NEAR = [1, -1, 2, -2, 3, 4, 5, 6, -3];
 /** The session that did each of them, every one counted once. The one of the date itself comes first, then one made up later in the same week,
@@ -35,7 +35,7 @@ function claimed(asks: readonly Ask[], trained: readonly Trained[]): (Trained | 
     for (const [s, day] of free) if (fits(s, day, i)) { out[i] = s; free.delete(s); return; }
   });
   const byName = (late: number, inWeek: boolean) =>
-    claim((s, day, i) => day - on[i] === late && s.name !== null && (!inWeek || weekNumber(day) === weekNumber(on[i])) && asks[i].named(s.name));
+    claim((s, day, i) => day - on[i] === late && s.name !== null && s.kind === asks[i].kind && (!inWeek || weekNumber(day) === weekNumber(on[i])) && asks[i].named(s.name));
   claim((s, day, i) => day === on[i] && asks[i].meets(s));
   for (const late of IN_WEEK) byName(late, true);
   for (const late of NEAR) byName(late, false);
@@ -48,14 +48,14 @@ export function planSlots(doc: ProgramDoc, trained: readonly Trained[]): PlanSlo
     const day = programDayInWeek(doc, date), plan = workoutOn(doc, null, date);
     return day && plan ? [{ date, day, plan, week: activeProgramProgress(doc, date).week }] : [];
   });
-  const done = claimed(slots.map(({ date, plan }) => ({ date, meets: (s) => meets(plan, s), named: (name) => name === plan.name || name === plan.saved })), trained.filter((s) => s.date >= doc.schedule.start));
+  const done = claimed(slots.map(({ date, plan }) => ({ date, kind: plan.kind, meets: (s) => meets(plan, s), named: (name) => name === plan.name || name === plan.saved })), trained.filter((s) => s.date >= doc.schedule.start));
   return slots.map(({ date, week, day }, i) => ({ date, week, day, done: done[i] }));
 }
 /** Every run and ride that is planned. Any run counts on a run day, and on another day only one that carries its name. */
 export function runSlots(plans: readonly EndurancePlan[], trained: readonly Trained[]): RunSlot[] {
   return plans.flatMap(({ start, sport, sessions }) => {
     const slots = sessions.map((s) => ({ date: s.date, sport, name: enduranceName(s, sport) }));
-    const done = claimed(slots.map(({ date, name }) => ({ date, meets: () => true, named: (x) => x === name })), trained.filter((s) => s.kind === sport && s.date >= start));
+    const done = claimed(slots.map(({ date, name }) => ({ date, kind: sport, meets: () => true, named: (x) => x === name })), trained.filter((s) => s.kind === sport && s.date >= start));
     return slots.map((s, i) => ({ ...s, done: done[i] }));
   });
 }
@@ -84,11 +84,19 @@ function plansOn(c: Calendar, date: string): Plan[] {
 const missedOr = (c: Pick<Calendar, "knownFrom">, date: string) => c.knownFrom !== null && date >= c.knownFrom ? "missed" as const : "unknown" as const;
 export const slotState = (c: Pick<Calendar, "today" | "knownFrom">, s: PlanSlot): Exclude<DayState, "rest"> =>
   s.done ? "done" : s.date < c.today ? missedOr(c, s.date) : s.date === c.today ? "now" : "planned";
+/** The dates of the program and of the runs plan that one more session would count for. */
+export function countsFor(c: Calendar, one: Pick<Trained, "kind" | "name" | "date">): string[] {
+  const now: Trained = { id: "", startedAt: "", endedAt: "", minutes: null, distanceM: null, lifts: null, ...one }, all = [...c.trained, now];
+  return [...(c.program ? planSlots(c.program, all) : []), ...runSlots(c.endurance, all)].filter((x) => x.done === now).map((x) => x.date);
+}
 /** Whether what a day still asks for would count for that day when it is done today. */
-export function countsToday(c: Calendar, { date, title, kind }: Pick<DayCard, "date" | "title" | "kind">): boolean {
-  if (kind === null) return false;
-  const now: Trained = { id: "", kind, name: title, date: c.today, startedAt: "", endedAt: "", minutes: null, distanceM: null, lifts: null }, all = [...c.trained, now];
-  return [...(c.program ? planSlots(c.program, all) : []), ...runSlots(c.endurance, all)].some((x) => x.date === date && x.done === now);
+export const countsToday = (c: Calendar, { date, title, kind }: Pick<DayCard, "date" | "title" | "kind">): boolean =>
+  kind !== null && countsFor(c, { kind, name: title, date: c.today }).includes(date);
+/** What training there is on a date, for the food around it: the first workout that is still open, and what was done. One that was done on another
+ *  day is not asked for again. */
+export function workoutOf(c: Calendar, date: string): TodaysWorkout {
+  const plans = plansOn(c, date), open = plans.find((p) => !p.done), done = c.trained.filter((s) => s.date === date), plan = open ?? plans.find((p) => p.done?.date === date);
+  return { planned: plan ? { name: plan.name, kind: plan.kind, minutes: plan.minutes } : null, done, met: plan ? !open : done.length > 0 };
 }
 /** A lift started from a saved routine is called "Program · Day": the day says enough. */
 const nameOf = (s: Trained) => s.name?.split(" · ").at(-1) ?? kindText(s.kind);

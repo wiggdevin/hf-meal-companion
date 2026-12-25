@@ -9,6 +9,7 @@ import { PROGRAM_DOC_KEY } from "@/lib/training/active-program";
 import { account, macrosOf, saved } from "@/lib/rebalance/__fixtures__/days";
 import { writeAccountItem } from "@/lib/device/account-storage";
 import { getDay, loadStore, saveStore } from "@/lib/store";
+import { makeEndurancePlan } from "@/lib/training/endurance-plan";
 import { SCHEDULE_KEY } from "@/lib/training/schedule";
 import type { Store } from "@/lib/types";
 import { addSet, body, button, chooseExercise, clock, finishedLift, finishLift, h, openTrain, reopen, setUp, signal, tap, tapSession, type } from "./_harness";
@@ -125,6 +126,11 @@ describe("your day", () => {
     fireEvent.click(within(screen.getByRole("region", { name: "Your week" })).getByRole("button", { name: "Fri, 12, Lower A, planned" })); await day("Fri 12, Lower A"); expect((await button("Do it today")).className).toContain("btn-secondary");
     await tap("Do it today"); await button("Finish lift"); expect(screen.getByRole("heading", { name: "Lower A" })).toBeTruthy();
   });
+  it("a run of the runs plan is today's training too, for the food and for a short night", async () => {
+    food(); writeAccountItem(h, "endurance-plan:run", JSON.stringify(makeEndurancePlan(TODAY, "run", null))); body.nights = { nights: [{ date: "2027-03-09", minutes: 320 }] }; body.dynamic = daily();
+    await openTrain(); await day("Today, Easy run"); const c = await card(); await button("Fuel today as a training day"); expect(c.textContent).toContain("There's time for Easy run before Bean stew at 6:30 pm.");
+    expect(c.textContent).toContain("Keep the pace easy."); expect(c.textContent).not.toContain("nothing is planned");
+  });
   it("without targets there is nothing about food", async () => { program(2); await openTrain(); await settled(); expect(screen.queryByRole("region", { name: "Your day" })).toBeNull(); });
 });
 describe("the finish", () => {
@@ -153,6 +159,11 @@ describe("the finish", () => {
     food(); program(2); await openTrain(); await tap("Log run"); type("Minutes", "30"); await tap("Save run");
     const done = await screen.findByRole("region", { name: "Session finished" });
     expect(done.textContent).toContain("30min"); expect(done.textContent).toContain("Next: Lower A, today."); await screen.findByText(/900 kcal left · /);
+  });
+  it("after a workout that was done early, the one after it comes next", async () => {
+    food(); program(3); await openTrain(); fireEvent.click(await within(screen.getByRole("region", { name: "Your week" })).findByRole("button", { name: "Thu, 11, Lower A, planned" }));
+    await tap("Do it today"); await button("Complete set 1"); await addSet(); await finishLift(45);
+    expect((await screen.findByRole("region", { name: "Session finished" })).textContent).toContain("Next: Lower A, Thu 18.");
   });
   it("names the adjustment only beside the target it is about, and reads a night saved meanwhile", async () => {
     const active = { status: "active", dynamic: macrosOf(2180), delta: macrosOf(180), exercise: { addedKcal: 180 }, summary: "Your lift added 180." };

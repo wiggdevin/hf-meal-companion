@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { workoutAfter, workoutOn } from "@/lib/training/active-program";
+import { workoutAfter, workoutOn, type PlannedWorkout } from "@/lib/training/active-program";
 import type { LiquidDynamicResult } from "@/lib/nutrition/liquid-dynamic-types";
 import type { NextMeal } from "@/lib/today/board";
-import { adjustmentNote, daySentence, easeOff, finishedOn, foodLeft, isUnadjusted, liftLines, liftTotals, mealsAhead, restDayFood, sleepText, todaysWorkout } from "@/lib/training/day-brief";
+import { adjustmentNote, daySentence, easeOff, finishedSessions, foodLeft, isUnadjusted, liftLines, liftTotals, mealsAhead, meets, restDayFood, sleepText, type FinishedWorkout, type TodaysWorkout } from "@/lib/training/day-brief";
 import type { ProgramDoc } from "@/lib/training/program-builder";
-import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
+import type { TrainingSession, TrainingSet, TrainingSummary } from "@/lib/training/schema";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
 
 const program = { name: "Strong", weeks: 4, schedule: { start: "2027-03-08", count: 2, weekdays: [0, 3] }, days: [
   { name: "Lower A", kind: "lift", minutes: 35, weekday: 0 }, { name: "Easy run", kind: "run", minutes: 25, weekday: 3 }] } as unknown as ProgramDoc;
 const meal = (time: string, mark: NextMeal["mark"] = null) => ({ name: "Bean stew", time, mark }) as NextMeal;
+const todaysWorkout = (planned: PlannedWorkout | null, done: FinishedWorkout[]): TodaysWorkout => ({ planned, done, met: planned === null ? done.length > 0 : done.some((d) => meets(planned, d)) });
+const finishedOn = (date: string, ...from: Parameters<typeof finishedSessions>) => finishedSessions(...from).filter((s) => s.date === date);
 const pending = todaysWorkout({ name: "Lower A", kind: "lift", minutes: 35 }, []);
 const ran = { id: "r", kind: "run", name: null, minutes: 30, endedAt: "2027-03-08T10:00:00Z" } as const;
 const macros = (kcal: number, protein = 100) => ({ kcal, protein, carbs: 0, fat: 0 });
@@ -46,6 +48,12 @@ describe("what the plan holds", () => {
     const late = lift("a", "2027-03-08", []); Object.assign(late.session, { tz: "America/New_York", startedAt: "2027-03-09T04:30:00Z", endedAt: "2027-03-09T05:20:00Z" });
     const row = { id: "c", kind: "lift" as const, title: null, tz: "America/New_York", startedAt: late.session.startedAt, endedAt: late.session.endedAt };
     expect(finishedOn("2027-03-08", [late], [row]).map((d) => d.id)).toEqual(["a", "c"]); expect(finishedOn("2027-03-09", [late], [row])).toEqual([]);
+  });
+  it("a copy on this phone gives way to a later one that the account has, but not while it has something to send", () => {
+    const held = lift("a", "2027-03-08", [set("Squat", 60, 5)]); Object.assign(held.session, { rev: 3 }); Object.assign(held, { sync: "synced" });
+    const row = (rev: number): TrainingSummary => ({ id: "a", kind: "lift", title: "Lower A", tz: "UTC", startedAt: held.session.startedAt, endedAt: held.session.endedAt, rev, minutes: 50, distanceM: null, lifts: [{ exercise: "Row", sets: [] }] });
+    const names = (sync: string, recent: TrainingSummary[]) => finishedSessions([{ ...held, sync } as LocalTrainingSession], recent).map((s) => s.lifts!.map((x) => x.exercise));
+    expect(names("synced", [row(4)])).toEqual([["Row"]]); expect(names("synced", [row(3)])).toEqual([["Squat"]]); expect(names("pending", [row(4)])).toEqual([["Squat"]]); expect(names("synced", [])).toEqual([["Squat"]]);
   });
   it("a session the account refused proves nothing; the account's own row still counts", () => {
     const refused = { ...lift("a", "2027-03-08", []), blocked: "session_not_found" };

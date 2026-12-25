@@ -5,6 +5,7 @@ import { readAccountItem } from "@/lib/device/account-storage";
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { MAX_ROUTINE_NAME } from "@/lib/training/limits";
 import type { ProgramDayDoc, ProgramDoc } from "@/lib/training/program-builder";
+import type { SessionKind } from "@/lib/training/schema";
 
 export const PROGRAM_DOC_KEY = "training-program";
 export const PROGRAM_CHANGED = "jados:training-program";
@@ -49,7 +50,7 @@ export function subscribeActiveProgram(refresh: () => void): () => void {
 }
 
 /** `saved` is the name its saved routine starts under; `exercises` is what the plan asks for, when it says. */
-export type PlannedWorkout = { name: string; kind: "lift" | "run"; minutes: number | null; saved?: string; exercises?: readonly string[] };
+export type PlannedWorkout = { name: string; kind: SessionKind; minutes: number | null; saved?: string; exercises?: readonly string[] };
 
 /** Its weeks are behind. It stays on Train until another replaces it, but it no longer speaks for the day: a week planned since then does. */
 export const programOver = (doc: ProgramDoc, date: string): boolean => date >= shiftCalendarDay(doc.schedule.start, doc.weeks * 7);

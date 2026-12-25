@@ -23,14 +23,15 @@ export type TodaysWorkout = { planned: PlannedWorkout | null; done: FinishedWork
 
 /** A finished session with its day. `lifts` is null where only its row is known, not what was lifted. */
 export type Trained = FinishedWorkout & { date: string; startedAt: string; distanceM: number | null; lifts: LiftedExercise[] | null };
-/** Every finished session once, the earliest end first. The date one belongs to is the day it began, where it began: a lift that runs past
+/** Every finished session once, the earliest end first. A copy on this phone gives way to a later one that the account has. The date one belongs to is the day it began, where it began: a lift that runs past
  * midnight is still that evening's lift. */
 export function finishedSessions(sessions: readonly LocalTrainingSession[], recent: readonly TrainingSummary[]): Trained[] {
   const out = new Map<string, Trained>();
   const local = new Set<string>();
   for (const held of sessions) {
-    if (isRefusedSession(held)) continue; // The account's own row, if there is one, speaks for it.
-    const s = held.session; local.add(s.id);
+    const s = held.session;
+    if (isRefusedSession(held) || (!isLatestCopy(held, recent) && recent.some((r) => r.id === s.id))) continue; // The account's own row, if there is one, speaks for it.
+    local.add(s.id);
     if (s.status !== "finished" || s.endedAt === null) continue;
     out.set(s.id, { id: s.id, kind: s.kind, name: s.details.title, date: localDateOf(s.startedAt, s.tz), startedAt: s.startedAt, endedAt: s.endedAt,
       minutes: activeMs(s, new Date(s.endedAt)) / 60_000, distanceM: s.details.distanceM, lifts: liftedOf(s), exercises: doneSets(s).map((x) => x.exercise) });
@@ -42,21 +43,17 @@ export function finishedSessions(sessions: readonly LocalTrainingSession[], rece
   }
   return [...out.values()].sort((a, b) => a.endedAt.localeCompare(b.endedAt));
 }
-export const finishedOn = (date: string, sessions: readonly LocalTrainingSession[], recent: readonly TrainingSummary[]): Trained[] =>
-  finishedSessions(sessions, recent).filter((s) => s.date === date);
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 export const isNamed = (plan: PlannedWorkout, name: string) => sameName(name, plan.name) || (plan.saved !== undefined && sameName(name, plan.saved));
 /** Any run counts on a run day. A named lift counts under the plan's name or its saved routine's; one without a name only when it holds
  * at least half of the planned movements, or when the plan names none to compare with. */
 export function meets(plan: PlannedWorkout, d: FinishedWorkout): boolean {
   if (d.kind !== plan.kind) return false;
-  if (plan.kind === "run") return true;
+  if (plan.kind !== "lift") return true;
   if (d.name !== null) return isNamed(plan, d.name);
   const wanted = [...new Set((plan.exercises ?? []).map(exerciseKey))]; const did = new Set((d.exercises ?? []).map(exerciseKey));
   return wanted.length === 0 || wanted.filter((x) => did.has(x)).length * 2 >= wanted.length;
 }
-export const todaysWorkout = (planned: PlannedWorkout | null, done: FinishedWorkout[]): TodaysWorkout =>
-  ({ planned, done, met: planned === null ? done.length > 0 : done.some((d) => meets(planned, d)) });
 
 export { mealsAhead } from "@/lib/today/board";
 export const minutesUntil = (time: string, minutes: number) => { const [h, m] = time.split(":").map(Number); return h * 60 + m - minutes; };
@@ -107,7 +104,7 @@ export function easeOff(p: { workout: TodaysWorkout; sleep: number | null; dynam
   const short = sleep !== null && sleep < SHORT_NIGHT_MIN;
   if (!short && dynamic?.recoveryState !== "recovering") return null;
   const why = short ? "Short night." : "You're still recovering.";
-  return `${why} ${planned.kind === "run" ? "Keep the pace easy" : "Leave two reps in reserve on every set"}.${p.offered ? "" : " Your food isn't cut for it."}`;
+  return `${why} ${planned.kind !== "lift" ? "Keep the pace easy" : "Leave two reps in reserve on every set"}.${p.offered ? "" : " Your food isn't cut for it."}`;
 }
 
 /** Food is on rest-day numbers while a session is planned or done, and nobody chose that. `unadjusted` is a fresh answer that no daily adjustment runs:
