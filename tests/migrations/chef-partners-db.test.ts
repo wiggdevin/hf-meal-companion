@@ -150,7 +150,7 @@ describe.skipIf(!HAS_PG)("chef partners on Postgres", () => {
     save(revOf(), { papers: renewed }); act("verify", { kind: "insurance" });
     expect([shown(), insurance()], "refused by mistake").toEqual(["Test Kitchen", "verified456"]);
     save(revOf()); act("refuse", { kind: "insurance" }); act("refuse", { kind: "insurance" });
-    expect(shown(), "the old paper was false too").toBe("");
+    expect([shown(), insurance()], "the old paper was false too, and the newer one can still be checked").toEqual(["", "refused123"]);
   });
   it("shows the reviewed words until the new ones are approved", () => {
     list();
