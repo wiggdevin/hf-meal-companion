@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import TabBar from "@/components/TabBar";
+import { clearUnsent } from "@/components/dock/unsent";
 import type { SpeechHandlers } from "@/lib/coach/speech-api";
 
 const mic = vi.hoisted(() => ({ path: "/", speech: true, on: false, heard: null as unknown, wrote: (_: string) => {}, aborted: false }));
@@ -24,7 +25,7 @@ vi.mock("@/components/CapabilitiesProvider", () => ({
   useCapabilities: () => ({ coach: true, scan: false, captureMethods: ["photo"] }),
 }));
 vi.mock("@/components/coach/CoachConversation", () => ({ default: () => null }));
-afterEach(() => { cleanup(); Object.assign(mic, { path: "/", speech: true, on: false, heard: null, aborted: false }); });
+afterEach(() => { cleanup(); clearUnsent(); Object.assign(mic, { path: "/", speech: true, on: false, heard: null, aborted: false }); });
 
 const box = () => document.querySelector<HTMLTextAreaElement>('textarea[role="searchbox"]');
 const tap = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));

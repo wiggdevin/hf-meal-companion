@@ -9,6 +9,7 @@ import { CloseIcon } from "@/components/ui/CloseButton";
 import AutoHeight from "@/components/ui/AutoHeight";
 import { MORPH, SPRINGS } from "@/lib/design/motion";
 import { POPOVER_GUTTER } from "@/lib/dom/popover-place";
+import { useBackStep } from "@/lib/dom/back-step";
 import { useModalTurn, WithinModal } from "@/lib/dom/one-modal";
 import { lockBodyScroll } from "@/lib/dom/scroll-lock";
 import { excludeElement, FOCUSABLE_SELECTOR, isSheetCloseKey, nextTrapFocus } from "@/lib/dom/sheet-a11y";
@@ -149,10 +150,11 @@ function PageSheet({ host, title, subtitle, header, onClose, children, footer }:
   const reduceMotion = useReducedMotion(), present = useIsPresent(), titleId = useId(), takesFocus = useTakesFocus();
   const pageRef = useRef<HTMLElement>(null), { covered, onTop } = useModalTurn(present, true);
   useSheetFocus(pageRef, onClose, { takesFocus, present, covered, onTop, trap: true });
+  useBackStep(present, onClose);
   const away = reduceMotion ? { opacity: 0 } : { x: "100%" }, here = reduceMotion ? { opacity: 1 } : { x: "0%" };
   return createPortal(<motion.section ref={pageRef} role="dialog" aria-modal="true" aria-labelledby={header ? undefined : titleId}
     aria-label={header ? title : undefined} data-page-sheet="true"
-    className="sheet-page absolute inset-0 z-10 flex min-w-0 flex-col gap-4 px-4 pb-4 page-safe-top"
+    className="sheet-page absolute inset-0 z-10 flex min-w-0 flex-col gap-4 px-4 page-safe-top"
     initial={away} animate={here} exit={away} transition={reduceMotion ? { duration: 0.12 } : SPRINGS.smooth}>
     <div className="flex min-w-0 shrink-0 items-start gap-3">
       <button type="button" onClick={onClose} aria-label="Back" className="sheet-close tap flex shrink-0 items-center justify-center">

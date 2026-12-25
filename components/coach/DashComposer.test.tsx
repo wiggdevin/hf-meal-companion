@@ -5,6 +5,7 @@ import DashComposer from "@/components/coach/DashComposer";
 import { useDockIntents, type DockIntent } from "@/components/coach/attachments/dock-handoff";
 import { clearDockIntent } from "@/components/coach/attachments/dock-intent";
 import { clearCoachDockText, COACH_DOCK_SUBMIT_EVENT, useCoachDockSubmit } from "@/components/coach/use-dock-submit";
+import { clearUnsent, unsentWords } from "@/components/dock/unsent";
 import { useBroadcastDockComposerState, type DockComposerState } from "@/components/coach/use-dock-composer-state";
 import { COMPOSER_OFFLINE_COPY } from "@/lib/coach/chat-state";
 import { PERMISSION_COPY } from "@/lib/coach/dictation";
@@ -50,8 +51,8 @@ const pickPhoto = (container: HTMLElement, name: string) => {
 };
 const Broadcaster = ({ s }: { s: DockComposerState }) => (useBroadcastDockComposerState(s), null);
 const broadcast = (s: DockComposerState) => render(<Broadcaster s={s} />);
-const onClose = vi.fn();
-const mount = () => render(<DashComposer onClose={onClose} />);
+const FOODS = { kind: "page", page: "foods" } as const, WHOLE = { kind: "global" } as const;
+const mount = () => render(<DashComposer scope={FOODS} />);
 function listen<T>(type: string, take: (detail: T) => void): () => void {
   const receive = (e: Event) => { const d = (e as CustomEvent<T & { received?: boolean }>).detail; d.received = true; take(d); };
   window.addEventListener(type, receive);
@@ -59,7 +60,7 @@ function listen<T>(type: string, take: (detail: T) => void): () => void {
 }
 
 afterEach(() => {
-  cleanup(); clearCoachDockText(); clearDockIntent(); onClose.mockReset(); state.handlers.length = 0; state.caps = defaultCaps();
+  cleanup(); clearCoachDockText(); clearUnsent(); clearDockIntent(); state.handlers.length = 0; state.caps = defaultCaps();
   state.weightUnit = null; vi.unstubAllGlobals(); vi.restoreAllMocks();
 });
 
@@ -83,12 +84,28 @@ describe("the box to ask Dash in", () => {
     await waitFor(() => expect(qBtn("Clear text")).toBeNull());
   });
 
-  it("closes the tray, then the weigh-in, then Dash on Escape, and never throws words away", async () => {
-    mount(); write("keep me"); openTray(); fireEvent.keyDown(field(), { key: "Escape" });
-    expect([expanded(), field().value, onClose.mock.calls.length]).toEqual(["false", "keep me", 0]);
-    openWeigh(); fireEvent.keyDown(field(), { key: "Escape" }); await waitFor(() => expect(qWeight()).toBeNull());
-    expect(onClose).not.toHaveBeenCalled(); fireEvent.keyDown(field(), { key: "Escape" });
-    expect([onClose.mock.calls.length, field().value]).toEqual([1, "keep me"]);
+  it("closes the tray or the weigh-in on Escape from wherever the focus is, leaves the next one to Dash, and keeps the words", async () => {
+    // `fireEvent` answers false when the box has taken the key for itself.
+    const taken = (at: Element) => !fireEvent.keyDown(at, { key: "Escape" });
+    mount(); write("keep me"); openTray(); expect([taken(field()), expanded()]).toEqual([true, "false"]);
+    openTray(); const plus = btn("Hide attach options"); expect([taken(plus), expanded(), document.activeElement === plus]).toEqual([true, "false", true]);
+    openWeigh(); fireEvent.change(weightBox(), { target: { value: "18" } });
+    expect(taken(weightBox())).toBe(true); await waitFor(() => expect(qWeight()).toBeNull());
+    expect([taken(field()), field().value]).toEqual([false, "keep me"]);
+    openWeigh(); expect(weightBox().value).toBe("18");
+  });
+
+  it("gives back words that waited for the conversation and could not be sent", () => {
+    mount(); write("Compare this with my last chat"); fireEvent.submit(form()); expect(field().value).toBe("");
+    const Coach = () => (useCoachDockSubmit(() => false, true), null);
+    render(<Coach />); expect(field().value).toBe("Compare this with my last chat");
+  });
+
+  it("keeps unsent words from one Dash to the next, with the page they were last written on", () => {
+    const first = mount(); write("Is rice"); first.unmount();
+    const coach = render(<DashComposer scope={WHOLE} />);
+    expect([field().value, unsentWords()]).toEqual(["Is rice", { words: "Is rice", about: FOODS }]);
+    write("Is rice okay?"); coach.unmount(); expect(unsentWords()).toEqual({ words: "Is rice okay?", about: WHOLE });
   });
 
   it("dictates into the box, locks it read-only, shows the permission notice, and restores Record on refocus", () => {

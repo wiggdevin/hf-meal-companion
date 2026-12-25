@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { usePresence, useReducedMotion } from "motion/react";
 import { Camera, ImagePlus, Plus, Weight, X, type LucideIcon } from "lucide-react";
 import { useCapabilities } from "@/components/CapabilitiesProvider";
@@ -11,8 +11,10 @@ import WeighInField, { type WeightUnit } from "@/components/coach/attachments/We
 import { Round, SendGlyph } from "@/components/coach/round-button";
 import { useComposerInput } from "@/components/coach/use-composer-input";
 import { useDockComposerState } from "@/components/coach/use-dock-composer-state";
-import { deliverDockText } from "@/components/coach/use-dock-submit";
+import { COACH_DOCK_RETURN_EVENT, deliverDockText } from "@/components/coach/use-dock-submit";
 import { ASK_INPUT_CLASS, AskPop } from "@/components/dock/AskShell";
+import type { ChatScope } from "@/components/dock/chat-scope";
+import { keepUnsent, unsentWords } from "@/components/dock/unsent";
 import { DisclosurePanel } from "@/components/ui/Disclosure";
 import { ASSISTANT_NAME } from "@/lib/brand";
 import { COACH_UNAVAILABLE_COPY, COMPOSER_OFFLINE_COPY } from "@/lib/coach/chat-state";
@@ -51,8 +53,8 @@ const TILES: { key: "camera" | "upload" | "weigh"; label: string; name: string; 
   { key: "weigh", label: "Weigh in", name: "Weigh in", icon: Weight },
 ];
 
-/** The box to ask Dash in. `draftRef` keeps unsent words while Dash is closed. */
-export default function DashComposer({ draftRef, onClose }: { draftRef?: RefObject<string>; onClose: () => void }) {
+/** The box to ask Dash in. Unsent words stay while Dash is closed (components/dock/unsent.ts), with the `scope` they were written in. */
+export default function DashComposer({ scope }: { scope: ChatScope }) {
   const capabilities = useCapabilities(), reduce = useReducedMotion() ?? false, [present, gone] = usePresence();
   const trayId = useId(), weighId = useId();
   const state = useDockComposerState(true), { unit, weight, setWeight } = useWeightDraft();
@@ -70,11 +72,18 @@ export default function DashComposer({ draftRef, onClose }: { draftRef?: RefObje
   useEffect(() => { if (!present && !listening) gone?.(); }, [present, listening, gone]);
   const { writeBox } = micEvents, taken = useRef(false);
   useEffect(() => {
-    if (!draftRef) return;
-    const opens = present && !taken.current;
+    const opens = present && !taken.current, { words } = unsentWords();
     taken.current = present;
-    if (opens && draftRef.current) writeBox(draftRef.current); else draftRef.current = draft;
-  }, [present, draft, draftRef, writeBox]);
+    if (opens && words) writeBox(words); else keepUnsent(draft, scope);
+  }, [present, draft, scope, writeBox]);
+  const latest = useRef({ readBox, writeBox });
+  useEffect(() => { latest.current = { readBox, writeBox }; });
+  useEffect(() => {
+    if (!present) return;
+    const back = (e: Event) => latest.current.writeBox([(e as CustomEvent<{ text: string }>).detail.text, latest.current.readBox()].join(" ").trim());
+    window.addEventListener(COACH_DOCK_RETURN_EVENT, back);
+    return () => window.removeEventListener(COACH_DOCK_RETURN_EVENT, back);
+  }, [present]);
 
   const [height, setHeight] = useState(MIN);
   useLayoutEffect(() => { if (input.current) setHeight(textHeight(input.current)); }, [draft, input, canSend, listening]);
@@ -93,12 +102,14 @@ export default function DashComposer({ draftRef, onClose }: { draftRef?: RefObje
     if (key === "weigh") { setTray(false); setWeighing(true); } else (key === "camera" ? camera : library).current?.click();
   };
   const photo = capabilities.coach && capabilities.captureMethods.includes("photo");
-  function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key !== "Escape") { textEvents.onKeyDown(event); return; }
+  // Escape closes what is open here first, wherever the focus is in it. After that it is for the screen around the box.
+  function escape(event: KeyboardEvent<HTMLElement>) {
+    if (event.key !== "Escape" || !(tray || weighing)) return;
     event.preventDefault();
-    if (tray) setTray(false); else if (weighing) setWeighing(false); else onClose();
+    if (tray) setTray(false); else setWeighing(false);
+    if (event.target !== input.current) attach.current?.focus({ preventScroll: true });
   }
-  return <div className={styles.composer} data-dash-composer="">
+  return <div className={styles.composer} data-dash-composer="" onKeyDown={escape}>
     {notice && !weighing && <p role="status" aria-live="polite" aria-atomic="true" className="m-0 px-3 pb-2 text-center text-caption text-muted">
       {notice}</p>}
     <DisclosurePanel id={weighId} open={weighing} keepMounted={false} spring="snappy" className="pb-2">
@@ -128,7 +139,7 @@ export default function DashComposer({ draftRef, onClose }: { draftRef?: RefObje
         <textarea ref={input} rows={1} maxLength={2000} autoComplete="off" enterKeyHint="send" role="searchbox"
           aria-label={`Ask ${ASSISTANT_NAME}`} disabled={state.disabled} readOnly={listening} className={ASK_INPUT_CLASS}
           placeholder={state.offline ? COMPOSER_OFFLINE_COPY : `Ask ${ASSISTANT_NAME}`}
-          style={{ height, paddingTop: PAD, paddingBottom: PAD }} {...textEvents} onKeyDown={keyDown} />
+          style={{ height, paddingTop: PAD, paddingBottom: PAD }} {...textEvents} />
         <AskPop show={hasText && !listening && !canSend} popKey="clear" label="Clear text" reduce={reduce}
           onClick={() => { writeBox(""); input.current?.focus({ preventScroll: true }); }}>
           <X size={16} strokeWidth={1.8} aria-hidden="true" /></AskPop>

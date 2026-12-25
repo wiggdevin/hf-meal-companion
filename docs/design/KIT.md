@@ -108,13 +108,13 @@ strings outside `components/ui`.
 
 Three tiers: **lookup** (`SearchField`: paper, magnifier, clear, no send), **component AI** (the ask box:
 the same paper with the AI rim and the spark, "+" attach, olive send; acts on its card), **master AI**
-(the dock's charcoal bar: page-aware, opens the chat overlay). One field look for bare and wrapped
+(the box at the foot of Dash: page-aware, on the whole screen). One field look for bare and wrapped
 fields; text ≥ 16 px; focus is the olive caret and a warmed hairline, never a ring.
 
 ## 6. Cards and their states
 
 - **Elevation (DESIGN.md §Elevation & Depth):** E0 inset (wells, trays, fields, a card inside a card),
-  E1 every card on the ground (`Surface`, `.shell`), E2 floating (pop-ups, the chat overlay, the dock).
+  E1 every card on the ground (`Surface`, `.shell`), E2 floating (pop-ups, the dock).
   A card on the ground is never flat; a shadow never sits inside a shadow.
 
 - Pending (the default card) → **eaten** (the card settles — `opacity-70` on its surface — and the

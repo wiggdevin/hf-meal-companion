@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { useIsPresent } from "motion/react";
 import Sheet from "@/components/Sheet";
 import Button from "@/components/ui/Button";
 import { captureInstant, type CaptureInstant } from "@/components/coach/attachments/context";
@@ -12,20 +13,21 @@ import { resizeImage } from "@/lib/media/resize";
 export { clearDockIntent, COACH_DOCK_ATTACH_EVENT, deliverDockIntent, queueDockIntent, type CaptureMethod, type DockIntent } from "@/components/coach/attachments/dock-intent";
 const SENT: Record<CaptureMethod, string> = { photo: "Sent a photo", label: "Sent a nutrition label" };
 export function useDockIntents(handle: (intent: DockIntent) => void, ready: boolean): void {
-  const latest = useRef(handle);
+  const latest = useRef(handle), present = useIsPresent();
   useEffect(() => { latest.current = handle; }, [handle]);
   useEffect(() => {
+    if (!present) return;
     const receive = (e: Event) => {
       const d = (e as CustomEvent<DockIntent & { received?: boolean }>).detail;
       if (d && typeof d === "object" && "kind" in d) { d.received = true; latest.current({ kind: d.kind, file: d.file }); }
     };
     window.addEventListener(COACH_DOCK_ATTACH_EVENT, receive);
     return () => window.removeEventListener(COACH_DOCK_ATTACH_EVENT, receive);
-  }, []);
+  }, [present]);
   useEffect(() => {
-    const intent = ready ? takeDockIntent() : null;
+    const intent = ready && present ? takeDockIntent() : null;
     if (intent) latest.current(intent);
-  }, [ready]);
+  }, [ready, present]);
 }
 type UploadState = { busy: boolean; message: string | null; retry?: { intent: DockIntent; captured: CaptureInstant } };
 export function DockIntentReceiver({ ready, onAttachment, scanEnabled = false, readBarcode = barcodeInPhoto }: {

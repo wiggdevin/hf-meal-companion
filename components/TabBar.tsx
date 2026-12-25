@@ -15,6 +15,7 @@ import DashScreen from "@/components/dock/DashScreen";
 import { BUBBLE, COACH_HREF, COMPACT_SPLIT, DOCK_BOTTOM_OFFSET, lensVar, PRESS, sheen, sheenOff, SPLIT } from "@/components/dock/dock-motion";
 import { LiquidLensFilters, useLensing } from "@/components/dock/liquid-lens";
 import { OPEN_COACH_EVENT, type OpenCoach } from "@/components/dock/open-coach";
+import { clearUnsent, keepUnsent, unsentWords } from "@/components/dock/unsent";
 import TabCapsule, { TABS, rememberTab, tabIndexFor } from "@/components/dock/TabCapsule";
 import UnreadDot from "@/components/ui/UnreadDot";
 import { ASSISTANT_NAME } from "@/lib/brand";
@@ -30,12 +31,13 @@ export function isTypingField(node: EventTarget | null): boolean {
   return node.isContentEditable || node instanceof HTMLTextAreaElement || (node instanceof HTMLInputElement && !NON_TEXT_INPUTS.includes(node.type));
 }
 
+/** The dock makes room for the keyboard of a page. Dash covers the dock, and needs it back the moment it closes. */
 function useStepAsideWhileTyping(dock: React.RefObject<HTMLElement | null>) {
   useEffect(() => {
     let pressed = false;
     const sync = () => {
       const active = document.activeElement;
-      if (isTypingField(active) && !dock.current?.contains(active)) document.body.dataset.typing = "field";
+      if (isTypingField(active) && !dock.current?.contains(active) && !active?.closest("[data-dash-screen]")) document.body.dataset.typing = "field";
       else if (!pressed) delete document.body.dataset.typing;
     };
     const later = () => requestAnimationFrame(sync);
@@ -75,10 +77,11 @@ export default function TabBar(_props: { bodyCapability?: BodyCapability } = {})
   useUnreadTracking();
 
   const [dash, setDash] = useState<{ path: string; scope: ChatScope } | null>(null);
+  if (dash && dash.path !== pathname) setDash(null); // Coming back to the page must not open Dash again.
   const open = !onCoach && dash !== null && dash.path === pathname;
   const [rowWidth, setRowWidth] = useState(0);
   const dock = useRef<HTMLElement>(null), row = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null), draft = useRef(""), draftScope = useRef<ChatScope | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
 
   useLayoutEffect(() => {
     const el = row.current;
@@ -100,24 +103,22 @@ export default function TabBar(_props: { bodyCapability?: BodyCapability } = {})
   const closeNow = useCallback(() => setDash(null), []);
   const dismiss = useChatHistory(open, closeNow);
   const rememberOpener = useChatFocusReturn(open, pathname, button);
-  const show = useCallback((own: boolean, page?: OpenCoach["page"]) => {
+  const show = useCallback((own: boolean, { prompt, send, page }: OpenCoach = {}) => {
     rememberOpener();
     const here = scopeForLocation(pathname, window.location.search, localIsoDate());
     const about: ChatScope = page && !(here.kind === "page" && here.page === page) ? { kind: "page", page } : here;
-    // Words left in the box are still about the page they were written on.
-    if (!draft.current.trim()) draftScope.current = about;
-    setDash({ path: pathname, scope: own ? about : draftScope.current ?? about });
+    if (prompt && !send) { clearUnsent(); keepUnsent(prompt, about); }
+    const { words, about: written } = unsentWords();
+    setDash({ path: pathname, scope: !own && words.trim() && written ? written : about });
   }, [pathname, rememberOpener]);
 
   useEffect(() => {
     if (onCoach) return;
     const ask = (e: Event) => {
       e.preventDefault();
-      const { prompt, send, page } = (e as CustomEvent<OpenCoach | null>).detail ?? {};
-      if (prompt && send) deliverDockText(prompt);
-      if (prompt && !send) draft.current = "";
-      show(Boolean(prompt || page), page);
-      if (prompt && !send) draft.current = prompt;
+      const what = (e as CustomEvent<OpenCoach | null>).detail ?? {};
+      if (what.prompt && what.send) deliverDockText(what.prompt);
+      show(true, what);
     };
     window.addEventListener(OPEN_COACH_EVENT, ask);
     return () => window.removeEventListener(OPEN_COACH_EVENT, ask);
@@ -131,7 +132,7 @@ export default function TabBar(_props: { bodyCapability?: BodyCapability } = {})
 
   return <>
     <AnimatePresence>
-      {open && dash && <DashScreen key="dash" scope={dash.scope} draft={draft} button={button} onClose={dismiss} onLeaveForPage={closeNow} />}
+      {open && dash && <DashScreen key="dash" scope={dash.scope} button={button} onClose={dismiss} onLeaveForPage={closeNow} />}
     </AnimatePresence>
     {!onCoach && <nav ref={dock} className={`morphing-dock matte ${styles.dock} fixed inset-x-4 z-40 mx-auto max-w-[26rem]`} aria-label="Primary"
       data-lens={lensing ? "on" : undefined} style={{ bottom: `calc(var(--safe-bottom) + ${DOCK_BOTTOM_OFFSET}px)` }}>

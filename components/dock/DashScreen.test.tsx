@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Sheet from "@/components/Sheet";
 import TabBar from "@/components/TabBar";
-import { clearCoachDockText } from "@/components/coach/use-dock-submit";
+import { clearCoachDockText, deliverDockText, queueCoachDockText } from "@/components/coach/use-dock-submit";
 import { CHAT_HISTORY_KEY } from "@/components/dock/chat-history";
 import { openCoach, type OpenCoach } from "@/components/dock/open-coach";
 import { TABS } from "@/components/dock/TabCapsule";
+import { clearUnsent } from "@/components/dock/unsent";
 import type { SpeechHandlers } from "@/lib/coach/speech-api";
 vi.mock("@/lib/coach/speech-api", () => ({
   micAvailable: () => true, startListening: (_h: SpeechHandlers) => ({ stop: vi.fn(), abort: vi.fn() }),
@@ -19,11 +21,15 @@ const heard = vi.hoisted(() => [] as string[]);
 vi.mock("@/components/coach/CoachConversation", async () => {
   const { useCoachDockSubmit } = await import("@/components/coach/use-dock-submit");
   const { default: CoachHeader } = await import("@/components/coach/CoachHeader");
+  const { useState } = await import("react");
   return { default: function Conversation({ scope, onClose }: { scope: Parameters<typeof CoachHeader>[0]["scope"]; onClose: () => void }) {
     useCoachDockSubmit((text) => { heard.push(text); });
+    const [picking, setPicking] = useState(false);
     return <div data-testid="conversation" data-scope={JSON.stringify(scope)}>
       <CoachHeader scope={scope} thinking={false} onClose={onClose} />
-      <a href="/foods?search=rice">Search all foods</a><a href="/shop">Shop link</a></div>;
+      <a href="/foods?search=rice">Search all foods</a><a href="/shop">Shop link</a>
+      <button type="button" onClick={() => setPicking(true)}>Pick a chat</button>
+      {picking && <Sheet title="Chats" onClose={() => setPicking(false)}>All of them</Sheet>}</div>;
   } };
 });
 const app = (page: React.ReactNode = "Page") => <><main data-testid="page">{page}</main><TabBar /></>;
@@ -43,7 +49,7 @@ const FOODS = { kind: "page", page: "foods" }, TODAY = { kind: "page", page: "to
 beforeEach(() => setLoc("/foods"));
 afterEach(() => {
   cleanup(); nav.path = "/foods"; nav.push.mockReset(); nav.replace.mockReset(); heard.length = 0;
-  document.body.style.overflow = ""; clearCoachDockText(); vi.restoreAllMocks();
+  document.body.style.overflow = ""; clearCoachDockText(); clearUnsent(); vi.restoreAllMocks();
 });
 describe("Dash over a page", () => {
   it("fills the screen without a route change, with the page inert and still under it", () => {
@@ -77,6 +83,20 @@ describe("Dash over a page", () => {
   });
   it("closes when the route changes under it", async () => {
     const view = render(app()); open(); go(view, "/shop"); await closed(); expect(pageInert()).toBeNull();
+    go(view, "/foods"); expect(screen.queryByRole("dialog")).toBeNull(); // Coming back does not open it again.
+  });
+  it("hears nothing once it is closing, because the next Dash may already be there", async () => {
+    const view = render(app()); open(); go(view, "/shop"); expect(screen.getByTestId("conversation")).toBeTruthy();
+    act(() => { deliverDockText("Hello"); }); expect(heard).toEqual([]); await closed();
+  });
+  it("lets Back close the page inside it first, and then itself", async () => {
+    render(app()); open(); fireEvent.click(btn("Pick a chat")); const chats = () => screen.queryByRole("dialog", { name: "Chats" });
+    expect(chats()).not.toBeNull(); act(() => window.history.back());
+    await waitFor(() => expect(chats()).toBeNull()); expect(dlg()).toBeTruthy();
+    act(() => window.history.back()); await closed();
+  });
+  it("does not send the dock away for its own box, so that the button is there to take the focus back", () => {
+    render(app()); open(); fireEvent.focusIn(box()); act(() => box().focus()); expect(document.body.dataset.typing).toBeUndefined();
   });
   it("is not drawn over `/coach`, which is Dash itself", () => {
     setLoc("/coach"); render(app()); expect(screen.queryByRole("navigation", { name: "Primary" })).toBeNull();
@@ -118,6 +138,11 @@ describe("an unsent question keeps its words and its subject", () => {
     const view = await writtenOnToday(); go(view, "/foods");
     act(() => { openCoach({ prompt: "Compare these", send: true }); }); expect(scope()).toEqual(FOODS); esc(); await closed();
     open(); expect([box().value, scope()]).toEqual(["What could I have instead", TODAY]);
+  });
+  it("and so is one that a card has put in line before it opens Dash", async () => {
+    const view = await writtenOnToday(); go(view, "/foods");
+    act(() => { queueCoachDockText("Swap this"); openCoach(); }); expect([scope(), heard]).toEqual([FOODS, ["Swap this"]]);
+    write("New words"); esc(); await closed(); open(); expect([box().value, scope()]).toEqual(["New words", FOODS]);
   });
 });
 describe("closing Dash puts focus back", () => {

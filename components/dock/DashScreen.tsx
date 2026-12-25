@@ -7,7 +7,7 @@ import DashPane from "@/components/coach/DashPane";
 import type { ChatScope } from "@/components/dock/chat-scope";
 import { inertOutside } from "@/components/dock/inert-outside";
 import { ASSISTANT_NAME } from "@/lib/brand";
-import { fade, INSTANT, MORPH, SPRINGS } from "@/lib/design/motion";
+import { fade, FADES, INSTANT, MORPH, SPRINGS } from "@/lib/design/motion";
 import { lockBodyScroll } from "@/lib/dom/scroll-lock";
 import { keyBelongsTo } from "@/lib/dom/sheet-a11y";
 import styles from "@/components/coach/Dash.module.css";
@@ -27,8 +27,8 @@ function fromButton(button: RefObject<HTMLElement | null>): string {
   return `inset(${box.top}px ${w - box.right}px ${h - box.bottom}px ${box.left}px round 32px)`;
 }
 /** Dash over the page it was opened from. The page keeps its place underneath, inert. */
-export default function DashScreen({ scope, draft, button, onClose, onLeaveForPage }: {
-  scope: ChatScope; draft: RefObject<string>; button: RefObject<HTMLElement | null>; onClose: () => void; onLeaveForPage: () => void;
+export default function DashScreen({ scope, button, onClose, onLeaveForPage }: {
+  scope: ChatScope; button: RefObject<HTMLElement | null>; onClose: () => void; onLeaveForPage: () => void;
 }) {
   const reduce = useReducedMotion() === true, present = useIsPresent(), root = useRef<HTMLDivElement>(null);
   const [from] = useState(() => fromButton(button)), latest = useRef({ onClose, present });
@@ -51,13 +51,14 @@ export default function DashScreen({ scope, draft, button, onClose, onLeaveForPa
   return <div ref={root} role="dialog" aria-modal="true" aria-label={`Chat with ${ASSISTANT_NAME}`} tabIndex={-1}
     className="fixed inset-0 z-50 outline-none" data-dash-screen={present ? "true" : "leaving"}
     inert={!present} aria-hidden={present ? undefined : true} onClick={(e) => { if (opensThisPage(e)) onLeaveForPage(); }}>
-    <motion.div className={`${styles.reveal} absolute inset-0`} initial={reduce ? { opacity: 0 } : { clipPath: from }}
-      animate={reduce ? { opacity: 1 } : { clipPath: WHOLE }} exit={reduce ? { opacity: 0 } : { clipPath: from }}
+    <motion.div className={`${styles.reveal} absolute inset-0`} initial={reduce ? { opacity: 0 } : { clipPath: from, opacity: 1 }}
+      animate={reduce ? { opacity: 1 } : { clipPath: WHOLE, opacity: 1 }}
+      exit={reduce ? { opacity: 0 } : { clipPath: from, opacity: 0, transition: { ...SPRINGS.smooth, opacity: { ...FADES.quick, delay: 0.2 } } }}
       transition={reduce ? fade("quick", false) : SPRINGS.smooth}>
       <motion.div className="absolute inset-0" initial={reduce ? false : { opacity: 0 }}
         animate={{ opacity: 1, transition: reduce ? INSTANT : MORPH.contentIn }}
         exit={{ opacity: 0, transition: reduce ? INSTANT : MORPH.contentOut }}>
-        <DashFrame><DashPane scope={scope} draftRef={draft} onClose={onClose} /></DashFrame>
+        <DashFrame><DashPane scope={scope} onClose={onClose} /></DashFrame>
       </motion.div>
     </motion.div>
   </div>;
