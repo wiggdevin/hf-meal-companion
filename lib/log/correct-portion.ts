@@ -164,7 +164,8 @@ export const correctPortion = (h: AccountHandle, shown: ShownPortion, grams: num
 
 /** All of the changes in one write, or none. */
 export async function correctPortions(h: AccountHandle, asked: ShownAmounts): Promise<CorrectionOutcome> {
-  if (asked.changes.some((c) => parseGrams(String(c.grams)) === null)) return notSent("amount");
+  // An old amount ("1 oz", 28.35 g) goes back as it was, with more decimals than a person can type.
+  if (asked.changes.some((c) => (c.words ? !(c.grams > 0) : parseGrams(String(c.grams)) === null))) return notSent("amount");
   const shown = { ...asked, changes: asked.changes.filter((c) => !same(c.item.grams, c.grams)) };
   if (shown.changes.length === 0) return { status: "unchanged" };
   assertCurrent(h);

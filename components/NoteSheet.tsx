@@ -85,7 +85,7 @@ export default function NoteSheet({
               <ul className="m-0 flex list-none flex-col gap-1 p-0">
                 {entry.items.map((i) => (
                   <li key={i.id} className={`flex justify-between gap-2 ${ON_OLIVE}`}>
-                    <span className="min-w-0 truncate">{correction && i.unit === "g" ? amountLabel(i) : `${fmt(i.qty)} × ${i.portionLabel}`} {i.name}</span>
+                    <span className="min-w-0 truncate">{i.unit === "g" ? amountLabel(i) : `${fmt(i.qty)} × ${i.portionLabel}`} {i.name}</span>
                     <span className="shrink-0 tabular-nums text-tiny font-normal text-muted"><MacroFigure macro="kcal" value={i.macros.kcal} /></span>
                   </li>
                 ))}

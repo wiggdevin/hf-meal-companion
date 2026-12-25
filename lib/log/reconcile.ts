@@ -37,9 +37,12 @@ export const canPatchCard = (incoming: number | null, held: number | null, mirro
 export function entryPatchFromRow(entry: LoggedFood, row: Record<string, unknown>): Partial<LoggedFood> {
   const patch = reconcileFromEntity(entry, row);
   const rows = Array.isArray(row.items) ? (row.items as Record<string, unknown>[]) : [], only = patch.items?.length === 1;
-  // An amount that was corrected is written in grams. The words and the macros of the card go along.
+  // An amount that was corrected is written in grams. The words and the macros of the card go along, also when Undo took it back since.
   const corrected = (patch.items ?? []).flatMap((item) => {
-    const macros = item.unit === "g" && item.grams != null && item.qty === item.grams && rows.find((r) => r?.id === item.id)?.was_edited === true ? snapshotMacros([item]) : null;
+    const shown = entry.items?.find((i) => i.id === item.id), inGrams = item.unit === "g" && item.qty === item.grams;
+    const fixed = inGrams && rows.find((r) => r?.id === item.id)?.was_edited === true;
+    const takenBack = shown?.unit === "g" && shown.grams !== item.grams;
+    const macros = item.grams != null && (fixed || takenBack) ? snapshotMacros([item]) : null;
     return macros ? [{ ...item, macros, portionLabel: amountLabel(item) }] : [];
   });
   if (corrected.length) patch.items = patch.items!.map((item) => corrected.find((c) => c.id === item.id) ?? item);
