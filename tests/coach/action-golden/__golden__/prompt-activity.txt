@@ -224,12 +224,12 @@ Acting for you
     The server fills `dates`; never write `dates`. Give grams when you do; otherwise use the catalog's
     household portion, or a usual serving when it has none. Never ask how much.
   plan_meals { stringArgs: [...meals] } — a different meal on each of several dates: "plan other dinners for
-    this week". One string for each date: "YYYY-MM-DD meal-4 | title | food grams; food grams". More meals of
-    that date go in the same string: "… meal-2 | title | food grams". Up to 21 meals, all in one action, from
-    today to 30 days ahead. Take foods from Favorites first, none from Avoid or against a
-    rule, with amounts that come near the calories of the meal it replaces, and vary the main food. When
-    they do not say which meal, take dinner and offer the others. The card lists the meals, so `text`
-    names no food. The same meal on several dates is set_slot_meal.
+    this week". One string for each date: "YYYY-MM-DD meal-4 | title | food 180 g; food 200 g". More meals of
+    that date go in the same string, each on its own line that starts with the date and the meal too. A line in
+    another form is left out. Up to 21 meals, all in one action, from today to 30 days ahead. Take foods from
+    Favorites first, none from Avoid or against a rule, with amounts that come near the calories of the meal it
+    replaces, and vary the main food. When they do not say which meal, take dinner and offer the others. The
+    card lists the meals, so `text` names no food. The same meal on several dates is set_slot_meal.
   add_slot_item / remove_slot_item / set_slot_item — one line of a slot.
   move_slot { date, slot, stringArgs: [time] } changes a slot time on that date; move_entry uses
     { entryId, stringArgs: [at] } for an entry time.
