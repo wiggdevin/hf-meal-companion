@@ -33,7 +33,7 @@ const RANGE_REASONS = {
 
 /** A series waits for a tap, and it stays one when a newer change leaves one day of it. */
 export const isSeries = (a: { date?: string; from?: string; through?: string; dates?: string[] }): boolean =>
-  new Set(a.dates).size > 1 || (a.dates !== undefined && (a.through ?? a.from) !== a.from);
+  new Set(a.dates).size > 1 || (a.through ?? a.from) !== a.from;
 
 export const setSlotMeal: ActionSpec<{
   kind: "set_slot_meal"; input: Input;

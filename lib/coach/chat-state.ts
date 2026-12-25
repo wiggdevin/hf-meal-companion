@@ -83,7 +83,7 @@ function withoutMeals(entries: ChatAction[], done: ChatAction): ChatAction[] {
   const kept = (m: Meal) => !changed.has(mealKey(m)), together = (e: ChatAction) => done.messageId !== null && e.messageId === done.messageId;
   return !changed.size ? entries : entries.map((e, i): ChatAction => {
     const a = e.action, own = mealsOf(a), gone = own.filter((m) => !kept(m)), open = e.status === "proposed" || (e.status === "failed" && !e.token);
-    if (i === at || !(i < at || together(e)) || !open || !gone.length || !PLANS.has(a.kind)) return e;
+    if (!(i < at || together(e)) || !open || !gone.length || !PLANS.has(a.kind)) return e;
     if (gone.length === own.length) return { ...e, status: "dismissed", reason: SUPERSEDED_COPY };
     const reason = [e.reason, `${gone.map(placeOf).join("; ")}: ${SAID}`].filter(Boolean).join(" ");
     return { ...e, reason, action: a.kind === "plan_meals" ? { ...a, meals: a.meals.filter(kept) } : { ...a, dates: own.filter(kept).map((m) => m.date) } as CoachAction };

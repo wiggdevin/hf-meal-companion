@@ -53,6 +53,16 @@ describe("what the server reads", () => {
     for (const both of [`${TUE}, ${line}`, `${TUE} and ${line}`, `${TUE} meal-4, ${line}`, `${TUE} meal-4 / ${line}`]) expect(read(both).data, both).toEqual(plan(chili(TUE), chili(WED)));
     for (const both of ["meal-2, meal-4", "meal-2 and meal-4", "Meal 2/Meal 4"]) expect(read(`${TUE} ${both} | Chili | beef 150`).data, both).toEqual(plan(asked(TUE, "Chili", { beef: 150 }, "meal-2"), chili(TUE)));
   });
+  it("keeps each meal on its own day, and says which one has no foods or no meal", () => {
+    const chili = asked(WED, "Chili", { beef: 150 }), line = `${WED} meal-4 | Chili | beef 150`, eggs = asked(TUE, "Eggs", { eggs: 100 }, "meal-2");
+    expect(read(`${TUE} meal-2, ${line}`).data).toEqual(plan({ ...chili, date: TUE, slot: "meal-2" }, chili));
+    const foods = "I could not read its foods in grams", which = "I could not read which day and which meal it is for";
+    expect(read(`${WED} meal-1\nmeal-4 | Chili | beef 150`).data).toEqual({ ...plan(chili), left: [{ place: "Meal 1 on Wed, Mar 10", why: foods }] });
+    expect(read(`${TUE} meal-4 | Salad ${line}`).data).toEqual({ ...plan(chili), left: [{ place: "Meal 4 on Tue, Mar 9", why: foods }] });
+    expect(read(`${TUE} | Salad | ${line}`).data).toEqual({ ...plan(chili), left: [{ place: "a meal on Tue, Mar 9", why: which }] });
+    expect(read(`${TUE} | Bowl | chicken 180 g | meal-2 | Eggs | eggs 100`).data).toEqual({ ...plan(eggs), left: [{ place: "a meal on Tue, Mar 9", why: which }] });
+    expect(read(`${TUE} Meal 4: rice 200, Meal 2: eggs 100`).data).toEqual(plan(asked(TUE, "Rice", { rice: 200 }), eggs));
+  });
   it("reads more meals of one date without bars, and never mixes their foods", () => {
     const oats = asked(TUE, "Oats & milk", { oats: 60, milk: 200 }, "meal-1"), dinner = asked(TUE, "Chicken & rice", { chicken: 180, rice: 200 });
     for (const sep of ["\n", ". ", "; ", ", ", "\n- ", " | "]) for (const [a, b] of [["meal-1 ", "meal-4 "], ["Meal 1: ", "Meal 4: "]]) {
@@ -172,6 +182,8 @@ describe("one preview for all of them", () => {
   });
   it("leaves alone what came later, what runs or is done, and another food for the same meal", () => {
     expect(datesOf(done(start(salmon("s1", TUE), week([TUE, WED])), "s1").actions[1].action)).toEqual([TUE, WED]);
+    const composed = [salmon("s1", TUE), week([TUE, WED])].reduce((s, action) => nextChatState(s, { type: "compose_action", action, messageId: null }), initialChatState("t1")); expect(datesOf(done(composed, "s1").actions[1].action)).toEqual([TUE, WED]);
+    expect(turn(done(start(week([TUE, WED])), "w1"), "m2", 4, week([TUE, WED], undefined, "w2")).actions[0], "one that is done stays").toMatchObject({ status: "applied", action: week([TUE, WED]) });
     const runs = nextChatState(start(week([TUE, WED]), salmon("s1", TUE)), { type: "action_confirm", actionId: "w1" }); for (const s of [runs, done(runs, "w1")]) expect(datesOf(done(s, "s1").actions[0].action)).toEqual([TUE, WED]);
     const egg = nextChatState(start(act("add_slot_item", "a1", TUE), act("add_slot_item", "a2", TUE)), { type: "action_failed", actionId: "a1", reason: "Try again." }); expect(done(egg, "a2").actions[0]).toMatchObject({ status: "failed", reason: "Try again." });
   });
