@@ -65,6 +65,8 @@ const seriesAct = (actionId: string, dates = [DATE, "2026-09-17", "2026-09-18"])
   actionId, kind: "set_slot_meal", from: DATE, dates, slot: "meal-1", title: "Chicken and rice", items: [g()], flagged: [],
 }) as CoachAction;
 const slotBase = { date: DATE, slot: "meal-1" as const, baseMealId: "breakfast", planned: [chicken, rice] };
+/** The person tapped Confirm. */
+const TAPPED = { confirmed: true };
 const apply = (a: CoachAction, extra: Record<string, unknown> = {}) => applyCoachAction(a, { ...CTX, ...extra });
 const keyFor = (id: string) => `smc:u:${h.userId}:coach-action:${id}`;
 const day = (components: FoodComponent[] = [chicken, rice]): ResolvedDay => ({
@@ -251,20 +253,20 @@ describe("applyCoachAction", () => {
   it("materializes a meal series once per action id and rolls back on failure", async () => {
     const dates = [DATE, "2026-09-17", "2026-09-18"];
     const a = seriesAct("a-series", dates);
-    const first = await apply(a);
+    const first = await apply(a, TAPPED);
     expect(mocks.saveMealEdit.mock.calls.map((c) => c[0])).toEqual(dates);
     for (const c of mocks.saveMealEdit.mock.calls) {
       expect(c[3]).toMatchObject({ title: "Chicken and rice", components: [expect.objectContaining({ name: "Chicken breast" })] });
     }
     expect(first).toMatchObject({ status: "applied", token: { kind: "set_slot_meal", dates: dates.map((d) => ({ date: d })) } });
-    expect(await apply(a)).toEqual({ ...first, notices: [USED_BEFORE] });
+    expect(await apply(a, TAPPED)).toEqual({ ...first, notices: [USED_BEFORE] });
     expect(mocks.saveMealEdit).toHaveBeenCalledTimes(3);
     expect(mocks.removeExtra).not.toHaveBeenCalled();
 
     mocks.saveMealEdit.mockClear();
     const save = savesInto({});
     mocks.saveMealEdit.mockImplementationOnce(save).mockImplementationOnce(save).mockRejectedValueOnce(new Error("Disk unavailable"));
-    expect(await apply(seriesAct("a-series-fails"))).toEqual({ status: "failed", reason: "Disk unavailable" });
+    expect(await apply(seriesAct("a-series-fails"), TAPPED)).toEqual({ status: "failed", reason: "Disk unavailable" });
     const item = [expect.objectContaining({ name: "Chicken breast" })];
     expect(mocks.saveMealEdit.mock.calls.map((c) => [c[0], c[3].components, c[3].title])).toEqual([
       [DATE, item, "Chicken and rice"], ["2026-09-17", item, "Chicken and rice"], ["2026-09-18", item, "Chicken and rice"],
@@ -300,7 +302,7 @@ describe("undoCoachAction", () => {
     mocks.loadStore.mockReturnValue({ settings: {}, days: {
       [DATE]: { date: DATE, itemOverrides: { "meal-1": prev } }, "2026-09-17": { date: "2026-09-17" },
     } } as unknown as Store);
-    const applied = await apply(seriesAct("a-series-undo", [DATE, "2026-09-17"]));
+    const applied = await apply(seriesAct("a-series-undo", [DATE, "2026-09-17"]), TAPPED);
     if (applied.status !== "applied") throw new Error("expected applied series");
     const written = (applied.token as { dates: { date: string; applied?: FoodComponent[] }[] }).dates;
     mocks.loadStore.mockReturnValue({ settings: {}, days: Object.fromEntries(written.map((r) => [r.date, {

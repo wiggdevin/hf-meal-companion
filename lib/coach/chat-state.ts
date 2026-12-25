@@ -16,7 +16,7 @@ import type { Provenance } from "@/lib/types";
 
 export const COMPOSER_OFFLINE_COPY = `${ASSISTANT_NAME} needs a connection`;
 export const COACH_UNAVAILABLE_COPY = `${ASSISTANT_NAME} is unavailable right now. Try again in a minute.`;
-export const SUPERSEDED_COPY = "A newer change for this food replaced it.";
+export const SUPERSEDED_COPY = "A newer change replaced it.";
 export const asksAboutAnotherConversation = (text: string) =>
   /\b(?:other|another|different|previous|earlier|past|last)\s+(?:one\s+)?(?:chat|conversation|thread)\b/i.test(text);
 export function localDate(tz: string, at: Date = new Date()): string {
@@ -59,7 +59,9 @@ export const initialChatState = (threadId: string | null): ChatState => ({
 });
 const arrivalStatus = (action: CoachAction): "proposed" | "pending" => (needsConfirmation(action) ? "proposed" : "pending");
 const LIST_KINDS: ReadonlySet<string> = new Set(LIST_MARK_KINDS);
-const markTarget = (action: CoachAction) => (LIST_KINDS.has(action.kind) ? normalizeFoodName((action as { name: string }).name) : null);
+/** Two of these cannot both stand: a mark on the same food, or a second proposal for the targets, or for the same meal. */
+const markTarget = (action: CoachAction) => (LIST_KINDS.has(action.kind) ? normalizeFoodName((action as { name: string }).name)
+  : needsConfirmation(action) ? `:${action.kind}:${action.kind === "set_slot_meal" ? action.slot : ""}` : null);
 const supersede = (entries: ChatAction[], incoming: readonly CoachAction[]): ChatAction[] => {
   const targets = new Set(incoming.map(markTarget).filter((k) => k !== null));
   return targets.size === 0 ? entries : entries.map((e): ChatAction =>

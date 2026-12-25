@@ -4,6 +4,7 @@
  */
 import { claimsListMark, withoutListMarkMirrors } from "@/lib/coach/list-mark-confirmation";
 import { claimsAction, type CoachAction } from "@/lib/coach/actions";
+import { waitingText } from "@/lib/coach/actions/confirm";
 import { mergeFoodEvidence } from "@/lib/coach/food-evidence";
 import { projectLogText } from "@/lib/coach/log-confirmation";
 import { retainRequestedLogs } from "@/lib/coach/retain-logs";
@@ -211,6 +212,7 @@ export async function modelReply(
     content += " That is what your saved plan says. Its foods were not re-checked against your current food rules.";
   }
   if (!checked.replaced && composed.length && state.suggestMessage && !content.includes(state.suggestMessage)) content = `${content} ${state.suggestMessage}`;
+  content = waitingText(content, actions);
   const memory = nextMemory({ stored: intent.history.summary, emitted: step.kind === "final" && !groundingLate ? step.memory : undefined,
     accountFoodNames: foods.names, complete: foods.complete });
   const rules = state.rules !== undefined || !composed.length ? state.rules

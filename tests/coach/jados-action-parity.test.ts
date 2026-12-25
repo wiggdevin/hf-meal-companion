@@ -137,7 +137,7 @@ describe("JG-003 — cross-account isolation", () => {
     mocks.readFoodMembership.mockReturnValue(undefined);
     mocks.saveMealEdit.mockImplementationOnce(async () => { bindAccount(USER_B); });
     const mid = await run({ actionId: "act-switch-mid-series", kind: "set_slot_meal", dates: [DATE, "2026-12-14"],
-      date: DATE, slot: "meal-1", items: [grounded()], flagged: [] } as CoachAction);
+      date: DATE, slot: "meal-1", items: [grounded()], flagged: [] } as CoachAction, USER_A, true);
     expect(mid.status).toBe("failed");
     expect(mocks.saveMealEdit).toHaveBeenCalledTimes(3);
   });

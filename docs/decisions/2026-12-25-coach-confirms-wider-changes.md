@@ -1,0 +1,23 @@
+# Decision 2026-12-25 — the coach asks before it changes the targets or several days
+
+The two owner directions differed:
+- 2026-12-08 (`2026-12-08-coach-confirms-safety-removals.md`): only an action that removes
+  food-safety protection waits for a Confirm tap. `set_targets` and meal changes apply at once.
+- 2026-12-12 (`docs/plans/2026-12-12-jados-master-plan.md`, authority table): "Confirm current
+  preview" for "Regenerate several days, change targets, publish, share health data or buy".
+
+The coach upgrade plan of 2026-12-24 put the difference to the owner with the newer direction as the
+default, and the owner told the work to go on. So the newer one holds. The owner has not ruled on
+this point by itself: going back is one line in `needsConfirmation`.
+
+These wait for a Confirm tap, besides what 2026-12-08 names:
+- `set_targets`.
+- `update_profile` with a `goal` or an `activityLevel`, because the targets are worked out from them.
+- `set_slot_meal` for more than one date.
+
+These still apply at once with Undo: a change to one meal, one day or one entry, a mark, a weigh-in,
+body facts such as height or birth year, units, the usual meal times, and the training plan.
+
+The card says what changes: the targets that count now, or the days. The answer says that nothing is
+saved until the tap (`waitingText`). A newer proposal for the targets, or for the same meal, dismisses
+the older one.
