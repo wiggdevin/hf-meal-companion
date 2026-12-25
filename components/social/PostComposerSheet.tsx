@@ -176,7 +176,7 @@ export default function PostComposerSheet({
         ...(validIngs.length > 0 ? { ingredients: validIngs } : {}),
       } : null;
       const { post } = await createSocialPost({
-        kind, caption, tribe, city: vals.city.trim() || null, tags, mediaPath, mimeType,
+        kind, caption, tribe, city: vals.city.trim() || null, tags, mediaPath, mimeType, file,
         durationSec, previewFramesBase64: frames, mealCostCents, recipePayload,
       });
       onPublished(post);

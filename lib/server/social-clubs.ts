@@ -1,11 +1,10 @@
 /** JADOS 07a Clubs & Challenges store (service_role only, after requireAdultSocialUser). */
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { uuidV5 } from "@/lib/foods/uuid5";
 import { HttpError } from "@/lib/server/auth";
 import { chunk, fetchAllRows, fetchByKeyChunks, IN_CHUNK_SIZE } from "@/lib/server/paged-read";
 import type { AdultSocialContext } from "@/lib/server/social-auth";
-import {createOptInCache, errCodeOf, fail404, fail503, getMutualBlockedIds, moderateAndAuditText,
+import {createId, createOptInCache, errCodeOf, fail404, fail503, getMutualBlockedIds, moderateAndAuditText,
   mustData, mustOk, pushTo, resolveVisibleProfileIdsStrict, runPaged, soc, socAll, socByKeys, socChunked, type OptInLookupCache,
 } from "@/lib/server/social-store";
 import { isCalendarDate } from "@/lib/server/validate";
@@ -22,10 +21,6 @@ type CreatorSummary = { publicProfileId: string; handle: string; displayName: st
 const CLUB_COLS = "id,slug,name,description,focus,creator_profile_id,is_active,created_at,updated_at";
 const CHALLENGE_COLS = "id,club_id,title,summary,metric_kind,starts_on,ends_on,created_by,is_active,created_at";
 const DEFAULT_CLUB_LIMIT = 100;
-const CREATE_NS = "6a0c1f52-7d8e-4c39-b1a4-2f9e5d7c8b10";
-/** A repeated request gets the same row id, so it finds the first row and adds no second one. */
-const createId = async (kind: "club" | "challenge", profileId: string, requestId?: string): Promise<string> =>
-  requestId ? uuidV5(CREATE_NS, `${kind}:${profileId}:${requestId}`) : randomUUID();
 const readCreated = async <T>(admin: SupabaseClient, tbl: string, cols: string, id: string, requestId?: string): Promise<T | null> =>
   requestId ? (await mustData(soc(admin, tbl).select(cols).eq("id", id).eq("is_active", true).maybeSingle(),
     "Could not check for an earlier request.") ?? null) as T | null : null;
