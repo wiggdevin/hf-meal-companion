@@ -136,7 +136,7 @@ All paths where menus, uploaded documents, recipe URLs, social posts/comments/DM
 
 ---
 
-## 5. Complete Write Action Inventory (74 Rows)
+## 5. Complete Write Action Inventory (75 Rows)
 
 | ID | What It Does | Owner Module | Entry Points (UI / Dash / MCP / Native) | Account Scope & Auth | Required Inputs | Preview | Confirmation | Idempotency Key | Revision / Staleness Check | Undo | Policy / Allergy Check at Exec | Offline Behaviour | Existing Test | Authority Class |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -214,6 +214,7 @@ All paths where menus, uploaded documents, recipe URLs, social posts/comments/DM
 | ACT-072 | Submit product feedback attached to the account | `app/api/feedback/route.ts:30` | **UI:** `components/settings/FeedbackCard.tsx:1` -> `lib/feedback.ts:16`<br>**Dash:** none<br>**MCP:** none<br>**Native:** none | `requireUser` (`app/api/feedback/route.ts:33`); daily quota | `message`, `category` | none | none | none | none | none | none | Requires network | `tests/tenancy/admin-feedback.test.ts` | direct request |
 | ACT-073 | Permanently delete the signed-in account and all owned data | `app/api/account/delete/route.ts:33` | **UI:** `components/settings/DeleteAccountCard.tsx:47` -> `lib/account-delete-client.ts:16`<br>**Dash:** none<br>**MCP:** none<br>**Native:** none | `requireUser` + `requireRecentSignIn` (<=10 min) + `ACCOUNT_DELETION_ENABLED=1` (`app/api/account/delete/route.ts:35-40`) | `confirm='DELETE'` | yes (`components/settings/DeleteAccountCard.tsx:22`) | yes (`app/api/account/delete/route.ts:17` typed `DELETE` + reauth) | yes (`app/api/account/delete/route.ts:26` `already_gone`) | yes (`app/api/account/delete/route.ts:40` recent sign-in) | none (irreversible) | none | Requires network | `tests/account/delete-route.test.ts`, `tests/account/delete-account-db.test.ts` | never delegated |
 | ACT-074 | Move planned workouts to other days, once or every week | `lib/training/move-client.ts:41` | **UI:** none<br>**Dash:** `lib/coach/actions/move-workout.ts:1` -> `lib/coach/apply-training.ts:12`<br>**MCP:** none<br>**Native:** none | Account-scoped device storage; no server write | `moves` (`from` and `to` of one to seven), optional `everyWeek` | none | none | yes (`lib/coach/apply-client.ts` receipt per action) | yes (the workout must still stand on its day under the name the coach saw) | yes (`lib/coach/apply-training.ts` `undoMoveWorkout`) | none | Works offline | `tests/coach/move-workout-action.test.ts`, `tests/coach/move-workout-phone.test.ts` | direct request |
+| ACT-075 | Swap, add or take out exercises of a planned workout, for one day or every week | `lib/training/exercise-client.ts:35` | **UI:** none<br>**Dash:** `lib/coach/actions/change-exercises.ts:1` -> `lib/coach/apply-training.ts:33`<br>**MCP:** none<br>**Native:** none | Account-scoped device storage; for every week also the account's saved routine (`requireUser`) | `workout`, `changes` (one to seven), optional `date` | none | none | yes (`lib/coach/apply-client.ts` receipt per action) | yes (the workout must hold those exercises; the routine by `baseRev`) | yes (`lib/coach/apply-training.ts` `undoChangeExercises`) | none | Works offline; the saved routine then keeps its exercises | `tests/coach/change-exercises-action.test.ts`, `tests/coach/change-exercises-phone.test.ts` | direct request |
 
 ---
 
