@@ -16,12 +16,16 @@ const SHORT_NAMES: Readonly<Record<string, string>> = {
   blt: "bacon sandwich", blts: "bacon sandwich", evoo: "olive oil",
 };
 const LIFTS = "squat|bench|deadlift|press|lift|clean|snatch|jerk|row|run|race|ride|swim|mile|marathon|\\d+ ?k|\\d+ ?rm|strength|training";
+const RECORD = "new|(?:beat|chase|chasing|hit|hitting|set|towards?) (?:a|another|my|the|your)";
 const SOON = "again|in|last|next|soon|this|today|tomorrow|tonight|yesterday|yet";
-/** Said in training or about health, and not a food. "A PB" is a record when no food follows it. "Boost" and "Ensure" are also drinks. */
+/** Said in training or about health, and not a food. A new PB is a record when no food follows it. "Boost" and "Ensure" are also drinks. */
 const NOT_A_FOOD: readonly [RegExp, string][] = [
-  [new RegExp(`\\b(${LIFTS}) pbs?\\b`, "g"), "$1"], [new RegExp(`\\bpbs? (?=(?:at|for|in|on) (?:my |the |your )?(?:${LIFTS})(?:e?s)?\\b)`, "g"), " "],
-  [new RegExp(`\\b(a|another|first|new) pbs?\\b(?! (?!(?:${SOON})\\b))`, "g"), "$1"], [/\bblood sugar\b/g, " "], [/\bvo2 ?max\b/g, " "],
-  [/\b(?:boost|ensure) (?=(?:energy|enough|fib(?:er|re)|it|my|protein|recovery|that|the|this|you|your)\b(?! (?:drink|shake)))/g, " "], [/\broast (?=(?:a|it|some|the|them|your) )/g, " "],
+  [new RegExp(`(?<!\\b(?:pre|post) )\\b(${LIFTS}) pbs?\\b`, "g"), "$1"],
+  [new RegExp(`(?<=\\b(?:${RECORD}) )pbs?\\b(?! (?!(?:${SOON})\\b|(?:at|for|in|on) (?:my |the |your )?(?:${LIFTS})(?:e?s)?\\b))`, "g"), " "],
+  [/\bblood sugar\b/g, " "], [/\bvo2 ?max\b/g, " "],
+  
+  [/(?<!\b(?:a|add|an|another|drink|have|of|one|sip|some|the|with|your) )\b(?:boost|ensure) (?=(?:energy|enough|fib(?:er|re)|hydration|it|my|protein|recovery|sleep|steps|that|the|this|you|your)\b(?! (?:drink|shake)))/g, " "],
+  [/\broast (?=(?:a|it|some|the|them|your) )/g, " "],
   [/\bpull ?up bars?\b|\bthe bar (?=(?:close|fast|feels|felt|moved|moves|path|slow|speed)\b)/g, " "], [/\bo'clock\b/g, " "], [/\bmac (?=and cheese\b)/g, "macaroni "],
   [/\bhalf ?\/ ?half\b|\b1[\/\u2044]2 and 1[\/\u2044]2\b/g, "half and half"],
 ];
@@ -34,27 +38,26 @@ const DISGUISED = new RegExp(`\\b(?:${[
   "magic spoon", "magic stars", "three wishes", "thin mints?", "good and plenty", "(?:100|hundred) grand", "fast break", "half baked",
   "funny bones", "party rings", "quality street", "(?:baking|drink|party|protein|recovery|snack) mix", "pot stickers?", "hot pots?",
   "low country boil", "(?:boiled|shore|girl) dinner", "catch of the day", "sea ?food", "soft serve", "instant breakfast", "(?:protein|whey) (?:isolate|concentrate)",
-  "mixed grill", "turkish delight", "take (?:5|five)$", "french 75", "long island", "sea breeze", "fruit loops", "fair life", "carb master", "light and fit",
+  "mixed grill", "turkish delight", "^take 5$", "french 75", "long island", "sea breeze", "fruit loops", "fair life", "carb master", "light and fit",
   "fruit on the bottom", "american singles", "silver dollars?", "muddy buddies", "white trash", "sea foam", "fry ups?", "country captain", "land and sea",
   "(?:little|top) necks?", "peel and eat", "(?:sea|ocean) (?:legs|sticks)", "baby backs", "poor boys?", "italian (?:combo|wedding)", "snack board", "grand slam",
   "trash plate", "white castle", "famous bowl", "fat back", "rusty nail", "blood and sand", "black label", "jungle bird", "dirty mother", "shock top",
-  "(?:hard|soft) boiled(?! eggs?\\b)", "cal(?:f's|ves'?) [a-z]+", "(?:cooked|crispy|pulled|roast|smoked) (?:belly|legs?|neck|shoulder)",
+  "(?:hard|soft) boiled(?! eggs?\\b)", "cal(?:f's|ves'?) (?:brains?|cheeks?|feet|foot|heads?|hearts?|kidneys?|livers?|tongues?)", "(?:cooked|crispy|pulled|roast|smoked) (?:belly|legs?|neck|shoulder)",
 ].join("|")})\\b`);
 const COOKED = /^(?:baked|boiled|chopped|crisp|crispy|diced|fried|grated|grilled|minced|roasted|shredded|sliced|steamed|toasted)$/;
-/** After a way to cook, these name no food: "grilled tonight", "something baked for dinner". Any other word does ("crispy belly"). */
-const NO_FOOD = new Set(("a an and any as at baked because before boiled breakfast but chopped cooked crispy cut diced dinner dish dishes fast first food foods for fresh fried "
-  + "from good great greens grilled here if in instead into is it later lightly lunch main meal meals more next not now of on one ones option options or over please plain raw "
-  + "roasted side sides simple sliced snack snacks steamed style supper than the thing things this to today tomorrow tonight until up vegetable vegetables veg veggies version "
-  + "versions weekly well when while with without your").split(" "));
+/** Plain words that name a food after a way to cook ("crispy skin"), or after a food that is breaded or baked ("chicken strips"). */
+const CUTS = /^(?:bell(?:y|ies)|cheeks?|ears?|feet|fingers?|hearts?|legs?|necks?|ribs?|rings?|rounds?|shoulders?|skins?|sticks?|strips?|tails?|tips?)$/;
+const SHAPES = /^(?:crisps?|curls?|fingers?|pockets?|pops?|puffs?|rings?|sticks?|straws?|strips?|tenders?)$/;
+const SHAPED = /^(?:beef|cheese|chicken|cod|corn|fish|halloumi|mozzarella|onion|pork|potato|prawn|shrimp|tofu|turkey|veggie)$/;
 /** A plain word that is a food with the word before it: "protein drink", "passion fruit", "fried shoulder". To drink is not one. */
 const isProduct = (tokens: readonly string[], at: number) => {
   const word = tokens[at], before = tokens[at - 1] ?? "";
   return (/^drinks?$/.test(word) && /^(?:protein|energy|sports?|recovery|soft|fizzy|hot|iced|mixed)$/.test(before))
-    || (/^fruits?$/.test(word) && /^(?:passion|star)$/.test(before)) || (COOKED.test(before) && !NO_FOOD.has(word) && isPlainWord(word));
+    || (/^fruits?$/.test(word) && /^(?:passion|star)$/.test(before)) || (SHAPES.test(word) && SHAPED.test(before)) || (COOKED.test(before) && CUTS.test(word));
 };
 const UNITS = "k|x|g|kg|mg|lbs?|oz|ml|l|km|mi|m|cm|in|ft|am|pm|h|hrs?|mins?|s|secs?|st|nd|rd|th|rm|kcal|cals?|bpm|w";
 const NUMBER = new RegExp(`(?<![a-z\\d])x?\\d+(?:[.,:/x×]\\d+)*(?:${UNITS})?(?![a-z\\d])`, "g");
-const EMOJI = new Set(Array.from("👍👎👏🙌🙏👋👉👇💪✅☑✔❌✖⭐🌟✨🎯🔥🏆🥇🎉🎊❤💚💙💛🧡💜🙂😀😃😄😁😊😉😎🤔😴💤🏃🚶🚴🏊🧘⚽🏀🎾🥾🛌🛒🗓📅📆⏰⏱⏳📈📉📊📋📝💡🔁🔄➡⬅⬆⬇☀🌙🌅🌧❄💧🩹😌🏋♀♂"));
+const EMOJI = new Set("👍👎👏🙌🙏👋👉👇💪✅☑✔❌✖⭐🌟✨🎯🔥🏆🥇🎉🎊❤💚💙💛🧡💜🙂😀😃😄😁😊😉😎🤔😴💤🏃🚶🚴🏊🧘⚽🏀🎾🥾🛌🛒🗓📅📆⏰⏱⏳📈📉📊📋📝💡🔁🔄➡⬅⬆⬇☀🌙🌅🌧❄💧🩹😌🏋♀♂");
 
 /** The text in plain letters, cut at its punctuation. `clear` is false when some of it cannot be read as words: "M&Ms", "V8", "🥜", "花生". */
 export function readText(text: string): { clauses: string[]; clear: boolean } {
@@ -62,7 +65,7 @@ export function readText(text: string): { clauses: string[]; clear: boolean } {
     .normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
     .replace(/\bpb ?(?:&|\+|and|n|'n'?) ?js?\b/g, "peanut butter").replace(/&| '?n'? /g, " and ")
     .replace(/\bw\/o\b/g, "without").replace(/\bw\/ ?/g, "with ")
-    .replace(/[a-z]+-free\b|\b(?:alcohol|caffeine|dairy|egg|fat|gluten|grain|lactose|meat|nut|peanut|soy|sugar|wheat) free\b(?! range)/g, " ")
+    .replace(/[a-z]+-free\b|\b(?:alcohol|caffeine|dairy|egg|fat|gluten|grain|lactose|meat|nut|peanut|soy|sugar|wheat) free\b(?![ -]range)/g, " ")
     .replace(/-/g, " ").replace(/\s+/g, " ").trim();
   for (const [phrase, instead] of NOT_A_FOOD) said = said.replace(phrase, instead);
   const disguised = DISGUISED.test(said.replace(/ +/g, " "));
@@ -82,18 +85,17 @@ export function cardLines(text: string, checked: readonly string[]): CardLine[] 
   if (!clear) return null;
   const names = checked.map((name) => readText(name).clauses.join(" ").split(" ")).filter(([first]) => first);
   const lines = clauses.map((clause) => {
-    const tokens = clause.split(" "), held = new Set<number>();
-    for (const name of names) tokens.forEach((_, at) => { if (name.every((w, i) => tokens[at + i] === w)) name.forEach((_w, i) => held.add(at + i)); });
-    return { tokens, held };
+    const tokens = clause.split(" ");
+    return { tokens, held: names.flatMap((name) => tokens.flatMap((_, from) => name.every((w, i) => tokens[from + i] === w) ? [{ from, through: from + name.length }] : [])) };
   });
-  if (lines.some(({ tokens, held }) => tokens.some((w, at) => !held.has(at) && w.replace(/'.*$/, "").length <= 2 && !isPlainWord(w)))) return null;
+  const inside = (at: number, spans: readonly { from: number; through: number }[]) => spans.some(({ from, through }) => at >= from && at < through);
+  if (lines.some(({ tokens, held }) => tokens.some((w, at) => !inside(at, held) && w.replace(/'.*$/, "").length <= 2 && !isPlainWord(w)))) return null;
   return lines.map(({ tokens, held }) => {
-    const known = lexiconSpans(tokens), at = ({ from, through }: { from: number; through: number }) => tokens.slice(from, through).map((_, i) => from + i);
-    const spans = known.filter((span) => at(span).some((i) => !held.has(i))), named = new Set([...held, ...spans.flatMap(at)]);
-    const rest = tokens.flatMap((_, i) => named.has(i) ? [] : [i]);
+    const spans = lexiconSpans(tokens).filter((span) => !held.some(({ from, through }) => from <= span.from && through >= span.through));
+    const rest = tokens.flatMap((_, i) => inside(i, held) || inside(i, spans) ? [] : [i]);
     const products = rest.filter((i) => isProduct(tokens, i));
     const unknown = rest.filter((i) => !products.includes(i) && !CUISINES.has(tokens[i]) && !isPlainWord(tokens[i]));
-    const onADish = named.size > 0 || products.length > 0 || unknown.length > 0 || tokens.some((w) => DISH_SHAPES.has(w));
+    const onADish = rest.length < tokens.length || products.length > 0 || unknown.length > 0 || tokens.some((w) => DISH_SHAPES.has(w));
     return { tokens, foods: [...spans.map((span) => span.name), ...products.map((i) => `${tokens[i - 1]} ${tokens[i]}`)],
       open: rest.filter((i) => unknown.includes(i) || (onADish && CUISINES.has(tokens[i]))) };
   });

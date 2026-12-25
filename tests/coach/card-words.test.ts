@@ -30,7 +30,8 @@ describe("the plain words of a card", () => {
     expect(read(said)).toEqual([[], []]);
     for (const choice of ["More protein", "Something lighter", "A different meal", "Move it to 6:30 pm", "3 days a week", "Fat-free, please",
       "New squat PB", "New PB!", "Chase a PB this week", "Boost your energy", "Boost protein at lunch", "Gluten free options", "Slow cooker", "Chin-ups",
-      "Fill half your plate with vegetables", "Something grilled tonight", "Grilled or baked?", "5x5 at 80%", "Yes 👍", "Something Italian", "Less than 30 min"]) expect([choice, read(choice)]).toEqual([choice, [[], []]]);
+      "Fill half your plate with vegetables", "Something grilled tonight", "Grilled or baked?", "Roasted mixed vegetables", "Stretch your calves after the run",
+      "Hit a PB on squats", "Rest 2 min, take 5", "Ensure protein at lunch", "5x5 at 80%", "Yes 👍", "Something Italian", "Less than 30 min"]) expect([choice, read(choice)]).toEqual([choice, [[], []]]);
   });
 });
 
@@ -45,7 +46,13 @@ describe("the foods of a card", () => {
     ["Greek bowl", [], ["greek"]],
     ["Protein drink", ["protein drink"], []],
     ["Passion fruit", ["passion fruit"], []],
-    ["Fried goodness", ["fried goodness"], []],
+    ["Crispy skin", ["crispy skin"], []],
+    ["Chicken strips", ["chicken", "chicken strips"], []],
+    ["Carrot sticks", ["carrot"], []],
+    ["Egg free-range", ["egg"], []],
+    ["Rice cakes with PB for the ride", ["rice cake", "peanut butter"], []],
+    ["Pre-ride PB and banana", ["peanut butter", "banana"], []],
+    ["Drink an Ensure protein", [], ["ensure"]],
     ["Grilled halloumi with steamed greens", [], ["halloumi"]],
     ["Big Mac", [], ["mac"]],
     ["Coffee with ½ & ½", ["half and half", "coffee"], []],
@@ -69,6 +76,7 @@ describe("the foods of a card", () => {
       expect(read(text, [checked])).toEqual([[food], []]);
     }
     expect(read("Thai noodles", ["Noodles"])).toEqual([[], ["thai"]]);
+    expect(read("Chicken salad", ["Chicken", "Salad"])).toEqual([["chicken salad"], []]);
   });
 
   it("never joins two pieces of text into one name", () => {
