@@ -106,7 +106,7 @@ export async function fetchTargets(fetchFn: typeof fetch = fetch): Promise<Targe
 }
 export async function postTargets(req: TargetsRequest, fetchFn: typeof fetch = fetch): Promise<TargetsResponse> {
   const h = accountHandle();
-  const res = await accountFetch(h, "/api/targets", jsonInit("POST", req), { fetchImpl: fetchFn });
+  const res = await accountFetch(h, "/api/targets", jsonInit("POST", req), { fetchImpl: fetchFn, budget: "commit" });
   if (!res.ok) {
     if (res.status >= 400 && res.status < 500) throw await targetRefusal(h, res);
     throw new Error(`save targets failed: ${res.status}`);

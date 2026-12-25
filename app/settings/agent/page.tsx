@@ -31,7 +31,7 @@ export default function AgentPage() {
   const [tapped, setTapped] = useState<GoalChoice | null>(null), inFlight = useRef(0);
   const { feedback, write } = useSettingsWrite(async (patch: ProfilePatch) => {
     try { await state?.writeProfile(patch); } finally { if ((inFlight.current -= 1) === 0) setTapped(null); }
-  });
+  }, { queue: false });
   if (!state) return null;
   const saved = state.settings, settings = tapped ? { ...saved, ...tapped } : saved, rate = settings.goalRateBpWeek ?? null;
   const pick = (next: GoalChoice) => {
@@ -40,18 +40,18 @@ export default function AgentPage() {
   };
   const outcome = rate ? rateOutcome(settings) : undefined;
   const pinned = saved.trainingKcal !== null || saved.restKcal !== null;
-  const note = pinned ? "You set your own calories, so they stay the same. You can reset them in Settings, under Body & targets."
+  const note = pinned ? "The calories you set yourself stay the same. You can reset them in Settings, under Body & targets."
     : paceHeld(saved) && settings.goal === saved.goal ? PACE_HELD_NOTE
     : outcome && rate ? rateClampCopy(outcome, rate) : null;
-  // The numbers belong to the saved goal, so a goal that is still being saved is named without them.
-  const kcal = (day: { kcal: number } | null) => tapped ? null : day?.kcal ?? null;
+  // The numbers come from the plan that was saved with the goal, so a goal that is still being saved is named without them.
+  const plan = tapped ? null : saved.activeTargetProfile;
   return <main className="page-safe-top mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-8">
     <PageTitle title="Your agent" back={{ href: "/settings", label: "Settings" }} />
     <ActionFeedbackToast notice={feedback.notice ?? (state.saveError ? { tone: "error", message: state.saveError } : null)}
       onDismiss={() => { feedback.dismiss(); state.clearSaveError(); }} />
     <CardFrame tone="ink">
       <AgentStage skin={skin} look={look} failed={failed} onChange={choose} state={FACE[feedback.phase]}
-        line={agentLine(settings.goal, kcal(state.trainingResolved), kcal(state.restResolved))} />
+        line={agentLine(settings.goal, plan?.training.kcal ?? null, plan?.rest.kcal ?? null)} />
       <div className="flex flex-col">
         <SettingsRow {...row("goal")} title="Its goal for you" summary={goalSummary(settings)}>
           <GoalPicker goal={settings.goal ?? null} rate={rate} note={note} onChange={pick} />

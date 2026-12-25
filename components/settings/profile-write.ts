@@ -38,10 +38,10 @@ export async function persistProfilePatch(current: Store, patch: ProfilePatch, d
     latest = deps.load();
   }
   if (Object.keys(direct).length) {
-    const next: Store = { ...latest, settings: { ...latest.settings, ...direct } };
+    const withUnits = (store: Store): Store => ({ ...store, settings: { ...store.settings, ...direct } });
     check();
-    await deps.syncProfile(next.settings, h ?? undefined, Object.keys(direct) as (keyof Settings)[]);
-    check(); deps.save(next); latest = next;
+    await deps.syncProfile(withUnits(latest).settings, h ?? undefined, Object.keys(direct) as (keyof Settings)[]);
+    check(); latest = withUnits(deps.load()); deps.save(latest); // Another save can have landed meanwhile.
   }
   return latest;
 }

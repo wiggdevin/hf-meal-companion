@@ -15,6 +15,7 @@ import type { MacroFloors } from "@/lib/targets/percent";
 import { refusalMessage } from "@/lib/targets/refusal";
 import type { Settings, SlotId, Store } from "@/lib/types";
 import { persistProfilePatch, persistTargetPin, type ProfilePatch, type TargetPin } from "./profile-write";
+import { inTurn, openSaves } from "./save-queue";
 import { SETTINGS_WRITE_FAILED } from "./use-settings-write";
 
 type PendingPins = { training?: number; rest?: number; protein?: number };
@@ -25,12 +26,6 @@ const localPatch = (h: AccountHandle | null, cur: Store, patch: Partial<Settings
 };
 const SAVE_ERR = "Couldn't save your targets — try again when you have a connection.";
 const RESET_ERR = "Couldn't reset your targets — try again when you have a connection.";
-
-/** Saves still on their way, of every screen with this controller. A person can move on before one lands, so the next screen waits for them and shows what they came to. */
-const openWrites = new Set<Promise<unknown>>();
-const EARLIER_WAIT_MS = 10_000;
-const earlierWrites = () => Promise.race([Promise.allSettled(openWrites),
-  new Promise<PromiseSettledResult<unknown>[]>((done) => setTimeout(done, EARLIER_WAIT_MS, []))]);
 
 export async function fetchDailyIfEnabled(h: AccountHandle, from: string, to: string): Promise<DailyFetch | null> {
   const known = readBodyCapability();
@@ -54,7 +49,7 @@ export function useSettingsController({ health = true }: { health?: boolean } = 
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingPins>({});
   const [targetSaving, setTargetSaving] = useState(false);
-  const pinQueue = useRef<Promise<unknown>>(Promise.resolve()), pinsInFlight = useRef(0);
+  const pinsInFlight = useRef(0);
   const live = useRef(false), generation = useRef(0), targetsRef = useRef<TargetsResponse | null>(null);
 
   const loadSources = () => {
@@ -87,15 +82,13 @@ export function useSettingsController({ health = true }: { health?: boolean } = 
   }, [health]);
   useEffect(() => {
     let here = true; live.current = true; refreshTargets();
-    if (openWrites.size > 0) {
-      const earlier = earlierWrites(); pinQueue.current = earlier;
-      void earlier.then((results) => {
-        if (!here) return;
-        const failed = results.find((r) => r.status === "rejected" && !(r.reason instanceof AccountChanged));
-        if (failed?.status === "rejected") setSaveError(refusalMessage(failed.reason, SETTINGS_WRITE_FAILED));
-        setStore(loadStore()); refreshTargets();
-      });
-    }
+    // A person can move on before a save lands. Show what those saves came to.
+    void openSaves()?.then((results) => {
+      if (!here) return;
+      const failed = results.find((r) => r.status === "rejected" && !(r.reason instanceof AccountChanged));
+      if (failed?.status === "rejected") setSaveError(refusalMessage(failed.reason, SETTINGS_WRITE_FAILED));
+      setStore(loadStore()); refreshTargets();
+    });
     return () => { here = false; live.current = false; };
   }, []);
   useEffect(() => {
@@ -114,12 +107,6 @@ export function useSettingsController({ health = true }: { health?: boolean } = 
   const changedToday = s.changedAt ? isSameLocalDay(s.changedAt, todayIso()) : false;
   const commit = (patch: Partial<Settings>) => setStore(localPatch(null, loadStore(), patch));
   const pinCaption = (v: number | null, ok: boolean) => (v === null || !ok ? null : changedToday ? "Changed today by you." : "Pinned by you.");
-  // One queue for every save: each one reads the store after the one before it has landed.
-  const inTurn = <T,>(fn: () => T | Promise<T>): Promise<T> => {
-    const run = pinQueue.current.catch(() => {}).then(fn), done = () => { openWrites.delete(run); };
-    pinQueue.current = run; openWrites.add(run); void run.then(done, done);
-    return run;
-  };
   const queuePin = <T,>(fn: () => Promise<T>, onOk: (v: T) => void, errMsg: string, onSettled?: () => void, ignoreAcct = true) => {
     void inTurn(fn).then((v) => { onSettled?.(); onOk(v); }, (e: unknown) => {
       onSettled?.(); if (ignoreAcct && e instanceof AccountChanged) return; setSaveError(refusalMessage(e, errMsg));
@@ -167,12 +154,14 @@ export function useSettingsController({ health = true }: { health?: boolean } = 
     canOpenTargets: canOpenTargetsSheet(targets) && floors !== null,
     targetInitial: targets ? targetsToSheetInitial(targets) : null,
     bodySheetOpen, setBodySheetOpen, loadSources, resetTargets, saveTargets, clearSaveError: () => setSaveError(null),
-    writeProfile: (patch: ProfilePatch) => {
+    /** Takes its place in line at the call, so give it to `useSettingsWrite` with `queue: false`. A patch that adds to a list is a function: it gets what is saved by then. */
+    writeProfile: (patch: ProfilePatch | ((saved: Settings) => ProfilePatch)) => {
       setSaveError(null);
       const h = currentAccountOrNull();
       return inTurn(() => {
         if (h !== null) assertCurrent(h);
-        return persistProfilePatch(loadStore(), patch);
+        const now = loadStore();
+        return persistProfilePatch(now, typeof patch === "function" ? patch(now.settings) : patch);
       }).then((n) => { setStore(n); refreshTargets(); },
         (e: unknown) => { if (!(e instanceof AccountChanged)) throw e; });
     },
