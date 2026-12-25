@@ -4,11 +4,12 @@ set local lock_timeout = '3s';
 set local statement_timeout = '30s';
 
 drop function if exists social.chef_partner_report(uuid, uuid, text, text);
-drop function if exists social.chef_partner_contact(uuid, uuid);
+drop function if exists social.chef_partner_contact(uuid, uuid, text[]);
 drop function if exists social.chef_partner_review(uuid, uuid, integer, text, jsonb);
+drop function if exists social.chef_partner_release(uuid, uuid);
 drop function if exists social.chef_partner_away(uuid, boolean);
 drop function if exists social.chef_partner_save(uuid, integer, jsonb, jsonb, jsonb, text, boolean);
-drop function if exists social.chef_partners_shown(uuid);
+drop function if exists social.chef_partners_shown(text[], uuid);
 drop function if exists social.chef_partner_missing(uuid, text);
 drop table if exists social.chef_reports;
 drop table if exists social.chef_leads;

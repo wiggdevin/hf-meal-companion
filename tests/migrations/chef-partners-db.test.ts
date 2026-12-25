@@ -11,7 +11,7 @@ create schema auth; create table auth.users (id uuid primary key); grant usage o
 insert into auth.users values ${[CHEF, OTHER, REVIEWER, EATER].map((u) => `('${u}')`).join(", ")};`;
 type Json = Record<string, unknown>;
 const lit = (v: unknown) => `'${JSON.stringify(v).replace(/'/g, "''")}'::jsonb`;
-const LISTING = { name: "Test Kitchen", service: "home", city: "Austin", contact: { kind: "email", value: "chef@example.test" } };
+const LISTING = { name: "Test Kitchen", service: "home", city: "Austin", state: "TX", contact: { kind: "email", value: "chef@example.test" } };
 const DETAILS = { legalName: "Test Person", phone: "555-0100" };
 const paper = (kind: string, over: Json = {}) => ({ kind, issuer: "Issuer", reference: "123", expiresOn: "2999-01-01", ...over });
 const PAPERS = [paper("food_safety"), paper("insurance")];
@@ -27,13 +27,14 @@ describe.skipIf(!HAS_PG)("chef partners on Postgres", () => {
   const revOf = (user = CHEF) => Number(run(`select rev from social.chef_partners where user_id = '${user}'`));
   const act = (action: string, data: Json = {}, { by = REVIEWER, rev = revOf() }: { by?: string; rev?: number } = {}) =>
     run(`select social.chef_partner_review('${by}', '${idOf()}', ${rev}, '${action}', ${lit(data)})`);
-  const shown = () => run("select string_agg(live->>'name' || coalesce(':' || featured, ''), ',') from social.chef_partners_shown()");
+  const shown = (states = "TX,NV") => run(`select string_agg(live->>'name' || coalesce(':' || featured, ''), ',') from social.chef_partners_shown('{${states}}')`);
   const verifyAll = (kinds = ["identity", "food_safety", "insurance", "background", "tasting"]) => {
     for (const kind of kinds) expect(act("verify", { kind, ...(kind === "background" ? { expiresOn: "2999-01-01" } : {}) })).toMatch(/^\d+$/);
   };
   const list = () => { save(0); verifyAll(); expect(act("approve")).toMatch(/^\d+$/); expect(shown()).toBe("Test Kitchen"); };
-  const report = (user: string, kind = "illness") => run(`select social.chef_partner_report('${user}', '${idOf()}', '${kind}', 'words')`);
-  const contact = (user: string) => run(`select social.chef_partner_contact('${user}', '${idOf()}')`);
+  const report = (user: string, kind = "illness", words = "words") => run(`select social.chef_partner_report('${user}', '${idOf()}', '${kind}', '${words}')`);
+  const contact = (user: string, states = "TX") => run(`select social.chef_partner_contact('${user}', '${idOf()}', '{${states}}')`);
+  const open = () => run("select string_agg(kind || ' ' || detail, ', ' order by created_at) from social.chef_reports where closed_at is null");
 
   beforeAll(() => { pg = startTempPg("chef-partners-", { prelude: PRELUDE, files: [UP, UP] }); });
   afterAll(() => pg?.stop());
@@ -48,8 +49,8 @@ describe.skipIf(!HAS_PG)("chef partners on Postgres", () => {
     expect(shown(), "checked, not approved").toBe("");
     act("approve");
     expect(shown()).toBe("Test Kitchen");
-    expect(run("select live ? 'contact' from social.chef_partners_shown()"), "the list holds no contact").toBe("f");
-    const checks = run("select checks from social.chef_partners_shown()");
+    expect(run("select live ? 'contact' from social.chef_partners_shown('{TX,NV}')"), "the list holds no contact").toBe("f");
+    const checks = run("select checks from social.chef_partners_shown('{TX,NV}')");
     expect(JSON.parse(checks).map((c: Json) => [c.kind, c.expiresOn])).toEqual([["background", "2999-01-01"],
       ["food_safety", "2999-01-01"], ["identity", null], ["insurance", "2999-01-01"], ["tasting", null]]);
     expect(checks, "no number and no issuer").not.toMatch(/123|Issuer/);
@@ -77,8 +78,23 @@ describe.skipIf(!HAS_PG)("chef partners on Postgres", () => {
     list();
     save(revOf(), { details: { ...DETAILS, legalName: "Somebody Else" } });
     expect([act("approve"), shown()], "the approved words stay").toEqual(["chef_other_name", "Test Kitchen"]);
-    verifyAll(["identity", "background"]);
+    verifyAll(["identity"]);
+    expect(shown(), "one person's ID next to another person's background check").toBe("");
+    verifyAll(["background"]);
+    expect(shown()).toBe("Test Kitchen");
     expect(act("approve")).toMatch(/^\d+$/);
+  });
+  it("asks no background check of a chef who stopped cooking at homes", () => {
+    list();
+    save(revOf(), { listing: { ...LISTING, service: "delivery" }, papers: [...PAPERS, paper("kitchen")], details: { ...DETAILS, legalName: "Somebody Else" } });
+    verifyAll(["identity", "kitchen"]);
+    expect(act("approve")).toMatch(/^\d+$/);
+    expect(shown()).toBe("Test Kitchen");
+  });
+  it("shows and hands out nobody in a state that is not open", () => {
+    list();
+    expect([shown("NV"), shown(""), contact(EATER, "NV"), contact(EATER, "")]).toEqual(["", "", "chef_not_found", "chef_not_found"]);
+    expect([run("select count(*) from social.chef_partners_shown(null)"), run("select count(*) from social.chef_leads")]).toEqual(["0", "0"]);
   });
   it("takes a chef off the list on the day after a paper ends, and holds a new paper next to the old one", () => {
     list();
@@ -91,8 +107,12 @@ describe.skipIf(!HAS_PG)("chef partners on Postgres", () => {
     expect(save(revOf(), { papers: renewed })).toMatch(/^\d+$/);
     expect(shown(), "listed on the old paper").toBe("Test Kitchen");
     expect(run("select string_agg(state || reference, ',' order by state) from social.chef_partner_checks where kind = 'insurance'")).toBe("given456,verified123");
+    save(revOf());
+    const insurance = () => run("select string_agg(state || reference, ',' order by state) from social.chef_partner_checks where kind = 'insurance'");
+    expect(insurance(), "the chef went back to the checked paper").toBe("verified123");
+    save(revOf(), { papers: renewed });
     act("refuse", { kind: "insurance" });
-    expect(shown(), "a refused renewal leaves the old paper").toBe("Test Kitchen");
+    expect([shown(), insurance()], "a refused renewal leaves the old paper").toEqual(["Test Kitchen", "refused456,verified123"]);
     act("refuse", { kind: "insurance" });
     expect(shown(), "the old paper was false too").toBe("");
   });
@@ -118,6 +138,10 @@ describe.skipIf(!HAS_PG)("chef partners on Postgres", () => {
     save(0);
     expect(act("verify", { kind: "background" })).toContain("chef_partner_checks_ends");
     expect([act("changes"), act("decline")]).toEqual(["chef_note", "chef_note"]);
+    const note = () => run("select note from social.chef_partners");
+    act("changes", { note: "Send the new certificate" });
+    save(revOf(), { submit: false }); expect(note(), "still open in a draft").toBe("Send the new certificate");
+    save(revOf()); expect(note(), "answered").toBe("");
     act("decline", { note: "Not now" });
     expect(save(revOf())).toBe("chef_declined");
     act("changes", { note: "Try again" });
@@ -153,22 +177,48 @@ describe.skipIf(!HAS_PG)("chef partners on Postgres", () => {
     contact(EATER);
     expect([report(EATER, "other"), shown()]).toEqual(["f", "Test Kitchen"]);
     expect([report(EATER), shown()]).toEqual(["t", ""]);
-    expect([report(EATER), run("select count(*) from social.chef_reports")]).toEqual(["f", "3"]);
+    expect([report(EATER, "illness", "more"), run("select count(*) from social.chef_reports")]).toEqual(["f", "3"]);
+    expect(open(), "no words are lost").toBe("illness words, other words, illness words\nmore");
     run(`select social.chef_partner_away('${CHEF}', false)`);
     expect(shown(), "the chef cannot end a hold").toBe("");
     act("release");
     expect([shown(), run("select count(*) from social.chef_reports where closed_at is null")]).toEqual(["Test Kitchen", "0"]);
     expect([report(EATER), shown()], "reaches the reviewer, holds nothing").toEqual(["f", "Test Kitchen"]);
     expect(report(CHEF)).toBe("chef_not_found");
+    contact(OTHER); run(`select social.chef_partner_away('${CHEF}', true)`);
+    expect(report(OTHER, "safety"), "a chef on a break can be reported").toBe("t");
     expect(run("select count(*) from social.chef_partner_events where actor = '" + EATER + "'"), "no name in the log").toBe("0");
+  });
+  it("closes no report that the reviewer has not seen", () => {
+    list(); contact(EATER); contact(OTHER); report(EATER);
+    const seen = revOf();
+    expect(report(OTHER, "allergy"), "already off the list").toBe("f");
+    expect([act("release", {}, { rev: seen }), shown(), open()]).toEqual(["chef_changed", "", "illness words, allergy words"]);
+    act("release");
+    expect([shown(), open()]).toEqual(["Test Kitchen", ""]);
+    expect([report(OTHER, "allergy"), shown()], "this person never took the chef off before").toEqual(["t", ""]);
+  });
+  it("still takes a chef off for a person whose harmless report was closed", () => {
+    list(); contact(EATER); report(EATER, "other"); act("release");
+    expect([report(EATER), shown()]).toEqual(["t", ""]);
+  });
+  it("keeps the words for the chef apart from the words about a pause", () => {
+    list(); contact(EATER);
+    const words = () => run("select note || '/' || held_why || '/' || coalesce(held, '') from social.chef_partners");
+    act("changes", { note: "New photo" }); act("hold", { note: "We check something" });
+    expect(words()).toBe("New photo/We check something/reviewer");
+    act("release"); expect(words()).toBe("New photo//");
+    report(EATER); act("decline", { note: "The permit was false" });
+    expect([words(), open()]).toEqual(["The permit was false//", ""]);
   });
   it("is closed to signed-in people and visitors", () => {
     list();
     const tables = ["chef_partners", "chef_partner_checks", "chef_partner_events", "chef_leads", "chef_reports"];
     for (const o of [{ user: CHEF }, { role: "anon" }]) {
       for (const t of tables) expect(pg.sql(`select * from social.${t}`, o).err, t).toContain("permission denied");
-      for (const f of [`chef_partners_shown()`, `chef_partner_away('${CHEF}', true)`, `chef_partner_missing('${CHEF}', 'home')`,
-        `chef_partner_review('${CHEF}', '${CHEF}', 1, 'approve', '{}')`, `chef_partner_contact('${CHEF}', '${CHEF}')`])
+      for (const f of [`chef_partners_shown('{TX}')`, `chef_partner_away('${CHEF}', true)`, `chef_partner_missing('${CHEF}', 'home')`,
+        `chef_partner_review('${CHEF}', '${CHEF}', 1, 'approve', '{}')`, `chef_partner_contact('${CHEF}', '${CHEF}', '{TX}')`,
+        `chef_partner_release('${CHEF}', '${CHEF}')`])
         expect(pg.sql(`select social.${f}`, o).err, f).toContain("permission denied");
     }
   });
