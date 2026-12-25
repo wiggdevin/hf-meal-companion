@@ -5,22 +5,12 @@ import Button from "@/components/ui/Button";
 import { captureInstant, type CaptureInstant } from "@/components/coach/attachments/context";
 import { barcodeInPhoto, type PhotoBarcode } from "@/components/coach/attachments/photo-barcode";
 import ScanAttachmentSheet from "@/components/coach/attachments/ScanAttachmentSheet";
+import { COACH_DOCK_ATTACH_EVENT, takeDockIntent, type CaptureMethod, type DockIntent } from "@/components/coach/attachments/dock-intent";
 import { signAndUpload } from "@/lib/capture-client";
 import type { CoachAttachment } from "@/lib/coach/attachments";
 import { resizeImage } from "@/lib/media/resize";
-export type CaptureMethod = "photo" | "label";
-export type DockIntent = { kind: CaptureMethod; file: File };
-export const COACH_DOCK_ATTACH_EVENT = "coach:dock-attach";
+export { clearDockIntent, COACH_DOCK_ATTACH_EVENT, deliverDockIntent, queueDockIntent, type CaptureMethod, type DockIntent } from "@/components/coach/attachments/dock-intent";
 const SENT: Record<CaptureMethod, string> = { photo: "Sent a photo", label: "Sent a nutrition label" };
-let pendingIntent: DockIntent | null = null;
-export const queueDockIntent = (intent: DockIntent) => { pendingIntent = intent; };
-/** A photo that waits for a chat must not turn up in a later one, with that chat's day and meal. */
-export const clearDockIntent = () => { pendingIntent = null; };
-export function deliverDockIntent(intent: DockIntent): void {
-  const detail: DockIntent & { received?: boolean } = { ...intent };
-  window.dispatchEvent(new CustomEvent(COACH_DOCK_ATTACH_EVENT, { detail }));
-  if (!detail.received) queueDockIntent(intent);
-}
 export function useDockIntents(handle: (intent: DockIntent) => void, ready: boolean): void {
   const latest = useRef(handle);
   useEffect(() => { latest.current = handle; }, [handle]);
@@ -33,8 +23,8 @@ export function useDockIntents(handle: (intent: DockIntent) => void, ready: bool
     return () => window.removeEventListener(COACH_DOCK_ATTACH_EVENT, receive);
   }, []);
   useEffect(() => {
-    if (!ready || !pendingIntent) return;
-    const intent = pendingIntent; pendingIntent = null; latest.current(intent);
+    const intent = ready ? takeDockIntent() : null;
+    if (intent) latest.current(intent);
   }, [ready]);
 }
 type UploadState = { busy: boolean; message: string | null; retry?: { intent: DockIntent; captured: CaptureInstant } };

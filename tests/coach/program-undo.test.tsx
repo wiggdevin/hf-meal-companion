@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // "Undo change" on the coach's program card, through the real conversation, builder and program storage.
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
 import CoachConversation from "@/components/coach/CoachConversation";
@@ -68,8 +68,7 @@ const held = () => waitFor(() => expect(letGo).not.toBeNull());
 const release = () => act(async () => { saves = "ok"; letGo?.(); });
 const openCoach = () =>
   render(<CapabilitiesProvider value={{ coach: true, scan: false, captureMethods: [] } as never}>
-    <CoachConversation scope={{ kind: "global" }} variant="page" renderHeader={(c) =>
-      <button type="button" disabled={!c.canNewThread} onClick={c.onNewThread}>New chat</button>} />
+    <CoachConversation scope={{ kind: "global" }} onClose={() => {}} />
   </CapabilitiesProvider>);
 /** Opens the coach and builds a two-day program, up to its last button. */
 async function buildProgram() {
@@ -98,8 +97,8 @@ async function saveChat(text = "Plan dinner") {
 }
 /** The card is in the saved chat only: a new chat starts without one. */
 async function newChatIsEmpty() {
-  await waitFor(() => expect((screen.getByRole("button", { name: "New chat" }) as HTMLButtonElement).disabled).toBe(false));
-  tap("New chat"); await screen.findAllByRole("button", { name: "Plan dinner" }); expect(card()).toBeNull();
+  await waitFor(() => expect((screen.getByRole("button", { name: "New thread" }) as HTMLButtonElement).disabled).toBe(false));
+  tap("New thread"); await screen.findAllByRole("button", { name: "Plan dinner" }); expect(card()).toBeNull();
 }
 
 describe("Undo change on the coach's program card", () => {
@@ -116,7 +115,7 @@ describe("Undo change on the coach's program card", () => {
     writeAccountItem(h, SCHEDULE_KEY, edited);
     const before = week(); screen.getByRole("button", { name: "Undo change" }).focus(); tap("Undo change");
     expect(await screen.findByText("Your training week has changed since, so Undo left it alone.")).toBeTruthy();
-    expect(week()).toEqual(before); expect(document.activeElement).toBe(screen.getByText("Added to your week"));
+    expect(week()).toEqual(before); expect(document.activeElement).toBe(within(card() as HTMLElement).getByText("Added to your week"));
     expect(screen.queryByText("Change undone")).toBeNull(); expect(screen.queryByRole("button", { name: "Undo change" })).toBeNull();
   }, 20_000);
 
@@ -139,7 +138,7 @@ describe("Undo change on the coach's program card", () => {
     vi.mocked(undoProgramCommit).mockResolvedValueOnce({ ok: false, message: "This phone could not save your old week." });
     const button = screen.getByRole("button", { name: "Undo change" }); tap("Undo change");
     expect(await screen.findByText("This phone could not save your old week.")).toBeTruthy();
-    expect(screen.getByText("Added to your week")).toBeTruthy(); expect(week()).toEqual(before);
+    expect(within(card() as HTMLElement).getByText("Added to your week")).toBeTruthy(); expect(week()).toEqual(before);
     await waitFor(() => expect(document.activeElement).toBe(button)); expect(button.getAttribute("data-status")).toBe("error");
     tap("Undo change"); expect(await screen.findByText("Change undone")).toBeTruthy();
     expect(week()).toEqual({ schedule: OLD_WEEK, program: null });

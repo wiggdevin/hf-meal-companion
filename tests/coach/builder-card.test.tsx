@@ -43,8 +43,7 @@ const close = async () => {
 /** Opens the builder in a new chat, answers its first question, then sends the message that saves the chat. */
 async function builderInSavedChat() {
   render(<CapabilitiesProvider value={{ coach: true, scan: false, captureMethods: [] } as never}>
-    <CoachConversation scope={{ kind: "global" }} variant="page" renderHeader={(c) =>
-      <button type="button" disabled={!c.canNewThread} onClick={c.onNewThread}>New chat</button>} />
+    <CoachConversation scope={{ kind: "global" }} onClose={() => {}} />
   </CapabilitiesProvider>);
   await screen.findAllByRole("button", { name: "Build a program" });
   tap("Build a program"); await screen.findByText("What are you into?", {}, SLOW);
@@ -56,8 +55,8 @@ describe("the program builder card and its chat", () => {
   it("moves to the saved chat with its answers, and a closed one does not open in the next new chat", async () => {
     await builderInSavedChat(); expect(screen.getByText("Where are you at?")).toBeTruthy();
     await close();
-    await waitFor(() => expect((screen.getByRole("button", { name: "New chat" }) as HTMLButtonElement).disabled).toBe(false));
-    tap("New chat"); await screen.findAllByRole("button", { name: "Plan dinner" }); expect(card()).toBeNull();
+    await waitFor(() => expect((screen.getByRole("button", { name: "New thread" }) as HTMLButtonElement).disabled).toBe(false));
+    tap("New thread"); await screen.findAllByRole("button", { name: "Plan dinner" }); expect(card()).toBeNull();
   }, 20_000);
 
   it("stays closed when an answer arrives that was asked for while it was open", async () => {

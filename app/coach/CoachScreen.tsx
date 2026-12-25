@@ -1,50 +1,17 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { MessagesSquare } from "lucide-react";
-import { useCapabilities } from "@/components/CapabilitiesProvider";
-import CoachConversation from "@/components/coach/CoachConversation";
-import CoachFrame from "@/components/coach/CoachFrame";
-import CoachHeader, { ConversationCount } from "@/components/coach/CoachHeader";
-import Button from "@/components/ui/Button";
-import Notice from "@/components/ui/Notice";
-import UnreadDot from "@/components/ui/UnreadDot";
-import { UNREAD_SUFFIX, useHasUnread } from "@/components/coach/unread-threads";
+import DashFrame from "@/components/coach/DashFrame";
+import DashPane from "@/components/coach/DashPane";
 import type { ChatScope } from "@/components/dock/chat-scope";
-import { ASSISTANT_NAME } from "@/lib/brand";
-import { COACH_UNAVAILABLE_COPY } from "@/lib/coach/chat-state";
+import { lastTabHref } from "@/components/dock/TabCapsule";
 
 export { cachedCoachThread, rememberCoachThread, resumeChat, subscribeCoachResume } from "@/components/coach/coach-resume";
 
 const GLOBAL: ChatScope = { kind: "global" };
-const bar = (node: React.ReactNode) => <div className="page-safe-top ground px-4 pb-3">{node}</div>;
-
+/** Dash with no page under it: a notification, a shared link or a sign-in leads here. Closing it goes to the last tab. */
 export default function CoachScreen() {
   const router = useRouter();
-  const { coach } = useCapabilities();
-  const unread = useHasUnread();
-  return (
-    <main className="mx-auto w-full max-w-[390px]">
-      {coach ? (
-        <CoachConversation scope={GLOBAL} variant="page" renderHeader={({
-          thinking, count, openConversations, onNewThread, canNewThread, sourceTitle, clearSource, doneLabel,
-        }) => bar(
-          <CoachHeader variant="page" scope={GLOBAL} thinking={thinking} onBack={() => router.back()}
-            onNewThread={onNewThread} newThreadDisabled={canNewThread === false} source={sourceTitle ?? null}
-            onRemoveSource={sourceTitle ? clearSource : undefined} doneLabel={doneLabel ?? null}
-            trailing={<Button variant="secondary" size="sm" onClick={openConversations}
-              aria-label={[count > 0 ? `Conversations, ${count} saved` : "Conversations", unread ? UNREAD_SUFFIX : null].filter(Boolean).join(", ")}>
-              <MessagesSquare size={18} strokeWidth={1.75} aria-hidden="true" className="min-[360px]:hidden" />
-              <span className="max-[359px]:hidden">Conversations</span>
-              {count > 0 && <ConversationCount count={count} />}
-              <UnreadDot show={unread} className="ml-1.5" />
-            </Button>} />,
-        )} />
-      ) : (
-        <CoachFrame header={bar(<CoachHeader variant="page" scope={GLOBAL} thinking={false} idleTitle={ASSISTANT_NAME} />)}
-          transcript={<div className="px-4 py-5"><section className="shell"><Notice tone="attention" title={COACH_UNAVAILABLE_COPY} /></section></div>}
-          composer={<div />} />
-      )}
-    </main>
-  );
+  return <main className="fixed inset-0"><DashFrame>
+    <DashPane scope={GLOBAL} onClose={() => router.push(lastTabHref())} /></DashFrame></main>;
 }

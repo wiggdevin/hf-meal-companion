@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useRef } from "react";
 
-export const CHAT_HISTORY_KEY = "smcChatOverlay";
+export const CHAT_HISTORY_KEY = "smcDash";
 const BACK_FALLBACK_MS = 400;
 let openings = 0;
 const entryOf = (s: unknown): number | null =>
   s && typeof s === "object" && typeof (s as Record<string, unknown>)[CHAT_HISTORY_KEY] === "number"
     ? (s as Record<string, number>)[CHAT_HISTORY_KEY] : null;
-/** Tracks a pushed history entry so back navigation closes the chat overlay. */
+/** Tracks a pushed history entry so going back closes Dash. */
 export function useChatHistory(open: boolean, onPop: () => void): () => void {
   const pushed = useRef<number | null>(null), onPopRef = useRef(onPop);
   useEffect(() => { onPopRef.current = onPop; }, [onPop]);
@@ -34,4 +34,3 @@ export function useChatHistory(open: boolean, onPop: () => void): () => void {
     pushed.current = null; onPopRef.current();
   }, []);
 }
-export const onOverlayEntry = (): boolean => typeof window !== "undefined" && entryOf(window.history.state) !== null;
