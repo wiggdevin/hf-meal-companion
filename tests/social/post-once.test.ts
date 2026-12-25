@@ -95,10 +95,10 @@ describe("the database saves the post and its answer is lost", () => {
     const db = loseTheAnswer(1); expect((await publish(photo)).status).toBe(503); expect([...db.storageFiles.keys()]).toEqual([posts()[0].media_path]);
     const again = await publish(photo); expect(again.status).toBe(201); expect(again.body.post!.id).toBe(posts()[0].id); expect(posts()).toHaveLength(1);
   });
-  it("removes the photo when the post was not saved", async () => {
+  it.each([["removes", "the database says that the post was not saved", { code: "08006", message: "gone" }, 0], ["keeps", "the post can still arrive", { message: "fetch failed", code: "" }, 1]])("%s the photo when %s", async (_, __, error, files) => {
     const db = state.db!; db.storageFiles.set(path, Buffer.from(extraJpeg()).toString("base64"));
-    db.setOnQuery(({ mode, key }) => { if (mode === "insert" && key === "social.posts") return { data: null, error: { message: "gone" } }; });
-    expect((await publish(photo)).status).toBe(503); expect(db.storageFiles.size).toBe(0);
+    db.setOnQuery(({ mode, key }) => { if (mode === "insert" && key === "social.posts") return { data: null, error }; });
+    expect((await publish(photo)).status).toBe(503); expect(db.storageFiles.size).toBe(files);
   });
 });
 

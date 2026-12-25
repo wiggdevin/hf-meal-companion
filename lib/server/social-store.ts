@@ -918,10 +918,9 @@ export async function createPublishedPost(
     }).select(POST_COLS).single();
     if (error || !data) {
       // The post can be there: another request with this id was first, or the database saved it and its answer was lost.
-      const row = await savedRow().catch((cause: unknown) => {
-        taken.length = 0; // Nobody knows. The nightly sweep takes files that no post shows, but nothing brings back the photo of a post.
-        throw cause;
-      });
+      const row = await savedRow().catch((cause: unknown) => { taken.length = 0; throw cause; });
+      // Without a code from the database, the post can still arrive. The nightly sweep takes files that no post shows, but nothing brings back the photo of a post.
+      if (!row && !error?.code) taken.length = 0;
       if (!row) throw fail503("Could not publish post.");
       if (row.media_path !== mediaPath) await removeQuarantinedMedia(admin, taken);
       return viewOf(row);
