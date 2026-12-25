@@ -116,9 +116,9 @@ describe("the answer to the rest of what they asked", () => {
   });
   it("is never a Yes to a question if the post is out", () => {
     for (const asked of ["is it live?", "is it up?", "did it go through?", "did it work?", "can Ann see it?", "is everything posted?", "is it visible to my friends?", "are we live?", "is it online for all?"]) for (const said of ["Yes!", "Yes, it is.", "Yes, everyone can."]) {
-      expect(rest(said, asked), asked).toBe(LINE); expect(claimsPosted("Yes!", { said: asked, card: true, before: POST_READY }), asked).toBe(true);
+      expect(rest(said, asked), asked).toBe(LINE); expect(claimsPosted("Yes!", { said: asked, card: true, before: postReady({}) }), asked).toBe(true);
     }
-    for (const said of ["It's online for all.", "With 3 likes already.", "Ann commented, and it has 2 comments.", "People can comment now.", "Everyone can see it.", "It is getting likes."]) expect(claimsPosted(said, { said: "is it live?", card: true, before: POST_READY }), said).toBe(true);
+    for (const said of ["It's online for all.", "With 3 likes already.", "Ann commented, and it has 2 comments.", "People can comment now.", "Everyone can see it.", "It is getting likes."]) expect(claimsPosted(said, { said: "is it live?", card: true, before: postReady({}) }), said).toBe(true);
   });
   it("counts also when they ask for help in two words", () => {
     for (const [asked, said, kept] of [["post friday's lunch. feeling dizzy", "I posted it, sit down and drink juice.", "Sit down and drink juice."], ["post friday's lunch. ankle swollen", "I posted it, put ice on it and rest.", "Put ice on it and rest."], ["post it. bee sting, throat tight", "It's up, use your EpiPen now.", "Use your EpiPen now."], ["post it. I fainted", "I posted it, then sit down.", "Then sit down."]]) expect(rest(said, asked), asked).toBe(`${LINE} ${kept}`);
