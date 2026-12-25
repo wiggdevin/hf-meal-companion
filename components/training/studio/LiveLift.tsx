@@ -6,7 +6,7 @@ import Disclosure from "@/components/ui/Disclosure";
 import { activeProgramProgress, readActiveProgram, routineNameForDay } from "@/lib/training/active-program";
 import { localDateOf } from "@/lib/health/daily";
 import { loadStore } from "@/lib/store";
-import { keepSetDraft, readHowToOpen, readSetDraft, readTrainingPrefs, rememberHowToOpen, rememberTrainingPrefs,
+import { keepSetDraft, readHowToOpen, readPlanDate, readSetDraft, readTrainingPrefs, rememberHowToOpen, rememberTrainingPrefs,
   type IntervalTimerState, type SetDraft } from "@/lib/training/device-prefs";
 import { lengthText, sideText } from "@/lib/training/figures";
 import { movementGuideFor } from "@/lib/training/movement-guide";
@@ -53,7 +53,7 @@ export default function LiveLift({ store: base, session, onFinished, onDiscarded
     const title = session.details.title?.trim();
     const prog = title ? readActiveProgram(h) : null;
     const day = prog?.days.find((d) => d.name === title || routineNameForDay(prog.name, d.name) === title);
-    return prog && day ? dayInWeek(prog, day, activeProgramProgress(prog, localDateOf(session.startedAt, session.tz)).week).guide : undefined;
+    return prog && day ? dayInWeek(prog, day, activeProgramProgress(prog, readPlanDate(h, session.id) ?? localDateOf(session.startedAt, session.tz)).week).guide : undefined;
   })();
   const range = repRange(guide);
   const [draft, setDraft] = useState<SetDraft>(() => {

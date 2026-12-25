@@ -103,9 +103,9 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   const begin = async (going: Promise<Refusal>, inMore = false) => { setAdded(null); setStartRefusal(null); const why = await going; setStartRefusal(why && { why, inMore }); };
   const start = (kind: "lift" | "ride", title: string | null, from?: Element) => { remember(from); return begin(store.start(kind, tz, title), from !== undefined); };
   const log = (kind: DistanceKind, title: string | null, from?: Element) => { remember(from); setAdded(null); setStartRefusal(null); setLogging({ kind, title }); };
-  const startDay = async (d: ProgramDayDoc, eq: Equipment) => {
+  const startDay = async (d: ProgramDayDoc, eq: Equipment, date = today) => {
     if (d.kind === "run") { log("run", d.name); return; }
-    remember(); await begin(store.startRoutine(tz, d.name, d.exercises, eq === "bodyweight"));
+    remember(); await begin(store.startRoutine(tz, d.name, d.exercises, eq === "bodyweight", date));
   };
   const lately = countLast28Days(view);
   /** The one button of a day. */
@@ -115,7 +115,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
     const slot = calendar.slots.find((x) => x.date === day.date && x.day.name === day.title), isMain = day.state === "now", kind = day.kind ?? "lift";
     if (!isMain && !countsToday(calendar, day)) return null;
     return { main: isMain, label: !isMain ? "Do it today" : kind === "run" ? "Log this run" : day.title.length <= LONG_NAME ? `Start ${day.title}` : kind === "ride" ? "Start this ride" : "Start this workout",
-      onPress: () => { if (slot) void startDay(slot.day, activeProgram!.equipment); else if (kind === "run") log("run", day.title); else void start(kind, day.title); } };
+      onPress: () => { if (slot) void startDay(slot.day, activeProgram!.equipment, slot.date); else if (kind === "run") log("run", day.title); else void start(kind, day.title); } };
   };
   const running = isRunning(calendar), week = hasWeek(calendar);
   const coach = <CoachCorner h={h} store={store} tz={tz} />;

@@ -6,7 +6,7 @@ import { PROGRAM_DOC_KEY } from "@/lib/training/active-program";
 import { writeAccountItem } from "@/lib/device/account-storage";
 import { keepIntervalState } from "@/lib/training/device-prefs";
 import { localIsoDate } from "@/lib/settings/date";
-import { shiftCalendarDay } from "@/lib/today/calendar";
+import { shiftCalendarDay, weekdayIndex } from "@/lib/today/calendar";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
 import { addLater, addSet, button, chooseExercise, clock, EFFORT, figures, finishedLift, gone, h, held, inputVal, lift, live, noBtn, noText, openTrain, record, reopen, SAVED, seedSession, sees, sets,
   setUp, tap, type, wait } from "./_harness";
@@ -275,6 +275,13 @@ describe("LiveLift with a plan", () => {
     writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(doc));
     await seedSession("lift", () => [{ type: "details" as const, baseRev: 1, patch: { title: doc.days[0].name } }, { type: "set_add" as const, setId: crypto.randomUUID(), exercise: "Goblet squat" }]);
     await openTrain(); await sees("3 × 8–10 · rest 90 s"); expect(inputVal("Reps")).toBe("8"); // Week 1 is 6–8.
+  });
+  it("a workout started early, across the end of a week, asks for what its own week asks for", async () => {
+    const today = localIsoDate(new Date()), on = (n: number) => weekdayIndex(shiftCalendarDay(today, n));
+    const doc = buildProgramFromTemplate("strength-foundation", { today: shiftCalendarDay(today, -6), days: 2, weekdays: [on(1), on(3)] });
+    writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(doc));
+    await openTrain(); expect((await screen.findAllByText(/^3 × 8–10/)).length).toBeGreaterThan(0); await tap("Start early"); await sees("3 × 8–10 · rest 90 s"); expect(inputVal("Reps")).toBe("8");
+    await reopen(); await sees("3 × 8–10 · rest 90 s");
   });
   it("offers the next movement when the planned sets are done, one left part way last, then the end of the workout", async () => {
     const doc = buildProgramFromTemplate("strength-foundation", { today: "2026-12-22" })!;
