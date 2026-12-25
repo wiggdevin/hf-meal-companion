@@ -1,5 +1,5 @@
 "use client";
-import type { ActionUndoToken, GroundedActionItem } from "@/lib/coach/actions";
+import type { ActionUndoToken, CoachAction, GroundedActionItem } from "@/lib/coach/actions";
 import { MAX_ITEM_GRAMS } from "@/lib/coach/actions/fields";
 import type { AccountHandle } from "@/lib/device/account";
 import { completeComponentFromCatalog } from "@/lib/plan/catalog-component";
@@ -24,6 +24,8 @@ export type ApplyContext = {
   tz: string; now?: Date; fetchImpl?: typeof fetch; fastPath?: boolean; onSettled?: (result: ApplyResult | AlreadyDone) => void;
   threadId?: string | null; source?: { messageId: string; cardIndex: number }; account?: AccountHandle;
   recheck?: () => Promise<void>; rules?: RulesStamp | null; confirmed?: boolean;
+  /** What the same answer does after this action. */
+  next?: readonly CoachAction[];
 };
 export type UndoWriteContext = { account?: AccountHandle; rules?: RulesStamp | null };
 export type ApplyActionContext = ApplyContext & { owner: string | null; rules: RulesStamp | null };

@@ -97,6 +97,12 @@ describe("coach screen: gated actions need a Confirm tap", () => {
   it.each(AUTO.map((a) => [a.kind, a] as const))("%s applies without a tap", async (_k, action) => {
     askAct(action); await waitApplied(); expect(applyCalls()[0][1].confirmed).toBeUndefined(); noBtn("Confirm");
   });
+  it("tells each action what the same answer does next, and not what waits for a tap", async () => {
+    const [move, , , gone] = AUTO;
+    mocks.postTurn.mockResolvedValue(t([m("assistant-2", "assistant", "Here is the change.", 2)], { actions: [gone, move, GATED[0]] }));
+    renderShell({ ask: "go", clickAsk: true }); await waitApplied(2);
+    expect(applyCalls().map(([a, ctx]) => [a.actionId, ctx.next.map((n: CoachAction) => n.actionId)])).toEqual([["a4", ["a1"]], ["a1", []]]);
+  });
   it("an apply finding the food on Avoid now asks instead of failing", async () => {
     mocks.applyCoachAction.mockResolvedValueOnce({ status: "failed", askConfirm: true,
       reason: "Peanuts, roasted is on your Avoid list now." });

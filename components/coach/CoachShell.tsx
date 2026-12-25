@@ -145,6 +145,7 @@ export default function CoachShell({
         : { type: "action_failed", actionId: entry.action.actionId, reason: res.reason, askConfirm: res.askConfirm });
     };
     void applyCoachAction(entry.action, {
+      next: state.actions.filter((a) => a !== entry && a.status === "pending").map((a) => a.action),
       owner: account?.userId ?? null, rules: entry.rules ?? null, tz, fastPath: entry.fastPath, threadId: state.threadId,
       ...(entry.source ? { source: entry.source } : {}), confirmed: entry.confirmed, onSettled: settle,
     }).then(settle).catch((err: unknown) => {
