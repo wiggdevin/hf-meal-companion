@@ -150,6 +150,7 @@ export default function CoachShell({
     void applyCoachAction(entry.action, {
       owner: account?.userId ?? null, rules: entry.rules ?? null, tz, fastPath: entry.fastPath, threadId: state.threadId, messageId: entry.messageId,
       ...(entry.source ? { source: entry.source } : {}), confirmed: entry.confirmed, onSettled: settle,
+      next: state.actions.filter((a) => a !== entry && a.status === "pending").map((a) => a.action),
     }).then(settle).catch((err: unknown) => {
       if (alive.current) dispatch({ type: "action_failed", actionId: entry.action.actionId,
         reason: err instanceof Error ? err.message : "That did not save." });

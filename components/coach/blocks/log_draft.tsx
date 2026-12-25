@@ -103,7 +103,7 @@ export default function LogDraftBlock({ block, ctx }: { block: LogDraftBlockV1; 
   }, "That did not save. Try again.");
   const dismiss = () => void guarded(() => update("dismissed"), "That card status did not save. Try again.");
   const undo = () => void guarded(async () => {
-    const remove = ctx.deleteEntry ?? ((date, id) => unlogEntry(date, id));
+    const remove = ctx.deleteEntry ?? unlogEntry;
     await Promise.all(entryIds.map((id) => remove(block.localDate, id))); await update("dismissed");
   }, "That could not be undone.");
   const onSearch = () => { if (!claimed.current) ctx.onSearchManually(block); };

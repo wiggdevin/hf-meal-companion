@@ -274,7 +274,7 @@ function TodayContent({ viewedDate, setViewedDate, nowMs, tick, refresh }: {
   function logFood(entry: LoggedFood, date?: string, notice?: string, saved?: string) {
     upsertExtra(date ?? viewedDate, entry); setLogOpen(null); refresh(); if (notice) notifyErr(notice); else confirmLogged(saved);
   }
-  const unlogFood = (id: string) => { void unlogEntry(viewedDate, id, undefined, refresh); setOpenEntry(null); };
+  const unlogFood = (id: string) => { void unlogEntry(viewedDate, id, undefined, { onRemoved: refresh }); setOpenEntry(null); };
   async function logEntryAgain(entry: LoggedFood) {
     setOpenEntry(null);
     try {

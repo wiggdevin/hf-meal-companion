@@ -36,8 +36,8 @@ const replaces = (other: object, { date, slot }: { date: string; slot: string })
 };
 
 /** `log_meal` puts the time first in its words, so one can stand here too: it is no meal, and no reason to refuse the answer. */
-const NO_SLOT = /^(?:(?:at\s+)?(?:\d{1,2}[:.]\d\d(?:\s*[ap]\.?m\.?)?|\d{1,2}\s*[ap]\.?m\.?|noon))?$/i;
-const otherSlots = (more: unknown) => (Array.isArray(more) ? more : []).map((s) => String(s).trim()).filter((s) => !NO_SLOT.test(s)).map((s) => s.replace(/^meal[\s-]*(?=\d$)/i, "meal-"));
+const NO_SLOT = /^(?:(?:at\s+)?(?:\d{1,2}(?:[:.]\d\d){1,2}(?:\s*[ap]\.?m\.?)?|\d{1,2}\s*[ap]\.?m\.?|noon|now))?$/i;
+const otherSlots = (more: unknown) => (Array.isArray(more) ? more : []).flatMap((s) => String(s).split(",")).map((s) => s.trim()).filter((s) => !NO_SLOT.test(s)).map((s) => s.replace(/^meal[\s-]*(?=\d$)/i, "meal-"));
 
 const specFor = <K extends Kind>(kind: K, verb: string, pending: string, as: string): ActionSpec<Types<K>> => ({
   kind, input: z.object({ kind: z.literal(kind), date: localDate(), slot: z.enum(MEAL_SLOT_IDS), more: z.array(z.enum(MEAL_SLOT_IDS)).max(MAX_MORE).optional() }),

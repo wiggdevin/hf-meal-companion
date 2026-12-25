@@ -8,25 +8,30 @@ import { undoLog } from "@/lib/coach/apply-log";
 import { projectServerUndo } from "@/lib/coach/undo-projection";
 import type { AccountHandle } from "@/lib/device/account";
 import type { LogCommitRequest } from "@/lib/log/contract";
+import { deferredKey } from "@/lib/log/deferred-store";
 import { readPending } from "@/lib/log/pending";
 import { planAgain, standInAgain, unlogEntry } from "@/lib/log/plan-again";
+import { fullyUndone, planRelog, runRelog, undoRelog } from "@/lib/log/relog-batch";
 import { commitLogEntry, forgetLoggedEntry } from "@/lib/log-commit-client";
 import { EATEN_LOGGED_NAME } from "@/lib/plan/eaten-estimate";
 import { saveEatenSlot, saveItemOverride, saveMealEdit } from "@/lib/plan-day-client";
 import { resolveDay } from "@/lib/resolve";
 import { getDay, loadStore, removeExtra, saveStore, upsertExtra } from "@/lib/store";
-import { allOps, getRow } from "@/lib/sync/idb";
+import { allOps, getRow, putMeta } from "@/lib/sync/idb";
 import { countLogOnce } from "@/lib/today/count-log-once";
 import type { SlotId } from "@/lib/types";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { makeComp, makePlanStore, resetLocalPlanState, savedOverride } from "@/tests/plan/_store";
 
+const disk = vi.hoisted(() => ({ full: false, stuck: false }));
+const server = vi.hoisted(() => ({ row: null as Record<string, unknown> | null, wait: null as Promise<void> | null }));
 vi.mock("@/lib/supabase/client", () => {
-  const maybeSingle = async () => ({ data: null, error: { message: "TypeError: Failed to fetch" } });
+  const maybeSingle = async () => (await server.wait, server.row ? { data: server.row, error: null } : { data: null, error: { message: "TypeError: Failed to fetch" } });
   return { browserClient: () => ({ auth: { getClaims: async () => ({ data: { claims: { sub: "user-a" } } }) }, from: () => ({ select: () => ({ eq: () => ({ maybeSingle }) }) }) }) };
 });
 
-const disk = vi.hoisted(() => ({ full: false }));
+vi.mock("@/lib/log-commit-settle", async (o) => { const real = await o<typeof import("@/lib/log-commit-settle")>();
+  return { ...real, dropQueuedOps: async (...a: Parameters<typeof real.dropQueuedOps>) => { if (disk.stuck) throw new Error("stuck"); return real.dropQueuedOps(...a); } }; });
 vi.mock("@/lib/sync/outbox", async (o) => { const real = await o<typeof import("@/lib/sync/outbox")>();
   return { ...real, enqueueWithRow: async (...a: Parameters<typeof real.enqueueWithRow>) => { if (disk.full) throw new Error("full"); return real.enqueueWithRow(...a); } }; });
 
@@ -47,10 +52,15 @@ async function log(id: SlotId | "snack" = "meal-2", name = "Burger"): Promise<st
 /** What Today does after a log from the card of a planned meal. */
 const inPlace = (id: SlotId = "meal-2") => countLogOnce({ eaten: Boolean(stored(id).eaten), before: stored(id).override, baseMealId: null },
   { isCurrent: () => true, saveOverride: (o) => saveItemOverride(DATE, id, o), saveEaten: (at) => saveEatenSlot(DATE, id, at, at) }, () => AT);
-const remove = (entryId: string, onChanged?: () => void) => unlogEntry(DATE, entryId, h, onChanged);
+const remove = (entryId: string, onRemoved?: () => void) => unlogEntry(DATE, entryId, h, { onRemoved });
+/** A first log without signal: only a card and a record of its own, until a sync can make the food. */
+const waiting = async (id: string) => {
+  const card = { id, foodId: "oats", name: "Oats", portionLabel: "1 bowl", qty: 1, grams: 60, macros: { kcal: 230, protein: 8, carbs: 40, fat: 4 }, at: AT };
+  upsertExtra(DATE, card); await putMeta(h, deferredKey(id), { entryId: id, userId: h.userId, picks: [], slot: "meal-2", at: AT, tz: "UTC", localDate: DATE, card, createdAt: AT, attempts: 0, nextAttemptAt: 0 });
+};
 
 beforeEach(async () => {
-  h = await resetLocalPlanState(); vi.stubGlobal("fetch", offline); vi.spyOn(console, "warn").mockImplementation(() => {}); disk.full = false;
+  h = await resetLocalPlanState(); vi.stubGlobal("fetch", offline); vi.spyOn(console, "warn").mockImplementation(() => {}); disk.full = disk.stuck = false; server.row = server.wait = null;
   saveStore({ ...makePlanStore(DAY, { meals: 3 }), days: {} });
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -83,6 +93,30 @@ describe("a deleted log", () => {
     await remove(snack); expect(slot().eaten).toBe(true);
     await remove(second); expect(slot().eaten).toBe(false);
   });
+  it("knows the meal of a log that still waits for a signal", async () => {
+    const burger = await log(); await inPlace(); await waiting("w1");
+    await remove(burger); expect(slot().eaten, "the oats are lunch too").toBe(true);
+    await remove("w1"); expect(slot().eaten).toBe(false);
+  });
+  it("leaves the meal eaten when the deletion itself fails: the log can come back", async () => {
+    const entry = await log(); await inPlace(); disk.stuck = true;
+    await expect(remove(entry)).rejects.toThrow("stuck");
+    await new Promise((r) => setTimeout(r, 30)); expect(slot()).toMatchObject({ eaten: true, name: EATEN_LOGGED_NAME });
+  });
+  it("does not wait for the server to give the meal back", async () => {
+    const entry = await log(); await inPlace(); let answer = () => {}; server.wait = new Promise((r) => { answer = r; });
+    let over = false; const removing = remove(entry).then(() => { over = true; });
+    await vi.waitFor(() => expect(slot().eaten).toBe(false)); expect(over).toBe(false); answer(); await removing;
+  });
+  it("gives it back with Undo of a meal that was logged again", async () => {
+    const burger = await log(); await inPlace(); const again = await runRelog(await planRelog([{ ...getDay(DATE)!.extras![0], rev: 1 }], { at: new Date(AT), tz: "UTC", slot: "meal-2" }), {});
+    expect(getDay(DATE)?.extras).toHaveLength(2); await remove(burger); expect(slot().eaten).toBe(true);
+    expect(fullyUndone(await undoRelog(again))).toBe(true); expect(getDay(DATE)?.extras).toEqual([]); expect(slot().eaten).toBe(false);
+  });
+  it("does not give it back when that Undo is refused", async () => {
+    const id = await log(); await inPlace(); server.row = { ...await getRow(h, "log_entries", id) as object, id, rev: 2, local_date: DATE, deleted_at: null };
+    expect(await unlogEntry(DATE, id, h, { expectRev: 1 })).toBe("conflict"); expect(slot().eaten).toBe(true);
+  });
   it("does not touch a meal that the log did not replace", async () => {
     const own = savedOverride([makeComp("Chicken", 400)]); await saveItemOverride(DATE, "meal-2", own); await saveEatenSlot(DATE, "meal-2", AT, AT);
     await remove(await log()); expect(stored()).toMatchObject({ override: own, eaten: AT });
@@ -106,7 +140,7 @@ describe("a deleted log", () => {
   });
   it("is what Remove on Today and Undo on the coach's log card do", () => {
     for (const file of ["app/page.tsx", "components/coach/blocks/log_draft.tsx"]) {
-      const source = readFileSync(file, "utf8"); expect(source).toContain("unlogEntry("); expect(source).not.toContain("forgetLoggedEntry");
+      const names = readFileSync(file, "utf8").match(/unlogEntry|forgetLoggedEntry/g); expect(names).toEqual(["unlogEntry", "unlogEntry"]);
     }
   });
   it("leaves the meal eaten when only a second copy of the log goes", async () => {
@@ -127,8 +161,8 @@ describe("a deleted log", () => {
 });
 
 describe("when the coach deletes it", () => {
-  const token = async (entryId: string) => {
-    const done = await applyDeleteEntry({ kind: "delete_entry", actionId: "a1", flagged: [], entryId, what: "Burger" } as Extract<CoachAction, { kind: "delete_entry" }>, { tz: "UTC", account: h });
+  const token = async (entryId: string, next?: CoachAction[]) => {
+    const done = await applyDeleteEntry({ kind: "delete_entry", actionId: "a1", flagged: [], entryId, what: "Burger" } as Extract<CoachAction, { kind: "delete_entry" }>, { tz: "UTC", account: h, ...(next ? { next } : {}) });
     if (done.status !== "applied" || done.token?.kind !== "delete_entry") throw new Error("not deleted");
     return done.token;
   };
@@ -152,9 +186,27 @@ describe("when the coach deletes it", () => {
     await expect(standInAgain(h, DATE, t.stoodFor!)).rejects.toThrow("This meal changed since."); await edit; expect(stored().override).toMatchObject(own);
   });
   it("says nothing of a meal when the log stood for none", async () => {
-    expect(await token(await log())).not.toHaveProperty("stoodFor");
-    const first = await log(), second = await log("meal-2", "Fries"); await inPlace(); expect(await token(first)).not.toHaveProperty("stoodFor");
-    await saveEatenSlot(DATE, "meal-2", null, LATER); expect(await token(second), "they took the mark off before").not.toHaveProperty("stoodFor"); expect(stored().override).toBeUndefined();
+    expect(await token(await log())).not.toHaveProperty("stoodFor"); expect(await token(await log("snack"))).not.toHaveProperty("stoodFor");
+    await saveItemOverride(DATE, "meal-3", savedOverride([makeComp("Chicken", 400)])); await saveEatenSlot(DATE, "meal-3", AT, AT);
+    expect(await token(await log("meal-3")), "a meal of their own").not.toHaveProperty("stoodFor");
+    const entry = await log(); await inPlace();
+    await saveEatenSlot(DATE, "meal-2", null, LATER); expect(await token(entry), "they took the mark off before").not.toHaveProperty("stoodFor"); expect(stored().override).toBeUndefined();
+  });
+  it("puts each of two logs in the place of the meal again", async () => {
+    const first = await token(await log().then(async (id) => { await log("meal-2", "Fries"); await inPlace(); return id; }));
+    expect(slot().eaten).toBe(true); await undoDeleteEntry(first); expect(getDay(DATE)?.extras).toHaveLength(2); expect(stored().eaten).toBe(AT);
+    for (const { id } of getDay(DATE)!.extras!) await remove(id);
+    expect(slot().eaten).toBe(false); await undoDeleteEntry(first); expect(slot()).toMatchObject({ eaten: true, name: EATEN_LOGGED_NAME });
+  });
+  it("does not bring the plan back next to the right log, which comes next in the same answer", async () => {
+    const wrap = (over = {}) => ({ kind: "log_meal", actionId: "a2", flagged: [], date: DATE, slot: "meal-2", items: [], ...over }) as unknown as CoachAction;
+    const burger = await log(); await inPlace(); const deleted = await token(burger, [wrap()]);
+    expect(slot()).toMatchObject({ eaten: true, name: EATEN_LOGGED_NAME }); const right = await log("meal-2", "Wrap");
+    await remove(right); expect(slot().eaten).toBe(false); await undoDeleteEntry(deleted); expect(slot()).toMatchObject({ eaten: true, name: EATEN_LOGGED_NAME });
+    for (const other of [wrap({ slot: "meal-3" }), wrap({ date: "2026-11-01" }), wrap({ kind: "log_water" })]) {
+      await token(getDay(DATE)!.extras![0].id, [other]); expect(slot().eaten).toBe(false);
+      await log(); await inPlace(); expect(slot().eaten).toBe(true);
+    }
   });
 });
 
