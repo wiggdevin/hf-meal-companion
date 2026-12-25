@@ -14,20 +14,27 @@ const whole = (over: Partial<ChefDraft["listing"]> = {}): ChefDraft => ({
 });
 
 it.each(["All meals are gluten-free", "Gluten\u2011free bowls", "nut free kitchen", "Free of dairy", "free from all allergens", "No peanuts, ever",
-  "Celiac safe", "Safe for kids with allergies", "Hypoallergenic menu", "My food reverses type 2 diabetes", "zero gluten"])(
+  "Celiac safe", "Safe for kids with allergies", "Hypoallergenic menu", "My food reverses type 2 diabetes", "zero gluten",
+  "gluten - free", "gluten\u200d-free", "gluten\u2212free", "gluten_free", "Made with no added gluten", "Free from the top nine allergens", "Cooked without any dairy",
+  "It does not contain gluten", "Celiac approved bowls", "Diabetic-friendly dinners", "It cured my diabetes", "Healing disease with food"])(
   "refuses the promise in %j", (text) => expect(wordsProblem(text)).toMatch(/promises about allergies or health/));
 it.each(["Grilled fish, eggs and milk bread", "Sweet treats on Friday", "House cured ham and smoked fish", "I cook nut roasts, soy glazed salmon and cheese",
+  "Fresh fish\nFree delivery in Austin", "Eggs - free range, from a farm nearby", "Smoked fish \u2013 free tasting on Friday", "No frozen fish",
+  "Containers are safe for the microwave", "Meals are safe for four days in the fridge", "Holiday treats from an air-conditioned kitchen",
   "Free delivery inside the city", "$300-500 for 14 meals", "Ten years in restaurants. Now in your kitchen \u{1F469}\u200d\u{1F373}"])(
   "keeps ordinary words: %j", (text) => expect(wordsProblem(text)).toBeNull());
-it.each(["Write me at a@b.co", "see www.example.com", "find me on mychef.com", "Call 512-555-0100", "call (512) 555 0100", "I am @mychef on there"])(
+it.each(["Write me at a@b.co", "see www.example.com", "find me on mychef.com", "Call 512-555-0100", "call (512) 555 0100", "I am @mychef on there", "linktr.ee/mychef", "512/555/0100"])(
   "sends a way around the contact step back: %j", (text) => expect(wordsProblem(text)).toMatch(/contact step/));
 
 it("takes a contact people can use, and no address that hides something", () => {
-  for (const value of ["http://chef.example.com", "javascript:alert(1)", "https://user:pw@chef.example.com", "https://localhost", "https://chef.example.com:8443", "chef"]) {
+  for (const value of ["http://chef.example.com", "javascript:alert(1)", "https://user:pw@chef.example.com", "https://localhost", "https://chef.example.com:8443", "chef",
+    "https:chef.example.com", "https:/chef.example.com", "https:///chef.example.com", "https://chef.example.com/ hi there"]) {
     expect(contactProblem({ kind: "web", value }), value).not.toBeNull();
   }
   expect(contactProblem({ kind: "web", value: "https://chef.example.com/book" })).toBeNull();
   expect([contactProblem({ kind: "email", value: "a@b.co" }), contactProblem({ kind: "email", value: "a b@c" })]).toEqual([null, expect.any(String)]);
+  for (const value of ["me?bcc=all%40b.co&x=@b.co", "a,b@c.co", "a@b.co?body=hi"]) expect(contactProblem({ kind: "email", value }), value).not.toBeNull();
+  expect(contactProblem({ kind: "email", value: "first.last+x@b-c.co.uk" })).toBeNull();
   expect([contactProblem({ kind: "phone", value: "+1 (512) 555-0100" }), contactProblem({ kind: "phone", value: "555" })]).toEqual([null, expect.any(String)]);
 });
 
@@ -45,6 +52,7 @@ it("does not let a cook who comes home call it catering, which needs other permi
   const about = "Catering for families, cooked fresh every Monday.";
   expect(draftProblem(whole({ about }), TODAY)).toMatch(/personal chef/);
   expect(draftProblem(whole({ about, service: "delivery" }), TODAY)).toBeNull();
+  expect([draftProblem(whole({ name: "Caterina's Kitchen" }), TODAY), draftProblem(whole({ name: "Test Caterers" }), TODAY)]).toEqual([null, expect.any(String)]);
 });
 it("names no style that reads as a promise, and asks each kind of chef for its own papers", () => {
   for (const label of Object.values(CHEF_STYLES)) expect(wordsProblem(label), label).toBeNull();

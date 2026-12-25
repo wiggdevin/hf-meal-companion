@@ -48,20 +48,23 @@ where they write the state. Taking a state out hides its chefs at once; nothing 
 - The database computes on every read who is listed (`social.chef_partners_shown`): approved, not away, not
   on hold, every check verified and in date. An insurance that ends takes the chef off without a job.
 - Identity and background belong to the legal name they were done for. With another name, the next approval
-  needs both again.
+  needs both again, and a background check counts only next to an ID with the same name.
 - A renewed paper waits next to the verified one, so a chef can renew early and stay listed.
 
 ## Featured
 Featured chefs come first, each with the reason in words. `pick` was chosen by the team. `paid` is a paid
 spot and the page says "Sponsored". A tie between a chef and the people who run the app belongs in the
-reason. A featured chef passes the same checks, and stops being shown the day one ends.
+reason. A featured chef passes the same checks, and stops being shown the day after one ends (UTC).
 
 ## When something goes wrong
-- Anyone can report a chef who is listed. An illness, allergy or safety report from a person who had asked
-  for the contact takes the chef off the list at once, until a reviewer has looked at it. The chef is told
-  the listing is paused, not who reported it.
+- Anyone can report a chef who is listed, and a person who asked for the contact can report that chef later
+  too, on the list or not. An illness, allergy or safety report from a person who had asked for the contact
+  takes the chef off the list at once, until a reviewer has looked at it. The chef is told the listing is
+  paused, not that somebody reported it or who.
 - One person can do that to one chef once. Later reports still reach the reviewer.
-- A reviewer can put a chef on hold at any time.
+- A reviewer closes only the reports that were on the screen: a new one stops the answer until it was read.
+- A reviewer can put a chef on hold at any time, with words for the chef. A decline ends a hold and closes the
+  reports.
 - Setting `CHEF_PARTNERS_ENABLED` to anything but `1` hides all of it.
 
 ## Who can do what
@@ -73,7 +76,7 @@ reason. A featured chef passes the same checks, and stops being shown the day on
 
 The tables are in the private `social` schema. RLS is on and forced without a policy, and neither `anon` nor
 `authenticated` holds a grant: only the server reads or writes them, with the user id of the session. A
-reviewer cannot review their own row. Every decision is in `social.chef_partner_events`. Contact details are
+reviewer cannot review their own row, and does not get to read the reports about it. Every decision is in `social.chef_partner_events`. Contact details are
 in no list; they are handed out one chef at a time, with a limit, and each time is noted once a day.
 Deleting the account deletes the chef's row, papers, leads and reports.
 
@@ -83,14 +86,15 @@ Deleting the account deletes the chef's row, papers, leads and reports.
 3. Somebody is named to answer a report the same day.
 
 ## What a chef writes
-`lib/chefs/words.ts` holds one set of rules for the phone and the server. A listing with a promise about
-allergies or health is refused, and so are a link, an email or a phone number outside the contact step.
-A reviewer reads every listing after that.
+`lib/chefs/words.ts` holds one set of rules for the phone and the server. The usual ways to promise something
+about allergies or health are refused, and so are a link, an email or a phone number outside the contact
+step. The line on a featured card holds to the same rule. No list of words is complete: a reviewer reads
+every listing after that.
 
 ## API
 | Route | Does |
 |---|---|
-| `GET /api/chefs` | The listed chefs, featured first, without contact |
+| `GET /api/chefs` | The listed chefs, featured first, without contact, and the chefs this person asked before who are off the list |
 | `POST /api/chefs` | `contact`: one chef's contact, 20 a day. `report`: a problem with a chef, 10 a day |
 | `GET, POST /api/chefs/me` | The chef's own row: `save`, `send`, `away` |
 | `GET, POST /api/chefs/review` | For reviewers; for anyone else a 404 |
