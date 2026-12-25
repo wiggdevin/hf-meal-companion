@@ -261,6 +261,10 @@
     "test": "tests/tenancy/admin-barcode.test.ts",
     "via": "@/app/api/foods/barcode/route"
   },
+  "lib/server/calendar-busy.ts": {
+    "test": "tests/tenancy/admin-calendar.test.ts",
+    "via": "@/lib/server/calendar-busy"
+  },
   "lib/server/capture.ts": {
     "test": "tests/tenancy/admin-media.test.ts",
     "via": "@/app/api/log/propose/route"

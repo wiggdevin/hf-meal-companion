@@ -1,13 +1,14 @@
 // Static frozen coach tool registry; lookup uses Array.find so prototype keys never resolve.
 import { z } from "zod";
 import { MEAL_SLOT_IDS, SLOT_IDS } from "@/lib/coach/types";
+import { calendarCardArgsSchema } from "@/lib/coach/blocks/calendar-events";
 import { showCardArgsSchema } from "@/lib/coach/blocks/show-card";
 
 export type ToolName =
   | "get_day" | "get_week_totals" | "get_targets" | "get_expenditure_status"
   | "search_foods" | "get_constraints" | "get_recent_gut_log" | "draft_log_entry"
-  | "get_plan" | "get_entries" | "get_recipes" | "compose_meal" | "suggest_options" | "lookup" | "preview_skip";
-export type BlockToolName = "show_chart" | "quick_replies" | "gut_checkin" | "show_card";
+  | "get_plan" | "get_entries" | "get_recipes" | "compose_meal" | "suggest_options" | "lookup" | "preview_skip" | "get_busy_times";
+export type BlockToolName = "show_chart" | "quick_replies" | "gut_checkin" | "show_card" | "calendar_card";
 export type RegistryToolName = ToolName | BlockToolName;
 export type CoachTool = {
   name: RegistryToolName; description: string; input: z.ZodType;
@@ -73,6 +74,9 @@ export const REGISTRY: readonly CoachTool[] = Object.freeze([
   { name: "preview_skip", effect: "read", maxCallsPerTurn: 2,
     input: z.object({ date: z.string().regex(LOCAL_DATE, "must be YYYY-MM-DD"), slot: z.enum(MEAL_SLOT_IDS) }),
     description: "What skipping one meal on one date would do, before anything changes: whether it can be skipped, the kcal it frees, and every meal's kcal and protein before and after (open meals grow; a saved meal keeps its size). Call it before you offer skip_slot, and quote its numbers. It writes nothing." },
+  { name: "get_busy_times", effect: "read", maxCallsPerTurn: 2,
+    input: z.object({ from: z.string().regex(LOCAL_DATE, "must be YYYY-MM-DD"), to: z.string().regex(LOCAL_DATE, "must be YYYY-MM-DD") }),
+    description: "When their calendar says that they are busy, for each local date from `from` to `to` (at most 14 days), in their own clock: \"09:00-10:30\", or \"all day\". An empty list means that nothing is in their main calendar on that day. It never says what, where or with whom." },
 ] as const satisfies readonly CoachTool[]);
 
 const SEARCH_FOODS_BLOCK_TOOL = {
@@ -99,6 +103,8 @@ export const BLOCK_REGISTRY: readonly CoachTool[] = Object.freeze([
   { name: "gut_checkin", effect: "read", maxCallsPerTurn: 1,
     input: z.object({ date: z.string().regex(LOCAL_DATE).optional() }),
     description: "Show a gut check-in card (good, iffy or flare) for today, or for an earlier date the person names. Call it when they say how their gut or digestion is, or ask to log a check-in. The card logs nothing until they tap a state." },
+  { name: "calendar_card", input: calendarCardArgsSchema, effect: "read", maxCallsPerTurn: 2,
+    description: "Put one to seven events on a card that adds them to their own calendar (Google, Apple or another) with a tap. Call it when they ask to put a workout, a meal, cooking or anything else you planned with them in their calendar, ask you to remind them of it, or say yes to your offer, and again when they want a change. Each event: a short title, the local date and start in 24 hours, how many minutes, an optional note of one or two plain lines (the exercises, or the foods), what it is about (food when it names something to eat, meal when it is a meal with no dish named, training or other), and in foods every food and dish that the title and the note name, or an empty list. Send all events in one call: a later call takes the place of the card. Use the times of YOUR DAY or the times that you agreed on, and ask when you do not know the day or the time. It works without a connected calendar. You cannot write in a calendar yourself, and never say that something is in it: only their tap puts it there." },
   { name: "show_card", input: showCardArgsSchema, effect: "read", maxCallsPerTurn: 1,
     description: "Show a card built from parts you pick, in your order: progress (today's calories and macros against target; nutrients picks which), meal (a planned meal by slot id, from YOUR DAY, optional view plate or prep for a checklist), note (one short line you write, with an optional eyebrow) and replies (1-3 short choices that send their text as the person's next message). Never supply numbers, foods or macros: the server fills them. The card writes nothing." },
 ] as const satisfies readonly CoachTool[]);

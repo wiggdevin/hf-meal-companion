@@ -213,7 +213,10 @@ whom. Nothing is written to a calendar. The tokens are sealed (AES-256-GCM, `HEA
 (`docs/operations/backup-recovery.md`) hold them, sealed, like the Oura tokens. **Disconnect** removes them
 and takes the permission back at Google, and so does deleting the account. Google sends the person back to the
 app, and the connection counts only for the account that is signed in in that browser and started it. Until the
-`GOOGLE_CALENDAR_*` variables are set, the app offers no calendar. No model gets anything of it yet.
+`GOOGLE_CALENDAR_*` variables are set, the app offers no calendar. When the coach needs
+the busy times to plan (`get_busy_times`, `lib/server/calendar-busy.ts`), the server asks Google at that moment,
+for at most 14 days. The coach's model gets the dates and the times, "09:00-10:30". The app stores and logs
+neither, except for what the coach writes in its reply.
 
 ## Nous Portal
 

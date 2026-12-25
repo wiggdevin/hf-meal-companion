@@ -17,11 +17,13 @@ import { claimsChart, heuristic, verifyReply } from "@/lib/coach/verify";
 import { logItemsOf } from "@/lib/server/coach-helpers";
 import { applyGroundedActionPolicies } from "@/lib/server/coach-role-advice";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
+import { asksTime, claimsFree, doubtsFree, LOOK_FIRST, READ_FIRST, withoutFree, type FreeTalk } from "@/lib/server/coach-turn/free-claim";
 import type { TurnKit } from "@/lib/server/coach-turn/kit";
 import { scanReply, type ModelEnv, type ModelState } from "@/lib/server/coach-turn/model-state";
 import { validatedBlocks } from "@/lib/server/coach-turn/outcome";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { judgeUnderRules, needsStamp } from "@/lib/server/rules-stamp";
+import { besideCalendar, CALENDAR_CORRECTION, CALENDAR_READY, calendarLine, doubtsCalendar } from "@/lib/server/coach-turn/calendar-claim";
 import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-turn/skip-gate";
 
 export const RECIPE_WIDGET_NO_WRITE = "Nothing was logged or changed from here. Tap Log it on a recipe to log it.";
@@ -47,10 +49,24 @@ export async function settleFinalStep(
     answeredToolCalls: state.toolCalls.filter((c) => c.ok || !(c.error ?? "").startsWith(INVALID_ARGS_PREFIX)).length,
     ask: env.intent, alreadyCorrected: state.refusalCorrectionRequested,
   })) { state.refusalCorrectionRequested = true; state.transcript.push(REFUSAL_CORRECTION); return "retry"; }
+  const talk = { said: req.text, before: env.lastCoachMessage, card: env.calendarCard, acted: Boolean(finalStep.actions?.length) }, said = sanitiseReply(finalStep.text), line = calendarLine(said, talk);
+  const cardShown = state.blocks.some((b) => b.kind === "calendar_events"), free: FreeTalk = { ...env.calendar, today: turn.clock.date, said: req.text, read: state.busyDays };
+  const noLook = !state.busyDays.length && state.toolCalls.some((c) => c.name === "get_busy_times");
+  if (round < TURN_LIMITS.maxToolCalls) {
+    // Both checks ask in one go, so that an answer that both doubt costs one more try.
+    const calendar = !cardShown && !state.calendarCorrectionRequested && doubtsCalendar(said, talk), madeUp = claimsFree(said, free), time = !noLook && !state.freeCorrectionRequested && (madeUp || doubtsFree(said, free));
+    if (calendar) { state.calendarCorrectionRequested = true; state.transcript.push(CALENDAR_CORRECTION); }
+    if (time) { state.freeCorrectionRequested = true; state.transcript.push(madeUp || free.state !== "connected" ? LOOK_FIRST : READ_FIRST); }
+    if (calendar || time) return "retry";
+  }
+  if (cardShown) finalStep.text = besideCalendar(said, talk, CALENDAR_READY);
+  else if (line) finalStep.text = besideCalendar(said, talk, line);
   if (state.suggestMessage && !state.composed.length && !(finalStep.actions ?? []).length
     && (state.toolCalls.every((c) => c.name === "suggest_options") || isGenericRefusal(finalStep.text))) {
     finalStep.text = state.suggestMessage;
   }
+  const talked: FreeTalk = cardShown ? { ...free, line: CALENDAR_READY } : free;
+  if ((noLook && asksTime(free)) || claimsFree(finalStep.text, talked)) finalStep.text = withoutFree(sanitiseReply(finalStep.text), talked);
   const groundStarted = Date.now(), pendingActions = finalStep.actions ?? [];
   let resolveGroundedLogged!: (value: LoggedIdentities) => void;
   const groundedLogged = new Promise<LoggedIdentities>((resolve) => { resolveGroundedLogged = resolve; });

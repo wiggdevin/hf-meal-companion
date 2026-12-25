@@ -10,7 +10,8 @@ import { openOauthAnyKey } from "@/lib/server/health-tokens";
 import { hashToken, toBytea } from "@/lib/server/tokens";
 
 export const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.freebusy";
-const PROVIDER = "google_calendar", TOKEN_URL = "https://oauth2.googleapis.com/token", BUDGET_MS = 8_000, STATE_MS = 600_000;
+export const TOKEN_URL = "https://oauth2.googleapis.com/token";
+const PROVIDER = "google_calendar", BUDGET_MS = 8_000, STATE_MS = 600_000;
 type Env = Record<string, string | undefined>;
 type Deps = { fetchFn?: typeof fetch; now?: Date };
 export type CalendarStatus = { configured: boolean; connected: boolean; lost: boolean };
