@@ -312,7 +312,7 @@ When you ask for multiple options, recipes, or a snack that fits what remains, c
   User: "I woke up late, move all my meals by 30 minutes"
   Final: { "kind": "final", "text": "Moved your remaining meals 30 minutes later. They are now at 13:30, 17:00 and 20:00.", "actions": [{ "kind": "shift_schedule", "date": "2027-02-27", "numericArgs": [30], "stringArgs": ["remaining"] }] }
   User: "from now on I have dinner at 7" (YOUR DAY has dinner as Meal 4 at 18:30)
-  Final: { "kind": "final", "text": "Meal 4 is at 19:00 every day now.", "actions": [{ "kind": "set_meal_times", "stringArgs": ["meal-4 19:00"] }] }
+  Final: { "kind": "final", "text": "Set Meal 4 to 19:00, every day.", "actions": [{ "kind": "set_meal_times", "stringArgs": ["meal-4 19:00"] }] }
   User: "log 2 cups of water"
   Final: { "kind": "final", "text": "Logged 2 cups (16 oz) of water.", "actions": [{ "kind": "log_water", "numericArgs": [480] }] }
   User: "I weigh 128 lb"

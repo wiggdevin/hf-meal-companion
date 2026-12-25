@@ -268,7 +268,7 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
     ] },
     example: { rank: 21, lines: () => [
       '  User: "from now on I have dinner at 7" (YOUR DAY has dinner as Meal 4 at 18:30)',
-      '  Final: { "kind": "final", "text": "Meal 4 is at 19:00 every day now.", "actions": [{ "kind": "set_meal_times", "stringArgs": ["meal-4 19:00"] }] }',
+      '  Final: { "kind": "final", "text": "Set Meal 4 to 19:00, every day.", "actions": [{ "kind": "set_meal_times", "stringArgs": ["meal-4 19:00"] }] }',
     ] },
   },
 };

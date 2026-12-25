@@ -4,6 +4,7 @@ import type { CoachAction } from "@/lib/coach/actions";
 import type { MealTimeChange } from "@/lib/coach/actions/set-meal-times";
 import { dateInZone, mealName, type AlreadyDone, type ApplyContext, type ApplyResult, type UndoToken } from "@/lib/coach/apply-shared";
 import { assertCurrent, type AccountHandle } from "@/lib/device/account";
+import { SYNCED_EVENT } from "@/lib/foods/rules-epoch";
 import { resolveSlotTimes, shiftTime } from "@/lib/plan";
 import { loadStore, saveStoreFor } from "@/lib/store";
 import type { Settings } from "@/lib/types";
@@ -17,6 +18,8 @@ function write(account: AccountHandle, changes: { slot: MealTimeChange["slot"]; 
   for (const { slot, time } of changes) { if (time === null) delete slotTimes[slot]; else slotTimes[slot] = time; }
   const settings = { ...store.settings, slotTimes };
   saveStoreFor(account, { ...store, settings });
+  // A page that is open behind the chat shows the new times at once.
+  globalThis.dispatchEvent?.(new Event(SYNCED_EVENT));
   return settings;
 }
 
@@ -37,9 +40,9 @@ export async function applyMealTimes({ times }: Action, account: AccountHandle, 
   const today = days[dateInZone(ctx.now ?? new Date(), ctx.tz) ?? ""]?.itemOverrides ?? {};
   const late = after.findIndex((m, i) => i > 0 && m.time <= after[i - 1].time && [m, after[i - 1]].some(({ slot }) => times.some((t) => t.slot === slot)));
   const notices = [
-    ...times.flatMap(({ slot }) => { const time = today[slot]?.time; return time ? [`Today ${mealName(slot)} stays at ${time}, the time that it got for this day.`] : []; }),
+    ...times.flatMap(({ slot }) => { const time = today[slot]?.time; return time && time !== after.find((m) => m.slot === slot)?.time ? [`Today ${mealName(slot)} stays at ${time}, the time that it got for this day.`] : []; }),
     ...(late > 0 ? [`${mealName(after[late].slot)} is at ${after[late].time}, and ${mealName(after[late - 1].slot)} at ${after[late - 1].time}. Tell me if one of them should move.`] : []),
-    ...(typeof window.jadasNative?.setMealReminders === "function" ? ["Meal reminders on this iPhone take the new times when you open Settings."] : []),
+    ...(typeof window.jadasNative?.setMealReminders === "function" ? ["If you use meal reminders on this iPhone, they take the new times when you open Settings."] : []),
   ];
   return { status: "applied", token: { kind: "set_meal_times", slots }, ...(notices.length ? { notices } : {}) };
 }

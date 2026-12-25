@@ -81,6 +81,12 @@ describe("UI audit r1: tap order", () => {
     await step(1); await step(2);
     await waitFor(() => expect(result.current!.store!.settings.proteinG).toBe(expected));
   });
+  it("keeps a meal time that the coach set while the page was open", async () => {
+    const result = await mount();
+    state.store = { ...state.store, settings: { ...state.store.settings, slotTimes: { "meal-4": "19:00" } } };
+    act(() => { result.current!.setSlotTime("meal-2", "13:00"); }); expect(state.store.settings.slotTimes).toEqual({ "meal-4": "19:00", "meal-2": "13:00" });
+    act(() => { result.current!.setSlotTime("meal-4", null); }); expect(state.store.settings.slotTimes).toEqual({ "meal-2": "13:00" });
+  });
   it("saves pins and profile edits one after another, each on top of the last", async () => {
     const result = await mountHeld();
     act(() => { result.current!.setProteinG(150); });

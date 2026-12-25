@@ -654,10 +654,24 @@
     }
   },
   {
-    "ok": false
+    "ok": true,
+    "data": {
+      "kind": "set_meal_times",
+      "times": [
+        {
+          "slot": "meal-1",
+          "time": "19:00"
+        }
+      ]
+    }
   },
   {
-    "ok": false
+    "ok": true,
+    "data": {
+      "kind": "set_meal_times",
+      "times": [],
+      "unread": true
+    }
   },
   {
     "ok": false

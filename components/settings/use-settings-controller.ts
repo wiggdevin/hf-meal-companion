@@ -214,7 +214,8 @@ export function useSettingsController() {
         setSaveError("Couldn't save your meal count — try again when you have a connection."));
     },
     setSlotTime: (slot: SlotId, time: string | null) => {
-      const slotTimes = { ...s.slotTimes }; if (time === null) delete slotTimes[slot]; else slotTimes[slot] = time; commit({ slotTimes });
+      // The coach can have changed another meal since this page was drawn.
+      const slotTimes = { ...loadStore().settings.slotTimes }; if (time === null) delete slotTimes[slot]; else slotTimes[slot] = time; commit({ slotTimes });
     },
     openTargetSheet: () => setTargetSheetOpen(true),
     closeTargetSheet: () => { setTargetSheetOpen(false); setSaveError(null); },

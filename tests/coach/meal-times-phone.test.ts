@@ -8,6 +8,7 @@ import type { CoachAction } from "@/lib/coach/actions";
 import { applyCoachAction, MAYBE_DONE_REASON, OTHER_ACCOUNT_REASON, resetApplyState, undoCoachAction } from "@/lib/coach/apply-client";
 import { undoMealTimes } from "@/lib/coach/apply-meal-times";
 import { bindAccount } from "@/lib/device/account";
+import { SYNCED_EVENT } from "@/lib/foods/rules-epoch";
 import { saveItemOverride } from "@/lib/plan-day-client";
 import { resolveDay } from "@/lib/resolve";
 import { startAccountSync } from "@/lib/sync/account-sync";
@@ -84,6 +85,7 @@ describe("what the card says with it", () => {
     for (const [date, time] of [[DATE, "14:00"], ["2026-12-14", "15:00"]]) await saveItemOverride(date, "meal-2", { baseMealId: null, components, followPlan: true, time });
     expect(await notices(["meal-2", "13:00"])).toEqual(["Today Meal 2 stays at 14:00, the time that it got for this day."]);
     expect(shown()[1]).toBe("14:00"); expect(shown("2026-12-15")[1]).toBe("13:00");
+    expect(await notices(["meal-2", "14:00"]), "the same time as today's own").toEqual([]);
   });
   it("names two meals that are out of order now, and only when it moved one of them", async () => {
     expect(await notices(["meal-2", "15:00"])).toEqual(["Meal 3 is at 15:00, and Meal 2 at 15:00. Tell me if one of them should move."]);
@@ -92,7 +94,7 @@ describe("what the card says with it", () => {
   });
   it("tells an iPhone with reminders that they follow later", async () => {
     window.jadasNative = { setMealReminders: vi.fn() } as never;
-    expect(await notices(["meal-2", "13:00"])).toEqual(["Meal reminders on this iPhone take the new times when you open Settings."]);
+    expect(await notices(["meal-2", "13:00"])).toEqual(["If you use meal reminders on this iPhone, they take the new times when you open Settings."]);
   });
 });
 
@@ -109,6 +111,11 @@ describe("Undo and accounts", () => {
   it("does not run again when the page closed while it was saved", async () => {
     const lost = action(["meal-2", "13:00"]); writeReceipt(h, lost, "pending");
     expect(await run(lost)).toEqual({ status: "failed", reason: MAYBE_DONE_REASON }); expect(loadStore().settings.slotTimes).toEqual({});
+  });
+  it("tells an open page of each change, with the new times in the store already", async () => {
+    const seen: unknown[] = [], look = () => { seen[seen.length] = loadStore().settings.slotTimes["meal-2"] ?? null; }; window.addEventListener(SYNCED_EVENT, look);
+    try { const a = action(["meal-2", "13:00"]), done = await run(a); expect(seen).toEqual(["13:00"]); await takeBack(a, done); expect(seen).toEqual(["13:00", null]); }
+    finally { window.removeEventListener(SYNCED_EVENT, look); }
   });
   it("is quiet about a time that the person already set back", async () => {
     const a = action(["meal-2", "13:00"], ["meal-3", "16:00"]), done = await run(a); settings({ slotTimes: { "meal-3": "16:00" } });

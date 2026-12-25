@@ -10,6 +10,7 @@ import { emptyCoachPorts, makeFakeDb, runFakeTurn } from "./_w4c1_db";
 
 const DAY = "2027-03-08", NO_RULES = { avoid_allergens: [], banned_categories: [], avoid_food_ref_ids: [], conditions: [], custom_rules: [], notes: "" };
 const read = (...stringArgs: string[]) => coachActionWireSchemaFor(DAY).safeParse({ kind: "set_meal_times", stringArgs });
+const inSlot = (slot: string | undefined, ...stringArgs: string[]) => coachActionWireSchemaFor(DAY).safeParse({ kind: "set_meal_times", stringArgs, ...(slot ? { slot } : {}) });
 const times = (...list: [string, string | null][]) => ({ kind: "set_meal_times", times: list.map(([slot, time]) => ({ slot, time })) });
 const card = (...list: [string, string | null][]) => ({ ...times(...list), actionId: "g1", flagged: [] }) as unknown as Parameters<typeof setMealTimes.card.title>[0];
 
@@ -19,11 +20,25 @@ describe("on the server", () => {
     expect(read("meal-1 8:30", "Meal-4 at 19:00", "meal-3 auto", "").data).toEqual(times(["meal-1", "08:30"], ["meal-4", "19:00"], ["meal-3", null]));
     expect(read("Meal 1 8 am", "meal-2 12:15 AM", "meal-3: 12 pm", "meal-4 7:30 P.M.").data).toEqual(times(["meal-1", "08:00"], ["meal-2", "00:15"], ["meal-3", "12:00"], ["meal-4", "19:30"]));
   });
-  it("uses none when it cannot read one of them, so the model is asked again", () => {
-    for (const list of [[], ["lunch 13:00"], ["meal-7 13:00"], ["meal-2 13:00 pm"], ["meal-2 0:30 am"], ["meal-2 1"], ["meal-2 25:00"], ["meal-2 12:75"], ["meal-2"], ["meal-1 08:00", "meal-2 noon"], ["meal-2 13:00", "meal-2 14:00"]]) {
-      expect(read(...list).success, list.join()).toBe(false);
+  it("reads the other ways to write them: the meal in its own field, in two parts, and with more words", () => {
+    const one = times(["meal-4", "19:00"]);
+    for (const list of [["meal-4", "19:00"], ["meal-4 19:00 every day"], ["Every day, dinner (meal 4) is at 7 pm from now on"], ["meal-4 - 19:00"], ["meal-4, 19:00"], ["meal-4 19.00"], ["meal-4 19:00."], ["meal-4=19:00"], ["meal4 19:00"]]) {
+      expect(read(...list).data, list.join()).toEqual(one);
     }
+    for (const list of [["19:00"], ["at 7 pm every day"], ["dinner 19:00"], ["meal-4 19:00"]]) expect(inSlot("meal-4", ...list).data, list.join()).toEqual(one);
+    expect(read("meal-4 19:00, meal-2 13:00").data).toEqual(times(["meal-4", "19:00"], ["meal-2", "13:00"])); expect(inSlot("snack", "meal-4 19:00").data).toEqual(one); expect(inSlot("meal-3", "auto").data).toEqual(times(["meal-3", null]));
   });
+  it("changes nothing when it cannot read one of them, and says so", async () => {
+    const none = { kind: "set_meal_times", times: [], unread: true };
+    for (const list of [["lunch 13:00"], ["meal-7 13:00"], ["meal-2 13:00 pm"], ["meal-2 0:30 am"], ["meal-2 1"], ["meal-2 1300"], ["meal-2 25:00"], ["meal-2 12:75"], ["meal-2"], ["meal-1 08:00", "meal-2 noon"], ["meal-2 13:00", "meal-2 14:00"],
+      ["meal-2 13:00 14:00"], ["meal-1 meal-2 13:00"], ["meal-2 not 13:00"], ["19:00"], ["13:00 meal-2"]]) {
+      expect(read(...list).data, list.join()).toEqual(none);
+    }
+    expect(inSlot("meal-4").data).toEqual(none); expect(inSlot("meal-4", "7").data).toEqual(none);
+    const { actions, clarifications } = await groundActions("u1", [none] as never, NO_RULES, groundPorts());
+    expect(actions).toEqual([]); expect(clarifications).toEqual(['I could not read which meal or what time that was, so no usual time changed. Say it like this: "Meal 4 at 19:00 every day".']);
+  });
+  it("takes an empty one for what it is: no wish", () => { for (const slot of [undefined, "snack"]) expect(inSlot(slot, "", " ").success).toBe(false); });
   it("hands it to the phone, and says it on the card and in the history", async () => {
     const { actions, clarifications } = await groundActions("u1", [times(["meal-4", "19:00"])] as never, NO_RULES, groundPorts());
     expect(clarifications).toEqual([]); expect(actions).toEqual([{ ...times(["meal-4", "19:00"]), actionId: "g1", flagged: [] }]);
@@ -46,24 +61,26 @@ describe("words for every day", () => {
   it.each([
     "move all my meals 30 minutes later from now on", "push dinner back an hour every day", "shift my schedule 30 minutes later on weekdays", "move lunch an hour later every Friday",
     "always push breakfast back 30 minutes", "move my meals 30 minutes earlier for good", "from tomorrow on, move dinner an hour later",
+    "push all my meals 30 minutes later daily", "push all my meals 30 minutes later going forward", "move lunch an hour later on weekends", "move lunch an hour later every weekend", "push my meals back 30 minutes by default", "move my meals 30 minutes later all week", "move my meals 30 minutes later on all days",
   ])("go to the model, not to a shift of this day: %s", (text) => { expect(shiftsMeals(text)).toBe(false); });
-  it.each(["push everything back 30 minutes", "move my daily schedule 30 minutes later", "push dinner back an hour today", "shift every meal 30 minutes later"])
+  it.each(["push everything back 30 minutes", "move my daily schedule 30 minutes later", "push dinner back an hour today", "shift every meal 30 minutes later", "push my meals back 30 minutes today, not every day", "I'm running late as always, push everything back 30 minutes"])
     ("stay a shift of this day: %s", (text) => { expect(shiftsMeals(text)).toBe(true); });
 });
 
 it("hands the times over in a turn, and says so when they cannot be set from here", async () => {
   vi.stubEnv("COACH_ENABLED", "1"); vi.stubEnv("TYPESAFE_API_KEY", "");
   const said = "Seven it is, from here on. Anything else?";
-  const turn = async (user: string, scope?: object) => {
+  const turn = async (user: string, scope?: object, line = "meal-4 19:00") => {
     const request = { threadId: null, messageId: crypto.randomUUID(), text: "from now on I have dinner at 7", now: `${DAY}T18:00:00.000Z`, tz: "UTC", ...(scope ? { scope } : {}) };
     const out = await runFakeTurn(makeFakeDb({}).client, user, request as never, {
-      generate: vi.fn().mockResolvedValue({ kind: "final", text: said, actions: [{ kind: "set_meal_times", stringArgs: ["meal-4 19:00"] }] }) as never,
+      generate: vi.fn().mockResolvedValue({ kind: "final", text: said, actions: [{ kind: "set_meal_times", stringArgs: [line] }] }) as never,
       ports: { ...emptyCoachPorts, ...groundPorts(), dayTotals: async () => ({ local_date: DAY, nutrients: [] }) } as never, now: () => 0,
     }) as unknown as { actions: object[]; messages: { role: string; content: string }[] };
     return { actions: out.actions, answer: out.messages.findLast((m) => m.role === "assistant")!.content };
   };
   try {
     const open = await turn("u-t1"); expect(open.actions).toMatchObject([times(["meal-4", "19:00"])]); expect(open.answer).toContain(said);
+    const vague = await turn("u-t3", undefined, "dinner 19:00"); expect(vague.actions).toEqual([]); expect(vague.answer).toContain("so no usual time changed"); expect(vague.answer).not.toContain(said);
     const foods = await turn("u-t2", { kind: "page", page: "foods" }); expect(foods.actions).toEqual([]); expect(foods.answer).not.toContain(said);
     expect(foods.answer).toContain("I did not do that: it cannot be done from the Foods page. Ask on Today or Settings or the main coach.");
   } finally { vi.unstubAllEnvs(); }
