@@ -78,7 +78,8 @@
       "type": "string"
     },
     "instead": {
-      "type": "boolean"
+      "description": "Allowed values: \"instead\"; \"\" means absent.",
+      "type": "string"
     },
     "item": {
       "additionalProperties": false,

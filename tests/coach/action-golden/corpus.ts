@@ -117,7 +117,7 @@ export const WIRE_SAMPLES: Record<string, unknown>[] = [
   w("log_workout", { numericArgs: [30] }), w("log_workout", { name: "Run" }), w("log_workout", { name: "Run", numericArgs: [30, 12, 0] }), w("log_workout", { name: "Run", date: "yesterday", numericArgs: [30, 0, 0] }),
   w("correct_amount", { entryId: ENTRY, items: [{ name: "chicken", grams: 200 }] }), w("correct_amount", { entryId: ENTRY, items: [{ name: "rice", grams: 0 }] }), w("correct_amount", { entryId: ENTRY }), w("correct_amount", { items: eggs50 }),
   w("mark_eaten", { date: TODAY, slot: "meal-2" }), w("mark_eaten", { slot: "meal-2" }), w("mark_not_eaten", { date: TODAY }), w("mark_not_eaten", { date: TODAY, slot: "snack" }),
-  w("log_meal", { date: TODAY, slot: "meal-3", title: "Eggs", items: eggs50, numericArgs: [1] }), w("log_meal", { date: TODAY, slot: "meal-3", title: "Eggs", items: eggs50, stringArgs: ["12:30"], numericArgs: [0] }),
+  w("log_meal", { date: TODAY, slot: "meal-3", title: "Eggs", items: eggs50, stringArgs: ["", "", "instead"] }), w("log_meal", { date: TODAY, slot: "meal-3", title: "Eggs", items: eggs50, stringArgs: ["12:30"], numericArgs: [1] }),
   { kind: "log_mood", mood: "fine" }, { kind: "log_water", ml: 250, numericArgs: [480] },
 ];
 

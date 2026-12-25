@@ -606,7 +606,7 @@
           "grams": 50
         }
       ],
-      "instead": 1
+      "instead": true
     }
   },
   {

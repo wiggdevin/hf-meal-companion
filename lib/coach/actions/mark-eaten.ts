@@ -4,7 +4,6 @@ import { MEAL_SLOT_IDS } from "@/lib/coach/types";
 import { groundedBaseSchema, LOCAL_DATE, localDate, type GroundedBase } from "@/lib/coach/actions/fields";
 import { dayLabel, displayName, slotName } from "@/lib/coach/actions/copy";
 import { clarify, passThrough } from "@/lib/coach/actions/ground-kit";
-import { isInstead } from "@/lib/coach/actions/log-meal";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
 import { TITLE_MAX } from "@/lib/coach/shown-day";
 import type { FoodComponent } from "@/lib/types";
@@ -51,6 +50,7 @@ const specFor = <K extends Kind>(kind: K, verb: string, pending: string, as: str
     const { date, slot } = value, name = displayName(slotName(slot)), eat = kind === "mark_eaten";
     if (eat && ports.training && date > ports.training.today) return clarify(`${dayLabel(date)} has not come yet, so I did not mark ${name}.`);
     const other = eat ? asked.find((a) => replaces(a, value)) : undefined;
+    if (other && (other as { instead?: true }).instead) return clarify(`This answer puts other food in the place of ${name}, so I did not mark the planned meal as eaten. Tell me what you ate, if that is wrong.`);
     if (other) return clarify(other.kind === "log_meal" ? `This answer has food for ${name} too, so I did not mark the planned meal as eaten. If you ate both, mark it on Today.`
       : `This answer changes ${name} too, so I did not mark it as eaten. Tell me again when it is right.`);
     const meal = await ports.plannedMeal?.(userId, date, slot).catch(() => null), plate = meal?.plate;
@@ -69,13 +69,13 @@ export const markEaten = specFor("mark_eaten", "Marked", "Marking", "eaten");
 export const markNotEaten = specFor("mark_not_eaten", "Marked", "Marking", "not eaten");
 
 /** The marks come first: the app picks the open meals again once other food is logged, and they ate the ones that they saw.
-    A meal that something else took the place of was not eaten. */
+    A meal that a log takes the place of needs no word that it was not eaten. */
 export const marksFirst = <A extends { kind: string }>(actions: readonly A[]): A[] => {
   const isMark = (a: A) => a.kind === markEaten.kind || a.kind === markNotEaten.kind;
   // One action for each meal, so that each has a card and an Undo of its own.
   const marks = actions.filter(isMark).flatMap((a) => { const { more = [], ...one } = a as A & { slot: string; more?: string[] }; return [one.slot, ...more].map((slot) => ({ ...one, slot })); });
   const same = (a: object) => JSON.stringify(a), once = marks.filter((a, i) => marks.findIndex((b) => same(b) === same(a)) === i);
   const place = (a: object) => { const { date, slot } = a as { date?: string; slot?: string }; return `${date} ${slot}`; };
-  const taken = new Set(actions.filter((a) => isInstead((a as { instead?: unknown }).instead)).map(place));
-  return [...once.filter((a) => !taken.has(place(a))) as unknown as A[], ...actions.filter((a) => !isMark(a))];
+  const taken = new Set(actions.filter((a) => (a as { instead?: true }).instead).map(place));
+  return [...once.filter((a) => a.kind !== markNotEaten.kind || !taken.has(place(a))) as unknown as A[], ...actions.filter((a) => !isMark(a))];
 };

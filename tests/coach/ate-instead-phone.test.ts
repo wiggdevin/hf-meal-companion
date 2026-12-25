@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /** "I had a burger instead": the log takes the place of the planned meal, as when it is logged from its card on Today, and Undo gives the plan back. */
 import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CoachAction, GroundedActionItem } from "@/lib/coach/actions";
 import { applyCoachAction, resetApplyState, undoCoachAction } from "@/lib/coach/apply-client";
@@ -22,13 +23,14 @@ import { F } from "@/tests/helpers/meal-foods";
 import { makeReadyStore } from "@/tests/today/_fixtures";
 import { STAMP } from "./fixtures/rules-stamp";
 
-const mocks = vi.hoisted(() => ({ eligible: vi.fn(), save: vi.fn(), place: vi.fn(), rows: new Map<string, Record<string, unknown>>() }));
+const mocks = vi.hoisted(() => ({ eligible: vi.fn(), save: vi.fn(), both: vi.fn(), place: vi.fn(), rows: new Map<string, Record<string, unknown>>() }));
 vi.mock("@/lib/foods/eligible-client", () => ({ loadEligibleLocalFoodIds: mocks.eligible }));
 vi.mock("@/lib/recipes/accepted-client", () => ({ loadAcceptedRecipeSelections: async () => [] }));
 vi.mock("@/lib/foods/world/rules-version-client", async () => (await import("./fixtures/rules-stamp")).unmovedRules);
 vi.mock("@/lib/coach/undo-client", async (o) => ({ ...(await o<object>()), startRecording: vi.fn() }));
 vi.mock("@/lib/coach/apply-instead", async (o) => { const real = await o<typeof import("@/lib/coach/apply-instead")>(); mocks.place.mockImplementation(real.inPlaceOfPlan); return { ...real, inPlaceOfPlan: mocks.place }; });
-vi.mock("@/lib/plan-day-client", async (o) => { const real = await o<typeof import("@/lib/plan-day-client")>(); mocks.save.mockImplementation(real.saveItemOverride); return { ...real, saveItemOverride: mocks.save }; });
+vi.mock("@/lib/plan-day-client", async (o) => { const real = await o<typeof import("@/lib/plan-day-client")>(); mocks.save.mockImplementation(real.saveItemOverride); mocks.both.mockImplementation(real.saveSlotAndMark);
+  return { ...real, saveItemOverride: mocks.save, saveSlotAndMark: mocks.both }; });
 vi.mock("@/lib/supabase/client", () => ({ browserClient: () => ({
   auth: { getClaims: async () => ({ data: { claims: { sub: "user" } } }), getSession: async () => ({ data: { session: null } }) },
   from: () => ({ select: () => ({ eq: (_c: string, id: string) => ({ maybeSingle: async () => ({ data: mocks.rows.get(id) ?? null, error: null }) }) }) }),
@@ -60,8 +62,8 @@ const run = (a: CoachAction, owner = A) => applyCoachAction(a, { owner, rules: S
 const tokenOf = (done: Awaited<ReturnType<typeof run>>) => (done.status === "applied" ? done.token ?? null : null);
 const takeBack = (a: CoachAction, done: Awaited<ReturnType<typeof run>>) => undoCoachAction(a.actionId, tokenOf(done), { owner: A, fetchImpl });
 beforeEach(async () => {
-  localStorage.clear(); __resetStoreCache(); resetApplyState(); resetLiveCommits(); mocks.rows.clear(); online = true; h = await resetTestAccount(A); saveStore(makeReadyStore(FOODS));
-  mocks.eligible.mockReset().mockImplementation(async () => eligible); mocks.save.mockClear();
+  localStorage.clear(); __resetStoreCache(); resetApplyState(); resetLiveCommits(); mocks.rows.clear(); online = true; h = await resetTestAccount(A); globalThis.indexedDB = new IDBFactory(); saveStore(makeReadyStore(FOODS));
+  mocks.eligible.mockReset().mockImplementation(async () => eligible); mocks.save.mockClear(); mocks.both.mockClear();
 });
 
 describe("I had a burger instead", () => {
@@ -92,11 +94,13 @@ describe("what stays as it is", () => {
     await saveItemOverride(DATE, LUNCH, { baseMealId: null, components: [], cleared: true } as never); const was = getDay(DATE)!.itemOverrides![LUNCH], done = await run(burger());
     expect(done).not.toHaveProperty("notices", [SAID]); expect(getDay(DATE)!.itemOverrides![LUNCH]).toEqual(was); expect(getDay(DATE)?.eaten?.[LUNCH]).toBeUndefined(); expect(kcal()).toBe(500);
   });
-  it("only logs for a meal that the day does not have", async () => {
+  it("only logs for a meal that the day does not have, also when the plan cannot be read", async () => {
     expect(slotNow("meal-6")?.meal ?? null).toBeNull(); expect(tokenOf(await run(burger({ slot: "meal-6" })))).not.toHaveProperty("instead"); expect(getDay(DATE)?.itemOverrides?.["meal-6"]).toBeUndefined(); expect(kcal()).toBe(500);
+    mocks.eligible.mockRejectedValue(new Error("offline")); expect(tokenOf(await run(burger({ slot: "meal-6" })))).not.toHaveProperty("instead"); expect([getDay(DATE)?.itemOverrides?.["meal-6"], getDay(DATE)?.eaten?.["meal-6"]]).toEqual([undefined, undefined]);
   });
   it("keeps the first log's place when a second one follows, and Undo of the second leaves it", async () => {
     await run(burger()); const shell = getDay(DATE)!.itemOverrides![LUNCH], b = burger({ title: "Fries" }), second = await run(b); expect(tokenOf(second)).not.toHaveProperty("instead");
+    expect(second).toMatchObject({ notices: ["Your log has Burger for Meal 2 too, and that counts as well. Delete it if you did not eat it."] });
     await takeBack(b, second); expect(logged()).toEqual(["Burger"]); expect(getDay(DATE)!.itemOverrides![LUNCH]).toEqual(shell); expect(plate().eaten).toBe(true);
   });
   it("removes only the log in Undo when the meal changed since", async () => {
@@ -106,7 +110,7 @@ describe("what stays as it is", () => {
     const a = burger(), done = await run(a), later = `${DATE}T13:15:00.000Z`; await saveEatenSlot(DATE, LUNCH, later, new Date(Date.now() + 5).toISOString()); await takeBack(a, done); expect(getDay(DATE)!.eaten![LUNCH]).toBe(later);
   });
   it("keeps the log and says so when the plan did not save", async () => {
-    mocks.save.mockRejectedValueOnce(new Error("full")).mockRejectedValueOnce(new Error("full")); const a = burger(), done = await run(a);
+    mocks.both.mockRejectedValueOnce(new Error("full")).mockRejectedValueOnce(new Error("full")); const a = burger(), done = await run(a);
     expect(done).toMatchObject({ status: "applied", notices: [COUNT_LOG_FAILURE] }); expect(tokenOf(done)).not.toHaveProperty("instead"); expect(plate()).toMatchObject({ eaten: false, lines: { length: 3 } }); await takeBack(a, done); expect(logged()).toEqual([]);
   });
   it("says so too when that part of the app did not load, and leaves a meal that was changed after it was logged", async () => {
@@ -115,6 +119,14 @@ describe("what stays as it is", () => {
   });
   it("keeps a skipped meal skipped when the plan cannot be read", async () => {
     const skip = { baseMealId: null, components: OWN.components, cleared: true }; await saveItemOverride(DATE, LUNCH, skip as never); mocks.eligible.mockRejectedValue(new Error("offline")); const done = await run(burger()); expect(tokenOf(done)).not.toHaveProperty("instead"); expect(getDay(DATE)!.itemOverrides![LUNCH]).toMatchObject({ cleared: true });
+  });
+  it("names what was logged for that meal before", async () => {
+    await run(burger({ title: "Fries", instead: undefined })); expect(await run(burger())).toMatchObject({ notices: [SAID, "Your log has Fries for Meal 2 too, and that counts as well. Delete it if you did not eat it."] }); expect(kcal()).toBe(1000);
+  });
+  it("saves the slot and its mark in one write, both ways, so that a failed Undo can be tried again", async () => {
+    const before = plate(), a = burger(), ops = async () => (await allOps(h)).filter((o) => o.entity === "plan_days").length, done = await run(a); expect([await ops(), mocks.save.mock.calls.length]).toEqual([1, 0]);
+    mocks.both.mockRejectedValueOnce(new Error("full")); await expect(takeBack(a, done)).rejects.toThrow("full"); expect([logged(), plate().name, plate().eaten, kcal()]).toEqual([["Burger"], EATEN_LOGGED_NAME, true, 500]);
+    await takeBack(a, done); expect([plate(), logged(), kcal()]).toEqual([before, [], 0]);
   });
   it("keeps both when Undo would bring back a food that is on Avoid now", async () => {
     await saveItemOverride(DATE, LUNCH, { ...OWN, components: [{ ...OWN.components[0], name: F.tuna.name, foodKey: "food:tuna" }] } as never); const a = burger(), done = await run(a), store = loadStore();

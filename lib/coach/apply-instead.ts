@@ -6,33 +6,38 @@ import { evidenceFor, writeSlot } from "@/lib/coach/plan-write";
 import { readPlannedDay } from "@/lib/coach/shown-day-client";
 import { isCurrent, type AccountHandle } from "@/lib/device/account";
 import { SLOT_LABELS } from "@/lib/meals";
-import { saveEatenSlot, saveItemOverride } from "@/lib/plan-day-client";
+import { slotListFor } from "@/lib/plan";
+import { saveItemOverride, saveSlotAndMark } from "@/lib/plan-day-client";
 import { slotState } from "@/lib/plan/override-state";
 import { isSkipped } from "@/lib/plan/skip-override";
-import { getDay } from "@/lib/store";
+import { getDay, loadStore } from "@/lib/store";
 import { COUNT_LOG_FAILURE, countLogOnce } from "@/lib/today/count-log-once";
 import type { SlotId } from "@/lib/types";
 
 type Logged = Extract<ApplyResult, { status: "applied" }> | AlreadyDone;
 export async function inPlaceOfPlan(date: string, slot: SlotId, done: Logged, account: AccountHandle): Promise<Logged> {
-  if (done.token?.kind !== "log_meal") return done;
+  const { token } = done; if (token?.kind !== "log_meal") return done;
   const planned = await readPlannedDay(account, date).catch(() => null), meal = planned?.day.slots.find((s) => s.slot === slot)?.meal;
   const day = getDay(date), before = day?.itemOverrides?.[slot], eaten = day?.eaten?.[slot] !== undefined, at = new Date().toISOString();
-  if ((planned && !meal) || isSkipped(before)) return done;
-  const outcome = await countLogOnce({ eaten, before, baseMealId: meal?.id ?? null }, {
-    isCurrent: () => isCurrent(account), saveOverride: (shell) => saveItemOverride(date, slot, shell), saveEaten: (when) => saveEatenSlot(date, slot, when, when),
-  }, () => at);
-  if (outcome === "already-eaten" || outcome === "stale") return done;
-  const said = outcome === "counted" ? `${SLOT_LABELS[slot]} counts from this log now, not from the plan.` : COUNT_LOG_FAILURE;
+  if (planned ? !meal : !before && !slotListFor("rest", loadStore().settings, date).includes(slot)) return done;
+  if (isSkipped(before)) return done;
+  // The mark comes with the slot, in one write.
+  const outcome = await countLogOnce({ eaten, before, baseMealId: meal?.id ?? null }, { isCurrent: () => isCurrent(account), saveEaten: async () => {},
+    saveOverride: (shell) => (eaten ? saveItemOverride(date, slot, shell) : saveSlotAndMark(date, slot, shell, at, at)) }, () => at);
+  if (outcome === "stale") return done;
+  const others = (getDay(date)?.extras ?? []).filter((e) => e.slot === slot && e.id !== token.entryId).map((e) => e.name);
+  const both = others.length ? [`Your log has ${others.join(" and ")} for ${SLOT_LABELS[slot]} too, and that counts as well. Delete it if you did not eat it.`] : [];
+  if (outcome === "already-eaten") return both.length ? { ...done, token, notices: both } : done;
+  if (outcome === "plan-kept") return { ...done, token, notices: [COUNT_LOG_FAILURE] };
   const instead: TookPlace = { slot, previous: before ?? null, left: slotState(getDay(date)?.itemOverrides?.[slot]), eatenAt: at };
-  return { ...done, token: { ...done.token, ...(outcome === "plan-kept" ? {} : { instead }) }, notices: [said] };
+  return { ...done, token: { ...token, instead }, notices: [`${SLOT_LABELS[slot]} counts from this log now, not from the plan.`, ...both] };
 }
 
 /** For Undo: the planned meal comes back, unless someone changed the slot since. */
 export async function backToPlan(date: string, { slot, previous, left, eatenAt }: TookPlace, account: AccountHandle, rules: UndoWriteContext["rules"]): Promise<void> {
   if (slotState(getDay(date)?.itemOverrides?.[slot]) !== left) return;
+  const marked = () => { const mark = getDay(date)?.eaten?.[slot]; return mark !== undefined && Date.parse(mark) === Date.parse(eatenAt); };
   await writeSlot({ account, date, slot, mode: "undo", evidence: evidenceFor(account, rules ?? "unstamped"), hidden: true, edit: () => (
-    { shows: !previous || previous.followPlan ? "plan" : previous.components, recipe: previous, write: (opts) => saveItemOverride(date, slot, previous, opts) }) });
-  const mark = getDay(date)?.eaten?.[slot];
-  if (mark && Date.parse(mark) === Date.parse(eatenAt)) await saveEatenSlot(date, slot, null, new Date().toISOString());
+    { shows: !previous || previous.followPlan ? "plan" : previous.components, recipe: previous,
+      write: (opts) => (marked() ? saveSlotAndMark(date, slot, previous, null, new Date().toISOString(), opts) : saveItemOverride(date, slot, previous, opts)) }) });
 }
