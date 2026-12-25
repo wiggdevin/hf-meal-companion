@@ -43,7 +43,7 @@ async function exchange(body: Record<string, string>, fetchFn: typeof fetch): Pr
 export async function completeOura(admin: SupabaseClient, args: { state: string; code: string }, deps: TokenDeps = {}): Promise<{ sourceId: string; userId: string }> {
   const now = deps.now ?? new Date();
   const data = must(await admin.from("oauth_states").update({ consumed_at: now.toISOString() })
-    .eq("state_hash", toBytea(hashToken(args.state))).eq("provider", "oura").is("consumed_at", null).gt("expires_at", now.toISOString())
+    .eq("state_hash", toBytea(hashToken(args.state))).is("consumed_at", null).gt("expires_at", now.toISOString())
     .select("user_id").maybeSingle(), "could not consume the oauth state");
   if (!data) throw new HttpError(400, "bad_state", "Unknown, used or expired state.");
   const userId = (data as { user_id: string }).user_id;
