@@ -1,0 +1,23 @@
+/** The list as this week's shop needs it. A list for a month is bought week by week, so its rows say, and tick, this week's part. */
+import { currentWindow } from "@/lib/shopping/labels";
+import type { ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
+
+/** `week` is the part a tick belongs to. A row without it is bought once, and its tick is the line's own. */
+export type ShopRow = ShoppingLine & { week?: ShoppingPurchaseWindow };
+const DAY_MS = 86_400_000, MONTH_DAYS = 27;
+const noon = (date: string) => new Date(`${date}T12:00:00Z`).getTime();
+export const boughtByWeek = (period: Pick<ShoppingPeriod, "startDate" | "endDate"> | null): boolean =>
+  period !== null && Math.round((noon(period.endDate) - noon(period.startDate)) / DAY_MS) >= MONTH_DAYS;
+
+/** The server writes weekly parts for every plan. A shorter list is still one shop, ticked on its lines. */
+export function shopRows(period: Pick<ShoppingPeriod, "startDate" | "endDate"> | null, lines: readonly ShoppingLine[],
+  windows: readonly ShoppingPurchaseWindow[], today: string): ShopRow[] {
+  if (!boughtByWeek(period) || !windows.length) return [...lines];
+  return lines.map((line) => {
+    const week = line.origin === "plan" ? currentWindow(line.id, windows, today) : null;
+    return week ? { ...line, week, checked: week.checked, needGrams: week.needGrams, confirmedStockGrams: week.confirmedStockGrams,
+      buyGrams: week.buyGrams, sources: line.sources.filter((s) => s.localDate >= week.windowStartDate && s.localDate <= week.windowEndDate) } : line;
+  });
+}
+/** Changes when the saved row does: a tick made on this phone holds only until then. */
+export const rowVersion = (row: ShopRow): string => (row.week ? `${row.revision}:${row.week.id}:${row.week.revision}` : String(row.revision));

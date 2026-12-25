@@ -11,7 +11,7 @@ import { CASES, PATHS, compareRuns, diffPaths, jsonReceipt, localDate, markdownR
 import { cleanupFixtures, loadPlaywright, localStack, snapshot, sql, sqlJson, startServer, stopServer, userIdFor }
   from "./jados-journey.stack.mjs";
 import { newPhone, ZONE } from "./jados-journey.ui.mjs";
-import { agentA1, agentA2, agentA6, humanA1, humanA2, humanA6, RECIPE_B, seedA2, seedAgentAccount } from "./jados-journey.cases.mjs";
+import { agentA1, agentA2, agentA6, humanA1, humanA2, humanA6, seedA2, seedAgentAccount } from "./jados-journey.cases.mjs";
 import { agentA3, humanA3, humanPinned } from "./jados-journey.shopping.mjs";
 import { agentA5, humanA5 } from "./jados-journey.training.mjs";
 import { agentA7, humanA7 } from "./jados-journey.health.mjs";
@@ -61,7 +61,7 @@ async function runOnce({ args, stack, origin, run, browser }) {
   try {
     h.phones.human = await newPhone(browser, h.issues); h.phones.agent = await newPhone(browser, h.issues);
     for (const fn of [seedAgentAccount, humanA1, agentA1, seedA2, humanA2, agentA2, humanA3, agentA3,
-      (x) => humanPinned(x, RECIPE_B), humanA6, agentA6, humanA5, agentA5, humanA7, agentA7, humanA8, agentA8]) await fn(h);
+      humanPinned, humanA6, agentA6, humanA5, agentA5, humanA7, agentA7, humanA8, agentA8]) await fn(h);
   } catch (err) {
     h.issues.push(`run stopped: ${redact(String(err?.message ?? err), secrets()).split("\n")[0]}`);
     if (!h.steps.length) h.steps.push(...blockedSteps(h.issues.at(-1)));

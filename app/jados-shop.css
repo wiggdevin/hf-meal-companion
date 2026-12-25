@@ -1,64 +1,60 @@
-/* JADOS Shop, Plan, Pantry, Stores, and Budget styles. */
+/* JADOS Shop: the week card, the guided sheet, and your kitchen. */
 .shop-header-more { position: relative }
 .shop-header-menu {
   position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; min-width: 176px;
   display: flex; flex-direction: column; padding: 6px; border-radius: 18px;
   border: 1px solid var(--hairline-card); background: var(--color-surface); box-shadow: var(--shadow-card); }
-.shop-header-menu a {
+.shop-header-menu > * {
   display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 12px;
-  color: inherit; text-decoration: none; font-size: 14px; font-weight: 500; }
-.shop-header-menu a:is(:hover, :focus-visible) { background: rgb(var(--ink-rgb, 11 12 14) / 0.08) }
+  border: 0; background: none; color: var(--jados-ink); text-align: left; text-decoration: none; font: 500 14px var(--dash-text, inherit); }
+.shop-header-menu > *:is(:hover, :focus-visible) { background: rgb(var(--ink-rgb, 11 12 14) / 0.08) }
 
-.shop-row-price {
-  font-family: var(--dash-mono, var(--font-mono-face, monospace)); font-variant-numeric: tabular-nums;
-  font-size: 13px; color: var(--color-text-secondary); white-space: nowrap; }
-.shop-price-footer {
-  position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center;
-  justify-content: space-between; gap: 8px; min-height: 44px; padding: 10px 14px; margin-top: 4px;
-  border-radius: 16px; border: 1px solid var(--hairline-card);
-  background: var(--grad-card-inset, var(--color-surface)); backdrop-filter: blur(12px); }
-.shop-price-footer-cta {
-  display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 12px;
-  border: 0; border-radius: 999px; background: transparent; color: inherit;
-  font-weight: 600; font-size: 13px; cursor: pointer; }
-
-.shop-budget-overline {
-  font-family: var(--dash-mono, var(--font-mono-face, monospace)); font-size: 11px;
-  letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-text-secondary); }
-.shop-budget-numeral {
-  font-family: var(--dash-head, var(--font-display-face, sans-serif)); font-weight: 500;
-  font-variant-numeric: tabular-nums; line-height: 1.05; }
-.shop-budget-bar {
-  position: relative; width: 100%; height: 10px; border-radius: 999px; overflow: hidden;
-  background: rgb(var(--ink-rgb, 11 12 14) / 0.12)
-}
-.shop-budget-fill {
-  --budget-pct: 0%; height: 100%; width: var(--budget-pct); border-radius: 999px;
-  background: var(--color-primary); transition: width 240ms var(--ease-spring-smooth, ease); }
-.shop-budget-fill:is([data-state="near"], [data-state="over"]) { background: var(--color-attention, #d9822b) }
-.shop-budget-status:is([data-state="over"], [data-state="near"]) { color: var(--color-attention, #b86614) }
-
-.shop-meal-thumb {
-  display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: none;
-  border-radius: 12px; background: var(--grad-card-inset, rgb(var(--ink-rgb, 11 12 14) / 0.08));
-  border: 1px solid var(--hairline-card); font: 600 11px var(--dash-mono, var(--font-mono-face, monospace));
-  text-transform: uppercase; }
-.shop-store-rail { display: flex; gap: 10px; overflow-x: auto; padding: 2px 0 6px; scroll-snap-type: x proximity }
-.shop-store-tile {
-  display: flex; flex-direction: column; justify-content: space-between; gap: 8px; flex: none;
-  min-width: 144px; max-width: 164px; padding: 12px; border-radius: 18px;
-  border: 1px solid var(--hairline-card); background: var(--grad-card-inset, var(--color-surface)); scroll-snap-align: start; }
-.shop-store-badge {
-  display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 10px;
-  background: var(--color-primary); color: var(--color-on-primary);
-  font: 600 14px var(--dash-head, var(--font-display-face, sans-serif)); }
-.shop-map-tall [role="application"] { height: 280px }
-.shop-store-overlay {
-  position: absolute; left: 10px; right: 10px; bottom: 26px; z-index: 1001; padding: 12px;
-  border-radius: 18px; border: 1px solid var(--hairline-card); background: var(--color-surface); box-shadow: var(--shadow-card); }
-.shop-attention-strip {
-  display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;
-  border-radius: 16px; border: 1px solid var(--hairline-card); background: var(--grad-card-inset); }
-.shop-attention-strip:empty { display: none }
-.shop-plan-hero { border-radius: 24px }
 .shop-divided-list > li + li { border-top: 1px solid var(--hairline-card); padding-top: 8px }
+
+/* The first section: dark, one line, one button. */
+.week-card {
+  position: relative; display: flex; flex-direction: column; gap: 14px; padding: 22px 20px 20px; border-radius: 26px; color: white;
+  background: radial-gradient(ellipse at 100% 0, var(--jados-glow), transparent 72%), var(--jados-panel); isolation: isolate; }
+.week-card h2 { margin: 0; font: var(--dash-weight) clamp(28px, 8.6vw, 38px)/1.04 var(--dash-head); letter-spacing: -.055em; overflow-wrap: anywhere; text-wrap: balance }
+.week-card h2 > span { color: rgb(255 255 255 / 0.62) }
+.week-card p { margin: 0; font: 500 16px/1.45 var(--dash-text); color: rgb(255 255 255 / 0.76) }
+.week-card .btn { margin-top: 4px }
+.week-art { display: flex; padding-left: 14px }
+.week-art > img {
+  width: 64px; height: 64px; margin-left: -14px; border-radius: 50%; object-fit: cover;
+  background: var(--color-fog); box-shadow: 0 0 0 3px var(--jados-panel); }
+.week-bar { height: 8px; border-radius: 999px; overflow: hidden; background: rgb(255 255 255 / 0.16) }
+.week-bar > span { display: block; height: 100%; border-radius: 999px; background: var(--dash-hot); transform-origin: 0 50%; transition: transform var(--dur-spring-smooth) var(--ease-spring-smooth) }
+.week-quiet { min-height: 44px; margin: -6px 0 -10px; border: 0; background: none; color: rgb(255 255 255 / 0.82); font: 600 15px var(--dash-text) }
+
+/* The guided sheet. One height for every step, so the sheet does not jump. */
+.week-flow { display: flex; flex-direction: column; gap: 18px; min-height: min(62dvh, 560px) }
+.week-size { background: var(--color-fog); box-shadow: 0 0 0 1px rgb(var(--ink-rgb) / 0.06) }
+.food-disc {
+  display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; overflow: hidden;
+  background: var(--color-fog); color: var(--color-graphite); }
+.food-disc > img { width: 100%; height: 100%; object-fit: cover }
+.week-tick {
+  display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 10px; color: var(--jados-ink);
+  box-shadow: inset 0 0 0 2px rgb(11 12 14 / 0.26); transition: background-color .18s, transform .22s var(--dash-ease) }
+.week-tick[data-on="true"] { background: var(--dash-hot); box-shadow: none }
+.tap:active > .week-tick { transform: scale(.84) }
+.week-ghost { display: block; height: 56px; border-radius: 18px; background: var(--color-fog); animation: week-ghost 1.4s ease-in-out infinite alternate }
+.week-ghost-map, .week-map-wait { height: clamp(168px, 30dvh, 252px) }
+.week-map-wait { display: grid; place-items: center; border-radius: 18px; background: var(--color-fog) }
+@keyframes week-ghost { to { opacity: .5 } }
+.week-pin, .week-done-mark {
+  display: grid; place-items: center; width: 64px; height: 64px; border-radius: 22px; background: var(--dash-hot); color: var(--jados-ink) }
+.week-store { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 20px; background: var(--color-fog) }
+.week-store-rank {
+  display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 50%; background: var(--dash-hot);
+  color: var(--jados-ink); font: 700 16px var(--dash-text) }
+.week-done { display: flex; flex-direction: column; align-items: center; gap: 8px; padding-top: 12px; text-align: center }
+.week-done-mark { width: 76px; height: 76px; margin-bottom: 6px; border-radius: 50% }
+.week-go, .week-services > a { color: var(--jados-ink); text-decoration: none; font: 600 16px var(--dash-text) }
+.week-go { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 0 18px; border-radius: 20px; background: var(--color-fog) }
+.week-services { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
+.week-services[data-count="1"] { grid-template-columns: minmax(0, 1fr) }
+.week-services[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+.week-services > a { display: grid; place-items: center; min-height: 56px; padding: 6px 12px; border-radius: 18px; text-align: center; box-shadow: inset 0 0 0 1.5px var(--hairline-card) }
+@media (prefers-reduced-motion: reduce) { .week-ghost { animation: none } .week-bar > span, .week-tick { transition: none } }

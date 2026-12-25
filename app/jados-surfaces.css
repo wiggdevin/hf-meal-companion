@@ -42,29 +42,7 @@ html[data-look] :is(.logged-card-in,.meal-detail-tray):not(.matte) {
   --color-charcoal: var(--jados-ink); --color-graphite: #33343b; --color-text-secondary: #33343b;
   --color-muted: #5a5b60; --color-primary: var(--jados-ink); --color-on-primary: white; color: var(--jados-ink); }
 
-/* Shopping & full-screen in-store view */
-html[data-look] .jados-trip {
-  background: var(--color-surface); color: var(--jados-ink);
-  --color-charcoal: var(--jados-ink); --color-muted: #5a5b60; --color-text-secondary: #353539;
-  --color-primary: var(--jados-ink); --color-graphite: #353539; --color-on-primary: white; }
-html[data-look] .jados-trip>div { padding-block:max(16px,calc(var(--safe-top) + 12px)) calc(32px + var(--safe-bottom)) }
-.cart-progress {
-  display: flex; align-items: center; gap: 12px; padding: 18px; border-radius: 23px; color: white;
-  background: radial-gradient(ellipse at 100% 0, var(--jados-glow), transparent 76%), var(--jados-panel); }
-.jados-cart .cart-progress { margin: -10px -10px 4px }
-.cart-stamp {
-  display: grid; place-items: center; border-radius: 15px; width: 42px; height: 48px; flex: none; color: var(--jados-ink);
-  background: var(--dash-hot); transform: rotate(-8deg)
-}
-.cart-progress small { display: block; font: 500 11px/1.5 var(--dash-mono); color: #dedee2; text-transform: uppercase }
-.cart-progress strong {
-  display: block; font: var(--dash-weight) clamp(23px, 7.6vw, 33px)/1.07 var(--dash-head); letter-spacing: -.055em;
-  overflow-wrap: anywhere
-}
-.cart-ring { width: 64px; flex: none; fill: none; stroke: #ffffff24; stroke-width: 5; stroke-linecap: round }
-.cart-ring circle+circle { stroke: var(--dash-hot) }
-.cart-ring text { fill: white; stroke: none; font: 500 15px var(--dash-mono) }
-.cart-progress[data-full=true] .cart-stamp { transform: rotate(0); background: var(--dash-soft) }
+/* Shopping list */
 .shop-add label { min-width: 0; font: 600 14px/1.4 var(--dash-text) }
 .shop-add input { font: 500 16px var(--dash-text); color: var(--jados-ink) }
 .shop-matches { display: grid; gap: 4px }
@@ -72,13 +50,13 @@ html[data-look] .jados-trip>div { padding-block:max(16px,calc(var(--safe-top) + 
   min-height: 46px; display: flex; justify-content: space-between; align-items: center; gap: 12px;
   padding: 8px 14px; border-radius: 14px; background: var(--jados-panel); color: white; text-align: left; overflow-wrap: anywhere; }
 .shop-matches b { flex: none; color: var(--dash-hot); font: 500 12px var(--dash-mono) }
-:is(.jados-cart,.jados-trip) li:has([role=checkbox]) { border-bottom: 1px solid #0b0c0e14 }
-:is(.jados-cart,.jados-trip) [role=checkbox] { min-height: 56px }
-:is(.jados-cart,.jados-trip) [role=checkbox]>span:first-child {
+.jados-cart li:has([role=checkbox]) { border-bottom: 1px solid #0b0c0e14 }
+.jados-cart [role=checkbox] { min-height: 56px }
+.jados-cart [role=checkbox]>span:first-child {
   background: transparent; color: var(--jados-ink); box-shadow: inset 0 0 0 2px #0b0c0e44; border-radius: 9px
 }
-:is(.jados-cart,.jados-trip) [role=checkbox][aria-checked=true]>span:first-child { background: var(--dash-hot); box-shadow: none }
-:is(.jados-cart,.jados-trip) h3.text-overline { padding-block: 10px 4px; font-size: 12px; letter-spacing: .06em }
+.jados-cart [role=checkbox][aria-checked=true]>span:first-child { background: var(--dash-hot); box-shadow: none }
+.jados-cart h3.text-overline { padding-block: 10px 4px; font-size: 12px; letter-spacing: .06em }
 
 /* Transcript, navigation, settings, and health tiles */
 html[data-look] [data-coach-header] :is(h1,h2) { font: var(--dash-weight) 25px/1 var(--dash-head); letter-spacing: -.045em }
@@ -140,14 +118,11 @@ html[data-look] [data-chat-overlay] [data-coach-header] { color: white }
 html[data-ground="black"] .privacy-brand .jados .logo { color: var(--dash-hot) }
 
 @media (max-width: 360px) {
-  .cart-progress { padding: 14px 10px; gap: 8px } .cart-stamp { width: 34px; height: 40px } .cart-ring { width: 56px }
   [data-strip-zone] button { gap: 3px; font-size: 12px }
   .settings-shortcuts a { font-size: 13px; min-width: 60px; padding: 0 10px }
   .jados .kit button.ask-trigger { padding: 0 5px }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .cart-ring circle+circle { transition: stroke-dashoffset var(--dash-speed) var(--dash-ease) }
-  .cart-stamp { transition: transform .32s var(--dash-ease) }
-  :is(.jados-trip,.jados-cart) [role=checkbox]>span:first-child { transition: background-color .18s, transform .22s var(--dash-ease) }
-  :is(.jados-trip,.jados-cart) [role=checkbox]:active>span:first-child { transform: scale(.82) }
+  .jados-cart [role=checkbox]>span:first-child { transition: background-color .18s, transform .22s var(--dash-ease) }
+  .jados-cart [role=checkbox]:active>span:first-child { transform: scale(.82) }
 }

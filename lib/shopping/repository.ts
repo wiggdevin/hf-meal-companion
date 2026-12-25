@@ -91,7 +91,7 @@ const byName = new Intl.Collator("en").compare;
 
 async function idempotentInsert<T>(
   client: SupabaseClient, table: string, userId: string, requestId: string,
-  row: Db, map: (r: Db) => T, fp?: string, onOtherUnique?: () => never,
+  row: Db, map: (r: Db) => T, fp?: string, onOtherUnique?: () => never, onError?: (e: { code?: string }) => void,
 ): Promise<{ value: T; created: boolean }> {
   const findPrior = async () => {
     const res = await client.from(table).select("*").eq("user_id", userId).eq("request_id", requestId).maybeSingle();
@@ -105,7 +105,7 @@ async function idempotentInsert<T>(
   const res = await client.from(table).insert(row).select("*").single();
   if (res.error) {
     if (res.error.code === "23505") { const w = await findPrior(); if (w) return w; if (onOtherUnique) onOtherUnique(); }
-    issue(res.error);
+    onError?.(res.error); issue(res.error);
   }
   return { value: map(res.data as Db), created: true };
 }
@@ -211,7 +211,8 @@ export async function createLineOnce(client: SupabaseClient, userId: string, per
   await getPeriod(client, userId, periodId);
   const fp = createFingerprint({ periodId, draft });
   const row: Db = { period_id: periodId, user_id: userId, origin: draft.origin, request_id: requestId, create_fingerprint: fp, ...pickCols(draft as unknown as Db, LINE_COLS) };
-  const { value, created } = await idempotentInsert(client, "shopping_lines", userId, requestId, row, line, fp);
+  const { value, created } = await idempotentInsert(client, "shopping_lines", userId, requestId, row, line, fp, undefined,
+    (e) => { if (e.code === "23503" && draft.storePlaceId) issue(unknownStore()); });
   return { line: value, created };
 }
 
