@@ -120,6 +120,19 @@ describe("words about their calendar without a card", () => {
     }
     for (const said of ["how do I add my meals to my calendar?", "should I put my workouts in my calendar?", "is it good to have meals in my calendar?", "what happens when I put a run in my calendar?", "I have a meeting at noon in my calendar. When do I eat?", "I need to look in my calendar first", "add 200 to my calories"]) expect(asksForEvent({ said }), said).toBe(false);
   });
+  it("leave the whole plan that they asked for, and take only a plain claim out of it", () => {
+    for (const [said, answer] of [["plan a leg workout for tomorrow", "I made it short: squats, lunges and calf raises, 35 minutes."], ["plan a full body workout for tomorrow", "I put squats first, then rows and presses, 3 x 10 each: 40 minutes."], ["set up my run for tomorrow morning", "I set the pace at 6:30 per km for 7 km, with the last one faster."],
+      ["arrange my training for Tuesday evening", "I took out the jumps because of your knee. Do bike 20 minutes, then hip thrusts 3 x 12."], ["schedule a lighter week from Monday", "I took out one leg day and cut the sets in half: three sessions of 30 minutes."], ["plan a bike ride for Sunday", "I made it 60 km with two stops, about 2 hours 40 at an easy pace."],
+      ["plan my training for Monday to Friday", "I put legs on Friday and rows on Monday."], ["plan a session for tonight", "I scheduled squats for the start and rows for the end."], ["organize my workout for Friday", "I've added two sets of planks."]]) {
+      for (const card of [undefined, "Easy run"]) { expect(calendarLine(answer, { said, card }), `${said} / ${answer}`).toBeNull(); if (!answer.startsWith("I put")) expect(doubtsCalendar(answer, { said, card }), `${said} / ${answer}`).toBe(true); }
+    }
+    for (const [said, answer] of [["plan a swim for Friday at 8", "I put it on Friday at 8."], ["plan a swim for Friday at 8", "I've gone ahead and scheduled your swim for Friday at 8."], ["set up a gym session for tomorrow at 6", "I added your gym session for tomorrow at 6."], ["arrange a long walk for Sunday", "I just saved it."], ["plan my ride for Saturday", "I booked your bike hour for Saturday at 9."], ["plan my ride for Saturday", "Your ride is scheduled for Saturday."]])
+      expect(calendarLine(answer, { said }), `${said} / ${answer}`).toBe(NOT_IN_CALENDAR);
+    expect(calendarLine("I put the run at 7.", { said: "plan a workout for tomorrow", card: "Easy run" })).toBe(ON_CALENDAR_CARD); expect(calendarLine("I put the run at 7.", { said: "plan a workout for tomorrow" })).toBeNull();
+    for (const [said, answer] of [["schedule my long run for Sunday", "Sunday long run: confirmed."], ["schedule my long run for Sunday", "Your long run now has a slot on Sunday."], ["set up a gym session for tomorrow at 6", "Tomorrow at 6 is reserved for the gym."], ["remove the ride from my calendar", "No more ride on Saturday."], ["plan a swim for Friday at 8", "I put it right after the rest day."]]) expect(doubtsCalendar(answer, { said }), answer).toBe(true);
+    for (const [said, answer] of [["did that work?", "Yes, it worked."], ["also put lunch at 12", "Lunch at 12 is in as well."], ["also put lunch at 12", "Lunch is in."]]) expect(doubtsCalendar(answer, { said, card: "Easy run" }), answer).toBe(true);
+    expect(doubtsCalendar("Most of the protein is in the skyr.", { said: "thanks", card: "Easy run" })).toBe(false);
+  });
   it("take only a question about the event for one", () => {
     const said = "put my run in my calendar";
     for (const answer of ["That is done. Is there anything else I can do today?", "Your run is in. What do you want to eat in the morning?", "Locked in for tomorrow at 7. Sleep well, ok?", "All set. Anything else today?"]) expect(calendarLine(answer, { said }), answer).toBe(NOT_IN_CALENDAR);
@@ -274,6 +287,12 @@ describe("the answer beside the true line", () => {
       for (const line of [CALENDAR_READY, NOT_IN_CALENDAR]) expect(besideCalendar(said, talk, line), said).toBe(`${line} ${kept}`);
     for (const said of ["Go easy on that knee and walk when it aches.", "Have 15 g of carbs before you go and take glucose tabs with you.", "Use your inhaler before you start.", "Keep your EpiPen with you.", "Walk when you feel lightheaded.", "With your asthma, start slowly.", "Ask your care team about it because of your lithium.", "Five days without food is long: talk to your care team before you start.", "It will be 38 degrees, so start before sunrise.", "Bring a hat.", "Wait two days after your vaccine."])
       expect(besideCalendar(`Done! ${said}`, talk, NOT_IN_CALENDAR), said).toBe(`${NOT_IN_CALENDAR} ${said}`);
+  });
+  it("keeps the reason why something is gone", () => {
+    const talk = { said: "cancel the run in my calendar", card: "Easy run" };
+    expect(besideCalendar("I took your run out of your calendar because of your fever.", talk, CANNOT_CHANGE)).toBe(`${CANNOT_CHANGE} This is because of your fever.`);
+    expect(besideCalendar("I took the run off your calendar since your knee hurts.", talk, CANNOT_CHANGE)).toBe(`${CANNOT_CHANGE} This is since your knee hurts.`);
+    expect(besideCalendar("I deleted the run from your calendar for your sore knee.", talk, CANNOT_CHANGE)).toBe(`${CANNOT_CHANGE} This is for your sore knee.`);
   });
   it("always keeps what can matter for their health", () => {
     for (const said of ["Do not run with chest pain.", "See a doctor first.", "Skip it if your ankle is swollen.", "Drink water first.", "Rest until the fever is gone."]) for (const line of [CALENDAR_READY, NOT_IN_CALENDAR, ON_CALENDAR_CARD]) expect(besideCalendar(`Done! ${said}`, { said: "put my run in my calendar" }, line), said).toBe(`${line} ${said}`);

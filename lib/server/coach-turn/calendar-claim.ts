@@ -87,7 +87,7 @@ const TOLD = /(?<!\b(?:can|could|may|might|should|do|did|shall|if|when|how)\s)\b
 const REFUSES = /\b(?:do not|don['’]?t|never|no need to|stop|without)\b(?!\sforget\b)[^.?!,;]*\b(?:calendar|reminders?)\b/i;
 const OFFER = any("\\b(?:put|add|want|shall|should|like|card|save|schedule)\\b[^.?!]*\\bcalendar\\b[^.?!]*\\?");
 /** With a card in the chat: "make it 8", "cancel my run", "8 am please", "add dinner at 7 too". */
-const CHANGES = any("\\b(?:make|move|change|shift|push|bump|set|switch|put|start)\\s(?:it|that|them|this|(?:(?:my|the)\\s)?(?:[\\w'’-]+\\s){0,2}?[\\w'’-]+)\\s(?:to\\s|at\\s|for\\s|on\\s|an?\\s)?(?:\\d|\\w+day\\b|tomorrow|earlier|later|longer|shorter|noon|half|hour)", `\\b(?:cancel|delete|remove|undo|reschedule)\\b|\\b(?:move|change|shift)\\b${UP_TO}${IN_IT}|\\btake\\b[^.?!]*${OUT_OF_IT}`,
+const CHANGES = any("\\b(?:make|move|change|shift|push|bump|set(?!\\sup\\b)|switch|put|start)\\s(?:it|that|them|this|(?:(?:my|the)\\s)?(?:[\\w'’-]+\\s){0,2}?[\\w'’-]+)\\s(?:to\\s|at\\s|for\\s|on\\s|an?\\s)?(?:\\d|\\w+day\\b|tomorrow|earlier|later|longer|shorter|noon|half|hour)", `\\b(?:cancel|delete|remove|undo|reschedule)\\b|\\b(?:move|change|shift)\\b${UP_TO}${IN_IT}|\\btake\\b[^.?!]*${OUT_OF_IT}`,
   "^\\W*(?:(?:no|actually|sorry|wait|and|or)\\W+)*(?:at\\s)?\\d{1,2}(?:[:.]\\d\\d)?\\s?(?:am|pm)?\\W*(?:please|instead|then|is better|works better)?\\W*$", "\\badd\\b[^.?!]*\\b(?:too|also|as well)\\b",
   "\\blet['’]?s\\s(?:do|make it|say|go (?:for|with|at))\\s(?:it\\s)?(?:at\\s|on\\s)?(?:\\d|\\w+day\\b|tomorrow|noon)", "\\b(?:can|could)\\swe\\s(?:do|make it|say)\\s(?:it\\s)?(?:at\\s|on\\s)?(?:\\d|\\w+day\\b|tomorrow|noon)|\\b(?:how|what) about\\s(?:at\\s|on\\s)?(?:\\d|\\w+day\\b|tomorrow|noon)|^\\W*(?:a (?:bit|little) |an hour )?(?:later|earlier)\\b|\\brename\\b|\\bget rid of\\b|^\\W*(?:no\\W+)?scratch (?:that|it)\\b|\\btake (?:it|that|them) off\\b", "\\b(?:clear|empty|wipe)\\s(?:out\\s)?my\\s(?:\\w+\\s)?calendar\\b", "\\b(?:skip|drop|scrap)\\s(?:it|that|this|them|(?:my|the)\\s\\w+)\\b", "\\b(?:don['’]?t|do not)\\s(?:want|need)\\b[^.?!]*\\b(?:it|that|them|event|any ?more)\\b", "\\b(?:can['’]?t|cannot)\\s(?:(?:do|make|run|train|go|be there)\\s)?(?:(?:it|that)\\s)?(?:on\\s|at\\s)?(?:\\d|\\w+day\\b|tomorrow|tonight|then)");
 /** "Add a banana to lunch too" and "remove the cheese" are about the plan of the app, unless the card has an event with that word. */
@@ -146,8 +146,11 @@ const HOW_IT_WORKS = /^\W*(?:(?:and|so|ok|okay|but)\W+)*(?:how|where|should|why|
 const explains = ({ said }: CalendarTalk) => sentences(said).some((one) => HOW_IT_WORKS.test(one) && ITS_WORDS.test(one));
 /** "I'll remind you to drink at 9" is false in every talk. "I'll call you Sam" and "I'll nudge you a bit" only answer a wish for a reminder. */
 const REMINDS_AT = any("\\bI(?:['’]ll|\\swill|\\sam going to|['’]m going to)\\s(?:\\w+\\s)?remind\\syou\\s(?:to|at|on|in|before|every|tomorrow|tonight|again|then)\\b", "\\bI(?:['’]ll|\\swill|['’]m going to)\\ssend\\syou\\san?\\s(?:\\w+\\s)?reminder\\b", "\\bI(?:['’]ll|\\swill|\\sam going to|['’]m going to)\\s(?:\\w+\\s)?(?:ping|nudge|notify|alert|wake|buzz|message|text|check in with)\\syou\\b[^.?!,;]*\\b(?:at\\s\\d+|in\\s\\d+\\s?(?:min|hour)|every\\s(?:\\d+|hour|morning|day|evening|night|few|couple|two|three|half)\\b|this\\s(?:morning|evening)|tomorrow|tonight|then)\\b", "\\bI(?:['’]ve|\\shave)?\\s(?:just\\s)?set\\s(?:you\\s)?(?:up\\s)?(?:(?:an?|the|your)\\s)?(?:\\w+\\s)?(?:reminder|alarm)s?\\b");
-/** "Schedule my run for 7" and a turn that did nothing: "I scheduled it" is false, and "Monday is set for legs: squats" is a plan. */
-const I_PLANNED = any(`${ME}${DID}\\s(?!(?:you\\s)?(?:the|your|an?)\\s(?:\\w+\\s)?(?:plan|week|card)\\b)`, "^\\W*(?:(?:done|ok(?:ay)?|yes|sure|great)\\W+)*(?:your|the)\\s(?:[\\w'’-]+\\s){0,2}?[\\w'’-]+\\s(?:is|are)\\s(?:now\\s|all\\s)*(?:scheduled|booked|blocked)\\b");
+/** "Schedule my run for 7" and a turn that did nothing: "I scheduled it" and "I put your run at 7" are false. "I put squats first" and "I made it 60 km" are the plan that they asked for: with a word that is not theirs the sentence stays. "I scheduled your run" to "block an hour for training" may have one. */
+const I_PUT = any(`${ME}(?:put|added|saved|scheduled|booked|blocked|created|set|entered|placed|noted|marked|penciled|pencilled)\\b`), PUT_WORDS = new Set("ahead already and gone have just now put added saved scheduled booked blocked created set entered placed noted marked penciled pencilled successfully we've i've went".split(" "));
+const I_BOOKED = any(`${ME}(?:scheduled|booked|blocked|penciled|pencilled)\\s(?:in\\s)?(?:it|that|this|your)\\b`);
+const putTheirs = (part: string, asked: string, theirs = new Set(named(asked))) => says(part, I_PUT) && named(part).filter((word) => !theirs.has(word) && !PUT_WORDS.has(word)).length <= (says(part, I_BOOKED) ? 1 : 0);
+const IS_BOOKED = any("^\\W*(?:(?:done|ok(?:ay)?|yes|sure|great)\\W+)*(?:your|the)\\s(?:[\\w'’-]+\\s){0,2}?[\\w'’-]+\\s(?:is|are)\\s(?:now\\s|all\\s)*(?:scheduled|booked|blocked)\\b");
 /** What is false in an answer without a card. Their question decides how far a "done" goes, and is never enough by itself. */
 function untrue(part: string, said: string, talk: CalendarTalk, asked = asksAny(talk), hasCard = false): boolean {
   if (wrote(part, said) || (!APP_REMINDS.test(said) && (says(part, REMINDS_AT) || (asksForEvent(talk) && says(part, I_REMIND))))) return true;
@@ -158,7 +161,7 @@ function untrue(part: string, said: string, talk: CalendarTalk, asked = asksAny(
   if (IN_APP.test(part) || afterStep(part, said) || (part.match(APP_THINGS) ?? []).some((word) => !talk.said.toLowerCase().includes(word.toLowerCase()))) return false;
   if (!talk.card && !hasCard && asksForEvent(talk) && says(part, A_CARD)) return true;
   if (aboutOther(part, `${talk.said} ${talk.card ?? ""}`)) return false;
-  if ((mayPlan(talk) || PLAN_AT.test(talk.said)) && says(part, I_PLANNED)) return true;
+  if ((mayPlan(talk) || PLAN_AT.test(talk.said)) && (says(part, IS_BOOKED) || putTheirs(part, `${talk.said} ${talk.card ?? ""}`))) return true;
   return (asked && (says(part, DONE) || (AND_DID.test(part) && I_BEFORE.test(said.slice(0, said.indexOf(part)))))) || (wantsChange(talk) && says(part, CHANGED));
 }
 /** An answer that is only a yes, or only a time, to somebody who asked for an event, a change or a reminder, or if it is in there. */
@@ -172,7 +175,7 @@ export function calendarLine(text: string, talk: CalendarTalk): string | null {
   return talk.card ? ON_CALENDAR_CARD : NOT_IN_CALENDAR;
 }
 /** With their calendar in the talk and nothing done, each word that can say "I did it" is worth one more try of the model, however the sentence is built, unless the answer says that it did not. */
-const CAN_CLAIM = /\b(?:done|added|saved|set|scheduled|booked|blocked|created|made|moved|changed|updated|remov\w+|deleted|cancell?ed|cleared|took|taken|gone|no longer|planned|sorted|arranged|handled|locked in|went ahead|in there|(?:in|on) your (?:schedule|agenda|diary)|remind\w*|I(?:['’]ll| will))\b/i;
+const CAN_CLAIM = /\b(?:done|added|saved|set|scheduled|booked|blocked|created|made|moved|changed|updated|remov\w+|deleted|cancell?ed|cleared|took|taken|gone|no longer|planned|sorted|arranged|handled|confirmed|reserved|slot|worked|no more|put (?:it|that|this|them|your)|locked in|went ahead|in there|is in(?=\s(?:too|now|as well)\b|\W*$)|(?:in|on) your (?:schedule|agenda|diary)|remind\w*|I(?:['’]ll| will))\b/i;
 const HONEST = /\b(?:cannot|(?:could|have|did) not|unable|not (?:yet|in|able)|nothing (?:is|was)|tap|card)\b|\b(?:ca|could|have|did)n['’]?t\b/i;
 const inTheTalk = (talk: CalendarTalk) => asksAny(talk) || mayPlan(talk) || Boolean(talk.card) || afterOurs(talk) || PLAN_AT.test(talk.said);
 /** They asked for an event and get neither a card nor a question back, or the words can say that it is in there and as well something true: one more try of the model, and its next answer stays. */
@@ -193,9 +196,12 @@ const upper = (text: string) => {
   const said = text.replace(/\s+/g, " ").trim().replace(/^(?:and|but|so)\s/i, "").replace(/[\s,;:–—.]+$/, "");
   return said && `${said.charAt(0).toUpperCase()}${said.slice(1)}${/[!?]$/.test(said) ? "" : "."}`;
 };
+const TOOK_OUT = any(`${ME}(?:took|taken|removed|deleted|cancell?ed|cleared|dropped)\\b`);
 const I_DID_IT = any(`^.*?${ME}${DID}`, "^.*?\\b(?:I['’]ll|I will|let me)\\s(?:\\w+\\s)?(?:put|add|save|schedule|book|block|make|create|set)\\b", "^\\W*(?:(?:done|ok(?:ay)?|yes|sure|and|so|but|it['’]s|it is|you['’]re|you are)\\W+)*(?:all\\s|now\\s)?(?:added|saved|scheduled|booked|blocked|noted|set)\\b");
-/** "I put a walk in your calendar because of your fever" has a reason that they need: "My plan is a walk because of your fever." */
+/** "I put a walk in your calendar because of your fever" has a reason that they need: "My plan is a walk because of your fever." Of "I took your run out of it because of your fever" only the reason is left. */
 function asPlan(part: string): string {
+  const why = TOOK_OUT.test(part) ? /\b(?:because|since|for)\b.*$/i.exec(part)?.[0] : undefined;
+  if (why) return upper(`This is ${why}`);
   const said = part.replace(HERE, ""), plan = said.replace(I_DID_IT, "").trim().replace(/^(?:it|that|them|these|those)\b/i, "this");
   return I_DID_IT.test(said) ? upper(`My plan is ${/^(?:for|at|on|because|with|to|so|if|once|only)\b/i.test(plan) ? "this " : ""}${plan}`) : upper(said);
 }
