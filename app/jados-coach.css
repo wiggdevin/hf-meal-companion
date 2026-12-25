@@ -25,14 +25,13 @@ html[data-ground="white"] :is(.coach-composer-chip:not([data-emphasis="primary"]
 
 .coach-builder-slot {
   width: 100%; border-radius: 16px; border: 1px solid rgb(255 255 255 / 0.14);
-  background: var(--jados-panel, #17181b); color: #f4f4f6; padding: 14px; max-height: 56vh; overflow-y: auto; }
+  background: var(--jados-panel, #17181b); color: #f4f4f6; padding: 14px; }
 .coach-builder-done-overline {
   display: inline-flex; align-items: center; gap: 6px; margin: 0;
   font-family: var(--dash-mono, var(--font-mono, monospace)); font-size: 11px; font-weight: 600;
   letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-success, #5fe3a1); }
 html[data-ground="white"] .coach-builder-done-overline { color: #1f6a3b }
 .coach-builder-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px }
-.coach-builder-loading { padding: 12px 4px; font-size: 14px; color: var(--color-text-muted, #c2c4c8) }
 
 .coach-source-row { display: flex; align-items: center; padding-top: 8px }
 .coach-source-pill { max-width: 100%; font-family: var(--dash-mono, var(--font-mono, monospace)); font-size: 12px; letter-spacing: 0.02em }

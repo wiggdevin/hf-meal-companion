@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Which chat the program builder card belongs to, through the real conversation and builder.
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
 import CoachConversation from "@/components/coach/CoachConversation";
@@ -38,7 +38,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const card = () => document.querySelector("[data-program-builder-slot]");
 const tap = (name: string | RegExp) => fireEvent.click(screen.getAllByRole("button", { name })[0]);
 const close = async () => {
-  fireEvent.click(card()!.querySelector('button[aria-label="Close"]')!); await waitFor(() => expect(card()).toBeNull());
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Build a program" })).getAllByRole("button", { name: "Close" })[0]); await waitFor(() => expect(card()).toBeNull());
 };
 /** Opens the builder in a new chat, answers its first question, then sends the message that saves the chat. */
 async function builderInSavedChat() {

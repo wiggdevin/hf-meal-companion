@@ -539,7 +539,7 @@ search, this is AI").
   to what opened it. `/coach` is the same screen with no page under it; its Close goes to the last tab. Each turn carries the page's
   scope (`components/dock/chat-scope.ts`: `{ kind: "page", page, date? }`, global on /coach). Any control opens Dash with
   `openCoach({ prompt, send, page })` (`components/dock/open-coach.ts`); it returns false where there is no dock.
-  - **Nothing pops up over Dash.** A sheet opened inside it (Conversations, a scan, a review of a draft) is a full page of Dash with
+  - **Nothing pops up over Dash.** A sheet opened inside it (Conversations, a scan, a review of a draft, the program builder) is a full page of Dash with
     a Back button, sliding in from the right (`PageSheetHost` in `components/Sheet.tsx`).
   - **The first screen** (`lib/genui/start.ts`) is generated for the page Dash opens on: the day against its target, protein by
     day, or the targets, then four tiles to start from. A tile that Dash must answer is off while it cannot; the one with the

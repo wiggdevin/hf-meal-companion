@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import CoachHeader from "@/components/coach/CoachHeader";
+import ProgramBuilderPage from "@/components/coach/ProgramBuilderPage";
 import ProgramBuilderSlot from "@/components/coach/ProgramBuilderSlot";
 import DashStart from "@/components/coach/DashStart";
 import ProteinChart from "@/components/jados/ProteinChart";
@@ -26,26 +27,30 @@ describe("program-intent helpers", () => {
   });
 });
 
-describe("ProgramBuilderSlot", () => {
-  it("stays empty when closed and renders open inline builder, done, and undone states with zero writes", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
-    const { container } = render(<ProgramBuilderSlot threadId="t-1" open={false} onDone={vi.fn()} onClose={vi.fn()} />);
-    expect(container.innerHTML).toBe(""); expect(fetchSpy).not.toHaveBeenCalled(); cleanup();
+describe("ProgramBuilderPage and ProgramBuilderSlot", () => {
+  it("opens the builder as a page of its own, with what it is about, and closes it with zero writes", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch"), onClose = vi.fn();
+    render(<ProgramBuilderPage threadId="t-1" source={{ title: "Hill day · week 4" }} onDone={vi.fn()} onClose={onClose} />);
+    const page = screen.getByRole("dialog", { name: "Build a program" });
+    expect(await within(page).findByRole("region", { name: "Build a training program" }, { timeout: 8_000 })).toBeTruthy();
+    expect(within(page).getByText(/Viewing · Hill day · week 4/)).toBeTruthy(); expect(fetchSpy).not.toHaveBeenCalled();
+    fireEvent.click(within(page).getAllByRole("button", { name: "Close" })[0]); expect(onClose).toHaveBeenCalledOnce();
+  }, 20_000);
 
-    const onClose = vi.fn();
-    render(<ProgramBuilderSlot threadId="t-1" open source={{ title: "Hill day · week 4" }} onDone={vi.fn()} onClose={onClose} />);
-    expect((await screen.findByRole("region", { name: "Build a training program" })).getAttribute("data-program-builder-variant")).toBe("inline");
-    expect(screen.getByText(/Viewing · Hill day · week 4/)).toBeTruthy(); expect(fetchSpy).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Close" })); expect(onClose).toHaveBeenCalledOnce(); cleanup();
+  it("shows nothing in the chat while closed or while the page is open, then the done and undone states", () => {
+    const { container, rerender } = render(<ProgramBuilderSlot threadId="t-1" open={false} onClose={vi.fn()} />);
+    expect(container.innerHTML).toBe("");
+    rerender(<ProgramBuilderSlot threadId="t-1" open onClose={vi.fn()} />); expect(container.innerHTML).toBe(""); cleanup();
 
     const onUndo = vi.fn();
-    render(<ProgramBuilderSlot threadId="t-1" open done onDone={vi.fn()} onUndo={onUndo} onClose={vi.fn()} />);
+    render(<ProgramBuilderSlot threadId="t-1" open done onUndo={onUndo} onClose={vi.fn()} />);
+    expect(document.activeElement).toBe(screen.getByText("Added to your week"));
     expect(screen.getByText("✓ Weekly program")).toBeTruthy(); expect(screen.getByText("Added to your week")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Open in Train/ }).getAttribute("href")).toBe("/train");
     fireEvent.click(screen.getByRole("button", { name: "Undo change" })); expect(onUndo).toHaveBeenCalledOnce(); cleanup();
 
     const onReopen = vi.fn();
-    render(<ProgramBuilderSlot threadId="t-1" open undone onDone={vi.fn()} onReopen={onReopen} onClose={vi.fn()} />);
+    render(<ProgramBuilderSlot threadId="t-1" open undone onReopen={onReopen} onClose={vi.fn()} />);
     expect(screen.getByText("Change undone")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Build again" })); expect(onReopen).toHaveBeenCalledOnce();
   });

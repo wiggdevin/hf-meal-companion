@@ -98,7 +98,8 @@ async function saveChat(text = "Plan dinner") {
 /** The card is in the saved chat only: a new chat starts without one. */
 async function newChatIsEmpty() {
   await waitFor(() => expect((screen.getByRole("button", { name: "New thread" }) as HTMLButtonElement).disabled).toBe(false));
-  tap("New thread"); await screen.findAllByRole("button", { name: /Find a dinner under/ }); expect(card()).toBeNull();
+  tap("New thread"); await screen.findAllByRole("button", { name: /Find a dinner under/ });
+  await waitFor(() => expect(card()).toBeNull());
 }
 
 describe("Undo change on the coach's program card", () => {
@@ -166,7 +167,8 @@ describe("Undo change on the coach's program card", () => {
 
   it.each([
     ["with the builder open", "Plan dinner", () => {}],
-    ["after the builder was closed", "Plan dinner", () => { fireEvent.click(card()!.querySelector('button[aria-label="Close"]')!); }],
+    ["after the builder was closed", "Plan dinner", () => {
+      fireEvent.click(within(screen.getByRole("dialog", { name: "Build a program" })).getAllByRole("button", { name: "Close" })[0]); }],
     ["by a message that opens the builder again", "Make a meal plan for dinner", () => {}],
   ])("follows a new chat that is saved while the program is being added, %s", async (_how, text, first) => {
     await buildProgram(); saves = "hold"; tap("Add to my week"); await held(); first(); await saveChat(text); await release();
@@ -238,10 +240,10 @@ describe("Undo change on the coach's program card", () => {
 });
 
 describe("Undo from the program builder itself", () => {
-  /** The inline builder on its own, with the Undo that it hands to the coach's card. */
+  /** The builder on its own, with the Undo that it hands to the coach's card. */
   async function commitOnce() {
     let undo: ProgramUndo | undefined;
-    render(<ProgramBuilder variant="inline" h={h} onDone={(saved) => { undo = saved; }} />);
+    render(<ProgramBuilder variant="page" h={h} onDone={(saved) => { undo = saved; }} />);
     review(); tap("Add to my week"); await screen.findByRole("button", { name: "Undo change" });
     return () => undo!();
   }

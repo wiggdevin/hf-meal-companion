@@ -6,6 +6,7 @@ import CoachChat from "@/components/CoachChat";
 import CoachFrame from "@/components/coach/CoachFrame";
 import CoachHeader from "@/components/coach/CoachHeader";
 import ConversationPicker from "@/components/coach/ConversationPicker";
+import ProgramBuilderPage from "@/components/coach/ProgramBuilderPage";
 import ProgramBuilderSlot from "@/components/coach/ProgramBuilderSlot";
 import { lazySheet } from "@/components/ui/lazy-sheet";
 import Notice from "@/components/ui/Notice";
@@ -169,7 +170,7 @@ export default function CoachConversation({ scope, onClose }: { scope: ChatScope
       newThreadDisabled={busy || listLoading || !resume.userId || threads.length >= CHAT_LIMIT}
       source={attachedSource ?? historySourceTitle}
       onRemoveSource={() => { setAttachedSource(null); setSourceId(null); }}
-      doneLabel={builder.open && builder.done && !builder.undone ? "Added to your week" : null} />
+      doneLabel={builder.open && builder.done && !builder.undone ? "Added" : null} />
     {reading && <div className="px-4 pb-2">
       <h2 ref={reviewHeading} tabIndex={-1} className="m-0 font-display text-title font-normal outline-none">
         {reviews.find((t) => t.id === resume.threadId)?.title?.trim() || "Weekly review"}
@@ -193,12 +194,12 @@ export default function CoachConversation({ scope, onClose }: { scope: ChatScope
     }
     if (again) throw new Error(message); // The button stays, so it must not say "Undone".
   };
+  const closeBuilder = () => syncBuilder(chat, { open: false, done: false, undone: false });
   const programSlot = <ProgramBuilderSlot threadId={resume.threadId} open={builder.open}
-    done={builder.done} undone={builder.undone} partly={builder.partly} source={builder.source} note={builder.note}
-    onDone={(undo) => syncBuilder(chat, { open: true, done: true, undone: false, source: builder.source, undo })}
+    done={builder.done} undone={builder.undone} partly={builder.partly} note={builder.note}
     onUndo={builder.undo && undoProgram}
     onReopen={() => syncBuilder(chat, { open: true, done: false, undone: false, source: builder.source })}
-    onClose={() => syncBuilder(chat, { open: false, done: false, undone: false })} />;
+    onClose={closeBuilder} />;
   const notice = <div className="px-4 py-5">
     {resume.loading && <p role="status">Loading your conversation…</p>}
     {resume.error && <Notice tone="error" title={resume.error}
@@ -214,6 +215,9 @@ export default function CoachConversation({ scope, onClose }: { scope: ChatScope
       onOpenConversation={(id) => { if (threads.some((t) => t.id === id)) choose(id); else openPicker("conversations"); }} />
       : <CoachFrame header={header} transcript={notice} />}
     <AnimatePresence>
+      {resume.userId && builder.open && !builder.done && !builder.undone && <ProgramBuilderPage key="builder" threadId={resume.threadId}
+        source={builder.source} onClose={closeBuilder}
+        onDone={(undo) => syncBuilder(chat, { open: true, done: true, undone: false, source: builder.source, undo })} />}
       {picker && resume.userId && <ConversationPicker key="picker" mode={picker} threads={threads} reviews={reviews}
         currentThreadId={resume.threadId} selectedSourceId={sourceId} busy={busy} loading={listLoading}
         error={listError} limit={CHAT_LIMIT} onNew={() => choose(null)} onClose={() => setPicker(null)}
