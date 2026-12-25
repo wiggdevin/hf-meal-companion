@@ -35,7 +35,7 @@ beforeEach(() => {
     return { rpc: db.rpc, from: (table: string) => {
       const steps: unknown[][] = [];
       const query: Record<string, unknown> = { maybeSingle: db.row, returns: async () => ({ data: db.read(table, steps), error: null }) };
-      for (const step of ["select", "eq", "not", "is", "or", "order", "limit", "gte"]) query[step] = (...args: unknown[]) => { steps.push([step, ...args]); return query; };
+      for (const step of ["select", "eq", "not", "is", "or", "order", "limit", "gte", "range"]) query[step] = (...args: unknown[]) => { steps.push([step, ...args]); return query; };
       return query;
     } };
   });
@@ -89,9 +89,9 @@ describe("the list, the contact and a report", () => {
       ["chef_partner_contact", { p_user_id: USER, p_partner_id: CHEF_ID, p_states: states }]]);
   });
   it("names the chefs a person asked before who are off the list, so they can still be reported", async () => {
-    const lead = (id: string, live: object | null) => ({ chef_partners: { id, live } });
+    const lead = (id: string, live_name: string | null) => ({ chef_partners: { id, live_name } });
     db.rpc.mockResolvedValue({ data: [shown], error: null });
-    db.read.mockReturnValue([lead(CHEF_ID, LISTING), lead(REVIEWER, { ...LISTING, name: "Paused Kitchen" }), lead(REVIEWER, { ...LISTING, name: "Paused Kitchen" }), lead(USER, null)]);
+    db.read.mockReturnValue([lead(CHEF_ID, LISTING.name), lead(REVIEWER, "Paused Kitchen"), lead(REVIEWER, "Paused Kitchen"), lead(USER, null)]);
     expect(await expectJson(await chefs.GET(get()), 200)).toMatchObject({ asked: [{ id: REVIEWER, name: "Paused Kitchen" }] });
     expect(db.read.mock.calls[0]).toEqual(["chef_leads", expect.arrayContaining([["eq", "user_id", USER]])]);
   });
@@ -118,9 +118,9 @@ describe("the list, the contact and a report", () => {
 
 describe("the review", () => {
   const row = (id: string, more: object = {}) => ({ id, user_id: USER, status: "approved", listing: LISTING, details: DRAFT.details, live: LISTING, away: false, held: null,
-    held_why: "", featured: null, featured_why: null, note: "", submitted_at: "2026-12-01T00:00:00Z", rev: 3, chef_partner_checks: [], ...more });
+    held_why: "", featured: null, featured_why: null, note: "", submitted_at: "2026-12-01T00:00:00Z", rev: 3, reports: 0, chef_partner_checks: [], ...more });
   const report = { partner_id: CHEF_ID, kind: "illness", detail: "Call me at 512 555 0199", created_at: "2026-12-20T00:00:00Z" };
-  type Shown = { chefs: { id: string; heldBy: string | null; reports: object[]; missing: string[] }[] };
+  type Shown = { chefs: { id: string; rev: number; heldBy: string | null; reports: object[]; missing: string[] }[] };
   const read = async () => (await expectJson(await review.GET(get("/review")), 200)) as Shown;
   beforeEach(() => { signedIn(REVIEWER); });
   it("reads what waits on its own, so a hundred newer applications crowd out no report and no application", async () => {
@@ -133,10 +133,24 @@ describe("the review", () => {
     const { chefs: all } = await read();
     expect([all.length, all[0], all[1].id]).toEqual([102, expect.objectContaining({ id: CHEF_ID, reports: [{ kind: "illness", detail: report.detail, at: report.created_at }] }), "waits"]);
   });
+  it("shows every report of a chef on the page, however many there are, and puts who got hurt first", async () => {
+    const many = Array.from({ length: 1500 }, (_, i) => ({ ...report, partner_id: `other-${i % 120}`, kind: "other", detail: String(i) }));
+    db.read.mockImplementation((table, steps) => {
+      if (table === "chef_reports") { const [, from, to] = steps.find(([s]) => s === "range") as [string, number, number]; return [...many, report].slice(from, to + 1); }
+      const ids = steps.flatMap(([s, by]) => (s === "or" ? /in\.\((.*)\)/.exec(String(by))![1].split(",") : []));
+      return ids.map((id) => row(id));
+    });
+    const { chefs: all } = await read(), of = (id: string) => all.find((c) => c.id === id)?.reports.length;
+    expect([all.length, of(CHEF_ID), of("other-0")]).toEqual([100, 1, 13]);
+  });
+  it("answers to the row and its reports, so a report nobody read yet makes the screen out of date", async () => {
+    db.read.mockImplementation((table) => (table === "chef_reports" ? [report] : [row(CHEF_ID, { rev: 3, reports: 2 })]));
+    expect((await read()).chefs[0]).toMatchObject({ rev: 5 });
+  });
   it("keeps the reports about a reviewer's own listing from that reviewer", async () => {
-    db.read.mockImplementation((table) => (table === "chef_reports" ? [report] : [row(CHEF_ID, { user_id: REVIEWER, held: "report" })]));
+    db.read.mockImplementation((table) => (table === "chef_reports" ? [report] : [row(CHEF_ID, { user_id: REVIEWER, held: "report", rev: 3, reports: 2 })]));
     const text = JSON.stringify(await read());
-    expect([text.includes("0199"), text.includes('"heldBy":"reviewer"')]).toEqual([false, true]);
+    expect([text.includes("0199"), text.includes('"heldBy":"reviewer"'), text.includes('"rev":3')]).toEqual([false, true, true]);
   });
   it("counts a background check only next to an ID with the same name", async () => {
     const check = (kind: string, reference: string) => ({ kind, state: "verified", issuer: null, reference, expires_on: null });
@@ -154,12 +168,12 @@ describe("the review", () => {
 });
 
 describe("a chef's own row", () => {
-  it("counts people who asked, not days, and says why it is paused without the old note", async () => {
+  it("counts people who asked, not days, and tells a paused chef what to change apart from why it is paused", async () => {
     db.row.mockResolvedValue({ data: { id: CHEF_ID, user_id: USER, status: "changes", listing: LISTING, details: DRAFT.details, live: LISTING, away: false, held: "report", held_why: "",
-      featured: null, featured_why: null, note: "Send a newer certificate", submitted_at: null, rev: 3, chef_partner_checks: [] }, error: null });
+      featured: null, featured_why: null, note: "Send a newer certificate", submitted_at: null, rev: 3, reports: 1, chef_partner_checks: [] }, error: null });
     db.read.mockReturnValue([{ user_id: REVIEWER }, { user_id: REVIEWER }, { user_id: USER }]);
     const res = await expectJson(await me.GET(get("/me")), 200);
-    expect(res).toMatchObject({ leads: 2, chef: { held: true, note: "" } });
+    expect(res).toMatchObject({ leads: 2, chef: { rev: 3, held: true, heldWhy: "", note: "Send a newer certificate" } });
     expect(JSON.stringify(res)).not.toContain(REVIEWER);
   });
   it("saves a draft and sends an application as the signed-in person", async () => {
