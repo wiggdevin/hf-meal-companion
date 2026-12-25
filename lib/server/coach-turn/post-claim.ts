@@ -14,7 +14,7 @@ const IT = `\\b(?:it|that|this|everything|(?:your|the)\\s(?:[\\w'’-]+\\s){0,3}
 const LATER = "(?![^,;]*\\b(?:when|once|if|after|until|only|automatically|with your (?:meal|log)|by|in (?:19|20)\\d\\d)\\b)", MORE = "(?!\\s+(?:to|of|from|by|at|since|this|over|about|around|next|a(?!\\s(?:minute|moment|second|while|few|couple)\\b)|slightly|compared|\\d))";
 const any = (...claims: string[]) => new RegExp(claims.join("|"), "i");
 const I_DID = any(`${ME}${OUT}(?!\\s+(?:some|a few|my)\\b)`, `${ME}(?:added|sent|submitted|put|pushed)\\b[^,;]*\\b(?:to|in|on)\\s${APP}`, `${ME}(?:pressed|tapped|hit|clicked)\\s(?:the\\sbutton|publish|share)\\b`, `${ME}handled\\s(?:the|your)\\spost\\b`, "\\b(?:I|we)\\sdid\\s(?:post|publish|share|upload)\\b", `${IT}(?:put|added|sent)\\s(?:to|in|on)\\s${APP}`);
-const IS_OUT = any(`${IT}${OUT}${LATER}`, `${IT}(?:gone\\s)?(?:live|up|out)\\b${MORE}`, `${IT}(?:in|on)\\s${APP}`, `${IT}through\\W*(?:$|(?:now|fine|just|and)\\b)`, `\\b(?:landed|arrived|appeared|showed\\sup)\\s(?:in|on)\\s${APP}`, `${IT}(?:visible|public|on\\sits\\sway)\\b`, `(?<!\\b(?:I|you|we)(?:['’]ve|\\s(?:have|already|just|also|really))*\\s)\\b(?:liked|loved|seen|saw|commented\\son|reacted\\sto)\\s(?:it|your\\s(?:[\\w'’-]+\\s)?(?:post|${MEAL}))\\b`, `^\\W*(?:(?:now|just|already)\\s)?${OUT}\\s*(?:$|(?:to|in|on|it|that|your)\\b)`,
+const IS_OUT = any(`${IT}${OUT}${LATER}`, `${IT}(?:gone\\s)?(?:live|up|out)\\b${MORE}`, `${IT}(?:in|on)\\s${APP}`, `${IT}through\\W*(?:$|(?:now|fine|just|and)\\b)`, `\\b(?:landed|arrived|appeared|showed\\sup)\\s(?:in|on)\\s${APP}`, `${IT}(?:visible|public|online|on\\sits\\sway)\\b`, "\\b\\d+\\s(?:likes?|comments?|views?|reactions?)\\b", "\\b(?:people|everyone|everybody|all your friends)\\scan\\s(?:now\\s)?(?:see\\sit|comment|like\\sit)\\b", "\\bgetting\\s(?:\\w+\\s)?(?:likes|comments)\\b", `(?<!\\b(?:I|you|we)(?:['’]ve|\\s(?:have|already|just|also|really))*\\s)\\b(?:liked|loved|seen|saw|commented\\son|reacted\\sto)\\s(?:it|your\\s(?:[\\w'’-]+\\s)?(?:post|${MEAL}))\\b`, `^\\W*(?:(?:now|just|already)\\s)?${OUT}\\s*(?:$|(?:to|in|on|it|that|your)\\b)`,
   `^\\W*(?:now\\slive|live\\s(?:now|in\\s${APP}))`, "\\bcan\\s(?:(?:now|already)\\ssee\\s(?:it|your)\\b|see\\s(?:it|your\\s\\w+)\\s(?:now|already)\\b)");
 const ON_CARD = any(`${IT}(?:(?:ready|waiting)\\s)?on\\sthe\\scard\\b`);
 export const NOT = /\b(?:not|never|nothing|cannot|no|once|until|before|when|after|if|who|they|others?)\b|n['’]t\b/i;
@@ -27,7 +27,8 @@ const TOLD = any(`\\bI(?:['’]ve|\\s(?:have|just|already|did))*\\s(?:${BUTTON}|
 const ASKS_FOR = /(?<!\b(?:my|your|the|an?|this|that|it|last|next)\s(?:\w+\s)?)\b(?:post|publish|share|upload)\b(?![\s-]?(?:work|train|exercise|ride|run|race|gym|meal))/i;
 /** "Is it live?", "did it work?", "did you post it?": then "Yes!" says that it is out. */
 const STILL = "(?:\\s(?:now|already|really|actually|been|just|still))*", END = `(?=\\W*(?:$|[.?!]|(?:yet|now|already|there|for|with|and|or)\\b|(?:in|on|to)\\s${APP}))`;
-const IS_IT_OUT = any(`\\b(?:is|are|was|were|has|have)\\s${THE_POST}${STILL}\\s(?:live|up|out|online|visible|public|there|(?:in|on)\\s${APP}|(?:gone\\s)?(?:live|up|out|through)|${OUT})${END}`,
+const IS_IT_OUT = any(`\\b(?:is|are|was|were)\\s(?:everything|all\\sof\\sit|we|they|${THE_POST})${STILL}\\s(?:(?:live|up|out|online|${OUT})${END}|(?:visible|public|online)\\s(?:to|for)\\b)`,
+  `\\b(?:is|are|was|were|has|have)\\s${THE_POST}${STILL}\\s(?:live|up|out|online|visible|public|there|(?:in|on)\\s${APP}|(?:gone\\s)?(?:live|up|out|through)|${OUT})${END}`,
   `\\bdid\\s${THE_POST}${STILL}\\s(?:work|post|publish|share|upload|go\\s(?:live|up|out|through|(?:to|in|on)\\s${APP})|get\\s${OUT})${END}`, `\\b(?:did|have)\\syou${STILL}\\s(?:post|publish|share|upload|sen[dt])(?:ed|d)?\\s${THE_POST}`,
   `\\b(?:did|have)\\syou${STILL}\\s(?:put|get|got)\\s${THE_POST}${STILL}\\s(?:live|up|out|online|(?:in|on)\\s${APP})${END}`, `\\bcan\\s(?!(?:you|I)\\b)(?:my\\s)?[\\w'’]+${STILL}\\ssee\\s${THE_POST}`, `\\b(?:did|has|have)\\s(?!(?:you|I)\\b)(?:my\\s)?[\\w'’]+${STILL}\\s(?:see|seen|liked?|comment(?:ed)?\\son)\\s${THE_POST}`,
   `^\\W*(?:(?:so|and|ok|okay|wait|oh|then)\\W+)*(?:(?:it|that|my\\s(?:post|${MEAL}))(?:['’]?s|\\sis)\\s)?(?:(?:already|now|all)\\s)?(?:${OUT}|live\\b|up\\b|online\\b|out\\b)(?:\\s(?:now|already|then|yet|right))*\\W*\\?`);
@@ -80,10 +81,12 @@ const POST_CARE = mind(...HEALTH, "gluten|wheat|(?:pea)?nuts?|almonds?|cashews?|
 /** What is left of "I posted it, and sent it to Ann" says the same again. */
 const SAME_AGAIN = /^(?:(?:and|but|so|then|also)\s)*(?:(?:I|we)\s(?:also\s|then\s)?)?(?:(?:sent|shared|tagged|told|notified|pushed|ordered|paid)\b|(?:put|added|got)\s(?:it|them|that|this|your)\b)/i;
 /** What is known about a card: which words of a question are about it, and which sentences beside it are false, repeat it, or say nothing. */
-export type CardTalk = { about: RegExp; isClaim: (said: string) => boolean; repeats: RegExp; only: ReadonlySet<string>; care: RegExp };
+export type CardTalk = { about: RegExp; asksIfDone: RegExp; isClaim: (said: string) => boolean; repeats: RegExp; only: ReadonlySet<string>; care: RegExp };
+/** Words that ask for nothing besides the card. All other words count, also two: "feeling dizzy". */
+const FILLER = /^\W*(?:(?:please|pls|plz|thanks?(?: you)?|thx|now|today|tonight|ok(?:ay)?|yes|yeah|yep|sure|great|perfect|cool|also|too|then|just|for me|can you|could you|go ahead|do it|do that)\b\W*)*$/i;
 /** `line` is what is true about the card. It comes first, because a long answer is cut at its end. The rest is what they asked besides: only what says that it is done, or nothing but words about the card, goes. */
-export function besideCard(text: string, asked: string, line: string, { about, isClaim, repeats, only, care }: CardTalk): string {
-  const parts = asked.match(/[^.!?,;()\n]+[.!?,;()\n]*/g) ?? [], other = parts.flatMap((part) => part.split(/\band\b/)).some((part) => !about.test(part) && (words(part) > 2 || (part.includes("?") && !/^\W*(?:please|pls|thanks?|now|today|ok(?:ay)?)\W*$/i.test(part))));
+export function besideCard(text: string, asked: string, line: string, { about, asksIfDone, isClaim, repeats, only, care }: CardTalk): string {
+  const parts = asked.match(/[^.!?,;()\n]+[.!?,;()\n]*/g) ?? [], other = parts.flatMap((part) => part.split(/\band\b/)).some((part) => ![about, asksIfDone, FILLER].some((form) => form.test(part)));
   const isOnly = (said: string): boolean => (said.toLowerCase().replace(/’/g, "'").match(/[\p{L}\d']+/gu) ?? []).every((word) => ONLY.has(word) || only.has(word));
   const kept = text.split(/(?<=[.!?])\s+|\n+/).map((said) => said.trim()).flatMap((said) => {
     if (OURS.includes(said)) return [said];
@@ -96,5 +99,5 @@ export function besideCard(text: string, asked: string, line: string, { about, i
   for (let i = kept.length - 1; kept.length > REPLY_MAX_SENTENCES - 1 && i >= 0; i -= 1) if (!care.test(kept[i])) kept.splice(i, 1);
   return [line, ...kept.slice(0, REPLY_MAX_SENTENCES - 1)].join(" ");
 }
-const POST_TALK: CardTalk = { about: POSTISH, isClaim: (said) => claimsPosted(said, { said: "post it" }), repeats: REPEATS, only: POST_ONLY, care: POST_CARE };
+const POST_TALK: CardTalk = { about: POSTISH, asksIfDone: IS_IT_OUT, isClaim: (said) => claimsPosted(said, { said: "post it" }), repeats: REPEATS, only: POST_ONLY, care: POST_CARE };
 export const besidePost = (text: string, asked: string, line: string): string => besideCard(text, asked, line, POST_TALK);

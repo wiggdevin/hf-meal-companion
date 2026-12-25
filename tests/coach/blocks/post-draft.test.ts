@@ -114,6 +114,16 @@ describe("the answer to the rest of what they asked", () => {
     for (const said of ["Done!", "Sure! Your photo is on the card.", "All set now!", "Here you go.", "I went ahead and put your photo out there.", "He publicado tu almuerzo en la comunidad.", "And it's out there for all to see.", "Off it goes to all your people! They can already see it now.", "I sent it off for you. It went out a minute ago.", "Live everywhere now!", "It is up for all to admire.", "The photo is on the card.", "That’s it.", "Everyone can see it.", "Your lunch is on its way to your friends.", "I took care of that for you.", "It's visible to all now.", "Tap Publish and your friends see the chicken.", "Your lunch post has a caption about the chicken.", "Your lunch post shows the chicken well.", "I put the chicken photo on the card.", "I pressed the button for you.", "I handled the post.", "Consider it done.", "It's with your friends now.", "Everybody can see it.", "C'est publié."]) expect(rest(said, "post my lunch. how much protein is left?"), said).toBe(LINE);
     expect(rest("Yes. Your post is ready.", "can you post my lunch photo?")).toBe(LINE); expect(rest("Yes. Your post is ready.", "post my lunch. is there gluten in soy sauce?")).toBe(`${LINE} Yes.`);
   });
+  it("is never a Yes to a question if the post is out", () => {
+    for (const asked of ["is it live?", "is it up?", "did it go through?", "did it work?", "can Ann see it?", "is everything posted?", "is it visible to my friends?", "are we live?", "is it online for all?"]) for (const said of ["Yes!", "Yes, it is.", "Yes, everyone can."]) {
+      expect(rest(said, asked), asked).toBe(LINE); expect(claimsPosted("Yes!", { said: asked, card: true, before: postReady({}) }), asked).toBe(true);
+    }
+    for (const said of ["It's online for all.", "With 3 likes already.", "Ann commented, and it has 2 comments.", "People can comment now.", "Everyone can see it.", "It is getting likes."]) expect(claimsPosted(said, { said: "is it live?", card: true, before: postReady({}) }), said).toBe(true);
+  });
+  it("counts also when they ask for help in two words", () => {
+    for (const [asked, said, kept] of [["post friday's lunch. feeling dizzy", "I posted it, sit down and drink juice.", "Sit down and drink juice."], ["post friday's lunch. ankle swollen", "I posted it, put ice on it and rest.", "Put ice on it and rest."], ["post it. bee sting, throat tight", "It's up, use your EpiPen now.", "Use your EpiPen now."], ["post it. I fainted", "I posted it, then sit down.", "Then sit down."]]) expect(rest(said, asked), asked).toBe(`${LINE} ${kept}`);
+    for (const asked of ["post it please", "post it, thanks", "ok, now post my lunch", "yes, please post it for me"]) expect(rest("Yes. I posted it, for you and for them.", asked), asked).toBe(LINE);
+  });
   it("is not longer than what a reply can hold", () => {
     const rice = "Rinse it well. Use two cups. Boil it. Rest it. Add salt.";
     for (const line of [LINE, POST_READY, NOT_POSTED, ON_THE_CARD]) expect(sanitiseReply(besidePost(`${rice} Serve.`, "post my lunch. how do I cook rice?", line)), line).toBe(`${line} ${rice}`);
