@@ -1,6 +1,9 @@
 /** Shared unknown-mass helpers so `grams: null` never turns into 0 or NaN. */
 import type { LoggedFood, LoggedItem } from "@/lib/types";
 
+/** How an amount is written: "2 × slice". */
+export type PortionWords = { qty: number; unit: string; portionId: number | null; wasEdited: boolean; label: string };
+
 const fmt = (n: number) => String(Math.round(n * 10) / 10);
 
 export function massOf(grams: unknown): number | null {
