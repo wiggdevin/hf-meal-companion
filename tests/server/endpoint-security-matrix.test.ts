@@ -25,12 +25,12 @@ const EXEMPT: Record<string, Partial<Record<Property, string>>> = {
   "app/api/auth/exchange/route.ts": {
     identity: "PKCE OAuth exchange creates the session; no session exists yet.", rateLimit: signInRl(10) },
   "app/api/dev/sign-in/route.ts": { identity: DEV_ONLY, rateLimit: DEV_ONLY },
+  "app/api/calendar/callback/route.ts": {
+    identity: "Google redirects here, without our account header: the signed-in session must match the account of the single-use oauth_states row; limited per IP." },
   "app/api/client-errors/route.ts": {
     identity: "Crash reports from a signed-out page too; allowlisted fields only, 4 KB cap, 30 per minute per IP." },
   "app/api/health/oura/callback/route.ts": {
     identity: "Oura redirects here without a session; identity is the single-use oauth_states row bound to state; limited per IP." },
-  "app/api/calendar/callback/route.ts": {
-    identity: "Google redirects here, without our account header: the signed-in session must match the account of the single-use oauth_states row; limited per IP." },
   "app/auth/callback/route.ts": {
     identity: "Magic-link landing: the one-time code in the URL is the credential, exchanged for a session; limited per IP." },
   "app/api/foods/world/invitation/route.ts": { rateLimit: "A short per-account read behind the session; no model call, no fan-out." },
