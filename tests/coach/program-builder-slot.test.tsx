@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import CoachHeader from "@/components/coach/CoachHeader";
+import DashFrame from "@/components/coach/DashFrame";
 import ProgramBuilderPage from "@/components/coach/ProgramBuilderPage";
 import ProgramBuilderSlot from "@/components/coach/ProgramBuilderSlot";
 import DashStart from "@/components/coach/DashStart";
@@ -13,10 +14,11 @@ afterEach(() => { cleanup(); clearBuilderSession(); vi.restoreAllMocks(); });
 
 describe("program-intent helpers", () => {
   it("detects intent, parses Source lines, and isolates session by thread id", () => {
-    for (const s of ["Build a training program for me", "Can you make a 3 day workout plan?", "Create a beginner routine"]) {
-      expect(isProgramBuilderIntent(s)).toBe(true);
-    }
-    for (const s of ["Find a dinner under $8", "How much protein did I eat today?"]) expect(isProgramBuilderIntent(s)).toBe(false);
+    for (const s of ["Build a training program for me", "Can you make a 3 day workout plan?", "Create a beginner routine", "Make me a strength program",
+      "build my workout plan", "Design a 4 day gym split", "Make me a workout"]) expect([s, isProgramBuilderIntent(s)]).toEqual([s, true]);
+    for (const s of ["Find a dinner under $8", "How much protein did I eat today?", "Make me a meal plan for tomorrow", "Create a shopping routine",
+      "Does it make sense with my plan?", "What can I make after my workout?", "Make my workout easier", "Make a post workout meal",
+      "Make a plan for dinner", "Make tonight's dinner lighter"]) expect([s, isProgramBuilderIntent(s)]).toEqual([s, false]);
     expect(extractSourceTitle("Adapt this workout.\n\nSource · Hill day · week 4\n4×800m repeats")).toBe("Hill day · week 4");
     expect(splitSourceLine("Here is a swap.\n\nSource · @ari.moves · Salmon rice bowl"))
       .toEqual({ body: "Here is a swap.", sourceLine: "Source · @ari.moves · Salmon rice bowl" });
@@ -30,11 +32,12 @@ describe("program-intent helpers", () => {
 describe("ProgramBuilderPage and ProgramBuilderSlot", () => {
   it("opens the builder as a page of its own, with what it is about, and closes it with zero writes", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch"), onClose = vi.fn();
-    render(<ProgramBuilderPage threadId="t-1" source={{ title: "Hill day · week 4" }} onDone={vi.fn()} onClose={onClose} />);
-    const page = screen.getByRole("dialog", { name: "Build a program" });
+    render(<DashFrame><ProgramBuilderPage threadId="t-1" source={{ title: "Hill day · week 4" }} onDone={vi.fn()} onClose={onClose} /></DashFrame>);
+    const page = await screen.findByRole("dialog", { name: "Build a program" });
     expect(await within(page).findByRole("region", { name: "Build a training program" }, { timeout: 8_000 })).toBeTruthy();
     expect(within(page).getByText(/Viewing · Hill day · week 4/)).toBeTruthy(); expect(fetchSpy).not.toHaveBeenCalled();
-    fireEvent.click(within(page).getAllByRole("button", { name: "Close" })[0]); expect(onClose).toHaveBeenCalledOnce();
+    expect([page.hasAttribute("data-page-sheet"), screen.queryByRole("button", { name: "Close" })]).toEqual([true, null]); // Not a pop-up over Dash.
+    fireEvent.click(within(page).getByRole("button", { name: "Back" })); expect(onClose).toHaveBeenCalledOnce();
   }, 20_000);
 
   it("shows nothing in the chat while closed or while the page is open, then the done and undone states", () => {
