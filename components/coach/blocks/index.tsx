@@ -37,11 +37,10 @@ export function renderBlock(block: UiBlock | unknown, ctx: CoachBlockContext): R
   if (b.kind === "food_search") return <Search key={b.id} block={b} ctx={ctx} />;
   if (b.kind === "recipe_results") return <Recipes key={b.id} blockId={b.id} recipes={b.recipes} limitations={b.limitations} exactMatch={b.exactMatch} />;
   if (b.kind === "ui") return <UiTree key={b.id} block={b} ctx={ctx} />;
-  if (b.kind === "photos") return <Photos key={b.id} block={b} />;
   if (b.kind === "dietary_profile_proposal") return <Dietary key={b.id} block={b} />;
   if (b.kind === "next_action_chip") return ctx.isLatestAssistant ? <Replies key={b.id} ariaLabel="Next best action"
     block={{ v: 1, kind: "quick_replies", id: b.id, options: [b.label] }} ctx={{ ...ctx, sendText: () => ctx.sendText(NEXT_PROMPT[b.action]) }} /> : null;
-  return b.kind === "gut_checkin" ? <Gut key={b.id} block={b} ctx={ctx} /> : <Ideas key={b.id} block={b} ctx={ctx} />;
+  return b.kind === "photos" ? <Photos key={b.id} block={b} /> : b.kind === "gut_checkin" ? <Gut key={b.id} block={b} ctx={ctx} /> : <Ideas key={b.id} block={b} ctx={ctx} />;
 }
 export type { LogDraftBlockV1, UiBlock } from "@/lib/coach/ui-blocks";
 export type { CoachBlockContext, FoodBlockRef, LogDraftBlockContext, LogDraftCommit } from "@/components/coach/blocks/context";
