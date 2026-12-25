@@ -9,7 +9,7 @@ const setsTargets = (a: CoachAction): boolean =>
 const daysOf = (a: CoachAction): string[] => [...new Set(a.kind === "set_slot_meal" ? a.dates ?? [] : a.kind === "plan_meals" ? a.meals.map((m) => m.date) : [])].sort();
 export const needsConfirmation = (action: CoachAction): boolean =>
   action.kind === "remove_from_avoid" || (action.kind === "add_to_eats" && action.verdict !== "allowed") || setsTargets(action) || action.kind === "plan_meals" || daysOf(action).length > 1;
-const TAP_CONFIRM = /\btap\W+(?:(?:on|the)\W+)*confirm\b/i;
+const TAP_CONFIRM = /\b(?:tap|press|hit|click)\W+(?:(?:on|the)\W+)*confirm\b/i;
 /** The answer tells them to tap Confirm. With no action behind it there is no such card, unless the answer before this one had it. */
 export const promisesCard = (reply: string, before: string | null): boolean => TAP_CONFIRM.test(reply) && !TAP_CONFIRM.test(before ?? "");
 /** The words of an answer can say that it is done. The card says that it is not, and so does this. */
