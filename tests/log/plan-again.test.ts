@@ -1,5 +1,6 @@
 /** A log takes the place of a planned meal on Today. When that log is deleted, the planned meal is there again, and not eaten. */
 import "fake-indexeddb/auto";
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CoachAction } from "@/lib/coach/actions";
 import { applyDeleteEntry, undoDeleteEntry } from "@/lib/coach/apply-entries";
@@ -8,7 +9,7 @@ import { projectServerUndo } from "@/lib/coach/undo-projection";
 import type { AccountHandle } from "@/lib/device/account";
 import type { LogCommitRequest } from "@/lib/log/contract";
 import { readPending } from "@/lib/log/pending";
-import { planAgain, standInAgain } from "@/lib/log/plan-again";
+import { planAgain, standInAgain, unlogEntry } from "@/lib/log/plan-again";
 import { commitLogEntry, forgetLoggedEntry } from "@/lib/log-commit-client";
 import { EATEN_LOGGED_NAME } from "@/lib/plan/eaten-estimate";
 import { saveEatenSlot, saveItemOverride, saveMealEdit } from "@/lib/plan-day-client";
@@ -46,7 +47,7 @@ async function log(id: SlotId | "snack" = "meal-2", name = "Burger"): Promise<st
 /** What Today does after a log from the card of a planned meal. */
 const inPlace = (id: SlotId = "meal-2") => countLogOnce({ eaten: Boolean(stored(id).eaten), before: stored(id).override, baseMealId: null },
   { isCurrent: () => true, saveOverride: (o) => saveItemOverride(DATE, id, o), saveEaten: (at) => saveEatenSlot(DATE, id, at, at) }, () => AT);
-const remove = (entryId: string, opts?: Parameters<typeof forgetLoggedEntry>[3]) => forgetLoggedEntry(DATE, entryId, h, opts);
+const remove = (entryId: string, onChanged?: () => void) => unlogEntry(DATE, entryId, h, onChanged);
 
 beforeEach(async () => {
   h = await resetLocalPlanState(); vi.stubGlobal("fetch", offline); vi.spyOn(console, "warn").mockImplementation(() => {}); disk.full = false;
@@ -59,7 +60,7 @@ describe("a deleted log", () => {
     const before = slot(), entry = await log(); await inPlace();
     expect(slot()).toMatchObject({ eaten: true, name: EATEN_LOGGED_NAME }); expect(counted()).toBe(700);
     const seen: unknown[] = [];
-    await remove(entry, { onRemoved: () => { seen.push([getDay(DATE)?.extras?.length, slot().eaten]); } });
+    await remove(entry, () => { seen.push([getDay(DATE)?.extras?.length, slot().eaten]); });
     expect(seen, "the card goes at once, then the meal comes back").toEqual([[0, true], [0, false]]);
     expect(slot()).toEqual(before); expect(stored()).toEqual({ override: undefined, eaten: undefined }); expect(counted()).toBe(0);
     const open = { item_overrides: {}, eaten_slots: { "meal-2": { eaten_at: null } } };
@@ -100,11 +101,16 @@ describe("a deleted log", () => {
   });
   it("is gone also when the plan cannot be saved", async () => {
     const entry = await log(); await inPlace(); disk.full = true;
-    await expect(remove(entry)).resolves.toBe("done"); expect(getDay(DATE)?.extras).toEqual([]); expect(slot().eaten).toBe(true);
+    await remove(entry); expect(getDay(DATE)?.extras).toEqual([]); expect(slot().eaten).toBe(true);
     expect((await readPending(h)).map((r) => [r.entryId, r.state])).toEqual([[entry, "deleted"]]);
   });
+  it("is what Remove on Today and Undo on the coach's log card do", () => {
+    for (const file of ["app/page.tsx", "components/coach/blocks/log_draft.tsx"]) {
+      const source = readFileSync(file, "utf8"); expect(source).toContain("unlogEntry("); expect(source).not.toContain("forgetLoggedEntry");
+    }
+  });
   it("leaves the meal eaten when only a second copy of the log goes", async () => {
-    const copy = await log(); await inPlace(); await remove(copy, { expectRev: 1 });
+    const copy = await log(); await inPlace(); await forgetLoggedEntry(DATE, copy, h, { expectRev: 1 });
     expect(slot()).toMatchObject({ eaten: true, name: EATEN_LOGGED_NAME });
   });
   it("counts a recipe again that was eaten before the log took its place", async () => {

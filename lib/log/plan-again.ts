@@ -1,5 +1,6 @@
 /** A log can stand for a planned meal (`loggedShell`). When the last log of that meal is gone, the plan has the meal again. */
-import type { AccountHandle } from "@/lib/device/account";
+import { accountHandle, type AccountHandle } from "@/lib/device/account";
+import { forgetLoggedEntry } from "@/lib/log/delete-entry";
 import { isLoggedShell, type StoodFor } from "@/lib/plan/eaten-estimate";
 import { followsPlan } from "@/lib/plan/tick-freeze";
 import { saveItemOverride, saveSlotAndMark, type PlanWriteOpts } from "@/lib/plan-day-client";
@@ -7,10 +8,12 @@ import { getDay } from "@/lib/store";
 import { getRow } from "@/lib/sync/idb";
 import type { LoggedFood, SlotId, SlotOverride, StoredDay } from "@/lib/types";
 
-/** The logs of one meal. A new card has no slot until the next sync; the mirrored row has it at once. */
+/** A new card has no slot until the next sync; the mirrored row has it at once. */
+const slotOf = async (h: AccountHandle, entry: LoggedFood) =>
+  entry.slot ?? (await getRow(h, "log_entries", entry.id) as { slot?: unknown } | undefined)?.slot;
+/** The logs of one meal. */
 export async function logsOf(h: AccountHandle, date: string, slot: SlotId): Promise<LoggedFood[]> {
-  const logs = getDay(date)?.extras ?? [];
-  const slots = await Promise.all(logs.map(async (e) => e.slot ?? (await getRow(h, "log_entries", e.id) as { slot?: unknown } | undefined)?.slot));
+  const logs = getDay(date)?.extras ?? [], slots = await Promise.all(logs.map((e) => slotOf(h, e)));
   return logs.filter((_e, i) => slots[i] === slot);
 }
 
@@ -43,4 +46,13 @@ export async function planAgain(h: AccountHandle, date: string, slot: SlotId): P
 export async function mealAgain(h: AccountHandle, date: string, slot: unknown): Promise<boolean> {
   try { return typeof slot === "string" && await planAgain(h, date, slot as SlotId); }
   catch { console.warn("The planned meal did not come back after its log was deleted."); return false; }
+}
+
+/** The person takes a log off the day. `onChanged` runs when its card is gone, and again when the planned meal is back.
+    A log that goes for another reason, such as a second copy of it, uses `forgetLoggedEntry`: its meal was eaten. */
+export async function unlogEntry(date: string, entryId: string, h: AccountHandle = accountHandle(), onChanged: () => void = () => undefined): Promise<void> {
+  const card = getDay(date)?.extras?.find((e) => e.id === entryId), slot = card && await slotOf(h, card).catch(() => undefined);
+  let meal: Promise<void> | undefined;
+  await forgetLoggedEntry(date, entryId, h, { onRemoved: () => { onChanged(); meal = mealAgain(h, date, slot).then((back) => { if (back) onChanged(); }); } });
+  await meal;
 }
