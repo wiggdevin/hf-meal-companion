@@ -25,7 +25,7 @@ let warn: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   resetRateLimits(); signedIn(USER);
-  vi.stubEnv("CHEF_PARTNERS_ENABLED", "1"); vi.stubEnv("CHEF_REVIEWER_USER_IDS", ` ${REVIEWER} `);
+  vi.stubEnv("CHEF_PARTNERS_ENABLED", "1"); vi.stubEnv("CHEF_REVIEWER_USER_IDS", ` ${REVIEWER} `); vi.stubEnv("CHEF_STATES", "NV, TX");
   db.rpc.mockReset().mockResolvedValue({ data: [], error: null });
   db.row.mockReset().mockResolvedValue({ data: null, error: null });
   db.schema.mockReset().mockImplementation((name: string) => {
@@ -77,11 +77,18 @@ describe("the list, the contact and a report", () => {
     expect(body.chefs[0]).toMatchObject({ id: CHEF_ID, mine: false, name: "Test Kitchen", featured: { as: "paid", why: "Sponsored spot" } });
     expect((body.chefs[0].checks as { kind: string }[]).map((c) => c.kind)).toEqual(["tasting"]);
   });
+  const contacts = () => db.rpc.mockImplementation(async (name: string) => ({ data: name === "chef_partners_shown" ? [shown] : LISTING.contact, error: null }));
+  it.each(["", "NV", "T", "*"])("lists nobody and gives no contact in a state that is not open (%j)", async (open) => {
+    vi.stubEnv("CHEF_STATES", open); contacts();
+    expect(await expectJson(await chefs.GET(get()), 200)).toMatchObject({ chefs: [] });
+    expect(await expectJson(await chefs.POST(post({ action: "contact", id: CHEF_ID })), 404)).toMatchObject({ error: "chef_not_found" });
+    expect(db.rpc).not.toHaveBeenCalledWith("chef_partner_contact", expect.anything());
+  });
   it("hands out 20 contacts a day and no more", async () => {
-    db.rpc.mockResolvedValue({ data: LISTING.contact, error: null });
+    contacts();
     for (let i = 0; i < 20; i += 1) expect((await chefs.POST(post({ action: "contact", id: CHEF_ID }))).status).toBe(200);
     expect((await chefs.POST(post({ action: "contact", id: CHEF_ID }))).status).toBe(429);
-    expect(db.rpc).toHaveBeenCalledTimes(20);
+    expect(db.rpc.mock.calls.filter(([name]) => name === "chef_partner_contact")).toHaveLength(20);
   });
   it("logs a report without the person or the words", async () => {
     db.rpc.mockResolvedValue({ data: true, error: null });
@@ -116,6 +123,12 @@ describe("a chef's own row", () => {
     ["a date that does not exist", { action: "save", ...DRAFT, papers: [{ ...DRAFT.papers[0], expiresOn: "2026-02-30" }] }],
   ])("refuses %s", async (_, body) => {
     expect(await expectJson(await me.POST(post(body, "/me")), 400)).toMatchObject({ error: "bad_request" });
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+  it("tells a chef at the first save when the state is not open", async () => {
+    vi.stubEnv("CHEF_STATES", "NV");
+    const body = { action: "save", ...DRAFT };
+    expect(await expectJson(await me.POST(post(body, "/me")), 400)).toMatchObject({ error: "chef_state", message: expect.stringContaining("in TX yet") });
     expect(db.rpc).not.toHaveBeenCalled();
   });
   it("refuses an allergy promise in words, for a phone that did not check", async () => {

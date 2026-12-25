@@ -10,7 +10,7 @@ import { draftProblem } from "@/lib/chefs/words";
 import { HttpError } from "@/lib/server/auth";
 import { isMissingFunction, isMissingSchemaOrTable } from "@/lib/server/query-helpers";
 
-type Env = { CHEF_PARTNERS_ENABLED?: string; CHEF_REVIEWER_USER_IDS?: string; NODE_ENV?: string };
+type Env = { CHEF_PARTNERS_ENABLED?: string; CHEF_REVIEWER_USER_IDS?: string; CHEF_STATES?: string; NODE_ENV?: string };
 const DAY_MS = 86_400_000;
 const LEAD_DAYS = 30;
 /** The database API answers at most 1,000 rows at once; a review page this long is read by nobody. */
@@ -33,6 +33,9 @@ export const isChefReviewer = (userId: string, env: Env = process.env): boolean 
 export function assertChefReviewer(userId: string, env: Env = process.env): void {
   if (!isChefReviewer(userId, env)) throw new HttpError(404, "not_found", "There is nothing here.");
 }
+/** Food rules differ by state, so a state is closed until somebody read its rules. Taking one out hides its chefs at once. */
+const isOpenState = (state: string, env: Env = process.env): boolean =>
+  (env.CHEF_STATES ?? "").split(",").some((s) => s.trim() === state);
 
 const SAID: Record<string, [status: number, message: string]> = {
   chef_not_found: [404, "This chef is not listed right now."],
@@ -66,8 +69,9 @@ async function call<T>(admin: SupabaseClient, name: string, args: object = {}): 
 }
 const partners = (admin: SupabaseClient) => admin.schema("social").from("chef_partners");
 const utcDay = (ms = Date.now()) => new Date(ms).toISOString().slice(0, 10);
-const shownRows = (admin: SupabaseClient, id: string | null = null) =>
-  call<ShownRow[]>(admin, "chef_partners_shown", { p_partner_id: id });
+/** Who is on the list right now. Everything that says "listed" asks here. */
+const shownRows = async (admin: SupabaseClient, id: string | null = null) =>
+  (await call<ShownRow[]>(admin, "chef_partners_shown", { p_partner_id: id })).filter((r) => isOpenState(r.live.state));
 const featuredOf = (r: Pick<Row, "featured" | "featured_why">): ShownChef["featured"] =>
   r.featured && r.featured_why ? { as: r.featured, why: r.featured_why } : null;
 
@@ -81,8 +85,10 @@ export async function listChefs(admin: SupabaseClient, userId: string): Promise<
   }));
   return { chefs, applied: own.data !== null, reviewer: isChefReviewer(userId) };
 }
-export const chefContact = (admin: SupabaseClient, userId: string, id: string) =>
-  call<ChefContact>(admin, "chef_partner_contact", { p_user_id: userId, p_partner_id: id });
+export async function chefContact(admin: SupabaseClient, userId: string, id: string): Promise<ChefContact> {
+  if ((await shownRows(admin, id)).length === 0) throw new HttpError(404, "chef_not_found", SAID.chef_not_found[1]);
+  return call<ChefContact>(admin, "chef_partner_contact", { p_user_id: userId, p_partner_id: id });
+}
 export const reportChef = (admin: SupabaseClient, userId: string, id: string, kind: ReportKind, detail: string) =>
   call<boolean>(admin, "chef_partner_report", { p_user_id: userId, p_partner_id: id, p_kind: kind, p_detail: detail });
 
@@ -116,6 +122,8 @@ export async function saveChef(admin: SupabaseClient, userId: string, input: Exc
   const send = input.action === "send";
   const wrong = draftProblem(input, utcDay(), send);
   if (wrong) throw new HttpError(400, "chef_words", wrong);
+  const { state } = input.listing;
+  if (state && !isOpenState(state)) throw new HttpError(400, "chef_state", `We can't list chefs in ${state} yet. We read each state's food rules first.`);
   return call<number>(admin, "chef_partner_save", { p_user_id: userId, p_rev: input.rev, p_listing: input.listing, p_details: input.details,
     p_papers: input.papers, p_terms: send ? input.terms : null, p_submit: send });
 }

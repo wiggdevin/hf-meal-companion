@@ -23,6 +23,11 @@ the app and then talk to them directly. Everything stays off until `CHEF_PARTNER
 An edit after approval goes through review again. The approved words stay up until then: `listing` is what
 the chef edits, `live` is what was approved, and other people only ever see `live`.
 
+## Where chefs are open
+Food rules differ by state and sometimes by county, so every state is closed until somebody has read its rules
+for both ways of cooking. `CHEF_STATES` names the open ones. A chef from another state is told so at the step
+where they write the state. Taking a state out hides its chefs at once; nothing is deleted.
+
 ## The checks
 | Check | Cooks at your home | Delivers meals | Ends |
 |---|---|---|---|
@@ -74,7 +79,7 @@ Deleting the account deletes the chef's row, papers, leads and reports.
 
 ## Before it is switched on
 1. The migration is applied and `CHEF_REVIEWER_USER_IDS` is set.
-2. A lawyer has read the terms and the checks for each state a chef may be listed in.
+2. A lawyer has read the terms and the checks for each state in `CHEF_STATES`, and there is a date to read them again.
 3. Somebody is named to answer a report the same day.
 
 ## What a chef writes
