@@ -11,12 +11,13 @@ import { getMealOptions, isMealSlot, SLOT_LABELS } from "@/lib/meals";
 import { dayHasPartialNutrition, entryMacros, generatedNotesForDay,
   planningSlotTarget, resolveDay, scaledSlotTarget } from "@/lib/resolve";
 import { SYNCED_EVENT, targetsReadAt } from "@/lib/sync/client";
-import { forgetLoggedEntry, LOG_QUEUED_EVENT, logEntryStates, retryUnsavedCommit } from "@/lib/log-commit-client";
+import { LOG_QUEUED_EVENT, logEntryStates, retryUnsavedCommit } from "@/lib/log-commit-client";
 import { localDateOf } from "@/lib/log-client";
 import { savingElsewhere } from "@/lib/log/today-state";
 import { readDeferred, retryDeferred } from "@/lib/log/picked-deferred";
 import { outcomeFor } from "@/lib/log/outcome";
 import { logAgain } from "@/lib/log/log-again";
+import { unlogEntry } from "@/lib/log/plan-again";
 import { canLogAgain } from "@/lib/log/recent-meals";
 import { canCorrect, correctableItem, correctPortion, settleCardAmount } from "@/lib/log/correct-portion";
 import { sameAsYesterdayKey, yesterdayInSlot } from "@/lib/log/quick-relog";
@@ -273,7 +274,7 @@ function TodayContent({ viewedDate, setViewedDate, nowMs, tick, refresh }: {
   function logFood(entry: LoggedFood, date?: string, notice?: string, saved?: string) {
     upsertExtra(date ?? viewedDate, entry); setLogOpen(null); refresh(); if (notice) notifyErr(notice); else confirmLogged(saved);
   }
-  const unlogFood = (id: string) => { void forgetLoggedEntry(viewedDate, id, undefined, { onRemoved: refresh }); setOpenEntry(null); };
+  const unlogFood = (id: string) => { void unlogEntry(viewedDate, id, undefined, refresh); setOpenEntry(null); };
   async function logEntryAgain(entry: LoggedFood) {
     setOpenEntry(null);
     try {
