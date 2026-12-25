@@ -186,6 +186,7 @@ describe("words about their calendar without a card", () => {
     for (const answer of ["Your calendar is blocked from 9 to 10:30, so do your run at 7.", "Your calendar is booked for two hours."]) expect(calendarLine(answer, { said: "when can I run?" }), answer).toBeNull();
     for (const answer of ["Sent!", "Created.", "You're booked for 7."]) expect(calendarLine(answer, { said: "send me a calendar invite for my run" }), answer).toBe(NOT_IN_CALENDAR);
     expect(calendarLine("Yes!", { said: "is the run in the calendar now?" })).toBe(NOT_IN_CALENDAR);
+    expect(besideCalendar("Your run is in your calendar for tomorrow at 7.", { said: "put my run in my calendar when I am free" }, NOT_IN_CALENDAR)).toBe(NOT_IN_CALENDAR);
   });
   it("are left alone when nothing is claimed", () => {
     for (const [said, answer] of [["what's in my calendar today?", "I cannot see your calendar."], ["when should I run?", "Look for a free hour in your calendar, then go at an easy pace."], ["I put my run in my calendar", "Great, then keep it slow."], ["don't put it in my calendar", "Ok, I leave it."], ["move my lunch to 1", "I moved lunch because of what is in your calendar."],
