@@ -40,20 +40,23 @@ the chef edits, `live` is what was approved, and other people only ever see `liv
 - The database computes on every read who is listed (`social.chef_partners_shown`): approved, not away, not
   on hold, every check verified and in date. An insurance that ends takes the chef off without a job.
 - Identity and background belong to the legal name they were done for. With another name, the next approval
-  needs both again.
+  needs both again, and a background check counts only next to an ID with the same name.
 - A renewed paper waits next to the verified one, so a chef can renew early and stay listed.
 
 ## Featured
 Featured chefs come first, each with the reason in words. `pick` was chosen by the team. `paid` is a paid
 spot and the page says "Sponsored". A tie between a chef and the people who run the app belongs in the
-reason. A featured chef passes the same checks, and stops being shown the day one ends.
+reason. A featured chef passes the same checks, and stops being shown the day after one ends (UTC).
 
 ## When something goes wrong
-- Anyone can report a chef who is listed. An illness, allergy or safety report from a person who had asked
-  for the contact takes the chef off the list at once, until a reviewer has looked at it. The chef is told
-  the listing is paused, not who reported it.
+- Anyone can report a chef who is listed, and a person who asked for the contact can report that chef later
+  too, on the list or not. An illness, allergy or safety report from a person who had asked for the contact
+  takes the chef off the list at once, until a reviewer has looked at it. The chef is told the listing is
+  paused, not that somebody reported it or who.
 - One person can do that to one chef once. Later reports still reach the reviewer.
-- A reviewer can put a chef on hold at any time.
+- A reviewer closes only the reports that were on the screen: a new one stops the answer until it was read.
+- A reviewer can put a chef on hold at any time, with words for the chef. A decline ends a hold and closes the
+  reports.
 - Setting `CHEF_PARTNERS_ENABLED` to anything but `1` hides all of it.
 
 ## Who can do what
