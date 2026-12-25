@@ -25,8 +25,9 @@ export async function askChefs<T>(path: string, body?: object, h: AccountHandle 
 type State<T> = { data: T | null; off: boolean; error: string | null; clash: string | null; clashes: number };
 const NOTHING = { data: null, off: false, error: null, clash: null, clashes: 0 };
 /** One page's data. `send` posts, keeps the answer as the new data and returns null, or says in words what is wrong. When
- *  the row had changed it reads the page again first, so the next try is made on what the person sees. */
-export function useChefs<T>(path: string) {
+ *  the row had changed it reads the page again first, so the next try is made on what the person sees. `again` may give the
+ *  body to send once more at once, for a change that has nothing to do with what the person wrote. */
+export function useChefs<T>(path: string, again?: (body: object, was: T, now: T) => object | null) {
   const [state, setState] = useState<State<T>>(NOTHING);
   const read = useCallback((h: AccountHandle | null) => {
     void askChefs<T>(path, undefined, h).then((got) => {
@@ -39,12 +40,16 @@ export function useChefs<T>(path: string) {
     return () => { ready(); gone(); };
   }, [read]);
   const send = async (body: object): Promise<string | null> => {
-    const h = currentAccountOrNull(), got = await askChefs<T>(path, body, h);
+    const h = currentAccountOrNull(); let got = await askChefs<T>(path, body, h);
     if (!got.ok && got.changed) {
       const latest = await askChefs<T>(path, undefined, h);
       if (!latest.ok) return got.words;
-      if (h && isCurrent(h)) setState((was) => ({ ...NOTHING, data: latest.value, clash: LATEST, clashes: was.clashes + 1 }));
-      return LATEST;
+      const next = state.data && again ? again(body, state.data, latest.value) : null;
+      if (next) got = await askChefs<T>(path, next, h);
+      if (!got.ok && h && isCurrent(h)) {
+        setState((was) => ({ ...NOTHING, data: latest.value, clash: next ? null : LATEST, clashes: was.clashes + (next ? 0 : 1) }));
+      }
+      if (!got.ok && !next) return LATEST;
     }
     if (!got.ok) return got.words;
     if (h && isCurrent(h)) setState((was) => ({ ...NOTHING, data: got.value, clashes: was.clashes }));

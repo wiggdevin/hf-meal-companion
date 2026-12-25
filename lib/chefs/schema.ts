@@ -14,7 +14,7 @@ const day = z.iso.date();
 const dollars = z.number().int().min(0).max(100_000);
 
 const listing = z.strictObject({
-  name: line(60).regex(/[\p{L}\p{N}]/u), service: z.enum(["home", "delivery"]), city: line(60), state: line(2), about: words(600),
+  name: line(60), service: z.enum(["home", "delivery"]), city: line(60), state: line(2), about: words(600),
   styles: z.array(z.enum(keys<ChefStyle>(CHEF_STYLES))).min(1).max(3).refine((s) => new Set(s).size === s.length),
   weekFrom: dollars, weekTo: dollars,
   contact: z.strictObject({ kind: z.enum(["web", "email", "phone"]), value: line(200) }),

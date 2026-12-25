@@ -60,6 +60,32 @@ describe("the chef application page", () => {
     expect(sent.map((s) => s.body.rev)).toEqual([1, 7]);
     expect(screen.queryByRole("alert")).toBeNull();
   });
+  it("keeps what the chef typed when only a check changed meanwhile, and saves it at once", async () => {
+    const at = (rev: number) => mine({ status: "submitted", rev });
+    const sent = server(me(at(4)), { status: 409, body: { error: "chef_changed", message: "This changed somewhere else." } }, me(at(5)), me(mine({ status: "draft", rev: 6 })));
+    await open("We have your application"); await tap(/Your food/);
+    write("In your own words", "Braised beans and roasted squash, all week."); await tap("Next");
+    expect(await screen.findByRole("heading", { name: "Ready to send" })).toBeTruthy();
+    expect(sent.map((s) => [s.body.rev, (s.body.listing as { about: string }).about])).toEqual([4, 5].map((rev) => [rev, "Braised beans and roasted squash, all week."]));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+  it("does not send an application past words of a reviewer the chef has not read", async () => {
+    const sent = server(me(mine({ status: "draft" })), { status: 409, body: { error: "chef_changed", message: "This changed somewhere else." } }, me(mine({ status: "changes", rev: 5, note: "Lower the price." })));
+    await open("Ready to send"); await tap("Agree and send");
+    expect(await screen.findByRole("heading", { name: "One thing to change" })).toBeTruthy();
+    expect([sent.length, document.body.textContent?.includes("Lower the price.")]).toEqual([1, true]);
+  });
+  it("tells a paused chef what to change, next to why it is paused", async () => {
+    server(me(mine({ status: "changes", live: true, held: true, heldWhy: "We check a report.", note: "Send a newer certificate." })));
+    await open("Your listing is paused");
+    for (const words of ["We check a report.", "What we asked you to change", "Send a newer certificate."]) expect(document.body.textContent).toContain(words);
+  });
+  it.each([["2027-11-30", "We call you", false], ["2020-01-01", "Ran out", true]])("says what is up with a background check until %s that does not count", async (expiresOn, label, dated) => {
+    server(me(mine({ missing: ["background"], checks: [{ kind: "background", state: "verified", issuer: null, reference: "Old Name", expiresOn }] })));
+    await open("We have your application");
+    const row = screen.getByText("Background check").closest(".list-row")!.textContent;
+    expect([row?.includes(label), row?.includes("Until")]).toEqual([true, dated]);
+  });
   it("keeps saying what the reviewer asked for until the chef sends it", async () => {
     const note = "Please lower the price.";
     server(me(mine({ status: "changes", note })), me(mine({ status: "draft", note })), me(mine()));

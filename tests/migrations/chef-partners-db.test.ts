@@ -25,7 +25,9 @@ describe.skipIf(!HAS_PG)("chef partners on Postgres", () => {
   };
   const idOf = (user = CHEF) => run(`select id from social.chef_partners where user_id = '${user}'`);
   const revOf = (user = CHEF) => Number(run(`select rev from social.chef_partners where user_id = '${user}'`));
-  const act = (action: string, data: Json = {}, { by = REVIEWER, rev = revOf() }: { by?: string; rev?: number } = {}) =>
+  /** What a reviewer answers to: the row and every report about it. */
+  const seenNow = () => Number(run(`select rev + reports from social.chef_partners where user_id = '${CHEF}'`));
+  const act = (action: string, data: Json = {}, { by = REVIEWER, rev = seenNow() }: { by?: string; rev?: number } = {}) =>
     run(`select social.chef_partner_review('${by}', '${idOf()}', ${rev}, '${action}', ${lit(data)})`);
   const shown = (states = "TX,NV") => run(`select string_agg(live->>'name' || coalesce(':' || featured, ''), ',') from social.chef_partners_shown('{${states}}')`);
   const verifyAll = (kinds = ["identity", "food_safety", "insurance", "background", "tasting"]) => {
@@ -191,12 +193,30 @@ describe.skipIf(!HAS_PG)("chef partners on Postgres", () => {
   });
   it("closes no report that the reviewer has not seen", () => {
     list(); contact(EATER); contact(OTHER); report(EATER);
-    const seen = revOf();
+    const seen = seenNow();
     expect(report(OTHER, "allergy"), "already off the list").toBe("f");
     expect([act("release", {}, { rev: seen }), shown(), open()]).toEqual(["chef_changed", "", "illness words, allergy words"]);
     act("release");
     expect([shown(), open()]).toEqual(["Test Kitchen", ""]);
     expect([report(OTHER, "allergy"), shown()], "this person never took the chef off before").toEqual(["t", ""]);
+  });
+  it("keeps the newest words when somebody writes a lot, more than once", () => {
+    list(); contact(EATER);
+    report(EATER, "illness", "x".repeat(1000)); report(EATER, "illness", "In hospital now");
+    expect(open()).toMatch(/^illness x{1000}\nIn hospital now$/);
+    for (let i = 0; i < 10; i += 1) report(EATER, "illness", "y".repeat(1000));
+    expect(report(EATER, "illness", "the last words")).toBe("f");
+    expect([open().length, open().endsWith("y\nthe last words")]).toEqual([10_008, true]);
+  });
+  it("does not stop a chef who is typing when somebody reports them", () => {
+    list(); contact(EATER); const typed = revOf();
+    report(OTHER, "other"); report(EATER);
+    expect(save(typed, { listing: { ...LISTING, about: "New words" } })).toBe(String(typed + 1));
+  });
+  it("still takes a report about a declined chef from a person who asked for the contact, and from nobody else", () => {
+    list(); contact(EATER); save(revOf(), { listing: { ...LISTING, name: "Not looked at yet" } }); act("decline", { note: "No." });
+    expect([report(EATER), report(OTHER), open()]).toEqual(["f", "chef_not_found", "illness words"]);
+    expect(run("select live_name || '/' || coalesce(held, '') from social.chef_partners"), "the approved name, and nothing to pause").toBe("Test Kitchen/");
   });
   it("still takes a chef off for a person whose harmless report was closed", () => {
     list(); contact(EATER); report(EATER, "other"); act("release");
