@@ -8,9 +8,10 @@ import { HttpError } from "@/lib/server/auth";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { SHOP_IMAGES } from "@/lib/security-headers";
 import { loadShoppingRuleContext } from "@/lib/server/shopping-rule-marks";
-import { avoidedIn, contentsOf, inIt, personal, refused, wanted } from "@/lib/shopping/product-words";
+import { avoidedIn, contentsOf, inIt, personal, promised, refused, wanted } from "@/lib/shopping/product-words";
 import { minorUnits, type ProductAnswer, type ProductHit, type ProductQuery } from "@/lib/shopping/products";
 import { withShoppingRuleMarks, type ShoppingRuleContext } from "@/lib/shopping/rule-marks";
+import { usuallyIn } from "@/lib/shopping/usual-contents";
 
 export const SHOP_ORIGIN = "https://mcp.shop.com/";
 export const SHOP_BUDGET_MS = 8_000;
@@ -43,7 +44,7 @@ function httpsUrl(raw: string): URL | null {
 }
 /** A product with what the shop says of it: the rules judge more than the title. */
 type Offer = ProductHit & { said: string[]; contents: string[] };
-const describe = (d: z.infer<typeof Description>) => contentsOf(d?.plain || d?.markdown || d?.html || "");
+const wordsOf = (d: z.infer<typeof Description>) => d?.plain || d?.markdown || d?.html || "";
 function offerOf(raw: unknown, fits: (price: ProductHit["price"]) => boolean, cheapest: boolean): Offer | null {
   const product = Product.safeParse(raw); if (!product.success) return null;
   const { data } = product, title = plain(data.title, 140);
@@ -55,8 +56,9 @@ function offerOf(raw: unknown, fits: (price: ProductHit["price"]) => boolean, ch
     const name = plain(variant.data.title ?? "", 80), kind = !name || name === title || /^default title$/i.test(name) ? options.map((o) => plain(o, 40)).filter((l) => l && !/^default title$/i.test(l)).join(" / ") : name;
     if (!page || availability?.available === false || placement || refused(`${data.title} ${kind}`)) return [];
     const image = [...media ?? [], ...data.media ?? []].find((m) => (m.type ?? "image") === "image" && httpsUrl(m.url)?.origin === SHOP_IMAGES), host = page.hostname.replace(/^www\./, "");
+    const said = [data.title, ...(variant.data.title ? [variant.data.title] : []), ...options], about = [wordsOf(data.description), wordsOf(description)], not = [...said, ...about].map(promised).join(", ");
     return [{ id, title, kind: kind || null, shop: plain(seller?.name ?? "", 60) || host, host, url, price, image: image?.url ?? null,
-      said: [data.title, ...(variant.data.title ? [variant.data.title] : []), ...options], contents: [...describe(data.description), ...describe(description)] }];
+      said, contents: [...about.flatMap(contentsOf), ...said.flatMap((name) => usuallyIn(name, not))] }];
   });
   const first = offers.find((o) => fits(o.price)) ?? offers[0] ?? null;
   return cheapest && first ? offers.filter((o) => o.price.currency === first.price.currency).reduce((low, o) => o.price.amount < low.price.amount ? o : low, first) : first;
