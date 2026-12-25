@@ -7,7 +7,8 @@ import { expectJson, jsonReq, repeatUuid } from "./_helpers";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/server/auth", async (orig) => ({ ...(await orig<typeof import("@/lib/server/auth")>()), requireUser: vi.fn() }));
-const db = vi.hoisted(() => ({ rpc: vi.fn(), row: vi.fn(), schema: vi.fn() }));
+/** `read` answers a query for many rows: it gets the table and the steps, such as ["eq", "status", "submitted"]. */
+const db = vi.hoisted(() => ({ rpc: vi.fn(), row: vi.fn(), schema: vi.fn(), read: vi.fn<(table: string, steps: unknown[][]) => unknown[]>() }));
 vi.mock("@/lib/server/admin", () => ({ adminClient: () => ({ schema: db.schema }) }));
 const [{ requireUser }, chefs, me, review] = await Promise.all([import("@/lib/server/auth"), import("@/app/api/chefs/route"),
   import("@/app/api/chefs/me/route"), import("@/app/api/chefs/review/route")]);
@@ -28,11 +29,15 @@ beforeEach(() => {
   vi.stubEnv("CHEF_PARTNERS_ENABLED", "1"); vi.stubEnv("CHEF_REVIEWER_USER_IDS", ` ${REVIEWER} `); vi.stubEnv("CHEF_STATES", "NV, TX");
   db.rpc.mockReset().mockResolvedValue({ data: [], error: null });
   db.row.mockReset().mockResolvedValue({ data: null, error: null });
+  db.read.mockReset().mockReturnValue([]);
   db.schema.mockReset().mockImplementation((name: string) => {
     expect(name).toBe("social");
-    const query: Record<string, unknown> = { maybeSingle: db.row, returns: async () => ({ data: [], error: null }) };
-    for (const step of ["select", "eq", "not", "is", "order", "limit", "gte"]) query[step] = () => query;
-    return { rpc: db.rpc, from: () => query };
+    return { rpc: db.rpc, from: (table: string) => {
+      const steps: unknown[][] = [];
+      const query: Record<string, unknown> = { maybeSingle: db.row, returns: async () => ({ data: db.read(table, steps), error: null }) };
+      for (const step of ["select", "eq", "not", "is", "or", "order", "limit", "gte"]) query[step] = (...args: unknown[]) => { steps.push([step, ...args]); return query; };
+      return query;
+    } };
   });
   warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
@@ -73,22 +78,28 @@ describe("the list, the contact and a report", () => {
     const body = await expectJson(res, 200) as { chefs: Record<string, unknown>[] };
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(JSON.stringify(body)).not.toContain("chef@example.test");
-    expect(body).toMatchObject({ applied: false, reviewer: false });
+    expect(body).toMatchObject({ asked: [], applied: false, reviewer: false });
     expect(body.chefs[0]).toMatchObject({ id: CHEF_ID, mine: false, name: "Test Kitchen", featured: { as: "paid", why: "Sponsored spot" } });
     expect((body.chefs[0].checks as { kind: string }[]).map((c) => c.kind)).toEqual(["tasting"]);
   });
-  const contacts = () => db.rpc.mockImplementation(async (name: string) => ({ data: name === "chef_partners_shown" ? [shown] : LISTING.contact, error: null }));
-  it.each(["", "NV", "T", "*"])("lists nobody and gives no contact in a state that is not open (%j)", async (open) => {
-    vi.stubEnv("CHEF_STATES", open); contacts();
-    expect(await expectJson(await chefs.GET(get()), 200)).toMatchObject({ chefs: [] });
-    expect(await expectJson(await chefs.POST(post({ action: "contact", id: CHEF_ID })), 404)).toMatchObject({ error: "chef_not_found" });
-    expect(db.rpc).not.toHaveBeenCalledWith("chef_partner_contact", expect.anything());
+  it.each([["NV, TX", ["NV", "TX"]], ["", [""]]])("asks the database for the open states only (%j)", async (open, states) => {
+    vi.stubEnv("CHEF_STATES", open);
+    await chefs.GET(get()); await chefs.POST(post({ action: "contact", id: CHEF_ID }));
+    expect(db.rpc.mock.calls).toEqual([["chef_partners_shown", { p_states: states, p_partner_id: null }],
+      ["chef_partner_contact", { p_user_id: USER, p_partner_id: CHEF_ID, p_states: states }]]);
+  });
+  it("names the chefs a person asked before who are off the list, so they can still be reported", async () => {
+    const lead = (id: string, live: object | null) => ({ chef_partners: { id, live } });
+    db.rpc.mockResolvedValue({ data: [shown], error: null });
+    db.read.mockReturnValue([lead(CHEF_ID, LISTING), lead(REVIEWER, { ...LISTING, name: "Paused Kitchen" }), lead(REVIEWER, { ...LISTING, name: "Paused Kitchen" }), lead(USER, null)]);
+    expect(await expectJson(await chefs.GET(get()), 200)).toMatchObject({ asked: [{ id: REVIEWER, name: "Paused Kitchen" }] });
+    expect(db.read.mock.calls[0]).toEqual(["chef_leads", expect.arrayContaining([["eq", "user_id", USER]])]);
   });
   it("hands out 20 contacts a day and no more", async () => {
-    contacts();
+    db.rpc.mockResolvedValue({ data: LISTING.contact, error: null });
     for (let i = 0; i < 20; i += 1) expect((await chefs.POST(post({ action: "contact", id: CHEF_ID }))).status).toBe(200);
     expect((await chefs.POST(post({ action: "contact", id: CHEF_ID }))).status).toBe(429);
-    expect(db.rpc.mock.calls.filter(([name]) => name === "chef_partner_contact")).toHaveLength(20);
+    expect(db.rpc).toHaveBeenCalledTimes(20);
   });
   it("logs a report without the person or the words", async () => {
     db.rpc.mockResolvedValue({ data: true, error: null });
@@ -105,7 +116,52 @@ describe("the list, the contact and a report", () => {
   });
 });
 
+describe("the review", () => {
+  const row = (id: string, more: object = {}) => ({ id, user_id: USER, status: "approved", listing: LISTING, details: DRAFT.details, live: LISTING, away: false, held: null,
+    held_why: "", featured: null, featured_why: null, note: "", submitted_at: "2026-12-01T00:00:00Z", rev: 3, chef_partner_checks: [], ...more });
+  const report = { partner_id: CHEF_ID, kind: "illness", detail: "Call me at 512 555 0199", created_at: "2026-12-20T00:00:00Z" };
+  type Shown = { chefs: { id: string; heldBy: string | null; reports: object[]; missing: string[] }[] };
+  const read = async () => (await expectJson(await review.GET(get("/review")), 200)) as Shown;
+  beforeEach(() => { signedIn(REVIEWER); });
+  it("reads what waits on its own, so a hundred newer applications crowd out no report and no application", async () => {
+    const newer = Array.from({ length: 100 }, (_, i) => row(`newer-${i}`, { status: "declined", live: null }));
+    db.read.mockImplementation((table, steps) => {
+      if (table === "chef_reports") return [report];
+      if (steps.some(([s, by]) => s === "or" && by === `held.not.is.null,id.in.(${CHEF_ID})`)) return [row(CHEF_ID)];
+      return steps.some(([s, column]) => s === "eq" && column === "status") ? [row("waits", { status: "submitted" })] : newer;
+    });
+    const { chefs: all } = await read();
+    expect([all.length, all[0], all[1].id]).toEqual([102, expect.objectContaining({ id: CHEF_ID, reports: [{ kind: "illness", detail: report.detail, at: report.created_at }] }), "waits"]);
+  });
+  it("keeps the reports about a reviewer's own listing from that reviewer", async () => {
+    db.read.mockImplementation((table) => (table === "chef_reports" ? [report] : [row(CHEF_ID, { user_id: REVIEWER, held: "report" })]));
+    const text = JSON.stringify(await read());
+    expect([text.includes("0199"), text.includes('"heldBy":"reviewer"')]).toEqual([false, true]);
+  });
+  it("counts a background check only next to an ID with the same name", async () => {
+    const check = (kind: string, reference: string) => ({ kind, state: "verified", issuer: null, reference, expires_on: null });
+    const missing = async (name: string) => {
+      db.read.mockImplementation((table) => (table === "chef_reports" ? [] : [row(CHEF_ID, { chef_partner_checks: [check("identity", "Test Person"), check("background", name)] })]));
+      return (await read()).chefs[0].missing;
+    };
+    expect([(await missing("Test Person")).includes("background"), (await missing("Somebody Else")).includes("background")]).toEqual([false, true]);
+  });
+  it.each(["pick", "paid"])("refuses an allergy promise on a featured card too (%s)", async (as) => {
+    const body = { action: "feature", id: CHEF_ID, rev: 3, as, why: "100% gluten-free and so good" };
+    expect(await expectJson(await review.POST(post(body, "/review")), 400)).toMatchObject({ error: "chef_words" });
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+});
+
 describe("a chef's own row", () => {
+  it("counts people who asked, not days, and says why it is paused without the old note", async () => {
+    db.row.mockResolvedValue({ data: { id: CHEF_ID, user_id: USER, status: "changes", listing: LISTING, details: DRAFT.details, live: LISTING, away: false, held: "report", held_why: "",
+      featured: null, featured_why: null, note: "Send a newer certificate", submitted_at: null, rev: 3, chef_partner_checks: [] }, error: null });
+    db.read.mockReturnValue([{ user_id: REVIEWER }, { user_id: REVIEWER }, { user_id: USER }]);
+    const res = await expectJson(await me.GET(get("/me")), 200);
+    expect(res).toMatchObject({ leads: 2, chef: { held: true, note: "" } });
+    expect(JSON.stringify(res)).not.toContain(REVIEWER);
+  });
   it("saves a draft and sends an application as the signed-in person", async () => {
     db.rpc.mockResolvedValue({ data: 2, error: null });
     expect(await expectJson(await me.POST(post({ action: "save", rev: 0, listing: { service: "home" }, details: {}, papers: [] }, "/me")), 200))

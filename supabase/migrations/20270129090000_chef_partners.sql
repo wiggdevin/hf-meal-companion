@@ -40,6 +40,7 @@ create table if not exists social.chef_partners (
   live_at timestamptz,
   away boolean not null default false, -- the chef's own switch: takes no new customers now
   held text check (held in ('report', 'reviewer')), -- off the list until a reviewer releases it
+  held_why text not null default '' check (char_length(held_why) <= 500), -- what a reviewer tells the chef about it
   -- pick: chosen by us. paid: the chef pays for the spot, and the list says so. The reason is shown with
   -- it, and so is any tie between the chef and the people who run the app.
   featured text check (featured in ('pick', 'paid')),
@@ -103,6 +104,7 @@ create table if not exists social.chef_reports (
   partner_id uuid not null references social.chef_partners(id) on delete cascade,
   kind text not null check (kind in ('illness', 'allergy', 'safety', 'other')),
   detail text not null default '' check (char_length(detail) <= 1000),
+  held boolean not null default false, -- this report took the chef off the list, which one person can do once
   closed_at timestamptz,
   closed_by uuid,
   created_at timestamptz not null default pg_catalog.now(),
@@ -123,8 +125,9 @@ begin
   end loop;
 end $$;
 
--- The checks a kind of service needs that are not verified, or whose date has passed. An unknown kind
--- of service never comes back empty, so it is never listed.
+-- The checks a kind of service needs that are not verified, or whose date has passed. A background check
+-- counts only for the person whose ID was seen. An unknown kind of service never comes back empty, so it
+-- is never listed. The app shows the same (`missingOf` in lib/server/chef-partners.ts).
 create or replace function social.chef_partner_missing(p_partner_id uuid, p_service text) returns text[]
   language sql stable set search_path = '' as $$
   select coalesce(array_agg(k.kind order by k.at), '{}')
@@ -135,12 +138,14 @@ create or replace function social.chef_partner_missing(p_partner_id uuid, p_serv
   where not exists (
     select 1 from social.chef_partner_checks c
     where c.partner_id = p_partner_id and c.kind = k.kind and c.state = 'verified'
-      and (c.expires_on is null or c.expires_on >= (pg_catalog.now() at time zone 'utc')::date))
+      and (c.expires_on is null or c.expires_on >= (pg_catalog.now() at time zone 'utc')::date)
+      and (c.kind <> 'background' or exists (select 1 from social.chef_partner_checks i
+        where i.partner_id = c.partner_id and i.kind = 'identity' and i.state = 'verified' and i.reference = c.reference)))
 $$;
 
 -- What other people see: the approved words, why a chef is featured, and what was checked with its dates
--- (no number, no issuer). Contact details are never in it.
-create or replace function social.chef_partners_shown(p_partner_id uuid default null)
+-- (no number, no issuer). Contact details are never in it. Only in the states that are open: no states, no chefs.
+create or replace function social.chef_partners_shown(p_states text[], p_partner_id uuid default null)
   returns table (id uuid, live jsonb, featured text, featured_why text, checks jsonb)
   language sql stable set search_path = '' as $$
   select c.id, c.live - 'contact', c.featured, c.featured_why,
@@ -149,13 +154,14 @@ create or replace function social.chef_partners_shown(p_partner_id uuid default 
       from social.chef_partner_checks k where k.partner_id = c.id and k.state = 'verified')
   from social.chef_partners c
   where c.live is not null and not c.away and c.held is null
-    and (p_partner_id is null or c.id = p_partner_id)
+    and c.live->>'state' = any(p_states) and (p_partner_id is null or c.id = p_partner_id)
     and cardinality(social.chef_partner_missing(c.id, c.live->>'service')) = 0
   order by (c.featured is null), c.live_at, c.id limit 200
 $$;
 
 -- The chef writes: a draft, or with p_submit the whole application. p_rev 0 makes the row. A paper that
--- did not change keeps its answer; a new one waits next to the verified one it replaces.
+-- did not change keeps its answer; a new one waits next to the verified one it replaces, and goes when the
+-- chef sends the verified one again.
 create or replace function social.chef_partner_save(p_user_id uuid, p_rev integer, p_listing jsonb, p_details jsonb,
   p_papers jsonb, p_terms text, p_submit boolean) returns integer
   language plpgsql set search_path = '' as $$
@@ -182,13 +188,10 @@ begin
     if v_paper->>'kind' not in ('food_safety', 'kitchen', 'insurance') then raise exception 'chef_invalid'; end if;
     v_new.kind := v_paper->>'kind'; v_new.issuer := v_paper->>'issuer';
     v_new.reference := v_paper->>'reference'; v_new.expires_on := (v_paper->>'expiresOn')::date;
-    if exists (select 1 from social.chef_partner_checks c where c.partner_id = v_row.id and c.kind = v_new.kind
-        and c.issuer = v_new.issuer and c.reference = v_new.reference
-        and c.expires_on is not distinct from v_new.expires_on) then
-      continue;
-    end if;
-    delete from social.chef_partner_checks c
-      where c.partner_id = v_row.id and c.kind = v_new.kind and c.state <> 'verified';
+    delete from social.chef_partner_checks c where c.partner_id = v_row.id and c.kind = v_new.kind and c.state <> 'verified'
+      and (c.issuer, c.reference, c.expires_on) is distinct from (v_new.issuer, v_new.reference, v_new.expires_on);
+    continue when exists (select 1 from social.chef_partner_checks c where c.partner_id = v_row.id and c.kind = v_new.kind
+      and (c.issuer, c.reference, c.expires_on) is not distinct from (v_new.issuer, v_new.reference, v_new.expires_on));
     insert into social.chef_partner_checks (partner_id, kind, state, issuer, reference, expires_on)
       values (v_row.id, v_new.kind, 'given', v_new.issuer, v_new.reference, v_new.expires_on);
   end loop;
@@ -205,6 +208,7 @@ begin
   end if;
   update social.chef_partners set listing = p_listing, details = p_details, rev = v_row.rev + 1,
       status = case when p_submit then 'submitted' else 'draft' end,
+      note = case when p_submit then '' else note end, -- answered with what was sent
       submitted_at = case when p_submit then pg_catalog.now() else submitted_at end,
       terms = case when p_submit then p_terms else terms end,
       terms_at = case when p_submit then pg_catalog.now() else terms_at end
@@ -225,6 +229,14 @@ begin
   if v_rev is null then raise exception 'chef_not_found'; end if;
   return v_rev;
 end $$;
+
+-- Ends a pause and closes the reports. Every report raises `rev`, so a reviewer closes only what was on the screen.
+create or replace function social.chef_partner_release(p_partner_id uuid, p_reviewer uuid) returns void
+  language sql set search_path = '' as $$
+  update social.chef_partners set held = null, held_why = '' where id = p_partner_id;
+  update social.chef_reports set closed_at = pg_catalog.now(), closed_by = p_reviewer
+    where partner_id = p_partner_id and closed_at is null;
+$$;
 
 -- The reviewer acts. p_rev is what the reviewer had on the screen: a newer row changes nothing.
 create or replace function social.chef_partner_review(p_reviewer uuid, p_partner_id uuid, p_rev integer,
@@ -269,7 +281,8 @@ begin
       raise exception 'chef_unchecked';
     end if;
     if exists (select 1 from social.chef_partner_checks c where c.partner_id = v_row.id and c.state = 'verified'
-        and c.kind in ('identity', 'background') and c.reference is distinct from v_row.details->>'legalName') then
+        and (c.kind = 'identity' or (c.kind = 'background' and v_row.listing->>'service' = 'home'))
+        and c.reference is distinct from v_row.details->>'legalName') then
       raise exception 'chef_other_name'; -- another legal name since the check: that person was never checked
     end if;
     update social.chef_partners set status = 'approved', live = listing, live_at = coalesce(live_at, pg_catalog.now()),
@@ -281,12 +294,11 @@ begin
     if v_note = '' then raise exception 'chef_note'; end if;
     update social.chef_partners set status = 'declined', note = v_note, live = null, live_at = null, featured = null,
       featured_why = null where id = v_row.id;
+    perform social.chef_partner_release(v_row.id, p_reviewer); -- a chef who is gone needs no pause
   elsif p_action = 'hold' then
-    update social.chef_partners set held = 'reviewer', note = v_note where id = v_row.id;
+    update social.chef_partners set held = 'reviewer', held_why = v_note where id = v_row.id;
   elsif p_action = 'release' then
-    update social.chef_partners set held = null, note = '' where id = v_row.id;
-    update social.chef_reports set closed_at = pg_catalog.now(), closed_by = p_reviewer
-      where partner_id = v_row.id and closed_at is null;
+    perform social.chef_partner_release(v_row.id, p_reviewer);
   elsif p_action = 'feature' then
     if v_row.live is null then raise exception 'chef_not_live'; end if;
     update social.chef_partners set featured = p_data->>'as', featured_why = p_data->>'why' where id = v_row.id;
@@ -299,11 +311,11 @@ begin
 end $$;
 
 -- The contact of a listed chef, and a note that this person asked for it today.
-create or replace function social.chef_partner_contact(p_user_id uuid, p_partner_id uuid) returns jsonb
+create or replace function social.chef_partner_contact(p_user_id uuid, p_partner_id uuid, p_states text[]) returns jsonb
   language plpgsql set search_path = '' as $$
 declare v_contact jsonb;
 begin
-  if not exists (select 1 from social.chef_partners_shown(p_partner_id)) then raise exception 'chef_not_found'; end if;
+  if not exists (select 1 from social.chef_partners_shown(p_states, p_partner_id)) then raise exception 'chef_not_found'; end if;
   select c.live->'contact' into v_contact from social.chef_partners c where c.id = p_partner_id;
   insert into social.chef_leads (user_id, partner_id, day)
     select p_user_id, p_partner_id, (pg_catalog.now() at time zone 'utc')::date
@@ -312,8 +324,8 @@ begin
   return v_contact;
 end $$;
 
--- A person reports a chef. True when that took the chef off the list. The same person cannot take the
--- same chef off twice: a later report still reaches the reviewer.
+-- A person reports a chef, on the list or not. True when that took the chef off the list. The same person cannot
+-- take the same chef off twice: a later report still reaches the reviewer, and so do the words of every report.
 create or replace function social.chef_partner_report(p_user_id uuid, p_partner_id uuid, p_kind text, p_detail text)
   returns boolean language plpgsql set search_path = '' as $$
 declare
@@ -325,11 +337,13 @@ begin
   v_hold := p_kind in ('illness', 'allergy', 'safety') and v_row.held is null
     and exists (select 1 from social.chef_leads l where l.user_id = p_user_id and l.partner_id = p_partner_id)
     and not exists (select 1 from social.chef_reports r
-      where r.user_id = p_user_id and r.partner_id = p_partner_id and r.closed_at is not null);
-  insert into social.chef_reports (user_id, partner_id, kind, detail) values (p_user_id, p_partner_id, p_kind, p_detail)
-    on conflict (user_id, partner_id, kind) where closed_at is null do update set detail = excluded.detail;
+      where r.user_id = p_user_id and r.partner_id = p_partner_id and r.held);
+  insert into social.chef_reports as r (user_id, partner_id, kind, detail, held)
+    values (p_user_id, p_partner_id, p_kind, p_detail, v_hold)
+    on conflict (user_id, partner_id, kind) where closed_at is null do update set held = r.held or excluded.held,
+      detail = left(concat_ws(E'\n', nullif(r.detail, ''), nullif(excluded.detail, '')), 1000);
+  update social.chef_partners set rev = rev + 1, held = case when v_hold then 'report' else held end where id = p_partner_id;
   if v_hold then
-    update social.chef_partners set held = 'report', rev = rev + 1 where id = p_partner_id;
     insert into social.chef_partner_events (partner_id, actor, action, detail)
       values (p_partner_id, null, 'report', jsonb_build_object('kind', p_kind));
   end if;
@@ -339,9 +353,9 @@ end $$;
 do $$
 declare f text;
 begin
-  foreach f in array array['chef_partner_missing(uuid, text)', 'chef_partners_shown(uuid)',
+  foreach f in array array['chef_partner_missing(uuid, text)', 'chef_partners_shown(text[], uuid)',
     'chef_partner_save(uuid, integer, jsonb, jsonb, jsonb, text, boolean)', 'chef_partner_away(uuid, boolean)',
-    'chef_partner_review(uuid, uuid, integer, text, jsonb)', 'chef_partner_contact(uuid, uuid)',
+    'chef_partner_release(uuid, uuid)', 'chef_partner_review(uuid, uuid, integer, text, jsonb)', 'chef_partner_contact(uuid, uuid, text[])',
     'chef_partner_report(uuid, uuid, text, text)'] loop
     execute 'revoke all on function social.' || f || ' from public, anon, authenticated';
     execute 'grant execute on function social.' || f || ' to service_role';

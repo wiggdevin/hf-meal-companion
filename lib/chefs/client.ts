@@ -6,8 +6,9 @@ import { accountFetch, currentAccountOrNull, isCurrent, onAccountGone, onAccount
 import { formatUnknownError } from "@/lib/errors/user-message";
 
 type Refused = { error?: string; message?: string };
-type Answer<T> = { ok: true; value: T } | { ok: false; off: boolean; words: string };
+type Answer<T> = { ok: true; value: T } | { ok: false; off: boolean; words: string; changed?: boolean };
 const AGAIN = "That didn't work. Check your connection and try again.";
+const LATEST = "This changed somewhere else. Here is the latest. Check it and try again.";
 
 export async function askChefs<T>(path: string, body?: object, h: AccountHandle | null = currentAccountOrNull()): Promise<Answer<T>> {
   if (!h) return { ok: false, off: false, words: AGAIN };
@@ -15,20 +16,22 @@ export async function askChefs<T>(path: string, body?: object, h: AccountHandle 
     const res = await accountFetch(h, `/api/chefs${path}`, body ? jsonInit("POST", body) : { cache: "no-store" }, { budget: "prefs" });
     const got = await readBodyOrEmpty<T & Refused>(h, res);
     if (res.ok && got) return { ok: true, value: got };
-    return { ok: false, off: got?.error === "chefs_unavailable" || got?.error === "not_found",
+    return { ok: false, changed: got?.error === "chef_changed", off: got?.error === "chefs_unavailable" || got?.error === "not_found",
       words: httpUserError(res, "Chefs", AGAIN, { code: got?.error, message: got?.message }) };
   } catch (e) { return { ok: false, off: false, words: formatUnknownError(e, { subject: "Chefs", fallback: AGAIN }) }; }
 }
 
-type State<T> = { data: T | null; off: boolean; error: string | null };
-const NOTHING = { data: null, off: false, error: null };
-/** One page's data. `send` posts, keeps the answer as the new data and returns null, or says in words what is wrong. */
+/** `clashes` counts the answers that were refused because the row had changed; a form on the old row starts again with it. */
+type State<T> = { data: T | null; off: boolean; error: string | null; clash: string | null; clashes: number };
+const NOTHING = { data: null, off: false, error: null, clash: null, clashes: 0 };
+/** One page's data. `send` posts, keeps the answer as the new data and returns null, or says in words what is wrong. When
+ *  the row had changed it reads the page again first, so the next try is made on what the person sees. */
 export function useChefs<T>(path: string) {
   const [state, setState] = useState<State<T>>(NOTHING);
   const read = useCallback((h: AccountHandle | null) => {
     void askChefs<T>(path, undefined, h).then((got) => {
       if (h && !isCurrent(h)) return;
-      setState((was) => (got.ok ? { ...NOTHING, data: got.value } : { data: was.data, off: got.off, error: got.words }));
+      setState((was) => (got.ok ? { ...NOTHING, data: got.value } : { ...was, off: got.off, error: got.words }));
     });
   }, [path]);
   useEffect(() => {
@@ -37,8 +40,14 @@ export function useChefs<T>(path: string) {
   }, [read]);
   const send = async (body: object): Promise<string | null> => {
     const h = currentAccountOrNull(), got = await askChefs<T>(path, body, h);
+    if (!got.ok && got.changed) {
+      const latest = await askChefs<T>(path, undefined, h);
+      if (!latest.ok) return got.words;
+      if (h && isCurrent(h)) setState((was) => ({ ...NOTHING, data: latest.value, clash: LATEST, clashes: was.clashes + 1 }));
+      return LATEST;
+    }
     if (!got.ok) return got.words;
-    if (h && isCurrent(h)) setState({ ...NOTHING, data: got.value });
+    if (h && isCurrent(h)) setState((was) => ({ ...NOTHING, data: got.value, clashes: was.clashes }));
     return null;
   };
   return { ...state, send, retry: () => { setState(NOTHING); read(currentAccountOrNull()); } };

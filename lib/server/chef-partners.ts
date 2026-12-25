@@ -6,7 +6,7 @@ import type { ChefMeInput, ChefReviewInput } from "@/lib/chefs/schema";
 import { checksFor, type ChefCheck, type ChefContact, type ChefDetails, type ChefDraft, type ChefList, type ChefListing, type ChefMe,
   type ChefPaper, type ChefStatus, type CheckKind, type CheckState, type FeaturedAs, type MyChef, type ReportKind, type ReviewChef,
   type ShownCheck, type ShownChef } from "@/lib/chefs/types";
-import { draftProblem } from "@/lib/chefs/words";
+import { draftProblem, wordsProblem } from "@/lib/chefs/words";
 import { HttpError } from "@/lib/server/auth";
 import { isMissingFunction, isMissingSchemaOrTable } from "@/lib/server/query-helpers";
 
@@ -15,12 +15,14 @@ const DAY_MS = 86_400_000;
 const LEAD_DAYS = 30;
 /** The database API answers at most 1,000 rows at once; a review page this long is read by nobody. */
 const REVIEW_ROWS = 100;
-const COLS = "id, user_id, status, listing, details, live, away, held, featured, featured_why, note, submitted_at, rev, "
+/** The chefs a person can still report: from the newest days they asked for a contact. */
+const LEAD_ROWS = 200;
+const COLS = "id, user_id, status, listing, details, live, away, held, held_why, featured, featured_why, note, submitted_at, rev, "
   + "chef_partner_checks (kind, state, issuer, reference, expires_on)";
 type CheckRow = { kind: CheckKind; state: CheckState; issuer: string | null; reference: string | null; expires_on: string | null };
 type Row = { id: string; user_id: string; status: ChefStatus; listing: ChefDraft["listing"]; details: Partial<ChefDetails>;
-  live: ChefListing | null; away: boolean; held: "report" | "reviewer" | null; featured: FeaturedAs | null; featured_why: string | null;
-  note: string; submitted_at: string | null; rev: number; chef_partner_checks: CheckRow[] };
+  live: ChefListing | null; away: boolean; held: "report" | "reviewer" | null; held_why: string;
+  featured: FeaturedAs | null; featured_why: string | null; note: string; submitted_at: string | null; rev: number; chef_partner_checks: CheckRow[] };
 type ShownRow = { id: string; live: ChefListing; featured: FeaturedAs | null; featured_why: string | null; checks: ShownCheck[] };
 
 /** Off everywhere until it is switched on. Off reads as "there is no such page". */
@@ -34,8 +36,7 @@ export function assertChefReviewer(userId: string, env: Env = process.env): void
   if (!isChefReviewer(userId, env)) throw new HttpError(404, "not_found", "There is nothing here.");
 }
 /** Food rules differ by state, so a state is closed until somebody read its rules. Taking one out hides its chefs at once. */
-const isOpenState = (state: string, env: Env = process.env): boolean =>
-  (env.CHEF_STATES ?? "").split(",").some((s) => s.trim() === state);
+const openStates = (env: Env = process.env): string[] => (env.CHEF_STATES ?? "").split(",").map((s) => s.trim());
 
 const SAID: Record<string, [status: number, message: string]> = {
   chef_not_found: [404, "This chef is not listed right now."],
@@ -70,32 +71,36 @@ async function call<T>(admin: SupabaseClient, name: string, args: object = {}): 
 const partners = (admin: SupabaseClient) => admin.schema("social").from("chef_partners");
 const utcDay = (ms = Date.now()) => new Date(ms).toISOString().slice(0, 10);
 /** Who is on the list right now. Everything that says "listed" asks here. */
-const shownRows = async (admin: SupabaseClient, id: string | null = null) =>
-  (await call<ShownRow[]>(admin, "chef_partners_shown", { p_partner_id: id })).filter((r) => isOpenState(r.live.state));
+const shownRows = (admin: SupabaseClient, id: string | null = null) =>
+  call<ShownRow[]>(admin, "chef_partners_shown", { p_states: openStates(), p_partner_id: id });
 const featuredOf = (r: Pick<Row, "featured" | "featured_why">): ShownChef["featured"] =>
   r.featured && r.featured_why ? { as: r.featured, why: r.featured_why } : null;
 
 export async function listChefs(admin: SupabaseClient, userId: string): Promise<ChefList> {
-  const [rows, own] = await Promise.all([shownRows(admin), partners(admin).select("id").eq("user_id", userId).maybeSingle<{ id: string }>()]);
+  const [rows, own, leads] = await Promise.all([shownRows(admin), partners(admin).select("id").eq("user_id", userId).maybeSingle<{ id: string }>(),
+    admin.schema("social").from("chef_leads").select("chef_partners (id, live)").eq("user_id", userId).order("day", { ascending: false })
+      .limit(LEAD_ROWS).returns<{ chef_partners: Pick<Row, "id" | "live"> }[]>()]);
   if (own.error) fail("chef_partners", own.error);
+  if (leads.error) fail("chef_leads", leads.error);
+  const asked = new Map(leads.data.flatMap(({ chef_partners: { id, live } }): [string, string][] =>
+    (live && !rows.some((r) => r.id === id) ? [[id, live.name]] : [])));
   const chefs = rows.map(({ id, live, checks, ...r }) => ({
     id, mine: own.data?.id === id, name: live.name, service: live.service, city: live.city, state: live.state, about: live.about,
     styles: live.styles, weekFrom: live.weekFrom, weekTo: live.weekTo,
     featured: featuredOf(r), checks: checks.filter((c) => checksFor(live.service).includes(c.kind)),
   }));
-  return { chefs, applied: own.data !== null, reviewer: isChefReviewer(userId) };
+  return { chefs, asked: [...asked].map(([id, name]) => ({ id, name })), applied: own.data !== null, reviewer: isChefReviewer(userId) };
 }
-export async function chefContact(admin: SupabaseClient, userId: string, id: string): Promise<ChefContact> {
-  if ((await shownRows(admin, id)).length === 0) throw new HttpError(404, "chef_not_found", SAID.chef_not_found[1]);
-  return call<ChefContact>(admin, "chef_partner_contact", { p_user_id: userId, p_partner_id: id });
-}
+export const chefContact = (admin: SupabaseClient, userId: string, id: string) =>
+  call<ChefContact>(admin, "chef_partner_contact", { p_user_id: userId, p_partner_id: id, p_states: openStates() });
 export const reportChef = (admin: SupabaseClient, userId: string, id: string, kind: ReportKind, detail: string) =>
   call<boolean>(admin, "chef_partner_report", { p_user_id: userId, p_partner_id: id, p_kind: kind, p_detail: detail });
 
-/** For the screen only: what still stands between this application and the list. The database decides. */
+/** For the screen only: what still stands between this application and the list. The database decides (`chef_partner_missing`). */
 function missingOf(service: ChefListing["service"] | undefined, checks: CheckRow[], today: string): CheckKind[] {
-  return service ? checksFor(service).filter((kind) =>
-    !checks.some((c) => c.kind === kind && c.state === "verified" && (c.expires_on === null || c.expires_on >= today))) : [];
+  const person = checks.find((c) => c.kind === "identity" && c.state === "verified")?.reference;
+  return service ? checksFor(service).filter((kind) => !checks.some((c) => c.kind === kind && c.state === "verified"
+    && (c.expires_on === null || c.expires_on >= today) && (kind !== "background" || c.reference === person))) : [];
 }
 function view(r: Row, listed: boolean): MyChef {
   const checks: ChefCheck[] = r.chef_partner_checks.map(({ expires_on, ...c }) => ({ ...c, expiresOn: expires_on }));
@@ -105,7 +110,7 @@ function view(r: Row, listed: boolean): MyChef {
     .map(({ kind, issuer, reference, expiresOn }) => ({ kind, issuer, reference, expiresOn }));
   return { rev: r.rev, status: r.status, listing: r.listing, details: r.details, papers, checks,
     missing: missingOf(r.listing.service, r.chef_partner_checks, utcDay()), live: r.live !== null, listed, away: r.away,
-    held: r.held !== null, note: r.note };
+    held: r.held !== null, note: r.held ? r.held_why : r.note };
 }
 export async function myChef(admin: SupabaseClient, userId: string): Promise<ChefMe> {
   const reviewer = isChefReviewer(userId);
@@ -113,44 +118,58 @@ export async function myChef(admin: SupabaseClient, userId: string): Promise<Che
   if (error) fail("chef_partners", error);
   if (!row) return { chef: null, leads: 0, reviewer };
   const [shown, leads] = await Promise.all([row.live ? shownRows(admin, row.id) : [],
-    admin.schema("social").from("chef_leads").select("day", { count: "exact", head: true }).eq("partner_id", row.id)
-      .gte("day", utcDay(Date.now() - LEAD_DAYS * DAY_MS))]);
+    admin.schema("social").from("chef_leads").select("user_id").eq("partner_id", row.id)
+      .gte("day", utcDay(Date.now() - LEAD_DAYS * DAY_MS)).returns<{ user_id: string }[]>()]);
   if (leads.error) fail("chef_leads", leads.error);
-  return { chef: view(row, shown.length > 0), leads: leads.count ?? 0, reviewer };
+  // A count of people and never who: one person can ask on more than one day.
+  return { chef: view(row, shown.length > 0), leads: new Set(leads.data.map((l) => l.user_id)).size, reviewer };
 }
 export async function saveChef(admin: SupabaseClient, userId: string, input: Exclude<ChefMeInput, { action: "away" }>): Promise<number> {
   const send = input.action === "send";
   const wrong = draftProblem(input, utcDay(), send);
   if (wrong) throw new HttpError(400, "chef_words", wrong);
   const { state } = input.listing;
-  if (state && !isOpenState(state)) throw new HttpError(400, "chef_state", `We can't list chefs in ${state} yet. We read each state's food rules first.`);
+  if (state && !openStates().includes(state)) throw new HttpError(400, "chef_state", `We can't list chefs in ${state} yet. We read each state's food rules first.`);
   return call<number>(admin, "chef_partner_save", { p_user_id: userId, p_rev: input.rev, p_listing: input.listing, p_details: input.details,
     p_papers: input.papers, p_terms: send ? input.terms : null, p_submit: send });
 }
 export const setChefAway = (admin: SupabaseClient, userId: string, away: boolean) =>
   call<number>(admin, "chef_partner_away", { p_user_id: userId, p_away: away });
 
-/** Everything that was sent at least once, what waits first. A draft nobody sent is the chef's own business. */
+/** Everything that was sent at least once, what waits first. A draft nobody sent is the chef's own business. What waits is
+ *  read on its own, the longest wait first, so newer rows never crowd a report or an application out. A reviewer who is also
+ *  a chef does not read the reports about their own listing: the person who wrote one was promised that. */
 export async function chefsToReview(admin: SupabaseClient, reviewerId: string): Promise<ReviewChef[]> {
-  const [rows, shown, reports] = await Promise.all([
-    partners(admin).select(COLS).not("submitted_at", "is", null).order("submitted_at", { ascending: false }).limit(REVIEW_ROWS).returns<Row[]>(),
-    shownRows(admin),
-    admin.schema("social").from("chef_reports").select("partner_id, kind, detail, created_at").is("closed_at", null)
-      .order("created_at", { ascending: false }).limit(REVIEW_ROWS)
-      .returns<{ partner_id: string; kind: ReportKind; detail: string; created_at: string }[]>(),
-  ]);
-  if (rows.error) fail("chef_partners", rows.error);
+  const reports = await admin.schema("social").from("chef_reports").select("partner_id, kind, detail, created_at").is("closed_at", null)
+    .order("created_at", { ascending: true }).limit(REVIEW_ROWS)
+    .returns<{ partner_id: string; kind: ReportKind; detail: string; created_at: string }[]>();
   if (reports.error) fail("chef_reports", reports.error);
+  const reported = [...new Set(reports.data.map((r) => r.partner_id))];
+  const sent = (oldestFirst: boolean) => partners(admin).select(COLS).not("submitted_at", "is", null)
+    .order("submitted_at", { ascending: oldestFirst }).limit(REVIEW_ROWS);
+  const [urgent, waiting, newest, shown] = await Promise.all([
+    sent(true).or(["held.not.is.null", ...(reported.length > 0 ? [`id.in.(${reported.join(",")})`] : [])].join(",")).returns<Row[]>(),
+    sent(true).eq("status", "submitted").returns<Row[]>(), sent(false).returns<Row[]>(), shownRows(admin)]);
+  const rows = new Map<string, Row>();
+  for (const part of [urgent, waiting, newest]) {
+    if (part.error) fail("chef_partners", part.error);
+    for (const row of part.data) rows.set(row.id, row);
+  }
   const listed = new Set(shown.map((s) => s.id));
-  const all = rows.data.map((r): ReviewChef => ({ ...view(r, listed.has(r.id)), id: r.id, mine: r.user_id === reviewerId,
-    submittedAt: r.submitted_at, heldBy: r.held, liveName: r.live?.name ?? null, featured: featuredOf(r),
-    reports: reports.data.filter((p) => p.partner_id === r.id).map(({ kind, detail, created_at }) => ({ kind, detail, at: created_at })) }));
+  const all = [...rows.values()].map((r): ReviewChef => {
+    const mine = r.user_id === reviewerId;
+    return { ...view(r, listed.has(r.id)), id: r.id, mine, submittedAt: r.submitted_at, heldBy: mine && r.held ? "reviewer" : r.held,
+      liveName: r.live?.name ?? null, featured: featuredOf(r), reports: mine ? [] : reports.data.filter((p) => p.partner_id === r.id)
+        .map(({ kind, detail, created_at }) => ({ kind, detail, at: created_at })) };
+  });
   const urgency = (c: ReviewChef) => (c.heldBy === "report" || c.reports.length > 0 ? 0 : c.status === "submitted" ? 1 : 2);
   return all.sort((a, b) => urgency(a) - urgency(b));
 }
 export function reviewChef(admin: SupabaseClient, reviewerId: string, { id, rev, action, ...data }: ChefReviewInput): Promise<number> {
-  const said = action === "verify" && "expiresOn" in data && data.expiresOn && data.expiresOn < utcDay();
-  if (said) throw new HttpError(400, "chef_expired", "This end date has already passed.");
+  if ("expiresOn" in data && data.expiresOn && data.expiresOn < utcDay()) throw new HttpError(400, "chef_expired", "This end date has already passed.");
+  // The line on a featured card is the app speaking, so it holds to the same rule as the chef's own words.
+  const wrong = "why" in data ? wordsProblem(data.why) : null;
+  if (wrong) throw new HttpError(400, "chef_words", wrong);
   return call<number>(admin, "chef_partner_review", { p_reviewer: reviewerId, p_partner_id: id, p_rev: rev,
     p_action: action === "unfeature" ? "feature" : action, p_data: data });
 }

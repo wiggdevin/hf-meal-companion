@@ -37,8 +37,9 @@ export type ShownCheck = { kind: CheckKind; checkedOn: string; expiresOn: string
 export type ShownChef = ChefListing & {
   id: string; mine: boolean; featured: { as: FeaturedAs; why: string } | null; checks: ShownCheck[];
 };
-/** The page of chefs, and what this account may open from it. */
-export type ChefList = { chefs: ShownChef[]; applied: boolean; reviewer: boolean };
+/** The page of chefs, and what this account may open from it. `asked`: chefs whose contact this person got before and who
+ *  are not on the list now. They can still be reported. */
+export type ChefList = { chefs: ShownChef[]; asked: Pick<ShownChef, "id" | "name">[]; applied: boolean; reviewer: boolean };
 export type ChefCheck = { kind: CheckKind; state: CheckState; issuer: string | null; reference: string | null; expiresOn: string | null };
 /** A chef's own row, as the chef sees it. `live`: an approved copy exists. `listed`: people can see it right now. */
 export type MyChef = ChefDraft & {

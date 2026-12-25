@@ -6,7 +6,7 @@ import ListRow from "@/components/ui/ListRow";
 import Notice from "@/components/ui/Notice";
 import Tag, { type TagTone } from "@/components/ui/Tag";
 import type { ChefStep } from "@/lib/chefs/form";
-import { CHECK_LABELS, dayText, priceText } from "@/lib/chefs/labels";
+import { CHECK_LABELS, COOKS_AT, dayText, priceText } from "@/lib/chefs/labels";
 import { checksFor, PAPERS, type CheckKind, type MyChef } from "@/lib/chefs/types";
 
 const listOf = (kinds: CheckKind[]) => new Intl.ListFormat("en-US").format(kinds.map((k) => CHECK_LABELS[k].toLowerCase().replace("id", "ID")));
@@ -39,6 +39,8 @@ export default function MyListing({ chef, leads, send, onOpen }: {
   const rows: [step: ChefStep, title: string, meta: string][] = [
     ["basics", listing.name ?? "Your name", listing.weekFrom && listing.weekTo ? priceText({ weekFrom: listing.weekFrom, weekTo: listing.weekTo }) : ""],
     ["food", "Your food", listing.about ?? ""], ["contact", "How people reach you", listing.contact?.value ?? ""],
+    ["service", "Where you cook", listing.service ? COOKS_AT[listing.service] : ""],
+    ["person", "Your legal name and phone", chef.details.legalName ?? ""],
   ];
   return <>
     <CardFrame as="section" size="lg" title={title}>

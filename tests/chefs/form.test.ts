@@ -1,5 +1,7 @@
 /** The chef application on the phone: which step comes next and what is sent. */
 import { describe, expect, it } from "vitest";
+import { chefMeSchema } from "@/lib/chefs/schema";
+import { CHEF_TERMS } from "@/lib/chefs/terms";
 import { draftOf, formOf, nextStep, stepDone, stepsFor, type ChefForm } from "@/lib/chefs/form";
 import { draftProblem } from "@/lib/chefs/words";
 
@@ -36,6 +38,14 @@ describe("the chef application", () => {
     const text = { ...HOME.text, "kitchen.issuer": "Test county", "kitchen.reference": "K-1", "kitchen.expiresOn": "2027-05-01" };
     expect(draftOf({ ...HOME, service: "delivery", text }).papers.map((p) => p.kind)).toEqual(["food_safety", "kitchen", "insurance"]);
     expect(draftOf({ ...HOME, text }).papers.map((p) => p.kind)).toEqual(["food_safety", "insurance"]);
+  });
+  it("cleans pasted text, so the server takes what the phone took", () => {
+    const pasted = { ...HOME, text: { ...HOME.text, name: "\u202eTest\u200b Kitchen\u2028", city: "\u200b",
+      about: "Slow stews\tand rice bowls 👨\u200d🍳\r\ncooked in your kitchen." } };
+    const { listing, details, papers } = draftOf(pasted);
+    expect([listing.name, listing.city, listing.about]).toEqual(["Test Kitchen", undefined, "Slow stews and rice bowls 👨\u200d🍳\ncooked in your kitchen."]);
+    expect(stepDone("basics", pasted)).toBe(false);
+    expect(chefMeSchema.safeParse({ action: "send", rev: 1, listing, details, papers, terms: CHEF_TERMS }).success).toBe(true);
   });
   it("reads a saved draft back as the same form, and the whole form is ready to send", () => {
     const draft = draftOf(HOME);
