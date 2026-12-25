@@ -151,6 +151,11 @@ describe("readWeek", () => {
     mocks.eligible.mockRejectedValueOnce(new Error("offline")); await expect(week.holds()).rejects.toThrow("offline");
     noteFoodRulesChanged(); holdStore([F.chicken, F.rice]);
     expect(await week.holds()).toBe(false);
+    // The rules moved again and again while it read: nothing is offered. Once is no reason to stop.
+    const moving = (times: number) => { let left = times; const { store: s, eligible } = { store: holdStore([F.chicken, F.rice]), eligible: mocks.eligible.getMockImplementation()! }; void s;
+      mocks.pantry.mockImplementation(async () => { if (left-- > 0) noteFoodRulesChanged(); return []; }); mocks.eligible.mockImplementation(async () => { const set = await eligible(); await Promise.resolve(); return set; }); };
+    moving(1); expect((await (await readWeek(account, TODAY)).parts(3)).length).toBeGreaterThan(0);
+    moving(9); await expect(readWeek(account, TODAY).then((w) => w.parts(3))).rejects.toThrow("read again");
     await expect(week.parts(3)).rejects.toThrow("read again");
   });
   it("marks a starred food that was not checked itself, also when another food of its family was", async () => {

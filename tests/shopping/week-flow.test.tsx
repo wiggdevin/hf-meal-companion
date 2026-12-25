@@ -268,7 +268,7 @@ describe("saving the list", () => {
     expect(fx.saveStore.mock.invocationCallOrder[0]).toBeLessThan(m.ports.create.mock.invocationCallOrder[0]);
     expect(m.ports.create.mock.calls.map(([draft]) => [draft.startDate, draft.endDate, draft.people])).toEqual([[TODAY, "2026-12-20", 1]]);
     expect(sent(m.ports)).toEqual(week("n/2"));
-    expect(m.ports.add.mock.calls[1][4]).toEqual({ note: "About 3.5 lb cooked · 7 meals", storePlaceId: "n/2", suggested: true, identity: null });
+    expect(m.ports.add.mock.calls[1][4]).toEqual({ note: "About 3.5 lb cooked · 7 meals", storePlaceId: "n/2", suggested: true, identity: expect.objectContaining({ foodRefId: null, variantKey: "offered:chicken breast" }) });
     expect([m.onSaved.mock.calls, m.onClose.mock.calls]).toEqual([[["list-1"]], []]);
     sheet("Your list is ready"); expect(screen.getByText("3 things to get at Alder Market")).toBeTruthy();
   });
@@ -446,6 +446,7 @@ describe("the ready step", () => {
     fireEvent.click(screen.getByRole("link", { name: "Instacart" })); await settle(); expect(writeText.mock.calls).toEqual([["Milk"]]);
     await m.page({ lines: [shopLine({ name: "Miso", ruleMark: UNSURE })], onRecheck });
     expect([screen.queryByRole("link", { name: "Instacart" }), screen.getByText(/^Not copied/).textContent]).toEqual([null, "Not copied, because of your food rules: Miso. It is marked on your list."]);
+    await m.page({ lines: [shopLine({ name: "Milk", checked: true })], onRecheck }); expect(screen.queryByText("Get it delivered")).toBeNull();
   });
 
   it("offers no service when the check failed, and checks again on a tap and when the person comes back", async () => {
@@ -456,6 +457,15 @@ describe("the ready step", () => {
     }
     expect([screen.queryByRole("alert"), screen.getByRole("link", { name: "Instacart" })]).toEqual([null, expect.anything()]);
     await act(async () => { document.dispatchEvent(new Event("visibilitychange")); }); await settle(); expect(onRecheck).toHaveBeenCalledTimes(4);
+    await act(async () => { noteFoodRulesChanged(); }); await settle(); expect(onRecheck).toHaveBeenCalledTimes(5);
+  });
+
+  it("checks the list again when the person comes back from the store step", async () => {
+    const hold = held(), onRecheck = vi.fn(async () => { await hold.wait; return true; }).mockResolvedValueOnce(true);
+    await mount({ start: "ready", periodId: "list-7", store: savedAt(WHOLE), stores: [savedAt(WHOLE)], lines: [shopLine({ name: "Milk", storePlaceId: WHOLE.id })], onRecheck });
+    expect(screen.getByRole("link", { name: "Instacart" })).toBeTruthy(); await tap("Change store"); await tap("Shop here"); sheet("Your list is ready");
+    expect([screen.queryByRole("link", { name: "Instacart" }), screen.getByText("Checking your list…"), onRecheck.mock.calls.length]).toEqual([null, expect.anything(), 2]);
+    await hold.answer(); expect(screen.getByRole("link", { name: "Instacart" })).toBeTruthy();
   });
 
   it("changes the store in the same sheet", async () => {

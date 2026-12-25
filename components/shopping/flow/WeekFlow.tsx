@@ -108,9 +108,9 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
     let live = true;
     const say = (state: "done" | "failed") => { if (live) setCheck((c) => ({ ...c, state })); };
     recheck.current().then((ok) => say(ok ? "done" : "failed"), () => say("failed"));
-    const back = () => { if (document.visibilityState === "visible") checkAgain(); };
+    const back = () => { if (document.visibilityState === "visible") checkAgain(); }, off = onFoodRulesChanged(checkAgain);
     document.addEventListener("visibilitychange", back);
-    return () => { live = false; document.removeEventListener("visibilitychange", back); };
+    return () => { live = false; off(); document.removeEventListener("visibilitychange", back); };
   }, [check.n, step]);
   const trip = search.phase.kind === "map" ? pickTrip(search.phase.stores, new Set(stores.map((s) => s.placeId)), wanted ?? chosen?.id) : null;
   // The pressed button is gone after a step: the keyboard and the screen reader go on at the top of the new one.
@@ -190,7 +190,7 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
     if (!mounted.current) return false;
     setChosen(at && { id: at.id, name: at.name, lat: at.lat, lon: at.lon });
     if (missed.length) { setProblem(`${missed.length} ${missed.length === 1 ? "food" : "foods"} did not move to ${at?.name}. Try again.`); return false; }
-    setStep("ready");
+    checkAgain(); setStep("ready");
     return true;
   }
   /** The food rules, asked for once more just before the foods are saved. False when a picked food has another verdict now. */

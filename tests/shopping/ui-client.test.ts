@@ -61,7 +61,8 @@ describe("shopping client requests and ruleMark wire validation", () => {
     const patched = async (line: Partial<ShoppingLine>, change: Parameters<typeof patchShoppingLine>[1]) => {
       const s = stubJson(200, { line: { id: "m1" } }); await patchShoppingLine({ id: "m1", periodId: "p1", revision: 1, name: "Miso", origin: "manual", identity, ...line } as ShoppingLine, change); return sentCall(s).body.patch;
     };
-    expect(await patched({}, { name: "Peanut butter" })).toEqual({ name: "Peanut butter", identity: null });
+    expect(await patched({}, { name: "Peanut butter" })).toEqual({ name: "Peanut butter", identity: null, purchaseConversionStatus: "unknown" });
+    expect(await patched({ identity: null, purchaseConversionStatus: "estimated" }, { name: "Protein bar" })).toEqual({ name: "Protein bar", identity: null, purchaseConversionStatus: "unknown" });
     expect([await patched({}, { name: "Miso" }), await patched({}, { checked: true }), await patched({ identity: null }, { name: "Tea" }), await patched({ origin: "plan" }, { name: "Tea" })])
       .toEqual([{ name: "Miso" }, { checked: true }, { name: "Tea" }, { name: "Tea" }]);
   });

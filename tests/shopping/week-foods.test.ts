@@ -120,19 +120,19 @@ describe("weekFoods: food rules", () => {
 
 describe("weekFoods: the record a line keeps", () => {
   const ref = (foodRefId: string) => ({ foodRefId, foodDbId: null, catalogFoodRevisionId: null, purchaseState: "as_purchased" as const, variantKey: "as_purchased" });
-  const nameOnly = (variantKey: string) => ({ ...ref("x"), foodRefId: null, variantKey });
+  const nameOnly = (variantKey: string) => ({ ...ref("x"), foodRefId: null, variantKey }), key = (id: { foodRefId: string | null; foodDbId?: string | null; variantKey: string }) => id.foodRefId ?? id.foodDbId ?? id.variantKey;
   it("is the food's own, and for a marked food the one its mark came from", () => {
     const got = week({
-      parts: [part("Tahini", { identity: ref("fine") }), part("tahini", { identity: ref("unsure"), mark: UNKNOWN }), part("Rice"), part("Rice", { identity: ref("rice") })],
+      parts: [part("Tahini", { identity: ref("fine") }), part("tahini", { identity: ref("unsure"), mark: UNKNOWN }), part("Rice"), part("Rice", { identity: ref("rice") }), part("Oats")],
       liked: [like("Miso", { identity: ref("miso"), mark: UNKNOWN }), like("Kale", { identity: { ...ref("x"), foodRefId: null, foodDbId: "kale-raw" } })],
     });
-    expect(Object.fromEntries([...got.foods, ...got.more].map((f) => [f.name, f.identity?.foodRefId ?? f.identity?.foodDbId])))
-      .toEqual({ Tahini: "unsure", Rice: "rice", Miso: "miso", Kale: "kale-raw" });
+    expect(Object.fromEntries([...got.foods, ...got.more].map((f) => [f.name, key(f.identity)])))
+      .toEqual({ Tahini: "unsure", Rice: "rice", Oats: "offered:oats", Miso: "miso", Kale: "kale-raw" });
   });
   it("is only a name for a food that has a mark and no record, so the list goes on saying that it was not checked", () => {
-    const got = week({ parts: [part("Tahini", { mark: UNKNOWN }), part("tahini", { identity: ref("fine") }), part("Oats")],
+    const got = week({ parts: [part("Tahini", { mark: UNKNOWN }), part("tahini", { identity: ref("fine") })],
       liked: [like("Miso", { mark: UNKNOWN, identity: { ...ref("x"), foodRefId: null, foodDbId: "miso" } })] });
-    expect(Object.fromEntries([...got.foods, ...got.more].map((f) => [f.name, f.identity]))).toEqual({ Tahini: nameOnly("tahini"), Oats: null, Miso: nameOnly("miso") });
+    expect(Object.fromEntries([...got.foods, ...got.more].map((f) => [f.name, f.identity]))).toEqual({ Tahini: nameOnly("tahini"), Miso: nameOnly("miso") });
   });
 });
 

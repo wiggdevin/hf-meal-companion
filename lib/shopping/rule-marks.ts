@@ -11,6 +11,7 @@ import { EMPTY_PROFILE, evaluatePolicy, type ConstraintProfile, type PolicyVerdi
 import { reasonFragment } from "@/lib/policy/reason-words";
 import { unknownAllergenFragment } from "@/lib/policy/held-allergens";
 import type { RuleMark } from "@/lib/types";
+import { OFFERED_NAME } from "./name-key";
 import { rawPurchaseName } from "./purchase-form";
 import type { IngredientIdentity, ShoppingLine } from "./types";
 
@@ -87,7 +88,7 @@ function offeredMark(item: MarkableItem, name: string, texts: readonly string[],
   const flags = context.evidence.preferenceFlags, foodDbId = item.identity?.foodDbId ?? null;
   if (!hasActiveRules(profile, avoid, flags)) return null;
   // Saved as a name and nothing else: the phone could not check it, and there is no more to read here.
-  if (item.identity && !foodDbId) return unchecked(name);
+  if (item.identity && !foodDbId && !item.identity.variantKey.startsWith(OFFERED_NAME)) return unchecked(name);
   const bundled = foodDbId ? bundledVerdict(foodDbId, profile, avoid, flags) : null;
   if (bundled?.verdict === "blocked") return { verdict: "blocked", reason: blockedWords(name, bundled) };
   if (bundled) return bundled.verdict === "allowed" ? null : { verdict: "unknown", reason: unknownWords(name, bundled) };

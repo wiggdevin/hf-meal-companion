@@ -37,6 +37,11 @@ describe("an offered food without an account record", () => {
     expect(shoppingRuleMark({ name: "Miso", ...suggested(nameOnly) }, peanut)).toEqual({ verdict: "unknown", reason: "We couldn't check Miso against your food rules." });
     expect(verdict("Peanut butter", tapped(nameOnly), peanut)).toBe("blocked");
   });
+  it("is read by its name when the phone found it fine and has no record of it", () => {
+    const fine = (name: string) => tapped(record({ variantKey: `offered:${name.toLowerCase()}` }));
+    expect(["Broccoli", "Protein bar", "Peanut butter"].map((name) => verdict(name, fine(name), peanut))).toEqual([null, "unknown", "blocked"]);
+    expect(verdict("Protein bar", fine("Protein bar"), free)).toBeNull();
+  });
   it("is unknown when a part of the rules could not be read", () => {
     const noEvidence = ruleCtx({ avoid_allergens: ["peanut"] }, { evidenceStatus: "unavailable" });
     for (const context of [UNAVAILABLE_CONTEXT, noEvidence, { ...peanut, avoid: null }, { ...peanut, profile: null }]) {

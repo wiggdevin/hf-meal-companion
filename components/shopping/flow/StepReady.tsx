@@ -20,7 +20,8 @@ const copy = async (text: string) => {
 /** Step 3: the list is saved. Go there, or have it brought. Nothing is ordered here, and the copy never says so. */
 export default function StepReady({ count, country, store, check, onCheck, text, held, onChangeStore }: StepReadyProps) {
   const [copied, setCopied] = useState<{ name: string; ok: boolean } | null>(null);
-  const services = deliveryServices(country, store?.name ?? null);
+  // With every food in the cart already, there is nothing to bring.
+  const services = check === "done" && text === "" && held.length === 0 ? [] : deliveryServices(country, store?.name ?? null);
   const spot = store && store.lat !== null && store.lon !== null ? { lat: store.lat, lon: store.lon } : null;
   return <div className="flex flex-col gap-5">
     <div className="week-done">

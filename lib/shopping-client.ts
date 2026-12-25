@@ -94,9 +94,9 @@ export async function createShoppingPeriod(draft: ShoppingDraft, requestId = cry
   return (await shoppingRequest<{ period: ShoppingPeriod }>("/api/shopping/periods", jsonInit("POST", { period: draft, requestId }), "commit", account)).period;
 }
 export async function patchShoppingLine(line: ShoppingLine, change: ShoppingLinePatch): Promise<ShoppingLine> {
-  // Another name is another food: the record of the first one would answer for it at the food rules.
-  const renamed = change.name !== undefined && change.name !== line.name && line.origin === "manual" && line.identity !== null;
-  const patch = renamed ? { ...change, identity: null } : change;
+  // Another name is another food, and it is the person's own: the record of the first one would answer for it at the food rules.
+  const renamed = change.name !== undefined && change.name !== line.name && line.origin === "manual" && (line.identity !== null || line.purchaseConversionStatus === "estimated");
+  const patch = renamed ? { ...change, identity: null, purchaseConversionStatus: "unknown" } : change;
   return withRuleMark((await shoppingRequest<{ line: ShoppingLine }>(
     `${periodPath(line.periodId)}/lines/${encodeURIComponent(line.id)}`,
     jsonInit("PATCH", { expectedRevision: line.revision, requestId: crypto.randomUUID(), patch }), "commit")).line);

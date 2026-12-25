@@ -20,7 +20,7 @@ import { isPantryStockFresh } from "@/lib/shopping/aggregate";
 import { pantryAmountCounts } from "@/lib/shopping/focus";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import type { IngredientIdentity } from "@/lib/shopping/types";
-import { OZ_G, usesMetric, weekKey, type HomeStock, type LikedFood, type PlannedPart } from "@/lib/shopping/week/foods";
+import { isCooked, OZ_G, usesMetric, weekKey, type HomeStock, type LikedFood, type PlannedPart } from "@/lib/shopping/week/foods";
 import { loadStore } from "@/lib/store";
 import { todayResolveInputs } from "@/lib/today/resolve-inputs";
 import type { ResolvedDay, RuleMark, Store } from "@/lib/types";
@@ -93,6 +93,11 @@ function rulesStamp({ foods, settings }: Store, eligible: StampedEligibleSet): s
 class RulesMoved extends Error { constructor() { super("Your food rules must be read again."); this.name = "RulesMoved"; } }
 /** Throws when the food rules or the planned recipes cannot be read: an unchecked food is never offered as fine. */
 export async function readWeek(account: AccountHandle, today: string): Promise<WeekKnown> {
+  const first = await readOnce(account, today).catch((cause) => { if (cause instanceof RulesMoved) return null; throw cause; });
+  // The read itself can bring news of the rules, from another device or on the first visit. Then it counts for nothing, and one more is made.
+  return first && !first.moved() ? first.week : (await readOnce(account, today)).week;
+}
+async function readOnce(account: AccountHandle, today: string): Promise<{ week: WeekKnown; moved: () => boolean }> {
   const store = loadStore(), { foods, settings } = store, all = Object.values(foods);
   const [eligible, favorites, taste, pantry] = await Promise.all([
     loadEligibleLocalFoodIds(account, foods), orElse(listFavorites(), []), loadTaste({ account }), orElse(listPantry(), []),
@@ -110,7 +115,7 @@ export async function readWeek(account: AccountHandle, today: string): Promise<W
   for (const f of admitted ?? []) hold(f.name, false, record(null, bundledIdOf(f.id)));
   const recordOf = (name: string) => {
     const rows = records.get(weekKey(name)) ?? [];
-    return (rows.find((r) => r.name === name) ?? rows.find((r) => r.marked) ?? rows[0])?.identity;
+    return (rows.find((r) => r.name === name && r.marked) ?? rows.find((r) => r.name === name) ?? rows.find((r) => r.marked) ?? rows[0])?.identity;
   };
   const avoids = localAvoids(foods), markOf = (name: string) => componentRuleMark({ name }, foods, view, admitted);
   const roleOf = (name: string) => all.find((f) => f.status !== "avoid" && sameBaseName(f.name, name))?.role ?? null;
@@ -149,7 +154,7 @@ export async function readWeek(account: AccountHandle, today: string): Promise<W
   };
   // Starters are safe only when the rules this phone holds are the ones the server checked.
   if (view && !liked.length && !(await parts(7)).length) liked.push(...await orElse(starters(account, store), []));
-  return {
+  const week: WeekKnown = {
     today, parts, liked, avoid: [...avoids.families].filter((name): name is string => typeof name === "string"),
     metric: usesMetric(settings),
     holds: async () => {
@@ -158,6 +163,7 @@ export async function readWeek(account: AccountHandle, today: string): Promise<W
       return !eligible.revoked && rulesStamp(now, again) === stamp;
     },
     pantry: pantry.filter((i) => pantryAmountCounts(i.confirmedGrams)).map((i): HomeStock =>
-      ({ name: i.name, grams: i.confirmedGrams, fresh: isPantryStockFresh(i, today), cooked: i.identity.purchaseState === "cooked" })),
+      ({ name: i.name, grams: i.confirmedGrams, fresh: isPantryStockFresh(i, today), cooked: isCooked({ name: i.name, cooked: i.identity.purchaseState === "cooked" || undefined }) })),
   };
+  return { week, moved: () => eligible.revoked };
 }

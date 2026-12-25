@@ -4,6 +4,7 @@ import { aisleOf, aisleRank, type Aisle } from "@/lib/foods/aisle";
 import { baseFoodName, foldPlural } from "@/lib/foods/base-name";
 import { isPlainTapWater, rawPurchaseName } from "@/lib/shopping/purchase-form";
 import { boughtName } from "@/lib/shopping/quick-add";
+import { OFFERED_NAME } from "@/lib/shopping/name-key";
 import type { IngredientIdentity } from "@/lib/shopping/types";
 import type { RuleMark, Settings } from "@/lib/types";
 
@@ -27,7 +28,7 @@ export type HomeStock = { name: string; grams: number | null; fresh: boolean; co
 export type WeekFood = {
   key: string; name: string; aisle: Aisle; why: "plan" | LikedFood["why"];
   /** What the meals use, in words: "About 2.5 lb cooked". Null when no planned meal says how much. */
-  amount: string | null; meals: number; mark: RuleMark | null; identity: IngredientIdentity | null; onList: boolean;
+  amount: string | null; meals: number; mark: RuleMark | null; identity: IngredientIdentity; onList: boolean;
   /** At home, and not known to be too little for these meals. */
   inKitchen: boolean;
   /** What the kitchen has of it, in words: also when that is too little, or was seen too long ago. */
@@ -84,7 +85,7 @@ function unitText(unit: string, qty: number, metric: boolean): string | null {
 /** A weight as this person reads it in the shop: pounds and ounces, or grams and kilos. */
 export const gramsText = (grams: number, metric: boolean) => unitText("g", grams, metric);
 const COUNTED: ReadonlySet<string> = new Set(["whole", "can", "pouch"]);
-const isCooked = (part: Pick<PlannedPart, "name" | "cooked">) => part.cooked ?? COOKED.test(part.name);
+export const isCooked = (part: Pick<PlannedPart, "name" | "cooked">) => part.cooked ?? COOKED.test(part.name);
 /** How much the meals use. A cooked amount says so, because the raw food weighs something else in the shop. The two are never added up. */
 export function amountText(parts: readonly Pick<PlannedPart, "name" | "qty" | "unit" | "cooked">[], people: number, metric: boolean): string | null {
   const sums = new Map<string, { unit: string; qty: number; cooked: boolean }>();
@@ -119,13 +120,12 @@ export const weekNote = (food: Pick<WeekFood, "amount" | "meals">): string | nul
   [food.amount, food.meals > 0 ? `${food.meals} ${food.meals === 1 ? "meal" : "meals"}` : null].filter(Boolean).join(" · ") || null;
 
 const worse = (a: RuleMark | null, b: RuleMark | null) => (a?.verdict === "blocked" ? a : b?.verdict === "blocked" ? b : a ?? b);
-/** What the list line is checked by. A food with a mark keeps the record the mark came from. Without one it goes on as only a name,
- * and the list keeps saying that it was not checked. */
-function lineIdentity(name: string, mark: RuleMark | null, from: readonly Pick<PlannedPart, "mark" | "identity">[]): IngredientIdentity | null {
-  if (!mark) return (from.find((f) => f.identity?.foodRefId) ?? from.find((f) => f.identity))?.identity ?? null;
-  const own = from.find((f) => f.mark === mark)?.identity;
-  return own?.foodRefId ? own : { foodRefId: null, foodDbId: null, catalogFoodRevisionId: null, purchaseState: "as_purchased",
-    variantKey: name.trim().toLowerCase().slice(0, 120) };
+/** What the list line is checked by. A food with a mark keeps the record the mark came from. Without a record it goes on as only a name:
+ * the rules read the name of a food that was fine, and the list keeps saying of any other that it was not checked. */
+function lineIdentity(name: string, mark: RuleMark | null, from: readonly Pick<PlannedPart, "mark" | "identity">[]): IngredientIdentity {
+  const own = mark ? from.find((f) => f.mark === mark)?.identity : (from.find((f) => f.identity?.foodRefId) ?? from.find((f) => f.identity))?.identity;
+  return own && (own.foodRefId || !mark) ? own : { foodRefId: null, foodDbId: null, catalogFoodRevisionId: null, purchaseState: "as_purchased",
+    variantKey: `${mark ? "" : OFFERED_NAME}${name.trim().toLowerCase()}`.slice(0, 120) };
 }
 const inAisleOrder = (rows: readonly WeekFood[]) => rows.map((r, i) => ({ r, i }))
   .sort((a, b) => aisleRank(a.r.aisle) - aisleRank(b.r.aisle) || a.i - b.i).map(({ r }) => r);
