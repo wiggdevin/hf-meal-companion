@@ -97,7 +97,7 @@ describe("CorrectPortion on Today and in NoteSheet", () => {
     cleanup(); mocks.post.mockReset(); localStorage.clear(); __resetStoreCache(); vi.stubEnv("NODE_ENV", "production");
     await open({ ...CARD, localOnly: true } as unknown as LoggedFood, row(4, 100));
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-    expect(screen.queryByLabelText("Correct the amount (grams)")).toBeNull(); expect(txt("100 × 100 g Rye bread")).toBeTruthy();
+    expect(screen.queryByLabelText("Correct the amount (grams)")).toBeNull(); expect(txt("100 g Rye bread")).toBeTruthy();
   });
 
   it("coordinates note save, conflict copy, double-press guard, post-close report, and account switch", async () => {
