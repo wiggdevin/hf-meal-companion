@@ -10,6 +10,6 @@ export const loadedSettings = () => ({
   restResolved: null, trainingCaption: null, restCaption: null, proteinCaption: null, trainingAlert: null,
   restAlert: null, anyPinned: false, canOpenTargets: false, targetInitial: null, bodySheetOpen: false,
   setBodySheetOpen: noop, loadSources: noop, writeProfile: noop, setTrainingKcal: noop, setRestKcal: noop,
-  setProteinG: noop, toggleProteinLock: noop, resetTargets: noop, setShiftMinutes: noop, setSlotTime: noop,
+  setProteinG: noop, clearSaveError: noop, resetTargets: noop, setShiftMinutes: noop, setSlotTime: noop,
   setMealsPerDay: noop, openTargetSheet: noop, closeTargetSheet: noop, saveTargets: noop,
 });

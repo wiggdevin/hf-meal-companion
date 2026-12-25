@@ -6,6 +6,8 @@ import Notice from "@/components/ui/Notice";
 import { FEEDBACK_MAX_CHARS, feedbackScreen, type FeedbackBody } from "@/lib/feedback";
 import { lastScreenBeforeSettings, readFeedbackDraft, sendFeedback, writeFeedbackDraft, type FeedbackOutcome } from "@/lib/feedback-client";
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
+import ActionRow from "./ActionRow";
+import OnPage from "./OnPage";
 import { CAPTION, FIELD_LABEL } from "./settings-styles";
 
 const FAILURE: Record<Exclude<FeedbackOutcome, "sent">, string> = {
@@ -22,14 +24,11 @@ export default function FeedbackCard() {
   const setDraft = useCallback((next: SetStateAction<string>) => {
     setDraftState((prev) => { const v = typeof next === "function" ? next(prev) : next; writeFeedbackDraft(v); return v; });
   }, []);
-  return <section aria-label="Send feedback" className="flex flex-col gap-2 p-4">
-    <div className="flex items-center justify-between gap-3">
-      <p className={`m-0 min-w-0 ${CAPTION}`}>Tell us what worked, what broke or what was confusing.</p>
-      <Button variant="secondary" size="sm" className="shrink-0" aria-haspopup="dialog" onClick={() => setOpen(true)}>Send feedback</Button>
-    </div>
-    {open && <FeedbackSheet draft={draft} onDraft={setDraft} screen={feedbackScreen(lastScreenBeforeSettings())}
-      send={sendForCurrent} onClose={() => setOpen(false)} />}
-  </section>;
+  return <>
+    <ActionRow label="Send feedback" aria-haspopup="dialog" onClick={() => setOpen(true)} />
+    {open && <OnPage><FeedbackSheet draft={draft} onDraft={setDraft} screen={feedbackScreen(lastScreenBeforeSettings())}
+      send={sendForCurrent} onClose={() => setOpen(false)} /></OnPage>}
+  </>;
 }
 
 export function FeedbackSheet({ draft, onDraft, screen, send, onClose }: {

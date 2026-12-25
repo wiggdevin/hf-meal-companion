@@ -3,7 +3,6 @@
 import { useId } from "react";
 import { BODY_FAT_SOURCES, type BodyFatSource } from "@/lib/types";
 import GlassSelect from "@/components/ui/GlassSelect";
-import DateField from "@/components/ui/DateField";
 
 const LABELS: Record<BodyFatSource, string> = {
   dexa: "DEXA scan", inbody: "InBody scan", clinical_bia: "Clinic body-composition test",
@@ -32,8 +31,9 @@ export default function BodyFatSourceField({ source, measuredOn, onChange, field
           onChange={pick} options={[{ value: "", label: "Not sure" }, ...BODY_FAT_SOURCES.map((k) => ({ value: k, label: LABELS[k] }))]} />
       </label>
       {measured && <label className="flex flex-col gap-1.5"><span className={labelClassName}>Scan date</span>
-        <DateField aria-label="Scan date" className={field} max={localToday()} value={measuredOn} allowClear
-          onChange={(next) => onChange({ bodyFatSource: source, bodyFatMeasuredOn: next })} />
+        {/* The phone's own date box: this form can be a dialog already, and no second one opens over it. */}
+        <input type="date" className={field} max={localToday()} value={measuredOn ?? ""}
+          onChange={(e) => onChange({ bodyFatSource: source, bodyFatMeasuredOn: e.target.value || null })} />
       </label>}
       <p id={`${id}-help`} className={`mx-0 mb-0 -mt-2.5 ${captionClassName}`}>
         {measured && measuredOn === null ? "Add the scan date to use it."

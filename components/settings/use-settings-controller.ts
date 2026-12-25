@@ -142,7 +142,7 @@ export function useSettingsController({ health = true }: { health?: boolean } = 
     anyPinned: s.trainingKcal !== null || s.restKcal !== null || s.proteinG !== null,
     canOpenTargets: canOpenTargetsSheet(targets) && floors !== null,
     targetInitial: targets ? targetsToSheetInitial(targets) : null,
-    bodySheetOpen, setBodySheetOpen, loadSources, resetTargets, saveTargets,
+    bodySheetOpen, setBodySheetOpen, loadSources, resetTargets, saveTargets, clearSaveError: () => setSaveError(null),
     writeProfile: (patch: ProfilePatch) => {
       setSaveError(null);
       // One queue with the pins: each save reads the store after the one before it has landed.
@@ -157,7 +157,6 @@ export function useSettingsController({ health = true }: { health?: boolean } = 
     setTrainingKcal: (kcal: number) => writePin({ dayType: "training", kcal }, { training: kcal }),
     setRestKcal: (kcal: number) => writePin({ dayType: "rest", kcal }, { rest: kcal }),
     setProteinG: (proteinG: number) => writePin({ dayType: "both", proteinG }, { protein: proteinG }),
-    toggleProteinLock: () => commit({ proteinLocked: !s.proteinLocked }),
     setShiftMinutes: (shiftMinutes: number) => commit({ shiftMinutes }),
     setMealsPerDay: (mealsPerDay: number) => {
       if (!Number.isInteger(mealsPerDay) || mealsPerDay < 2 || mealsPerDay > 6) return;

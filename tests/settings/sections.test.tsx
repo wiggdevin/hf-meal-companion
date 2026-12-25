@@ -18,7 +18,7 @@ describe("Settings action feedback", () => {
   const FAILED = "Couldn't save that change — try again when you have a connection.";
   const vibrate = vi.fn(() => true);
   const renderTargets = (onChange: (patch: object) => void | Promise<unknown>) =>
-    render(<TargetsSection settings={settings} onProfileChange={onChange}>{null}</TargetsSection>);
+    render(<TargetsSection settings={settings} onProfileChange={onChange} onEditDetails={() => {}} />);
   const tapDay = (day = "Friday") => fireEvent.click(screen.getByRole("button", { name: `Training day ${day}` }));
   const deferred = () => { let go!: () => void; const p = new Promise<void>((r) => { go = r; }); return { p, go }; };
   const flush = () => act(async () => {});
@@ -60,7 +60,7 @@ describe("Settings action feedback", () => {
         const n = sent.length; sent[n] = patch.trainingWeekdays; await gates[n].p;
         if (n === 3) throw new Error("offline");
         setCur((c) => ({ ...c, ...patch }));
-      }}>{null}</TargetsSection>;
+      }} onEditDetails={() => {}} />;
     }
     render(<Host />);
     const on = () => screen.getAllByRole("button", { name: /^Training day / })

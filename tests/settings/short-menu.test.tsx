@@ -1,0 +1,108 @@
+// @vitest-environment jsdom
+/** The short Settings menu: what a closed row says, the person's own numbers, one profile flow, and a refused save. */
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import SettingsPage from "@/app/settings/page";
+import type { SyncStatusState } from "@/components/SyncStatus";
+import BodyFatSourceField from "@/components/BodyFatSourceField";
+import OwnNumbers from "@/components/settings/OwnNumbers";
+import { accountLine, connectionsLine, mealsLine, targetsLine } from "@/components/settings/row-copy";
+import type { DailyFetch } from "@/lib/health-client";
+import { defaultSettings } from "@/lib/store";
+import { loadedSettings } from "@/tests/helpers/settings-page";
+
+const controller = vi.hoisted(() => ({ state: null as unknown }));
+vi.mock("@/components/settings/use-settings-controller", () => ({ useSettingsController: () => controller.state }));
+vi.mock("@/components/Onboarding/OnboardingFlow", () => ({
+  default: ({ offerDevice, onFinished }: { offerDevice: boolean; onFinished: () => void }) =>
+    <div role="dialog" aria-label={`Your profile, ${offerDevice ? "with" : "without"} a second dialog`}><button onClick={onFinished}>Done</button></div>,
+}));
+vi.mock("@/lib/supabase/client", () => ({ browserClient: () => ({ auth: { getSession: async () => ({ data: { session: null } }) } }) }));
+const day = (kcal: number) => ({ kcal, protein: 150, carbs: 200, fat: 70 });
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+beforeEach(() => { vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 503 }))); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+describe("what a closed row says", () => {
+  it("targets: the numbers, or why there are none", () => {
+    expect(targetsLine("ready", day(2310), day(1980))).toBe("2,310 kcal training, 1,980 kcal rest");
+    expect(targetsLine("ready", day(2000), day(2000))).toBe("2,000 kcal a day");
+    expect([targetsLine("loading", null, null), targetsLine("failed", null, null), targetsLine("needs_profile", null, null)])
+      .toEqual(["Loading your targets…", "Couldn’t load your targets", "Finish your profile to get your targets"]);
+  });
+  it("meals: how many, and a shifted day", () => {
+    const at = (shiftMinutes: number) => mealsLine({ ...defaultSettings(), mealsPerDay: 4, shiftMinutes });
+    expect([at(0), at(30), at(-45)]).toEqual(["4 meals a day, on schedule", "4 meals a day, 30 minutes later", "4 meals a day, 45 minutes earlier"]);
+  });
+  it("connections: what is linked, and a link that stopped", () => {
+    const now = new Date("2026-12-20T12:00:00.000Z");
+    const source = (kind: string, last: string, revoked = false) => ({ id: kind, kind, device_label: kind, last_received_at: last, revoked });
+    const line = (...sources: ReturnType<typeof source>[]) => connectionsLine({ response: { days: [], sources }, fetchedAt: null, offline: false, disabled: false } as unknown as DailyFetch, now);
+    const [fresh, old] = ["2026-12-20T11:00:00.000Z", "2026-11-01T11:00:00.000Z"], none = "Apple Health, Oura and other AI apps";
+    expect([connectionsLine(null, now), line(), line(source("oura", fresh, true))]).toEqual([none, none, none]);
+    expect([line(source("oura", fresh)), line(source("health_auto_export", fresh), source("oura", fresh)), line(source("health_auto_export", old))])
+      .toEqual(["Oura linked", "Apple Health and Oura linked", "Apple Health needs attention"]);
+  });
+  it("account: the email, or what is wrong with the sync", () => {
+    const at = (over: Partial<SyncStatusState>) => accountLine({ email: "a@example.test", pending: 0, lastSync: null, error: null, syncing: false, loaded: true, ...over });
+    expect([at({}), at({ loaded: false }), at({ email: null }), at({ pending: 1 }), at({ pending: 3 }), at({ pending: 3, error: "pull failed with 401" })])
+      .toEqual(["a@example.test", "Checking…", "Signed out", "1 change waiting to send", "3 changes waiting to send", "Sign in again to sync"]);
+  });
+});
+
+describe("numbers of your own", () => {
+  const numbers = () => [
+    { label: "Training day", value: 2400, step: 50, unit: "kcal", caption: "Pinned by you.", onChange: vi.fn() },
+    { label: "Rest day", value: 2000, step: 50, unit: "kcal", caption: null, onChange: vi.fn() },
+    { label: "Protein", value: 150, step: 5, unit: "g", caption: null, onChange: vi.fn() }];
+  const toggle = () => button(/^Set your own numbers/);
+  it("stays closed for a person on the plan, with no way to reset", () => {
+    render(<OwnNumbers numbers={numbers()} saving={false} pinned={false} onByMacro={null} onReset={vi.fn()} />);
+    expect([toggle().getAttribute("aria-expanded"), screen.queryByRole("button", { name: "Reset to your plan" })]).toEqual(["false", null]);
+    fireEvent.click(toggle()); expect(toggle().getAttribute("aria-expanded")).toBe("true");
+    expect((button("Set grams or percent") as HTMLButtonElement).disabled).toBe(true);
+  });
+  it("steps each number by its own amount, and only that number", () => {
+    const list = numbers();
+    render(<OwnNumbers numbers={list} saving={false} pinned onByMacro={vi.fn()} onReset={vi.fn()} />);
+    expect([toggle().getAttribute("aria-expanded"), toggle().textContent]).toEqual(["true", expect.stringContaining("In use")]);
+    for (const name of ["Increase Training day", "Decrease Training day", "Increase Rest day", "Decrease Protein"]) fireEvent.click(button(name));
+    expect(list.map((n) => n.onChange.mock.calls.flat())).toEqual([[2450, 2350], [2050], [145]]);
+  });
+  it("asks before a reset, over the page and not inside the card", () => {
+    const onReset = vi.fn(), { container } = render(<OwnNumbers numbers={numbers()} saving={false} pinned onByMacro={vi.fn()} onReset={onReset} />);
+    fireEvent.click(button("Reset to your plan"));
+    const asked = screen.getByRole("dialog"); expect([container.contains(asked), onReset.mock.calls.length]).toEqual([false, 0]);
+    fireEvent.click(within(asked).getByRole("button", { name: "Reset targets" }));
+    expect([onReset.mock.calls.length, screen.queryByRole("dialog")]).toEqual([1, null]);
+  });
+});
+
+describe("the page", () => {
+  const open = async (over: object) => { controller.state = { ...loadedSettings(), ...over }; await act(async () => { render(<SettingsPage />); }); };
+  const READY = { settings: { ...defaultSettings(), onboardedAt: "2026-09-02" }, targetsStatus: "ready", trainingResolved: day(2310), restResolved: day(1980) };
+  it("asks to finish the profile only while there are no targets, and never puts a second dialog over the first", async () => {
+    await open(READY); expect(screen.queryByRole("button", { name: "Finish your profile" })).toBeNull(); cleanup();
+    await open({}); fireEvent.click(button("Finish your profile"));
+    expect(screen.getAllByRole("dialog").map((d) => d.getAttribute("aria-label"))).toEqual(["Your profile, without a second dialog"]);
+    fireEvent.click(button("Done")); expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  it("asks for a scan date in the form itself, with no date dialog over it", () => {
+    const onChange = vi.fn();
+    render(<BodyFatSourceField source="dexa" measuredOn={null} onChange={onChange} fieldClass="well" labelClassName="" captionClassName="" />);
+    const date = screen.getByLabelText("Scan date") as HTMLInputElement; expect([date.type, date.max !== ""]).toEqual(["date", true]);
+    fireEvent.change(date, { target: { value: "2026-09-03" } });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ bodyFatSource: "dexa", bodyFatMeasuredOn: "2026-09-03" });
+  });
+  it("keeps a closed row empty until its first opening, then keeps what it holds", async () => {
+    await open(READY); expect(screen.queryByText("Training days")).toBeNull();
+    fireEvent.click(button(/^Body & targets/)); expect(screen.getByText("Training days")).toBeTruthy();
+    fireEvent.click(button(/^Body & targets/)); expect(screen.getByText("Training days")).toBeTruthy();
+  });
+  it("says a refused save over the page, until it is dismissed", async () => {
+    const clearSaveError = vi.fn();
+    await open({ ...READY, saveError: "Couldn't save your targets", clearSaveError });
+    expect(screen.getByRole("alert").textContent).toContain("Couldn't save your targets");
+    fireEvent.click(button("Dismiss notification")); expect(clearSaveError).toHaveBeenCalledTimes(1);
+  });
+});

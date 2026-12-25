@@ -31,8 +31,7 @@ export const SLOT_ORDER = {
   "training-10": ["coffee", "pouches-pre", "meal-1", "meal-2", "meal-3"],
   "training-7-fasted": ["coffee", "post-refuel", "meal-1", "meal-2", "meal-3"],
   rest: ["coffee", "meal-1", "meal-2", "meal-3", "hot-chocolate"], };
-export const SETTINGS_SECTION_TITLES = ["Your details", "Health connections", "Goals & targets",
-  "Water", "Schedule & reminders", "Data & account"];
+export const SETTINGS_SECTION_TITLES = ["Body & targets", "Meals", "Food & water", "Connections", "Account"];
 const WEEKDAYS = "Mon Tue Wed Thu Fri Sat Sun".split(" "); const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
 const ACTION_KEY = "smc:coach-action:", ACTION_INDEX = "smc:coach-action:index";
 const URL_RE = /https?:\/\/[^\s"'<>()]+/gi, EMAIL_RE = /[^\s"'<>()@,;]+@[^\s"'<>()@,;]+\.[A-Za-z]{2,}/g;

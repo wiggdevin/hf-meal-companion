@@ -1,142 +1,95 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { useState } from "react";
-import Disclosure from "@/components/ui/Disclosure";
 import ExportCard from "@/components/ExportCard";
-import SyncStatus from "@/components/SyncStatus";
+import OnboardingFlow from "@/components/Onboarding/OnboardingFlow";
+import { SyncCard, useSyncStatus } from "@/components/SyncStatus";
 import TargetModeSheet from "@/components/TargetModeSheet";
-import CaloriesCard from "@/components/settings/CaloriesCard";
-import AppProfileCard from "@/components/settings/AppProfileCard";
-import DataAccountSection from "@/components/settings/DataAccountSection";
+import ActionRow from "@/components/settings/ActionRow";
+import AgentCard from "@/components/settings/AgentCard";
+import AiConnectorsSection from "@/components/settings/AiConnectorsSection";
+import CuisinesSection from "@/components/settings/CuisinesSection";
 import DeleteAccountCard from "@/components/settings/DeleteAccountCard";
 import FeedbackCard from "@/components/settings/FeedbackCard";
-import SignOutCard from "@/components/settings/SignOutCard";
-import HealthConnectionsSection from "@/components/settings/HealthConnectionsSection";
-import AiConnectorsSection from "@/components/settings/AiConnectorsSection";
-import MacroList from "@/components/settings/MacroList";
-import ProteinLockCard from "@/components/settings/ProteinLockCard";
-import ScheduleSection from "@/components/settings/ScheduleSection";
-import PageTitle from "@/components/ui/PageTitle";
-import SettingsSection from "@/components/settings/Section";
-import { CAPTION, CARD_TITLE } from "@/components/settings/settings-styles";
-import TargetsSection from "@/components/settings/TargetsSection";
-import CuisinesSection from "@/components/settings/CuisinesSection";
 import FoodWorldSection from "@/components/settings/FoodWorldSection";
-import AgentCard from "@/components/settings/AgentCard";
-import CompanionSection from "@/components/settings/CompanionSection";
-import ProcessorsSection from "@/components/settings/ProcessorsSection";
+import HealthConnectionsSection from "@/components/settings/HealthConnectionsSection";
+import MacroList from "@/components/settings/MacroList";
+import OwnNumbers from "@/components/settings/OwnNumbers";
+import ScheduleSection from "@/components/settings/ScheduleSection";
+import SettingsRow from "@/components/settings/SettingsRow";
+import SignOutCard from "@/components/settings/SignOutCard";
+import TargetsSection from "@/components/settings/TargetsSection";
 import WaterSection from "@/components/settings/WaterSection";
-import HowItWorksCard from "@/components/tour/HowItWorksCard";
+import { accountLine, connectionsLine, mealsLine, targetsLine } from "@/components/settings/row-copy";
+import { useOpenRows } from "@/components/settings/use-open-rows";
 import { useSettingsController } from "@/components/settings/use-settings-controller";
-import { useHashSection } from "@/components/settings/use-hash-section";
-import { isExistingAccount } from "@/lib/profile/onboarding-state";
-import { COMPANION_UI_ENABLED } from "@/lib/today/companion-ui";
+import HowItWorksCard from "@/components/tour/HowItWorksCard";
+import ActionFeedbackToast from "@/components/ui/ActionFeedback";
 import Button from "@/components/ui/Button";
-import ConfirmSheet from "@/components/ui/ConfirmSheet";
+import CardFrame from "@/components/ui/CardFrame";
 import Notice from "@/components/ui/Notice";
-import OnboardingFlow from "@/components/Onboarding/OnboardingFlow";
+import PageTitle from "@/components/ui/PageTitle";
+import { isExistingAccount } from "@/lib/profile/onboarding-state";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 
 // Three pages open this sheet. Loaded on demand it ships once, not once per page.
 const HealthSourcesSheet = dynamic(() => import("@/components/HealthSourcesSheet"), { ssr: false });
-
-const SHORTCUTS = [["#health", "Health"], ["#goals", "Goals"], ["#schedule", "Schedule"], ["#account", "Account"]] as const;
+const ROWS = ["goals", "schedule", "food", "health", "account"] as const;
 
 export default function SettingsPage() {
-  const state = useSettingsController();
-  useHashSection(state !== null);
-  const [confirmReset, setConfirmReset] = useState(false);
+  const state = useSettingsController(), row = useOpenRows(state !== null, ROWS), sync = useSyncStatus();
   const [profileOpen, setProfileOpen] = useState(false);
   if (!state) return null;
 
-  const {
-    store, settings, daily, targetsStatus, targetSheetOpen, saveError, targetSaving,
-    floors, trainingResolved, restResolved, shownTrainingKcal, shownRestKcal, shownProteinG,
-    targetsPending, retryTargets, trainingCaption, restCaption, proteinCaption, trainingAlert,
-    restAlert, anyPinned, canOpenTargets, targetInitial, bodySheetOpen, setBodySheetOpen,
-    loadSources, writeProfile, setTrainingKcal, setRestKcal, setProteinG, toggleProteinLock,
-    resetTargets, setShiftMinutes, setSlotTime, setMealsPerDay, openTargetSheet, closeTargetSheet, saveTargets,
-  } = state;
-  const setup = !settings.onboardedAt && isExistingAccount(store.firstOpenedAt);
-
-  return (
-    <main className="page-safe-top mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-8">
-      <PageTitle eyebrow="Settings" title="Profile" />
-      <nav className="settings-shortcuts" aria-label="Jump to setting">
-        {SHORTCUTS.map(([href, label]) => <a key={href} href={href}>{label}</a>)}
-        <Link href="/foods">Foods</Link>
-      </nav>
-      <AgentCard goal={settings.goal} />
-      <SettingsSection title="Your details">
-        <AppProfileCard settings={settings} setup={setup} training={trainingResolved} rest={restResolved}
-          targetsStatus={targetsStatus} onProfileSaved={retryTargets} onEditProfile={() => setProfileOpen(true)} />
-      </SettingsSection>
-      {saveError && <Notice tone="error" title={saveError} />}
-      <HealthConnectionsSection daily={daily} onManage={() => setBodySheetOpen(true)} />
-      {bodySheetOpen && daily?.response && (
-        <HealthSourcesSheet sources={daily.response.sources} onClose={() => setBodySheetOpen(false)} onChanged={loadSources} />
-      )}
-      <AiConnectorsSection />
-      <TargetsSection settings={settings} onProfileChange={writeProfile}>
-        {targetsStatus === "loading" ? <p className={`m-0 ${CAPTION}`} role="status">Loading your targets…</p>
-          : targetsStatus === "failed" ? (
-            <div className="flex flex-col gap-3">
-              <Notice tone="error" title="Couldn’t load your targets — try again when you have a connection." />
-              <Button variant="secondary" size="sm" className="self-start" onClick={retryTargets}>Try again</Button>
-            </div>
-          ) : !trainingResolved || !restResolved ? (
-            <div className="flex flex-col gap-1">
-              <h3 className={`m-0 ${CARD_TITLE}`}>Finish your profile</h3>
-              <p className={`m-0 ${CAPTION}`}>Add your details to get daily targets.</p>
-              <Button variant="secondary" size="sm" className="mt-2 self-start" onClick={() => setProfileOpen(true)}>Finish profile</Button>
-            </div>
-          ) : <>
-          <CaloriesCard trainingKcal={shownTrainingKcal ?? trainingResolved.kcal} restKcal={shownRestKcal ?? restResolved.kcal}
-            saving={targetsPending} trainingCaption={trainingCaption} restCaption={restCaption}
-            trainingAlert={trainingAlert} restAlert={restAlert} onTrainingChange={setTrainingKcal} onRestChange={setRestKcal} />
-          <div className="border-t border-hairline" />
-          <div className="flex flex-col gap-4">
-            <div className="flex flex-col gap-1">
-              <h3 className={`m-0 ${CARD_TITLE}`}>Your daily targets</h3>
-              <p className={`m-0 ${CAPTION}`}>Updates as you make changes above.</p>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <MacroList eyebrow="Training day" macros={trainingResolved} />
-              <MacroList eyebrow="Rest day" macros={restResolved} />
-            </div>
-          </div>
-          <Disclosure title="Advanced targets" variant="row" divider>
-            <div className="flex flex-col gap-6 pt-1">
-              <ProteinLockCard proteinLocked={settings.proteinLocked} proteinG={shownProteinG ?? trainingResolved.protein}
-                proteinCaption={proteinCaption} onToggleLock={toggleProteinLock} onProteinChange={setProteinG} />
-              <Button variant="secondary" block onClick={openTargetSheet} disabled={!canOpenTargets}>Targets — grams or percent</Button>
-            </div>
-          </Disclosure>
-        </>}
-        {targetSheetOpen && targetInitial && floors && (
-          <TargetModeSheet initial={targetInitial} floors={floors} saveError={saveError}
-            saving={targetSaving} onClose={closeTargetSheet} onSave={saveTargets} />
-        )}
-        {anyPinned && <Button variant="tertiary" onClick={() => setConfirmReset(true)} className="self-start">Reset to your plan</Button>}
-        {confirmReset && (
-          <ConfirmSheet title="Reset to your plan?" confirmLabel="Reset targets" destructive
-            onCancel={() => setConfirmReset(false)} onConfirm={() => { setConfirmReset(false); resetTargets(); }}>
-            Your own calorie and protein numbers are removed. Your targets go back to what your plan works out from your profile.
-          </ConfirmSheet>
-        )}
-      </TargetsSection>
-      {profileOpen && <OnboardingFlow initial={0} returnTo="/settings" offerDevice={setup}
-        onFinished={() => { setProfileOpen(false); globalThis.dispatchEvent?.(new Event(SYNCED_EVENT)); retryTargets(); }} />}
-      <WaterSection settings={settings} /><CuisinesSection settings={settings} /><FoodWorldSection />
-      {COMPANION_UI_ENABLED && <CompanionSection />}
-      <HowItWorksCard />
-      <ScheduleSection shiftMinutes={settings.shiftMinutes} slotTimes={settings.slotTimes} timeZone={settings.timeZone}
-        mealsPerDay={settings.mealsPerDay} activeTargetProfile={settings.activeTargetProfile} store={store}
-        onMealsPerDayChange={setMealsPerDay} onShiftChange={setShiftMinutes} onSlotTimeChange={setSlotTime} />
-      <DataAccountSection><ExportCard /><SyncStatus /><FeedbackCard /><SignOutCard /><DeleteAccountCard /></DataAccountSection>
-      <ProcessorsSection />
-    </main>
-  );
+  const { store, settings, daily, targetsStatus, trainingResolved: training, restResolved: rest, saveError, targetSheetOpen, targetInitial, floors } = state;
+  const editProfile = () => setProfileOpen(true);
+  const unfinished = (!settings.onboardedAt && isExistingAccount(store.firstOpenedAt)) || targetsStatus === "needs_profile";
+  // Sheets and notices are drawn here, outside the card: one inside it would be cut off by the cards below and by the dock.
+  return <main className="page-safe-top mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-8">
+    <PageTitle title="Settings" />
+    {unfinished && <Button variant="primary" size="lg" block aria-haspopup="dialog" onClick={editProfile}>Finish your profile</Button>}
+    <AgentCard goal={settings.goal} />
+    <CardFrame><div className="flex flex-col">
+      <SettingsRow {...row("goals")} divider={false} title="Body & targets" summary={targetsLine(targetsStatus, training, rest)}>
+        {targetsStatus === "failed" && <Notice tone="error" title="Couldn’t load your targets — try again when you have a connection."
+          action={{ label: "Try again", onClick: state.retryTargets }} />}
+        {training && rest && <div className="grid grid-cols-2 gap-4">
+          <MacroList eyebrow="Training day" macros={training} /><MacroList eyebrow="Rest day" macros={rest} /></div>}
+        <TargetsSection settings={settings} onProfileChange={state.writeProfile} onEditDetails={editProfile} />
+        {training && rest && <OwnNumbers saving={state.targetsPending} pinned={state.anyPinned}
+          onByMacro={state.canOpenTargets ? state.openTargetSheet : null} onReset={state.resetTargets} numbers={[
+            { label: "Training day", value: state.shownTrainingKcal ?? training.kcal, step: 50, unit: "kcal", caption: state.trainingCaption, onChange: state.setTrainingKcal },
+            { label: "Rest day", value: state.shownRestKcal ?? rest.kcal, step: 50, unit: "kcal", caption: state.restCaption, onChange: state.setRestKcal },
+            { label: "Protein", value: state.shownProteinG ?? training.protein, step: 5, unit: "g", caption: state.proteinCaption, onChange: state.setProteinG }]} />}
+      </SettingsRow>
+      <SettingsRow {...row("schedule")} title="Meals" summary={mealsLine(settings)}>
+        <ScheduleSection shiftMinutes={settings.shiftMinutes} slotTimes={settings.slotTimes} timeZone={settings.timeZone}
+          mealsPerDay={settings.mealsPerDay} activeTargetProfile={settings.activeTargetProfile} store={store}
+          onMealsPerDayChange={state.setMealsPerDay} onShiftChange={state.setShiftMinutes} onSlotTimeChange={state.setSlotTime} />
+      </SettingsRow>
+      <SettingsRow {...row("food")} title="Food & water" summary="Your foods, cuisines and water goal">
+        <ActionRow label="Your foods" detail="What you eat, what you avoid and your food rules" href="/foods" />
+        <FoodWorldSection /><CuisinesSection settings={settings} /><WaterSection settings={settings} />
+      </SettingsRow>
+      <SettingsRow {...row("health")} title="Connections" summary={connectionsLine(daily)}>
+        <HealthConnectionsSection daily={daily} onManage={() => state.setBodySheetOpen(true)} />
+        <AiConnectorsSection />
+      </SettingsRow>
+      <SettingsRow {...row("account")} title="Account" summary={accountLine(sync.state)}>
+        <div className="flex flex-col divide-y divide-hairline">
+          <SyncCard {...sync} /><ExportCard /><HowItWorksCard /><FeedbackCard />
+          <ActionRow label="Privacy and who handles your data" href="/privacy" />
+          <SignOutCard /><DeleteAccountCard />
+        </div>
+      </SettingsRow>
+    </div></CardFrame>
+    <ActionFeedbackToast notice={saveError && !targetSheetOpen ? { tone: "error", message: saveError } : null} onDismiss={state.clearSaveError} />
+    {state.bodySheetOpen && daily?.response && <HealthSourcesSheet sources={daily.response.sources}
+      onClose={() => state.setBodySheetOpen(false)} onChanged={state.loadSources} />}
+    {targetSheetOpen && targetInitial && floors && <TargetModeSheet initial={targetInitial} floors={floors} saveError={saveError}
+      saving={state.targetSaving} onClose={state.closeTargetSheet} onSave={state.saveTargets} />}
+    {profileOpen && <OnboardingFlow initial={0} returnTo="/settings" offerDevice={false}
+      onFinished={() => { setProfileOpen(false); globalThis.dispatchEvent?.(new Event(SYNCED_EVENT)); state.retryTargets(); }} />}
+  </main>;
 }

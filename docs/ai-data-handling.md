@@ -169,10 +169,9 @@ clears it as plain likes, dislikes or a whole app command. With the gate on:
 - the adapter (`lib/ai/typesafe.ts`) refuses any payload a builder marked health-bearing before a
   request is made, with no `ai_calls` row. Tests: `tests/ai/jev-health-gate.test.ts`.
 
-Settings lists every third-party processor under "Who handles your data"
-(`components/settings/ProcessorsSection.tsx`); keep it in step with this file The public `/privacy` page
-(`components/privacy/PrivacyNotice.tsx`) restates this file in plain words and reads the same
-`PROCESSORS` list; change it in the same PR as any change here.
+The public `/privacy` page (`components/privacy/PrivacyNotice.tsx`), linked from Settings › Account, restates
+this file in plain words and lists every third-party processor (`PROCESSORS` in
+`components/settings/ProcessorsSection.tsx`); change both in the same PR as any change here.
 
 Retention was checked on 2026-09-19 against TypeSafe's [privacy policy](https://typesafe.ai/legal/privacy-policy),
 last updated 2025-11-19. The page says TypeSafe collects API prompts and other input, does not train

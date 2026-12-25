@@ -8,8 +8,7 @@ import { useButtonStatus } from "@/components/ui/useButtonStatus";
 import type { Connector } from "@/lib/ag-ui/connectors";
 import { accountFetch, accountHandle, accountJson, onAccountGone } from "@/lib/device/account";
 import { TOKEN_SCOPES, type TokenScope } from "@/lib/mcp/scopes";
-import AgentConnectorSheet, { type ConnectorInput } from "./AgentConnectorSheet";
-import Card from "./Card";
+import OnPage from "./OnPage";
 import SettingsSection from "./Section";
 import { ALERT, CAPTION, FIELD_LABEL, ROW_TITLE } from "./settings-styles";
 
@@ -80,66 +79,51 @@ function TokenSheet({ created, close }: { created: (t: Token) => void; close: ()
 }
 
 export default function AiConnectorsSection() {
-  const [tokens, setTokens] = useState<Token[]>([]), [agents, setAgents] = useState<Connector[]>([]);
-  const [agentsError, setAgentsError] = useState(false), [sheet, setSheet] = useState<"token" | "new" | Connector | null>(null);
+  const [tokens, setTokens] = useState<Token[]>([]), [agents, setAgents] = useState<Connector[]>([]), [minting, setMinting] = useState(false);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading"), [retry, setRetry] = useState(0);
   useEffect(() => {
     let live = true;
-    const off = onAccountGone(() => { live = false; setSheet(null); setTokens([]); setAgents([]); setAgentsError(false); setState("failed"); });
+    const off = onAccountGone(() => { live = false; setMinting(false); setTokens([]); setAgents([]); setState("failed"); });
     void Promise.allSettled([request<{ tokens: Token[] }>("tokens"), request<{ connectors: Connector[] }>("agents")]).then(([p, a]) => {
       if (!live) return;
       if (p.status === "rejected") { setState("failed"); return; }
       setTokens(p.value.tokens.filter((t) => !t.revoked_at && (!t.expires_at || Date.parse(t.expires_at) > Date.now())));
-      setAgents(a.status === "fulfilled" ? a.value.connectors : []); setAgentsError(a.status === "rejected"); setState("ready");
+      setAgents(a.status === "fulfilled" ? a.value.connectors : []); setState("ready");
     });
     return () => { live = false; off(); };
   }, [retry]);
-  const close = () => setSheet(null), editing = typeof sheet === "object" && sheet ? sheet : undefined;
-  const save = async (input: ConnectorInput) => {
-    const { connector } = await request<{ connector: Connector }>(editing ? `agents/${editing.id}` : "agents", editing ? "PATCH" : "POST", input);
-    setAgentsError(false); setAgents((rows) => [connector, ...rows.filter((r) => r.id !== connector.id)]);
-  };
-  return <SettingsSection title="AI Connectors & MCP">
-    <Card>
-      <p className={CAPTION}>Give each app its own token so you can revoke access separately.</p>
-      {state === "loading" && <p role="status" className={CAPTION}>Loading connections…</p>}
-      {state === "failed" && <Button onClick={() => { setState("loading"); setRetry((n) => n + 1); }}>Retry connections</Button>}
-      {state === "ready" && <>
-        <Disclosure variant="row" title="Personal MCP tokens" aside={String(tokens.length)}>
-          {tokens.map((t) => <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-            <div className="min-w-0 break-words"><p className={ROW_TITLE}>{t.label}</p><p className={CAPTION}>{t.scopes.join(", ")}</p></div>
-            <Remove label="Revoke" target={t.label} remove={async () => {
-              await request(`tokens/${t.id}`, "DELETE"); setTokens((rows) => rows.filter((r) => r.id !== t.id));
-            }} />
-          </div>)}
-          <Button onClick={() => setSheet("token")} aria-haspopup="dialog">New token</Button>
-        </Disclosure>
-        <Disclosure variant="row" divider title="Connect an app">
-          <p className={CAPTION}>Set MEAL_COMPANION_TOKEN privately. Claude Desktop needs mcp-remote on your PATH. Use a bearer token with read access for AG-UI.</p>
-          {Object.entries(connectorSnippets(window.location.origin)).map(([title, text]) => <div key={title} className="py-2">
-            <div className="flex flex-wrap items-center justify-between gap-2"><span className={FIELD_LABEL}>{title}</span><Copy text={text} target={title} /></div>
-            <pre className="well mt-2 whitespace-pre-wrap break-all p-3 text-tiny text-charcoal">{text}</pre>
-          </div>)}
-          <p className={CAPTION}>ChatGPT’s native connector is pending OAuth 2.1 support.</p>
-        </Disclosure>
-        <Disclosure variant="row" divider title="Connect your own AI" aside={agentsError ? "Unavailable" : undefined}>
-          <p className={CAPTION}>Configure a subscription bridge on this device or a trusted remote service.</p>
-          {agents.map((a) => <div key={a.id} className="flex flex-wrap items-center gap-2 py-2">
-            <div className="min-w-0 flex-1 break-words">
-              <span className={`block ${FIELD_LABEL}`}>{a.label} · {a.enabled ? "Enabled" : "Off"}</span>
-              <span className={`block ${CAPTION}`}>Saved locally for upcoming transport support (outbound dispatch is off until enabled).</span>
-            </div>
-            <Button size="sm" aria-label={`Edit ${a.label}`} onClick={() => setSheet(a)}>Edit</Button>
-            <Remove label="Delete" target={a.label} remove={async () => {
-              await request(`agents/${a.id}`, "DELETE"); setAgents((rows) => rows.filter((r) => r.id !== a.id));
-            }} />
-          </div>)}
-          <Button onClick={() => setSheet("new")} aria-haspopup="dialog">Add connector</Button>
-        </Disclosure>
-        {agentsError && <p role="status" className={`${CAPTION} pt-2`}>Agent connectors unavailable right now</p>}
-      </>}
-    </Card>
-    {sheet === "token" && <TokenSheet created={(t) => setTokens((rows) => [t, ...rows])} close={close} />}
-    {(sheet === "new" || editing) && <AgentConnectorSheet current={editing} onSave={save} onClose={close} />}
+  return <SettingsSection title="Other AI apps">
+    <p className={`m-0 ${CAPTION}`}>Let an app such as Claude read your meals and your plan. Each app gets its own token, so you can take one back at any time.</p>
+    {state === "loading" && <p role="status" className={`m-0 ${CAPTION}`}>Loading connections…</p>}
+    {state === "failed" && <Button onClick={() => { setState("loading"); setRetry((n) => n + 1); }}>Retry connections</Button>}
+    {state === "ready" && <div className="flex flex-col">
+      <Disclosure variant="row" title="Personal MCP tokens" aside={String(tokens.length)}>
+        {tokens.map((t) => <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+          <div className="min-w-0 break-words"><p className={ROW_TITLE}>{t.label}</p><p className={CAPTION}>{t.scopes.join(", ")}</p></div>
+          <Remove label="Revoke" target={t.label} remove={async () => {
+            await request(`tokens/${t.id}`, "DELETE"); setTokens((rows) => rows.filter((r) => r.id !== t.id));
+          }} />
+        </div>)}
+        <Button onClick={() => setMinting(true)} aria-haspopup="dialog">New token</Button>
+      </Disclosure>
+      <Disclosure variant="row" divider title="Connect an app">
+        <p className={CAPTION}>Set MEAL_COMPANION_TOKEN privately. Claude Desktop needs mcp-remote on your PATH. Use a bearer token with read access for AG-UI.</p>
+        {Object.entries(connectorSnippets(window.location.origin)).map(([title, text]) => <div key={title} className="py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2"><span className={FIELD_LABEL}>{title}</span><Copy text={text} target={title} /></div>
+          <pre className="well mt-2 whitespace-pre-wrap break-all p-3 text-tiny text-charcoal">{text}</pre>
+        </div>)}
+        <p className={CAPTION}>ChatGPT’s native connector is pending OAuth 2.1 support.</p>
+      </Disclosure>
+      {agents.length > 0 && <Disclosure variant="row" divider title="Saved AI connectors" aside={String(agents.length)}>
+        <p className={CAPTION}>These are saved but not in use: the app sends nothing to them.</p>
+        {agents.map((a) => <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+          <span className={`min-w-0 break-words ${ROW_TITLE}`}>{a.label}</span>
+          <Remove label="Delete" target={a.label} remove={async () => {
+            await request(`agents/${a.id}`, "DELETE"); setAgents((rows) => rows.filter((r) => r.id !== a.id));
+          }} />
+        </div>)}
+      </Disclosure>}
+    </div>}
+    {minting && <OnPage><TokenSheet created={(t) => setTokens((rows) => [t, ...rows])} close={() => setMinting(false)} /></OnPage>}
   </SettingsSection>;
 }

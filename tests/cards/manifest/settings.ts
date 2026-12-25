@@ -3,14 +3,9 @@ const R0 = "tests/cards/settings.test.tsx", R1 = "tests/connectors/settings.test
 export const SETTINGS_CARDS: CardManifestEntry[] = [
   c("app/settings/page.tsx", "Settings targets", R0, "needs profile", "ready"),
   c("components/tour/HowItWorksCard.tsx", "HowItWorksCard", "components/tour/HowItWorksCard.test.tsx", "closed", "open"),
-  c(D + "AppProfileCard.tsx", "AppProfileCard", "components/settings/AppProfileCard.test.tsx", "setup needed", "targets unavailable",
-    "plan ready"),
   c(D + "TargetsSection.tsx", "TargetsSection", R0, "unset", "ready"),
-  c(D + "CaloriesCard.tsx", "CaloriesCard", "tests/settings/calories-card.test.tsx", "training steppers", "rest stepper"),
-  c(D + "ProteinLockCard.tsx", "ProteinLockCard", R0, "locked", "unlocked"),
   c(D + "HealthConnectionsSection.tsx", "HealthConnectionsSection", R0, "checking", "error", "not available", "not linked", "linked"),
   c(D + "AiConnectorsSection.tsx", "AiConnectorsSection", R1, "keeps copy snippets", "mints only chosen scopes"),
-  c(D + "AgentConnectorSheet.tsx", "AgentConnectorSheet", R1, "requires consent again"),
   c(D + "MealCountCard.tsx", "MealCountCard", "components/settings/ScheduleSection.test.tsx", "stages a draft", "added meals",
     "removed meals", "read is pending", "read fails"),
   c(D + "ScheduleSection.tsx", "ScheduleSection", R0, "on schedule", "shifted", "slot override cleared", "calendar share",
@@ -27,7 +22,6 @@ export const SETTINGS_CARDS: CardManifestEntry[] = [
   c(D + "DeleteAccountCard.tsx", "DeleteAccountCard", "tests/cards/delete-account.test.tsx", "hidden", "explain", "reauth"),
   c("components/ExportCard.tsx", "ExportCard", R0, "default range"),
   c("components/HealthSourcesSheet.tsx", "HealthSourcesSheet", R0, "offline", "busy", "copied", "copy error", "revoked"),
-  c(D + "DataAccountSection.tsx", "DataAccountSection", R0, "one card"),
-  c(D + "Card.tsx", "Card", R0, "glass shell"),
+  c(D + "Card.tsx", "Card", R0, "plain column"),
   c(D + "Section.tsx", "Section", R0, "titled group"),
 ];

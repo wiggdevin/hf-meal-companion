@@ -6,6 +6,7 @@ import { companions, type Expression } from "@/components/dash/companions";
 import LookPicker from "@/components/dash/LookPicker";
 import { useAppearanceChoice } from "@/components/dash/use-appearance";
 import { rateClampCopy } from "@/components/goal-rate-copy";
+import CompanionSection from "@/components/settings/CompanionSection";
 import BackgroundPicker from "@/components/settings/BackgroundPicker";
 import GoalPicker, { type GoalChoice } from "@/components/settings/GoalPicker";
 import { agentLine, goalSummary, rateOutcome } from "@/components/settings/goal-copy";
@@ -18,6 +19,7 @@ import { useSettingsWrite } from "@/components/settings/use-settings-write";
 import ActionFeedbackToast, { type ActionFeedbackPhase } from "@/components/ui/ActionFeedback";
 import CardFrame from "@/components/ui/CardFrame";
 import PageTitle from "@/components/ui/PageTitle";
+import { COMPANION_UI_ENABLED } from "@/lib/today/companion-ui";
 
 const ROWS = ["goal", "look"] as const;
 const FACE: Partial<Record<ActionFeedbackPhase, Expression>> = { pending: "act", success: "done", failed: "error" };
@@ -38,7 +40,7 @@ export default function AgentPage() {
   };
   const outcome = rate ? rateOutcome(settings) : undefined;
   const pinned = saved.trainingKcal !== null || saved.restKcal !== null;
-  const note = pinned ? "You set your own calories, so they stay the same. You can reset them in Settings, under Goals & targets."
+  const note = pinned ? "You set your own calories, so they stay the same. You can reset them in Settings, under Body & targets."
     : outcome && rate ? rateClampCopy(outcome, rate) : null;
   return <main className="page-safe-top mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-8">
     <PageTitle title="Your agent" back={{ href: "/settings", label: "Settings" }} />
@@ -54,6 +56,7 @@ export default function AgentPage() {
           <LookPicker skin={skin} look={look} onChange={choose} />
           <BackgroundPicker />
           <p className={`m-0 ${CAPTION}`}>The look stays on this phone.</p>
+          {COMPANION_UI_ENABLED && <CompanionSection />}
         </SettingsRow>
       </div>
     </CardFrame>

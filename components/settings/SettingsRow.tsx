@@ -12,7 +12,7 @@ export default function SettingsRow({ id, title, summary, open, onOpenChange, di
 }) {
   const [seen, setSeen] = useState(open);
   if (open && !seen) setSeen(true);
-  return <section id={id} tabIndex={-1} aria-label={title} className="jados-setting outline-none">
+  return <section id={id} tabIndex={-1} aria-label={title} className="jados-setting outline-none!">
     <Disclosure variant="row" heading={2} divider={divider} open={open} onOpenChange={onOpenChange} titleClassName="flex flex-col gap-0.5 py-1"
       bodyClassName="flex flex-col gap-6 pb-5 pt-2" title={<>
         <span className="text-body-md font-semibold text-charcoal">{title}</span>

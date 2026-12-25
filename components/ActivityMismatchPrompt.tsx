@@ -28,12 +28,14 @@ export function ActivityPromptProvider({ children }: { children: ReactNode }) {
   return <ActivityPromptContext.Provider value={value}>{children}</ActivityPromptContext.Provider>;
 }
 
-export function ActivityMismatchPromptView({ suggestion, state, onUpdate, onDismiss }: {
+export function ActivityMismatchPromptView({ suggestion, state, onUpdate, onDismiss, framed = true }: {
   suggestion: ActivitySuggestion; state: ActivityPromptState; onUpdate: () => void; onDismiss: () => void;
+  /** On a page it is a card. Inside a card it is a plain part of it. */
+  framed?: boolean;
 }) {
   const observed = activityLevelLabel(suggestion.observed), saved = activityLevelLabel(suggestion.saved);
   return (
-    <section className="shell"><div className="surface flex flex-col gap-3 p-4">
+    <section className={framed ? "shell" : undefined}><div className={framed ? "surface flex flex-col gap-3 p-4" : "flex flex-col gap-3 border-t border-hairline pt-4"}>
       <p className="m-0 text-tiny font-medium tracking-widest uppercase text-graphite">Activity check</p>
       {state === "success" ? <p className="m-0 text-caption font-normal leading-label-md text-charcoal" role="status">Activity level updated. Your targets were recalculated.</p> : <>
         <p className="m-0 text-caption font-normal leading-label-md text-charcoal">Your steps look {observed}, but your profile says {saved}. Update your activity level?</p>
@@ -47,8 +49,8 @@ export function ActivityMismatchPromptView({ suggestion, state, onUpdate, onDism
   );
 }
 
-export default function ActivityMismatchPrompt() {
+export default function ActivityMismatchPrompt({ framed }: { framed?: boolean }) {
   const enabled = activityPromptUiEnabled(), prompt = useContext(ActivityPromptContext);
   useEffect(() => { if (enabled) prompt?.load(); }, [enabled, prompt]);
-  return !enabled || !prompt?.suggestion ? null : <ActivityMismatchPromptView suggestion={prompt.suggestion} state={prompt.state} onUpdate={prompt.update} onDismiss={prompt.dismiss} />;
+  return !enabled || !prompt?.suggestion ? null : <ActivityMismatchPromptView suggestion={prompt.suggestion} state={prompt.state} onUpdate={prompt.update} onDismiss={prompt.dismiss} framed={framed} />;
 }

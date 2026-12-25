@@ -5,6 +5,7 @@ import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import { downloadExport, type ExportKind } from "@/lib/export-client";
 import Button from "@/components/ui/Button";
 import DateField from "@/components/ui/DateField";
+import Disclosure from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
 import { useButtonStatus } from "@/components/ui/useButtonStatus";
 
@@ -18,8 +19,7 @@ export default function ExportCard() {
     void (kind === "meals" ? meals : progress).run(() => downloadExport(account, kind, from, to)).then((o) => !o.ok && setFailed(true));
   };
   return (
-    <section aria-label="Export" className="flex flex-col gap-3 p-4">
-      <h3 className="m-0 text-heading-sm text-charcoal">Export</h3>
+    <Disclosure variant="row" heading={3} title="Download your data" titleClassName="text-body font-normal text-charcoal" bodyClassName="flex flex-col gap-3 pb-4 pt-1">
       <p className="m-0 text-caption font-normal text-graphite">Your logged meals and your daily totals, as spreadsheets. Leave the dates empty for the whole log.</p>
       <div className="flex gap-2">
         {([["From", from, setFrom], ["To", to, setTo]] as const).map(([label, value, set]) => (
@@ -34,6 +34,6 @@ export default function ExportCard() {
         <Button variant="tertiary" block status={progress.status} confirmLabel="Downloaded" onClick={() => download("progress")}>Download daily progress CSV</Button>
       </div>
       {failed && <Notice tone="error" title="Could not download. Try again." />}
-    </section>
+    </Disclosure>
   );
 }

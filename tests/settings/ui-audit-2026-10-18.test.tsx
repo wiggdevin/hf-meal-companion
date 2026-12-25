@@ -3,15 +3,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { defaultSettings } from "@/lib/store";
-import type { Settings } from "@/lib/types";
 
 const health = vi.hoisted(() => ({ read: vi.fn(), probe: vi.fn(), daily: vi.fn() }));
 vi.mock("@/lib/health/capability", () => ({
   readBodyCapability: () => health.read(), probeBodyCapability: () => health.probe() }));
 vi.mock("@/lib/health-client", async (orig) => ({
   ...(await orig<typeof import("@/lib/health-client")>()), fetchDaily: (...args: unknown[]) => health.daily(...args) }));
-import { profileProgress, profileStatusLabel } from "@/components/settings/AppProfileCard";
 import ScheduleSection from "@/components/settings/ScheduleSection";
 import { fetchDailyIfEnabled, settingsDaily } from "@/components/settings/use-settings-controller";
 import TargetModeSheet from "@/components/TargetModeSheet";
@@ -33,14 +30,7 @@ describe("Settings health read and rows", () => {
   });
 });
 
-describe("profile card, targets sheet, and Add to Calendar", () => {
-  it("fills the ring from set profile fields and gates status labels by load state", () => {
-    const partial = { ...defaultSettings(), sex: "female", birthYear: 1990, heightCm: 165 } as Settings;
-    expect([profileProgress(defaultSettings()), profileProgress(partial)]).toEqual([0, 50]);
-    expect([profileStatusLabel(true, "loading"), profileStatusLabel(true, "ready"),
-      profileStatusLabel(true, "failed"), profileStatusLabel(true, "needs_profile"), profileStatusLabel(false, "loading")])
-      .toEqual([null, "Plan ready", "Targets unavailable", "No targets yet", "Setup needed"]);
-  });
+describe("targets sheet and Add to Calendar", () => {
   it("disables Save while saving and announces errors on TargetModeSheet", () => {
     const initial = { mode: "grams" as const, kcalTrain: 2200, kcalRest: 1900,
       grams: { proteinG: 140, fatG: 70, carbG: 220 }, percent: { proteinPct: 25, fatPct: 30, carbPct: 45 } };

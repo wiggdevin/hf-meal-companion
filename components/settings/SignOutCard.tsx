@@ -13,7 +13,7 @@ export default function SignOutCard() {
     if (notice === null) { const text = await signOutNotice(h.userId); if (text !== null) { setNotice(text); return; } }
     setBusy(true); void signOutHere(browserClient().auth, h.userId);
   };
-  return <section aria-label="Sign out" className="flex flex-col gap-2 p-4">
+  return <section aria-label="Sign out" className="flex flex-col gap-2 py-3">
     {notice && <p role="status" className="m-0 text-caption text-graphite">{notice}</p>}
     <div className="flex items-center justify-between gap-3">
       <p className={`m-0 min-w-0 ${CAPTION}`}>Your meals stay on this phone and come back when you sign in again.</p>
