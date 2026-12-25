@@ -127,6 +127,7 @@ export default function TabBar(_props: { bodyCapability?: BodyCapability } = {})
     window.addEventListener(OPEN_COACH_EVENT, ask);
     return () => window.removeEventListener(OPEN_COACH_EVENT, ask);
   }, [onCoach, show]);
+  useEffect(() => dropSource, []); // A page without a dock ends Dash before it has left.
   // What was handed over and never reached a chat must not turn up in a later one.
   const live = open || onCoach, was = useRef({ live, onCoach });
   useEffect(() => {

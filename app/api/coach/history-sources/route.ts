@@ -1,6 +1,7 @@
 /** Resolve citation IDs against live, same-account chat rows. */
 import { z } from "zod";
 import { historyExcerpt } from "@/lib/coach/history-recall";
+import { wordsOf } from "@/lib/coach/source";
 import { HttpError, requireUser } from "@/lib/server/auth";
 import { readJson } from "@/lib/server/http";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
@@ -42,7 +43,7 @@ export async function POST(req: Request): Promise<Response> {
         const title = titleById.get(threadId);
         if (!row || !title || row.thread_id !== threadId) return [];
         return [{ id: row.id, threadId, seq: row.seq, role: row.role,
-          excerpt: historyExcerpt(row.content, matchTerms ?? []), createdAt: row.created_at, title }];
+          excerpt: historyExcerpt(wordsOf(row), matchTerms ?? []), createdAt: row.created_at, title }];
       }),
     });
   });

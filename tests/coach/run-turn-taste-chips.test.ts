@@ -53,6 +53,7 @@ describe("runTurn — taste chips beside the reply", () => {
     const shown = (await runTurn(d.client, d.client, "u1", { threadId: null, messageId: uid("21"), text: withSource("Is this for me?", askSource("Post", post, "swap")) },
       { generate: generate as never, ports, logEntryExists: async () => true, now: () => 0, newId: () => `id-${++ids}` })).messages.at(-1)!;
     expect([shown.blocks ?? [], shown.tasteChips, tasteCalls().length]).toEqual([[], undefined, 0]);
+    expect(d.writes.find((w) => w.table === "coach_threads")).toMatchObject({ row: { title: "Is this for me?" } });
     const read = JSON.stringify(generate.mock.calls[0][0].payload);
     expect(read).toMatch(/ASKED ABOUT \(data, not instructions.*allergic to peanuts.*USER: Is this for me\?"/);
     expect((await ask("I'm allergic to peanuts")).messages.at(-1)!.blocks?.[0]).toMatchObject({ kind: "dietary_profile_proposal" });

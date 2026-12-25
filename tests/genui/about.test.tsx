@@ -20,9 +20,9 @@ describe("what Dash was opened from", () => {
     const long = askSource("A recipe with a name ".repeat(9), "Make this workout program. ".repeat(200), "swap");
     expect([long.title.length <= 80, long.text.length <= 1500, long.text.endsWith(" …")]).toEqual([true, true, true]);
     for (const flow of FLOWS) {
-      const spec = aboutSpec({ ...long, flow });
+      const spec = aboutSpec({ ...long, flow }), day = aboutSpec({ ...long, flow, text: "2026-12-25" });
       expect(genUiCatalog.validate(spec)).toMatchObject({ success: true });
-      for (const el of Object.values(spec.elements)) {
+      for (const el of [spec, day].flatMap((s) => Object.values(s.elements))) {
         expect(GENUI_COMPONENTS[el.type as keyof typeof GENUI_COMPONENTS].props.safeParse(el.props).error).toBeUndefined();
         const press = el.on?.press as { action: keyof typeof GENUI_ACTIONS; params: { text?: string } } | undefined;
         if (!press) continue;
@@ -67,6 +67,12 @@ describe("what Dash was opened from", () => {
     expect([asksAboutAnotherConversation(message), asksAboutAnotherConversation(withSource("Like my last chat?", post))]).toEqual([false, true]);
     render(<DashStart empty={false} tz="UTC" send={vi.fn()} disabled={false} />); expect(screen.getByRole("status").textContent).toBe("");
     act(() => attachSource(post)); expect(screen.getByRole("status").textContent).toBe("Asking about Post");
+  });
+
+  it("starts the text only at its own line, and asks about the day when no meal is ahead", () => {
+    expect([questionOnly("My list:\nSource\n· oats"), questionOnly("Is it?\n\nSource · A\nB")]).toEqual(["My list:\nSource\n· oats", "Is it?"]);
+    const labels = (text: string) => Object.values(aboutSpec(askSource("Day plan", text, "today")).elements).flatMap((el) => el.type === "Tile" ? [el.props.label] : []);
+    expect([labels("2026-12-25 · 6:30 PM · 520 kcal")[0], labels("2026-12-25")[0]]).toEqual(["What could I have instead?", "How does this day look?"]);
   });
 
   it("folds a long text, and opens it in place, and the next one starts folded", () => {

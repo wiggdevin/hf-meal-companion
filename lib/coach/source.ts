@@ -15,9 +15,11 @@ export const askSource = (title: string, text: string, flow: SourceFlow): AskSou
 
 /** The message: the question, then what it is about. */
 export const withSource = (question: string, { title, text }: AskSource): string => `${question.trim()}\n\nSource · ${title}\n${text}`;
-const ABOUT = /\n+Source\s*·[^\S\n]*([^\n]*)\n?/;
+const ABOUT = /\n+Source[^\S\n]*·[^\S\n]*([^\n]*)\n?/;
 /** The person's own words. What they had open can be another person's post, so nothing in it counts as said by them. */
 export const questionOnly = (message: string): string => message.split(ABOUT, 1)[0];
+/** The words of a saved message that its writer wrote. */
+export const wordsOf = ({ role, content }: { role: string; content: string }): string => role === "user" ? questionOnly(content) : content;
 /** What a message is about, or null when it is only the question. */
 export function sourceIn(message: string): Pick<AskSource, "title" | "text"> | null {
   const at = ABOUT.exec(message);

@@ -127,6 +127,10 @@ describe("opening Dash with a question", () => {
     open(); expect([attachedSource(), box().value]).toEqual([bowl, "Is it enough?"]); esc(); await closed();
     act(() => { openCoach(); }); expect([attachedSource(), box().value]).toEqual([null, "Is it enough?"]);
   });
+  it("lets go of what it was opened from on the way to a page without a dock", () => {
+    const view = render(app()); act(() => { openCoach({ source: askSource("Rice bowl", "Rice · 180 g", "basket") }); });
+    view.unmount(); expect(attachedSource()).toBeNull();
+  });
   it("asks about something else from the chat itself, and closing still goes back to what opened it", async () => {
     render(app(<button type="button" onClick={() => openCoach()}>Opener</button>));
     btn("Opener").focus(); fireEvent.click(btn("Opener")); btn("Pick a chat").focus();
