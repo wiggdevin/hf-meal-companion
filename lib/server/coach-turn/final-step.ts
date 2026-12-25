@@ -76,6 +76,10 @@ export async function settleFinalStep(
       clock: { now: new Date(turn.clock.now), tz: turn.clock.tz },
       workoutsOn: async (uid, date) => (await import("@/lib/server/workouts")).listWorkouts(client, uid, date, date),
       loggedFoods: async (uid, entryId) => (await import("@/lib/server/logged-foods")).loggedFoods(client, uid, entryId),
+      plannedMeal: async (uid, date, slot) => {
+        const day = context?.day.date === date ? context.day : await (await import("@/lib/server/day-context")).buildDayContext(admin, uid, date, turn.clock.tz);
+        return (await import("@/lib/server/planned-meal")).plannedMealOf(day, req.shownDay, slot);
+      },
       sameNameRefIds: async (uid, name) => (await import("@/lib/server/catalog-names")).sameNameRefIds(client, admin, uid, name),
       knownEntries: context === null && !state.seenEntries.size && !(req.recentEntries?.length ?? 0) ? undefined
         : async () => new Map([...(context?.day.entries ?? []).map((e) => [e.entryId, `${e.name} at ${e.at}`] as const),

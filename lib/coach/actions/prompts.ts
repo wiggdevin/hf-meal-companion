@@ -243,9 +243,11 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
   mark_eaten: {
     prompt: { rank: 11, lines: [
       "  mark_eaten { date, slot } — you ate a planned meal of YOUR DAY as it is. Use this, never log_meal,",
-      "    for \"I ate lunch\" or \"had my dinner\" with no other food or amount, one action for each meal.",
+      "    for \"I ate lunch\" or \"had my dinner\" with no other food, amount or place, one action for each meal.",
+      "    When you ate out, or it may be another meal, ask what it was.",
       "    Food on top of it is a log_meal with slot \"snack\". When you ate something else instead, or other",
-      "    amounts, it is log_meal alone. mark_not_eaten { date, slot } takes the mark off again.",
+      "    amounts, it is log_meal alone, with mark_not_eaten for that meal when YOUR DAY shows it as eaten.",
+      "    mark_not_eaten { date, slot } takes the mark off again.",
     ] },
     example: { rank: 85, lines: (ctx) => [
       '  User: "just had my lunch, and a banana" (YOUR DAY has Meal 2 at 12:30, not eaten yet)',

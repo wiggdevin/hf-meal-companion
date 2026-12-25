@@ -6,6 +6,7 @@ import type { IntentArgInput, IntentArgOutput } from "@/lib/coach/intent-args";
 import type { TrainingPlan } from "@/lib/coach/training-plan";
 import type { Workout } from "@/lib/health/workouts";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
+import type { SlotId } from "@/lib/types";
 import type { GroundedActionItem } from "@/lib/coach/actions/fields";
 import type { NamedWireKey } from "@/lib/coach/actions/wire-fields";
 
@@ -17,6 +18,8 @@ type Loose<D extends SpecTypes> = D["loose"] extends object ? D["loose"] : D["in
 
 /** `fixed` is why the amounts cannot be corrected: how it was logged, or the name of a food that cannot be saved again. */
 export type LoggedFoods = { title: string; fixed?: "logged_by" | { food: string }; foods: { itemId: string; name: string; grams: number }[] };
+/** A planned meal, for its Eaten mark. `plate` is the open meal that Today showed when they wrote. */
+export type PlannedMeal = { eaten: boolean; logged: string[]; plate?: { title: string; kcal: number; clear: boolean; recipe?: true } };
 export type GroundActionPorts = {
   searchFoods: (userId: string, query: string, limit: number) => Promise<FoodHit[]>;
   newActionId: () => string;
@@ -28,6 +31,8 @@ export type GroundActionPorts = {
   clock?: { now: Date; tz: string };
   /** The foods of a logged meal as the server has them. Null when it does not have the meal yet. */
   loggedFoods?: (userId: string, entryId: string) => Promise<LoggedFoods | null>;
+  /** Null when the day could not be read. */
+  plannedMeal?: (userId: string, date: string, slot: SlotId) => Promise<PlannedMeal | null>;
   /** The workouts that began on this date, typed in or measured. */
   workoutsOn?: (userId: string, date: string) => Promise<Workout[]>;
 };
@@ -36,6 +41,8 @@ export type GroundKit = {
   knownEntries: () => Promise<Map<string, string>> | null;
   /** When the workouts were that this answer logs. */
   workouts?: Pick<Workout, "start" | "end">[];
+  /** All that this answer asks for. */
+  asked?: readonly { kind: string }[];
 };
 export type GroundOutcome<A> = { clarifications: string[]; action?: (actionId: string) => A };
 

@@ -31,7 +31,7 @@ async function online<T>(run: (m: Online, account: AccountHandle) => Promise<T>,
 
 type Marks = ApplyBinding<Extract<RegisteredTypes, { kind: "mark_eaten" | "mark_not_eaten" }>>;
 const eaten: Marks = {
-  apply: (a, ctx) => online((m, acc) => m.applyMarkEaten(a, acc), ctx.account),
+  apply: (a, ctx) => online((m, acc) => m.applyMarkEaten(a, acc, ctx.source?.messageId), ctx.account),
   undo: (t) => online((m, acc) => m.undoMarkEaten(t, acc)),
 };
 
