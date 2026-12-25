@@ -6,6 +6,7 @@ import CardFrame from "@/components/ui/CardFrame";
 import Field from "@/components/ui/Field";
 import Notice from "@/components/ui/Notice";
 import { draftOf, formOf, nextStep, paperField, stepDone, stepsFor, type ChefForm, type ChefStep } from "@/lib/chefs/form";
+import { COOKS_AT } from "@/lib/chefs/labels";
 import { CHEF_TERMS, termsFor } from "@/lib/chefs/terms";
 import { CHEF_STYLES, type ChefContact, type ChefService, type ChefStyle, type MyChef, type PaperKind } from "@/lib/chefs/types";
 import { draftProblem, paperProblem } from "@/lib/chefs/words";
@@ -23,8 +24,8 @@ const TITLES: Record<ChefStep, Words> = {
   send: { title: "Ready to send" },
 };
 const SERVICES: Record<ChefService, Words> = {
-  home: { title: "At the customer's home", hint: "You use their kitchen. They buy the groceries." },
-  delivery: { title: "In a licensed kitchen", hint: "You deliver the meals. Groceries are in your price." },
+  home: { title: COOKS_AT.home, hint: "You use their kitchen. They buy the groceries." },
+  delivery: { title: COOKS_AT.delivery, hint: "You deliver the meals. Groceries are in your price." },
 };
 const CONTACTS: Record<ChefContact["kind"], string> = { web: "Website", email: "Email", phone: "Phone" };
 const CONTACT_FIELDS: Record<ChefContact["kind"], { label: string; type: string }> = {
@@ -43,7 +44,7 @@ export default function ApplySteps({ chef, start, send, onLeave }: {
   const [form, setForm] = useState<ChefForm>(() => formOf(chef));
   const [step, setStep] = useState<ChefStep>(() => start ?? nextStep(form));
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
-  const heading = useRef<HTMLHeadingElement>(null), shown = useRef(step);
+  const heading = useRef<HTMLHeadingElement>(null), shown = useRef(start ? null : step);
   useEffect(() => { if (shown.current !== step) { shown.current = step; heading.current?.focus(); } }, [step]);
 
   const steps = stepsFor(form.service), at = steps.indexOf(step), rev = chef?.rev ?? 0;

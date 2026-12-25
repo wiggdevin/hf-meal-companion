@@ -23,9 +23,12 @@ export function formOf(draft: ChefDraft | null): ChefForm {
   return { service, styles: styles ?? [], text };
 }
 
+/** Typed or pasted text without the characters the server refuses: a tab becomes a space, invisible ones go. New lines and
+ *  the joiner (200d) that builds the cook emoji stay. */
+export const cleanText = (text: string) => text.replace(/\t/g, " ").replace(/(?![\u200d\n])[\p{C}\p{Zl}\p{Zp}]/gu, "").trim();
 /** Only what is filled in: an empty field is left out, and a paper counts with all three parts. */
 export function draftOf({ service, styles, text }: ChefForm): ChefDraft {
-  const said = (key: string) => text[key]?.trim() || undefined;
+  const said = (key: string) => cleanText(text[key] ?? "") || undefined;
   const dollars = (key: string) => (said(key) === undefined ? undefined : Number(said(key)));
   const contact = said("contact"), paper = (kind: PaperKind): ChefPaper[] => {
     const [issuer, reference, expiresOn] = [said(`${kind}.issuer`), said(`${kind}.reference`), said(`${kind}.expiresOn`)];
@@ -45,7 +48,7 @@ export function stepDone(step: ChefStep, form: ChefForm): boolean {
   if (step === "send") return false;
   if (step === "service") return form.service !== undefined;
   const fields = isPaper(step) ? (["issuer", "reference", "expiresOn"] as const).map((f) => paperField(step, f)) : FIELDS[step];
-  return fields.every((f) => Boolean(form.text[f]?.trim())) && (step !== "food" || form.styles.length > 0);
+  return fields.every((f) => cleanText(form.text[f] ?? "") !== "") && (step !== "food" || form.styles.length > 0);
 }
 /** The next step that still needs something. With every step done that is the last one, so an edit takes two taps. */
 export function nextStep(form: ChefForm, after?: ChefStep): ChefStep {

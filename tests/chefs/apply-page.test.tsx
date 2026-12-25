@@ -41,13 +41,34 @@ describe("the chef application page", () => {
     expect(sent.map((s) => [s.body.action, s.body.terms, s.body.rev])).toEqual([["send", CHEF_TERMS, 4]]);
     expect(await screen.findByRole("heading", { name: "We have your application" })).toBeTruthy();
   });
+  const basics = () => { write("City", "Austin"); write("State", "TX"); write("Your name or business", "Test Kitchen"); write("A week, from ($)", "300"); write("to ($)", "450"); };
   it("keeps the step open with the server's words when a save is refused", async () => {
-    server(me(mine({ ...blank, listing: { service: "home" } })), { status: 409, body: { error: "chef_changed", message: "This changed on another screen. Open the page again." } });
-    await open("Your name and price");
-    write("City", "Austin"); write("State", "TX"); write("Your name or business", "Test Kitchen"); write("A week, from ($)", "300"); write("to ($)", "450");
+    server(me(mine({ ...blank, listing: { service: "home" } })), { status: 400, body: { error: "chef_words", message: "Please pick a real city." } });
+    await open("Your name and price"); basics();
     await tap("Next");
-    expect((await screen.findByRole("alert")).textContent).toContain("another screen");
+    expect((await screen.findByRole("alert")).textContent).toContain("real city");
     expect((screen.getByLabelText("City") as HTMLInputElement).value).toBe("Austin");
+  });
+  it("starts again from the latest answers when they changed on another phone, and the next save goes through", async () => {
+    const first = mine({ ...blank, listing: { service: "home" } }), latest = mine({ ...blank, rev: 7, listing: { service: "home", city: "Houston" } });
+    const sent = server(me(first), { status: 409, body: { error: "chef_changed", message: "This changed somewhere else." } }, me(latest));
+    await open("Your name and price"); basics();
+    await tap("Next");
+    expect((await screen.findByRole("alert")).textContent).toContain("Here is the latest");
+    expect((screen.getByLabelText("City") as HTMLInputElement).value).toBe("Houston");
+    basics(); await tap("Next");
+    expect(sent.map((s) => s.body.rev)).toEqual([1, 7]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+  it("keeps saying what the reviewer asked for until the chef sends it", async () => {
+    const note = "Please lower the price.";
+    server(me(mine({ status: "changes", note })), me(mine({ status: "draft", note })), me(mine()));
+    await open("One thing to change"); await tap(/Your food/);
+    expect(document.body.textContent).toContain(note);
+    await tap("Next"); await screen.findByRole("heading", { name: "Ready to send" });
+    expect(document.body.textContent).toContain(note);
+    await tap("Agree and send"); await screen.findByRole("heading", { name: "We have your application" });
+    expect(document.body.textContent).not.toContain(note);
   });
 });
 
@@ -79,10 +100,22 @@ describe("the chef's own listing", () => {
     const listed = mine({ status: "approved", live: true, listed: true, missing: [] });
     server(me(listed), me({ ...listed, status: "draft" }));
     await open("You are listed"); await tap(/How people reach you/);
+    expect(screen.getByRole("heading", { name: "How do people reach you?" })).toBe(document.activeElement);
     write("Email address", "new@example.test"); await tap("Next");
     expect(await screen.findByRole("heading", { name: "Ready to send" })).toBeTruthy();
     await tap("Back"); expect(screen.getByRole("heading", { name: "How do people reach you?" })).toBeTruthy();
     await tap("Back"); expect(await screen.findByRole("button", { name: "Check and send" })).toBeTruthy();
+  });
+  it.each([[/Where you cook/, "Where do you cook?"], [/Your legal name and phone/, "Who are you?"]])("has a line for %s", async (line, heading) => {
+    server(me(mine({ status: "approved", live: true, listed: true, missing: [] })));
+    await open("You are listed"); await tap(line);
+    expect(screen.getByRole("heading", { name: heading })).toBeTruthy();
+  });
+  it("Back from the last step of an edit always moves, also before the first approval", async () => {
+    server(me(mine()), me(mine({ status: "draft" })));
+    await open("We have your application"); await tap(/Your food/); await tap("Next");
+    await tap("Back"); expect(screen.getByRole("heading", { name: "Your food" })).toBeTruthy();
+    await tap("Back"); expect(screen.getByRole("heading", { name: "Ready to send" })).toBeTruthy();
   });
   it("a declined chef can't change the listing", async () => {
     server(me(mine({ status: "declined", note: "No." })));
