@@ -13,6 +13,7 @@ import { planReadsForRequest, withoutPlanReports } from "@/lib/coach/plan-report
 import { shoppingReport } from "@/lib/coach/shopping-report";
 import { shoppingItemNames, withoutShoppingMirrors } from "@/lib/coach/shopping-confirmation";
 import { hydrateNextActionChip } from "@/lib/coach/blocks/hydrate-next-action";
+import { notPosted } from "@/lib/coach/blocks/post-draft";
 import { hydrateQuickReplies } from "@/lib/coach/blocks/quick-replies";
 import { cardWords } from "@/lib/coach/blocks/show-card";
 import { detectFoodPreference } from "@/lib/coach/food-preference-detect";
@@ -151,7 +152,10 @@ export async function modelReply(
   if (content !== text) {
     const catalogReview = checked.replaced?.incomplete === false && catalogReviewIntent(req.text) !== null;
     composed = [];
-    blocks = retainedRecord ? [] : blocks.filter((b) => b.kind === "dietary_profile_proposal"
+    // The check is for advice. Their post stays on its card, with the plain line that says what to do with it.
+    const post = retainedRecord || report ? undefined : blocks.find((b) => b.kind === "post_draft");
+    if (post) { content = notPosted(true); suggestions = []; }
+    blocks = post ? [post] : retainedRecord ? [] : blocks.filter((b) => b.kind === "dietary_profile_proposal"
       || (catalogReview && b.kind === "food_search" && (b.intent === "eats" || b.intent === "avoid") && catalogReviewIntent(req.text, b.query) === b.intent));
     const held = !retainedRecord && !report && checked.replaced?.by === "reply_scan" && !blocks.length ? checked.replaced.held ?? [] : [];
     const next = held.length ? reaskNextStep(held, accountFoodNames(env.context?.lists)) : null;
