@@ -131,20 +131,31 @@ begin
   end loop;
 end $$;
 
--- The checks a kind of service needs that are not verified for this person, or whose date has passed. The kitchen
--- permit has to be for this state too. No name and an unknown kind of service never come back empty, so they are
--- never listed.
+-- The checks a kind of service needs. An unknown kind needs one that nobody can do, so it is never listed.
+create or replace function social.chef_partner_needs(p_service text) returns text[]
+  language sql immutable set search_path = '' as $$
+  select case p_service
+    when 'home' then array['identity', 'food_safety', 'insurance', 'background', 'tasting']
+    when 'delivery' then array['identity', 'food_safety', 'kitchen', 'insurance', 'tasting']
+    else array['service'] end
+$$;
+
+-- Whether an answer, a yes or a no, is about this person, and for a kitchen permit about this state too. A paper that
+-- waits has no answer yet and always fits.
+create or replace function social.chef_partner_fits(k social.chef_partner_checks, p_person text, p_state text) returns boolean
+  language sql immutable set search_path = '' as $$
+  select coalesce(k.state = 'given' or (k.person = p_person and (k.kind <> 'kitchen' or k.place = p_state)), false)
+$$;
+
+-- The checks a kind of service needs that are not verified for this person and place, or whose date has passed.
 create or replace function social.chef_partner_missing(p_partner_id uuid, p_service text, p_person text, p_state text)
   returns text[] language sql stable set search_path = '' as $$
   select coalesce(array_agg(k.kind order by k.at), '{}')
-  from unnest(case p_service
-    when 'home' then array['identity', 'food_safety', 'insurance', 'background', 'tasting']
-    when 'delivery' then array['identity', 'food_safety', 'kitchen', 'insurance', 'tasting']
-    else array['service'] end) with ordinality as k(kind, at)
+  from unnest(social.chef_partner_needs(p_service)) with ordinality as k(kind, at)
   where not exists (
     select 1 from social.chef_partner_checks c
     where c.partner_id = p_partner_id and c.kind = k.kind and c.state = 'verified'
-      and c.person = p_person and (c.kind <> 'kitchen' or c.place = p_state)
+      and social.chef_partner_fits(c, p_person, p_state)
       and (c.expires_on is null or c.expires_on >= (pg_catalog.now() at time zone 'utc')::date))
 $$;
 
@@ -171,7 +182,8 @@ create or replace function social.chef_partners_list(p_user_id uuid, p_states te
         'featured', l.featured, 'featured_why', l.featured_why, 'checks', (
           select jsonb_agg(jsonb_build_object('kind', k.kind, 'checkedOn', (k.checked_at at time zone 'utc')::date,
             'expiresOn', k.expires_on) order by k.kind)
-          from social.chef_partner_checks k where k.partner_id = l.id and k.state = 'verified' and k.person = l.live_person)
+          from social.chef_partner_checks k where k.partner_id = l.id and k.state = 'verified'
+            and social.chef_partner_fits(k, l.live_person, l.live->>'state'))
       ) order by l.at), '[]') from listed l where l.at <= p_take),
     'more', (select count(*) > p_take from listed),
     'asked', (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'name', c.live_name) order by a.last desc, c.id), '[]')
@@ -189,9 +201,8 @@ create or replace function social.chef_partner_row(c social.chef_partners, p_sta
     'missing', case when c.listing ? 'service' then social.chef_partner_missing(c.id, c.listing->>'service',
       c.details->>'legalName', c.listing->>'state') else '{}' end,
     'checks', (select coalesce(jsonb_agg(jsonb_build_object('kind', k.kind, 'state', k.state, 'issuer', k.issuer,
-        'reference', k.reference, 'expiresOn', k.expires_on, 'person', k.person, 'fits', k.state <> 'verified'
-          or coalesce(k.person = c.details->>'legalName' and (k.kind <> 'kitchen' or k.place = c.listing->>'state'), false)
-      ) order by k.kind, k.state), '[]') from social.chef_partner_checks k where k.partner_id = c.id))
+        'reference', k.reference, 'expiresOn', k.expires_on, 'person', k.person,
+        'fits', social.chef_partner_fits(k, c.details->>'legalName', c.listing->>'state')) order by k.kind, k.state), '[]') from social.chef_partner_checks k where k.partner_id = c.id))
 $$;
 
 -- The chef's own row. `leads`: how many people asked for the contact in 30 days, and never who.
@@ -230,8 +241,8 @@ create or replace function social.chef_partners_to_review(p_reviewer uuid, p_sta
 $$;
 
 -- The chef writes: a draft, or with p_submit the whole application. p_rev 0 makes the row. A paper that
--- did not change keeps its answer; a new one waits next to the verified one it replaces, and goes when the
--- chef sends the verified one again.
+-- did not change keeps its answer, but a no for another name or state is no answer to this one, so the paper waits
+-- again. A new one waits next to the verified one it replaces, and goes when the chef sends the verified one again.
 create or replace function social.chef_partner_save(p_user_id uuid, p_rev integer, p_listing jsonb, p_details jsonb,
   p_papers jsonb, p_terms text, p_submit boolean) returns integer
   language plpgsql set search_path = '' as $$
@@ -259,7 +270,8 @@ begin
     v_new.kind := v_paper->>'kind'; v_new.issuer := v_paper->>'issuer';
     v_new.reference := v_paper->>'reference'; v_new.expires_on := (v_paper->>'expiresOn')::date;
     delete from social.chef_partner_checks c where c.partner_id = v_row.id and c.kind = v_new.kind and c.state <> 'verified'
-      and (c.issuer, c.reference, c.expires_on) is distinct from (v_new.issuer, v_new.reference, v_new.expires_on);
+      and ((c.issuer, c.reference, c.expires_on) is distinct from (v_new.issuer, v_new.reference, v_new.expires_on)
+        or not social.chef_partner_fits(c, p_details->>'legalName', p_listing->>'state'));
     continue when exists (select 1 from social.chef_partner_checks c where c.partner_id = v_row.id and c.kind = v_new.kind
       and (c.issuer, c.reference, c.expires_on) is not distinct from (v_new.issuer, v_new.reference, v_new.expires_on));
     insert into social.chef_partner_checks (partner_id, kind, state, issuer, reference, expires_on)
@@ -348,20 +360,24 @@ begin
       and c.state <> 'refused' order by (c.state = 'given') desc limit 1;
     if not found and v_paper then raise exception 'chef_no_paper'; end if;
     delete from social.chef_partner_checks c where c.partner_id = v_row.id and c.kind = v_kind
-      and (c.state = 'refused' or (c.id = v_check.id and (c.state = 'given'
-        or (c.person = v_person and (c.kind <> 'kitchen' or c.place = v_place)))));
+      and (c.state = 'refused' or (c.id = v_check.id and social.chef_partner_fits(c, v_person, v_place)));
     insert into social.chef_partner_checks (partner_id, kind, state, issuer, reference, expires_on, person, place, checked_by, checked_at)
       values (v_row.id, v_kind, 'refused', v_check.issuer, v_check.reference, v_check.expires_on, v_person, v_place, p_reviewer, pg_catalog.now());
   elsif p_action = 'approve' then
     if v_row.status <> 'submitted' then raise exception 'chef_not_waiting'; end if;
-    if cardinality(social.chef_partner_missing(v_row.id, v_row.listing->>'service', v_person, v_place)) > 0 then
+    -- A renewed paper needs its answer too, even while the old one holds: after this the row waits for nobody.
+    if cardinality(social.chef_partner_missing(v_row.id, v_row.listing->>'service', v_person, v_place)) > 0
+      or exists (select 1 from social.chef_partner_checks c where c.partner_id = v_row.id and c.state = 'given'
+        and c.kind = any(social.chef_partner_needs(v_row.listing->>'service'))) then
       raise exception 'chef_unchecked';
     end if;
     update social.chef_partners set status = 'approved', live = listing, live_person = v_person, live_name = listing->>'name',
       live_at = coalesce(live_at, pg_catalog.now()), note = '' where id = v_row.id;
-  elsif p_action = 'changes' then
+  elsif p_action in ('changes', 'reopen') then
     if v_note = '' then raise exception 'chef_note'; end if;
-    -- After a decline too: that lets the chef send the application again. Only a reviewer can do it.
+    -- After a decline only a reviewer can let the chef send it again, and says so: a colleague's no is not undone
+    -- by a request for a change that was written before it.
+    if (v_row.status = 'declined') <> (p_action = 'reopen') then raise exception 'chef_declined'; end if;
     update social.chef_partners set status = 'changes', note = v_note where id = v_row.id;
   elsif p_action = 'decline' then
     if v_note = '' then raise exception 'chef_note'; end if;
@@ -369,6 +385,7 @@ begin
       featured = null, featured_why = null where id = v_row.id;
     perform social.chef_partner_release(v_row.id, p_reviewer); -- a chef who is gone needs no pause
   elsif p_action = 'hold' then
+    if v_row.live is null then raise exception 'chef_not_live'; end if;
     update social.chef_partners set held = 'reviewer', held_why = v_note where id = v_row.id;
   elsif p_action = 'release' then
     perform social.chef_partner_release(v_row.id, p_reviewer);
@@ -426,7 +443,8 @@ end $$;
 do $$
 declare f text;
 begin
-  foreach f in array array['chef_partner_missing(uuid, text, text, text)', 'chef_partner_listed(social.chef_partners, text[])',
+  foreach f in array array['chef_partner_needs(text)', 'chef_partner_fits(social.chef_partner_checks, text, text)',
+    'chef_partner_missing(uuid, text, text, text)', 'chef_partner_listed(social.chef_partners, text[])',
     'chef_partners_list(uuid, text[], integer)', 'chef_partner_row(social.chef_partners, text[])', 'chef_partner_mine(uuid, text[])',
     'chef_partners_to_review(uuid, text[], integer, uuid)',
     'chef_partner_save(uuid, integer, jsonb, jsonb, jsonb, text, boolean)', 'chef_partner_away(uuid, boolean)',
