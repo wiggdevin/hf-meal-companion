@@ -1,7 +1,7 @@
 import { REPLY_MAX_SENTENCES } from "@/lib/coach/turn";
 
 /** What a reply says about their calendar. The app cannot write in one, so "I put it in your calendar" is never true: only their tap on a card does that. */
-export const CALENDAR_READY = "It is on the card: nothing is in your calendar until you add it with a tap.";
+export const CALENDAR_READY = "It is on the card, and only your tap puts it in your calendar.";
 export const NOT_IN_CALENDAR = "I have not put anything in your calendar: tell me what, the day and the time, and you get a card that adds it with a tap.";
 /** With events on a card further up. */
 export const ON_CALENDAR_CARD = "It is on the card further up: only your tap puts it in your calendar, and I cannot see if it is in there.";
@@ -27,7 +27,7 @@ const I_WROTE = any(`${ME}${DID}${REST}(?:${IN_IT}|${OUT_OF_IT}|${AN_EVENT}|\\bi
 /** Something is in there, whatever it is called: "Easy run is in your calendar", "you will see it in your calendar", "your calendar has your run". */
 const IT_HAS = any(IN_IT, `(?:^\\W*|\\b(?:your|the)\\s(?:[\\w'’-]+\\s){0,2}?)calendars?(?:\\s(?:now\\s|already\\s)?(?:has|have|shows?|holds?|contains?|includes?)|(?:\\s(?:is|has been)|['’]s)?\\s(?:now\\s|all\\s)*(?:updated|set|synced|up to date|ready|done))\\b`, `${AN_EVENT}\\s(?:(?:is|are|has been|was)\\s)?(?:now\\s)?(?:created|sent|set|ready|made|added|in there)\\b`);
 /** After their calendar was named: "it is in there", "the run is in it", "I put the run there". */
-const THERE = any("^\\W*(?:it|they|that|(?:your|the|my)\\s(?:[\\w'’-]+\\s){0,2}?[\\w'’-]+)(?:['’](?:s|re)|\\s(?:is|are))\\s(?:all\\s|already\\s|now\\s)*(?:(?:in\\s)?there|in\\sit)\\b", `^\\W*${ME}${DID}\\s(?:it|them|that|(?:your|the)\\s(?:[\\w'’-]+\\s){0,2}?[\\w'’-]+)\\s(?:in\\s)?there\\b`);
+const THERE = any("^\\W*(?:(?:and|so)\\s)?(?:it|they|that|(?:your|the|my)\\s(?:[\\w'’-]+\\s){0,2}?[\\w'’-]+)(?:['’](?:s|re)|\\s(?:is|are))\\s(?:all\\s|already\\s|now\\s)*(?:(?:in\\s)?there|in\\sit)\\b", `^\\W*${ME}${DID}\\s(?:it|them|that|(?:your|the)\\s(?:[\\w'’-]+\\s){0,2}?[\\w'’-]+)\\s(?:in\\s)?there\\b`);
 /** One thing of theirs that is in there. Nobody asked for an event, so "a fixed time in your calendar works best" and "the green dots on the calendar show your logs" are only worth one more try. */
 const ONE = "(?:it|that|this|they|these|everything|(?:both|all)(?:\\s[\\w'’-]+){0,3}|(?:your|the)\\s(?:[\\w'’-]+\\s){0,3}?[\\w'’-]+|[\\w'’-]+(?:\\s[\\w'’-]+){0,3})", YOURS = "(?:in|into|on|to)\\s(?:your\\s(?:google\\s|apple\\s|phone\\s|own\\s)?calendar|google\\scalendar)\\b(?!\\s(?:day|week|page|view|tab)\\b)";
 const IS_THERE = any(`^\\W*(?:(?:and|so|also|then|done|great|yes|ok(?:ay)?)\\W+)*(?:[^,;:]{1,40}\\band\\s)?${ONE}(?:['’](?:s|re)|\\s(?:is|are|was|were|will be|has been|have been))\\s(?:[^,;]{0,25}\\s)??${YOURS}`, `\\byou(?:['’]ll|\\swill|\\scan|\\snow|\\salready)*\\s(?:see|find|have)\\s[^,;]*${YOURS}`, `\\byour\\s(?:google\\s|apple\\s)?calendar(?:['’]s|\\sis|\\shas been)?\\s(?:now\\s|all\\s|already\\s)*(?:(?:has|holds|contains|includes|shows)\\s(?:it|them|your|the|all)\\b|updated|set|synced|ready|up to date|done)`, "^\\W*(?:(?:done|ok(?:ay)?|yes)\\W+)*(?:google\\s)?calendar\\s(?:is\\s)?(?:now\\s)?(?:updated|set|synced|ready)\\b");

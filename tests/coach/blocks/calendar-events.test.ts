@@ -152,7 +152,7 @@ describe("words about their calendar without a card", () => {
     }
   });
   it("are found in more ways to say it", () => {
-    for (const said of ["Check your calendar: the run is in it.", "Look in your calendar, I put the run there.", "Event created for 7:00.", "Invite sent.", "Google Calendar has it.", "I looked for a free hour and put your run in your calendar at 7."]) expect(calendarLine(said, { said: "plan my run for tomorrow" }), said).toBe(NOT_IN_CALENDAR);
+    for (const said of ["Check your calendar: the run is in it.", "Look in your calendar, I put the run there.", "Your calendar is up for it at 11, and your run is in it.", "Event created for 7:00.", "Invite sent.", "Google Calendar has it.", "I looked for a free hour and put your run in your calendar at 7."]) expect(calendarLine(said, { said: "plan my run for tomorrow" }), said).toBe(NOT_IN_CALENDAR);
     for (const [said, answer] of [["wake me at 6 for my run", "Alarm set for 6."], ["ping me at 7", "Will do!"], ["give me a nudge at 7", "Sure, will do."], ["set an alarm for 6", "Done."], ["let me know when it's time to eat", "I will let you know when."], ["plan my run", "I'll check in with you tomorrow at 7."]] as const) expect(calendarLine(answer, { said }), `${said} / ${answer}`).toBe(NO_REMINDER);
   });
   it("are left alone when nothing is claimed", () => {
