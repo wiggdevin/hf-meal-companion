@@ -5,14 +5,14 @@
   "baselineCommit": "90136a9",
   "date": "2026-12-12",
   "counts": {
-    "routes": 27,
+    "routes": 29,
     "shellAndError": 4,
     "staticGuidePages": 4,
     "navigationDocksAndTabs": 6,
     "jadosSurfaces": 18,
     "sheetsDialogsAndOverlays": 46,
     "featureFlags": 21,
-    "total": 126,
+    "total": 128,
     "legacyOrDuplicate": 17,
     "unreachableInProduction": 15
   },
@@ -399,11 +399,26 @@
       "evidence": ["app/train/page.tsx", "app/train/TrainView.tsx"]
     },
     {
+      "id": "UI-127",
+      "category": "route",
+      "path": "app/chefs/page.tsx",
+      "route": "/chefs",
+      "howReached": "Direct address",
+      "statesPresent": ["loading", "empty", "error", "access-off"],
+      "verificationStatus": "present",
+      "targetHome": "Shop",
+      "legacyDuplicateUnreachable": "none",
+      "legacyNotes": "The listed chefs, featured first. One sheet per chef: contact, what was checked, report a problem",
+      "featureFlags": ["CHEF_PARTNERS_ENABLED"],
+      "a11yNotes": "PageTitle h1; each chef is an article with an h2; the contact arrives in a role='status' line",
+      "evidence": ["app/chefs/page.tsx", "components/chefs/ChefDirectory.tsx"]
+    },
+    {
       "id": "UI-126",
       "category": "route",
       "path": "app/chefs/apply/page.tsx",
       "route": "/chefs/apply",
-      "howReached": "Direct address; the chef list links to it",
+      "howReached": "Chefs -> Do you cook? Become a chef partner",
       "statesPresent": ["loading", "form", "waiting", "listed", "paused", "declined", "error", "access-off"],
       "verificationStatus": "present",
       "targetHome": "Shop",
@@ -412,6 +427,21 @@
       "featureFlags": ["CHEF_PARTNERS_ENABLED"],
       "a11yNotes": "Focus moves to the h2 of each step; errors are role='alert'",
       "evidence": ["app/chefs/apply/page.tsx", "components/chefs/ChefApply.tsx"]
+    },
+    {
+      "id": "UI-128",
+      "category": "route",
+      "path": "app/chefs/review/page.tsx",
+      "route": "/chefs/review",
+      "howReached": "Chefs -> Check chefs, for reviewers only",
+      "statesPresent": ["loading", "empty", "error", "access-off"],
+      "verificationStatus": "present",
+      "targetHome": "Shop",
+      "legacyDuplicateUnreachable": "none",
+      "legacyNotes": "For the accounts in CHEF_REVIEWER_USER_IDS; anyone else reads that there is nothing here",
+      "featureFlags": ["CHEF_PARTNERS_ENABLED", "CHEF_REVIEWER_USER_IDS"],
+      "a11yNotes": "A list of buttons, one sheet per chef; focus moves to the note when words are asked for",
+      "evidence": ["app/chefs/review/page.tsx", "components/chefs/ChefReview.tsx"]
     },
     {
       "id": "UI-025",
