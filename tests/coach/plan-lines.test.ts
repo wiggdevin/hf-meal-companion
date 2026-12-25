@@ -21,10 +21,10 @@ describe("the place of a meal", () => {
       expect(readMeals(`${place} ${CHILI.replace(/^\|/, /[:]$/.test(place) ? "" : "|")}`), place).toEqual([chili(TUE)]);
   });
   it("can be more than one: a list, or a range with all of its days", () => {
-    for (const both of [`${TUE}, ${WED} meal-4`, `${TUE} and ${WED} meal-4`, `${TUE} & ${WED} meal-4`, `${TUE}/${WED} meal-4`, `Tue ${TUE}, Wed ${WED} meal-4`, `${TUE} (Tue), ${WED} (Wed) meal-4`, `${TUE} meal-4, ${WED} meal-4`, `meal-4 ${TUE}, meal-4 ${WED}`, `from ${TUE} to ${WED} meal-4`]) expect(readMeals(`${both} ${CHILI}`), both).toEqual([chili(TUE), chili(WED)]);
+    for (const both of [`${TUE}, ${WED} meal-4`, `${TUE} and ${WED} meal-4`, `${TUE} & ${WED} meal-4`, `${TUE}/${WED} meal-4`, `Tue ${TUE}, Wed ${WED} meal-4`, `${TUE} (Tue), ${WED} (Wed) meal-4`, `${TUE} meal-4, ${WED} meal-4`, `meal-4 ${TUE}, meal-4 ${WED}`, `from ${TUE} to ${WED} meal-4`, `${TUE} and Wed ${WED} meal-4`]) expect(readMeals(`${both} ${CHILI}`), both).toEqual([chili(TUE), chili(WED)]);
     for (const to of [" - ", "–", " → ", "->", "...", " to ", " thru ", " through ", " until "]) expect(readMeals(`${TUE}${to}${FRI} meal-4 ${CHILI}`), to).toEqual([TUE, WED, THU, FRI].map((d) => chili(d)));
     for (const range of [`Every day from ${TUE} to ${FRI}: meal-4`, `Tue ${TUE} – Fri ${FRI}, dinner (meal-4)`, `**${TUE}** to **${FRI}** **meal-4**`, `${TUE} to ${FRI} daily, meal-4`]) expect(readMeals(`${range} ${CHILI}`), range).toEqual([TUE, WED, THU, FRI].map((d) => chili(d)));
-    reads([[`${TUE} - ${WED}, ${FRI} meal-4 ${CHILI}`, [chili(TUE), chili(WED), chili(FRI)]], [`${TUE} meal-2, ${WED} meal-4 ${CHILI}`, [chili(TUE, 2), chili(WED)]],
+    reads([[`${TUE} - ${WED}, ${FRI} meal-4 ${CHILI}`, [chili(TUE), chili(WED), chili(FRI)]], [`${TUE} meal-2, ${WED} meal-4 ${CHILI}`, [chili(TUE, 2), chili(WED)]], [`${TUE} meal-2 lunch, meal-4 dinner ${CHILI}`, [chili(TUE, 2), chili(TUE)]],
       [`${TUE} meal-2 to meal-4 ${CHILI}`, [chili(TUE, 2), chili(TUE, 3), chili(TUE)]], ...["meal-2, meal-4", "meal-2 and meal-4", "Meal 2/Meal 4"].map((m): [string, unknown[]] => [`${TUE} ${m} ${CHILI}`, [chili(TUE, 2), chili(TUE)]])]);
   });
   it("is none when some of the days could be lost, or more than the person wants", () => {
@@ -34,6 +34,15 @@ describe("the place of a meal", () => {
       [`${TUE} meal-1 | ${TUE} meal-4`, TUE], [`${TUE}, ${WED} | ${TUE} meal-4`, TUE, WED], [`${TUE} meal-4 | meal-2`, TUE], [`${TUE} meal-4 | Meal 2:`, TUE], [`${TUE} meal-4 ${WED}`, TUE, WED], [`${TUE} meal-4 | ${WED}`, TUE, WED]]) expect(readMeals(`${place} ${CHILI}`), place).toEqual(on(...days));
     for (const [text, ...days] of [[`${TUE} to ${FRI} meal-4 | Chili, not on Wednesday | beef 150 g`, TUE, FRI], [`${TUE} to ${FRI} meal-4 every other day beef 150 g`, TUE, FRI], [`${TUE} meal-4 every other day: beef 150 g`, TUE], [`${TUE} meal-4, Chili, beef 150 g`, TUE], [`${TUE} meal-4; beef 150 g`, TUE]]) expect(readMeals(text), text).toEqual(on(...days));
     for (const title of ["Chili without beans", "Not-so-fried rice", "To-go bowl"]) expect(readMeals(`${TUE} meal-4 | ${title} | beef 150 g`), title).toEqual([meal(TUE, 4, title, { beef: 150 })]);
+  });
+  it("is none when a word adds a day or a meal, or takes days away", () => {
+    for (const place of ["meal-4 + tomorrow", "& tomorrow meal-4", "meal-4 / next day", "meal-4 and day 3", "meal-4 (also Wed)", "meal-4 and on Wed", "meal-4 plus tonight", "breakfast and meal-4", "(breakfast) & meal-4", "meal-4 + snack", "meal-4 lunch, dinner", "meal-4 & 19:00", "meal-2/4", "meal-2 & 4"]) expect(readMeals(`${TUE} ${place} ${CHILI}`), place).toEqual(on(TUE));
+    for (const title of ["Chili (also Wed)", "Chili (also on Wed)", "Chili + tomorrow", `Chili (and ${THU})`, "Chili, also as breakfast", "Chili (repeat Wed-Fri)"]) expect(readMeals(`${TUE} meal-4 | ${title} | beef 150 g`), title).toEqual(on(TUE, ...(title.includes(THU) ? [THU] : [])));
+    for (const some of ["minus Wed", "alternate days", "excluding Wed"]) expect(readMeals(`${MON} to ${FRI} meal-4 ${some} ${CHILI}`), some).toEqual(on(MON, FRI));
+    for (const title of ["Chili (Mon, Wed, Fri)", "Chili minus Wed", "Chili, alternate days", "Chili (3 times)", "Chili 3x"]) expect(readMeals(`${MON} to ${FRI} meal-4 | ${title} | beef 150 g`), title).toEqual(on(MON, FRI));
+    // One meal, whatever its name says: the card shows the date.
+    for (const title of ["Sunday roast", "Salmon and rice", "Fish + chips", "Breakfast for dinner"]) expect(readMeals(`${TUE} meal-4 | ${title} | beef 150 g`), title).toEqual([meal(TUE, 4, title, { beef: 150 })]);
+    for (const place of [`Tue + ${TUE} meal-4`, `${TUE} dinner meal-4 (dinner)`, `Dinner and ${TUE} meal-4`]) expect(readMeals(`${place} ${CHILI}`), place).toEqual([chili(TUE)]);
   });
   it("is none when the day beside the date is another one, or the date is no date", () => {
     for (const place of [`${TUE} (Wed) meal-4`, `${TUE} (Mar 10) meal-4`, `Wed ${TUE} meal-4`, `${TUE} meal-4 (Wed)`, `${TUE} dinner`, `${TUE} meal-7`]) expect(readMeals(`${place} ${CHILI}`), place).toEqual(on(TUE));
@@ -59,11 +68,12 @@ describe("more meals in one text", () => {
   });
   it("get no day from the line before when a word can mean another day", () => {
     for (const next of [`tomorrow meal-1 ${EGGS}`, `Next day: meal-1 ${EGGS}`, `Day 2 meal-1 ${EGGS}`, `10 Mar meal-1 ${EGGS}`, `Weds meal-1 ${EGGS}`, `Wed 10 meal-1 ${EGGS}`, `the 30th meal-1 ${EGGS}`, `3/10 meal-1 ${EGGS}`, `NYE meal-1 ${EGGS}`, `the day after meal-1 ${EGGS}`, `mañana meal-1 ${EGGS}`,
-      `meal-1 tomorrow ${EGGS}`, `meal-1 (Wed) ${EGGS}`, `meal-1 | Day 2 ${EGGS}`, "meal-1 (NYE): eggs 100 g", "meal-1 | The day after | eggs 100 g", `Wednesday:\nmeal-1 ${EGGS}`]) {
+      `meal-1 tomorrow ${EGGS}`, `meal-1 (Wed) ${EGGS}`, `meal-1 | Day 2 ${EGGS}`, "meal-1 (NYE): eggs 100 g", "meal-1 | The day after | eggs 100 g", "meal-1 | Eggs (Thursday) | eggs 100 g", "meal-1 | Eggs for tomorrow | eggs 100 g", "meal-1 on Thursday eggs 100 g", "meal-1 | Eggs | eggs 100 g (Thu)", "meal-1 | Sunday roast | eggs 100 g", `Wednesday:\nmeal-1 ${EGGS}`]) {
       expect(readMeals(`${TUE} meal-4 ${CHILI}\n${next}`), next).toEqual([chili(TUE), one]);
       expect(readMeals(`${TUE} meal-4 ${CHILI}\n${next}\nmeal-2 ${EGGS}\n${THU} meal-2 ${EGGS}`), `${next}, and the meal after it`).toEqual([chili(TUE), one, one, eggs(THU, 2)]);
     }
     for (const next of [`meal-1 ${EGGS}`, `Breakfast 07:30, meal-1 ${EGGS}`, `and for breakfast meal-1 ${EGGS}`]) expect(readMeals(`${TUE} meal-4 ${CHILI}\n${next}`), next).toEqual([chili(TUE), eggs(TUE)]);
+    reads([[`${TUE} meal-4 ${CHILI}\nmeal-1 | Lemon salmon | salmon 160 g`, [chili(TUE), meal(TUE, 1, "Lemon salmon", { salmon: 160 })]]]);
     reads([[`${TUE} meal-2 | Eggs | 2 eggs\nmeal-4 ${CHILI}`, [noFoods(TUE, 2), one]], [`${TUE} meal-1, ${WED} meal-2 ${EGGS}\nmeal-4 ${CHILI}`, [eggs(TUE), eggs(WED, 2), one]], [`${TUE} | Bowl | beef 150 g; meal-1 ${EGGS}`, [...on(TUE), one]]]);
   });
   it("are all left out when the day or the place stands behind the foods", () => {
@@ -73,6 +83,8 @@ describe("more meals in one text", () => {
       [`${THU} meal-2 ${EGGS}\nbeef 150 g ${TUE} meal-4; eggs 100 g ${WED} meal-2`, [eggs(THU, 2), one, ...on(TUE), ...on(WED)]], [`${TUE} meal-2 | Eggs | 2 eggs\nmeal-4 ${CHILI} ${TUE}; meal-2 ${EGGS} ${WED}; meal-1 ${EGGS} ${THU}`, [noFoods(TUE, 2), one, ...on(TUE), ...on(WED, THU)]]]);
   });
   it("never get the foods of the one beside them", () => {
+    for (const heading of ["Thursday dinner:", "Wednesday", "Snack:", "Week 2 (Thu):"]) expect(readMeals(`${TUE} meal-4 ${CHILI}\n${heading}\nsalmon 160 g; rice 200 g\n${FRI} meal-1 ${EGGS}`), heading).toEqual([chili(TUE), one, eggs(FRI)]);
+    reads([[`Dinner:\nsalmon 160 g\n${WED} meal-1 ${EGGS}`, [one, eggs(WED)]], [`Dinners:\n${WED} meal-1 ${EGGS}`, [eggs(WED)]]]);
     reads([[`${TUE} meal-1\n${TUE} meal-2 breakfast\n${TUE} meal-4 ${CHILI}`, [noFoods(TUE, 1), noFoods(TUE, 2), chili(TUE)]], [`${TUE} meal-4 | Bowl\nbeef 150 g\nbeans 200 g`, [meal(TUE, 4, "Bowl", { beef: 150, beans: 200 })]], [`${TUE} meal-4 | Bowl | beef 150 g;\nbeans 200 g`, [meal(TUE, 4, "Bowl", { beef: 150, beans: 200 })]],
       [`${TUE} meal-4 | Bowl (650 kcal)\n- beef 150 g`, [meal(TUE, 4, "Bowl (650 kcal)", { beef: 150 })]], [`${TUE} meal-4 | Bowl\nbeef 150 g\nWednesday: salmon 160 g`, [meal(TUE, 4, "Bowl", { beef: 150 }), one]], [`${TUE} meal-4 | Bowl\nbeef 150 g\nLunch | salmon 160 g`, [meal(TUE, 4, "Bowl", { beef: 150 }), one]],
       [`${TUE} meal-4 | Bowl\nbeef 150 g\nNYE: salmon 160 g`, [noFoods(TUE)]], [`${TUE} meal-4 ${CHILI}\nsalmon 160 g`, [noFoods(TUE)]], [`${TUE} meal-4 ${CHILI}\nTomorrow the same`, [chili(TUE), one]], [`${TUE} meal-4 ${CHILI}\nEnjoy!`, [chili(TUE), one]],
@@ -107,7 +119,7 @@ describe("the foods of a meal", () => {
   });
   it("are not guessed: one that is unclear leaves the meal out", () => {
     for (const bad of ["2 eggs", "steak 6 oz", "250 ml milk", "rice 1 cup", "chicken 5000", "chicken 100; 2 eggs", "chicken 100 g rice 200", "olive oil 5 rice 200", "chicken 180; protein 45 g", "calories 650", "eggs x2", "eggs 3; oats 60", "salmon 160 (baked)", "salmon 160 g (with satay)", "chicken 180 rice 200", "chicken 180/rice 200", "chicken 180+rice 200", "chicken 180&rice 200", "chicken 180-rice 200", "almonds 10; oats 60",
-      "eggs 2 large 100", "beef 150 g; beef 100 g", "NYE: beef 150 g", "Chili - beef 150 g", "a 29; b 29; c 29; d 29; e 29; f 29; g 29; h 29; i 29"]) expect(foods(bad), bad).toBe(FOODS);
+      "eggs 2 large 100", "beef 150 g; beef 100 g", "NYE: beef 150 g", "Chili - beef 150 g", "beef 150 - 200 g", "beef 150-200 g", "beef 150 to 200 g", "beef 150 g to 200 g", "beef 150 g - 200 g", "2 x beef 150 g", "beef 150 g; tomorrow beans 200 g", "a 29; b 29; c 29; d 29; e 29; f 29; g 29; h 29; i 29"]) expect(foods(bad), bad).toBe(FOODS);
   });
   it("give the meal its name when it has none, and are never the name themselves", () => {
     for (const text of ["chicken 180; rice 200", "chicken 180 | rice 200", "| 180 g chicken | rice 200"]) expect(readMeals(`${TUE} meal-4 | ${text}`), text).toEqual([meal(TUE, 4, "Chicken & rice", { chicken: 180, rice: 200 })]);

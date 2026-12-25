@@ -34,17 +34,22 @@ const NR = "\\d\\d?(?:st|nd|rd|th)?", MONTH = "(?:jan|feb|mar|apr|may|june?|july
 const DAY = `(?:${WEEKDAY}|${MONTH}\\s${NR}|${NR}\\s${MONTH})\\b`, MEAL = "(?:breakfast|lunch|dinner|supper|snack|\\d\\d?(?::\\d\\d)+(?:\\s?[ap]m)?)\\b";
 /** Without a date of its own, a meal with one of these can be on another day than the meal before it. */
 const OTHER_DAY = `(?:${DAY}|(?:today|tomorrow|tonight|daily|next\\sday|(?:every|each)\\s(?:day|night)|day\\s\\d\\d?)\\b)`;
+const ANY_DAY = new RegExp(`\\b${OTHER_DAY}`, "i");
 const LABEL = `(?:${OTHER_DAY}|${MEAL}|(?:on|for|from|at|(?:rest|training)\\sday)\\b)`, BETWEEN = `(?:${LABEL}|(?:to|thru|through|until|till|and)\\b|[\\s()[\\].,;/&+>~→…–—-])`;
 /** "protein 45 g" is a number about the meal, and "Wed 30" a day. */
 const NO_FOOD = new RegExp(`^(?:protein|carbs?|carbohydrates?|fat|fib(?:er|re)|energy|k?cal(?:ories)?|${LABEL})$`, "i");
 const DATE = "\\d{4}-\\d\\d-\\d\\d(?:T\\d\\d(?::\\d\\d)+)?(?!\\d)", SLOT = "meal[\\s#-]*[1-6]\\b";
 const TOKEN = new RegExp(`(?<date>${DATE})|(?<slot>${SLOT})|(?<bar>[|:])|${BETWEEN}`, "iy"), LABELS = new RegExp(LABEL, "gi");
+/** "meal-4 + tomorrow", "breakfast and meal-4" and a title like "Chili (also Wed)" mean one more day or meal than the numbers say. */
+const JOIN = "(?:[+&/]|\\b(?:and|also|plus))\\s*(?:(?:on|for)\\s+)?", MEAL_WORD = "\\b(?:breakfast|lunch|dinner|supper|snack)\\b";
+const ONE_MORE = new RegExp(`${JOIN}(?:${OTHER_DAY}|${MEAL})(?![\\s(),:]*${DATE})|${MEAL_WORD}[\\s)]*(?:[+&/]|and\\b)[\\s(]*${SLOT}`, "i"), ALSO_ON = new RegExp(`${JOIN}(?:as\\s+)?(?:${OTHER_DAY}|${DATE}|${MEAL})|\\brepeat\\b`, "i");
+const mealWords = (said: string) => new Set(said.toLowerCase().match(new RegExp(MEAL_WORD, "g"))).size;
 /** A cell of a table with the date, the meal or a label, and nothing else. */
 const PLACE_CELL = new RegExp(`^(?:${DATE}|${SLOT}|${BETWEEN})*(?=[|:]|$)`, "i"), LABEL_CELL = new RegExp(`^(?:${BETWEEN})*(?=[|:]|$)`, "i");
 /** A meal on the same line starts after an amount: "eggs 100 g; meal-4 | Chili". "beef 150 g for 2026-12-28 meal-4" and "150 g from meal-2" are about the meal before it. */
 const NEXT_MEAL = new RegExp(`((?:\\d\\s*${G}|\\d{3})\\)?)(?:\\s*[;|.]\\s*|[\\s,]+(?![\\s,]*(?:on|for|from|at|to|and)\\b))(?=(?:${DATE}|${BETWEEN})*${SLOT})`, "gi");
 /** "Every day from 2026-12-28" has no end, and "every other day", "weekdays only" or "not on Friday" are not all of the days. */
-const NO_END = /\b(?:every|each|daily|from)\b/i, NOT_ALL = /\b(?:every|except|without|only|skip|not|but|other|week(?:day|end)s?)\b/i, SOME_DAY = /\b(?:day|week|month|later|next|after|eve)\b/i;
+const NO_END = /\b(?:every|each|daily|from)\b/i, NOT_ALL = /\b(?:every|except|without|only|skip|not|but|other|alternat\w*|week(?:day|end)s?|\d+\s?(?:x|times))\b/i, SOME_DAY = /\b(?:day|week|month|later|next|after|eve)\b/i;
 /** A line above the meals that is no meal itself. */
 const HEADING = new RegExp(`^(?:week(?:\\s(?:of|\\d\\d?))?\\b(?:${DATE}|${BETWEEN})*:?|date\\b\\D*|[^|;\\d]*:)$`, "i");
 
@@ -97,7 +102,7 @@ function readHead(line: string): Head {
     at = next;
   }
   if (at === line.length) end = at;
-  return { ...head, said: line.slice(0, end), rest: line.slice(end), clear: head.clear && !/^[^\w|:]*(?:to|thru|through|until|till|and|or|but|not|except)\b/i.test(line.slice(mark)) && !/^\s*[;,]/.test(line.slice(end)) };
+  return { ...head, said: line.slice(0, end), rest: line.slice(end), clear: head.clear && !/^[^\w|:]*(?:to|thru|through|until|till|and|or|but|not|except)\b/i.test(line.slice(mark)) && !/^\s*[;,&+/]/.test(line.slice(end)) };
 }
 /** "Wed" or "Mar 10" beside 2026-12-28 is another day, and "on Friday" after two dates says that not all days are meant. */
 const NEAR = new RegExp(`(?:(${DATE})[\\s(,]*)?(${DAY}(?:[\\s,(]*${DAY})*)(?=[\\s),:]*(${DATE})|)`, "gi");
@@ -107,9 +112,11 @@ const daysAgree = (said: string, dates: string[]) => [...said.matchAll(NEAR)].ev
     return dayLabel(date).toLowerCase().split(", ").includes(nr ? `${name} ${Number(nr)}` : name);
   })));
 
+/** "tomorrow beef 150 g" and "beef 150 - 200 g" */
+const DAY_FIRST = new RegExp(`^\\W*${OTHER_DAY}`, "i"), BETWEEN_TWO = /\d\s*[–—-]\s*\d+(?:\.\d+)?\s*g/i;
 /** A guess can be far off, so every food needs its grams. */
 function readFood(text: string): { name: string; grams: number } | null {
-  if (/:\s*\p{L}|\s[–—-]\s+\p{L}/u.test(text)) return null;
+  if (/:\s*\p{L}|\s[–—-]\s+\p{L}|^\W*\d+\s?x\s/u.test(text) || BETWEEN_TWO.test(text) || DAY_FIRST.test(text)) return null;
   const said = text.replace(/[()=:~≈]/g, " ").replace(/[.\s]+$/, "").trim().replace(STATE_LAST, "$1 $3$2").replace(GRAMS_FIRST, "$1"), last = AMOUNT_LAST.exec(said), first = last ? null : AMOUNT_FIRST.exec(said);
   const [full, amount, unit] = last ? [last[1], last[2], last[3]] : first ? [first[3], first[1], first[2]] : ["", "0"], count = Number(amount), name = (unit ? full.trim().replace(MEASURE_FIRST, "").replace(MEASURE_LAST, "") : full).trim();
   return foodName.safeParse(name).success && !TWO_FOODS.test(name) && !NO_FOOD.test(name) && count > 0 && count <= MAX_ITEM_GRAMS && (unit || count >= FEWEST) ? { name, grams: count } : null;
@@ -162,20 +169,21 @@ export function readMeals(text: string): (AskedMeal | LeftOut)[] {
     for (const [i, part] of parts.entries()) {
       const head = readHead(part), { groups, said, rest } = head, all = part.match(new RegExp(DATE, "gi"))?.map((d) => d.slice(0, 10)) ?? [];
       if (!groups.length) {
-        close(); dates = []; if (HEADING.test(part)) continue;
+        close(); dates = []; if (HEADING.test(part) && !broken) continue;
         which(all); unknown = true; lost ||= first && HAS_AMOUNT.test(part); continue;
       }
       const body = readBody(rest), own = groups.filter((g) => g.kind === "date").flatMap((g) => g.values), alone = groups.length === 1;
-      const clear = head.clear && !lost && !unknown && !body.marks && own.every(isDate) && (alone || groups.length % 2 === 0) && (!own.length || daysAgree(said, own)) && !(own.length === 1 && NO_END.test(said)) && !NOT_ALL.test(body.beside);
+      const slots = groups.filter((g) => g.kind === "slot").flatMap((g) => g.values).length, more = ONE_MORE.test(said.replace(/^\W*(?:and|also|plus)\b/i, "")) || mealWords(said) > Math.max(slots, 1) || ALSO_ON.test(body.named ?? "");
+      const clear = head.clear && !more && !lost && !unknown && !body.marks && own.every(isDate) && (alone || groups.length % 2 === 0) && (!own.length || daysAgree(said, own)) && !(own.length === 1 && NO_END.test(said)) && !NOT_ALL.test(body.beside);
       // Without its own date, a meal takes the one before it only when no word can mean another day.
-      const takes = clear && alone && !own.length && dates.length > 0 && !new RegExp(OTHER_DAY, "i").test(said) && !(body.named && (/\p{L}/u.test(body.beside) || SOME_DAY.test(body.named)));
+      const takes = clear && alone && !own.length && dates.length > 0 && !ANY_DAY.test(part) && !(body.named && (/\p{L}/u.test(body.beside) || SOME_DAY.test(body.named)));
       // The dates stand below or behind their meals, so the next date is not of the next meal.
       if (!own.length && !dates.length) { unknown = true; lost ||= first; }
       first = false; unused &&= !takes && !own.some((d) => dates.includes(d)); close();
       if (clear && alone && own.length && !/[\p{L}\d]/u.test(rest)) { dates = own; unused = true; continue; }
       const pairs = takes ? [[dates, groups[0].values]] : clear && !alone ? groups.flatMap((g, at) => (at % 2 ? [] : [g.kind === "date" ? [g.values, groups[at + 1].values] : [groups[at + 1].values, g.values]])) : [];
       const places = pairs.flatMap(([days, slots]) => days.flatMap((date) => slots.map((slot) => ({ date, slot: slot as MealSlotId }))));
-      if (!places.length || (places.length > 1 && body.named && NOT_ALL.test(body.named))) { dates = []; which(all); continue; }
+      if (!places.length || (places.length > 1 && body.named && (NOT_ALL.test(body.named) || ANY_DAY.test(body.named)))) { dates = []; which(all); continue; }
       const foods = broken && i === parts.length - 1 ? null : body.foods;
       out.push(...places.map((place) => (foods ? { ...place, ...foods } : { place: placeOf(place), why: UNREAD })));
       dates = foods && groups.length <= 2 ? pairs[0][0] : [];
