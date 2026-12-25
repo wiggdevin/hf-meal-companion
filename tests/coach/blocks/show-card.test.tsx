@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { renderBlock } from "@/components/coach/blocks";
 import { isDirectBlockTool, runDirectBlockTool, type BlockHydrationContext } from "@/lib/coach/blocks";
-import { hydrateShowCard, showCardArgsSchema, type CardContext, type ShowCardArgs } from "@/lib/coach/blocks/show-card";
+import { askedLine, cardWords, hydrateShowCard, showCardArgsSchema, type CardContext, type ShowCardArgs } from "@/lib/coach/blocks/show-card";
 import { lookupTool } from "@/lib/coach/registry";
 import { proposeDraftSchema, uiBlockSchema, uiBlockV1Schema, type UiNode } from "@/lib/coach/ui-blocks";
 import { captureProposal } from "@/tests/coach/editors/fixtures";
@@ -87,6 +87,23 @@ describe("show_card & ui blocks", () => {
     expect([(await runDirectBlockTool("show_card", { parts: [{ part: "progress" }] }, ctx)).data,
       (await runDirectBlockTool("show_card", { parts: [{ part: "meal", slot: "meal-3" }] }, ctx)).block])
       .toEqual([{ ok: true, block: "card", parts: ["progress"] }, null]);
+  });
+
+  it("asks one question per card, and keeps the way to a page last", () => {
+    const question = { part: "question", ask: "Which of these look good?", pick: "many", options: ["Tofu", "tofu", "Eggs"] };
+    expect(ch([{ part: "link", page: "shop" }, { part: "replies", options: ["Later"] }, question,
+      { part: "question", ask: "And which days?", options: ["Monday", "Friday"] }, { part: "note", text: "Pick a few." }])).toEqual([
+      { type: "note", text: "Pick a few." }, { type: "question", ask: "Which of these look good?", pick: "many", options: ["Tofu", "Eggs"] },
+      { type: "link", page: "shop" }]);
+    expect([ch([{ ...question, options: ["Tofu", "TOFU"] }]), ch([{ ...question, ask: "Pick 2 of these" }]),
+      ch([{ ...question, ask: "See https://example.com" }]), ch([{ ...question, pick: undefined }])?.[0]])
+      .toEqual([null, null, null, expect.objectContaining({ pick: "one" })]);
+    for (const page of ["/shop", "https://example.com", "admin"]) {
+      expect(showCardArgsSchema.safeParse({ parts: [{ part: "link", page }] }).success).toBe(false);
+    }
+    const card = hydrateShowCard("card-1", showCardArgsSchema.parse({ parts: [question] }), context)!;
+    expect([cardWords(card), askedLine([{ kind: "chart" }, card]), askedLine([TREE]), askedLine(undefined)])
+      .toEqual(["Which of these look good?\nTofu\nEggs", "[asked on a card: Which of these look good? (Tofu / Eggs)]", null, null]);
   });
 
   it("validates ui schemas/alternatives and renders generative cards and static trees safely", () => {

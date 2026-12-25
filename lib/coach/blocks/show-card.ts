@@ -1,7 +1,7 @@
 // Pure generative card hydrator: model chooses parts and order, server fills every number from CardContext.
 import { z } from "zod";
 import { SLOT_IDS } from "@/lib/coach/types";
-import { UI_NUTRIENTS, uiBlockV1Schema, type UiBlockV1, type UiNode } from "@/lib/coach/ui-blocks";
+import { UI_NUTRIENTS, UI_PAGES, uiBlockV1Schema, type UiBlockV1, type UiNode } from "@/lib/coach/ui-blocks";
 import type { Macros } from "@/lib/types";
 
 export type CardContext = {
@@ -24,6 +24,9 @@ export const showCardArgsSchema = z.object({
     z.object({ part: z.literal("progress"), nutrients: z.array(z.enum(UI_NUTRIENTS)).min(1).max(4).optional() }),
     z.object({ part: z.literal("meal"), slot: z.enum(SLOT_IDS), view: z.enum(["plate", "prep"]).optional() }),
     z.object({ part: z.literal("note"), eyebrow: z.string().max(40).optional(), text: z.string().min(1).max(280) }),
+    z.object({ part: z.literal("question"), ask: z.string().min(1).max(160), pick: z.enum(["one", "many"]).optional(),
+      options: z.array(z.string().min(1).max(160)).min(2).max(8) }),
+    z.object({ part: z.literal("link"), page: z.enum(UI_PAGES) }),
     z.object({ part: z.literal("replies"), options: z.array(z.string().min(1).max(160)).min(1).max(3) }),
   ])).min(1).max(5),
 });
@@ -40,6 +43,17 @@ function clean(value: string | undefined, max: number, digits = true): string | 
 function clock(time: string): string {
   const [h, m] = time.split(":").map(Number);
   return !Number.isFinite(h) || !Number.isFinite(m) ? time : `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
+}
+
+function choices(options: readonly string[]): string[] {
+  const seen = new Set<string>();
+  return options.flatMap((raw) => {
+    const label = clean(raw, 40);
+    const key = label?.toLocaleLowerCase("en-US");
+    if (!label || !key || seen.has(key)) return [];
+    seen.add(key);
+    return [label];
+  });
 }
 
 function partNode(part: ShowCardArgs["parts"][number], context: CardContext | null, index: number): UiNode | null {
@@ -67,14 +81,12 @@ function partNode(part: ShowCardArgs["parts"][number], context: CardContext | nu
     const eyebrow = clean(part.eyebrow, 40, false);
     return eyebrow ? { type: "note", eyebrow, text } : { type: "note", text };
   }
-  const seen = new Set<string>();
-  const labels = part.options.flatMap((raw) => {
-    const label = clean(raw, 40);
-    const key = label?.toLocaleLowerCase("en-US");
-    if (!label || !key || seen.has(key)) return [];
-    seen.add(key);
-    return [label];
-  });
+  if (part.part === "link") return { type: "link", page: part.page };
+  const labels = choices(part.options);
+  if (part.part === "question") {
+    const ask = clean(part.ask, 160, false);
+    return ask && labels.length > 1 ? { type: "question", ask, pick: part.pick ?? "one", options: labels } : null;
+  }
   return labels.length ? {
     type: "button_group",
     actions: labels.map((label, i) => ({ id: `r${index}-${i}`, label, variant: i === 0 ? "primary" : "outline" })),
@@ -82,8 +94,12 @@ function partNode(part: ShowCardArgs["parts"][number], context: CardContext | nu
 }
 
 export function hydrateShowCard(id: string, args: ShowCardArgs, context: CardContext | null, today?: string): UiBlockV1 | null {
-  const parts = [...args.parts.filter((p) => p.part !== "replies"), ...args.parts.filter((p) => p.part === "replies").slice(0, 1)];
-  const children = parts.flatMap((part, i) => { const node = partNode(part, context, i); return node ? [node] : []; });
+  const drawn = args.parts.flatMap((part, i) => { const node = partNode(part, context, i); return node ? [node] : []; });
+  // One thing to answer per card, below what it is about: a question, or else the replies. The way to a page is last.
+  const first = (type: UiNode["type"]) => drawn.filter((n) => n.type === type).slice(0, 1);
+  const question = first("question");
+  const children = [...drawn.filter((n) => n.type !== "question" && n.type !== "button_group" && n.type !== "link"),
+    ...(question.length ? question : first("button_group")), ...first("link")];
   if (!children.length) return null;
   if (context && today && context.date !== today && children.some((n) => n.type === "progress" || n.type === "meal")) {
     const text = new Date(`${context.date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
@@ -94,6 +110,17 @@ export function hydrateShowCard(id: string, args: ShowCardArgs, context: CardCon
   return parsed.success ? parsed.data : null;
 }
 
+/** The question of a stored card with its choices, for the next turn: the answer alone ("Tofu, eggs") says little. */
+export function askedLine(blocks: unknown): string | null {
+  for (const raw of Array.isArray(blocks) ? blocks : []) {
+    const block = uiBlockV1Schema.safeParse(raw);
+    const parts = block.success && block.data.root.type === "card" ? block.data.root.children as UiNode[] : [];
+    for (const part of parts) if (part.type === "question") return `[asked on a card: ${part.ask} (${part.options.join(" / ")})]`;
+  }
+  return null;
+}
+
+/** Every word on the card that the model wrote or that names a food, for the checks on the reply. */
 export function cardWords(block: UiBlockV1): string {
   const words: string[] = [];
   const walk = (node: UiNode) => {
@@ -101,6 +128,7 @@ export function cardWords(block: UiBlockV1): string {
     if (node.type === "note") words.push(...(node.eyebrow ? [node.eyebrow] : []), node.text);
     if (node.type === "meal") words.push(node.name, ...(node.items ?? []));
     if (node.type === "button_group") words.push(...node.actions.map((a) => a.label));
+    if (node.type === "question") words.push(node.ask, ...node.options);
   };
   walk(block.root);
   return words.join("\n");

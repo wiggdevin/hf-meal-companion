@@ -15,6 +15,8 @@ const EVERY_PART: UiNode = { type: "card", title: "Tonight", children: [
   { type: "meal", view: "prep", name: "Salmon and rice", kcal: 540, protein: 42, carbs: 50, fat: 18, items: ["150 g Salmon"] },
   { type: "progress", items: [{ nutrient: "protein", value: 66, target: 140 }] },
   { type: "note", eyebrow: "Next", text: "Dinner covers the rest." },
+  { type: "question", ask: "Which of these look good?", pick: "many", options: ["Tofu", "Eggs", "Salmon"] },
+  { type: "link", page: "shop" },
   { type: "button_group", actions: [{ id: "a", label: "Log dinner", variant: "primary" }] },
 ] };
 
