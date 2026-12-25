@@ -30,5 +30,5 @@ export const COACH_CARDS: CardManifestEntry[] = [
   c("components/coach/attachments/ScanAttachmentSheet.tsx", "ScanAttachmentSheet", "tests/cards/sheets.test.tsx", "closed", "open"),
   c("components/coach/ProgramBuilderSlot.tsx", "ProgramBuilderSlot", "tests/coach/program-builder-slot.test.tsx", "closed", "open",
     "done", "undone"),
-  c("components/coach/ComposerChips.tsx", "ComposerChips", "tests/coach/composer-chips.test.tsx", "starter", "reply", "used", "empty"),
+  c("components/coach/ComposerChips.tsx", "ComposerChips", "tests/coach/composer-chips.test.tsx", "reply", "used", "empty"),
 ];

@@ -73,8 +73,8 @@ const openCoach = () =>
 /** Opens the coach and builds a two-day program, up to its last button. */
 async function buildProgram() {
   writeAccountItem(h, SCHEDULE_KEY, OLD_WEEK); openCoach();
-  await screen.findAllByRole("button", { name: "Build a program" });
-  tap("Build a program"); await screen.findByText("What are you into?", {}, { timeout: 8_000 }); review();
+  await screen.findAllByRole("button", { name: /Build a training program/ });
+  tap(/Build a training program/); await screen.findByText("What are you into?", {}, { timeout: 8_000 }); review();
 }
 async function addProgram() {
   await buildProgram(); tap("Add to my week");
@@ -98,7 +98,7 @@ async function saveChat(text = "Plan dinner") {
 /** The card is in the saved chat only: a new chat starts without one. */
 async function newChatIsEmpty() {
   await waitFor(() => expect((screen.getByRole("button", { name: "New thread" }) as HTMLButtonElement).disabled).toBe(false));
-  tap("New thread"); await screen.findAllByRole("button", { name: "Plan dinner" }); expect(card()).toBeNull();
+  tap("New thread"); await screen.findAllByRole("button", { name: /Find a dinner under/ }); expect(card()).toBeNull();
 }
 
 describe("Undo change on the coach's program card", () => {
@@ -154,7 +154,7 @@ describe("Undo change on the coach's program card", () => {
 
   it("says that the week is back when it was the same week, and a routine is not", async () => {
     await addProgram(); routines = routines.map((r) => ({ ...r, name: "My own day" })); tap("Close");
-    tap("Build a program"); await screen.findByText("What are you into?"); review(); tap("Add to my week");
+    tap(/Build a training program/); await screen.findByText("What are you into?"); review(); tap("Add to my week");
     await screen.findByRole("region", { name: "Training program added" }); saves = "conflict"; tap("Undo change");
     expect(await screen.findByText("Change partly undone")).toBeTruthy(); expect(screen.getByText(PARTLY)).toBeTruthy();
   }, 20_000);
@@ -193,7 +193,7 @@ describe("Undo change on the coach's program card", () => {
   const closeBeforeAnswer = async () => { const answer = await sendFirst(); cleanup(); return answer; };
 
   it("stays with its own new chat when an earlier new chat is answered later", async () => {
-    openCoach(); await screen.findAllByRole("button", { name: "Build a program" });
+    openCoach(); await screen.findAllByRole("button", { name: /Build a training program/ });
     const answer = await closeBeforeAnswer(); await addProgram(); await answer("ok");
     expect(card()?.getAttribute("data-thread-id")).toBe("new"); expect(card()?.getAttribute("data-program-builder-slot")).toBe("done");
     await saveChat("The second chat");
@@ -202,7 +202,7 @@ describe("Undo change on the coach's program card", () => {
 
   it("is not in the next new chat while its own chat waits for the first answer, and comes back when that fails", async () => {
     await addProgram(); const answer = await closeBeforeAnswer();
-    openCoach(); await screen.findAllByRole("button", { name: "Build a program" }); expect(card()).toBeNull();
+    openCoach(); await screen.findAllByRole("button", { name: /Build a training program/ }); expect(card()).toBeNull();
     await answer("fail");
     expect(await screen.findByRole("region", { name: "Training program added" })).toBeTruthy();
     tap("Undo change"); expect(await screen.findByText("Change undone")).toBeTruthy();
@@ -216,7 +216,7 @@ describe("Undo change on the coach's program card", () => {
 
   it("stays when it came back to the next new chat, and that one closes before its own answer", async () => {
     await addProgram(); const first = await closeBeforeAnswer();
-    openCoach(); await screen.findAllByRole("button", { name: "Build a program" });
+    openCoach(); await screen.findAllByRole("button", { name: /Build a training program/ });
     const second = await sendFirst(); await first("fail"); cleanup(); await second("fail");
     openCoach();
     expect(await screen.findByRole("region", { name: "Training program added" })).toBeTruthy();

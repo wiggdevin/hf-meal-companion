@@ -1,24 +1,5 @@
-/* JADOS coach and chat styles (imported by CoachConversation and jados/Coach). */
+/* JADOS coach and chat styles (imported by CoachConversation and jados/ProteinChart). */
 .protein-bar { height: var(--h, 0px) }
-
-.live-coach .coach-empty-head { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center }
-.live-coach .coach-empty-prompt {
-  margin: 0; font: 700 25px/1.12 var(--dash-text, var(--font-text-face, sans-serif));
-  letter-spacing: -0.04em; color: var(--color-text-primary, #fff); }
-.live-coach .coach-empty-sub { margin: 0; font-size: 14px; line-height: 1.4; color: var(--color-text-muted, #c2c4c8) }
-.live-coach .coach-prompt-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100% }
-.live-coach .coach-prompt-tile {
-  display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 8px;
-  min-height: 88px; padding: 14px; border-radius: 20px; border: 1px solid rgb(255 255 255 / 0.14);
-  background: var(--jados-panel, #17181b); color: #f4f4f6; text-align: left;
-  font-size: 14px; font-weight: 600; line-height: 1.28; cursor: pointer; }
-.live-coach .coach-prompt-tile[data-primary="true"] {
-  border-color: color-mix(in srgb, var(--dash-hot) 45%, transparent);
-  background: radial-gradient(ellipse at 100% 0, var(--jados-glow), transparent 72%), var(--jados-panel, #17181b); }
-.live-coach .coach-prompt-tile:disabled { opacity: 0.55; cursor: not-allowed }
-.live-coach .coach-prompt-eyebrow {
-  font-family: var(--dash-mono, var(--font-mono, monospace)); font-size: 10px; font-weight: 600;
-  letter-spacing: 0.08em; text-transform: uppercase; color: var(--dash-hot); }
 
 .jados-transcript { gap: 20px }
 .jados-transcript [data-coach-blocks] { display: flex; flex-direction: column; gap: 12px; width: 100% }
@@ -61,8 +42,7 @@ html[data-ground="white"] .coach-builder-done-overline { color: #1f6a3b }
   min-width: 44px; min-height: 44px; margin: -6px -10px -6px 0; border-radius: 999px; color: inherit; cursor: pointer; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .coach-composer-chip, .live-coach .coach-prompt-tile {
+  .coach-composer-chip {
     transition: transform var(--dur-spring-snappy, 180ms) var(--ease-spring-snappy, ease); }
-  .coach-composer-chip:active:not(:disabled),
-  .live-coach .coach-prompt-tile:active:not(:disabled) { transform: scale(0.96) }
+  .coach-composer-chip:active:not(:disabled) { transform: scale(0.96) }
 }

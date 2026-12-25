@@ -7,5 +7,5 @@ import { specFromUiNode } from "@/lib/genui/from-ui-block";
 /** A stored `ui` block, drawn as generated UI. */
 export default function UiTree({ root, ctx }: { root: UiNode; ctx: CoachBlockContext }) {
   const spec = useMemo(() => specFromUiNode(root), [root]);
-  return <GenUi spec={spec} live={ctx.isLatestAssistant} onAction={({ params }) => ctx.sendText(params.text)} />;
+  return <GenUi spec={spec} live={ctx.isLatestAssistant} onAction={(action) => { if (action.name === "say") ctx.sendText(action.params.text); }} />;
 }

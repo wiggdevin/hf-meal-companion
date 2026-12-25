@@ -136,7 +136,6 @@ body:has(.community-top) { padding-bottom: 0 }
   display: flex; align-items: center; gap: 3px; position: absolute; bottom: 7px; left: 7px;
   background: #111d; color: white; border-radius: 12px; padding: 4px 8px; font-size: 13px; }
 
-.jados .coach .coachContent { padding: 12px 0; gap: 12px }
 .jados .coach .tasks { gap: 10px; padding-block: 4px }
 .jados .coach .tasks button { display: block; color: #b4b7bc; min-height: 44px; text-align: left; font-size: 14px }
 .jados .coach .tasks [aria-pressed=true] { color: white; font-weight: 700 }

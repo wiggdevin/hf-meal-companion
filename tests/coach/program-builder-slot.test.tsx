@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import CoachHeader from "@/components/coach/CoachHeader";
 import ProgramBuilderSlot from "@/components/coach/ProgramBuilderSlot";
-import Coach, { ProteinChart } from "@/components/jados/Coach";
+import DashStart from "@/components/coach/DashStart";
+import ProteinChart from "@/components/jados/ProteinChart";
 import { clearBuilderSession, extractSourceTitle, isProgramBuilderIntent, OPEN_PROGRAM_BUILDER_EVENT,
   readBuilderSession, splitSourceLine, writeBuilderSession } from "@/lib/coach/program-intent";
 
@@ -50,23 +51,19 @@ describe("ProgramBuilderSlot", () => {
   });
 });
 
-describe("Coach empty state, ProteinChart, and CoachHeader", () => {
-  it("renders 4 prompt tiles opening builder on tap, --h chart vars, and dynamic header states", async () => {
+describe("DashStart, ProteinChart, and CoachHeader", () => {
+  it("opens the builder or sends the words of a tile, --h chart vars, and dynamic header states", async () => {
     const send = vi.fn(() => true); const events: Event[] = [];
     const listener = (e: Event) => { events.push(e); };
     window.addEventListener(OPEN_PROGRAM_BUILDER_EVENT, listener);
     try {
-      render(<Coach tz="UTC" send={send} disabled={false} />);
-      expect(screen.queryByRole("group", { name: "Preview Dash expressions" })).toBeNull();
+      render(<DashStart tz="UTC" send={send} disabled={false} />);
       expect(screen.getByText("What caught your eye?")).toBeTruthy();
-      const build = screen.getByRole("button", { name: /Build a training program/ });
-      expect(build.className).toContain("min-h-11");
-      for (const re of [/Read today's log/, /Find a dinner under \$8/, /Check your protein/]) {
-        expect(screen.getByRole("button", { name: re })).toBeTruthy();
-      }
-      fireEvent.click(build); await waitFor(() => expect(events).toHaveLength(1)); expect(send).not.toHaveBeenCalled();
+      expect(within(screen.getByRole("group", { name: "Things to ask" })).getAllByRole("button")).toHaveLength(4);
+      fireEvent.click(screen.getByRole("button", { name: /Build a training program/ }));
+      await waitFor(() => expect(events).toHaveLength(1)); expect(send).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", { name: /Check your protein/ }));
-      expect(send).toHaveBeenCalledWith("How much protein have I logged today?");
+      await waitFor(() => expect(send).toHaveBeenCalledWith("Am I eating enough protein this week?"));
     } finally { window.removeEventListener(OPEN_PROGRAM_BUILDER_EVENT, listener); }
     cleanup();
 
