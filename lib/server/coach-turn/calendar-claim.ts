@@ -52,9 +52,11 @@ const split = (said: string) => said.split(/(?<=[,;:–—]\s)/).flatMap((piece)
 const says = (part: string, form: RegExp) => { const text = plain(part), claim = form.exec(text); return claim !== null && !NOT.test(text.slice(0, claim.index)) && !STARTS_IF.test(text) && !IF_THEN.test(text.slice(claim.index + claim[0].length)); };
 /** "Your calendar shows a block from 9 to 10:30" is about their day, and the check on busy times (free-claim.ts) looks at that. */
 const BUSY = /^\W*(?:(?:and|so|but|since|as|because|while|on \w+day|tomorrow|today|then)\W+)*(?:(?:your|google)\s(?:google\s)?calendar\b|(?:an?|the|your|one|two|three|no|nothing|something)\b|there['’]?s?\b|you\b|I (?:can |only )?(?:see|saw|found|looked)\b).*\b(?:busy|free|open|blocks?|blocked|meetings?|events?|appointments?|calls?|nothing|something|gaps?|empty|full|clear|booked|taken)\b/i;
+/** "The event is in your calendar" is about ours. */
+const OURS = /\b(?:the|your)\s(?:\w+\s){0,2}?(?:events?|blocks?)\s(?:is|are)\b/i;
 const isThere = (part: string, all: string) => {
   const text = plain(part), at = IT_HAS.exec(text);
-  if (BUSY.test(text) && !/\b(?:in it|(?:in )?there)\W*$/i.test(text)) return false;
+  if (BUSY.test(text) && !OURS.test(text)) return false;
   if (THERE.test(text) && any(OWN).test(all) && !STARTS_IF.test(all)) return true;
   return at !== null && !/\?\W*$/.test(all) && !DENIES.test(text) && !STARTS_IF.test(text) && !/\b(?:once|if|when|until|unless|because|what|whether|around)\b/i.test(text.slice(0, at.index)) && !TO_THEM.test(text) && !OTHERS.test(text) && !THE_APP.test(all);
 };
