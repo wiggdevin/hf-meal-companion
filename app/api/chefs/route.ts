@@ -1,5 +1,5 @@
-/** GET|POST /api/chefs — the listed chefs; one chef's contact; a report about a chef (docs/specs/chef-partners.md). */
-import { chefAskSchema } from "@/lib/chefs/schema";
+/** GET|POST /api/chefs — the listed chefs (`?take=` for a longer page); one chef's contact; a report about a chef (docs/specs/chef-partners.md). */
+import { chefAskSchema, chefTake } from "@/lib/chefs/schema";
 import { adminClient } from "@/lib/server/admin";
 import { assertChefsOpen, chefContact, listChefs, reportChef } from "@/lib/server/chef-partners";
 import { privateNoStoreJson, runPrivateNoStore } from "@/app/api/_api-route-a";
@@ -13,7 +13,7 @@ export async function GET(req: Request): Promise<Response> {
     const { userId } = await requireUser(req);
     await enforceRateLimit(`chefs:read:${userId}`, 60, 60);
     assertChefsOpen();
-    return privateNoStoreJson(await listChefs(adminClient(), userId));
+    return privateNoStoreJson(await listChefs(adminClient(), userId, chefTake(req)));
   });
 }
 

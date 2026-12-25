@@ -80,8 +80,8 @@ describe("the chef application page", () => {
     await open("Your listing is paused");
     for (const words of ["We check a report.", "What we asked you to change", "Send a newer certificate."]) expect(document.body.textContent).toContain(words);
   });
-  it.each([["2027-11-30", "We call you", false], ["2020-01-01", "Ran out", true]])("says what is up with a background check until %s that does not count", async (expiresOn, label, dated) => {
-    server(me(mine({ missing: ["background"], checks: [{ kind: "background", state: "verified", issuer: null, reference: "Old Name", expiresOn }] })));
+  it.each([["2027-11-30", "Waiting for us", false], ["2020-01-01", "Ran out", true]])("says what is up with a background check until %s that does not count", async (expiresOn, label, dated) => {
+    server(me(mine({ missing: ["background"], checks: [{ kind: "background", state: "verified", issuer: null, reference: null, expiresOn, person: "Old Name", fits: false }] })));
     await open("We have your application");
     const row = screen.getByText("Background check").closest(".list-row")!.textContent;
     expect([row?.includes(label), row?.includes("Until")]).toEqual([true, dated]);
@@ -107,6 +107,8 @@ describe("the chef's own listing", () => {
     ["You are on a break", { status: "approved", live: true, away: true, missing: [] }, "Nobody sees your listing"],
     ["Your listing is off", { status: "approved", live: true, missing: ["identity", "insurance"] }, "ID and liability insurance"],
     ["Your listing is off", { status: "approved", live: true, missing: [] }, "no chefs in your state for now"],
+    ["Your listing is off", { status: "submitted", live: true, missing: [] }, "when we have looked at what you changed"],
+    ["Your listing is off", { status: "draft", live: true, missing: [] }, "when you have sent your changes"],
     ["Not this time", { status: "declined", note: "We only list chefs in Texas now." }, "only list chefs in Texas"],
   ])("says: %s", async (title, chef, words) => {
     server(me(mine(chef)));

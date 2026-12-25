@@ -22,9 +22,9 @@ export async function askChefs<T>(path: string, body?: object, h: AccountHandle 
 }
 
 /** `clashes` counts the answers that were refused because the row had changed; a form on the old row starts again with it. */
-type State<T> = { data: T | null; off: boolean; error: string | null; clash: string | null; clashes: number };
-const NOTHING = { data: null, off: false, error: null, clash: null, clashes: 0 };
-/** One page's data. `send` posts, keeps the answer as the new data and returns null, or says in words what is wrong. When
+type State<T> = { data: T | null; at: string | null; off: boolean; error: string | null; clash: string | null; clashes: number };
+const NOTHING = { data: null, at: null, off: false, error: null, clash: null, clashes: 0 };
+/** One page's data. With another `path`, such as a longer page, the old data stays until the new one is here (`loading`). `send` posts, keeps the answer as the new data and returns null, or says in words what is wrong. When
  *  the row had changed it reads the page again first, so the next try is made on what the person sees. `again` may give the
  *  body to send once more at once, for a change that has nothing to do with what the person wrote. */
 export function useChefs<T>(path: string, again?: (body: object, was: T, now: T) => object | null) {
@@ -32,7 +32,7 @@ export function useChefs<T>(path: string, again?: (body: object, was: T, now: T)
   const read = useCallback((h: AccountHandle | null) => {
     void askChefs<T>(path, undefined, h).then((got) => {
       if (h && !isCurrent(h)) return;
-      setState((was) => (got.ok ? { ...NOTHING, data: got.value } : { ...was, off: got.off, error: got.words }));
+      setState((was) => (got.ok ? { ...NOTHING, data: got.value, at: path } : { ...was, off: got.off, error: got.words }));
     });
   }, [path]);
   useEffect(() => {
@@ -47,13 +47,13 @@ export function useChefs<T>(path: string, again?: (body: object, was: T, now: T)
       const next = state.data && again ? again(body, state.data, latest.value) : null;
       if (next) got = await askChefs<T>(path, next, h);
       if (!got.ok && h && isCurrent(h)) {
-        setState((was) => ({ ...NOTHING, data: latest.value, clash: next ? null : LATEST, clashes: was.clashes + (next ? 0 : 1) }));
+        setState((was) => ({ ...NOTHING, data: latest.value, at: path, clash: next ? null : LATEST, clashes: was.clashes + (next ? 0 : 1) }));
       }
       if (!got.ok && !next) return LATEST;
     }
     if (!got.ok) return got.words;
-    if (h && isCurrent(h)) setState((was) => ({ ...NOTHING, data: got.value, clashes: was.clashes }));
+    if (h && isCurrent(h)) setState((was) => ({ ...NOTHING, data: got.value, at: path, clashes: was.clashes }));
     return null;
   };
-  return { ...state, send, retry: () => { setState(NOTHING); read(currentAccountOrNull()); } };
+  return { ...state, loading: state.at !== path && state.error === null, send, retry: () => { setState(NOTHING); read(currentAccountOrNull()); } };
 }
