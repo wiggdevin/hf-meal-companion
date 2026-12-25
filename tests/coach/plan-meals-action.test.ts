@@ -48,13 +48,35 @@ describe("what the server reads", () => {
     expect(read(`${TUE}T18:00 meal-4 | Chicken bowl | chicken 180; rice 200\nmeal 2 | Eggs | eggs 100`).data).toEqual(plan(bowl, asked(TUE, "Eggs", { eggs: 100 }, "meal-2")));
   });
   it("does not lose a date that has no meal of its own", () => {
-    const chili = asked(WED, "Chili", { beef: 150 }), line = `${WED} meal-4 | Chili | beef 150`;
-    for (const lost of [`${TUE}, `, `${TUE} | Bowl | chicken 180 | `]) expect(read(lost + line).data, lost).toEqual({ ...plan(chili), left: [{ place: "a meal on Tue, Mar 9", why: "I could not read which day and which meal it is for" }] });
-    expect(read(`${TUE} meal-4, ${line}`).data).toEqual({ ...plan(chili), left: [{ place: "Meal 4 on Tue, Mar 9", why: "I could not read its foods in grams" }] });
+    const chili = (date: string) => asked(date, "Chili", { beef: 150 }), line = `${WED} meal-4 | Chili | beef 150`;
+    expect(read(`${TUE} | Bowl | chicken 180 | ${line}`).data).toEqual({ ...plan(chili(WED)), left: [{ place: "a meal on Tue, Mar 9", why: "I could not read which day and which meal it is for" }] });
+    for (const both of [`${TUE}, ${line}`, `${TUE} and ${line}`, `${TUE} meal-4, ${line}`, `${TUE} meal-4 / ${line}`]) expect(read(both).data, both).toEqual(plan(chili(TUE), chili(WED)));
+    for (const both of ["meal-2, meal-4", "meal-2 and meal-4", "Meal 2/Meal 4"]) expect(read(`${TUE} ${both} | Chili | beef 150`).data, both).toEqual(plan(asked(TUE, "Chili", { beef: 150 }, "meal-2"), chili(TUE)));
+  });
+  it("reads more meals of one date without bars, and never mixes their foods", () => {
+    const oats = asked(TUE, "Oats & milk", { oats: 60, milk: 200 }, "meal-1"), dinner = asked(TUE, "Chicken & rice", { chicken: 180, rice: 200 });
+    for (const sep of ["\n", ". ", "; ", ", ", "\n- ", " | "]) for (const [a, b] of [["meal-1 ", "meal-4 "], ["Meal 1: ", "Meal 4: "]]) {
+      const text = `${TUE} ${a}oats 60 g, milk 200 g${sep}${b}chicken 180 g, rice 200 g`; expect(read(text).data, text).toEqual(plan(oats, dinner));
+    }
+    expect(read(`${TUE} meal-1 Oats: oats 60 g, milk 200 g, meal-4 Chicken: chicken 180 g, rice 200 g`).data).toEqual(plan({ ...oats, title: "Oats" }, { ...dinner, title: "Chicken" }));
+    expect(read(`${TUE} meal-4 | Bowl\n- chicken 180 g\n- rice 200 g`).data).toEqual(plan({ ...dinner, title: "Bowl" }));
+    expect(read(`${TUE} meal-4 | Leftovers of meal-2 | chicken 180; rice 200`).data).toEqual({ ...plan(), left: [{ place: "Meal 4 on Tue, Mar 9", why: "I could not read its foods in grams" }] });
+    expect(read(`${TUE} meal-4 | One-pan meal 2 | chicken 180; rice 200`).data).toEqual(plan({ ...dinner, title: "One-pan meal 2" }));
+  });
+  it("puts a meal with another weekday or month day on no date", () => {
+    for (const other of ["Wed meal-1", "Mar 10 meal-1", "Wednesday, March 10, meal-1"]) expect(read(`${TUE} meal-4 | A | chicken 180 g | ${other} | B | eggs 100 g`).data, other)
+      .toEqual({ ...plan(asked(TUE, "A", { chicken: 180 })), left: [{ place: "one meal", why: "I could not read which day and which meal it is for" }] });
+    for (const same of ["Tue meal-1", "March 9, meal-1"]) expect(read(`${TUE} (Mar 9) meal-4 | A | chicken 180 g | ${same} | B | eggs 100 g`).data, same).toEqual(plan(asked(TUE, "A", { chicken: 180 }), asked(TUE, "B", { eggs: 100 }, "meal-1")));
+  });
+  it("never turns a food that it cannot read into the title", () => {
+    for (const bad of ["satay sauce 2 tbsp | salmon 160 g", "2 eggs | oats 60 g", "eggs 2 | oats 60 g", "mushrooms 1 cup | rice 200 g", "chicken 180 with satay | rice 200 g", "Chicken bowl 650 | chicken 180; rice 200", "Pasta 650 | pasta 180"])
+      expect(read(`${TUE} meal-4 | ${bad}`).data, bad).toEqual({ ...plan(), left: [{ place: "Meal 4 on Tue, Mar 9", why: "I could not read its foods in grams" }] });
+    expect(read(`${TUE} meal-4 | chicken ~180 | rice 200 g`).data).toEqual(plan(asked(TUE, "Chicken & rice", { chicken: 180, rice: 200 })));
+    expect(read(`${TUE} meal-4 | Bowl 650 kcal | chicken 180 g`).data).toEqual(plan(asked(TUE, "Bowl 650 kcal", { chicken: 180 })));
   });
   it("takes no amount for grams that is none, and keeps the other meals", () => {
     const foods = "I could not read its foods in grams", which = "I could not read which day and which meal it is for", four = { place: "Meal 4 on Tue, Mar 9", why: foods };
-    for (const bad of ["2 eggs", "steak 6 oz", "250 ml milk", "rice 1 cup", "chicken 5000", "chicken 100; 2 eggs", "chicken 100 g rice 200", "yogurt", "eggs x2", "eggs 3; oats 60", "salmon 160 (baked)", "chicken 180 rice 200", "chicken 180/rice 200", "a 9; b 9; c 9; d 9; e 9; f 9; g 9; h 9; i 9"]) expect(read(`${TUE} meal-4 | Bad | ${bad} meal-2 | Eggs | eggs 100`).data, bad)
+    for (const bad of ["2 eggs", "steak 6 oz", "250 ml milk", "rice 1 cup", "chicken 5000", "chicken 100; 2 eggs", "chicken 100 g rice 200", "yogurt", "eggs x2", "eggs 3; oats 60", "salmon 160 (baked)", "chicken 180 rice 200", "chicken 180/rice 200", "chicken 180+rice 200", "chicken 180&rice 200", "chicken 180-rice 200", "eggs 6; oats 60", "almonds 10; oats 60", "a 9; b 9; c 9; d 9; e 9; f 9; g 9; h 9; i 9"]) expect(read(`${TUE} meal-4 | Bad | ${bad} meal-2 | Eggs | eggs 100`).data, bad)
       .toEqual({ ...plan(asked(TUE, "Eggs", { eggs: 100 }, "meal-2")), left: [four] });
     expect(read(`${TUE} meal-4 | Chicken bowl`).data).toEqual({ ...plan(), left: [four] });
     expect(read(`${TUE} dinner | Bowl | rice 100`).data).toEqual({ ...plan(), left: [{ place: "a meal on Tue, Mar 9", why: which }] });
