@@ -1,12 +1,14 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useReducer } from "react";
 import type { ChatScope } from "@/components/dock/chat-scope";
 import GenUi from "@/components/genui/GenUi";
 import { localDate } from "@/lib/coach/chat-state";
 import { openProgramBuilder } from "@/lib/coach/program-intent";
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
+import { SYNCED_EVENT } from "@/lib/foods/rules-epoch";
 import { startSpec, type StartReadings } from "@/lib/genui/start";
+import { LOG_QUEUED_EVENT } from "@/lib/log/pending";
 import { dayHasPartialNutrition } from "@/lib/resolve";
 import { loadStore } from "@/lib/store";
 import { shiftCalendarDay } from "@/lib/today/calendar";
@@ -35,8 +37,14 @@ function readStart(scope: ChatScope, tz: string): StartReadings {
 export default function DashStart({ scope = WHOLE_APP, tz, send, disabled }: {
   scope?: ChatScope; tz: string; send: (text: string) => boolean; disabled: boolean;
 }) {
-  const spec = useMemo(() => startSpec(scope, readStart(scope, tz)), [scope, tz]);
-  return <GenUi spec={spec} live={!disabled} onAction={(action) => {
-    if (action.name === "program") openProgramBuilder(); else send(action.params.text);
-  }} />;
+  // The phone's copy can change while Dash is open: a sync, or a meal logged from the box below.
+  const [changes, reread] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    const events = [SYNCED_EVENT, LOG_QUEUED_EVENT];
+    for (const event of events) window.addEventListener(event, reread);
+    return () => { for (const event of events) window.removeEventListener(event, reread); };
+  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `changes` is the signal that what readStart reads is new.
+  const spec = useMemo(() => startSpec(scope, readStart(scope, tz)), [scope, tz, changes]);
+  return <GenUi spec={spec} live={!disabled} onAction={(action) => action.name === "program" ? openProgramBuilder() : send(action.params.text)} />;
 }
