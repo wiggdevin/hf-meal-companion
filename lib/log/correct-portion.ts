@@ -6,7 +6,7 @@ import { logCommitRequestSchema, type LogCommitRequest, type LogCommitResponse }
 import { canSendAgain, isCompleteEntryRow, isCompleteItem, loggedInWords, serverFields } from "@/lib/log/entry-row";
 import { inEntryTurn } from "@/lib/log/entry-turn";
 import { acquireCommitLock, isCommitting } from "@/lib/log/live-commits";
-import { amountLabel, entryMass } from "@/lib/log/mass";
+import { amountLabel, entryMass, type PortionWords } from "@/lib/log/mass";
 import { isDeleted, recordFor } from "@/lib/log/pending";
 import { hasQueuedOp } from "@/lib/log/queued-ops";
 import { canLogAgain } from "@/lib/log/recent-meals";
@@ -22,8 +22,6 @@ export type NotSentReason = "offline" | "busy" | "note_waiting" | "not_synced" |
 export type CorrectionOutcome =
   | { status: "corrected"; grams: number } | { status: "unchanged" } | { status: "changed_elsewhere"; grams: number | null }
   | { status: "removed" | "stale_food" | "refused" | "unconfirmed" } | { status: "not_sent"; reason: NotSentReason };
-/** How an amount is written: "2 × slice". */
-export type PortionWords = { qty: number; unit: string; portionId: number | null; wasEdited: boolean; label: string };
 /** The food as the card shows it, and its new amount: in grams, or in `words` as Undo needs it. */
 export type AmountChange = { item: LoggedItem; grams: number; words?: PortionWords };
 /** `foods` is how many foods the entry has. The ones that do not change are sent again as they are. */
