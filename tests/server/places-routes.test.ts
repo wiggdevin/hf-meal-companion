@@ -16,7 +16,7 @@ const userId = "00000000-0000-4000-8000-000000000001";
 const post = (path: string, body: unknown) => jsonReq(`http://test/api/shopping/${path}`, body, { method: "POST" });
 const GOOD_RANK = { candidates: [{ id: "a", name: "Eggs" }, { id: "b", name: "Spinach" }] };
 const PLACE = { lat: 37.76, lon: -122.41, label: "Mission District, San Francisco" };
-const STORE = { id: "node/1", name: "Rainbow Grocery", lat: 37.7695, lon: -122.4155, distanceM: 1050 };
+const STORE = { id: "node/1", name: "Rainbow Grocery", lat: 37.7695, lon: -122.4155, distanceM: 1050, full: true };
 const RANK_PROV = { ai: true, source: "jev", purpose: "shopping-build-rank" };
 const ROUTES = [
   ["geocode", GEOCODE, "places/geocode", { q: "94110", country: "US" }, `places-geocode:${userId}`, [10, 600], mocks.geocode],

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** ShopView: renders shopping for enabled accounts, honest empty/loading/retry states, flicker resilience, and account switching. */
+/** ShopView: shopping for enabled accounts, honest empty/loading/retry states, account switches, the More menu and the #week link. */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -13,15 +13,20 @@ vi.mock("@/lib/recipe-access-client", () => ({ useRecipeAccess: () => h.access }
 vi.mock("@/components/HeaderAvatar", () => ({ default: () => <a href="/settings">Profile</a> }));
 vi.mock("@/components/ShoppingRoot", async () => {
   const React = await import("react");
-  return { default: function Shopping() { React.useEffect(() => { h.mounts++; }, []); return <div data-testid="shopping" />; } };
+  return { default: function Shopping({ sheet, onSheet }: { sheet: string | null; onSheet: (next: string | null) => void }) {
+    React.useEffect(() => { h.mounts++; }, []);
+    return <div data-testid="shopping" data-sheet={sheet ?? ""}><button type="button" onClick={() => onSheet(null)}>Close sheet</button></div>;
+  } };
 });
 import ShopView from "@/app/shop/ShopView";
 
 const setAccess = (next: Partial<typeof h.access>) => {
   h.access = { enabled: false, loading: false, unavailable: false, retry: () => {}, ...next };
 };
+const openSheet = () => screen.getByTestId("shopping").dataset.sheet;
+const more = () => screen.getByRole("button", { name: "More" });
 beforeEach(() => { setAccess({ enabled: true }); h.readies = []; h.mounts = 0; });
-afterEach(cleanup);
+afterEach(() => { cleanup(); window.history.replaceState(null, "", "/"); });
 
 describe("Shop", () => {
   it("opens shopping when enabled, shows links when off, waits while loading, and retries on failure", () => {
@@ -63,5 +68,37 @@ describe("Shop", () => {
     expect(h.mounts).toBe(3);
     setAccess({}); rerender(<ShopView />);
     expect(screen.queryByTestId("shopping")).toBeNull();
+  });
+
+  it("keeps the lists, the kitchen and the food links in one More menu, and a pick closes it", () => {
+    render(<ShopView />);
+    for (const [name, sheet] of [["Your lists", "lists"], ["Your kitchen", "kitchen"]]) {
+      fireEvent.click(more()); fireEvent.click(screen.getByRole("button", { name }));
+      expect([openSheet(), more().getAttribute("aria-expanded")]).toEqual([sheet, "false"]);
+      fireEvent.click(screen.getByRole("button", { name: "Close sheet" })); expect(openSheet()).toBe("");
+    }
+    fireEvent.click(more());
+    expect(screen.getAllByRole("link").map((a) => a.getAttribute("href")))
+      .toEqual(["/foods#eats", "/foods#avoids", "/foods#recipes", "/settings"]);
+    fireEvent.keyDown(document, { key: "Escape" }); expect(more().getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("opens the guided shop from /shop#week, and a second link works after it closes", () => {
+    window.history.replaceState(null, "", "/shop#week"); render(<ShopView />);
+    expect(openSheet()).toBe("week");
+    fireEvent.click(screen.getByRole("button", { name: "Close sheet" }));
+    expect([openSheet(), window.location.pathname + window.location.hash]).toEqual(["", "/shop"]);
+    window.history.replaceState(null, "", "/shop#week"); act(() => { window.dispatchEvent(new HashChangeEvent("hashchange")); });
+    expect(openSheet()).toBe("week");
+  });
+
+  it("opens the kitchen from /shop#kitchen, where Today sends a person with nothing at home yet", () => {
+    window.history.replaceState(null, "", "/shop#kitchen"); render(<ShopView />); expect(openSheet()).toBe("kitchen");
+    fireEvent.click(screen.getByRole("button", { name: "Close sheet" })); expect([openSheet(), window.location.hash]).toEqual(["", ""]);
+  });
+
+  it("gives the keyboard back to More when a sheet opens from the menu", () => {
+    render(<ShopView />); fireEvent.click(more()); const kitchen = screen.getByRole("button", { name: "Your kitchen" });
+    kitchen.focus(); fireEvent.click(kitchen); expect([openSheet(), document.activeElement === more()]).toEqual(["kitchen", true]);
   });
 });

@@ -5,9 +5,9 @@ import { TEST_USER } from "@/tests/helpers/account";
 import {
   acceptShopping, addManualShoppingLine, addToCurrentShoppingList, confirmPantryForLine,
   createShoppingPeriod, getShoppingPeriod, listPantry, listShoppingPeriods,
-  patchShoppingLine, patchShoppingPurchaseWindow, previewShopping,
+  patchShoppingLine, patchShoppingPurchaseWindow, previewShopping, type ManualLineExtra,
 } from "@/lib/shopping-client";
-import { defaultShoppingDraft } from "@/components/ShoppingControls";
+import { defaultShoppingDraft } from "@/lib/shopping/contracts";
 import { parseRuleMark } from "@/lib/shopping/rule-mark-wire";
 import type { ShoppingLine, ShoppingPurchaseWindow } from "@/lib/shopping/types";
 import { localDate } from "@/lib/recipes-hub/put-in-meal";
@@ -47,6 +47,13 @@ describe("shopping client requests and ruleMark wire validation", () => {
     await acceptShopping("proof", "request-1");
     expect([sentCall(s6, 0).body, sentCall(s6, 1).body])
       .toEqual([{ periodId: "period-1", expectedRevision: 4, draft, basket, today: localDate() }, { previewId: "proof", requestId: "request-1" }]);
+  });
+  it("sends the note and the store of a new item, and marks one that the app proposed", async () => {
+    const sent = async (extra?: ManualLineExtra) => {
+      const s = stubJson(200, { line: { id: "m1" } }); await addManualShoppingLine("p1", "Rice", "r1", undefined, extra); return sentCall(s).body.line;
+    };
+    expect(await sent({ note: "2 lb", storePlaceId: "s1", suggested: true })).toMatchObject({ note: "2 lb", storePlaceId: "s1", purchaseConversionStatus: "estimated" });
+    const plain = await sent(); expect([plain.note, plain.purchaseConversionStatus, "storePlaceId" in plain]).toEqual([null, "unknown", false]);
   });
   it("handles rule_review_required, stale 409, account switch races, auto-create once, and uncertain flags", async () => {
     stubJson(409, { error: "rule_review_required", message: "A dated food rule needs review." });

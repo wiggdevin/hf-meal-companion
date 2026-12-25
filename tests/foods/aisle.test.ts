@@ -88,6 +88,14 @@ describe("lib/foods: aisles, sections, display, and layout", () => {
         .toBeGreaterThanOrEqual(Math.min(95, sample.labels.length));
     }
   });
+  it("reads a shopper's plain word for a listed food, and guesses nothing when two sections share it", () => {
+    for (const name of ["Bananas", "Sweet potatoes", "Carrots", "blueberry", "Tomatoes"]) expect(aisleOf({ name, role: "carb" }), name).toBe("produce");
+    expect([aisleOf({ name: "Tuna" }), aisleOf({ name: "Canned tuna" }), aisleOf({ name: "Tuna, yellowfin, cooked" }), aisleOf({ name: "Tuna, canned in water, light" })])
+      .toEqual(["protein", "protein", "protein", "pantry"]);
+    expect([aisleOf({ name: "Banana bread" }), aisleOf({ name: "Potato chips" }), aisleOf({ name: " " })]).toEqual(["bakery", "snacks", "other"]);
+    const own = new Map<string, Aisle>([[normalizedNameKey("Bananas"), "snacks"]]);
+    expect([aisleOf({ name: "Bananas" }, own), aisleOf({ name: "Bananas", bundledId: "ketchup" })]).toEqual(["snacks", "spices_condiments"]);
+  });
   it("formats kcal/100g labels, sync rows, and distinct-protein meal layouts", () => {
     const zero = { protein: 0, carbs: 0, fat: 0 };
     for (const [over, expected] of [

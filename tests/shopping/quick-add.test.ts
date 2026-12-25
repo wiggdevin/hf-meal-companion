@@ -1,14 +1,11 @@
-// Quick-add, list text round-trip, preservation, current period, focus rules, preview contracts, and ingredient choices.
+// Quick-add, list text round-trip, preservation, current period, focus rules, and preview contracts.
 import { describe, expect, it } from "vitest";
-import { realCalendarDate } from "@/components/ShoppingControls";
-import { favoriteIngredientOption } from "@/components/ShoppingIngredientPicker";
 import { rowMeta } from "@/components/ShoppingRow";
-import { FOOD_DB } from "@/lib/food-db";
+import { realCalendarDate } from "@/lib/shopping/contracts";
 import { compareLists, currentShoppingPeriod } from "@/lib/shopping/current";
 import { coverageOf, defaultFocusEnd, endOfLocalDay, FOCUS_DEFAULT_DAYS, FOCUS_MAX_DAYS, focusKeysFrom,
   focusRankingOn, isUsedLine, lineActiveOn, lineBoxEnd, maxFocusEnd, pantryActiveOn, pantryAmountCounts,
   shoppingFocusActive } from "@/lib/shopping/focus";
-import { buildExportPayload } from "@/lib/shopping/export-roundtrip";
 import { preserveEditedLines } from "@/lib/shopping/preserve";
 import { recipePreviewBody, shoppingPreviewBody } from "@/lib/shopping/preview-contract";
 import { boughtName, listAsText, parseListText, parseQuickAdd, planQuickAdd, quickAddParts } from "@/lib/shopping/quick-add";
@@ -20,7 +17,7 @@ const draft = { startDate: "2026-10-01", endDate: "2026-10-07", timezone: "Ameri
   people: 1, mealCoverage: ["dinner"], mode: "balanced", effort: "standard",
   maxActiveMinutes: null, variety: "balanced", budgetAmount: null, currency: null, locale: null, lockMode: "none" };
 
-describe("quick-add, list text, preservation, current period, contracts, choices, and focus rules", () => {
+describe("quick-add, list text, preservation, current period, contracts, and focus rules", () => {
   it("parses quick-add, boughtName, and flat/store-grouped list text round-trip (JD-011)", () => {
     const rows = ["☐ broccoli — raw weight unknown", "☐ Rice, white, cooked — 360 g (2 × 180 g pack)",
       "☑ Tofu (Off your rules: Tofu has soy, which your rules exclude.)"];
@@ -58,16 +55,15 @@ describe("quick-add, list text, preservation, current period, contracts, choices
         false, "Week 1\n\nNo store\n☐ Chickpeas — 500 g\n☐ Dish soap"]);
   });
 
-  it("the row, the shared text and the export show what is left to buy when the pantry covers a part", () => {
+  it("the row and the shared text show what is left to buy when the pantry covers a part", () => {
     const rice = shopLine({ name: "Rice", origin: "plan", needGrams: 800, confirmedStockGrams: 300, purchaseConversionStatus: "known" });
-    const said = (line: typeof rice) => [rowMeta(line), listAsText("Week", [line]).split("\n").at(-1),
-      buildExportPayload("Week", [line]).items[0].quantity];
-    expect(said(rice)).toEqual(["500 g", "☐ Rice — 500 g", 500]);
-    expect(said({ ...rice, buyGrams: 1000 })).toEqual(["1,000 g", "☐ Rice — 1000 g", 1000]);
-    expect(said({ ...rice, confirmedStockGrams: null })).toEqual(["800 g", "☐ Rice — 800 g", 800]);
-    expect(said({ ...rice, needGrams: null })).toEqual([null, "☐ Rice", null]);
+    const said = (line: typeof rice) => [rowMeta(line), rowMeta(line, false), listAsText("Week", [line]).split("\n").at(-1)];
+    expect(said(rice)).toEqual(["500 g", "1.2 lb", "☐ Rice — 500 g"]);
+    expect(said({ ...rice, buyGrams: 1000 })).toEqual(["1 kg", "2.3 lb", "☐ Rice — 1000 g"]);
+    expect(said({ ...rice, confirmedStockGrams: null })).toEqual(["800 g", "1.8 lb", "☐ Rice — 800 g"]);
+    expect(said({ ...rice, needGrams: null })).toEqual([null, null, "☐ Rice"]);
   });
-  it("preserves edits, picks current period, validates preview contracts, and maps favorite choices", () => {
+  it("preserves edits, picks current period, and validates preview contracts and dates", () => {
     const old = [core("bought", { checked: true }), core("pinned", { pinned: true }),
       core("noted", { note: "Look for large tins" }), core("plain")];
     const removed = preserveEditedLines(old, []);
@@ -94,12 +90,7 @@ describe("quick-add, list text, preservation, current period, contracts, choices
       { draft, basket: Array(101).fill({ foodRefId: periodId, catalogFoodRevisionId: null, purchaseState: "raw", variantKey: "raw" }) },
       { draft, basket: [{ foodRefId: null, foodDbId: null, catalogFoodRevisionId: null, purchaseState: "raw", variantKey: "raw" }] }]
       .map((b) => shoppingPreviewBody.safeParse(b).success)).toEqual([true, true, false, false, false, false, false]);
-    const food = FOOD_DB[0];
-    expect([favoriteIngredientOption({ kind: "food", name: food.name, foodRefId: "11111111-1111-4111-8111-111111111111" }),
-      favoriteIngredientOption({ kind: "recipe", name: food.name }), realCalendarDate("2026-02-30"), realCalendarDate("2026-09-27")])
-      .toEqual([expect.objectContaining({ source: "favorite",
-        identity: expect.objectContaining({ foodDbId: food.id, foodRefId: null, purchaseState: "raw", variantKey: "raw" }) }),
-      null, false, true]);
+    expect([realCalendarDate("2026-02-30"), realCalendarDate("2026-09-27")]).toEqual([false, true]);
   });
 
   it("enforces shopping focus time boxes, pantry/window rules, coverage, zones, and ranking (W11)", () => {

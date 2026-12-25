@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Sheet, { AttachedSheetHost, InsetSheetHost } from "@/components/Sheet";
 import TabBar from "@/components/TabBar";
 import AskDash from "@/components/jados/AskDash";
-import CartProgress from "@/components/jados/CartProgress";
 import { ProteinChart } from "@/components/jados/Coach";
 import CommunityTop from "@/components/jados/CommunityTop";
 import DayRings from "@/components/jados/DayRings";
@@ -15,6 +14,7 @@ import FirstRun from "@/components/jados/FirstRun";
 import Nutrition, { MacroRing } from "@/components/jados/Nutrition";
 import Score from "@/components/jados/Score";
 import Widgets from "@/components/jados/Widgets";
+import WeekCard from "@/components/shopping/WeekCard";
 import CommunityWorkspace from "@/components/social/CommunityWorkspace";
 import LogNowButton from "@/components/today/LogNowButton";
 import ActionFeedbackToast from "@/components/ui/ActionFeedback";
@@ -227,18 +227,18 @@ describe("JADOS accessible names & reproduced control defects", () => {
     expectClasses(btn("Attach"), "size-11"); tap("Attach");
     for (const name of ["Take a photo", "Upload a photo", "Weigh in", "Open chat"]) expectClasses(btn(name), "min-h-11");
   });
-  it("exposes accessible names & single h1 on AskDash, Widgets, CartProgress, DayRings, and FirstRun", () => {
+  it("exposes accessible names & single h1 on AskDash, Widgets, WeekCard, DayRings, and FirstRun", () => {
     renderCaps(<>
       <AskDash title="Salmon rice bowl" context="620 kcal" flow="today" />
       <Widgets row={null} sleep={null} minutes={30} protein={98} partial={false} next={{ name: "Dinner", time: "18:30" }}
         onWater={vi.fn()} onPlan={vi.fn()} onScore={vi.fn()} />
-      <CartProgress total={10} done={4} />
+      <WeekCard total={10} left={6} storeName={null} art={[]} onStart={vi.fn()} onStore={vi.fn()} onAddFoods={vi.fn()} />
       <DayRings type="progress" items={[{ nutrient: "protein", value: 98, target: 160 }]} />
       <FirstRun><p>Setup body</p></FirstRun>
     </>);
     hasOnlyH1("JADOS Setup"); hasHeading(2, "Make it yours.");
     for (const name of ["Ask Dash", "Lock Screen preview", "Protein 98 / 160 g 61%"]) hasRole("button", name);
-    hasRole("img", "4 of 10 items collected");
+    expectAttrs(screen.getByRole("progressbar", { name: "In your cart" }), { "aria-valuetext": "4 of 10 in your cart" });
     tap("Get started"); hasRole("button", "Back"); hasRole("button", "Set my goal");
   });
   it("JB-008: CommunityTop exposes one Direct messages header button and omits it when gated", () => {

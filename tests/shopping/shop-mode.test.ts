@@ -1,13 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { AISLES, type Aisle } from "@/lib/foods/aisle";
-import type { PriceBookQuote } from "@/lib/shopping/pricing";
 import { extractGtins, indexRecall, matchRecalls, type RecallRecord } from "@/lib/shopping/recall-match";
 import { evidenceKey, shoppingRuleMark, UNAVAILABLE_CONTEXT, withShoppingRuleMarks } from "@/lib/shopping/rule-marks";
-import { compactRange, cycleOrder, listName, newListDates, newListProblem, progressLine, stepList } from "@/lib/shopping/saved-lists";
-import type { SavedStore } from "@/lib/shopping/saved-stores";
-import { positiveNumber, priceDraft, quoteIsStale, shopWindow, unitFor } from "@/lib/shopping/shop-mode";
-import type { IngredientIdentity, ShoppingLine, ShoppingPurchaseWindow } from "@/lib/shopping/types";
-import { fullOrder, moveSection, noteSection, orderToSuggest, suggestionToOffer, SUGGEST_MIN_SECTIONS } from "@/lib/shopping/walk-order";
+import { compactRange, cycleOrder, listName, newListDates, newListProblem } from "@/lib/shopping/saved-lists";
+import type { IngredientIdentity } from "@/lib/shopping/types";
 import sample from "../fixtures/recalls/synthetic-sample.json";
 import { PB_REF, refId, RICE_REF, ruleCtx, ruleFacts, uuid } from "./_s3_routes";
 
@@ -114,76 +109,22 @@ describe("extractGtins & matchRecalls", () => {
   });
 });
 
-describe("shop-mode, saved-lists, and walk-order rules", () => {
-  const line = (over: Partial<ShoppingLine> = {}): ShoppingLine => ({
-    id: "l1", periodId: "p", origin: "plan", name: "Oats", identity: null, category: "core", needGrams: null,
-    confirmedStockGrams: null, buyGrams: null, packageGrams: null, purchaseConversionStatus: "unknown",
-    sources: [], pinned: false, checked: false, note: null, revision: 0, ...over,
-  });
-  const win = (id: string, s: string, e: string): ShoppingPurchaseWindow => ({
-    id, periodId: "p", lineId: "l1", windowStartDate: s, windowEndDate: e, needGrams: 100,
-    confirmedStockGrams: 0, buyGrams: null, checked: false, note: null, revision: 0,
-  });
-  const qt = (over: Partial<PriceBookQuote> = {}): PriceBookQuote => ({
-    id: "q", key: "name:oats", storeId: null, storeName: null, basis: "package", amount: 4.5, quantity: 1000,
-    unit: "g", gramsPerUnit: 1000, currency: "USD", source: "manual",
-    observedAt: "2026-12-01T10:00:00Z", createdAt: "2026-12-01T10:00:00Z", ...over,
-  });
-  const weeks = [win("w1", "2026-12-01", "2026-12-07"), win("w2", "2026-12-08", "2026-12-14"), win("w3", "2026-12-15", "2026-12-21")];
-  const tick = (id: string) => weeks.map((r) => r.id === id ? { ...r, checked: true } : r);
-  it("covers shopWindow, priceDraft, unitFor, positiveNumber, quoteIsStale, saved-lists, and walk-order", () => {
-    expect([shopWindow("l1", weeks, "2026-12-10")?.id, shopWindow("l1", tick("w2"), "2026-12-10")?.id,
-      shopWindow("l1", tick("w1"), "2026-11-20")?.id, shopWindow("l1", weeks.map((r) => ({ ...r, checked: true })), "2026-12-30")?.id,
-      shopWindow("other", weeks, "2026-12-10")]).toEqual(["w2", "w2", "w2", "w3", null]);
-    expect(priceDraft(line(), "name:oats", [qt({ id: "old", amount: 3 }), qt({ id: "new", amount: 5, observedAt: "2026-12-09T10:00:00Z" }),
-      qt({ id: "store", amount: 9, storeId: "s1", observedAt: "2026-12-10T10:00:00Z" }),
-      qt({ id: "key", key: "name:rice", amount: 7, observedAt: "2026-12-11T10:00:00Z" }),
-      qt({ id: "cad", amount: 12, currency: "CAD", observedAt: "2026-12-11T11:00:00Z" })], null, "USD"))
-      .toEqual({ amount: "5", quantity: "1000", unit: "g", basis: "package" });
-    expect([priceDraft(line({ origin: "manual" }), "name:oats", [qt({ amount: 12, currency: "CAD" })], null, "USD"),
-      priceDraft(line({ buyGrams: 452.6 }), "name:oats", [], null, "USD"),
-      priceDraft(line({ origin: "manual" }), "name:oats", [], null, "USD"),
-      priceDraft(line({ needGrams: 800, confirmedStockGrams: 300, buyGrams: null }), "name:oats", [], null, "USD")])
-      .toEqual([{ amount: "", quantity: "1", unit: "each", basis: "each" },
-        { amount: "", quantity: "453", unit: "g", basis: "package" }, { amount: "", quantity: "1", unit: "each", basis: "each" },
-        { amount: "", quantity: "500", unit: "g", basis: "package" }]);
-    expect([unitFor("per_weight", "lb"), unitFor("per_weight", "ml"), unitFor("each", "g"),
-      positiveNumber("3,49"), positiveNumber(" 2 ")]).toEqual(["lb", "g", "each", 3.49, 2]);
-    for (const bad of ["", "0", "-1", "abc", "100001"]) expect(positiveNumber(bad)).toBeNull();
-    expect([quoteIsStale({ observedAt: "2026-11-10T23:00:00Z" } as PriceBookQuote, "2026-12-10"),
-      quoteIsStale({ observedAt: "2026-11-09T01:00:00Z" } as PriceBookQuote, "2026-12-10")]).toEqual([false, true]);
+describe("saved lists", () => {
+  it("names a list, sets its dates and orders the lists", () => {
     const lr = (id: string, startDate: string) => ({ id, startDate, endDate: startDate, updatedAt: "2026-10-01T00:00:00Z", title: null });
     const lists = [lr("old", "2026-09-01"), lr("new", "2026-10-20"), lr("mid", "2026-10-01")];
     expect([listName({ title: " Weekly shop ", startDate: "2026-10-20", endDate: "2026-10-26" }),
       listName({ title: null, startDate: "2026-10-20", endDate: "2026-10-26" }), compactRange("2026-10-28", "2026-11-03"),
       newListDates("this_week", "2026-10-19"), newListDates("next_week", "2026-10-19"),
       newListDates("custom", "2026-10-19", { startDate: "2026-11-01", endDate: "2026-11-02" }),
-      progressLine(0, 0), progressLine(12, 3), cycleOrder(lists).map((i) => i.id),
-      stepList(lists, "new", 1)?.id, stepList(lists, "mid", -1)?.id, stepList(lists, null, 1)?.id,
-      stepList(lists, "new", -1), stepList(lists, "old", 1), stepList([], null, 1)])
+      cycleOrder(lists).map((i) => i.id)])
       .toEqual(["Weekly shop", "List for 20–26 Oct", "28 Oct – 3 Nov",
         { startDate: "2026-10-19", endDate: "2026-10-25" }, { startDate: "2026-10-26", endDate: "2026-11-01" },
-        { startDate: "2026-11-01", endDate: "2026-11-02" }, "No items yet", "12 items · 3 in cart",
-        ["new", "mid", "old"], "mid", "new", "new", null, null, null]);
+        { startDate: "2026-11-01", endDate: "2026-11-02" }, ["new", "mid", "old"]]);
     expect([newListProblem({ startDate: "2026-10-20", endDate: "2027-10-21" }),
       newListProblem({ startDate: "2026-10-20", endDate: "2027-10-22" }),
       newListProblem({ startDate: "2026-10-20", endDate: "2026-10-19" }),
       newListProblem({ startDate: "", endDate: "2026-10-19" })])
       .toEqual([null, "A list can cover a year at most.", "Through must be on or after From.", "Pick both dates."]);
-    const st = (over: Partial<SavedStore>): SavedStore =>
-      ({ placeId: "a", name: "A", lat: null, lon: null, aisleOrder: null, suggestedOrder: null, suggestedAt: null, rev: 1, ...over });
-    expect((["frozen", "produce", "frozen", "dairy_eggs", "produce"] as Aisle[])
-      .reduce<readonly Aisle[]>((so, a) => noteSection(so, a), [])).toEqual(["frozen", "produce", "dairy_eggs"]);
-    const off = st({ suggestedOrder: ["frozen", "produce"], suggestedAt: "2026-12-09T10:00:00.000Z" });
-    expect([SUGGEST_MIN_SECTIONS, orderToSuggest(["frozen", "produce"]), orderToSuggest(["frozen", "produce", "drinks"]),
-      suggestionToOffer(off, null), suggestionToOffer(off, fullOrder(["frozen", "produce"])),
-      suggestionToOffer(st({}), null), suggestionToOffer(null, null),
-      suggestionToOffer(st({ suggestedOrder: ["produce"], suggestedAt: "2026-12-09T10:00:00.000Z" }), null)])
-      .toEqual([3, null, ["frozen", "produce", "drinks"],
-        { order: ["frozen", "produce"], suggestedAt: "2026-12-09T10:00:00.000Z" }, null, null, null, null]);
-    const ord = fullOrder(null);
-    expect([ord, fullOrder(["drinks"])[0], fullOrder(["drinks"]).length,
-      moveSection(ord, 1, -1).slice(0, 2), moveSection(ord, 0, -1), moveSection(ord, ord.length - 1, 1), moveSection(ord, 99, 1)])
-      .toEqual([AISLES.map((r) => r.id), "drinks", AISLES.length, [ord[1], ord[0]], ord, ord, ord]);
   });
 });
