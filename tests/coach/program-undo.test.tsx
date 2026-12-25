@@ -60,7 +60,9 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const tap = (name: string | RegExp) => fireEvent.click(screen.getAllByRole("button", { name })[0]);
 const week = () => ({ schedule: readAccountItem(h, SCHEDULE_KEY), program: readAccountItem(h, PROGRAM_DOC_KEY) });
-const card = () => document.querySelector("[data-program-builder-slot]");
+const card = () => document.querySelector<HTMLElement>("[data-program-builder-slot]");
+// The page of the builder can still be on its way out, with a Close of its own.
+const closeCard = () => fireEvent.click(within(card()!).getByRole("button", { name: "Close" }));
 const review = () => {
   tap(/Get stronger/); tap("Continue"); tap(/Some experience/); tap("Continue"); tap("Review plan");
 };
@@ -154,14 +156,14 @@ describe("Undo change on the coach's program card", () => {
   }, 20_000);
 
   it("says that the week is back when it was the same week, and a routine is not", async () => {
-    await addProgram(); routines = routines.map((r) => ({ ...r, name: "My own day" })); tap("Close");
+    await addProgram(); routines = routines.map((r) => ({ ...r, name: "My own day" })); closeCard();
     tap(/Build a training program/); await screen.findByText("What are you into?"); review(); tap("Add to my week");
     await screen.findByRole("region", { name: "Training program added" }); saves = "conflict"; tap("Undo change");
     expect(await screen.findByText("Change partly undone")).toBeTruthy(); expect(screen.getByText(PARTLY)).toBeTruthy();
   }, 20_000);
 
   it("stays closed when the person closes the card while Undo is running", async () => {
-    await replaceRoutine(); saves = "hold"; tap("Undo change"); await held(); tap("Close"); await release();
+    await replaceRoutine(); saves = "hold"; tap("Undo change"); await held(); closeCard(); await release();
     await waitFor(() => expect(routines.map((r) => r.name)).toContain("My own day")); expect(card()).toBeNull();
   }, 20_000);
 
