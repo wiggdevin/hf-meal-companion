@@ -7,7 +7,7 @@ import { buildSystemPrompt } from "@/lib/coach/prompt";
 import { actionsInScope } from "@/lib/coach/scope";
 import type { TrainingPlan } from "@/lib/coach/training-plan";
 import { groundPorts } from "./action-golden/ground-corpus";
-import { claimsPlanChange, hasWorkout, mayMeanThePlan, ONLY_IN_THE_CHAT, PLAN_NOT_CHANGED } from "@/lib/server/coach-turn/plan-claim";
+import { claimsPlanChange, hasWorkout, mayMeanThePlan, onlyInTheChat, PLAN_NOT_CHANGED } from "@/lib/server/coach-turn/plan-claim";
 import { emptyCoachPorts, makeFakeDb, runFakeTurn } from "./_w4c1_db";
 
 // 2027-03-08 is a Monday.
@@ -108,14 +108,19 @@ describe("in a turn", () => {
   });
   it("gives a new workout to somebody who asked for one, and says that the plan stays", async () => {
     const text = "I added lunges and took out the pull-ups: dips 3 x 12, lunges 3 x 10, plank 60 seconds.";
-    expect(await turn({ trainingPlan: plan, text: "plan a workout for tomorrow without equipment" }, text, [], [])).toMatchObject({ actions: [], asked: 1, answer: `${text} ${ONLY_IN_THE_CHAT}` });
+    expect(await turn({ trainingPlan: plan, text: "plan a workout for tomorrow without equipment" }, text, [], [])).toMatchObject({ actions: [], asked: 1, answer: `${text} ${onlyInTheChat(plan)}` });
     const plain = "Dips 3 x 12, lunges 3 x 10, plank 60 seconds."; expect((await turn({ trainingPlan: plan, text: "plan a workout for tomorrow" }, plain, [], [])).answer, "no word of a change").toBe(plain);
     expect((await turn({ trainingPlan: plan, text: "add lunges to my workout tomorrow" }, text, [], [])).answer).toBe(PLAN_NOT_CHANGED);
     const done = "Swapped Goblet squat for Dumbbell reverse lunge: lunges 3 x 10, bridges 3 x 12."; expect(await turn({ trainingPlan: plan, text: "plan a workout for Wednesday" }, done), "the plan did change").toMatchObject({ actions: [{ kind: "change_exercises" }], answer: done });
+    // Without a saved plan there is none to speak of.
+    expect(onlyInTheChat(plan)).toContain("your saved plan has not changed"); for (const trainingPlan of [undefined, { ...plan, workouts: [] }]) expect((await turn({ trainingPlan, text: "plan a workout for tomorrow" }, text, [], [])).answer).toBe(`${text} This workout is only here in our chat.`);
+    // Of what they did, "I added it to your log" is a claim and no new workout. A workout that only names the log stays.
+    expect((await turn({ trainingPlan: plan, text: "squats 3 x 10 and rows 3 x 12 done" }, "I added squats 3 x 10 and rows 3 x 12 to your log.", [], [])).answer).toBe("I have not logged that yet. Tell me the amounts once more and I will.");
+    for (const named of ["I added rows 3 x 12 and squats 3 x 10, so you can put them in your log.", "I added rows, because according to your training log there were none: rows 3 x 12, squats 3 x 10.", "I added rows 3 x 12 and squats 3 x 10. When you are done I add them to your log.", "I added rows 3 x 12 and squats 3 x 10 and will add them to your log after."]) expect((await turn({ trainingPlan: plan, text: "plan a workout for tomorrow" }, named, [], [])).answer, named).toBe(`${named} ${onlyInTheChat(plan)}`);
     // Nobody asked for a new one, or it names what is saved: the model says once more what it means, and then its workout stays.
     for (const [asked, reply] of [["make my session easier", "I took out the squats: rows 3 x 10, planks 3 x 40."], ["quick workout please", "I took out the squats: rows 3 x 12, planks 3 x 40 seconds."], ["what can I do at home without weights?", "I swapped goblet squats for split squats: 3 x 12, then planks 3 x 40 seconds."], ["no squats on Wednesday please", "I replaced the squats: lunges 3 x 10, bridges 3 x 12."], ["plan my workout for tomorrow", "Here is your workout for tomorrow. I swapped squats for lunges because of your knee: lunges 3 x 10, rows 3 x 12."], ["give me a 20 minute workout", "Your 20 minute workout: squats 3 x 10, rows 3 x 12. I added planks at the end."], ["what should I train today?", "Today's workout: rows 3 x 10 and presses 3 x 8. I dropped the squats because your knee is sore."],
       ["I need a workout without squats on Wednesday", "I've updated it: I replaced the goblet squats with lunges, 3 x 10, bridges 3 x 12. Saved for Wednesday."], ["do a harder leg day", "I added deadlifts every week: deadlifts 4 x 6, squats 4 x 8."], ["give me a shorter session", `I removed the squats from ${SECOND}: rows 3 x 8, planks 3 x 40.`], ["plan a workout for tomorrow", "Done, I swapped squats for lunges: lunges 3 x 10, rows 3 x 8."]])
-      expect(await turn({ trainingPlan: plan, text: asked }, reply, [], []), asked).toMatchObject({ asked: 2, answer: `${reply} ${ONLY_IN_THE_CHAT}` });
+      expect(await turn({ trainingPlan: plan, text: asked }, reply, [], []), asked).toMatchObject({ asked: 2, answer: `${reply} ${onlyInTheChat(plan)}` });
   });
   it("asks the model again when it tells of a change and sends none", async () => {
     for (const text of ["Swapped Goblet squat for a lunge, today only. Want it every week?", "Sure. Took out the forearm plank for today.", "Done, swapped the squats for lunges today.", "Just swapped Goblet squat for a lunge.", "I just added Dead bug to Upper Body.", "I've already swapped Goblet squat for a lunge.", "Swapped your last exercise, Goblet squat, for a lunge."]) expect((await turn({ trainingPlan: plan }, text, [], [])).asked, text).toBeGreaterThan(1);
