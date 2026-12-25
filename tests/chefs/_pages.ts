@@ -18,7 +18,7 @@ export const mine = (more: Partial<MyChef> = {}): MyChef => ({
   papers: [{ kind: "food_safety", issuer: "Test certifier", reference: "FS-1", expiresOn: "2027-11-30" },
     { kind: "insurance", issuer: "Test insurer", reference: "INS-7", expiresOn: "2027-06-30" }],
   rev: 4, status: "submitted", missing: ["identity", "food_safety", "insurance", "background", "tasting"],
-  checks: [{ kind: "food_safety", state: "given", issuer: "Test certifier", reference: "FS-1", expiresOn: "2027-11-30" }],
+  checks: [{ kind: "food_safety", state: "given", issuer: "Test certifier", reference: "FS-1", expiresOn: "2027-11-30", person: null, fits: true }],
   live: false, listed: false, away: false, held: false, heldWhy: "", note: "", ...more,
 });
 export const review = (more: Partial<ReviewChef> = {}): ReviewChef => ({

@@ -17,8 +17,9 @@ function standing(chef: MyChef): { title: string; body: string } {
   if (chef.held) return { title: "Your listing is paused", body: chef.heldWhy || "We are looking into something and will call you." };
   if (chef.status === "changes") return { title: "One thing to change", body: chef.note };
   if (chef.away) return { title: "You are on a break", body: "Nobody sees your listing until you come back." };
-  if (chef.live && !chef.listed) return { title: "Your listing is off", body: chef.missing.length > 0
-    ? `This has to be checked again: ${listOf(chef.missing)}.` : "We list no chefs in your state for now." };
+  if (chef.live && !chef.listed) return { title: "Your listing is off", body: chef.missing.length > 0 ? `This has to be checked again: ${listOf(chef.missing)}.`
+    : chef.status === "submitted" ? "It comes back when we have looked at what you changed."
+      : chef.status === "draft" ? "It comes back when you have sent your changes and we have looked at them." : "We list no chefs in your state for now." };
   const waits = chef.status === "submitted" ? "We are looking at what you changed." : chef.status === "draft" ? "You have changes you did not send yet." : "";
   if (chef.listed) return { title: "You are listed", body: waits };
   return { title: "We have your application", body: "We check your papers and call you to taste your food." };
@@ -28,6 +29,7 @@ function stateOf(chef: MyChef, kind: CheckKind): [tone: TagTone, label: string] 
   if (of.some((c) => c.state === "refused")) return ["red", "Not accepted"];
   if (of.some((c) => c.state === "given")) return ["yellow", done ? "New one waiting" : "Waiting for us"];
   if (done) return ["sage", "Checked"];
+  if (of.some((c) => !c.fits && !ranOut(c))) return ["yellow", "Waiting for us"]; // checked for another name or state
   return of.some(ranOut) ? ["red", "Ran out"] : ["neutral", PAPERS.some((p) => p === kind) ? "To do" : "We call you"];
 }
 
