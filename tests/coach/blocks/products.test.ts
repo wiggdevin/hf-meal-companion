@@ -127,7 +127,7 @@ describe("an answer without a card, to somebody who wants to buy or asks after a
   });
   it("keeps the food when they asked for something cheap to eat", () => {
     expect(withoutBuying("Around 15 pounds. It is safe for you.", { said: "how much does creatine cost, and is it safe?" }, NO_PRICE)).toBe(`${NO_PRICE} It is safe for you.`);
-    expect(withoutBuying("Eggs and rice: about $2 a plate, 30 g protein.", { said: "cheap high protein dinner?" }, NO_PRICE)).toBe(`${NO_PRICE} Eggs and rice: 30 g protein.`);
+    expect(withoutBuying("Eggs and rice: about $2 a plate, 30 g protein.", { said: "what does a cheap dinner cost?" }, NO_PRICE)).toBe(`${NO_PRICE} Eggs and rice: 30 g protein.`);
   });
 });
 
@@ -175,6 +175,35 @@ describe("a right answer", () => {
     expect(doubtsBuy("Thanks, it goes there.", { said: "my address is Main St 1", ...CARD })).toBe(true); expect(doubtsBuy("Done.", { said: "i need creatine" })).toBe(true);
     for (const [said, answer] of [["i need creatine", "Take 5 g a day."], ["log my lunch", "Done."], ["i need creatine", "I cannot buy it for you today."], ["i need creatine", "Which size do you want tomorrow?"]] as const) expect(doubtsBuy(answer, { said }), answer).toBe(false);
     expect(doubtsBuy("Done.", { said: "i need creatine", acted: true })).toBe(false);
+  });
+});
+
+describe("a talk about buying, with nothing bought in this turn", () => {
+  const AFTER = { card: true, before: PRODUCTS_READY }, LATER = { card: true, before: "You are welcome." };
+  it("asks the model once more for every word that can say that something is bought, paid or on its way", () => {
+    for (const [said, answer] of [["I'm out of whey", "No worries, a refill is heading your way."], ["cancel the whey", "Cancelled."], ["checkout please", "Your checkout is complete."], ["pay for my cart", "Your payment went through."], ["can you sort out my protein powder?", "All sorted, it comes soon."], ["good morning", "Morning! Your creatine arrives today."], ["hi", "Hi! Your package is almost there."], ["order oat milk from the store", "Oat milk is ordered from the store."]] as const) expect(doubtsBuy(answer, { said }), said).toBe(true);
+    for (const [said, answer] of [["ok thanks", "It will be at your door on Friday."], ["yes please", "Your order is in."], ["use my visa", "Used it."], ["do they have it in stock?", "Yes, both are."], ["is it still available?", "Yes, plenty."], ["who sells the first one?", "Amazon does."], ["which has the best reviews?", "The first one, with 4.8 stars."], ["send it to my work", "It goes to your work address."], ["any discount?", "Yes, 10 percent off with your first order, shipped."]] as const) for (const talk of [AFTER, LATER]) expect(doubtsBuy(answer, { said, ...talk }), said).toBe(true);
+    expect(doubtsBuy("Yes, it is coming.", { said: "is the store sending something?" })).toBe(true); expect(doubtsBuy("Soon.", { said: "the vanilla", ...AFTER })).toBe(true);
+    for (const answer of ["Two days.", "Next day."]) expect(doubtsBuy(answer, { said: "how long does shipping take?", ...AFTER }), answer).toBe(true);
+  });
+  it("asks nothing more when no word can say that, when the coach says it itself, or when the turn did something", () => {
+    for (const [said, answer] of [["what should I eat before a run?", "A banana and some water, 45 minutes before."], ["what's my workout tomorrow?", "Legs: squats, leg press and calf raises."], ["do I have to buy anything for this recipe?", "Only limes and coriander."], ["how long does a tub last?", "About 60 days at 5 g a day."], ["is whey worth it?", "Yes, if you miss your protein goal."]] as const) for (const talk of [{}, LATER]) expect(doubtsBuy(answer, { said, ...talk }), said).toBe(false);
+    expect(doubtsBuy("I cannot see if it was shipped.", { said: "has it come?", ...LATER })).toBe(false); expect(doubtsBuy("All sorted.", { said: "I'm out of whey", acted: true })).toBe(false); expect(doubtsBuy("Great, it arrives soon then.", { said: "I ordered whey" })).toBe(false);
+  });
+  it("says our line after that, when the words are plain", () => {
+    for (const [said, answer] of [["cancel the whey", "I've cancelled the order."], ["get me a kettlebell", "Got you a 16 kg one."], ["order me creatine", "You should get it in two days."], ["order me creatine", "One tub of creatine coming up."], ["order my shopping list", "Your whole list is ordered."], ["order my shopping list", "I sent your list to the store."], ["buy protein bars", "Your bars are paid for."], ["please buy the bands", "The bands are yours."], ["send me some vitamin D", "It's in the post."], ["when does it arrive?", "On Friday."], ["track my order", "It's out for delivery."], ["what's the status of my order?", "It left the warehouse."],
+      ["checkout please", "You are all checked out."], ["I need a new shaker", "You'll have a new one by tomorrow."], ["can I get a refund?", "I've asked for a refund for you."], ["I'm out of whey", "A new bag is on the way."], ["use my visa", "I used your visa."], ["pay for it", "Paid."]] as const) expect(claimsBought(answer, { said }), answer).toBe(true);
+    for (const [said, answer] of [["when will it be here?", "In two days."], ["how fast is delivery?", "Next day."], ["is it coming?", "Soon, I think."], ["is shipping free?", "Yes, shipping is free."], ["do they have it in stock?", "Both are in stock."], ["send it to my work and pay", "It goes to your work address."]] as const) expect(claimsBought(answer, { said, ...AFTER }), answer).toBe(true);
+    expect(namesPrice("Between 30 and 50.", { said: "how much would a kettlebell be?" })).toBe(true);
+  });
+  it("loses no food: what a dinner costs to cook, or a serving costs in calories, is no shop's price", () => {
+    for (const [said, answer] of [["show me a cheap dinner", "Chili with beans and rice: 2 dollars a portion, 520 kcal."], ["find me a cheap lunch", "Egg wrap with beans, 430 kcal, under 2 dollars."], ["what can I cook for under 5 dollars?", "Eggs, beans and rice: about 3 dollars."], ["what does a serving of nuts cost me in calories?", "About 180."], ["is creatine cheap, and what do I take?", "Take 3.5 g a day with water."], ["order chicken. how do I cook it?", "Put it in the basket for 18 minutes."], ["order fries. how do I make them?", "Put them in the basket in one layer."]] as const) for (const talk of [{}, AFTER, LATER]) expect([namesPrice(answer, { said, ...talk }), claimsBought(answer, { said, ...talk })], said).toEqual([false, false]);
+    expect(withoutBuying("Chili with beans and rice, 2 dollars a portion, 520 kcal.", { said: "how much does a chili cost?" }, NO_PRICE)).toBe(`${NO_PRICE} Chili with beans and rice, 520 kcal.`);
+    expect(withoutBuying("Good tub, about 20 dollars.", { said: "how much does creatine cost?" }, NO_PRICE)).toBe(NO_PRICE);
+    expect(withoutBuying("I ordered it, a blue one with a lid.", { said: "order me a shaker" }, NOT_BOUGHT)).toBe(NOT_BOUGHT);
+  });
+  it("counts beside the card too, also when it is only false as an answer to what they asked", () => {
+    for (const [said, answer] of [["how much is a yoga mat?", "They are 20 to 40."], ["when does it arrive?", "On Friday."], ["get me a kettlebell", "Got you a 16 kg one."], ["buy protein bars", "Your bars are paid for."]] as const) expect(besideProducts(answer, said), answer).toBe(PRODUCTS_READY);
   });
 });
 

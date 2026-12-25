@@ -82,14 +82,14 @@ export const POST_CARE = mind(...HEALTH, "gluten|wheat|(?:pea)?nuts?|almonds?|ca
 const URGENT = /^(?!.*\b(?:if|when|unless|in case)\b).*\b(?:911|112|999|988|ambulance|emergency)\b/i;
 /** What is left of "I posted it, and sent it to Ann" says the same again. */
 const SAME_AGAIN = /^(?:(?:and|but|so|then|also)\s)*(?:(?:I|we)\s(?:also\s|then\s)?)?(?:(?:sent|shared|tagged|told|notified|pushed|ordered|paid)\b|(?:put|added|got)\s(?:it|them|that|this|your)\b)/i;
-/** What is known about a card: which words of a question are about it, and which sentences beside it are false, repeat it, or say nothing. `splits`: of a sentence that repeats the card only that part goes. `alone`: there is no card, so only what is false goes, and all other words stay. */
-export type CardTalk = { about: RegExp; asksIfDone: RegExp; isClaim: (said: string) => boolean; repeats: RegExp; only: ReadonlySet<string>; care: RegExp; splits?: boolean; alone?: boolean };
+/** What is known about a card: which words of a question are about it, and which sentences beside it are false, repeat it, or say nothing. `splits`: of a sentence that repeats the card only that part goes. `alone`: there is no card, so only what is false goes, and all other words stay. `keeps`: also the rest of a sentence that had a false part. */
+export type CardTalk = { about: RegExp; asksIfDone: RegExp; isClaim: (said: string) => boolean; repeats: RegExp; only: ReadonlySet<string>; care: RegExp; splits?: boolean; alone?: boolean; keeps?: boolean };
 const clauses = (said: string, keep: (part: string) => boolean) => said.split(/(?<=[,;:–—]\s)|\s(?=(?:and|but)\s)/).filter(keep).join(" ").replace(/\s+/g, " ").replace(/^(?:and|but|so)\s/i, "").replace(/[\s,;:–—.]+$/, "");
 const sentence = (rest: string) => `${rest.charAt(0).toUpperCase()}${rest.slice(1)}${/[!?]$/.test(rest) ? "" : "."}`;
 /** Words that ask for nothing besides the card. All other words count, also two: "feeling dizzy". */
 const FILLER = /^\W*(?:(?:please|pls|plz|thanks?(?: you)?|thx|now|today|tonight|ok(?:ay)?|yes|yeah|yep|sure|great|perfect|cool|also|too|then|just|for me|can you|could you|go ahead|do it|do that)\b\W*)*$/i;
 /** `line` is what is true about the card. It comes first, because a long answer is cut at its end. The rest is what they asked besides: only what says that it is done, or nothing but words about the card, goes. */
-export function besideCard(text: string, asked: string, line: string, { about, asksIfDone, isClaim, repeats, only, care, splits = false, alone = false }: CardTalk): string {
+export function besideCard(text: string, asked: string, line: string, { about, asksIfDone, isClaim, repeats, only, care, splits = false, alone = false, keeps = false }: CardTalk): string {
   const parts = asked.match(/[^.!?,;()\n]+[.!?,;()\n]*/g) ?? [], other = parts.flatMap((part) => part.split(/\band\b/)).some((part) => ![about, asksIfDone, FILLER].some((form) => form.test(part)));
   const isOnly = (said: string): boolean => (said.toLowerCase().replace(/’/g, "'").match(/[\p{L}\d']+/gu) ?? []).every((word) => ONLY.has(word) || only.has(word));
   const kept = text.split(/(?<=[.!?])\s+|\n+/).map((said) => said.trim()).flatMap((said) => {
@@ -101,7 +101,7 @@ export function besideCard(text: string, asked: string, line: string, { about, a
       return splits && other && words(besides) > 2 && !isOnly(besides) ? [sentence(besides)] : [];
     }
     const rest = clauses(said, (part) => !isClaim(part) && (care.test(part) || !SAME_AGAIN.test(part)));
-    return care.test(rest) || (other && words(rest) > 1 && !isOnly(rest) && !repeats.test(rest)) ? [sentence(rest)] : [];
+    return care.test(rest) || ((other ? words(rest) > 1 : keeps && words(rest) > 2) && !isOnly(rest) && !repeats.test(rest)) ? [sentence(rest)] : [];
   });
   // A reply holds this many sentences. When there are more, the last ones that are not about their health go.
   for (let i = kept.length - 1; kept.length > REPLY_MAX_SENTENCES - 1 && i >= 0; i -= 1) if (!care.test(kept[i])) kept.splice(i, 1);
