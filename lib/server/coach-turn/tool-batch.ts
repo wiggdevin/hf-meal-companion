@@ -1,6 +1,6 @@
 /** Runs one batch of read-only tool calls in parallel and applies outcomes in requested order. */
 import { hydrateResolvedTool, isDirectBlockTool, runDirectBlockTool } from "@/lib/coach/blocks";
-import { joinEvents } from "@/lib/coach/blocks/calendar-events";
+import { joinEvents, MAX_EVENTS } from "@/lib/coach/blocks/calendar-events";
 import type { ComposedMeal } from "@/lib/coach/compose";
 import { validateToolCall, type ArgIssue, type ToolResult } from "@/lib/coach/dispatch";
 import { renderToolResult, wrapUntrusted } from "@/lib/coach/envelope";
@@ -29,6 +29,7 @@ const SLOT_BUSY: Record<string, string> = {
   calendar_card: "Another card holds this reply's one slot, so the events were not shown.",
   gut_checkin: "Another card holds this reply's one slot, so the check-in card was not shown.",
 };
+const EVENTS_FULL = `The card holds at most ${MAX_EVENTS} events, so none of these were added. Say so, or leave some out and send all events again in one call.`;
 type ToolOutcome =
   | { kind: "invalid"; name: string; error: string; issues?: ArgIssue[] }
   | { kind: "failed"; name: string; message: string; errorName: string; status?: number }
@@ -114,7 +115,8 @@ export async function runToolBatch(turn: OpenTurn, kit: TurnKit, env: ModelEnv, 
       continue;
     }
     const attached = attachBlock(state, o.block, before);
-    const data = o.block && !attached && SLOT_BUSY[name] ? { available: false, message: SLOT_BUSY[name] } : o.data;
+    const full = name === "calendar_card" && state.blocks.some((b) => b.kind === "calendar_events");
+    const data = o.block && !attached && SLOT_BUSY[name] ? { available: false, message: full ? EVENTS_FULL : SLOT_BUSY[name] } : o.data;
     state.toolCalls.push(o.persistResult ? { name, ok: true, result: data } : { name, ok: true });
     const internal = o.resolvedData ?? data;
     if (name === "get_plan") { const read = planRead(internal); if (read) state.planReads.push(read); }

@@ -49,7 +49,7 @@ export async function prepareModelTurn(
   return {
     env: { context, blockContext: { admin, userId, date: today, tz: clock.tz, now: clock.now, context, profile: kit.profile, newId, ...kit.blocks, ...deps.blocks },
       intent: intentResult ? { intent: intentResult.intent, confidence: intentResult.confidence } : null,
-      lastCoachMessage: history.messages.findLast((m) => m.role === "assistant")?.content ?? null, calendarCard: history.messages.some((m) => m.card?.startsWith(CALENDAR_LINE)) },
+      lastCoachMessage: history.messages.findLast((m) => m.role === "assistant")?.content ?? null, calendarCard: history.messages.findLast((m) => m.card?.startsWith(CALENDAR_LINE))?.card ?? null },
     transcript,
   };
 }

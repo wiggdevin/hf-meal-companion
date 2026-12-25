@@ -21,7 +21,7 @@ import type { OpenTurn } from "@/lib/server/coach-turn/types";
 
 export type ModelEnv = {
   context: Awaited<ReturnType<typeof buildCoachContext>> | null;
-  blockContext: BlockHydrationContext; intent: ClassifiedAsk; lastCoachMessage?: string | null; calendarCard?: boolean;
+  blockContext: BlockHydrationContext; intent: ClassifiedAsk; lastCoachMessage?: string | null; calendarCard?: string | null;
 };
 export type ToolFailure = { kind: "invalid_args"; args: ArgIssue[] } | { kind: "refused" } | { kind: "unknown_tool" }
   | { kind: "threw"; errorName: string; status?: number };

@@ -22,7 +22,7 @@ import { scanReply, type ModelEnv, type ModelState } from "@/lib/server/coach-tu
 import { validatedBlocks } from "@/lib/server/coach-turn/outcome";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { judgeUnderRules, needsStamp } from "@/lib/server/rules-stamp";
-import { besideCalendar, CALENDAR_CORRECTION, CALENDAR_READY, calendarLine } from "@/lib/server/coach-turn/calendar-claim";
+import { besideCalendar, CALENDAR_CORRECTION, CALENDAR_READY, calendarLine, doubtsCalendar } from "@/lib/server/coach-turn/calendar-claim";
 import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-turn/skip-gate";
 
 export const RECIPE_WIDGET_NO_WRITE = "Nothing was logged or changed from here. Tap Log it on a recipe to log it.";
@@ -50,9 +50,9 @@ export async function settleFinalStep(
   })) { state.refusalCorrectionRequested = true; state.transcript.push(REFUSAL_CORRECTION); return "retry"; }
   const talk = { said: req.text, before: env.lastCoachMessage, card: env.calendarCard, acted: Boolean(finalStep.actions?.length) }, said = sanitiseReply(finalStep.text), line = calendarLine(said, talk);
   if (state.blocks.some((b) => b.kind === "calendar_events")) finalStep.text = besideCalendar(said, talk, CALENDAR_READY);
-  else if (line) {
-    if (round < TURN_LIMITS.maxToolCalls && !state.calendarCorrectionRequested) { state.calendarCorrectionRequested = true; state.transcript.push(CALENDAR_CORRECTION); return "retry"; }
-    finalStep.text = besideCalendar(said, talk, line);
+  else {
+    if (doubtsCalendar(said, talk) && round < TURN_LIMITS.maxToolCalls && !state.calendarCorrectionRequested) { state.calendarCorrectionRequested = true; state.transcript.push(CALENDAR_CORRECTION); return "retry"; }
+    if (line) finalStep.text = besideCalendar(said, talk, line);
   }
   if (state.suggestMessage && !state.composed.length && !(finalStep.actions ?? []).length
     && (state.toolCalls.every((c) => c.name === "suggest_options") || isGenericRefusal(finalStep.text))) {

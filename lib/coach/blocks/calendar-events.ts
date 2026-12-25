@@ -11,8 +11,8 @@ const eventSchema = z.object({
   /** Every food and dish that the title and the note name. The card does not show them: they are what is checked against the food rules. */
   foods: z.array(z.string().min(1).max(80)).max(11),
 });
-/** `about` makes the model say if there is something to eat in it: "Pad thai" has no other sign of that. */
-export const calendarCardArgsSchema = z.object({ events: z.array(eventSchema.extend({ about: z.enum(["food", "training", "other"]) })).min(1).max(MAX_EVENTS) });
+/** `about` makes the model say if it names something to eat: "food" does, and "meal" is a meal or a table with no dish, such as "Lunch with Anna". */
+export const calendarCardArgsSchema = z.object({ events: z.array(eventSchema.extend({ about: z.enum(["food", "meal", "training", "other"]) })).min(1).max(MAX_EVENTS) });
 export const calendarEventsBlockV1Schema = z.object({
   kind: z.literal("calendar_events"), v: z.literal(1), id: z.string().min(1), tz: z.string().min(1).max(64),
   events: z.array(eventSchema.extend({ foods: eventSchema.shape.foods.optional() }).strict()).min(1).max(MAX_EVENTS),
@@ -21,25 +21,33 @@ export type CalendarEventsBlockV1 = z.infer<typeof calendarEventsBlockV1Schema>;
 export type CalendarEvent = CalendarEventsBlockV1["events"][number];
 
 const YEAR_MS = 366 * 86_400_000;
-/** "bit.ly/abc", "//evil.example" and "ftp://…" go into the link and the file too, so there is none. "7 a.m." and "3.5 km" are no links. */
-const LINK = /\w+:\/\/|(?:^|[\s'"(])\/\/\w|<\/?[a-z]|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?:\/|\b(?!\.))/i;
+/** "bit.ly/abc", "//evil.example" and "ftp://…" go into the link and the file too, so there is none. "7 a.m.", "3.5 km", "5 min.Then" and "Dr.Lee" are no links. */
+const LINK = /\w+:\/\/|(?:^|[\s'"(])\/\/\w|<\/?[A-Za-z]|\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:[a-z]{2,}|[A-Z]{2,})(?:\/|\b(?!\.))/;
 const plain = (value: string | undefined, max: number) => { const said = clean(value, max); return said && !LINK.test(said) ? said : null; };
-/** "Dinner" names no dish, "Dinner: pad thai" does. */
 const MEAL = /\b(?:breakfast|brunch|lunch|dinner|supper|snack|meal|cook\w*|bake|baking|eat|eating|recipe|smoothie|shake)s?\b/gi;
-const NO_DISH = /\b(?:the|an?|my|our|your|and|or|for|with|at|in|on|to|of|time|prep\w*|make|have|early|late|quick|light|big|small|healthy|family|friends?|home|out|break|batch|week\w*|\w+day|tonight|tomorrow|pre|post|before|after|workout|training|run|gym|remember|\d+)\b/gi;
-const namesDish = (words: string, food: boolean) => (food || new RegExp(MEAL.source, "i").test(words)) && /\p{L}{3}/u.test(words.replace(MEAL, " ").replace(NO_DISH, " "));
+const NO_DISH = /\b(?:the|an?|my|our|your|and|or|for|with|at|in|on|to|of|time|prep\w*|make|have|early|late|quick|light|big|small|healthy|family|friends?|home|out|break|batch|week\w*|\w+day|tonight|tomorrow|pre|post|before|after|workout|training|run|gym|remember|something|take|table|reservation|planning|meeting|class|party|date night|grocer\w*|shop(?:ping)?|fast\w*|window|starts?|ends?|minutes?|session|creatine|(?:multi)?vitamins?|magnesium|zinc|iron|calcium|melatonin|water|electrolytes?|supplements?|\d+)\b/gi;
+/** Dishes that hide what is in them, whatever the event is said to be about: "Pad thai" has peanuts. */
+const DISH = /\b(?:pad thai|satay|pesto|tiramisu|carbonara|lasagn[ae]s?|pizzas?|sushi|ramen|laksa|curr(?:y|ies)|korma|tikka|masala|quesadillas?|burritos?|tacos?|enchiladas?|nachos|baklava|hummus|falafels?|tempura|quiche|paella|pho|risotto|gnocchi|croissants?|pancakes?|waffles?|brownies?|(?:cheese|cup|pan)?cakes?|cookies?|muffins?|granola|trail mix|sandwich(?:es)?|burgers?|moussaka|stroganoff|goulash|bibimbap|kimchi|dumplings?|gyozas?|spring rolls?|rendang|gado gado|marzipan|nougat|alfredo|mac and cheese|bolognese|spaghetti|macaroni|ravioli|kung pao|raita|tzatziki|meringues?|gumbo|jambalaya|chowder|bisque|ceviche|pasta|noodles?|stir[- ]?fry|chili|soups?|stews?|salads?|casseroles?|omelett?es?|frittatas?|french toast|porridge|oatmeal|ice cream|puddings?|barbecue|bbq)\b/i;
+/** "Lunch" is no food, and the plain name of a supplement can be checked against no rule. */
+const names = (words: string) => /\p{L}{3}/u.test(words.replace(MEAL, " ").replace(NO_DISH, " "));
+/** "Dinner: miso cod", "Cook miso cod" and "snack, a banana" name a dish, unless the event is said to be a meal with none. After "with" or "at" and a capital comes a person or a place. */
+const COOKED = /\b(?:breakfast|brunch|lunch|dinner|supper|snack)s?\s?[,:–—-]\s?(.+)|\b(?:cook|bake|make|prep(?:are)?|eat)\s(?!for\b)(.+)/i;
+const needsFoods = (said: string, about: string) => {
+  const words = said.replace(/\b(?:[Ww]ith|[Aa]t) \p{Lu}[\p{L}'’-]+/gu, " ");
+  return DISH.test(words) || (about === "food" && names(words)) || (about !== "meal" && names((COOKED.exec(words) ?? []).slice(1).join(" ")));
+};
 /** On the night that the clock goes forward there is no 02:30. */
 const shows = (at: Date, start: string, tz: string) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at) === start;
 /** The times are in the person's own clock. A time that does not exist or is over is said to the model, and there is no card. */
 export function hydrateCalendarEvents(id: string, args: z.infer<typeof calendarCardArgsSchema>, tz: string, now: Date): CalendarEventsBlockV1 | { problem: string } {
   const events: { at: number; event: CalendarEvent }[] = [];
-  for (const { title: said, note: more, foods, about, ...when } of args.events) {
-    const title = plain(said, 80), note = plain(more, 300), start = instantAt(when.date, when.start, tz), at = start?.getTime();
+  for (const { title: said, note: more, foods: listed, about, ...when } of args.events) {
+    const foods = listed.filter((name) => names(name)), title = plain(said, 80), note = plain(more, 300), start = instantAt(when.date, when.start, tz), at = start?.getTime();
     if (!title) return { problem: "Each event needs a short title in plain words, with no link." };
     if (at === undefined || !shows(start!, when.start, tz)) return { problem: `There is no ${when.date} ${when.start} in their calendar.` };
     if (at < now.getTime()) return { problem: `${when.date} ${when.start} is over. Choose a later time, or ask which day they mean.` };
     if (at > now.getTime() + YEAR_MS) return { problem: `${when.date} is more than a year away.` };
-    if (!foods.length && namesDish(`${title} ${note ?? ""}`, about === "food")) return { problem: `List every food and dish of "${title}" in foods, so that it can be checked against their food rules.` };
+    if (!foods.length && [title, note ?? ""].some((words) => needsFoods(words, about))) return { problem: `List every food and dish of "${title}" in foods, so that it can be checked against their food rules. If it names nothing to eat, set about to "meal".` };
     events.push({ at, event: { title, ...when, ...(note ? { note } : {}), ...(foods.length ? { foods } : {}) } });
   }
   return { kind: "calendar_events", v: 1, id, tz, events: events.sort((a, b) => a.at - b.at).map(({ event }) => event) };
@@ -47,9 +55,9 @@ export function hydrateCalendarEvents(id: string, args: z.infer<typeof calendarC
 /** Every word that the model wrote for the card, for the check against the food rules. */
 export const eventWords = (block: CalendarEventsBlockV1): string => block.events.flatMap((e) => [e.title, ...(e.note ? [e.note] : []), ...(e.foods ?? [])]).join("\n");
 export const eventFoods = (block: CalendarEventsBlockV1) => [...new Set(block.events.flatMap((e) => e.foods ?? []))].map((name) => ({ name }));
-/** Two calls in one step are two parts of one card. A call in a later step is a correction, and takes its place. */
+/** Two calls in one step are two parts of one card, when they fit on it (its schema says so). A call in a later step is a correction, and takes its place. */
 export const joinEvents = (a: CalendarEventsBlockV1, b: CalendarEventsBlockV1): CalendarEventsBlockV1 =>
-  ({ ...b, events: [...a.events, ...b.events].sort((x, y) => `${x.date} ${x.start}`.localeCompare(`${y.date} ${y.start}`)).slice(0, MAX_EVENTS) });
+  ({ ...b, events: [...a.events, ...b.events].sort((x, y) => `${x.date} ${x.start}`.localeCompare(`${y.date} ${y.start}`)) });
 
 export const CALENDAR_LINE = "[events on a card,";
 /** What the model reads later, so that it can change its own events. Whether they put them in their calendar is not known here. */

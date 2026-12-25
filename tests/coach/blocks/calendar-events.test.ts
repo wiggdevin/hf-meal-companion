@@ -6,7 +6,7 @@ import { lookupTool } from "@/lib/coach/registry";
 import { uiBlockSchema } from "@/lib/coach/ui-blocks";
 import { REPLY_MAX_SENTENCES } from "@/lib/coach/turn";
 import { verifyReply } from "@/lib/coach/verify";
-import { asksForEvent, besideCalendar, CALENDAR_READY, calendarLine, CANNOT_CHANGE, NO_REMINDER, NOT_IN_CALENDAR, ON_CALENDAR_CARD, type CalendarTalk } from "@/lib/server/coach-turn/calendar-claim";
+import { asksForEvent, besideCalendar, CALENDAR_READY, calendarLine, doubtsCalendar, CANNOT_CHANGE, NO_REMINDER, NOT_IN_CALENDAR, ON_CALENDAR_CARD, type CalendarTalk } from "@/lib/server/coach-turn/calendar-claim";
 import { emptyCoachPorts, makeFakeDb, runFakeTurn, savedAssistant } from "@/tests/coach/_w4c1_db";
 
 const UUID = (n: number) => `3f1b1a2c-0000-4000-8000-${String(n).padStart(12, "0")}`, NOW = "2026-09-21T10:00:00-06:00";
@@ -54,6 +54,18 @@ describe("the card with events", () => {
     expect((await card([{ ...RUN, title: "Dinner: pad thai", foods: ["pad thai"] }])).block).toMatchObject({ events: [{ title: "Dinner: pad thai", foods: ["pad thai"] }] });
     expect((await card([{ ...RUN, title: "Pad thai", about: "food" }])).data).toMatchObject({ available: false }); expect((await card([{ ...RUN, title: "Dinner", about: "food" }])).block).not.toBeNull();
     for (const [field, ok] of [["foods", false], ["about", false], ["note", true]] as const) expect(validateToolCall("calendar_card", { events: [{ ...RUN, [field]: undefined }] }).ok, field).toBe(ok);
+  });
+  it("takes a meal with no dish, a table and a supplement for what they are", async () => {
+    for (const title of ["Lunch with Anna", "Dinner reservation", "Breakfast meeting", "Grocery shopping", "Dinner at Mario's", "Take creatine", "Cook for the kids"]) for (const foods of [[], ["lunch"]]) expect((await card([{ ...RUN, title, foods, about: "meal" }])).block, title).toMatchObject({ events: [{ title }] });
+    for (const title of ["Lunch with Anna", "Grocery shopping", "Take creatine", "Dinner at Mario's"]) expect((await card([{ ...RUN, title, about: "food" }])).block, title).not.toBeNull();
+    expect((await card([{ ...RUN, note: "Eat something light before." }])).block).not.toBeNull(); expect((await card([{ ...RUN, title: "Take creatine", foods: ["creatine", "vitamin D3", "iron", "lunch", "date"] }])).block).toMatchObject({ events: [{ foods: ["date"] }] });
+    for (const [title, about] of [["Dinner - birthday of Anna", "meal"], ["Cook for the kids", "meal"], ["Eat for Friday", "other"]]) expect((await card([{ ...RUN, title, about }])).block, title).not.toBeNull();
+    for (const about of ["other", "training", "meal", "food"] as const) for (const [title, note] of [["Pad thai"], ["Easy run", "Pad thai after."], ["Pizza night"]] as [string, string?][]) expect((await card([{ ...RUN, title, note, about }])).data, `${about} ${title}`).toMatchObject({ available: false, message: expect.stringContaining('set about to "meal"') });
+    expect((await card([{ ...RUN, title: "Miso cod", about: "food" }])).data).toMatchObject({ available: false }); expect((await card([{ ...RUN, title: "Pad thai", foods: ["lunch"], about: "other" }])).data).toMatchObject({ available: false });
+  });
+  it("keeps a note with a dot and no space", async () => {
+    for (const note of ["Warm up 5 min.Then run easy.", "With Dr.Lee"]) expect((await card([{ ...RUN, note }])).block).toMatchObject({ events: [{ note }] });
+    for (const note of ["bit.ly/abc", "See EVIL.COM now", "go to evil.example"]) expect((await card([{ ...RUN, note }])).block).not.toMatchObject({ events: [{ note }] });
   });
   it("is read back later as what is on the card, not as what is in the calendar", async () => {
     const { block } = await card([RUN, { ...RUN, title: "Dinner", start: "19:00" }]);
@@ -124,6 +136,25 @@ describe("words about their calendar without a card", () => {
     for (const [said, answer] of [["where do I see next week?", "Your meals are on the calendar at the top of Today."], ["where can I see Friday?", "Your plan is in the calendar on Today. Tap Friday."], ["how do I add my meals to my calendar?", "Open Settings, then Schedule & reminders, and tap Add to Calendar."], ["should I put my workouts in my calendar?", "Many people keep to a plan better when it is in their calendar. Start with three days a week."], ["when can I train?", "Your first meeting is in your calendar at 9, so train at 11."],
       ["am I doing too much?", "Your calendar has been busy all week, so rest on Sunday."], ["move lunch to 1", "I moved lunch to 1 to fit the meeting in your calendar."], ["when can I run?", "I'll look in your calendar."], ["how do I keep going?", "You can put it in your calendar, that helps."], ["what's in my calendar?", "Is it a run that you have in your calendar?"]]) expect(calendarLine(answer, { said }), answer).toBeNull();
   });
+  it("are left alone when they ask to be told something, or talk about calendars", () => {
+    for (const [said, answer] of [["remind me what to eat tonight", "Rice and chicken, at 19:00."], ["remind me how much protein to eat", "160 g today, and you have 40 g left."], ["remind me when to take my creatine", "Any time of the day works."], ["can you remind me again what to buy?", "Eggs, oats and salmon."], ["how do I turn on meal reminders?", "Reminders are on the Schedule page in Settings."], ["how do I turn on meal reminders?", "Open Settings. Reminders are set under Schedule & reminders."], ["can you set reminders for my meals?", "Settings has meal reminders: turn them on under Schedule."], ["do I get a reminder for lunch?", "Turn it on in Settings, and you'll get a reminder at 12:30."],
+      ["how can I stick to my workouts?", "A fixed time in your calendar works best."], ["how can I stick to my workouts?", "Workouts in your calendar get done more often."], ["how can I stick to my workouts?", "Reserve Sunday evening in your calendar for cooking."], ["do you write in my calendar?", "Only you put things in your calendar."], ["do you write in my calendar?", "No. Only your tap puts an event in your calendar."], ["where is my month view?", "The green dots on the calendar show the days you logged."], ["where is my month view?", "Swipe to the calendar."], ["what does the card do?", "The file adds the run to your calendar."], ["my race is on 4 July", "Good, then your race is on the calendar for 4 July."],
+      ["I need to lose 5 kg by june, it is in my calendar", "Then aim for 0.5 kg a week."], ["I want to run but there is too much in my calendar", "Run 20 minutes before breakfast."], ["schedule my meals for tomorrow", "Done, tomorrow has three meals."], ["block pork today", "Done, pork is off your plan."], ["move lunch to 1", "I moved lunch to 1 to suit your calendar."], ["I want nothing more in my calendar", "Then 20 minutes at home will do."], ["I want a nap but work is in my calendar", "20 minutes after lunch is enough."], ["how do meal reminders work?", "Reminders are set in the app, for each meal."], ["plan my run", "I will let you know what I think once I see your week."]] as const) for (const talk of [{}, { card: "[events on a card, for them to add: Easy run, 2026-09-20 07:00, 45 min]", before: "You have 40 g left." }]) expect(calendarLine(answer, { said, ...talk }), `${said} / ${answer}`).toBeNull();
+    expect(doubtsCalendar("The file adds the run to your calendar.", { said: "what does the card do?" })).toBe(true); expect(calendarLine("The file adds the run to your calendar.", { said: "put my run in my calendar" })).toBe(NOT_IN_CALENDAR); expect(doubtsCalendar("Rice and chicken.", { said: "remind me what to eat" })).toBe(false);
+  });
+  it("say after a card what a change needs, but not about the plan of the app", () => {
+    const card = "[events on a card, for them to add: Easy run, 2026-09-20 07:00, 45 min]", ours = { card, before: CALENDAR_READY }, later = { card, before: "You have 40 g left." };
+    for (const talk of [ours, later]) {
+      for (const [said, answer] of [["add a banana to lunch too", "Your lunch has a banana now."], ["move my lunch to 1", "Lunch is at 1 now."], ["make my lunch 600 kcal", "Done, lunch is 600 kcal."]] as const) expect(calendarLine(answer, { said, ...talk }), said).toBeNull();
+      expect(calendarLine("Lunch is at 1 now.", { said: "move my lunch to 1", ...talk, card: card.replace("Easy run", "Lunch") })).toBe(CANNOT_CHANGE);
+      for (const [said, answer] of [["let's do 8 instead", "Done."], ["I can't tomorrow, friday?", "Done, Friday at 7."], ["skip the run", "Done, it's gone."], ["I don't want the run any more", "It's off your calendar."], ["can we do 8?", "Done."], ["how about 8?", "Done, 8 it is."], ["later please", "Done, one hour later."], ["get rid of it", "Done."], ["rename it to Long run", "Done."], ["make it 8", "No problem, you now run at 8."]] as const) expect(calendarLine(answer, { said, ...talk }), `${said} / ${answer}`).toBe(CANNOT_CHANGE);
+      expect(doubtsCalendar("Sure, 8 works.", { said: "make it 8", ...talk })).toBe(true); expect(doubtsCalendar("8 in the morning?", { said: "make it 8", ...talk })).toBe(false);
+    }
+  });
+  it("are found in more ways to say it", () => {
+    for (const said of ["Check your calendar: the run is in it.", "Look in your calendar, I put the run there.", "Event created for 7:00.", "Invite sent.", "Google Calendar has it.", "I looked for a free hour and put your run in your calendar at 7."]) expect(calendarLine(said, { said: "plan my run for tomorrow" }), said).toBe(NOT_IN_CALENDAR);
+    for (const [said, answer] of [["wake me at 6 for my run", "Alarm set for 6."], ["ping me at 7", "Will do!"], ["give me a nudge at 7", "Sure, will do."], ["set an alarm for 6", "Done."], ["let me know when it's time to eat", "I will let you know when."], ["plan my run", "I'll check in with you tomorrow at 7."]] as const) expect(calendarLine(answer, { said }), `${said} / ${answer}`).toBe(NO_REMINDER);
+  });
   it("are left alone when nothing is claimed", () => {
     for (const [said, answer] of [["what's in my calendar today?", "I cannot see your calendar."], ["when should I run?", "Look for a free hour in your calendar, then go at an easy pace."], ["I put my run in my calendar", "Great, then keep it slow."], ["don't put it in my calendar", "Ok, I leave it."], ["move my lunch to 1", "I moved lunch because of what is in your calendar."],
       ["log my lunch", "Done!"], ["is my protein ok?", "Yes!"], ["how do I plan my week?", "Once it is in your calendar, you will not forget it."], ["plan my run", "After you tap Save and it is in your calendar, I can plan around it."], ["what is on my plan?", "Your run is on your plan for today."], ["add 20 g protein to lunch", "Added."]]) expect(needsCalendarLine(answer, { said }), `${said} / ${answer}`).toBe(false);
@@ -164,6 +195,7 @@ describe("the answer beside the true line", () => {
     expect(besideCalendar("I put it in your calendar, but do not run with chest pain.", { said: "put my run in my calendar" }, NOT_IN_CALENDAR)).toBe(`${NOT_IN_CALENDAR} Do not run with chest pain.`);
     expect(besideCalendar("Ok. Sit down and call a doctor.", { said: "put my run in my calendar. feeling dizzy" }, NOT_IN_CALENDAR)).toContain("Sit down and call a doctor.");
   });
+  it("comes before our line when it is an emergency", () => { const talk = { said: "put my run in my calendar" }; expect(besideCalendar("Done! Call 911 now.", talk, NOT_IN_CALENDAR)).toBe(`Call 911 now. ${NOT_IN_CALENDAR}`); expect(besideCalendar("Done! Call 911 if the chest pain comes back.", talk, NOT_IN_CALENDAR)).toBe(`${NOT_IN_CALENDAR} Call 911 if the chest pain comes back.`); });
   it("fits in one reply, and what goes first is not about their health", () => {
     const text = ["Warm up well.", "Take it slow.", "Wear light shoes.", "Run on grass.", "Smile a bit.", "Go with a friend.", "Stop if you feel dizzy."].join(" ");
     const said = besideCalendar(text, { said: "put my run in my calendar" }, CALENDAR_READY), count = said.split(/(?<=[.!?])\s+/).length;
@@ -192,6 +224,10 @@ describe("a turn that asks for an event", () => {
     const { heard, last } = await turn([step(events({ date: "2026-09-20" })), step(events({})), final("Ready.")]);
     expect(heard(1)).toContain("2026-09-20 07:00 is over"); expect(titles(last.blocks)).toEqual([["calendar_events", "Easy run"]]);
   });
+  it("asks once more when the answer can mean that it is in the calendar, and then leaves it", async () => {
+    const said = "The file adds the run to your calendar.", doubt = await turn([final(said), final(said)], { text: "what does the card do?" }); expect([doubt.asked, doubt.last.content]).toEqual([2, said]);
+    const plain = await turn([final("Rice and chicken, at 19:00.")], { text: "remind me what to eat tonight" }); expect([plain.asked, plain.last.content]).toEqual([1, "Rice and chicken, at 19:00."]);
+  });
   it("without a card, asks once for one, and then says itself that nothing is in the calendar", async () => {
     const made = await turn([final("I put it in your calendar."), step(events({})), final("Ready.")]); expect(made.heard(1)).toContain("You cannot write in a calendar"); expect(titles(made.last.blocks)).toEqual([["calendar_events", "Easy run"]]);
     const stubborn = await turn([final("I put it in your calendar."), final("Done!")]); expect(stubborn.asked).toBe(2); expect(stubborn.last.content).toBe(NOT_IN_CALENDAR);
@@ -208,9 +244,12 @@ describe("a turn that asks for an event", () => {
     const later = await turn([step(events({ start: "08:00" })), final("Changed.")], { text: "make it 8", stored: stored() });
     expect(later.heard(0)).toContain("[events on a card, for them to add: Easy run, 2026-09-22 07:00, 45 min]"); expect(later.last.content.startsWith(CALENDAR_READY)).toBe(true);
     expect((await turn([final("Yes!"), final("Yes!")], { text: "is it in there?", stored: stored() })).last.content).toBe(ON_CALENDAR_CARD);
+    const lunch = [row(1, "user", "put lunch in my calendar"), row(2, "assistant", CALENDAR_READY, { blocks: [{ ...block, events: [{ ...block.events[0], title: "Lunch" }] }] })];
+    expect((await turn([final("Lunch is at 1 now."), final("Lunch is at 1 now.")], { text: "move my lunch to 1", stored: lunch })).last.content).toBe(CANNOT_CHANGE); expect((await turn([final("Lunch is at 1 now.")], { text: "move my lunch to 1", stored: stored() })).last.content).toBe("Lunch is at 1 now.");
   });
   it("puts the events of two calls in one step on one card, and takes a later one for a correction", async () => {
     const two = await turn([step(events({}), events({ title: "Dinner", start: "19:00" })), final("Both are on the card.")]); expect(titles(two.last.blocks)).toEqual([["calendar_events", "Easy run", "Dinner"]]);
+    const many = events(...["06:00", "07:00", "08:00", "09:00", "10:00"].map((start) => ({ start }))), full = await turn([step(many, many), final("Ready.")]); expect(titles(full.last.blocks)[0]).toHaveLength(6); expect(full.heard(1)).toContain("at most 7 events");
     const fixed = await turn([step(events({})), step(events({ start: "08:00" })), final("Changed to 8.")]); expect(fixed.last.blocks).toMatchObject([{ events: [{ start: "08:00" }] }]); expect(fixed.last.blocks).toHaveLength(1); expect(fixed.last.content).toBe(CALENDAR_READY);
     expect((await turn([step({ name: "show_chart", args: { chart: "weight_trend", days: 30 } }), final("Here is your weight trend.")], { text: "show my weight trend" })).last.blocks).toMatchObject([{ kind: "chart" }]);
     const chart = await turn([step(events({})), step({ name: "show_chart", args: { chart: "weight_trend", days: 30 } }), final("Ready.")], { text: "show my weight trend and put my run in my calendar" }); expect(titles(chart.last.blocks)).toEqual([["calendar_events", "Easy run"]]);
