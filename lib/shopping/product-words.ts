@@ -22,8 +22,8 @@ export const personal = (words: string): boolean => /\S@\S|\bat\s\S+\sdot\s|\bI(
 
 /** What a name can say that it is free of. A named food is never one of these: in "Smoked Salmon Free Dispatch" the salmon is in it and the dispatch is free. */
 export const GROUP = "(?:gluten|dairy|lactose|(?:(?:added|artificial|refined)\\s)?sugars?)", ONE = "(?:tree\\snut|nut|peanut|egg|soya?|wheat|milk|fish|shellfish|sesame|meat|pork|alcohol|corn|yeast|onion|garlic|gelatine?)";
-const MANY = "(?:tree\\snuts|nuts|peanuts|eggs|soya?|wheat|milk|fish|shellfish|sesame|meat|pork|alcohol|corn|yeast|onions?|garlic|gelatine?|salt|starch|caffeine|gmos?|preservatives|additives|fillers|animal\\sproducts|artificial\\s(?:colou?rs|colou?ring|flavou?rs|flavou?ring|sweeteners|ingredients))";
-const END = "(?=\\s*(?:[.,;:!?()|]|$)|\\sor\\s)", ANY = `(?:(?:added|any|all)\\s)?(?:${GROUP}|${MANY}|${ONE}${END})\\b`;
+const MANY = "(?:tree\\snuts|nuts|peanuts|eggs|soya?|wheat|milk|fish|shellfish|sesame|meat|pork|alcohol|corn|barley|rye|spelt|yeast|onions?|garlic|gelatine?|salt|starch|caffeine|gmos?|preservatives|additives|fillers|animal\\sproducts|artificial\\s(?:colou?rs|colou?ring|flavou?rs|flavou?ring|sweeteners|ingredients))";
+const END = "(?=\\s*(?:[.,;:!?()|]|$)|\\sor\\s)", ANY = `(?:(?:added|any|all|the)\\s)?(?:${GROUP}|${MANY}|${ONE}${END})\\b`;
 /** "Free from gluten, soy and peanuts." When the list ends as one, all of it counts, and nothing else: in "free from gluten, peanut & caramel" only the gluten does. */
 export const LIST = `${ANY}(?:(?:,\\s${ANY})*,?\\s(?:and|or|&)\\s${ANY}${END})?`;
 /** After "free" these say that something costs nothing. */
@@ -79,7 +79,7 @@ export const textOf = (description: string): string => description.slice(0, 50_0
 /** Words of a label that the food rules do not know, and the food that they name. */
 const ON_A_LABEL: readonly (readonly [RegExp, string])[] = [
   [/\bcrustacean shellfish\b/gi, "shellfish"], [/\bsoy\s?beans\b/gi, "soy"],
-  [/\b(?:not|un)\s?suitable for (?:\w+ ){0,3}co?eliacs?\b|\bco?eliacs? (?:should|must|can)\s?not\b/gi, "has gluten"], [/\b(traces? of|may contain|contains?) (?:stray |other )?(?:cereals?|(?:cereal )?grains?)\b/gi, "$1 wheat"], [/\bwheat-?\s?grass\b|\btriticum\b/gi, "wheat"], [/\bhordeum\b/gi, "barley"], [/\bhydroly[sz]ed vegetable protein\b/gi, "wheat soy"], [/\b(?:textured )?vegetable protein\b/gi, "wheat soy"], [/\bfrom cereals?\b|\bbrewer['’]?s'? yeast\b|\bmodified (?:food )?starch\b|\boat (?:fib(?:er|re)|bran|beta)\b/gi, "wheat"], [/\bglycine max\b/gi, "soy"], [/\bisinglass\b/gi, "fish"],
+  [/\b(traces? of|may contain|contains?) (?:stray |other )?(?:cereals?|(?:cereal )?grains?)\b/gi, "$1 wheat"], [/\bwheat-?\s?grass\b|\btriticum\b/gi, "wheat"], [/\b(?:enriched|(?:un)?bleached)\s(?:\w+\s)?flour\b/gi, "wheat flour"], [/\bhordeum\b/gi, "barley"], [/\bhydroly[sz]ed vegetable protein\b/gi, "wheat soy"], [/\b(?:textured )?vegetable protein\b/gi, "wheat soy"], [/\bfrom cereals?\b|\bbrewer['’]?s'? yeast\b|\bmodified (?:food )?starch\b|\boat (?:fib(?:er|re)|bran|beta)\b/gi, "wheat"], [/\bglycine max\b/gi, "soy"], [/\bisinglass\b/gi, "fish"],
   [/\bmollus[ck]s?\b/gi, "mussels"], [/\bcrustacean?s?\b|\bchitosan\b|\bchitin\b/gi, "shrimp"], [/\boyster-?shells?\b|\bsea\s?shells?\b/gi, "oyster"], [/\bglucosamine\b|\bchondroitin\b/gi, "fish shrimp"], [/\bmarine\b/gi, "fish"], [/\begg-?shells?\b/gi, "egg"],
   [/\blactoferrin\b|\blactium\b|\bglycomacropeptides?\b|\bmfgm\b|\blactoglobulins?\b|\bblg\b|\bprecision ferment\w*/gi, "milk"], [/(?<!\bsunflower )\b(?:lecithins?|e\s?322)\b|\bphosph(?:olipids?|atidyl\w+)\b|\bphytosomes?\b|\bmenaquinone\b|\bmk-?\s?7\b|\bisoflavones?\b|\bsoja\w*/gi, "soy"],
 ];
