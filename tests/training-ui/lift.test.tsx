@@ -3,12 +3,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
-import {
-  addSet, at, button, chooseExercise, clock, confirm, db, discardHere, DIST, editSet, EFFORT, elapsed, figures, finishedLift,
-  finishLift, gone, held, inputVal, lift, live, lose, net, noBtn, noText, onOther, openBehind, openLiftWithSet, openTrain,
-  record, recorded, removeHere, reopen, restLeft, SAVED, seedRun, seedSession, sees, sets, setUp, signal, spoil, STALE,
-  sync, tap, type, USER_ID, wait, waitDiscarded,
-} from "./_harness";
+import { addSet, at, button, chooseExercise, clock, confirm, db, discardHere, DIST, editSet, EFFORT, elapsed, figures, finishedLift, finishLift, gone, held, inputVal, lift, live, lose, net, noBtn, noText, onOther, openBehind, openLiftWithSet, openRow, openTrain, record, recorded, removeHere, reopen, restLeft, SAVED, seedRun, seedSession, sees, sets, setUp, signal, spoil, STALE, sync, tap, tapSession, type, USER_ID, wait, waitDiscarded } from "./_harness";
 
 setUp({ quiet: true });
 const liftRest = async () => { await lift(); await tap("Complete set 1"); await restLeft(); };
@@ -23,9 +18,9 @@ describe("live lift, sets, rest and pause", () => {
     await waitFor(() => expect(db.sessions(USER_ID)).toHaveLength(1));
     await sees(SAVED); expect((await live()).status).toBe("active");
   });
-  it("with nothing recorded and no plan only Start lift and Start ride appear", async () => {
+  it("with nothing recorded and no plan one program is one tap away, and a lift or a ride under More", async () => {
     await openTrain(); await button("Log run");
-    expect(screen.getAllByRole("button", { name: /^Start/ }).map((b) => b.textContent)).toEqual(["Start lift", "Start ride"]);
+    expect(screen.getAllByRole("button", { name: /^Start/ }).map((b) => b.textContent?.replace(/Done$/, ""))).toEqual(["Start this program", "Start lift", "Start ride"]);
   });
   it("records set figures, starts rest and offers next number", async () => {
     await lift(); await figures("62.5", "5"); fireEvent.click(screen.getByRole("button", { name: "kg" }));
@@ -208,12 +203,12 @@ describe("stale copies and newer remote state", () => {
   it("finished session corrected elsewhere updates online and stays local offline", async () => {
     await finishedLift(45, true); const { id } = await live(); await tap("Close");
     await onOther(id, { type: "details", baseRev: 1, patch: { rpe: 8 } }, 45);
-    await signal("offline"); await tap(/Lift.*Mar 10/); await button("Correct details");
+    await signal("offline"); await tapSession(/Lift.*Mar 10/); await button("Correct details");
     expect(recorded("Effort")).toBe("Unknown"); await tap("Close");
-    net.signal = "online"; await tap(/Lift.*Mar 10/); await waitFor(() => expect(recorded("Effort")).toBe("8 of 10"));
+    net.signal = "online"; await tapSession(/Lift.*Mar 10/); await waitFor(() => expect(recorded("Effort")).toBe("8 of 10"));
   });
   it("a finished session renamed and moved on another device shows so in the list, asked for once", async () => {
-    await finishedLift(45, true); const { id } = await live(); await tap("Close"); await button(/^Lift.*Mar 10/);
+    await finishedLift(45, true); const { id } = await live(); await tap("Close"); await openRow("History"); await button(/^Lift.*Mar 10/);
     await onOther(id, { type: "details", baseRev: 1, patch: { title: "Leg day", startedAt: at(-1440).toISOString(), endedAt: at(-1400).toISOString() } }, 45);
     net.requests.length = 0; await signal("online"); await button(/^Leg day.*Mar 9/); noBtn(/^Lift.*Mar 10/);
     await signal("online"); await waitFor(() => expect(net.requests.filter((r) => r === "GET /api/training/sessions").length).toBeGreaterThan(1));

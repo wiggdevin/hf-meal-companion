@@ -2,6 +2,7 @@
 import { isAccountClosing, isCurrent, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import { shiftCalendarDay } from "@/lib/today/calendar";
+import { SCHEDULE_CHANGED } from "@/lib/training/schedule";
 
 export type Sport = "run" | "ride";
 export type EnduranceSession = { id: string; date: string; kind: "easy" | "steady" | "long"; easier: boolean };
@@ -83,5 +84,11 @@ export function readEndurancePlan(h: AccountHandle, sport: Sport): EndurancePlan
 export function saveEndurancePlan(h: AccountHandle, plan: EndurancePlan): boolean {
   if (!h || !isCurrent(h) || isAccountClosing()) return false;
   const clean = parsePlan(plan);
-  try { return clean ? writeAccountItem(h, storageKey(clean.sport), JSON.stringify(clean)) : false; } catch { return false; }
+  try {
+    const kept = clean ? writeAccountItem(h, storageKey(clean.sport), JSON.stringify(clean)) : false;
+    if (kept) window.dispatchEvent(new Event(SCHEDULE_CHANGED)); // The calendar on Train shows these days too.
+    return kept;
+  } catch { return false; }
 }
+/** Both plans as they are stored, so a change of either can be watched like the schedule. */
+export const storedEndurance = (h: AccountHandle): string => JSON.stringify([readEndurancePlan(h, "run"), readEndurancePlan(h, "ride")].filter(Boolean));

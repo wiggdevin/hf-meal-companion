@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { workoutAfter, workoutOn } from "@/lib/training/active-program";
 import type { LiquidDynamicResult } from "@/lib/nutrition/liquid-dynamic-types";
 import type { NextMeal } from "@/lib/today/board";
-import { adjustmentNote, daySentence, easeOff, finishedOn, foodLeft, isUnadjusted, liftLines, liftTotals, mealsAhead, restDayFood, sleepText, todaysWorkout, trainNote } from "@/lib/training/day-brief";
+import { adjustmentNote, daySentence, easeOff, finishedOn, foodLeft, isUnadjusted, liftLines, liftTotals, mealsAhead, restDayFood, sleepText, todaysWorkout } from "@/lib/training/day-brief";
 import type { ProgramDoc } from "@/lib/training/program-builder";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
@@ -52,12 +52,9 @@ describe("what the plan holds", () => {
     const row = { id: "a", kind: "lift" as const, title: null, tz: "UTC", startedAt: refused.session.startedAt, endedAt: refused.session.endedAt };
     expect(finishedOn("2027-03-08", [refused], [])).toEqual([]); expect(finishedOn("2027-03-08", [refused], [row])).toHaveLength(1);
   });
-  it("another named lift leaves the plan open and is not counted as its minutes", () => {
+  it("another named lift leaves the plan open, and the plan's own name meets it in any case", () => {
     const planned = workoutOn(program, null, "2027-03-08"); const other = { ...ran, kind: "lift" as const, name: "Upper B" };
-    expect(todaysWorkout(planned, [other]).met).toBe(false); expect(trainNote(todaysWorkout(planned, [other]))).toBe("About 35 min. Upper B done");
-    expect(trainNote(todaysWorkout(planned, [{ ...other, name: "lower a " }]))).toBe("30 min trained");
-    expect(trainNote(todaysWorkout(null, [{ ...ran, minutes: null }]))).toBe("1 session");
-    expect([0.4, 30.6].map((minutes) => trainNote(todaysWorkout(null, [{ ...ran, minutes }])))).toEqual(["Under 1 min trained", "31 min trained"]);
+    expect(todaysWorkout(planned, [other]).met).toBe(false); expect(todaysWorkout(planned, [{ ...other, name: "lower a " }]).met).toBe(true);
   });
   it("the plan's saved routine meets it, and a lift without a name only with the plan's own movements", () => {
     const doc = { ...program, name: "Strong", days: [{ ...program.days[0], exercises: ["Goblet squat", "Row", "Press"] }] } as ProgramDoc;
@@ -74,24 +71,24 @@ describe("the sentence", () => {
     const slots = (...eaten: boolean[]) => eaten.map((x) => ({ meal: x ? {} : null, eaten: x })) as unknown as Parameters<typeof mealsAhead>[0];
     expect([mealsAhead(slots(true, true), null), mealsAhead(slots(true, false), null), mealsAhead([], null)]).toEqual(["done", "unplanned", "unplanned"]);
   });
-  it.each<[string, Parameters<typeof daySentence>[0], string]>([
-    ["room before the meal", { workout: pending, meal: meal("18:30"), meals: "next", minutes: 1050, after: null }, "There's time for Lower A before Bean stew at 6:30 pm."],
-    ["no room", { workout: pending, meal: meal("18:30"), meals: "next", minutes: 1080, after: null }, "Eat first: Bean stew at 6:30 pm. Then Lower A."],
-    ["the meal is overdue", { workout: pending, meal: meal("12:30"), meals: "next", minutes: 780, after: null }, "Eat first: Bean stew. Then Lower A."],
-    ["a meal the rules hold is neither named nor advised", { workout: pending, meal: held, meals: "next", minutes: 780, after: null },
-      "Lower A is on today's plan, about 35 min. Check your next meal on Today before you eat it."],
-    ["held after training", { workout: todaysWorkout(null, [ran]), meal: held, meals: "next", minutes: 780, after: null }, "Training's done. Check your next meal on Today before you eat it."],
-    ["held on a quiet day", { workout: todaysWorkout(null, []), meal: held, meals: "next", minutes: 780, after: null }, "No session planned today. Check your next meal on Today before you eat it."],
-    ["a meal hours past is not a reason to wait", { workout: pending, meal: meal("08:00"), meals: "next", minutes: 780, after: null }, "Bean stew was planned for 8:00 am and isn't logged. Lower A is still open."],
-    ["no meal planned is not all meals eaten", { workout: todaysWorkout(null, [ran]), meal: null, meals: "unplanned", minutes: 780, after: null }, "Training's done. Your next meal isn't planned yet."],
-    ["everything done", { workout: todaysWorkout(null, [ran]), meal: null, meals: "done", minutes: 780, after: null }, "Training and meals are done. The rest is sleep."],
-    ["done, food hours away", { workout: todaysWorkout(null, [ran]), meal: meal("18:30"), meals: "next", minutes: 800, after: null }, "Training's done. Next up is Bean stew at 6:30 pm."],
-    ["done, food left", { workout: todaysWorkout(null, [ran]), meal: meal("18:30"), meals: "next", minutes: 1050, after: null }, "Training's done. Now eat: Bean stew, planned for 6:30 pm."],
-    ["done, a meal two hours late", { workout: todaysWorkout(null, [ran]), meal: meal("18:30"), meals: "next", minutes: 1230, after: null }, "Training's done. Now eat: Bean stew, planned for 6:30 pm."],
-    ["done, a meal long past", { workout: todaysWorkout(null, [ran]), meal: meal("08:00"), meals: "next", minutes: 1200, after: null }, "Training's done. Bean stew was planned for 8:00 am and isn't logged."],
-    ["rest", { workout: todaysWorkout(null, []), meal: meal("18:30"), meals: "next", minutes: 1050, after: { name: "Lower A", when: "tomorrow" } }, "Rest day. Lower A is next, tomorrow."],
-    ["training-day food, nothing picked", { workout: todaysWorkout(null, []), meal: meal("18:30"), meals: "next", minutes: 1050, after: null, fuelled: true }, "Your food is set for a training day. Pick a lift, run or ride to go with it."],
-    ["training-day food, the program rests", { workout: todaysWorkout(null, []), meal: meal("18:30"), meals: "next", minutes: 1050, after: { name: "Lower A", when: "tomorrow" }, fuelled: true }, "Your food is set for a training day, but your program has no session today. Lower A is next, tomorrow."],
+  it.each<[string, Parameters<typeof daySentence>[0], string | null]>([
+    ["room before the meal", { workout: pending, meal: meal("18:30"), meals: "next", minutes: 1050 }, "There's time for Lower A before Bean stew at 6:30 pm."],
+    ["no room", { workout: pending, meal: meal("18:30"), meals: "next", minutes: 1080 }, "Eat first: Bean stew at 6:30 pm. Then Lower A."],
+    ["the meal is overdue", { workout: pending, meal: meal("12:30"), meals: "next", minutes: 780 }, "Eat first: Bean stew. Then Lower A."],
+    ["a meal the rules hold is neither named nor advised", { workout: pending, meal: held, meals: "next", minutes: 780 },
+      "Check your next meal on Today before you eat it."],
+    ["held after training", { workout: todaysWorkout(null, [ran]), meal: held, meals: "next", minutes: 780 }, "Check your next meal on Today before you eat it."],
+    ["held on a quiet day", { workout: todaysWorkout(null, []), meal: held, meals: "next", minutes: 780 }, null],
+    ["a meal hours past is not a reason to wait", { workout: pending, meal: meal("08:00"), meals: "next", minutes: 780 }, "Bean stew was planned for 8:00 am and isn't logged. Lower A is still open."],
+    ["no meal planned is not all meals eaten", { workout: todaysWorkout(null, [ran]), meal: null, meals: "unplanned", minutes: 780 }, null],
+    ["everything done", { workout: todaysWorkout(null, [ran]), meal: null, meals: "done", minutes: 780 }, "Training and meals are done. The rest is sleep."],
+    ["done, food hours away", { workout: todaysWorkout(null, [ran]), meal: meal("18:30"), meals: "next", minutes: 800 }, "Next up is Bean stew at 6:30 pm."],
+    ["done, food left", { workout: todaysWorkout(null, [ran]), meal: meal("18:30"), meals: "next", minutes: 1050 }, "Now eat: Bean stew, planned for 6:30 pm."],
+    ["done, a meal two hours late", { workout: todaysWorkout(null, [ran]), meal: meal("18:30"), meals: "next", minutes: 1230 }, "Now eat: Bean stew, planned for 6:30 pm."],
+    ["done, a meal long past", { workout: todaysWorkout(null, [ran]), meal: meal("08:00"), meals: "next", minutes: 1200 }, "Bean stew was planned for 8:00 am and isn't logged."],
+    ["rest", { workout: todaysWorkout(null, []), meal: meal("18:30"), meals: "next", minutes: 1050 }, null],
+    ["training-day food, nothing picked", { workout: todaysWorkout(null, []), meal: meal("18:30"), meals: "next", minutes: 1050, fuelled: true }, "Your food is set for a training day, and nothing is planned. Pick a lift, run or ride to go with it."],
+    ["a session with no meal planned", { workout: pending, meal: null, meals: "unplanned", minutes: 1050 }, null],
   ])("%s", (_, input, words) => { expect(daySentence(input)).toBe(words); });
 });
 describe("food and sleep", () => {

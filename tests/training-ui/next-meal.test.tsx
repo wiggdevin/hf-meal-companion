@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { account, saved } from "@/lib/rebalance/__fixtures__/days";
 import { loadStore, saveStore } from "@/lib/store";
 import type { Store } from "@/lib/types";
-import { button, clock, confirm, finishedLift, lift, noText, openTrain, reopen, setUp, tap, type } from "./_harness";
+import { button, clock, confirm, finishedLift, lift, noText, openTrain, reopen, setUp, tap, tapSession, type } from "./_harness";
 
 const reads = vi.hoisted(() => ({
   eligible: vi.fn(async (): Promise<ReadonlySet<string>> => new Set()),
@@ -108,7 +108,7 @@ describe("the next meal after a session", () => {
   });
   it("a session of another day shows no meal", async () => {
     plan(); await openTrain(); await tap("Log run"); type("Minutes", "30"); await tap("Yesterday"); type("Ended at", "19:00");
-    await tap("Save run"); await tap(/Run.*Mar 9/); await button("Correct details");
+    await tap("Save run"); await tapSession(/Run.*Mar 9/); await button("Correct details");
     noRow(); expect(screen.queryByRole("region", { name: "Session finished" })).toBeNull();
   });
 });

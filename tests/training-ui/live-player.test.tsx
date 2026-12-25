@@ -10,13 +10,16 @@ import { readActiveProgram } from "@/lib/training/active-program";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { readAccountItem } from "@/lib/device/account-storage";
 import { keepIntervalState, type IntervalTimerState } from "@/lib/training/device-prefs";
-import { PROGRAM_LIBRARY } from "@/lib/training/program-library";
+import { buildProgramFromTemplate } from "@/lib/training/program-builder";
+import { PROGRAM_LIBRARY, type ProgramTemplateId } from "@/lib/training/program-library";
 import { SCHEDULE_KEY } from "@/lib/training/schedule";
+import { todayIso } from "@/lib/settings/date";
 
 const USER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const btn = (name: string | RegExp) => screen.getByRole("button", { name });
 const tap = (name: string | RegExp) => fireEvent.click(btn(name));
 const bind = () => bindAccount(USER_A);
+const sheetOf = (id: ProgramTemplateId) => ({ template: PROGRAM_LIBRARY.find((t) => t.id === id)!, start: buildProgramFromTemplate(id, { today: todayIso() }) });
 
 function mockRoutines(mode: "ok" | "fail" | "hold" = "ok") {
   let release: (() => void) | null = null;
@@ -121,8 +124,8 @@ describe("the button to start, right after a program is added on a Wednesday", (
   beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2027-03-10T18:00:00.000Z")); mockRoutines(); });
   afterEach(() => { vi.useRealTimers(); });
   const start = vi.fn(); beforeEach(() => { start.mockReset(); });
-  const add = async (id: string) => {
-    render(<ProgramSheet h={bind()} template={PROGRAM_LIBRARY.find((t) => t.id === id)!} onClose={() => undefined} onStartDay={start} />);
+  const add = async (id: ProgramTemplateId) => {
+    render(<ProgramSheet h={bind()} {...sheetOf(id)} onClose={() => undefined} onStartDay={start} />);
     tap("Start this program"); await screen.findByText(/✓ Weekly program/);
   };
   it("starts the day the program holds today, not its first one", async () => {
@@ -163,13 +166,13 @@ describe("ProgramSheet states", () => {
   ] as [string, "ok" | "fail" | "hold", (h: ReturnType<typeof bind>, release: () => void) => Promise<void>][])(
     "renders %s state", async (_, mode, check) => {
       const { release } = mockRoutines(mode); const h = bind();
-      render(<ProgramSheet h={h} template={PROGRAM_LIBRARY[0]} onClose={() => undefined} />);
+      render(<ProgramSheet h={h} {...sheetOf("strength-foundation")} onClose={() => undefined} />);
       await check(h, release);
     });
 });
 
 it("a program keeps the training days that were picked when the equipment is changed after them", async () => {
-  mockRoutines(); const h = bind(); render(<ProgramSheet h={h} template={PROGRAM_LIBRARY[0]} onClose={() => undefined} />);
+  mockRoutines(); const h = bind(); render(<ProgramSheet h={h} {...sheetOf("strength-foundation")} onClose={() => undefined} />);
   const days = () => within(screen.getByRole("group", { name: "Training days in the week" })).getAllByRole("button", { pressed: true }).map((b) => b.textContent);
   tap("Mon scheduled"); tap("Wed scheduled"); const picked = days(); expect(picked).toHaveLength(3); expect(screen.queryByRole("button", { name: "Mon scheduled" })).toBeNull();
   tap("Bodyweight"); expect(days()).toEqual(picked);

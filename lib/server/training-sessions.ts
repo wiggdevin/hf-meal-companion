@@ -7,10 +7,10 @@ import { addIsoDays } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
 import { fetchAllRows } from "@/lib/server/paged-read";
 import { failDb, logUnreadable, ok, toIso } from "@/lib/server/training-shared";
-import { pauseSchema, setSchema, trainingSessionSchema, type LiftedExercise, type PriorPerformance, type SessionDetail, type TrainingOp, type TrainingSession,
+import { pauseSchema, setSchema, trainingSessionSchema, type PriorPerformance, type SessionDetail, type TrainingOp, type TrainingSession,
   type TrainingStart, type TrainingSummary } from "@/lib/training/schema";
 import { applyOps, exerciseKey, landedCorrection, landedWorkout, performedKeys, priorFrom, startSession, type Rejection } from "@/lib/training/session";
-import { activeMs, liveSets } from "@/lib/training/shared";
+import { activeMs, liftedOf } from "@/lib/training/shared";
 
 /** With its detail the list is what Train draws a whole program from: four weeks of it, whatever else was done in them. */
 const TABLE = "training_sessions", WRITE_TRIES = 6, RECENT = 20, RECENT_WITH_DETAIL = 40;
@@ -76,19 +76,10 @@ export async function getSession(client: SupabaseClient, userId: string, id: str
   return fromRow(row);
 }
 const workSchema = z.object({ sets: z.array(setSchema), pauses: z.array(pauseSchema) });
-const liftedIn = (sets: TrainingSession["sets"]): LiftedExercise[] => {
-  const out = new Map<string, LiftedExercise>();
-  for (const { exercise, done, load, unit, reps, rpe, side, bodyweight } of liveSets({ sets })) {
-    if (!done) continue;
-    const key = exerciseKey(exercise), held = out.get(key) ?? { exercise, sets: [] };
-    held.sets.push({ load, unit, reps, rpe, side, bodyweight }); out.set(key, held);
-  }
-  return [...out.values()];
-};
 function detailOf(r: Pick<Row, "started_at" | "ended_at" | "distance_m" | "sets" | "pauses">): SessionDetail {
   const { data } = workSchema.safeParse({ sets: r.sets, pauses: r.pauses });
   const ran = data && r.ended_at !== null ? activeMs({ startedAt: r.started_at, endedAt: r.ended_at, pauses: data.pauses }, new Date(r.ended_at)) : null;
-  return { minutes: ran === null ? null : Math.round(ran / 60_000), distanceM: r.distance_m, lifts: data ? liftedIn(data.sets) : null };
+  return { minutes: ran === null ? null : Math.round(ran / 60_000), distanceM: r.distance_m, lifts: data ? liftedOf(data) : null };
 }
 const SUMMARY = "id, kind, title, started_at, ended_at, tz, rev";
 /** `detail` adds what was done in each finished session, without its notes and history. */

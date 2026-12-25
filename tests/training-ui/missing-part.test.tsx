@@ -23,13 +23,13 @@ it("says what is missing, not that the storage is broken, and goes on as soon as
   const missing = "This screen isn't on your phone yet";
   expect(await screen.findByText(missing)).toBeTruthy();
   expect(screen.queryByText("This phone's storage can't be read")).toBeNull();
-  expect(screen.queryByRole("button", { name: "Start lift" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Start this program" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByText(missing)).toBeTruthy();
   chunk.missing = false;
   await act(async () => { window.dispatchEvent(new Event("online")); });
   // The whole training screen is loaded here for the first time, which takes a busy machine more than the usual second.
-  expect(await screen.findByRole("button", { name: "Start lift" }, { timeout: 4000 })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Start this program" }, { timeout: 4000 })).toBeTruthy();
   expect(screen.queryByText(missing)).toBeNull();
   expect(chunk.asked).toBeGreaterThan(1);
 });

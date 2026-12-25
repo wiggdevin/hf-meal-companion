@@ -66,7 +66,7 @@ export default function Routines({ store, tz, shown = true }: { store: TrainingS
     setStarting(true); setRefusal(await store.startRoutine(tz, r.name, r.exercises)); setStarting(false);
   };
   return (
-    <Disclosure title="Routines" heading={2} open={open} onOpenChange={toggle}><Stack>
+    <Disclosure title="Routines" variant="row" divider open={open} onOpenChange={toggle}><Stack>
       <StatusLine text={said} />
       {draft ? <RoutineForm store={store} opened={draft} onSaved={saved} onReload={reload}
         onCancel={(unsure) => { setDraft(null); if (unsure) void read(); }} />

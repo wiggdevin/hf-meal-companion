@@ -5,9 +5,9 @@ import { clock12 } from "@/lib/recipes-hub/put-in-meal";
 import type { MealsAhead, NextMeal } from "@/lib/today/board";
 import { loadText, repsText } from "@/lib/training/figures";
 import type { PlannedWorkout } from "@/lib/training/active-program";
-import type { SessionKind, TrainingSession, TrainingSet, TrainingSummary } from "@/lib/training/schema";
+import type { LiftedExercise, SessionKind, TrainingSession, TrainingSet, TrainingSummary } from "@/lib/training/schema";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
-import { activeMs, exerciseKey, isLatestCopy, isRefusedSession, liveSets } from "@/lib/training/shared";
+import { activeMs, exerciseKey, isLatestCopy, isRefusedSession, liftedOf, liveSets } from "@/lib/training/shared";
 import type { DayType, Macros } from "@/lib/types";
 
 /** Under six hours counts as a short night, as in the food engine. */
@@ -21,85 +21,73 @@ const LATE_MIN = 120;
 export type FinishedWorkout = { id: string; kind: SessionKind; name: string | null; minutes: number | null; endedAt: string; exercises?: readonly string[] };
 export type TodaysWorkout = { planned: PlannedWorkout | null; done: FinishedWorkout[]; met: boolean };
 
-/** The date a session belongs to is the day it began, where it began: a lift that runs past midnight is still that evening's lift. */
-export function finishedOn(date: string, sessions: readonly LocalTrainingSession[], recent: readonly TrainingSummary[]): FinishedWorkout[] {
-  const out = new Map<string, FinishedWorkout>();
-  const on = (s: { startedAt: string; tz: string }) => localDateOf(s.startedAt, s.tz) === date;
+/** A finished session with its day. `lifts` is null where only its row is known, not what was lifted. */
+export type Trained = FinishedWorkout & { date: string; startedAt: string; distanceM: number | null; lifts: LiftedExercise[] | null };
+/** Every finished session once, the earliest end first. The date one belongs to is the day it began, where it began: a lift that runs past
+ * midnight is still that evening's lift. */
+export function finishedSessions(sessions: readonly LocalTrainingSession[], recent: readonly TrainingSummary[]): Trained[] {
+  const out = new Map<string, Trained>();
   const local = new Set<string>();
   for (const held of sessions) {
     if (isRefusedSession(held)) continue; // The account's own row, if there is one, speaks for it.
     const s = held.session; local.add(s.id);
-    if (s.status !== "finished" || s.endedAt === null || !on(s)) continue;
-    out.set(s.id, { id: s.id, kind: s.kind, name: s.details.title, endedAt: s.endedAt, minutes: activeMs(s, new Date(s.endedAt)) / 60_000,
-      exercises: doneSets(s).map((x) => x.exercise) });
+    if (s.status !== "finished" || s.endedAt === null) continue;
+    out.set(s.id, { id: s.id, kind: s.kind, name: s.details.title, date: localDateOf(s.startedAt, s.tz), startedAt: s.startedAt, endedAt: s.endedAt,
+      minutes: activeMs(s, new Date(s.endedAt)) / 60_000, distanceM: s.details.distanceM, lifts: liftedOf(s), exercises: doneSets(s).map((x) => x.exercise) });
   }
   // Without its detail a summary knows when it ended, not how long was paused, so it claims no minutes.
-  for (const r of recent) if (!local.has(r.id) && r.endedAt !== null && on(r)) {
-    out.set(r.id, { id: r.id, kind: r.kind, name: r.title, endedAt: r.endedAt, minutes: r.minutes ?? null, ...(r.lifts ? { exercises: r.lifts.map((x) => x.exercise) } : {}) });
+  for (const r of recent) if (!local.has(r.id) && r.endedAt !== null) {
+    out.set(r.id, { id: r.id, kind: r.kind, name: r.title, date: localDateOf(r.startedAt, r.tz), startedAt: r.startedAt, endedAt: r.endedAt, minutes: r.minutes ?? null,
+      distanceM: r.distanceM ?? null, lifts: r.lifts ?? null, ...(r.lifts ? { exercises: r.lifts.map((x) => x.exercise) } : {}) });
   }
   return [...out.values()].sort((a, b) => a.endedAt.localeCompare(b.endedAt));
 }
+export const finishedOn = (date: string, sessions: readonly LocalTrainingSession[], recent: readonly TrainingSummary[]): Trained[] =>
+  finishedSessions(sessions, recent).filter((s) => s.date === date);
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+export const isNamed = (plan: PlannedWorkout, name: string) => sameName(name, plan.name) || (plan.saved !== undefined && sameName(name, plan.saved));
 /** Any run counts on a run day. A named lift counts under the plan's name or its saved routine's; one without a name only when it holds
  * at least half of the planned movements, or when the plan names none to compare with. */
-function meets(plan: PlannedWorkout, d: FinishedWorkout): boolean {
+export function meets(plan: PlannedWorkout, d: FinishedWorkout): boolean {
   if (d.kind !== plan.kind) return false;
   if (plan.kind === "run") return true;
-  if (d.name !== null) return sameName(d.name, plan.name) || (plan.saved !== undefined && sameName(d.name, plan.saved));
+  if (d.name !== null) return isNamed(plan, d.name);
   const wanted = [...new Set((plan.exercises ?? []).map(exerciseKey))]; const did = new Set((d.exercises ?? []).map(exerciseKey));
   return wanted.length === 0 || wanted.filter((x) => did.has(x)).length * 2 >= wanted.length;
 }
 export const todaysWorkout = (planned: PlannedWorkout | null, done: FinishedWorkout[]): TodaysWorkout =>
   ({ planned, done, met: planned === null ? done.length > 0 : done.some((d) => meets(planned, d)) });
-const KIND: Record<SessionKind, string> = { lift: "Lift", run: "Run", ride: "Ride" };
-/** The line under Train: the minutes of what met the plan, or what else was done while the plan is still open. */
-export function trainNote({ planned, done, met }: TodaysWorkout): string | null {
-  if (planned && !met) {
-    const also = [...new Set(done.map((d) => d.name ?? KIND[d.kind]))].join(", ");
-    return [planned.minutes ? `About ${planned.minutes} min` : "", also && `${also} done`].filter(Boolean).join(". ") || null;
-  }
-  if (done.length === 0) return null;
-  if (done.some((d) => d.minutes === null)) return `${done.length} ${done.length === 1 ? "session" : "sessions"}`;
-  const total = done.reduce((sum, d) => sum + (d.minutes ?? 0), 0);
-  return total < 1 ? "Under 1 min trained" : `${Math.round(total)} min trained`;
-}
 
 export { mealsAhead } from "@/lib/today/board";
 export const minutesUntil = (time: string, minutes: number) => { const [h, m] = time.split(":").map(Number); return h * 60 + m - minutes; };
 
-const about = (n: number | null) => (n === null ? "" : `, about ${n} min`);
 /** A meal this close is eaten now; one further off is only what comes next. */
 const EAT_NOW_MIN = 90;
 export const isMealNow = (time: string, minutes: number) => { const gap = minutesUntil(time, minutes); return gap <= EAT_NOW_MIN && gap >= -LATE_MIN; };
 const LOOK_FIRST = "Check your next meal on Today before you eat it.";
 
-/** One sentence on what comes next. A meal the rules have not cleared is never named, and never told to be eaten. */
+/** How the food of the day goes with its training, in one sentence. Null where the day's own card has said it all. A meal the rules have not
+ * cleared is never named, and never told to be eaten. */
 export function daySentence(p: {
-  workout: TodaysWorkout; meal: NextMeal | null; meals: MealsAhead; minutes: number; after: { name: string; when: string } | null;
-  /** Today's food is on training-day numbers, by the week's training days or the person's own choice. */ fuelled?: boolean;
-}): string {
-  const { workout: { planned, done, met }, meal, meals, minutes, after } = p;
+  workout: TodaysWorkout; meal: NextMeal | null; meals: MealsAhead; minutes: number;
+  /** Today's food is on training-day numbers with nothing planned, by the week's training days or the person's own choice. */ fuelled?: boolean;
+}): string | null {
+  const { workout: { planned, done, met }, meal, meals, minutes } = p;
   const gap = meal ? minutesUntil(meal.time, minutes) : 0; const at = meal ? clock12(meal.time) : "";
   if (planned && !met) {
-    const open = `${planned.name} is ${meals === "done" ? "what's left today" : "on today's plan"}${about(planned.minutes)}.`;
-    if (!meal) return meals === "done" ? open : `${open} Your next meal isn't planned yet.`;
-    if (meal.mark) return `${open} ${LOOK_FIRST}`;
+    if (!meal) return null;
+    if (meal.mark) return LOOK_FIRST;
     if (gap < -LATE_MIN) return `${meal.name} was planned for ${at} and isn't logged. ${planned.name} is still open.`;
     return gap >= (planned.minutes ?? 45) + AROUND_MIN ? `There's time for ${planned.name} before ${meal.name} at ${at}.`
       : gap > 0 ? `Eat first: ${meal.name} at ${at}. Then ${planned.name}.` : `Eat first: ${meal.name}. Then ${planned.name}.`;
   }
   if (done.length > 0) {
-    if (!meal) return meals === "done" ? "Training and meals are done. The rest is sleep." : "Training's done. Your next meal isn't planned yet.";
-    if (meal.mark) return `Training's done. ${LOOK_FIRST}`;
-    if (gap < -LATE_MIN) return `Training's done. ${meal.name} was planned for ${at} and isn't logged.`;
-    return isMealNow(meal.time, minutes) ? `Training's done. Now eat: ${meal.name}, planned for ${at}.` : `Training's done. Next up is ${meal.name} at ${at}.`;
+    if (!meal) return meals === "done" ? "Training and meals are done. The rest is sleep." : null;
+    if (meal.mark) return LOOK_FIRST;
+    if (gap < -LATE_MIN) return `${meal.name} was planned for ${at} and isn't logged.`;
+    return isMealNow(meal.time, minutes) ? `Now eat: ${meal.name}, planned for ${at}.` : `Next up is ${meal.name} at ${at}.`;
   }
-  if (p.fuelled) return after ? `Your food is set for a training day, but your program has no session today. ${after.name} is next, ${after.when}.`
-    : "Your food is set for a training day. Pick a lift, run or ride to go with it.";
-  if (after) return `Rest day. ${after.name} is next, ${after.when}.`;
-  if (!meal) return meals === "done" ? "No session planned today, and every planned meal is logged." : "No session planned today, and no other meal yet.";
-  if (meal.mark) return `No session planned today. ${LOOK_FIRST}`;
-  return gap < 0 ? `No session planned today. ${meal.name} was planned for ${at}.` : `No session planned today. Next up is ${meal.name} at ${at}.`;
+  return p.fuelled ? "Your food is set for a training day, and nothing is planned. Pick a lift, run or ride to go with it." : null;
 }
 
 export function foodLeft(targets: Macros, consumed: Macros, partial: boolean): { kcal: string; protein: string } {
