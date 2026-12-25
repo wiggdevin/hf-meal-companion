@@ -10,7 +10,7 @@ import { ACTION_KINDS, claimsAction, coachActionSchema, coachActionWireSchema, c
   deriveMealTitle, flatCoachActionSchema, groundActions, groundedCoachActionSchema, providerActionSchema,
   type CoachAction, type CoachActionInput } from "@/lib/coach/actions";
 import { usualServing } from "@/lib/coach/actions/ground-kit";
-import { setShoppingFocus } from "@/lib/coach/actions/set-shopping-focus";
+import { ACTION_PROMPTS } from "@/lib/coach/actions/prompts";
 import type { FoodHit } from "@/lib/coach/executors";
 import { actionLine } from "@/lib/coach/history";
 import { buildSystemPrompt, SHOPPING_LOOKUP_PROMPT } from "@/lib/coach/prompt";
@@ -267,7 +267,7 @@ describe("groundActions, act-not-ask & shopping", () => {
       '  User: "add eggs and oat milk to my shopping list"',
       '  Final: { "kind": "final", "text": "Added eggs and oat milk to your list.", '
         + '"actions": [{ "kind": "add_to_shopping_list", "stringArgs": ["eggs", "oat milk"] }] }',
-      ...setShoppingFocus.prompt!.lines, ...setShoppingFocus.example!.lines({ today: ctx.today }),
+      ...ACTION_PROMPTS.set_shopping_focus.prompt!.lines, ...ACTION_PROMPTS.set_shopping_focus.example!.lines({ today: ctx.today }),
     ];
     expect(on).toContain(SHOPPING_LOOKUP_PROMPT);
     expect(on.replace(`${SHOPPING_LOOKUP_PROMPT}\n`, "").split("\n").filter((l) => !added.includes(l)).join("\n")).toBe(off);
