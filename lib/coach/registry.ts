@@ -1,13 +1,14 @@
 // Static frozen coach tool registry; lookup uses Array.find so prototype keys never resolve.
 import { z } from "zod";
 import { MEAL_SLOT_IDS, SLOT_IDS } from "@/lib/coach/types";
+import { calendarCardArgsSchema } from "@/lib/coach/blocks/calendar-events";
 import { showCardArgsSchema } from "@/lib/coach/blocks/show-card";
 
 export type ToolName =
   | "get_day" | "get_week_totals" | "get_targets" | "get_expenditure_status"
   | "search_foods" | "get_constraints" | "get_recent_gut_log" | "draft_log_entry"
   | "get_plan" | "get_entries" | "get_recipes" | "compose_meal" | "suggest_options" | "lookup" | "preview_skip";
-export type BlockToolName = "show_chart" | "quick_replies" | "gut_checkin" | "show_card";
+export type BlockToolName = "show_chart" | "quick_replies" | "gut_checkin" | "show_card" | "calendar_card";
 export type RegistryToolName = ToolName | BlockToolName;
 export type CoachTool = {
   name: RegistryToolName; description: string; input: z.ZodType;
@@ -99,6 +100,8 @@ export const BLOCK_REGISTRY: readonly CoachTool[] = Object.freeze([
   { name: "gut_checkin", effect: "read", maxCallsPerTurn: 1,
     input: z.object({ date: z.string().regex(LOCAL_DATE).optional() }),
     description: "Show a gut check-in card (good, iffy or flare) for today, or for an earlier date the person names. Call it when they say how their gut or digestion is, or ask to log a check-in. The card logs nothing until they tap a state." },
+  { name: "calendar_card", input: calendarCardArgsSchema, effect: "read", maxCallsPerTurn: 2,
+    description: "Put one to seven events on a card that adds them to their own calendar (Google, Apple or another) with a tap. Call it when they ask to put a workout, a meal, cooking or anything else you planned with them in their calendar, or say yes to your offer, and again when they want a change. Each event: a short title, the local date and start in 24 hours, how many minutes, and an optional note of one or two plain lines (the exercises, or the foods). Use the times of YOUR DAY or the times that you agreed on, and ask when you do not know the day or the time. It works without a connected calendar. You cannot write in a calendar yourself, and never say that something is in it: only their tap puts it there." },
   { name: "show_card", input: showCardArgsSchema, effect: "read", maxCallsPerTurn: 1,
     description: "Show a card built from parts you pick, in your order: progress (today's calories and macros against target; nutrients picks which), meal (a planned meal by slot id, from YOUR DAY, optional view plate or prep for a checklist), note (one short line you write, with an optional eyebrow) and replies (1-3 short choices that send their text as the person's next message). Never supply numbers, foods or macros: the server fills them. The card writes nothing." },
 ] as const satisfies readonly CoachTool[]);

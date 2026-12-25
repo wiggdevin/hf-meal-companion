@@ -12,9 +12,11 @@ import { planReadsForRequest, withoutPlanReports } from "@/lib/coach/plan-report
 import { shoppingItemNames, withoutShoppingMirrors } from "@/lib/coach/shopping-confirmation";
 import { hydrateNextActionChip } from "@/lib/coach/blocks/hydrate-next-action";
 import { hydrateQuickReplies } from "@/lib/coach/blocks/quick-replies";
+import { eventWords } from "@/lib/coach/blocks/calendar-events";
 import { cardWords } from "@/lib/coach/blocks/show-card";
 import { detectFoodPreference } from "@/lib/coach/food-preference-detect";
 import { detectProfileCandidates } from "@/lib/coach/profile-detect";
+import { CALENDAR_READY } from "@/lib/server/coach-turn/calendar-claim";
 import { claimsSkip } from "@/lib/server/coach-turn/skip-gate";
 import { reaskMessage, reaskNextStep } from "@/lib/coach/reask";
 import { accountFoodNames, nextMemory } from "@/lib/coach/memory";
@@ -42,6 +44,7 @@ import { judgeUnderRules } from "@/lib/server/rules-stamp";
 import type { CoachSuggestion } from "@/lib/coach/types";
 import type { UiBlock } from "@/lib/coach/ui-blocks";
 
+const EVENTS_HELD = "I made no card for your calendar, because I could not check the foods in it against your food rules.";
 const mayPropose = (text: string) => detectProfileCandidates(text).length > 0 || detectFoodPreference(text) !== null;
 
 async function proposalBlock(instances: readonly ProfileInstance[], text: string, newId: () => string): Promise<UiBlock | null> {
@@ -149,11 +152,11 @@ export async function modelReply(
     if (next && chips) { content = reaskMessage(held, next.foods); blocks = [...blocks, chips]; }
   }
 
-  // Fail closed on generative `show_card` text: drop if actions ran, writes claimed, or rule check fails.
-  const shownCard = state.toolCalls.some((c) => c.name === "show_card") ? blocks.find((b) => b.kind === "ui") : undefined;
-  if (shownCard?.kind === "ui") {
-    const words = cardWords(shownCard);
-    let keep = !actions.length && !claimsAction(words) && !claimsSkip(words) && !claimsListMark(words);
+  // Fail closed on text that the model wrote on a card. `show_card`: drop if actions ran, writes claimed, or rule check fails. Events: the rule check.
+  const shownCard = blocks.find((b) => b.kind === "calendar_events" || (b.kind === "ui" && state.toolCalls.some((c) => c.name === "show_card")));
+  if (shownCard?.kind === "ui" || shownCard?.kind === "calendar_events") {
+    const events = shownCard.kind === "calendar_events", words = events ? eventWords(shownCard) : cardWords(shownCard);
+    let keep = events || (!actions.length && !claimsAction(words) && !claimsSkip(words) && !claimsListMark(words));
     if (keep) {
       try {
         const cardCheck = await checkReplyLive({ text: words, adviceText: words, named: [], draft: null, actions: [], evidence, profile },
@@ -162,6 +165,7 @@ export async function modelReply(
       } catch { keep = false; }
     }
     if (!keep) blocks = blocks.filter((b) => b !== shownCard);
+    if (!keep && events) content = content.includes(CALENDAR_READY) ? content.replace(CALENDAR_READY, EVENTS_HELD) : EVENTS_HELD;
   }
 
   let tasteChips: TasteChipsProposal | null = null;
