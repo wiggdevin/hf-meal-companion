@@ -129,14 +129,35 @@ describe("checking a chef", () => {
     const first = screen.getByRole("alert"); await tap("Approve");
     expect([screen.getByRole("alert") === first, document.activeElement?.contains(screen.getByRole("alert"))]).toEqual([false, true]);
   });
+  /** Holds the next answer back until it is let go; the server gives its replies in the order they were asked for. */
+  const held = () => {
+    const reply = vi.mocked(fetch).getMockImplementation()!, wait = { go: () => {} };
+    vi.mocked(fetch).mockImplementationOnce(async (...args) => { const res = reply(...args); await new Promise<void>((go) => { wait.go = go; }); return res; });
+    return () => act(async () => { wait.go(); });
+  };
+  const close = () => act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "Close" })[1]); });
+  const other = (more: Partial<ReviewChef> = {}) => ready({ id: "33333333-3333-4333-8333-333333333333", listing: { ...review().listing, name: "Later Kitchen" }, ...more });
+  const part1 = (...chefs: ReviewChef[]) => ({ body: { chefs, more: true } });
   it("keeps the longer page when an answer for the shorter one comes later", async () => {
-    const other = ready({ id: "33333333-3333-4333-8333-333333333333", listing: { ...review().listing, name: "Later Kitchen" } });
-    server({ body: { chefs: [ready()], more: true } }, { body: { chefs: [ready()], more: true } }, list(ready(), other));
-    const reply = vi.mocked(fetch).getMockImplementation()!; let late = () => {};
-    await open(); vi.mocked(fetch).mockImplementationOnce(async (...args) => { const res = reply(...args); await new Promise<void>((go) => { late = go; }); return res; });
-    await tap("Approve"); await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "Close" })[1]); }); await tap("Show more"); expect(await screen.findByText("Later Kitchen")).toBeTruthy();
-    await act(async () => { late(); });
-    expect([screen.queryByText("Later Kitchen") !== null, screen.queryByRole("button", { name: "Show more" })]).toEqual([true, null]);
+    server(part1(ready()), part1(ready({ status: "approved", listed: true })), list(ready(), other()), list(ready({ status: "approved", listed: true }), other()));
+    await open(); const late = held();
+    await tap("Approve"); await close(); await tap("Show more"); expect(await screen.findByText("Later Kitchen")).toBeTruthy();
+    await late(); // the longer page was read before the answer was stored, so it is read again
+    expect([screen.queryByText("Later Kitchen"), screen.queryByText("Listed")].map(Boolean)).toEqual([true, true]);
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  });
+  it("drops a longer page that was read before an answer and comes after it", async () => {
+    server(part1(ready()), list(ready(), other()), list(ready({ status: "approved", listed: true }), other()));
+    render(<ChefReview />); await screen.findByText("Test Kitchen"); const late = held();
+    await tap("Show more"); await tap(/Test Kitchen/); await tap("Approve"); await late();
+    expect([screen.queryByText("Listed"), screen.queryByText("Waiting"), screen.queryByRole("button", { name: "Show more" })].map(Boolean)).toEqual([true, true, false]);
+  });
+  it("asks for more again after an error, without the old words", async () => {
+    server(part1(ready()), { status: 500, body: { error: "internal" } }, list(ready(), other()));
+    render(<ChefReview />); await screen.findByText("Test Kitchen"); await tap("Show more");
+    expect(await screen.findByRole("alert")).toBeTruthy(); const late = held(); await tap("Show more");
+    expect([screen.queryByRole("alert"), screen.getByRole("button", { name: /Show more/ }).getAttribute("aria-busy")]).toEqual([null, "true"]);
+    await late(); expect(screen.getByText("Later Kitchen")).toBeTruthy();
   });
   it("shows more chefs on request, and keeps the longer page after an answer", async () => {
     const other = review({ id: "33333333-3333-4333-8333-333333333333", listing: { ...review().listing, name: "Later Kitchen" }, missing: [], checks: [] });
