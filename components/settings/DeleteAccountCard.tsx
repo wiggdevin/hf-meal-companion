@@ -20,6 +20,7 @@ export const DELETED_ITEMS = [
   "Your foods, food rules, recipes, plans and shopping lists",
   "Coach chats, photos and voice recordings",
   "Your profile, targets, health connections and settings, and feedback you sent",
+  "A chef application if you sent one, and the chefs you asked about or reported",
 ];
 const CONFIRM_WORD = "DELETE";
 const FAILURE: Partial<Record<AccountDeleteOutcome, string>> = {

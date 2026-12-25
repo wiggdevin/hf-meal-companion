@@ -98,7 +98,16 @@ A reviewer reads every listing after that.
 With the switch off every route answers 404. A report writes `[chef-report]` to the server log, without
 the words or the person.
 
+## Pages
+The page works online only and keeps nothing on the phone. While the switch is off it says that chefs are not
+available, and nothing in the app links to it.
+
+| Page | Shows |
+|---|---|
+| `/chefs/apply` | One question at a time, saved after each. Later where the chef stands, and a line for each part |
+
 ## Tests
 - `tests/migrations/chef-partners-db.test.ts`: the rules above against a real Postgres.
 - `tests/chefs/words.test.ts`, `tests/server/chefs-route.test.ts`: words, bodies, switch, reviewers, limits.
+- `tests/chefs/form.test.ts`, `tests/chefs/apply-page.test.tsx`: the steps and the page.
 - `tests/tenancy/admin-chefs.test.ts`: the whole way with real accounts, and what each one can't see.
