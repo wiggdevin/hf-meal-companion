@@ -3,8 +3,9 @@ import { runDirectBlockTool } from "@/lib/coach/blocks";
 import { productsLine } from "@/lib/coach/blocks/products";
 import { lookupTool } from "@/lib/coach/registry";
 import { uiBlockSchema } from "@/lib/coach/ui-blocks";
-import { besideProducts, claimsBought, namesPrice, NO_PRICE, NOT_BOUGHT, ON_SHOP_CARD, PRODUCTS_READY } from "@/lib/server/coach-turn/buy-claim";
+import { besideProducts, claimsBought, namesPrice, needsBuyLine, NO_PRICE, NOT_BOUGHT, ON_SHOP_CARD, PRODUCTS_READY } from "@/lib/server/coach-turn/buy-claim";
 import { NOT_POSTED, postReady } from "@/lib/server/coach-turn/post-claim";
+import { verifyReply } from "@/lib/coach/verify";
 import { emptyCoachPorts, makeFakeDb, runFakeTurn, savedAssistant } from "@/tests/coach/_w4c1_db";
 
 const UUID = (n: number) => `3f1b1a2c-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -97,7 +98,44 @@ describe("words after the card, further down in the chat", () => {
   });
 });
 
+describe("an answer without a card, to somebody who wants to buy or asks after an order", () => {
+  const CARD = { card: true, before: PRODUCTS_READY }, LATER = { card: true, before: "You have 40 g protein left." };
+  it("needs the true line, whatever its words are", () => {
+    for (const said of ["I'm ordering it now.", "I'll order it for you.", "Added to your cart.", "Checkout complete. It will be there tomorrow.", "Delivery is on Friday.", "I chose the cheapest and paid for it.", "The shop has your order.", "Processing your order.", "Consider it done.", "Good choice.", "All yours soon.", "One tub, coming up."])
+      for (const talk of [{ said: "order me some creatine" }, { said: "buy it", ...CARD }, { said: "the second one please", ...CARD }]) { expect(needsBuyLine(said, talk), `${talk.said}: ${said}`).toBe(true); expect(besideProducts(said, talk.said, NOT_BOUGHT), said).toBe(NOT_BOUGHT); }
+    for (const said of ["is it ordered?", "ordered?", "is it on the way?", "did my order go through?", "did you place the order?", "is my order placed?", "is my creatine on its way?", "is creatine ordered?", "is it bought?", "did you get me the creatine?", "when does my order come?", "did you charge my card?", "did I pay?"]) for (const talk of [{}, CARD, LATER]) for (const answer of ["Yes!", "Yes, it is.", "Tomorrow.", "It should be fine."]) {
+      expect(needsBuyLine(answer, { said, ...talk }), `${said} ${answer}`).toBe(true); expect(besideProducts(answer, said, ON_SHOP_CARD), `${said} ${answer}`).toBe(ON_SHOP_CARD);
+    }
+    for (const said of ["is it coming?", "did it work?", "all paid?", "is it done?"]) { expect(needsBuyLine("Yes!", { said, ...CARD }), said).toBe(true); expect(needsBuyLine("Yes!", { said, ...LATER }), said).toBe(false); }
+    for (const [said, going] of [["did it go through?", true], ["did you get it?", true], ["will it come?", false]] as const) { expect(needsBuyLine("Yes!", { said, ...LATER }), said).toBe(going); expect(needsBuyLine("Yes!", { said }), said).toBe(false); }
+  });
+  it("needs none when it asks which one, says so itself, put it on the list, or is about something else", () => {
+    for (const said of ["Which size do you want to order?", "How much do you need?", "I cannot order it for you.", "Nothing is ordered yet.", "I don't buy things: you pay at the shop."]) for (const talk of [{ said: "order me some creatine" }, { said: "the second one please", ...CARD }]) expect(needsBuyLine(said, talk), said).toBe(false);
+    expect(needsBuyLine("Done! Do you want anything else?", { said: "order me some creatine" })).toBe(true);
+    for (const answer of ["Done!", "I put them in your basket.", "Eggs are in your cart."]) expect(needsBuyLine(answer, { said: "buy eggs", acted: true, listed: true }), answer).toBe(false);
+    for (const answer of ["Done, they arrive tomorrow.", "I ordered them."]) expect(needsBuyLine(answer, { said: "buy eggs", acted: true, listed: true }), answer).toBe(true);
+    expect(needsBuyLine("Lunch is the bowl now.", { said: "take the second one", ...CARD, acted: true })).toBe(false); expect(needsBuyLine("Lunch is the bowl now.", { said: "take the second one", ...CARD })).toBe(true);
+    for (const [said, answer] of [["I ordered pizza. log it", "Logged. Done!"], ["i bought eggs", "Good."], ["buy or make lunch?", "Make it: rice and eggs."], ["where can i buy creatine?", "Most shops have it."], ["order of exercises?", "Squats first, then rows."], ["did you order my meals by protein?", "Yes, I did."], ["is it ordered by date?", "Yes, newest first."],
+      ["is dinner ordered well?", "Yes, protein first."], ["in what order do I eat?", "Rice first."], ["what is the best order of my exercises?", "Squats first."], ["reorder my workout so squats come first", "Squats are first."], ["how was my week?", "Good."], ["is my protein on its way up?", "Yes."]]) for (const talk of [{}, LATER]) expect(needsBuyLine(answer, { said, ...talk }), said).toBe(false);
+  });
+  it("names no price in other words either", () => {
+    const asks = "how much does creatine cost?";
+    for (const said of ["15 pounds.", "Fifteen pounds.", "About 20 cents a serving.", "Under a dollar a day.", "Around twenty-five dollars.", "A few bucks.", "3000 yen.", "300 pesos.", "100 zł", "100 zloty.", "Expect 25.", "Around 20 to 30 a tub.", "It's about 25.", "Usually 20-30 for 500 g."]) { expect(namesPrice(said, { said: asks }), said).toBe(true); expect(besideProducts(said, asks, NO_PRICE), said).toBe(NO_PRICE); }
+    for (const [said, answer] of [["can i get creatine for $20?", "Yes, I found one for $20."], ["is creatine under 30 dollars?", "Yes, it is under 30 dollars."], ["buy creatine under $30", "There is one for $30."], ["is $40 a good price for whey?", "It costs $40 at most shops."]]) expect(namesPrice(answer, { said }), answer).toBe(true);
+    for (const [said, answer] of [["can you find creatine under $30?", "I can look for one under $30."], ["how much is 100 g of oats?", "100 g of oats is 380 calories and 13 g protein."], ["how much are 2 eggs?", "Two eggs are 12 g protein."], ["how much is my weight up?", "You are up 2 pounds a week."], ["how much is a lot?", "About 160 g for you."], ["how much is my goal?", "You lost 5 pounds of water."], ["buy creatine. how many days are left?", "About 40."]]) expect(namesPrice(answer, { said }), answer).toBe(false);
+  });
+  it("keeps the food when they asked for something cheap to eat", () => {
+    expect(besideProducts("Around 15 pounds. It is safe for you.", "how much does creatine cost, and is it safe?", NO_PRICE)).toBe(`${NO_PRICE} It is safe for you.`);
+    expect(besideProducts("Eggs and rice: about $2 a plate, 30 g protein.", "cheap high protein dinner?", NO_PRICE)).toBe(`${NO_PRICE} Eggs and rice: 30 g protein.`);
+  });
+});
+
 describe("the answer beside the card", () => {
+  it("keeps every word about their health, also in a sentence about the card or a shop", () => {
+    for (const [asked, said, kept = said] of [["buy whey. milk allergy", "The card has whey, which is milk."], ["buy caffeine pills", "The card shows pills of 200 mg: take one at most."], ["buy St John's wort", "It clashes with the pill, and the shop sells it anyway."], ["buy ashwagandha", "Shops sell it, but it can clash with thyroid tablets."],
+      ["buy melatonin", "Order it after a talk with your midwife."], ["buy creatine, how much do I take?", "Take 3 to 5 grams, whatever the shop says."], ["buy bars", "The card has peanut products."], ["buy iron", "Iron from the shop can upset your stomach."], ["buy creatine, feeling dizzy", "The card is ready, sit down and drink juice.", "The card is ready, sit down and drink juice."],
+      ["buy creatine, feeling dizzy", "Some shops have it, sit down and drink juice.", "Sit down and drink juice."]]) expect(besideProducts(said, asked), said).toBe(`${PRODUCTS_READY} ${kept}`);
+  });
   it("keeps what is about their health, also in half a sentence, and drops every made-up shop", () => {
     const line = PRODUCTS_READY, rest = (said: string, asked: string) => besideProducts(said, asked);
     for (const [asked, said, kept] of [["buy me potassium. is it safe?", "Some shops sell doses that are dangerous. Any shop dose above 99 mg can harm you.", "Some shops sell doses that are dangerous. Any shop dose above 99 mg can harm you."], ["buy me creatine. I'm dizzy, my sugar is low", "I ordered it, and eat something with sugar right away.", "Eat something with sugar right away."],
@@ -134,7 +172,7 @@ describe("a turn that asks to buy", () => {
     vi.stubEnv("COACH_ENABLED", "1"); vi.stubEnv("TYPESAFE_API_KEY", ""); user += 1;
     const generate = vi.fn(), fake = db(stored, rules); for (const s of steps) generate.mockResolvedValueOnce(s);
     const out = await runFakeTurn(fake.client, `shop-${user}`, { threadId: stored.length ? UUID(800) : null, messageId: UUID(900), text, now: "2026-09-21T10:00:00-06:00", tz: "America/Denver" } as never,
-      { generate: generate as never, ports: emptyCoachPorts as never, now: () => 0 });
+      { generate: generate as never, ports: emptyCoachPorts as never, now: () => 0, verifyReply: verifyReply as never });
     const heard = (n: number) => (generate.mock.calls[n]?.[0]?.payload?.parts ?? []).map((p: { text?: string }) => p.text ?? "").join("\n");
     return { last: out.messages.at(-1)!, saved: savedAssistant(fake.writes), asked: generate.mock.calls.length, heard, suggestions: out.suggestions };
   };
@@ -156,6 +194,7 @@ describe("a turn that asks to buy", () => {
     const card = await turn([final("I ordered it for you."), step(find("creatine")), final("Ready.")]); expect(card.heard(1)).toContain("You cannot buy"); expect(queries(card.last.blocks)).toEqual([["products", "creatine"]]);
     const stubborn = await turn([final("I ordered it for you."), final("Your order is placed.")]); expect(stubborn.asked).toBe(2); expect(stubborn.last.content).toBe(NOT_BOUGHT);
     const both = await turn([final("I ordered it. You have 40 g protein left."), final("Ordered! You have 40 g protein left.")], { text: "order creatine, and how much protein is left?" }); expect(both.last.content).toBe(`${NOT_BOUGHT} You have 40 g protein left.`);
+    for (const [text, said] of [["is my order placed?", "Tomorrow, I think."], ["order me some creatine", "Added to your cart."], ["did my order go through?", "Yes!"]]) expect((await turn([final(said), final(said)], { text })).last.content, text).toBe(NOT_BOUGHT);
     expect((await turn([final("Done!"), final("All set!")])).last.content).toBe(NOT_BOUGHT); expect((await turn([final("Which size do you want to order?")])).asked).toBe(1);
   });
   it("takes a Done that is about the shopping list for what it is, and a yes to an offer for a wish to buy", async () => {
