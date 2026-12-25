@@ -103,7 +103,7 @@ export async function modelReply(
 
   if (clarifying) {
     text = !actions.length ? actionClarifications.join(" ")
-      : [`I have ${actions.length === 1 ? "the other item" : `${actions.length} other items`} ready.`, ...actionClarifications].join(" ");
+      : [`I have ${othersReady(actions)} ready.`, ...actionClarifications].join(" ");
     scanText = null;
   }
   if (groundingLate) { text = OUT_OF_TIME_GROUNDING; draft = null; composed = []; blocks = []; scanText = null; }
@@ -232,6 +232,10 @@ export async function modelReply(
   };
 }
 
+function othersReady(actions: readonly CoachAction[]): string {
+  const week = actions.length === 1 && actions[0].kind === "plan_meals" ? actions[0].meals.length : 0, count = week || actions.length, one = week ? "meal" : "item";
+  return count === 1 ? `the other ${one}` : `${count} other ${one}s`;
+}
 function pickableSuggestions(suggestions: CoachSuggestion[], actions: CoachAction[]): CoachSuggestion[] {
   const logged = actions.flatMap((a) => a.kind === "log_meal" ? a.items : []);
   const loggedNames = new Set(logged.map((i) => normNameKey(i.name)));

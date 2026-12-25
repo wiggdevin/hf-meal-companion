@@ -1,13 +1,14 @@
-/** These wait for Confirm or Dismiss: what removes food-safety protection, what sets the targets, and one meal on several days. */
+/** These wait for Confirm or Dismiss: what removes food-safety protection, what sets the targets, and meals on several days. */
 import type { CoachAction } from "@/lib/coach/actions";
 import { dayLabel, displayName, slotName } from "@/lib/coach/actions/copy";
+import { countMeals } from "@/lib/coach/actions/plan-meals";
 import type { Settings } from "@/lib/types";
 
 const setsTargets = (a: CoachAction): boolean =>
   a.kind === "set_targets" || (a.kind === "update_profile" && (a.goal !== undefined || a.activityLevel !== undefined));
-const daysOf = (a: CoachAction): string[] => (a.kind === "set_slot_meal" ? [...new Set(a.dates ?? [])].sort() : []);
+const daysOf = (a: CoachAction): string[] => [...new Set(a.kind === "set_slot_meal" ? a.dates ?? [] : a.kind === "plan_meals" ? a.meals.map((m) => m.date) : [])].sort();
 export const needsConfirmation = (action: CoachAction): boolean =>
-  action.kind === "remove_from_avoid" || (action.kind === "add_to_eats" && action.verdict !== "allowed") || setsTargets(action) || daysOf(action).length > 1;
+  action.kind === "remove_from_avoid" || (action.kind === "add_to_eats" && action.verdict !== "allowed") || setsTargets(action) || action.kind === "plan_meals" || daysOf(action).length > 1;
 const TAP_CONFIRM = /\btap\W+(?:(?:on|the)\W+)*confirm\b/i;
 /** The answer tells them to tap Confirm. With no action behind it there is no such card, unless the answer before this one had it. */
 export const promisesCard = (reply: string, before: string | null): boolean => TAP_CONFIRM.test(reply) && !TAP_CONFIRM.test(before ?? "");
@@ -29,6 +30,7 @@ const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export function proposalTitle(a: CoachAction): string | null {
   const days = daysOf(a).length;
   if (a.kind === "set_slot_meal" && days > 1) return `${displayName(slotName(a.slot))} on ${days} days${a.title ? `: ${a.title}` : ""}`;
+  if (a.kind === "plan_meals") return `${countMeals(a.meals.length)} on ${days === 1 ? "1 day" : `${days} days`}`;
   if (a.kind !== "update_profile" || !setsTargets(a)) return null;
   return [a.goal && `Goal: ${GOAL[a.goal]}`, a.activityLevel && `Activity: ${a.activityLevel.replace("_", " ")}`].filter(Boolean).join(" · ");
 }
@@ -48,6 +50,7 @@ export function proposalLines(action: CoachAction, settings?: Pick<Settings, "ac
     return setsTargets(action) ? ["Your calorie and macro targets are worked out again from this.", ...targetsNow(settings), ...(also.length ? [`It also saves your ${also.join(", ")}.`] : [])] : [];
   }
   if (action.kind === "set_slot_meal") return daysOf(action).length > 1 ? [datesLine(action), "It takes the place of what is planned there."] : [];
+  if (action.kind === "plan_meals") return ["This takes the place of what is planned there."];
   if (action.kind !== "add_to_eats") return [];
   return [action.verdict === "blocked"
     ? `${action.name} is on your Avoid list. Confirming takes it off.`

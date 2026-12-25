@@ -38,7 +38,7 @@ export const NO_RECEIPT_REASON = "This phone's storage is full, so nothing was s
 export const OTHER_ACCOUNT_REASON = "This change was made for another account, so nothing was saved.";
 const RUNS_ONCE: ReadonlySet<CoachAction["kind"]> = new Set([
   "log_water", "shift_schedule", "add_slot_item", "remove_slot_item",
-  "set_slot_item", "set_slot_meal", "move_slot", "skip_slot", "restore_slot", "move_workout", "change_exercises", "set_meal_times",
+  "set_slot_item", "set_slot_meal", "move_slot", "skip_slot", "restore_slot", "move_workout", "change_exercises", "set_meal_times", "plan_meals",
 ]);
 const errMsg = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 const inTurn = <T>(h: AccountHandle, id: string, work: () => Promise<T>) => acrossTabs(accountKey(h, `${PREFIX}${id}:lock`), work);

@@ -13,9 +13,11 @@ import type { FoodComponent, SlotId, StoredDay } from "@/lib/types";
 import { AccountChanged, accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/account";
 
 type SlotItemAction = Extract<CoachAction, { kind: "add_slot_item" | "remove_slot_item" | "set_slot_item" }>;
+type PlanMealsAction = Extract<CoachAction, { kind: "plan_meals" }>;
 type SetSlotMealAction = Extract<CoachAction, { kind: "set_slot_meal" }>;
 type Ctx = Partial<Pick<ApplyContext, "account" | "recheck" | "rules" | "tz" | "now">>;
 type Failure = { date: string; error: unknown };
+const datesOf = (failures: readonly Failure[]) => [...new Set(failures.map(({ date }) => date))].join(", ");
 
 /** Scales the line's own numbers; refuses non-gram lines instead of substituting catalog macros. */
 function resizedLine(current: FoodComponent, grams: number): FoodComponent | null {
@@ -81,9 +83,28 @@ export async function applySetSlotMeal(action: SetSlotMealAction, ctx: Ctx = {})
   if (!lines.ok) return { status: "failed", reason: lines.reason };
   const title = action.title ? sanitizeMealTitle(action.title) : deriveMealTitle(action.items);
   if (!title) return { status: "failed", reason: "That meal needs a dish name." };
-  const account = ctx.account ?? accountHandle(), { slot } = action, components = lines.components, done: SlotUndoState[] = [];
+  const done = await writeMeals(dates.map((date) => ({ date, slot: action.slot, title, components: lines.components })), ctx);
+  const notices = left ? [`${dates.length} of ${asked.length} days changed. The others are over, or you had ${mealName(action.slot)} already.`] : [];
+  return { status: "applied", token: { kind: "set_slot_meal", dates: done }, ...(notices.length ? { notices } : {}) };
+}
+export async function applyPlanMeals(action: PlanMealsAction, ctx: Ctx = {}): Promise<ApplyResult> {
+  const open = action.meals.filter((m) => stillAhead(m.date, m.slot, ctx)), meals: NewMeal[] = [], all = action.meals.length;
+  if (!open.length) return { status: "failed", reason: "These days are over, or you had these meals already, so nothing changed. Ask for new ones." };
+  for (const { date, slot, title, items } of open) {
+    const lines = componentsFor(items);
+    if (!lines.ok) return { status: "failed", reason: lines.reason };
+    meals.push({ date, slot, title, components: lines.components });
+  }
+  const dates = await writeMeals(meals, ctx);
+  return { status: "applied", token: { kind: "plan_meals", dates }, ...(open.length < all ? { notices: [`${open.length} of ${all} meals are planned. The others are over, or you had them already.`] } : {}) };
+}
+
+type NewMeal = { date: string; slot: SlotId; title: string; components: FoodComponent[] };
+/** All of them, or none: when one cannot be saved, those before it get their old meals back. */
+async function writeMeals(meals: readonly NewMeal[], ctx: Ctx): Promise<SlotUndoState[]> {
+  const account = ctx.account ?? accountHandle(), done: SlotUndoState[] = [];
   try {
-    for (const date of dates) {
+    for (const { date, slot, title, components } of meals) {
       let token!: SlotUndoState;
       const saved = await writeSlot({
         account, date, slot, mode: "save", recheck: ctx.recheck, rules: ctx.rules, evidence: evidenceFor(account, null),
@@ -99,12 +120,11 @@ export async function applySetSlotMeal(action: SetSlotMealAction, ctx: Ctx = {})
     const failures = await restoreDates(done, { account, rules: ctx.rules }, holdsWrite);
     if (failures.length === 0) throw error;
     const said = error instanceof Error ? error : new Error("That did not save.");
-    said.message = `${said.message.replace(", so nothing was saved", "")} These dates were not put back: ${failures.map(({ date }) => date).join(", ")}.`;
+    said.message = `${said.message.replace(", so nothing was saved", "")} These dates were not put back: ${datesOf(failures)}.`;
     Object.defineProperty(said, "cause", { value: causeOf(failures), configurable: true });
     throw markPartlySaved(said);
   }
-  const notices = left ? [`${dates.length} of ${asked.length} days changed. The others are over, or you had ${mealName(action.slot)} already.`] : [];
-  return { status: "applied", token: { kind: "set_slot_meal", dates: done }, ...(notices.length ? { notices } : {}) };
+  return done;
 }
 
 export const applyMove = (action: Extract<CoachAction, { kind: "move_slot" }>, ctx: Ctx = {}): Promise<ApplyResult> => orRefused((async () => {
@@ -130,10 +150,10 @@ export async function undoMove(token: Extract<UndoToken, { kind: "move_slot" }>,
 }
 
 export async function undoSlot(
-  token: Extract<UndoToken, { kind: "add_slot_item" | "remove_slot_item" | "set_slot_item" | "set_slot_meal" }>,
+  token: Extract<UndoToken, { kind: "add_slot_item" | "remove_slot_item" | "set_slot_item" | "set_slot_meal" | "plan_meals" }>,
   ctx: UndoWriteContext = {},
 ): Promise<void> {
-  if (token.kind !== "set_slot_meal") {
+  if (token.kind !== "set_slot_meal" && token.kind !== "plan_meals") {
     const account = ctx.account ?? accountHandle();
     let from: string | undefined;
     const saved = await undoWrite(token, { ...ctx, account }, (now) => { from = now.previous?.mutationId; return undoneLine(token, now, account); });
@@ -144,7 +164,7 @@ export async function undoSlot(
   const failures = await restoreDates(token.dates, ctx, unchanged);
   if (failures.length === 0) return;
   if (token.dates.length === 1) throw failures[0].error;
-  throw new Error(`Could not restore dates: ${failures.map(({ date }) => date).join(", ")}.`, { cause: causeOf(failures) });
+  throw new Error(`Could not restore dates: ${datesOf(failures)}.`, { cause: causeOf(failures) });
 }
 
 const undoWrite = (

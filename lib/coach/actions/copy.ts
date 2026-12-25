@@ -9,5 +9,9 @@ export function dayLabel(date: string): string {
 }
 export const weekdayName = (date: string): string => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
 export const displayName = (name: string): string => (name ? name[0].toLocaleUpperCase() + name.slice(1) : name);
+export type LeftOut = { place: string; why: string };
+/** One sentence for each reason, with all the places that it holds for. */
+export const leftOut = (rows: readonly LeftOut[]): string[] => [...new Set(rows.map((r) => r.why))]
+  .map((why) => `I left out ${rows.filter((r) => r.why === why).map((r) => r.place).join("; ")}: ${why}.`);
 export const direction = (minutes: number): string => (minutes > 0 ? `${minutes} min later` : `${Math.abs(minutes)} min earlier`);
 export const itemLine = (item: { name: string; grams: number }): string => `${item.name} ${Math.round(item.grams)} g`;

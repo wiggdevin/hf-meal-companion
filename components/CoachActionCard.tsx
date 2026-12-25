@@ -9,6 +9,7 @@ import Thinking from "@/components/ui/Thinking";
 import { actionSpecFor, type CoachAction } from "@/lib/coach/actions";
 import { serverLines, type ServerCard } from "@/components/coach/server-card";
 import { actionCardNotes, appliedLabel, ALREADY_UNDONE_COPY, type CoachActionStatus } from "@/components/coach/action-notes";
+import type { CardLine } from "@/lib/coach/actions/spec";
 import { componentFromCatalog } from "@/lib/plan/catalog-component";
 import { proposalLines, proposalTitle } from "@/lib/coach/actions/confirm";
 import { loadStore } from "@/lib/store";
@@ -46,7 +47,7 @@ export default function CoachActionCard({
   const totals = server ? null : actionMacroTotals(action), flagged = server ? null : actionFlaggedCopy(action.flagged);
   const title = server ? server.card.title : status === "proposed" ? "Confirm this change?"
     : status === "dismissed" ? "Change dismissed" : status === "pending" ? pendingTitle(action) : actionTitle(action);
-  const items = server ? serverLines(server) : cardOf(action)?.lines?.(action) ?? [];
+  const lines: CardLine[] = server ? serverLines(server) : cardOf(action)?.lines?.(action) ?? [], preview = lines.some((l) => l.detail), items = preview ? [] : lines;
   const notes = actionCardNotes({ status, already, reason, notices, nutritionUnchecked });
   return (
     <div className="meal-card ml-4" data-action-id={action.actionId}><div className="meal-card-in flex-col gap-3 p-4">
@@ -65,6 +66,9 @@ export default function CoachActionCard({
                 : status === "undone" ? "Undone" : <>Failed<span className="sr-only">. {reason ?? "That did not save."}</span></>}
         </span>
       </div>
+      {preview && <ul className="m-0 flex list-none flex-col gap-2 p-0 text-tiny font-normal">
+        {lines.map((l, i) => <li key={`${l.name}-${i}`} className="text-on-charcoal">{l.name}{status === "proposed" && <span className="block text-on-charcoal-muted">{l.detail}</span>}</li>)}
+      </ul>}
       {totals && <div className="olive-panel px-3 py-2 text-tiny font-normal tabular-nums text-charcoal"><MacroLine values={totals} /></div>}
       {flagged && <p className="m-0 text-tiny font-normal text-amber">{flagged}</p>}
       {notes.map((n, i) => <p key={`${i}-${n}`} className="m-0 text-tiny font-normal text-on-charcoal-muted">{n}</p>)}

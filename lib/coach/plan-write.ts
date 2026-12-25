@@ -171,7 +171,7 @@ export async function writeSlot(input: {
 
 export function undoRefusal(h: AccountHandle, token: UndoToken): string | null {
   const back = token.kind === "skip_slot" || token.kind === "restore_slot" ? [token]
-    : token.kind !== "set_slot_meal" ? [] : "dates" in token ? token.dates : [token];
+    : token.kind === "plan_meals" ? token.dates : token.kind !== "set_slot_meal" ? [] : "dates" in token ? token.dates : [token];
   for (const { date, slot, previous } of back) {
     const planned = slotContext(date, slot)?.planned ?? [];
     const refusal = avoidRefusalFor(h, newLines(shownLines(loadStore().days[date]?.itemOverrides?.[slot], planned), shownLines(previous, planned)), previous, undoing(slot));

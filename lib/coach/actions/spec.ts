@@ -55,10 +55,13 @@ export interface WireSpec {
   candidate?(candidate: Record<string, unknown>, cleaned: Record<string, unknown>): Record<string, unknown> | null;
 }
 
+/** `detail` is what a person reads before they tap Confirm. After it, the name is enough. */
+export type CardLine = { name: string; detail?: string; grams: number | null };
+
 // Method syntax keeps parameters bivariant so concrete specs assign cleanly to ActionSpec<SpecTypes>.
 export interface CardPart<A> {
   title(action: A): string; pending?(action: A): string;
-  lines?(action: A): { name: string; grams: number | null }[]; macroItems?(action: A): GroundedActionItem[];
+  lines?(action: A): CardLine[]; macroItems?(action: A): GroundedActionItem[];
 }
 
 export interface ActionSpec<D extends SpecTypes> {

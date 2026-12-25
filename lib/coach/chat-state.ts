@@ -64,6 +64,7 @@ function targetsOf(a: CoachAction): string[] {
   if (LIST_KINDS.has(a.kind)) return [normalizeFoodName((a as { name: string }).name)];
   if (!needsConfirmation(a)) return [];
   if (a.kind === "set_slot_meal") return (a.dates ?? []).map((date) => `:${a.slot}:${date}`);
+  if (a.kind === "plan_meals") return a.meals.map((m) => `:${m.slot}:${m.date}`);
   const fields = Object.keys(a).filter((k) => !["kind", "actionId", "flagged"].includes(k) && (a as Record<string, unknown>)[k] !== undefined);
   return a.kind === "set_targets" ? (a.dayType === "both" ? ["training", "rest"] : [a.dayType]).flatMap((day) => fields.map((f) => `:${day}:${f}`)) : fields.map((f) => `:profile:${f}`);
 }

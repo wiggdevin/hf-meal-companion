@@ -84,6 +84,7 @@ const NON_IDENTITY = new Set("white brown wild long-grain basmati jasmine lean b
 
 export function plannedMealTitles(actions: readonly { kind: string }[]): string[] {
   return actions.flatMap((action) => {
+    if (action.kind === "plan_meals") return (action as unknown as { meals: object[] }).meals.flatMap((m) => plannedMealTitles([{ ...m, kind: "set_slot_meal" }]));
     if (action.kind !== "set_slot_meal") return [];
     const { title, items } = action as { title?: unknown; items?: unknown };
     if (typeof title !== "string" || !clean(title) || !Array.isArray(items) || !items.length) return [];

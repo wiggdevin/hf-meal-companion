@@ -39,12 +39,13 @@ const base = { actionId: "a1", date: "2026-10-10", slot: "meal-2", flagged: [] a
 const addItem = (item: GroundedActionItem) => ({ ...base, kind: "add_slot_item", item }) as unknown as CoachAction;
 const KINDS: [string, (item: GroundedActionItem) => CoachAction][] = [
   ["set_slot_meal", (item) => ({ ...base, kind: "set_slot_meal", title: "Dinner", items: [food(RICE, "rice"), item] }) as unknown as CoachAction],
+  ["plan_meals", (item) => ({ kind: "plan_meals", actionId: "a1", flagged: [], meals: [{ date: "2026-10-10", slot: "meal-2", title: "Dinner", items: [food(RICE, "rice"), item] }] }) as unknown as CoachAction],
   ["add_slot_item", addItem],
   ["set_slot_item", (item) => ({ ...base, kind: "set_slot_item", ...item }) as unknown as CoachAction],
 ];
 const placedFood = (kind: string, action: CoachAction) => {
   const p = action as unknown as GroundedActionItem & { items?: GroundedActionItem[]; item?: GroundedActionItem };
-  return kind === "set_slot_meal" ? p.items?.[1] : kind === "add_slot_item" ? p.item : p;
+  return kind === "plan_meals" ? (action as unknown as { meals: { items: GroundedActionItem[] }[] }).meals[0].items[1] : kind === "set_slot_meal" ? p.items?.[1] : kind === "add_slot_item" ? p.item : p;
 };
 const rule: RuleItem = { id: ruleId("p", "pork"), profileId: "p", facet: "pork", strength: "never",
   hardBasis: "religious", evidenceStrength: null, confirmation: "confirmed", expiresAt: null };
@@ -64,7 +65,7 @@ describe("plan-item-policy across write kinds", () => {
     expect(placedFood(kind, house)?.marks).toEqual(expect.arrayContaining([
       expect.objectContaining({ facet: "pork", source: "profile", outcome: "unknown" })]));
     expect((await gate(build(food(HOUSE, "house special")), ev(), ruled)).refusals)
-      .toEqual([expect.stringMatching(/house special.*couldn't check/)]);
+      .toEqual([expect.stringMatching(/house special.*couldn't check|couldn't check house special/)]);
 
     const bar = build(food(BAR, "granola bar"));
     expect(placedFood(kind, (await judgePlanActions("u1", [bar], peanut, { evidence: ev() }))[0])?.verdict).toBe("unverified");
@@ -81,7 +82,7 @@ describe("plan-item-policy across write kinds", () => {
     const [unavail] = await judgePlanActions("u1", [build(food(RICE, "rice"))], EMPTY_PROFILE, { evidencePort: port });
     expect(port).toHaveBeenCalledTimes(1);
     const p = unavail as unknown as GroundedActionItem & { items?: GroundedActionItem[]; item?: GroundedActionItem };
-    const foods = kind === "set_slot_meal" ? p.items ?? [] : kind === "add_slot_item" ? [p.item!] : [p];
+    const foods = kind === "plan_meals" ? (unavail as unknown as { meals: { items: GroundedActionItem[] }[] }).meals.flatMap((m) => m.items) : kind === "set_slot_meal" ? p.items ?? [] : kind === "add_slot_item" ? [p.item!] : [p];
     expect(foods.map((i) => i.verdict)).toEqual(foods.map(() => "unverified"));
     expect((await gatePlanActions("u1", [build(food(RICE, "rice"))], EMPTY_PROFILE, { evidencePort: port })).refusals)
       .toEqual([expect.stringContaining("couldn't check")]);
@@ -100,7 +101,7 @@ describe("plan-item-policy across write kinds", () => {
     expect(refusePlanBlocked([clean])).toEqual({ actions: [clean], refusals: [] });
     const logFlagged = { ...base, kind: "log_meal", flagged: ["Peanut butter"] } as unknown as CoachAction;
     expect(refusePlanBlocked([logFlagged]).actions).toEqual([logFlagged]);
-    expect([...PLAN_WRITE_KINDS].sort()).toEqual(["add_slot_item", "set_slot_item", "set_slot_meal"]);
+    expect([...PLAN_WRITE_KINDS].sort()).toEqual(["add_slot_item", "plan_meals", "set_slot_item", "set_slot_meal"]);
   });
 });
 

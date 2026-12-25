@@ -30,8 +30,8 @@ export const NOT_MARKED = {
 /** These make another meal of it, or say that it was not eaten. A later time, or one food more, stays with the meal that they saw. */
 const REPLACES = new Set(["log_meal", "set_slot_meal", "restore_slot", "skip_slot", "mark_not_eaten"]);
 const replaces = (other: object, { date, slot }: { date: string; slot: string }) => {
-  const a = other as { kind: string; slot?: string; date?: string; from?: string; through?: string; weekdays?: number[] };
-  return REPLACES.has(a.kind) && a.slot === slot && (a.date === date || (!!a.from && a.from <= date && date <= (a.through ?? a.from)
+  const a = other as { kind: string; slot?: string; date?: string; from?: string; through?: string; weekdays?: number[]; meals?: { date: string; slot: string }[] };
+  return !!a.meals?.some((m) => m.date === date && m.slot === slot) || REPLACES.has(a.kind) && a.slot === slot && (a.date === date || (!!a.from && a.from <= date && date <= (a.through ?? a.from)
     && (!a.weekdays?.length || a.weekdays.includes(new Date(`${date}T12:00:00Z`).getUTCDay()))));
 };
 

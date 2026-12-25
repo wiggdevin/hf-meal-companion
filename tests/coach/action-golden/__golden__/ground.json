@@ -838,6 +838,38 @@
         }
       ],
       "clarifications": []
+    },
+    {
+      "actions": [
+        {
+          "kind": "plan_meals",
+          "meals": [
+            {
+              "date": "2026-09-18",
+              "slot": "meal-4",
+              "title": "Chicken",
+              "items": [
+                {
+                  "name": "chicken",
+                  "foodRefId": "3f1b1a2c-0000-4000-8000-000000000011",
+                  "catalogFoodRevisionId": 77,
+                  "kcalPer100g": 165,
+                  "proteinPer100g": 31,
+                  "carbsPer100g": 0,
+                  "fatPer100g": 3.6,
+                  "verdict": "allowed",
+                  "grams": 150
+                }
+              ]
+            }
+          ],
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": [
+        "I left out Meal 4 on Sat, Sep 19: I found no clear match with full nutrition facts for mystery."
+      ]
     }
   ],
   "batch": {
@@ -1470,6 +1502,31 @@
         ],
         "actionId": "g37",
         "flagged": []
+      },
+      {
+        "kind": "plan_meals",
+        "meals": [
+          {
+            "date": "2026-09-18",
+            "slot": "meal-4",
+            "title": "Chicken",
+            "items": [
+              {
+                "name": "chicken",
+                "foodRefId": "3f1b1a2c-0000-4000-8000-000000000011",
+                "catalogFoodRevisionId": 77,
+                "kcalPer100g": 165,
+                "proteinPer100g": 31,
+                "carbsPer100g": 0,
+                "fatPer100g": 3.6,
+                "verdict": "allowed",
+                "grams": 150
+              }
+            ]
+          }
+        ],
+        "actionId": "g38",
+        "flagged": []
       }
     ],
     "clarifications": [
@@ -1486,7 +1543,8 @@
       "How much eggs was it? I cannot take a food out of a logged meal: for that, delete eggs at 09:00 and log it again without it.",
       "Which food in eggs at 09:00 was it, and how much?",
       "I could not find that entry — which one do you mean?",
-      "Sat, Sep 19 has not come yet, so I did not mark Meal 2."
+      "Sat, Sep 19 has not come yet, so I did not mark Meal 2.",
+      "I left out Meal 4 on Sat, Sep 19: I found no clear match with full nutrition facts for mystery."
     ]
   },
   "noEntries": {

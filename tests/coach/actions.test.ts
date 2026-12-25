@@ -56,7 +56,7 @@ describe("claimsAction, kinds, schemas & wire", () => {
       "remove_from_avoid", "set_slot_meal", "delete_entry", "move_entry", "save_recipe", "shift_schedule",
       "log_water", "log_weight", "update_profile", "set_targets", "add_to_eats", "remove_from_eats",
       "add_to_shopping_list", "skip_slot", "restore_slot", "set_shopping_focus", "log_gut", "move_workout", "change_exercises", "log_workout", "correct_amount",
-      "mark_eaten", "mark_not_eaten", "set_meal_times",
+      "mark_eaten", "mark_not_eaten", "set_meal_times", "plan_meals",
     ]);
     for (const s of [flatCoachActionSchema, providerActionSchema, coachActionWireSchema]) {
       expect(() => assertSupported(s)).not.toThrow();
