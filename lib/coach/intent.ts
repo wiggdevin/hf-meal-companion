@@ -162,7 +162,7 @@ const PRONOUN = /^(?:it|that|this|them)$/i, ALL_OF_IT = /\b(?:everything|schedul
 /** Nothing in it says what moves. */
 const BARE = /^(?:\W|\d|\b(?:please|can|could|you|just|ok|okay|hey|now|by|an?|half|one|two|hours?|hrs?|h|min(?:ute)?s?|later|earlier|today|and|then)\b)*$/i;
 /** For good, so not for today alone: the model has an action for that. */
-const FOR_GOOD = /\b(?:from now on|going forward|by default|from (?:today|tomorrow|next week) on(?:wards?)?|(?:every|each) ?(?:day|morning|evening|night|week|weekday|weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)day)s?|on (?:weekdays|weekends|all days)|all week|daily(?=\W*$)|always|usually|permanent(?:ly)?|for good)\b/i;
+const FOR_GOOD = /\b(?:from now on|going forward|by default|from (?:today|tomorrow|next week) on(?:wards?)?|(?:every|each) ?(?:day|morning|evening|night|week|weekday|weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)day)s?|on (?:weekdays|weekends|all days)|(?:all|(?:the )?(?:whole|entire)) week|(?:every|each) time|regularly|all (?:of )?my (?:breakfasts|lunches|dinners|suppers)|daily(?=\W*$)|always|usually|permanent(?:ly)?|for good)\b/i;
 const NOT_FOR_GOOD = /\bas (?:always|usual)\b|\bnot (?:for )?(?:every|each|always|good|usually)\b(?: \w+)?/gi;
 /** "Push my workout back 30 minutes" is no wish to move the meals. When the words do not say what moves, the model answers: that is only slower. */
 export function shiftsMeals(message: string): boolean {

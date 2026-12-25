@@ -24,10 +24,10 @@ function clock(hour: string, minutes?: string, half?: string): string | null {
   if ((!minutes && !half) || (half && (+hour < 1 || +hour > 12))) return null;
   return `${String(half ? (+hour % 12) + (half.toLowerCase() === "p" ? 12 : 0) : +hour).padStart(2, "0")}:${minutes ?? "00"}`;
 }
-/** "meal-2 13:00", "Meal 2 at 1:30 pm every day", or the meal in `slot` and only a time. They are one wish: when one cannot be read, none is used. */
-function mealTimes(text: string, slot: string | null): { slot: string; time: string | null }[] | null {
+/** "meal-2 13:00" or "Meal 2 at 1:30 pm every day". They are one wish: when one cannot be read, none is used. */
+function mealTimes(text: string): { slot: string; time: string | null }[] | null {
   const read: { slot: string; time: string | null }[] = [];
-  let meal = /\bmeal/i.test(text) ? null : slot;
+  let meal: string | null = null;
   for (const [word, number, hour, minutes, half] of text.matchAll(WORD)) {
     const auto = word.toLowerCase() === "auto", time = hour ? clock(hour, minutes, half) : null;
     if (number) { if (meal) return null; meal = `meal-${number}`; }
@@ -47,11 +47,12 @@ export const setMealTimes: ActionSpec<Types> = {
   wire: {
     named: [], stringsRest: { field: "times", max: MAX_TIMES }, fields: { times: z.array(z.string().max(40)).max(MAX_TIMES) },
     stringsDoc: ` — "meal-2 13:00" for each meal, "meal-2 auto" for the app's own time`,
-    candidate: ({ kind, times, slot }) => {
-      const text = (Array.isArray(times) ? times : []).filter((t) => typeof t === "string" && t.trim()).join("; "), meal = typeof slot === "string" && slot.startsWith("meal-") ? slot : null;
-      if (!text && !meal) return null;
+    // `slot` is not read: the model has to write some meal there in every action, so it can be another one.
+    candidate: ({ kind, times }) => {
+      const text = (Array.isArray(times) ? times : []).filter((t) => typeof t === "string" && t.trim()).join("; ");
+      if (!text) return null;
       // The person hears that nothing changed. Without this, the whole answer would be refused, and they get no answer.
-      const read = usual.safeParse(mealTimes(text, meal));
+      const read = usual.safeParse(mealTimes(text));
       return read.success ? { kind, times: read.data } : { kind, times: [], unread: true };
     },
   },

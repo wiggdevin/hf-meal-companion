@@ -20,13 +20,12 @@ describe("on the server", () => {
     expect(read("meal-1 8:30", "Meal-4 at 19:00", "meal-3 auto", "").data).toEqual(times(["meal-1", "08:30"], ["meal-4", "19:00"], ["meal-3", null]));
     expect(read("Meal 1 8 am", "meal-2 12:15 AM", "meal-3: 12 pm", "meal-4 7:30 P.M.").data).toEqual(times(["meal-1", "08:00"], ["meal-2", "00:15"], ["meal-3", "12:00"], ["meal-4", "19:30"]));
   });
-  it("reads the other ways to write them: the meal in its own field, in two parts, and with more words", () => {
+  it("reads the other ways to write them: in two parts, and with more words", () => {
     const one = times(["meal-4", "19:00"]);
     for (const list of [["meal-4", "19:00"], ["meal-4 19:00 every day"], ["Every day, dinner (meal 4) is at 7 pm from now on"], ["meal-4 - 19:00"], ["meal-4, 19:00"], ["meal-4 19.00"], ["meal-4 19:00."], ["meal-4=19:00"], ["meal4 19:00"]]) {
       expect(read(...list).data, list.join()).toEqual(one);
     }
-    for (const list of [["19:00"], ["at 7 pm every day"], ["dinner 19:00"], ["meal-4 19:00"]]) expect(inSlot("meal-4", ...list).data, list.join()).toEqual(one);
-    expect(read("meal-4 19:00, meal-2 13:00").data).toEqual(times(["meal-4", "19:00"], ["meal-2", "13:00"])); expect(inSlot("snack", "meal-4 19:00").data).toEqual(one); expect(inSlot("meal-3", "auto").data).toEqual(times(["meal-3", null]));
+    expect(read("meal-4 19:00, meal-2 13:00").data).toEqual(times(["meal-4", "19:00"], ["meal-2", "13:00"])); for (const slot of ["snack", "meal-1"]) expect(inSlot(slot, "meal-4 19:00").data).toEqual(one);
   });
   it("changes nothing when it cannot read one of them, and says so", async () => {
     const none = { kind: "set_meal_times", times: [], unread: true };
@@ -34,11 +33,11 @@ describe("on the server", () => {
       ["meal-2 13:00 14:00"], ["meal-1 meal-2 13:00"], ["meal-2 not 13:00"], ["19:00"], ["13:00 meal-2"], ["meal-1 08:00", "meal-2"], ["every day"], ["meal-12 pm"], ["meal-2 13:000"]]) {
       expect(read(...list).data, list.join()).toEqual(none);
     }
-    expect(inSlot("meal-4").data).toEqual(none); expect(inSlot("meal-4", "7").data).toEqual(none);
+    for (const list of [["dinner 19:00"], ["19:00"], ["auto"]]) expect(inSlot("meal-1", ...list).data, "the model has to write some meal in that field").toEqual(none);
     const { actions, clarifications } = await groundActions("u1", [none] as never, NO_RULES, groundPorts());
     expect(actions).toEqual([]); expect(clarifications).toEqual(['I could not read which meal or what time that was, so no usual time changed. Say it like this: "Meal 4 at 19:00 every day".']);
   });
-  it("takes an empty one for what it is: no wish", () => { for (const slot of [undefined, "snack"]) expect(inSlot(slot, "", " ").success).toBe(false); });
+  it("takes an empty one for what it is: no wish", () => { for (const slot of [undefined, "snack", "meal-2"]) expect(inSlot(slot, "", " ").success).toBe(false); });
   it("hands it to the phone, and says it on the card and in the history", async () => {
     const { actions, clarifications } = await groundActions("u1", [times(["meal-4", "19:00"])] as never, NO_RULES, groundPorts());
     expect(clarifications).toEqual([]); expect(actions).toEqual([{ ...times(["meal-4", "19:00"]), actionId: "g1", flagged: [] }]);
@@ -61,7 +60,7 @@ describe("words for every day", () => {
   it.each([
     "move all my meals 30 minutes later from now on", "push dinner back an hour every day", "shift my schedule 30 minutes later on weekdays", "move lunch an hour later every Friday",
     "always push breakfast back 30 minutes", "move my meals 30 minutes earlier for good", "from tomorrow on, move dinner an hour later",
-    "push all my meals 30 minutes later daily", "push all my meals 30 minutes later going forward", "move lunch an hour later on weekends", "move lunch an hour later every weekend", "push my meals back 30 minutes by default", "move my meals 30 minutes later all week", "move my meals 30 minutes later on all days",
+    "push all my meals 30 minutes later daily", "push all my meals 30 minutes later going forward", "move lunch an hour later on weekends", "move lunch an hour later every weekend", "push my meals back 30 minutes by default", "move my meals 30 minutes later all week", "move my meals 30 minutes later the whole week", "push my meals back 30 minutes each time", "push my meals back 30 minutes regularly", "move all my dinners 30 minutes later", "move my meals 30 minutes later on all days",
   ])("go to the model, not to a shift of this day: %s", (text) => { expect(shiftsMeals(text)).toBe(false); });
   it.each(["push everything back 30 minutes", "move my daily schedule 30 minutes later", "push dinner back an hour today", "shift every meal 30 minutes later", "push my meals back 30 minutes today, not every day", "I'm running late as always, push everything back 30 minutes"])
     ("stay a shift of this day: %s", (text) => { expect(shiftsMeals(text)).toBe(true); });
