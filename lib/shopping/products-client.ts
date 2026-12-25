@@ -25,6 +25,6 @@ export const priceOf = ({ price: { amount, currency } }: Pick<ProductHit, "price
 export function unsaidLine({ unsaid, products }: Pick<ProductAnswer, "unsaid" | "products">, query: string): string | null {
   if (!unsaid?.count || !Array.isArray(unsaid.foods) || !unsaid.foods.length) return null;
   const foods = new Intl.ListFormat("en-US", { type: "disjunction" }).format(unsaid.foods), hint = unsaid.foods.length === 1 && !/\bfree\b/i.test(query) ? ` Try “${foods} free ${query}”.` : "";
-  return products.length ? `${unsaid.count} not shown: the shop does not say that ${unsaid.count === 1 ? "it is" : "they are"} free of ${foods}.` : `No shop says that this is free of ${foods}.${hint}`;
+  return products.length ? `${unsaid.count} not shown: ${unsaid.count === 1 ? "its name does" : "their names do"} not say “free of ${foods}”.` : `No product here says in its name that it is free of ${foods}.${hint}`;
 }
 export const limitOf = ({ max }: ProductQuery): string | null => max ? money(max.amount, max.currency) : null;
