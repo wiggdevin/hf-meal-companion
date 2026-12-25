@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { DailyHealthResponse } from "@/lib/health/contract";
 import { appleHealthConnectionState, type DailyFetch } from "@/lib/health-client";
+import CalendarRow from "./CalendarRow";
 import SettingsSection from "./Section";
 import { CAPTION, ROW_TITLE } from "./settings-styles";
 
@@ -38,6 +39,7 @@ export default function HealthConnectionsSection({ daily, onManage }: { daily: D
     <div className="mx-5 border-t border-hairline" />
     <ConnectionRow label="Oura" status={unsettled ?? healthConnectionStatus("oura", sources, unavailable)}
       disabled={cannotManage} onOpen={onManage} />
+    <div className="mx-5 border-t border-hairline empty:hidden"><CalendarRow /></div>
     <div className="mx-5 border-t border-hairline" />
     <Link href="/train" className={`tap flex min-h-14 items-center px-5 ${ROW_TITLE}`}>Open Train →</Link>
   </div></div></SettingsSection>;

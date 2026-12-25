@@ -19,7 +19,7 @@ never set it back to **Testing**: then only listed test users can sign in.
 5. In Vercel (Production), set `GOOGLE_CALENDAR_CLIENT_ID`, `GOOGLE_CALENDAR_CLIENT_SECRET` and
    `GOOGLE_CALENDAR_REDIRECT_URI` (the address of step 4). `HEALTH_TOKEN_KEY` must be there too; it seals the
    tokens. Redeploy.
-6. Once the app has the row for it in Settings, check with one account: connect, see that it says connected, disconnect. Then look at
+6. Check with one account under **Settings → Health connections → Google Calendar**: connect, see that it says connected, disconnect. Then look at
    <https://myaccount.google.com/connections>: the app must be gone from the list.
 
 While the publishing status of the Google project is **Testing**, only the listed test users can connect, and
