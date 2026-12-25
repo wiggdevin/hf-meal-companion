@@ -97,11 +97,14 @@ describe("coach screen: gated actions need a Confirm tap", () => {
   it.each(AUTO.map((a) => [a.kind, a] as const))("%s applies without a tap", async (_k, action) => {
     askAct(action); await waitApplied(); expect(applyCalls()[0][1].confirmed).toBeUndefined(); noBtn("Confirm");
   });
-  it("tells each action what the same answer does next, and not what waits for a tap", async () => {
-    const [move, , , gone] = AUTO;
-    mocks.postTurn.mockResolvedValue(t([m("assistant-2", "assistant", "Here is the change.", 2)], { actions: [gone, move, GATED[0]] }));
-    renderShell({ ask: "go", clickAsk: true }); await waitApplied(2);
-    expect(applyCalls().map(([a, ctx]) => [a.actionId, ctx.next.map((n: CoachAction) => n.actionId)])).toEqual([["a4", ["a1"]], ["a1", []]]);
+  it("tells an action which logs the same answer deleted, also on a later try, and no other deletion", async () => {
+    const [move, , , gone] = AUTO, token = { kind: "delete_entry", date: "2026-12-08" }, applied = { status: "applied", token };
+    mocks.applyCoachAction.mockResolvedValueOnce(applied).mockResolvedValueOnce({ status: "failed", reason: "No." }).mockResolvedValueOnce(applied);
+    mocks.postTurn.mockResolvedValue(t([m("assistant-2", "assistant", "Here is the change.", 2)], { actions: [gone, move] }));
+    renderShell({ ask: "go", clickAsk: true }); await findTap("Retry"); await waitApplied(3);
+    expect(applyCalls().map(([a, ctx]) => [a.actionId, ctx.deleted])).toEqual([["a4", []], ["a1", [token]], ["a1", [token]]]);
+    mocks.postTurn.mockResolvedValue(t([m("assistant-4", "assistant", "Moved.", 4)], { actions: [{ ...move, actionId: "a9" }] }));
+    sendViaDock("again"); await waitApplied(4); expect(applyCalls()[3][1].deleted).toEqual([]);
   });
   it("an apply finding the food on Avoid now asks instead of failing", async () => {
     mocks.applyCoachAction.mockResolvedValueOnce({ status: "failed", askConfirm: true,

@@ -1,5 +1,5 @@
 "use client";
-import type { ActionUndoToken, CoachAction, GroundedActionItem } from "@/lib/coach/actions";
+import type { ActionUndoToken, GroundedActionItem } from "@/lib/coach/actions";
 import { MAX_ITEM_GRAMS } from "@/lib/coach/actions/fields";
 import type { AccountHandle } from "@/lib/device/account";
 import { completeComponentFromCatalog } from "@/lib/plan/catalog-component";
@@ -21,8 +21,8 @@ export type ApplyResult = { status: "applied"; token: UndoToken; notices?: strin
 export type AlreadyDone = { status: "applied"; token?: undefined; notices: string[]; nutritionUnchecked?: undefined };
 export type UndoOutcome = void | { nutritionUnchecked?: true; already?: true };
 export type ApplyContext = {
-  /** What the same answer does after this action. */
-  next?: readonly CoachAction[];
+  /** The logs that the same answer deleted before this action. */
+  deleted?: readonly Extract<UndoToken, { kind: "delete_entry" }>[];
   tz: string; now?: Date; fetchImpl?: typeof fetch; fastPath?: boolean; onSettled?: (result: ApplyResult | AlreadyDone) => void;
   threadId?: string | null; source?: { messageId: string; cardIndex: number }; account?: AccountHandle;
   recheck?: () => Promise<void>; rules?: RulesStamp | null; confirmed?: boolean;
