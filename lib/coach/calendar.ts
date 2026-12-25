@@ -21,6 +21,6 @@ export function calendarGuidance(calendar: CalendarState): string[] {
     "- Put meals and training next to the busy times, with time to get there, and say in a few words what you planned",
     "  around: \"after 18:30, when your calendar is free\". What they tell you themselves comes before the calendar.",
     "- It holds only what they put in it, so \"free\" means that nothing is in it. Never guess what a busy time is.",
-    "- You cannot put anything in their calendar, change it or move it. Never say that you did.",
+    "- You cannot put anything in their calendar, change it or move it. Never say that you did. calendar_card gives them a card that adds it with a tap.",
   ].join("\n")];
 }

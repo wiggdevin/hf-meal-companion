@@ -17,12 +17,13 @@ import { claimsChart, heuristic, verifyReply } from "@/lib/coach/verify";
 import { logItemsOf } from "@/lib/server/coach-helpers";
 import { applyGroundedActionPolicies } from "@/lib/server/coach-role-advice";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
-import { claimsFree, LOOK_FIRST, withoutFree } from "@/lib/server/coach-turn/free-claim";
+import { claimsFree, guessesTime, LOOK_FIRST, READ_FIRST, withoutFree, type FreeTalk } from "@/lib/server/coach-turn/free-claim";
 import type { TurnKit } from "@/lib/server/coach-turn/kit";
 import { scanReply, type ModelEnv, type ModelState } from "@/lib/server/coach-turn/model-state";
 import { validatedBlocks } from "@/lib/server/coach-turn/outcome";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { judgeUnderRules, needsStamp } from "@/lib/server/rules-stamp";
+import { besideCalendar, CALENDAR_CORRECTION, CALENDAR_READY, calendarLine, doubtsCalendar } from "@/lib/server/coach-turn/calendar-claim";
 import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-turn/skip-gate";
 
 export const RECIPE_WIDGET_NO_WRITE = "Nothing was logged or changed from here. Tap Log it on a recipe to log it.";
@@ -48,14 +49,23 @@ export async function settleFinalStep(
     answeredToolCalls: state.toolCalls.filter((c) => c.ok || !(c.error ?? "").startsWith(INVALID_ARGS_PREFIX)).length,
     ask: env.intent, alreadyCorrected: state.refusalCorrectionRequested,
   })) { state.refusalCorrectionRequested = true; state.transcript.push(REFUSAL_CORRECTION); return "retry"; }
+  const talk = { said: req.text, before: env.lastCoachMessage, card: env.calendarCard, acted: Boolean(finalStep.actions?.length) }, said = sanitiseReply(finalStep.text), line = calendarLine(said, talk);
+  if (state.blocks.some((b) => b.kind === "calendar_events")) finalStep.text = besideCalendar(said, talk, CALENDAR_READY);
+  else {
+    if (doubtsCalendar(said, talk) && round < TURN_LIMITS.maxToolCalls && !state.calendarCorrectionRequested) { state.calendarCorrectionRequested = true; state.transcript.push(CALENDAR_CORRECTION); return "retry"; }
+    if (line) finalStep.text = besideCalendar(said, talk, line);
+  }
   if (state.suggestMessage && !state.composed.length && !(finalStep.actions ?? []).length
     && (state.toolCalls.every((c) => c.name === "suggest_options") || isGenericRefusal(finalStep.text))) {
     finalStep.text = state.suggestMessage;
   }
-  if (!env.calendar.known && !state.toolCalls.some((c) => c.name === "get_busy_times" && c.ok) && claimsFree(finalStep.text, req.text)) {
-    if (round < TURN_LIMITS.maxToolCalls && !state.freeCorrectionRequested) { state.freeCorrectionRequested = true; state.transcript.push(LOOK_FIRST); return "retry"; }
-    finalStep.text = withoutFree(sanitiseReply(finalStep.text), req.text, env.calendar.state);
+  const free: FreeTalk = { ...env.calendar, today: turn.clock.date, said: req.text, read: state.busyDays };
+  const noLook = !state.busyDays.length && state.toolCalls.some((c) => c.name === "get_busy_times");
+  const madeUp = claimsFree(finalStep.text, free);
+  if (!noLook && (madeUp || guessesTime(finalStep.text, free)) && round < TURN_LIMITS.maxToolCalls && !state.freeCorrectionRequested) {
+    state.freeCorrectionRequested = true; state.transcript.push(madeUp ? LOOK_FIRST : READ_FIRST); return "retry";
   }
+  if (noLook || madeUp) finalStep.text = withoutFree(sanitiseReply(finalStep.text), free);
   const groundStarted = Date.now(), pendingActions = finalStep.actions ?? [];
   let resolveGroundedLogged!: (value: LoggedIdentities) => void;
   const groundedLogged = new Promise<LoggedIdentities>((resolve) => { resolveGroundedLogged = resolve; });

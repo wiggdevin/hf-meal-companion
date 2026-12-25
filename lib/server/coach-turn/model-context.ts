@@ -4,6 +4,7 @@ import { scopeGuidance } from "@/lib/coach/scope";
 import { assertGeminiAttested, assertOpenRouterAttested } from "@/lib/ai/attestation";
 import { COACH_MODEL_ID, isOpenRouterModelId } from "@/lib/ai/models";
 import { renderDataBlock, sanitizeText } from "@/lib/coach/envelope";
+import { CALENDAR_LINE } from "@/lib/coach/blocks/calendar-events";
 import { buildHistory } from "@/lib/coach/history";
 import { accountFoodNames } from "@/lib/coach/memory";
 import { hintLine, type IntentFallbackReason } from "@/lib/coach/intent";
@@ -14,7 +15,6 @@ import { planData } from "@/lib/plan/inspire-types";
 import { CONTEXT_READ_MAX_MS } from "@/lib/coach/turn";
 import { buildCoachContext, renderCoachContext } from "@/lib/server/coach-context";
 import { logErr } from "@/lib/server/coach-helpers";
-import { knownFree } from "@/lib/server/coach-turn/free-claim";
 import { readCalendarStatus } from "@/lib/server/google-calendar";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
 import type { IntentRead } from "@/lib/server/coach-turn/intent";
@@ -52,9 +52,10 @@ export async function prepareModelTurn(
     `USER: ${sanitizeText(req.text)}`,
   ];
   return {
-    env: { context, blockContext: { admin, userId, date: today, tz: clock.tz, context, profile: kit.profile, newId, ...kit.blocks, ...deps.blocks },
+    env: { context, blockContext: { admin, userId, date: today, tz: clock.tz, now: clock.now, context, profile: kit.profile, newId, ...kit.blocks, ...deps.blocks },
       intent: intentResult ? { intent: intentResult.intent, confidence: intentResult.confidence } : null,
-      lastCoachMessage: history.messages.findLast((m) => m.role === "assistant")?.content ?? null, calendar: { state: calendar, known: knownFree(history.messages) } },
+      lastCoachMessage: history.messages.findLast((m) => m.role === "assistant")?.content ?? null, calendar: { state: calendar, before: history.messages },
+      calendarCard: history.messages.findLast((m) => m.card?.startsWith(CALENDAR_LINE))?.card ?? null },
     transcript,
   };
 }
