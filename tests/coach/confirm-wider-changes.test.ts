@@ -85,17 +85,22 @@ describe("what the answer says", () => {
     expect(waitingText("Logged the water.", [water, goal, targets(2000)])).toBe("Logged the water. 2 parts wait: tap Confirm on each to save it."); expect(waitingText("", [targets(2000)])).toBe("Nothing is saved until you tap Confirm.");
   });
   it("no Confirm that is not there: the model is asked again, and then the answer says that nothing is saved", async () => {
-    const ask = async (user: string, ...replies: object[]) => {
+    const asked = async (text: string, user: string, ...replies: object[]) => {
       const generate = vi.fn(); for (const r of replies) generate.mockResolvedValueOnce({ kind: "final", ...r });
-      const request = { threadId: null, messageId: crypto.randomUUID(), text: "set my training day calories to 2300", now: `${DAY}T18:00:00.000Z`, tz: "UTC" };
+      const request = { threadId: null, messageId: crypto.randomUUID(), text, now: `${DAY}T18:00:00.000Z`, tz: "UTC" };
       const out = await runFakeTurn(makeFakeDb({}).client, user, request as never, { generate: generate as never, verifyReply: async () => ({ flagged: false, p: 0 }),
         ports: { ...emptyCoachPorts, ...groundPorts(), dayTotals: async () => ({ local_date: DAY, nutrients: [] }) } as never, now: () => 0 }) as unknown as { actions: object[]; messages: { role: string; content: string }[] };
       return { calls: generate.mock.calls.length, actions: out.actions.length, said: out.messages.findLast((m) => m.role === "assistant")!.content };
     };
+    const ask = asked.bind(null, "set my training day calories to 2300");
     const empty = { text: "2,000 kcal is ready. Tap **Confirm** to save it.", actions: [] };
     expect(await ask("u-c7", empty, { ...empty, actions: [TARGETS] })).toEqual({ calls: 2, actions: 1, said: empty.text });
     expect(await ask("u-c8", empty, empty)).toMatchObject({ calls: 2, actions: 0, said: expect.stringContaining("I have not logged that yet") });
     expect([promisesCard(empty.text, "2,000 kcal. Nothing is saved until you tap Confirm."), promisesCard("Please confirm the weight.", null)], "its card is still there").toEqual([false, false]);
+    expect(["Press Confirm to save it.", "Hit the Confirm button.", "Click on Confirm."].map((said) => promisesCard(said, null))).toEqual([true, true, true]);
+    // A new food rule comes with a card of its own, and the Confirm on that one is no action.
+    const rule = { text: "Your vegetarian diet is ready to save as a rule. Tap Confirm on the card.", actions: [] };
+    expect(await asked("I am vegetarian", "u-c9", rule, rule)).toEqual({ calls: 1, actions: 0, said: rule.text });
   });
   it("nothing more when it says so already, or when nothing waits", async () => {
     expect(await answer("u-c4", "2,000 kcal is ready. Tap Confirm to save it.", TARGETS)).toBe("2,000 kcal is ready. Tap Confirm to save it.");
