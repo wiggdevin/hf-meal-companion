@@ -6,6 +6,7 @@ import Ideas from "@/components/coach/blocks/food_ideas";
 import Search from "@/components/coach/blocks/food_search";
 import Gut from "@/components/coach/blocks/gut_checkin";
 import Recipes from "@/components/coach/blocks/recipe_results";
+import Photos from "@/components/coach/blocks/photos";
 import Draft from "@/components/coach/blocks/log_draft";
 import Replies from "@/components/coach/blocks/quick_replies";
 import UiTree from "@/components/coach/blocks/ui";
@@ -13,7 +14,7 @@ import type { CoachBlockContext } from "@/components/coach/blocks/context";
 import { uiBlockSchema, type NextActionChipBlockV1, type UiBlock } from "@/lib/coach/ui-blocks";
 export const BLOCK_KINDS = [
   "log_draft", "chart", "quick_replies", "food_search", "food_ideas", "recipe_results", "ui",
-  "dietary_profile_proposal", "next_action_chip", "gut_checkin",
+  "dietary_profile_proposal", "next_action_chip", "gut_checkin", "photos",
 ] as const;
 const NEXT_PROMPT: Record<NextActionChipBlockV1["action"], string> = {
   log_meal: "Let's log my next meal.", confirm_rule: "Let's confirm that rule.",
@@ -36,6 +37,7 @@ export function renderBlock(block: UiBlock | unknown, ctx: CoachBlockContext): R
   if (b.kind === "food_search") return <Search key={b.id} block={b} ctx={ctx} />;
   if (b.kind === "recipe_results") return <Recipes key={b.id} blockId={b.id} recipes={b.recipes} limitations={b.limitations} exactMatch={b.exactMatch} />;
   if (b.kind === "ui") return <UiTree key={b.id} block={b} ctx={ctx} />;
+  if (b.kind === "photos") return <Photos key={b.id} block={b} />;
   if (b.kind === "dietary_profile_proposal") return <Dietary key={b.id} block={b} />;
   if (b.kind === "next_action_chip") return ctx.isLatestAssistant ? <Replies key={b.id} ariaLabel="Next best action"
     block={{ v: 1, kind: "quick_replies", id: b.id, options: [b.label] }} ctx={{ ...ctx, sendText: () => ctx.sendText(NEXT_PROMPT[b.action]) }} /> : null;

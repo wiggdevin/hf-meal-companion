@@ -25,6 +25,7 @@ const MAX_INVALID_CALLS = 2;
 const SLOT_BUSY: Record<string, string> = {
   show_chart: "Only one chart can be shown in a reply.",
   show_card: "Another card holds this reply's one slot, so this card was not shown.",
+  show_photos: "Another card holds this reply's one slot, so the photos were not shown.",
   gut_checkin: "Another card holds this reply's one slot, so the check-in card was not shown.",
 };
 type ToolOutcome =
