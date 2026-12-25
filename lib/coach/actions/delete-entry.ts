@@ -1,6 +1,7 @@
 // delete_entry: removes one logged entry; Undo restores the original entry and unit details.
 import { z } from "zod";
 import type { SlotId } from "@/lib/coach/types";
+import type { StoodFor } from "@/lib/plan/eaten-estimate";
 import type { LoggedFood } from "@/lib/types";
 import { groundedBaseSchema, type GroundedBase } from "@/lib/coach/actions/fields";
 import { act, clarify, knownEntry } from "@/lib/coach/actions/ground-kit";
@@ -17,6 +18,8 @@ type Types = {
       foodRefId: string; grams: number | null; revisionId: number | null; name: string;
       qty?: number; unit?: string; perUnit?: Record<string, number>; portionId?: number | null; wasEdited?: boolean;
     }[];
+    /** The planned meal came back with this deletion. This is what the slot was while the log stood for it. */
+    stoodFor?: StoodFor;
   };
 };
 
