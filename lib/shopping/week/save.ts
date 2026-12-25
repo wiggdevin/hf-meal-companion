@@ -13,6 +13,15 @@ const AT_ONCE = 5;
 export const newSaveJob = (periodId: string | null): SaveJob =>
   ({ periodId, ids: new Map(), done: new Set() });
 
+const running = new Map<string, Promise<unknown>>();
+/** A save goes on when its page is left. The page waits for it before it reads the list, so no food is offered twice. */
+export const saveRunning = (userId: string): Promise<unknown> | null => running.get(userId) ?? null;
+export function trackSave<T>(userId: string, work: Promise<T>): Promise<T> {
+  const ended = work.catch(() => undefined).then(() => { if (running.get(userId) === ended) running.delete(userId); });
+  running.set(userId, ended);
+  return work;
+}
+
 /** Why a line can never go through as it is: its list was deleted, or its store was removed, on another device. */
 export type SaveBlock = "list_gone" | "store_gone" | null;
 export type SavePorts = { create: typeof createShoppingPeriod; add: typeof addManualShoppingLine };
