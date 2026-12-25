@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
+import { BODY_CHANGED_EVENT } from "@/lib/health/body-changed";
 import { fetchWorkouts } from "@/lib/health/workouts-client";
 import { summarizeWorkouts } from "@/lib/health/workouts";
 import { SYNCED_EVENT } from "@/lib/sync/client";
@@ -20,8 +21,8 @@ export function useTraining(date: string, enabled: boolean) {
         if (live && (offline ? !shown : mine > shown) && isCurrent(owner) && value) { if (!offline) shown = mine; setResult({ date, minutes: summarizeWorkouts(value).minutes }); }
       }).catch(() => {});
     };
-    read(); window.addEventListener(SYNCED_EVENT, read);
-    return () => { live = false; window.removeEventListener(SYNCED_EVENT, read); };
+    read(); const events = [SYNCED_EVENT, BODY_CHANGED_EVENT]; events.forEach((n) => window.addEventListener(n, read));
+    return () => { live = false; events.forEach((n) => window.removeEventListener(n, read)); };
   }, [date, enabled]);
   return enabled && result?.date === date ? result.minutes : undefined;
 }

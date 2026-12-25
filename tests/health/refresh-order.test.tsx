@@ -5,6 +5,7 @@ import { useLiquidBody } from "@/components/body/useLiquidBody";
 import { useTraining } from "@/components/jados/Score";
 import SyncBootstrap from "@/components/SyncBootstrap";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
+import { BODY_CHANGED_EVENT } from "@/lib/health/body-changed";
 import { cachedRead } from "@/lib/health/cached-read";
 import { fetchSleepWeek } from "@/lib/health/workouts-client";
 import { useTodayBody } from "@/lib/health/today-card";
@@ -71,6 +72,16 @@ it.each([["is refused", async () => jsonRes({}, 500)], ["finds no connection", a
     vi.setSystemTime(new Date(2026, 11, 10, 0, 1)); await act(async () => { window.dispatchEvent(new Event("focus")); await new Promise((done) => setTimeout(done, 20)); });
     expect(result.current.liquid.workouts).toMatchObject({ value: null });
   } finally { vi.useRealTimers(); }
+});
+it("shows a workout that was saved elsewhere on the page, and reads its own only once", async () => {
+  bindAccount(TEST_UID); const at = (time: string) => `${todayIso()}T${time}:00.000Z`; let saved = [makeWorkoutRow({ id: "a", start: at("00:10"), end: at("00:40"), tz: "UTC" })], reads = 0;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => { if (!String(input).includes("/api/health/workouts")) return jsonRes({}); if (init?.method === "POST") return jsonRes({ workout: saved[0] }, 201); reads += 1; return jsonRes({ workouts: saved }); });
+  const wait = () => act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+  const { result, unmount } = renderHook(() => ({ minutes: useTraining(todayIso(), true), liquid: useLiquidBody() })); await wait(); expect([result.current.minutes, result.current.liquid.workouts?.value?.length]).toEqual([30, 1]);
+  saved = [...saved, makeWorkoutRow({ id: "b", start: at("02:00"), end: at("02:20"), tz: "UTC" })]; act(() => { window.dispatchEvent(new Event(BODY_CHANGED_EVENT)); }); await wait();
+  expect([result.current.minutes, result.current.liquid.workouts?.value?.length]).toEqual([50, 2]);
+  reads = 0; await act(async () => { await result.current.liquid.logWorkout({ modality: "strength", minutes: 5, activeKcal: null, rpe: null }); }); await wait(); expect(reads, "the week once, and the day's minutes once").toBe(2);
+  unmount(); reads = 0; window.dispatchEvent(new Event(BODY_CHANGED_EVENT)); await wait(); expect(reads).toBe(0);
 });
 it("ignores yesterday's late failure, and drops a stored week once it is over", async () => {
   bindAccount(TEST_UID); const wait = () => act(async () => { await new Promise((done) => setTimeout(done, 20)); });

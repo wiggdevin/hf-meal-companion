@@ -38,6 +38,8 @@ export function useLiquidBody() {
   const today = useToday();
   const handle = useRef<AccountHandle | null>(null), failed = useRef<Partial<Sent>>({});
   const week = useRef({ read: 0, live: "", shown: "" });
+  /** While this hook says that something was saved: it has read that already. */
+  const own = useRef(false);
   const reads = useRef({ dynamic: 0, workouts: 0, sleep: 0 });
 
   const readDynamic = useCallback((h: AccountHandle) => {
@@ -68,13 +70,14 @@ export function useLiquidBody() {
     void readDynamic(h); void readWorkouts(h); void readSleep(h);
     void fetchDynamicPreferences(h).then(setPrefs, () => {});
     const onSynced = () => { void readDynamic(h); void readSleep(h); void readWorkouts(h); }; // Together: the food read rests on last night.
-    window.addEventListener(SYNCED_EVENT, onSynced);
-    return () => window.removeEventListener(SYNCED_EVENT, onSynced);
+    const onChanged = () => { if (!own.current) onSynced(); };
+    window.addEventListener(SYNCED_EVENT, onSynced); window.addEventListener(BODY_CHANGED_EVENT, onChanged);
+    return () => { window.removeEventListener(SYNCED_EVENT, onSynced); window.removeEventListener(BODY_CHANGED_EVENT, onChanged); };
   }, [today, readDynamic, readWorkouts, readSleep]); // Every read here is of a window that ends today.
 
   const withHandle = useCallback(async (fn: (h: AccountHandle) => Promise<unknown>) => {
     if (!handle.current) return false;
-    try { await fn(handle.current); window.dispatchEvent(new Event(BODY_CHANGED_EVENT)); return true; } catch { return false; }
+    try { await fn(handle.current); own.current = true; window.dispatchEvent(new Event(BODY_CHANGED_EVENT)); return true; } catch { return false; } finally { own.current = false; }
   }, []);
   const sentLog = <K extends keyof Sent>(h: AccountHandle, name: K): Sent[K] | null => failed.current[name] ?? stored(h, name);
   const keepLog = <K extends keyof Sent>(h: AccountHandle, name: K, log?: Sent[K]) => {
