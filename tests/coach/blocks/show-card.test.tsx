@@ -111,12 +111,17 @@ describe("show_card & ui blocks", () => {
     const labels = (options: string[]) => (ch([{ ...question, options }])?.[0] as { options?: string[] } | undefined)?.options;
     expect([labels(["Tofu", "Eggs", long]), labels(["Tofu", long]), labels(["2 eggs", "At 12:30", "300 kcal", "40 g protein", "30g of carbs"])])
       .toEqual([["Tofu", "Eggs"], undefined, ["2 eggs", "At 12:30"]]);
+    const own = ["2 eggs", "Under $8, high protein", "20 minutes, low carb", "Meal 2 protein", "150 g of tofu"];
+    expect(labels(own)).toEqual(own);
+    expect(labels(["Tofu", "400-calorie dinner", "Protein 40 g", "40g-protein bowl", "Under 10 g sugar", "+30 protein"])).toBeUndefined();
+    expect(labels(["Tofu", "500 mg sodium", "1,200 kJ", "Calories: 400", "Protein: 40", "40 g of lean protein"])).toBeUndefined();
     expect([ch([{ ...question, ask: "What should change in Meal 2?" }])?.length, ch([{ ...question, ask: "Is 40 enough for Meal 2?" }])]).toEqual([1, null]);
     const told = async (...parts: unknown[]) => (await runDirectBlockTool("show_card", { parts },
       { context, newId: () => "id-1" } as unknown as BlockHydrationContext)).data;
     expect([await told(question, { part: "note", text: "You have 900 kcal left." }), await told(question, { part: "replies", options: ["Later"] })])
       .toEqual([expect.objectContaining({ parts: ["question"], notShown: ["note"], message: expect.any(String) }),
         { ok: true, block: "card", parts: ["question"] }]);
+    expect(await told({ ...question, options: ["Tofu", "Eggs", "400 kcal bowl"] })).toMatchObject({ choicesNotShown: ["400 kcal bowl"] });
   });
 
   it("validates ui schemas/alternatives and renders generative cards and static trees safely", () => {

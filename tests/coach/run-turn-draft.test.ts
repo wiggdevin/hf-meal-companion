@@ -12,6 +12,7 @@ import {
   basePorts, emptyPorts, finalStep, makeDb, modelSteps, noClassify, noVerify, promptOf, replyOf,
   RICE_REF, toolStep, uid, stubCoachEnv, type Row,
 } from "./_w4c3_turn_harness";
+import { lexiconMentions } from "@/lib/coach/reply-mentions";
 import { allowedHit, foodHit } from "./_w4c3_reply_harness";
 
 const MSG_20 = uid("20"), SOURCE = uid("2"), SOURCE_MSG = uid("3"), MSG_4 = uid("4");
@@ -324,22 +325,45 @@ describe("a generative card inside a coach turn", () => {
     expect([bad.blocks, bad.res.actions]).toEqual([[], []]);
   });
 
+  /** The kinds of block that an account with one allergy sees. The catalog has the common foods and these: true for one with the allergen. */
+  const shownTo = async (allergen: string, catalog: Record<string, boolean>, ...parts: unknown[]) => {
+    const searchFoods = vi.fn(async (_user: string, q: string) => !(q in catalog) && !lexiconMentions(q).length ? []
+      : [catalog[q] ? foodHit({ name: q, foodRefId: uid("61"), allergenTags: [allergen], checkedAllergens: [allergen] }) : allowedHit(q)]);
+    const res = await runEmpty({ messageId: uid("503"), text: "help me choose a lunch" },
+      modelSteps(toolStep("show_card", { parts }), finalStep("Pick the one you like.")),
+      { tables: { constraint_profiles: [{ rev: 1, conditions: [], notes: null, avoid_allergens: [allergen], avoid_food_ref_ids: [],
+        banned_categories: [], custom_rules: [] }] },
+      deps: { classifyIntent: noClassify(), verifyReply: noVerify(), newId: () => uid("504"),
+        ports: emptyPorts({ searchFoods, getConstraints: async () => ({ avoid_allergens: [allergen] }) }) } });
+    return { kinds: (res.messages.at(-1)?.blocks ?? []).map((b) => b.kind), looked: searchFoods.mock.calls.map(([, q]) => q) };
+  };
+  const question = (...options: string[]) => ({ part: "question", ask: "Which of these sounds right?", options });
+  const DISHES = ["Tempeh stir fry", "Hummus plate", "Edamame cup", "Seitan strips", "Couscous mix", "Falafel wrap", "Miso ramen"];
+
   it("checks every choice of a question on its own, the last one as well as the first", async () => {
-    const all = ["Quinoa bowl", "Lentil soup", "Tempeh stir fry", "Hummus plate", "Edamame cup", "Seitan strips", "Couscous mix"];
-    const searchFoods = vi.fn(async (_user: string, q: string) => [q === "halloumi"
-      ? foodHit({ name: q, foodRefId: uid("61"), allergenTags: ["dairy"], checkedAllergens: ["dairy"] }) : allowedHit(q)]);
-    const asked = async (options: string[]) => {
-      const res = await runEmpty({ messageId: uid("503"), text: "help me choose a lunch" },
-        modelSteps(toolStep("show_card", { parts: [{ part: "question", ask: "Which of these sounds right?", options }] }),
-          finalStep("Pick the one you like.")),
-        { tables: { constraint_profiles: [{ rev: 1, conditions: [], notes: null, avoid_allergens: ["dairy"], avoid_food_ref_ids: [],
-          banned_categories: [], custom_rules: [] }] },
-        deps: { classifyIntent: noClassify(), verifyReply: noVerify(), newId: () => uid("504"),
-          ports: emptyPorts({ searchFoods, getConstraints: async () => ({ avoid_allergens: ["dairy"] }) }) } });
-      return (res.messages.at(-1)?.blocks ?? []).map((b) => b.kind);
-    };
-    expect(await asked(all)).toEqual(["ui"]);
-    expect(await asked([...all.slice(0, 6), "Halloumi stack"])).toEqual([]);
-    expect(searchFoods.mock.calls.map(([, q]) => q)).toContain("halloumi");
+    const fine = await shownTo("dairy", { halloumi: true }, question(...DISHES));
+    expect([fine.kinds, fine.looked.length <= 45]).toEqual([["ui"], true]);
+    const last = await shownTo("dairy", { halloumi: true }, question(...DISHES, "Halloumi stack"));
+    expect([last.kinds, last.looked.includes("halloumi")]).toEqual([[], true]);
+  });
+
+  it("reads a long note to its last word, and the names that a word search would miss", async () => {
+    const note = (end: string) => ({ part: "note", text: "Your afternoon session burned through most glycogen, therefore choose something "
+      + `substantial tonight, perhaps roasted peppers alongside quinoa, drizzled generously with squeezed lemon, finishing with ${end}.` });
+    expect((await shownTo("dairy", { halloumi: true }, note("grilled tempeh"))).kinds).toEqual(["ui"]);
+    expect((await shownTo("dairy", { halloumi: true }, note("grilled halloumi"))).kinds).toEqual([]);
+    for (const [allergen, food, choice] of [["peanut", "peanut butter", "PB & J"], ["citrus", "orange", "Orange"], ["citrus", "dates", "Dates"],
+      ["gluten", "rice krispies", "Rice krispies"]]) {
+      expect([choice, (await shownTo(allergen, { [food]: true }, question("Tempeh", choice))).kinds]).toEqual([choice, []]);
+    }
+    // No letter that the search knows: nothing can be said about it, so it is not shown.
+    expect((await shownTo("peanut", {}, question("Tempeh", "花生酱面"))).kinds).toEqual([]);
+  });
+
+  it("does not show a card with more words than can be looked up in time", async () => {
+    const wordy = (from: number) => ({ part: "note", text: Array.from({ length: 34 }, (_, i) =>
+      `w${String.fromCharCode(97 + ((i + from) % 26))}${String.fromCharCode(97 + Math.floor((i + from) / 26))}x`).join(" ") });
+    const { kinds, looked } = await shownTo("dairy", {}, wordy(0), wordy(34));
+    expect([kinds, looked.filter((q) => /^w..x/.test(q))]).toEqual([[], []]);
   });
 });

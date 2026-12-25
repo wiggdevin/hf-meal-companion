@@ -5,14 +5,14 @@ import { PREP_WORDS } from "@/lib/search/query";
 import { DISH_MARKERS } from "@/lib/search/rerank";
 
 export const MAX_SWEEP_CANDIDATES = 6;
-/** For one text on a card. Single words come first, so this reaches every word of a choice (40 characters). */
-export const CARD_SWEEP_CANDIDATES = 24;
+/** Phrases of one text on a card. More than a choice of 40 characters can hold. */
+const MAX_CARD_PHRASES = 20;
 const MIN_WORD_LENGTH = 3;
 const STOPWORDS = new Set((
   "the and for you your with that this have has had are is was were will would could should can today about some "
   + "more than then just like get got into onto from when what how why who let know want need feel feeling great "
   + "good nice try trying meal day days plan planned still also any other one two three much many lot lots each "
-  + "every next over under out sounds sound look looks looking add added keep keeping here there water dates orange"
+  + "every next over under out sounds sound look looks looking add added keep keeping here there which these those right pick choose build water dates orange"
 ).split(" "));
 const AMBIGUOUS_HEADS = new Set(["water", "dates", "orange"]);
 const GENERIC_FOODS = [
@@ -73,12 +73,12 @@ export function lexiconMentions(text: string): string[] {
 export const namesAny = (phrase: string, names: ReadonlySet<string>): boolean =>
   spellings(phrase).some((form) => names.has(form));
 
-export function candidatePhrases(text: string, exclude: ReadonlySet<string>, most = MAX_SWEEP_CANDIDATES): string[] {
+export function candidatePhrases(text: string, exclude: ReadonlySet<string>): string[] {
   const tokens = words(text);
   const seen = new Set<string>();
   const out: string[] = [];
-  for (let n = 1; n <= 3 && out.length < most; n++) {
-    for (let i = 0; i + n <= tokens.length && out.length < most; i++) {
+  for (let n = 1; n <= 3 && out.length < MAX_SWEEP_CANDIDATES; n++) {
+    for (let i = 0; i + n <= tokens.length && out.length < MAX_SWEEP_CANDIDATES; i++) {
       const gram = tokens.slice(i, i + n);
       if (gram.some((w) => w.length < MIN_WORD_LENGTH) || gram.every((w) => STOPWORDS.has(w))) continue;
       const phrase = gram.join(" ");
@@ -88,6 +88,35 @@ export function candidatePhrases(text: string, exclude: ReadonlySet<string>, mos
     }
   }
   return out;
+}
+
+/** Short names that a word search cannot find. Only for a card: in a chat about training, "PB" is a personal best. */
+const SHORT_NAMES: Readonly<Record<string, string>> = {
+  pb: "peanut butter", pbj: "peanut butter", oj: "orange juice", mac: "macaroni", blt: "bacon sandwich",
+};
+export const cardWording = (text: string): string => words(text).map((w) => SHORT_NAMES[w] ?? w).join(" ");
+/** A text with letters that the food search does not know, so nothing can be said about the foods in it. */
+export const unreadable = (text: string): boolean => /[^\P{L}a-zA-Z]/u.test(text.normalize("NFD"));
+
+/** The words of one text on a card that can name a food by themselves: all of them, less those of a food that is known. */
+export function cardWords(text: string, known: ReadonlySet<string>): string[] {
+  const covered = new Set(lexiconMentions(text).flatMap(words));
+  return words(text).filter((w) => w.length >= MIN_WORD_LENGTH && !covered.has(w) && !namesAny(w, known)
+    && (!STOPWORDS.has(w) || w === "orange" || w === "dates"));
+}
+
+/** The phrases of one text on a card around a word in `open`: a word that names no food by itself ("rice krispies"). */
+export function cardPhrases(text: string, open: ReadonlySet<string>, known: ReadonlySet<string>): string[] {
+  const edge = (w: string) => w.length >= MIN_WORD_LENGTH && !STOPWORDS.has(w);
+  const tokens = words(text), out = new Set<string>();
+  for (let n = 2; n <= 3; n++) {
+    for (let i = 0; i + n <= tokens.length && out.size < MAX_CARD_PHRASES; i++) {
+      const gram = tokens.slice(i, i + n), phrase = gram.join(" ");
+      if (gram.some((w) => open.has(w) && !PROSE_MODIFIERS.has(w)) && edge(gram[0]) && edge(gram[n - 1])
+        && !namesAny(phrase, known)) out.add(phrase);
+    }
+  }
+  return [...out];
 }
 
 export const hitNamesPhrase = (hitName: string, phrase: string): boolean => catalogNameMatches(hitName, phrase);

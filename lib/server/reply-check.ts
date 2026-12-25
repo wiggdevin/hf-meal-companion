@@ -11,7 +11,8 @@ import type { CoachAction } from "@/lib/coach/actions";
 import { allergenFacts, checkItem, type EvidenceByName } from "@/lib/coach/policy";
 import { cardEvidence, checkReply, loggedFoodIdentities, type LoggedIdentities, type ReplyCheckInput, type ReplyCheckResult }
   from "@/lib/coach/reply-check";
-import { candidatePhrases, CARD_SWEEP_CANDIDATES, hitNamesPhrase, lexiconMentions, normalizeFoodText } from "@/lib/coach/reply-mentions";
+import { candidatePhrases, cardPhrases, cardWording, cardWords, hitNamesPhrase, lexiconMentions, normalizeFoodText, unreadable }
+  from "@/lib/coach/reply-mentions";
 import { reaskMessage, reaskReasonCode, REPLY_CHECK_INCOMPLETE } from "@/lib/coach/reask";
 import type { RawSuggestion } from "@/lib/coach/turn";
 import type { FoodHit } from "@/lib/coach/executors";
@@ -29,6 +30,8 @@ import { logItemsOf } from "@/lib/server/coach-helpers";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
 
 export const REPLY_CHECK_BUDGET_MS = LANES.judge.budgetMs ?? 3_000;
+/** A card with more to look up than this cannot be checked in time, so it is not shown. */
+export const CARD_LOOKUPS = 64;
 const SEARCH_LIMIT = 3, FACET_SET = new Set<string>(FACETS);
 const SLOT_WORDS = ["snack", "snacks", "breakfast", "brunch", "lunch", "dinner", "supper", "meal", "meals"];
 type FacetFood = { foodRefId: string; catalogFoodRevisionId: number | null };
@@ -125,10 +128,28 @@ function heldMentions(input: ReplyScanInput, prose: string, failing: ReplyFailur
   return mentions;
 }
 
+type Searched = { phrases: string[]; results: Settled<FoodHit[]>[] };
 type CatalogSearch = {
-  holders: { name: string; phrase: string }[]; lexicon: string[]; sweep: string[]; shopping: string[];
-  hits: Promise<[Settled<FoodHit[]>[], Settled<FoodHit[]>[], Settled<FoodHit[]>[]]>;
+  holders: { name: string; phrase: string }[];
+  hits: Promise<{ lexicon: Searched; sweep: Searched | null; shopping: Searched }>;
 };
+
+/** Every word on a card, then the phrases around a word that names no food by itself. Null: too much to look up in time. */
+async function sweepCard(
+  texts: readonly string[], known: ReadonlySet<string>, searchAll: (phrases: string[]) => Promise<Searched>,
+): Promise<Searched | null> {
+  const single = [...new Set(texts.flatMap((text) => cardWords(text, known)))];
+  if (single.length > CARD_LOOKUPS) return null;
+  const words = await searchAll(single);
+  const open = new Set(single.filter((word, i) => {
+    const found = words.results[i];
+    return found.ok && !found.value.some((hit) => hitNamesPhrase(hit.name, word));
+  }));
+  const around = [...new Set(texts.flatMap((text) => cardPhrases(text, open, known)))];
+  if (around.length > CARD_LOOKUPS) return null;
+  const phrases = await searchAll(around);
+  return { phrases: [...words.phrases, ...phrases.phrases], results: [...words.results, ...phrases.results] };
+}
 
 function startCatalogSearch(
   input: ReplyScanInput, ports: ReplyCheckPorts, deadlineAt: number, cache = new Map<string, Promise<Settled<FoodHit[]>>>(),
@@ -136,22 +157,23 @@ function startCatalogSearch(
   const heldNames = [...Object.keys(input.evidence), ...input.named.map((s) => s.name)];
   const holders: CatalogSearch["holders"] = [];
   const lexicon: string[] = [];
-  const lexPhrases = [...new Set((input.texts ?? [input.text]).flatMap(lexiconMentions))];
+  const texts = input.texts?.map(cardWording);
+  const lexPhrases = [...new Set((texts ?? [input.text]).flatMap(lexiconMentions))];
   for (const phrase of lexPhrases) {
     const matches = heldNames.filter((name) => hitNamesPhrase(name, phrase));
     if (!matches.length) lexicon.push(phrase); else holders.push({ name: matches[0], phrase });
   }
   const known = new Set([...heldNames.map(normalizeFoodText), ...lexPhrases, ...SLOT_WORDS]);
-  const sweep = input.texts ? [...new Set(input.texts.flatMap((text) => candidatePhrases(text, known, CARD_SWEEP_CANDIDATES)))]
-    : candidatePhrases(input.text, known);
   const search = (phrase: string) => {
     let p = cache.get(phrase);
     if (!p) cache.set(phrase, p = settleBy(ports.searchFoods(input.userId, phrase, SEARCH_LIMIT), deadlineAt));
     return p;
   };
+  const searchAll = async (phrases: string[]): Promise<Searched> => ({ phrases, results: await Promise.all(phrases.map(search)) });
   const shopping = shoppingItemNames([...(input.actions ?? []), ...(input.pendingActions ?? [])]);
-  return { holders, lexicon, sweep, shopping,
-    hits: Promise.all([Promise.all(lexicon.map(search)), Promise.all(sweep.map(search)), Promise.all(shopping.map(search))]) };
+  return { holders, hits: Promise.all([searchAll(lexicon), searchAll(shopping),
+    texts ? sweepCard(texts, known, searchAll) : searchAll(candidatePhrases(input.text, known))])
+    .then(([lexiconHits, shoppingHits, sweep]) => ({ lexicon: lexiconHits, shopping: shoppingHits, sweep })) };
 }
 
 async function resolveByCatalog(started: CatalogSearch, input: ReplyScanInput, held: Mention[], failing: ReplyFailure[]) {
@@ -164,9 +186,9 @@ async function resolveByCatalog(started: CatalogSearch, input: ReplyScanInput, h
     else if (identity) mentions.push({ name: holder, entry: identity, named: false, inProse: true });
     else failing.push({ name: phrase, reason: null });
   }
-  const [lexiconHits, sweepHits, shoppingHits] = await started.hits;
-  let complete = true;
-  const absorb = (phrases: string[], results: Settled<FoodHit[]>[], mode: "lexicon" | "sweep" | "shopping") => phrases.forEach((phrase, i) => {
+  const { lexicon, sweep, shopping } = await started.hits;
+  let complete = sweep !== null;
+  const absorb = ({ phrases, results }: Searched, mode: "lexicon" | "sweep" | "shopping") => phrases.forEach((phrase, i) => {
     const found = results[i];
     if (!found.ok) { complete = false; return; }
     const hits = found.value.filter((h) => hitNamesPhrase(h.name, phrase));
@@ -177,9 +199,9 @@ async function resolveByCatalog(started: CatalogSearch, input: ReplyScanInput, h
       mentions.push({ name: phrase, entry: toEvidenceEntry(hit), named: false, inProse: true, ...(mode === "shopping" ? { shopping: true, ambiguous } : {}) });
     }
   });
-  absorb(started.lexicon, lexiconHits, "lexicon");
-  absorb(started.sweep, sweepHits, "sweep");
-  absorb(started.shopping, shoppingHits, "shopping");
+  absorb(lexicon, "lexicon");
+  if (sweep) absorb(sweep, "sweep");
+  absorb(shopping, "shopping");
   return { mentions, complete };
 }
 
@@ -231,6 +253,7 @@ async function scan(input: ReplyScanInput, ports: ReplyCheckPorts, deadlineAt: n
   const logged = await resolveLoggedIdentities(input, deadlineAt);
   legacyActive ||= hasAvoid();
   if (!legacyActive && !rules) return { hardRulesActive: false, complete: true, failing: [] };
+  if (input.texts?.some(unreadable)) return incomplete;
   const adviceText = withoutLogConfirmations(withoutListMarkConfirmations(withoutPlannedMealTitles(
     withoutPlanReports(input.text, input.planReads ?? []), logged.mealTitles ?? []),
     logged.listMarks ?? []), logged.items ?? [], input.evidence, logged.notices ?? input.logNotices);

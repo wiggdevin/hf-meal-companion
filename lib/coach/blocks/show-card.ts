@@ -18,8 +18,14 @@ export type CardContext = {
 const URL = /(?:https?:\/\/|www\.)/i;
 /** A meal's own name is not a figure. */
 const MEAL_NAME = /\bmeals? [1-9]\b/gi;
-/** The app fills in every amount of energy and nutrients, so a choice cannot carry one. */
-const NUTRITION_FIGURE = /\d\s*(?:k?cal(?:orie)?s?\b|(?:g|grams?)(?: of)? (?:protein|carb|fat|fib))/i;
+/** The app fills in every amount of energy and nutrients, so a choice cannot carry one, in any order ("40g-protein", "Protein 40 g"). */
+const ENERGY = "k?cals?|k?calories?|kj|kilojoules?", NUTRIENT = "protein|carb(?:s|ohydrates?)?|fats?|fib(?:er|re)|sugars?|salt|sodium|macros?";
+const MASS = "(?:g|mg|mcg|grams?|milligrams?)\\b";
+const NUTRITION_FIGURE = new RegExp([
+  `\\d[\\s-]*(?:${ENERGY})\\b`, `\\b(?:kcal|calories|kj)\\b\\D{0,12}\\d`,
+  `\\d[\\s-]*(?:${NUTRIENT})\\b`, `\\b(?:${NUTRIENT})[\\s:=~+-]*\\d+(?:[.,]\\d+)?\\s*(?:%|${MASS}|$)`,
+  `\\d[\\s-]*${MASS}.*\\b(?:${NUTRIENT})\\b`,
+].join("|"), "i");
 const CHOICE_MAX = 40;
 const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
 
@@ -56,7 +62,7 @@ function choices(options: readonly string[]): string[] {
     // Never cut: the end of a choice can be the food that the person must not eat.
     const label = clean(raw, raw.length);
     const key = label?.toLocaleLowerCase("en-US");
-    if (!label || !key || label.length > CHOICE_MAX || NUTRITION_FIGURE.test(label) || seen.has(key)) return [];
+    if (!label || !key || label.length > CHOICE_MAX || NUTRITION_FIGURE.test(label.replace(MEAL_NAME, "")) || seen.has(key)) return [];
     seen.add(key);
     return [label];
   });
@@ -134,6 +140,18 @@ export function partsLeftOut(args: ShowCardArgs, shown: readonly UiNode[]): stri
   const types = new Set(shown.map((node) => node.type));
   if (types.has("question")) types.add("button_group"); // Replies step aside for a question.
   return [...new Set(args.parts.map(({ part }) => part))].filter((part) => !types.has(PART_TYPES[part]));
+}
+
+/** The choices that were asked for and are not on the card, so the reply does not name one that nobody can see. */
+export function choicesLeftOut(args: ShowCardArgs, shown: readonly UiNode[]): string[] {
+  const key = (label: string) => clean(label, label.length)?.toLocaleLowerCase("en-US") ?? "";
+  return shown.flatMap((node) => {
+    const [part, labels] = node.type === "question" ? ["question", node.options] as const
+      : node.type === "button_group" ? ["replies", node.actions.map((a) => a.label)] as const : [null, []] as const;
+    const on = new Set(labels.map(key));
+    const asked = args.parts.flatMap((p) => p.part === part && "options" in p ? [p.options] : []).find((o) => o.some((each) => on.has(key(each))));
+    return [...new Set(asked ?? [])].filter((option) => !on.has(key(option)));
+  });
 }
 
 /** The words on the card that the model wrote or that name a food, for the checks on the reply. Each choice is a text of its own. */

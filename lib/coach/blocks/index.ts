@@ -5,7 +5,7 @@ import { hydrateFoodIdeas } from "@/lib/coach/blocks/hydrate-food-ideas";
 import { hydrateFoodSearch, type FoodSearchArgs } from "@/lib/coach/blocks/hydrate-food-search";
 import { hydrateGutCheckin } from "@/lib/coach/blocks/gut-checkin";
 import { hydrateQuickReplies } from "@/lib/coach/blocks/quick-replies";
-import { hydrateShowCard, partsLeftOut, type ShowCardArgs } from "@/lib/coach/blocks/show-card";
+import { choicesLeftOut, hydrateShowCard, partsLeftOut, type ShowCardArgs } from "@/lib/coach/blocks/show-card";
 import type { FoodHit, RecipeSuggestionResult } from "@/lib/coach/executors";
 import { uiBlockSchema, type UiBlock, type UiNode } from "@/lib/coach/ui-blocks";
 import type { NormalizedSample } from "@/lib/health/contract";
@@ -98,8 +98,10 @@ export async function runDirectBlockTool(name: DirectBlockToolName, args: unknow
     const card = validBlock(hydrateShowCard(ctx.newId(), args as ShowCardArgs, ctx.context, ctx.today));
     if (card?.kind === "ui" && card.root.type === "card") {
       const shown = card.root.children as UiNode[], left = partsLeftOut(args as ShowCardArgs, shown);
+      const choices = choicesLeftOut(args as ShowCardArgs, shown);
       return { block: card, data: { ok: true, block: "card", parts: shown.map((c) => c.type),
-        ...(left.length ? { notShown: left, message: "These parts are not on the card. Say what matters of them in your reply." } : {}) } };
+        ...(left.length ? { notShown: left, message: "These parts are not on the card. Say what matters of them in your reply." } : {}),
+        ...(choices.length ? { choicesNotShown: choices } : {}) } };
     }
     return { block: null, data: { available: false, message: "None of those parts has anything to show yet." } };
   }
