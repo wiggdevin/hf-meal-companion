@@ -194,6 +194,9 @@ export default function CoachConversation({ scope, onClose }: { scope: ChatScope
     }
     if (again) throw new Error(message); // The button stays, so it must not say "Undone".
   };
+  // Each opening is a page of its own: the last one can still be on its way out, with its answers.
+  const building = !!resume.userId && builder.open && !builder.done && !builder.undone, [page, setPage] = useState({ building, nth: 0 });
+  if (page.building !== building) setPage({ building, nth: page.nth + (building ? 1 : 0) });
   const closeBuilder = () => syncBuilder(chat, { open: false, done: false, undone: false });
   const programSlot = <ProgramBuilderSlot threadId={resume.threadId} open={builder.open}
     done={builder.done} undone={builder.undone} partly={builder.partly} note={builder.note}
@@ -215,7 +218,7 @@ export default function CoachConversation({ scope, onClose }: { scope: ChatScope
       onOpenConversation={(id) => { if (threads.some((t) => t.id === id)) choose(id); else openPicker("conversations"); }} />
       : <CoachFrame header={header} transcript={notice} />}
     <AnimatePresence>
-      {resume.userId && builder.open && !builder.done && !builder.undone && <ProgramBuilderPage key="builder" threadId={resume.threadId}
+      {building && <ProgramBuilderPage key={`builder-${page.nth}`} threadId={resume.threadId}
         source={builder.source} onClose={closeBuilder}
         onDone={(undo) => syncBuilder(chat, { open: true, done: true, undone: false, source: builder.source, undo })} />}
       {picker && resume.userId && <ConversationPicker key="picker" mode={picker} threads={threads} reviews={reviews}
