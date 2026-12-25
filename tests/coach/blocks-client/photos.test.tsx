@@ -16,7 +16,7 @@ describe("the card", () => {
   it("asks for each picture, and shows what it is and when it was", async () => {
     thumbnail.mockImplementation(async (id: string) => (id === UUID(1) ? "https://storage.test/one.jpg" : null));
     await act(async () => { render(renderBlock(block, blockContext())!); });
-    expect(screen.getByRole("img", { name: "Chicken breast" }).getAttribute("src")).toBe("https://storage.test/one.jpg"); expect(screen.getAllByText("Fri, Sep 18, 12:01")).toHaveLength(2);
+    expect(screen.getByRole("img", { name: "Photo of Chicken breast" }).getAttribute("src")).toBe("https://storage.test/one.jpg"); expect(screen.getAllByText("Fri, Sep 18, 12:01")).toHaveLength(2);
     expect(screen.getByText("White rice")).toBeTruthy(); expect(screen.getAllByText("Can’t show this photo now")).toHaveLength(1); expect(thumbnail.mock.calls).toEqual([[UUID(1)], [UUID(2)]]);
   });
   it("says so when a picture does not load, and nothing while it is asked for", async () => {

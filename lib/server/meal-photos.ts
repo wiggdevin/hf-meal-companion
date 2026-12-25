@@ -9,7 +9,7 @@ const NAMED = 2, UNNAMED = "Meal";
 function titleOf(row: Row, names: ReadonlyMap<string, string>): string {
   const foods = [...row.log_items].sort((a, b) => a.seq - b.seq).flatMap((i) => names.get(i.food_ref_id) ?? []);
   const rest = row.log_items.length - Math.min(foods.length, NAMED);
-  return (foods.length ? `${foods.slice(0, NAMED).join(", ")}${rest > 0 ? ` and ${rest} more` : ""}` : UNNAMED).slice(0, 160);
+  return (foods.length ? `${foods.slice(0, NAMED).join(", ")}${rest > 0 ? ` and ${rest} more` : ""}` : UNNAMED).slice(0, 160).replace(/[\uD800-\uDBFF]$/, ""); // Never half of an emoji: the database refuses it.
 }
 
 /** Oldest first. With more than the card holds, the newest stay and `older` is true. */
