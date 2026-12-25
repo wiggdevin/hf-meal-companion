@@ -40,13 +40,13 @@ const A_MEAL = new RegExp(`\\b(?:${EATEN}|rice|tofu|sushi|gyoza|panettone|select
 /** Words of sports gear that are food elsewhere: "a cream colour", "pull-up bars". */
 const OF_A_SHOE = /\b(?:mix|rolls|bars?|punch|powder|spread|cream|gel|buttery?(?=\s(?:soft|smooth))|energy)\b/gi;
 /** What a shop says of gear and hardly ever of food. A name that is only a brand says nothing, so one of these has to stand next to it. */
-const OF_GEAR_ONLY = /\b(?:shoes?|sneakers?|trainers|boots?|(?:out|mid|in)?soles?|cushion\w*|mesh|fabric|textile|cotton|polyester|nylon|spandex|elastane|leather|rubber|foam|eva|tpu|waterproof|breathable|non-?\s?slip|anti-?\s?slip|zip\w*|machine wash\w*|washable|unisex|wearing|runners?|joints|resistance|bluetooth|batter(?:y|ies)|steel|adjustable)\b/i;
+const OF_GEAR_ONLY = /\b(?:shoes?|sneakers?|trainers|boots?|(?:out|mid|in)?soles?|cushion\w*|mesh|fabric|textile|cotton|polyester|nylon|spandex|elastane|leather|rubber|foam|eva|tpu|breathable|non-?\s?slip|anti-?\s?slip|zip\w*|machine wash\w*|washable|unisex|wearing|joints|resistance|bluetooth|batter(?:y|ies)|steel|adjustable)\b/i;
 /** What a shop with sports gear also sells. */
 const A_TREAT = /\b(?:gifts?|hampers?|kits?|box|goodies|fuel|refuel|rations?|endurance|energy|hydration|samples?|menu|\d+\s?(?:packs?|pieces|servings)|oreo|reese['’]?s|snickers|ferrero|kinder|lindt|huel|clif|maurten|sis|tailwind|barebells|quest|pieces|lasagn[ae]|macarons?|\w*wafels)\b/i, TO_EAT = /\b(?:ingredients?|allergens?|calories|kcal|flavou?rs?|servings?|delicious|tasty|snacks?|nutrition(?:al)?|shelf[\s-]life|freeze-?\s?dried)\b/i;
 /** Its own name says so. Or they looked for sports gear, where a name is often only a brand: "Nike Pegasus 41". */
 function notEaten([title, ...more]: readonly string[], query: string, about: string): boolean {
   const name = title.replace(/\bbuttery\s(?=soft\b)/i, " "), all = [name, ...more];
-  if (A_SPORT.test(query) && allKnown(query, OF_SPORT, OF_GEAR) && (A_SPORT.test(name) || OF_GEAR_ONLY.test(`${name} ${about}`)) && !TO_EAT.test(about) && !FULL.test(about) && !A_MEAL.test(about.replace(OF_A_SHOE, " ")) && !all.some((words) => A_FOOD.test(words) || A_TREAT.test(words) || BY_WEIGHT.test(words))) return true;
+  if (A_SPORT.test(query) && allKnown(query, OF_SPORT, OF_GEAR) && (A_SPORT.test(name) || OF_GEAR_ONLY.test(`${name} ${about}`)) && !TO_EAT.test(about) && !FULL.test(about) && !A_MEAL.test(about.replace(/\benergy\s(?=gels?|bars?)/gi, "snack ").replace(OF_A_SHOE, " ")) && !all.some((words) => A_FOOD.test(words) || A_TREAT.test(words) || BY_WEIGHT.test(words))) return true;
   return (A_THING.test(name) || (A_VESSEL.test(name) && OF_THIS.test(name))) && all.every((words) => allKnown(words, OF_THINGS, ...(A_WEIGHT.test(name) ? [HEAVY] : []), OF_GEAR)) && !FULL.test(about) && (A_THING.test(name) || !A_MEAL.test(about));
 }
 
@@ -72,7 +72,7 @@ const MADE_WITH = /\b(?:bread(?:ed|ing)|batter(?:ed)?|\w*crumbs?|flour|dough|pie
 const A_DISH = /\b(?:gratin|mash(?:ed)?|(?:twice|stone)?-?\s?baked|cream(?:ed|y)|pudding|puffs?|crisps|chips|crackers?|granola|clusters|shortbread|lattes?|milk tea|spread|dips?|naan|gnocchi|benedict|scrambled|omelett?es?|genmaicha|bowls?|\w*bread|pasta|noodles|salad|soups?|serves \d+|side dish|steakhouse|bars?|balls|wraps?|rolls|sandwich(?:es)?|pizza|tacos?|burritos?|curry|stew|fritters?|latkes|hash|wedges|fries|croquettes|risotto|sushi|pilaf|paella|biryani|desserts?)\b/i, GOES_WITH = /\b(?:for|in|into|your|any|goes|great|perfect\w*|lovely|ideal|use[ds]?|add|serve|enjoy|recipes?|over|try|make|makes|with fish)\b/i;
 const isDish = (about: string) => about.split(/[.!?;|•]/).some((said) => A_DISH.test(said) && !GOES_WITH.test(said));
 /** Meat and fish count only when the shop calls them raw, and tells of nothing that was done with them. "Chicken Breast 1 lb" can be "fully cooked, with a Korean glaze". */
-const MEAT = /\b(?:chicken|beef|turkey|pork|lamb|steaks?|salmon|cod)\b/i, RAW = /\b(?:raw|uncooked)\b/i, DONE_TO_MEAT = /\b(?:cooked|heat(?:ed|ing)?|ready|bbq|barbecue|buffalo|cajun|korean|asian|style|rub(?:s|bed)?|braised|stout|ale|beer|meatballs?|burgers?|patt(?:y|ies)|nuggets|tenders|schnitzel|katsu|karaage|kiev|milanese|tempura|stuffing|sides|spic(?:y|ed)|sticky|hot|honey|with (?:\w+ )?(?:rice|fries|mac|noodles|pasta|potatoes))\b/i;
+const MEAT = /\b(?:chicken|beef|turkey|pork|lamb|steaks?|salmon|cod)\b/i, RAW = /\b(?:raw|uncooked)\b/i, DONE_TO_MEAT = /\b(?:cooked|heat(?:ed|ing)?|ready|bbq|barbecue|buffalo|cajun|korean|asian|style|rub(?:s|bed)?|braised|stout|ale|beer|meatballs?|burgers?|patt(?:y|ies)|nuggets|tenders|schnitzel|katsu|karaage|kiev|milanese|tempura|stuffing|sides|spic(?:y|ed)|sticky|hot|honey|toss(?:ed)?|mixed|rolled|paste|glazed?|gochujang|jerk|tikka|tandoori|harissa|sesame|miso|with (?:\w+ )?(?:rice|fries|mac|noodles|pasta|potatoes))\b/i;
 /** The plain single food that this is, if it is one: "Brown Rice 5 lb", "Extra Virgin Olive Oil 500 ml". "Mango 6 pack" can be bars, and "Mango 500 ml" ice cream. */
 function plainName(title: string) {
   const without = (sizes: RegExp) => title.replace(/\bgluten[\s-]free\b/gi, " ").replace(sizes, " ").replace(/[\s,()–-]+/g, " ").trim(), all = without(SIZE), name = POURED.test(all) || COUNTED.test(all) ? all : without(WEIGHED);
@@ -121,15 +121,17 @@ function supplement(said: readonly string[], about: string): readonly OpenFood[]
 
 /** "This is not for people with celiac disease", also when the name says "gluten free": a trace is enough for them. "Does not contain wheat, so it is safe for celiacs" warns nobody. */
 const NOBODY = /\b(?:do(?:es)?(?:\snot|n['’]t)\s(?:contain|use|have)|not\sonly)\b/gi;
-const NOT = /\b(?:not|never|cannot|avoid|unsuitable|unsafe|risk|caution|beware|warning|discretion|consult|ask|contact|speak)\b|n['’]t\b/i, COELIAC = /\bco?eliacs?\b/i, ALLERGIC = /\ballerg(?:y|ies|ics?)\b/i, FREE_PLACE = /[\s-]free\s(?:\w+\s)?(?:environment|facilit(?:y|ies)|kitchens?|bakery|factory|zone)\b/i;
-const NEAR = /\bcross[\s-]?conta(?:m\w*|cts?)\b|\b(?:shared|same)\s(?:\w+\s)?(?:kitchens?|facilit(?:y|ies)|equipment|lines?|bakery|factory|fryers?|machines?)\b|\b(?:all|major|common|other|these|main|top\s\w+)\s(?:\w+\s)?allergens\b|\b(?:choose|select|pick|tick)\s(?:the\s|our\s)?(?:vegan|gf|\w+[\s-]free)\b/i, KEPT_AWAY = /\b(?:avoid|prevent|eliminat|no|none\sof|without|against|free\sfrom|free\sof)\w*\s(?:\w+\s){0,4}(?:cross|shared|same|allergens)\b/i, STILL = /\b(?:not|cannot|unable|guarantee|although|though|however|but|possib\w*|may|might|can|try|trying|best|still)\b|n['’]t\b/i;
+const NOT = /\b(?:not|never|cannot|avoid|unsuitable|unsafe|risk|caution|beware|warning|discretion|consult|ask|contact|speak)\b|n['’]t\b/i, COELIAC = /\bco?eliacs?\b/i, ALLERGIC = /\ballerg(?:y|ies|ics?|ens?)\b/i, FREE_PLACE = /[\s-]free\s(?:\w+\s)?(?:environment|facilit(?:y|ies)|kitchens?|bakery|factory|zone)\b/i;
+const NEAR = /\bcross[\s-]?conta(?:m\w*|cts?)\b|\b(?:shared|same)\s(?:\w+\s)?(?:kitchens?|facilit(?:y|ies)|equipment|lines?|bakery|factory|fryers?|oil|machines?)\b|\b(?:alongside|next\sto|also\s(?:mak|bak|handl|process|produc)\w*)\s(?:[\w-]+\s){0,3}(?:regular|normal|standard|traditional|conventional|classic|other|non)\b|\bnon[\s-](?:vegan|gluten[\s-]free|gf)\b|\bmay\s(?:also\s)?contain\s(?:\w+\s)?allergens\b|\b(?:all|major|common|other|these|main|top\s\w+)\s(?:\w+\s)?allergens\b|\b(?:choose|select|pick|tick)\s(?:the\s|our\s)?(?:vegan|gf|\w+[\s-]free)\b/i, KEPT_AWAY = /\b(?:avoid|prevent|eliminat|no|none\sof|without|against|free\sfrom|free\sof|do(?:es)?(?:\snot|n['’]t)\s(?:contain|use|have))\w*\s(?:\w+\s){0,4}(?:cross|shared|same|allergens)\b/i, STILL = /\b(?:not|cannot|unable|guarantee|although|though|however|but|possib\w*|may|might|can|try|trying|best|still)\b|n['’]t\b/i;
+/** "Our kitchen handles flour, eggs and dairy", but not "we use a rice flour blend". And "Celiac safe? No." */
+const FLOUR = /\b(?:handles?|process(?:es)?|uses?)\s(?:(?!(?:rice|almond|oat|corn|coconut|potato|tapioca|chickpea|cassava|buckwheat|sorghum|quinoa|teff|millet|free)\b)[\w-]+,?\s){0,4}flour\b/i, ASKED = /\bco?eliac[^.!?]{0,30}\?\s*no\b/i;
 /** Whom the shop itself warns. That stands above what the name promises. */
 function warnedOf(about: readonly string[]): readonly OpenFood[] {
-  const out = new Set<OpenFood>();
-  for (const said of about.map(textOf).join(". ").split(/[.!?;|•]\s+/)) {
+  const all = about.map(textOf).join(". "), out = new Set<OpenFood>(ASKED.test(all) ? ["wheat"] : []);
+  for (const said of all.split(/[.!?;|•]\s+/)) {
     const words = said.replace(NOBODY, " "), warns = NOT.test(words);
-    if ((warns && (ALLERGIC.test(words) || FREE_PLACE.test(words))) || (NEAR.test(words) && (!KEPT_AWAY.test(words) || STILL.test(words)))) return ALL;
-    if (warns && COELIAC.test(words)) out.add("wheat");
+    if ((warns && (ALLERGIC.test(words) || FREE_PLACE.test(words))) || (NEAR.test(words) && (!KEPT_AWAY.test(said) || STILL.test(words)))) return ALL;
+    if ((warns && COELIAC.test(words)) || FLOUR.test(words)) out.add("wheat");
   }
   return [...out];
 }

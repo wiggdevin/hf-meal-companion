@@ -7,7 +7,7 @@ import { APP_NAME } from "@/lib/brand";
 import { HttpError } from "@/lib/server/auth";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { loadShoppingRuleContext } from "@/lib/server/shopping-rule-marks";
-import { besides, kindsOfName, kindsOfText, ofTheProduct, promisedBy } from "@/lib/shopping/name-claims";
+import { besides, flavourOfKind, ofAPart, ofItsKind, ofItsKindIn, ofTheProduct, promisedBy } from "@/lib/shopping/name-claims";
 import { avoidedIn, contentsOf, inIt, personal, refused, wanted } from "@/lib/shopping/product-words";
 import { minorUnits, type ProductAnswer, type ProductHit, type ProductQuery } from "@/lib/shopping/products";
 import { withShoppingRuleMarks, type ShoppingRuleContext } from "@/lib/shopping/rule-marks";
@@ -59,9 +59,11 @@ function offerOf(raw: unknown, fits: (price: ProductHit["price"]) => boolean, { 
     const name = plain(variant.data.title ?? "", 80), kind = !name || name === title || /^default title$/i.test(name) ? options.map((o) => plain(o, 40)).filter((l) => l && !/^default title$/i.test(l)).join(" / ") : name;
     if (!page || availability?.available === false || placement || refused(`${data.title} ${kind}`)) return [];
     const image = [...media ?? [], ...data.media ?? []].find((m) => (m.type ?? "image") === "image" && httpsUrl(m.url)?.origin === SHOP_IMAGES), host = page.hostname.replace(/^www\./, "");
-    const said = [data.title, ...(variant.data.title ? [variant.data.title] : []), ...options], about = [...new Set([wordsOf(data.description), wordsOf(description)])], promises = promisedBy(data.title, said.slice(1), kinds.filter(({ of }) => ofTheProduct(of)).map(({ label }) => label)), shop = plain(seller?.name ?? "", 60);
+    const said = [data.title, ...(variant.data.title ? [variant.data.title] : []), ...options], about = [...new Set([wordsOf(data.description), wordsOf(description)])], promises = promisedBy(data.title, said.slice(1), kinds.filter(({ of }) => ofTheProduct(of)).map(({ label }) => label), kinds.filter(({ of }) => ofAPart(of)).map(({ label }) => label)), its = ofItsKind(data.title, promises), shop = plain(seller?.name ?? "", 60);
     return [{ id, title, kind: kind || null, shop: shop || host, host, url, price, image: image?.url ?? null,
-      said: said.map((name) => besides(name, promises)), kinds: said.map((name) => kindsOfName(besides(name, promises), promises)), contents: about.flatMap((text) => read(kindsOfText(text, title, promises))), ...openIn({ said, query, about, promises }) }];
+      said: said.map((name) => besides(name, promises)), // The title of a variant is mostly its options in one line, and these say themselves what they are about.
+      kinds: [its.name, ...(variant.data.title && variant.data.title !== options.join(" / ") ? [ofItsKind(variant.data.title, promises).name] : []), ...kinds.map(({ of, label }) => { const own = ofItsKind(label, promises).name; return ofTheProduct(of) ? flavourOfKind(own, its.own) : own; })],
+      contents: about.flatMap((text) => read(ofItsKindIn(text, its.own, promises))), ...openIn({ said, query, about, promises }) }];
   });
   const first = offers.find((o) => fits(o.price)) ?? offers[0] ?? null;
   return sort === "price" && first ? offers.filter((o) => o.price.currency === first.price.currency).reduce((low, o) => o.price.amount < low.price.amount ? o : low, first) : first;
@@ -121,7 +123,7 @@ export async function findProducts(client: SupabaseClient, userId: string, query
   if (error) throw unavailable("the country could not be read");
   if (!rules.profile || !rules.avoid || rules.evidence.status !== "ready") throw new HttpError(503, "rules_unavailable", "Your food rules could not be read, so nothing is shown. Try again in a moment.");
   const stored: unknown = data?.country_code, country = typeof stored === "string" && /^[A-Z]{2}$/.test(stored) ? stored : null;
-  const promises = promisedBy(query.query, []), asked = besides(query.query, promises), rule = against([wanted(asked)], [], rules, [wanted(kindsOfName(asked, promises))]);
+  const promises = promisedBy(query.query, []), asked = besides(query.query, promises), rule = against([wanted(asked)], [], rules, [wanted(ofItsKind(query.query, promises).name)]);
   if (rule) return { products: [], leftOut: 0, rule, country, warnings: [] };
   await enforceRateLimit("products:shops", 5, 1);
   const { max } = query, inTheirMoney = (o: Pick<ProductHit, "price">) => !max || o.price.currency === max.currency;
