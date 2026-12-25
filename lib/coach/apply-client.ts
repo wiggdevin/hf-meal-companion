@@ -17,8 +17,8 @@ import { projectServerUndo } from "@/lib/coach/undo-projection";
 import { isUndoneHere, markUndoneLocally, resetUndoRecords, startRecording, undoViaServer } from "@/lib/coach/undo-client";
 
 export type { ApplyContext, ApplyResult, UndoOutcome, UndoToken } from "@/lib/coach/apply-shared";
-export type UndoSettlement = { status: "undone"; nutritionUnchecked?: true; already?: true } | { status: "failed"; reason: string };
-export type UndoContext = { fastPath?: boolean; onSettled?: (result: UndoSettlement) => void; fetchImpl?: typeof fetch; owner?: string | null };
+export type UndoSettlement = { status: "undone"; nutritionUnchecked?: true; already?: true; note?: string } | { status: "failed"; reason: string };
+export type UndoContext = { fastPath?: boolean; onSettled?: (result: UndoSettlement) => void; fetchImpl?: typeof fetch; owner?: string | null; now?: Date };
 
 const PREFIX = "coach-action:", INDEX = `${PREFIX}index`, LIMIT = 50;
 const applying = new Map<string, Promise<ApplyResult | AlreadyDone>>();
@@ -152,7 +152,7 @@ async function undoWork(h: AccountHandle | null, actionId: string, token: UndoTo
   if (plan.via === "none") return { already: true };
   if (!token || isUndoneHere(h, actionId)) return token ? { already: true } : undefined;
   assertCurrent(h);
-  const outcome = await performUndo(token, { account: h, rules: recalled(h, actionId)?.rules ?? null });
+  const outcome = await performUndo(token, { account: h, rules: recalled(h, actionId)?.rules ?? null, now: ctx.now });
   await markUndoneLocally(h, { actionId, kind: token.kind }, token, { fetchImpl: ctx.fetchImpl });
   return outcome;
 }
@@ -169,7 +169,7 @@ export async function undoCoachAction(actionId: string, token: UndoToken | null 
   undoing.set(actionId, work);
   void work.then((outcome) => {
     if (undoing.get(actionId) === work) undoing.delete(actionId);
-    if (timedOut) ctx.onSettled?.({ status: "undone", ...(outcome?.nutritionUnchecked ? { nutritionUnchecked: true } : {}), ...(outcome?.already ? { already: true } : {}) });
+    if (timedOut) ctx.onSettled?.({ status: "undone", ...(outcome?.nutritionUnchecked ? { nutritionUnchecked: true } : {}), ...(outcome?.already ? { already: true } : {}), ...(outcome?.note ? { note: outcome.note } : {}) });
   }, (error: unknown) => {
     if (undoing.get(actionId) === work) undoing.delete(actionId);
     if (timedOut) ctx.onSettled?.({ status: "failed", reason: errMsg(error, "Undo did not save.") });

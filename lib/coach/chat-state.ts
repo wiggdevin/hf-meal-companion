@@ -2,6 +2,7 @@
 import { UNDO_TIMEOUT_REASON, type UndoToken } from "@/lib/coach/apply-client";
 import type { CoachAction } from "@/lib/coach/actions";
 import { needsConfirmation } from "@/lib/coach/actions/confirm";
+import { placeOf } from "@/lib/coach/actions/plan-meals";
 import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import { normalizeFoodName } from "@/lib/foods/normalize";
 import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
@@ -50,7 +51,7 @@ export type ChatEvent =
   | { type: "action_applied"; actionId: string; token?: UndoToken; nutritionUnchecked?: true; notices?: string[] }
   | { type: "action_failed"; actionId: string; reason: string; askConfirm?: true }
   | { type: "action_undo_started" | "action_undo_waiting" | "action_retry" | "action_confirm" | "action_dismiss"; actionId: string }
-  | { type: "action_undone"; actionId: string; already?: true }
+  | { type: "action_undone"; actionId: string; already?: true; note?: string }
   | { type: "compose_action"; action: CoachAction; messageId: string | null; cardIndex?: number };
 
 export const initialChatState = (threadId: string | null): ChatState => ({
@@ -62,18 +63,32 @@ const LIST_KINDS: ReadonlySet<string> = new Set(LIST_MARK_KINDS);
 /** What an action marks or, when it waits for a tap, what it would set. */
 function targetsOf(a: CoachAction): string[] {
   if (LIST_KINDS.has(a.kind)) return [normalizeFoodName((a as { name: string }).name)];
-  if (!needsConfirmation(a)) return [];
-  if (a.kind === "set_slot_meal") return (a.dates ?? []).map((date) => `:${a.slot}:${date}`);
-  if (a.kind === "plan_meals") return a.meals.map((m) => `:${m.slot}:${m.date}`);
+  if (!needsConfirmation(a) || mealsOf(a).length) return [];
   const fields = Object.keys(a).filter((k) => !["kind", "actionId", "flagged"].includes(k) && (a as Record<string, unknown>)[k] !== undefined);
   return a.kind === "set_targets" ? (a.dayType === "both" ? ["training", "rest"] : [a.dayType]).flatMap((day) => fields.map((f) => `:${day}:${f}`)) : fields.map((f) => `:profile:${f}`);
 }
+type Meal = { date: string; slot: string };
+/** The meals that an action plans, at once or after its tap. A mark, a log and a time change none of their foods. */
+function mealsOf(a: CoachAction): Meal[] {
+  if (a.kind === "plan_meals") return a.meals;
+  if (a.kind === "set_slot_meal") return (a.dates ?? [a.from ?? a.date]).flatMap((date) => (date ? [{ date, slot: a.slot }] : []));
+  return a.kind === "add_slot_item" || a.kind === "remove_slot_item" || a.kind === "set_slot_item" ? [{ date: a.date, slot: a.slot }] : [];
+}
+const mealKey = (m: Meal) => `${m.date} ${m.slot}`;
+/** "Make Monday salmon" after a week that still waits: a tap on that week would take the salmon away again. */
+function withoutMeals(e: ChatAction, changed: ReadonlySet<string>): ChatAction {
+  const gone = mealsOf(e.action).filter((m) => changed.has(mealKey(m))), a = e.action;
+  if (!gone.length) return e;
+  const reason = [e.reason, `${gone.map(placeOf).join("; ")}: left out here, because you asked for something else after this.`].filter(Boolean).join(" ");
+  if (a.kind === "plan_meals") return { ...e, action: { ...a, meals: a.meals.filter((m) => !changed.has(mealKey(m))) }, reason };
+  if (a.kind === "set_slot_meal" && a.dates) return { ...e, action: { ...a, dates: a.dates.filter((date) => !changed.has(mealKey({ date, slot: a.slot }))) }, reason };
+  return e;
+}
 /** A newer one takes the place of an older one that still waits, when it sets all of it. Else the person would lose the rest: "2,300 on training days", then "2,000 on rest days". */
 const supersede = (entries: ChatAction[], incoming: readonly CoachAction[]): ChatAction[] => {
-  const now = new Set(incoming.flatMap(targetsOf));
-  const replaced = (a: CoachAction) => { const own = targetsOf(a); return own.length > 0 && own.every((k) => now.has(k)); };
-  return now.size === 0 ? entries : entries.map((e): ChatAction =>
-    e.status === "proposed" && replaced(e.action) ? { ...e, status: "dismissed", reason: SUPERSEDED_COPY } : e);
+  const now = new Set(incoming.flatMap(targetsOf)), changed = new Set(incoming.flatMap(mealsOf).map(mealKey));
+  const replaced = (a: CoachAction) => { const own = [...targetsOf(a), ...mealsOf(a).map(mealKey)]; return own.length > 0 && own.every((k) => now.has(k) || changed.has(k)); };
+  return entries.map((e): ChatAction => e.status !== "proposed" ? e : replaced(e.action) ? { ...e, status: "dismissed", reason: SUPERSEDED_COPY } : withoutMeals(e, changed));
 };
 const patchAction = (state: ChatState, actionId: string, fn: (e: ChatAction) => ChatAction): ChatState => {
   const entry = state.actions.find((e) => e.action.actionId === actionId);
@@ -146,7 +161,7 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
     case "action_retry": return patchAction(state, event.actionId, (e) => (e.status === "failed" && !e.token ? { ...e, status: e.confirmed ? "pending" : arrivalStatus(e.action), reason: undefined } : e));
     case "action_confirm":
     case "action_dismiss": return patchAction(state, event.actionId, (e) => (e.status !== "proposed" ? e : event.type === "action_confirm" ? { ...e, status: "pending", confirmed: true } : { ...e, status: "dismissed" }));
-    case "action_undone": return patchAction(state, event.actionId, (e) => { const { token: _t, reason: _r, ...rest } = e; return { ...rest, status: "undone", already: event.already }; });
+    case "action_undone": return patchAction(state, event.actionId, (e) => { const { token: _t, reason: _r, ...rest } = e; return { ...rest, status: "undone", already: event.already, ...(event.note ? { reason: event.note } : {}) }; });
     case "compose_action": {
       if (state.actions.some((e) => e.action.actionId === event.action.actionId)) return state;
       const card = event.cardIndex === undefined ? undefined : state.composed[event.cardIndex];

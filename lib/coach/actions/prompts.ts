@@ -73,7 +73,7 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
     example: { rank: 91, lines: (ctx) => [
       `  The dates from today: ${Array.from({ length: 14 }, (_, i) => shiftCalendarDate(ctx.today, i)).map((d) => `${weekdayName(d).slice(0, 3)} ${d}`).join(", ")}.`,
       '  User: "give me different dinners for the next two days" (YOUR DAY has dinner as Meal 4)',
-      `  Final: { "kind": "final", "text": "2 dinners are ready. Tap Confirm to save them.", "actions": [{ "kind": "plan_meals", "stringArgs": ["${shiftCalendarDate(ctx.today, 1)} meal-4 | Chicken rice bowl | chicken breast 180; white rice 200; broccoli 100", "${shiftCalendarDate(ctx.today, 2)} meal-4 | Salmon with potatoes | salmon 160; potatoes 250; green beans 100"] }] }`,
+      `  Final: { "kind": "final", "text": "2 dinners are ready. Tap Confirm to save them.", "actions": [{ "kind": "plan_meals", "stringArgs": ["${shiftCalendarDate(ctx.today, 1)} meal-4 | Chicken rice bowl | chicken breast 180 g; white rice 200 g; broccoli 100 g", "${shiftCalendarDate(ctx.today, 2)} meal-4 | Salmon with potatoes | salmon 160 g; potatoes 250 g; green beans 100 g"] }] }`,
     ] },
   },
   delete_entry: {

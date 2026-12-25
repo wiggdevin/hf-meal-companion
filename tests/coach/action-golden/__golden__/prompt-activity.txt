@@ -346,7 +346,7 @@ When you ask for multiple options, recipes, or a snack that fits what remains, c
   Final action: { "kind": "set_slot_meal", "from": "2027-02-27", "through": "2027-03-12", "weekdays": [1, 2, 3, 4, 5], "slot": "meal-1", "title": "Oatmeal with blueberries", "items": [{ "name": "oatmeal" }, { "name": "blueberries" }] }
   The dates from today: Sat 2027-02-27, Sun 2027-02-28, Mon 2027-03-01, Tue 2027-03-02, Wed 2027-03-03, Thu 2027-03-04, Fri 2027-03-05, Sat 2027-03-06, Sun 2027-03-07, Mon 2027-03-08, Tue 2027-03-09, Wed 2027-03-10, Thu 2027-03-11, Fri 2027-03-12.
   User: "give me different dinners for the next two days" (YOUR DAY has dinner as Meal 4)
-  Final: { "kind": "final", "text": "2 dinners are ready. Tap Confirm to save them.", "actions": [{ "kind": "plan_meals", "stringArgs": ["2027-02-28 meal-4 | Chicken rice bowl | chicken breast 180; white rice 200; broccoli 100", "2027-03-01 meal-4 | Salmon with potatoes | salmon 160; potatoes 250; green beans 100"] }] }
+  Final: { "kind": "final", "text": "2 dinners are ready. Tap Confirm to save them.", "actions": [{ "kind": "plan_meals", "stringArgs": ["2027-02-28 meal-4 | Chicken rice bowl | chicken breast 180 g; white rice 200 g; broccoli 100 g", "2027-03-01 meal-4 | Salmon with potatoes | salmon 160 g; potatoes 250 g; green beans 100 g"] }] }
   User: "I'll be at the office tonight, a couple of gummy worms then crash. I'll eat tomorrow."
   After preview_skip for the dinner slot, offer the skip with its choices and log nothing yet:
   { "kind": "tool", "calls": [{ "name": "quick_replies", "args": { "options": ["Skip and rebalance", "Leave my plan"] } }] }

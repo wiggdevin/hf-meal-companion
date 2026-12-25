@@ -4,7 +4,7 @@ import { deriveMealTitle, sanitizeMealTitle } from "@/lib/coach/meal-title";
 import { addComponent, removeComponent, replaceComponent } from "@/lib/plan/slot-override";
 import { saveMealEdit } from "@/lib/plan-day-client";
 import { amountReason, componentFor, componentsFor, dateInZone, incompleteReason, matchIndex, mealName, round1, sameComponent, sameComponents,
-  markPartlySaved, type ApplyContext, type ApplyResult, type SlotContext, type SlotItemEdit, type SlotUndoState, type UndoToken,
+  markPartlySaved, type ApplyContext, type ApplyResult, type SlotContext, type SlotItemEdit, type SlotUndoState, type UndoOutcome, type UndoToken,
   type UndoWriteContext } from "@/lib/coach/apply-shared";
 import { noteLineWrite, onlyLinesSince } from "@/lib/coach/line-chain";
 import { evidenceFor, orRefused, Refused, writeSlot, type PlanEdit } from "@/lib/coach/plan-write";
@@ -71,7 +71,7 @@ export const applySlot = (action: SlotItemAction, ctx: Ctx = {}): Promise<ApplyR
 })());
 
 /** A series waits for a tap, and that can come days later. A day that is over, or a meal that they had, stays what it was. */
-const stillAhead = (date: string, slot: SlotId, ctx: Ctx): boolean =>
+const stillAhead = (date: string, slot: SlotId, ctx: Pick<Ctx, "now" | "tz">): boolean =>
   date >= (dateInZone(ctx.now ?? new Date(), ctx.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone) ?? "") && !loadStore().days[date]?.eaten?.[slot];
 
 export async function applySetSlotMeal(action: SetSlotMealAction, ctx: Ctx = {}): Promise<ApplyResult> {
@@ -152,7 +152,7 @@ export async function undoMove(token: Extract<UndoToken, { kind: "move_slot" }>,
 export async function undoSlot(
   token: Extract<UndoToken, { kind: "add_slot_item" | "remove_slot_item" | "set_slot_item" | "set_slot_meal" | "plan_meals" }>,
   ctx: UndoWriteContext = {},
-): Promise<void> {
+): Promise<UndoOutcome> {
   if (token.kind !== "set_slot_meal" && token.kind !== "plan_meals") {
     const account = ctx.account ?? accountHandle();
     let from: string | undefined;
@@ -161,8 +161,11 @@ export async function undoSlot(
     return;
   }
   if (!("dates" in token)) { await undoWrite(token, ctx, (now) => undoneMeal(token, now, unchanged)); return; }
-  const failures = await restoreDates(token.dates, ctx, unchanged);
-  if (failures.length === 0) return;
+  // An Undo can come late too. What they had, and what is over, keeps the meal that it was.
+  const all = token.dates.length, open = all === 1 ? token.dates : token.dates.filter((t) => stillAhead(t.date, t.slot, ctx));
+  if (!open.length) throw new Refused("These days are over, or you had these meals already, so Undo left them alone.");
+  const failures = await restoreDates(open, ctx, unchanged);
+  if (failures.length === 0) return open.length < all ? { note: `${open.length} of ${all} meals are what they were before. The others are over, or you had them already.` } : undefined;
   if (token.dates.length === 1) throw failures[0].error;
   throw new Error(`Could not restore dates: ${datesOf(failures)}.`, { cause: causeOf(failures) });
 }

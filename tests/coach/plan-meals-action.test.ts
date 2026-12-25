@@ -6,7 +6,7 @@ import CoachActionCard from "@/components/CoachActionCard";
 import { coachActionWireSchemaFor, groundActions, type CoachAction } from "@/lib/coach/actions";
 import { needsConfirmation, proposalLines, proposalTitle, waitingText } from "@/lib/coach/actions/confirm";
 import { joinMeals, planMeals } from "@/lib/coach/actions/plan-meals";
-import { initialChatState, nextChatState } from "@/lib/coach/chat-state";
+import { initialChatState, nextChatState, SUPERSEDED_COPY } from "@/lib/coach/chat-state";
 import { plannedMealTitles } from "@/lib/coach/plan-report";
 import { foodsWritten } from "@/lib/coach/plan-food-recheck";
 import { buildSystemPrompt } from "@/lib/coach/prompt";
@@ -40,12 +40,21 @@ describe("what the server reads", () => {
     for (const line of [`${TUE} | meal-4 | Chicken bowl | chicken 180; rice 200`, `${TUE} (Tue) Meal 4: Chicken bowl | chicken 180 g, rice 200 g`, `meal-4 ${TUE} | Chicken bowl | chicken: 180g / rice = 200g`,
       `Tuesday ${TUE}, dinner (meal 4) | Chicken bowl | 180 g chicken + 200 g of rice`, `${TUE} meal-4 | Chicken bowl | chicken 180 and rice 200`]) expect(read(line).data, line).toEqual(plan(bowl));
     expect(read(`${TUE} meal-4 | Rice | Rice, white, cooked 200; milk, 2% 250; 7 Up 100`).data).toEqual(plan(asked(TUE, "Rice", { "Rice, white, cooked": 200, "milk, 2%": 250, "7 Up": 100 })));
-    expect(read(`${TUE} meal-4 | Yogurt | yogurt`).data, "the household portion is asked later").toEqual(plan(asked(TUE, "Yogurt", { yogurt: 0 })));
-    expect(read(`${TUE} meal-4 | chicken 180; rice 200`).data, "the name comes from the foods").toEqual(plan({ ...bowl, title: "Chicken & rice" }));
+    expect(read(`${TUE} meal-4 | Beef | 90/10 beef 150; milk 2% 250 g; 2 g salt.`).data).toEqual(plan(asked(TUE, "Beef", { "90/10 beef": 150, "milk 2%": 250, salt: 2 })));
+    for (const foods of ["chicken 180; rice 200", "chicken 180 | rice 200", "180 g chicken | rice 200."]) expect(read(`${TUE} meal-4 | ${foods}`).data, `${foods}: the name comes from the foods`).toEqual(plan({ ...bowl, title: "Chicken & rice" }));
+  });
+  it("does not take a meal number out of a title for the meal", () => {
+    for (const [head, title] of [["meal-4 | One-pan meal 2", "One-pan meal 2"], ["meal-4 | Meal 4: Chicken bowl", "Chicken bowl"], ["(tomorrow) meal-4 | Bowl", "Bowl"], ["dinner 18:00 meal-4 | Bowl", "Bowl"]]) expect(read(`${TUE} ${head} | chicken 180; rice 200`).data, head).toEqual(plan({ ...bowl, title }));
+    expect(read(`${TUE}T18:00 meal-4 | Chicken bowl | chicken 180; rice 200\nmeal 2 | Eggs | eggs 100`).data).toEqual(plan(bowl, asked(TUE, "Eggs", { eggs: 100 }, "meal-2")));
+  });
+  it("does not lose a date that has no meal of its own", () => {
+    const chili = asked(WED, "Chili", { beef: 150 }), line = `${WED} meal-4 | Chili | beef 150`;
+    for (const lost of [`${TUE}, `, `${TUE} | Bowl | chicken 180 | `]) expect(read(lost + line).data, lost).toEqual({ ...plan(chili), left: [{ place: "a meal on Tue, Mar 9", why: "I could not read which day and which meal it is for" }] });
+    expect(read(`${TUE} meal-4, ${line}`).data).toEqual({ ...plan(chili), left: [{ place: "Meal 4 on Tue, Mar 9", why: "I could not read its foods in grams" }] });
   });
   it("takes no amount for grams that is none, and keeps the other meals", () => {
     const foods = "I could not read its foods in grams", which = "I could not read which day and which meal it is for", four = { place: "Meal 4 on Tue, Mar 9", why: foods };
-    for (const bad of ["2 eggs", "steak 6 oz", "250 ml milk", "rice 1 cup", "chicken 5000", "chicken 100; 2 eggs", "chicken 100 g rice 200", "a 1; b 1; c 1; d 1; e 1; f 1; g 1; h 1; i 1"]) expect(read(`${TUE} meal-4 | Bad | ${bad} meal-2 | Eggs | eggs 100`).data, bad)
+    for (const bad of ["2 eggs", "steak 6 oz", "250 ml milk", "rice 1 cup", "chicken 5000", "chicken 100; 2 eggs", "chicken 100 g rice 200", "yogurt", "eggs x2", "eggs 3; oats 60", "salmon 160 (baked)", "chicken 180 rice 200", "chicken 180/rice 200", "a 9; b 9; c 9; d 9; e 9; f 9; g 9; h 9; i 9"]) expect(read(`${TUE} meal-4 | Bad | ${bad} meal-2 | Eggs | eggs 100`).data, bad)
       .toEqual({ ...plan(asked(TUE, "Eggs", { eggs: 100 }, "meal-2")), left: [four] });
     expect(read(`${TUE} meal-4 | Chicken bowl`).data).toEqual({ ...plan(), left: [four] });
     expect(read(`${TUE} dinner | Bowl | rice 100`).data).toEqual({ ...plan(), left: [{ place: "a meal on Tue, Mar 9", why: which }] });
@@ -95,7 +104,7 @@ describe("one preview for all of them", () => {
     expect(joinMeals([plan(a), { ...plan(), left: [{ place: "one meal", why: "x" }] }, plan(b)], DAY)).toEqual([{ ...plan(a, b), left: [{ place: "one meal", why: "x" }] }]);
   });
   it("leaves alone what is no plan for several days", () => {
-    for (const list of [[one(TUE)], [one(TUE), one(TUE, { slot: "meal-2" })], [one(TUE), one(WED, { through: THU })], [one("2027-03-07"), one(TUE)], [one(TUE), one(WED, { title: undefined })], [plan(asked(TUE, "Chicken", { chicken: 1 }))]] as { kind: string }[][]) expect(joinMeals(list, DAY)).toEqual(list);
+    for (const list of [[one(TUE)], [one(TUE), one(TUE, { slot: "meal-2" })], [one(TUE), one(WED, { through: THU })], [one("2027-03-07"), one(TUE)], [one(TUE), one("2027-04-08")], [one(TUE), one(WED, { weekdays: [3] })], [one(TUE), one(WED), one(WED, { title: "Salmon" })], [one(TUE), one(WED, { title: undefined })], [plan(asked(TUE, "Chicken", { chicken: 1 }))]] as { kind: string }[][]) expect(joinMeals(list, DAY)).toEqual(list);
     const many = Array.from({ length: 11 }, (_, i) => asked(`2027-03-${10 + i}`, "Chicken", { chicken: 100 })), long = [plan(...many), plan(...many)]; expect(joinMeals(long, DAY), "more than one plan holds").toEqual(long);
   });
   const item = (name: string, grams: number) => ({ name, grams, foodRefId: `ref-${name}`, catalogFoodRevisionId: 1, kcalPer100g: 200, proteinPer100g: 10, carbsPer100g: 10, fatPer100g: 5, verdict: "allowed" });
@@ -111,11 +120,31 @@ describe("one preview for all of them", () => {
     const html = (status: string) => renderToStaticMarkup(createElement(CoachActionCard, { action: week([TUE, WED]), status, canUndo: false, onRetry: () => {}, onUndo: () => {} } as never)), detail = "700 kcal · chicken 150 g, rice 200 g";
     expect(html("proposed").split(detail)).toHaveLength(3); expect(html("applied")).not.toContain(detail); for (const status of ["proposed", "applied"]) expect(html(status).split("meal 4: Chicken rice bowl"), status).toHaveLength(3);
   });
+  const turn = (state: Parameters<typeof nextChatState>[0], id: string, seq: number, action: CoachAction) => nextChatState(state, { type: "turn", response: { threadId: "t1", suggestions: [], actions: [action], draft: null, deflected: false, toolsUsed: [], model: { provider: "gemini", modelId: "m" }, messages: [{ id, role: "assistant", content: "Ready.", seq }] } });
   it("drops an older preview only when it plans all of its meals", () => {
-    const turn = (state: Parameters<typeof nextChatState>[0], id: string, seq: number, action: CoachAction) => nextChatState(state, { type: "turn", response: { threadId: "t1", suggestions: [], actions: [action], draft: null, deflected: false, toolsUsed: [], model: { provider: "gemini", modelId: "m" }, messages: [{ id, role: "assistant", content: "Ready.", seq }] } });
     const states = (first: CoachAction, second: CoachAction) => turn(turn(initialChatState("t1"), "m1", 2, first), "m2", 4, second).actions.map((e) => e.status), series = { kind: "set_slot_meal", actionId: "s1", flagged: [], slot: "meal-4", title: "Eggs", items: [], from: TUE, dates: [TUE, WED] } as unknown as CoachAction;
     expect([states(week([TUE, WED]), week([TUE, WED, THU], undefined, "w2")), states(series, week([TUE, WED])), states(week([TUE, WED]), series)]).toEqual([["dismissed", "proposed"], ["dismissed", "proposed"], ["dismissed", "proposed"]]);
     expect([states(week([TUE, WED, THU]), week([TUE], undefined, "w2")), states(week([TUE]), week([TUE], ["meal-2"], "w2"))]).toEqual([["proposed", "proposed"], ["proposed", "proposed"]]);
+  });
+  it("takes a meal that the person changed after the preview out of it", () => {
+    const [mon, wed] = [{ kind: "set_slot_meal", actionId: "s1", flagged: [], slot: "meal-4", title: "Salmon", items: [], from: TUE, dates: [TUE] }, { kind: "add_slot_item", actionId: "s2", flagged: [], slot: "meal-4", date: WED, item: item("rice", 50) }] as unknown as CoachAction[];
+    const state = turn(turn(turn(initialChatState("t1"), "m1", 2, week([TUE, WED, THU])), "m2", 4, mon), "m3", 6, wed), [first] = state.actions;
+    expect(state.actions.map((e) => e.status)).toEqual(["proposed", "pending", "pending"]); expect(places(first.action)).toEqual([`${THU} meal-4`]);
+    expect(first.reason).toBe("Meal 4 on Tue, Mar 9: left out here, because you asked for something else after this. Meal 4 on Wed, Mar 10: left out here, because you asked for something else after this.");
+    const all = turn(state, "m4", 8, { ...mon, actionId: "s3", from: THU, dates: [THU] } as CoachAction).actions[0]; expect([all.status, all.reason]).toEqual(["dismissed", SUPERSEDED_COPY]);
+    for (const kind of ["add_slot_item", "remove_slot_item", "set_slot_item"]) { const series = turn(turn(initialChatState("t1"), "m1", 2, { ...mon, dates: [TUE, WED] } as CoachAction), "m2", 4, { ...wed, kind } as CoachAction).actions[0]; expect([series.status, (series.action as { dates?: string[] }).dates], kind).toEqual(["proposed", [TUE]]); }
+  });
+  it("shows on the card what was left out, and what an Undo left alone", () => {
+    const html = (e: object) => renderToStaticMarkup(createElement(CoachActionCard, { ...e, canUndo: false, onRetry: () => {}, onUndo: () => {} } as never)), action = week([TUE, WED]), note = "1 of 2 meals are what they were before.";
+    const waits = turn(turn(initialChatState("t1"), "m1", 2, action), "m2", 4, { kind: "remove_slot_item", actionId: "r1", flagged: [], slot: "meal-4", date: TUE, name: "rice" } as unknown as CoachAction).actions[0];
+    expect(html(waits)).toContain("Meal 4 on Tue, Mar 9: left out here"); expect(html(waits)).not.toContain("Tue, Mar 9, meal 4");
+    let state = turn(initialChatState("t1"), "m1", 2, action); state = nextChatState(state, { type: "action_applied", actionId: "w1", token: { kind: "plan_meals", dates: [] } }); state = nextChatState(state, { type: "action_undo_started", actionId: "w1" });
+    const undone = nextChatState(state, { type: "action_undone", actionId: "w1", note }).actions[0]; expect(undone).toMatchObject({ status: "undone", reason: note }); expect(html(undone)).toContain(note); expect(nextChatState(state, { type: "action_undone", actionId: "w1" }).actions[0].reason).toBeUndefined();
+  });
+  it("leaves the preview as it is for a mark, a log and another meal", () => {
+    const first = week([TUE, WED]);
+    for (const other of [{ kind: "mark_eaten", date: TUE, slot: "meal-4" }, { kind: "add_slot_item", date: TUE, slot: "meal-2", item: item("rice", 50) }, { kind: "log_water", date: TUE }]) expect(turn(turn(initialChatState("t1"), "m1", 2, first), "m2", 4, { ...other, actionId: "o1", flagged: [] } as unknown as CoachAction).actions[0], other.kind).toMatchObject({ status: "proposed", action: first });
+    const done = nextChatState(turn(initialChatState("t1"), "m1", 2, first), { type: "action_applied", actionId: "w1" }); expect(turn(done, "m2", 4, week([TUE], undefined, "w2")).actions[0], "one that is done stays").toMatchObject({ status: "applied", action: first });
   });
   it("is for Today and the main coach, and the model is told how", () => {
     const kept = (scope: object) => actionsInScope([{ kind: "plan_meals" as const }], scope as never).length;

@@ -24,52 +24,56 @@ type Types = {
 };
 
 const UNREAD = "I could not read its foods in grams", WHICH = "I could not read which day and which meal it is for";
-const DATE = /\d{4}-\d\d-\d\d/, SLOT = /\bmeal[\s-]?([1-6])\b/i;
+const DATE = /\d{4}-\d\d-\d\d/, SLOT = /\bmeal[\s-]?([1-6])\b/i, SLOT_FIRST = /^\W*meal[\s-]?([1-6])\b/i;
 /** What stands beside the date and the meal, and is no title. */
-const LABEL = /^\W*(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|breakfast|lunch|dinner)?\W*$/i;
+const LABELS = /^(?:(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|breakfast|lunch|dinner|today|tomorrow|tonight|T?\d\d?(?::\d\d)+)\b|\W)+/i;
 /** A comma can stand in a name ("Rice, white, cooked"), so one ends a food only after its amount, or before the next one. */
 const NEXT_FOOD = /;|(?<=\d\s*(?:g|grams?)?)(?:\s*,|\s+(?:[/+&]|and)\s)|(?:,|\s(?:[/+&]|and)\s)(?=\s*\d+(?:\.\d+)?\s*(?:g|grams?)\s)/i;
-const AMOUNT_LAST = /^(.+?)[\s,–-]*\s(\d+(?:\.\d+)?)\s*(?:g|grams?)?$/i, AMOUNT_FIRST = /^(\d+(?:\.\d+)?)\s*(?:g|grams?)\s+(?:of\s+)?(.+)$/i;
-/** "2 eggs" and "steak 6 oz" are no grams, and a guess can be far off. */
-const OTHER_AMOUNT = /^\d+(?:\.\d+)?\s+\D|\d\s*(?:oz|ounces?|lbs?|kg|ml|cups?|tbsp|tsp|slices?|pieces?)\b/i, GRAMS = /\d\s*(?:g|grams?)\b/i;
-const placeOf = (m: { date: string; slot: string }) => `${slotName(m.slot).replace("meal", "Meal")} on ${dayLabel(m.date)}`;
+const AMOUNT_LAST = /^(.+?)[\s,–-]*\s(\d+(?:\.\d+)?)\s*(g|grams?)?$/i, AMOUNT_FIRST = /^(\d+(?:\.\d+)?)\s*(g|grams?)\s+(?:of\s+)?(.+)$/i;
+/** "chicken 180 with rice" and "chicken 180/rice" are two foods with one amount too few. "90/10 beef" and "2% milk" are one food. */
+const TWO_FOODS = /\d\s*(?:g|grams?)\b|(?<![\d/])\d{2,}(?:\s+|\s*\/\s*)[^\d\s]/i, FEWEST = 5;
+export const placeOf = (m: { date: string; slot: string }) => `${slotName(m.slot).replace("meal", "Meal")} on ${dayLabel(m.date)}`;
 
-function readFood(text: string): AskedMeal["items"][number] | null {
-  const said = text.replace(/[()=:]/g, " ").trim(), last = AMOUNT_LAST.exec(said), first = last ? null : AMOUNT_FIRST.exec(said);
-  if (!last && !first && OTHER_AMOUNT.test(said)) return null;
-  const name = (last?.[1] ?? first?.[2] ?? said).trim(), amount = Number(last?.[2] ?? first?.[1] ?? 0);
-  return foodName.safeParse(name).success && !GRAMS.test(name) && amount <= MAX_ITEM_GRAMS ? { name, ...(amount > 0 ? { grams: amount } : {}) } : null;
+/** A guess can be far off, so every food needs its grams. "Eggs 3" is a count: below five it is grams only when it says so. */
+function readFood(text: string): Required<AskedMeal["items"][number]> | null {
+  const said = text.replace(/[()=:]/g, " ").replace(/[.\s]+$/, "").trim(), last = AMOUNT_LAST.exec(said), first = last ? null : AMOUNT_FIRST.exec(said);
+  const [name, amount, unit] = last ? [last[1], last[2], last[3]] : first ? [first[3], first[1], first[2]] : ["", "0"], count = Number(amount);
+  return foodName.safeParse(name.trim()).success && !TWO_FOODS.test(name) && count > 0 && count <= MAX_ITEM_GRAMS && (unit || count >= FEWEST) ? { name: name.trim(), grams: count } : null;
 }
-/** A new meal starts at its date or, for a second meal of that date, at its slot. */
-const NEXT_MEAL = /(?<!\bmeal[\s-]?[1-6]\W*)(?=\d{4}-\d\d-\d\d)|(?<!\d{4}-\d\d-\d\d\W*)(?=\bmeal[\s-]?[1-6]\b)/i;
+/** A new meal starts at its date, or at its slot for one more meal of that date. "One-pan meal 2" is a title, so "meal 2" starts one only after an amount or on a new line. */
+const ON = DATE.source, MEAL = "\\bmeal[\\s-]?[1-6]", SAME = `(?<!${MEAL}\\W*|${ON}[^|;]*)`;
+const NEXT_MEAL = new RegExp(`(?=${ON})(?<!(?<!${ON}[^|;]*)${MEAL}\\W*)|(?=\\bmeal-[1-6]\\b)${SAME}|(?=${MEAL}\\b)(?<=\\d\\s*(?:g|grams?)?[\\s.;,|)]*|\\n\\W*)${SAME}`, "i");
 const isDate = (date: string) => { const at = Date.parse(`${date}T12:00:00Z`); return !Number.isNaN(at) && new Date(at).toISOString().slice(0, 10) === date; };
-/** "2026-12-28 meal-4 | Chicken rice bowl | chicken breast 180; white rice 200", and more meals of that date after it. */
+/** "2026-12-28 meal-4 | Chicken rice bowl | chicken breast 180 g; white rice 200 g", and more meals of that date after it. */
 function readMeals(text: string): (AskedMeal | LeftOut)[] {
   let date = "";
-  return text.split(NEXT_MEAL).flatMap((part): (AskedMeal | LeftOut)[] => {
-    date = DATE.exec(part)?.[0] ?? date;
-    const slot = SLOT.exec(part)?.[1], parts = part.split("|").map((p) => p.replace(DATE, " ").replace(SLOT, " ").replace(/^[\s,;:.-]+|[\s,;/+&-]+$/g, "")).filter((p) => !LABEL.test(p));
-    if (!slot && !parts.length) return [];
+  return text.split(NEXT_MEAL).flatMap((part, at, all): (AskedMeal | LeftOut)[] => {
+    const own = DATE.exec(part)?.[0], [head, ...rest] = part.split("|"), slot = SLOT.exec(head)?.[1] ?? rest.map((c) => SLOT_FIRST.exec(c)?.[1]).find(Boolean);
+    date = own ?? date;
+    const cells = [head.replace(DATE, " ").replace(SLOT, " ").replace(LABELS, ""), ...rest.map((c) => c.replace(DATE, " ").replace(SLOT_FIRST, " "))].map((c) => c.replace(/^[\s,;:.-]+|[\s,;/+&-]+$/g, "")).filter((c) => c.replace(LABELS, ""));
+    // A date alone belongs to the meal after it, when that one has no other date.
+    if (!slot && !cells.length && (!own || (all[at + 1] !== undefined && (DATE.exec(all[at + 1])?.[0] ?? own) === own))) return [];
     if (!slot || !isDate(date)) return [{ place: isDate(date) ? `a meal on ${dayLabel(date)}` : "one meal", why: WHICH }];
-    const place = { date, slot: `meal-${slot}` as MealSlotId }, named = parts.length > 1;
-    const foods = parts.slice(named ? 1 : 0).join(";").split(NEXT_FOOD).map((f) => f.trim()).filter(Boolean), items = foods.map(readFood).filter((f) => f !== null);
-    const title = (named && sanitizeMealTitle(parts[0])) || deriveMealTitle(items);
-    // One part with no amount in it is the name of a dish, and no list of foods.
-    const clear = items.length > 0 && items.length === foods.length && items.length <= MAX_FOODS && (named || items.some((i) => i.grams));
-    return [clear && title ? { ...place, title, items } : { place: placeOf(place), why: UNREAD }];
+    const place = { date, slot: `meal-${slot}` as MealSlotId }, foodsIn = (c: string) => c.split(NEXT_FOOD).map((f) => f.trim()).filter(Boolean).map(readFood);
+    // What comes first is the title, but never a food: the food rules do not read a title.
+    const named = cells.length > 1 && !foodsIn(cells[0]).some(Boolean), items = foodsIn(cells.slice(named ? 1 : 0).join(";")), read = items.filter((i) => i !== null);
+    const title = (named && sanitizeMealTitle(cells[0])) || deriveMealTitle(read);
+    return [read.length > 0 && read.length === items.length && read.length <= MAX_FOODS && title ? { ...place, title, items: read } : { place: placeOf(place), why: UNREAD }];
   });
 }
 
 /** Meals of an answer that are each for one date are one plan when the dates differ, so they get one preview and one tap. */
 export function joinMeals<A extends { kind: string }>(actions: readonly A[], today: string): A[] {
   const mealsOf = (action: A): AskedMeal[] | null => {
-    const a = action as { kind: string; meals?: AskedMeal[]; from?: string; through?: string } & Partial<AskedMeal>;
+    const a = action as { kind: string; meals?: AskedMeal[]; from?: string; through?: string; weekdays?: number[] } & Partial<AskedMeal>;
     if (a.kind === "plan_meals") return a.meals ?? null;
-    const oneDay = a.kind === "set_slot_meal" && a.from !== undefined && a.from >= today && (a.through ?? a.from) === a.from;
+    // A plan holds 30 days. One day by itself can be further away, so it stays by itself.
+    const oneDay = a.kind === "set_slot_meal" && a.from !== undefined && a.from >= today && a.from <= shiftCalendarDate(today, DAYS_AHEAD) && (a.through ?? a.from) === a.from && !a.weekdays?.length;
     return oneDay && a.title && a.items && MEAL_SLOT_IDS.some((s) => s === a.slot) ? [{ date: a.from!, slot: a.slot!, title: a.title, items: a.items }] : null;
   };
   const parts = actions.filter(mealsOf), meals = parts.flatMap((p) => mealsOf(p) ?? []), left = parts.flatMap((p) => (p as { left?: LeftOut[] }).left ?? []);
-  if (parts.length < 2 || new Set(meals.map((m) => m.date)).size < 2 || meals.length > MAX_MEALS) return [...actions];
+  const twice = new Set(meals.map((m) => `${m.date} ${m.slot}`)).size < meals.length;
+  if (parts.length < 2 || new Set(meals.map((m) => m.date)).size < 2 || twice || meals.length > MAX_MEALS) return [...actions];
   const plan = { kind: "plan_meals", meals, ...(left.length ? { left } : {}) } as unknown as A;
   return actions.flatMap((a) => (a === parts[0] ? [plan] : parts.includes(a) ? [] : [a]));
 }
@@ -106,7 +110,7 @@ export const planMeals: ActionSpec<Types> = {
     .refine((a) => a.meals.length + (a.left?.length ?? 0) > 0, "one meal or more"),
   wire: {
     named: [], stringsRest: { field: "meals", max: MAX_STRINGS }, fields: { meals: z.array(z.string().max(2000)).max(MAX_STRINGS) },
-    stringsDoc: ` — "2026-12-28 meal-4 | Chicken rice bowl | chicken breast 180; white rice 200" for each date, in grams`,
+    stringsDoc: ` — "2026-12-28 meal-4 | Chicken rice bowl | chicken breast 180 g; white rice 200 g" for each date, and grams for every food`,
     // The date and the slot of the action itself are not read: the model has to write some there.
     candidate: ({ kind, meals }) => {
       const read = (Array.isArray(meals) ? meals : []).flatMap((m) => readMeals(String(m))), open = read.filter((r) => "items" in r);

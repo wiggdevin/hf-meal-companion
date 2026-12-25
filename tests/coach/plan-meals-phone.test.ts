@@ -79,6 +79,16 @@ describe("Undo", () => {
     const action = plan([DATE, chicken], [DATE, salmon, DINNER]), token = await applied(action, STAMP); for (const slot of [SLOT, DINNER]) await saveItemOverride(DATE, slot, { baseMealId: null, components: [line(EGG)] });
     expect(await undoSays(action, token)).toBe("Could not restore dates: 2026-10-12.");
   });
+  it("when it comes late, leaves the days that are over and the meals that they had, and says so", async () => {
+    const PLANNED = [`${CHICKEN} 150`, `${SALMON} 160`, `${CHICKEN} 150`], EATEN = `${NEXT}T07:30:00.000Z`, late = week(), token = await applied(late, STAMP); await saveEatenSlot(NEXT, SLOT, EATEN, EATEN);
+    expect(await undo(late, token, NEXT)).toEqual({ note: "1 of 3 meals are what they were before. The others are over, or you had them already." }); expect(days()).toEqual([PLANNED[0], PLANNED[1], `${RICE} 50`]);
+    const over = week(), all = await applied(over, STAMP), was = days(); await expect(undo(over, all, "2026-10-15")).rejects.toThrow("These days are over, or you had these meals already, so Undo left them alone."); expect(days()).toEqual(was);
+    const series = { kind: "set_slot_meal", actionId: "series-1", flagged: [], slot: DINNER, title: "Chicken", items: [chicken], from: DATE, dates: [DATE, NEXT] } as unknown as CoachAction, done = await applied(series, STAMP);
+    expect(await undo(series, done, NEXT)).toEqual({ note: "1 of 2 meals are what they were before. The others are over, or you had them already." }); expect([shown(DATE, DINNER), shown(NEXT, DINNER)]).toEqual([[`${CHICKEN} 150`], []]);
+  });
+  it("still takes one meal back after its day", async () => {
+    const one = plan([DATE, chicken]), token = await applied(one, STAMP); expect(await undo(one, token, NEXT)).toBeUndefined(); expect(shown(DATE)).toEqual([`${RICE} 50`]);
+  });
   it("does not bring back a meal that the food rules stop now", async () => {
     const action = week(), token = await applied(action, STAMP); avoid(RICE); expect(await undoSays(action, token)).toContain("so Undo left"); expect(days()).toEqual([`${CHICKEN} 150`, `${SALMON} 160`, `${CHICKEN} 150`]);
   });

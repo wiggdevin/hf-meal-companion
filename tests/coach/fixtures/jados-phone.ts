@@ -77,8 +77,8 @@ export async function applied(action: CoachAction, rules: ApplyActionContext["ru
   if (result.status !== "applied" || !result.token) throw new Error(`not applied: ${JSON.stringify(result)}`);
   return result.token;
 }
-export const undo = (action: CoachAction, token: UndoToken) =>
-  undoCoachAction(action.actionId, token, { owner: TEST_USER, fetchImpl: noRecord });
+export const undo = (action: CoachAction, token: UndoToken, today = DATE) =>
+  undoCoachAction(action.actionId, token, { owner: TEST_USER, now: new Date(`${today}T08:00:00Z`), fetchImpl: noRecord });
 /** "undone", or the words the person reads when the Undo refuses. */
 export const undoSays = (action: CoachAction, token: UndoToken) =>
   undo(action, token).then(() => "undone", (error: unknown) => (error as Error).message);
