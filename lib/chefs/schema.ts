@@ -36,6 +36,8 @@ const take = z.coerce.number().int().min(CHEF_PAGE).max(100_000).catch(CHEF_PAGE
 export const chefTake = (req: Request): number => take.parse(new URL(req.url).searchParams.get("take"));
 
 const id = z.uuid();
+/** The chef a reviewer has open (`?also=`), who stays in the answer wherever the row went meanwhile. */
+export const chefAlso = (req: Request): string | null => id.nullable().catch(null).parse(new URL(req.url).searchParams.get("also"));
 export const chefAskSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("contact"), id }),
   z.strictObject({ action: z.literal("report"), id, kind: z.enum(keys<ReportKind>(REPORT_KINDS)), detail: z.string().trim().max(1000) }),
@@ -48,7 +50,9 @@ export const chefReviewSchema = z.discriminatedUnion("action", [
   z.strictObject({ ...on, action: z.literal("refuse"), kind }),
   z.strictObject({ ...on, action: z.literal("approve") }),
   z.strictObject({ ...on, action: z.literal("release") }),
-  z.strictObject({ ...on, action: z.enum(["changes", "decline", "hold"]), note: words(500) }),
+  z.strictObject({ ...on, action: z.enum(["changes", "reopen", "decline"]), note: words(500) }),
+  // A pause may come without words, so a pause without words never means that somebody reported the chef.
+  z.strictObject({ ...on, action: z.literal("hold"), note: z.literal("").or(words(500)) }),
   z.strictObject({ ...on, action: z.literal("feature"), as: z.enum(["pick", "paid"]), why: line(160) }),
   z.strictObject({ ...on, action: z.literal("unfeature") }),
 ]);
