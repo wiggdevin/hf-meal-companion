@@ -76,15 +76,48 @@ const NATURE = "(?:(?:red|white|lean|oily|fatty|animal|dairy)\\s)?(?:meats?|beef
 const BESIDES = new RegExp(`\\b(?:found|occurs?|occurring)\\s(?:\\w+\\s){0,2}?in\\s${NATURE}(?:(?:,|,?\\s(?:and|or|like|such as))\\s${NATURE})*\\b|\\b(?:instead of|unlike|alternative to|substitute for|replace(?:s|ment for)?|equivalent (?:to|of)|as much (?:protein|creatine|calcium|iron|fib(?:re|er)|omega[\\s-]3|vitamin \\w+) as)\\s(?:(?:an?|the|\\d+|two|three|four|six|half|real|whole|normal|regular|traditional|animal|cow['’]?s?)\\s){0,2}[\\p{L}\\d'’-]+`, "giu");
 const apart = (said: string): string => (IN_THERE.test(said) ? said : said.replace(MIXED_WITH, " ")).replace(BESIDES, " ").trim();
 const textOf = (description: string): string => description.slice(0, 50_000).replace(/<[^<>]*>/g, " ");
-const CLAIM = new RegExp(`${NOT_IN_IT.source}|\\bvegan\\b(?![\\s-]+(?:customers?|friends?|people|diets?|lovers?|lifestyles?|guests?))|\\bGF\\b|\\bgrain[\\s-]?(?:free|less)\\b`, "giu");
-/** Words that can make it speak of something else: "try our vegan brownies", "gluten free options", "made with gluten free oats". */
-const ELSEWHERE = /\b(?:not|never|also|too|other|another|range|versions?|options?|available|try|see|check|serve[ds]?|separately|sold|looking|if|may|might|could|soon|wish|want|need|prefer|some|most|many|few|except|only|unless|regular|classic|original|traditional|normal|instead|unlike|similar|recipes?|pairs?|goes|than|like|or)\b|n['’]t\b|[?✗✘❌]/i, PART_OF = /\b(?:with|using|contains?|(?:made|filled|topped|coated) (?:of|from)|on)\b/i;
-/** What the shop plainly says that is not in the product itself: "gluten free", "vegan". One sentence at a time, and only when nothing in it can be about another product. */
-export const claimed = (words: string): string => spoken(textOf(words)).split(/(?<=[.!?])\s+/).flatMap((said) => {
-  const found = [...said.matchAll(CLAIM)].filter((claim) => !kept(claim[0], claim.index, said)); if (!found.length) return [];
+const CLAIM = new RegExp(`${NOT_IN_IT.source}|\\bvegan\\b(?![\\s-]+(?:customers?|friends?|people|diets?|lovers?|lifestyles?|guests?))|\\bgrain[\\s-]?(?:free|less)\\b`, "giu"), IN_A_NAME = new RegExp(`${CLAIM.source}|\\bGF\\b`, "giu");
+/** "Just add water, no milk or eggs" and "no fish burps" are not about what is in it. "Contains no milk" is. */
+const NOT_NEEDED = /^(?:no|without)\s(?!added\b).*\b(?:milk|eggs?|fish)\b/i, SAYS_HAS = /\b(?:contains?|made|baked|prepared)\s*$/i;
+const counts = (claim: string, at: number, said: string) => !kept(claim, at, said) && (!NOT_NEEDED.test(claim) || SAYS_HAS.test(said.slice(0, at)));
+/** Words that make a name speak of something else, of a choice, or of a part of it: "Bagels, Gluten Free & Regular", "Cake with Vegan Frosting", "60 Vegan Capsules". */
+const ELSEWHERE = /\b(?:not|never|also|too|other|another|range|versions?|options?|optional|available|request|choose|choice|select|add(?:-?\s?ons?)?|upgrade|try|see|check|serve[ds]?|separately|sold|looking|if|can|may|might|could|soon|wish|want|need|prefer|some|most|many|few|except|only|unless|regular|classic|original|traditional|normal|instead|unlike|similar|recipes?|pairs?|goes|than|like|or|plus|unsuitable)\b|n['’]t\b|[+?✗✘❌]/i, PART_OF = /\b(?:with|using|contains?|(?:made|filled|topped|coated) (?:of|from)|on)\b/i;
+const A_PART = /^[\s-]*(?:friendly\s)?(?:\w+\s){0,2}(?:frosting|icing|glaze|filling|topping|sprinkles|capsules?|caps|soft\s?gels?|tablets?|shell|leather|packaging)\b/i;
+/** What its name, a flavour or an option plainly says that is not in it: "gluten free", "vegan". */
+export function claimed(name: string): string {
+  const said = spoken(name.slice(0, 400)), found = [...said.matchAll(IN_A_NAME)].filter((claim) => counts(claim[0], claim.index, said)); if (!found.length || name.length > 400 || ELSEWHERE.test(said.replace(IN_A_NAME, " "))) return "";
   const [first] = found, before = said.slice(0, first.index);
-  return ELSEWHERE.test(said.replace(CLAIM, " ")) || PART_OF.test(/^(?:no|without)\b/i.test(first[0]) ? before.replace(/\bcontains?\s*$/i, " ") : before) ? [] : found.map(([claim]) => claim);
-}).join(", ");
+  return PART_OF.test(/^(?:no|without)\b/i.test(first[0]) ? before.replace(/\bcontains?\s*$/i, " ") : before) ? "" : found.filter((claim) => !A_PART.test(said.slice(claim.index + claim[0].length))).map(([claim]) => claim).join(", ");
+}
+/** In a description a claim counts only when its sentence says nothing else: a shop also writes "gluten free on request", "our gluten free loaf is baked in the same oven" and "the frosting is vegan". So every other word is one of these, or the name of the product. */
+const PLAINLY = /(?<![\p{L}\d])(?:our|this|these|is|are|all|100(?=\s?%)|certified|(?:suitable|safe) for (?:vegans|coeliacs|celiacs)(?: and vegetarians)?|naturally|completely|totally|fully|entirely|always|guaranteed|proudly|and|:\s?yes|yes|friendly|organic|natural|raw|vegetarian|keto|paleo|kosher|halal|non-?\s?gmo|gmo[\s-]free|low[\s-](?:carb|sugar|fat)|high[\s-](?:in[\s-])?(?:protein|fib(?:er|re))|plant[\s-]based|crisp|crispy|crunchy|chewy|soft|tasty|delicious|healthy|nutritious|fresh|light|contains?|made|baked|prepared|creamy|rich|smooth|sweet|salty|in an?\s+(?:kitchen|facility|bakery)|dedicated|facility)(?![\p{L}\d'’])/giu;
+const ONLY_SIGNS = /^(?:[\s,;.!()|/&•·*✓✔✅–—™®%-]|(?![❌✖🚫⛔➖👎])\p{Extended_Pictographic}|\p{Variation_Selector})*$/u;
+/** Next to a list of claims these words make it a list of choices, or of other products. */
+const A_CHOICE = /\b(?:classic|regular|original|traditional|normal|choose|choice|options?|versions?|variet(?:y|ies)|types?|available|menu|categor\w+|collections?|flavou?rs|shop|tags|sizes?|also|see|related|more|other)\b|:\s*$|^\W*(?:no|not|none|false|n\/a)\b|[✗✘❌]/i;
+const SENTENCES = /(?<=[.!?])\s+|\s*\n\s*/, NEW_LINE = /<\/?(?:p|div|li|ul|ol|br|h\d|tr|table|section)\b[^<>]*>|\r?\n/gi, WORD = /\p{L}[\p{L}\d'’]*/gu;
+const MANY_THINGS = /\b(?:kits?|bundles?|sets?|hampers?|baskets?|assort\w*|variety|samplers?|box(?:es)?|platters?|packs?|capsules?|caps|soft\s?gels?|tablets?|bags?|tins?|jars?|bottles?)\b/i;
+/** The words of what it is called, before "with", and the last of them comes first: "bread" and "white" of "White Bread with Seeds". A set is more than one thing, so it has none. */
+const ownWords = (title: string): string[] => MANY_THINGS.test(title) ? [] : (title.split(/[+&,(|/–—:]|\s-\s|\b(?:with|and)\b/i)[0].match(WORD) ?? []).slice(0, 12).map((word) => one(word.toLowerCase())).reverse();
+/** "This granola is certified gluten free", not "our gluten free granola is delicious". After another sentence "this" and "these" can be about what that one names. */
+function saysOnlyThat(said: string, own: readonly string[], first: boolean): boolean {
+  const its: string[] = []; let claim = -1, last = -1;
+  const rest = said.replace(CLAIM, (words, ...more) => { if (claim < 0) claim = more.find((at) => typeof at === "number")!; return " ".repeat(words.length); });
+  const left = rest.replace(PLAINLY, (words) => " ".repeat(words.length)).replace(WORD, (word, at: number) => { const it = one(word.toLowerCase()); if (it !== "product" && !own.includes(it)) return word; its.push(it); last = at; return " "; });
+  const verb = rest.search(/\b(?:is|are)\b/i);
+  return ONLY_SIGNS.test(left) && (its.length ? (its.includes("product") || its.includes(own[0])) && last < verb && verb < claim : first || !/\b(?:this|these)\b/i.test(rest));
+}
+export function promised(description: string, title: string): string {
+  const lines = textOf(description.slice(0, 50_000).replace(NEW_LINE, "\n")).split(SENTENCES).filter((said) => /\S/.test(said)), own = ownWords(title), out: string[] = [];
+  let before = "", run: string[] = [];
+  // Claims that stand together count together, by the words before and after them.
+  for (const [at, line] of [...lines, ""].entries()) {
+    const said = spoken(line.slice(0, 401)).replace(at ? /^$/ : /^\s*it(?: is|['’]s)\b/i, " "), found = said.length > 400 ? [] : [...said.matchAll(CLAIM)];
+    if (found.length && found.every((claim) => counts(claim[0], claim.index, said)) && saysOnlyThat(said, own, at === 0)) { run.push(...found.map(([claim]) => claim)); continue; }
+    if (!A_CHOICE.test(before) && !A_CHOICE.test(line)) out.push(...run);
+    run = []; before = line;
+  }
+  return out.join(", ");
+}
 /** What a description says about what is in it. All of it counts, however it is said, because a shop sends no label: only what stands beside the product goes. */
 export const contentsOf = (description: string): string[] =>
   inIt(textOf(description)).split(ENDS).map((said) => CONTENTS.test(said) ? said : apart(said)).filter(Boolean);
