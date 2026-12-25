@@ -71,6 +71,8 @@ const ASKS_ORDER = any(`\\b(?:did|has|have)\\s(?:it|they|that|(?:my|the)\\s(?:[\
 const CAN_YOU = any(`\\b(?:can|could|will|(?:would|do)(?=[^.?!]*\\bfor\\s(?:me|us)\\b))\\syou\\s(?:\\w+\\s)?(?:(?:re-?)?order|buy|purchase|pay|shop)\\b(?!${SORT}|[^.?!]*\\sby\\s)`);
 /** Only the card shows these, and the coach does not see it: "The second one." and "4.8 stars" are made up. */
 const ASKS_CARD = /\b(?:in stock|still (?:available|there)|any left|sold out|who (?:sells|has) (?:it|them|the|that)|cheaper|cheapest|reviews?|ratings?|rated|stars|discounts?|coupons?|on sale|how (?:fast|soon) (?:is|are|does|do|will|can) (?:it|they|that|I)\b[^.?!]*\b(?:here|arrive|come|ship|get)|ships?|shipping|deliver\w*)\b/i, FROM_CARD = /\b(?:shipping|delivery)\s(?:is|costs|takes)\b|\b(?:free shipping|ships free|in stock)\b|^\W*(?:(?:yes|sure|it is)\W+)*(?:the\s(?:first|second|third|last|other|top)(?:\sone)?\b|(?:it|they)\s(?:does|do|is|are)(?:\s(?:the )?(?:cheaper|cheapest))?\W*$)|\b\d(?:\.\d)?\s(?:stars|out of)\b/i;
+/** Also without a card nobody looked at a shop: "Yes, 20 % off." and "Tomorrow before noon." are made up. */
+const ASKS_DEAL = /\b(?:discounts?|coupons?|vouchers?|promo(?:tion)?\s?codes?|on sale|in stock|sold out|how (?:fast|soon) (?:can|will|do) (?:I|we) (?:get|have) (?:it|that|them|one|these|those))\b/i;
 /** Right after the card also "did it go through?", "did you get it?", "is it coming?" and "cancel it". */
 const ASKS_AFTER = /\b(?:did|has) (?:it|that|this|they|everything) (?:\w+ )?(?:go(?:ne)? through|work(?:ed)?|ship|arrive)\b|\b(?:did|have) you (?:\w+ )?(?:get|got|do|done|send|sent|take|taken) (?:it|that|them|one|me|care)\b|\b(?:is|are|will|am|when(?:'s| is| will| does)) (?:it|that|they|I) (?:\w+ )?(?:com(?:e|ing)(?! (?:with|from|in)\b)|arriv(?:e|ing)|done|paid(?! (?:leave|up)\b)|mine|here|getting it|be here)\b|^\W*(?:all )?(?:paid|done|set)\W*\?|\bcancel (?:it|that|them)\b/i;
 /** "Did it go through?" asks after a purchase also a few messages after the card. */
@@ -85,7 +87,9 @@ const DENIED = /\b(?:not|never|nothing|cannot|no|once|until|before|when|after|if
 const NO_FRYER = "(?!\\s(?:(?:for|at)\\s\\d|in\\sone\\b))", MY_CART = any(`${ME}${TO_CART}cart\\b`, `${ME}${TO_CART}your\\s(?:\\w+\\s)?basket\\b`), CART = any(`(?:${ME}|^\\W*(?:now\\s|just\\s)?)${TO_CART}(?:cart|basket)\\b${NO_FRYER}`), IN_CART = any(`\\bin\\s(?:the|your)\\s(?:[\\w'’-]+\\s)?(?:cart|basket)\\b${NO_FRYER}`, "\\b(?:cart|basket)\\s(?:now\\s)?has\\b");
 /** "Got you one: squats 3 x 10" and "Coming up: rows and presses" to "get me a dumbbell workout" give what they asked for: a workout, a plan, a recipe or a meal is no purchase. */
 const GOT_YOU = /\bgot\syou\b(?!\s(?:[\w'’-]+\s){0,4}?(?:tubs?|bottles?|packs?|jars?|box(?:es)?|bags?|cases?|pairs?)\b)|\bcoming\s(?:right\s)?up\b/gi, OF_COACH = /\b(?:workouts?|sessions?|routines?|programs?|circuits?|warm-?\s?ups?|stretch\w*|exercises?|plans?|recipes?|smoothies?|meals?|breakfasts?|lunch(?:es)?|dinners?|snacks?|ideas?|tips?)\b/i, WITH_SETS = /:[^]*\b\d+\s?(?:[x×]\s?\d|sets?\b|reps?\b|rounds?\b|k?cal\b|g\s(?:of\s)?protein\b)/i;
-const gives = (said: string, sentence: string) => WITH_SETS.test(sentence) || (OF_COACH.test(said) && !/\b(?:buy|(?:re-?)?order|purchase|restock|cart|basket)\b/i.test(said));
+/** "Creatine for my workouts" and "protein bars as a snack" are still something to buy. */
+const WHAT_FOR = /\b(?:for|before|after|during|between|as|with)\s[^.?!,]*/gi;
+const gives = (said: string, sentence: string) => WITH_SETS.test(sentence) || (OF_COACH.test(said.replace(WHAT_FOR, " ")) && !/\b(?:buy|(?:re-?)?order|purchase|restock|cart|basket)\b/i.test(said));
 /** `card`: the chat has a card with products. `acted`: the turn did something. `listed`: it put something on the shopping list, which some call their basket. */
 export type BuyTalk = { said: string; before?: string | null; card?: boolean; acted?: boolean; listed?: boolean };
 /** Is what they say now about the card further up? Right after it also "the vanilla", "thanks" and "did it go through?", but not "how do I cook chicken in the air fryer?". */
@@ -114,7 +118,7 @@ export function doubtsBuy(text: string, talk: BuyTalk): boolean {
   const { said, before, acted = false } = talk;
   if (claimsBought(text, talk)) return true;
   if (acted || (TOLD.test(said) && !asksToBuy(said)) || ASKS_BACK.test(text) || DENIES.test(text)) return false;
-  return asked(said, REQUEST) || (GO.test(said) && words(said) <= 4 && REQUEST.test(before ?? "")) || IS_IT_BOUGHT.test(said) || ASKS_ORDER.test(said) || (onCard(talk) && (picks(said) || ASKS_AFTER.test(said) || WHEN.test(text))) || ((asked(said, NEEDS) || onCard(talk)) && VAGUE.test(text)) || (talk.card === true && ASKS_CARD.test(said)) || (inTheTalk(talk) && CAN_CLAIM.test(text)) || OUT_OF_NOWHERE.test(text);
+  return asked(said, REQUEST) || (GO.test(said) && words(said) <= 4 && REQUEST.test(before ?? "")) || IS_IT_BOUGHT.test(said) || ASKS_ORDER.test(said) || (onCard(talk) && (picks(said) || ASKS_AFTER.test(said) || WHEN.test(text))) || ((asked(said, NEEDS) || onCard(talk)) && VAGUE.test(text)) || ((talk.card === true && ASKS_CARD.test(said)) || ASKS_DEAL.test(said)) || (inTheTalk(talk) && CAN_CLAIM.test(text)) || OUT_OF_NOWHERE.test(text);
 }
 /** "No problem, Friday it is", "Okay, used it". */
 const VAGUE = /\b(?:done|sent|sorted|used it|got (?:it|you)|goes there|on it|no problem|handled|(?:it|that)(?:['’]s| is) in|cancell?ed|today|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day|in (?:an?|two|three|\d+) (?:days?|weeks?))\b|^\W*yes\W*$/i;
