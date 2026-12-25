@@ -14,7 +14,7 @@ import { resolveDay } from "@/lib/resolve";
 import { listPantry } from "@/lib/shopping-client";
 import { pantryAmountCounts } from "@/lib/shopping/focus";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
-import { usesMetric, type LikedFood, type PlannedPart } from "@/lib/shopping/week/foods";
+import { usesMetric, weekKey, type LikedFood, type PlannedPart } from "@/lib/shopping/week/foods";
 import { loadStore } from "@/lib/store";
 import { todayResolveInputs } from "@/lib/today/resolve-inputs";
 import type { ResolvedDay, RuleMark, Store } from "@/lib/types";
@@ -78,7 +78,11 @@ export async function readWeek(account: AccountHandle, today: string): Promise<W
   const admitted = open ? Object.values(open.foods) : undefined;
   const avoids = localAvoids(foods), markOf = (name: string) => componentRuleMark({ name }, foods, view, admitted);
   const roleOf = (name: string) => all.find((f) => f.status !== "avoid" && sameBaseName(f.name, name))?.role ?? null;
-  const like = (why: LikedFood["why"]) => (name: string): LikedFood => ({ name, why, role: roleOf(name), mark: markOf(name) });
+  // The rule check clears a whole family. Here the food itself must be the checked one: "Milk, oat" says nothing of "Milk, whole".
+  const checked = new Set([...all.filter((f) => view?.ids.has(f.id)), ...(admitted ?? [])].map((f) => weekKey(f.name)));
+  const likedMark = (name: string): RuleMark | null => markOf(name) ?? (checked.has(weekKey(name)) ? null
+    : { verdict: "unknown", reason: `${name} could not be checked against your food rules yet.` });
+  const like = (why: LikedFood["why"]) => (name: string): LikedFood => ({ name, why, role: roleOf(name), mark: likedMark(name) });
   const newest = (a: Food, b: Food) => b.updatedAt.localeCompare(a.updatedAt) || a.name.localeCompare(b.name);
   const liked = [
     ...favorites.filter((r) => r.kind === "food" && r.name.trim()).map((r) => r.name).map(like("starred")),

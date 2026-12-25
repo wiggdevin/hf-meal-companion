@@ -31,20 +31,37 @@ export type WeekFlowProps = {
   /** The list the foods go on. Null starts a new list from `draft`. */
   periodId: string | null; draft: ShoppingDraft; lines: readonly ShoppingLine[];
   store: SavedStore | null; stores: readonly SavedStore[]; overrides?: ReadonlyMap<string, Aisle>;
+  /** False while the page has not read the list of `periodId`: its lines are then not known, and none can move. */
+  loaded?: boolean;
+  /** True while a sheet that was closed still saves: the foods wait, so none is added twice. */
+  waiting?: boolean;
+  /** Answers with the lines that did not move. */
   onStoreForLines: (lines: ShoppingLine[], placeId: string) => Promise<readonly ShoppingLine[]>;
-  /** The list to show now. `open` is false when the sheet was closed before the answer came. */
-  onSaved: (periodId: string, open: boolean) => void; onClose: () => void;
+  /** The list to show now. */
+  onSaved: (periodId: string) => void;
+  onClose: () => void;
+  /** The sheet closes while it saves. The save goes on, and `onLater` says how it ended. */
+  onStillSaving: () => void; onLater: (end: LateEnd) => void;
   read?: typeof readWeek; places?: PlacesPort; ports?: SavePorts;
 };
+/** `problem` is null when everything was saved. `retry` is the step where the person can go on. */
+export type LateEnd = { periodId: string | null; problem: string | null; retry: WeekStep };
 /** One press of "Make my list". A second try sends exactly this again, so no food is saved twice or in two shapes. */
 type Attempt = { rows: WeekPick[]; at: PlaceStore | null; draft: ShoppingDraft };
 const TITLE: Readonly<Record<WeekStep, string>> = { foods: "This week's foods", store: "Your store", ready: "Your list is ready" };
 const STEPS: readonly WeekStep[] = ["foods", "store", "ready"];
+const NAMES_MAX = 3;
+/** "Kale, Tofu and 4 more" */
+const named = (names: readonly string[]) => {
+  const rest = names.length - NAMES_MAX, all = rest > 0 ? [...names.slice(0, NAMES_MAX), `${rest} more`] : [...names];
+  return all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`;
+};
+const didNotMove = (count: number, store: string) => `${count} ${count === 1 ? "food" : "foods"} did not move to ${store}.`;
 type Chosen = { id: string; name: string; lat: number | null; lon: number | null };
 
 /** One sheet for the whole shop. Its steps take each other's place: nothing ever opens on top of it. */
 export default function WeekFlow({ account, country, today, start, periodId, draft, lines, store, stores, overrides,
-  onStoreForLines, onSaved, onClose, read = readWeek, places, ports }: WeekFlowProps) {
+  loaded = true, waiting = false, onStoreForLines, onSaved, onClose, onStillSaving, onLater, read = readWeek, places, ports }: WeekFlowProps) {
   const reduce = useReducedMotion(), body = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState<WeekStep>(start), [days, setDays] = useState(7), [people, setPeople] = useState(draft.people);
   const [known, setKnown] = useState<WeekKnown | null>(null), [parts, setParts] = useState<PlannedPart[] | null>(null);
@@ -72,6 +89,8 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
     known.parts(days).then((rows) => { if (live) setParts(rows); }, () => { if (live) setFailed(true); });
     return () => { live = false; };
   }, [attempt, days, known]);
+  const [own, setOwn] = useState<ReadonlySet<string>>(() => new Set());
+  const trip = search.phase.kind === "map" ? pickTrip(search.phase.stores, new Set(stores.map((s) => s.placeId)), wanted ?? chosen?.id) : null;
   // The pressed button is gone after a step: the keyboard and the screen reader go on at the top of the new one.
   const title = left ? "Almost there" : TITLE[step], shown = useRef(title);
   useEffect(() => {
@@ -79,43 +98,68 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
     shown.current = title;
     body.current?.closest(".sheet-body")?.scrollTo?.({ top: 0 }); body.current?.focus({ preventScroll: true });
   }, [title]);
+  // Inside the store step a tap can also take its own button away. Then nothing has the focus, and it comes back here.
+  const place = `${search.phase.kind}:${trip?.main.id ?? ""}`, was = useRef(place);
+  useEffect(() => {
+    if (was.current === place) return;
+    was.current = place;
+    if (document.activeElement === document.body) body.current?.focus({ preventScroll: true });
+  }, [place]);
 
-  // The foods on the list when the sheet opened: what this sheet saves itself must not change its own ticks.
-  const [listed] = useState(() => lines.map((l) => l.name));
+  // What this sheet saves itself must not change its own ticks.
+  const listed = useMemo(() => lines.map((l) => l.name).filter((name) => !own.has(name)), [lines, own]);
   // Without the food rules nothing is offered, also when an earlier read went well.
-  const week = useMemo(() => (known && parts && !failed ? weekFoods({ parts, liked: known.liked, avoid: known.avoid, pantry: known.pantry,
-    listed, people, metric: known.metric, overrides }) : null), [failed, known, listed, overrides, parts, people]);
+  const week = useMemo(() => (known && parts && !failed && !waiting ? weekFoods({ parts, liked: known.liked, avoid: known.avoid, pantry: known.pantry,
+    listed, people, metric: known.metric, overrides }) : null), [failed, known, listed, overrides, parts, people, waiting]);
   const all = week ? [...week.foods, ...week.more] : [];
   const isPicked = (food: WeekFood) => choice.get(food.key) ?? food.ticked;
   const picks = all.filter(isPicked), picked = new Set(picks.map((f) => f.key));
-  const trip = search.phase.kind === "map" ? pickTrip(search.phase.stores, new Set(stores.map((s) => s.placeId)), wanted ?? chosen?.id) : null;
   const open = lines.filter((l) => !l.checked);
 
-  const go = (next: WeekStep) => {
+  /** `mayLocate`: only a button that says "near me" may ask the phone where it is. */
+  const go = (next: WeekStep, mayLocate = false) => {
     setProblem(null); setStep(next);
-    if (next === "store" && (search.phase.kind === "idle" || search.phase.kind === "off")) search.start(true);
+    if (next === "store" && (search.phase.kind === "idle" || search.phase.kind === "off")) search.start(mayLocate);
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the sheet opens
   useEffect(() => { if (start === "store") search.start(true); }, []);
-  /** What did save is on the list: the page shows it, so the next try does not offer it again. */
-  const report = () => {
-    const made = job.current;
-    if (made?.periodId && (made.done.size > 0 || made.periodId !== periodId)) onSaved(made.periodId, mounted.current);
-  };
-  // A save on its way goes on without the sheet, and reports when it is done.
-  const close = () => { if (!saved && !busy) report(); onClose(); };
+  /** The list that holds what did save, or null when nothing did. */
+  const madeList = () => { const made = job.current; return made?.periodId && (made.done.size > 0 || made.periodId !== periodId) ? made.periodId : null; };
+  // What did save is on the list: the page shows it, so the next try does not offer it again. A save on its way goes on.
+  const close = () => { const made = saved || busy ? null : madeList(); if (made) onSaved(made); if (busy) onStillSaving(); onClose(); };
+  const later = (problem: string | null, retry: WeekStep = "foods") => onLater({ periodId: madeList(), problem, retry });
   const forget = (placeId: string) => void removeStore(account, placeId).then(() => { if (mounted.current) setFull(false); },
     (c) => { if (mounted.current) setProblem(errMsg(c, "That store wasn't removed. Try again.")); });
 
+  const keep = async (at: PlaceStore) => { await saveStore(account, { placeId: at.id, name: at.name, lat: at.lat, lon: at.lon }); };
+  /** The foods are saved. What was open on the list before goes to the same store, and the list is ready. */
+  async function land(at: PlaceStore | null) {
+    const id = job.current?.periodId ?? periodId;
+    if (job.current && id && mounted.current) onSaved(id);
+    // A list made new because the old one was deleted has no lines from before.
+    const move = at && id === periodId ? open.filter((l) => l.storePlaceId !== at.id) : [];
+    let missed = at && move.length ? await onStoreForLines(move, at.id) : [];
+    if (at && missed.length) {
+      // The store may be gone from the account, removed on another device: keep it again, once.
+      await keep(at); missed = await onStoreForLines([...missed], at.id);
+    }
+    const problem = missed.length ? didNotMove(missed.length, at!.name) : null;
+    if (!mounted.current) { later(problem, "store"); return; }
+    setChosen(at && { id: at.id, name: at.name, lat: at.lat, lon: at.lon });
+    if (problem) { setProblem(`${problem} Try again.`); return; }
+    setStep("ready");
+  }
   async function finish(at: PlaceStore | null) {
     if (busy) return;
+    if (!loaded && periodId) { onSaved(periodId); setProblem("Your list did not load yet. Try again."); return; }
     setBusy(true); setProblem(null); setFull(false); setProgress(job.current?.done.size ?? 0);
+    let foodsIn = start !== "foods" || saved !== null;
     try {
-      const keep = async (store: PlaceStore) => { await saveStore(account, { placeId: store.id, name: store.name, lat: store.lat, lon: store.lon }); };
       if (at && !stores.some((s) => s.placeId === at.id)) await keep(at);
-      if (start === "foods" && !saved) {
+      if (!foodsIn) {
         const now = tried.current ??= { at, draft: { ...draft, startDate: today, endDate: addDays(today, days - 1), people },
           rows: picks.map((f): WeekPick => ({ name: f.name, note: weekNote(f), suggested: f.ticked })) };
+        setOwn(new Set(now.rows.map((r) => r.name)));
         const send = () => saveWeek({ account, job: job.current ??= newSaveJob(periodId), picks: now.rows, storePlaceId: now.at?.id ?? null,
           ports, draft: now.draft, onProgress: (n) => { if (mounted.current) setProgress(n); } });
         let result: Awaited<ReturnType<typeof saveWeek>>;
@@ -125,44 +169,42 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
           if (result.block === "list_gone") { job.current = newSaveJob(null); result = await send(); }
           else if (result.block === "store_gone" && now.at) { await keep(now.at); result = await send(); }
         } catch (cause) {
-          if (mounted.current) setLeft({ rows: now.rows.filter((p) => !job.current?.done.has(p.name)), of: now.rows.length }); else report();
+          if (mounted.current) setLeft({ rows: now.rows.filter((p) => !job.current?.done.has(p.name)), of: now.rows.length });
           throw cause;
         }
-        if (!mounted.current) { report(); return; }
+        if (!mounted.current && result.failed.length) { later(`These foods were not saved: ${named(result.failed.map((r) => r.name))}.`); return; }
         if (result.failed.length) { setLeft({ rows: result.failed, of: now.rows.length }); return; }
-        setLeft(null); setSaved(now.rows);
+        setLeft(null); setSaved(now.rows); foodsIn = true;
       }
-      const move = at ? open.filter((l) => l.storePlaceId !== at.id) : [];
-      const missed = at && move.length ? await onStoreForLines(move, at.id) : [];
-      if (!mounted.current) return;
-      setChosen(at && { id: at.id, name: at.name, lat: at.lat, lon: at.lon });
-      const id = job.current?.periodId ?? periodId;
-      if (id) onSaved(id, true);
-      if (missed.length) { setProblem(`${missed.length} ${missed.length === 1 ? "food" : "foods"} did not move to ${at!.name}. Try again.`); return; }
-      setStep("ready");
+      await land(at);
     } catch (cause) {
-      if (!mounted.current) return;
+      if (!mounted.current) {
+        if (foodsIn) later("Your store was not changed.", "store");
+        else later(job.current?.done.size ? "Some of your foods were not saved." : "Your foods were not saved.");
+        return;
+      }
       if (cause instanceof StoreRequestFailed && cause.code === "store_limit") setFull(true);
       else setProblem(errMsg(cause, "That did not save. Try again."));
     } finally { if (mounted.current) setBusy(false); }
   }
   /** Goes on with the foods that did save. */
-  function leaveOut() {
+  async function leaveOut() {
     const now = tried.current, made = job.current;
-    if (!now || !made?.periodId) return;
-    setSaved(now.rows.filter((r) => made.done.has(r.name))); setLeft(null); setProblem(null);
-    setChosen(now.at && { id: now.at.id, name: now.at.name, lat: now.at.lat, lon: now.at.lon });
-    onSaved(made.periodId, true); setStep("ready");
+    if (!now || !made?.periodId || busy) return;
+    setBusy(true); setSaved(now.rows.filter((r) => made.done.has(r.name))); setLeft(null); setProblem(null);
+    try { await land(now.at); } catch (cause) {
+      if (mounted.current) setProblem(errMsg(cause, "That did not save. Try again.")); else later("Your store was not changed.", "store");
+    } finally { if (mounted.current) setBusy(false); }
   }
 
   // The page reads the list again after a save. Until it has, the new foods are counted here.
   const onPage = new Set(lines.map((l) => l.name));
   const names = [...open.map((l) => l.name), ...(saved ?? []).map((r) => r.name).filter((n) => !onPage.has(n))];
-  const place = search.country ?? (chosen?.lat != null && chosen.lon !== null && inNorthAmerica(chosen.lat, chosen.lon) ? "US" : null);
+  const shopCountry = search.country ?? (chosen?.lat != null && chosen.lon !== null && inNorthAmerica(chosen.lat, chosen.lon) ? "US" : null);
   const some = left !== null && left.rows.length < left.of;
   const foodsFooter = <div className="flex items-center justify-between gap-3">
     <span className="text-body font-semibold tabular-nums text-charcoal" aria-live="polite">{picks.length} {picks.length === 1 ? "food" : "foods"}</span>
-    <Button variant="primary" disabled={!picks.length} onClick={() => go("store")}>{search.known ? "Next: your store" : "Find a store near me"}</Button>
+    <Button variant="primary" disabled={!picks.length} onClick={() => go("store", !search.known)}>{search.known ? "Next: your store" : "Find a store near me"}</Button>
   </div>;
   const storeFooter = <div className="flex flex-col gap-1">
     {trip && <Button variant="primary" block status={busy ? "pending" : "idle"} onClick={() => void finish(trip.main)}>
@@ -175,7 +217,7 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
 
   const leftFooter = <>
     <Button variant="primary" block status={busy ? "pending" : "idle"} onClick={() => void finish(tried.current?.at ?? null)}>Try again</Button>
-    {some && <Button variant="quiet" block disabled={busy} onClick={leaveOut}>Go on without them</Button>}
+    {some && <Button variant="quiet" block disabled={busy} onClick={() => void leaveOut()}>Go on without them</Button>}
   </>;
 
   return <Sheet title={title} onClose={close}
@@ -197,11 +239,11 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
           onRetry={() => { setFailed(false); setKnown(null); setParts(null); setAttempt((n) => n + 1); }}
           onPick={(key) => setChoice((cur) => new Map(cur).set(key, !picked.has(key)))}
           people={people} peopleMax={MAX_DINERS} onPeople={setPeople} days={days} daysMax={WEEK_DAYS_MAX} onDays={setDays} />}
-        {step === "store" && <StepStore phase={search.phase} trip={trip} saved={stores} country={place} area={search.area} full={full}
+        {step === "store" && <StepStore phase={search.phase} trip={trip} saved={stores} country={shopCountry} area={search.area} full={full}
           newFoods={start === "foods" && !saved} askCountry={!country} onRetry={() => search.start(false)}
           onPick={(id) => { setWanted(id); setFull(false); setProblem(null); }} onForget={forget}
           onLocate={search.locate} onFind={search.find} onAsk={search.ask} />}
-        {step === "ready" && <StepReady count={names.length} country={place} store={chosen} text={names.join("\n")} onChangeStore={() => go("store")} />}
+        {step === "ready" && <StepReady count={names.length} country={shopCountry} store={chosen} text={names.join("\n")} onChangeStore={() => go("store", !chosen)} />}
       </motion.div>}
     </div>
   </Sheet>;

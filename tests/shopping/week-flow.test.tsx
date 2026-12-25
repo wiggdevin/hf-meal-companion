@@ -53,7 +53,7 @@ const savePorts = () => ({
 });
 const settle = () => act(async () => { await new Promise((r) => { setTimeout(r, 0); }); });
 async function mount(over: Partial<WeekFlowProps> = {}, places = findPlaces()) {
-  const calls = { onSaved: vi.fn(), onClose: vi.fn(), onStoreForLines: vi.fn<WeekFlowProps["onStoreForLines"]>(async () => []), places, ports: savePorts() };
+  const calls = { onSaved: vi.fn(), onClose: vi.fn(), onStillSaving: vi.fn(), onLater: vi.fn(), onStoreForLines: vi.fn<WeekFlowProps["onStoreForLines"]>(async () => []), places, ports: savePorts() };
   const plan = known(), read = async () => plan;
   render(<WeekFlow account={bindAccount("u1")} country="US" today={TODAY} start="foods" periodId={null} draft={defaultShoppingDraft(TODAY, "UTC")}
     lines={[]} store={null} stores={[]} read={read} {...calls} {...over} />);
@@ -192,7 +192,7 @@ describe("saving the list", () => {
     expect(m.ports.create.mock.calls.map(([draft]) => [draft.startDate, draft.endDate, draft.people])).toEqual([[TODAY, "2026-12-20", 1]]);
     expect(sent(m.ports)).toEqual(week("n/2"));
     expect(m.ports.add.mock.calls[1][4]).toEqual({ note: "About 3.5 lb cooked · 7 meals", storePlaceId: "n/2", suggested: true });
-    expect([m.onSaved.mock.calls, m.onClose.mock.calls]).toEqual([[["list-1", true]], []]);
+    expect([m.onSaved.mock.calls, m.onClose.mock.calls]).toEqual([[["list-1"]], []]);
     sheet("Your list is ready"); expect(screen.getByText("3 things to get at Alder Market")).toBeTruthy();
   });
 
@@ -209,7 +209,7 @@ describe("saving the list", () => {
   it("goes on without the foods that did not save, but only when some did", async () => {
     const m = await mount(); m.ports.add.mockImplementationOnce(offline); await tap(NEXT); await tap("Make my list");
     await tap("Go on without them"); sheet("Your list is ready");
-    expect([m.onSaved.mock.calls, screen.getByText("2 things to get at Alder Market")]).toEqual([[["list-1", true]], expect.anything()]);
+    expect([m.onSaved.mock.calls, screen.getByText("2 things to get at Alder Market")]).toEqual([[["list-1"]], expect.anything()]);
     cleanup(); const none = await mount(); none.ports.add.mockImplementation(offline); await tap(NEXT); await tap("Make my list"); sheet("Almost there");
     expect([said().startsWith("Your foods did not save."), screen.queryByRole("button", { name: "Go on without them" })]).toEqual([true, null]);
   });
@@ -218,6 +218,9 @@ describe("saving the list", () => {
     const answer = (status: number) => async () => { throw new ShoppingRequestFailed("gone", status); };
     const m = await mount({ periodId: "old-list" }); m.ports.add.mockImplementationOnce(answer(404)); await tap(NEXT); await tap("Make my list"); sheet("Your list is ready");
     expect([m.ports.create.mock.calls.length, sent(m.ports).filter(([list]) => list === "list-1").map(([, name]) => name).sort()]).toEqual([1, ["Broccoli", "Chicken breast", "Eggs"]]);
+    // The old lines went with the old list: none of them is moved.
+    cleanup(); const o = await mount({ periodId: "old-list", lines: [shopLine({ name: "Milk" })] }); o.ports.add.mockImplementationOnce(answer(404));
+    await tap(NEXT); await tap("Make my list"); sheet("Your list is ready"); expect(o.onStoreForLines).not.toHaveBeenCalled();
     cleanup(); fx.saveStore.mockClear(); const n = await mount(); n.ports.add.mockImplementationOnce(answer(422)); await tap(NEXT); await tap("Make my list");
     sheet("Your list is ready"); expect([fx.saveStore.mock.calls.length, n.ports.create.mock.calls.length]).toEqual([2, 1]);
   });
@@ -235,16 +238,52 @@ describe("saving the list", () => {
   it("shows the list it began when the sheet is closed after a part was saved", async () => {
     const m = await mount(); m.ports.add.mockImplementationOnce(offline); await tap(NEXT); await tap("Make my list");
     fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0]);
-    expect([m.onSaved.mock.calls, m.onClose.mock.calls.length]).toEqual([[["list-1", true]], 1]);
+    expect([m.onSaved.mock.calls, m.onClose.mock.calls.length, m.onStillSaving.mock.calls.length]).toEqual([[["list-1"]], 1, 0]);
+  });
+
+  it("moves what was already on the list too when it goes on without the foods that did not save", async () => {
+    const milk = shopLine({ name: "Milk", storePlaceId: "n/2" }), m = await mount({ periodId: "list-7", lines: [milk] });
+    m.ports.add.mockImplementationOnce(offline); await tap(NEXT); await tap("Pin Birch Foods"); await tap("Make my list"); await tap("Go on without them");
+    expect([m.onStoreForLines.mock.calls, screen.getByText("3 things to get at Birch Foods")]).toEqual([[[[milk], "n/3"]], expect.anything()]);
   });
 
   it("shows the list it makes also when the sheet is closed before the answer comes", async () => {
-    const m = await mount({ onClose: () => cleanup() }), made = await m.ports.create.getMockImplementation()!(defaultShoppingDraft(TODAY, "UTC"), "id");
+    const m = await mount({ onClose: () => cleanup() }), late = m.onLater, made = await m.ports.create.getMockImplementation()!(defaultShoppingDraft(TODAY, "UTC"), "id");
     let answer = () => {}; m.ports.create.mockImplementation(() => new Promise((resolve) => { answer = () => resolve(made); }));
     await tap(NEXT); await tap("Make my list"); fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0]);
     await act(async () => { answer(); }); await settle();
     expect(sent(m.ports)).toEqual(week("n/2"));
-    expect(m.onSaved.mock.calls).toEqual([["list-1", false]]);
+    expect([m.onStillSaving.mock.calls.length, m.onSaved.mock.calls, late.mock.calls]).toEqual([1, [], [[expect.objectContaining({ periodId: "list-1", problem: null })]]]);
+  });
+
+  it("says what is missing when a save fails after the sheet was closed", async () => {
+    /** Closes the sheet while the first answer is on its way, then lets that answer come. */
+    const closedWhile = async (hold: (m: Awaited<ReturnType<typeof mount>>, wait: Promise<void>) => void, over: Partial<WeekFlowProps> = {}) => {
+      const m = await mount({ onClose: () => cleanup(), ...over }); let answer = () => {}; hold(m, new Promise((r) => { answer = () => r(); }));
+      await tap(over.start === "store" ? "Shop here" : NEXT); if (over.start !== "store") await tap("Make my list");
+      fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0]); await act(async () => { answer(); }); await settle();
+      return m.onLater.mock.calls;
+    };
+    expect(await closedWhile((m, wait) => m.ports.create.mockImplementation(async () => { await wait; return offline(); })))
+      .toEqual([[{ periodId: null, problem: "Your foods were not saved.", retry: "foods" }]]);
+    expect(await closedWhile((m, wait) => m.ports.add.mockImplementationOnce(async () => { await wait; return offline(); })))
+      .toEqual([[{ periodId: "list-1", problem: "These foods were not saved: Broccoli.", retry: "foods" }]]);
+    expect(await closedWhile((m, wait) => m.onStoreForLines.mockImplementation(async (lines) => { await wait; return lines; }),
+      { start: "store", periodId: "list-7", lines: [shopLine({ name: "Milk" })] })).toEqual([[{ periodId: null, problem: "1 food did not move to Alder Market.", retry: "store" }]]);
+  });
+
+  it("offers nothing while a closed sheet still saves, then leaves what that one saved unticked", async () => {
+    const plan = known(), read = async () => plan, base = { read, ...findPlaces() }, props: WeekFlowProps = { account: bindAccount("u1"), country: "US", today: TODAY,
+      start: "foods", periodId: null, draft: defaultShoppingDraft(TODAY, "UTC"), lines: [], store: null, stores: [], read: base.read, onStoreForLines: async () => [],
+      onSaved: vi.fn(), onClose: vi.fn(), onStillSaving: vi.fn(), onLater: vi.fn() };
+    const view = render(<WeekFlow {...props} waiting />); await settle(); expect([ticks(), button(NEXT).disabled]).toEqual([{}, true]);
+    view.rerender(<WeekFlow {...props} periodId="list-1" lines={[shopLine({ name: "Broccoli" }), shopLine({ name: "Chicken breast" })]} />); await settle();
+    expect(ticks()).toMatchObject({ Broccoli: false, "Chicken breast": false, Eggs: true });
+  });
+
+  it("moves nothing on a list the page has not read, and reads it again", async () => {
+    const m = await mount({ start: "store", periodId: "list-7", loaded: false }); await tap("Shop here"); sheet("Your store");
+    expect([said(), m.onSaved.mock.calls, m.onStoreForLines.mock.calls]).toEqual(["Your list did not load yet. Try again.", [["list-7"]], []]);
   });
 
   it("makes no list when the store did not save, and frees a place when the account has 12 stores", async () => {
@@ -257,11 +296,12 @@ describe("saving the list", () => {
     await tap("Make my list"); expect(sent(m.ports)).toEqual(week("n/2"));
   });
 
-  it("moves the open lines of a list to the picked store, and says when one did not move", async () => {
+  it("moves the open lines of a list to the picked store, keeps a removed store again, and says when one still did not move", async () => {
     const lines = [shopLine({ name: "Milk" }), shopLine({ name: "Rice", storePlaceId: "n/2" }), shopLine({ name: "Tea", checked: true })];
     const read = vi.fn(async () => known()), m = await mount({ start: "store", periodId: "list-7", lines, read });
-    m.onStoreForLines.mockResolvedValueOnce([lines[0]]); await tap("Shop here"); sheet("Your store");
-    expect([m.onStoreForLines.mock.calls, said()]).toEqual([[[[lines[0]], "n/2"]], "1 food did not move to Alder Market. Try again."]);
+    m.onStoreForLines.mockResolvedValueOnce([lines[0]]).mockResolvedValueOnce([lines[0]]); await tap("Shop here"); sheet("Your store");
+    expect([m.onStoreForLines.mock.calls, fx.saveStore.mock.calls.length, said()])
+      .toEqual([[[[lines[0]], "n/2"], [[lines[0]], "n/2"]], 2, "1 food did not move to Alder Market. Try again."]);
     await tap("Shop here"); sheet("Your list is ready"); await tap("Start shopping");
     expect([read, m.ports.create, m.ports.add, m.onClose].map((f) => f.mock.calls.length)).toEqual([0, 0, 0, 1]);
   });
@@ -272,6 +312,12 @@ describe("the keyboard's place", () => {
     await mount(); expect(document.activeElement?.getAttribute("aria-label")).not.toBe("This week's foods");
     await tap(NEXT); expect(document.activeElement?.getAttribute("aria-label")).toBe("Your store");
     await tap("Make my list"); expect(document.activeElement?.getAttribute("aria-label")).toBe("Your list is ready");
+  });
+  it("comes back to the store step when a tap takes its own button away", async () => {
+    await mount({}, findPlaces({ locate: vi.fn<PlacesPort["locate"]>().mockResolvedValueOnce(null).mockResolvedValue({ lat: 37.76, lon: -122.42 }) })); await tap(NEXT);
+    const at = () => document.activeElement?.getAttribute("aria-label"), press = async (name: string) => { button(name).focus(); await tap(name); };
+    await press("Use my location"); expect([at(), screen.getByText("4 stores near you. Alder Market is picked.")]).toEqual(["Your store", expect.anything()]);
+    await press("Change"); expect([at(), button("Use my location")]).toEqual(["Your store", expect.anything()]);
   });
 });
 
@@ -298,5 +344,10 @@ describe("the ready step", () => {
     const m = await ready(); await tap("Change store"); sheet("Your store"); await tap("Pin Alder Market"); await tap("Shop here");
     expect(m.onStoreForLines.mock.calls.map(([lines, id]) => [lines.map((l) => l.name), id])).toEqual([[["Milk", "Rice"], "n/2"]]);
     sheet("Your list is ready"); expect(screen.getByText("2 things to get at Alder Market")).toBeTruthy();
+  });
+
+  it("does not ask the phone where it is for a store whose place is not known", async () => {
+    const old = savedAt(WHOLE, { lat: null, lon: null }), { places } = await mount({ start: "ready", periodId: "list-7", store: old, stores: [old], lines: [shopLine({ name: "Milk" })] });
+    await tap("Change store"); sheet("Your store"); expect([places.locate.mock.calls, button("Use my location")]).toEqual([[], expect.anything()]);
   });
 });

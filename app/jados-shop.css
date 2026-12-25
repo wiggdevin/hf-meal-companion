@@ -36,7 +36,7 @@
 .food-disc > img { width: 100%; height: 100%; object-fit: cover }
 .week-tick {
   display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 10px; color: var(--jados-ink);
-  box-shadow: inset 0 0 0 2px rgb(11 12 14 / 0.26); transition: background-color .18s, transform .22s var(--dash-ease) }
+  box-shadow: inset 0 0 0 2px rgb(11 12 14 / 0.26); transition: background-color 150ms ease, transform var(--dur-spring-snappy) var(--ease-spring-snappy) }
 .week-tick[data-on="true"] { background: var(--dash-hot); box-shadow: none }
 .tap:active > .week-tick { transform: scale(.84) }
 .week-ghost { display: block; height: 56px; border-radius: 18px; background: var(--color-fog); animation: week-ghost 1.4s ease-in-out infinite alternate }

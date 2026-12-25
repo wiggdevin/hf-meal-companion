@@ -26,7 +26,7 @@ import { newShoppingDraft } from "@/lib/shopping/week/draft";
 import { usesMetric } from "@/lib/shopping/week/foods";
 import { shopRows } from "@/lib/shopping/week/rows";
 import { loadStore } from "@/lib/store";
-import type { WeekStep } from "@/components/shopping/flow/WeekFlow";
+import type { LateEnd, WeekStep } from "@/components/shopping/flow/WeekFlow";
 
 const WeekFlow = lazySheet(() => import("@/components/shopping/flow/WeekFlow"), "This week's foods");
 const KitchenSheet = lazySheet(() => import("@/components/shopping/KitchenSheet"), "Your kitchen");
@@ -92,6 +92,8 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
   const [error, setError] = useState<string | null>(null);
   const [viewKey, setViewKey] = useState("new");
   const [flow, setFlow] = useState<{ start: WeekStep; savedTo?: string } | null>(null);
+  /** A save that goes on after its sheet was closed, and what it could not save. */
+  const [saving, setSaving] = useState(false), [late, setLate] = useState<LateEnd | null>(null);
   const [kitchenItem, setKitchenItem] = useState<string | null>(null);
   const s = useRef(freshRefs());
   const serials = useRef({ refresh: 0, selection: 0, newView: 0 });
@@ -202,7 +204,7 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
     const resetView = (nextOwner: AccountHandle | null) => {
       resetRefs();
       setOwner(nextOwner); setSnapshot(EMPTY_SNAPSHOT); setPeriods([]); setPantry([]);
-      setViewKey("new"); setFlow(null); setStatus("loading");
+      setViewKey("new"); setFlow(null); setSaving(false); setLate(null); setStatus("loading");
     };
     const ready = onAccountReady((account) => {
       flushDeletes(account);
@@ -285,11 +287,13 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
     refs.pendingCreate = promise;
     return promise;
   }
-  async function openList(account: AccountHandle, id: string | null) {
+  /** Answers false when the list did not load. */
+  async function openList(account: AccountHandle, id: string | null): Promise<boolean> {
     serials.current.selection += 1;
-    await refresh(account, id).catch((cause) => {
+    try { await refresh(account, id); return true; } catch (cause) {
       if (sameEpoch(account)) setError(errText(cause, "Could not open this list."));
-    });
+      return false;
+    }
   }
   async function createList(title: string | null, dates: { startDate: string; endDate: string }) {
     const account = accountHandle(), next = { ...newShoppingDraft(), ...dates, title, people: snapshot.period?.people ?? 1 };
@@ -416,8 +420,16 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
   const start = async (step: WeekStep) => {
     // Next week's or an old list is on screen: this week's foods go on this week's list, so show that one first.
     const now = step === "foods" && !covers ? currentShoppingPeriod(periods, today) : null;
-    if (now) await openList(owner, now.id);
-    if (mounted.current && sameEpoch(owner)) setFlow({ start: step });
+    // Without that list the foods would go on a second one for the same week.
+    if (now && !await openList(owner, now.id)) return;
+    if (mounted.current && sameEpoch(owner)) { setLate(null); setFlow({ start: step }); }
+  };
+  /** The sheet is closed and its save has ended: show the list it made, and say what is missing. */
+  const onLater = async (end: LateEnd) => {
+    const mine = () => mounted.current && sameEpoch(owner);
+    if (mine() && end.periodId) await openList(owner, end.periodId);
+    if (!mine()) return;
+    setSaving(false); setLate(end.problem ? end : null);
   };
   const open = flow ?? (sheet === "week" ? { start: "foods" as const, savedTo: undefined } : null);
   const closeSheet = () => { setFlow(null); setKitchenItem(null); onSheet?.(null); };
@@ -427,6 +439,7 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
     <div className="flex flex-col gap-4">
       <h2 className="sr-only">Shopping</h2>
       {error && <Notice tone="error" title={error} action={retryAction} />}
+      {late && <Notice tone="error" title={late.problem ?? undefined} action={{ label: "Try again", onClick: () => void start(late.retry) }} />}
       {period && snapshot.readComplete === false && (
         <Notice tone="error" title="Part of this list didn't load. Ticks still save." action={retryAction} />
       )}
@@ -446,8 +459,10 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
         })} />
       {open && <WeekFlow key={`${owner.epoch}`} account={owner} country={loadStore().settings.countryCode ?? null} today={today}
         start={open.start} periodId={target} draft={{ ...base, people: period?.people ?? periods[0]?.people ?? 1 }}
-        lines={targetLines} store={store} stores={extras.stores} overrides={extras.overrides} onStoreForLines={setStoreForLines}
-        onSaved={(id, still) => { if (still) setFlow({ start: open.start, savedTo: id }); void openList(owner, id); }} onClose={closeSheet} />}
+        lines={targetLines} loaded={target === null || target === period?.id} waiting={saving} store={store} stores={extras.stores}
+        overrides={extras.overrides} onStoreForLines={setStoreForLines}
+        onSaved={(id) => { setLate(null); setFlow({ start: open.start, savedTo: id }); void openList(owner, id); }}
+        onClose={closeSheet} onStillSaving={() => setSaving(true)} onLater={(end) => void onLater(end)} />}
       {!open && sheet === "kitchen" && <KitchenSheet pantry={pantry} today={today} recalls={recalls.pantry} focusId={kitchenItem} {...kitchen} onClose={closeSheet} />}
       {!open && sheet === "lists" && <SavedListsSheet periods={periods} currentId={period?.id ?? null}
         today={today} onClose={closeSheet} onOpen={(id) => void openList(owner, id)}

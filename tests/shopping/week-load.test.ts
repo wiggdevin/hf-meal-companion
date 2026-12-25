@@ -115,6 +115,15 @@ describe("readWeek", () => {
       .toEqual({ "Chicken breast, roasted": null, "Peanut butter": "blocked", "Tofu, firm": "unknown" });
     expect([week.avoid, week.pantry, week.today]).toEqual([["shrimp"], ["Rice", "Eggs"], TODAY]);
   });
+  it("marks a starred food that was not checked itself, also when another food of its family was", async () => {
+    const oat = food("oat", "Milk, oat", "carb", [1, 7, 2]), bar = food("bar", "Granola bar", "carb", [3, 20, 6]);
+    holdStore([oat, bar, F.chicken]);
+    mocks.favorites.mockResolvedValue(["Granola bar, soft, peanut butter", "Milk, whole", "Milk, oat", "Chicken breast"].map((name) => ({ kind: "food", name })));
+    const week = await readWeek(account, TODAY), shown = weekFoods({ parts: [], liked: week.liked, avoid: [], pantry: [], listed: [], people: 1, metric: false });
+    expect(week.liked.slice(0, 4).map((f) => f.mark?.verdict ?? null)).toEqual(["unknown", "unknown", null, null]);
+    expect(Object.fromEntries(shown.foods.map((f) => [f.name, f.ticked]))).toEqual({ "Granola bar, soft, peanut butter": false, "Milk, whole": false,
+      "Milk, oat": true, "Chicken breast": true, "Granola bar": true });
+  });
   it("still opens without stars, taste or pantry, but never for another account", async () => {
     mocks.favorites.mockRejectedValue(new Error("no store")); mocks.pantry.mockRejectedValue(new Error("503"));
     mocks.taste.mockResolvedValue({ status: "unavailable" });

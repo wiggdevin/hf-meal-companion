@@ -151,6 +151,11 @@ describe("a plan that is bought week by week", () => {
     expect([planned.week?.id, rowVersion(planned), typed, rowVersion(typed)]).toEqual(["w1", "1:w1:1", soap, "1"]);
     expect(shopRows(month, [beans], [], today)).toEqual([beans]);
   });
+  it("leaves out a food that only a later week needs, and shows the first week before the list starts", () => {
+    const late = weeks().slice(1), next = { ...month, startDate: d(4), endDate: d(34) };
+    expect([shopRows(month, [beans, soap], late, today).map((r) => r.name), shopRows(next, [beans], late, today).map((r) => r.week?.id)]).toEqual([["Soap"], ["w2"]]);
+    expect(shopRows(month, [beans], late, d(4)).map((r) => r.name)).toEqual(["Beans"]);
+  });
   it("offers to remove only what was typed in", () => {
     view(); clickBtn("Details for Beans"); clickBtn("Details for Soap");
     expect([qBtn("Remove Beans"), btn("Remove Soap"), screen.getAllByLabelText("Note").length]).toEqual([null, expect.anything(), 2]);

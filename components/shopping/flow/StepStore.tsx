@@ -65,8 +65,9 @@ export default function StepStore({ phase, trip, saved, country, area, newFoods,
     action={{ label: "Try again", onClick: onRetry }}>
     {newFoods ? "You can make your list without a store and add one later." : "Your list is safe. Pick a store later."}</Notice>;
 
-  const savedIds = new Set(saved.map((s) => s.placeId)), far = (s: PlaceStore) => distanceLabel(s.distanceM, country);
+  const savedIds = new Set(saved.map((s) => s.placeId)), found = trip.others.length + 1, far = (s: PlaceStore) => distanceLabel(s.distanceM, country);
   return <div className="flex flex-col gap-4">
+    <p role="status" className="sr-only">{found} {found === 1 ? "store" : "stores"} near {phase.near}. {trip.main.name} is picked.</p>
     {full && <div className="flex flex-col gap-2">
       <Notice tone="attention" title="You can keep 12 stores. Remove one to add this one." />
       <ul className="m-0 flex list-none flex-col p-0">{saved.map((s) => <li key={s.placeId} className="flex min-h-11 items-center justify-between gap-2">
@@ -74,7 +75,7 @@ export default function StepStore({ phase, trip, saved, country, area, newFoods,
         <Button variant="tertiary" size="sm" aria-label={`Remove ${s.name}`} onClick={() => onForget(s.placeId)}>Remove</Button></li>)}</ul>
     </div>}
     <MapBoundary><StoreMap center={phase.center} stores={phase.stores} mainId={trip.main.id} secondId={trip.second?.id ?? null} onPick={(s) => onPick(s.id)} /></MapBoundary>
-    <div className="week-store" aria-live="polite">
+    <div className="week-store">
       <span aria-hidden="true" className="week-store-rank">1</span>
       <span className="flex min-w-0 flex-1 flex-col">
         <strong className="truncate text-title font-semibold text-charcoal">{trip.main.name}</strong>

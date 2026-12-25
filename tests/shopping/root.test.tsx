@@ -187,16 +187,32 @@ describe("where new foods go, and the store of the list", () => {
     clickBtn("Add this week's foods"); await opened();
     expect([flow().periodId, flow().lines.map((l) => l.name), list().includes("Oats")]).toEqual(["p1", ["Oats"], true]);
   });
-  it("shows the list of a sheet that was closed before its answer came, and stays closed", async () => {
-    serve(null); await open(); clickBtn("Get my groceries"); await opened(); const { onSaved, onClose } = flow();
-    act(() => { onClose(); }); serve(WEEK, [item("Oats")]);
-    await act(async () => { onSaved("p1", false); }); await waitFor(() => expect(list()).toContain("Oats"));
+  it("shows the list of a sheet that was closed before its answer came, stays closed, and says what is missing", async () => {
+    serve(null); await open(); clickBtn("Get my groceries"); await opened(); const { onLater, onStillSaving, onClose } = flow();
+    act(() => { onStillSaving(); onClose(); }); serve(WEEK, [item("Oats")]);
+    await act(async () => { onLater({ periodId: "p1", problem: "These foods were not saved: Kale.", retry: "foods" }); }); await waitFor(() => expect(list()).toContain("Oats"));
+    expect([screen.queryByRole("dialog", { name: "Week flow" }), txt("These foods were not saved: Kale.")]).toEqual([null, expect.anything()]);
+    clickBtn("Try again"); await opened(); expect([flow().start, flow().periodId, flow().waiting, qTxt(/were not saved/)]).toEqual(["foods", "p1", false, null]);
+  });
+  it("holds the foods of a new sheet until a closed one has saved", async () => {
+    serve(null); await open(); clickBtn("Get my groceries"); await opened(); const first = flow();
+    act(() => { first.onStillSaving(); first.onClose(); }); clickBtn("Get my groceries"); await opened(); expect(flow().waiting).toBe(true);
+    serve(WEEK, [item("Kale")]); await act(async () => { first.onLater({ periodId: "p1", problem: null, retry: "foods" }); });
+    await waitFor(() => expect([flow().waiting, flow().periodId, flow().lines.map((l) => l.name)]).toEqual([false, "p1", ["Kale"]]));
+  });
+  it("does not open the sheet when this week's list could not be shown", async () => {
+    const later = mkPeriod("p5", d(9), d(15), "Later"); api.listShoppingPeriods.mockReset().mockResolvedValue([later, PAST]);
+    api.getShoppingPeriod.mockResolvedValue({ period: later, lines: [], readComplete: true }); await open();
+    api.listShoppingPeriods.mockResolvedValue([later, WEEK, PAST]); await act(async () => { setVisible(); });
+    api.getShoppingPeriod.mockRejectedValue(new Error("Could not open this list.")); clickBtn("Get my groceries"); await fTxt("Could not open this list.");
     expect(screen.queryByRole("dialog", { name: "Week flow" })).toBeNull();
   });
   it("opens the list that the sheet saved, and the sheet goes on with that list", async () => {
     serve(null); await open(); clickBtn("Get my groceries"); await opened(); serve(WEEK, [item("Oats")]);
-    await act(async () => { flow().onSaved("p1", true); }); await waitFor(() => expect(list()).toContain("Oats"));
-    expect([flow().periodId, flow().lines.map((l) => l.name)]).toEqual(["p1", ["Oats"]]);
+    const answer = held<ShoppingPeriod[]>(); api.listShoppingPeriods.mockReturnValue(answer.promise);
+    await act(async () => { flow().onSaved("p1"); }); expect([flow().periodId, flow().loaded]).toEqual(["p1", false]);
+    await act(async () => { answer.resolve([WEEK]); }); await waitFor(() => expect(list()).toContain("Oats"));
+    expect([flow().periodId, flow().loaded, flow().lines.map((l) => l.name)]).toEqual(["p1", true, ["Oats"]]);
     act(() => { flow().onClose(); }); expect(screen.queryByRole("dialog", { name: "Week flow" })).toBeNull();
   });
   it("is the saved store that most of the open items are for", async () => {
