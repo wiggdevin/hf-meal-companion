@@ -9,8 +9,12 @@ drop function if exists social.chef_partner_review(uuid, uuid, integer, text, js
 drop function if exists social.chef_partner_release(uuid, uuid);
 drop function if exists social.chef_partner_away(uuid, boolean);
 drop function if exists social.chef_partner_save(uuid, integer, jsonb, jsonb, jsonb, text, boolean);
-drop function if exists social.chef_partners_shown(text[], uuid);
-drop function if exists social.chef_partner_missing(uuid, text);
+drop function if exists social.chef_partners_to_review(uuid, text[], integer, uuid);
+drop function if exists social.chef_partner_mine(uuid, text[]);
+drop function if exists social.chef_partners_list(uuid, text[], integer);
+drop function if exists social.chef_partner_row(social.chef_partners, text[]);
+drop function if exists social.chef_partner_listed(social.chef_partners, text[]);
+drop function if exists social.chef_partner_missing(uuid, text, text, text);
 drop table if exists social.chef_reports;
 drop table if exists social.chef_leads;
 drop table if exists social.chef_partner_events;

@@ -20,6 +20,9 @@ the app and then talk to them directly. Everything stays off until `CHEF_PARTNER
    declines, with a note the chef reads.
 4. An approved chef is listed for as long as every check holds.
 
+A declined chef can't change or send anything. Only a reviewer can open the application again, by asking for a
+change; a wrong decline would last forever otherwise, because an account has one row.
+
 An edit after approval goes through review again. The approved words stay up until then: `listing` is what
 the chef edits, `live` is what was approved, and other people only ever see `live`.
 
@@ -37,10 +40,12 @@ the chef edits, `live` is what was approved, and other people only ever see `liv
   and some put duties on the app that lists them.
 - The issuer, the number and the end date are stored. A scan, a photo of an ID or a background report is
   never stored: the reviewer looks at those with the provider that made them.
-- The database computes on every read who is listed (`social.chef_partners_shown`): approved, not away, not
+- The database computes on every read who is listed (`social.chef_partner_listed`): approved, not away, not
   on hold, every check verified and in date. An insurance that ends takes the chef off without a job.
-- Identity and background belong to the legal name they were done for. With another name, the next approval
-  needs both again, and a background check counts only next to an ID with the same name.
+- Every check belongs to the legal name it was done for, and a kitchen permit to its state too. With another
+  name, the next approval needs every check again.
+- The approved words are listed only on checks of the approved person (`live_person`). The first check that is
+  done for a new name or a new state takes the old listing off, until the change is approved.
 - A renewed paper waits next to the verified one, so a chef can renew early and stay listed.
 
 ## Featured
@@ -54,7 +59,9 @@ reason. A featured chef passes the same checks, and stops being shown the day af
   takes the chef off the list at once, until a reviewer has looked at it. The chef is told the listing is
   paused, not that somebody reported it or who.
 - One person can do that to one chef once. Later reports still reach the reviewer.
-- A reviewer closes only the reports that were on the screen: a new one stops the answer until it was read.
+- Every report is its own row and keeps all its words.
+- A reviewer closes only the reports that were on the screen: a new one stops the answer until it was read. The
+  rows and their reports come from one read of the database, so none is counted before its words are there.
 - A reviewer can put a chef on hold at any time, with words for the chef. A decline ends a hold and closes the
   reports.
 - Setting `CHEF_PARTNERS_ENABLED` to anything but `1` hides all of it.
