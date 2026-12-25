@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ImageOff } from "lucide-react";
-import { keepOutcome, publishDraft, readOutcome, type PickedPhoto, type PostOutcome } from "@/components/social/post-draft";
+import { keepOutcome, pictureAt, publishDraft, readOutcome, type PickedPhoto, type PostOutcome } from "@/components/social/post-draft";
 import PostShare from "@/components/social/PostShare";
 import { getSocialMe, isSocialRevocationError, qualityOrErrMsg, SocialApiError, withdrawSocialPost, type SocialMeResponse }
   from "@/components/social/social-client";
@@ -39,10 +39,10 @@ function PhonePicture({ file }: { file: File }) {
 export default function PostDraft({ block }: { block: PostDraftBlockV1 }) {
   const [account] = useState(accountHandle), [outcome, setOutcome] = useState<PostOutcome | null>(() => readOutcome(account, block.id));
   const [caption, setCaption] = useState(block.caption), [photo, setPhoto] = useState<PickedPhoto>(block.photos[0] ?? null), [me, setMe] = useState<SocialMeResponse | null>(null);
-  const [mediaUrl, setMediaUrl] = useState<string | null>(null), [asking, setAsking] = useState(false);
+  const [mediaUrl, setMediaUrl] = useState<string | null>(null), [published, setPublished] = useState<Blob | null | "unknown">("unknown"), [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   const claimed = useRef(false), input = useRef<HTMLInputElement>(null), open = outcome === null, profile = profileOf(me);
-  const elsewhere = block.place === "other", [reopened] = useState(!open), [sharing, setSharing] = useState(false), locked = busy || sharing;
+  const elsewhere = block.place === "other", [sharing, setSharing] = useState(false), locked = busy || sharing;
   useEffect(() => {
     if (!open || elsewhere) return;
     let live = true;
@@ -64,7 +64,10 @@ export default function PostDraft({ block }: { block: PostDraftBlockV1 }) {
     try {
       const post = await publishDraft({ account, draftId: block.id, caption: words, photo, tribe: as.tribe });
       // An answer that was lost can have published the first words and photo. The card shows what is public.
-      setMediaUrl(post.kind === "photo" ? post.mediaUrl : null); settle({ id: post.id, state: "published", caption: post.caption });
+      const url = post.kind === "photo" ? post.mediaUrl : null;
+      // Its address ends after five minutes, so the photo for another app is loaded now.
+      if (post.kind === "photo") void pictureAt(url).then(setPublished, () => undefined); else setPublished(null);
+      setMediaUrl(url); settle({ id: post.id, state: "published", caption: post.caption });
     } catch (cause) {
       // Published and taken down on another phone.
       if (cause instanceof SocialApiError && cause.code === "post_removed") return settle({ id: "", state: "removed", caption: words });
@@ -94,7 +97,7 @@ export default function PostDraft({ block }: { block: PostDraftBlockV1 }) {
       <Link href="/community" className={buttonClasses({ variant: "secondary", size: "sm" })}>Open Community</Link>
       <Button variant="tertiary" size="sm" onClick={() => setAsking(true)}>Take it down</Button>
     </div>}
-    {outcome.state === "published" && !reopened && <PostShare account={account} caption={outcome.caption} photo={mediaUrl} disabled={busy} />}
+    {outcome.state === "published" && published !== "unknown" && <PostShare account={account} caption={outcome.caption} photo={published} disabled={busy} />}
   </>);
   return card(elsewhere ? "Post for another app" : "Post for Community", <>
     {photo && <div className="aspect-[4/3] w-full overflow-hidden rounded-[16px] bg-fog">
