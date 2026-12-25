@@ -857,16 +857,15 @@ export async function createPublishedPost(
     }
     return (await attachSignedUrls(admin, [buildPostShell(row, ctx.profile, emptyCounts())], new Map([[row.id, row]])))[0];
   };
-  const readSaved = async (): Promise<SocialPostView | null> => {
-    if (!input.requestId) return null;
+  const savedRow = async (): Promise<SocialPostDbRow | null> => {
     const row = await mustData(soc(admin, "posts").select(POST_COLS).eq("id", postId).eq("author_profile_id", authorId).maybeSingle(),
       "Could not check for an earlier request.") as SocialPostDbRow | null;
     if (row?.status === "removed") throw new HttpError(409, "post_removed", "That post was taken down. Publish again to post it anew.");
     if (row?.status === "rejected") throw new HttpError(409, "post_moderated", "That post was removed by moderation.");
-    return row && viewOf(row);
+    return row;
   };
-  const saved = await readSaved();
-  if (saved) return saved;
+  const saved = input.requestId ? await savedRow() : null;
+  if (saved) return viewOf(saved);
   let insertedRow: SocialPostDbRow;
   // Only files this request took in are cleaned up: until then the name can belong to a published post or another request.
   const taken: string[] = [];
@@ -917,10 +916,16 @@ export async function createPublishedPost(
       recipe_payload: rp ?? null, meal_cost_cents: typeof input.mealCostCents === "number" ? Math.round(input.mealCostCents) : null,
       status: "published", spectrum_score: Math.min(textMod.spectrumScore, mediaMod.spectrumScore),
     }).select(POST_COLS).single();
-    // The first request was still being reviewed when this one started.
-    const first = errCodeOf(error) === "23505" ? await readSaved() : null;
-    if (first) { await removeQuarantinedMedia(admin, taken); return first; }
-    if (error || !data) throw fail503("Could not publish post.");
+    if (error || !data) {
+      // The post can be there: another request with this id was first, or the database saved it and its answer was lost.
+      const row = await savedRow().catch((cause: unknown) => {
+        taken.length = 0; // Nobody knows. The nightly sweep takes files that no post shows, but nothing brings back the photo of a post.
+        throw cause;
+      });
+      if (!row) throw fail503("Could not publish post.");
+      if (row.media_path !== mediaPath) await removeQuarantinedMedia(admin, taken);
+      return viewOf(row);
+    }
     insertedRow = data as unknown as SocialPostDbRow;
   } catch (err) {
     await removeQuarantinedMedia(admin, taken);

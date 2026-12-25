@@ -74,6 +74,34 @@ describe("the same draft sent twice", () => {
   });
 });
 
+describe("the database saves the post and its answer is lost", () => {
+  const path = `${ANN_PROFILE}/one.jpg`, photo = { kind: "photo", mediaPath: path, mimeType: "image/jpeg" };
+  /** The row is saved, the answer is an error, and the first `unread` reads after it fail too. */
+  const loseTheAnswer = (unread = 0) => {
+    const db = state.db!; let lost = false, left = unread;
+    db.storageFiles.set(path, Buffer.from(extraJpeg()).toString("base64"));
+    db.setOnQuery(({ mode, key, payload }) => {
+      if (key !== "social.posts") return;
+      if (mode === "insert" && !lost) { lost = true; db.tables[key] = [...(db.tables[key] ?? []), { created_at: "2026-12-25T10:00:00Z", ...(payload as object) }]; return { data: null, error: { message: "fetch failed" } }; }
+      if (mode === "select" && lost && left > 0) { left -= 1; return { data: null, error: { message: "fetch failed" } }; }
+    });
+    return db;
+  };
+  it.each([["with", REQUEST], ["without", undefined]])("answers with the post and keeps its photo, %s a request id", async (_, requestId) => {
+    const db = loseTheAnswer(), { status, body } = await publish({ ...photo, requestId });
+    expect(status).toBe(201); expect(posts()).toHaveLength(1); expect(body.post!.id).toBe(posts()[0].id); expect([...db.storageFiles.keys()]).toEqual([posts()[0].media_path]);
+  });
+  it("keeps the photo when nobody can say if the post is there, so that the next try gives a whole post", async () => {
+    const db = loseTheAnswer(1); expect((await publish(photo)).status).toBe(503); expect([...db.storageFiles.keys()]).toEqual([posts()[0].media_path]);
+    const again = await publish(photo); expect(again.status).toBe(201); expect(again.body.post!.id).toBe(posts()[0].id); expect(posts()).toHaveLength(1);
+  });
+  it("removes the photo when the post was not saved", async () => {
+    const db = state.db!; db.storageFiles.set(path, Buffer.from(extraJpeg()).toString("base64"));
+    db.setOnQuery(({ mode, key }) => { if (mode === "insert" && key === "social.posts") return { data: null, error: { message: "gone" } }; });
+    expect((await publish(photo)).status).toBe(503); expect(db.storageFiles.size).toBe(0);
+  });
+});
+
 it("another draft, another account and a draft without an id each make their own post", async () => {
   const ids = [(await publish()).body.post!.id, (await publish({ requestId: OTHER_REQUEST })).body.post!.id];
   for (let i = 0; i < 2; i += 1) ids.push((await publish({ requestId: undefined })).body.post!.id);
