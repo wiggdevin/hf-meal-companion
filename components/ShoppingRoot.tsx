@@ -79,6 +79,8 @@ const freshRefs = () => ({
   selectedId: null as string | null, hasSelection: false,
   // The list being opened, until it is on screen. A refresh that starts meanwhile must not go back to the old one.
   opening: undefined as string | null | undefined, blankRequestId: null as string | null,
+  // The list a sheet just saved to. A plain reload shows it, until it is read or the person opens another list.
+  justSaved: null as string | null,
   createRequest: null as { key: string; id: string } | null, pendingCreate: null as Promise<ShoppingPeriod> | null,
   startedPeriod: null as ShoppingPeriod | null, itemRequests: new Map<string, string>(),
   savedPeriods: new Map<string, ShoppingPeriod>(),
@@ -93,7 +95,7 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
   const [error, setError] = useState<string | null>(null);
   const [viewKey, setViewKey] = useState("new");
   const [flow, setFlow] = useState<{ start: WeekStep; savedTo?: string } | null>(null);
-  /** The list that foods just went on, until the page has read the lists again. */
+  /** The list that foods just went on, until the page has read it again. */
   const [unread, setUnread] = useState<string | null>(null);
   const [kitchenItem, setKitchenItem] = useState<string | null>(null);
   const s = useRef(freshRefs());
@@ -119,7 +121,7 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
     const serial = ++serials.current.refresh;
     const isFresh = () => serial === serials.current.refresh;
     if (chooseId !== undefined) s.current.opening = chooseId;
-    const wanted = s.current.opening;
+    const wanted = s.current.opening === undefined ? s.current.justSaved ?? undefined : s.current.opening;
     try {
       const today = newShoppingDraft().startDate;
       const [rows, stock] = await Promise.all([listShoppingPeriods(), listPantry()]);
@@ -152,7 +154,8 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
         }
       }
       if (!next.period && wanted) {
-        setUnread(null);
+        if (wanted === s.current.justSaved) s.current.justSaved = null;
+        setUnread((cur) => (cur === wanted ? null : cur));
         throw new Error("That saved list is no longer available. Refresh and choose another.");
       }
       if (!isFresh()) return;
@@ -170,7 +173,9 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
           if (periodId === next.period.id && listed.has(name.join(":"))) refs.itemRequests.delete(key);
         }
       }
-      setPeriods(live); setSnapshot(next); setPantry(stock); setUnread(null);
+      setPeriods(live); setSnapshot(next); setPantry(stock);
+      if (wanted !== undefined) refs.justSaved = null;
+      setUnread((cur) => (cur === next.period?.id ? null : cur));
       setStatus("ready"); setError(null);
     } catch (cause) { if (isFresh()) { s.current.opening = undefined; throw cause; } }
   }, [newest]);
@@ -228,6 +233,8 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
       const account = currentAccountOrNull();
       if (!account) return;
       flushDeletes(account);
+      // The end of a save reads the list. A read in the middle of it would show half of the foods.
+      if (saveRunning(account.userId)) return;
       void refresh(account).catch((cause) => { if (sameEpoch(account)) setError(errText(cause, "Shopping could not refresh.")); });
     };
     document.addEventListener("visibilitychange", onReturn);
@@ -364,8 +371,10 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
         "The pantry amount changed elsewhere. Check it and try again.");
     },
     addItems: async (names: string[]) => {
-      const account = accountHandle(), gen = serials.current.selection;
-      const period = snapshot.period ?? await createBlankPeriod(account);
+      const account = accountHandle();
+      if (!snapshot.period && unread && !await openList(account, unread)) throw new Error("Your list did not load yet. Try again.");
+      const gen = serials.current.selection;
+      const period = snapshot.period ?? (unread ? { id: unread } : await createBlankPeriod(account));
       const seen = new Map<string, number>();
       const keys = names.map((name) => {
         const n = (seen.get(name) ?? 0) + 1; seen.set(name, n); return `${period.id}:${n}:${name}`;
@@ -423,7 +432,7 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
   const start = async (step: WeekStep) => {
     // Foods went on a list that did not load since: read it first, or they are offered, and saved, a second time.
     // Next week's or an old list is on screen: this week's foods go on this week's list, so show that one first.
-    const first = unread ?? (step === "foods" && !covers ? currentShoppingPeriod(periods, today)?.id : null);
+    const first = step === "foods" ? unread ?? (covers ? null : currentShoppingPeriod(periods, today)?.id) : !period || unread === period.id ? unread : null;
     // Without that list the foods would go on a second one for the same week.
     if (first && !await openList(owner, first)) return;
     if (mounted.current && sameEpoch(owner)) setFlow({ start: step });
@@ -431,7 +440,7 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
   const open = flow ?? (sheet === "week" ? { start: "foods" as const, savedTo: undefined } : null);
   const closeSheet = () => { setFlow(null); setKitchenItem(null); onSheet?.(null); };
   // A sheet just saved to a list: that list is the one on screen, also when the sheet began without one.
-  const target = open?.savedTo ?? unread ?? (open?.start === "foods" ? running : period?.id ?? null), onScreen = target !== null && target === period?.id;
+  const target = open?.savedTo ?? (open?.start === "foods" ? unread ?? running : period?.id ?? null), onScreen = target !== null && target === period?.id;
   const shown = new Set(lines.map((l) => l.id));
   return (
     <div className="flex flex-col gap-4">
@@ -457,9 +466,9 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
       {open && <WeekFlow key={`${owner.epoch}`} account={owner} country={loadStore().settings.countryCode ?? null} today={today}
         start={open.start} periodId={target} draft={{ ...base, people: period?.people ?? periods[0]?.people ?? 1 }}
         lines={onScreen ? lines : []} later={onScreen ? snapshot.lines.filter((l) => !shown.has(l.id)) : []}
-        loaded={target === null || (onScreen && unread === null)} store={store} stores={extras.stores}
+        loaded={target === null || (onScreen && unread !== target)} store={store} stores={extras.stores}
         overrides={extras.overrides} onStoreForLines={setStoreForLines}
-        onSaved={(id) => { setUnread(id); setFlow({ start: open.start, savedTo: id }); void openList(owner, id); }} onClose={closeSheet} />}
+        onSaved={(id) => { s.current.justSaved = id; setUnread(id); setFlow({ start: open.start, savedTo: id }); void openList(owner, id); }} onClose={closeSheet} />}
       {!open && sheet === "kitchen" && <KitchenSheet pantry={pantry} today={today} recalls={recalls.pantry} focusId={kitchenItem} {...kitchen} onClose={closeSheet} />}
       {!open && sheet === "lists" && <SavedListsSheet periods={periods} currentId={period?.id ?? null}
         today={today} onClose={closeSheet} onOpen={(id) => void openList(owner, id)}

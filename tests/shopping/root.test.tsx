@@ -195,6 +195,22 @@ describe("where new foods go, and the store of the list", () => {
     serve(WEEK, [item("Kale")]); clickBtn("Get my groceries"); await opened();
     expect([flow().periodId, flow().loaded, flow().lines.map((l) => l.name), list().includes("Kale")]).toEqual(["p1", true, ["Kale"], true]);
   });
+  it.each(["Retry", "a return to the app"])("shows the list that foods went on after %s, not the bought one from before", async (how) => {
+    const NEW = mkPeriod("p2", d(0), d(6), "New"), read = async (id: string) => ({ period: id === "p2" ? NEW : WEEK, lines: [item(id === "p2" ? "Kale" : "Soap")], readComplete: true });
+    serve(WEEK, [item("Soap")]); await open(); clickBtn("Add this week's foods"); await opened(); const first = flow();
+    api.listShoppingPeriods.mockRejectedValue(new Error("Could not open this list.")); await act(async () => { first.onSaved("p2"); first.onClose(); }); await fTxt("Could not open this list.");
+    api.listShoppingPeriods.mockResolvedValue([WEEK, NEW]); api.getShoppingPeriod.mockImplementation(read);
+    await act(async () => { if (how === "Retry") clickBtn("Retry"); else setVisible(); });
+    await waitFor(() => expect(list()).toContain("Kale")); expect(list()).not.toContain("Soap");
+  });
+  it("puts a typed item on the list that foods went on, also when that list did not load yet", async () => {
+    serve(null); await open(); clickBtn("Get my groceries"); await opened(); const first = flow();
+    api.listShoppingPeriods.mockRejectedValue(new Error("Could not open this list.")); await act(async () => { first.onSaved("p1"); first.onClose(); }); await fTxt("Could not open this list.");
+    await act(async () => { add("Soap"); }); expect([api.createShoppingPeriod.mock.calls.length, api.addManualShoppingLine.mock.calls.length]).toEqual([0, 0]);
+    serve(WEEK, [item("Kale")]); api.addManualShoppingLine.mockResolvedValue(item("Soap")); await act(async () => { add("Soap"); });
+    await waitFor(() => expect(api.addManualShoppingLine.mock.calls.map((c) => c.slice(0, 2))).toEqual([["p1", "Soap"]]));
+    expect(api.createShoppingPeriod).not.toHaveBeenCalled();
+  });
   it("hands the sheet the foods that only a later week needs, so they go to the same store", async () => {
     const month = mkPeriod("m1", d(-2), d(28), "Month"), win = (lineId: string, from: number) => ({ id: `w-${lineId}`, periodId: "m1", lineId, windowStartDate: d(from), windowEndDate: d(from + 6),
       needGrams: 100, confirmedStockGrams: 0, buyGrams: 100, checked: false, revision: 1 });
@@ -210,6 +226,7 @@ describe("where new foods go, and the store of the list", () => {
   it("waits for a save of the page that was left before it reads the list", async () => {
     const save = held<void>(); void trackSave(USER, save.promise); serve(WEEK, [item("Kale")]); render(<ShoppingRoot />);
     await act(async () => {}); expect([api.listShoppingPeriods.mock.calls.length, txt("Loading shopping…")]).toEqual([0, expect.anything()]);
+    await act(async () => { setVisible(); }); expect(api.listShoppingPeriods).not.toHaveBeenCalled();
     await act(async () => { save.resolve(); }); await waitFor(() => expect(list()).toContain("Kale"));
   });
   it("does not open the sheet when this week's list could not be shown", async () => {
