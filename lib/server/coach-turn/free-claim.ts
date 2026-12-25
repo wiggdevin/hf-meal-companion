@@ -3,7 +3,7 @@ import type { CalendarState } from "@/lib/coach/calendar";
 import type { HistoryMessage } from "@/lib/coach/history";
 import { bare } from "@/lib/server/coach-turn/short-answer";
 
-export const LOOK_FIRST = "SYSTEM: You said when they are busy or free, or what their calendar shows, but they did not tell you, and you did not read that day in their calendar. Call get_busy_times for every day that you name, if you have that tool. If not, say that you cannot see their calendar, and give your advice without it.";
+export const LOOK_FIRST = "SYSTEM: You said when they are busy or free, or what their calendar shows, but they did not tell you, and you did not read that day in their calendar. Call get_busy_times for every day that you name, if you have that tool. If not, say that you cannot see their calendar, and give your advice without it. From their plan in this app you can answer, when you say so.";
 /** Their calendar is connected, they ask about their time, and the answer comes without a look: the words cannot always show that it is a guess. */
 export const READ_FIRST = "SYSTEM: They ask about their time, their calendar is connected, and you did not read it. Call get_busy_times for every day that you name, and then answer.";
 const NOT_SEEN: Record<CalendarState, string> = {
@@ -47,7 +47,7 @@ const OPENINGS = any(
   "^\\W*(?:busy|free)(?:\\W*$|:|\\s(?:from|after|until|before|at|between|\\d))", "\\bnothing\\sclashes\\b", `(?:\\bbetween|^\\W*around)\\syour\\s${MEETING}\\b`);
 /** "The evening is open", "today is booked", "you have a window from 12 to 20" and "nothing until 18:00, then legs" can as well be about the plan of this app, a shop or a fast. They count when the question is for their calendar, or if they are free; else they are worth one more try, and then they stay. */
 const CAN_BE_PLAN = any(
-  `(?:\\b${PART}|${CLOCK})(?:\\s(?:for|on|from|after|until|before|to|and|in)\\s[\\w\\s:]{1,20}?)?\\s${BE}\\s${FEW}${OPEN}`,
+  `(?:\\b(?:${PART}|noon|midday)|${CLOCK})(?:\\s(?:for|on|from|after|until|before|to|and|in)\\s[\\w\\s:]{1,20}?)?\\s${BE}\\s${FEW}${OPEN}`,
   `\\b${DAY}\\s${BE}\\s${FEW}${OPEN_DAY}`,
   `\\byou(?:['’]ve|\\sonly\\shave|\\shave)(?:\\sgot)?\\s${FEW}(?:gap|window|break|hour)\\s(?:from|at|between|until|before|after)\\b`,
   `\\b(?:there(?:['’]s|\\sis|\\sare)|I(?:\\scan)?\\s(?:see|saw|found))\\s(?:[\\w'’-]+\\s){0,3}?(?:(?:free|quiet)\\s(?:slots?|hours?|times?|windows?|gaps?|spots?|${PART})|(?:open|empty)\\s(?:hours?|windows?|${PART})|gap\\s(?:from|at|between)\\s(?:\\d|noon))`,
@@ -72,10 +72,15 @@ const LEFT = "(?!\\s(?:left|else|to\\s\\w+|for\\s(?:breakfast|lunch|dinner))\\b)
 const ASKS_DAY = any(`\\b(?:am\\sI|will\\sI\\sbe|would\\sI\\sbe|are\\swe)\\b[^.?!]*(?:${FREE}|\\b(?:busy|available|booked)\\b)`, `\\bhow\\s(?:busy|free)\\s(?:am\\sI|is\\smy\\s(?:${DAY}|${PART}|schedule))\\b`,
   `\\b(?:do\\sI\\shave|have\\sI\\sgot|do\\sI\\sget)\\s(?:(?:an?|any|some|enough)\\s)?(?:anything|something|plans?|time)\\b${LEFT}[^.?!]*\\b${A_DAY}\\b`, `\\b(?:do\\sI\\shave|have\\sI\\sgot|(?:is|are)\\sthere)\\s(?:(?:an?|any|some)\\s)?(?:\\w+\\s)?${MEETING}\\b`, `^\\W*(?:and\\s)?(?:got\\s)?any\\s(?:\\w+\\s)?(?:${MEETING}|events?|plans)\\b`,
   `\\b(?:when|what\\stime|where)(?:['’]?s|\\sis|\\sare|\\sdoes|\\sdo)\\smy\\s(?:\\w+\\s){0,2}?(?:${MEETING}|dentist|flight|shift|haircut|gaps?|free\\s(?:hours?|slots?|time))\\b`, `\\b(?:how\\smany|what|which)\\s(?:${MEETING}|events)\\b[^.?!]*\\bI\\b`, `\\b(?:is|are)\\smy\\s(?:\\w+\\s){0,2}?(?:calendar|schedule|${DAY}|${PART})\\b[^.?!]*\\b${OPEN}`,
+  `\\b(?:which|what|when|how\\s(?:busy|full|empty|free|open))\\b[^.?!]*\\bmy\\s(?:google\\s)?calendar\\b`, `\\bhow\\smuch\\s(?:free\\s|spare\\s)?time\\s(?:do|will|did)\\sI\\s(?:have|get)\\b[^.?!]*\\b${A_DAY}\\b`,
+  // "Is there a free slot?", "do I have free time tomorrow?", "is Sunday free?", "is tomorrow a busy day?"
+  `\\b(?:(?:is|are)\\sthere|do\\sI\\shave|have\\sI\\sgot)\\s(?:(?:an?|any|some)\\s)?(?:(?:free|open|empty|spare|quiet)\\s(?:slots?|time|hours?|windows?|spots?|${PART})|gaps?)\\b`, `(?:^|[.!?,;]\\s|\\band\\s)(?:(?:and|so|but)\\s)?is\\s(?:(?:the|this|next)\\s)?${A_DAY}\\s(?:\\w+\\s)?(?:(?:${FREE}|busy|open|clear|packed|quiet)\\b|an?\\s(?:busy|free|quiet|full|open|light)\\s(?:day|one|${PART})\\b)`,
   "\\b(?:check|look\\s(?:at|in|into)|see|open|read|does|has|what(?:['’]?s|\\sis|\\sdo\\sI\\shave)\\s(?:in|on)|what\\sdoes|anything\\s(?:in|on))\\smy\\s(?:google\\s)?calendar\\b");
 /** They ask about their calendar, or if they are free or busy. */
 const ASKS = any("\\bcalendar\\b", ASKS_DAY.source, `\\bdo\\sI\\shave\\s(?:anything|something|plans?|time)\\b${LEFT}[^.?!]*\\b${A_DAY}\\b`);
 const TRAINS = "(?:train\\w*|work\\s?outs?|exercis\\w*|runs?|rides?|gym|sessions?|lift\\w*|swim|walks?|yoga|classes|legs?|cardio)";
+/** "Can I train at noon?", "can I go to the 6:30 class?": "noon is free" is then worth one more try. */
+const CAN_I = any(`\\b(?:can\\s(?:I|we)|(?:I|we)\\scan)\\s(?:${TRAINS}|make\\sit|be\\sthere|go|do)\\b[^.?!]*\\b${A_DAY}\\b`);
 /** They ask when they can do something, or how their day is. "What do I eat tomorrow?", "am I on track?" and "what is on my plan today?" do not. */
 const ASKS_TIME = any(ASKS.source, `\\b(?:when|what\\stime|which\\s(?:day|time|hour|${PART}))\\b(?![^.?!]*\\b(?:eat|meals?|foods?|snack|breakfast|lunch|dinner|take|drink|weigh|goals?|did|was)\\b)[^.?!]*\\b(?:(?:can|could|should|shall|would|might|do)\\s(?:I|we)|${TRAINS})\\b`, `(?<!\\b(?:my|the|a|your|this)\\s)\\b(?:plan|schedule|fit|move|squeeze|book|find)\\b[^.?!]*\\b(?:${TRAINS}|day|time|hour)\\b`, `\\b(?:time|room|gap)\\sfor\\s(?:\\w+\\s){0,2}${TRAINS}\\b`, `\\bhow\\s(?:busy|full|free|does\\smy\\s(?:day|week|${DAY}|${PART})\\slook)\\b`);
 /** "If you are free at 9", "I cannot see if your morning is free", "Look for a free hour in your calendar". */
@@ -125,15 +130,15 @@ const OWN_QUESTION = /^\W*(?:how(?! about)|what(?! about| if)|who|why|where|(?:i
 /** Do they ask about their time, now or in the question that this one goes on with? */
 export const asksTime = ({ said, before }: FreeTalk) => ASKS_TIME.test(said) || (words(said) <= 8 && !FOOD.test(said) && !OWN_QUESTION.test(said) && ASKS_TIME.test(before.filter((m) => m.role === "user").at(-1)?.content ?? ""));
 /** "At 17:00, after your last meeting", and nobody spoke of a meeting. */
-const YOUR_MEETING = any(`\\b(?:before|after|between|around|until|till)\\syour\\s(?:\\w+\\s)?${MEETING}\\b`), A_MEETING = any(`\\b${MEETING}\\b`), I_LOOKED = /^\W*(?:and\s|so\s)?I(?:['’]ve|\shave|\sjust)*\s(?:looked|checked)\W*$/i;
+const YOUR_MEETING = any(`\\b(?:before|after|between|around|until|till)\\syour\\s(?:\\w+\\s)?${MEETING}\\b`, `\\byour\\s(?:\\w+\\s)?${MEETING}\\s(?:is|are|starts?|ends?|finish(?:es)?|runs?)\\b`), A_MEETING = any(`\\b${MEETING}\\b`), I_LOOKED = /^\W*(?:and\s|so\s)?I(?:['’]ve|\shave|\sjust)*\s(?:looked|checked)\W*$/i;
 /** What can matter for their health always stays. */
 const MEDICAL = /\b(?:pain\w*|hurts?|sore|injur\w*|fever|ill|sick|symptoms?|dizz\w*|concussion|surgery|pregnan\w*|heal(?:s|ed|ing)?|recover\w*|medic\w*|(?:your|a|the)\s(?:doctor|physio|surgeon|midwife)\s(?:says?|clears?|tells?|agrees?|has|is\shappy|gives?))\b/i;
 /** The parts of a sentence that say when they are busy or free, and that nobody can know. `loose`: also what can be about the plan of this app. */
 function madeUp(sentence: string, talk: FreeTalk, loose = false): string[] {
-  const asked = ASKS.test(talk.said), time = asksTime(talk);
+  const asked = ASKS.test(talk.said), time = asksTime(talk) || (loose && CAN_I.test(talk.said));
   const spoke = [talk.said, ...talk.before.flatMap((m) => m.role === "user" ? [m.content] : [])].some((theirs) => A_MEETING.test(theirs));
   return told(sentence).filter((part) => {
-    if (talk.state === "off" && !asked && !/\bcalendar\b/i.test(part)) return false;
+    if (talk.state === "off" && !asked && !/\bcalendar\b/i.test(part) && !(!spoke && says(part, YOUR_MEETING))) return false;
     const plan = ofApp(part, sentence);
     if (ONCE_YOU.test(sentence)) return false;
     if (MEDICAL.test(/\boff\b/i.test(part) ? sentence : part) && !A_MEETING.test(part) && !/\bcalendar\b/i.test(part)) return false;
@@ -162,14 +167,20 @@ const guessesTime = (text: string, talk: FreeTalk): boolean => talk.state === "c
 /** "Your calendar shows a block from 9 to 10:30": what is in there of their own. */
 export const saysTheirDay = (part: string): boolean => says(part, CLAIMS);
 /** "Yes!" or "At 9." to such a question, and nobody looked. */
-const GUESS = /\b(?:(?:both|all|most|some|none) of (?:them|it)|packed|booked|quiet|light|starts?|ends?|begins?|no|nope|not|at all|nothing|none|works?|fits?|fine|good|go for it|have|an hour|all|day|clear|very|free|empty|open|busy|full|after|before|between|around|only)\b/gi;
+const GUESS = /\b(?:(?:both|all|most|some|none) of (?:them|it)|packed|booked|quiet|light|starts?|ends?|begins?|no|nope|not|at all|nothing|none|works?|fits?|fine|good|go for it|have|any|do|does|don['’]?t|doesn['’]?t|whole|completely|entirely|totally|mostly|pretty|wide|(?:after|before|until|till|around) (?:lunch|breakfast|dinner|work)|an hour|all|day|clear|very|free|empty|open|busy|full|after|before|between|around|only)\b/gi;
 function onlyGuess(text: string, talk: FreeTalk): boolean {
   const answer = sentences(talk.line ? text.replace(talk.line, " ") : text);
   return answer.length > 0 && ASKS_DAY.test(talk.said) && !talk.read.length && !ofThem(talk).length && !ofUs(talk).length && answer.every((said) => bare(said.replace(GUESS, "")));
 }
 export const claimsFree = (text: string, talk: FreeTalk) => onlyGuess(text, talk) || sentences(text).some((said) => madeUp(said, talk).length > 0);
+/** A question for their day, and an answer that does not say that nobody looked: whatever words it uses, it is worth one more try. "Do I have plans tomorrow?" can be about the plan of this app. */
+const OF_CALENDAR = any(`\\b(?:calendar|${MEETING}|events?|free|busy|available|booked|gaps?|slots?)\\b`);
+/** "Two meetings and the dentist" to "what have I got tomorrow?": nobody spoke of a meeting. */
+const MEETINGS = /\bmeetings?\b/i;
+const ofNobody = (text: string, { said, before }: FreeTalk) => MEETINGS.test(text) && ![said, ...before.map((m) => m.content)].some((theirs) => A_MEETING.test(theirs));
+const unseen = (text: string, talk: FreeTalk): boolean => (ofNobody(text, talk) || (ASKS_DAY.test(talk.said) && (OF_CALENDAR.test(talk.said) || !OF_APP.test(text)))) && !talk.read.length && !SAYS_SO.test(text) && !text.trim().endsWith("?") && !ofThem(talk).length && !ofUs(talk).length;
 /** Worth one more try, and then the answer stays. */
-export const doubtsFree = (text: string, talk: FreeTalk) => guessesTime(text, talk) || sentences(text).some((said) => madeUp(said, talk, true).length > 0);
+export const doubtsFree = (text: string, talk: FreeTalk) => guessesTime(text, talk) || unseen(text, talk) || sentences(text).some((said) => madeUp(said, talk, true).length > 0);
 const NOT_THERE = "\\b(?:cannot|can['’]?t|could\\snot|couldn['’]?t|did\\snot|didn['’]?t|unable|not|no|unavailable|unreadable|down)\\b";
 const SAYS_SO = any(`${NOT_THERE}[^.?!]*\\bcalendar\\b`, `\\bcalendar\\b[^.?!]*${NOT_THERE}`);
 /** "One event, 9 to 10:30": without the event the times say nothing. */

@@ -56,7 +56,7 @@ export async function settleFinalStep(
     // Both checks ask in one go, so that an answer that both doubt costs one more try.
     const calendar = !cardShown && !state.calendarCorrectionRequested && doubtsCalendar(said, talk), madeUp = claimsFree(said, free), time = !noLook && !state.freeCorrectionRequested && (madeUp || doubtsFree(said, free));
     if (calendar) { state.calendarCorrectionRequested = true; state.transcript.push(CALENDAR_CORRECTION); }
-    if (time) { state.freeCorrectionRequested = true; state.transcript.push(madeUp ? LOOK_FIRST : READ_FIRST); }
+    if (time) { state.freeCorrectionRequested = true; state.transcript.push(madeUp || free.state !== "connected" ? LOOK_FIRST : READ_FIRST); }
     if (calendar || time) return "retry";
   }
   if (cardShown) finalStep.text = besideCalendar(said, talk, CALENDAR_READY);
