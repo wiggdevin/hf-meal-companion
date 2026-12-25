@@ -6,7 +6,7 @@ import { showCardArgsSchema } from "@/lib/coach/blocks/show-card";
 export type ToolName =
   | "get_day" | "get_week_totals" | "get_targets" | "get_expenditure_status"
   | "search_foods" | "get_constraints" | "get_recent_gut_log" | "draft_log_entry"
-  | "get_plan" | "get_entries" | "get_recipes" | "compose_meal" | "suggest_options" | "lookup" | "preview_skip";
+  | "get_plan" | "get_entries" | "get_recipes" | "compose_meal" | "suggest_options" | "lookup" | "preview_skip" | "get_busy_times";
 export type BlockToolName = "show_chart" | "quick_replies" | "gut_checkin" | "show_card";
 export type RegistryToolName = ToolName | BlockToolName;
 export type CoachTool = {
@@ -73,6 +73,9 @@ export const REGISTRY: readonly CoachTool[] = Object.freeze([
   { name: "preview_skip", effect: "read", maxCallsPerTurn: 2,
     input: z.object({ date: z.string().regex(LOCAL_DATE, "must be YYYY-MM-DD"), slot: z.enum(MEAL_SLOT_IDS) }),
     description: "What skipping one meal on one date would do, before anything changes: whether it can be skipped, the kcal it frees, and every meal's kcal and protein before and after (open meals grow; a saved meal keeps its size). Call it before you offer skip_slot, and quote its numbers. It writes nothing." },
+  { name: "get_busy_times", effect: "read", maxCallsPerTurn: 2,
+    input: z.object({ from: z.string().regex(LOCAL_DATE, "must be YYYY-MM-DD"), to: z.string().regex(LOCAL_DATE, "must be YYYY-MM-DD") }),
+    description: "When their calendar says that they are busy, for each local date from `from` to `to` (at most 14 days), in their own clock: \"09:00-10:30\", or \"all day\". An empty list means that nothing is in their main calendar on that day. It never says what, where or with whom." },
 ] as const satisfies readonly CoachTool[]);
 
 const SEARCH_FOODS_BLOCK_TOOL = {

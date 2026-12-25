@@ -276,6 +276,7 @@ export function defaultPorts(
         { allergens: profile.avoid_allergens, conditions: profile.conditions }, { signal: opts.signal });
     },
     skipPreview: (userId, date, slot) => skipPreview(admin, userId, date, slot),
+    busyTimes: async (userId, days) => (await import("@/lib/server/calendar-busy")).readBusyTimes(admin, userId, days, clock.tz),
     newDraftId: newId,
   };
   return ports;
