@@ -67,7 +67,17 @@ describe("what the coach learns", () => {
     const facts = [fact(1, "health", "Takes creatine 5 g every morning")];
     expect(kept("I stopped taking creatine", "health||I stopped taking creatine|m1", { facts })).toBe("remove");
     expect(learn("I take 10 g of creatine now", ["health|Takes 10 g of creatine|I take 10 g of creatine now|m1"], { facts }).asks[0]).toMatchObject({ text: "Takes 10 g of creatine", replaces: { id: "f1" } });
+    for (const [said, line] of [["I'm on creatine", "health|Takes creatine|I'm on creatine"], ["I use whey every day", "health|Takes whey every day|I use whey every day"], ["I eat whey protein every day", "food|Eats whey protein every day|I eat whey protein every day"], ["I eat collagen every morning", "food|Eats collagen every morning|I eat collagen every morning"], ["I eat 300 mg ginkgo every morning", "food|Eats 300 mg ginkgo every morning|I eat 300 mg ginkgo every morning"], ["It takes me 40 minutes to get to work", "life|Takes 40 minutes to get to work|It takes me 40 minutes to get to work"]]) expect(kept(said, line), said).toMatch(/^ask /);
     expect(kept("Should I take creatine?", "health|Takes creatine|I take creatine")).toBeNull(); expect(kept("My wife takes creatine", "health|Takes creatine|takes creatine")).toBeNull();
+  });
+  it("keeps no supplement and no amount that they did not say they take", () => {
+    for (const [message, fact] of [["The packet says 5 g of creatine", "5 g of creatine"], ["Order creatine", "creatine"], ["Ok, 5 g of creatine a day then", "5 g of creatine a day"], ["I have creatine at home", "creatine"], ["My coach recommends 5 g creatine", "5 g creatine"], ["Creatine is a scam", "creatine"]]) expect(kept(message, `health|Takes ${fact}|${fact}`), message).toBeNull();
+    for (const lastCoach of ["Can you take 5 g of creatine a day?", "Do you take 5 g of creatine a day?", "Is 5 g of creatine a day ok for you?", "Are you taking 5 g of creatine a day?", "Do you want 5000 iu of vitamin D?"]) for (const said of ["Yes", "ok sure", "sure"]) expect(kept(said, `health|Takes 5 g of creatine a day|${said}`, { lastCoach }), `${lastCoach} ${said}`).toBeNull();
+    for (const lastCoach of ["Can you take creatine every day?", "Is creatine every day ok for you?", "Are you able to take creatine every day?", "Does creatine every day work for you?"]) expect(kept("Yes", "health|Takes creatine every day|Yes", { lastCoach }), lastCoach).toBeNull();
+    expect(kept("Yes", "health|Uses 5000 iu of vitamin D|Yes", { lastCoach: "Do you use 5000 iu of vitamin D?" })).toBeNull();
+    for (const lastCoach of ["Is it ok for you to train at noon?", "Are you able to train at noon?", "Does it work for you to train at noon?"]) expect(kept("Yes", "training|Trains at noon|Yes", { lastCoach }), lastCoach).toBeNull();
+    expect(kept("Yes", "health|Takes creatine every day|Yes", { lastCoach: "Do you take creatine every day?" })).toBe("ask Takes creatine every day");
+    expect(kept("5 g", "health|Takes 5 g of creatine|5 g", { lastCoach: "How much creatine do you take?" })).toBe("ask Takes 5 g of creatine");
   });
   it("asks when the coach's question was about today, or offered two things", () => {
     for (const lastCoach of ["What time do you train today?", "Do you train at 6 or at 7?", "When do you train next week?", "What are you doing on Sunday?", "Shall I plan your training?"]) expect(kept("I train at 6", "training|Trains at 6|I train at 6", { lastCoach }), lastCoach).toBe("ask Trains at 6");

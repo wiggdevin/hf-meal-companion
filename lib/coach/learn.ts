@@ -7,8 +7,8 @@
 import { z } from "zod";
 import { checkFact, FACT_TOPICS, factWords, type CoachFact, type FactTopic, type MemoryOp } from "@/lib/coach/account-memory";
 import {
-  A_TIME, AGAINST, AIMS, ALWAYS, CHANGED, CHANGES, CUTS, DATED, FILLER, FIRST_PERSON, FOOD_SAID, FORGETS, GOALS, HOW_OFTEN, isPromise, LEAVES_OUT, LIGHT, LIGHT_FOR_STYLE, MEALS, MOMENT, MY_BODY, namesIn, NEVER, NO, NO_FOOD, NOT_PLAIN, NOT_SURE, NOW, OFFERS, OFTEN, ONCE, ORDERS, OTHERS, OVER,
-  PEOPLE, PLAIN, QUESTION, REMINDS, SAYS, SENSITIVE, SINCE, STAYS, STOCK, STORY, STYLE, TALK, TASTE, TO_MEMORY, USUAL, WANT, YES,
+  A_TIME, AGAINST, AIMS, ALWAYS, CHANGED, CHANGES, CUTS, DATED, DOSE, FILLER, FIRST_PERSON, FOOD_SAID, FORGETS, GOALS, HOW_OFTEN, isPromise, LEAVES_OUT, LIGHT, LIGHT_FOR_STYLE, MEALS, MOMENT, MY_BODY, namesIn, NEVER, NO, NO_FOOD, NOT_PLAIN, NOT_SURE, NOW, OFFERS, OFTEN, ONCE, ORDERS, OTHERS, OVER,
+  PEOPLE, PLAIN, QUESTION, REMINDS, SAYS, SENSITIVE, SINCE, STAYS, STOCK, STORY, STYLE, SUPPLEMENT, TAKES, TALK, TASTE, TO_MEMORY, USUAL, WANT, YES,
 } from "@/lib/coach/learn-words";
 import type { MemoryAsk } from "@/lib/coach/memory-note";
 import { mentionsSymptom } from "@/lib/profile/taste-safety";
@@ -94,7 +94,7 @@ function answered({ message, lastCoach }: Told, fact: string): Said | null {
   if (answer.split(" ").length > 6 || !question.endsWith("?") || !/\b(?:do|does|are|is|can|what|when|which|where|how (?:many|often|long|much)) .*\byou(?:r|rs)?\b/.test(words) || OFFERS.test(words) || mentionsSymptom(question)) return null;
   const as = (clause: string): Said => ({ clause, sentence: `${question} ${message}`, alone: false });
   const mine = `i ${words.replace(/\b(?:do|does|are|is|can|what|when|which|where|how|you|your|yours)\b/g, " ")}`, two = / or /.test(words);
-  if (YES.test(answer) || NO.test(answer)) return two ? null : as(YES.test(answer) ? mine : `${mine} never`);
+  if (YES.test(answer) || NO.test(answer)) return two || DOSE.test(words) ? null : as(YES.test(answer) ? mine : `${mine} never`);
   // An answer with words of its own: the fact holds all of them, and of two offered things only the one that was chosen.
   const own = stems(message), wanted = stems(fact), rest = wanted.filter((w) => !own.includes(w));
   return own.length > 0 && own.every((w) => wanted.includes(w)) && (!two || rest.length < 2) ? as(`${message} ${mine}`) : null;
@@ -107,6 +107,7 @@ function carries(fact: string, clause: string, topic: FactTopic): boolean {
   if (NOT_SURE.test(words) || (topic !== "style" && ORDERS.test(words)) || (ONCE.test(words) && !SINCE.test(words)) || !sameSense(fact, clause)) return false;
   if (WANT.test(words) && !WANT.test(told) && topic !== "goal" && topic !== "style") return false;
   if ((topic !== "style" && TASTE.test(told) && !TASTE.test(words.replace(/\b(?:something|things?|stuff|feel|feels|looks?|sounds?|tastes?) like\b|\blike an?\b/g, ""))) || (OFTEN.test(told) && !HOW_OFTEN.test(words))) return false;
+  if (topic === "health" && /^tak/.test(told) && !TAKES.test(words)) return false;
   // "I'm having pancakes" is now.
   if (NOW.test(words) && !/ing\b/.test(told.replace(/\b(?:morning|evening)\b/g, ""))) return false;
   if (topic !== "life" && topic !== "health" && (/\b(?:didnt|did not|was|wasnt|were|werent)\b/.test(words) || PAST.test(told.split(" ")[0]))) return false;
@@ -150,7 +151,7 @@ function plain(topic: FactTopic, fact: string, { clause, sentence, alone }: Said
   // "I work late on Friday" may be one Friday.
   const oneDay = days(content(clause)).length === 1 && !HOW_OFTEN.test(words);
   return alone && rest.length === 0 && !oneDay && usual(topic, clause) && !forNow(lastCoach) && (topic === "style" ? ALWAYS.test(words) : PLAIN.test(words) && !NOT_PLAIN.test(words) && (topic === "goal" || !DATED.test(words)))
-    && topic !== "health" && topic !== "people" && !SENSITIVE.test(all) && !PEOPLE.test(all) && (topic === "food" || namesIn(fact).length === 0) && !mentionsSymptom(sentence) && (against(fact) === 0 || !mentionsSymptom(message));
+    && topic !== "health" && topic !== "people" && !SENSITIVE.test(all) && !SUPPLEMENT.test(all) && !PEOPLE.test(all) && (topic === "food" || namesIn(fact).length === 0) && !mentionsSymptom(sentence) && (against(fact) === 0 || !mentionsSymptom(message));
 }
 const FORGET_STEMS = new Set("forget delete remove erase memory memories fact stopped quit gave up used more longer about what when where which how remember".split(" ").map(stem));
 /** Only when they ask for it, or say of themselves that it is over. "Forget that" alone means what they told last. */

@@ -39,8 +39,11 @@ function rulesFood(words: string): boolean {
   return NAMES_RULED.test(told) && (!TELLS.test(told) || RULED_OUT.test(told) || LOOSENS.test(told) || REACTS.test(told));
 }
 
-/** "Takes 30 g of whey protein" is how much powder, not how much protein in a day. */
-const POWDER = /\b(?:whey|casein|collagen|pea|soya?|hemp|rice|egg white|milk) protein(?: (?:powder|shake|isolate|concentrate)s?)?\b|\bprotein (?:powder|shake|isolate|concentrate)s?\b/g;
+const POWDER = "(?:(?:(?:whey|casein|collagen|pea|soya?|hemp|rice|egg white|milk|plant|beef) protein(?: (?:powder|shake|isolate|concentrate)s?)?|(?:protein|fibre|fiber) (?:powder|shake|isolate|concentrate|supplement)s?))";
+const PORTION = new RegExp(`(\\d+(?:[.,]\\d+)?) ?(?:g|gr|grams?) (?:of )?${POWDER}\\b|\\b${POWDER} (?:of )?(\\d+(?:[.,]\\d+)?) ?(?:g|gr|grams?)\\b|\\b${POWDER}(?= at \\d{1,2}(?::\\d\\d)?(?: ?[ap]m)?(?:$|[ ,]))`, "gi"), PORTION_MAX = 60;
+/** "Takes 30 g of whey protein after training" is how much powder goes in one glass. "Eats 160 g of whey protein" is the protein of a day, which belongs to the targets. */
+const withoutPortions = (text: string): string => /^(?:(?:usually|always|often|also) )?(?:takes?|drinks?|uses?|adds?)\b/i.test(text)
+  ? text.replace(PORTION, (all: string, before?: string, after?: string) => Number((before ?? after ?? "0").replace(",", ".")) <= PORTION_MAX ? "powder" : all) : text;
 const NUTRIENT = "(?:protein|carbs?|carbohydrates?|fats?|fibre|fiber)", GRAMS = "\\d+ ?(?:g|gr|grams?)\\b";
 const OWNED_NUMBER: readonly RegExp[] = [
   /\d ?k? ?(?:k?cals?|(?:kilo)?calor\w+|kj|kilojoules?)\b|\btdee\b|\b(?:maintenance|deficit|surplus) (?:is |of )?\d|\d+ ?p \d+ ?c \d+ ?f\b/, /\b(?:k?cals?|calories?|macros)\b(?: [a-z]+){0,3} \d{2,}/,
@@ -68,7 +71,7 @@ export function checkFact(raw: string): FactCheck {
   const words = factWords(text);
   if (INSTRUCTION.some((re) => re.test(words))) return { ok: false, why: "instruction" };
   if (rulesFood(words) || ALLERGY_ELSEWHERE.test(text.normalize("NFKC").toLowerCase())) return { ok: false, why: "food_rule" };
-  if (OWNED_NUMBER.some((re) => re.test(words.replace(POWDER, "powder")))) return { ok: false, why: "number" };
+  if (OWNED_NUMBER.some((re) => re.test(factWords(withoutPortions(text))))) return { ok: false, why: "number" };
   return { ok: true, text };
 }
 
@@ -84,6 +87,7 @@ const LEARNING = [
   "- fact: one short line in English that keeps their words and numbers, without \"I\" or \"you\", and adds",
   "  nothing they did not say (\"at 7 pm\", not \"at 19:00\" or \"every day at 7 pm\"). quote: the exact words of",
   "  this message that say it. Example: \"training|Trains at noon on weekdays|I train at noon on weekdays\".",
+  "- Never name an amount of a supplement that they did not tell you.",
   "- When it changes a fact above, end with its id: \"training|Trains at 6 am|I train at 6 am now|m2\".",
   "- When they ask you to forget one, leave the fact empty: \"training||forget when I train|m2\".",
   "- Else `memory` is []: for today only, a question, a one-time wish, something to log or change, a fact you",

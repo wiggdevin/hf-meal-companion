@@ -31,7 +31,7 @@ that cut is met.
    milk, nuts, meat, fish or alcohol stays only when it tells a taste or a habit.
 2. **It never holds a number the app already owns**: calories, macros, body weight. Those live in the
    target revision and the profile. How much they take of a supplement is not one of them: "Takes 30 g of
-   whey protein after training" stays, in their words, after a tap on Remember. This is also the list of a
+   whey protein after training" (one portion, up to 60 g) stays, in their words, after a tap on Remember. This is also the list of a
    person's own supplements. The coach repeats it and never suggests an amount.
 3. **It keeps only what the person said.** The model must quote the words it learned from, and the
    server (`lib/coach/learn.ts`) finds the clause of this turn's message that holds them. It keeps the
