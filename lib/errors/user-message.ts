@@ -116,7 +116,7 @@ export function formatUserError(input: UserErrorInput): string {
 export function formatUnknownError(cause: unknown, opts: { subject?: string; fallback?: string } = {}): string {
   if (typeof cause === "string") return sanitizeUserErrorMessage(cause, opts);
   if (!(cause instanceof Error)) return opts.fallback ?? DEFAULT_FALLBACK;
-  if (cause.name === "AbortError" || cause.name === "TimeoutError") return TIMEOUT_COPY;
+  if (["AbortError", "TimeoutError", "DeadlineExceeded"].includes(cause.name)) return TIMEOUT_COPY;
   if (cause.name === "NetworkError" || NETWORK_ERROR_PATTERN.test(cause.message)) return NETWORK_COPY;
   const t = cause as Error & { status?: unknown; code?: unknown; serverMessage?: unknown; retryAfterSeconds?: unknown };
   const status = typeof t.status === "number" ? t.status : null;
