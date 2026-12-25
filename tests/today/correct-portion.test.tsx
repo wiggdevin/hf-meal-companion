@@ -98,6 +98,10 @@ describe("CorrectPortion on Today and in NoteSheet", () => {
     await open({ ...CARD, localOnly: true } as unknown as LoggedFood, row(4, 100));
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(screen.queryByLabelText("Correct the amount (grams)")).toBeNull(); expect(txt("100 g Rye bread")).toBeTruthy();
+    // Another phone corrected two slices and took it back: the row has its slices again, and this card knows the grams only.
+    for (const [portionLabel, line] of [["100 g", "100 g Rye bread"], ["slice", "2 × slice Rye bread"]]) {
+      cleanup(); localStorage.clear(); __resetStoreCache(); await open({ ...CARD, localOnly: true, items: [{ ...CARD.items![0], qty: 2, unit: "slice", portionLabel }] } as unknown as LoggedFood, row(4, 100)); expect(txt(line)).toBeTruthy();
+    }
   });
 
   it("coordinates note save, conflict copy, double-press guard, post-close report, and account switch", async () => {
