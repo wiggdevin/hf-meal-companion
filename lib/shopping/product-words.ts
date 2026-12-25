@@ -51,7 +51,7 @@ const kept = (free: string, at: number, all: string) => { const after = all.slic
 const SPOKEN: Record<string, string> = {
   peanutty: "peanut", pb: "peanut butter", pb2: "peanut butter", "monkey nuts": "peanuts", satay: "peanut satay", cheesy: "cheese", halloumi: "cheese", buttery: "butter", milky: "milk", latte: "milk", colostrum: "milk", skyr: "yogurt", eggy: "egg", aioli: "egg", hollandaise: "egg butter",
   halva: "sesame", halwa: "sesame", bonito: "fish", surimi: "fish", caviar: "fish", "marine collagen": "fish collagen", panko: "wheat", udon: "wheat", pita: "wheat", pretzels: "wheat", pretzel: "wheat", "digestive biscuits": "wheat biscuits", "soy sauce": "soy wheat",
-  quark: "milk", labneh: "milk", kippers: "fish", pilchards: "fish", langoustines: "shrimp", natto: "soy", teriyaki: "soy wheat", hoisin: "soy wheat sesame", "flour tortilla": "wheat tortilla", "flour tortillas": "wheat tortillas",
+  quark: "milk", labneh: "milk", kippers: "fish", pilchards: "fish", monkfish: "fish", whitebait: "fish", turbot: "fish", branzino: "fish", sushi: "fish", seafood: "fish shrimp", paella: "fish shrimp", bouillabaisse: "fish shrimp", scampi: "shrimp", langoustines: "shrimp", langostino: "shrimp", moules: "mussels", cuttlefish: "squid", natto: "soy", teriyaki: "soy wheat", hoisin: "soy wheat sesame", "flour tortilla": "wheat tortilla", "flour tortillas": "wheat tortillas",
 };
 const SPOKEN_WORD = new RegExp(`\\b(?:${Object.keys(SPOKEN).join("|")})\\b(?!\\s(?:soft|smooth)\\b)`, "gi");
 const spoken = (words: string): string => words.replace(SPOKEN_WORD, (word) => SPOKEN[word.toLowerCase()]).replace(/\s+/g, " ");
@@ -76,8 +76,15 @@ const NATURE = "(?:(?:red|white|lean|oily|fatty|animal|dairy)\\s)?(?:meats?|beef
 const BESIDES = new RegExp(`\\b(?:found|occurs?|occurring)\\s(?:\\w+\\s){0,2}?in\\s${NATURE}(?:(?:,|,?\\s(?:and|or|like|such as))\\s${NATURE})*\\b|\\b(?:instead of|unlike|alternative to|substitute for|replace(?:s|ment for)?|equivalent (?:to|of)|as much (?:protein|creatine|calcium|iron|fib(?:re|er)|omega[\\s-]3|vitamin \\w+) as)\\s(?:(?:an?|the|\\d+|two|three|four|six|half|real|whole|normal|regular|traditional|animal|cow['’]?s?)\\s){0,2}[\\p{L}\\d'’-]+`, "giu");
 const apart = (said: string): string => (IN_THERE.test(said) ? said : said.replace(MIXED_WITH, " ")).replace(BESIDES, " ").trim();
 const textOf = (description: string): string => description.slice(0, 50_000).replace(/<[^<>]*>/g, " ");
-/** What the shop says that is not in it: "gluten free", "vegan". Of "not gluten free" the word gluten stays in the contents. */
-export const promised = (words: string): string => { const text = spoken(textOf(words)); return [...text.match(NOT_IN_IT) ?? [], ...text.match(/(?:\b(?:not|non|isn['’]t)[\s-])?\bvegan\b|\bGF\b|\b(?:grain|flour)[\s-]?(?:free|less)\b/gi) ?? []].join(", "); };
+const CLAIM = new RegExp(`${NOT_IN_IT.source}|\\bvegan\\b(?![\\s-]+(?:customers?|friends?|people|diets?|lovers?|lifestyles?|guests?))|\\bGF\\b|\\bgrain[\\s-]?(?:free|less)\\b`, "giu");
+/** Words that can make it speak of something else: "try our vegan brownies", "gluten free options", "made with gluten free oats". */
+const ELSEWHERE = /\b(?:not|never|also|too|other|another|range|versions?|options?|available|try|see|check|serve[ds]?|separately|sold|looking|if|may|might|could|soon|wish|want|need|prefer|some|most|many|few|except|only|unless|regular|classic|original|traditional|normal|instead|unlike|similar|recipes?|pairs?|goes|than|like|or)\b|n['’]t\b|[?✗✘❌]/i, PART_OF = /\b(?:with|using|contains?|(?:made|filled|topped|coated) (?:of|from)|on)\b/i;
+/** What the shop plainly says that is not in the product itself: "gluten free", "vegan". One sentence at a time, and only when nothing in it can be about another product. */
+export const claimed = (words: string): string => spoken(textOf(words)).split(/(?<=[.!?])\s+/).flatMap((said) => {
+  const found = [...said.matchAll(CLAIM)].filter((claim) => !kept(claim[0], claim.index, said)); if (!found.length) return [];
+  const [first] = found, before = said.slice(0, first.index);
+  return ELSEWHERE.test(said.replace(CLAIM, " ")) || PART_OF.test(/^(?:no|without)\b/i.test(first[0]) ? before.replace(/\bcontains?\s*$/i, " ") : before) ? [] : found.map(([claim]) => claim);
+}).join(", ");
 /** What a description says about what is in it. All of it counts, however it is said, because a shop sends no label: only what stands beside the product goes. */
 export const contentsOf = (description: string): string[] =>
   inIt(textOf(description)).split(ENDS).map((said) => CONTENTS.test(said) ? said : apart(said)).filter(Boolean);
