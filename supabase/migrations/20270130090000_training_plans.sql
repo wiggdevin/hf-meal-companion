@@ -6,8 +6,8 @@
 --     their plan, which is not the same as never having saved one (no row).
 --   * `rev` is the compare-and-swap the server writes with: a phone that has not seen the newest
 --     plan cannot write over it unknowingly.
---   * RLS: owner-only select, insert and update for authenticated (no delete grant; the row goes with
---     the account). Nothing for anon.
+--   * RLS: one owner-only policy; authenticated may select, insert and update (no delete grant; the row
+--     goes with the account). Nothing for anon.
 --
 -- Live-safe: one new empty table; no existing table or function changes. It can run again.
 -- Must reach production before the code that uses it merges: the nightly backup reads every table on
@@ -30,19 +30,9 @@ comment on table public.training_plans is
 
 alter table public.training_plans enable row level security;
 
-drop policy if exists training_plans_owner_read on public.training_plans;
-create policy training_plans_owner_read on public.training_plans
-  for select to authenticated
-  using (user_id = (select auth.uid()));
-
-drop policy if exists training_plans_owner_insert on public.training_plans;
-create policy training_plans_owner_insert on public.training_plans
-  for insert to authenticated
-  with check (user_id = (select auth.uid()));
-
-drop policy if exists training_plans_owner_update on public.training_plans;
-create policy training_plans_owner_update on public.training_plans
-  for update to authenticated
+drop policy if exists training_plans_rw on public.training_plans;
+create policy training_plans_rw on public.training_plans
+  for all to authenticated
   using (user_id = (select auth.uid()))
   with check (user_id = (select auth.uid()));
 
