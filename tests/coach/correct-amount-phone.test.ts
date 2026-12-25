@@ -3,9 +3,10 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CoachAction } from "@/lib/coach/actions";
-import { foodNamed } from "@/lib/coach/apply-amount";
 import { applyCoachAction, OTHER_ACCOUNT_REASON, resetApplyState, undoCoachAction, UNDONE_REASON } from "@/lib/coach/apply-client";
+import { foodNamed } from "@/lib/coach/food-names";
 import { bindAccount, currentAccountOrNull, unbindAccount } from "@/lib/device/account";
+import { reconcileFromServer } from "@/lib/log/reconcile";
 import { __resetStoreCache, addExtra, getDay } from "@/lib/store";
 import { putRow } from "@/lib/sync/idb";
 import type { LoggedFood, LoggedItem } from "@/lib/types";
@@ -77,6 +78,23 @@ describe("on the phone", () => {
     const b = action([{ name: "Bread", grams: 150 }]), again = await run(b); expect(again).toMatchObject({ status: "applied" }); expect(row.rev).toBeGreaterThan(later.rev); expect(sent).toHaveLength(3);
     row = { ...row, items: [portionItem(100), rice()] }; await here(); await takeBack(b, again); expect(sent, "the old amount is there already").toHaveLength(3);
   });
+  it("knows the foods by what the server said, on a phone that has no names for them", async () => {
+    const unnamed = "Added on another device"; __resetStoreCache(); localStorage.clear(); addExtra(DATE, { ...CARD, items: [{ ...BREAD, name: unnamed }, { ...RICE, name: unnamed }] });
+    const done = await run(action([{ name: "Rice, white, cooked", grams: 100, itemId: RICE_ID, was: 200 }])); expect(done).toMatchObject({ status: "applied", notices: ["Before: Rice, white, cooked 200 g."] }); expect(sent[0].items).toMatchObject([{ grams: 100, unit: "slice" }, { id: RICE_ID, grams: 100 }]);
+    expect(await run(action([{ name: "Bread", grams: 150, itemId: RICE_REF, was: 100 }])), "a food that is not there any more").toMatchObject({ status: "failed", reason: expect.stringContaining("changed in the meantime") }); expect(sent).toHaveLength(1);
+  });
+  it("corrects only the amount that it was asked about, also when the card is tapped again later", async () => {
+    const first = action([{ name: "Bread", grams: 200, itemId: PORTION_ITEM_ID, was: 100 }]); vi.stubGlobal("navigator", { onLine: false }); expect(await run(first)).toMatchObject({ status: "failed" }); vi.stubGlobal("navigator", { onLine: true });
+    expect(await run(action([{ name: "Bread", grams: 180, itemId: PORTION_ITEM_ID, was: 100 }]))).toMatchObject({ status: "applied" });
+    expect(await run(first), "the older card").toMatchObject({ status: "failed", reason: expect.stringContaining("changed in the meantime") }); expect(row.items[0]).toMatchObject({ grams: 180 });
+  });
+  it("finds out on the next tap that it was saved, and can still undo it", async () => {
+    mode = "lost"; mocks.read.mockResolvedValue({ data: null, error: { message: "down" } }); const a = action([{ name: "Bread", grams: 150, itemId: PORTION_ITEM_ID, was: 100 }]);
+    expect(await run(a)).toMatchObject({ status: "failed", reason: expect.stringContaining("may not be saved") }); mode = "ok"; mocks.read.mockImplementation(async () => ({ data: row, error: null }));
+    await reconcileFromServer(currentAccountOrNull()!, PORTION_ID); expect(card().items![0].grams, "the next sync").toBe(150);
+    const done = await run(a); expect(done).toMatchObject({ status: "applied", notices: ["Before: Bread 100 g."] }); expect(sent).toHaveLength(1);
+    await takeBack(a, done); expect(row.items[0]).toMatchObject({ grams: 100, unit: "g" }); expect(amounts()).toEqual(["100 g", "1 × cup"]);
+  });
   it("leaves a meal alone that changed since", async () => {
     const a = action([{ name: "Bread", grams: 150 }]), done = await run(a); expect(done).toMatchObject({ status: "applied" }); await here();
     addExtra(DATE, { ...CARD, id: "x" }); __resetStoreCache(); localStorage.clear(); addExtra(DATE, { ...CARD, items: [{ ...BREAD, grams: 170 }, RICE] }); await expect(takeBack(a, done)).rejects.toThrow("This meal changed since, so Undo left it alone."); expect(sent).toHaveLength(1);
@@ -90,6 +108,6 @@ describe("on the phone", () => {
 it("finds the one food that they mean", () => {
   const named = (names: readonly string[], said: string, meal = "Lunch") => foodNamed(names.map((name, i) => ({ id: `${i}`, name }) as LoggedItem), said, meal)?.name ?? null;
   for (const [names, said, name] of [[["Rice, white, cooked", "Rice vinegar"], "rice", "Rice, white, cooked"], [["Rolled oats", "Milk"], "oats", "Rolled oats"], [["Rolled oats", "Milk"], "oat", "Rolled oats"], [["Rice", "Rice, white, cooked"], "rice", "Rice"], [["Chicken breast", "Rice"], "chicken", "Chicken breast"], [["Eggs"], "egg", "Eggs"],
-    [["Greek yogurt, plain", "Yogurt drink"], "yogurt", "Greek yogurt, plain"], [["Bread"], "my toast", "Bread"], [["Jalapeño", "Rice"], "jalapeno", "Jalapeño"]] as const) expect(named(names, said, "My toast"), `${said} in ${names}`).toBe(name);
-  for (const [names, said] of [[["Rice vinegar"], "rice"], [["Rice", "Rice"], "Rice"], [["White rice", "Brown rice"], "rice"], [["Bread", "Butter"], "Lunch"], [["Bread"], "chicken"], [["White rice", "Beans"], "brown rice"], [["Bread"], "?"]] as const) expect(named(names, said), `${said} in ${names}`).toBeNull();
+    [["Greek yogurt, plain", "Yogurt drink"], "yogurt", "Greek yogurt, plain"], [["Bread"], "my toast", "Bread"], [["Jalapeño", "Rice"], "jalapeno", "Jalapeño"], [["Nuts, almonds", "Rice"], "almonds", "Nuts, almonds"], [["Nuts, almonds", "Nuts, walnuts"], "walnuts", "Nuts, walnuts"]] as const) expect(named(names, said, "My toast"), `${said} in ${names}`).toBe(name);
+  for (const [names, said] of [[["Rice vinegar"], "rice"], [["Rice", "Rice"], "Rice"], [["White rice", "Brown rice"], "rice"], [["Bread", "Butter"], "Lunch"], [["Bread"], "chicken"], [["Nuts, almonds", "Nuts, walnuts"], "nuts"], [["White rice", "Beans"], "brown rice"], [["Bread"], "?"]] as const) expect(named(names, said), `${said} in ${names}`).toBeNull();
 });

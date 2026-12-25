@@ -1892,10 +1892,10 @@
     {
       "id": "ACT-076",
       "description": "Correct the grams of foods in a logged meal",
-      "ownerModule": "lib/log/correct-portion.ts:166",
+      "ownerModule": "lib/log/correct-portion.ts:165",
       "entryPoints": {
-        "ui": "components/CorrectPortion.tsx:1 (one-food meals) -> lib/log/correct-portion.ts:163",
-        "dash": "lib/coach/actions/correct-amount.ts:1 -> lib/coach/apply-amount.ts:58",
+        "ui": "components/CorrectPortion.tsx:1 (one-food meals) -> lib/log/correct-portion.ts:162",
+        "dash": "lib/coach/actions/correct-amount.ts:1 -> lib/coach/apply-amount.ts:51",
         "mcp": "none",
         "native": "none"
       },

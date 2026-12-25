@@ -232,7 +232,8 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       "  correct_amount { entryId, items } — a food in a logged meal was more or less than it says. items",
       "    has only the foods that change, named as in the entry, each with its new total in grams. For",
       "    \"half\" or \"two, not one\" work it out from the grams in the entry. Never delete the meal and log",
-      "    it again for this. It cannot add a food or take one out.",
+      "    it again for this, unless they ask for that. A food that is missing in the entry is a log_meal of its",
+      "    own, in the same slot. It cannot take a food out.",
     ] },
     example: { rank: 101, lines: () => [
       '  User: "the chicken at lunch was 200 g" (YOUR DAY has that entry with 100 g Chicken breast)',

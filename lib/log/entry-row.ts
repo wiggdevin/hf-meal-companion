@@ -17,6 +17,10 @@ export function isCompleteItem(item: unknown): boolean {
   );
 }
 
+/** A photo, a label or a voice note keeps its own record of the amounts, so a meal from one is not corrected in place. */
+const CORRECTABLE: readonly unknown[] = ["search", "plan", "text", "barcode"];
+export const loggedInWords = (row: { method?: unknown; media_ref?: unknown }): boolean => CORRECTABLE.includes(row.method) && (row.media_ref ?? null) === null;
+
 export function isCompleteEntryRow(row: unknown): boolean {
   if (row === null || typeof row !== "object") return false;
   const entry = row as Record<string, unknown>;

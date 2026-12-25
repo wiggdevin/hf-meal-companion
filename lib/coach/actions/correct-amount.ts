@@ -3,12 +3,15 @@ import { z } from "zod";
 import { displayName, itemLine } from "@/lib/coach/actions/copy";
 import { foodName, grams, groundedBaseSchema, type GroundedBase } from "@/lib/coach/actions/fields";
 import { act, clarify, knownEntry } from "@/lib/coach/actions/ground-kit";
+import { foodNamed } from "@/lib/coach/food-names";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
 import type { PortionWords } from "@/lib/log/correct-portion";
 
 const MAX_FOODS = 8;
 const input = z.object({ kind: z.literal("correct_amount"), entryId: z.uuid(), items: z.array(z.object({ name: foodName, grams: grams.optional() })).max(MAX_FOODS).optional() });
-const foods = z.array(z.object({ name: foodName, grams })).min(1).max(MAX_FOODS);
+/** `itemId` and `was` when the server has the meal: which food it is, and the amount that this corrects. */
+const foods = z.array(z.object({ name: foodName, grams, itemId: z.uuid().optional(), was: z.number().min(0).optional() })).min(1).max(MAX_FOODS);
+const tenth = (value: number) => Math.max(0.1, Math.round(value * 10) / 10);
 type Types = {
   kind: "correct_amount"; input: z.infer<typeof input>;
   action: GroundedBase & { kind: "correct_amount"; entryId: string; what: string; foods: z.infer<typeof foods> };
@@ -25,7 +28,14 @@ export const correctAmount: ActionSpec<Types> = {
     if (!items.length) return clarify(`Which food in ${entry.what} was it, and how much?`);
     const none = items.find((item) => !item.grams);
     if (none) return clarify(`How much ${none.name} was it? I cannot take a food out of a logged meal: for that, delete ${entry.what} and log it again without it.`);
-    return act((actionId) => ({ kind: "correct_amount", entryId, what: entry.what, foods: items.map((i) => ({ name: i.name, grams: Math.max(0.1, Math.round(i.grams! * 10) / 10) })), actionId, flagged: [] }));
+    const meal = await kit.ports.loggedFoods?.(kit.userId, entryId).catch((e: unknown) => { console.warn("coach could not read the foods of an entry", e); return null; });
+    if (meal && !meal.correctable) return clarify(`${entry.what} was logged from a photo, a label or by voice, so I cannot correct the amounts in it. To change it, delete it and log it again.`);
+    const held = items.map((item) => (meal ? foodNamed(meal.foods, item.name, meal.title) : null));
+    const unclear = meal ? held.findIndex((food, i) => !food || held.indexOf(food) !== i) : -1;
+    if (unclear >= 0) return clarify(`I could not tell which food is "${items[unclear].name}". ${entry.what} has ${meal!.foods.map((f) => (f.grams === null ? f.name : `${f.name} (${f.grams} g)`)).join(", ")}. Which one do you mean?`);
+    const wanted = items.map((item, i) => ({ name: held[i]?.name ?? item.name, grams: tenth(item.grams!), ...(held[i] ? { itemId: held[i].itemId, was: held[i].grams ?? undefined } : {}) })).filter((food) => food.was !== food.grams);
+    if (!wanted.length) return clarify(`${entry.what} has that already: ${items.map((item, i) => itemLine({ name: held[i]!.name, grams: item.grams! })).join(", ")}.`);
+    return act((actionId) => ({ kind: "correct_amount", entryId, what: entry.what, foods: wanted, actionId, flagged: [] }));
   },
   history: (a) => ` ${a.entryId} ${a.what} → ${a.foods.map(itemLine).join(", ")}`,
   card: { title: (a) => `Corrected ${a.what}`, pending: (a) => `Correcting ${a.what}`, lines: (a) => a.foods.map((f) => ({ name: displayName(f.name), grams: f.grams })) },

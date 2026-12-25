@@ -3,7 +3,7 @@ import { accountFetch, accountJson, assertCurrent, isCurrent, rethrowAccountChan
 import { MAX_CAPTURE_GRAMS } from "@/lib/capture/quantity";
 import { findCard } from "@/lib/log/card-find";
 import { logCommitRequestSchema, type LogCommitRequest, type LogCommitResponse } from "@/lib/log/contract";
-import { isCompleteEntryRow, isCompleteItem, serverFields } from "@/lib/log/entry-row";
+import { isCompleteEntryRow, isCompleteItem, loggedInWords, serverFields } from "@/lib/log/entry-row";
 import { inEntryTurn } from "@/lib/log/entry-turn";
 import { acquireCommitLock, isCommitting } from "@/lib/log/live-commits";
 import { amountLabel, entryMass } from "@/lib/log/mass";
@@ -18,7 +18,6 @@ import { deleteRow, getRow, putRow } from "@/lib/sync/idb";
 import type { LoggedFood, LoggedItem } from "@/lib/types";
 
 type Row = Record<string, unknown>;
-const METHODS: readonly unknown[] = ["search", "plan", "text", "barcode"];
 export type NotSentReason = "offline" | "busy" | "note_waiting" | "not_synced" | "changed_here" | "unsupported" | "amount";
 export type CorrectionOutcome =
   | { status: "corrected"; grams: number } | { status: "unchanged" } | { status: "changed_elsewhere"; grams: number | null }
@@ -76,7 +75,7 @@ const amountOf = ({ grams, words }: AmountChange) =>
 
 function requestFrom(row: Row, shown: ShownAmounts): LogCommitRequest | null {
   const held = sameFoods(row, shown);
-  if (!held || !isCompleteEntryRow(row) || row.local_date !== shown.date || !METHODS.includes(row.method) || (row.media_ref ?? null) !== null || !("note" in row)) return null;
+  if (!held || !isCompleteEntryRow(row) || row.local_date !== shown.date || !loggedInWords(row) || !("note" in row)) return null;
   const items = row.items as Row[];
   if (!items.every(canSendAgain)) return null;
   const request = {

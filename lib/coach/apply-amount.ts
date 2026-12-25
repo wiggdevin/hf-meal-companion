@@ -2,10 +2,10 @@
 import type { CoachAction } from "@/lib/coach/actions";
 import { itemLine } from "@/lib/coach/actions/copy";
 import type { ApplyResult, UndoOutcome, UndoToken } from "@/lib/coach/apply-shared";
-import { catalogNameMatches, foodNameKey } from "@/lib/coach/food-names";
+import { foodNamed } from "@/lib/coach/food-names";
 import type { AccountHandle } from "@/lib/device/account";
 import { findCard } from "@/lib/log/card-find";
-import { correctableItems, correctPortions, type AmountChange, type CorrectionOutcome, type NotSentReason, type PortionWords } from "@/lib/log/correct-portion";
+import { correctableItems, correctPortions, type AmountChange, type CorrectionOutcome, type NotSentReason } from "@/lib/log/correct-portion";
 import { amountLabel } from "@/lib/log/mass";
 import { loadStore } from "@/lib/store";
 import { getRow } from "@/lib/sync/idb";
@@ -30,25 +30,18 @@ const FAILED: Record<Exclude<CorrectionOutcome["status"], "corrected" | "unchang
   refused: "That did not save. Nothing changed.",
   unconfirmed: "The app could not be reached, so this may not be saved. Look at the meal before you try again.",
 };
+type OldAmount = AmountToken["was"][number]["before"];
+const inGrams = (grams: number): OldAmount => ({ grams, qty: grams, unit: "g", portionId: null, wasEdited: true, label: `${grams} g` });
+const same = (a: number | null | undefined, b: number | undefined) => typeof a === "number" && Math.abs(a - b!) < 0.05;
 const whyNot = (o: Exclude<CorrectionOutcome, { status: "corrected" | "unchanged" }>) => (o.status === "not_sent" ? NOT_SENT[o.reason] : FAILED[o.status]);
 
-const wordsOf = (name: string) => foodNameKey(name).split(/[ -]+/).map((word) => word.replace(/(?<=\w{2})s$/, ""));
-/** The one food that they mean. "Oats" is "Rolled oats", and "rice" is not "Rice vinegar". Null when it could be two, or none. */
-export function foodNamed(items: readonly LoggedItem[], said: string, meal: string): LoggedItem | null {
-  const words = wordsOf(said);
-  const ways: ((item: LoggedItem) => boolean)[] = [
-    (item) => foodNameKey(item.name) === foodNameKey(said), (item) => catalogNameMatches(item.name, said),
-    (item) => { const own = wordsOf(item.name.split(",")[0]); return words.includes(own.at(-1)!) && words.every((word) => own.includes(word)); },
-    () => foodNameKey(meal) === foodNameKey(said),
-  ];
-  const found = ways.map((way) => items.filter(way)).find((some) => some.length > 0);
-  return found?.length === 1 ? found[0] : null;
-}
-
 /** How each amount is stored now, for Undo. The card has no portion id. */
-async function storedWords(h: AccountHandle, entryId: string): Promise<Map<unknown, Omit<PortionWords, "label">>> {
+async function storedWords(h: AccountHandle, entryId: string, items: readonly LoggedItem[]): Promise<OldAmount[]> {
   const row = await getRow(h, "log_entries", entryId) as { items?: Record<string, unknown>[] } | undefined;
-  return new Map((row?.items ?? []).map((i) => [i.id, { qty: Number(i.qty), unit: String(i.unit), portionId: typeof i.portion_id === "number" ? i.portion_id : null, wasEdited: i.was_edited === true }]));
+  return items.map((item) => {
+    const kept = row?.items?.find((i) => i.id === item.id), grams = item.grams!;
+    return kept ? { grams, label: item.portionLabel, qty: Number(kept.qty), unit: String(kept.unit), portionId: typeof kept.portion_id === "number" ? kept.portion_id : null, wasEdited: kept.was_edited === true } : inGrams(grams);
+  });
 }
 const here = (entryId: string): { date: string; card: LoggedFood; items: LoggedItem[] } | null => {
   const found = findCard(loadStore().days, entryId);
@@ -58,20 +51,23 @@ const here = (entryId: string): { date: string; card: LoggedFood; items: LoggedI
 export async function applyCorrectAmount(action: AmountAction, account: AccountHandle): Promise<ApplyResult> {
   const fail = (reason: string): ApplyResult => ({ status: "failed", reason }), found = here(action.entryId);
   if (!found) return fail(NOT_HERE);
-  const { date, card, items } = found, held = action.foods.map((food) => foodNamed(items, food.name, card.name));
+  const { date, card, items } = found, held = action.foods.map((food) => food.itemId ? items.find((i) => i.id === food.itemId) ?? null : foodNamed(items, food.name, card.name));
+  if (held.some((item, i) => !item && action.foods[i].itemId)) return fail(NOT_SENT.changed_here);
   const unclear = held.findIndex((item, i) => !item || held.indexOf(item) !== i);
   if (unclear >= 0) return fail(`I could not tell which food is "${action.foods[unclear].name}". ${card.name} has ${items.map((i) => `${i.name} (${amountLabel(i)})`).join(", ")}.`);
   if (!held.every((item) => correctableItems(card).includes(item!))) return fail(typeof card.rev === "number" ? NOT_SENT.unsupported : NOT_SENT.not_synced);
-  const words = await storedWords(account, action.entryId);
-  const changes = held.map((item, i): AmountChange => ({ item: item!, grams: action.foods[i].grams }));
-  const done = await correctPortions(account, { entryId: action.entryId, date, foods: items.length, changes });
-  if (done.status === "unchanged") return fail("That is the amount that is logged already.");
-  if (done.status !== "corrected") return fail(whyNot(done));
-  const was = changes.flatMap(({ item, grams }) => {
-    const before = words.get(item.id);
-    return before ? [{ itemId: item.id, grams, before: { ...before, grams: item.grams!, label: item.portionLabel } }] : [];
+  const now = held as LoggedItem[], wanted = action.foods.map((food) => food.grams), was = action.foods.map((food) => food.was);
+  const applied = (old: OldAmount[]): ApplyResult => ({
+    status: "applied", token: { kind: "correct_amount", date, entryId: action.entryId, was: now.map((item, i) => ({ itemId: item.id, grams: wanted[i], before: old[i] })) },
+    notices: [`Before: ${old.map(({ grams }, i) => itemLine({ name: action.foods[i].itemId ? action.foods[i].name : now[i].name, grams })).join(", ")}.`],
   });
-  return { status: "applied", token: { kind: "correct_amount", date, entryId: action.entryId, was }, notices: [`Before: ${changes.map(({ item }) => itemLine({ name: item.name, grams: item.grams! })).join(", ")}.`] };
+  // An earlier try was saved, and its answer got lost. How the old amounts were written is not known any more.
+  if (now.every((item, i) => was[i] !== undefined && same(item.grams, wanted[i]))) return applied(was.map((grams) => inGrams(grams!)));
+  if (now.some((item, i) => was[i] !== undefined && !same(item.grams, was[i]))) return fail(NOT_SENT.changed_here);
+  const old = await storedWords(account, action.entryId, now);
+  const done = await correctPortions(account, { entryId: action.entryId, date, foods: items.length, changes: now.map((item, i): AmountChange => ({ item, grams: wanted[i] })) });
+  if (done.status === "unchanged") return fail("That is the amount that is logged already.");
+  return done.status === "corrected" ? applied(old) : fail(whyNot(done));
 }
 
 export async function undoCorrectAmount(token: AmountToken, account: AccountHandle): Promise<UndoOutcome> {
