@@ -3,7 +3,6 @@ import { accountHandle, assertCurrent, rethrowAccountChanged, type AccountHandle
 import { withAccount } from "@/lib/device/account-supabase";
 import type { CoachAction } from "@/lib/coach/actions";
 import { editDeferred, type DeferredEdits } from "@/lib/log/deferred-store";
-import { forgetLoggedEntry } from "@/lib/log/delete-entry";
 import { isCompleteEntryRow, serverFields } from "@/lib/log/entry-row";
 import { inEntryTurn } from "@/lib/log/entry-turn";
 import { standInAgain, stoodForMeal, unlogEntry } from "@/lib/log/plan-again";
@@ -82,9 +81,7 @@ export async function applyDeleteEntry(action: Extract<CoachAction, { kind: "del
   if (!found) return { status: "failed", reason: "That entry is not on this phone." };
   const wire = await wireOfEntry(h, action.entryId, found.entry);
   const stoodFor = wire.slot === "snack" ? undefined : stoodForMeal(getDay(found.date), wire.slot);
-  // The right log comes next in the same answer, so the plan does not come back next to it.
-  const corrected = ctx.next?.some((a) => a.kind === "log_meal" && a.slot === wire.slot && a.date === found.date);
-  await (corrected ? forgetLoggedEntry : unlogEntry)(found.date, action.entryId, h);
+  await unlogEntry(found.date, action.entryId, h);
   return { status: "applied", token: { kind: "delete_entry", date: found.date, entry: { ...found.entry, tz: ctx.tz }, ...originals(found.entry, wire), ...(stoodFor ? { stoodFor } : {}) } };
 }
 export async function undoDeleteEntry(token: Extract<UndoToken, { kind: "delete_entry" }>): Promise<UndoOutcome> {
