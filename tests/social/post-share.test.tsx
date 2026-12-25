@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PostDraft from "@/components/social/PostDraft";
 import type { PostDraftBlockV1 } from "@/lib/coach/blocks/post-draft";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
+import type { SocialPostView } from "@/lib/social/types";
 import { makePost, mockSocialFetch, setupSocialUi, UI_USER_2 } from "./_ui-harness";
 
 const media = vi.hoisted(() => ({ thumbnail: vi.fn(), resize: vi.fn() }));
@@ -27,10 +28,10 @@ afterEach(() => { give({ share: undefined, canShare: undefined, clipboard: undef
 const photo = (n: number, title: string) => ({ entryId: `3f1b1a2c-0000-4000-8000-00000000000${n}`, date: "2026-09-18", at: `12:0${n}`, title });
 const block = (over: Partial<PostDraftBlockV1> = {}): PostDraftBlockV1 =>
   ({ kind: "post_draft", v: 1, id: "card-1", caption: "Friday lunch.", photos: [photo(1, "Chicken breast"), photo(2, "White rice")], place: "other", ...over });
-const pictures = () => {
-  const spy = mockSocialFetch({ postsPost: (body) => Response.json({ post: makePost({ caption: String(body.caption) }) }, { status: 201 }) }), answer = globalThis.fetch;
+const pictures = (published: Partial<SocialPostView> = {}) => {
+  const spy = mockSocialFetch({ postsPost: (body) => Response.json({ post: makePost({ caption: String(body.caption), ...published }) }, { status: 201 }) }), answer = globalThis.fetch;
   vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) => String(args[0]).startsWith("https://storage.test/")
-    ? { ok: true, blob: async () => new Blob(["meal"], { type: "image/png" }) } : answer(...args));
+    ? { ok: true, blob: async () => new Blob([String(args[0]).includes("published") ? "published" : "meal"], { type: "image/png" }) } : answer(...args));
   return (part: string) => spy.mock.calls.filter(([url]) => String(url).includes(part));
 };
 const show = async (b = block()) => { await act(async () => { render(<PostDraft block={b} />); }); };
@@ -51,21 +52,35 @@ describe("a post for another app", () => {
     expect(media.resize).toHaveBeenCalledWith(file); expect(share.mock.calls[0][0].files!.map((f) => [f.name, f.size])).toEqual([["photo.jpg", 5]]);
   });
   it("shares only the words without a photo, and cannot share nothing", async () => {
-    pictures(); await show(block({ photos: [] })); expect(screen.queryByText(/Some apps take only the photo/)).toBeNull(); fireEvent.change(screen.getByLabelText("Caption"), { target: { value: " Friday. " } }); await tap("Share"); expect(share.mock.calls).toEqual([[{ text: "Friday." }]]);
+    pictures(); await show(block({ photos: [] })); expect(screen.queryByText(/Some apps take only the photo/)).toBeNull(); fireEvent.change(screen.getByLabelText("Caption"), { target: { value: " Friday. " } }); await tap("Share"); expect(share.mock.calls).toEqual([[{ text: "Friday." }]]); expect(writeText).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText("Caption"), { target: { value: "  " } }); expect(screen.getByRole<HTMLButtonElement>("button", { name: "Share" }).disabled).toBe(true);
   });
-  it("says so when the browser shares only words", async () => {
-    pictures(); canShare.mockReturnValue(false); await show(); await tap("Share"); expect(share.mock.calls).toEqual([[{ text: "Friday lunch." }]]); expect(screen.getByText("This browser shares only the words, not the photo.")).toBeTruthy();
+  it("says before the tap that the browser shares only words", async () => {
+    pictures(); canShare.mockReturnValue(false); await show(); expect(screen.getByText("This browser shares only the words, not the photo.")).toBeTruthy(); expect(screen.queryByText(/Some apps take only the photo/)).toBeNull();
+    await tap("Share"); expect(share.mock.calls).toEqual([[{ text: "Friday lunch." }]]); expect(media.thumbnail).not.toHaveBeenCalled(); expect(writeText).not.toHaveBeenCalled();
+  });
+  it("does not say that the caption is copied when it is not", async () => {
+    const copied = "Some apps take only the photo. The caption is copied too, so you can paste it.", not = "Some apps take only the photo. Copy the caption yourself before you share.";
+    pictures(); await show(); expect(screen.getByText(copied)).toBeTruthy(); writeText.mockRejectedValueOnce(new Error("no")); await tap("Share"); expect(screen.getByText(not)).toBeTruthy(); await tap("Share"); expect(screen.getByText(copied)).toBeTruthy();
+    cleanup(); give({ clipboard: undefined }); await show(); expect(screen.getByText(not)).toBeTruthy(); await tap("Share"); expect(share).toHaveBeenCalledTimes(3);
   });
   it("says nothing when they close the menu, and can be tapped again", async () => {
-    pictures(); await show();
-    for (const name of ["AbortError", "InvalidStateError"]) { share.mockRejectedValueOnce(failing(name)); await tap("Share"); expect(screen.queryByRole("alert")).toBeNull(); }
+    pictures(); await show(); share.mockRejectedValueOnce(failing("AbortError")); await tap("Share"); expect(screen.queryByRole("alert")).toBeNull(); expect(screen.queryByText(/open already|Tap Share again|only the words/)).toBeNull();
+    share.mockRejectedValueOnce(failing("InvalidStateError")); await tap("Share"); expect(screen.queryByRole("alert")).toBeNull(); expect(screen.getByText(/The share menu is open already\./)).toBeTruthy();
     share.mockReturnValueOnce(new Promise(() => undefined)); await tap("Share"); await tap("Share"); expect(share).toHaveBeenCalledTimes(4); expect(media.thumbnail).toHaveBeenCalledTimes(1);
     await tap("White rice, Fri, Sep 18, 12:02"); await tap("Share"); expect(media.thumbnail).toHaveBeenLastCalledWith(photo(2, "").entryId);
   });
   it("opens the menu once for two taps while the photo loads", async () => {
     let go!: (url: string) => void; pictures(); media.thumbnail.mockImplementationOnce(() => new Promise((ok) => { go = ok; })); await show();
     const button = screen.getByRole("button", { name: "Share" }); await act(async () => { fireEvent.click(button); fireEvent.click(button); }); await act(async () => { go("https://storage.test/a.jpg"); }); expect(share).toHaveBeenCalledTimes(1);
+  });
+  it("holds the card still while the photo loads, so that what goes out is what they see", async () => {
+    for (const [place, name, others] of [["other", "Share", 5], [undefined, "Share in another app", 6], [undefined, "Publish", 6]] as const) {
+      let go!: (url: string) => void; pictures(); await show(block({ place, id: name })); media.thumbnail.mockImplementationOnce(() => new Promise((ok) => { go = ok; }));
+      const tapped = screen.getByRole("button", { name }), held = () => [...screen.getAllByRole("button").filter((b) => b !== tapped), screen.getByLabelText("Caption")].map((el) => (el as HTMLButtonElement).disabled);
+      expect(held()).toEqual(Array(others).fill(false)); await tap(name); expect(held(), name).toEqual(Array(others).fill(true));
+      await act(async () => { go("https://storage.test/a.jpg"); }); if (name === "Publish") await screen.findByText("Published in Community"); else expect(held()).toEqual(Array(others).fill(false)); cleanup();
+    }
   });
   it("asks for a second tap when the photo took too long, and stops there", async () => {
     pictures(); await show(); share.mockRejectedValue(failing("NotAllowedError")); await tap("Share"); expect(screen.getByText("Your photo is ready. Tap Share again.")).toBeTruthy(); expect(screen.queryByRole("alert")).toBeNull();
@@ -75,7 +90,7 @@ describe("a post for another app", () => {
     pictures(); media.thumbnail.mockResolvedValueOnce(null); await show(); await tap("Share"); expect(screen.getByRole("alert").textContent).toContain("That photo could not be loaded."); expect(share).not.toHaveBeenCalled();
   });
   it("copies the words where there is no share menu", async () => {
-    give({ share: undefined }); pictures(); await show(); await tap("Copy the caption"); expect(writeText).toHaveBeenCalledWith("Friday lunch."); expect(screen.getByText("The caption is copied.")).toBeTruthy();
+    give({ share: undefined }); pictures(); await show(); expect(screen.queryByText(/Some apps take only the photo/)).toBeNull(); await tap("Copy the caption"); expect(writeText).toHaveBeenCalledWith("Friday lunch."); expect(screen.getByText("The caption is copied.")).toBeTruthy();
     writeText.mockRejectedValueOnce(new Error("no")); await tap("Copy the caption"); expect(screen.getByRole("alert").textContent).toContain("Could not copy the caption.");
   });
   it("gives nothing away when another person signed in", async () => {
@@ -86,9 +101,14 @@ describe("a post for another app", () => {
 
 describe("a post for Community", () => {
   it("can go to another app too, before and after it is published, with what was published", async () => {
-    pictures(); await show(block({ place: undefined })); await tap("White rice, Fri, Sep 18, 12:02"); await tap("Share in another app"); expect(share).toHaveBeenCalledTimes(1);
-    await tap("Publish"); await screen.findByText("Published in Community"); await tap("Share in another app"); expect(share.mock.calls[1][0]).toMatchObject({ text: "Friday lunch." }); expect(share.mock.calls[1][0].files).toHaveLength(1);
-    expect(media.thumbnail).toHaveBeenLastCalledWith(photo(2, "").entryId); cleanup(); await show(block({ place: undefined }));
+    // The first try was published and its answer was lost. Then they chose other words and another photo, and tapped Publish again.
+    pictures({ kind: "photo", mediaUrl: "https://storage.test/published.png", caption: "The first words." }); await show(block({ place: undefined })); await tap("White rice, Fri, Sep 18, 12:02"); await tap("Share in another app");
+    await tap("Publish"); await screen.findByText("Published in Community"); await tap("Share in another app");
+    expect(share.mock.calls.map(([{ files, text }]) => [text, files!.map((f) => f.size)])).toEqual([["Friday lunch.", ["meal".length]], ["The first words.", ["published".length]]]);
+    cleanup(); await show(block({ place: undefined }));
     expect(screen.getByText("Published in Community")).toBeTruthy(); expect(screen.queryByRole("button", { name: "Share in another app" })).toBeNull(); // Which photo they took is not known any more.
+  });
+  it("goes without a photo when the published one has none", async () => {
+    pictures(); await show(block({ place: undefined })); await tap("Publish"); await screen.findByText("Published in Community"); await tap("Share in another app"); expect(share.mock.calls).toEqual([[{ text: "Friday lunch." }]]);
   });
 });

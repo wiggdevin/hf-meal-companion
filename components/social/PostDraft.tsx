@@ -42,7 +42,7 @@ export default function PostDraft({ block }: { block: PostDraftBlockV1 }) {
   const [mediaUrl, setMediaUrl] = useState<string | null>(null), [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   const claimed = useRef(false), input = useRef<HTMLInputElement>(null), open = outcome === null, profile = profileOf(me);
-  const elsewhere = block.place === "other", [reopened] = useState(!open);
+  const elsewhere = block.place === "other", [reopened] = useState(!open), [sharing, setSharing] = useState(false), locked = busy || sharing;
   useEffect(() => {
     if (!open || elsewhere) return;
     let live = true;
@@ -94,33 +94,33 @@ export default function PostDraft({ block }: { block: PostDraftBlockV1 }) {
       <Link href="/community" className={buttonClasses({ variant: "secondary", size: "sm" })}>Open Community</Link>
       <Button variant="tertiary" size="sm" onClick={() => setAsking(true)}>Take it down</Button>
     </div>}
-    {outcome.state === "published" && !reopened && <PostShare account={account} caption={outcome.caption} photo={photo} disabled={busy} />}
+    {outcome.state === "published" && !reopened && <PostShare account={account} caption={outcome.caption} photo={mediaUrl} disabled={busy} />}
   </>);
   return card(elsewhere ? "Post for another app" : "Post for Community", <>
     {photo && <div className="aspect-[4/3] w-full overflow-hidden rounded-[16px] bg-fog">
       {photo instanceof File ? <PhonePicture file={photo} /> : <MealPicture photo={photo} />}</div>}
     {block.photos.length > 1 && <div role="group" aria-label="Your meal photos" className="flex flex-wrap gap-2">
-      {block.photos.map((p) => <button key={p.entryId} type="button" aria-label={nameOf(p)} aria-pressed={p === photo} disabled={busy}
+      {block.photos.map((p) => <button key={p.entryId} type="button" aria-label={nameOf(p)} aria-pressed={p === photo} disabled={locked}
         onClick={() => setPhoto(p)} className={`tap size-14 overflow-hidden rounded-[12px] ${p === photo ? "chip-on" : "chip-off"} p-1`}>
         <MealPicture photo={p} small /></button>)}
     </div>}
     {block.noPhoto && !photo && <p className="m-0 text-caption text-graphite">No meal was logged with a photo on those days.</p>}
     <div className="flex flex-wrap gap-2">
-      <Button size="sm" disabled={busy} onClick={() => input.current?.click()}>{photo ? "Use a photo from my phone" : "Add a photo from my phone"}</Button>
-      {photo && <Button variant="tertiary" size="sm" disabled={busy} onClick={() => setPhoto(null)}>No photo</Button>}
+      <Button size="sm" disabled={locked} onClick={() => input.current?.click()}>{photo ? "Use a photo from my phone" : "Add a photo from my phone"}</Button>
+      {photo && <Button variant="tertiary" size="sm" disabled={locked} onClick={() => setPhoto(null)}>No photo</Button>}
       <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" hidden aria-label="Photo from my phone"
         onChange={(e) => { const file = e.target.files?.[0]; if (file) { setError(null); setPhoto(file); } e.target.value = ""; }} />
     </div>
     <label htmlFor={`post-${block.id}`} className="text-caption text-muted">Caption</label>
-    <textarea id={`post-${block.id}`} rows={3} maxLength={MAX_CAPTION} disabled={busy} value={caption}
+    <textarea id={`post-${block.id}`} rows={3} maxLength={MAX_CAPTION} disabled={locked} value={caption}
       onChange={(e) => setCaption(e.target.value)} className="well w-full resize-none bg-transparent p-3 text-body-md text-charcoal outline-none" />
-    {elsewhere ? <PostShare primary account={account} caption={caption} photo={photo} /> : <>{me && !profile ? <>
+    {elsewhere ? <PostShare primary account={account} caption={caption} photo={photo} onBusy={setSharing} /> : <>{me && !profile ? <>
       <p className="m-0 text-caption text-graphite">Community is for adults who joined it. Join there, then come back to this post.</p>
       <Link href="/community" className={buttonClasses({ variant: "primary", block: true })}>Open Community</Link>
     </> : <>
       <p className="m-0 text-tiny text-muted">Everyone in Community sees it{profile ? `, from @${profile.handle}` : ""}. It is checked first, which can take a minute.</p>
-      <Button variant="primary" block disabled={!caption.trim()} status={busy ? "pending" : "idle"} onClick={publish}>Publish</Button>
+      <Button variant="primary" block disabled={!caption.trim() || sharing} status={busy ? "pending" : "idle"} onClick={publish}>Publish</Button>
     </>}
-    <PostShare account={account} caption={caption} photo={photo} disabled={busy} /></>}
+    <PostShare account={account} caption={caption} photo={photo} disabled={busy} onBusy={setSharing} /></>}
   </>);
 }

@@ -14,7 +14,6 @@ import { joinMeals } from "@/lib/coach/actions/plan-meals";
 import { joinMoves } from "@/lib/coach/actions/move-workout";
 import { changesPlan } from "@/lib/coach/training-plan";
 import { runDirectBlockTool } from "@/lib/coach/blocks";
-import { claimsPosted, NOT_POSTED, POST_CORRECTION, postReady } from "@/lib/coach/blocks/post-draft";
 import { hydrateComparison } from "@/lib/coach/blocks/hydrate-comparison";
 import { INVALID_ARGS_PREFIX } from "@/lib/coach/dispatch";
 import { isGenericRefusal, needsRefusalCorrection, REFUSAL_CORRECTION } from "@/lib/coach/refusal-guard";
@@ -31,6 +30,7 @@ import { validatedBlocks } from "@/lib/server/coach-turn/outcome";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { judgeUnderRules, needsStamp } from "@/lib/server/rules-stamp";
 import { claimsPlanChange } from "@/lib/server/coach-turn/plan-claim";
+import { besidePost, claimsPosted, NOT_POSTED, POST_CORRECTION, postReady } from "@/lib/server/coach-turn/post-claim";
 import { mayPropose } from "@/lib/server/coach-turn/reply";
 import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-turn/skip-gate";
 
@@ -64,10 +64,10 @@ export async function settleFinalStep(
     ask: env.intent, alreadyCorrected: state.refusalCorrectionRequested,
   })) { state.refusalCorrectionRequested = true; state.transcript.push(REFUSAL_CORRECTION); return "retry"; }
   const post = state.blocks.find((b) => b.kind === "post_draft");
-  if (post) { finalStep.text = postReady(post); finalStep.suggestions = []; }
-  else if (claimsPosted(sanitiseReply(finalStep.text), req.text)) {
+  if (post) { finalStep.text = besidePost(sanitiseReply(finalStep.text), req.text, postReady(post)); finalStep.suggestions = []; }
+  else if (claimsPosted(sanitiseReply(finalStep.text), `${env.lastCoachMessage ?? ""}\n${req.text}`)) {
     if (round < TURN_LIMITS.maxToolCalls && !state.postCorrectionRequested) { state.postCorrectionRequested = true; state.transcript.push(POST_CORRECTION); return "retry"; }
-    finalStep.text = NOT_POSTED;
+    finalStep.text = besidePost(sanitiseReply(finalStep.text), req.text, NOT_POSTED);
   }
   if (state.suggestMessage && !state.composed.length && !(finalStep.actions ?? []).length
     && (state.toolCalls.every((c) => c.name === "suggest_options") || isGenericRefusal(finalStep.text))) {

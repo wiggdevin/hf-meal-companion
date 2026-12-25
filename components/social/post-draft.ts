@@ -26,8 +26,8 @@ export function keepOutcome(account: AccountHandle, draftId: string, outcome: Po
   writeAccountItem(account, ITEM, JSON.stringify(Object.fromEntries([...others.slice(1 - KEPT), [draftId, outcome]])));
 }
 
-async function mealPicture({ entryId }: MealPhoto): Promise<Blob> {
-  const url = await entryThumbnailUrl(entryId), res = url ? await fetch(url).catch(() => null) : null;
+async function pictureAt(url: string | null): Promise<Blob> {
+  const res = url ? await fetch(url).catch(() => null) : null;
   if (!res?.ok) throw new Error("That photo could not be loaded. Check your connection, or choose another photo.");
   return res.blob();
 }
@@ -35,7 +35,9 @@ async function mealPicture({ entryId }: MealPhoto): Promise<Blob> {
 const phonePicture = (file: File): Promise<Blob> => resizeImage(file).catch(() => {
   throw new Error("That photo could not be read. Choose a JPEG, PNG or WebP photo.");
 });
-export const pictureOf = (photo: NonNullable<PickedPhoto>): Promise<Blob> => photo instanceof File ? phonePicture(photo) : mealPicture(photo);
+/** A string is the address of a published photo. */
+export const pictureOf = async (photo: MealPhoto | File | string): Promise<Blob> =>
+  photo instanceof File ? phonePicture(photo) : pictureAt(typeof photo === "string" ? photo : await entryThumbnailUrl(photo.entryId));
 
 /** `account` is the one the card was opened for. */
 export async function publishDraft({ account, draftId, caption, photo, tribe }: {
