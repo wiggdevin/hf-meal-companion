@@ -214,6 +214,28 @@ describe("words about their calendar without a card", () => {
   });
 });
 
+describe("words that can say that it was done", () => {
+  const up = { card: "[events on a card, for them to add: Easy run, 2026-09-22 07:00, 45 min]" };
+  it("cost one more try when nothing was done, however the sentence is built", () => {
+    for (const [said, text] of [["schedule a run for Saturday", "Your run is down as scheduled, Saturday at 9."], ["schedule a run for Saturday", "Saturday at 9 is arranged."], ["plan my swim for Thursday at 7", "Thursday it is: swim, planned."], ["remove yoga from my calendar", "Yoga has gone."]]) expect(doubtsCalendar(text, { said }), text).toBe(true);
+    for (const [said, text] of [["is that done?", "Yes, all done."], ["perfect", "Your run is booked for tomorrow at 7."], ["same for Sunday", "Sunday's added too."], ["did you add it?", "Yes."], ["make it an hour", "The run is an hour now, all updated."], ["ok", "I'll keep an eye on it."]]) expect(doubtsCalendar(text, { said, ...up }), text).toBe(true);
+    expect(doubtsCalendar("All sorted for the evening then.", { said: "the evening one", before: NOT_IN_CALENDAR })).toBe(true); expect(doubtsCalendar("All sorted for the evening then.", { said: "the evening one" })).toBe(false);
+  });
+  it("cost nothing when the answer says who does it, or asks, or when the turn did something, or in another talk", () => {
+    for (const [said, text, more] of [["schedule a run for Saturday", "I cannot add it myself. Which time suits you?", {}], ["schedule a run for Saturday", "I have not booked it: the run is yours to plan.", {}], ["schedule a run for Saturday", "What time on Saturday?", {}], ["schedule a run for Saturday", "Your run is planned for Saturday.", { acted: true }], ["perfect", "Tap Google and it is added.", up], ["ok", "Have a good run.", up], ["what should I eat?", "Rice with salmon.", up],
+      ["plan my day tomorrow", "Legs are planned for tomorrow, with four meals.", {}], ["plan my meals for Monday", "Monday is planned: four meals.", {}], ["how much water did I drink?", "You added 1.2 litres today.", {}], ["schedule a run for Saturday", "Turn it on in Settings, and it is done.", {}]] as const) expect(doubtsCalendar(text, { said, ...more }), text).toBe(false);
+  });
+  it("are false when they are plain and the turn did nothing", () => {
+    for (const [said, text] of [["schedule a run for Saturday", "Your run is scheduled for Saturday at 9."], ["book my long run for Sunday morning", "Done, your long run is now booked for Sunday at 9."], ["plan my swim for Thursday at 7", "I've scheduled your swim for Thursday at 7."], ["add my run to my calendar", "I've gone ahead and added your run for tomorrow at 7."], ["add my run to my calendar", "I went ahead and created an event for tomorrow at 7."]]) expect(calendarLine(text, { said }), text).toBe(NOT_IN_CALENDAR);
+    expect(calendarLine("I took yoga out of your calendar.", { said: "my back hurts" })).toBe(NOT_IN_CALENDAR); expect(calendarLine("Yoga is no longer in your calendar.", { said: "remove yoga from my calendar" })).toBe(CANNOT_CHANGE); expect(calendarLine("Okay, I took it out of your calendar.", { said: "scratch that", ...up })).toBe(CANNOT_CHANGE); expect(calendarLine("Your run is at 8 now.", { said: "make it 8", ...up })).toBe(CANNOT_CHANGE);
+    for (const [said, text] of [["is that done?", "Yes, all done."], ["was it added?", "Yes, it was added."], ["great, is it saved?", "Yes, it is saved."], ["so it's in my calendar?", "Yes, it is."], ["do I have to tap?", "No, I already added it."]]) expect(calendarLine(text, { said, before: CALENDAR_READY, ...up }), said).toBe(ON_CALENDAR_CARD);
+    for (const [said, text] of [["schedule a run for Saturday", "Legs are scheduled for Saturday."], ["remove yoga from my calendar", "Yoga is no strain for your back."], ["what is in my calendar?", "I took a look in your calendar: it is empty."]]) expect(calendarLine(text, { said }), text).toBeNull();
+  });
+  it("leave the answer to how long, how many and when", () => {
+    for (const [said, text] of [["put my run in my calendar tomorrow at 7. How long should it be?", "45 minutes."], ["add my run for tomorrow at 7 to my calendar and tell me when to get up", "At 6:15."], ["put my race in my calendar on 12 October. How many weeks do I have?", "Three weeks."]]) expect(besideCalendar(text, { said }, CALENDAR_READY), text).toBe(`${CALENDAR_READY} ${text}`);
+  });
+});
+
 describe("the answer beside the true line", () => {
   it("loses the claim and keeps what else they asked", () => {
     const talk = { said: "put my run in my calendar" };
