@@ -15,6 +15,7 @@ import BodyDashboard, { type ProfileFailureProps } from "@/components/BodyDashbo
 import NativeAppleHealthCard from "@/components/body/NativeAppleHealthCard";
 import HeaderAvatar from "@/components/HeaderAvatar";
 import Training from "@/components/jados/Training";
+import OtherPlan from "@/components/training/OtherPlan";
 import TrainingArea from "@/components/training/TrainingArea";
 import { useNights } from "@/components/training/useNights";
 import { useToday } from "@/components/training/useToday";
@@ -41,6 +42,7 @@ export default function TrainView() {
     <MotionConfig reducedMotion="user">
       <main className="page-safe-top mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-8">
         <PageTitle title="Train" trailing={<HeaderAvatar />} />
+        <OtherPlan />
         <TrainingArea />
         <NativeAppleHealthCard />
         {state === null && <div className="shell" aria-hidden="true"><div className="surface h-80" /></div>}
