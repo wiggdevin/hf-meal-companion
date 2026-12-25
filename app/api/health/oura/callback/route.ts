@@ -1,34 +1,37 @@
-/** GET /api/health/oura/callback — OAuth redirect verified by single-use oauth_states row. */
+/** GET /api/health/oura/callback — OAuth redirect: the signed-in session and its single-use oauth_states row. */
 import { randomUUID } from "node:crypto";
 import { ouraReturnUrl } from "@/lib/server/oura-return";
 import { adminClient } from "@/lib/server/admin";
 import { HttpError } from "@/lib/server/auth";
 import { completeOura, pullTwoDays } from "@/lib/server/oura";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
+import { applyCookies, createRequestClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function back(origin: string, state: string | null, reason?: string): Response {
-  const url = ouraReturnUrl(state, origin);
+function back(req: Request, state: string | null, reason?: string): Response {
+  const { origin } = new URL(req.url), url = ouraReturnUrl(state, origin);
   url.searchParams.set("oura", reason ? "error" : "connected");
   if (reason) url.searchParams.set("reason", reason);
   else url.searchParams.delete("reason");
-  return Response.redirect(url, 302);
+  return applyCookies(req, new Response(null, { status: 302, headers: { location: url.toString() } }));
 }
 
 export async function GET(req: Request): Promise<Response> {
-  const { origin, searchParams } = new URL(req.url);
+  const { searchParams } = new URL(req.url);
   const state = searchParams.get("state");
   try {
-    if (!process.env.HEALTH_INGEST_ENABLED) return back(origin, state, "disabled");
+    if (!process.env.HEALTH_INGEST_ENABLED) return back(req, state, "disabled");
     const ip = req.headers.get("x-real-ip");
     await enforceRateLimit(ip ? `health:oura:callback:${ip}` : `health:oura:callback:anon:${randomUUID()}`, 20, 3600);
-    if (searchParams.get("error")) return back(origin, state, "denied");
+    if (searchParams.get("error")) return back(req, state, "denied");
     const code = searchParams.get("code");
-    if (!state || !code) return back(origin, state, "bad_state");
+    if (!state || !code) return back(req, state, "bad_state");
+    const { data: session, error } = await createRequestClient(req).auth.getClaims(), userId = session?.claims?.sub;
+    if (error || typeof userId !== "string" || !userId) return back(req, state, "signed_out");
     const admin = adminClient();
-    const { sourceId, userId } = await completeOura(admin, { state, code });
+    const { sourceId } = await completeOura(admin, { state, code, userId });
     const { data } = await admin.from("health_sources")
       .select("id, user_id, oauth").eq("id", sourceId).eq("user_id", userId).maybeSingle();
     if (data) {
@@ -36,8 +39,8 @@ export async function GET(req: Request): Promise<Response> {
         admin, data as { id: string; user_id: string; oauth: string | null }, new Date().toISOString().slice(0, 10),
       ).catch(() => undefined);
     }
-    return back(origin, state);
+    return back(req, state);
   } catch (e) {
-    return back(origin, state, e instanceof HttpError ? e.code : "internal");
+    return back(req, state, e instanceof HttpError ? e.code : "internal");
   }
 }
