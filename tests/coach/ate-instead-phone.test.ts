@@ -120,8 +120,12 @@ describe("what stays as it is", () => {
   it("keeps a skipped meal skipped when the plan cannot be read", async () => {
     const skip = { baseMealId: null, components: OWN.components, cleared: true }; await saveItemOverride(DATE, LUNCH, skip as never); mocks.eligible.mockRejectedValue(new Error("offline")); const done = await run(burger()); expect(tokenOf(done)).not.toHaveProperty("instead"); expect(getDay(DATE)!.itemOverrides![LUNCH]).toMatchObject({ cleared: true });
   });
-  it("names what was logged for that meal before", async () => {
-    await run(burger({ title: "Fries", instead: undefined })); expect(await run(burger())).toMatchObject({ notices: [SAID, "Your log has Fries for Meal 2 too, and that counts as well. Delete it if you did not eat it."] }); expect(kcal()).toBe(1000);
+  it("takes the place of a meal that the person added to the day, also when the plan cannot be read", async () => {
+    mocks.eligible.mockRejectedValue(new Error("offline")); await saveItemOverride(DATE, "meal-6", { ...OWN, added: true } as never); expect(tokenOf(await run(burger({ slot: "meal-6" })))).toHaveProperty("instead"); expect(kcal()).toBe(500);
+  });
+  it("names what was logged for that meal before, and nothing of another meal", async () => {
+    await run(burger({ slot: "meal-1", title: "Toast", instead: undefined }));
+    await run(burger({ title: "Fries", instead: undefined })); expect(await run(burger())).toMatchObject({ notices: [SAID, "Your log has Fries for Meal 2 too, and that counts as well. Delete it if you did not eat it."] }); expect(kcal()).toBe(1500);
   });
   it("saves the slot and its mark in one write, both ways, so that a failed Undo can be tried again", async () => {
     const before = plate(), a = burger(), ops = async () => (await allOps(h)).filter((o) => o.entity === "plan_days").length, done = await run(a); expect([await ops(), mocks.save.mock.calls.length]).toEqual([1, 0]);
