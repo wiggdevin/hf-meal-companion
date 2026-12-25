@@ -24,10 +24,10 @@ const keep = (h: AccountHandle, rev: number, raw: RawPlan, apart?: true): Saved 
 };
 /** The answer to a plan that this phone sent can get lost. When the account has that plan, it is this phone's own, and not a change by another one.
  *  After some minutes that is only sure for a first plan: weeks later another phone can make the change that never left this one. */
-function readSaved(h: AccountHandle, held: AccountPlan | null, now: number): Saved | null {
+function readSaved(h: AccountHandle, held: AccountPlan | null, now: number): { saved: Saved | null; unsure?: boolean } {
   const item = readItem(h, SAVED_KEY), saved = item && Number.isInteger(item.rev) ? (item as Saved) : null, sending = readItem(h, SENDING_KEY);
-  const own = sending && (!saved || Math.abs(now - Number(sending.at)) < LOST_MS);
-  return own && held && planText(held) === planText(planOf(sending)) ? keep(h, held.rev, sending) : saved;
+  if (!sending || !held || planText(held) !== planText(planOf(sending))) return { saved };
+  return !saved || Math.abs(now - Number(sending.at)) < LOST_MS ? { saved: keep(h, held.rev, sending) } : { saved, unsure: true };
 }
 
 async function ask(h: AccountHandle, body: object | null, fetchImpl?: typeof fetch): Promise<{ status: number; plan: AccountPlan | null }> {
@@ -45,7 +45,7 @@ async function settle(h: AccountHandle, now: number, fetchImpl?: typeof fetch): 
     // Read after the answer: the person can change the plan while the request runs.
     const mine = planHere(h), sent = planOf(mine);
     if (status !== 200 || !sent) return mine;
-    const saved = readSaved(h, held, now), changed = !saved || !sameRaw(mine, saved);
+    const { saved, unsure } = readSaved(h, held, now), changed = !saved || !sameRaw(mine, saved);
     if (!held && isEmpty(mine)) return mine;
     if (held?.unreadable) {
       // A newer release wrote it. It stays until the person changes the plan on this phone.
@@ -56,7 +56,7 @@ async function settle(h: AccountHandle, now: number, fetchImpl?: typeof fetch): 
       // Two plans that never met: the one in the account stays, so a plan only ever changes on the phone in the hand, where Train says it.
       const met = saved !== null && !saved.apart, stays = met ? changed || held.rev <= saved.rev : isEmpty(held);
       // Nobody can know which of the two the person wants, so the other one is kept here, and Train offers it.
-      if ((!met || (changed && held.rev > saved.rev)) && !keepPlan(h, stays ? rawOf(held) : mine)) return mine;
+      if ((!met || unsure || (changed && held.rev > saved.rev)) && !keepPlan(h, stays ? rawOf(held) : mine)) return mine;
       if (!stays) {
         const next = rawOf(held);
         if (!putPlan(h, next)) return mine;

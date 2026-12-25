@@ -145,7 +145,11 @@ describe("when the network or the account changes in between", () => {
   it("takes a plan that never left this phone for the change of another one when it comes weeks later", async () => {
     const offline = () => expect(sync({ before: ({ method }) => { if (method === "POST") throw new TypeError("offline"); } })).rejects.toThrow("offline");
     put(MARCH, MARCH_WEEK); await sync(); put(APRIL, null); await offline(); put(MARCH, MARCH_WEEK); await sync(); now += 14 * 86_400_000;
-    rows = [{ ...rows[0], rev: 2, program: APRIL, week: null }]; await sync(); expect([held(), rows[0].rev, kept()]).toEqual([[APRIL, null], 2, []]);
+    rows = [{ ...rows[0], rev: 2, program: APRIL, week: null }]; await sync(); expect([held(), rows[0].rev, kept()], "and keeps the one it had, because nobody can be sure").toEqual([[APRIL, null], 2, [MARCH.name]]);
+  });
+  it("loses no plan when the person took the change back long after its answer was lost", async () => {
+    put(MARCH, MARCH_WEEK); await sync(); put(null, HAND); await lost(); put(MARCH, MARCH_WEEK); now += 20 * 60_000; await sync(); expect([held(), kept()]).toEqual([[null, HAND], [MARCH.name]]);
+    expect(switchPlan(h, keptPlans(h)[0])).toBe(true); await sync(); await sync(); expect([stored(), kept()]).toEqual([[[A, 3, MARCH, MARCH_WEEK]], ["By hand"]]);
   });
   it("knows its first plan when the answer was lost, also the day after", async () => {
     put(MARCH, MARCH_WEEK); await lost(); put(moved(MARCH), MARCH_WEEK); now += 86_400_000; await sync(); expect([stored(), kept()]).toEqual([[[A, 2, moved(MARCH), MARCH_WEEK]], []]);
