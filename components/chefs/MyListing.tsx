@@ -25,7 +25,8 @@ function standing(chef: MyChef): { title: string; body: string } {
   return { title: "We have your application", body: "We check your papers and call you to taste your food." };
 }
 function stateOf(chef: MyChef, kind: CheckKind): [tone: TagTone, label: string] {
-  const of = chef.checks.filter((c) => c.kind === kind), done = !chef.missing.includes(kind);
+  // A no for another name or state says nothing about this one.
+  const of = chef.checks.filter((c) => c.kind === kind && (c.fits || c.state === "verified")), done = !chef.missing.includes(kind);
   if (of.some((c) => c.state === "refused")) return ["red", "Not accepted"];
   if (of.some((c) => c.state === "given")) return ["yellow", done ? "New one waiting" : "Waiting for us"];
   if (done) return ["sage", "Checked"];
