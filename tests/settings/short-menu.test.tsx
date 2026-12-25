@@ -36,12 +36,15 @@ describe("what a closed row says", () => {
   });
   it("connections: what is linked, and a link that stopped", () => {
     const now = new Date("2026-12-20T12:00:00.000Z");
-    const source = (kind: string, last: string, revoked = false) => ({ id: kind, kind, device_label: kind, last_received_at: last, revoked });
+    const source = (kind: string, last: string | null, revoked = false) => ({ id: kind, kind, device_label: kind, last_received_at: last, revoked });
     const line = (...sources: ReturnType<typeof source>[]) => connectionsLine({ response: { days: [], sources }, fetchedAt: null, offline: false, disabled: false } as unknown as DailyFetch, now);
     const [fresh, old] = ["2026-12-20T11:00:00.000Z", "2026-11-01T11:00:00.000Z"], none = "Apple Health, Oura and other AI apps";
     expect([connectionsLine(null, now), line(), line(source("oura", fresh, true))]).toEqual([none, none, none]);
     expect([line(source("oura", fresh)), line(source("health_auto_export", fresh), source("oura", fresh)), line(source("health_auto_export", old))])
       .toEqual(["Oura linked", "Apple Health and Oura linked", "Apple Health needs attention"]);
+    // A code was made and nothing has arrived: that is not a link yet.
+    expect([line(source("health_auto_export", null)), line(source("health_auto_export", null), source("oura", fresh))])
+      .toEqual(["Apple Health setup not finished", "Oura linked, Apple Health setup not finished"]);
   });
   it("account: the email, or what is wrong with the sync", () => {
     const at = (over: Partial<SyncStatusState>) => accountLine({ email: "a@example.test", pending: 0, lastSync: null, error: null, syncing: false, loaded: true, ...over });
@@ -61,6 +64,10 @@ describe("numbers of your own", () => {
     expect([toggle().getAttribute("aria-expanded"), screen.queryByRole("button", { name: "Reset to your plan" })]).toEqual(["false", null]);
     fireEvent.click(toggle()); expect(toggle().getAttribute("aria-expanded")).toBe("true");
     expect((button("Set grams or percent") as HTMLButtonElement).disabled).toBe(true);
+  });
+  it("says that it is saving in a place that a screen reader reads out", () => {
+    render(<OwnNumbers numbers={numbers()} saving pinned onByMacro={null} onReset={vi.fn()} />);
+    const status = screen.getByRole("status"); expect([status.textContent, status.closest("button")]).toEqual(["Saving your numbers…", null]);
   });
   it("steps each number by its own amount, and only that number", () => {
     const list = numbers();
@@ -93,6 +100,9 @@ describe("the page", () => {
     const date = screen.getByLabelText("Scan date") as HTMLInputElement; expect([date.type, date.max !== ""]).toEqual(["date", true]);
     fireEvent.change(date, { target: { value: "2026-09-03" } });
     expect(onChange).toHaveBeenCalledExactlyOnceWith({ bodyFatSource: "dexa", bodyFatMeasuredOn: "2026-09-03" });
+    // A typed date gets past the limit of the box, and a scan to come cannot count.
+    fireEvent.change(date, { target: { value: "2099-01-01" } });
+    expect(onChange).toHaveBeenLastCalledWith({ bodyFatSource: "dexa", bodyFatMeasuredOn: null });
   });
   it("keeps a closed row empty until its first opening, then keeps what it holds", async () => {
     await open(READY); expect(screen.queryByText("Training days")).toBeNull();

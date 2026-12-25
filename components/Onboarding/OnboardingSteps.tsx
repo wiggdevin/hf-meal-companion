@@ -13,7 +13,7 @@ import { Kit } from "@/components/jados/Kit";
 import Stepper from "@/components/Stepper";
 import BodyFatSourceField from "@/components/BodyFatSourceField";
 import GoalRateField from "@/components/GoalRateField";
-import { rateClampCopy, rateSentence } from "@/components/goal-rate-copy";
+import { PACE_HELD_NOTE, rateClampCopy, rateSentence } from "@/components/goal-rate-copy";
 import { deriveTargets, energyProfileFrom } from "@/lib/profile/energy";
 import { enforcedFlags, missingProfileFields, parsedWeightKg, previewCompletedSettings, type OnboardingAction, type OnboardingState,
   type PreferenceFlag } from "@/lib/profile/onboarding-state";
@@ -135,7 +135,6 @@ const GOALS: OptionItem<Goal>[] = [
   { value: "maintain", title: "Maintain", detail: "Hold body weight while supporting training." },
   { value: "gain_muscle", title: "Gain muscle", detail: "A small surplus to support muscle growth." },
 ];
-const PACE_HELD_NOTE = "Your health answers keep your calories about where you burn, so there’s no pace to set.";
 
 export function GoalStep({ state, dispatch, paceHeld = false }: StepProps & { paceHeld?: boolean }) {
   return <div className="flex flex-col gap-2">

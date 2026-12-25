@@ -33,7 +33,7 @@ export function connectorSnippets(origin: string) {
   return {
     "Claude Code / Claude Plugin": cfg({ type: "http", url, headers }),
     "Claude Desktop": cfg({ command: "mcp-remote", args: [url, "--header", "Authorization:Bearer \${MEAL_COMPANION_TOKEN}"] }),
-    Antigravity: cfg({ serverUrl: url, headers, variables: [{ name: "MEAL_COMPANION_TOKEN", title: "Personal Meal Companion token", link: `${origin}/settings` }] }),
+    Antigravity: cfg({ serverUrl: url, headers, variables: [{ name: "MEAL_COMPANION_TOKEN", title: "Personal Meal Companion token", link: `${origin}/settings#health` }] }),
     "AG-UI 1.0": `${origin}/api/ag-ui`,
   };
 }
@@ -79,7 +79,7 @@ function TokenSheet({ created, close }: { created: (t: Token) => void; close: ()
 }
 
 export default function AiConnectorsSection() {
-  const [tokens, setTokens] = useState<Token[]>([]), [agents, setAgents] = useState<Connector[]>([]), [minting, setMinting] = useState(false);
+  const [tokens, setTokens] = useState<Token[]>([]), [agents, setAgents] = useState<Connector[] | null>([]), [minting, setMinting] = useState(false);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading"), [retry, setRetry] = useState(0);
   useEffect(() => {
     let live = true;
@@ -88,12 +88,12 @@ export default function AiConnectorsSection() {
       if (!live) return;
       if (p.status === "rejected") { setState("failed"); return; }
       setTokens(p.value.tokens.filter((t) => !t.revoked_at && (!t.expires_at || Date.parse(t.expires_at) > Date.now())));
-      setAgents(a.status === "fulfilled" ? a.value.connectors : []); setState("ready");
+      setAgents(a.status === "fulfilled" ? a.value.connectors : null); setState("ready");
     });
     return () => { live = false; off(); };
   }, [retry]);
   return <SettingsSection title="Other AI apps">
-    <p className={`m-0 ${CAPTION}`}>Let an app such as Claude read your meals and your plan. Each app gets its own token, so you can take one back at any time.</p>
+    <p className={`m-0 ${CAPTION}`}>Let an app such as Claude use your meals and your plan. You choose what each app can read or change, and you can take its token back at any time.</p>
     {state === "loading" && <p role="status" className={`m-0 ${CAPTION}`}>Loading connections…</p>}
     {state === "failed" && <Button onClick={() => { setState("loading"); setRetry((n) => n + 1); }}>Retry connections</Button>}
     {state === "ready" && <div className="flex flex-col">
@@ -114,12 +114,13 @@ export default function AiConnectorsSection() {
         </div>)}
         <p className={CAPTION}>ChatGPT’s native connector is pending OAuth 2.1 support.</p>
       </Disclosure>
-      {agents.length > 0 && <Disclosure variant="row" divider title="Saved AI connectors" aside={String(agents.length)}>
+      {agents === null && <p className={`m-0 border-t border-hairline pt-4 ${CAPTION}`}>Couldn’t load your saved AI connectors.</p>}
+      {agents !== null && agents.length > 0 && <Disclosure variant="row" divider title="Saved AI connectors" aside={String(agents.length)}>
         <p className={CAPTION}>These are saved but not in use: the app sends nothing to them.</p>
         {agents.map((a) => <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
           <span className={`min-w-0 break-words ${ROW_TITLE}`}>{a.label}</span>
           <Remove label="Delete" target={a.label} remove={async () => {
-            await request(`agents/${a.id}`, "DELETE"); setAgents((rows) => rows.filter((r) => r.id !== a.id));
+            await request(`agents/${a.id}`, "DELETE"); setAgents((rows) => rows && rows.filter((r) => r.id !== a.id));
           }} />
         </div>)}
       </Disclosure>}

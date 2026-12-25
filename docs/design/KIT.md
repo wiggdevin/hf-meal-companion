@@ -334,7 +334,7 @@ call or a device store)
   catalog matches, the coach's composed meals, a log confirmation, or a photo result reusing
   `PhotoResult`. All of it reads from the local plan/catalog or the network, so the gallery does not
   mount these live; this entry is the authoritative description until it does.
-- **Settings › Water (`components/settings/WaterSection.tsx`)** — the unit every water readout uses
+- **Settings › Food & water › Water (`components/settings/WaterSection.tsx`)** — the unit every water readout uses
   (oz / cup / ml) and the daily goal, auto from body weight or the account's own per-day-type goal;
   already in `tests/cards/manifest.ts`, unaffected by this pass's gallery additions.
 - **Unread weekly review (`components/ui/UnreadDot.tsx`, `components/coach/unread-threads.ts`,

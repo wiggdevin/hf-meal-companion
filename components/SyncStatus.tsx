@@ -98,7 +98,7 @@ export function useSyncStatus(): { state: SyncStatusState; onSync: () => void; s
       const snapshot = await loadSyncStatus();
       if ((snapshot.held ?? 0) > 0) installHeldChangesConsole();
       setState((s) => ({ ...s, ...snapshot, loaded: true }));
-    } catch { setState((s) => ({ ...s, email: null, loaded: true })); }
+    } catch { /* A failed read is not a sign-out: what was known stays, and the next read tries again. */ }
   }, []);
 
   useEffect(() => {

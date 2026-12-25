@@ -15,6 +15,7 @@ import type { MacroFloors } from "@/lib/targets/percent";
 import { refusalMessage } from "@/lib/targets/refusal";
 import type { Settings, SlotId, Store } from "@/lib/types";
 import { persistProfilePatch, persistTargetPin, type ProfilePatch, type TargetPin } from "./profile-write";
+import { SETTINGS_WRITE_FAILED } from "./use-settings-write";
 
 type PendingPins = { training?: number; rest?: number; protein?: number };
 export type TargetsStatus = "loading" | "failed" | "needs_profile" | "ready";
@@ -24,6 +25,12 @@ const localPatch = (h: AccountHandle | null, cur: Store, patch: Partial<Settings
 };
 const SAVE_ERR = "Couldn't save your targets — try again when you have a connection.";
 const RESET_ERR = "Couldn't reset your targets — try again when you have a connection.";
+
+/** Saves still on their way, of every screen with this controller. A person can move on before one lands, so the next screen waits for them and shows what they came to. */
+const openWrites = new Set<Promise<unknown>>();
+const EARLIER_WAIT_MS = 10_000;
+const earlierWrites = () => Promise.race([Promise.allSettled(openWrites),
+  new Promise<PromiseSettledResult<unknown>[]>((done) => setTimeout(done, EARLIER_WAIT_MS, []))]);
 
 export async function fetchDailyIfEnabled(h: AccountHandle, from: string, to: string): Promise<DailyFetch | null> {
   const known = readBodyCapability();
@@ -78,7 +85,19 @@ export function useSettingsController({ health = true }: { health?: boolean } = 
     void settingsDaily(h, isoDaysBefore(to, 21), to).then((r) => { if (active) setDaily(r); }).catch(() => {});
     return () => { active = false; };
   }, [health]);
-  useEffect(() => { live.current = true; refreshTargets(); return () => { live.current = false; }; }, []);
+  useEffect(() => {
+    let here = true; live.current = true; refreshTargets();
+    if (openWrites.size > 0) {
+      const earlier = earlierWrites(); pinQueue.current = earlier;
+      void earlier.then((results) => {
+        if (!here) return;
+        const failed = results.find((r) => r.status === "rejected" && !(r.reason instanceof AccountChanged));
+        if (failed?.status === "rejected") setSaveError(refusalMessage(failed.reason, SETTINGS_WRITE_FAILED));
+        setStore(loadStore()); refreshTargets();
+      });
+    }
+    return () => { here = false; live.current = false; };
+  }, []);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setStore(loadStore());
@@ -95,9 +114,14 @@ export function useSettingsController({ health = true }: { health?: boolean } = 
   const changedToday = s.changedAt ? isSameLocalDay(s.changedAt, todayIso()) : false;
   const commit = (patch: Partial<Settings>) => setStore(localPatch(null, loadStore(), patch));
   const pinCaption = (v: number | null, ok: boolean) => (v === null || !ok ? null : changedToday ? "Changed today by you." : "Pinned by you.");
+  // One queue for every save: each one reads the store after the one before it has landed.
+  const inTurn = <T,>(fn: () => T | Promise<T>): Promise<T> => {
+    const run = pinQueue.current.catch(() => {}).then(fn), done = () => { openWrites.delete(run); };
+    pinQueue.current = run; openWrites.add(run); void run.then(done, done);
+    return run;
+  };
   const queuePin = <T,>(fn: () => Promise<T>, onOk: (v: T) => void, errMsg: string, onSettled?: () => void, ignoreAcct = true) => {
-    const run = pinQueue.current.catch(() => {}).then(fn); pinQueue.current = run;
-    void run.then((v) => { onSettled?.(); onOk(v); }, (e: unknown) => {
+    void inTurn(fn).then((v) => { onSettled?.(); onOk(v); }, (e: unknown) => {
       onSettled?.(); if (ignoreAcct && e instanceof AccountChanged) return; setSaveError(refusalMessage(e, errMsg));
     });
   };
@@ -145,13 +169,11 @@ export function useSettingsController({ health = true }: { health?: boolean } = 
     bodySheetOpen, setBodySheetOpen, loadSources, resetTargets, saveTargets, clearSaveError: () => setSaveError(null),
     writeProfile: (patch: ProfilePatch) => {
       setSaveError(null);
-      // One queue with the pins: each save reads the store after the one before it has landed.
-      const h = currentAccountOrNull(), run = pinQueue.current.catch(() => {}).then(() => {
+      const h = currentAccountOrNull();
+      return inTurn(() => {
         if (h !== null) assertCurrent(h);
         return persistProfilePatch(loadStore(), patch);
-      });
-      pinQueue.current = run;
-      return run.then((n) => { setStore(n); refreshTargets(); },
+      }).then((n) => { setStore(n); refreshTargets(); },
         (e: unknown) => { if (!(e instanceof AccountChanged)) throw e; });
     },
     setTrainingKcal: (kcal: number) => writePin({ dayType: "training", kcal }, { training: kcal }),

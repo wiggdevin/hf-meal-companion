@@ -234,3 +234,33 @@ describe("the Settings pin caption (browser walk E2E-5)", () => {
     expect({ trainingCaption, restCaption, proteinCaption }).toEqual(expected);
   });
 });
+
+describe("A save that lands after the person moved to another settings screen", () => {
+  const leaveMidSave = async () => {
+    state.store = { settings: { ...defaultSettings(), proteinG: 140 } } as unknown as Store;
+    const { result, unmount } = renderHook(() => useSettingsController());
+    await waitFor(() => expect(result.current).not.toBeNull());
+    gates.hold = true;
+    await act(async () => { void result.current!.writeProfile({ trainingWeekdays: [1, 3] }).catch(() => {}); });
+    unmount();
+    const next = renderHook(() => useSettingsController()).result;
+    await waitFor(() => expect(next.current).not.toBeNull());
+    return next;
+  };
+  it("shows the new settings and reads the targets again", async () => {
+    const next = await leaveMidSave();
+    expect([next.current!.settings.trainingWeekdays, next.current!.trainingResolved]).toEqual([null, null]);
+    state.targetState = { target: { resolved: { training: { kcal: 2700 }, rest: { kcal: 2300 } } } };
+    await step(1);
+    await waitFor(() => expect([next.current!.settings.trainingWeekdays, next.current!.trainingResolved]).toEqual([[1, 3], { kcal: 2700 }]));
+    expect(next.current!.saveError).toBeNull();
+  });
+  it("says so when it failed, and sends a new edit after it", async () => {
+    const next = await leaveMidSave();
+    await act(async () => { next.current!.setProteinG(155); });
+    state.failure = new Error("offline"); await step(1); state.failure = null;
+    await waitFor(() => expect(next.current!.saveError).toContain("Couldn't save that change"));
+    await step(2);
+    expect(state.sent).toEqual([["pin", 155, []]]);
+  });
+});
