@@ -1,7 +1,7 @@
 "use client";
 
 // Single serialized path for Dash edits to plan slots (apply, restore, series rollback, Undo).
-import { mealName, slotContext, type ApplyResult, type DayFacts, type SlotContext, type UndoToken } from "@/lib/coach/apply-shared";
+import { dateInZone, mealName, slotContext, type ApplyResult, type DayFacts, type SlotContext, type SlotUndoState, type UndoToken } from "@/lib/coach/apply-shared";
 import { nameOnAvoid } from "@/lib/coach/avoid-now";
 import { newLines } from "@/lib/coach/line-diff";
 import { onAvoid, readRules, REFUSED, rulesRefusal } from "@/lib/coach/plan-food-recheck";
@@ -169,9 +169,15 @@ export async function writeSlot(input: {
   });
 }
 
-export function undoRefusal(h: AccountHandle, token: UndoToken): string | null {
+type Clock = { now?: Date; tz?: string };
+/** A series waits for a tap, and that can come days later. A day that is over, or a meal that they had, stays what it was. */
+export const stillAhead = (date: string, slot: SlotId, ctx: Clock): boolean =>
+  date >= (dateInZone(ctx.now ?? new Date(), ctx.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone) ?? "") && !loadStore().days[date]?.eaten?.[slot];
+export const openDates = (dates: SlotUndoState[], ctx: Clock): SlotUndoState[] => (dates.length === 1 ? dates : dates.filter((t) => stillAhead(t.date, t.slot, ctx)));
+
+export function undoRefusal(h: AccountHandle, token: UndoToken, ctx: Clock): string | null {
   const back = token.kind === "skip_slot" || token.kind === "restore_slot" ? [token]
-    : token.kind === "plan_meals" ? token.dates : token.kind !== "set_slot_meal" ? [] : "dates" in token ? token.dates : [token];
+    : token.kind !== "set_slot_meal" && token.kind !== "plan_meals" ? [] : "dates" in token ? openDates(token.dates, ctx) : [token];
   for (const { date, slot, previous } of back) {
     const planned = slotContext(date, slot)?.planned ?? [];
     const refusal = avoidRefusalFor(h, newLines(shownLines(loadStore().days[date]?.itemOverrides?.[slot], planned), shownLines(previous, planned)), previous, undoing(slot));

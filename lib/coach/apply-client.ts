@@ -143,7 +143,7 @@ const performUndo = (token: UndoToken, ctx?: UndoWriteContext): Promise<UndoOutc
 /** Server record first, local token only when the server did not undo it. */
 async function undoWork(h: AccountHandle | null, actionId: string, token: UndoToken | null, ctx: UndoContext): Promise<UndoOutcome> {
   if (h === null) { if (!token) throw new Error("Undo is not available here."); return performUndo(token); }
-  const held = token && !isUndoneHere(h, actionId) ? undoRefusal(h, token) : null;
+  const held = token && !isUndoneHere(h, actionId) ? undoRefusal(h, token, ctx) : null;
   if (held) throw new Error(held);
   if (token?.kind === "log_meal" && !isUndoneHere(h, actionId)) await assertNoQueuedEdit(h, token.entryId);
   // The training plan is on this phone alone, so its Undo needs no answer from the server.

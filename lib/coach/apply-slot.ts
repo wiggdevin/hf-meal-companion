@@ -1,14 +1,14 @@
 "use client";
 import type { CoachAction } from "@/lib/coach/actions";
+import { isSeries } from "@/lib/coach/actions/set-slot-meal";
 import { deriveMealTitle, sanitizeMealTitle } from "@/lib/coach/meal-title";
 import { addComponent, removeComponent, replaceComponent } from "@/lib/plan/slot-override";
 import { saveMealEdit } from "@/lib/plan-day-client";
-import { amountReason, componentFor, componentsFor, dateInZone, incompleteReason, matchIndex, mealName, round1, sameComponent, sameComponents,
+import { amountReason, componentFor, componentsFor, incompleteReason, matchIndex, mealName, round1, sameComponent, sameComponents,
   markPartlySaved, type ApplyContext, type ApplyResult, type SlotContext, type SlotItemEdit, type SlotUndoState, type UndoOutcome, type UndoToken,
   type UndoWriteContext } from "@/lib/coach/apply-shared";
 import { noteLineWrite, onlyLinesSince } from "@/lib/coach/line-chain";
-import { evidenceFor, orRefused, Refused, writeSlot, type PlanEdit } from "@/lib/coach/plan-write";
-import { loadStore } from "@/lib/store";
+import { evidenceFor, openDates, orRefused, Refused, stillAhead, writeSlot, type PlanEdit } from "@/lib/coach/plan-write";
 import type { FoodComponent, SlotId, StoredDay } from "@/lib/types";
 import { AccountChanged, accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/account";
 
@@ -70,14 +70,10 @@ export const applySlot = (action: SlotItemAction, ctx: Ctx = {}): Promise<ApplyR
   return { status: "applied", token: { kind: action.kind, ...token, ...write } };
 })());
 
-/** A series waits for a tap, and that can come days later. A day that is over, or a meal that they had, stays what it was. */
-const stillAhead = (date: string, slot: SlotId, ctx: Pick<Ctx, "now" | "tz">): boolean =>
-  date >= (dateInZone(ctx.now ?? new Date(), ctx.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone) ?? "") && !loadStore().days[date]?.eaten?.[slot];
-
 export async function applySetSlotMeal(action: SetSlotMealAction, ctx: Ctx = {}): Promise<ApplyResult> {
   const asked = [...new Set(action.dates ?? [action.from ?? action.date].filter((d): d is string => typeof d === "string"))];
   if (asked.length === 0 || asked.length > 31) return { status: "failed", reason: "A meal series must contain between 1 and 31 dates." };
-  const dates = asked.length === 1 ? asked : asked.filter((date) => stillAhead(date, action.slot, ctx)), left = asked.length - dates.length;
+  const dates = !isSeries(action) ? asked : asked.filter((date) => stillAhead(date, action.slot, ctx)), left = asked.length - dates.length;
   if (!dates.length) return { status: "failed", reason: `These days are over, or you had ${mealName(action.slot)} already, so nothing changed. Ask for it again with new dates.` };
   const lines = componentsFor(action.items);
   if (!lines.ok) return { status: "failed", reason: lines.reason };
@@ -162,7 +158,7 @@ export async function undoSlot(
   }
   if (!("dates" in token)) { await undoWrite(token, ctx, (now) => undoneMeal(token, now, unchanged)); return; }
   // An Undo can come late too. What they had, and what is over, keeps the meal that it was.
-  const all = token.dates.length, open = all === 1 ? token.dates : token.dates.filter((t) => stillAhead(t.date, t.slot, ctx));
+  const all = token.dates.length, open = openDates(token.dates, ctx);
   if (!open.length) throw new Refused("These days are over, or you had these meals already, so Undo left them alone.");
   const failures = await restoreDates(open, ctx, unchanged);
   if (failures.length === 0) return open.length < all ? { note: `${open.length} of ${all} meals are what they were before. The others are over, or you had them already.` } : undefined;

@@ -47,6 +47,11 @@ describe("a week of meals", () => {
     expect(days()).toEqual([`${RICE} 50`, `${RICE} 50`, `${CHICKEN} 150`]); if (done.status === "applied" && done.token) await undo(action, done.token); expect(days()).toEqual(RICE_DAYS);
     const before = await ops(); expect(await apply(week(), STAMP, "2026-10-15")).toEqual({ status: "failed", reason: "These days are over, or you had these meals already, so nothing changed. Ask for new ones." }); expect(await ops()).toBe(before);
   });
+  it("holds a series to the same when one of its days is left, and saves one meal that is asked for by itself at once", async () => {
+    const one = (over: object) => ({ kind: "set_slot_meal", actionId: `one-${n += 1}`, flagged: [], slot: SLOT, title: "Chicken", items: [chicken], date: DATE, from: DATE, through: DATE, dates: [DATE], ...over }) as unknown as CoachAction;
+    expect(await apply(one({ through: LAST }), STAMP, NEXT)).toMatchObject({ status: "failed", reason: expect.stringContaining("These days are over") }); expect(days()).toEqual(RICE_DAYS);
+    expect((await apply(one({}), STAMP, NEXT)).status).toBe("applied"); expect(shown(DATE)).toEqual([`${CHICKEN} 150`]);
+  });
 });
 
 describe("when one of them cannot be saved", () => {
@@ -85,6 +90,10 @@ describe("Undo", () => {
     const over = week(), all = await applied(over, STAMP), was = days(); await expect(undo(over, all, "2026-10-15")).rejects.toThrow("These days are over, or you had these meals already, so Undo left them alone."); expect(days()).toEqual(was);
     const series = { kind: "set_slot_meal", actionId: "series-1", flagged: [], slot: DINNER, title: "Chicken", items: [chicken], from: DATE, dates: [DATE, NEXT] } as unknown as CoachAction, done = await applied(series, STAMP);
     expect(await undo(series, done, NEXT)).toEqual({ note: "1 of 2 meals are what they were before. The others are over, or you had them already." }); expect([shown(DATE, DINNER), shown(NEXT, DINNER)]).toEqual([[`${CHICKEN} 150`], []]);
+  });
+  it("when it comes late, does not mind a food that went on Avoid and was planned on a day that is over", async () => {
+    await meal(DATE, line(EGG)); const action = week(), token = await applied(action, STAMP); avoid(EGG);
+    expect(await undo(action, token, NEXT)).toEqual({ note: "2 of 3 meals are what they were before. The others are over, or you had them already." }); expect(days()).toEqual([`${CHICKEN} 150`, `${RICE} 50`, `${RICE} 50`]);
   });
   it("still takes one meal back after its day", async () => {
     const one = plan([DATE, chicken]), token = await applied(one, STAMP); expect(await undo(one, token, NEXT)).toBeUndefined(); expect(shown(DATE)).toEqual([`${RICE} 50`]);

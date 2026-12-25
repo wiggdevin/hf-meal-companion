@@ -31,6 +31,10 @@ const RANGE_REASONS = {
   invalid: "I could not read that meal-plan date range. Try the dates again.",
 } as const;
 
+/** A series waits for a tap, and it stays one when a newer change leaves one day of it. */
+export const isSeries = (a: { date?: string; from?: string; through?: string; dates?: string[] }): boolean =>
+  new Set(a.dates).size > 1 || (a.dates !== undefined && (a.through ?? a.from) !== a.from);
+
 export const setSlotMeal: ActionSpec<{
   kind: "set_slot_meal"; input: Input;
   loose: Omit<Input, "from" | "through" | "title"> & { date?: string; from?: string; through?: string; title?: string };
@@ -69,7 +73,9 @@ export const setSlotMeal: ActionSpec<{
     const through = action.through ?? from;
     const expanded = calendarDateRange(from, through, action.weekdays);
     if (!expanded.ok) return { clarification: RANGE_REASONS[expanded.reason] };
-    return expanded.dates.length ? { action: { ...action, from, through, dates: expanded.dates } }
+    // One match is one day. A range tells apart a series, also when only one of its days is left.
+    const { dates } = expanded, [day] = dates;
+    return day ? { action: { ...action, ...(dates.length === 1 ? { date: day, from: day, through: day } : { from, through }), dates } }
       : { clarification: "That date range has none of the selected weekdays." };
   },
   history: (a) => ` ${a.slot} → ${a.items.map(itemLine).join(", ")}`,

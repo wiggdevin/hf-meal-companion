@@ -148,25 +148,47 @@ describe("one preview for all of them", () => {
     expect([states(week([TUE, WED]), week([TUE, WED, THU], undefined, "w2")), states(series, week([TUE, WED])), states(week([TUE, WED]), series)]).toEqual([["dismissed", "proposed"], ["dismissed", "proposed"], ["dismissed", "proposed"]]);
     expect([states(week([TUE, WED, THU]), week([TUE], undefined, "w2")), states(week([TUE]), week([TUE], ["meal-2"], "w2"))]).toEqual([["proposed", "proposed"], ["proposed", "proposed"]]);
   });
-  it("takes a meal that the person changed after the preview out of it", () => {
-    const [mon, wed] = [{ kind: "set_slot_meal", actionId: "s1", flagged: [], slot: "meal-4", title: "Salmon", items: [], from: TUE, dates: [TUE] }, { kind: "add_slot_item", actionId: "s2", flagged: [], slot: "meal-4", date: WED, item: item("rice", 50) }] as unknown as CoachAction[];
-    const state = turn(turn(turn(initialChatState("t1"), "m1", 2, week([TUE, WED, THU])), "m2", 4, mon), "m3", 6, wed), [first] = state.actions;
-    expect(state.actions.map((e) => e.status)).toEqual(["proposed", "pending", "pending"]); expect(places(first.action)).toEqual([`${THU} meal-4`]);
-    expect(first.reason).toBe("Meal 4 on Tue, Mar 9: left out here, because you asked for something else after this. Meal 4 on Wed, Mar 10: left out here, because you asked for something else after this.");
-    const all = turn(state, "m4", 8, { ...mon, actionId: "s3", from: THU, dates: [THU] } as CoachAction).actions[0]; expect([all.status, all.reason]).toEqual(["dismissed", SUPERSEDED_COPY]);
-    for (const kind of ["add_slot_item", "remove_slot_item", "set_slot_item"]) { const series = turn(turn(initialChatState("t1"), "m1", 2, { ...mon, dates: [TUE, WED] } as CoachAction), "m2", 4, { ...wed, kind } as CoachAction).actions[0]; expect([series.status, (series.action as { dates?: string[] }).dates], kind).toEqual(["proposed", [TUE]]); }
+  const done = (state: Parameters<typeof nextChatState>[0], ...ids: string[]) => ids.reduce((s, actionId) => nextChatState(s, { type: "action_applied", actionId }), state), start = (...actions: CoachAction[]) => actions.reduce((s, a, i) => turn(s, `m${i}`, 2 * i + 2, a), initialChatState("t1"));
+  const act = (kind: string, actionId: string, date: string, over: object = {}) => ({ kind, actionId, flagged: [], slot: "meal-4", date, item: item("rice", 50), ...over }) as unknown as CoachAction, salmon = (actionId: string, ...dates: string[]) => act("set_slot_meal", actionId, dates[0], { title: "Salmon", items: [], from: dates[0], through: dates.at(-1), dates });
+  const datesOf = (a: CoachAction) => (a as { dates?: string[] }).dates ?? places(a).map((p) => p.slice(0, 10)), LEFT = "left out here, because you changed it after this.";
+  it("takes a meal that the person changed after the preview out of it, once that is saved", () => {
+    const state = start(week([TUE, WED, THU]), salmon("s1", TUE), act("add_slot_item", "s2", WED)); expect(state.actions.map((e) => e.status)).toEqual(["proposed", "pending", "pending"]); expect(datesOf(state.actions[0].action)).toEqual([TUE, WED, THU]);
+    const [first] = done(state, "s1", "s2").actions; expect(datesOf(first.action)).toEqual([THU]); expect(first.reason).toBe(`Meal 4 on Tue, Mar 9: ${LEFT} Meal 4 on Wed, Mar 10: ${LEFT}`);
+    const all = done(turn(done(state, "s1", "s2"), "m9", 20, salmon("s3", THU)), "s3").actions[0]; expect([all.status, all.reason]).toEqual(["dismissed", SUPERSEDED_COPY]);
+    for (const kind of ["add_slot_item", "remove_slot_item", "set_slot_item", "skip_slot", "restore_slot"]) for (const older of [week([TUE, WED]), salmon("w1", TUE, WED)]) { const [e] = done(start(older, act(kind, "x1", WED)), "x1").actions; expect([e.status, datesOf(e.action)], kind).toEqual(["proposed", [TUE]]); }
+  });
+  it("keeps the whole preview when the newer change fails or is dismissed", () => {
+    const failed = nextChatState(start(week([TUE, WED]), salmon("s1", TUE)), { type: "action_failed", actionId: "s1", reason: "Connect and try again." }), dismissed = nextChatState(start(week([TUE, WED]), week([TUE], undefined, "w2")), { type: "action_dismiss", actionId: "w2" });
+    for (const state of [failed, dismissed, start(week([TUE]), salmon("s1", TUE))]) expect(state.actions[0]).toEqual({ ...state.actions[0], status: "proposed", action: week(datesOf(state.actions[0].action)) }); expect(datesOf(failed.actions[0].action)).toEqual([TUE, WED]); expect(failed.actions[0].reason).toBeUndefined();
+  });
+  it("does the same for one that failed and can be tried again, and for one of the same answer", () => {
+    let state = start(week([TUE, WED]), salmon("s1", TUE)); for (const type of ["action_confirm", "action_failed"] as const) state = nextChatState(state, { type, actionId: "w1", reason: "Connect and try again." } as never);
+    const [e] = done(state, "s1").actions; expect([e.status, datesOf(e.action), e.reason]).toEqual(["failed", [WED], `Connect and try again. Meal 4 on Tue, Mar 9: ${LEFT}`]);
+    expect(nextChatState(done(state, "s1"), { type: "action_retry", actionId: "w1" }).actions[0]).toMatchObject({ status: "pending", confirmed: true, action: { meals: [{ date: WED }] } });
+    const undoFailed = nextChatState(done(start(week([TUE, WED])), "w1"), { type: "action_applied", actionId: "w1", token: { kind: "plan_meals", dates: [] } }), kept = nextChatState(undoFailed, { type: "action_failed", actionId: "w1", reason: "Undo did not finish." });
+    expect(datesOf(done(turn(kept, "m5", 9, salmon("s1", TUE)), "s1").actions[0].action), "its Undo needs all of it").toEqual([TUE, WED]);
+    const both = nextChatState(initialChatState("t1"), { type: "turn", response: { threadId: "t1", suggestions: [], actions: [act("skip_slot", "s1", TUE), week([TUE, WED])], draft: null, deflected: false, toolsUsed: [], model: { provider: "gemini", modelId: "m" }, messages: [{ id: "m1", role: "assistant", content: "Ready.", seq: 2 }] } });
+    expect(datesOf(done(both, "s1").actions[1].action)).toEqual([WED]);
+  });
+  it("leaves alone what came later, what runs or is done, and another food for the same meal", () => {
+    expect(datesOf(done(start(salmon("s1", TUE), week([TUE, WED])), "s1").actions[1].action)).toEqual([TUE, WED]);
+    const runs = nextChatState(start(week([TUE, WED]), salmon("s1", TUE)), { type: "action_confirm", actionId: "w1" }); for (const s of [runs, done(runs, "w1")]) expect(datesOf(done(s, "s1").actions[0].action)).toEqual([TUE, WED]);
+    const egg = nextChatState(start(act("add_slot_item", "a1", TUE), act("add_slot_item", "a2", TUE)), { type: "action_failed", actionId: "a1", reason: "Try again." }); expect(done(egg, "a2").actions[0]).toMatchObject({ status: "failed", reason: "Try again." });
+  });
+  it("still shows the day and waits for a tap when a series has one day left", () => {
+    const left = done(start(salmon("w1", TUE, WED), salmon("s1", WED)), "s1").actions[0].action; expect(datesOf(left)).toEqual([TUE]); expect([needsConfirmation(left), proposalTitle(left)]).toEqual([true, "Meal 4 on 1 day: Salmon"]);
+    expect(proposalLines(left)).toEqual(["Tue, Mar 9", "It takes the place of what is planned there."]); expect([needsConfirmation(salmon("s2", TUE)), proposalTitle(salmon("s2", TUE))]).toEqual([false, null]);
   });
   it("shows on the card what was left out, and what an Undo left alone", () => {
     const html = (e: object) => renderToStaticMarkup(createElement(CoachActionCard, { ...e, canUndo: false, onRetry: () => {}, onUndo: () => {} } as never)), action = week([TUE, WED]), note = "1 of 2 meals are what they were before.";
-    const waits = turn(turn(initialChatState("t1"), "m1", 2, action), "m2", 4, { kind: "remove_slot_item", actionId: "r1", flagged: [], slot: "meal-4", date: TUE, name: "rice" } as unknown as CoachAction).actions[0];
+    const asks = turn(turn(initialChatState("t1"), "m1", 2, action), "m2", 4, { kind: "remove_slot_item", actionId: "r1", flagged: [], slot: "meal-4", date: TUE, name: "rice" } as unknown as CoachAction), waits = done(asks, "r1").actions[0];
     expect(html(waits)).toContain("Meal 4 on Tue, Mar 9: left out here"); expect(html(waits)).not.toContain("Tue, Mar 9, meal 4");
     let state = turn(initialChatState("t1"), "m1", 2, action); state = nextChatState(state, { type: "action_applied", actionId: "w1", token: { kind: "plan_meals", dates: [] } }); state = nextChatState(state, { type: "action_undo_started", actionId: "w1" });
     const undone = nextChatState(state, { type: "action_undone", actionId: "w1", note }).actions[0]; expect(undone).toMatchObject({ status: "undone", reason: note }); expect(html(undone)).toContain(note); expect(nextChatState(state, { type: "action_undone", actionId: "w1" }).actions[0].reason).toBeUndefined();
   });
   it("leaves the preview as it is for a mark, a log and another meal", () => {
     const first = week([TUE, WED]);
-    for (const other of [{ kind: "mark_eaten", date: TUE, slot: "meal-4" }, { kind: "add_slot_item", date: TUE, slot: "meal-2", item: item("rice", 50) }, { kind: "log_water", date: TUE }]) expect(turn(turn(initialChatState("t1"), "m1", 2, first), "m2", 4, { ...other, actionId: "o1", flagged: [] } as unknown as CoachAction).actions[0], other.kind).toMatchObject({ status: "proposed", action: first });
-    const done = nextChatState(turn(initialChatState("t1"), "m1", 2, first), { type: "action_applied", actionId: "w1" }); expect(turn(done, "m2", 4, week([TUE], undefined, "w2")).actions[0], "one that is done stays").toMatchObject({ status: "applied", action: first });
+    for (const other of [{ kind: "mark_eaten", date: TUE, slot: "meal-4" }, { kind: "add_slot_item", date: TUE, slot: "meal-2", item: item("rice", 50) }, { kind: "log_water", date: TUE }]) expect(done(start(first, { ...other, actionId: "o1", flagged: [] } as unknown as CoachAction), "o1").actions[0], other.kind).toMatchObject({ status: "proposed", action: first });
   });
   it("is for Today and the main coach, and the model is told how", () => {
     const kept = (scope: object) => actionsInScope([{ kind: "plan_meals" as const }], scope as never).length;
