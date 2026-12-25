@@ -1,0 +1,83 @@
+/** One line of the list as something to look for in a shop. Pure. What only the person can read is left to the person. */
+import { FOOD_DB } from "@/lib/food-db";
+import { isHousehold } from "@/lib/foods/aisle";
+import type { Amount } from "@/lib/shopping/kroger/amounts";
+import { readTyped } from "@/lib/shopping/kroger/typed";
+import { hasOwnWords, isShelfWord, unknownWords } from "@/lib/shopping/kroger/words";
+
+const letters = (text: string) => text.normalize("NFD").replace(/[̀-ͯ®™©'’]/g, "").toLowerCase().replace(/\bw\/o\b/g, "without").replace(/\bw\//g, "with ").replace(/&/g, " and ").replace(/\s+/g, " ").trim();
+let bundled: ReadonlySet<string> | null = null;
+/** The app's own food names have no wish in them: "Fish, tuna, light, canned in water, without salt". */
+const isBundled = (name: string) => (bundled ??= new Set(FOOD_DB.map((f) => letters(f.name)))).has(letters(name));
+
+/** Free of these is a claim that a label makes, in words the app knows. */
+const CLAIM = "gluten|dairy|lactose|wheat|soy|egg|nut|grain", NONE = "(?:no|without|zero|0)";
+/** What people say with "no", and a label says in one word. */
+const HARMLESS: readonly (readonly [RegExp, string])[] = [
+  [new RegExp(`\\b${NONE} (?:added |extra )?salt(?: added)?\\b|\\bsalt[- ]free\\b`, "g"), "unsalted"], [new RegExp(`\\b${NONE} (?:added |extra )?sugars?(?: added)?\\b`, "g"), "unsweetened"],
+  [new RegExp(`\\b${NONE} skin\\b`, "g"), "skinless"], [new RegExp(`\\b${NONE} bones?\\b`, "g"), "boneless"], [new RegExp(`\\b${NONE} (?:seeds?|pits?)\\b`, "g"), "seedless"],
+  [/\bplease\b|\bpls\b|\bthanks?(?: you)?\b|\bon sale\b/g, " "], [/(\d) ?percent\b/g, "$1%"], [/\bnon[- ]?dairy\b/g, "dairy free"], [/\b(?:non|no)[- ]?fat\b/g, "nonfat"], [new RegExp(`\\b${NONE} (${CLAIM})s?\\s*(\\)?)$`), "$1 free$2"],
+];
+/** Of these the label says it too, and the pick looks for it there. */
+const WISHES = /\bnon[- ]?gmo\b|\bnot from concentrate\b/g;
+/** With one of these words a line can mean the opposite of what it names: "Noodles (egg allergy)", "anything but almond". */
+const CAREFUL = /\b(?:no|non|not|nor|none|without|minus|zero|avoid\w*|allerg\w*|intoleran\w*|c(?:o)?eliacs?|sensitiv\w*|cant|cannot|dont|doesnt|isnt|wont|never|except|excluding|anything|but|hold|skip|hates?|dislikes?|instead|unless|if|maybe|less than|diabet\w*|pregnan\w*|free (?:of|from))\b/;
+const FREE = /([a-z]+)[- ]free\b(?! range)/g, CLAIMS = new RegExp(`^(?:${CLAIM}|sugar|fat|cage|hormone|antibiotic)$`);
+/** "Pasta, gluten": with it, or without it? */
+const GLUTEN = /(?<!wheat )\bgluten\b(?! ?-?free)/;
+/** A diet that someone has, said about the person and not about the food: "for my vegan friend". */
+const DIET = /\bfor\b.*\b(?:vegan|vegetarian|pescatarian|kosher|halal|keto|paleo|low[- ]carb|low[- ]sodium)\b/;
+const FOR_CLAIM = new RegExp(`\\b(?:${CLAIM})\\b(?! ?-?free)`), BARE = new RegExp(`^(?:${CLAIM}|peanut|milk|sesame|fish|shellfish|almond|cashew)s?$`);
+/** "Milk for coffee": what it is for, up to the next comma. Outside of brackets it is cut off. */
+const PURPOSE = /\bfor\s[^,;()]*/g;
+/** The app cannot tell what the line leaves out, so nothing is picked for it. */
+function isUnclear(text: string, offered: boolean): boolean {
+  if (CAREFUL.test(text.replace(WISHES, " ")) || GLUTEN.test(text) || DIET.test(text) || (text.match(PURPOSE) ?? []).some((why) => FOR_CLAIM.test(why))) return true;
+  const outside = text.replace(/\([^)]*\)?/g, " ");
+  // "Oat or almond milk": which one it is, is the person's choice.
+  if ((!offered && /\bor\b/.test(outside)) || (outside.match(PURPOSE) ?? []).some((why) => / ?-?free\b/.test(why))) return true;
+  let free = false;
+  for (const { 0: all, 1: of, index = 0 } of text.matchAll(FREE)) {
+    free = true;
+    const before = text.slice(0, index).trimEnd(), after = text.slice(index + all.length).trim();
+    // "Egg and gluten free", "nut/dairy free": free of both, and only one of them stands next to the word. "Milk, lactose free" is milk.
+    if (!CLAIMS.test(of) || /(?<!free)(?: and| or|\/|\+)$/.test(before) || (before.endsWith(",") && /^[a-z]/.test(after) && BARE.test(before.slice(0, -1).split(/[(,;]/).at(-1)?.trim() ?? ""))) return true;
+  }
+  // "Noodles (gluten free, egg)": with egg, or free of it?
+  return free && [...text.matchAll(/\(([^)]*)\)?/g)].some(([, note]) => note.split(/[,;]/).some((part) => FOR_CLAIM.test(part) && BARE.test(part.trim())));
+}
+/** The note the app writes: "About 2.5 lb cooked · 5 meals". Any other one is the person's. */
+const APP_NOTE = /^(?:about [\d.]+(?: ?[a-z]+)?(?: cooked)?(?: \+ [\d.]+(?: ?[a-z]+)?(?: cooked)?)*(?: · )?)?(?:\d+ meals?)?$/i;
+
+export type ReadLine = {
+  /** The food to look for, without the amount. */
+  name: string; amount: Amount | null;
+  /** All of it was read. When not, the person looks at the label. */
+  sure: boolean;
+  /** A number in it was not read as an amount. */
+  unread: boolean;
+  /** It has a word the app does not know, or asks for something that not every label says. Only a label with that word is the food. */
+  own: boolean;
+};
+/** `offered`: the app put it on the list, so an unknown word in its name comes from a food table and is no wish. Null: only the person can read it. */
+export function readLine(line: { name: string; note: string | null }, offered: boolean): ReadLine | null {
+  const note = line.note?.trim() ?? "", own = APP_NOTE.test(note) ? "" : note;
+  if (isHousehold(line.name)) return null;
+  // A note that is only an amount belongs to the name: "Potatoes", "5 lb".
+  const plain = readTyped(line.name), counted = own ? readTyped(`${line.name} ${own}`) : plain, inNote = own !== "" && counted.amount !== null && letters(counted.name).replace(/, (?:canned|block)$/, "") === letters(plain.name);
+  const { name: typed, amount, unread } = inNote ? counted : plain, more = own && !inNote ? ` (${own.replace(/[()]/g, " ")})` : "";
+  // A food table says how the food was cooked: "without salt". On a person's own line it is a wish.
+  const bundled = isBundled(line.name) && !more, read = bundled || (offered && !more) ? typed.replace(/,? with(?:out)? salt\b(?: added)?/gi, "") : typed;
+  if (bundled) return { name: read, amount, sure: true, unread, own: false };
+  const whole = HARMLESS.reduce((t, [from, to]) => t.replace(from, to), letters(`${read}${more}`));
+  if (isUnclear(whole, offered && !more)) return null;
+  const text = whole.split(/(\([^)]*\)?)/).map((part) => (part.startsWith("(") ? part : part.replace(PURPOSE, " "))).join("").replace(/\s+/g, " ").trim();
+  // "Nuts" on the list can be any of them.
+  if (!offered && isShelfWord(text)) return null;
+  const unknown = unknownWords(text);
+  if (!unknown.length || !offered || more) return { name: text, amount, sure: true, unread, own: hasOwnWords(text) };
+  const known = (part: string) => !unknownWords(`x, ${part}`).length, [first, ...rest] = text.replace(/\([^)]*\)?/g, " ").split(",");
+  const kept = [first.trim(), ...rest.filter(known).map((p) => p.trim())], notes = [...text.matchAll(/\(([^)]*)\)?/g)].flatMap(([, n]) => n.split(/[,;]/)).filter(known);
+  // "Fish, branzino" without its second word is any fish.
+  return isShelfWord(first) ? null : { name: `${kept.filter(Boolean).join(", ")}${notes.map((n) => ` (${n.trim()})`).join("")}`, amount, sure: false, unread, own: false };
+}

@@ -11,6 +11,7 @@ import Notice from "@/components/ui/Notice";
 import PageTitle from "@/components/ui/PageTitle";
 import { onAccountGone, onAccountReady } from "@/lib/device/account";
 import { useRecipeAccess } from "@/lib/recipe-access-client";
+import { cartReturn, type CartReturn } from "@/lib/shopping/kroger/cart-result";
 
 const SHEETS: readonly (readonly [ShopSheet, string])[] = [["lists", "Your lists"], ["kitchen", "Your kitchen"]];
 /** `/shop#week` opens the guided shop and `/shop#kitchen` the kitchen, so any screen can link to them. */
@@ -18,12 +19,13 @@ const HASHES: Readonly<Record<string, ShopSheet>> = { "#week": "week", "#kitchen
 const dropLink = () => { if (HASHES[window.location.hash]) window.history.replaceState(window.history.state, "", window.location.pathname); };
 const FOOD_LINKS = [["/foods#eats", "Favorites"], ["/foods#avoids", "Avoids"], ["/foods#recipes", "Recipes"]] as const;
 
-export default function ShopView() {
+export default function ShopView({ kroger = false }: { kroger?: boolean }) {
   const { enabled, loading, unavailable, retry } = useRecipeAccess();
   const [accountEpoch, setAccountEpoch] = useState(0);
   const [visited, setVisited] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [sheet, setSheet] = useState<ShopSheet | null>(null);
+  const [back, setBack] = useState<CartReturn | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   if (enabled && !visited) setVisited(true);
   const mounted = enabled || (visited && (loading || unavailable));
@@ -32,6 +34,14 @@ export default function ShopView() {
     const read = () => { const linked = HASHES[window.location.hash]; if (linked) setSheet(linked); };
     read(); window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
+  }, []);
+  // Back from Kroger's sign-in. The address is cleaned at once: a reload must not say it again.
+  useEffect(() => {
+    const ended = cartReturn(window.location.search);
+    if (!ended) return;
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.hash}`);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is known only in the browser
+    setBack(ended);
   }, []);
   // The address names a sheet only while it is open: a reload or a second link must work again.
   const show = (next: ShopSheet | null) => {
@@ -87,7 +97,8 @@ export default function ShopView() {
       </Notice>}
       {!enabled && !loading && !unavailable && <EmptyState title="Shopping isn’t on for your account yet"
         body="Lists, plan groceries and the pantry will appear here when it is. Until then, your favorites, food rules and recipes are in the links above." />}
-      {mounted && <div hidden={unavailable} className="flex flex-col gap-5"><ShoppingRoot key={accountEpoch} sheet={sheet} onSheet={show} /></div>}
+      {mounted && <div hidden={unavailable} className="flex flex-col gap-5"><ShoppingRoot key={accountEpoch} sheet={sheet} onSheet={show}
+        kroger={kroger} back={back} onBackSeen={() => setBack(null)} /></div>}
     </>
   );
 }

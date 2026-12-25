@@ -1,5 +1,6 @@
 /** The list as this week's shop needs it. A list for a month is bought week by week, so its rows say, and tick, this week's part. */
 import { currentWindow } from "@/lib/shopping/labels";
+import { netGrams } from "@/lib/shopping/shared";
 import type { ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
 
 /** `week` is the part a tick belongs to. A row without it is bought once, and its tick is the line's own. */
@@ -31,5 +32,7 @@ export function laterFoods(rows: readonly ShopRow[], lines: readonly ShoppingLin
     return !row || (week && row.checked && windows.some((w) => w.lineId === line.id && !w.checked && w.windowStartDate > week.windowStartDate));
   });
 }
+/** Not in the cart yet, and not a food of which the kitchen holds enough. */
+export const stillToBuy = (row: ShopRow): boolean => !row.checked && netGrams(row) !== 0;
 /** Changes when the saved row does: a tick made on this phone holds only until then. */
 export const rowVersion = (row: ShopRow): string => (row.week ? `${row.revision}:${row.week.id}:${row.week.revision}` : String(row.revision));

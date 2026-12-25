@@ -7,6 +7,7 @@ import ShoppingRoot from "@/components/ShoppingRoot";
 import type { WeekFlowProps } from "@/components/shopping/flow/WeekFlow";
 import { ShoppingRequestFailed, ShoppingStaleRevision } from "@/lib/shopping-client";
 import { localToday } from "@/lib/shopping/labels";
+import type { CartReturn } from "@/lib/shopping/kroger/cart-result";
 import { removeStore } from "@/lib/shopping/stores-client";
 import { SHOPPING_COMING_SOON } from "@/lib/recipe-pilot-copy";
 import { addDays } from "@/lib/recipes-hub/put-in-meal";
@@ -352,5 +353,26 @@ describe("where new foods go, and the store of the list", () => {
     let missed: readonly ShoppingLine[] = []; await act(async () => { missed = await flow().onStoreForLines([oats, rice], "a"); });
     const person = expect.objectContaining({ userId: USER });
     expect([api.patchShoppingLine.mock.calls, missed]).toEqual([[[oats, { storePlaceId: "a" }, person], [rice, { storePlaceId: "a" }, person]], [rice]]);
+  });
+});
+
+describe("back from Kroger's sign-in", () => {
+  const KING = "King Soopers", show = async (back: CartReturn, storeName: string | null = KING) => {
+    shop.stores.mockResolvedValue(storeName ? [{ placeId: "n/1", name: storeName, lat: 39.7, lon: -105, aisleOrder: null, suggestedOrder: null, suggestedAt: null, rev: 1 }] : []);
+    serve(WEEK, [item("Oats", { storePlaceId: storeName ? "n/1" : null })]); const onBackSeen = vi.fn(), go = vi.spyOn(window, "open").mockReturnValue(null);
+    render(<ShoppingRoot kroger back={back} onBackSeen={onBackSeen} />); await screen.findByRole("heading", { name: "Your list" }); return { onBackSeen, go };
+  };
+  it("says what is in the cart, never that it is ordered, and opens the cart of that store", async () => {
+    const { go, onBackSeen } = await show({ result: "added", count: 12 }); await fTxt("12 foods are in your King Soopers cart.");
+    expect([txt("Choose pickup or delivery and pay there."), qTxt(/ordered/)]).toEqual([expect.anything(), null]);
+    clickBtn("Open my cart"); expect(go.mock.calls[0][0]).toBe("https://www.kingsoopers.com/cart"); clickBtn("Dismiss"); expect(onBackSeen).toHaveBeenCalledOnce(); cleanup();
+    await show({ result: "added", count: 0 }, null); await fTxt("Your foods are in your Kroger cart.");
+  });
+  it("sends the person to look first when Kroger did not say, and says when nothing was added", async () => {
+    const { go } = await show({ result: "failed", count: 0 }); await fTxt("Kroger did not say if your foods were added."); clickBtn("Open my cart"); expect(go).toHaveBeenCalledOnce(); cleanup();
+    // The browser's Back button can bring back a sign-in whose foods are already in the cart.
+    await show({ result: "expired", count: 0 }); await fTxt("That sign-in at Kroger has ended."); expect([txt("Look in your cart before you try again."), qTxt(/Nothing was added/), qBtn("Try again")]).toEqual([expect.anything(), null, null]); cleanup();
+    const { onBackSeen } = await show({ result: "denied", count: 0 }); await fTxt("Nothing was added. You did not finish signing in at Kroger."); clickBtn("Try again"); await screen.findByRole("dialog", { name: "Week flow" });
+    expect([(shop.flow as WeekFlowProps).start, (shop.flow as WeekFlowProps).kroger, onBackSeen.mock.calls.length]).toEqual(["ready", true, 1]);
   });
 });

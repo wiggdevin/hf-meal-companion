@@ -18,6 +18,8 @@ import { addManualShoppingLine, confirmPantryForLine, createShoppingPeriod, dele
 import { SHOPPING_COMING_SOON } from "@/lib/recipe-pilot-copy";
 import { currentShoppingPeriod } from "@/lib/shopping/current";
 import { deleteShoppingPeriod, renameShoppingPeriod } from "@/lib/shopping/list-client";
+import { cartUrl, krogerBanner } from "@/lib/shopping/kroger/banners";
+import type { CartReturn } from "@/lib/shopping/kroger/cart-result";
 import { listAsText } from "@/lib/shopping/quick-add";
 import { cycleOrder, listName } from "@/lib/shopping/saved-lists";
 import type { SavedStore } from "@/lib/shopping/saved-stores";
@@ -91,7 +93,23 @@ const freshRefs = () => ({
   savedPeriods: new Map<string, ShoppingPeriod>(),
 });
 
-export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSheet | null; onSheet?: (sheet: ShopSheet | null) => void }) {
+/** What the person reads when they come back from Kroger. Foods in a cart are not ordered, and the words never say so. */
+function CartBack({ back, store, onDone, onRetry }: { back: CartReturn; store: string | null; onDone: () => void; onRetry?: () => void }) {
+  const banner = krogerBanner(store), cart = { label: "Open my cart", onClick: () => { window.open(cartUrl(banner), "_blank", "noopener,noreferrer"); } };
+  const { result, count } = back, some = count === 0 ? "Your foods are" : count === 1 ? "1 food is" : `${count} foods are`;
+  if (result === "added") return <Notice tone="success" title={`${some} in your ${banner?.name ?? "Kroger"} cart.`} action={cart} onDismiss={onDone}>
+    Choose pickup or delivery and pay there.</Notice>;
+  // `expired` also comes after a cart that did fill: the browser's Back button can bring the old sign-in up again.
+  if (result !== "denied") return <Notice tone="error" title={result === "failed" ? "Kroger did not say if your foods were added." : "That sign-in at Kroger has ended."} action={cart} onDismiss={onDone}>
+    Look in your cart before you try again.</Notice>;
+  return <Notice tone="attention" title="Nothing was added. You did not finish signing in at Kroger."
+    action={onRetry && { label: "Try again", onClick: onRetry }} onDismiss={onDone} />;
+}
+export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, back = null, onBackSeen }: {
+  sheet?: ShopSheet | null; onSheet?: (sheet: ShopSheet | null) => void;
+  /** This app is connected to Kroger. `back` is how a trip to its sign-in ended. */
+  kroger?: boolean; back?: CartReturn | null; onBackSeen?: () => void;
+}) {
   const [owner, setOwner] = useState<AccountHandle | null>(() => currentAccountOrNull());
   const [snapshot, setSnapshot] = useState<ShoppingSnapshot>(EMPTY_SNAPSHOT);
   const [periods, setPeriods] = useState<ShoppingPeriod[]>([]);
@@ -473,7 +491,7 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
       if (mounted.current && turn === asked.current) setOpening(null);
       if (!shown) { if (sheetNow.current === "week") onSheet?.(null); return; }
     }
-    if (mounted.current && sameEpoch(owner) && turn === asked.current && wanted()) setFlow({ start: step });
+    if (mounted.current && sameEpoch(owner) && turn === asked.current && wanted()) { onBackSeen?.(); setFlow({ start: step }); }
   };
   const press = (step: WeekStep) => { if (!opening) void start(step); };
   const open = flow;
@@ -485,6 +503,7 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
       <h2 className="sr-only">Shopping</h2>
       {!flow && sheet === "week" && <Begin onBegin={(wanted) => void start("foods", wanted)} />}
       {error && <Notice tone="error" title={error} action={retryAction} />}
+      {back && <CartBack back={back} store={store?.name ?? null} onDone={() => onBackSeen?.()} onRetry={store ? () => void start("ready") : undefined} />}
       {period && snapshot.readComplete === false && (
         <Notice tone="error" title="Part of this list didn't load. Ticks still save." action={retryAction} />
       )}
@@ -504,7 +523,7 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
         })} />
       {open && <WeekFlow key={`${owner.epoch}`} account={owner} country={loadStore().settings.countryCode ?? null} today={today}
         start={open.start} periodId={target} draft={{ ...base, people: period?.people ?? periods[0]?.people ?? 1 }}
-        lines={onScreen ? lines : []} later={onScreen ? laterFoods(lines, snapshot.lines, snapshot.purchaseWindows ?? []) : []}
+        kroger={kroger} lines={onScreen ? lines : []} later={onScreen ? laterFoods(lines, snapshot.lines, snapshot.purchaseWindows ?? []) : []}
         loaded={target === null || (onScreen && unread !== target && snapshot.readComplete !== false)} store={store} stores={extras.stores}
         overrides={extras.overrides} onStoreForLines={(moved, placeId) => setStoreForLines(owner, moved, placeId)} onRecheck={() => recheckList(owner)}
         onSaved={(id) => { expectList(id); setFlow({ start: open.start, savedTo: id }); void openList(owner, id); }} onClose={closeSheet} />}

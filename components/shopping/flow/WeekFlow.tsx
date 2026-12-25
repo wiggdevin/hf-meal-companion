@@ -5,6 +5,7 @@ import Sheet from "@/components/Sheet";
 import StepFoods from "@/components/shopping/flow/StepFoods";
 import StepReady from "@/components/shopping/flow/StepReady";
 import StepStore from "@/components/shopping/flow/StepStore";
+import { useKrogerCart, type CartPort } from "@/components/shopping/flow/useKrogerCart";
 import { useStoreSearch } from "@/components/shopping/flow/useStoreSearch";
 import { errMsg } from "@/components/shopping/shared";
 import Button from "@/components/ui/Button";
@@ -16,14 +17,17 @@ import { addDays } from "@/lib/recipes-hub/put-in-meal";
 import type { PlaceStore, ShoppingDraft } from "@/lib/shopping/contracts";
 import { MAX_DINERS } from "@/lib/shopping/diners";
 import { inNorthAmerica } from "@/lib/shopping/distance";
+import { krogerBanner } from "@/lib/shopping/kroger/banners";
 import type { SavedStore } from "@/lib/shopping/saved-stores";
 import { onFoodRulesChanged } from "@/lib/foods/rules-epoch";
 import { removeStore, saveStore, StoreRequestFailed } from "@/lib/shopping/stores-client";
 import { weekFoods, weekNote, type PlannedPart, type WeekFood } from "@/lib/shopping/week/foods";
 import { readWeek, WEEK_DAYS_MAX, type WeekKnown } from "@/lib/shopping/week/load";
 import type { PlacesPort } from "@/lib/shopping/week/places";
+import { stillToBuy } from "@/lib/shopping/week/rows";
 import { newSaveJob, saveWeek, trackSave, type SaveJob, type SavePorts, type WeekPick } from "@/lib/shopping/week/save";
 import { pickTrip } from "@/lib/shopping/week/trip";
+import { netGrams } from "@/lib/shopping/shared";
 import type { ShoppingLine } from "@/lib/shopping/types";
 
 export type WeekStep = "foods" | "store" | "ready";
@@ -43,7 +47,9 @@ export type WeekFlowProps = {
   /** The list to show now. */
   onSaved: (periodId: string) => void;
   onClose: () => void;
-  read?: typeof readWeek; places?: PlacesPort; ports?: SavePorts;
+  /** True when this app is connected to Kroger. */
+  kroger?: boolean;
+  read?: typeof readWeek; places?: PlacesPort; ports?: SavePorts; cartPort?: CartPort;
 };
 /** One press of "Make my list". A second try sends exactly this again, so no food is saved twice or in two shapes. */
 type Attempt = { rows: WeekPick[]; at: PlaceStore | null; draft: ShoppingDraft };
@@ -63,7 +69,7 @@ type Chosen = { id: string; name: string; lat: number | null; lon: number | null
 
 /** One sheet for the whole shop. Its steps take each other's place: nothing ever opens on top of it. */
 export default function WeekFlow({ account, country, today, start, periodId, draft, lines, store, stores, overrides,
-  later = NONE, loaded = true, onStoreForLines, onRecheck, onSaved, onClose, read = readWeek, places, ports }: WeekFlowProps) {
+  later = NONE, loaded = true, onStoreForLines, onRecheck, onSaved, onClose, kroger = false, read = readWeek, places, ports, cartPort }: WeekFlowProps) {
   const reduce = useReducedMotion(), body = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState<WeekStep>(start), [days, setDays] = useState(7), [people, setPeople] = useState(draft.people);
   const [known, setKnown] = useState<WeekKnown | null>(null), [plan, setPlan] = useState<{ days: number; parts: PlannedPart[] } | null>(null);
@@ -257,9 +263,13 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
 
   // The page reads the list again after a save. Until it has, the new foods are counted here.
   const onPage = new Set(lines.map((l) => l.name));
-  const names = [...open.map((l) => l.name), ...(saved ?? []).map((r) => r.name).filter((n) => !onPage.has(n))];
-  const held = open.filter((l) => l.ruleMark).map((l) => l.name), clear = open.filter((l) => !l.ruleMark).map((l) => l.name);
+  const buy = lines.filter(stillToBuy), added = (saved ?? []).filter((r) => !onPage.has(r.name)), names = [...buy, ...added].map((r) => r.name);
+  const amounts = [...buy.map((l) => JSON.stringify([l.name, l.note, netGrams(l)])), ...added.map((r) => JSON.stringify([r.name, r.note, null]))].sort().join("\n");
+  const held = buy.filter((l) => l.ruleMark).map((l) => l.name), clear = buy.filter((l) => !l.ruleMark).map((l) => l.name);
   const shopCountry = search.country ?? (chosen?.lat != null && chosen.lon !== null && inNorthAmerica(chosen.lat, chosen.lon) ? "US" : null);
+  const spot = kroger && step === "ready" && periodId && names.length && chosen?.lat != null && chosen.lon !== null && krogerBanner(chosen.name)
+    ? { periodId, lat: chosen.lat, lon: chosen.lon } : null;
+  const cart = useKrogerCart(account, spot, amounts, cartPort), toCart = cart.picked.length;
   const some = left !== null && left.rows.length < left.of;
   const foodsFooter = <div className="flex items-center justify-between gap-3">
     <span className="text-body font-semibold tabular-nums text-charcoal" aria-live="polite">{picks.length} {picks.length === 1 ? "food" : "foods"}</span>
@@ -276,6 +286,11 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
     </div>
   </div>;
 
+  const readyFooter = cart.phase.kind === "loading" || toCart > 0 ? <>
+    <Button variant="primary" block status={cart.phase.kind === "loading" || cart.leaving ? "pending" : "idle"} onClick={() => void cart.send()}>
+      {toCart > 0 ? `Add ${toCart} ${toCart === 1 ? "food" : "foods"} to my cart` : "Add to my cart"}</Button>
+    <Button variant="quiet" block onClick={onClose}>I&apos;ll go to the store</Button>
+  </> : <Button variant="primary" block onClick={onClose}>Start shopping</Button>;
   const leftFooter = <>
     <Button variant="primary" block status={busy ? "pending" : "idle"} onClick={() => finish(tried.current?.at ?? null)}>Try again</Button>
     {some && <Button variant="quiet" block disabled={busy} onClick={leaveOut}>Go on without them</Button>}
@@ -283,11 +298,11 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
 
   return <Sheet title={title} onClose={close}
     footer={<div className="flex flex-col gap-2">
-      {problem && <Notice tone="error" title={problem} />}
+      {(problem ?? cart.problem) && <Notice tone="error" title={problem ?? cart.problem ?? undefined} />}
       {busy && (leaving || (start === "foods" && !saved)) && <p role="status" className="m-0 text-center text-caption text-muted">
         {start === "foods" && !saved ? `Saving ${progress[0]} of ${progress[1]}…` : "Saving…"}{leaving && " This closes when it is saved."}</p>}
       {left ? leftFooter : step === "foods" ? foodsFooter : step === "store" ? storeFooter
-        : <Button variant="primary" block onClick={onClose}>Start shopping</Button>}
+        : readyFooter}
     </div>}>
     <div ref={body} className="week-flow outline-none" role="group" aria-label={title} tabIndex={-1}>
       {start === "foods" && <div className="step-bar" role="img" aria-label={`Step ${STEPS.indexOf(step) + 1} of 3`}>
@@ -305,7 +320,7 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
           onPick={(id) => { setWanted(id); setFull(false); setProblem(null); setGone(null); }} onForget={forget} gone={gone} busy={busy}
           onLocate={search.locate} onFind={search.find} onAsk={search.ask} />}
         {step === "ready" && <StepReady count={names.length} country={shopCountry} store={chosen} check={check.state} text={clear.join("\n")} held={held}
-          onCheck={checkAgain} onChangeStore={() => go("store", !chosen)} />}
+          onCheck={checkAgain} cart={cart} onChangeStore={() => go("store", !chosen)} />}
       </motion.div>}
     </div>
   </Sheet>;
