@@ -11,7 +11,7 @@ import type { CoachAction } from "@/lib/coach/actions";
 import { allergenFacts, checkItem, type EvidenceByName } from "@/lib/coach/policy";
 import { cardEvidence, checkReply, loggedFoodIdentities, type LoggedIdentities, type ReplyCheckInput, type ReplyCheckResult }
   from "@/lib/coach/reply-check";
-import { candidatePhrases, hitNamesPhrase, lexiconMentions, normalizeFoodText } from "@/lib/coach/reply-mentions";
+import { candidatePhrases, CARD_SWEEP_CANDIDATES, hitNamesPhrase, lexiconMentions, normalizeFoodText } from "@/lib/coach/reply-mentions";
 import { reaskMessage, reaskReasonCode, REPLY_CHECK_INCOMPLETE } from "@/lib/coach/reask";
 import type { RawSuggestion } from "@/lib/coach/turn";
 import type { FoodHit } from "@/lib/coach/executors";
@@ -48,6 +48,8 @@ export type ReplyScanInput = {
   blockFoods?: readonly { name: string; foodRefId: string }[]; actions?: readonly CoachAction[];
   /** Raw pre-grounding claim fallback when `groundedLogged` is absent (direct unit callers). */
   loggedNames?: readonly string[]; pendingActions?: readonly { kind: string; names?: unknown; name?: unknown }[];
+  /** The separate short texts that `text` joins. Foods are looked for in each one, never across two. */
+  texts?: readonly string[];
   /** When supplied, wins outright over raw claims; timeout exempts nothing (fail closed). */
   groundedLogged?: Promise<LoggedIdentities>;
 };
@@ -134,12 +136,14 @@ function startCatalogSearch(
   const heldNames = [...Object.keys(input.evidence), ...input.named.map((s) => s.name)];
   const holders: CatalogSearch["holders"] = [];
   const lexicon: string[] = [];
-  const lexPhrases = lexiconMentions(input.text);
+  const lexPhrases = [...new Set((input.texts ?? [input.text]).flatMap(lexiconMentions))];
   for (const phrase of lexPhrases) {
     const matches = heldNames.filter((name) => hitNamesPhrase(name, phrase));
     if (!matches.length) lexicon.push(phrase); else holders.push({ name: matches[0], phrase });
   }
-  const sweep = candidatePhrases(input.text, new Set([...heldNames.map(normalizeFoodText), ...lexPhrases, ...SLOT_WORDS]));
+  const known = new Set([...heldNames.map(normalizeFoodText), ...lexPhrases, ...SLOT_WORDS]);
+  const sweep = input.texts ? [...new Set(input.texts.flatMap((text) => candidatePhrases(text, known, CARD_SWEEP_CANDIDATES)))]
+    : candidatePhrases(input.text, known);
   const search = (phrase: string) => {
     let p = cache.get(phrase);
     if (!p) cache.set(phrase, p = settleBy(ports.searchFoods(input.userId, phrase, SEARCH_LIMIT), deadlineAt));

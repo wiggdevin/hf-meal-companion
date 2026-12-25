@@ -131,7 +131,11 @@ describe("R4 completed output boundaries", () => {
       deps: {}, clock: { now: "2026-11-15T08:14:23Z" }, replyDeadlineAt: Date.now() + 1000 } as never,
     { history: Promise.resolve({ summary: null, pendingDraft: null,
       messages: [{ role: "assistant", content: "Which food did you mean?" }] }) } as never);
-    expect([read.localAvoid, read.intentReason]).toEqual([undefined, "clarifying"]);
+    const onCard = await readIntent({ admin: {}, userId: "u", req: { text: "I can't do eggs anymore" },
+      deps: {}, clock: { now: "2026-11-15T08:14:23Z" }, replyDeadlineAt: Date.now() + 1000 } as never,
+    { history: Promise.resolve({ summary: null, pendingDraft: null,
+      messages: [{ role: "assistant", content: "Tap the one that fits.", asked: "[asked on a card: Which food? (Eggs / Tofu)]" }] }) } as never);
+    expect([read, onCard].map((r) => [r.localAvoid, r.intentReason])).toEqual([[undefined, "clarifying"], [undefined, "clarifying"]]);
     expect(["raw", "canned", "sweet", "greek", "red", "water", "dried", "mixed", "ground", "skin"]
       .map((w) => localAvoidCommand(`I can't do ${w} anymore`))).toEqual(Array(10).fill(null));
     expect(["eggs", "tofu", "chicken", "milk"].map((w) => localAvoidCommand(`I can't do ${w} anymore`)))

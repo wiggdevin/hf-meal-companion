@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import GenUi from "@/components/genui/GenUi";
 import { specFromUiNode } from "@/lib/genui/from-ui-block";
@@ -49,6 +49,19 @@ describe("GenUi", () => {
     view.rerender(<GenUi spec={ask("many")} live={false} onAction={vi.fn()} />);
     expect([screen.getByRole("group", { name: "Which look good?" }).matches(":disabled"), screen.queryByRole("button"),
       screen.getAllByRole("checkbox").map((box) => box.getAttribute("aria-checked"))]).toEqual([true, null, ["true", "false", "false"]]);
+  });
+
+  it("shows a choice as picked only when it was sent, and lets it be tapped again", async () => {
+    const send = vi.fn(() => false as boolean);
+    render(<GenUi spec={ask("one")} onAction={send} />);
+    const eggs = screen.getByRole("button", { name: "Eggs" }), pressed = () => eggs.getAttribute("aria-pressed");
+    fireEvent.click(eggs);
+    await waitFor(() => expect([send.mock.calls.length, pressed()]).toEqual([1, "false"]));
+    send.mockReturnValue(true);
+    fireEvent.click(eggs);
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(pressed()).toBe("true");
   });
 
   it("opens a page by its name, from the list in the app", () => {

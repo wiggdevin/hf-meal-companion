@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { renderBlock } from "@/components/coach/blocks";
 import { isDirectBlockTool, runDirectBlockTool, type BlockHydrationContext } from "@/lib/coach/blocks";
-import { askedLine, cardWords, hydrateShowCard, showCardArgsSchema, type CardContext, type ShowCardArgs } from "@/lib/coach/blocks/show-card";
+import { askedLine, cardTexts, hydrateShowCard, showCardArgsSchema, type CardContext, type ShowCardArgs } from "@/lib/coach/blocks/show-card";
 import { lookupTool } from "@/lib/coach/registry";
 import { proposeDraftSchema, uiBlockSchema, uiBlockV1Schema, type UiNode } from "@/lib/coach/ui-blocks";
 import { captureProposal } from "@/tests/coach/editors/fixtures";
@@ -102,8 +102,21 @@ describe("show_card & ui blocks", () => {
       expect(showCardArgsSchema.safeParse({ parts: [{ part: "link", page }] }).success).toBe(false);
     }
     const card = hydrateShowCard("card-1", showCardArgsSchema.parse({ parts: [question] }), context)!;
-    expect([cardWords(card), askedLine([{ kind: "chart" }, card]), askedLine([TREE]), askedLine(undefined)])
-      .toEqual(["Which of these look good?\nTofu\nEggs", "[asked on a card: Which of these look good? (Tofu / Eggs)]", null, null]);
+    expect([cardTexts(card), askedLine([{ kind: "chart" }, card]), askedLine([TREE]), askedLine(undefined)])
+      .toEqual([["Which of these look good?", "Tofu", "Eggs"], "[asked on a card: Which of these look good? (Tofu / Eggs)]", null, null]);
+  });
+
+  it("never cuts a choice, lets a question name a meal, and says which parts are missing", async () => {
+    const long = `${"Tofu with rice and greens and a side of "}halloumi`, question = { part: "question", ask: "Which one?", options: ["Tofu", "Eggs"] };
+    const labels = (options: string[]) => (ch([{ ...question, options }])?.[0] as { options?: string[] } | undefined)?.options;
+    expect([labels(["Tofu", "Eggs", long]), labels(["Tofu", long]), labels(["2 eggs", "At 12:30", "300 kcal", "40 g protein", "30g of carbs"])])
+      .toEqual([["Tofu", "Eggs"], undefined, ["2 eggs", "At 12:30"]]);
+    expect([ch([{ ...question, ask: "What should change in Meal 2?" }])?.length, ch([{ ...question, ask: "Is 40 enough for Meal 2?" }])]).toEqual([1, null]);
+    const told = async (...parts: unknown[]) => (await runDirectBlockTool("show_card", { parts },
+      { context, newId: () => "id-1" } as unknown as BlockHydrationContext)).data;
+    expect([await told(question, { part: "note", text: "You have 900 kcal left." }), await told(question, { part: "replies", options: ["Later"] })])
+      .toEqual([expect.objectContaining({ parts: ["question"], notShown: ["note"], message: expect.any(String) }),
+        { ok: true, block: "card", parts: ["question"] }]);
   });
 
   it("validates ui schemas/alternatives and renders generative cards and static trees safely", () => {

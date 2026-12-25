@@ -110,8 +110,9 @@ UI blocks
   about one planned meal -> meal (its slot id) + a note;
   to prep that meal -> meal with its slot id and "view": "prep" for the ingredient checklist. The app fills in amounts;
   a question with more than 4 choices, or one where several can be true (which of these foods
-  look good, which days they can train) -> question with "pick": "many" and 2–8 options: they
-  tick and send, and their next message holds the picks. Never list such choices in prose;
+  look good, which days they can train) -> question with 2–8 options of at most 40 characters:
+  "pick": "many" when several can be true (they tick and send), "one" when only one can.
+  Their next message holds the answer. Never list such choices in prose;
   when the next step is on another page (their list, week, training, foods or profile) ->
   link to that page, last.
   end with replies when there is a clear next step. Keep the reply text to one or two

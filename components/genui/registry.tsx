@@ -15,7 +15,8 @@ type Part<K extends GenUiComponentName> = ComponentRenderProps<GenUiProps<K>>;
 
 function AskedQuestion({ element: { props }, bindings, emit }: Part<"Question">) {
   const [, keep] = useBoundProp<string>(undefined, bindings?.answer), live = useStateValue<boolean>("/live") !== false;
-  return <Question ask={props.ask} pick={props.pick} options={props.options} live={live}
+  const refused = useStateValue<number>("/refused") ?? 0;
+  return <Question ask={props.ask} pick={props.pick} options={props.options} live={live} refused={refused}
     onAnswer={(text) => { keep(text); emit("press"); }} />;
 }
 

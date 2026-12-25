@@ -12,7 +12,7 @@ import { planReadsForRequest, withoutPlanReports } from "@/lib/coach/plan-report
 import { shoppingItemNames, withoutShoppingMirrors } from "@/lib/coach/shopping-confirmation";
 import { hydrateNextActionChip } from "@/lib/coach/blocks/hydrate-next-action";
 import { hydrateQuickReplies } from "@/lib/coach/blocks/quick-replies";
-import { cardWords } from "@/lib/coach/blocks/show-card";
+import { cardTexts } from "@/lib/coach/blocks/show-card";
 import { detectFoodPreference } from "@/lib/coach/food-preference-detect";
 import { detectProfileCandidates } from "@/lib/coach/profile-detect";
 import { claimsSkip } from "@/lib/server/coach-turn/skip-gate";
@@ -30,7 +30,7 @@ import { hasUnloggedMeal } from "@/lib/server/coach-unlogged-meal";
 import { errMsg, logItemsOf, normNameKey } from "@/lib/server/coach-helpers";
 import { INVALID_ARGS_PREFIX } from "@/lib/coach/dispatch";
 import { lookupTool } from "@/lib/coach/registry";
-import type { ReplyCheckResult } from "@/lib/coach/reply-check";
+import { checkReply, type ReplyCheckResult } from "@/lib/coach/reply-check";
 import { checkReplyLive } from "@/lib/server/reply-check";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
 import type { IntentRead } from "@/lib/server/coach-turn/intent";
@@ -152,13 +152,14 @@ export async function modelReply(
   // Fail closed on generative `show_card` text: drop if actions ran, writes claimed, or rule check fails.
   const shownCard = state.toolCalls.some((c) => c.name === "show_card") ? blocks.find((b) => b.kind === "ui") : undefined;
   if (shownCard?.kind === "ui") {
-    const words = cardWords(shownCard);
+    const texts = cardTexts(shownCard), words = texts.join("\n");
     let keep = !actions.length && !claimsAction(words) && !claimsSkip(words) && !claimsListMark(words);
     if (keep) {
       try {
-        const cardCheck = await checkReplyLive({ text: words, adviceText: words, named: [], draft: null, actions: [], evidence, profile },
-          scanReply(turn, kit, state, words, []).scan);
-        keep = !cardCheck.replaced && cardCheck.content === words;
+        const asReply = (said: string) => ({ text: said, adviceText: said, named: [], draft: null, actions: [], evidence, profile });
+        const passes = (said: string, check: ReplyCheckResult) => !check.replaced && check.content === said;
+        keep = texts.every((each) => passes(each, checkReply(asReply(each))))
+          && passes(words, await checkReplyLive(asReply(words), scanReply(turn, kit, state, words, [], [], undefined, undefined, texts).scan));
       } catch { keep = false; }
     }
     if (!keep) blocks = blocks.filter((b) => b !== shownCard);

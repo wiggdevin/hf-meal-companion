@@ -5,6 +5,8 @@ import { PREP_WORDS } from "@/lib/search/query";
 import { DISH_MARKERS } from "@/lib/search/rerank";
 
 export const MAX_SWEEP_CANDIDATES = 6;
+/** For one text on a card. Single words come first, so this reaches every word of a choice (40 characters). */
+export const CARD_SWEEP_CANDIDATES = 24;
 const MIN_WORD_LENGTH = 3;
 const STOPWORDS = new Set((
   "the and for you your with that this have has had are is was were will would could should can today about some "
@@ -71,12 +73,12 @@ export function lexiconMentions(text: string): string[] {
 export const namesAny = (phrase: string, names: ReadonlySet<string>): boolean =>
   spellings(phrase).some((form) => names.has(form));
 
-export function candidatePhrases(text: string, exclude: ReadonlySet<string>): string[] {
+export function candidatePhrases(text: string, exclude: ReadonlySet<string>, most = MAX_SWEEP_CANDIDATES): string[] {
   const tokens = words(text);
   const seen = new Set<string>();
   const out: string[] = [];
-  for (let n = 1; n <= 3 && out.length < MAX_SWEEP_CANDIDATES; n++) {
-    for (let i = 0; i + n <= tokens.length && out.length < MAX_SWEEP_CANDIDATES; i++) {
+  for (let n = 1; n <= 3 && out.length < most; n++) {
+    for (let i = 0; i + n <= tokens.length && out.length < most; i++) {
       const gram = tokens.slice(i, i + n);
       if (gram.some((w) => w.length < MIN_WORD_LENGTH) || gram.every((w) => STOPWORDS.has(w))) continue;
       const phrase = gram.join(" ");

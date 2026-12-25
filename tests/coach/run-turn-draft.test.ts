@@ -12,6 +12,7 @@ import {
   basePorts, emptyPorts, finalStep, makeDb, modelSteps, noClassify, noVerify, promptOf, replyOf,
   RICE_REF, toolStep, uid, stubCoachEnv, type Row,
 } from "./_w4c3_turn_harness";
+import { allowedHit, foodHit } from "./_w4c3_reply_harness";
 
 const MSG_20 = uid("20"), SOURCE = uid("2"), SOURCE_MSG = uid("3"), MSG_4 = uid("4");
 const NEW_THREAD = uid("5"), REPLY = uid("6"), EMPTY = emptyPorts();
@@ -321,5 +322,24 @@ describe("a generative card inside a coach turn", () => {
     expect((await cardTurn("Lunch is the next step.")).blocks).toEqual([expect.objectContaining({ kind: "ui" })]);
     const bad = await cardTurn("I logged your lunch for you.");
     expect([bad.blocks, bad.res.actions]).toEqual([[], []]);
+  });
+
+  it("checks every choice of a question on its own, the last one as well as the first", async () => {
+    const all = ["Quinoa bowl", "Lentil soup", "Tempeh stir fry", "Hummus plate", "Edamame cup", "Seitan strips", "Couscous mix"];
+    const searchFoods = vi.fn(async (_user: string, q: string) => [q === "halloumi"
+      ? foodHit({ name: q, foodRefId: uid("61"), allergenTags: ["dairy"], checkedAllergens: ["dairy"] }) : allowedHit(q)]);
+    const asked = async (options: string[]) => {
+      const res = await runEmpty({ messageId: uid("503"), text: "help me choose a lunch" },
+        modelSteps(toolStep("show_card", { parts: [{ part: "question", ask: "Which of these sounds right?", options }] }),
+          finalStep("Pick the one you like.")),
+        { tables: { constraint_profiles: [{ rev: 1, conditions: [], notes: null, avoid_allergens: ["dairy"], avoid_food_ref_ids: [],
+          banned_categories: [], custom_rules: [] }] },
+        deps: { classifyIntent: noClassify(), verifyReply: noVerify(), newId: () => uid("504"),
+          ports: emptyPorts({ searchFoods, getConstraints: async () => ({ avoid_allergens: ["dairy"] }) }) } });
+      return (res.messages.at(-1)?.blocks ?? []).map((b) => b.kind);
+    };
+    expect(await asked(all)).toEqual(["ui"]);
+    expect(await asked([...all.slice(0, 6), "Halloumi stack"])).toEqual([]);
+    expect(searchFoods.mock.calls.map(([, q]) => q)).toContain("halloumi");
   });
 });

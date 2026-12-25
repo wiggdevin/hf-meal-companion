@@ -16,6 +16,11 @@ export type CardContext = {
 };
 
 const URL = /(?:https?:\/\/|www\.)/i;
+/** A meal's own name is not a figure. */
+const MEAL_NAME = /\bmeals? [1-9]\b/gi;
+/** The app fills in every amount of energy and nutrients, so a choice cannot carry one. */
+const NUTRITION_FIGURE = /\d\s*(?:k?cal(?:orie)?s?\b|(?:g|grams?)(?: of)? (?:protein|carb|fat|fib))/i;
+const CHOICE_MAX = 40;
 const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
 
 export const showCardArgsSchema = z.object({
@@ -34,7 +39,7 @@ export type ShowCardArgs = z.infer<typeof showCardArgsSchema>;
 
 function clean(value: string | undefined, max: number, digits = true): string | null {
   const collapsed = (value ?? "").replace(HIDDEN, "").replace(/\s+/g, " ").trim();
-  if (!collapsed || URL.test(collapsed) || (!digits && /\d/.test(collapsed))) return null;
+  if (!collapsed || URL.test(collapsed) || (!digits && /\d/.test(collapsed.replace(MEAL_NAME, "")))) return null;
   const points = Array.from(collapsed).slice(0, max);
   while (points.join("").length > max) points.pop(); // respect UTF-16 schema limit without splitting emoji
   return points.join("").trim() || null;
@@ -48,9 +53,10 @@ function clock(time: string): string {
 function choices(options: readonly string[]): string[] {
   const seen = new Set<string>();
   return options.flatMap((raw) => {
-    const label = clean(raw, 40);
+    // Never cut: the end of a choice can be the food that the person must not eat.
+    const label = clean(raw, raw.length);
     const key = label?.toLocaleLowerCase("en-US");
-    if (!label || !key || seen.has(key)) return [];
+    if (!label || !key || label.length > CHOICE_MAX || NUTRITION_FIGURE.test(label) || seen.has(key)) return [];
     seen.add(key);
     return [label];
   });
@@ -120,16 +126,26 @@ export function askedLine(blocks: unknown): string | null {
   return null;
 }
 
-/** Every word on the card that the model wrote or that names a food, for the checks on the reply. */
-export function cardWords(block: UiBlockV1): string {
-  const words: string[] = [];
+const PART_TYPES: Record<ShowCardArgs["parts"][number]["part"], UiNode["type"]> = {
+  progress: "progress", meal: "meal", note: "note", question: "question", link: "link", replies: "button_group",
+};
+/** The kinds of part that were asked for and are not on the card, so the reply does not point at them. */
+export function partsLeftOut(args: ShowCardArgs, shown: readonly UiNode[]): string[] {
+  const types = new Set(shown.map((node) => node.type));
+  if (types.has("question")) types.add("button_group"); // Replies step aside for a question.
+  return [...new Set(args.parts.map(({ part }) => part))].filter((part) => !types.has(PART_TYPES[part]));
+}
+
+/** The words on the card that the model wrote or that name a food, for the checks on the reply. Each choice is a text of its own. */
+export function cardTexts(block: UiBlockV1): string[] {
+  const texts: string[] = [];
   const walk = (node: UiNode) => {
-    if (node.type === "card") { if (node.title) words.push(node.title); (node.children as UiNode[]).forEach(walk); }
-    if (node.type === "note") words.push(...(node.eyebrow ? [node.eyebrow] : []), node.text);
-    if (node.type === "meal") words.push(node.name, ...(node.items ?? []));
-    if (node.type === "button_group") words.push(...node.actions.map((a) => a.label));
-    if (node.type === "question") words.push(node.ask, ...node.options);
+    if (node.type === "card") { if (node.title) texts.push(node.title); (node.children as UiNode[]).forEach(walk); }
+    if (node.type === "note") texts.push(...(node.eyebrow ? [node.eyebrow] : []), node.text);
+    if (node.type === "meal") texts.push(node.name, ...(node.items ?? []));
+    if (node.type === "button_group") texts.push(...node.actions.map((a) => a.label));
+    if (node.type === "question") texts.push(node.ask, ...node.options);
   };
   walk(block.root);
-  return words.join("\n");
+  return texts;
 }
