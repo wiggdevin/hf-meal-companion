@@ -17,7 +17,7 @@ import { claimsChart, heuristic, verifyReply } from "@/lib/coach/verify";
 import { logItemsOf } from "@/lib/server/coach-helpers";
 import { applyGroundedActionPolicies } from "@/lib/server/coach-role-advice";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
-import { claimsFree, LOOK_FIRST, withoutFree, type FreeTalk } from "@/lib/server/coach-turn/free-claim";
+import { claimsFree, guessesTime, LOOK_FIRST, READ_FIRST, withoutFree, type FreeTalk } from "@/lib/server/coach-turn/free-claim";
 import type { TurnKit } from "@/lib/server/coach-turn/kit";
 import { scanReply, type ModelEnv, type ModelState } from "@/lib/server/coach-turn/model-state";
 import { validatedBlocks } from "@/lib/server/coach-turn/outcome";
@@ -54,10 +54,11 @@ export async function settleFinalStep(
   }
   const free: FreeTalk = { ...env.calendar, today: turn.clock.date, said: req.text, read: state.busyDays };
   const noLook = !state.busyDays.length && state.toolCalls.some((c) => c.name === "get_busy_times");
-  if (noLook || claimsFree(finalStep.text, free)) {
-    if (!noLook && round < TURN_LIMITS.maxToolCalls && !state.freeCorrectionRequested) { state.freeCorrectionRequested = true; state.transcript.push(LOOK_FIRST); return "retry"; }
-    finalStep.text = withoutFree(sanitiseReply(finalStep.text), free);
+  const madeUp = claimsFree(finalStep.text, free);
+  if (!noLook && (madeUp || guessesTime(finalStep.text, free)) && round < TURN_LIMITS.maxToolCalls && !state.freeCorrectionRequested) {
+    state.freeCorrectionRequested = true; state.transcript.push(madeUp ? LOOK_FIRST : READ_FIRST); return "retry";
   }
+  if (noLook || madeUp) finalStep.text = withoutFree(sanitiseReply(finalStep.text), free);
   const groundStarted = Date.now(), pendingActions = finalStep.actions ?? [];
   let resolveGroundedLogged!: (value: LoggedIdentities) => void;
   const groundedLogged = new Promise<LoggedIdentities>((resolve) => { resolveGroundedLogged = resolve; });
