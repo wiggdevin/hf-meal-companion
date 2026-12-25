@@ -1917,9 +1917,9 @@
     {
       "id": "ACT-077",
       "description": "Mark a planned meal as eaten, or take the mark off",
-      "ownerModule": "lib/plan-day-client.ts:147",
+      "ownerModule": "lib/plan-day-client.ts:160",
       "entryPoints": {
-        "ui": "app/page.tsx:232 -> lib/plan-day-client.ts:147",
+        "ui": "app/page.tsx:232 -> lib/plan-day-client.ts:160",
         "dash": "lib/coach/actions/mark-eaten.ts:1 -> lib/coach/apply-eaten.ts:25",
         "mcp": "none",
         "native": "none"
