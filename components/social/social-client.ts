@@ -102,11 +102,11 @@ const clubAct = <T>(action: string, data: Record<string, unknown>, budget: "pref
   req<T>("/api/social/clubs", budget, "POST", { action, ...data });
 const createIds = new Map<string, string>();
 /** The safety check can take 20 s. The same draft keeps its request id until it is saved, so sending it again adds no second one. */
-const createOnce = async <T>(draft: string, send: (requestId: string) => Promise<T>): Promise<T> => {
+const createOnce = async <T>(draft: string, save: (requestId: string) => Promise<T>): Promise<T> => {
   const requestId = createIds.get(draft) ?? crypto.randomUUID();
   createIds.set(draft, requestId);
   try {
-    const created = await send(requestId);
+    const created = await save(requestId);
     createIds.delete(draft);
     return created;
   } catch (error) {
