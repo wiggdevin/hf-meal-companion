@@ -12,7 +12,7 @@ import Tag from "@/components/ui/Tag";
 import { askChefs, useChefs } from "@/lib/chefs/client";
 import { cleanText } from "@/lib/chefs/form";
 import { CHECK_LABELS, dayText, groceryText, priceText, serviceText } from "@/lib/chefs/labels";
-import { CHEF_STYLES, REPORT_KINDS, type ChefContact, type ChefList, type ReportKind, type ShownChef } from "@/lib/chefs/types";
+import { CHEF_PAGE, CHEF_STYLES, REPORT_KINDS, type ChefContact, type ChefList, type ReportKind, type ShownChef } from "@/lib/chefs/types";
 
 const HREF: Record<ChefContact["kind"], [prefix: string, label: string]> = { web: ["", "Open the website"], email: ["mailto:", "Write an email"], phone: ["tel:", "Call"] };
 /** A chef on the list, or only the name of one this person asked before who is off the list now. */
@@ -79,7 +79,7 @@ function Reach({ chef, onClose, onReported }: { chef: Known; onClose: () => void
 }
 
 export default function ChefDirectory() {
-  const page = useChefs<ChefList>("");
+  const [take, setTake] = useState(CHEF_PAGE), page = useChefs<ChefList>(`?take=${take}`);
   const [open, setOpen] = useState<Known | null>(null);
   return <ChefsPage title="Chefs" back={{ href: "/shop", label: "Shop" }} {...page}>
     {page.data?.chefs.length === 0 && <EmptyState title="No chefs yet" body="We check every chef before you see them here." />}
@@ -91,6 +91,7 @@ export default function ChefDirectory() {
       <p className="m-0 text-caption text-muted">{groceryText(chef.service)}</p>
       <Button variant="secondary" block aria-label={`See ${chef.name}`} onClick={() => setOpen(chef)}>See this chef</Button>
     </CardFrame>)}
+    {page.data?.more && <Button variant="secondary" block status={page.loading ? "pending" : "idle"} onClick={() => setTake(take + CHEF_PAGE)}>Show more chefs</Button>}
     {page.data && page.data.asked.length > 0 && <CardFrame as="section" title="Not on the list now" meta="You asked for their contact before.">
       <div className="flex flex-col">{page.data.asked.map((chef) =>
         <ListRow key={chef.id} title={chef.name} meta="Report a problem" onClick={() => setOpen(chef)} />)}</div>

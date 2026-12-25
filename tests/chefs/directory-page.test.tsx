@@ -6,7 +6,7 @@ import ChefDirectory from "@/components/chefs/ChefDirectory";
 import type { ShownChef } from "@/lib/chefs/types";
 import { CHEF_ID, chefPages, server, shown, tap, write } from "./_pages";
 
-const list = (chefs: ShownChef[], more = {}) => ({ body: { chefs, asked: [], applied: false, reviewer: false, ...more } });
+const list = (chefs: ShownChef[], more = {}) => ({ body: { chefs, more: false, asked: [], applied: false, reviewer: false, ...more } });
 const open = async () => { render(<ChefDirectory />); await screen.findByRole("article"); await tap("See Test Kitchen"); };
 
 describe("the chef list", () => {
@@ -22,6 +22,13 @@ describe("the chef list", () => {
     await tap("See Second Kitchen");
     const sheet = screen.getByRole("dialog").textContent;
     for (const words of ["Sponsored", "Meals for the week.", "Batch cooking · Family meals"]) expect(sheet).toContain(words);
+  });
+  it("shows more chefs on request, and keeps the first ones where they are", async () => {
+    server(list([shown()], { more: true }), list([shown(), shown({ id: "33333333-3333-4333-8333-333333333333", name: "Second Kitchen" })]));
+    render(<ChefDirectory />); await screen.findByRole("article"); await tap("Show more chefs");
+    expect(screen.getAllByRole("article").map((a) => a.textContent?.includes("Second Kitchen"))).toEqual([false, true]);
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toEqual(["/api/chefs?take=50", "/api/chefs?take=100"]);
+    expect(screen.queryByRole("button", { name: "Show more chefs" })).toBeNull();
   });
   it("asks for one chef's contact only when a person wants it", async () => {
     const sent = server(list([shown()]), { body: { contact: { kind: "email", value: "kitchen@example.test" } } });

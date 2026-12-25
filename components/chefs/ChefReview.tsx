@@ -11,7 +11,7 @@ import Tag, { type TagTone } from "@/components/ui/Tag";
 import { useChefs } from "@/lib/chefs/client";
 import { cleanText } from "@/lib/chefs/form";
 import { CHECK_LABELS, dayText, priceText, serviceText } from "@/lib/chefs/labels";
-import { checksFor, REPORT_KINDS, type ChefCheck, type CheckKind, type ReviewAction, type ReviewChef } from "@/lib/chefs/types";
+import { CHEF_PAGE, checksFor, REPORT_KINDS, type ChefCheck, type CheckKind, type ReviewAction, type ReviewChef, type ReviewList } from "@/lib/chefs/types";
 
 /** How to check it. The answer is only as good as the source, so the source is never the chef. */
 const HOW: Record<CheckKind, string> = {
@@ -22,9 +22,10 @@ const HOW: Record<CheckKind, string> = {
   background: "Read the report at the screening company. It counts for one year. Don't keep a copy.",
   tasting: "Taste the food. For a chef who comes home, watch them cook once.",
 };
-type Asked = "changes" | "decline" | "hold" | "pick" | "paid";
+type Asked = "changes" | "reopen" | "decline" | "hold" | "pick" | "paid";
 const ASKS: Record<Asked, { title: string; label: string; button: string }> = {
   changes: { title: "Ask for a change", label: "What should change? The chef reads this.", button: "Send to the chef" },
+  reopen: { title: "Open it again", label: "What should change? The chef reads this and can send it again.", button: "Let them send it again" },
   decline: { title: "Decline", label: "Why? The chef reads this.", button: "Decline this chef" },
   hold: { title: "Pause", label: "Why? The chef reads this.", button: "Take off the list" },
   pick: { title: "Feature", label: "Why this chef? People read this. Name any tie to us.", button: "Put on top" },
@@ -33,9 +34,9 @@ const ASKS: Record<Asked, { title: string; label: string; button: string }> = {
 const dayIn = (years: number, days: number) => {
   const d = new Date(); d.setUTCFullYear(d.getUTCFullYear() + years, d.getUTCMonth(), d.getUTCDate() + days); return d.toISOString().slice(0, 10);
 };
-/** The ID and the background check are about one person: with another legal name since then, they are to be done again. */
-const renamed = ({ checks, details }: ReviewChef, kind: CheckKind) => (kind === "identity" || kind === "background")
-  && checks.some((c) => c.kind === kind && c.state === "verified" && c.reference !== details.legalName);
+/** A check is about one person, and a kitchen permit about one state too. With another name or state it is to be done again. */
+const whyAgain = ({ details }: ReviewChef, was: ChefCheck) => (was.person === details.legalName
+  ? "The state changed since this check. Do it again." : `This was checked for ${was.person ?? "another name"}. Do it again for the legal name above.`);
 const paperText = (c: ChefCheck) => [c.issuer, c.reference, c.expiresOn && `until ${dayText(c.expiresOn)}`].filter(Boolean).join(" · ");
 const tagOf = (c: ReviewChef): [TagTone, string] => (c.reports.length > 0 || c.heldBy === "report" ? ["red", "Reported"]
   : c.heldBy ? ["red", "Paused"] : c.status === "submitted" ? ["yellow", "Waiting"] : c.listed ? ["sage", "Listed"] : ["neutral", "Not listed"]);
@@ -54,11 +55,11 @@ function OneChef({ chef, send, onClose }: { chef: ReviewChef; send: (body: objec
   };
   const answer = () => {
     const said = cleanText(text); if (!asked || !said) return;
-    void act(asked === "pick" || asked === "paid" ? { action: "feature", as: asked, why: said.replace(/\s+/g, " ") } : { action: asked, note: said });
+    void act(asked === "pick" || asked === "paid" ? { action: "feature", as: asked, why: said.replace(/\s+/g, " ") } : { action: asked === "reopen" ? "changes" : asked, note: said });
   };
   const button = (label: string, onClick: () => void, off = false) =>
     <Button key={label} variant="secondary" size="sm" disabled={busy || off} onClick={onClick}>{label}</Button>;
-  const kinds = listing.service ? checksFor(listing.service) : [], open = kinds.filter((k) => chef.missing.includes(k) || renamed(chef, k));
+  const kinds = listing.service ? checksFor(listing.service) : [], open = kinds.filter((k) => chef.missing.includes(k));
   return <Sheet title={listing.name ?? "No name yet"} subtitle={listing.service && `${serviceText(listing.service)} · ${listing.city}, ${listing.state}`} onClose={onClose}>
     <div className="flex flex-col gap-4">
       {chef.mine && <Notice tone="attention" title="This is your own listing. Somebody else has to check it." />}
@@ -71,6 +72,7 @@ function OneChef({ chef, send, onClose }: { chef: ReviewChef; send: (body: objec
       {kinds.map((kind) => {
         const of = chef.checks.filter((c) => c.kind === kind), paper = kind === "food_safety" || kind === "kitchen" || kind === "insurance";
         const good = of.find((c) => c.state === "verified"), waiting = of.find((c) => c.state === "given"), done = !open.includes(kind);
+        const before = good && !good.fits ? good : null; // checked, for another person or state
         // The row that both buttons act on: the paper that waits, else the one the tag speaks about.
         const sent = waiting ?? (done ? good : of.find((c) => c.state === "refused") ?? good), waits = !done || waiting !== undefined;
         const [tone, label]: [TagTone, string] = waiting && done ? ["yellow", "New one to check"] : done ? ["sage", "Checked"]
@@ -79,12 +81,12 @@ function OneChef({ chef, send, onClose }: { chef: ReviewChef; send: (body: objec
         return <CardFrame key={kind} as="section" size="sm" level="inset" title={CHECK_LABELS[kind]} titleAs="h3" aside={<Tag tone={tone} size="md">{label}</Tag>}>
           {sent?.reference && <p className="m-0 break-words text-caption text-charcoal">{paperText(sent)}</p>}
           {waiting && done && good && <p className="m-0 break-words text-caption text-muted">{`Checked before: ${paperText(good)}`}</p>}
-          {renamed(chef, kind) && <p className="m-0 text-caption text-charcoal">The legal name changed since this check. Do it again.</p>}
+          {before && <p className="m-0 break-words text-caption text-charcoal">{whyAgain(chef, before)}</p>}
           {waits && <p className="m-0 text-caption text-muted">{HOW[kind]}</p>}
           {!chef.mine && <div className="flex flex-wrap gap-2">
-            {waits && button("It checks out", verify, paper && of.every((c) => c.state === "verified"))}
+            {waits && button("It checks out", verify, paper && !before && of.every((c) => c.state === "verified"))}
             {!waits && kind === "background" && good?.expiresOn && good.expiresOn < dayIn(0, 60) && button("Checked again", verify)}
-            {(done || (paper ? sent?.state === "given" : sent?.state !== "refused")) &&
+            {(done || (paper ? sent?.state === "given" || (before && sent === before) : sent?.state !== "refused")) &&
               button(waits ? "Refuse" : "Take it back", () => { void act({ action: "refuse", kind }); })}
           </div>}
         </CardFrame>;
@@ -96,7 +98,7 @@ function OneChef({ chef, send, onClose }: { chef: ReviewChef; send: (body: objec
           {(chef.heldBy || chef.reports.length > 0) && button(chef.live && chef.heldBy ? "Put back on the list" : "Close the reports", () => { void act({ action: "release" }); })}
           {chef.featured ? button("Stop featuring", () => { void act({ action: "unfeature" }); })
             : chef.live && (["pick", "paid"] as const).map((k) => button(ASKS[k].title, () => setAsked(k)))}
-          {(chef.live && !chef.heldBy ? ["changes", "hold", "decline"] as const : ["changes", "decline"] as const).map((k) => button(ASKS[k].title, () => setAsked(k)))}
+          {(chef.status === "declined" ? ["reopen"] as const : chef.live && !chef.heldBy ? ["changes", "hold", "decline"] as const : ["changes", "decline"] as const).map((k) => button(ASKS[k].title, () => setAsked(k)))}
         </div>
         {asked && <form ref={words} className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); answer(); }}>
           <TextBox label={ASKS[asked].label} value={text} rows={3} max={asked === "pick" || asked === "paid" ? 160 : 500} onChange={setText} />
@@ -111,7 +113,7 @@ function OneChef({ chef, send, onClose }: { chef: ReviewChef; send: (body: objec
 
 /** For the reviewers: what waits first. Nobody else gets an answer from the server here. */
 export default function ChefReview() {
-  const page = useChefs<{ chefs: ReviewChef[] }>("/review");
+  const [take, setTake] = useState(CHEF_PAGE), page = useChefs<ReviewList>(`/review?take=${take}`);
   const [open, setOpen] = useState<string | null>(null);
   const chefs = page.data?.chefs ?? [], chef = chefs.find((c) => c.id === open);
   return <ChefsPage title="Check chefs" back={{ href: "/chefs", label: "Chefs" }} {...page}>
@@ -121,6 +123,7 @@ export default function ChefReview() {
       return <ListRow key={c.id} title={c.listing.name ?? c.liveName ?? "No name yet"} meta={c.listing.city && `${c.listing.city}, ${c.listing.state}`}
         trailing={<Tag tone={tone} size="md">{label}</Tag>} onClick={() => setOpen(c.id)} />;
     })}</div></CardFrame>}
+    {page.data?.more && <Button variant="secondary" block status={page.loading ? "pending" : "idle"} onClick={() => setTake(take + CHEF_PAGE)}>Show more</Button>}
     {chef && <OneChef key={chef.id} chef={chef} send={page.send} onClose={() => setOpen(null)} />}
   </ChefsPage>;
 }

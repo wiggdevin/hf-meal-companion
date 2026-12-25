@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 /** The reviewers' page: every check by hand, approval only when all are done, never one's own listing. */
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ChefReview from "@/components/chefs/ChefReview";
 import type { CheckKind, ChefCheck, ReviewChef } from "@/lib/chefs/types";
 import { CHEF_ID, chefPages, review, server, tap, write } from "./_pages";
 
-const list = (...chefs: ReviewChef[]) => ({ body: { chefs } });
+const list = (...chefs: ReviewChef[]) => ({ body: { chefs, more: false } });
 const open = async () => { render(<ChefReview />); await screen.findByText("Test Kitchen"); await tap(/Test Kitchen/); return screen.findByRole("dialog"); };
 const part = (name: string) => within(screen.getByRole("heading", { name }).closest("section")!);
 
@@ -36,7 +36,7 @@ describe("checking a chef", () => {
       { id: CHEF_ID, rev: 4, action: "verify", kind: "food_safety" },
       { id: CHEF_ID, rev: 5, action: "verify", kind: "background", expiresOn: "2027-12-25" }]);
   });
-  const good = (kind: CheckKind, more: Partial<ChefCheck> = {}): ChefCheck => ({ kind, state: "verified", issuer: null, reference: null, expiresOn: null, ...more });
+  const good = (kind: CheckKind, more: Partial<ChefCheck> = {}): ChefCheck => ({ kind, state: "verified", issuer: null, reference: null, expiresOn: null, person: "Test Person", fits: true, ...more });
   it("speaks about the new paper while a checked one still holds, and refuses only the new one", async () => {
     const old = good("insurance", { issuer: "Test insurer", reference: "INS-7", expiresOn: "2027-06-30" });
     server(list(review({ missing: [], status: "approved", live: true, checks: [old, { ...old, state: "given", reference: "INS-8", expiresOn: "2028-06-30" }] })));
@@ -47,21 +47,24 @@ describe("checking a chef", () => {
     expect(card.getByText("Checked before: Test insurer · INS-7 · until Jun 30, 2027")).toBeTruthy();
     expect(card.getAllByRole("button").map((b) => b.textContent)).toEqual(["It checks out", "Refuse"]);
   });
-  it("asks for the ID and the background check again when the legal name changed, and holds approval back", async () => {
-    const same = good("identity", { reference: "Test Person" }), other = good("identity", { reference: "Somebody Else" });
-    server(list(review({ missing: [], checks: [other, { ...other, kind: "background", expiresOn: "2027-11-30" }] })));
+  it("asks for every check again that was done for another person or state, papers too, and holds approval back", async () => {
+    const was = { person: "Somebody Else", fits: false }, paper = { issuer: "Test insurer", reference: "INS-7", expiresOn: "2027-06-30" };
+    const sent = server(list(review({ missing: ["identity", "insurance"], checks: [good("identity", was), good("insurance", { ...paper, ...was }), good("tasting")] })));
     await open();
     expect((screen.getByRole("button", { name: "Approve, once all is checked" }) as HTMLButtonElement).disabled).toBe(true);
-    for (const name of ["ID", "Background check"]) {
-      expect(part(name).getByText("The legal name changed since this check. Do it again.")).toBeTruthy();
-      expect(part(name).getByRole("button", { name: "It checks out" })).toBeTruthy();
+    for (const name of ["ID", "Liability insurance"]) {
+      expect(part(name).getByText("This was checked for Somebody Else. Do it again for the legal name above.")).toBeTruthy();
+      expect(part(name).getAllByRole("button").map((x) => [x.textContent, (x as HTMLButtonElement).disabled])).toEqual([["It checks out", false], ["Refuse", false]]);
     }
-    cleanup(); server(list(review({ missing: [], checks: [same] }))); await open();
-    expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(false);
+    await act(async () => { part("Liability insurance").getByRole("button", { name: "It checks out" }).click(); });
+    expect(sent[0].body).toEqual({ id: CHEF_ID, rev: 4, action: "verify", kind: "insurance" });
+    const listing = { ...review().listing, service: "delivery" as const, state: "NV" };
+    cleanup(); server(list(review({ listing, missing: ["kitchen"], checks: [good("kitchen", { ...paper, fits: false })] }))); await open();
+    expect(part("Kitchen permit").getByText("The state changed since this check. Do it again.")).toBeTruthy();
   });
   it.each([["2027-01-20", true], ["2027-06-30", false]])("offers to renew a background check that ends on %s: %s", async (expiresOn, offered) => {
     vi.useFakeTimers({ now: new Date("2026-12-25T12:00:00Z"), toFake: ["Date"] });
-    server(list(review({ missing: [], checks: [good("background", { reference: "Test Person", expiresOn })] })));
+    server(list(review({ missing: [], checks: [good("background", { expiresOn })] })));
     await open();
     expect(part("Background check").queryByRole("button", { name: "Checked again" }) !== null).toBe(offered);
   });
@@ -80,6 +83,21 @@ describe("checking a chef", () => {
     await open();
     expect(screen.getByRole("button", { name: "Close the reports" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Put back on the list" })).toBeNull();
+  });
+  it("opens a declined application again only in so many words", async () => {
+    const sent = server(list(review({ status: "declined", missing: [] })));
+    await open();
+    for (const name of ["Ask for a change", "Decline", "Pause"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    await tap("Open it again"); write("What should change? The chef reads this and can send it again.", "Send the new permit."); await tap("Let them send it again");
+    expect(sent.map((s) => s.body)).toEqual([{ id: CHEF_ID, rev: 4, action: "changes", note: "Send the new permit." }]);
+  });
+  it("shows more chefs on request, and keeps the longer page after an answer", async () => {
+    const other = review({ id: "33333333-3333-4333-8333-333333333333", listing: { ...review().listing, name: "Later Kitchen" }, missing: [] });
+    const sent = server({ body: { chefs: [review()], more: true } }, list(review(), other));
+    render(<ChefReview />); await screen.findByText("Test Kitchen"); await tap("Show more");
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+    await tap(/Later Kitchen/); await tap("Approve");
+    expect(sent.map((s) => s.path)).toEqual(["/api/chefs/review?take=100"]);
   });
   it("approves when nothing is missing", async () => {
     const sent = server(list(review({ missing: [] })));
