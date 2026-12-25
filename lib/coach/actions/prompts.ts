@@ -63,12 +63,12 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
   plan_meals: {
     prompt: { rank: 21, lines: [
       "  plan_meals { stringArgs: [...meals] } — a different meal on each of several dates: \"plan other dinners for",
-      "    this week\". One string for each date: \"YYYY-MM-DD meal-4 | title | food grams; food grams\". More meals of",
-      "    that date go in the same string: \"… meal-2 | title | food grams\". Up to 21 meals, all in one action, from",
-      "    today to 30 days ahead. Take foods from Favorites first, none from Avoid or against a",
-      "    rule, with amounts that come near the calories of the meal it replaces, and vary the main food. When",
-      "    they do not say which meal, take dinner and offer the others. The card lists the meals, so `text`",
-      "    names no food. The same meal on several dates is set_slot_meal.",
+      "    this week\". One string for each date: \"YYYY-MM-DD meal-4 | title | food 180 g; food 200 g\". More meals of",
+      "    that date go in the same string, each on its own line that starts with the date and the meal too. A line in",
+      "    another form is left out. Up to 21 meals, all in one action, from today to 30 days ahead. Take foods from",
+      "    Favorites first, none from Avoid or against a rule, with amounts that come near the calories of the meal it",
+      "    replaces, and vary the main food. When they do not say which meal, take dinner and offer the others. The",
+      "    card lists the meals, so `text` names no food. The same meal on several dates is set_slot_meal.",
     ] },
     example: { rank: 91, lines: (ctx) => [
       `  The dates from today: ${Array.from({ length: 14 }, (_, i) => shiftCalendarDate(ctx.today, i)).map((d) => `${weekdayName(d).slice(0, 3)} ${d}`).join(", ")}.`,
