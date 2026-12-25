@@ -36,3 +36,9 @@ export async function planAgain(h: AccountHandle, date: string, slot: SlotId): P
   else await saveSlotAndMark(date, slot, plan, null, new Date().toISOString(), opts);
   return true;
 }
+
+/** After a log went. The log is gone whatever happens here, so a plan that cannot be saved only stays as it was. */
+export async function mealAgain(h: AccountHandle, date: string, slot: unknown): Promise<boolean> {
+  try { return typeof slot === "string" && await planAgain(h, date, slot as SlotId); }
+  catch { console.warn("The planned meal did not come back after its log was deleted."); return false; }
+}

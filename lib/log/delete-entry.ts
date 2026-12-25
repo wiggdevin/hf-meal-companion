@@ -4,10 +4,10 @@ import { browserClient } from "@/lib/supabase/client";
 import { withAccount } from "@/lib/device/account-supabase";
 import { withinBudget } from "@/lib/fetch-with-deadline";
 import { getDay, removeExtra } from "@/lib/store";
-import type { LoggedFood, SlotId } from "@/lib/types";
+import type { LoggedFood } from "@/lib/types";
 import { forgetDeferred } from "@/lib/log/deferred-store";
 import { isCommitting } from "@/lib/log/live-commits";
-import { planAgain } from "@/lib/log/plan-again";
+import { mealAgain } from "@/lib/log/plan-again";
 import { clearPending, countAttempt, isDeleted, markDeleted, type PendingLogEntry, readPendingOrNull, readyNow, recordFor, retireExactDelete } from "@/lib/log/pending";
 import { dropQueuedOps, hasQueuedOp } from "@/lib/log-commit-settle";
 import { readEntryRow, restoreEntry } from "@/lib/log/restore-entry";
@@ -32,12 +32,8 @@ export async function forgetLoggedEntry(date: string, entryId: string, h: Accoun
   const mirrored = typeof mirror === "object" && typeof mirror?.rev === "number" ? mirror.rev : null;
   const card = getDay(date)?.extras?.find((extra) => extra.id === entryId);
   const slot = card?.slot ?? (typeof mirror === "object" ? mirror.slot : undefined);
-  const reopen = async () => {
-    // A copy (`expectRev`) goes because the same food is logged elsewhere, so its meal was eaten.
-    if (opts.expectRev !== undefined || typeof slot !== "string") return;
-    try { if (await planAgain(h, date, slot as SlotId)) opts.onRemoved?.(); }
-    catch { console.warn("The planned meal did not come back after its log was deleted."); }
-  };
+  // A copy (`expectRev`) goes because the same food is logged elsewhere, so its meal was eaten.
+  const reopen = async () => { if (opts.expectRev === undefined && await mealAgain(h, date, slot)) opts.onRemoved?.(); };
   const [queued, records] = [await hasQueuedOp(h, entryId), await readPendingOrNull(h)];
   assertCurrent(h);
   removeExtra(date, entryId); opts.onRemoved?.();

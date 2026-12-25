@@ -9,6 +9,7 @@ import { resolveDay } from "@/lib/resolve";
 import { addExtra, loadStore, removeExtra } from "@/lib/store";
 import { isCompleteEntryRow } from "@/lib/log/entry-row";
 import { inEntryTurn } from "@/lib/log/entry-turn";
+import { mealAgain } from "@/lib/log/plan-again";
 import { allOps, getRow } from "@/lib/sync/idb";
 import { priorEntry, replayedEntry, replayId, showStoredEntry, type Row } from "@/lib/coach/replay";
 import { enqueue } from "@/lib/sync/outbox";
@@ -82,6 +83,7 @@ export async function undoLog(token: Extract<UndoToken, { kind: "log_meal" }>): 
   await inEntryTurn(h, token.entryId, async () => {
     const baseRev = await madeRev(h, token.entryId, token.baseRev);
     await enqueue(h, { op_id: crypto.randomUUID(), entity: "log_entries", entity_id: token.entryId, kind: "delete", base_rev: baseRev, payload: {}, client_ts: new Date().toISOString(), exact_rev: true });
-    assertCurrent(h); removeExtra(token.date, token.entryId);
+    assertCurrent(h); const slot = loadStore().days?.[token.date]?.extras?.find((e) => e.id === token.entryId)?.slot;
+    removeExtra(token.date, token.entryId); await mealAgain(h, token.date, slot);
   });
 }

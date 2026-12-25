@@ -3,6 +3,8 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CoachAction } from "@/lib/coach/actions";
 import { applyDeleteEntry, undoDeleteEntry } from "@/lib/coach/apply-entries";
+import { undoLog } from "@/lib/coach/apply-log";
+import { projectServerUndo } from "@/lib/coach/undo-projection";
 import type { AccountHandle } from "@/lib/device/account";
 import type { LogCommitRequest } from "@/lib/log/contract";
 import { readPending } from "@/lib/log/pending";
@@ -147,5 +149,18 @@ describe("when the coach deletes it", () => {
     expect(await token(await log())).not.toHaveProperty("stoodFor");
     const first = await log(), second = await log("meal-2", "Fries"); await inPlace(); expect(await token(first)).not.toHaveProperty("stoodFor");
     await saveEatenSlot(DATE, "meal-2", null, LATER); expect(await token(second), "they took the mark off before").not.toHaveProperty("stoodFor"); expect(stored().override).toBeUndefined();
+  });
+});
+
+describe("when the coach takes its own log back", () => {
+  /** The coach writes the slot on its card. */
+  const byCoach = async (name?: string) => { const id = await log("meal-2", name); upsertExtra(DATE, { ...getDay(DATE)!.extras!.find((e) => e.id === id)!, slot: "meal-2" }); return id; };
+  it.each([
+    ["on this phone", (entryId: string) => undoLog({ kind: "log_meal", date: DATE, entryId, baseRev: null })],
+    ["on the server", (entryId: string) => projectServerUndo(h, { kind: "log_meal", target: { date: DATE, entryId } } as Parameters<typeof projectServerUndo>[1], null)],
+  ])("gives the planned meal back with the last log of it: %s", async (_name, undo) => {
+    const first = await byCoach(), second = await byCoach("Fries"); await inPlace();
+    await undo(first); expect(slot()).toMatchObject({ eaten: true, name: EATEN_LOGGED_NAME }); expect(getDay(DATE)?.extras).toHaveLength(1);
+    await undo(second); expect(slot().eaten).toBe(false); expect(stored()).toEqual({ override: undefined, eaten: undefined }); expect(counted()).toBe(0);
   });
 });
