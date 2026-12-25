@@ -70,8 +70,8 @@ export const meal = (date: string, ...components: FoodComponent[]) =>
   saveItemOverride(date, SLOT, { baseMealId: null, components });
 
 /** Someone who taps Confirm on a card that asks for it. */
-export const apply = (action: CoachAction, rules: ApplyActionContext["rules"]) =>
-  applyCoachAction(action, { owner: TEST_USER, rules, tz: "UTC", fetchImpl: noRecord, ...(needsConfirmation(action) ? { confirmed: true } : {}) });
+export const apply = (action: CoachAction, rules: ApplyActionContext["rules"], today = DATE) =>
+  applyCoachAction(action, { owner: TEST_USER, rules, tz: "UTC", now: new Date(`${today}T08:00:00Z`), fetchImpl: noRecord, ...(needsConfirmation(action) ? { confirmed: true } : {}) });
 export async function applied(action: CoachAction, rules: ApplyActionContext["rules"]): Promise<UndoToken> {
   const result = await apply(action, rules);
   if (result.status !== "applied" || !result.token) throw new Error(`not applied: ${JSON.stringify(result)}`);

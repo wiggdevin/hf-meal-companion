@@ -3,17 +3,18 @@ import type { CoachAction } from "@/lib/coach/actions";
 import { deriveMealTitle, sanitizeMealTitle } from "@/lib/coach/meal-title";
 import { addComponent, removeComponent, replaceComponent } from "@/lib/plan/slot-override";
 import { saveMealEdit } from "@/lib/plan-day-client";
-import { amountReason, componentFor, componentsFor, incompleteReason, matchIndex, mealName, round1, sameComponent, sameComponents,
+import { amountReason, componentFor, componentsFor, dateInZone, incompleteReason, matchIndex, mealName, round1, sameComponent, sameComponents,
   markPartlySaved, type ApplyContext, type ApplyResult, type SlotContext, type SlotItemEdit, type SlotUndoState, type UndoToken,
   type UndoWriteContext } from "@/lib/coach/apply-shared";
 import { noteLineWrite, onlyLinesSince } from "@/lib/coach/line-chain";
 import { evidenceFor, orRefused, Refused, writeSlot, type PlanEdit } from "@/lib/coach/plan-write";
+import { loadStore } from "@/lib/store";
 import type { FoodComponent, SlotId, StoredDay } from "@/lib/types";
 import { AccountChanged, accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/account";
 
 type SlotItemAction = Extract<CoachAction, { kind: "add_slot_item" | "remove_slot_item" | "set_slot_item" }>;
 type SetSlotMealAction = Extract<CoachAction, { kind: "set_slot_meal" }>;
-type Ctx = Pick<ApplyContext, "account" | "recheck" | "rules">;
+type Ctx = Partial<Pick<ApplyContext, "account" | "recheck" | "rules" | "tz" | "now">>;
 type Failure = { date: string; error: unknown };
 
 /** Scales the line's own numbers; refuses non-gram lines instead of substituting catalog macros. */
@@ -67,9 +68,15 @@ export const applySlot = (action: SlotItemAction, ctx: Ctx = {}): Promise<ApplyR
   return { status: "applied", token: { kind: action.kind, ...token, ...write } };
 })());
 
+/** A series waits for a tap, and that can come days later. A day that is over, or a meal that they had, stays what it was. */
+const stillAhead = (date: string, slot: SlotId, ctx: Ctx): boolean =>
+  date >= (dateInZone(ctx.now ?? new Date(), ctx.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone) ?? "") && !loadStore().days[date]?.eaten?.[slot];
+
 export async function applySetSlotMeal(action: SetSlotMealAction, ctx: Ctx = {}): Promise<ApplyResult> {
-  const dates = [...new Set(action.dates ?? [action.from ?? action.date].filter((d): d is string => typeof d === "string"))];
-  if (dates.length === 0 || dates.length > 31) return { status: "failed", reason: "A meal series must contain between 1 and 31 dates." };
+  const asked = [...new Set(action.dates ?? [action.from ?? action.date].filter((d): d is string => typeof d === "string"))];
+  if (asked.length === 0 || asked.length > 31) return { status: "failed", reason: "A meal series must contain between 1 and 31 dates." };
+  const dates = asked.length === 1 ? asked : asked.filter((date) => stillAhead(date, action.slot, ctx)), left = asked.length - dates.length;
+  if (!dates.length) return { status: "failed", reason: `These days are over, or you had ${mealName(action.slot)} already, so nothing changed. Ask for it again with new dates.` };
   const lines = componentsFor(action.items);
   if (!lines.ok) return { status: "failed", reason: lines.reason };
   const title = action.title ? sanitizeMealTitle(action.title) : deriveMealTitle(action.items);
@@ -96,7 +103,8 @@ export async function applySetSlotMeal(action: SetSlotMealAction, ctx: Ctx = {})
     Object.defineProperty(said, "cause", { value: causeOf(failures), configurable: true });
     throw markPartlySaved(said);
   }
-  return { status: "applied", token: { kind: "set_slot_meal", dates: done } };
+  const notices = left ? [`${dates.length} of ${asked.length} days changed. The others are over, or you had ${mealName(action.slot)} already.`] : [];
+  return { status: "applied", token: { kind: "set_slot_meal", dates: done }, ...(notices.length ? { notices } : {}) };
 }
 
 export const applyMove = (action: Extract<CoachAction, { kind: "move_slot" }>, ctx: Ctx = {}): Promise<ApplyResult> => orRefused((async () => {

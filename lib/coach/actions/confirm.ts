@@ -8,11 +8,15 @@ const setsTargets = (a: CoachAction): boolean =>
 const daysOf = (a: CoachAction): string[] => (a.kind === "set_slot_meal" ? [...new Set(a.dates ?? [])].sort() : []);
 export const needsConfirmation = (action: CoachAction): boolean =>
   action.kind === "remove_from_avoid" || (action.kind === "add_to_eats" && action.verdict !== "allowed") || setsTargets(action) || daysOf(action).length > 1;
+const TAP_CONFIRM = /\btap\W+(?:(?:on|the)\W+)*confirm\b/i;
+/** The answer tells them to tap Confirm. With no action behind it there is no such card, unless the answer before this one had it. */
+export const promisesCard = (reply: string, before: string | null): boolean => TAP_CONFIRM.test(reply) && !TAP_CONFIRM.test(before ?? "");
 /** The words of an answer can say that it is done. The card says that it is not, and so does this. */
 export function waitingText(text: string, actions: readonly CoachAction[]): string {
   const waiting = actions.filter(needsConfirmation).length;
-  if (!waiting || /\btap confirm\b/i.test(text)) return text;
-  return `${text} ${waiting === actions.length ? "Nothing is saved until you tap Confirm." : "One part waits: tap Confirm to save it."}`;
+  if (!waiting || TAP_CONFIRM.test(text)) return text;
+  const said = text.trim().replace(/[\p{L}\p{N}]$/u, "$&.");
+  return `${said} ${waiting === actions.length ? "Nothing is saved until you tap Confirm." : waiting === 1 ? "One part waits: tap Confirm to save it." : `${waiting} parts wait: tap Confirm on each to save it.`}`.trim();
 }
 export const favorRefusedLine = (name: string): string =>
   `I didn't mark ${name} Favored — it goes against your food rules.`;
@@ -29,7 +33,7 @@ export function proposalTitle(a: CoachAction): string | null {
   return [a.goal && `Goal: ${GOAL[a.goal]}`, a.activityLevel && `Activity: ${a.activityLevel.replace("_", " ")}`].filter(Boolean).join(" · ");
 }
 function datesLine(a: CoachAction): string {
-  const days = daysOf(a), on = a.kind === "set_slot_meal" && a.weekdays?.length ? `, only ${[...a.weekdays].sort().map((d) => WEEKDAYS[d]).join(", ")}` : "";
+  const days = daysOf(a), on = a.kind === "set_slot_meal" && a.weekdays?.length && a.weekdays.length < 7 ? `, only ${[...a.weekdays].sort().map((d) => WEEKDAYS[d]).join(", ")}` : "";
   return days.length < 5 ? days.map(dayLabel).join(" · ") : `${dayLabel(days[0])} to ${dayLabel(days.at(-1)!)}${on}`;
 }
 const targetsNow = (s: Pick<Settings, "activeTargetProfile"> | undefined): string[] => {

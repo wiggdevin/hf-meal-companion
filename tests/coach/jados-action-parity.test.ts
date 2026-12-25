@@ -50,7 +50,7 @@ const peanutAction = (kind: "add_to_eats" | "remove_from_avoid", actionId: strin
   actionId, kind, name: "Peanuts", foodRefId: FOOD_REF, catalogFoodRevisionId: 77,
   kcalPer100g: 567, proteinPer100g: 25.8, carbsPer100g: 16.1, fatPer100g: 49.2, verdict: "allowed", flagged: [] });
 const run = (a: CoachAction, owner: string | null = USER_A, confirmed?: boolean) =>
-  applyCoachAction(a, { owner, rules: STAMP, tz: "UTC", ...(confirmed !== undefined ? { confirmed } : {}) });
+  applyCoachAction(a, { owner, rules: STAMP, tz: "UTC", now: new Date(`${DATE}T08:00:00Z`), ...(confirmed !== undefined ? { confirmed } : {}) });
 const move: CoachAction = { actionId: "act-owner-move", kind: "move_slot", date: DATE, slot: "meal-1", time: "13:00", flagged: [] };
 
 let storage: Map<string, string>;

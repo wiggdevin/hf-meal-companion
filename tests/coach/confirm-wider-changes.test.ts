@@ -1,7 +1,7 @@
 /** New targets and a meal on several days wait for a tap, and neither the words of the answer nor an old card hide that. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CoachAction } from "@/lib/coach/actions";
-import { needsConfirmation, proposalLines, proposalTitle, waitingText } from "@/lib/coach/actions/confirm";
+import { needsConfirmation, promisesCard, proposalLines, proposalTitle, waitingText } from "@/lib/coach/actions/confirm";
 import { initialChatState, nextChatState, SUPERSEDED_COPY, type ChatState } from "@/lib/coach/chat-state";
 import { emptyCoachPorts, makeFakeDb, runFakeTurn } from "./_w4c1_db";
 import { groundPorts } from "./action-golden/ground-corpus";
@@ -15,6 +15,7 @@ const meal = (dates: string[], over: object = {}) => act({ kind: "set_slot_meal"
 describe("what the card says", () => {
   it("names every day up to four, then the first and the last one", () => {
     expect(proposalTitle(meal(WEEK.slice(0, 2)))).toBe("Meal 1 on 2 days: Eggs"); expect(proposalLines(meal(WEEK.slice(0, 2)))[0]).toBe("Mon, Mar 8 · Tue, Mar 9");
+    expect(proposalLines(meal(WEEK, { weekdays: [0, 1, 2, 3, 4, 5, 6] }))[0]).toBe("Mon, Mar 8 to Fri, Mar 12");
     expect(proposalLines(meal(WEEK, { weekdays: [5, 4, 3, 2, 1] }))[0]).toBe("Mon, Mar 8 to Fri, Mar 12, only Mon, Tue, Wed, Thu, Fri"); expect(proposalLines(meal(WEEK))[0]).toBe("Mon, Mar 8 to Fri, Mar 12");
     expect([proposalTitle(meal(WEEK.slice(0, 1))), proposalLines(meal(WEEK.slice(0, 1)))]).toEqual([null, []]);
   });
@@ -32,9 +33,22 @@ describe("a second proposal", () => {
   const states = (state: ChatState) => state.actions.map((e) => e.status);
   it("takes the place of the first one for the same thing, and of no other", () => {
     const first = turn(initialChatState("t1"), "m1", 2, targets(2000), meal(WEEK), meal(WEEK, { slot: "meal-3" })); expect(states(first)).toEqual(["proposed", "proposed", "proposed"]);
-    const next = turn(first, "m2", 4, targets(1900), meal(WEEK, { title: "Oats" })); expect(states(next)).toEqual(["dismissed", "dismissed", "proposed", "proposed", "proposed"]);
+    const next = turn(first, "m2", 4, targets(1900), meal([...WEEK, "2027-03-13"], { title: "Oats" })); expect(states(next)).toEqual(["dismissed", "dismissed", "proposed", "proposed", "proposed"]);
     expect(next.actions[0].reason).toBe(SUPERSEDED_COPY);
   });
+  const both = (first: object, second: object) => states(turn(turn(initialChatState("t1"), "m1", 2, act(first)), "m2", 4, act(second)));
+  it.each([
+    ["the other day type", { kind: "set_targets", dayType: "training", kcal: 2300 }, { kind: "set_targets", dayType: "rest", kcal: 2000 }],
+    ["one of two day types", { kind: "set_targets", dayType: "both", kcal: 2300 }, { kind: "set_targets", dayType: "rest", kcal: 2000 }],
+    ["protein after calories", { kind: "set_targets", dayType: "both", kcal: 2000 }, { kind: "set_targets", dayType: "both", proteinG: 150 }],
+    ["activity after the goal", { kind: "update_profile", goal: "lose_fat" }, { kind: "update_profile", activityLevel: "light" }],
+    ["other days", { ...meal(WEEK.slice(0, 3)) }, { ...meal(WEEK.slice(3)) }], ["some of the days", { ...meal(WEEK) }, { ...meal(WEEK.slice(0, 2)) }],
+  ])("keeps the first one when the second does not set all of it: %s", (_what, first, second) => { expect(both(first, second)).toEqual(["proposed", "proposed"]); });
+  it.each([
+    ["both day types after one", { kind: "set_targets", dayType: "rest", kcal: 2000 }, { kind: "set_targets", dayType: "both", kcal: 1900 }],
+    ["an automatic one", { kind: "set_targets", dayType: "both", kcal: 2000 }, { kind: "set_targets", dayType: "both", kcal: null }],
+    ["another goal", { kind: "update_profile", goal: "lose_fat" }, { kind: "update_profile", goal: "maintain", activityLevel: "light" }],
+  ])("drops the first one when the second sets all of it: %s", (_what, first, second) => { expect(both(first, second)).toEqual(["dismissed", "proposed"]); });
   it("stays beside another one of the same answer, and beside a change of one day", () => {
     expect(states(turn(initialChatState("t1"), "m1", 2, targets(2000), targets(1900)))).toEqual(["proposed", "proposed"]);
     expect(states(turn(turn(initialChatState("t1"), "m1", 2, meal(WEEK)), "m2", 4, meal(WEEK.slice(0, 1))))).toEqual(["proposed", "pending"]);
@@ -64,6 +78,24 @@ describe("what the answer says", () => {
   });
   it("that one part waits, when the rest is saved", async () => {
     expect(await answer("u-c3", "Logged 2 cups of water and set both days to 2,000 kcal.", WATER, TARGETS)).toMatch(/kcal\. One part waits: tap Confirm to save it\.$/);
+  });
+  it("how many parts wait, and ends the sentence before it", () => {
+    const water = act({ kind: "log_water", ml: 480 }), goal = act({ kind: "update_profile", goal: "lose_fat" });
+    expect(waitingText("2,000 kcal on both days", [targets(2000)])).toBe("2,000 kcal on both days. Nothing is saved until you tap Confirm.");
+    expect(waitingText("Logged the water.", [water, goal, targets(2000)])).toBe("Logged the water. 2 parts wait: tap Confirm on each to save it."); expect(waitingText("", [targets(2000)])).toBe("Nothing is saved until you tap Confirm.");
+  });
+  it("no Confirm that is not there: the model is asked again, and then the answer says that nothing is saved", async () => {
+    const ask = async (user: string, ...replies: object[]) => {
+      const generate = vi.fn(); for (const r of replies) generate.mockResolvedValueOnce({ kind: "final", ...r });
+      const request = { threadId: null, messageId: crypto.randomUUID(), text: "set my training day calories to 2300", now: `${DAY}T18:00:00.000Z`, tz: "UTC" };
+      const out = await runFakeTurn(makeFakeDb({}).client, user, request as never, { generate: generate as never, verifyReply: async () => ({ flagged: false, p: 0 }),
+        ports: { ...emptyCoachPorts, ...groundPorts(), dayTotals: async () => ({ local_date: DAY, nutrients: [] }) } as never, now: () => 0 }) as unknown as { actions: object[]; messages: { role: string; content: string }[] };
+      return { calls: generate.mock.calls.length, actions: out.actions.length, said: out.messages.findLast((m) => m.role === "assistant")!.content };
+    };
+    const empty = { text: "2,000 kcal is ready. Tap **Confirm** to save it.", actions: [] };
+    expect(await ask("u-c7", empty, { ...empty, actions: [TARGETS] })).toEqual({ calls: 2, actions: 1, said: empty.text });
+    expect(await ask("u-c8", empty, empty)).toMatchObject({ calls: 2, actions: 0, said: expect.stringContaining("I have not logged that yet") });
+    expect([promisesCard(empty.text, "2,000 kcal. Nothing is saved until you tap Confirm."), promisesCard("Please confirm the weight.", null)], "its card is still there").toEqual([false, false]);
   });
   it("nothing more when it says so already, or when nothing waits", async () => {
     expect(await answer("u-c4", "2,000 kcal is ready. Tap Confirm to save it.", TARGETS)).toBe("2,000 kcal is ready. Tap Confirm to save it.");

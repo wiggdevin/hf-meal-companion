@@ -44,7 +44,7 @@ const ENTRY_ID = "11111111-1111-4111-8111-111111111111";
 const ITEM_ID = "22222222-2222-4222-8222-222222222222";
 const FOOD_REF = "33333333-3333-4333-8333-333333333333";
 const FOR_ACCT = expect.objectContaining({ account: expect.objectContaining({ userId: TEST_USER }) });
-const CTX = { owner: TEST_USER, rules: STAMP, tz: "UTC" };
+const CTX = { owner: TEST_USER, rules: STAMP, tz: "UTC", now: new Date("2026-09-16T08:00:00Z") };
 const OK = (extra: Record<string, unknown> = {}) => ({
   status: "ok", entry_id: ENTRY_ID, rev: 1, items: [], totals: { local_date: DATE, nutrients: [], micro_coverage_pct: 0 }, ...extra,
 });
@@ -279,7 +279,7 @@ describe("applyCoachAction", () => {
     mocks.saveMealEdit.mockImplementationOnce(savesInto({})).mockRejectedValueOnce(applyErr).mockRejectedValueOnce(restoreErr);
     let caught: unknown;
     try {
-      await applySetSlotMeal(seriesAct("a-df", [DATE, "2026-09-17"]) as Extract<CoachAction, { kind: "set_slot_meal" }>, { rules: STAMP });
+      await applySetSlotMeal(seriesAct("a-df", [DATE, "2026-09-17"]) as Extract<CoachAction, { kind: "set_slot_meal" }>, { ...CTX });
     } catch (e) { caught = e; }
     expect(caught).toBe(applyErr);
     expect(caught).toMatchObject({ message: expect.stringContaining(DATE), cause: restoreErr });

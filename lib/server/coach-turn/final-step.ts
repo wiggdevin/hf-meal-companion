@@ -6,6 +6,7 @@ import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import { GUT_CARD_ABSENT, GUT_CARD_TAP } from "@/lib/coach/actions/log-gut";
 import { withoutShoppingMirrors } from "@/lib/coach/shopping-confirmation";
 import { actionSpecFor, claimsAction, groundAndExpandActions } from "@/lib/coach/actions";
+import { promisesCard } from "@/lib/coach/actions/confirm";
 import { joinChanges } from "@/lib/coach/actions/change-exercises";
 import { chainWorkouts } from "@/lib/coach/actions/log-workout";
 import { marksFirst } from "@/lib/coach/actions/mark-eaten";
@@ -138,7 +139,7 @@ export async function settleFinalStep(
   if (recipeWidget && claimsAnyWrite) { state.actionClarifications = [...state.actionClarifications, RECIPE_WIDGET_NO_WRITE]; state.replyClaimDropped = true; }
   const verdict = !actions.length && !recipeWidget
     ? await beforeDeadline(() => (deps.verifyReply ?? verifyReply)({ reply, actions, toolResults: state.toolCalls }, { userId }), replyDeadlineAt) : null;
-  const claimFlagged = verdict !== null && ((verdict === LATE ? heuristic(reply, actions) : verdict.flagged) || claimsPlanChange(reply, req.text, req.trainingPlan));
+  const claimFlagged = verdict !== null && ((verdict === LATE ? heuristic(reply, actions) : verdict.flagged) || promisesCard(reply, env.lastCoachMessage ?? null) || claimsPlanChange(reply, req.text, req.trainingPlan));
   if (state.claimCorrectionRequested) { state.claimWithoutAction = !state.actionClarifications.length && claimFlagged; return "done"; }
   if (!state.actionClarifications.length && claimFlagged) {
     if (round < TURN_LIMITS.maxToolCalls) {
