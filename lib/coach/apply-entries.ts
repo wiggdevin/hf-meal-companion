@@ -3,10 +3,9 @@ import { accountHandle, assertCurrent, rethrowAccountChanged, type AccountHandle
 import { withAccount } from "@/lib/device/account-supabase";
 import type { CoachAction } from "@/lib/coach/actions";
 import { editDeferred, type DeferredEdits } from "@/lib/log/deferred-store";
-import { forgetLoggedEntry } from "@/lib/log/delete-entry";
 import { isCompleteEntryRow, serverFields } from "@/lib/log/entry-row";
 import { inEntryTurn } from "@/lib/log/entry-turn";
-import { standInAgain, stoodForMeal } from "@/lib/log/plan-again";
+import { standInAgain, stoodForMeal, unlogEntry } from "@/lib/log/plan-again";
 import { joinCommit } from "@/lib/log/live-commits";
 import { buildCommitRequest } from "@/lib/log-client";
 import { commitLogEntry } from "@/lib/log-commit-client";
@@ -81,7 +80,7 @@ export async function applyDeleteEntry(action: Extract<CoachAction, { kind: "del
   const h = ctx.account ?? accountHandle(), found = dateOf(action.entryId);
   if (!found) return { status: "failed", reason: "That entry is not on this phone." };
   const wire = await wireOfEntry(h, action.entryId, found.entry), before = getDay(found.date);
-  await forgetLoggedEntry(found.date, action.entryId, h);
+  await unlogEntry(found.date, action.entryId, h);
   const stoodFor = stoodForMeal(before, getDay(found.date));
   return { status: "applied", token: { kind: "delete_entry", date: found.date, entry: { ...found.entry, tz: ctx.tz }, ...originals(found.entry, wire), ...(stoodFor ? { stoodFor } : {}) } };
 }
