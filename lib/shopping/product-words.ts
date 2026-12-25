@@ -35,32 +35,38 @@ const ABOUT_FOOD = `(?=(?:[\\s-]*[&+,]|[\\s-]+(?:${HOW})\\b){0,6}(?:[\\s-]+(?:${
 /** What is not in it, one word at a time: "peanut-free", "no added sugar". A word next to it can be what it is made of: "Peanut & Gluten-Free Granola", "Zero Sugar/Milk Chocolate". Only "gluten and dairy free" can be read in one way. */
 const NOT_IN_IT = new RegExp(`(?:(?:gluten|dairy|lactose)\\s?(?:and|&|/)\\s?){0,3}\\b(?:${GROUP}[\\s-]free\\b${GRATIS}|${ONE}[\\s-]free\\b${ABOUT_FOOD})|\\bfree\\s(?:of|from):?\\s${LIST}|\\b(?:without|no|(?:does|do)\\snot\\scontain)\\s${LIST}(?!\\slike\\b)`, "giu");
 /** "Not peanut free" and "we cannot guarantee, however, that it is free from nuts" promise nothing. "Not only", "does not contain nuts and is gluten free" and "not fried, gluten free" do. */
-const NEGATED = /\b(?:not(?!\sonly\b)|cannot|never|unable|non-?\s?$)|n['’]t\b/i, PROMISES = /\b(?:guarante|promis|claim|certif|ensur|sure\b|call\b|say\b)/i;
+const NEGATED = /\b(?:not(?!\sonly\b)|cannot|never|hardly|barely|unable|non-?\s?$)|n['’]t\b/i, PROMISES = /\b(?:guarante|promis|claim|certif|ensur|sure\b|call\b|say\b)/i;
 function promisesNothing(before: string): boolean {
   const said = before.split(/[.!?;|]/).at(-1)!.replace(/\b(?:does|do)(?:\snot|n['’]t)\scontain\b/gi, " "), part = said.split(/[,:()–—]|\s-\s/).at(-1)!;
   return NEGATED.test(part) || (NEGATED.test(said) && PROMISES.test(said));
 }
 /** "Gluten free" with "not" before it speaks of gluten. */
 const DENYING = /\b(?:free(?:\s(?:of|from))?|no|without|do(?:es)?\snot\scontain)\b/gi;
-/** "Peanut-free: No." */
-const SAYS_NO = /^\s*[:=?(–—-]+\s*(?:no|not|false|n\/a|✗|✘|❌)(?!\p{L})/iu;
+/** "Peanut-free: No.", "Peanut-free | No" and, from two cells of a table, "Peanut-free No". */
+const SAYS_NO = /^\s*(?:[:=?(|–—-]+\s*(?:sadly\s)?(?:[Nn][Oo]|[Nn]ot|NOT|N|[Ff]alse|FALSE|[Nn]\/[Aa]|0|[Uu]nknown|✗|✘|❌)(?!\p{L})|(?:No|NO)(?=\s*(?:$|[.;,|]|\p{Lu})))/u;
+/** "Gluten free: this one is not", "Peanut free: only the vanilla one". */
+const TAKES_BACK = /^\s*[:=?(|–—-]+[^.!?;]{0,60}\b(?:not|only|never|except)\b/i;
+const kept = (free: string, at: number, all: string) => { const after = all.slice(at + free.length, at + free.length + 80); return promisesNothing(all.slice(Math.max(0, at - 120), at)) || SAYS_NO.test(after) || TAKES_BACK.test(after); };
+/** A shop also says "cheesy" or "halloumi", and the food rules know "cheese". */
+const SPOKEN: Record<string, string> = {
+  peanutty: "peanut", pb: "peanut butter", pb2: "peanut butter", "monkey nuts": "peanuts", satay: "peanut satay", cheesy: "cheese", halloumi: "cheese", buttery: "butter", milky: "milk", latte: "milk", colostrum: "milk", skyr: "yogurt", eggy: "egg", aioli: "egg", hollandaise: "egg butter",
+  halva: "sesame", halwa: "sesame", bonito: "fish", surimi: "fish", caviar: "fish", "marine collagen": "fish collagen", panko: "wheat", udon: "wheat", pita: "wheat", pretzels: "wheat", pretzel: "wheat", "digestive biscuits": "wheat biscuits", "soy sauce": "soy wheat",
+};
+const SPOKEN_WORD = new RegExp(`\\b(?:${Object.keys(SPOKEN).join("|")})\\b(?!\\s(?:soft|smooth)\\b)`, "gi");
 /** The words that say what is in it. */
-export const inIt = (words: string): string => words.replace(/\s+/g, " ").replace(NOT_IN_IT, (free: string, at: number, all: string) => promisesNothing(all.slice(Math.max(0, at - 120), at)) || SAYS_NO.test(all.slice(at + free.length, at + free.length + 12)) ? free.replace(DENYING, " ") : " ").trim();
+export const inIt = (words: string): string => words.replace(SPOKEN_WORD, (word) => SPOKEN[word.toLowerCase()]).replace(/\s+/g, " ").replace(NOT_IN_IT, (free: string, at: number, all: string) => kept(free, at, all) ? free.replace(DENYING, " ") : " ").trim();
 /** What a person asks not to have in it: every product that comes back is still judged by itself, so here all words before "free" count. */
 export const wanted = (query: string): string => inIt(query.replace(new RegExp(`\\p{L}+(?:\\s(?:and|or|&)\\s\\p{L}+)*[\\s-]free\\b${GRATIS}`, "giu"), " "));
 
 const CONTENTS = /\b(?:contains?|contents?|compos(?:ed|ition)|ingredients?|allerg\w+|suitable|made (?:with|from|of|using|in|on)|(?:packed|loaded|filled|topped|coated|covered) with|with (?:real|whole|crunchy|roasted|added|chunks|pieces|bits)|in (?:each|every) (?:bite|bar|spoon\w*|scoop|jar|serving)|traces?|process(?:es|ed)|handles|facilit(?:y|ies)|equipment|flavou?r\w*)\b/iu;
 /** A sentence ends at a full stop, before a word with a capital. "Whey conc. (milk)", "Vit. C, peanut" and "Oats. Peanuts. Salt." go on. */
 const ENDS = /[.!?]\s+(?=\p{Lu}[\p{L}'’-]*[\s,:](?!\p{Lu}?\p{L}*\.))/u;
-/** What goes with it, where else it is found and what it takes the place of is not in it: "mix it with milk", "great on toast", "found in meat and fish". */
-const DOSE = "\\(?(?:it|them|this|these|one|two|half|an?|the|your|or|up|\\d+(?:\\s?(?:g|grams?))?|scoops?|servings?|teaspoons?|tablespoons?|tsp|tbsp|powder|bars?|product|creatine|whey|protein|well|daily|once|twice|day|hot|cold|warm|as|is|together|straight|easily)\\)?";
-const PLACE = "(?:with|in|into|on(?!\\sthe\\s(?:go|move|road|run)\\b)|onto|over|alongside)\\b";
-/** "Mix with water, milk or juice" goes on after a comma. In "great in smoothies, with milk protein" the milk is in it. */
-const TO_COMMA = "[^.!?;,]*", listWith = (last: string) => `${TO_COMMA}(?:,(?!\\s(?:and\\s)?(?:with|made|plus|has|contains?|now)\\b)(?=[^.!?;]*\\s(?:${last})\\s)${TO_COMMA})*`, TO_OR = listWith("or");
-const BESIDES = new RegExp([`(?:^|,\\s)\\W*(?:(?:simply|just|then|or|and|also|you can|to use|directions?|how to use|suggested use|serving suggestions?)\\W+)*(?:add\\b(?!\\sed)|(?:mix|blend|stir|shake|dissolve|enjoy|serve|pair|sprinkle|spread|take|use|try|eat|drink)(?:\\s${DOSE})*\\s(?:to\\b|${PLACE}))${TO_OR}`,
-  `\\b(?:(?:(?:can|may|should)\\s(?:also\\s)?be|when)\\s(?:mixed|stirred|blended|shaken|dissolved|added)|(?:mix|blend|dissolv|work)(?:es|s)|pour)(?:\\s(?:well|easily|instantly|great|also|just))*\\s(?:to\\b|${PLACE})${TO_OR}`,
-  `\\b(?:goes|go|pairs?|great|perfect|ideal|delicious|lovely|good|tasty|nice)\\s(?:(?:well|great|perfectly|nicely|mixed|stirred|blended|served|sprinkled|eaten)\\s)*(?:with\\b${listWith("and|or")}|${PLACE})`,
-  "\\b(?:found|occurs?|occurring)\\s(?:\\w+\\s){0,2}?in\\b(?!\\s(?:our|this|these|every|each)\\b)", "\\b(?:foods?|sources)\\s(?:like|such as)\\b", "\\b(?:instead of|alternative to|substitute for|equivalent (?:to|of)|as much \\w+ as)\\b"].map((form) => `(?:${form})${TO_COMMA}`).join("|"), "giu");
+/** "Mix it with water, milk or juice" names what you add yourself, and only these drinks and plain foods are taken for that. All else that a shop names next to its product counts as in it: "great with tea, peanuts and dates in one bar". */
+const DOSE = "\\(?(?:it|them|this|these|one|two|half|an?|the|your|or|up|\\d+(?:\\s?(?:g|grams?))?|scoops?|servings?|teaspoons?|tablespoons?|tsp|tbsp|powder|bars?|product|creatine|well|daily|once|twice|day|hot|cold|warm|as|is|together|straight|easily|instantly|great|perfectly|nicely|also|just)\\)?";
+const DRINKS = "(?:water|ice|milks?|milkshakes?|juices?|tea|smoothies?|shakes?|drinks?|beverages?|liquids?|yogh?urts?|oatmeal|porridge|cereals?|soups?|toast|food|meals?|breakfast)(?=\\s*(?:[,.;!?)]|$)|\\s(?:and|or|to|for|before|after|once|twice|daily|until|per|as|if|when|at|every|each|then|while)\\b)";
+const ONE_DRINK = `(?:(?:\\d+\\s?(?:ml|(?:fl\\s)?oz|g|cups?)|an?|the|your|some|any|of|cold|hot|warm|iced|cool|fresh|favou?rite|glass|cup|bowl|splash|skim(?:med)?|whole|low[\\s-]?fat|plant|oat|soya?|rice|coconut|almond|nut|peanut|fruit|orange|apple)\\s){0,6}${DRINKS}`;
+const LEAD = "(?:(?:^|[.!?;,]\\s|\\b(?:simply|just|then|or|and|also|to|you\\scan|directions?:?|use:?|suggestions?:?)\\s)(?:add|mix|blend|stir|shake|dissolve|cook|boil|simmer|enjoy|serve|pair|take|use|try|eat|drink|pour|have)|\\b(?:(?:(?:can|may|should)\\s(?:also\\s)?be|when|best)\\s(?:mixed|stirred|blended|shaken|dissolved|added|served|taken|enjoyed)|(?:mix|blend|dissolv)(?:es|s)|pairs?|goes|go|great|perfect|ideal|delicious|good|tasty|lovely|nice))";
+const BESIDES = new RegExp(`(?<=${LEAD}(?:\\s${DOSE}){0,12}\\s(?:with|in|into|on|onto|over|to)\\s)${ONE_DRINK}(?:,?\\s(?:(?:and|or)\\s)?${ONE_DRINK})*|${["\\b(?:found|occurs?|occurring)\\s(?:\\w+\\s){0,2}?in\\b(?!\\s(?:our|this|these|every|each)\\b)", "\\b(?:from|other)\\s(?:\\w+\\s)?(?:foods?|sources)\\s(?:like|such as)\\b", "\\b(?:instead of|alternative to|substitute for|equivalent (?:to|of)|as much (?:protein|creatine|calcium|iron|fib(?:re|er)|omega[\\s-]3|vitamin \\w+) as)\\b"].map((form) => `(?:${form})[^.!?;,]*`).join("|")}`, "giu");
 /** What a description says about what is in it. All of it counts, however it is said, because a shop sends no label: only what stands beside the product goes. */
 export const contentsOf = (description: string): string[] =>
   inIt(description.slice(0, 50_000).replace(/<[^<>]*>/g, " ")).split(ENDS).map((said) => CONTENTS.test(said) ? said : said.replace(BESIDES, " ").trim()).filter(Boolean);
