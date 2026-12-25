@@ -26,13 +26,18 @@ export function agentLine(goal: Goal | null | undefined, trainingKcal: number | 
   return `${job} That is ${kcal.format(trainingKcal)} kcal on training days and ${kcal.format(restKcal)} on rest days.`;
 }
 
+/** The health answers hold the calories where they are, whatever pace is saved. */
+export function paceHeld({ activeTargetProfile, goal, goalRateBpWeek }: Settings): boolean {
+  const inputs = activeTargetProfile?.inputs;
+  return inputs?.goal === goal && inputs?.goalRateBpWeek === 0 && !!goalRateBpWeek;
+}
 /** What the chosen pace comes to, or nothing when this formula's own number is not the one in force. */
 export function rateOutcome(settings: Settings): RateOutcome | undefined {
   // The plan in force knows the weight it was made from. With calories the person set, an approved proposal
   // or a pace held at 0, this formula's deficit is not in force.
   const inputs = settings.activeTargetProfile?.inputs, pins = settings.activeTargetProfile?.pins;
   if (inputs?.formulaName && inputs.formulaName !== TARGET_FORMULA_NAME || pins?.trainingKcal != null || pins?.restKcal != null) return undefined;
-  if (inputs?.goal === settings.goal && inputs?.goalRateBpWeek === 0 && settings.goalRateBpWeek) return undefined;
+  if (paceHeld(settings)) return undefined;
   const basis = { ...settings, weightKg: inputs?.weightKg ?? settings.weightKg };
   if (!isProfileComplete(basis)) return undefined;
   const noon = new Date(); noon.setUTCHours(12, 0, 0, 0);

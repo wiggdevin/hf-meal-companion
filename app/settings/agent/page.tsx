@@ -5,10 +5,10 @@ import AgentStage from "@/components/dash/AgentStage";
 import { companions, type Expression } from "@/components/dash/companions";
 import LookPicker from "@/components/dash/LookPicker";
 import { useAppearanceChoice } from "@/components/dash/use-appearance";
-import { rateClampCopy } from "@/components/goal-rate-copy";
+import { PACE_HELD_NOTE, rateClampCopy } from "@/components/goal-rate-copy";
 import BackgroundPicker from "@/components/settings/BackgroundPicker";
 import GoalPicker, { type GoalChoice } from "@/components/settings/GoalPicker";
-import { agentLine, goalSummary, rateOutcome } from "@/components/settings/goal-copy";
+import { agentLine, goalSummary, paceHeld, rateOutcome } from "@/components/settings/goal-copy";
 import SettingsRow from "@/components/settings/SettingsRow";
 import { CAPTION } from "@/components/settings/settings-styles";
 import { useOpenRows } from "@/components/settings/use-open-rows";
@@ -34,18 +34,22 @@ export default function AgentPage() {
   const saved = state.settings, settings = tapped ? { ...saved, ...tapped } : saved, rate = settings.goalRateBpWeek ?? null;
   const pick = (next: GoalChoice) => {
     inFlight.current += 1; setTapped(next);
-    write(next.goal === saved.goal ? { goalRateBpWeek: next.goalRateBpWeek } : next);
+    write(next);
   };
   const outcome = rate ? rateOutcome(settings) : undefined;
   const pinned = saved.trainingKcal !== null || saved.restKcal !== null;
   const note = pinned ? "You set your own calories, so they stay the same. You can reset them in Settings, under Goals & targets."
+    : paceHeld(saved) && settings.goal === saved.goal ? PACE_HELD_NOTE
     : outcome && rate ? rateClampCopy(outcome, rate) : null;
+  // The numbers belong to the saved goal, so a goal that is still being saved is named without them.
+  const kcal = (day: { kcal: number } | null) => tapped ? null : day?.kcal ?? null;
   return <main className="page-safe-top mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-8">
     <PageTitle title="Your agent" back={{ href: "/settings", label: "Settings" }} />
-    <ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} />
+    <ActionFeedbackToast notice={feedback.notice ?? (state.saveError ? { tone: "error", message: state.saveError } : null)}
+      onDismiss={() => { feedback.dismiss(); state.clearSaveError(); }} />
     <CardFrame tone="ink">
       <AgentStage skin={skin} look={look} failed={failed} onChange={choose} state={FACE[feedback.phase]}
-        line={agentLine(settings.goal, state.trainingResolved?.kcal ?? null, state.restResolved?.kcal ?? null)} />
+        line={agentLine(settings.goal, kcal(state.trainingResolved), kcal(state.restResolved))} />
       <div className="flex flex-col">
         <SettingsRow {...row("goal")} title="Its goal for you" summary={goalSummary(settings)}>
           <GoalPicker goal={settings.goal ?? null} rate={rate} note={note} onChange={pick} />

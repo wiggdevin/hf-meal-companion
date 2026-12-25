@@ -3,6 +3,7 @@ import { DEFAULT_RATE_BP, RATE_PRESETS_BP } from "@/lib/profile/rate-goal";
 import type { Goal } from "@/lib/types";
 
 export const PACE = ["Slow", "Steady", "Fast"] as const;
+export const PACE_HELD_NOTE = "Your health answers keep your calories about where you burn, so there’s no pace to set.";
 const kcal = new Intl.NumberFormat("en-US");
 const pct = (bp: number, sign = true) => `${sign ? (bp < 0 ? "−" : "+") : ""}${Math.abs(bp) / 100}%`;
 export const rateLabel = (goal: Goal, bp: number): string =>

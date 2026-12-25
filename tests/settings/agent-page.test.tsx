@@ -14,8 +14,8 @@ const controller = vi.hoisted(() => ({ state: null as unknown, asked: [] as unkn
 vi.mock("@/components/settings/use-settings-controller", () => ({
   useSettingsController: (options: unknown) => { controller.asked.push(options); return controller.state; } }));
 const day = (kcal: number) => ({ kcal, protein: 150, carbs: 200, fat: 70 });
-const open = (settings: Partial<Settings>, writeProfile: (patch: object) => Promise<unknown> = async () => {}) => {
-  controller.state = { settings: { ...defaultSettings(), ...settings }, writeProfile, trainingResolved: day(2310), restResolved: day(1980) };
+const open = (settings: Partial<Settings>, writeProfile: (patch: object) => Promise<unknown> = async () => {}, saveError: string | null = null) => {
+  controller.state = { settings: { ...defaultSettings(), ...settings }, writeProfile, saveError, clearSaveError: () => {}, trainingResolved: day(2310), restResolved: day(1980) };
   return render(<AgentPage />);
 };
 const LOSING = { goal: "lose_fat", goalRateBpWeek: -50 } as const;
@@ -44,22 +44,39 @@ describe("Your agent", () => {
     expect(write).toHaveBeenCalledExactlyOnceWith({ goal: "gain_muscle", goalRateBpWeek: 20 });
     expect([pressed("Goal"), pressed("How fast"), document.querySelector(".dash-orbit [data-expression]")?.getAttribute("data-expression")])
       .toEqual([["Gain muscle"], ["Steady"], "act"]);
+    expect(screen.getByText("I help you build muscle.")).toBeTruthy();
     await act(async () => { land(); });
     // The saved settings of this test never change, so the page is back at what is saved.
     expect(pressed("Goal")).toEqual(["Lose fat"]);
   });
-  it("sends the pace alone when the goal stays, and goes back and says so when the save is refused", async () => {
+  it("sends the goal with every pace, and goes back and says so when the save is refused", async () => {
     window.location.hash = "#goal"; const write = vi.fn(async () => { throw new Error("offline"); });
     open(LOSING, write);
     await act(async () => { tap("Slow"); });
-    expect(write).toHaveBeenCalledExactlyOnceWith({ goalRateBpWeek: -25 });
+    expect(write).toHaveBeenCalledExactlyOnceWith({ goal: "lose_fat", goalRateBpWeek: -25 });
     expect([pressed("How fast"), screen.getByRole("alert").textContent]).toEqual([["Steady"], expect.stringContaining("Couldn't save that change")]);
     tap("Steady"); expect(write).toHaveBeenCalledTimes(1);
   });
-  it("says that calories the person set stay as they are", () => {
-    window.location.hash = "#goal"; open({ ...LOSING, restKcal: 1900 });
-    expect(screen.getByText(/You set your own calories/)).toBeTruthy();
-    cleanup(); open(LOSING); expect(screen.queryByText(/You set your own calories/)).toBeNull();
+  it("goes back to the first goal when that is tapped while the second one is still saving", async () => {
+    window.location.hash = "#goal"; let land = () => {};
+    const write = vi.fn((_patch: object) => new Promise<void>((done) => { land = done; }));
+    open(LOSING, write);
+    await act(async () => { tap("Gain muscle"); }); await act(async () => { tap("Lose fat"); });
+    expect([pressed("Goal"), write.mock.calls]).toEqual([["Lose fat"], [[{ goal: "gain_muscle", goalRateBpWeek: 20 }]]]);
+    // By the time the second save goes out, the first one is what is saved: so it has to name the goal.
+    await act(async () => { land(); });
+    expect(write.mock.calls[1]).toEqual([{ goal: "lose_fat", goalRateBpWeek: -50 }]);
+  });
+  it("shows a save that failed after the person left the screen it was made on", () => {
+    open(LOSING, undefined, "Couldn't save that change"); expect(screen.getByRole("alert").textContent).toContain("Couldn't save that change");
+  });
+  it("promises a weekly change only while the pace is what sets the calories", () => {
+    window.location.hash = "#goal"; const promise = () => screen.queryByText(/of your body weight lost each week/);
+    open({ ...LOSING, restKcal: 1900 });
+    expect([screen.getByText(/You set your own calories/), promise()]).toEqual([expect.anything(), null]);
+    cleanup(); open({ ...LOSING, activeTargetProfile: { inputs: { goal: "lose_fat", goalRateBpWeek: 0 } } as Settings["activeTargetProfile"] });
+    expect([screen.getByText(/Your health answers keep your calories/), promise()]).toEqual([expect.anything(), null]);
+    cleanup(); open(LOSING); expect([screen.queryByText(/You set your own calories/), promise()]).toEqual([null, expect.anything()]);
   });
   it("shows the faces, the app colours and the background behind the second row", () => {
     window.location.hash = "#look"; open(LOSING);
