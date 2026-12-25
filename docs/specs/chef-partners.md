@@ -20,8 +20,8 @@ the app and then talk to them directly. Everything stays off until `CHEF_PARTNER
    declines, with a note the chef reads.
 4. An approved chef is listed for as long as every check holds.
 
-A declined chef can't change or send anything. Only a reviewer can open the application again, by asking for a
-change; a wrong decline would last forever otherwise, because an account has one row.
+A declined chef can't change or send anything. Only a reviewer can open the application again, as a step of its
+own; a wrong decline would last forever otherwise, because an account has one row.
 
 An edit after approval goes through review again. The approved words stay up until then: `listing` is what
 the chef edits, `live` is what was approved, and other people only ever see `live`.
@@ -50,11 +50,12 @@ where they write the state. Taking a state out hides its chefs at once; nothing 
   never stored: the reviewer looks at those with the provider that made them.
 - The database computes on every read who is listed (`social.chef_partner_listed`): approved, not away, not
   on hold, every check verified and in date. An insurance that ends takes the chef off without a job.
-- Every check belongs to the legal name it was done for, and a kitchen permit to its state too. With another
-  name, the next approval needs every check again.
+- Every answer belongs to the legal name it was given for, and for a kitchen permit to its state too. With another
+  name, the next approval needs every check again, and a refused paper waits for a new answer.
 - The approved words are listed only on checks of the approved person (`live_person`). The first check that is
   done for a new name or a new state takes the old listing off, until the change is approved.
-- A renewed paper waits next to the verified one, so a chef can renew early and stay listed.
+- A renewed paper waits next to the verified one, so a chef can renew early and stay listed. It needs its answer
+  before the next approval, so that no paper is forgotten.
 
 ## Featured
 Featured chefs come first, each with the reason in words. `pick` was chosen by the team. `paid` is a paid
@@ -70,7 +71,7 @@ reason. A featured chef passes the same checks, and stops being shown the day af
 - Every report is its own row and keeps all its words.
 - A reviewer closes only the reports that were on the screen: a new one stops the answer until it was read. The
   rows and their reports come from one read of the database, so none is counted before its words are there.
-- A reviewer can put a chef on hold at any time, with words for the chef. A decline ends a hold and closes the
+- A reviewer can put a listed chef on hold at any time, with or without words for the chef. A decline ends a hold and closes the
   reports.
 - Setting `CHEF_PARTNERS_ENABLED` to anything but `1` hides all of it.
 
@@ -107,7 +108,7 @@ every listing after that.
 | `GET, POST /api/chefs/review` | For reviewers; for anyone else a 404 |
 
 Both lists are read in pages of 50, in an order that stays the same: `?take=` asks for a longer page, and `more`
-in the answer says that there are others. The review puts who got hurt first, then other reports, then what waits.
+in the answer says that there are others. `?also=` keeps the chef a reviewer has open in the answer. The review puts who got hurt first, then other reports, then what waits.
 
 With the switch off every route answers 404. A report writes `[chef-report]` to the server log, without
 the words or the person.

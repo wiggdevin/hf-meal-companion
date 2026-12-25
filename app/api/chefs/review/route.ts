@@ -1,5 +1,5 @@
 /** GET|POST /api/chefs/review — for the accounts in CHEF_REVIEWER_USER_IDS; for anyone else it does not exist. */
-import { chefReviewSchema, chefTake } from "@/lib/chefs/schema";
+import { chefAlso, chefReviewSchema, chefTake } from "@/lib/chefs/schema";
 import { adminClient } from "@/lib/server/admin";
 import { assertChefReviewer, assertChefsOpen, chefsToReview, reviewChef } from "@/lib/server/chef-partners";
 import { privateNoStoreJson, runPrivateNoStore } from "@/app/api/_api-route-a";
@@ -13,7 +13,7 @@ export async function GET(req: Request): Promise<Response> {
     const { userId } = await requireUser(req);
     await enforceRateLimit(`chefs:review:${userId}`, 120, 60);
     assertChefsOpen(); assertChefReviewer(userId);
-    return privateNoStoreJson(await chefsToReview(adminClient(), userId, chefTake(req)));
+    return privateNoStoreJson(await chefsToReview(adminClient(), userId, chefTake(req), chefAlso(req)));
   });
 }
 

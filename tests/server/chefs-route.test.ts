@@ -131,6 +131,14 @@ describe("the review", () => {
     await review.POST(post({ action: "release", id: CHEF_ID, rev: 5 }, "/review?take=100"));
     expect(db.rpc).toHaveBeenLastCalledWith("chef_partners_to_review", { p_reviewer: REVIEWER, p_states: ["NV", "TX"], p_take: 100, p_also: CHEF_ID });
   });
+  it.each([["", null], [`&also=${CHEF_ID}`, CHEF_ID], ["&also=x", null]])("reads the page with %j", async (also, id) => {
+    await review.GET(get(`/review?take=50${also}`));
+    expect(db.rpc).toHaveBeenLastCalledWith("chef_partners_to_review", expect.objectContaining({ p_also: id }));
+  });
+  it.each([["hold", "", 200], ["hold", "We look into it", 200], ["changes", "", 400], ["reopen", " ", 400], ["decline", "", 400]])(
+    "takes %s with the words %j: %i", async (action, note, status) => {
+      expect((await review.POST(post({ action, id: CHEF_ID, rev: 3, note }, "/review"))).status).toBe(status);
+    });
   it.each(["pick", "paid"])("refuses an allergy promise on a featured card too (%s)", async (as) => {
     const body = { action: "feature", id: CHEF_ID, rev: 3, as, why: "100% gluten-free and so good" };
     expect(await expectJson(await review.POST(post(body, "/review")), 400)).toMatchObject({ error: "chef_words" });

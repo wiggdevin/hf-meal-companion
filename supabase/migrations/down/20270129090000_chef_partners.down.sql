@@ -15,6 +15,8 @@ drop function if exists social.chef_partners_list(uuid, text[], integer);
 drop function if exists social.chef_partner_row(social.chef_partners, text[]);
 drop function if exists social.chef_partner_listed(social.chef_partners, text[]);
 drop function if exists social.chef_partner_missing(uuid, text, text, text);
+drop function if exists social.chef_partner_fits(social.chef_partner_checks, text, text);
+drop function if exists social.chef_partner_needs(text);
 drop table if exists social.chef_reports;
 drop table if exists social.chef_leads;
 drop table if exists social.chef_partner_events;

@@ -43,7 +43,8 @@ export type ShownChef = ChefListing & {
 /** The page of chefs, and what this account may open from it. `asked`: chefs whose contact this person got before and who
  *  are not on the list now. They can still be reported. */
 export type ChefList = { chefs: ShownChef[]; more: boolean; asked: Pick<ShownChef, "id" | "name">[]; applied: boolean; reviewer: boolean };
-/** `person`: the legal name it was checked for. `fits`: that is the person, and for a kitchen the state, the chef names now. */
+/** `person`: the legal name the answer was for. `fits`: that is the person, and for a kitchen the state, the chef names now.
+ *  A check that does not fit, a yes or a no, says nothing about what is on the screen. */
 export type ChefCheck = { kind: CheckKind; state: CheckState; issuer: string | null; reference: string | null; expiresOn: string | null;
   person: string | null; fits: boolean };
 /** A chef's own row, as the chef sees it. `live`: an approved copy exists. `listed`: people can see it right now. */
@@ -65,5 +66,5 @@ export type ReviewChef = MyChef & {
 export type ReviewList = { chefs: ReviewChef[]; more: boolean };
 export type ReviewAction =
   | { action: "verify"; kind: CheckKind; expiresOn?: string } | { action: "refuse"; kind: CheckKind }
-  | { action: "approve" } | { action: "release" } | { action: "changes" | "decline" | "hold"; note: string }
+  | { action: "approve" } | { action: "release" } | { action: "changes" | "reopen" | "decline" | "hold"; note: string }
   | { action: "feature"; as: FeaturedAs; why: string } | { action: "unfeature" };
