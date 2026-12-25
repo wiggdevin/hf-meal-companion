@@ -81,6 +81,7 @@ function TokenSheet({ created, close }: { created: (t: Token) => void; close: ()
 export default function AiConnectorsSection() {
   const [tokens, setTokens] = useState<Token[]>([]), [agents, setAgents] = useState<Connector[] | null>([]), [minting, setMinting] = useState(false);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading"), [retry, setRetry] = useState(0);
+  const add = useRef<HTMLButtonElement>(null); // Takes focus from a token that is gone.
   useEffect(() => {
     let live = true;
     const off = onAccountGone(() => { live = false; setMinting(false); setTokens([]); setAgents([]); setState("failed"); });
@@ -101,10 +102,10 @@ export default function AiConnectorsSection() {
         {tokens.map((t) => <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
           <div className="min-w-0 break-words"><p className={ROW_TITLE}>{t.label}</p><p className={CAPTION}>{t.scopes.join(", ")}</p></div>
           <Remove label="Revoke" target={t.label} remove={async () => {
-            await request(`tokens/${t.id}`, "DELETE"); setTokens((rows) => rows.filter((r) => r.id !== t.id));
+            await request(`tokens/${t.id}`, "DELETE"); setTokens((rows) => rows.filter((r) => r.id !== t.id)); add.current?.focus();
           }} />
         </div>)}
-        <Button onClick={() => setMinting(true)} aria-haspopup="dialog">New token</Button>
+        <Button ref={add} onClick={() => setMinting(true)} aria-haspopup="dialog">New token</Button>
       </Disclosure>
       <Disclosure variant="row" divider title="Connect an app">
         <p className={CAPTION}>Set MEAL_COMPANION_TOKEN privately. Claude Desktop needs mcp-remote on your PATH. Use a bearer token with read access for AG-UI.</p>

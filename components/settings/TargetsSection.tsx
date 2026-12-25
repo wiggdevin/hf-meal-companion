@@ -6,7 +6,7 @@ import GlassSelect from "@/components/ui/GlassSelect";
 import ActionFeedbackToast from "@/components/ui/ActionFeedback";
 import ActionRow from "./ActionRow";
 import Card from "./Card";
-import OnPage from "./OnPage";
+import NoticeTurn from "./NoticeTurn";
 import SettingsSection from "./Section";
 import { goalSummary } from "./goal-copy";
 import { detailsLine } from "./row-copy";
@@ -41,7 +41,7 @@ export default function TargetsSection({ settings, onProfileChange, onEditDetail
     write((saved) => ({ trainingWeekdays: withDay(saved.trainingWeekdays, day, on) }));
   };
   return <SettingsSection title="What sets your targets">
-    <OnPage><ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} /></OnPage>
+    <NoticeTurn message={feedback.notice?.message}><ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} /></NoticeTurn>
     <Card feedback={feedback.phase}>
       <div className="flex flex-col">
         <ActionRow label="Goal" value={goalSummary(settings)} href="/settings/agent#goal" />

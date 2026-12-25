@@ -17,6 +17,8 @@ describe("Settings low-tap edit paths", () => {
     expect(detailsLine(profile)).toBe(`Female, ${age}, 5 ft 5 in, 132.3 lb, 20% body fat`);
     expect(detailsLine({ ...profile, sex: "unspecified", heightCm: null, weightUnit: "kg", bodyFatPct: null })).toBe(`${age}, 60 kg`);
     expect(detailsLine(defaultSettings())).toBe("Not set yet");
+    // The weight that the targets were made from: a weigh-in counts, and the weight from setup is left behind.
+    expect(detailsLine({ ...profile, weightUnit: "kg", activeTargetProfile: { inputs: { weightKg: 57.4 } } as Settings["activeTargetProfile"] })).toContain("57.4 kg");
     const recomp = html(<TargetsSection settings={profile} onProfileChange={vi.fn()} onEditDetails={vi.fn()} />);
     for (const t of ["Your details", "132.3 lb", 'href="/settings/agent#goal"', "Recomp", 'aria-label="Activity level"', 'aria-label="Training day Monday"', 'aria-pressed="true"']) {
       expect(recomp).toContain(t);

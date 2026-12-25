@@ -15,7 +15,7 @@ import { CopyTokenButton, HealthSourceRecipes, healthSourceLabel } from "@/compo
 import { defaultSettings } from "@/lib/store";
 import type { DailyHealthResponse } from "@/lib/health/contract";
 import type { Settings } from "@/lib/types";
-import { loadedSettings } from "@/tests/helpers/settings-page";
+import { finishedSettings, loadedSettings } from "@/tests/helpers/settings-page";
 import { has, noop } from "./_kit";
 
 const RESPONSE = { days: [], sources: [] } as unknown as DailyHealthResponse;
@@ -30,7 +30,7 @@ function settingsPage(over: Partial<ControllerState> = {}): string {
   controller.state = { ...loadedSettings(), ...over };
   return html(<SettingsPage />);
 }
-const DONE = { settings: { ...defaultSettings(), onboardedAt: "2026-09-02T00:00:00.000Z" } };
+const DONE = { settings: finishedSettings() };
 const targets = (s: Partial<Settings>) => html(<TargetsSection settings={{ ...defaultSettings(), ...s }} onProfileChange={noop} onEditDetails={noop} />);
 const schedule = (shiftMinutes: number, slotTimes: Record<string, string> = {}, timeZone?: string | null) =>
   html(<ScheduleSection shiftMinutes={shiftMinutes} slotTimes={slotTimes} timeZone={timeZone} onShiftChange={noop} onSlotTimeChange={noop} />);

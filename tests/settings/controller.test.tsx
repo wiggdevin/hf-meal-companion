@@ -55,7 +55,8 @@ const { useSettingsController } = await import("@/components/settings/use-settin
 const { useSettingsWrite } = await import("@/components/settings/use-settings-write");
 type Ctrl = NonNullable<ReturnType<typeof useSettingsController>>;
 afterEach(() => {
-  cleanup(); unbindAccount(); gates.list = []; gates.hold = false; state.sent = []; state.targetState = { target: null };
+  gates.hold = false; gates.list.forEach((gate) => gate.go()); // The line of saves outlives a test, like it outlives a screen.
+  cleanup(); unbindAccount(); gates.list = []; state.sent = []; state.targetState = { target: null };
   state.posted = null; state.failure = null; state.acct = null; state.isCurrent = true;
 });
 const step = async (n: number) => {
@@ -123,7 +124,7 @@ describe("UI audit r1: tap order", () => {
   it("builds optimistic stepper taps on top of one another before saves settle", async () => {
     const result = await mountHeld();
     act(() => { result.current!.setProteinG(145); });
-    expect([result.current!.shownProteinG, result.current!.targetsPending]).toEqual([145, false]);
+    expect([result.current!.shownProteinG, result.current!.targetsPending]).toEqual([145, true]);
     act(() => { result.current!.setTrainingKcal(2050); });
     act(() => { result.current!.setTrainingKcal(2100); });
     expect([result.current!.shownTrainingKcal, result.current!.targetsPending]).toEqual([2100, true]);
@@ -181,6 +182,21 @@ describe("Settings saveTargets", () => {
   it("writes nothing when the account changed while the POST was in flight", async () => {
     const { synced, before } = await save(rev("3", "2020-01-01", 2100), { id: "a" }, false);
     expect(state.store).toBe(before); expect(synced).not.toHaveBeenCalled();
+  });
+});
+
+describe("The numbers right after a save", () => {
+  it("are the saved ones at once, also when the read that follows fails", async () => {
+    const result = await mount();
+    state.targetState = { target: { resolved: { training: { kcal: 2400 }, rest: { kcal: 2000 } } } };
+    await act(async () => { result.current!.retryTargets(); });
+    await waitFor(() => expect(result.current!.shownTrainingKcal).toBe(2400));
+    state.targetState = Promise.reject(new Error("offline")); (state.targetState as Promise<never>).catch(() => {});
+    state.store = { ...state.store, settings: { ...state.store.settings,
+      activeTargetProfile: { training: { kcal: 2450 }, rest: { kcal: 2000 } } as Settings["activeTargetProfile"] } };
+    await act(async () => { result.current!.setTrainingKcal(2450); });
+    await waitFor(() => expect(result.current!.targetsPending).toBe(false));
+    expect([result.current!.shownTrainingKcal, result.current!.saveError]).toEqual([2450, null]);
   });
 });
 

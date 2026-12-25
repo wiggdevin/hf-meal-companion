@@ -16,7 +16,7 @@ import { hasManualGoal, resolveWaterGoal, waterWeightKg } from "@/lib/water-goal
 import { waterUnitFor, type WaterGoalMode, type WaterPrefs } from "@/lib/water-prefs";
 import { formatWater, UNIT_NAMES, WATER_UNITS, type WaterUnit } from "@/lib/water-units";
 import Card from "./Card";
-import OnPage from "./OnPage";
+import NoticeTurn from "./NoticeTurn";
 import SettingsSection from "./Section";
 import { useSettingsWrite } from "./use-settings-write";
 import { CAPTION, FIELD_LABEL, ROW_TITLE, ROW_VALUE } from "./settings-styles";
@@ -98,7 +98,7 @@ export default function WaterSection({ settings }: { settings: Settings }) {
   );
 
   return <SettingsSection title="Water" titled={false}>
-    <OnPage><ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} /></OnPage>
+    <NoticeTurn message={feedback.notice?.message}><ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} /></NoticeTurn>
     <Card feedback={feedback.phase}>
       <fieldset className="m-0 flex min-w-0 flex-col gap-2.5 border-0 p-0">
         <legend className={`mb-1.5 ${FIELD_LABEL}`}>Units</legend>

@@ -105,6 +105,12 @@ export function useSettingsController({ health = true }: { health?: boolean } = 
     : targetsLoaded ? "needs_profile" : targetsLoadFailed ? "failed" : "loading";
   const floors: MacroFloors | null = targets?.revision?.floors ?? null;
   const changedToday = s.changedAt ? isSameLocalDay(s.changedAt, todayIso()) : false;
+  // A save stores the new plan on the phone too. It shows at once, also when the read from the server that follows is slow or fails.
+  const showSaved = (next: Store) => {
+    const plan = next.settings.activeTargetProfile; setStore(next);
+    if (plan) setTargets((t) => t && { ...t, resolved: { training: plan.training, rest: plan.rest } });
+    refreshTargets();
+  };
   const commit = (patch: Partial<Settings>) => setStore(localPatch(null, loadStore(), patch));
   const pinCaption = (v: number | null, ok: boolean) => (v === null || !ok ? null : changedToday ? "Changed today by you." : "Pinned by you.");
   const queuePin = <T,>(fn: () => Promise<T>, onOk: (v: T) => void, errMsg: string, onSettled?: () => void, ignoreAcct = true) => {
@@ -115,14 +121,14 @@ export function useSettingsController({ health = true }: { health?: boolean } = 
   const writePin = (pin: TargetPin, shown: PendingPins) => {
     setSaveError(null); setPending((c) => ({ ...c, ...shown })); pinsInFlight.current += 1;
     const dec = () => { pinsInFlight.current -= 1; };
-    queuePin(() => persistTargetPin(pin), (next) => { setStore(next); refreshTargets(); }, SAVE_ERR, () => {
+    queuePin(() => persistTargetPin(pin), showSaved, SAVE_ERR, () => {
       dec(); if (pinsInFlight.current === 0) setPending({});
     });
   };
   const resetTargets = () => {
     setSaveError(null); setPending({}); const h = currentAccountOrNull();
     queuePin(() => persistTargetPin({ dayType: "both", kcal: null, proteinG: null }), (next) => {
-      if (h !== null && !isCurrent(h)) return; setStore(localPatch(h, next, { proteinLocked: true })); refreshTargets();
+      if (h !== null && !isCurrent(h)) return; showSaved(localPatch(h, next, { proteinLocked: true }));
     }, RESET_ERR);
   };
   const saveTargets = (request: TargetsRequest) => {
@@ -144,7 +150,7 @@ export function useSettingsController({ health = true }: { health?: boolean } = 
     shownTrainingKcal: pending.training ?? trainingResolved?.kcal ?? null,
     shownRestKcal: pending.rest ?? restResolved?.kcal ?? null,
     shownProteinG: pending.protein ?? s.proteinG ?? trainingResolved?.protein ?? null,
-    targetsPending: pending.training !== undefined || pending.rest !== undefined,
+    targetsPending: Object.keys(pending).length > 0,
     retryTargets: () => { setTargetsLoadFailed(false); refreshTargets(); },
     trainingCaption: pinCaption(s.trainingKcal, trainingResolved !== null),
     restCaption: pinCaption(s.restKcal, restResolved !== null),
@@ -162,7 +168,7 @@ export function useSettingsController({ health = true }: { health?: boolean } = 
         if (h !== null) assertCurrent(h);
         const now = loadStore();
         return persistProfilePatch(now, typeof patch === "function" ? patch(now.settings) : patch);
-      }).then((n) => { setStore(n); refreshTargets(); },
+      }).then(showSaved,
         (e: unknown) => { if (!(e instanceof AccountChanged)) throw e; });
     },
     setTrainingKcal: (kcal: number) => writePin({ dayType: "training", kcal }, { training: kcal }),

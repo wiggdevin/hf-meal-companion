@@ -71,7 +71,7 @@ export function emptySwapGuidance(input: {
 }): SwapEmptyGuidance {
   const limitation = input.recipeLimitations.find((l) => l.trim().length > 0);
   const rulesBlocked = input.rulesExcludedCount > 0 || input.recipeExcludedCount > 0 || !!limitation;
-  const rules = (title: string, fallback: string): SwapEmptyGuidance => ({ title, body: limitation ?? fallback, nextStep: { label: "Review food rules", href: "/settings" } });
+  const rules = (title: string, fallback: string): SwapEmptyGuidance => ({ title, body: limitation ?? fallback, nextStep: { label: "Review food rules", href: "/foods#avoids" } });
   const add = (title: string, body: string): SwapEmptyGuidance => ({ title, body, nextStep: { label: "Add foods", href: "/foods" } });
   if (!input.isOpenWorld && input.eatsCount === 0) {
     if (input.recipesOn && (limitation || input.recipeExcludedCount > 0)) return rules("No recipes fit this meal under your current food rules.", "Your current food rules or Avoid list excluded the available recipes.");
