@@ -28,6 +28,7 @@ import HowItWorksCard from "@/components/tour/HowItWorksCard";
 import ActionFeedbackToast from "@/components/ui/ActionFeedback";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
+import Disclosure from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
 import PageTitle from "@/components/ui/PageTitle";
 import { isExistingAccount } from "@/lib/profile/onboarding-state";
@@ -70,7 +71,11 @@ export default function SettingsPage() {
       </SettingsRow>
       <SettingsRow {...row("food")} title="Food & water" summary="Your foods, cuisines and water goal">
         <ActionRow label="Your foods" detail="What you eat, what you avoid and your food rules" href="/foods" />
-        <FoodWorldSection /><CuisinesSection settings={settings} /><WaterSection settings={settings} />
+        <FoodWorldSection />
+        <div className="flex flex-col">
+          <Disclosure variant="row" divider heading={3} title="Cuisines, country and taste"><CuisinesSection settings={settings} /></Disclosure>
+          <Disclosure variant="row" divider heading={3} title="Water"><WaterSection settings={settings} /></Disclosure>
+        </div>
       </SettingsRow>
       <SettingsRow {...row("health")} title="Connections" summary={connectionsLine(daily)}>
         <HealthConnectionsSection daily={daily} onManage={() => state.setBodySheetOpen(true)} />

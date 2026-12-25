@@ -80,7 +80,7 @@ export default function CuisinesSection({ settings }: { settings: Settings }) {
     return () => { live = false; };
   }, []);
 
-  return <SettingsSection title="Cuisines and country">
+  return <SettingsSection title="Cuisines and country" titled={false}>
     <OnPage><ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} />
       <ActionFeedbackToast notice={tasteFeedback.notice} onDismiss={tasteFeedback.dismiss} /></OnPage>
     <Card feedback={feedback.phase}>

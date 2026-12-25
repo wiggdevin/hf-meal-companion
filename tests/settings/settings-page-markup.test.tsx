@@ -44,7 +44,7 @@ const ROWS = ["Body &amp; targets", "Meals", "Food &amp; water", "Connections", 
 const SECTIONS = ["Body &amp; targets", "What sets your targets", "Meals", "Meals per day", "Meal times", "Food &amp; water", "Cuisines and country", "Water",
   "Connections", "Other AI apps", "Account", "Sync", "Sign out"];
 const GROUPS = ["What sets your targets", "Meals per day", "Shift the whole day", "Give one meal its own time", "Calendar reminders",
-  "Cuisines and country", "Water", "Other AI apps", "Download your data"];
+  "Cuisines, country and taste", "Water", "Other AI apps", "Download your data"];
 const matchesOf = (html: string, re: RegExp) => [...html.matchAll(re)].map((m) => m[1].replace(/<[^>]+>/g, "").trim());
 const headingsOf = (html: string, tag: "h1" | "h2" | "h3") => matchesOf(html, new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, "g"));
 

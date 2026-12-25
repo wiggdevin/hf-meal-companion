@@ -97,7 +97,7 @@ export default function WaterSection({ settings }: { settings: Settings }) {
     </div>
   );
 
-  return <SettingsSection title="Water">
+  return <SettingsSection title="Water" titled={false}>
     <OnPage><ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} /></OnPage>
     <Card feedback={feedback.phase}>
       <fieldset className="m-0 flex min-w-0 flex-col gap-2.5 border-0 p-0">
