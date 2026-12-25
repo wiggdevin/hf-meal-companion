@@ -14,7 +14,6 @@ import { planData } from "@/lib/plan/inspire-types";
 import { CONTEXT_READ_MAX_MS } from "@/lib/coach/turn";
 import { buildCoachContext, renderCoachContext } from "@/lib/server/coach-context";
 import { logErr } from "@/lib/server/coach-helpers";
-import { knownFree } from "@/lib/server/coach-turn/free-claim";
 import { readCalendarStatus } from "@/lib/server/google-calendar";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
 import type { IntentRead } from "@/lib/server/coach-turn/intent";
@@ -54,7 +53,7 @@ export async function prepareModelTurn(
   return {
     env: { context, blockContext: { admin, userId, date: today, tz: clock.tz, context, profile: kit.profile, newId, ...kit.blocks, ...deps.blocks },
       intent: intentResult ? { intent: intentResult.intent, confidence: intentResult.confidence } : null,
-      lastCoachMessage: history.messages.findLast((m) => m.role === "assistant")?.content ?? null, calendar: { state: calendar, known: knownFree(history.messages) } },
+      lastCoachMessage: history.messages.findLast((m) => m.role === "assistant")?.content ?? null, calendar: { state: calendar, before: history.messages } },
     transcript,
   };
 }
