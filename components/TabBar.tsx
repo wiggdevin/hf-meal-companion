@@ -15,7 +15,7 @@ import DashScreen from "@/components/dock/DashScreen";
 import { BUBBLE, COACH_HREF, COMPACT_SPLIT, DOCK_BOTTOM_OFFSET, lensVar, PRESS, sheen, sheenOff, SPLIT } from "@/components/dock/dock-motion";
 import { LiquidLensFilters, useLensing } from "@/components/dock/liquid-lens";
 import { OPEN_COACH_EVENT, type OpenCoach } from "@/components/dock/open-coach";
-import { clearUnsent, keepUnsent, unsentWords } from "@/components/dock/unsent";
+import { attachSource, clearUnsent, keepUnsent, unsentWords } from "@/components/dock/unsent";
 import TabCapsule, { TABS, rememberTab, tabIndexFor } from "@/components/dock/TabCapsule";
 import UnreadDot from "@/components/ui/UnreadDot";
 import { ASSISTANT_NAME } from "@/lib/brand";
@@ -103,11 +103,12 @@ export default function TabBar(_props: { bodyCapability?: BodyCapability } = {})
   const closeNow = useCallback(() => setDash(null), []);
   const dismiss = useChatHistory(open, closeNow);
   const rememberOpener = useChatFocusReturn(open, pathname, button);
-  const show = useCallback((own: boolean, { prompt, send, page }: OpenCoach = {}) => {
+  const show = useCallback((own: boolean, { prompt, send, page, source }: OpenCoach = {}) => {
     rememberOpener();
     const here = scopeForLocation(pathname, window.location.search, localIsoDate());
     const about: ChatScope = page && !(here.kind === "page" && here.page === page) ? { kind: "page", page } : here;
     if (prompt && !send) { clearUnsent(); keepUnsent(prompt, about); }
+    if (own) attachSource(source ?? null);
     const { words, about: written } = unsentWords();
     setDash({ path: pathname, scope: !own && words.trim() && written ? written : about });
   }, [pathname, rememberOpener]);
@@ -126,7 +127,10 @@ export default function TabBar(_props: { bodyCapability?: BodyCapability } = {})
   // What was handed over and never reached a chat must not turn up in a later one.
   const live = open || onCoach, wasLive = useRef(live);
   useEffect(() => {
-    if (wasLive.current && !live) { clearCoachDockText(); clearDockIntent(); }
+    if (wasLive.current && !live) {
+      clearCoachDockText(); clearDockIntent();
+      if (!unsentWords().words.trim()) attachSource(null);
+    }
     wasLive.current = live;
   }, [live]);
 

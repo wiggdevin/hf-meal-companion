@@ -14,15 +14,15 @@ import { MealPanel } from "@/components/jados/MealPanel";
 import PrivacyNotice from "@/components/privacy/PrivacyNotice";
 import AutoHeight from "@/components/ui/AutoHeight";
 import Disclosure, { DisclosurePanel } from "@/components/ui/Disclosure";
-import { clearCoachDockText } from "@/components/coach/use-dock-submit";
 import type { ChatScope } from "@/components/dock/chat-scope";
+import { attachedSource, clearUnsent } from "@/components/dock/unsent";
 import { FADES, INSTANT, SPRINGS, fade, spring, type SpringName } from "@/lib/design/motion";
 import { bottomClearance, px } from "@/tests/helpers/app-styles";
 import {
   ROOT, assertMinTarget, cssBlock, expectAttrs, expectClasses, expectContains,
-  expectMatches, hasRole, readRepo, renderCaps, setupAccount, stubDialog, tap, teardownUi, withAppStyles, withCaps,
+  expectMatches, hasRole, readRepo, renderCaps, setupAccount, tap, teardownUi, withAppStyles, withCaps,
 } from "./_harness";
-import { linkNav, mockNav } from "./_mocks";
+import { mockNav } from "./_mocks";
 
 vi.mock("next/navigation", async () => (await import("./_mocks")).mockNavigation());
 vi.mock("next/link", async () => ({ default: (await import("./_mocks")).MockLink }));
@@ -60,7 +60,7 @@ beforeAll(() => {
 afterAll(() => { if (prevMatchMedia) Object.defineProperty(window, "matchMedia", prevMatchMedia); });
 beforeEach(() => setupAccount("22222222-aaaa-4000-8111-123456789012"));
 afterEach(() => {
-  clearCoachDockText(); delete document.documentElement.dataset.look; delete document.documentElement.dataset.ground; teardownUi();
+  clearUnsent(); delete document.documentElement.dataset.look; delete document.documentElement.dataset.ground; teardownUi();
 });
 
 describe("dock layout, route-matrix sync, and navigation defects", () => {
@@ -121,20 +121,13 @@ describe("dock layout, route-matrix sync, and navigation defects", () => {
       }
     });
   });
-  it("JB-007: Send to Dash opens chat over the page with a dock, or navigates without one", () => {
-    stubDialog("silent"); mockNav.path = "/community";
-    const ask = <AskDash title="Rice bowl" context="620 kcal" flow="swap" />;
-    const { unmount } = renderCaps(<>{ask}<TabBar /></>);
-    tap("Ask Dash"); linkNav.askedInPage = null;
-    act(() => { fireEvent.click(screen.getByRole("link", { name: /Send to Dash/ })); });
-    expect(linkNav.askedInPage).toBe(true);
-    expect(document.querySelector("dialog.pass-sheet")!.hasAttribute("open")).toBe(false);
+  it("JB-007: Ask opens chat over the page, about what is on it", () => {
+    mockNav.path = "/community";
+    renderCaps(<><AskDash title="Rice bowl" context="620 kcal" flow="swap" /><TabBar /></>);
+    act(() => { tap("Ask Dash"); });
+    expect(document.querySelector("dialog")).toBeNull();
     expect(screen.getByRole("dialog", { name: "Chat" }).textContent).toBe("Whole app");
-    expect(mockNav.push).not.toHaveBeenCalled();
-    unmount(); clearCoachDockText();
-    renderCaps(ask); tap("Ask Dash"); linkNav.askedInPage = null;
-    fireEvent.click(screen.getByRole("link", { name: /Send to Dash/ }));
-    expect(linkNav.askedInPage).toBe(false);
+    expect([attachedSource()?.title, mockNav.push.mock.calls.length]).toEqual(["Rice bowl", 0]); clearUnsent();
   });
 });
 

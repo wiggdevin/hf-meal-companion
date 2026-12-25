@@ -90,18 +90,9 @@ html:has(:is(.pass-sheet,.dash-dialog,dialog)[open],.first-run,.jados-trip) .mor
   visibility: hidden; opacity: 0; pointer-events: none
 }
 
-.jados .kit .sheet .attached-post {
-  display: flex; align-items: flex-start; padding: 6px 12px; gap: 8px; background: #292a2c; border-radius: 18px
-}
-.jados .kit .attached-post details { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere }
-.jados .kit .attached-post summary { cursor: pointer; padding: 12px 0 }
-.jados .kit .attached-post p { white-space: pre-wrap; max-height: 22dvh; overflow: auto }
 .jados .kit .sheet textarea, .jados .socialTop input {
   padding: 14px; width: 100%; border-radius: 18px; background: #101113; color: white; font-size: 16px
 }
-.jados .kit .dash-prompts { display: flex; flex-wrap: wrap; padding: 12px 0; gap: 8px; scrollbar-width: none }
-.jados .dash-prompts button { padding: 0 8px; background: #2c2c2f; border-radius: 24px; font-size: 14px }
-.jados .dash-prompts [aria-pressed=true] { background: var(--hot); color: #080809 }
 main:has(.community-top) {
   padding-inline: 0; gap: 0; padding-bottom: calc(136px + var(--safe-bottom)); background: var(--dash-paper); color: white
 }

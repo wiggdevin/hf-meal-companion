@@ -18,7 +18,7 @@ export default function CoachHeader({
   const expression: Expression = thinking || base === "think" ? "think" : source ? "look" : doneLabel ? "done" : base;
   const stateKey = expression === "think" ? "thinking" : expression === "look" ? "looking"
     : doneLabel || expression === "done" ? "done" : "idle";
-  const titles = { thinking: "Thinking…", looking: "Looking at this", done: doneLabel || "Done", idle: "Dash" };
+  const titles = { thinking: "Thinking…", looking: "Looking…", done: doneLabel || "Done", idle: "Dash" };
   const dot = expression === "idle" || expression === "think" || expression === "look" || expression === "done";
   return <div className={`${styles.wrap} page-safe-top ground px-4 pb-3`} data-coach-header="">
     <div className={styles.head}>

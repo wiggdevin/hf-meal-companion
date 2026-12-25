@@ -1,4 +1,5 @@
 // In-memory intent detection, handoff event, and session state for the training-program builder card.
+import { questionOnly } from "@/lib/coach/source";
 import { onAccountGone } from "@/lib/device/account";
 
 const KIND = "program(?:me)?|routine|split|plan";
@@ -26,8 +27,10 @@ const notify = () => { for (const listener of listeners) listener(); };
 const keyOf = (chat: BuilderChat | string | null | undefined) =>
   typeof chat === "object" && chat ? chat.id ?? chat : chat?.trim() ? chat : newChat;
 
-/** The person asks for a new training program. The builder covers the chat then, so a meal plan or "make my workout easier" is not enough. */
-export function isProgramBuilderIntent(text: string): boolean {
+/** The person asks for a new training program. The builder covers the chat then, so a meal plan or "make my workout easier" is not enough.
+ * What the question is about does not count: a recipe or a post can say "make this plan" too. */
+export function isProgramBuilderIntent(message: string): boolean {
+  const text = questionOnly(message);
   if (NAMED.test(text)) return true;
   const [, between, what] = NEW_ONE.exec(text) ?? [];
   if (!what || NOT_TRAINING.test(between)) return false;

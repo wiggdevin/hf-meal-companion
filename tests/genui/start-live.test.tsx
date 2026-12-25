@@ -14,7 +14,7 @@ beforeEach(() => { bindTestAccount(); });
 afterEach(cleanup);
 
 it("reads the day again after a sync and after something is logged", () => {
-  render(<DashStart tz="UTC" send={() => true} disabled={false} />);
+  render(<DashStart empty tz="UTC" send={() => true} disabled={false} />);
   const protein = () => screen.getByRole("button", { name: /^Protein/ }).getAttribute("aria-label") ?? "";
   expect(protein()).toContain("Protein 40 / 150 g");
   for (const [event, eaten] of [[SYNCED_EVENT, 62], [LOG_QUEUED_EVENT, 85]] as const) {

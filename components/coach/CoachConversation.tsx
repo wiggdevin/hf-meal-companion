@@ -16,6 +16,7 @@ import { COACH_DOCK_SUBMIT_EVENT } from "@/components/coach/use-dock-submit";
 import { beginThreadOpen, beginThreadRead, dropThreadMark, isDeliveredAgain, noteThreads, settleThreadOpen, subscribeUnread,
   useUnreadThreads } from "@/components/coach/unread-threads";
 import type { ChatScope } from "@/components/dock/chat-scope";
+import { attachSource, useAttachedSource } from "@/components/dock/unsent";
 import { draftToProposeResponse, listThreads, writeCache, type ThreadSummary } from "@/lib/coach-client";
 import { builderChat, closedBuilderSession, extractSourceTitle, isProgramBuilderIntent, moveBuilderSession,
   OPEN_PROGRAM_BUILDER_EVENT, readBuilderSession, subscribeBuilderSession, writeBuilderSession, type BuilderChat,
@@ -44,7 +45,7 @@ export default function CoachConversation({ scope, onClose }: { scope: ChatScope
   const lastList = useRef(-1), listGeneration = useRef(0), activeUser = useRef<string | null>(null);
   const openAttempts = useRef(new Map<number, { id: string; attempt: number }>());
   const reviewHeading = useRef<HTMLHeadingElement>(null), focusReview = useRef(false);
-  const unread = useUnreadThreads(), { thinking = false } = useDockComposerState(true);
+  const asked = useAttachedSource(), unread = useUnreadThreads(), { thinking = false } = useDockComposerState(true);
   const builder = useSyncExternalStore(subscribeBuilderSession, () => readBuilderSession(resume.threadId), closedBuilderSession);
   const syncBuilder = useCallback((to: BuilderChat | string | null, next: BuilderSessionState) => writeBuilderSession(to, next), []);
   const openBuilder = useCallback((source?: ProgramBuilderSource) => syncBuilder(resume.threadId, {
@@ -168,8 +169,8 @@ export default function CoachConversation({ scope, onClose }: { scope: ChatScope
     <CoachHeader scope={scope} thinking={thinking} onClose={onClose} count={threads.length}
       onConversations={() => openPicker("conversations")} onNewThread={() => choose(null)}
       newThreadDisabled={busy || listLoading || !resume.userId || threads.length >= CHAT_LIMIT}
-      source={attachedSource ?? historySourceTitle}
-      onRemoveSource={() => { setAttachedSource(null); setSourceId(null); }}
+      source={asked?.title ?? attachedSource ?? historySourceTitle}
+      onRemoveSource={() => { attachSource(null); setAttachedSource(null); setSourceId(null); }}
       doneLabel={builder.open && builder.done && !builder.undone ? "Added" : null} />
     {reading && <div className="px-4 pb-2">
       <h2 ref={reviewHeading} tabIndex={-1} className="m-0 font-display text-title font-normal outline-none">

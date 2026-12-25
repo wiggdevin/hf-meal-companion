@@ -11,6 +11,7 @@ import ProteinChart from "@/components/jados/ProteinChart";
 import KcalText from "@/components/ui/KcalText";
 import Note from "@/components/genui/Note";
 import Question from "@/components/genui/Question";
+import SourceText from "@/components/genui/SourceText";
 import type { GenUiComponentName, GenUiProps } from "@/lib/genui/catalog";
 import { PAGE_LINKS } from "@/lib/genui/pages";
 
@@ -41,6 +42,7 @@ export const registry: { [K in GenUiComponentName]: ComponentRenderer<GenUiProps
     {props.title && <h3>{props.title}</h3>}{children}
   </section>,
   Text: ({ element: { props } }: Part<"Text">) => <p data-copy={props.variant}>{props.text}</p>,
+  Source: ({ element: { props } }: Part<"Source">) => <SourceText {...props} />,
   Metrics: ({ element: { props } }: Part<"Metrics">) => <dl className="gen-metrics">{props.items.map((item, i) => <div key={i}>
     <dt>{item.label}</dt><dd><KcalText text={item.value} />{item.delta && <small> {item.delta}</small>}</dd>
   </div>)}</dl>,

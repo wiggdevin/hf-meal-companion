@@ -5,10 +5,11 @@ import DashComposer from "@/components/coach/DashComposer";
 import { useDockIntents, type DockIntent } from "@/components/coach/attachments/dock-handoff";
 import { clearDockIntent } from "@/components/coach/attachments/dock-intent";
 import { clearCoachDockText, COACH_DOCK_SUBMIT_EVENT, useCoachDockSubmit } from "@/components/coach/use-dock-submit";
-import { clearUnsent, unsentWords } from "@/components/dock/unsent";
+import { attachedSource, attachSource, clearUnsent, unsentWords } from "@/components/dock/unsent";
 import { useBroadcastDockComposerState, type DockComposerState } from "@/components/coach/use-dock-composer-state";
 import { COMPOSER_OFFLINE_COPY } from "@/lib/coach/chat-state";
 import { PERMISSION_COPY } from "@/lib/coach/dictation";
+import { askSource } from "@/lib/coach/source";
 import type { SpeechHandlers } from "@/lib/coach/speech-api";
 import { announceSettingsChanged } from "@/lib/settings-events";
 import { loadStore, saveStore } from "@/lib/store";
@@ -106,6 +107,17 @@ describe("the box to ask Dash in", () => {
     const coach = render(<DashComposer scope={WHOLE} />);
     expect([field().value, unsentWords()]).toEqual(["Is rice", { words: "Is rice", about: FOODS }]);
     write("Is rice okay?"); coach.unmount(); expect(unsentWords()).toEqual({ words: "Is rice okay?", about: WHOLE });
+  });
+
+  it("takes what Dash was opened from along with one question, when both fit in a message", () => {
+    const sent: string[] = [], stop = listen<{ text: string }>(COACH_DOCK_SUBMIT_EVENT, (d) => { sent.push(d.text); });
+    attachSource(askSource("Rice bowl", "Rice · 180 g", "basket")); mount();
+    expect(field().placeholder).toBe("Ask about this");
+    write("x".repeat(1980)); fireEvent.submit(form());
+    expect([sent, screen.getByRole("status").textContent, attachedSource()?.title]).toEqual([[], "Shorten your question, or remove what it is about.", "Rice bowl"]);
+    write("Is it enough for two?"); expect(screen.queryByRole("status")).toBeNull(); fireEvent.submit(form());
+    write("And for three?"); fireEvent.submit(form()); stop();
+    expect([sent, attachedSource(), field().value]).toEqual([["Is it enough for two?\n\nSource · Rice bowl\nRice · 180 g", "And for three?"], null, ""]);
   });
 
   it("dictates into the box, locks it read-only, shows the permission notice, and restores Record on refocus", () => {

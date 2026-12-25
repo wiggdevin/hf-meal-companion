@@ -7,8 +7,8 @@ import type { PantryItem } from "@/lib/shopping/types";
 import type { ResolvedDay, Store } from "@/lib/types";
 import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
 import { loggedRange, macroShares } from "@/lib/today/jados";
-import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
-import { useCoachDockSubmit, clearCoachDockText } from "@/components/coach/use-dock-submit";
+import { attachedSource, clearUnsent } from "@/components/dock/unsent";
+import { clearCoachDockText } from "@/components/coach/use-dock-submit";
 import PostLike from "./PostLike";
 import { dismissSheet, pullSheet, tapFeedback } from "./phone-motion";
 import Basket, { BasketLink } from "./Basket";
@@ -100,21 +100,14 @@ describe("Round 3 live actions", () => {
       <BasketLink recipe={{ ...recipe, source: { ...recipe.source, rightsKind: "link_only" } }} /></>);
     expect(screen.queryByRole("link")).toBeNull();
   });
-  it("shows FirstRun once per account and never sends detached AskDash source", async () => {
+  it("shows FirstRun once per account and hands the source of AskDash to the Dash that is on screen", async () => {
     const first = render(<FirstRun><p>Profile step</p></FirstRun>);
     tap("Get started"); tap("Set my goal"); expect(txt("Profile step")).toBeTruthy(); first.unmount();
     render(<FirstRun><p>Continue profile</p></FirstRun>); expect(txt("Continue profile")).toBeTruthy();
     switchAccount("other-account"); expect(screen.getByRole("button", { name: "Get started" })).toBeTruthy(); cleanup();
-    const send = vi.fn(); function Inbox() { useCoachDockSubmit(send); return null; }
-    HTMLDialogElement.prototype.showModal = function () { this.open = true; };
-    HTMLDialogElement.prototype.close = function () { this.open = false; };
-    const ask = render(<CapabilitiesProvider value={{ coach: true, scan: false, captureMethods: [] }}>
-      <AskDash title="Original title" context="Private text" flow="basket" /></CapabilitiesProvider>);
-    tap("Ask Dash"); tap("Workout"); expect(txt("Plan a training week")).toBeTruthy();
-    tap("Basket"); noTxt("Plan a training week"); tap("Remove source");
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "What can I make?" } });
-    fireEvent.click(screen.getByRole("link", { name: /Send to Dash/ })); ask.unmount(); render(<Inbox />);
-    await waitFor(() => expect(send).toHaveBeenCalledExactlyOnceWith("What can I make?"));
+    render(<AskDash title="Original title" context="Private text" flow="basket" />); tap("Ask Dash");
+    expect(attachedSource()).toEqual({ title: "Original title", text: "Private text", flow: "basket" });
+    clearUnsent();
   });
   it("supports training preview/undo and hides Lock Screen readings until shown", () => {
     render(<Training source="Hill day" />); fireEvent.click(txt("Plan a training week")); fireEvent.click(txt("4 days"));
