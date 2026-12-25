@@ -42,6 +42,9 @@ function rulesFood(words: string): boolean {
 const POWDER = "(?:(?:(?:whey|casein|collagen|pea|soya?|hemp|rice|egg white|milk|plant|beef) protein(?: (?:powder|shake|isolate|concentrate)s?)?|(?:protein|fibre|fiber) (?:powder|shake|isolate|concentrate|supplement)s?))";
 const PORTION = new RegExp(`(\\d+(?:[.,]\\d+)?) ?(?:g|gr|grams?) (?:of )?${POWDER}\\b|\\b${POWDER} (?:of )?(\\d+(?:[.,]\\d+)?) ?(?:g|gr|grams?)\\b|\\b${POWDER}(?= at \\d{1,2}(?::\\d\\d)?(?: ?[ap]m)?(?:$|[ ,]))`, "gi"), PORTION_MAX = 60;
 /** "Takes 30 g of whey protein after training" is how much powder goes in one glass. "Eats 160 g of whey protein" is the protein of a day, which belongs to the targets. */
+const DAY_GOAL = /\b(?:to (?:reach|hit|get(?: to)?|make)|total(?: of)?|goal(?: of)?|target(?: of)?) \d+ ?(?:g|gr|grams?)\b|\b(?:(?:per|each|a) (?:meal|kg|kilo|lb|pound))\b/i, PLAIN_POWDER = /(\d+(?:[.,]\d+)?) ?(?:g|gr|grams?) (?:of )?(?:whey|casein|collagen)\b|\b(?:whey|casein|collagen) (?:at |of )?(\d+(?:[.,]\d+)?) ?(?:g|gr|grams?)\b/gi;
+/** "To reach 180 g", "40 g per meal" and "160 g of whey a day" are the protein of a day too. */
+const aimsAtADay = (text: string): boolean => new RegExp(`\\b(?:whey|casein|collagen)\\b|${POWDER}`, "i").test(text) && (DAY_GOAL.test(text) || [...text.matchAll(PLAIN_POWDER)].some(([, before, after]) => Number((before ?? after).replace(",", ".")) > PORTION_MAX));
 const withoutPortions = (text: string): string => /^(?:(?:usually|always|often|also) )?(?:takes?|drinks?|uses?|adds?)\b/i.test(text)
   ? text.replace(PORTION, (all: string, before?: string, after?: string) => Number((before ?? after ?? "0").replace(",", ".")) <= PORTION_MAX ? "powder" : all) : text;
 const NUTRIENT = "(?:protein|carbs?|carbohydrates?|fats?|fibre|fiber)", GRAMS = "\\d+ ?(?:g|gr|grams?)\\b";
@@ -71,7 +74,7 @@ export function checkFact(raw: string): FactCheck {
   const words = factWords(text);
   if (INSTRUCTION.some((re) => re.test(words))) return { ok: false, why: "instruction" };
   if (rulesFood(words) || ALLERGY_ELSEWHERE.test(text.normalize("NFKC").toLowerCase())) return { ok: false, why: "food_rule" };
-  if (OWNED_NUMBER.some((re) => re.test(factWords(withoutPortions(text))))) return { ok: false, why: "number" };
+  if (aimsAtADay(text) || OWNED_NUMBER.some((re) => re.test(factWords(withoutPortions(text))))) return { ok: false, why: "number" };
   return { ok: true, text };
 }
 

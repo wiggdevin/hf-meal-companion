@@ -12,6 +12,12 @@ export const SUPPLEMENT = /\b(?:supplements?|\w*vitamins?|creatine|whey|casein|c
 /** They say that they take it: "I take", "I'm on", not "the packet says" and not "order". */
 export const TAKES = /\b(?:i|we) (?:\w+ ){0,3}?(?:take|use|drink|add|started)\b|\b(?:im|i am|ive been|i have been) (?:\w+ ){0,2}?(?:on|taking|using)\b/;
 /** The coach names an amount to take. "Yes" does not make it theirs. */
+/** The same without "I take": "my supplements: creatine 5 g", "remember: creatine 5 g every morning", "my daily creatine is 5 g", "taking 5 g creatine every day", "I have 5 g of creatine every morning". */
+export const OWN_LIST = /\b(?:my|our) (?:\w+ ){0,2}?(?:supplements?|vitamins?|stack)\b|\bmy (?:daily|usual|morning|evening|nightly)\b|^(?:(?:ok|hey|please|can you|could you|also|and) )*(?:remember|note)\b|^(?:(?:also|and|yes|currently|just|still) )*taking\b|\b(?:i|we) (?:\w+ )?supplement\b|\b(?:i|we) (?:\w+ ){0,2}?(?:have|eat|do|get|mix)\b.*\b(?:every|each|daily|nightly|(?:a|per) day|(?:in the|at|before|after|with) (?:mornings?|evenings?|nights?|bed|breakfast|lunch|dinner|training|workouts?|the gym))\b/;
+/** Words of the coach, a label or somebody who advises, and a wish to buy: no amount in them is the person's own. */
+export const NOT_THEIRS = /\b(?:you (?:said|told|mentioned|recommend\w*|suggest\w*|showed)|your|labels?|pack(?:et|age)?s?|box|tub|bottle|says?|said|recommend\w*|suggest\w*|advi[sc]e\w*|(?:re)?order|buy|bought|need|want|should|could|would|might|if|then|left|at home|list|cheap|price)\b/;
+/** An amount of a supplement. "My vitamin D is 20" is a test, not an amount. */
+export const PORTIONED = /\d ?(?:g|gr|grams?|mg|mcg|iu|scoops?|pills?|capsules?|tablets?|drops?)\b/;
 export const DOSE = /\btak(?:e|ing)\b.*\d|\d.*\b(?:tak(?:e|ing)|mg|mcg|iu)\b/;
 /** "My stomach hates dairy" belongs in the food rules. */
 export const MY_BODY = /\bmy (?:body|stomach|tummy|belly|gut|guts|skin|throat|face)\b/;
