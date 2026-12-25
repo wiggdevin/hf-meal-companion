@@ -263,4 +263,33 @@ describe("A save that lands after the person moved to another settings screen", 
     await step(2);
     expect(state.sent).toEqual([["pin", 155, []]]);
   });
+  it("adds to a list that the screen before is still saving", async () => {
+    const next = await leaveMidSave();
+    await act(async () => { void next.current!.writeProfile((saved) => ({ trainingWeekdays: [...saved.trainingWeekdays ?? [], 5] })); });
+    await step(1); await step(2);
+    await waitFor(() => expect(next.current!.settings.trainingWeekdays).toEqual([1, 3, 5]));
+  });
+  it.each([
+    ["shows what the last of two taps came to", null, [["profile", 140, [1]], ["profile", 140, [1, 3]], ["pin", 155, [1, 3]]]],
+    ["says so when the second of two taps failed", new Error("offline"), [["profile", 140, [1]], ["pin", 155, [1]]]],
+  ])("%s, and sends a new edit after both", async (_, failure, sent) => {
+    state.store = { settings: { ...defaultSettings(), proteinG: 140 } } as unknown as Store;
+    const { result, unmount } = renderHook(() => {
+      const ctrl = useSettingsController();
+      return { ctrl, ...useSettingsWrite((days: number[]) => ctrl?.writeProfile({ trainingWeekdays: days }), { queue: false }) };
+    });
+    await waitFor(() => expect(result.current.ctrl).not.toBeNull());
+    gates.hold = true;
+    await act(async () => { result.current.write([1]); result.current.write([1, 3]); });
+    unmount();
+    const next = renderHook(() => useSettingsController()).result;
+    await waitFor(() => expect(next.current).not.toBeNull());
+    await act(async () => { next.current!.setProteinG(155); });
+    await step(1); expect(next.current!.settings.trainingWeekdays).toBeNull();
+    state.failure = failure; await step(2); state.failure = null;
+    await waitFor(() => expect(next.current!.settings.trainingWeekdays).toEqual(failure ? [1] : [1, 3]));
+    expect(next.current!.saveError).toEqual(failure ? expect.stringContaining("Couldn't save that change") : null);
+    await step(3);
+    expect(state.sent).toEqual(sent);
+  });
 });

@@ -13,27 +13,30 @@ import { CAPTION, FIELD_LABEL } from "./settings-styles";
 import { useSettingsWrite } from "./use-settings-write";
 
 type GoalProfilePatch = Partial<Pick<Settings, "activityLevel" | "trainingWeekdays">>;
+type GoalProfileEdit = GoalProfilePatch | ((saved: Settings) => GoalProfilePatch);
 const ACTIVITIES: Array<{ value: ActivityLevel; label: string }> = [
   { value: "sedentary", label: "Sedentary" }, { value: "light", label: "Light" }, { value: "moderate", label: "Moderate" },
   { value: "active", label: "Active" }, { value: "very_active", label: "Very active" }];
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], FIELD = "well min-h-11 w-full px-3 text-body outline-none";
-const toggleDay = (cur: number[], d: number) => cur.includes(d) ? cur.filter((x) => x !== d) : [...cur, d].sort((a, b) => a - b);
+const withDay = (days: number[] | null | undefined, day: number, on: boolean) =>
+  [...(days ?? []).filter((d) => d !== day), ...(on ? [day] : [])].sort((a, b) => a - b);
 
 export default function TargetsSection({ settings, onProfileChange, children }: {
-  settings: Settings; onProfileChange: (patch: GoalProfilePatch) => void | Promise<unknown>; children: React.ReactNode;
+  settings: Settings; onProfileChange: (edit: GoalProfileEdit) => void | Promise<unknown>; children: React.ReactNode;
 }) {
   // Each tap adds to the days already tapped, saved or not. Once every tap has settled, the saved days show again.
   const [tapped, setTapped] = useState<number[] | null>(null), daysInFlight = useRef(0);
   const days = tapped ?? settings.trainingWeekdays ?? [];
-  const { feedback, write } = useSettingsWrite(async (patch: GoalProfilePatch) => {
-    try { await onProfileChange(patch); } finally {
-      if (patch.trainingWeekdays && (daysInFlight.current -= 1) === 0) setTapped(null);
+  const { feedback, write } = useSettingsWrite(async (edit: GoalProfileEdit) => {
+    try { await onProfileChange(edit); } finally {
+      if (typeof edit === "function" && (daysInFlight.current -= 1) === 0) setTapped(null);
     }
-  });
+  }, { queue: false });
   const tapDay = (day: number) => {
-    const next = toggleDay(days, day);
-    daysInFlight.current += 1; setTapped(next); write({ trainingWeekdays: next });
+    const on = !days.includes(day);
+    daysInFlight.current += 1; setTapped(withDay(days, day, on));
+    write((saved) => ({ trainingWeekdays: withDay(saved.trainingWeekdays, day, on) }));
   };
   return <SettingsSection anchor="goals" title="Goals & targets">
     <ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} />

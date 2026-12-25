@@ -25,7 +25,7 @@ export default function GoalPicker({ goal, rate, note, onChange }: {
       <div role="group" aria-label="How fast" className="grid grid-cols-3 gap-2">{paces.map((bp, i) =>
         <PickButton key={bp} on={rate === bp} aria-pressed={rate === bp} className="justify-center px-2"
           onClick={() => rate !== bp && onChange({ goal, goalRateBpWeek: bp })}>{PACE[i]}</PickButton>)}</div>
-      {!note && <p className={`m-0 ${CAPTION}`}>{pct === null ? "Your calories hold your weight until you choose a pace."
+      {!note && <p className={`m-0 ${CAPTION}`}>{pct === null ? "No pace is chosen, so your calories hold your weight."
         : `About ${pct}% of your body weight ${goal === "lose_fat" ? "lost" : "gained"} each week.`}</p>}
     </div>}
     {note && <p role="status" className={`m-0 ${CAPTION}`}>{note}</p>}
