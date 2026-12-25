@@ -26,18 +26,21 @@ export function keepOutcome(account: AccountHandle, draftId: string, outcome: Po
   writeAccountItem(account, ITEM, JSON.stringify(Object.fromEntries([...others.slice(1 - KEPT), [draftId, outcome]])));
 }
 
-async function pictureAt(url: string | null): Promise<Blob> {
-  const res = url ? await fetch(url).catch(() => null) : null;
-  if (!res?.ok) throw new Error("That photo could not be loaded. Check your connection, or choose another photo.");
-  return res.blob();
+const PICTURE_MAX_MS = 20_000;
+export async function pictureAt(url: string | null): Promise<Blob> {
+  try {
+    const res = url ? await fetch(url, { signal: AbortSignal.timeout(PICTURE_MAX_MS) }) : null;
+    if (res?.ok) return await res.blob();
+  } catch { /* Said below. */ }
+  throw new Error("That photo could not be loaded. Check your connection, or choose another photo.");
 }
 /** Drawn again as a JPEG: a smaller file, and nothing in it but the picture. */
 const phonePicture = (file: File): Promise<Blob> => resizeImage(file).catch(() => {
   throw new Error("That photo could not be read. Choose a JPEG, PNG or WebP photo.");
 });
-/** A string is the address of a published photo. */
-export const pictureOf = async (photo: MealPhoto | File | string): Promise<Blob> =>
-  photo instanceof File ? phonePicture(photo) : pictureAt(typeof photo === "string" ? photo : await entryThumbnailUrl(photo.entryId));
+/** A Blob that is no File is the published photo, as it is. */
+export const pictureOf = async (photo: MealPhoto | Blob): Promise<Blob> =>
+  photo instanceof File ? phonePicture(photo) : photo instanceof Blob ? photo : pictureAt(await entryThumbnailUrl(photo.entryId));
 
 /** `account` is the one the card was opened for. */
 export async function publishDraft({ account, draftId, caption, photo, tribe }: {

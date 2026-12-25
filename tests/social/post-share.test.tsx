@@ -86,6 +86,11 @@ describe("a post for another app", () => {
     pictures(); await show(); share.mockRejectedValue(failing("NotAllowedError")); await tap("Share"); expect(screen.getByText("Your photo is ready. Tap Share again.")).toBeTruthy(); expect(screen.queryByRole("alert")).toBeNull();
     await tap("Share"); expect(screen.getByRole("alert").textContent).toContain("Could not open the share menu."); expect(media.thumbnail).toHaveBeenCalledTimes(1);
   });
+  it("lets go of the card when the photo never comes", async () => {
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => { const stop = new AbortController(); setTimeout(() => stop.abort(new DOMException("late", "TimeoutError")), ms / 1_000); return stop.signal; });
+    pictures(); vi.stubGlobal("fetch", (_url: string, init?: RequestInit) => new Promise((_ok, no) => { init?.signal?.addEventListener("abort", () => no(init.signal!.reason)); })); await show(); await tap("Share");
+    expect((await screen.findByRole("alert")).textContent).toContain("That photo could not be loaded."); expect(share).not.toHaveBeenCalled(); expect(screen.getByRole<HTMLButtonElement>("button", { name: "Share" }).disabled).toBe(false);
+  });
   it("says why there is no photo, and does not open the menu", async () => {
     pictures(); media.thumbnail.mockResolvedValueOnce(null); await show(); await tap("Share"); expect(screen.getByRole("alert").textContent).toContain("That photo could not be loaded."); expect(share).not.toHaveBeenCalled();
   });
@@ -107,6 +112,17 @@ describe("a post for Community", () => {
     expect(share.mock.calls.map(([{ files, text }]) => [text, files!.map((f) => f.size)])).toEqual([["Friday lunch.", ["meal".length]], ["The first words.", ["published".length]]]);
     cleanup(); await show(block({ place: undefined }));
     expect(screen.getByText("Published in Community")).toBeTruthy(); expect(screen.queryByRole("button", { name: "Share in another app" })).toBeNull(); // Which photo they took is not known any more.
+  });
+  it("still has the published photo when its address has ended", async () => {
+    pictures({ kind: "photo", mediaUrl: "https://storage.test/published.png" }); await show(block({ place: undefined })); await tap("Publish"); await screen.findByRole("button", { name: "Share in another app" });
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 400 })); await tap("Share in another app"); expect(share.mock.calls[0][0].files!.map((f) => [f.name, f.size])).toEqual([["photo.png", "published".length]]);
+  });
+  it("is not offered to another app without the photo that is public", async () => {
+    for (const mediaUrl of [null, "https://storage.test/gone.png"]) {
+      pictures({ kind: "photo", mediaUrl }); const answer = globalThis.fetch; vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) => String(args[0]).includes("gone") ? new Response(null, { status: 404 }) : answer(...args));
+      await show(block({ place: undefined, id: String(mediaUrl) })); await tap("Publish"); await screen.findByText("Published in Community");
+      expect(screen.queryByRole("button", { name: "Share in another app" })).toBeNull(); expect(screen.queryByRole("alert")).toBeNull(); cleanup();
+    }
   });
   it("goes without a photo when the published one has none", async () => {
     pictures(); await show(block({ place: undefined })); await tap("Publish"); await screen.findByText("Published in Community"); await tap("Share in another app"); expect(share.mock.calls).toEqual([[{ text: "Friday lunch." }]]);

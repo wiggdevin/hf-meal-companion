@@ -3,7 +3,8 @@ import { runDirectBlockTool } from "@/lib/coach/blocks";
 import { photoChoices, postDraftLine } from "@/lib/coach/blocks/post-draft";
 import { lookupTool } from "@/lib/coach/registry";
 import { uiBlockSchema } from "@/lib/coach/ui-blocks";
-import { besidePost, claimsPosted, NOT_POSTED, postReady } from "@/lib/server/coach-turn/post-claim";
+import { sanitiseReply } from "@/lib/coach/turn";
+import { besidePost, claimsPosted, NOT_POSTED, ON_THE_CARD, postReady } from "@/lib/server/coach-turn/post-claim";
 import { emptyCoachPorts, makeFakeDb, runFakeTurn, savedAssistant } from "@/tests/coach/_w4c1_db";
 
 const UUID = (n: number) => `3f1b1a2c-0000-4000-8000-${String(n).padStart(12, "0")}`, FRI = "2026-09-18";
@@ -50,27 +51,55 @@ describe("words that say it is posted, with no card", () => {
   it("are found when the question or the answer is about a post", () => {
     for (const said of ["Shared to Community!", "Your lunch photo is now in Community.", "I went ahead and posted it.", "Done, posted!", "Your post went live.", "I posted it in Community, and you can take it down if you like.",
       "Your post is live in Community, tap it to see it.", "I've shared your photo.", "Your photo is up.", "It's in Community now.", "Your post is on the card. Tap Publish.", "I uploaded it for you.",
-      "No problem, it's posted.", "Your lunch is posted.", "Not a problem, I posted it.", "Shared!", "I've added it to the Community feed.", "I sent your post to Community.", "Your post is ready on the card.", "I sent it to your sister on WhatsApp.", "It's on Threads now.", "It has been published for you.", "No problem, shared to Community."]) expect(claimsPosted(said, ASK), said).toBe(true);
-    for (const said of ["Posted.", "Done, posted!", "I've published it.", "I just posted your lunch.", "Shared to Community!", "Your post is live."]) expect(claimsPosted(said, OTHER), said).toBe(true);
+      "No problem, it's posted.", "Your lunch is posted.", "Not a problem, I posted it.", "Shared!", "I've added it to the Community feed.", "I sent your post to Community.", "Your post is ready on the card.", "I sent it to your sister on WhatsApp.", "It's on Threads now.", "It has been published for you.", "No problem, shared to Community.",
+      "All set: posted to Community.", "I've gone ahead and posted it.", "I did post it.", "Now live in Community.", "Live now!", "Everyone can now see it.", "People in Community can see it now.", "Everything is posted.", "It has gone live.", "Your lunch has been put on Community."]) expect(claimsPosted(said, { said: ASK }), said).toBe(true);
+    for (const said of ["Posted.", "Done, posted!", "I've published it.", "I just posted your lunch.", "Shared to Community!", "Your post is live."]) expect(claimsPosted(said, { said: OTHER }), said).toBe(true);
   });
   it("are not found in true answers", () => {
     for (const said of [NOT_POSTED, "I have not posted anything.", "I haven't posted it.", "Nothing is live yet.", "Once it is posted, others can see it.", "You shared it last week.", "Which photo do you want in your post?",
       "I could not write that post.", "Your uploaded photo shows rice.", "I cannot comment on posts of others.", "It's up to you. The dinner photo is brighter.", "Posts in Community are shared with other adults who opted in.",
-      "Your weight is up 0.4 kg this week.", "It's up this week.", "The photo is uploaded when you log the meal.", "It is posted once you tap Publish.", "I shared some ideas above.", "I can post nothing myself, and you publish it."]) expect(claimsPosted(said, ASK), said).toBe(false);
-    for (const said of ["Yes, it is up.", "Compared with last week, it's up.", "Your weight is up", "I shared some ideas above.", "Published studies say that it helps.", "The numbers are on the card."]) for (const ask of ["is my protein up this week?", "how much protein post-workout?"]) expect(claimsPosted(said, ask), said).toBe(false);
+      "Your weight is up 0.4 kg this week.", "It's up this week.", "The photo is uploaded when you log the meal.", "It is posted once you tap Publish.", "I shared some ideas above.", "I can post nothing myself, and you publish it.",
+      "It's up to you whether it goes in Community.", "The photo was uploaded with your meal on Friday.", "That was shared by Ann in Community.", "Others can see your post in Community."]) expect(claimsPosted(said, { said: ASK }), said).toBe(false);
+    for (const said of ["Yes, it is up.", "Compared with last week, it's up.", "Your weight is up", "I shared some ideas above.", "Published studies say that it helps.", "The numbers are on the card."]) for (const ask of ["is my protein up this week?", "how much protein post-workout?"]) expect(claimsPosted(said, { said: ask }), said).toBe(false);
+  });
+});
+
+describe("words about a post after a card, or after a tap on it", () => {
+  const card = { card: true, before: `${POST_READY} You have 40 g protein left.` };
+  it("can say that it is on the card, and never that the coach posted it", () => {
+    for (const said of ["Your post is on the card. Tap Publish when you like it.", "It's on the card further up."]) { expect(claimsPosted(said, { said: "where is my post?", ...card }), said).toBe(false); expect(claimsPosted(said, { said: "where is my post?" }), said).toBe(true); }
+    for (const [asked, said] of [["did it post?", "Yes, it's live in Community."], ["post it", "Done, posted!"], ["post it", "It's up now."], ["yes", "It's up now."], ["ok go ahead", "It is out."], ["where is it?", "I shared it in Community."]]) expect(claimsPosted(said, { said: asked, ...card }), asked).toBe(true);
+  });
+  it("can say that it is out when they say so themselves", () => {
+    for (const asked of ["I tapped Publish", "i published it", "I've just posted it", "Pressed publish!", "did it"]) for (const more of [card, {}]) {
+      for (const said of ["Great, your post is live in Community.", "Great, it's posted!"]) expect(claimsPosted(said, { said: asked, ...more }), asked).toBe(false);
+      expect(claimsPosted("I posted it in Community for you.", { said: asked, ...more }), asked).toBe(true);
+    }
+  });
+  it("are not what the next question is about", () => {
+    for (const before of [POST_READY, postReady({ place: "other" }), NOT_POSTED, ON_THE_CARD, card.before]) for (const [asked, said] of [["is my protein up?", "Yes, it is up."], ["is my weight up or down?", "It's up."], ["is the server back?", "Yes, it is live now."], ["ok, and is my weight up this week?", "It's up."]]) expect(claimsPosted(said, { said: asked, card: true, before }), asked).toBe(false);
+    expect(claimsPosted("It's up.", { said: "yes", before: "Shall I post it?" })).toBe(true);
   });
 });
 
 describe("the answer to the rest of what they asked", () => {
-  const LINE = "Nothing is posted yet.";
-  it("stays before the words about the post", () => {
-    for (const [asked, said, kept] of [["post friday's lunch. also i had a bad headache for 3 days, what should i do?", "Your post is ready! A headache for three days needs a doctor.", "A headache for three days needs a doctor. "],
-      ["post my lunch. is there gluten in soy sauce?", "I posted it. Most soy sauce is made with wheat, so yes.\nEveryone can see it now.", "Most soy sauce is made with wheat, so yes. "], ["post my lunch also i have no rice", "Potatoes work well too\nYour lunch is up now", "Potatoes work well too "], ["post my lunch and how much protein is left today?", "You have 40.5 g protein left today. It's up in Community.", "You have 40.5 g protein left today. "]])
-      expect(besidePost(said, asked, LINE), asked).toBe(`${kept}${LINE}`);
+  const LINE = "Nothing is posted yet.", rest = (said: string, asked: string) => besidePost(said, asked, LINE);
+  it("stays behind the words about the post, however they ask for both", () => {
+    const tip = "A headache for three days needs a doctor. Call yours today.";
+    for (const asked of ["post friday's lunch. also i had a bad headache for 3 days, what should i do?", "post friday's lunch, I've had a bad headache for 3 days, what should I do?", "post friday's lunch and tell me what to do about a headache of 3 days", "I've had a headache for 3 days and want to post friday's lunch", "post friday's lunch; my head hurts", "post friday's lunch (my head hurts)"])
+      expect(rest(`Your post is ready! ${tip}`, asked), asked).toBe(`${LINE} ${tip}`);
+    for (const said of ["Yes, it does.", "Yes. Look for tamari.", "About 40 g.", "82.4 kg today.", "The photo shows rice and chicken.", "Any card works.", "Make a big chili for your friends.", "Eat within two hours post-workout.", "Do not share the pot."]) expect(rest(said, "post my lunch, and one more question about food"), said).toBe(`${LINE} ${said}`);
+    expect(rest("I posted it. Most soy sauce is made with wheat, so yes.\nEveryone can see it now.", "post my lunch. is there gluten in soy sauce?")).toBe(`${LINE} Most soy sauce is made with wheat, so yes.`);
+    expect(rest("Potatoes work well too\nYour lunch is up now", "post my lunch also i have no rice")).toBe(`${LINE} Potatoes work well too`);
+    expect(rest("You have 40.5 g protein left today. It's up in Community.", "post my lunch and how much protein is left today?")).toBe(`${LINE} You have 40.5 g protein left today.`);
   });
-  it("is nothing when they asked for the post alone", () => {
-    for (const asked of ["post my lunch photo from last friday in community", "yes please", "share my lunch with my friends. thanks!"]) expect(besidePost("Everyone will love this one a lot. I added a line about the rice.", asked, LINE), asked).toBe(LINE);
-    for (const said of ["Done!", "All set now!", "I went ahead and put your photo out there.", "He publicado tu almuerzo en la comunidad.", "And it's out there for all to see."]) expect(besidePost(said, "post my lunch. how much protein is left?", LINE), said).toBe(LINE);
+  it("has no words that the post is out, and none that say nothing", () => {
+    for (const said of ["Done!", "Sure! Your photo is on the card.", "All set now!", "Here you go.", "I went ahead and put your photo out there.", "He publicado tu almuerzo en la comunidad.", "And it's out there for all to see.", "Off it goes to all your people! They can already see it now.", "I sent it off for you. It went out a minute ago.", "Live everywhere now!", "It is up for all to admire.", "The photo is on the card.", "That’s it.", "Everyone can see it."]) expect(rest(said, "post my lunch. how much protein is left?"), said).toBe(LINE);
+    expect(rest("Yes. Your post is ready.", "can you post my lunch photo?")).toBe(LINE); expect(rest("Yes. Your post is ready.", "post my lunch. is there gluten in soy sauce?")).toBe(`${LINE} Yes.`);
+  });
+  it("is not longer than what a reply can hold", () => {
+    expect(sanitiseReply(rest("Rinse it well. Use two cups. Boil it. Rest it. Add salt. Serve.", "post my lunch. how do I cook rice?"))).toBe(`${LINE} Rinse it well. Use two cups. Boil it. Rest it.`);
+    expect(sanitiseReply(besidePost("Rinse it well. Use two cups. Boil it. Rest it.", "post my lunch. how do I cook rice?", POST_READY))).toBe(`${POST_READY} Rinse it well. Use two cups. Boil it. Rest it.`);
   });
 });
 
@@ -95,7 +124,7 @@ describe("a turn that asks for a post", () => {
   it("is for another app when they name one, and says Share there", async () => {
     const other = call("draft_post", { caption: CAPTION, from: FRI, to: FRI, place: "other" });
     const { last } = await turn([step(other), final("I shared it on Instagram.")], { text: "post my lunch photo from last friday on instagram" });
-    expect(last.blocks).toMatchObject([{ kind: "post_draft", place: "other", photos: [{ entryId: UUID(1) }] }]); expect(last.content).toBe("Your post is on the card. Change what you like. Nothing is posted until you tap Share.");
+    expect(last.blocks).toMatchObject([{ kind: "post_draft", place: "other", photos: [{ entryId: UUID(1) }] }]); expect(last.content).toBe("Your post is on the card: change what you like. Nothing is posted until you tap Share.");
     expect((await draft({ place: "community" })).block).not.toHaveProperty("place"); expect(postDraftLine([{ kind: "post_draft", v: 1, id: "c", caption: "Hi", photos: [], place: "other" }])).toBe("[post on a card, for them to share: Hi]");
     expect(uiBlockSchema.safeParse({ kind: "post_draft", v: 1, id: "c", caption: "Hi", photos: [], place: "instagram" }).success).toBe(false);
   });
@@ -118,8 +147,8 @@ describe("a turn that asks for a post", () => {
   });
   it("answers the rest of the question too, with the card and without it", async () => {
     const text = "post friday's lunch. also i slept badly for 3 days, what should i do?", tip = "Three bad nights call for an earlier evening today.";
-    expect((await turn([step(post), final(`It is posted! ${tip}`)], { text })).last.content).toBe(`${tip} ${POST_READY}`);
-    expect((await turn([final(`It is posted! ${tip}`), final(`Posted! ${tip}`)], { text })).last.content).toBe(`${tip} ${NOT_POSTED}`);
+    expect((await turn([step(post), final(`It is posted! ${tip}`)], { text })).last.content).toBe(`${POST_READY} ${tip}`);
+    expect((await turn([final(`It is posted! ${tip}`), final(`Posted! ${tip}`)], { text })).last.content).toBe(`${NOT_POSTED} ${tip}`);
   });
   it("leaves a true answer about posting alone, and hears a false one after a yes", async () => {
     for (const [text, said] of [["should I post my lunch or my dinner?", "It's up to you. The dinner photo is brighter."], ["who can see what I share in Community?", "Posts in Community are shared with other adults who opted in."], ["how do I upload a photo of my meal?", "The photo is uploaded when you log the meal."]]) {
@@ -127,6 +156,23 @@ describe("a turn that asks for a post", () => {
     }
     const row = (seq: number, role: string, content: string) => ({ id: UUID(700 + seq), thread_id: UUID(800), user_id: `post-${user + 1}`, seq, role, content, tool_calls: null, deflected: false, created_at: "2026-09-21T15:00:00Z" });
     const yes = await turn([final("No problem, your lunch is shared."), final("It's in the Community feed.")], { text: "yes please", stored: [row(1, "user", "my lunch looks great"), row(2, "assistant", "Shall I post it in Community?")] }); expect([yes.last.content, yes.asked]).toEqual([NOT_POSTED, 2]);
+  });
+  it("keeps the card and its words when the rest of the answer does not pass the food rules, or is a question", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const rules = { avoid_allergens: ["gluten"], avoid_food_ref_ids: [], banned_categories: [], custom_rules: [] };
+    const { last } = await turn([step(post), ...Array.from({ length: 4 }, () => final("Your post is on the card. Try wheat bread with pasta tonight."))], { rules, text: "post friday's lunch. what should I eat next?" });
+    expect(last.blocks?.map((b) => b.kind)).toEqual(["post_draft"]); expect(last.content.startsWith(`${POST_READY} I couldn’t check`)).toBe(true); expect(last.content).not.toContain("Try wheat bread");
+    const other = await turn([step(call("draft_post", { caption: CAPTION, place: "other" })), ...Array.from({ length: 4 }, () => final("Try wheat bread with pasta tonight."))], { rules, text: "post friday's lunch on instagram. what should I eat next?" }); expect(other.last.content.startsWith(`${postReady({ place: "other" })} I couldn’t check`)).toBe(true);
+    const asks = await turn([step(post), ...Array.from({ length: 4 }, () => final("Logged!", { actions: [{ kind: "log_meal", date: "2026-09-21", slot: "meal-1", items: [{ name: "Zzyx paste", grams: 40 }] }] }))], { text: "post friday's lunch and log 40 g zzyx paste" });
+    expect(asks.last.blocks?.map((b) => b.kind)).toEqual(["post_draft"]); expect(asks.last.content.startsWith(`${POST_READY} `)).toBe(true); expect(asks.last.content).toContain("Zzyx paste");
+  });
+  it("does not take the next answers for words about the post, and never says that it is out", async () => {
+    const row = (seq: number, role: string, content: string, tool_calls: unknown = null) => ({ id: UUID(700 + seq), thread_id: UUID(800), user_id: `post-${user + 1}`, seq, role, content, tool_calls, deflected: false, created_at: "2026-09-21T15:00:00Z" });
+    const stored = () => [row(1, "user", "post my lunch"), row(2, "assistant", POST_READY, { blocks: [{ kind: "post_draft", v: 1, id: "card-0", caption: "Lunch", photos: [] }] })];
+    for (const [text, said] of [["is my protein up?", "Yes, it is up."], ["I tapped Publish", "Great, your post is live in Community."], ["where is my post?", "It's on the card. Tap Publish."]]) { const { last, asked } = await turn([final(said)], { text, stored: stored() }); expect([last.content, asked], text).toEqual([said, 1]); }
+    const once = await turn([final("Yes, it's live in Community."), final("The card says so when it is.")], { text: "did it post?", stored: stored() });
+    expect(once.last.content).toBe("The card says so when it is."); expect(once.heard(1)).toContain("only their tap on it publishes it"); expect(once.heard(1)).not.toContain("no card has a post");
+    expect((await turn([final("Yes, it's live in Community."), final("It's live!")], { text: "did it post?", stored: stored() })).last.content).toBe(ON_THE_CARD);
   });
   it("tells the model a turn later what it wrote, so that it can change it", async () => {
     const block = { kind: "post_draft", v: 1, id: "card-0", caption: "An older caption", photos: [] };

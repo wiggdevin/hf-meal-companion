@@ -9,9 +9,9 @@ import { assertCurrent, type AccountHandle } from "@/lib/device/account";
 const nameOf = (cause: unknown) => (cause as { name?: unknown } | null)?.name;
 const takesPhotos = () => navigator.canShare?.({ files: [new File(["photo"], "photo.jpg", { type: "image/jpeg" })] }) === true;
 
-/** `photo` is a string when it is the published one. `onBusy` lets the card hold still while the photo loads, so that what goes out is what they see. */
+/** `photo` is a Blob when it is the published one. `onBusy` lets the card hold still while the photo loads, so that what goes out is what they see. */
 export default function PostShare({ account, caption, photo, primary = false, disabled = false, onBusy }: {
-  account: AccountHandle; caption: string; photo: PickedPhoto | string; primary?: boolean; disabled?: boolean; onBusy?: (busy: boolean) => void;
+  account: AccountHandle; caption: string; photo: PickedPhoto | Blob; primary?: boolean; disabled?: boolean; onBusy?: (busy: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false), [said, setSaid] = useState<{ text: string; failed?: true } | null>(null), [copyFailed, setCopyFailed] = useState(false);
   const claimed = useRef(false), ready = useRef<{ photo: typeof photo; file: File } | null>(null), words = caption.trim();
