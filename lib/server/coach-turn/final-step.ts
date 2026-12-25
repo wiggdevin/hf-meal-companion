@@ -17,7 +17,7 @@ import { claimsChart, heuristic, verifyReply } from "@/lib/coach/verify";
 import { logItemsOf } from "@/lib/server/coach-helpers";
 import { applyGroundedActionPolicies } from "@/lib/server/coach-role-advice";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
-import { claimsFree, guessesTime, LOOK_FIRST, READ_FIRST, withoutFree, type FreeTalk } from "@/lib/server/coach-turn/free-claim";
+import { claimsFree, doubtsFree, LOOK_FIRST, READ_FIRST, withoutFree, type FreeTalk } from "@/lib/server/coach-turn/free-claim";
 import type { TurnKit } from "@/lib/server/coach-turn/kit";
 import { scanReply, type ModelEnv, type ModelState } from "@/lib/server/coach-turn/model-state";
 import { validatedBlocks } from "@/lib/server/coach-turn/outcome";
@@ -62,7 +62,7 @@ export async function settleFinalStep(
   const free: FreeTalk = { ...env.calendar, today: turn.clock.date, said: req.text, read: state.busyDays };
   const noLook = !state.busyDays.length && state.toolCalls.some((c) => c.name === "get_busy_times");
   const madeUp = claimsFree(finalStep.text, free);
-  if (!noLook && (madeUp || guessesTime(finalStep.text, free)) && round < TURN_LIMITS.maxToolCalls && !state.freeCorrectionRequested) {
+  if (!noLook && (madeUp || doubtsFree(finalStep.text, free)) && round < TURN_LIMITS.maxToolCalls && !state.freeCorrectionRequested) {
     state.freeCorrectionRequested = true; state.transcript.push(madeUp ? LOOK_FIRST : READ_FIRST); return "retry";
   }
   if (noLook || madeUp) finalStep.text = withoutFree(sanitiseReply(finalStep.text), free);
