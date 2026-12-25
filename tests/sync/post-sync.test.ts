@@ -7,7 +7,7 @@ import type { AccountHandle } from "@/lib/device/account";
 
 const m = vi.hoisted(() => ({
   backfill: vi.fn(), drain: vi.fn(), syncOnce: vi.fn(), retryPendingReconciles: vi.fn(),
-  drainDeferredPicks: vi.fn(), drainWorldOpen: vi.fn(), drainTraining: vi.fn(),
+  drainDeferredPicks: vi.fn(), drainWorldOpen: vi.fn(), drainTraining: vi.fn(), trainingPlan: vi.fn(),
 }));
 vi.mock("@/lib/foods/prefs-client", () => ({ backfillFoodPrefs: (_h: unknown, f: unknown) => m.backfill(f) }));
 vi.mock("@/lib/health/weigh-in-client", () => ({ drainWeighIns: () => m.drain() }));
@@ -16,6 +16,7 @@ vi.mock("@/lib/log/reconcile", () => ({ retryPendingReconciles: () => m.retryPen
 vi.mock("@/lib/log/picked-deferred", () => ({ drainDeferredPicks: () => m.drainDeferredPicks() }));
 vi.mock("@/lib/foods/world-open-client", () => ({ drainWorldOpenPending: () => m.drainWorldOpen() }));
 vi.mock("@/lib/training/sessions-client", () => ({ drainTrainingSessions: () => m.drainTraining() }));
+vi.mock("@/lib/training/plan-sync", () => ({ syncTrainingPlan: () => m.trainingPlan() }));
 
 const { catchUpAfterSync, syncThenCatchUp } = await import("@/lib/sync/post-sync");
 const FOODS = { rice: { id: "rice" } as unknown as Food };
@@ -29,7 +30,7 @@ beforeEach(async () => {
   m.retryPendingReconciles.mockReset().mockResolvedValue(undefined);
   m.drainDeferredPicks.mockReset().mockResolvedValue({ committed: [], waiting: [] });
   m.drainWorldOpen.mockReset().mockResolvedValue("none");
-  m.drainTraining.mockReset().mockResolvedValue(undefined);
+  for (const fn of [m.drainTraining, m.trainingPlan]) fn.mockReset().mockResolvedValue(undefined);
 });
 
 describe("syncThenCatchUp & catchUpAfterSync (T8)", () => {
@@ -38,23 +39,23 @@ describe("syncThenCatchUp & catchUpAfterSync (T8)", () => {
     await syncThenCatchUp(h, () => { order.push("foods"); return FOODS; });
     expect(order).toEqual(["sync", "foods"]);
     expect(m.backfill).toHaveBeenCalledWith(FOODS);
-    for (const fn of [m.syncOnce, m.drain, m.drainDeferredPicks, m.drainWorldOpen, m.drainTraining]) expect(fn).toHaveBeenCalledTimes(1);
-    for (const fn of [m.drain, m.backfill, m.drainDeferredPicks, m.drainWorldOpen]) fn.mockClear();
+    for (const fn of [m.syncOnce, m.drain, m.drainDeferredPicks, m.drainWorldOpen, m.drainTraining, m.trainingPlan]) expect(fn).toHaveBeenCalledTimes(1);
+    for (const fn of [m.drain, m.backfill, m.drainDeferredPicks, m.drainWorldOpen, m.trainingPlan]) fn.mockClear();
     m.syncOnce.mockRejectedValueOnce(new Error("offline"));
     await expect(syncThenCatchUp(h, () => FOODS)).rejects.toThrow("offline");
-    for (const fn of [m.drain, m.backfill, m.drainDeferredPicks, m.drainWorldOpen]) expect(fn).not.toHaveBeenCalled();
+    for (const fn of [m.drain, m.backfill, m.drainDeferredPicks, m.drainWorldOpen, m.trainingPlan]) expect(fn).not.toHaveBeenCalled();
   });
   it("does not block or reject when individual catch-ups hang or fail, and lazy-loads training sessions", async () => {
     m.backfill.mockReturnValueOnce(new Promise(() => {}));
     await Promise.race([catchUpAfterSync(h, FOODS), new Promise((r) => setTimeout(r, 0))]);
     expect(m.drain).toHaveBeenCalledTimes(1);
-    for (const [fn, check] of [[m.backfill, true], [m.drain, false], [m.drainTraining, true]] as const) {
+    for (const [fn, check] of [[m.backfill, true], [m.drain, false], [m.drainTraining, true], [m.trainingPlan, true]] as const) {
       m.drain.mockClear(); fn.mockRejectedValueOnce(new Error("offline"));
       await expect(catchUpAfterSync(h, FOODS)).resolves.toBeUndefined();
       if (check) expect(m.drain).toHaveBeenCalledTimes(1);
     }
     const source = readFileSync("lib/sync/post-sync.ts", "utf8");
-    expect(source).toContain('import("@/lib/training/sessions-client")');
+    for (const lazy of ["sessions-client", "plan-sync"]) expect(source).toContain(`import("@/lib/training/${lazy}")`);
     expect(source).not.toMatch(/from\s+"@\/lib\/training\//);
   });
 });

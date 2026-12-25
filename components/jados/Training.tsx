@@ -71,7 +71,7 @@ function Calendar({ raw, saved, source }: { raw: string | null; saved: Schedule 
     <p>Highlighted training dates repeat for four weeks. Saving here won’t log a workout or change your calorie targets.</p>
     {error && <p role="alert" aria-live="assertive">{error}</p>}
     {before && before.written === raw && (raw === null || encoded === raw)
-      ? <div className="row"><b role="status" aria-live="polite">{raw ? "Saved in Train on this device" : "Schedule removed"}</b>
+      ? <div className="row"><b role="status" aria-live="polite">{raw ? "Saved in Train" : "Schedule removed"}</b>
         <button type="button" onClick={() => commit(before.original, true)}>Undo</button></div>
       : <div className="row">{saved && <button type="button" onClick={() => commit(null)}>Clear</button>}
         <button type="button" className="mainAction" disabled={!name.trim()} onClick={() => commit(encoded)}>

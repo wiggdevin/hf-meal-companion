@@ -6,6 +6,8 @@ import { AccountChanged, bindAccount, markAccountReady, unbindAccount, type Acco
 import { mountAccountSync, startAccountSync } from "@/lib/sync/account-sync";
 import { closeAllAccountDbs, getCursor, getLastError, setCursor } from "@/lib/sync/idb";
 import { pullChanges, syncOnce } from "@/lib/sync/client";
+import { PROGRAM_CHANGED } from "@/lib/training/active-program";
+import { SCHEDULE_CHANGED } from "@/lib/training/schedule";
 import { USER_A as A, USER_B as B, jsonRes } from "./_fixtures";
 
 function gatedFetch(next_cursor: number) {
@@ -45,6 +47,13 @@ describe("sync gating (Phase 9 §0.3) & SYNCED_EVENT triggers (W047)", () => {
     await vi.waitFor(() => expect(g2.fetchFn).toHaveBeenCalled());
     const b = bindAccount(B); g2.release(); await expect(p2).rejects.toBeInstanceOf(AccountChanged);
     expect(await getLastError(b)).toBeNull(); unbindAccount(); expect(await getLastError(bindAccount(A))).toBeNull();
+  });
+  it("runs a pass after a change to the training plan, once for a program and its week, and none after sign-out", async () => {
+    vi.useFakeTimers(); const h = bindAccount(A); markAccountReady(h); const run = vi.fn(async () => {});
+    const stop = startAccountSync(h, { run, flushUndos: async () => {}, rollTargetDay: () => false }); run.mockClear();
+    const changed = async (...names: string[]) => { for (const name of names) window.dispatchEvent(new Event(name)); await vi.advanceTimersByTimeAsync(2_000); return run.mock.calls.length; };
+    expect([await changed(SCHEDULE_CHANGED, PROGRAM_CHANGED), await changed(PROGRAM_CHANGED), await changed(SCHEDULE_CHANGED)]).toEqual([1, 2, 3]);
+    stop(); expect(await changed(SCHEDULE_CHANGED, PROGRAM_CHANGED)).toBe(3); vi.useRealTimers(); unbindAccount();
   });
   it("announces foreground/reconnect/queued-write passes once; quiet save pass does not", async () => {
     const { SYNCED_EVENT } = await import("@/lib/sync/client");
