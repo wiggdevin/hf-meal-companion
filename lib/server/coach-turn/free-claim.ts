@@ -174,11 +174,18 @@ function onlyGuess(text: string, talk: FreeTalk): boolean {
 }
 export const claimsFree = (text: string, talk: FreeTalk) => onlyGuess(text, talk) || sentences(text).some((said) => madeUp(said, talk).length > 0);
 /** A question for their day, and an answer that does not say that nobody looked: whatever words it uses, it is worth one more try. "Do I have plans tomorrow?" can be about the plan of this app. */
-const OF_CALENDAR = any(`\\b(?:calendar|${MEETING}|events?|free|busy|available|booked|gaps?|slots?)\\b`);
+const OF_CALENDAR = any(`\\b(?:calendar|agenda|${MEETING}|events?|free|busy|available|booked|gaps?|slots?)\\b`);
+/** "Do I have a break tomorrow?", "is my lunch break free?", "which morning is free?" can be about the plan too: they are only worth one more try. */
+const ALSO_DAY = any(`\\b(?:(?:is|are)\\sthere|(?:do|will)\\sI\\s(?:have|get)|have\\sI\\sgot|when(?:['’]?s|\\sis))\\s(?:(?:an?|any|some|my|the)\\s)?(?:\\w+\\s)?(?:holes?|breaks?|breathers?|openings?)\\b[^.?!]*\\b(?:${DAY}|${PART}|schedule|agenda)\\b`,
+  `\\b(?:is|are)\\smy\\s(?:\\w+\\s){0,2}?(?:breaks?|hours?|slots?)\\b[^.?!]*\\b${OPEN}`, "\\b(?:(?:in|on|check|at|does|is)\\smy\\s(?:agenda|diary))\\b", `\\b(?:which|what)\\s(?:${PART}|${DAY}|days|hours?|times?|slots?)\\s(?:is|are)\\s(?:\\w+\\s)?${OPEN}`, "^\\W*(?:and\\s)?(?:got\\s)?any\\s(?:\\w+\\s)?(?:gaps?|holes?|openings?|(?:free|spare|open|quiet)\\s\\w+)\\b");
+/** "Is 5 pm OK for the gym?" and "you have nothing then": who says so? "You have nothing logged" and "nothing left to eat" are about the app. */
+const NOTHING_ON = any("\\byou(?:['’]ve|\\shave)?(?:\\sgot)?\\s(?:nothing|no\\s(?:other\\s)?plans)\\b(?!\\s(?:to|left|logged|but|like|wrong|against|in\\s(?:the|this|your)\\s(?:app|plan))\\b)", "\\b(?:nothing(?:['’]s|\\sis|\\selse\\sis)|there(?:['’]s|\\sis)\\snothing)\\s(?:planned|booked|scheduled|on|then|at|in\\sthe\\sway)\\b");
+const A_TIME = any(`\\b${A_DAY}\\b`);
+const saysNothingOn = (text: string, talk: FreeTalk) => sentences(text).flatMap(told).some((part) => says(part, NOTHING_ON) && !ofApp(part, text) && (asksTime(talk) || A_TIME.test(talk.said)));
 /** "Two meetings and the dentist" to "what have I got tomorrow?": nobody spoke of a meeting. */
 const MEETINGS = /\bmeetings?\b/i;
 const ofNobody = (text: string, { said, before }: FreeTalk) => MEETINGS.test(text) && ![said, ...before.map((m) => m.content)].some((theirs) => A_MEETING.test(theirs));
-const unseen = (text: string, talk: FreeTalk): boolean => (ofNobody(text, talk) || (ASKS_DAY.test(talk.said) && (OF_CALENDAR.test(talk.said) || !OF_APP.test(text)))) && !talk.read.length && !SAYS_SO.test(text) && !text.trim().endsWith("?") && !ofThem(talk).length && !ofUs(talk).length;
+const unseen = (text: string, talk: FreeTalk): boolean => (ofNobody(text, talk) || (talk.state !== "off" && saysNothingOn(text, talk)) || ((ASKS_DAY.test(talk.said) || (talk.state !== "off" && ALSO_DAY.test(talk.said))) && (OF_CALENDAR.test(talk.said) || !OF_APP.test(text)))) && !talk.read.length && !SAYS_SO.test(text) && !text.trim().endsWith("?") && !ofThem(talk).length && !ofUs(talk).length;
 /** Worth one more try, and then the answer stays. */
 export const doubtsFree = (text: string, talk: FreeTalk) => guessesTime(text, talk) || unseen(text, talk) || sentences(text).some((said) => madeUp(said, talk, true).length > 0);
 const NOT_THERE = "\\b(?:cannot|can['’]?t|could\\snot|couldn['’]?t|did\\snot|didn['’]?t|unable|not|no|unavailable|unreadable|down)\\b";
