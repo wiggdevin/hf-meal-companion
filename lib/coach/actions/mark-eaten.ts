@@ -35,10 +35,14 @@ const replaces = (other: object, { date, slot }: { date: string; slot: string })
     && (!a.weekdays?.length || a.weekdays.includes(new Date(`${date}T12:00:00Z`).getUTCDay()))));
 };
 
+/** `log_meal` puts the time first in its words, so one can stand here too: it is no meal, and no reason to refuse the answer. */
+const NO_SLOT = /^(?:\d{1,2}:\d\d(?:\s*[ap]\.?m\.?)?|\d{1,2}\s*[ap]\.?m\.?)?$/i;
+const otherSlots = (more: unknown) => (Array.isArray(more) ? more : []).map((s) => String(s).trim()).filter((s) => !NO_SLOT.test(s)).map((s) => s.replace(/^meal[\s-]*(?=\d$)/i, "meal-"));
+
 const specFor = <K extends Kind>(kind: K, verb: string, pending: string, as: string): ActionSpec<Types<K>> => ({
   kind, input: z.object({ kind: z.literal(kind), date: localDate(), slot: z.enum(MEAL_SLOT_IDS), more: z.array(z.enum(MEAL_SLOT_IDS)).max(MAX_MORE).optional() }),
   wire: { named: ["date", "slot"], stringsRest: { field: "more", max: MAX_MORE }, fields: { more: z.array(z.string().max(20)).max(MAX_MORE) }, stringsDoc: ", the other slots of that date",
-    candidate: ({ more, ...c }) => { const slots = Array.isArray(more) ? more.filter((s) => s !== "") : []; return slots.length ? { ...c, more: slots } : c; } },
+    candidate: ({ more, ...c }) => { const slots = otherSlots(more); return slots.length ? { ...c, more: slots } : c; } },
   replay: z.object({ ...groundedBaseSchema, kind: z.literal(kind), date: z.string().regex(LOCAL_DATE), slot: z.enum(MEAL_SLOT_IDS),
     was: z.object({ title: z.string().min(1).max(TITLE_MAX), kcal: z.number().min(0) }).optional() }),
   ground: async ({ more: _more, ...value }, { ports, userId, asked = [] }) => {
