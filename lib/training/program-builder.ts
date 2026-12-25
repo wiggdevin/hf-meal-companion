@@ -1,5 +1,6 @@
 // Deterministic 3-step program builder: maps goal/level/days/equipment/length to a curated template.
 import { weekdaysNow } from "@/lib/training/active-program";
+import type { DayExercises } from "@/lib/training/exercise-changes";
 import { MAX_EXERCISES, MAX_ROUTINE_NAME } from "@/lib/training/limits";
 import type { WorkoutMove } from "@/lib/training/moves";
 import type { Schedule, ScheduleCount } from "@/lib/training/schedule";
@@ -13,7 +14,7 @@ export type ProgramDayDoc = { name: string; kind: "lift" | "run"; focus: string;
 export type ProgramDoc = {
   id: string; templateId: ProgramTemplateId; name: string; goal: ProgramGoal; level: ProgramLevel; equipment: Equipment;
   weeks: 4; minutesPerSession: number; progressionNote: string; days: ProgramDayDoc[];
-  schedule: { count: ScheduleCount; start: string; weekdays: number[] }; moves?: WorkoutMove[]; sourceTitle?: string; createdAt: string;
+  schedule: { count: ScheduleCount; start: string; weekdays: number[] }; moves?: WorkoutMove[]; once?: DayExercises[]; sourceTitle?: string; createdAt: string;
 };
 export type BuilderAnswers = { goal: ProgramGoal; level: ProgramLevel; days: ScheduleCount; equipment: Equipment; lengthMinutes: SessionLengthMinutes; weekdays?: number[]; sourceTitle?: string };
 export type BuilderContext = { today: string; sessionsLast28Days: number | null; activeProgram: ProgramDoc | null; legacyStrength: StrengthProgram | null; schedule: Schedule | null; healthConnected: boolean };

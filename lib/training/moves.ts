@@ -40,6 +40,7 @@ export type PlannedMoves = { after: WorkoutMove[]; names: string[]; weeks: numbe
 export type NoMove = { reason: string; name?: string; day?: string };
 
 export const NO_WORKOUT = "No workout is planned on that day.";
+export const NOT_STORED = "This phone could not store the change. Free some space and try again.";
 const OWN_DAY = "Each workout needs a day of its own.", ALREADY = "The workout is on that day already.";
 const weekday = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
 
