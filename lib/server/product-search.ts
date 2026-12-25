@@ -7,12 +7,13 @@ import { APP_NAME } from "@/lib/brand";
 import { HttpError } from "@/lib/server/auth";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { loadShoppingRuleContext } from "@/lib/server/shopping-rule-marks";
-import { besides, promisedBy } from "@/lib/shopping/name-claims";
+import { besides, namesFood, promisedBy } from "@/lib/shopping/name-claims";
+import { LEFT_OPEN, type OpenFood } from "@/lib/shopping/known-words";
 import { flavourOfKind, lookedFor, ofItsKind, ofItsKindIn } from "@/lib/shopping/own-kind";
 import { avoidedIn, contentsOf, inIt, personal, refused, wanted } from "@/lib/shopping/product-words";
 import { minorUnits, type ProductAnswer, type ProductHit, type ProductQuery } from "@/lib/shopping/products";
 import { withShoppingRuleMarks, type ShoppingRuleContext } from "@/lib/shopping/rule-marks";
-import { LEFT_OPEN, openIn, type OpenFood } from "@/lib/shopping/unsaid-contents";
+import { openIn } from "@/lib/shopping/unsaid-contents";
 
 export const SHOP_ORIGIN = "https://mcp.shop.com/", SHOP_IMAGES = "https://cdn.shopify.com";
 export const SHOP_BUDGET_MS = 8_000;
@@ -61,10 +62,10 @@ function offerOf(raw: unknown, fits: (price: ProductHit["price"]) => boolean, { 
     if (!page || availability?.available === false || placement || refused(`${data.title} ${kind}`)) return [];
     const image = [...media ?? [], ...data.media ?? []].find((m) => (m.type ?? "image") === "image" && httpsUrl(m.url)?.origin === SHOP_IMAGES), host = page.hostname.replace(/^www\./, "");
     // The title of a variant is mostly its options in one line. What is more in it has no name, so nobody knows what it is about.
-    const more = (variant.data.title ?? "").split(" / ").filter((one) => one && one !== data.title && !options.includes(one)), all = [...kinds, ...more.map((label) => ({ of: "", label }))];
+    const more = (variant.data.title ?? "").split(" / ").map((one) => one.replace(data.title, " ").trim()).filter((one) => one && !options.includes(one)), all = [...kinds, ...more.map((label) => ({ of: "", label }))];
     const said = [data.title, ...(variant.data.title ? [variant.data.title] : []), ...options], about = [...new Set([wordsOf(data.description), wordsOf(description)])], promises = promisedBy(data.title, all), its = ofItsKind(data.title, promises), shop = plain(seller?.name ?? "", 60);
     return [{ id, title, kind: kind || null, shop: shop || host, host, url, price, image: image?.url ?? null,
-      said: said.map((name) => besides(name, promises)), kinds: [its.name, ...all.map(({ label }) => flavourOfKind(ofItsKind(label, promises).name, its.own, promises))],
+      said: said.map((name) => besides(name, promises)), kinds: [its.name, ...all.flatMap((one) => [ofItsKind(one.label, promises).name, namesFood(one)].map((words) => flavourOfKind(words, its.own)))],
       contents: about.flatMap((text) => read(ofItsKindIn(text, its.own, promises))), ...openIn({ said, query, about, promises }) }];
   });
   const first = offers.find((o) => fits(o.price)) ?? offers[0] ?? null;

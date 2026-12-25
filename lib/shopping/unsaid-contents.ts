@@ -1,22 +1,10 @@
 /** What a shop leaves open. It sends no label, so "Croissants" does not say that there is wheat, milk and egg in it, and no list of dishes is ever complete.
  *  So for somebody who may not eat one of these foods it is the other way round: the name has to say that the product is free of it (`name-claims.ts`).
  *  Not asked of a thing that nobody eats, a plain single food and a supplement that never has it. These are closed lists: every word of the name is known here, or the shop is asked. The description never clears a product, it only makes one doubtful. */
-import { allKnown, COUNT, has, MASS, only, VOLUME } from "@/lib/shopping/known-words";
+import { allKnown, COUNT, has, LEFT_OPEN, MASS, only, type OpenFood, VOLUME } from "@/lib/shopping/known-words";
 import { textOf } from "@/lib/shopping/product-words";
+import { warnedOf } from "@/lib/shopping/shop-warnings";
 
-/** `food` is the word the food rules judge, `called` the one a person reads, and `says` what in "gluten free, vegan" speaks of it. */
-export const LEFT_OPEN = [
-  { food: "wheat", called: "gluten", says: /\bgluten|\bGF\b|\bgrain[\s-]?(?:free|less)\b/i },
-  { food: "milk", called: "milk", says: /\bdairy|\bmilk|\bvegan\b/i },
-  { food: "egg", called: "egg", says: /\beggs?\b|\bvegan\b/i },
-  { food: "fish", called: "fish", says: /\bfish\b|\bvegan\b/i },
-  { food: "shrimp", called: "shellfish", says: /\bshellfish\b|\bvegan\b/i },
-  { food: "almond", called: "nuts", says: /\bnuts?\b/i },
-  { food: "peanut", called: "peanuts", says: /\bpeanuts?\b|(?<!\btree\s)\bnuts?\b/i },
-  { food: "soy", called: "soy", says: /\bsoya?\b/i },
-  { food: "sesame", called: "sesame", says: /\bsesame\b/i },
-] as const;
-export type OpenFood = (typeof LEFT_OPEN)[number]["food"];
 const ALL = LEFT_OPEN.map(({ food }) => food), EVERYDAY = "default\\stitle|title|premium|quality|new|of|the";
 
 /** Things that nobody eats. The name of a food is only here as a part of the name of a thing: "Pizza Cutter", "Protein Shaker". */
@@ -72,7 +60,7 @@ const MADE_WITH = /\b(?:bread(?:ed|ing)|batter(?:ed)?|\w*crumbs?|flour|dough|pie
 const A_DISH = /\b(?:gratin|mash(?:ed)?|(?:twice|stone)?-?\s?baked|cream(?:ed|y)|pudding|puffs?|crisps|chips|crackers?|granola|clusters|shortbread|lattes?|milk tea|spread|dips?|naan|gnocchi|benedict|scrambled|omelett?es?|genmaicha|bowls?|\w*bread|pasta|noodles|salad|soups?|serves \d+|side dish|steakhouse|bars?|balls|wraps?|rolls|sandwich(?:es)?|pizza|tacos?|burritos?|curry|stew|fritters?|latkes|hash|wedges|fries|croquettes|risotto|sushi|pilaf|paella|biryani|desserts?)\b/i, GOES_WITH = /\b(?:for|in|into|your|any|goes|great|perfect\w*|lovely|ideal|use[ds]?|add|serve|enjoy|recipes?|over|try|make|makes|with fish)\b/i;
 const isDish = (about: string) => about.split(/[.!?;|•]/).some((said) => A_DISH.test(said) && !GOES_WITH.test(said));
 /** Meat and fish count only when the shop calls them raw, and only when every word that it says of them is known here. "Chicken Breast 1 lb" can be "fully cooked, with a Korean glaze". */
-const MEAT = /\b(?:chicken|beef|turkey|pork|lamb|steaks?|salmon|cod)\b/i, RAW = /\b(?:raw|uncooked)\b/i, OF_RAW_MEAT = only("boneless|skinless|skin[\\s-]?on|bone[\\s-]?in|raw|uncooked|fresh(?:ly)?|frozen|chilled|never|keep|kept|refrigerated?|thaw(?:ed)?|cook|thoroughly|before|eating|to|an?|and|or|with|without|internal|temperature|of|degrees|f|c|usda|grade|choice|prime|select|grass|grain|fed|finished|pastures?|raised|free|range|cage|organic|natural(?:ly)?|no|antibiotics?|hormones?|added|ever|family|farms?|farmed|local(?:ly)?|sourced|wild|caught|hand|cut|trimmed|lean|fat|extra|tender|juicy|marbled|marbling|average|approx(?:imately)?|weigh[ts]?|weight|about|each|per|pieces?|lbs?|vacuum|sealed|individually|wrapped|packed|packs?|product|usa|ships?|shipped|delivered|on|dry|ice|the|our|is|are|this|these|it|for|your|from|in|use|within|days?|months?|freezer|fridge|store|high|protein|great|perfect|ideal|grill(?:ing)?|roast(?:ing)?|premium|quality|butcher|animals?|birds?|humanely|sold|by|size|sizes|vary|large|small|whole|single|source");
+const MEAT = /\b(?:chicken|beef|turkey|pork|lamb|steaks?|salmon|cod)\b/i, RAW = /\b(?:raw|uncooked)\b/i, OF_RAW_MEAT = only("all|at|sea|flash|air|dry|aged|day|butchers?|blend|harvested|hatched|ranch|\\d+/\\d+|alaskan?|vermont|texas|iowa|kansas|nebraska|montana|colorado|california|maine|norway|norwegian|scotland|scottish|ireland|irish|canadian?|australian?|new\\szealand|american?|usa?|boneless|skinless|skin[\\s-]?on|bone[\\s-]?in|raw|uncooked|fresh(?:ly)?|frozen|chilled|never|keep|kept|refrigerated?|thaw(?:ed)?|cook|thoroughly|before|eating|to|an?|and|or|with|without|internal|temperature|of|degrees|f|c|usda|grade|choice|prime|select|grass|grain|fed|finished|pastures?|raised|free|range|cage|organic|natural(?:ly)?|no|antibiotics?|hormones?|added|ever|family|farms?|farmed|local(?:ly)?|sourced|wild|caught|hand|cut|trimmed|lean|fat|extra|tender|juicy|marbled|marbling|average|approx(?:imately)?|weigh[ts]?|weight|about|each|per|pieces?|lbs?|vacuum|sealed|individually|wrapped|packed|packs?|product|usa|ships?|shipped|delivered|on|dry|ice|the|our|is|are|this|these|it|for|your|from|in|use|within|days?|months?|freezer|fridge|store|high|protein|great|perfect|ideal|grill(?:ing)?|roast(?:ing)?|premium|quality|butcher|animals?|birds?|humanely|sold|by|size|sizes|vary|large|small|whole|single|source");
 /** The plain single food that this is, if it is one: "Brown Rice 5 lb", "Extra Virgin Olive Oil 500 ml". "Mango 6 pack" can be bars, and "Mango 500 ml" ice cream. */
 function plainName(title: string) {
   const without = (sizes: RegExp) => title.replace(/\bgluten[\s-]free\b/gi, " ").replace(sizes, " ").replace(/[\s,()–-]+/g, " ").trim(), all = without(SIZE), name = POURED.test(all) || COUNTED.test(all) ? all : without(WEIGHED);
@@ -119,27 +107,10 @@ function supplement(said: readonly string[], about: string): readonly OpenFood[]
   return [...[...found, ...NAMED.filter(({ name }) => name.test(listed))].flatMap(({ open }) => open), ...(SOFT.test(words) ? ["soy", "peanut", "fish"] as const : []), ...(/\binstant/i.test(about) ? ["soy"] as const : []), ...(PRESSED.test(words) && !A_LOOSE.test(words) && !SOFT.test(words) ? ["milk"] as const : []), ...(/\bcollagen\b/i.test(words) && /\b(?:multi|types?|complex|joint)\b/i.test(words) ? ["egg"] as const : [])];
 }
 
-/** "This is not for people with celiac disease", also when the name says "gluten free": a trace is enough for them. "Does not contain wheat, so it is safe for celiacs" warns nobody. */
-const NOBODY = /\b(?:do(?:es)?(?:\snot|n['’]t)\s(?:contain|use|have)|not\sonly)\b/gi;
-const NOT = /\b(?:not|never|cannot|avoid|unsuitable|unsafe|risk|caution|beware|warning|discretion|consult|ask|contact|speak)\b|n['’]t\b/i, COELIAC = /\bco?eliacs?\b/i, ALLERGIC = /\ballerg(?:y|ies|ics?|ens?)\b/i, FREE_PLACE = /[\s-]free\s(?:\w+\s)?(?:environment|facilit(?:y|ies)|kitchens?|bakery|factory|zone)\b/i;
-const NEAR = /\bcross[\s-]?conta(?:m\w*|cts?)\b|\b(?:shared|same)\s(?:\w+\s)?(?:kitchens?|facilit(?:y|ies)|equipment|lines?|bakery|factory|fryers?|oil|machines?)\b|\b(?:alongside|next\sto|also\s(?:mak|bak|handl|process|produc)\w*)\s(?:[\w-]+\s){0,3}(?:regular|normal|standard|traditional|conventional|classic|other|non)\b|\bnon[\s-](?:vegan|gluten[\s-]free|gf)\b(?!\s(?:friends?|famil(?:y|ies)|guests?|eaters?|people|kids|partners?|husbands?|crowds?))|\b(?:same|shares?|shared)\s(?:[\w-]+\s){0,2}(?:ovens?|pots?|oil|grills?|slicers?|cutters?|scoops?|toasters?|rooms?|air|space|table|surfaces?|lines?)\b|(?<![\s-]free\s)\b(?:facility|kitchen|bakery|factory|room)\s(?:where|as|with\s(?:our|other|all|regular|normal))\b|\bmay\s(?:also\s)?contain\s(?:\w+\s)?allergens\b|\b(?:all|major|common|other|these|main|top\s\w+)\s(?:\w+\s)?allergens\b|\b(?:choose|select|pick|tick)\s(?:the\s|our\s)?(?:vegan|gf|\w+[\s-]free)\b/i, KEPT_AWAY = /\b(?:avoid|prevent|eliminat|no|none\sof|without|against|free\sfrom|free\sof|do(?:es)?(?:\snot|n['’]t)\s(?:contain|use|have))\w*\s(?:\w+\s){0,4}(?:cross|shared|same|allergens)\b/i, STILL = /\b(?:not|cannot|unable|guarantee|although|though|however|but|possib\w*|may|might|can|try|trying|best|still)\b|n['’]t\b/i;
-/** "Our kitchen works with flour", "flour in the air", but not "we use a rice flour blend". And "Celiac safe? Unfortunately not." */
-const SAFE_FLOUR = /\b(?:rice|almond|oat|corn|coconut|potato|tapioca|chickpea|cassava|buckwheat|sorghum|quinoa|teff|millet|free)\s(?:\w+\s)?flours?\b/gi, FLOUR = /\bflour\b/i, ITS_PLACE = /\b(?:kitchens?|baker\w*|facilit\w*|air|dust\w*|work\w*|surfaces?|handle\w*|process\w*|use[sd]?|ingredients?|contains?|rolled|tossed)\b/i, ASKED = /\bco?eliac[^.!?]{0,30}[?:–-]\s*(?:(?:unfortunately|sadly|sorry|currently),?\s)*(?:no|not)\b/i;
-/** Whom the shop itself warns. That stands above what the name promises. */
-function warnedOf(about: readonly string[]): readonly OpenFood[] {
-  const all = about.map(textOf).join(". "), out = new Set<OpenFood>(ASKED.test(all) ? ["wheat"] : []);
-  for (const said of all.split(/[.!?;|•]\s+/)) {
-    const words = said.replace(NOBODY, " "), warns = NOT.test(words);
-    if ((warns && (ALLERGIC.test(words) || FREE_PLACE.test(words))) || (NEAR.test(words) && (!KEPT_AWAY.test(said) || STILL.test(words)))) return ALL;
-    if ((warns && COELIAC.test(words)) || (ITS_PLACE.test(words) && FLOUR.test(words.replace(SAFE_FLOUR, " ")))) out.add("wheat");
-  }
-  return [...out];
-}
-
 /** `open`: the foods that can be in this product without a word of it. `warned`: those that the shop warns of, whatever the name says. `said`: its title, then its flavour and options. `about`: what the shop writes of it. `promises`: what its name says that is not in it. */
 export function openIn({ said, query, about, promises }: { said: readonly string[]; query: string; about: readonly string[]; promises: string }): { open: OpenFood[]; warned: readonly OpenFood[] } {
   const names = said.slice(0, 12).map((words) => words.slice(0, 300).trim()), text = about.map(textOf).join(" ");
   if (!names.length || notEaten(names, query, text)) return { open: [], warned: [] };
   const open = plainFood(names, query, text) ?? supplement(names, text) ?? ALL;
-  return { open: LEFT_OPEN.filter(({ food, says }) => open.includes(food) && !says.test(promises)).map(({ food }) => food), warned: warnedOf(about) };
+  return { open: LEFT_OPEN.filter(({ food, says }) => open.includes(food) && !says.test(promises)).map(({ food }) => food), warned: warnedOf(about, names[0]) };
 }
