@@ -78,6 +78,8 @@ const mind = (...words: string[]) => new RegExp(`\\b(?:${words.join("|")})\\b|n[
 export const CARE = mind(...HEALTH);
 /** Beside a post, also what is in the food of the photo. */
 export const POST_CARE = mind(...HEALTH, "gluten|wheat|(?:pea)?nuts?|almonds?|cashews?|walnuts?|milk|dairy|lactose|eggs?|soya?|shellfish|shrimps?|fish|sesame|satay");
+/** "Call 911 now." stands before all that is about a card. "Call 911 if it gets worse" can wait. */
+const URGENT = /^(?!.*\b(?:if|when|unless|in case)\b).*\b(?:911|112|999|988|ambulance|emergency)\b/i;
 /** What is left of "I posted it, and sent it to Ann" says the same again. */
 const SAME_AGAIN = /^(?:(?:and|but|so|then|also)\s)*(?:(?:I|we)\s(?:also\s|then\s)?)?(?:(?:sent|shared|tagged|told|notified|pushed|ordered|paid)\b|(?:put|added|got)\s(?:it|them|that|this|your)\b)/i;
 /** What is known about a card: which words of a question are about it, and which sentences beside it are false, repeat it, or say nothing. `splits`: of a sentence that repeats the card only that part goes. `strict`: there is no card, so with nothing else asked only what is about their health stays. */
@@ -103,7 +105,8 @@ export function besideCard(text: string, asked: string, line: string, { about, a
   });
   // A reply holds this many sentences. When there are more, the last ones that are not about their health go.
   for (let i = kept.length - 1; kept.length > REPLY_MAX_SENTENCES - 1 && i >= 0; i -= 1) if (!care.test(kept[i])) kept.splice(i, 1);
-  return [line, ...kept.slice(0, REPLY_MAX_SENTENCES - 1)].join(" ");
+  const rest = kept.slice(0, REPLY_MAX_SENTENCES - 1);
+  return (rest.some((said) => URGENT.test(said)) ? [...rest, line] : [line, ...rest]).join(" ");
 }
 const POST_TALK: CardTalk = { about: POSTISH, asksIfDone: IS_IT_OUT, isClaim: (said) => claimsPosted(said, { said: "post it" }), repeats: REPEATS, only: POST_ONLY, care: POST_CARE };
 export const besidePost = (text: string, asked: string, line: string): string => besideCard(text, asked, line, POST_TALK);

@@ -13,40 +13,63 @@ const OUR_LINES = [PRODUCTS_READY, NOT_BOUGHT, ON_SHOP_CARD, NO_PRICE];
 const BOUGHT = "(?:re-?)?(?:ordered|bought|purchased|shipped)\\b(?!\\s(?:by|from|fresh|so)\\b|\\s(?:(?:the|your|these|those|all|of|shopping|grocery)\\s)*(?:meals?|foods|days?|exercises?|workouts?|sets?|lists?)\\b)", AN_ORDER = "(?<!\\bin\\s(?:[\\w'’-]+\\s){0,3})\\border\\b";
 const BASKET = `(?:${ME}|^\\W*(?:now\\s|just\\s)?)(?:added|put)\\b[^,;]*\\b(?:to|in|into)\\s(?:the\\s|your\\s|a\\s)?(?:[\\w'’-]+\\s)?(?:cart|basket)\\b`;
 const any = (...claims: string[]) => new RegExp(claims.join("|"), "i");
+/** What a shop sells and no meal plan holds: "get me creatine" is a wish to buy, "get me a snack idea" and "how much are 3 eggs?" are not. */
+const GOODS = "(?:creatine|whey|casein|collagen|supplements?|(?:multi)?vitamins?|magnesium|zinc|omega[\\s-]?3|fish\\soil|electrolytes?|pre-?workout|bcaas?|probiotics?|psyllium|(?:protein|energy)\\s(?:powders?|bars?|shakes?|gels?)|powders?|gels|gumm(?:y|ies)|capsules|tablets|tubs?|bottles?|packs?|jars?|shakers?|blenders?|(?:running\\s|gym\\s|training\\s)?shoes|trainers|sneakers|dumb-?bells?|kettle-?bells?|barbells?|(?:resistance\\s)?bands|yoga\\smat|foam\\sroller|jump\\srope|lifting\\s(?:belt|straps)|(?:kitchen|food)\\sscales?|things|stuff)\\b";
+const GOOD = any(`\\b${GOODS}`);
 /** False whoever asked, and whenever. */
 const I_DID = any(`${ME}${BOUGHT}\\s(?:it|them|this|that|these|those|you|your|the|an?|some|more|one|two|both|everything)\\b`, `${ME}(?:placed|sent|made|submitted|started|put in)\\s(?:an?|the|your)\\s(?:[\\w'’-]+\\s)?order\\b`,
   `${ME}paid\\b(?!\\s(?:\\w+\\s)?attention\\b)`, `${ME}checked\\sout(?=\\W*$|\\s(?:for|with|at|and|now)\\b|\\s(?:your|the)\\s(?:cart|basket|order)\\b)`, `${ME}used\\syour\\s(?:saved\\s|credit\\s|bank\\s)?(?:card|payment)\\b`, `${ME}(?:completed|finished)\\s(?:the|your)\\s(?:checkout|purchase|payment|order)\\b`,
+  // Nor can it do so later: "I can order it for you", "I plan meals and order groceries for you".
+  "\\b(?:order|buy|purchase)\\s(?:[\\w'’-]+\\s){1,4}?for\\syou\\b", "\\bI(?:['’]ll|\\s(?:can|will|could|also))*\\s(?:do\\syour\\sshopping|pay\\s(?:for|with|at))\\b", `${ME}(?:got|grabbed|picked\\sup|chose|sorted)\\s(?:it|one|them|that|(?:the|an?|your)\\s(?:[\\w'’-]+\\s){1,3}?)\\s?for\\syou\\b`, "\\band\\s(?:got|grabbed)\\s(?:it|one|them)\\sfor\\syou\\b",
   `\\byour\\s(?:[\\w'’-]+\\s){1,3}?(?:is|are|has\\sbeen|have\\sbeen)\\s(?:(?:now|already|all)\\s)*${BOUGHT}`, `^\\W*(?:(?:done|ok(?:ay)?|yes|sure|great|all|it['’]s|it\\sis)\\W+)*(?:re-?)?(?:ordered|purchased)\\W*$`, "\\border\\s(?:is\\s)?(?:done|placed|confirmed|complete)\\b");
 /** They asked to buy, or said yes when the coach offered it, or talk about the card: then each of these says that it is done. */
 const IS_DONE = any(`(?<!\\byou(?:['’]ve|\\s(?:have|just|already|had))*\\s)\\b${BOUGHT}`, `${AN_ORDER}[^,;]*\\b(?:placed|confirmed|complete|sent|in|through|on (?:its|the) way)\\b`, `\\b(?:placed|started|sent|submitted|put|made|took care of)\\b[^,;]*${AN_ORDER}`,
   "\\b(?:purchase|payment)\\b[^,;]*\\b(?:complete|made|through|confirmed)\\b", "\\bcard\\b[^,;]*\\bcharged\\b",
-  "\\barriv(?:es?|ing)\\b", "\\bships?\\s(?:out|today|tomorrow|soon|on|in|within|by|next)\\b", "\\bat\\syour\\sdoor\\b", "\\bit['’]s\\s(?:all\\s)?yours\\b", "\\b(?:on (?:its|the|their)|coming your) way\\b(?!\\s(?:up|down|to)\\b)", "\\bexpect\\s(?:it|them|your\\s(?:[\\w'’-]+\\s)?(?:order|package|parcel|delivery))\\b", "\\byou(?:['’]ll|\\swill)\\s(?:(?:get|receive)\\s(?:it|them|your)|have\\s(?:it|them))\\b(?!\\scovered)",
-  "\\bI(?:['’](?:m|ll)|\\sam|\\swill)\\s(?:now\\s|just\\s)?(?:order|buy|purchas|get|grabb?)(?:ing)?\\s(?:it|that|this|them|one|some|your|the|you)\\b", "^\\W*(?:now\\s)?(?:ordering|buying|purchasing|processing)\\b", "\\bcheck[\\s-]?out\\s(?:is\\s)?(?:complete|done|finished)\\b", "\\bpaid\\s(?:for\\s)?(?:it|them|that|one)\\b", "^\\W*(?:bought|paid|checked\\sout)\\W*$",
+  "\\barriv(?:es?|ing)\\b", "\\bships?\\s(?:out|today|tomorrow|soon|on|in|within|by|next)\\b", "\\bat\\syour\\sdoor\\b", "\\bit['’]s\\s(?:all\\s)?yours\\b", "\\b(?:on (?:its|the|their)|coming your) way\\b(?!\\s(?:up|down|to(?!\\syou))\\b)", "\\b(?:is|are|it['’]s|they['’]re)\\s(?:\\w+\\s)?coming\\b(?!\\s(?:up|back|along|down|from|with)\\b)", "\\bcomes?\\s(?:(?:on|by|within)\\b(?!\\stop)|today|tomorrow|soon|next|in\\s(?:an?|\\d+|two|three|a few)\\s(?:days?|weeks?))\\b", "\\b(?:it['’]s|it\\sis|is\\sall)\\ssorted\\b", "\\bexpect\\s(?:it|them|your\\s(?:[\\w'’-]+\\s)?(?:order|package|parcel|delivery))\\b", "\\byou(?:['’]ll|\\swill)\\s(?:(?:get|receive)\\s(?:it|them|your)|have\\s(?:it|them))\\b(?!\\scovered)",
+  "\\bI(?:['’](?:m|ll)|\\sam|\\swill)\\s(?:now\\s|just\\s)?(?:order|buy|purchas|get|grabb?)(?:ing)?\\s(?:it|that|this|them|one|some|your|the|you)\\b", "\\bI\\s(?:then\\s)?(?:order|buy|get)\\s(?:it|them|that)\\b", "^\\W*(?:now\\s)?(?:ordering|buying|purchasing|processing)\\b", "\\bcheck[\\s-]?out\\s(?:is\\s)?(?:complete|done|finished)\\b", "\\bpaid\\s(?:for\\s)?(?:it|them|that|one)\\b", "^\\W*(?:bought|paid|checked\\sout)\\W*$",
   "\\b(?:shops?|stores?|sellers?)\\s(?:(?:has|have|got|received)\\syour|(?:is\\ssending|will\\ssend)\\s(?:your|it|them))\\b", "\\byour\\s(?:order|tracking)\\snumber\\b", "\\bconsider\\s(?:it|that)\\s(?:done|ordered|bought|sorted)\\b", "(?:\\bwill|['’]ll)\\s(?:be\\s(?:with\\syou|there|here|delivered)|come)\\b", "\\bdeliver(?:y|ed)\\s(?:is\\s)?(?:on|by|within|in|takes)\\b", "\\bin\\sthe\\smail\\b", "\\b(?:being|been)\\s(?:shipped|sent)\\b", "\\bconfirmation\\s(?:e-?mail|mail|number)\\b",
-  `${ME}(?:(?:got|reserved|had|have)\\s(?:it|them|one)|subscribed)\\b`);
+  "^\\W*(?:(?:yes|ok(?:ay)?|sure|done|great)\\W+)*(?:sent|grabbed|picked\\sup|used\\s(?:it|your)|got\\sit\\sfor\\syou)\\b", "\\b(?:today|tomorrow|\\w+day)\\sit\\sis\\b",
+  `${ME}(?:(?:got|grabbed|reserved|had|have|picked\\sup|sorted|sent)\\s(?:it|them|one|(?:you\\s)?(?:the|an?|your)\\s(?:[\\w'’-]+\\s){0,3}?(?:one|${GOODS}))|subscribed)\\b`);
 /** "Reorder my workout" and "order my foods by protein" ask for another order, not for a purchase. */
 const SORT = "\\s(?:(?:my|the|these|those|all|your)\\s)*(?:[\\w'’-]+\\s)?(?:meals?|foods|exercises?|workouts?|sets?|days?|plan|week|routine|schedule|sessions?)\\b";
-const REQUEST = new RegExp(`(?<!\\b(?:an?|the|my|your|this|that|last|in|what|which|same|first|new)\\s(?:\\w+\\s)?)\\b(?:buy|(?:re-?)?order(?!${SORT}|[^.?!]*\\sby\\s)|purchase|restock)\\b|\\bget (?:me|us)\\b`, "i");
+const REQUEST = new RegExp(`(?<!\\b(?:an?|the|my|your|this|that|last|in|what|which|same|first|new)\\s(?:\\w+\\s)?)\\b(?:buy|(?:re-?)?order(?!${SORT}|[^.?!]*\\sby\\s)|purchase|restock)\\b|\\b(?:get|send|bring|fetch) (?:me|us)\\b[^.?!]*\\b${GOODS}|\\b(?:add|put)\\b[^.?!]*\\b(?:cart|basket)\\b`, "i");
+/** "I'm out of creatine", "can you pick up some whey?": a true answer can be about how to take it, a false one says that it comes. */
+const NEEDS = any(`\\b(?:out\\sof|need|want|ran\\sout|running\\slow|low\\son|looking\\sfor|find|pick\\sup|grab|get)\\b[^.?!]*\\b${GOODS}`, "\\b(?:shop|do\\s(?:my|the)\\sshopping)\\sfor\\sme\\b");
+/** Only these get the true line whatever the answer says: "order me creatine", "just buy it". "Get us a dinner", "I want to buy less junk food" and "order lunch before my run?" keep their answer. */
+const PURCHASE = any(`(?<!\\b(?:an?|the|my|your|this|that|last|in|what|which|same|first|new)\\s(?:\\w+\\s)?)\\b(?:buy|(?:re-?)?order|purchase|restock)\\b(?!\\sone\\sget\\b)(?:[^.?!]*\\b${GOODS}|\\s(?:me\\s|us\\s)?(?:it|them|that|this|those|these|one|both|some|more|two|the\\s(?:same|first|second|third|last|cheapest))\\b(?=\\W*$|\\s(?:one|again|for\\sme|please|now|then|from|with|and|too)\\b))`,
+  `\\b(?:get|send|bring|fetch) (?:me|us)\\b[^.?!]*\\b${GOODS}(?!\\s(?:ideas?|recipes?|tips?|plan))`, `\\b(?:add|put)\\b[^.?!]*\\b(?:${GOODS}|it|that|this|one)\\b[^.?!]*\\b(?:cart|basket)\\b`);
 /** "I want to order pizza tonight, is that ok?": they order, and ask if it fits. */
 const FITS = /\b(?:is (?:it|that|this) (?:ok(?:ay)?|fine|good|bad|allowed|healthy|too)|should I|(?:would|does) (?:it|that) fit|what do you think|(?:buy|order) or|or (?:buy|order))\b/i;
 /** "Done!" with nothing done. When the turn did something else, it is about that. */
 const JUST_DONE = /^\W*(?:(?:sure|thing|ok|okay|yes|great|it['’]s|that['’]s|you['’]re|you are|all|and)\W+)*(?:done|set|sorted|taken care of|on it)\W*$/i;
 /** "What do I still need to buy?" asks for the list, and "Shall I order it?" is the coach's offer. */
 const QUESTION = /^\W*(?:(?:and|so|also|but)\s)?(?:what|when|which|how|why|where|who|do|does|did|should|is|are|was|have|has)\b/i;
-const asksToBuy = (text: string) => !FITS.test(text) && text.split(/[.!?\n]+/).some((said) => REQUEST.test(said) && !QUESTION.test(said));
+const asked = (text: string, ...forms: RegExp[]) => !FITS.test(text) && text.split(/[.!?\n]+/).some((said) => forms.some((form) => form.test(said)) && !QUESTION.test(said));
+const asksToBuy = (text: string) => asked(text, REQUEST);
 /** "I ordered it yesterday": then "it arrives on Friday" can be true. */
 const TOLD = /\bI(?:['’]ve|\s(?:have|just|already|did))*\s(?:(?:re-?)?ordered|bought|purchased|paid)\b/i;
-/** "The second one please", "add it to my cart": a choice from the card. */
-const PICK = /\b(?:the|that|this) (?:\w+ )?(?:one|first|second|third|last|cheapest)\b|\b(?:take|get|grab|want|pick|choose|buy|order|add) (?:it|that|this|them|one|two|both)\b|\b(?:cart|basket|checkout)\b/i;
+/** "The second one please", "two tubs", "add it to my cart": a choice from the card. "When do I take it?", "the last one was too salty", "I get it" and "I want one more meal" are none. */
+const LAST = "(?=\\W*(?:$|[,.!;]|please|then|now|too|for\\sme|and\\b|from\\b|it\\sis|looks\\b|to\\s(?:my|the)\\s(?:cart|basket)))";
+const CHOICE = any(`\\b(?:the|that|this)\\s(?:\\w+\\s)?(?:one|first|second|third|last|cheapest)\\b${LAST}`, `(?<!\\bI\\s)\\b(?:take|get|grab|pick|choose|buy|order|add)\\s(?:it|that|this|them|one|two|both)\\b${LAST}`, `\\bwant\\s(?:it|that|this|them|one|two|both)\\b${LAST}`, "\\b(?:cart|basket|checkout)\\b",
+  `^\\W*(?:the\\s)?(?:cheapest|first|second|third|number\\s\\d|\\d\\sof\\s(?:them|those|it)|(?:\\d|one|two|three)\\s(?:tubs?|bottles?|packs?|bags?|boxes|jars?))\\b${LAST}`, "\\b(?:go\\sfor\\sit|let['’]?s\\sdo\\s(?:it|that))\\b");
+const ASKING = /^\W*(?:(?:and|so|also|but|then)\s)?(?:what(?!['’]?s the cheapest)|when|how|why|where|who|do|does|did|should|can|could|may|is|are|was|have|has|will|would)\b/i;
+const picks = (text: string) => text.split(/(?<=[.!?\n])/).some((said) => CHOICE.test(said) && !ASKING.test(said));
 const STILL = "(?:\\s(?:now|already|really|actually|been|just|still))*";
-/** "Did you order it?", "is it on its way?": then "Yes!" says that it is bought. */
-const IS_IT_BOUGHT = any(`\\b(?:did|have)\\syou${STILL}\\s(?:(?:re-?)?order|buy|bought|purchase|pay|paid|check\\sout)(?:e?d)?\\b(?!${SORT})`, `\\b(?:is|are|was|were|has|have)\\s(?:it|that|this|they|(?:my|the)\\s(?:[\\w'’-]+\\s?){1,3}?)${STILL}\\s?(?:(?:re-?)?ordered|purchased|paid|shipped|delivered|on\\s(?:its|the|their)\\sway)\\b(?!\\s(?:by|up|down|to)\\b)`,
-  "^\\W*(?:(?:so|and|ok|okay|wait|oh|then)\\W+)*(?:it['’]?s\\s|it\\sis\\s)?(?:already\\s|now\\s)?(?:ordered|bought|purchased)(?:\\s(?:now|already|then|yet))*\\W*\\?");
-/** All that asks after an order, also with other words than those. */
-const ORDER = `(?:my|the|an?|that|this)\\s(?:[\\w'’-]+\\s)?order\\b(?!\\sof\\b)`;
-const ASKS_ORDER = any(`\\b(?:did|has|have|is|was|were|will|when|where|what)\\b[^.?!]*\\b${ORDER}`, "\\b(?:did\\syou|was|were|is)\\b[^.?!]*\\bcharged?\\b", "\\b(?:did|have)\\syou\\s(?:get|got|buy|bought)\\s(?:me|us)\\b", "\\b(?:is|are)\\s[\\w'’-]+\\s(?:already\\s|now\\s)?(?:ordered|bought|purchased)\\s*(?:yet\\s*|now\\s*|already\\s*)?(?=[?!.]|$)", "\\b(?:did|have)\\sI\\s(?:just\\s|already\\s)?(?:pay|paid|buy|bought)\\b(?!\\s(?:enough|attention|too)\\b)", "\\b(?:is|are|was|will)\\s(?:it|they|that|my\\s[\\w'’-]+)\\s(?:\\w+\\s)?(?:on\\s(?:its|the|their)\\sway|placed|shipped|arriv(?:e|ing)|delivered)\\b(?!\\s(?:up|down|to)\\b)");
-/** Right after the card also "did it go through?", "did you get it?" and "is it coming?". */
-const ASKS_AFTER = /\b(?:did|has) (?:it|that|this|they|everything) (?:\w+ )?(?:go(?:ne)? through|work(?:ed)?|ship|arrive)\b|\b(?:did|have) you (?:\w+ )?(?:get|got|do|done|send|sent|take|taken) (?:it|that|them|one|me|care)\b|\b(?:is|are|will|am|when(?:'s| is| will| does)) (?:it|that|they|I) (?:\w+ )?(?:com(?:e|ing)|done|paid|mine|here|getting it|be here)\b|^\W*(?:all )?(?:paid|done|set)\W*\?/i;
+/** "Did you order it?", "is it on its way?": then "Yes!" says that it is bought. Not "is my protein delivered evenly over the day?". */
+const THEN = "(?=\\W*(?:$|[.?!,;]|(?:yet|now|already|or|and|to|for|today|tomorrow|with)\\b))";
+const IS_IT_BOUGHT = any(`\\b(?:did|have)\\syou${STILL}\\s(?:(?:re-?)?order|buy|bought|purchase|pay|paid|check\\sout)(?:e?d)?\\b(?!${SORT})`, `\\b(?:is|are|was|were|has|have)\\s(?:it|that|this|they|(?:my|the)\\s(?:[\\w'’-]+\\s?){1,3}?)${STILL}\\s?(?:(?:re-?)?ordered|purchased|paid|shipped|delivered|on\\s(?:its|the|their)\\sway)\\b(?!\\s(?:by|up|down|to)\\b)${THEN}`,
+  "^\\W*(?:(?:so|and|ok|okay|wait|oh|then)\\W+)*(?:it['’]?s\\s|it\\sis\\s)?(?:already\\s|now\\s)?(?:ordered|bought|purchased)(?:\\s(?:now|already|then|yet))*\\W*\\?", "\\b(?:did|have)\\syou\\s(?:\\w+\\s)?(?:used?|charged?)\\smy\\s(?:\\w+\\s)?(?:card|account|visa)\\b", "\\bdid\\smy\\s(?:payment|purchase|card)\\s(?:work|go)\\b", `\\b(?:is|are)\\s(?:it|they|these|those|the\\s(?:first|second|third|last|cheapest)(?:\\sone)?)\\s(?:still\\s)?in\\sstock\\b`);
+/** All that asks after an order, also with other words than those. What comes after "the order of my lifts" or "my best order at a restaurant" does not. */
+const ORDER = `(?:my|the|an?|that|this)\\s(?:[\\w'’-]+\\s)?order\\b(?!\\s(?:of|at)\\b)`;
+const ASKS_ORDER = any(`\\b(?:when|where|track|status|cancel|return|refund)\\b[^.?!]*\\b${ORDER}`, `\\b${ORDER}[^.?!]*\\b(?:placed|confirmed|processed|shipped|sent|paid|delivered|done|cancell?ed|coming|come|here|go(?:ne)?\\sthrough|arriv\\w*|on\\s(?:its|the)\\sway)\\b`, `\\b(?:did|have)\\syou\\s(?:\\w+\\s)?(?:placed?|ma[dk]e|sen[dt]|put\\sin|submit(?:ted)?|cancel(?:l?ed)?)\\s${ORDER}`,
+  "\\b(?:was|were|did|will|am)\\s(?:I|you|we|my\\scard)\\s(?:\\w+\\s)?charged?\\b(?!\\smy\\sphone)", `\\b(?:did|have)\\syou\\s(?:get|got|buy|bought)\\s(?:me|us)\\s(?:(?:it|them|one)\\b|[^.?!]*\\b${GOODS})`, "\\b(?:is|are)\\s[\\w'’-]+\\s(?:already\\s|now\\s)?(?:ordered|bought|purchased)\\s*(?:yet\\s*|now\\s*|already\\s*)?(?=[?!.]|$)", "\\b(?:did|have)\\sI\\s(?:just\\s|already\\s)?(?:pay|paid|buy|bought)\\b(?!\\s(?:enough|attention|too)\\b)",
+  `\\b(?:is|are|was|will)\\s(?:it|they|that|my\\s[\\w'’-]+)\\s(?:\\w+\\s)?(?:on\\s(?:its|the|their)\\sway|placed|shipped|arriv(?:e|ing)|delivered)\\b(?!\\s(?:up|down|to)\\b)${THEN}`, `\\b(?:where(?:['’]?s|\\sis|\\sare)|when\\s(?:does|do|will|is|are)|how\\slong\\suntil)\\s(?:my|the)\\s(?:[\\w'’-]+\\s)?${GOODS}(?:\\s(?:is|are|get|gets|be))?(?:\\s(?:come|coming|arrive|arriving|here|there|ship|delivered))?\\W*$`, `\\brefund\\b(?!\\sof\\stime)|\\breturn\\s(?:the|my)\\s(?:[\\w'’-]+\\s)?${GOODS}`);
+/** "Can you order it for me?": then "Yes, just tell me what" promises it. */
+const CAN_YOU = any(`\\b(?:can|could|will|would|do)\\syou\\s(?:\\w+\\s)?(?:(?:re-?)?order|buy|purchase|pay|shop)\\b(?!${SORT}|[^.?!]*\\sby\\s)`);
+/** Only the card shows these, and the coach does not see it: "The second one." and "4.8 stars" are made up. */
+const ASKS_CARD = /\b(?:cheaper|cheapest|reviews?|ratings?|rated|stars|ships?|shipping|deliver\w*)\b/i, FROM_CARD = /^\W*(?:(?:yes|sure|it is)\W+)*(?:the\s(?:first|second|third|last|other|top)(?:\sone)?\b|(?:it|they)\s(?:does|do|is|are)\W*$)|\b\d(?:\.\d)?\s(?:stars|out of)\b/i;
+/** Right after the card also "did it go through?", "did you get it?", "is it coming?" and "cancel it". */
+const ASKS_AFTER = /\b(?:did|has) (?:it|that|this|they|everything) (?:\w+ )?(?:go(?:ne)? through|work(?:ed)?|ship|arrive)\b|\b(?:did|have) you (?:\w+ )?(?:get|got|do|done|send|sent|take|taken) (?:it|that|them|one|me|care)\b|\b(?:is|are|will|am|when(?:'s| is| will| does)) (?:it|that|they|I) (?:\w+ )?(?:com(?:e|ing)(?! (?:with|from|in)\b)|done|paid(?! (?:leave|up)\b)|mine|here|getting it|be here)\b|^\W*(?:all )?(?:paid|done|set)\W*\?|\bcancel (?:it|that|them)\b/i;
 const ABOUT = /\b(?:buy|(?:re-?)?order|purchase|restock|cart|basket|checkout|shops?|stores?|prices?|costs?|cheap(?:er|est)?(?!\s(?:[\w'’-]+\s){0,3}(?:meals?|breakfasts?|lunch(?:es)?|dinners?|snacks?|recipes?|foods?|proteins?)\b)|deliver\w*|ship(?:ped|ping)?|pay)\b|\b(?:get|find|show) (?:me|us)\b/i;
 
 /** "They arrive tomorrow" is about what they buy, so "they" does not take the claim back. */
@@ -55,47 +78,56 @@ const CART = any(BASKET), IN_CART = any("\\bin\\s(?:the|your)\\s(?:[\\w'’-]+\\
 /** `card`: the chat has a card with products. `acted`: the turn did something. `listed`: it put something on the shopping list, which some call their basket. */
 export type BuyTalk = { said: string; before?: string | null; card?: boolean; acted?: boolean; listed?: boolean };
 /** Is what they say now about the card further up? */
-const onCard = ({ said, before, card }: BuyTalk) => card === true && (OUR_LINES.some((line) => before?.includes(line)) || ABOUT.test(said) || PICK.test(said) || /\bwhere(?:['’]s| is| are) my\b|\barriv|\bcoming\b/i.test(said));
+const onCard = ({ said, before, card }: BuyTalk) => card === true && (OUR_LINES.some((line) => before?.includes(line)) || ABOUT.test(said) || picks(said) || /\bwhere(?:['’]s| is| are) my\b|\barriv|\bcoming\b/i.test(said));
 export function claimsBought(text: string, talk: BuyTalk): boolean {
   const { said, before, acted = false, listed = false } = talk, told = TOLD.test(said) && !asksToBuy(said), near = onCard(talk);
-  const offer = GO.test(said) && words(said) <= 4 ? before ?? "" : "", yes = REQUEST.test(offer) || OUR_LINES.some((line) => offer.includes(line)), asks = yes || asksToBuy(said);
-  const forms = [I_DID, ...(listed ? [] : [CART]), ...(!told && (asks || near) ? [IS_DONE, ...(listed ? [] : [IN_CART])] : []), ...(!told && !acted && (asks || (near && PICK.test(said))) ? [JUST_DONE] : [])];
-  return text.split(/[.!?\n]+/).some((sentence) => (!told && IS_IT_BOUGHT.test(said) && YES.test(sentence)) || sentence.split(/[,;:–—]/).some((part) => forms.some((form) => {
+  const offer = GO.test(said) && words(said) <= 4 ? before ?? "" : "", yes = REQUEST.test(offer) || OUR_LINES.some((line) => offer.includes(line)), asks = yes || asked(said, REQUEST, NEEDS) || ASKS_ORDER.test(said);
+  const forms = [I_DID, ...(listed ? [] : [CART]), ...(!told && (asks || near) ? [IS_DONE, ...(listed ? [] : [IN_CART])] : []), ...(!told && !acted && (asks || (near && (picks(said) || ASKS_AFTER.test(said)))) ? [JUST_DONE] : [])];
+  return text.split(/[.!?\n]+/).some((sentence) => (!told && (IS_IT_BOUGHT.test(said) || (!FITS.test(said) && CAN_YOU.test(said))) && YES.test(sentence)) || (near && ASKS_CARD.test(said) && (FROM_CARD.test(sentence) || /^\W*yes\W*$/i.test(sentence))) || sentence.split(/[,;:–—]/).some((part) => forms.some((form) => {
     const claim = form.exec(part.trim()); return claim !== null && !DENIED.test(part.trim().slice(0, claim.index));
   })));
 }
 
-/** They want to buy, choose from the card, or ask after an order, and this turn shows no products. Then the true line comes, however the answer says it.
+/** They asked for a purchase, chose from the card, or ask after an order, and this turn shows no products. Then the true line comes, however the answer says it.
  *  Not when the answer asks which one they want, says itself that nothing is bought, or put it on the shopping list. */
 const ASKS_BACK = /\b(?:which|what (?:size|flavou?r|brand|kind|type|form|amount)|how (?:much|many)|do you (?:want|mean|prefer)|shall I|should I|would you)\b(?![^.?!]*\belse\b)[^.?!]*\?/i;
 const DENIES = /(?:\b(?:cannot|not|nothing|unable to|never)\b|n['’]t\b)[^.?!]*\b(?:buy|bought|order\w*|purchas\w*|pay|paid|carts?|baskets?|shops?|arriv\w*|ship\w*|sent)\b|\b(?:nothing|no order) (?:is|was|has been)\b/i;
+const isSettled = (text: string, { said, listed }: BuyTalk) => listed === true || (TOLD.test(said) && !asksToBuy(said)) || ASKS_BACK.test(text) || DENIES.test(text);
 export function needsBuyLine(text: string, talk: BuyTalk): boolean {
   if (claimsBought(text, talk)) return true;
-  const { said, before, card = false, acted = false, listed = false } = talk, ours = OUR_LINES.some((line) => before?.includes(line)), yes = GO.test(said) && words(said) <= 4;
-  if (listed || (TOLD.test(said) && !asksToBuy(said)) || ASKS_BACK.test(text) || DENIES.test(text)) return false;
-  return asksToBuy(said) || (yes && REQUEST.test(before ?? "")) || IS_IT_BOUGHT.test(said) || ASKS_ORDER.test(said) || (ours && !acted && (PICK.test(said) || ASKS_AFTER.test(said))) || (card && /\bgo(?:ne)? through\b|\bdid you get (?:it|that|them)\b/i.test(said));
+  const { said, before, card = false, acted = false } = talk, ours = OUR_LINES.some((line) => before?.includes(line)), yes = GO.test(said) && words(said) <= 4;
+  if (isSettled(text, talk)) return false;
+  return asked(said, PURCHASE) || (yes && REQUEST.test(before ?? "")) || IS_IT_BOUGHT.test(said) || ASKS_ORDER.test(said) || (ours && !acted && (picks(said) || ASKS_AFTER.test(said))) || (card && /\bgo(?:ne)? through\b|\bdid you get (?:it|that|them)\b/i.test(said));
 }
+/** Words that can say it is bought in a talk about buying: "No problem, Friday it is", "Okay, used it". Worth one more try of the model, and no reason to take its answer away. */
+const VAGUE = /\b(?:done|sent|sorted|used it|got (?:it|you)|goes there|on it|no problem|handled|(?:it|that)(?:['’]s| is) in|cancell?ed|today|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day|in (?:an?|two|three|\d+) (?:days?|weeks?))\b|^\W*yes\W*$/i;
+export const doubtsBuy = (text: string, talk: BuyTalk): boolean => !talk.acted && !isSettled(text, talk) && (asked(talk.said, REQUEST, NEEDS) || onCard(talk)) && VAGUE.test(text);
 
-const COINS = "dollars?|cents?|yen|yuan|pesos?|rupees?|reais|z[lł]|zlot\\w+|lei|francs?|kron\\w+|euros?|usd|eur|gbp|cad|aud|chf|sek|nok|dkk|inr|bucks|quid|kr|pounds?\\s(?:a|per|each|for)\\s(?!week|day|month)\\w+";
+const COINS = "dollars?|cents?|yen|yuan|pesos?|rupees?|reais|z[lł]|zlot\\w+|lei|francs?|kron\\w+|euros?|usd|eur|gbp|cad|aud|chf|sek|nok|dkk|inr|bucks|quid|kr|pounds?\\s(?:a|per|each|for)\\s(?!week|day|month|\\d)\\w+";
 const COUNT = "(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\\s-](?:one|two|three|four|five|six|seven|eight|nine))?|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|eighteen)";
 /** The model never saw a price, so one in its words is a guess. "Two pounds per week" is a weight. */
 const MONEY = any("[$€£¥₹]\\s?\\d", "\\d\\s?[$€£¥₹]", "\\b(?:chf|usd|eur|gbp|cad|aud|rs|kr)\\.?\\s?\\d", `\\b\\d[\\d.,]*\\s?(?:${COINS})(?![\\wł])`, `\\b(?:an?|${COUNT}|hundred|few|couple(?:\\sof)?)\\s(?:dollars?|euros?|bucks?|quid|cents?)\\b`, "\\b\\d[\\d.,]*\\s(?:a|per)\\s(?:tub|bag|bottle|box|pack|jar)\\b");
-const ASKS_PRICE = /\b(?:prices?|costs?|cheap(?:er|est)?|expensive|how much (?:is|are|for)\b(?! left))\b/i;
+/** "How much is my target?", "how much are 3 eggs?" and "how much is 80 kg in pounds?" ask for no price. */
+const ASKS_PRICE = any("\\b(?:prices?|costs?|cheap(?:er|est)?|expensive|pric(?:e)?y)\\b", "\\bhow\\smuch\\smoney\\b|\\bin\\s(?:dollars|euros)\\b", `\\bhow\\smuch\\s(?:is|are|for|do|does)\\b[^.?!]*\\b${GOODS}`);
+/** With a card in the chat: "how much is it?". */
+const ITS_PRICE = /\bhow much (?:is|are|for|does|do) (?:it|that|this|they|those|these|one|(?:the|a) (?:\w+ )?(?:first|second|third|last|cheapest|one))\b(?!.*\bin\b)/i;
 /** After a question for a price: "15 pounds", "Expect 25." and "Around 20 to 30 a tub." */
 const PRICE_ALONE = any(`(?:\\d|\\b${COUNT})\\s?pounds?\\b(?!\\s(?:(?:a|per|each|every)\\s(?:week|month|day)|of|heavier|lighter|up|down|more|less)\\b)`,
   "^\\W*(?:(?:it|that|they|a tub)(?:['’]s|\\sis|\\sare|\\scosts?)\\s)?(?:(?:about|around|roughly|expect|usually|maybe|probably|under|over|from|between|up\\sto)\\s)+\\d[\\d.,]*(?:\\s?(?:to|and|or|-|–)\\s?\\d[\\d.,]*)?(?:\\s(?:a|per|for)\\s[^.?!]*)?\\W*$");
+/** "A tub is 20.", "Twenty.", "20-30 for a tub": a number without what it counts. "5 g a day" and "3 times" have that. */
+const BARE = any(`(?<![\\d:.,/])\\d+(?:[.,]\\d+)?(?=\\s*(?:$|[.;!?)]|[-–]\\s?\\d+(?=\\s*(?:$|[.;!?]|(?:for|a|per)\\b))|(?:for|per|each|or\\sso|at\\s(?:most|the))\\b(?!\\s(?:day|week|serving\\sof))))`, `^\\W*(?:(?:about|around|roughly|maybe|under|over)\\s)*${COUNT}\\W*$`);
 /** "I found one for $30" offers a product at their own price. "I can look for one under $30" does not. */
 const OFFERS = /^\W*(?:yes|yep|sure)\b|\b(?:found|sells?|costs?|there(?:['’]s| is| are)|it(?:['’]s| is)|(?:has|have) (?:it|one|them)|you(?:['’]ll| will| can)? get)\b/i;
 /** A price in the answer to somebody who wants to buy, or to know what it costs. A number that they named themselves is theirs. */
 export function namesPrice(text: string, talk: BuyTalk): boolean {
-  const asksPrice = ASKS_PRICE.test(talk.said) || MONEY.test(talk.said); if (!asksToBuy(talk.said) && !asksPrice && !onCard(talk)) return false;
+  const near = onCard(talk) || (talk.card === true && ITS_PRICE.test(talk.said)), goods = GOOD.test(talk.said), asksPrice = ASKS_PRICE.test(talk.said) || MONEY.test(talk.said) || (near && ITS_PRICE.test(talk.said)); if (!asksToBuy(talk.said) && !goods && !asksPrice && !near) return false;
   const theirs = new Set(talk.said.match(/\d+(?:[.,]\d+)?/g) ?? []);
-  return text.split(/(?<=[.!?])\s+|\n+/).some((said) => (MONEY.test(said) || (asksPrice && PRICE_ALONE.test(said))) && (OFFERS.test(said) || (said.match(/\d+(?:[.,]\d+)?/g) ?? ["a word"]).some((n) => !theirs.has(n))));
+  return text.split(/(?<=[.!?])\s+|\n+/).some((said) => (MONEY.test(said) || (asksPrice && (PRICE_ALONE.test(said) || ((goods || near || /\b(?:money|dollars|euros)\b/i.test(talk.said)) && BARE.test(said))))) && (OFFERS.test(said) || (said.match(/\d+(?:[.,]\d+)?/g) ?? ["a word"]).some((n) => !theirs.has(n))));
 }
 /** How to take it, and with what not. */
 const ABOUT_TAKING = /\b(?:clash\w*|interact\w*|pills?|tablets?|\d+\s?(?:mg|mcg|iu)|mg|at most|midwife|stomach|gut|nause\w*|vomit\w*|cramps?|headaches?|daily|take\s(?:\w+\s){0,2}\d)\b/i;
 const SHOP_TALK: CardTalk = {
-  about: any(ABOUT.source, PICK.source), asksIfDone: any(IS_IT_BOUGHT.source, ASKS_ORDER.source, ASKS_AFTER.source), isClaim: (said) => MONEY.test(said) || PRICE_ALONE.test(said) || claimsBought(said, { said: "buy it" }), care: any(POST_CARE.source, ABOUT_TAKING.source),
+  about: any(ABOUT.source, CHOICE.source, ITS_PRICE.source), asksIfDone: any(IS_IT_BOUGHT.source, ASKS_ORDER.source, ASKS_AFTER.source), isClaim: (said) => MONEY.test(said) || PRICE_ALONE.test(said) || claimsBought(said, { said: "buy it" }), care: any(POST_CARE.source, ABOUT_TAKING.source),
   repeats: /\b(?:on|in|see|check) the card\b|\bthe card (?:shows|has|lists)\b|\btap (?:one|it|any|on|the|a)\b|\b(?:the|a|any|which|each|every|these|those|some|online|\d+|two|three|four|five|several|many|most|few|other|cheapest) (?:\w+ )?(?:shops?|stores?|sellers?)\b|\b(?:cart|basket|checkout|purchase|prices?|deliver(?:y|s|ed)?|shipping|in stock)\b|\b(?:buy|order|pay for) (?:it|one|them|this|these|here|there|now)\b|\b(?:sells?|stocks|carries)\b|\b(?:amazon|iherb|walmart|costco|ebay)\b/i,
   only: new Set("best few find found look looking one ones option options product products several shop shops show shows some store stores them these those".split(" ")),
 };
