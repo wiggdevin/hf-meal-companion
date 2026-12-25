@@ -1,6 +1,6 @@
 import { AccountChanged, accountFetch, accountJson, type AccountHandle } from "@/lib/device/account";
 import { jsonInit } from "@/lib/shopping/client-http";
-import type { ProductAnswer, ProductHit, ProductQuery } from "@/lib/shopping/products";
+import { minorUnits, type ProductAnswer, type ProductHit, type ProductQuery } from "@/lib/shopping/products";
 
 export const SHOPS_FAILED = "Shops cannot be searched right now. Check your connection and try again.";
 /** What the shops have now. Nothing of it is kept: a price is only true at the moment it is asked for. */
@@ -15,9 +15,10 @@ export async function askShops(h: AccountHandle, query: ProductQuery): Promise<P
   throw new Error(said ?? SHOPS_FAILED);
 }
 
-const money = (amount: number, currency: string, small: boolean): string => {
-  const form = new Intl.NumberFormat("en-US", { style: "currency", currency });
-  return form.format(small ? amount / 10 ** (form.resolvedOptions().maximumFractionDigits ?? 2) : amount);
+/** With the digits that the shops count by, not those of the browser, which rounds some currencies. */
+const money = (amount: number, currency: string): string => {
+  const digits = String(minorUnits(currency)).length - 1;
+  return new Intl.NumberFormat("en-US", { style: "currency", currency, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(amount);
 };
-export const priceOf = ({ price }: Pick<ProductHit, "price">): string => money(price.amount, price.currency, true);
-export const limitOf = ({ max }: ProductQuery): string | null => max ? money(max.amount, max.currency, false) : null;
+export const priceOf = ({ price: { amount, currency } }: Pick<ProductHit, "price">): string => money(amount / minorUnits(currency), currency);
+export const limitOf = ({ max }: ProductQuery): string | null => max ? money(max.amount, max.currency) : null;

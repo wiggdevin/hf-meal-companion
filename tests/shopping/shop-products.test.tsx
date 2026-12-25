@@ -9,7 +9,7 @@ import { OTHER_USER, USER } from "./_s3_ui";
 
 let n = 0;
 const block = (searches: ProductQuery[] = [{ query: "creatine" }], over: Partial<ProductsBlockV1> = {}): ProductsBlockV1 => ({ kind: "products", v: 1, id: `card-${n += 1}`, at: new Date().toISOString(), searches, ...over });
-const hit = (title: string, amount = 2999, over: Partial<ProductHit> = {}): ProductHit => ({ id: title, title, shop: "Good Shop", host: "good.example", url: `https://good.example/p/${title.replaceAll(" ", "-")}?ref=shopify`, price: { amount, currency: "USD" }, image: "https://cdn.shopify.com/a.jpg", ...over });
+const hit = (title: string, amount = 2999, over: Partial<ProductHit> = {}): ProductHit => ({ id: title, title, kind: null, shop: "Good Shop", host: "good.example", url: `https://good.example/p/${title.replaceAll(" ", "-")}?ref=shopify`, price: { amount, currency: "USD" }, image: "https://cdn.shopify.com/a.jpg", ...over });
 const answer = (products: ProductHit[], over: Partial<ProductAnswer> = {}): ProductAnswer => ({ products, leftOut: 0, country: "US", warnings: [], ...over });
 type Reply = Response | Error | Promise<Response>;
 /** The shops: one answer for each question, in order. */
@@ -36,8 +36,13 @@ describe("products from shops on the coach's card", () => {
     expect(asked).toEqual([{ query: "creatine", max: { amount: 30, currency: "USD" }, sort: "price" }]);
     const first = screen.getByRole("link", { name: /Creatine 300 g/ }); expect(first.getAttribute("href")).toBe("https://good.example/p/Creatine-300-g?ref=shopify");
     expect(first.getAttribute("target")).toBe("_blank"); expect(first.getAttribute("rel")).toBe("noopener noreferrer"); expect(first.textContent).toContain("$29.99"); expect(first.textContent).toContain("good.example, Good Shop"); expect(first.className).toContain("min-h-11");
-    expect(screen.getByRole("link", { name: /Creatine 500 g/ }).textContent).toContain("¥3,000");
+    expect(screen.getByRole("link", { name: /Creatine 500 g/ }).textContent).toContain("¥3,000"); expect(first.textContent).not.toContain("null");
     expect(screen.getByText(/up to \$30\.00, cheapest first/)).toBeTruthy(); expect(screen.getByText(/You buy and pay at the shop/)).toBeTruthy(); expect(screen.queryByText(/country is not set/)).toBeNull();
+  });
+  it("shows the flavour or size that the link opens, and prices as the shops count them", async () => {
+    shops(ok(answer([hit("Whey", 4999, { kind: "Vanilla / 1 kg" }), hit("Fehérje", 1299000, { price: { amount: 1299000, currency: "HUF" } }), hit("Salt", 1250, { price: { amount: 1250, currency: "KWD" } })]))); await show(block([{ query: "whey", max: { amount: 20000, currency: "HUF" } }]));
+    const text = (name: RegExp) => screen.getByRole("link", { name }).textContent!.replace(/\s/g, " ");
+    expect(text(/Whey/)).toContain("$49.99, Vanilla / 1 kg"); expect(text(/Fehérje/)).toContain("HUF 12,990.00"); expect(text(/Salt/)).toContain("KWD 1.250"); expect(screen.getByText(/up to HUF\s20,000\.00/)).toBeTruthy();
   });
   it("sends the shop nothing about this page, and hides a picture that does not load", async () => {
     shops(ok(answer([hit("Creatine")]))); const { container } = await show(block());
@@ -59,10 +64,12 @@ describe("products from shops on the coach's card", () => {
     await tap("Try again"); expect(asked.map((q) => q.query)).toEqual(["creatine", "whey", "oats", "whey"]); expect(inGroup("whey").getByRole("link", { name: /Whey/ })).toBeTruthy(); expect(inGroup("creatine").getByRole("link", { name: /Creatine/ })).toBeTruthy();
   });
   it("says why there is nothing", async () => {
-    shops(ok(answer([], { rule: "Contains peanut", leftOut: 4 })), ok(answer([], { leftOut: 3 })), ok(answer([])), () => new TypeError("offline"), refused(422, "The app does not look for medicines, weight-loss pills, alcohol or tobacco."));
+    shops(ok(answer([], { rule: "Contains peanut", leftOut: 4 })), ok(answer([], { leftOut: 3 })), ok(answer([])), () => new TypeError("offline"));
     await show(block([{ query: "peanut bar" }, { query: "protein bar" }, { query: "zzyx", max: { amount: 5, currency: "USD" } }, { query: "salt" }]));
     expect(inGroup("peanut bar").getByText("Not looked for. Contains peanut")).toBeTruthy(); expect(inGroup("protein bar").getByText("Nothing here fits your food rules.")).toBeTruthy(); expect(inGroup("zzyx").getByText("No shop has this now. Try other words, or a higher price.")).toBeTruthy();
     expect(inGroup("salt").getByText("Shops cannot be searched right now. Check your connection and try again.")).toBeTruthy(); expect(screen.queryByText(/You buy and pay at the shop/)).toBeNull();
+    cleanup(); vi.unstubAllGlobals(); const warned = "2 not shown: the price is in EUR, so your limit in USD says nothing about it."; shops(ok(answer([], { warnings: [warned] })), refused(422, "The app does not look for medicines, weight-loss pills, alcohol or tobacco."));
+    await show(block()); expect(screen.getByText("Nothing to show.")).toBeTruthy(); expect(screen.getByText(warned)).toBeTruthy(); expect(screen.queryByText(/No shop has this/)).toBeNull();
     cleanup(); await show(block([{ query: "ozempic" }])); expect(screen.getByText(/does not look for medicines/)).toBeTruthy();
   });
   it("says what it left out, what the shops warn of, and that no country is set", async () => {

@@ -30,7 +30,7 @@ function Product({ hit }: { hit: ProductHit }) {
     <Picture url={hit.image} />
     <span className="flex min-w-0 flex-1 flex-col">
       <span className="line-clamp-2 text-caption font-semibold text-charcoal">{hit.title}</span>
-      <span className="text-caption text-charcoal">{priceOf(hit)}</span>
+      <span className="truncate text-caption text-charcoal">{hit.kind ? `${priceOf(hit)}, ${hit.kind}` : priceOf(hit)}</span>
       <span className="truncate text-tiny text-muted">{hit.shop === hit.host ? hit.host : `${hit.host}, ${hit.shop}`}</span>
     </span>
     <ExternalLink size={16} aria-hidden="true" className="shrink-0 text-muted" /><span className="sr-only">Opens the shop</span>
@@ -47,7 +47,7 @@ function Results({ query, found, retry, waiting }: { query: ProductQuery; found:
     {found && found !== "busy" && "failed" in found && <><Notice tone="error" title={found.failed} /><Button size="sm" disabled={waiting} onClick={retry}>Try again</Button></>}
     {answer && <>
       {answer.rule && <p className="m-0 text-caption text-graphite">{`Not looked for. ${answer.rule}`}</p>}
-      {!answer.rule && !answer.products.length && <p className="m-0 text-caption text-graphite">{answer.leftOut ? "Nothing here fits your food rules." : `No shop has this now. Try other words${limit ? ", or a higher price" : ""}.`}</p>}
+      {!answer.rule && !answer.products.length && <p className="m-0 text-caption text-graphite">{answer.leftOut ? "Nothing here fits your food rules." : answer.warnings.length ? "Nothing to show." : `No shop has this now. Try other words${limit ? ", or a higher price" : ""}.`}</p>}
       {answer.products.length > 0 && <ul className="m-0 flex list-none flex-col gap-3 p-0">{answer.products.slice(0, all ? undefined : FIRST).map((hit) => <Product key={hit.id} hit={hit} />)}</ul>}
       {more > 0 && !all && <Button variant="tertiary" size="sm" onClick={() => setAll(true)}>{`Show ${more} more`}</Button>}
       {answer.leftOut > 0 && answer.products.length > 0 && <p className="m-0 text-tiny text-muted">{`${answer.leftOut} left out: against your food rules.`}</p>}
@@ -86,7 +86,7 @@ export default function ShopProducts({ block }: { block: ProductsBlockV1 }) {
       <p className="m-0 text-caption text-charcoal">{block.searches.map((s) => s.query).join(", ")}</p>
       <Button block onClick={() => look(every)}>See what shops have now</Button>
     </>}
-    {some && <p className="m-0 text-tiny text-muted">You buy and pay at the shop. Shipping and tax can come on top. Only the names are checked against your food rules, so read the label there. The search is from Shopify.</p>}
+    {some && <p className="m-0 text-tiny text-muted">You buy and pay at the shop. Shipping and tax can come on top. Your food rules are checked only against what the shop writes about a product, so read the label there. The search is from Shopify.</p>}
     {some && answers.some((a) => a.country === null) && <div className="flex flex-col items-start gap-2">
       <p className="m-0 text-tiny text-muted">Some shops may not send to you, because your country is not set.</p>
       <Link href="/settings" className={buttonClasses({ variant: "tertiary", size: "sm" })}>Set your country</Link></div>}
