@@ -1,6 +1,6 @@
 "use client";
 /** Google Calendar in Settings: connect it, see that it works, disconnect it. It draws nothing until the server says that one can be connected here. */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import Button from "@/components/ui/Button";
 import { useButtonStatus } from "@/components/ui/useButtonStatus";
 import { accountFetch, accountHandle, accountJson, onAccountGone } from "@/lib/device/account";
@@ -41,20 +41,28 @@ function cameBack(): string | null {
 export default function CalendarRow() {
   const online = useOnline(), row = useRef<HTMLDivElement>(null), connect = useButtonStatus(), answer = useRef<string | null | undefined>(undefined);
   const [status, setStatus] = useState<CalendarStatus | null>(null), [note, setNote] = useState<ReactNode>(null);
+  const [asked, ask] = useReducer((n: number) => n + 1, 0);
+  // They can connect it in Safari and come back to the app.
+  useEffect(() => {
+    const back = () => { if (document.visibilityState === "visible") ask(); };
+    document.addEventListener("visibilitychange", back); return () => document.removeEventListener("visibilitychange", back);
+  }, []);
   useEffect(() => {
     if (answer.current === undefined) answer.current = cameBack();
     if (!online) return;
-    let live = true;
+    let live = true, later: ReturnType<typeof setTimeout> | undefined;
     const off = onAccountGone(() => { live = false; setStatus(null); setNote(null); });
     void request<CalendarStatus>("GET").then((next) => {
       if (!live) return;
       setStatus(next);
       // The address holds only what Google sent back. Whether it is connected is what the server says.
       if (answer.current && answer.current !== "connected" && (!next.connected || next.lost)) setNote(CAME_BACK.get(answer.current) ?? AGAIN);
+      else if (next.connected && !next.lost) setNote(null);
       answer.current = null;
-    }, () => {});
-    return () => { live = false; off(); };
-  }, [online]);
+      // Back from Google there is something to say, so one failure is not the end.
+    }, () => { if (live && answer.current && !asked) later = setTimeout(ask, 3000); });
+    return () => { live = false; clearTimeout(later); off(); };
+  }, [online, asked]);
   if (!status?.configured) return null;
 
   const works = status.connected && !status.lost, inApp = window.jadasNative?.isNativeIOS === true;

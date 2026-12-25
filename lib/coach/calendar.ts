@@ -1,7 +1,7 @@
 /** What the coach's model is told about the calendar of this person. Until the app can connect one, nothing at all. */
 import type { CoachTool } from "@/lib/coach/registry";
 
-export type CalendarState = "off" | "none" | "lost" | "connected";
+export type CalendarState = "off" | "none" | "lost" | "connected" | "unread";
 export const calendarState = (s: { configured: boolean; connected: boolean; lost: boolean }): CalendarState =>
   !s.configured ? "off" : !s.connected ? "none" : s.lost ? "lost" : "connected";
 
@@ -11,6 +11,7 @@ export const toolsFor = (registry: readonly CoachTool[], calendar: CalendarState
 
 export function calendarGuidance(calendar: CalendarState): string[] {
   if (calendar === "off") return [];
+  if (calendar === "unread") return ["THEIR CALENDAR: you cannot see it right now. Never guess when they are busy or free. When they ask, say that you could not read their calendar just now."];
   if (calendar !== "connected") return [`THEIR CALENDAR: ${calendar === "lost" ? "Google ended the connection" : "not connected"}, so you cannot see it.\n`
     + `- Never guess when they are busy or free. Only when they ask about their calendar or their free time, say that they can connect Google Calendar${calendar === "lost" ? " again" : ""} in Settings.`];
   return [[

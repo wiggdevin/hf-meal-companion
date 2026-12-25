@@ -123,3 +123,22 @@ it("waits for a connection, asks then, and offers no tap that cannot work", asyn
   answers(NONE); turn(true); await screen.findByText("Google Calendar"); expect((button("Connect") as HTMLButtonElement).disabled).toBe(false);
   turn(false); expect((button("Connect") as HTMLButtonElement).disabled).toBe(true); net.mockRestore();
 });
+
+it("asks once more when the server did not answer on the way back from Google", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    at("/settings?calendar=denied#health"); const down = () => Response.json({ error: "internal" }, { status: 500 });
+    answers(down(), NONE); render(<CalendarRow />); await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1)); await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect((await screen.findByRole("alert")).textContent).toContain("Google did not get your permission"); expect(fetcher).toHaveBeenCalledTimes(2); cleanup();
+    at("/settings?calendar=denied#health"); answers(down(), down()); render(<CalendarRow />); await act(() => vi.advanceTimersByTimeAsync(20_000)); expect(fetcher).toHaveBeenCalledTimes(4); cleanup();
+    at("/settings#health"); answers(down()); render(<CalendarRow />); await act(() => vi.advanceTimersByTimeAsync(20_000)); expect(fetcher).toHaveBeenCalledTimes(5);
+  } finally { vi.useRealTimers(); }
+});
+
+it("looks again when they come back to the app, and an old note goes when it is connected", async () => {
+  await show(NONE, "/settings?calendar=denied#health"); expect(await screen.findByRole("alert")).toBeTruthy();
+  const turn = (state: string) => { vi.spyOn(document, "visibilityState", "get").mockReturnValue(state as DocumentVisibilityState); fireEvent(document, new Event("visibilitychange")); };
+  turn("hidden"); expect(fetcher).toHaveBeenCalledTimes(1);
+  answers(ON); turn("visible"); expect(await screen.findByText(/^Connected\./)).toBeTruthy(); expect(screen.queryByRole("alert")).toBeNull(); expect(fetcher).toHaveBeenCalledTimes(2);
+  cleanup(); fireEvent(document, new Event("visibilitychange")); expect(fetcher).toHaveBeenCalledTimes(2); vi.restoreAllMocks();
+});

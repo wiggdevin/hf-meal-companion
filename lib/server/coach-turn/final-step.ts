@@ -17,6 +17,7 @@ import { claimsChart, heuristic, verifyReply } from "@/lib/coach/verify";
 import { logItemsOf } from "@/lib/server/coach-helpers";
 import { applyGroundedActionPolicies } from "@/lib/server/coach-role-advice";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
+import { claimsFree, LOOK_FIRST, withoutFree } from "@/lib/server/coach-turn/free-claim";
 import type { TurnKit } from "@/lib/server/coach-turn/kit";
 import { scanReply, type ModelEnv, type ModelState } from "@/lib/server/coach-turn/model-state";
 import { validatedBlocks } from "@/lib/server/coach-turn/outcome";
@@ -50,6 +51,10 @@ export async function settleFinalStep(
   if (state.suggestMessage && !state.composed.length && !(finalStep.actions ?? []).length
     && (state.toolCalls.every((c) => c.name === "suggest_options") || isGenericRefusal(finalStep.text))) {
     finalStep.text = state.suggestMessage;
+  }
+  if (!env.calendar.known && !state.toolCalls.some((c) => c.name === "get_busy_times" && c.ok) && claimsFree(finalStep.text, req.text)) {
+    if (round < TURN_LIMITS.maxToolCalls && !state.freeCorrectionRequested) { state.freeCorrectionRequested = true; state.transcript.push(LOOK_FIRST); return "retry"; }
+    finalStep.text = withoutFree(sanitiseReply(finalStep.text), req.text, env.calendar.state);
   }
   const groundStarted = Date.now(), pendingActions = finalStep.actions ?? [];
   let resolveGroundedLogged!: (value: LoggedIdentities) => void;
