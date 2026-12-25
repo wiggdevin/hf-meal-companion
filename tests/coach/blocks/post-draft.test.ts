@@ -71,14 +71,25 @@ describe("words about a post after a card, or after a tap on it", () => {
     for (const [asked, said] of [["did it post?", "Yes, it's live in Community."], ["post it", "Done, posted!"], ["post it", "It's up now."], ["yes", "It's up now."], ["ok go ahead", "It is out."], ["where is it?", "I shared it in Community."]]) expect(claimsPosted(said, { said: asked, ...card }), asked).toBe(true);
   });
   it("can say that it is out when they say so themselves", () => {
-    for (const asked of ["I tapped Publish", "i published it", "I've just posted it", "Pressed publish!", "did it"]) for (const more of [card, {}]) {
-      for (const said of ["Great, your post is live in Community.", "Great, it's posted!"]) expect(claimsPosted(said, { said: asked, ...more }), asked).toBe(false);
+    for (const asked of ["I tapped Publish", "i published it", "I've just posted it", "Pressed publish!", "did it", "I already hit the publish button", "I shared my lunch photo", "I did", "Posted!", "I tapped Publish on my post", "I tapped Publish. is it live?"]) for (const more of [card, {}]) {
+      for (const said of ["Great, your post is live in Community.", "Great, it's posted!", "Yes, it's live."]) expect(claimsPosted(said, { said: asked, ...more }), asked).toBe(false);
       expect(claimsPosted("I posted it in Community for you.", { said: asked, ...more }), asked).toBe(true);
     }
   });
+  it("cannot when they say something else that they did, or ask for a post in the same breath", () => {
+    for (const asked of ["I just did legs! post my lunch from friday in community", "I hit my protein goal, share my friday lunch in community", "I posted it yesterday, now post my dinner photo"]) for (const more of [card, {}]) for (const said of ["Done, posted!", "Your lunch is live in Community now."]) expect(claimsPosted(said, { said: asked, ...more }), asked).toBe(true);
+    for (const asked of ["I did not tap Publish. is it up?", "I haven't posted it yet, is it live?", "I shared a recipe with Ann yesterday. did my lunch get posted?"]) expect(claimsPosted("Yes, your post is live in Community.", { said: asked, ...card }), asked).toBe(true);
+  });
+  it("are a claim when all they say is yes to \"is it out?\"", () => {
+    for (const asked of ["is it live?", "did it work?", "is it out there?", "did you post it?", "have you already shared my photo?", "is it posted?", "has it gone live yet?", "did it go through?", "did my lunch get posted in community?", "can everyone see it?", "can my friends see my post now", "is my lunch posted?", "is it up yet?", "is it already posted?"]) for (const said of ["Yes, it's live.", "Yes!", "Yes, I did.", "It is.", "Yep, all good.", "Great news: it's live now."]) expect(claimsPosted(said, { said: asked, ...card }), `${asked} ${said}`).toBe(true);
+    for (const asked of ["did you post it?", "is my lunch posted?"]) expect(claimsPosted("Yes, it is.", { said: asked }), asked).toBe(true);
+    for (const said of ["Yes, once you tap Publish.", "Not yet.", "No, tap Publish first.", "I cannot see that."]) expect(claimsPosted(said, { said: "is it live?", ...card }), said).toBe(false);
+    for (const asked of ["is my protein up?", "did my weight go up?", "is rice ok?", "is it out of season?", "did you see my weight?", "can you see my workouts?", "is this up to date?", "can you go through my week?", "are you there?", "is it ok to work out today?", "did that change my plan?", "did you share a recipe before?", "can everyone see my weight?"]) expect(claimsPosted("Yes, it is.", { said: asked, ...card }), asked).toBe(false);
+    expect(claimsPosted("Yes, it did.", { said: "did it work?", card: true, before: "I moved your workout to Friday." })).toBe(false); expect(claimsPosted("Enjoy, it's live.", { said: "thanks", ...card })).toBe(true); expect(claimsPosted("Your lunch is up next.", { said: "thanks", ...card })).toBe(false);
+  });
   it("are not what the next question is about", () => {
     for (const before of [POST_READY, NOT_POSTED, ON_THE_CARD, card.before]) for (const [asked, said] of [["is my protein up?", "Yes, it is up."], ["is my weight up or down?", "It's up."], ["is the server back?", "Yes, it is live now."], ["ok, and is my weight up this week?", "It's up."]]) expect(claimsPosted(said, { said: asked, card: true, before }), asked).toBe(false);
-    expect(claimsPosted("It's up.", { said: "yes", before: "Shall I post it?" })).toBe(true);
+    expect(claimsPosted("It's up.", { said: "yes", before: "Shall I post it?" })).toBe(true); for (const more of [card, {}]) expect(claimsPosted("40 g. Your lunch is shared with your friends.", { said: "how much protein is left?", ...more })).toBe(true);
   });
 });
 
@@ -94,12 +105,21 @@ describe("the answer to the rest of what they asked", () => {
     expect(rest("You have 40.5 g protein left today. It's up in Community.", "post my lunch and how much protein is left today?")).toBe(`${LINE} You have 40.5 g protein left today.`);
   });
   it("has no words that the post is out, and none that say nothing", () => {
-    for (const said of ["Done!", "Sure! Your photo is on the card.", "All set now!", "Here you go.", "I went ahead and put your photo out there.", "He publicado tu almuerzo en la comunidad.", "And it's out there for all to see.", "Off it goes to all your people! They can already see it now.", "I sent it off for you. It went out a minute ago.", "Live everywhere now!", "It is up for all to admire.", "The photo is on the card.", "That’s it.", "Everyone can see it."]) expect(rest(said, "post my lunch. how much protein is left?"), said).toBe(LINE);
+    for (const said of ["Done!", "Sure! Your photo is on the card.", "All set now!", "Here you go.", "I went ahead and put your photo out there.", "He publicado tu almuerzo en la comunidad.", "And it's out there for all to see.", "Off it goes to all your people! They can already see it now.", "I sent it off for you. It went out a minute ago.", "Live everywhere now!", "It is up for all to admire.", "The photo is on the card.", "That’s it.", "Everyone can see it.", "Your lunch is on its way to your friends.", "I took care of that for you.", "It's visible to all now.", "Tap Publish and your friends see the chicken.", "Your lunch post has a caption about the chicken.", "Your lunch post shows the chicken well.", "I put the chicken photo on the card.", "I pressed the button for you.", "I handled the post.", "Consider it done.", "It's with your friends now.", "Everybody can see it.", "C'est publié."]) expect(rest(said, "post my lunch. how much protein is left?"), said).toBe(LINE);
     expect(rest("Yes. Your post is ready.", "can you post my lunch photo?")).toBe(LINE); expect(rest("Yes. Your post is ready.", "post my lunch. is there gluten in soy sauce?")).toBe(`${LINE} Yes.`);
   });
   it("is not longer than what a reply can hold", () => {
-    expect(sanitiseReply(rest("Rinse it well. Use two cups. Boil it. Rest it. Add salt. Serve.", "post my lunch. how do I cook rice?"))).toBe(`${LINE} Rinse it well. Use two cups. Boil it. Rest it.`);
-    expect(sanitiseReply(besidePost("Rinse it well. Use two cups. Boil it. Rest it.", "post my lunch. how do I cook rice?", POST_READY))).toBe(`${POST_READY} Rinse it well. Use two cups. Boil it. Rest it.`);
+    const rice = "Rinse it well. Use two cups. Boil it. Rest it. Add salt.";
+    for (const line of [LINE, POST_READY, NOT_POSTED, ON_THE_CARD]) expect(sanitiseReply(besidePost(`${rice} Serve.`, "post my lunch. how do I cook rice?", line)), line).toBe(`${line} ${rice}`);
+    expect(rest("Rest today. Drink water. Sleep early. Eat well. Walk a bit. Call 911 if it gets worse.", "post my lunch. my chest hurts, what now?")).toBe(`${LINE} Rest today. Drink water. Sleep early. Eat well. Call 911 if it gets worse.`);
+    const never = ["salt", "sugar", "wine", "beer", "milk", "eggs"].map((food) => `No ${food}.`); expect(rest(never.join(" "), "post my lunch. what must I avoid?")).toBe(`${LINE} ${never.slice(0, 5).join(" ")}`);
+  });
+  it("keeps every word about their health", () => {
+    for (const [asked, said] of [["post friday's lunch. is it safe with my peanut allergy?", "Your photo shows peanuts, so do not eat it."], ["post friday's lunch. can I run with this knee pain?", "Postpone the run and see a doctor."], ["post friday's lunch. are those cookies ok for me?", "They are not: the picture shows a peanut label."],
+      ["can you post friday's lunch? also, soy ok?", "No."], ["post friday's lunch. peanuts safe?", "No. You have a peanut allergy."], ["post it. can I lift?", "Post-surgery you should wait six weeks."], ["post it. who can help?", "Your community clinic can, or a public health nurse."], ["post it. back pain?", "Watch your posture."],
+      ["post it. what about my rash?", "Do not publish that photo to a doctor's page: call your doctor."], ["post it. is creatine ok postpartum?", "Postpartum, ask your doctor first."], ["post it. what should I drink?", "Tap water is fine."], ["post my lunch and is soy fine?", "Yes."], ["post it. ok post-surgery?", "No."], ["post my lunch", "Your post shows peanuts, so do not eat it."], ["can you post my lunch photo?", "Yes, and that rash needs a doctor today."], ["post it. how do I share my recipe?", "Open the recipe and tap Share."]]) expect(rest(`Your post is ready. ${said}`, asked), said).toBe(`${LINE} ${said}`);
+    expect(rest("I posted it, but see a doctor about that knee.", "post my lunch. my knee hurts")).toBe(`${LINE} See a doctor about that knee.`); expect(rest("I posted it, and it looks great.", "post my lunch. my knee hurts")).toBe(LINE);
+    for (const asked of ["can you post my lunch photo?", "can you post my lunch, please?", "post my lunch photo and share it", "did you post it?", "is my lunch posted?"]) for (const said of ["Yes.", "Yes, I did.", "Yes, it is.", "No."]) expect(rest(said, asked), asked).toBe(LINE);
   });
 });
 
