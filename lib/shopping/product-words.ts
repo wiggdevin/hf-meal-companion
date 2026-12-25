@@ -2,15 +2,16 @@
 
 /** Not looked for, whoever asks: medicines, drugs and pills for weight loss or muscle, drugs, tobacco. "Tablets" and "capsules" are supplements too. */
 const NEVER = new RegExp(`\\b(?:${[
-  "prescription", "antibiotics?", "opioids?", "laxatives?", "diuretics?", "warfarin", "metformin", "insulin(?!\\s(?:cooler|cooling|travel)\\b)", "ibuprofen", "acetaminophen", "paracetamol", "aspirin", "naproxen",
-  "(?:water|diet|slimming|keto) (?:pills?|teas?|tablets?|capsules?|patch(?:es)?)", "weight[\\s-]?loss (?:\\w+ )?(?:pills?|drugs?|injections?|supplements?|gummies|teas?|tablets?|capsules?|drops|patch(?:es)?)", "fat[\\s-]?burn(?:er|ers|ing)", "appetite suppress\\w*",
+  "prescription", "antibiotics?", "opioids?", "laxatives?", "diuretics?", "warfarin", "metformin", "insulin(?!\\s(?:cooler|cooling|travel)\\b)", "ibuprofen", "acetaminophen", "paracetamol", "aspirin", "naproxen", "codeine", "tramadol", "xanax", "alprazolam", "valium", "diazepam", "viagra", "sildenafil", "cialis", "tadalafil", "modafinil", "antidepressants?", "sleeping (?:pills?|tablets?)",
+  "(?:water|diet|slimming|keto) (?:pills?|teas?|tablets?|capsules?|patch(?:es)?)", "weight[\\s-]?loss (?:\\w+ )?(?:pills?|drugs?|injections?|supplements?|gummies|teas?|tablets?|capsules?|drops|patch(?:es)?)", "fat[\\s-]?burn(?:er|ers|ing)", "appetite (?:suppress|control)\\w*",
   "semaglutide", "ozempic", "wegovy", "mounjaro", "zepbound", "tirzepatide", "liraglutide", "retatrutide", "glp[\\s-]?1", "saxenda", "phentermine", "adderall", "orlistat", "senna", "colon cleans\\w*", "hcg(?!\\s(?:\\w+\\s)?tests?\\b)", "dmaa", "yohimb\\w*", "ephedr\\w*", "clen(?:buterol)?", "tren(?:bolone)?", "dnp", "dinitrophenol",
   "sarms?", "ostarine", "ligandrol", "cardarine", "rad[\\s-]?140", "mk[\\s-]?677", "hgh", "growth hormones?", "steroids?", "testosterone", "melanotan", "peptides? injections?",
   "thc", "delta[\\s-]?[89]", "cannabis", "marijuana", "kratom", "kava", "cigars?", "cigarettes?", "tobacco", "vapes?", "snus", "zyn", "nicotine"].join("|")})\\b(?![\\s-]free\\b)`, "i");
-const ALCOHOL = /\b(?:beers?|wines?|champagne|prosecco|hard (?:cider|seltzer|kombucha)|vodka|whiske?y|bourbon|scotch|cognac|absinthe|gin|rum|tequila|mezcal|sangria|soju|liquors?|liqueurs?|brandy|sake)\b/i;
-/** "Rum raisin", "ginger beer" and "wine vinegar" are food. A word like that says nothing about a medicine. */
-const STILL_FOOD = /\b(?:vinegar|extract|raisins?|cakes?|bread|batter|sauce|gums|glass(?:es)?|cups?|racks?|openers?|bonnets?|(?:root|ginger) beer|alcohol[\s-]?free|non[\s-]?alcoholic)\b/i;
-export const refused = (words: string): boolean => NEVER.test(words) || (ALCOHOL.test(words) && !STILL_FOOD.test(words));
+const DRINK = "(?:beers?|wines?|champagne|prosecco|hard (?:cider|seltzer|kombucha)|vodka|whiske?y|bourbon|scotch|cognac|absinthe|gin|rum|tequila|mezcal|sangria|soju|liquors?|liqueurs?|brandy|sake)", ALCOHOL = new RegExp(`\\b${DRINK}\\b`, "i");
+const THINGS = "(?:glass(?:es)?|cups?|racks?|openers?|coolers?|mugs?)";
+/** "Rum raisin", "ginger beer", "red wine vinegar" and "wine glasses" are not a drink with alcohol. "Red wine + free glass" is. */
+const NO_DRINK = new RegExp(`\\b(?:(?:root|ginger)\\sbeer|rum\\s(?:and|&)\\sraisins?|${DRINK}[\\s-](?:barrel[\\s-])?(?:vinegar|extract|raisins?|cakes?|bread|batter|sauce|gums|bonnets?|vanilla|tape|yeast|${THINGS})|${THINGS}\\sfor\\s(?:\\w+\\s)?${DRINK})\\b`, "gi");
+export const refused = (words: string): boolean => NEVER.test(words) || (ALCOHOL.test(words.replace(NO_DRINK, " ")) && !/\b(?:alcohol[\s-]?free|non[\s-]?alcoholic)\b/i.test(words));
 
 const NUMBERS = /\+?\d[\d\s().-]{7,}\d/g;
 /** "+31 6 1234 5678", "06 12 34 56 78" and "555-010-0222". Not a barcode, and not the sizes of a set: "5-10-15-20-25 lb". */
@@ -19,28 +20,41 @@ const telephone = (run: string): boolean => { const digits = run.replace(/\D/g, 
 export const personal = (words: string): boolean => /\S@\S|\bat\s\S+\sdot\s|\bI(?:['’]?m|['’]ve|\s(?:am|have|had|take|need|want))\b|\b(?:my(?!\sprotein\b)|our|pregnant|diagnosed)\b|\d\s(?:\w+\s){1,2}(?:street|avenue|boulevard)\b/i.test(words)
   || (words.match(NUMBERS) ?? []).some((run) => telephone(run.trim()));
 
-const WORD = "(?:(?:added|artificial|any|refined|tree)\\s)?\\p{L}+", AFTER = "(?=\\s*(?:[.,;:!?()|]|$))";
-/** After "free" these say that something costs nothing, or how an animal lived: "Smoked Salmon Free Shipping", "Egg Free Range". */
-const GRATIS = "(?![\\s-]+(?:(?:[\\p{L}\\d-]+\\s+){0,3}(?:ship\\w*|deliver\\w*|postage|returns?|samples?|gifts?|trials?|shakers?)|range|roam\\w*|run|bonus|extra|bottles?|cups?|mugs?|bags?|totes?|scoops?|spoons?|recipes?|e-?books?|guides?|flow\\w*|form|with|when|over|from|of)\\b)";
-/** What is not in it, one word at a time: "peanut-free", "no added sugar". A word next to it can be what it is made of: "Peanut & Gluten-Free Granola", "Zero Sugar/Milk Chocolate".
- *  Only "gluten and dairy free" can be read in one way. After "free from" a list counts when it ends as one: "free from gluten, soy and peanuts." */
-const NOT_IN_IT = new RegExp(`(?:(?:gluten|dairy|lactose)\\s?(?:and|&|/)\\s?)*\\p{L}+[\\s-]free\\b${GRATIS}|\\bfree\\s(?:of|from)\\s${WORD}(?:(?:,\\s${WORD})*,?\\s(?:and|or|&)\\s${WORD}${AFTER})?|\\b(?:without|no)\\s${WORD}`, "giu");
+/** What a name can say that it is free of. A named food is never one of these: in "Smoked Salmon Free Dispatch" the salmon is in it and the dispatch is free. */
+const GROUP = "(?:gluten|dairy|lactose|(?:(?:added|artificial|refined)\\s)?sugars?)", ONE = "(?:tree\\snut|nut|peanut|egg|soya?|wheat|milk|fish|shellfish|sesame|meat|pork|alcohol|corn|yeast|onion|garlic|gelatine?)";
+const MANY = "(?:tree\\snuts|nuts|peanuts|eggs|soya?|wheat|milk|fish|shellfish|sesame|meat|pork|alcohol|corn|yeast|onions?|garlic|gelatine?)";
+const END = "(?=\\s*(?:[.,;:!?()|]|$))", ANY = `(?:(?:added|any|all)\\s)?(?:${GROUP}|${MANY}|${ONE}${END})\\b`;
+/** "Free from gluten, soy and peanuts." When the list ends as one, all of it counts, and nothing else: in "free from gluten, peanut & caramel" only the gluten does. */
+const LIST = `${ANY}(?:(?:,\\s${ANY})*,?\\s(?:and|or|&)\\s${ANY}${END})?`;
+/** After "free" these say that something costs nothing. */
+const GRATIS = "(?![\\s-]+(?:(?:[\\p{L}\\d-]+\\s+){0,3}(?:ship\\w*|deliver\\w*|dispatch|postage|courier|returns?|samples?|gifts?|trials?|shakers?)|bonus|extra|with|when|over|from|of)\\b)";
+/** "Egg free" is about the egg only when nothing follows, or something to eat: "Egg Free Range" and "Peanut Free Next Day Courier" are not. A word that is not here leaves the product out for the one who may not eat it. */
+const HOW = "vegan|vegetarian|organic|natural|raw|crunchy|crispy|chewy|soft|mini|baked|oven|roasted|rolled|whole|dark|white|plain|salted|low|high|zero|carb|keto|paleo|protein|breakfast|school|kids?|gluten|dairy|lactose|nut|egg|soya?|wheat|sugar|free|chocolate|vanilla|fruit|oat|rice|corn|almond|coconut|and|plus";
+const FOOD = "snacks?|foods?|granolas?|muesli|cereals?|oats?|oatmeal|porridge|bars?|bites?|balls?|cookies?|biscuits?|brownies?|cakes?|cupcakes?|muffins?|pancakes?|waffles?|crackers?|crisps|chips|pretzels?|popcorn|breads?|buns?|rolls?|bagels?|wraps?|tortillas?|pizzas?|pasta|noodles?|spaghetti|macaroni|flour|mix|batter|dough|crumbs|breadcrumbs|chocolates?|cand(?:y|ies)|sweets|gumm(?:y|ies)|gum|marshmallows?|desserts?|puddings?|ice cream|sorbet|yogh?urts?|cheeses?|milk|creamers?|butter|spreads?|margarine|mayo(?:nnaise)?|dressings?|sauces?|ketchup|pesto|hummus|dips?|soups?|broth|stock|seasonings?|spices?|syrups?|jams?|honey|drinks?|beverages?|juices?|smoothies|shakes?|tea|beers?|wine|powders?|supplements?|vitamins?|multivitamins?|capsules|tablets|softgels|whey|collagen|creatine|protein|omega[\\s-]3|probiotics?|fibre|fiber|formula|sausages?|burgers?|nuggets|jerky|meatballs|patties|trail mix|fruits?|raisins|dates|treats?|recipes|meals?|diets?|options?|products?|facility|facilities|factory|kitchens?|bakery|environment";
+const ABOUT_FOOD = `(?=(?:[\\s-]*[&+,]|[\\s-]+(?:${HOW})\\b){0,6}(?:[\\s-]+(?:${FOOD})\\b|\\s*(?:[.;:!?()|/]|$)))`;
+/** What is not in it, one word at a time: "peanut-free", "no added sugar". A word next to it can be what it is made of: "Peanut & Gluten-Free Granola", "Zero Sugar/Milk Chocolate". Only "gluten and dairy free" can be read in one way. */
+const NOT_IN_IT = new RegExp(`(?:(?:gluten|dairy|lactose)\\s?(?:and|&|/)\\s?){0,3}\\b(?:${GROUP}[\\s-]free\\b${GRATIS}|${ONE}[\\s-]free\\b${ABOUT_FOOD})|\\bfree\\s(?:of|from):?\\s${LIST}|\\b(?:without|no|(?:does|do)\\snot\\scontain)\\s${LIST}(?!\\slike\\b)`, "giu");
 /** The words that say what is in it. */
 export const inIt = (words: string): string => words.replace(/\s+/g, " ").replace(NOT_IN_IT, " ").trim();
-/** The same for what a person asks. "Nut and egg free cookies" means both here: every product that comes back is still judged by itself. */
-export const wanted = (query: string): string => inIt(query.replace(/\p{L}+(?:\s(?:and|or|&)\s\p{L}+)+[\s-]free\b/giu, " "));
+/** What a person asks not to have in it: every product that comes back is still judged by itself, so here all words before "free" count. */
+export const wanted = (query: string): string => inIt(query.replace(new RegExp(`\\p{L}+(?:\\s(?:and|or|&)\\s\\p{L}+)*[\\s-]free\\b${GRATIS}`, "giu"), " "));
 
-const CONTENTS = /\b(?:contains?|ingredients?|allerg(?:ens?|y)(?:\s(?:information|advice))?|made (?:with|from)|(?:packed|loaded|filled|topped|coated|covered) with|traces?|processes|handles|facilit(?:y|ies)|equipment)\b/giu;
+const CONTENTS = /\b(?:contains?|contents?|compos(?:ed|ition)|ingredients?|allerg\w+|suitable|made (?:with|from|of|using|in|on)|(?:packed|loaded|filled|topped|coated|covered) with|with (?:real|whole|crunchy|roasted|added|chunks|pieces|bits)|in (?:each|every) (?:bite|bar|spoon\w*|scoop|jar|serving)|traces?|process(?:es|ed)|handles|facilit(?:y|ies)|equipment|flavou?r\w*)\b/iu;
 /** A sentence ends at a full stop, before a word with a capital. "Whey conc. (milk)", "Vit. C, peanut" and "Oats. Peanuts. Salt." go on. */
-const ENDS = /[.!?]\s+(?=\p{Lu}[\p{L}'’-]+[\s,:](?!\p{Lu}?\p{L}*\.))/u;
-/** Of a description only what it says about its contents and its flavour: "mix it with milk" is no reason to leave a powder out. */
+const ENDS = /[.!?]\s+(?=\p{Lu}[\p{L}'’-]*[\s,:](?!\p{Lu}?\p{L}*\.))/u;
+/** "Creatine is found in meat and fish" and "mix it with milk" are no list of what is in it. */
+const TELLS = /\b(?:is|are|was|were|be|been|has|have|can|may|will|found|goes|it|we|you|your|our|this|that|these|perfect|ideal|great|best|like|than|(?:help|support|occur|give|mix|add|blend|stir|shake|dissolve|enjoy|serve|pair|take|use|try|taste|work|boost|love)(?:s|es|d|ed)?)\b/i;
+/** Of a description only what it says about its contents and its flavour: "mix it with milk" is no reason to leave a powder out. Below a word like "ingredients" the list goes on until a sentence tells something. */
 export function contentsOf(description: string): string[] {
-  const text = inIt(description.slice(0, 20_000).replace(/<[^>]*>/g, " ")), from = [...text.matchAll(CONTENTS)].map((found) => text.slice(found.index).split(ENDS)[0]);
-  return [...from.slice(0, 12), ...text.split(ENDS).filter((sentence) => /\bflavou?r/i.test(sentence)).slice(0, 6)];
+  let list = false;
+  return inIt(description.slice(0, 50_000).replace(/<[^<>]*>/g, " ")).split(ENDS).filter((sentence) => {
+    const tells = TELLS.test(sentence), says = CONTENTS.test(sentence); list = says || (list && !tells);
+    return list || (!tells && sentence.includes(","));
+  });
 }
 
-/** One form for one and for many: "eggs" and "egg", "cherries" and "cherry", "tomatoes" and "tomato". */
-const one = (word: string) => word.replace(/(?<=..)(?<!s)s$/, "").replace(/ie$/, "y").replace(/(?<=..)e$/, "");
+/** One form for one and for many, and for two ways to write it: "eggs" and "egg", "cherries" and "cherry", "leaves" and "leaf", "chilies" and "chilli", "yoghurt" and "yogurt". */
+const one = (word: string) => word.replace(/(?<=..)(?<!s)s$/, "").replace(/ie$/, "y").replace(/(?<=..)e$/, "").replace(/(?<=..)f$/, "v").replace(/(?<=..)y$/, "i").replace(/ll/g, "l").replace(/gh/g, "g");
 const plainWords = (words: string) => ` ${words.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\d]+/gu, " ").trim().split(" ").map(one).join(" ")} `;
 /** The foods on their Avoid list that these words name, also inside a longer name: "salmon" in "Smoked Salmon Jerky". */
 export function avoidedIn(words: string, avoided: Iterable<string>): string[] {
