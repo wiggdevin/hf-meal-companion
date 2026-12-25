@@ -18,8 +18,8 @@ describe("on the server", () => {
   it("reads the word for it wherever it stands, and takes no number for it", async () => {
     const read = (stringArgs: string[], over: object = {}) => coachActionWireSchemaFor(DAY).parse(log({ stringArgs, ...over }));
     expect(read(["12:30", "", "instead"])).toEqual(log({ instead: true, at: "12:30" })); expect(read(["", "with fries", "Instead"])).toEqual(log({ instead: true, note: "with fries" }));
-    for (const list of [["instead"], ["", "instead"], ["", "", " instead "]]) expect(read(list), list.join()).toEqual(log({ instead: true }));
-    expect(read(["12:30", "I had this instead of rice"])).toEqual(log({ at: "12:30", note: "I had this instead of rice" })); for (const numericArgs of [[], [1], [1, 2]]) expect(read(["", ""], { numericArgs })).toEqual(log()); expect(read(["", "", "yes"])).toEqual(log());
+    for (const list of [["instead"], ["", "instead"], ["", "", " instead "], ["", "", "instead."], ["", "", "instead of the plan"], ["", "", "in place of lunch"]]) expect(read(list), list.join()).toEqual(log({ instead: true }));
+    expect(read(["12:30", "I had this instead of rice"])).toEqual(log({ at: "12:30", note: "I had this instead of rice" })); for (const numericArgs of [[], [1], [1, 2]]) expect(read(["", ""], { numericArgs })).toEqual(log()); expect(read(["", "", "yes"])).toEqual(log()); expect(read(["", "Instead of rice I had fries"])).toEqual(log({ note: "Instead of rice I had fries" }));
   });
   it("is about a planned meal only", async () => {
     for (const slot of ["snack", "post-refuel", "extra"]) expect((await ground(log({ slot, instead: true }))).actions[0], slot).not.toHaveProperty("instead");

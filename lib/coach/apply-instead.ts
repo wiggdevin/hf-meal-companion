@@ -1,10 +1,11 @@
 "use client";
 /** A logged meal in place of the planned one: the slot counts from the log, as when it is logged from its card on Today. */
 import type { TookPlace } from "@/lib/coach/actions/log-meal";
-import type { AlreadyDone, ApplyResult, UndoWriteContext } from "@/lib/coach/apply-shared";
+import type { AlreadyDone, ApplyResult, UndoToken, UndoWriteContext } from "@/lib/coach/apply-shared";
 import { evidenceFor, writeSlot } from "@/lib/coach/plan-write";
 import { readPlannedDay } from "@/lib/coach/shown-day-client";
 import { isCurrent, type AccountHandle } from "@/lib/device/account";
+import { logsOf } from "@/lib/log/plan-again";
 import { SLOT_LABELS } from "@/lib/meals";
 import { slotListFor } from "@/lib/plan";
 import { saveItemOverride, saveSlotAndMark } from "@/lib/plan-day-client";
@@ -14,6 +15,7 @@ import { getDay, loadStore } from "@/lib/store";
 import { COUNT_LOG_FAILURE, countLogOnce } from "@/lib/today/count-log-once";
 import type { SlotId } from "@/lib/types";
 
+type LogToken = Extract<UndoToken, { kind: "log_meal" }>;
 type Logged = Extract<ApplyResult, { status: "applied" }> | AlreadyDone;
 export async function inPlaceOfPlan(date: string, slot: SlotId, done: Logged, account: AccountHandle): Promise<Logged> {
   const { token } = done; if (token?.kind !== "log_meal") return done;
@@ -25,7 +27,7 @@ export async function inPlaceOfPlan(date: string, slot: SlotId, done: Logged, ac
   const outcome = await countLogOnce({ eaten, before, baseMealId: meal?.id ?? null }, { isCurrent: () => isCurrent(account), saveEaten: async () => {},
     saveOverride: (shell) => (eaten ? saveItemOverride(date, slot, shell) : saveSlotAndMark(date, slot, shell, at, at)) }, () => at);
   if (outcome === "stale") return done;
-  const others = (getDay(date)?.extras ?? []).filter((e) => e.slot === slot && e.id !== token.entryId).map((e) => e.name);
+  const others = (await logsOf(account, date, slot)).filter((e) => e.id !== token.entryId).map((e) => e.name);
   const both = others.length ? [`Your log has ${others.join(" and ")} for ${SLOT_LABELS[slot]} too, and that counts as well. Delete it if you did not eat it.`] : [];
   if (outcome === "already-eaten") return both.length ? { ...done, token, notices: both } : done;
   if (outcome === "plan-kept") return { ...done, token, notices: [COUNT_LOG_FAILURE] };
@@ -33,9 +35,10 @@ export async function inPlaceOfPlan(date: string, slot: SlotId, done: Logged, ac
   return { ...done, token: { ...token, instead }, notices: [`${SLOT_LABELS[slot]} counts from this log now, not from the plan.`, ...both] };
 }
 
-/** For Undo: the planned meal comes back, unless someone changed the slot since. */
-export async function backToPlan(date: string, { slot, previous, left, eatenAt }: TookPlace, account: AccountHandle, rules: UndoWriteContext["rules"]): Promise<void> {
-  if (slotState(getDay(date)?.itemOverrides?.[slot]) !== left) return;
+/** For Undo: the planned meal comes back, unless someone changed the slot since, or another log stands for that meal too. */
+export async function backToPlan({ date, entryId, instead }: LogToken & { instead: TookPlace }, account: AccountHandle, rules: UndoWriteContext["rules"]): Promise<void> {
+  const { slot, previous, left, eatenAt } = instead;
+  if (slotState(getDay(date)?.itemOverrides?.[slot]) !== left || (await logsOf(account, date, slot)).some((e) => e.id !== entryId)) return;
   const marked = () => { const mark = getDay(date)?.eaten?.[slot]; return mark !== undefined && Date.parse(mark) === Date.parse(eatenAt); };
   await writeSlot({ account, date, slot, mode: "undo", evidence: evidenceFor(account, rules ?? "unstamped"), hidden: true, edit: () => (
     { shows: !previous || previous.followPlan ? "plan" : previous.components, recipe: previous,

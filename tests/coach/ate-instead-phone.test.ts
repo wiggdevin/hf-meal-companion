@@ -9,6 +9,7 @@ import { inPlaceOfPlan } from "@/lib/coach/apply-instead";
 import { isServerUndoable } from "@/lib/coach/undo-types";
 import { bindAccount } from "@/lib/device/account";
 import type { LogCommitRequest } from "@/lib/log/contract";
+import { forgetLoggedEntry } from "@/lib/log/delete-entry";
 import { resetLiveCommits } from "@/lib/log/live-commits";
 import { saveEatenSlot, saveItemOverride } from "@/lib/plan-day-client";
 import { EATEN_LOGGED_NAME } from "@/lib/plan/eaten-estimate";
@@ -102,6 +103,15 @@ describe("what stays as it is", () => {
     await run(burger()); const shell = getDay(DATE)!.itemOverrides![LUNCH], b = burger({ title: "Fries" }), second = await run(b); expect(tokenOf(second)).not.toHaveProperty("instead");
     expect(second).toMatchObject({ notices: ["Your log has Burger for Meal 2 too, and that counts as well. Delete it if you did not eat it."] });
     await takeBack(b, second); expect(logged()).toEqual(["Burger"]); expect(getDay(DATE)!.itemOverrides![LUNCH]).toEqual(shell); expect(plate().eaten).toBe(true);
+  });
+  it("keeps the meal eaten when Undo takes the first of two logs back, and gives the plan back with the last one", async () => {
+    const before = plate(), a = burger(), first = await run(a), b = burger({ title: "Wrap" }), second = await run(b);
+    await takeBack(a, first); expect(logged()).toEqual(["Wrap"]); expect(plate()).toMatchObject({ name: EATEN_LOGGED_NAME, eaten: true }); expect(kcal()).toBe(500);
+    await takeBack(b, second); expect(logged()).toEqual([]); expect(plate()).toEqual(before); expect(kcal()).toBe(0);
+  });
+  it("gives the plan back when the log is deleted on Today, and the right log can take the place then", async () => {
+    const before = plate(); await run(burger()); await forgetLoggedEntry(DATE, getDay(DATE)!.extras![0].id, h); expect(plate()).toEqual(before);
+    expect(await run(burger({ title: "Wrap" }))).toMatchObject({ notices: [SAID] }); expect(plate()).toMatchObject({ eaten: true, lines: [] });
   });
   it("removes only the log in Undo when the meal changed since", async () => {
     const a = burger(), done = await run(a); await saveItemOverride(DATE, LUNCH, OWN as never); await takeBack(a, done); expect(logged()).toEqual([]); expect(plate()).toMatchObject({ name: "Tuna toast", eaten: true });

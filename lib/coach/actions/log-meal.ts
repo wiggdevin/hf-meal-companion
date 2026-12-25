@@ -18,7 +18,8 @@ type Input = z.infer<typeof input>;
 /** The planned meal that the log took the place of, for Undo: how the slot was, how that left it (`slotState`), and the time of its mark. */
 export type TookPlace = { slot: SlotId; previous: SlotOverride | null; left: string; eatenAt: string };
 /** A word, because a number in its place could be how many they ate. */
-const WORDS = ["at", "note", "instead"] as const, isInstead = (value: unknown) => typeof value === "string" && value.trim().toLowerCase() === "instead";
+const WORDS = ["at", "note", "instead"] as const, isInstead = (value: unknown, key: string) =>
+  typeof value === "string" && (key === "instead" ? /^\W*(?:instead|in place)\b/i : /^\W*instead\W*$/i).test(value);
 const isPlanSlot = (slot: LogSlot) => (MEAL_SLOT_IDS as readonly string[]).includes(slot);
 
 export const logMeal: ActionSpec<{
@@ -32,8 +33,8 @@ export const logMeal: ActionSpec<{
     fields: { note: z.string().max(2000), at: z.string(), instead: describedEnum(["instead"]) },
     stringsDoc: ", using an empty at placeholder for note-only logs, and \"instead\" when it took the place of the planned meal",
     candidate: (c) => {
-      const rest = Object.fromEntries(Object.entries(c).filter(([key, value]) => key !== "instead" && !((WORDS as readonly string[]).includes(key) && isInstead(value))));
-      return WORDS.some((key) => isInstead(c[key])) ? { ...rest, instead: true } : rest;
+      const rest = Object.fromEntries(Object.entries(c).filter(([key, value]) => key !== "instead" && !((WORDS as readonly string[]).includes(key) && isInstead(value, key))));
+      return WORDS.some((key) => isInstead(c[key], key)) ? { ...rest, instead: true } : rest;
     },
   },
   replay: z.object({
