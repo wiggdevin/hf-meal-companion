@@ -21,11 +21,11 @@ export type ApplyResult = { status: "applied"; token: UndoToken; notices?: strin
 export type AlreadyDone = { status: "applied"; token?: undefined; notices: string[]; nutritionUnchecked?: undefined };
 export type UndoOutcome = void | { nutritionUnchecked?: true; already?: true };
 export type ApplyContext = {
+  /** What the same answer does after this action. */
+  next?: readonly CoachAction[];
   tz: string; now?: Date; fetchImpl?: typeof fetch; fastPath?: boolean; onSettled?: (result: ApplyResult | AlreadyDone) => void;
   threadId?: string | null; source?: { messageId: string; cardIndex: number }; account?: AccountHandle;
   recheck?: () => Promise<void>; rules?: RulesStamp | null; confirmed?: boolean;
-  /** What the same answer does after this action. */
-  next?: readonly CoachAction[];
 };
 export type UndoWriteContext = { account?: AccountHandle; rules?: RulesStamp | null };
 export type ApplyActionContext = ApplyContext & { owner: string | null; rules: RulesStamp | null };
