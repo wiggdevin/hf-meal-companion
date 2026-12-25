@@ -31,7 +31,7 @@ describe("on the server", () => {
   it("changes nothing when it cannot read one of them, and says so", async () => {
     const none = { kind: "set_meal_times", times: [], unread: true };
     for (const list of [["lunch 13:00"], ["meal-7 13:00"], ["meal-2 13:00 pm"], ["meal-2 0:30 am"], ["meal-2 1"], ["meal-2 1300"], ["meal-2 25:00"], ["meal-2 12:75"], ["meal-2"], ["meal-1 08:00", "meal-2 noon"], ["meal-2 13:00", "meal-2 14:00"],
-      ["meal-2 13:00 14:00"], ["meal-1 meal-2 13:00"], ["meal-2 not 13:00"], ["19:00"], ["13:00 meal-2"]]) {
+      ["meal-2 13:00 14:00"], ["meal-1 meal-2 13:00"], ["meal-2 not 13:00"], ["19:00"], ["13:00 meal-2"], ["meal-1 08:00", "meal-2"], ["every day"], ["meal-12 pm"], ["meal-2 13:000"]]) {
       expect(read(...list).data, list.join()).toEqual(none);
     }
     expect(inSlot("meal-4").data).toEqual(none); expect(inSlot("meal-4", "7").data).toEqual(none);

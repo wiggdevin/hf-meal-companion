@@ -17,7 +17,7 @@ type Types = {
   token: { kind: "set_meal_times"; slots: MealTimeChange[] };
 };
 /** In the order that they are written: a meal, a time or "auto", and other words. */
-const WORD = /meal[\s-]?([1-6])(?!\d)|(\d{1,2})(?:[:.](\d\d))?(?!\d)\s*(?:([ap])\.?m\b\.?)?|[a-z]+/gi;
+const WORD = /meal[\s-]?([1-6])(?!\d)|(\d{1,2})(?:[:.](\d\d))?\s*(?:([ap])\.?m\b\.?)?|[a-z]+/gi;
 const SAYS_NO_MORE = new Set("at to from is time every each day daily now on always breakfast lunch dinner".split(" "));
 /** A bare hour is no time: it could be the morning or the evening. */
 function clock(hour: string, minutes?: string, half?: string): string | null {

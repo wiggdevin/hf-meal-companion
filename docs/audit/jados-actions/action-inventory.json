@@ -1945,7 +1945,7 @@
       "ownerModule": "lib/store.ts:83",
       "entryPoints": {
         "ui": "components/settings/ScheduleSection.tsx:73 -> lib/store.ts:83",
-        "dash": "lib/coach/actions/set-meal-times.ts:1 -> lib/coach/apply-meal-times.ts:23",
+        "dash": "lib/coach/actions/set-meal-times.ts:1 -> lib/coach/apply-meal-times.ts:26",
         "mcp": "none",
         "native": "none"
       },
