@@ -359,10 +359,16 @@ begin
     select * into v_check from social.chef_partner_checks c where c.partner_id = v_row.id and c.kind = v_kind
       and c.state <> 'refused' order by (c.state = 'given') desc limit 1;
     if not found and v_paper then raise exception 'chef_no_paper'; end if;
-    delete from social.chef_partner_checks c where c.partner_id = v_row.id and c.kind = v_kind
-      and (c.state = 'refused' or (c.id = v_check.id and social.chef_partner_fits(c, v_person, v_place)));
-    insert into social.chef_partner_checks (partner_id, kind, state, issuer, reference, expires_on, person, place, checked_by, checked_at)
-      values (v_row.id, v_kind, 'refused', v_check.issuer, v_check.reference, v_check.expires_on, v_person, v_place, p_reviewer, pg_catalog.now());
+    if v_check.state = 'verified' and exists (select 1 from social.chef_partner_checks c where c.partner_id = v_row.id
+      and c.kind = v_kind and c.state = 'refused' and social.chef_partner_fits(c, v_person, v_place)) then
+      -- A newer paper was refused before. That one stays, so it can still be checked, and the old one goes.
+      delete from social.chef_partner_checks c where c.id = v_check.id and social.chef_partner_fits(c, v_person, v_place);
+    else
+      delete from social.chef_partner_checks c where c.partner_id = v_row.id and c.kind = v_kind
+        and (c.state = 'refused' or (c.id = v_check.id and social.chef_partner_fits(c, v_person, v_place)));
+      insert into social.chef_partner_checks (partner_id, kind, state, issuer, reference, expires_on, person, place, checked_by, checked_at)
+        values (v_row.id, v_kind, 'refused', v_check.issuer, v_check.reference, v_check.expires_on, v_person, v_place, p_reviewer, pg_catalog.now());
+    end if;
   elsif p_action = 'approve' then
     if v_row.status <> 'submitted' then raise exception 'chef_not_waiting'; end if;
     -- A renewed paper needs its answer too, even while the old one holds: after this the row waits for nobody.
