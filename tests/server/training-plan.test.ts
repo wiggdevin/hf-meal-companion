@@ -2,8 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACCOUNT_HEADER } from "@/lib/server/auth";
 import { memoryRateLimitStore, resetRateLimits, setRateLimitStore } from "@/lib/server/ratelimit";
-import { MAX_PLAN_REQUEST_BYTES, type StoredTrainingPlan } from "@/lib/server/training-plan";
+import { MAX_PLAN_REQUEST_BYTES, trainingPlanSaveSchema, type StoredTrainingPlan } from "@/lib/server/training-plan";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
+import { PROGRAM_LIBRARY } from "@/lib/training/program-library";
 import { claimsOf, expectJson, jsonReq, makeFakeSupabase, repeatUuid, type DbRow, type QueryState } from "./_helpers";
 
 const [A, B] = [repeatUuid("a"), repeatUuid("b")];
@@ -91,8 +92,23 @@ describe("what it does not take", () => {
     ["a cut emoji in the week's name", plan(0, { week: { ...week, name: "Legs \ud83e" } })],
     ["a NUL deep in the program", plan(0, { program: { ...program, days: [{ ...(program.days as DbRow[])[0], exercises: ["Squat\0"] }] } })],
     ["a cut emoji in a key", plan(0, { program: { ...program, "\ud83e": 1 } })],
+    ["a program that starts on no date", plan(0, { program: { ...program, schedule: { ...(program.schedule as DbRow), start: "2027-02-30" } } })],
+    ["a day without a weekday", plan(0, { program: { ...program, days: [{ ...(program.days as DbRow[])[0], weekday: undefined }] } })],
+    ["an exercise that is no text", plan(0, { program: { ...program, days: [{ ...(program.days as DbRow[])[0], exercises: [{ name: "Squat" }] }] } })],
+    ["a number that takes 300 digits to store", plan(0, { program: { ...program, minutesPerSession: 1e300 } })],
   ])("%s", async (_label, body) => {
     await refused(await post(body), 400, "bad_request");
+    expect(requests).toEqual([]);
+  });
+  it("but every program that the builder makes", async () => {
+    for (const template of PROGRAM_LIBRARY) for (const equipment of template.equipment) for (const days of [2, 3, 4] as const) {
+      const made = JSON.parse(JSON.stringify(buildProgramFromTemplate(template.id, { today: "2027-03-10", days, equipment }))) as DbRow;
+      expect(trainingPlanSaveSchema.safeParse(plan(0, { program: made })).success, `${template.id} ${equipment} ${days}`).toBe(true);
+    }
+  });
+  it("a program nested so deep that reading it would fail", async () => {
+    const body = JSON.stringify(plan(0, { program: { ...program, note: "NOTE" } })).replace('"NOTE"', "[".repeat(5_000) + "]".repeat(5_000));
+    getClaims.mockResolvedValue(claimsOf(A)); await refused(await POST(new Request(URL_PATH, { method: "POST", headers: { [ACCOUNT_HEADER]: A, "content-type": "application/json" }, body })), 400, "bad_request");
     expect(requests).toEqual([]);
   });
   it("a body over the limit", async () => {
@@ -108,7 +124,7 @@ describe("what it does not take", () => {
 });
 
 it("says that it is not available until the table is there, and never shows a database message or a stored plan", async () => {
-  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
   for (const [code, status, error] of [["PGRST205", 503, "unavailable"], ["42P01", 503, "unavailable"], ["XX000", 500, "internal"]] as const) {
     failing = { code };
     for (const res of [await get(), await post(plan(0)), await post(plan(3))]) {
@@ -117,8 +133,12 @@ it("says that it is not available until the table is there, and never shows a da
       expect(text).not.toContain("secret database detail");
     }
   }
-  failing = null;
-  rows = [{ user_id: A, rev: 1, program: { name: "Private name" }, week: null }];
-  await refused(await get(), 409, "plan_unreadable");
-  expect(JSON.stringify(logged.mock.calls)).not.toContain("Private name");
+});
+
+it("says when it can't read what is stored, without showing it, and lets a phone save over it by its revision", async () => {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {}), unreadable = { rev: 4, program: null, week: null, unreadable: true };
+  rows = [{ user_id: A, rev: 4, program: { name: "Private name" }, week: null }];
+  expect(await ok(await get())).toEqual(unreadable); expect(JSON.stringify(logged.mock.calls)).not.toContain("Private name");
+  await refused(await post(plan(3, { program: null, week: null })), 409, "stale"); expect(rows[0].rev).toBe(4);
+  expect(await ok(await post(plan(4)))).toEqual({ rev: 5, program, week });
 });

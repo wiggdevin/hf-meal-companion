@@ -10,24 +10,28 @@ import { parseSchedule } from "@/lib/training/schedule";
 const TABLE = "training_plans", COLS = "rev, program, week", UNAVAILABLE = "Your training plan can't be saved to your account yet.";
 export const MAX_PLAN_REQUEST_BYTES = 40 * 1024;
 
-/** The phone wrote this and only the phone reads it: what counts is that it can be read there again, and that Postgres can hold it. */
-const clean = (v: unknown): boolean => typeof v === "string" ? safeText().safeParse(v).success
-  : typeof v !== "object" || v === null || Object.entries(v).every(([key, value]) => clean(key) && clean(value));
+/** The phone wrote this and only phones read it: what counts is that each of them can read it, and that Postgres can hold it. */
+const clean = (v: unknown, deep = 0): boolean => typeof v === "string" ? safeText().safeParse(v).success : typeof v === "number" ? Math.abs(v) < 1e9
+  : typeof v !== "object" || v === null || (deep < 12 && Object.entries(v).every(([key, value]) => clean(key) && clean(value, deep + 1)));
 const contentShape = {
-  program: z.record(z.string(), z.unknown()).refine((v) => parseProgramDoc(JSON.stringify(v)) !== null, "unreadable program")
-    .refine(clean, "unsupported character").nullable(),
+  program: z.record(z.string(), z.unknown()).refine((v) => clean(v), { error: "unsupported content", abort: true })
+    .refine((v) => parseProgramDoc(JSON.stringify(v)) !== null, { error: "unreadable program", abort: true })
+    // The readers on the phone take these as given.
+    .refine((v) => z.looseObject({ schedule: z.looseObject({ start: z.iso.date() }), days: z.array(z.looseObject({ weekday: z.int().min(0).max(6), exercises: z.array(z.string()) })) })
+      .safeParse(v).success, "unreadable days").nullable(),
   week: z.object({ start: z.string(), count: z.number(), name: safeText() }).strict()
     .refine((v) => parseSchedule(JSON.stringify(v)) !== null, "unreadable week").nullable(),
 };
 export const trainingPlanSaveSchema = z.object({ baseRev: z.number().int().min(0).max(2_147_483_646), ...contentShape }).strict();
 const storedPlanSchema = z.object({ rev: z.number().int().min(1), ...contentShape });
-export type StoredTrainingPlan = z.infer<typeof storedPlanSchema>;
+/** `unreadable`: something is there that this release can't read. A phone can save over it, because it gets the revision. */
+export type StoredTrainingPlan = z.infer<typeof storedPlanSchema> & { unreadable?: true };
 
 function fromRow(row: unknown): StoredTrainingPlan {
   const parsed = storedPlanSchema.safeParse(row);
   if (parsed.success) return parsed.data;
   logUnreadable(TABLE, "id", null, parsed.error.issues);
-  throw new HttpError(409, "plan_unreadable", "Your saved training plan could not be read.");
+  return { rev: storedPlanSchema.shape.rev.parse((row as { rev?: unknown }).rev), program: null, week: null, unreadable: true };
 }
 
 /** Null: this account never saved one. A plan that was removed is a row with neither a program nor a week. */
@@ -49,6 +53,6 @@ export async function saveTrainingPlan(client: SupabaseClient, userId: string, i
     if (row) return fromRow(row);
   }
   const held = await readTrainingPlan(client, userId);
-  if (held?.rev === next.rev && isDeepStrictEqual([held.program, held.week], [program, week])) return held;
+  if (held?.rev === next.rev && !held.unreadable && isDeepStrictEqual([held.program, held.week], [program, week])) return held;
   throw new HttpError(409, "stale", "Your training plan changed since it was loaded.");
 }

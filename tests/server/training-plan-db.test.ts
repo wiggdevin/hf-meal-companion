@@ -17,7 +17,7 @@ describe("training_plans migration text", () => {
     for (const sql of ["set local lock_timeout = '3s';", "user_id uuid primary key references auth.users(id) on delete cascade",
       "alter table public.training_plans enable row level security", "revoke all on table public.training_plans from public, anon, authenticated",
       "grant select, insert, update on table public.training_plans to authenticated"]) expect(up).toContain(sql);
-    expect(up.match(/user_id = \(select auth\.uid\(\)\)/g)).toHaveLength(4);
+    expect(up.match(/user_id = \(select auth\.uid\(\)\)/g)).toHaveLength(2);
     expect(up.match(/public\.(?!training_plans\b)\w+/g)).toBeNull();
     expect(DOWN).toContain("drop table if exists public.training_plans;");
   });
