@@ -106,6 +106,9 @@ every listing after that.
 | `GET, POST /api/chefs/me` | The chef's own row: `save`, `send`, `away` |
 | `GET, POST /api/chefs/review` | For reviewers; for anyone else a 404 |
 
+Both lists are read in pages of 50, in an order that stays the same: `?take=` asks for a longer page, and `more`
+in the answer says that there are others. The review puts who got hurt first, then other reports, then what waits.
+
 With the switch off every route answers 404. A report writes `[chef-report]` to the server log, without
 the words or the person.
 
