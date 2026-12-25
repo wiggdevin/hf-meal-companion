@@ -73,7 +73,7 @@ export function generateMealPlanIcs(options: IcsGenerationOptions = {}): string 
   });
   return file(lines);
 }
-/** Events that happen once, at a moment in time. The same `uid` later replaces the event and does not add it again. */
+/** Events that happen once, at a moment in time. The same `uid` again (one card, tapped twice) is the same event. A changed card has other ones, so its events come beside the old. */
 export type CalendarMoment = { uid: string; title: string; note?: string; start: Date; end: Date };
 export const eventsIcs = (events: readonly CalendarMoment[], now = new Date()): string => file([...head("events"), ...events.flatMap((e) => [
   "BEGIN:VEVENT", `UID:${e.uid}@meal-companion.local`, `DTSTAMP:${utcDateTime(now)}`, `DTSTART:${utcDateTime(e.start)}`, `DTEND:${utcDateTime(e.end)}`,

@@ -12,7 +12,7 @@ import { planReadsForRequest, withoutPlanReports } from "@/lib/coach/plan-report
 import { shoppingItemNames, withoutShoppingMirrors } from "@/lib/coach/shopping-confirmation";
 import { hydrateNextActionChip } from "@/lib/coach/blocks/hydrate-next-action";
 import { hydrateQuickReplies } from "@/lib/coach/blocks/quick-replies";
-import { eventWords } from "@/lib/coach/blocks/calendar-events";
+import { eventFoods, eventWords } from "@/lib/coach/blocks/calendar-events";
 import { cardWords } from "@/lib/coach/blocks/show-card";
 import { detectFoodPreference } from "@/lib/coach/food-preference-detect";
 import { detectProfileCandidates } from "@/lib/coach/profile-detect";
@@ -155,12 +155,12 @@ export async function modelReply(
   // Fail closed on text that the model wrote on a card. `show_card`: drop if actions ran, writes claimed, or rule check fails. Events: the rule check.
   const shownCard = blocks.find((b) => b.kind === "calendar_events" || (b.kind === "ui" && state.toolCalls.some((c) => c.name === "show_card")));
   if (shownCard?.kind === "ui" || shownCard?.kind === "calendar_events") {
-    const events = shownCard.kind === "calendar_events", words = events ? eventWords(shownCard) : cardWords(shownCard);
+    const events = shownCard.kind === "calendar_events", words = events ? eventWords(shownCard) : cardWords(shownCard), onCard = events ? eventFoods(shownCard) : [];
     let keep = events || (!actions.length && !claimsAction(words) && !claimsSkip(words) && !claimsListMark(words));
     if (keep) {
       try {
-        const cardCheck = await checkReplyLive({ text: words, adviceText: words, named: [], draft: null, actions: [], evidence, profile },
-          scanReply(turn, kit, state, words, []).scan);
+        const cardCheck = await checkReplyLive({ text: words, adviceText: words, named: onCard, draft: null, actions: [], evidence, profile },
+          scanReply(turn, kit, state, words, onCard).scan);
         keep = !cardCheck.replaced && cardCheck.content === words;
       } catch { keep = false; }
     }
