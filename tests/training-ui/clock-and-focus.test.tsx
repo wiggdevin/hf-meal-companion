@@ -48,7 +48,7 @@ describe("clock set back, DST and focus", () => {
     await tap("Cancel"); await waitFor(() => expect(document.activeElement?.textContent).toBe("Log run"));
     await tap("Log run"); await button("Save run"); type("Minutes", "30"); await tap("Save run");
     await waitFor(() => expect(document.activeElement?.textContent).toBe("That's in the bank"));
-    await tap("Done"); await waitFor(() => expect(document.activeElement?.textContent).toBe("See what you did"));
+    await tap("Done"); await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Start this program/));
   });
 });
 

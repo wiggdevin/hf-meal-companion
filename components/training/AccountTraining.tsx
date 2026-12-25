@@ -12,7 +12,7 @@ import type { ProgramTemplate } from "@/lib/training/program-library";
 import { plannedOn } from "@/lib/training/schedule";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
 import type { Equipment } from "@/lib/training/strength-program";
-import { nextCard, type DayCard } from "@/lib/training/week-calendar";
+import { countsToday, type DayCard } from "@/lib/training/week-calendar";
 import { useOnline } from "@/lib/use-online";
 import CoachCorner, { CoachSheets } from "./coach/CoachCorner";
 import NextMealRow from "./NextMeal";
@@ -33,6 +33,8 @@ import type { DayAction } from "./week/WeekView";
 import YourDay from "./YourDay";
 
 const ProgramBuilder = dynamic(() => import("./ProgramBuilder"), { ssr: false });
+/** A longer name does not fit on a button, and it stands right above it. */
+const LONG_NAME = 24;
 const shownSession = (sessions: LocalTrainingSession[], chosen: string | null) => {
   const open = sessions.filter((s) => s.session.status !== "discarded");
   const live = open.filter((s) => isLive(s.session));
@@ -50,13 +52,15 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   const [chosen, setChosen] = useState<string | null>(null);
   const [arrived, setArrived] = useState<string | null>(null); // Finished here, just now.
   const { store, view } = useTrainingStore(h, client, { openSessionId: chosen, tabId });
-  const [logging, setLogging] = useState<DistanceKind | null>(null);
+  const [logging, setLogging] = useState<{ kind: DistanceKind; title: string | null } | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
-  const [startRefusal, setStartRefusal] = useState<Refusal>(null);
+  const [startRefusal, setStartRefusal] = useState<{ why: Refusal; inMore: boolean } | null>(null);
   const [sheet, setSheet] = useState<{ template: ProgramTemplate; start: ProgramDoc } | null>(null);
-  const [added, setAdded] = useState<{ doc: ProgramDoc; undo: ProgramUndo; said?: string } | null>(null); // With one tap: said on the page, with the way back.
+  const [added, setAdded] = useState<{ doc: ProgramDoc; undo: ProgramUndo; undone?: Awaited<ReturnType<ProgramUndo>> } | null>(null); // With one tap: said on the page, with the way back.
+  const [picked, setPicked] = useState<string | null>(null); // The day on the calendar. Null is today, also after midnight.
   const [builderOpen, setBuilderOpen] = useState(false);
   const today = useToday();
+  if (picked === today) setPicked(null); // The day that was chosen has come, and goes with midnight like any today.
   const calendar = useCalendar(h, view, today);
   const { program: activeProgram } = calendar, planned = plannedOn(calendar.schedule, today);
   const sessions = view.sessions ?? [];
@@ -75,45 +79,52 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   // these, so what already took the focus keeps it.
   const session = useRef<HTMLDivElement>(null), main = useRef<HTMLButtonElement>(null), startLift = useRef<HTMLButtonElement>(null);
   const opener = useRef<Element | null>(null), lastShown = useRef<string | null | undefined>(undefined);
-  const shownId = shown?.session.id ?? logging, loaded = view.sessions !== null;
+  const pickHeading = useRef<HTMLHeadingElement>(null);
+  const shownId = shown?.session.id ?? logging?.kind ?? null, loaded = view.sessions !== null;
   useEffect(() => {
     const before = lastShown.current; if (!loaded || before === shownId) return;
-    lastShown.current = shownId; if (before === undefined || shownId === logging && logging) return;
+    lastShown.current = shownId; if (before === undefined || logging && shownId === logging.kind) return;
     const from = opener.current; if (shownId === null) opener.current = null;
     // "More" is hidden and not removed: what was pressed there holds the focus until the browser takes it away.
     const at = document.activeElement?.closest("[hidden]") ? document.activeElement : document.body;
     focusAfter(at, shownId !== null ? session.current : from instanceof HTMLElement && from.isConnected ? from : main.current ?? startLift.current);
   }, [loaded, shownId, logging]);
+  // The button that started a program, or took it back, went with what it changed.
+  useEffect(() => { if (added) focusAfter(document.body, added.undone ? pickHeading.current ?? main.current : main.current ?? startLift.current); }, [added]);
   const remember = (from: Element | null = document.activeElement) => { opener.current = from === document.body ? null : from; }; // A phone does not focus what is tapped, so a button names itself.
-  /** What was finished here just now ends at today's card; anything else goes back to where it was opened. */
-  const close = () => { if (shown && arrived === shown.session.id) opener.current = null; setChosen(null); setArrived(null); };
+  /** What was finished here just now ends at today's card; anything else goes back to the day where it was opened. */
+  const close = () => { if (shown && arrived === shown.session.id) { opener.current = null; setPicked(null); } setChosen(null); setArrived(null); };
   const open = async (id: string) => {
     const from = document.activeElement, failed = await store.open(id);
     setRefusal(failed ? "That session can't be opened without a connection. Try again when you are online." : null);
-    if (!failed) { opener.current = from === document.body ? null : from; setChosen(id); setArrived(null); store.dismissEnded(id); setLogging(null); }
+    if (!failed) { opener.current = from === document.body ? null : from; setChosen(id); setArrived(null); setStartRefusal(null); store.dismissEnded(id); setLogging(null); }
   };
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const start = async (kind: "lift" | "ride", title: string | null, from?: Element) => { remember(from); setAdded(null); setStartRefusal(await store.start(kind, tz, title)); };
-  const log = (kind: DistanceKind, from?: Element) => { remember(from); setAdded(null); setLogging(kind); };
+  const begin = async (going: Promise<Refusal>, inMore = false) => { setAdded(null); setStartRefusal(null); const why = await going; setStartRefusal(why && { why, inMore }); };
+  const start = (kind: "lift" | "ride", title: string | null, from?: Element) => { remember(from); return begin(store.start(kind, tz, title), from !== undefined); };
+  const log = (kind: DistanceKind, title: string | null, from?: Element) => { remember(from); setAdded(null); setStartRefusal(null); setLogging({ kind, title }); };
   const startDay = async (d: ProgramDayDoc, eq: Equipment) => {
-    if (d.kind === "run") { log("run"); return; }
-    remember(); setAdded(null); setStartRefusal(await store.startRoutine(tz, d.name, d.exercises, eq === "bodyweight"));
+    if (d.kind === "run") { log("run", d.name); return; }
+    remember(); await begin(store.startRoutine(tz, d.name, d.exercises, eq === "bodyweight"));
   };
   const lately = countLast28Days(view);
   /** The one button of a day. */
   const action = (day: DayCard): DayAction | null => {
     if (day.state === "done") return day.sessionId === null ? null : { label: "See what you did", main: false, onPress: () => { void open(day.sessionId!); } };
-    if (day.state === "rest") return day.date === today ? { label: "Lift anyway", main: false, onPress: () => { void start("lift", null); } } : null;
-    const slot = calendar.slots.find((x) => x.date === day.date && x.day.name === day.title), isMain = day.state === "now";
-    return { main: isMain, label: isMain ? `${day.kind === "run" ? "Log" : "Start"} ${day.title}` : "Do it today",
-      onPress: () => { if (slot) void startDay(slot.day, activeProgram!.equipment); else if (day.kind === "run") log("run"); else void start(day.kind ?? "lift", day.title); } };
+    if (day.state === "rest") return day.date === today ? { label: day.title === "Rest" ? "Lift anyway" : "Start a lift", main: false, onPress: () => { void start("lift", null); } } : null;
+    const slot = calendar.slots.find((x) => x.date === day.date && x.day.name === day.title), isMain = day.state === "now", kind = day.kind ?? "lift";
+    if (!isMain && !countsToday(calendar, day)) return null;
+    return { main: isMain, label: !isMain ? "Do it today" : kind === "run" ? "Log this run" : day.title.length <= LONG_NAME ? `Start ${day.title}` : kind === "ride" ? "Start this ride" : "Start this workout",
+      onPress: () => { if (slot) void startDay(slot.day, activeProgram!.equipment); else if (kind === "run") log("run", day.title); else void start(kind, day.title); } };
   };
-  const running = isRunning(calendar), week = hasWeek(calendar), ahead = planned !== null || nextCard(calendar, today) !== null;
+  const running = isRunning(calendar), week = hasWeek(calendar);
   const coach = <CoachCorner h={h} store={store} tz={tz} />;
-  // First on the page while nothing is planned, and under the week that is planned by hand.
+  const food = <YourDay h={h} view={view} program={activeProgram} planned={planned} slots={calendar.slots} />;
+  const problem = (inMore: boolean) => startRefusal?.inMore === inMore && startRefusal.why ? <AlertLine text={startRefusal.why.message} /> : null;
+  // In the place of the week while nothing is planned, and under a week that is planned by hand.
   const picker = !running && <section aria-label="Pick a program" className="flex flex-col gap-4">
-    <h2 className="m-0 text-title font-semibold text-charcoal">{activeProgram ? `${activeProgram.name} is finished. What next?` : "Pick a program"}</h2>
-    <PickProgram h={h} today={today} main={!ahead} over={activeProgram} sessionsLast28Days={lately} onAdded={(doc, undo) => setAdded({ doc, undo })}
+    <h2 ref={pickHeading} tabIndex={-1} className="m-0 text-title font-semibold text-charcoal outline-none">{activeProgram ? `${activeProgram.name} is finished. What next?` : "Pick a program"}</h2>
+    <PickProgram h={h} today={today} main={!week} mainRef={week ? undefined : main} over={activeProgram} sessionsLast28Days={lately} onAdded={(doc, undo) => { setAdded({ doc, undo }); setPicked(null); }}
       onChange={(template, doc) => setSheet({ template, start: doc })} /></section>;
   if (view.unavailable) return <Notice tone="error" title="This phone's storage can't be read"
     action={{ label: "Try again", onClick: () => { void store.reload().then(() => store.sync(true)); } }}>
@@ -138,25 +149,22 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
         onFinished={() => { setChosen(shown.session.id); setArrived(shown.session.id); }} onDiscarded={() => setChosen(null)}
         onClose={close} /></div>}
       {shown && <SendState store={store} held={shown} reached={view.reached} announce={arrived === shown.session.id} />}
-      {!shown && logging && <RunForm kind={logging} store={store} tz={tz}
+      {!shown && logging && <RunForm {...logging} store={store} tz={tz}
         onLogged={(id, end) => { setLogging(null); if (localIsoDate(end) === todayIso()) { setChosen(id); setArrived(id); } }} onCancel={() => setLogging(null)} />}
       <CoachSheets h={h} />
-      {added && <Notice tone={added.said ? "info" : "success"} title={added.said ?? `${added.doc.name} is your program now`} onDismiss={() => setAdded(null)}
-        action={added.said ? undefined : { label: "Undo", onClick: () => { void added.undo().then(({ undid, message }) => { setAdded(undid === "none" ? { ...added, said: message } : null); }); } }} />}
+      {added && <Notice tone={!added.undone ? "success" : added.undone.undid === "part" ? "attention" : "info"} title={added.undone?.message ?? `${added.doc.name} is your program now`}
+        onDismiss={() => setAdded(null)} action={added.undone && !added.undone.again ? undefined : { label: "Undo", onClick: () => { void added.undo().then((undone) => setAdded((now) => (now === added || (!now && undone.undid === "part") ? { ...added, undone } : now))); } }} />}
       {!shown && !logging && <>
-        {!week && coach}
-        {!ahead && picker}
-        {week && <TrainWeek c={calendar} action={action} mainRef={main} onChange={() => setBuilderOpen(true)}
-          coach={coach} food={<YourDay h={h} view={view} program={activeProgram} planned={planned} slots={calendar.slots} />} />}
-        {startRefusal && <AlertLine text={startRefusal.message} />}
-        {ahead && picker}
+        {week ? <TrainWeek c={calendar} selected={picked ?? today} onSelect={(date) => setPicked(date === today ? null : date)} action={action} mainRef={main} onChange={() => setBuilderOpen(true)}
+          problem={problem(false)} coach={coach} food={food} /> : coach}
+        {picker}{!week && food}
       </>}
       <div hidden={shown !== null || logging !== null}>
-        <MoreTraining h={h} store={store} view={view} tz={tz} runningId={running ? activeProgram!.templateId : null} startLift={startLift} onStart={(kind, from) => { void start(kind, null, from); }}
-          onLog={log} onProgram={(template) => setSheet({ template, start: fittedProgram(h, template.id, today, lately) })} onHelp={() => setBuilderOpen(true)}
+        <MoreTraining h={h} store={store} view={view} tz={tz} runningId={running ? activeProgram!.templateId : null} startLift={startLift} problem={problem(true)} onStart={(kind, from) => { void start(kind, null, from); }}
+          onLog={(kind, from) => log(kind, null, from)} onProgram={(template) => setSheet({ template, start: fittedProgram(h, template.id, today, lately, activeProgram) })} onHelp={() => setBuilderOpen(true)}
           onOpenSession={(id) => { void open(id); }} /></div>
-      {sheet && <ProgramSheet h={h} {...sheet} onClose={() => setSheet(null)} onCommitted={() => setAdded(null)} onStartDay={(d, e) => { void startDay(d, e); }} />}
-      {builderOpen && <ProgramBuilder variant="sheet" h={h} sessionsLast28Days={lately} onDone={() => setAdded(null)} onClose={() => setBuilderOpen(false)}
+      {sheet && <ProgramSheet h={h} {...sheet} onClose={() => setSheet(null)} onCommitted={() => { setAdded(null); setPicked(null); }} onStartDay={(d, e) => { void startDay(d, e); }} />}
+      {builderOpen && <ProgramBuilder variant="sheet" h={h} sessionsLast28Days={lately} onDone={() => { setAdded(null); setPicked(null); }} onClose={() => setBuilderOpen(false)}
         onStartDay={(d, e) => { void startDay(d, e); }} />}</section>);
 }
 function EndedElsewhere({ view, id, shown, onOpen, onDismiss }: {

@@ -12,7 +12,7 @@ export type ProgramDayTemplate = { name: string; kind: "lift" | "run"; focus: st
 export type ProgramTemplate = {
   id: ProgramTemplateId; goal: ProgramGoal; name: string; tagline: string; overview: string; weeks: 4;
   defaultDays: ScheduleCount; allowedDays: readonly ScheduleCount[]; level: string; equipment: readonly Equipment[];
-  defaultEquipment: Equipment; minutesRange: string; coverExercise: string; badge: string; progressionNote: string;
+  defaultEquipment: Equipment; minutesRange: string; coverExercise: string; progressionNote: string;
   days: readonly ProgramDayTemplate[];
 };
 
@@ -30,7 +30,7 @@ export const PROGRAM_LIBRARY: readonly ProgramTemplate[] = [
     tagline: "Full-body squat, push, hinge and pull.",
     overview: "Balanced full-body strength sessions built around four foundational patterns each day. Steady rest lets you keep crisp form.",
     weeks: 4, defaultDays: 3, allowedDays: [2, 3, 4], level: "All levels", equipment: ["dumbbells", "bodyweight"], defaultEquipment: "dumbbells",
-    minutesRange: "30–45 MIN", coverExercise: "Goblet squat", badge: "Strength", progressionNote: "Easy first, heavier from week 3.",
+    minutesRange: "30–45 MIN", coverExercise: "Goblet squat", progressionNote: "Easy first, heavier from week 3.",
     days: [
       day("Full Body A", "lift", "Full body", ["Goblet squat", "Dumbbell floor press", "Dumbbell Romanian deadlift", "Dumbbell bent-over row"], ["Bodyweight squat", "Push-up", "Glute bridge", "Superman pull"], lift(3, "6–10", 90, "RPE 6–7"), 35),
       day("Full Body B", "lift", "Full body", ["Dumbbell split squat", "Dumbbell overhead press", "Dumbbell glute bridge", "Dumbbell gorilla row"], ["Reverse lunge", "Pike push-up", "Single-leg glute bridge", "Reverse snow angel"], lift(3, "6–10", 90, "RPE 6–7"), 35),
@@ -43,7 +43,7 @@ export const PROGRAM_LIBRARY: readonly ProgramTemplate[] = [
     tagline: "Upper / Lower × 2 for steady volume.",
     overview: "Alternating upper and lower sessions with controlled reps and shorter rest so each muscle group works twice a week.",
     weeks: 4, defaultDays: 4, allowedDays: [2, 3, 4], level: "Intermediate", equipment: ["dumbbells", "bodyweight"], defaultEquipment: "dumbbells",
-    minutesRange: "35–45 MIN", coverExercise: "Dumbbell overhead press", badge: "Muscle", progressionNote: "Add 1–2 reps before moving up in load.",
+    minutesRange: "35–45 MIN", coverExercise: "Dumbbell overhead press", progressionNote: "Add 1–2 reps before moving up in load.",
     days: [
       day("Upper A", "lift", "Upper body", ["Dumbbell floor press", "Dumbbell bent-over row", "Dumbbell overhead press", "Dumbbell reverse fly", "Dumbbell suitcase carry"], ["Push-up", "Superman pull", "Pike push-up", "Prone T raise", "Forearm plank"], lift(3, "8–12", 75, "RPE 7"), 40),
       day("Lower A", "lift", "Lower body", ["Goblet squat", "Dumbbell Romanian deadlift", "Dumbbell split squat", "Dumbbell glute bridge", "Weighted dead bug"], ["Bodyweight squat", "Glute bridge", "Split squat", "Bodyweight good morning", "Dead bug"], lift(3, "8–12", 75, "RPE 7"), 40),
@@ -56,7 +56,7 @@ export const PROGRAM_LIBRARY: readonly ProgramTemplate[] = [
     tagline: "Two full-body lifts paired with two runs.",
     overview: "Keeps your legs fresh for running while building strength twice a week. Runs pair with your Endurance plan pace.",
     weeks: 4, defaultDays: 4, allowedDays: [2, 3, 4], level: "All levels", equipment: ["dumbbells", "bodyweight"], defaultEquipment: "dumbbells",
-    minutesRange: "30–45 MIN", coverExercise: "Dumbbell reverse lunge", badge: "Hybrid", progressionNote: "Keep easy runs conversational, lifts crisp.",
+    minutesRange: "30–45 MIN", coverExercise: "Dumbbell reverse lunge", progressionNote: "Keep easy runs conversational, lifts crisp.",
     days: [
       day("Strength A", "lift", "Full body lift", ["Goblet squat", "Dumbbell floor press", "Dumbbell Romanian deadlift", "Dumbbell bent-over row"], ["Bodyweight squat", "Push-up", "Glute bridge", "Superman pull"], lift(3, "6–10", 90, "RPE 6–7"), 35),
       same("Easy Run", "run", "Aerobic run", ["World's greatest stretch", "90/90 hip switch", "Downward dog pedal"], iv(1, 1800, 0), 30),
@@ -69,7 +69,7 @@ export const PROGRAM_LIBRARY: readonly ProgramTemplate[] = [
     tagline: "Hips, spine and shoulders in 20–25 min.",
     overview: "Calm, floor-only mobility flows using timed holds and smooth breathing. No equipment needed.",
     weeks: 4, defaultDays: 3, allowedDays: [2, 3, 4], level: "All levels", equipment: ["bodyweight"], defaultEquipment: "bodyweight",
-    minutesRange: "20–25 MIN", coverExercise: "World's greatest stretch", badge: "Mobility", progressionNote: "Move into comfortable range, never force.",
+    minutesRange: "20–25 MIN", coverExercise: "World's greatest stretch", progressionNote: "Move into comfortable range, never force.",
     days: [
       same("Hips & Spine Flow", "lift", "Mobility flow", ["World's greatest stretch", "Cat-cow flow", "90/90 hip switch", "Deep squat hold"], iv(2, 40, 15, true), 20),
       same("Upper & Back Reset", "lift", "Thoracic & shoulders", ["Thoracic open book", "Cat-cow flow", "Downward dog pedal", "Prone W raise"], iv(2, 40, 15, true), 20),
@@ -82,7 +82,7 @@ export const PROGRAM_LIBRARY: readonly ProgramTemplate[] = [
     tagline: "4-movement timed circuit, 40 s on / 20 s off.",
     overview: "Fast, focused full-body circuits using a built-in work/rest timer so you finish in 25 minutes flat.",
     weeks: 4, defaultDays: 3, allowedDays: [2, 3, 4], level: "All levels", equipment: ["bodyweight", "dumbbells"], defaultEquipment: "bodyweight",
-    minutesRange: "25 MIN", coverExercise: "Mountain climber", badge: "Express", progressionNote: "Steady pace first, add a 4th round in week 3.",
+    minutesRange: "25 MIN", coverExercise: "Mountain climber", progressionNote: "Steady pace first, add a 4th round in week 3.",
     days: [
       day("Express Circuit A", "lift", "Timed circuit", ["Goblet squat", "Dumbbell floor press", "Dumbbell bent-over row", "Weighted dead bug"], ["Bodyweight squat", "Push-up", "Glute bridge", "Mountain climber"], iv(3, 40, 20), 25),
       day("Express Circuit B", "lift", "Timed circuit", ["Dumbbell reverse lunge", "Dumbbell overhead press", "Dumbbell Romanian deadlift", "Dumbbell Russian twist"], ["Reverse lunge", "Pike push-up", "Single-leg glute bridge", "Forearm plank"], iv(3, 40, 20), 25),

@@ -10,7 +10,7 @@ const figure = (x: Pick<Move, "load" | "unit">) => x.load === null ? "–" : `${
 /** One exercise of a day with its weight. Opened, it goes through the weeks of the program: every set lifted against its plan, and what comes. */
 export default function LiftRow({ move, path, date, today }: { move: Move; path: readonly WeekLift[]; date: string; today: string }) {
   const [open, setOpen] = useState(false), id = useId(), info = movementGuideFor(move.exercise), now = path.find((x) => x.date === date);
-  const reps = now && now.reps.length > 0 ? `${now.reps.join(", ")} reps` : now?.ask, sides = info.side === "each" && now?.goal ? ", each side" : "";
+  const reps = !now?.did ? now?.ask : now.did === now.reps.join(", ") ? `${now.did} reps` : now.did, sides = info.side === "each" && now?.goal ? ", each side" : "";
   return <li className="lift-row">
     <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
       <MovementArt exercise={move.exercise} decorative />
@@ -23,7 +23,7 @@ export default function LiftRow({ move, path, date, today }: { move: Move; path:
         <small>{x.date === today ? "Today" : `Week ${x.week}`}</small>
         {x.goal && <span className="lift-sets" aria-hidden="true">{Array.from({ length: Math.max(x.goal.sets, x.reps.length) }, (_, n) =>
           <i key={n}><i style={{ height: `${Math.min(100, ((x.reps[n] ?? 0) / x.goal!.reps) * 100)}%` }} /></i>)}</span>}
-        <b>{figure(x)}</b><span>{x.state === "missed" ? "Missed" : x.reps.length > 0 ? x.reps.join(", ") : x.state === "done" ? "Done" : "–"}</span>
-        <span className="text-muted">{`Plan ${x.plan}`}</span></li>)}</ol>}
+        <b>{figure(x)}</b><span>{x.state === "missed" ? "Missed" : x.did ?? "–"}</span>
+        <span className="whitespace-nowrap text-tiny text-muted">{`Plan ${x.plan}`}</span></li>)}</ol>}
       <CuesList cues={info.cues} /></DisclosurePanel></li>;
 }

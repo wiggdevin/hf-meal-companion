@@ -23,7 +23,7 @@ export default function ProgramSheet({ h, template, start, onClose, onCommitted,
   const { committing, error, undoNotice, commit, undo } = useProgramCommit(h);
   const changeEquipment = (next: Equipment) => {
     setEquipment(next);
-    setDoc(buildProgramFromTemplate(template.id, { today: doc.schedule.start, equipment: next, days: doc.schedule.count, weekdays: doc.schedule.weekdays, level: doc.level }));
+    setDoc(buildProgramFromTemplate(template.id, { today: doc.schedule.start, equipment: next, days: doc.schedule.count, weekdays: doc.schedule.weekdays, level: doc.level, lengthMinutes: doc.minutesPerSession, held: doc }));
   };
   const today = programDayOn(doc, todayIso()), first = workoutAfter(doc, todayIso());
   return <SheetDialog title={template.name} titleId={titleId} onClose={onClose}>

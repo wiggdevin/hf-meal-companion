@@ -41,6 +41,8 @@ export function programDayInWeek(doc: ProgramDoc, date: string): ProgramDayDoc |
 }
 
 export type WeekStep = { week: number; title: string; detail: string };
+/** What is new for one day in one week. */
+export const dayStep = (doc: ProgramDoc, day: ProgramDayDoc, week: number): string => words(dayInWeek(doc, day, week).guide, day.guide, week, doc.equipment, false).title;
 /** The program in four steps: what is new in each week, in a few words. */
 export function weekSteps(doc: ProgramDoc): WeekStep[] {
   const lead = doc.days.find((d) => d.kind === "lift") ?? doc.days[0], runs = doc.days.some((d) => isSteady(d.guide));

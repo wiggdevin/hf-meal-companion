@@ -2,7 +2,9 @@
 /** Where the focus goes when a session opens over the Train page and closes again. Synthetic data only. */
 import { fireEvent, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { button, finishedLift, openRow, openTrain, setUp, tap } from "./_harness";
+import { writeAccountItem } from "@/lib/device/account-storage";
+import { SCHEDULE_KEY } from "@/lib/training/schedule";
+import { button, finishedLift, h, openRow, openTrain, setUp, tap } from "./_harness";
 
 setUp({ ny: true });
 
@@ -15,7 +17,11 @@ describe("the focus, when a session takes the place of the list or gives it back
     await press(discard); await press("Discard"); await button(start); await waitFor(() => expect(at()).toBe(start));
   });
   it("Done goes to today's card, which now has the lift", async () => {
+    writeAccountItem(h, SCHEDULE_KEY, JSON.stringify({ start: "2027-03-10", count: 3, name: "Upper body" }));
     await finishedLift(); await press("Done"); await button("Start lift"); await waitFor(() => expect(at()).toBe("See what you did"));
+  });
+  it("Done goes to the program to start while nothing is planned", async () => {
+    await finishedLift(); await press("Done"); await button("Start lift"); await waitFor(() => expect(at()).toMatch(/^Start this program/));
   });
   it("a row opened under History gives it to the session, and has it again at Close", async () => {
     await finishedLift(45, true); await tap("Close"); await openRow("History");

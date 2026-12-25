@@ -128,18 +128,18 @@ describe("the button to start, right after a program is added on a Wednesday", (
     render(<ProgramSheet h={bind()} {...sheetOf(id)} onClose={() => undefined} onStartDay={start} />);
     tap("Start this program"); await screen.findByText(/✓ Weekly program/);
   };
-  it("starts the day the program holds today, not its first one", async () => {
+  it("starts with its first workout, today when that is a training day", async () => {
     await add("strength-foundation"); expect(screen.getByText(/today's session is ready on Train/)).toBeTruthy();
-    tap("Start Full Body B"); expect(start.mock.calls[0]?.[0]).toMatchObject({ name: "Full Body B" });
+    tap("Start Full Body A"); expect(start.mock.calls[0]?.[0]).toMatchObject({ name: "Full Body A" });
   });
   it("offers no start on a day without a session, and says which one is first and when", async () => {
     await add("hypertrophy-split"); expect(screen.queryByRole("button", { name: /^Start/ })).toBeNull();
-    expect(screen.getByText("Added to your week. Routines are saved to your account. Upper B is first, tomorrow.")).toBeTruthy();
+    expect(screen.getByText("Added to your week. Routines are saved to your account. Upper A is first, tomorrow.")).toBeTruthy();
   });
   it("the builder starts the same day", async () => {
     render(<ProgramBuilder variant="sheet" h={bind()} onClose={() => undefined} onStartDay={start} />);
     for (const name of ["Continue", "Continue", "Review plan", "Add to my week"]) tap(name);
-    await screen.findByText(/✓ Weekly program/); tap("Start Full Body B"); expect(start.mock.calls[0]?.[0]).toMatchObject({ name: "Full Body B" });
+    await screen.findByText(/✓ Weekly program/); tap("Start Full Body A"); expect(start.mock.calls[0]?.[0]).toMatchObject({ name: "Full Body A" });
   });
 });
 

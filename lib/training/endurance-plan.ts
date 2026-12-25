@@ -8,6 +8,10 @@ export type Sport = "run" | "ride";
 export type EnduranceSession = { id: string; date: string; kind: "easy" | "steady" | "long"; easier: boolean };
 export type EndurancePlan = { start: string; sport: Sport; paceSecondsPerKm: number | null; sessions: EnduranceSession[] };
 
+/** What a session of the plan is called, and what one that is started or logged for it is saved as. */
+export const enduranceName = ({ kind, easier }: Pick<EnduranceSession, "kind" | "easier">, sport: Sport): string =>
+  easier ? `Easier ${kind} ${sport}` : `${kind[0].toUpperCase()}${kind.slice(1)} ${sport}`;
+
 const [WEEKS, DAYS, MIN_PACE_SEC, MAX_PACE_SEC, MAX_ID_LENGTH] = [4, 28, 1, 3599, 60];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const WEEK_TEMPLATE: readonly { kind: EnduranceSession["kind"]; offset: number }[] = [

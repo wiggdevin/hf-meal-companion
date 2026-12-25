@@ -78,10 +78,9 @@ export function activeProgramProgress(doc: ProgramDoc, todayIso: string): { week
   const diffDays = Number.isFinite(startMs) && Number.isFinite(todayMs) ? Math.max(0, Math.floor((todayMs - startMs) / 86_400_000)) : 0;
   const week = Math.min(doc.weeks, Math.floor(diffDays / 7) + 1);
   const todayWeekday = Number.isFinite(todayMs) ? (new Date(todayMs).getUTCDay() + 6) % 7 : 0; // Mon=0..Sun=6
-  const exact = doc.days.findIndex((d) => d.weekday === todayWeekday);
-  const next = exact >= 0 ? exact : Math.max(0, doc.days.findIndex((d) => d.weekday > todayWeekday));
-  const dayIndex = next >= 0 && next < doc.days.length ? next : 0;
-  return { week, dayIndex, todayDay: doc.days[dayIndex] ?? doc.days[0] };
+  // Today's day, else the next one. The days stand in the order they are done in, and that need not begin on a Monday.
+  const wait = (d: ProgramDayDoc) => (d.weekday - todayWeekday + 7) % 7, todayDay = doc.days.reduce((next, d) => (wait(d) < wait(next) ? d : next));
+  return { week, dayIndex: doc.days.indexOf(todayDay), todayDay };
 }
 /** The day the program holds on that very date, never another one standing in for it. */
 export const programDayOn = (doc: ProgramDoc, date: string): ProgramDayDoc | null =>

@@ -57,5 +57,5 @@ export function CoachingRow({ h }: { h: AccountHandle }) {
   const people = feed?.clients.filter((c) => c.active).length ?? 0; const coaches = feed?.coaches.map((c) => c.name) ?? [];
   const meta = [coaches.length > 0 ? `Coached by ${coaches.join(", ")}` : "", people > 0 ? `Coaching ${people}` : ""].filter(Boolean).join(" · ")
     || "Hear your coach every morning, or be one";
-  return <ListRow className="px-0" title="Voice coaching" meta={meta} trailing={<Icon name="next" size={16} />} onClick={() => room.show({ kind: "coaching" })} />;
+  return <ListRow className="!px-0" title="Voice coaching" meta={meta} trailing={<Icon name="next" size={16} />} onClick={() => room.show({ kind: "coaching" })} />;
 }

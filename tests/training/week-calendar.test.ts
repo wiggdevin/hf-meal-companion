@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Trained } from "@/lib/training/day-brief";
-import { makeEndurancePlan } from "@/lib/training/endurance-plan";
-import { buildProgramFromTemplate } from "@/lib/training/program-builder";
+import { makeEndurancePlan, toggleEasier } from "@/lib/training/endurance-plan";
+import { buildProgramFromTemplate, toggleProgramWeekday } from "@/lib/training/program-builder";
 import type { LiftedExercise } from "@/lib/training/schema";
-import { dayCard, liftPath, nextCard, planSlots, weekCards, type Calendar } from "@/lib/training/week-calendar";
+import { countsToday, dayCard, liftPath, nextCard, planSlots, runSlots, weekCards, type Calendar } from "@/lib/training/week-calendar";
 
 // Monday 2027-03-01, on Mondays, Tuesdays, Thursdays and Saturdays.
 const doc = buildProgramFromTemplate("strength-foundation", { today: "2027-03-01", days: 4 });
@@ -14,7 +14,7 @@ const did = (date: string, name: string | null, over: Partial<Trained> = {}): Tr
   minutes: 33.3, distanceM: null, lifts: [], ...over });
 const lifts = (day: typeof A, load: number, reps: number[]) => ({ lifts: day.exercises.map((exercise) => ({ exercise, sets: sets(load, reps) })) });
 const cal = (today: string, trained: Trained[], over: Partial<Calendar> = {}): Calendar =>
-  ({ today, program: doc, slots: planSlots(doc, trained), schedule: null, endurance: [], trained, knownFrom: "2027-01-01", distanceUnit: "km", ...over });
+  ({ today, program: doc, slots: planSlots(doc, trained), schedule: null, endurance: [], runs: runSlots(over.endurance ?? [], trained), trained, knownFrom: "2027-01-01", distanceUnit: "km", ...over });
 
 describe("a week on the calendar", () => {
   it("says of every day what it is", () => {
@@ -34,6 +34,47 @@ describe("a week on the calendar", () => {
     expect(late.slots.filter((s) => s.done)).toHaveLength(1);
     const early = cal("2027-03-05", [did("2027-03-05", "Strength Foundation · Full Body D")]);
     expect(dayCard(early, "2027-03-06")).toMatchObject({ state: "done", note: "Done on Fri 5" }); expect(nextCard(early, "2027-03-05")).toMatchObject({ date: "2027-03-08", title: "Full Body A" });
+  });
+  it.each([[4, "2027-03-05"], [5, "2027-03-06"], [6, "2027-03-07"]])("a workout made up %i days late in its own week is that one, not the next week's", (_, date) => {
+    const c = cal("2027-03-08", [did(date, "Full Body A")]);
+    expect(c.slots.filter((s) => s.done).map((s) => s.date)).toEqual(["2027-03-01"]); expect(dayCard(c, "2027-03-08")).toMatchObject({ state: "now", title: "Full Body A" });
+  });
+  it("a day early for this week is nearer than most of a week late for the last one", () => {
+    const c = cal("2027-03-13", [did("2027-03-12", "Full Body D")]);
+    expect(c.slots.filter((s) => s.done).map((s) => s.date)).toEqual(["2027-03-13"]); expect(dayCard(c, "2027-03-06").state).toBe("missed");
+    expect(cal("2027-03-13", [did("2027-03-10", "Full Body D")]).slots.filter((s) => s.done).map((s) => s.date)).toEqual(["2027-03-06"]);
+  });
+  it("what was done before the program began is not a part of it", () => {
+    expect(cal("2027-03-01", [did("2027-02-28", "Full Body A")]).slots.some((s) => s.done)).toBe(false);
+  });
+  it("a program that is changed while it runs goes on with its next workout", () => {
+    const p = buildProgramFromTemplate("strength-foundation", { today: "2027-03-01", days: 3 }), trained = [did("2027-03-01", "Full Body A"), did("2027-03-03", "Full Body B")];
+    const next = toggleProgramWeekday(buildProgramFromTemplate("strength-foundation", { today: "2027-03-03", days: 3, held: p }), 4), c = cal("2027-03-03", trained, { program: next, slots: planSlots(next, trained) });
+    expect(next.schedule.weekdays).toEqual([0, 2, 5]); expect(["2027-03-03", "2027-03-06", "2027-03-08"].map((d) => [dayCard(c, d).state, dayCard(c, d).title])).toEqual([["done", "Full Body B"], ["planned", "Full Body C"], ["planned", "Full Body A"]]);
+    expect(buildProgramFromTemplate("strength-foundation", { today: "2027-04-02", days: 3, held: p }).days[0]).toMatchObject({ name: "Full Body A", weekday: 4 }); // Its weeks are over, so it begins again.
+  });
+  it("a run of the runs plan is not the run of the program on another day", () => {
+    const hybrid = buildProgramFromTemplate("hybrid-run-lift", { today: "2027-03-01", days: 4 }), run = (date: string, name: string) => did(date, name, { kind: "run", lifts: null });
+    const trained = [run("2027-03-02", "Easy Run"), run("2027-03-05", "Steady run")], c = cal("2027-03-06", trained, { program: hybrid, slots: planSlots(hybrid, trained), endurance: [makeEndurancePlan("2027-03-03", "run", null)] });
+    expect(dayCard(c, "2027-03-06")).toMatchObject({ state: "now", title: "Steady Run" }); expect([dayCard(c, "2027-03-02").state, dayCard(c, "2027-03-05").state]).toEqual(["done", "done"]);
+  });
+  it("offers an open day for today only where it would count for that day", () => {
+    const c = cal("2027-03-10", [did("2027-03-01", "Full Body A"), did("2027-03-08", "Full Body A")]), counts = (date: string) => countsToday(c, dayCard(c, date));
+    expect(["2027-03-02", "2027-03-04", "2027-03-06", "2027-03-09", "2027-03-11", "2027-03-13", "2027-03-15"].map(counts)).toEqual([false, false, true, true, true, false, false]);
+  });
+  it("a run made up on another day counts when it was logged for that day", () => {
+    const ran = (date: string, name: string | null) => did(date, name, { kind: "run", lifts: null }), plan = makeEndurancePlan("2027-03-01", "run", null), endurance = [toggleEasier(plan, plan.sessions[2].id)];
+    const c = (trained: Trained[]) => cal("2027-03-08", trained, { program: null, slots: [], endurance });
+    expect(dayCard(c([ran("2027-03-04", "Steady run")]), "2027-03-03")).toMatchObject({ state: "done", title: "Steady run", note: "Done on Thu 4" });
+    expect(dayCard(c([ran("2027-03-04", null)]), "2027-03-03").state).toBe("missed"); expect(dayCard(c([ran("2027-03-03", null)]), "2027-03-03")).toMatchObject({ state: "done", title: "Steady run" });
+    expect(dayCard(c([ran("2027-03-07", "Easier long run")]), "2027-03-06")).toMatchObject({ state: "done", title: "Easier long run" });
+    const hybrid = buildProgramFromTemplate("hybrid-run-lift", { today: "2027-03-01", days: 4 }), run = hybrid.days.findIndex((d) => d.kind === "run"), date = planSlots(hybrid, [])[run].date;
+    expect(planSlots(hybrid, [ran("2027-03-07", hybrid.days[run].name)]).filter((s) => s.done).map((s) => s.date)).toEqual([date]);
+  });
+  it("calls a day rest only where the program covers it", () => {
+    const mid = buildProgramFromTemplate("strength-foundation", { today: "2027-03-04", days: 3 }), at = (date: string, knownFrom: string | null) => dayCard(cal("2027-03-04", [], { program: mid, slots: planSlots(mid, []), knownFrom }), date).title;
+    expect([at("2027-03-02", null), at("2027-03-02", "2027-01-01"), at("2027-03-06", null), at("2027-04-06", null)]).toEqual(["Not known", "Nothing recorded", "Rest", "Nothing planned"]);
+    expect(weekCards(cal("2027-03-04", [], { program: mid, slots: planSlots(mid, []) }), "2027-03-08").map((d) => d.mark)).toEqual(["B", null, "C", null, "A", null, null]); // It began on a Friday, with A.
   });
   it("two sessions of one name are two workouts, not the same one twice", () => {
     const c = cal("2027-03-09", [did("2027-03-01", "Full Body A"), did("2027-03-08", "Full Body A")]);
@@ -67,6 +108,26 @@ describe("the way of one exercise", () => {
   it("offers the next weight only where the live session will", () => {
     const upTo = (reps: number[]) => liftPath(cal("2027-03-13", [did("2027-03-01", A.name, lifts(A, 30, [8, 8, 8])), did("2027-03-08", A.name, lifts(A, 30, reps))]), A.name, squat).map((x) => x.load);
     expect(upTo([10, 10, 10])).toEqual([30, 30, 35, 35]); expect(upTo([7, 7, 7])).toEqual([30, 30, 30, 30]);
+  });
+  it("goes heavier only with weights, and only where sets are counted", () => {
+    const loads = (id: "express-25" | "strength-foundation", equipment: "dumbbells" | "bodyweight") => {
+      const p = buildProgramFromTemplate(id, { today: "2027-03-01", equipment }), day = p.days.find((d) => d.kind === "lift")!, trained = [did("2027-03-01", day.name, lifts(day, 20, [8, 8, 8]))];
+      return liftPath(cal("2027-03-02", trained, { program: p, slots: planSlots(p, trained) }), day.name, day.exercises[0]).map((x) => x.load);
+    };
+    expect([loads("express-25", "dumbbells"), loads("strength-foundation", "bodyweight"), loads("strength-foundation", "dumbbells")]).toEqual([[20, 20, 20, 20], [20, 20, 20, 20], [20, 20, 25, 25]]);
+  });
+  it("leaves the warm-up out, and says every weight where the sets differ", () => {
+    const first = (...all: LiftedExercise["sets"][]) => liftPath(cal("2027-03-02", [did("2027-03-01", A.name, { lifts: [{ exercise: squat, sets: all.flat() }] })]), A.name, squat)[0];
+    expect(first(sets(15, [12]), sets(30, [8, 8, 8]))).toMatchObject({ load: 30, reps: [8, 8, 8], did: "8, 8, 8" });
+    expect(first(sets(15, [15, 15]), sets(30, [8, 8, 8])).did).toBe("8, 8, 8"); expect(first(sets(30, [8, 8, 8]), sets(35, [5])).did).toBe("30 × 8, 8, 8 · 35 × 5");
+    const p = buildProgramFromTemplate("express-25", { today: "2027-03-01", equipment: "dumbbells" }), day = p.days[0], round = [did("2027-03-01", day.name, { lifts: [{ exercise: day.exercises[0], sets: [...sets(10, [12]), ...sets(12, [11]), ...sets(14, [10])] }] })];
+    expect(liftPath(cal("2027-03-02", round, { program: p, slots: planSlots(p, round) }), day.name, day.exercises[0])[0].did).toBe("10 × 12 · 12 × 11 · 14 × 10"); // Every round of a circuit counts.
+    expect(first(sets(30, [8, 8]), sets(25, [8]))).toMatchObject({ load: 30, reps: [8, 8, 8], did: "30 × 8, 8 · 25 × 8" });
+    expect(first(sets(20, [8], { unit: "kg" }), sets(40, [8, 8]))).toMatchObject({ load: 20, unit: "kg", did: "20 kg × 8 · 40 lb × 8, 8" });
+  });
+  it("an exercise that was left out was skipped, and one nobody knows of has no word", () => {
+    const week = (session: Partial<Trained>, exercise = squat) => liftPath(cal("2027-03-02", [did("2027-03-01", A.name, session)]), A.name, exercise)[0];
+    expect([week(lifts(A, 30, [8]), "Something else").did, week({ lifts: null }).did, week({ lifts: [{ exercise: squat, sets: sets(null, [8]).map((s) => ({ ...s, reps: null })) }] }).did]).toEqual(["Skipped", null, "Done"]);
   });
   it("counts a set for each side once, and gives bodyweight no weight", () => {
     const both = [...sets(20, [8, 7], { side: "left" }), ...sets(20, [9, 9], { side: "right" })];

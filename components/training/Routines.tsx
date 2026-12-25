@@ -1,9 +1,10 @@
 "use client";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
 import Button from "@/components/ui/Button";
 import Disclosure from "@/components/ui/Disclosure";
 import Field from "@/components/ui/Field";
 import Notice from "@/components/ui/Notice";
+import { PROGRAM_CHANGED } from "@/lib/training/active-program";
 import { MAX_EXERCISE_NAME, MAX_EXERCISES, MAX_ROUTINE_NAME, readRoutines, routineProblem, saveRoutine, type Routine,
   type RoutinesRead } from "@/lib/training/routines-client";
 import type { Refusal, TrainingStore } from "./store";
@@ -44,12 +45,15 @@ export default function Routines({ store, tz, shown = true }: { store: TrainingS
     const next = await readRoutines(h).catch((): List => ({ state: "failed" }));
     setList((held) => (held === mine ? next : held));
   };
-  // Back from another tab: starting a program there saves routines too. The list stays until the new one is in.
+  // Starting a program saves routines too, and Undo puts back what it replaced. The list stays until the new one is in.
+  const newest = useRef(0);
+  const again = useEffectEvent(() => {
+    if (!shown || !open || draft) return;
+    const mine = ++newest.current; void readRoutines(h).then((next) => { if (next.state === "read" && mine === newest.current) setList((held) => (held === list ? next : held)); }, () => undefined);
+  });
+  useEffect(() => { window.addEventListener(PROGRAM_CHANGED, again); return () => window.removeEventListener(PROGRAM_CHANGED, again); }, []);
   const wasShown = useRef(shown);
-  useEffect(() => {
-    const back = shown && !wasShown.current; wasShown.current = shown;
-    if (back && open && !draft) void readRoutines(h).then((next) => { if (next.state === "read") setList((held) => (held === list ? next : held)); }, () => undefined);
-  }, [shown, open, draft, h, list]);
+  useEffect(() => { const back = shown && !wasShown.current; wasShown.current = shown; if (back) again(); }, [shown]);
   const toggle = (next: boolean) => { setOpen(next); if (next && !draft) { setSaid(""); setRefusal(null); void read(); } };
   const edit = (next: Draft) => { setSaid(""); setRefusal(null); setDraft(next); };
   const saved = (r: Routine) => {

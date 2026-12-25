@@ -25,15 +25,15 @@ function Row({ title, children }: { title: string; children: () => ReactNode }) 
   return <Disclosure title={title} variant="row" divider open={open} onOpenChange={(next) => { setOpen(next); setWas(true); }} bodyClassName="flex flex-col gap-4 pb-5 pt-1">{was && children()}</Disclosure>;
 }
 /** Everything that is not this week's plan, behind one row. */
-export default function MoreTraining({ h, store, view, tz, runningId, startLift, onStart, onLog, onProgram, onHelp, onOpenSession }: {
-  h: AccountHandle; store: TrainingStore; view: TrainingView; tz: string; /** The template of the program that runs. */ runningId: string | null; startLift: Ref<HTMLButtonElement>;
+export default function MoreTraining({ h, store, view, tz, runningId, startLift, problem, onStart, onLog, onProgram, onHelp, onOpenSession }: {
+  h: AccountHandle; store: TrainingStore; view: TrainingView; tz: string; /** The template of the program that runs. */ runningId: string | null; startLift: Ref<HTMLButtonElement>; /** Why a start from here did nothing. */ problem: ReactNode;
   /** With the button that was pressed. */ onStart: (kind: "lift" | "ride", from: Element) => void; onLog: (kind: DistanceKind, from: Element) => void; onProgram: (t: ProgramTemplate) => void; onHelp: () => void; onOpenSession: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   return <Disclosure title="More" variant="row" divider open={open} onOpenChange={setOpen} bodyClassName="flex flex-col pb-3">
     <Stack><BtnRow>
       <Button ref={startLift} onClick={(e) => onStart("lift", e.currentTarget)}>Start lift</Button><Button onClick={(e) => onStart("ride", e.currentTarget)}>Start ride</Button>
-      <Button onClick={(e) => onLog("run", e.currentTarget)}>Log run</Button><Button onClick={(e) => onLog("ride", e.currentTarget)}>Log ride</Button></BtnRow><RideHint /></Stack>
+      <Button onClick={(e) => onLog("run", e.currentTarget)}>Log run</Button><Button onClick={(e) => onLog("ride", e.currentTarget)}>Log ride</Button></BtnRow>{problem}<RideHint /></Stack>
     <div className="mt-4 flex flex-col">
       <Row title="Programs">{() => <>
         <ul className="m-0 flex list-none flex-col p-0" aria-label="Program library">{PROGRAM_LIBRARY.map((t) => <li key={t.id}><ListRow onClick={() => onProgram(t)} title={t.name}
