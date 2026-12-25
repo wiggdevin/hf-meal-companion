@@ -8,7 +8,8 @@ import { HttpError } from "@/lib/server/auth";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { SHOP_IMAGES } from "@/lib/security-headers";
 import { loadShoppingRuleContext } from "@/lib/server/shopping-rule-marks";
-import { avoidedIn, claimed, contentsOf, inIt, personal, promised, refused, wanted } from "@/lib/shopping/product-words";
+import { besides, promisedBy } from "@/lib/shopping/name-claims";
+import { avoidedIn, contentsOf, inIt, personal, refused, wanted } from "@/lib/shopping/product-words";
 import { minorUnits, type ProductAnswer, type ProductHit, type ProductQuery } from "@/lib/shopping/products";
 import { withShoppingRuleMarks, type ShoppingRuleContext } from "@/lib/shopping/rule-marks";
 import { LEFT_OPEN, openIn, type OpenFood } from "@/lib/shopping/unsaid-contents";
@@ -51,17 +52,17 @@ function offerOf(raw: unknown, fits: (price: ProductHit["price"]) => boolean, { 
   // A placement is an advertisement. This search asks for none, so none is shown as if it were a result.
   if (!title || data.placement) return null;
   // Read once: the kinds of a product mostly say the same.
-  const texts = new Map<string, { contents: string[]; claims: string }>();
-  const read = (text: string) => { const known = texts.get(text); if (known) return known; const now = { contents: contentsOf(text), claims: promised(text, data.title) }; texts.set(text, now); return now; };
+  const texts = new Map<string, string[]>();
+  const read = (text: string) => { const known = texts.get(text); if (known) return known; const now = contentsOf(text); texts.set(text, now); return now; };
   const offers = data.variants.flatMap((one): Offer[] => {
     const variant = Variant.safeParse(one); if (!variant.success) return [];
     const { id, price, url, availability, placement, seller, media, options = [], description } = variant.data, page = httpsUrl(url);
     const name = plain(variant.data.title ?? "", 80), kind = !name || name === title || /^default title$/i.test(name) ? options.map((o) => plain(o, 40)).filter((l) => l && !/^default title$/i.test(l)).join(" / ") : name;
     if (!page || availability?.available === false || placement || refused(`${data.title} ${kind}`)) return [];
     const image = [...media ?? [], ...data.media ?? []].find((m) => (m.type ?? "image") === "image" && httpsUrl(m.url)?.origin === SHOP_IMAGES), host = page.hostname.replace(/^www\./, "");
-    const said = [data.title, ...(variant.data.title ? [variant.data.title] : []), ...options], about = [...new Set([wordsOf(data.description), wordsOf(description)])].map(read), shop = plain(seller?.name ?? "", 60);
+    const said = [data.title, ...(variant.data.title ? [variant.data.title] : []), ...options], about = [...new Set([wordsOf(data.description), wordsOf(description)])], promises = promisedBy(data.title, said.slice(1)), shop = plain(seller?.name ?? "", 60);
     return [{ id, title, kind: kind || null, shop: shop || host, host, url, price, image: image?.url ?? null,
-      said, contents: about.flatMap(({ contents }) => contents), open: openIn({ said, query, claims: [...said.map(claimed), ...about.map(({ claims }) => claims)].join(", ") }) }];
+      said: said.map((name) => besides(name, promises)), contents: about.flatMap(read), open: openIn({ said, query, about, promises }) }];
   });
   const first = offers.find((o) => fits(o.price)) ?? offers[0] ?? null;
   return sort === "price" && first ? offers.filter((o) => o.price.currency === first.price.currency).reduce((low, o) => o.price.amount < low.price.amount ? o : low, first) : first;

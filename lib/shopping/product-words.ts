@@ -21,17 +21,17 @@ export const personal = (words: string): boolean => /\S@\S|\bat\s\S+\sdot\s|\bI(
   || (words.match(NUMBERS) ?? []).some((run) => telephone(run.trim()));
 
 /** What a name can say that it is free of. A named food is never one of these: in "Smoked Salmon Free Dispatch" the salmon is in it and the dispatch is free. */
-const GROUP = "(?:gluten|dairy|lactose|(?:(?:added|artificial|refined)\\s)?sugars?)", ONE = "(?:tree\\snut|nut|peanut|egg|soya?|wheat|milk|fish|shellfish|sesame|meat|pork|alcohol|corn|yeast|onion|garlic|gelatine?)";
-const MANY = "(?:tree\\snuts|nuts|peanuts|eggs|soya?|wheat|milk|fish|shellfish|sesame|meat|pork|alcohol|corn|yeast|onions?|garlic|gelatine?)";
+export const GROUP = "(?:gluten|dairy|lactose|(?:(?:added|artificial|refined)\\s)?sugars?)", ONE = "(?:tree\\snut|nut|peanut|egg|soya?|wheat|milk|fish|shellfish|sesame|meat|pork|alcohol|corn|yeast|onion|garlic|gelatine?)";
+const MANY = "(?:tree\\snuts|nuts|peanuts|eggs|soya?|wheat|milk|fish|shellfish|sesame|meat|pork|alcohol|corn|yeast|onions?|garlic|gelatine?|salt|starch|caffeine|gmos?|preservatives|additives|fillers|animal\\sproducts|artificial\\s(?:colou?rs|colou?ring|flavou?rs|flavou?ring|sweeteners|ingredients))";
 const END = "(?=\\s*(?:[.,;:!?()|]|$)|\\sor\\s)", ANY = `(?:(?:added|any|all)\\s)?(?:${GROUP}|${MANY}|${ONE}${END})\\b`;
 /** "Free from gluten, soy and peanuts." When the list ends as one, all of it counts, and nothing else: in "free from gluten, peanut & caramel" only the gluten does. */
-const LIST = `${ANY}(?:(?:,\\s${ANY})*,?\\s(?:and|or|&)\\s${ANY}${END})?`;
+export const LIST = `${ANY}(?:(?:,\\s${ANY})*,?\\s(?:and|or|&)\\s${ANY}${END})?`;
 /** After "free" these say that something costs nothing. */
-const GRATIS = "(?![\\s-]+(?:(?:[\\p{L}\\d-]+\\s+){0,3}(?:ship\\w*|deliver\\w*|dispatch|postage|courier|returns?|samples?|gifts?|trials?|shakers?)|bonus|extra|with|when|over|from|of)\\b)";
+export const GRATIS = "(?![\\s-]+(?:(?:[\\p{L}\\d-]+\\s+){0,3}(?:ship\\w*|deliver\\w*|dispatch|postage|courier|returns?|samples?|gifts?|trials?|shakers?)|bonus|extra|with|when|over|from|of)\\b)";
 /** "Egg free" is about the egg only when nothing follows, or something to eat: "Egg Free Range" and "Peanut Free Next Day Courier" are not. A word that is not here leaves the product out for the one who may not eat it. */
 const HOW = "vegan|vegetarian|organic|natural|raw|crunchy|crispy|chewy|soft|mini|baked|oven|roasted|rolled|whole|dark|white|plain|salted|low|high|zero|carb|keto|paleo|protein|breakfast|school|kids?|gluten|dairy|lactose|nut|egg|soya?|wheat|sugar|free|chocolate|vanilla|fruit|oat|rice|corn|almond|coconut|and|plus";
-const FOOD = "snacks?|foods?|granolas?|muesli|cereals?|oats?|oatmeal|porridge|bars?|bites?|balls?|cookies?|biscuits?|brownies?|cakes?|cupcakes?|muffins?|pancakes?|waffles?|crackers?|crisps|chips|pretzels?|popcorn|breads?|buns?|rolls?|bagels?|wraps?|tortillas?|pizzas?|pasta|noodles?|spaghetti|macaroni|flour|mix|batter|dough|crumbs|breadcrumbs|chocolates?|cand(?:y|ies)|sweets|gumm(?:y|ies)|gum|marshmallows?|desserts?|puddings?|ice cream|sorbet|yogh?urts?|cheeses?|milk|creamers?|butter|spreads?|margarine|mayo(?:nnaise)?|dressings?|sauces?|ketchup|pesto|hummus|dips?|soups?|broth|stock|seasonings?|spices?|syrups?|jams?|honey|drinks?|beverages?|juices?|smoothies|shakes?|tea|beers?|wine|powders?|supplements?|vitamins?|multivitamins?|capsules|tablets|softgels|whey|collagen|creatine|protein|omega[\\s-]3|probiotics?|fibre|fiber|formula|sausages?|burgers?|nuggets|jerky|meatballs|patties|trail mix|fruits?|raisins|dates|treats?|recipes|meals?|diets?|options?|products?|glucosamine|alternatives?|substitutes?|replace(?:r|ment)s?|facility|facilities|factory|kitchens?|bakery|environment";
-const ABOUT_FOOD = `(?=(?:[\\s-]*[&+,]|[\\s-]+(?:${HOW})\\b){0,6}(?:[\\s-]+(?:${FOOD})\\b|\\s*(?:[.;:!?()|/]|$)))`;
+export const FOOD = "snacks?|foods?|granolas?|muesli|cereals?|oats?|oatmeal|porridge|bars?|bites?|balls?|cookies?|biscuits?|brownies?|cakes?|cupcakes?|muffins?|pancakes?|waffles?|crackers?|crisps|chips|pretzels?|popcorn|breads?|buns?|rolls?|bagels?|wraps?|tortillas?|pizzas?|pasta|noodles?|spaghetti|macaroni|flour|mix|batter|dough|crumbs|breadcrumbs|chocolates?|cand(?:y|ies)|sweets|gumm(?:y|ies)|gum|marshmallows?|desserts?|puddings?|ice cream|sorbet|yogh?urts?|cheeses?|milk|creamers?|butter|spreads?|margarine|mayo(?:nnaise)?|dressings?|sauces?|ketchup|pesto|hummus|dips?|soups?|broth|stock|seasonings?|spices?|syrups?|jams?|honey|drinks?|beverages?|juices?|smoothies|shakes?|tea|beers?|wine|powders?|supplements?|vitamins?|multivitamins?|capsules|tablets|softgels|whey|collagen|creatine|protein|omega[\\s-]3|probiotics?|fibre|fiber|formula|sausages?|burgers?|nuggets|jerky|meatballs|patties|trail mix|fruits?|raisins|dates|treats?|recipes|meals?|diets?|options?|products?|glucosamine|alternatives?|substitutes?|replace(?:r|ment)s?|facility|facilities|factory|kitchens?|bakery|environment";
+export const ABOUT_FOOD = `(?=(?:[\\s-]*[&+,]|[\\s-]+(?:${HOW})\\b){0,6}(?:[\\s-]+(?:${FOOD})\\b|\\s*(?:[.;:!?()|/]|$)))`;
 /** What is not in it, one word at a time: "peanut-free", "no added sugar". A word next to it can be what it is made of: "Peanut & Gluten-Free Granola", "Zero Sugar/Milk Chocolate". Only "gluten and dairy free" can be read in one way. A "vegan egg replacer" has no egg, and an "egg substitute" can be egg white. */
 const NOT_IN_IT = new RegExp(`(?:(?:gluten|dairy|lactose)\\s?(?:and|&|/)\\s?){0,3}\\b(?:${GROUP}[\\s-]free\\b${GRATIS}|${ONE}[\\s-]free\\b${ABOUT_FOOD})|\\bfree\\s(?:of|from):?\\s${LIST}|(?<=\\bvegan\\s(?:[\\p{L}-]+\\s){0,2})(?:eggs?|milk|cheese|butter|cream|yogh?urt|meat|beef|chicken|fish|tuna|salmon)\\s(?:replacer|replacement|substitute|alternative)\\b|\\b(?:without|no|(?:does|do)\\snot\\scontain)\\s${LIST}(?!\\s(?:like|needed|required|necessary)\\b)`, "giu");
 /** "Not peanut free", "almost dairy free", "with or without nuts" and "we cannot guarantee, however, that it is free from nuts" promise nothing. "Not only", "does not contain nuts and is gluten free" and "not fried, gluten free" do. */
@@ -56,7 +56,7 @@ const SPOKEN: Record<string, string> = {
 const SPOKEN_WORD = new RegExp(`\\b(?:${Object.keys(SPOKEN).join("|")})\\b(?!\\s(?:soft|smooth)\\b)`, "gi");
 const spoken = (words: string): string => words.replace(SPOKEN_WORD, (word) => SPOKEN[word.toLowerCase()]).replace(/\s+/g, " ");
 /** The words that say what is in it. */
-export const inIt = (words: string): string => spoken(words).replace(NOT_IN_IT, (free: string, at: number, all: string) => kept(free, at, all) ? free.replace(DENYING, " ") : " ").trim();
+export const inIt = (words: string): string => spoken(words.replace(/[\u2010\u2011]/g, "-")).replace(NOT_IN_IT, (free: string, at: number, all: string) => kept(free, at, all) ? free.replace(DENYING, " ") : " ").trim();
 /** What a person asks not to have in it: every product that comes back is still judged by itself, so here all words before "free" count. */
 export const wanted = (query: string): string => inIt(query.replace(new RegExp(`\\p{L}+(?:\\s(?:and|or|&)\\s\\p{L}+)*[\\s-]free\\b${GRATIS}`, "giu"), " "));
 
@@ -75,52 +75,17 @@ const IN_THERE = /\b(?:inside|included|already|built[\s-]in|needed|(?:every|each
 const NATURE = "(?:(?:red|white|lean|oily|fatty|animal|dairy)\\s)?(?:meats?|beef|pork|poultry|chicken|fish|salmon|herring|tuna|seafood|eggs?|milk|dairy|cheese|foods?|products?|sources|plants|nature)";
 const BESIDES = new RegExp(`\\b(?:found|occurs?|occurring)\\s(?:\\w+\\s){0,2}?in\\s${NATURE}(?:(?:,|,?\\s(?:and|or|like|such as))\\s${NATURE})*\\b|\\b(?:instead of|unlike|alternative to|substitute for|replace(?:s|ment for)?|equivalent (?:to|of)|as much (?:protein|creatine|calcium|iron|fib(?:re|er)|omega[\\s-]3|vitamin \\w+) as)\\s(?:(?:an?|the|\\d+|two|three|four|six|half|real|whole|normal|regular|traditional|animal|cow['’]?s?)\\s){0,2}[\\p{L}\\d'’-]+`, "giu");
 const apart = (said: string): string => (IN_THERE.test(said) ? said : said.replace(MIXED_WITH, " ")).replace(BESIDES, " ").trim();
-const textOf = (description: string): string => description.slice(0, 50_000).replace(/<[^<>]*>/g, " ");
-const CLAIM = new RegExp(`${NOT_IN_IT.source}|\\bvegan\\b(?![\\s-]+(?:customers?|friends?|people|diets?|lovers?|lifestyles?|guests?))|\\bgrain[\\s-]?(?:free|less)\\b`, "giu"), IN_A_NAME = new RegExp(`${CLAIM.source}|\\bGF\\b`, "giu");
-/** "Just add water, no milk or eggs" and "no fish burps" are not about what is in it. "Contains no milk" is. */
-const NOT_NEEDED = /^(?:no|without)\s(?!added\b).*\b(?:milk|eggs?|fish)\b/i, SAYS_HAS = /\b(?:contains?|made|baked|prepared)\s*$/i;
-const counts = (claim: string, at: number, said: string) => !kept(claim, at, said) && (!NOT_NEEDED.test(claim) || SAYS_HAS.test(said.slice(0, at)));
-/** Words that make a name speak of something else, of a choice, or of a part of it: "Bagels, Gluten Free & Regular", "Cake with Vegan Frosting", "60 Vegan Capsules". */
-const ELSEWHERE = /\b(?:not|never|also|too|other|another|range|versions?|options?|optional|available|request|choose|choice|select|add(?:-?\s?ons?)?|upgrade|try|see|check|serve[ds]?|separately|sold|looking|if|can|may|might|could|soon|wish|want|need|prefer|some|most|many|few|except|only|unless|regular|classic|original|traditional|normal|instead|unlike|similar|recipes?|pairs?|goes|than|like|or|plus|unsuitable)\b|n['’]t\b|[+?✗✘❌]/i, PART_OF = /\b(?:with|using|contains?|(?:made|filled|topped|coated) (?:of|from)|on)\b/i;
-const A_PART = /^[\s-]*(?:friendly\s)?(?:\w+\s){0,2}(?:frosting|icing|glaze|filling|topping|sprinkles|capsules?|caps|soft\s?gels?|tablets?|shell|leather|packaging)\b/i;
-/** What its name, a flavour or an option plainly says that is not in it: "gluten free", "vegan". */
-export function claimed(name: string): string {
-  const said = spoken(name.slice(0, 400)), found = [...said.matchAll(IN_A_NAME)].filter((claim) => counts(claim[0], claim.index, said)); if (!found.length || name.length > 400 || ELSEWHERE.test(said.replace(IN_A_NAME, " "))) return "";
-  const [first] = found, before = said.slice(0, first.index);
-  return PART_OF.test(/^(?:no|without)\b/i.test(first[0]) ? before.replace(/\bcontains?\s*$/i, " ") : before) ? "" : found.filter((claim) => !A_PART.test(said.slice(claim.index + claim[0].length))).map(([claim]) => claim).join(", ");
-}
-/** In a description a claim counts only when its sentence says nothing else: a shop also writes "gluten free on request", "our gluten free loaf is baked in the same oven" and "the frosting is vegan". So every other word is one of these, or the name of the product. */
-const PLAINLY = /(?<![\p{L}\d])(?:our|this|these|is|are|all|100(?=\s?%)|certified|(?:suitable|safe) for (?:vegans|coeliacs|celiacs)(?: and vegetarians)?|naturally|completely|totally|fully|entirely|always|guaranteed|proudly|and|:\s?yes|yes|friendly|organic|natural|raw|vegetarian|keto|paleo|kosher|halal|non-?\s?gmo|gmo[\s-]free|low[\s-](?:carb|sugar|fat)|high[\s-](?:in[\s-])?(?:protein|fib(?:er|re))|plant[\s-]based|crisp|crispy|crunchy|chewy|soft|tasty|delicious|healthy|nutritious|fresh|light|contains?|made|baked|prepared|creamy|rich|smooth|sweet|salty|in an?\s+(?:kitchen|facility|bakery)|dedicated|facility)(?![\p{L}\d'’])/giu;
-const ONLY_SIGNS = /^(?:[\s,;.!()|/&•·*✓✔✅–—™®%-]|(?![❌✖🚫⛔➖👎])\p{Extended_Pictographic}|\p{Variation_Selector})*$/u;
-/** Next to a list of claims these words make it a list of choices, or of other products. */
-const A_CHOICE = /\b(?:classic|regular|original|traditional|normal|choose|choice|options?|versions?|variet(?:y|ies)|types?|available|menu|categor\w+|collections?|flavou?rs|shop|tags|sizes?|also|see|related|more|other)\b|:\s*$|^\W*(?:no|not|none|false|n\/a)\b|[✗✘❌]/i;
-const SENTENCES = /(?<=[.!?])\s+|\s*\n\s*/, NEW_LINE = /<\/?(?:p|div|li|ul|ol|br|h\d|tr|table|section)\b[^<>]*>|\r?\n/gi, WORD = /\p{L}[\p{L}\d'’]*/gu;
-const MANY_THINGS = /\b(?:kits?|bundles?|sets?|hampers?|baskets?|assort\w*|variety|samplers?|box(?:es)?|platters?|packs?|capsules?|caps|soft\s?gels?|tablets?|bags?|tins?|jars?|bottles?)\b/i;
-/** The words of what it is called, before "with", and the last of them comes first: "bread" and "white" of "White Bread with Seeds". A set is more than one thing, so it has none. */
-const ownWords = (title: string): string[] => MANY_THINGS.test(title) ? [] : (title.split(/[+&,(|/–—:]|\s-\s|\b(?:with|and)\b/i)[0].match(WORD) ?? []).slice(0, 12).map((word) => one(word.toLowerCase())).reverse();
-/** "This granola is certified gluten free", not "our gluten free granola is delicious". After another sentence "this" and "these" can be about what that one names. */
-function saysOnlyThat(said: string, own: readonly string[], first: boolean): boolean {
-  const its: string[] = []; let claim = -1, last = -1;
-  const rest = said.replace(CLAIM, (words, ...more) => { if (claim < 0) claim = more.find((at) => typeof at === "number")!; return " ".repeat(words.length); });
-  const left = rest.replace(PLAINLY, (words) => " ".repeat(words.length)).replace(WORD, (word, at: number) => { const it = one(word.toLowerCase()); if (it !== "product" && !own.includes(it)) return word; its.push(it); last = at; return " "; });
-  const verb = rest.search(/\b(?:is|are)\b/i);
-  return ONLY_SIGNS.test(left) && (its.length ? (its.includes("product") || its.includes(own[0])) && last < verb && verb < claim : first || !/\b(?:this|these)\b/i.test(rest));
-}
-export function promised(description: string, title: string): string {
-  const lines = textOf(description.slice(0, 50_000).replace(NEW_LINE, "\n")).split(SENTENCES).filter((said) => /\S/.test(said)), own = ownWords(title), out: string[] = [];
-  let before = "", run: string[] = [];
-  // Claims that stand together count together, by the words before and after them.
-  for (const [at, line] of [...lines, ""].entries()) {
-    const said = spoken(line.slice(0, 401)).replace(at ? /^$/ : /^\s*it(?: is|['’]s)\b/i, " "), found = said.length > 400 ? [] : [...said.matchAll(CLAIM)];
-    if (found.length && found.every((claim) => counts(claim[0], claim.index, said)) && saysOnlyThat(said, own, at === 0)) { run.push(...found.map(([claim]) => claim)); continue; }
-    if (!A_CHOICE.test(before) && !A_CHOICE.test(line)) out.push(...run);
-    run = []; before = line;
-  }
-  return out.join(", ");
-}
+export const textOf = (description: string): string => description.slice(0, 50_000).replace(/<[^<>]*>/g, " ").replace(/&nbsp;|&#160;|&#xa0;/gi, " ").replace(/&amp;/gi, "&").replace(/\s+/g, " ");
+/** Words of a label that the food rules do not know, and the food that they name. */
+const ON_A_LABEL: readonly (readonly [RegExp, string])[] = [
+  [/\bcrustacean shellfish\b/gi, "shellfish"], [/\bsoy\s?beans\b/gi, "soy"],
+  [/\b(?:not|un)\s?suitable for (?:\w+ ){0,3}co?eliacs?\b|\bco?eliacs? (?:should|must|can)\s?not\b/gi, "has gluten"], [/\b(traces? of|may contain|contains?) (?:stray |other )?(?:cereals?|(?:cereal )?grains?)\b/gi, "$1 wheat"], [/\bwheat-?\s?grass\b|\btriticum\b/gi, "wheat"], [/\bhordeum\b/gi, "barley"], [/\bhydroly[sz]ed vegetable protein\b/gi, "wheat soy"], [/\b(?:textured )?vegetable protein\b/gi, "wheat soy"], [/\bfrom cereals?\b|\bbrewer['’]?s'? yeast\b|\bmodified (?:food )?starch\b|\boat (?:fib(?:er|re)|bran|beta)\b/gi, "wheat"], [/\bglycine max\b/gi, "soy"], [/\bisinglass\b/gi, "fish"],
+  [/\bmollus[ck]s?\b/gi, "mussels"], [/\bcrustacean?s?\b|\bchitosan\b|\bchitin\b/gi, "shrimp"], [/\boyster-?shells?\b|\bsea\s?shells?\b/gi, "oyster"], [/\bglucosamine\b|\bchondroitin\b/gi, "fish shrimp"], [/\bmarine\b/gi, "fish"], [/\begg-?shells?\b/gi, "egg"],
+  [/\blactoferrin\b|\blactium\b|\bglycomacropeptides?\b|\bmfgm\b|\blactoglobulins?\b|\bblg\b|\bprecision ferment\w*/gi, "milk"], [/(?<!\bsunflower )\b(?:lecithins?|e\s?322)\b|\bphosph(?:olipids?|atidyl\w+)\b|\bphytosomes?\b|\bmenaquinone\b|\bmk-?\s?7\b|\bisoflavones?\b|\bsoja\w*/gi, "soy"],
+];
 /** What a description says about what is in it. All of it counts, however it is said, because a shop sends no label: only what stands beside the product goes. */
 export const contentsOf = (description: string): string[] =>
-  inIt(textOf(description)).split(ENDS).map((said) => CONTENTS.test(said) ? said : apart(said)).filter(Boolean);
+  inIt(ON_A_LABEL.reduce((said, [words, food]) => said.replace(words, food), textOf(description))).split(ENDS).map((said) => CONTENTS.test(said) ? said : apart(said)).filter(Boolean);
 
 /** One form for one and for many, and for two ways to write it: "eggs" and "egg", "cherries" and "cherry", "leaves" and "leaf", "chilies" and "chilli", "yoghurt" and "yogurt". */
 const one = (word: string) => word.replace(/(?<=..)(?<!s)s$/, "").replace(/ie$/, "y").replace(/(?<=..)e$/, "").replace(/(?<=..)f$/, "v").replace(/(?<=..)y$/, "i").replace(/ll/g, "l").replace(/gh/g, "g");
