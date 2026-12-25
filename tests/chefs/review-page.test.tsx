@@ -71,6 +71,7 @@ describe("checking a chef", () => {
       list({ ...ready, rev: 9, reports: [{ kind: "illness", detail: "Two of us got sick.", at: "2026-12-24T09:00:00Z" }] }), list());
     await open(); await tap("Approve");
     expect(document.body.textContent).toContain("Two of us got sick."); expect(document.body.textContent).toContain("Here is the latest");
+    expect(document.activeElement?.textContent).toContain("Here is the latest");
     await tap("Approve");
     expect(sent.map((s) => s.body.rev)).toEqual([4, 9]);
   });

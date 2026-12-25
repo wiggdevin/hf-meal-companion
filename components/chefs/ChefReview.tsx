@@ -43,7 +43,10 @@ const tagOf = (c: ReviewChef): [TagTone, string] => (c.reports.length > 0 || c.h
 function OneChef({ chef, send, onClose }: { chef: ReviewChef; send: (body: object) => Promise<string | null>; onClose: () => void }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   const [asked, setAsked] = useState<Asked | null>(null), [text, setText] = useState(""), words = useRef<HTMLFormElement>(null);
+  const wrong = useRef<HTMLDivElement>(null);
   useEffect(() => { if (asked) words.current?.querySelector("textarea")?.focus(); }, [asked]);
+  // The sheet is long: the words at its end come into view.
+  useEffect(() => { if (error) wrong.current?.focus(); }, [error]);
   const { listing, details } = chef;
   const act = async (action: ReviewAction) => {
     if (busy) return; setBusy(true); const said = await send({ id: chef.id, rev: chef.rev, ...action }); setBusy(false);
@@ -101,7 +104,7 @@ function OneChef({ chef, send, onClose }: { chef: ReviewChef; send: (body: objec
             status={busy ? "pending" : "idle"}>{ASKS[asked].button}</Button>
         </form>}
       </div>}
-      {error && <Notice tone="error" title={error} />}
+      {error && <div ref={wrong} tabIndex={-1} className="outline-none"><Notice tone="error" title={error} /></div>}
     </div>
   </Sheet>;
 }
