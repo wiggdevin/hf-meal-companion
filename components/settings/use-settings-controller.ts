@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { AccountChanged, accountHandle, assertCurrent, currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
+import type { StoredAgentPrefs } from "@/lib/agent-prefs";
+import { saveAgentPrefs } from "@/lib/agent-prefs-client";
 import type { TargetsRequest, TargetsResponse } from "@/lib/api-types";
 import { syncProfileSettings } from "@/lib/coach/apply-profile";
 import { canOpenTargetsSheet, postTargets, targetsToSheetInitial } from "@/lib/estimator-client";
@@ -175,6 +177,11 @@ export function useSettingsController({ health = true }: { health?: boolean } = 
         return persistProfilePatch(loadStore(), patch);
       }).then((n) => { setStore(n); refreshTargets(); },
         (e: unknown) => { if (!(e instanceof AccountChanged)) throw e; });
+    },
+    writeAgent: (patch: StoredAgentPrefs) => {
+      setSaveError(null); const h = currentAccountOrNull();
+      return inTurn(() => { if (h !== null) assertCurrent(h); return saveAgentPrefs(patch); })
+        .then(setStore, (e: unknown) => { if (!(e instanceof AccountChanged)) throw e; });
     },
     setTrainingKcal: (kcal: number) => writePin({ dayType: "training", kcal }, { training: kcal }),
     setRestKcal: (kcal: number) => writePin({ dayType: "rest", kcal }, { rest: kcal }),

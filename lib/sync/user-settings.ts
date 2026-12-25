@@ -1,5 +1,6 @@
 import { BODY_FAT_SOURCES, type ActivityLevel, type BodyFatSource, type DietPrefs, type Goal, type Settings } from "../types";
 import { isoDay } from "../profile/energy";
+import { agentToStore, type StoredAgentPrefs } from "../agent-prefs";
 import { waterPrefsFrom, type WaterPrefs } from "../water-prefs";
 import { cuisinesFrom, parseCountryCode, parseCuisines, type CuisineKey } from "../profile/cuisines";
 import { storedCompanionKeysOf, mascotKeyOf, type MascotKey } from "../profile/mascot";
@@ -8,7 +9,7 @@ import { tasteToStore, type TastePrefs } from "../profile/taste";
 export const COOKING_EFFORTS = ["none", "minimal", "full"] as const;
 export type CookingEffort = (typeof COOKING_EFFORTS)[number];
 export type DietPrefsLifestyle = { cookingEffort: CookingEffort };
-export type ProfileDietPrefs = DietPrefs & { lifestyle?: DietPrefsLifestyle; water?: WaterPrefs; taste?: TastePrefs };
+export type ProfileDietPrefs = DietPrefs & { lifestyle?: DietPrefsLifestyle; water?: WaterPrefs; taste?: TastePrefs } & StoredAgentPrefs;
 
 export type UserSettingsProfileRow = {
   time_zone?: string | null; activity_prompt_dismissed_until?: string | null;
@@ -43,7 +44,7 @@ function dietPrefsFromRow(value: unknown): ProfileDietPrefs | null {
   return {
     flags, ...(typeof row.text === "string" ? { text: row.text } : {}),
     ...(effort ? { lifestyle: { cookingEffort: effort } } : {}),
-    ...(Object.keys(water).length > 0 ? { water } : {}), ...(taste ? { taste } : {}),
+    ...(Object.keys(water).length > 0 ? { water } : {}), ...(taste ? { taste } : {}), ...agentToStore(row),
   };
 }
 
@@ -62,7 +63,7 @@ export const settingsWithCookingEffort = <T extends ProfileSettings>(settings: T
     ...(settings.dietPrefs?.text !== undefined ? { text: settings.dietPrefs.text } : {}),
     lifestyle: { cookingEffort: effort },
     ...(settings.dietPrefs?.water ? { water: { ...settings.dietPrefs.water } } : {}),
-    ...dietPrefsTaste(settings.dietPrefs),
+    ...dietPrefsTaste(settings.dietPrefs), ...agentToStore(settings.dietPrefs),
   },
 });
 

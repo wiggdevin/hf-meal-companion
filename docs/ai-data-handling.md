@@ -245,6 +245,8 @@ REJECT. See `docs/decisions/2026-09-12-wave4-rulings.md` ruling 1 for the full r
   the only path. Never a Nous call, never an unpaid project. The repository default (`.env.example`)
   leaves both unset; **Vercel production has both set**, so the path is live there for every
   health-context turn that reaches `runTurn`.
+- A coach turn also carries how the person set up their agent (one of four styles, up to two of six focuses), as
+  fixed text of ours. Nothing that a person typed goes with it. An account that chose nothing sends nothing.
 - Weekly review sends only seven days of nutrition totals and the advisory expenditure estimate;
   it does not load the constraint profile, gut log, condition list, or notes. It still uses the
   paid Gemini key and remains behind `COACH_ENABLED` plus the scheduled-job secret. The provider
