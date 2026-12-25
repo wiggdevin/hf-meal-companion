@@ -52,7 +52,8 @@ describe("on the server", () => {
   });
   it("takes several meals of a date in one action, and makes one of each", async () => {
     const read = (over: object) => coachActionWireSchemaFor(DAY).safeParse({ kind: "mark_eaten", date: DAY, slot: "meal-1", ...over }).data, all = read({ stringArgs: ["meal-2", "meal-3", "meal-2"] }) as { kind: string };
-    expect(all).toEqual({ kind: "mark_eaten", date: DAY, slot: "meal-1", more: ["meal-2", "meal-3", "meal-2"] }); expect(read({ stringArgs: [""] })).toEqual({ kind: "mark_eaten", date: DAY, slot: "meal-1" }); expect(read({ stringArgs: ["dinner"] })).toBeUndefined();
+    expect(all).toEqual({ kind: "mark_eaten", date: DAY, slot: "meal-1", more: ["meal-2", "meal-3", "meal-2"] }); expect(read({ stringArgs: [""] })).toEqual({ kind: "mark_eaten", date: DAY, slot: "meal-1" }); for (const list of [["dinner"], ["3"], ["meal-9"]]) expect(read({ stringArgs: list }), list[0]).toBeUndefined();
+    for (const list of [["12:30"], ["1:15 pm", "7 PM"], [" "]]) expect(read({ stringArgs: list }), list[0]).toEqual({ kind: "mark_eaten", date: DAY, slot: "meal-1" }); expect(read({ stringArgs: ["12:30", "Meal 3"] })).toMatchObject({ more: ["meal-3"] });
     const one = (slot: string, kind = "mark_eaten") => ({ kind, date: DAY, slot }), water = { kind: "log_water" }; expect(marksFirst([water, all, one("meal-3"), one("meal-3", "mark_not_eaten")])).toEqual([one("meal-1"), one("meal-2"), one("meal-3"), one("meal-3", "mark_not_eaten"), water]);
     expect((await groundActions("u1", [all] as never, NO_RULES, groundPorts(at as never))).actions).toEqual([{ ...one("meal-1"), actionId: "g1", flagged: [] }]);
   });
