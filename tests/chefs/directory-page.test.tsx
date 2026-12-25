@@ -6,7 +6,7 @@ import ChefDirectory from "@/components/chefs/ChefDirectory";
 import type { ShownChef } from "@/lib/chefs/types";
 import { CHEF_ID, chefPages, server, shown, tap, write } from "./_pages";
 
-const list = (chefs: ShownChef[], more = {}) => ({ body: { chefs, applied: false, reviewer: false, ...more } });
+const list = (chefs: ShownChef[], more = {}) => ({ body: { chefs, asked: [], applied: false, reviewer: false, ...more } });
 const open = async () => { render(<ChefDirectory />); await screen.findByRole("article"); await tap("See Test Kitchen"); };
 
 describe("the chef list", () => {
@@ -19,6 +19,9 @@ describe("the chef list", () => {
     expect(first.textContent).toContain("Our pick"); expect(first.textContent).toContain("The stew we still talk about.");
     expect(first.textContent).toContain("$300–450 a week"); expect(first.textContent).toContain("You buy the groceries.");
     expect(second.textContent).toContain("Sponsored"); expect(second.textContent).not.toContain("Our pick");
+    await tap("See Second Kitchen");
+    const sheet = screen.getByRole("dialog").textContent;
+    for (const words of ["Sponsored", "Meals for the week.", "Batch cooking · Family meals"]) expect(sheet).toContain(words);
   });
   it("asks for one chef's contact only when a person wants it", async () => {
     const sent = server(list([shown()]), { body: { contact: { kind: "email", value: "kitchen@example.test" } } });
@@ -40,10 +43,19 @@ describe("the chef list", () => {
     await open(); await tap("Report a problem");
     expect((screen.getByRole("button", { name: "Send the report" }) as HTMLButtonElement).disabled).toBe(true);
     await tap("I got sick"); expect(document.body.textContent).toContain("call 911 first");
-    write("Tell us more, and when it was. Add a phone number if we may call you.", "On Monday evening."); await tap("Send the report");
+    expect(screen.getByRole("dialog").contains(document.activeElement)).toBe(true);
+    write("Tell us more, and when it was. Add a phone number if we may call you.", " On Monday\u200b evening."); await tap("Send the report");
     expect(sent[0].body).toEqual({ action: "report", id: CHEF_ID, kind: "illness", detail: "On Monday evening." });
-    expect(await screen.findByText("Thank you")).toBeTruthy(); await tap("Done");
+    expect(await screen.findByText("Thank you")).toBeTruthy();
+    expect(screen.getByRole("status")).toBe(document.activeElement); await tap("Done");
     expect(await screen.findByText("No chefs yet")).toBeTruthy();
+  });
+  it("lets a person report a chef they asked before who is off the list now, and nothing else", async () => {
+    const sent = server(list([], { asked: [{ id: CHEF_ID, name: "Paused Kitchen" }] }), { body: { ok: true } }, list([]));
+    render(<ChefDirectory />); await screen.findByText("Paused Kitchen"); await tap(/Paused Kitchen/);
+    expect(screen.queryByRole("button", { name: "Get the contact" })).toBeNull();
+    await tap("I got sick"); await tap("Send the report");
+    expect(sent.map((s) => s.body)).toEqual([{ action: "report", id: CHEF_ID, kind: "illness", detail: "" }]);
   });
   it("keeps the report open when it did not go through", async () => {
     server(list([shown()]), { status: 429, body: { error: "rate_limited", message: "Too many at once. Try again later." } });

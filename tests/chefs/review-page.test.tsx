@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /** The reviewers' page: every check by hand, approval only when all are done, never one's own listing. */
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ChefReview from "@/components/chefs/ChefReview";
-import type { ReviewChef } from "@/lib/chefs/types";
+import type { CheckKind, ChefCheck, ReviewChef } from "@/lib/chefs/types";
 import { CHEF_ID, chefPages, review, server, tap, write } from "./_pages";
 
 const list = (...chefs: ReviewChef[]) => ({ body: { chefs } });
@@ -35,6 +35,50 @@ describe("checking a chef", () => {
     expect(sent.map((s) => s.body)).toEqual([
       { id: CHEF_ID, rev: 4, action: "verify", kind: "food_safety" },
       { id: CHEF_ID, rev: 5, action: "verify", kind: "background", expiresOn: "2027-12-25" }]);
+  });
+  const good = (kind: CheckKind, more: Partial<ChefCheck> = {}): ChefCheck => ({ kind, state: "verified", issuer: null, reference: null, expiresOn: null, ...more });
+  it("speaks about the new paper while a checked one still holds, and refuses only the new one", async () => {
+    const old = good("insurance", { issuer: "Test insurer", reference: "INS-7", expiresOn: "2027-06-30" });
+    server(list(review({ missing: [], status: "approved", live: true, checks: [old, { ...old, state: "given", reference: "INS-8", expiresOn: "2028-06-30" }] })));
+    await open();
+    const card = part("Liability insurance");
+    expect([card.queryByText("New one to check"), card.queryByText("Checked")].map(Boolean)).toEqual([true, false]);
+    expect(card.getByText("Test insurer · INS-8 · until Jun 30, 2028")).toBeTruthy();
+    expect(card.getByText("Checked before: Test insurer · INS-7 · until Jun 30, 2027")).toBeTruthy();
+    expect(card.getAllByRole("button").map((b) => b.textContent)).toEqual(["It checks out", "Refuse"]);
+  });
+  it("asks for the ID and the background check again when the legal name changed, and holds approval back", async () => {
+    const same = good("identity", { reference: "Test Person" }), other = good("identity", { reference: "Somebody Else" });
+    server(list(review({ missing: [], checks: [other, { ...other, kind: "background", expiresOn: "2027-11-30" }] })));
+    await open();
+    expect((screen.getByRole("button", { name: "Approve, once all is checked" }) as HTMLButtonElement).disabled).toBe(true);
+    for (const name of ["ID", "Background check"]) {
+      expect(part(name).getByText("The legal name changed since this check. Do it again.")).toBeTruthy();
+      expect(part(name).getByRole("button", { name: "It checks out" })).toBeTruthy();
+    }
+    cleanup(); server(list(review({ missing: [], checks: [same] }))); await open();
+    expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+  it.each([["2027-01-20", true], ["2027-06-30", false]])("offers to renew a background check that ends on %s: %s", async (expiresOn, offered) => {
+    vi.useFakeTimers({ now: new Date("2026-12-25T12:00:00Z"), toFake: ["Date"] });
+    server(list(review({ missing: [], checks: [good("background", { reference: "Test Person", expiresOn })] })));
+    await open();
+    expect(part("Background check").queryByRole("button", { name: "Checked again" }) !== null).toBe(offered);
+  });
+  it("reads the row again when it changed meanwhile, so the next answer is about what is on the screen", async () => {
+    const ready = review({ missing: [] });
+    const sent = server(list(ready), { status: 409, body: { error: "chef_changed", message: "This changed somewhere else." } },
+      list({ ...ready, rev: 9, reports: [{ kind: "illness", detail: "Two of us got sick.", at: "2026-12-24T09:00:00Z" }] }), list());
+    await open(); await tap("Approve");
+    expect(document.body.textContent).toContain("Two of us got sick."); expect(document.body.textContent).toContain("Here is the latest");
+    await tap("Approve");
+    expect(sent.map((s) => s.body.rev)).toEqual([4, 9]);
+  });
+  it("closes the reports of a chef who is not live without talk of the list", async () => {
+    server(list(review({ status: "declined", reports: [{ kind: "other", detail: "Late.", at: "2026-12-24T09:00:00Z" }] })));
+    await open();
+    expect(screen.getByRole("button", { name: "Close the reports" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Put back on the list" })).toBeNull();
   });
   it("approves when nothing is missing", async () => {
     const sent = server(list(review({ missing: [] })));

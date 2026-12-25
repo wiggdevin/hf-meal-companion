@@ -108,7 +108,7 @@ available, and nothing in the app links to them.
 
 | Page | Shows |
 |---|---|
-| `/chefs` | The list. One sheet per chef: the contact on request, what was checked and when, "Report a problem" |
+| `/chefs` | The list. One sheet per chef: the contact on request, what was checked and when, "Report a problem". Below it, the chefs this person asked before who are off the list, only to report |
 | `/chefs/apply` | One question at a time, saved after each. Later where the chef stands, and a line for each part |
 | `/chefs/review` | For reviewers: reports first, then what waits. Each check says how to do it with whoever issued the paper |
 

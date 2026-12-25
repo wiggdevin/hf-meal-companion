@@ -403,7 +403,7 @@
       "category": "route",
       "path": "app/chefs/page.tsx",
       "route": "/chefs",
-      "howReached": "Direct address; Shop links to it once chefs are switched on",
+      "howReached": "Direct address",
       "statesPresent": ["loading", "empty", "error", "access-off"],
       "verificationStatus": "present",
       "targetHome": "Shop",

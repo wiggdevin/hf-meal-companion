@@ -9,8 +9,9 @@ import ListRow from "@/components/ui/ListRow";
 import Notice from "@/components/ui/Notice";
 import Tag, { type TagTone } from "@/components/ui/Tag";
 import { useChefs } from "@/lib/chefs/client";
+import { cleanText } from "@/lib/chefs/form";
 import { CHECK_LABELS, dayText, priceText, serviceText } from "@/lib/chefs/labels";
-import { checksFor, REPORT_KINDS, type CheckKind, type ReviewAction, type ReviewChef } from "@/lib/chefs/types";
+import { checksFor, REPORT_KINDS, type ChefCheck, type CheckKind, type ReviewAction, type ReviewChef } from "@/lib/chefs/types";
 
 /** How to check it. The answer is only as good as the source, so the source is never the chef. */
 const HOW: Record<CheckKind, string> = {
@@ -29,7 +30,13 @@ const ASKS: Record<Asked, { title: string; label: string; button: string }> = {
   pick: { title: "Feature", label: "Why this chef? People read this. Name any tie to us.", button: "Put on top" },
   paid: { title: "Sponsor", label: "What do people read? It says Sponsored too.", button: "Put on top, as sponsored" },
 };
-const nextYear = () => { const d = new Date(); d.setUTCFullYear(d.getUTCFullYear() + 1); return d.toISOString().slice(0, 10); };
+const dayIn = (years: number, days: number) => {
+  const d = new Date(); d.setUTCFullYear(d.getUTCFullYear() + years, d.getUTCMonth(), d.getUTCDate() + days); return d.toISOString().slice(0, 10);
+};
+/** The ID and the background check are about one person: with another legal name since then, they are to be done again. */
+const renamed = ({ checks, details }: ReviewChef, kind: CheckKind) => (kind === "identity" || kind === "background")
+  && checks.some((c) => c.kind === kind && c.state === "verified" && c.reference !== details.legalName);
+const paperText = (c: ChefCheck) => [c.issuer, c.reference, c.expiresOn && `until ${dayText(c.expiresOn)}`].filter(Boolean).join(" · ");
 const tagOf = (c: ReviewChef): [TagTone, string] => (c.reports.length > 0 || c.heldBy === "report" ? ["red", "Reported"]
   : c.heldBy ? ["red", "Paused"] : c.status === "submitted" ? ["yellow", "Waiting"] : c.listed ? ["sage", "Listed"] : ["neutral", "Not listed"]);
 
@@ -43,11 +50,12 @@ function OneChef({ chef, send, onClose }: { chef: ReviewChef; send: (body: objec
     setError(said); if (!said) { setAsked(null); setText(""); }
   };
   const answer = () => {
-    const said = text.trim(); if (!asked || !said) return;
+    const said = cleanText(text); if (!asked || !said) return;
     void act(asked === "pick" || asked === "paid" ? { action: "feature", as: asked, why: said.replace(/\s+/g, " ") } : { action: asked, note: said });
   };
-  const button = (label: string, onClick: () => void, variant: "primary" | "secondary" | "danger" = "secondary", off = false) =>
-    <Button key={label} variant={variant} size="sm" disabled={busy || off} onClick={onClick}>{label}</Button>;
+  const button = (label: string, onClick: () => void, off = false) =>
+    <Button key={label} variant="secondary" size="sm" disabled={busy || off} onClick={onClick}>{label}</Button>;
+  const kinds = listing.service ? checksFor(listing.service) : [], open = kinds.filter((k) => chef.missing.includes(k) || renamed(chef, k));
   return <Sheet title={listing.name ?? "No name yet"} subtitle={listing.service && `${serviceText(listing.service)} · ${listing.city}, ${listing.state}`} onClose={onClose}>
     <div className="flex flex-col gap-4">
       {chef.mine && <Notice tone="attention" title="This is your own listing. Somebody else has to check it." />}
@@ -57,25 +65,32 @@ function OneChef({ chef, send, onClose }: { chef: ReviewChef; send: (body: objec
           ["Price", listing.weekFrom && listing.weekTo && priceText({ weekFrom: listing.weekFrom, weekTo: listing.weekTo })], ["In their words", listing.about]]
           .map(([k, v]) => <div key={k} className="flex flex-col"><dt className="text-tiny text-muted">{k}</dt><dd className="m-0 break-words">{v || "Missing"}</dd></div>)}
       </dl>
-      {listing.service && checksFor(listing.service).map((kind) => {
-        const of = chef.checks.filter((c) => c.kind === kind), sent = of.find((c) => c.state !== "verified") ?? of[0], done = !chef.missing.includes(kind);
-        const waits = !done || sent?.state === "given", paper = kind === "food_safety" || kind === "kitchen" || kind === "insurance";
-        return <CardFrame key={kind} as="section" size="sm" level="inset" title={CHECK_LABELS[kind]} titleAs="h3"
-          aside={<Tag tone={done ? "sage" : sent?.state === "refused" ? "red" : "yellow"} size="md">{done ? "Checked" : sent?.state === "refused" ? "Refused" : "To check"}</Tag>}>
-          {sent?.reference && <p className="m-0 break-words text-caption text-charcoal">
-            {[sent.issuer, sent.reference, sent.expiresOn && `until ${dayText(sent.expiresOn)}`].filter(Boolean).join(" · ")}</p>}
+      {kinds.map((kind) => {
+        const of = chef.checks.filter((c) => c.kind === kind), paper = kind === "food_safety" || kind === "kitchen" || kind === "insurance";
+        const good = of.find((c) => c.state === "verified"), waiting = of.find((c) => c.state === "given"), done = !open.includes(kind);
+        // The row that both buttons act on: the paper that waits, else the one the tag speaks about.
+        const sent = waiting ?? (done ? good : of.find((c) => c.state === "refused") ?? good), waits = !done || waiting !== undefined;
+        const [tone, label]: [TagTone, string] = waiting && done ? ["yellow", "New one to check"] : done ? ["sage", "Checked"]
+          : sent?.state === "refused" ? ["red", "Refused"] : ["yellow", "To check"];
+        const verify = () => { void act({ action: "verify", kind, ...(kind === "background" && { expiresOn: dayIn(1, 0) }) }); };
+        return <CardFrame key={kind} as="section" size="sm" level="inset" title={CHECK_LABELS[kind]} titleAs="h3" aside={<Tag tone={tone} size="md">{label}</Tag>}>
+          {sent?.reference && <p className="m-0 break-words text-caption text-charcoal">{paperText(sent)}</p>}
+          {waiting && done && good && <p className="m-0 break-words text-caption text-muted">{`Checked before: ${paperText(good)}`}</p>}
+          {renamed(chef, kind) && <p className="m-0 text-caption text-charcoal">The legal name changed since this check. Do it again.</p>}
           {waits && <p className="m-0 text-caption text-muted">{HOW[kind]}</p>}
           {!chef.mine && <div className="flex flex-wrap gap-2">
-            {waits && button("It checks out", () => { void act({ action: "verify", kind, ...(kind === "background" && { expiresOn: nextYear() }) }); }, "primary", paper && !sent)}
-            {(done || (paper ? sent?.state === "given" : sent?.state !== "refused")) && button(done ? "Take it back" : "Refuse", () => { void act({ action: "refuse", kind }); })}
+            {waits && button("It checks out", verify, paper && of.every((c) => c.state === "verified"))}
+            {!waits && kind === "background" && good?.expiresOn && good.expiresOn < dayIn(0, 60) && button("Checked again", verify)}
+            {(done || (paper ? sent?.state === "given" : sent?.state !== "refused")) &&
+              button(waits ? "Refuse" : "Take it back", () => { void act({ action: "refuse", kind }); })}
           </div>}
         </CardFrame>;
       })}
       {!chef.mine && <div className="flex flex-col gap-3">
-        {chef.status === "submitted" && <Button variant="primary" size="lg" block disabled={busy || chef.missing.length > 0}
-          onClick={() => { void act({ action: "approve" }); }}>{chef.missing.length > 0 ? "Approve, once all is checked" : chef.live ? "Approve the changes" : "Approve"}</Button>}
+        {chef.status === "submitted" && <Button variant="primary" size="lg" block disabled={busy || open.length > 0}
+          onClick={() => { void act({ action: "approve" }); }}>{open.length > 0 ? "Approve, once all is checked" : chef.live ? "Approve the changes" : "Approve"}</Button>}
         <div className="flex flex-wrap gap-2">
-          {(chef.heldBy || chef.reports.length > 0) && button(chef.heldBy ? "Put back on the list" : "Close the reports", () => { void act({ action: "release" }); }, "primary")}
+          {(chef.heldBy || chef.reports.length > 0) && button(chef.live && chef.heldBy ? "Put back on the list" : "Close the reports", () => { void act({ action: "release" }); })}
           {chef.featured ? button("Stop featuring", () => { void act({ action: "unfeature" }); })
             : chef.live && (["pick", "paid"] as const).map((k) => button(ASKS[k].title, () => setAsked(k)))}
           {(chef.live && !chef.heldBy ? ["changes", "hold", "decline"] as const : ["changes", "decline"] as const).map((k) => button(ASKS[k].title, () => setAsked(k)))}
