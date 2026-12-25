@@ -16,7 +16,7 @@ function Photo({ photo }: { photo: MealPhoto }) {
   return <li className="flex min-w-0 flex-col gap-1">
     <span className="flex aspect-square w-full items-center justify-center overflow-hidden rounded-[16px] bg-fog" aria-busy={url === undefined}>
       {/* eslint-disable-next-line @next/next/no-img-element -- short-lived signed Storage URL */}
-      {url ? <img src={url} alt={photo.title} loading="lazy" className="h-full w-full object-cover" onError={() => setUrl(null)} />
+      {url ? <img src={url} alt={`Photo of ${photo.title}`} loading="lazy" className="h-full w-full object-cover" onError={() => setUrl(null)} />
         : url === null ? <span className="flex flex-col items-center gap-1 p-2 text-center text-tiny text-muted"><ImageOff size={18} aria-hidden="true" />Can’t show this photo now</span> : null}
     </span>
     <span className="line-clamp-2 text-caption text-charcoal">{photo.title}</span>
