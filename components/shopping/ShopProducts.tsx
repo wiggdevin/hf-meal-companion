@@ -7,7 +7,7 @@ import Button, { buttonClasses } from "@/components/ui/Button";
 import Notice from "@/components/ui/Notice";
 import { FRESH_MS, type ProductsBlockV1 } from "@/lib/coach/blocks/products";
 import { accountHandle, isCurrent } from "@/lib/device/account";
-import { askShops, limitOf, priceOf, SHOPS_FAILED } from "@/lib/shopping/products-client";
+import { askShops, limitOf, priceOf, SHOPS_FAILED, unsaidLine } from "@/lib/shopping/products-client";
 import type { ProductAnswer, ProductHit, ProductQuery } from "@/lib/shopping/products";
 
 const FIRST = 3;
@@ -40,17 +40,18 @@ function Product({ hit }: { hit: ProductHit }) {
 function Results({ query, found, retry, waiting }: { query: ProductQuery; found: Found | undefined; retry: () => void; waiting: boolean }) {
   const [all, setAll] = useState(false), limit = limitOf(query);
   const notes = [limit && `up to ${limit}`, query.sort && "cheapest first"].filter(Boolean).join(", ");
-  const answer = found && found !== "busy" && "answer" in found ? found.answer : null, more = answer ? answer.products.length - FIRST : 0;
+  const answer = found && found !== "busy" && "answer" in found ? found.answer : null, more = answer ? answer.products.length - FIRST : 0, unsaid = answer && unsaidLine(answer, query.query);
   return <section aria-label={query.query} className="flex flex-col gap-2">
     <p className="m-0 text-caption font-semibold text-charcoal first-letter:uppercase">{query.query}{notes && <span className="font-normal text-muted">{`, ${notes}`}</span>}</p>
     {found === "busy" && <p role="status" className="m-0 text-caption text-muted">Looking in shops…</p>}
     {found && found !== "busy" && "failed" in found && <><Notice tone="error" title={found.failed} /><Button size="sm" disabled={waiting} onClick={retry}>Try again</Button></>}
     {answer && <>
       {answer.rule && <p className="m-0 text-caption text-graphite">{`Not looked for. ${answer.rule}`}</p>}
-      {!answer.rule && !answer.products.length && <p className="m-0 text-caption text-graphite">{answer.leftOut ? "Nothing here fits your food rules." : answer.warnings.length ? "Nothing to show." : `No shop has this now. Try other words${limit ? ", or a higher price" : ""}.`}</p>}
+      {!answer.rule && !answer.products.length && <p className="m-0 text-caption text-graphite">{unsaid ?? (answer.leftOut ? "Nothing here fits your food rules." : answer.warnings.length ? "Nothing to show." : `No shop has this now. Try other words${limit ? ", or a higher price" : ""}.`)}</p>}
       {answer.products.length > 0 && <ul className="m-0 flex list-none flex-col gap-3 p-0">{answer.products.slice(0, all ? undefined : FIRST).map((hit) => <Product key={hit.id} hit={hit} />)}</ul>}
       {more > 0 && !all && <Button variant="tertiary" size="sm" onClick={() => setAll(true)}>{`Show ${more} more`}</Button>}
-      {answer.leftOut > 0 && answer.products.length > 0 && <p className="m-0 text-tiny text-muted">{`${answer.leftOut} left out: against your food rules.`}</p>}
+      {unsaid && answer.products.length > 0 && <p className="m-0 text-tiny text-muted">{unsaid}</p>}
+      {answer.leftOut > 0 && (unsaid || answer.products.length > 0) && <p className="m-0 text-tiny text-muted">{`${answer.leftOut} left out: against your food rules.`}</p>}
       {answer.warnings.map((text) => <p key={text} className="m-0 text-tiny text-muted">{text}</p>)}
     </>}
   </section>;

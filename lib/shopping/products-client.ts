@@ -21,4 +21,10 @@ const money = (amount: number, currency: string): string => {
   return new Intl.NumberFormat("en-US", { style: "currency", currency, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(amount);
 };
 export const priceOf = ({ price: { amount, currency } }: Pick<ProductHit, "price">): string => money(amount / minorUnits(currency), currency);
+/** For somebody who may not eat a food: how many the shops say nothing about, and how to look for one that says it. */
+export function unsaidLine({ unsaid, products }: Pick<ProductAnswer, "unsaid" | "products">, query: string): string | null {
+  if (!unsaid?.count || !Array.isArray(unsaid.foods) || !unsaid.foods.length) return null;
+  const foods = new Intl.ListFormat("en-US", { type: "disjunction" }).format(unsaid.foods), hint = unsaid.foods.length === 1 && !/\bfree\b/i.test(query) ? ` Try “${foods} free ${query}”.` : "";
+  return products.length ? `${unsaid.count} not shown: the shop does not say that ${unsaid.count === 1 ? "it is" : "they are"} free of ${foods}.` : `No shop says that this is free of ${foods}.${hint}`;
+}
 export const limitOf = ({ max }: ProductQuery): string | null => max ? money(max.amount, max.currency) : null;

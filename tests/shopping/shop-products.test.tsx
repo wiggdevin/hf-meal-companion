@@ -83,6 +83,15 @@ describe("products from shops on the coach's card", () => {
     await show(block()); expect(screen.getByText("Nothing to show.")).toBeTruthy(); expect(screen.getByText(warned)).toBeTruthy(); expect(screen.queryByText(/No shop has this/)).toBeNull();
     cleanup(); await show(block([{ query: "ozempic" }])); expect(screen.getByText(/does not look for medicines/)).toBeTruthy();
   });
+  it("says to somebody with an allergy what the shops do not say, and how to look for one that does", async () => {
+    const some = (count: number, ...foods: string[]) => ({ unsaid: { count, foods } });
+    shops(ok(answer([], some(9, "gluten"))), ok(answer([], { ...some(3, "milk", "egg"), leftOut: 2 })), ok(answer([], some(1, "nuts"))), ok(answer([hit("Rice")], some(1, "gluten"))));
+    await show(block([{ query: "bread" }, { query: "pizza" }, { query: "nut free bar" }, { query: "rice" }]));
+    expect(inGroup("bread").getByText("No shop says that this is free of gluten. Try “gluten free bread”.")).toBeTruthy(); expect(inGroup("pizza").getByText("No shop says that this is free of milk or egg.")).toBeTruthy(); expect(inGroup("pizza").getByText("2 left out: against your food rules.")).toBeTruthy();
+    expect(inGroup("nut free bar").getByText("No shop says that this is free of nuts.")).toBeTruthy(); expect(inGroup("rice").getByText("1 not shown: the shop does not say that it is free of gluten.")).toBeTruthy(); expect(screen.queryByText(/No shop has this|Nothing here fits/)).toBeNull();
+    cleanup(); vi.unstubAllGlobals(); shops(ok(answer([hit("Rice")], some(4, "gluten", "milk", "egg"))), ok(answer([], { unsaid: { count: 2 } } as never)), ok(answer([hit("Oats")])));
+    await show(block([{ query: "rice" }, { query: "salt" }, { query: "oats" }])); expect(inGroup("rice").getByText("4 not shown: the shop does not say that they are free of gluten, milk, or egg.")).toBeTruthy(); expect(inGroup("salt").getByText(/No shop has this now/)).toBeTruthy(); expect(inGroup("oats").queryByText(/not shown/)).toBeNull();
+  });
   it("says what it left out, what the shops warn of, and that no country is set", async () => {
     shops(ok(answer([hit("Bar")], { leftOut: 2, country: null, warnings: ["Contains caffeine."] }))); await show(block());
     expect(screen.getByText("2 left out: against your food rules.")).toBeTruthy(); expect(screen.getByText("Contains caffeine.")).toBeTruthy(); expect(screen.getByRole("link", { name: "Set your country" }).getAttribute("href")).toBe("/settings");

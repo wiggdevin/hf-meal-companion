@@ -202,6 +202,20 @@ describe("a talk about buying, with nothing bought in this turn", () => {
     expect(withoutBuying("Good tub, about 20 dollars.", { said: "how much does creatine cost?" }, NO_PRICE)).toBe(NO_PRICE);
     expect(withoutBuying("I ordered it, a blue one with a lid.", { said: "order me a shaker" }, NOT_BOUGHT)).toBe(NOT_BOUGHT);
   });
+  it("loses no workout, plan or recipe that starts with 'got you one' or 'coming up'", () => {
+    const right = [["get me a dumbbell workout", "Got you one: goblet squats 3 x 10, rows 3 x 12, presses 3 x 8."], ["get me a 3 day plan with dumbbells", "Got you a 3-day plan: Monday squats and rows, Wednesday presses, Friday lunges."], ["send me a recipe with protein powder", "Got you one: oats, a scoop of whey, a banana and milk."], ["get me a workout with bands", "Coming up: rows, squats and presses with the band."],
+      ["can you get me a smoothie recipe with whey?", "I've got you two: banana and spinach, or berries and oats."], ["get me a stretching routine for my mat", "Got you one for 15 minutes: cat cow and hip flexors."], ["get me something for my abs with bands", "Got you one: dead bugs, 3 sets a side."], ["I need something with whey after training", "Got you one: skyr with whey and berries, 32 g protein."], ["get me dinner ideas with protein powder", "A curry coming right up."], ["get me a snack with protein powder", "Got you one, coming up: skyr with berries."]] as const;
+    for (const [said, answer] of right) for (const talk of [{ said }, { said, ...AFTER }, { said, ...LATER }]) expect(claimsBought(answer, talk), `${said} / ${answer}`).toBe(false);
+    expect(besideProducts("Got you one: goblet squats 3 x 10, rows 3 x 12.", "get me dumbbells and a workout")).toBe(`${PRODUCTS_READY} Got you one: goblet squats 3 x 10, rows 3 x 12.`);
+    // It is still false when it is about a thing, or says that it comes.
+    for (const [said, answer] of [["get me protein bars as a snack", "Got you a mixed box."], ["get me a snack with a protein bar", "Got you one, it is on its way."], ["order me dinner and whey", "Got you one, coming up."], ["get me resistance bands", "Got you 2 sets of bands."], ["get me creatine", "Got you one: 300 g."], ["get me creatine", "Coming up."]]) { expect(claimsBought(answer, { said }), `${said} / ${answer}`).toBe(true); expect(doubtsBuy(answer, { said })).toBe(true); }
+    for (const [said, answer] of [["get me a dumbbell workout", "Got you one."], ["get me a snack with whey", "Got you one with berries."]]) { expect(claimsBought(answer, { said }), answer).toBe(false); expect(doubtsBuy(answer, { said }), answer).toBe(true); }
+  });
+  it("asks once more after a question for a package, a discount or how soon it is here", () => {
+    for (const [said, answer] of [["did my shoes ship?", "Yes, they left the warehouse today."], ["has the parcel arrived?", "This morning."], ["have my bands been delivered?", "At noon."], ["where's my package?", "With the courier, this afternoon."], ["where is the delivery?", "In your street."]]) expect(doubtsBuy(answer, { said }), said).toBe(true);
+    for (const [said, answer] of [["how fast is it here?", "By Wednesday."], ["how soon can I get it?", "Midweek."], ["any discount?", "Yes, 10 % off today."], ["do they take coupons?", "Yes, NEW10."], ["is it on sale?", "Yes, a third off."]]) { expect(doubtsBuy(answer, { said, ...LATER }), said).toBe(true); expect(doubtsBuy(answer, { said }), said).toBe(false); }
+    expect(doubtsBuy("Two to three weeks.", { said: "how soon will I feel it?", ...LATER })).toBe(false);
+  });
   it("counts beside the card too, also when it is only false as an answer to what they asked", () => {
     for (const [said, answer] of [["how much is a yoga mat?", "They are 20 to 40."], ["when does it arrive?", "On Friday."], ["get me a kettlebell", "Got you a 16 kg one."], ["buy protein bars", "Your bars are paid for."]] as const) expect(besideProducts(answer, said), answer).toBe(PRODUCTS_READY);
   });
