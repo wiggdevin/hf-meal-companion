@@ -109,7 +109,7 @@ describe.skipIf(!HAS_PG)("chef partners on Postgres", () => {
     expect(shown(), "the checks of the approved person stand").toBe("Test Kitchen");
     save(revOf(), { listing: { ...listing, state: "NV" }, papers });
     expect([queue().chefs[0].missing, shown()]).toEqual([["kitchen"], "Test Kitchen"]);
-    verifyAll(["kitchen"]);
+    verifyAll(["kitchen", "insurance"]);
     expect([shown(), act("approve"), shown("NV")], "a permit for Nevada holds up no listing in Texas").toEqual(["", expect.stringMatching(/^\d+$/), "Test Kitchen"]);
   });
   it("asks no background check of a chef who stopped cooking at homes", () => {
@@ -144,9 +144,12 @@ describe.skipIf(!HAS_PG)("chef partners on Postgres", () => {
     const insurance = () => run("select string_agg(state || reference, ',' order by state) from social.chef_partner_checks where kind = 'insurance'");
     expect(insurance(), "the chef went back to the checked paper").toBe("verified123");
     save(revOf(), { papers: renewed });
+    expect(act("approve"), "the new paper waits for its own answer").toBe("chef_unchecked");
     act("refuse", { kind: "insurance" });
     expect([shown(), insurance()], "a refused renewal leaves the old paper").toEqual(["Test Kitchen", "refused456,verified123"]);
-    act("refuse", { kind: "insurance" });
+    save(revOf(), { papers: renewed }); act("verify", { kind: "insurance" });
+    expect([shown(), insurance()], "refused by mistake").toEqual(["Test Kitchen", "verified456"]);
+    save(revOf()); act("refuse", { kind: "insurance" }); act("refuse", { kind: "insurance" });
     expect(shown(), "the old paper was false too").toBe("");
   });
   it("shows the reviewed words until the new ones are approved", () => {
@@ -167,6 +170,25 @@ describe.skipIf(!HAS_PG)("chef partners on Postgres", () => {
     expect(save(4), "the same refused paper").toBe("chef_papers");
     expect(save(4, { papers: [PAPERS[0], paper("insurance", { reference: "9" })] })).toBe("5");
   });
+  it("takes a refused paper again once the chef corrected the name or the state it was refused for", () => {
+    const listing = { ...LISTING, service: "delivery", state: "NV" }, papers = [...PAPERS, paper("kitchen")];
+    const waits = () => run("select string_agg(kind || ' ' || state, ',' order by kind) from social.chef_partner_checks");
+    save(0, { listing, papers, details: { ...DETAILS, legalName: "Tset Person" } });
+    for (const kind of ["insurance", "kitchen", "identity"]) act("refuse", { kind });
+    act("changes", { note: "Is this your name?" });
+    expect(save(revOf(), { listing: { ...LISTING, service: "delivery" }, papers }), "the name and the state are corrected").toMatch(/^\d+$/);
+    expect(waits()).toBe("food_safety given,identity refused,insurance given,kitchen given");
+    expect(queue().chefs[0].checks.filter((c) => !c.fits).map((c) => c.kind), "a no for another name says nothing here").toEqual(["identity"]);
+    act("refuse", { kind: "kitchen" });
+    expect(save(revOf(), { listing: { ...LISTING, service: "delivery" }, papers }), "refused for this name and state").toBe("chef_papers");
+  });
+  it("leaves no refusal behind when a chef takes a new name back", () => {
+    list(); save(revOf(), { details: { ...DETAILS, legalName: "Somebody Else" } });
+    act("refuse", { kind: "identity" }); act("refuse", { kind: "insurance" });
+    save(revOf()); expect(act("approve")).toMatch(/^\d+$/);
+    const { checks, listed, missing } = queue().chefs[0];
+    expect([checks.filter((c) => c.state !== "verified").map((c) => [c.kind, c.fits]), listed, missing]).toEqual([[["identity", false]], true, []]);
+  });
   it("needs an end date for a check that can run out, and words for a no", () => {
     save(0);
     expect(act("verify", { kind: "background" })).toContain("chef_partner_checks_ends");
@@ -177,7 +199,9 @@ describe.skipIf(!HAS_PG)("chef partners on Postgres", () => {
     save(revOf()); expect(note(), "answered").toBe("");
     act("decline", { note: "Not now" });
     expect(save(revOf())).toBe("chef_declined");
-    act("changes", { note: "Try again" });
+    expect([act("changes", { note: "New photo" }), act("hold", { note: "x" }), act("reopen")], "a no is not undone in passing").toEqual(["chef_declined", "chef_not_live", "chef_note"]);
+    act("reopen", { note: "Try again" }); expect(note()).toBe("Try again");
+    expect(act("reopen", { note: "Twice" })).toBe("chef_declined");
     expect(save(revOf()), "only a reviewer opens it again").toMatch(/^\d+$/);
   });
   it("features only a listed chef, says how, and forgets it with a no", () => {
@@ -318,7 +342,7 @@ describe.skipIf(!HAS_PG)("chef partners on Postgres", () => {
     const tables = ["chef_partners", "chef_partner_checks", "chef_partner_events", "chef_leads", "chef_reports"];
     for (const o of [{ user: CHEF }, { role: "anon" }]) {
       for (const t of tables) expect(pg.sql(`select * from social.${t}`, o).err, t).toContain("permission denied");
-      for (const f of [`chef_partners_list('${CHEF}', '{TX}', 9)`, `chef_partner_away('${CHEF}', true)`, `chef_partner_missing('${CHEF}', 'home', 'x', 'TX')`,
+      for (const f of [`chef_partners_list('${CHEF}', '{TX}', 9)`, `chef_partner_away('${CHEF}', true)`, `chef_partner_missing('${CHEF}', 'home', 'x', 'TX')`, "chef_partner_needs('home')",
         `chef_partner_mine('${CHEF}', '{TX}')`, `chef_partners_to_review('${CHEF}', '{TX}', 9, null)`,
         `chef_partner_review('${CHEF}', '${CHEF}', 1, 'approve', '{}')`, `chef_partner_contact('${CHEF}', '${CHEF}', '{TX}')`,
         `chef_partner_release('${CHEF}', '${CHEF}')`])
