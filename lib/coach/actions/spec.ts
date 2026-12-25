@@ -18,8 +18,8 @@ type Loose<D extends SpecTypes> = D["loose"] extends object ? D["loose"] : D["in
 
 /** `fixed` is why the amounts cannot be corrected: how it was logged, or the name of a food that cannot be saved again. */
 export type LoggedFoods = { title: string; fixed?: "logged_by" | { food: string }; foods: { itemId: string; name: string; grams: number }[] };
-/** A planned meal, for its Eaten mark. `plate` is the open meal that Today showed when they wrote. */
-export type PlannedMeal = { eaten: boolean; logged: string[]; plate?: { title: string; kcal: number; clear: boolean; recipe?: true } };
+/** A planned meal, for its Eaten mark. `plate` is the open meal that Today showed when they wrote, `none` that it is skipped or showed none. */
+export type PlannedMeal = { eaten: boolean; none?: true; logged: string[]; plate?: { title: string; kcal: number; clear: boolean; recipe?: true } };
 export type GroundActionPorts = {
   searchFoods: (userId: string, query: string, limit: number) => Promise<FoodHit[]>;
   newActionId: () => string;

@@ -172,6 +172,14 @@
       "minimum": 0,
       "type": "integer"
     },
+    "more": {
+      "items": {
+        "maxLength": 20,
+        "type": "string"
+      },
+      "maxItems": 5,
+      "type": "array"
+    },
     "moves": {
       "items": {
         "maxLength": 40,

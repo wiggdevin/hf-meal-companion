@@ -2,7 +2,7 @@
 import type { CoachAction } from "@/lib/coach/actions";
 import { dayLabel } from "@/lib/coach/actions/copy";
 import { NOT_MARKED, type EatenPlate, type SeenMeal } from "@/lib/coach/actions/mark-eaten";
-import type { AlreadyDone, ApplyResult, UndoOutcome, UndoToken } from "@/lib/coach/apply-shared";
+import type { AlreadyDone, ApplyContext, ApplyResult, UndoOutcome, UndoToken } from "@/lib/coach/apply-shared";
 import { shownAs } from "@/lib/coach/shown-day";
 import { readPlannedDay, seenMeal } from "@/lib/coach/shown-day-client";
 import { assertCurrent, type AccountHandle } from "@/lib/device/account";
@@ -21,17 +21,18 @@ const PICKED = /^(suggested|recipe):/;
 const sameMeal = (slot: ResolvedDay["slots"][number], was: SeenMeal) => { const is = shownAs(slot); return is.title === was.title && is.kcal === was.kcal; };
 const said = (name: string, kcal: number) => `${name} (${Math.round(kcal)} kcal)`;
 
-/** `messageId` is the answer that this mark came in: all its marks are of the meals that were there before the first one. */
-export async function applyMarkEaten({ kind, date, slot, was: told }: EatenAction, account: AccountHandle, messageId?: string): Promise<ApplyResult | AlreadyDone> {
+/** All marks of an answer (`messageId`) are of the meals that were there before the first one. */
+export async function applyMarkEaten({ kind, date, slot, was: told }: EatenAction, account: AccountHandle, { messageId, again }: Pick<ApplyContext, "messageId" | "again"> = {}): Promise<ApplyResult | AlreadyDone> {
   const fail = (reason: string): ApplyResult => ({ status: "failed", reason }), name = SLOT_LABELS[slot], eat = kind === "mark_eaten";
-  const planned = await readPlannedDay(account, date, messageId).catch(() => null);
+  const seen = () => messageId ? seenMeal(account, date, slot, messageId) : undefined, lost = again && !told && !seen();
+  const planned = await readPlannedDay(account, date, messageId ?? undefined).catch(() => null);
   const now = planned?.day.slots.find((s) => s.slot === slot), stored = getDay(date), override = stored?.itemOverrides?.[slot];
   if (!planned) return fail(`I could not read your plan just now, so I left ${name} as it is. Try again, or mark it on Today.`);
   if (!now?.meal) return fail(`No meal is planned for ${name} on ${dayLabel(date)}.`);
   // It is as they asked: the mark of an earlier try can have been saved with its answer lost.
   if (now.eaten === eat) return { status: "applied", notices: [`${name} was ${eat ? "marked as eaten already" : "not marked as eaten"}.`] };
-  const first = messageId ? seenMeal(account, date, slot, messageId) : undefined;
-  const mine = told ? [now, first, seenMeal(account, date, slot, null)].find((s) => s && sameMeal(s, told)) : first ?? now;
+  if (eat && lost) return fail(`I cannot tell any more which meal you had for ${name}. If it was ${said(now.meal.name, now.macros.kcal)}, mark it on Today.`);
+  const mine = told ? [seen(), seenMeal(account, date, slot, null), now].find((s) => s && sameMeal(s, told)) : seen() ?? now;
   if (!mine?.meal) return fail(`${name} was ${said(told!.title, told!.kcal)} when you told me, and it is ${said(now.meal.name, now.macros.kcal)} now. If you ate it, mark it on Today.`);
   const { meal, components } = mine, plate: EatenPlate | undefined = PICKED.test(meal.id) && components.length ? { baseMealId: meal.id, title: meal.name, components } : undefined;
   const logged = stored?.extras?.filter((e) => e.slot === slot) ?? [];

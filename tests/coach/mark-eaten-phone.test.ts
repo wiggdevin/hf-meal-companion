@@ -37,7 +37,7 @@ const today = (date = DATE) => resolveDay(...todayResolveInputs(loadStore(), dat
 const meal = (slot: SlotId = LUNCH, date = DATE) => today(date).slots.find((s) => s.slot === slot)!;
 const plate = (slot?: SlotId, date?: string) => { const { meal: m, components, macros } = meal(slot, date); return { name: m!.name, lines: components.map((c) => `${c.qty} ${c.unit} ${c.name}`), kcal: Math.round(macros.kcal) }; };
 const action = (kind: "mark_eaten" | "mark_not_eaten", over: object = {}) => ({ actionId: crypto.randomUUID(), kind, date: DATE, slot: LUNCH, flagged: [], ...over }) as CoachAction;
-const run = (a: CoachAction, owner = A, messageId?: string) => applyCoachAction(a, { owner, rules: STAMP, tz: "UTC", ...(messageId ? { source: { messageId, cardIndex: 0 } } : {}) });
+const run = (a: CoachAction, owner = A, messageId?: string) => applyCoachAction(a, { owner, rules: STAMP, tz: "UTC", ...(messageId ? { messageId } : {}) });
 const takeBack = (a: CoachAction, done: Awaited<ReturnType<typeof run>>) => undoCoachAction(a.actionId, done.status === "applied" ? done.token ?? null : null, { owner: A });
 const refused = (reason: string) => ({ status: "failed", reason: expect.stringContaining(reason) });
 const day = (over: Partial<StoredDay>) => updateDay(DATE, over);
@@ -74,6 +74,10 @@ describe("I ate lunch", () => {
     day({ extras: [{ id: "e1", foodId: "x", name: "Banana", portionLabel: "1", qty: 1, macros: { kcal: 700, protein: 8, carbs: 150, fat: 3 }, at: EATEN, slot: "snack" } as LoggedFood] }); expect(plate()).not.toEqual(before);
     expect(await run(action("mark_eaten", { was }))).toMatchObject({ status: "applied" }); expect(plate()).toEqual(before);
   });
+  it("still knows the meals of an answer when they wrote again before its marks were made", async () => {
+    await readShownDay(h, DATE); const before = plate(), was = { title: before.name, kcal: before.kcal }; await run(action("mark_eaten", { slot: "meal-1" }), A, "m-30"); expect(plate()).not.toEqual(before);
+    await readShownDay(h, DATE); await run(action("mark_eaten", { was }), A, "m-30"); expect(plate()).toEqual(before);
+  });
   it("marks no other meal in a later try", async () => {
     const before = plate(), a = action("mark_eaten", { was: { title: before.name, kcal: before.kcal } }); await readShownDay(h, DATE); mocks.eligible.mockRejectedValueOnce(new Error("offline")); expect(await run(a, A, "m-1")).toMatchObject(refused("I could not read your plan just now"));
     await saveItemOverride(DATE, LUNCH, OWN as never); expect(await run(a, A, "m-1")).toEqual({ status: "failed", reason: `Meal 2 was ${before.name} (${before.kcal} kcal) when you told me, and it is Tuna toast (180 kcal) now. If you ate it, mark it on Today.` }); expect(meal().eaten).toBe(false);
@@ -85,6 +89,21 @@ describe("I ate lunch", () => {
   });
   it("keeps what one account saw from the next", async () => {
     await readShownDay(h, DATE); expect(seenMeal(h, DATE, LUNCH, null)?.meal?.name).toBe(plate().name); expect(seenMeal(await resetTestAccount(B), DATE, LUNCH, null)).toBeUndefined();
+  });
+  it("marks nothing in a later try when it cannot tell any more which meal it was", async () => {
+    const a = action("mark_eaten"); mocks.eligible.mockRejectedValueOnce(new Error("offline")); await run(a, A, "m-20"); await saveItemOverride(DATE, LUNCH, OWN as never);
+    expect(await run(a, A, "m-20")).toEqual({ status: "failed", reason: "I cannot tell any more which meal you had for Meal 2. If it was Tuna toast (180 kcal), mark it on Today." }); expect(meal().eaten).toBe(false);
+    const b = action("mark_eaten", { slot: "meal-3" }), food = { id: "e1", foodId: "x", name: "Burger", portionLabel: "1", qty: 1, macros: OWN.components[0].macros, at: EATEN, slot: "meal-3" } as LoggedFood; day({ extras: [food] }); await run(b, A, "m-21"); day({ extras: [] });
+    expect(await run(b, A, "m-21"), "the meal of the first try is known").toMatchObject({ status: "applied" });
+    await run(b, A, "m-21"); const off = action("mark_not_eaten", { slot: "meal-3" }); mocks.eligible.mockRejectedValueOnce(new Error("offline")); await run(off, A, "m-22"); expect(await run(off, A, "m-22"), "a mark can come off at any time").toMatchObject({ status: "applied" });
+  });
+  it("saves the portions that they saw when the new ones have the same name and calories", async () => {
+    const many = Object.values(F); saveStore(makeReadyStore(many)); eligible = new Set(many.map((f) => f.id)); let twins = 0;
+    for (let d = 1; d <= 28; d += 1) {
+      const date = `2026-11-${String(d).padStart(2, "0")}`; await readShownDay(h, date); const before = plate(LUNCH, date); await run(action("mark_eaten", { date, slot: "meal-1" }), A, `t-${d}`); const now = plate(LUNCH, date);
+      if (now.name === before.name && now.kcal === before.kcal && String(now.lines) !== String(before.lines)) twins += 1; expect(await run(action("mark_eaten", { date, was: { title: before.name, kcal: before.kcal } }), A, `t-${d}`)).toMatchObject({ status: "applied" }); expect(plate(LUNCH, date), date).toEqual(before);
+    }
+    expect(twins, "days with such a meal").toBeGreaterThan(0);
   });
   it("uses the meals of an answer for that answer alone", async () => {
     const date = "2026-10-03", before = plate(LUNCH, date); await run(action("mark_eaten", { date, slot: "meal-1" }), A, "m-1"); const now = plate(LUNCH, date); expect(now).not.toEqual(before); await run(action("mark_eaten", { date }), A, "m-2"); expect(plate(LUNCH, date)).toEqual(now);

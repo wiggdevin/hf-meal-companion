@@ -1920,7 +1920,7 @@
       "ownerModule": "lib/plan-day-client.ts:147",
       "entryPoints": {
         "ui": "app/page.tsx:232 -> lib/plan-day-client.ts:147",
-        "dash": "lib/coach/actions/mark-eaten.ts:1 -> lib/coach/apply-eaten.ts:21",
+        "dash": "lib/coach/actions/mark-eaten.ts:1 -> lib/coach/apply-eaten.ts:25",
         "mcp": "none",
         "native": "none"
       },

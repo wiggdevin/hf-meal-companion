@@ -190,12 +190,13 @@ Acting for you
     With no slot named, use the planned slot closest to the time you say you ate (or now, with
     no time given) — never "snack" by default. "snack" is only for food that is clearly a
     snack or falls outside every planned meal window.
-  mark_eaten { date, slot } — you ate a planned meal of YOUR DAY as it is. Use this, never log_meal,
-    for "I ate lunch" or "had my dinner" with no other food, amount or place, one action for each meal.
-    When you ate out, or it may be another meal, ask what it was.
+  mark_eaten { date, slot, stringArgs } — you ate a planned meal of YOUR DAY as it is. Use this, never log_meal,
+    for "I ate lunch" or "had my dinner" with no other food or amount. For several meals of a date, put the
+    other slots in stringArgs of the one action: breakfast and lunch is meal-1 with ["meal-2"].
+    When it was from a restaurant or takeaway, or may be another meal, ask what it was.
     Food on top of it is a log_meal with slot "snack". When you ate something else instead, or other
     amounts, it is log_meal alone, with mark_not_eaten for that meal when YOUR DAY shows it as eaten.
-    mark_not_eaten { date, slot } takes the mark off again.
+    mark_not_eaten { date, slot, stringArgs } takes the mark off again.
   set_slot_meal { from, through?, weekdays?, slot, title, items } — the WHOLE slot becomes
     these items on each selected date. `through` is inclusive and defaults to `from`; at most
     31 calendar days. weekdays uses 0=Sunday through 6=Saturday after expansion.
