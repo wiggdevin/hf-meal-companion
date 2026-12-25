@@ -1,5 +1,6 @@
 /** Runs one batch of read-only tool calls in parallel and applies outcomes in requested order. */
 import { hydrateResolvedTool, isDirectBlockTool, runDirectBlockTool } from "@/lib/coach/blocks";
+import { joinEvents, MAX_EVENTS } from "@/lib/coach/blocks/calendar-events";
 import type { ComposedMeal } from "@/lib/coach/compose";
 import { validateToolCall, type ArgIssue, type ToolResult } from "@/lib/coach/dispatch";
 import { renderToolResult, wrapUntrusted } from "@/lib/coach/envelope";
@@ -25,8 +26,10 @@ const MAX_INVALID_CALLS = 2;
 const SLOT_BUSY: Record<string, string> = {
   show_chart: "Only one chart can be shown in a reply.",
   show_card: "Another card holds this reply's one slot, so this card was not shown.",
+  calendar_card: "Another card holds this reply's one slot, so the events were not shown.",
   gut_checkin: "Another card holds this reply's one slot, so the check-in card was not shown.",
 };
+const EVENTS_FULL = `The card holds at most ${MAX_EVENTS} events, so none of these were added. Say so, or leave some out and send all events again in one call.`;
 type ToolOutcome =
   | { kind: "invalid"; name: string; error: string; issues?: ArgIssue[] }
   | { kind: "failed"; name: string; message: string; errorName: string; status?: number }
@@ -76,9 +79,12 @@ function refusal(state: ModelState, call: { name: string; args: unknown }): Tool
   return null;
 }
 
-function attachBlock(state: { blocks: UiBlock[] }, block: UiBlock | null | undefined): boolean {
-  if (!block || (state.blocks.length > 0 && !(block.kind === "chart" && !state.blocks.some((c) => c.kind === "chart")))) return false;
-  const validated = validatedBlocks(block);
+/** `before`: what earlier steps put there. */
+function attachBlock(state: { blocks: UiBlock[] }, block: UiBlock | null | undefined, before: readonly UiBlock[]): boolean {
+  const events = state.blocks.find((b) => b.kind === "calendar_events"), next = block?.kind === "calendar_events" && events?.kind === "calendar_events" && !before.includes(events) ? joinEvents(events, block) : block;
+  const held = state.blocks.filter((b) => !(b === events && next?.kind === "calendar_events"));
+  if (!next || (held.length > 0 && !(next.kind === "chart" && !held.some((c) => c.kind === "chart" || c.kind === "calendar_events")))) return false;
+  const validated = validatedBlocks(next);
   if (!validated.length) return false;
   state.blocks = validated;
   return true;
@@ -91,6 +97,7 @@ export async function runToolBatch(turn: OpenTurn, kit: TurnKit, env: ModelEnv, 
     () => Promise.all(batch.map(({ call, refused }) => refused ? Promise.resolve(refused) : runTool(turn, kit, env, state, call))),
     turn.realStartedAt + kit.wallClockBudgetMs);
   if (outcomes === LATE) { kit.turnAbort.abort(); state.step = { kind: "abort", reason: "wall_clock" }; return "late"; }
+  const before = state.blocks;
   for (const o of outcomes) {
     if (o.kind === "invalid") {
       state.toolCalls.push({ name: o.name, ok: false, error: o.error,
@@ -107,8 +114,9 @@ export async function runToolBatch(turn: OpenTurn, kit: TurnKit, env: ModelEnv, 
       state.transcript.push(renderToolResult({ name: name as ToolName, ok: false, error: o.message }));
       continue;
     }
-    const attached = attachBlock(state, o.block);
-    const data = o.block && !attached && SLOT_BUSY[name] ? { available: false, message: SLOT_BUSY[name] } : o.data;
+    const attached = attachBlock(state, o.block, before);
+    const full = name === "calendar_card" && state.blocks.some((b) => b.kind === "calendar_events");
+    const data = o.block && !attached && SLOT_BUSY[name] ? { available: false, message: full ? EVENTS_FULL : SLOT_BUSY[name] } : o.data;
     state.toolCalls.push(o.persistResult ? { name, ok: true, result: data } : { name, ok: true });
     const internal = o.resolvedData ?? data;
     if (name === "get_plan") { const read = planRead(internal); if (read) state.planReads.push(read); }

@@ -4,6 +4,7 @@ import { scopeGuidance } from "@/lib/coach/scope";
 import { assertGeminiAttested, assertOpenRouterAttested } from "@/lib/ai/attestation";
 import { COACH_MODEL_ID, isOpenRouterModelId } from "@/lib/ai/models";
 import { renderDataBlock, sanitizeText } from "@/lib/coach/envelope";
+import { CALENDAR_LINE } from "@/lib/coach/blocks/calendar-events";
 import { buildHistory } from "@/lib/coach/history";
 import { accountFoodNames } from "@/lib/coach/memory";
 import { hintLine, type IntentFallbackReason } from "@/lib/coach/intent";
@@ -51,9 +52,10 @@ export async function prepareModelTurn(
     `USER: ${sanitizeText(req.text)}`,
   ];
   return {
-    env: { context, blockContext: { admin, userId, date: today, tz: clock.tz, context, profile: kit.profile, newId, ...kit.blocks, ...deps.blocks },
+    env: { context, blockContext: { admin, userId, date: today, tz: clock.tz, now: clock.now, context, profile: kit.profile, newId, ...kit.blocks, ...deps.blocks },
       intent: intentResult ? { intent: intentResult.intent, confidence: intentResult.confidence } : null,
-      lastCoachMessage: history.messages.findLast((m) => m.role === "assistant")?.content ?? null, calendar: { state: calendar, before: history.messages } },
+      lastCoachMessage: history.messages.findLast((m) => m.role === "assistant")?.content ?? null, calendar: { state: calendar, before: history.messages },
+      calendarCard: history.messages.findLast((m) => m.card?.startsWith(CALENDAR_LINE))?.card ?? null },
     transcript,
   };
 }

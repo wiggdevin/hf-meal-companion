@@ -1,8 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { z } from "zod";
 import { hydrateChart, KCAL_WEEK_DEFAULT_DAYS, MACROS_TREND_DEFAULT_DAYS, trendDays, type ChartArgs, type NutritionChartRow,
   type WeightChartRow } from "@/lib/coach/blocks/hydrate-chart";
 import { hydrateFoodIdeas } from "@/lib/coach/blocks/hydrate-food-ideas";
 import { hydrateFoodSearch, type FoodSearchArgs } from "@/lib/coach/blocks/hydrate-food-search";
+import { hydrateCalendarEvents, type calendarCardArgsSchema } from "@/lib/coach/blocks/calendar-events";
 import { hydrateGutCheckin } from "@/lib/coach/blocks/gut-checkin";
 import { hydrateQuickReplies } from "@/lib/coach/blocks/quick-replies";
 import { hydrateShowCard, type ShowCardArgs } from "@/lib/coach/blocks/show-card";
@@ -16,10 +18,10 @@ import { readIntakeWindow, recentRecordedDates } from "@/lib/server/intake-windo
 import { TREND_MAX_DAYS } from "@/lib/coach/chart-grammar";
 import { RECIPE_IDEAS_INSTEAD } from "@/lib/recipe-pilot-copy";
 
-export type DirectBlockToolName = "show_chart" | "quick_replies" | "gut_checkin" | "show_card";
+export type DirectBlockToolName = "show_chart" | "quick_replies" | "gut_checkin" | "show_card" | "calendar_card";
 export type BlockHydrationContext = {
   admin: SupabaseClient; userId: string; date: string; tz: string; context: CoachContext | null;
-  profile: ConstraintProfile; newId: () => string; weightUnit?: "lb" | "kg"; today?: string; signal?: AbortSignal;
+  profile: ConstraintProfile; newId: () => string; weightUnit?: "lb" | "kg"; today?: string; signal?: AbortSignal; now?: string;
 };
 export type HydratedTool = { data: unknown; block: UiBlock | null };
 
@@ -85,7 +87,7 @@ async function chartBlock(args: ChartArgs, ctx: BlockHydrationContext): Promise<
 }
 
 export const isDirectBlockTool = (name: string): name is DirectBlockToolName =>
-  name === "show_chart" || name === "quick_replies" || name === "gut_checkin" || name === "show_card";
+  name === "show_chart" || name === "quick_replies" || name === "gut_checkin" || name === "show_card" || name === "calendar_card";
 
 export async function runDirectBlockTool(name: DirectBlockToolName, args: unknown, ctx: BlockHydrationContext): Promise<HydratedTool> {
   if (name === "gut_checkin") {
@@ -93,6 +95,11 @@ export async function runDirectBlockTool(name: DirectBlockToolName, args: unknow
     const card = validBlock(hydrateGutCheckin(ctx.newId(), { date }, today));
     return card?.kind === "gut_checkin" ? { block: card, data: { ok: true, block: "gut_checkin", date: card.date } }
       : { block: null, data: { available: false, message: "A check-in is for today or an earlier day." } };
+  }
+  if (name === "calendar_card") {
+    const card = hydrateCalendarEvents(ctx.newId(), args as z.infer<typeof calendarCardArgsSchema>, ctx.tz, ctx.now ? new Date(ctx.now) : new Date());
+    return "problem" in card ? { block: null, data: { available: false, message: card.problem } }
+      : { block: validBlock(card), data: { ok: true, block: "calendar_events", events: card.events.length } };
   }
   if (name === "show_card") {
     const card = validBlock(hydrateShowCard(ctx.newId(), args as ShowCardArgs, ctx.context, ctx.today));

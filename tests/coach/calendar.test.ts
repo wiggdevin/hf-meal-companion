@@ -4,6 +4,7 @@ import { calendarGuidance, calendarState, toolsFor } from "@/lib/coach/calendar"
 import { COACH_REGISTRY } from "@/lib/coach/registry";
 import { HttpError } from "@/lib/server/auth";
 import { verifyReply } from "@/lib/coach/verify";
+import { CALENDAR_READY, NOT_IN_CALENDAR } from "@/lib/server/coach-turn/calendar-claim";
 import { claimsFree, guessesTime, withoutFree, type FreeTalk } from "@/lib/server/coach-turn/free-claim";
 import { emptyCoachPorts, makeFakeDb, runFakeTurn } from "./_w4c1_db";
 
@@ -22,6 +23,25 @@ async function turn(row: { lost_at: string | null } | null, answers: unknown[], 
 
 beforeEach(() => { for (const [k, v] of Object.entries({ COACH_ENABLED: "1", TYPESAFE_API_KEY: "", HEALTH_TOKEN_KEY: randomBytes(32).toString("base64"), GOOGLE_CALENDAR_CLIENT_ID: "c", GOOGLE_CALENDAR_CLIENT_SECRET: "s", GOOGLE_CALENDAR_REDIRECT_URI: "https://app.test/api/calendar/callback" })) vi.stubEnv(k, v); });
 afterEach(() => { vi.unstubAllEnvs(); });
+
+describe("busy times and the calendar card in one turn", () => {
+  const card = { kind: "tool", calls: [{ name: "calendar_card", args: { events: [{ title: "Easy run", date: "2026-09-20", start: "11:00", minutes: 45, foods: [], about: "training" }] } }] };
+  const final = (text: string) => ({ kind: "final", text, actions: [] }), BUSY = ["Your calendar shows a block from 9 to 10:30, so train at 11.", "You have something in your calendar from 9 to 10:30, so 11 works.", "There's a meeting in your calendar until 10:30. Go at 11.", "Your calendar has one event, 9 to 10:30. Train at 11.", "I looked in your calendar: you are free after 10:30."];
+  it("keeps what the calendar shows, with and without the card", async () => {
+    for (const said of BUSY) { expect((await turn({ lost_at: null }, [call(), final(said)])).reply).toBe(said); expect((await turn({ lost_at: null }, [call(), card, final(said)])).reply).toBe(`${CALENDAR_READY} ${said}`); }
+  });
+  it("says that it did not look, and nothing about an event that nobody asked for", async () => {
+    for (const said of BUSY) { const { reply } = await turn({ lost_at: null }, [final(said), final(said)]); expect(reply).toMatch(/^I could not see your calendar just now/); expect(reply).not.toMatch(/put anything|9 to 10/); }
+    expect((await turn(null, [final(BUSY[2]), final(BUSY[2])])).reply).toBe("I cannot see your calendar until you connect it in Settings. Go at 11.");
+    expect((await turn({ lost_at: null }, [final("A fixed block in your calendar helps you train.")], { text: "How do I stick to it?" })).reply).toBe("A fixed block in your calendar helps you train.");
+  });
+  it("still says that nothing is in there yet", async () => {
+    const text = "Put my run in my calendar tomorrow when I am free";
+    for (const said of ["Your calendar has your run at 11 now.", "You are busy from 9 to 10:30, so I put your run in your calendar at 11.", "Your calendar is free after 10:30, and your run is in it."]) {
+      expect((await turn({ lost_at: null }, [call(), final(said), final(said)], { text })).reply).toBe(NOT_IN_CALENDAR); expect((await turn({ lost_at: null }, [call(), card, final(said)], { text })).reply).toBe(CALENDAR_READY);
+    }
+  });
+});
 
 describe("what the coach is told about the calendar", () => {
   it("is nothing until the app can connect one", async () => {

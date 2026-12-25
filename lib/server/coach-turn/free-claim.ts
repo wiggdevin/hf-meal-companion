@@ -23,9 +23,10 @@ const OPEN = `(?:${FREE}|busy|clear|open|empty|full(?!\\sof\\b)|packed|booked|bl
 const CLAIMS = any(
   // "Your calendar is free", "Your schedule for Monday is clear until noon".
   `(?:${CALENDAR}|\\b(?:schedule|agenda|diary))(?:\\s(?:for|on|from|after|until|before|to|and|in)\\s[\\w\\s:]{1,20}?)?\\s${BE}\\s${FEW}${OPEN}`,
-  `${CALENDAR}(?:\\s(?:for|on)\\s[\\w\\s]{1,20}?)?\\s(?:shows?|has|says|lists)\\s(?:that\\s)?(?:nothing\\s(?:until|till|before|after|from|on|at|in|${DAY})\\b|nothing\\W*$|no\\s(?:${MEETING}|events?|plans)|${FEW}(?:${MEETING}|events?|gaps?)\\b|you\\b|\\d{1,2}(?:[:.]\\d\\d)?\\s?(?:[ap]m|to|until|-|–))`,
+  `${CALENDAR}(?:\\s(?:for|on)\\s[\\w\\s]{1,20}?)?\\s(?:shows?|has|says|lists)\\s(?:that\\s)?(?:nothing\\s(?:until|till|before|after|from|on|at|in|${DAY})\\b|nothing\\W*$|no\\s(?:${MEETING}|events?|plans)|${FEW}(?:${MEETING}|events?|gaps?|blocks?)\\b|you\\b|\\d{1,2}(?:[:.]\\d\\d)?\\s?(?:[ap]m|to|until|-|–))`,
   `${CALENDAR}\\s(?:leaves|gives|allows)\\b|\\b(?:fits|suits)\\s(?:(?:in|into|with)\\s)?${CALENDAR}`,
   `\\b(?:nothing|something|no\\s(?:events?|plans?)|an?\\s(?:\\w+\\s){0,2}(?:event|gap))\\b[^,;]*\\s(?:in|on)\\s${CALENDAR}(?!\\suntil\\syou)`,
+  `\\b(?:there(?:['’]s|\\sis|\\sare)|you(?:['’]ve|\\shave)(?:\\sgot)?|I\\s(?:can\\s)?(?:see|saw|found))\\s${FEW}(?:${MEETING}|blocks?)\\b[^,;]*\\s(?:in|on)\\s${CALENDAR}`,
   `\\b(?:according\\sto|based\\son|I(?:['’]ve|\\shave|\\sjust)*\\s(?:looked\\s(?:at|in|into|through)|checked|went\\sthrough|see\\s(?:in|on|from)))\\s${CALENDAR}`,
   `\\bno\\s(?:\\w+\\s)?${MEETING}\\b`, `\\byou(?:['’]ve|\\sonly\\shave|\\shave)(?:\\sgot)?\\s${FEW}(?:${MEETING}\\b|free\\s(?:hours?|slots?|time|windows?|${PART})\\b)`);
 /** These only when they asked about their time: "your evening is open", "today is booked" and "you have a window from 12 to 20" can be about the plan of this app, a shop or a fast. */
@@ -114,6 +115,8 @@ export const guessesTime = (text: string, talk: FreeTalk): boolean => talk.state
 export const claimsFree = (text: string, talk: FreeTalk) => sentences(text).some((said) => madeUp(said, talk).length > 0);
 const NOT_THERE = "\\b(?:cannot|can['’]?t|could\\snot|couldn['’]?t|did\\snot|didn['’]?t|unable|not|no|unavailable|unreadable|down)\\b";
 const SAYS_SO = any(`${NOT_THERE}[^.?!]*\\bcalendar\\b`, `\\bcalendar\\b[^.?!]*${NOT_THERE}`), LOOKED = /^\W*(?:and\s|so\s)?I(?:['’]ve|\shave|\sjust)*\s(?:looked|checked)\W*$/i;
+/** "One event, 9 to 10:30": without the event the times say nothing. */
+const ONLY_TIMES = /^(?:(?:from|to|until|till|between|and|at|[ap]m|\d[\d:.]*)\b|[\s,;:.–—-])+$/i;
 /** "Call 911 now." stands before all else. */
 const URGENT = /\b(?:call|dial|ring|go to)\b[^.?!]*\b(?:911|112|999|988|ambulance|emergency)\b(?![^.?!]*\b(?:if|when)\b)/i;
 /** The advice stays, and the first thing that nobody knows becomes what is true. When nothing is wrong (a look that failed), what is true comes first. */
@@ -122,7 +125,7 @@ export function withoutFree(text: string, talk: FreeTalk): string {
   const kept = sentences(text).flatMap((part) => {
     const wrong = madeUp(part, talk); if (!wrong.length) return [part];
     const rest = clauses(part).filter((bit) => !wrong.includes(bit) && !LOOKED.test(bit)).join(" ").replace(/^(?:(?:and|but|so|then|which means|that means)\s)+/i, "");
-    const left = /\w\s+\w/.test(rest) ? rest.replace(/[\s,;:–—]+$/, "") : "", first = !done; done = true;
+    const left = /\w\s+\w/.test(rest) && !ONLY_TIMES.test(rest) ? rest.replace(/[\s,;:–—]+$/, "") : "", first = !done; done = true;
     if (!first) return left ? [`${left.charAt(0).toUpperCase()}${left.slice(1)}`] : [];
     if (itself) return left ? [`Check it first: ${left.charAt(0).toLowerCase()}${left.slice(1)}`] : [];
     return [`${line}${left ? `, so check it first: ${left.charAt(0).toLowerCase()}${left.slice(1)}` : "."}`];

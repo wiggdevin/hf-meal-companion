@@ -1,5 +1,6 @@
 // Pure generative card hydrator: model chooses parts and order, server fills every number from CardContext.
 import { z } from "zod";
+import { clean } from "@/lib/coach/blocks/clean";
 import { SLOT_IDS } from "@/lib/coach/types";
 import { UI_NUTRIENTS, uiBlockV1Schema, type UiBlockV1, type UiNode } from "@/lib/coach/ui-blocks";
 import type { Macros } from "@/lib/types";
@@ -15,9 +16,6 @@ export type CardContext = {
   };
 };
 
-const URL = /(?:https?:\/\/|www\.)/i;
-const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
-
 export const showCardArgsSchema = z.object({
   title: z.string().max(60).optional(),
   parts: z.array(z.discriminatedUnion("part", [
@@ -28,14 +26,6 @@ export const showCardArgsSchema = z.object({
   ])).min(1).max(5),
 });
 export type ShowCardArgs = z.infer<typeof showCardArgsSchema>;
-
-function clean(value: string | undefined, max: number, digits = true): string | null {
-  const collapsed = (value ?? "").replace(HIDDEN, "").replace(/\s+/g, " ").trim();
-  if (!collapsed || URL.test(collapsed) || (!digits && /\d/.test(collapsed))) return null;
-  const points = Array.from(collapsed).slice(0, max);
-  while (points.join("").length > max) points.pop(); // respect UTF-16 schema limit without splitting emoji
-  return points.join("").trim() || null;
-}
 
 function clock(time: string): string {
   const [h, m] = time.split(":").map(Number);
