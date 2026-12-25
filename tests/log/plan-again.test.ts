@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CoachAction } from "@/lib/coach/actions";
 import { applyDeleteEntry, undoDeleteEntry } from "@/lib/coach/apply-entries";
-import { undoLog } from "@/lib/coach/apply-log";
+import { applyLog, undoLog } from "@/lib/coach/apply-log";
 import { projectServerUndo } from "@/lib/coach/undo-projection";
 import type { AccountHandle } from "@/lib/device/account";
 import type { LogCommitRequest } from "@/lib/log/contract";
@@ -161,8 +161,8 @@ describe("a deleted log", () => {
 });
 
 describe("when the coach deletes it", () => {
-  const token = async (entryId: string, next?: CoachAction[]) => {
-    const done = await applyDeleteEntry({ kind: "delete_entry", actionId: "a1", flagged: [], entryId, what: "Burger" } as Extract<CoachAction, { kind: "delete_entry" }>, { tz: "UTC", account: h, ...(next ? { next } : {}) });
+  const token = async (entryId: string) => {
+    const done = await applyDeleteEntry({ kind: "delete_entry", actionId: "a1", flagged: [], entryId, what: "Burger" } as Extract<CoachAction, { kind: "delete_entry" }>, { tz: "UTC", account: h });
     if (done.status !== "applied" || done.token?.kind !== "delete_entry") throw new Error("not deleted");
     return done.token;
   };
@@ -198,15 +198,35 @@ describe("when the coach deletes it", () => {
     for (const { id } of getDay(DATE)!.extras!) await remove(id);
     expect(slot().eaten).toBe(false); await undoDeleteEntry(first); expect(slot()).toMatchObject({ eaten: true, name: EATEN_LOGGED_NAME });
   });
-  it("does not bring the plan back next to the right log, which comes next in the same answer", async () => {
-    const wrap = (over = {}) => ({ kind: "log_meal", actionId: "a2", flagged: [], date: DATE, slot: "meal-2", items: [], ...over }) as unknown as CoachAction;
-    const burger = await log(); await inPlace(); const deleted = await token(burger, [wrap()]);
-    expect(slot()).toMatchObject({ eaten: true, name: EATEN_LOGGED_NAME }); const right = await log("meal-2", "Wrap");
-    await remove(right); expect(slot().eaten).toBe(false); await undoDeleteEntry(deleted); expect(slot()).toMatchObject({ eaten: true, name: EATEN_LOGGED_NAME });
-    for (const other of [wrap({ slot: "meal-3" }), wrap({ date: "2026-11-01" }), wrap({ kind: "log_water" })]) {
-      await token(getDay(DATE)!.extras![0].id, [other]); expect(slot().eaten).toBe(false);
-      await log(); await inPlace(); expect(slot().eaten).toBe(true);
-    }
+  describe("and logs the right one in the same answer", () => {
+    const LINE = { name: "Wrap", foodRefId: REF, catalogFoodRevisionId: 7, grams: 100, kcalPer100g: 500, proteinPer100g: 30, carbsPer100g: 50, fatPer100g: 20, verdict: "allowed" };
+    type LogMeal = Extract<CoachAction, { kind: "log_meal" }>;
+    const right = async (deleted: Awaited<ReturnType<typeof token>>[], over: Partial<LogMeal> = {}) => {
+      const action = { kind: "log_meal", actionId: crypto.randomUUID(), flagged: [], date: DATE, slot: "meal-2", title: "Wrap", at: "12:30", items: [LINE], ...over } as LogMeal;
+      const done = await applyLog(action, { tz: "UTC", account: h, fetchImpl: offline, deleted });
+      if (done.status !== "applied" || done.token?.kind !== "log_meal") throw new Error("not logged");
+      return done.token;
+    };
+    it("has the plan until the right log is there, and only that log then", async () => {
+      const burger = await log(); await inPlace(); const deleted = await token(burger); expect(slot().eaten).toBe(false);
+      const wrap = await right([deleted]); expect(slot()).toMatchObject({ eaten: true, name: EATEN_LOGGED_NAME }); expect(stored().eaten).toBe(AT); expect(counted()).toBe(500);
+      await undoLog(wrap); expect(slot().eaten).toBe(false); expect(counted()).toBe(0);
+      await undoDeleteEntry(deleted); expect(slot()).toMatchObject({ eaten: true, name: EATEN_LOGGED_NAME }); expect(counted()).toBe(700);
+    });
+    it("counts both logs when only the deletion is undone", async () => {
+      const burger = await log(); await inPlace(); const deleted = await token(burger), wrap = await right([deleted]);
+      await undoDeleteEntry(deleted); expect(counted()).toBe(1200); await undoLog(wrap); expect(slot()).toMatchObject({ eaten: true, name: EATEN_LOGGED_NAME }); expect(counted()).toBe(700);
+    });
+    it("leaves the plan open for a log of another meal or day, and with no deletion", async () => {
+      const deleted = await log().then(async (id) => { await inPlace(); return token(id); });
+      await right([deleted], { slot: "meal-3" }); await right([deleted], { slot: "snack" }); await right([{ ...deleted, date: "2026-11-01" }]); await right([]);
+      expect(slot().eaten).toBe(false); expect(slot("meal-3").eaten).toBe(false);
+    });
+    it("keeps the log when the slot changed since or cannot be saved", async () => {
+      const deleted = await log().then(async (id) => { await inPlace(); return token(id); }), own = savedOverride([makeComp("Chicken", 400)]);
+      await saveItemOverride(DATE, "meal-2", own); await right([deleted]); expect(stored()).toMatchObject({ override: own, eaten: undefined });
+      await saveItemOverride(DATE, "meal-2", null); disk.full = true; await right([deleted]); expect(getDay(DATE)?.extras).toHaveLength(2); expect(slot().eaten).toBe(false);
+    });
   });
 });
 

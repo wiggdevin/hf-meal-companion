@@ -89,10 +89,10 @@ describe("I had a burger instead", () => {
     const a = burger(), done = await run(a); expect(kcal()).toBe(1000); await takeBack(a, done); expect([logged(), plate().name, getDay(DATE)!.eaten![LUNCH], kcal()]).toEqual([["Shake"], "Tuna toast", at, 680]);
     const b = burger(), again = await run(b), c = burger({ title: "Wrap" }); await run(c); await takeBack(b, again); expect(logged()).toEqual(["Shake", "Wrap"]); expect(plate()).toMatchObject({ name: EATEN_LOGGED_NAME, eaten: true });
   });
-  it("takes the place of a wrong log that goes in the same answer, and Undo of both gives each back", async () => {
-    const before = plate(); await run(burger()); const right = burger({ title: "Wrap" }), wrong = { kind: "delete_entry", actionId: crypto.randomUUID(), flagged: [], entryId: getDay(DATE)!.extras![0].id, what: "Burger" } as CoachAction;
-    const gone = await applyCoachAction(wrong, { owner: A, rules: STAMP, tz: "UTC", fetchImpl, next: [right] }); expect(plate()).toMatchObject({ name: EATEN_LOGGED_NAME, eaten: true });
-    const done = await run(right); expect([logged(), kcal(), plate().eaten]).toEqual([["Wrap"], 500, true]);
+  it.each([true, undefined])("takes the place of a wrong log that goes in the same answer, and Undo of both gives each back (instead: %s)", async (instead) => {
+    const before = plate(); await run(burger()); const right = burger({ title: "Wrap", instead }), wrong = { kind: "delete_entry", actionId: crypto.randomUUID(), flagged: [], entryId: getDay(DATE)!.extras![0].id, what: "Burger" } as CoachAction;
+    const gone = await run(wrong), token = tokenOf(gone); expect(plate()).toEqual(before); if (token?.kind !== "delete_entry") throw new Error("not deleted");
+    const done = await applyCoachAction(right, { owner: A, rules: STAMP, tz: "UTC", fetchImpl, deleted: [token] }); expect([logged(), kcal(), plate().eaten]).toEqual([["Wrap"], 500, true]);
     await takeBack(right, done); expect(plate()).toEqual(before); await takeBack(wrong, gone); expect([logged(), kcal()]).toEqual([["Burger"], 500]); expect(plate()).toMatchObject({ name: EATEN_LOGGED_NAME, eaten: true });
   });
   it("works with no connection, also when the plan cannot be read", async () => {
