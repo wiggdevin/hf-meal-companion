@@ -18,6 +18,7 @@ export function agentVoice(agent: AgentPrefs | undefined): string[] {
     ...(style === "calm" ? [] : [
       `- How you talk: ${STYLE[style]}`,
       "- Tone goes in a sentence of its own, after the answer. A confirmation still starts with the plain fact (\"Logged ...\"), and a question to them stays last. No exclamation marks, no emoji, no sayings that name a food.",
+      "- Never praise eating less, a skipped meal or a lower weight.",
     ]),
     ...(focus.length === 0 ? [] : [
       `- What they want a push on: ${focus.map((key) => FOCUS[key]).join(", and ")}. When you choose between foods, meals or next steps that all fit, lean this way. Say so at most once in a reply, and not when they talk about something else.`,

@@ -16,7 +16,8 @@ vi.mock("@/components/settings/use-settings-controller", () => ({
 const day = (kcal: number) => ({ kcal, protein: 150, carbs: 200, fat: 70 });
 type Write = (patch: object) => Promise<unknown>;
 const open = (settings: Partial<Settings>, writeProfile: Write = async () => {}, writeAgent: Write = async () => {}, saveError: string | null = null) => {
-  controller.state = { settings: { ...defaultSettings(), ...settings }, writeProfile, writeAgent, saveError, clearSaveError: () => {}, trainingResolved: day(2310), restResolved: day(1980) };
+  const plan = { training: day(2310), rest: day(1980), ...settings.activeTargetProfile } as Settings["activeTargetProfile"];
+  controller.state = { settings: { ...defaultSettings(), ...settings, activeTargetProfile: plan }, writeProfile, writeAgent, saveError, clearSaveError: () => {} };
   return render(<AgentPage />);
 };
 const LOSING = { goal: "lose_fat", goalRateBpWeek: -50 } as const;
@@ -59,14 +60,13 @@ describe("Your agent", () => {
     tap("Steady"); expect(write).toHaveBeenCalledTimes(1);
   });
   it("goes back to the first goal when that is tapped while the second one is still saving", async () => {
-    window.location.hash = "#goal"; let land = () => {};
-    const write = vi.fn((_patch: object) => new Promise<void>((done) => { land = done; }));
+    window.location.hash = "#goal";
+    const write = vi.fn((_patch: object) => new Promise<void>(() => {}));
     open(LOSING, write);
     await act(async () => { tap("Gain muscle"); }); await act(async () => { tap("Lose fat"); });
-    expect([pressed("Goal"), write.mock.calls]).toEqual([["Lose fat"], [[{ goal: "gain_muscle", goalRateBpWeek: 20 }]]]);
-    // By the time the second save goes out, the first one is what is saved: so it has to name the goal.
-    await act(async () => { land(); });
-    expect(write.mock.calls[1]).toEqual([{ goal: "lose_fat", goalRateBpWeek: -50 }]);
+    // Both are in line at the tap. When the second save goes out, the first one is what is saved: so it has to name the goal.
+    expect([pressed("Goal"), write.mock.calls]).toEqual([["Lose fat"],
+      [[{ goal: "gain_muscle", goalRateBpWeek: 20 }], [{ goal: "lose_fat", goalRateBpWeek: -50 }]]]);
   });
   it("shows a save that failed after the person left the screen it was made on", () => {
     open(LOSING, undefined, undefined, "Couldn't save that change"); expect(screen.getByRole("alert").textContent).toContain("Couldn't save that change");
@@ -74,10 +74,10 @@ describe("Your agent", () => {
   it("promises a weekly change only while the pace is what sets the calories", () => {
     window.location.hash = "#goal"; const promise = () => screen.queryByText(/of your body weight lost each week/);
     open({ ...LOSING, restKcal: 1900 });
-    expect([screen.getByText(/You set your own calories/), promise()]).toEqual([expect.anything(), null]);
+    expect([screen.getByText(/^The calories you set yourself stay the same\./), promise()]).toEqual([expect.anything(), null]);
     cleanup(); open({ ...LOSING, activeTargetProfile: { inputs: { goal: "lose_fat", goalRateBpWeek: 0 } } as Settings["activeTargetProfile"] });
     expect([screen.getByText(/Your health answers keep your calories/), promise()]).toEqual([expect.anything(), null]);
-    cleanup(); open(LOSING); expect([screen.queryByText(/You set your own calories/), promise()]).toEqual([null, expect.anything()]);
+    cleanup(); open(LOSING); expect([screen.queryByText(/The calories you set yourself/), promise()]).toEqual([null, expect.anything()]);
   });
   it("lets a person hear each style before it is saved, and goes back when the save is refused", async () => {
     window.location.hash = "#style"; let refuse = () => {};
@@ -93,10 +93,16 @@ describe("Your agent", () => {
   it("shows what it gives a push on in the row, and sends the new list at a tap", async () => {
     window.location.hash = "#goal"; const write = vi.fn(async () => {});
     open({ ...LOSING, dietPrefs: { flags: [], agentFocus: ["protein", "quick"] } as Settings["dietPrefs"] }, undefined, write);
-    expect([pressed("Extra push"), row(/Its goal for you/).textContent]).toEqual([["Protein", "Quick meals"], "Its goal for youLose fat, steady. Extra push: protein and quick meals"]);
+    expect([pressed("Give me an extra push on"), row(/Its goal for you/).textContent]).toEqual([["Protein", "Quick meals"], "Its goal for youLose fat, steady. Extra push: protein and quick meals"]);
     await act(async () => { tap("Low cost"); });
     await act(async () => { tap("Quick meals"); });
     expect(write.mock.calls).toEqual([[{ agentFocus: ["quick", "spend"] }], [{ agentFocus: ["protein"] }]]);
+  });
+  it("saves how it talks while a goal is still on its way, and keeps the goal on the screen", async () => {
+    window.location.hash = "#style"; const writeAgent = vi.fn(async () => {});
+    open(LOSING, () => new Promise<void>(() => {}), writeAgent);
+    fireEvent.click(row(/Its goal for you/)); await act(async () => { tap("Gain muscle"); }); await act(async () => { tap("Direct"); });
+    expect([writeAgent.mock.calls, pressed("Goal")]).toEqual([[[{ agentStyle: "direct" }]], ["Gain muscle"]]);
   });
   it("shows the faces, the app colours and the background behind the last row", () => {
     window.location.hash = "#look"; open(LOSING);
@@ -120,7 +126,7 @@ describe("The goal in words", () => {
     const picker = (goal: Goal | null, rate: number | null) => html(<GoalPicker goal={goal} rate={rate} onChange={() => {}} />);
     expect([picker(null, null), picker("recomp", 0), picker("maintain", 0)].filter((m) => m.includes("How fast"))).toEqual([]);
     expect(picker("lose_fat", -25)).toContain("About 0.25% of your body weight lost each week.");
-    expect(picker("gain_muscle", null)).toContain("Your calories hold your weight until you choose a pace.");
+    expect(picker("gain_muscle", null)).toContain("No pace is chosen, so your calories hold your weight.");
   });
 });
 

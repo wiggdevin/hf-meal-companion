@@ -3,9 +3,9 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { agentPrefsOf, dietPrefsWithAgent, toggleFocus } from "@/lib/agent-prefs";
-import { saveAgentPrefs } from "@/lib/agent-prefs-client";
+import { readAgentPrefs, saveAgentPrefs } from "@/lib/agent-prefs-client";
 import type { AccountHandle } from "@/lib/device/account";
-import { loadStore } from "@/lib/store";
+import { loadStore, saveStoreFor } from "@/lib/store";
 import { syncOnce } from "@/lib/sync/client";
 import { allOps } from "@/lib/sync/idb";
 import { OUTBOX_QUEUED_EVENT } from "@/lib/sync/outbox";
@@ -29,6 +29,11 @@ describe("The choice as it is stored", () => {
     expect(set).toEqual({ ...DIET, agentStyle: "direct", agentFocus: ["spend"] });
     expect(dietPrefsWithAgent(set, { agentStyle: "calm" })).toEqual({ ...DIET, agentFocus: ["spend"] });
     expect([dietPrefsWithAgent(set, { agentStyle: "calm", agentFocus: [] }), dietPrefsWithAgent(null, {})]).toEqual([DIET, { flags: [] }]);
+  });
+
+  it("leaves a style of a newer app and a diet list that cannot be read as they are", () => {
+    const odd = { ...DIET, flags: "no_eggs", agentStyle: "pirate" };
+    expect(dietPrefsWithAgent(odd, { agentFocus: ["cook"] })).toEqual({ ...odd, agentFocus: ["cook"] });
   });
 
   it("takes a focus off at the second tap, and lets a third choice replace the oldest", () => {
@@ -64,6 +69,16 @@ describe("Saving the choice", () => {
     await syncOnce(h);
     expect(await saved()).toEqual({ ...DIET, flags: ["no_eggs", "vegetarian"], agentFocus: ["cook"], agentStyle: "teacher" });
     expect(agentPrefsOf(loadStore().settings.dietPrefs)).toEqual({ agentStyle: "teacher", agentFocus: ["cook"] });
+  });
+
+  it("shows a choice that this phone synced with an app from before there was one", async () => {
+    applyElsewhere(server, "user_settings", "settings", { diet_prefs: { ...DIET, agentStyle: "direct", agentFocus: ["cook"] } });
+    await syncOnce(h); const old = { ...loadStore().settings.dietPrefs!, agentStyle: undefined, agentFocus: undefined };
+    saveStoreFor(h, { ...loadStore(), settings: { ...loadStore().settings, dietPrefs: old } }, { silent: true });
+    const store = await readAgentPrefs();
+    expect([agentPrefsOf(store?.settings.dietPrefs), loadStore().settings.dietPrefs]).toEqual([{ agentStyle: "direct", agentFocus: ["cook"] }, store?.settings.dietPrefs]);
+    expect(store?.settings.dietPrefs).toMatchObject({ flags: DIET.flags, taste: DIET.taste });
+    expect([await readAgentPrefs(), await allOps(h)]).toEqual([null, []]);
   });
 
   it("stays when the water unit changes after it", async () => {

@@ -17,8 +17,15 @@ describe("Settings action feedback", () => {
   };
   const FAILED = "Couldn't save that change — try again when you have a connection.";
   const vibrate = vi.fn(() => true);
-  const renderTargets = (onChange: (patch: object) => void | Promise<unknown>) =>
-    render(<TargetsSection settings={settings} onProfileChange={onChange} onEditDetails={() => {}} />);
+  /** An edit of the training days is a function of what is saved by its turn. */
+  type Edit = Parameters<React.ComponentProps<typeof TargetsSection>["onProfileChange"]>[0];
+  const patchOf = (edit: Edit, saved: Settings) => (typeof edit === "function" ? edit(saved) : edit);
+  const renderTargets = (onChange: (patch: object) => void | Promise<unknown>) => {
+    let saved: Settings = settings;
+    return render(<TargetsSection settings={settings} onProfileChange={(edit) => {
+      const patch = patchOf(edit, saved); saved = { ...saved, ...patch }; return onChange(patch);
+    }} onEditDetails={() => {}} />);
+  };
   const tapDay = (day = "Friday") => fireEvent.click(screen.getByRole("button", { name: `Training day ${day}` }));
   const deferred = () => { let go!: () => void; const p = new Promise<void>((r) => { go = r; }); return { p, go }; };
   const flush = () => act(async () => {});
@@ -41,22 +48,24 @@ describe("Settings action feedback", () => {
     expect(alert.querySelector('button[aria-label="Dismiss notification"]')).toBeTruthy();
     expect(vibrate).not.toHaveBeenCalled();
   });
-  it("sends quick edits in tap order and reports a failure in the second", async () => {
+  it("puts quick edits in line at the tap, in tap order, and reports a failure in the second", async () => {
     const first = deferred();
     const onChange = vi.fn().mockImplementationOnce(() => first.p).mockImplementationOnce(async () => { throw new Error("offline"); });
     renderTargets(onChange);
     expect(screen.getByRole("button", { name: "Training day Monday" }).getAttribute("aria-pressed")).toBe("true");
-    tapDay("Friday"); tapDay("Sunday"); expect(onChange).toHaveBeenCalledTimes(1);
-    await act(async () => { first.go(); }); await flush();
-    expect(onChange).toHaveBeenCalledTimes(2); await flush();
+    tapDay("Friday"); tapDay("Sunday");
+    expect(onChange.mock.calls).toEqual([[{ trainingWeekdays: [1, 3, 5] }], [{ trainingWeekdays: [0, 1, 3, 5] }]]);
+    await act(async () => { first.go(); }); await flush(); await flush();
     expect(vibrate).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("alert").textContent).toContain(FAILED);
   });
   it("adds up training days tapped while earlier taps are still saving", async () => {
     const gates = [deferred(), deferred(), deferred(), deferred()], sent: (number[] | null | undefined)[] = [];
+    let saved: Settings = { ...settings, trainingWeekdays: [] };
     function Host() {
-      const [cur, setCur] = useState<Settings>({ ...settings, trainingWeekdays: [] });
-      return <TargetsSection settings={cur} onProfileChange={async (patch) => {
+      const [cur, setCur] = useState(saved);
+      return <TargetsSection settings={cur} onProfileChange={async (edit) => {
+        const patch = patchOf(edit, saved); saved = { ...saved, ...patch };
         const n = sent.length; sent[n] = patch.trainingWeekdays; await gates[n].p;
         if (n === 3) throw new Error("offline");
         setCur((c) => ({ ...c, ...patch }));

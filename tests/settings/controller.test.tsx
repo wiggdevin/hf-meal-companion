@@ -15,7 +15,7 @@ import type { Settings, Store, TargetRevision } from "@/lib/types";
 const gates = vi.hoisted(() => ({ list: [] as { go: () => void }[], hold: false }));
 const state = vi.hoisted(() => ({
   store: null as unknown as Store, targetState: { target: null } as unknown,
-  sent: [] as unknown[], posted: null as unknown, failure: null as unknown, acct: null as unknown, isCurrent: true,
+  sent: [] as unknown[], posted: null as unknown, failure: null as unknown, acct: null as unknown, fromRow: null as Store | null, isCurrent: true,
 }));
 const runAsync = async <T,>(fn: () => T): Promise<T> => fn();
 const held = <T,>(fn: () => T): Promise<T> => gates.hold
@@ -37,6 +37,9 @@ vi.mock("@/lib/coach/apply-profile", () => ({
   }),
   syncProfileSettings: async () => {},
 }));
+vi.mock("@/lib/agent-prefs-client", () => ({ readAgentPrefs: async () => state.fromRow, saveAgentPrefs: async (patch: object) => {
+  state.store = { ...state.store, settings: { ...state.store.settings, dietPrefs: { flags: [], ...patch } } }; return state.store;
+} }));
 vi.mock("@/lib/health-client", () => ({ fetchDaily: async () => ({ days: [] }) }));
 vi.mock("@/lib/targets/client", () => ({ fetchTargetState: async () => state.targetState }));
 vi.mock("@/lib/estimator-client", async (orig) => ({ ...(await orig<typeof import("@/lib/estimator-client")>()),
@@ -55,8 +58,9 @@ const { useSettingsController } = await import("@/components/settings/use-settin
 const { useSettingsWrite } = await import("@/components/settings/use-settings-write");
 type Ctrl = NonNullable<ReturnType<typeof useSettingsController>>;
 afterEach(() => {
-  cleanup(); unbindAccount(); gates.list = []; gates.hold = false; state.sent = []; state.targetState = { target: null };
-  state.posted = null; state.failure = null; state.acct = null; state.isCurrent = true;
+  gates.hold = false; gates.list.forEach((gate) => gate.go()); // The line of saves outlives a test, like it outlives a screen.
+  cleanup(); unbindAccount(); gates.list = []; state.sent = []; state.targetState = { target: null };
+  state.posted = null; state.failure = null; state.acct = null; state.isCurrent = true; state.fromRow = null;
 });
 const step = async (n: number) => {
   await waitFor(() => expect(gates.list).toHaveLength(n));
@@ -123,7 +127,7 @@ describe("UI audit r1: tap order", () => {
   it("builds optimistic stepper taps on top of one another before saves settle", async () => {
     const result = await mountHeld();
     act(() => { result.current!.setProteinG(145); });
-    expect([result.current!.shownProteinG, result.current!.targetsPending]).toEqual([145, false]);
+    expect([result.current!.shownProteinG, result.current!.targetsPending]).toEqual([145, true]);
     act(() => { result.current!.setTrainingKcal(2050); });
     act(() => { result.current!.setTrainingKcal(2100); });
     expect([result.current!.shownTrainingKcal, result.current!.targetsPending]).toEqual([2100, true]);
@@ -141,6 +145,20 @@ describe("UI audit r1: tap order", () => {
     act(() => { result.current.write("first"); result.current.write("second"); });
     await step(1); await step(2);
     expect(sent).toEqual(["first", "second"]);
+  });
+});
+
+describe("How the agent talks", () => {
+  it("is saved while a target save is still on its way", async () => {
+    const result = await mountHeld();
+    await act(async () => { result.current!.setProteinG(155); });
+    await act(async () => { await result.current!.writeAgent({ agentStyle: "direct" }); });
+    expect([result.current!.settings.dietPrefs, state.sent]).toEqual([{ flags: [], agentStyle: "direct" }, []]);
+  });
+  it("is taken from the synced settings when the copy on the phone does not have it", async () => {
+    state.fromRow = { settings: { ...defaultSettings(), dietPrefs: { flags: [], agentStyle: "teacher" } } } as unknown as Store;
+    const result = await mount();
+    await waitFor(() => expect(result.current!.settings.dietPrefs).toEqual({ flags: [], agentStyle: "teacher" }));
   });
 });
 
@@ -181,6 +199,21 @@ describe("Settings saveTargets", () => {
   it("writes nothing when the account changed while the POST was in flight", async () => {
     const { synced, before } = await save(rev("3", "2020-01-01", 2100), { id: "a" }, false);
     expect(state.store).toBe(before); expect(synced).not.toHaveBeenCalled();
+  });
+});
+
+describe("The numbers right after a save", () => {
+  it("are the saved ones at once, also when the read that follows fails", async () => {
+    const result = await mount();
+    state.targetState = { target: { resolved: { training: { kcal: 2400 }, rest: { kcal: 2000 } } } };
+    await act(async () => { result.current!.retryTargets(); });
+    await waitFor(() => expect(result.current!.shownTrainingKcal).toBe(2400));
+    state.targetState = Promise.reject(new Error("offline")); (state.targetState as Promise<never>).catch(() => {});
+    state.store = { ...state.store, settings: { ...state.store.settings,
+      activeTargetProfile: { training: { kcal: 2450 }, rest: { kcal: 2000 } } as Settings["activeTargetProfile"] } };
+    await act(async () => { result.current!.setTrainingKcal(2450); });
+    await waitFor(() => expect(result.current!.targetsPending).toBe(false));
+    expect([result.current!.shownTrainingKcal, result.current!.saveError]).toEqual([2450, null]);
   });
 });
 
@@ -262,5 +295,34 @@ describe("A save that lands after the person moved to another settings screen", 
     await waitFor(() => expect(next.current!.saveError).toContain("Couldn't save that change"));
     await step(2);
     expect(state.sent).toEqual([["pin", 155, []]]);
+  });
+  it("adds to a list that the screen before is still saving", async () => {
+    const next = await leaveMidSave();
+    await act(async () => { void next.current!.writeProfile((saved) => ({ trainingWeekdays: [...saved.trainingWeekdays ?? [], 5] })); });
+    await step(1); await step(2);
+    await waitFor(() => expect(next.current!.settings.trainingWeekdays).toEqual([1, 3, 5]));
+  });
+  it.each([
+    ["shows what the last of two taps came to", null, [["profile", 140, [1]], ["profile", 140, [1, 3]], ["pin", 155, [1, 3]]]],
+    ["says so when the second of two taps failed", new Error("offline"), [["profile", 140, [1]], ["pin", 155, [1]]]],
+  ])("%s, and sends a new edit after both", async (_, failure, sent) => {
+    state.store = { settings: { ...defaultSettings(), proteinG: 140 } } as unknown as Store;
+    const { result, unmount } = renderHook(() => {
+      const ctrl = useSettingsController();
+      return { ctrl, ...useSettingsWrite((days: number[]) => ctrl?.writeProfile({ trainingWeekdays: days }), { queue: false }) };
+    });
+    await waitFor(() => expect(result.current.ctrl).not.toBeNull());
+    gates.hold = true;
+    await act(async () => { result.current.write([1]); result.current.write([1, 3]); });
+    unmount();
+    const next = renderHook(() => useSettingsController()).result;
+    await waitFor(() => expect(next.current).not.toBeNull());
+    await act(async () => { next.current!.setProteinG(155); });
+    await step(1); expect(next.current!.settings.trainingWeekdays).toBeNull();
+    state.failure = failure; await step(2); state.failure = null;
+    await waitFor(() => expect(next.current!.settings.trainingWeekdays).toEqual(failure ? [1] : [1, 3]));
+    expect(next.current!.saveError).toEqual(failure ? expect.stringContaining("Couldn't save that change") : null);
+    await step(3);
+    expect(state.sent).toEqual(sent);
   });
 });

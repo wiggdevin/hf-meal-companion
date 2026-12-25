@@ -64,7 +64,7 @@ function authorityBody(input: DeriveTargetRevisionInput, requestId = crypto.rand
 async function postRevisionSet(h: AccountHandle, body: object, fetchImpl: typeof fetch): Promise<TargetRevisionSet> {
   const response = await accountFetch(h, "/api/targets", {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
-  }, { fetchImpl });
+  }, { fetchImpl, budget: "commit" });
   if (!response.ok) {
     if (response.status >= 400 && response.status < 500) throw await targetRefusal(h, response);
     throw new Error(`save targets failed: ${response.status}`);

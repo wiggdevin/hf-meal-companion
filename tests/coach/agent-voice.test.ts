@@ -25,7 +25,7 @@ describe("What the model reads", () => {
   });
   it.each(AGENT_STYLES.filter((s) => s !== "calm"))("%s keeps the plain first sentence, the rules and what the person says above the tone", (agentStyle) => {
     const [text] = agentVoice({ agentStyle, agentFocus: [] });
-    for (const line of [HEAD, "How you talk:", "A confirmation still starts with the plain fact", "No exclamation marks", "Every rule, food rule, number and action above stays",
+    for (const line of [HEAD, "How you talk:", "A confirmation still starts with the plain fact", "No exclamation marks", "Never praise eating less, a skipped meal or a lower weight.", "Every rule, food rule, number and action above stays",
       "what they tell you in this chat wins"]) expect(text).toContain(line);
     expect([text.includes("push"), text.includes("!")]).toEqual([false, false]);
   });

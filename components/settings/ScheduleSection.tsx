@@ -59,7 +59,7 @@ export default function ScheduleSection({ shiftMinutes, slotTimes, timeZone, mea
       </div>
       {shiftMinutes !== 0 && <Button variant="ghost" size="sm" onClick={() => { onShiftChange(0); later.current?.focus({ preventScroll: true }); }} className="-ml-3 self-start">Reset to on schedule</Button>}
       <Disclosure variant="row" heading={3} divider title="Give one meal its own time" defaultOpen={Object.keys(slotTimes).length > 0}>
-        <p className={`m-0 ${CAPTION}`}>Applied after your whole-day shift.</p>
+        <p className={`m-0 ${CAPTION}`}>Your whole-day shift moves this time too.</p>
         <ul className="m-0 flex list-none flex-col p-0">
           {slotListFor("rest", layout).map((id, i, slots) => {
             const label = `Meal ${i + 1}`;
@@ -83,7 +83,7 @@ export default function ScheduleSection({ shiftMinutes, slotTimes, timeZone, mea
           <Button variant="secondary" size="sm" status={btn.status} confirmLabel={cal === "shared" ? "Shared" : "Downloaded"}
             onClick={() => void btn.run(addCal).then((r) => { if (!r.ok && isCancel(r.error)) btn.reset(); })}>Add to Calendar</Button>
         </div>
-        <p className={`m-0 ${CAPTION}`}>{cal === "idle" ? "Reminds you at meal times, also when the app is closed. Follows your phone’s own clock."
+        <p className={`m-0 ${CAPTION}`}>{cal === "idle" ? "Reminds you before each meal, also when the app is closed. Follows your phone’s own clock."
           : `${cal === "shared" ? "Shared" : "Downloaded"}. Open it and tap Add All.`}</p>
         <p className={`m-0 ${CAPTION}`}>Time zone of your account: <span className="break-words text-charcoal">{zone}</span></p>
       </div>

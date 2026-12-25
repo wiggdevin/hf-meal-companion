@@ -6,7 +6,7 @@ import GlassSelect from "@/components/ui/GlassSelect";
 import ActionFeedbackToast from "@/components/ui/ActionFeedback";
 import ActionRow from "./ActionRow";
 import Card from "./Card";
-import OnPage from "./OnPage";
+import NoticeTurn from "./NoticeTurn";
 import SettingsSection from "./Section";
 import { goalSummary } from "./goal-copy";
 import { detailsLine } from "./row-copy";
@@ -14,31 +14,34 @@ import { FIELD_LABEL } from "./settings-styles";
 import { useSettingsWrite } from "./use-settings-write";
 
 type GoalProfilePatch = Partial<Pick<Settings, "activityLevel" | "trainingWeekdays">>;
+type GoalProfileEdit = GoalProfilePatch | ((saved: Settings) => GoalProfilePatch);
 const ACTIVITIES: Array<{ value: ActivityLevel; label: string }> = [
   { value: "sedentary", label: "Sedentary" }, { value: "light", label: "Light" }, { value: "moderate", label: "Moderate" },
   { value: "active", label: "Active" }, { value: "very_active", label: "Very active" }];
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], FIELD = "well min-h-11 w-full px-3 text-body outline-none";
-const toggleDay = (cur: number[], d: number) => cur.includes(d) ? cur.filter((x) => x !== d) : [...cur, d].sort((a, b) => a - b);
+const withDay = (days: number[] | null | undefined, day: number, on: boolean) =>
+  [...(days ?? []).filter((d) => d !== day), ...(on ? [day] : [])].sort((a, b) => a - b);
 
 /** What the daily targets are worked out from. */
 export default function TargetsSection({ settings, onProfileChange, onEditDetails }: {
-  settings: Settings; onProfileChange: (patch: GoalProfilePatch) => void | Promise<unknown>; onEditDetails: () => void;
+  settings: Settings; onProfileChange: (edit: GoalProfileEdit) => void | Promise<unknown>; onEditDetails: () => void;
 }) {
   // Each tap adds to the days already tapped, saved or not. Once every tap has settled, the saved days show again.
   const [tapped, setTapped] = useState<number[] | null>(null), daysInFlight = useRef(0);
   const days = tapped ?? settings.trainingWeekdays ?? [];
-  const { feedback, write } = useSettingsWrite(async (patch: GoalProfilePatch) => {
-    try { await onProfileChange(patch); } finally {
-      if (patch.trainingWeekdays && (daysInFlight.current -= 1) === 0) setTapped(null);
+  const { feedback, write } = useSettingsWrite(async (edit: GoalProfileEdit) => {
+    try { await onProfileChange(edit); } finally {
+      if (typeof edit === "function" && (daysInFlight.current -= 1) === 0) setTapped(null);
     }
-  });
+  }, { queue: false });
   const tapDay = (day: number) => {
-    const next = toggleDay(days, day);
-    daysInFlight.current += 1; setTapped(next); write({ trainingWeekdays: next });
+    const on = !days.includes(day);
+    daysInFlight.current += 1; setTapped(withDay(days, day, on));
+    write((saved) => ({ trainingWeekdays: withDay(saved.trainingWeekdays, day, on) }));
   };
   return <SettingsSection title="What sets your targets">
-    <OnPage><ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} /></OnPage>
+    <NoticeTurn message={feedback.notice?.message}><ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} /></NoticeTurn>
     <Card feedback={feedback.phase}>
       <div className="flex flex-col">
         <ActionRow label="Goal" value={goalSummary(settings)} href="/settings/agent#goal" />

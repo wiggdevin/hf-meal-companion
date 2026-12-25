@@ -59,18 +59,18 @@ describe("the settings page's structure is fixed by its state", () => {
   it("is one short menu: the agent, then five closed rows that say what is set and hold nothing yet", () => {
     const markup = markupFor(DEFAULT_STORE, false);
     expect([headingsOf(markup, "h1"), matchesOf(markup, /<section[^>]*\baria-label="([^"]*)"/g), headingsOf(markup, "h3")]).toEqual([["Settings"], ROWS, []]);
-    expect(headingsOf(markup, "h2")).toEqual(["Body &amp; targetsLoading your targets…", "Meals3 meals a day, on schedule",
+    expect(headingsOf(markup, "h2")).toEqual(["Body &amp; targetsLoading your targets…", "Meals3 meals a day, first at 8:00 am",
       "Food &amp; waterYour foods, cuisines and water goal", "ConnectionsApple Health, Oura and other AI apps", "AccountChecking…"]);
     // One button to finish the profile, the agent and the rows. Nothing else to tap.
     expect(markup.match(/<a |<button/g)).toHaveLength(2 + ROWS.length);
     expect(markup.indexOf('href="/settings/agent"')).toBeLessThan(markup.indexOf(ROWS[0]));
   });
-  it.each([["unpinned", DEFAULT_STORE], ["pinned", PINNED_STORE]] as const)("holds the same groups in the same order, %s, with every row open", (_, store) => {
+  it.each([["unpinned", DEFAULT_STORE, GROUPS], ["pinned", PINNED_STORE, [GROUPS[0], "Set your own numbersIn use", ...GROUPS.slice(1)]]] as const)("holds the same groups in the same order, %s, with every row open", (_, store, groups) => {
     const markup = markupFor(store);
     expect(headingsOf(markup, "h1")).toEqual(["Settings"]);
     expect(matchesOf(markup, /<section[^>]*\baria-label="([^"]*)"/g)).toEqual(SECTIONS);
     expect(headingsOf(markup, "h2")).toHaveLength(ROWS.length);
-    expect(headingsOf(markup, "h3")).toEqual(GROUPS);
+    expect(headingsOf(markup, "h3")).toEqual(groups);
   });
   it("speaks to the person, names nobody, and shows each thing once", () => {
     const markup = markupFor(DEFAULT_STORE);

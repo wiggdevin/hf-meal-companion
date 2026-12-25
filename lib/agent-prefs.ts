@@ -23,11 +23,14 @@ export function agentToStore(dietPrefs: unknown): StoredAgentPrefs {
   const { agentStyle, agentFocus } = agentPrefsOf(dietPrefs);
   return { ...(agentStyle === "calm" ? {} : { agentStyle }), ...(agentFocus.length > 0 ? { agentFocus } : {}) };
 }
-export function dietPrefsWithAgent(dietPrefs: unknown, patch: StoredAgentPrefs): Record<string, unknown> & { flags: string[] } {
-  const next = { ...recordOf(dietPrefs) };
-  const chosen = agentToStore({ ...agentPrefsOf(next), ...patch });
-  delete next.agentStyle; delete next.agentFocus;
-  return { ...next, flags: Array.isArray(next.flags) ? next.flags.filter((flag) => typeof flag === "string") : [], ...chosen };
+/**
+ * Only the choices in `patch` change. The rest stays as it is stored: also a style that a newer app wrote, and a damaged
+ * list of diet flags, because the food rules hold back while that list cannot be read.
+ */
+export function dietPrefsWithAgent(dietPrefs: unknown, patch: StoredAgentPrefs): Record<string, unknown> {
+  const next: Record<string, unknown> = { flags: [], ...recordOf(dietPrefs) };
+  for (const key of Object.keys(patch)) delete next[key];
+  return { ...next, ...agentToStore(patch) };
 }
 /** A tap on one more than fits takes the place of the oldest choice. */
 export const toggleFocus = (focus: readonly AgentFocus[], tapped: AgentFocus): AgentFocus[] =>
