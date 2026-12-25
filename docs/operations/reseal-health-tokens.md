@@ -1,6 +1,6 @@
 # Re-seal the health tokens under a new `HEALTH_TOKEN_KEY` (W080)
 
-Oura token pairs in `health_sources.oauth` are sealed with AES-256-GCM under `HEALTH_TOKEN_KEY`
+Oura token pairs in `health_sources.oauth` and the Google Calendar tokens in `calendar_connections.oauth` are sealed with AES-256-GCM under `HEALTH_TOKEN_KEY`
 (`lib/server/crypto.ts`). To rotate the key, every stored pair must be re-sealed. This is a
 Mac-session / owner step. A cloud thread never runs it, and never against production.
 
@@ -32,6 +32,7 @@ compare-and-swap on the sealed value it read, so it never overwrites a newer pai
 
 Until step 7, set `HEALTH_TOKEN_KEY` back to the old key and `HEALTH_TOKEN_KEY_PREVIOUS` to the new
 one, redeploy, and run the script with the keys swapped. After step 7, restore from the backup in
-step 1 (tokens Oura rotated since then are lost; the account reconnects Oura).
+step 1 (tokens Oura rotated since then are lost; the account reconnects Oura). The backup has no Google Calendar
+tokens: those accounts connect it again.
 
 Tests: `tests/health/reseal-health-tokens.test.ts`.

@@ -94,7 +94,7 @@ begin
     'favorites_catalog_recipes', 'food_allergen_evidence', 'food_facets',
     'food_membership_ops', 'food_membership_revisions', 'food_note_authority',
     'food_world_condition_confirmations', 'user_allergen_checks', 'user_dietary_profiles',
-    'ai_spend_reservations', 'ai_spend_user_days', 'job_runs', 'media_objects', 'oauth_states',
+    'ai_spend_reservations', 'ai_spend_user_days', 'job_runs', 'media_objects', 'oauth_states', 'calendar_connections',
     'voice_ears', 'sync_op_receipts', 'capture_attempts', 'user_aisle_overrides',
     'user_price_quotes', 'user_stores', 'user_store_tombstones',
     'training_import_link_requests', 'training_import_links', 'training_routines', 'workout_tracks',

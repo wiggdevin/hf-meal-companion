@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
+import { disconnectCalendar } from "@/lib/server/google-calendar";
 import { MEDIA_BUCKET } from "@/lib/server/media";
 import { isMissingFunction, isMissingSchemaOrTable } from "@/lib/server/query-helpers";
 
@@ -80,6 +81,8 @@ export async function removeAccountMedia(admin: SupabaseClient, userId: string):
 }
 export async function deleteAccount(admin: SupabaseClient, userId: string): Promise<AccountDeleteResult> {
   await removeAccountMedia(admin, userId);
+  // The row goes with the account in any case; this also takes back the permission at Google.
+  await disconnectCalendar(admin, userId).catch(() => undefined);
   const { data, error } = await admin.rpc("delete_account", { p_user_id: userId });
   if (isMissingFunction(error)) throw new HttpError(503, "account_deletion_unavailable", "Account deletion is not available yet.", { cause: error });
   if (error) throw new HttpError(502, "account_delete_failed", "Could not delete your account. Try again.", { cause: error });

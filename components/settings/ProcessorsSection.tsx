@@ -12,6 +12,7 @@ export const PROCESSORS: readonly { name: string; what: string }[] = [
   { name: "USDA FoodData Central and Open Food Facts", what: "Receive the barcode number when you scan a product." },
   { name: "OpenStreetMap", what: "The area and country you type, and rounded coordinates, go through our server. Map tiles load straight from OpenStreetMap, which sees your IP address and the part of the map you are looking at." },
   { name: "Oura", what: "Only if you connect it: the app reads your sleep and activity from your Oura account." },
+  { name: "Google Calendar", what: "Only if you connect it: the app asks Google when you are busy. It never sees what, where or with whom." },
 ];
 export default function ProcessorsSection() {
   return <SettingsSection title="Who handles your data"><Card>

@@ -41,21 +41,29 @@ const appleAndOura = (appleSteps: number, ouraSteps: number) => ({
   ] } }, NY).samples,
   oura: ouraActivityToSamples({ id: "a1", day: "2026-09-15", steps: ouraSteps, active_calories: 420 }),
 });
-const fakeResealDb = (rows: { id: string; oauth: string }[], race?: string) => {
+type Sealed = { id: string; oauth: string };
+const fakeResealDb = (health: Sealed[], race?: string, calendar: Sealed[] | { code: string } = []) => {
   const writes: string[] = [];
-  const select = () => {
-    const q = { after: "", not: () => q, order: () => q, gt: (_c: string, v: string) => { q.after = v; return q; },
-      limit: () => dbOk(rows.filter((r) => r.id > q.after).slice(0, 200)) };
-    return q;
+  const table = (name: string) => {
+    const lost = name === "calendar_connections" && !Array.isArray(calendar) ? calendar : null, key = name === "calendar_connections" ? "user_id" : "id";
+    const rows = name === "calendar_connections" ? (Array.isArray(calendar) ? calendar : []) : health;
+    const select = (cols: string) => {
+      expect(cols).toBe(`id:${key}, oauth`);
+      const q = { after: "", not: () => q, order: (c: string) => { expect(c).toBe(key); return q; },
+        gt: (c: string, v: string) => { expect([c, v !== ""]).toEqual([key, true]); q.after = v; return q; },
+        limit: async () => (lost ? { data: null, error: lost } : dbOk(rows.filter((r) => r.id > q.after).slice(0, 2))) };
+      return q;
+    };
+    const update = (v: { oauth: string }) => ({ eq: (_c: string, id: string) => ({ eq: (_d: string, exp: string) => ({
+      select: () => {
+        const r = rows.find((x) => x.id === id);
+        if (!r || r.oauth !== exp || id === race) return dbOk([]);
+        r.oauth = v.oauth; writes.push(id); return dbOk([{ id }]);
+      },
+    }) }) });
+    return { select, update };
   };
-  const update = (v: { oauth: string }) => ({ eq: (_c: string, id: string) => ({ eq: (_d: string, exp: string) => ({
-    select: () => {
-      const r = rows.find((x) => x.id === id);
-      if (!r || r.oauth !== exp || id === race) return dbOk([]);
-      r.oauth = v.oauth; writes.push(id); return dbOk([{ id }]);
-    },
-  }) }) });
-  return { admin: { from: () => ({ select, update }) } as never, writes };
+  return { admin: { from: table } as never, writes };
 };
 const rows3 = () => [1, 2, 3].map((i) => ({ id: String(i), oauth: sealOauth(TOK, i === 2 ? newKey : oldKey) }));
 const store = new Map<string, string>();
@@ -164,6 +172,11 @@ describe("health client, capability, replay & sources", () => {
     const raced = rows3(), badDb = fakeResealDb([{ id: "1", oauth: "bm9wZQ==" }]);
     expect([(await reseal(fakeResealDb(raced, "3").admin, oldKey, newKey, true)).raced, openOauth(raced[2].oauth, oldKey),
       (await reseal(badDb.admin, oldKey, newKey, true)).failed]).toEqual([1, TOK, 1]);
+    // The calendar table is re-sealed too, by its own key; before its migration there is none.
+    const calendar = [{ id: "u1", oauth: sealOauth(TOK, oldKey) }];
+    expect((await reseal(fakeResealDb(rows3(), undefined, calendar).admin, oldKey, newKey, true)).resealed).toBe(3); expect(openOauth(calendar[0].oauth, newKey)).toEqual(TOK);
+    expect((await reseal(fakeResealDb(rows3(), undefined, { code: "PGRST205" }).admin, oldKey, newKey, true)).total).toBe(3);
+    await expect(reseal(fakeResealDb(rows3(), undefined, { code: "57014" }).admin, oldKey, newKey, true)).rejects.toThrow("57014");
     expect([parseArgs([]), guardFlags(parseArgs(["--commit", "--production"]))])
       .toEqual([{ commit: false, production: false }, ["--fix", "--production"]]);
     for (const fn of [() => parseArgs(["--fix"]), () => keyFromEnv("K", {}), () => keyFromEnv("K", { K: "AAAA" })]) expect(fn).toThrow();
