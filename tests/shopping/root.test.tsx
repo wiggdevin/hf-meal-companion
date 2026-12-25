@@ -195,13 +195,33 @@ describe("where new foods go, and the store of the list", () => {
     serve(WEEK, [item("Kale")]); clickBtn("Get my groceries"); await opened();
     expect([flow().periodId, flow().loaded, flow().lines.map((l) => l.name), list().includes("Kale")]).toEqual(["p1", true, ["Kale"], true]);
   });
-  it.each(["Retry", "a return to the app"])("shows the list that foods went on after %s, not the bought one from before", async (how) => {
-    const NEW = mkPeriod("p2", d(0), d(6), "New"), read = async (id: string) => ({ period: id === "p2" ? NEW : WEEK, lines: [item(id === "p2" ? "Kale" : "Soap")], readComplete: true });
-    serve(WEEK, [item("Soap")]); await open(); clickBtn("Add this week's foods"); await opened(); const first = flow();
-    api.listShoppingPeriods.mockRejectedValue(new Error("Could not open this list.")); await act(async () => { first.onSaved("p2"); first.onClose(); }); await fTxt("Could not open this list.");
-    api.listShoppingPeriods.mockResolvedValue([WEEK, NEW]); api.getShoppingPeriod.mockImplementation(read);
-    await act(async () => { if (how === "Retry") clickBtn("Retry"); else setVisible(); });
-    await waitFor(() => expect(list()).toContain("Kale")); expect(list()).not.toContain("Soap");
+  describe("when the list that foods went on did not load", () => {
+    const NEW = mkPeriod("p2", d(0), d(6), "New"), MONTH = mkPeriod("m1", d(-5), d(24), "Month"), foods: Record<string, string> = { p1: "Soap", p2: "Kale", m1: "Rice" };
+    const cut = async () => {
+      serve(WEEK, [item("Soap", { checked: true })]); api.listShoppingPeriods.mockResolvedValue([WEEK, MONTH]); const v = render(<Shop />); await screen.findByRole("heading", { name: "Your list" });
+      clickBtn("Get my groceries"); await opened(); const first = flow();
+      api.listShoppingPeriods.mockRejectedValue(new Error("Could not open this list.")); await act(async () => { first.onSaved("p2"); first.onClose(); }); await fTxt("Could not open this list.");
+      api.listShoppingPeriods.mockResolvedValue([WEEK, NEW, MONTH]);
+      api.getShoppingPeriod.mockImplementation(async (id: string) => ({ period: [WEEK, NEW, MONTH].find((p) => p.id === id) ?? null, lines: [item(foods[id], { checked: id === "p1", periodId: id })], readComplete: true }));
+      return v;
+    };
+    const Shop = ({ sheet = null }: { sheet?: "lists" | null }) => <ShoppingRoot sheet={sheet} onSheet={() => {}} />;
+    const back = () => act(async () => { setVisible(); });
+    it("shows it after Retry, not the bought one from before", async () => {
+      await cut(); await act(async () => { clickBtn("Retry"); }); await waitFor(() => expect(list()).toContain("Kale")); expect(list()).not.toContain("Soap");
+    });
+    it("shows it after a return to the app, also when an item went on the bought one meanwhile", async () => {
+      await cut(); api.addManualShoppingLine.mockResolvedValue(item("Foil")); await act(async () => { add("Foil"); }); await waitFor(() => expect(api.addManualShoppingLine).toHaveBeenCalled());
+      await back(); await waitFor(() => expect(list()).toContain("Kale"));
+    });
+    it("shows it when the bought one is deleted", async () => {
+      const v = await cut(); v.rerender(<Shop sheet="lists" />); fireEvent.click(await fBtn("Delete Week")); fireEvent.click(await fBtn("Delete list"));
+      await waitFor(() => expect(list()).toContain("Kale"));
+    });
+    it("stays on another list that the person opens, and puts the foods there", async () => {
+      const v = await cut(); v.rerender(<Shop sheet="lists" />); fireEvent.click(await fBtn(/^Month/)); await waitFor(() => expect(list()).toContain("Rice")); v.rerender(<Shop />);
+      await back(); expect(list()).toContain("Rice"); clickBtn("Add this week's foods"); await opened(); expect(flow().periodId).toBe("m1");
+    });
   });
   it("puts a typed item on the list that foods went on, also when that list did not load yet", async () => {
     serve(null); await open(); clickBtn("Get my groceries"); await opened(); const first = flow();

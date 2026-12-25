@@ -79,8 +79,7 @@ const freshRefs = () => ({
   selectedId: null as string | null, hasSelection: false,
   // The list being opened, until it is on screen. A refresh that starts meanwhile must not go back to the old one.
   opening: undefined as string | null | undefined, blankRequestId: null as string | null,
-  // The list a sheet just saved to. A plain reload shows it, until it is read or the person opens another list.
-  justSaved: null as string | null,
+  unread: null as string | null,
   createRequest: null as { key: string; id: string } | null, pendingCreate: null as Promise<ShoppingPeriod> | null,
   startedPeriod: null as ShoppingPeriod | null, itemRequests: new Map<string, string>(),
   savedPeriods: new Map<string, ShoppingPeriod>(),
@@ -95,7 +94,7 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
   const [error, setError] = useState<string | null>(null);
   const [viewKey, setViewKey] = useState("new");
   const [flow, setFlow] = useState<{ start: WeekStep; savedTo?: string } | null>(null);
-  /** The list that foods just went on, until the page has read it again. */
+  /** The list that foods just went on, until it is read or the person opens another one. The ref is the same, for the reads. */
   const [unread, setUnread] = useState<string | null>(null);
   const [kitchenItem, setKitchenItem] = useState<string | null>(null);
   const s = useRef(freshRefs());
@@ -117,11 +116,12 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
     serials.current.refresh += 1; serials.current.selection += 1;
     s.current = freshRefs();
   }, []);
+  const expectList = useCallback((id: string | null) => { s.current.unread = id; setUnread(id); }, []);
   const refresh = useCallback(async (account: AccountHandle, chooseId?: string | null) => {
     const serial = ++serials.current.refresh;
     const isFresh = () => serial === serials.current.refresh;
     if (chooseId !== undefined) s.current.opening = chooseId;
-    const wanted = s.current.opening === undefined ? s.current.justSaved ?? undefined : s.current.opening;
+    const wanted = s.current.opening === undefined ? s.current.unread ?? undefined : s.current.opening;
     try {
       const today = newShoppingDraft().startDate;
       const [rows, stock] = await Promise.all([listShoppingPeriods(), listPantry()]);
@@ -154,8 +154,7 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
         }
       }
       if (!next.period && wanted) {
-        if (wanted === s.current.justSaved) s.current.justSaved = null;
-        setUnread((cur) => (cur === wanted ? null : cur));
+        if (wanted === s.current.unread) expectList(null);
         throw new Error("That saved list is no longer available. Refresh and choose another.");
       }
       if (!isFresh()) return;
@@ -174,11 +173,10 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
         }
       }
       setPeriods(live); setSnapshot(next); setPantry(stock);
-      if (wanted !== undefined) refs.justSaved = null;
-      setUnread((cur) => (cur === next.period?.id ? null : cur));
+      if (next.period?.id === refs.unread) expectList(null);
       setStatus("ready"); setError(null);
     } catch (cause) { if (isFresh()) { s.current.opening = undefined; throw cause; } }
-  }, [newest]);
+  }, [newest, expectList]);
   const sendDelete = useCallback((account: AccountHandle, entry: PendingDelete, name: string) => {
     if (sending.current.has(entry.id)) return;
     sending.current.add(entry.id);
@@ -313,7 +311,7 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
     const saved = await createShoppingPeriod(next, requestId);
     assertCurrent(account); s.current.createRequest = null;
     setPeriods((cur) => upsertById(cur, saved));
-    await openList(account, saved.id);
+    if (await openList(account, saved.id)) expectList(null);
   }
   async function renameList(id: string, title: string | null) {
     const account = accountHandle(), row = periods.find((r) => r.id === id);
@@ -335,9 +333,10 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
     const wasOpen = snapshot.period?.id === id;
     // Deleted before it was on screen: go back to the list that still is.
     if (!wasOpen && s.current.opening === id) void openList(account, snapshot.period?.id ?? null);
+    if (s.current.unread === id) expectList(null);
     if (wasOpen) {
       s.current.hasSelection = false; s.current.startedPeriod = null;
-      void openList(account, currentShoppingPeriod(rest, newShoppingDraft().startDate)?.id ?? cycleOrder(rest)[0]?.id ?? null);
+      void openList(account, s.current.unread ?? currentShoppingPeriod(rest, newShoppingDraft().startDate)?.id ?? cycleOrder(rest)[0]?.id ?? null);
     }
     listFeedback.notify({
       tone: "success", message: `${listName(row)} deleted.`,
@@ -431,8 +430,9 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
   const running = covers && (lines.length === 0 || lines.some((l) => !l.checked)) ? period.id : null;
   const start = async (step: WeekStep) => {
     // Foods went on a list that did not load since: read it first, or they are offered, and saved, a second time.
-    // Next week's or an old list is on screen: this week's foods go on this week's list, so show that one first.
-    const first = step === "foods" ? unread ?? (covers ? null : currentShoppingPeriod(periods, today)?.id) : !period || unread === period.id ? unread : null;
+    // Next week's, an old or a finished list is on screen: this week's foods go on this week's list, so show that one first.
+    const week = currentShoppingPeriod(periods, today)?.id;
+    const first = step === "foods" ? unread ?? (running || week === period?.id ? null : week) : !period || unread === period.id ? unread : null;
     // Without that list the foods would go on a second one for the same week.
     if (first && !await openList(owner, first)) return;
     if (mounted.current && sameEpoch(owner)) setFlow({ start: step });
@@ -468,10 +468,10 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
         lines={onScreen ? lines : []} later={onScreen ? snapshot.lines.filter((l) => !shown.has(l.id)) : []}
         loaded={target === null || (onScreen && unread !== target)} store={store} stores={extras.stores}
         overrides={extras.overrides} onStoreForLines={setStoreForLines}
-        onSaved={(id) => { s.current.justSaved = id; setUnread(id); setFlow({ start: open.start, savedTo: id }); void openList(owner, id); }} onClose={closeSheet} />}
+        onSaved={(id) => { expectList(id); setFlow({ start: open.start, savedTo: id }); void openList(owner, id); }} onClose={closeSheet} />}
       {!open && sheet === "kitchen" && <KitchenSheet pantry={pantry} today={today} recalls={recalls.pantry} focusId={kitchenItem} {...kitchen} onClose={closeSheet} />}
       {!open && sheet === "lists" && <SavedListsSheet periods={periods} currentId={period?.id ?? null}
-        today={today} onClose={closeSheet} onOpen={(id) => void openList(owner, id)}
+        today={today} onClose={closeSheet} onOpen={(id) => void openList(owner, id).then((ok) => { if (ok) expectList(null); })}
         onCreate={createList} onRename={renameList} onDelete={deleteList} />}
       <ActionFeedbackToast notice={listFeedback.notice} onDismiss={listFeedback.dismiss} />
     </div>
