@@ -7,9 +7,12 @@ import { getDay } from "@/lib/store";
 import { getRow } from "@/lib/sync/idb";
 import type { LoggedFood, SlotId, SlotOverride, StoredDay } from "@/lib/types";
 
-/** A new card has no slot until the next sync; the mirrored row has it at once. */
-const slotOf = async (h: AccountHandle, entry: LoggedFood) =>
-  entry.slot ?? (await getRow(h, "log_entries", entry.id) as { slot?: unknown } | undefined)?.slot;
+/** The logs of one meal. A new card has no slot until the next sync; the mirrored row has it at once. */
+export async function logsOf(h: AccountHandle, date: string, slot: SlotId): Promise<LoggedFood[]> {
+  const logs = getDay(date)?.extras ?? [];
+  const slots = await Promise.all(logs.map(async (e) => e.slot ?? (await getRow(h, "log_entries", e.id) as { slot?: unknown } | undefined)?.slot));
+  return logs.filter((_e, i) => slots[i] === slot);
+}
 
 /** What a deletion of a log took from the plan: compare the day before it with the day after it. */
 export const stoodForMeal = (before: StoredDay | undefined, after: StoredDay | undefined): StoodFor | undefined => {
@@ -27,8 +30,7 @@ export async function standInAgain(h: AccountHandle, date: string, { slot, shell
 /** True when the planned meal came back. It is not eaten then, so nothing counts for it. */
 export async function planAgain(h: AccountHandle, date: string, slot: SlotId): Promise<boolean> {
   const stands = () => isLoggedShell(getDay(date)?.itemOverrides?.[slot]);
-  if (!stands()) return false;
-  for (const entry of getDay(date)?.extras ?? []) if (await slotOf(h, entry) === slot) return false;
+  if (!stands() || (await logsOf(h, date, slot)).length) return false;
   const day = getDay(date), plan = followsPlan(day?.itemOverrides?.[slot]);
   const opts: PlanWriteOpts = { account: h, guard: () => { if (!stands()) throw new Error("This meal changed since."); } };
   // A recipe that was eaten before the log took its place counts again, with its own mark.
