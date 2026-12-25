@@ -16,7 +16,7 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       "    snack or falls outside every planned meal window. Put the word \"instead\" third, [\"\", \"\", \"instead\"],",
       "    when it was that meal, in place of what is planned: \"I had a burger instead\", \"lunch was a burrito\".",
       "    The plan then counts the log for that slot. Leave it out for food on top of the planned meal. When a",
-      "    log was wrong (\"it was a wrap, not a burger\"), delete_entry the wrong one too: else both count.",
+      "    log was wrong (\"it was a wrap, not a burger\"), put delete_entry for the wrong one first: else both count.",
     ] },
   },
   add_slot_item: {

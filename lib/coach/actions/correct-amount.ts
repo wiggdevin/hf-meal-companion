@@ -5,7 +5,7 @@ import { foodName, grams, groundedBaseSchema, type GroundedBase } from "@/lib/co
 import { act, clarify, knownEntry } from "@/lib/coach/actions/ground-kit";
 import { foodNamed } from "@/lib/coach/food-names";
 import type { ActionSpec } from "@/lib/coach/actions/spec";
-import type { PortionWords } from "@/lib/log/correct-portion";
+import type { PortionWords } from "@/lib/log/mass";
 
 const MAX_FOODS = 8;
 const input = z.object({ kind: z.literal("correct_amount"), entryId: z.uuid(), items: z.array(z.object({ name: foodName, grams: grams.optional() })).max(MAX_FOODS).optional() });

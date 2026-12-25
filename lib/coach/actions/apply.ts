@@ -38,7 +38,7 @@ const logged: ApplyBinding<Extract<RegisteredTypes, { kind: "log_meal" }>> = {
     return online((m, acc) => m.inPlaceOfPlan(a.date, a.slot as SlotId, done, acc), ctx.account)
       .catch(() => ({ ...done, notices: [COUNT_LOG_FAILURE] }));
   },
-  undo: (t, ctx) => undoLog(t, t.instead && (() => online((m, acc) => m.backToPlan(t.date, t.instead!, acc, ctx?.rules), ctx?.account))),
+  undo: (t, ctx) => { const { instead } = t; return undoLog(t, instead && (() => online((m, acc) => m.backToPlan({ ...t, instead }, acc, ctx?.rules), ctx?.account))); },
 };
 
 type Marks = ApplyBinding<Extract<RegisteredTypes, { kind: "mark_eaten" | "mark_not_eaten" }>>;
