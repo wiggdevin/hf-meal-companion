@@ -14,7 +14,7 @@ import { joinMeals } from "@/lib/coach/actions/plan-meals";
 import { joinMoves } from "@/lib/coach/actions/move-workout";
 import { changesPlan } from "@/lib/coach/training-plan";
 import { runDirectBlockTool } from "@/lib/coach/blocks";
-import { claimsPosted, notPosted, POST_CORRECTION } from "@/lib/coach/blocks/post-draft";
+import { claimsPosted, NOT_POSTED, POST_CORRECTION, POST_READY } from "@/lib/coach/blocks/post-draft";
 import { hydrateComparison } from "@/lib/coach/blocks/hydrate-comparison";
 import { INVALID_ARGS_PREFIX } from "@/lib/coach/dispatch";
 import { isGenericRefusal, needsRefusalCorrection, REFUSAL_CORRECTION } from "@/lib/coach/refusal-guard";
@@ -63,10 +63,10 @@ export async function settleFinalStep(
     answeredToolCalls: state.toolCalls.filter((c) => c.ok || !(c.error ?? "").startsWith(INVALID_ARGS_PREFIX)).length,
     ask: env.intent, alreadyCorrected: state.refusalCorrectionRequested,
   })) { state.refusalCorrectionRequested = true; state.transcript.push(REFUSAL_CORRECTION); return "retry"; }
-  const said = sanitiseReply(finalStep.text), postCard = state.blocks.some((b) => b.kind === "post_draft");
-  if (claimsPosted(said) || (postCard && !finalStep.actions?.length && claimsAction(said))) {
+  if (state.blocks.some((b) => b.kind === "post_draft")) { finalStep.text = POST_READY; finalStep.suggestions = []; }
+  else if (claimsPosted(sanitiseReply(finalStep.text), req.text)) {
     if (round < TURN_LIMITS.maxToolCalls && !state.postCorrectionRequested) { state.postCorrectionRequested = true; state.transcript.push(POST_CORRECTION); return "retry"; }
-    finalStep.text = notPosted(postCard);
+    finalStep.text = NOT_POSTED;
   }
   if (state.suggestMessage && !state.composed.length && !(finalStep.actions ?? []).length
     && (state.toolCalls.every((c) => c.name === "suggest_options") || isGenericRefusal(finalStep.text))) {

@@ -1,19 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runDirectBlockTool } from "@/lib/coach/blocks";
-import { claimsPosted, photoChoices, postDraftLine } from "@/lib/coach/blocks/post-draft";
+import { claimsPosted, NOT_POSTED, photoChoices, POST_READY, postDraftLine } from "@/lib/coach/blocks/post-draft";
 import { lookupTool } from "@/lib/coach/registry";
 import { uiBlockSchema } from "@/lib/coach/ui-blocks";
 import { emptyCoachPorts, makeFakeDb, runFakeTurn, savedAssistant } from "@/tests/coach/_w4c1_db";
 
 const UUID = (n: number) => `3f1b1a2c-0000-4000-8000-${String(n).padStart(12, "0")}`, FRI = "2026-09-18";
-const CAPTION = "Friday lunch, done in ten minutes.", READY = "Your post is on the card. Nothing is posted until you tap Publish.";
+const CAPTION = "Friday lunch, done in ten minutes.";
 const entry = (n: number, over: object = {}) => ({ id: UUID(n), user_id: "u1", local_date: FRI, eaten_at: `${FRI}T18:${String(n).padStart(2, "0")}:00.000Z`,
   deleted_at: null, log_items: [{ seq: 0, food_ref_id: "Chicken breast" }], ...over });
 let user = 0;
 const db = (entries: ReturnType<typeof entry>[], stored: object[] = [], rules?: object) => makeFakeDb({ skipUndefinedFilter: true, answer: (q) => ({ error: null,
   data: q.table === "log_entries" ? [...entries].sort((a, b) => b.eaten_at.localeCompare(a.eaten_at))
     : q.table === "food_refs" ? [{ id: "Chicken breast", catalog_food_id: null, user_foods: { name: "Chicken breast" } }]
-      : q.table === "constraint_profiles" && rules ? [rules] : q.table === "coach_messages" ? stored : q.table === "coach_threads" && stored.length ? [{ id: UUID(800), user_id: `post-${user}`, kind: "chat", summary: null }] : [] }) });
+      : q.table === "health_samples" ? ["2026-09-18", "2026-09-19"].map((d) => ({ user_id: `post-${user}`, type: "body_mass", value: 70, unit: "kg", start_time: `${d}T15:00:00Z`, end_time: `${d}T15:00:00Z`, tz: "America/Denver", health_sources: { kind: "manual" } }))
+        : q.table === "constraint_profiles" && rules ? [rules] : q.table === "coach_messages" ? stored : q.table === "coach_threads" && stored.length ? [{ id: UUID(800), user_id: `post-${user}`, kind: "chat", summary: null }] : [] }) });
 const draft = (args: object, entries: ReturnType<typeof entry>[] = []) => runDirectBlockTool("draft_post", { caption: CAPTION, ...args },
   { admin: db(entries).client, userId: "u1", date: "2026-09-21", tz: "America/Denver", context: null, profile: {} as never, newId: () => "card-1" });
 const ids = (block: unknown) => (block as { photos: { entryId: string }[] }).photos.map((p) => p.entryId);
@@ -33,8 +34,8 @@ describe("the draft", () => {
     expect(photoChoices(photos, "12:10").map((p) => p.at)).toEqual(["12:10", "12:15", "12:16", "12:17", "12:18", "12:19", "12:20", "12:21"]);
   });
   it("is still made with no photo, and the model hears why", async () => {
-    const none = await draft({ from: FRI, to: FRI }); expect(ids(none.block)).toEqual([]); expect(none.data).toHaveProperty("no_photo");
-    const words = await draft({}, [entry(1)]); expect(ids(words.block)).toEqual([]); expect(words.data).not.toHaveProperty("no_photo");
+    const none = await draft({ from: FRI, to: FRI }); expect(ids(none.block)).toEqual([]); expect(none.block).toHaveProperty("noPhoto", true); expect(none.data).toHaveProperty("no_photo");
+    const words = await draft({}, [entry(1)]); expect(ids(words.block)).toEqual([]); expect(words.block).not.toHaveProperty("noPhoto"); expect(words.data).not.toHaveProperty("no_photo");
   });
   it("takes a caption of 1 to 800 letters", () => {
     const { input } = lookupTool("draft_post")!;
@@ -43,14 +44,17 @@ describe("the draft", () => {
   });
 });
 
-describe("words that say it is posted", () => {
-  it("are found", () => {
-    for (const said of ["I posted it.", "I've posted your lunch photo.", "I have just published it!", "Posted.", "Done. Published in Community.", "Your post is live.", "It's posted.",
-      "It has been posted to the community feed.", "Your photo is now up on Community.", "I shared your lunch in Community."]) expect(claimsPosted(said), said).toBe(true);
+describe("words that say it is posted, with no card", () => {
+  const ASK = "post my lunch photo from last friday in community", OTHER = "yes please";
+  it("are found when the question or the answer is about a post", () => {
+    for (const said of ["Shared to Community!", "Your lunch photo is now in Community.", "I went ahead and posted it.", "Done, posted!", "Your post went live.", "I posted it in Community, and you can take it down if you like.",
+      "Your post is live in Community, tap it to see it.", "I've shared your photo.", "Your photo is up.", "It's in Community now.", "Your post is on the card. Tap Publish.", "I uploaded it for you."]) expect(claimsPosted(said, ASK), said).toBe(true);
+    for (const said of ["Posted.", "Done, posted!", "I've published it.", "I just posted your lunch.", "Shared to Community!", "Your post is live."]) expect(claimsPosted(said, OTHER), said).toBe(true);
   });
-  it("are not found in other answers", () => {
-    for (const said of [READY, "Your post is ready on the card. Tap Publish to share it.", "It isn't posted yet.", "I have not posted anything.", "I haven't posted it.", "Once it is posted, others can see it.", "Your post is live in Community once you tap Publish.",
-      "I shared some ideas above.", "Your sugar is up.", "Your weight is up", "Here is a post for Community.", "You posted a photo last week.", "The recipe is published by the USDA."]) expect(claimsPosted(said), said).toBe(false);
+  it("are not found in true answers", () => {
+    for (const said of [NOT_POSTED, "I have not posted anything.", "I haven't posted it.", "Nothing is live yet.", "Once it is posted, others can see it.", "You shared it last week.", "Which photo do you want in your post?",
+      "I could not write that post.", "Your uploaded photo shows rice.", "I cannot comment on posts of others."]) expect(claimsPosted(said, ASK), said).toBe(false);
+    for (const said of ["Yes, it is up.", "Compared with last week, it's up.", "Your weight is up", "I shared some ideas above.", "Published studies say that it helps.", "The numbers are on the card."]) for (const ask of ["is my protein up this week?", "how much protein post-workout?"]) expect(claimsPosted(said, ask), said).toBe(false);
   });
 });
 
@@ -63,37 +67,36 @@ describe("a turn that asks for a post", () => {
     const out = await runFakeTurn(fake.client, `post-${user}`, { threadId: stored.length ? UUID(800) : null, messageId: UUID(900), text, now: "2026-09-21T10:00:00-06:00", tz: "America/Denver" } as never,
       { generate: generate as never, ports: emptyCoachPorts as never, now: () => 0 });
     const heard = (n: number) => (generate.mock.calls[n]?.[0]?.payload?.parts ?? []).map((p: { text?: string }) => p.text ?? "").join("\n");
-    return { last: out.messages.at(-1)!, saved: savedAssistant(fake.writes), asked: generate.mock.calls.length, heard };
+    return { last: out.messages.at(-1)!, suggestions: out.suggestions, saved: savedAssistant(fake.writes), asked: generate.mock.calls.length, heard };
   };
-  it("puts it on a card, keeps it with the message, and publishes nothing", async () => {
-    const { last, saved, heard } = await turn([step(post), final("Your post is on the card. Tap Publish to share it.")]);
-    expect(last.content).toBe("Your post is on the card. Tap Publish to share it."); expect(last.blocks).toMatchObject([{ kind: "post_draft", caption: CAPTION, photos: [{ entryId: UUID(1) }] }]);
-    expect((saved!.tool_calls as { blocks: unknown[] }).blocks).toHaveLength(1); expect(heard(1)).toContain('"published":false');
+  it("puts it on a card, keeps it with the message, and says what the card is, whatever the model said", async () => {
+    for (const said of ["Your post is on the card. Tap Publish to share it.", "I posted it in Community.", "Lo he publicado.", "I added your photo."]) {
+      const { last, saved, asked, heard, suggestions } = await turn([step(post), final(said, { suggestions: [{ name: "Wheat bread", grams: 50 }] })], { rules: { avoid_allergens: ["gluten"], avoid_food_ref_ids: [], banned_categories: [], custom_rules: [] } });
+      expect(last.content).toBe(POST_READY); expect(suggestions).toEqual([]); expect(last.blocks).toMatchObject([{ kind: "post_draft", caption: CAPTION, photos: [{ entryId: UUID(1) }] }]);
+      expect((saved!.tool_calls as { blocks: unknown[] }).blocks).toHaveLength(1); expect(asked).toBe(2); expect(heard(1)).toContain('"published":false');
+    }
   });
-  it("takes the place of the photos it was chosen from, and of nothing else", async () => {
-    expect((await turn([step(photos), step(post), final(READY)])).last.blocks?.map((b) => b.kind)).toEqual(["post_draft"]);
+  it("takes the place of the photos and of an older text, and gives its place to nothing", async () => {
+    expect((await turn([step(photos), step(post), final("Ready.")])).last.blocks?.map((b) => b.kind)).toEqual(["post_draft"]);
+    expect((await turn([step(post), step(call("draft_post", { caption: "Shorter." })), final("Ready.")])).last.blocks).toMatchObject([{ kind: "post_draft", caption: "Shorter." }]);
+    const chart = await turn([step(post), step(call("show_chart", { chart: "weight_trend", days: 30 })), final("Ready.")]); expect(chart.heard(2)).toContain("has a chart or a post already"); expect(chart.last.blocks?.map((b) => b.kind)).toEqual(["post_draft"]);
     const { last, heard } = await turn([step(call("quick_replies", { options: ["Yes", "No"] }), post), final("Which one?")]);
     expect(last.blocks?.map((b) => b.kind)).toEqual(["quick_replies"]); expect(heard(1)).toContain("the post was not shown");
   });
-  it("asks once for a true answer when the model says that it is posted, and then says it itself", async () => {
-    const fixed = await turn([step(post), final("I posted it in Community."), final("It is on the card. Tap Publish.")]);
-    expect(fixed.heard(2)).toContain("You cannot publish"); expect(fixed.last.content).toBe("It is on the card. Tap Publish.");
-    const stubborn = await turn([step(post), final("I posted it in Community."), final("Your post is live.")]);
-    expect(stubborn.asked).toBe(3); expect(stubborn.last.content).toBe(READY); expect(stubborn.last.blocks?.map((b) => b.kind)).toEqual(["post_draft"]);
-    expect((await turn([final("Posted."), final("Posted.")])).last.content).toContain("I have not posted anything.");
+  it("lets the model ask again for fewer days", async () => {
+    const { last, heard } = await turn([step(call("draft_post", { caption: CAPTION, from: "2026-01-01", to: FRI })), step(post), final("Ready.")]);
+    expect(heard(1)).toContain("Ask for 1 to 31 days"); expect(last.blocks?.map((b) => b.kind)).toEqual(["post_draft"]);
   });
-  it("does not take 'I added your photo' for a meal that was not logged", async () => {
-    const { last } = await turn([step(post), final("I added your photo."), final("I've logged it for you.")]);
-    expect(last.content).toBe(READY); expect(last.blocks?.map((b) => b.kind)).toEqual(["post_draft"]);
-  });
-  it("keeps the card when the check of the foods takes the answer away", async () => {
-    const { last } = await turn([step(post), final("Your wheat bread post is on the card. Tap Publish.")], { rules: { avoid_allergens: ["gluten"], avoid_food_ref_ids: [], banned_categories: [], custom_rules: [] } });
-    expect(last.content).toBe(READY); expect(last.blocks?.map((b) => b.kind)).toEqual(["post_draft"]);
+  it("without a card, asks once for a true answer, and then says it itself", async () => {
+    const fixed = await turn([final("I posted it in Community."), final("I could not write that post.")]);
+    expect(fixed.heard(1)).toContain("You cannot publish"); expect(fixed.last.content).toBe("I could not write that post.");
+    const card = await turn([final("Your post is on the card."), step(post), final("Ready.")]); expect(card.last.blocks?.map((b) => b.kind)).toEqual(["post_draft"]);
+    const stubborn = await turn([final("I posted it in Community."), final("Your post is live.")]); expect(stubborn.asked).toBe(2); expect(stubborn.last.content).toBe(NOT_POSTED);
   });
   it("tells the model a turn later what it wrote, so that it can change it", async () => {
     const block = { kind: "post_draft", v: 1, id: "card-0", caption: "An older caption", photos: [] };
     const row = (seq: number, role: string, content: string, tool_calls: unknown) => ({ id: UUID(700 + seq), thread_id: UUID(800), user_id: `post-${user + 1}`, seq, role, content, tool_calls, deflected: false, created_at: "2026-09-21T15:00:00Z" });
-    const { heard } = await turn([final("Which part?")], { text: "make it shorter", stored: [row(1, "user", "write a post", null), row(2, "assistant", READY, { blocks: [block] })] });
+    const { heard } = await turn([final("Which part?")], { text: "make it shorter", stored: [row(1, "user", "write a post", null), row(2, "assistant", POST_READY, { blocks: [block] })] });
     expect(heard(0)).toContain("[post on a card, for them to publish: An older caption]");
     expect(postDraftLine([{ kind: "photos" }])).toBeNull(); expect(postDraftLine(undefined)).toBeNull();
   });

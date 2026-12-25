@@ -23,7 +23,7 @@ import type { OpenTurn } from "@/lib/server/coach-turn/types";
 const GENERIC_TOOL_FAILURE = "that lookup failed";
 const MAX_INVALID_CALLS = 2;
 const SLOT_BUSY: Record<string, string> = {
-  show_chart: "Only one chart can be shown in a reply.",
+  show_chart: "This reply has a chart or a post already, so this chart was not shown.",
   show_card: "Another card holds this reply's one slot, so this card was not shown.",
   show_photos: "Another card holds this reply's one slot, so the photos were not shown.",
   draft_post: "Another card holds this reply's one slot, so the post was not shown.",
@@ -79,8 +79,9 @@ function refusal(state: ModelState, call: { name: string; args: unknown }): Tool
 }
 
 function attachBlock(state: { blocks: UiBlock[] }, block: UiBlock | null | undefined): boolean {
-  if (block?.kind === "post_draft") state.blocks = state.blocks.filter((b) => b.kind !== "photos"); // It holds the photos to choose from.
-  if (!block || (state.blocks.length > 0 && !(block.kind === "chart" && !state.blocks.some((c) => c.kind === "chart")))) return false;
+  // A post holds the photos to choose from, and a new text takes the place of the one before.
+  const held = block?.kind === "post_draft" ? state.blocks.filter((b) => b.kind !== "photos" && b.kind !== "post_draft") : state.blocks;
+  if (!block || (held.length > 0 && !(block.kind === "chart" && !held.some((c) => c.kind === "chart" || c.kind === "post_draft")))) return false;
   const validated = validatedBlocks(block);
   if (!validated.length) return false;
   state.blocks = validated;

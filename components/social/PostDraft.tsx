@@ -38,6 +38,7 @@ function PhonePicture({ file }: { file: File }) {
 export default function PostDraft({ block }: { block: PostDraftBlockV1 }) {
   const [account] = useState(accountHandle), [outcome, setOutcome] = useState<PostOutcome | null>(() => readOutcome(account, block.id));
   const [caption, setCaption] = useState(block.caption), [photo, setPhoto] = useState<PickedPhoto>(block.photos[0] ?? null), [me, setMe] = useState<SocialMeResponse | null>(null);
+  const [mediaUrl, setMediaUrl] = useState<string | null>(null), [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   const claimed = useRef(false), input = useRef<HTMLInputElement>(null), open = outcome === null, profile = profileOf(me);
   useEffect(() => {
@@ -50,7 +51,7 @@ export default function PostDraft({ block }: { block: PostDraftBlockV1 }) {
   const once = async (work: () => Promise<void>, fallback: string) => {
     if (claimed.current) return;
     claimed.current = true; setBusy(true); setError(null);
-    try { await work(); } catch (cause) { setError(qualityOrErrMsg(cause, fallback)); }
+    try { await work(); } catch (cause) { setError(cause instanceof TypeError ? fallback : qualityOrErrMsg(cause, fallback)); } // A TypeError is a lost connection.
     finally { claimed.current = false; setBusy(false); }
   };
   const settle = (next: PostOutcome) => { keepOutcome(account, block.id, next); setOutcome(next); };
@@ -60,18 +61,19 @@ export default function PostDraft({ block }: { block: PostDraftBlockV1 }) {
     if (!as) return;
     try {
       const post = await publishDraft({ account, draftId: block.id, caption: words, photo, tribe: as.tribe });
-      settle({ id: post.id, state: "published", caption: post.caption });
+      // An answer that was lost can have published the first words and photo. The card shows what is public.
+      setMediaUrl(post.kind === "photo" ? post.mediaUrl : null); settle({ id: post.id, state: "published", caption: post.caption });
     } catch (cause) {
       // Published and taken down on another phone.
       if (cause instanceof SocialApiError && cause.code === "post_removed") return settle({ id: "", state: "removed", caption: words });
       if (isSocialRevocationError(cause)) setMe({ ...now, socialOptedIn: false });
       throw cause;
     }
-  }, "Could not publish the post. Try again.");
+  }, "Could not publish the post. Check your connection and try again.");
   const takeDown = (post: PostOutcome) => void once(async () => {
     await withdrawSocialPost(post.id);
     settle({ ...post, state: "removed" });
-  }, "Could not take the post down. Try again.");
+  }, "Could not take the post down. Check your connection and try again.");
 
   const card = (title: string, body: React.ReactNode) => <section aria-label="Post for Community" className="shell">
     <div className="surface card-sm card-ivory flex flex-col gap-3">
@@ -79,10 +81,16 @@ export default function PostDraft({ block }: { block: PostDraftBlockV1 }) {
       {error && <Notice tone="error" title={error} />}
     </div></section>;
   if (outcome) return card(outcome.state === "published" ? "Published in Community" : "You took this post down", <>
+    {/* eslint-disable-next-line @next/next/no-img-element -- short-lived signed Storage URL */}
+    {mediaUrl && outcome.state === "published" && <img src={mediaUrl} alt="The published photo" className="aspect-[4/3] w-full rounded-[16px] bg-fog object-cover" />}
     <p className="m-0 whitespace-pre-line text-caption text-charcoal">{outcome.caption}</p>
-    {outcome.state === "published" && <div className="flex flex-wrap gap-2">
+    {asking && outcome.state === "published" ? <div role="group" aria-label="Take this post down?" className="flex flex-wrap items-center gap-2">
+      <p className="m-0 w-full text-caption text-graphite">Take this post down? Everyone stops seeing it.</p>
+      <Button variant="danger" size="sm" status={busy ? "pending" : "idle"} onClick={() => takeDown(outcome)}>Take it down</Button>
+      <Button variant="tertiary" size="sm" disabled={busy} onClick={() => setAsking(false)}>Keep it</Button>
+    </div> : outcome.state === "published" && <div className="flex flex-wrap gap-2">
       <Link href="/community" className={buttonClasses({ variant: "secondary", size: "sm" })}>Open Community</Link>
-      <Button variant="tertiary" size="sm" status={busy ? "pending" : "idle"} onClick={() => takeDown(outcome)}>Take it down</Button>
+      <Button variant="tertiary" size="sm" onClick={() => setAsking(true)}>Take it down</Button>
     </div>}
   </>);
   return card("Post for Community", <>
@@ -93,6 +101,7 @@ export default function PostDraft({ block }: { block: PostDraftBlockV1 }) {
         onClick={() => setPhoto(p)} className={`tap size-14 overflow-hidden rounded-[12px] ${p === photo ? "chip-on" : "chip-off"} p-1`}>
         <MealPicture photo={p} small /></button>)}
     </div>}
+    {block.noPhoto && !photo && <p className="m-0 text-caption text-graphite">No meal was logged with a photo on those days.</p>}
     <div className="flex flex-wrap gap-2">
       <Button size="sm" disabled={busy} onClick={() => input.current?.click()}>{photo ? "Use a photo from my phone" : "Add a photo from my phone"}</Button>
       {photo && <Button variant="tertiary" size="sm" disabled={busy} onClick={() => setPhoto(null)}>No photo</Button>}
