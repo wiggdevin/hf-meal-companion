@@ -99,9 +99,10 @@ describe("forgetting it", () => {
     connected(A, "rt-a"); connected(B, "rt-b"); const { asked, fetchFn } = google(new Response(null, { status: 200 }));
     expect(await disconnectCalendar(db.client, A, fetchFn)).toEqual({ revoked: true }); expect(asked).toEqual([{ url: "https://oauth2.googleapis.com/revoke", form: { token: "rt-a" } }]); expect(db.tables.calendar_connections.map((r) => r.user_id)).toEqual([B]);
     expect(await disconnectCalendar(db.client, A, fetchFn)).toEqual({ revoked: true }); expect(asked).toHaveLength(1);
+    connected(A, "rt-a"); expect(await disconnectCalendar(db.client, A, google(Response.json({ error: "invalid_token" }, { status: 400 })).fetchFn), "taken back at Google before").toEqual({ revoked: true });
   });
   it("forgets them also when Google does not answer, and says that the permission may still stand", async () => {
-    for (const answer of [new TypeError("offline"), new Response(null, { status: 503 })]) { connected(A, "rt-a"); expect(await disconnectCalendar(db.client, A, google(answer).fetchFn)).toEqual({ revoked: false }); expect(db.tables.calendar_connections).toEqual([]); }
+    for (const answer of [new TypeError("offline"), new Response(null, { status: 503 }), new Response("<html>", { status: 400 }), Response.json({ error: "invalid_request" }, { status: 400 }), Response.json({ error: "invalid_token" }, { status: 503 })]) { connected(A, "rt-a"); expect(await disconnectCalendar(db.client, A, google(answer).fetchFn)).toEqual({ revoked: false }); expect(db.tables.calendar_connections).toEqual([]); }
     db.tables.calendar_connections = [{ user_id: A, oauth: "not sealed" }]; expect(await disconnectCalendar(db.client, A, google().fetchFn)).toEqual({ revoked: false });
   });
 });

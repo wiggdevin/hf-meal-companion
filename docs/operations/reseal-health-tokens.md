@@ -32,7 +32,7 @@ compare-and-swap on the sealed value it read, so it never overwrites a newer pai
 
 Until step 7, set `HEALTH_TOKEN_KEY` back to the old key and `HEALTH_TOKEN_KEY_PREVIOUS` to the new
 one, redeploy, and run the script with the keys swapped. After step 7, restore from the backup in
-step 1 (tokens Oura rotated since then are lost; the account reconnects Oura). The backup has no Google Calendar
-tokens: those accounts connect it again.
+step 1 (tokens Oura rotated since then are lost; the account reconnects Oura). The dump of step 1 holds the
+Google Calendar tokens too, so they come back with it.
 
 Tests: `tests/health/reseal-health-tokens.test.ts`.

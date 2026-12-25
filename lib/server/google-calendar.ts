@@ -63,11 +63,14 @@ export async function readCalendarStatus(admin: SupabaseClient, userId: string):
   return { configured: true, connected: data !== null, lost: Boolean((data as { lost_at: string | null } | null)?.lost_at) };
 }
 
-/** The app forgets the tokens in any case. `revoked`: Google confirmed that they no longer work. */
+/** The app forgets the tokens in any case. `revoked`: Google confirmed that they no longer work, or did not know them any more. */
 export async function disconnectCalendar(admin: SupabaseClient, userId: string, fetchFn?: typeof fetch): Promise<{ revoked: boolean }> {
   const { data, error } = await admin.from("calendar_connections").delete().eq("user_id", userId).select("oauth").maybeSingle();
   if (error) throw failed("removed");
   if (!data) return { revoked: true };
-  try { return { revoked: (await askGoogle("https://oauth2.googleapis.com/revoke", { token: openOauthAnyKey((data as { oauth: string }).oauth).refresh_token }, fetchFn)).ok }; }
+  try {
+    const res = await askGoogle("https://oauth2.googleapis.com/revoke", { token: openOauthAnyKey((data as { oauth: string }).oauth).refresh_token }, fetchFn);
+    return { revoked: res.ok || (res.status === 400 && (await res.json() as { error?: unknown }).error === "invalid_token") };
+  }
   catch { return { revoked: false }; }
 }
