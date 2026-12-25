@@ -6,7 +6,10 @@ export const MAX_CAPTION = 800, MAX_CHOICES = 8;
 export const postDraftBlockV1Schema = z.object({
   kind: z.literal("post_draft"), v: z.literal(1), id: z.string().min(1),
   caption: z.string().trim().min(1).max(MAX_CAPTION), photos: z.array(mealPhotoSchema).max(MAX_CHOICES),
+  /** For another app: nothing goes to Community. */
   place: z.literal("other").optional(),
+  /** They named days, and no meal of these has a photo. */
+  noPhoto: z.literal(true).optional(),
 }).strict();
 export type PostDraftBlockV1 = z.infer<typeof postDraftBlockV1Schema>;
 
@@ -22,10 +25,18 @@ export function postDraftLine(blocks: unknown): string | null {
   return drafts.length ? `[post on a card, for them to ${drafts[0].place ? "share" : "publish"}: ${drafts[0].caption}]` : null;
 }
 
-const CLAIM = /(?:^|\bI(?:['’]ve| have)?\s+(?:just\s+|already\s+|now\s+)?)(?:posted|published)\b|\bI(?:['’]ve| have)?\s+(?:just\s+|already\s+)?shared\b.*\b(?:community|instagram|facebook|tiktok)\b|\b(?:post|photo|picture|it|that)(?:['’]s| is| was| has been)\s+(?:now\s+|already\s+)?(?:posted|published|live|up)\b(?=.*\b(?:community|feed|instagram)\b|\s*$)/i;
-const NOT_YET = /\b(?:once|when|until|after|before|if|not|never|nothing|tap)\b|n['’]t\b/i;
-/** The coach cannot publish, so an answer that says it did is never true. */
-export const claimsPosted = (text: string): boolean => text.split(/[.!?\n]+/).some((s) => CLAIM.test(s.trim()) && !NOT_YET.test(s));
-export const POST_CORRECTION = "SYSTEM: You cannot publish, and nothing is posted. Reply again. When a post is on the card, say that they publish it with a tap on Publish, or on Share for another app.";
-export const notPosted = (card: { place?: "other" } | undefined): string => card ? `Your post is on the card. Nothing is posted until you ${card.place ? "tap Share" : "tap Publish"}.`
-  : "I have not posted anything. I can write a post, and you publish it with a tap.";
+/** The words under a post card are always these: the card has the post, and only their tap publishes or shares it. */
+export const postReady = ({ place }: { place?: "other" }) => `Your post is on the card. Change what you like. Nothing is posted until you tap ${place ? "Share" : "Publish"}.`;
+const ASKED = /\bpost(?:s|ed|ing)?\b(?![\s-]?(?:work|train|exercise|ride|run|race|gym|meal))|\b(?:publish|upload)(?:es|s|ed|ing)?\b|\b(?:community|instagram|facebook|tiktok)\b|\bshar(?:e|ing)\b.*\b(?:photos?|pictures?|pics?|meals?|breakfast|lunch|dinner)\b/i;
+const ABOUT = /\b(?:your (?:\w+ )?(?:post|photo|picture)|community|instagram|facebook|tiktok)\b/i;
+const NOT = /\b(?:not|never|nothing|cannot|no|once|until|before|when|after|if|you(?:['’]ve| have)?|who|they|others?)\b[^,;]*$|\b(?:your|the|an?|recently)\s+$|n['’]t\b[^,;]*$/i;
+const CLAIM = /\b(?:posted|published|shared|uploaded)\b|(?:\b(?:is|are|went|goes|now)|['’]s)\s+(?:now\s+)?(?:live|up|out)\b|(?:\b(?:now|is|it)|['’]s)\s+(?:now\s+)?(?:in|on)\s+(?:the\s+)?(?:community|instagram|facebook|tiktok|card)\b/i;
+const DONE = /^(?:\W|\b(?:done|ok(?:ay)?|all set|yes|great|sure|and|its?|s|i|ve|have|has|been|is|just|already|now|went|ahead)\b)*(?:posted|published)(?:\W*$|\s+(?:it|that|this|them|your)\b)/i;
+/** The coach cannot publish, and here no card has a post either: an answer that says so is never true. */
+export const claimsPosted = (text: string, asked: string): boolean => text.split(/[.!?\n]+/).some((s) => {
+  if (DONE.test(s)) return true;
+  const claim = ASKED.test(asked) || ABOUT.test(text) ? CLAIM.exec(s) : null;
+  return claim !== null && !NOT.test(s.slice(0, claim.index));
+});
+export const POST_CORRECTION = "SYSTEM: You cannot publish, nothing is posted, and no card has a post. Call draft_post to put one on a card, or say plainly that you did not.";
+export const NOT_POSTED = "I have not posted anything. I can write a post, and you publish it with a tap.";

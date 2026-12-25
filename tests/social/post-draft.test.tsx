@@ -59,6 +59,9 @@ describe("the post on the card", () => {
     cleanup(); await show(block({ id: "card-2" })); await tap("No photo"); expect(screen.queryByRole("img")).toBeNull();
     await tap("Publish"); await screen.findByText("Published in Community"); expect(sent[1]).toMatchObject({ kind: "tip", caption: "Friday lunch." }); expect(sent[1].mediaPath).toBeUndefined();
   });
+  it("says that the days they named have no photo", async () => {
+    server(); await show(block({ photos: [], noPhoto: true })); expect(screen.getByText("No meal was logged with a photo on those days.")).toBeTruthy(); cleanup(); await show(block({ photos: [] })); expect(screen.queryByText(/No meal was logged/)).toBeNull();
+  });
   it("cannot publish without words", async () => {
     server(); await show(); write("   "); expect(screen.getByRole<HTMLButtonElement>("button", { name: "Publish" }).disabled).toBe(true);
   });
@@ -66,10 +69,11 @@ describe("the post on the card", () => {
 
 describe("a post that does not go through", () => {
   it("says so, keeps the words, and asks for the same post again: one card makes one post", async () => {
-    const { sent } = server([() => { throw new TypeError("Failed to fetch"); }, () => Response.json({ post: makePost({ caption: "Friday lunch." }) }, { status: 201 })]);
-    await show(); await tap("Publish"); await screen.findByRole("alert"); write("Friday lunch, again"); await tap("Publish"); await screen.findByText("Published in Community");
+    const { sent } = server([() => { throw new TypeError("Failed to fetch"); }, () => Response.json({ post: makePost({ caption: "Friday lunch.", kind: "photo", mediaUrl: "https://storage.test/public.jpg" }) }, { status: 201 })]);
+    await show(); await tap("Publish"); expect((await screen.findByRole("alert")).textContent).toContain("Check your connection"); write("Friday lunch, again"); await tap("No photo"); await tap("Publish"); await screen.findByText("Published in Community");
     expect(sent.map((s) => s.caption)).toEqual(["Friday lunch.", "Friday lunch, again"]); expect(sent[1].requestId).toBe(sent[0].requestId);
-    expect(screen.getByText("Friday lunch.")).toBeTruthy(); // What the server published the first time, not what was typed later.
+    // What the server published the first time, not what they changed later.
+    expect(screen.getByText("Friday lunch.")).toBeTruthy(); expect(screen.getByRole("img", { name: "The published photo" }).getAttribute("src")).toBe("https://storage.test/public.jpg");
     cleanup(); await show(block({ id: "card-2" })); await tap("Publish"); await screen.findByText("Published in Community"); expect(sent[2].requestId).not.toBe(sent[0].requestId);
   });
   it("sends it once when they tap twice", async () => {
@@ -106,6 +110,7 @@ describe("after it is published", () => {
     const down = vi.fn(() => Response.json({ ok: true, id: "post-9", status: "removed" })), { sent, calls } = server([], { postDelete: down });
     await show(); await tap("Publish"); await screen.findByText("Published in Community"); cleanup(); await show();
     expect(screen.getByText("Published in Community")).toBeTruthy(); expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+    await tap("Take it down"); expect(down).not.toHaveBeenCalled(); expect(screen.getByText(/Everyone stops seeing it/)).toBeTruthy(); await tap("Keep it"); await tap("Take it down"); expect(down).not.toHaveBeenCalled();
     await tap("Take it down"); await screen.findByText("You took this post down"); expect(calls("/api/social/posts/post-9", "DELETE")).toHaveLength(1);
     cleanup(); await show(); expect(screen.getByText("You took this post down")).toBeTruthy(); expect(screen.queryAllByRole("button")).toHaveLength(0); expect(sent).toHaveLength(1);
   });
@@ -114,7 +119,7 @@ describe("after it is published", () => {
   });
   it("keeps it published when it could not be taken down", async () => {
     server([], { postDelete: refused(503, "down") }); await show(); await tap("Publish"); await screen.findByText("Published in Community");
-    await tap("Take it down"); await screen.findByRole("alert"); expect(screen.getByText("Published in Community")).toBeTruthy();
+    await tap("Take it down"); await tap("Take it down"); await screen.findByRole("alert"); expect(screen.getByText("Published in Community")).toBeTruthy();
   });
   it("remembers the newest fifty", async () => {
     server(); for (let i = 0; i < 51; i += 1) { await show(block({ id: `card-${i}`, photos: [] })); await tap("Publish"); await screen.findByText("Published in Community"); cleanup(); }

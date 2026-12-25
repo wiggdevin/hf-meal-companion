@@ -109,7 +109,7 @@ export const BLOCK_REGISTRY: readonly CoachTool[] = Object.freeze([
     description: "Show a gut check-in card (good, iffy or flare) for today, or for an earlier date the person names. Call it when they say how their gut or digestion is, or ask to log a check-in. The card logs nothing until they tap a state." },
   { name: "show_photos", effect: "read", maxCallsPerTurn: 2, input: rangeInput,
     description: "Show the photos of the meals they logged, from one local date to another, at most 31 days. For one day give the same date twice. Only photos taken while logging a meal in this app are there: no other pictures of their phone, and no photo of a meal that they typed in. The card shows each picture with its foods, day and time." },
-  { name: "draft_post", effect: "draft", maxCallsPerTurn: 1,
+  { name: "draft_post", effect: "draft", maxCallsPerTurn: 2,
     input: z.object({ caption: z.string().trim().min(1).max(MAX_CAPTION), from: z.string().regex(LOCAL_DATE).optional(), to: z.string().regex(LOCAL_DATE).optional(),
       at: z.string().regex(/^\d{2}:\d{2}$/).optional(), place: z.enum(["community", "other"]).optional() }),
     description: "Put a post on a card: for Community, or with place other for Instagram and every other app. You write the caption, and give the local dates of the meal whose photo goes with it (from and to, at most 31 days, and `at`, the time of that meal, when show_photos gave it). Leave the dates out for a post without a meal photo. It publishes nothing: the person reads it, can change the words and the photo, and taps Publish, or Share for another app." },

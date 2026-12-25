@@ -105,7 +105,7 @@ export async function runDirectBlockTool(name: DirectBlockToolName, args: unknow
   if (name === "draft_post") {
     const { caption, from, to, at, place } = args as { caption: string; from?: string; to?: string; at?: string; place?: string }, day = from ?? to;
     const photos = day ? photoChoices((await mealPhotos(ctx.admin, ctx.userId, { from: day, to: to ?? day }, ctx.tz)).photos, at) : [];
-    const block = validBlock({ kind: "post_draft", v: 1, id: ctx.newId(), caption, photos, ...(place === "other" ? { place } : {}) });
+    const block = validBlock({ kind: "post_draft", v: 1, id: ctx.newId(), caption, photos, ...(day && !photos.length ? { noPhoto: true } : {}), ...(place === "other" ? { place } : {}) });
     return block ? { block, data: { ok: true, block: "post_draft", published: false, photos: photos.map(({ date, at, title }) => ({ date, at, title })),
       ...(day && !photos.length ? { no_photo: "No meal was logged with a photo on these days. On the card they can choose a photo from their phone." } : {}) } }
       : { block: null, data: { available: false, message: "That caption cannot go on a card." } };

@@ -5,7 +5,7 @@ import { emptyCoachPorts, makeFakeDb, runFakeTurn, savedAssistant, type FakeDbOp
 const UUID = (n: number) => `3f1b1a2c-0000-4000-8000-${String(n).padStart(12, "0")}`, FRI = "2026-09-18", NONE = "No meal was logged with a photo on these days.";
 type Entry = { id: string; user_id: string; local_date: string; eaten_at: string; deleted_at: string | null; log_items: { seq: number; food_ref_id: string }[] };
 const entry = (n: number, over: Partial<Entry> = {}, ...foods: string[]): Entry => ({ id: UUID(n), user_id: "u1", local_date: FRI, eaten_at: `${FRI}T18:${String(n).padStart(2, "0")}:00.000Z`, deleted_at: null, log_items: foods.map((f, seq) => ({ seq, food_ref_id: f })), ...over });
-const LONG = "Bread ".repeat(30).trim(), FOODS = ["Chicken breast", "White rice", "Broccoli", "Olive oil", LONG].map((name) => ({ id: name, catalog_food_id: null, user_foods: { name } }));
+const LONG = "Bread ".repeat(30).trim(), EMOJI = `${"x".repeat(159)}🍲`, FOODS = ["Chicken breast", "White rice", "Broccoli", "Olive oil", LONG, EMOJI].map((name) => ({ id: name, catalog_food_id: null, user_foods: { name } }));
 const db = (entries: Entry[], over: FakeDbOptions = {}) => makeFakeDb({ skipUndefinedFilter: true, answer: (q) => ({ error: over.readErrors?.[q.table] ?? null,
   data: q.table === "log_entries" ? [...entries].sort((a, b) => b.eaten_at.localeCompare(a.eaten_at)) : q.table === "food_refs" ? FOODS : [] }) });
 const show = (from: string, to: string, fake = db([]), tz = "America/Denver") => runDirectBlockTool("show_photos", { from, to }, { admin: fake.client, userId: "u1", date: "2026-09-21", tz, context: null, profile: {} as never, newId: () => "card-1" });
@@ -30,6 +30,7 @@ describe("the photos of some days", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     expect(titles((await show(FRI, FRI, db([entry(1, {}, "Chicken breast")], { readErrors: { food_refs: { message: "down" } } }))).block)).toEqual(["Meal"]);
     expect(titles((await show(FRI, FRI, db([entry(1, {}, "Chicken breast", "gone", "gone too"), entry(2, {}, LONG)]))).block)).toEqual(["Chicken breast and 2 more", LONG.slice(0, 160)]);
+    expect(titles((await show(FRI, FRI, db([entry(1, {}, EMOJI)]))).block)).toEqual(["x".repeat(159)]);
     expect(await show(FRI, FRI)).toEqual({ block: null, data: { available: false, message: NONE } });
   });
   it("refuses days that are no days, and never says that there is none when the read failed", async () => {
