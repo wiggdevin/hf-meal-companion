@@ -1,61 +1,91 @@
+import { REPLY_MAX_SENTENCES } from "@/lib/coach/turn";
+
 /** What a reply says about a post. The coach cannot publish, so with no card behind it "I posted it" is never true. */
 const APP = "(?:the\\s|your\\s)?(?:community|instagram|facebook|tiktok|whatsapp|threads|feed)\\b", MEAL = "photos?|pictures?|pics?|meals?|breakfast|lunch|dinner|snacks?|recipes?";
 /** They asked for a post, or said yes when the coach offered one: then also "shared", "it's up" and "it's in Community" are about it. */
 const ASKED = new RegExp(`\\bpost(?:s|ed|ing)?\\b(?![\\s-]?(?:work|train|exercise|ride|run|race|gym|meal))|\\b(?:publish|upload)(?:es|s|ed|ing)?\\b|\\b(?:community|instagram|facebook|tiktok)\\b|\\bshar(?:e|ing)\\b.*\\b(?:${MEAL})\\b`, "i");
-const ABOUT = /\b(?:your (?:\w+ )?(?:post|photo|picture)|community|instagram|facebook|tiktok)\b/i;
+const ABOUT = /\b(?:your (?:\w+ )?(?:post|photo|picture)|community|instagram|facebook|tiktok|(?:posted|published|shared) (?:to|in|on|with) (?:your|the))\b/i;
 const OUT = "(?:posted|published|shared|uploaded)\\b";
 /** "I have just", as in "I have just posted it". */
-export const NOW = "(?:\\s(?:been|now|already|just|all|also|successfully|(?:went|gone) ahead and))*", ME = `\\b(?:I|we)(?:['’]ve|\\shave)?${NOW}\\s`;
+const NOW = "(?:\\s(?:been|now|already|just|all|also|successfully|(?:went|gone) ahead and))*";
+export const ME = `\\b(?:I|we)(?:['’]ve|\\shave)?${NOW}\\s`;
 const IT = `\\b(?:it|that|this|everything|(?:your|the)\\s(?:[\\w'’-]+\\s){0,3}?(?:posts?|${MEAL}))(?:['’]s|\\s(?:is|are|was|were|has|have|got|went))${NOW}\\s`;
 /** "The photo is uploaded when you log the meal" and "it's up to you" say nothing of the kind, nor does a weight that is "up 0.4 kg". */
-const LATER = "(?![^,;]*\\b(?:when|once|if|after|until|only|automatically|with your|by)\\b)", MORE = "(?!\\s+(?:to|of|from|by|at|since|this|over|about|around|a|slightly|compared|\\d))";
+const LATER = "(?![^,;]*\\b(?:when|once|if|after|until|only|automatically|with your (?:meal|log)|by)\\b)", MORE = "(?!\\s+(?:to|of|from|by|at|since|this|over|about|around|next|a|slightly|compared|\\d))";
 const any = (...claims: string[]) => new RegExp(claims.join("|"), "i");
-const I_DID = any(`${ME}${OUT}(?!\\s+(?:some|a few|my)\\b)`, `${ME}(?:added|sent|submitted|put|pushed)\\b[^,;]*\\b(?:to|in|on)\\s${APP}`, "\\b(?:I|we)\\sdid\\s(?:post|publish|share|upload)\\b", `${IT}(?:put|added|sent)\\s(?:to|in|on)\\s${APP}`);
-const IS_OUT = any(`${IT}${OUT}${LATER}`, `${IT}(?:gone\\s)?(?:live|up|out)\\b${MORE}`, `${IT}(?:in|on)\\s${APP}`, `^\\W*(?:(?:now|just|already)\\s)?${OUT}\\s*(?:$|(?:to|in|on|it|that|your)\\b)`,
+const I_DID = any(`${ME}${OUT}(?!\\s+(?:some|a few|my)\\b)`, `${ME}(?:added|sent|submitted|put|pushed)\\b[^,;]*\\b(?:to|in|on)\\s${APP}`, `${ME}(?:pressed|tapped|hit|clicked)\\s(?:the\\sbutton|publish|share)\\b`, `${ME}handled\\s(?:the|your)\\spost\\b`, "\\b(?:I|we)\\sdid\\s(?:post|publish|share|upload)\\b", `${IT}(?:put|added|sent)\\s(?:to|in|on)\\s${APP}`);
+const IS_OUT = any(`${IT}${OUT}${LATER}`, `${IT}(?:gone\\s)?(?:live|up|out)\\b${MORE}`, `${IT}(?:in|on)\\s${APP}`, `${IT}(?:visible|on\\sits\\sway)\\b`, `^\\W*(?:(?:now|just|already)\\s)?${OUT}\\s*(?:$|(?:to|in|on|it|that|your)\\b)`,
   `^\\W*(?:now\\slive|live\\s(?:now|in\\s${APP}))`, "\\bcan\\s(?:(?:now|already)\\ssee\\s(?:it|your)\\b|see\\s(?:it|your\\s\\w+)\\s(?:now|already)\\b)");
 const ON_CARD = any(`${IT}(?:(?:ready|waiting)\\s)?on\\sthe\\scard\\b`);
 export const NOT = /\b(?:not|never|nothing|cannot|no|once|until|before|when|after|if|who|they|others?)\b|n['’]t\b/i;
 /** These need no question about a post. */
 const DONE = /^(?:\W|\b(?:done|ok(?:ay)?|all set|yes|great|sure|and|its?|s|i|ve|have|has|been|is|just|already|now|went|ahead)\b)*(?:posted|published)(?:\W*$|\s+(?:it|that|this|them|your)\b)/i;
-/** "I tapped Publish": then it can be live, and only "I posted it" is still false. */
-const TOLD = /\bI(?:['’]ve|\s(?:have|just|already))*\s(?:tapped|pressed|hit|clicked|published|posted|shared|did)\b|^\W*(?:tapped|pressed|published|posted)\b|^\W*did it\W*$/i;
-export const GO = /^\W*(?:yes|yep|yeah|sure|ok(?:ay)?|please|go|do (?:it|that)|perfect|great|looks good|sounds good)\b/i;
+const BUTTON = "(?:tapped|pressed|hit|clicked)\\s(?:on\\s)?(?:the\\s)?[\"“'‘]?(?:publish|share|post)\\b", THE_POST = `(?:it|that|this|(?:my|the)\\s(?:[\\w'’-]+\\s)?(?:posts?|${MEAL}))\\b`;
+/** "I tapped Publish": then it can be live, and only "I posted it" is still false. "I hit my protein goal" says nothing of the kind. */
+const TOLD = any(`\\bI(?:['’]ve|\\s(?:have|just|already|did))*\\s(?:${BUTTON}|(?:published|posted|shared)(?:\\s${THE_POST}|\\W*$))`, `^\\W*(?:just\\s|already\\s)?(?:${BUTTON}|(?:published|posted)(?:\\sit)?\\W*$)`, "^\\W*(?:I\\s)?did(?:\\sit)?\\W*$");
+/** "Post my lunch", not "my post" or "did it post?". */
+const ASKS_FOR = /(?<!\b(?:my|your|the|an?|this|that|it|last|next)\s(?:\w+\s)?)\b(?:post|publish|share|upload)\b(?![\s-]?(?:work|train|exercise|ride|run|race|gym|meal))/i;
+/** "Is it live?", "did it work?", "did you post it?": then "Yes!" says that it is out. */
+const STILL = "(?:\\s(?:now|already|really|actually|been|just))*", END = `(?=\\W*(?:$|[.?!]|(?:yet|now|already|there|for|with|and|or)\\b|(?:in|on|to)\\s${APP}))`;
+const IS_IT_OUT = any(`\\b(?:is|are|was|were|has|have)\\s${THE_POST}${STILL}\\s(?:live|up|out|online|visible|there|(?:gone\\s)?(?:live|up|out|through)|${OUT})${END}`,
+  `\\bdid\\s${THE_POST}${STILL}\\s(?:work|post|publish|share|upload|go\\s(?:live|up|out|through)|get\\s${OUT})${END}`, `\\b(?:did|have)\\syou${STILL}\\s(?:post|publish|share|upload)(?:ed|d)?\\s${THE_POST}`,
+  `\\bcan\\s(?:everyone|everybody|they|people|others|friends|my\\s\\w+)${STILL}\\ssee\\s${THE_POST}`);
+const YES = /^\W*(?:yes|yep|yeah|yup|sure|of course|absolutely|correct|it (?:is|did|has|was|does)|I did|they (?:can|do))\b(?![^.]*\b(?:once|when|after|if|not|tap|card)\b)/i;
+export const GO = /^\W*(?:yes|yep|yeah|sure|ok(?:ay)?|please|go|do (?:it|that)|perfect|great|looks good|sounds good|thanks|thank you|thx|cool|nice|awesome)\b/i;
 export const words = (text: string) => (text.match(/[\p{L}\d'’]+/gu) ?? []).length;
 
-/** The words under a post card are always these: the card has the post, and only their tap publishes or shares it. */
-export const postReady = ({ place }: { place?: "other" }) => `Your post is on the card: change what you like. Nothing is posted until you tap ${place ? "Share" : "Publish"}.`;
+/** Each of these lines is one sentence, so that a reply has room for the rest of the answer.
+ *  The words under a post card are always these: the card has the post, and only their tap publishes or shares it. */
+export const postReady = ({ place }: { place?: "other" }) => `Your post is on the card: change what you like, and nothing is posted until you tap ${place ? "Share" : "Publish"}.`;
 export const POST_CORRECTION = "SYSTEM: You cannot publish, nothing is posted, and no card has a post. If they asked for a post, call draft_post to put it on a card. If they asked something else, answer that, and say nothing about posting.";
-export const NOT_POSTED = "I have not posted anything. I can write a post, and you publish it with a tap.";
+export const NOT_POSTED = "I have not posted anything: I can write a post, and you publish it with a tap.";
 /** With a post on a card further up. */
 export const CARD_CORRECTION = "SYSTEM: You cannot publish, and you cannot see if their post is out. It is on a card in this chat: only their tap on it publishes it, and it says \"Published\" when it is in Community. Answer again without saying that it is posted. Call draft_post only if they want another post or a change.";
-export const ON_THE_CARD = "Your post is on the card further up. Only your tap posts it, and it says \"Published\" when it is in Community.";
+export const ON_THE_CARD = "Your post is on the card further up: only your tap posts it, and it says \"Published\" when it is in Community.";
 
 /** What the person said now, what the coach said before that, and if the chat has a post on a card already. */
 export type PostTalk = { said: string; before?: string | null; card?: boolean };
+const OURS = [postReady({}), postReady({ place: "other" }), NOT_POSTED, ON_THE_CARD];
 /** Our own line about a post is not a question about one, or all that follows it would be. A bare "yes" after it is about the post. */
 function isAbout({ said, before }: PostTalk, text: string): boolean {
-  const ours = GO.test(said) && words(said) <= 4 ? [] : [postReady({}), postReady({ place: "other" }), NOT_POSTED, ON_THE_CARD];
+  const ours = GO.test(said) && words(said) <= 4 ? [] : OURS;
   return ASKED.test(`${ours.reduce((rest, line) => rest.replace(line, ""), before ?? "")}\n${said}`) || ABOUT.test(text);
 }
 export function claimsPosted(text: string, talk: PostTalk): boolean {
-  const told = TOLD.test(talk.said), about = isAbout(talk, text), claims = told ? [I_DID] : talk.card ? [I_DID, IS_OUT] : [I_DID, IS_OUT, ON_CARD];
-  return text.split(/[.!?\n]+/).some((said) => (!told && DONE.test(said)) || (about && said.split(/[,;:–—]/).some((part) => claims.some((form) => {
+  const told = TOLD.exec(talk.said), theySay = told !== null && !ASKS_FOR.test(talk.said.replace(told[0], " "));
+  const asksIfOut = !theySay && IS_IT_OUT.test(talk.said) && (ASKED.test(talk.said) || OURS.some((line) => talk.before?.includes(line)));
+  const about = asksIfOut || isAbout(talk, text), claims = theySay ? [I_DID] : talk.card ? [I_DID, IS_OUT] : [I_DID, IS_OUT, ON_CARD];
+  return text.split(/[.!?\n]+/).some((said) => (!theySay && DONE.test(said)) || (asksIfOut && YES.test(said)) || (about && said.split(/[,;:–—]/).some((part) => claims.some((form) => {
     const claim = form.exec(part.trim()); return claim !== null && !NOT.test(part.trim().slice(0, claim.index));
   }))));
 }
 
-const POSTISH = new RegExp("\\b(?:post(?![\\s-]?(?:work|train|exercise|ride|run|race|gym|meal))|publi|foto|compart|upload|communit|comunid|instagram|facebook|tiktok|whatsapp|caption)", "i");
-/** "Any card works" and "the photo shows rice" can be the answer. "Your photo is on the card" and "it's live" are about the post. */
-const PERHAPS = /\b(?:photos?|pictures?|pics?|cards?|live|feed|threads|friends|followers|everyone)\b/i, THE_POST = /\b(?:I|it|they|your (?:\w+ )?(?:photos?|pictures?|pics?))\b|^\W*live\b/i;
-/** Sentences with no other words than these say only that something went out: "Done!", "Off it goes to all your people". */
-const EMPTY = new Set("a ago all already and are at away been can done enjoy everything for go goes gone great have here i i'm i've is it it's just minute now of off okay ok on our out people perfect ready see sent set so sure that that's the there they to went you you're your".split(" "));
-const isEmpty = (said: string) => (said.toLowerCase().replace(/’/g, "'").match(/[\p{L}\d']+/gu) ?? []).every((word) => EMPTY.has(word));
-/** `line` is what is true about the card. It comes first, because a long answer is cut at its end. The rest is what they asked besides:
- *  no sentence that says nothing, none that `drop` finds, and no bare "Yes" when all they asked is `about` the card. */
-export function besideCard(text: string, asked: string, line: string, about: RegExp, drop: (said: string) => boolean): string {
-  const alone = !asked.split(/[.!?,;()\n]+|\band\b/).some((part) => words(part) > 2 && !about.test(part));
-  const kept = text.split(/(?<=[.!?])\s+|\n+/).map((said) => said.trim()).filter((said) => !isEmpty(said) && !(alone && /^\W*(?:yes|no)\W*$/i.test(said)) && !drop(said));
-  return [line, ...kept.slice(0, 4)].join(" ");
+const POSTISH = new RegExp("\\b(?:post(?:s|ed|ing)?\\b(?![\\s-]?(?:work|train|exercise|ride|run|race|gym|meal|op\\b|surg|partum|natal))|publish\\w*|share|upload\\w*|community|instagram|facebook|tiktok|whatsapp|caption)", "i");
+/** A sentence with no other words than these says nothing besides the card: "Done!", "Off it goes to all your people". */
+const ONLY = new Set(`a added ago ahead all already and are at away been can care consider done enjoy everything for go goes gone great have here i i'm i've in is it it's just minute now of off okay ok on our out
+  people perfect ready see sent set so sure that that's the there they to took went when with you you're your below card cards tap`.split(/\s+/));
+/** With these, it is only about the post: "Your photo is on the card". */
+const POST_ONLY = new Set("caption community everybody everyone everywhere facebook feed followers friends instagram live photo photos pic picture pictures post posted posts publish published put share shared tiktok whatsapp".split(" "));
+/** Words about the card that the line before them says already, and the same in Spanish. */
+const REPEATS = /\b(?:tap publish|on the card|caption|your (?:\w+ )?post)\b|\b(?:publi(?:cad|car|qu|é)|compart|comunidad)/i;
+/** A sentence that can matter for their health is never left out for a word in it. */
+const CARE = /\b(?:doctor|pharmacist|clinician|dietitian|nurse|hospital|emergency|911|112|medic\w*|allerg\w*|pain|hurts?|symptoms?|surgery|pregnan\w*|breastfeed\w*|kidneys?|liver|heart|side effects?|not|never|avoid|stop|no)\b|n['’]t\b/i;
+/** What is known about a card: which words of a question are about it, and which sentences beside it are false, repeat it, or say nothing. */
+export type CardTalk = { about: RegExp; isClaim: (said: string) => boolean; repeats: RegExp; only: ReadonlySet<string> };
+/** `line` is what is true about the card. It comes first, because a long answer is cut at its end. The rest is what they asked besides: only what says that it is done, or nothing but words about the card, goes. */
+export function besideCard(text: string, asked: string, line: string, { about, isClaim, repeats, only }: CardTalk): string {
+  const parts = asked.match(/[^.!?,;()\n]+[.!?,;()\n]*/g) ?? [], other = parts.flatMap((part) => part.split(/\band\b/)).some((part) => !about.test(part) && (words(part) > 2 || (part.includes("?") && !/^\W*(?:please|pls|thanks?|now|today|ok(?:ay)?)\W*$/i.test(part))));
+  const isOnly = (said: string) => (said.toLowerCase().replace(/’/g, "'").match(/[\p{L}\d']+/gu) ?? []).every((word) => ONLY.has(word) || only.has(word));
+  const kept = text.split(/(?<=[.!?])\s+|\n+/).map((said) => said.trim()).flatMap((said) => {
+    if (OURS.includes(said)) return [said];
+    if (isOnly(said) || (!other && words(said) < 5 && (YES.test(said) || /^\W*no\W*$/i.test(said)))) return [];
+    if (!isClaim(said)) return repeats.test(said) && !CARE.test(said) ? [] : [said];
+    const rest = said.split(/(?<=[,;–—]\s)|\s(?=(?:and|but)\s)/).filter((part) => !isClaim(part)).join(" ").replace(/\s+/g, " ").replace(/^(?:and|but|so)\s/i, "").replace(/[\s,;–—.]+$/, "");
+    return CARE.test(rest) ? [`${rest.charAt(0).toUpperCase()}${rest.slice(1)}${/[!?]$/.test(rest) ? "" : "."}`] : [];
+  });
+  // A reply holds this many sentences. When there are more, the last ones that are not about their health go.
+  for (let i = kept.length - 1; kept.length > REPLY_MAX_SENTENCES - 1 && i >= 0; i -= 1) if (!CARE.test(kept[i])) kept.splice(i, 1);
+  return [line, ...kept.slice(0, REPLY_MAX_SENTENCES - 1)].join(" ");
 }
-export const besidePost = (text: string, asked: string, line: string): string => besideCard(text, asked, line, POSTISH,
-  (said) => POSTISH.test(said) || (PERHAPS.test(said) && THE_POST.test(said)) || claimsPosted(said, { said: "post it" }));
+const POST_TALK: CardTalk = { about: POSTISH, isClaim: (said) => claimsPosted(said, { said: "post it" }), repeats: REPEATS, only: POST_ONLY };
+export const besidePost = (text: string, asked: string, line: string): string => besideCard(text, asked, line, POST_TALK);

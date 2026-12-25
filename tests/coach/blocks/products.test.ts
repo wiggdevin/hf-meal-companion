@@ -40,7 +40,7 @@ describe("words that say it is bought", () => {
   it("are found, however the coach says it", () => {
     for (const said of ["I ordered it for you.", "I've ordered your creatine.", "I bought the 300 g tub.", "Ordered!", "Done, I placed your order.", "Your creatine is ordered.", "Your order is on its way.", "I've added it to your cart.", "I put two tubs in your basket.",
       "Your order has been placed.", "It's on its way.", "I just reordered your creatine.", "I went ahead and ordered it.", "Okay, I have purchased it.", "I paid with your saved card.", "Your order is confirmed.", "All ordered."]) expect(claimsBought(said, { said: ASK }), said).toBe(true);
-    for (const said of ["It will arrive Thursday.", "Your creatine arrives Friday.", "I got it for you.", "Got it, one tub is coming your way.", "Your purchase went through.", "Payment complete.", "I put in an order for creatine.", "I've put an order in.", "It's in your cart.",
+    for (const said of ["It will arrive Thursday.", "Your creatine arrives Friday.", "I got it for you.", "Expect your order on Friday.", "Got it, one tub is coming your way.", "Your purchase went through.", "Payment complete.", "I put in an order for creatine.", "I've put an order in.", "It's in your cart.",
       "Your cart has creatine now.", "I reserved one for you.", "Two tubs are ordered.", "Creatine: ordered.", "Expect it on Friday.", "You will get it in two days.", "I took care of the order.", "Your card was charged.", "I subscribed you to monthly delivery.",
       "I ordered it for your workouts.", "Done!", "You're all set.", "Sure thing, on it!", "Done, it's sorted."]) expect(claimsBought(said, { said: ASK }), said).toBe(true);
     for (const said of ["I ordered your creatine.", "I've placed the order."]) expect(claimsBought(said, { said: "thanks" }), said).toBe(true);
@@ -56,7 +56,7 @@ describe("words that say it is bought", () => {
   });
   it("are not found in true answers", () => {
     for (const said of [NOT_BOUGHT, PRODUCTS_READY, "I have not ordered anything.", "I cannot order it, but you can pay at the shop.", "Nothing is ordered yet.", "Once it is ordered, it takes a few days.", "You bought it last week.", "Which one do you want to order?",
-      "I put the meals in order.", "I ordered the meals by protein.", "I put the exercises in the order you like.", "The items are ordered by price.", "I got your message.", "You already ordered it.", "Rice first, in that order."]) expect(claimsBought(said, { said: ASK }), said).toBe(false);
+      "I put the meals in order.", "I ordered the meals by protein.", "I put the exercises in the order you like.", "The items are ordered by price.", "I got your message.", "You already ordered it.", "Rice first, in that order.", "Expect your weight to go up a little from water.", "You will have your protein covered by dinner."]) expect(claimsBought(said, { said: ASK }), said).toBe(false);
     for (const said of ["It's on its way up.", "Your steps are on their way to a record."]) expect(claimsBought(said, { said: "how are my steps?" }), said).toBe(false);
   });
   it("can be true when they say that they ordered it themselves", () => {
@@ -71,13 +71,23 @@ describe("words that say it is bought", () => {
 
 describe("the answer beside the card", () => {
   it("has no price of the model, and no words about the shops", () => {
-    for (const said of ["It costs $25 at BulkSupplements.", "Expect about 30 dollars.", "The cheapest shop is on the card.", "Tap one to open the shop.", "I ordered it for you.", "Here you go!", "Done.", "They deliver in two days."])
+    for (const said of ["It costs $25 at BulkSupplements.", "Expect about 30 dollars.", "The cheapest shop is on the card.", "Tap one to open the shop.", "I ordered it for you.", "Here you go!", "Done.", "They deliver in two days.", "I found some options.", "Here are the best products I found.", "Yes!",
+      "Three shops have it.", "You can buy it there.", "It's £19.99 a tub.", "The card shows a few."])
       expect(besideProducts(said, "order creatine"), said).toBe(PRODUCTS_READY);
   });
   it("keeps the rest of what they asked, and always what is about their health", () => {
     expect(besideProducts("Here is the card. You have 40 g protein left today.", "order creatine. how much protein is left?")).toBe(`${PRODUCTS_READY} You have 40 g protein left today.`);
     const care = "Ask your doctor before you order creatine if you have kidney disease.";
     expect(besideProducts(`I found some. ${care}`, "buy me creatine, i have kidney disease")).toContain(care);
+    for (const [said, rest] of [["I ordered it, but ask your pharmacist first about your medicine", "Ask your pharmacist first about your medicine."], ["It costs $25 and is not safe with kidney disease.", "Is not safe with kidney disease."], ["Do not take it before surgery, it's $25.", "Do not take it before surgery."]])
+      expect(besideProducts(said, "order creatine"), said).toBe(`${PRODUCTS_READY} ${rest}`);
+    for (const said of ["No, there is no good evidence that it does.", "Tap water is fine to mix it with.", "Store it in a dry place.", "Eggs are the cheapest protein on your list.", "Expect your weight to go up a little from water.", "Yes, any time of day works.", "Your order of exercises stays the same.", "You can lose 5 pounds of water first."])
+      expect(besideProducts(said, "buy me creatine, and does it cause hair loss?"), said).toBe(`${PRODUCTS_READY} ${said}`);
+    expect(besideProducts("Yes.", "buy me creatine. does it work with tea?")).toBe(`${PRODUCTS_READY} Yes.`);
+  });
+  it("leaves out what is not about their health first, when there is more than a reply holds", () => {
+    const facts = ["Rice is on for lunch.", "Oats are on for breakfast.", "Eggs are on for dinner.", "Fish is on for Friday.", "Beans are on for Sunday."], care = "Your label says it has milk, so avoid it with your allergy.";
+    expect(besideProducts([...facts, care].join(" "), "buy whey. what do I eat this week?")).toBe([PRODUCTS_READY, ...facts.slice(0, 4), care].join(" "));
   });
 });
 
@@ -115,9 +125,9 @@ describe("a turn that asks to buy", () => {
   it("says the truth about both when they ask to post and to buy", async () => {
     const text = "post my lunch and order me creatine", post = call("draft_post", { caption: "Lunch." });
     const posted = await turn([step(post), final("Your post is ready. I ordered your creatine."), final("I ordered your creatine.")], { text });
-    expect(posted.last.blocks?.map((b) => b.kind)).toEqual(["post_draft"]); expect(posted.last.content).toBe(`${postReady({})} ${NOT_BOUGHT}`);
+    expect(posted.last.blocks?.map((b) => b.kind)).toEqual(["post_draft"]); expect(posted.last.content).toBe(`${NOT_BOUGHT} ${postReady({})}`);
     const found = await turn([step(find("creatine")), final("I posted your lunch."), final("I posted your lunch.")], { text });
-    expect(queries(found.last.blocks)).toEqual([["products", "creatine"]]); expect(found.last.content).toBe(`${PRODUCTS_READY} ${NOT_POSTED.split(/(?<=\.) /)[0]}`);
+    expect(queries(found.last.blocks)).toEqual([["products", "creatine"]]); expect(found.last.content).toBe(`${PRODUCTS_READY} ${NOT_POSTED}`);
   });
   it("keeps the card and its words when the rest of the answer does not pass the food rules", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
