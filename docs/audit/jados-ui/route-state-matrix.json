@@ -5,14 +5,14 @@
   "baselineCommit": "90136a9",
   "date": "2026-12-12",
   "counts": {
-    "routes": 26,
+    "routes": 27,
     "shellAndError": 4,
     "staticGuidePages": 4,
     "navigationDocksAndTabs": 6,
     "jadosSurfaces": 18,
     "sheetsDialogsAndOverlays": 46,
     "featureFlags": 21,
-    "total": 125,
+    "total": 126,
     "legacyOrDuplicate": 17,
     "unreachableInProduction": 15
   },
@@ -397,6 +397,21 @@
       "featureFlags": ["HEALTH_INGEST_ENABLED", "ESTIMATOR_ENABLED", "NEXT_PUBLIC_ESTIMATOR_UI"],
       "a11yNotes": "PageTitle h1 present; MotionConfig reducedMotion='user'",
       "evidence": ["app/train/page.tsx", "app/train/TrainView.tsx"]
+    },
+    {
+      "id": "UI-126",
+      "category": "route",
+      "path": "app/chefs/apply/page.tsx",
+      "route": "/chefs/apply",
+      "howReached": "Direct address; the chef list links to it",
+      "statesPresent": ["loading", "form", "waiting", "listed", "paused", "declined", "error", "access-off"],
+      "verificationStatus": "present",
+      "targetHome": "Shop",
+      "legacyDuplicateUnreachable": "none",
+      "legacyNotes": "One question at a time, saved after each; later the chef's own listing",
+      "featureFlags": ["CHEF_PARTNERS_ENABLED"],
+      "a11yNotes": "Focus moves to the h2 of each step; errors are role='alert'",
+      "evidence": ["app/chefs/apply/page.tsx", "components/chefs/ChefApply.tsx"]
     },
     {
       "id": "UI-025",

@@ -56,6 +56,11 @@ export default function PrivacyNotice({ deletionEnabled }: { deletionEnabled: bo
         Some of it, such as your meals, is also kept on your phone so the app works offline.
         When the app crashes it sends an error code, the screen and the app version, with no account details.
       </p>
+      <p className={CAPTION}>
+        If you apply as a chef, the people who check chefs read your application once you sent it, and any change you
+        save after that. Other people see your listing once it is approved.
+        A chef does not see who asked for their contact or who reported a problem.
+      </p>
     </Section>
     <Section title="Health information">
       <ul className={LIST}>{HEALTH_ITEMS.map((item) => <li key={item}>{item}</li>)}</ul>
