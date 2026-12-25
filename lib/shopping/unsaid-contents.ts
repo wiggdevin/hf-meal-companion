@@ -28,7 +28,7 @@ const KITCHEN = "(?:water|drinking|sports?|gym|blender)\\s(?:bottles?|jugs?)|fla
 const VESSELS = "(?:bento|lunch)\\s(?:box(?:es)?|bags?)|(?:muffin|cake|loaf|bread|pie|springform|bundt)\\s(?:tins?|pans?|trays?)|storage\\s(?:tins?|box(?:es)?|bags?|bowls?|jars?|baskets?|containers?)|(?:cake|muffin|ice|baking)\\sm(?:ou)?lds?";
 const MADE_OF = "silicone|non-?\\s?stick|(?:carbon\\s|stainless\\s)?steel|stainless|metal|alumini?um|cast\\siron|glass|ceramic|plastic|bamboo|wood(?:en)?|bpa[\\s-]free|leak-?\\s?proof|insulated|empty";
 const GEAR_WORDS = `${EVERYDAY}|${MADE_OF}|(?:sets?|packs?)\\sof\\s\\d+|\\d+[\\s-]?(?:packs?|pcs?|pieces?|pairs?|cups?|ct|count)|${VOLUME}|\\d+(?:[.,]\\d+)?(?:\\s|-)?(?:in|inch(?:es)?|cm|mm|m|ft|feet|w|watts?|k|v|compartments?|tiers?|speeds?)?|with|and|for|by|x|xx?[sl]|[sml]|small|large|medium|mini|sets?|pairs?|cups?|one|two|black|white|blue|navy|red|green|gr[ae]y|silver|gold|pink|purple|orange|yellow|beige|brown|men(?:['’]?s)?|women(?:['’]?s)?|unisex|kids?(?:['’])?|adults?|adjustable|non-?\\s?slip|anti-?\\s?slip|thick|extra|wide|narrow|mouth|heavy|light|lightweight|duty|portable|fold(?:able|ing)|collapsible|waterproof|breathable|reusable|washable|professional|pro|classic|compact|home|kitchen|gym|fitness|sports?|training|workout|exercise|weight-?\\s?lifting|power-?\\s?lifting|running|cycling|yoga|pilates|crossfit|boxing|hiking|swimming|speed|hex|olympic|rubber|neoprene|fabric|vinyl|cork|foam|high|density|low|nylon|leather|cotton|wool|silk|digital|electric|smart|wireless|bluetooth|door-?\\s?way|wall|mounted|indoor|outdoor|hand|grips?|handles?|lids?|straws?|straps?|stands?|racks?|wheels?|carry(?:ing)?\\s(?:bag|case|strap)|mixing\\sball|wire\\swhisk|storage|compartments?|waist(?:ed)?|seamless|long|short|sleeves?|soft|buttery\\ssoft|hydro|chest|compression|padded|gel\\s(?=padded|boxing)|swim|deep\\stissue|legs?|glutes|bowls?|us|uk|eu|plug|tpe`
-  + "|nike|adidas|asics|puma|reebok|brooks|garmin|fitbit|polar|manduka|trx|ninja|philips|cosori|tefal|kitchenaid|cuisinart|oxo|pyrex|vitamix|nutribullet|lodge";
+  + "|nike|adidas|asics|puma|reebok|brooks|garmin|fitbit|polar|manduka|trx|ninja|philips|cosori|tefal|kitchenaid|cuisinart|oxo|pyrex|vitamix|nutribullet|lodge|blender-?\\s?bottle|bowflex|hoka|saucony|yeti|contigo|hydro\\sflask";
 const A_THING = has(`${SPORT}|${KITCHEN}`), A_WEIGHT = has(WEIGHTS), A_VESSEL = has(VESSELS), OF_THIS = has(MADE_OF), OF_THINGS = only(`${SPORT}|${KITCHEN}|${VESSELS}`), OF_GEAR = only(GEAR_WORDS), HEAVY = only(MASS), BY_WEIGHT = has(MASS), A_SPORT = has(BRANDED), OF_SPORT = only(BRANDED);
 /** What makes a thing something to eat, also as a flavour: "Protein Bites", "Dumbbell Gummies". */
 const EATEN = "\\w*breads?|toast|buns?|rolls|bagels?|pretzels?|crackers?|crisps|chips|popcorn|puffs|pasta|noodles?|ramen|pizzas?|dumplings?|tacos?|waffles?|\\w*cakes?|muffins?|brownies?|cookies?|biscuits?|wafers?|do(?:ugh)?nuts?|pastr(?:y|ies)|pies?|tarts?|flour|dough|batter|mix(?:es)?|granola|muesli|cereals?|oats?|oatmeal|porridge|bars?|bites|chews|chewables?|gumm(?:y|ies)|jell(?:y|ies)|cand(?:y|ies)|lollipops?|sweets?|sour|choco\\w*|cocoa|caramels?|fudge|toffees?|marzipan|liquorice|licorice|truffles?|marshmallows?|desserts?|ice cream|yogh?urts?|cheeses?|milk|milkshakes?|shakes?|creamers?|cream|butter|spreads?|sauces?|dips?|soups?|seasonings?|spices?|syrups?|jams?|honey|drinks?|beverages?|juices?|punch|lemonade|teas?|whey|proteins?|powders?|supplements?|vitamins?|creatine|pre-?workout|isolate|gainer|snacks?|foods?|meals?|edible|flavou?r\\w*|vanilla|jerky|meats?|beef|chicken|fish|eggs?|fruits?|\\w*nuts?|almonds?|seeds?|beans?|(?:energy|isotonic)\\sgels?|gels|capsules|tablets|softgels|treats?|sandwich(?:es)?|baguettes?|scones?|shortbread|olives|croissants?|gyoza|sushi|seitan|tofu|tempeh|lattes?|mocha|brew";
@@ -37,12 +37,16 @@ const A_FOOD = new RegExp(`\\b(?:${EATEN})\\b`, "i");
 const FULL = new RegExp(`\\b(?:pre-?\\s?filled|(?:filled|packed) with|bundle|chef|freshly (?:made|baked|prepared)|delivered|gift\\s(?:tin|set|box)|just add water|ready (?:in|to\\s(?:drink|eat))|of protein|servings|samples?|sachets?|sandwich(?:es)?|baguettes?|scones?|truffles?|shortbread|charcuterie|cured meats|frozen|dinner for|layered|grazing|fudge|toppings|sprinkles|icing|dough balls|yeast|semolina|with (?:\\w+\\s){0,2}(?:mix|cand(?:y|ies)|sweets|chocolate|syrup|cookies))\\b|\\b(?:comes? with|includ(?:es?|ing)|free|contains?|inside|plus|bonus|gifts?|kit|(?<=^|[.!?:;]\\s?)with|with\\s(?:an?|our|some|both|two|three|four|\\d+))\\b(?:[:,]?\\s(?!for\\b|to\\b|recipes?\\b)[\\p{L}\\d'’-]+){0,6}?[:,]?\\s(?:${EATEN})\\b`, "iu");
 /** "Bamboo Bento Box": "Teriyaki tofu, rice and gyoza." */
 const A_MEAL = new RegExp(`\\b(?:${EATEN}|rice|tofu|sushi|gyoza|panettone|selection|dishes|menu)\\b`, "i");
+/** Words of sports gear that are food elsewhere: "a cream colour", "pull-up bars". */
+const OF_A_SHOE = /\b(?:mix|rolls|bars?|punch|powder|spread|cream|gel|buttery?(?=\s(?:soft|smooth))|energy)\b/gi;
+/** What a shop says of gear and hardly ever of food. A name that is only a brand says nothing, so one of these has to stand next to it. */
+const OF_GEAR_ONLY = /\b(?:shoes?|sneakers?|trainers|boots?|(?:out|mid|in)?soles?|cushion\w*|mesh|fabric|textile|cotton|polyester|nylon|spandex|elastane|leather|rubber|foam|eva|tpu|waterproof|breathable|non-?\s?slip|anti-?\s?slip|zip\w*|machine wash\w*|washable|unisex|wearing|runners?|joints|resistance|bluetooth|batter(?:y|ies)|steel|adjustable)\b/i;
 /** What a shop with sports gear also sells. */
-const A_TREAT = /\b(?:gifts?|hampers?|kits?|box|goodies|fuel|refuel|rations?|endurance|energy|hydration|samples?|menu|\d+\s?(?:packs?|pieces|servings)|oreo|reese['’]?s|snickers|ferrero|kinder|lindt|huel|clif|maurten|sis|tailwind|barebells|quest|pieces|lasagn[ae]|macarons?|\w*wafels)\b/i, TO_EAT = /\b(?:ingredients?|allergens?|calories|kcal|flavou?rs?|servings?|delicious|tasty|snacks?|nutrition(?:al)?)\b/i;
+const A_TREAT = /\b(?:gifts?|hampers?|kits?|box|goodies|fuel|refuel|rations?|endurance|energy|hydration|samples?|menu|\d+\s?(?:packs?|pieces|servings)|oreo|reese['’]?s|snickers|ferrero|kinder|lindt|huel|clif|maurten|sis|tailwind|barebells|quest|pieces|lasagn[ae]|macarons?|\w*wafels)\b/i, TO_EAT = /\b(?:ingredients?|allergens?|calories|kcal|flavou?rs?|servings?|delicious|tasty|snacks?|nutrition(?:al)?|shelf[\s-]life|freeze-?\s?dried)\b/i;
 /** Its own name says so. Or they looked for sports gear, where a name is often only a brand: "Nike Pegasus 41". */
 function notEaten([title, ...more]: readonly string[], query: string, about: string): boolean {
   const name = title.replace(/\bbuttery\s(?=soft\b)/i, " "), all = [name, ...more];
-  if (A_SPORT.test(query) && allKnown(query, OF_SPORT, OF_GEAR) && !TO_EAT.test(about) && !FULL.test(about) && !all.some((words) => A_FOOD.test(words) || A_TREAT.test(words) || BY_WEIGHT.test(words))) return true;
+  if (A_SPORT.test(query) && allKnown(query, OF_SPORT, OF_GEAR) && (A_SPORT.test(name) || OF_GEAR_ONLY.test(`${name} ${about}`)) && !TO_EAT.test(about) && !FULL.test(about) && !A_MEAL.test(about.replace(OF_A_SHOE, " ")) && !all.some((words) => A_FOOD.test(words) || A_TREAT.test(words) || BY_WEIGHT.test(words))) return true;
   return (A_THING.test(name) || (A_VESSEL.test(name) && OF_THIS.test(name))) && all.every((words) => allKnown(words, OF_THINGS, ...(A_WEIGHT.test(name) ? [HEAVY] : []), OF_GEAR)) && !FULL.test(about) && (A_THING.test(name) || !A_MEAL.test(about));
 }
 
@@ -64,6 +68,11 @@ const POURED = /\b(?:oil|water|vinegar|honey|syrup)$/i, COUNTED = /\b(?:eggs|wat
 const BESIDE_FOOD = `${EVERYDAY}|organic|natural|pure|raw|fresh|whole|large|bulk|non-gmo|free[\\s-]range|grass[\\s-]fed|bags?|jars?|bottles?|packs?`, SIZE = only(`${BESIDE_FOOD}|${MASS}|${VOLUME}|${COUNT}`), WEIGHED = only(`${BESIDE_FOOD}|${MASS}`);
 /** What a shop writes of a plain food only when more was done with it. */
 const MADE_WITH = /\b(?:bread(?:ed|ing)|batter(?:ed)?|\w*crumbs?|flour|dough|pies?|cakes?|cookies?|biscuits?|gelato|ice[\s-]cream|sorbet|cand(?:y|ies|ied)|choco\w*|cocoa|fudge|jerky|snacks?|snacking|smoked|cured|fried|crispy|crunchy|roasted|toasted|salted|sweetened|marinad\w*|marinat\w*|season\w*|sauces?|gravy|stuffed|filled|filling|dipped|coat(?:ed|ing)|covered|glazed?|drizzled|flavou?r\w*|infused|mix|blend(?:ed)?|whey|protein (?:powder|bars?)|instant|ready[\s-]to[\s-]eat|pre-?cooked|microwave\w*|kit|bites|truffles?|canned|tinned|broth|casseroles?|crust|rings|loaded|scotch|hand-?\s?made)\b/i;
+/** "Potatoes": "Au gratin, serves 4." But not "Perfect for soups and curry". */
+const A_DISH = /\b(?:gratin|mash(?:ed)?|(?:twice|stone)?-?\s?baked|cream(?:ed|y)|pudding|puffs?|crisps|chips|crackers?|granola|clusters|shortbread|lattes?|milk tea|spread|dips?|naan|gnocchi|benedict|scrambled|omelett?es?|genmaicha|bowls?|\w*bread|pasta|noodles|salad|soups?|serves \d+|side dish|steakhouse|bars?|balls|wraps?|rolls|sandwich(?:es)?|pizza|tacos?|burritos?|curry|stew|fritters?|latkes|hash|wedges|fries|croquettes|risotto|sushi|pilaf|paella|biryani|desserts?)\b/i, GOES_WITH = /\b(?:for|in|into|your|any|goes|great|perfect\w*|lovely|ideal|use[ds]?|add|serve|enjoy|recipes?|over|try|make|makes|with fish)\b/i;
+const isDish = (about: string) => about.split(/[.!?;|•]/).some((said) => A_DISH.test(said) && !GOES_WITH.test(said));
+/** Meat and fish count only when the shop calls them raw, and tells of nothing that was done with them. "Chicken Breast 1 lb" can be "fully cooked, with a Korean glaze". */
+const MEAT = /\b(?:chicken|beef|turkey|pork|lamb|steaks?|salmon|cod)\b/i, RAW = /\b(?:raw|uncooked)\b/i, DONE_TO_MEAT = /\b(?:cooked|heat(?:ed|ing)?|ready|bbq|barbecue|buffalo|cajun|korean|asian|style|rub(?:s|bed)?|braised|stout|ale|beer|meatballs?|burgers?|patt(?:y|ies)|nuggets|tenders|schnitzel|katsu|karaage|kiev|milanese|tempura|stuffing|sides|spic(?:y|ed)|sticky|hot|honey|with (?:\w+ )?(?:rice|fries|mac|noodles|pasta|potatoes))\b/i;
 /** The plain single food that this is, if it is one: "Brown Rice 5 lb", "Extra Virgin Olive Oil 500 ml". "Mango 6 pack" can be bars, and "Mango 500 ml" ice cream. */
 function plainName(title: string) {
   const without = (sizes: RegExp) => title.replace(/\bgluten[\s-]free\b/gi, " ").replace(sizes, " ").replace(/[\s,()–-]+/g, " ").trim(), all = without(SIZE), name = POURED.test(all) || COUNTED.test(all) ? all : without(WEIGHED);
@@ -72,7 +81,7 @@ function plainName(title: string) {
 /** "Mango" is also a taste of ice cream, so for that they have to look for a plain food themselves. */
 function plainFood([title, ...more]: readonly string[], query: string, about: string): readonly OpenFood[] | null {
   const found = plainName(title), its = only(title.match(/\p{L}+/gu)?.join("|") ?? "food");
-  return found && (found[2] || plainName(query)) && !WARNS.test(about) && !MADE_WITH.test(about) && more.every((words) => words === title || allKnown(words, SIZE)) && listsOnly(about, its, SIZE) ? found[1] : null;
+  return found && (found[2] || plainName(query)) && !WARNS.test(about) && !MADE_WITH.test(about) && !isDish(about) && (!MEAT.test(title) || (RAW.test(`${title} ${about}`) && !DONE_TO_MEAT.test(about.replace(/\buncooked\b/gi, " ")))) && more.every((words) => words === title || allKnown(words, SIZE)) && listsOnly(about, its, SIZE) ? found[1] : null;
 }
 
 /** Supplements by their name, and the foods that can be in one without a word of it. */
@@ -99,19 +108,36 @@ const OF_FORM = only(`${FORM}|${TASTES}|${SUPPLEMENT_WORDS}|${MASS}|${VOLUME}|${
 const PRESSED = has("tablets?|lozenges?|\\d+(?:[.,]\\d+)*\\s?(?:mg|mcg|µg|iu)");
 /** Oil in a soft capsule can be of soy or peanut, and its shell of fish. */
 const SOFT = has("soft-?\\s?gels?|gel\\s?caps|liquid"), OIL = has("omega[\\s-]?3s?|epa|dha|\\w+\\soil");
+/** More than the supplement: "5 g creatine and 20 g protein", "malted hot cocoa for better sleep". */
+const OF_A_SHAKE = /\d\s?g(?:rams?)?\s(?:of\s)?(?:[\w-]+\s){0,2}protein\b|\b(?:cocoa|chocolat\w*|choc|vanilla|caramel|cream(?:er|y)|cookies?|brownies?|lattes?|mocha|milkshakes?|malt\w*|dessert|cheesecake|butterscotch|toffee|custard|whey|casein|crunchy|bites?|chew(?:s|y|able)|gumm(?:y|ies)|bars?|gainer|pops|snacks?|treats?|cand(?:y|ies)|sweets|jelly)\b/i;
 function supplement(said: readonly string[], about: string): readonly OpenFood[] | null {
   const words = said.join(" | "), first = said[0].split(/[+&]|\b(?:with|plus|and)\b/i)[0], found = NAMED.filter(({ name }) => name.test(words)), extra = [...(/\bcollagen\b/i.test(words) ? [OF_COLLAGEN] : []), ...(/\belectrolytes?\b/i.test(words) ? [A_DRINK] : [])];
   // "Powder with Iron" does not say what the powder is, and oil becomes a powder with milk or starch.
   if (!found.some(({ name }) => name.test(first)) || (found.every(({ form }) => form) && !A_FORM.test(words)) || (OIL.test(words) && /\bpowders?\b/i.test(words)) || !allKnown(words, OF_PILLS, ...extra, OF_FORM)) return null;
   const listed = [...about.matchAll(LISTED)].map(([, list]) => list).join(" ");
-  if (/\b(?:lemon|lime|orange|cherry|berry|fruit|honey)\sdrops\b/i.test(words) || WARNS.test(about) || /\bready[\s-]to[\s-](?:drink|eat)\b/i.test(about) || !listsOnly(about, OF_FILLERS, OF_PILLS, ...extra, OF_FORM)) return null;
+  if (/\b(?:lemon|lime|orange|cherry|berry|fruit|honey)\sdrops\b/i.test(words) || WARNS.test(about) || /\bready[\s-]to[\s-](?:drink|eat)\b/i.test(about) || OF_A_SHAKE.test(about) || !listsOnly(about, OF_FILLERS, OF_PILLS, ...extra, OF_FORM)) return null;
   return [...[...found, ...NAMED.filter(({ name }) => name.test(listed))].flatMap(({ open }) => open), ...(SOFT.test(words) ? ["soy", "peanut", "fish"] as const : []), ...(/\binstant/i.test(about) ? ["soy"] as const : []), ...(PRESSED.test(words) && !A_LOOSE.test(words) && !SOFT.test(words) ? ["milk"] as const : []), ...(/\bcollagen\b/i.test(words) && /\b(?:multi|types?|complex|joint)\b/i.test(words) ? ["egg"] as const : [])];
 }
 
-/** The foods that can be in this product without a word of it. `said`: its title, then its flavour and options. `about`: what the shop writes of it. `promises`: what its name says that is not in it. */
-export function openIn({ said, query, about, promises }: { said: readonly string[]; query: string; about: readonly string[]; promises: string }): OpenFood[] {
+/** "This is not for people with celiac disease", also when the name says "gluten free": a trace is enough for them. "Does not contain wheat, so it is safe for celiacs" warns nobody. */
+const NOBODY = /\b(?:do(?:es)?(?:\snot|n['’]t)\s(?:contain|use|have)|not\sonly)\b/gi;
+const NOT = /\b(?:not|never|cannot|avoid|unsuitable|unsafe|risk|caution|beware|warning|discretion|consult|ask|contact|speak)\b|n['’]t\b/i, COELIAC = /\bco?eliacs?\b/i, ALLERGIC = /\ballerg(?:y|ies|ics?)\b/i, FREE_PLACE = /[\s-]free\s(?:\w+\s)?(?:environment|facilit(?:y|ies)|kitchens?|bakery|factory|zone)\b/i;
+const NEAR = /\bcross[\s-]?conta(?:m\w*|cts?)\b|\b(?:shared|same)\s(?:\w+\s)?(?:kitchens?|facilit(?:y|ies)|equipment|lines?|bakery|factory|fryers?|machines?)\b|\b(?:all|major|common|other|these|main|top\s\w+)\s(?:\w+\s)?allergens\b|\b(?:choose|select|pick|tick)\s(?:the\s|our\s)?(?:vegan|gf|\w+[\s-]free)\b/i, KEPT_AWAY = /\b(?:avoid|prevent|eliminat|no|none\sof|without|against|free\sfrom|free\sof)\w*\s(?:\w+\s){0,4}(?:cross|shared|same|allergens)\b/i, STILL = /\b(?:not|cannot|unable|guarantee|although|though|however|but|possib\w*|may|might|can|try|trying|best|still)\b|n['’]t\b/i;
+/** Whom the shop itself warns. That stands above what the name promises. */
+function warnedOf(about: readonly string[]): readonly OpenFood[] {
+  const out = new Set<OpenFood>();
+  for (const said of about.map(textOf).join(". ").split(/[.!?;|•]\s+/)) {
+    const words = said.replace(NOBODY, " "), warns = NOT.test(words);
+    if ((warns && (ALLERGIC.test(words) || FREE_PLACE.test(words))) || (NEAR.test(words) && (!KEPT_AWAY.test(words) || STILL.test(words)))) return ALL;
+    if (warns && COELIAC.test(words)) out.add("wheat");
+  }
+  return [...out];
+}
+
+/** `open`: the foods that can be in this product without a word of it. `warned`: those that the shop warns of, whatever the name says. `said`: its title, then its flavour and options. `about`: what the shop writes of it. `promises`: what its name says that is not in it. */
+export function openIn({ said, query, about, promises }: { said: readonly string[]; query: string; about: readonly string[]; promises: string }): { open: OpenFood[]; warned: readonly OpenFood[] } {
   const names = said.slice(0, 12).map((words) => words.slice(0, 300).trim()), text = about.map(textOf).join(" ");
-  if (!names.length || notEaten(names, query, text)) return [];
+  if (!names.length || notEaten(names, query, text)) return { open: [], warned: [] };
   const open = plainFood(names, query, text) ?? supplement(names, text) ?? ALL;
-  return LEFT_OPEN.filter(({ food, says }) => open.includes(food) && !says.test(promises)).map(({ food }) => food);
+  return { open: LEFT_OPEN.filter(({ food, says }) => open.includes(food) && !says.test(promises)).map(({ food }) => food), warned: warnedOf(about) };
 }
