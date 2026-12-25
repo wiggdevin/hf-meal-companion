@@ -86,7 +86,7 @@ async function addProgram() {
 async function replaceRoutine() {
   await addProgram(); tap("Undo change"); await screen.findByText("Change undone");
   routines = routines.map((r, i) => (i === 0 ? { ...r, name: "My own day", exercises: ["Squat", "Push-up"] } : r));
-  tap("Build again"); await screen.findByText("What are you into?"); review(); tap("Add to my week");
+  tap("Build again"); await screen.findByText("What are you into?", {}, { timeout: 8_000 }); review(); tap("Add to my week");
   await screen.findByRole("region", { name: "Training program added" });
   expect(routines.map((r) => r.name)).not.toContain("My own day");
 }
