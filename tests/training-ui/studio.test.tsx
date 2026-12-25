@@ -4,12 +4,12 @@ import { describe, expect, it } from "vitest";
 import IntervalTimer from "@/components/training/IntervalTimer";
 import { PROGRAM_DOC_KEY } from "@/lib/training/active-program";
 import { writeAccountItem } from "@/lib/device/account-storage";
-import { keepIntervalState, keepPlanDate } from "@/lib/training/device-prefs";
+import { keepIntervalState, keepPlanDate, readPlanDate } from "@/lib/training/device-prefs";
 import { localIsoDate } from "@/lib/settings/date";
 import { shiftCalendarDay, weekdayIndex } from "@/lib/today/calendar";
 import { buildProgramFromTemplate } from "@/lib/training/program-builder";
-import { addLater, addSet, button, chooseExercise, clock, EFFORT, figures, finishedLift, gone, h, held, inputVal, lift, live, noBtn, noText, openTrain, record, reopen, SAVED, seedSession, sees, sets,
-  setUp, tap, type, wait } from "./_harness";
+import { addLater, addSet, button, chooseExercise, clock, db, EFFORT, figures, finishedLift, gone, h, held, inputVal, lift, live, noBtn, noText, openTrain, pickUp, record, reopen, SAVED, seedSession, sees, sets,
+  setUp, signal, sync, tabletBegin, tap, type, USER_ID, wait } from "./_harness";
 
 setUp({ quiet: true });
 const STALE_TAP = /^This changed (in another tab|on your other device)/;
@@ -280,8 +280,17 @@ describe("LiveLift with a plan", () => {
     const today = localIsoDate(new Date()), on = (n: number) => weekdayIndex(shiftCalendarDay(today, n));
     const doc = buildProgramFromTemplate("strength-foundation", { today: shiftCalendarDay(today, -6), days: 2, weekdays: [on(1), on(3)] });
     writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(doc));
-    await openTrain(); fireEvent.click(await within(await screen.findByRole("region", { name: "Your week" })).findByRole("button", { name: "Thu, 11, Full Body A, planned" })); await tap("Do it today"); await sees("3 × 8–10 · rest 90 s"); expect(inputVal("Reps")).toBe("8");
-    await reopen(); await sees("3 × 8–10 · rest 90 s");
+    await signal("offline"); await openTrain(); fireEvent.click(await within(await screen.findByRole("region", { name: "Your week" })).findByRole("button", { name: "Thu, 11, Full Body A, planned" })); await tap("Do it today"); await sees("3 × 8–10 · rest 90 s"); expect(inputVal("Reps")).toBe("8");
+    expect(readPlanDate(h, (await live()).id)).toBe("2027-03-11"); await reopen(); await sees("3 × 8–10 · rest 90 s");
+  });
+  it("keeps to the day it counts for once the account has told of a lift that this phone did not hold, also offline", async () => {
+    const doc = buildProgramFromTemplate("strength-foundation", { today: "2027-03-01", days: 2, weekdays: [1, 5] }), title = doc.days[1].name;
+    const other = await tabletBegin(title); clock(40); await record(other.id, { type: "finish", baseRev: 2 }); await sync();
+    Object.assign(db.sessions(USER_ID)[0], { started_at: "2027-03-06T15:00:00Z", ended_at: "2027-03-06T15:40:00Z" }); // Last Saturday, so this one is for the next.
+    await pickUp("phone"); writeAccountItem(h, PROGRAM_DOC_KEY, JSON.stringify(doc));
+    const { id } = await seedSession("lift", () => [{ type: "details" as const, baseRev: 1, patch: { title } }, { type: "set_add" as const, setId: crypto.randomUUID(), exercise: "Goblet squat" }]);
+    await openTrain(); await sees("3 × 8–10 · rest 90 s"); await waitFor(() => expect(readPlanDate(h, id)).toBe("2027-03-13"));
+    await signal("offline"); await reopen(); await sees("3 × 8–10 · rest 90 s"); expect(inputVal("Reps")).toBe("8");
   });
   it("one that was started from its saved routine asks for what the day it counts for asks for", async () => {
     const doc = buildProgramFromTemplate("strength-foundation", { today: shiftCalendarDay(localIsoDate(new Date()), -6), days: 2, weekdays: [3, 5] });

@@ -81,6 +81,8 @@ describe("the sentence", () => {
   });
   it.each<[string, Parameters<typeof daySentence>[0], string | null]>([
     ["room before the meal", { workout: pending, meal: meal("18:30"), meals: "next", minutes: 1050 }, "There's time for Lower A before Bean stew at 6:30 pm."],
+    ["an easy run of the plan, which has no length", { workout: todaysWorkout({ name: "Easy run", kind: "run", minutes: null }, []), meal: meal("18:30"), meals: "next", minutes: 1045 }, "There's time for Easy run before Bean stew at 6:30 pm."],
+    ["the long one of the week takes longer", { workout: todaysWorkout({ name: "Easier long ride", kind: "ride", minutes: null }, []), meal: meal("18:30"), meals: "next", minutes: 1045 }, "Eat first: Bean stew at 6:30 pm. Then Easier long ride."],
     ["no room", { workout: pending, meal: meal("18:30"), meals: "next", minutes: 1080 }, "Eat first: Bean stew at 6:30 pm. Then Lower A."],
     ["the meal is overdue", { workout: pending, meal: meal("12:30"), meals: "next", minutes: 780 }, "Eat first: Bean stew. Then Lower A."],
     ["a meal the rules hold is neither named nor advised", { workout: pending, meal: held, meals: "next", minutes: 780 },
@@ -111,6 +113,7 @@ describe("food and sleep", () => {
     expect(easeOff({ workout: pending, sleep: 420, dynamic: dynamic({ recoveryState: "recovering" }) })).toContain("still recovering");
     expect(easeOff({ workout: pending, sleep: null, dynamic: null })).toBeNull();
     expect(easeOff({ workout: todaysWorkout(null, [ran]), sleep: 300, dynamic: null })).toBeNull();
+    expect(easeOff({ workout: todaysWorkout({ name: "Easy ride", kind: "ride", minutes: null }, []), sleep: 300, dynamic: null, offered: true })).toBe("Short night. Keep the pace easy.");
   });
   it("never says 60 minutes", () => { expect([359.6, 320].map(sleepText)).toEqual(["6 h 0 min", "5 h 20 min"]); });
   it("offers training food only for rest-day numbers nobody chose", () => {

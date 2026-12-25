@@ -7,6 +7,7 @@ import Notice from "@/components/ui/Notice";
 import { type AccountHandle } from "@/lib/device/account";
 import { localDateOf } from "@/lib/health/daily";
 import { localIsoDate, todayIso } from "@/lib/settings/date";
+import { keepPlanDate, readPlanDate } from "@/lib/training/device-prefs";
 import { timeText, titleText } from "@/lib/training/figures";
 import type { ProgramDayDoc, ProgramDoc } from "@/lib/training/program-builder";
 import type { ProgramTemplate } from "@/lib/training/program-library";
@@ -66,6 +67,9 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   const sessions = view.sessions ?? [];
   const shown = shownSession(sessions, chosen !== null && !view.ended.includes(chosen) ? chosen : null);
   const liveId = shown && isLive(shown.session) ? shown.session.id : null;
+  // The date of the program that the lift on screen counts for. Once the account has told of every session it stays that one, also after a reload.
+  const planDate = shown && liveId ? countsFor(calendar, { kind: shown.session.kind, name: shown.session.details.title, date: localDateOf(shown.session.startedAt, shown.session.tz) })[0] ?? null : null;
+  useEffect(() => { if (liveId && planDate && view.reached && readPlanDate(h, liveId) === null) keepPlanDate(h, liveId, planDate); }, [h, liveId, planDate, view.reached]);
   const ended = useRef<HTMLDivElement>(null);
   const lastLive = useRef<string | null>(null);
   useEffect(() => {
@@ -144,7 +148,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
       {shown && <FinishMoment key={`done:${shown.session.id}`} h={h} held={shown} sessions={sessions} recent={view.recent} c={calendar} arrived={arrived === shown.session.id} onClose={close} />}
       {shown?.session.status === "finished" && <NextMealRow h={h} held={shown} />}
       {shown && <div key={shown.session.id} ref={session} tabIndex={-1} role="group" className="flex flex-col gap-4 outline-none"
-        aria-label={titleText({ kind: shown.session.kind, title: shown.session.details.title })}><SessionView store={store} held={shown} planDate={shown.session.id === liveId ? countsFor(calendar, { kind: shown.session.kind, name: shown.session.details.title, date: localDateOf(shown.session.startedAt, shown.session.tz) })[0] : null}
+        aria-label={titleText({ kind: shown.session.kind, title: shown.session.details.title })}><SessionView store={store} held={shown} planDate={planDate}
         onFinished={() => { setChosen(shown.session.id); setArrived(shown.session.id); }} onDiscarded={() => setChosen(null)}
         onClose={close} /></div>}
       {shown && <SendState store={store} held={shown} reached={view.reached} announce={arrived === shown.session.id} />}

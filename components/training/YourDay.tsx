@@ -8,7 +8,7 @@ import { savePlanDay } from "@/lib/plan-day-client";
 import { dayHasPartialNutrition } from "@/lib/resolve";
 import { resolveTargets } from "@/lib/targets";
 import { adjustmentNote, daySentence, easeOff, isUnadjusted, isMealNow, mealsAhead, restDayFood } from "@/lib/training/day-brief";
-import { workoutOf, type Calendar } from "@/lib/training/week-calendar";
+import { dayCard, workoutOf, type Calendar } from "@/lib/training/week-calendar";
 import type { StoredDay } from "@/lib/types";
 import { focusAfter } from "./place";
 import { BUSY } from "./sets";
@@ -43,7 +43,7 @@ function Card({ h, view, c, now, again }: Props & { now: DayNow; again: () => vo
     rest: resolveTargets("rest", store.settings, today)?.macros ?? null });
   const ease = easeOff({ workout, sleep, dynamic, offered: swap !== null });
   // Food on training numbers with nothing planned is not a rest day: the card must not say what the food denies.
-  const fuelled = !workout.planned && workout.done.length === 0 && day.dayType !== "rest";
+  const fuelled = dayCard(c, today).state === "rest" && day.dayType !== "rest";
   const eatNow = !checking && workout.met && next !== null && !next.mark && isMealNow(next.time, minutes);
   const fuelUp = async (pressed: Element, kcal: number) => {
     if (save === "saving") return;

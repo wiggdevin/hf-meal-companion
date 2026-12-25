@@ -12,7 +12,7 @@ import { getDay, loadStore, saveStore } from "@/lib/store";
 import { makeEndurancePlan } from "@/lib/training/endurance-plan";
 import { SCHEDULE_KEY } from "@/lib/training/schedule";
 import type { Store } from "@/lib/types";
-import { addSet, body, button, chooseExercise, clock, finishedLift, finishLift, h, openTrain, reopen, setUp, signal, tap, tapSession, type } from "./_harness";
+import { addSet, body, button, chooseExercise, clock, finishedLift, finishLift, h, openTrain, reopen, setUp, signal, tap, tapSession, type, wait } from "./_harness";
 
 const plans = vi.hoisted(() => ({ save: vi.fn() }));
 const rules = vi.hoisted(() => ({ ids: new Set<string>() }));
@@ -164,6 +164,9 @@ describe("the finish", () => {
     food(); program(3); await openTrain(); fireEvent.click(await within(screen.getByRole("region", { name: "Your week" })).findByRole("button", { name: "Thu, 11, Lower A, planned" }));
     await tap("Do it today"); await button("Complete set 1"); await addSet(); await finishLift(45);
     expect((await screen.findByRole("region", { name: "Session finished" })).textContent).toContain("Next: Lower A, Thu 18.");
+    // On its own day, with food for a training day, nothing says that nothing is planned.
+    const store = loadStore(); store.days["2027-03-11"] = { ...store.days["2027-03-11"], eaten: {}, dayTypeOverride: "training-10" } as Store["days"][string]; saveStore(store);
+    await tap("Done"); await wait(24 * 60); expect((await day("Today, Lower A")).textContent).toContain("Done on Wed 10"); await settled(); expect(document.body.textContent).not.toContain("nothing is planned");
   });
   it("names the adjustment only beside the target it is about, and reads a night saved meanwhile", async () => {
     const active = { status: "active", dynamic: macrosOf(2180), delta: macrosOf(180), exercise: { addedKcal: 180 }, summary: "Your lift added 180." };

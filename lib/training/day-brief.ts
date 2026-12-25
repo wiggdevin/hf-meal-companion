@@ -14,6 +14,8 @@ import type { DayType, Macros } from "@/lib/types";
 export const SHORT_NIGHT_MIN = 360;
 /** Room to change and cool down around a session, on top of its own length. */
 const AROUND_MIN = 15;
+/** What the longest run or ride of the week may take. */
+const LONG_MIN = 90;
 /** Past this a meal is a question of logging, not of eating before a session. */
 const LATE_MIN = 120;
 
@@ -75,7 +77,8 @@ export function daySentence(p: {
     if (!meal) return null;
     if (meal.mark) return LOOK_FIRST;
     if (gap < -LATE_MIN) return `${meal.name} was planned for ${at} and isn't logged. ${planned.name} is still open.`;
-    return gap >= (planned.minutes ?? 45) + AROUND_MIN ? `There's time for ${planned.name} before ${meal.name} at ${at}.`
+    const length = planned.minutes ?? (/\blong\b/i.test(planned.name) ? LONG_MIN : 45); // A run or ride of the plan has a name and no length.
+    return gap >= length + AROUND_MIN ? `There's time for ${planned.name} before ${meal.name} at ${at}.`
       : gap > 0 ? `Eat first: ${meal.name} at ${at}. Then ${planned.name}.` : `Eat first: ${meal.name}. Then ${planned.name}.`;
   }
   if (done.length > 0) {
