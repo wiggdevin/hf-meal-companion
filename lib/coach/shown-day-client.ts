@@ -8,19 +8,32 @@ import { loadAcceptedRecipeSelections } from "@/lib/recipes/accepted-client";
 import { resolveDay } from "@/lib/resolve";
 import { getFoods, loadStore } from "@/lib/store";
 import { todayResolveInputs } from "@/lib/today/resolve-inputs";
+import type { ResolvedDay } from "@/lib/types";
 
 /** The question never waits longer than this for the plates: less when an earlier question of the day has read them. */
 const FIRST_WAIT_MS = 1_000, NEXT_WAIT_MS = 300;
 let held: { account: AccountHandle; date: string; facts: DayFacts } | null = null;
 
-async function readFacts(account: AccountHandle, date: string): Promise<void> {
+async function readFacts(account: AccountHandle, date: string): Promise<DayFacts> {
   const [eligible, recipes] = await Promise.all([
     loadEligibleLocalFoodIds(account, getFoods()),
     // 404 means recipes are off for this account
     loadAcceptedRecipeSelections(date, date).catch((e: unknown) => { if (e instanceof Error && e.cause === 404) return []; throw e; }),
   ]);
   assertCurrent(account);
-  held = { account, date, facts: { eligible, recipes } };
+  const facts = { eligible, recipes };
+  held = { account, date, facts };
+  return facts;
+}
+const resolvedWith = ({ eligible, recipes }: DayFacts, date: string): ResolvedDay => {
+  const store = loadStore();
+  return resolveDay(...todayResolveInputs(store, date, { eligibleFoodIds: eligible, accepted: { date, rows: recipes },
+    recipeAccessEnabled: true, ruleReviewReady: store.settings.ruleReviewReady === true }).args);
+};
+/** The meals of a date as Today shows them now, for an action on one of them. Fails when the food rules or the planned recipes cannot be read. */
+export async function readPlannedDay(account: AccountHandle, date: string): Promise<{ day: ResolvedDay; recipes: DayFacts["recipes"] }> {
+  const facts = await readFacts(account, date);
+  return { day: resolvedWith(facts, date), recipes: facts.recipes };
 }
 
 /** A read that is late or fails leaves the last one of this account and date: the food set withdraws itself when the rules move. */
@@ -32,8 +45,6 @@ export async function readShownDay(account: AccountHandle, date: string, waitMs?
   clearTimeout(timer);
   try {
     if (!held || !mine() || !isCurrent(account)) return undefined;
-    const store = loadStore(), { eligible, recipes } = held.facts;
-    return shownDayFrom(resolveDay(...todayResolveInputs(store, date, { eligibleFoodIds: eligible, accepted: { date, rows: recipes },
-      recipeAccessEnabled: true, ruleReviewReady: store.settings.ruleReviewReady === true }).args));
+    return shownDayFrom(resolvedWith(held.facts, date));
   } catch { return undefined; }
 }

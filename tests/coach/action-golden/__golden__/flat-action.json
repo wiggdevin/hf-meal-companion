@@ -156,7 +156,9 @@
         "move_workout",
         "change_exercises",
         "log_workout",
-        "correct_amount"
+        "correct_amount",
+        "mark_eaten",
+        "mark_not_eaten"
       ],
       "type": "string"
     },

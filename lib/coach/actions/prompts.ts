@@ -240,4 +240,17 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       '  Final: { "kind": "final", "text": "Corrected the chicken to 200 g.", "actions": [{ "kind": "correct_amount", "entryId": "<the id from YOUR DAY>", "items": [{ "name": "Chicken breast", "grams": 200 }] }] }',
     ] },
   },
+  mark_eaten: {
+    prompt: { rank: 11, lines: [
+      "  mark_eaten { date, slot } — you ate a planned meal of YOUR DAY as it is. Use this, never log_meal,",
+      "    for \"I ate lunch\" or \"had my dinner\" with no other food or amount, one action for each meal.",
+      "    Food on top of it is a log_meal with slot \"snack\". When you ate something else instead, or other",
+      "    amounts, it is log_meal alone. mark_not_eaten { date, slot } takes the mark off again.",
+    ] },
+    example: { rank: 85, lines: (ctx) => [
+      '  User: "just had my lunch, and a banana" (YOUR DAY has Meal 2 at 12:30, not eaten yet)',
+      `  Final: { "kind": "final", "text": "Marked Meal 2 as eaten and logged one banana, 118 g.", "actions": [{ "kind": "mark_eaten", "date": "${ctx.today}", "slot": "meal-2" }, { "kind": "log_meal", "date": "${ctx.today}", "slot": "snack", "title": "Banana", "items": [{ "name": "banana", "grams": 118 }] }] }`,
+    ] },
+  },
+  mark_not_eaten: {},
 };

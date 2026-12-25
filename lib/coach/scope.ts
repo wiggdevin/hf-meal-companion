@@ -7,6 +7,7 @@ type ActionKind = CoachAction["kind"];
 
 const COMPONENT_KINDS: readonly ActionKind[] = [
   "add_slot_item", "remove_slot_item", "set_slot_item", "set_slot_meal", "move_slot", "skip_slot", "restore_slot", "log_meal",
+  "mark_eaten", "mark_not_eaten",
 ];
 const PAGE_KINDS: Record<CoachPage, readonly ActionKind[]> = {
   today: [...COMPONENT_KINDS, "delete_entry", "move_entry", "correct_amount", "log_water", "log_weight", "shift_schedule", "move_workout", "change_exercises", "log_workout"],
