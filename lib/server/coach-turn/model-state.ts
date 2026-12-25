@@ -1,5 +1,6 @@
 /** Mutable working state for the model loop and reply assembly stages. */
 import type { CoachAction } from "@/lib/coach/actions";
+import type { CalendarState } from "@/lib/coach/calendar";
 import type { ArgIssue } from "@/lib/coach/dispatch";
 import type { BlockHydrationContext } from "@/lib/coach/blocks";
 import type { ComposedMeal } from "@/lib/coach/compose";
@@ -22,6 +23,8 @@ import type { OpenTurn } from "@/lib/server/coach-turn/types";
 export type ModelEnv = {
   context: Awaited<ReturnType<typeof buildCoachContext>> | null;
   blockContext: BlockHydrationContext; intent: ClassifiedAsk; lastCoachMessage?: string | null;
+  /** `known`: when they are busy was said in this chat already, by them or after a look in their calendar. */
+  calendar: { state: CalendarState; known: boolean };
 };
 export type ToolFailure = { kind: "invalid_args"; args: ArgIssue[] } | { kind: "refused" } | { kind: "unknown_tool" }
   | { kind: "threw"; errorName: string; status?: number };
@@ -33,7 +36,7 @@ export type ModelState = {
   draft: CoachDraft | null; composed: ComposedMeal[]; blocks: UiBlock[];
   seenEntries: Map<string, string>; planReads: PlanRead[]; step: TurnStep; actions: CoachAction[];
   rules: RulesStamp | null | undefined; actionClarifications: string[]; recipeRefusals: string[]; logPolicyNotices: string[];
-  claimCorrectionRequested: boolean; refusalCorrectionRequested: boolean; abortCorrectionRequested: boolean;
+  claimCorrectionRequested: boolean; refusalCorrectionRequested: boolean; abortCorrectionRequested: boolean; freeCorrectionRequested: boolean;
   claimWithoutAction: boolean; replyClaimDropped: boolean; groundingLate: boolean;
   lookupSources: LookupSource[]; suggestMessage: string | null; used: number; modelMs: number; groundMs: number;
   evidence: EvidenceByName; replyScan: { text: string; scan: Promise<ReplyScan> } | null;
@@ -44,7 +47,7 @@ export const newModelState = (transcript: string[], preGroundMs: number): ModelS
   draft: null, composed: [], blocks: [], seenEntries: new Map(), planReads: [],
   step: { kind: "abort", reason: "empty_tool_step" }, actions: [], rules: undefined,
   actionClarifications: [], recipeRefusals: [], logPolicyNotices: [],
-  claimCorrectionRequested: false, refusalCorrectionRequested: false, abortCorrectionRequested: false,
+  claimCorrectionRequested: false, refusalCorrectionRequested: false, abortCorrectionRequested: false, freeCorrectionRequested: false,
   claimWithoutAction: false, replyClaimDropped: false, groundingLate: false,
   lookupSources: [], suggestMessage: null, used: 0, modelMs: 0, groundMs: preGroundMs, evidence: {}, replyScan: null,
 });

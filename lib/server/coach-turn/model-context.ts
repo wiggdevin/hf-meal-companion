@@ -14,6 +14,7 @@ import { planData } from "@/lib/plan/inspire-types";
 import { CONTEXT_READ_MAX_MS } from "@/lib/coach/turn";
 import { buildCoachContext, renderCoachContext } from "@/lib/server/coach-context";
 import { logErr } from "@/lib/server/coach-helpers";
+import { knownFree } from "@/lib/server/coach-turn/free-claim";
 import { readCalendarStatus } from "@/lib/server/google-calendar";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
 import type { IntentRead } from "@/lib/server/coach-turn/intent";
@@ -35,7 +36,7 @@ export async function prepareModelTurn(
       .then((r) => r === LATE ? null : r).catch((e: unknown) => { logErr("coach context failed", e); return null; }),
     import("@/lib/server/recipe-access").then(({ recipeAccessEnabled }) => recipeAccessEnabled(userId)).catch(() => false),
     beforeDeadline(() => readCalendarStatus(admin, userId), Math.min(realStartedAt + kit.wallClockBudgetMs, Date.now() + CONTEXT_READ_MAX_MS))
-      .then((s) => s === LATE ? "off" as const : calendarState(s)).catch(() => "off" as const),
+      .then((s) => s === LATE ? "unread" as const : calendarState(s)).catch(() => "unread" as const),
   ]);
   const plan = planData(req.planSource, req.planSkipped);
   const transcript = [
@@ -53,7 +54,7 @@ export async function prepareModelTurn(
   return {
     env: { context, blockContext: { admin, userId, date: today, tz: clock.tz, context, profile: kit.profile, newId, ...kit.blocks, ...deps.blocks },
       intent: intentResult ? { intent: intentResult.intent, confidence: intentResult.confidence } : null,
-      lastCoachMessage: history.messages.findLast((m) => m.role === "assistant")?.content ?? null },
+      lastCoachMessage: history.messages.findLast((m) => m.role === "assistant")?.content ?? null, calendar: { state: calendar, known: knownFree(history.messages) } },
     transcript,
   };
 }
