@@ -149,7 +149,9 @@ const REMINDS_AT = any("\\bI(?:['’]ll|\\swill|\\sam going to|['’]m going to)
 /** "Schedule my run for 7" and a turn that did nothing: "I scheduled it" and "I put your run at 7" are false. "I put squats first" and "I made it 60 km" are the plan that they asked for: with a word that is not theirs the sentence stays. "I scheduled your run" to "block an hour for training" may have one. */
 const I_PUT = any(`${ME}(?:put|added|saved|scheduled|booked|blocked|created|set|entered|placed|noted|marked|penciled|pencilled)\\b`), PUT_WORDS = new Set("ahead already and gone have just now put added saved scheduled booked blocked created set entered placed noted marked penciled pencilled successfully we've i've went".split(" "));
 const I_BOOKED = any(`${ME}(?:scheduled|booked|blocked|penciled|pencilled)\\s(?:in\\s)?(?:it|that|this|your)\\b`);
-const putTheirs = (part: string, asked: string, theirs = new Set(named(asked))) => says(part, I_PUT) && named(part).filter((word) => !theirs.has(word) && !PUT_WORDS.has(word)).length <= (says(part, I_BOOKED) ? 1 : 0);
+/** "I put 45 minutes: squats, rows and presses" is the plan, when the 45 is not theirs. */
+const LENGTH = /\b(?:put|set)\s(?:in\s)?(\d+)[\s-]?min(?:ute)?s?\W*$/i, ownLength = (part: string, asked: string) => { const minutes = LENGTH.exec(part)?.[1]; return Boolean(minutes) && !new RegExp(`\\b${minutes}\\b`).test(asked); };
+const putTheirs = (part: string, asked: string, theirs = new Set(named(asked))) => says(part, I_PUT) && !ownLength(part, asked) && named(part).filter((word) => !theirs.has(word) && !PUT_WORDS.has(word)).length <= (says(part, I_BOOKED) ? 1 : 0);
 const IS_BOOKED = any("^\\W*(?:(?:done|ok(?:ay)?|yes|sure|great)\\W+)*(?:your|the)\\s(?:[\\w'’-]+\\s){0,2}?[\\w'’-]+\\s(?:is|are)\\s(?:now\\s|all\\s)*(?:scheduled|booked|blocked)\\b");
 /** What is false in an answer without a card. Their question decides how far a "done" goes, and is never enough by itself. */
 function untrue(part: string, said: string, talk: CalendarTalk, asked = asksAny(talk), hasCard = false): boolean {
@@ -175,7 +177,7 @@ export function calendarLine(text: string, talk: CalendarTalk): string | null {
   return talk.card ? ON_CALENDAR_CARD : NOT_IN_CALENDAR;
 }
 /** With their calendar in the talk and nothing done, each word that can say "I did it" is worth one more try of the model, however the sentence is built, unless the answer says that it did not. */
-const CAN_CLAIM = /\b(?:done|added|saved|set|scheduled|booked|blocked|created|made|moved|changed|updated|remov\w+|deleted|cancell?ed|cleared|took|taken|gone|no longer|planned|sorted|arranged|handled|confirmed|reserved|slot|worked|no more|put (?:it|that|this|them|your)|locked in|went ahead|in there|is in(?=\s(?:too|now|as well)\b|\W*$)|(?:in|on) your (?:schedule|agenda|diary)|remind\w*|I(?:['’]ll| will))\b/i;
+const CAN_CLAIM = /\b(?:done|added|saved|set|scheduled|booked|blocked|created|made|moved|changed|updated|remov\w+|deleted|cancell?ed|cleared|took|taken|gone|no longer|planned|sorted|arranged|handled|confirmed|reserved|slot|worked|no more|put (?:it|that|this|them|your|\d+)|locked|held|went ahead|in there|is in(?=\s(?:too|now|as well)\b|\W*$)|(?:in|on) your (?:schedule|agenda|diary)|remind\w*|I(?:['’]ll| will))\b/i;
 const HONEST = /\b(?:cannot|(?:could|have|did) not|unable|not (?:yet|in|able)|nothing (?:is|was)|tap|card)\b|\b(?:ca|could|have|did)n['’]?t\b/i;
 const inTheTalk = (talk: CalendarTalk) => asksAny(talk) || mayPlan(talk) || Boolean(talk.card) || afterOurs(talk) || PLAN_AT.test(talk.said);
 /** They asked for an event and get neither a card nor a question back, or the words can say that it is in there and as well something true: one more try of the model, and its next answer stays. */
