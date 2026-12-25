@@ -42,8 +42,10 @@ function promisesNothing(before: string): boolean {
 }
 /** "Gluten free" with "not" before it speaks of gluten. */
 const DENYING = /\b(?:free(?:\s(?:of|from))?|no|without|do(?:es)?\snot\scontain)\b/gi;
+/** "Peanut-free: No." */
+const SAYS_NO = /^\s*[:=?(–—-]+\s*(?:no|not|false|n\/a|✗|✘|❌)(?!\p{L})/iu;
 /** The words that say what is in it. */
-export const inIt = (words: string): string => words.replace(/\s+/g, " ").replace(NOT_IN_IT, (free: string, at: number, all: string) => promisesNothing(all.slice(Math.max(0, at - 120), at)) ? free.replace(DENYING, " ") : " ").trim();
+export const inIt = (words: string): string => words.replace(/\s+/g, " ").replace(NOT_IN_IT, (free: string, at: number, all: string) => promisesNothing(all.slice(Math.max(0, at - 120), at)) || SAYS_NO.test(all.slice(at + free.length, at + free.length + 12)) ? free.replace(DENYING, " ") : " ").trim();
 /** What a person asks not to have in it: every product that comes back is still judged by itself, so here all words before "free" count. */
 export const wanted = (query: string): string => inIt(query.replace(new RegExp(`\\p{L}+(?:\\s(?:and|or|&)\\s\\p{L}+)*[\\s-]free\\b${GRATIS}`, "giu"), " "));
 
@@ -52,11 +54,13 @@ const CONTENTS = /\b(?:contains?|contents?|compos(?:ed|ition)|ingredients?|aller
 const ENDS = /[.!?]\s+(?=\p{Lu}[\p{L}'’-]*[\s,:](?!\p{Lu}?\p{L}*\.))/u;
 /** What goes with it, where else it is found and what it takes the place of is not in it: "mix it with milk", "great on toast", "found in meat and fish". */
 const DOSE = "\\(?(?:it|them|this|these|one|two|half|an?|the|your|or|up|\\d+(?:\\s?(?:g|grams?))?|scoops?|servings?|teaspoons?|tablespoons?|tsp|tbsp|powder|bars?|product|creatine|whey|protein|well|daily|once|twice|day|hot|cold|warm|as|is|together|straight|easily)\\)?";
-const PLACE = "(?:with|in|into|on|onto|over|alongside)\\b";
-const BESIDES = new RegExp([`(?:^|,\\s)\\W*(?:(?:simply|just|then|or|and|also|you can|to use|directions?|how to use|suggested use|serving suggestions?)\\W+)*(?:add\\b(?!\\sed)|(?:mix|blend|stir|shake|dissolve|enjoy|serve|pair|sprinkle|spread|take|use|try|eat|drink)(?:\\s${DOSE})*\\s(?:to\\b|${PLACE}))`,
-  `\\b(?:(?:(?:can|may|should)\\s(?:also\\s)?be|when)\\s(?:mixed|stirred|blended|shaken|dissolved|added)|(?:mix|blend|dissolv|work)(?:es|s)|pour)(?:\\s(?:well|easily|instantly|great|also|just))*\\s(?:to\\b|${PLACE})`,
-  `\\b(?:goes|go|pairs?|great|perfect|ideal|delicious|lovely|good|tasty|nice)\\s(?:(?:well|great|perfectly|nicely|mixed|stirred|blended|served|sprinkled|eaten)\\s)*${PLACE}`,
-  "\\b(?:found|occurs?|occurring)\\s(?:\\w+\\s){0,2}?in\\b(?!\\s(?:our|this|these|every|each)\\b)", "\\b(?:foods?|sources)\\s(?:like|such as)\\b", "\\b(?:instead of|alternative to|substitute for|equivalent (?:to|of)|as much \\w+ as)\\b"].map((form) => `(?:${form})[^.!?;]*`).join("|"), "giu");
+const PLACE = "(?:with|in|into|on(?!\\sthe\\s(?:go|move|road|run)\\b)|onto|over|alongside)\\b";
+/** "Mix with water, milk or juice" goes on after a comma. In "great in smoothies, with milk protein" the milk is in it. */
+const TO_COMMA = "[^.!?;,]*", listWith = (last: string) => `${TO_COMMA}(?:,(?!\\s(?:and\\s)?(?:with|made|plus|has|contains?|now)\\b)(?=[^.!?;]*\\s(?:${last})\\s)${TO_COMMA})*`, TO_OR = listWith("or");
+const BESIDES = new RegExp([`(?:^|,\\s)\\W*(?:(?:simply|just|then|or|and|also|you can|to use|directions?|how to use|suggested use|serving suggestions?)\\W+)*(?:add\\b(?!\\sed)|(?:mix|blend|stir|shake|dissolve|enjoy|serve|pair|sprinkle|spread|take|use|try|eat|drink)(?:\\s${DOSE})*\\s(?:to\\b|${PLACE}))${TO_OR}`,
+  `\\b(?:(?:(?:can|may|should)\\s(?:also\\s)?be|when)\\s(?:mixed|stirred|blended|shaken|dissolved|added)|(?:mix|blend|dissolv|work)(?:es|s)|pour)(?:\\s(?:well|easily|instantly|great|also|just))*\\s(?:to\\b|${PLACE})${TO_OR}`,
+  `\\b(?:goes|go|pairs?|great|perfect|ideal|delicious|lovely|good|tasty|nice)\\s(?:(?:well|great|perfectly|nicely|mixed|stirred|blended|served|sprinkled|eaten)\\s)*(?:with\\b${listWith("and|or")}|${PLACE})`,
+  "\\b(?:found|occurs?|occurring)\\s(?:\\w+\\s){0,2}?in\\b(?!\\s(?:our|this|these|every|each)\\b)", "\\b(?:foods?|sources)\\s(?:like|such as)\\b", "\\b(?:instead of|alternative to|substitute for|equivalent (?:to|of)|as much \\w+ as)\\b"].map((form) => `(?:${form})${TO_COMMA}`).join("|"), "giu");
 /** What a description says about what is in it. All of it counts, however it is said, because a shop sends no label: only what stands beside the product goes. */
 export const contentsOf = (description: string): string[] =>
   inIt(description.slice(0, 50_000).replace(/<[^<>]*>/g, " ")).split(ENDS).map((said) => CONTENTS.test(said) ? said : said.replace(BESIDES, " ").trim()).filter(Boolean);
