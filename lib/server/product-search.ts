@@ -8,7 +8,7 @@ import { HttpError } from "@/lib/server/auth";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { SHOP_IMAGES } from "@/lib/security-headers";
 import { loadShoppingRuleContext } from "@/lib/server/shopping-rule-marks";
-import { avoidedIn, contentsOf, inIt, personal, refused } from "@/lib/shopping/product-words";
+import { avoidedIn, contentsOf, inIt, personal, refused, wanted } from "@/lib/shopping/product-words";
 import { minorUnits, type ProductAnswer, type ProductHit, type ProductQuery } from "@/lib/shopping/products";
 import { withShoppingRuleMarks, type ShoppingRuleContext } from "@/lib/shopping/rule-marks";
 
@@ -22,10 +22,10 @@ const unavailable = (why: string) => {
 
 const Price = z.object({ amount: z.number().int().positive(), currency: z.string().regex(/^[A-Z]{3}$/) });
 const Media = z.array(z.object({ type: z.string().optional(), url: z.string() })).optional().catch(undefined);
-const Text = z.string().optional().catch(undefined), Description = z.object({ plain: Text, markdown: Text, html: Text }).optional().catch(undefined);
+const Text = z.string().optional().catch(undefined), Description = z.union([z.string().transform((plain) => ({ plain, markdown: "", html: "" })), z.object({ plain: Text, markdown: Text, html: Text })]).optional().catch(undefined);
 const Variant = z.object({
   id: z.string().min(1).max(200), price: Price, url: z.string(), media: Media, placement: z.unknown().optional(), title: Text, description: Description,
-  options: z.array(z.object({ label: z.string() })).optional().catch(undefined),
+  options: z.array(z.object({ label: Text, value: Text }).transform((o) => o.label || o.value || "").catch("")).optional().catch(undefined),
   availability: z.object({ available: z.boolean().optional() }).optional(), seller: z.object({ name: z.string().optional() }).optional(),
 });
 const Product = z.object({ title: z.string(), description: Description, placement: z.unknown().optional(), media: Media, variants: z.array(z.unknown()) });
@@ -43,8 +43,8 @@ function httpsUrl(raw: string): URL | null {
 }
 /** A product with what the shop says of it: the rules judge more than the title. */
 type Offer = ProductHit & { said: string[]; contents: string[] };
-const describe = (d: z.infer<typeof Description>) => contentsOf(d?.plain ?? d?.markdown ?? d?.html ?? "");
-function offerOf(raw: unknown, fits: (price: ProductHit["price"]) => boolean): Offer | null {
+const describe = (d: z.infer<typeof Description>) => contentsOf(d?.plain || d?.markdown || d?.html || "");
+function offerOf(raw: unknown, fits: (price: ProductHit["price"]) => boolean, cheapest: boolean): Offer | null {
   const product = Product.safeParse(raw); if (!product.success) return null;
   const { data } = product, title = plain(data.title, 140);
   // A placement is an advertisement. This search asks for none, so none is shown as if it were a result.
@@ -52,13 +52,14 @@ function offerOf(raw: unknown, fits: (price: ProductHit["price"]) => boolean): O
   const offers = data.variants.flatMap((one): Offer[] => {
     const variant = Variant.safeParse(one); if (!variant.success) return [];
     const { id, price, url, availability, placement, seller, media, options = [], description } = variant.data, page = httpsUrl(url);
-    const name = plain(variant.data.title ?? "", 80), kind = !name || name === title || /^default title$/i.test(name) ? options.map((o) => plain(o.label, 40)).filter((l) => !/^default title$/i.test(l)).join(" / ") : name;
+    const name = plain(variant.data.title ?? "", 80), kind = !name || name === title || /^default title$/i.test(name) ? options.map((o) => plain(o, 40)).filter((l) => l && !/^default title$/i.test(l)).join(" / ") : name;
     if (!page || availability?.available === false || placement || refused(`${data.title} ${kind}`)) return [];
     const image = [...media ?? [], ...data.media ?? []].find((m) => (m.type ?? "image") === "image" && httpsUrl(m.url)?.origin === SHOP_IMAGES), host = page.hostname.replace(/^www\./, "");
     return [{ id, title, kind: kind || null, shop: plain(seller?.name ?? "", 60) || host, host, url, price, image: image?.url ?? null,
-      said: [data.title, ...(variant.data.title ? [variant.data.title] : []), ...options.map((o) => o.label)], contents: [...describe(data.description), ...describe(description)] }];
+      said: [data.title, ...(variant.data.title ? [variant.data.title] : []), ...options], contents: [...describe(data.description), ...describe(description)] }];
   });
-  return offers.find((o) => fits(o.price)) ?? offers[0] ?? null;
+  const first = offers.find((o) => fits(o.price)) ?? offers[0] ?? null;
+  return cheapest && first ? offers.filter((o) => o.price.currency === first.price.currency).reduce((low, o) => o.price.amount < low.price.amount ? o : low, first) : first;
 }
 
 const mostOf = ({ max }: ProductQuery) => max ? Math.round(max.amount * minorUnits(max.currency)) : Infinity;
@@ -88,9 +89,9 @@ async function askShops(query: ProductQuery, country: string | null, fits: (pric
   const answer = Answer.safeParse(body);
   if (!answer.success || answer.data.result.isError) throw unavailable("an answer in another shape");
   const { products, messages = [] } = answer.data.result.structuredContent;
-  const offers = products.flatMap((p) => offerOf(p, fits) ?? []);
+  const offers = products.flatMap((p) => offerOf(p, fits, query.sort === "price") ?? []);
   if (products.length && !offers.length) console.warn("[product-search] no product of the answer can be shown");
-  return { offers, warnings: messages.filter((m) => m.type === "warning").flatMap((m) => plain(m.content, 300) || []).slice(0, 3) };
+  return { offers, warnings: messages.filter((m) => m.type === "warning").flatMap((m) => { const said = plain(m.content, 300); return said ? `From the shop search: ${said}` : []; }).slice(0, 3) };
 }
 
 /** Why the food rules leave these words out, or null. Only words can be judged: a shop sends no label. */
@@ -108,7 +109,7 @@ export async function findProducts(client: SupabaseClient, userId: string, query
   if (error) throw unavailable("the country could not be read");
   if (!rules.profile || !rules.avoid || rules.evidence.status !== "ready") throw new HttpError(503, "rules_unavailable", "Your food rules could not be read, so nothing is shown. Try again in a moment.");
   const stored: unknown = data?.country_code, country = typeof stored === "string" && /^[A-Z]{2}$/.test(stored) ? stored : null;
-  const rule = against([query.query], [], rules);
+  const rule = against([wanted(query.query)], [], rules);
   if (rule) return { products: [], leftOut: 0, rule, country, warnings: [] };
   await enforceRateLimit("products:shops", 5, 1);
   const { max } = query, inTheirMoney = (o: Pick<ProductHit, "price">) => !max || o.price.currency === max.currency;

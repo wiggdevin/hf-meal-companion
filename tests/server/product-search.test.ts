@@ -52,8 +52,8 @@ describe("the question to the shops", () => {
     }
   });
   it("is not asked for more than the name of a product", async () => {
-    for (const query of ["creatine for sam@mail.example", "I am 34 weeks pregnant, vitamins", "vitamins, i have kidney disease", "creatine, call +31 6 1234 5678", "vitamins (555) 123-4567"]) { const fetcher = shops(answer([])); await expect(find({ query }, fetcher), query).rejects.toMatchObject({ status: 422, code: "not_looked_for" }); expect(fetcher).not.toHaveBeenCalled(); }
-    for (const query of ["Vitamin I", "prenatal vitamins", "0123456789012 whey", "whey 2.5 kg 5000 g"]) { const fetcher = shops(answer([])); await find({ query }, fetcher); expect(fetcher, query).toHaveBeenCalledTimes(1); }
+    for (const query of ["creatine for sam@mail.example", "I am 34 weeks pregnant, vitamins", "vitamins, i have kidney disease", "creatine, call +31 6 1234 5678", "vitamins (555) 123-4567", "creatine 5550100222", "whey 06 12 34 56 78", "whey +31612345678", "creatine for my kidney disease", "vitamins, 34 weeks pregnant", "im tired vitamins", "protein for our daughter", "jane at example dot com", "coffee 12 Main Street"]) { const fetcher = shops(answer([])); await expect(find({ query }, fetcher), query).rejects.toMatchObject({ status: 422, code: "not_looked_for" }); expect(fetcher).not.toHaveBeenCalled(); }
+    for (const query of ["Vitamin I", "prenatal vitamins", "0123456789012 whey", "whey 2.5 kg 5000 g", "dumbbells 5-10-15-20-25 lb", "My Protein whey", "pregnancy pillow"]) { const fetcher = shops(answer([])); await find({ query }, fetcher); expect(fetcher, query).toHaveBeenCalledTimes(1); }
   });
   it("names no country when none is set", async () => {
     for (const none of [null, "usa", 5]) {
@@ -63,10 +63,10 @@ describe("the question to the shops", () => {
   });
   it("is not asked for medicines, weight-loss pills, alcohol or tobacco", async () => {
     for (const query of ["Ozempic pen", "fat burner capsules", "weight-loss pills", "red wine", "SARMs", "nicotine gum", "laxative tea", "ephedra extract", "fat burner with green tea extract", "weight loss gummies", "weight loss support tea", "slimming tea", "phentermine", "orlistat", "Saxenda", "HGH", "MK-677", "ibuprofen",
-      "champagne", "cigars", "kratom", "THC gummies", "beers", "GLP-1 patches"]) {
+      "champagne", "cigars", "kratom", "THC gummies", "beers", "GLP-1 patches", "bourbon", "mezcal", "keto pills", "yohimbine", "colon cleanse", "clen", "insulin", "hcg drops"]) {
       const fetcher = shops(answer([])); await expect(find({ query }, fetcher), query).rejects.toMatchObject({ status: 422, code: "not_looked_for" }); expect(fetcher).not.toHaveBeenCalled();
     }
-    for (const query of ["creatine", "magnesium glycinate tablets", "red wine vinegar", "ginger beer", "alcohol-free beer", "vitamin D capsules", "extra virgin olive oil", "collagen peptides", "rum cake", "steroid-free chicken", "beer bread mix", "apple cider", "wine glasses"]) {
+    for (const query of ["creatine", "magnesium glycinate tablets", "red wine vinegar", "ginger beer", "alcohol-free beer", "vitamin D capsules", "extra virgin olive oil", "collagen peptides", "rum cake", "steroid-free chicken", "beer bread mix", "apple cider", "wine glasses", "wine rack", "sake cups", "insulin cooler bag", "HCG pregnancy test", "scotch bonnet chili"]) {
       const fetcher = shops(answer([])); await find({ query }, fetcher); expect(fetcher, query).toHaveBeenCalledTimes(1);
     }
   });
@@ -108,16 +108,18 @@ describe("the products", () => {
     const size = (name: string, amount: number) => ({ id: name, title: name, price: usd(amount), url: `https://a.example/p?variant=${name}`, availability: { available: true } }), sizes = { ...product("Creatine", 1), variants: [size("1kg", 6000), size("300g", 2500), size("100g", 1000)] };
     const kinds = async (query: Partial<ProductQuery>) => (await find(query, shops(answer([sizes])))).products.map((p) => [p.kind, p.url]);
     expect(await kinds({ max: usd(30) })).toEqual([["300g", "https://a.example/p?variant=300g"]]); expect(await kinds({})).toEqual([["1kg", "https://a.example/p?variant=1kg"]]); expect(await kinds({ max: usd(5) })).toEqual([]);
+    expect(await kinds({ sort: "price" })).toEqual([["100g", "https://a.example/p?variant=100g"]]); expect((await find({ sort: "price" }, shops(answer([{ ...sizes, variants: [size("1kg", 6000), { ...size("Taster", 100), price: usd(100, "CAD") }] }])))).products.map((p) => p.kind)).toEqual(["1kg"]);
     const abroad = { ...product("Creatine", 1), variants: [{ ...size("100g", 1000), price: usd(1000, "CAD") }, size("300g", 2500)] }; expect((await find({ max: usd(30) }, shops(answer([abroad])))).products.map((p) => p.kind)).toEqual(["300g"]);
   });
   it("say which flavour or size the link opens", async () => {
     const kind = async (over: object) => (await find({}, shops(answer([product("Whey", 100, over)])))).products[0].kind;
     expect(await kind({ title: "Vanilla / 2 lb", options: [{ name: "Flavor", label: "Vanilla" }] })).toBe("Vanilla / 2 lb"); expect(await kind({ options: [{ name: "Flavor", label: "Vanilla" }, { name: "Size", label: "2 lb" }] })).toBe("Vanilla / 2 lb");
+    expect(await kind({ options: [{ name: "Size" }, "odd", { name: "Flavor", label: "Vanilla" }, { name: "Form", value: "Powder" }] })).toBe("Vanilla / Powder");
     for (const none of [{}, { title: "Default Title", options: [{ name: "Title", label: "Default Title" }] }, { title: "Whey" }, { title: 5, options: "none" }]) expect(await kind(none)).toBeNull();
   });
   it("carry the warnings of the search", async () => {
     const messages = [{ type: "warning", content: " Not for\nchildren. " }, { type: "info", content: "Hello" }, { odd: true }, { type: "warning", content: "" }];
-    expect((await find({}, shops(answer([], { messages })))).warnings).toEqual(["Not for children."]);
+    expect((await find({}, shops(answer([], { messages })))).warnings).toEqual(["From the shop search: Not for children."]);
   });
 });
 
@@ -129,9 +131,10 @@ describe("the food rules", () => {
   });
   it("read the flavour, the options and what the shop says is in it", async () => {
     rules({ u1: PEANUT }); const left = async (over: object, more: object = {}) => (await find({ query: "protein" }, shops(answer([product("Whey 2 lb", 300, over, more)])))).leftOut;
-    for (const over of [{ title: "Peanut Butter / 2 lb" }, { options: [{ name: "Flavor", label: "Peanut Butter" }] }, { description: { plain: "Rich taste. Contains peanuts." } }, { description: { html: "<p>Ingredients: whey 80.5%; <b>peanut flour</b></p>" } }]) expect(await left(over), JSON.stringify(over)).toBe(1);
+    for (const over of [{ title: "Peanut Butter / 2 lb" }, { options: [{ name: "Flavor", label: "Peanut Butter" }] }, { description: { plain: "Rich taste. Contains peanuts." } }, { description: { html: "<p>Ingredients: whey 80.5%; <b>peanut flour</b></p>" } }, { description: "Contains peanuts." }, { description: { plain: "", html: "Contains peanuts." } }, { options: [{ name: "Size" }, { name: "Flavor", value: "Peanut Butter" }] },
+      ...["Ingredients: whey conc. (milk), cocoa, peanut", "Ingredients: Vit. C, peanut", "Ingredients: Oats. Peanuts. Salt.", "Packed with roasted peanuts.", "Flavor: Peanut Butter", "Rich peanut butter flavour.", "Allergy advice: peanut.", "Ingredients: Oats. Cocoa powder. Peanuts.", "Made in a facility with peanuts.", "Our kitchen also handles peanuts.", "May have traces of peanuts."].map((plain) => ({ description: { plain } }))]) expect(await left(over), JSON.stringify(over)).toBe(1);
     expect(await left({}, { description: { markdown: "Made in a place that also processes peanuts." } })).toBe(1);
-    for (const plain of ["Try it on toast with peanut butter.", "Contains no peanuts.", "Contains whey. Free from gluten, soy and peanuts."]) expect(await left({ description: { plain } }), plain).toBe(0);
+    for (const plain of ["Try it on toast with peanut butter.", "Contains no peanuts.", "Contains whey. Free from gluten, soy and peanuts.", "Ingredients: whey. Goes well with peanut butter.", "Made in a peanut-free facility."]) expect(await left({ description: { plain } }), plain).toBe(0);
     expect(await left({ description: { html: "<p>Contains no <b>peanuts</b></p>" } })).toBe(0);
   });
   it("find a food of their Avoid list inside a longer name", async () => {
@@ -140,11 +143,25 @@ describe("the food rules", () => {
     expect((await find({ query: "snack" }, shops(answer([product("Jerky", 100, { title: "Smoked Salmon / 3 oz" })])))).leftOut).toBe(1);
     const asked = shops(answer([product("Wild Jerky", 100)])); expect((await find({ query: "salmon jerky" }, asked)).rule).toContain("salmon jerky"); expect(asked).not.toHaveBeenCalled();
   });
+  it("find it as one and as many", async () => {
+    for (const [avoid, title] of [["eggs", "Egg White Protein"], ["almonds", "Almond Butter"], ["tomatoes", "Tomato Sauce"], ["tomato", "Sun-Dried Tomatoes"], ["mushrooms", "Mushroom Coffee"], ["blueberry", "Dried Blueberries"], ["cherries", "Cherry Bar"], ["peaches", "Peach Rings"], ["cheese", "Two Cheeses Dip"], ["cookie", "Oat Cookies"], ["chicken breast", "Grilled Chicken Breasts"], ["sea bass", "Sea Basses, smoked"], ["jalapeno", "Jalapeño Chips"]] as const) {
+      rules({ u1: AVOID(avoid) }); expect((await find({ query: "snack" }, shops(answer([product(title, 100)])))).leftOut, `${avoid}: ${title}`).toBe(1);
+    }
+    for (const [avoid, title] of [["egg", "Eggplant Dip"], ["oats", "Goat Milk"], ["bass", "Basil Dip"], ["apples", "Pineapple Rings"]] as const) { rules({ u1: AVOID(avoid) }); expect((await find({ query: "snack" }, shops(answer([product(title, 100)])))).leftOut, `${avoid}: ${title}`).toBe(0); }
+  });
   it("take \"free from\" for what it says, in the search and in a name", async () => {
     rules({ u1: allergic("peanut", "gluten", "dairy") });
-    for (const query of ["peanut-free snacks", "gluten free oats", "dairy free protein powder", "crackers without gluten", "gluten and dairy free cookies", "chocolate, no dairy"]) expect((await find({ query }, shops(answer([product("Good Snack", 100)])))).products, query).toHaveLength(1);
-    const names = ["Peanut-Free Granola", "Free From Gluten, Milk and Peanuts Bar", "Sugar-Free Peanut Butter", "Peanut Butter, Free Shipping", "Gluten Free Peanut Cookies", "Bar with no added sugar, peanut taste"];
-    expect((await find({ query: "bar" }, shops(answer(names.map((n) => product(n, 100)))))).products.map((p) => p.title)).toEqual(names.slice(0, 2));
+    for (const query of ["peanut-free snacks", "gluten free oats", "dairy free protein powder", "crackers without gluten", "gluten and dairy free cookies", "peanut and dairy free cookies", "chocolate, no dairy"]) expect((await find({ query }, shops(answer([product("Good Snack", 100)])))).products, query).toHaveLength(1);
+    const names = ["Peanut-Free Granola", "Bar, Free From Gluten, Milk and Peanuts", "Gluten & Dairy-Free Crackers", "Free From Milk or Peanuts, 12 pack", "Free From Gluten, Milk and Peanuts Bar", "Sugar-Free Peanut Butter", "Peanut Butter, Free Shipping", "Gluten Free Peanut Cookies", "Bar with no added sugar, peanut taste"];
+    expect((await find({ query: "bar" }, shops(answer(names.map((n) => product(n, 100)))))).products.map((p) => p.title)).toEqual(names.slice(0, 4));
+  });
+  it("keep a product out when \"free\" or \"no\" is about another word than the food", async () => {
+    for (const [allergen, title] of [["fish", "Smoked Salmon Free Shipping"], ["fish", "Smoked Salmon Free 2-Day Shipping"], ["fish", "Smoked Salmon Free Fast UK Delivery"], ["shellfish", "Dried Shrimp - Free Delivery"], ["egg", "Organic Egg Free Range"], ["egg", "Eggs Free-Range"], ["egg", "Egg Free Roaming Farm"], ["dairy", "Whey Free Shaker"], ["dairy", "Whey Free Steel Shaker"], ["peanut", "Peanut Free Sample"], ["peanut", "Peanut Free From Gluten Bar"], ["peanut", "Peanut Free with Every Order"],
+      ["peanut", "Protein Bar Peanut / Gluten Free"], ["peanut", "Peanut & Gluten-Free Granola"], ["tree_nut", "Almond and Sugar Free Cookies"], ["gluten", "Wheat & Dairy Free Bread"], ["peanut", "No sugar and peanut pieces"], ["dairy", "Zero Sugar/Milk Chocolate Bar"], ["dairy", "No Sugar & Milk Chocolate"], ["soy", "Without artificial colours, soy protein"], ["peanut", "No Bake Peanut Cookies"], ["dairy", "Zero Lactose Milk"],
+      ["peanut", "Free from gluten, peanut butter flavour"], ["peanut", "Free of gluten and peanut butter flavour"], ["peanut", "Free from gluten, soy and egg, peanut taste"], ["dairy", "Dairy-free? No, whey protein"]] as const) {
+      rules({ u1: allergic(allergen) }); expect((await find({ query: "snack" }, shops(answer([product(title, 100)])))).products, title).toEqual([]);
+    }
+    for (const [allergen, title] of [["gluten", "Gluten Free Oat Bars with Honey"], ["gluten", "Gluten-Free Crackers 200 g"], ["dairy", "Dairy Free Chocolate"], ["tree_nut", "Oat Bar free from soy, tree nuts and egg"], ["dairy", "Oat Drink, No Added Milk"]] as const) { rules({ u1: allergic(allergen) }); expect((await find({ query: "snack" }, shops(answer([product(title, 100)])))).products, title).toHaveLength(1); }
   });
   it("show nothing when what they ask for is itself against them, and do not ask the shops", async () => {
     rules({ u1: PEANUT }); const fetcher = shops(answer([product("Creamy Spread", 300)])), found = await find({ query: "peanut butter" }, fetcher);
