@@ -17,6 +17,7 @@ import type { PlaceStore, ShoppingDraft } from "@/lib/shopping/contracts";
 import { MAX_DINERS } from "@/lib/shopping/diners";
 import { inNorthAmerica } from "@/lib/shopping/distance";
 import type { SavedStore } from "@/lib/shopping/saved-stores";
+import { onFoodRulesChanged } from "@/lib/foods/rules-epoch";
 import { removeStore, saveStore, StoreRequestFailed } from "@/lib/shopping/stores-client";
 import { weekFoods, weekNote, type PlannedPart, type WeekFood } from "@/lib/shopping/week/foods";
 import { readWeek, WEEK_DAYS_MAX, type WeekKnown } from "@/lib/shopping/week/load";
@@ -37,6 +38,8 @@ export type WeekFlowProps = {
   loaded?: boolean;
   /** Answers with the lines that did not move. */
   onStoreForLines: (lines: ShoppingLine[], placeId: string) => Promise<readonly ShoppingLine[]>;
+  /** Reads the list again, with the marks of the food rules of this moment. Answers false when that did not work. */
+  onRecheck: () => Promise<boolean>;
   /** The list to show now. */
   onSaved: (periodId: string) => void;
   onClose: () => void;
@@ -47,16 +50,19 @@ type Attempt = { rows: WeekPick[]; at: PlaceStore | null; draft: ShoppingDraft }
 const TITLE: Readonly<Record<WeekStep, string>> = { foods: "This week's foods", store: "Your store", ready: "Your list is ready" };
 const STEPS: readonly WeekStep[] = ["foods", "store", "ready"];
 const NONE: readonly ShoppingLine[] = [];
+/** What the person tapped. A tick is for the verdict it was given under: a food that is "Check" now is not ticked by a tap from before. */
+type Choice = { on: boolean; verdict: string | null };
+const verdictOf = (food: Pick<WeekFood, "mark">) => food.mark?.verdict ?? null;
 type Chosen = { id: string; name: string; lat: number | null; lon: number | null };
 
 /** One sheet for the whole shop. Its steps take each other's place: nothing ever opens on top of it. */
 export default function WeekFlow({ account, country, today, start, periodId, draft, lines, store, stores, overrides,
-  later = NONE, loaded = true, onStoreForLines, onSaved, onClose, read = readWeek, places, ports }: WeekFlowProps) {
+  later = NONE, loaded = true, onStoreForLines, onRecheck, onSaved, onClose, read = readWeek, places, ports }: WeekFlowProps) {
   const reduce = useReducedMotion(), body = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState<WeekStep>(start), [days, setDays] = useState(7), [people, setPeople] = useState(draft.people);
-  const [known, setKnown] = useState<WeekKnown | null>(null), [parts, setParts] = useState<PlannedPart[] | null>(null);
+  const [known, setKnown] = useState<WeekKnown | null>(null), [plan, setPlan] = useState<{ days: number; parts: PlannedPart[] } | null>(null);
   const [failed, setFailed] = useState(false), [attempt, setAttempt] = useState(0);
-  const [choice, setChoice] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const [choice, setChoice] = useState<ReadonlyMap<string, Choice>>(() => new Map());
   const [wanted, setWanted] = useState<string | null>(null), [full, setFull] = useState(false);
   const [busy, setBusy] = useState(false), [leaving, setLeaving] = useState(false), [progress, setProgress] = useState([0, 0]), [problem, setProblem] = useState<string | null>(null);
   const [chosen, setChosen] = useState<Chosen | null>(store && { id: store.placeId, name: store.name, lat: store.lat, lon: store.lon });
@@ -67,18 +73,45 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
   const near = useMemo(() => (store ? [store, ...stores] : stores), [store, stores]);
   const search = useStoreSearch(account.userId, country, near, places);
 
+  /** Without the food rules there is nothing to pick, and so nothing to choose a store for. */
+  const unread = () => { setFailed(true); setStep((at) => (at === "store" ? "foods" : at)); };
+  const readAgain = () => { setFailed(false); setKnown(null); setPlan(null); setAttempt((n) => n + 1); };
   useEffect(() => {
     if (start !== "foods") return;
     let live = true;
-    read(account, today).then((week) => { if (live) setKnown(week); }, () => { if (live) setFailed(true); });
+    read(account, today).then((week) => { if (live) setKnown(week); }, () => { if (live) unread(); });
     return () => { live = false; };
   }, [account, attempt, read, start, today]);
   useEffect(() => {
     if (!known) return;
     let live = true;
-    known.parts(days).then((rows) => { if (live) setParts(rows); }, () => { if (live) setFailed(true); });
+    known.parts(days).then((parts) => { if (live) setPlan({ days, parts }); }, () => { if (live) unread(); });
     return () => { live = false; };
   }, [attempt, days, known]);
+  // The sheet can stand open for hours. When the food rules change meanwhile, what was read under the old ones goes, before a tap can use it.
+  const watching = start === "foods" && known !== null && !saved && !left;
+  useEffect(() => {
+    if (!watching || !known) return;
+    let live = true;
+    const again = () => { if (live && !running.current) { live = false; readAgain(); } };
+    const back = () => { if (document.visibilityState === "visible") known.holds().then((ok) => { if (!ok) again(); }, () => undefined); };
+    const off = onFoodRulesChanged(again);
+    document.addEventListener("visibilitychange", back);
+    return () => { live = false; off(); document.removeEventListener("visibilitychange", back); };
+  }, [known, watching]);
+  // The list goes to a service only after it was checked again: a food can be fine on this screen, and blocked by now.
+  const [check, setCheck] = useState<{ state: "checking" | "done" | "failed"; n: number }>({ state: "checking", n: 0 }), recheck = useRef(onRecheck);
+  useEffect(() => { recheck.current = onRecheck; });
+  const checkAgain = () => setCheck((c) => ({ state: "checking", n: c.n + 1 }));
+  useEffect(() => {
+    if (step !== "ready") return;
+    let live = true;
+    const say = (state: "done" | "failed") => { if (live) setCheck((c) => ({ ...c, state })); };
+    recheck.current().then((ok) => say(ok ? "done" : "failed"), () => say("failed"));
+    const back = () => { if (document.visibilityState === "visible") checkAgain(); };
+    document.addEventListener("visibilitychange", back);
+    return () => { live = false; document.removeEventListener("visibilitychange", back); };
+  }, [check.n, step]);
   const trip = search.phase.kind === "map" ? pickTrip(search.phase.stores, new Set(stores.map((s) => s.placeId)), wanted ?? chosen?.id) : null;
   // The pressed button is gone after a step: the keyboard and the screen reader go on at the top of the new one.
   const title = left ? "Almost there" : TITLE[step], shown = useRef(title);
@@ -97,10 +130,14 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
 
   const listed = useMemo(() => lines.map((l) => l.name), [lines]);
   // Without the food rules nothing is offered, also when an earlier read went well.
-  const week = useMemo(() => (known && parts && !failed ? weekFoods({ parts, liked: known.liked, avoid: known.avoid, pantry: known.pantry,
-    listed, people, metric: known.metric, overrides }) : null), [failed, known, listed, overrides, parts, people]);
+  const foodsOf = (from: WeekKnown, parts: readonly PlannedPart[]) => weekFoods({ parts, liked: from.liked, avoid: from.avoid, pantry: from.pantry,
+    listed, people, metric: from.metric, overrides });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- foodsOf reads what is listed here
+  const week = useMemo(() => (known && plan && !failed ? foodsOf(known, plan.parts) : null), [failed, known, listed, overrides, plan, people]);
+  // While other days are counted, the foods of the days before stand there, but nobody can tick them or go on with them.
+  const counting = week !== null && plan?.days !== days;
   const all = week ? [...week.foods, ...week.more] : [];
-  const isPicked = (food: WeekFood) => choice.get(food.key) ?? food.ticked;
+  const isPicked = (food: WeekFood) => { const own = choice.get(food.key); return own && (!own.on || own.verdict === verdictOf(food)) ? own.on : food.ticked; };
   const picks = all.filter(isPicked), picked = new Set(picks.map((f) => f.key));
   const open = lines.filter((l) => !l.checked);
 
@@ -156,14 +193,31 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
     setStep("ready");
     return true;
   }
+  /** The food rules, asked for once more just before the foods are saved. False when a picked food has another verdict now. */
+  async function stillFine(): Promise<boolean> {
+    if (!known || await known.holds()) return true;
+    const next = await read(account, today), parts = await next.parts(days), now = foodsOf(next, parts);
+    const verdicts = new Map([...now.foods, ...now.more].map((f) => [f.key, verdictOf(f)]));
+    if (mounted.current) { setKnown(next); setPlan({ days, parts }); }
+    return picks.every((f) => verdicts.get(f.key) === verdictOf(f));
+  }
+  /** Back to the foods, to look at them again. What did save is on the list, and is shown as that. */
+  const lookAgain = () => {
+    if (!mounted.current) return;
+    tried.current = null; setLeft(null);
+    const made = job.current?.periodId; if (made) onSaved(made);
+    setStep("foods"); setProblem("Your food rules changed. Look at your foods again.");
+  };
   const finish = (at: PlaceStore | null) => {
+    if (start === "foods" && saved === null && (!week || counting)) return;
     if (!loaded && periodId && !running.current) { onSaved(periodId); setProblem("Your list did not load yet. Try again."); return; }
     void run(async () => {
       setProgress([job.current?.done.size ?? 0, tried.current?.rows.length ?? picks.length]);
+      if (start === "foods" && saved === null && !await stillFine()) { lookAgain(); return false; }
       if (at && !stores.some((s) => s.placeId === at.id)) await keep(at);
       if (start === "foods" && saved === null) {
         const now = tried.current ??= { at, draft: { ...draft, startDate: today, endDate: addDays(today, days - 1), people },
-          rows: picks.map((f): WeekPick => ({ name: f.name, note: weekNote(f), suggested: f.ticked })) };
+          rows: picks.map((f): WeekPick => ({ name: f.name, note: weekNote(f), suggested: f.ticked, identity: f.identity })) };
         const send = () => saveWeek({ account, job: job.current ??= newSaveJob(periodId), picks: now.rows, storePlaceId: now.at?.id ?? null,
           ports, draft: now.draft, onProgress: (n) => { if (mounted.current) setProgress([n, now.rows.length]); } });
         let result: Awaited<ReturnType<typeof saveWeek>>;
@@ -191,18 +245,21 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
   // The page reads the list again after a save. Until it has, the new foods are counted here.
   const onPage = new Set(lines.map((l) => l.name));
   const names = [...open.map((l) => l.name), ...(saved ?? []).map((r) => r.name).filter((n) => !onPage.has(n))];
+  const held = open.filter((l) => l.ruleMark).map((l) => l.name), clear = open.filter((l) => !l.ruleMark).map((l) => l.name);
   const shopCountry = search.country ?? (chosen?.lat != null && chosen.lon !== null && inNorthAmerica(chosen.lat, chosen.lon) ? "US" : null);
   const some = left !== null && left.rows.length < left.of;
   const foodsFooter = <div className="flex items-center justify-between gap-3">
     <span className="text-body font-semibold tabular-nums text-charcoal" aria-live="polite">{picks.length} {picks.length === 1 ? "food" : "foods"}</span>
-    <Button variant="primary" disabled={!picks.length} onClick={() => go("store", !search.known)}>{search.known ? "Next: your store" : "Find a store near me"}</Button>
+    <Button variant="primary" disabled={!picks.length || counting} onClick={() => go("store", !search.known)}>{search.known ? "Next: your store" : "Find a store near me"}</Button>
   </div>;
+  /** The foods are being read again: until then there is nothing to put on a list. */
+  const waiting = start === "foods" && !saved && !week;
   const storeFooter = <div className="flex flex-col gap-1">
-    {trip && <Button variant="primary" block status={busy ? "pending" : "idle"} onClick={() => finish(trip.main)}>
+    {trip && <Button variant="primary" block disabled={waiting} status={busy ? "pending" : "idle"} onClick={() => finish(trip.main)}>
       {start === "foods" && !saved ? "Make my list" : "Shop here"}</Button>}
     <div className="flex items-center justify-between gap-2">
       {start === "foods" && !saved ? <Button variant="quiet" disabled={busy} onClick={() => go("foods")}>Back</Button> : <span />}
-      {start === "foods" && !saved && <Button variant="quiet" disabled={busy} onClick={() => finish(null)}>Make it without a store</Button>}
+      {start === "foods" && !saved && <Button variant="quiet" disabled={busy || waiting} onClick={() => finish(null)}>Make it without a store</Button>}
     </div>
   </div>;
 
@@ -227,15 +284,15 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
           Check your connection, then try again. Nothing is added twice.</Notice>
         <ul className="m-0 flex list-none flex-col gap-1 p-0">{left.rows.map((r) => <li key={r.name} className="text-body text-charcoal">{r.name}</li>)}</ul>
       </div> : <motion.div key={step} initial={reduce ? false : { opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} transition={spring("smooth", reduce)}>
-        {step === "foods" && <StepFoods week={week} failed={failed} picked={picked}
-          onRetry={() => { setFailed(false); setKnown(null); setParts(null); setAttempt((n) => n + 1); }}
-          onPick={(key) => setChoice((cur) => new Map(cur).set(key, !picked.has(key)))}
+        {step === "foods" && <StepFoods week={week} failed={failed} picked={picked} counting={counting} onRetry={readAgain}
+          onPick={(food) => setChoice((cur) => new Map(cur).set(food.key, { on: !picked.has(food.key), verdict: verdictOf(food) }))}
           people={people} peopleMax={MAX_DINERS} onPeople={setPeople} days={days} daysMax={WEEK_DAYS_MAX} onDays={setDays} />}
         {step === "store" && <StepStore phase={search.phase} trip={trip} saved={stores} country={shopCountry} area={search.area} full={full}
           newFoods={start === "foods" && !saved} askCountry={!country} onRetry={() => search.start(false)}
           onPick={(id) => { setWanted(id); setFull(false); setProblem(null); }} onForget={forget}
           onLocate={search.locate} onFind={search.find} onAsk={search.ask} />}
-        {step === "ready" && <StepReady count={names.length} country={shopCountry} store={chosen} text={names.join("\n")} onChangeStore={() => go("store", !chosen)} />}
+        {step === "ready" && <StepReady count={names.length} country={shopCountry} store={chosen} check={check.state} text={clear.join("\n")} held={held}
+          onCheck={checkAgain} onChangeStore={() => go("store", !chosen)} />}
       </motion.div>}
     </div>
   </Sheet>;

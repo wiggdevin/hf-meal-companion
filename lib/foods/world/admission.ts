@@ -1,6 +1,7 @@
 /** Pure D4 admission core: family Avoid + `evaluatePolicy` before any ranking score runs. */
 import { baseFoodName } from "@/lib/foods/base-name";
-import { ALLERGEN_KEYS, universePolicyEvidence, type UniverseItem } from "@/lib/foods/universe/derive";
+import { ALLERGEN_KEYS, deriveItem, universePolicyEvidence, type UniverseItem } from "@/lib/foods/universe/derive";
+import { universeEntry } from "@/lib/foods/universe/manifest";
 import { universeAvoidNames } from "@/lib/foods/world/avoid-names";
 import { usableForGeneration } from "@/lib/meals/pool";
 import { macroKcal } from "@/lib/scaling";
@@ -33,6 +34,11 @@ export function universeVerdict(rules: AdmissionRules, item: UniverseItem): { ve
   if (inAvoidFamily(universeAvoidNames(item.row), rules.avoidFamilies)) return { verdict: "blocked", reason: "avoid_family" };
   const v = evaluatePolicy(rules.profile, { ...evidenceOf(item), preferenceFlags: rules.preferenceFlags, profileRules: rules.profile.profileRules });
   return { verdict: v.verdict, ...(v.reason ? { reason: v.reason } : {}) };
+}
+/** The same verdict for one food by its bundled id. Null when the universe does not have it. */
+export function universeVerdictById(rules: AdmissionRules, foodDbId: string): ReturnType<typeof universeVerdict> | null {
+  const entry = universeEntry(foodDbId), item = entry && deriveItem(entry);
+  return item ? universeVerdict(rules, item) : null;
 }
 export function admitUniverse(items: readonly UniverseItem[], rules: AdmissionRules): UniverseAdmission {
   const admitted: string[] = [], excluded: ExcludedCandidate[] = [];

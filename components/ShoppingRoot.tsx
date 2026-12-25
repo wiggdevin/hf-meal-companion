@@ -67,12 +67,11 @@ const upsertById = <T extends IdRow>(rows: T[], row: T) => [row, ...rows.filter(
 const withoutId = <T extends IdRow>(rows: T[], id: string) => rows.filter((r) => r.id !== id);
 /** The row is already gone on the server. An account without Shopping also gets a 404, and that is not the same. */
 const goneRow = (c: unknown) => c instanceof ShoppingRequestFailed && c.status === 404 && c.message !== SHOPPING_COMING_SOON;
-/** The store most of the open lines are for. */
+/** The one store of the open lines. When they are for two stores there is no such store, and the person picks one.
+ * A food that was put on the list without a store goes along. */
 function storeOf(lines: readonly ShoppingLine[], stores: readonly SavedStore[]): SavedStore | null {
-  const count = new Map<string, number>();
-  for (const l of lines) if (!l.checked && l.storePlaceId) count.set(l.storePlaceId, (count.get(l.storePlaceId) ?? 0) + 1);
-  const [top] = [...count].sort((a, b) => b[1] - a[1]).flatMap(([id]) => stores.find((s) => s.placeId === id) ?? []);
-  return top ?? null;
+  const ids = new Set(lines.flatMap((l) => (!l.checked && l.storePlaceId ? [l.storePlaceId] : [])));
+  return ids.size === 1 ? stores.find((s) => ids.has(s.placeId)) ?? null : null;
 }
 const deleteLine = (line: ShoppingLine) => deleteShoppingLine(line).catch((c) => { if (!goneRow(c)) throw c; });
 const freshRefs = () => ({
@@ -117,7 +116,8 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
     s.current = freshRefs();
   }, []);
   const expectList = useCallback((id: string | null) => { s.current.unread = id; setUnread(id); }, []);
-  const refresh = useCallback(async (account: AccountHandle, chooseId?: string | null) => {
+  /** Answers true when what it read is now on the page, and false when a newer read took over. */
+  const refresh = useCallback(async (account: AccountHandle, chooseId?: string | null): Promise<boolean> => {
     const serial = ++serials.current.refresh;
     const isFresh = () => serial === serials.current.refresh;
     if (chooseId !== undefined) s.current.opening = chooseId;
@@ -125,7 +125,7 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
     try {
       const today = newShoppingDraft().startDate;
       const [rows, stock] = await Promise.all([listShoppingPeriods(), listPantry()]);
-      if (!isFresh()) return;
+      if (!isFresh()) return false;
       const pending = new Set(readPendingDeletes(account.userId).map((row) => row.id));
       const keep = (row: ShoppingPeriod) => !held.current.has(row.id) && !pending.has(row.id);
       const refs = s.current;
@@ -133,7 +133,7 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
       if (wanted === undefined && !refs.hasSelection && rows.length >= LIST_PAGE
         && !currentShoppingPeriod(live, today)) {
         const covering = await listShoppingPeriods(today, today).catch(() => []);
-        if (!isFresh()) return;
+        if (!isFresh()) return false;
         live = [...live, ...covering.filter((r) => keep(r) && !live.some((item) => item.id === r.id))];
       }
       const targetId = wanted === null ? null : (wanted ?? refs.selectedId);
@@ -147,7 +147,7 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
           if (cause instanceof ShoppingRequestFailed && cause.status === 404) return null;
           throw cause;
         });
-        if (!isFresh()) return;
+        if (!isFresh()) return false;
         if (direct?.period) {
           period = direct.period; next = direct;
           if (!live.some((item) => item.id === direct.period!.id)) live = [...live, direct.period];
@@ -157,7 +157,7 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
         if (wanted === s.current.unread) expectList(null);
         throw new Error("That saved list is no longer available. Refresh and choose another.");
       }
-      if (!isFresh()) return;
+      if (!isFresh()) return false;
       assertCurrent(account);
       live = live.map(newest);
       if (next.period) next = { ...next, period: newest(next.period) };
@@ -175,7 +175,8 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
       setPeriods(live); setSnapshot(next); setPantry(stock);
       if (next.period?.id === refs.unread) expectList(null);
       setStatus("ready"); setError(null);
-    } catch (cause) { if (isFresh()) { s.current.opening = undefined; throw cause; } }
+      return true;
+    } catch (cause) { if (isFresh()) { s.current.opening = undefined; throw cause; } return false; }
   }, [newest, expectList]);
   const sendDelete = useCallback((account: AccountHandle, entry: PendingDelete, name: string) => {
     if (sending.current.has(entry.id)) return;
@@ -355,6 +356,10 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
     });
   }
 
+  /** The list with the marks of the food rules of this moment. A newer read that took over is waited for by reading once more. */
+  async function recheckList(account: AccountHandle): Promise<boolean> {
+    try { return await refresh(account) || await refresh(account); } catch { return false; }
+  }
   const setStoreForLines = (lines: ShoppingLine[], placeId: string) => runLineBatch(
     lines, (line) => patchShoppingLine(line, { storePlaceId: placeId }),
     (ok, cur) => { const byId = new Map(ok.map((r) => [r.id, r])); return cur.map((r) => byId.get(r.id) ?? r); }, "Store saved");
@@ -467,7 +472,7 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
         start={open.start} periodId={target} draft={{ ...base, people: period?.people ?? periods[0]?.people ?? 1 }}
         lines={onScreen ? lines : []} later={onScreen ? snapshot.lines.filter((l) => !shown.has(l.id)) : []}
         loaded={target === null || (onScreen && unread !== target)} store={store} stores={extras.stores}
-        overrides={extras.overrides} onStoreForLines={setStoreForLines}
+        overrides={extras.overrides} onStoreForLines={setStoreForLines} onRecheck={() => recheckList(owner)}
         onSaved={(id) => { expectList(id); setFlow({ start: open.start, savedTo: id }); void openList(owner, id); }} onClose={closeSheet} />}
       {!open && sheet === "kitchen" && <KitchenSheet pantry={pantry} today={today} recalls={recalls.pantry} focusId={kitchenItem} {...kitchen} onClose={closeSheet} />}
       {!open && sheet === "lists" && <SavedListsSheet periods={periods} currentId={period?.id ?? null}

@@ -17,7 +17,8 @@ vi.mock("@/lib/profile/instances-client", () => ({ fetchProfileInstances: mocks.
 import { AccountChanged, bindAccount, unbindAccount, type AccountHandle } from "@/lib/device/account";
 import { StampedEligibleSet } from "@/lib/foods/eligible-client";
 import { foodRulesKey } from "@/lib/foods/rule-marks";
-import { foodRulesEpoch, recipeVerdictEpoch } from "@/lib/foods/rules-epoch";
+import { foodRulesEpoch, noteFoodRulesChanged, recipeVerdictEpoch } from "@/lib/foods/rules-epoch";
+import { writeStoredPrefRefs } from "@/lib/foods/pref-ref-store";
 import type { Food } from "@/lib/foods";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
 import { weekFoods } from "@/lib/shopping/week/foods";
@@ -29,6 +30,7 @@ import { makeReadyStore } from "@/tests/today/_fixtures";
 
 const [TODAY, TOMORROW] = ["2026-12-07", "2026-12-08"];
 const BLOCKED: RuleMark = { verdict: "blocked", reason: "It has peanut, which your rules exclude." };
+const UNSURE: RuleMark = { verdict: "unknown", reason: "It has not been checked." };
 const known = (value: number) => ({ value, status: "known" as const, sourceRevisionId: 1 });
 const comp = (name: string, qty = 4, unit: FoodComponent["unit"] = "oz"): FoodComponent =>
   ({ name, qty, unit, role: "protein", macros: { kcal: 100, protein: 20, carbs: 0, fat: 2 } });
@@ -70,9 +72,19 @@ describe("dayParts", () => {
     const day = dayOf([slotOf("meal-1", [comp("Eggs")], { eaten: true }), slotOf("meal-2", [comp("Oats")], { meal: null }),
       slotOf("meal-3", [comp("Rice"), { ...comp("Peanut butter", 2, "tbsp"), role: "free" }], { componentRuleMarks: [null, BLOCKED] })]);
     expect(dayParts(day, [], fine)).toEqual([
-      { mealKey: `${TODAY}:meal-3`, name: "Rice", qty: 4, unit: "oz", role: "protein", mark: null },
-      { mealKey: `${TODAY}:meal-3`, name: "Peanut butter", qty: 2, unit: "tbsp", role: null, mark: BLOCKED },
+      { mealKey: `${TODAY}:meal-3`, name: "Rice", qty: 4, unit: "oz", role: "protein", mark: null, grams: 113.398 },
+      { mealKey: `${TODAY}:meal-3`, name: "Peanut butter", qty: 2, unit: "tbsp", role: null, mark: BLOCKED, grams: 32 },
     ]);
+  });
+  it("keeps a recipe line's own record, its weight, and whether it is weighed cooked", () => {
+    const row = recipe([["cooked rice", 270, "g"], ["lemon", 1, "piece"]]);
+    Object.assign(row.ingredientSnapshot[0], { foodRefId: "ref-rice", foodRevisionId: 7, grams: 270 });
+    Object.assign(row.ingredientSnapshot[1], { foodDbId: "lemon-raw", grams: null, state: "raw" });
+    const slot = slotOf("meal-2", [comp("Rice bowl", 1, "whole")],
+      { meal: { id: "recipe:bowl-v1", name: "Rice bowl", slot: "meal-2", prepMinutes: 0, tags: [], components: [], macros: comp("x").macros }, ruleMark: null });
+    expect(dayParts(dayOf([slot]), [row], fine).map((p) => [p.identity, p.grams, p.cooked])).toEqual([
+      [{ foodRefId: "ref-rice", foodDbId: null, catalogFoodRevisionId: 7, purchaseState: "as_purchased", variantKey: "as_purchased" }, 270, true],
+      [{ foodRefId: null, foodDbId: "lemon-raw", catalogFoodRevisionId: null, purchaseState: "as_purchased", variantKey: "as_purchased" }, undefined, undefined]]);
   });
   it("gives a recipe's ingredients in the units of the plan, with the recipe's own verdict", () => {
     const row = recipe([["cooked rice", 270, "Grams"], ["olive oil", 1, "tablespoon"], ["lemon", 1, "piece"]]);
@@ -107,13 +119,39 @@ describe("readWeek", () => {
     holdStore([F.chicken, pb, F.tofu, shrimp], {}, [F.chicken], [["pb", BLOCKED]]);
     mocks.favorites.mockResolvedValue([{ kind: "food", name: "Chicken breast, roasted" }, { kind: "recipe", name: "Soup" }, { kind: "food", name: " " }]);
     mocks.taste.mockResolvedValue({ status: "ok", items: [{ name: "Shrimp" }, { name: "Kefir" }] });
-    mocks.pantry.mockResolvedValue([{ name: "Rice", confirmedGrams: null }, { name: "Oats", confirmedGrams: 0 }, { name: "Eggs", confirmedGrams: 120 }]);
+    const at = (name: string, confirmedGrams: number | null, day: string, purchaseState = "raw") => ({ name, confirmedGrams, confirmedAt: `${day}T12:00:00Z`, identity: { purchaseState } });
+    mocks.pantry.mockResolvedValue([at("Rice", null, TODAY), at("Oats", 0, TODAY), at("Eggs", 120, "2026-11-01"), at("Beans", 300, "2026-12-01", "cooked")]);
     const week = await readWeek(account, TODAY);
     expect(week.liked.slice(0, 3).map((f) => [f.name, f.why, f.role, f.mark?.verdict ?? null])).toEqual([
       ["Chicken breast, roasted", "starred", "protein", null], ["Shrimp", "often", null, "blocked"], ["Kefir", "often", null, "unknown"]]);
     expect(Object.fromEntries(week.liked.slice(3).map((f) => [f.name, f.mark?.verdict ?? null])))
       .toEqual({ "Chicken breast, roasted": null, "Peanut butter": "blocked", "Tofu, firm": "unknown" });
-    expect([week.avoid, week.pantry, week.today]).toEqual([["shrimp"], ["Rice", "Eggs"], TODAY]);
+    expect([week.avoid, week.today]).toEqual([["shrimp"], TODAY]);
+    expect(week.pantry).toEqual([{ name: "Rice", grams: null, fresh: true, cooked: false }, { name: "Eggs", grams: 120, fresh: false, cooked: false },
+      { name: "Beans", grams: 300, fresh: true, cooked: true }]);
+  });
+  it("keeps the account's record of each food, the one its mark is about when it has two, and a starred food's own", async () => {
+    const pb = food("pb", "Peanut butter", "fat", [25, 20, 50]), tofu = F.tofu, own = (foodRefId: string) => expect.objectContaining({ foodRefId, foodDbId: null });
+    const store = holdStore([F.chicken, pb, tofu], { [TODAY]: mine([comp("Chicken breast, roasted"), comp("Halibut")]) }, [F.chicken], [["pb", UNSURE]]);
+    writeStoredPrefRefs(TEST_USER, Object.fromEntries([[F.chicken.id, "chicken"], ["pb", "pb-own"]].map(([id, ref]) =>
+      [id, { userRefId: ref, ...(id === "pb" ? { catalogRefId: "pb-shop" } : {}), syncedAt: TODAY, status: "eats", note: null }])));
+    mocks.eligible.mockImplementation(async () => { const set = new StampedEligibleSet([F.chicken.id], new Map([["pb", UNSURE]]), foodRulesKey(store.settings), foodRulesEpoch());
+      set.markedRefs = new Map([["pb", "pb-shop"]]); return set; });
+    mocks.favorites.mockResolvedValue([{ kind: "food", name: "Kefir", foodRefId: "kefir-star" }]);
+    const week = await readWeek(account, TODAY), of = Object.fromEntries(week.liked.map((f) => [f.name, f.identity]));
+    expect(of).toEqual({ Kefir: own("kefir-star"), "Chicken breast, roasted": own("chicken"), "Peanut butter": own("pb-shop"), "Tofu, firm": undefined });
+    expect((await week.parts(1)).slice(0, 2).map((p) => [p.name, p.identity])).toEqual([["Chicken breast, roasted", own("chicken")], ["Halibut", undefined]]);
+  });
+  it("stops standing on its verdicts when the rules, the Avoid list or a verdict changed, and when it is too old", async () => {
+    const store = holdStore([F.chicken, F.rice]), week = await readWeek(account, TODAY);
+    expect([await week.holds(), await week.holds()]).toEqual([true, true]);
+    mocks.store.mockReturnValue({ ...store, foods: { ...store.foods, [F.rice.id]: { ...F.rice, status: "avoid" } } }); expect(await week.holds()).toBe(false);
+    holdStore([F.chicken, F.rice], {}, [F.chicken], [[F.rice.id, UNSURE]]); expect(await week.holds()).toBe(false);
+    holdStore([F.chicken, F.rice]); expect(await week.holds()).toBe(true);
+    mocks.eligible.mockRejectedValueOnce(new Error("offline")); await expect(week.holds()).rejects.toThrow("offline");
+    noteFoodRulesChanged(); holdStore([F.chicken, F.rice]);
+    expect(await week.holds()).toBe(false);
+    await expect(week.parts(3)).rejects.toThrow("read again");
   });
   it("marks a starred food that was not checked itself, also when another food of its family was", async () => {
     const oat = food("oat", "Milk, oat", "carb", [1, 7, 2]), bar = food("bar", "Granola bar", "carb", [3, 20, 6]);

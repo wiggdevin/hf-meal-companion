@@ -264,15 +264,26 @@ describe("where new foods go, and the store of the list", () => {
     expect([flow().periodId, flow().loaded, flow().lines.map((l) => l.name)]).toEqual(["p1", true, ["Oats"]]);
     act(() => { flow().onClose(); }); expect(screen.queryByRole("dialog", { name: "Week flow" })).toBeNull();
   });
-  it("is the saved store that most of the open items are for", async () => {
+  it("is the one saved store that the open items are for, and nobody's guess when they are for two", async () => {
     const at = (name: string, storePlaceId: string | null, checked = false) => item(name, { storePlaceId, checked });
     shop.stores.mockResolvedValue([mkStore("a", "Alder Market"), mkStore("b", "Birch Grocer")]);
-    serve(WEEK, [at("Oats", "a"), at("Rice", "b"), at("Milk", "b"), at("Foil", "a", true), at("Soap", "a", true),
-      ...["Eggs", "Tofu", "Tea"].map((name) => at(name, "gone"))]);
-    await open(); await waitFor(() => expect(rgn("This week's groceries").querySelector("h2")!.textContent).toBe("6 left at Birch Grocer"));
+    serve(WEEK, [at("Rice", "b"), at("Milk", "b"), at("Eggs", null), at("Foil", "a", true)]);
+    await open(); await waitFor(() => expect(rgn("This week's groceries").querySelector("h2")!.textContent).toBe("3 left at Birch Grocer"));
     clickBtn("Go or get it delivered"); await opened(); expect([flow().start, flow().periodId, flow().store?.placeId]).toEqual(["ready", "p1", "b"]);
-    cleanup(); serve(WEEK, [at("Oats", null)]); await open(); expect(txt("1 left")).toBeTruthy();
-    tap(await fBtn("Find a store near me")); await opened(); expect([flow().start, flow().store]).toEqual(["store", null]);
+    for (const lines of [[at("Oats", null)], [at("Oats", "gone")], [at("Oats", "a"), at("Rice", "b"), at("Milk", "b")]]) {
+      cleanup(); serve(WEEK, lines); await open(); expect(txt(`${lines.length} left`)).toBeTruthy();
+      tap(await fBtn("Find a store near me")); await opened(); expect([flow().start, flow().store]).toEqual(["store", null]);
+    }
+  });
+  it("reads the list again for the sheet, with the marks of this moment, and says when that did not work", async () => {
+    shop.stores.mockResolvedValue([mkStore("b", "Birch Grocer")]); serve(WEEK, [item("Tahini", { storePlaceId: "b" })]);
+    await open(); tap(await fBtn("Go or get it delivered")); await opened(); expect(flow().lines[0].ruleMark ?? null).toBeNull();
+    serve(WEEK, [item("Tahini", { storePlaceId: "b", ruleMark: blocked })]); let ok: boolean | null = null;
+    await act(async () => { ok = await flow().onRecheck(); }); expect([ok, flow().lines[0].ruleMark]).toEqual([true, blocked]);
+    // A newer read takes over: the answer still waits for a read that is on the page.
+    const slow = held<ShoppingPeriod[]>(); api.listShoppingPeriods.mockReturnValueOnce(slow.promise);
+    await act(async () => { const asked = flow().onRecheck(); setVisible(); slow.resolve([WEEK]); ok = await asked; }); expect(ok).toBe(true);
+    api.listShoppingPeriods.mockRejectedValue(new Error("offline")); await act(async () => { ok = await flow().onRecheck(); }); expect(ok).toBe(false);
   });
   it("moves the open items to a store and names the ones that did not move", async () => {
     const [oats, rice] = [mkPlanLine({ id: "o", name: "Oats" }), item("Rice")]; serve(WEEK, [oats, rice]); await open(); clickBtn("Find a store near me"); await opened();

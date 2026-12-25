@@ -17,6 +17,7 @@ vi.mock("next/dynamic", () => ({ default: () => function FakeMap({ stores, onPic
 } }));
 import WeekFlow, { type WeekFlowProps } from "@/components/shopping/flow/WeekFlow";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
+import { noteFoodRulesChanged } from "@/lib/foods/rules-epoch";
 import { defaultShoppingDraft } from "@/lib/shopping/contracts";
 import { ShoppingRequestFailed } from "@/lib/shopping-client";
 import { StoreRequestFailed } from "@/lib/shopping/stores-client";
@@ -28,7 +29,7 @@ const TODAY = "2026-12-14", UNSURE = { verdict: "unknown" as const, reason: "It 
 const part = (name: string, qty: number, unit: string, over: Partial<PlannedPart> = {}): PlannedPart =>
   ({ mealKey: `${TODAY}:meal-1`, name, qty, unit, role: null, mark: null, ...over });
 const known = (over: Partial<WeekKnown> = {}): WeekKnown => ({
-  today: TODAY, metric: false, avoid: ["Peanuts"], pantry: ["Brown rice"],
+  today: TODAY, metric: false, avoid: ["Peanuts"], pantry: [{ name: "Brown rice", grams: null, fresh: true, cooked: false }], holds: async () => true,
   liked: [{ name: "Avocado", why: "starred", role: null, mark: null }, { name: "Peanuts", why: "often", role: null, mark: null }],
   parts: async (days) => [
     ...Array.from({ length: days }, (_, i) => part("Chicken breast, cooked", 8, "oz", { mealKey: `day-${i}:meal-3` })),
@@ -54,12 +55,15 @@ const savePorts = () => ({
 });
 const settle = () => act(async () => { await new Promise((r) => { setTimeout(r, 0); }); });
 async function mount(over: Partial<WeekFlowProps> = {}, places = findPlaces()) {
-  const calls = { onSaved: vi.fn(), onClose: vi.fn(), onStoreForLines: vi.fn<WeekFlowProps["onStoreForLines"]>(async () => []), places, ports: savePorts() };
+  const calls = { onSaved: vi.fn(), onClose: vi.fn(), onRecheck: vi.fn<WeekFlowProps["onRecheck"]>(async () => true), onStoreForLines: vi.fn<WeekFlowProps["onStoreForLines"]>(async () => []), places, ports: savePorts() };
   const plan = known(), read = async () => plan;
-  render(<WeekFlow account={bindAccount("u1")} country="US" today={TODAY} start="foods" periodId={null} draft={defaultShoppingDraft(TODAY, "UTC")}
-    lines={[]} store={null} stores={[]} read={read} {...calls} {...over} />);
+  const props: WeekFlowProps = { account: bindAccount("u1"), country: "US", today: TODAY, start: "foods", periodId: null, draft: defaultShoppingDraft(TODAY, "UTC"),
+    lines: [], store: null, stores: [], read, ...calls, ...over };
+  const view = render(<WeekFlow {...props} />);
   await settle();
-  return calls;
+  /** What the page gives the sheet after it read the list again. */
+  const page = async (more: Partial<WeekFlowProps>) => { view.rerender(<WeekFlow {...props} {...more} />); await settle(); };
+  return { ...calls, page };
 }
 const button = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
 const tap = async (name: string | RegExp) => { fireEvent.click(button(name)); await settle(); };
@@ -91,7 +95,7 @@ describe("the foods step", () => {
     await mount({ lines: [shopLine({ name: "Egg" })] }); sheet("This week's foods");
     expect(ticks()).toEqual({ Broccoli: true, "Salmon fillet": false, "Chicken breast": true, Eggs: false, "Brown rice": false });
     expect(["Salmon fillet", "Brown rice", "Eggs"].map(label)).toEqual(["Salmon fillet, About 6 oz · 1 meal, Check",
-      "Brown rice, In your kitchen · About 1 cup · 1 meal", "Eggs, On your list · About 2 · 1 meal"]);
+      "Brown rice, In your kitchen, check how much · About 1 cup · 1 meal", "Eggs, On your list · About 2 · 1 meal"]);
     expect(screen.queryByText(/Shrimp|Peanuts/)).toBeNull();
     expect(screen.getByText("2 foods left out because of your food rules.")).toBeTruthy();
     expect(screen.getByText("2 foods")).toBeTruthy();
@@ -129,6 +133,75 @@ describe("the foods step", () => {
     await tap(/^For 1 person/); await tap("More days");
     expect(said()).toContain("Nothing is picked until your food rules are read.");
     expect([ticks(), button(NEXT).disabled]).toEqual([{}, true]);
+  });
+
+  it("lets nobody pick or go on while other days are counted, so no amount from before is saved", async () => {
+    const hold = held(), plan = known(), parts = async (days: number) => { if (days !== 7) await hold.wait; return plan.parts(days); };
+    const m = await mount({ read: async () => ({ ...plan, parts }) }), list = () => screen.getByRole("checkbox", { name: /^Broccoli/ }).closest("[inert]");
+    expect([list(), button(NEXT).disabled]).toEqual([null, false]);
+    await tap(/^For 1 person/); await tap("More days");
+    expect([list()?.getAttribute("aria-busy"), button(NEXT).disabled, label("Chicken breast")]).toEqual(["true", true, "Chicken breast, About 3.5 lb cooked · 7 meals"]);
+    fireEvent.click(button(NEXT)); expect(sheet("This week's foods")).toBeTruthy();
+    await hold.answer(); expect([list(), button(NEXT).disabled, label("Chicken breast")]).toEqual([null, false, "Chicken breast, About 4 lb cooked · 8 meals"]);
+    await tap(NEXT); await tap("Make my list");
+    expect([m.ports.create.mock.calls[0][0].endDate, m.ports.add.mock.calls.map((c) => c[4]?.note)[1]]).toEqual(["2026-12-21", "About 4 lb cooked · 8 meals"]);
+  });
+});
+
+describe("food rules that change while the sheet is open", () => {
+  const NOW = { verdict: "blocked" as const, reason: "Egg." };
+  const eggs = (over: Partial<PlannedPart>, more: Partial<WeekKnown> = {}): WeekKnown => {
+    const base = known(more); return { ...base, parts: async (days) => (await base.parts(days)).map((p) => (p.name === "Eggs" ? { ...p, ...over } : p)) };
+  };
+  const visible = () => act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+
+  it("reads the foods again at once, and keeps no tick that was given under another verdict", async () => {
+    const read = vi.fn(async () => known()).mockImplementationOnce(async () => known()).mockImplementation(async () => eggs({ mark: UNSURE }));
+    await mount({ read }); tick("Eggs"); tick("Eggs"); tick("Broccoli"); expect(ticks()).toMatchObject({ Eggs: true, Broccoli: false });
+    await act(async () => { noteFoodRulesChanged(); }); await settle();
+    expect([read.mock.calls.length, ticks().Eggs, ticks().Broccoli, label("Eggs")]).toEqual([2, false, false, "Eggs, About 2 · 1 meal, Check"]);
+  });
+
+  it("looks when the person comes back to the app, and offers nothing until the new rules are read", async () => {
+    const hold = held(), holds = vi.fn(async () => true);
+    const read = vi.fn(async () => { await hold.wait; return eggs({ mark: NOW }); }).mockImplementationOnce(async () => known({ holds }));
+    await mount({ read }); await visible(); await settle(); expect([holds.mock.calls.length, read.mock.calls.length]).toEqual([1, 1]);
+    holds.mockRejectedValueOnce(new Error("offline")); await visible(); await settle(); expect(read).toHaveBeenCalledTimes(1);
+    holds.mockResolvedValue(false); await tap(NEXT); await visible(); await settle();
+    expect([read.mock.calls.length, button("Make my list").disabled, button("Make it without a store").disabled]).toEqual([2, true, true]);
+    await hold.answer(); expect(button("Make my list").disabled).toBe(false); await tap("Back"); expect(ticks().Eggs).toBeUndefined();
+  });
+
+  it("asks once more just before it saves, and saves nothing when a picked food has another verdict", async () => {
+    const holds = vi.fn(async () => false), read = vi.fn(async () => eggs({ mark: NOW })).mockImplementationOnce(async () => known({ holds }));
+    const m = await mount({ read }); await tap(NEXT); await tap("Make my list"); sheet("This week's foods");
+    expect([said(), ticks().Eggs, fx.saveStore.mock.calls, m.ports.create.mock.calls, m.ports.add.mock.calls])
+      .toEqual(["Your food rules changed. Look at your foods again.", undefined, [], [], []]);
+    await tap(NEXT); expect(screen.queryByRole("alert")).toBeNull(); await tap("Make my list");
+    expect(sent(m.ports).map(([, name]) => name)).toEqual(["Broccoli", "Chicken breast"]);
+  });
+
+  it("goes on when no picked food is concerned, and saves nothing while the rules cannot be read", async () => {
+    const holds = vi.fn(async () => false).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const read = vi.fn(async () => known()).mockImplementationOnce(async () => known({ holds }));
+    const m = await mount({ read }); await tap(NEXT); await tap("Make my list"); sheet("Your store");
+    expect([screen.getByRole("alert"), m.ports.create.mock.calls]).toEqual([expect.anything(), []]);
+    await tap("Make my list"); sheet("Your list is ready"); expect([read.mock.calls.length, sent(m.ports)]).toEqual([2, week("n/2")]);
+  });
+
+  it("looks again before a second try too, and shows what did save as on the list", async () => {
+    const holds = vi.fn(async () => true), read = vi.fn(async () => eggs({ mark: NOW })).mockImplementationOnce(async () => known({ holds }));
+    const m = await mount({ read }); m.ports.add.mockImplementation(async (periodId, name) => (name === "Eggs" ? offline() : shopLine({ name, periodId })));
+    await tap(NEXT); await tap("Make my list"); sheet("Almost there"); holds.mockResolvedValue(false); await tap("Try again");
+    sheet("This week's foods"); expect([said(), m.onSaved.mock.calls]).toEqual(["Your food rules changed. Look at your foods again.", [["list-1"]]]);
+    await m.page({ periodId: "list-1", lines: [shopLine({ name: "Broccoli" }), shopLine({ name: "Chicken breast" })] });
+    expect(ticks()).toMatchObject({ Broccoli: false, "Chicken breast": false }); expect(ticks().Eggs).toBeUndefined();
+  });
+
+  it("goes back to the foods when the rules could not be read again", async () => {
+    const read = vi.fn(offline as () => Promise<WeekKnown>).mockImplementationOnce(async () => known());
+    await mount({ read }); await tap(NEXT); sheet("Your store"); await act(async () => { noteFoodRulesChanged(); }); await settle();
+    sheet("This week's foods"); expect([said().includes("Your foods could not be checked."), ticks()]).toEqual([true, {}]);
   });
 });
 
@@ -195,9 +268,16 @@ describe("saving the list", () => {
     expect(fx.saveStore.mock.invocationCallOrder[0]).toBeLessThan(m.ports.create.mock.invocationCallOrder[0]);
     expect(m.ports.create.mock.calls.map(([draft]) => [draft.startDate, draft.endDate, draft.people])).toEqual([[TODAY, "2026-12-20", 1]]);
     expect(sent(m.ports)).toEqual(week("n/2"));
-    expect(m.ports.add.mock.calls[1][4]).toEqual({ note: "About 3.5 lb cooked · 7 meals", storePlaceId: "n/2", suggested: true });
+    expect(m.ports.add.mock.calls[1][4]).toEqual({ note: "About 3.5 lb cooked · 7 meals", storePlaceId: "n/2", suggested: true, identity: null });
     expect([m.onSaved.mock.calls, m.onClose.mock.calls]).toEqual([[["list-1"]], []]);
     sheet("Your list is ready"); expect(screen.getByText("3 things to get at Alder Market")).toBeTruthy();
+  });
+
+  it("saves the record of a food with it, so the server can check it, and says which foods it picked itself", async () => {
+    const record = { foodRefId: "ref-1", foodDbId: null, catalogFoodRevisionId: null, purchaseState: "as_purchased" as const, variantKey: "as_purchased" };
+    const m = await mount({ read: async () => known({ liked: [{ name: "Avocado", why: "starred", role: null, mark: UNSURE, identity: record }], parts: async () => [part("Eggs", 2, "whole", { identity: record })] }) });
+    await tap(/^Avocado/); await tap(NEXT); await tap("Make my list");
+    expect(m.ports.add.mock.calls.map((c) => [c[1], c[4]?.suggested, c[4]?.identity])).toEqual([["Eggs", true, record], ["Avocado", false, record]]);
   });
 
   it("names the foods that did not save, and sends only those again, to the same list and store", async () => {
@@ -234,6 +314,8 @@ describe("saving the list", () => {
     vi.stubGlobal("navigator", Object.assign(Object.create(window.navigator), { clipboard: { writeText } }));
     const m = await mount({ periodId: "list-7", lines: [shopLine({ name: "Milk" })] }); await tap(NEXT); await tap("Make my list");
     expect([m.ports.create.mock.calls.length, new Set(m.ports.add.mock.calls.map(([list]) => list))]).toEqual([0, new Set(["list-7"])]);
+    expect(screen.getByText("4 things to get at Alder Market")).toBeTruthy();
+    await m.page({ periodId: "list-7", lines: ["Milk", "Broccoli", "Chicken breast", "Eggs"].map((name) => shopLine({ name })) });
     fireEvent.click(screen.getByRole("link", { name: "Instacart" })); await settle();
     expect(writeText.mock.calls[0][0].split("\n").sort()).toEqual(["Broccoli", "Chicken breast", "Eggs", "Milk"]);
     expect(screen.getByText("4 things to get at Alder Market")).toBeTruthy();
@@ -267,7 +349,7 @@ describe("saving the list", () => {
 
   it("counts the foods of this save, also when the page reads the list again in the middle of it", async () => {
     const hold = held(), plan = known(), ports = savePorts(), props: WeekFlowProps = { account: bindAccount("u1"), country: "US", today: TODAY, start: "foods", periodId: "list-7", lines: [],
-      draft: defaultShoppingDraft(TODAY, "UTC"), store: null, stores: [], read: async () => plan, places: findPlaces(), ports, onStoreForLines: async () => [], onSaved: vi.fn(), onClose: vi.fn() };
+      draft: defaultShoppingDraft(TODAY, "UTC"), store: null, stores: [], read: async () => plan, places: findPlaces(), ports, onRecheck: async () => true, onStoreForLines: async () => [], onSaved: vi.fn(), onClose: vi.fn() };
     ports.add.mockImplementationOnce(async (periodId, name) => { await hold.wait; return shopLine({ name, periodId }); });
     const view = render(<WeekFlow {...props} />); await settle(); await tap(NEXT); await tap("Make my list"); expect(screen.getByText("Saving 2 of 3…")).toBeTruthy();
     view.rerender(<WeekFlow {...props} lines={[shopLine({ name: "Eggs" })]} />); expect(screen.getByText("Saving 2 of 3…")).toBeTruthy();
@@ -350,6 +432,30 @@ describe("the ready step", () => {
     writeText.mockRejectedValueOnce(new Error("blocked")); fireEvent.click(links[3]); await settle();
     expect(box.textContent).toContain("Uber Eats is open, but your list could not be copied.");
     expect(box.textContent).not.toMatch(/order|bought|purchase|paid/i);
+  });
+
+  it("copies nothing until the list was checked again, and never a food that the rules hold back", async () => {
+    const writeText = vi.fn(async (_text: string) => {});
+    vi.stubGlobal("navigator", Object.assign(Object.create(window.navigator), { clipboard: { writeText } }));
+    const hold = held(), blocked = { verdict: "blocked" as const, reason: "Peanut." }, onRecheck = vi.fn(async () => { await hold.wait; return true; });
+    const lines = [shopLine({ name: "Milk" }), shopLine({ name: "Satay" }), shopLine({ name: "Miso", ruleMark: UNSURE }), shopLine({ name: "Tea", checked: true, ruleMark: blocked })];
+    const m = await mount({ start: "ready", periodId: "list-7", store: savedAt(WHOLE), stores: [savedAt(WHOLE)], lines, onRecheck });
+    expect([screen.getByText("Checking your list…"), screen.queryByRole("link", { name: "Instacart" }), screen.getByRole("link", { name: /^Directions/ })]).toEqual([expect.anything(), null, expect.anything()]);
+    await m.page({ lines: lines.map((l) => (l.name === "Satay" ? { ...l, ruleMark: blocked } : l)), onRecheck }); await hold.answer();
+    expect(screen.getByText(/^Not copied/).textContent).toBe("Not copied, because of your food rules: Satay, Miso. They are marked on your list.");
+    fireEvent.click(screen.getByRole("link", { name: "Instacart" })); await settle(); expect(writeText.mock.calls).toEqual([["Milk"]]);
+    await m.page({ lines: [shopLine({ name: "Miso", ruleMark: UNSURE })], onRecheck });
+    expect([screen.queryByRole("link", { name: "Instacart" }), screen.getByText(/^Not copied/).textContent]).toEqual([null, "Not copied, because of your food rules: Miso. It is marked on your list."]);
+  });
+
+  it("offers no service when the check failed, and checks again on a tap and when the person comes back", async () => {
+    const onRecheck = vi.fn(async () => true).mockResolvedValueOnce(false).mockRejectedValueOnce(new Error("offline"));
+    await mount({ start: "ready", periodId: "list-7", store: savedAt(WHOLE), stores: [savedAt(WHOLE)], lines: [shopLine({ name: "Milk" })], onRecheck });
+    for (let i = 0; i < 2; i++) {
+      expect([said().includes("Your list could not be checked against your food rules."), screen.queryByRole("link", { name: "Instacart" })]).toEqual([true, null]); await tap("Try again");
+    }
+    expect([screen.queryByRole("alert"), screen.getByRole("link", { name: "Instacart" })]).toEqual([null, expect.anything()]);
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); }); await settle(); expect(onRecheck).toHaveBeenCalledTimes(4);
   });
 
   it("changes the store in the same sheet", async () => {

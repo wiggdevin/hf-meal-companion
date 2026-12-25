@@ -3,8 +3,9 @@
 import { AccountChanged, AccountNotBound, assertCurrent, type AccountHandle } from "@/lib/device/account";
 import { addManualShoppingLine, createShoppingPeriod, shoppingAnswerStatus } from "@/lib/shopping-client";
 import type { ShoppingDraft } from "@/lib/shopping/contracts";
+import type { IngredientIdentity } from "@/lib/shopping/types";
 
-export type WeekPick = { name: string; note: string | null; suggested: boolean };
+export type WeekPick = { name: string; note: string | null; suggested: boolean; identity: IngredientIdentity | null };
 /** One save, kept by the sheet while it is open, so "Try again" goes on where it stopped. */
 export type SaveJob = { periodId: string | null; ids: Map<string, string>; done: Set<string> };
 /** The server takes 60 lines a minute from one account. More than that fail, are named, and go through on "Try again". */
@@ -46,7 +47,7 @@ export async function saveWeek({ account, job, draft, picks, storePlaceId, onPro
   const work = async () => {
     for (let pick = queue.shift(); pick && why.gone === null; pick = queue.shift()) {
       if (why.block === "list_gone") { failed.push(pick); continue; }
-      const extra = { note: pick.note, storePlaceId, suggested: pick.suggested };
+      const extra = { note: pick.note, storePlaceId, suggested: pick.suggested, identity: pick.identity };
       try {
         await ports.add(periodId, pick.name, idFor([pick.name, extra]), account, extra);
         job.done.add(pick.name);

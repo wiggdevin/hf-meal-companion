@@ -13,7 +13,7 @@ import { TEST_USER } from "@/tests/helpers/account";
 
 const LIST = "00000000-0000-4000-8000-0000000000f1", OTHER = "22222222-2222-4222-8222-222222222222";
 const DRAFT = defaultShoppingDraft("2026-12-07", "UTC");
-const pick = (name: string, over: Partial<WeekPick> = {}): WeekPick => ({ name, note: null, suggested: true, ...over });
+const pick = (name: string, over: Partial<WeekPick> = {}): WeekPick => ({ name, note: null, suggested: true, identity: null, ...over });
 const PICKS = ["Oats", "Rice", "Kale"].map((n) => pick(n));
 const saved = (name: string) => ({ name }) as ShoppingLine;
 const ports = () => ({

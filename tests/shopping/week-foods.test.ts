@@ -3,7 +3,7 @@ import { AISLES, aisleRank, type Aisle } from "@/lib/foods/aisle";
 import { normalizedNameKey } from "@/lib/shopping/name-key";
 import {
   amountText, gramsText, LIKES_MAX, MORE_MAX, usesMetric, weekFoods, weekKey, weekNote,
-  type LikedFood, type PlannedPart, type WeekInput,
+  type HomeStock, type LikedFood, type PlannedPart, type WeekInput,
 } from "@/lib/shopping/week/foods";
 import type { RuleMark } from "@/lib/types";
 
@@ -16,6 +16,7 @@ const like = (name: string, over: Partial<LikedFood> = {}): LikedFood =>
 const week = (over: Partial<WeekInput>) => weekFoods({
   parts: [], liked: [], avoid: [], pantry: [], listed: [], people: 1, metric: false, ...over,
 });
+const home = (name: string, over: Partial<HomeStock> = {}): HomeStock => ({ name, grams: null, fresh: true, cooked: false, ...over });
 const names = (rows: readonly { name: string }[]) => rows.map((r) => r.name);
 
 describe("weekKey", () => {
@@ -58,6 +59,12 @@ describe("amounts", () => {
   });
   it.each(["Onion, sautéed", "Squid, fried", "Fried chicken breast"])("says cooked for %s too", (name) => {
     expect(amountText([part(name)], 1, false)).toBe("About 4 oz cooked");
+  });
+  it("never adds a raw amount to a cooked one", () => {
+    const mixed = [part("Chicken breast, roasted", { qty: 20 }), part("Chicken breast", { qty: 8 }), part("cooked chicken breast", { qty: 4 })];
+    expect([amountText(mixed, 1, false), amountText(mixed, 2, true)]).toEqual(["About 1.5 lb cooked + 8 oz", "About 1.4 kg cooked + 460 g"]);
+    expect(amountText([part("Rice", { cooked: true }), part("Rice")], 1, false)).toBe("About 4 oz cooked + 4 oz");
+    expect(amountText([part("Eggs", { qty: 2, unit: "whole", cooked: true }), part("Eggs", { qty: 1, unit: "whole" })], 1, false)).toBe("About 3");
   });
   it("counts each meal once and writes the same words on the line", () => {
     const [rice] = week({ people: 2, parts: [part("Rice, white, cooked"), part("cooked rice, white"), part("Rice, white, cooked", { mealKey: "b" })] }).foods;
@@ -111,14 +118,58 @@ describe("weekFoods: food rules", () => {
   });
 });
 
+describe("weekFoods: the record a line keeps", () => {
+  const ref = (foodRefId: string) => ({ foodRefId, foodDbId: null, catalogFoodRevisionId: null, purchaseState: "as_purchased" as const, variantKey: "as_purchased" });
+  const nameOnly = (variantKey: string) => ({ ...ref("x"), foodRefId: null, variantKey });
+  it("is the food's own, and for a marked food the one its mark came from", () => {
+    const got = week({
+      parts: [part("Tahini", { identity: ref("fine") }), part("tahini", { identity: ref("unsure"), mark: UNKNOWN }), part("Rice"), part("Rice", { identity: ref("rice") })],
+      liked: [like("Miso", { identity: ref("miso"), mark: UNKNOWN }), like("Kale", { identity: { ...ref("x"), foodRefId: null, foodDbId: "kale-raw" } })],
+    });
+    expect(Object.fromEntries([...got.foods, ...got.more].map((f) => [f.name, f.identity?.foodRefId ?? f.identity?.foodDbId])))
+      .toEqual({ Tahini: "unsure", Rice: "rice", Miso: "miso", Kale: "kale-raw" });
+  });
+  it("is only a name for a food that has a mark and no record, so the list goes on saying that it was not checked", () => {
+    const got = week({ parts: [part("Tahini", { mark: UNKNOWN }), part("tahini", { identity: ref("fine") }), part("Oats")],
+      liked: [like("Miso", { mark: UNKNOWN, identity: { ...ref("x"), foodRefId: null, foodDbId: "miso" } })] });
+    expect(Object.fromEntries([...got.foods, ...got.more].map((f) => [f.name, f.identity]))).toEqual({ Tahini: nameOnly("tahini"), Oats: null, Miso: nameOnly("miso") });
+  });
+});
+
 describe("weekFoods: what to buy", () => {
   it("does not tick a food in the kitchen or on the list", () => {
-    const got = week({ parts: [part("Eggs, whole, cooked"), part("Oats"), part("Rice")], pantry: ["egg"], listed: ["Rolled oats", "oat"],
+    const got = week({ parts: [part("Eggs, whole, cooked"), part("Oats"), part("Rice")], pantry: [home("egg")], listed: ["Rolled oats", "oat"],
       liked: [like("Kale"), like("Tofu"), like("Miso")] });
     expect(Object.fromEntries(got.foods.map((f) => [f.key, [f.inKitchen, f.onList, f.ticked]])))
       .toEqual({ egg: [true, false, false], oat: [false, true, false], rice: [false, false, true] });
-    expect(names(week({ parts: [part("Rice")], pantry: ["Kale"], listed: ["Tofu"], liked: [like("Kale"), like("Tofu"), like("Miso")] }).more))
+    expect(names(week({ parts: [part("Rice")], pantry: [home("Kale")], listed: ["Tofu"], liked: [like("Kale"), like("Tofu"), like("Miso")] }).more))
       .toEqual(["Miso"]);
+  });
+  it("counts the kitchen only when it is known to be enough, and says when it is not", () => {
+    const got = (stock: Partial<HomeStock>, over: Partial<PlannedPart> = {}, people = 1, metric = true) => {
+      const [food] = week({ parts: [part("Chicken breast", { grams: 500, ...over })], pantry: [home("Chicken breast", stock)], people, metric }).foods;
+      return [food.ticked, food.kitchen];
+    };
+    expect(got({ grams: 500 })).toEqual([false, "In your kitchen"]);
+    expect(got({ grams: 500 }, {}, 2)).toEqual([true, "You have 500 g"]);
+    expect(got({ grams: 60 })).toEqual([true, "You have 60 g"]);
+    expect(got({ grams: 5000, fresh: false })).toEqual([true, "Check your kitchen"]);
+    // Nobody said how much is there, or nobody knows what the meals weigh: the person is asked to look.
+    expect(got({ grams: null })).toEqual([false, "In your kitchen, check how much"]);
+    expect(got({ grams: 200 }, { grams: undefined }, 1, false)).toEqual([false, "You have 8 oz, check if it is enough"]);
+    // Raw at home, cooked in the plan: 400 g of raw rice may be enough for 900 g of cooked rice, 100 g of raw chicken never is.
+    expect(got({ grams: 400 }, { grams: 900, cooked: true })).toEqual([false, "You have 400 g, check if it is enough"]);
+    expect(got({ grams: 900 }, { grams: 900, cooked: true })).toEqual([false, "You have 900 g, check if it is enough"]);
+    expect(got({ grams: 100 }, { grams: 900, cooked: true })).toEqual([true, "You have 100 g"]);
+    expect(got({ grams: 900, cooked: true }, { grams: 900, cooked: true })).toEqual([false, "In your kitchen"]);
+  });
+  it("adds up what is fresh at home, and offers no liked food that is there", () => {
+    const rice = (pantry: HomeStock[]) => { const [f] = week({ metric: true, parts: [part("Rice", { grams: 500 })], pantry }).foods; return [f.ticked, f.kitchen]; };
+    expect(rice([home("Rice", { grams: 300 }), home("rice", { grams: 200 })])).toEqual([false, "In your kitchen"]);
+    expect(rice([home("Rice", { grams: 300 }), home("Rice", { grams: 900, fresh: false })])).toEqual([true, "You have 300 g"]);
+    expect(rice([home("Rice", { grams: 100 }), home("Rice")])).toEqual([false, "In your kitchen, check how much"]);
+    const liked = week({ parts: [part("Rice")], pantry: [home("Kale", { grams: 10 }), home("Miso", { fresh: false })], liked: [like("Kale"), like("Miso")] });
+    expect(liked.more.map((f) => [f.name, f.kitchen])).toEqual([["Miso", "Check your kitchen"]]);
   });
   it("uses likes only without a plan, and starters only when there is nothing else", () => {
     const liked = [like("Kale", { why: "starred" }), like("Banana", { why: "starter" }), like("Rice", { why: "often" })];

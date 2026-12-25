@@ -13,7 +13,9 @@ import type { WeekFood, WeekFoods } from "@/lib/shopping/week/foods";
 export type StepFoodsProps = {
   /** Null while the week is being read. */
   week: WeekFoods | null; failed: boolean; onRetry: () => void;
-  picked: ReadonlySet<string>; onPick: (key: string) => void;
+  picked: ReadonlySet<string>; onPick: (food: WeekFood) => void;
+  /** True while the foods of other days are counted: the ones on the screen are not the answer any more. */
+  counting?: boolean;
   people: number; peopleMax: number; onPeople: (people: number) => void;
   days: number; daysMax: number; onDays: (days: number) => void;
 };
@@ -22,7 +24,7 @@ const FROM: Readonly<Record<WeekFoods["from"], string>> = {
   starters: "Good basics that fit your food rules.", none: "",
 };
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-const detail = (food: WeekFood) => [food.onList ? "On your list" : food.inKitchen ? "In your kitchen" : null, food.amount,
+const detail = (food: WeekFood) => [food.onList ? "On your list" : food.kitchen, food.amount,
   food.meals > 0 ? plural(food.meals, "meal", "meals") : null].filter(Boolean).join(" · ");
 
 function Stepper({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void }) {
@@ -51,7 +53,7 @@ function FoodRow({ food, on, onPick }: { food: WeekFood; on: boolean; onPick: ()
 }
 
 /** Step 1: the week's foods, ticked already. The only questions are the two the app cannot know: how many people and days. */
-export default function StepFoods({ week, failed, onRetry, picked, onPick, people, peopleMax, onPeople, days, daysMax, onDays }: StepFoodsProps) {
+export default function StepFoods({ week, failed, onRetry, picked, onPick, counting = false, people, peopleMax, onPeople, days, daysMax, onDays }: StepFoodsProps) {
   const [asking, setAsking] = useState(false), panelId = `${useId().replace(/:/g, "")}-size`;
   const size = `For ${plural(people, "person", "people")}, ${plural(days, "day", "days")}`;
   return <div className="flex flex-col gap-4">
@@ -72,19 +74,19 @@ export default function StepFoods({ week, failed, onRetry, picked, onPick, peopl
     </div>}
     {!failed && week?.from === "none" && <Notice tone="neutral" title="No foods to suggest yet.">
       Mark a few foods as Favorites, or type what you need on your list.</Notice>}
-    {!failed && week && week.foods.length > 0 && <>
+    {!failed && week && week.foods.length > 0 && <div className="flex flex-col gap-4" inert={counting} aria-busy={counting}>
       <p className="m-0 text-caption text-muted">{FROM[week.from]} Untick what you don&apos;t need.</p>
       {groupByAisle(week.foods, (f) => f.aisle).map((g) => <section key={g.aisle} aria-label={g.label} className="flex flex-col">
         <h3 className="m-0 pb-1 text-overline uppercase text-muted">{g.label}</h3>
         <ul className="m-0 flex list-none flex-col p-0">
-          {g.items.map((food) => <FoodRow key={food.key} food={food} on={picked.has(food.key)} onPick={() => onPick(food.key)} />)}</ul>
+          {g.items.map((food) => <FoodRow key={food.key} food={food} on={picked.has(food.key)} onPick={() => onPick(food)} />)}</ul>
       </section>)}
-    </>}
-    {!failed && week && week.more.length > 0 && <section aria-label="You also like" className="flex flex-col gap-2">
+    </div>}
+    {!failed && week && week.more.length > 0 && <section aria-label="You also like" className="flex flex-col gap-2" inert={counting}>
       <h3 className="m-0 text-overline uppercase text-muted">You also like</h3>
       <div className="flex flex-wrap gap-2">{week.more.map((food) => {
         const on = picked.has(food.key);
-        return <button key={food.key} type="button" aria-pressed={on} onClick={() => onPick(food.key)}
+        return <button key={food.key} type="button" aria-pressed={on} onClick={() => onPick(food)}
           aria-label={[food.name, food.mark && RULE_MARK_LABEL[food.mark.verdict]].filter(Boolean).join(", ")}
           className={`tap flex min-h-11 items-center gap-1.5 rounded-full px-4 text-caption ${on ? "chip-on" : "chip-idle"}`}>
           {on ? <Check size={14} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}{food.name}

@@ -1,5 +1,5 @@
 "use client";
-import type { PantryItem, ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
+import type { IngredientIdentity, PantryItem, ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
 import { AccountChanged, accountFetch, accountHandle, accountJson, type AccountHandle } from "@/lib/device/account";
 import { defaultShoppingDraft, type ShoppingDraft, type ShoppingLinePatch, type ShoppingPreviewInput } from "@/lib/shopping/contracts";
 import { normalizeMealPeople } from "@/lib/shopping/diners";
@@ -93,13 +93,17 @@ export async function patchShoppingPurchaseWindow(
 export async function createShoppingPeriod(draft: ShoppingDraft, requestId = crypto.randomUUID(), account?: AccountHandle): Promise<ShoppingPeriod> {
   return (await shoppingRequest<{ period: ShoppingPeriod }>("/api/shopping/periods", jsonInit("POST", { period: draft, requestId }), "commit", account)).period;
 }
-export async function patchShoppingLine(line: ShoppingLine, patch: ShoppingLinePatch): Promise<ShoppingLine> {
+export async function patchShoppingLine(line: ShoppingLine, change: ShoppingLinePatch): Promise<ShoppingLine> {
+  // Another name is another food: the record of the first one would answer for it at the food rules.
+  const renamed = change.name !== undefined && change.name !== line.name && line.origin === "manual" && line.identity !== null;
+  const patch = renamed ? { ...change, identity: null } : change;
   return withRuleMark((await shoppingRequest<{ line: ShoppingLine }>(
     `${periodPath(line.periodId)}/lines/${encodeURIComponent(line.id)}`,
     jsonInit("PATCH", { expectedRevision: line.revision, requestId: crypto.randomUUID(), patch }), "commit")).line);
 }
-/** `suggested`: the app proposed it. The taste history counts only foods the person added themselves. */
-export type ManualLineExtra = { note?: string | null; storePlaceId?: string | null; suggested?: boolean };
+/** `suggested`: the app proposed it. The taste history counts only foods the person added themselves.
+ * `identity`: the food's record, so that the food rules read about the food itself on the list, not about its name. */
+export type ManualLineExtra = { note?: string | null; storePlaceId?: string | null; suggested?: boolean; identity?: IngredientIdentity | null };
 export async function addManualShoppingLine(
   periodId: string, name: string, requestId: string, account?: AccountHandle, extra?: ManualLineExtra,
 ): Promise<ShoppingLine> {
@@ -109,7 +113,7 @@ async function postManualLine(
   periodId: string, name: string, requestId: string, account?: AccountHandle, extra: ManualLineExtra = {},
 ): Promise<{ line: ShoppingLine; created: boolean }> {
   const line: Omit<ShoppingLine, "id" | "periodId" | "revision"> = {
-    origin: "manual", name, identity: null, category: "manual", needGrams: null,
+    origin: "manual", name, identity: extra.identity ?? null, category: "manual", needGrams: null,
     confirmedStockGrams: null, buyGrams: null, packageGrams: null,
     purchaseConversionStatus: extra.suggested ? "estimated" : "unknown", sources: [], pinned: false, checked: false,
     note: extra.note ?? null, ...(extra.storePlaceId ? { storePlaceId: extra.storePlaceId } : {}),

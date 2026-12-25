@@ -1,19 +1,24 @@
 "use client";
 import { useState } from "react";
 import { Check, ChevronRight, Navigation, Truck } from "lucide-react";
+import Notice from "@/components/ui/Notice";
 import { deliveryServices, directionsUrl } from "@/lib/shopping/week/delivery";
 
 export type StepReadyProps = {
   count: number; country: string | null; store: { name: string; lat: number | null; lon: number | null } | null;
-  /** The list as plain text, for the service that brings it. */
-  text: string; onChangeStore: () => void;
+  /** Whether the list was checked against the food rules of this moment. Nothing goes to a service before it was. */
+  check: "checking" | "done" | "failed"; onCheck: () => void;
+  /** The foods the rules allow, as plain text, for the service that brings them. */
+  text: string;
+  /** The foods the rules block, or that could not be checked: they stay on the list, and are never copied. */
+  held: readonly string[]; onChangeStore: () => void;
 };
 const copy = async (text: string) => {
   try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
 };
 
 /** Step 3: the list is saved. Go there, or have it brought. Nothing is ordered here, and the copy never says so. */
-export default function StepReady({ count, country, store, text, onChangeStore }: StepReadyProps) {
+export default function StepReady({ count, country, store, check, onCheck, text, held, onChangeStore }: StepReadyProps) {
   const [copied, setCopied] = useState<{ name: string; ok: boolean } | null>(null);
   const services = deliveryServices(country, store?.name ?? null);
   const spot = store && store.lat !== null && store.lon !== null ? { lat: store.lat, lon: store.lon } : null;
@@ -29,10 +34,15 @@ export default function StepReady({ count, country, store, text, onChangeStore }
       <ChevronRight size={18} aria-hidden="true" /></a>}
     {services.length > 0 && <section aria-label="Get it delivered" className="flex flex-col gap-2">
       <h3 className="m-0 flex items-center gap-2 text-body font-semibold text-charcoal"><Truck size={18} aria-hidden="true" />Get it delivered</h3>
-      <p className="m-0 text-caption text-muted">We copy your list and open the service. You choose and pay there.</p>
+      {check === "failed" && <Notice tone="error" title="Your list could not be checked against your food rules." action={{ label: "Try again", onClick: onCheck }}>
+        It is copied only after that.</Notice>}
+      {check === "checking" && <><p role="status" className="m-0 text-caption text-muted">Checking your list…</p><span aria-hidden="true" className="week-ghost" /></>}
+      {check === "done" && text !== "" && <><p className="m-0 text-caption text-muted">We copy your list and open the service. You choose and pay there.</p>
       <div className="week-services" data-count={services.length}>{services.map((s) => (
         <a key={s.id} href={s.url} target="_blank" rel="noreferrer" className="tap" onClick={() => void copy(text).then((ok) => setCopied({ name: s.name, ok }))}>
-          {s.name}</a>))}</div>
+          {s.name}</a>))}</div></>}
+      {check === "done" && held.length > 0 && <p className="m-0 text-caption text-graphite">Not copied, because of your food rules: {held.join(", ")}.
+        {held.length === 1 ? " It is" : " They are"} marked on your list.</p>}
       <p role="status" className="m-0 text-caption text-graphite">{copied && (copied.ok ? `Your list is copied. Search for it in ${copied.name}.`
         : `${copied.name} is open, but your list could not be copied.`)}</p>
     </section>}
