@@ -69,13 +69,13 @@ describe("one account on several phones", () => {
   it("does not take an empty phone for a removed plan", async () => {
     put(MARCH, MARCH_WEEK); await sync(); localStorage.clear(); await sync(); expect([held(), rows[0].rev]).toEqual([[MARCH, MARCH_WEEK], 1]);
   });
-  it("takes the program that was made later when both phones had one before, and keeps the other one", async () => {
+  it("leaves the plan of the account in use when both phones had one before, and keeps the other one where it was", async () => {
     put(MARCH, MARCH_WEEK); await sync();
-    phone("newer"); put(APRIL, weekOf(APRIL)); await sync(); expect(stored()).toEqual([[A, 2, APRIL, weekOf(APRIL)]]); expect(keptPlans(h).map((p) => [p.program, p.week].map((x) => JSON.parse(x!)))).toEqual([[MARCH, MARCH_WEEK]]);
-    phone("older"); put(moved(MARCH), MARCH_WEEK); await sync(); expect([held(), rows[0].rev, kept()]).toEqual([[APRIL, weekOf(APRIL)], 2, [MARCH.name]]);
-    phone("one"); await sync(); expect([held(), kept()], "it had nothing of its own").toEqual([[APRIL, weekOf(APRIL)], []]);
+    phone("two"); put(APRIL, weekOf(APRIL)); await sync(); expect([stored(), held()], "also when the other one was made later").toEqual([[[A, 1, MARCH, MARCH_WEEK]], [MARCH, MARCH_WEEK]]); expect(keptPlans(h).map((p) => [p.program, p.week].map((x) => JSON.parse(x!)))).toEqual([[APRIL, weekOf(APRIL)]]);
+    phone("one"); await sync(); expect([held(), kept()], "nothing changes on the phone in daily use").toEqual([[MARCH, MARCH_WEEK], []]);
+    phone("two"); expect(switchPlan(h, keptPlans(h)[0])).toBe(true); await sync(); phone("one"); await sync(); expect([held(), rows[0].rev], "until the person picks the other one").toEqual([[APRIL, weekOf(APRIL)], 2]);
   });
-  it("leaves the plan of the account in use when nobody can know which one is newer, and keeps the other one", async () => {
+  it("does the same for a week made by hand, for a program without its week, and for a day far ahead", async () => {
     const FAR = build("2028-04-01"), same = { ...MARCH, name: "Same day" };
     for (const [first, second] of [[[MARCH, MARCH_WEEK], [null, { ...HAND, start: "2027-05-03" }]], [[null, HAND], [APRIL, null]], [[null, HAND], [null, { ...HAND, name: "Mine", start: "2027-05-03" }]], [[MARCH, null], [same, null]], [[MARCH, null], [FAR, null]]] as [[object | null, object | null], [object | null, object | null]][]) {
       again(); put(...first); await sync(); phone("two"); put(...second); await sync(); expect([held(), rows[0].rev]).toEqual([first, 1]);
@@ -142,6 +142,14 @@ describe("when the network or the account changes in between", () => {
     put(MARCH, MARCH_WEEK); await sync(); put(APRIL, null); await expect(sync({ before: ({ method }) => { if (method === "POST") throw new TypeError("slow"); } })).rejects.toThrow("slow"); put(MARCH, MARCH_WEEK); await sync();
     rows = [{ ...rows[0], rev: 2, program: APRIL, week: null }]; await sync(); expect([stored(), held(), kept()]).toEqual([[[A, 3, MARCH, MARCH_WEEK]], [MARCH, MARCH_WEEK], []]);
   });
+  it("takes a plan that never left this phone for the change of another one when it comes weeks later", async () => {
+    const offline = () => expect(sync({ before: ({ method }) => { if (method === "POST") throw new TypeError("offline"); } })).rejects.toThrow("offline");
+    put(MARCH, MARCH_WEEK); await sync(); put(APRIL, null); await offline(); put(MARCH, MARCH_WEEK); await sync(); now += 14 * 86_400_000;
+    rows = [{ ...rows[0], rev: 2, program: APRIL, week: null }]; await sync(); expect([held(), rows[0].rev, kept()]).toEqual([[APRIL, null], 2, []]);
+  });
+  it("knows its first plan when the answer was lost, also the day after", async () => {
+    put(MARCH, MARCH_WEEK); await lost(); put(moved(MARCH), MARCH_WEEK); now += 86_400_000; await sync(); expect([stored(), kept()]).toEqual([[[A, 2, moved(MARCH), MARCH_WEEK]], []]);
+  });
   it("lets no slow answer hide the next change of another phone", async () => {
     put(MARCH, MARCH_WEEK); await sync(); put(moved(MARCH), MARCH_WEEK); now += 61_000; const run = (fetchImpl: typeof fetch) => syncTrainingPlan(h, { fetchImpl, now: () => now }), fast = net();
     const slow = (async (url: string, init?: RequestInit) => { const answer = await fast(url, init); if (init?.method === "POST") await new Promise((done) => setTimeout(done, 80)); return answer; }) as typeof fetch, first = run(slow);
@@ -159,7 +167,8 @@ describe("when the network or the account changes in between", () => {
     await syncTrainingPlan(h, { fetchImpl: net(), now: () => now }); expect(stored()).toEqual([[A, 2, moved(MARCH), MARCH_WEEK]]);
   });
   it("reads this phone after the answer, so a plan made in the meantime is not written over", async () => {
-    put(MARCH, MARCH_WEEK); await sync(); phone("two"); await sync({ after: ({ method }) => { if (method === "GET") put(APRIL, weekOf(APRIL)); } }); expect(held()).toEqual([APRIL, weekOf(APRIL)]); expect(rows[0].rev).toBe(2);
+    put(MARCH, MARCH_WEEK); await sync(); phone("two"); await sync({ after: ({ method }) => { if (method === "GET") put(APRIL, weekOf(APRIL)); } }); expect([held(), kept(), rows[0].rev]).toEqual([[MARCH, MARCH_WEEK], [APRIL.name], 1]);
+    put(moved(MARCH), MARCH_WEEK); await sync(); phone("one"); await sync({ after: ({ method }) => { if (method === "GET") put(APRIL, null); } }); expect([held(), rows[0].rev]).toEqual([[APRIL, null], 3]);
   });
   it("keeps two accounts on one phone apart, also when the account changes while it runs", async () => {
     put(MARCH, MARCH_WEEK); await sync(); unbindAccount(); who = B; h = bindAccount(B); await sync(); expect([held(), rows.length]).toEqual([[null, null], 1]);
@@ -207,7 +216,7 @@ describe("what it leaves alone", () => {
     put(MARCH, MARCH_WEEK); await sync(); phone("two"); put(null, HAND);
     const write = Storage.prototype.setItem, full = () => vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, k, v) { if (k.endsWith("training-plan-other")) throw new DOMException("full", "QuotaExceededError"); write.call(this, k, v); });
     full(); await sync(); expect(held(), "here").toEqual([null, HAND]); vi.restoreAllMocks(); await sync(); expect([held(), kept()]).toEqual([[MARCH, MARCH_WEEK], ["By hand"]]);
-    phone("three"); put(APRIL, null); full(); await sync(); expect(rows[0].rev, "in the account").toBe(1); vi.restoreAllMocks(); await sync(); expect([rows[0].rev, kept()]).toEqual([2, [MARCH.name]]);
+    phone("one"); put(moved(MARCH), MARCH_WEEK); await sync(); phone("two"); put(APRIL, null); full(); await sync(); expect(rows[0].rev, "in the account").toBe(2); vi.restoreAllMocks(); await sync(); expect([rows[0].rev, kept()]).toEqual([3, [MARCH.name, "By hand"]]);
   });
   it("sends its plan again to an account that came back from an older copy", async () => {
     put(MARCH, MARCH_WEEK); await sync(); put(moved(MARCH), MARCH_WEEK); await sync(); rows = [{ ...rows[0], rev: 1, program: MARCH }]; await sync(); expect(stored()).toEqual([[A, 2, moved(MARCH), MARCH_WEEK]]);

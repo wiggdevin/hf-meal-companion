@@ -4,7 +4,7 @@ import { readAccountItem, removeAccountItem, writeAccountItem } from "@/lib/devi
 import { isRawPlan, keepPlan, planHere, planOf, planText, putPlan, type Plan, type RawPlan } from "@/lib/training/other-plan";
 import { withCrossTabLock } from "@/lib/training/tab-lock";
 
-const ENDPOINT = "/api/training/plan", SAVED_KEY = "training-plan-saved", SENDING_KEY = "training-plan-sending", CHECK_MS = 60_000, DAY_MS = 86_400_000;
+const ENDPOINT = "/api/training/plan", SAVED_KEY = "training-plan-saved", SENDING_KEY = "training-plan-sending", CHECK_MS = 60_000, LOST_MS = 600_000;
 type AccountPlan = Plan & { rev: number; unreadable?: true };
 /** What this phone and the account last had in common. Without it, an empty phone is a new one and not one where the plan was removed.
  *  `apart`: they never had it in common, because this phone could not read the one in the account. */
@@ -13,7 +13,7 @@ type Saved = RawPlan & { rev: number; apart?: true };
 const sameRaw = (a: RawPlan, b: RawPlan) => a.program === b.program && a.week === b.week;
 const isEmpty = (plan: { program: unknown; week: unknown }) => !plan.program && !plan.week;
 const rawOf = (plan: Plan): RawPlan => ({ program: plan.program && JSON.stringify(plan.program), week: plan.week && JSON.stringify(plan.week) });
-function readItem(h: AccountHandle, key: string): (RawPlan & { rev?: unknown }) | null {
+function readItem(h: AccountHandle, key: string): (RawPlan & { rev?: unknown; at?: unknown }) | null {
   try { const v: unknown = JSON.parse(readAccountItem(h, key) ?? "null"); return isRawPlan(v) ? v : null; } catch { return null; }
 }
 const keep = (h: AccountHandle, rev: number, raw: RawPlan, apart?: true): Saved => {
@@ -22,10 +22,12 @@ const keep = (h: AccountHandle, rev: number, raw: RawPlan, apart?: true): Saved 
   if (readItem(h, SAVED_KEY)?.rev !== rev) removeAccountItem(h, SENDING_KEY);
   writeAccountItem(h, SAVED_KEY, JSON.stringify(saved)); return saved;
 };
-/** The answer to a plan that this phone sent can get lost. When the account has that plan, it is this phone's own, and not a change by another one. */
-function readSaved(h: AccountHandle, held: AccountPlan | null): Saved | null {
+/** The answer to a plan that this phone sent can get lost. When the account has that plan, it is this phone's own, and not a change by another one.
+ *  After some minutes that is only sure for a first plan: weeks later another phone can make the change that never left this one. */
+function readSaved(h: AccountHandle, held: AccountPlan | null, now: number): Saved | null {
   const item = readItem(h, SAVED_KEY), saved = item && Number.isInteger(item.rev) ? (item as Saved) : null, sending = readItem(h, SENDING_KEY);
-  return sending && held && planText(held) === planText(planOf(sending)) ? keep(h, held.rev, sending) : saved;
+  const own = sending && (!saved || Math.abs(now - Number(sending.at)) < LOST_MS);
+  return own && held && planText(held) === planText(planOf(sending)) ? keep(h, held.rev, sending) : saved;
 }
 
 async function ask(h: AccountHandle, body: object | null, fetchImpl?: typeof fetch): Promise<{ status: number; plan: AccountPlan | null }> {
@@ -36,11 +38,6 @@ async function ask(h: AccountHandle, body: object | null, fetchImpl?: typeof fet
   return { status: 200, plan };
 }
 
-const madeOn = (plan: Plan): string => { const day = (plan.program as { createdAt?: unknown } | null)?.createdAt; return typeof day === "string" ? day : ""; };
-/** Two different plans that never met: the program that was made later stays, and otherwise the one in the account. A week has no day on which it was made, and a clock can be wrong. */
-const phoneIsLater = (held: Plan, mine: Plan, now: number) => isEmpty(held)
-  || (madeOn(held) !== "" && madeOn(mine) > madeOn(held) && madeOn(mine) <= new Date(now + DAY_MS).toISOString());
-
 /** Gives back what this phone held when there was nothing left to do. */
 async function settle(h: AccountHandle, now: number, fetchImpl?: typeof fetch): Promise<RawPlan> {
   for (let tries = 0; ; tries += 1) {
@@ -48,7 +45,7 @@ async function settle(h: AccountHandle, now: number, fetchImpl?: typeof fetch): 
     // Read after the answer: the person can change the plan while the request runs.
     const mine = planHere(h), sent = planOf(mine);
     if (status !== 200 || !sent) return mine;
-    const saved = readSaved(h, held), changed = !saved || !sameRaw(mine, saved);
+    const saved = readSaved(h, held, now), changed = !saved || !sameRaw(mine, saved);
     if (!held && isEmpty(mine)) return mine;
     if (held?.unreadable) {
       // A newer release wrote it. It stays until the person changes the plan on this phone.
@@ -56,7 +53,8 @@ async function settle(h: AccountHandle, now: number, fetchImpl?: typeof fetch): 
       if (!saved || !changed) return mine;
     } else if (held) {
       if (planText(held) === planText(sent)) { keep(h, held.rev, mine); return mine; }
-      const met = saved !== null && !saved.apart, stays = met ? changed || held.rev <= saved.rev : phoneIsLater(held, sent, now);
+      // Two plans that never met: the one in the account stays, so a plan only ever changes on the phone in the hand, where Train says it.
+      const met = saved !== null && !saved.apart, stays = met ? changed || held.rev <= saved.rev : isEmpty(held);
       // Nobody can know which of the two the person wants, so the other one is kept here, and Train offers it.
       if ((!met || (changed && held.rev > saved.rev)) && !keepPlan(h, stays ? rawOf(held) : mine)) return mine;
       if (!stays) {
@@ -65,7 +63,7 @@ async function settle(h: AccountHandle, now: number, fetchImpl?: typeof fetch): 
         keep(h, held.rev, next); return next;
       }
     }
-    writeAccountItem(h, SENDING_KEY, JSON.stringify(mine));
+    writeAccountItem(h, SENDING_KEY, JSON.stringify({ ...mine, at: now }));
     const answer = await ask(h, { baseRev: held?.rev ?? 0, ...sent }, fetchImpl);
     if (answer.plan) keep(h, answer.plan.rev, mine);
     // 409: another phone was faster, so look again, once.
