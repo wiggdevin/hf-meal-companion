@@ -1,4 +1,5 @@
 import { REPLY_MAX_SENTENCES } from "@/lib/coach/turn";
+import { A_TIME, agrees, bare, IS_TIME, YES } from "@/lib/server/coach-turn/short-answer";
 
 /** What a reply says about their calendar. The app cannot write in one, so "I put it in your calendar" is never true: only their tap on a card does that. */
 export const CALENDAR_READY = "It is on the card, and only your tap puts it in your calendar.";
@@ -58,6 +59,8 @@ const partsBefore = (part: string, all: string) => split(all.slice(0, Math.max(0
 const afterStep = (part: string, all: string) => partsBefore(part, all).some((one) => A_STEP.test(one));
 const isThere = (part: string, all: string) => {
   const text = plain(part), at = IT_HAS.exec(text);
+  // "In your calendar, 9 to 10:30 is busy" names a place, and no more.
+  if (part !== all && !words(text.replace(HERE, ""))) return false;
   if (afterStep(part, all) || (AND_IN.test(text) && !IS_NOW.test(partsBefore(part, all).at(-1) ?? ""))) return false;
   if (THERE.test(text) && any(OWN).test(all) && !STARTS_IF.test(all)) return true;
   return at !== null && !/\?\W*$/.test(all) && !DENIES.test(text) && !STARTS_IF.test(text) && !/\b(?:once|if|when|until|unless|because|what|whether|around)\b/i.test(text.slice(0, at.index)) && !TO_THEM.test(text) && !A_STEP.test(text) && !OTHERS.test(text) && !/\byou (?:said|told me|asked|wanted)\b/i.test(all) && !THE_APP.test(all);
@@ -86,8 +89,6 @@ const CHANGES = any("\\b(?:make|move|change|shift|push|bump|set|switch|put|start
 /** "Add a banana to lunch too" and "remove the cheese" are about the plan of the app, unless the card has an event with that word. */
 const APP_THINGS = /\b(?:breakfast|lunch|dinner|supper|snacks?|meals?|plate|foods?|k?cal(?:ories)?|protein|carbs|fat|\d+\s?(?:g(?:rams)?|mg|ml)|list|targets?|goals?|weight|sets|reps|kg)\b/gi;
 const NO_THING = new Set("a about actually add again all also am an and any anymore appointment around as at back be better bit by calendar can can't cancel cannot card cant change could delete do does don't dont drop earlier entry event events everything for from get go half hour hours how i i'd i'm in instead is it it's its just later let let's lets little longer make me min minutes more move much my need no noon not now of off on one ones or out please push put reminder reminders remove rename reschedule rid say schedule scrap session set shift shorter should skip sorry start stop switch take thanks that that's the their them then there these thing this those time times to today together tomorrow tonight too training undo until up wait want was we well were what what's when will with work workout workouts works would yes you your".split(" "));
-const TIMES = "\\d[\\d:.]*(?:st|nd|rd|th|h|am|pm)?|[ap]\\.?m|o['’]clock|min(?:ute)?s?|hours?|\\w+day|tomorrow|tonight|morning|afternoon|evening|night|noon|midnight|weeks?|half|quarter|past|early|late|later|earlier|sharp|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|january|february|march|april|may|june|july|august|september|october|november|december";
-const IS_TIME = new RegExp(`^(?:${TIMES})$`, "i");
 /** "Is it in my calendar?", "did you add it?" after a card. */
 const IS_IT_IN = any(`(?<!\\b(?:what|which|when|where|how|why|who)(?:\\s\\w+)?\\s)\\b(?:is|are|was|were|has|have|did|does)\\s(?:it|that|this|they|these|everything|you|(?:my|the)\\s(?:[\\w'’-]+\\s){0,3}?[\\w-]+)${NOW}(?:\\s(?:been|get|go|put|add|save|schedule|book|block|${DID})){0,2}(?:\\s(?:it|that|this|them|everything|(?:my|the)\\s(?:[\\w'’-]+\\s){0,3}?[\\w-]+))?\\s(?:in|into|on|onto|to)\\s${OWN}`);
 const DID_IT = /^\W*(?:(?:so|and|ok|okay|wait|oh)\W+)*(?:(?:did|have) you (?:just |already )?(?:add|put|sav|schedul|book|do|did|done|get|got|ma[kd]e|set|send|sent|creat|sync)\w*\b|(?:is|are) (?:it|they) (?:(?:in|on)(?=\W*$|\s(?:there|now|yet|already)\b)|there|added|done|saved|scheduled|booked)\b|(?:did|has) it (?:work|go|get|add|save|sync|been)\w*\b|(?:added|done|in there|saved|booked|scheduled)\W*\?)/i;
@@ -97,10 +98,6 @@ const ASKS_BACK = any("\\b(?:(?:what|which)\\s(?:\\w+\\s)?(?:day|days|date|time|
   "^\\W*(?:(?:yes|sure|ok(?:ay)?|just|then|first|please|and|so)\\W+)*(?:tell me|give me|pick|choose|I need|say)\\b[^.!?]*\\b(?:day|days|date|dates|time|times|when|long|later|which|what)\\b");
 const NO_EVENT = /\b(?:else|eat|eating|sleep|feel|food|snack|drink|weigh)\b/i;
 const asksBack = (text: string) => (/^[^.!?]*\?\s*$/.test(text) && !NO_EVENT.test(text)) || sentences(text).some((said) => ASKS_BACK.test(said) && !NO_EVENT.test(said) && !/^\W*(?:locked|done|all set|see you)\b/i.test(said));
-/** "Got it.", "Yes, it should be there.", "See you at seven." and "Tomorrow at 7.": nothing in it but a yes and a time. */
-const YES_WORDS = "yes|yep|yeah|yup|sure(?: thing)?|ok(?:ay)?|of course|absolutely|certainly|correct|exactly|right|great|perfect|got it|will do|on it|no (?:problem|worries)|you bet|consider it done|all set|done|added|noted|sorted|alright|roger|gladly|sounds good|looks good|see you|it (?:is|has|did|was|does|should)|I did|I have|they are|in there|I(?:['’]ll| will) let you know(?: when)?|I will", BYE = "I went ahead|good luck|sleep well|have fun|enjoy(?: it)?|have a (?:good|great|nice) (?:one|run|day|night|evening|workout|time)";
-const YES = any(`\\b(?:${YES_WORDS})\\b`), YES_ONLY = new RegExp(`(?<![\\w'’])(?:${YES_WORDS}|${BYE}|${TIMES}|(?:it|that|they|you)(?:['’](?:s|re|ll))?|is|are|will|should|be|been|has|have|there|here|and|then|so|now|just|already|also|too|at|on|for|from|to|till|until|by|in|the|this|next|every|I think|you|see|today)(?![\\w'’])`, "gi");
-const bare = (said: string) => !said.includes("?") && !/[\p{L}\d]/u.test(said.replace(YES_ONLY, "")), agrees = (said: string) => bare(said) && YES.test(said), A_TIME = new RegExp(`(?<![\\w'’])(?:${TIMES})(?![\\w'’])`, "i");
 
 /** What they say now, what the coach said before that, the events on a card further up, and if this turn did something else for them. */
 export type CalendarTalk = { said: string; before?: string | null; card?: string | null; acted?: boolean };
