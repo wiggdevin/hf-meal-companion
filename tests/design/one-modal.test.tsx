@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import Sheet from "@/components/Sheet";
@@ -35,14 +35,16 @@ describe("one pop-up at a time (owner, 2026-12-24)", () => {
     expect(shown()).toEqual(["First"]);
     fireEvent.click(screen.getByRole("button", { name: "Go to second" }));
     expect(shown()).toEqual(["Second"]);
-    await waitFor(() => expect(card("First").style.visibility).toBe("hidden"));
+    await waitFor(() => expect(card("First").style.opacity).toBe("0"));
+    // A browser gives no focus to a hidden button, and the focus must return to it: `inert` hides the card instead.
+    expect(card("First").style.visibility).toBe("");
     fireEvent.click(screen.getByRole("button", { name: "Go to third" }));
     expect(shown()).toEqual(["Third"]);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(shown()).toEqual(["Second"]);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(shown()).toEqual(["First"]);
-    await waitFor(() => expect(card("First").style.visibility).toBe("inherit"));
+    await waitFor(() => expect(card("First").style.opacity).toBe("1"));
   });
   it("never draws a pop-up inside the card of another one", () => {
     render(<Steps start={3} />);
@@ -77,9 +79,22 @@ describe("one pop-up at a time (owner, 2026-12-24)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close time picker" }));
     expect(shown()).toEqual(["Edit meal"]);
   });
-  it("leaves the home screen as it is", () => {
+  it.each(["/settings", "/"])("keeps the keys of the date picker inside it, on %s", async (path) => {
+    window.history.replaceState(null, "", path);
+    render(<Sheet title="Edit meal" onClose={() => {}}><DateField label="Day" value="2026-12-24" onChange={() => {}} /></Sheet>);
+    fireEvent.click(screen.getByRole("button", { name: /^Day/ }));
+    const picker = screen.getByRole("dialog", { name: "Day" }), on = () => document.activeElement!;
+    const key = (name: string) => fireEvent.keyDown(on(), { key: name });
+    await waitFor(() => expect(on().getAttribute("data-date")).toBe("2026-12-24"));
+    key("ArrowDown"); await waitFor(() => expect(on().getAttribute("data-date")).toBe("2026-12-31"));
+    act(() => within(picker).getByRole("button", { name: "Done" }).focus());
+    key("Tab"); expect([picker.contains(on()), on().getAttribute("aria-label")]).toEqual([true, "Close"]);
+  });
+  it("leaves the home screen as it is, and gives the keys to the pop-up on top", () => {
     window.history.replaceState(null, "", "/");
     render(<Steps start={2} />);
     expect(shown()).toHaveLength(2);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(shown()).toEqual(["First"]);
   });
 });

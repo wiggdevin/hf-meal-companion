@@ -27,7 +27,7 @@ const useTakesFocus = () => { const now = useContext(SheetTakesFocus); const [ta
 
 function useSheetFocus(
   ref: React.RefObject<HTMLElement | null>, onClose: () => void,
-  opts: { takesFocus: boolean; present?: boolean; covered?: boolean; trap?: boolean; scrimRef?: React.RefObject<HTMLElement | null>; triggerRef?: React.RefObject<Element | null> },
+  opts: { takesFocus: boolean; present?: boolean; covered?: boolean; onTop?: () => boolean; trap?: boolean; scrimRef?: React.RefObject<HTMLElement | null>; triggerRef?: React.RefObject<Element | null> },
 ) {
   const returnToRef = useRef<HTMLElement | null>(null), hadFocusRef = useRef(false), onCloseRef = useRef(onClose);
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
@@ -61,7 +61,7 @@ function useSheetFocus(
       (opts.trap ? (el.querySelector<HTMLElement>("[data-autofocus]") ?? focusableNow()[0]) : el)?.focus({ preventScroll: true });
     }
     const onKeyDown = (e: KeyboardEvent) => {
-      if (el.inert || e.defaultPrevented) return;
+      if (el.inert || e.defaultPrevented || opts.onTop?.() === false) return;
       if (isSheetCloseKey(e.key)) { if (opts.trap) e.preventDefault(); onCloseRef.current(); return; }
       if (opts.trap && e.key === "Tab") {
         const next = nextTrapFocus(focusableNow(), document.activeElement as HTMLElement | null, e.shiftKey);
@@ -145,9 +145,9 @@ function ModalSheet({ title, subtitle, header, onClose, children, footer }: Omit
   const dialogRef = useRef<HTMLDivElement>(null), scrimRef = useRef<HTMLButtonElement>(null);
   const cardRef = useRef<HTMLDivElement>(null), bodyRef = useRef<HTMLDivElement>(null);
   const { placement, trigger } = usePopoverPlacement(dialogRef, cardRef, bodyRef), triggerRef = useRef(trigger);
-  const { covered, nested, within } = useModalTurn(present);
+  const { covered, nested, within, onTop } = useModalTurn(present);
   useEffect(() => { if (present) return lockBodyScroll(document.body); }, [present]);
-  useSheetFocus(dialogRef, onClose, { takesFocus, present, covered, trap: true, scrimRef, triggerRef });
+  useSheetFocus(dialogRef, onClose, { takesFocus, present, covered, onTop, trap: true, scrimRef, triggerRef });
   const sheet = (
     <div ref={dialogRef} className="sheet-popover-root fixed inset-0 z-[60] min-w-0 w-full max-w-full"
       role="dialog" aria-modal="true" aria-labelledby={header ? undefined : titleId} aria-label={header ? title : undefined}>
@@ -162,8 +162,8 @@ function ModalSheet({ title, subtitle, header, onClose, children, footer }: Omit
           maxHeight: placement?.maxHeight, transformOrigin: placement ? `${placement.originX}px ${placement.originY}px` : "50% 50%",
         }}
         initial={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.86 }}
-        animate={covered ? { opacity: 0, transitionEnd: { visibility: "hidden" }, ...(!reduceMotion && { scale: 0.96 }) }
-          : { opacity: 1, visibility: "inherit", ...(!reduceMotion && { scale: 1 }) }}
+        animate={covered ? { opacity: 0, ...(!reduceMotion && { scale: 0.96 }) }
+          : { opacity: 1, ...(!reduceMotion && { scale: 1 }) }}
         exit={reduceMotion ? { opacity: 0, transition: { duration: 0.12 } } : { opacity: 0, scale: 0.86, transition: { ...SPRINGS.smooth, visualDuration: 0.24, opacity: { duration: 0.16 } } }}
         transition={reduceMotion ? { duration: 0.16 } : { ...SPRINGS.snappy, opacity: { duration: 0.18 } }}>
         <span aria-hidden="true" data-sheet-handle="" className="-mb-2 -mt-1 mx-auto h-1 w-10 shrink-0 rounded-full bg-[rgb(var(--ink-rgb)/0.16)]" />
