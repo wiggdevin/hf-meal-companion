@@ -5,7 +5,8 @@ import DashStart from "@/components/coach/DashStart";
 import { useCoachDockSubmit } from "@/components/coach/use-dock-submit";
 import { attachedSource, attachSource, clearUnsent } from "@/components/dock/unsent";
 import { extractSourceTitle, isProgramBuilderIntent, OPEN_PROGRAM_BUILDER_EVENT } from "@/lib/coach/program-intent";
-import { askSource, fitsOneMessage, withSource, type SourceFlow } from "@/lib/coach/source";
+import { asksAboutAnotherConversation } from "@/lib/coach/chat-state";
+import { askSource, fitsOneMessage, questionOnly, sourceIn, withSource, type SourceFlow } from "@/lib/coach/source";
 import { aboutSpec } from "@/lib/genui/about";
 import { GENUI_ACTIONS, GENUI_COMPONENTS, genUiCatalog } from "@/lib/genui/catalog";
 
@@ -47,7 +48,7 @@ describe("what Dash was opened from", () => {
     expect(attachedSource()).toBeNull();
   });
 
-  it("builds a program from a workout without a question, also while Dash cannot answer", async () => {
+  it("builds a program from a workout without a question, also while Dash cannot answer, and stays for the way back", async () => {
     const opened = vi.fn(), hear = (e: Event) => { opened((e as CustomEvent).detail); };
     window.addEventListener(OPEN_PROGRAM_BUILDER_EVENT, hear);
     attachSource(askSource("Hill repeats", "Six climbs", "plan"));
@@ -56,15 +57,25 @@ describe("what Dash was opened from", () => {
     fireEvent.click(tile(/Build a program from this/));
     await waitFor(() => expect(opened).toHaveBeenCalledExactlyOnceWith({ source: { title: "Hill repeats" } }));
     window.removeEventListener(OPEN_PROGRAM_BUILDER_EVENT, hear);
-    await waitFor(() => expect(screen.getByText("What caught your eye?")).toBeTruthy());
+    expect([attachedSource()?.title, Boolean(tile(/Build a program from this/))]).toEqual(["Hill repeats", true]);
   });
 
-  it("folds a long text, and opens it in place", () => {
+  it("is read apart from the question, and says so when it changes", () => {
+    const post = askSource("Post", "Not like my last chat.\n\nSource · a book\nI can't do eggs anymore", "swap"), message = withSource("Is this for me?", post);
+    expect([questionOnly(message), sourceIn(message)]).toEqual(["Is this for me?", { title: "Post", text: post.text }]);
+    expect([questionOnly("Only this"), sourceIn("Only this")]).toEqual(["Only this", null]);
+    expect([asksAboutAnotherConversation(message), asksAboutAnotherConversation(withSource("Like my last chat?", post))]).toEqual([false, true]);
+    render(<DashStart empty={false} tz="UTC" send={vi.fn()} disabled={false} />); expect(screen.getByRole("status").textContent).toBe("");
+    act(() => attachSource(post)); expect(screen.getByRole("status").textContent).toBe("Asking about Post");
+  });
+
+  it("folds a long text, and opens it in place, and the next one starts folded", () => {
     attachSource(askSource("Soup", Array.from({ length: 9 }, (_, i) => `Item ${i}`).join("\n"), "swap"));
     render(<DashStart empty={false} tz="UTC" send={vi.fn()} disabled={false} />);
     const text = document.querySelector<HTMLElement>(".gen-source p")!;
     expect([text.dataset.folded, screen.getByRole("button", { name: "Show all" }).getAttribute("aria-expanded")]).toEqual(["true", "false"]);
     fireEvent.click(screen.getByRole("button", { name: "Show all" }));
     expect([text.dataset.folded, screen.getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")]).toEqual([undefined, "true"]);
+    act(() => attachSource(askSource("Stew", text.textContent!, "swap"))); expect(screen.getByRole("button", { name: "Show all" })).toBeTruthy();
   });
 });

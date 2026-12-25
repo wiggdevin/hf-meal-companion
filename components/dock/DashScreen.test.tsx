@@ -122,10 +122,16 @@ describe("opening Dash with a question", () => {
   it("keeps what it was opened from only as long as there are words about it", async () => {
     const bowl = askSource("Rice bowl", "Rice · 180 g", "basket"); render(app());
     act(() => { openCoach({ source: bowl }); }); expect([attachedSource(), box().value]).toEqual([bowl, ""]);
-    esc(); await closed(); expect(attachedSource()).toBeNull();
+    esc(); await closed(); await waitFor(() => expect(attachedSource()).toBeNull());
     act(() => { openCoach({ source: bowl }); }); write("Is it enough?"); esc(); await closed();
     open(); expect([attachedSource(), box().value]).toEqual([bowl, "Is it enough?"]); esc(); await closed();
     act(() => { openCoach(); }); expect([attachedSource(), box().value]).toEqual([null, "Is it enough?"]);
+  });
+  it("asks about something else from the chat itself, and closing still goes back to what opened it", async () => {
+    render(app(<button type="button" onClick={() => openCoach()}>Opener</button>));
+    btn("Opener").focus(); fireEvent.click(btn("Opener")); btn("Pick a chat").focus();
+    const bowl = askSource("Rice bowl", "Rice · 180 g", "basket"); act(() => { openCoach({ source: bowl }); });
+    expect([Boolean(dlg()), attachedSource()]).toEqual([true, bowl]); esc(); await closed(); expect(document.activeElement).toBe(btn("Opener"));
   });
   it("goes nowhere without a dock, so that the caller can go to /coach", () => { expect(openCoach()).toBe(false); });
 });

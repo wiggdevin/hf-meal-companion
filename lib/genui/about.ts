@@ -8,9 +8,9 @@ const FITS: Ask = ["MY DAY", "Does it fit my day?", "Does this fit what I have l
 const ASKS: Record<SourceFlow, readonly Ask[]> = {
   swap: [SWAP, BASKET, FITS],
   basket: [BASKET, SWAP, FITS],
-  today: [["TONIGHT", "What could I have instead?", "What could I have instead for dinner tonight? Show the impact on my day."],
-    ["LIGHTER", "Make dinner lighter", "Make tonight's dinner lighter and keep the protein."],
-    ["LIST", "What do I need to buy?", "What do I still need to buy for dinner tonight?"]],
+  today: [["SWAP", "What could I have instead?", "What could I have instead of this meal? Show the impact on my day."],
+    ["LIGHTER", "Make this meal lighter", "Make this meal lighter and keep the protein."],
+    ["LIST", "What do I need to buy?", "What do I still need to buy for this meal?"]],
   research: [["COMPARE", "Which one suits me?", "Compare these meals. Which one fits my targets, my time and my budget?"],
     ["SAVE", "Most protein for the money?", "Which of these meals gives the most protein for the money?"]],
   plan: [["TRAIN", "Fit it into my week", "Adapt this workout to my week. Show me a plan to review first."]],

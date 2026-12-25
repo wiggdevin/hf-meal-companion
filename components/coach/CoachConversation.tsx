@@ -36,7 +36,6 @@ export default function CoachConversation({ scope, onClose }: { scope: ChatScope
   const [openedKinds, setOpenedKinds] = useState<Record<string, string>>({});
   const [picker, setPicker] = useState<"conversations" | "source" | null>(null);
   const [sourceId, setSourceId] = useState<string | null>(null);
-  const [attachedSource, setAttachedSource] = useState<string | null>(null);
   const [viewEpoch, setViewEpoch] = useState(0);
   const [busy, setBusy] = useState(false);
   const [listLoading, setListLoading] = useState(false);
@@ -49,16 +48,16 @@ export default function CoachConversation({ scope, onClose }: { scope: ChatScope
   const builder = useSyncExternalStore(subscribeBuilderSession, () => readBuilderSession(resume.threadId), closedBuilderSession);
   const syncBuilder = useCallback((to: BuilderChat | string | null, next: BuilderSessionState) => writeBuilderSession(to, next), []);
   const openBuilder = useCallback((source?: ProgramBuilderSource) => syncBuilder(resume.threadId, {
-    open: true, done: false, undone: false, source: source ?? (attachedSource ? { title: attachedSource } : undefined),
-  }), [attachedSource, resume.threadId, syncBuilder]);
+    open: true, done: false, undone: false, source,
+  }), [resume.threadId, syncBuilder]);
   useEffect(() => {
     const onOpen = (e: Event) => openBuilder((e as CustomEvent<{ source?: ProgramBuilderSource }>).detail?.source);
     const onSubmit = (e: Event) => {
       const text = (e as CustomEvent<{ text?: unknown }>).detail?.text;
       if (typeof text !== "string" || !text.trim()) return;
+      if (!isProgramBuilderIntent(text)) return;
       const source = extractSourceTitle(text);
-      if (source) setAttachedSource(source);
-      if (isProgramBuilderIntent(text)) openBuilder(source ? { title: source } : undefined);
+      openBuilder(source ? { title: source } : undefined);
     };
     window.addEventListener(OPEN_PROGRAM_BUILDER_EVENT, onOpen);
     window.addEventListener(COACH_DOCK_SUBMIT_EVENT, onSubmit);
@@ -95,7 +94,7 @@ export default function CoachConversation({ scope, onClose }: { scope: ChatScope
   useEffect(() => subscribeCoachResume((next) => {
     if (activeUser.current !== next.userId) {
       activeUser.current = next.userId; ++listGeneration.current;
-      setDraft(null); setSourceId(null); setAttachedSource(null); setPicker(null); setBusy(false);
+      setDraft(null); setSourceId(null); setPicker(null); setBusy(false);
       setReviews([]); setOpenedKinds({}); setViewEpoch((e) => e + 1);
     }
     setResume(next);
@@ -117,7 +116,7 @@ export default function CoachConversation({ scope, onClose }: { scope: ChatScope
     if (!resume.userId) return;
     rememberCoachThread(resume.userId, id);
     setResume((cur) => ({ ...cur, threadId: id })); setViewEpoch((e) => e + 1);
-    setDraft(null); setSourceId(null); setAttachedSource(null); setBusy(false);
+    setDraft(null); setSourceId(null); setBusy(false);
   };
   useLayoutEffect(() => {
     if (resume.loading || !resume.threadId) return;
@@ -169,8 +168,8 @@ export default function CoachConversation({ scope, onClose }: { scope: ChatScope
     <CoachHeader scope={scope} thinking={thinking} onClose={onClose} count={threads.length}
       onConversations={() => openPicker("conversations")} onNewThread={() => choose(null)}
       newThreadDisabled={busy || listLoading || !resume.userId || threads.length >= CHAT_LIMIT}
-      source={asked?.title ?? attachedSource ?? historySourceTitle}
-      onRemoveSource={() => { attachSource(null); setAttachedSource(null); setSourceId(null); }}
+      source={asked?.title ?? historySourceTitle}
+      onRemoveSource={() => { attachSource(null); setSourceId(null); }}
       doneLabel={builder.open && builder.done && !builder.undone ? "Added" : null} />
     {reading && <div className="px-4 pb-2">
       <h2 ref={reviewHeading} tabIndex={-1} className="m-0 font-display text-title font-normal outline-none">
@@ -221,7 +220,7 @@ export default function CoachConversation({ scope, onClose }: { scope: ChatScope
     <AnimatePresence>
       {building && <ProgramBuilderPage key={`builder-${page.nth}`} threadId={resume.threadId}
         source={builder.source} onClose={closeBuilder}
-        onDone={(undo) => syncBuilder(chat, { open: true, done: true, undone: false, source: builder.source, undo })} />}
+        onDone={(undo) => { attachSource(null); syncBuilder(chat, { open: true, done: true, undone: false, source: builder.source, undo }); }} />}
       {picker && resume.userId && <ConversationPicker key="picker" mode={picker} threads={threads} reviews={reviews}
         currentThreadId={resume.threadId} selectedSourceId={sourceId} busy={busy} loading={listLoading}
         error={listError} limit={CHAT_LIMIT} onNew={() => choose(null)} onClose={() => setPicker(null)}

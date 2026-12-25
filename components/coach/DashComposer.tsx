@@ -74,8 +74,8 @@ export default function DashComposer({ scope }: { scope: ChatScope }) {
   const { input, draft, editing, caretAtEnd, listening, reviewNeeded, micNotice, readBox, send, textEvents, micEvents } =
     useComposerInput(state.disabled, ask), source = useAttachedSource();
   const hasText = draft.trim().length > 0, canSend = editing && caretAtEnd && hasText && !listening && !reviewNeeded;
-  const tooLong = source !== null && hasText && !fitsOneMessage(withSource(draft, source));
-  const notice = micNotice ?? (coachOff ? COACH_UNAVAILABLE_COPY : tooLong ? "Shorten your question, or remove what it is about." : null);
+  const tooLong = hasText && !fitsOneMessage(source ? withSource(draft, source) : draft.trim());
+  const notice = micNotice ?? (coachOff ? COACH_UNAVAILABLE_COPY : !tooLong ? null : source ? "Shorten your question, or remove what it is about." : "Shorten your question.");
 
   // Closing Dash stops the microphone. What was said before that is still written down, for the next time Dash opens.
   useEffect(() => { if (!present && !listening) gone?.(); }, [present, listening, gone]);

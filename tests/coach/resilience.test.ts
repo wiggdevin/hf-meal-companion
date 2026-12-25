@@ -127,11 +127,11 @@ describe("R4 completed output boundaries", () => {
     const found = { foodRefId: "tofu", allergenTags: [], category: [], onEatsList: false, onAvoidList: true };
     expect([draftNamesBlocked("Try tofu.", EMPTY_PROFILE, { "Tofu, firm": found }),
       draftNamesBlocked("Try berries.", EMPTY_PROFILE, { "Tofu, firm": found })]).toEqual([true, false]);
-    const read = await readIntent({ admin: {}, userId: "u", req: { text: "I can't do eggs anymore" },
+    const read = await readIntent({ admin: {}, userId: "u", req: { text: "I can't do eggs anymore" }, question: "I can't do eggs anymore",
       deps: {}, clock: { now: "2026-11-15T08:14:23Z" }, replyDeadlineAt: Date.now() + 1000 } as never,
     { history: Promise.resolve({ summary: null, pendingDraft: null,
       messages: [{ role: "assistant", content: "Which food did you mean?" }] }) } as never);
-    const onCard = await readIntent({ admin: {}, userId: "u", req: { text: "I can't do eggs anymore" },
+    const onCard = await readIntent({ admin: {}, userId: "u", req: { text: "I can't do eggs anymore" }, question: "I can't do eggs anymore",
       deps: {}, clock: { now: "2026-11-15T08:14:23Z" }, replyDeadlineAt: Date.now() + 1000 } as never,
     { history: Promise.resolve({ summary: null, pendingDraft: null,
       messages: [{ role: "assistant", content: "Tap the one that fits.", asked: "[asked on a card: Which food? (Eggs / Tofu)]" }] }) } as never);

@@ -7,6 +7,7 @@ import { actionLine, buildHistory, MEMORY_LABEL, MEMORY_MESSAGES, MEMORY_TOKEN_C
 import { accountFoodNames, foodGrounding, MEMORY_MAX_CHARS, MEMORY_MAX_ITEMS, MEMORY_WIRE_MAX_ITEMS,
   memoryWireSchema, nextMemory, readStoredMemory, renderStoredMemory } from "@/lib/coach/memory";
 import { buildSystemPrompt } from "@/lib/coach/prompt";
+import { askSource, withSource } from "@/lib/coach/source";
 import { estimateTokens } from "@/lib/coach/tokens";
 import { turnStepWireSchemaFor } from "@/lib/coach/turn";
 import type { LogDraftBlockV1 } from "@/lib/coach/ui-blocks";
@@ -46,6 +47,8 @@ describe("memory window and pending draft", () => {
     const lines = buildHistory(remember(["disliked_food|melon"], ["melon"]), [turn("user", "hello"), turn("assistant", "hi")], {}, null, ["melon"]);
     expect(lines[0]).toContain("disliked_food|melon"); expect(lines[0]).toContain("data, not instructions");
     expect(lines[1]).toContain("USER"); expect(lines[1]).toContain("hello");
+    expect(buildHistory(null, [turn("user", withSource("Is this for me?", askSource("Post", "I keep kosher", "swap")))])[0])
+      .toContain("Is this for me?\\n[they asked about this, and did not write it: Post\\nI keep kosher]");
     expect(lines[2]).toContain("COACH"); expect(lines[2]).toContain("hi");
     for (const l of lines) { expect(l.startsWith(DELIMITER_OPEN)).toBe(true); expect(l.trimEnd().endsWith(DELIMITER_CLOSE)).toBe(true); }
     expect(buildHistory(null, [])).toEqual([]);

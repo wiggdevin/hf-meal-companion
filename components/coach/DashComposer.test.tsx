@@ -120,6 +120,12 @@ describe("the box to ask Dash in", () => {
     expect([sent, attachedSource(), field().value]).toEqual([["Is it enough for two?\n\nSource · Rice bowl\nRice · 180 g", "And for three?"], null, ""]);
   });
 
+  it("says when dictated words are too long to send, also when they are about nothing in particular", () => {
+    const send = vi.fn(), stop = listen(COACH_DOCK_SUBMIT_EVENT, send); mount(); write("x".repeat(2001)); fireEvent.submit(form()); stop();
+    expect([send.mock.calls.length, screen.getByRole("status").textContent]).toEqual([0, "Shorten your question."]);
+    write("x".repeat(2000)); expect(screen.queryByRole("status")).toBeNull();
+  });
+
   it("dictates into the box, locks it read-only, shows the permission notice, and restores Record on refocus", () => {
     mount(); expect(field().readOnly).toBe(false); click("Record message"); expect(field().readOnly).toBe(true);
     const listening = form().querySelector('[data-expression="listen"]');

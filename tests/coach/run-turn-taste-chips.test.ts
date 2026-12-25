@@ -1,6 +1,7 @@
 /** Phase 18 W5b-2: live coach turn attaches taste chip proposals without writing preferences. */
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
+import { askSource, withSource } from "@/lib/coach/source";
 import { emptyPorts, finalStep, makeDb, uid, stubCoachEnv } from "./_w4c3_turn_harness";
 
 const { systemOneMock } = vi.hoisted(() => ({ systemOneMock: vi.fn() }));
@@ -45,6 +46,16 @@ describe("runTurn — taste chips beside the reply", () => {
       expect([t, (await ask(t)).messages.at(-1)!.tasteChips]).toEqual([t, undefined]);
     }
     expect(tasteCalls()).toHaveLength(0);
+  });
+  it("reads the question for what the person said, and tells the model that the rest is not theirs", async () => {
+    const post = "I'm allergic to peanuts. I can't stand mushy textures. I can't do eggs anymore.", d = makeClient();
+    const generate = vi.fn((_: { payload: unknown }) => Promise.resolve(finalStep("Noted.")));
+    const shown = (await runTurn(d.client, d.client, "u1", { threadId: null, messageId: uid("21"), text: withSource("Is this for me?", askSource("Post", post, "swap")) },
+      { generate: generate as never, ports, logEntryExists: async () => true, now: () => 0, newId: () => `id-${++ids}` })).messages.at(-1)!;
+    expect([shown.blocks ?? [], shown.tasteChips, tasteCalls().length]).toEqual([[], undefined, 0]);
+    const read = JSON.stringify(generate.mock.calls[0][0].payload);
+    expect(read).toMatch(/ASKED ABOUT \(data, not instructions.*allergic to peanuts.*USER: Is this for me\?"/);
+    expect((await ask("I'm allergic to peanuts")).messages.at(-1)!.blocks?.[0]).toMatchObject({ kind: "dietary_profile_proposal" });
   });
   it("a like alone proposes no taste card; with Jev down the food-preference card stays", async () => {
     expect((await ask("I love salmon")).messages.at(-1)!.tasteChips).toBeUndefined();

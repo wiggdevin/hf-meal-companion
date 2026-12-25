@@ -1,6 +1,7 @@
 import { actionSpecFor, type CoachAction } from "@/lib/coach/actions";
 import { renderDataBlock, sanitizeText, wrapUntrusted } from "@/lib/coach/envelope";
 import { renderStoredMemory } from "@/lib/coach/memory";
+import { questionOnly, sourceIn } from "@/lib/coach/source";
 import { estimateTokens } from "@/lib/coach/tokens";
 import type { LogDraftBlockV1 } from "@/lib/coach/ui-blocks";
 
@@ -15,8 +16,13 @@ export type HistoryMessage = { role: "user" | "assistant"; content: string; acti
 export const actionLine = (action: CoachAction) =>
   `[action: ${action.kind}${actionSpecFor(action.kind)?.history(action) ?? ""}]`;
 
+/** What a question was about is marked, so a later turn does not read another person's post as said by this one. */
+function saidLine({ role, content }: HistoryMessage): string {
+  const about = role === "user" ? sourceIn(content) : null;
+  return about ? `${questionOnly(content)}\n[they asked about this, and did not write it: ${about.title}\n${about.text}]` : content;
+}
 const render = (message: HistoryMessage) => {
-  const lines = [sanitizeText(message.content).trim(), sanitizeText(message.asked ?? ""), ...(message.actions ?? []).map((a) => sanitizeText(actionLine(a)))];
+  const lines = [sanitizeText(saidLine(message)).trim(), sanitizeText(message.asked ?? ""), ...(message.actions ?? []).map((a) => sanitizeText(actionLine(a)))];
   return renderDataBlock("earlier", message.role === "user" ? "USER" : "COACH", lines.filter(Boolean).join("\n")).trimEnd();
 };
 
