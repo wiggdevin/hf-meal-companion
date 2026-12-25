@@ -1,21 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EMPTY_PROFILE } from "@/lib/policy/constraints";
-import { UNAVAILABLE_CONTEXT, withShoppingRuleMarks, type MarkableItem, type ShoppingRuleContext } from "@/lib/shopping/rule-marks";
+import { UNAVAILABLE_CONTEXT, type ShoppingRuleContext } from "@/lib/shopping/rule-marks";
 import { HttpError } from "@/lib/server/auth";
 import { setRateLimitStore } from "@/lib/server/ratelimit";
 import { productQuerySchema, type ProductQuery } from "@/lib/shopping/products";
 import { expectJson, jsonReq } from "./_helpers";
 
 vi.mock("server-only", () => ({}));
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), marks: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), rules: vi.fn() }));
 vi.mock("@/lib/server/auth", async (orig) => ({ ...(await orig<object>()), requireUser: mocks.auth }));
-vi.mock("@/lib/server/shopping-rule-marks", () => ({ markShoppingItems: mocks.marks }));
+vi.mock("@/lib/server/shopping-rule-marks", () => ({ loadShoppingRuleContext: mocks.rules }));
 const { findProducts, SHOP_ORIGIN } = await import("@/lib/server/product-search");
 const { POST } = await import("@/app/api/shopping/products/route");
 
 const NO_RULES: ShoppingRuleContext = { profile: EMPTY_PROFILE, avoid: { refIds: new Set(), names: new Set(), foodDbIds: new Set() }, evidence: { status: "ready", preferenceFlags: [], facts: new Map() } };
 const PEANUT = { ...NO_RULES, profile: { ...EMPTY_PROFILE, avoid_allergens: ["peanut"] } } as ShoppingRuleContext;
-const rules = (of: Record<string, ShoppingRuleContext>) => mocks.marks.mockImplementation(async (_client: unknown, userId: string, items: MarkableItem[]) => withShoppingRuleMarks(items, of[userId] ?? NO_RULES));
+const AVOID = (...names: string[]): ShoppingRuleContext => ({ ...NO_RULES, avoid: { refIds: new Set(), names: new Set(names), foodDbIds: new Set() } });
+const allergic = (...avoid_allergens: string[]) => ({ ...NO_RULES, profile: { ...EMPTY_PROFILE, avoid_allergens } }) as ShoppingRuleContext;
+const VEGAN = { ...NO_RULES, evidence: { status: "ready", preferenceFlags: ["vegan"], facts: new Map() } } as unknown as ShoppingRuleContext;
+const rules = (of: Record<string, ShoppingRuleContext>) => mocks.rules.mockImplementation(async (_client: unknown, userId: string) => of[userId] ?? NO_RULES);
 const usd = (amount: number, currency = "USD") => ({ amount, currency });
 const product = (title: string, amount: number, over: object = {}, more: object = {}) => ({ id: `gid://shopify/p/${title}`, title, media: [{ type: "image", url: "https://cdn.shopify.com/s/files/a.jpg" }], ...more,
   variants: [{ id: `v-${title}`, price: usd(amount), availability: { available: true }, url: `https://www.${title.toLowerCase().replace(/\W/g, "")}.example/products/p?variant=1&utm_source=shopify`, seller: { name: `${title} Shop`, domain: "x.myshopify.com" }, ...over }] });
@@ -29,7 +32,7 @@ const find = (query: Partial<ProductQuery> = {}, fetcher = shops(answer([])), us
 const sent = (fetcher: ReturnType<typeof shops>) => JSON.parse(String(fetcher.mock.calls[0][1]!.body)).params;
 const free = async () => ({ allowed: true, remaining: 1, resetAt: Date.now() + 1000 });
 
-beforeEach(() => { vi.spyOn(console, "warn").mockImplementation(() => undefined); mocks.auth.mockReset(); mocks.marks.mockReset(); rules({}); setRateLimitStore({ hit: free }); });
+beforeEach(() => { vi.spyOn(console, "warn").mockImplementation(() => undefined); mocks.auth.mockReset(); mocks.rules.mockReset(); rules({}); setRateLimitStore({ hit: free }); });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); setRateLimitStore(null); });
 
 describe("the question to the shops", () => {
@@ -44,7 +47,13 @@ describe("the question to the shops", () => {
     expect(JSON.stringify([url, init])).not.toContain("user-with-an-id");
   });
   it("counts money in the smallest unit of the currency", async () => {
-    const fetcher = shops(answer([])); await find({ max: usd(3000, "JPY") }, fetcher); expect(sent(fetcher).arguments.catalog.filters.price).toEqual({ max: 3000 });
+    for (const [currency, max] of [["USD", 300000], ["JPY", 3000], ["COP", 300000], ["HUF", 300000], ["KWD", 3000000]] as const) {
+      const fetcher = shops(answer([])); await find({ max: usd(3000, currency) }, fetcher); expect(sent(fetcher).arguments.catalog.filters.price, currency).toEqual({ max });
+    }
+  });
+  it("is not asked for more than the name of a product", async () => {
+    for (const query of ["creatine for sam@mail.example", "I am 34 weeks pregnant, vitamins", "vitamins, i have kidney disease", "creatine, call +31 6 1234 5678", "vitamins (555) 123-4567"]) { const fetcher = shops(answer([])); await expect(find({ query }, fetcher), query).rejects.toMatchObject({ status: 422, code: "not_looked_for" }); expect(fetcher).not.toHaveBeenCalled(); }
+    for (const query of ["Vitamin I", "prenatal vitamins", "0123456789012 whey", "whey 2.5 kg 5000 g"]) { const fetcher = shops(answer([])); await find({ query }, fetcher); expect(fetcher, query).toHaveBeenCalledTimes(1); }
   });
   it("names no country when none is set", async () => {
     for (const none of [null, "usa", 5]) {
@@ -53,10 +62,11 @@ describe("the question to the shops", () => {
     }
   });
   it("is not asked for medicines, weight-loss pills, alcohol or tobacco", async () => {
-    for (const query of ["Ozempic pen", "fat burner capsules", "weight-loss pills", "red wine", "SARMs", "nicotine gum", "laxative tea"]) {
+    for (const query of ["Ozempic pen", "fat burner capsules", "weight-loss pills", "red wine", "SARMs", "nicotine gum", "laxative tea", "ephedra extract", "fat burner with green tea extract", "weight loss gummies", "weight loss support tea", "slimming tea", "phentermine", "orlistat", "Saxenda", "HGH", "MK-677", "ibuprofen",
+      "champagne", "cigars", "kratom", "THC gummies", "beers", "GLP-1 patches"]) {
       const fetcher = shops(answer([])); await expect(find({ query }, fetcher), query).rejects.toMatchObject({ status: 422, code: "not_looked_for" }); expect(fetcher).not.toHaveBeenCalled();
     }
-    for (const query of ["creatine", "magnesium glycinate tablets", "red wine vinegar", "ginger beer", "alcohol-free beer", "vitamin D capsules", "extra virgin olive oil", "collagen peptides"]) {
+    for (const query of ["creatine", "magnesium glycinate tablets", "red wine vinegar", "ginger beer", "alcohol-free beer", "vitamin D capsules", "extra virgin olive oil", "collagen peptides", "rum cake", "steroid-free chicken", "beer bread mix", "apple cider", "wine glasses"]) {
       const fetcher = shops(answer([])); await find({ query }, fetcher); expect(fetcher, query).toHaveBeenCalledTimes(1);
     }
   });
@@ -64,13 +74,13 @@ describe("the question to the shops", () => {
 
 describe("the products", () => {
   it("come with the price, the shop and the link as the shops gave them", async () => {
-    expect(await find({}, shops(answer([product("Pure Creatine", 2999)])))).toEqual({ country: "US", leftOut: 0, warnings: [], products: [{ id: "v-Pure Creatine", title: "Pure Creatine", shop: "Pure Creatine Shop", host: "purecreatine.example",
+    expect(await find({}, shops(answer([product("Pure Creatine", 2999)])))).toEqual({ country: "US", leftOut: 0, warnings: [], products: [{ id: "v-Pure Creatine", title: "Pure Creatine", kind: null, shop: "Pure Creatine Shop", host: "purecreatine.example",
       url: "https://www.purecreatine.example/products/p?variant=1&utm_source=shopify", price: usd(2999), image: "https://cdn.shopify.com/s/files/a.jpg" }] });
   });
   it("are left out when they are no real offer", async () => {
-    const bad = [product("Script", 100, { url: "javascript:alert(1)" }), product("Plain", 100, { url: "http://a.example/p" }), product("Login", 100, { url: "https://bank.example@evil.example/" }), product("Local", 100, { url: "https://localhost/p" }),
+    const bad = [product("Script", 100, { url: "javascript:alert(1)" }), product("Plain", 100, { url: "http://a.example/p" }), product("Login", 100, { url: "https://bank.example@evil.example/" }), ...["localhost", "192.168.1.1", "127.0.0.1", "[::1]", "printer.local", "shop.internal"].map((host) => product("Local", 100, { url: `https://${host}/p` })), product("Advert", 100, {}, { placement: { type: "affiliate" } }),
       product("Gone", 100, { availability: { available: false } }), product("Free", 0), product("Odd", 9.5), product("Words", 100, { price: { amount: "100", currency: "USD" } }), product("Coin", 100, { price: usd(100, "usd") }),
-      product("Advert", 100, { placement: { type: "affiliate" } }), product("Ozempic", 100), product(" \u0000 ", 100), { title: "No variants" }, null, "text"];
+      product("Advert", 100, { placement: { type: "affiliate" } }), product("Ozempic", 100), product("Long", 100, {}, { title: `${"x".repeat(150)} Ozempic` }), product("Flavour", 100, { title: "Nicotine" }), product(" \u0000 ", 100, { url: "https://a.example/p" }), { title: "No variants" }, null, "text"];
     expect((await find({}, shops(answer([...bad, product("Real", 100)])))).products.map((p) => p.title)).toEqual(["Real"]);
   });
   it("show a picture only from the picture server of the shops, and the name of the site when the shop has none", async () => {
@@ -86,11 +96,24 @@ describe("the products", () => {
     const all = [900, 300, 800, 200, 700, 100, 600, 500].map((n) => product(`P${n}`, n));
     const prices = async (query: Partial<ProductQuery>, list = all) => (await find(query, shops(answer(list)))).products.map((p) => p.price.amount);
     expect(await prices({})).toEqual([900, 300, 800, 200, 700, 100]); expect(await prices({ sort: "price" })).toEqual([100, 200, 300, 500, 600, 700]);
-    expect(await prices({ sort: "price" }, [product("X", 500), product("Y", 100, { price: usd(100, "CAD") })])).toEqual([500, 100]);
+    const mixed = [product("X", 500), product("Y", 100, { price: usd(100, "CAD") })]; expect(await prices({ sort: "price" }, mixed)).toEqual([500, 100]);
+    expect((await find({ sort: "price" }, shops(answer(mixed)))).warnings).toEqual(["These prices are in more than one currency, so the cheapest is not always first."]); expect((await find({}, shops(answer(mixed)))).warnings).toEqual([]);
   });
   it("cost no more than what they said, in the currency they said", async () => {
     const list = [product("Dear", 3001), product("Fits", 3000), product("Other", 100, { price: usd(100, "CAD") })];
-    expect((await find({ max: usd(30) }, shops(answer(list)))).products.map((p) => p.title)).toEqual(["Fits"]);
+    const found = await find({ max: usd(30) }, shops(answer(list))); expect(found.products.map((p) => p.title)).toEqual(["Fits"]);
+    expect([found.leftOut, found.warnings]).toEqual([0, ["1 not shown: the price is in CAD, so your limit in USD says nothing about it."]]); expect((await find({ max: usd(30) }, shops(answer([product("Fits", 3000)])))).warnings).toEqual([]);
+  });
+  it("are the size that costs no more than they said, when the shop sells more sizes", async () => {
+    const size = (name: string, amount: number) => ({ id: name, title: name, price: usd(amount), url: `https://a.example/p?variant=${name}`, availability: { available: true } }), sizes = { ...product("Creatine", 1), variants: [size("1kg", 6000), size("300g", 2500), size("100g", 1000)] };
+    const kinds = async (query: Partial<ProductQuery>) => (await find(query, shops(answer([sizes])))).products.map((p) => [p.kind, p.url]);
+    expect(await kinds({ max: usd(30) })).toEqual([["300g", "https://a.example/p?variant=300g"]]); expect(await kinds({})).toEqual([["1kg", "https://a.example/p?variant=1kg"]]); expect(await kinds({ max: usd(5) })).toEqual([]);
+    const abroad = { ...product("Creatine", 1), variants: [{ ...size("100g", 1000), price: usd(1000, "CAD") }, size("300g", 2500)] }; expect((await find({ max: usd(30) }, shops(answer([abroad])))).products.map((p) => p.kind)).toEqual(["300g"]);
+  });
+  it("say which flavour or size the link opens", async () => {
+    const kind = async (over: object) => (await find({}, shops(answer([product("Whey", 100, over)])))).products[0].kind;
+    expect(await kind({ title: "Vanilla / 2 lb", options: [{ name: "Flavor", label: "Vanilla" }] })).toBe("Vanilla / 2 lb"); expect(await kind({ options: [{ name: "Flavor", label: "Vanilla" }, { name: "Size", label: "2 lb" }] })).toBe("Vanilla / 2 lb");
+    for (const none of [{}, { title: "Default Title", options: [{ name: "Title", label: "Default Title" }] }, { title: "Whey" }, { title: 5, options: "none" }]) expect(await kind(none)).toBeNull();
   });
   it("carry the warnings of the search", async () => {
     const messages = [{ type: "warning", content: " Not for\nchildren. " }, { type: "info", content: "Hello" }, { odd: true }, { type: "warning", content: "" }];
@@ -104,12 +127,36 @@ describe("the food rules", () => {
     const mine = await find({ query: "protein bar" }, list(), "u1"), other = await find({ query: "protein bar" }, list(), "u2");
     expect([mine.products.map((p) => p.title), mine.leftOut, mine.rule]).toEqual([["Oat Bar"], 1, undefined]); expect([other.products.length, other.leftOut]).toEqual([2, 0]);
   });
-  it("show nothing when what they ask for is itself against them", async () => {
-    rules({ u1: PEANUT }); const found = await find({ query: "peanut butter" }, shops(answer([product("Creamy Spread", 300)])));
-    expect(found).toMatchObject({ products: [], leftOut: 1 }); expect(found.rule).toMatch(/peanut/i);
+  it("read the flavour, the options and what the shop says is in it", async () => {
+    rules({ u1: PEANUT }); const left = async (over: object, more: object = {}) => (await find({ query: "protein" }, shops(answer([product("Whey 2 lb", 300, over, more)])))).leftOut;
+    for (const over of [{ title: "Peanut Butter / 2 lb" }, { options: [{ name: "Flavor", label: "Peanut Butter" }] }, { description: { plain: "Rich taste. Contains peanuts." } }, { description: { html: "<p>Ingredients: whey 80.5%; <b>peanut flour</b></p>" } }]) expect(await left(over), JSON.stringify(over)).toBe(1);
+    expect(await left({}, { description: { markdown: "Made in a place that also processes peanuts." } })).toBe(1);
+    for (const plain of ["Try it on toast with peanut butter.", "Contains no peanuts.", "Contains whey. Free from gluten, soy and peanuts."]) expect(await left({ description: { plain } }), plain).toBe(0);
+    expect(await left({ description: { html: "<p>Contains no <b>peanuts</b></p>" } })).toBe(0);
   });
-  it("show nothing when they cannot be read", async () => {
-    rules({ u1: UNAVAILABLE_CONTEXT }); await expect(find({}, shops(answer([product("Oat Bar", 300)])))).rejects.toMatchObject({ status: 503, code: "rules_unavailable" });
+  it("find a food of their Avoid list inside a longer name", async () => {
+    rules({ u1: AVOID("salmon", "tuna", "whey protein", "egg", "mani", "!!") }); const names = ["Smoked Salmon", "Tuna Pouches", "Tunas in Water", "Gold Whey-Protein Isolate 5 lb", "Eggplant Chips", "Eggs, powdered", "Salmonberry Jam", "Crema de Maní", "Baker's Oat Bar"];
+    const found = await find({ query: "snack" }, shops(answer(names.map((n) => product(n, 100))))); expect(found.products.map((p) => p.title)).toEqual(["Eggplant Chips", "Salmonberry Jam", "Baker's Oat Bar"]); expect(found.leftOut).toBe(6);
+    expect((await find({ query: "snack" }, shops(answer([product("Jerky", 100, { title: "Smoked Salmon / 3 oz" })])))).leftOut).toBe(1);
+    const asked = shops(answer([product("Wild Jerky", 100)])); expect((await find({ query: "salmon jerky" }, asked)).rule).toContain("salmon jerky"); expect(asked).not.toHaveBeenCalled();
+  });
+  it("take \"free from\" for what it says, in the search and in a name", async () => {
+    rules({ u1: allergic("peanut", "gluten", "dairy") });
+    for (const query of ["peanut-free snacks", "gluten free oats", "dairy free protein powder", "crackers without gluten", "gluten and dairy free cookies", "chocolate, no dairy"]) expect((await find({ query }, shops(answer([product("Good Snack", 100)])))).products, query).toHaveLength(1);
+    const names = ["Peanut-Free Granola", "Free From Gluten, Milk and Peanuts Bar", "Sugar-Free Peanut Butter", "Peanut Butter, Free Shipping", "Gluten Free Peanut Cookies", "Bar with no added sugar, peanut taste"];
+    expect((await find({ query: "bar" }, shops(answer(names.map((n) => product(n, 100)))))).products.map((p) => p.title)).toEqual(names.slice(0, 2));
+  });
+  it("show nothing when what they ask for is itself against them, and do not ask the shops", async () => {
+    rules({ u1: PEANUT }); const fetcher = shops(answer([product("Creamy Spread", 300)])), found = await find({ query: "peanut butter" }, fetcher);
+    expect(found).toMatchObject({ products: [], leftOut: 0 }); expect(found.rule).toMatch(/peanut/i); expect(fetcher).not.toHaveBeenCalled();
+  });
+  it("count for how a person eats too", async () => {
+    rules({ u1: VEGAN }); const found = await find({ query: "snack box" }, shops(answer([product("Beef Jerky", 500), product("Oat Bar", 300)]))); expect([found.products.map((p) => p.title), found.leftOut]).toEqual([["Oat Bar"], 1]);
+  });
+  it("show nothing when a part of them cannot be read, and do not ask the shops", async () => {
+    for (const context of [UNAVAILABLE_CONTEXT, { ...NO_RULES, profile: null }, { ...NO_RULES, avoid: null }, { ...NO_RULES, evidence: { status: "unavailable" as const } }]) {
+      rules({ u1: context }); const fetcher = shops(answer([product("Oat Bar", 300)])); await expect(find({}, fetcher)).rejects.toMatchObject({ status: 503, code: "rules_unavailable" }); expect(fetcher).not.toHaveBeenCalled();
+    }
   });
 });
 

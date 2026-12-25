@@ -173,8 +173,10 @@ clears it as plain likes, dislikes or a whole app command. With the gate on:
 
 `lib/server/product-search.ts` sends three things to Shopify's product search, only when a person looks
 for a product: the words of the search, the most they want to pay, and the country of their settings. The
-request goes from our server, so Shopify sees neither the person nor their phone, and no id is sent. No
-answer is stored. A picture of a product loads from Shopify's picture server, and a product opens at the
+search goes from our server with no id, so it does not tell Shopify who asks. Words that hold an address, a
+telephone number or a sentence about a person are not sent, and neither are words that are against the food
+rules. No answer is stored. A screen that shows the pictures of products loads them from Shopify's picture
+server, which then sees the IP address of the phone, as OpenStreetMap does for a map. A product opens at the
 shop itself; there the shop's own terms apply. No order and no payment passes through the app.
 
 Settings lists every third-party processor under "Who handles your data"
