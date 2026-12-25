@@ -106,6 +106,11 @@ describe("in a turn", () => {
     const two = await turn(req, "Both are changed.", [], [wire(["squat -> Dumbbell reverse lunge"]), wire(["+ Forearm plank"])]); expect(two.actions).toHaveLength(1); expect(two.answer, "all of it is done").toContain("Both are changed.");
     const done = await turn(req, "Swapped Goblet squat for Dumbbell reverse lunge."); expect(done.actions).toHaveLength(1); expect(done.out).not.toContain("food_named"); expect((await turn(req, "Which day do you mean?", [], [])).out, "the same words with no change").toContain("food_named");
   });
+  it("gives a new workout to somebody who asked for one, word for word", async () => {
+    const text = "I added lunges and took out the pull-ups: dips 3 x 12, lunges 3 x 10, plank 60 seconds.";
+    expect(await turn({ trainingPlan: plan, text: "plan a workout for tomorrow without equipment" }, text, [], [])).toMatchObject({ actions: [], asked: 1, answer: text });
+    expect((await turn({ trainingPlan: plan, text: "add lunges to my workout tomorrow" }, text, [], [])).answer).toMatch(/^I have not changed your workout yet/);
+  });
   it("asks the model again when it tells of a change and sends none", async () => {
     for (const text of ["Swapped Goblet squat for a lunge, today only. Want it every week?", "Sure. Took out the forearm plank for today.", "Done, swapped the squats for lunges today.", "Just swapped Goblet squat for a lunge.", "I just added Dead bug to Upper Body.", "I've already swapped Goblet squat for a lunge.", "Swapped your last exercise, Goblet squat, for a lunge."]) expect((await turn({ trainingPlan: plan }, text, [], [])).asked, text).toBeGreaterThan(1);
     for (const text of ["I swapped the soy sauce for coconut aminos.", "You swapped Goblet squat on Monday.", "Goblet squat is on Wednesday.", "I changed nothing. See you tomorrow at the gorilla row.", "You did 3 sets of Goblet squat. Dropped sets cost you a little.", "I swapped Goblet squat for a lunge last week.", "What if I swapped Goblet squat for a lunge?"]) expect((await turn({ trainingPlan: plan }, text, [], [])).asked, text).toBe(1);
@@ -114,6 +119,13 @@ describe("in a turn", () => {
     expect((await turn({ trainingPlan: plan, text: "What did you change on Monday?" }, stuck, [], [])).answer, "an answer about the past").toBe(stuck);
     expect(claimsPlanChange(stuck, "Have you got anything easier than goblet squats? Swap it in", plan)).toBe(true); for (const asked of ["Have you got a swap for goblet squats?", "Did I do squats on Monday? Swap them today", "Have I done squats? Replace them"]) expect(claimsPlanChange(stuck, asked, plan), asked).toBe(true);
     for (const asked of ["Have you already swapped the squats?", "Did you change my squats?", "What has changed?"]) expect(claimsPlanChange(stuck, asked, plan), asked).toBe(false);
+  });
+  it("leaves the workout alone that somebody asked for", () => {
+    for (const [asked, reply] of [["plan a workout for tomorrow without equipment", "I added lunges and took out the pull-ups: dips 3 x 12, lunges 3 x 10, plank 60 seconds."], ["plan a short session for tonight", "I changed the deadlifts to hip thrusts: 4 x 10, then rows 4 x 8."], ["can you make me a leg day?", "Squats 4 x 8. I swapped lunges for step-ups, 3 x 10."], ["I need an easy full body workout", "I took out the squats. Do rows for 3 sets and planks for 40 seconds."], ["give me another routine", "Swapped squats for a leg press, 3 sets of 12."]])
+      expect(claimsPlanChange(reply, asked, plan), asked).toBe(false);
+    // Without sets it is not the workout, and somebody who asks for a change gets the true answer.
+    for (const [asked, reply] of [["plan a workout for tomorrow", "I swapped squats for lunges."], ["swap squats for lunges in a new workout", "I swapped squats for lunges, 3 x 10."], ["add core to my workout on Monday", "I added planks: 3 x 40 seconds."], ["give me a workout with lunges instead of squats", "I swapped squats for lunges, 3 x 10."], ["make my session easier", "I took out the squats: rows 3 x 10."], ["", "I swapped squats for lunges, 3 x 10."]])
+      expect(claimsPlanChange(reply, asked, plan), asked).toBe(true);
   });
   it("always says why nothing changed", async () => {
     const text = "Your legs get lunges on Wednesday. Want that every week?";
