@@ -7,6 +7,18 @@
     "test": "tests/tenancy/admin-connectors.test.ts",
     "via": "@/app/api/ag-ui/route"
   },
+  "app/api/chefs/me/route.ts": {
+    "test": "tests/tenancy/admin-chefs.test.ts",
+    "via": "@/app/api/chefs/me/route"
+  },
+  "app/api/chefs/review/route.ts": {
+    "test": "tests/tenancy/admin-chefs.test.ts",
+    "via": "@/app/api/chefs/review/route"
+  },
+  "app/api/chefs/route.ts": {
+    "test": "tests/tenancy/admin-chefs.test.ts",
+    "via": "@/app/api/chefs/route"
+  },
   "app/api/coach/route.ts": {
     "test": "tests/tenancy/admin-routes.test.ts",
     "via": "@/app/api/coach/route"
@@ -268,6 +280,10 @@
   "lib/server/catalog-writer.ts": {
     "test": "tests/tenancy/admin-barcode.test.ts",
     "via": "@/app/api/foods/barcode/route"
+  },
+  "lib/server/chef-partners.ts": {
+    "test": "tests/tenancy/admin-chefs.test.ts",
+    "via": "@/app/api/chefs/route"
   },
   "lib/server/client-timings.ts": {
     "test": "tests/tenancy/admin-telemetry.test.ts",
