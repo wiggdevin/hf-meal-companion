@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
+import { StrictMode } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ShopProducts from "@/components/shopping/ShopProducts";
 import { FRESH_MS, type ProductsBlockV1 } from "@/lib/coach/blocks/products";
-import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
+import { AccountChanged, accountHandle, bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
+import { askShops } from "@/lib/shopping/products-client";
 import type { ProductAnswer, ProductHit, ProductQuery } from "@/lib/shopping/products";
 import { OTHER_USER, USER } from "./_s3_ui";
 
@@ -47,7 +49,7 @@ describe("products from shops on the coach's card", () => {
   it("sends the shop nothing about this page, and hides a picture that does not load", async () => {
     shops(ok(answer([hit("Creatine")]))); const { container } = await show(block());
     const img = container.querySelector("img")!; expect([img.getAttribute("referrerpolicy"), img.getAttribute("alt"), img.getAttribute("loading")]).toEqual(["no-referrer", "", "lazy"]);
-    fireEvent.error(img); expect(container.querySelector("img")).toBeNull(); expect(screen.getByRole("link", { name: /Creatine/ })).toBeTruthy();
+    fireEvent.error(img); expect(container.querySelector("img")).toBeNull(); expect(screen.queryByRole("button")).toBeNull(); expect(screen.queryByText(/left out/)).toBeNull(); expect(screen.getByRole("link", { name: /Creatine/ })).toBeTruthy();
   });
   it("shows three, and the rest after a tap", async () => {
     shops(ok(answer(["A1", "A2", "A3", "A4", "A5"].map((t) => hit(t))))); await show(block());
@@ -64,10 +66,11 @@ describe("products from shops on the coach's card", () => {
     await tap("Try again"); expect(asked.map((q) => q.query)).toEqual(["creatine", "whey", "oats", "whey"]); expect(inGroup("whey").getByRole("link", { name: /Whey/ })).toBeTruthy(); expect(inGroup("creatine").getByRole("link", { name: /Creatine/ })).toBeTruthy();
   });
   it("says why there is nothing", async () => {
-    shops(ok(answer([], { rule: "Contains peanut", leftOut: 4 })), ok(answer([], { leftOut: 3 })), ok(answer([])), () => new TypeError("offline"));
+    shops(ok(answer([], { rule: "Contains peanut", country: null })), ok(answer([], { leftOut: 3 })), ok(answer([])), () => new TypeError("offline"));
     await show(block([{ query: "peanut bar" }, { query: "protein bar" }, { query: "zzyx", max: { amount: 5, currency: "USD" } }, { query: "salt" }]));
-    expect(inGroup("peanut bar").getByText("Not looked for. Contains peanut")).toBeTruthy(); expect(inGroup("protein bar").getByText("Nothing here fits your food rules.")).toBeTruthy(); expect(inGroup("zzyx").getByText("No shop has this now. Try other words, or a higher price.")).toBeTruthy();
+    expect(inGroup("peanut bar").getByText("Not looked for. Contains peanut")).toBeTruthy(); expect(screen.queryByText(/left out|country is not set/)).toBeNull(); expect(inGroup("peanut bar").queryByText(/No shop has this/)).toBeNull(); expect(inGroup("protein bar").getByText("Nothing here fits your food rules.")).toBeTruthy(); expect(inGroup("zzyx").getByText("No shop has this now. Try other words, or a higher price.")).toBeTruthy();
     expect(inGroup("salt").getByText("Shops cannot be searched right now. Check your connection and try again.")).toBeTruthy(); expect(screen.queryByText(/You buy and pay at the shop/)).toBeNull();
+    cleanup(); vi.unstubAllGlobals(); shops(() => Response.json({})); await show(block()); expect(screen.getByText(/Shops cannot be searched right now/)).toBeTruthy();
     cleanup(); vi.unstubAllGlobals(); const warned = "2 not shown: the price is in EUR, so your limit in USD says nothing about it."; shops(ok(answer([], { warnings: [warned] })), refused(422, "The app does not look for medicines, weight-loss pills, alcohol or tobacco."));
     await show(block()); expect(screen.getByText("Nothing to show.")).toBeTruthy(); expect(screen.getByText(warned)).toBeTruthy(); expect(screen.queryByText(/No shop has this/)).toBeNull();
     cleanup(); await show(block([{ query: "ozempic" }])); expect(screen.getByText(/does not look for medicines/)).toBeTruthy();
@@ -90,6 +93,10 @@ describe("a card from an old chat", () => {
     await show(card); expect(asked).toHaveLength(1); cleanup(); await show(card); expect(asked).toHaveLength(1);
     await tap("See what shops have now"); expect(screen.getByRole("link", { name: /Creatine new/ })).toBeTruthy();
   });
+  it("asks once, also when React mounts the card twice", async () => {
+    const { asked } = shops(ok(answer([hit("Creatine")])));
+    await act(async () => { render(<StrictMode><ShopProducts block={block()} /></StrictMode>); }); expect(asked).toHaveLength(1); expect(links()).toHaveLength(1);
+  });
   it("stops with the next product when the chat is closed", async () => {
     let first!: (r: Response) => void;
     const { asked } = shops(() => new Promise<Response>((done) => { first = done; }), ok(answer([])));
@@ -103,7 +110,10 @@ describe("another account on the same phone", () => {
     const { asked } = shops(() => new Promise<Response>((done) => { first = done; }), ok(answer([hit("Second")])), ok(answer([])));
     const card = block([{ query: "creatine" }, { query: "whey" }]); await show(card);
     await act(async () => { unbindAccount(); markAccountReady(bindAccount(OTHER_USER)); first(Response.json(answer([hit("First")]))); });
-    expect(links()).toEqual([]); expect(asked).toHaveLength(1);
+    expect(links()).toEqual([]); expect(asked).toHaveLength(1); expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     cleanup(); await show(card); expect(asked).toHaveLength(3); expect(links()).toHaveLength(1);
+  });
+  it("tells who asks that the account changed, and does not call it a failed search", async () => {
+    const mine = accountHandle(); shops(); unbindAccount(); markAccountReady(bindAccount(OTHER_USER)); await expect(askShops(mine, { query: "creatine" })).rejects.toBeInstanceOf(AccountChanged);
   });
 });
