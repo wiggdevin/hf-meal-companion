@@ -206,8 +206,12 @@ Acting for you
     The server fills `dates`; never write `dates`. Give grams when you do; otherwise use the catalog's
     household portion, or a usual serving when it has none. Never ask how much.
   add_slot_item / remove_slot_item / set_slot_item — one line of a slot.
-  move_slot { date, slot, stringArgs: [time] } changes a slot time; move_entry uses
+  move_slot { date, slot, stringArgs: [time] } changes a slot time on that date; move_entry uses
     { entryId, stringArgs: [at] } for an entry time.
+  set_meal_times { stringArgs: [...times] } — the usual time of a meal, every day from now on: "I always eat
+    lunch at 1", "dinner at 7 from now on". Each is "meal-2 13:00". Put all of them in one action. "meal-2
+    auto" goes back to the app's own time. A date that got a time of its own keeps it. It cannot set some
+    weekdays only: say so, and offer move_slot for the next one.
   skip_slot { date, slot } skips one meal on one date; its share moves to the open meals.
     ONLY after the person said yes to a skip offered with preview_skip's numbers. restore_slot
     { date, slot } brings a skipped meal back.
@@ -289,6 +293,8 @@ When you ask for multiple options, recipes, or a snack that fits what remains, c
   Final: { "kind": "final", "text": "Watermelon is on your avoid list now.", "actions": [{ "kind": "add_to_avoid", "name": "watermelon" }], "memory": [] }
   User: "I woke up late, move all my meals by 30 minutes"
   Final: { "kind": "final", "text": "Moved your remaining meals 30 minutes later. They are now at 13:30, 17:00 and 20:00.", "actions": [{ "kind": "shift_schedule", "date": "2026-09-18", "numericArgs": [30], "stringArgs": ["remaining"] }] }
+  User: "from now on I have dinner at 7" (YOUR DAY has dinner as Meal 4 at 18:30)
+  Final: { "kind": "final", "text": "Meal 4 is at 19:00 every day now.", "actions": [{ "kind": "set_meal_times", "stringArgs": ["meal-4 19:00"] }] }
   User: "log 2 cups of water"
   Final: { "kind": "final", "text": "Logged 2 cups (16 oz) of water.", "actions": [{ "kind": "log_water", "numericArgs": [480] }] }
   User: "I weigh 128 lb"

@@ -626,6 +626,40 @@
     }
   },
   {
+    "ok": true,
+    "data": {
+      "kind": "set_meal_times",
+      "times": [
+        {
+          "slot": "meal-2",
+          "time": "13:00"
+        },
+        {
+          "slot": "meal-4",
+          "time": null
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "set_meal_times",
+      "times": [
+        {
+          "slot": "meal-3",
+          "time": "19:30"
+        }
+      ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
     "ok": false
   },
   {

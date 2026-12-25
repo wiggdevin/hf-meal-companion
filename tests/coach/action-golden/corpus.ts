@@ -56,6 +56,7 @@ export const SAMPLE_ACTIONS: CoachAction[] = [
   act("a37", { kind: "correct_amount", entryId: ENTRY, what: "Lunch at 12:30", foods: [{ name: "chicken breast", grams: 200, itemId: REF1, was: 150 }, { name: "Rice", grams: 75.5, itemId: REF2, was: 100 }] }),
   act("a38", { kind: "mark_eaten", date: TODAY, slot: "meal-2" }), act("a39", { kind: "mark_not_eaten", date: "2026-09-17", slot: "meal-5" }),
   act("a40", { kind: "log_meal", date: TODAY, slot: "meal-3", title: "Chicken", at: "12:30", items: [chicken], instead: true }),
+  act("a41", { kind: "set_meal_times", times: [{ slot: "meal-2", time: "13:00" }, { slot: "meal-4", time: null }] }),
 ];
 
 /** An action kind a newer server may send an older phone (design §8.5). */
@@ -118,6 +119,7 @@ export const WIRE_SAMPLES: Record<string, unknown>[] = [
   w("correct_amount", { entryId: ENTRY, items: [{ name: "chicken", grams: 200 }] }), w("correct_amount", { entryId: ENTRY, items: [{ name: "rice", grams: 0 }] }), w("correct_amount", { entryId: ENTRY }), w("correct_amount", { items: eggs50 }),
   w("mark_eaten", { date: TODAY, slot: "meal-2" }), w("mark_eaten", { slot: "meal-2" }), w("mark_not_eaten", { date: TODAY }), w("mark_not_eaten", { date: TODAY, slot: "snack" }),
   w("log_meal", { date: TODAY, slot: "meal-3", title: "Eggs", items: eggs50, stringArgs: ["", "", "instead"] }), w("log_meal", { date: TODAY, slot: "meal-3", title: "Eggs", items: eggs50, stringArgs: ["12:30"], numericArgs: [1] }),
+  w("set_meal_times", { stringArgs: ["meal-2 13:00", "Meal 4 auto"] }), w("set_meal_times", { stringArgs: ["meal-3 7:30 pm"] }), w("set_meal_times", { stringArgs: ["dinner 19:00"] }), w("set_meal_times"),
   { kind: "log_mood", mood: "fine" }, { kind: "log_water", ml: 250, numericArgs: [480] },
 ];
 
@@ -143,6 +145,7 @@ export const STRICT_SAMPLES: Record<string, unknown>[] = [
   { kind: "log_workout", name: "Run", minutes: 30, distance: "5 km" }, { kind: "log_workout", minutes: 1441 }, { kind: "log_workout", minutes: 30, effort: 11 },
   { kind: "correct_amount", entryId: ENTRY, items: eggs50 }, { kind: "correct_amount", entryId: "lunch", items: eggs50 }, { kind: "correct_amount", entryId: ENTRY, items: [{ name: "eggs", grams: 2001 }] },
   { kind: "mark_eaten", date: TODAY, slot: "meal-2" }, { kind: "mark_eaten", date: TODAY, slot: "lunch" }, { kind: "mark_not_eaten", slot: "meal-2" },
+  { kind: "set_meal_times", times: [{ slot: "meal-2", time: "13:00" }] }, { kind: "set_meal_times", times: [{ slot: "meal-2", time: "13:00" }, { slot: "meal-2", time: null }] }, { kind: "set_meal_times", times: [] },
 ];
 
 export const REPLAY_SAMPLES: Record<string, unknown>[] = [

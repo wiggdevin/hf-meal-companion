@@ -161,8 +161,11 @@ export const weighsIn = (message: string): boolean => !LIFTED.test(message) && (
 const PRONOUN = /^(?:it|that|this|them)$/i, ALL_OF_IT = /\b(?:everything|schedule|timeline|running (?:\S+ ){0,3}late|(?:woke|got|slept|getting) (?:\S+ )?(?:up )?late|i['’]?m late)\b/i;
 /** Nothing in it says what moves. */
 const BARE = /^(?:\W|\d|\b(?:please|can|could|you|just|ok|okay|hey|now|by|an?|half|one|two|hours?|hrs?|h|min(?:ute)?s?|later|earlier|today|and|then)\b)*$/i;
+/** For good, so not for today alone: the model has an action for that. */
+const FOR_GOOD = /\b(?:from now on|from (?:today|tomorrow|next week) on(?:wards?)?|(?:every|each) ?(?:day|morning|evening|night|week|weekday|(?:mon|tues|wednes|thurs|fri|satur|sun)day)s?|on weekdays|always|usually|permanent(?:ly)?|for good)\b/i;
 /** "Push my workout back 30 minutes" is no wish to move the meals. When the words do not say what moves, the model answers: that is only slower. */
 export function shiftsMeals(message: string): boolean {
+  if (FOR_GOOD.test(message)) return false;
   const verb = SHIFT_VERB.exec(message), rest = verb ? message.slice(verb.index + verb[0].length) : "", end = SHIFT_END.exec(rest);
   const thing = (end ? rest.slice(0, end.index) : rest).trim(), pronoun = PRONOUN.test(thing);
   if (thing && !pronoun) return WHOLE_DAY.test(thing) || (MEAL_WORD.test(thing) && !ENDS_IN_TRAINING.test(thing));
