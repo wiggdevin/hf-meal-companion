@@ -31,6 +31,7 @@ import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { judgeUnderRules, needsStamp } from "@/lib/server/rules-stamp";
 import { claimsPlanChange } from "@/lib/server/coach-turn/plan-claim";
 import { besidePost, CARD_CORRECTION, claimsPosted, NOT_POSTED, ON_THE_CARD, POST_CORRECTION, postReady } from "@/lib/server/coach-turn/post-claim";
+import { besideProducts, BUY_CORRECTION, claimsBought, doubtsBuy, namesPrice, NO_PRICE, NOT_BOUGHT, ON_SHOP_CARD, withoutBuying } from "@/lib/server/coach-turn/buy-claim";
 import { mayPropose } from "@/lib/server/coach-turn/reply";
 import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-turn/skip-gate";
 
@@ -68,6 +69,13 @@ export async function settleFinalStep(
   else if (claimsPosted(sanitiseReply(finalStep.text), { said: req.text, before: env.lastCoachMessage, card: env.postCard })) {
     if (round < TURN_LIMITS.maxToolCalls && !state.postCorrectionRequested) { state.postCorrectionRequested = true; state.transcript.push(env.postCard ? CARD_CORRECTION : POST_CORRECTION); return "retry"; }
     finalStep.text = besidePost(sanitiseReply(finalStep.text), req.text, env.postCard ? ON_THE_CARD : NOT_POSTED);
+  }
+  if (state.blocks.some((b) => b.kind === "products")) { finalStep.text = besideProducts(sanitiseReply(finalStep.text), req.text); finalStep.suggestions = []; }
+  else {
+    const said = sanitiseReply(finalStep.text), acts = finalStep.actions ?? [], talk = { said: req.text, before: env.lastCoachMessage, card: env.shopCard, acted: acts.length > 0, listed: acts.some((a) => a.kind === "add_to_shopping_list") };
+    const bought = claimsBought(said, talk), wrong = bought || namesPrice(said, talk);
+    if ((wrong || doubtsBuy(said, talk)) && round < TURN_LIMITS.maxToolCalls && !state.buyCorrectionRequested) { state.buyCorrectionRequested = true; state.transcript.push(BUY_CORRECTION); return "retry"; }
+    if (wrong) finalStep.text = withoutBuying(said, talk, env.shopCard ? ON_SHOP_CARD : bought ? NOT_BOUGHT : NO_PRICE);
   }
   if (state.suggestMessage && !state.composed.length && !(finalStep.actions ?? []).length
     && (state.toolCalls.every((c) => c.name === "suggest_options") || isGenericRefusal(finalStep.text))) {

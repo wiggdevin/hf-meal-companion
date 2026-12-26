@@ -11,6 +11,7 @@ import type { Intent } from "@/lib/coach/intent";
 import type { CoachSuggestion, CoachTurnResponse } from "@/lib/coach/types";
 import { messageProvenance, toMessageView } from "@/lib/coach/message-view";
 import { postDraftLine } from "@/lib/coach/blocks/post-draft";
+import { productsLine } from "@/lib/coach/blocks/products";
 import { logDraftBlockV1Schema, type LogDraftBlockV1 } from "@/lib/coach/ui-blocks";
 import { parseRulesStamp, type RulesStamp } from "@/lib/foods/world/rules-stamp";
 import { BY_APP } from "@/lib/provenance";
@@ -170,7 +171,7 @@ export async function threadHistory(
     .slice().sort((a, b) => a.seq - b.seq);
   const refused = new Set(sorted.flatMap((r) => r.deflected === true ? [r.seq - 1, r.seq] : []));
   const messages = sorted.map((r) => ({ role: r.role, content: r.content, actions: replayActions(r.tool_calls),
-    card: (isRecord(r.tool_calls) && postDraftLine(r.tool_calls.blocks)) || undefined,
+    card: (isRecord(r.tool_calls) && (postDraftLine(r.tool_calls.blocks) ?? productsLine(r.tool_calls.blocks))) || undefined,
     ...(refused.has(r.seq) ? { refused: true as const } : {}) }));
   return { summary: (thread.data as { summary?: string | null } | null)?.summary ?? null,
     messages, pendingDraft: findPendingDraft(sorted, messages) };

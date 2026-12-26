@@ -173,7 +173,7 @@ describe("a turn that asks for a post", () => {
   it("takes the place of the photos and of an older text, and gives its place to nothing", async () => {
     expect((await turn([step(photos), step(post), final("Ready.")])).last.blocks?.map((b) => b.kind)).toEqual(["post_draft"]);
     expect((await turn([step(post), step(call("draft_post", { caption: "Shorter." })), final("Ready.")])).last.blocks).toMatchObject([{ kind: "post_draft", caption: "Shorter." }]);
-    const chart = await turn([step(post), step(call("show_chart", { chart: "weight_trend", days: 30 })), final("Ready.")]); expect(chart.heard(2)).toContain("has a chart or a post already"); expect(chart.last.blocks?.map((b) => b.kind)).toEqual(["post_draft"]);
+    const chart = await turn([step(post), step(call("show_chart", { chart: "weight_trend", days: 30 })), final("Ready.")]); expect(chart.heard(2)).toContain("a post or products already"); expect(chart.last.blocks?.map((b) => b.kind)).toEqual(["post_draft"]);
     const { last, heard } = await turn([step(call("quick_replies", { options: ["Yes", "No"] }), post), final("Which one?")]);
     expect(last.blocks?.map((b) => b.kind)).toEqual(["quick_replies"]); expect(heard(1)).toContain("the post was not shown");
   });

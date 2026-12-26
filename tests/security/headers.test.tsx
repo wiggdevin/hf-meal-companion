@@ -52,8 +52,8 @@ describe("security headers, middleware CSP, and public /privacy", () => {
     expect(pagePolicy("abc", { dev: true })).toContain("'unsafe-eval'");
     const supa = directives(pagePolicy("n", { supabaseUrl: "https://abc.supabase.co/" }));
     expect(supa.get("connect-src")).toEqual(["'self'", "https://abc.supabase.co", "wss://abc.supabase.co"]);
-    expect(supa.get("img-src")).toEqual(["'self'", "blob:", "data:", "https://abc.supabase.co", "https://tile.openstreetmap.org"]);
-    expect(directives(pagePolicy("n")).get("img-src")).toEqual(["'self'", "blob:", "data:", "https://tile.openstreetmap.org"]);
+    expect(supa.get("img-src")).toEqual(["'self'", "blob:", "data:", "https://abc.supabase.co", "https://tile.openstreetmap.org", "https://cdn.shopify.com"]);
+    expect(directives(pagePolicy("n")).get("img-src")).toEqual(["'self'", "blob:", "data:", "https://tile.openstreetmap.org", "https://cdn.shopify.com"]);
     for (const vals of supa.values()) expect(vals).not.toContain("*");
     expect(directives(pagePolicy("n", { supabaseUrl: "not a url" })).get("connect-src")).toEqual(["'self'"]);
     const nonce = makeNonce(); expect(atob(nonce)).toHaveLength(16); expect(makeNonce()).not.toBe(nonce);

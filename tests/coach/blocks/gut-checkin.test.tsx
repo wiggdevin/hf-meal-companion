@@ -103,7 +103,7 @@ describe("gut_checkin, recipe_results notice, and client block registry", () => 
     expect([BLOCK_KINDS, renderBlock({ kind: "future", v: 1 }, blockContext()),
       renderBlock({ kind: "log_draft", v: 2 }, blockContext())]).toEqual([
       ["log_draft", "chart", "quick_replies", "food_search", "food_ideas", "recipe_results",
-        "ui", "dietary_profile_proposal", "next_action_chip", "gut_checkin", "photos", "post_draft"], null, null,
+        "ui", "dietary_profile_proposal", "next_action_chip", "gut_checkin", "photos", "post_draft", "products"], null, null,
     ]);
     for (const [block, expectedText] of valid) {
       cleanup();

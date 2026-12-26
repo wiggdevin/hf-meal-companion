@@ -169,6 +169,16 @@ clears it as plain likes, dislikes or a whole app command. With the gate on:
 - the adapter (`lib/ai/typesafe.ts`) refuses any payload a builder marked health-bearing before a
   request is made, with no `ai_calls` row. Tests: `tests/ai/jev-health-gate.test.ts`.
 
+## Shopify (product search)
+
+`lib/server/product-search.ts` sends three things to Shopify's product search, only when a person looks
+for a product: the words of the search, the most they want to pay, and the country of their settings. The
+search goes from our server with no id, so it does not tell Shopify who asks. Words that hold an address, a
+telephone number or a sentence about a person are not sent, and neither are words that are against the food
+rules. No answer is stored. A screen that shows the pictures of products loads them from Shopify's picture
+server, which then sees the IP address of the phone, as OpenStreetMap does for a map. A product opens at the
+shop itself; there the shop's own terms apply. No order and no payment passes through the app.
+
 Settings lists every third-party processor under "Who handles your data"
 (`components/settings/ProcessorsSection.tsx`); keep it in step with this file The public `/privacy` page
 (`components/privacy/PrivacyNotice.tsx`) restates this file in plain words and reads the same
@@ -267,6 +277,9 @@ REJECT. See `docs/decisions/2026-09-12-wave4-rulings.md` ruling 1 for the full r
   every Community post goes through. A tap on Share gives the photo and the caption to the share menu of the phone;
   the app they pick there gets them, and our server does not know which. A photo from their phone is drawn again as a JPEG first, without its location.
   The caption the model wrote goes back to it with the earlier messages; what they changed on the card does not.
+- Products: when the person asks to buy something, the coach's model writes the words of the search
+  (`find_products`), at most four. The chat keeps those words. The products and the prices go from our server to
+  the phone only: the model never gets them, and they are not stored (see "Shopify" above).
 - Weekly review sends only seven days of nutrition totals and the advisory expenditure estimate;
   it does not load the constraint profile, gut log, condition list, or notes. It still uses the
   paid Gemini key and remains behind `COACH_ENABLED` plus the scheduled-job secret. The provider
