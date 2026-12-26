@@ -24,6 +24,8 @@ export type ApplyContext = {
   tz: string; now?: Date; fetchImpl?: typeof fetch; fastPath?: boolean; onSettled?: (result: ApplyResult | AlreadyDone) => void;
   threadId?: string | null; source?: { messageId: string; cardIndex: number }; account?: AccountHandle;
   recheck?: () => Promise<void>; rules?: RulesStamp | null; confirmed?: boolean;
+  /** The answer that the action came in, and if this phone tried the action before. */
+  messageId?: string | null; again?: boolean;
 };
 export type UndoWriteContext = { account?: AccountHandle; rules?: RulesStamp | null };
 export type ApplyActionContext = ApplyContext & { owner: string | null; rules: RulesStamp | null };

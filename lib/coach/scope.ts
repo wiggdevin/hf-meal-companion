@@ -7,6 +7,7 @@ type ActionKind = CoachAction["kind"];
 
 const COMPONENT_KINDS: readonly ActionKind[] = [
   "add_slot_item", "remove_slot_item", "set_slot_item", "set_slot_meal", "move_slot", "skip_slot", "restore_slot", "log_meal",
+  "mark_eaten", "mark_not_eaten",
 ];
 const PAGE_KINDS: Record<CoachPage, readonly ActionKind[]> = {
   today: [...COMPONENT_KINDS, "delete_entry", "move_entry", "correct_amount", "log_water", "log_weight", "shift_schedule", "move_workout", "change_exercises", "log_workout"],
@@ -24,8 +25,10 @@ export function actionsInScope<A extends { kind: ActionKind }>(actions: readonly
   return actions.filter((action) => {
     if (!allowed.has(action.kind)) return false;
     if (scope?.kind !== "component") return true;
-    const target = action as unknown as { slot?: unknown; date?: unknown; from?: unknown; through?: unknown };
+    const target = action as unknown as { slot?: unknown; more?: unknown; date?: unknown; from?: unknown; through?: unknown };
     return (target.slot === undefined || target.slot === scope.slotId)
+      // `mark_eaten` can name more meals. `marksFirst` makes one action of each before this.
+      && (!Array.isArray(target.more) || target.more.every((slot) => slot === scope.slotId))
       && (target.date === undefined || target.date === scope.date)
       && [target.from, target.through].every((b) => b === undefined || b === null || b === scope.date);
   });
@@ -44,9 +47,10 @@ const PAGE_LABEL: Record<CoachPage, string> = {
 };
 const PAGE_NAME: Record<CoachPage, string> = { today: "Today", body: "Body", foods: "Foods", settings: "Settings" };
 
-export function scopeDropNotice(scope: CoachScope | undefined, dropped: readonly ActionKind[]): string {
+/** `kept` is true when a part of the answer is done. */
+export function scopeDropNotice(scope: CoachScope | undefined, dropped: readonly ActionKind[], kept = false): string {
   if (scope?.kind === "component") {
-    return "I did not change anything: from this meal card I can only change this meal on this day. Ask in the main coach for anything else.";
+    return `I did not change anything${kept ? " else" : ""}: from this meal card I can only change this meal on this day. Ask in the main coach for ${kept ? "the rest" : "anything else"}.`;
   }
   const here = scope?.kind === "page" ? `the ${PAGE_NAME[scope.page]} page` : "here";
   const homes = (Object.keys(PAGE_KINDS) as CoachPage[]).filter((p) => dropped.some((k) => PAGE_KINDS[p].includes(k))).map((p) => PAGE_NAME[p]);
