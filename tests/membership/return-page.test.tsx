@@ -74,7 +74,7 @@ describe("after the payment event", () => {
     expect(title()).toBe("Waiting for confirmation");
     await pass(5);
     expect(title()).toBe("Your membership is on");
-    expect(text()).toContain("On until February 14, 2027");
+    expect(text()).toContain("Paid until February 14, 2027");
     expect(screen.getByRole("link", { name: "Open your advanced report" }).getAttribute("href")).toBe("/reports/advanced");
     await pass(300);
     expect(fetched).toHaveBeenCalledTimes(3);
@@ -96,7 +96,7 @@ describe("after the payment event", () => {
 
   it.each([
     ["an ending membership", { ...active, cancelAtPeriodEnd: true }, "Your membership is on", "does not renew."],
-    ["a failed renewal", { ...active, status: "grace" }, "Your last payment did not go through", "Update how you pay"],
+    ["a failed renewal", { ...active, status: "grace" }, "Your last payment did not go through", "On until February 14, 2027"],
     ["a refund", suspended, "Your membership is paused", "was refunded"],
     ["an ended membership", { ...suspended, status: "expired" }, "Your membership has ended", "before you pay a second time"],
   ])("names %s", async (_n, answer, heading, words) => {

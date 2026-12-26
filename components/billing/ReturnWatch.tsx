@@ -46,6 +46,6 @@ export default function ReturnWatch({ views }: { views: Record<ReturnView, React
     return () => { left = true; clearTimeout(timer); };
   }, []);
   return <div role="status" aria-busy={view === "waiting"} className="flex flex-col gap-4">
-    {views[view]}{until && <p className="m-0 px-1 text-caption text-muted">On until {until}</p>}
+    {views[view]}{until && <p className="m-0 px-1 text-caption text-muted">{view === "grace" ? "On" : "Paid"} until {until}</p>}
   </div>;
 }
