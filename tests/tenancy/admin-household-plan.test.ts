@@ -1,0 +1,226 @@
+/** A household plan from the purchase to its end, through the real routes, job and local database (canary). */
+import "./local-only";
+import { randomUUID } from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { hasSeatFeature, type HouseholdView } from "@/lib/server/household/entitlements";
+import { BUYER, DAY, fakeStripe } from "../membership/fixtures/stripe";
+import { HAS_DB, LOCAL_READY, accountSnapshot, adminClient, authReq, cronReq, mustInsert, resetRateLimits, runSql, setLocalPublicEnv, type LocalAccount }
+  from "./_admin-canary-helpers";
+import { createAccountPool } from "./_admin-helpers";
+
+const app = vi.hoisted(() => ({ admin: null as unknown, provider: null as unknown }));
+vi.mock("@/lib/server/admin", () => ({ adminClient: () => app.admin }));
+vi.mock("@/lib/server/billing/stripe", async (original) => ({
+  ...(await original<typeof import("@/lib/server/billing/stripe")>()), stripeProvider: () => app.provider,
+}));
+import { POST as deleteAccount } from "@/app/api/account/delete/route";
+import { GET as VIEW, POST as CHANGE } from "@/app/api/billing/household/route";
+import { POST as webhook } from "@/app/api/billing/webhook/route";
+import { POST as job } from "@/app/api/jobs/billing-events/route";
+import { GET as report } from "@/app/api/reports/advanced/route";
+
+const PRICE = "price_household";
+const FROM = { "x-real-ip": "10.0.0.8" };
+type Answer = { status: number; url?: string; code?: string; error?: string; household?: HouseholdView };
+type Payer = Extract<HouseholdView, { role: "payer" }>;
+
+describe.skipIf(!LOCAL_READY || !HAS_DB)("a household plan (canary)", () => {
+  const pool = createAccountPool("household-plan");
+  const used: ReturnType<typeof fakeStripe>[] = [];
+  let admin: SupabaseClient;
+  beforeAll(() => { setLocalPublicEnv(); admin = adminClient(); });
+  beforeEach(() => {
+    resetRateLimits();
+    for (const [name, value] of Object.entries({ MEMBERSHIP_ENABLED: "1", HOUSEHOLD_PLAN_ENABLED: "1", VERCEL_ENV: "development",
+      STRIPE_PRICE_HOUSEHOLD: PRICE, STRIPE_PRICE_INDIVIDUAL: "price_one", CRON_SECRET: "household-job", ACCOUNT_DELETION_ENABLED: "1" })) vi.stubEnv(name, value);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+  afterAll(async () => {
+    vi.unstubAllEnvs(); vi.restoreAllMocks();
+    await pool.cleanup();
+    // The bookkeeping outlives the accounts, and the server's own role may not delete it.
+    const all = used.flatMap((s) => s.events);
+    if (all.length === 0) return;
+    const mine = `(select id from public.billing_customers where customer_ref in (${all.map((e) => `'${String(e.data.object.customer)}'`).join(",")}))`;
+    runSql(`delete from public.billing_events where event_ref in (${all.map((e) => `'${e.id}'`).join(",")});
+      delete from public.billing_transactions where customer_id in ${mine};
+      delete from public.billing_subscriptions where customer_id in ${mine};
+      delete from public.billing_customers where id in ${mine}`);
+  });
+
+  const change = async (who: LocalAccount, body: object): Promise<Answer> => {
+    const res = await CHANGE(authReq(who, "/api/billing/household", { body, headers: FROM }));
+    return { status: res.status, ...await res.json() as object };
+  };
+  const view = async (who: LocalAccount) =>
+    await (await VIEW(authReq(who, "/api/billing/household", { headers: FROM }))).json() as HouseholdView;
+  /** The paid page, as the account itself opens it now. */
+  const opens = async (who: LocalAccount) => (await report(authReq(who, "/api/reports/advanced", { headers: FROM }))).status === 200;
+  const buy = (who: LocalAccount) => change(who, { action: "buy", requestKey: randomUUID() });
+  const emailOf = async (who: LocalAccount) => (await admin.auth.admin.getUserById(who.id)).data.user!.email!;
+  const invite = async (payer: LocalAccount, who: LocalAccount) => (await change(payer, { action: "invite", email: await emailOf(who) })).code!;
+
+  /** The provider of one payer, who has bought the plan. */
+  async function plan(payer: LocalAccount) {
+    const stripe = fakeStripe(PRICE);
+    used.push(stripe);
+    Object.assign(app, { admin, provider: stripe.provider });
+    let sent = 0;
+    const news = async () => {
+      app.provider = stripe.provider;
+      for (const event of stripe.events.slice(sent)) {
+        expect((await webhook(new Request("https://app.test/api/billing/webhook", stripe.signed(event)))).status).toBe(200);
+      }
+      sent = stripe.events.length;
+      expect((await job(cronReq("/api/jobs/billing-events", "household-job"))).status).toBe(200);
+    };
+    const { status, url } = await buy(payer);
+    expect(status).toBe(200);
+    const sub = stripe.pay(url!);
+    await news();
+    return { stripe, sub, news };
+  }
+  async function home(...names: string[]) {
+    const [payer, ...seats] = await Promise.all(["payer", ...names].map((n) => pool.create(n)));
+    const bought = await plan(payer);
+    for (const who of seats) expect((await change(who, { action: "accept", code: await invite(payer, who) })).status).toBe(200);
+    return { payer, seats, ...bought };
+  }
+
+  it("is bought, gives seats paid access and nothing else, and says little to either side", async () => {
+    const { payer, seats: [b], stripe } = await home("b");
+    const stranger = await pool.create("stranger");
+    await mustInsert("plan_days", { user_id: b.id, local_date: "2040-03-01" }, admin);
+    const before = accountSnapshot(b.id);
+    expect([await opens(payer), await opens(b), await opens(stranger)]).toEqual([true, true, false]);
+
+    expect(await view(b)).toEqual({ role: "member", active: true });
+    const seen = await view(payer) as Payer;
+    expect(seen).toMatchObject({ role: "payer", active: true, offer: false, seats: { used: 2, total: 6 }, invitations: [] });
+    expect(seen.members).toEqual([{ id: b.id, name: expect.stringMatching(/^.….@/), joinedAt: expect.any(String) }]);
+    expect(JSON.stringify(seen)).not.toContain(await emailOf(b));
+    for (const [who, whose] of [[payer, b], [b, payer]] as const) {
+      expect((await who.client.from("plan_days").select("local_date").eq("user_id", whose.id)).data).toEqual([]);
+    }
+    expect(accountSnapshot(b.id)).toEqual(before);
+    // The provider learns neither who the accounts are nor who has a seat.
+    const told = decodeURIComponent(stripe.requests.join("\n"));
+    for (const who of [payer, b]) for (const secret of [who.id, await emailOf(who)]) expect(told).not.toContain(secret);
+    expect(JSON.stringify(seen)).not.toContain(BUYER.email);
+  });
+
+  it("cannot be bought or used while its own switch is off, and takes no price, seat count or account from the request", async () => {
+    const [a, b] = await Promise.all([pool.create("a"), pool.create("b")]);
+    const stripe = fakeStripe(PRICE);
+    Object.assign(app, { admin, provider: stripe.provider });
+    vi.stubEnv("HOUSEHOLD_PLAN_ENABLED", "");
+    expect(await buy(a)).toMatchObject({ status: 404, error: "not_available" });
+    vi.stubEnv("HOUSEHOLD_PLAN_ENABLED", "1");
+    vi.stubEnv("STRIPE_PRICE_HOUSEHOLD", "");
+    expect(await buy(a)).toMatchObject({ status: 404, error: "not_available" });
+    expect(await view(a)).toEqual({ role: "none", offer: false, price: null, otherPlan: false });
+    vi.stubEnv("STRIPE_PRICE_HOUSEHOLD", PRICE);
+    for (const extra of [{ priceRef: "price_x" }, { seats: 50 }, { userId: b.id }]) {
+      expect((await change(a, { action: "buy", requestKey: randomUUID(), ...extra })).status).toBe(400);
+    }
+    expect(await change(a, { action: "invite", email: await emailOf(b) })).toMatchObject({ status: 403, error: "membership_required" });
+    expect(stripe.requests).toEqual([]);
+  });
+
+  it("two people accept the last seat at the same moment: one gets it", async () => {
+    const { payer, seats } = await home("b", "c", "d", "e");
+    const [x, y] = await Promise.all([pool.create("x"), pool.create("y")]);
+    const first = await invite(payer, x);
+    // All six are taken now, one by the open invitation.
+    expect(await change(payer, { action: "invite", email: await emailOf(y) })).toMatchObject({ status: 409, error: "household_full" });
+    // One invitation too many, as if two had been made at once.
+    const { id } = (await admin.from("households").select("id").eq("organizer_id", payer.id).single()).data!;
+    const { createHash } = await import("node:crypto");
+    const second = "second-invitation";
+    await mustInsert("household_invitations", { household_id: id, expires_at: new Date(Date.now() + DAY * 1000).toISOString(),
+      secret_hash: createHash("sha256").update(`${second}\n${(await emailOf(y)).toLowerCase()}`).digest("hex") }, admin);
+
+    const both = await Promise.all([change(x, { action: "accept", code: first }), change(y, { action: "accept", code: second })]);
+    expect(both.map((r) => r.error ?? r.status).sort()).toEqual([200, "household_full"]);
+    expect([await opens(x), await opens(y)].sort()).toEqual([false, true]);
+    expect((await view(payer) as Payer).members).toHaveLength(seats.length + 1);
+  });
+
+  it("invitations at the same moment never give out more than the seats", async () => {
+    const { payer } = await home("b");
+    const made = await Promise.all(Array.from({ length: 8 }, (_, i) => change(payer, { action: "invite", email: `guest-${i}@example.test` })));
+    expect(made.filter((r) => r.status === 200)).toHaveLength(4);
+    expect((await view(payer) as Payer).seats).toEqual({ used: 6, total: 6 });
+  });
+
+  it("an invitation works for its own address only, and only the payer manages seats", async () => {
+    const { payer, seats: [b, c] } = await home("b", "c");
+    const [d, e] = await Promise.all([pool.create("d"), pool.create("e")]);
+    const code = await invite(payer, d);
+    expect(await change(e, { action: "accept", code })).toMatchObject({ status: 404, error: "invite_unusable" });
+    expect((await change(b, { action: "remove", memberId: c.id })).status).toBe(404);
+    expect((await change(b, { action: "invite", email: await emailOf(e) })).status).toBe(403);
+    const { invitations: [open] } = await view(payer) as Payer;
+    expect((await change(b, { action: "withdraw", invitationId: open.id })).status).toBe(403);
+    expect((await change(payer, { action: "withdraw", invitationId: open.id })).status).toBe(200);
+    expect(await change(d, { action: "accept", code })).toMatchObject({ status: 404, error: "invite_unusable" });
+    expect([await opens(c), await opens(d), await opens(e)]).toEqual([true, false, false]);
+  });
+
+  it("a removed or leaving member loses the seat at once, and an own membership stays", async () => {
+    const { payer, seats: [b, c, d] } = await home("b", "c", "d");
+    await mustInsert("billing_entitlements", { user_id: d.id, feature: "advanced_reports", source_ref: randomUUID(), mode: "test",
+      source_kind: "grant", valid_from: "2020-01-01T00:00:00Z" }, admin);
+    expect((await change(payer, { action: "remove", memberId: b.id })).status).toBe(200);
+    expect(await change(c, { action: "leave" })).toMatchObject({ status: 200, household: { role: "none" } });
+    expect((await change(payer, { action: "remove", memberId: d.id })).status).toBe(200);
+    expect([await opens(payer), await opens(b), await opens(c), await opens(d)]).toEqual([true, false, false, true]);
+  });
+
+  it("a full refund ends every seat, and a cancelled plan ends with its paid time", async () => {
+    const one = await home("b", "c");
+    one.stripe.refund(one.sub);
+    await one.news();
+    for (const who of [one.payer, ...one.seats]) expect(await opens(who)).toBe(false);
+    expect(await view(one.seats[0])).toEqual({ role: "member", active: false });
+    expect(await change(one.payer, { action: "invite", email: "guest@example.test" })).toMatchObject({ status: 403 });
+
+    const two = await home("b");
+    const seat = (now: number) => hasSeatFeature(admin, two.seats[0].id, "advanced_reports", new Date(now * 1000));
+    two.stripe.cancelAtEnd(two.sub);
+    await two.news();
+    const end = two.stripe.periodEnd(two.sub);
+    // The end needs no event.
+    expect([await opens(two.seats[0]), await seat(end - 1), await seat(end)]).toEqual([true, true, false]);
+    two.stripe.finish(two.sub);
+    await two.news();
+    expect([await opens(two.payer), await opens(two.seats[0])]).toEqual([false, false]);
+    // The seats are still there, so the household goes on when it is paid for again.
+    expect(await view(two.payer)).toMatchObject({ role: "payer", active: false, offer: true });
+    two.stripe.pay((await buy(two.payer)).url!);
+    await two.news();
+    expect(await opens(two.seats[0])).toBe(true);
+  });
+
+  it("another person takes over the payments: the old seats end, and the new plan counts for its own", async () => {
+    const { payer: a, seats: [b, c] } = await home("b", "c");
+    // Whoever has a seat cannot pay for a second household at the same time.
+    expect(await buy(b)).toMatchObject({ status: 409, error: "already_in_household" });
+    expect((await change(a, { action: "leave" })).status).toBe(200);
+    // The old payer still pays for a plan of their own, and nobody else is covered by it.
+    expect([await opens(a), await opens(b), await opens(c)]).toEqual([true, false, false]);
+    const next = await plan(b);
+    expect((await change(c, { action: "accept", code: await invite(b, c) })).status).toBe(200);
+    expect([await opens(b), await opens(c)]).toEqual([true, true]);
+    next.stripe.refund(next.sub);
+    await next.news();
+    expect([await opens(a), await opens(b), await opens(c)]).toEqual([true, false, false]);
+  });
+
+  it("deleting the payer's account ends every seat", async () => {
+    const { payer, seats: [b] } = await home("b");
+    expect((await deleteAccount(authReq(payer, "/api/account/delete", { body: { confirm: "DELETE" }, headers: FROM }))).status).toBe(200);
+    expect([await opens(b), await view(b)]).toMatchObject([false, { role: "none" }]);
+  });
+});

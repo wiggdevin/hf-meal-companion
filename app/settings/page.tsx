@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import CompanionPicker from "@/components/dash/DashPicker";
 import Disclosure from "@/components/ui/Disclosure";
+import Household from "@/components/billing/Household";
 import ExportCard from "@/components/ExportCard";
 import SyncStatus from "@/components/SyncStatus";
 import TargetModeSheet from "@/components/TargetModeSheet";
@@ -136,7 +137,7 @@ export default function SettingsPage() {
       <ScheduleSection shiftMinutes={settings.shiftMinutes} slotTimes={settings.slotTimes} timeZone={settings.timeZone}
         mealsPerDay={settings.mealsPerDay} activeTargetProfile={settings.activeTargetProfile} store={store}
         onMealsPerDayChange={setMealsPerDay} onShiftChange={setShiftMinutes} onSlotTimeChange={setSlotTime} />
-      <MembershipCard />
+      <MembershipCard /><Household />
       <DataAccountSection><ExportCard /><SyncStatus /><FeedbackCard /><SignOutCard /><DeleteAccountCard /></DataAccountSection>
       <ProcessorsSection />
     </main>

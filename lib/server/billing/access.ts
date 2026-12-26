@@ -4,6 +4,7 @@ import type { Membership, PaidFeature } from "@/lib/billing/contracts";
 import { adminClient } from "@/lib/server/admin";
 import { HttpError } from "@/lib/server/auth";
 import { hasPaidFeature, readMembership } from "@/lib/server/billing/entitlements";
+import { hasSeatFeature } from "@/lib/server/household/entitlements";
 
 /**
  * The gate in front of anything that is paid for. Only a route for something paid calls it, so a failure here
@@ -28,10 +29,10 @@ async function readAccess<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Returns only when the account has the feature now. */
+/** Returns only when the account has the feature now: its own first, else through a seat in a paid household. */
 export async function requirePaidFeature(userId: string, feature: PaidFeature): Promise<void> {
   assertMembershipOn();
-  if (!await readAccess(() => hasPaidFeature(adminClient(), userId, feature))) {
+  if (!await readAccess(async () => await hasPaidFeature(adminClient(), userId, feature) || hasSeatFeature(adminClient(), userId, feature))) {
     throw new HttpError(403, "membership_required", "This is part of the membership.");
   }
 }
