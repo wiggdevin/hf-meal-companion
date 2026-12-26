@@ -131,6 +131,7 @@ export async function undoProgramCommit(h: AccountHandle, receipt: ProgramUndoRe
     const res = await saveFn(h, { id: before.id, baseRev: afterRev, name: before.name, exercises: before.exercises });
     if (res.state !== "saved") restoredAll = false;
   }
+  if (receipt.replacedRoutines.length > 0) notifyChanged(); // An open list of routines read them before they were back.
   if (!restoredAll) return { ok: false, message: "Schedule and program restored, but one replaced routine could not be reverted." };
   const n = receipt.createdRoutineIds.length;
   return { ok: true, message: n > 0 ? `Schedule and program restored. The ${n} new ${n === 1 ? "routine stays" : "routines stay"} in Routines.` : "Schedule and program restored." };

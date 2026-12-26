@@ -3,8 +3,8 @@ import { isCurrent, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem, writeAccountItem } from "@/lib/device/account-storage";
 import type { WeightUnit } from "@/lib/health/units";
 
-const [PREFS_KEY, DRAFT_KEY, RUN_KEY, INTERVAL_KEY, HOWTO_KEY] =
-  ["training-prefs", "training-next-set", "training-run-figures", "training-interval", "training-howto"];
+const [PREFS_KEY, DRAFT_KEY, RUN_KEY, INTERVAL_KEY, HOWTO_KEY, PLAN_KEY] =
+  ["training-prefs", "training-next-set", "training-run-figures", "training-interval", "training-howto", "training-plan-date"];
 
 export type IntervalPhase = "ready" | "work" | "rest";
 export type IntervalTimerState = {
@@ -77,6 +77,12 @@ export function readIntervalState(h: AccountHandle, sessionId: string): Interval
 }
 export const keepIntervalState = (h: AccountHandle, sessionId: string, state: IntervalTimerState | null): void =>
   writeIfCurrent(h, INTERVAL_KEY, state ? { sessionId, state } : { sessionId: "", state: null });
+
+/** The date of the program whose workout a live lift is. A workout can be done early or made up, so it need not be the day the lift began. */
+export function readPlanDate(h: AccountHandle, sessionId: string): string | null {
+  const { sessionId: of, date } = readRecord(h, PLAN_KEY); return of === sessionId && typeof date === "string" ? date : null;
+}
+export const keepPlanDate = (h: AccountHandle, sessionId: string, date: string): void => writeIfCurrent(h, PLAN_KEY, { sessionId, date });
 
 export const readHowToOpen = (h: AccountHandle, key: string): boolean => readRecord(h, HOWTO_KEY)[key] === true;
 export const rememberHowToOpen = (h: AccountHandle, key: string, open: boolean): void => writeIfCurrent(h, HOWTO_KEY, { ...readRecord(h, HOWTO_KEY), [key]: open });

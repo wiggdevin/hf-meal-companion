@@ -315,7 +315,7 @@ export default function PlanSheet({ date, slot, target, onClose, onPlaced, mode 
           {tone ? <Notice tone={tone} title={reply}>{empty && ideas?.offer !== "add_items" ? EMPTY_BODY : undefined}</Notice>
             : <p className="m-0 text-body-md text-charcoal">{reply}</p>}
           {ideas?.offer === "add_items" && recipeAccess.enabled && (
-            <Link href="/shop" className="self-start text-caption font-medium text-charcoal underline">Add to pantry</Link>
+            <Link href="/shop#kitchen" className="self-start text-caption font-medium text-charcoal underline">Add to pantry</Link>
           )}
           <AiLabel provenance={replyProvenance} className="self-start" />
         </div>}

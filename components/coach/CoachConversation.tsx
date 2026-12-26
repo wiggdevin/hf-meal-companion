@@ -1,10 +1,12 @@
 "use client";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence } from "motion/react";
 import "@/app/jados-coach.css";
 import CoachChat from "@/components/CoachChat";
 import CoachFrame from "@/components/coach/CoachFrame";
+import CoachHeader from "@/components/coach/CoachHeader";
 import ConversationPicker from "@/components/coach/ConversationPicker";
+import ProgramBuilderPage from "@/components/coach/ProgramBuilderPage";
 import ProgramBuilderSlot from "@/components/coach/ProgramBuilderSlot";
 import { lazySheet } from "@/components/ui/lazy-sheet";
 import Notice from "@/components/ui/Notice";
@@ -14,6 +16,7 @@ import { COACH_DOCK_SUBMIT_EVENT } from "@/components/coach/use-dock-submit";
 import { beginThreadOpen, beginThreadRead, dropThreadMark, isDeliveredAgain, noteThreads, settleThreadOpen, subscribeUnread,
   useUnreadThreads } from "@/components/coach/unread-threads";
 import type { ChatScope } from "@/components/dock/chat-scope";
+import { attachSource, useAttachedSource } from "@/components/dock/unsent";
 import { draftToProposeResponse, listThreads, writeCache, type ThreadSummary } from "@/lib/coach-client";
 import { builderChat, closedBuilderSession, extractSourceTitle, isProgramBuilderIntent, moveBuilderSession,
   OPEN_PROGRAM_BUILDER_EVENT, readBuilderSession, subscribeBuilderSession, writeBuilderSession, type BuilderChat,
@@ -24,17 +27,8 @@ import type { CoachDraft } from "@/lib/coach/types";
 export const CHAT_LIMIT = 8;
 export const REVIEW_KIND = "weekly_review";
 const CaptureSheet = lazySheet(() => import("@/components/CaptureSheet"), "Log meal");
-export type CoachHeaderContext = {
-  thinking: boolean; count: number; openConversations: () => void;
-  onNewThread?: () => void; canNewThread?: boolean;
-  sourceTitle?: string | null; clearSource?: () => void; doneLabel?: string | null;
-};
-const HeaderSlot = ({ render, ...ctx }: CoachHeaderContext & { render: (c: CoachHeaderContext) => ReactNode }) => <>{render(ctx)}</>;
-/** Shared chat container for /coach and the dock chat overlay. */
-export default function CoachConversation({ scope, variant, renderHeader }: {
-  scope: ChatScope; variant: "page" | "overlay"; renderHeader: (c: CoachHeaderContext) => ReactNode;
-}) {
-  const page = variant === "page", fill = page ? "viewport" : "parent";
+/** The conversation of Dash: which thread is open, the header over it, and the pages it opens. */
+export default function CoachConversation({ scope, onClose }: { scope: ChatScope; onClose: () => void }) {
   const [draft, setDraft] = useState<CoachDraft | null>(null);
   const [resume, setResume] = useState<Resume>({ userId: null, threadId: null, loading: true, error: null });
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
@@ -42,7 +36,6 @@ export default function CoachConversation({ scope, variant, renderHeader }: {
   const [openedKinds, setOpenedKinds] = useState<Record<string, string>>({});
   const [picker, setPicker] = useState<"conversations" | "source" | null>(null);
   const [sourceId, setSourceId] = useState<string | null>(null);
-  const [attachedSource, setAttachedSource] = useState<string | null>(null);
   const [viewEpoch, setViewEpoch] = useState(0);
   const [busy, setBusy] = useState(false);
   const [listLoading, setListLoading] = useState(false);
@@ -51,20 +44,20 @@ export default function CoachConversation({ scope, variant, renderHeader }: {
   const lastList = useRef(-1), listGeneration = useRef(0), activeUser = useRef<string | null>(null);
   const openAttempts = useRef(new Map<number, { id: string; attempt: number }>());
   const reviewHeading = useRef<HTMLHeadingElement>(null), focusReview = useRef(false);
-  const unread = useUnreadThreads(), { thinking = false } = useDockComposerState(true);
+  const asked = useAttachedSource(), unread = useUnreadThreads(), { thinking = false } = useDockComposerState(true);
   const builder = useSyncExternalStore(subscribeBuilderSession, () => readBuilderSession(resume.threadId), closedBuilderSession);
   const syncBuilder = useCallback((to: BuilderChat | string | null, next: BuilderSessionState) => writeBuilderSession(to, next), []);
   const openBuilder = useCallback((source?: ProgramBuilderSource) => syncBuilder(resume.threadId, {
-    open: true, done: false, undone: false, source: source ?? (attachedSource ? { title: attachedSource } : undefined),
-  }), [attachedSource, resume.threadId, syncBuilder]);
+    open: true, done: false, undone: false, source,
+  }), [resume.threadId, syncBuilder]);
   useEffect(() => {
     const onOpen = (e: Event) => openBuilder((e as CustomEvent<{ source?: ProgramBuilderSource }>).detail?.source);
     const onSubmit = (e: Event) => {
       const text = (e as CustomEvent<{ text?: unknown }>).detail?.text;
       if (typeof text !== "string" || !text.trim()) return;
+      if (!isProgramBuilderIntent(text)) return;
       const source = extractSourceTitle(text);
-      if (source) setAttachedSource(source);
-      if (isProgramBuilderIntent(text)) openBuilder(source ? { title: source } : undefined);
+      openBuilder(source ? { title: source } : undefined);
     };
     window.addEventListener(OPEN_PROGRAM_BUILDER_EVENT, onOpen);
     window.addEventListener(COACH_DOCK_SUBMIT_EVENT, onSubmit);
@@ -101,7 +94,7 @@ export default function CoachConversation({ scope, variant, renderHeader }: {
   useEffect(() => subscribeCoachResume((next) => {
     if (activeUser.current !== next.userId) {
       activeUser.current = next.userId; ++listGeneration.current;
-      setDraft(null); setSourceId(null); setAttachedSource(null); setPicker(null); setBusy(false);
+      setDraft(null); setSourceId(null); setPicker(null); setBusy(false);
       setReviews([]); setOpenedKinds({}); setViewEpoch((e) => e + 1);
     }
     setResume(next);
@@ -123,7 +116,7 @@ export default function CoachConversation({ scope, variant, renderHeader }: {
     if (!resume.userId) return;
     rememberCoachThread(resume.userId, id);
     setResume((cur) => ({ ...cur, threadId: id })); setViewEpoch((e) => e + 1);
-    setDraft(null); setSourceId(null); setAttachedSource(null); setBusy(false);
+    setDraft(null); setSourceId(null); setBusy(false);
   };
   useLayoutEffect(() => {
     if (resume.loading || !resume.threadId) return;
@@ -172,12 +165,12 @@ export default function CoachConversation({ scope, variant, renderHeader }: {
   };
   const historySourceTitle = threads.find((t) => t.id === sourceId)?.title ?? null;
   const header = <>
-    <HeaderSlot render={renderHeader} thinking={thinking} count={threads.length}
-      openConversations={() => openPicker("conversations")} onNewThread={() => choose(null)}
-      canNewThread={!busy && !listLoading && !!resume.userId && threads.length < CHAT_LIMIT}
-      sourceTitle={attachedSource ?? historySourceTitle}
-      clearSource={() => { setAttachedSource(null); setSourceId(null); }}
-      doneLabel={builder.open && builder.done && !builder.undone ? "Added to your week" : null} />
+    <CoachHeader scope={scope} thinking={thinking} onClose={onClose} count={threads.length}
+      onConversations={() => openPicker("conversations")} onNewThread={() => choose(null)}
+      newThreadDisabled={busy || listLoading || !resume.userId || threads.length >= CHAT_LIMIT}
+      source={asked?.title ?? historySourceTitle}
+      onRemoveSource={() => { attachSource(null); setSourceId(null); }}
+      doneLabel={builder.open && builder.done && !builder.undone ? "Added" : null} />
     {reading && <div className="px-4 pb-2">
       <h2 ref={reviewHeading} tabIndex={-1} className="m-0 font-display text-title font-normal outline-none">
         {reviews.find((t) => t.id === resume.threadId)?.title?.trim() || "Weekly review"}
@@ -201,12 +194,15 @@ export default function CoachConversation({ scope, variant, renderHeader }: {
     }
     if (again) throw new Error(message); // The button stays, so it must not say "Undone".
   };
+  // Each opening is a page of its own: the last one can still be on its way out, with its answers.
+  const building = !!resume.userId && builder.open && !builder.done && !builder.undone, [page, setPage] = useState({ building, nth: 0 });
+  if (page.building !== building) setPage({ building, nth: page.nth + (building ? 1 : 0) });
+  const closeBuilder = () => syncBuilder(chat, { open: false, done: false, undone: false });
   const programSlot = <ProgramBuilderSlot threadId={resume.threadId} open={builder.open}
-    done={builder.done} undone={builder.undone} partly={builder.partly} source={builder.source} note={builder.note}
-    onDone={(undo) => syncBuilder(chat, { open: true, done: true, undone: false, source: builder.source, undo })}
+    done={builder.done} undone={builder.undone} partly={builder.partly} note={builder.note}
     onUndo={builder.undo && undoProgram}
     onReopen={() => syncBuilder(chat, { open: true, done: false, undone: false, source: builder.source })}
-    onClose={() => syncBuilder(chat, { open: false, done: false, undone: false })} />;
+    onClose={closeBuilder} />;
   const notice = <div className="px-4 py-5">
     {resume.loading && <p role="status">Loading your conversation…</p>}
     {resume.error && <Notice tone="error" title={resume.error}
@@ -215,13 +211,16 @@ export default function CoachConversation({ scope, variant, renderHeader }: {
   return <>
     {!resume.loading && resume.userId ? <CoachChat key={`${resume.userId}:${viewEpoch}`}
       userId={resume.userId} threadId={resume.threadId} onOpenDraft={setDraft} onThreadSaved={rememberThread}
-      header={header} scope={scope} fill={fill} onThreadOpened={threadOpened} programSlot={programSlot}
-      onOpenProgramBuilder={() => openBuilder()} historySourceThreadId={page ? sourceId : null}
-      historySourceTitle={historySourceTitle} onOpenHistorySource={page ? () => openPicker("source") : undefined}
+      header={header} scope={scope} onThreadOpened={threadOpened} programSlot={programSlot}
+      onOpenProgramBuilder={() => openBuilder()} historySourceThreadId={sourceId}
+      historySourceTitle={historySourceTitle} onOpenHistorySource={() => openPicker("source")}
       onClearHistorySource={() => setSourceId(null)} onBusyChange={setBusy}
-      onOpenConversation={(id) => { if (threads.some((t) => t.id === id)) choose(id); else if (page) openPicker("conversations"); }} />
-      : <CoachFrame header={header} transcript={notice} composer={<div />} fill={fill} />}
+      onOpenConversation={(id) => { if (threads.some((t) => t.id === id)) choose(id); else openPicker("conversations"); }} />
+      : <CoachFrame header={header} transcript={notice} />}
     <AnimatePresence>
+      {building && <ProgramBuilderPage key={`builder-${page.nth}`} threadId={resume.threadId}
+        source={builder.source} onClose={closeBuilder}
+        onDone={(undo) => { attachSource(null); syncBuilder(chat, { open: true, done: true, undone: false, source: builder.source, undo }); }} />}
       {picker && resume.userId && <ConversationPicker key="picker" mode={picker} threads={threads} reviews={reviews}
         currentThreadId={resume.threadId} selectedSourceId={sourceId} busy={busy} loading={listLoading}
         error={listError} limit={CHAT_LIMIT} onNew={() => choose(null)} onClose={() => setPicker(null)}

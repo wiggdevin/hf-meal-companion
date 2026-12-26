@@ -7,6 +7,8 @@ import type { Entity } from "@/lib/sync/types";
 export type FavoriteMeta = { name?: string; catalogFoodId?: number | null; revisionId?: number | null };
 type NameIndex = Record<string, FavoriteMeta>;
 const NAME_INDEX_KEY = "favorite_names";
+/** A starred food whose name this phone does not know: names are kept on the phone that made the star. */
+export const UNNAMED_FAVORITE = "Saved food";
 const ENTITY: Record<FavoriteKind, Entity> = { food: "favorites_foods", recipe: "favorites_recipes", meal: "favorites_meals" };
 const KEY_COLUMN: Record<FavoriteKind, string> = { food: "food_ref_id", recipe: "recipe_id", meal: "id" };
 const readIndex = async (h: AccountHandle): Promise<NameIndex> => (await getMeta<NameIndex>(h, NAME_INDEX_KEY)) ?? {};
@@ -62,7 +64,7 @@ export async function listFavorites(): Promise<FavoriteRow[]> {
       if (kind === "recipe" && (!owner || owner.deleted_at)) continue;
       out.push({
         kind, id, sort: Number(row.sort ?? 0),
-        name: (owner?.name as string | undefined) ?? meta.name ?? "Saved food",
+        name: (owner?.name as string | undefined) ?? meta.name ?? UNNAMED_FAVORITE,
         foodRefId: kind === "food" ? id : undefined,
         catalogFoodId: meta.catalogFoodId ?? null, revisionId: meta.revisionId ?? null,
       });

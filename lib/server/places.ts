@@ -5,6 +5,7 @@ import { APP_NAME } from "@/lib/brand";
 import { HttpError } from "@/lib/server/auth";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import type { GeocodeResult, PlaceStore } from "@/lib/shopping/contracts";
+import { inNorthAmerica } from "@/lib/shopping/distance";
 
 export const NOMINATIM_ORIGIN = "https://nominatim.openstreetmap.org";
 export const OVERPASS_ORIGIN = "https://overpass-api.de";
@@ -15,6 +16,10 @@ export const STORE_RETRY_RADIUS_M = 8_000;
 export const STORE_RETRY_BELOW = 3;
 export const STORE_MAX = 25;
 export const GROCERY_SHOPS = ["supermarket", "grocery", "greengrocer", "health_food", "butcher", "deli"] as const;
+/** Stores with a full grocery floor that the map files under another kind of shop. */
+export const BIG_BOX = ["Costco", "Sam's Club", "BJ's Wholesale", "Walmart", "Target"] as const;
+/** Places kept for full grocery stores first, so a street of delis never crowds them off the map. */
+export const FULL_STORES_FIRST = 15;
 export const PLACES_UNAVAILABLE_MESSAGE = "Store search isn't available right now. You can skip this step.";
 export const NOMINATIM_WINDOW_S = 2;
 /** Send only in the first 0.9 s of a 2 s window so consecutive calls stay >= 1.1 s apart across boundaries. */
@@ -157,8 +162,11 @@ export async function geocodePlace(q: string, country: string, deps: PlacesDeps 
   cache?.set(key, place);
   return place;
 }
+/** The big-box names are grocery stores in North America. Elsewhere, Target sells clothes and home goods. */
 export const storesQuery = (lat: number, lon: number, radius: number): string =>
-  `[out:json][timeout:8];nwr["shop"~"^(${GROCERY_SHOPS.join("|")})$"]["name"](around:${radius},${lat},${lon});out center ${OVERPASS_OUT_MAX};`;
+  `[out:json][timeout:8];(nwr["shop"~"^(${GROCERY_SHOPS.join("|")})$"]["name"](around:${radius},${lat},${lon});`
+  + (inNorthAmerica(lat, lon) ? `nwr["shop"~"^(wholesale|department_store)$"]["name"~"^(${BIG_BOX.join("|")})"](around:${radius},${lat},${lon});` : "")
+  + `);out center ${OVERPASS_OUT_MAX};`;
 export function distanceM(aLat: number, aLon: number, bLat: number, bLon: number): number {
   const rad = Math.PI / 180;
   const h = Math.sin(((bLat - aLat) * rad) / 2) ** 2
@@ -177,7 +185,8 @@ export function storesFrom(body: unknown, lat: number, lon: number, radius: numb
     const distance = Math.round(distanceM(lat, lon, at.lat, at.lon));
     if (distance <= radius) {
       rows.push({ id: `${el.type}/${el.id}`, name: name.slice(0, 120),
-        lat: Math.round(at.lat * 1e5) / 1e5, lon: Math.round(at.lon * 1e5) / 1e5, distanceM: distance });
+        lat: Math.round(at.lat * 1e5) / 1e5, lon: Math.round(at.lon * 1e5) / 1e5, distanceM: distance,
+        full: el.tags?.shop === "supermarket" || el.tags?.shop === "wholesale" || el.tags?.shop === "department_store" });
     }
   }
   rows.sort((a, b) => a.distanceM - b.distanceM || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
@@ -187,9 +196,10 @@ export function storesFrom(body: unknown, lat: number, lon: number, radius: numb
     if (ids.has(row.id) || kept.some((o) => o.name.toLowerCase() === row.name.toLowerCase()
       && distanceM(o.lat, o.lon, row.lat, row.lon) < 75)) continue;
     ids.add(row.id); kept.push(row);
-    if (kept.length >= STORE_MAX) break;
   }
-  return kept;
+  const first = new Set(kept.filter((s) => s.full).slice(0, FULL_STORES_FIRST));
+  for (const s of kept) if (first.size < STORE_MAX) first.add(s);
+  return kept.filter((s) => first.has(s));
 }
 export async function nearbyStores(latIn: number, lonIn: number, deps: PlacesDeps = {}): Promise<PlaceStore[]> {
   if (!validPoint(latIn, lonIn)) throw new HttpError(400, "bad_request", "Check the map point.");

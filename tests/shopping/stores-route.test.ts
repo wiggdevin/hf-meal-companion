@@ -2,7 +2,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HttpError } from "@/lib/server/auth";
-import { getPeriod, patchLine } from "@/lib/shopping/repository";
+import { createLine, getPeriod, patchLine, type LineDraft } from "@/lib/shopping/repository";
+import { lineDraft } from "@/lib/shopping/validation";
 import { makeStoresFake } from "@/tests/helpers/user-stores-fake";
 import { jsonReq, lineRow, PERIOD_ID, periodRow, recordingDb, uuid } from "./_s3_routes";
 
@@ -176,5 +177,27 @@ describe("saved stores, walk order, import, and line store PATCH", () => {
     });
     expect((await getPeriod(reading, "user-a", PERIOD_ID)).lines.map((r) => [r.name, r.storePlaceId]))
       .toEqual([["Apples", "osm:node/1"], ["Bread", undefined]]);
+  });
+  it("takes a store on a new line, and answers unknown_store when it is not a saved one", async () => {
+    const draft: LineDraft = { origin: "manual", name: "Oats", identity: null, category: "manual", needGrams: null, confirmedStockGrams: null,
+      buyGrams: null, packageGrams: null, purchaseConversionStatus: "estimated", sources: [], pinned: false, checked: false, note: null };
+    const ok = (storePlaceId: unknown) => lineDraft.safeParse({ ...draft, storePlaceId }).success;
+    expect([ok("osm:node/1"), ok(null), ok(undefined), ok(""), ok("x".repeat(201)), ok(7)]).toEqual([true, true, true, false, false, false]);
+    expect(lineDraft.parse({ ...draft, storePlaceId: "osm:node/1" }).storePlaceId).toBe("osm:node/1");
+    let sent: Record<string, unknown> = {};
+    const db = (code: string | null) => ({ from: (t: string) => {
+      const c: Record<string, unknown> = {}; for (const m of ["select", "eq", "is", "order", "range"]) c[m] = () => c;
+      c.insert = (row: Record<string, unknown>) => { sent = row; return c; };
+      c.maybeSingle = async () => ({ data: t === "shopping_periods" ? periodRow({ user_id: "user-a" }) : null, error: null });
+      c.single = async () => (code ? { data: null, error: { code } } : { data: { ...lineRow(LINE_ID, "Oats", null), ...sent }, error: null });
+      c.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null, count: 0 }).then(res);
+      return c;
+    } }) as unknown as SupabaseClient;
+    const add = (code: string | null, storePlaceId?: string) => createLine(db(code), "user-a", PERIOD_ID, { ...draft, storePlaceId }, uuid("c2"));
+    expect(await add(null, "osm:node/1")).toMatchObject({ name: "Oats", storePlaceId: "osm:node/1", purchaseConversionStatus: "estimated" });
+    expect(sent).toMatchObject({ user_id: "user-a", store_place_id: "osm:node/1" });
+    await expect(add("23503", "osm:node/404")).rejects.toMatchObject({ status: 422, code: "unknown_store" });
+    await expect(add("23503")).rejects.toMatchObject({ status: 503 });
+    await expect(add("57014", "osm:node/1")).rejects.toMatchObject({ status: 503 });
   });
 });

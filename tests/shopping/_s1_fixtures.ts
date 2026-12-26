@@ -2,8 +2,7 @@ import { baseFoodName } from "@/lib/foods/base-name";
 import { EMPTY_PROFILE } from "@/lib/policy/constraints";
 import { avoidFoodDbIds } from "@/lib/recipe-catalog/avoid-food-db";
 import type { CatalogRecipe } from "@/lib/recipe-catalog/types";
-import { aggregateShopping, identityKey, type RecipeUse } from "@/lib/shopping/aggregate";
-import { compareStores } from "@/lib/shopping/compare-stores";
+import { aggregateShopping, type RecipeUse } from "@/lib/shopping/aggregate";
 import { planShoppingPeriod } from "@/lib/shopping/planner";
 import { priceList, type PriceBookQuote } from "@/lib/shopping/pricing";
 import type { ShoppingRuleContext } from "@/lib/shopping/rule-marks";
@@ -72,26 +71,6 @@ export const priceAt = (
   lines, windows: over.windows ?? [], quotes, storeId: over.storeId,
   strictStore: over.strictStore, asOf: over.asOf ?? SYNTHETIC_AS_OF, readComplete: over.readComplete ?? true,
 });
-export const compareAt = (
-  openLines: ShoppingLine[], stores: Parameters<typeof compareStores>[0]["stores"],
-  quotes: PriceBookQuote[],
-  over: { currency?: string | null; priceMode?: ShoppingPeriod["priceMode"]; readComplete?: boolean } = {},
-) => compareStores({
-  period: { currency: over.currency === undefined ? "USD" : over.currency, budgetAmount: null },
-  openLines, stores, quotes, priceMode: over.priceMode, asOf: SYNTHETIC_AS_OF,
-  readComplete: over.readComplete ?? true,
-});
-export const completeMultiStoreFixture = () => {
-  const fx = controlledMultiStoreFixture();
-  return {
-    ...fx,
-    quotes: [...fx.quotes, syntheticQuote({
-      id: "q-cedar-oil", key: identityKey(fx.lines[2].identity!),
-      storeId: STORE_CEDAR.placeId, storeName: STORE_CEDAR.name,
-      amount: 8.0, observedAt: "2026-12-08T10:00:00Z",
-    })],
-  };
-};
 export const dinnerUse = (
   localDate = "2026-12-14", batchId = "b1", recipe: CatalogRecipe = syntheticRecipe(),
   slotId = "meal-3", servingsConsumed = 2,

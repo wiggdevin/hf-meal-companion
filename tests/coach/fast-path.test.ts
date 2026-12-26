@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComposedMeal } from "@/lib/coach/compose";
 import type { Intent, IntentResult } from "@/lib/coach/intent";
+import { askSource, withSource } from "@/lib/coach/source";
 import { pilotRecipes } from "@/lib/recipe-catalog/pilot";
 import { runTurn } from "@/tests/coach/fixtures/run-turn";
 import { makeFakeDb, savedAssistant, type Row } from "./_w4c1_db";
@@ -144,6 +145,13 @@ describe("coach mechanical intent fast path", () => {
     expect(replyText(sn.result)).toBe("Here are 3 snacks that fit what you have left today.");
     expect(sug3).toHaveBeenCalledWith("u1", { kind: "snack", count: 3, fitRemaining: true });
     expect(sn.generate).not.toHaveBeenCalled();
+  });
+
+  it("leaves a question about a recipe or a post to the model, and classifies only the question", async () => {
+    const suggest = vi.fn(), generate = vi.fn(async () => ({ kind: "final", text: "Noted." })), about = askSource("Post", "I can't do eggs anymore", "swap");
+    const { result, classifyIntent } = await turn(withSource("Suggest three snacks", about), { intent: sug("snack", 3, true), generate, ports: { ...ports, suggest } });
+    expect([suggest.mock.calls.length, generate.mock.calls.length, result.fastPath, replyText(result)]).toEqual([0, 1, undefined, "Noted."]);
+    expect(classifyIntent).toHaveBeenCalledWith("Suggest three snacks", expect.anything());
   });
 
   it("keeps a Plan-sheet meal request on its named slot with app provenance", async () => {

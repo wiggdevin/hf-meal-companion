@@ -22,8 +22,8 @@ const totalSeconds = (h: string, m: string, s: string) => {
   return hh.valid && mm.valid && ss.valid ? (hh.value ?? 0) * 3600 + (mm.value ?? 0) * 60 + (ss.value ?? 0) : null;
 };
 /** Manual entry form for a finished run or ride. */
-export default function RunForm({ kind = "run", store, tz, onLogged, onCancel }: {
-  kind?: DistanceKind; store: TrainingStore; tz: string; onLogged: (id: string, ended: Date) => void; onCancel: () => void;
+export default function RunForm({ kind = "run", title = null, store, tz, onLogged, onCancel }: {
+  kind?: DistanceKind; /** The one of the plan that this is. */ title?: string | null; store: TrainingStore; tz: string; onLogged: (id: string, ended: Date) => void; onCancel: () => void;
 }) {
   const noun = kindText(kind).toLowerCase();
   const [opened] = useState(() => new Date(Math.floor(Date.now() / 60_000) * 60_000));
@@ -52,13 +52,13 @@ export default function RunForm({ kind = "run", store, tz, onLogged, onCancel }:
     setSaving(true); setProblem(null);
     let made = "";
     const refusal = await store.logDistance({ kind, tz, startedAt: new Date(end.getTime() - length * 1000), endedAt: end,
-      details: { distanceM: metres.value, rpe: rpe.value, activeKcal: kcal.value } }, (id) => { made = id; });
+      details: { ...(title ? { title } : {}), distanceM: metres.value, rpe: rpe.value, activeKcal: kcal.value } }, (id) => { made = id; });
     setSaving(false); if (!refusal) onLogged(made, end); else setProblem(refusal.message);
   };
   const part = (k: keyof typeof time, label: string) => <Field id={`${kind}-${k}`} label={label} className="flex-1"
     inputMode="numeric" autoComplete="off" value={time[k]} onChange={(e) => setTime({ ...time, [k]: e.target.value })} />;
   return <CardFrame as="section" title={<span ref={heading} tabIndex={-1} className="outline-none">{`Log a ${noun}`}</span>}
-    meta="Enter what you know. Leave the rest empty.">
+    meta={`${title ? `${title}. ` : ""}Enter what you know. Leave the rest empty.`}>
     {kind === "ride" && <RideHint />}
     <form className="flex flex-col gap-3" onSubmit={(e) => { void save(e); }}>
       <DistanceField id={`${kind}-distance`} text={distance} unit={unit} valid={metres.valid} onText={setDistance}

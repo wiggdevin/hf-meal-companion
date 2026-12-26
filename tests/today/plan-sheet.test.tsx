@@ -125,7 +125,7 @@ describe("Today plan sheet", () => {
     }));
     open(); await fbtn(PUT); click("Use what I have");
     expect(await ftxt(/I don’t know what you have yet/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Add to pantry" }).getAttribute("href")).toBe("/shop");
+    expect(screen.getByRole("link", { name: "Add to pantry" }).getAttribute("href")).toBe("/shop#kitchen");
     cleanup();
     requestPlanIdeas.mockReset().mockRejectedValueOnce(new PlanIdeasError("That took too long. Try again.", true)).mockResolvedValueOnce(ideas());
     open(); expect((await alertEl()).textContent).toContain("That took too long.");

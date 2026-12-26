@@ -1,42 +1,27 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { ExternalLink, Plus, Share, ShoppingCart } from "lucide-react";
-import CartProgress from "@/components/jados/CartProgress";
-import Segmented, { tabId } from "@/components/Segmented";
-import AisleChips from "@/components/shopping/AisleChips";
-import ListPriceFooter from "@/components/shopping/ListPriceFooter";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Share } from "lucide-react";
 import QuickAddBar from "@/components/shopping/QuickAddBar";
-import ShopMode from "@/components/shopping/ShopMode";
-import StoreGroups from "@/components/shopping/StoreGroups";
-import type { ShoppingLinePatch } from "@/components/ShoppingLineCard";
 import ShoppingRow from "@/components/ShoppingRow";
 import Button from "@/components/ui/Button";
 import Disclosure from "@/components/ui/Disclosure";
-import { lazySheet, useIdlePreload } from "@/components/ui/lazy-sheet";
 import Notice from "@/components/ui/Notice";
 import { formatUnknownError } from "@/lib/errors/user-message";
 import { aisleOf, groupByAisle, type Aisle } from "@/lib/foods/aisle";
-import { groupByStore, storeOfLine } from "@/lib/shopping/by-store";
-import { formatMoney } from "@/lib/shopping/labels";
-import { priceList } from "@/lib/shopping/pricing";
+import type { ShoppingLinePatch } from "@/lib/shopping/contracts";
 import type { RecallReportAlert } from "@/lib/shopping/recall-alerts";
 import type { ShoppingLine } from "@/lib/shopping/types";
+import { rowVersion, type ShopRow } from "@/lib/shopping/week/rows";
 
-const SharePreviewSheet = lazySheet(() => import("@/components/shopping/SharePreviewSheet"), "Share list");
-const RetailerHandoffSheet = lazySheet(() => import("@/components/shopping/RetailerHandoffSheet"), "Retailer handoff");
-const LAZY_SHEETS = [SharePreviewSheet, RetailerHandoffSheet];
 const failCopy = (failed: ShoppingLine[], sing: string, plur: string) =>
   failed.length === 1 ? `${failed[0].name} ${sing}` : `${failed.length} items ${plur}`;
 
-export type ShopConfig = Omit<ComponentProps<typeof ShopMode>,
-  "title" | "lines" | "lineChecked" | "onToggleLine" | "aisleFor" | "onExit" | "tickError" | "onAddItems">;
 export type ShoppingListActions = {
-  setChecked: (line: ShoppingLine, checked: boolean) => Promise<ShoppingLine | void>;
+  setChecked: (line: ShopRow, checked: boolean) => Promise<ShopRow | void>;
   removeLine: (line: ShoppingLine) => Promise<void>; removeLines?: (lines: ShoppingLine[]) => Promise<readonly ShoppingLine[]>;
   patchLine: (line: ShoppingLine, patch: ShoppingLinePatch) => Promise<void>;
   confirmPantry: (line: ShoppingLine, grams: number) => Promise<void>;
-  /** What the pantry holds now. The line itself knows only the part this list uses. */
   pantryGrams?: (line: ShoppingLine) => number | null;
 };
 export async function runBatch(
@@ -49,30 +34,24 @@ export async function runBatch(
 }
 
 export default function ShoppingList({
-  title, lines, actions, switcher, empty, selectedKeys, onSelectedChange, showChecks = true, weekChecked,
-  overrides, onMoveSection, shop, recalls, onAddItems, pantryCheckAction, primaryCard = false, attention,
-  inlineFooter, onOpenPick, onCompareStores,
+  title, lines, actions, empty, overrides, onMoveSection, recalls, onAddItems, pantryCheckAction, primaryCard = false, attention, onShare, metric,
 }: {
-  title: string; lines: ShoppingLine[]; actions: ShoppingListActions; switcher?: ReactNode; empty?: ReactNode;
-  selectedKeys?: (line: ShoppingLine) => boolean; onSelectedChange?: (line: ShoppingLine, selected: boolean) => void;
-  showChecks?: boolean; weekChecked?: (line: ShoppingLine) => boolean | null; overrides?: ReadonlyMap<string, Aisle>;
-  onMoveSection?: (line: ShoppingLine, section: Aisle | null) => Promise<void>; shop?: ShopConfig;
+  title: string; lines: ShopRow[]; actions: ShoppingListActions; empty?: ReactNode; overrides?: ReadonlyMap<string, Aisle>;
+  onMoveSection?: (line: ShoppingLine, section: Aisle | null) => Promise<void>;
   recalls?: ReadonlyMap<string, readonly RecallReportAlert[]>; onAddItems?: (names: string[]) => Promise<void>;
   pantryCheckAction?: (line: ShoppingLine) => (() => void) | undefined; primaryCard?: boolean; attention?: ReactNode;
-  inlineFooter?: ReactNode; onOpenPick?: () => void; onCompareStores?: () => void;
+  /** Gets the rows as they stand on screen, ticks still on their way included. */
+  onShare?: (lines: ShoppingLine[]) => void; metric?: boolean;
 }) {
   const idPrefix = `aisle${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
-  const [sheet, setSheet] = useState<"shop" | "share" | "handoff" | null>(null);
-  const [view, setView] = useState<"aisle" | "store">("aisle");
-  const [ticks, setTicks] = useState<Record<string, { revision: number; value: boolean; seq: number; hold?: boolean }>>({});
+  const [ticks, setTicks] = useState<Record<string, { version: string; value: boolean; seq: number; hold?: boolean }>>({});
   const [gone, setGone] = useState<Set<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
   const [missed, setMissed] = useState<{ want: Record<string, boolean>; why: string }>({ want: {}, why: "" });
   const tickSeq = useRef(0), flights = useRef(new Map<string, Promise<void>>());
-  const inFlight = useRef(new Map<string, { queued: boolean | null }>()), latest = useRef(new Map<string, ShoppingLine>());
+  const inFlight = useRef(new Map<string, { queued: boolean | null }>()), latest = useRef(new Map<string, ShopRow>());
   const rootRef = useRef<HTMLElement>(null), leaving = useRef<{ from: string; to: string[] } | null>(null), tapped = useRef(false);
   const [said, setSaid] = useState("");
-  useIdlePreload(LAZY_SHEETS);
   // A row ticked or removed with the keyboard takes the focus with it: go on in the next row, else the one before, else where the row went.
   useLayoutEffect(() => {
     const root = rootRef.current, gap = leaving.current; leaving.current = null;
@@ -80,11 +59,10 @@ export default function ShoppingList({
     const rowOf = (id: string) => root.querySelector(`[data-line-id="${CSS.escape(id)}"]`), from = rowOf(gap.from);
     const next = gap.to.map(rowOf).find((el) => el && !el.closest("[inert]"));
     (next?.querySelector("button") ?? from?.closest(".disclosure")?.querySelector<HTMLElement>("[aria-controls]") ?? from?.querySelector("button")
-      ?? root.querySelector<HTMLElement>(".disclosure [aria-controls]") ?? root.querySelector("button"))?.focus({ preventScroll: true });
+      ?? root.querySelector<HTMLElement>(".disclosure [aria-controls]") ?? root.querySelector<HTMLElement>("button:not([disabled]), input"))?.focus({ preventScroll: true });
   });
   /** Called before rows leave: keeps the keyboard's place among the rows on screen, and says what happened. */
   const leave = (targets: readonly ShoppingLine[], what: string, gone = false) => {
-    if (sheet === "shop") return;
     setSaid(`${targets.length === 1 ? targets[0].name : `${targets.length} items`}${what}`);
     const rows = [...rootRef.current?.querySelectorAll<HTMLElement>("[data-line-id]") ?? []].filter((el) => !el.closest("[inert]"));
     const here = rows.find((el) => el.contains(document.activeElement)), inCart = (el: Element) => Boolean(el.closest(".disclosure"));
@@ -95,25 +73,22 @@ export default function ShoppingList({
   };
   useEffect(() => { latest.current = new Map(lines.map((l) => [l.id, l])); }, [lines]);
 
-  const stores = shop?.stores ?? [], byStore = view === "store" && stores.length > 0;
   const shown = lines.filter((l) => !gone.has(l.id));
-  const isChecked = (l: ShoppingLine) => { const t = ticks[l.id]; return t && (t.hold || t.revision === l.revision) ? t.value : l.checked; };
+  const isDone = (l: ShopRow) => { const t = ticks[l.id]; return t && (t.hold || t.version === rowVersion(l)) ? t.value : l.checked; };
   // Names each item whose tick failed, until it is tapped again, leaves the list or turns out as wanted after all.
   const unsaved = shown.filter((l) => missed.want[l.id] === !l.checked).map((l) => l.name).join(", ");
   const notice = error ?? (unsaved && `${unsaved} did not save. ${missed.why}`);
-  const byWeek = (l: ShoppingLine) => !showChecks && l.origin === "plan" && (weekChecked?.(l) ?? null) !== null;
-  const isDone = (l: ShoppingLine) => (byWeek(l) ? weekChecked?.(l) === true : isChecked(l));
   const open = shown.filter((l) => !isDone(l)), done = shown.filter(isDone), clearable = done.filter((l) => l.origin === "manual");
-  async function sendQueued(lineId: string, queued: boolean | null, base: ShoppingLine | undefined, sent: boolean): Promise<boolean> {
+  async function sendQueued(lineId: string, queued: boolean | null, base: ShopRow | undefined, sent: boolean): Promise<boolean> {
     if (queued === null || !base) return false;
     const nextSeq = ++tickSeq.current;
-    setTicks((cur) => ({ ...cur, [lineId]: { revision: base.revision, value: queued, seq: nextSeq } }));
+    setTicks((cur) => ({ ...cur, [lineId]: { version: rowVersion(base), value: queued, seq: nextSeq } }));
     if (queued !== sent) await send(base, queued, nextSeq);
     return true;
   }
-  async function send(line: ShoppingLine, value: boolean, seq: number) {
+  async function send(line: ShopRow, value: boolean, seq: number) {
     inFlight.current.set(line.id, { queued: null });
-    let saved: ShoppingLine | void;
+    let saved: ShopRow | void;
     try { saved = await actions.setChecked(line, value); } catch (cause) {
       const queued = inFlight.current.get(line.id)?.queued ?? null; inFlight.current.delete(line.id);
       const base = latest.current.get(line.id);
@@ -126,11 +101,11 @@ export default function ShoppingList({
     const queued = inFlight.current.get(line.id)?.queued ?? null; inFlight.current.delete(line.id);
     await sendQueued(line.id, queued, saved ?? latest.current.get(line.id), value);
   }
-  async function toggle(line: ShoppingLine) {
-    const next = !isChecked(line), seq = ++tickSeq.current, pending = inFlight.current.get(line.id);
+  async function toggle(line: ShopRow) {
+    const next = !isDone(line), seq = ++tickSeq.current, pending = inFlight.current.get(line.id);
     leave([line], next ? ", in cart" : ", to buy");
     setError(null); setMissed(({ want: { [line.id]: _again, ...want }, why }) => ({ want, why }));
-    setTicks((cur) => ({ ...cur, [line.id]: { revision: line.revision, value: next, seq, hold: !!pending } }));
+    setTicks((cur) => ({ ...cur, [line.id]: { version: rowVersion(line), value: next, seq, hold: !!pending } }));
     if (pending) { inFlight.current.set(line.id, { queued: next }); return; }
     const flight = send(line, next, seq); flights.current.set(line.id, flight);
     try { await flight; } finally { if (flights.current.get(line.id) === flight) flights.current.delete(line.id); }
@@ -149,68 +124,37 @@ export default function ShoppingList({
   }
   const aisleOfLine = (l: ShoppingLine, ov?: ReadonlyMap<string, Aisle>) => aisleOf({ name: l.name, bundledId: l.identity?.foodDbId ?? null }, ov);
   const aisleFor = (l: ShoppingLine) => aisleOfLine(l, overrides);
-  const runLineOp = async (fn: () => Promise<void>, fallback: string) => {
+  async function move(line: ShoppingLine, section: Aisle) {
     setError(null);
-    try { await fn(); } catch (cause) { setError(formatUnknownError(cause, { subject: "Shopping", fallback })); }
-  };
-  const pricing = shop?.period && shop.prices.status === "ready"
-    ? priceList({ period: shop.period, lines: shown, windows: shop.windows, quotes: shop.prices.quotes, asOf: shop.today, readComplete: shop.readComplete }) : null;
-  const row = (line: ShoppingLine) => {
-    const entry = pricing?.lineCost[line.id], moveErr = `${line.name} did not move. Try again.`;
-    const estimatedPrice = pricing ? (!entry || entry.amount === null ? "—" : formatMoney(entry.amount, pricing.currency)) : undefined;
-    return <ShoppingRow key={line.id} line={line} checked={isDone(line)} onToggle={() => void toggle(line)} byWeek={byWeek(line)}
-      onDelete={line.origin === "manual" ? () => void remove([line]) : undefined} onPatch={actions.patchLine}
-      onConfirmPantry={actions.confirmPantry} pantryGrams={actions.pantryGrams?.(line)} onCheckPantry={pantryCheckAction?.(line)} selected={selectedKeys?.(line)}
-      onSelectedChange={(v) => onSelectedChange?.(line, v)} recalls={recalls?.get(line.id)} estimatedPrice={estimatedPrice}
-      section={onMoveSection ? { current: aisleFor(line), onMove: (sec) => void runLineOp(() => onMoveSection(line, sec === aisleOfLine(line) ? null : sec), moveErr) } : undefined}
-      store={stores.length ? {
-        current: storeOfLine(line, stores)?.placeId ?? "",
-        onMove: (pid) => void runLineOp(() => actions.patchLine(line, { storePlaceId: pid }), moveErr),
-        options: [{ value: "", label: "No store" }, ...stores.map((s) => ({ value: s.placeId, label: s.name }))],
-      } : undefined} />;
-  };
-  const groups = groupByAisle(open, aisleFor), storeGroups = byStore ? groupByStore(open, stores, aisleFor) : [];
-  const sectionId = (aisle: string) => `${idPrefix}-${aisle}`;
-  const closeSheet = () => setSheet(null);
+    try { await onMoveSection!(line, section === aisleOfLine(line) ? null : section); }
+    catch (cause) { setError(formatUnknownError(cause, { subject: "Shopping", fallback: `${line.name} did not move. Try again.` })); }
+  }
+  const row = (line: ShopRow) => <ShoppingRow key={line.id} line={line} metric={metric} checked={isDone(line)} onToggle={() => void toggle(line)}
+    onRemove={line.origin === "manual" ? () => void remove([line]) : undefined} onPatch={actions.patchLine}
+    onConfirmPantry={actions.confirmPantry} pantryGrams={actions.pantryGrams?.(line)} onCheckPantry={pantryCheckAction?.(line)}
+    recalls={recalls?.get(line.id)} section={onMoveSection ? { current: aisleFor(line), onMove: (s) => void move(line, s) } : undefined} />;
 
   return <section ref={rootRef} className="shell jados-cart" aria-label="Shopping list" data-primary-card={primaryCard ? "list" : undefined}
     // The focus moves on to the next row, but not after a tap or a click, and a held Enter must not tick that one too.
     onClickCapture={(e) => { tapped.current = e.detail > 0; }}
     onKeyDown={(e) => { if (e.repeat && e.key === "Enter" && e.target instanceof HTMLButtonElement) e.preventDefault(); }}><div className="surface flex flex-col gap-3 p-4">
     <p aria-live="polite" className="sr-only">{said}</p>
-    <CartProgress done={done.length} total={shown.length} />
-    <div className="shop-heading flex flex-wrap items-start justify-between gap-2">
+    <div className="flex items-center justify-between gap-2">
       <div className="min-w-0">
         <h2 className="m-0 text-title font-semibold">Your list</h2>
-        <p className="m-0 text-tiny text-muted">{shown.length === 0 ? title : `${done.length} of ${shown.length} in cart · ${title}`}</p>
+        <p className="m-0 truncate text-tiny text-muted">{title}</p>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        {onOpenPick && <Button variant="secondary" leading={<Plus size={16} aria-hidden="true" />} onClick={onOpenPick}>Pick from your foods</Button>}
-        {shown.length > 0 && <>
-          {shop && <Button variant="secondary" leading={<ShoppingCart size={18} aria-hidden="true" />} onClick={() => setSheet("shop")}>Shop</Button>}
-          {shop?.period && <Button variant="secondary" leading={<ExternalLink size={18} aria-hidden="true" />} onClick={() => setSheet("handoff")}>Retailer handoff</Button>}
-          <Button variant="icon" aria-label="Share or copy this list" onClick={() => setSheet("share")}><Share size={18} aria-hidden="true" /></Button>
-        </>}
-      </div>
+      {onShare && shown.length > 0 && <button type="button" aria-label="Share this list"
+        onClick={() => onShare(shown.map((l) => ({ ...l, checked: isDone(l) })))}
+        className="tap flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-charcoal"><Share size={18} aria-hidden="true" /></button>}
     </div>
-    {switcher}
-    {attention && <div className="shop-attention-strip">{attention}</div>}
-    {onAddItems && <QuickAddBar lines={shown} onAdd={onAddItems}
-      onPick={(l) => (byWeek(l) || recalls?.has(l.id) || isDone(l) ? undefined : () => void toggle(l))}
-      isChecked={(l) => isDone(l) && !byWeek(l)} onUncheck={(l) => void toggle(l)} />}
+    {attention}
     {notice && <Notice tone="error" title={notice} />}
     {shown.length === 0 ? empty : <>
-      {stores.length > 0 && <Segmented label="List layout" panel={`${idPrefix}-groups`} value={view} onChange={setView}
-        options={[{ value: "aisle", label: "By aisle" }, { value: "store", label: "By store" }]} />}
-      <div id={`${idPrefix}-groups`} className="flex flex-col gap-3" {...(stores.length > 0 ? { role: "tabpanel", "aria-labelledby": tabId(view) } : {})}>
-        {byStore ? <StoreGroups groups={storeGroups} idPrefix={idPrefix} row={row} /> : <>
-          <AisleChips groups={groups.map((g) => ({ aisle: g.aisle, label: g.label, count: g.items.length }))} sectionId={sectionId} />
-          {groups.map((g) => <section key={g.aisle} id={sectionId(g.aisle)} aria-label={g.label} className="flex scroll-mt-4 flex-col">
-            <h3 className="m-0 pb-1 text-overline uppercase text-muted">{g.label}</h3>
-            <ul className="m-0 flex list-none flex-col p-0">{g.items.map(row)}</ul>
-          </section>)}
-        </>}
-      </div>
+      {groupByAisle(open, aisleFor).map((g) => <section key={g.aisle} id={`${idPrefix}-${g.aisle}`} aria-label={g.label} className="flex flex-col">
+        <h3 className="m-0 pb-1 text-overline uppercase text-muted">{g.label}</h3>
+        <ul className="m-0 flex list-none flex-col p-0">{g.items.map(row)}</ul>
+      </section>)}
       {open.length === 0 && <Notice tone="success" title="Everything is in the cart." />}
       {done.length > 0 && <Disclosure variant="row" title="In cart" count={done.length}>
         <ul className="m-0 flex list-none flex-col p-0">{done.map(row)}</ul>
@@ -219,15 +163,8 @@ export default function ShoppingList({
         </Button>}
       </Disclosure>}
     </>}
-    {inlineFooter}
-    {shop && onCompareStores && shown.length > 0 && <ListPriceFooter
-      estimatedTotal={pricing && pricing.pricedLines > 0 ? pricing.knownSubtotal : null}
-      pricedLines={pricing?.pricedLines ?? 0} requiredLines={pricing?.requiredLines ?? shown.length}
-      currency={pricing?.currency ?? shop.period?.currency ?? null} onCompareStores={onCompareStores} />}
-    {shop && sheet === "shop" && <ShopMode {...shop} title={title} lines={shown} lineChecked={isChecked}
-      onToggleLine={(l) => void toggle(l)} aisleFor={aisleFor} tickError={notice || null} onAddItems={onAddItems} onExit={closeSheet} />}
-    {shop?.period && sheet === "handoff" && <RetailerHandoffSheet periodId={shop.period.id} stores={stores} onClose={closeSheet} />}
-    {sheet === "share" && <SharePreviewSheet title={title} lines={shown.map((l) => ({ ...l, checked: isDone(l) }))}
-      stores={stores} overrides={overrides} onClose={closeSheet} />}
+    {onAddItems && <QuickAddBar lines={shown} onAdd={onAddItems}
+      onPick={(l) => (recalls?.has(l.id) || isDone(l) ? undefined : () => void toggle(l))}
+      isChecked={isDone} onUncheck={(l) => void toggle(l)} />}
   </div></section>;
 }

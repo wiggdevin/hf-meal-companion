@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { ATTESTATION_REFUSED_CODE, healthContextRefused } from "@/lib/ai/attestation";
 import { COACH_MODEL_ID } from "@/lib/ai/models";
 import { ASSISTANT_NAME } from "@/lib/brand";
+import { questionOnly } from "@/lib/coach/source";
 import { TURN_REPLY_DEADLINE_MS, TURN_SAVE_DEADLINE_MS } from "@/lib/coach/turn";
 import { threadKindFor, type CoachTurnRequest, type CoachTurnResponse } from "@/lib/coach/types";
 import { HttpError } from "@/lib/server/auth";
@@ -31,7 +32,7 @@ export function startTurn(client: SupabaseClient, admin: SupabaseClient, userId:
   const clock = accountClock(req, now());
   const save = (...a: SaveArgs): Promise<MessageRow[]> => requireInTime(
     () => persist(a[0], a[1], a[2], a[3], a[4], threadKindFor(req.surface, req.scope), admin), saveDeadlineAt);
-  return { client, admin, userId, req, deps, now, newId, clock, today: clock.date, realStartedAt, replyDeadlineAt, saveDeadlineAt, save };
+  return { client, admin, userId, req, question: questionOnly(req.text), deps, now, newId, clock, today: clock.date, realStartedAt, replyDeadlineAt, saveDeadlineAt, save };
 }
 
 export async function openTurn(turn: Turn): Promise<{ kind: "replay"; response: CoachTurnResponse } | { kind: "open"; turn: OpenTurn; started: Started }> {

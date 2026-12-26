@@ -75,7 +75,6 @@ main:has(.today-surface) { padding-top: 0; padding-bottom: 16px; padding-inline:
 }
 body:has(.today-surface)::before { background: linear-gradient(180deg, color-mix(in srgb, #070708 78%, transparent) 0%, transparent 100%) }
 body:has(.community-top)::before { background: linear-gradient(180deg, color-mix(in srgb, var(--dash-paper) 82%, transparent) 0%, transparent 100%) }
-body:has(.live-coach)::before { background: linear-gradient(180deg, color-mix(in srgb, #000000 82%, transparent) 0%, transparent 100%) }
 body:has(.first-run)::before { display:none }
 #day-controls { scroll-margin-top: calc(var(--safe-top) + 12px) }
 #day-controls summary {
@@ -87,22 +86,13 @@ html[data-ground="white"] #day-controls summary::after { color: var(--color-text
 #day-controls summary::after { content: "+"; color: var(--dash-hot); font-size: 24px }
 #day-controls[open] summary::after { content: "−" }
 #day-controls[open] summary { margin-bottom: 16px }
-html:has(:is(.pass-sheet,.dash-dialog,dialog)[open],.first-run,.jados-trip) .morphing-dock {
+html:has(:is(.pass-sheet,.dash-dialog,dialog)[open],.first-run) .morphing-dock {
   visibility: hidden; opacity: 0; pointer-events: none
 }
 
-.jados .kit .sheet .attached-post {
-  display: flex; align-items: flex-start; padding: 6px 12px; gap: 8px; background: #292a2c; border-radius: 18px
-}
-.jados .kit .attached-post details { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere }
-.jados .kit .attached-post summary { cursor: pointer; padding: 12px 0 }
-.jados .kit .attached-post p { white-space: pre-wrap; max-height: 22dvh; overflow: auto }
 .jados .kit .sheet textarea, .jados .socialTop input {
   padding: 14px; width: 100%; border-radius: 18px; background: #101113; color: white; font-size: 16px
 }
-.jados .kit .dash-prompts { display: flex; flex-wrap: wrap; padding: 12px 0; gap: 8px; scrollbar-width: none }
-.jados .dash-prompts button { padding: 0 8px; background: #2c2c2f; border-radius: 24px; font-size: 14px }
-.jados .dash-prompts [aria-pressed=true] { background: var(--hot); color: #080809 }
 main:has(.community-top) {
   padding-inline: 0; gap: 0; padding-bottom: calc(136px + var(--safe-bottom)); background: var(--dash-paper); color: white
 }
@@ -137,8 +127,6 @@ body:has(.community-top) { padding-bottom: 0 }
   display: flex; align-items: center; gap: 3px; position: absolute; bottom: 7px; left: 7px;
   background: #111d; color: white; border-radius: 12px; padding: 4px 8px; font-size: 13px; }
 
-[data-testid=coach-shell]:has(.live-coach), .live-coach { background: black }
-.jados .coach .coachContent { padding: 12px 0; gap: 12px }
 .jados .coach .tasks { gap: 10px; padding-block: 4px }
 .jados .coach .tasks button { display: block; color: #b4b7bc; min-height: 44px; text-align: left; font-size: 14px }
 .jados .coach .tasks [aria-pressed=true] { color: white; font-weight: 700 }

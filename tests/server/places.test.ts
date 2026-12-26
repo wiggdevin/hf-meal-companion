@@ -5,7 +5,7 @@ vi.mock("server-only", () => ({}));
 const limiter = vi.hoisted(() => ({ enforce: vi.fn() }));
 vi.mock("@/lib/server/ratelimit", () => ({ enforceRateLimit: limiter.enforce }));
 const { geocodePlace, nearbyStores, placesUserAgent, geocodeUrl, PLACES_UNAVAILABLE_MESSAGE, PlacesCache,
-  storesQuery, OVERPASS_OUT_MAX } = await import("@/lib/server/places");
+  storesFrom, storesQuery, BIG_BOX, FULL_STORES_FIRST, STORE_MAX, OVERPASS_OUT_MAX } = await import("@/lib/server/places");
 const [ENV, AREA, EARLY] = [{ VERCEL_PROJECT_PRODUCTION_URL: "meals.example.app" }, "Mission District San Francisco", () => 2_000_000];
 const HIT = [{ lat: "37.759865", lon: "-122.414798",
   display_name: "Mission District, San Francisco, California, 94110, United States" }];
@@ -139,6 +139,25 @@ describe("nearbyStores", () => {
       store(2, "Twin Market", 37.7602, -122.4101), store(3, "Twin Market", 37.7603, -122.4101, "way"), ...many] }) });
     expect([dedup.length, dedup.filter((s) => s.name === "Twin Market").length, new Set(dedup.map((s) => s.id)).size])
       .toEqual([25, 1, 25]);
+  });
+  it("also asks for the big stores the map files elsewhere, and says which stores are full ones", () => {
+    const q = storesQuery(37.76, -122.41, 4_000);
+    for (const name of BIG_BOX) expect(q).toContain(name);
+    expect([q.match(/around:4000,37\.76,-122\.41/g)?.length, q.includes("wholesale|department_store")]).toEqual([2, true]);
+    const shops = ["supermarket", "wholesale", "department_store", "grocery", "greengrocer", "deli", "butcher"];
+    const elements = shops.map((shop, i) => ({ type: "node", id: i + 1, lat: 37.76 + i * 0.001, lon: -122.41, tags: { shop, name: `The ${shop}` } }));
+    expect(storesFrom({ elements }, 37.76, -122.41, 4_000).map((s) => s.full)).toEqual([true, true, true, false, false, false, false]);
+  });
+  it("keeps full stores on a street of delis, nearest first, and fills the rest with the small shops", () => {
+    const delis = Array.from({ length: 40 }, (_, i) =>
+      ({ type: "node", id: 500 + i, lat: 37.76 + i * 0.0002, lon: -122.41, tags: { shop: "deli", name: `Deli ${i}` } }));
+    for (const [there, kept] of [[3, 3], [20, FULL_STORES_FIRST]]) {
+      const markets = Array.from({ length: there }, (_, i) => store(i + 1, `Market ${i}`, 37.78 + i * 0.0002, -122.41));
+      const rows = storesFrom({ elements: [...delis, ...markets] }, 37.76, -122.41, 4_000), metres = rows.map((s) => s.distanceM);
+      expect([rows.length, metres]).toEqual([STORE_MAX, [...metres].sort((a, b) => a - b)]);
+      expect([rows.filter((s) => s.full).map((s) => s.name), rows.filter((s) => !s.full).map((s) => s.name)]).toEqual([
+        Array.from({ length: kept }, (_, i) => `Market ${i}`), Array.from({ length: STORE_MAX - kept }, (_, i) => `Deli ${i}`)]);
+    }
   });
   it("maps 429/timeout to 503 without coords in logs, uses OVERPASS_OUT_MAX, overpass slot, and caches points", async () => {
     await err503(n({ fetch: resFetch({}, 429) }, 37.759865, -122.414798));

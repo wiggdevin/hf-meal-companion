@@ -36,7 +36,7 @@ async function runTool(turn: OpenTurn, kit: TurnKit, env: ModelEnv, state: Model
   const validated = validateToolCall(call.name, call.args);
   if (!validated.ok) return { kind: "invalid", name: call.name, error: validated.error, issues: validated.issues };
   const name = validated.tool.name;
-  const reviewIntent = name === "search_foods" ? catalogReviewIntent(turn.req.text, (validated.args as { query: string }).query) : null;
+  const reviewIntent = name === "search_foods" ? catalogReviewIntent(turn.question, (validated.args as { query: string }).query) : null;
   if (reviewIntent) validated.args = { ...(validated.args as object), intent: reviewIntent };
   try {
     if (isDirectBlockTool(name)) {

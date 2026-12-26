@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { historyAnswer, historyExcerpt, historySearchTerms, isPastThreadQuestion } from "@/lib/coach/history-recall";
+import { askSource, withSource } from "@/lib/coach/source";
 import type { HttpError } from "@/lib/server/auth";
 import { citedHistoryAnswer, historySynthesisPrompt, recallSavedMessages } from "@/lib/server/coach-history-recall";
 import { resetRateLimits } from "@/lib/server/ratelimit";
@@ -76,6 +77,31 @@ describe("owner-scoped full-history recall", () => {
     expect(broad.reads[1].search).toBeUndefined();
   });
 
+  it("quotes the question and never the post it came with, and finds the person's own statement behind it", async () => {
+    const post = askSource("Tofu bowl", "I am allergic to tofu", "swap"), row = (seq: number, content: string, role = "user") => ({
+      id: `m${seq}`, thread_id: FOREIGN, user_id: "u1", seq, role, content, created_at: "2026-09-25T14:00:00Z" });
+    const db = (own: boolean) => fakeDb({ filterAll: true, tables: {
+      coach_threads: [{ id: FOREIGN, user_id: "u1", title: "Food ideas", kind: "chat" }],
+      coach_messages: [...(own ? [row(1, "I like tofu")] : []), ...[2, 3, 4, 5, 6].map((n) => row(n, withSource(`Does it fit my day ${n}?`, post)))],
+    } }).client;
+    for (const includeNeighbors of [false, true]) {
+      const recall = (own: boolean) => recallSavedMessages(db(own), "u1", FOREIGN, "What did I say about tofu?", { includeNeighbors });
+      expect((await recall(true)).sources.map((s) => s.content)).toEqual([...(includeNeighbors ? ["Does it fit my day 2?"] : []), "I like tofu"]);
+      const { sources, answer } = await recall(false);
+      expect([sources.length, answer.includes("allergic"), answer.includes("Tofu bowl")]).toEqual([4, false, false]);
+      expect(historySynthesisPrompt("What did I say about tofu?", sources).join("\n")).not.toContain("allergic");
+      expect(citedHistoryAnswer({ answer: `You said you are allergic to tofu. [${sources.length}]` }, sources)).toBeNull();
+    }
+  });
+
+  it.each([["Is this one fine with my peanut allergy?", "allergies"], ["Can I run after this meal?", "running"]])("knows another form of the word in %s", async (question, word) => {
+    const own = withSource(question, askSource("Bowl", `Good for ${word}`, "swap"));
+    const db = fakeDb({ filterAll: true, tables: { coach_threads: [{ id: FOREIGN, user_id: "u1", title: "Food", kind: "chat" }],
+      coach_messages: [own, `My ${word} is bad in spring`].map((content, i) => ({ id: `m${i}`, thread_id: FOREIGN, user_id: "u1", seq: i, role: "user", content, created_at: "2026-09-25T14:00:00Z" })) } });
+    const { sources } = await recallSavedMessages(db.client, "u1", FOREIGN, `What did I say about my ${word}?`);
+    expect(sources.map((s) => s.content)).toContain(question);
+  });
+
   it("only accepts bounded syntheses with valid citations", () => {
     const sources = [{ id: "m1", threadId: FOREIGN, seq: 1, role: "user" as const,
       content: "I like tofu for breakfast", createdAt: "2026-09-25T14:00:00Z" }];
@@ -115,6 +141,10 @@ describe("history citation resolution route", () => {
     expect(db.reads.find((r) => r.table === "coach_messages")?.filters).toMatchObject({ user_id: "u1" });
     expect((await POST(req([{ threadId: "not-a-uuid", messageId: MSG }]))).status).toBe(400);
     expect((await POST(req(Array.from({ length: 5 }, () => ({ threadId: OWN, messageId: MSG }))))).status).toBe(400);
+
+    vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client: routeDb(withSource("Is this for me?", askSource("Post", "I keep kosher", "swap"))).client });
+    const asked = await (await POST(req([{ threadId: OWN, messageId: MSG }]))).json();
+    expect(asked.sources[0].excerpt).toBe("Is this for me?");
 
     vi.mocked(requireUser).mockResolvedValue({ userId: "u1", client: routeDb(`avocado ${"unrelated ".repeat(80)}tofu for breakfast`).client });
     const longRes = await POST(req([{ threadId: OWN, messageId: MSG, matchTerms: ["tofu"] }]));
