@@ -538,12 +538,15 @@ search, this is AI").
   back into it; reduced motion fades. The page keeps its place under it, inert. Close, Escape and Back close it, and focus goes back
   to what opened it. `/coach` is the same screen with no page under it; its Close goes to the last tab. Each turn carries the page's
   scope (`components/dock/chat-scope.ts`: `{ kind: "page", page, date? }`, global on /coach). Any control opens Dash with
-  `openCoach({ prompt, send, page })` (`components/dock/open-coach.ts`); it returns false where there is no dock.
+  `openCoach({ prompt, send, page, source })` (`components/dock/open-coach.ts`); it returns false where there is no dock.
   - **Nothing pops up over Dash.** A sheet opened inside it (Conversations, a scan, a review of a draft, the program builder) is a full page of Dash with
     a Back button, sliding in from the right (`PageSheetHost` in `components/Sheet.tsx`).
   - **The first screen** (`lib/genui/start.ts`) is generated for the page Dash opens on: the day against its target, protein by
     day, or the targets, then four tiles to start from. A tile that Dash must answer is off while it cannot; the one with the
     glow opens on the phone. With no figures to show, the orb asks a question instead.
+  - **An Ask button** (`components/jados/AskDash.tsx`, on a recipe, a post or a meal) opens Dash with a card of the exact text that
+    goes with the question, and tiles that ask about it in one tap (`lib/genui/about.ts`). The header names it, with a button to take
+    it away. It has no sheet and no text box of its own.
   - **The box to ask in** sits at the foot: charcoal in both themes, 16 px cream text, "+" at the start, the voice button at the
     end. Unsent words, and what they are about, stay for the next time Dash opens. Closing Dash stops the microphone. "+" turns
     into a close mark and shows Camera, Upload and Weigh in above the box; there is no Scan tile (owner: "If we have the

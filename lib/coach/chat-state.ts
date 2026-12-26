@@ -5,6 +5,7 @@ import { needsConfirmation } from "@/lib/coach/actions/confirm";
 import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import { normalizeFoodName } from "@/lib/foods/normalize";
 import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
+import { questionOnly } from "@/lib/coach/source";
 import type { ComposedMeal } from "@/lib/coach/compose";
 import { carriedCode, failureCode } from "@/lib/coach/turn-error";
 import type { CachedAction } from "@/lib/coach-client";
@@ -18,7 +19,7 @@ export const COMPOSER_OFFLINE_COPY = `${ASSISTANT_NAME} needs a connection`;
 export const COACH_UNAVAILABLE_COPY = `${ASSISTANT_NAME} is unavailable right now. Try again in a minute.`;
 export const SUPERSEDED_COPY = "A newer change for this food replaced it.";
 export const asksAboutAnotherConversation = (text: string) =>
-  /\b(?:other|another|different|previous|earlier|past|last)\s+(?:one\s+)?(?:chat|conversation|thread)\b/i.test(text);
+  /\b(?:other|another|different|previous|earlier|past|last)\s+(?:one\s+)?(?:chat|conversation|thread)\b/i.test(questionOnly(text));
 export function localDate(tz: string, at: Date = new Date()): string {
   try { return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(at); }
   catch { return localIsoDate(at); }

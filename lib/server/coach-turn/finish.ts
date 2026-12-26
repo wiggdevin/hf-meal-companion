@@ -30,7 +30,7 @@ export async function finish(turn: OpenTurn, outcome: TurnOutcome): Promise<Coac
   const hasSanity = outcome.kind === "model" && hasCoachSanityTargets(assistantRow.tool_calls);
   if (hasSanity) assistantRow = { ...assistantRow, tool_calls: attachDeterministicCoachSanity(assistantRow.tool_calls, { deterministic: deterministicSanity }) };
   const [savedUser, savedAssistant] = await save(client, threadId, [userRow, assistantRow],
-    req.threadId === null ? req.text : null, outcome.kind === "model" ? outcome.memory : undefined);
+    req.threadId === null ? turn.question : null, outcome.kind === "model" ? outcome.memory : undefined);
   assistantRow = { ...assistantRow, seq: savedAssistant.seq };
   let body = outcome.body;
   if (hasSanity) {

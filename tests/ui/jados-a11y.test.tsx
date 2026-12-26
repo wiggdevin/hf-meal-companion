@@ -116,21 +116,17 @@ describe("JADOS Apple A11y — modals, sheets, and focus restoration", () => {
     expect(screen.getByTestId("page-main").closest("[inert]")).toBeNull();
     expectFocus(btn(/Ask JADOS/i));
   });
-  it("restores focus on normal AskDash close but does NOT yank focus on async handoff", async () => {
+  it("opens Dash from an Ask button, and gives the focus back to it", async () => {
     renderCaps(<>
       <main><AskDash title="Salmon rice bowl" context="620 kcal" flow="today" label="Ask Dash about tonight" /></main><TabBar />
     </>);
     const trigger = btn("Ask Dash about tonight"); expectAttrs(trigger, { "aria-haspopup": "dialog" });
     trigger.focus(); fireEvent.click(trigger);
-    const dialog = document.querySelector<HTMLDialogElement>("dialog")!;
-    expect(dialog.open).toBe(true); expectAttrs(dialog, { "aria-modal": "true" });
-    expect(document.getElementById(dialog.getAttribute("aria-labelledby")!)?.textContent).toBe("Ask Dash about tonight");
-    expect(within(dialog).getByRole("group", { name: "Prompt templates" })).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    expect(dialog.open).toBe(false); await flushTick(); expectFocus(trigger);
-    fireEvent.click(trigger); fireEvent.click(within(dialog).getByRole("link", { name: /Send to Dash/i }));
     const dash = screen.getByRole("dialog", { name: /Chat with JADOS/i });
-    await flushTick(); expectFocus(dash); expect(document.activeElement).not.toBe(trigger);
+    await flushTick(); expectFocus(dash); expect(document.querySelector("dialog")).toBeNull();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /Chat with JADOS/i })).toBeNull());
+    expectFocus(trigger);
   });
   it("does NOT yank focus back to More when Today hands off to #day-controls on async close", async () => {
     renderToday({ health: HEALTH }, <details id="day-controls"><summary>Day settings</summary></details>);

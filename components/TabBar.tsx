@@ -15,7 +15,7 @@ import DashScreen from "@/components/dock/DashScreen";
 import { BUBBLE, COACH_HREF, COMPACT_SPLIT, DOCK_BOTTOM_OFFSET, lensVar, PRESS, sheen, sheenOff, SPLIT } from "@/components/dock/dock-motion";
 import { LiquidLensFilters, useLensing } from "@/components/dock/liquid-lens";
 import { OPEN_COACH_EVENT, type OpenCoach } from "@/components/dock/open-coach";
-import { clearUnsent, keepUnsent, unsentWords } from "@/components/dock/unsent";
+import { attachSource, clearUnsent, keepUnsent, unsentWords } from "@/components/dock/unsent";
 import TabCapsule, { TABS, rememberTab, tabIndexFor } from "@/components/dock/TabCapsule";
 import UnreadDot from "@/components/ui/UnreadDot";
 import { ASSISTANT_NAME } from "@/lib/brand";
@@ -56,6 +56,9 @@ function useStepAsideWhileTyping(dock: React.RefObject<HTMLElement | null>) {
     };
   }, [dock]);
 }
+
+/** Without words about it, what Dash was opened from is over. A question that is still being said gets its words while Dash leaves. */
+const dropSource = () => { if (!unsentWords().words.trim()) attachSource(null); };
 
 /** The Dash button. Dash grows out of it and goes back into it. */
 function DashButton({ button, reduce, onOpen }: { button: RefObject<HTMLButtonElement | null>; reduce: boolean; onOpen: () => void }) {
@@ -103,14 +106,15 @@ export default function TabBar(_props: { bodyCapability?: BodyCapability } = {})
   const closeNow = useCallback(() => setDash(null), []);
   const dismiss = useChatHistory(open, closeNow);
   const rememberOpener = useChatFocusReturn(open, pathname, button);
-  const show = useCallback((own: boolean, { prompt, send, page }: OpenCoach = {}) => {
-    rememberOpener();
+  const show = useCallback((own: boolean, { prompt, send, page, source }: OpenCoach = {}) => {
+    if (!open) rememberOpener(); // An Ask button in the chat itself did not open Dash.
     const here = scopeForLocation(pathname, window.location.search, localIsoDate());
     const about: ChatScope = page && !(here.kind === "page" && here.page === page) ? { kind: "page", page } : here;
     if (prompt && !send) { clearUnsent(); keepUnsent(prompt, about); }
+    if (own) attachSource(source ?? null);
     const { words, about: written } = unsentWords();
     setDash({ path: pathname, scope: !own && words.trim() && written ? written : about });
-  }, [pathname, rememberOpener]);
+  }, [open, pathname, rememberOpener]);
 
   useEffect(() => {
     if (onCoach) return;
@@ -123,15 +127,19 @@ export default function TabBar(_props: { bodyCapability?: BodyCapability } = {})
     window.addEventListener(OPEN_COACH_EVENT, ask);
     return () => window.removeEventListener(OPEN_COACH_EVENT, ask);
   }, [onCoach, show]);
+  useEffect(() => dropSource, []); // A page without a dock ends Dash before it has left.
   // What was handed over and never reached a chat must not turn up in a later one.
-  const live = open || onCoach, wasLive = useRef(live);
+  const live = open || onCoach, was = useRef({ live, onCoach });
   useEffect(() => {
-    if (wasLive.current && !live) { clearCoachDockText(); clearDockIntent(); }
-    wasLive.current = live;
-  }, [live]);
+    if (was.current.live && !live) {
+      clearCoachDockText(); clearDockIntent();
+      if (was.current.onCoach) dropSource();
+    }
+    was.current = { live, onCoach };
+  }, [live, onCoach]);
 
   return <>
-    <AnimatePresence>
+    <AnimatePresence onExitComplete={() => { if (!live) dropSource(); }}>
       {open && dash && <DashScreen key="dash" scope={dash.scope} button={button} onClose={dismiss} onLeaveForPage={closeNow} />}
     </AnimatePresence>
     {!onCoach && <nav ref={dock} className={`morphing-dock matte ${styles.dock} fixed inset-x-4 z-40 mx-auto max-w-[26rem]`} aria-label="Primary"

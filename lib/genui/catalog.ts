@@ -3,6 +3,7 @@
 import { defineCatalog } from "@json-render/core";
 import { schema } from "@json-render/react/schema";
 import { z } from "zod";
+import { MESSAGE_MAX } from "@/lib/coach/source";
 import { UI_PARTS } from "@/lib/coach/ui-blocks";
 
 const plain = { type: true } as const;
@@ -14,6 +15,7 @@ export const GENUI_COMPONENTS = {
   Card: { props: z.object({ title: z.string().min(1).max(80).optional() }).strict(), slots: ["default"],
     description: "One answer. It holds the other parts and never another Card." },
   Text: { props: UI_PARTS.text.omit(plain), slots: [], description: "One line of text." },
+  Source: { props: z.object({ text: z.string().min(1).max(MESSAGE_MAX) }).strict(), slots: [], description: "The exact words that go with a question. Long ones are folded." },
   Metrics: { props: UI_PARTS.metrics.omit(plain), slots: [], description: "Up to four figures with their names." },
   Rows: { props: UI_PARTS.list.omit(plain), slots: [], description: "A short list." },
   Meal: { props: UI_PARTS.meal.omit(plain), slots: [], description: "One planned meal, as a plate or as a list to prepare." },
@@ -32,7 +34,7 @@ export const GENUI_COMPONENTS = {
     slots: [], events: ["press"], description: "Does one thing when pressed." },
 };
 export const GENUI_ACTIONS = {
-  say: { params: z.object({ text: z.string().min(1).max(2000) }).strict(), description: "Sends the text as the person's next message." },
+  say: { params: z.object({ text: z.string().min(1).max(MESSAGE_MAX) }).strict(), description: "Sends the text as the person's next message." },
   program: { params: z.object({}).strict(), description: "Opens the training program builder." },
 };
 

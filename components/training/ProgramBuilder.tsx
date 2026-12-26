@@ -45,7 +45,7 @@ const headerFor = (phase: Phase, hasSource: boolean, committing: boolean) => com
   : phase === "review" ? { expression: "act" as const, title: "Review with Dash" }
   : phase === 1 && hasSource ? { expression: "look" as const, title: "Looking at this" }
   : { expression: "think" as const, title: "Reading your selection" };
-/** 3-step AI Program Builder (sheet on `/train` and AskDash, a page of Dash in the coach); zero writes before "Add to my week". */
+/** 3-step AI Program Builder (a sheet on `/train`, a page of Dash in the coach); zero writes before "Add to my week". */
 export default function ProgramBuilder({
   variant, source, onDone, onClose, h: handleProp, sessionsLast28Days = null, healthConnected = false, onStartDay,
 }: ProgramBuilderProps) {

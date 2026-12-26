@@ -5,6 +5,7 @@ import { coachAttachmentSchema, type CoachAttachment } from "@/lib/coach/attachm
 import type { ComposedMeal } from "@/lib/coach/compose";
 import type { Intent } from "@/lib/coach/intent-types";
 import type { CoachMessageView } from "@/lib/coach/message-view";
+import { MESSAGE_MAX } from "@/lib/coach/source";
 import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 import { planSkippedSchema, planSourceSchema, type PlanSource } from "@/lib/plan/inspire-types";
 import type { Provenance } from "@/lib/types";
@@ -64,7 +65,7 @@ export type CoachTurnResponse = {
 };
 
 export const coachTurnRequestSchema: z.ZodType<CoachTurnRequest> = z.object({
-  threadId: z.uuid().nullable(), messageId: z.uuid(), text: z.string().max(2000),
+  threadId: z.uuid().nullable(), messageId: z.uuid(), text: z.string().max(MESSAGE_MAX),
   now: z.iso.datetime({ offset: true }).optional(),
   tz: z.string().min(1).max(64).regex(/^[A-Za-z0-9_+\-]+(?:\/[A-Za-z0-9_+\-]+)*$/, "must be an IANA timezone").optional(),
   planningSlot: z.enum(MEAL_SLOT_IDS).optional(), planSlot: z.enum(MEAL_SLOT_IDS).optional(),

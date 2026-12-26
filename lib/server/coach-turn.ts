@@ -27,15 +27,15 @@ import type { CoachModel, StageDeps, Turn } from "@/lib/server/coach-turn/types"
 export type TurnDeps = StageDeps & { generate?: typeof generateStructured; generateOpenRouter?: typeof generateOpenRouter };
 
 /** Keeps `generate(` and `coachTurnPayload(` in this file for `lib/ai/call-registry.ts`. */
-export function coachModel(turn: Pick<Turn, "userId" | "admin" | "req" | "today">, deps: TurnDeps = {}): CoachModel {
-  const { userId, admin, req } = turn;
+export function coachModel(turn: Pick<Turn, "userId" | "admin" | "question" | "today">, deps: TurnDeps = {}): CoachModel {
+  const { userId, admin, question } = turn;
   const generate = deps.generate ?? generateStructured, generateOR = deps.generateOpenRouter ?? generateOpenRouter;
   const responseSchema = turnStepWireSchemaFor(turn.today);
   const shared = { userId, admin, attemptTimeoutMs: COACH_ATTEMPT_TIMEOUT_MS };
   return {
     responseSchema,
     synthesizeHistory: (sources) => {
-      const prompt = historySynthesisPrompt(req.text, sources);
+      const prompt = historySynthesisPrompt(question, sources);
       const opts = { ...shared, schema: historySynthesisSchema, timeoutMs: 10_000, maxOutputTokens: 700, temperature: 0 };
       return isOpenRouterModelId(COACH_MODEL_ID)
         ? generateOR({ ...opts, modelId: COACH_MODEL_ID, payload: coachOpenRouterPayload(prompt) })

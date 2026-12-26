@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildHistory } from "@/lib/coach/history";
+import { askSource, withSource } from "@/lib/coach/source";
 import { seqCeiling } from "@/lib/coach/thread-paging";
 import {
   ThreadsError, ThreadsUnavailable, cleanTitle, clearThreadMessages, countUnreadThreads, deleteThread,
@@ -267,6 +268,9 @@ describe("saved chat cap, seqCeiling, pending draft, and searchChatThreads", () 
     const ranked = await searchChatThreads(makeFakeSupabase(searchDb()), "account", "chicken");
     expect([ranked.map((r) => r.threadId), ranked[0].matches.length, ranked[1].matches.map((m) => m.messageId)])
       .toEqual([["busy", "quiet"], 3, ["q-2", "q-1"]]);
+    const asked = searchDb(); asked.coach_messages = [{ id: "a-1", user_id: "account", thread_id: "quiet", role: "user", created_at: "2026-08-01T00:00:00Z",
+      content: withSource("Is this for me?", askSource("Curry", "I am allergic to chicken", "swap")) }];
+    expect((await searchChatThreads(makeFakeSupabase(asked), "account", "chicken"))[0].matches[0].snippet).toBe("Is this for me?");
     expect(await searchChatThreads(makeFakeSupabase(searchDb()), "account", "Dinner"))
       .toEqual([{ threadId: "quiet", title: "Dinner ideas", matches: [] }]);
     await expect(searchChatThreads(makeFakeSupabase(searchDb(), { failing: new Set(["coach_messages"]) }), "account", "chicken"))

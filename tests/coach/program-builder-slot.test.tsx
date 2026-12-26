@@ -65,7 +65,7 @@ describe("DashStart, ProteinChart, and CoachHeader", () => {
     const listener = (e: Event) => { events.push(e); };
     window.addEventListener(OPEN_PROGRAM_BUILDER_EVENT, listener);
     try {
-      render(<DashStart tz="UTC" send={send} disabled={false} />);
+      render(<DashStart empty tz="UTC" send={send} disabled={false} />);
       expect(screen.getByText("What caught your eye?")).toBeTruthy();
       expect(within(screen.getByRole("group", { name: "Things to ask" })).getAllByRole("button")).toHaveLength(4);
       fireEvent.click(screen.getByRole("button", { name: /Build a training program/ }));
@@ -88,7 +88,7 @@ describe("DashStart, ProteinChart, and CoachHeader", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close chat" })); expect(onClose).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button", { name: "New thread" })); expect(onNewThread).toHaveBeenCalledOnce();
     rerender(<CoachHeader scope={{ kind: "global" }} thinking={false} onClose={onClose} source="Salmon rice bowl" onRemoveSource={onRemoveSource} />);
-    expect(screen.getByRole("heading", { name: "Looking at this" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Looking…" })).toBeTruthy();
     expect(screen.getByText("Viewing · Salmon rice bowl")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Remove source" })); expect(onRemoveSource).toHaveBeenCalledOnce();
     rerender(<CoachHeader scope={{ kind: "global" }} thinking onClose={onClose} source="Salmon rice bowl" />);

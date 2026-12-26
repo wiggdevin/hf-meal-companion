@@ -276,8 +276,8 @@ export default function CoachShell({
       renderExtras={renderExtras ? (m) => renderExtras(m, controls, messages,
         (action) => dispatch({ type: "compose_action", action, messageId: m.id }),
         (text) => send(text), state.rulesByMessage?.[m.id]) : undefined}>
-      {!restoring && !restoreError && !messages.length && !shownActions.length && (!state.error || state.error === COMPOSER_OFFLINE_COPY)
-        && <DashStart scope={scope} send={send} disabled={composerOff} tz={tz} />}
+      {!restoring && !restoreError && <DashStart scope={scope} send={send} disabled={composerOff} tz={tz}
+        empty={!messages.length && !shownActions.length && (!state.error || state.error === COMPOSER_OFFLINE_COPY)} />}
       {restoring && <p role="status">Loading saved messages…</p>}
       {restoreError && <RestoreNotice error={restoreError} restoring={restoring}
         onStart={() => { setRestoreId(null); setRestoreError(null); setOlderMessages([]); setHasOlder(false);

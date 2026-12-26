@@ -1,12 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useReducer } from "react";
+import { useEffect, useMemo, useReducer, useRef } from "react";
+import { deliverDockText } from "@/components/coach/use-dock-submit";
 import type { ChatScope } from "@/components/dock/chat-scope";
+import { attachSource, useAttachedSource } from "@/components/dock/unsent";
 import GenUi from "@/components/genui/GenUi";
 import { localDate } from "@/lib/coach/chat-state";
 import { openProgramBuilder } from "@/lib/coach/program-intent";
+import { withSource, type AskSource } from "@/lib/coach/source";
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import { SYNCED_EVENT } from "@/lib/foods/rules-epoch";
+import { aboutSpec } from "@/lib/genui/about";
 import { startSpec, type StartReadings } from "@/lib/genui/start";
 import { LOG_QUEUED_EVENT } from "@/lib/log/pending";
 import { dayHasPartialNutrition } from "@/lib/resolve";
@@ -33,10 +37,31 @@ function readStart(scope: ChatScope, tz: string): StartReadings {
     }) };
 }
 
-/** What Dash shows before the first question: a generated screen for the page it opened on. */
-export default function DashStart({ scope = WHOLE_APP, tz, send, disabled }: {
-  scope?: ChatScope; tz: string; send: (text: string) => boolean; disabled: boolean;
-}) {
+/** What Dash was opened from, under what was said before. A tap asks about it, and then it is gone. */
+function DashAbout({ source, disabled }: { source: AskSource; disabled: boolean }) {
+  const spec = useMemo(() => aboutSpec(source), [source]), shown = useRef<HTMLDivElement>(null);
+  // An Ask button can be in the chat itself, on a recipe further up.
+  useEffect(() => { shown.current?.scrollIntoView?.({ block: "nearest" }); }, []);
+  return <div ref={shown}><GenUi spec={spec} live={!disabled} onAction={(action) => {
+    // The builder is a page over this one. Back from it is here again, and a program that was added ends it.
+    if (action.name === "program") return openProgramBuilder({ title: source.title });
+    if (!deliverDockText(withSource(action.params.text, source))) return false;
+    attachSource(null);
+  }} /></div>;
+}
+
+type Props = { scope?: ChatScope; tz: string; send: (text: string) => boolean; disabled: boolean };
+/** The generated screen for what Dash was opened from, or for the page while the chat is `empty`. */
+export default function DashStart({ empty, ...page }: Props & { empty: boolean }) {
+  const source = useAttachedSource();
+  return <>
+    <p role="status" className="sr-only">{source ? `Asking about ${source.title}` : ""}</p>
+    {source ? <DashAbout key={`${source.title}\n${source.text}`} source={source} disabled={page.disabled} />
+      : empty ? <PageStart {...page} /> : null}
+  </>;
+}
+
+function PageStart({ scope = WHOLE_APP, tz, send, disabled }: Props) {
   // The phone's copy can change while Dash is open: a sync, or a meal logged from the box below.
   const [changes, reread] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
