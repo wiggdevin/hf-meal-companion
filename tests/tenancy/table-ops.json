@@ -7,6 +7,7 @@
   "api_tokens": { "ops": ["select"], "owner": "user_id", "seed": "api_tokens" },
   "billing_checkouts": { "ops": [], "owner": "user_id", "seed": "billing_checkouts" },
   "billing_entitlements": { "ops": [], "owner": "user_id", "seed": "billing_entitlements" },
+  "campaign_signups": { "ops": [], "owner": "user_id", "seed": "campaign_signups" },
   "capture_attempts": { "ops": [], "owner": "user_id", "seed": "capture_attempts" },
   "change_log": { "ops": ["select"], "owner": "user_id", "seed": "change_log" },
   "change_seq": { "ops": ["select"], "owner": "user_id", "seed": "change_seq" },

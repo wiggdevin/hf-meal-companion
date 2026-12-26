@@ -115,7 +115,8 @@ begin
     'user_price_quotes', 'user_stores', 'user_store_tombstones',
     'training_import_link_requests', 'training_import_links', 'training_routines', 'workout_tracks',
     'health_workouts', 'training_sessions', 'manual_sleep_logs', 'dynamic_nutrition_preferences', 'agent_connectors',
-    'social_metric_consents', 'social_accounts', 'billing_checkouts', 'billing_entitlements'
+    'social_metric_consents', 'social_accounts', 'billing_checkouts', 'billing_entitlements',
+    'campaign_signups'
   ] loop
     if to_regclass('public.' || t) is not null then
       execute format('delete from %I where user_id = $1', t) using p_user_id;
