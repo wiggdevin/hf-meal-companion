@@ -41,6 +41,13 @@ const par = async (table: string, o: string, extra: Row = {}) => {
   await ins(table, { ...f.row, ...extra });
   return f.row.id as string;
 };
+/** The database alone writes the id of a case, so it has to be read back. */
+const caseOf = async (o: string) => {
+  const { data, error } = await admin().from("support_cases")
+    .insert({ feedback_id: await par("feedback", o), category: "billing", status: "open", priority: "normal" }).select("id").single();
+  if (error) throw new Error(`seed support_cases: ${error.message}`);
+  return data.id as string;
+};
 let catCache: Promise<{ recipeId: string; revisionId: string }> | undefined;
 const catalogRecipe = () => (catCache ??= (async () => {
   await seedPilotCatalog(admin());
@@ -87,6 +94,8 @@ const DEFS: Record<string, Def> = {
     entity_id: uid(), source_check: "none", applied: {} }), { source_check: "match" }),
   support_cases: raw(async (t, o) => mk(t, { feedback_id: await par("feedback", o) },
     { category: "billing", status: "open", priority: "normal" }, { priority: "urgent" })),
+  support_replies: raw(async (t, o) => mk(t, { operation_key: uid() }, { case_id: await caseOf(o), case_revision: 1,
+    template: "tenancy.v1", state: "sent", lease_until: TS }, { error_code: "touched" })),
   taste_chip_receipts: id((o) => tasteRow(o), { added_dislikes: [] }),
   taste_dislike_removals: id(() => ({ action_id: uid(), key: "t:bitter", removed: true, settings_rev: 1 }), { key: "t:soft" }),
   taste_chip_holds: raw(async (t, o) => {

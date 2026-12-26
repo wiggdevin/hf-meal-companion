@@ -151,6 +151,14 @@
     "test": "tests/tenancy/admin-onboarding-extract.test.ts",
     "via": "@/app/api/onboarding/extract/route"
   },
+  "app/api/ops/v1/cases/[ref]/reply/route.ts": {
+    "test": "tests/tenancy/admin-support-replies.test.ts",
+    "via": "@/app/api/ops/v1/cases/[ref]/reply/route"
+  },
+  "app/api/ops/v1/cases/route.ts": {
+    "test": "tests/tenancy/admin-support-replies.test.ts",
+    "via": "@/app/api/ops/v1/cases/route"
+  },
   "app/api/ops/v1/events/delivery/route.ts": {
     "test": "tests/tenancy/admin-delivery-events.test.ts",
     "via": "@/app/api/ops/v1/events/delivery/route"
@@ -515,6 +523,10 @@
   "lib/server/support/intake.ts": {
     "test": "tests/tenancy/admin-support-cases.test.ts",
     "via": "@/app/api/feedback/route"
+  },
+  "lib/server/support/reply.ts": {
+    "test": "tests/tenancy/admin-support-replies.test.ts",
+    "via": "@/app/api/ops/v1/cases/[ref]/reply/route"
   },
   "lib/server/support/restricted.ts": {
     "test": "tests/tenancy/admin-support-cases.test.ts",
