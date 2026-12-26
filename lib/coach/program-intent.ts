@@ -3,12 +3,20 @@ import { questionOnly } from "@/lib/coach/source";
 import { onAccountGone } from "@/lib/device/account";
 
 const KIND = "program(?:me)?|routine|split|plan";
-const TRAINING = "training|workout|strength|lifting|gym|fitness|exercise|running|cardio|mobility|muscle|hypertrophy";
+const TRAINING = "training|workouts?|strength|lifting|gym|fitness|exercise|running|cardio|mobility|muscle|hypertrophy|cycling|rowing|swimming|marathon|triathlon";
+const VERB = "build|make|create|design";
 /** "a beginner routine", "a 3 day workout plan". What comes between, and the word itself, decide if it is about training. */
-const NEW_ONE = new RegExp(`\\b(?:build|make|create|design)\\s+(?:(?:me|us)\\s+)?(?:an?|another)\\s+((?:[\\w-]+\\s+){0,4}?)(${KIND}|workout)\\b(?!\\s+(?:meal|snack|shake|smoothie|drink|breakfast|lunch|dinner|recipe|bowl|food))`, "i");
-const NAMED = new RegExp(`\\b(?:build|make|create|design)\\s+(?:(?:me|us|my)\\s+)?(?:new\\s+)?(?:${TRAINING})\\s+(?:${KIND})\\b`, "i");
+const NEW_ONE = new RegExp(`\\b(?:${VERB})\\s+(?:(?:me|us)\\s+)?(?:an?|another)\\s+((?:[\\w-]+\\s+){0,4}?)(${KIND}|workout)\\b(?!\\s+(?:meal|snack|shake|smoothie|drink|breakfast|lunch|dinner|recipe|bowl|food|summary|log|playlist|post|photo|reminder|note|list|entry|tracker))(?=([^.?!\\n]{0,60}))`, "gi");
+const NAMED = new RegExp(`\\b(?:${VERB})\\s+(?:(?:me|us|my)\\s+)?(?:new\\s+)?(?:${TRAINING})\\s+(?:${KIND})\\b`, "i");
+/** "Build my program". "Make my program easier" is about the one they have. */
+const MINE = /\b(?:build|create|design)\s+(?:me\s+)?my\s+(?:own\s+|new\s+|next\s+)?program(?:me)?\b/i;
+/** The second plan of a request: "Make a meal plan and a workout plan". */
+const SECOND = new RegExp(`(\\b(?:${VERB})\\s[^.?!\\n]{0,60}?)\\s(?:and|plus)\\s+(?=(?:an?|another)\\s)`, "gi");
 const TRAINS = new RegExp(`\\b(?:${TRAINING})\\b`, "i");
-const NOT_TRAINING = /\b(?:meals?|foods?|diet|eating|nutrition|breakfast|lunch|dinner|supper|snacks?|recipes?|grocer(?:y|ies)|shopping|sleep|bedtime|morning|evening)\b/i;
+/** What a plan is for, said after it: "a plan for the gym", "a 12 week plan to get stronger". */
+const TRAINS_FOR = new RegExp(`^\\s+(?:for|to|so|that)\\b(?!.*\\b(?:after|before)\\b).*?\\b(?:${TRAINING}|stronger|fitter|race(?!\\s+day)|5k|10k)\\b`, "i");
+const NOT_TRAINING = /\b(?:meals?|foods?|diet|eat(?:ing)?|nutrition|breakfast|lunch|dinner|supper|snacks?|recipes?|cook(?:ing)?|grocer(?:y|ies)|shopping|sleep)\b/i;
+const TIME_OF_DAY = /\b(?:bedtime|morning|evening)\b/i;
 export const OPEN_PROGRAM_BUILDER_EVENT = "coach:open-program-builder";
 export type ProgramBuilderSource = { title?: string };
 /** `undo` is the committed program's own Undo, gone once it can do no more; `note` is what it answered, `partly` that a routine did not come back. */
@@ -30,11 +38,14 @@ const keyOf = (chat: BuilderChat | string | null | undefined) =>
 /** The person asks for a new training program. The builder covers the chat then, so a meal plan or "make my workout easier" is not enough.
  * What the question is about does not count: a recipe or a post can say "make this plan" too. */
 export function isProgramBuilderIntent(message: string): boolean {
-  const text = questionOnly(message);
-  if (NAMED.test(text)) return true;
-  const [, between, what] = NEW_ONE.exec(text) ?? [];
-  if (!what || NOT_TRAINING.test(between)) return false;
-  return !/^(?:plan|split)$/i.test(what) || TRAINS.test(between);
+  const text = questionOnly(message).replace(SECOND, "$1. Make ");
+  if (NAMED.test(text) || MINE.test(text)) return true;
+  return [...text.matchAll(NEW_ONE)].some(([, between, what, after]) => {
+    if (NOT_TRAINING.test(between)) return false;
+    if (TRAINS.test(between + what)) return true;
+    if (TIME_OF_DAY.test(between)) return false;
+    return !/^(?:plan|split)$/i.test(what) || (TRAINS_FOR.test(after) && !NOT_TRAINING.test(after));
+  });
 }
 export const extractSourceTitle = (text: string): string | null => /(?:^|\n)Source\s*·\s*([^\n]+)/.exec(text)?.[1]?.trim() || null;
 export function splitSourceLine(content: string): { body: string; sourceLine: string | null } {
