@@ -6,16 +6,10 @@
 import { renderDataBlock } from "@/lib/coach/envelope";
 import { factWords, givesOrder, tellsFoodRule } from "@/lib/coach/fact-rules";
 import { URL_LIKE } from "@/lib/coach/memory";
+import { FACT_MAX, type CoachMemory, type FactProblem } from "@/lib/coach/memory-types";
 import { dateInZone } from "@/lib/zoned-time";
 
-export const FACT_TOPICS = ["food", "schedule", "training", "goal", "budget", "style", "life", "health", "people"] as const;
-export type FactTopic = (typeof FACT_TOPICS)[number];
-/** said: in a chat. typed: in Settings. pattern: seen in their logs and confirmed. */
-export type FactBasis = "said" | "typed" | "pattern";
-export type CoachFact = { id: string; topic: FactTopic; text: string; basis: FactBasis; learnedAt: string; rev: number };
-export type CoachMemory = { learning: boolean; facts: CoachFact[] };
-export const FACT_MAX = 140, FACTS_MAX = 60;
-export type FactProblem = "empty" | "long" | "food_rule" | "number" | "instruction";
+export * from "@/lib/coach/memory-types";
 export type FactCheck = { ok: true; text: string } | { ok: false; why: FactProblem };
 
 const UNPRINTABLE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\p{Cs}\p{Co}\p{Cn}]/gu;
