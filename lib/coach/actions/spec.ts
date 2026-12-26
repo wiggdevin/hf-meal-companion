@@ -15,6 +15,8 @@ export type SpecTypes = {
 };
 type Loose<D extends SpecTypes> = D["loose"] extends object ? D["loose"] : D["input"];
 
+/** `fixed` is why the amounts cannot be corrected: how it was logged, or the name of a food that cannot be saved again. */
+export type LoggedFoods = { title: string; fixed?: "logged_by" | { food: string }; foods: { itemId: string; name: string; grams: number }[] };
 export type GroundActionPorts = {
   searchFoods: (userId: string, query: string, limit: number) => Promise<FoodHit[]>;
   newActionId: () => string;
@@ -24,6 +26,8 @@ export type GroundActionPorts = {
   training?: { plan?: TrainingPlan; today: string };
   /** The moment of the message, where the person is. */
   clock?: { now: Date; tz: string };
+  /** The foods of a logged meal as the server has them. Null when it does not have the meal yet. */
+  loggedFoods?: (userId: string, entryId: string) => Promise<LoggedFoods | null>;
   /** The workouts that began on this date, typed in or measured. */
   workoutsOn?: (userId: string, date: string) => Promise<Workout[]>;
 };

@@ -205,14 +205,16 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("admin-client routes answer only for the
       }
       return url.startsWith("https://api.ouraring.com/") ? new Response(JSON.stringify({ data: [] }), { status: 200 }) : real(input, init);
     }) as typeof fetch);
-    const connect = async () => {
+    const connect = async (cookie = aCookie) => {
       const loc = (await ouraStart(req("/api/health/oura/start", aCookie))).headers.get("location") ?? "";
       const state = new URL(loc).searchParams.get("state");
-      const cb = await ouraCallback(new Request(`https://app.test/api/health/oura/callback?state=${state}&code=code-a`));
+      const cb = await ouraCallback(new Request(`https://app.test/api/health/oura/callback?state=${state}&code=code-a`, { headers: { cookie } }));
       return cb.headers.get("location");
     };
     try {
       await keepB(async () => {
+        expect(await connect(bCookie)).toBe("https://app.test/settings?oura=error&reason=bad_state");
+        expect(await connect("")).toBe("https://app.test/settings?oura=error&reason=signed_out");
         expect(await connect()).toBe("https://app.test/settings?oura=connected");
         expect(await connect()).toBe("https://app.test/settings?oura=connected");
         const sources = await db().from("health_sources").select("user_id, oauth, revoked_at")

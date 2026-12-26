@@ -246,6 +246,25 @@
     "ok": false
   },
   {
+    "ok": true,
+    "data": {
+      "kind": "correct_amount",
+      "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1",
+      "items": [
+        {
+          "name": "eggs",
+          "grams": 50
+        }
+      ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
     "ok": false
   },
   {
@@ -503,6 +522,33 @@
   },
   {
     "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "correct_amount",
+      "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1",
+      "items": [
+        {
+          "name": "chicken",
+          "grams": 200
+        }
+      ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "correct_amount",
+      "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1",
+      "items": []
+    }
   },
   {
     "ok": false

@@ -3,10 +3,10 @@ import { accountFetch, accountJson, assertCurrent, isCurrent, rethrowAccountChan
 import { MAX_CAPTURE_GRAMS } from "@/lib/capture/quantity";
 import { findCard } from "@/lib/log/card-find";
 import { logCommitRequestSchema, type LogCommitRequest, type LogCommitResponse } from "@/lib/log/contract";
-import { isCompleteEntryRow, isCompleteItem, serverFields } from "@/lib/log/entry-row";
+import { canSendAgain, isCompleteEntryRow, isCompleteItem, loggedInWords, serverFields } from "@/lib/log/entry-row";
 import { inEntryTurn } from "@/lib/log/entry-turn";
 import { acquireCommitLock, isCommitting } from "@/lib/log/live-commits";
-import { amountLabel, entryMass } from "@/lib/log/mass";
+import { amountLabel, entryMass, type PortionWords } from "@/lib/log/mass";
 import { isDeleted, recordFor } from "@/lib/log/pending";
 import { hasQueuedOp } from "@/lib/log/queued-ops";
 import { canLogAgain } from "@/lib/log/recent-meals";
@@ -18,13 +18,10 @@ import { deleteRow, getRow, putRow } from "@/lib/sync/idb";
 import type { LoggedFood, LoggedItem } from "@/lib/types";
 
 type Row = Record<string, unknown>;
-const METHODS: readonly unknown[] = ["search", "plan", "text", "barcode"];
 export type NotSentReason = "offline" | "busy" | "note_waiting" | "not_synced" | "changed_here" | "unsupported" | "amount";
 export type CorrectionOutcome =
   | { status: "corrected"; grams: number } | { status: "unchanged" } | { status: "changed_elsewhere"; grams: number | null }
   | { status: "removed" | "stale_food" | "refused" | "unconfirmed" } | { status: "not_sent"; reason: NotSentReason };
-/** How an amount is written: "2 × slice". */
-export type PortionWords = { qty: number; unit: string; portionId: number | null; wasEdited: boolean; label: string };
 /** The food as the card shows it, and its new amount: in grams, or in `words` as Undo needs it. */
 export type AmountChange = { item: LoggedItem; grams: number; words?: PortionWords };
 /** `foods` is how many foods the entry has. The ones that do not change are sent again as they are. */
@@ -63,20 +60,12 @@ export function parseGrams(text: string): number | null {
   return grams > 0 && grams <= MAX_CAPTURE_GRAMS ? grams : null;
 }
 
-/** A food that can be sent again as it is stored. */
-function canSendAgain(item: Row): boolean {
-  if (typeof item.food_revision_id !== "number") {
-    const values = item.snapshot && typeof item.snapshot === "object" ? Object.values(item.snapshot) : [];
-    if (item.food_revision_id !== null || !values.length || !values.every((v) => v?.source === "user" && v.basis === "per_100g")) return false;
-  }
-  return (item.nutrition_partial ?? null) === null && (item.recipe_rev ?? null) === null;
-}
 const amountOf = ({ grams, words }: AmountChange) =>
   ({ grams, ...(words ? { qty: words.qty, unit: words.unit, portion_id: words.portionId, was_edited: words.wasEdited } : { qty: grams, unit: "g", portion_id: null, was_edited: true }) });
 
 function requestFrom(row: Row, shown: ShownAmounts): LogCommitRequest | null {
   const held = sameFoods(row, shown);
-  if (!held || !isCompleteEntryRow(row) || row.local_date !== shown.date || !METHODS.includes(row.method) || (row.media_ref ?? null) !== null || !("note" in row)) return null;
+  if (!held || !isCompleteEntryRow(row) || row.local_date !== shown.date || !loggedInWords(row) || !("note" in row)) return null;
   const items = row.items as Row[];
   if (!items.every(canSendAgain)) return null;
   const request = {

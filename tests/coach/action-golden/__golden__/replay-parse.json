@@ -587,6 +587,30 @@
   {
     "ok": true,
     "data": {
+      "actionId": "a37",
+      "flagged": [],
+      "kind": "correct_amount",
+      "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1",
+      "what": "Lunch at 12:30",
+      "foods": [
+        {
+          "name": "chicken breast",
+          "grams": 200,
+          "itemId": "3f1b1a2c-0000-4000-8000-000000000011",
+          "was": 150
+        },
+        {
+          "name": "Rice",
+          "grams": 75.5,
+          "itemId": "3f1b1a2c-0000-4000-8000-000000000012",
+          "was": 100
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
       "actionId": "r1",
       "flagged": [],
       "kind": "log_meal",

@@ -30,3 +30,18 @@ export function catalogNameMatches(catalogName: string, phrase: string): boolean
   const forms = new Set(spellings(foodNameKey(phrase)));
   return catalogFoodNames(catalogName).some((alias) => forms.has(foodNameKey(alias)));
 }
+
+/** "Nuts, almonds": the catalogue puts the kind first, and the food after it. */
+const KIND_FIRST = /^(?:nuts|seeds|fish|crustaceans|mollusks|cheese|cereals|snacks|beverages)$/i;
+const wordsOf = (name: string) => foodNameKey(name).split(/[ -]+/).map((word) => word.replace(/(?<=\w{2})s$/, ""));
+/** The one food of a meal that they mean. "Oats" is "Rolled oats", and "rice" is not "Rice vinegar". Null when it could be two, or none. */
+export function foodNamed<F extends { name: string }>(foods: readonly F[], said: string, meal: string): F | null {
+  const words = wordsOf(said);
+  const ways: ((food: F) => boolean)[] = [
+    (food) => foodNameKey(food.name) === foodNameKey(said), (food) => catalogNameMatches(food.name, said),
+    (food) => food.name.split(",", KIND_FIRST.test(food.name.split(",")[0]) ? 2 : 1).map(wordsOf).some((own) => words.includes(own.at(-1)!) && words.every((word) => own.includes(word))),
+    () => foodNameKey(meal) === foodNameKey(said),
+  ];
+  const found = ways.map((way) => foods.filter(way)).find((some) => some.length > 0);
+  return found?.length === 1 ? found[0] : null;
+}

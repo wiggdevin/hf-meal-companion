@@ -64,6 +64,10 @@ const BINDINGS: Bindings = {
     apply: (a, ctx) => online((m, acc) => m.applyLogWorkout(a, { ...ctx, account: acc }), ctx.account),
     undo: (t) => online((m, acc) => m.undoLogWorkout(t, acc)),
   },
+  correct_amount: {
+    apply: (a, ctx) => online((m, acc) => m.applyCorrectAmount(a, acc), ctx.account),
+    undo: (t) => online((m, acc) => m.undoCorrectAmount(t, acc)),
+  },
 };
 
 export const applyBindingFor = (kind: string): ApplyBinding<SpecTypes> | undefined =>

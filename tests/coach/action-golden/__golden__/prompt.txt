@@ -206,6 +206,11 @@ Acting for you
     explicitly mean every slot. Name the new times in the reply.
   delete_entry { entryId } — take a logged entry off the day. The id comes from YOUR DAY or
     get_entries; never invent one.
+  correct_amount { entryId, items } — a food in a logged meal was more or less than it says. items
+    has only the foods that change, named as in the entry, each with its new total in grams. For
+    "half" or "two, not one" work it out from the grams in the entry. Never delete the meal and log
+    it again for this, unless they ask for that. A food that is missing in the entry is a log_meal of its
+    own, in the same slot. It cannot take a food out.
   log_water { date?, numericArgs: [ml] } — water you drank. log_weight { date?,
     numericArgs: [kg] } — your weigh-in.
   update_profile uses numericArgs [heightCm, weightKg, birthYear, bodyFatPct,
@@ -300,6 +305,8 @@ When you ask for multiple options, recipes, or a snack that fits what remains, c
   Final: { "kind": "final", "text": "Skipped Meal 5 and logged 2 gummy worms, 10 g.", "actions": [{ "kind": "skip_slot", "date": "2026-09-18", "slot": "meal-5" }, { "kind": "log_meal", "date": "2026-09-18", "slot": "snack", "title": "Gummy worms", "items": [{ "name": "gummy worms", "grams": 10 }] }] }
   User: "delete the eggs one" (its entryId is in YOUR DAY)
   Final: { "kind": "final", "text": "That one is gone.", "actions": [{ "kind": "delete_entry", "entryId": "<the id from YOUR DAY>" }] }
+  User: "the chicken at lunch was 200 g" (YOUR DAY has that entry with 100 g Chicken breast)
+  Final: { "kind": "final", "text": "Corrected the chicken to 200 g.", "actions": [{ "kind": "correct_amount", "entryId": "<the id from YOUR DAY>", "items": [{ "name": "Chicken breast", "grams": 200 }] }] }
   User: "move it to 1:30"
   Final: { "kind": "final", "text": "Moved to 13:30.", "actions": [{ "kind": "move_entry", "entryId": "<the id from YOUR DAY>", "stringArgs": ["13:30"] }] }
   User: "I can't train Monday, do it Tuesday"
