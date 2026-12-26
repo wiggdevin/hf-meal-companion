@@ -5,14 +5,14 @@
   "baselineCommit": "90136a9",
   "date": "2026-12-12",
   "counts": {
-    "routes": 29,
+    "routes": 30,
     "shellAndError": 4,
     "staticGuidePages": 4,
     "navigationDocksAndTabs": 6,
     "jadosSurfaces": 18,
     "sheetsDialogsAndOverlays": 46,
     "featureFlags": 21,
-    "total": 128,
+    "total": 129,
     "legacyOrDuplicate": 17,
     "unreachableInProduction": 15
   },
@@ -1665,6 +1665,21 @@
       "featureFlags": ["MEMBERSHIP_ENABLED"],
       "a11yNotes": "h1 present; one h2 per section",
       "evidence": ["app/refunds/page.tsx", "components/billing/RefundPolicy.tsx"]
+    },
+    {
+      "id": "UI-128",
+      "category": "route",
+      "path": "app/reports/advanced/page.tsx",
+      "route": "/reports/advanced",
+      "howReached": "Page after checkout -> Open your advanced report",
+      "statesPresent": ["loading", "empty", "locked", "error", "signed-out", "access-off"],
+      "verificationStatus": "untested",
+      "targetHome": "Membership",
+      "legacyDuplicateUnreachable": "none",
+      "legacyNotes": "notFound() while membership is off. A free account sees what the report is and a link to the plans",
+      "featureFlags": ["MEMBERSHIP_ENABLED"],
+      "a11yNotes": "h1 present; one h2 per section; comparisons are real tables",
+      "evidence": ["app/reports/advanced/page.tsx", "components/billing/ReportBody.tsx"]
     }
   ]
 }
