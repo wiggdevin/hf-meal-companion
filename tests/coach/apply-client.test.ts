@@ -309,7 +309,7 @@ describe("undoCoachAction", () => {
       date: r.date, itemOverrides: { "meal-1": { baseMealId: "breakfast", components: r.applied, title: "Chicken and rice" } },
     }])) } as unknown as Store);
     mocks.saveMealEdit.mockClear();
-    await undoCoachAction("a-series-undo", applied.token);
+    await undoCoachAction("a-series-undo", applied.token, { now: CTX.now });
     expect(mocks.saveMealEdit).toHaveBeenNthCalledWith(1, "2026-09-17", "meal-1", "breakfast",
       { planned: [chicken, rice], components: null, title: null }, FOR_ACCT);
     expect(mocks.saveMealEdit).toHaveBeenNthCalledWith(2, DATE, "meal-1", "breakfast",
@@ -360,6 +360,20 @@ describe("undoCoachAction", () => {
     save.resolve({ date: DATE });
     await vi.waitFor(() => expect(settled).toHaveBeenCalledWith({ status: "undone" }));
     expect(localStorage.getItem(keyFor("a-late-undo"))).toBeNull();
+    expect(mocks.saveMealEdit).toHaveBeenCalledOnce();
+  });
+
+  it("says what a late undo left alone also when it settles after the wait", async () => {
+    vi.useFakeTimers();
+    const save = deferred<unknown>(), settled = vi.fn();
+    mocks.saveMealEdit.mockReturnValueOnce(save.promise);
+    const token = { kind: "set_slot_meal" as const, dates: ["2026-09-15", DATE].map((date) => ({ ...slotBase, date, previous: null })) };
+    const rejected = expect(undoCoachAction("a-late-note", token, { onSettled: settled, now: CTX.now })).rejects.toThrow(UNDO_TIMEOUT_REASON);
+    await vi.advanceTimersByTimeAsync(ACTION_TIMEOUT_MS);
+    await rejected;
+    save.resolve({ date: DATE });
+    await vi.waitFor(() => expect(settled).toHaveBeenCalledWith({ status: "undone",
+      note: "1 of 2 meals are what they were before. The others are over, or you had them already." }));
     expect(mocks.saveMealEdit).toHaveBeenCalledOnce();
   });
 

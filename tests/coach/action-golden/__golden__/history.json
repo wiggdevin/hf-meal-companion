@@ -39,5 +39,6 @@
   "[action: mark_eaten meal-2 on 2026-09-18]",
   "[action: mark_not_eaten meal-5 on 2026-09-17]",
   "[action: log_meal meal-3 at 12:30 in place of the plan → chicken 150 g]",
-  "[action: set_meal_times meal-2 13:00, meal-4 auto every day]"
+  "[action: set_meal_times meal-2 13:00, meal-4 auto every day]",
+  "[action: plan_meals 2026-09-18 meal-4 → Chicken: chicken 150 g; 2026-09-19 meal-4 → Chicken & cake: chicken 150 g, cake 80 g]"
 ]

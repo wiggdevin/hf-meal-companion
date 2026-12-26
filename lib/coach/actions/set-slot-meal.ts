@@ -18,7 +18,7 @@ const input = z.object({
   items: z.array(z.object({ name: foodName, grams: grams.optional() })).min(1).max(8),
 });
 type Input = z.infer<typeof input>;
-type Action = GroundedBase & { kind: "set_slot_meal"; weekdays?: number[]; title?: string; slot: PlanSlot; items: GroundedActionItem[] }
+type Action = GroundedBase & { kind: "set_slot_meal"; weekdays?: number[]; title?: string; slot: PlanSlot; items: GroundedActionItem[]; series?: true }
   & ({ date: string; from?: string; through?: string; dates?: string[] } | { date?: string; from: string; through?: string; dates: string[] });
 
 const normalizeRange = (action: Record<string, unknown>) => {
@@ -30,6 +30,10 @@ const RANGE_REASONS = {
   reversed: "The meal-plan end date must be on or after its start date.",
   invalid: "I could not read that meal-plan date range. Try the dates again.",
 } as const;
+
+/** A series waits for a tap, and it stays one when a newer change leaves one day of it. `series`: a day of an answer that plans more days. */
+export const isSeries = (a: { date?: string; from?: string; through?: string; dates?: string[]; series?: true }): boolean =>
+  a.series === true || new Set(a.dates).size > 1 || (a.through ?? a.from) !== a.from;
 
 export const setSlotMeal: ActionSpec<{
   kind: "set_slot_meal"; input: Input;
@@ -47,7 +51,7 @@ export const setSlotMeal: ActionSpec<{
     date: z.string().regex(LOCAL_DATE), from: z.string().regex(LOCAL_DATE), through: z.string().regex(LOCAL_DATE),
     weekdays: z.array(z.number().int().min(0).max(6)).max(7).optional(),
     dates: z.array(z.string().regex(LOCAL_DATE)).min(1).max(31), title: mealTitle,
-    slot: z.enum(SLOT_IDS), items: z.array(groundedActionItemSchema).min(1).max(8),
+    slot: z.enum(SLOT_IDS), items: z.array(groundedActionItemSchema).min(1).max(8), series: z.literal(true).optional(),
   }),
   normalizeReplay: (value) => {
     const action = withDerivedTitle(normalizeRange(value));
@@ -69,7 +73,9 @@ export const setSlotMeal: ActionSpec<{
     const through = action.through ?? from;
     const expanded = calendarDateRange(from, through, action.weekdays);
     if (!expanded.ok) return { clarification: RANGE_REASONS[expanded.reason] };
-    return expanded.dates.length ? { action: { ...action, from, through, dates: expanded.dates } }
+    // One match is one day. A range tells apart a series, also when only one of its days is left.
+    const { dates } = expanded, [day] = dates;
+    return day ? { action: { ...action, ...(dates.length === 1 ? { date: day, from: day, through: day } : { from, through }), dates } }
       : { clarification: "That date range has none of the selected weekdays." };
   },
   history: (a) => ` ${a.slot} → ${a.items.map(itemLine).join(", ")}`,

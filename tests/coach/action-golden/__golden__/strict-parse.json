@@ -297,6 +297,31 @@
     "ok": false
   },
   {
+    "ok": true,
+    "data": {
+      "kind": "plan_meals",
+      "meals": [
+        {
+          "date": "2026-09-18",
+          "slot": "meal-4",
+          "title": "Eggs",
+          "items": [
+            {
+              "name": "eggs",
+              "grams": 50
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
     "ok": false
   },
   {
@@ -636,6 +661,15 @@
         }
       ]
     }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
   },
   {
     "ok": false

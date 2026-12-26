@@ -665,6 +665,71 @@
     "ok": false
   },
   {
+    "ok": true,
+    "data": {
+      "kind": "plan_meals",
+      "meals": [
+        {
+          "date": "2026-09-18",
+          "slot": "meal-4",
+          "title": "Chicken rice bowl",
+          "items": [
+            {
+              "name": "chicken breast",
+              "grams": 180
+            },
+            {
+              "name": "white rice",
+              "grams": 200
+            }
+          ]
+        },
+        {
+          "date": "2026-09-19",
+          "slot": "meal-2",
+          "title": "Eggs",
+          "items": [
+            {
+              "name": "eggs",
+              "grams": 100
+            }
+          ]
+        },
+        {
+          "date": "2026-09-19",
+          "slot": "meal-4",
+          "title": "Salmon",
+          "items": [
+            {
+              "name": "salmon",
+              "grams": 160
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "plan_meals",
+      "meals": [],
+      "left": [
+        {
+          "place": "a meal on Fri, Sep 18",
+          "why": "I could not read which day and which meal it is for"
+        },
+        {
+          "place": "Meal 4 on Sat, Sep 19",
+          "why": "I could not read its foods in grams"
+        }
+      ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
     "ok": false
   },
   {

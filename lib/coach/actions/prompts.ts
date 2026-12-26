@@ -1,5 +1,6 @@
 // What the model is told about each action. Apart from the actions, so that none of it goes to the phone.
 import type { ActionKind } from "@/lib/coach/actions";
+import { weekdayName } from "@/lib/coach/actions/copy";
 import { shiftCalendarDate } from "@/lib/dates/range";
 
 type PromptPart = { rank: number; lines: readonly string[] };
@@ -57,6 +58,22 @@ export const ACTION_PROMPTS: Readonly<Record<ActionKind, { prompt?: PromptPart; 
       `  Final text: "Eggs for breakfast until ${shiftCalendarDate(ctx.today, 30)} are ready. Tap Confirm to save them." Final action: { "kind": "set_slot_meal", "from": "${ctx.today}", "through": "${shiftCalendarDate(ctx.today, 30)}", "slot": "meal-1", "title": "Eggs", "items": [{ "name": "eggs", "grams": 200 }] }`,
       '  User: "Set oatmeal with blueberries for breakfast every weekday for two weeks"',
       `  Final action: { "kind": "set_slot_meal", "from": "${ctx.today}", "through": "${shiftCalendarDate(ctx.today, 13)}", "weekdays": [1, 2, 3, 4, 5], "slot": "meal-1", "title": "Oatmeal with blueberries", "items": [{ "name": "oatmeal" }, { "name": "blueberries" }] }`,
+    ] },
+  },
+  plan_meals: {
+    prompt: { rank: 21, lines: [
+      "  plan_meals { stringArgs: [...meals] } — a different meal on each of several dates: \"plan other dinners for",
+      "    this week\". One string for each date: \"YYYY-MM-DD meal-4 | title | food 180 g; food 200 g\". More meals of",
+      "    that date go in the same string, each on its own line that starts with the date and the meal too. A line in",
+      "    another form is left out. Up to 21 meals, all in one action, from today to 30 days ahead. Take foods from",
+      "    Favorites first, none from Avoid or against a rule, with amounts that come near the calories of the meal it",
+      "    replaces, and vary the main food. When they do not say which meal, take dinner and offer the others. The",
+      "    card lists the meals, so `text` names no food. The same meal on several dates is set_slot_meal.",
+    ] },
+    example: { rank: 91, lines: (ctx) => [
+      `  The dates from today: ${Array.from({ length: 14 }, (_, i) => shiftCalendarDate(ctx.today, i)).map((d) => `${weekdayName(d).slice(0, 3)} ${d}`).join(", ")}.`,
+      '  User: "give me different dinners for the next two days" (YOUR DAY has dinner as Meal 4)',
+      `  Final: { "kind": "final", "text": "2 dinners are ready. Tap Confirm to save them.", "actions": [{ "kind": "plan_meals", "stringArgs": ["${shiftCalendarDate(ctx.today, 1)} meal-4 | Chicken rice bowl | chicken breast 180 g; white rice 200 g; broccoli 100 g", "${shiftCalendarDate(ctx.today, 2)} meal-4 | Salmon with potatoes | salmon 160 g; potatoes 250 g; green beans 100 g"] }] }`,
     ] },
   },
   delete_entry: {

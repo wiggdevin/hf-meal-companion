@@ -226,7 +226,7 @@
       "accountScopeAndAuth": "requireUser (app/api/sync/ops/route.ts:150); RLS apply_sync_op",
       "requiredInputs": "dates (1-31) or date, slot, items[{foodRefId, name, grams, macros}], optional title",
       "preview": "yes (components/CoachComposedCard.tsx:52 for composed suggestion card; components/CoachActionCard.tsx:56 names the days of a change to several dates; none for one date)",
-      "confirmation": "yes (components/CoachComposedCard.tsx:52 user tap on composed card; lib/coach/actions/confirm.ts:9 for more than one date; none for one date)",
+      "confirmation": "yes (components/CoachComposedCard.tsx:52 user tap on composed card; lib/coach/actions/confirm.ts:10 for more than one date; none for one date)",
       "idempotencyKey": "yes (app/api/sync/ops/route.ts:104 op_id; localStorage 50-action cap in lib/coach/apply-client.ts:40)",
       "revisionOrStalenessCheck": "none (DEFECT JG-002: lib/coach/apply-slot.ts:89 never rechecks Avoid list or rulesVersion at apply time)",
       "undo": "yes (lib/coach/apply-slot.ts:146 undoSlot; multi-date rollback at lib/coach/apply-slot.ts:118)",
@@ -976,7 +976,7 @@
       "accountScopeAndAuth": "requireUser (app/api/sync/ops/route.ts:150); RLS apply_sync_op + server recomputeDerivedTarget",
       "requiredInputs": "subset of profile fields (trainingWeekdays, activityLevel, goal, goalRateBpWeek, heightCm, birthYear, sex, bodyFatPct, mealsPerDay)",
       "preview": "yes for a goal or activity level (components/CoachActionCard.tsx:56); none for the rest",
-      "confirmation": "yes for a goal or activity level (lib/coach/actions/confirm.ts:9); none for the rest",
+      "confirmation": "yes for a goal or activity level (lib/coach/actions/confirm.ts:10); none for the rest",
       "idempotencyKey": "yes (app/api/sync/ops/route.ts:104 op_id)",
       "revisionOrStalenessCheck": "yes (app/api/sync/ops/route.ts:104 user_settings rev CAS + lib/server/target-recompute.ts:381 conditional write)",
       "undo": "yes (lib/coach/apply-profile.ts:222 undoSettingsAction)",
@@ -1001,7 +1001,7 @@
       "accountScopeAndAuth": "requireUser (app/api/targets/route.ts:124,146); RLS-scoped client + write_target_revision_checked RPC",
       "requiredInputs": "operation=derive|restore or manual training/rest kcal & protein pins",
       "preview": "yes for Dash (components/CoachActionCard.tsx:56 shows the targets that count now)",
-      "confirmation": "yes for Dash (lib/coach/actions/confirm.ts:9); system prompt rule 5 says Dash never proposes target changes proactively",
+      "confirmation": "yes for Dash (lib/coach/actions/confirm.ts:10); system prompt rule 5 says Dash never proposes target changes proactively",
       "idempotencyKey": "none (checked writer creates monotonically incrementing rev rows)",
       "revisionOrStalenessCheck": "yes (app/api/targets/route.ts:149 checked writer enforces floors, adult-only, and pace holds)",
       "undo": "yes (lib/coach/apply-profile.ts:222 undoSettingsAction restores previous pins/targets)",
@@ -1963,6 +1963,31 @@
       "offlineBehaviour": "Saved on the phone at once; the user_settings op waits in the IDB outbox",
       "existingTest": "tests/coach/meal-times-action.test.ts, tests/coach/meal-times-phone.test.ts, tests/sync/schedule-settings.test.ts",
       "authorityClass": "direct request"
+    },
+    {
+      "id": "ACT-079",
+      "description": "Plan a different meal on each of several dates (1-21 meals)",
+      "ownerModule": "lib/plan-day-client.ts:224",
+      "entryPoints": {
+        "ui": "none",
+        "dash": "lib/coach/actions/plan-meals.ts:1 -> lib/coach/apply-slot.ts:90",
+        "mcp": "none",
+        "native": "none"
+      },
+      "dashActionKinds": ["plan_meals"],
+      "dashInteractiveBlocks": [],
+      "mcpTools": [],
+      "accountScopeAndAuth": "requireUser (app/api/sync/ops/route.ts:150); RLS apply_sync_op",
+      "requiredInputs": "1 to 21 meals, each with a date from today to 30 days ahead, a slot, a title and 1 to 8 foods in grams",
+      "preview": "yes (components/CoachActionCard.tsx:56 lists every meal with its foods and calories)",
+      "confirmation": "yes (lib/coach/actions/confirm.ts:10, always)",
+      "idempotencyKey": "yes (lib/coach/apply-client.ts receipt per actionId; op_id per date)",
+      "revisionOrStalenessCheck": "yes (lib/coach/plan-food-recheck.ts and lib/coach/plan-write.ts: rules version and Avoid list before each write; days that are over and eaten meals are left alone)",
+      "undo": "yes (lib/coach/apply-slot.ts:152 undoSlot; a day that changed since stays and is named)",
+      "policyOrAllergyCheckAtExecution": "yes (lib/coach/plan-food-recheck.ts foodsWritten and lib/coach/plan-write.ts)",
+      "offlineBehaviour": "Refused when the food rules cannot be read; else a plan_days op per date in the IDB outbox",
+      "existingTest": "tests/coach/plan-meals-action.test.ts, tests/coach/plan-meals-phone.test.ts",
+      "authorityClass": "confirm current preview"
     }
   ],
   "readOnlyMcpTools": [

@@ -77,7 +77,8 @@ export function turnStepCandidate(
       const parsed = actionSchema.safeParse(action);
       if (parsed.success) {
         kept.push(parsed.data);
-        if (parsed.data.kind === "set_slot_meal") for (const item of parsed.data.items) mealItemNames.add(nameKey(item.name));
+        const planned = parsed.data.kind === "plan_meals" ? parsed.data.meals.flatMap((m) => m.items) : parsed.data.kind === "set_slot_meal" ? parsed.data.items : [];
+        for (const item of planned) mealItemNames.add(nameKey(item.name));
       } else if (!placeholderAction(action)) {
         return { ok: false, reason: `action_${index}_${action.kind}_unsupported` };
       }

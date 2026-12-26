@@ -28,5 +28,6 @@
   "correct_amount",
   "mark_eaten",
   "mark_not_eaten",
-  "set_meal_times"
+  "set_meal_times",
+  "plan_meals"
 ]

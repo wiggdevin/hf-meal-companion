@@ -17,8 +17,8 @@ import { projectServerUndo } from "@/lib/coach/undo-projection";
 import { isUndoneHere, markUndoneLocally, resetUndoRecords, startRecording, undoViaServer } from "@/lib/coach/undo-client";
 
 export type { ApplyContext, ApplyResult, UndoOutcome, UndoToken } from "@/lib/coach/apply-shared";
-export type UndoSettlement = { status: "undone"; nutritionUnchecked?: true; already?: true } | { status: "failed"; reason: string };
-export type UndoContext = { fastPath?: boolean; onSettled?: (result: UndoSettlement) => void; fetchImpl?: typeof fetch; owner?: string | null };
+export type UndoSettlement = { status: "undone"; nutritionUnchecked?: true; already?: true; note?: string } | { status: "failed"; reason: string };
+export type UndoContext = { fastPath?: boolean; onSettled?: (result: UndoSettlement) => void; fetchImpl?: typeof fetch; owner?: string | null; now?: Date };
 
 const PREFIX = "coach-action:", INDEX = `${PREFIX}index`, LIMIT = 50;
 const applying = new Map<string, Promise<ApplyResult | AlreadyDone>>();
@@ -38,7 +38,7 @@ export const NO_RECEIPT_REASON = "This phone's storage is full, so nothing was s
 export const OTHER_ACCOUNT_REASON = "This change was made for another account, so nothing was saved.";
 const RUNS_ONCE: ReadonlySet<CoachAction["kind"]> = new Set([
   "log_water", "shift_schedule", "add_slot_item", "remove_slot_item",
-  "set_slot_item", "set_slot_meal", "move_slot", "skip_slot", "restore_slot", "move_workout", "change_exercises", "set_meal_times",
+  "set_slot_item", "set_slot_meal", "move_slot", "skip_slot", "restore_slot", "move_workout", "change_exercises", "set_meal_times", "plan_meals",
 ]);
 const errMsg = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 const inTurn = <T>(h: AccountHandle, id: string, work: () => Promise<T>) => acrossTabs(accountKey(h, `${PREFIX}${id}:lock`), work);
@@ -143,7 +143,7 @@ const performUndo = (token: UndoToken, ctx?: UndoWriteContext): Promise<UndoOutc
 /** Server record first, local token only when the server did not undo it. */
 async function undoWork(h: AccountHandle | null, actionId: string, token: UndoToken | null, ctx: UndoContext): Promise<UndoOutcome> {
   if (h === null) { if (!token) throw new Error("Undo is not available here."); return performUndo(token); }
-  const held = token && !isUndoneHere(h, actionId) ? undoRefusal(h, token) : null;
+  const held = token && !isUndoneHere(h, actionId) ? undoRefusal(h, token, ctx) : null;
   if (held) throw new Error(held);
   if (token?.kind === "log_meal" && !isUndoneHere(h, actionId)) await assertNoQueuedEdit(h, token.entryId);
   // The training plan is on this phone alone, so its Undo needs no answer from the server.
@@ -152,7 +152,7 @@ async function undoWork(h: AccountHandle | null, actionId: string, token: UndoTo
   if (plan.via === "none") return { already: true };
   if (!token || isUndoneHere(h, actionId)) return token ? { already: true } : undefined;
   assertCurrent(h);
-  const outcome = await performUndo(token, { account: h, rules: recalled(h, actionId)?.rules ?? null });
+  const outcome = await performUndo(token, { account: h, rules: recalled(h, actionId)?.rules ?? null, now: ctx.now });
   await markUndoneLocally(h, { actionId, kind: token.kind }, token, { fetchImpl: ctx.fetchImpl });
   return outcome;
 }
@@ -169,7 +169,7 @@ export async function undoCoachAction(actionId: string, token: UndoToken | null 
   undoing.set(actionId, work);
   void work.then((outcome) => {
     if (undoing.get(actionId) === work) undoing.delete(actionId);
-    if (timedOut) ctx.onSettled?.({ status: "undone", ...(outcome?.nutritionUnchecked ? { nutritionUnchecked: true } : {}), ...(outcome?.already ? { already: true } : {}) });
+    if (timedOut) ctx.onSettled?.({ status: "undone", ...(outcome?.nutritionUnchecked ? { nutritionUnchecked: true } : {}), ...(outcome?.already ? { already: true } : {}), ...(outcome?.note ? { note: outcome.note } : {}) });
   }, (error: unknown) => {
     if (undoing.get(actionId) === work) undoing.delete(actionId);
     if (timedOut) ctx.onSettled?.({ status: "failed", reason: errMsg(error, "Undo did not save.") });

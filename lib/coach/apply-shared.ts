@@ -19,7 +19,8 @@ export type { SlotItemEdit, SlotUndoState } from "@/lib/coach/actions/slot-items
 export type UndoToken = ActionUndoToken;
 export type ApplyResult = { status: "applied"; token: UndoToken; notices?: string[]; nutritionUnchecked?: true } | { status: "failed"; reason: string; askConfirm?: true };
 export type AlreadyDone = { status: "applied"; token?: undefined; notices: string[]; nutritionUnchecked?: undefined };
-export type UndoOutcome = void | { nutritionUnchecked?: true; already?: true };
+/** `note`: what Undo left as it is, when it took back the rest. */
+export type UndoOutcome = void | { nutritionUnchecked?: true; already?: true; note?: string };
 export type ApplyContext = {
   /** The logs that the same answer deleted before this action. */
   deleted?: readonly Extract<UndoToken, { kind: "delete_entry" }>[];
@@ -29,7 +30,7 @@ export type ApplyContext = {
   /** The answer that the action came in, and if this phone tried the action before. */
   messageId?: string | null; again?: boolean;
 };
-export type UndoWriteContext = { account?: AccountHandle; rules?: RulesStamp | null };
+export type UndoWriteContext = { account?: AccountHandle; rules?: RulesStamp | null; now?: Date };
 export type ApplyActionContext = ApplyContext & { owner: string | null; rules: RulesStamp | null };
 export type SlotContext = { baseMealId: string | null; components: FoodComponent[]; planned: FoodComponent[]; previous: SlotOverride | null };
 export type DayFacts = { eligible: ReadonlySet<string>; recipes: readonly AcceptedRecipeSelection[] };

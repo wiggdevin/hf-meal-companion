@@ -72,4 +72,5 @@ export const GROUND_SAMPLES: CoachActionInput[] = [
   { kind: "mark_eaten", date: "2026-09-16", slot: "meal-2" }, { kind: "mark_eaten", date: "2026-09-19", slot: "meal-2" }, { kind: "mark_not_eaten", date: "2026-09-17", slot: "meal-5" },
   lm("meal-3", [it("chicken", 150)], { title: "Chicken" }, { instead: true }),
   { kind: "set_meal_times", times: [{ slot: "meal-2", time: "13:00" }] },
+  { kind: "plan_meals", meals: [{ date: TODAY, slot: "meal-4", title: "Chicken", items: [it("chicken", 150)] }, { date: "2026-09-19", slot: "meal-4", title: "Mystery", items: [it("mystery", 150)] }] },
 ] as CoachActionInput[];

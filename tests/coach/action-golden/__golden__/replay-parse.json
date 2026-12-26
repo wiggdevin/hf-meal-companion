@@ -675,6 +675,65 @@
   {
     "ok": true,
     "data": {
+      "actionId": "a42",
+      "flagged": [
+        "cake"
+      ],
+      "kind": "plan_meals",
+      "meals": [
+        {
+          "date": "2026-09-18",
+          "slot": "meal-4",
+          "title": "Chicken",
+          "items": [
+            {
+              "name": "chicken",
+              "foodRefId": "3f1b1a2c-0000-4000-8000-000000000011",
+              "catalogFoodRevisionId": 77,
+              "kcalPer100g": 165,
+              "proteinPer100g": 31,
+              "carbsPer100g": 0,
+              "fatPer100g": 3.6,
+              "verdict": "allowed",
+              "grams": 150
+            }
+          ]
+        },
+        {
+          "date": "2026-09-19",
+          "slot": "meal-4",
+          "title": "Chicken & cake",
+          "items": [
+            {
+              "name": "chicken",
+              "foodRefId": "3f1b1a2c-0000-4000-8000-000000000011",
+              "catalogFoodRevisionId": 77,
+              "kcalPer100g": 165,
+              "proteinPer100g": 31,
+              "carbsPer100g": 0,
+              "fatPer100g": 3.6,
+              "verdict": "allowed",
+              "grams": 150
+            },
+            {
+              "name": "cake",
+              "foodRefId": "3f1b1a2c-0000-4000-8000-000000000012",
+              "catalogFoodRevisionId": 77,
+              "kcalPer100g": 390,
+              "proteinPer100g": 5,
+              "carbsPer100g": 55,
+              "fatPer100g": 17,
+              "verdict": "blocked",
+              "grams": 80
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
       "actionId": "r1",
       "flagged": [],
       "kind": "log_meal",

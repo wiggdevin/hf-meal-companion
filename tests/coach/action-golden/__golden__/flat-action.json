@@ -163,9 +163,18 @@
         "correct_amount",
         "mark_eaten",
         "mark_not_eaten",
-        "set_meal_times"
+        "set_meal_times",
+        "plan_meals"
       ],
       "type": "string"
+    },
+    "meals": {
+      "items": {
+        "maxLength": 2000,
+        "type": "string"
+      },
+      "maxItems": 8,
+      "type": "array"
     },
     "minutes": {
       "maximum": 720,
@@ -273,7 +282,7 @@
         "maxLength": 2000,
         "type": "string"
       },
-      "maxItems": 8,
+      "maxItems": 24,
       "type": "array"
     },
     "through": {
