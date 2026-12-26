@@ -10,7 +10,7 @@ nutrients|screen|Everything you ate|today nutrient breakdown|F-059 F-060|A long 
 meal|screen|Chicken rice bowl|today/MealCard, meal detail|F-006 F-015 F-004|The meal photo, edge to edge
 meal-edit|sheet|Change this meal|today/EditSlotSheet|F-009 F-030|Portion sizes picked like shoe sizes
 meal-swap|sheet|Swap lunch|today/SwapSheet|F-007 F-020|Three meals side by side, each with its calorie change
-meal-plan|screen|Plan this meal|PlanSheet|F-003 F-063|An empty plate and what you feel like eating
+meal-plan|screen|Plan this meal|PlanSheet|F-003 F-063|What you feel like eating, typed large
 meal-note|sheet|Add a note|today notes|F-030|One large text field
 meal-time|sheet|When will you eat?|today/TimeWheel|F-009|A tall time wheel
 meal-clear|sheet|Clear this meal?|today clear slot|F-030|One question, two answers
@@ -33,7 +33,7 @@ streak|sheet|Twelve days in a row|today streak|-|The number twelve
 activity-check|sheet|Was that a workout?|today/ActivityCheck|F-011|The activity we spotted, as a question
 tour|screen|A quick tour|app tour|-|Sprout pointing at one thing at a time
 install|sheet|Add JADOS to your phone|install prompt|F-034|Two steps, numbered
-needs-targets|state|Set up your targets|today empty targets|F-012 F-013|An empty plate and one question`,
+needs-targets|state|Set up your targets|today empty targets|F-012 F-013|A blank where the number goes, and one question`,
 recipes: `
 recipes|screen|Recipes|foods#recipes hub|F-063|A mosaic of dish photos in different sizes
 recipe-search|screen|Find a recipe|recipes search and filters|F-063 F-095|A search field with results as wide photo strips
