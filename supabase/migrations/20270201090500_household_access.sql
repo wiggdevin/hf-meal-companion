@@ -118,6 +118,8 @@ create trigger household_grants_log after insert or delete on public.household_g
 -- reach the same members and grants in different orders. A statement trigger takes it, because a row trigger
 -- runs when its row is locked already, and it covers plain statements, cascades and public.delete_account.
 -- The functions below take the same lock before they read. Changes are rare and short; no read waits for it.
+-- An account has to be deleted through public.delete_account. A delete straight from auth.users locks the
+-- account first and gets here only by cascade, so it can still deadlock with a household change.
 create function public._household_lock() returns trigger
   language plpgsql security invoker set search_path = '' as $$
 begin
