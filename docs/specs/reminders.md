@@ -8,8 +8,8 @@ There are no nudges, streaks or offers to come back. This is the part of F-114 t
 
 - **In a chat.** "Remind me to take the chicken out at 5 pm." The coach sets it and shows it on a card, with Undo.
 - **On the phone.** At that minute: *JADOS · Your reminder for 5:00 pm. Tap to read it.* A tap opens the reminder.
-- **Settings › Reminders.** A switch for this phone, a second switch that shows the words on the lock
-  screen, and the list of reminders with **Delete**.
+- **Settings › Reminders** (`/settings/reminders`). A switch for this phone, a second switch that shows
+  the words on the lock screen, **Turn off there** for the other phones, and the list with **Delete**.
 
 ## Rules
 
@@ -19,8 +19,8 @@ There are no nudges, streaks or offers to come back. This is the part of F-114 t
    remember can tell others about their health.
 3. **Never twice, and never late without saying so.** A reminder is moved on before it is sent. One that
    is more than an hour late is not sent; Settings says that it did not come.
-4. **Off is off.** The switch takes the phone's address away at once. So do sign-out on that phone and
-   deleting the account.
+4. **Off is off.** The switch takes the phone's address away at once. So do sign-out on that phone,
+   another person who signs in there, and deleting the account.
 5. **At most 20 waiting reminders** an account, of at most 140 characters each. One that is done stays
    in the list for a week.
 

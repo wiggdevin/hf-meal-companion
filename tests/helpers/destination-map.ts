@@ -40,6 +40,7 @@ export const DESTINATIONS: readonly Destination[] = [
   d("/settings#health", "/settings#health", "stays", profile, PS),
   d("/settings#goals", "/settings#goals", "stays", profile, `${PS}, Today's setup action`),
   ...["schedule", "account"].map((h) => d(`/settings#${h}`, `/settings#${h}`, "stays", profile, PS)),
+  d("/settings/reminders", "/settings/reminders", "stays", profile, "Settings, a reminder on the lock screen"),
   d("/coach", "/coach", "stays", coach, "open full chat, widgets"),
   d("/coach?open=scan", "/coach?open=scan", "stays", coach, "/scan"), d("/scan", "/coach?open=scan", "server", coach, SC),
 ];

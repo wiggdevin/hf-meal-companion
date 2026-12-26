@@ -28,6 +28,7 @@ import FoodWorldSection from "@/components/settings/FoodWorldSection";
 import BackgroundSection from "@/components/settings/BackgroundSection";
 import CompanionSection from "@/components/settings/CompanionSection";
 import ProcessorsSection from "@/components/settings/ProcessorsSection";
+import RemindersRow from "@/components/settings/RemindersRow";
 import WaterSection from "@/components/settings/WaterSection";
 import HowItWorksCard from "@/components/tour/HowItWorksCard";
 import { useSettingsController } from "@/components/settings/use-settings-controller";
@@ -135,6 +136,7 @@ export default function SettingsPage() {
       <ScheduleSection shiftMinutes={settings.shiftMinutes} slotTimes={settings.slotTimes} timeZone={settings.timeZone}
         mealsPerDay={settings.mealsPerDay} activeTargetProfile={settings.activeTargetProfile} store={store}
         onMealsPerDayChange={setMealsPerDay} onShiftChange={setShiftMinutes} onSlotTimeChange={setSlotTime} />
+      <RemindersRow />
       <DataAccountSection><ExportCard /><SyncStatus /><FeedbackCard /><SignOutCard /><DeleteAccountCard /></DataAccountSection>
       <ProcessorsSection />
     </main>

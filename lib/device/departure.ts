@@ -2,6 +2,7 @@
 import { accountActivity, closeAccount, currentAccountOrNull, unbindAccount } from "./account";
 import { announce } from "./tab-signal";
 import { writerFenceOk } from "./writer-lock";
+import { giveUpAddress } from "@/lib/reminders/this-phone";
 import { freezeStore, unsavedStoreFor, writeDepartingStore } from "@/lib/store";
 import { settleAccountDb } from "@/lib/sync/idb";
 import { withoutInvite } from "@/lib/training/limits";
@@ -77,7 +78,7 @@ async function settle(): Promise<DeparturePhase> {
   try {
     persistStore(d);
     if (d.userId !== null) await within(settleAccountDb(d.userId, { close: true }), deps.settleMs ?? SETTLE_BUDGET_MS);
-    if (d.signOut && (await d.signOut()) !== "another-account") clearPhoneReminders();
+    if (d.signOut && (await d.signOut()) !== "another-account") { clearPhoneReminders(); await giveUpAddress(); }
   } catch { setPhase("blocked"); return "blocked"; }
   const target = d.reloadTo;
   (deps.reload ?? (target === null ? defaultReload : () => window.location.replace(target)))();
