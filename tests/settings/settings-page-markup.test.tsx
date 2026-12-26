@@ -1,4 +1,4 @@
-/** T9 §1 structural guard for `/settings`: runs controller mount effects synchronously during SSR. */
+/** Structural guard for `/settings`, closed and with every row open: runs controller mount effects synchronously during SSR. */
 import { readFileSync } from "node:fs";
 import type { ComponentType } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -12,6 +12,8 @@ const PINNED_STORE: Store = { ...DEFAULT_STORE, settings: { ...BASE, trainingKca
   proteinG: 150, proteinLocked: false, changedAt: "2026-09-16T10:00:00.000Z" } };
 const PAGE_EFFECTS = 3;
 let current: Store = DEFAULT_STORE;
+const rows = vi.hoisted(() => ({ open: false }));
+vi.mock("@/components/settings/use-open-rows", () => ({ useOpenRows: () => (id: string) => ({ id, open: rows.open, onOpenChange: () => {} }) }));
 let effectBudget = 0;
 vi.mock("react", async (orig) => ({ ...(await orig<typeof import("react")>()),
   useEffect: (fn: () => void | (() => void)) => { if (effectBudget > 0) { effectBudget -= 1; fn(); } } }));
@@ -35,20 +37,16 @@ vi.stubGlobal("window", { addEventListener: noop, removeEventListener: noop, set
 
 let SettingsPage: ComponentType | null = null;
 beforeAll(async () => { SettingsPage = (await import("@/app/settings/page")).default; }, 20_000);
-const markupFor = (store: Store) => {
-  current = store; effectBudget = PAGE_EFFECTS; const Page = SettingsPage!; return renderToStaticMarkup(<Page />);
+const markupFor = (store: Store, open = true) => {
+  current = store; rows.open = open; effectBudget = PAGE_EFFECTS; const Page = SettingsPage!; return renderToStaticMarkup(<Page />);
 };
-const SUB_SECTIONS = new Set(["Meals per day", "Meal times", "Export", "Sync", "Send feedback", "Sign out"]);
-const SECTIONS = [
-  "Your details", "Health connections", "AI Connectors &amp; MCP", "Goals &amp; targets", "Water",
-  "Cuisines and country", "How JADOS works", "Schedule &amp; reminders", "Meals per day",
-  "Meal times", "Data &amp; account", "Export", "Sync", "Send feedback", "Sign out", "Who handles your data",
-];
-const GROUPS = SECTIONS.filter((s) => !SUB_SECTIONS.has(s));
-const CARDS = ["Your profile", "Meals per day", "Shift the whole day", "One slot’s own time", "Time zone", "Calendar reminders", "Export"];
+const ROWS = ["Body &amp; targets", "Meals", "Food &amp; water", "Connections", "Account"];
+const SECTIONS = ["Body &amp; targets", "What sets your targets", "Meals", "Meals per day", "Meal times", "Food &amp; water", "Cuisines and country", "Water",
+  "Connections", "Other AI apps", "Account", "Sync", "Sign out"];
+const GROUPS = ["What sets your targets", "Meals per day", "Shift the whole day", "Give one meal its own time", "Calendar reminders",
+  "Cuisines, country and taste", "Water", "Other AI apps", "Download your data"];
 const matchesOf = (html: string, re: RegExp) => [...html.matchAll(re)].map((m) => m[1].replace(/<[^>]+>/g, "").trim());
 const headingsOf = (html: string, tag: "h1" | "h2" | "h3") => matchesOf(html, new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`, "g"));
-const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 describe("the effect budget", () => {
   it("matches the number of effects the settings controller actually mounts", () => {
@@ -58,24 +56,30 @@ describe("the effect budget", () => {
 });
 
 describe("the settings page's structure is fixed by its state", () => {
-  it("renders sections in user order with second-person copy", () => {
-    const markup = markupFor(DEFAULT_STORE);
-    const top = ["Your details", "Health connections", "Goals &amp; targets", "Schedule &amp; reminders", "Data &amp; account"];
-    const pos = top.map((h) => markup.indexOf(h));
-    expect(pos.every((p) => p >= 0)).toBe(true);
-    expect(pos).toEqual([...pos].sort((a, b) => a - b));
-    expect(markup).not.toContain("What you burn"); expect(markup).not.toContain("Weight trend");
-    expect(markup.indexOf("Account email")).toBeGreaterThan(pos.at(-1)!);
-    expect(markup).not.toMatch(/\b(?:devin|she|her)\b|ingest token/i);
+  it("is one short menu: the agent, then five closed rows that say what is set and hold nothing yet", () => {
+    const markup = markupFor(DEFAULT_STORE, false);
+    expect([headingsOf(markup, "h1"), matchesOf(markup, /<section[^>]*\baria-label="([^"]*)"/g), headingsOf(markup, "h3")]).toEqual([["Settings"], ROWS, []]);
+    expect(headingsOf(markup, "h2")).toEqual(["Body &amp; targetsLoading your targets…", "Meals3 meals a day, first at 8:00 am",
+      "Food &amp; waterYour foods, cuisines and water goal", "ConnectionsApple Health, Oura and other AI apps", "AccountChecking…"]);
+    // One button to finish the profile, the agent and the rows. Nothing else to tap.
+    expect(markup.match(/<a |<button/g)).toHaveLength(2 + ROWS.length);
+    expect(markup.indexOf('href="/settings/agent"')).toBeLessThan(markup.indexOf(ROWS[0]));
   });
-  it("keeps guidance disclosed, body fields singular, and targets consolidated", () => {
+  it.each([["unpinned", DEFAULT_STORE, GROUPS], ["pinned", PINNED_STORE, [GROUPS[0], "Set your own numbersIn use", ...GROUPS.slice(1)]]] as const)("holds the same groups in the same order, %s, with every row open", (_, store, groups) => {
+    const markup = markupFor(store);
+    expect(headingsOf(markup, "h1")).toEqual(["Settings"]);
+    expect(matchesOf(markup, /<section[^>]*\baria-label="([^"]*)"/g)).toEqual(SECTIONS);
+    expect(headingsOf(markup, "h2")).toHaveLength(ROWS.length);
+    expect(headingsOf(markup, "h3")).toEqual(groups);
+  });
+  it("speaks to the person, names nobody, and shows each thing once", () => {
     const markup = markupFor(DEFAULT_STORE);
-    for (const gone of ["Working around a job", "Food preferences", "Body profile &amp; units"]) expect(markup).not.toContain(gone);
-    for (const lbl of ["Height unit", "Weight unit", "Birth year", "Body fat percentage"]) {
-      expect(markup).not.toContain(`aria-label="${lbl}"`);
+    expect(markup).not.toMatch(/\b(?:devin|she|her)\b|ingest token/i);
+    for (const gone of ["What you burn", "Weight trend", "Working around a job", "Food preferences", "Body profile &amp; units",
+      "Height unit", "Weight unit", "Birth year", "Body fat percentage", "Who keeps you company"]) expect(markup).not.toContain(gone);
+    for (const once of ["Calendar reminders", "Your details", "Account email", "Who handles your data"]) {
+      expect(markup.toLowerCase().split(once.toLowerCase()).length - 1, once).toBe(1);
     }
-    expect([markup.match(/Calendar reminders/g)?.length, markup.match(/>Height</g)?.length,
-      markup.match(/aria-label="Goals &amp; targets"/g)?.length]).toEqual([1, 1, 1]);
   });
   it("JA-007: names the saved time zone, or says so when unset or unread", () => {
     const zoned = (timeZone?: string | null): Store =>
@@ -90,24 +94,4 @@ describe("the settings page's structure is fixed by its state", () => {
       expect(markup).toContain(`>${words}</span>`); expect(markup).not.toContain(here);
     }
   });
-  it.each([["unpinned", DEFAULT_STORE, false], ["pinned", PINNED_STORE, true]] as const)(
-    "renders %s plan structure with expected Reset button placement", (_, store, hasReset) => {
-      const markup = markupFor(store);
-      expect(headingsOf(markup, "h1")).toEqual(["Profile"]);
-      expect(matchesOf(markup, /<section[^>]*\baria-label="([^"]*)"/g)).toEqual(SECTIONS);
-      expect(headingsOf(markup, "h2")).toEqual(GROUPS);
-      expect(headingsOf(markup, "h3")).toEqual(CARDS);
-      for (const h of GROUPS) {
-        const name = esc(h);
-        expect(markup).toMatch(new RegExp(`<section[^>]*aria-label="${name}"[^>]*>(?:(?!<section|<h[1-6])[\\s\\S])*<h2[^>]*>${name}</h2>`));
-      }
-      const hasBtn = matchesOf(markup, /<button[^>]*>([\s\S]*?)<\/button>/g).includes("Reset to your plan");
-      expect(hasBtn).toBe(hasReset);
-      if (hasReset) {
-        const reset = markup.indexOf(">Reset to your plan<");
-        expect(reset).toBeGreaterThan(markup.indexOf('aria-label="Goals &amp; targets"'));
-        expect(reset).toBeLessThan(markup.indexOf('aria-label="Water"'));
-      }
-    },
-  );
 });

@@ -13,6 +13,7 @@ import type { TasteDislike } from "@/lib/profile/taste";
 import type { ProfileDietPrefs } from "@/lib/sync/user-settings";
 import type { Settings } from "@/lib/types";
 import Card from "./Card";
+import NoticeTurn from "./NoticeTurn";
 import SettingsSection from "./Section";
 import { CAPTION, FIELD_LABEL } from "./settings-styles";
 import { useSettingsWrite } from "./use-settings-write";
@@ -79,9 +80,9 @@ export default function CuisinesSection({ settings }: { settings: Settings }) {
     return () => { live = false; };
   }, []);
 
-  return <SettingsSection title="Cuisines and country">
-    <ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} />
-    <ActionFeedbackToast notice={tasteFeedback.notice} onDismiss={tasteFeedback.dismiss} />
+  return <SettingsSection title="Cuisines and country" titled={false}>
+    <NoticeTurn message={feedback.notice?.message}><ActionFeedbackToast notice={feedback.notice} onDismiss={feedback.dismiss} /></NoticeTurn>
+    <NoticeTurn message={tasteFeedback.notice?.message}><ActionFeedbackToast notice={tasteFeedback.notice} onDismiss={tasteFeedback.dismiss} /></NoticeTurn>
     <Card feedback={feedback.phase}>
       <fieldset className="m-0 flex min-w-0 flex-col gap-2.5 border-0 p-0">
         <legend className={`mb-1.5 ${FIELD_LABEL}`}>Cuisines you like</legend>

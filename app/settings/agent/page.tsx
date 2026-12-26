@@ -6,6 +6,7 @@ import { companions, type Expression } from "@/components/dash/companions";
 import LookPicker from "@/components/dash/LookPicker";
 import { useAppearanceChoice } from "@/components/dash/use-appearance";
 import { PACE_HELD_NOTE, rateClampCopy } from "@/components/goal-rate-copy";
+import CompanionSection from "@/components/settings/CompanionSection";
 import BackgroundPicker from "@/components/settings/BackgroundPicker";
 import GoalPicker, { type GoalChoice } from "@/components/settings/GoalPicker";
 import { agentLine, goalSummary, paceHeld, rateOutcome } from "@/components/settings/goal-copy";
@@ -18,6 +19,7 @@ import { useSettingsWrite } from "@/components/settings/use-settings-write";
 import ActionFeedbackToast, { type ActionFeedbackPhase } from "@/components/ui/ActionFeedback";
 import CardFrame from "@/components/ui/CardFrame";
 import PageTitle from "@/components/ui/PageTitle";
+import { COMPANION_UI_ENABLED } from "@/lib/today/companion-ui";
 
 const ROWS = ["goal", "look"] as const;
 const FACE: Partial<Record<ActionFeedbackPhase, Expression>> = { pending: "act", success: "done", failed: "error" };
@@ -40,7 +42,7 @@ export default function AgentPage() {
   const pinned = saved.trainingKcal !== null || saved.restKcal !== null;
   // A hold is about the person, not about one goal, so it counts for a goal that is still being saved too.
   const held = paceHeld(saved);
-  const note = pinned ? "The calories you set yourself stay the same. You can reset them in Settings, under Goals & targets."
+  const note = pinned ? "The calories you set yourself stay the same. You can reset them in Settings, under Body & targets."
     : held ? (rate ? PACE_HELD_NOTE : null)
     : outcome && rate ? rateClampCopy(outcome, rate) : null;
   // The numbers come from the plan that was saved with the goal, so a goal that is still being saved is named without them.
@@ -60,6 +62,7 @@ export default function AgentPage() {
           <LookPicker skin={skin} look={look} onChange={choose} />
           <BackgroundPicker />
           <p className={`m-0 ${CAPTION}`}>The look stays on this phone.</p>
+          {COMPANION_UI_ENABLED && <CompanionSection />}
         </SettingsRow>
       </div>
     </CardFrame>

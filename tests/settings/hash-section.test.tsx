@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** Review 2026-12-13 #7: `/settings#<section>` scrolls and focuses once the store loads, and only once. */
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SettingsPage from "@/app/settings/page";
 import { loadedSettings } from "@/tests/helpers/settings-page";
@@ -28,15 +28,17 @@ async function arrive(address: string) {
   return { ...page, update };
 }
 describe("a link to one Settings section", () => {
-  it.each(["health", "goals", "schedule", "account"])("goes to #%s, with focus, once loaded", async (id) => {
-    await arrive(`/settings#${id}`); expect([scrolled, document.activeElement?.id]).toEqual([[id], id]);
+  it.each(["health", "goals", "food", "schedule", "account"])("goes to #%s, open and with focus, once loaded", async (id) => {
+    const { container } = await arrive(`/settings#${id}`); expect([scrolled, document.activeElement?.id]).toEqual([[id], id]);
+    const open = [...container.querySelectorAll("section[id]")].filter((row) => row.querySelector("h2 > button")?.getAttribute("aria-expanded") === "true");
+    expect(open.map((row) => row.id)).toEqual([id]);
   });
   it("moves the person once only: later updates leave scroll and focus alone", async () => {
     const { update, getByRole } = await arrive("/settings#goals");
     expect(scrolled).toEqual(["goals"]);
-    const health = getByRole("link", { name: "Health" });
-    health.focus(); await update(); await update();
-    expect([scrolled, document.activeElement]).toEqual([["goals"], health]);
+    const goals = getByRole("button", { name: /^Body & targets/ });
+    fireEvent.click(goals); goals.focus(); await update(); await update();
+    expect([scrolled, document.activeElement, goals.getAttribute("aria-expanded")]).toEqual([["goals"], goals, "false"]);
   });
   it.each(["", "#", "#nowhere", "#%3Cimg%3E", "#goals/../x"])("stays at the top for %j", async (hash) => {
     await arrive(`/settings${hash}`); expect([scrolled, document.activeElement]).toEqual([[], document.body]);

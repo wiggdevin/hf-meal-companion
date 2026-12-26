@@ -89,7 +89,7 @@ describe("security headers, middleware CSP, and public /privacy", () => {
 
   it("renders truthful /privacy copy, all processors, and gates deletion notice on ACCOUNT_DELETION_ENABLED", () => {
     const html = renderToStaticMarkup(<PrivacyPage />);
-    for (const s of ["Test version", "Send feedback", "Export", "can include health details you wrote",
+    for (const s of ["Test version", "Send feedback", "Download your data", "can include health details you wrote",
       "The check can miss some questions", ...PROCESSORS.map((p) => p.name.replace(/&/g, "&amp;"))]) expect(html).toContain(s);
     expect(html).not.toMatch(/GDPR|HIPAA|compliant|certified/i);
     expect(html).not.toMatch(/never attached/); expect(html).not.toContain("They are not sent to an AI model");

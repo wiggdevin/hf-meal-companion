@@ -1,27 +1,26 @@
-/** AppProfileCard and TargetsSection low-tap edit paths. */
+/** TargetsSection low-tap edit paths. */
 import { renderToStaticMarkup as html } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { rateClampCopy } from "@/components/goal-rate-copy";
-import AppProfileCard from "@/components/settings/AppProfileCard";
 import { rateOutcome } from "@/components/settings/goal-copy";
+import { detailsLine } from "@/components/settings/row-copy";
 import TargetsSection from "@/components/settings/TargetsSection";
 import { defaultSettings } from "@/lib/store";
 import type { Settings, TargetInputs } from "@/lib/types";
 
 describe("Settings low-tap edit paths", () => {
-  it("renders profile details, unspecified sex, direct target controls, and one link to the goal", () => {
+  it("says the details in one line, leaves out what is not known, and has direct target controls and one link to the goal", () => {
     const profile = { ...defaultSettings(), heightCm: 165, heightUnit: "ft_in" as const, weightKg: 60, weightUnit: "lb" as const,
       birthYear: 1996, sex: "female" as const, bodyFatPct: 20, activityLevel: "moderate" as const,
       goal: "recomp" as const, trainingWeekdays: [1, 3, 4, 5] };
-    expect(html(<AppProfileCard settings={{ ...profile, sex: "unspecified" as const }} setup={false}
-      training={null} rest={null} />)).toContain("Prefer not to say");
-    const full = html(<AppProfileCard settings={profile} setup={false} training={null} rest={null} />);
-    for (const v of ["Height", "5 ft 5 in", "Weight", "132.3 lb", "Age", "Female", "Body fat", "20%", "Edit profile"]) {
-      expect(full).toContain(v);
-    }
-    expect(full).not.toContain("Redo setup");
-    const recomp = html(<TargetsSection settings={profile} onProfileChange={vi.fn()}>{null}</TargetsSection>);
-    for (const t of ['href="/settings/agent#goal"', "Recomp", 'aria-label="Activity level"', 'aria-label="Training day Monday"', 'aria-pressed="true"']) {
+    const age = `${new Date().getFullYear() - 1996} years`;
+    expect(detailsLine(profile)).toBe(`Female, ${age}, 5 ft 5 in, 132.3 lb, 20% body fat`);
+    expect(detailsLine({ ...profile, sex: "unspecified", heightCm: null, weightUnit: "kg", bodyFatPct: null })).toBe(`${age}, 60 kg`);
+    expect(detailsLine(defaultSettings())).toBe("Not set yet");
+    // The weight that the targets were made from: a weigh-in counts, and the weight from setup is left behind.
+    expect(detailsLine({ ...profile, weightUnit: "kg", activeTargetProfile: { inputs: { weightKg: 57.4 } } as Settings["activeTargetProfile"] })).toContain("57.4 kg");
+    const recomp = html(<TargetsSection settings={profile} onProfileChange={vi.fn()} onEditDetails={vi.fn()} />);
+    for (const t of ["Your details", "132.3 lb", 'href="/settings/agent#goal"', "Recomp", 'aria-label="Activity level"', 'aria-label="Training day Monday"', 'aria-pressed="true"']) {
       expect(recomp).toContain(t);
     }
   });

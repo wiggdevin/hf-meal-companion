@@ -49,7 +49,7 @@ export const signUp = (p, o, e) => authWithMail(p, o, e, "New here? Create an ac
 export const signIn = async (p, o, e) =>
   (await authWithMail(p, o, e, "Send me a sign-in link", "Send me a sign-in link", 2_500)).landed;
 export async function signOut(page, origin) {
-  await goto(page, `${origin}/settings`); await hydrated(page, "Sign out");
+  await goto(page, `${origin}/settings#account`); await hydrated(page, "Sign out");
   await tap(page, "Sign out", { settle: 1_500 });
   if (await visible(page, "Sign out anyway", 1_500)) await tap(page, "Sign out anyway", { settle: 1_500 });
   await page.waitForURL((u) => u.pathname.startsWith("/sign-in"), { timeout: 30_000 }).catch(() => {});
@@ -105,7 +105,8 @@ export async function swapOptions(page, meal) {
   return { options: [...tree.matchAll(/button "([^"]+)"/g)].map((m) => m[1]).filter((n) => !["Close", "Edit this meal"].includes(n)),
     status: (/paragraph: (No close matches[^\n]*)/.exec(tree) ?? [])[1] ?? null, tree }; }
 export async function openSettings(page, origin) {
-  await goto(page, `${origin}/settings`); await hydrated(page, "More meals"); await sleep(1_500); }
+  await goto(page, `${origin}/settings#schedule`); await hydrated(page, "More meals");
+  for (const row of [/^Connections/, /^Account/]) await tap(page, row); await sleep(1_500); }
 export const settingsStatus = async (page, heading) =>
   collapse(await page.getByRole("heading", { name: heading, exact: true }).locator("xpath=..").innerText().catch(() => ""));
 export const syncLine = async (page) =>
@@ -131,4 +132,4 @@ export async function createTokenInSettings(page, label) {
   await tap(page, "Done", { settle: 800 }); return raw; }
 export async function revokeTokenInSettings(page) {
   await tap(page, "Revoke", { settle: 800 }); await tap(page, "Revoke now", { settle: 2_000 });
-  return collapse(await page.getByRole("region", { name: "AI Connectors & MCP" }).innerText()); }
+  return collapse(await page.getByRole("region", { name: "Other AI apps" }).innerText()); }

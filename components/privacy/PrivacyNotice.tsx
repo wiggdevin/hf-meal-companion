@@ -34,7 +34,7 @@ const Section = ({ title, children }: { title: string; children: React.ReactNode
 
 export default function PrivacyNotice({ deletionEnabled }: { deletionEnabled: boolean }) {
   const deleteCopy = deletionEnabled
-    ? "In Settings, under Data & account, Delete account removes your account and everything in it for good. "
+    ? "In Settings, under Account, Delete account removes your account and everything in it for good. "
       + "Backup copies of the database and of your photos and voice notes are not edited, so your data can stay "
       + "in them after you delete your account. You can download your food log first."
     : "Self-serve deletion is not switched on in this test version yet. "
@@ -69,12 +69,12 @@ export default function PrivacyNotice({ deletionEnabled }: { deletionEnabled: bo
     </Section>
     <Section title="Download your food log">
       <p className={BODY}>
-        In Settings, under Data &amp; account, Export downloads your logged meals and your daily totals as spreadsheets.</p>
+        In Settings, under Account, Download your data saves your logged meals and your daily totals as spreadsheets.</p>
     </Section>
     <Section title="Delete your account"><p className={BODY}>{deleteCopy}</p></Section>
     <Section title="Questions">
       <p className={BODY}>
-        Use Send feedback in Settings, under Data &amp; account. Your message is saved with your account so we can reply.</p>
+        Use Send feedback in Settings, under Account. Your message is saved with your account so we can reply.</p>
     </Section>
     <Link href="/" className="tap inline-flex min-h-11 min-w-11 items-center justify-center self-center rounded-full
       px-4 text-caption font-medium text-link underline underline-offset-2">Back to {APP_NAME}</Link>

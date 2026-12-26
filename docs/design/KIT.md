@@ -315,12 +315,13 @@ call or a device store)
   2026-10-04)** — each card ends in ONE footer row under a full-width hairline: "Show all N" on the
   left half, Add on the right, split by a hairline; Add alone while nothing is hidden. "Show all N"
   opens the rest in place (§7); never a nested scroll area.
-- **Settings cards (U16/U17, 2026-10-04)** — no card grows past the Body profile & units card
-  (about 767 px at 375 px). Data & account is one card: export, sync (Sync now confirms "Synced" in
-  itself) and sign out as rows split by hairlines; Sign out's second step is the danger button
-  armed. Calendar reminders is the last row of the meal-times card. "Food preferences" (two links
+- **Settings menu (2026-12-25)** — closed, it fits one phone screen: the agent card and one card with
+  five rows (`SettingsRow`), each with what is set now under its name. A row opens in place; inside it
+  there are plain groups and lines (`Section`, `ActionRow`), never a second card, and one fold at most.
+  Sheets open over the page (`OnPage`). Sync now confirms "Synced" in itself; Sign out's second step
+  is the danger button armed. Calendar reminders is the last line of Meals. "Food preferences" (two links
   back to Foods), "Working around a job" (it repeated "Shift the whole day") and the duplicate
-  "Redo setup" link are gone: the profile card's Edit profile opens the same onboarding flow.
+  "Redo setup" link are gone: Your details opens the same onboarding flow.
 - **The recipe hub (`components/recipes-hub/*`)** — `RecipeHub` is what the Foods page's "New
   recipe" button opens, in place below the Recipes header (no bottom sheet, and since U15 no morph
   out of the button: the button stays put, shows it is open, and closes the hub; the hub grows and
@@ -334,7 +335,7 @@ call or a device store)
   catalog matches, the coach's composed meals, a log confirmation, or a photo result reusing
   `PhotoResult`. All of it reads from the local plan/catalog or the network, so the gallery does not
   mount these live; this entry is the authoritative description until it does.
-- **Settings › Water (`components/settings/WaterSection.tsx`)** — the unit every water readout uses
+- **Settings › Food & water › Water (`components/settings/WaterSection.tsx`)** — the unit every water readout uses
   (oz / cup / ml) and the daily goal, auto from body weight or the account's own per-day-type goal;
   already in `tests/cards/manifest.ts`, unaffected by this pass's gallery additions.
 - **Unread weekly review (`components/ui/UnreadDot.tsx`, `components/coach/unread-threads.ts`,

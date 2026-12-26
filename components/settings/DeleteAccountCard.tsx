@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Button from "@/components/ui/Button";
 import ConfirmSheet from "@/components/ui/ConfirmSheet";
 import Field from "@/components/ui/Field";
@@ -13,6 +13,7 @@ import { eraseDeletedAccountHere } from "@/lib/device/erase";
 import { downloadExport } from "@/lib/export-client";
 import { signInAuth } from "@/lib/sign-in-client";
 import { browserClient } from "@/lib/supabase/client";
+import OnPage from "./OnPage";
 import { CAPTION } from "./settings-styles";
 
 export const DELETED_ITEMS = [
@@ -40,6 +41,9 @@ export default function DeleteAccountCard() {
     void readAccountDeletionEnabled(account).then((on) => { if (live) setEnabled(on); }, () => {});
     return () => { live = false; };
   }, [account]);
+  // The button and the form take each other's place, and focus goes with them.
+  const open = stage !== "idle", wasOpen = useRef(false), start = useRef<HTMLButtonElement>(null), title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (wasOpen.current !== open) { wasOpen.current = open; (open ? title : start).current?.focus(); } }, [open]);
   if (!enabled || !account) return null;
 
   const busy = stage === "deleting" || stage === "leaving";
@@ -66,12 +70,12 @@ export default function DeleteAccountCard() {
     void dl.run(async () => { await downloadExport(account, "meals", "", ""); await downloadExport(account, "progress", "", ""); })
       .then((o) => { if (!o.ok) setDlFailed(true); });
   };
-  return <section aria-label="Delete account" className="flex flex-col gap-3 p-4">
+  return <section aria-label="Delete account" className="flex flex-col gap-3 py-3">
     {stage === "idle" ? <div className="flex items-center justify-between gap-3">
       <p className={`m-0 min-w-0 ${CAPTION}`}>Delete your account and everything in it.</p>
-      <Button variant="secondary" size="sm" className="shrink-0" onClick={() => { setStage("explain"); setError(null); }}>Delete account</Button>
+      <Button ref={start} variant="secondary" size="sm" className="shrink-0" onClick={() => { setStage("explain"); setError(null); }}>Delete account</Button>
     </div> : <div className="flex flex-col gap-3">
-      <h3 className="m-0 text-heading-sm text-charcoal">Delete account</h3>
+      <h3 ref={title} tabIndex={-1} className="m-0 text-heading-sm text-charcoal outline-none">Delete account</h3>
       <p className="m-0 text-caption font-normal text-graphite">This deletes your account for good. It cannot be undone. We delete:</p>
       <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-caption font-normal text-graphite">
         {DELETED_ITEMS.map((i) => <li key={i}>{i}</li>)}</ul>
@@ -96,8 +100,8 @@ export default function DeleteAccountCard() {
       {error && <Notice tone="error" title={error} />}
       {stage === "leaving" && <p role="status" className="m-0 text-caption text-graphite">Account deleted. Signing out…</p>}
     </div>}
-    {stage === "confirm" && <ConfirmSheet title="Delete your account?" destructive confirmLabel="Delete forever"
+    {stage === "confirm" && <OnPage><ConfirmSheet title="Delete your account?" destructive confirmLabel="Delete forever"
       onConfirm={() => void remove()} onCancel={() => setStage("explain")}>
-      Your account and everything in it are deleted for good. This cannot be undone.</ConfirmSheet>}
+      Your account and everything in it are deleted for good. This cannot be undone.</ConfirmSheet></OnPage>}
   </section>;
 }

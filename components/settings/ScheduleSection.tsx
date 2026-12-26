@@ -1,13 +1,13 @@
 "use client";
 import { useRef, useState } from "react";
 import Button from "@/components/ui/Button";
+import Disclosure from "@/components/ui/Disclosure";
 import { useButtonStatus } from "@/components/ui/useButtonStatus";
 import { ICS_FILENAME, generateMealPlanIcs, icsBlob, icsDataUri } from "@/lib/ics";
 import type { Settings, SlotId, Store } from "@/lib/types";
 import MealCountCard from "./MealCountCard";
 import MealReminders from "./MealReminders";
-import SettingsSection from "./Section";
-import { CAPTION, CARD_TITLE, ROW_TITLE } from "./settings-styles";
+import { CAPTION, ROW_TITLE } from "./settings-styles";
 import { APP_CALENDAR_NAME } from "@/lib/brand";
 import { slotListFor } from "@/lib/plan";
 
@@ -39,16 +39,15 @@ export default function ScheduleSection({ shiftMinutes, slotTimes, timeZone, mea
   const later = useRef<HTMLButtonElement>(null);
   const zone = timeZone === undefined ? "Not loaded yet" : timeZone?.trim() || "No time zone saved yet";
   const addCal = async () => setCal(await shareOrDownloadCalendar(generateMealPlanIcs({ shiftMinutes, slotTimes, ...layout })));
-  return <SettingsSection anchor="schedule" title="Schedule & reminders">
+  return <>
     <MealCountCard shiftMinutes={shiftMinutes} slotTimes={slotTimes} mealsPerDay={mealsPerDay}
       activeTargetProfile={activeTargetProfile} store={store} onMealsPerDayChange={onMealsPerDayChange} />
-    <section className="shell" aria-label="Meal times"><div className="surface flex flex-col gap-4 p-4">
-      <div className="flex flex-col gap-1">
-        <h3 id="whole-day-shift-label" className={`m-0 ${CARD_TITLE}`}>Shift the whole day</h3>
-        <p className={`m-0 ${CAPTION}`}>Move every slot at once when your schedule changes.</p>
-      </div>
+    <section aria-label="Meal times" className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-4">
-        <output aria-live="polite" className={ROW_TITLE}>{shiftLabel}</output>
+        <div className="flex min-w-0 flex-col">
+          <h3 id="whole-day-shift-label" className={`m-0 ${ROW_TITLE}`}>Shift the whole day</h3>
+          <output aria-live="polite" className={CAPTION}>{shiftLabel}</output>
+        </div>
         <div role="group" aria-labelledby="whole-day-shift-label" className="well inline-flex shrink-0 p-1">
           <div className="flex items-center">
             <button type="button" aria-label="Shift the day earlier" onClick={() => onShiftChange(shiftMinutes - SHIFT_STEP)}
@@ -59,32 +58,24 @@ export default function ScheduleSection({ shiftMinutes, slotTimes, timeZone, mea
         </div>
       </div>
       {shiftMinutes !== 0 && <Button variant="ghost" size="sm" onClick={() => { onShiftChange(0); later.current?.focus({ preventScroll: true }); }} className="-ml-3 self-start">Reset to on schedule</Button>}
-      <div className="flex flex-col gap-1 pt-2">
-        <h3 className={`m-0 ${ROW_TITLE}`}>One slot&rsquo;s own time</h3>
-        <p className={`m-0 ${CAPTION}`}>Applied after your whole-day shift.</p>
-      </div>
-      <ul className="m-0 flex list-none flex-col p-0">
-        {slotListFor("rest", layout).map((id, i, slots) => {
-          const label = `Meal ${i + 1}`;
-          return <li key={id} className={`flex items-center justify-between gap-3 py-2 ${i === slots.length - 1 ? "" : "border-b border-hairline"}`}>
-            <label id={`slot-label-${id}`} tabIndex={-1} htmlFor={`slot-time-${id}`} className={`min-w-0 flex-1 outline-none ${ROW_TITLE}`}>{label}</label>
-            <div className="flex shrink-0 items-center gap-2">
-              <input id={`slot-time-${id}`} type="time" aria-label={`${label} time`} value={slotTimes[id] ?? ""}
-                onChange={(e) => onSlotTimeChange(id, e.target.value || null)} className="well tap min-h-11 px-3 text-caption text-charcoal" />
-              {slotTimes[id] && <Button variant="ghost" size="sm" aria-label={`Clear ${label} override`} onClick={() => {
-                onSlotTimeChange(id, null); document.getElementById(`slot-label-${id}`)?.focus({ preventScroll: true });
-              }}>Clear</Button>}
-            </div>
-          </li>;
-        })}
-      </ul>
-      <div className="flex flex-col gap-1 border-t border-hairline pt-4">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-          <h3 className={`m-0 ${ROW_TITLE}`}>Time zone</h3>
-          <span className="min-w-0 break-words text-caption text-charcoal">{zone}</span>
-        </div>
-        <p className={`m-0 ${CAPTION}`}>Saved to your account. Reminders in your calendar follow your phone&rsquo;s own clock.</p>
-      </div>
+      <Disclosure variant="row" heading={3} divider title="Give one meal its own time" defaultOpen={Object.keys(slotTimes).length > 0}>
+        <p className={`m-0 ${CAPTION}`}>Your whole-day shift moves this time too.</p>
+        <ul className="m-0 flex list-none flex-col p-0">
+          {slotListFor("rest", layout).map((id, i, slots) => {
+            const label = `Meal ${i + 1}`;
+            return <li key={id} className={`flex items-center justify-between gap-3 py-2 ${i === slots.length - 1 ? "" : "border-b border-hairline"}`}>
+              <label id={`slot-label-${id}`} tabIndex={-1} htmlFor={`slot-time-${id}`} className={`min-w-0 flex-1 outline-none ${ROW_TITLE}`}>{label}</label>
+              <div className="flex shrink-0 items-center gap-2">
+                <input id={`slot-time-${id}`} type="time" aria-label={`${label} time`} value={slotTimes[id] ?? ""}
+                  onChange={(e) => onSlotTimeChange(id, e.target.value || null)} className="well tap min-h-11 px-3 text-caption text-charcoal" />
+                {slotTimes[id] && <Button variant="ghost" size="sm" aria-label={`Clear ${label} override`} onClick={() => {
+                  onSlotTimeChange(id, null); document.getElementById(`slot-label-${id}`)?.focus({ preventScroll: true });
+                }}>Clear</Button>}
+              </div>
+            </li>;
+          })}
+        </ul>
+      </Disclosure>
       <MealReminders plan={{ shiftMinutes, slotTimes, ...layout }} />
       <div className="flex flex-col gap-1 border-t border-hairline pt-4">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -92,9 +83,10 @@ export default function ScheduleSection({ shiftMinutes, slotTimes, timeZone, mea
           <Button variant="secondary" size="sm" status={btn.status} confirmLabel={cal === "shared" ? "Shared" : "Downloaded"}
             onClick={() => void btn.run(addCal).then((r) => { if (!r.ok && isCancel(r.error)) btn.reset(); })}>Add to Calendar</Button>
         </div>
-        <p className={`m-0 ${CAPTION}`}>{cal === "idle" ? "Add your meal times to your calendar so reminders work when the app is closed."
+        <p className={`m-0 ${CAPTION}`}>{cal === "idle" ? "Reminds you before each meal, also when the app is closed. Follows your phone’s own clock."
           : `${cal === "shared" ? "Shared" : "Downloaded"}. Open it and tap Add All.`}</p>
+        <p className={`m-0 ${CAPTION}`}>Time zone of your account: <span className="break-words text-charcoal">{zone}</span></p>
       </div>
-    </div></section>
-  </SettingsSection>;
+    </section>
+  </>;
 }

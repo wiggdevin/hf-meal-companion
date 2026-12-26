@@ -24,7 +24,7 @@ describe("Settings action feedback", () => {
     let saved: Settings = settings;
     return render(<TargetsSection settings={settings} onProfileChange={(edit) => {
       const patch = patchOf(edit, saved); saved = { ...saved, ...patch }; return onChange(patch);
-    }}>{null}</TargetsSection>);
+    }} onEditDetails={() => {}} />);
   };
   const tapDay = (day = "Friday") => fireEvent.click(screen.getByRole("button", { name: `Training day ${day}` }));
   const deferred = () => { let go!: () => void; const p = new Promise<void>((r) => { go = r; }); return { p, go }; };
@@ -69,7 +69,7 @@ describe("Settings action feedback", () => {
         const n = sent.length; sent[n] = patch.trainingWeekdays; await gates[n].p;
         if (n === 3) throw new Error("offline");
         setCur((c) => ({ ...c, ...patch }));
-      }}>{null}</TargetsSection>;
+      }} onEditDetails={() => {}} />;
     }
     render(<Host />);
     const on = () => screen.getAllByRole("button", { name: /^Training day / })
