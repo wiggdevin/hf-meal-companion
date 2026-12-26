@@ -6,6 +6,7 @@ import { intentEvent, recordCoachIntentEvent } from "@/lib/server/coach-intent-t
 import { afterResponse, beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
 import type { Started, ThreadHistory } from "@/lib/server/coach-turn/setup";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
+import { remindersOn } from "@/lib/server/vapid";
 import { localAvoidCommand } from "@/lib/profile/local-avoid-command";
 
 export function foodMentions(message: string): string[] | undefined {
@@ -47,7 +48,7 @@ export async function readIntent(turn: OpenTurn, started: Started) {
   });
   let intentReason: IntentFallbackReason = structuredPlan ? "none" : intentResult === null ? "jev_down" : intentFallbackReason(intentResult, question);
   // Only the model reads what a question is about, and only it sets a reminder ("remind me to log my lunch at 1"), so the fast path does not answer these.
-  if (intentReason === "none" && !structuredPlan && (question !== req.text || asksForReminder(question))) intentReason = "clarifying";
+  if (intentReason === "none" && !structuredPlan && (question !== req.text || (remindersOn() && asksForReminder(question)))) intentReason = "clarifying";
   if (!structuredPlan && clarifying && (localAvoidCandidate || intentReason === "none")) intentReason = "clarifying";
   return { history, intentResult, intentMs, structuredPlan, intentReason, recordIntent, ...(localAvoid ? { localAvoid } : {}) };
 }

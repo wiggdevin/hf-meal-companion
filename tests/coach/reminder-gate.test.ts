@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CoachActionInput } from "@/lib/coach/actions";
-import { gateReminders, NO_TIME, NOT_SET, reminderReply, REMINDERS_OFF, TOO_LATE, WHOSE_WORDS, type ReminderTurn } from "@/lib/server/coach-turn/reminder-gate";
+import { asksAbout, gateReminders, IN_SETTINGS, NO_TIME, NOT_SET, reminderReply, REMINDERS_OFF, TOO_LATE, WHOSE_WORDS, type ReminderTurn } from "@/lib/server/coach-turn/reminder-gate";
 
 const TODAY = "2026-09-18", WATER = { kind: "log_water", date: TODAY, ml: 250 } as unknown as CoachActionInput;
 const chicken = { kind: "set_reminder", text: "Take the chicken out", time: "17:00", date: TODAY } as const;
@@ -23,6 +23,23 @@ describe("the gate for a reminder from a chat", () => {
     expect(gateReminders(turn({ ...asked, question: "5 pm" })).actions).toEqual([chicken]);
     refused({ ...asked, coachSaid: "Your chicken is 170 g.", question: "I ate at 5" , actions: [chicken] }, NOT_SET, /did not ask/);
   });
+  it("takes an answer to its own lines, and no other answer", () => {
+    const after = (coachSaid: string, question = "5 pm") => gateReminders(turn({ earlier: ["remind me to take the chicken out"], coachSaid, question })).actions.length;
+    for (const line of [NOT_SET, NO_TIME, `Your lunch is at 1. ${WHOSE_WORDS}`, TOO_LATE, "Tell me what time, and I'll set it.", "What time should I remind you? Any time works.", "Shall I set it for 5 pm?"]) expect(after(line), line).toBe(1);
+    for (const line of ["Which meal?", "Rice and chicken. Shall I log it?", "Your chicken is 170 g."]) expect(after(line), line).toBe(0);
+    expect(after("Shall I set it for 5 pm?", "no, forget it")).toBe(0);
+    expect(asksAbout(null)).toBe(false);
+  });
+  it("sets none for words that only name one", () => {
+    for (const question of ["My alarm goes off at 5 and I skip breakfast", "That reminded me, the chicken was out at 5"]) refused({ question, reply: "Good to know." }, NOT_SET, /did not ask/);
+  });
+  it("makes no second one out of a change, and claims none", () => {
+    for (const question of ["cancel my 5 pm reminder", "change my chicken reminder from 4 to 5"]) {
+      expect(gateReminders(turn({ question, actions: [WATER, chicken], reply: "Ok." }))).toEqual({ actions: [WATER], refusal: IN_SETTINGS });
+      expect(gateReminders(turn({ question, actions: [], reply: "I've cancelled your 5 pm reminder." }))).toEqual({ actions: [], refusal: IN_SETTINGS });
+    }
+    expect(gateReminders(turn({ question: "cancel my 4 pm reminder and remind me at 5 to take the chicken out" })).actions).toEqual([chicken]);
+  });
   it("sets none that nobody asked for", () => {
     refused({ actions: [chicken, WATER], question: "log 250 ml of water", reply: "Logged 250 ml. I'll remind you at 5 to take the chicken out." }, NOT_SET, /did not ask/);
     refused({ actions: [chicken, WATER], question: "log 250 ml of water", reply: "Logged 250 ml." }, undefined);
@@ -37,11 +54,17 @@ describe("the gate for a reminder from a chat", () => {
   });
   it("takes no words that they did not say, but takes what they point at", () => {
     const text = "Take 500 g of chicken out";
-    refused({ actions: [{ ...chicken, text }] }, WHOSE_WORDS, /did not say: 500, g\./);
+    refused({ actions: [{ ...chicken, text }] }, WHOSE_WORDS, /missing: 500, g\./);
     const pointed = { question: "remind me about that at 5", actions: [{ ...chicken, text: "Marinate the tofu" }] };
     refused(pointed, WHOSE_WORDS, /marinate, tofu/);
     expect(gateReminders(turn({ ...pointed, coachSaid: "Marinate the tofu for an hour first." })).actions).toHaveLength(1);
     expect(gateReminders(turn({ ...pointed, about: "Marinated tofu bowl" })).actions).toHaveLength(1);
+  });
+  it("takes no amount from the clock, an old message or the coach", () => {
+    const pills = (text: string, over: Partial<ReminderTurn> = {}) => refused({ question: "remind me to take my insulin this evening at 8", earlier: ["log 40 g of rice"], actions: [{ ...chicken, text, time: "20:00" }], ...over }, WHOSE_WORDS, /missing/);
+    pills("Take 8 insulin"); pills("Take 40 insulin"); pills("Do not take my insulin"); pills("Take all my insulin");
+    pills("Take 5 g of insulin", { coachSaid: "Take 5 g of creatine." });
+    pills("Take 5 g of creatine", { question: "remind me about that at 8", coachSaid: "Take 5 g of creatine." });
   });
   it("sets none for a moment that is over", () => {
     refused({ time: "17:00", actions: [chicken] }, TOO_LATE, /it is 17:00 on 2026-09-18 now/);

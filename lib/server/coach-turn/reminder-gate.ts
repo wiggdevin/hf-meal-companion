@@ -1,7 +1,9 @@
 /** A reminder is set only when the person asked for one, in their own words, and for a moment that is still to come (docs/specs/reminders.md). What the reply says about it is written here, from what is set. */
 import { isoDays } from "@/lib/coach/actions/set-reminder";
 import type { CoachActionInput } from "@/lib/coach/actions";
-import { asksForReminder, isPlainReminder, pointsAtSomething, promisesReminder, saysAgain, saysWhen, speaksOfHarm, withoutReminderTalk, wordsNobodySaid } from "@/lib/coach/reminder-ask";
+import { asksForReminder, asksToChange, declines, isPlainReminder, pointsAtSomething, speaksOfHarm, wordsNobodySaid } from "@/lib/coach/reminder-ask";
+import { claimsChange, promisesReminder, withoutPromises, withoutReminderTalk } from "@/lib/coach/reminder-reply";
+import { saysAgain, saysWhen } from "@/lib/coach/reminder-time";
 import { sourceIn } from "@/lib/coach/source";
 import type { TurnStep } from "@/lib/coach/turn";
 import { whenOf } from "@/lib/reminders/types";
@@ -30,27 +32,35 @@ export const NOT_SET = "I have not set a reminder. Tell me what to remind you of
 export const NO_TIME = "When should I remind you?";
 export const WHOSE_WORDS = "I have not set a reminder yet. What should it say? I use your own words.";
 export const TOO_LATE = "I have not set a reminder, because that time is over. When should it come?";
+export const IN_SETTINGS = "I cannot change or delete a reminder here. You can delete it in Settings › Reminders, and then ask me for a new one.";
+export const NOT_THIS = "I have not set a reminder for this.";
 const isSet = (action: CoachActionInput): action is SetInput => action.kind === "set_reminder";
 
+/** The coach just asked them about a reminder, so what they write now can be the answer. */
+export const asksAbout = (coachSaid: string | null): boolean => coachSaid !== null && ([NOT_SET, NO_TIME, WHOSE_WORDS, TOO_LATE].some((line) => coachSaid.includes(line))
+  || (/\?|\b(?:tell|give) me\b/i.test(coachSaid) && /\b(?:remind\w*|what time|when|which (?:day|time)|set (?:it|one))\b/i.test(coachSaid)));
+
 export function gateReminders(turn: ReminderTurn): ReminderVerdict {
-  const { question, earlier, coachSaid, about, reply, today, time } = turn;
-  const asked = turn.actions.filter(isSet), others = turn.actions.filter((action) => !isSet(action)), promised = promisesReminder(reply);
-  if (!asked.length && !promised) return { actions: others };
+  const { question, earlier, coachSaid, about, reply, today, time } = turn, recent = earlier.slice(-3).reverse();
+  const asks = asksForReminder(question), answers = !asks && asksAbout(coachSaid) && recent.some(asksForReminder) && !declines(question);
+  const asked = turn.actions.filter(isSet), others = turn.actions.filter((action) => !isSet(action)), promised = promisesReminder(reply, asks || answers), changed = claimsChange(reply);
+  if (!asked.length && !promised && !changed) return { actions: others };
   const wrong = (refusal: string, why: string): ReminderVerdict =>
     turn.final ? { actions: others, refusal } : { actions: others, refusal, correction: `SYSTEM: ${why} Reply again with the whole final.` };
   if (!turn.on) return { actions: others, refusal: REMINDERS_OFF };
-  // They ask for one now, or they answer a question about the one that they asked for.
-  const recent = earlier.slice(-3), wanted = asksForReminder(question) || (/\?\s*$/.test(coachSaid?.trim() ?? "") && recent.some(asksForReminder));
-  if (!wanted) return promised ? wrong(NOT_SET, "They did not ask for a reminder, so set none and promise none.") : { actions: others };
+  // The new time of an old reminder would make a second one.
+  if (!asks && (changed || asksToChange(question))) return { actions: others, refusal: IN_SETTINGS };
+  if (!asks && !answers) return promised || /\b(?:remind|forget|alarm|alert|notif)/i.test(question) ? wrong(NOT_SET, "They did not ask for a reminder, so set none and promise none.") : { actions: others };
   if (!asked.length) return wrong(NOT_SET, "Your reply promised a reminder, but `actions` has no set_reminder. Send it when they named a time. Otherwise ask for the time and promise nothing.");
-  if (![question, ...recent].some(saysWhen)) return wrong(NO_TIME, "They named no time. Set no reminder and ask when it should come.");
-  if (asked.some(({ weekdays }) => weekdays?.length) && ![question, ...recent].some(saysAgain)) {
+  // "Remind me about that" and "can you remind me?" are about the message before.
+  const request = [question, ...(answers ? recent : pointsAtSomething(question) || question.trim().split(/\s+/).length < 6 ? recent.slice(0, 1) : [])];
+  if (!request.some(saysWhen)) return wrong(NO_TIME, "They named no time. Set no reminder and ask when it should come.");
+  if (asked.some(({ weekdays }) => weekdays?.length) && !request.some(saysAgain)) {
     return wrong(NOT_SET, "They asked for it once. Send the date and leave weekdays empty.");
   }
-  const pointed = [question, ...recent.slice(-1)].some(pointsAtSomething);
-  const said = [question, ...earlier, ...(pointed ? [coachSaid ?? "", about ?? ""] : [])];
-  const unsaid = [...new Set(asked.flatMap(({ text }) => wordsNobodySaid(text, said)))];
-  if (unsaid.length) return wrong(WHOSE_WORDS, `A reminder has their own words only, and they did not say: ${unsaid.join(", ")}.`);
+  const said = [question, ...earlier, ...(request.slice(0, 2).some(pointsAtSomething) ? [coachSaid ?? "", about ?? ""] : [])];
+  const unsaid = [...new Set(asked.flatMap(({ text }) => wordsNobodySaid(text, said, request)))];
+  if (unsaid.length) return wrong(WHOSE_WORDS, `A reminder has their own words only. These are not theirs, or they are missing: ${unsaid.join(", ")}.`);
   if (asked.some((one) => one.date !== undefined && `${one.date} ${one.time}` <= `${today} ${time}`)) {
     return wrong(TOO_LATE, `That time is over: it is ${time} on ${today} now. Send the next time that they can mean, or ask them.`);
   }
@@ -78,8 +88,17 @@ export function reminderGuidance({ question, clock }: OpenTurn, earlier: readonl
 /** Runs on the last step of the model, before anything is checked or saved. Changes its actions and its words. */
 export async function settleReminders(turn: OpenTurn, env: ModelEnv, state: ModelState, step: Extract<TurnStep, { kind: "final" }>, mayRetry: boolean): Promise<"retry" | "go on"> {
   const { question, clock, req, admin, userId } = turn, now = nowOf(clock);
-  // Words like these need an answer from a person, never a line of ours.
-  if (speaksOfHarm(question)) { step.actions = step.actions?.filter((action) => !isSet(action)); return "go on"; }
+  // Words like these need more than a line of ours, so what the coach says stays.
+  if (speaksOfHarm(question)) {
+    if (!step.actions?.some(isSet) && !promisesReminder(step.text)) return "go on";
+    if (mayRetry && !state.reminderCorrected) {
+      state.reminderCorrected = true; state.transcript.push("SYSTEM: Set no reminder for this and promise none. Answer what they wrote. Reply again with the whole final.");
+      return "retry";
+    }
+    step.actions = step.actions?.filter((action) => !isSet(action));
+    step.text = [withoutPromises(step.text), NOT_THIS].filter(Boolean).join(" ");
+    return "go on";
+  }
   const { actions, correction, refusal } = gateReminders({ ...now, actions: step.actions ?? [], reply: step.text, question, earlier: env.earlier ?? [],
     coachSaid: env.lastCoachMessage ?? null, about: sourceIn(req.text)?.title ?? null, on: remindersOn(), final: !mayRetry || state.reminderCorrected });
   if (correction) { state.reminderCorrected = true; state.transcript.push(correction); return "retry"; }
@@ -87,6 +106,7 @@ export async function settleReminders(turn: OpenTurn, env: ModelEnv, state: Mode
   const set = actions.filter(isSet);
   if (!set.length && !refusal) return "go on";
   let line = refusal;
+  if (refusal) state.reminderRefused = refusal;
   if (set.length) {
     const phones = await beforeDeadline(() => lookAtDevices(admin, userId, null).then(({ others }) => others), turn.replyDeadlineAt)
       .catch((error: unknown) => { console.error("coach reminder phones failed", { error: errMsg(error) }); return null; });
@@ -94,6 +114,6 @@ export async function settleReminders(turn: OpenTurn, env: ModelEnv, state: Mode
   }
   const plain = isPlainReminder(question);
   if (plain) step.suggestions = [];
-  step.text = [plain ? "" : withoutReminderTalk(step.text), line].filter(Boolean).join(" ");
+  step.text = [withoutReminderTalk(step.text, question, plain), line].filter(Boolean).join(" ");
   return "go on";
 }

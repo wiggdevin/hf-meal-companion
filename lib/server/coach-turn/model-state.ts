@@ -36,7 +36,7 @@ export type ModelState = {
   rules: RulesStamp | null | undefined; actionClarifications: string[]; recipeRefusals: string[]; logPolicyNotices: string[];
   claimCorrectionRequested: boolean; refusalCorrectionRequested: boolean; abortCorrectionRequested: boolean;
   claimWithoutAction: boolean; replyClaimDropped: boolean; groundingLate: boolean;
-  reminderCorrected: boolean; /** What the reply says about the reminders that are set. */ reminderSaid: string | null;
+  reminderCorrected: boolean; /** What the reply says about the reminders that are set, or why none is. */ reminderSaid: string | null; reminderRefused: string | null;
   lookupSources: LookupSource[]; suggestMessage: string | null; used: number; modelMs: number; groundMs: number;
   evidence: EvidenceByName; replyScan: { text: string; scan: Promise<ReplyScan> } | null;
 };
@@ -47,7 +47,7 @@ export const newModelState = (transcript: string[], preGroundMs: number): ModelS
   step: { kind: "abort", reason: "empty_tool_step" }, actions: [], rules: undefined,
   actionClarifications: [], recipeRefusals: [], logPolicyNotices: [],
   claimCorrectionRequested: false, refusalCorrectionRequested: false, abortCorrectionRequested: false,
-  claimWithoutAction: false, replyClaimDropped: false, groundingLate: false, reminderCorrected: false, reminderSaid: null,
+  claimWithoutAction: false, replyClaimDropped: false, groundingLate: false, reminderCorrected: false, reminderSaid: null, reminderRefused: null,
   lookupSources: [], suggestMessage: null, used: 0, modelMs: 0, groundMs: preGroundMs, evidence: {}, replyScan: null,
 });
 

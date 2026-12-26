@@ -44,8 +44,9 @@ export const setReminder: ActionSpec<Types> = {
     "    remember, short and in their own words, with no amount, food or reason that they did not",
     "    say. time is HH:MM on their clock: work out \"in 20 minutes\" from the time now. date is one",
     "    day. One that comes again has weekdays (0 is Sunday) and no date; every day is",
-    "    [0,1,2,3,4,5,6]. When they named no time, ask for it. They see, change and delete their",
-    "    reminders in Settings › Reminders.",
+    "    [0,1,2,3,4,5,6]. For every other day, every 2 hours or once a month, say that it can come",
+    "    once or on days of the week. When they named no time, ask for it. You cannot change or",
+    "    delete one: they delete it in Settings › Reminders and ask you for a new one.",
   ] },
   example: { rank: 126, lines: (ctx) => [
     '  User: "remind me to take the chicken out at 5"',
