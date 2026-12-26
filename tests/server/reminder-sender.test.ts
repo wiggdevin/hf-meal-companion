@@ -62,7 +62,7 @@ describe("a phone that takes no more", () => {
 describe("many at once", () => {
   const many = (count: number) => setUp(...Array.from({ length: count }, (_, n) => due(A, `r${n}`)));
   it("takes them 40 at a time until none is left", async () => { many(90); expect(await run()).toMatchObject({ sent: 90 }); expect(takes).toEqual([40, 40, 40]); expect(new Set(Object.values(results()))).toEqual(new Set(["sent"])); });
-  it("takes no more after 30 seconds, and leaves them for the next minute", async () => { many(90); vi.mocked(deliver).mockImplementation(async () => { clock += 400; return "sent"; }); expect(await run()).toMatchObject({ sent: 40 }); expect(waiting).toHaveLength(50); });
+  it("takes no more after 25 seconds, and leaves them for the next minute", async () => { many(90); vi.mocked(deliver).mockImplementation(async () => { clock += 325; return "sent"; }); expect(await run()).toMatchObject({ sent: 40 }); expect(waiting).toHaveLength(50); });
   it("says that it failed when the phones cannot be read", async () => { broken = (state) => state.table === "notification_devices"; setUp(due(A, "one")); expect(await run()).toMatchObject({ failed: 1 }); expect(results()).toEqual({ "A one": "failed" }); });
 });
 

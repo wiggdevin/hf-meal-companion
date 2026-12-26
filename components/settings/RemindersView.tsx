@@ -7,7 +7,7 @@ import EmptyState from "@/components/ui/EmptyState";
 import Notice from "@/components/ui/Notice";
 import { ASSISTANT_NAME } from "@/lib/brand";
 import { accountHandle } from "@/lib/device/account";
-import { remindersRequest } from "@/lib/reminders/phone";
+import { remindersRequest } from "@/lib/reminders/request";
 import { whenOf, type Reminder, type ReminderResult, type RemindersAnswer, type ReminderSetStatus } from "@/lib/reminders/types";
 import { localIsoDate } from "@/components/dock/chat-scope";
 import ReminderPhone from "./ReminderPhone";
