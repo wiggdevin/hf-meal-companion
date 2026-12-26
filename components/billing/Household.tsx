@@ -104,6 +104,7 @@ export default function Household() {
       {code && <Field id="household-new-code" label="Invitation code" readOnly value={code} onFocus={(e) => e.target.select()}
         hint="Copy it now and pass it on yourself: we do not send it or show it again. It works once, within seven days, for the account with that address." />}
     </>}
+    {view.role === "member" && view.ownPlan && <p className={`m-0 ${CAPTION}`}>You also pay for a household plan of your own. To give out its seats, leave this household first.</p>}
     {view.role === "member" && <Button block disabled={busy !== null} onClick={() => ask({ title: "Leave this household?", label: "Leave",
       text: "The access from this seat ends now. A membership of your own stays.", change: { action: "leave" } })}>Leave the household</Button>}
     {view.role === "payer" && view.members.length + view.invitations.length > 0 && <Button block variant="tertiary" disabled={busy !== null} onClick={() => ask({ title: "Close this household?", label: "Close",

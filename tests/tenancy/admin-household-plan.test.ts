@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { hasSeatFeature, type HouseholdView } from "@/lib/server/household/entitlements";
+import { readMembership } from "@/lib/server/billing/entitlements";
 import { BUYER, DAY, fakeStripe } from "../membership/fixtures/stripe";
 import { HAS_DB, LOCAL_READY, accountSnapshot, adminClient, authReq, cronReq, mustInsert, resetRateLimits, runSql, setLocalPublicEnv, type LocalAccount }
   from "./_admin-canary-helpers";
@@ -96,7 +97,7 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("a household plan (canary)", () => {
     const before = accountSnapshot(b.id);
     expect([await opens(payer), await opens(b), await opens(stranger)]).toEqual([true, true, false]);
 
-    expect(await view(b)).toEqual({ role: "member", active: true });
+    expect(await view(b)).toEqual({ role: "member", active: true, ownPlan: false });
     const seen = await view(payer) as Payer;
     expect(seen).toMatchObject({ role: "payer", active: true, offer: false, seats: { used: 2, total: 6 }, invitations: [] });
     expect(seen.members).toEqual([{ id: b.id, name: expect.stringMatching(/^.….@/), joinedAt: expect.any(String) }]);
@@ -184,7 +185,7 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("a household plan (canary)", () => {
     one.stripe.refund(one.sub);
     await one.news();
     for (const who of [one.payer, ...one.seats]) expect(await opens(who)).toBe(false);
-    expect(await view(one.seats[0])).toEqual({ role: "member", active: false });
+    expect(await view(one.seats[0])).toEqual({ role: "member", active: false, ownPlan: false });
     expect(await change(one.payer, { action: "invite", email: "guest@example.test" })).toMatchObject({ status: 403 });
 
     const two = await home("b");
@@ -238,6 +239,64 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("a household plan (canary)", () => {
     expect(await joins(c)).toMatchObject({ status: 409, error: "own_household_plan" });
     runSql(`update public.billing_checkouts set state = 'expired' where user_id = '${c.id}'`);
     expect((await joins(c)).status).toBe(200);
+  });
+
+  it("an own plan stops joining until it has ended, whatever its access says and whatever else runs", async () => {
+    const [{ payer: a }, { payer: b, sub, news, stripe }] = [await home(), await home()];
+    const joins = async () => change(b, { action: "accept", code: await invite(a, b) });
+    const mine = `(select id from public.billing_customers where account_id = '${b.id}')`;
+    // Cancelled, its paid time is over, and the provider has not said yet that it ended.
+    runSql(`update public.billing_subscriptions set cancel_at_end = true where customer_id = ${mine};
+      update public.billing_entitlements set valid_until = now() where user_id = '${b.id}'`);
+    expect(await joins()).toMatchObject({ status: 409, error: "own_household_plan" });
+    // A paused household plan behind a single plan that runs.
+    runSql(`update public.billing_subscriptions set state = 'suspended', cancel_at_end = false where customer_id = ${mine};
+      with single as (insert into public.billing_subscriptions (customer_id, provider, mode, subscription_ref, price_ref, tier, state, started_at, provider_updated_at)
+        select id, provider, mode, 'sub_single_' || id, 'price_one', 'individual', 'active', now(), now() from public.billing_customers where account_id = '${b.id}' returning id)
+      insert into public.billing_entitlements (user_id, feature, source_ref, mode, source_kind, valid_from, valid_until)
+        select '${b.id}', 'advanced_reports', id, 'test', 'subscription', now() - interval '1 day', now() + interval '1 day' from single`);
+    expect((await readMembership(admin, b.id)).tier).toBe("individual");
+    expect(await joins()).toMatchObject({ status: 409, error: "own_household_plan" });
+    stripe.finish(sub);
+    await news();
+    expect((await joins()).status).toBe(200);
+  });
+
+  it("a payment page past its end: the provider says whether it was paid, and no answer means no seat", async () => {
+    const { payer: a } = await home();
+    const [b, c, d] = await Promise.all(["b", "c", "d"].map((n) => pool.create(n)));
+    const joins = async (who: LocalAccount) => change(who, { action: "accept", code: await invite(a, who) });
+    const stripe = fakeStripe(PRICE);
+    app.provider = stripe.provider;
+    const late = (who: LocalAccount) => runSql(`update public.billing_checkouts set created_at = now() - interval '26 hours',
+      expires_at = now() - interval '1 hour' where user_id = '${who.id}'`);
+    // Paid, and no event has come.
+    stripe.pay((await buy(b)).url!);
+    late(b);
+    expect(await joins(b)).toMatchObject({ status: 409, error: "own_household_plan" });
+    stripe.down = true;
+    expect(await joins(b)).toMatchObject({ status: 502, error: "provider_unavailable" });
+    stripe.down = false;
+    expect(await view(b)).toMatchObject({ role: "none" });
+    // Never paid.
+    expect((await buy(c)).status).toBe(200);
+    late(c);
+    expect((await joins(c)).status).toBe(200);
+    // The page was never opened, so there is nothing to ask.
+    expect((await buy(d)).status).toBe(200);
+    late(d);
+    runSql(`update public.billing_checkouts set session_ref = null where user_id = '${d.id}'`);
+    stripe.down = true;
+    expect((await joins(d)).status).toBe(200);
+  });
+
+  it("somebody with a seat whose own plan becomes a household plan is told so, and keeps both", async () => {
+    const [{ seats: [b] }, { payer: c }] = [await home("b"), await home()];
+    // As after a change at the provider: the subscription is there, and the seat is too.
+    runSql(`update public.billing_customers set account_id = null where account_id = '${b.id}';
+      update public.billing_customers set account_id = '${b.id}' where account_id = '${c.id}'`);
+    expect(await view(b)).toEqual({ role: "member", active: true, ownPlan: true });
+    expect(await opens(b)).toBe(true);
   });
 
   /** A payer with one seat, and a provider that changes the price of the plan and sends an event. */

@@ -72,7 +72,7 @@ export async function POST(req: Request): Promise<Response> {
         return privateNoStoreJson({ url });
       }
       case "invite": code = (await inviteToSeat(admin, userId, body.email)).secret; break;
-      case "accept": await assertMayJoin(admin, userId); await acceptInvitation(admin, userId, body.code); break;
+      case "accept": await assertMayJoin(admin, userId, configuredProvider); await acceptInvitation(admin, userId, body.code); break;
       case "leave": await leaveHousehold(admin, userId); break;
       case "remove": await removeMember(admin, userId, body.memberId); break;
       case "withdraw": await withdrawInvitation(admin, userId, body.invitationId); break;

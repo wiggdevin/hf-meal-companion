@@ -34,7 +34,7 @@ const EXEMPT: Record<string, Partial<Record<Property, string>>> = {
     identity: "Email provider callback: the signature over the raw body is the credential; 404 while membership is off.",
     rateLimit: "One signature check on a capped body before any database call; a limit would drop genuine bounces and complaints." },
   "app/api/health/oura/callback/route.ts": {
-    identity: "Oura redirects here without a session; identity is the single-use oauth_states row bound to state; limited per IP." },
+    identity: "Oura redirects here, without our account header: the signed-in session must match the account of the single-use oauth_states row; limited per IP." },
   "app/auth/callback/route.ts": {
     identity: "Magic-link landing: the one-time code in the URL is the credential, exchanged for a session; limited per IP." },
   "app/api/foods/world/invitation/route.ts": { rateLimit: "A short per-account read behind the session; no model call, no fan-out." },

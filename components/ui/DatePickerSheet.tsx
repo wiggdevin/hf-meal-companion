@@ -56,7 +56,7 @@ export default function DatePickerSheet({ title, value, min = null, max = null, 
   const [focusDay, setFocusDay] = useState(() => clampDay(draft ?? today, lower, upper));
   const [month, setMonth] = useState(() => focusDay.slice(0, 7));
   const [direction, setDirection] = useState(0), [view, setView] = useState<"days" | "months">("days");
-  const root = useRef<HTMLDivElement>(null), pendingFocus = useRef(false);
+  const body = useRef<HTMLDivElement>(null), pendingFocus = useRef(false);
 
   const outOfRange = (d: string) => (lower !== null && d < lower) || (upper !== null && d > upper);
   const monthOut = (m: string) => (lower !== null && `${m}-${daysInMonth(m)}` < lower) || (upper !== null && `${m}-01` > upper);
@@ -67,12 +67,12 @@ export default function DatePickerSheet({ title, value, min = null, max = null, 
   const commit = (next: string | null) => { onCommit(next); onClose(); };
 
   useEffect(() => {
-    const f = requestAnimationFrame(() => root.current?.querySelector<HTMLButtonElement>('[data-date][tabindex="0"]')?.focus({ preventScroll: true }));
+    const f = requestAnimationFrame(() => body.current?.querySelector<HTMLButtonElement>('[data-date][tabindex="0"]')?.focus({ preventScroll: true }));
     return () => cancelAnimationFrame(f);
   }, []);
   useEffect(() => {
     if (!pendingFocus.current) return; pendingFocus.current = false;
-    root.current?.querySelector<HTMLButtonElement>(`[data-month="${month}"] [data-date="${focusDay}"]`)?.focus();
+    body.current?.querySelector<HTMLButtonElement>(`[data-month="${month}"] [data-date="${focusDay}"]`)?.focus();
   }, [focusDay, month]);
 
   const onGridKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -92,7 +92,7 @@ export default function DatePickerSheet({ title, value, min = null, max = null, 
     if (e.key !== "Escape" && e.key !== "Tab") return;
     e.stopPropagation(); e.nativeEvent.stopImmediatePropagation();
     if (e.key === "Escape") { e.preventDefault(); onClose(); return; }
-    const surface = root.current?.querySelector<HTMLElement>(".sheet-surface");
+    const surface = body.current?.closest<HTMLElement>(".sheet-surface");
     const focusable = Array.from(surface?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []).filter((el) => !el.closest("[inert]"));
     const next = nextTrapFocus(focusable, document.activeElement as HTMLElement | null, e.shiftKey);
     if (next) { e.preventDefault(); next.focus(); }
@@ -110,14 +110,14 @@ export default function DatePickerSheet({ title, value, min = null, max = null, 
   const lens = (layoutId: string, inset: string) => <motion.span aria-hidden="true" layoutId={layoutId}
     className={`day-lens absolute ${inset} inset-y-0`} transition={reduce ? INSTANT : SPRINGS.snappy} />;
 
-  return <div ref={root} inert={!present} aria-hidden={present ? undefined : true} onKeyDown={onKeyDown}>
+  return <div inert={!present} aria-hidden={present ? undefined : true} onKeyDown={onKeyDown}>
     <Sheet title={title} subtitle={draft ? longDate(draft) : "No date chosen"} onClose={onClose}
       footer={<div className="flex gap-2">
         {clearable && <Button variant="quiet" size="lg" className="flex-1" onClick={() => commit(null)}>Clear</Button>}
         <Button variant="primary" size="lg" className={clearable ? "flex-[2]" : "w-full"} disabled={draft === null}
           onClick={() => commit(draft)}>Done</Button>
       </div>}>
-      <div className="flex min-w-0 flex-col gap-2 pb-1">
+      <div ref={body} className="flex min-w-0 flex-col gap-2 pb-1">
         <div className="flex min-w-0 items-center justify-between gap-1">
           <button type="button" aria-label={view === "days" ? "Previous month" : "Previous year"} disabled={!canBack}
             onClick={() => showMonth(view === "days" ? prev : clampMonth(prev, lower, upper))} className={navBtn}>
