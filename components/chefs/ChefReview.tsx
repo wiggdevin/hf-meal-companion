@@ -11,7 +11,7 @@ import Tag, { type TagTone } from "@/components/ui/Tag";
 import { useChefs } from "@/lib/chefs/client";
 import { cleanText } from "@/lib/chefs/form";
 import { CHECK_LABELS, dayText, priceText, serviceText } from "@/lib/chefs/labels";
-import { CHEF_PAGE, checksFor, REPORT_KINDS, type ChefCheck, type CheckKind, type ReviewAction, type ReviewChef, type ReviewList } from "@/lib/chefs/types";
+import { CHEF_MOST, CHEF_PAGE, checksFor, REPORT_KINDS, type ChefCheck, type CheckKind, type ReviewAction, type ReviewChef, type ReviewList } from "@/lib/chefs/types";
 
 /** How to check it. The answer is only as good as the source, so the source is never the chef. */
 const HOW: Record<CheckKind, string> = {
@@ -130,7 +130,9 @@ export default function ChefReview() {
       return <ListRow key={c.id} title={c.listing.name ?? c.liveName ?? "No name yet"} meta={c.listing.city && `${c.listing.city}, ${c.listing.state}`}
         trailing={<Tag tone={tone} size="md">{label}</Tag>} onClick={() => setOpen(c.id)} />;
     })}</div></CardFrame>}
-    {page.data?.more && <Button variant="secondary" block status={page.loading ? "pending" : "idle"} onClick={() => setTake(take + CHEF_PAGE)}>Show more</Button>}
+    {page.data?.more && (take < CHEF_MOST || page.loading
+      ? <Button variant="secondary" block status={page.loading ? "pending" : "idle"} onClick={() => setTake(Math.min(take + CHEF_PAGE, CHEF_MOST))}>Show more</Button>
+      : !page.error && <p className="m-0 px-1 text-caption text-muted">{`These are the ${CHEF_MOST} most urgent ones.`}</p>)}
     {chef && <OneChef key={chef.id} chef={chef} send={page.send} onClose={() => setOpen(null)} />}
   </ChefsPage>;
 }

@@ -11,8 +11,8 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request): Promise<Response> {
   return runPrivateNoStore(async () => {
     const { userId } = await requireUser(req);
-    await enforceRateLimit(`chefs:read:${userId}`, 60, 60);
     assertChefsOpen();
+    await enforceRateLimit(`chefs:read:${userId}`, 60, 60);
     return privateNoStoreJson(await listChefs(adminClient(), userId, chefTake(req)));
   });
 }
@@ -20,8 +20,8 @@ export async function GET(req: Request): Promise<Response> {
 export async function POST(req: Request): Promise<Response> {
   return runPrivateNoStore(async () => {
     const { userId } = await requireUser(req);
-    await enforceRateLimit(`chefs:ask:${userId}`, 30, 60);
     assertChefsOpen();
+    await enforceRateLimit(`chefs:ask:${userId}`, 30, 60);
     const input = await readJson(req, chefAskSchema, 8192);
     // A day's worth for a person who looks around, and far too few to copy the list.
     await enforceRateLimit(`chefs:${input.action}:${userId}`, input.action === "contact" ? 20 : 10, 86_400);
