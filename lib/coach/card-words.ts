@@ -83,11 +83,14 @@ export function readText(text: string): { clauses: string[]; clear: boolean } {
   // Without its punctuation too: "Flat, white".
   const disguised = DISGUISED.test((said.match(/[a-z0-9]+(?:'[a-z]+)*/g) ?? []).join(" "));
   said = said.replace(NUMBER, " ");
-  const clear = !/[^\P{L}a-z]|\d/u.test(said) && !disguised && !/\bPayDay\b/.test(text)
+  // Letters in a circle or a square, and Braille, are read by people only.
+  const clear = !/[^\P{L}a-z]|\d|[\u2800-\u28ff\u{1f110}-\u{1f1ff}]/u.test(said) && !disguised && !/\bPayDay\b/.test(text)
     && (said.match(/\p{Extended_Pictographic}|\p{Regional_Indicator}/gu) ?? []).every((sign) => EMOJI.has(sign));
   const clauses = said.split(/[^a-z' ]+/).map((part) => (part.match(/[a-z]+(?:'[a-z]+)*/g) ?? []).map((w) => SHORT_NAMES[w] ?? w).join(" "));
   return { clauses: clauses.filter(Boolean), clear };
 }
+
+const timesIn = (text: string, name: string) => name ? ` ${text.replace(/ /g, "  ")} `.split(` ${name.replace(/ /g, "  ")} `).length - 1 : 0;
 
 /**
  * The lines to look foods up in, or null when the text cannot be read as words. A name in `checked` needs no lookup, but a longer name
@@ -96,7 +99,9 @@ export function readText(text: string): { clauses: string[]; clear: boolean } {
 export function cardLines(text: string, checked: readonly string[]): CardLine[] | null {
   const { clauses, clear } = readText(text);
   if (!clear) return null;
-  const names = checked.map((name) => readText(name).clauses.join(" ").replace(/'/g, "").split(" ")).filter(([first]) => first);
+  const asRead = (value: string) => readText(value).clauses.join(" ").replace(/'/g, ""), all = asRead(text), said = spoken(text);
+  // The text has to say all of a name: "Gluten-free bread" and "2% milk" read as bread and milk, and say nothing about the bread beside them.
+  const names = checked.filter((name) => timesIn(said, spoken(name)) >= timesIn(all, asRead(name))).map((name) => asRead(name).split(" ")).filter(([first]) => first);
   const lines = clauses.map((clause) => {
     const tokens = clause.split(" ");
     return { tokens, held: names.flatMap((name) => tokens.flatMap((_, from) => name.every((w, i) => tokens[from + i]?.replace(/'/g, "") === w) ? [{ from, through: from + name.length }] : [])) };
@@ -123,6 +128,12 @@ export function namesAround({ tokens }: CardLine, at: number): string[] {
     .filter((gram) => gram.length === n && !joins(gram[0]) && !joins(gram[n - 1])).map((gram) => gram.join(" ")));
 }
 
+/** A checked name together with the food beside it: a "caesar salad" that is fine says nothing about a "chicken caesar salad". */
+export const longerNames = ({ tokens, held }: CardLine): string[] => held.flatMap(({ from, through }) => {
+  const before = tokens.slice(Math.max(0, from - 1), from).filter((word) => !isPlainWord(word)), after = tokens.slice(through, through + 1).filter((word) => !isPlainWord(word)), name = tokens.slice(from, through);
+  return [...(before.length ? [[...before, ...name]] : []), ...(after.length ? [[...name, ...after], [...before, ...name, ...after]] : [])].map((words) => words.join(" "));
+});
+
 /** What a word like "salty" says about a food. */
 const TASTES: Readonly<Record<string, string>> = { alcoholic: "alcohol", salted: "salt", salty: "salt", sugared: "sugar", sugary: "sugar" };
 /** A name or a text as somebody says it, with its numbers, so that both sides read the same: "Grab & Go Mix", "5-Hour Energy", "7UP". "Low-salt" does not name the salt. */
@@ -131,6 +142,11 @@ export const spoken = (value: string): string => fold(value).replace(/[&+]| '?n'
   .split(/[^a-z0-9]+/).filter(Boolean).map((word) => TASTES[word] ?? word).join(" ");
 /** A name by itself, also a short one: "BLT" is the bacon sandwich that a line reads it as. */
 export const spokenName = (name: string): string => SHORT_NAMES[spoken(name)] ?? spoken(name);
+
+const PREPARED = /^(?:baked|boiled|braised|broiled|canned|chopped|cooked|diced|dried|fresh|fried|frozen|grated|grilled|minced|poached|raw|roast|roasted|sauteed|shredded|sliced|smoked|steamed|toasted|uncooked)$/;
+/** The words of a name in one order, without their endings and without the way that the food is cooked: "Milk, 2%" is the 2% milk, and "Shrimp, cooked" is in the grilled shrimp. */
+export const wordKey = (name: string): string => spokenName(name).split(" ").filter((word) => !PREPARED.test(word))
+  .map((word) => word.replace(/(?:ies|ie|y)$/, "i").replace(/(?:es|s|e)$/, "")).sort().join(" ");
 
 /** Every name of two words and more that stands in a text, up to the length of the longest known one. */
 export function spokenNames(text: string, known: ReadonlySet<string>): string[] {
