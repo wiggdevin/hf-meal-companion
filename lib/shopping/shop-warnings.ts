@@ -22,7 +22,7 @@ const USUAL = "regular|normal|standard|traditional|conventional|classic|ordinary
 const FREE = "(?:vegan|gf|[a-z]+[\\s-]free)";
 const CONTACT = any("\\bcross[\\s-]?(?:[–—]\\s?)?conta(?:m\\w*|cts?)\\b", "\\bcontaminat\\w*\\b", "\\btraces?\\b(?!\\s(?:of|minerals?|elements?)\\b)", "\\bcontact\\swith\\s(?!us\\b|me\\b|the\\s(?:skin|eyes)\\b)", "\\btraces?\\sof\\s(?:\\w+\\s)?(?:allergens|other|ingredients)\\b");
 const NEAR = any(
-  `\\b(?:multi|mixed)[\\s-]?(?:use|purpose|product|allergen)\\s(?:${ROOMS})\\b`, `\\b(?:${ROOMS}|${TOOLS})\\s(?:that\\s)?we\\sshare\\b|\\bareas?\\smay\\sbe\\sshared\\b`, `\\b(?:omnivore|conventional)\\s(?:${ROOMS})\\b`, `\\bour\\s(?:kitchen|bakery|facility)\\sdoes\\b`,
+  `\\b(?:multi|mixed)[\\s-]?(?:use|purpose|product|allergen)\\s(?:${ROOMS})\\b`, `\\b(?:${ROOMS}|${TOOLS})\\s(?:that\\s)?we\\sshare\\b|\\bareas?\\smay\\sbe\\sshared\\b`, `\\b(?:omnivore|conventional|normal|regular|ordinary|standard)\\s(?:${ROOMS})\\b`, `\\b(?:${ROOMS})\\s(?:full|loaded)\\s(?:of|with)\\b`, `\\bour\\s(?:kitchen|bakery|facility)\\sdoes\\b`,
   "\\beverything\\b[^.]*\\b(?:one|same)\\s(?:\\w+\\s)?(?:roof|kitchen|space|room|oven|fryer|oil)\\b|\\bfor\\severything\\b|\\b(?:with|next\\sto|alongside|as)\\s(?:everything\\selse|all\\sour)\\b", "\\b(?:clean\\w*|wash\\w*|rins\\w*|saniti[sz]\\w*)\\s(?:\\w+\\s){0,4}between\\b",
   `\\b(?:shared|same|shares?|common|communal|community|mixed)\\s(?:[\\w-]+\\s){0,3}(?:${ROOMS}|${TOOLS})\\b`, "(?<!\\bto\\s|\\bbe\\s)\\b(?:is|are)\\sshared\\b(?!\\swith\\s(?:friends|family|love))", "\\b(?:one|single)\\s(?:fryer|oven|kitchen)\\b", "\\bcommissary\\b|\\bin\\sthe\\sair\\b|\\bhandles?\\s(?:\\w+\\s){0,4}flours\\b|\\bfried\\s(?:together|alongside)\\b|\\bclose\\sproximity\\b|\\bopen\\sto\\sall\\b", "\\bcontains?\\s(?!(?:no|zero)\\b)(?:\\w+\\s)?animal\\b",
   `\\b(?:${ROOMS})\\s(?:is|are)(?:\\snot|n't)\\s(?!big|large|small|shared|fancy|just|only)|(?:\\bnot|n't)\\s(?:(?!your\\b|just\\b|only\\b)\\w+\\s){0,3}(?:all-)?${FREE}\\s(?:${ROOMS}|zone)\\b`,
@@ -41,6 +41,8 @@ const ELSEWHERE = /\bsame\s(?:[\w-]+\s){1,3}(?:used\sin\s(?!our|the|all|other|ev
 const FREE_ROOM = new RegExp(`\\b(?:${ROOMS})\\b[^.]{0,40}?\\b(?:that|which|where|is|are|'s)\\b[^.]{0,30}?(?:\\b(?:100\\s?%|entirely|completely|fully|totally|exclusively|only|everything|always|is|been|certified|makes?|bakes?)|'s|100\\s?%)\\s(?:\\w+\\s){0,2}?${FREE}\\b|(?<!(?:\\bnot|n't|\\bno)\\s(?:\\w+\\s){0,3})\\b(?<!\\bnon[\\s-])(?:dedicated|${FREE}|certified|separate)\\s(?:[\\w-]+\\s){0,3}(?:${ROOMS}|environment|zone|line|equipment|fryer)\\b`, "i");
 /** Nothing is shared, or there is none: "never made on shared equipment", "zero risk of cross contamination", "cross-contamination free". */
 const NONE = /(?:\b(?:no|zero|never|without|free\s(?:of|from)|none\sof|eliminat\w*|nothing|excludes?|not)|n't)\s(?:[\w-]+\s){0,6}?(?:cross|contaminat\w*|traces?|shared|same|allergens?|animal)\b|\bcontaminat\w*[\s-]free\b|\ballergen[\s-]free\b|\bcontaminat\w*\s(?:is|are)\s(?:never|impossible|not)\b|\bforget\sabout\s(?:any\s)?cross/i;
+/** "Makes gluten free and regular bread", "no way to prevent it": no free place, and no word that there is none. */
+const BOTH = new RegExp(`\\b(?:${USUAL})\\s(?:\\w+\\s)?(?:and|or|&)\\s${FREE}\\b|\\b${FREE}(?:,\\s[\\w\\s-]+)?\\s(?:\\w+\\s)?(?:and|or|&)\\s(?:${USUAL}|non-?\\s?\\w+)\\b`, "i"), NO_WAY = /\bno\s(?:\w+\s){0,2}?way\b|(?:\bnot|n't)\s(?:able|have|take|do|control|in\s(?:any\s)?place|free)\b/i;
 /** What a place also makes, when the shop names just that: "also processes tree nuts, milk and soy" says nothing of wheat. */
 const ALLERGEN = "tree\\snuts?|nuts?|peanuts?|milk|dairy|eggs?|soya?(?:beans?)?|wheat|gluten|(?:crustacean\\s)?shellfish|crustaceans|fish|sesame(?:\\sseeds?)?|mustard|celery|lupin|sulphites|sulfites|almonds?|cashews?|walnuts?|pecans?|hazelnuts?|pistachios?|coconut|seeds";
 const ALSO_NAMED = new RegExp(`\\b(?:process|handl|us|contain|pack|produc|manufactur|mak|work|stor)\\w*\\s(?:with\\s|on\\s)?(?:products?\\s(?:with|containing|made\\s(?:with|from))\\s)?((?:(?:${ALLERGEN})(?:,\\s(?:and\\s|or\\s)?|\\s(?:and|or|&|and/or)\\s|/|\\s)?)+)(?:products?|ingredients)?(?:\\stoo|\\sas\\swell)?\\W*$`, "i");
@@ -53,15 +55,17 @@ const COELIAC = /\bco?eliacs?\b/i, ALLERGIC = /\ballerg(?:y|ies|ics?|ens?)\b|\ba
 const FOR_THEM = /\b(?:safe|suitable|great|perfect|good|ideal|certified|approved|accredited|friendly|tested|loved?|designed|(?:made|baked|crafted|developed|perfected|created|are|is|one'?s|just)\s(?:\w+\s)?for|free|without|yes|we'?ve\sgot\syou|finally|not\sonly|enjoy|meets|for\s(?:co?eliacs|those|people|anyone|everyone|kids|children)|rejoice|dream|in\smind|must-have|raves?|endorsed|trusted)\b/i;
 /** "Our celiac founder bakes every batch", "made by celiacs for celiacs", "a treat that celiacs can enjoy". */
 const THEIR_OWN = /\b(?:founders?|founded|owned|owners?|diagnos\w*|created|awareness|community|famil(?:y|ies)|(?:sons?|daughters?|husband|wife|mum|mom|mother|sister|brother)(?:\s(?:has|is|was|with)|\b)|by\s(?:an?\s)?co?eliacs?|co?eliacs?\scan\s(?:\w+\s)?(?:enjoy|eat|have)|(?:as|being|living\swith)\s(?:an?\s|someone\swith\s)?co?eliacs?(?:\sdisease)?|co?eliac\s(?:uk|society|foundation|association|disease\sfoundation|testers)|crossed\sgrain|life|coeliacs\snever|celiacs\snever)\b/i;
-const LESS = /\b(?:less|but|although|though|however|up\sto\syou|own\srisk|careful\w*|instead|should\s(?:order|buy|choose|check|not|stick|avoid)|most\s(?:of|people|co?eliacs?|customers|guests)|mild|ordered|(?:available|baked)\son|version|suggest|reach\sout|working\son|welcome\sto)\b/i, DOUBTS = /\b(?:if|care|symptoms?|some|sometimes|most|many|few|might|may|should|order)\b/i;
+const LESS = /\b(?:less|rather\sthan|but|although|though|however|up\sto\syou|own\srisk|careful\w*|instead|should\s(?:order|buy|choose|check|not|stick|avoid)|most\s(?:of|people|co?eliacs?|customers|guests)|mild|ordered|(?:available|baked)\son|version|suggest|reach\sout|working\son|welcome\sto)\b/i, DOUBTS = /\b(?:if|care|symptoms?|some|sometimes|most|many|few|might|may|should|order)\b/i;
 /** "Allergy friendly", "none of the top 9 allergens", "safe for kids with egg allergies", "for allergens, see ingredients in bold". */
-const NO_ALLERGY = /(?<!(?:\bnot|n't|\bno)\s(?:\w+\s){0,3})\b(?:allergy|allergen)[\s-](?:friendly|free|safe|conscious|aware)\b|\b(?:no|none\sof|zero|free\s(?:of|from)|(?:does|do)(?:\snot|n't)\scontain|without|excludes?|never\s(?:use|contain|add)\w*|contains\s0|left\sout|goodbye\sto|skip|won't\sfind)\s(?:\w+\s){0,6}?allergens\b|\ballerg\w+\sor\snot\b|\bwith\sallergies\sin\smind\b|\bread\son\b|\bno\sworries\b|\b(?:take|taking)\s(?:food\s)?allergies\s(?:very\s)?seriously\b|\bbecause\sof\s\w+\s(?:\w+\s)?allerg|\b(?:donat\w+|test\w*)\b[^.]*\ballerg|\ballergy\sresearch\b|\bparents?\sof\b[^.]*\ballerg|\breduc\w+\sthe\srisk\sof\sallerg|\bdo\snot\suse\s(?:\w+\s){0,6}allergens\b|\bnever\s(?:have\sto\s)?worry\sabout\s(?:\w+\s)?allerg|\b(?:kids|children|people|those|anyone|everyone)\swith\s(?:\w+\s){0,2}allergies\scan\b/i;
+const NO_ALLERGY = /(?<!(?:\bnot|n't|\bno)\s(?:\w+\s){0,3})\b(?:allergy|allergen)[\s-](?:friendly|free|safe|conscious|aware)\b|\b(?:no|none\sof|zero|free\s(?:of|from)|(?:does|do)(?:\snot|n't)\scontain|without|excludes?|never\s(?:use|contain|add)\w*|contains\s0|left\sout|goodbye\sto|skip|won't\sfind)\s(?:\w+\s){0,6}?allergens\b|\ballerg\w+\sor\snot\b|\bwith\sallergies\sin\smind\b|\bread\son\b|\bno\s(?:worries|problem|need\sto\sworry)\b|\b(?:take|taking)\s(?:food\s)?allergies\s(?:very\s)?seriously\b|\bbecause\sof\s\w+\s(?:\w+\s)?allerg|\b(?:donat\w+|test\w*)\b[^.]*\ballerg|\ballergy\sresearch\b|\bparents?\sof\b[^.]*\ballerg|\breduc\w+\sthe\srisk\sof\sallerg|\bdo\snot\suse\s(?:\w+\s){0,6}allergens\b|\bnever\s(?:have\sto\s)?worry\sabout\s(?:\w+\s)?allerg|\b(?:kids|children|people|those|anyone|everyone)\swith\s(?:\w+\s){0,2}allergies\scan\b/i;
 const LISTS = new RegExp(`\\ballergens?(?:\\s(?:information|info|advice|statement))?\\s?:?\\s(?:contains?:?\\s)?(?:none|n/a|(?:${ALLERGEN})\\b)`, "i");
 const IN_BOLD = /^\W*(?:for\s|food\s)?aller(?:gens?|gy)\b[^.]{0,30}\bsee\s(?:the\s)?ingredients?\b[^.]{0,30}\b(?:bold|capitals|caps)\b/i;
 /** Only the allergy of somebody else: "not suitable for people with nut allergies". */
 const OF_THESE = new RegExp(`\\b(${ALLERGEN})[\\s-](?:allerg(?:y|ies|ics?)|(?:sensitiv|intoleran)\\w+)\\b`, "gi");
 /** "Is it safe for celiacs?" and then anything but a yes. */
 const YES = "(?:yes|absolutely|definitely|certainly|totally|of\\scourse(?!\\snot)|it\\s(?:sure\\s)?is|they\\s(?:sure\\s)?are|we'?ve\\sgot\\syou|sure|100|you\\scan|these\\sare\\sfor)\\b(?![^.!?]*\\b(?:if|but|although|unless)\\b)", ASKED = new RegExp(`\\bco?eliac[^.!?•]{0,200}\\?(?!\\s*${YES})|\\bco?eliac[^.!?•]{0,30}[:–-]\\s*(?:(?:unfortunately|sadly|sorry|currently),?\\s)*(?:no|not)\\b`, "i");
+/** "Have a nut allergy? These are made without nuts." Not "These are not for you", and not "We suggest another one". */
+const YES_TO = new RegExp(`^\\W*(?:a:\\s)?(?:${YES}|(?:enjoy|try|these|this|it|it'?s|our|we|they|all|every|each|you(?:'ll|'re|\\scan|\\sare)|made|baked|finally|now|then|here|good|great|indulge|treat|free|so|look\\sno\\sfurther|say\\shello|rejoice|dig\\sin)\\b(?![^.!?]*(?:\\b(?:not|never|cannot|risk|different|other|another|instead|suggest|recommend|every\\sday|but|share\\w*|same|grill|kitchen|call|ask|tell|contact|e-?mail|before|check|until|unless|may|might|sorry|elsewhere)\\b|n't)))`, "i"), NO_TO = new RegExp(`\\?\\s*(?:(?:unfortunately|sadly|sorry),?\\s)*(?:no|not)\\b(?!\\s(?:problem|worries|need|doubt|${ALLERGEN})\\b)`, "i"), THEIR_ALLERGY = /\ballerg(?:y|ies|ic)\b|\b(?:intoleran|sensitiv)\w+/i;
 /** "Allergies? Talk to us." */
 const TALK = /\ballerg(?:y|ies|ic|ens?)\?\s*(?:please\s)?(?:talk|e-?mail|contact|ask|call|let|message|read|see|check|reach|tell|speak|drop|inform|get\sin\stouch|pass|skip|avoid)\b/i;
 
@@ -95,23 +99,23 @@ const plain = (word: string) => word.toLowerCase().replace(/[\s-]+/g, " ").repla
 function ofPlace(said: string): readonly OpenFood[] {
   if (PLAINLY.test(said)) return ALL;
   if (NO_ALLERGY.test(said) && !BUT.test(said) && !CONTACT.test(said) && !/\b(?:shared|same|kitchen|facility)\b/i.test(said)) return [];
-  const words = said.replace(ELSEWHERE, " "), near = NEAR.test(words), where = WHERE.test(words);
-  if (CONTACT.test(words) && (UNSURE.test(words) || near || !(NONE.test(words) || (FREE_ROOM.test(words) && /\b(?:avoid|prevent|stop)/i.test(words))))) return ALL;
+  const words = said.replace(ELSEWHERE, " "), helpless = /\bno\s(?:\w+\s){0,2}?way\b|\b(?:not|n't|never)\sable\b/i.test(words), near = NEAR.test(words) || ((BOTH.test(words) || helpless) && IN_ROOM.test(words)), where = WHERE.test(words);
+  if (CONTACT.test(words) && (UNSURE.test(words) || near || NO_WAY.test(words) || !(NONE.test(words) || (FREE_ROOM.test(words) && /\b(?:avoid|prevent|stop)/i.test(words))))) return ALL;
   if (!near && !where) return [];
-  if (FREE_ROOM.test(words) && !BUT.test(words) && !NOT.test(words)) return [];
-  const none = words.match(NONE)?.[0];
+  if (FREE_ROOM.test(words) && !BUT.test(words) && !NOT.test(words) && !BOTH.test(words) && !/\b(?:next\sto|alongside|beside)\b/i.test(words) && (!/\bshared\b/i.test(words) || NONE.test(words))) return [];
+  const none = NO_WAY.test(words) ? undefined : words.match(NONE)?.[0];
   if (none && !UNSURE.test(words) && (/\b(?:shared|same)\b/i.test(none) || !/\b(?:shared|same)\b/i.test(words)) && !/\b(?:in|on|with|and|using)\s(?:an?\s|the\s|our\s)?(?:shared|same)\b(?<!\b(?:not|never|n't|nothing|none)\s(?:\w+\s){0,3}(?:in|on|with|and|using)\s(?:an?\s|the\s|our\s)?(?:shared|same))/i.test(words)) return [];
-  if (WITHOUT_IT.test(words) && !BUT.test(words) && !/\b(?:shared|same|also|other)\b/i.test(words)) return [];
+  if (WITHOUT_IT.test(words) && !helpless && !BUT.test(words) && !/\b(?:shared|same|also|other)\b/i.test(words)) return [];
   const named = IN_ROOM.test(words) ? words.match(ALSO_NAMED)?.[1] : undefined;
   return named ? PLACES.flatMap(([food, foods]) => food.test(named) ? foods : []) : ALL;
 }
 /** Of a sentence about an allergy. */
-function ofAllergy(said: string, words: string): readonly OpenFood[] {
+function ofAllergy(said: string, words: string, next: string): readonly OpenFood[] {
   if (DIETS.test(said) && TELL.test(words)) return ALL;
-  if (!ALLERGIC.test(words) || said.endsWith("?") || IN_BOLD.test(said) || (NO_ALLERGY.test(said) && !UNSURE.test(words) && !TELL.test(words))) return [];
-  const others = [...words.matchAll(OF_THESE)].map(([, food]) => food), left = words.replace(OF_THESE, " ");
-  if (!NOT.test(words) && !TELL.test(words) && !LESS.test(words) && (FOR_THEM.test(said) || THEIR_OWN.test(said) || LISTS.test(words))) return [];
-  return others.length && !ALLERGIC.test(left) && !TELL.test(words) ? PLACES.flatMap(([food, foods]) => others.some((one) => food.test(one)) ? foods : []) : ALL;
+  if (!ALLERGIC.test(words) || IN_BOLD.test(said) || (NO_ALLERGY.test(said) && !UNSURE.test(words) && !TELL.test(words))) return [];
+  const others = [...words.matchAll(OF_THESE)].map(([, food]) => food), left = words.replace(OF_THESE, " "), asks = said.endsWith("?"), no = NO_TO.test(said);
+  if (!no && (asks ? !THEIR_ALLERGY.test(said) || YES_TO.test(next) : !NOT.test(words) && !TELL.test(words) && !LESS.test(words) && (FOR_THEM.test(said) || THEIR_OWN.test(said) || LISTS.test(words) || /\?\s*no\s/i.test(said)))) return [];
+  return others.length && !ALLERGIC.test(left) && (asks || no || !TELL.test(words)) ? PLACES.flatMap(([food, foods]) => others.some((one) => food.test(one)) ? foods : []) : ALL;
 }
 /** The foods that the shop warns of, whatever the name says. */
 export function warnedOf(about: readonly string[], title: string, promises: string): readonly OpenFood[] {
@@ -119,9 +123,10 @@ export function warnedOf(about: readonly string[], title: string, promises: stri
   if (TALK.test(all)) return ALL;
   const asked = (word: string) => { for (const { food, says } of LEFT_OPEN) if (says.test(word) && (word !== "vegan" || promised.includes(word) || !promised.some((one) => says.test(one)))) out.add(food); };
   if (NO_CELL.test(all)) for (const [, word] of all.matchAll(CELL)) asked(plain(word));
-  for (const said of all.split(/(?<=[.!;|•])\s+|(?<=\?)\s+(?!(?:no|not|yes|sadly|unfortunately|almost|nearly|mostly|only|if|sort|kind)\b)/i)) {
+  const sentences = all.split(/(?<=[.!;|•])\s+|(?<=\?)\s+(?!(?:no|not|yes|sadly|unfortunately|almost|nearly|mostly|only|if|sort|kind)\b)/i);
+  for (const [at, said] of sentences.entries()) {
     const words = said.replace(NOBODY, " "), warns = NOT.test(words), noFlour = !FLOUR.test(words.replace(SAFE_FLOUR, " "));
-    for (const food of [...ofPlace(said), ...ofAllergy(said, words)]) out.add(food);
+    for (const food of [...ofPlace(said), ...ofAllergy(said, words, sentences[at + 1] ?? "")]) out.add(food);
     if ((COELIAC.test(words) && !said.endsWith("?") && (warns || LESS.test(words) || !(FOR_THEM.test(said) || (THEIR_OWN.test(said) && !DOUBTS.test(said))))) || (!noFlour && !FREE_ROOM.test(words) && (FLOUR_AROUND.test(words) || (!FLOUR.test(title) && FLOUR_IN_IT.test(words))))) out.add("wheat");
     if (OTHERS.test(words) && !/\b(?:free|gf)\b/i.test(words) && !BREAD.test(title)) out.add("wheat");
     // A "dairy free pancake mix" that "can be made vegan" is free of milk already.

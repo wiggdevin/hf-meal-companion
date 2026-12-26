@@ -91,7 +91,7 @@ export const textOf = (description: string): string => {
   const text = description.slice(0, 50_000), html = /<\/?[a-z][^<>]*>/i.test(text);
   return (html ? text : text.replace(/[^\S\n]+/g, " ").replace(/ ?\n[ \n]*(?:(?<=\n ?)\n ?|(?=[\p{Lu}\d•*✓✔–-]))/gu, " • "))
     .replace(/<\/?t[dh]\b[^<>]*>/gi, " | ").replace(/<\/?(?:p|li|ul|ol|br|hr|div|h[1-6]|tr|table|section|dd|dt|dl|blockquote)\b[^<>]*>/gi, " • ").replace(/<[!/]?[a-z-][^<>]*>/gi, " ")
-    .replace(/&(#x?[\da-f]{1,6}|[a-z]+\d*);/gi, letter).replace(/[‘’ʼ´`]/g, "'").normalize("NFKD").replace(/\p{M}/gu, "").replace(/[<>]/g, " ").replace(/[\u2010-\u2012]/g, "-")
+    .replace(/&(#x?[\da-f]{1,6}|[a-z]+\d*);/gi, letter).replace(/[‘’ʼ´`]/g, "'").replace(/[™℠]/g, "").normalize("NFKD").replace(/\p{M}/gu, "").replace(/[<>]/g, " ").replace(/[\u2010-\u2012]/g, "-")
     .replace(/\s'?n'?\s(?=\p{L})/giu, " and ").replace(/(?<=\p{L})-and-(?=\p{L})/giu, " and ").replace(/\b(is|are|do|does|ca|wo|was|should)nt\b/gi, "$1n't").replace(/\s+/g, " ").replace(/ ?•[ •]*/g, " • ").replace(/ ?\|[ |]*/g, " | ").trim().replace(/^[ •|]+|[ •|]+$/g, "");
 };
 /** Words of a label that the food rules do not know, and the food that they name. */
@@ -108,10 +108,10 @@ export const contentsOf = (description: string): string[] =>
 /** One form for one and for many, and for two ways to write it: "eggs" and "egg", "cherries" and "cherry", "leaves" and "leaf", "chilies" and "chilli", "yoghurt" and "yogurt". */
 const one = (word: string) => word.replace(/(?<=..)(?<!s)s$/, "").replace(/ie$/, "y").replace(/(?<=..)e$/, "").replace(/(?<=..)f$/, "v").replace(/(?<=..)y$/, "i").replace(/ll/g, "l").replace(/gh/g, "g");
 /** Every kind of it: with cheese on their Avoid list, "cheddar" is one. */
-const KINDS_OF: readonly (readonly [string, RegExp])[] = [["cheese", /\b(?:cheddar|mozzarella|parmesan|feta|ricotta|brie|gouda|halloumi|provolone|swiss(?=\s*(?:,|and\b|on\b|&|slices?)))\b/gi], ["bread", /\b(?:bagels?|buns?|toast|baguettes?|sourdough|ciabatta|focaccia|brioche|loaf|loaves|naan|pitas?)\b/gi], ["pasta", /\b(?:spaghetti|penne|fusilli|macaroni|linguine|fettuccine|rigatoni|lasagn[ae]|ravioli|tortellini)\b/gi], ["nuts", /\b(?:almonds?|cashews?|walnuts?|pecans?|pistachios?|hazelnuts?|macadamias?)\b/gi]];
+const KINDS_OF: readonly (readonly [string, RegExp])[] = [["cheese", /\b(?:cheddar|mozzarella|parmesan|feta|ricotta|brie|gouda|halloumi|provolone|swiss(?=\s*(?:,|and\b|on\b|&|slices?)))\b/gi], ["bread", /\b(?:bagels?|buns?|toast|baguettes?|sourdough|ciabatta|focaccia|brioche|loaf|loaves|naan|pitas?)\b/gi], ["pasta", /\b(?:spaghetti|penne|fusilli|macaroni|linguine|fettuccine|rigatoni|lasagn[ae]|ravioli|tortellini)\b/gi], ["nuts", /\b(?:peanuts?|almonds?|cashews?|walnuts?|pecans?|pistachios?|hazelnuts?|macadamias?)\b/gi]];
 const plainWords = (words: string) => ` ${words.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\d]+/gu, " ").trim().split(" ").map(one).join(" ")} `;
-/** The foods on their Avoid list that these words name, also inside a longer name: "salmon" in "Smoked Salmon Jerky". */
+/** The foods on their Avoid list that these words name, also inside a longer name: "salmon" in "Smoked Salmon Jerky". Not in "no mushrooms". */
 export function avoidedIn(words: string, avoided: Iterable<string>): string[] {
-  const text = plainWords(KINDS_OF.reduce((said, [kind, its]) => said.replace(its, `$& ${kind}`), words));
-  return [...avoided].filter((name) => text.includes(plainWords(name)));
+  const text = plainWords(words), kinds = plainWords(KINDS_OF.reduce((said, [kind, its]) => said.replace(its, `$& ${kind}`), words));
+  return [...avoided].filter((name) => { const food = plainWords(name), left = (all: string) => all.replaceAll(` no${food}`, " "); return left(text).includes(food) || left(kinds).includes(food); });
 }
