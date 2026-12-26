@@ -1,6 +1,6 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import "@/app/jados-train.css";
 import Button from "@/components/ui/Button";
 import Notice from "@/components/ui/Notice";
@@ -24,12 +24,13 @@ import SessionMessages from "./SessionMessages";
 import SessionView from "./SessionView";
 import { isLive, type DistanceKind, type Refusal, type TrainingClient, type TrainingStore, type TrainingView } from "./store";
 import FinishMoment from "./studio/FinishMoment";
-import { AlertLine, type ProgramUndo } from "./ui";
+import { AlertLine, preferredDistance, type ProgramUndo } from "./ui";
+import { useCalendar } from "./useCalendar";
 import { useToday } from "./useToday";
 import { useTrainingStore } from "./useTrainingStore";
 import MoreTraining from "./week/MoreTraining";
 import PickProgram, { fittedProgram } from "./week/PickProgram";
-import TrainWeek, { hasWeek, isRunning, useCalendar } from "./week/TrainWeek";
+import TrainWeek, { hasWeek, isRunning } from "./week/TrainWeek";
 import type { DayAction } from "./week/WeekView";
 import YourDay from "./YourDay";
 
@@ -62,7 +63,7 @@ export default function AccountTraining({ h, client, tabId }: { h: AccountHandle
   const [builderOpen, setBuilderOpen] = useState(false);
   const today = useToday();
   if (picked === today) setPicked(null); // The day that was chosen has come, and goes with midnight like any today.
-  const calendar = useCalendar(h, view, today);
+  const plans = useCalendar(h, view, today), calendar = useMemo(() => ({ ...plans, distanceUnit: preferredDistance(h) }), [h, plans]);
   const { program: activeProgram } = calendar;
   const sessions = view.sessions ?? [];
   const shown = shownSession(sessions, chosen !== null && !view.ended.includes(chosen) ? chosen : null);
