@@ -16,6 +16,7 @@ const mocked = vi.hoisted(() => ({
     if (b instanceof ReadableStream) await new Response(b).arrayBuffer(); return { error: null };
   }),
   refreshFoodRecalls: vi.fn(async () => ({ since: "2026-01-01", fetched: 0, written: 0, skipped: 0 })),
+  reconcileBilling: vi.fn(async () => ({ periods: [], failed: 0 })),
   warmEatsFacets: vi.fn(async () => ({ foods: 0, warmed: 0, skipped: 0, errors: 0, stoppedEarly: false })),
 }));
 const emptyChain = { order: () => emptyChain, range: async () => ({ data: [], error: null }),
@@ -59,6 +60,7 @@ vi.mock("@/lib/server/expenditure", () => ({ runEstimate: mocked.runEstimate,
 vi.mock("@/lib/server/health-daily", () => ({ weighInsKg: vi.fn(async () => []), mergedDays: vi.fn(async () => []) }));
 vi.mock("@/lib/server/coach", () => ({ writeWeeklyReview: mocked.writeWeeklyReview }));
 vi.mock("@/lib/server/food-recalls", () => ({ refreshFoodRecalls: mocked.refreshFoodRecalls }));
+vi.mock("@/lib/server/billing/reconcile", () => ({ reconcileBilling: mocked.reconcileBilling }));
 vi.mock("@/lib/server/eats-facet-warm", () => ({ warmEatsFacets: mocked.warmEatsFacets }));
 vi.mock("@/lib/server/targets", () => ({ activeProfile: vi.fn(async () => ({ kcal_train: 2200, kcal_rest: 2000 })) }));
 vi.mock("@/lib/proposal", () => ({ buildProposal: vi.fn(() => ({ kind: "proposal", proposed: {
@@ -74,6 +76,8 @@ const ROUTES: Record<string, [() => Promise<CronRoute>, () => number]> = {
     () => mocked.upload.mock.calls.filter(([p]) => !p.includes("/part-")).length],
   "/api/jobs/billing-events": [() => import("@/app/api/jobs/billing-events/route"),
     () => mocked.billingClaims],
+  "/api/jobs/billing-reconcile": [() => import("@/app/api/jobs/billing-reconcile/route"),
+    () => mocked.reconcileBilling.mock.calls.length],
   "/api/jobs/estimate": [() => import("@/app/api/jobs/estimate/route"), () => mocked.runEstimate.mock.calls.length],
   "/api/cron/food-recalls": [() => import("@/app/api/cron/food-recalls/route"), () => mocked.refreshFoodRecalls.mock.calls.length],
   "/api/jobs/facet-warm": [() => import("@/app/api/jobs/facet-warm/route"), () => mocked.warmEatsFacets.mock.calls.length],

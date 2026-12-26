@@ -91,6 +91,10 @@
     "test": "tests/tenancy/admin-billing-events.test.ts",
     "via": "@/app/api/jobs/billing-events/route"
   },
+  "app/api/jobs/billing-reconcile/route.ts": {
+    "test": "tests/tenancy/admin-billing-reconcile.test.ts",
+    "via": "@/app/api/jobs/billing-reconcile/route"
+  },
   "app/api/jobs/estimate/route.ts": {
     "test": "tests/tenancy/admin-jobs.test.ts",
     "via": "@/app/api/jobs/estimate/route"
@@ -284,6 +288,10 @@
   "lib/server/billing/event-store.ts": {
     "test": "tests/tenancy/admin-billing-webhook.test.ts",
     "via": "@/app/api/billing/webhook/route"
+  },
+  "lib/server/billing/ledger.ts": {
+    "test": "tests/tenancy/admin-billing-reconcile.test.ts",
+    "via": "@/app/api/jobs/billing-reconcile/route"
   },
   "lib/server/billing/sync.ts": {
     "test": "tests/tenancy/admin-billing-events.test.ts",
