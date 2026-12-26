@@ -78,6 +78,7 @@ const DEFS: Record<string, Def> = {
     expires_at: TS }), { price_ref: "touched" }),
   billing_entitlements: key(() => ({ feature: "advanced_reports", source_ref: uid() }),
     { mode: "test", source_kind: "grant", valid_from: TS }, { valid_until: TS41 }),
+  campaign_signups: key(() => ({}), { campaign_ref: `campaign_${"a".repeat(32)}` }, { campaign_ref: `campaign_${"b".repeat(32)}` }),
   email_deliveries: id(() => ({ template: "payment_failed", notice_key: uid(), state: "sent", lease_until: TS }), { error_code: "touched" }),
   capture_attempts: key(() => ({ purpose: "tenancy", input_hash: hex() }),
     () => ({ claim_id: uid(), state: "pending" }), { updated_at: nowIso() }),

@@ -159,10 +159,6 @@
     "test": "tests/tenancy/admin-support-replies.test.ts",
     "via": "@/app/api/ops/v1/cases/route"
   },
-  "app/api/ops/v1/events/delivery/route.ts": {
-    "test": "tests/tenancy/admin-delivery-events.test.ts",
-    "via": "@/app/api/ops/v1/events/delivery/route"
-  },
   "app/api/ops/v1/releases/current/route.ts": {
     "test": "tests/tenancy/admin-ops-release.test.ts",
     "via": "@/app/api/ops/v1/releases/current/route"
@@ -389,18 +385,6 @@
     "test": "tests/tenancy/admin-libs.test.ts",
     "via": "@/lib/server/day-totals"
   },
-  "lib/server/delivery/callbacks.ts": {
-    "test": "tests/tenancy/admin-delivery-events.test.ts",
-    "via": "@/app/api/ops/v1/events/delivery/route"
-  },
-  "lib/server/delivery/notices.ts": {
-    "test": "tests/tenancy/admin-membership-notices.test.ts",
-    "via": "@/lib/server/delivery/notices"
-  },
-  "lib/server/delivery/suppression.ts": {
-    "test": "tests/tenancy/admin-membership-notices.test.ts",
-    "via": "@/lib/server/delivery/suppression"
-  },
   "lib/server/expenditure-intake.ts": {
     "test": "tests/tenancy/admin-jobs.test.ts",
     "via": "@/app/api/jobs/estimate/route"
@@ -589,5 +573,53 @@
   "lib/server/social-store.ts": {
     "test": "tests/tenancy/admin-social.test.ts",
     "via": "@/app/api/social/posts/route"
+  },
+  "app/api/ops/v1/funnel/route.ts": {
+    "test": "tests/tenancy/admin-ops-funnel.test.ts",
+    "via": "@/app/api/ops/v1/funnel/route"
+  },
+  "lib/server/business/attribution.ts": {
+    "test": "tests/tenancy/admin-ops-funnel.test.ts",
+    "via": "@/lib/server/business/attribution"
+  },
+  "lib/server/business/funnel.ts": {
+    "test": "tests/tenancy/admin-ops-funnel.test.ts",
+    "via": "@/app/api/ops/v1/funnel/route"
+  },
+  "app/api/jobs/billing-reconcile/route.ts": {
+    "test": "tests/tenancy/admin-billing-reconcile.test.ts",
+    "via": "@/app/api/jobs/billing-reconcile/route"
+  },
+  "lib/server/billing/ledger.ts": {
+    "test": "tests/tenancy/admin-billing-reconcile.test.ts",
+    "via": "@/app/api/jobs/billing-reconcile/route"
+  },
+  "app/api/ops/v1/commerce/route.ts": {
+    "test": "tests/tenancy/admin-ops-commerce.test.ts",
+    "via": "@/app/api/ops/v1/commerce/route"
+  },
+  "lib/server/delivery/notices.ts": {
+    "test": "tests/tenancy/admin-membership-notices.test.ts",
+    "via": "@/lib/server/delivery/notices"
+  },
+  "lib/server/delivery/suppression.ts": {
+    "test": "tests/tenancy/admin-membership-notices.test.ts",
+    "via": "@/lib/server/delivery/suppression"
+  },
+  "app/api/ops/v1/events/delivery/route.ts": {
+    "test": "tests/tenancy/admin-delivery-events.test.ts",
+    "via": "@/app/api/ops/v1/events/delivery/route"
+  },
+  "lib/server/delivery/callbacks.ts": {
+    "test": "tests/tenancy/admin-delivery-events.test.ts",
+    "via": "@/app/api/ops/v1/events/delivery/route"
+  },
+  "app/api/billing/portal/route.ts": {
+    "test": "tests/tenancy/admin-billing-portal.test.ts",
+    "via": "@/app/api/billing/portal/route"
+  },
+  "lib/server/billing/portal.ts": {
+    "test": "tests/tenancy/admin-billing-portal.test.ts",
+    "via": "@/app/api/billing/portal/route"
   }
 }
