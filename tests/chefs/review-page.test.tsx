@@ -25,6 +25,16 @@ describe("checking a chef", () => {
     expect((part("Liability insurance").getByRole("button", { name: "It checks out" }) as HTMLButtonElement).disabled).toBe(true);
     expect(part("Liability insurance").queryByRole("button", { name: "Refuse" })).toBeNull();
   });
+  it("tells the reviewer what each kind of chef has to show: open counties, or the state's papers for shops and airless bags", async () => {
+    server(list(review())); await open();
+    for (const said of ["approve only if each one is on your list of counties that said yes", "Never look up court records yourself.", "wait at least 5 working days", "and pay for it"])
+      expect(document.body.textContent).toContain(said);
+    cleanup(); server(list(review({ listing: { ...review().listing, service: "delivery" }, missing: ["identity", "food_safety", "kitchen", "insurance", "tasting"] })));
+    await open();
+    expect(document.body.textContent).not.toContain("Ask in which counties they cook");
+    for (const said of ["The permit must name this chef or their business and this kitchen", "ask for the state registration", "ask for the state's written approval"])
+      expect(document.body.textContent).toContain(said);
+  });
   it("sends one check with the chef's revision, and a background check with one year", async () => {
     vi.useFakeTimers({ now: new Date("2026-12-25T12:00:00Z"), toFake: ["Date"] });
     const sent = server(list(review()), list(review({ rev: 5 })));
@@ -69,6 +79,7 @@ describe("checking a chef", () => {
     server(list(review({ missing: [], checks: [good("background", { expiresOn })] })));
     await open();
     expect(part("Background check").queryByRole("button", { name: "Checked again" }) !== null).toBe(offered);
+    expect(part("Background check").queryByText(/Order it at the screening company/) !== null, "how to do it stands next to the button").toBe(offered);
   });
   it("reads the row again when it changed meanwhile, so the next answer is about what is on the screen", async () => {
     const chef = ready(), sent = server(list(chef), { status: 409, body: { error: "chef_changed", message: "This changed somewhere else." } },

@@ -19,12 +19,12 @@ const TITLES: Record<ChefStep, Words> = {
   contact: { title: "How do people reach you?", hint: "Only a person who asks for it sees it." },
   person: { title: "Who are you?", hint: "Only for our checks. Nobody else sees this." },
   food_safety: { title: "Food safety certificate", hint: "The manager kind, such as ServSafe Manager. A food handler card is not enough." },
-  kitchen: { title: "Kitchen permit", hint: "The health permit for the licensed kitchen you cook in. It must cover you. A home kitchen can't be listed." },
+  kitchen: { title: "Kitchen permit", hint: "The health permit for the licensed kitchen you cook in. It must name you or your business. A home kitchen can't be listed." },
   insurance: { title: "Liability insurance", hint: "At least $1 million for each claim, and it must cover the food you make." },
   send: { title: "Ready to send" },
 };
 const SERVICES: Record<ChefService, Words> = {
-  home: { title: COOKS_AT.home, hint: "You use their kitchen. They buy the groceries." },
+  home: { title: COOKS_AT.home, hint: "You use their kitchen and tools. They buy the groceries." },
   delivery: { title: COOKS_AT.delivery, hint: "You deliver the meals. Groceries are in your price." },
 };
 const CONTACTS: Record<ChefContact["kind"], string> = { web: "Website", email: "Email", phone: "Phone" };
@@ -90,7 +90,7 @@ export default function ApplySteps({ chef, start, send, onLeave }: {
       {field("name", "Your name or business", { maxLength: 60, autoComplete: "organization" })}
       <div className="flex gap-3">
         {field("city", "City", { maxLength: 60, className: "flex-1", autoComplete: "address-level2" })}
-        {field("state", "State", { className: "w-20", placeholder: "TX", autoCapitalize: "characters",
+        {field("state", "State", { className: "w-20", placeholder: "CA", autoCapitalize: "characters",
           clean: (v) => v.replace(/[^a-z]/gi, "").slice(0, 2).toUpperCase() })}
       </div>
       <div className="flex gap-3">

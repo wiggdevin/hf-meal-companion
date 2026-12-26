@@ -75,7 +75,7 @@ export function draftProblem({ listing, details, papers }: ChefDraft, today: str
   // A cook who comes home needs no food permit in many places, and a caterer does.
   if (service === "home" && /\bcater(?:s|ed|er|ers|ing)?\b/i.test(asRead(`${name ?? ""} ${about ?? ""}`))) return "Leave out the word catering: it needs other permits. Write personal chef.";
   if (about !== undefined && about.length < 20) return "Write a sentence or two about your food.";
-  if (state !== undefined && !STATES.includes(state)) return "Write the state with its two letters, such as TX.";
+  if (state !== undefined && !STATES.includes(state)) return "Write the state with its two letters, such as CA.";
   if ([weekFrom, weekTo].some((p) => p !== undefined && (p < LOWEST || p > HIGHEST))) {
     return `Write a price for a week between $${LOWEST} and $${HIGHEST}.`;
   }
