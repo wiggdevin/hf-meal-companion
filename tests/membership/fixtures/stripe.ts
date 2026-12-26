@@ -133,6 +133,9 @@ export function fakeStripe(priceRef: string) {
         for (const sub of subscriptions.values()) if (sub.customer === customer && sub.ended_at === null) end(sub);
         return { id: customer, object: "customer", deleted: true };
       }
+      case "POST billing_portal/:id":
+        if (ref !== "sessions") throw new Refused(404, "resource_missing");
+        return { id: id("bps"), object: "billing_portal.session", url: `https://billing.test/${get(customers, body.get("customer")).id}` };
       case "POST subscriptions":
         if (body.get("items[0][price]") !== priceRef) throw new Refused(400, "resource_missing");
         return subscribe(get(customers, body.get("customer")).id, flat(body, "metadata"));
@@ -230,12 +233,14 @@ export function fakeStripe(priceRef: string) {
       emit("refund.updated", get(refunds, refund));
       emit("charge.refunded", get(charges, charge));
     },
-    cancelAtEnd(ref: string) {
-      const sub = get(subscriptions, ref);
+    /** Somebody cancels on the billing page behind `url`. */
+    cancelOn(url: string) {
+      const sub = [...subscriptions.values()].find((s) => s.ended_at === null && url === `https://billing.test/${s.customer}`);
+      if (!sub) throw new Error("this page has nothing to cancel");
       sub.cancel_at_period_end = true;
       emit("customer.subscription.updated", sub);
     },
-    /** The paid period is over and the subscription was not to renew. */
+    /** The subscription ends now: the paid period is over, or the provider ended it. */
     finish: (ref: string) => end(get(subscriptions, ref)),
     periodEnd: (ref: string): number => get(subscriptions, ref).items.data[0].current_period_end,
   });
