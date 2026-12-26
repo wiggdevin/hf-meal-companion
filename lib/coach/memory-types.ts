@@ -1,0 +1,15 @@
+/** The shapes of the coach's memory, for the phone too: `account-memory.ts` has the word lists, which stay on the server. */
+export const FACT_TOPICS = ["food", "schedule", "training", "goal", "budget", "style", "life", "health", "people"] as const;
+export type FactTopic = (typeof FACT_TOPICS)[number];
+/** said: in a chat. typed: in Settings. pattern: seen in their logs and confirmed. */
+export type FactBasis = "said" | "typed" | "pattern";
+export type CoachFact = { id: string; topic: FactTopic; text: string; basis: FactBasis; learnedAt: string; rev: number };
+export type CoachMemory = { learning: boolean; facts: CoachFact[] };
+export const FACT_MAX = 140, FACTS_MAX = 60;
+/** A change the person makes in Settings, and what became of it. */
+export type MemoryChange = { op: "add"; id: string; text: string } | { op: "edit"; id: string; rev: number; text: string }
+  | { op: "remove"; id: string; rev: number } | { op: "clear" } | { op: "learning"; on: boolean };
+export const MEMORY_STATUSES = ["kept", "known", "full", "changed", "gone", "undone"] as const;
+export type MemoryStatus = (typeof MEMORY_STATUSES)[number];
+export const FACT_PROBLEMS = ["empty", "long", "food_rule", "number", "instruction"] as const;
+export type FactProblem = (typeof FACT_PROBLEMS)[number];

@@ -1,25 +1,23 @@
 /** The coach's memory of a person: the one place that reads and writes it (docs/specs/coach-account-memory.md). */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { checkFact, FACT_TOPICS, FACTS_MAX, type CoachFact, type CoachMemory, type FactBasis, type FactTopic } from "@/lib/coach/account-memory";
+import { checkFact, FACT_TOPICS, FACTS_MAX, MEMORY_STATUSES, type CoachFact, type CoachMemory, type FactBasis, type FactTopic, type MemoryChange, type MemoryStatus } from "@/lib/coach/account-memory";
 import { HttpError } from "@/lib/server/auth";
 import { ok, lowerUuidSchema } from "@/lib/server/training-shared";
 
 const UNAVAILABLE = "The coach's memory is not available yet.", LOCKED = "55P03";
 const revSchema = z.number().int().min(1).max(2_147_483_646), wordsSchema = z.string().max(1_000);
 export const MEMORY_REQUEST_BYTES = 8 * 1024;
-export const memoryChangeSchema = z.discriminatedUnion("op", [
+export const memoryChangeSchema: z.ZodType<MemoryChange> = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("add"), id: lowerUuidSchema, text: wordsSchema }),
   z.strictObject({ op: z.literal("edit"), id: lowerUuidSchema, rev: revSchema, text: wordsSchema }),
   z.strictObject({ op: z.literal("remove"), id: lowerUuidSchema, rev: revSchema }),
   z.strictObject({ op: z.literal("clear") }),
   z.strictObject({ op: z.literal("learning"), on: z.boolean() }),
 ]);
-export type MemoryChange = z.infer<typeof memoryChangeSchema>;
 type FactWords = { topic: FactTopic; body: string; basis: FactBasis };
 export type MemoryOp = ({ op: "add"; id: string } & FactWords) | ({ op: "replace"; id: string; rev: number } & FactWords) | { op: "remove"; id: string; rev: number };
-const answerSchema = z.array(z.object({ status: z.enum(["kept", "known", "full", "changed", "gone", "undone"]) }));
-export type MemoryStatus = z.infer<typeof answerSchema>[number]["status"];
+const answerSchema = z.array(z.object({ status: z.enum(MEMORY_STATUSES) }));
 
 type FactRow = { id: string; topic: FactTopic; body: string; basis: FactBasis; learned_at: string; rev: number };
 const toFact = (r: FactRow): CoachFact => ({ id: r.id, topic: r.topic, text: r.body, basis: r.basis, learnedAt: r.learned_at, rev: r.rev });

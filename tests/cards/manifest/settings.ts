@@ -23,6 +23,8 @@ export const SETTINGS_CARDS: CardManifestEntry[] = [
   c(D + "FoodWorldSection.tsx", "FoodWorldSection", "components/settings/FoodWorldSection.test.tsx",
     "is hidden while the account cannot open", "turns the open food list on", "switches back off"),
   c(D + "AgentCard.tsx", "AgentCard", "tests/settings/agent-page.test.tsx", "with a goal", "without a goal"),
+  c(D + "CoachMemorySection.tsx", "CoachMemorySection", "components/settings/CoachMemorySection.test.tsx",
+    "lists each fact with its source", "deletes everything only after a yes", "shows nothing before the storage exists"),
   c(D + "SignOutCard.tsx", "SignOutCard", "tests/cards/sign-out.test.tsx", "default", "unsent notice"),
   c(D + "DeleteAccountCard.tsx", "DeleteAccountCard", "tests/cards/delete-account.test.tsx", "hidden", "explain", "reauth"),
   c("components/ExportCard.tsx", "ExportCard", R0, "default range"),
