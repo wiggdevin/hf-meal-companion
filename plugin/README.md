@@ -1,6 +1,6 @@
 # JADOS — Just A Dash Of Sugar
 
-In Settings → AI Connectors & MCP, create one personal token per client. Start with `read` for discovery, account reads and coach turns. Add `log:write` for water, `constraints:write` for rules, `shopping:read` or `shopping:write` for shopping (which also requires account access), `health:read` for `get_workouts`, `get_sleep` and `get_dynamic_nutrition`, and `health:write` for `log_workout` and `log_sleep`. Other scopes are reserved. Store the one-time value in a secret manager. Revoke a lost token in Settings.
+In Settings → Connections → Other AI apps, create one personal token per client. Start with `read` for discovery, account reads and coach turns. Add `log:write` for water, `constraints:write` for rules, `shopping:read` or `shopping:write` for shopping (which also requires account access), `health:read` for `get_workouts`, `get_sleep` and `get_dynamic_nutrition`, and `health:write` for `log_workout` and `log_sleep`. Other scopes are reserved. Store the one-time value in a secret manager. Revoke a lost token in Settings.
 
 ## Claude Code
 

@@ -28,7 +28,9 @@ export const claimsChange = (reply: string): boolean => sentences(reply)
   .some((said) => /\b(?:remind(?:er|ers|ing)|alarms?)\b/i.test(said) && /\b(?:cancell?ed|deleted|removed|changed|moved|updated|rescheduled|turned off|cleared|gone)\b/i.test(said) && !/\?\s*$|\b(?:cannot|can['’]t|if|once|not)\b/i.test(said));
 
 const DID = "(?:done|set|off|gone|deleted|cancell?ed|removed|changed|moved|updated|sorted)";
-const SHORT = `(?:ok(?:ay)?|sure|yes|great|perfect|alright|no problem|got it|all set|${DID}|(?:it|that|this|that one)(?:['’]s| is| has been) (?:now |all )?${DID}|(?:at )?\\d{1,2}(?::\\d{2})?(?: ?[ap]m)? it is)`;
+/** "I removed it.", "I've moved it to 9.", "It is at 8 now." */
+const IT_IS = "(?:i(?:['’]ve| have)? (?:just |now |also )?(?:deleted|cancell?ed|removed|changed|moved|updated|turned off|stopped|cleared) (?:it|that|this|them|those|both|that one)(?: (?:to|for|at|off|on)\\b[^,.;!?]*)?|(?:it|that)(?:['’]s| is) (?:now )?(?:at|for) \\d{1,2}(?::\\d{2})?(?: ?[ap]m)?(?: now)?)";
+const SHORT = `(?:${IT_IS}|ok(?:ay)?|sure|yes|great|perfect|alright|no problem|got it|all set|${DID}|(?:it|that|this|that one)(?:['’]s| is| has been) (?:now |all )?${DID}|(?:at )?\\d{1,2}(?::\\d{2})?(?: ?[ap]m)? it is)`;
 /** Nothing but "Done, it's gone.", "Sure, 5 pm it is." or "You won't get it again." */
 const FINISHED = new RegExp(`^\\W*(?:${SHORT}\\b\\W*)*(?:${SHORT}|you(?:['’]ll| will) hear from me\\b[^.!?]*|(?:it|you|i) (?:won['’]?t|will not|will no longer|now) (?:come|comes|ring|get|hear|see|send|bother)\\b[^.!?]*)\\W*$`, "i");
 /** Says that something is done. After "cancel my reminder" that is a claim about it. */

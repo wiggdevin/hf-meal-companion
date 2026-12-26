@@ -137,6 +137,8 @@ describe("what the reply says about reminders", () => {
   });
   it("keeps the rest of the reply", () => {
     expect(withoutReminderTalk("Done. That one is gone. Deleted. Lunch is at 1.")).toBe("Lunch is at 1.");
+    for (const said of ["I removed it.", "I've moved it to 9 am.", "It is at 8 now.", "Done, I changed it to Fridays."]) expect(withoutReminderTalk(`${said} Lunch is at 1.`), said).toBe("Lunch is at 1.");
+    for (const said of ["I removed the rice from lunch.", "It is at 8% of your goal.", "I moved it to lunch, so dinner is lighter."]) expect(withoutReminderTalk(said), said).toBe(said);
     expect(withoutReminderTalk("You have 40 g of protein left. I'll remind you at 5 p.m. to take the chicken out.")).toBe("You have 40 g of protein left.");
     expect(withoutReminderTalk("I'll remind you at 8 a.m. every day.")).toBe("");
     expect(withoutPromises("I'm glad you told me. I'll remind you at 5. I want to remind you that you matter.")).toBe("I'm glad you told me. I want to remind you that you matter.");

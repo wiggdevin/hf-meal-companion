@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { CoachActionInput } from "@/lib/coach/actions";
 import { REMINDER_GONE } from "@/lib/coach/actions/set-reminder";
 import type { Reminder } from "@/lib/reminders/types";
-import { asksAbout, gateReminders, KEPT, NO_TIME, NOT_SET, ONE_DAY, reminderReply, REMINDERS_OFF, TOO_LATE, WHOSE_WORDS, type ReminderTurn } from "@/lib/server/coach-turn/reminder-gate";
+import { asksAbout, gateReminders, KEPT, NO_TIME, NOT_SET, ONE_DAY, reminderReply, TOO_LATE, WHOSE_WORDS, type ReminderTurn } from "@/lib/server/coach-turn/reminder-gate";
 
 const TODAY = "2026-09-18", WATER = { kind: "log_water", date: TODAY, ml: 250 } as unknown as CoachActionInput;
 const chicken = { kind: "set_reminder", text: "Take the chicken out", time: "17:00", date: TODAY } as const;
 const turn = (over: Partial<ReminderTurn> = {}): ReminderTurn => ({ actions: [chicken], reply: "I'll remind you at 5:00 pm.", question: "remind me to take the chicken out at 5", earlier: [],
-  coachSaid: null, about: null, today: TODAY, time: "12:30", zone: "America/Denver", known: new Map(), on: true, final: false, ...over });
+  coachSaid: null, about: null, today: TODAY, time: "12:30", zone: "America/Denver", known: new Map(), final: false, ...over });
 /** The model is asked once to put it right. After that the reminder is left out, and the reply says so. */
 const refused = (over: Partial<ReminderTurn>, refusal: string | undefined, why?: RegExp) => {
   const first = gateReminders(turn(over)), last = gateReminders(turn({ ...over, final: true }));
@@ -79,12 +79,6 @@ describe("the gate for a reminder from a chat", () => {
     refused({ time: "17:00", actions: [chicken] }, TOO_LATE, /it is 17:00 on 2026-09-18 now/);
     expect(gateReminders(turn({ time: "16:59" })).actions).toHaveLength(1);
     expect(gateReminders(turn({ time: "17:00", actions: [{ ...chicken, date: "2026-09-19" }] })).actions).toHaveLength(1);
-  });
-  it("says that it cannot, while this server has no key, and asks the model nothing", () => {
-    expect(gateReminders(turn({ on: false, actions: [WATER, chicken] }))).toEqual({ actions: [WATER], refusal: REMINDERS_OFF });
-    expect(gateReminders(turn({ on: false, actions: [], reply: "I'll remind you at 5." }))).toEqual({ actions: [], refusal: REMINDERS_OFF });
-    expect(gateReminders(turn({ on: false, actions: [WATER], reply: "Logged." })), "the reply says nothing about it").toEqual({ actions: [WATER], refusal: REMINDERS_OFF });
-    expect(gateReminders(turn({ on: false, question: "log 250 ml of water", actions: [WATER], reply: "Logged." }))).toEqual({ actions: [WATER] });
   });
 });
 describe("the gate for a reminder that is there", () => {

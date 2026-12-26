@@ -1,6 +1,5 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useState } from "react";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import "@/app/jados-train.css";
@@ -8,6 +7,7 @@ import "@/app/jados-lift.css";
 import "@/app/jados-voice.css";
 import "@/app/jados-music.css";
 import "@/app/jados-day.css";
+import HealthSourcesSheet from "@/components/HealthSources";
 import Notice from "@/components/ui/Notice";
 import CardFrame from "@/components/ui/CardFrame";
 import Disclosure from "@/components/ui/Disclosure";
@@ -16,14 +16,13 @@ import BodyDashboard, { type ProfileFailureProps } from "@/components/BodyDashbo
 import NativeAppleHealthCard from "@/components/body/NativeAppleHealthCard";
 import HeaderAvatar from "@/components/HeaderAvatar";
 import ProposalCard from "@/components/ProposalCard";
+import OtherPlan from "@/components/training/OtherPlan";
 import TrainingArea from "@/components/training/TrainingArea";
 import { useNights } from "@/components/training/useNights";
 import { useToday } from "@/components/training/useToday";
 import { visibleProposal } from "@/lib/estimator-client";
 import { useBodyDashboard } from "@/lib/health/body-page";
 
-// Three pages open this sheet. Loaded on demand it ships once, not once per page.
-const HealthSourcesSheet = dynamic(() => import("@/components/HealthSourcesSheet"), { ssr: false });
 
 /** Training, and under it the body data, closed until it is asked for. `/body` opens with it open. */
 export default function TrainView({ bodyOpen = false }: { bodyOpen?: boolean }) {
@@ -41,6 +40,7 @@ export default function TrainView({ bodyOpen = false }: { bodyOpen?: boolean }) 
     <MotionConfig reducedMotion="user">
       <main className="page-safe-top mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-8">
         <PageTitle title="Train" trailing={<HeaderAvatar />} />
+        <OtherPlan />
         <TrainingArea />
         {proposal && <ProposalCard proposal={proposal} offline={pendingProposal?.stale ?? false} asOf={pendingProposal?.stale ? pendingProposal.asOf : undefined} onDecided={onProposalDecided} />}
         <Disclosure title="Body and recovery" variant="row" divider defaultOpen={bodyOpen} bodyClassName="flex flex-col gap-4 pb-3 pt-1">

@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
   loadStore: vi.fn(), persistProfilePatch: vi.fn(), publishBodyProfile: vi.fn(), saveBodyProfile: vi.fn(),
 }));
 vi.mock("@/lib/store", async (orig) => ({ ...await orig<typeof import("@/lib/store")>(), loadStore: mocks.loadStore }));
-vi.mock("@/components/settings/use-settings-controller", () => ({ persistProfilePatch: mocks.persistProfilePatch }));
+vi.mock("@/components/settings/profile-write", () => ({ persistProfilePatch: mocks.persistProfilePatch }));
 vi.mock("@/lib/body-profile-client", async (orig) => ({
   ...await orig<typeof import("@/lib/body-profile-client")>(),
   publishBodyProfile: mocks.publishBodyProfile, saveBodyProfile: mocks.saveBodyProfile,

@@ -22,6 +22,5 @@ export const saveRecipe: ActionSpec<{
       : act((actionId) => ({ ...value, actionId, flagged: flagged(grounded.items), items: grounded.items }));
   },
   history: (a) => ` "${a.name}" → ${a.items.map(itemLine).join(", ")}`,
-  prompt: { rank: 110, lines: ["  save_recipe { name, items } — save a meal you can log again."] },
   card: { title: (a) => `Saved the recipe "${a.name}"`, lines: (a) => a.items, macroItems: (a) => a.items },
 };

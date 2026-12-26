@@ -14,7 +14,7 @@ const change = (n: number, over: { time?: string; date?: string; weekdays?: numb
 };
 const add = (text: string, time: string, date = TODAY): CoachActionInput => ({ kind: "set_reminder", text, time, date });
 type Said = Partial<Pick<ReminderTurn, "earlier" | "coachSaid" | "reply" | "final">>;
-const gate = (question: string, actions: CoachActionInput[], said: Said = {}) => gateReminders({ actions, reply: "Ok.", question, earlier: [], coachSaid: null, about: null, today: TODAY, time: "12:30", zone: "Europe/Berlin", known, on: true, final: false, ...said });
+const gate = (question: string, actions: CoachActionInput[], said: Said = {}) => gateReminders({ actions, reply: "Ok.", question, earlier: [], coachSaid: null, about: null, today: TODAY, time: "12:30", zone: "Europe/Berlin", known, final: false, ...said });
 const passes = (rows: readonly (readonly [string, CoachActionInput | CoachActionInput[]])[], said?: Said) => { for (const [question, of] of rows) expect(gate(question, [of].flat(), said), question).toEqual({ actions: [of].flat() }); };
 const stops = (rows: readonly (readonly [string, CoachActionInput | CoachActionInput[]])[], refusal: string, said?: Said) => {
   for (const [question, of] of rows) expect(gate(question, [of].flat(), { ...said, final: true }), question).toEqual({ actions: [], refusal });
@@ -59,7 +59,7 @@ describe("one day of a reminder that comes again and again", () => {
   });
   it("is all of them when the day is its only one, or when the change is for good", () => {
     const only = new Map([[id(9), one(9, "Weigh myself", "07:00", [1])]]);
-    expect(gateReminders({ actions: [del(9)], reply: "Ok.", question: "delete my Monday reminder", earlier: [], coachSaid: null, about: null, today: TODAY, time: "12:30", zone: "Europe/Berlin", known: only, on: true, final: false })).toEqual({ actions: [del(9)] });
+    expect(gateReminders({ actions: [del(9)], reply: "Ok.", question: "delete my Monday reminder", earlier: [], coachSaid: null, about: null, today: TODAY, time: "12:30", zone: "Europe/Berlin", known: only, final: false })).toEqual({ actions: [del(9)] });
     passes([["from tomorrow move my stretch reminder to 9", change(STRETCH, { time: "09:00" })], ["delay my stretch reminder until 9", change(STRETCH, { time: "09:00" })]]);
   });
   it("adds a day and keeps the others", () => stops([["remind me about yoga on Sunday too", change(YOGA, { weekdays: [0] })]], KEPT));

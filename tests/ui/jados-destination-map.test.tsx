@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Gate 02: verifies every row of `tests/helpers/destination-map.ts` (redirects, tabs, scopes,
  *  hash targets, signed-out return URLs, Settings section focus, and Foods search query). */
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createServerClient } from "@supabase/ssr";
@@ -52,10 +52,9 @@ const SERVER_PAGES: Record<string, () => Promise<{ default: (props: never) => un
   "/log": () => import("@/app/log/page"), "/recipes": () => import("@/app/recipes/page"), "/scan": () => import("@/app/scan/page"),
 };
 function hashTargets(pathname: string): string[] {
-  const ids = (files: string[]) => [...files.map(readRepo).join("\n").matchAll(/\b(?:id|anchor)="([\w-]+)"/g)].map((m) => `#${m[1]}`);
+  const ids = (files: string[]) => [...files.map(readRepo).join("\n").matchAll(/\bid="([\w-]+)"/g)].map((m) => `#${m[1]}`);
   if (pathname === "/settings") {
-    const files = readdirSync(join(ROOT, "components/settings")).filter((f) => f.endsWith("Section.tsx"));
-    return ids(files.map((f) => `components/settings/${f}`));
+    return [...readRepo("app/settings/page.tsx").matchAll(/<SettingsRow \{\.\.\.row\("([\w-]+)"\)\}/g)].map((m) => `#${m[1]}`);
   }
   return pathname === "/foods" ? ["#eats", "#avoids", ...ids(["components/RecipesSection.tsx", "components/RecipeDiscovery.tsx"])] : [];
 }

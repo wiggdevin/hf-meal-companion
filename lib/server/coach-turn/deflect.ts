@@ -1,5 +1,6 @@
 /** Zero-cost medical deflection before model or grounding work. */
-import { classifyMedical, MEDICAL_DEFLECTION } from "@/lib/coach/deflect";
+import { MEDICAL_DEFLECTION } from "@/lib/coach/deflect";
+import { needsDoctor } from "@/lib/coach/everyday-asks";
 import { asksMedicineDose } from "@/lib/coach/medicine-questions";
 import { asksForReminder, asksToChange } from "@/lib/coach/reminder-ask";
 import { speaksOfReminders } from "@/lib/coach/reminder-change";
@@ -18,7 +19,7 @@ const TO_THE_DOCTOR: TurnOutcome = { kind: "deflected", content: MEDICAL_DEFLECT
   suggestions: [], actions: [], draft: null, deflected: true, toolsUsed: [],
   model: { provider: "gemini", modelId: "" }, timings: { model: 0, ground: 0 },
 } };
-export const deflect = ({ req: { text } }: Pick<OpenTurn, "req">): TurnOutcome | null => (classifyMedical(text).deflect || asksMedicineDose(text) ? TO_THE_DOCTOR : null);
+export const deflect = ({ req: { text } }: Pick<OpenTurn, "req">): TurnOutcome | null => (needsDoctor(text) || asksMedicineDose(text) ? TO_THE_DOCTOR : null);
 
 /**
  * Who answers. An outcome: our fixed line, and no model runs. `lines`: "remind me to take my medication at 8", or "my medication at 8" after the

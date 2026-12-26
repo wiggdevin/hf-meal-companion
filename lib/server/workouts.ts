@@ -29,10 +29,10 @@ const sessionIdOf = (r: Pick<WorkoutRow, "source_id" | "request_id">) =>
 const isLinkRow = (r: unknown): r is LinkRow => typeof r === "object" && r !== null
   && typeof (r as Record<string, unknown>).session_id === "string" && typeof (r as Record<string, unknown>).workout_id === "string"
   && ((r as Record<string, unknown>).status === "linked" || (r as Record<string, unknown>).status === "unlinked");
-const toWorkout = (r: WorkoutRow): Workout => ({
+const toWorkout = (r: WorkoutRow, sessionId?: string | null): Workout => ({
   id: r.id, modality: r.modality as WorkoutModality, title: r.title, start: toIso(r.start_time), end: toIso(r.end_time), tz: r.tz,
   activeKcal: finiteNum(r.active_kcal), distanceM: finiteNum(r.distance_m), avgHrBpm: finiteNum(r.avg_hr_bpm),
-  rpe: r.rpe, notes: r.notes, source: r.source_id === null ? "manual" : r.health_sources?.kind ?? "unknown", rev: r.rev,
+  rpe: r.rpe, notes: r.notes, source: r.source_id === null ? "manual" : r.health_sources?.kind ?? "unknown", rev: r.rev, ...(sessionId ? { sessionId } : {}),
 });
 const toSleep = (r: SleepRow): ManualSleep => ({
   id: r.id, localDate: String(r.local_date).slice(0, 10), start: toIso(r.start_time), end: toIso(r.end_time),
@@ -94,13 +94,14 @@ function settledRange(all: Workout[], inRange: (w: Workout) => boolean): Workout
   }
   return all.filter(inRange).flatMap((w) => settled.get(w.id) ?? []);
 }
-export async function listWorkouts(client: SupabaseClient, userId: string, from: string, to: string): Promise<Workout[]> {
+/** `sessions` adds the id of the training session behind a workout, from its own row or from the person's link, never from similar times. */
+export async function listWorkouts(client: SupabaseClient, userId: string, from: string, to: string, { sessions = false }: { sessions?: boolean } = {}): Promise<Workout[]> {
   const rows = oneRowPerWorkout((q(await client.from("health_workouts").select(WORKOUT_COLS).eq("user_id", userId).is("deleted_at", null)
     .gte("start_time", `${addIsoDays(from, -1)}T00:00:00Z`).lt("start_time", `${addIsoDays(to, 2)}T00:00:00Z`)
     .order("start_time", { ascending: false }).limit(1000), "health_workouts read") ?? []) as unknown as WorkoutRow[]);
   const inRange = (w: Workout) => { const d = localDateOf(w.start, w.tz); return d >= from && d <= to; };
   const links = await readImportLinks(client, userId, rows);
-  if (!links.length) return settledRange(rows.map(toWorkout), inRange);
+  if (!links.length) return settledRange(rows.map((r) => toWorkout(r, sessions ? sessionIdOf(r) : null)), inRange);
   const liveImports = new Set(rows.filter((r) => r.source_id !== null).map((r) => r.id));
   const manualBySession = new Map<string, Pick<WorkoutRow, "rpe" | "active_kcal">>();
   for (const r of rows) { const sid = sessionIdOf(r); if (sid !== null) manualBySession.set(sid, r); }
@@ -132,7 +133,7 @@ export async function listWorkouts(client: SupabaseClient, userId: string, from:
   return settledRange(rows.flatMap((row) => {
     const sid = sessionIdOf(row);
     if (sid !== null && suppressed.has(sid)) return [];
-    const workout = toWorkout(row), manual = row.source_id !== null ? manualBySession.get(linkedByWorkout.get(row.id) ?? "") : undefined;
+    const workout = toWorkout(row, sessions ? sid ?? linkedByWorkout.get(row.id) : null), manual = row.source_id !== null ? manualBySession.get(linkedByWorkout.get(row.id) ?? "") : undefined;
     if (manual) { workout.rpe = workout.rpe ?? manual.rpe; workout.activeKcal = workout.activeKcal ?? finiteNum(manual.active_kcal); }
     const unlinked = sid !== null ? unlinkedBySession.get(sid) : undefined;
     if (unlinked?.length) workout.unlinkedWorkoutIds = unlinked;
@@ -142,7 +143,7 @@ export async function listWorkouts(client: SupabaseClient, userId: string, from:
 export async function createWorkout(client: SupabaseClient, userId: string, input: WorkoutCreate): Promise<Workout> {
   const { data, error } = await client.from("health_workouts").insert({
     user_id: userId, source_id: null, modality: input.modality, title: input.title ?? null, start_time: input.start, end_time: input.end,
-    tz: input.tz, active_kcal: input.activeKcal ?? null, rpe: input.rpe ?? null, notes: input.notes ?? null, ...(input.requestId !== undefined ? { request_id: input.requestId } : {}),
+    tz: input.tz, active_kcal: input.activeKcal ?? null, distance_m: input.distanceM ?? null, rpe: input.rpe ?? null, notes: input.notes ?? null, ...(input.requestId !== undefined ? { request_id: input.requestId } : {}),
   }).select(WORKOUT_COLS).single();
   if (error?.code === "23505" && input.requestId) {
     const row = await replayByRequestId<WorkoutRow & { deleted_at?: string | null }>(

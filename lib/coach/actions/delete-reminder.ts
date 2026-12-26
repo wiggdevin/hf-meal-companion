@@ -28,15 +28,6 @@ export const deleteReminder: ActionSpec<Types> = {
     return reminders.length ? act((actionId) => ({ kind, reminders, actionId, flagged: [] })) : clarify(REMINDER_GONE);
   },
   history: (a) => ` ${a.reminders.map(({ id, text }) => `${id} "${text}"`).join(", ")}`,
-  prompt: { rank: 127, lines: [
-    "  delete_reminder { stringArgs: [ids] } — takes reminders away, only when they ask for it. The",
-    "    ids are in THEIR REMINDERS above, 8 in one action at most; never invent one. When you",
-    "    cannot tell which one they mean, ask.",
-  ] },
-  example: { rank: 127, lines: () => [
-    '  User: "stop reminding me to stretch"',
-    '  Final: { "kind": "final", "text": "I deleted your reminder.", "actions": [{ "kind": "delete_reminder", "stringArgs": ["<its id from THEIR REMINDERS>"] }] }',
-  ] },
   card: {
     title: ({ reminders }) => reminders.length === 1 ? `Deleted reminder: ${whenSaid(reminders[0])}` : `Deleted ${reminders.length} reminders`,
     lines: ({ reminders }) => reminders.map(({ text }) => ({ name: text, grams: null })),

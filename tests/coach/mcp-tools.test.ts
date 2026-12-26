@@ -18,7 +18,7 @@ function messagesDb(rows: Row[]) {
   const calls: { ascending?: boolean; limit?: number } = {};
   const orders: { column: keyof Row; ascending: boolean }[] = [];
   const chain: Record<string, unknown> = {
-    select: () => chain, eq: () => chain, gte: () => chain,
+    select: () => chain, eq: () => chain, is: () => chain, gte: () => chain,
     order: (column: keyof Row, o: { ascending: boolean }) => { calls.ascending ??= o.ascending; orders.push({ column, ascending: o.ascending }); return chain; },
     limit: async (n: number) => {
       calls.limit = n;
@@ -48,7 +48,7 @@ describe("registerCoachTools & expenditure port", () => {
     const scoped = fakeDb();
     registerCoachTools(server as never, { userId: "u1", admin: scoped.client });
     await server.tools.get("list_coach_messages")!({ limit: 10, userId: "u2" } as never);
-    expect(scoped.reads[0].filters.user_id).toBe("u1");
+    expect(scoped.reads[0].filters).toEqual({ user_id: "u1", "coach_threads.deleted_at": null });
 
     const at = "2026-10-11T10:00:00.000Z";
     registerCoachTools(server as never, { userId: "u1", admin: messagesDb([{ id: 1, seq: 1, created_at: at }, { id: 2, seq: 2, created_at: at }]).admin as never });

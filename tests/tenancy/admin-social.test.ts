@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { syntheticJpeg } from "../helpers/synthetic-images";
 import { SOCIAL_IDS, createMockDb, expectAuthUser, socialAcct, socialProf, socialReq } from "./_mock-db";
 
 const { A: USER_A, B: USER_B, PROF_A, PROF_B } = SOCIAL_IDS;
@@ -187,13 +188,14 @@ describe("JADOS social routes tenancy, 18+ gate, block isolation, and fail-close
     expect((await postsRoute.POST(req("/posts", "POST", photo("Trying someone else's storage path", `${PROF_B}/stolen.jpg`))))
       .status).toBe(400);
     const ownMedia = `${PROF_A}/quarantine-test.jpg`;
-    mocks.db!.storageFiles.set(ownMedia, "aGVsbG8=");
+    mocks.db!.storageFiles.set(ownMedia, Buffer.from(syntheticJpeg()).toString("base64"));
     mocks.moderationUnavailable = true;
     const failPost = await postsRoute.POST(req("/posts", "POST", photo("Fresh blueberry protein waffles", ownMedia)));
     expect(failPost.status).toBe(503);
     expect((await failPost.json()).error).toBe("moderation_unavailable");
-    // The server moves an upload to its own name before the review, and removes that one.
-    expect(mocks.db!.removedPaths).toEqual([expect.stringMatching(new RegExp(`^${PROF_A}/[0-9a-f-]{36}\\.jpg$`))]);
+    // The server moves an upload to its own name and stores what it read under another, before the review, and removes both.
+    const ownName = expect.stringMatching(new RegExp(`^${PROF_A}/[0-9a-f-]{36}\\.jpg$`)), removed = mocks.db!.removedPaths;
+    expect(removed).toEqual([ownName, ownName, ownName]); expect(new Set(removed).size).toBe(2);
     expect([...mocks.db!.storageFiles.keys()].filter((p) => p.startsWith(PROF_A))).toEqual([]);
     expect(mocks.db!.signedUrlCalls).toHaveLength(0);
     expect(mocks.db!.tables["social.posts"].filter((p) => p.author_profile_id === PROF_A)).toHaveLength(0);

@@ -10,10 +10,10 @@ import { ACTION_KINDS, claimsAction, coachActionSchema, coachActionWireSchema, c
   deriveMealTitle, flatCoachActionSchema, groundActions, groundedCoachActionSchema, providerActionSchema,
   type CoachAction, type CoachActionInput } from "@/lib/coach/actions";
 import { usualServing } from "@/lib/coach/actions/ground-kit";
-import { setShoppingFocus } from "@/lib/coach/actions/set-shopping-focus";
+import { ACTION_PROMPTS } from "@/lib/coach/actions/prompts";
 import type { FoodHit } from "@/lib/coach/executors";
 import { actionLine } from "@/lib/coach/history";
-import { buildSystemPrompt } from "@/lib/coach/prompt";
+import { buildSystemPrompt, SHOPPING_LOOKUP_PROMPT } from "@/lib/coach/prompt";
 import { TEST_PROFILE } from "@/tests/helpers/constraint-profile";
 
 const AID = "3f1b1a2c-0000-4000-8000-0000000000a1";
@@ -48,14 +48,15 @@ describe("claimsAction, kinds, schemas & wire", () => {
     for (const [reply, want] of [
       ["Logged 150g rice for meal 1.", true], ["I've logged", true], ["I have logged", true],
       ["Added rice to meal 2.", true], ["Removed rice from meal 2.", true], ["Moved dinner to 7:30.", true],
-      ["Updated slot meal-3.", true], ["Set meal 2 to 150g rice.", true], ["Changed the meal-2 slot.", true],
+      ["Updated slot meal-3.", true], ["Set meal 2 to 150g rice.", true], ["Changed the meal-2 slot.", true], ["Corrected the chicken to 200 g.", true], ["I've corrected your lunch.", true], ["I corrected my answer: yogurt has protein.", false],
       ["Set a reminder", false], ["Changed my mind", false], ["Your meal 1 target is ready.", false],
     ] as const) expect(claimsAction(reply)).toBe(want);
     expect([...ACTION_KINDS]).toEqual([
       "log_meal", "add_slot_item", "remove_slot_item", "set_slot_item", "move_slot", "add_to_avoid",
       "remove_from_avoid", "set_slot_meal", "delete_entry", "move_entry", "save_recipe", "shift_schedule",
       "log_water", "log_weight", "update_profile", "set_targets", "add_to_eats", "remove_from_eats",
-      "add_to_shopping_list", "skip_slot", "restore_slot", "set_shopping_focus", "log_gut", "set_reminder", "delete_reminder",
+      "add_to_shopping_list", "skip_slot", "restore_slot", "set_shopping_focus", "log_gut", "move_workout", "change_exercises", "log_workout", "correct_amount",
+      "mark_eaten", "mark_not_eaten", "set_meal_times", "plan_meals", "set_reminder", "delete_reminder",
     ]);
     for (const s of [flatCoachActionSchema, providerActionSchema, coachActionWireSchema]) {
       expect(() => assertSupported(s)).not.toThrow();
@@ -267,9 +268,10 @@ describe("groundActions, act-not-ask & shopping", () => {
       '  User: "add eggs and oat milk to my shopping list"',
       '  Final: { "kind": "final", "text": "Added eggs and oat milk to your list.", '
         + '"actions": [{ "kind": "add_to_shopping_list", "stringArgs": ["eggs", "oat milk"] }] }',
-      ...setShoppingFocus.prompt!.lines, ...setShoppingFocus.example!.lines({ today: ctx.today }),
+      ...ACTION_PROMPTS.set_shopping_focus.prompt!.lines, ...ACTION_PROMPTS.set_shopping_focus.example!.lines({ today: ctx.today }),
     ];
-    expect(on.split("\n").filter((l) => !added.includes(l)).join("\n")).toBe(off);
+    expect(on).toContain(SHOPPING_LOOKUP_PROMPT);
+    expect(on.replace(`${SHOPPING_LOOKUP_PROMPT}\n`, "").split("\n").filter((l) => !added.includes(l)).join("\n")).toBe(off);
     const actPrompt = buildSystemPrompt({ constraints: { avoid_allergens: [], avoid_food_ref_ids: [],
       banned_categories: [], conditions: [], notes: null }, today: "2026-10-17" } as never);
     for (const s of ["make me 5 suggestions from my eats list", "Never ask what kind of meal first.",

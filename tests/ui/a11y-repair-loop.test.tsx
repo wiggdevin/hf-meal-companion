@@ -9,12 +9,9 @@ import ExerciseSection from "@/components/body/ExerciseSection";
 import LiquidDynamicCard from "@/components/body/LiquidDynamicCard";
 import SleepRecoveryCard from "@/components/body/SleepRecoveryCard";
 import PrivacyNotice from "@/components/privacy/PrivacyNotice";
-import AgentConnectorSheet from "@/components/settings/AgentConnectorSheet";
-import AppProfileCard from "@/components/settings/AppProfileCard";
+import ActionRow from "@/components/settings/ActionRow";
 import CuisinesSection from "@/components/settings/CuisinesSection";
 import FeedbackCard from "@/components/settings/FeedbackCard";
-import ProcessorsSection from "@/components/settings/ProcessorsSection";
-import ProteinLockCard from "@/components/settings/ProteinLockCard";
 import ScheduleSection from "@/components/settings/ScheduleSection";
 import SignOutCard from "@/components/settings/SignOutCard";
 import WaterSection from "@/components/settings/WaterSection";
@@ -77,10 +74,11 @@ describe("Loop [040]: >= 44 px touch targets on confirmed controls", () => {
         </>);
         const controls = [
           screen.getByRole("switch", { name: "Turn on daily adjustments" }),
-          ...["Add to Calendar", "Sync now", "Send feedback", "Sign out",
+          ...["Add to Calendar", "Sync now", "Sign out",
             "Use a password instead", "New here? Create an account"].map(btn),
         ];
         for (const c of controls) { expectClasses(c, "btn-sm"); assertMinTarget(c, 44, true); }
+        expectClasses(btn("Send feedback"), "min-h-12");
       } finally { layerStyle.remove(); }
     });
   });
@@ -90,8 +88,8 @@ describe("Loop [040]: >= 44 px touch targets on confirmed controls", () => {
     expect(css).toMatch(/\.segment:focus-visible\s*\{[\s\S]*?outline-offset:\s*-2px;/);
   });
   it("keeps standalone privacy links at >= 44 px height", () => {
-    render(<><ProcessorsSection /><PrivacyNotice deletionEnabled={false} /></>);
-    expectClasses(screen.getByRole("link", { name: "Read the privacy page" }), "min-h-11");
+    render(<><ActionRow label="Privacy" href="/privacy" /><PrivacyNotice deletionEnabled={false} /></>);
+    expectClasses(screen.getByRole("link", { name: "Privacy" }), "min-h-12");
     expectClasses(screen.getByRole("link", { name: /Back to /i }), "min-h-11");
   });
 });
@@ -112,17 +110,11 @@ describe("Loop [040]: landmarks, headings, ARIA roles, labels, and focus rings",
   it("exposes valid ARIA roles and label associations across Settings controls", async () => {
     const s = defaultSettings();
     render(<>
-      <AppProfileCard settings={s} setup={false} training={null} rest={null} />
       <WaterSection settings={s} /><CuisinesSection settings={s} />
-      <ProteinLockCard proteinLocked proteinG={150} proteinCaption={null} onToggleLock={vi.fn()} onProteinChange={vi.fn()} />
-      <AgentConnectorSheet onClose={vi.fn()} onSave={vi.fn().mockResolvedValue(undefined)} />
     </>);
-    hasRole("img", "Profile setup needed"); hasRole("group", "Water unit");
+    hasRole("group", "Water unit");
     expect(await screen.findByRole("group", { name: "Water goal" })).toBeTruthy();
-    for (const [label, id] of [["Country", "settings-country"], ["Agent", "agent-kind"], ["Connection", "agent-transport"]] as const) {
-      const el = screen.getByLabelText(label); expectAttrs(el, { role: "combobox" }); expect(el.id).toBe(id);
-    }
-    expectAttrs(screen.getByRole("switch", { name: "Unlock protein target" }), { "aria-checked": "false" });
+    const country = screen.getByLabelText("Country"); expectAttrs(country, { role: "combobox" }); expect(country.id).toBe("settings-country");
   });
   it("associates sign-in error alerts with their inputs via aria-invalid and aria-describedby", async () => {
     render(<>

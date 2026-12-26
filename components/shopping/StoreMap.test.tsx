@@ -100,7 +100,7 @@ describe("the store step when the map cannot be shown", () => {
     vi.spyOn(console, "error").mockImplementation(() => {}); fail();
     const { default: StepStore } = await import("./flow/StepStore"), onPick = vi.fn(), [main, ...others] = stores.slice(0, 3);
     render(<Page><StepStore phase={{ kind: "map", near: "you", center, stores: [main, ...others] }} trip={{ main, second: null, others }}
-      saved={[]} country="US" area="" full={false} onPick={onPick} onLocate={vi.fn()} onFind={vi.fn()} onAsk={vi.fn()} onForget={vi.fn()} newFoods askCountry={false} onRetry={vi.fn()} /></Page>);
+      saved={[]} country="US" area="" full={false} gone={null} busy={false} split={null} onPick={onPick} onLocate={vi.fn()} onFind={vi.fn()} onAsk={vi.fn()} onForget={vi.fn()} newFoods askCountry={false} onRetry={vi.fn()} /></Page>);
     await waitFor(() => expect(screen.queryByText("Loading the map…")).toBeNull());
     expect(screen.queryByText("The whole page crashed")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^Other stores/ }));
