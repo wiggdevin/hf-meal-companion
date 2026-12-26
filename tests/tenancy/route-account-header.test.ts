@@ -33,6 +33,7 @@ const NOT_COOKIE: Record<string, string> = {
   "app/api/ops/v1/cases/route.ts": "operations API: OPS_KEY_CASES bearer",
   "app/api/ops/v1/cases/[ref]/reply/route.ts": "operations API: OPS_KEY_CASE_REPLY bearer, OPS_KEY_CASES to read",
   "app/api/ops/v1/events/delivery/route.ts": "email provider callback: signature over the raw body",
+  "app/api/ops/v1/partners/route.ts": "operations API: OPS_KEY_PARTNERS bearer",
   "app/api/ops/v1/releases/current/route.ts": "operations API: OPS_KEY_RELEASE bearer",
   "app/api/mcp/route.ts": "per-user personal access token (bearer)",
   "app/api/warm/route.ts": "foreground warm ping: no session, no db read",

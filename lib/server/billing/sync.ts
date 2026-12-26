@@ -235,7 +235,7 @@ async function syncMoney(deps: SyncDeps, event: SyncEvent, signal?: AbortSignal)
     const customerId = m.customerRef === null ? undefined : customers.get(m.customerRef);
     return customerId === undefined ? [] : [{
       provider: event.provider, transaction_ref: m.ref, customer_id: customerId, mode: m.live ? "live" : "test",
-      kind: m.kind, status: m.status, source_ref: m.sourceRef, currency: m.currency,
+      kind: m.kind, status: m.status, source_ref: m.sourceRef, charge_ref: m.chargeRef, currency: m.currency,
       gross_minor: m.grossMinor, fee_minor: m.feeMinor, tax_minor: m.taxMinor, net_minor: m.netMinor,
       occurred_at: m.occurredAt, available_at: m.availableAt, payout_ref: m.payoutRef,
     }];

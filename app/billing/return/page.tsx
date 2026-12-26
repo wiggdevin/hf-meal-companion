@@ -28,7 +28,7 @@ const VIEWS: Record<ReturnView, ReactNode> = {
   ending: view("Your membership is on", "It is confirmed. It ends on the date below and does not renew.", report, settings),
   grace: view("Your last payment did not go through", "Your membership stays on for now. Update how you pay to keep it.", settings, report),
   suspended: view("Your membership is paused",
-    "A payment failed, was refunded or is being disputed. The free part of the app works as before.", again, settings),
+    "A payment failed, was refunded in full or is disputed in full. The free part of the app works as before.", again, settings),
   expired: view("Your membership has ended", NOT_TWICE, again, plans),
   free: view("No payment to confirm", `This account has no membership and no open payment. ${NOT_TWICE}`, again, plans),
   signedOut: view("Sign in to see your membership", "Use the account you paid with. If your payment went through, it is not lost.",

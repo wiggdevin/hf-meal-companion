@@ -28,7 +28,7 @@ type State = {
   pay(charge: string, at: number, amount?: number): string;
   /** Money that goes back (or returns) for a charge. The object of its own names only its own movement. */
   moves(kind: "refund" | "dispute", charge: string, object: string, at: number, amount: number): string;
-  movement(kind: ProviderMovement["kind"], source: string, at: number, gross: number): ProviderMovement;
+  movement(kind: ProviderMovement["kind"], source: string, at: number, gross: number, chargeRef: string): ProviderMovement;
   provider: SyncDeps["provider"];
 };
 /** The provider: one subscription and its money, as they are now. Tests change them and then send events. */
@@ -42,17 +42,17 @@ function world(checkoutRef: string | null): State {
     afterRead: null, current: null,
     pay(charge, at, amount = 1000) {
       w.current = charge;
-      w.money.set(charge, [w.movement("charge", charge, at, amount)]);
+      w.money.set(charge, [w.movement("charge", charge, at, amount, charge)]);
       return charge;
     },
     moves(kind, charge, object, at, amount) {
-      const m = w.movement(kind, object, at, amount);
+      const m = w.movement(kind, object, at, amount, charge);
       w.money.get(charge)!.push(m);
       w.money.set(object, [...(w.money.get(object) ?? []), m]);
       return object;
     },
-    movement: (kind, source, at, gross) => ({
-      ref: `txn_${randomUUID()}`, kind, status: "available", customerRef, subscriptionRef: ref, sourceRef: source,
+    movement: (kind, source, at, gross, chargeRef) => ({
+      ref: `txn_${randomUUID()}`, kind, status: "available", customerRef, subscriptionRef: ref, sourceRef: source, chargeRef,
       grossMinor: gross, feeMinor: 0, taxMinor: 0, netMinor: gross, currency: "USD", occurredAt: iso(at), availableAt: iso(at),
       payoutRef: null, live: false,
     }),
