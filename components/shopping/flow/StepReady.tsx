@@ -26,8 +26,10 @@ const copy = async (text: string) => {
 export default function StepReady({ count, country, store, check, onCheck, text, held, onChangeStore, cart }: StepReadyProps) {
   const [copied, setCopied] = useState<{ name: string; ok: boolean } | null>(null);
   const carted = cart !== undefined && cart.phase.kind !== "none";
+  // Its own site stays among the services when there is no cart to fill.
+  const filled = cart?.phase.kind === "loading" || (cart?.phase.kind === "ready" && cart.phase.basket.items.length > 0);
   // With every food in the cart already, there is nothing to bring.
-  const services = (check === "done" && text === "" && held.length === 0 ? [] : deliveryServices(country, store?.name ?? null)).filter((s) => !carted || s.id !== "kroger");
+  const services = (check === "done" && text === "" && held.length === 0 ? [] : deliveryServices(country, store?.name ?? null)).filter((s) => !filled || s.id !== "kroger");
   const spot = store && store.lat !== null && store.lon !== null ? { lat: store.lat, lon: store.lon } : null;
   const delivery = <div className="flex flex-col gap-2">
     {check === "failed" && <Notice tone="error" title="Your list could not be checked against your food rules." action={{ label: "Try again", onClick: onCheck }}>

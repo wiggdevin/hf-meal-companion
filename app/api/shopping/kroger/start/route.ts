@@ -10,6 +10,6 @@ export const POST = (req: Request) => noStoreAll(async () => {
   const { userId } = await requireRecipeUser(req);
   await enforceRateLimit(`shopping-kroger-start:${userId}`, 10, 600);
   const { items } = await readJson(req, cartRequestSchema, 4096), config = requireKroger();
-  const { state, value } = sealCart(items, config.secret);
+  const { state, value } = sealCart(userId, items, config.secret);
   return Response.json({ url: authorizeUrl(config, state) }, { headers: { "set-cookie": cartCookie(value, new URL(req.url).protocol === "https:") } });
 });

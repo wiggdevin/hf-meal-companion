@@ -4,16 +4,18 @@ import { HttpError } from "@/lib/server/auth";
 import type { ShoppingRuleContext } from "@/lib/shopping/rule-marks";
 import { jsonReq, PERIOD_ID, ruleCtx } from "./_s3_routes";
 
-const m = vi.hoisted(() => ({ signedIn: true, snapshot: null as unknown, context: null as unknown }));
+const m = vi.hoisted(() => ({ signedIn: true, session: "u1" as string | null, snapshot: null as unknown, context: null as unknown }));
 vi.mock("@/lib/server/recipe-access", () => ({ requireRecipeUser: async () => {
   if (!m.signedIn) throw new HttpError(401, "unauthorized", "Sign in."); return { client: {}, userId: "u1" }; } }));
 vi.mock("@/lib/shopping/repository", async (orig) => ({ ...(await orig<object>()), getPeriod: async () => m.snapshot }));
 vi.mock("@/lib/server/shopping-rule-marks", () => ({ loadShoppingRuleContext: async () => m.context }));
+vi.mock("@/lib/supabase/server", async (orig) => ({ ...(await orig<object>()),
+  createRequestClient: () => ({ auth: { getClaims: async () => ({ data: m.session ? { claims: { sub: m.session } } : null, error: null }) } }) }));
 import { POST as BASKET } from "@/app/api/shopping/kroger/basket/route";
 import { GET as CALLBACK } from "@/app/api/shopping/kroger/callback/route";
 import { POST as START } from "@/app/api/shopping/kroger/start/route";
 import { forgetAppToken, krogerConfig } from "@/lib/server/kroger";
-import { openCart, sealCart } from "@/lib/server/kroger-state";
+import { openCart, rememberFor, sealCart } from "@/lib/server/kroger-state";
 import { resetRateLimits } from "@/lib/server/ratelimit";
 
 /** Grams, from the app's food table. */
@@ -48,7 +50,7 @@ beforeEach(() => {
   vi.unstubAllEnvs(); vi.stubEnv("KROGER_CLIENT_ID", "app"); vi.stubEnv("KROGER_CLIENT_SECRET", SECRET);
   vi.stubEnv("KROGER_REDIRECT_URI", "https://app.test/api/shopping/kroger/callback");
   vi.stubGlobal("fetch", kroger); vi.spyOn(console, "warn").mockImplementation(() => undefined); forgetAppToken(); resetRateLimits();
-  calls = []; answer = () => null; m.signedIn = true; m.context = context();
+  calls = []; answer = () => null; m.signedIn = true; m.session = "u1"; m.context = context();
   stores = [{ locationId: "far", geolocation: { latitude: 39.75, longitude: -104.985 } }, { locationId: "near", geolocation: { latitude: 39.7403, longitude: -104.985 } }];
   shelf = { kale: [product("0000000000011", "Kale Bunch", 2)], bananas: [product("0000000000022", "Fresh Banana", 0.5)] };
   m.snapshot = list([line("Kale"), line("Bananas"), line("Dragon fruit"), line("Milk", { checked: true })]);
@@ -115,6 +117,13 @@ describe("the basket", () => {
     shelf = { ...shelf, apples: [product("0000000000045", "Apples (with Caramel Dip)", 1), product("0000000000046", "Gala Apples", 3)], "with ranch dip carrots": [], "ranch dip carrots": [product("0000000000047", "Carrots with Ranch Dip", 2)] };
     const [, body] = await ask(); expect(body.items.map((i: { product: string; check: boolean }) => [i.product, i.check])).toEqual([["Gala Apples", false], ["Carrots with Ranch Dip", true], ["Kale Bunch", false]]);
   });
+  it("takes the gluten free one when the shelf has it, and what usually holds gluten only when nothing else is there", async () => {
+    const groceries = { categories: ["Pasta, Sauces, Grain"] }; m.context = context({ avoid_allergens: ["gluten"] }); m.snapshot = list([line("Pasta"), line("Soy sauce"), line("Rice cakes")]);
+    shelf = { pasta: [product("0000000000081", "Kroger Spaghetti Pasta", 1.25, groceries), product("0000000000082", "Barilla Gluten Free Spaghetti Pasta", 2.99, groceries)],
+      "soy sauce": [product("0000000000083", "Kikkoman Soy Sauce", 2, groceries)], "rice cakes": [product("0000000000084", "Quaker Lightly Salted Rice Cakes", 2, groceries)] };
+    const seen = async () => { const [, body] = await ask(); return [body.items.map((i: { product: string; check: boolean }) => [i.product, i.check]), body.leftOut, body.missing]; };
+    expect(await seen()).toEqual([[["Barilla Gluten Free Spaghetti Pasta", true], ["Kikkoman Soy Sauce", true], ["Quaker Lightly Salted Rice Cakes", true]], [], []]);
+  });
   it("weighs dry beans dry when two lines end at one bag", async () => {
     m.snapshot = list([line("Lentils", { note: "About 2 lb cooked · 5 meals" }), line("Lentils, cooked", { note: "About 2 lb cooked · 5 meals" })]);
     shelf = { lentils: [product("0000000000048", "Kroger Dry Lentils", 2, { categories: ["Pasta, Sauces, Grain"] })] };
@@ -135,6 +144,14 @@ describe("the basket", () => {
     shelf = { ...shelf, oreos: [product("0000000000061", "Oreo Chocolate Sandwich Cookies", 4)], potatoes: [product("0000000000062", "Potato Chips", 4)] };
     const [, body] = await ask(); expect([body.items, body.notAsked, body.missing]).toEqual([[], ["Granola (nut allergy)", "Paper towels", "Kale", "Oreos"], ["Potatoes", "Dragon fruit"]]);
     expect(asked("/products").map((c) => new URLSearchParams(c.path.split("?")[1]).get("filter.term"))).toEqual(["oreos", "potatoes", "dragon fruit"]);
+  });
+  it("asks Kroger nothing about the person, and does not look for alcohol or medicines", async () => {
+    const terms = () => asked("/products").map((c) => new URLSearchParams(c.path.split("?")[1]).get("filter.term"));
+    const kept = ["Vitamins, I have kidney disease", "Milk, call +31 6 1234 5678", "Cookies sam@mail.example", "Coffee 12 Main Street", "Red wine", "Laxative tea"];
+    m.snapshot = list([...kept.map((name) => line(name)), line("Milk", { note: "deliver to 12 Main Street" }), line("Eggs", { note: "I need this for my kidney" })]);
+    expect([(await ask())[1], calls]).toEqual([{ items: [], missing: [], notAsked: [...kept, "Milk", "Eggs"], leftOut: [] }, []]);
+    m.snapshot = list([line("Milk", { note: "lactose free, for Anna" }), line("Oats for my coffee"), line("Silk almond milk")]);
+    await ask(); expect(terms().join(" | ")).not.toMatch(/anna|coffee|\bmy\b/); expect(terms()).toEqual(expect.arrayContaining(["lactose free milk", "oats", "silk almond milk"]));
   });
   it("does not block every fish for one fish, and lets the person look when only they can tell", async () => {
     const read = context({ conditions: [] }, { avoidNames: ["fish", "olives"] }); m.context = { ...read, avoid: { ...read.avoid!, said: ["Fish, cod, Atlantic, cooked, dry heat", "Olives, black"] } };
@@ -209,10 +226,22 @@ describe("the sign-in", () => {
     expect((await back(`code=abc&state=${"x".repeat(32)}`, cookie)).to).toContain("kroger=expired");
     expect((await back(`code=abc&state=${state}`, `${cookie.slice(0, -6)}AAAAAA`)).to).toContain("kroger=expired");
     expect((await back(`error=access_denied&state=${state}`, cookie)).to).toContain("kroger=denied");
+    m.session = "u2"; expect((await back(`code=abc&state=${state}`, cookie)).to).toContain("kroger=expired");
+    m.session = null; expect((await back(`code=abc&state=${state}`, cookie)).to).toContain("kroger=expired");
     expect(calls).toEqual([]);
-    const sealed = sealCart(items, SECRET, 1_000);
+    const sealed = sealCart("u1", items, SECRET, 1_000);
     expect([openCart(sealed.value, sealed.state, SECRET, 2_000), openCart(sealed.value, sealed.state, SECRET, 1_000 + 600_000),
-      openCart(sealed.value, sealed.state, "other", 2_000)]).toEqual([items, null, null]);
+      openCart(sealed.value, sealed.state, "other", 2_000)]).toEqual([{ user: "u1", until: 601_000, items }, null, null]);
+  });
+  it("sends one cart once, also when a second press at Kroger brings a second code", async () => {
+    const { state, cookie } = await begin();
+    const ends = await Promise.all(["a", "b"].map((code) => back(`code=${code}&state=${state}`, cookie)));
+    expect(ends.map((e) => e.to).sort()).toEqual(["https://app.test/shop?kroger=added&count=1", "https://app.test/shop?kroger=failed"]); expect(asked("/cart/add")).toHaveLength(1);
+    // Then nobody can say that nothing was added.
+    expect((await back(`error=invalid_request&state=${state}`, cookie)).to).toBe("https://app.test/shop?kroger=failed");
+  });
+  it("remembers a used sign-in for all of its ten minutes, whatever the hour", () => {
+    for (let until = Date.UTC(2026, 11, 26); until < Date.UTC(2028, 11, 26); until += 60_000) { const window = rememberFor(until) * 1000; if (Math.floor(until / window) !== Math.floor((until - 600_000) / window)) throw new Error(new Date(until).toISOString()); }
   });
   it("does not say that foods were added when Kroger did not", async () => {
     const { state, cookie } = await begin(); answer = (path) => (path === "/cart/add" ? new Response(null, { status: 401 }) : null);

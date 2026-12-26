@@ -8,18 +8,18 @@ import { cartItemSchema, type CartItem } from "@/lib/shopping/kroger/contract";
 export const CART_COOKIE = "kroger_cart";
 export const CART_TTL_S = 600;
 const PATH = "/api/shopping/kroger", IV = 12, TAG = 16;
-const Saved = z.object({ state: z.string().min(20), until: z.number(), items: z.array(z.tuple([z.string(), z.number()])).min(1).max(CART_MAX) });
+const Saved = z.object({ user: z.string().min(1), state: z.string().min(20), until: z.number(), items: z.array(z.tuple([z.string(), z.number()])).min(1).max(CART_MAX) });
 /** Made from the client secret, so there is no second key to set or lose. */
 const keyOf = (secret: string) => Buffer.from(hkdfSync("sha256", secret, "", "kroger-cart-cookie-v1", 32));
 
-export function sealCart(items: readonly CartItem[], secret: string, now = Date.now()): { state: string; value: string } {
+export function sealCart(user: string, items: readonly CartItem[], secret: string, now = Date.now()): { state: string; value: string } {
   const state = randomBytes(24).toString("base64url"), iv = randomBytes(IV), cipher = createCipheriv("aes-256-gcm", keyOf(secret), iv);
-  const plain = JSON.stringify({ state, until: now + CART_TTL_S * 1000, items: items.map((i) => [i.upc, i.quantity]) });
+  const plain = JSON.stringify({ user, state, until: now + CART_TTL_S * 1000, items: items.map((i) => [i.upc, i.quantity]) });
   const body = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
   return { state, value: Buffer.concat([iv, body, cipher.getAuthTag()]).toString("base64url") };
 }
-/** The items, only when this browser started this very sign-in and not too long ago. */
-export function openCart(value: string | null, state: string | null, secret: string, now = Date.now()): CartItem[] | null {
+/** The items and whose they are, only when this browser started this very sign-in and not too long ago. */
+export function openCart(value: string | null, state: string | null, secret: string, now = Date.now()): { user: string; until: number; items: CartItem[] } | null {
   if (!value || !state) return null;
   try {
     const bytes = Buffer.from(value, "base64url");
@@ -29,8 +29,13 @@ export function openCart(value: string | null, state: string | null, secret: str
     const plain = Buffer.concat([decipher.update(bytes.subarray(IV, bytes.length - TAG)), decipher.final()]).toString("utf8");
     const saved = Saved.parse(JSON.parse(plain)), a = Buffer.from(saved.state), b = Buffer.from(state);
     if (a.length !== b.length || !timingSafeEqual(a, b) || saved.until <= now) return null;
-    return saved.items.map(([upc, quantity]) => cartItemSchema.parse({ upc, quantity }));
+    return { user: saved.user, until: saved.until, items: saved.items.map(([upc, quantity]) => cartItemSchema.parse({ upc, quantity })) };
   } catch { return null; }
+}
+/** Seconds that a used sign-in is remembered (lib/server/ratelimit.ts). Its windows begin at fixed times, so this is one that has no such time within the sign-in. */
+export function rememberFor(until: number): number {
+  const at = (ms: number, window: number) => Math.floor(ms / 1000 / window);
+  return [86_400, 82_739, 79_078, 75_417].find((window) => at(until, window) === at(until - CART_TTL_S * 1000, window)) ?? 86_400;
 }
 /** `Lax`: Kroger sends the person back with a plain link, and that must carry the cookie. */
 const cookie = (value: string, age: number, secure: boolean) =>

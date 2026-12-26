@@ -75,9 +75,11 @@ describe("a list at a Kroger store", () => {
   });
   it("offers no second try when the person has asked too often", async () => {
     await mount({ status: "failed", message: TOO_OFTEN, wait: true }); expect(screen.getByRole("alert").textContent).toBe(TOO_OFTEN); expect([screen.queryByRole("button", { name: "Try again" }), !!button("Start shopping")]).toEqual([null, true]);
+    // With no cart to fill, the store's own site is still a way to get it.
+    await tap(/^Other delivery services/); expect(screen.getByRole("link", { name: "King Soopers" }).getAttribute("href")).toBe("https://www.kingsoopers.com/");
   });
   it("says when nothing was found, and when the sign-in did not start", async () => {
-    await mount(basket([], { missing: ["Kale", "Eggs", "Oats"] })); expect(text()).toContain("We found no product for these foods at King Soopers."); expect(button("Start shopping")).toBeTruthy(); cleanup();
+    await mount(basket([], { missing: ["Kale", "Eggs", "Oats"] })); expect(text()).toContain("We found no product for these foods at King Soopers."); expect(button("Start shopping")).toBeTruthy(); await tap(/^Other delivery services/); expect(screen.getByRole("link", { name: "King Soopers" })).toBeTruthy(); cleanup();
     const m = await mount(basket([KALE])); m.start.mockRejectedValue(new Error(KROGER_DOWN)); await tap("Add 1 food to my cart");
     expect([screen.getByRole("alert").textContent, m.leave.mock.calls, button("Add 1 food to my cart").disabled]).toEqual([KROGER_DOWN, [], false]);
   });

@@ -2,6 +2,7 @@
 import { FOOD_DB } from "@/lib/food-db";
 import { isHousehold } from "@/lib/foods/aisle";
 import type { Amount } from "@/lib/shopping/kroger/amounts";
+import { purposesOf, withoutPurpose } from "@/lib/shopping/kroger/ask";
 import { readTyped } from "@/lib/shopping/kroger/typed";
 import { hasOwnWords, isShelfWord, unknownWords } from "@/lib/shopping/kroger/words";
 
@@ -28,14 +29,12 @@ const GLUTEN = /(?<!wheat )\bgluten\b(?! ?-?free)/;
 /** A diet that someone has, said about the person and not about the food: "for my vegan friend". */
 const DIET = /\bfor\b.*\b(?:vegan|vegetarian|pescatarian|kosher|halal|keto|paleo|low[- ]carb|low[- ]sodium)\b/;
 const FOR_CLAIM = new RegExp(`\\b(?:${CLAIM})\\b(?! ?-?free)`), BARE = new RegExp(`^(?:${CLAIM}|peanut|milk|sesame|fish|shellfish|almond|cashew)s?$`);
-/** "Milk for coffee": what it is for, up to the next comma. Outside of brackets it is cut off. */
-const PURPOSE = /\bfor\s[^,;()]*/g;
 /** The app cannot tell what the line leaves out, so nothing is picked for it. */
 function isUnclear(text: string, offered: boolean): boolean {
-  if (CAREFUL.test(text.replace(WISHES, " ")) || GLUTEN.test(text) || DIET.test(text) || (text.match(PURPOSE) ?? []).some((why) => FOR_CLAIM.test(why))) return true;
+  if (CAREFUL.test(text.replace(WISHES, " ")) || GLUTEN.test(text) || DIET.test(text) || purposesOf(text).some((why) => FOR_CLAIM.test(why))) return true;
   const outside = text.replace(/\([^)]*\)?/g, " ");
   // "Oat or almond milk": which one it is, is the person's choice.
-  if ((!offered && /\bor\b/.test(outside)) || (outside.match(PURPOSE) ?? []).some((why) => / ?-?free\b/.test(why))) return true;
+  if ((!offered && /\bor\b/.test(outside)) || purposesOf(outside).some((why) => / ?-?free\b/.test(why))) return true;
   let free = false;
   for (const { 0: all, 1: of, index = 0 } of text.matchAll(FREE)) {
     free = true;
@@ -71,7 +70,7 @@ export function readLine(line: { name: string; note: string | null }, offered: b
   if (bundled) return { name: read, amount, sure: true, unread, own: false };
   const whole = HARMLESS.reduce((t, [from, to]) => t.replace(from, to), letters(`${read}${more}`));
   if (isUnclear(whole, offered && !more)) return null;
-  const text = whole.split(/(\([^)]*\)?)/).map((part) => (part.startsWith("(") ? part : part.replace(PURPOSE, " "))).join("").replace(/\s+/g, " ").trim();
+  const text = withoutPurpose(whole).replace(/\s+/g, " ").trim();
   // "Nuts" on the list can be any of them.
   if (!offered && isShelfWord(text)) return null;
   const unknown = unknownWords(text);

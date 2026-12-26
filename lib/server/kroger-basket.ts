@@ -6,6 +6,7 @@ import { HttpError } from "@/lib/server/auth";
 import { appToken, KrogerUnavailable, searchProducts, storeAt, type KrogerConfig, type KrogerDeps } from "@/lib/server/kroger";
 import type { Spot } from "@/lib/shopping/distance";
 import { needOf, shopShare } from "@/lib/shopping/kroger/amounts";
+import { mayAsk } from "@/lib/shopping/kroger/ask";
 import { CART_MAX } from "@/lib/shopping/kroger/cart-result";
 import type { BasketItem, KrogerBasket } from "@/lib/shopping/kroger/contract";
 import { mayHold } from "@/lib/shopping/kroger/holds";
@@ -14,8 +15,10 @@ import { weightsOf, type Weights } from "@/lib/shopping/kroger/measures";
 import { findProduct, packsFor, QUANTITY_MAX, type Found, type FoodVerdict, type Judge } from "@/lib/shopping/kroger/pick";
 import { shopAisle } from "@/lib/shopping/kroger/typed";
 import { avoidedOn, avoidWords, searchTerms } from "@/lib/shopping/kroger/words";
+import { askedOf } from "@/lib/shopping/product-verdict";
 import { hasActiveRules, isOfferedLine, shoppingRuleMark, type ShoppingRuleContext } from "@/lib/shopping/rule-marks";
 import { netGrams } from "@/lib/shopping/shared";
+import { leftOutByName } from "@/lib/shopping/title-verdict";
 import type { ShoppingLine } from "@/lib/shopping/types";
 
 const AT_ONCE = 6;
@@ -24,6 +27,7 @@ const AT_ONCE = 6;
  * The verdict on one product for one food. Kroger sends no ingredients, so for a person with food rules a packaged food is
  * unverified. Only one plain fruit or vegetable from the produce shelf can be cleared, by the rule for plain foods. What a label names is blocked.
  * For a person who only avoids foods, a plain food is allowed, and one that can hold an avoided food without saying it is unverified.
+ * "Doubtful" is what usually holds a food that the rules leave out, though its name does not say so: spaghetti, without gluten. It comes last.
  */
 export function productJudge(context: ShoppingRuleContext): (food: string) => Judge {
   const { profile, avoid, evidence } = context;
@@ -36,12 +40,15 @@ export function productJudge(context: ShoppingRuleContext): (food: string) => Ju
     foodRefId: null, allergenTags: null, category: null, onEatsList: false, onAvoidList, rowRead: true, packaged,
     foodName, foodBrand, preferenceFlags: evidence.preferenceFlags, profileRules: profile.profileRules, facetAction: "exclude",
   }).verdict;
+  const rules = askedOf(context), out = new Map<string, boolean>();
+  const usually = (title: string) => out.get(title) ?? out.set(title, leftOutByName(title, title, rules)).get(title)!;
   return (food) => {
     const name = searchTerms(food).at(-1);
     return (product, loose) => {
       const named = avoidedOn(product.name, avoided), rule = verdict(product.name, product.brand, true, named === "named");
       if (rule === "allowed") return named === "maybe" || (avoids && mayHold(product, avoided, names)) ? "unverified" : rule;
-      return rule === "unverified" && named === null && loose && name ? verdict(name, null, false, false) : rule;
+      const plain = rule === "unverified" && named === null && loose && name ? verdict(name, null, false, false) : rule;
+      return plain === "unverified" && usually(product.name) ? "doubtful" : plain;
     };
   };
 }
@@ -62,7 +69,7 @@ export async function krogerBasket(config: KrogerConfig, spot: Spot, lines: read
   // A food rule that could not be read is never treated as no rule.
   if (!context.profile || !context.avoid || context.evidence.status !== "ready")
     throw new HttpError(503, "rules_unavailable", "Your food rules could not be read. Try again.");
-  const marked = lines.map((line) => ({ line, mark: shoppingRuleMark(line, context), read: readLine(line, isOfferedLine(line)) }));
+  const marked = lines.map((line) => ({ line, mark: shoppingRuleMark(line, context), read: mayAsk(line) ? readLine(line, isOfferedLine(line)) : null }));
   const wanted = marked.filter(({ mark }) => mark?.verdict !== "blocked"), leftOut = marked.filter((m) => !wanted.includes(m)).map(({ line }) => line.name);
   // "No match" is only said of a food that was asked for. The cart holds 50, and Kroger's search takes no word of two letters.
   const asked = wanted.flatMap((row) => { const terms = row.read ? searchTerms(row.read.name) : []; return row.read && terms.length ? [{ ...row, read: row.read, terms }] : []; }).slice(0, CART_MAX);

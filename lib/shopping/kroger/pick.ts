@@ -10,11 +10,11 @@ export type KrogerProduct = {
   /** Dollars. `sale` is set only while a lower price runs. */
   regular: number; sale: number | null; inStock: boolean;
 };
-export type FoodVerdict = "allowed" | "unverified" | "blocked";
-/** `loose`: one plain fruit or vegetable from the produce shelf, so its name says all that is in it. */
+export type FoodVerdict = "allowed" | "unverified" | "doubtful" | "blocked";
+/** `doubtful`: unverified, and its name says it usually holds what the rules leave out. It is taken when the shelf has no other. `loose`: one plain fruit or vegetable from the produce shelf, so its name says all that is in it. */
 export type Judge = (product: KrogerProduct, loose: boolean) => FoodVerdict;
 /** `guess`: the pack's size could not be compared with what the list needs, so the person looks at the amount. `need`: what the list needs of this product. */
-export type Found = { product: KrogerProduct; quantity: number; guess: boolean; need: Amount | null; verdict: Exclude<FoodVerdict, "blocked"> };
+export type Found = { product: KrogerProduct; quantity: number; guess: boolean; need: Amount | null; verdict: "allowed" | "unverified" };
 
 export const QUANTITY_MAX = 12;
 /** A better grade is worth up to this much more. */
@@ -75,7 +75,7 @@ export function findProduct(food: string, need: Amount | null, aisle: Aisle, pro
     const judged = judge(product, far === 0 && isPlainProduce(want, product));
     if (judged === "blocked") { blocked = true; return []; }
     // Who asks for organic milk looks first at one that does not say so.
-    const said = wordsText(product.name), as = asked.every((wish) => said.includes(wish)) && wishesMet(want, product), verdict = as ? judged : "unverified" as const;
+    const said = wordsText(product.name), as = asked.every((wish) => said.includes(wish)) && wishesMet(want, product), verdict = as || judged === "doubtful" ? judged : "unverified" as const;
     const dry = need?.cooked ? isDryPulse(want, product) : false, grounds = brewed && packAmount(product.size)?.kind !== "ml", own = grounds ? null : need && dry ? { ...need, n: need.n * DRY_SHARE } : need;
     const packs = packsFor(product.size, own, w, shopShare(food, aisle) ?? 1);
     const pack = packAmount(product.size), heavy = aisle === "protein" && own?.kind === "g" && pack?.kind === "g" && pack.n > own.n * TOO_MUCH;
@@ -84,7 +84,7 @@ export function findProduct(food: string, need: Amount | null, aisle: Aisle, pro
     return [{ product, verdict, as, far, ...packs, fits: need ? packs.fits : !bottled, guess: packs.guess || dry === null || grounds || heavy, need: own, cost: packs.wanted * priceOf(product), pack, home: !shelf || product.categories.some((c) => shelf.test(c)) }];
   });
   const only = <T,>(list: readonly T[], keep: (row: T) => boolean) => { const kept = list.filter(keep); return kept.length ? kept : list; };
-  const home = only(only(only(rows, (r) => r.as), (r) => r.verdict === "allowed"), (r) => want.keeping !== null || r.home), near = Math.min(...home.map((r) => r.far));
+  const home = only(only(only(only(rows, (r) => r.as), (r) => r.verdict !== "doubtful"), (r) => r.verdict === "allowed"), (r) => want.keeping !== null || r.home), near = Math.min(...home.map((r) => r.far));
   let left = only(only(home.filter((r) => r.far === near), (r) => r.wanted <= QUANTITY_MAX), (r) => r.fits);
   if (!need) {
     // With no amount to go by, a single-serving pack is not the week's food.
@@ -94,5 +94,5 @@ export function findProduct(food: string, need: Amount | null, aisle: Aisle, pro
   const byCost = [...left].sort((a, b) => a.cost - b.cost || a.product.upc.localeCompare(b.product.upc)), cheapest = byCost[0];
   if (!cheapest) return blocked ? "blocked" : null;
   const best = byCost.find((r) => QUALITY.test(wordsText(r.product.name)) && r.cost <= cheapest.cost * QUALITY_WORTH) ?? cheapest;
-  return { product: best.product, quantity: best.quantity, guess: best.guess, need: best.need, verdict: best.verdict as Found["verdict"] };
+  return { product: best.product, quantity: best.quantity, guess: best.guess, need: best.need, verdict: best.verdict === "allowed" ? "allowed" : "unverified" };
 }
