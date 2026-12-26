@@ -24,10 +24,11 @@ import type { OpenTurn } from "@/lib/server/coach-turn/types";
 const GENERIC_TOOL_FAILURE = "that lookup failed";
 const MAX_INVALID_CALLS = 2;
 const SLOT_BUSY: Record<string, string> = {
-  show_chart: "Only one chart can be shown in a reply.",
+  show_chart: "This reply has a chart or a post already, so this chart was not shown.",
   show_card: "Another card holds this reply's one slot, so this card was not shown.",
   calendar_card: "Another card holds this reply's one slot, so the events were not shown.",
   show_photos: "Another card holds this reply's one slot, so the photos were not shown.",
+  draft_post: "Another card holds this reply's one slot, so the post was not shown.",
   gut_checkin: "Another card holds this reply's one slot, so the check-in card was not shown.",
 };
 const EVENTS_FULL = `The card holds at most ${MAX_EVENTS} events, so none of these were added. Say so, or leave some out and send all events again in one call.`;
@@ -83,8 +84,10 @@ function refusal(state: ModelState, call: { name: string; args: unknown }): Tool
 /** `before`: what earlier steps put there. */
 function attachBlock(state: { blocks: UiBlock[] }, block: UiBlock | null | undefined, before: readonly UiBlock[]): boolean {
   const events = state.blocks.find((b) => b.kind === "calendar_events"), next = block?.kind === "calendar_events" && events?.kind === "calendar_events" && !before.includes(events) ? joinEvents(events, block) : block;
-  const held = state.blocks.filter((b) => !(b === events && next?.kind === "calendar_events"));
-  if (!next || (held.length > 0 && !(next.kind === "chart" && !held.some((c) => c.kind === "chart" || c.kind === "calendar_events")))) return false;
+  // A post holds the photos to choose from, and a new text takes the place of the one before.
+  const replaced = (b: UiBlock) => next?.kind === "post_draft" ? b.kind === "photos" || b.kind === "post_draft" : b === events && next?.kind === "calendar_events";
+  const held = state.blocks.filter((b) => !replaced(b));
+  if (!next || (held.length > 0 && !(next.kind === "chart" && !held.some((c) => c.kind === "chart" || c.kind === "calendar_events" || c.kind === "post_draft")))) return false;
   const validated = validatedBlocks(next);
   if (!validated.length) return false;
   state.blocks = validated;

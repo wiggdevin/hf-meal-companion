@@ -8,6 +8,7 @@ import Calendar from "@/components/coach/blocks/calendar_events";
 import Gut from "@/components/coach/blocks/gut_checkin";
 import Recipes from "@/components/coach/blocks/recipe_results";
 import Photos from "@/components/coach/blocks/photos";
+import PostDraft from "@/components/coach/blocks/post_draft";
 import Draft from "@/components/coach/blocks/log_draft";
 import Replies from "@/components/coach/blocks/quick_replies";
 import UiTree from "@/components/coach/blocks/ui";
@@ -15,7 +16,7 @@ import type { CoachBlockContext } from "@/components/coach/blocks/context";
 import { uiBlockSchema, type NextActionChipBlockV1, type UiBlock } from "@/lib/coach/ui-blocks";
 export const BLOCK_KINDS = [
   "log_draft", "chart", "quick_replies", "food_search", "food_ideas", "recipe_results", "ui",
-  "dietary_profile_proposal", "next_action_chip", "gut_checkin", "photos", "calendar_events",
+  "dietary_profile_proposal", "next_action_chip", "gut_checkin", "photos", "post_draft", "calendar_events",
 ] as const;
 const NEXT_PROMPT: Record<NextActionChipBlockV1["action"], string> = {
   log_meal: "Let's log my next meal.", confirm_rule: "Let's confirm that rule.", check_label: "Let's check that food's label.", pick_suggestion: "Show me suggestions.",
@@ -24,9 +25,8 @@ export function renderBlock(block: UiBlock | unknown, ctx: CoachBlockContext): R
   const parsed = uiBlockSchema.safeParse(block);
   if (!parsed.success) {
     const v = block && typeof block === "object" ? (block as Record<string, unknown>) : null;
-    if (v && BLOCK_KINDS.some((k) => k === v.kind) && v.v === 1 && typeof v.id === "string") {
+    if (v && BLOCK_KINDS.some((k) => k === v.kind) && v.v === 1 && typeof v.id === "string")
       console.warn(`Invalid coach block ${JSON.stringify({ kind: v.kind, id: v.id })}`);
-    }
     return null;
   }
   const b = parsed.data;
@@ -42,6 +42,7 @@ export function renderBlock(block: UiBlock | unknown, ctx: CoachBlockContext): R
     block={{ v: 1, kind: "quick_replies", id: b.id, options: [b.label] }} ctx={{ ...ctx, sendText: () => ctx.sendText(NEXT_PROMPT[b.action]) }} /> : null;
   if (b.kind === "calendar_events") return <Calendar key={b.id} block={b} />;
   if (b.kind === "photos") return <Photos key={b.id} block={b} />;
+  if (b.kind === "post_draft") return <PostDraft key={b.id} block={b} />;
   return b.kind === "gut_checkin" ? <Gut key={b.id} block={b} ctx={ctx} /> : <Ideas key={b.id} block={b} ctx={ctx} />;
 }
 export type { LogDraftBlockV1, UiBlock } from "@/lib/coach/ui-blocks";

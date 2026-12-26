@@ -31,6 +31,7 @@ import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { judgeUnderRules, needsStamp } from "@/lib/server/rules-stamp";
 import { besideCalendar, CALENDAR_CORRECTION, CALENDAR_READY, calendarLine, doubtsCalendar } from "@/lib/server/coach-turn/calendar-claim";
 import { claimsPlanChange } from "@/lib/server/coach-turn/plan-claim";
+import { besidePost, CARD_CORRECTION, claimsPosted, NOT_POSTED, ON_THE_CARD, POST_CORRECTION, POST_READY } from "@/lib/server/coach-turn/post-claim";
 import { mayPropose } from "@/lib/server/coach-turn/reply";
 import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-turn/skip-gate";
 
@@ -65,9 +66,14 @@ export async function settleFinalStep(
   })) { state.refusalCorrectionRequested = true; state.transcript.push(REFUSAL_CORRECTION); return "retry"; }
   const talk = { said: turn.question, before: env.lastCoachMessage, card: env.calendarCard, acted: Boolean(finalStep.actions?.length) }, said = sanitiseReply(finalStep.text), line = calendarLine(said, talk);
   if (state.blocks.some((b) => b.kind === "calendar_events")) finalStep.text = besideCalendar(said, talk, CALENDAR_READY);
-  else {
+  else if (!state.blocks.some((b) => b.kind === "post_draft")) {
     if (doubtsCalendar(said, talk) && round < TURN_LIMITS.maxToolCalls && !state.calendarCorrectionRequested) { state.calendarCorrectionRequested = true; state.transcript.push(CALENDAR_CORRECTION); return "retry"; }
     if (line) finalStep.text = besideCalendar(said, talk, line);
+  }
+  if (state.blocks.some((b) => b.kind === "post_draft")) { finalStep.text = besidePost(sanitiseReply(finalStep.text), turn.question, POST_READY); finalStep.suggestions = []; }
+  else if (!state.blocks.some((b) => b.kind === "calendar_events") && claimsPosted(sanitiseReply(finalStep.text), { said: turn.question, before: env.lastCoachMessage, card: env.postCard })) {
+    if (round < TURN_LIMITS.maxToolCalls && !state.postCorrectionRequested) { state.postCorrectionRequested = true; state.transcript.push(env.postCard ? CARD_CORRECTION : POST_CORRECTION); return "retry"; }
+    finalStep.text = besidePost(sanitiseReply(finalStep.text), turn.question, env.postCard ? ON_THE_CARD : NOT_POSTED);
   }
   if (state.suggestMessage && !state.composed.length && !(finalStep.actions ?? []).length
     && (state.toolCalls.every((c) => c.name === "suggest_options") || isGenericRefusal(finalStep.text))) {

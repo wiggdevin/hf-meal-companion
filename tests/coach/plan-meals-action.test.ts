@@ -193,9 +193,9 @@ describe("one preview for all of them", () => {
     const first = week([TUE, WED]);
     for (const other of [{ kind: "mark_eaten", date: TUE, slot: "meal-4" }, { kind: "add_slot_item", date: TUE, slot: "meal-2", item: item("rice", 50) }, { kind: "log_water", date: TUE }]) expect(done(start(first, { ...other, actionId: "o1", flagged: [] } as unknown as CoachAction), "o1").actions[0], other.kind).toMatchObject({ status: "proposed", action: first });
   });
-  it("is for Today and the main coach, and the model is told how", () => {
+  it("works from every page and the main coach, and the model is told how", () => {
     const kept = (scope: object) => actionsInScope([{ kind: "plan_meals" as const }], scope as never).length;
-    expect([kept({ kind: "global" }), kept({ kind: "page", page: "today" }), kept({ kind: "page", page: "foods" }), kept({ kind: "component", slotId: "meal-2", date: DAY })]).toEqual([1, 1, 0, 0]);
+    expect([kept({ kind: "global" }), kept({ kind: "page", page: "today" }), kept({ kind: "page", page: "foods" }), kept({ kind: "component", slotId: "meal-2", date: DAY })]).toEqual([1, 1, 1, 0]);
     const prompt = buildSystemPrompt({ today: DAY, constraints: NO_RULES }); expect(prompt).toContain("plan_meals { stringArgs: [...meals] } — a different meal on each of several dates"); expect(prompt).toContain(`Mon ${DAY}, Tue ${TUE}, Wed ${WED}`);
   });
   it("does not mark a meal as eaten that the same answer plans anew", async () => {
@@ -250,9 +250,9 @@ describe("what the answer says", () => {
     const blocked = await turn("u-p4", READY, [meals(chicken(TUE), `${WED} meal-4 | Salmon | salmon 160`)]);
     expect(blocked.planned).toEqual([[`${WED} meal-4`]]); expect(blocked.said).toBe("I have the other meal ready. I left out Meal 4 on Tue, Mar 9: your food rules or Avoid list block chicken. Nothing is saved until you tap Confirm.");
   });
-  it("says so when no meal can be checked, and when it cannot be done from that page", async () => {
+  it("says so when no meal can be checked, and when it cannot be done from a meal card", async () => {
     mocks.evidence.mockResolvedValue({ status: "unavailable", preferenceFlags: [], byIdentity: {} }); const down = await turn("u-p5", READY, [meals(chicken(TUE), chicken(WED))]);
     expect(down.planned).toEqual([]); expect(down.said).toContain("I left out Meal 4 on Tue, Mar 9; Meal 4 on Wed, Mar 10: I couldn't check chicken against your food rules."); expect(down.said).not.toContain(READY);
-    const foods = await turn("u-p6", READY, [meals(chicken(TUE))], { kind: "page", page: "foods" }); expect(foods.planned).toEqual([]); expect(foods.said).not.toContain(READY); expect(foods.said).toContain("it cannot be done from the Foods page");
+    const card = await turn("u-p6", READY, [meals(chicken(TUE))], { kind: "component", slotId: "meal-4", date: TUE }); expect(card.planned).toEqual([]); expect(card.said).not.toContain(READY); expect(card.said).toContain("from this meal card I can only change this meal on this day");
   });
 });

@@ -4,6 +4,7 @@ import { assertGeminiAttested, assertOpenRouterAttested } from "@/lib/ai/attesta
 import { COACH_MODEL_ID, isOpenRouterModelId } from "@/lib/ai/models";
 import { renderDataBlock, sanitizeText } from "@/lib/coach/envelope";
 import { CALENDAR_LINE } from "@/lib/coach/blocks/calendar-events";
+import { POST_LINE } from "@/lib/coach/blocks/post-draft";
 import { buildHistory } from "@/lib/coach/history";
 import { accountFoodNames } from "@/lib/coach/memory";
 import { hintLine, shiftsMeals, weighsIn, type IntentFallbackReason } from "@/lib/coach/intent";
@@ -51,7 +52,8 @@ export async function prepareModelTurn(
   return {
     env: { context, blockContext: { admin, userId, date: today, tz: clock.tz, now: clock.now, context, profile: kit.profile, newId, ...kit.blocks, ...deps.blocks },
       intent: intentResult ? { intent: intentResult.intent, confidence: intentResult.confidence } : null,
-      lastCoachMessage: history.messages.findLast((m) => m.role === "assistant")?.content ?? null, calendarCard: history.messages.findLast((m) => m.card?.startsWith(CALENDAR_LINE))?.card ?? null },
+      lastCoachMessage: history.messages.findLast((m) => m.role === "assistant")?.content ?? null, calendarCard: history.messages.findLast((m) => m.card?.startsWith(CALENDAR_LINE))?.card ?? null,
+      postCard: history.messages.some((m) => m.card?.startsWith(POST_LINE)) },
     transcript,
   };
 }

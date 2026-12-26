@@ -131,7 +131,7 @@ export const requestUploadUrl = (input: { mimeType: string; byteLength: number; 
 /** The server reads and stores the whole photo or video here, and has it reviewed. */
 export const createSocialPost = (input: {
   kind: PostKind; caption: string; tribe: Tribe; city?: string | null; tags?: string[];
-  mediaPath?: string | null; posterPath?: string | null; mimeType?: string | null;
+  mediaPath?: string | null; posterPath?: string | null; mimeType?: string | null; requestId?: string;
   durationSec?: number | null; previewFramesBase64?: string[]; mealCostCents?: number | null;
   recipePayload?: SocialPostView["recipePayload"];
 }) => req<{ post: SocialPostView }>("/api/social/posts", "publish", "POST", input);

@@ -2,13 +2,14 @@
 import { z } from "zod";
 import { MEAL_SLOT_IDS, SLOT_IDS } from "@/lib/coach/types";
 import { calendarCardArgsSchema } from "@/lib/coach/blocks/calendar-events";
+import { MAX_CAPTION } from "@/lib/coach/blocks/post-draft";
 import { showCardArgsSchema } from "@/lib/coach/blocks/show-card";
 
 export type ToolName =
   | "get_day" | "get_week_totals" | "get_targets" | "get_expenditure_status"
   | "search_foods" | "get_constraints" | "get_recent_gut_log" | "draft_log_entry"
   | "get_plan" | "get_entries" | "get_recipes" | "compose_meal" | "suggest_options" | "lookup" | "preview_skip" | "get_body_days" | "get_training" | "get_shopping";
-export type BlockToolName = "show_chart" | "quick_replies" | "gut_checkin" | "show_card" | "show_photos" | "calendar_card";
+export type BlockToolName = "show_chart" | "quick_replies" | "gut_checkin" | "show_card" | "show_photos" | "draft_post" | "calendar_card";
 export type RegistryToolName = ToolName | BlockToolName;
 export type CoachTool = {
   name: RegistryToolName; description: string; input: z.ZodType;
@@ -111,6 +112,10 @@ export const BLOCK_REGISTRY: readonly CoachTool[] = Object.freeze([
     description: "Put one to seven events on a card that adds them to their own calendar (Google, Apple or another) with a tap. Call it when they ask to put a workout, a meal, cooking or anything else you planned with them in their calendar, ask you to remind them of it, or say yes to your offer, and again when they want a change. Each event: a short title, the local date and start in 24 hours, how many minutes, an optional note of one or two plain lines (the exercises, or the foods), what it is about (food when it names something to eat, meal when it is a meal with no dish named, training or other), and in foods every food and dish that the title and the note name, or an empty list. Send all events in one call: a later call takes the place of the card. Use the times of YOUR DAY or the times that you agreed on, and ask when you do not know the day or the time. It works without a connected calendar. You cannot write in a calendar yourself, and never say that something is in it: only their tap puts it there." },
   { name: "show_photos", effect: "read", maxCallsPerTurn: 2, input: rangeInput,
     description: "Show the photos of the meals they logged, from one local date to another, at most 31 days. For one day give the same date twice. Only photos taken while logging a meal in this app are there: no other pictures of their phone, and no photo of a meal that they typed in. The card shows each picture with its foods, day and time." },
+  { name: "draft_post", effect: "draft", maxCallsPerTurn: 2,
+    input: z.object({ caption: z.string().trim().min(1).max(MAX_CAPTION), from: z.string().regex(LOCAL_DATE).optional(), to: z.string().regex(LOCAL_DATE).optional(),
+      at: z.string().regex(/^\d{2}:\d{2}$/).optional() }),
+    description: "Put a post for Community on a card. You write the caption, and give the local dates of the meal whose photo goes with it (from and to, at most 31 days, and `at`, the time of that meal, when show_photos gave it). Leave the dates out for a post without a meal photo. It publishes nothing: the person reads it, can change the words and the photo, and taps Publish." },
   { name: "show_card", input: showCardArgsSchema, effect: "read", maxCallsPerTurn: 1,
     description: "Show a card built from parts you pick, in your order: progress (today's calories and macros against target; nutrients picks which), meal (a planned meal by slot id, from YOUR DAY, optional view plate or prep for a checklist), note (one short line you write, with an optional eyebrow), question (ask plus 2-8 short options; pick many lets them tick several and send them together), link (the way to one page of the app: today, week, shop, train, foods or settings) and replies (1-3 short choices that send their text as the person's next message; left out next to a question). Never supply numbers, foods or macros: the server fills them. The card writes nothing." },
 ] as const satisfies readonly CoachTool[]);
