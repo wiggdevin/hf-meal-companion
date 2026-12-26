@@ -25,6 +25,15 @@ describe("checking a chef", () => {
     expect((part("Liability insurance").getByRole("button", { name: "It checks out" }) as HTMLButtonElement).disabled).toBe(true);
     expect(part("Liability insurance").queryByRole("button", { name: "Refuse" })).toBeNull();
   });
+  it("asks for the counties of a chef who cooks at homes, and for the state's approval where a kitchen needs one", async () => {
+    server(list(review())); await open();
+    expect(document.body.textContent).toContain("Ask in which counties they cook.");
+    expect(document.body.textContent).toContain("Never look up court records yourself.");
+    cleanup(); server(list(review({ listing: { ...review().listing, service: "delivery" }, missing: ["identity", "food_safety", "kitchen", "insurance", "tasting"] })));
+    await open();
+    expect(document.body.textContent).not.toContain("Ask in which counties they cook.");
+    expect(document.body.textContent).toContain("The permit must name this chef or their business");
+  });
   it("sends one check with the chef's revision, and a background check with one year", async () => {
     vi.useFakeTimers({ now: new Date("2026-12-25T12:00:00Z"), toFake: ["Date"] });
     const sent = server(list(review()), list(review({ rev: 5 })));

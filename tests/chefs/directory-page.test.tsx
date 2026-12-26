@@ -49,6 +49,22 @@ describe("the chef list", () => {
     expect([screen.queryByText(/first 500/), screen.queryByRole("button", { name: /Show more chefs/ })]).toEqual([null, null]);
     expect(screen.getByRole("button", { name: /try again/i })).toBeTruthy();
   });
+  it("says before the contact what a cook at home can mean for the household, with the guide of its state", async () => {
+    server(list([shown({ state: "CA" })])); await open();
+    expect(document.body.textContent).toContain("A cook in your home can count as your employee");
+    expect(document.body.textContent).toContain("Ask if sales tax is in the price.");
+    expect(document.body.textContent).toContain("in order, for the chef and nobody else. That is no promise");
+    expect(screen.getByRole("link", { name: "California's guide for households" }).getAttribute("href")).toMatch(/^https:\/\/edd\.ca\.gov\//);
+  });
+  it("names no guide for a state whose guide was not read", async () => {
+    server(list([shown({ state: "NV" })])); await open();
+    expect([screen.queryByRole("link", { name: /guide/ }), document.body.textContent?.includes("Ask before you agree.")]).toEqual([null, true]);
+  });
+  it("says of a chef who delivers that no background was checked, and nothing about an employee", async () => {
+    server(list([shown({ service: "delivery", state: "CA" })])); await open();
+    expect(document.body.textContent).toContain("We did no background check.");
+    expect(document.body.textContent).not.toContain("count as your employee");
+  });
   it("asks for one chef's contact only when a person wants it", async () => {
     const sent = server(list([shown()]), { body: { contact: { kind: "email", value: "kitchen@example.test" } } });
     await open();

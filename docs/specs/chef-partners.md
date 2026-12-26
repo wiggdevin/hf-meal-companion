@@ -41,9 +41,11 @@ where they write the state. Taking a state out hides its chefs at once; nothing 
 | Background check | yes | no | yes |
 | Tasting by the team | yes | yes | no |
 
-- **A chef who cooks at a customer's home** uses that kitchen, the customer buys the groceries, and everything
-  stays there. That is what the states whose rules were read ask of a personal chef without a food permit.
-- **A chef who delivers** cooks in a licensed kitchen whose permit covers that chef, and delivers in that state.
+- **A chef who cooks at a customer's home** uses that kitchen and its tools, comes alone, the customer buys the
+  groceries, and everything stays there. That is what the places whose rules were read ask of a personal chef without a
+  food permit.
+- **A chef who delivers** cooks in a licensed kitchen whose permit names that chef or their business, and delivers in
+  that state.
 - **Food cooked in a chef's own home is not listed**, whatever permit there is. The rules differ by state, and
   some put duties on the app that lists the chef.
 - The issuer, the number and the end date are stored. A scan, a photo of an ID or a background report is
@@ -56,6 +58,22 @@ where they write the state. Taking a state out hides its chefs at once; nothing 
   done for a new name or a new state takes the old listing off, until the change is approved.
 - A renewed paper waits next to the verified one, so a chef can renew early and stay listed. It needs its answer
   before the next approval, so that no paper is forgotten.
+
+## California
+Read in December 2026 from county, state and code pages. It is research, not legal advice, and a lawyer reads it before the
+state opens.
+
+| Rule | What the app does with it |
+|---|---|
+| The state code names no personal chefs. Counties decide, and those that wrote it down want no permit when everything stays in the customer's own home ([San Diego County, 61.308](https://codelibrary.amlegal.com/codes/san_diego/latest/sandiego_regs/0-0-0-126978), [state directors' guideline, 2012](https://www.buttecounty.net/DocumentCenter/View/3754/CCDEH-Catering-Guidelines-PDF?bidId=)) | Terms. A home chef's counties are asked for in the review, and a county that has not said yes stays closed |
+| Some want the customer's own tools ([Santa Clara](https://files.santaclaracounty.gov/exjcpb1761/2025-08/catering-packet-2025-08-25.pdf?VersionId=lmlYj6LkwZwjzJ0sq2vus6ZxrVaZAftX)), a signed statement ([Placer](https://www.placer.ca.gov/DocumentCenter/View/9088/Caterer-and-Cook-for-Hire-Definition-PDF)), or no advertising to the public ([Contra Costa](https://cchealth.org/home/showpublisheddocument/29425/638424641724470000)) | Terms and the review |
+| A kitchen permit counts for one person, place and activity ([Health & Safety Code 114381](https://codes.findlaw.com/ca/health-and-safety-code/hsc-sect-114381/)) | The permit names the chef or their business |
+| Vacuum packs need the state's approval, and cook-chill or sous vide packs follow a rule that keeps them from the consumer ([114057.1](https://california.public.law/codes/ca_health_and_safety_code_section_114057.1)) | Terms and the review |
+| A private chef is usually taxed like a caterer ([Regulation 1603](https://cdtfa.ca.gov/lawguides/vol1/sutr/1603.html)). A price has every mandatory fee in it, sales tax aside ([Attorney General](https://www.oag.ca.gov/hiddenfees)) | Terms, and the person is told to ask about tax |
+| A cook in a home can be the household's employee ([state guide](https://edd.ca.gov/en/payroll_taxes/household_employer/)) | Said before the contact is shown |
+| Ads that let people think everybody was checked are misleading ([People v. HomeAdvisor, 2020](https://law.justia.com/cases/california/court-of-appeal/2020/a154960.html)) | "For the chef and nobody else", and that a chef who delivers had no background check |
+| A mistake with the background check forms can cost $10,000 a chef ([Parsonage v. Walmart, 2026](https://www.publicjustice.net/wp-content/uploads/2026/02/2026.02.04-Parsonage-D083831_Opinion.pdf)) | The screening company's forms and notices, never a search by hand |
+| Money for placing a cook in a home makes a job agency ([Civil Code 1812.501](https://codes.findlaw.com/ca/civil-code/civ-sect-1812-501/)), whoever pays, and a gift can count | No fee, no paid spot, the list is in no paid plan, and a tasting is paid for |
 
 ## Featured
 Featured chefs come first, each with the reason in words. `pick` was chosen by the team. `paid` is a paid
@@ -91,6 +109,7 @@ Deleting the account deletes the chef's row, papers, leads and reports.
 ## Before it is switched on
 1. The migration is applied and `CHEF_REVIEWER_USER_IDS` is set.
 2. A lawyer has read the terms and the checks for each state in `CHEF_STATES`, and there is a date to read them again.
+   Where counties decide, the reviewers have the list of counties that said yes.
 3. Somebody is named to answer a report the same day.
 
 ## What a chef writes
