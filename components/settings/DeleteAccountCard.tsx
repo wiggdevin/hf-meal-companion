@@ -13,14 +13,9 @@ import { eraseDeletedAccountHere } from "@/lib/device/erase";
 import { downloadExport } from "@/lib/export-client";
 import { signInAuth } from "@/lib/sign-in-client";
 import { browserClient } from "@/lib/supabase/client";
+import { DELETED_ITEMS } from "./deleted-items";
 import { CAPTION } from "./settings-styles";
 
-export const DELETED_ITEMS = [
-  "Every meal, water and weight log, and your notes",
-  "Your foods, food rules, recipes, plans and shopping lists",
-  "Coach chats, photos and voice recordings",
-  "Your profile, targets, health connections and settings, and feedback you sent",
-];
 const CONFIRM_WORD = "DELETE";
 const FAILURE: Partial<Record<AccountDeleteOutcome, string>> = {
   failed: "Your account was not deleted. Check your connection and try again.",
