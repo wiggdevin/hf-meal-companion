@@ -206,6 +206,8 @@ const uiMeal = z.object({
 }).strict();
 const uiProgress = z.object({ type: z.literal("progress"), items: z.array(z.object({ nutrient: z.enum(UI_NUTRIENTS), value: nonNeg(20000), target: pos(20000) }).strict()).min(1).max(4) }).strict();
 const uiNote = z.object({ type: z.literal("note"), eyebrow: optStr(40), text: str(280) }).strict();
+/** One schema per part, for the catalog of generated UI (lib/genui/catalog.ts). */
+export const UI_PARTS = { text: uiText, metrics: uiMetricRow, list: uiList, buttons: uiButtonGroup, meal: uiMeal, progress: uiProgress, note: uiNote };
 const uiLeaf = z.discriminatedUnion("type", [uiText, uiMetricRow, uiFoodItem, uiList, uiButtonGroup, uiMeal, uiProgress, uiNote]);
 export type UiMealNode = z.infer<typeof uiMeal>;
 export type UiProgressNode = z.infer<typeof uiProgress>;
