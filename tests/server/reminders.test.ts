@@ -31,7 +31,7 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); setRateLimitStore(nu
 
 describe("the reminders of a person", () => {
   it("reads those of one account, as its own session", async () => {
-    expect(await read()).toEqual({ on: true, reminders: [
+    expect(await read()).toEqual({ key: expect.stringMatching(/^B[\w-]{86}$/), reminders: [
       { id: R1, text: "Stretch", time: "08:00", date: null, days: [1, 3], zone: "Europe/Berlin", nextAt: "2026-12-28T07:00:00.000Z", lastAt: null, lastResult: null },
       { id: R2, text: "Call home", time: "08:00", date: "2026-12-24", days: null, zone: "Europe/Berlin", nextAt: null, lastAt: "2026-12-24T07:00:00.000Z", lastResult: "sent" },
     ] });
@@ -65,7 +65,7 @@ describe("the reminders of a person", () => {
   });
   it("sets none while nothing can be sent, and still shows and deletes", async () => {
     vi.stubEnv("VAPID_PRIVATE_KEY", ""); expect(await (await post(ONCE)).json()).toMatchObject({ error: "reminders_off" }); expect(rpc).not.toHaveBeenCalled();
-    expect(await read()).toMatchObject({ on: false, reminders: [{}, {}] }); expect((await call(DELETE, `${PATH}?id=${R1}`, undefined, A, "DELETE")).status).toBe(200);
+    expect(await read()).toMatchObject({ key: null, reminders: [{}, {}] }); expect((await call(DELETE, `${PATH}?id=${R1}`, undefined, A, "DELETE")).status).toBe(200);
   });
   it("says what is wrong with the storage in words of its own", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);

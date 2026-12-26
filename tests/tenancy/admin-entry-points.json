@@ -179,6 +179,10 @@
     "test": "tests/tenancy/admin-media.test.ts",
     "via": "@/app/api/plan/inspire/route"
   },
+  "app/api/reminders/devices/route.ts": {
+    "test": "tests/tenancy/admin-notification-devices.test.ts",
+    "via": "@/app/api/reminders/devices/route"
+  },
   "app/api/reminders/route.ts": {
     "test": "tests/tenancy/admin-reminders.test.ts",
     "via": "@/app/api/reminders/route"
@@ -447,6 +451,10 @@
   "lib/server/membership-revisions.ts": {
     "test": "tests/tenancy/admin-favor.test.ts",
     "via": "@/app/api/foods/favor/route"
+  },
+  "lib/server/notification-devices.ts": {
+    "test": "tests/tenancy/admin-notification-devices.test.ts",
+    "via": "@/app/api/reminders/devices/route"
   },
   "lib/server/occasion-facets.ts": {
     "test": "tests/tenancy/admin-libs.test.ts",
