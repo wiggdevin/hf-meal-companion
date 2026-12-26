@@ -42,7 +42,7 @@ export default function CoachActionCard({
 }: {
   action: CoachAction; server?: ServerCard; status: CoachActionStatus; reason?: string; canUndo: boolean;
   busy?: boolean; nutritionUnchecked?: boolean; already?: boolean; notices?: readonly string[];
-  onRetry: () => void; onUndo: () => void; onConfirm?: () => void; onDismiss?: () => void;
+  onRetry?: () => void; onUndo: () => void; onConfirm?: () => void; onDismiss?: () => void;
 }) {
   const totals = server ? null : actionMacroTotals(action), flagged = server ? null : actionFlaggedCopy(action.flagged);
   const title = server ? server.card.title : status === "proposed" ? "Confirm this change?"
@@ -76,7 +76,7 @@ export default function CoachActionCard({
       {status === "proposed" && <div className="flex items-center gap-2"><Button variant="primary" size="sm" onClick={onConfirm}>Confirm</Button><Button variant="tertiary" size="sm" onClick={onDismiss}>Dismiss</Button></div>}
       {status === "failed" && <div className="flex items-center justify-between gap-3">
         <p className="m-0 text-tiny font-normal text-on-charcoal-muted">{reason ?? "That did not save."}</p>
-        <Button variant="ghost" size="sm" onClick={canUndo ? onUndo : onRetry} disabled={busy}>{canUndo ? "Undo again" : "Retry"}</Button>
+        {(canUndo || onRetry) && <Button variant="ghost" size="sm" onClick={canUndo ? onUndo : onRetry} disabled={busy}>{canUndo ? "Undo again" : "Retry"}</Button>}
       </div>}
       {((status === "applied" && canUndo) || status === "undoing") && <div className="self-start">
         <Button variant="tertiary" size="sm" onClick={onUndo} disabled={status === "undoing"}>{status === "undoing" ? "Undoing…" : actionUndoLabel()}</Button>

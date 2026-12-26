@@ -24,6 +24,8 @@ export type CachedAction = {
   reason?: string; token?: UndoToken; messageId: string | null; fastPath?: boolean; confirmed?: true;
   source?: { messageId: string; cardIndex: number }; rules?: RulesStamp; serverUndoable?: boolean;
   server?: { card: CoachUndoCard; createdAt: string }; nutritionUnchecked?: true; notices?: string[]; already?: true;
+  /** It failed, and a newer change took a part of it: it cannot be tried again. */
+  closed?: true;
 };
 export type CachedThread = { messages: CachedMessage[]; actions: CachedAction[] };
 export type ThreadSummary = { id: string; title: string | null; kind: string; lastMessageAt: string | null; unread?: boolean };

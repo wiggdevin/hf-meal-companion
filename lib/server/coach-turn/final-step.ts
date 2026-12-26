@@ -10,7 +10,7 @@ import { promisesCard } from "@/lib/coach/actions/confirm";
 import { joinChanges } from "@/lib/coach/actions/change-exercises";
 import { chainWorkouts } from "@/lib/coach/actions/log-workout";
 import { marksFirst } from "@/lib/coach/actions/mark-eaten";
-import { joinMeals } from "@/lib/coach/actions/plan-meals";
+import { joinMeals, markSeries } from "@/lib/coach/actions/plan-meals";
 import { joinMoves } from "@/lib/coach/actions/move-workout";
 import { changesPlan } from "@/lib/coach/training-plan";
 import { runDirectBlockTool } from "@/lib/coach/blocks";
@@ -113,7 +113,7 @@ export async function settleFinalStep(
   state.rules = groundedFinal.rules;
   const skips = gateSkips({ actions: policy.actions, userText: req.text, lastCoachMessage: env.lastCoachMessage ?? null,
     previewedThisTurn: state.toolCalls.some((c) => c.name === "preview_skip") });
-  state.actions = skips.actions;
+  state.actions = markSeries(skips.actions);
   resolveGroundedLogged({ ...loggedFoodIdentities(policy.actions), notices: policy.logNotices,
     items: logItemsOf(policy.actions, context), mealTitles: plannedMealTitles(policy.actions),
     listMarks: policy.actions.flatMap((a) => "name" in a && isListMark(a.kind) ? [{ kind: a.kind, name: a.name }] : []) });

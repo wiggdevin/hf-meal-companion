@@ -37,6 +37,15 @@ export function joinMeals<A extends { kind: string }>(actions: readonly A[], tod
   return actions.flatMap((a) => (a === parts[0] ? [plan] : parts.includes(a) ? [] : [a]));
 }
 
+/** Meals of one answer for more days that `joinMeals` could not make one plan of: each is a part of a series, so each waits for its own tap. */
+export function markSeries<A extends { kind: string }>(actions: readonly A[]): A[] {
+  const datesOf = (action: A): (string | undefined)[] => {
+    const a = action as { kind: string; date?: string; from?: string; dates?: string[]; meals?: { date: string }[] };
+    return a.kind === "plan_meals" ? (a.meals ?? []).map((m) => m.date) : a.kind === "set_slot_meal" ? a.dates ?? [a.from ?? a.date] : [];
+  };
+  return new Set(actions.flatMap(datesOf)).size < 2 ? [...actions] : actions.map((a) => (a.kind === "set_slot_meal" ? { ...a, series: true } : a));
+}
+
 /** The same food on six days is looked up once. */
 function remembering(kit: GroundKit): GroundKit {
   const held = new Map<string, Promise<FoodHit[]>>();

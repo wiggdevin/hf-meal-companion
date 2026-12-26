@@ -49,7 +49,7 @@ describe("a week of meals", () => {
   });
   it("holds a series to the same when one of its days is left, and saves one meal that is asked for by itself at once", async () => {
     const one = (over: object) => ({ kind: "set_slot_meal", actionId: `one-${n += 1}`, flagged: [], slot: SLOT, title: "Chicken", items: [chicken], date: DATE, from: DATE, through: DATE, dates: [DATE], ...over }) as unknown as CoachAction;
-    expect(await apply(one({ through: LAST }), STAMP, NEXT)).toMatchObject({ status: "failed", reason: expect.stringContaining("These days are over") }); expect(days()).toEqual(RICE_DAYS);
+    for (const part of [{ through: LAST }, { series: true }]) expect(await apply(one(part), STAMP, NEXT)).toMatchObject({ status: "failed", reason: expect.stringContaining("These days are over") }); expect(days()).toEqual(RICE_DAYS);
     expect((await apply(one({}), STAMP, NEXT)).status).toBe("applied"); expect(shown(DATE)).toEqual([`${CHICKEN} 150`]);
   });
 });

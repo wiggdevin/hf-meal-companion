@@ -1,5 +1,5 @@
 "use client";
-import { UNDO_TIMEOUT_REASON, type UndoToken } from "@/lib/coach/apply-client";
+import { ACTION_TIMEOUT_REASON, UNDO_TIMEOUT_REASON, type UndoToken } from "@/lib/coach/apply-client";
 import type { CoachAction } from "@/lib/coach/actions";
 import { needsConfirmation } from "@/lib/coach/actions/confirm";
 import { placeOf } from "@/lib/coach/actions/plan-lines";
@@ -77,15 +77,17 @@ function mealsOf(a: CoachAction): Meal[] {
 }
 const mealKey = (m: Meal) => `${m.date} ${m.slot}`;
 const SAID = "left out here, because you changed it after this.";
-/** "Make Monday salmon" after a week that still waits or can be tried again: its tap would take the salmon away again. Only once the salmon is saved, or a failure would lose both. */
+/** "Make Monday salmon" after a week that still waits: its tap would take the salmon away again. Only once the salmon is saved, or a failure would lose both.
+ *  A week that failed has no Retry from then on: a part of it can be saved, and the note of its try holds all of its meals. */
 function withoutMeals(entries: ChatAction[], done: ChatAction): ChatAction[] {
   const changed = new Set(mealsOf(done.action).map(mealKey)), at = entries.findIndex((e) => e.action.actionId === done.action.actionId);
   const kept = (m: Meal) => !changed.has(mealKey(m)), together = (e: ChatAction) => done.messageId !== null && e.messageId === done.messageId;
   return !changed.size ? entries : entries.map((e, i): ChatAction => {
-    const a = e.action, own = mealsOf(a), gone = own.filter((m) => !kept(m)), open = e.status === "proposed" || (e.status === "failed" && !e.token);
+    const a = e.action, own = mealsOf(a), gone = own.filter((m) => !kept(m)), open = e.status === "proposed" || (e.status === "failed" && !e.token && !e.closed);
     if (!(i < at || together(e)) || !open || !gone.length || !PLANS.has(a.kind)) return e;
     if (gone.length === own.length) return { ...e, status: "dismissed", reason: SUPERSEDED_COPY };
-    const reason = [e.reason, `${gone.map(placeOf).join("; ")}: ${SAID}`].filter(Boolean).join(" ");
+    const places = gone.map(placeOf).join("; "), reason = [e.reason, e.status === "failed" ? `You changed ${places} after this, so ask for the others again.` : `${places}: ${SAID}`].filter(Boolean).join(" ");
+    if (e.status === "failed") return { ...e, closed: true, reason };
     return { ...e, reason, action: a.kind === "plan_meals" ? { ...a, meals: a.meals.filter(kept) } : { ...a, dates: own.filter(kept).map((m) => m.date) } as CoachAction };
   });
 }
@@ -156,18 +158,19 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
           : e.status === "undoing" ? { ...e, status: "failed", reason: "That undo may not have finished. Try again." } : e) ?? state.actions,
     };
     case "action_applied": {
-      const next = patchAction(state, event.actionId, (e) => ({ ...e, status: "applied", token: event.token, reason: undefined, nutritionUnchecked: event.nutritionUnchecked, notices: event.notices }));
+      const next = patchAction(state, event.actionId, (e) => ({ ...e, status: "applied", token: event.token, reason: undefined, closed: undefined, nutritionUnchecked: event.nutritionUnchecked, notices: event.notices }));
       const done = next.actions.find((e) => e.action.actionId === event.actionId);
       return done ? { ...next, actions: withoutMeals(next.actions, done) } : next;
     }
     case "action_failed": return patchAction(state, event.actionId, (e) => {
+      if (e.closed) return { ...e, reason: e.reason?.replace(ACTION_TIMEOUT_REASON, event.reason) }; // A slow save that ends after the newer change.
       if (!event.askConfirm) return { ...e, status: "failed", reason: event.reason };
       const { confirmed: _c, ...rest } = e;
       return { ...rest, status: "proposed", reason: event.reason };
     });
     case "action_undo_started": return patchAction(state, event.actionId, (e) => (e.status === "applied" && e.token ? { ...e, status: "undoing", reason: undefined } : e));
     case "action_undo_waiting": return patchAction(state, event.actionId, (e) => (e.status === "undoing" ? { ...e, reason: UNDO_TIMEOUT_REASON } : e));
-    case "action_retry": return patchAction(state, event.actionId, (e) => (e.status === "failed" && !e.token ? { ...e, status: e.confirmed ? "pending" : arrivalStatus(e.action), reason: undefined } : e));
+    case "action_retry": return patchAction(state, event.actionId, (e) => (e.status === "failed" && !e.token && !e.closed ? { ...e, status: e.confirmed ? "pending" : arrivalStatus(e.action), reason: undefined } : e));
     case "action_confirm":
     case "action_dismiss": return patchAction(state, event.actionId, (e) => (e.status !== "proposed" ? e : event.type === "action_confirm" ? { ...e, status: "pending", confirmed: true } : { ...e, status: "dismissed" }));
     case "action_undone": return patchAction(state, event.actionId, (e) => { const { token: _t, reason: _r, ...rest } = e; return { ...rest, status: "undone", already: event.already, ...(event.note ? { reason: event.note } : {}) }; });
