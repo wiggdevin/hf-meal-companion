@@ -51,7 +51,7 @@ const against = (text: string) => (factWords(text).replace(/\bcant get enough\b/
 const sameSense = (a: string, b: string) => { const [x, y] = [against(a), against(b)]; return x === y || (x > 0 && y > 0 && x % 2 === y % 2); };
 const sorted = (text: string) => [...new Set(stems(text))].sort().join(" ");
 /** The same words in another order are the same fact. */
-const same = (a: string, b: string) => factWords(a) === factWords(b) || (sorted(a) === sorted(b) && sameSense(a, b));
+export const sameFact = (a: string, b: string) => factWords(a) === factWords(b) || (sorted(a) === sorted(b) && sameSense(a, b));
 
 /** The pieces keep their spaces, so joined they are the text again; "6.30" is one word. */
 const sentences = (text: string) => text.split(/(?<=[.!?])(?=\s)|(?=\n)/);
@@ -197,7 +197,7 @@ export function learnFrom(lines: readonly string[] | undefined, told: Told, newI
     // Next to a food rule, "I never eat it" is part of the rule.
     if (!said || isRule(text) || isRule(said.clause) || cutsFood(text, said.clause, topic) || ((ruled || learned.rules.length > 0) && (topic === "food" || topic === "health" || against(text) > 0)) || used.has(factWords(text))) continue;
     used.add(factWords(text));
-    const twin = facts.find((f) => same(f.text, text)), changed = old && old !== twin && standsIn(old.text, text, said.sentence) ? old : undefined;
+    const twin = facts.find((f) => sameFact(f.text, text)), changed = old && old !== twin && standsIn(old.text, text, said.sentence) ? old : undefined;
     if (twin) { learned.known = true; if (changed) learned.ops.push({ op: "remove", ...leave(changed) }); continue; }
     const replaces = changed && leave(changed), kept = { topic, body: text, basis: "said" as const };
     if (!plain(topic, text, said, told)) learned.asks.push({ id: newId(), topic, text, ...(replaces ? { replaces } : {}) });
