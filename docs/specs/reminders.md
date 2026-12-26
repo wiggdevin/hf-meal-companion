@@ -37,6 +37,9 @@ There are no nudges, streaks or offers to come back. This is the part of F-114 t
   Only the server reads it. When the service of the browser ends an address, the row is marked and stays
   90 days, so that this phone can come back with a new one. A phone that somebody turned off has no row.
 - A job runs every minute (`/api/jobs/reminders`), takes what is due with `reminders_claim`, and sends it.
+  A busy service is asked a second time. When no answer comes, the phone may have the message already,
+  so it is not sent again, and the list says that no phone took it. The service of a phone that is off
+  holds the message until an hour after its time.
 - On an iPhone, notifications of a website need iOS 16.4 and the app on the Home Screen. The app says
   so where the switch would be. The iPhone app has its own meal reminders (JA-008) and is not changed.
 

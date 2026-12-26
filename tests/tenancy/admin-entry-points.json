@@ -123,6 +123,10 @@
     "test": "tests/tenancy/admin-jobs.test.ts",
     "via": "@/app/api/jobs/oura-pull/route"
   },
+  "app/api/jobs/reminders/route.ts": {
+    "test": "tests/tenancy/admin-reminder-job.test.ts",
+    "via": "@/app/api/jobs/reminders/route"
+  },
   "app/api/jobs/retention-purge/route.ts": {
     "test": "tests/tenancy/admin-retention-purge.test.ts",
     "via": "@/app/api/jobs/retention-purge/route"
@@ -511,6 +515,10 @@
   "lib/server/price-book.ts": {
     "test": "tests/tenancy/admin-price-book.test.ts",
     "via": "@/app/api/shopping/prices/route"
+  },
+  "lib/server/reminder-sender.ts": {
+    "test": "tests/tenancy/admin-reminder-job.test.ts",
+    "via": "@/app/api/jobs/reminders/route"
   },
   "lib/server/reminders.ts": {
     "test": "tests/tenancy/admin-reminders.test.ts",
