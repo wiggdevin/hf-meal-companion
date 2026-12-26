@@ -15,13 +15,14 @@ const renderChrome = (pathname: string, capabilities: AppCapabilities = ON) =>
 const CapabilityProbe = () => <output>{JSON.stringify(useCapabilities())}</output>;
 
 describe("AppChrome route allowlist", () => {
-  it.each(["/", "/body", "/body/history", "/foods", "/foods/recipes", "/coach", "/coach/thread/1",
+  it.each(["/", "/body", "/body/history", "/foods", "/foods/recipes",
     "/settings", "/settings/profile", "/week", "/community"])("shows the persistent dock on %s", (path) => {
     const m = renderChrome(path);
     expect([m.includes('aria-label="Primary"'), m.includes('aria-label="Open JADOS"'),
-      m.includes('href="/coach"') || m.includes('aria-label="Ask JADOS"')]).toEqual([true, false, true]);
+      m.includes('aria-label="Ask JADOS"')]).toEqual([true, false, true]);
   });
-  it.each(["/sign-in", "/sign-in/help", "/onboarding", "/onboarding/profile", "/foodstuff"])("shows no app chrome on %s", (path) => {
+  // `/coach` is Dash itself: one screen with its own way out.
+  it.each(["/coach", "/coach/thread/1", "/sign-in", "/sign-in/help", "/onboarding", "/onboarding/profile", "/foodstuff"])("shows no app chrome on %s", (path) => {
     const m = renderChrome(path);
     expect([m.includes('aria-label="Primary"'), m.includes('aria-label="Open JADOS"')]).toEqual([false, false]);
   });

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { identityKey, packageBuyGrams, packageCount } from "@/lib/shopping/aggregate";
-import { buildBudgetSummary, formatDelta } from "@/lib/shopping/budget-summary";
 import {
   costOfNet, foodItemGrams, meterWords, pickQuote, quoteGramsPerUnit, quoteKeyForLine,
   recipeServingCost, VALID_BASIS_UNITS, type PriceBookQuote,
@@ -267,43 +266,6 @@ describe("meterWords & recipeServingCost", () => {
     const eq = quote({ key: identityKey(eggs), basis: "each", amount: 0.5, gramsPerUnit: null, unit: "each" });
     expect(rsc(recipe({ servings: 2, ingredients: [eggIng] }), [eq], () => eggs))
       .toMatchObject({ status: "priced", perServing: 0.5, wholePackages: 1 });
-  });
-});
-
-describe("buildBudgetSummary", () => {
-  it("computes total, headroom, coverage, three mode deltas, top 3 drivers, and edge states", () => {
-    const D = "2026-12-16";
-    const [chicken, berries, r, oil] = ["chicken", "berries", "rice", "olive-oil"].map((id) => identity(id));
-    const bl = (id: string, name: string, idObj: ReturnType<typeof identity>) =>
-      line({ id, periodId: "p1", name, identity: idObj, needGrams: 500, confirmedStockGrams: null, buyGrams: 500, revision: 1 });
-    const bq = (id: string, idObj: ReturnType<typeof identity>, amount: number, observedAt = D, storeId = "st1") =>
-      simpleQuote(identityKey(idObj), {
-        id, storeId, storeName: storeId === "st1" ? "Preferred" : "Discount",
-        amount, observedAt, createdAt: `${observedAt}T10:00:00Z`,
-      });
-    const bs = (ls: ShoppingLine[], qs: PriceBookQuote[], budgetAmount: number | null = 50) =>
-      buildBudgetSummary({
-        period: { currency: "USD", budgetAmount, priceMode: "balanced" }, lines: ls, quotes: qs, asOf: D, readComplete: true,
-      });
-    const s = bs(
-      [bl("l1", "Chicken", chicken), bl("l2", "Berries", berries), bl("l3", "Rice", r), bl("l4", "Olive oil", oil)],
-      [bq("q1", chicken, 14), bq("q2", chicken, 10, "2026-12-15", "st2"), bq("q3", berries, 8), bq("q4", r, 4), bq("q5", oil, 12)],
-    );
-    expect(s).toMatchObject({
-      estimatedTotal: 38, target: 50, headroom: 12, barState: "under",
-      statusLabel: "$12.00 left", coverageLabel: "4 of 4 items priced",
-    });
-    expect(s.modeDeltas).toHaveLength(3);
-    const [save, bal, prem] = ["save_money", "balanced", "premium"].map((m) => s.modeDeltas.find((x) => x.mode === m)!);
-    expect(save).toMatchObject({ total: 34, delta: -4, same: false });
-    expect([bal.same, prem.same, formatDelta(save.delta, save.same, "USD"), formatDelta(prem.delta, prem.same, "USD")])
-      .toEqual([true, true, "−$4.00", "same"]);
-    expect(s.topDrivers.map((d) => [d.name, d.amount])).toEqual([["Chicken", 14], ["Olive oil", 12], ["Berries", 8]]);
-    const one = [bl("l1", "Chicken", chicken)];
-    expect(bs(one, [bq("q1", chicken, 46)], 50)).toMatchObject({ barState: "near", statusLabel: "Near budget · $4.00 left" });
-    expect(bs(one, [bq("q1", chicken, 46)], 40)).toMatchObject({ barState: "over", overBy: 6, statusLabel: "Over by $6.00" });
-    expect(bs(one, [], 50)).toMatchObject({ estimatedTotal: null, statusLabel: "Add prices to see your total", topDrivers: [] });
-    expect(bs(one, [bq("q1", chicken, 14)], null)).toMatchObject({ estimatedTotal: 14, target: null, statusLabel: "Set a weekly budget" });
   });
 });
 

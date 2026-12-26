@@ -49,7 +49,7 @@ describe("the keyboard's place in coach notes", () => {
     await openTrain(); await press("Let Ada coach me"); await lands("Done");
   });
   it("goes to the title of the list a person was taken off, and to the first list when a list went with its last note", async () => {
-    coach.feed.clients = [client(LINK_1, "Ben"), client(LINK_2, "Cleo")]; coach.feed.notes = [today({ id: NOTE_2, mine: true, to: "Ben" })]; await openTrain(); await tap("Open");
+    coach.feed.clients = [client(LINK_1, "Ben"), client(LINK_2, "Cleo")]; coach.feed.notes = [today({ id: NOTE_2, mine: true, to: "Ben" })]; await openTrain(); await tap(/^Voice coaching/);
     await press(/^Delete /); coach.feed = { ...coach.feed, notes: [] }; await press("Delete"); await lands("Your coaches");
     await press("End Ben"); coach.feed = { ...coach.feed, clients: [client(LINK_2, "Cleo")] }; await press("End"); await lands("People you coach");
   });
@@ -91,17 +91,17 @@ describe("hearing a note", () => {
   });
   it("shows an older note in the list only", async () => {
     coach.feed.notes = [noteOf({ day: "2020-01-01", createdAt: "2020-01-01T08:00:00Z" })]; await openTrain(); await sees("Coached by Ada"); noBtn("Play the note, 1:00");
-    await tap("Open");
+    await tap(/^Voice coaching/);
     // A true modal outside the page: a plain `open` block would have no backdrop, no Escape and no focus trap.
     expect((await dialog()).dataset.modal).toBe("true"); expect((await dialog()).parentElement).toBe(document.body);
     expect(within(await dialog()).getByRole("button", { name: /^Play Lower body, steady/ })).toBeTruthy();
   });
   it("ends coaching only after asking", async () => {
-    await openTrain(); await tap("Open"); await tap("End Ada"); await sees(/no longer hear their notes/); expect(asked("end")).toEqual([]);
+    await openTrain(); await tap(/^Voice coaching/); await tap("End Ada"); await sees(/no longer hear their notes/); expect(asked("end")).toEqual([]);
     coach.feed = { clients: [], coaches: [], notes: [] }; await tap("End"); await sees(/Nobody coaches you by voice yet/); expect(asked("end")).toEqual([{ action: "end", id: LINK_1 }]);
   });
   it("lets go of a coach's notes the moment coaching ends, though the server still lists them", async () => {
-    await openTrain(); await tap("Open"); await tap("End Ada"); await tap("End"); await sees(/Nobody coaches you by voice yet/); await tap("Close"); await gone("Play the note, 1:00");
+    await openTrain(); await tap(/^Voice coaching/); await tap("End Ada"); await tap("End"); await sees(/Nobody coaches you by voice yet/); await tap("Close"); await gone("Play the note, 1:00");
   });
 });
 
@@ -110,7 +110,7 @@ describe("nobody to hear", () => {
     await lift(); expect(document.querySelector(".voice-stage, .voice-card")).toBeNull();
   });
   it("says so without a connection, and loads by itself when it is back", async () => {
-    await signal("offline"); await openTrain(); await tap("Open"); await sees(/could not be loaded/); expect((await dialog()).textContent).toContain("Try again");
+    await signal("offline"); await openTrain(); await tap(/^Voice coaching/); await sees(/could not be loaded/); expect((await dialog()).textContent).toContain("Try again");
     await signal("online"); await sees(/Nobody coaches you/);
   });
 });
@@ -123,7 +123,7 @@ describe("an invite", () => {
     await tap("Let Ada coach me"); await sees("Connected with Ada."); expect(asked("accept")).toEqual([{ action: "accept", token: TOKEN }]);
   });
   it("says when it can't be used, and can be pasted", async () => {
-    coach.answer = () => Response.json({ error: "invite_unusable" }, { status: 410 }); await openTrain(); await tap("Open");
+    coach.answer = () => Response.json({ error: "invite_unusable" }, { status: 410 }); await openTrain(); await tap(/^Voice coaching/);
     await screen.findByLabelText("Paste an invite link"); type("Paste an invite link", "hello"); await tap("Open the invite"); await sees("That is not a complete invite link.");
     type("Paste an invite link", `https://x.test/train?coach=${TOKEN}`); await tap("Open the invite"); await sees(/expired or was already used/); noBtn(/coach me$/);
   });
@@ -133,7 +133,7 @@ describe("an invite", () => {
     await openTrain(); await tap("Let Ada coach me"); await sees("You are already connected with this coach.");
   });
   it("is made by the coach, who sends the link themselves", async () => {
-    coach.answer = () => Response.json({ token: TOKEN }); await openTrain(); await tap("Open"); await tap("Invite someone");
+    coach.answer = () => Response.json({ token: TOKEN }); await openTrain(); await tap(/^Voice coaching/); await tap("Invite someone");
     type("Your name, as they will see it", " Ada "); type("Their name, for your list", "Ben"); await tap("Make the link");
     await sees(`${window.location.origin}/train?coach=${TOKEN}`); expect(asked("invite")).toEqual([{ action: "invite", coachName: "Ada", clientLabel: "Ben" }]);
   });
@@ -250,7 +250,7 @@ describe("recording a note", () => {
     await recorded(); let answer = () => {}; const slow = new Promise<void>((done) => { answer = done; });
     coach.answer = async (a) => { if (a.action === "sign") return Response.json({ uploadUrl: null }); stores(a); await slow; return Response.json({ ok: true }); };
     await tap("Send to Ben"); await waitFor(() => expect(asked("post")).toHaveLength(1)); await tap("Close"); await act(async () => { await coachRoom(accountHandle()).refresh(true); }); await gone("Your voice note is not sent yet");
-    mic.on = null; await tap("Open"); await tap("Record a note"); await tap("Start recording"); await waitFor(() => expect(mic.on).not.toBeNull());
+    mic.on = null; await tap(/^Voice coaching/); await tap("Record a note"); await tap("Start recording"); await waitFor(() => expect(mic.on).not.toBeNull());
     await act(async () => { answer(); await slow; }); stopAt(9); await button("Send to Ben"); expect(coachRoom(accountHandle()).snapshot().take?.state).toBeUndefined();
   });
   it("is sent when only the answer was lost, and is not offered again", async () => {

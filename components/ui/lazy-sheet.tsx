@@ -12,7 +12,7 @@ export function lazySheet<P extends { onClose: () => void }>(load: Loader<P>, ti
   let loaded: ComponentType<P> | null = null, pending: Promise<void> | null = null;
   const preload = () => (pending ??= load().then((m) => { loaded = m.default; }, (e: unknown) => { pending = null; throw e; }));
   function LazySheet(props: P) {
-    const [Content, setContent] = useState(() => loaded), inCard = useSheetPresentation() !== "modal";
+    const [Content, setContent] = useState(() => loaded), kind = useSheetPresentation(), inCard = kind === "attached" || kind === "inset";
     const [wait, setWait] = useState<"quiet" | "opening" | "failed" | "again">(inCard ? "opening" : "quiet");
     const present = useIsPresent(), loading = present && !Content && wait !== "failed";
     const takesFocus = useRef(true), waiting = useRef<HTMLDivElement>(null);

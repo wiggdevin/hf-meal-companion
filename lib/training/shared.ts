@@ -1,5 +1,5 @@
 // Pure training helpers & limits (type-only schema import to keep on-demand bundle split intact).
-import type { TrainingSession, TrainingSet, TrainingSummary } from "@/lib/training/schema";
+import type { LiftedExercise, TrainingSession, TrainingSet, TrainingSummary } from "@/lib/training/schema";
 
 // Mirrors lib/health/{contract,workouts}.ts limits without importing health schemas (guarded by tests/training/shared.test.ts).
 export const [MAX_SESSION_MINUTES, MAX_SESSION_KCAL, MAX_LOAD, MAX_DISTANCE_M] = [24 * 60, 10_000, 2000, 1_000_000];
@@ -34,6 +34,16 @@ export function activeMs(s: Pick<TrainingSession, "startedAt" | "endedAt" | "pau
 export const restRemainingMs = (s: Pick<TrainingSession, "rest">, now: Date): number =>
   s.rest === null ? 0 : clamp(ms(s.rest.endsAt) - now.getTime(), 0, s.rest.seconds * 1000);
 export const liveSets = (s: Pick<TrainingSession, "sets">): TrainingSet[] => s.sets.filter((x) => x.removedAt === null);
+/** The completed sets of a session by exercise, in the order they were done. */
+export function liftedOf(s: Pick<TrainingSession, "sets">): LiftedExercise[] {
+  const out = new Map<string, LiftedExercise>();
+  for (const { exercise, done, load, unit, reps, rpe, side, bodyweight } of liveSets(s)) {
+    if (!done) continue;
+    const key = exerciseKey(exercise), held = out.get(key) ?? { exercise, sets: [] };
+    held.sets.push({ load, unit, reps, rpe, side, bodyweight }); out.set(key, held);
+  }
+  return [...out.values()];
+}
 
 export function setNumber(s: Pick<TrainingSession, "sets">, setId: string): number | null {
   const live = liveSets(s);

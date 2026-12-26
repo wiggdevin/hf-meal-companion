@@ -5,13 +5,17 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { MoreHorizontal } from "lucide-react";
 import HeaderAvatar from "@/components/HeaderAvatar";
-import ShoppingRoot from "@/components/ShoppingRoot";
+import ShoppingRoot, { type ShopSheet } from "@/components/ShoppingRoot";
 import EmptyState from "@/components/ui/EmptyState";
 import Notice from "@/components/ui/Notice";
 import PageTitle from "@/components/ui/PageTitle";
-import { onAccountReady } from "@/lib/device/account";
+import { onAccountGone, onAccountReady } from "@/lib/device/account";
 import { useRecipeAccess } from "@/lib/recipe-access-client";
 
+const SHEETS: readonly (readonly [ShopSheet, string])[] = [["lists", "Your lists"], ["kitchen", "Your kitchen"]];
+/** `/shop#week` opens the guided shop and `/shop#kitchen` the kitchen, so any screen can link to them. */
+const HASHES: Readonly<Record<string, ShopSheet>> = { "#week": "week", "#kitchen": "kitchen" };
+const dropLink = () => { if (HASHES[window.location.hash]) window.history.replaceState(window.history.state, "", window.location.pathname); };
 const FOOD_LINKS = [["/foods#eats", "Favorites"], ["/foods#avoids", "Avoids"], ["/foods#recipes", "Recipes"]] as const;
 
 export default function ShopView() {
@@ -19,11 +23,27 @@ export default function ShopView() {
   const [accountEpoch, setAccountEpoch] = useState(0);
   const [visited, setVisited] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sheet, setSheet] = useState<ShopSheet | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   if (enabled && !visited) setVisited(true);
   const mounted = enabled || (visited && (loading || unavailable));
 
-  useEffect(() => onAccountReady((account) => setAccountEpoch(account.epoch)), []);
+  useEffect(() => {
+    const read = () => { const linked = HASHES[window.location.hash]; if (linked) setSheet(linked); };
+    read(); window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
+  // The address names a sheet only while it is open: a reload or a second link must work again.
+  const show = (next: ShopSheet | null) => {
+    if (next === null) dropLink();
+    setSheet(next);
+  };
+  useEffect(() => {
+    const ready = onAccountReady((account) => setAccountEpoch(account.epoch));
+    // The next person starts at their own page: what this one had open goes, and so does its link, which would open it again.
+    const gone = onAccountGone(() => { dropLink(); setSheet(null); setMenuOpen(false); setVisited(false); });
+    return () => { ready(); gone(); };
+  }, []);
   useEffect(() => {
     if (!menuOpen) return;
     const onDoc = (e: MouseEvent) => { if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false); };
@@ -34,6 +54,11 @@ export default function ShopView() {
 
   const foodNav = (className: string, onClick?: () => void) => (
     <nav className={className} aria-label="Your foods">
+      {onClick && SHEETS.map(([id, label]) => <button key={id} type="button" aria-haspopup="dialog" onClick={(e) => {
+        // The menu goes away with this button: the sheet gives the focus back to the one that opened the menu.
+        e.currentTarget.closest(".shop-header-more")?.querySelector<HTMLElement>("[aria-haspopup=menu]")?.focus({ preventScroll: true });
+        onClick(); show(id);
+      }}>{label}</button>)}
       {FOOD_LINKS.map(([href, label]) => <Link key={href} href={href} onClick={onClick}>{label}</Link>)}
     </nav>
   );
@@ -41,7 +66,7 @@ export default function ShopView() {
     <div className="flex items-center gap-1.5">
       {mounted && (
         <div ref={menuRef} className="shop-header-more">
-          <button type="button" aria-label="More shopping links" aria-haspopup="menu" aria-expanded={menuOpen}
+          <button type="button" aria-label="More" aria-haspopup="menu" aria-expanded={menuOpen}
             onClick={() => setMenuOpen((o) => !o)} className="tap flex h-11 w-11 items-center justify-center rounded-full text-charcoal">
             <MoreHorizontal size={20} aria-hidden="true" />
           </button>
@@ -62,7 +87,7 @@ export default function ShopView() {
       </Notice>}
       {!enabled && !loading && !unavailable && <EmptyState title="Shopping isn’t on for your account yet"
         body="Lists, plan groceries and the pantry will appear here when it is. Until then, your favorites, food rules and recipes are in the links above." />}
-      {mounted && <div hidden={unavailable} className="flex flex-col gap-5"><ShoppingRoot key={accountEpoch} /></div>}
+      {mounted && <div hidden={unavailable} className="flex flex-col gap-5"><ShoppingRoot key={accountEpoch} sheet={sheet} onSheet={show} /></div>}
     </>
   );
 }

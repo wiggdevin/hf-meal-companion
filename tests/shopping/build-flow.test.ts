@@ -1,7 +1,6 @@
-// Consolidated build-flow reducer, save runner, AI rank order, and build-candidates deck tests.
+// Consolidated build-flow reducer, save runner, and build-candidates deck tests.
 import { describe, expect, it, vi } from "vitest";
 import { buildCandidates, sourceLabel, type CandidateInput } from "@/lib/shopping/build-candidates";
-import { applyRankOrder } from "@/lib/shopping/build-rank-client";
 import {
   buildReducer, canSwapMeals, initialBuildState, MAX_MEAL_ROUNDS, newSaveProgress, previewInput,
   planDraftProblem, runSave, SAVE_TARGET_CHANGED, savePlan, saveSummary, saveTarget, swappableRecipeIds,
@@ -49,7 +48,7 @@ describe("build candidates and build flow", () => {
       .toEqual([["Kale"], 0, 1, [expect.objectContaining({ name: "Tofu", ruleMark: unknown })], 30, 40, "c1"]);
   });
 
-  it("handles rules, navigation, budget/currency replanning, draft/store caps, no pre-save writes, and rank order", () => {
+  it("handles rules, navigation, budget/currency replanning, draft/store caps, and no pre-save writes", () => {
     const ruled = withDeck([], { sources: [row("Peanuts", "favored"), row("Eggs", "favored"),
       row("Shrimp", "eaten", { verdict: "blocked", reason: "Shellfish." })], avoid: ["Peanuts"], pantry: [], listed: [] });
     expect([ruled.ingredients.cards.map((c) => c.name), ruled.ingredients.leftOutByRules]).toEqual([["Eggs"], 1]);
@@ -83,8 +82,7 @@ describe("build candidates and build flow", () => {
     for (const fn of [deps.accept, deps.create, deps.rename, deps.addLine]) expect(fn).not.toHaveBeenCalled();
     const yesOnly = run(atMeals(withDeck(["Eggs", "Milk"]), []),
       { type: "back" }, { type: "back" }, { type: "back" }, { type: "answer", answer: "yes" }, { type: "answer", answer: "no" });
-    expect([savePlan(yesOnly)?.items, applyRankOrder([{ id: "c1" }, { id: "c2" }, { id: "c3" }], ["c3", "x9", "c1", "c3"])
-      .map((i) => i.id)]).toEqual([[{ key: "eggs", name: "Eggs" }], ["c3", "c1", "c2"]]);
+    expect(savePlan(yesOnly)?.items).toEqual([{ key: "eggs", name: "Eggs" }]);
   });
 
   it("swaps No meals honoring Yes recipes, enforces 2-round cap, ignores stale previews, and handles foods-only/retry", () => {

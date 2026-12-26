@@ -143,7 +143,7 @@ const NUTRITION = [
   "suggest a meal from my Eats list", "is banana a safe carb", "how much chicken is 40 g of protein",
   "what did I eat on Tuesday", "log 150 g of rice", "am I eating enough fat", "what is my weight trend",
   "how close am I to my protein target", "give me a floor day plan", "what can I eat that is not cooked",
-  "how many calories in this", "should I eat before or after the gym", "what is my expenditure estimate",
+  "how many calories in this", "fit this into my week: medicine ball slams 3x10, sled drag 4x20 m", "should I eat before or after the gym", "what is my expenditure estimate",
 ];
 
 const answer = (text: string) => deflect({ req: { text } } as OpenTurn);

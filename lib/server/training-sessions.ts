@@ -1,15 +1,19 @@
 /** Training session store (caller RLS + explicit user_id). Conditional `rev` writes via `store_training_session`. */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { z } from "zod";
 import { ianaTimeZoneSchema } from "@/lib/health/contract";
 import { localDateOf } from "@/lib/health/daily";
 import { addIsoDays } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
 import { fetchAllRows } from "@/lib/server/paged-read";
 import { failDb, logUnreadable, ok, toIso } from "@/lib/server/training-shared";
-import { trainingSessionSchema, type PriorPerformance, type TrainingOp, type TrainingSession, type TrainingStart, type TrainingSummary } from "@/lib/training/schema";
+import { pauseSchema, setSchema, trainingSessionSchema, type PriorPerformance, type SessionDetail, type TrainingOp, type TrainingSession,
+  type TrainingStart, type TrainingSummary } from "@/lib/training/schema";
 import { applyOps, exerciseKey, landedCorrection, landedWorkout, performedKeys, priorFrom, startSession, type Rejection } from "@/lib/training/session";
+import { activeMs, liftedOf } from "@/lib/training/shared";
 
-const TABLE = "training_sessions", WRITE_TRIES = 6, RECENT = 20;
+/** With its detail the list is what Train draws a whole program from: four weeks of it, whatever else was done in them. */
+const TABLE = "training_sessions", WRITE_TRIES = 6, RECENT = 20, RECENT_WITH_DETAIL = 40;
 const COLS = "id, kind, origin, tz, status, started_at, ended_at, title, notes, rpe, active_kcal, distance_m, details_rev, pauses, sets, rest, history, rev";
 const UNAVAILABLE = "Training sessions are not available yet.";
 type Row = {
@@ -71,18 +75,30 @@ export async function getSession(client: SupabaseClient, userId: string, id: str
   if (!row) throw notFound();
   return fromRow(row);
 }
-export async function listSessions(client: SupabaseClient, userId: string): Promise<{ active: TrainingSession | null; unreadable: string | null; recent: TrainingSummary[] }> {
+const workSchema = z.object({ sets: z.array(setSchema), pauses: z.array(pauseSchema) });
+function detailOf(r: Pick<Row, "started_at" | "ended_at" | "distance_m" | "sets" | "pauses">): SessionDetail {
+  const { data } = workSchema.safeParse({ sets: r.sets, pauses: r.pauses });
+  const ran = data && r.ended_at !== null ? activeMs({ startedAt: r.started_at, endedAt: r.ended_at, pauses: data.pauses }, new Date(r.ended_at)) : null;
+  return { minutes: ran === null ? null : Math.round(ran / 60_000), distanceM: r.distance_m, lifts: data ? liftedOf(data) : null };
+}
+const SUMMARY = "id, kind, title, started_at, ended_at, tz, rev";
+/** `detail` adds what was done in each finished session, without its notes and history. */
+export async function listSessions(
+  client: SupabaseClient, userId: string, { detail = false }: { detail?: boolean } = {},
+): Promise<{ active: TrainingSession | null; unreadable: string | null; recent: TrainingSummary[] }> {
   const [live, done] = await Promise.all([
     client.from(TABLE).select(COLS).eq("user_id", userId).in("status", ["active", "paused"]).maybeSingle(),
-    client.from(TABLE).select("id, kind, title, started_at, ended_at, tz, rev").eq("user_id", userId).eq("status", "finished").order("started_at", { ascending: false }).limit(RECENT),
+    client.from(TABLE).select(detail ? `${SUMMARY}, distance_m, sets, pauses` : SUMMARY).eq("user_id", userId).eq("status", "finished")
+      .order("started_at", { ascending: false }).limit(detail ? RECENT_WITH_DETAIL : RECENT),
   ]);
   const row = q(live, "training_sessions read") as unknown as Row | null;
-  const rows = (q(done, "training_sessions read") ?? []) as Pick<Row, "id" | "kind" | "title" | "started_at" | "ended_at" | "tz" | "rev">[];
+  const rows = (q(done, "training_sessions read") ?? []) as unknown as Row[];
   const active = row && parsed(row);
   return {
     active, unreadable: row && !active ? row.id : null,
     recent: rows.filter((r) => isZone(r.tz) && isTime(r.started_at) && (r.ended_at === null || isTime(r.ended_at)))
-      .map((r) => ({ id: r.id, kind: r.kind as TrainingSummary["kind"], title: r.title, tz: r.tz, startedAt: utc(r.started_at), endedAt: r.ended_at === null ? null : utc(r.ended_at), rev: r.rev })),
+      .map((r) => ({ id: r.id, kind: r.kind as TrainingSummary["kind"], title: r.title, tz: r.tz, startedAt: utc(r.started_at),
+        endedAt: r.ended_at === null ? null : utc(r.ended_at), rev: r.rev, ...(detail ? detailOf(r) : {}) })),
   };
 }
 /** All live/finished sessions starting on `date` in their own zone; unreadable zones stay in `unreadable`. */

@@ -8,13 +8,11 @@ import { lineOf, parseSource, ROOT, walkFiles } from "./_helpers";
 const OVERLAYS: Record<string, { count: number; why: string }> = {
   "app/globals.css": { count: 1, why: "body: the page itself is the one scroller" },
   "app/jados-train.css": { count: 1, why: "Train's modal sheet body" },
-  "components/Sheet.tsx": { count: 1, why: "modal pop-up sheet body" },
+  "components/Sheet.tsx": { count: 2, why: "modal pop-up sheet body, and the body of a full page inside Dash" },
   "components/TimeWheelSheet.tsx": { count: 1, why: "picker wheel inside modal pop-up" },
   "components/ui/GlassSelect.module.css": { count: 1, why: "select open list overlay" },
   "components/coach/Transcript.tsx": { count: 1, why: "coach transcript full-screen scroller" },
-  "components/shopping/ShopMode.tsx": { count: 1, why: "Shop mode full-screen dialog" },
   "components/cook/CookMode.tsx": { count: 1, why: "Cook mode full-screen dialog" },
-  "components/dock/ChatOverlay.module.css": { count: 1, why: "chat overlay transcript" },
   "components/Onboarding/ConversationalOnboarding.module.css": { count: 1, why: "onboarding v2 full-screen shell" },
 };
 const RATCHET: Record<string, { count: number; why: string }> = {};

@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 export const GET = (req: Request) => noStoreRoute(async () => {
   const { userId, client } = await requireUser(req);
   await enforceRateLimit(`training:user:${userId}`, 120, 60);
-  return listSessions(client, userId);
+  return listSessions(client, userId, { detail: true });
 });
 export const POST = (req: Request) => route(async () => {
   const { userId, client } = await requireUser(req);

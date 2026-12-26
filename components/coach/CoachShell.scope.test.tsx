@@ -12,17 +12,16 @@ vi.mock("@/lib/coach-client", async (orig) => ({
 afterEach(() => { cleanup(); mocks.postTurn.mockReset(); mocks.postAttachmentTurn.mockReset(); });
 const scope = { kind: "page", page: "today", date: "2026-10-04" } as const;
 const cap = { kind: "capture", v: 1, method: "photo", mediaPath: "u/1/p.jpg", localDate: "2026-10-04", slot: "meal-1" } as CoachAttachment;
-const mount = (s?: typeof scope, fill?: "parent") => render(
-  <CoachShell userId="user-1" threadId={null} scope={s} fill={fill} onOpenDraft={() => undefined} onThreadSaved={() => undefined}
+const mount = (s?: typeof scope) => render(
+  <CoachShell userId="user-1" threadId={null} scope={s} onOpenDraft={() => undefined} onThreadSaved={() => undefined}
     toolbar={(c) => <button type="button" onClick={() => void c.sendAttachment(cap, "Sent a photo")}>Attach</button>} />);
 const send = (text: string) => act(() => { window.dispatchEvent(new CustomEvent("coach:dock-submit", { detail: { text } })); });
 describe("CoachShell turn scope", () => {
   it("sends page scope on typed and attachment turns, omits scope when unset", async () => {
     mocks.postTurn.mockReturnValue(new Promise(() => {})); mocks.postAttachmentTurn.mockReturnValue(new Promise(() => {}));
-    mount(scope, "parent"); send("Move lunch to 1 pm");
+    mount(scope); send("Move lunch to 1 pm");
     await waitFor(() => expect(mocks.postTurn).toHaveBeenCalledTimes(1));
-    expect(mocks.postTurn.mock.calls[0][0]).toMatchObject({ text: "Move lunch to 1 pm", scope });
-    expect(screen.getByTestId("coach-shell").getAttribute("data-fill")).toBe("parent"); cleanup();
+    expect(mocks.postTurn.mock.calls[0][0]).toMatchObject({ text: "Move lunch to 1 pm", scope }); cleanup();
     mount(scope); fireEvent.click(screen.getByRole("button", { name: "Attach" }));
     await waitFor(() => expect(mocks.postAttachmentTurn).toHaveBeenCalledTimes(1));
     expect(mocks.postAttachmentTurn.mock.calls[0][0]).toMatchObject({ attachment: cap, scope }); cleanup();

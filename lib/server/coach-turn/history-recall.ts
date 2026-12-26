@@ -11,10 +11,10 @@ import type { CoachModel, OpenTurn } from "@/lib/server/coach-turn/types";
 
 export async function recallHistory(turn: OpenTurn, started: Started, model: CoachModel): Promise<TurnOutcome | null> {
   const { client, userId, req, replyDeadlineAt } = turn;
-  const currentThreadRecall = !req.historySourceThreadId && req.threadId && !req.surface && isPastThreadQuestion(req.text);
+  const currentThreadRecall = !req.historySourceThreadId && req.threadId && !req.surface && isPastThreadQuestion(turn.question);
   if (!(req.historySourceThreadId || currentThreadRecall)) return null;
   const lookup = await beforeDeadline(() => recallSavedMessages(
-    client, userId, (req.historySourceThreadId ?? req.threadId) as string, req.text,
+    client, userId, (req.historySourceThreadId ?? req.threadId) as string, turn.question,
     { includeNeighbors: !!currentThreadRecall, requestZone: req.tz ?? null }), replyDeadlineAt);
   if (lookup === LATE) throw new HttpError(503, "timeout", TIMEOUT_MESSAGE);
   let content = lookup.answer, synthesisModel = "";

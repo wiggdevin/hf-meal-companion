@@ -1,8 +1,6 @@
 "use client";
 import { useId, useState } from "react";
-import Training from "@/components/jados/Training";
 import Button from "@/components/ui/Button";
-import Disclosure from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
 import type { AccountHandle } from "@/lib/device/account";
 import { todayIso } from "@/lib/settings/date";
@@ -14,19 +12,18 @@ import type { Equipment } from "@/lib/training/strength-program";
 import { Aside, equipLabel, MovementArt, OptionPills, ProgramResult, SheetDialog, useProgramCommit, WeekdayStrip } from "./ui";
 
 export type ProgramSheetProps = {
-  h: AccountHandle; template: ProgramTemplate; onClose: () => void;
+  h: AccountHandle; template: ProgramTemplate; /** The program as it was offered. */ start: ProgramDoc; onClose: () => void;
   onCommitted?: (doc: ProgramDoc) => void; onStartDay?: (day: ProgramDayDoc, equipment: Equipment) => void;
 };
-export default function ProgramSheet({ h, template, onClose, onCommitted, onStartDay }: ProgramSheetProps) {
+export default function ProgramSheet({ h, template, start, onClose, onCommitted, onStartDay }: ProgramSheetProps) {
   const titleId = useId();
-  const [equipment, setEquipment] = useState<Equipment>(template.defaultEquipment);
-  const [doc, setDoc] = useState<ProgramDoc>(() =>
-    buildProgramFromTemplate(template.id, { today: todayIso(), equipment: template.defaultEquipment }));
+  const [equipment, setEquipment] = useState<Equipment>(start.equipment);
+  const [doc, setDoc] = useState<ProgramDoc>(start);
   const [phase, setPhase] = useState<"overview" | "partial" | "committed">("overview");
   const { committing, error, undoNotice, commit, undo } = useProgramCommit(h);
   const changeEquipment = (next: Equipment) => {
     setEquipment(next);
-    setDoc(buildProgramFromTemplate(template.id, { today: doc.schedule.start, equipment: next, days: doc.schedule.count, weekdays: doc.schedule.weekdays }));
+    setDoc(buildProgramFromTemplate(template.id, { today: doc.schedule.start, equipment: next, days: doc.schedule.count, weekdays: doc.schedule.weekdays, level: doc.level, lengthMinutes: doc.minutesPerSession, held: doc }));
   };
   const today = programDayOn(doc, todayIso()), first = workoutAfter(doc, todayIso());
   return <SheetDialog title={template.name} titleId={titleId} onClose={onClose}>
@@ -56,7 +53,6 @@ export default function ProgramSheet({ h, template, onClose, onCommitted, onStar
       <Button variant="primary" size="lg" block status={committing ? "pending" : "idle"}
         onClick={() => { void (async () => setPhase(await commit(doc, onCommitted) ? "committed" : "partial"))(); }}>
         {phase === "partial" ? "Retry adding program" : "Start this program"}</Button>
-      <Disclosure variant="row" size="sm" title="Edit schedule" divider><Training /></Disclosure>
     </> : <ProgramResult doc={doc}
       body={`Added to your week. Routines are saved to your account${today ? " and today's session is ready on Train." : first ? `. ${first.name} is first, ${first.when}.` : "."}`}
       primaryLabel={today && onStartDay ? `Start ${today.name}` : undefined}

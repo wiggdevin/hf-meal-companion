@@ -45,6 +45,9 @@ runs are compared, and dates become offsets from the run's day (`D0`, `D+1`).
 `jados-journey.mjs` runner · `.cases.mjs` A1, A2, A6 · `.shopping.mjs` A3 · `.training.mjs` A5 · `.health.mjs` A7 · `.community.mjs` A8 · `.ui.mjs` what a person does · `.agent.mjs` the MCP
 client · `.stack.mjs` local stack, server and cleanup · `.lib.mjs` pure helpers.
 
+A3 makes the list without a store, because the store search needs the network, and writes its kitchen item
+straight into the local stack. Shop has no control that pins a food, so A2-H5 is a GAP.
+
 A5 leaves the page and comes back instead of locking a screen. A real lock, background time and Apple
 Health itself need the phone. The watch's record is a synthetic payload sent to the local import route.
 

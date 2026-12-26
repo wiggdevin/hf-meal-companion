@@ -1,7 +1,9 @@
 "use client";
 import { useEffect, useRef } from "react";
+import { Icon } from "@/components/jados/Kit";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
+import ListRow from "@/components/ui/ListRow";
 import type { AccountHandle } from "@/lib/device/account";
 import { todayIso } from "@/lib/settings/date";
 import type { CoachFeed } from "@/lib/training/coach-notes";
@@ -9,7 +11,6 @@ import { toHear } from "@/lib/training/coach-room";
 import { heldInvite } from "@/lib/training/held-invite";
 import { INVITE_TOKEN } from "@/lib/training/limits";
 import type { TrainingStore } from "../store";
-import { RowText } from "../ui";
 import AcceptInvite from "./AcceptInvite";
 import Coaching from "./Coaching";
 import NoteHero from "./NoteHero";
@@ -50,11 +51,11 @@ export function CoachSheets({ h }: { h: AccountHandle }) {
   return sheet.kind === "record" ? <RecordNote h={h} room={room} view={view} onClose={close} />
     : <Coaching h={h} room={room} view={view} onClose={close} />;
 }
+/** The way to the people who coach by voice, and to coaching them. */
 export function CoachingRow({ h }: { h: AccountHandle }) {
   const { room, view: { feed } } = useCoachRoom(h);
   const people = feed?.clients.filter((c) => c.active).length ?? 0; const coaches = feed?.coaches.map((c) => c.name) ?? [];
   const meta = [coaches.length > 0 ? `Coached by ${coaches.join(", ")}` : "", people > 0 ? `Coaching ${people}` : ""].filter(Boolean).join(" · ")
     || "Hear your coach every morning, or be one";
-  return <CardFrame as="section" size="sm" aria-label="Voice coaching"><div className="flex items-center gap-3">
-    <RowText title="Voice coaching" meta={meta} /><Button variant="secondary" onClick={() => room.show({ kind: "coaching" })}>Open</Button></div></CardFrame>;
+  return <ListRow className="!px-0" title="Voice coaching" meta={meta} trailing={<Icon name="next" size={16} />} onClick={() => room.show({ kind: "coaching" })} />;
 }

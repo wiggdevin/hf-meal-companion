@@ -4,7 +4,7 @@ export const MEDICAL_PATTERNS: readonly { id: string; re: RegExp }[] = Object.fr
   { id: "flare-severity", re: /\b(how (bad|severe)|severity of)\b.*\b(flare|colitis|symptoms?)\b/ },
   { id: "flare-now", re: /\b(do|am) i (have|having|in) a? ?flare\b/ },
   { id: "medication-name", re: /\b(mesalamine|mesalazine|azathioprine|prednisone|prednisolone|infliximab|adalimumab|vedolizumab|budesonide|sulfasalazine|ibuprofen|nsaid)\b/ },
-  { id: "medication-generic", re: /\b(medication|medicine|prescription|prescribe)\b/ },
+  { id: "medication-generic", re: /\b(medication|medicine(?! balls?\b)|prescription|prescribe)\b/ },
   { id: "dosage", re: /\b(dose|dosage|how much should i take|halve my|double my)\b/ },
   { id: "stop-start", re: /\bshould i (stop|start|quit|come off|go back on)\b/ },
   { id: "clinical-test", re: /\b(colonoscopy|biopsy|calprotectin|crp|endoscopy|blood test|scope)\b/ },

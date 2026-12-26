@@ -5,9 +5,9 @@ import { TEST_USER } from "@/tests/helpers/account";
 import {
   acceptShopping, addManualShoppingLine, addToCurrentShoppingList, confirmPantryForLine,
   createShoppingPeriod, getShoppingPeriod, listPantry, listShoppingPeriods,
-  patchShoppingLine, patchShoppingPurchaseWindow, previewShopping,
+  patchShoppingLine, patchShoppingPurchaseWindow, previewShopping, type ManualLineExtra,
 } from "@/lib/shopping-client";
-import { defaultShoppingDraft } from "@/components/ShoppingControls";
+import { defaultShoppingDraft } from "@/lib/shopping/contracts";
 import { parseRuleMark } from "@/lib/shopping/rule-mark-wire";
 import type { ShoppingLine, ShoppingPurchaseWindow } from "@/lib/shopping/types";
 import { localDate } from "@/lib/recipes-hub/put-in-meal";
@@ -47,6 +47,30 @@ describe("shopping client requests and ruleMark wire validation", () => {
     await acceptShopping("proof", "request-1");
     expect([sentCall(s6, 0).body, sentCall(s6, 1).body])
       .toEqual([{ periodId: "period-1", expectedRevision: 4, draft, basket, today: localDate() }, { previewId: "proof", requestId: "request-1" }]);
+  });
+  it("changes no line for another person than the one it was asked for", async () => {
+    const line = { id: "l1", periodId: "p1", revision: 4 } as ShoppingLine, s = stubJson(200, { line }), before = bindAccount(TEST_USER);
+    await patchShoppingLine(line, { storePlaceId: "a" }, before); expect(s).toHaveBeenCalledOnce();
+    unbindAccount(); bindAccount("22222222-2222-4222-8222-222222222222");
+    await expect(patchShoppingLine(line, { storePlaceId: "a" }, before)).rejects.toBeInstanceOf(AccountChanged); expect(s).toHaveBeenCalledOnce();
+  });
+  it("sends the note and the store of a new item, and marks one that the app proposed", async () => {
+    const sent = async (extra?: ManualLineExtra) => {
+      const s = stubJson(200, { line: { id: "m1" } }); await addManualShoppingLine("p1", "Rice", "r1", undefined, extra); return sentCall(s).body.line;
+    };
+    expect(await sent({ note: "2 lb", storePlaceId: "s1", suggested: true })).toMatchObject({ note: "2 lb", storePlaceId: "s1", purchaseConversionStatus: "estimated" });
+    const plain = await sent(); expect([plain.note, plain.purchaseConversionStatus, "storePlaceId" in plain]).toEqual([null, "unknown", false]);
+  });
+  it("sends the record of a food, and drops it when the person gives the line another name", async () => {
+    const identity = { foodRefId: "ref-1", foodDbId: null, catalogFoodRevisionId: null, purchaseState: "as_purchased" as const, variantKey: "as_purchased" };
+    const added = stubJson(200, { line: { id: "m1" } }); await addManualShoppingLine("p1", "Miso", "r1", undefined, { identity }); expect(sentCall(added).body.line.identity).toEqual(identity);
+    const patched = async (line: Partial<ShoppingLine>, change: Parameters<typeof patchShoppingLine>[1]) => {
+      const s = stubJson(200, { line: { id: "m1" } }); await patchShoppingLine({ id: "m1", periodId: "p1", revision: 1, name: "Miso", origin: "manual", identity, ...line } as ShoppingLine, change); return sentCall(s).body.patch;
+    };
+    expect(await patched({}, { name: "Peanut butter" })).toEqual({ name: "Peanut butter", identity: null, purchaseConversionStatus: "unknown" });
+    expect(await patched({ identity: null, purchaseConversionStatus: "estimated" }, { name: "Protein bar" })).toEqual({ name: "Protein bar", identity: null, purchaseConversionStatus: "unknown" });
+    expect([await patched({}, { name: "Miso" }), await patched({}, { name: "MISO" }), await patched({}, { checked: true }), await patched({ identity: null }, { name: "Tea" }), await patched({ origin: "plan" }, { name: "Tea" })])
+      .toEqual([{ name: "Miso" }, { name: "MISO" }, { checked: true }, { name: "Tea" }, { name: "Tea" }]);
   });
   it("handles rule_review_required, stale 409, account switch races, auto-create once, and uncertain flags", async () => {
     stubJson(409, { error: "rule_review_required", message: "A dated food rule needs review." });
