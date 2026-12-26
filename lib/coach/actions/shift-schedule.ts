@@ -25,16 +25,6 @@ export const shiftSchedule: ActionSpec<Types> = {
   replay: z.object({ ...groundedBaseSchema, kind: z.literal("shift_schedule"), date: z.string().regex(LOCAL_DATE), minutes: minutes(), scope: scope() }),
   ground: async (value) => passThrough(value),
   history: (a) => ` ${a.date} ${a.minutes} min ${a.scope}`,
-  prompt: { rank: 50, lines: [
-    "  shift_schedule { date, numericArgs: [minutes], stringArgs: [scope] } — move that date's",
-    "    slots by signed minutes. Use",
-    "    scope remaining when you woke late or mean meals you have not eaten; all only when you",
-    "    explicitly mean every slot. Name the new times in the reply.",
-  ] },
-  example: { rank: 20, lines: (ctx) => [
-    '  User: "I woke up late, move all my meals by 30 minutes"',
-    `  Final: { "kind": "final", "text": "Moved your remaining meals 30 minutes later. They are now at 13:30, 17:00 and 20:00.", "actions": [{ "kind": "shift_schedule", "date": "${ctx.today}", "numericArgs": [30], "stringArgs": ["remaining"] }] }`,
-  ] },
   intent: {
     extract: ({ numbers, raw, message }) => {
       const measured = measuredNumber(["min", "hour"], numbers, raw);

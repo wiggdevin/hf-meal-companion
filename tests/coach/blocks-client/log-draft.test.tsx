@@ -6,8 +6,11 @@ import type { LogDraftBlockContext, LogDraftBlockV1 } from "@/components/coach/b
 import { commitLogEntry } from "@/lib/log-commit-client";
 import { localDateFor } from "@/lib/log/contract";
 import { opIdFor } from "@/lib/log/op-id";
+import { bindAccount } from "@/lib/device/account";
+import { writeAccountItem } from "@/lib/device/account-storage";
 import { deferred } from "@/tests/coach/_w4c1_helpers";
 import { barcodeResponse, captureProposal } from "@/tests/coach/editors/fixtures";
+import { TEST_USER } from "@/tests/helpers/account";
 
 vi.mock("@/lib/log-commit-client", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/log-commit-client")>(), commitLogEntry: vi.fn(),
@@ -131,10 +134,11 @@ describe("log_draft block", () => {
       return { status: "queued" };
     });
     const real = cap({ id: "capture-real-client" });
+    writeAccountItem(bindAccount(TEST_USER), "photo-copies:v1", JSON.stringify([{ draftId: "other", path: "media/u/other.jpg" }, { draftId: captureProposal.draftId, path: "media/u/copy.jpg" }]));
     mount(real);
     await submit(fetchMock);
     expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({ entry_id: opIdFor(real.id, undefined),
-      method: "photo", draft_id: captureProposal.draftId, slot: "meal-2", items: [{ food_ref_id: captureProposal.items[0].foodRefId }] });
+      method: "photo", draft_id: captureProposal.draftId, thumbnail_path: "media/u/copy.jpg", slot: "meal-2", items: [{ food_ref_id: captureProposal.items[0].foodRefId }] });
     const blockedRef = captureProposal.items[0].foodRefId as string;
     const proposal = { ...captureProposal, items: [
       { ...captureProposal.items[0], policy: { verdict: "blocked" as const, reason: "avoid_list" } },

@@ -48,7 +48,7 @@ export function statusLine(state: SyncStatusState): string {
 export function SyncCard({ state, onSync, syncStatus }: { state: SyncStatusState; onSync: () => void; syncStatus?: ButtonStatus }) {
   const signedOut = state.email === null;
   return (
-    <section aria-label="Sync" className="flex flex-col gap-1 p-4">
+    <section aria-label="Sync" className="flex flex-col gap-1 pb-3">
       <p className="m-0 text-caption text-muted">Account email</p>
       <p className="m-0 text-body-sm font-semibold text-graphite [overflow-wrap:anywhere]">
         {!state.loaded ? "Checking…" : signedOut ? "Signed out" : state.email}
@@ -89,7 +89,8 @@ export async function loadSyncStatus(
   return { email: mine?.email ?? null, pending: queued + waiting.filter((id) => !sending.has(id)).length, lastSync, error, held };
 }
 
-export default function SyncStatus() {
+/** The sync state of this phone, kept current, with the action that sends what is waiting. */
+export function useSyncStatus(): { state: SyncStatusState; onSync: () => void; syncStatus: ButtonStatus } {
   const [state, setState] = useState<SyncStatusState>({ email: null, pending: 0, lastSync: null, error: null, syncing: false, loaded: false });
   const button = useButtonStatus();
   const refresh = useCallback(async () => {
@@ -97,7 +98,7 @@ export default function SyncStatus() {
       const snapshot = await loadSyncStatus();
       if ((snapshot.held ?? 0) > 0) installHeldChangesConsole();
       setState((s) => ({ ...s, ...snapshot, loaded: true }));
-    } catch { setState((s) => ({ ...s, email: null, loaded: true })); }
+    } catch { /* A failed read is not a sign-out: what was known stays, and the next read tries again. */ }
   }, []);
 
   useEffect(() => {
@@ -121,5 +122,5 @@ export default function SyncStatus() {
     await refresh();
   };
 
-  return <SyncCard state={state} onSync={() => void handleSync()} syncStatus={button.status} />;
+  return { state, onSync: () => void handleSync(), syncStatus: button.status };
 }

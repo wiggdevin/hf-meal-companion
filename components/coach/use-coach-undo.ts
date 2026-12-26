@@ -42,10 +42,10 @@ export function useCoachUndo({ account, threadId, ready, reloadKey, alive, dispa
           const out = await undoCoachAction(id, entry.token, {
             owner: account?.userId ?? null, fastPath: entry.fastPath,
             onSettled: (r) => alive.current && dispatch(r.status === "undone"
-              ? { type: "action_undone", actionId: id, ...(r.already ? { already: true } : {}) }
+              ? { type: "action_undone", actionId: id, already: r.already, note: r.note }
               : { type: "action_failed", actionId: id, reason: r.reason }),
           });
-          if (alive.current) dispatch({ type: "action_undone", actionId: id, ...(out?.already ? { already: true } : {}) });
+          if (alive.current) dispatch({ type: "action_undone", actionId: id, already: out?.already, note: out?.note });
         } catch (err) {
           if (!alive.current) return;
           const reason = err instanceof Error ? err.message : "Undo did not save.";

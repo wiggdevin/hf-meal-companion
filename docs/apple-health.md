@@ -9,7 +9,7 @@ if the Settings row says the connection needs attention.
 
 ## Free Shortcut
 
-In Settings → Health connections → Apple Health, create a connection code. If **Add Shortcut** is
+In Settings → Connections → Apple Health, create a connection code. If **Add Shortcut** is
 available, open it and supply that code during setup. Otherwise build the Shortcut with these exact
 actions:
 
@@ -64,7 +64,7 @@ and advances `vendor_updated_at`, so the newer summary replaces the older one.
 
 1. Install Health Auto Export and Premium. Grant **Steps**, **Active Energy**,
    **Weight & Body Mass**, and **Sleep Analysis**.
-2. In Settings → Health connections → Apple Health, create and copy a connection code.
+2. In Settings → Connections → Apple Health, create and copy a connection code.
 3. In Health Auto Export, choose Automations → Add Automation → **REST API**.
 4. Set the endpoint to `/api/health/ingest`; Method **POST**; Format **JSON**; Header
    **Authorization** = `Bearer <Connection Code>`.

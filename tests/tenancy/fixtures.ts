@@ -64,6 +64,7 @@ const DEFS: Record<string, Def> = {
     expires_at: new Date(Date.now() + 60_000).toISOString() }), { amount_usd: 0.02 }),
   ai_spend_user_days: key(() => ({ day: day41() }), { spent_usd: 0.5 }, { spent_usd: 0.75 }),
   api_tokens: id(() => ({ label: "tenancy", token_hash: hex() }), { label: "touched" }),
+  calendar_connections: own({ oauth: "sealed" }, { lost_at: TS }),
   capture_attempts: key(() => ({ purpose: "tenancy", input_hash: hex() }),
     () => ({ claim_id: uid(), state: "pending" }), { updated_at: nowIso() }),
   change_log: key(() => ({ seq: randSeq() }), { entity: "water_log", entity_key: "tenancy", rev: 1, op: "create" }, { rev: 2 }),
@@ -85,6 +86,8 @@ const DEFS: Record<string, Def> = {
     return mk(t, { user_id: o, kind: "dislike", key: k }, { receipt_id }, { key: `${k} touched` });
   }), coach_intent_events: key(() => ({ latency_ms: randSeq() }),
     { fast_path_taken: false, fallback_reason: "none" }, { fast_path_taken: true }),
+  coach_memories: key(() => ({ id: uid() }), { topic: "schedule", body: "Trains at 6 am", basis: "said" }, { body: "touched" }),
+  coach_memory_settings: own({ learning: true }, { learning: false }),
   coach_messages: id(async (o) => ({ role: "user", seq: 1, content: "tenancy",
     thread_id: await par("coach_threads", o, { kind: "plan" }) }), { content: "touched" }),
   coach_threads: id({ title: "tenancy" }, { title: "touched" }), constraint_profiles: own({ notes: "tenancy" }, { notes: "touched" }),

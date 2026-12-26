@@ -1,6 +1,7 @@
 /** Network halves of sync: pull change feed into IDB, push outbox. Guards every hop with `AccountHandle`. */
 import { AccountChanged, assertCurrent, isAccountClosing, isCurrent, accountFetch, accountJson,
   type AccountHandle } from "@/lib/device/account";
+import { withinBudget } from "@/lib/fetch-with-deadline";
 import {allOps, allRows, deleteRow, getCursor, getLastError, getLastSyncAt, getRow, hasDueOp,
   hasPendingEntity, outboxOpIds, pendingOnboardingCounts, putRow, releaseEntityOps, setCursor,
   setLastError, setLastSyncAt, getTargetsReadAt, setTargetsReadAt, type OutboxOp, type OwnedOp,} from "./idb";
@@ -148,6 +149,21 @@ function keepLateChanges(foods: Record<string, Food>, before: Record<string, Foo
     }
   }
 }
+const foodsRead = new Set<number>(), awaitingFoods = new Set<() => void>();
+/** The phone's foods, their Avoid marks included, are empty after each page load until a sync pass has read them. Waits for that, and answers
+ * false when they were not read: then nobody knows what the person likes or avoids. A pass has no time limit, so this wait has one.
+ * The foods are never read beside a pass: two reads at a time can write an older mark over a newer one. */
+export async function foodsAreRead(h: AccountHandle): Promise<boolean> {
+  if (!foodsRead.has(h.epoch)) {
+    let go = () => {};
+    const read = new Promise<void>((resolve) => { go = resolve; awaitingFoods.add(go); });
+    const pass = (passes.get(h.epoch)?.promise ?? syncOnce(h)).then(() => undefined, () => undefined);
+    await withinBudget(Promise.race([read, pass]), "foods", undefined);
+    awaitingFoods.delete(go);
+  }
+  assertCurrent(h);
+  return foodsRead.has(h.epoch);
+}
 async function refreshFoodProjection(h: AccountHandle): Promise<number> {
   const { adoptServerMemberships, foodMembershipWriteMark, forgetMismatchedRefs, legacyFoodRowId, restoreQueuedMemberships } =
     await import("@/lib/foods/prefs-client");
@@ -270,20 +286,21 @@ async function replayPlanDays(h: AccountHandle, storedCursor: number, pageBudget
 }
 async function projectAfterPull(h: AccountHandle, gutDays: ReadonlySet<string>, whole: boolean,
 ): Promise<{ failure: string | null; changed: number }> {
-  let [failure, changed]: [string | null, number] = [null, 0];
+  let [failure, changed, foods]: [string | null, number, boolean] = [null, 0, false];
   const readTargets = async (x: AccountHandle) => {
     const made = await refreshTargetHistory(x);
     if (!whole || (await getTargetsReadAt(x)) !== null) return made;
     await setTargetsReadAt(x, new Date().toISOString()); return made + 1;
   };
   for (const project of [refreshFoodProjection, readTargets, (x: AccountHandle) => projectGutDays(x, gutDays)]) {
-    try { changed += await project(h); }
+    try { changed += await project(h); foods ||= project === refreshFoodProjection; }
     catch (e) {
       rethrowIfGone(h, e);
       console.warn(`sync: ${project.name} failed after the pull: ${shortMessage(e)}`);
       failure ??= shortMessage(e);
     }
   }
+  if (foods) { foodsRead.add(h.epoch); for (const go of awaitingFoods) go(); }
   return { failure, changed };
 }
 export const lastSyncAt = (h: AccountHandle) => getLastSyncAt(h);
@@ -333,7 +350,7 @@ const announcedEpochs = new Set<number>();
 let announcements = 0;
 export const syncedAnnouncements = () => announcements;
 export const announceSynced = (): void => { announcements += 1; globalThis.dispatchEvent?.(new Event(SYNCED_EVENT)); };
-export const resetSyncPasses = (): void => { passes.clear(); announcedEpochs.clear(); };
+export const resetSyncPasses = (): void => { passes.clear(); announcedEpochs.clear(); foodsRead.clear(); };
 export const passChangedData = ({ pull, push }: { pull: PullResult; push: DrainResult }) =>
   pull.applied > 0 || (pull.projected ?? 1) > 0 || push.applied + push.conflicts + push.dropped > 0;
 async function runPass(h: AccountHandle, options: SyncOptions, seen: PullProgress): Promise<{ pull: PullResult; push: DrainResult }> {

@@ -28,7 +28,7 @@ const mkPorts = () => ({
   dayPlan: vi.fn(async () => ({ slots: [] })), recipes: vi.fn(async () => []),
   compose: vi.fn(async () => ({ wish: "", slot: null, items: [], flagged: [], fitsTarget: false,
     totals: { kcal: 0, protein: 0, carbs: 0, fat: 0 }, target: { kcal: 0, protein: 0, carbs: 0, fat: 0 } })),
-  suggest: vi.fn(async () => []), dayEntries: vi.fn(async () => []), newDraftId: () => "draft-1",
+  suggest: vi.fn(async () => []), dayEntries: vi.fn(async () => []), bodyDays: vi.fn(async () => ({ days: [] })), training: vi.fn(async () => ({ workouts: [], routines: [] })), shopping: vi.fn(async () => ({ list: null, pantry: [] })), newDraftId: () => "draft-1",
   lookup: vi.fn(async (_u: string, subject: string) => ({ ok: true as const, subject, resolvedName: subject,
     foodRefId: null, brand: null, answer: "", sources: [], webSearchQueries: 0,
     evidence: { level: "no_evidence" as const, labelComplete: false } })),
@@ -108,6 +108,7 @@ describe("action grounding, multi-day expansion, concentrates, and cooked oatmea
     expect((await expand({ through: "2026-10-03", weekdays: [1, 2, 3, 4, 5] })).actions[0]).toMatchObject({
       dates: ["2026-09-21", "2026-09-22", "2026-09-23", "2026-09-24", "2026-09-25",
         "2026-09-28", "2026-09-29", "2026-09-30", "2026-10-01", "2026-10-02"] });
+    expect((await expand({ through: "2026-09-26", weekdays: [3] })).actions[0], "one match is one day").toMatchObject({ date: "2026-09-23", from: "2026-09-23", through: "2026-09-23", dates: ["2026-09-23"] });
     expect((await expand({ from: "2026-10-31", through: "2026-11-02" })).actions[0])
       .toMatchObject({ dates: ["2026-10-31", "2026-11-01", "2026-11-02"] });
     expect((await expand({ from: "2026-12-31", through: "2027-01-02" })).actions[0])

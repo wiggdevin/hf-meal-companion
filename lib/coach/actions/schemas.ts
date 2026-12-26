@@ -45,12 +45,14 @@ export function buildActionSchemas(specs: readonly SchemaSpec[]) {
   const named = (Object.keys(NAMED_WIRE_FIELDS) as NamedWireKey[]).filter((k) => used.has(k));
   const positional = positionalFields(specs);
   const numericArgs = () => z.array(z.number()).max(Math.max(...specs.map((s) => positionalLength(s, "numbers"))));
-  const stringArgs = () => z.array(z.string().max(2000)).max(Math.max(...specs.map((s) => positionalLength(s, "strings"))));
+  const longest = Math.max(...specs.map((s) => positionalLength(s, "strings"))), stringArgs = (max = longest) => z.array(z.string().max(2000)).max(max);
   const flat = z.object({
     kind: z.enum(kinds),
     ...Object.fromEntries(named.map((k) => { const f: { provider: z.ZodType; lenient?: z.ZodType } = NAMED_WIRE_FIELDS[k]; return [k, (f.lenient ?? f.provider).optional()]; })),
     ...Object.fromEntries(Object.entries(positional).map(([k, s]) => [k, s.optional()])),
-    numericArgs: numericArgs().optional(), stringArgs: stringArgs().optional(),
+    numericArgs: numericArgs().optional(),
+    // Gemini reads the limit only as a hint. A list that is longer goes to its own action, so that it does not cost the whole answer.
+    stringArgs: stringArgs(longest * 3).optional(),
   });
   const provider = z.object({
     kind: z.enum(kinds), ...Object.fromEntries(named.map((k) => [k, NAMED_WIRE_FIELDS[k].provider])),

@@ -1,5 +1,6 @@
 // Pure wire shapes, deduplication, and quick-log helpers for workouts and manual sleep.
 import { z } from "zod";
+import { MAX_DISTANCE_M } from "@/lib/training/shared";
 import { ianaTimeZoneSchema, MAX_WORKOUT_KCAL, WORKOUT_MODALITIES, type WorkoutModality } from "@/lib/health/contract";
 
 export const WORKOUT_PRESET_MINUTES = [20, 30, 45, 60] as const;
@@ -13,6 +14,8 @@ export type Workout = {
   id: string; modality: WorkoutModality; title: string | null; start: string; end: string; tz: string;
   activeKcal: number | null; distanceM: number | null; avgHrBpm: number | null; rpe: number | null;
   notes: string | null; source: string; rev: number; unlinkedWorkoutIds?: readonly string[];
+  /** The training session behind it, only when the reader asks for it (`listWorkouts`). */
+  sessionId?: string;
   /** Only in the answer to a repeated request: it was saved, and removed since. */
   removed?: true;
 };
@@ -31,7 +34,8 @@ const windowWithin = (maxMin: number) => (w: { start: string; end: string }) =>
 export const workoutCreateSchema = z.object({
   requestId: z.string().min(1).max(100).refine((v) => !v.startsWith("training:"), "requestId cannot start with training:").optional(),
   modality: z.enum(WORKOUT_MODALITIES), title, start: iso, end: iso, tz: ianaTimeZoneSchema,
-  activeKcal: z.number().min(0).max(MAX_WORKOUT_KCAL).nullable().optional(), rpe: rpe.optional(), notes: notes.optional(),
+  activeKcal: z.number().min(0).max(MAX_WORKOUT_KCAL).nullable().optional(), distanceM: z.number().min(0).max(MAX_DISTANCE_M).nullable().optional(),
+  rpe: rpe.optional(), notes: notes.optional(),
 }).refine(windowWithin(MAX_WORKOUT_MINUTES), { message: "end must be after start, within a day", path: ["end"] });
 export type WorkoutCreate = z.infer<typeof workoutCreateSchema>;
 
@@ -51,13 +55,14 @@ export type SleepCreate = z.infer<typeof sleepCreateSchema>;
 export const workoutMinutes = (w: Pick<Workout, "start" | "end">): number =>
   Math.max(0, Math.round((Date.parse(w.end) - Date.parse(w.start)) / 60_000));
 
-function sameSession(a: Pick<Workout, "start" | "end">, b: Pick<Workout, "start" | "end">): boolean {
+/** Two records of one workout: they share half of the shorter one or more. */
+export function sameSession(a: Pick<Workout, "start" | "end">, b: Pick<Workout, "start" | "end">): boolean {
   const [aS, aE, bS, bE] = [a.start, a.end, b.start, b.end].map(Date.parse);
   const shared = Math.min(aE, bE) - Math.max(aS, bS);
   return shared > 0 && shared >= Math.min(aE - aS, bE - bS) / 2;
 }
 
-type Copyable = Pick<Workout, "modality" | "start" | "end" | "activeKcal" | "rpe"> & Partial<Pick<Workout, "id" | "source" | "title" | "notes" | "distanceM" | "unlinkedWorkoutIds">>;
+type Copyable = Pick<Workout, "modality" | "start" | "end" | "activeKcal" | "rpe"> & Partial<Pick<Workout, "id" | "source" | "title" | "notes" | "distanceM" | "unlinkedWorkoutIds" | "sessionId">>;
 
 /** Drops hand-logged copies of synced sessions of the same modality unless explicitly unlinked. A session keeps its own numbers and
  *  takes the ones it misses from its copy, and it carries the words of both.
@@ -85,8 +90,9 @@ export function withoutManualCopies<T extends Copyable>(workouts: T[]): T[] {
       if (!open.includes(w)) return w[key];
       return Math.max(0, measured.reduce((left, m) => left - m[key]!, known[key]!)) * (len(w) / open.reduce((sum, p) => sum + len(p), 0));
     };
+    const sessionId = w.sessionId ?? copies.find((c) => c.sessionId)?.sessionId;
     return {
-      ...w, title: words("title", ", "), notes: words("notes", "\n"), rpe: w.rpe ?? copies.find((c) => c.rpe !== null)?.rpe ?? null,
+      ...w, ...(sessionId ? { sessionId } : {}), title: words("title", ", "), notes: words("notes", "\n"), rpe: w.rpe ?? copies.find((c) => c.rpe !== null)?.rpe ?? null,
       activeKcal: shared("activeKcal") ?? null, distanceM: shared("distanceM"),
     };
   });

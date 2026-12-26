@@ -1,6 +1,6 @@
 /** Settings authority paths: profile edits, unit sync, target pins, and account-change guards. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { persistProfilePatch, persistTargetPin, type SettingsWriteDeps } from "@/components/settings/use-settings-controller";
+import { persistProfilePatch, persistTargetPin, type SettingsWriteDeps } from "@/components/settings/profile-write";
 import { AccountChanged, bindAccount, unbindAccount } from "@/lib/device/account";
 import { defaultStore } from "@/lib/store";
 

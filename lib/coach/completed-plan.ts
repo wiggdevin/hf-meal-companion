@@ -20,5 +20,6 @@ export function completedPlanReply(
   const list = items.length === 1 ? items[0] : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
   const date = new Date(`${selected[0].date}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
   const text = `On ${date}, your ${meal} is ${slot.title} at ${slot.time}. It includes ${list}.`;
-  return withoutPlanReports(text, selected) === "" ? text : null;
+  // Only the wording is tried here. The reply check reads the foods of a meal from the phone.
+  return withoutPlanReports(text, [{ ...selected[0], slots: [{ ...slot, from_phone: undefined }] }]) === "" ? text : null;
 }
