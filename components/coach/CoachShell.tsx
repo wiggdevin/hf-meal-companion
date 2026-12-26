@@ -46,7 +46,7 @@ export type CoachShellProps = {
     rules: RulesStamp | undefined) => ReactNode;
   historySourceThreadId?: string | null; historySourceTitle?: string | null;
   onOpenHistorySource?: () => void; onClearHistorySource?: () => void;
-  onBusyChange?: (busy: boolean) => void; scope?: ChatScope; fill?: "viewport" | "parent";
+  onBusyChange?: (busy: boolean) => void; scope?: ChatScope;
   onThreadOpened?: (threadId: string, cleared: boolean, kind?: string) => void;
 };
 export const nextPendingAction = (actions: ChatAction[]) => actions.find((a) => a.status === "pending");
@@ -101,7 +101,7 @@ function DraftBubble({ draft }: { draft: string }) {
 export default function CoachShell({
   userId, threadId, onOpenDraft, onThreadSaved, header, toolbar, renderExtras,
   historySourceThreadId, historySourceTitle, onOpenHistorySource, onClearHistorySource,
-  onBusyChange, scope, fill, onThreadOpened,
+  onBusyChange, scope, onThreadOpened,
 }: CoachShellProps) {
   const [state, dispatch] = useReducer(nextCoachShellState, { threadId, userId }, initialShellState);
   const [account] = useState(currentAccountOrNull);
@@ -250,7 +250,7 @@ export default function CoachShell({
   const controls = useAttachmentControls({
     account, blocked: turnBlocked, newTurnBlocked: unresolvedFirstTurn,
     scanBlocked: restoring || state.typing || !!restoreError, threadId: state.threadId, tz, scope, alive,
-    dispatch: followDispatch, onThreadSaved, sendText: (text) => void send(text),
+    dispatch: followDispatch, onThreadSaved, sendText: send,
     onBlockStatus: (blockId, status, entryIds) => followDispatch({ type: "block_status", blockId, status, entryIds }),
   });
   const { undo, shown: shownActions } = useCoachUndo({
@@ -267,7 +267,7 @@ export default function CoachShell({
     expression: restoreError ? "error" : restoring ? "idle" : coachExpression(state, shownActions, sendFeedback.phase === "success"),
     sendFeedbackState: sendFeedback.controlProps["data-feedback-state"], sendFeedbackClassName: sendFeedback.controlProps.className,
   });
-  return <CoachFrame fill={fill} header={header}
+  return <CoachFrame header={header}
     transcript={<Transcript ref={transcript} messages={messages} actions={shownActions} contentVersion={followVersion}
       hasOlder={hasOlder} loadingOlder={loadingOlder} onLoadOlder={() => void loadOlder()} onUndo={(e) => void undo(e)}
       onRetryAction={(actionId) => dispatch({ type: "action_retry", actionId })}

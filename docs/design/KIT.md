@@ -108,13 +108,13 @@ strings outside `components/ui`.
 
 Three tiers: **lookup** (`SearchField`: paper, magnifier, clear, no send), **component AI** (the ask box:
 the same paper with the AI rim and the spark, "+" attach, olive send; acts on its card), **master AI**
-(the dock's charcoal bar: page-aware, opens the chat overlay). One field look for bare and wrapped
+(the box at the foot of Dash: page-aware, on the whole screen). One field look for bare and wrapped
 fields; text ≥ 16 px; focus is the olive caret and a warmed hairline, never a ring.
 
 ## 6. Cards and their states
 
 - **Elevation (DESIGN.md §Elevation & Depth):** E0 inset (wells, trays, fields, a card inside a card),
-  E1 every card on the ground (`Surface`, `.shell`), E2 floating (pop-ups, the chat overlay, the dock).
+  E1 every card on the ground (`Surface`, `.shell`), E2 floating (pop-ups, the dock).
   A card on the ground is never flat; a shadow never sits inside a shadow.
 
 - Pending (the default card) → **eaten** (the card settles — `opacity-70` on its surface — and the
@@ -259,17 +259,18 @@ call or a device store)
   time with the time beside it → target chips (`.kcal`, `.macro-ink-protein|carbs|fat` on a white-70 %
   pill). A 12 % wash band and a 40 px glyph tile take the meal type's tint: breakfast wheat, lunch sage,
   dinner olive, snack plum (`.plan-head[data-meal]`). Same header in log mode.
-- **The dock and Sasha (2026-10-04, U18–U22; DESIGN.md §Components › Dock, Chat header,
-  Conversations)** — `components/dock/ChatOverlay.tsx` is the chat over a dock page (it reuses
-  `components/coach/CoachConversation.tsx`, the same chat /coach shows, and `CoachFrame fill="parent"`);
+- **The dock and Dash (2026-12-24; DESIGN.md §Components › Dock, Dash, Dash header, Conversations)** —
+  `components/dock/DashScreen.tsx` is Dash over a dock page: the whole screen, growing out of the Dash button.
+  `components/coach/DashPane.tsx` is what it holds, and what `/coach` shows: `CoachConversation` and `DashComposer`.
+  `DashFrame` follows the keyboard and turns every sheet opened in it into a full page (`PageSheetHost`).
+  `openCoach()` (`components/dock/open-coach.ts`) opens it from any control;
   `chat-scope.ts` derives the scope every turn carries; `chat-history.ts` makes Back close it;
-  `inert-outside.ts` makes everything but the overlay and the dock inert. `CoachHeader` + `SashaMark`
-  are the header and its living mark on both. `WeighInField` logs through
+  `inert-outside.ts` makes everything but Dash inert. `WeighInField` logs through
   `components/coach/attachments/weigh-in.ts` (the coach's `applyLogWeight`/`undoLogWeight`).
   `ConversationPicker` + `conversations/*` are the chat list over `lib/coach/threads-client.ts`.
   The transcript has 16 px gutters (`Transcript`), so bubbles and cards never meet the screen edge.
 - **The ask box family (`components/dock/AskShell.tsx`)** — the one composer skin, focus ring, pop-
-  in control and cream-on-charcoal text that the dock's `AssistantField` and every meal-card panel's
+  in control and cream-on-charcoal text that `DashComposer` and every meal-card panel's
   `PlanComposer` draw from, so they read as one surface. Exports `AskSkin`, `AskPop` (a round
   control that pops in/out on the house press spring) and `AskIconButton`.
 - **`PlanComposer` and its gooey "+" tab (`components/plan/PlanComposer.tsx`,
