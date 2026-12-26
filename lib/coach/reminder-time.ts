@@ -16,12 +16,20 @@ const MOMENT = [
   `\\b(?:half past|quarter (?:past|to)) (?:\\d{1,2}|${CLOCK_WORD})\\b`, `\\b${IN_A_WHILE}\\b`,
   `\\b(?:on )?(?:the )?\\d{1,2}(?:st|nd|rd|th)\\b(?: (?:of )?${MONTH}\\b)?`, `\\b${MONTH} \\d{1,2}\\b`, `\\b\\d{1,2} ${MONTH}\\b`, "\\b\\d{4}-\\d{2}-\\d{2}\\b", "\\bon \\d{1,2}/\\d{1,2}(?:/\\d{2,4})?\\b",
 ];
-const MOMENTS = new RegExp(MOMENT.join("|"), "gi");
+const MOMENTS = new RegExp(MOMENT.join("|"), "gi"), CLOCKS = new RegExp(MOMENT.slice(0, 4).join("|"), "gi"), DATES = new RegExp(MOMENT.slice(5).join("|"), "gi");
 const TIMES = new RegExp([...MOMENT, `\\b(?:(?:every|each|on|next|this|in the|the) )?(?:${DAY}|days?|(?:week)?(?:morning|afternoon|evening|night)s?|weekdays?|weekends?|week)\\b`,
   "\\b(?:today|tonight|tomorrow|daily|nightly|weekly|noon|midday|midnight|now|later)\\b"].join("|"), "gi");
 /** "At 8", "in 20 minutes" and "on the 3rd" go. The numbers that stay count something. */
 export const withoutMoments = (text: string): string => tidy(text).replace(MOMENTS, " ");
 export const withoutTimes = (text: string): string => tidy(text).replace(TIMES, " ");
+
+/** The one time that they named, as "17:00". Null when there is more than one, when it has no am or pm, or when it is counted from ("before 5 pm", "5 pm Berlin time"). */
+export function onlyTime(text: string): string | null {
+  const said = tidy(text), clocks = [...said.matchAll(/\b(\d{1,2})(?:[:.](\d{2}))? ?([ap])m\b/gi)], hours = said.replace(DATES, " ").match(CLOCKS) ?? [];
+  if (clocks.length !== 1 || hours.length !== 1 || /\b(?:before|after|until|till|past|to \d|from|in \d+|time|[ecmp][sd]?t|utc|gmt|earlier|(?:minutes?|mins?|hours?|hrs?))\b/i.test(said)) return null;
+  const [, hour, minute = "00", half] = clocks[0];
+  return `${String((Number(hour) % 12) + (half.toLowerCase() === "p" ? 12 : 0)).padStart(2, "0")}:${minute}`;
+}
 
 /** Anything that says when: "at 5", "tomorrow morning", "in an hour", "after lunch". */
 const WHEN = anyOf("\\d", `\\b(?:${CLOCK_WORD}|fifteen|twenty|thirty|forty|fifty|half|quarter|noon|midday|midnight|(?:to|week)?nights?|mornings?|afternoons?|evenings?|hours?|hourly|hrs?|minutes?|mins?`

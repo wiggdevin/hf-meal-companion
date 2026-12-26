@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { applyDeleteReminder, applySetReminder, ON_ANOTHER_PHONE, ON_NO_PHONE, undoDeleteReminder, undoSetReminder } from "@/lib/coach/apply-reminder";
 import { ACCOUNT_HEADER, AccountChanged, bindAccount, unbindAccount } from "@/lib/device/account";
 import { TEST_USER } from "@/tests/helpers/account";
+import { giveAddress, installPhone, phone as browser, removePhone } from "@/tests/helpers/fake-phone";
 import { jsonRes } from "./_w4c1_helpers";
 
 const ID = "3f1b1a2c-0000-4000-8000-000000000501", ctx = { tz: "America/Denver" };
@@ -16,8 +17,8 @@ function server({ set = () => jsonRes({ status: "set", key: "k", reminders: [] }
   }));
   return calls;
 }
-beforeEach(() => { unbindAccount(); bindAccount(TEST_USER); });
-afterEach(() => { vi.unstubAllGlobals(); unbindAccount(); });
+beforeEach(() => { unbindAccount(); bindAccount(TEST_USER); installPhone(); giveAddress("https://service.test/1", null); browser.permission = "granted"; });
+afterEach(() => { removePhone(); vi.unstubAllGlobals(); unbindAccount(); });
 
 it("sets it with the id of the action, so a card that runs twice sets one", async () => {
   const calls = server();

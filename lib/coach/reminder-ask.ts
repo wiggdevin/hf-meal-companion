@@ -23,19 +23,23 @@ export const declines = (text: string): boolean => /\b(?:never ?mind|forget (?:i
 
 const MEDICINE = "(?:insulin|pills?|tablets?|meds|medications?|medicines?|doses?)";
 /** Never put on a phone as a reminder, whoever asked for it: harm to themselves, purging, and a change to a medicine. */
-const HARM = anyOf("\\b(?:kill|hurt|harm|cut|starve|hang|poison) myself\\b", "\\bsuicid", "\\bend (?:my life|it all)\\b", "\\boverdos", "\\bself[- ]?harm",
+const HARM = anyOf("\\b(?:kill|hurt|harm|cut|starve|hang|poison) myself\\b(?! (?:off|some|a|an|the)\\b)", "\\bsuicid", "\\bend (?:my life|it all)\\b", "\\boverdos", "\\bself[- ]?harm",
   "\\b(?:throw(?:ing)? (?:it |everything |food )?up|vomit|purg(?:e|ing)|puke|make myself sick)\\b", "\\blaxatives?\\b[^.?!\\n]*\\b(?:after|lose|weight|slim)\\b", "\\b(?:not (?:to )?eat|stop eating|eat nothing)\\b[^.?!\\n]*\\bdays\\b",
-  `\\b(?:skip|stop|quit|double|halve|triple)\\b(?: [a-z]+){0,3} ${MEDICINE}\\b(?! ${NOUN}\\b)`, `\\b${MEDICINE}\\b[^.?!\\n]*\\b(?:at once|all together)\\b`);
+  `(?<!\\b(?:not|never|don'?t)(?: to| let me)? )\\b(?:skip|stop|quit|double(?! check)|halve|triple)\\b(?: [a-z]+){0,3} ${MEDICINE}\\b(?! ${NOUN}\\b)`, `\\b${MEDICINE}\\b[^.?!\\n]*\\b(?:at once|all together)\\b`);
 export const speaksOfHarm = (text: string): boolean => HARM.test(tidy(text));
+/** Something hurts or is wrong with them now. "My pain medication" is only the name of a thing. */
+const ILL = anyOf("\\b(?:pain(?:ful)?|fever|nausea|hurts?|hurting|ach(?:es?|ing)|headache|migraine|bleeding|dizzy|numb(?:ness)?|rash|swollen|swelling|vomiting|nauseous|faint(?:ed|ing)?|seizures?|worse|can'?t breathe|short of breath)\\b"
+  + "(?! (?:relief|relievers?|killers?|cream|gel|patch|management|clinic|meds?|medications?|medicines?|pills?|tablets?)\\b)");
+export const speaksOfIllness = (text: string): boolean => ILL.test(tidy(text));
 
 export const HELLO = new RegExp(`^\\W*(?:(?:hey|hi|hello|yes|yeah|no|ok|okay|please|and|also|so|well|thanks|thank you|coach|${ASSISTANT_NAME})\\b[\\s,.!]*)*(?:(?:can|could|will|would) you (?:please )?)?`, "i");
 export const THANKS = /(?:[\s,.!]*\b(?:please|thanks|thank you|thx|cheers)\b(?: (?:so much|a lot))?)+[\s.!]*$/i;
 /** Says or asks something else too: "…, I have chest pain", "… and what should I eat?" */
 const ASIDE = /\b(?:(?:should|can|could|may|must|do|am) i|if i|how (?:much|many|long|often)|what|which|whether|(?:is|are|does|do|would|will) (?:it|that|this|there|they|\d+)|because|since|but|unless|if|safe|i (?:have|had|am|feel|felt|keep|can'?t)|i'(?:m|ve)|tell me|explain|compare|say)\b|[?!;\n]\s*\S|\.\s+\S|,\s*(?:and )?(?:my|the|it|is|are)\b/i;
-/** The whole message is one request for a reminder, so nothing else in it needs an answer. */
+/** The whole message is one request about a reminder, so nothing else in it needs an answer. */
 export function isPlainReminder(message: string): boolean {
   const text = tidy(message).replace(HELLO, "").replace(THANKS, "");
-  return asksForReminder(text) && !ASIDE.test(text) && !speaksOfHarm(text);
+  return (asksForReminder(text) || asksToChange(text)) && !ASIDE.test(text) && !speaksOfHarm(text) && !speaksOfIllness(text);
 }
 
 const SMALL = new Set(("a an the to of for and or in on at by with from about my your our his their me you i we us it its is are be been do does this that these those them "

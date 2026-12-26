@@ -4,8 +4,9 @@ import type { CoachActionInput } from "@/lib/coach/actions";
 import { renderDataBlock } from "@/lib/coach/envelope";
 import { asksForReminder, asksToChange, declines, isPlainReminder, pointsAtSomething, speaksOfHarm, wordsNobodySaid } from "@/lib/coach/reminder-ask";
 import { agrees, asksToEnd, meansOnce, meansOneDay, meansSeveral, meansTheOld, saysDay, speaksOfReminders, wantsOtherwise } from "@/lib/coach/reminder-change";
+import { risksMedicine } from "@/lib/coach/reminder-medicine";
 import { claimsChange, promisedTimes, promisesReminder, withoutPromises, withoutReminderTalk } from "@/lib/coach/reminder-reply";
-import { saysAgain, saysWhen } from "@/lib/coach/reminder-time";
+import { onlyTime, saysAgain, saysWhen } from "@/lib/coach/reminder-time";
 import { sourceIn } from "@/lib/coach/source";
 import type { TurnStep } from "@/lib/coach/turn";
 import { REMINDERS_MAX, whenOf, type Reminder } from "@/lib/reminders/types";
@@ -79,7 +80,7 @@ function whyNot(turn: ReminderTurn, changes: readonly SetInput[], ends: readonly
 export function gateReminders(turn: ReminderTurn): ReminderVerdict {
   const { question, earlier, coachSaid, about, reply, today, time, known } = turn, recent = earlier.slice(-3).reverse();
   const asks = asksForReminder(question), answers = !asks && asksAbout(coachSaid) && recent.some(asksForReminder) && !declines(question);
-  const asked = turn.actions.filter(isSet), deletes = turn.actions.filter(isDelete), others = turn.actions.filter((action) => !isSet(action) && !isDelete(action));
+  const asked = [...new Map(turn.actions.filter(isSet).map((one) => [JSON.stringify([one.entryId, one.text.toLowerCase(), one.time, one.date, one.weekdays]), one])).values()], deletes = turn.actions.filter(isDelete), others = turn.actions.filter((action) => !isSet(action) && !isDelete(action));
   const changes = asked.filter(({ entryId }) => entryId !== undefined), ends = [...new Set(deletes.flatMap(({ ids }) => ids))];
   const promised = promisesReminder(reply, asks || answers) && (asks || answers || !isSo(reply, known));
   // "Did you delete it?" gets a true "yes" without anything to do.
@@ -107,6 +108,8 @@ export function gateReminders(turn: ReminderTurn): ReminderVerdict {
   const request = [question, ...(answers || (changes.length && asksAbout(coachSaid)) ? recent : pointsAtSomething(question) || question.trim().split(/\s+/).length < 6 ? recent.slice(0, 1) : [])];
   const moments = [...request, ...agreedTo(turn)];
   if (!moments.some(saysWhen) && asked.some((one) => old(one)?.time !== one.time)) return wrong(NO_TIME, "They named no time. Set no reminder and ask when it should come.");
+  const named = onlyTime(request.find(saysWhen) ?? "");
+  if (named && fresh.some((one) => one.time !== named)) return wrong(NOT_SET, `They named ${named} and no other time.`);
   if (asked.some((one) => one.weekdays?.length && !old(one)?.days) && !moments.some(saysAgain)) {
     return wrong(NOT_SET, "They asked for it once. Send the date and leave weekdays empty.");
   }
@@ -122,7 +125,7 @@ export function gateReminders(turn: ReminderTurn): ReminderVerdict {
   if (asked.some((one) => one.date !== undefined && `${one.date} ${one.time}` <= `${today} ${time}`)) {
     return wrong(TOO_LATE, `That time is over: it is ${time} on ${today} now. Send the next time that they can mean, or ask them.`);
   }
-  return { actions: [...turn.actions] };
+  return { actions: turn.actions.filter((action) => !isSet(action) || asked.includes(action)) };
 }
 
 /** `phones`: how many get the reminders of this account, or null when that is not known. */
@@ -157,7 +160,7 @@ export async function readReminderTalk({ client, userId, question, clock }: Open
 export async function settleReminders(turn: OpenTurn, env: ModelEnv, state: ModelState, step: Extract<TurnStep, { kind: "final" }>, mayRetry: boolean): Promise<"retry" | "go on"> {
   const { question, clock, req, admin, userId } = turn, now = nowOf(clock), touches = (action: CoachActionInput) => isSet(action) || isDelete(action);
   // Words like these need more than a line of ours, so what the coach says stays.
-  if (speaksOfHarm(question)) {
+  if (speaksOfHarm(question) || step.actions?.some((action) => isSet(action) && (speaksOfHarm(action.text) || risksMedicine(action.text)))) {
     if (!step.actions?.some(touches) && !promisesReminder(step.text)) return "go on";
     if (mayRetry && !state.reminderCorrected) {
       state.reminderCorrected = true; state.transcript.push("SYSTEM: Set, change and delete no reminder for this and promise none. Answer what they wrote. Reply again with the whole final.");

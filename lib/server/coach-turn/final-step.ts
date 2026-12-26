@@ -36,14 +36,15 @@ export async function settleFinalStep(
   const { profile, turnAbort, turnPorts } = kit, { context } = env;
   const recipeWidget = req.surface === "recipes";
   if (recipeWidget && finalStep.actions?.length) finalStep.actions = [];
-  let scopeDropped: string | null = null;
+  let scopeDropped: string | null = null, reminderDropped = false;
   if (req.scope && finalStep.actions) {
     const kept = actionsInScope(finalStep.actions, req.scope);
     const dropped = finalStep.actions.filter((a) => !kept.includes(a));
+    reminderDropped = dropped.some((a) => a.kind === "set_reminder");
     if (dropped.length) scopeDropped = scopeDropNotice(req.scope, dropped.map((a) => a.kind));
     finalStep.actions = kept;
   }
-  if (!scopeDropped && await settleReminders(turn, env, state, finalStep, round < TURN_LIMITS.maxToolCalls) === "retry") return "retry";
+  if (!reminderDropped && await settleReminders(turn, env, state, finalStep, round < TURN_LIMITS.maxToolCalls) === "retry") return "retry";
   if (round < TURN_LIMITS.maxToolCalls && needsRefusalCorrection({
     text: finalStep.text, actionCount: (finalStep.actions ?? []).length,
     answeredToolCalls: state.toolCalls.filter((c) => c.ok || !(c.error ?? "").startsWith(INVALID_ARGS_PREFIX)).length,
