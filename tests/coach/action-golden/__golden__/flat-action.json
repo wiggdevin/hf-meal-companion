@@ -156,7 +156,9 @@
         "move_workout",
         "change_exercises",
         "log_workout",
-        "correct_amount"
+        "correct_amount",
+        "mark_eaten",
+        "mark_not_eaten"
       ],
       "type": "string"
     },
@@ -169,6 +171,14 @@
       "maximum": 3000,
       "minimum": 0,
       "type": "integer"
+    },
+    "more": {
+      "items": {
+        "maxLength": 20,
+        "type": "string"
+      },
+      "maxItems": 5,
+      "type": "array"
     },
     "moves": {
       "items": {

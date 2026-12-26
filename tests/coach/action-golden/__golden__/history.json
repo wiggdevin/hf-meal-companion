@@ -35,5 +35,7 @@
   "[action: change_exercises Upper Body every week: + Forearm plank; - Superman pull]",
   "[action: log_workout Run, Fri, Sep 18, 10:30 AM to 11:00 AM, 30 min, 5 km, effort 6 of 10, 310 kcal]",
   "[action: log_workout Strength, Thu, Sep 17, 6:00 PM to 6:45 PM, 45 min]",
-  "[action: correct_amount 3f1b1a2c-0000-4000-8000-0000000000e1 Lunch at 12:30 → chicken breast 200 g, Rice 76 g]"
+  "[action: correct_amount 3f1b1a2c-0000-4000-8000-0000000000e1 Lunch at 12:30 → chicken breast 200 g, Rice 76 g]",
+  "[action: mark_eaten meal-2 on 2026-09-18]",
+  "[action: mark_not_eaten meal-5 on 2026-09-17]"
 ]

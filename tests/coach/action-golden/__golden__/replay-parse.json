@@ -611,6 +611,26 @@
   {
     "ok": true,
     "data": {
+      "actionId": "a38",
+      "flagged": [],
+      "kind": "mark_eaten",
+      "date": "2026-09-18",
+      "slot": "meal-2"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a39",
+      "flagged": [],
+      "kind": "mark_not_eaten",
+      "date": "2026-09-17",
+      "slot": "meal-5"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
       "actionId": "r1",
       "flagged": [],
       "kind": "log_meal",

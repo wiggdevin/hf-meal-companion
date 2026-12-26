@@ -265,6 +265,20 @@
     "ok": false
   },
   {
+    "ok": true,
+    "data": {
+      "kind": "mark_eaten",
+      "date": "2026-09-18",
+      "slot": "meal-2"
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
     "ok": false
   },
   {
@@ -548,6 +562,28 @@
       "kind": "correct_amount",
       "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1",
       "items": []
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "mark_eaten",
+      "date": "2026-09-18",
+      "slot": "meal-2"
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "mark_not_eaten",
+      "date": "2026-09-18",
+      "slot": "meal-1"
     }
   },
   {

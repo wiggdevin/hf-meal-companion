@@ -1913,6 +1913,31 @@
       "offlineBehaviour": "Needs a connection; nothing changes without one, and the card says so",
       "existingTest": "tests/coach/correct-amount-action.test.ts, tests/coach/correct-amount-phone.test.ts, tests/today/correct-foods.test.ts",
       "authorityClass": "direct request"
+    },
+    {
+      "id": "ACT-077",
+      "description": "Mark a planned meal as eaten, or take the mark off",
+      "ownerModule": "lib/plan-day-client.ts:147",
+      "entryPoints": {
+        "ui": "app/page.tsx:232 -> lib/plan-day-client.ts:147",
+        "dash": "lib/coach/actions/mark-eaten.ts:1 -> lib/coach/apply-eaten.ts:25",
+        "mcp": "none",
+        "native": "none"
+      },
+      "dashActionKinds": ["mark_eaten", "mark_not_eaten"],
+      "dashInteractiveBlocks": [],
+      "mcpTools": [],
+      "accountScopeAndAuth": "Account-scoped device storage and the synced plan_days row (accountHandle; POST /api/sync/ops, requireUser)",
+      "requiredInputs": "date, slot (a meal slot)",
+      "preview": "none",
+      "confirmation": "none (lib/coach/actions/confirm.ts:4)",
+      "idempotencyKey": "yes (lib/coach/apply-client.ts receipt per actionId; a meal with the mark is refused)",
+      "revisionOrStalenessCheck": "yes (the meal is read as Today shows it now; a meal with a log of its own, a planned recipe and a mark of the food rules are left to Today)",
+      "undo": "yes (lib/coach/apply-eaten.ts undoMarkEaten; refused after a later change of the mark or the meal)",
+      "policyOrAllergyCheckAtExecution": "yes (lib/rule-mark.ts plannedRuleMark: a meal with a mark is not marked as eaten from the chat)",
+      "offlineBehaviour": "The mark syncs later; reading the food rules and the planned recipes needs a connection, and the card says so",
+      "existingTest": "tests/coach/mark-eaten-action.test.ts, tests/coach/mark-eaten-phone.test.ts, lib/sync/plan-days.test.ts",
+      "authorityClass": "direct request"
     }
   ],
   "readOnlyMcpTools": [

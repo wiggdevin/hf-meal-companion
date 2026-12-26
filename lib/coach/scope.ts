@@ -7,6 +7,7 @@ type ActionKind = CoachAction["kind"];
 
 const COMPONENT_KINDS: readonly ActionKind[] = [
   "add_slot_item", "remove_slot_item", "set_slot_item", "set_slot_meal", "move_slot", "skip_slot", "restore_slot", "log_meal",
+  "mark_eaten", "mark_not_eaten",
 ];
 export const allowedKinds = (scope: CoachScope | undefined): ReadonlySet<ActionKind> | null =>
   scope?.kind === "component" ? new Set(COMPONENT_KINDS) : null;
@@ -17,8 +18,10 @@ export function actionsInScope<A extends { kind: ActionKind }>(actions: readonly
   return actions.filter((action) => {
     if (!allowed.has(action.kind)) return false;
     if (scope?.kind !== "component") return true;
-    const target = action as unknown as { slot?: unknown; date?: unknown; from?: unknown; through?: unknown };
+    const target = action as unknown as { slot?: unknown; more?: unknown; date?: unknown; from?: unknown; through?: unknown };
     return (target.slot === undefined || target.slot === scope.slotId)
+      // `mark_eaten` can name more meals. `marksFirst` makes one action of each before this.
+      && (!Array.isArray(target.more) || target.more.every((slot) => slot === scope.slotId))
       && (target.date === undefined || target.date === scope.date)
       && [target.from, target.through].every((b) => b === undefined || b === null || b === scope.date);
   });
@@ -36,8 +39,9 @@ const PAGE_LABEL: Record<CoachPage, string> = {
   settings: "Profile (profile, targets and schedule)",
 };
 
-/** Only a meal card drops an action, so only a meal card needs these words. */
-export const SCOPE_DROP_NOTICE = "I did not change anything: from this meal card I can only change this meal on this day. Ask in the main coach for anything else.";
+/** Only a meal card drops an action, so only a meal card needs these words. `kept` is true when a part of the answer is done. */
+export const scopeDropNotice = (kept = false): string =>
+  `I did not change anything${kept ? " else" : ""}: from this meal card I can only change this meal on this day. Ask in the main coach for ${kept ? "the rest" : "anything else"}.`;
 
 export function scopeGuidance(scope: CoachScope | undefined): string[] {
   if (scope?.kind === "component") {

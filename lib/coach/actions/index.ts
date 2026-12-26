@@ -11,6 +11,7 @@ import { logMeal } from "@/lib/coach/actions/log-meal";
 import { logWater } from "@/lib/coach/actions/log-water";
 import { logWorkoutOf } from "@/lib/coach/actions/log-workout";
 import { logWeight } from "@/lib/coach/actions/log-weight";
+import { markEaten, markNotEaten } from "@/lib/coach/actions/mark-eaten";
 import { moveEntry } from "@/lib/coach/actions/move-entry";
 import { moveSlot } from "@/lib/coach/actions/move-slot";
 import { moveWorkout } from "@/lib/coach/actions/move-workout";
@@ -30,6 +31,7 @@ export const ACTION_SPECS = [
   saveRecipe, shiftSchedule, logWater, logWeight, updateProfile,
   setTargets, addToEats, removeFromEats, addToShoppingList,
   skipSlot, restoreSlot, setShoppingFocus, logGut, moveWorkout, changeExercisesOf, logWorkoutOf, correctAmount,
+  markEaten, markNotEaten,
 ] as const;
 
 export type RegisteredTypes = TypesOf<(typeof ACTION_SPECS)[number]>;
@@ -57,7 +59,7 @@ export const groundedCoachActionSchema = SCHEMAS.replay as unknown as z.ZodType<
 const DIRECT_ACTION_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:logged|added|removed|moved|updated|deleted|saved|rescheduled)\b/i;
 /** These also tell of food in a recipe: "I swapped the soy sauce for coconut aminos". */
 const MOVED_WORKOUT_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:swapped|switched|shifted|pushed)\b(?:\s+(?:it|them|both|the two)\s*(?:[.!]|$)|[^.!?]*\b(?:(?<!(?:pre|post)[- ])workouts?|sessions?|(?:upper|lower|full)[- ]body|(?:push|pull|leg) day|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b)/i;
-const QUALIFIED_ACTION_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:changed|corrected|set)\b(?=[^.!?]*(?:\d+(?:\.\d+)?\s*(?:g|grams?)\b|\b(?:meal|slot|item|breakfast|lunch|dinner)\b))/i;
+const QUALIFIED_ACTION_CLAIM = /(?:^\s*|\bI(?:['’]ve| have)?\s+)(?:changed|corrected|marked|set)\b(?=[^.!?]*(?:\d+(?:\.\d+)?\s*(?:g|grams?)\b|\b(?:meal|slot|item|breakfast|lunch|dinner)\b))/i;
 export const claimsAction = (text: string): boolean => DIRECT_ACTION_CLAIM.test(text) || MOVED_WORKOUT_CLAIM.test(text) || QUALIFIED_ACTION_CLAIM.test(text);
 
 export { deriveMealTitle, sanitizeMealTitle } from "@/lib/coach/meal-title";

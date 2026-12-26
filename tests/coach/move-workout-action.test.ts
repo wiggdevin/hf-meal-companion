@@ -87,7 +87,7 @@ describe("in a turn", () => {
   });
   it("always says why nothing moved, whatever words the answer had for it", async () => {
     const text = `Done. ${FIRST} is on Tuesday now. Do you want that every week?`;
-    for (const [req, why] of [[{}, "could not see the training plan"]]] as const) {
+    for (const [req, why] of [[{}, "could not see the training plan"]] as const) {
       const { out } = await turn(req, { text }); expect(out.actions).toEqual([]);
       const answer = out.messages.findLast((x) => x.role === "assistant")!.content; expect(answer).toContain(why); expect(answer).not.toContain("is on Tuesday now");
     }

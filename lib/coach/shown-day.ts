@@ -6,7 +6,8 @@ import type { Macros, ResolvedDay, SlotId } from "@/lib/types";
 /** Any other slot holds saved data only, which the server has. */
 const SLOTS = ["meal-1", "meal-2", "meal-3", "meal-4", "meal-5", "meal-6"] as const satisfies readonly SlotId[];
 const isPlate = (slot: SlotId): slot is typeof SLOTS[number] => (SLOTS as readonly string[]).includes(slot);
-const MAX_LINES = 12, NAME_MAX = 120, TITLE_MAX = 100, MAX_CHARS = 5_000;
+export const TITLE_MAX = 100;
+const MAX_LINES = 12, NAME_MAX = 120, MAX_CHARS = 5_000;
 const amount = z.number().min(0).max(20_000);
 const macros = z.tuple([amount, amount, amount, amount]);
 export const shownDaySchema = z.object({
@@ -31,10 +32,12 @@ const packed = (m: Macros): z.infer<typeof macros> => [Math.round(m.kcal), r1(m.
 const short = (text: string, max: number) => text.length > max ? `${text.slice(0, max - 1)}\u2026` : text;
 export const unpacked = ([kcal, protein, carbs, fat]: ShownSlot["macros"]): Macros => ({ kcal, protein, carbs, fat });
 
+/** The name and the calories by which the coach knows this meal. */
+export const shownAs = (slot: ResolvedDay["slots"][number]) => ({ title: slot.meal ? short(slot.meal.name, TITLE_MAX) : "", kcal: Math.round(slot.macros.kcal) });
 /** Open slots with a meal only: the server already holds what was eaten, and says which slots stay unknown. A day that does not fit the wire is left out. */
 export function shownDayFrom(day: ResolvedDay): ShownDay | undefined {
   const slots = day.slots.flatMap((slot) => !isPlate(slot.slot) || slot.eaten || !slot.meal || !slot.components.length ? [] : [{
-    slot: slot.slot, title: short(slot.meal.name, TITLE_MAX), macros: packed(slot.macros),
+    slot: slot.slot, title: shownAs(slot).title, macros: packed(slot.macros),
     clear: !slot.ruleMark && !slot.componentRuleMarks?.some(Boolean),
     ...(slot.meal.id.startsWith("recipe:") ? { recipe: true as const } : {}),
     ...(slot.components.length > MAX_LINES ? { more: slot.components.length - MAX_LINES } : {}),

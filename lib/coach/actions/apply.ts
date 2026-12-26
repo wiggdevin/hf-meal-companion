@@ -29,6 +29,12 @@ async function online<T>(run: (m: Online, account: AccountHandle) => Promise<T>,
   return run(ready, account);
 }
 
+type Marks = ApplyBinding<Extract<RegisteredTypes, { kind: "mark_eaten" | "mark_not_eaten" }>>;
+const eaten: Marks = {
+  apply: (a, ctx) => online((m, acc) => m.applyMarkEaten(a, acc, ctx), ctx.account),
+  undo: (t) => online((m, acc) => m.undoMarkEaten(t, acc)),
+};
+
 const BINDINGS: Bindings = {
   log_meal: { apply: applyLog, undo: undoLog },
   add_slot_item: slotItem, remove_slot_item: slotItem, set_slot_item: slotItem,
@@ -68,6 +74,7 @@ const BINDINGS: Bindings = {
     apply: (a, ctx) => online((m, acc) => m.applyCorrectAmount(a, acc), ctx.account),
     undo: (t) => online((m, acc) => m.undoCorrectAmount(t, acc)),
   },
+  mark_eaten: eaten, mark_not_eaten: eaten,
 };
 
 export const applyBindingFor = (kind: string): ApplyBinding<SpecTypes> | undefined =>

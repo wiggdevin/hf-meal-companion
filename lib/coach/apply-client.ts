@@ -6,7 +6,7 @@ import { assertNoQueuedEdit } from "@/lib/coach/apply-log";
 import { foodRefusal } from "@/lib/coach/plan-food-recheck";
 import { beginRun, discardRun, dropMark, mark, markMs, measure } from "@/lib/timing";
 import { acrossTabs } from "@/lib/coach/action-lock";
-import { findReceipt, keepReceipt } from "@/lib/coach/action-receipt";
+import { findReceipt, keepReceipt, readReceipt } from "@/lib/coach/action-receipt";
 import { alreadyDone, isPartlySaved, type AlreadyDone, type ApplyActionContext, type ApplyContext, type ApplyResult,
   type UndoOutcome, type UndoToken, type UndoWriteContext } from "@/lib/coach/apply-shared";
 import { accountKey, assertCurrent, currentAccountOrNull, isCurrent, type AccountHandle } from "@/lib/device/account";
@@ -104,10 +104,11 @@ export async function applyCoachAction(action: CoachAction, ctx: ApplyActionCont
     if (settled) return settled;
     ran = true;
     try {
+      const again = readReceipt(h, action) !== null;
       const recheck = async () => { const refusal = await foodRefusal(h, action, ctx.rules); if (refusal) throw new Error(refusal); };
       await recheck(); assertCurrent(h);
       if (!await keepReceipt(h, action, "pending") && RUNS_ONCE.has(action.kind)) throw new Error(NO_RECEIPT_REASON);
-      const result = await runApply(action, { ...ctx, account: h, recheck });
+      const result = await runApply(action, { ...ctx, account: h, recheck, again });
       await keepReceipt(h, action, result.status); remember(h, action.actionId, result, ctx.rules);
       if (result.status === "applied" && result.token && isCurrent(h)) {
         void startRecording(h, action, result.token, { threadId: ctx.threadId, source: ctx.source, fetchImpl: ctx.fetchImpl });

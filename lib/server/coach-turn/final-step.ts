@@ -1,5 +1,5 @@
 /** Final-step settlement: parallel reply scan, grounding, policy/skip/scope gates, and one-shot correction checks. */
-import { actionsInScope, SCOPE_DROP_NOTICE } from "@/lib/coach/scope";
+import { actionsInScope, scopeDropNotice } from "@/lib/coach/scope";
 import { claimsListMark, hasMismatchedListConfirmation, withoutListMarkConfirmations, withoutListMarkMirrors }
   from "@/lib/coach/list-mark-confirmation";
 import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
@@ -8,6 +8,7 @@ import { withoutShoppingMirrors } from "@/lib/coach/shopping-confirmation";
 import { actionSpecFor, claimsAction, groundAndExpandActions } from "@/lib/coach/actions";
 import { joinChanges } from "@/lib/coach/actions/change-exercises";
 import { chainWorkouts } from "@/lib/coach/actions/log-workout";
+import { marksFirst } from "@/lib/coach/actions/mark-eaten";
 import { joinMoves } from "@/lib/coach/actions/move-workout";
 import { changesPlan } from "@/lib/coach/training-plan";
 import { runDirectBlockTool } from "@/lib/coach/blocks";
@@ -32,8 +33,8 @@ import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-tu
 
 export const RECIPE_WIDGET_NO_WRITE = "Nothing was logged or changed from here. Tap Log it on a recipe to log it.";
 /** What stopped one of these is always said: the words of a reply can claim them in more ways than a list of verbs holds. */
-const mustSay = (a: { kind: string }) => changesPlan(a) || a.kind === "log_workout" || a.kind === "correct_amount";
-const askedFor = <A extends { kind: string }>(actions: readonly A[], today: string) => chainWorkouts(joinChanges(joinMoves(actions)), today);
+const SAID = new Set(["log_workout", "correct_amount", "mark_eaten", "mark_not_eaten"]), mustSay = (a: { kind: string }) => changesPlan(a) || SAID.has(a.kind);
+const askedFor = <A extends { kind: string }>(actions: readonly A[], today: string) => marksFirst(chainWorkouts(joinChanges(joinMoves(actions)), today));
 const isListMark = (kind: string) => (LIST_MARK_KINDS as readonly string[]).includes(kind);
 
 export async function settleFinalStep(
@@ -46,8 +47,9 @@ export async function settleFinalStep(
   if (recipeWidget && finalStep.actions?.length) finalStep.actions = [];
   let scopeDropped: string | null = null; const asks = askedFor(finalStep.actions ?? [], kit.blocks.today).filter(mustSay).length;
   if (req.scope && finalStep.actions) {
-    const kept = actionsInScope(finalStep.actions, req.scope);
-    if (kept.length < finalStep.actions.length) scopeDropped = SCOPE_DROP_NOTICE;
+    // Each mark on its own: one action can name the meal of this card and another one.
+    const each = marksFirst(finalStep.actions), kept = actionsInScope(each, req.scope);
+    if (kept.length < each.length) scopeDropped = scopeDropNotice(kept.length > 0);
     finalStep.actions = kept;
   }
   if (round < TURN_LIMITS.maxToolCalls && needsRefusalCorrection({
@@ -81,6 +83,10 @@ export async function settleFinalStep(
       clock: { now: new Date(turn.clock.now), tz: turn.clock.tz },
       workoutsOn: async (uid, date) => (await import("@/lib/server/workouts")).listWorkouts(client, uid, date, date),
       loggedFoods: async (uid, entryId) => (await import("@/lib/server/logged-foods")).loggedFoods(client, uid, entryId),
+      plannedMeal: async (uid, date, slot) => {
+        const day = context?.day.date === date ? context.day : await (await import("@/lib/server/day-context")).buildDayContext(admin, uid, date, turn.clock.tz);
+        return (await import("@/lib/server/planned-meal")).plannedMealOf(day, req.shownDay, slot);
+      },
       sameNameRefIds: async (uid, name) => (await import("@/lib/server/catalog-names")).sameNameRefIds(client, admin, uid, name),
       knownEntries: context === null && !state.seenEntries.size && !(req.recentEntries?.length ?? 0) ? undefined
         : async () => new Map([...(context?.day.entries ?? []).map((e) => [e.entryId, `${e.name} at ${e.at}`] as const),

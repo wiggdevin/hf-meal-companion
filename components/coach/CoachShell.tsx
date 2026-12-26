@@ -148,7 +148,7 @@ export default function CoachShell({
         : { type: "action_failed", actionId: entry.action.actionId, reason: res.reason, askConfirm: res.askConfirm });
     };
     void applyCoachAction(entry.action, {
-      owner: account?.userId ?? null, rules: entry.rules ?? null, tz, fastPath: entry.fastPath, threadId: state.threadId,
+      owner: account?.userId ?? null, rules: entry.rules ?? null, tz, fastPath: entry.fastPath, threadId: state.threadId, messageId: entry.messageId,
       ...(entry.source ? { source: entry.source } : {}), confirmed: entry.confirmed, onSettled: settle,
       deleted: state.actions.flatMap((a) => (a.messageId === entry.messageId && a.status === "applied" && a.token?.kind === "delete_entry" ? [a.token] : [])),
     }).then(settle).catch((err: unknown) => {
