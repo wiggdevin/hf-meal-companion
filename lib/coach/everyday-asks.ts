@@ -31,7 +31,7 @@ const HARMLESS = new Set(`can could you will would i please hey hi dash coach or
 export function needsDoctor(text: string): boolean {
   if (!classifyMedical(text).deflect) return false;
   // "|" keeps a stop in place, so "Should I stop? Training tomorrow" and "Should I stop- training tomorrow" are not read as "should I stop training".
-  const plain = String(text).toLowerCase().replace(/[.,?!\r\n]+|\s-+|-+\s/g, " | ").replace(/[\s-]+/g, " ").trim();
+  const plain = String(text).toLowerCase().replace(/[.,?!\r\n]+|\s-+|-+\s|-{2,}/g, " | ").replace(/[\s-]+/g, " ").trim();
   const rest = plain.replace(ASKS, " ").replace(/\b(?:stop|quit)\b/.test(plain) ? /$^/ : AT_A_MEAL, " ").trim();
   return rest === plain || !rest.split(/\s+/).every((word) => word === "" || HARMLESS.has(word));
 }

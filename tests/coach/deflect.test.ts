@@ -158,7 +158,7 @@ const EVERYDAY = [
 /** The same openings with anything else in the message: a medicine, a remedy, a symptom, a condition, or a word that is not known. They keep the doctor reply. */
 const NOT_EVERYDAY = [
   "Should I stop my usual morning routine?", "Should I stop my morning routine?", "Should I quit my evening routine?", "Should I stop my routine?", "Should I stop the routine this morning?", "Should I start my usual evening routine tonight?", "Should I start my morning routine?",
-  "Should I start my day with my morning routine?", "Should I stop my usual program?", "Should I stop- running tonight", "Should I stop -running tonight", "Should I quit- coffee now",
+  "Should I start my day with my morning routine?", "Should I stop my usual program?", "Should I stop- running tonight", "Should I stop -running tonight", "Should I stop--running tonight", "Should I quit- coffee now",
   "double my chicken and halve my azathioprine", "Halve my tablets with lunch", "Double my insulin for the rice", "double my iron", "Double my vitamin D", "double my creatine", "double my fish oil",
   "Double my fiber supplement", "double my protein shots", "Halve my evening dose", "Double my milk of magnesia", "Double my milk thistle", "Should I start the fat jab?", "Should I start a fat burner?",
   "Should I start coffee enemas?", "Should I start cycling clen?", "Should I start running test?", "Should I start with mesalamine or lunch?", "Should I start with 5 mg before lunch?",
