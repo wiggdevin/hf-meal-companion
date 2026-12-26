@@ -135,7 +135,7 @@ describe("places", () => {
 describe("delivery and directions", () => {
   it("puts the store's own service first, only where it runs", () => {
     const ids = (country: string | null, store: string | null) => deliveryServices(country, store).map((s) => s.id);
-    for (const [store, id] of [["Costco Wholesale", "costco"], ["Walmart Supercenter", "walmart"], ["Kroger", "kroger"],
+    for (const [store, id] of [["Costco Wholesale", "costco"], ["Walmart Supercenter", "walmart"], ["Kroger", "kroger"], ["King Soopers", "kroger"],
       ["SuperTarget", "target"], [" Whole Foods Market", "amazon"]]) expect(ids("US", store)[0], store).toBe(id);
     expect([ids("US", "Alder Market"), ids("US", null)]).toEqual([["instacart", "ubereats", "doordash"], ["instacart", "ubereats", "doordash"]]);
     expect(ids("CA", "Costco Wholesale")).not.toContain("costco");
