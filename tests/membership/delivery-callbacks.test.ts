@@ -3,7 +3,8 @@ import "../tenancy/local-only";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { signatureOk, webhookSecrets } from "@/lib/server/delivery/callbacks";
+import { signatureOk } from "@/lib/server/delivery/callbacks";
+import { webhookSecrets } from "@/lib/server/delivery/resend";
 import { addressHash, isSuppressed } from "@/lib/server/delivery/suppression";
 import { HAS_BRANCH, HAS_DB, adminClient as branchAdmin, runSql } from "../helpers/supabase";
 

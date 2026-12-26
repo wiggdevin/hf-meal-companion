@@ -65,14 +65,32 @@ export function createResendSender(options: { apiKey: string; from: string; repl
   };
 }
 
-export type EmailEnv = { RESEND_API_KEY?: string; MEMBERSHIP_EMAIL_FROM?: string; MEMBERSHIP_EMAIL_REPLY_TO?: string };
+export type EmailEnv = {
+  RESEND_API_KEY?: string; MEMBERSHIP_EMAIL_FROM?: string; MEMBERSHIP_EMAIL_REPLY_TO?: string;
+  RESEND_WEBHOOK_SECRET?: string; RESEND_WEBHOOK_SECRET_PREVIOUS?: string;
+};
 
-/** The sender from the server's settings, or null while email is not set up. Makes no call. Throws on a half or malformed setup. */
+const SECRET = /^whsec_[A-Za-z0-9+/]{32,}={0,2}$/;
+const setting = (env: EmailEnv, name: keyof EmailEnv): string => env[name]?.trim() ?? "";
+
+/** The secrets that sign the provider's reports, the old one too while it is being replaced. Throws when none is set or one is malformed. */
+export function webhookSecrets(env: EmailEnv = process.env as EmailEnv): string[] {
+  const [current, previous] = [setting(env, "RESEND_WEBHOOK_SECRET"), setting(env, "RESEND_WEBHOOK_SECRET_PREVIOUS")];
+  if (!SECRET.test(current)) throw new Error("RESEND_WEBHOOK_SECRET is missing or malformed");
+  if (previous !== "" && !SECRET.test(previous)) throw new Error("RESEND_WEBHOOK_SECRET_PREVIOUS is malformed");
+  return previous === "" ? [current] : [current, previous];
+}
+
+/**
+ * The sender from the server's settings, or null while email is not set up. Makes no call. Throws on a half or malformed
+ * setup. The webhook secret is a part of it: without the provider's reports, a complaint would never stop an email.
+ */
 export function resendSender(env: EmailEnv = process.env as EmailEnv): EmailSender | null {
-  const [apiKey, from, replyTo] = [env.RESEND_API_KEY, env.MEMBERSHIP_EMAIL_FROM, env.MEMBERSHIP_EMAIL_REPLY_TO].map((v) => v?.trim() ?? "");
-  if (apiKey === "" && from === "") return null;
+  const [apiKey, from, replyTo] = [setting(env, "RESEND_API_KEY"), setting(env, "MEMBERSHIP_EMAIL_FROM"), setting(env, "MEMBERSHIP_EMAIL_REPLY_TO")];
+  if (apiKey === "" && from === "" && setting(env, "RESEND_WEBHOOK_SECRET") === "") return null;
   if (!/^re_[\x21-\x7e]+$/.test(apiKey)) throw new Error("RESEND_API_KEY is missing or malformed");
   if (!oneLine(from) || !from.includes("@")) throw new Error("MEMBERSHIP_EMAIL_FROM is missing or malformed");
   if (replyTo !== "" && !isPlainAddress(replyTo)) throw new Error("MEMBERSHIP_EMAIL_REPLY_TO is malformed");
+  webhookSecrets(env);
   return createResendSender({ apiKey, from, ...(replyTo ? { replyTo } : {}) });
 }

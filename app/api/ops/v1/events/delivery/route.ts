@@ -7,7 +7,8 @@ import { noStoreJson, readLimited, runNoStore } from "@/app/api/_api-route-a";
 import { membershipEnabled } from "@/lib/billing/config";
 import { adminClient } from "@/lib/server/admin";
 import { HttpError } from "@/lib/server/auth";
-import { recordDeliveryEvent, signatureOk, webhookSecrets } from "@/lib/server/delivery/callbacks";
+import { recordDeliveryEvent, signatureOk } from "@/lib/server/delivery/callbacks";
+import { webhookSecrets } from "@/lib/server/delivery/resend";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

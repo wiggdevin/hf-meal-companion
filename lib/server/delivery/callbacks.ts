@@ -12,17 +12,6 @@ import { isPlainAddress, suppress, type SuppressionReason } from "@/lib/server/d
  */
 
 const TOLERANCE_MS = 5 * 60_000;
-const SECRET = /^whsec_[A-Za-z0-9+/]{32,}={0,2}$/;
-
-export type CallbackEnv = { RESEND_WEBHOOK_SECRET?: string; RESEND_WEBHOOK_SECRET_PREVIOUS?: string };
-
-/** The signing secrets, the old one too while it is being replaced. Throws when none is set or one is malformed. */
-export function webhookSecrets(env: CallbackEnv = process.env as CallbackEnv): string[] {
-  const secrets = [env.RESEND_WEBHOOK_SECRET?.trim() ?? "", env.RESEND_WEBHOOK_SECRET_PREVIOUS?.trim() ?? ""];
-  if (secrets[1] === "") secrets.pop();
-  if (!secrets.every((s) => SECRET.test(s))) throw new Error("RESEND_WEBHOOK_SECRET is missing or malformed");
-  return secrets;
-}
 
 /** Whether one of `secrets` signed exactly these bytes within the last five minutes. */
 export function signatureOk(raw: Uint8Array, headers: Headers, secrets: readonly string[], now: number = Date.now()): boolean {
