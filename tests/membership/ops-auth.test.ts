@@ -29,8 +29,8 @@ const SHA = "0123456789abcdef0123456789abcdef01234567";
 const hits = vi.fn();
 const request = (authorization?: string, ip = "203.0.113.1") =>
   new Request("https://app.test/api/ops/v1/releases/current", { headers: { "x-real-ip": ip, ...(authorization ? { authorization } : {}) } });
-const refusal = async (c: OpsCapability, authorization?: string, env = ON) =>
-  requireOpsKey(request(authorization), c, env).then(() => "allowed", (e: { status?: number }) => e.status);
+const refusal = async (c: OpsCapability, authorization?: string, env = ON, ip?: string) =>
+  requireOpsKey(request(authorization, ip), c, env).then(() => "allowed", (e: { status?: number }) => e.status);
 let errors: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
@@ -86,9 +86,10 @@ describe("operations API keys", () => {
   });
 
   it("limits refusals per address without locking out the right key", async () => {
-    const wrong = () => refusal("release.read", "Bearer nope");
+    const wrong = (ip?: string) => refusal("release.read", "Bearer nope", ON, ip);
     for (let i = 0; i < 10; i++) expect(await wrong()).toBe(401);
     expect([await wrong(), await refusal("release.read", `Bearer ${keyOf("release.read")}`)]).toEqual([429, "allowed"]);
+    expect([await wrong("203.0.113.2"), await wrong()]).toEqual([401, 429]);
   });
 });
 

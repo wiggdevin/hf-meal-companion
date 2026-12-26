@@ -75,6 +75,23 @@ describe("draining stored provider events", () => {
     expect(HANDLER_TIMEOUT_MS).toBeLessThan(LEASE_SECONDS * 1000);
   });
 
+  it("tries again when a handler answers only because it was cancelled", async () => {
+    const { rows, store } = queue(["slow"]);
+    const run = drainEvents({ store, deadline: soon(), handle: (_event, signal) => new Promise((resolve) => {
+      signal.addEventListener("abort", () => resolve("applied"));
+    }) });
+    await vi.advanceTimersByTimeAsync(HANDLER_TIMEOUT_MS);
+    expect([await run, rows[0].outcome]).toEqual([{ processed: 0, retried: 1, lost: 0 }, null]);
+  });
+
+  it("tries again when a handler returns no text", async () => {
+    for (const nothing of [undefined, null, true]) {
+      const { rows, store } = queue(["a"]);
+      const report = await drainEvents({ store, deadline: soon(), handle: async () => nothing as unknown as string });
+      expect([report, rows[0].outcome]).toEqual([{ processed: 0, retried: 1, lost: 0 }, null]);
+    }
+  });
+
   it("does not finish an event that another run has claimed since", async () => {
     const { rows, store } = queue(["a"]);
     const report = await drainEvents({ store, deadline: soon(), handle: async () => { rows[0].attempts += 1; return "applied"; } });

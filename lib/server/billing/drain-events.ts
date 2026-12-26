@@ -10,7 +10,10 @@ export type EventStore<E extends ClaimedEvent> = {
   /** False when another run has claimed or finished the event since; nothing is written then. */
   finish(event: E, result: EventResult): Promise<boolean>;
 };
-/** Returns the outcome to store, a short code. A throw means "try again later". It can run twice for one event, so it must be repeatable. */
+/**
+ * Returns the outcome to store, a short code. A throw means "try again later". After the time limit the old run may
+ * still be working while the next one starts, so its writes must be safe to repeat and to overlap.
+ */
 export type EventHandler<E extends ClaimedEvent> = (event: E, signal: AbortSignal) => Promise<string>;
 export type DrainReport = { processed: number; retried: number; lost: number; incomplete?: true };
 
@@ -31,8 +34,9 @@ async function withTimeout<T>(work: (signal: AbortSignal) => Promise<T>, ms: num
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       const error = new DOMException("The event handler took too long.", "TimeoutError");
-      end.abort(error);
+      // First, so that a handler which answers when it is cancelled cannot win the race.
       reject(error);
+      end.abort(error);
     }, ms);
   });
   try { return await Promise.race([work(end.signal), late]); } finally { clearTimeout(timer); }
@@ -53,7 +57,7 @@ export async function drainEvents<E extends ClaimedEvent>(deps: {
     let result: EventResult;
     try {
       const outcome = await withTimeout((signal) => handle(event, signal), HANDLER_TIMEOUT_MS);
-      if (!OUTCOME.test(outcome)) throw new TypeError("The event handler returned no outcome code.");
+      if (typeof outcome !== "string" || !OUTCOME.test(outcome)) throw new TypeError("The event handler returned no outcome code.");
       result = { kind: "processed", outcome };
     } catch (e) {
       // The name only: a provider's message can hold customer details.
