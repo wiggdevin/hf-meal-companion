@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Phone previewShopping tests: excludeRecipeIds (UI makeover W7) and flushing queued day edits (JA-013). */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defaultShoppingDraft } from "@/components/ShoppingControls";
+import { defaultShoppingDraft } from "@/lib/shopping/contracts";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { shoppingPreviewBody } from "@/lib/shopping/preview-contract";
 import { planShoppingPeriod, type PlannerInput } from "@/lib/shopping/planner";

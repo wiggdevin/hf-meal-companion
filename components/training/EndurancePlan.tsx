@@ -7,7 +7,7 @@ import Disclosure from "@/components/ui/Disclosure";
 import Field from "@/components/ui/Field";
 import Notice from "@/components/ui/Notice";
 import { shiftCalendarDay } from "@/lib/today/calendar";
-import { makeEndurancePlan, moveLongRun, readEndurancePlan, saveEndurancePlan, toggleEasier, type EndurancePlan as Plan,
+import { enduranceName, makeEndurancePlan, moveLongRun, readEndurancePlan, saveEndurancePlan, toggleEasier, type EndurancePlan as Plan,
   type EnduranceSession, type Sport } from "@/lib/training/endurance-plan";
 import { clockText, dayText, parseFigure } from "@/lib/training/figures";
 import RideHint from "./RideHint";
@@ -24,8 +24,7 @@ const DAYS = [0, 1, 2, 3, 4, 5, 6];
 const NOTHING = { text: "", quiet: true };
 const FRESH: Work = { draft: null, choosing: false, start: null, minutes: "", seconds: "", week: null };
 const dayOf = (date: string) => dayText(`${date}T12:00:00Z`, "UTC");
-const nameOf = ({ kind, easier }: EnduranceSession, sport: Sport) => `${easier ? "easier " : ""}${kind} ${sport}`;
-const titled = (t: string) => t[0].toUpperCase() + t.slice(1);
+const nameOf = (s: EnduranceSession, sport: Sport) => enduranceName(s, sport).toLowerCase(); // Inside a sentence.
 const weekStart = (p: Plan, w: number) => shiftCalendarDay(p.start, w * 7);
 const weekOf = (p: Plan, today: string) => WEEKS.findLast((w) => today >= weekStart(p, w)) ?? 0;
 const effortOf = ({ kind, easier }: EnduranceSession, { sport, paceSecondsPerKm: pace }: Plan) =>
@@ -73,7 +72,7 @@ function Planner({ store, tz }: { store: TrainingStore; tz: string }) {
     const name = nameOf(s, sport);
     const taken = plan.sessions.find((o) => o.id !== s.id && o.date === date);
     const next = taken ? null : moveLongRun(plan, s.id, date);
-    if (next !== null) { change({ draft: next }); tell(`${titled(name)} moved to ${dayOf(date)}.`, true); return; }
+    if (next !== null) { change({ draft: next }); tell(`${enduranceName(s, sport)} moved to ${dayOf(date)}.`, true); return; }
     setProblem({ at: "move", text: taken ? `${dayOf(date)} already has your ${nameOf(taken, sport)}. Choose another day.`
       : `Your ${name} can't move to ${dayOf(date)}. Choose another day in its week.` });
   };
@@ -87,7 +86,7 @@ function Planner({ store, tz }: { store: TrainingStore; tz: string }) {
   };
   const decline = () => go({ draft: null, choosing: false }, saved ? "Your saved plan is unchanged." : "Nothing was saved.");
   const start = async (s: EnduranceSession) => {
-    setStarting(true); tell("", true); const refusal = await store.start(sport, tz, titled(nameOf(s, sport)));
+    setStarting(true); tell("", true); const refusal = await store.start(sport, tz, enduranceName(s, sport));
     setProblem(refusal && { at: "start", text: refusal.message }); setStarting(false);
   };
   const other = SPORTS.find(([v]) => v !== sport)!;
@@ -119,7 +118,7 @@ function Planner({ store, tz }: { store: TrainingStore; tz: string }) {
               {[false, true].map((easier) => <Chip key={String(easier)} selected={s.easier === easier} onClick={() => {
                 if (s.easier === easier) return;
                 change({ draft: toggleEasier(draft, s.id) });
-                tell(`${titled(nameOf({ ...s, easier }, sport))} on ${dayOf(s.date)}.`, true);
+                tell(`${enduranceName({ ...s, easier }, sport)} on ${dayOf(s.date)}.`, true);
               }}>{easier ? "Easier" : "As planned"}</Chip>)}</div>}
             {s.kind === "long" && <Disclosure variant="row" size="sm" title={`Move long ${sport}`}><Stack gap={2}>
               <DayChoice plan={draft} session={s} onMove={(date) => move(draft, s, date)} />
@@ -163,7 +162,7 @@ function Week({ plan, week, onWeek, action, children }: {
         <div className="flex items-center gap-2">
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="text-caption text-muted">{dayOf(s.date)}</span>
-            <span className="break-words text-body font-semibold text-charcoal">{titled(nameOf(s, plan.sport))}</span>
+            <span className="break-words text-body font-semibold text-charcoal">{enduranceName(s, plan.sport)}</span>
             <span className="break-words text-caption text-muted">{effortOf(s, plan)}</span>
           </div>{action?.(s)}
         </div>{children?.(s)}

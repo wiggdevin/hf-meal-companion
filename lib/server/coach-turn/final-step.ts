@@ -89,7 +89,7 @@ export async function settleFinalStep(
   const gutCardShown = state.blocks.some((b) => b.kind === "gut_checkin");
   const { grounded, policy } = groundedFinal;
   state.rules = groundedFinal.rules;
-  const skips = gateSkips({ actions: policy.actions, userText: req.text, lastCoachMessage: env.lastCoachMessage ?? null,
+  const skips = gateSkips({ actions: policy.actions, userText: turn.question, lastCoachMessage: env.lastCoachMessage ?? null,
     previewedThisTurn: state.toolCalls.some((c) => c.name === "preview_skip") });
   state.actions = skips.actions;
   resolveGroundedLogged({ ...loggedFoodIdentities(policy.actions), notices: policy.logNotices,

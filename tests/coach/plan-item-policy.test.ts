@@ -141,7 +141,7 @@ describe("plan-list-audit & planned-meal-title-scan", () => {
     const state = newModelState([], 0);
     state.step = { kind: "final", text }; state.planReads = reads;
     state.evidence = { Tofu: { foodRefId: REF, allergenTags: ["soy"], category: [], onEatsList: true, onAvoidList: false, catalogFoodRevisionId: 1 } };
-    return modelReply({ req: { text: request }, newId: () => REF, userId: "u", client: {}, replyDeadlineAt: Date.now() + 1000,
+    return modelReply({ req: { text: request }, question: request, newId: () => REF, userId: "u", client: {}, replyDeadlineAt: Date.now() + 1000,
       clock: { date: "2026-11-15", now: "2026-11-15T12:00:00Z", tz: "UTC" } } as never,
     { profile: rules ? { ...EMPTY_PROFILE, avoid_allergens: ["soy"] } : EMPTY_PROFILE, profileInstances: [],
       foodEvidence: state.evidence, logEntryExists: async () => true, turnAbort: new AbortController(),

@@ -373,14 +373,14 @@
       "category": "route",
       "path": "app/shop/page.tsx",
       "route": "/shop",
-      "howReached": "Dock -> Shop; /foods#shopping forwards here",
+      "howReached": "Dock -> Shop; /foods#shopping forwards here; /shop#week opens the grocery sheet",
       "statesPresent": ["loading", "empty", "error", "offline", "access-off"],
       "verificationStatus": "untested",
       "targetHome": "Shop",
       "legacyDuplicateUnreachable": "none",
-      "legacyNotes": "Lists, plan build and pantry (ShoppingRoot). Without recipe access it says so and links to Favorites, Avoids and Recipes",
-      "featureFlags": ["RECIPE_PLANNING_USER_IDS", "PRICE_BOOK_ENABLED"],
-      "a11yNotes": "PageTitle h1; nav aria-label='Your foods'; the access check is a role='status' line",
+      "legacyNotes": "Two sections, WeekCard and ShoppingList (ShoppingRoot), no tabs; the grocery sheet, saved lists and kitchen open one at a time. Without recipe access it says so and links to Favorites, Avoids and Recipes",
+      "featureFlags": ["RECIPE_PLANNING_USER_IDS"],
+      "a11yNotes": "PageTitle h1; nav aria-label='Your foods' in the More menu; regions 'This week's groceries' and 'Shopping list'; the access check is a role='status' line",
       "evidence": ["app/shop/page.tsx", "app/shop/ShopView.tsx"]
     },
     {
@@ -660,15 +660,15 @@
     {
       "id": "UI-044",
       "category": "jados-surface",
-      "path": "components/jados/CartProgress.tsx",
-      "howReached": "/shop & ShopMode",
-      "statesPresent": ["empty-null", "in-progress", "complete"],
+      "path": "components/shopping/WeekCard.tsx",
+      "howReached": "/shop, first section",
+      "statesPresent": ["empty", "left-to-buy", "store-picked", "all-picked-up"],
       "verificationStatus": "present",
       "targetHome": "Shop",
       "legacyDuplicateUnreachable": "none",
       "featureFlags": ["RECIPE_PLANNING_USER_IDS"],
-      "a11yNotes": "SVG carries role='img' and count aria-label",
-      "evidence": ["components/jados/CartProgress.tsx:4-20"]
+      "a11yNotes": "role='progressbar' with 'N of N in your cart' as its value text; pictures are hidden from a screen reader",
+      "evidence": ["components/shopping/WeekCard.tsx", "tests/shop/card-budget.test.tsx"]
     },
     {
       "id": "UI-045",
@@ -1196,28 +1196,28 @@
     {
       "id": "UI-085",
       "category": "sheet",
-      "path": "components/shopping/ShopMode.tsx",
-      "howReached": "Foods -> Shopping -> Shop mode",
-      "statesPresent": ["checklist", "price-row", "offline-queue", "done-fold"],
+      "path": "components/shopping/flow/WeekFlow.tsx",
+      "howReached": "Shop -> Get my groceries / Add this week's foods / Pick a store; /shop#week",
+      "statesPresent": ["foods", "store", "ready", "read-failed", "store-search-off", "partly-saved"],
       "verificationStatus": "untested",
       "targetHome": "Shop",
       "legacyDuplicateUnreachable": "none",
-      "featureFlags": ["RECIPE_PLANNING_USER_IDS", "PRICE_BOOK_ENABLED"],
-      "a11yNotes": "Portal role='dialog' aria-modal='true'; checkboxes min-height 56px",
-      "evidence": ["components/shopping/ShopMode.tsx:270"]
+      "featureFlags": ["RECIPE_PLANNING_USER_IDS"],
+      "a11yNotes": "Inherits Sheet; one sheet for three steps, named by its step; 'Step N of 3' is an image label",
+      "evidence": ["components/shopping/flow/WeekFlow.tsx", "tests/shopping/week-flow.test.tsx"]
     },
     {
       "id": "UI-086",
       "category": "sheet",
       "path": "components/shopping/SavedListsSheet.tsx",
-      "howReached": "Foods -> Shopping -> Your lists",
-      "statesPresent": ["list", "delete-confirm"],
+      "howReached": "Shop -> More -> Your lists; Your kitchen opens KitchenSheet beside it in the menu",
+      "statesPresent": ["list", "new", "rename", "delete-confirm", "kitchen", "kitchen-photo"],
       "verificationStatus": "untested",
       "targetHome": "Shop",
       "legacyDuplicateUnreachable": "none",
       "featureFlags": ["RECIPE_PLANNING_USER_IDS"],
-      "a11yNotes": "Inherits Sheet + ConfirmSheet",
-      "evidence": ["components/shopping/SavedListsSheet.tsx:60-67"]
+      "a11yNotes": "Inherits Sheet; the delete question and the photo step take the place of the list",
+      "evidence": ["components/shopping/SavedListsSheet.tsx", "components/shopping/KitchenSheet.tsx"]
     },
     {
       "id": "UI-087",
@@ -1490,10 +1490,10 @@
       "id": "UI-109",
       "category": "feature-flag",
       "flag": "RECIPE_PLANNING_USER_IDS",
-      "path": "components/FoodsTabs.tsx",
+      "path": "lib/server/recipe-access.ts",
       "targetHome": "Shop / Today",
       "legacyDuplicateUnreachable": "none",
-      "evidence": ["components/FoodsTabs.tsx:46", "docs/code-map.md:48"]
+      "evidence": ["lib/server/recipe-access.ts", "app/shop/ShopView.tsx", "docs/code-map.md"]
     },
     {
       "id": "UI-110",

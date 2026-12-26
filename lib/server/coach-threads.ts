@@ -6,8 +6,10 @@ import { isRecord } from "@/lib/server/coach-helpers";
 import { fetchAllRows } from "@/lib/server/paged-read";
 import { groundedCoachActionSchema, type CoachAction } from "@/lib/coach/actions";
 import { MEMORY_MESSAGES, renderPendingDraft, type HistoryMessage } from "@/lib/coach/history";
+import { askedLine } from "@/lib/coach/blocks/show-card";
 import type { ComposedMeal } from "@/lib/coach/compose";
 import type { Intent } from "@/lib/coach/intent";
+import { wordsOf } from "@/lib/coach/source";
 import type { CoachSuggestion, CoachTurnResponse } from "@/lib/coach/types";
 import { messageProvenance, toMessageView } from "@/lib/coach/message-view";
 import { logDraftBlockV1Schema, type LogDraftBlockV1 } from "@/lib/coach/ui-blocks";
@@ -168,8 +170,11 @@ export async function threadHistory(
   const sorted = ((rows.data ?? []) as { role: "user" | "assistant"; content: string; seq: number; tool_calls: unknown; deflected?: boolean | null }[])
     .slice().sort((a, b) => a.seq - b.seq);
   const refused = new Set(sorted.flatMap((r) => r.deflected === true ? [r.seq - 1, r.seq] : []));
-  const messages = sorted.map((r) => ({ role: r.role, content: r.content, actions: replayActions(r.tool_calls),
-    ...(refused.has(r.seq) ? { refused: true as const } : {}) }));
+  const messages = sorted.map((r) => {
+    const asked = isRecord(r.tool_calls) ? askedLine(r.tool_calls.blocks) : null;
+    return { role: r.role, content: r.content, actions: replayActions(r.tool_calls), ...(asked ? { asked } : {}),
+      ...(refused.has(r.seq) ? { refused: true as const } : {}) };
+  });
   return { summary: (thread.data as { summary?: string | null } | null)?.summary ?? null,
     messages, pendingDraft: findPendingDraft(sorted, messages) };
 }
@@ -232,12 +237,12 @@ export async function searchChatThreads(client: SupabaseClient, userId: string, 
   for (let i = 0; i < threads.length && results.length < SEARCH_THREAD_LIMIT; i += SEARCH_PARALLEL) {
     const batch = threads.slice(i, i + SEARCH_PARALLEL);
     const matches = await Promise.all(batch.map(async (t): Promise<ThreadSearchMatch[]> => {
-      const { data, error } = await client.from("coach_messages").select("id, thread_id, content, created_at")
+      const { data, error } = await client.from("coach_messages").select("id, thread_id, role, content, created_at")
         .eq("user_id", userId).eq("thread_id", t.id).textSearch("content", q, { type: "websearch", config: "english" })
         .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(SEARCH_MATCHES_PER_THREAD);
       if (error) throw new HttpError(503, "history_unavailable", "Could not search saved messages. Try again.");
-      return ((data ?? []) as { id: string; content: string; created_at: string }[])
-        .map((r) => ({ messageId: r.id, snippet: searchSnippet(r.content, q), at: r.created_at }));
+      return ((data ?? []) as { id: string; role: string; content: string; created_at: string }[])
+        .map((r) => ({ messageId: r.id, snippet: searchSnippet(wordsOf(r), q), at: r.created_at }));
     }));
     batch.forEach((t, idx) => {
       if ((t.title ?? "").toLocaleLowerCase("en-US").includes(lowerQ) || matches[idx].length > 0) {

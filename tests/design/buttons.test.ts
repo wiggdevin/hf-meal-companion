@@ -7,15 +7,12 @@ import { collectConsts, jsxAttr, lineOf, openingOf, parseSource, ROOT, walkFiles
 /** Button system ratchet (DESIGN.md §Buttons, PRD U4): outside components/ui, reject legacy button recipes. */
 type Kind = "height-52" | "pill-in" | "class";
 const ALLOWLIST: Record<string, { count: number; why: string }> = {
-  "app/design/DesignGallery.tsx": { count: 1, why: "gallery: integrator" },
-  "components/coach/editors/BarcodeDraftEditor.tsx": { count: 4, why: "stream D" },
-  "components/coach/editors/CaptureDraftEditor.tsx": { count: 2, why: "stream D" },
+  "components/coach/editors/BarcodeDraftEditor.tsx": { count: 2, why: "stream D" },
+  "components/coach/editors/CaptureDraftEditor.tsx": { count: 1, why: "stream D" },
   "components/coach/editors/EditorPill.tsx": { count: 1, why: "stream D" },
   "components/FavoritesStrip.tsx": { count: 1, why: "stream S" },
   "components/recipes-hub/PutInMeal.tsx": { count: 1, why: "stream T" },
   "components/Sheet.tsx": { count: 1, why: "stream T" },
-  "components/ShoppingList.tsx": { count: 2, why: "stream S" },
-  "components/ShoppingRow.tsx": { count: 1, why: "stream S" },
 };
 const BUTTON_TAGS = new Set(["button", "motion.button", "Button"]);
 const BUTTON_CLASS = /(?:^|\s|:|!)btn-(?:ink|primary|secondary|tertiary|ghost|danger|icon)(?=$|\s|!)/;

@@ -32,8 +32,8 @@ import { getFoods, setFoodStatus } from "@/lib/store";
 import Notice from "@/components/ui/Notice";
 
 type Props = Omit<CoachShellProps, "toolbar" | "renderExtras"> & { onOpenConversation?: (id: string) => void; programSlot?: ReactNode; onOpenProgramBuilder?: () => void };
-type DockedChipsState = { hasMessages: boolean; replyMessageId: string | null; chips: ComposerChip[] };
-const EMPTY_DOCKED: DockedChipsState = { hasMessages: false, replyMessageId: null, chips: [] };
+type DockedChipsState = { replyMessageId: string | null; chips: ComposerChip[] };
+const EMPTY_DOCKED: DockedChipsState = { replyMessageId: null, chips: [] };
 
 async function revisionFor(ref: FoodBlockRef): Promise<CachedRevision> {
   const revisionId = Number(ref.revisionId);
@@ -91,8 +91,8 @@ function DockChipsSync({ lastMessage, onSync }: { lastMessage: CoachMessageView 
   const chips = role === "assistant" ? extractReplyChips(lastMessage?.blocks) : [];
   const sig = `${id ?? ""}:${role ?? ""}:${chips.map((c) => `${c.id}=${c.label}`).join("|")}`;
   useEffect(() => {
-    const next: DockedChipsState = !id ? EMPTY_DOCKED : { hasMessages: true, replyMessageId: role === "assistant" ? id : null, chips };
-    onSync((p) => (p.hasMessages === next.hasMessages && p.replyMessageId === next.replyMessageId && sameChips(p.chips, next.chips) ? p : next));
+    const next: DockedChipsState = role !== "assistant" ? EMPTY_DOCKED : { replyMessageId: id, chips };
+    onSync((p) => (p.replyMessageId === next.replyMessageId && sameChips(p.chips, next.chips) ? p : next));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig, onSync]);
   return null;
@@ -159,14 +159,17 @@ export default function CoachChat({ programSlot, onOpenProgramBuilder, ...props 
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
   }, [capabilities.scan]);
 
-  const sendWithIntent = (send: (text: string) => void) => (text: string) => { if (isProgramBuilderIntent(text)) onOpenProgramBuilder?.(); send(text); };
+  const sendWithIntent = (send: (text: string) => boolean) => (text: string): boolean => {
+    const sent = send(text);
+    if (sent && isProgramBuilderIntent(text)) onOpenProgramBuilder?.();
+    return sent;
+  };
 
   return (
     <CoachShell {...props}
       toolbar={(controls: CoachShellControls) => <>
         {programSlot}
-        <ComposerChips isEmpty={!docked.hasMessages} replyMessageId={docked.replyMessageId} replyChips={docked.chips}
-          disabled={controls.disabled} onBuildProgram={onOpenProgramBuilder} onSend={sendWithIntent(controls.sendText)} />
+        <ComposerChips {...docked} disabled={controls.disabled} onSend={sendWithIntent(controls.sendText)} />
         {scanUnavailable && <Notice tone="attention" title="Scanning isn't available yet" onDismiss={() => setScanUnavailable(false)}>Search for the food by name instead.</Notice>}
         <DockIntentReceiver ready={!controls.disabled} onAttachment={controls.sendAttachment} scanEnabled={capabilities.scan && !controls.scanDisabled} />
         {capabilities.scan && <DockScanReceiver open={scanOpen} onClose={() => setScanOpen(false)} onAttachment={controls.sendAttachment} onSearchManually={(d) => controls.sendText(`Log ${d}`)} />}

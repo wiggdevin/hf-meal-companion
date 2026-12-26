@@ -1,3 +1,4 @@
+import { questionOnly } from "@/lib/coach/source";
 import type { FoodHit } from "@/lib/coach/executors";
 import type { EvidenceByName } from "@/lib/coach/policy";
 import type { CoachAction } from "@/lib/coach/actions";
@@ -65,7 +66,7 @@ export async function runModelReply(opts: {
   Object.assign(state, { step: opts.step, evidence: opts.evidence, replyScan: { text: opts.step.text, scan: opts.scan },
     ...(opts.actions ? { actions: opts.actions } : {}),
     ...(opts.logPolicyNotices ? { logPolicyNotices: opts.logPolicyNotices } : {}) });
-  const turn = { req: { text: opts.reqText }, newId: () => refId(1), userId: opts.userId ?? "u1", client: {},
+  const turn = { req: { text: opts.reqText }, question: questionOnly(opts.reqText), newId: () => refId(1), userId: opts.userId ?? "u1", client: {},
     replyDeadlineAt: Date.now() + 1000, clock: { date: "2026-11-15", now: "2026-11-15T12:00:00Z", tz: "UTC" },
   } as unknown as OpenTurn;
   const kit = { profile: opts.profile, profileInstances: [], foodEvidence: opts.evidence,

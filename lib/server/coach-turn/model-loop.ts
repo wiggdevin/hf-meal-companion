@@ -62,8 +62,8 @@ export async function runModelLoop(turn: OpenTurn, kit: TurnKit, env: ModelEnv, 
       if (step.kind === "final") { if (await settleFinalStep(turn, kit, env, state, step, round) === "retry") continue; break; }
       if (step.kind !== "tool" || await runToolBatch(turn, kit, env, state, step.calls) === "late") break;
       const completed = !turn.req.planSource && !turn.req.planSkipped?.length
-        ? completedIdeasReply(turn.req.text, state.toolCalls, state.composed, state.blocks, state.suggestMessage)
-          ?? completedPlanReply(turn.req.text, state.toolCalls, state.planReads, turn.clock.date) : null;
+        ? completedIdeasReply(turn.question, state.toolCalls, state.composed, state.blocks, state.suggestMessage)
+          ?? completedPlanReply(turn.question, state.toolCalls, state.planReads, turn.clock.date) : null;
       if (completed) {
         const final: Extract<TurnStep, { kind: "final" }> = { kind: "final", text: completed };
         state.step = final;

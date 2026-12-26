@@ -50,6 +50,14 @@ describe("W3 acceptance 1: fixed history gives exact deduplicated H, Q and M (go
     expect((await itemOf("u:banana")).q).toBe(1);
     for (const l of tables.shopping_periods) if (l.id === LIST_A) l.deleted_at = "2026-10-01T00:00:00Z";
     expect(item(await read(), "u:banana")?.provenance.choices.shopping_manual ?? 0).toBe(0); }); });
+describe("a food the app put on the list is not a choice", () => {
+  const add = (name: string, status: string, ref: string | null = null) => tables.shopping_lines.push({ user_id: A, period_id: LIST_A,
+    origin: "manual", name, identity: ref ? { foodRefId: ref } : null, deleted_at: null, rev: 1, updated_at: `${day(1)}T10:00:00.000Z`,
+    purchase_conversion_status: status });
+  it("leaves the taste as it was after a suggested line, and counts one the person typed", async () => {
+    add("Bananas", "estimated", REF.c902); add("Kefir", "estimated"); expect(await read()).toEqual(GOLDEN);
+    add("Bananas", "unknown", REF.c902);
+    expect((await itemOf("u:banana")).provenance.choices.shopping_manual).toBe(2); }); });
 describe("W3 acceptance 2: deleting or moving an entry changes the next read", () => {
   it.each([
     ["deleted log stops counting", "f:mom's dal", () => {

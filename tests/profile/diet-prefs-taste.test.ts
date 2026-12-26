@@ -125,7 +125,7 @@ describe("taste parser and diet_prefs inventory", () => {
     "lib/coach/suggest-policy.ts", "lib/recipes/recipe-freshness.ts", "lib/recipes/accepted-client.ts",
     "lib/foods/rule-marks.ts", "lib/foods/eligible-client.ts", "lib/foods/starter-seed.ts", "lib/foods/world/admission.ts",
     "app/api/foods/diet/route.ts", "components/AvoidsView.tsx", "components/settings/CuisinesSection.tsx",
-    "components/shopping/BuildListCard.tsx", "components/MyFoods.rule-marks.ts", "components/ShoppingRoot.tsx",
-    "components/shopping/root-helpers.tsx", "lib/favorite-meals-client.ts", "lib/trends/sources.ts",
+    "components/MyFoods.rule-marks.ts", "lib/shopping/week/draft.ts", "lib/shopping/week/load.ts",
+    "lib/favorite-meals-client.ts", "lib/trends/sources.ts",
   ]);
 });

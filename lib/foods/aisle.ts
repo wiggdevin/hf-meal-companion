@@ -1,5 +1,6 @@
 /** Grocery aisle classification: overrides → curated table → household → meal family → role → other. */
 import { dbFood, FOOD_DB } from "@/lib/food-db";
+import { baseFoodName, foldPlural } from "@/lib/foods/base-name";
 import { mealFamily } from "@/lib/meals/parts";
 import { normalizedNameKey } from "@/lib/shopping/name-key";
 import sectionTable from "./section-table.json";
@@ -24,13 +25,22 @@ export const FAMILY_SECTION: Readonly<Record<string, Aisle>> = {
 const ROLE_AISLE: Readonly<Record<string, Aisle>> = { protein: "other", carb: "grains", fat: "pantry" };
 const HOUSEHOLD = /\b(?:paper towels?|toilet paper|dish soap|detergent|foil|plastic wrap|trash bags?|sponges?|napkins?)\b/;
 const normalName = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
-let byName: Map<string, Aisle> | null = null;
-const sectionByName = (name: string) => {
-  if (!byName) {
-    byName = new Map();
-    for (const row of FOOD_DB) { const k = normalName(row.name), s = SECTION_TABLE[row.id]; if (s && !byName.has(k)) byName.set(k, s); }
+/** "Bananas", "Sweet potatoes": the plain food behind a name, so a shopper's word finds the table's row. */
+const plainName = (name: string) => foldPlural(baseFoodName(name));
+let byName: Map<string, Aisle> | null = null, byPlain: Map<string, Aisle | null> | null = null;
+const sectionByName = (name: string): Aisle | undefined => {
+  if (!byName || !byPlain) {
+    byName = new Map(); byPlain = new Map();
+    for (const row of FOOD_DB) {
+      const k = normalName(row.name), p = plainName(row.name), s = SECTION_TABLE[row.id];
+      if (!s) continue;
+      if (!byName.has(k)) byName.set(k, s);
+      // Tuna is fresh and canned: a plain name two sections share names neither.
+      byPlain.set(p, byPlain.has(p) && byPlain.get(p) !== s ? null : s);
+    }
   }
-  return byName.get(normalName(name));
+  // Frozen peas are not next to the fresh ones.
+  return byName.get(normalName(name)) ?? (/\bfrozen\b/i.test(name) ? undefined : byPlain.get(plainName(name)) ?? undefined);
 };
 export function aisleOf({ name, bundledId, role }: AisleInput, overrides?: ReadonlyMap<string, Aisle>): Aisle {
   if (overrides && name.trim()) { const own = overrides.get(normalizedNameKey(name)); if (own) return own; }

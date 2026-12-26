@@ -1,10 +1,10 @@
 "use client";
-import type { PantryItem, ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
+import type { IngredientIdentity, PantryItem, ShoppingLine, ShoppingPeriod, ShoppingPurchaseWindow } from "@/lib/shopping/types";
 import { AccountChanged, accountFetch, accountHandle, accountJson, type AccountHandle } from "@/lib/device/account";
-import { defaultShoppingDraft, type ShoppingDraft, type ShoppingPreviewInput } from "@/lib/shopping/contracts";
+import { defaultShoppingDraft, type ShoppingDraft, type ShoppingLinePatch, type ShoppingPreviewInput } from "@/lib/shopping/contracts";
 import { normalizeMealPeople } from "@/lib/shopping/diners";
-import type { ShoppingLinePatch } from "@/components/ShoppingLineCard";
 import { identityKey } from "@/lib/shopping/aggregate";
+import { namesOtherFood } from "@/lib/shopping/name-key";
 import type { ShoppingPreviewResult } from "@/lib/shopping/preview-contract";
 import { withRuleMark, withRuleMarks } from "@/lib/shopping/rule-mark-wire";
 import { refreshShoppingFocus } from "@/lib/shopping/focus-client";
@@ -94,19 +94,30 @@ export async function patchShoppingPurchaseWindow(
 export async function createShoppingPeriod(draft: ShoppingDraft, requestId = crypto.randomUUID(), account?: AccountHandle): Promise<ShoppingPeriod> {
   return (await shoppingRequest<{ period: ShoppingPeriod }>("/api/shopping/periods", jsonInit("POST", { period: draft, requestId }), "commit", account)).period;
 }
-export async function patchShoppingLine(line: ShoppingLine, patch: ShoppingLinePatch): Promise<ShoppingLine> {
+export async function patchShoppingLine(line: ShoppingLine, change: ShoppingLinePatch, account?: AccountHandle): Promise<ShoppingLine> {
+  // Another name is another food, and it is the person's own: the record of the first one would answer for it at the food rules.
+  const renamed = change.name !== undefined && line.origin === "manual" && namesOtherFood(line.name, change.name) && (line.identity !== null || line.purchaseConversionStatus === "estimated");
+  const patch = renamed ? { ...change, identity: null, purchaseConversionStatus: "unknown" } : change;
   return withRuleMark((await shoppingRequest<{ line: ShoppingLine }>(
     `${periodPath(line.periodId)}/lines/${encodeURIComponent(line.id)}`,
-    jsonInit("PATCH", { expectedRevision: line.revision, requestId: crypto.randomUUID(), patch }), "commit")).line);
+    jsonInit("PATCH", { expectedRevision: line.revision, requestId: crypto.randomUUID(), patch }), "commit", account)).line);
 }
-export async function addManualShoppingLine(periodId: string, name: string, requestId: string, account?: AccountHandle): Promise<ShoppingLine> {
-  return (await postManualLine(periodId, name, requestId, account)).line;
+/** `suggested`: the app proposed it. The taste history counts only foods the person added themselves.
+ * `identity`: the food's record, so that the food rules read about the food itself on the list, not about its name. */
+export type ManualLineExtra = { note?: string | null; storePlaceId?: string | null; suggested?: boolean; identity?: IngredientIdentity | null };
+export async function addManualShoppingLine(
+  periodId: string, name: string, requestId: string, account?: AccountHandle, extra?: ManualLineExtra,
+): Promise<ShoppingLine> {
+  return (await postManualLine(periodId, name, requestId, account, extra)).line;
 }
-async function postManualLine(periodId: string, name: string, requestId: string, account?: AccountHandle): Promise<{ line: ShoppingLine; created: boolean }> {
+async function postManualLine(
+  periodId: string, name: string, requestId: string, account?: AccountHandle, extra: ManualLineExtra = {},
+): Promise<{ line: ShoppingLine; created: boolean }> {
   const line: Omit<ShoppingLine, "id" | "periodId" | "revision"> = {
-    origin: "manual", name, identity: null, category: "manual", needGrams: null,
+    origin: "manual", name, identity: extra.identity ?? null, category: "manual", needGrams: null,
     confirmedStockGrams: null, buyGrams: null, packageGrams: null,
-    purchaseConversionStatus: "unknown", sources: [], pinned: false, checked: false, note: null,
+    purchaseConversionStatus: extra.suggested ? "estimated" : "unknown", sources: [], pinned: false, checked: false,
+    note: extra.note ?? null, ...(extra.storePlaceId ? { storePlaceId: extra.storePlaceId } : {}),
   };
   const result = await shoppingRequest<{ line: ShoppingLine; created?: boolean }>(
     `${periodPath(periodId)}/lines`, jsonInit("POST", { requestId, line }), "commit", account);
