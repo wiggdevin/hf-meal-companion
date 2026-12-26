@@ -1,5 +1,6 @@
 // Pure generative card hydrator: model chooses parts and order, server fills every number from CardContext.
 import { z } from "zod";
+import { clean, MEAL_NAME } from "@/lib/coach/blocks/clean";
 import type { CardTexts } from "@/lib/coach/card-words";
 import { SLOT_IDS } from "@/lib/coach/types";
 import { UI_NUTRIENTS, UI_PAGES, uiBlockV1Schema, type UiBlockV1, type UiNode } from "@/lib/coach/ui-blocks";
@@ -16,9 +17,6 @@ export type CardContext = {
   };
 };
 
-const URL = /(?:https?:\/\/|www\.)/i;
-/** A meal's own name is not a figure. */
-const MEAL_NAME = /\bmeals? [1-9]\b/gi;
 /** The app fills in every amount of energy and nutrients, so a choice cannot carry one, in any order ("40g-protein", "Protein 40 g"). */
 const ENERGY = "k?cals?|k?calories?|kj|kilojoules?", NUTRIENT = "(?:protein|carb(?:s|ohydrates?)?|fats?|fib(?:er|re)|sugars?|salt|sodium|macros?)\\b(?![\\s-]free\\b)";
 const MASS = "(?:g|mg|mcg|grams?|milligrams?)\\b";
@@ -30,7 +28,6 @@ const NUTRITION_FIGURE = new RegExp([
   `\\d[\\s-]*${MASS}.*\\b${LIKE}${NUTRIENT}`,
 ].join("|"), "i");
 const CHOICE_MAX = 40;
-const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
 
 export const showCardArgsSchema = z.object({
   title: z.string().max(60).optional(),
@@ -45,14 +42,6 @@ export const showCardArgsSchema = z.object({
   ])).min(1).max(5),
 });
 export type ShowCardArgs = z.infer<typeof showCardArgsSchema>;
-
-function clean(value: string | undefined, max: number, digits = true): string | null {
-  const collapsed = (value ?? "").replace(HIDDEN, "").replace(/\s+/g, " ").trim();
-  if (!collapsed || URL.test(collapsed) || (!digits && /\d/.test(collapsed.replace(MEAL_NAME, "")))) return null;
-  const points = Array.from(collapsed).slice(0, max);
-  while (points.join("").length > max) points.pop(); // respect UTF-16 schema limit without splitting emoji
-  return points.join("").trim() || null;
-}
 
 function clock(time: string): string {
   const [h, m] = time.split(":").map(Number);

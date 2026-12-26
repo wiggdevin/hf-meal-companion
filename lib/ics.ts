@@ -48,13 +48,12 @@ export function foldLine(line: string): string {
   }
   return chunks.join("\r\n ");
 }
+const head = (kind: string) => ["BEGIN:VCALENDAR", "VERSION:2.0", `PRODID:-//${APP_NAME}//${kind}//EN`, "CALSCALE:GREGORIAN", "METHOD:PUBLISH"];
+const file = (lines: string[]) => [...lines, "END:VCALENDAR"].map(foldLine).join("\r\n") + "\r\n";
 export function generateMealPlanIcs(options: IcsGenerationOptions = {}): string {
   const dtstamp = utcDateTime(options.now ?? new Date());
   const anchor = anchorDateFor(BYDAY);
-  const lines: string[] = [
-    "BEGIN:VCALENDAR", "VERSION:2.0", `PRODID:-//${APP_NAME}//meal-plan//EN`,
-    "CALSCALE:GREGORIAN", "METHOD:PUBLISH", `X-WR-CALNAME:${APP_CALENDAR_NAME}`,
-  ];
+  const lines: string[] = [...head("meal-plan"), `X-WR-CALNAME:${APP_CALENDAR_NAME}`];
   const slots = resolveSlotTimes("rest", {
     slotTimes: options.slotTimes ?? {}, shiftMinutes: options.shiftMinutes ?? 0,
     mealsPerDay: options.mealsPerDay, activeTargetProfile: options.activeTargetProfile,
@@ -72,9 +71,18 @@ export function generateMealPlanIcs(options: IcsGenerationOptions = {}): string 
       `TRIGGER:-PT${ALARM_LEAD_MINUTES}M`, "END:VALARM", "END:VEVENT",
     );
   });
-  lines.push("END:VCALENDAR");
-  return lines.map(foldLine).join("\r\n") + "\r\n";
+  return file(lines);
 }
+/** Events that happen once, at a moment in time. The same `uid` again (one card, tapped twice) is the same event. A changed card has other ones, so its events come beside the old. */
+export type CalendarMoment = { uid: string; title: string; note?: string; start: Date; end: Date };
+export const eventsIcs = (events: readonly CalendarMoment[], now = new Date()): string => file([...head("events"), ...events.flatMap((e) => [
+  "BEGIN:VEVENT", `UID:${e.uid}@meal-companion.local`, `DTSTAMP:${utcDateTime(now)}`, `DTSTART:${utcDateTime(e.start)}`, `DTEND:${utcDateTime(e.end)}`,
+  `SUMMARY:${escapeText(e.title)}`, ...(e.note ? [`DESCRIPTION:${escapeText(e.note)}`] : []), "END:VEVENT",
+])]);
+/** The page of Google Calendar with the event filled in. Nothing is saved until the person taps Save there. */
+export const googleEventUrl = (e: CalendarMoment, tz: string): string => `https://calendar.google.com/calendar/render?${new URLSearchParams({
+  action: "TEMPLATE", text: e.title, dates: `${utcDateTime(e.start)}/${utcDateTime(e.end)}`, ctz: tz, ...(e.note ? { details: e.note } : {}),
+})}`;
 export function icsDataUri(ics: string): string {
   const base64 = btoa(Array.from(utf8.encode(ics), (byte) => String.fromCharCode(byte)).join(""));
   return `data:text/calendar;charset=utf-8;base64,${base64}`;

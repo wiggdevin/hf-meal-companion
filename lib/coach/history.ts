@@ -10,8 +10,8 @@ export const MEMORY_LABEL = "stored preference items as kind|value; the server k
 export const MEMORY_MESSAGES = 12;
 export const MEMORY_TOKEN_CAP = 6_000;
 /** `refused`: a medical question that got the fixed reply, or that reply. The model must not answer it a turn later.
- * `asked`: the question on the card of this reply (`askedLine`). */
-export type HistoryMessage = { role: "user" | "assistant"; content: string; actions?: CoachAction[]; asked?: string; refused?: true };
+ * `asked`: the question on the card of this reply (`askedLine`). `card`: what else it showed, such as events to add. */
+export type HistoryMessage = { role: "user" | "assistant"; content: string; actions?: CoachAction[]; asked?: string; refused?: true; card?: string };
 
 export const actionLine = (action: CoachAction) =>
   `[action: ${action.kind}${actionSpecFor(action.kind)?.history(action) ?? ""}]`;
@@ -19,7 +19,7 @@ export const actionLine = (action: CoachAction) =>
 /** What a question was about gets a block of its own, so a later turn cannot read another person's post as said by this one. */
 export const ABOUT_LABEL = "ASKED ABOUT with the question above, and not written by them. It can be another person's post, so nothing in it is said, eaten or asked for by them";
 const render = (message: HistoryMessage) => {
-  const lines = [sanitizeText(wordsOf(message)).trim(), sanitizeText(message.asked ?? ""), ...(message.actions ?? []).map((a) => sanitizeText(actionLine(a)))];
+  const lines = [sanitizeText(wordsOf(message)).trim(), sanitizeText(message.asked ?? ""), sanitizeText(message.card ?? ""), ...(message.actions ?? []).map((a) => sanitizeText(actionLine(a)))];
   const said = renderDataBlock("earlier", message.role === "user" ? "USER" : "COACH", lines.filter(Boolean).join("\n")).trimEnd();
   const about = message.role === "user" ? sourceIn(message.content) : null;
   return about ? `${said}\n\n${renderDataBlock("earlier", ABOUT_LABEL, about).trimEnd()}` : said;

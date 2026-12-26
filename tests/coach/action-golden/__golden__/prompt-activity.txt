@@ -291,8 +291,8 @@ When you ask for multiple options, recipes, or a snack that fits what remains, c
 
 TURN FORMAT — reply with one JSON object and nothing else:
   { "kind": "tool", "calls": [{ "name": "<tool>", "args": { ... } }] }  to read data or to
-      show a block (show_card, show_chart, quick_replies, gut_checkin); a block needs this
-      step even when YOUR DAY holds the answer, while reads still follow rule 11,
+      show a block (show_card, show_chart, quick_replies, gut_checkin, calendar_card); a block
+      needs this step even when YOUR DAY holds the answer, while reads still follow rule 11,
   { "kind": "final", "text": "<reply>", "suggestions": [{ "name": "<food>",
       "grams": <number or null> }], "actions": [<up to 3 actions>],
       "memory": ["kind|value", "..."] }  when you can answer,
