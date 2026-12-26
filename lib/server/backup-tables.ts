@@ -45,7 +45,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   table("client_timings"), table("feedback"),
   table("health_workouts"), table("workout_tracks", "user_id", "workout_id"), table("manual_sleep_logs"),
   table("training_sessions", "user_id", "id"), table("training_routines", "user_id", "id"),
-  table("training_import_links", "user_id", "session_id", "workout_id"),
+  table("training_plans", "user_id"), table("training_import_links", "user_id", "session_id", "workout_id"),
   table("training_import_link_requests", "user_id", "request_id"),
   table("dynamic_nutrition_preferences", "user_id"),
   table("social_accounts", "user_id"), table("social_metric_consents", "user_id", "metric"),
