@@ -15,7 +15,7 @@ import type { Settings, Store, TargetRevision } from "@/lib/types";
 const gates = vi.hoisted(() => ({ list: [] as { go: () => void }[], hold: false }));
 const state = vi.hoisted(() => ({
   store: null as unknown as Store, targetState: { target: null } as unknown,
-  sent: [] as unknown[], posted: null as unknown, failure: null as unknown, acct: null as unknown, isCurrent: true,
+  sent: [] as unknown[], posted: null as unknown, failure: null as unknown, acct: null as unknown, fromRow: null as Store | null, isCurrent: true,
 }));
 const runAsync = async <T,>(fn: () => T): Promise<T> => fn();
 const held = <T,>(fn: () => T): Promise<T> => gates.hold
@@ -37,6 +37,9 @@ vi.mock("@/lib/coach/apply-profile", () => ({
   }),
   syncProfileSettings: async () => {},
 }));
+vi.mock("@/lib/agent-prefs-client", () => ({ readAgentPrefs: async () => state.fromRow, saveAgentPrefs: async (patch: object) => {
+  state.store = { ...state.store, settings: { ...state.store.settings, dietPrefs: { flags: [], ...patch } } }; return state.store;
+} }));
 vi.mock("@/lib/health-client", () => ({ fetchDaily: async () => ({ days: [] }) }));
 vi.mock("@/lib/targets/client", () => ({ fetchTargetState: async () => state.targetState }));
 vi.mock("@/lib/estimator-client", async (orig) => ({ ...(await orig<typeof import("@/lib/estimator-client")>()),
@@ -57,7 +60,7 @@ type Ctrl = NonNullable<ReturnType<typeof useSettingsController>>;
 afterEach(() => {
   gates.hold = false; gates.list.forEach((gate) => gate.go()); // The line of saves outlives a test, like it outlives a screen.
   cleanup(); unbindAccount(); gates.list = []; state.sent = []; state.targetState = { target: null };
-  state.posted = null; state.failure = null; state.acct = null; state.isCurrent = true;
+  state.posted = null; state.failure = null; state.acct = null; state.isCurrent = true; state.fromRow = null;
 });
 const step = async (n: number) => {
   await waitFor(() => expect(gates.list).toHaveLength(n));
@@ -154,6 +157,20 @@ describe("UI audit r1: tap order", () => {
     act(() => { result.current.write("first"); result.current.write("second"); });
     await step(1); await step(2);
     expect(sent).toEqual(["first", "second"]);
+  });
+});
+
+describe("How the agent talks", () => {
+  it("is saved while a target save is still on its way", async () => {
+    const result = await mountHeld();
+    await act(async () => { result.current!.setProteinG(155); });
+    await act(async () => { await result.current!.writeAgent({ agentStyle: "direct" }); });
+    expect([result.current!.settings.dietPrefs, state.sent]).toEqual([{ flags: [], agentStyle: "direct" }, []]);
+  });
+  it("is taken from the synced settings when the copy on the phone does not have it", async () => {
+    state.fromRow = { settings: { ...defaultSettings(), dietPrefs: { flags: [], agentStyle: "teacher" } } } as unknown as Store;
+    const result = await mount();
+    await waitFor(() => expect(result.current!.settings.dietPrefs).toEqual({ flags: [], agentStyle: "teacher" }));
   });
 });
 

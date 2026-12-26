@@ -1,5 +1,6 @@
 // Loads constraint_profiles and dietary-profile hard rules in parallel; legacy flags stay on preferenceFlags only.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { AgentPrefs } from "@/lib/agent-prefs";
 import { evaluatePolicy, unresolvedFacets, type ConstraintProfile, type PolicyEvidence, type PolicyMark, type PolicyVerdict } from "@/lib/policy/constraints";
 import type { PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
 import { activeHardRulesFor } from "@/lib/policy/profiles/account-rules";
@@ -13,13 +14,13 @@ export type PolicyProfile = StoredProfile & { profileRules: ProfileRuleSet };
 
 export async function readPolicyProfile(
   client: SupabaseClient, userId: string, asOf: Date,
-): Promise<{ profile: PolicyProfile; rev: number; instances: ProfileInstance[] }> {
-  const [{ profile, rev }, { stored, all }] = await Promise.all([
+): Promise<{ profile: PolicyProfile; rev: number; instances: ProfileInstance[]; agent?: AgentPrefs }> {
+  const [{ profile, rev }, { stored, all, legacy }] = await Promise.all([
     getProfile(client, userId), readAccountProfileSets(client, userId),
   ]);
   return {
     profile: { ...profile, profileRules: activeHardRulesFor(stored, asOf), profileIds: all.map((i) => i.profileId) },
-    rev, instances: all,
+    rev, instances: all, ...(legacy ? { agent: legacy.agent } : {}),
   };
 }
 

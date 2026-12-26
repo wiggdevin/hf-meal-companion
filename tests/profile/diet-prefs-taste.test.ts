@@ -30,14 +30,14 @@ import { dietPrefsWithWater } from "@/lib/water-prefs";
 
 const TASTE = { dislikes: ["f:okra", "t:slimy", "t:spicy_hot"] };
 const STORED: ProfileDietPrefs = { flags: ["vegetarian"], text: "No meat", lifestyle: { cookingEffort: "minimal" },
-  water: { unit: "ml", goal: "manual" }, taste: TASTE as ProfileDietPrefs["taste"] };
+  water: { unit: "ml", goal: "manual" }, taste: TASTE as ProfileDietPrefs["taste"], agentStyle: "direct", agentFocus: ["cook", "spend"] };
 
 beforeEach(() => {
   for (const m of [mocked.fetch, mocked.mutate, mocked.flush, mocked.sync, mocked.loadStore, mocked.saveStore]) m.mockReset();
 });
 
-describe("every diet_prefs writer keeps taste", () => {
-  it("preserves taste across sync, cooking effort, water, onboarding, saveDiet, and source spreads", async () => {
+describe("every diet_prefs writer keeps taste and the agent choices", () => {
+  it("preserves them across sync, cooking effort, water, onboarding, saveDiet, and source spreads", async () => {
     const pulled = settingsProfileFromRow({ diet_prefs: STORED });
     expect([pulled.dietPrefs?.taste, settingsProfileToRow(pulled).diet_prefs]).toEqual([TASTE, STORED]);
     expect(settingsWithCookingEffort({ ...pulled }, "full").dietPrefs)
@@ -58,7 +58,7 @@ describe("every diet_prefs writer keeps taste", () => {
     ] as const) state = onboardingReducer(state, action);
     const done = buildCompletedSettings({ ...defaultSettings(), dietPrefs: STORED }, state, new Date(2026, 9, 6, 9, 30));
     expect([(done.dietPrefs as ProfileDietPrefs).taste, (done.dietPrefs as ProfileDietPrefs).water,
-      settingsProfileToRow(done).diet_prefs?.taste]).toEqual([TASTE, STORED.water, TASTE]);
+      settingsProfileToRow(done).diet_prefs]).toEqual([TASTE, STORED.water, { ...STORED, text: "Vegetarian", lifestyle: undefined }]);
 
     mocked.flush.mockResolvedValue(true);
     mocked.loadStore.mockReturnValue({ settings: { dietPrefs: STORED } });
@@ -123,6 +123,7 @@ describe("taste parser and diet_prefs inventory", () => {
     "lib/server/export-water.ts", "lib/server/candidate-foods.ts", "lib/server/meal-snapshot-v3.ts",
     "lib/server/recipe-candidates.ts", "lib/server/plan-menu.ts", "lib/server/coach-context.ts",
     "lib/coach/suggest-policy.ts", "lib/recipes/recipe-freshness.ts", "lib/recipes/accepted-client.ts",
+    "lib/agent-prefs.ts", "lib/agent-prefs-client.ts", "app/settings/agent/page.tsx",
     "lib/foods/rule-marks.ts", "lib/foods/eligible-client.ts", "lib/foods/starter-seed.ts", "lib/foods/world/admission.ts",
     "app/api/foods/diet/route.ts", "components/AvoidsView.tsx", "components/settings/CuisinesSection.tsx",
     "components/shopping/BuildListCard.tsx", "components/MyFoods.rule-marks.ts", "components/ShoppingRoot.tsx",
