@@ -16,6 +16,7 @@ const SERVER_ONLY_TABLES = [
   ["billing_subscriptions", "price_ref"], ["billing_entitlements", "feature"], ["billing_transactions", "provider"],
   ["billing_reconciliation", "currency"], ["support_cases", "category"], ["campaign_visits", "campaign_ref"],
   ["campaign_signups", "campaign_ref"], ["email_deliveries", "template"], ["email_suppressions", "reason"],
+  ["support_replies", "template"],
   ["partner_referrals", "partner_ref"],
   ["households", "id"], ["household_members", "user_id"], ["household_invitations", "secret_hash"],
   ["household_grants", "resource"], ["household_grant_log", "event"],
