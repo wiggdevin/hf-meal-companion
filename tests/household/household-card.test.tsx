@@ -68,8 +68,9 @@ describe("the household card", () => {
   it.each<[string, HouseholdView, string]>([
     ["no price could be read", { ...NONE, price: null }, "The payment page shows the price"],
     ["another membership runs", { ...NONE, offer: false, otherPlan: true }, "once your current membership has ended"],
-    ["a seat that works", { role: "member", active: true }, "nothing you do"],
-    ["a seat in a plan that ended", { role: "member", active: false }, "its seats give no access now"],
+    ["a seat that works", { role: "member", active: true, ownPlan: false }, "nothing you do"],
+    ["a seat, and an own plan at the same time", { role: "member", active: true, ownPlan: true }, "leave this household first"],
+    ["a seat in a plan that ended", { role: "member", active: false, ownPlan: false }, "its seats give no access now"],
     ["a payer whose plan ended", { ...PAYER, active: false, offer: true } as HouseholdView, "Buy the household plan"],
   ])("%s: says so", async (_, shown, text) => {
     view = () => json(shown);
@@ -85,7 +86,7 @@ describe("the household card", () => {
     fireEvent.change(await screen.findByLabelText("Invitation code"), { target: { value: "code-1" } });
     await press("Join a household");
     expect((await screen.findByRole("alert")).textContent).toContain("cannot be used with this account");
-    change = () => json({ household: { role: "member", active: true } });
+    change = () => json({ household: { role: "member", active: true, ownPlan: false } });
     await press("Join a household");
     const heading = await screen.findByRole("heading", { name: "You have a seat in a household" });
     expect(document.activeElement).toBe(heading);
