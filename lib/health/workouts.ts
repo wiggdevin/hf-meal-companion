@@ -1,5 +1,6 @@
 // Pure wire shapes, deduplication, and quick-log helpers for workouts and manual sleep.
 import { z } from "zod";
+import { MAX_DISTANCE_M } from "@/lib/training/shared";
 import { ianaTimeZoneSchema, MAX_WORKOUT_KCAL, WORKOUT_MODALITIES, type WorkoutModality } from "@/lib/health/contract";
 
 export const WORKOUT_PRESET_MINUTES = [20, 30, 45, 60] as const;
@@ -33,7 +34,8 @@ const windowWithin = (maxMin: number) => (w: { start: string; end: string }) =>
 export const workoutCreateSchema = z.object({
   requestId: z.string().min(1).max(100).refine((v) => !v.startsWith("training:"), "requestId cannot start with training:").optional(),
   modality: z.enum(WORKOUT_MODALITIES), title, start: iso, end: iso, tz: ianaTimeZoneSchema,
-  activeKcal: z.number().min(0).max(MAX_WORKOUT_KCAL).nullable().optional(), rpe: rpe.optional(), notes: notes.optional(),
+  activeKcal: z.number().min(0).max(MAX_WORKOUT_KCAL).nullable().optional(), distanceM: z.number().min(0).max(MAX_DISTANCE_M).nullable().optional(),
+  rpe: rpe.optional(), notes: notes.optional(),
 }).refine(windowWithin(MAX_WORKOUT_MINUTES), { message: "end must be after start, within a day", path: ["end"] });
 export type WorkoutCreate = z.infer<typeof workoutCreateSchema>;
 

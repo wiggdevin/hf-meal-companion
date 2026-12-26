@@ -143,7 +143,7 @@ export async function listWorkouts(client: SupabaseClient, userId: string, from:
 export async function createWorkout(client: SupabaseClient, userId: string, input: WorkoutCreate): Promise<Workout> {
   const { data, error } = await client.from("health_workouts").insert({
     user_id: userId, source_id: null, modality: input.modality, title: input.title ?? null, start_time: input.start, end_time: input.end,
-    tz: input.tz, active_kcal: input.activeKcal ?? null, rpe: input.rpe ?? null, notes: input.notes ?? null, ...(input.requestId !== undefined ? { request_id: input.requestId } : {}),
+    tz: input.tz, active_kcal: input.activeKcal ?? null, distance_m: input.distanceM ?? null, rpe: input.rpe ?? null, notes: input.notes ?? null, ...(input.requestId !== undefined ? { request_id: input.requestId } : {}),
   }).select(WORKOUT_COLS).single();
   if (error?.code === "23505" && input.requestId) {
     const row = await replayByRequestId<WorkoutRow & { deleted_at?: string | null }>(
