@@ -328,7 +328,8 @@ describe("JADOS social end-to-end route behavior", () => {
       const res = await postsRoute.POST(req(`${BASE_URL}/posts`, "POST", {
         kind: isVideo ? "video" : "photo", caption: "Lunch", tribe: "sweet", mediaPath, posterPath, mimeType, previewFramesBase64 }));
       expect([mimeType, res.status]).toEqual([mimeType, 201]);
-      const row = db.tables["social.posts"].at(-1) as { media_path: string; poster_path: string | null };
+      const row = db.tables["social.posts"].at(-1) as { media_path: string; poster_path: string | null; mime_type: string };
+      expect(row.mime_type).toBe(storedType);
       const shown = [row.media_path, row.poster_path].filter((p): p is string => p !== null);
       // Nothing else is left behind, and what is left has only the picture and sound.
       expect([...db.storageFiles.keys()].sort()).toEqual([...shown].sort());
