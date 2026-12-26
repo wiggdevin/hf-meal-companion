@@ -149,7 +149,8 @@ export async function syncSubscription(
 
     // A changed or withdrawn price never takes a running membership away: the last known tier stays.
     const samePrice = [stored, checkout].find((row) => row?.price_ref === current.priceRef)?.tier;
-    const sold: PaidTier | null = isPaidTier(samePrice) ? samePrice : tierForPrice(current.priceRef, env);
+    // What the price is sold as now comes first: the stored tier can date from when this price was not known yet.
+    const sold: PaidTier | null = tierForPrice(current.priceRef, env) ?? (isPaidTier(samePrice) ? samePrice : null);
     const tier = sold ?? stored?.tier ?? checkout?.tier;
     if (sold === null) console.error("billing: a subscription has a price that is not sold", { kept: tier ?? "none" });
     if (!isPaidTier(tier)) return cancelled ? "cancelled_no_account" : "price_unknown";
