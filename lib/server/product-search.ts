@@ -8,12 +8,12 @@ import { HttpError } from "@/lib/server/auth";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { SHOP_IMAGES } from "@/lib/security-headers";
 import { loadShoppingRuleContext } from "@/lib/server/shopping-rule-marks";
-import { alongWith, besides, namesFood, promisedBy, without } from "@/lib/shopping/name-claims";
-import { LEFT_OPEN, type OpenFood } from "@/lib/shopping/known-words";
+import { alongWith, besides, namesFood, ofTheUsual, promisedBy, without } from "@/lib/shopping/name-claims";
 import { lookedFor, ofItsKind, ofItsKindIn, optionOfKind } from "@/lib/shopping/own-kind";
-import { avoidedIn, contentsOf, inIt, named, personal, refused, wanted } from "@/lib/shopping/product-words";
+import { onPage } from "@/lib/shopping/page-label";
+import { against, askedOf, type Said, verdictOn } from "@/lib/shopping/product-verdict";
+import { contentsOf, personal, refused, wanted } from "@/lib/shopping/product-words";
 import { minorUnits, type ProductAnswer, type ProductHit, type ProductQuery } from "@/lib/shopping/products";
-import { withShoppingRuleMarks, type ShoppingRuleContext } from "@/lib/shopping/rule-marks";
 import { openIn } from "@/lib/shopping/unsaid-contents";
 
 export const SHOP_ORIGIN = "https://mcp.shop.com/";
@@ -45,8 +45,8 @@ function httpsUrl(raw: string): URL | null {
     return url.protocol === "https:" && !url.username && !url.password && /^(?:[a-z\d-]+\.)+[a-z][a-z\d-]+$/.test(url.hostname) && !/\.(?:local|localhost|internal|intranet|lan|home|corp)$/.test(url.hostname) ? url : null;
   } catch { return null; }
 }
-/** A product with what the shop says of it: the rules judge more than the title. `open`: what can be in it without a word of the shop. `warned`: whom the shop warns, whatever the name says. */
-type Offer = ProductHit & { said: string[]; kinds: string[]; contents: string[]; open: OpenFood[]; warned: readonly OpenFood[] };
+/** A product with what the shop says of it: the rules judge more than the title. */
+type Offer = { hit: Omit<ProductHit, "check">; words: Said };
 const wordsOf = (d: z.infer<typeof Description>) => d?.plain || d?.markdown || d?.html || "";
 function offerOf(raw: unknown, fits: (price: ProductHit["price"]) => boolean, { query, sort }: ProductQuery): Offer | null {
   const product = Product.safeParse(raw); if (!product.success) return null;
@@ -65,12 +65,12 @@ function offerOf(raw: unknown, fits: (price: ProductHit["price"]) => boolean, { 
     // The title of a variant is mostly its options in one line. What is more in it has no name, so nobody knows what it is about.
     const more = (variant.data.title ?? "").split(" / ").map((one) => one.replace(data.title, " ").trim()).filter((one) => one && !options.includes(one)), all = [...kinds, ...more.map((label) => ({ of: "", label }))];
     const said = [data.title, ...(variant.data.title ? [variant.data.title] : []), ...options], about = [...new Set([wordsOf(data.description), wordsOf(description)])], promises = promisedBy(data.title, all), its = ofItsKind(data.title, promises), shop = plain(seller?.name ?? "", 60);
-    return [{ id, title, kind: kind || null, shop: shop || host, host, url, price, image: image?.url ?? null,
+    return [{ hit: { id, title, kind: kind || null, shop: shop || host, host, url, price, image: image?.url ?? null }, words: {
       said: [data.title, ...all.flatMap((one) => without(one) ? [] : [one.label, namesFood(one)])].map((name) => besides(name, promises)), kinds: [its.name, ...all.flatMap((one) => optionOfKind(one, its.own, promises, data.title))],
-      contents: about.flatMap((text) => read(ofItsKindIn(text, its.own, promises, data.title))), ...openIn({ said: [...said, ...all.map((one) => alongWith(one, data.title)).filter(Boolean)], query, about, promises, options: [data.title, ...all.map(({ of, label }) => `${of ? `${of}: ` : ""}${label.replace(/\s*[+(]*\s*[$€£]\s?\d.*$/, "")}`)] }) }];
+      contents: about.flatMap((text) => read(ofItsKindIn(text, its.own, promises, data.title))), ...openIn({ said: [...said, ...all.map((one) => alongWith(one, data.title)).filter(Boolean)], query, about, promises, options: [data.title, ...all.map(({ of, label }) => `${of ? `${of}: ` : ""}${label.replace(/\s*[+(]*\s*[$€£]\s?\d.*$/, "")}`)] }), page: () => onPage(data.title, all.flatMap((one) => without(one) ? [] : [one.label, namesFood(one)]).filter(Boolean), about, all.map((one) => alongWith(one, data.title)).filter(Boolean), all.some(ofTheUsual)) } }];
   });
-  const first = offers.find((o) => fits(o.price)) ?? offers[0] ?? null;
-  return sort === "price" && first ? offers.filter((o) => o.price.currency === first.price.currency).reduce((low, o) => o.price.amount < low.price.amount ? o : low, first) : first;
+  const first = offers.find((o) => fits(o.hit.price)) ?? offers[0] ?? null;
+  return sort === "price" && first ? offers.filter((o) => o.hit.price.currency === first.hit.price.currency).reduce((low, o) => o.hit.price.amount < low.hit.price.amount ? o : low, first) : first;
 }
 
 const mostOf = ({ max }: ProductQuery) => max ? Math.round(max.amount * minorUnits(max.currency)) : Infinity;
@@ -105,20 +105,6 @@ async function askShops(query: ProductQuery, country: string | null, fits: (pric
   return { offers, warnings: messages.filter((m) => m.type === "warning").flatMap((m) => { const said = plain(m.content, 300); return said ? `From the shop search: ${said}` : []; }).slice(0, 3) };
 }
 
-/** Why the food rules leave these words out, or null. Only words can be judged: a shop sends no label. */
-function against(said: readonly string[], contents: readonly string[], rules: ShoppingRuleContext, judged = said): string | null {
-  // Vegan cheese is no milk for the rules, and still a cheese for somebody who has cheese on Avoid.
-  const kinds = judged.map(inIt).filter(Boolean), avoided = avoidedIn([...said.map(named), ...kinds, ...contents], rules.avoid?.names ?? []);
-  const [item] = withShoppingRuleMarks([{ name: kinds[0] ?? "", identity: null, sources: [...kinds, ...contents, ...avoided].map((ingredientName) => ({ ingredientName })) }], rules);
-  return item.ruleMark?.reason ?? null;
-}
-
-/** The foods that they may not eat and that a shop often does not name. Not for a food that they only put on Avoid. Of how a person eats, fish is not asked: nobody hides it in pasta, so there only an allergy asks. */
-function askedOf(rules: ShoppingRuleContext) {
-  const eats: ShoppingRuleContext = { ...rules, avoid: { refIds: new Set(), names: new Set(), foodDbIds: new Set() } }, allergy: ShoppingRuleContext = { ...eats, evidence: { status: "ready", preferenceFlags: [], facts: new Map() } };
-  return LEFT_OPEN.filter(({ food }) => against([food], [], food === "fish" || food === "shrimp" ? allergy : eats) !== null);
-}
-
 /** `client` is the one of the signed-in person: their country and their food rules are read with it. */
 export async function findProducts(client: SupabaseClient, userId: string, query: ProductQuery, fetcher: typeof fetch = fetch): Promise<ProductAnswer> {
   if (refused(query.query)) throw new HttpError(422, "not_looked_for", "The app does not look for medicines, weight-loss pills, alcohol or tobacco.");
@@ -132,11 +118,13 @@ export async function findProducts(client: SupabaseClient, userId: string, query
   await enforceRateLimit("products:shops", 5, 1);
   const { max } = query, inTheirMoney = (o: Pick<ProductHit, "price">) => !max || o.price.currency === max.currency;
   const { offers, warnings } = await askShops(query, country, (price) => inTheirMoney({ price }) && price.amount <= mostOf(query), fetcher);
-  const near = offers.filter((o) => inTheirMoney(o) && o.price.amount <= mostOf(query)), other = offers.filter((o) => !inTheirMoney(o));
-  if (max && other.length) warnings.push(`${other.length} not shown: the price is in ${[...new Set(other.map((o) => o.price.currency))].join(" or ")}, so your limit in ${max.currency} says nothing about it.`);
-  const foods = askedOf(rules), fitting = near.filter((o) => against(o.said, o.contents, rules, o.kinds) === null && !foods.some(({ food }) => o.warned.includes(food))), allowed = fitting.filter((o) => !foods.some(({ food }) => o.open.includes(food))), oneCurrency = new Set(allowed.map((o) => o.price.currency)).size < 2;
-  if (query.sort === "price" && oneCurrency) allowed.sort((a, b) => a.price.amount - b.price.amount);
+  const near = offers.filter(({ hit }) => inTheirMoney(hit) && hit.price.amount <= mostOf(query)), other = offers.filter(({ hit }) => !inTheirMoney(hit));
+  if (max && other.length) warnings.push(`${other.length} not shown: the price is in ${[...new Set(other.map(({ hit }) => hit.price.currency))].join(" or ")}, so your limit in ${max.currency} says nothing about it.`);
+  const theirs = askedOf(rules), fitting = near.flatMap(({ hit, words }) => { const verdict = verdictOn(words, theirs); return verdict ? [{ hit, ...verdict }] : []; });
+  const oneCurrency = new Set(fitting.map(({ hit }) => hit.price.currency)).size < 2;
+  if (query.sort === "price" && oneCurrency) fitting.sort((a, b) => a.hit.price.amount - b.hit.price.amount);
   if (query.sort === "price" && !oneCurrency) warnings.push("These prices are in more than one currency, so the cheapest is not always first.");
-  return { products: allowed.slice(0, SHOWN).map(({ said: _said, kinds: _kinds, contents: _contents, open: _open, warned: _warned, ...hit }) => hit), leftOut: near.length - fitting.length, country, warnings,
-    ...(fitting.length > allowed.length ? { unsaid: { count: fitting.length - allowed.length, foods: foods.filter(({ food }) => fitting.some((o) => o.open.includes(food))).map(({ called }) => called) } } : {}) };
+  // What the name clears stands first, then what the shop calls free of it, then what nobody says a word of.
+  const sure = ({ check, promised }: (typeof fitting)[number]) => check === null ? 0 : promised ? 1 : 2;
+  return { products: fitting.sort((a, b) => sure(a) - sure(b)).slice(0, SHOWN).map(({ hit, check }) => check ? { ...hit, check } : hit), leftOut: near.length - fitting.length, country, warnings };
 }

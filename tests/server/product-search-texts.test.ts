@@ -14,11 +14,12 @@ const NO_RULES: ShoppingRuleContext = { profile: EMPTY_PROFILE, avoid: { refIds:
 const allergic = (...avoid_allergens: string[]) => ({ ...NO_RULES, profile: { ...EMPTY_PROFILE, avoid_allergens } }) as ShoppingRuleContext;
 const avoids = (...names: string[]): ShoppingRuleContext => ({ ...NO_RULES, avoid: { refIds: new Set(), names: new Set(names), foodDbIds: new Set() } });
 const client = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { country_code: "US" }, error: null }) }) }) }) } as never;
+/** Without the mark: what gets it is in `product-verdict.test.ts`. */
 const shown = async (who: ShoppingRuleContext, title: string, text = "", options: Record<string, string> = {}) => {
   mocks.rules.mockResolvedValue(who);
   const variant = { id: "v", title: Object.values(options).join(" / ") || undefined, options: Object.entries(options).map(([name, label]) => ({ name, label })), price: { amount: 900, currency: "USD" }, availability: { available: true }, url: "https://www.shop.example/products/p", seller: { name: "Corner Shop", domain: "corner.example" } };
   const body = { jsonrpc: "2.0", id: 1, result: { structuredContent: { products: [{ id: "p", title, description: { html: text }, variants: [variant] }] } } };
-  return (await findProducts(client, "u1", { query: "dinner" }, async () => new Response(JSON.stringify(body)))).products.length > 0;
+  return (await findProducts(client, "u1", { query: "dinner" }, async () => new Response(JSON.stringify(body)))).products.some((one) => !one.check);
 };
 const all = async (want: boolean, who: string, title: string, texts: readonly string[]) => { for (const text of texts) expect(await shown(allergic(who), title, text), `${who} | ${title} | ${text}`).toBe(want); };
 const allOf = async (want: boolean, rows: readonly (readonly [string, string, Record<string, string>])[]) => { for (const [who, title, options] of rows) expect(await shown(allergic(who), title, "", options), `${who} | ${title} | ${JSON.stringify(options)}`).toBe(want); };
