@@ -17,7 +17,10 @@ import { HAS_DB, LOCAL_READY, adminClient, authReq, cronReq, resetRateLimits, ru
 import { createAccountPool } from "../tenancy/_admin-helpers";
 import { BUYER, DAY, fakeStripe, type FakeEvent } from "./fixtures/stripe";
 
-const app = vi.hoisted(() => ({ admin: null as unknown, provider: null as unknown, asked: [] as string[] }));
+const app = vi.hoisted(() => ({ admin: null as unknown, provider: null as unknown, asked: [] as string[],
+  request: new Headers(), later: [] as (() => Promise<void>)[] }));
+vi.mock("next/headers", () => ({ headers: async () => { app.asked.push("headers"); return app.request; } }));
+vi.mock("@/lib/server/after-response", () => ({ afterResponse: (task: () => Promise<void>) => { app.later.push(task); } }));
 vi.mock("@/lib/server/admin", () => ({ adminClient: () => { app.asked.push("database"); return app.admin; } }));
 vi.mock("@/lib/server/billing/stripe", async (original) => ({
   ...(await original<typeof import("@/lib/server/billing/stripe")>()),
@@ -49,6 +52,7 @@ const logged: unknown[][] = [];
 beforeEach(() => {
   resetRateLimits();
   app.asked.length = 0;
+  app.later.length = 0;
   logged.length = 0;
   for (const level of ["log", "info", "warn", "error"] as const) {
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => { logged.push(args); });
@@ -198,12 +202,21 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("a membership", () => {
     expect(await hasPaidFeature(admin, other.id, FEATURE, new Date(me.stripe.now * 1000))).toBe(false);
   });
 
-  it("costs what the public pricing page says, and that page reads no table", async () => {
+  it("costs what the public pricing page says; that page reads no table, and counts the visit after its answer", async () => {
     const me = await person();
     forgetPlanPrices();
     app.asked.length = 0;
-    const page = await PricingPage({ searchParams: Promise.resolve({}) });
-    expect([page.props, app.asked]).toEqual([{ available: true, price: "$10.00 per month", chosen: false }, ["provider"]]);
+    app.request = new Headers(FROM);
+    const campaign = `campaign_${randomUUID().replaceAll("-", "")}`;
+    const visits = () => runSql(`select coalesce(sum(visits), 0) from public.campaign_visits where campaign_ref = '${campaign}'`);
+    const page = await PricingPage({ searchParams: Promise.resolve({ campaign }) });
+    expect([page.props, app.asked]).toEqual([{ available: true, price: "$10.00 per month", chosen: false,
+      back: `?plan=individual&campaign=${campaign}` }, ["headers", "provider"]]);
+    expect([app.later.length, visits()]).toEqual([1, "0"]);
+    try {
+      await app.later[0]();
+      expect([visits(), app.asked]).toEqual(["1", ["headers", "provider", "database"]]);
+    } finally { runSql(`delete from public.campaign_visits where campaign_ref = '${campaign}'`); }
     await me.purchase();
     expect(runSql(`select t.kind || ':' || t.gross_minor || ':' || t.currency from public.billing_transactions t
       join public.billing_customers c on c.id = t.customer_id where c.account_id = '${me.account.id}'`)).toBe("charge:1000:USD");
@@ -545,7 +558,7 @@ describe("with membership off", () => {
       const shown = (async () => page({ params: Promise.resolve({}), searchParams: Promise.resolve({}) }))();
       await expect(shown, file).rejects.toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
     }
-    expect([app.asked, network.mock.calls]).toEqual([[], []]);
+    expect([app.asked, app.later, network.mock.calls]).toEqual([[], [], []]);
   });
 });
 
