@@ -110,18 +110,24 @@ export async function assertMayBuy(admin: SupabaseClient, userId: string): Promi
   }
 }
 
+type Listed<T> = { data: T[] | null; error: { code?: string } | null; count: number | null };
+/** Zero rows are believed only with the database's own count, because the client reports an empty 404 the same way. */
+function listed<T>({ data, error, count }: Listed<T>, step: string): T[] {
+  if (error || !Array.isArray(data) || count !== data.length) throw householdFailed(step, error);
+  return data;
+}
+const COUNTED = { count: "exact" } as const;
+
 /**
  * Whether the account has a household plan that has not ended. Asks the subscriptions themselves: `readMembership`
  * names only one of several, and calls a plan expired once its access ran out, though it may still be charged.
  */
 async function hasOwnPlan(admin: SupabaseClient, userId: string, env: BillingEnv = process.env): Promise<boolean> {
-  const customer = await admin.from("billing_customers").select("id").eq("account_id", userId).maybeSingle();
-  if (customer.error) throw householdFailed("customer read", customer.error);
-  if (!customer.data) return false;
-  const { data, error } = await admin.from("billing_subscriptions").select("mode")
-    .eq("customer_id", customer.data.id).eq("tier", "household").neq("state", "expired");
-  if (error) throw householdFailed("subscription read", error);
-  return data.some((row) => acceptsProviderMode(row.mode === "live", env));
+  const [customer] = listed(await admin.from("billing_customers").select("id", COUNTED).eq("account_id", userId), "customer read");
+  if (!customer) return false;
+  const plans = listed(await admin.from("billing_subscriptions").select("mode", COUNTED)
+    .eq("customer_id", customer.id).eq("tier", "household").neq("state", "expired"), "subscription read");
+  return plans.some((row) => acceptsProviderMode(row.mode === "live", env));
 }
 
 const ownPlan = (message: string) => new HttpError(409, "own_household_plan", message);
@@ -134,9 +140,9 @@ const ownPlan = (message: string) => new HttpError(409, "own_household_plan", me
 export async function assertMayJoin(
   admin: SupabaseClient, userId: string, provider: () => CheckoutProvider, now: Date = new Date(),
 ): Promise<void> {
-  const { data: checkout, error } = await admin.from("billing_checkouts").select("session_ref, expires_at")
-    .eq("user_id", userId).eq("tier", "household").eq("state", "open").maybeSingle();
-  if (error) throw householdFailed("checkout read", error);
+  // The database allows one open checkout for each account.
+  const [checkout] = listed(await admin.from("billing_checkouts").select("session_ref, expires_at", COUNTED)
+    .eq("user_id", userId).eq("tier", "household").eq("state", "open"), "checkout read");
   if (checkout && Date.parse(checkout.expires_at) > now.getTime()) {
     throw ownPlan("You started to buy a household plan. That payment page has to close first, at most a day after you opened it.");
   }
