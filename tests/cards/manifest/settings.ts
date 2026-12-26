@@ -24,6 +24,8 @@ export const SETTINGS_CARDS: CardManifestEntry[] = [
     "is hidden while the account cannot open", "turns the open food list on", "switches back off"),
   c(D + "BackgroundSection.tsx", "BackgroundSection", "components/settings/BackgroundSection.test.tsx", "White on",
     "paints and keeps the choice", "moves with the arrow keys"),
+  c(D + "MembershipCard.tsx", "MembershipCard", "tests/membership/membership-card.test.tsx", "shows nothing", "free plan",
+    "open checkout", "paid", "cancelled", "failed payment", "paused", "ended", "could not load"),
   c(D + "SignOutCard.tsx", "SignOutCard", "tests/cards/sign-out.test.tsx", "default", "unsent notice"),
   c(D + "DeleteAccountCard.tsx", "DeleteAccountCard", "tests/cards/delete-account.test.tsx", "hidden", "explain", "reauth"),
   c("components/ExportCard.tsx", "ExportCard", R0, "default range"),

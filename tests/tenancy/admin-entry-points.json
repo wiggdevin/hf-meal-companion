@@ -500,6 +500,14 @@
     "test": "tests/tenancy/admin-price-book.test.ts",
     "via": "@/app/api/shopping/prices/route"
   },
+  "lib/server/support/intake.ts": {
+    "test": "tests/tenancy/admin-support-cases.test.ts",
+    "via": "@/app/api/feedback/route"
+  },
+  "lib/server/support/restricted.ts": {
+    "test": "tests/tenancy/admin-support-cases.test.ts",
+    "via": "@/lib/server/support/restricted"
+  },
   "lib/server/stores.ts": {
     "test": "tests/tenancy/admin-stores.test.ts",
     "via": "@/app/api/shopping/stores/route"
@@ -557,5 +565,53 @@
   "lib/server/social-store.ts": {
     "test": "tests/tenancy/admin-social.test.ts",
     "via": "@/app/api/social/posts/route"
+  },
+  "app/api/ops/v1/funnel/route.ts": {
+    "test": "tests/tenancy/admin-ops-funnel.test.ts",
+    "via": "@/app/api/ops/v1/funnel/route"
+  },
+  "lib/server/business/attribution.ts": {
+    "test": "tests/tenancy/admin-ops-funnel.test.ts",
+    "via": "@/lib/server/business/attribution"
+  },
+  "lib/server/business/funnel.ts": {
+    "test": "tests/tenancy/admin-ops-funnel.test.ts",
+    "via": "@/app/api/ops/v1/funnel/route"
+  },
+  "app/api/jobs/billing-reconcile/route.ts": {
+    "test": "tests/tenancy/admin-billing-reconcile.test.ts",
+    "via": "@/app/api/jobs/billing-reconcile/route"
+  },
+  "lib/server/billing/ledger.ts": {
+    "test": "tests/tenancy/admin-billing-reconcile.test.ts",
+    "via": "@/app/api/jobs/billing-reconcile/route"
+  },
+  "app/api/ops/v1/commerce/route.ts": {
+    "test": "tests/tenancy/admin-ops-commerce.test.ts",
+    "via": "@/app/api/ops/v1/commerce/route"
+  },
+  "lib/server/delivery/notices.ts": {
+    "test": "tests/tenancy/admin-membership-notices.test.ts",
+    "via": "@/lib/server/delivery/notices"
+  },
+  "lib/server/delivery/suppression.ts": {
+    "test": "tests/tenancy/admin-membership-notices.test.ts",
+    "via": "@/lib/server/delivery/suppression"
+  },
+  "app/api/ops/v1/events/delivery/route.ts": {
+    "test": "tests/tenancy/admin-delivery-events.test.ts",
+    "via": "@/app/api/ops/v1/events/delivery/route"
+  },
+  "lib/server/delivery/callbacks.ts": {
+    "test": "tests/tenancy/admin-delivery-events.test.ts",
+    "via": "@/app/api/ops/v1/events/delivery/route"
+  },
+  "app/api/billing/portal/route.ts": {
+    "test": "tests/tenancy/admin-billing-portal.test.ts",
+    "via": "@/app/api/billing/portal/route"
+  },
+  "lib/server/billing/portal.ts": {
+    "test": "tests/tenancy/admin-billing-portal.test.ts",
+    "via": "@/app/api/billing/portal/route"
   }
 }
