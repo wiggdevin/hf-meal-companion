@@ -36,6 +36,7 @@ export const BACKUP_TABLES: readonly BackupTable[] = [
   table("recipe_consumed_slot_state", "user_id", "local_date", "slot_id"),
   table("recipe_consumed_undo_requests", "user_id", "request_id"),
   table("coach_action_undos"), table("coach_action_receipts"),
+  table("coach_memories", "user_id", "id"), table("coach_memory_settings", "user_id"),
   table("taste_chip_receipts"), table("taste_chip_holds", "user_id", "kind", "key"),
   table("taste_dislike_removals"),
   table("care_points_ledger"), table("care_purchase_receipts", "user_id", "action_id"),
