@@ -27,18 +27,18 @@ export default function TodayTour({ onboardedAt }: { onboardedAt: string | null 
     pending.current = setTimeout(() => {
       pending.current = null;
       if (readTourSeen(account) !== "unseen") return;
-      markTourSeen(account); setOpening((open) => open ?? openWith(null));
+      setOpening((open) => open ?? openWith(null));
     }, AUTO_OPEN_DELAY_MS);
     return () => { cancelPending(); auto.current = false; };
   }, [account, onboardedAt]);
   useEffect(() => {
     const onOpen = (event: Event) => {
       cancelPending();
-      if (account) markTourSeen(account);
       setOpening(openWith((event as CustomEvent<TourOpenDetail>).detail?.origin ?? null));
     };
     window.addEventListener(TOUR_OPEN_EVENT, onOpen);
     return () => window.removeEventListener(TOUR_OPEN_EVENT, onOpen);
-  }, [account]);
-  return <TourLayer opening={opening} onClose={() => { if (account) markTourSeen(account); setOpening(null); }} />;
+  }, []);
+  // Seen when it is on the screen, not when it is asked for: its file may not load, and then the next visit opens it.
+  return <TourLayer opening={opening} onShown={() => { if (account) markTourSeen(account); }} onClose={() => setOpening(null)} />;
 }

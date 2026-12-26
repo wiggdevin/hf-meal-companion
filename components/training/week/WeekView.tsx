@@ -4,7 +4,8 @@ import { Bike } from "lucide-react";
 import { Icon } from "@/components/jados/Kit";
 import Button from "@/components/ui/Button";
 import { MONTHS, shiftCalendarDay, weekdayIndex, WEEKDAYS } from "@/lib/today/calendar";
-import { daysBetween, type DayCard } from "@/lib/training/week-calendar";
+import { daysBetween } from "@/lib/training/plan-slots";
+import type { DayCard } from "@/lib/training/week-calendar";
 import { MovementArt } from "../ui";
 
 const weekday = (date: string) => WEEKDAYS[weekdayIndex(date)].slice(0, 3);

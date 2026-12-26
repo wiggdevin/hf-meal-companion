@@ -37,6 +37,8 @@ const EXEMPT: Record<string, Partial<Record<Property, string>>> = {
     rateLimit: "One signature check on a capped body before any database call; a limit would drop genuine bounces and complaints." },
   "app/api/health/oura/callback/route.ts": {
     identity: "Oura redirects here, without our account header: the signed-in session must match the account of the single-use oauth_states row; limited per IP." },
+  "app/api/shopping/kroger/callback/route.ts": {
+    identity: "Kroger redirects here, without our account header: the signed-in session must match the account in the sealed, 10-minute HttpOnly cart cookie bound to state; used once; limited per IP." },
   "app/auth/callback/route.ts": {
     identity: "Magic-link landing: the one-time code in the URL is the credential, exchanged for a session; limited per IP." },
   "app/api/foods/world/invitation/route.ts": { rateLimit: "A short per-account read behind the session; no model call, no fan-out." },

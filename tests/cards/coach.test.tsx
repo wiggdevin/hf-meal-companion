@@ -21,7 +21,7 @@ import type { CoachSuggestion as Suggestion } from "@/lib/coach/types";
 import type { SanityAnnotation } from "@/lib/log/sanity-types";
 import { clickBtn, has, noop, qBtn } from "./_kit";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ back: noop, push: noop, replace: noop }) }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/coach", useRouter: () => ({ back: noop, push: noop, replace: noop }) }));
 afterEach(cleanup);
 
 const ACTION = { kind: "log_water", ml: 250, actionId: "a-1", flagged: [] } as unknown as CoachAction;

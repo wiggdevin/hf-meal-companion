@@ -734,6 +734,108 @@
   {
     "ok": true,
     "data": {
+      "actionId": "a43",
+      "flagged": [],
+      "kind": "set_reminder",
+      "text": "Take the chicken out",
+      "time": "17:00",
+      "date": "2026-09-18"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a44",
+      "flagged": [],
+      "kind": "set_reminder",
+      "text": "Stretch",
+      "time": "08:00",
+      "weekdays": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a45",
+      "flagged": [],
+      "kind": "set_reminder",
+      "text": "Stretch",
+      "time": "09:00",
+      "weekdays": [
+        0
+      ],
+      "was": {
+        "id": "3f1b1a2c-0000-4000-8000-000000000777",
+        "text": "Stretch",
+        "time": "08:00",
+        "date": null,
+        "days": [
+          1,
+          3
+        ],
+        "zone": "UTC"
+      }
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a46",
+      "flagged": [],
+      "kind": "delete_reminder",
+      "reminders": [
+        {
+          "id": "3f1b1a2c-0000-4000-8000-000000000777",
+          "text": "Stretch",
+          "time": "08:00",
+          "date": null,
+          "days": [
+            1,
+            3
+          ],
+          "zone": "UTC"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a47",
+      "flagged": [],
+      "kind": "delete_reminder",
+      "reminders": [
+        {
+          "id": "3f1b1a2c-0000-4000-8000-000000000777",
+          "text": "Stretch",
+          "time": "08:00",
+          "date": null,
+          "days": [
+            1,
+            3
+          ],
+          "zone": "UTC"
+        },
+        {
+          "id": "3f1b1a2c-0000-4000-8000-000000000777",
+          "text": "Take the chicken out",
+          "time": "08:00",
+          "date": "2026-09-18",
+          "days": null,
+          "zone": "UTC"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
       "actionId": "r1",
       "flagged": [],
       "kind": "log_meal",

@@ -73,16 +73,19 @@ describe("the lane table (Phase 13 §3)", () => {
     const nonModels = new Set([
       "America/Denver", "America/Los_Angeles", "America/New_York", "n/a", "docs/evals", "docs/features.md",
       "supabase/migrations", "tools/call", "tools/list", "io.modelcontextprotocol/protocolVersion",
-      "io.modelcontextprotocol/clientInfo", "io.modelcontextprotocol/clientCapabilities", "application/json", "application/pdf", "application/x-ndjson",
+      "io.modelcontextprotocol/clientInfo", "io.modelcontextprotocol/clientCapabilities", "application/json", "application/octet-stream", "application/pdf", "application/x-ndjson",
       "application/x-www-form-urlencoded", "audio/aac", "audio/mp4", "audio/mpeg", "audio/wav", "image/gif", "image/jpeg",
       "image/png", "image/webp", "text/calendar", "text/csv", "text/event-stream", "text/plain",
       "video/mp4", "video/quicktime", "video/webm",
     ]);
+    /** "Asia/Kolkata" has the shape of a model id. */
+    const isTimeZone = (l: string) => { try { new Intl.DateTimeFormat("en", { timeZone: l }); return true; } catch { return false; } };
+    expect(["meta-llama/llama-3", "mistralai/mistral-small", "x-ai/grok-4"].some(isTimeZone)).toBe(false);
     const allowed = ["lib/ai/lanes.ts", "lib/ai/models.ts", "lib/foods/facet-thresholds.ts"];
     expect(["app", "lib", "components"].flatMap(codeFiles)
       .filter((f) => !allowed.includes(f) && MODEL_ID.test(stripComments(f)))).toEqual([]);
     expect(["app", "lib", "components", "scripts"].flatMap(codeFiles)
-      .filter((f) => f !== "lib/ai/lanes.ts" && stringLiterals(f).some((l) => VENDOR_MODEL.test(l) && !nonModels.has(l))))
+      .filter((f) => f !== "lib/ai/lanes.ts" && stringLiterals(f).some((l) => VENDOR_MODEL.test(l) && !nonModels.has(l) && !isTimeZone(l))))
       .toEqual([]);
     expect(stripComments("lib/ai/models.ts").replace(/PRICE_PER_MILLION_TOKENS[\s\S]*?\n\};/, "")).not.toMatch(MODEL_ID);
   }, 20_000);

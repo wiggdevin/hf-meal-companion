@@ -15,6 +15,8 @@ describe("chat-scope and inertOutside", () => {
     expect([pageForPath("/foods/123"), pageForPath("/foodstuff"), scopeLabel({ kind: "page", page: "today", date: "2026-10-04" }),
       scopeLabel({ kind: "global" }), localIsoDate(new Date(2026, 0, 5, 23, 30))])
       .toEqual(["foods", null, "On Today", "Whole app", "2026-01-05"]);
+    expect(["/shop", "/shop/item", "/foods", "/shopping", null].map((path) => scopeLabel({ kind: "page", page: "foods" }, path)))
+      .toEqual(["On Shop", "On Shop", "On Foods", "On Foods", "On Foods"]);
     document.body.innerHTML = `<div id="page"><main id="main"></main></div><div id="already" inert></div>
       <div id="wrap"><div id="overlay"></div><span id="sibling"></span></div><nav id="dock"></nav>`;
     const id = (s: string) => document.getElementById(s)!, release = inertOutside([id("overlay"), id("dock")]);

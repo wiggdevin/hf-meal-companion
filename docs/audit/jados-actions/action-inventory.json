@@ -1988,6 +1988,56 @@
       "offlineBehaviour": "Refused when the food rules cannot be read; else a plan_days op per date in the IDB outbox",
       "existingTest": "tests/coach/plan-meals-action.test.ts, tests/coach/plan-meals-phone.test.ts",
       "authorityClass": "confirm current preview"
+    },
+    {
+      "id": "ACT-080",
+      "description": "Set a reminder that the person asks for, at one moment or on days of every week, or change one",
+      "ownerModule": "app/api/reminders/route.ts:1",
+      "entryPoints": {
+        "ui": "components/settings/RemindersView.tsx:1 -> lib/reminders/phone.ts:1 -> POST /api/reminders",
+        "dash": "lib/coach/actions/set-reminder.ts:1 -> lib/coach/apply-reminder.ts:1",
+        "mcp": "none",
+        "native": "none"
+      },
+      "dashActionKinds": ["set_reminder"],
+      "dashInteractiveBlocks": [],
+      "mcpTools": [],
+      "accountScopeAndAuth": "requireUser (app/api/reminders/route.ts:1); reminder_set for the service role with the account of the session",
+      "requiredInputs": "text (1-140), time (HH:MM), date or weekdays, zone",
+      "preview": "none",
+      "confirmation": "none (direct request only: lib/server/coach-turn/reminder-gate.ts:1 drops one that nobody asked for, words that nobody said and a moment that is over)",
+      "idempotencyKey": "yes (the id of the reminder is the id of the action)",
+      "revisionOrStalenessCheck": "none",
+      "undo": "yes (lib/coach/apply-reminder.ts:1 undoSetReminder -> DELETE /api/reminders, or the reminder as it was)",
+      "policyOrAllergyCheckAtExecution": "none (their own words only)",
+      "offlineBehaviour": "Requires network",
+      "existingTest": "tests/coach/reminder-gate.test.ts, tests/coach/reminder-turn.test.ts, tests/coach/reminder-apply.test.ts",
+      "authorityClass": "direct request"
+    },
+    {
+      "id": "ACT-081",
+      "description": "Delete reminders that the person names",
+      "ownerModule": "app/api/reminders/route.ts:1",
+      "entryPoints": {
+        "ui": "components/settings/RemindersView.tsx:1 -> lib/reminders/phone.ts:1 -> DELETE /api/reminders",
+        "dash": "lib/coach/actions/delete-reminder.ts:1 -> lib/coach/apply-reminder.ts:1",
+        "mcp": "none",
+        "native": "none"
+      },
+      "dashActionKinds": ["delete_reminder"],
+      "dashInteractiveBlocks": [],
+      "mcpTools": [],
+      "accountScopeAndAuth": "requireUser (app/api/reminders/route.ts:1); the delete names the account of the session",
+      "requiredInputs": "the ids of reminders of this account",
+      "preview": "none",
+      "confirmation": "none (direct request only: lib/server/coach-turn/reminder-gate.ts:1 keeps what nobody asked to go, and every day when they spoke of one day)",
+      "idempotencyKey": "yes (a second delete of the same id removes nothing)",
+      "revisionOrStalenessCheck": "none",
+      "undo": "yes (lib/coach/apply-reminder.ts:1 undoDeleteReminder sets them again)",
+      "policyOrAllergyCheckAtExecution": "none",
+      "offlineBehaviour": "Requires network",
+      "existingTest": "tests/coach/reminder-gate.test.ts, tests/coach/reminder-turn.test.ts, tests/coach/reminder-apply.test.ts",
+      "authorityClass": "direct request"
     }
   ],
   "readOnlyMcpTools": [

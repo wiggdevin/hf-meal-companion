@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   authListeners: [] as ((event: string, session: { user: { id: string } } | null) => void)[],
   getSession: vi.fn(async () => ({ data: { session: { user: { id: "owner-a" } } } })),
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ back: vi.fn(), replace: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/coach", useRouter: () => ({ back: vi.fn(), replace: vi.fn() }) }));
 vi.mock("@/lib/supabase/client", () => ({ browserClient: () => ({ auth: { getSession: mocks.getSession,
   onAuthStateChange: (l: (e: string, s: { user: { id: string } } | null) => void) => {
     mocks.authListeners.push(l); return { data: { subscription: { unsubscribe: vi.fn() } } };

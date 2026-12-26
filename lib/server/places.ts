@@ -162,6 +162,25 @@ export async function geocodePlace(q: string, country: string, deps: PlacesDeps 
   cache?.set(key, place);
   return place;
 }
+const ReverseHit = z.object({ address: z.object({ country_code: z.string().optional(), "ISO3166-2-lvl4": z.string().optional() }).passthrough() }).passthrough();
+/** The two letters of the US state at a point ("CO"), "outside" in another country, or null when the map does not say. */
+export async function usStateAt(latIn: number, lonIn: number, deps: PlacesDeps = {}): Promise<string | null> {
+  if (!validPoint(latIn, lonIn)) throw new HttpError(400, "bad_request", "Check the map point.");
+  const agent = requireAgent(deps), lat = round2(latIn), lon = round2(lonIn), cache = cacheOf(deps), key = `state|${lat}|${lon}`;
+  const cached = cache?.get<string>(key);
+  if (cached) return cached;
+  await appSlot("nominatim", deps.sleep ?? wait, deps.now);
+  // Zoom 5 is the state: nothing finer is asked for.
+  const params = new URLSearchParams({ format: "jsonv2", lat: String(lat), lon: String(lon), zoom: "5", addressdetails: "1" });
+  const body = await withBudget(deps.nominatimMs ?? NOMINATIM_BUDGET_MS, (signal) =>
+    upstream("nominatim", deps.fetch ?? fetch, `${NOMINATIM_ORIGIN}/reverse?${params.toString()}`, {
+      method: "GET", headers: { "user-agent": agent, accept: "application/json", "accept-language": "en" },
+    }, signal));
+  const hit = ReverseHit.safeParse(body), address = hit.success ? hit.data.address : null;
+  const state = !address?.country_code ? null : address.country_code !== "us" ? "outside" : /^US-([A-Z]{2})$/.exec(address["ISO3166-2-lvl4"] ?? "")?.[1] ?? null;
+  if (state) cache?.set(key, state);
+  return state;
+}
 /** The big-box names are grocery stores in North America. Elsewhere, Target sells clothes and home goods. */
 export const storesQuery = (lat: number, lon: number, radius: number): string =>
   `[out:json][timeout:8];(nwr["shop"~"^(${GROCERY_SHOPS.join("|")})$"]["name"](around:${radius},${lat},${lon});`

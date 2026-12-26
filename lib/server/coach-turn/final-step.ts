@@ -29,9 +29,12 @@ import { asksTime, claimsFree, doubtsFree, LOOK_FIRST, READ_FIRST, withoutFree, 
 import type { TurnKit } from "@/lib/server/coach-turn/kit";
 import { scanReply, type ModelEnv, type ModelState } from "@/lib/server/coach-turn/model-state";
 import { validatedBlocks } from "@/lib/server/coach-turn/outcome";
+import { besideReminders } from "@/lib/server/coach-turn/reminder-beside";
+import { remindsHere, settleReminders } from "@/lib/server/coach-turn/reminder-gate";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { judgeUnderRules, needsStamp } from "@/lib/server/rules-stamp";
-import { besideCalendar, CALENDAR_CORRECTION, CALENDAR_READY, calendarLine, doubtsCalendar } from "@/lib/server/coach-turn/calendar-claim";
+import { remindersOn } from "@/lib/server/vapid";
+import { besideCalendar, CALENDAR_READY, calendarCorrection, calendarLine, doubtsCalendar, leftOut } from "@/lib/server/coach-turn/calendar-claim";
 import { claimsPlanChange, hasWorkout, mayMeanThePlan } from "@/lib/server/coach-turn/plan-claim";
 import { besidePost, CARD_CORRECTION, claimsPosted, NOT_POSTED, ON_THE_CARD, POST_CORRECTION, postReady } from "@/lib/server/coach-turn/post-claim";
 import { besideProducts, BUY_CORRECTION, claimsBought, doubtsBuy, namesPrice, NO_PRICE, NOT_BOUGHT, ON_SHOP_CARD, withoutBuying } from "@/lib/server/coach-turn/buy-claim";
@@ -55,20 +58,28 @@ export async function settleFinalStep(
   const { profile, turnAbort, turnPorts } = kit, { context } = env;
   const recipeWidget = req.surface === "recipes";
   if (recipeWidget && finalStep.actions?.length) finalStep.actions = [];
-  let scopeDropped: string | null = null; const asks = wishes(askedFor(finalStep.actions ?? [], kit.blocks.today));
+  let scopeDropped: string | null = null, reminderDropped = false; const asks = wishes(askedFor(finalStep.actions ?? [], kit.blocks.today));
   if (req.scope && finalStep.actions) {
     // Each mark on its own: one action can name the meal of this card and another one.
     const each = marksFirst(finalStep.actions), kept = actionsInScope(each, req.scope);
     if (kept.length < each.length) scopeDropped = scopeDropNotice(kept.length > 0);
+    reminderDropped = each.some((a) => a.kind === "set_reminder" && !kept.includes(a));
     finalStep.actions = kept;
   }
+  if (!reminderDropped && await settleReminders(turn, env, state, finalStep, round < TURN_LIMITS.maxToolCalls) === "retry") return "retry";
   if (round < TURN_LIMITS.maxToolCalls && needsRefusalCorrection({
     text: finalStep.text, actionCount: (finalStep.actions ?? []).length,
     answeredToolCalls: state.toolCalls.filter((c) => c.ok || !(c.error ?? "").startsWith(INVALID_ARGS_PREFIX)).length,
     ask: env.intent, alreadyCorrected: state.refusalCorrectionRequested,
   })) { state.refusalCorrectionRequested = true; state.transcript.push(REFUSAL_CORRECTION); return "retry"; }
   const post = state.blocks.find((b) => b.kind === "post_draft"), cardShown = state.blocks.some((b) => b.kind === "calendar_events");
-  const talk = { said: turn.question, before: env.lastCoachMessage, card: env.calendarCard, acted: Boolean(finalStep.actions?.length) }, said = sanitiseReply(finalStep.text), line = calendarLine(said, talk);
+  const vouched = remindsHere(turn.question, cardShown, finalStep.actions), reminds = vouched || remindersOn();
+  // "Put dinner in my calendar and remind me at 5": the reminder says nothing about the dinner.
+  const beside = vouched ? besideReminders(turn.question) : turn.question, both = beside !== turn.question;
+  const talk = { said: beside, before: env.lastCoachMessage, card: env.calendarCard, acted: finalStep.actions?.some((a) => !both || (a.kind !== "set_reminder" && a.kind !== "delete_reminder")) || (!both && state.reminderRefused !== null), reminds, vouched };
+  // Our own line about the reminder is true, so it stands apart from what is checked here.
+  const whole = sanitiseReply(finalStep.text), ours = (vouched && (state.reminderSaid ?? state.reminderRefused)) || "", own = ours && whole.endsWith(ours) ? ours : "", said = whole.slice(0, whole.length - own.length).trim();
+  const line = calendarLine(said, talk) ?? (both && !said ? leftOut(talk) : null);
   const free: FreeTalk = { ...env.calendar, today: turn.clock.date, said: turn.question, read: state.busyDays };
   const noLook = !state.busyDays.length && state.toolCalls.some((c) => c.name === "get_busy_times");
   if (round < TURN_LIMITS.maxToolCalls) {
@@ -76,12 +87,12 @@ export async function settleFinalStep(
     const justWorkout = line === null && hasWorkout(said, turn.question) && !/calend|agenda|remind|schedul|event/i.test(`${turn.question} ${said}`);
     // Both checks ask in one go, so that an answer that both doubt costs one more try.
     const calendar = !cardShown && !post && !justWorkout && !state.calendarCorrectionRequested && doubtsCalendar(said, talk), madeUp = claimsFree(said, free), time = !noLook && !state.freeCorrectionRequested && (madeUp || doubtsFree(said, free));
-    if (calendar) { state.calendarCorrectionRequested = true; state.transcript.push(CALENDAR_CORRECTION); }
+    if (calendar) { state.calendarCorrectionRequested = true; state.transcript.push(calendarCorrection(reminds)); }
     if (time) { state.freeCorrectionRequested = true; state.transcript.push(madeUp || free.state !== "connected" ? LOOK_FIRST : READ_FIRST); }
     if (calendar || time) return "retry";
   }
-  if (cardShown) finalStep.text = besideCalendar(said, talk, CALENDAR_READY);
-  else if (!post && line) finalStep.text = besideCalendar(said, talk, line);
+  if (cardShown) finalStep.text = [besideCalendar(said, talk, CALENDAR_READY), own].filter(Boolean).join(" ");
+  else if (!post && line) finalStep.text = [besideCalendar(said, talk, line), own].filter(Boolean).join(" ");
   if (post) { finalStep.text = besidePost(sanitiseReply(finalStep.text), turn.question, postReady(post)); finalStep.suggestions = []; }
   else if (!cardShown && claimsPosted(sanitiseReply(finalStep.text), { said: turn.question, before: env.lastCoachMessage, card: env.postCard })) {
     if (round < TURN_LIMITS.maxToolCalls && !state.postCorrectionRequested) { state.postCorrectionRequested = true; state.transcript.push(env.postCard ? CARD_CORRECTION : POST_CORRECTION); return "retry"; }
@@ -115,7 +126,7 @@ export async function settleFinalStep(
     loggedNames, groundedLogged, pendingActions);
   const groundedFinal = await beforeDeadline(async () => {
     const grounded = await groundAndExpandActions(userId, pendingActions, profile, {
-      searchFoods: turnPorts.searchFoods, newActionId: newId, training: { plan: req.trainingPlan, today: kit.blocks.today },
+      searchFoods: turnPorts.searchFoods, newActionId: newId, knownReminders: env.reminders, training: { plan: req.trainingPlan, today: kit.blocks.today },
       clock: { now: new Date(turn.clock.now), tz: turn.clock.tz },
       workoutsOn: async (uid, date) => (await import("@/lib/server/workouts")).listWorkouts(client, uid, date, date),
       loggedFoods: async (uid, entryId) => (await import("@/lib/server/logged-foods")).loggedFoods(client, uid, entryId),

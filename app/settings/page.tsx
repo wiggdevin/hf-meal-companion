@@ -20,6 +20,7 @@ import MacroList from "@/components/settings/MacroList";
 import MembershipCard from "@/components/settings/MembershipCard";
 import NoticeTurn, { SheetOpen } from "@/components/settings/NoticeTurn";
 import OwnNumbers from "@/components/settings/OwnNumbers";
+import RemindersRow from "@/components/settings/RemindersRow";
 import ScheduleSection from "@/components/settings/ScheduleSection";
 import SettingsRow from "@/components/settings/SettingsRow";
 import SignOutCard from "@/components/settings/SignOutCard";
@@ -95,6 +96,7 @@ export default function SettingsPage() {
           <SignOutCard /><DeleteAccountCard />
         </div>
       </SettingsRow>
+      <RemindersRow />
     </div></CardFrame>
     <MembershipCard /><Household />
     <NoticeTurn message={saveError}><ActionFeedbackToast notice={saveError ? { tone: "error", message: saveError } : null} onDismiss={state.clearSaveError} /></NoticeTurn>

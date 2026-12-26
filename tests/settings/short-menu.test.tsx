@@ -19,6 +19,8 @@ vi.mock("@/components/Onboarding/OnboardingFlow", () => ({
   default: ({ offerDevice, onFinished }: { offerDevice: boolean; onFinished: () => void }) =>
     <div role="dialog" aria-label={`Your profile, ${offerDevice ? "with" : "without"} a second dialog`}><button onClick={onFinished}>Done</button></div>,
 }));
+const asked = vi.hoisted(() => ({ answer: null as unknown }));
+vi.mock("@/components/settings/use-reminders", () => ({ useReminders: () => asked }));
 vi.mock("@/lib/supabase/client", () => ({ browserClient: () => ({ auth: { getSession: async () => ({ data: { session: null } }) } }) }));
 const day = (kcal: number) => ({ kcal, protein: 150, carbs: 200, fat: 70 });
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
@@ -140,6 +142,12 @@ describe("the page", () => {
     await open(READY); expect(screen.queryByText("Training days")).toBeNull();
     fireEvent.click(button(/^Body & targets/)); expect(screen.getByText("Training days")).toBeTruthy();
     fireEvent.click(button(/^Body & targets/)); expect(screen.getByText("Training days")).toBeTruthy();
+  });
+  it("has the way to the reminders as its last line, so no other line moves when the server has answered", async () => {
+    asked.answer = { key: "k", reminders: [] };
+    try { await open(READY); const link = screen.getByRole("link", { name: /^Reminders/ });
+      expect([link.getAttribute("href"), button(/^Account/).compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING, link.closest("section[id]")]).toEqual(["/settings/reminders", 4, null]);
+    } finally { asked.answer = null; }
   });
   it("keeps the way back to the plan while the targets cannot be loaded", async () => {
     await open({ ...READY, targetsStatus: "failed", trainingResolved: null, restResolved: null, anyPinned: true });

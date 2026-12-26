@@ -1,4 +1,4 @@
-/** Coach turn orchestrator: flag -> replay -> budget -> deflection -> recall -> health gate -> fast path -> loop -> finish. */
+/** Coach turn orchestrator: flag -> replay -> budget -> list of reminders -> deflection -> recall -> health gate -> fast path -> loop -> finish. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { generateStructured } from "@/lib/ai/adapter";
 import { coachTurnPayload } from "@/lib/ai/gemini-payloads";
@@ -11,7 +11,7 @@ import type { CoachTurnRequest, CoachTurnResponse } from "@/lib/coach/types";
 import { HttpError } from "@/lib/server/auth";
 import { historySynthesisPrompt, historySynthesisSchema } from "@/lib/server/coach-history-recall";
 import { runAttachment } from "@/lib/server/coach-turn/attachment";
-import { deflect } from "@/lib/server/coach-turn/deflect";
+import { medicineReply, whoAnswers } from "@/lib/server/coach-turn/deflect";
 import { runFastPath } from "@/lib/server/coach-turn/fast-path";
 import { finish } from "@/lib/server/coach-turn/finish";
 import { recallHistory } from "@/lib/server/coach-turn/history-recall";
@@ -20,6 +20,7 @@ import { armTurn } from "@/lib/server/coach-turn/kit";
 import { prepareModelTurn } from "@/lib/server/coach-turn/model-context";
 import { runModelLoop } from "@/lib/server/coach-turn/model-loop";
 import { newModelState } from "@/lib/server/coach-turn/model-state";
+import { listReminders } from "@/lib/server/coach-turn/reminder-list";
 import { modelReply } from "@/lib/server/coach-turn/reply";
 import { openTurn, passHealthGate, startTurn } from "@/lib/server/coach-turn/setup";
 import type { CoachModel, StageDeps, Turn } from "@/lib/server/coach-turn/types";
@@ -61,12 +62,20 @@ export async function runTurn(
   const opened = await openTurn(turn);
   if (opened.kind === "replay") return opened.response;
   const { turn: open, started } = opened;
-  const deflected = deflect(open); if (deflected) return finish(open, deflected);
-  const recalled = await recallHistory(open, started, model); if (recalled) return finish(open, recalled);
+  const listed = await listReminders(open); if (listed) return finish(open, listed);
+  const answers = await whoAnswers(open, started), medicine = answers === "lines";
+  if (typeof answers !== "string") return finish(open, answers);
+  const recalled = medicine ? null : await recallHistory(open, started, model); if (recalled) return finish(open, recalled);
   const kit = armTurn(open, await passHealthGate(open, started)), intent = await readIntent(open, started);
-  const fast = await runFastPath(open, kit, intent); if (fast.kind !== "miss") return finish(open, fast);
+  const fast = medicine ? { kind: "miss" as const, intentReason: intent.intentReason, preGroundMs: 0 } : await runFastPath(open, kit, intent);
+  if (fast.kind !== "miss") return finish(open, fast);
   const { env, transcript } = await prepareModelTurn(open, kit, intent, fast.intentReason);
   const state = newModelState(transcript, fast.preGroundMs);
+  if (medicine) {
+    // Nobody reads what the model writes about a medicine, so no preview of it goes out either.
+    await runModelLoop({ ...open, deps: { ...open.deps, draft: undefined } }, kit, env, state, model);
+    return finish(open, medicineReply(open.question, state));
+  }
   await runModelLoop(open, kit, env, state, model);
   return finish(open, await modelReply(open, kit, env, state, intent));
 }

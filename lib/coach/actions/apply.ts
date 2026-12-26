@@ -75,6 +75,14 @@ const BINDINGS: Bindings = {
     apply: (a, ctx) => online((m, acc) => m.applySetShoppingFocus(a, { account: acc }), ctx.account),
     undo: (t) => online((m, acc) => m.undoSetShoppingFocus(t, acc)),
   },
+  set_reminder: {
+    apply: (a, ctx) => online((m, acc) => m.applySetReminder(a, { ...ctx, account: acc }), ctx.account),
+    undo: (t) => online((m, acc) => m.undoSetReminder(t, acc)),
+  },
+  delete_reminder: {
+    apply: (a, ctx) => online((m, acc) => m.applyDeleteReminder(a, { ...ctx, account: acc }), ctx.account),
+    undo: (t) => online((m, acc) => m.undoDeleteReminder(t, acc)),
+  },
   log_gut: { apply: applyLogGut, undo: undoLogGut },
   move_workout: { apply: applyMoveWorkout, undo: undoMoveWorkout },
   change_exercises: { apply: applyChangeExercises, undo: undoChangeExercises },

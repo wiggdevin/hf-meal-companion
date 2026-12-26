@@ -11,9 +11,11 @@ vi.mock("@/lib/recipe-access-client", () => ({ useRecipeAccess: () => h.access }
 vi.mock("@/components/HeaderAvatar", () => ({ default: () => <a href="/settings">Profile</a> }));
 vi.mock("@/components/ShoppingRoot", async () => {
   const React = await import("react");
-  return { default: function Shopping({ sheet, onSheet }: { sheet: string | null; onSheet: (next: string | null) => void }) {
+  return { default: function Shopping({ sheet, onSheet, kroger, back, onBackSeen }: { sheet: string | null; onSheet: (next: string | null) => void;
+    kroger: boolean; back: { result: string; count: number } | null; onBackSeen: () => void }) {
     React.useEffect(() => { h.mounts++; }, []);
-    return <div data-testid="shopping" data-sheet={sheet ?? ""}><button type="button" onClick={() => onSheet(null)}>Close sheet</button></div>;
+    return <div data-testid="shopping" data-sheet={sheet ?? ""} data-kroger={String(kroger)} data-back={back ? `${back.result} ${back.count}` : ""}>
+      <button type="button" onClick={() => onSheet(null)}>Close sheet</button><button type="button" onClick={onBackSeen}>Seen</button></div>;
   } };
 });
 import ShopView from "@/app/shop/ShopView";
@@ -109,6 +111,15 @@ describe("Shop", () => {
   it("opens the kitchen from /shop#kitchen, where Today sends a person with nothing at home yet", () => {
     window.history.replaceState(null, "", "/shop#kitchen"); render(<ShopView />); expect(openSheet()).toBe("kitchen");
     fireEvent.click(screen.getByRole("button", { name: "Close sheet" })); expect([openSheet(), window.location.hash]).toEqual(["", ""]);
+  });
+
+  it("says once how the trip to Kroger ended, and leaves nothing of it in the address", () => {
+    const root = () => screen.getByTestId("shopping").dataset;
+    window.history.replaceState(null, "", "/shop?kroger=added&count=12"); render(<ShopView kroger />);
+    expect([root().back, root().kroger, window.location.pathname + window.location.search]).toEqual(["added 12", "true", "/shop"]);
+    fireEvent.click(screen.getByRole("button", { name: "Seen" })); expect(root().back).toBe(""); cleanup();
+    window.history.replaceState(null, "", "/shop?kroger=other&x=1"); render(<ShopView />);
+    expect([root().back, root().kroger, window.location.search]).toEqual(["", "false", "?kroger=other&x=1"]);
   });
 
   it("gives the keyboard back to More when a sheet opens from the menu", () => {

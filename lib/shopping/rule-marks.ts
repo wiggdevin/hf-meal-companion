@@ -15,7 +15,8 @@ import { OFFERED_NAME } from "./name-key";
 import { rawPurchaseName } from "./purchase-form";
 import type { IngredientIdentity, ShoppingLine } from "./types";
 
-export type ShoppingAvoid = { refIds: ReadonlySet<string>; names: ReadonlySet<string>; foodDbIds: ReadonlySet<string> };
+/** `said` holds the avoided foods' whole names: "Nuts, almonds", where `names` holds only "nuts". */
+export type ShoppingAvoid = { refIds: ReadonlySet<string>; names: ReadonlySet<string>; foodDbIds: ReadonlySet<string>; said?: readonly string[] };
 export type ShoppingEvidence = { status: "unavailable" } | { status: "ready"; preferenceFlags: readonly PolicyPreferenceFlag[]; facts: ReadonlyMap<string, SuggestionFoodEvidence> };
 export type ShoppingRuleContext = { profile: ConstraintProfile | null; avoid: ShoppingAvoid | null; evidence: ShoppingEvidence };
 export const UNAVAILABLE_CONTEXT: ShoppingRuleContext = { profile: null, avoid: null, evidence: { status: "unavailable" } };
