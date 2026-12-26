@@ -2,6 +2,8 @@
 
 Status: saved, not chosen. Direction A (Floodlight) is the pick; its prototype is in `../../2026-12-26-floodlight/`. These screens stay as they are.
 
+Known issue: on `dash-voice` the first sample word fades in, so the contrast check reads it as too faint for a moment. The Astra audit's notes on this direction were built into Floodlight, not here.
+
 Every screen of JADOS in the Top Shelf direction, in one page you can click through. It is a design file. No app code is used or changed.
 
 Open `../index.html` from this checkout, or build a single file that works anywhere with `--inline`. The left side lists every screen. On a phone the prototype fills the screen.
