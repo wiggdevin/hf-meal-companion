@@ -27,6 +27,7 @@ const NOT_COOKIE: Record<string, string> = {
   "app/api/health/route.ts": "uptime probe: no session, no user data",
   "app/api/health/ingest/route.ts": "per-source bearer token (health-tokens)",
   "app/api/health/oura/callback/route.ts": "OAuth redirect: signed-in session bound to its oauth_states row",
+  "app/api/shopping/kroger/callback/route.ts": "OAuth redirect: signed-in session bound to its sealed cart cookie and state",
   "app/api/ops/metrics/route.ts": "internal ops metrics: OPS_METRICS_TOKEN bearer",
   "app/api/mcp/route.ts": "per-user personal access token (bearer)",
   "app/api/warm/route.ts": "foreground warm ping: no session, no db read",

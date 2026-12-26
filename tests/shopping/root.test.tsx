@@ -7,6 +7,7 @@ import ShoppingRoot from "@/components/ShoppingRoot";
 import type { WeekFlowProps } from "@/components/shopping/flow/WeekFlow";
 import { ShoppingRequestFailed, ShoppingStaleRevision } from "@/lib/shopping-client";
 import { localToday } from "@/lib/shopping/labels";
+import type { CartReturn } from "@/lib/shopping/kroger/cart-result";
 import { removeStore } from "@/lib/shopping/stores-client";
 import { SHOPPING_COMING_SOON } from "@/lib/recipe-pilot-copy";
 import { addDays } from "@/lib/recipes-hub/put-in-meal";
@@ -277,10 +278,10 @@ describe("where new foods go, and the store of the list", () => {
   });
   describe("while the list for the foods is read first", () => {
     const later = mkPeriod("p5", d(9), d(15), "Later"), week = { period: WEEK, lines: [item("Oats")], readComplete: true }, next = { period: later, lines: [item("Rice")], readComplete: true };
-    const Shop = ({ sheet = null }: { sheet?: "lists" | "kitchen" | null }) => <ShoppingRoot sheet={sheet} onSheet={() => {}} />, noSheet = () => expect(screen.queryByRole("dialog", { name: "Week flow" })).toBeNull();
+    const Shop = ({ sheet = null, onSheet = () => {} }: { sheet?: "lists" | "kitchen" | "week" | null; onSheet?: () => void }) => <ShoppingRoot sheet={sheet} onSheet={onSheet} />, noSheet = () => expect(screen.queryByRole("dialog", { name: "Week flow" })).toBeNull();
     /** Next week's list is on screen, this week's is there too, and its first read is on its way. */
-    const reading = async () => {
-      api.listShoppingPeriods.mockReset().mockResolvedValue([later, PAST]); api.getShoppingPeriod.mockReset().mockResolvedValue(next); const v = render(<Shop />); await screen.findByRole("heading", { name: "Your list" });
+    const reading = async (onSheet = () => {}) => {
+      api.listShoppingPeriods.mockReset().mockResolvedValue([later, PAST]); api.getShoppingPeriod.mockReset().mockResolvedValue(next); const v = render(<Shop onSheet={onSheet} />); await screen.findByRole("heading", { name: "Your list" });
       api.listShoppingPeriods.mockResolvedValue([later, WEEK, PAST]); await act(async () => { setVisible(); });
       const slow = held<unknown>(); api.getShoppingPeriod.mockImplementation(async (id: string) => (id === "p1" ? week : next)).mockReturnValueOnce(slow.promise);
       clickBtn("Add this week's foods"); await act(async () => {}); expect(btn("Opening…").getAttribute("aria-busy")).toBe("true"); return { v, slow, answer: () => act(async () => { slow.resolve(week); }) };
@@ -293,6 +294,15 @@ describe("where new foods go, and the store of the list", () => {
     it("another list that is opened stays, and nothing opens on it", async () => {
       const { v, answer } = await reading(); v.rerender(<Shop sheet="lists" />); fireEvent.click(await fBtn(/^Later/)); v.rerender(<Shop />); await answer(); noSheet();
       expect([list().includes("Rice"), qBtn("Opening…")]).toEqual([true, null]);
+    });
+    it("goes on when more than one newer read takes over", async () => {
+      const { answer } = await reading(), slow = [held<unknown>(), held<unknown>(), held<unknown>()], wait = (n: number) => api.getShoppingPeriod.mockReturnValueOnce(slow[n].promise);
+      wait(0); await act(async () => { setVisible(); }); wait(1); await answer(); wait(2); await act(async () => { setVisible(); }); noSheet();
+      await act(async () => { slow[1].resolve(week); }); await opened(); expect([flow().periodId, flow().loaded]).toEqual(["p1", true]);
+    });
+    it("opens the sheet of the link when it comes while a button's list is read", async () => {
+      const onSheet = vi.fn(), { v, answer } = await reading(onSheet), link = held<unknown>(); api.getShoppingPeriod.mockReturnValueOnce(link.promise); v.rerender(<Shop sheet="week" onSheet={onSheet} />); await act(async () => {});
+      await answer(); await act(async () => { link.resolve(week); }); await opened(); expect([flow().periodId, onSheet.mock.calls]).toEqual(["p1", []]);
     });
     it("reads it once more when a newer read took over, and opens nothing when that one fails", async () => {
       let { answer } = await reading(); await act(async () => { setVisible(); }); await answer(); await opened(); expect([flow().periodId, flow().loaded]).toEqual(["p1", true]); cleanup();
@@ -352,5 +362,26 @@ describe("where new foods go, and the store of the list", () => {
     let missed: readonly ShoppingLine[] = []; await act(async () => { missed = await flow().onStoreForLines([oats, rice], "a"); });
     const person = expect.objectContaining({ userId: USER });
     expect([api.patchShoppingLine.mock.calls, missed]).toEqual([[[oats, { storePlaceId: "a" }, person], [rice, { storePlaceId: "a" }, person]], [rice]]);
+  });
+});
+
+describe("back from Kroger's sign-in", () => {
+  const KING = "King Soopers", show = async (back: CartReturn, storeName: string | null = KING) => {
+    shop.stores.mockResolvedValue(storeName ? [{ placeId: "n/1", name: storeName, lat: 39.7, lon: -105, aisleOrder: null, suggestedOrder: null, suggestedAt: null, rev: 1 }] : []);
+    serve(WEEK, [item("Oats", { storePlaceId: storeName ? "n/1" : null })]); const onBackSeen = vi.fn(), go = vi.spyOn(window, "open").mockReturnValue(null);
+    render(<ShoppingRoot kroger back={back} onBackSeen={onBackSeen} />); await screen.findByRole("heading", { name: "Your list" }); return { onBackSeen, go };
+  };
+  it("says what is in the cart, never that it is ordered, and opens the cart of that store", async () => {
+    const { go, onBackSeen } = await show({ result: "added", count: 12 }); await fTxt("12 foods are in your King Soopers cart.");
+    expect([txt("Choose pickup or delivery and pay there."), qTxt(/ordered/)]).toEqual([expect.anything(), null]);
+    clickBtn("Open my cart"); expect(go.mock.calls[0][0]).toBe("https://www.kingsoopers.com/cart"); clickBtn("Dismiss"); expect(onBackSeen).toHaveBeenCalledOnce(); cleanup();
+    await show({ result: "added", count: 0 }, null); await fTxt("Your foods are in your Kroger cart.");
+  });
+  it("sends the person to look first when Kroger did not say, and says when nothing was added", async () => {
+    const { go } = await show({ result: "failed", count: 0 }); await fTxt("Kroger did not say if your foods were added."); clickBtn("Open my cart"); expect(go).toHaveBeenCalledOnce(); cleanup();
+    // The browser's Back button can bring back a sign-in whose foods are already in the cart.
+    await show({ result: "expired", count: 0 }); await fTxt("That sign-in at Kroger has ended."); expect([txt("Look in your cart before you try again."), qTxt(/Nothing was added/), qBtn("Try again")]).toEqual([expect.anything(), null, null]); cleanup();
+    const { onBackSeen } = await show({ result: "denied", count: 0 }); await fTxt("Nothing was added. You did not finish signing in at Kroger."); clickBtn("Try again"); await screen.findByRole("dialog", { name: "Week flow" });
+    expect([(shop.flow as WeekFlowProps).start, (shop.flow as WeekFlowProps).kroger, onBackSeen.mock.calls.length]).toEqual(["ready", true, 1]);
   });
 });

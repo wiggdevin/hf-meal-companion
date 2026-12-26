@@ -18,6 +18,7 @@ import "@/lib/shopping-client";
 import "@/lib/estimator-client";
 import "@/lib/body-profile-client";
 import "@/lib/foods/starter-client";
+import "@/lib/foods/aisle";
 import "@/lib/rule-review-client";
 import "@/lib/constraints-client";
 import "@/components/custom-rule-text";
