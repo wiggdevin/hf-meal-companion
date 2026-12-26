@@ -72,15 +72,29 @@ describe("a product that its name does not clear", () => {
     expect(await verdict(eats("vegan"), "Snack Block", "<p>Vegan. Ingredients: coconut oil, gelatin, salt.</p>")).toBe("out");
   });
   it("stays out when \"vegan\" is said of something else on its page", async () => {
-    for (const [title, text] of [["Harvest Bowl", "<p>Grilled chicken with rice, no added sugar. Vegetarian bowls ship separately.</p>"], ["Harvest Bowl", "<p>Our favorite beef bowl. Vegan friendly packaging.</p>"], ["Harvest Bowl", "<p>Tender beef over rice. You may also like: Vegan Chili.</p>"], ["Fruit Gummies", "<p>Made with gelatin. Our sour belts are vegan.</p>"], ["Snack Sampler", "<p>Three beef sticks and two vegan bars.</p>"], ["Collagen Peptides", "<p>Mix it into a vegan smoothie.</p>"], ["Harvest Bowl", "<p>Chicken, rice, beans. Vegetarian.</p>"]])
+    for (const [title, text] of [["Harvest Bowl", "<p>Grilled chicken with rice, no added sugar. Vegetarian bowls ship separately.</p>"], ["Harvest Bowl", "<p>Our favorite beef bowl. Vegan friendly packaging.</p>"], ["Harvest Bowl", "<p>Tender beef over rice. You may also like: Vegan Chili.</p>"], ["Fruit Gummies", "<p>Made with gelatin. Our sour belts are vegan.</p>"], ["Snack Sampler", "<p>Three beef sticks and two vegan bars.</p>"], ["Collagen Peptides", "<p>Mix it into a vegan smoothie.</p>"], ["Harvest Bowl", "<p>It is packed with chicken, rice and greens. The garden bowl is vegan.</p>"], ["Harvest Bowl", "<p>No antibiotics, just juicy grilled chicken. Vegan friendly.</p>"], ["Harvest Bowl", "<p>Chicken, rice, beans. Vegetarian.</p>"]])
       for (const diet of ["vegan", "vegetarian"]) expect(await verdict(eats(diet), title, text), `${diet} | ${title} | ${text}`).toBe("out");
     // Its own claim counts, and the page still names an animal: then the label has the last word.
     const copy = "<p>Vegan. Tastes like chicken.</p>"; expect(await verdict(eats("vegetarian"), "Harvest Bowl", copy)).toBe("meat,fish"); expect(await verdict(eats("vegan"), "Harvest Bowl", copy)).toBe("meat,fish,milk,egg");
-    expect(await verdict(eats("vegetarian"), "Harvest Bowl", "<p>Vegan. Rice, beans and salsa.</p>")).toBe("shown");
+    for (const [title, text] of [["Harvest Bowl", "<p>Vegan. Rice, beans and salsa.</p>"], ["Vegan Bolognese"]]) expect(await verdict(eats("vegetarian"), title, text), title).toBe("shown");
+    // What people eat with it is not in it.
+    for (const text of ["<p>Vegan. Perfect for chicken, fish and vegetables.</p>", "<p>Vegan. Makes a great marinade for steak.</p>", "<p>Vegan. Pour over salmon or rice.</p>"]) expect(await verdict(eats("vegetarian"), "Smoky BBQ Sauce", text), text).not.toBe("out");
   });
   it("stays out when its name says the food and the promise is about something else", async () => {
     await all("out", [["dairy", "Cheddar Crackers", "<p>Crunchy baked crackers. You may also like: Vegan Chocolate Cookies.</p>"], ["dairy", "Cheddar Crackers", "<p>Our vegan snacks are sold in a separate box.</p>"], ["dairy", "Mozzarella Sticks", "<p>Dip them in marinara or vegan ranch.</p>"], ["dairy", "Four Cheese Pizza", "<p>See all our pizzas: classic, gluten free, vegan.</p>"], ["dairy", "Cream Cheese Frosting", "<p>Spread it on vegan carrot cake.</p>"], ["dairy", "Cheese Gift Box", "<p>Brie and gouda. The crackers are vegan.</p>"], ["dairy", "Cheddar Popcorn", "<p>Popped in dairy free oil, dusted with cheddar.</p>"], ["gluten", "Flour Tortillas", "<p>Gluten free corn tortillas are in the next aisle.</p>"], ["gluten", "Lemon Cookies", "<p>Made with gluten free oats.</p>"]]);
-    await all("milk", [["dairy", "Cheddar Style Block", "<p>A vegan cheese that melts.</p>"], ["dairy", "Smoked Gouda", "<p>Dairy free, soy free and vegan.</p>"]]);
+    // Of the same kind, and still another product, or something that costs extra.
+    await all("out", [["dairy", "Cheddar Crackers", "<p>Our sea salt crackers are vegan.</p>"], ["dairy", "Four Cheese Pizza", "<p>Our Garden pizza is dairy free.</p>"], ["dairy", "Four Cheese Pizza", "<p>Add vegan cheese for $2.</p>"], ["dairy", "Butter Croissants", "<p>Vegan croissants ship on Fridays.</p>"], ["gluten", "Sourdough Loaf", "<p>Our seeded loaf is gluten free.</p>"], ["gluten", "All Purpose Flour", "<p>Our baking flour blend is gluten free.</p>"]]);
+    await all("milk", [["dairy", "Cheddar Style Block", "<p>A vegan cheese that melts.</p>"], ["dairy", "Smoked Gouda", "<p>Dairy free, soy free and vegan.</p>"], ["dairy", "Smoked Gouda", "<p>Maker's Smoked Gouda is also dairy free.</p>"], ["dairy", "Smoked Gouda", "<p>This gouda is vegan. Made from plant-based ingredients.</p>"]]);
+  });
+  it("stays out when an option promises it of a part only", async () => {
+    await all("out", [["dairy", "Four Cheese Pizza", "", { Crust: "Vegan" }], ["dairy", "Cheese Gift Box", "", { Crackers: "Vegan" }], ["dairy", "Cheesecake Slice", "", { Topping: "Vegan Chocolate" }], ["gluten", "Flour Tortillas", "", { Filling: "Gluten Free Beans" }]]);
+    for (const diet of ["vegan", "vegetarian"]) expect(await verdict(eats(diet), "Harvest Bowl", "<p>Grilled chicken with rice.</p>", { Dressing: "Vegan Ranch" }), diet).toBe("out");
+  });
+  it("stays out when its list of ingredients names a dish or a cheese with the food in it", async () => {
+    await all("out", [["dairy", "Basil Spread", "<p>Dairy free. Ingredients: basil, olive oil, pecorino, garlic.</p>"], ["gluten", "Noodle Kit", "<p>Gluten free. Ingredients: udon, sesame oil, scallions.</p>"], ["gluten", "Grain Bowl", "<p>Gluten free. Ingredients: kale, croutons, lemon.</p>"], ["fish", "Broth Cup", "<p>Fish free. Ingredients: dashi, seaweed, salt.</p>"], ["egg", "Garlic Dip", "<p>Egg free. Contains aioli, garlic and herbs.</p>"]]);
+    expect(await verdict(eats("vegetarian"), "Burrito Bowl", "<p>Vegan friendly. Ingredients: rice, carnitas, beans, salsa.</p>")).toBe("out");
+    // One with its own list behind it says itself what is in it.
+    await all("milk", [["dairy", "Potato Puffs", "<p>Dairy free. Ingredients: potato, ranch seasoning (onion, garlic, dill), oil.</p>"]]); await all("gluten", [["gluten", "Rice Bowl Kit", "<p>Gluten free. Ingredients: rice, tamari, soy sauce, ginger.</p>"]]);
   });
   it("is judged by every rule of a person, also when one of them is an allergy", async () => {
     const who = { ...allergic("gluten"), evidence: eats("no_shellfish").evidence } as ShoppingRuleContext;

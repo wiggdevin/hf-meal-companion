@@ -54,7 +54,7 @@ export function verdictOn(product: Said, { all, foods, diet, rest }: AskedRules)
     if (!names && !open.includes(food) && !warned.includes(food)) continue;
     // "Protein: Ahi" on a vegan bowl is fish, whatever its name and its page say.
     if (against([], [], ONLY[food], kinds.slice(1)) !== null) return null;
-    if (page.holds.includes(food) || page.warned.includes(food) || (names && !page.surely.includes(food)) || (!free && page.usual.includes(food))) return null;
+    if (page.holds.includes(food) || page.warned.includes(food) || (!free && (names || page.usual.includes(food))) || (!page.surely.includes(food) && against(said, [], ONLY[food], kinds) !== null)) return null;
     check.push(called); promised &&= free;
   }
   if (diet && hits(diet) && !check.length) check.push("animal products");

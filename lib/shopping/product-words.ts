@@ -54,7 +54,7 @@ const WHEN_ASKED = /\b(?:ask(?:\sus)?\sfor|order(?:\s(?:it|yours|one))?(?:\swith
 const kept = (free: string, at: number, all: string) => { const after = all.slice(at + free.length, at + free.length + 80); return (/^(?:no|without)\b/i.test(free) && (WHEN_ASKED.test(all.slice(Math.max(0, at - 40), at)) || IF_ASKED.test(after))) || promisesNothing(all.slice(Math.max(0, at - 120), at)) || SAYS_NO.test(after) || TAKES_BACK.test(after); };
 /** A shop also says "cheesy" or "halloumi", and the food rules know "cheese". */
 const SPOKEN: Record<string, string> = {
-  steak: "beef", steaks: "beef", bovine: "beef", barbacoa: "beef", carnitas: "pork", "collagen peptides": "meat collagen peptides", "collagen powder": "meat collagen powder", "collagen protein": "meat collagen protein", "hydrolyzed collagen": "hydrolyzed meat collagen",
+  steak: "beef", steaks: "beef", bovine: "beef", barbacoa: "beef", carnitas: "pork", "bone broth": "meat bone broth", bolognese: "meat bolognese", birria: "meat birria", reuben: "meat reuben", gyro: "meat gyro", gyros: "meat gyros", bulgogi: "meat bulgogi", "al pastor": "pork al pastor", tonkotsu: "pork tonkotsu", blt: "bacon blt", "collagen creamer": "meat collagen creamer", "collagen peptides": "meat collagen peptides", "collagen powder": "meat collagen powder", "collagen protein": "meat collagen protein", "hydrolyzed collagen": "hydrolyzed meat collagen",
   peanutty: "peanut", pb: "peanut butter", pb2: "peanut butter", "monkey nuts": "peanuts", satay: "peanut satay", cheesy: "cheese", halloumi: "cheese", buttery: "butter", milky: "milk", latte: "milk", colostrum: "milk", skyr: "yogurt", eggy: "egg", aioli: "egg", mayo: "egg mayo", custard: "milk egg custard", buttercream: "butter", hollandaise: "egg butter",
   halva: "sesame", halwa: "sesame", bonito: "fish", surimi: "fish", caviar: "fish", "marine collagen": "fish collagen", panko: "wheat", udon: "wheat", pita: "wheat", pretzels: "wheat", pretzel: "wheat", "digestive biscuits": "wheat biscuits", "soy sauce": "soy wheat",
   quark: "milk", labneh: "milk", kippers: "fish", pilchards: "fish", monkfish: "fish", whitebait: "fish", turbot: "fish", branzino: "fish", sushi: "fish", seafood: "fish shrimp", paella: "fish shrimp", bouillabaisse: "fish shrimp", scampi: "shrimp", langoustines: "shrimp", langostino: "shrimp", moules: "mussels", cuttlefish: "squid", natto: "soy", "flour tortilla": "wheat tortilla", "flour tortillas": "wheat tortillas",
@@ -63,6 +63,8 @@ const SPOKEN_WORD = new RegExp(`\\b(?:${Object.keys(SPOKEN).join("|")})\\b(?!\\s
 const spoken = (words: string): string => words.replace(SPOKEN_WORD, (word) => { const foods = SPOKEN[word.toLowerCase()]; return foods.includes(word.toLowerCase()) ? foods : `${word} ${foods}`; }).replace(/\s+/g, " ");
 /** The words that say what is in it. */
 export const inIt = (words: string): string => spoken(withTheirFoods(named(words))).trim();
+/** The foods behind the words of a list, when what it is free of is already taken out. */
+export const withFoods = (words: string): string => spoken(withTheirFoods(words)).trim();
 /** The same without the foods of a dish: "mayo" stays "mayo". */
 export const named = (words: string): string => words.replace(/[\u2010\u2011]/g, "-").replace(NOT_IN_IT, (free: string, at: number, all: string) => kept(free, at, all) ? free.replace(DENYING, " ") : " ").replace(/\s+/g, " ");
 /** What a person asks not to have in it: every product that comes back is still judged by itself, so here all words before "free" count. */
