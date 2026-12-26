@@ -7,9 +7,10 @@
 import { z } from "zod";
 import { checkFact, FACT_TOPICS, type CoachFact, type FactTopic, type MemoryOp } from "@/lib/coach/account-memory";
 import { factWords, namesFood, tellsFoodRule } from "@/lib/coach/fact-rules";
+import { foodRulesTold } from "@/lib/coach/rule-told";
 import {
-  A_TIME, AGAINST, AIMS, ALLERGY_OF_THEIRS, ALWAYS, ASKS_TO_KEEP, CHANGED, CHANGES, CUTS, DATED, FILLER, FIRST_PERSON, FOOD_SAID, FORGETS, GOALS, HOW_OFTEN, isPromise, LEAVES_OUT, LIGHT, LIGHT_FOR_STYLE, MEALS, MOMENT, MY_BODY, namesIn, NEVER, NO, NO_FOOD, NOT_PLAIN, NOT_SURE, NOW, OFFERS, OFTEN, ONCE, ORDERS, OTHERS, OVER,
-  PEOPLE, PLAIN, QUESTION, REMINDS, RULE_OF_THEIRS, SAYS, SENSITIVE, SINCE, STAYS, STOCK, STORY, STYLE, TALK, TASTE, TO_MEMORY, USUAL, WANT, YES,
+  A_TIME, AGAINST, AIMS, ALWAYS, ASKS_TO_KEEP, CHANGED, CHANGES, CUTS, DATED, FILLER, FIRST_PERSON, FOOD_SAID, FORGETS, GOALS, HOW_OFTEN, isPromise, LEAVES_OUT, LIGHT, LIGHT_FOR_STYLE, MEALS, MOMENT, MY_BODY, namesIn, NEVER, NO, NO_FOOD, NOT_PLAIN, NOT_SURE, NOW, OFFERS, OFTEN, ONCE, ORDERS, OTHERS, OVER,
+  PEOPLE, PLAIN, QUESTION, REMINDS, SAYS, SENSITIVE, SINCE, STAYS, STOCK, STORY, STYLE, TALK, TASTE, TO_MEMORY, USUAL, WANT, YES,
 } from "@/lib/coach/learn-words";
 import type { MemoryAsk } from "@/lib/coach/memory-note";
 import { mentionsSymptom } from "@/lib/profile/taste-safety";
@@ -61,14 +62,7 @@ const cutsFood = (fact: string, clause: string, topic: FactTopic) => { const wor
   return (topic === "food" || namesFood(factWords(`${fact} ${clause}`), false)) && (mentionsSymptom(fact) || mentionsSymptom(clause) || (CUTS.test(words) && !(topic === "goal" && WANT.test(words)))); };
 /** They tell a food rule: not "can I have fish?", not "log my burger without cheese". */
 const ruleTold = (s: string) => { const words = factWords(s); return (ASKS_TO_KEEP.test(words) || (!s.trim().endsWith("?") && !QUESTION.test(words) && !ORDERS.test(words))) && isRule(s); };
-const ofTheirs = (words: string) => ALLERGY_OF_THEIRS.test(words) || (!ONCE.test(words) && !WANT.test(words) && FIRST_PERSON.test(words) && RULE_OF_THEIRS.test(words));
-/** Of a sentence that asks, or is for once, also each part about themselves: "I'm allergic to almonds, what can I have tonight?" tells and asks. */
-const partsOf = (message: string) => sentences(message).flatMap((s) => { const words = factWords(s);
-  return s.trim().endsWith("?") || QUESTION.test(words) || ONCE.test(words) ? [s, ...s.split(CLAUSE).filter((c) => ofTheirs(factWords(c)))] : [s]; });
-const tellsRule = (message: string) => partsOf(message).some(ruleTold);
-/** The same, said of themselves and to last: "I'm allergic to almonds", "I don't eat pork". Not "I want something vegan tonight", nor "My sister is allergic to nuts". */
-const statesRule = (message: string) => partsOf(message).some((s) => { const words = factWords(s);
-  return ruleTold(s) && ofTheirs(words) && !/^(?:if|when|suppose|say)\b/.test(words) && (/\b(?:i|im|ive|we|were|me)\b/.test(words) || !PEOPLE.test(words)); });
+const tellsRule = (message: string) => foodRulesTold(message).length > 0 || sentences(message).some(ruleTold);
 
 /** Around a plain statement: a filler, a question, an order or another plain one. "When I travel", "because my gym is closed" and "sorry, 7" say more.
  * "What can I have tonight?" makes "I work late" one evening, and does nothing to a statement that `stays`. */
@@ -222,13 +216,16 @@ export function withoutMemoryClaims(reply: string, learned: Learned, message: st
 /** "I'll remember that you train at noon." says nothing else. "Noted, have lentil soup." does. */
 const BARE = new Set("remember keep kept keeping mind note noted memory add added save saved got forget forgotten bear make made sure going go time now next great good done new detail details update updated coach store stored you your allergy allergies allergic diet".split(" ").map(stem));
 const bare = (sentence: string, told: string[]) => stems(sentence).every((w) => BARE.has(w) || (told.includes(w) && !/[,;:]/.test(sentence)));
-/** What the turn did next to the reply. `acted`: something that the reply may note. `card`: a card under it asks for a taste. `ruled`: a card or a list mark takes the food rule, or the rules hold it already. */
+/** Where the coach says itself that the food rules take it: "Add it to your food rules". Not "Rice fits your food rules". */
+const SAYS_WHERE = /\b(?:add|put|save|set|enter|record|tell|belongs?|goes?|update|change)\b[^.!?\n]{0,40}\b(?:food rules?|avoid list)\b/i;
+/** What the turn did next to the reply. `acted`: something that the reply may note. `card`: a card under it asks for a taste. `ruled`: a card, a list mark or the rules of this person hold all that the message tells. */
 export type Beside = { message: string; acted: boolean; card?: boolean; ruled?: boolean };
 /** "I'll remember that" is only true when the line under the reply says so. An allergy never passes without a word about the food rules: "Got it, I'll avoid almonds" stores nothing. */
 export function honest(reply: string, learned: Learned, { message, acted, card = false, ruled = false }: Beside): string {
-  if (!isPromise(reply, acted)) return !ruled && statesRule(message) && !/\b(?:food rules?|avoid list)\b/i.test(reply) ? `${reply}\n\n${BELONGS_IN_RULES}`.trim() : reply;
-  const words = factWords(sentences(message).filter((s) => { const w = factWords(s); return !QUESTION.test(w) || REMINDS.test(w); }).join(" ")), kept = learned.ops.length > 0 || learned.known;
-  const said = tellsRule(message) ? (ruled ? null : BELONGS_IN_RULES) : card ? null : !kept && !learned.asks.length && (FIRST_PERSON.test(words) || REMINDS.test(words)) && !ONCE.test(words) ? NOT_LEARNED : null;
+  if (!isPromise(reply, acted)) return !ruled && foodRulesTold(message).length > 0 && !SAYS_WHERE.test(reply) ? `${reply}\n\n${BELONGS_IN_RULES}`.trim() : reply;
+  // Next to a rule that is held, "I'll remember that your gym closes at 9" still says too much.
+  const words = factWords(sentences(message).filter((s) => { const w = factWords(s); return (!QUESTION.test(w) || REMINDS.test(w)) && !(ruled && tellsRule(s)); }).join(" ")), kept = learned.ops.length > 0 || learned.known;
+  const said = !ruled && tellsRule(message) ? BELONGS_IN_RULES : card ? null : !kept && !learned.asks.length && (FIRST_PERSON.test(words) || REMINDS.test(words)) && !ONCE.test(words) ? NOT_LEARNED : null;
   // Under the reply it still asks: "Shall I remember this?"
   const asks = !card && !kept && learned.asks.length > 0;
   if (!said && !asks) return reply;

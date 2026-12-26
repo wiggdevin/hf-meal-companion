@@ -17,9 +17,10 @@ import { cardWords } from "@/lib/coach/blocks/show-card";
 import { detectFoodPreference } from "@/lib/coach/food-preference-detect";
 import { detectProfileCandidates } from "@/lib/coach/profile-detect";
 import { claimsSkip } from "@/lib/server/coach-turn/skip-gate";
-import { rulesHold } from "@/lib/server/coach-turn/rules-held";
+import { heldByCards, rulesHold } from "@/lib/server/coach-turn/rules-held";
 import { reaskMessage, reaskNextStep } from "@/lib/coach/reask";
 import { honest, withoutTastes } from "@/lib/coach/learn";
+import { foodRulesTold } from "@/lib/coach/rule-told";
 import { accountFoodNames } from "@/lib/coach/memory";
 import { appendLookupSources } from "@/lib/coach/lookup-sources";
 import { nextBestAction } from "@/lib/coach/next-action";
@@ -208,7 +209,10 @@ export async function modelReply(
   const tasteCard = tasteChips !== null || blocks.some((b) => b.kind === "dietary_profile_proposal");
   const learned = tasteCard || actions.some((a) => (LIST_MARK_KINDS as readonly string[]).includes(a.kind)) ? withoutTastes(state.learned) : state.learned;
   const was = learned.ops.flatMap((o) => learned.was[o.id] ? [[o.id, learned.was[o.id]] as const] : []);
-  const ruled = ruleProposal || actions.some((a) => a.kind === "add_to_avoid") || rulesHold(req.text, profileInstances, profile?.avoid_allergens ?? []);
+  const told = foodRulesTold(req.text), asked = heldByCards(blocks), ruled = told.length === 0 ? ruleProposal : rulesHold(told, {
+    profiles: [...profileInstances.map((i) => i.profileId), ...asked.profiles],
+    foods: [...profile?.avoid_allergens ?? [], ...asked.foods, ...actions.flatMap((a) => a.kind === "add_to_avoid" ? [a.name] : [])],
+  });
   content = honest(content, learned, { message: req.text, acted: actions.length > 0, card: tasteCard, ruled });
   const rules = state.rules !== undefined || !composed.length ? state.rules
     : (await judgeUnderRules({ client: turn.client, userId: turn.userId, reading: kit.rulesReading,

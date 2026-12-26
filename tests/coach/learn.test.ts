@@ -221,8 +221,17 @@ describe("what the coach learns", () => {
       expect(said(told, reply, { ruled: true }), "a card or their rules take it").toBe(reply);
     }
     const names = "Please add almonds to your food rules, so that every meal follows them."; expect(said("I'm allergic to almonds", names)).toBe(names);
+    // A word about the food rules is not a word about where this one goes.
+    for (const near of ["Got it. Lunch fits your food rules.", "I checked your avoid list and I'll skip almonds."]) expect(said("I'm allergic to almonds", near), near).toBe(`${near}\n\n${BELONGS_IN_RULES}`);
+    for (const message of ["Swap the almonds because I'm allergic", "Give me a dinner idea, I'm allergic to almonds", "We're allergic to almonds", "I'm pregnant and allergic to almonds"]) expect(said(message, reply), message).toBe(`${reply}\n\n${BELONGS_IN_RULES}`);
+    for (const message of ["I have no allergies", "I'm allergic to cats", "I can't eat that much", "I'm allergic to penicillin"]) expect(said(message, reply), message).toBe(reply);
     for (const message of ["Vegan dinner ideas please", "I want something vegan tonight", "Am I allergic to almonds?", "Do you remember my allergies?", "Can I have fish?", "Log my burger without cheese", "I had rice without butter", "My sister is allergic to nuts", "What is lactose intolerance?", "I don't eat after 8 pm", "I hate mushrooms"])
       expect(said(message, reply), message).toBe(reply);
+  });
+  it("still answers a promise about something else beside a rule that is held", () => {
+    const beside = (message: string) => honest("I'll remember that.", NOTHING_LEARNED, { message, acted: false, ruled: true });
+    expect(beside("I'm allergic to eggs")).toBe("I'll remember that.");
+    expect(beside("I'm allergic to eggs. My gym closes at 9")).toBe(NOT_LEARNED);
   });
   it("leaves the word about a taste to its card, and not the one about an allergy", () => {
     const beside = (message: string, reply: string) => honest(reply, NOTHING_LEARNED, { message, acted: false, card: true });

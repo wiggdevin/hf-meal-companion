@@ -43,9 +43,12 @@ that cut is met.
    only a chat that shows the line under the reply learns (`showsMemory`).
    A clause about a food is refused under every topic when it names a reaction or a food that they cut
    ("I get hives from strawberries" as `health`). Of a goal, a wish is asked about ("I want to eat less sugar").
-   An allergy or a diet that the message states never passes in silence: the saved reply says that it
-   belongs in the food rules, unless a card or an Avoid action of the same turn takes it, the food rules
-   hold it already (`lib/server/coach-turn/rules-held.ts`), or the reply names them itself. An answer that
+   An allergy or a diet that the message tells of this person (`lib/coach/rule-told.ts`, a list of the
+   common ways to say it) never passes in silence: the saved reply says that it belongs in the food rules,
+   unless the reply says itself where to add it. It stays away only when all that the message tells is held:
+   by the food rules, by a card or by an Avoid action of the same turn (`lib/server/coach-turn/rules-held.ts`).
+   "I can't have eggs or kiwi" beside a rule for eggs still gets it. A message with a photo, and an answer
+   that comes without the model, do not go through this check. An answer that
    ran out of time, or that was asked for again, keeps nothing.
 4. **It is data, never an instruction.** One line of at most 140 characters, no links, no control
    or invisible characters, and no order to the coach ("ignore the food rules", "you must …").

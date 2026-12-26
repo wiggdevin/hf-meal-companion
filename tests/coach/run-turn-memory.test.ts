@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { runTurn } from "@/tests/coach/fixtures/run-turn";
 import { messageMemory } from "@/lib/coach/memory-note";
-import { emptyPorts, finalStep, makeDb, modelSteps, msgWrites, noClassify, promptOf, replyOf, stubCoachEnv, turnReq, uid, type Row } from "./_w4c3_turn_harness";
+import { emptyPorts, finalStep, makeDb, mapHit, modelSteps, msgWrites, noClassify, promptOf, replyOf, stubCoachEnv, turnReq, uid, type Row } from "./_w4c3_turn_harness";
 
 const [ME, OTHER] = [uid("a1"), uid("b2")];
 const fact = (user_id: string, n: string, body: string, over: Row = {}): Row => ({ user_id, id: uid(n), topic: "life", body, basis: "typed",
@@ -132,7 +132,19 @@ describe("what a turn learns", () => {
     const card = await told("I'm vegan"); expect(card.kinds).toContain("dietary_profile_proposal"); expect(card.said, "the card takes it").not.toContain(own);
     const held = { constraint_profiles: [{ rev: 1, conditions: [], notes: null, avoid_allergens: ["egg"], avoid_food_ref_ids: [], banned_categories: [], custom_rules: [] }] };
     expect((await told("I can't have eggs, what can I eat?", held)).said, "their rules hold it").not.toContain(own);
+    expect((await told("I can't have eggs or kiwi, what can I eat?", held)).said, "the rules hold one of the two").toContain(own);
+    const two = await told("I'm vegan and allergic to kiwi"); expect(two.kinds).toContain("dietary_profile_proposal"); expect(two.said, "the card takes the diet alone").toContain(own);
     expect((await told("Vegan dinner ideas please")).said).not.toContain(own);
+  });
+  it("lets a mark on the avoid list answer for its own food alone", async () => {
+    const own = "They belong in your food rules";
+    const mark = async (text: string, name: string) => {
+      const food = { ...(mapHit(uid("5a"), {}) as Row), name, foodRefId: uid("5a"), id: uid("5a") };
+      const { res, calls } = await say(ME, text, { text: "Done.", actions: [{ kind: "add_to_avoid", name }] }, { deps: { verifyReply: async () => ({ flagged: false, p: 0 }), ports: emptyPorts({ searchFoods: async () => [food] }) } });
+      expect((calls.actions as Row[]).map((a) => a.kind)).toEqual(["add_to_avoid"]); return replyOf(res);
+    };
+    expect(await mark("I'm allergic to kiwi, put kiwi on my avoid list", "kiwi")).not.toContain(own);
+    expect(await mark("I'm allergic to kiwi. Also put mushrooms on my avoid list", "mushrooms")).toContain(own);
   });
   it("keeps the line when the meal check writes the message again", async () => {
     const seen: unknown[] = [], sanity = (_c: unknown, _u: string, _m: string, calls: Row) => { seen.push(calls); return { actions: [], settled: Promise.resolve() }; };
