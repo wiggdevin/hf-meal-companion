@@ -27,7 +27,7 @@ describe("buildSystemPrompt", () => {
       "Meal 1 (meal-1)", "Meal 6 (meal-6)", "title is the dish name a person would say",
       "Sourdough toast, bacon & eggs", '"from": "2026-09-11"', '"through": "2026-10-11"',
       '"weekdays": [1, 2, 3, 4, 5]', "The server fills `dates`; never write `dates`",
-      "stringArgs: [at, note]", 'emit ["", note] when there is no time', "Use [] only when both are absent",
+      "stringArgs: [at, note, instead]", 'emit ["", note] when there is no time', "Use [] only when both are absent",
       '"I ate eggs at 9 AM"', "Logged 1 egg, 50 g, at 09:00", '"kind": "log_meal"', '"date": "2026-09-11"',
       '"I ate 6 oz steak and 3 eggs for breakfast"', "Logged 170 g steak and 150 g eggs",
       "A size word", "Never ask a second time", '"I don\'t know how many grams it was, just a medium size fillet"',
@@ -107,9 +107,9 @@ describe("buildSystemPrompt", () => {
 });
 
 describe("buildToolSpec", () => {
-  it("emits 15 JSON Schema entries with no $schema key", () => {
+  it("emits 19 JSON Schema entries with no $schema key", () => {
     const spec = buildToolSpec(REGISTRY);
-    expect(spec).toHaveLength(15);
+    expect(spec).toHaveLength(19);
     for (const t of spec) { expect(t.inputSchema.$schema).toBeUndefined(); expect(t.inputSchema.type).toBe("object"); }
   });
 });

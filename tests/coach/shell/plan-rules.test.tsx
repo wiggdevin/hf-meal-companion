@@ -16,6 +16,7 @@ vi.mock("@/lib/coach-client", async (o) => ({
   ...await o<typeof import("@/lib/coach-client")>(), fetchOlder: vi.fn(), getThread: mocks.getThread,
   postTurn: mocks.postTurn, readCache: () => mocks.cached, writeCache: vi.fn(),
 }));
+vi.mock("@/lib/coach/shown-day-client", () => ({ readShownDay: async () => undefined }));
 vi.mock("@/lib/foods/world/rules-version-client", () => ({
   readRulesState: async () => mocks.current && { token: mocks.current, world: "open", ruleBoundaryAt: null },
 }));

@@ -10,6 +10,7 @@ import { ASSISTANT_NAME } from "@/lib/brand";
 import { completedPlanReply } from "@/lib/coach/completed-plan";
 import { completedIdeasReply } from "@/lib/coach/completed-ideas";
 import { ABORT_CORRECTION, planTurn, TURN_LIMITS, TURN_STOP_REASONS, type TurnStep } from "@/lib/coach/turn";
+import { turnStepOf } from "@/lib/coach/wire";
 import { HttpError } from "@/lib/server/auth";
 import { withWallClock } from "@/lib/server/coach-turn/deadline";
 import { draftsHeldFor } from "@/lib/coach/draft-guard";
@@ -111,7 +112,7 @@ async function nextStep(turn: OpenTurn, kit: TurnKit, state: ModelState, model: 
       } else generated = await tryDifferentKeyFallback(openRouterPrimary, call, state, started, err);
     }
     state.modelMs += Date.now() - started; draft.flush();
-    return model.responseSchema.parse(generated);
+    return turnStepOf(generated, model.responseSchema);
   } catch (e) {
     if (e instanceof HttpError) throw e;
     console.error("coach generation failed", { provider: isOpenRouterModelId(state.modelId) ? "openrouter" : "google",

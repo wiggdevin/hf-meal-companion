@@ -15,6 +15,7 @@ vi.mock("@/lib/server/coach-role-advice", () => ({
   }),
 }));
 const { runTurn } = await import("@/tests/coach/fixtures/run-turn");
+const { withShownDay } = await import("@/lib/server/day-context");
 
 const ID = uid("1"), ID2 = uid("2");
 const cdb = (a: string[] = []) => db(a.length ? { constraint_profiles: [{ avoid_allergens: a,
@@ -119,6 +120,20 @@ describe("R3 actual final and tool shapes", () => {
       } else expect(replyOf(res)).not.toContain("It is planned");
       expect(res.actions).toEqual([]);
     });
+  it("checks a meal that only the phone knows against the food rules of the account", async () => {
+    const open = { slot: "meal-3", label: "Meal 3", title: "No meal planned", time: "18:00", state: "empty", items: [], macros: "", totals: { kcal: 0, protein: 0, carbs: 0, fat: 0 } };
+    const ask = async (food: string, tags: string[], allergens: string[], question: string, ...steps: Row[]) => {
+      const day = withShownDay({ date: "2026-11-15", slots: [open] } as never, { date: "2026-11-15", slots: [{ slot: "meal-3", title: food, clear: true, macros: [400, 20, 40, 10], items: [{ name: food, qty: 250, unit: "g", macros: [400, 20, 40, 10] }] }] });
+      const searchFoods = async () => [{ ...hit(food, tags), checkedAllergens: ["gluten", "dairy", "peanut"] }];
+      return replyOf(await r3(question, modelSteps(toolStep("get_plan", { date: "2026-11-15" }), ...steps), { dayPlan: async () => day }, allergens, { replyCheck: { searchFoods, profileRules: async () => null } }));
+    };
+    // The answer that the app writes itself, and the one of the model.
+    for (const [question, ...steps] of [["What's my dinner?"], ["What's my dinner tonight?", finalStep("On November 15, your Meal 3 is Peanut noodles.")]] as [string, ...Row[]][]) {
+      expect(await ask("Peanut noodles", ["peanut"], ["peanut"], question, ...steps), question).not.toMatch(/your (?:dinner|meal 3) is peanut noodles/i);
+      expect(await ask("Peanut noodles", ["peanut"], [], question, ...steps), question).toMatch(/your (?:dinner|meal 3) is Peanut noodles/i);
+    }
+    expect(await ask("Chicken and rice", [], ["peanut"], "What's my dinner?")).toBe("On November 15, your dinner is Chicken and rice at 18:00. It includes 250 g Chicken and rice.");
+  });
   it("preserves Avoid review and Favor row metadata on search cards (JG-001)", async () => {
     const avoid = await r3("show me greek yogurt in the catalog so I can decide whether to avoid it",
       modelSteps(toolStep("search_foods", { query: "greek yogurt", intent: "browse" }),

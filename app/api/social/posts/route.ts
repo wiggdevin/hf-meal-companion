@@ -6,6 +6,7 @@ import { enforceRateLimit, HttpError, readJson, readySocial, requireUser, social
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 120;
 
 const ALLOWED_KINDS = new Set<PostKind>(["photo", "video", "recipe", "routine", "tip"]);
 const ALLOWED_TRIBES = new Set<Tribe>(["sweet", "salty"]);
@@ -26,7 +27,7 @@ const postCreateSchema = z.object({
   durationSec: z.number().min(0).max(65).nullable().optional(),
   previewFramesBase64: z.array(z.string().min(1).max(1_800_000)).max(6).optional(),
   tribe: z.enum(["sweet", "salty"]), city: z.string().trim().max(60).nullable().optional(),
-  tags: z.array(z.string().trim().min(1).max(32)).max(12).optional(),
+  tags: z.array(z.string().trim().min(1).max(32)).max(12).optional(), requestId: z.uuid().optional(),
   recipePayload: recipePayloadSchema.nullable().optional(), mealCostCents: z.number().int().min(0).max(50000).nullable().optional(),
 });
 

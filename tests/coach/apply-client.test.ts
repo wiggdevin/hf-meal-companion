@@ -44,7 +44,7 @@ const ENTRY_ID = "11111111-1111-4111-8111-111111111111";
 const ITEM_ID = "22222222-2222-4222-8222-222222222222";
 const FOOD_REF = "33333333-3333-4333-8333-333333333333";
 const FOR_ACCT = expect.objectContaining({ account: expect.objectContaining({ userId: TEST_USER }) });
-const CTX = { owner: TEST_USER, rules: STAMP, tz: "UTC" };
+const CTX = { owner: TEST_USER, rules: STAMP, tz: "UTC", now: new Date("2026-09-16T08:00:00Z") };
 const OK = (extra: Record<string, unknown> = {}) => ({
   status: "ok", entry_id: ENTRY_ID, rev: 1, items: [], totals: { local_date: DATE, nutrients: [], micro_coverage_pct: 0 }, ...extra,
 });
@@ -65,6 +65,8 @@ const seriesAct = (actionId: string, dates = [DATE, "2026-09-17", "2026-09-18"])
   actionId, kind: "set_slot_meal", from: DATE, dates, slot: "meal-1", title: "Chicken and rice", items: [g()], flagged: [],
 }) as CoachAction;
 const slotBase = { date: DATE, slot: "meal-1" as const, baseMealId: "breakfast", planned: [chicken, rice] };
+/** The person tapped Confirm. */
+const TAPPED = { confirmed: true };
 const apply = (a: CoachAction, extra: Record<string, unknown> = {}) => applyCoachAction(a, { ...CTX, ...extra });
 const keyFor = (id: string) => `smc:u:${h.userId}:coach-action:${id}`;
 const day = (components: FoodComponent[] = [chicken, rice]): ResolvedDay => ({
@@ -251,20 +253,20 @@ describe("applyCoachAction", () => {
   it("materializes a meal series once per action id and rolls back on failure", async () => {
     const dates = [DATE, "2026-09-17", "2026-09-18"];
     const a = seriesAct("a-series", dates);
-    const first = await apply(a);
+    const first = await apply(a, TAPPED);
     expect(mocks.saveMealEdit.mock.calls.map((c) => c[0])).toEqual(dates);
     for (const c of mocks.saveMealEdit.mock.calls) {
       expect(c[3]).toMatchObject({ title: "Chicken and rice", components: [expect.objectContaining({ name: "Chicken breast" })] });
     }
     expect(first).toMatchObject({ status: "applied", token: { kind: "set_slot_meal", dates: dates.map((d) => ({ date: d })) } });
-    expect(await apply(a)).toEqual({ ...first, notices: [USED_BEFORE] });
+    expect(await apply(a, TAPPED)).toEqual({ ...first, notices: [USED_BEFORE] });
     expect(mocks.saveMealEdit).toHaveBeenCalledTimes(3);
     expect(mocks.removeExtra).not.toHaveBeenCalled();
 
     mocks.saveMealEdit.mockClear();
     const save = savesInto({});
     mocks.saveMealEdit.mockImplementationOnce(save).mockImplementationOnce(save).mockRejectedValueOnce(new Error("Disk unavailable"));
-    expect(await apply(seriesAct("a-series-fails"))).toEqual({ status: "failed", reason: "Disk unavailable" });
+    expect(await apply(seriesAct("a-series-fails"), TAPPED)).toEqual({ status: "failed", reason: "Disk unavailable" });
     const item = [expect.objectContaining({ name: "Chicken breast" })];
     expect(mocks.saveMealEdit.mock.calls.map((c) => [c[0], c[3].components, c[3].title])).toEqual([
       [DATE, item, "Chicken and rice"], ["2026-09-17", item, "Chicken and rice"], ["2026-09-18", item, "Chicken and rice"],
@@ -277,7 +279,7 @@ describe("applyCoachAction", () => {
     mocks.saveMealEdit.mockImplementationOnce(savesInto({})).mockRejectedValueOnce(applyErr).mockRejectedValueOnce(restoreErr);
     let caught: unknown;
     try {
-      await applySetSlotMeal(seriesAct("a-df", [DATE, "2026-09-17"]) as Extract<CoachAction, { kind: "set_slot_meal" }>, { rules: STAMP });
+      await applySetSlotMeal(seriesAct("a-df", [DATE, "2026-09-17"]) as Extract<CoachAction, { kind: "set_slot_meal" }>, { ...CTX });
     } catch (e) { caught = e; }
     expect(caught).toBe(applyErr);
     expect(caught).toMatchObject({ message: expect.stringContaining(DATE), cause: restoreErr });
@@ -300,14 +302,14 @@ describe("undoCoachAction", () => {
     mocks.loadStore.mockReturnValue({ settings: {}, days: {
       [DATE]: { date: DATE, itemOverrides: { "meal-1": prev } }, "2026-09-17": { date: "2026-09-17" },
     } } as unknown as Store);
-    const applied = await apply(seriesAct("a-series-undo", [DATE, "2026-09-17"]));
+    const applied = await apply(seriesAct("a-series-undo", [DATE, "2026-09-17"]), TAPPED);
     if (applied.status !== "applied") throw new Error("expected applied series");
     const written = (applied.token as { dates: { date: string; applied?: FoodComponent[] }[] }).dates;
     mocks.loadStore.mockReturnValue({ settings: {}, days: Object.fromEntries(written.map((r) => [r.date, {
       date: r.date, itemOverrides: { "meal-1": { baseMealId: "breakfast", components: r.applied, title: "Chicken and rice" } },
     }])) } as unknown as Store);
     mocks.saveMealEdit.mockClear();
-    await undoCoachAction("a-series-undo", applied.token);
+    await undoCoachAction("a-series-undo", applied.token, { now: CTX.now });
     expect(mocks.saveMealEdit).toHaveBeenNthCalledWith(1, "2026-09-17", "meal-1", "breakfast",
       { planned: [chicken, rice], components: null, title: null }, FOR_ACCT);
     expect(mocks.saveMealEdit).toHaveBeenNthCalledWith(2, DATE, "meal-1", "breakfast",
@@ -358,6 +360,20 @@ describe("undoCoachAction", () => {
     save.resolve({ date: DATE });
     await vi.waitFor(() => expect(settled).toHaveBeenCalledWith({ status: "undone" }));
     expect(localStorage.getItem(keyFor("a-late-undo"))).toBeNull();
+    expect(mocks.saveMealEdit).toHaveBeenCalledOnce();
+  });
+
+  it("says what a late undo left alone also when it settles after the wait", async () => {
+    vi.useFakeTimers();
+    const save = deferred<unknown>(), settled = vi.fn();
+    mocks.saveMealEdit.mockReturnValueOnce(save.promise);
+    const token = { kind: "set_slot_meal" as const, dates: ["2026-09-15", DATE].map((date) => ({ ...slotBase, date, previous: null })) };
+    const rejected = expect(undoCoachAction("a-late-note", token, { onSettled: settled, now: CTX.now })).rejects.toThrow(UNDO_TIMEOUT_REASON);
+    await vi.advanceTimersByTimeAsync(ACTION_TIMEOUT_MS);
+    await rejected;
+    save.resolve({ date: DATE });
+    await vi.waitFor(() => expect(settled).toHaveBeenCalledWith({ status: "undone",
+      note: "1 of 2 meals are what they were before. The others are over, or you had them already." }));
     expect(mocks.saveMealEdit).toHaveBeenCalledOnce();
   });
 

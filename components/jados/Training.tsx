@@ -6,7 +6,7 @@ import { removeAccountItem, writeAccountItem } from "@/lib/device/account-storag
 import { shiftCalendarDay } from "@/lib/today/calendar";
 import { todayIso } from "@/lib/settings/date";
 import { parseProgramDoc, storedActiveProgram, subscribeActiveProgram, workoutOn } from "@/lib/training/active-program";
-import { accountEpoch, parseSchedule, SCHEDULE_CHANGED, SCHEDULE_KEY, SCHEDULE_LAYOUTS, storedSchedule, subscribeSchedule,
+import { accountEpoch, parseSchedule, plannedOn, SCHEDULE_CHANGED, SCHEDULE_KEY, SCHEDULE_LAYOUTS, storedSchedule, subscribeSchedule,
   type Schedule, type ScheduleCount } from "@/lib/training/schedule";
 import { Icon, Kit } from "./Kit";
 
@@ -40,7 +40,8 @@ function Calendar({ raw, saved, source }: { raw: string | null; saved: Schedule 
   const isProgram = (w: Schedule | null) => program !== null && w?.start === program.schedule.start && w.count === program.schedule.count
     && w.name === program.name.slice(0, 60);
   const ofProgram = isProgram(saved) && isProgram({ start, count, name });
-  const trains = (date: string, i: number) => (ofProgram ? workoutOn(program, null, date) !== null : SCHEDULE_LAYOUTS[count].includes(i));
+  const asSaved = saved !== null && saved.start === start && saved.count === count;
+  const trains = (date: string, i: number) => (ofProgram ? workoutOn(program, null, date) !== null : asSaved ? plannedOn(saved, date) !== null : SCHEDULE_LAYOUTS[count].includes(i));
   function commit(value: string | null, undo = false) {
     if (!owner || !isCurrent(owner) || isAccountClosing() || raw !== storedSchedule()) return;
     if (value === null) removeAccountItem(owner, SCHEDULE_KEY); else writeAccountItem(owner, SCHEDULE_KEY, value);
@@ -52,7 +53,8 @@ function Calendar({ raw, saved, source }: { raw: string | null; saved: Schedule 
       setStart(r?.start ?? todayIso()); setCount(r?.count ?? 3); setName(r?.name ?? "Training"); setWeek(0);
     }
   }
-  const encoded = JSON.stringify({ count, start, name: name.trim() });
+  // Another name on the same dates keeps the workouts that were moved. Other dates are another week.
+  const encoded = JSON.stringify({ count, start, name: name.trim(), ...(asSaved && saved.moves ? { moves: saved.moves } : {}) });
   return <>
     <label>Plan name<input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /></label>
     <label>Start date<input type="date" value={start}
@@ -71,7 +73,7 @@ function Calendar({ raw, saved, source }: { raw: string | null; saved: Schedule 
     <p>Highlighted training dates repeat for four weeks. Saving here won’t log a workout or change your calorie targets.</p>
     {error && <p role="alert" aria-live="assertive">{error}</p>}
     {before && before.written === raw && (raw === null || encoded === raw)
-      ? <div className="row"><b role="status" aria-live="polite">{raw ? "Saved in Train on this device" : "Schedule removed"}</b>
+      ? <div className="row"><b role="status" aria-live="polite">{raw ? "Saved in Train" : "Schedule removed"}</b>
         <button type="button" onClick={() => commit(before.original, true)}>Undo</button></div>
       : <div className="row">{saved && <button type="button" onClick={() => commit(null)}>Clear</button>}
         <button type="button" className="mainAction" disabled={!name.trim()} onClick={() => commit(encoded)}>

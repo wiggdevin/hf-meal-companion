@@ -87,7 +87,8 @@ describe("log contract, grams, and pulled entries", () => {
       const amt = { grams: 100, qty: 100, portionLabel: "100 g", macros: { kcal: 200 } };
       expect(first(orig, { items: [{ ...P_ITEM, grams: 100, qty: 100, was_edited: true }] }))
         .toMatchObject({ ...amt, items: [amt], note: "from the tablet" });
-      expect(first(orig, { items: [{ ...P_ITEM, grams: 100, qty: 100, was_edited: false }] })?.portionLabel).toBe("1 item");
+      expect(first(orig, { items: [{ ...P_ITEM, grams: 100, qty: 100, was_edited: false }] }), "an Undo on the other phone").toMatchObject(amt);
+      expect(first(orig, { items: [{ ...P_ITEM, was_edited: false }] })?.portionLabel).toBe("1 item");
     }],
     ["pulled: new entry from snapshot", () => {
       const shown = first({});

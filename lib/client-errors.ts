@@ -19,8 +19,8 @@ export const CLIENT_ERROR_CODES = [
 export type ClientErrorCode = (typeof CLIENT_ERROR_CODES)[number];
 export const CLIENT_ERROR_ROUTES = [
   "/billing/return", "/refunds", "/reports/advanced",
-  "/", "/body", "/coach", "/community", "/foods", "/log", "/onboarding", "/recipes", "/privacy", "/pricing",
-  "/scan", "/settings", "/shop", "/sign-in", "/train", "/week", "/design", "/design/:page", "other",
+  "/", "/body", "/chefs", "/chefs/apply", "/chefs/review", "/coach", "/community", "/foods", "/log", "/onboarding", "/recipes", "/privacy", "/pricing",
+  "/scan", "/settings", "/settings/agent", "/shop", "/sign-in", "/train", "/week", "/design", "/design/:page", "other",
 ] as const;
 export type ClientErrorRoute = (typeof CLIENT_ERROR_ROUTES)[number];
 export type ClientErrorReport = {

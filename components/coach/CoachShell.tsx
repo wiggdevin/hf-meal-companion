@@ -33,6 +33,9 @@ import { HISTORY_PAGE_SIZE, oldestMessageSeq, pageMayHaveOlder, prependMessages 
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 import type { CoachDraft, CoachTurnRequest } from "@/lib/coach/types";
+import { scopeDate } from "@/lib/coach/scope";
+import { readShownDay } from "@/lib/coach/shown-day-client";
+import { readTrainingPlan } from "@/lib/coach/training-plan-client";
 import { loadStore } from "@/lib/store";
 export { default as CoachFrame } from "@/components/coach/CoachFrame";
 export { COMPOSER_OFFLINE_COPY };
@@ -145,8 +148,9 @@ export default function CoachShell({
         : { type: "action_failed", actionId: entry.action.actionId, reason: res.reason, askConfirm: res.askConfirm });
     };
     void applyCoachAction(entry.action, {
-      owner: account?.userId ?? null, rules: entry.rules ?? null, tz, fastPath: entry.fastPath, threadId: state.threadId,
+      owner: account?.userId ?? null, rules: entry.rules ?? null, tz, fastPath: entry.fastPath, threadId: state.threadId, messageId: entry.messageId,
       ...(entry.source ? { source: entry.source } : {}), confirmed: entry.confirmed, onSettled: settle,
+      deleted: state.actions.flatMap((a) => (a.messageId === entry.messageId && a.status === "applied" && a.token?.kind === "delete_entry" ? [a.token] : [])),
     }).then(settle).catch((err: unknown) => {
       if (alive.current) dispatch({ type: "action_failed", actionId: entry.action.actionId,
         reason: err instanceof Error ? err.message : "That did not save." });
@@ -218,10 +222,12 @@ export default function CoachShell({
     void (async () => {
       try {
         const now = new Date();
+        const shownDay = account ? await readShownDay(account, scopeDate(scope) ?? localDate(tz, now)) : undefined;
+        const trainingPlan = account ? readTrainingPlan(account, localDate(tz, now)) : undefined;
         const request: CoachTurnRequest & { historySourceThreadId?: string } = {
-          threadId: state.threadId, messageId, text, now: now.toISOString(), tz,
+          threadId: state.threadId, messageId, text, now: now.toISOString(), tz, showsMemory: true,
           recentEntries: recentEntriesFor(localDate(tz, now), tz, loadStore),
-          ...(historySourceThreadId ? { historySourceThreadId } : {}), ...(scope ? { scope } : {}),
+          ...(shownDay ? { shownDay } : {}), ...(trainingPlan ? { trainingPlan } : {}), ...(historySourceThreadId ? { historySourceThreadId } : {}), ...(scope ? { scope } : {}),
         };
         const onDraft = (next: string) => {
           if (!alive.current || draftTurn.current !== messageId) return;
