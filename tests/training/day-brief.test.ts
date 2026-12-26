@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import { workoutAfter, workoutOn, type PlannedWorkout } from "@/lib/training/active-program";
 import type { LiquidDynamicResult } from "@/lib/nutrition/liquid-dynamic-types";
 import type { NextMeal } from "@/lib/today/board";
-import { adjustmentNote, daySentence, easeOff, finishedSessions, foodLeft, isUnadjusted, liftLines, liftTotals, mealsAhead, meets, restDayFood, sleepText, type FinishedWorkout, type TodaysWorkout } from "@/lib/training/day-brief";
+import { adjustmentNote, daySentence, easeOff, foodLeft, isUnadjusted, liftLines, liftTotals, mealsAhead, restDayFood, sleepText, type TodaysWorkout } from "@/lib/training/day-brief";
 import type { ProgramDoc } from "@/lib/training/program-builder";
 import type { TrainingSession, TrainingSet, TrainingSummary } from "@/lib/training/schema";
 import type { LocalTrainingSession } from "@/lib/training/sessions-client";
+import { finishedSessions, meets, type FinishedWorkout } from "@/lib/training/trained";
 
 const program = { name: "Strong", weeks: 4, schedule: { start: "2027-03-08", count: 2, weekdays: [0, 3] }, days: [
   { name: "Lower A", kind: "lift", minutes: 35, weekday: 0 }, { name: "Easy run", kind: "run", minutes: 25, weekday: 3 }] } as unknown as ProgramDoc;

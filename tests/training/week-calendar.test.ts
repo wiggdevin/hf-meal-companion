@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { Trained } from "@/lib/training/day-brief";
+import type { Trained } from "@/lib/training/trained";
 import { makeEndurancePlan, toggleEasier } from "@/lib/training/endurance-plan";
 import { buildProgramFromTemplate, toggleProgramWeekday } from "@/lib/training/program-builder";
 import type { LiftedExercise } from "@/lib/training/schema";
-import { countsFor, countsToday, dayCard, liftPath, nextCard, planSlots, runSlots, weekCards, workoutOf, type Calendar } from "@/lib/training/week-calendar";
+import { askOf, planSlots, runSlots } from "@/lib/training/plan-slots";
+import { countsFor, countsToday, dayCard, liftPath, nextCard, weekCards, workoutOf, type Calendar } from "@/lib/training/week-calendar";
 
 // Monday 2027-03-01, on Mondays, Tuesdays, Thursdays and Saturdays.
 const doc = buildProgramFromTemplate("strength-foundation", { today: "2027-03-01", days: 4 });
@@ -102,6 +103,13 @@ describe("a week on the calendar", () => {
     expect(planned(cal("2027-03-02", [did("2027-03-01", "Full Body B")]))).toEqual([null, false, 0]); // Done a day early.
     expect(planned(cal("2027-03-06", [did("2027-03-06", "Full Body D")], run))).toEqual([["Steady run", "run", null], false, 1]); expect(planned(cal("2027-03-05", [], run))).toEqual([null, false, 0]);
     expect(planned(cal("2027-03-04", [], { ...run, program: null, slots: [], endurance: [makeEndurancePlan("2027-03-04", "ride", null)] }))).toEqual([["Easy ride", "ride", null], false, 0]);
+  });
+  it("asks in one line for what is still open, and says when the rest was done", () => {
+    const ask = (trained: Trained[], over: Partial<Calendar> = {}) => { const x = askOf(cal("2027-03-06", trained, over), "2027-03-06"); return x && [x.name, x.minutes, x.doneOn]; }, run = { endurance: [makeEndurancePlan("2027-03-04", "run", null)] };
+    expect(ask([])).toEqual(["Full Body D", 35, null]); expect(ask([did("2027-03-05", "Full Body D")])).toEqual(["Full Body D", 35, "2027-03-05"]);
+    expect(ask([did("2027-03-05", "Full Body D")], run)).toEqual(["Steady run", null, null]); // The run of the same day is still open.
+    expect(ask([did("2027-03-05", "Full Body D"), did("2027-03-06", null, { kind: "run", lifts: null })], run)).toEqual(["Steady run", null, "2027-03-06"]);
+    expect(askOf(cal("2027-03-05", [did("2027-03-05", "Arms")]), "2027-03-05")).toBeNull(); // Nothing was planned, whatever was done.
   });
   it("shows the runs plan and the week planned by hand too", () => {
     const c = cal("2027-03-01", [], { endurance: [makeEndurancePlan("2027-03-01", "run", null)] });

@@ -1,71 +1,21 @@
 // The training of any date on one calendar: what the program, the runs and rides plan and the week planned by hand ask for, set against what
 // was done. Pure, and what it returns is plain data, so the same day can be drawn on Train and in the chat.
 import { shiftCalendarDay, weekdayIndex, WEEKDAYS } from "@/lib/today/calendar";
-import { activeProgramProgress, programOver, workoutOn } from "@/lib/training/active-program";
-import { meets, type TodaysWorkout, type Trained } from "@/lib/training/day-brief";
+import { programOver } from "@/lib/training/active-program";
+import type { TodaysWorkout } from "@/lib/training/day-brief";
 import type { DistanceUnit } from "@/lib/training/device-prefs";
-import { enduranceName, type EndurancePlan, type Sport } from "@/lib/training/endurance-plan";
 import { distanceText, kindText } from "@/lib/training/figures";
-import type { ProgramDayDoc, ProgramDoc } from "@/lib/training/program-builder";
+import { planSlots, plansOn, runSlots, type Plans, type PlanSlot } from "@/lib/training/plan-slots";
 import type { DayGuide } from "@/lib/training/program-library";
 import { LOAD_STEP, progressionHint, repRange } from "@/lib/training/progression";
-import { plannedOn, type Schedule } from "@/lib/training/schedule";
 import type { LiftedExercise, SessionKind } from "@/lib/training/schema";
 import { exerciseKey } from "@/lib/training/shared";
-import { dayStep, programDayInWeek } from "@/lib/training/week-plan";
-
-/** One workout of the program, with the session that did it. */
-export type PlanSlot = { date: string; week: number; day: ProgramDayDoc; done: Trained | null };
-/** One run or ride of its four-week plan, with the session that did it. */
-export type RunSlot = { date: string; sport: Sport; name: string; done: Trained | null };
-const dayNumber = (date: string) => Math.floor(Date.parse(`${date}T12:00:00Z`) / 86_400_000);
-export const daysBetween = (a: string, b: string) => dayNumber(b) - dayNumber(a);
-const weekNumber = (day: number) => Math.floor((day + 3) / 7); // Day 0 was a Thursday, and a week starts on Monday.
-
-/** What a date asks for: what counts on the date itself, and by which name on another. A run with the name of a lift is not that lift. */
-type Ask = { date: string; kind: SessionKind; meets: (s: Trained) => boolean; named: (name: string) => boolean };
-/** Days late, in the order they are tried. The same workout of the next week is near too, so more than two days early comes last. */
-const IN_WEEK = [1, 2, 3, 4, 5, 6], NEAR = [1, -1, 2, -2, 3, 4, 5, 6, -3];
-/** The session that did each of them, every one counted once. The one of the date itself comes first, then one made up later in the same week,
- *  then the nearest. */
-function claimed(asks: readonly Ask[], trained: readonly Trained[]): (Trained | null)[] {
-  const free = new Map(trained.map((s) => [s, dayNumber(s.date)])), out = asks.map((): Trained | null => null), on = asks.map((x) => dayNumber(x.date));
-  const claim = (fits: (s: Trained, day: number, i: number) => boolean) => asks.forEach((_, i) => {
-    if (out[i]) return;
-    for (const [s, day] of free) if (fits(s, day, i)) { out[i] = s; free.delete(s); return; }
-  });
-  const byName = (late: number, inWeek: boolean) =>
-    claim((s, day, i) => day - on[i] === late && s.name !== null && s.kind === asks[i].kind && (!inWeek || weekNumber(day) === weekNumber(on[i])) && asks[i].named(s.name));
-  claim((s, day, i) => day === on[i] && asks[i].meets(s));
-  for (const late of IN_WEEK) byName(late, true);
-  for (const late of NEAR) byName(late, false);
-  return out;
-}
-/** Every workout of a program in order. What was done before it began belongs to another one. The name counts to the letter: the "Steady run" of the
- *  runs plan is not the "Steady Run" of a program. */
-export function planSlots(doc: ProgramDoc, trained: readonly Trained[]): PlanSlot[] {
-  const slots = Array.from({ length: doc.weeks * 7 }, (_, n) => shiftCalendarDay(doc.schedule.start, n)).flatMap((date) => {
-    const day = programDayInWeek(doc, date), plan = workoutOn(doc, null, date);
-    return day && plan ? [{ date, day, plan, week: activeProgramProgress(doc, date).week }] : [];
-  });
-  const done = claimed(slots.map(({ date, plan }) => ({ date, kind: plan.kind, meets: (s) => meets(plan, s), named: (name) => name === plan.name || name === plan.saved })), trained.filter((s) => s.date >= doc.schedule.start));
-  return slots.map(({ date, week, day }, i) => ({ date, week, day, done: done[i] }));
-}
-/** Every run and ride that is planned. Any run counts on a run day, and on another day only one that carries its name. */
-export function runSlots(plans: readonly EndurancePlan[], trained: readonly Trained[]): RunSlot[] {
-  return plans.flatMap(({ start, sport, sessions }) => {
-    const slots = sessions.map((s) => ({ date: s.date, sport, name: enduranceName(s, sport) }));
-    const done = claimed(slots.map(({ date, name }) => ({ date, kind: sport, meets: () => true, named: (x) => x === name })), trained.filter((s) => s.kind === sport && s.date >= start));
-    return slots.map((s, i) => ({ ...s, done: done[i] }));
-  });
-}
+import type { Trained } from "@/lib/training/trained";
+import { dayStep } from "@/lib/training/week-plan";
 
 /** Unknown: it was planned, and the account's list does not reach back that far or could not be read. */
 export type DayState = "done" | "now" | "planned" | "rest" | "missed" | "unknown";
-export type Calendar = {
-  today: string; program: ProgramDoc | null; slots: readonly PlanSlot[]; schedule: Schedule | null; endurance: readonly EndurancePlan[]; runs: readonly RunSlot[]; trained: readonly Trained[];
-  /** The first date whose sessions are all known. Null while nothing is. */ knownFrom: string | null; distanceUnit: DistanceUnit;
-};
+export type Calendar = Plans & { distanceUnit: DistanceUnit };
 export type Move = { exercise: string; load: number | null; unit: "kg" | "lb" | null };
 export type DayCard = {
   date: string; state: DayState; kind: SessionKind | null; title: string;
@@ -73,13 +23,6 @@ export type DayCard = {
   /** What it asks for, or how far it went. */ line: string | null; note: string | null; moves: Move[]; sets: number | null; sessionId: string | null;
 };
 
-type Plan = { name: string; kind: SessionKind; minutes: number | null; slot: PlanSlot | null; done: Trained | null };
-function plansOn(c: Calendar, date: string): Plan[] {
-  const main = workoutOn(c.program, plannedOn(c.schedule, date), date), slot = c.slots.find((s) => s.date === date) ?? null;
-  return [...(main ? [{ name: main.name, kind: main.kind, minutes: slot?.day.minutes ?? main.minutes, slot,
-    done: slot ? slot.done : c.trained.find((s) => s.date === date && meets(main, s)) ?? null }] : []),
-  ...c.runs.filter((s) => s.date === date).map(({ name, sport, done }) => ({ name, kind: sport, minutes: null, slot: null, done }))];
-}
 /** A past date without a session is a miss only where every session of that date is known. */
 const missedOr = (c: Pick<Calendar, "knownFrom">, date: string) => c.knownFrom !== null && date >= c.knownFrom ? "missed" as const : "unknown" as const;
 export const slotState = (c: Pick<Calendar, "today" | "knownFrom">, s: PlanSlot): Exclude<DayState, "rest"> =>

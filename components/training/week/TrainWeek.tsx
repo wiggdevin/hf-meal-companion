@@ -1,37 +1,17 @@
 "use client";
-import { useMemo, useRef, useSyncExternalStore, type ReactNode, type Ref } from "react";
+import { useMemo, useRef, type ReactNode, type Ref } from "react";
 import { Icon } from "@/components/jados/Kit";
 import Button from "@/components/ui/Button";
-import type { AccountHandle } from "@/lib/device/account";
-import { localDateOf } from "@/lib/health/daily";
 import { mondayFor, shiftCalendarDay, weekdayIndex, WEEKDAYS } from "@/lib/today/calendar";
-import { parseProgramDoc, programOver, storedActiveProgram, subscribeActiveProgram } from "@/lib/training/active-program";
-import { finishedSessions } from "@/lib/training/day-brief";
-import { storedEndurance, type EndurancePlan } from "@/lib/training/endurance-plan";
+import { programOver } from "@/lib/training/active-program";
 import type { ProgramDoc } from "@/lib/training/program-builder";
-import { parseSchedule, plannedOn, storedSchedule, subscribeSchedule } from "@/lib/training/schedule";
-import { dayCard, liftPath, nextCard, planSlots, runSlots, weekCards, type Calendar, type DayCard } from "@/lib/training/week-calendar";
+import { plannedOn } from "@/lib/training/schedule";
+import { dayCard, liftPath, nextCard, weekCards, type Calendar, type DayCard } from "@/lib/training/week-calendar";
 import { weekSteps } from "@/lib/training/week-plan";
 import { focusAfter } from "../place";
-import type { TrainingView } from "../store";
-import { preferredDistance } from "../ui";
 import LiftRow from "./LiftRow";
 import { DayDeck, dayName, weekName, WeekStrip, type DayAction } from "./WeekView";
 
-/** Fewer rows than any server sends in one answer: then there are no older ones. */
-const WHOLE_LIST = 20;
-/** Everything that is planned and everything that was done, for any date. */
-export function useCalendar(h: AccountHandle, view: TrainingView, today: string): Calendar {
-  const programRaw = useSyncExternalStore(subscribeActiveProgram, storedActiveProgram, () => null), scheduleRaw = useSyncExternalStore(subscribeSchedule, storedSchedule, () => null);
-  const enduranceRaw = useSyncExternalStore(subscribeSchedule, () => storedEndurance(h), () => "[]");
-  return useMemo(() => {
-    const { sessions, recent, reached } = view, program = parseProgramDoc(programRaw), endurance = JSON.parse(enduranceRaw) as EndurancePlan[], trained = finishedSessions(sessions ?? [], recent);
-    const oldest = recent.at(-1), knownFrom = !reached ? null
-      : oldest && recent.length >= WHOLE_LIST ? shiftCalendarDay(localDateOf(oldest.startedAt, oldest.tz), 1) : "0000-01-01"; // The list may end in the middle of a day.
-    return { today, program, slots: program ? planSlots(program, trained) : [], schedule: parseSchedule(scheduleRaw), endurance, runs: runSlots(endurance, trained),
-      trained, knownFrom, distanceUnit: preferredDistance(h) };
-  }, [h, view, today, programRaw, scheduleRaw, enduranceRaw]);
-}
 export const isRunning = (c: Calendar) => c.program !== null && !programOver(c.program, c.today);
 /** Whether there is a week to show: a program that runs, or days that are planned otherwise. */
 export const hasWeek = (c: Calendar) => isRunning(c) || plannedOn(c.schedule, c.today) !== null || c.runs.some((s) => s.date === c.today) || nextCard(c, c.today) !== null;

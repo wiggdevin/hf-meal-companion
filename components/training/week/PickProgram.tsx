@@ -10,7 +10,8 @@ import { buildProgramFromTemplate, inferLevelFromSessions, type ProgramDoc } fro
 import { PROGRAM_LIBRARY, type ProgramGoal, type ProgramTemplate, type ProgramTemplateId } from "@/lib/training/program-library";
 import { parseSchedule, storedSchedule, type ScheduleCount } from "@/lib/training/schedule";
 import { readProgram } from "@/lib/training/strength-program";
-import { dayCard, planSlots } from "@/lib/training/week-calendar";
+import { planSlots } from "@/lib/training/plan-slots";
+import { dayCard } from "@/lib/training/week-calendar";
 import { MovementArt, useProgramCommit, type ProgramUndo } from "../ui";
 import { WeekStrip } from "./WeekView";
 
