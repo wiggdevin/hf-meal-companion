@@ -139,6 +139,8 @@ const DEFS: Record<string, Def> = {
     return mk(t, { id: uid() }, { entry_id, seq: 1, qty: 1, unit: "g", food_ref_id, snapshot: {}, grams: 100 }, { grams: 50 });
   }), media_objects: key((o) => ({ path: `media/${o}/${uid()}.jpg` }), { kind: "image", bytes: 3 }, { bytes: 4 }),
   oauth_states: raw((t, o) => mk(t, { state_hash: hex() }, { provider: "oura", user_id: o, expires_at: TS }, { consumed_at: TS })),
+  partner_referrals: own({ partner_ref: "tenancy", agreement_ref: "tenancy", rate_bps: 100, hold_days: 1, valid_until: TS41 },
+    { partner_ref: "touched" }),
   plan_days: dated({}, { floor_day: true }),
   recipe_consumed_requests: key(() => ({ request_id: uid() }), () => ({ local_date: nextDate(), slot_id: "meal-1",
     selection_id: uid(), plan_revision: 1, actual_servings: 1, snapshot: mealSnap() }), { actual_servings: 2 }),

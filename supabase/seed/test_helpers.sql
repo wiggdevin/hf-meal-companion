@@ -123,7 +123,8 @@ begin
     'health_workouts', 'training_sessions', 'manual_sleep_logs', 'dynamic_nutrition_preferences', 'agent_connectors',
     'social_metric_consents', 'social_accounts', 'billing_checkouts', 'billing_entitlements',
     'campaign_signups',
-    'email_deliveries'
+    'email_deliveries',
+    'partner_referrals'
   ] loop
     if to_regclass('public.' || t) is not null then
       execute format('delete from %I where user_id = $1', t) using p_user_id;

@@ -81,7 +81,7 @@ export type OwnedMovement = { movement: ProviderMovement; customerId: string | n
 export async function saveMovements(admin: SupabaseClient, scope: LedgerScope, owned: readonly OwnedMovement[]): Promise<void> {
   const row = ({ movement: m, customerId }: OwnedMovement) => ({
     provider: scope.provider, transaction_ref: m.ref, customer_id: customerId, mode: scope.mode,
-    kind: m.kind, status: m.status, source_ref: m.sourceRef, currency: m.currency,
+    kind: m.kind, status: m.status, source_ref: m.sourceRef, charge_ref: m.chargeRef, currency: m.currency,
     gross_minor: m.grossMinor, fee_minor: m.feeMinor, tax_minor: m.taxMinor, net_minor: m.netMinor,
     occurred_at: m.occurredAt, available_at: m.availableAt, ...(m.payoutRef === null ? {} : { payout_ref: m.payoutRef }),
   });
