@@ -115,7 +115,7 @@ the words or the person.
 
 ## Pages
 All three work online only and keep nothing on the phone. While the switch is off they say that chefs are not
-available, and nothing in the app links to them.
+available, and nothing in the app links to them. With the switch on, one line under the Shop page leads to `/chefs`.
 
 | Page | Shows |
 |---|---|
@@ -126,5 +126,5 @@ available, and nothing in the app links to them.
 ## Tests
 - `tests/migrations/chef-partners-db.test.ts`: the rules above against a real Postgres.
 - `tests/chefs/words.test.ts`, `tests/server/chefs-route.test.ts`: words, bodies, switch, reviewers, limits.
-- `tests/chefs/form.test.ts`, `tests/chefs/*-page.test.tsx`: the steps and the three pages.
+- `tests/chefs/form.test.ts`, `tests/chefs/*-page.test.tsx`: the steps and the three pages. `tests/chefs/entrance.test.tsx`: the line on the Shop page.
 - `tests/tenancy/admin-chefs.test.ts`: the whole way with real accounts, and what each one can't see.
