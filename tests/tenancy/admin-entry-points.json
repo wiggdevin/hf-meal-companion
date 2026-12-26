@@ -581,5 +581,9 @@
   "lib/server/billing/ledger.ts": {
     "test": "tests/tenancy/admin-billing-reconcile.test.ts",
     "via": "@/app/api/jobs/billing-reconcile/route"
+  },
+  "app/api/ops/v1/commerce/route.ts": {
+    "test": "tests/tenancy/admin-ops-commerce.test.ts",
+    "via": "@/app/api/ops/v1/commerce/route"
   }
 }
