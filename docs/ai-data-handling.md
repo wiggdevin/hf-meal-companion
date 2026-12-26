@@ -260,7 +260,8 @@ REJECT. See `docs/decisions/2026-09-12-wave4-rulings.md` ruling 1 for the full r
   to Jev on its own. A reply can repeat a fact, and a connection with `read` can list the person's
   chats (`list_coach_messages`), so it can read what a reply said. A fact is learned only from the
   person's own words of that turn (`lib/coach/learn.ts`), and one about health or about other people is
-  stored only after they tap Remember.
+  stored only after they tap Remember. A habit seen in the logs (`lib/coach/patterns.ts`) is worked out
+  by plain code on the server and goes to no model until the person keeps it.
 
 ## Production rollback
 

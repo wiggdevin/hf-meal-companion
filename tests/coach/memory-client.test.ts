@@ -11,7 +11,9 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const answers = (body: unknown, status = 200) => fetchMock.mockResolvedValueOnce(Response.json(body, { status }));
 
 it("reads the memory, and tells a missing storage from a failure", async () => {
-  answers({ memory: MEMORY }); expect(await readCoachMemory(accountHandle())).toEqual({ state: "read", memory: MEMORY });
+  answers({ memory: MEMORY }); expect(await readCoachMemory(accountHandle())).toEqual({ state: "read", memory: MEMORY, patterns: [] });
+  const guess = { key: "train-days:1", topic: "training", text: "Usually trains on Mondays", seen: "In 7 or more of the last 8 weeks" };
+  answers({ memory: MEMORY, patterns: [guess, { ...guess, text: "" }, null] }); expect(await readCoachMemory(accountHandle()), "a broken guess costs nothing").toMatchObject({ state: "read", patterns: [guess] });
   answers({ error: "unavailable" }, 503); expect(await readCoachMemory(accountHandle())).toEqual({ state: "unavailable" });
   answers({ error: "busy" }, 503); expect(await readCoachMemory(accountHandle()), "a busy server can be asked again").toEqual({ state: "failed" });
   answers({ error: "internal" }, 500); expect(await readCoachMemory(accountHandle())).toEqual({ state: "failed" });
