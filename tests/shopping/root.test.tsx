@@ -278,10 +278,10 @@ describe("where new foods go, and the store of the list", () => {
   });
   describe("while the list for the foods is read first", () => {
     const later = mkPeriod("p5", d(9), d(15), "Later"), week = { period: WEEK, lines: [item("Oats")], readComplete: true }, next = { period: later, lines: [item("Rice")], readComplete: true };
-    const Shop = ({ sheet = null }: { sheet?: "lists" | "kitchen" | null }) => <ShoppingRoot sheet={sheet} onSheet={() => {}} />, noSheet = () => expect(screen.queryByRole("dialog", { name: "Week flow" })).toBeNull();
+    const Shop = ({ sheet = null, onSheet = () => {} }: { sheet?: "lists" | "kitchen" | "week" | null; onSheet?: () => void }) => <ShoppingRoot sheet={sheet} onSheet={onSheet} />, noSheet = () => expect(screen.queryByRole("dialog", { name: "Week flow" })).toBeNull();
     /** Next week's list is on screen, this week's is there too, and its first read is on its way. */
-    const reading = async () => {
-      api.listShoppingPeriods.mockReset().mockResolvedValue([later, PAST]); api.getShoppingPeriod.mockReset().mockResolvedValue(next); const v = render(<Shop />); await screen.findByRole("heading", { name: "Your list" });
+    const reading = async (onSheet = () => {}) => {
+      api.listShoppingPeriods.mockReset().mockResolvedValue([later, PAST]); api.getShoppingPeriod.mockReset().mockResolvedValue(next); const v = render(<Shop onSheet={onSheet} />); await screen.findByRole("heading", { name: "Your list" });
       api.listShoppingPeriods.mockResolvedValue([later, WEEK, PAST]); await act(async () => { setVisible(); });
       const slow = held<unknown>(); api.getShoppingPeriod.mockImplementation(async (id: string) => (id === "p1" ? week : next)).mockReturnValueOnce(slow.promise);
       clickBtn("Add this week's foods"); await act(async () => {}); expect(btn("Opening…").getAttribute("aria-busy")).toBe("true"); return { v, slow, answer: () => act(async () => { slow.resolve(week); }) };
@@ -294,6 +294,15 @@ describe("where new foods go, and the store of the list", () => {
     it("another list that is opened stays, and nothing opens on it", async () => {
       const { v, answer } = await reading(); v.rerender(<Shop sheet="lists" />); fireEvent.click(await fBtn(/^Later/)); v.rerender(<Shop />); await answer(); noSheet();
       expect([list().includes("Rice"), qBtn("Opening…")]).toEqual([true, null]);
+    });
+    it("goes on when more than one newer read takes over", async () => {
+      const { answer } = await reading(), slow = [held<unknown>(), held<unknown>(), held<unknown>()], wait = (n: number) => api.getShoppingPeriod.mockReturnValueOnce(slow[n].promise);
+      wait(0); await act(async () => { setVisible(); }); wait(1); await answer(); wait(2); await act(async () => { setVisible(); }); noSheet();
+      await act(async () => { slow[1].resolve(week); }); await opened(); expect([flow().periodId, flow().loaded]).toEqual(["p1", true]);
+    });
+    it("opens the sheet of the link when it comes while a button's list is read", async () => {
+      const onSheet = vi.fn(), { v, answer } = await reading(onSheet), link = held<unknown>(); api.getShoppingPeriod.mockReturnValueOnce(link.promise); v.rerender(<Shop sheet="week" onSheet={onSheet} />); await act(async () => {});
+      await answer(); await act(async () => { link.resolve(week); }); await opened(); expect([flow().periodId, onSheet.mock.calls]).toEqual(["p1", []]);
     });
     it("reads it once more when a newer read took over, and opens nothing when that one fails", async () => {
       let { answer } = await reading(); await act(async () => { setVisible(); }); await answer(); await opened(); expect([flow().periodId, flow().loaded]).toEqual(["p1", true]); cleanup();

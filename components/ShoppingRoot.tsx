@@ -344,9 +344,13 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, ba
   }
   /** Reads a list and waits until it is on the page, also when a newer read took over. Answers false when it did not load, or when another list was opened. */
   async function showList(account: AccountHandle, id: string): Promise<boolean> {
-    const reading = openList(account, id), choice = serials.current.selection;
-    if (!await reading || choice !== serials.current.selection) return false;
-    return s.current.selectedId === id || (await openList(account, id) && s.current.selectedId === id);
+    // Each tick on the page reads the list too, so more than one read can take over.
+    for (let tries = 0; tries < 5; tries++) {
+      const reading = openList(account, id), choice = serials.current.selection;
+      if (!await reading || choice !== serials.current.selection) return false;
+      if (s.current.selectedId === id) return true;
+    }
+    return false;
   }
   async function createList(title: string | null, dates: { startDate: string; endDate: string }) {
     const account = accountHandle(), next = { ...newShoppingDraft(), ...dates, title, people: snapshot.period?.people ?? 1 };
@@ -488,7 +492,8 @@ export default function ShoppingRoot({ sheet = null, onSheet, kroger = false, ba
     setOpening(first ? step : null);
     if (first) {
       const shown = await showList(owner, first);
-      if (mounted.current && turn === asked.current) setOpening(null);
+      if (!mounted.current || turn !== asked.current) return;
+      setOpening(null);
       if (!shown) { if (sheetNow.current === "week") onSheet?.(null); return; }
     }
     if (mounted.current && sameEpoch(owner) && turn === asked.current && wanted()) { onBackSeen?.(); setFlow({ start: step }); }
