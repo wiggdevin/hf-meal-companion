@@ -64,6 +64,7 @@ const DEFS: Record<string, Def> = {
     expires_at: new Date(Date.now() + 60_000).toISOString() }), { amount_usd: 0.02 }),
   ai_spend_user_days: key(() => ({ day: day41() }), { spent_usd: 0.5 }, { spent_usd: 0.75 }),
   api_tokens: id(() => ({ label: "tenancy", token_hash: hex() }), { label: "touched" }),
+  calendar_connections: own({ oauth: "sealed" }, { lost_at: TS }),
   capture_attempts: key(() => ({ purpose: "tenancy", input_hash: hex() }),
     () => ({ claim_id: uid(), state: "pending" }), { updated_at: nowIso() }),
   change_log: key(() => ({ seq: randSeq() }), { entity: "water_log", entity_key: "tenancy", rev: 1, op: "create" }, { rev: 2 }),
