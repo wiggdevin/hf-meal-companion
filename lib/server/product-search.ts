@@ -126,7 +126,9 @@ export async function findProducts(client: SupabaseClient, userId: string, query
   const { offers, warnings } = await askShops(query, country, (price) => inTheirMoney({ price }) && price.amount <= mostOf(query), fetcher);
   const near = offers.filter(({ hit }) => inTheirMoney(hit) && hit.price.amount <= mostOf(query)), other = offers.filter(({ hit }) => !inTheirMoney(hit));
   if (max && other.length) warnings.push(`${other.length} not shown: the price is in ${[...new Set(other.map(({ hit }) => hit.price.currency))].join(" or ")}, so your limit in ${max.currency} says nothing about it.`);
-  const theirs = askedOf(rules), inTime = timeLimit(READ_ONE_MS, READ_ALL_MS), fitting = near.flatMap(({ hit, words }) => { const verdict = inTime(() => verdictOn(words(), theirs)); return verdict ? [{ hit, ...verdict }] : []; });
+  const theirs = askedOf(rules), inTime = timeLimit(READ_ONE_MS, READ_ALL_MS), read = ({ words }: Offer) => inTime(() => verdictOn(words(), theirs) ?? "left out");
+  // The first product on a new server also waits until the patterns are built, so it gets a second try.
+  const fitting = near.flatMap((offer, index) => { const verdict = read(offer) ?? (index ? null : read(offer)); return verdict && verdict !== "left out" ? [{ hit: offer.hit, ...verdict }] : []; });
   const oneCurrency = new Set(fitting.map(({ hit }) => hit.price.currency)).size < 2;
   if (query.sort === "price" && oneCurrency) fitting.sort((a, b) => a.hit.price.amount - b.hit.price.amount);
   if (query.sort === "price" && !oneCurrency) warnings.push("These prices are in more than one currency, so the cheapest is not always first.");
