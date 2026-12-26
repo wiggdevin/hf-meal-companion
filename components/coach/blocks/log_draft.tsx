@@ -13,7 +13,7 @@ import { offPlanFor } from "@/lib/catalog-client";
 import { commitLogEntry, LOG_QUEUED_EVENT } from "@/lib/log-commit-client";
 import { buildCommitRequest } from "@/lib/log-client";
 import { catalogCard, scanItemAmount } from "@/lib/log/catalog-card";
-import { forgetLoggedEntry } from "@/lib/log/delete-entry";
+import { unlogEntry } from "@/lib/log/plan-again";
 import { opIdFor } from "@/lib/log/op-id";
 import { savedFrom } from "@/lib/log/outcome";
 import { NUTRITION_UNCHECKED_COPY, commitNutritionUnchecked } from "@/lib/nutrition-display";
@@ -103,7 +103,7 @@ export default function LogDraftBlock({ block, ctx }: { block: LogDraftBlockV1; 
   }, "That did not save. Try again.");
   const dismiss = () => void guarded(() => update("dismissed"), "That card status did not save. Try again.");
   const undo = () => void guarded(async () => {
-    const remove = ctx.deleteEntry ?? forgetLoggedEntry;
+    const remove = ctx.deleteEntry ?? unlogEntry;
     await Promise.all(entryIds.map((id) => remove(block.localDate, id))); await update("dismissed");
   }, "That could not be undone.");
   const onSearch = () => { if (!claimed.current) ctx.onSearchManually(block); };

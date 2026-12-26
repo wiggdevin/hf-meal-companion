@@ -77,6 +77,10 @@
       "description": "Allowed values: \"ft_in\", \"cm\"; \"\" means absent.",
       "type": "string"
     },
+    "instead": {
+      "description": "Allowed values: \"instead\"; \"\" means absent.",
+      "type": "string"
+    },
     "item": {
       "additionalProperties": false,
       "properties": {

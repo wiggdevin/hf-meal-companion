@@ -21,6 +21,8 @@ export type ApplyResult = { status: "applied"; token: UndoToken; notices?: strin
 export type AlreadyDone = { status: "applied"; token?: undefined; notices: string[]; nutritionUnchecked?: undefined };
 export type UndoOutcome = void | { nutritionUnchecked?: true; already?: true };
 export type ApplyContext = {
+  /** The logs that the same answer deleted before this action. */
+  deleted?: readonly Extract<UndoToken, { kind: "delete_entry" }>[];
   tz: string; now?: Date; fetchImpl?: typeof fetch; fastPath?: boolean; onSettled?: (result: ApplyResult | AlreadyDone) => void;
   threadId?: string | null; source?: { messageId: string; cardIndex: number }; account?: AccountHandle;
   recheck?: () => Promise<void>; rules?: RulesStamp | null; confirmed?: boolean;
