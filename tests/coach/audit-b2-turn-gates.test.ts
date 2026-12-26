@@ -128,9 +128,9 @@ describe("a model turn's actions at the gates", () => {
       ["log this dinner", fin("I've logged that dinner. Want another?", [water]), { surface: "recipes", id: "16" }, [],
         RECIPE_WIDGET_NO_WRITE],
       ["how much fits?", fin("About 1 slice fits.", []), { surface: "recipes", id: "17" }, [], "About 1 slice fits."],
-      ["log 2 cups of water", fin("That belongs on Today.", [water]), { id: "31", scope: foods }, [], null],
-      ["log 2 cups of water", fin("Logged 2 cups of water.", [water]), { id: "35", scope: foods }, [],
-        "I did not do that: it cannot be done from the Foods page. Ask on Today or Body or the main coach."],
+      ["log 2 cups of water", fin("Logged 2 cups (16 oz) of water.", [water]), { id: "31", scope: foods }, [{ kind: "log_water", ml: 480 }], null],
+      ["log 2 cups of water", fin("Logged 2 cups of water.", [water]),
+        { id: "35", scope: { kind: "component", slotId: "meal-2", date: "2026-09-19" } }, [], "from this meal card I can only change this meal on this day"],
       ["log 2 cups of water", fin("Logged 2 cups (16 oz) of water.", [water]),
         { id: "32", scope: { kind: "page", page: "body", date: "2026-09-19" } }, [{ kind: "log_water", ml: 480 }], null],
       ["log 2 cups of water", fin("Ask the main coach.", [water]),
@@ -146,9 +146,11 @@ describe("a model turn's actions at the gates", () => {
       if (opts.id === "35") expect(content).not.toMatch(/amounts once more/);
       if (opts.id === "16") expect(content).toBe(RECIPE_WIDGET_NO_WRITE);
     }
-    const fFast = await turn("move my meals 30 minutes later", fin("That is a Today change.", []),
-      { id: "34", intent: shiftIntent, scope: foods });
-    expect([fFast.fastPath, fFast.actions]).toEqual([undefined, []]);
+    const fFast = await turn("move my meals 30 minutes later", fin("Not reached.", []), { id: "34", intent: shiftIntent, scope: foods });
+    expect([fFast.fastPath, fFast.actions]).toMatchObject([true, [{ kind: "shift_schedule" }]]);
+    const cardFast = await turn("move my meals 30 minutes later", fin("That belongs in the main coach.", []),
+      { id: "36", intent: shiftIntent, scope: { kind: "component", slotId: "meal-2", date: "2026-09-19" } });
+    expect([cardFast.fastPath, cardFast.actions]).toEqual([undefined, []]);
     const rFast = await turn("move my meals 30 minutes later", fin("Here is a recipe.", []),
       { surface: "recipes", id: "18", intent: shiftIntent });
     expect(rFast.actions).toEqual([]); expect(rFast.fastPath).toBeFalsy();

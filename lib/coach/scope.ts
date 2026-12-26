@@ -1,4 +1,4 @@
-// Scoped AI input rules: narrows allowed actions via transcript-tail guidance and server filtering.
+// Where an ask comes from. A meal card may change only its own meal; a page says what the ask is likely about and limits nothing.
 import type { CoachAction } from "@/lib/coach/actions";
 import type { CoachPage, CoachScope, SlotId } from "@/lib/coach/types";
 
@@ -8,15 +8,8 @@ type ActionKind = CoachAction["kind"];
 const COMPONENT_KINDS: readonly ActionKind[] = [
   "add_slot_item", "remove_slot_item", "set_slot_item", "set_slot_meal", "move_slot", "skip_slot", "restore_slot", "log_meal",
 ];
-const PAGE_KINDS: Record<CoachPage, readonly ActionKind[]> = {
-  today: [...COMPONENT_KINDS, "delete_entry", "move_entry", "log_water", "log_weight", "shift_schedule"],
-  body: ["log_weight", "log_water", "update_profile", "set_targets"],
-  foods: ["add_to_avoid", "remove_from_avoid", "add_to_eats", "remove_from_eats", "add_to_shopping_list", "save_recipe", "set_shopping_focus"],
-  settings: ["update_profile", "set_targets", "shift_schedule"],
-};
-
 export const allowedKinds = (scope: CoachScope | undefined): ReadonlySet<ActionKind> | null =>
-  !scope || scope.kind === "global" ? null : new Set(scope.kind === "component" ? COMPONENT_KINDS : PAGE_KINDS[scope.page]);
+  scope?.kind === "component" ? new Set(COMPONENT_KINDS) : null;
 
 export function actionsInScope<A extends { kind: ActionKind }>(actions: readonly A[], scope: CoachScope | undefined): A[] {
   const allowed = allowedKinds(scope);
@@ -38,29 +31,19 @@ export const scopeSlot = (scope: CoachScope | undefined): SlotId | null =>
 
 const PAGE_LABEL: Record<CoachPage, string> = {
   today: "Today (the day's meals, logging, water and weight)",
-  body: "Body (weight, activity, profile and targets)",
-  foods: "Foods (the Favorites and Avoid lists, recipes and shopping)",
-  settings: "Settings (profile, targets and schedule)",
+  body: "Train (workouts, activity, weight and recovery)",
+  foods: "Shop and foods (the shopping list, recipes, and the Favorites and Avoid lists)",
+  settings: "Profile (profile, targets and schedule)",
 };
-const PAGE_NAME: Record<CoachPage, string> = { today: "Today", body: "Body", foods: "Foods", settings: "Settings" };
 
-export function scopeDropNotice(scope: CoachScope | undefined, dropped: readonly ActionKind[]): string {
-  if (scope?.kind === "component") {
-    return "I did not change anything: from this meal card I can only change this meal on this day. Ask in the main coach for anything else.";
-  }
-  const here = scope?.kind === "page" ? `the ${PAGE_NAME[scope.page]} page` : "here";
-  const homes = (Object.keys(PAGE_KINDS) as CoachPage[]).filter((p) => dropped.some((k) => PAGE_KINDS[p].includes(k))).map((p) => PAGE_NAME[p]);
-  return `I did not do that: it cannot be done from ${here}. Ask on ${homes.length ? `${homes.join(" or ")} or the main coach` : "the main coach"}.`;
-}
+/** Only a meal card drops an action, so only a meal card needs these words. */
+export const SCOPE_DROP_NOTICE = "I did not change anything: from this meal card I can only change this meal on this day. Ask in the main coach for anything else.";
 
 export function scopeGuidance(scope: CoachScope | undefined): string[] {
-  const allowed = allowedKinds(scope);
-  if (!scope || !allowed) return [];
-  const kinds = [...allowed].join(", ");
-  if (scope.kind === "component") {
-    return [`SCOPE: this ask comes from the ${scope.slotId} meal card for ${scope.date}. Answer about that meal only. Actions may only change ${scope.slotId} on ${scope.date}; allowed kinds: ${kinds}. For anything else, say it belongs in the main coach and emit no action.`];
+  if (scope?.kind === "component") {
+    return [`SCOPE: this ask comes from the ${scope.slotId} meal card for ${scope.date}. Answer about that meal only. Actions may only change ${scope.slotId} on ${scope.date}; allowed kinds: ${COMPONENT_KINDS.join(", ")}. For anything else, say it belongs in the main coach and emit no action.`];
   }
-  return scope.kind === "page"
-    ? [`SCOPE: this ask comes from the ${PAGE_LABEL[scope.page]} page${scope.date ? `, viewing ${scope.date}` : ""}. Prefer that page's topic. Allowed action kinds: ${kinds}. For anything else, answer in words and emit no action.`]
+  return scope?.kind === "page"
+    ? [`SCOPE: this ask comes from the ${PAGE_LABEL[scope.page]} page${scope.date ? `, viewing ${scope.date}` : ""}. Take that topic only when the ask does not say what it is about. Every action you have works from this page: never send them to another page to ask.`]
     : [];
 }
