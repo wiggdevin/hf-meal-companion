@@ -17,7 +17,7 @@ export function agentVoice(agent: AgentPrefs | undefined): string[] {
   const lines = [
     ...(style === "calm" ? [] : [
       `- How you talk: ${STYLE[style]}`,
-      "- Tone goes in a sentence of its own, after the answer. A confirmation still starts with the plain fact (\"Logged ...\"), and a question to them stays last. No exclamation marks, no emoji, no sayings that name a food.",
+      "- Tone goes in a sentence of its own, after the answer, and never on a card. A confirmation still starts with the plain fact (\"Logged ...\"), and a question to them stays last. No exclamation marks, no emoji, no sayings that name a food.",
       "- Never praise eating less, a skipped meal or a lower weight.",
     ]),
     ...(focus.length === 0 ? [] : [
