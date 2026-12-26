@@ -27,7 +27,7 @@ const noHealth: StageDeps["ports"] = { bodyDays: refused("sleep and body data"),
 const portsFor = (scopes: readonly string[]): StageDeps["ports"] => ({
   ...(scopes.includes("health:read") ? {} : noHealth), ...(scopes.includes("shopping:read") ? {} : { shopping: refused("the shopping list") }) });
 
-async function answer(req: Request, startedAt: number, ctx: ToolContext, client: SupabaseClient, ports?: StageDeps["ports"]) {
+async function answer(req: Request, startedAt: number, ctx: ToolContext, client: SupabaseClient, ports?: StageDeps["ports"], connected = false) {
   const raw = await readCappedText(req);
   let parsedJson: unknown;
   try { parsedJson = JSON.parse(raw); } catch { throw new HttpError(400, "invalid_json"); }
@@ -53,7 +53,7 @@ async function answer(req: Request, startedAt: number, ctx: ToolContext, client:
       threadId: existing.data ? thread : null, messageId, text,
       now: new Date(startedAt).toISOString(), tz: snapshot.zone ?? "UTC",
     }, {
-      startedAt, signal, ports,
+      startedAt, signal, ports, connected,
       newId: () => { if (!first) return crypto.randomUUID(); first = false; return thread; },
     }),
   });
@@ -69,7 +69,7 @@ export async function POST(req: Request): Promise<Response> {
       return await withTokenUser(req, "read", async ({ userId, tokenId, scopes }, admin) => {
         await enforceRateLimit(`mcp:${tokenId}`, 60, 60);
         const ctx = { admin, userId };
-        return answer(req, startedAt, ctx, tokenCoachReads(ctx), portsFor(scopes));
+        return answer(req, startedAt, ctx, tokenCoachReads(ctx), portsFor(scopes), true);
       });
     }
     const { userId, client } = await requireUser(req);

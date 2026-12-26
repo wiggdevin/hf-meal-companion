@@ -22,6 +22,8 @@ export type StageDeps = {
   sanity?: (...args: Parameters<typeof startPersistedCoachSanity> extends [...infer Head, unknown] ? Head : never) => ReturnType<typeof startPersistedCoachSanity>;
   attachment?: Pick<AttachmentTurnDeps, "propose">; blocks?: { weightUnit?: "lb" | "kg" };
   replyCheck?: Partial<ReplyCheckPorts>; logEntryExists?: LogEntryExistsPort;
+  /** A connected app asks, not the person: what the coach remembers about them stays out of the turn. */
+  connected?: boolean;
   wallClockMs?: number; replyDeadlineMs?: number; startedAt?: number; draft?: DraftSink; signal?: AbortSignal;
 };
 export type Turn = {

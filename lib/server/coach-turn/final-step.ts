@@ -69,7 +69,9 @@ export async function settleFinalStep(
   const talk = { said: turn.question, before: env.lastCoachMessage, card: env.calendarCard, acted: Boolean(finalStep.actions?.length) }, said = sanitiseReply(finalStep.text), line = calendarLine(said, talk);
   if (state.blocks.some((b) => b.kind === "calendar_events")) finalStep.text = besideCalendar(said, talk, CALENDAR_READY);
   else if (!post) {
-    if (doubtsCalendar(said, talk) && round < TURN_LIMITS.maxToolCalls && !state.calendarCorrectionRequested) { state.calendarCorrectionRequested = true; state.transcript.push(CALENDAR_CORRECTION); return "retry"; }
+    // "I added lunges" in a workout they get to read is no word about a calendar that nobody named.
+    const justWorkout = line === null && hasWorkout(said, turn.question) && !/calend|agenda|remind|schedul|event/i.test(`${turn.question} ${said}`);
+    if (!justWorkout && doubtsCalendar(said, talk) && round < TURN_LIMITS.maxToolCalls && !state.calendarCorrectionRequested) { state.calendarCorrectionRequested = true; state.transcript.push(CALENDAR_CORRECTION); return "retry"; }
     if (line) finalStep.text = besideCalendar(said, talk, line);
   }
   if (post) { finalStep.text = besidePost(sanitiseReply(finalStep.text), turn.question, postReady(post)); finalStep.suggestions = []; }

@@ -108,8 +108,7 @@ describe("in a turn", () => {
   });
   it("gives a new workout to somebody who asked for one, and says that the plan stays", async () => {
     const text = "I added lunges and took out the pull-ups: dips 3 x 12, lunges 3 x 10, plank 60 seconds.";
-    // "I added" can mean their calendar, so that check asks the model once more. The workout stays.
-    expect(await turn({ trainingPlan: plan, text: "plan a workout for tomorrow without equipment" }, text, [], [])).toMatchObject({ actions: [], asked: 2, answer: `${text} ${onlyInTheChat(plan)}` });
+    expect(await turn({ trainingPlan: plan, text: "plan a workout for tomorrow without equipment" }, text, [], [])).toMatchObject({ actions: [], asked: 1, answer: `${text} ${onlyInTheChat(plan)}` });
     const plain = "Dips 3 x 12, lunges 3 x 10, plank 60 seconds."; expect((await turn({ trainingPlan: plan, text: "plan a workout for tomorrow" }, plain, [], [])).answer, "no word of a change").toBe(plain);
     expect((await turn({ trainingPlan: plan, text: "add lunges to my workout tomorrow" }, text, [], [])).answer).toBe(PLAN_NOT_CHANGED);
     const done = "Swapped Goblet squat for Dumbbell reverse lunge: lunges 3 x 10, bridges 3 x 12."; expect(await turn({ trainingPlan: plan, text: "plan a workout for Wednesday" }, done), "the plan did change").toMatchObject({ actions: [{ kind: "change_exercises" }], answer: done });
