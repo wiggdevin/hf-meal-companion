@@ -65,7 +65,7 @@ export async function settleFinalStep(
     loggedNames, groundedLogged, pendingActions);
   const groundedFinal = await beforeDeadline(async () => {
     const grounded = await groundAndExpandActions(userId, pendingActions, profile, {
-      searchFoods: turnPorts.searchFoods, newActionId: newId,
+      searchFoods: turnPorts.searchFoods, newActionId: newId, knownReminders: env.reminders,
       sameNameRefIds: async (uid, name) => (await import("@/lib/server/catalog-names")).sameNameRefIds(client, admin, uid, name),
       knownEntries: context === null && !state.seenEntries.size && !(req.recentEntries?.length ?? 0) ? undefined
         : async () => new Map([...(context?.day.entries ?? []).map((e) => [e.entryId, `${e.name} at ${e.at}`] as const),

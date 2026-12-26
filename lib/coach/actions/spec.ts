@@ -5,6 +5,7 @@ import type { FoodHit } from "@/lib/coach/executors";
 import type { IntentArgInput, IntentArgOutput } from "@/lib/coach/intent-args";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
 import type { GroundedActionItem } from "@/lib/coach/actions/fields";
+import type { Reminder } from "@/lib/reminders/types";
 import type { NamedWireKey } from "@/lib/coach/actions/wire-fields";
 
 export type SpecTypes = {
@@ -17,6 +18,7 @@ export type GroundActionPorts = {
   searchFoods: (userId: string, query: string, limit: number) => Promise<FoodHit[]>;
   newActionId: () => string;
   knownEntries?: (userId: string) => Promise<Map<string, string>>;
+  /** Their reminders by id, when the talk is about reminders. */ knownReminders?: ReadonlyMap<string, Reminder>;
   sameNameRefIds?: (userId: string, catalogName: string) => Promise<string[]>;
 };
 export type GroundKit = {

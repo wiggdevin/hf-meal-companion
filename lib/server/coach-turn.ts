@@ -1,4 +1,4 @@
-/** Coach turn orchestrator: flag -> replay -> budget -> deflection -> recall -> health gate -> fast path -> loop -> finish. */
+/** Coach turn orchestrator: flag -> replay -> budget -> deflection -> reminders -> recall -> health gate -> fast path -> loop -> finish. */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { generateStructured } from "@/lib/ai/adapter";
 import { coachTurnPayload } from "@/lib/ai/gemini-payloads";
@@ -20,6 +20,7 @@ import { armTurn } from "@/lib/server/coach-turn/kit";
 import { prepareModelTurn } from "@/lib/server/coach-turn/model-context";
 import { runModelLoop } from "@/lib/server/coach-turn/model-loop";
 import { newModelState } from "@/lib/server/coach-turn/model-state";
+import { listReminders } from "@/lib/server/coach-turn/reminder-list";
 import { modelReply } from "@/lib/server/coach-turn/reply";
 import { openTurn, passHealthGate, startTurn } from "@/lib/server/coach-turn/setup";
 import type { CoachModel, StageDeps, Turn } from "@/lib/server/coach-turn/types";
@@ -62,6 +63,7 @@ export async function runTurn(
   if (opened.kind === "replay") return opened.response;
   const { turn: open, started } = opened;
   const deflected = deflect(open); if (deflected) return finish(open, deflected);
+  const listed = await listReminders(open); if (listed) return finish(open, listed);
   const recalled = await recallHistory(open, started, model); if (recalled) return finish(open, recalled);
   const kit = armTurn(open, await passHealthGate(open, started)), intent = await readIntent(open, started);
   const fast = await runFastPath(open, kit, intent); if (fast.kind !== "miss") return finish(open, fast);

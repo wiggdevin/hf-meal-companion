@@ -77,3 +77,31 @@ it("changes nothing while this server has no key", async () => {
   expect(off).toMatchObject({ actions: [], said: REMINDERS_OFF }); expect(promptOf(off.model)).not.toContain("set_reminder {");
   expect((await ask("remind me to take my medication at 8", [])).deflected).toBe(true);
 });
+
+const ID = "3f1b1a2c-0000-4000-8000-000000000777", row = { id: ID, user_id: "u1", body: "Buy cheese for my mother", at_time: "08:00:00", on_date: null, on_days: [1, 2, 3, 4, 5], time_zone: "America/Denver", next_at: "2026-09-21T14:00:00Z", last_at: null, last_result: "missed" };
+const done = { ...row, id: ID.replace("777", "778"), body: "Call the gym", next_at: null, last_at: "2026-09-17T14:00:00Z", last_result: "sent" };
+const THERE = { ...PHONE, reminders: [row, done, { ...row, id: ID.replace("777", "779"), user_id: "u2", body: "Somebody else" }] };
+it("lists what is waiting, in their own words and without a model", async () => {
+  const list = await ask("What reminders do I have?", [], { tables: { ...THERE, ...RESTRICTED } });
+  expect(list.said).toBe("1 reminder is waiting:\n• Every weekday at 8:00 am: Buy cheese for my mother\nTell me which one to change or delete.");
+  expect(list.model).not.toHaveBeenCalled();
+  expect((await ask("my reminders", [], { tables: { reminders: [row] } })).said).toContain("Reminders are off on every phone");
+  expect((await ask("my reminders", [])).said).toMatch(/^No reminder is waiting\./);
+});
+it("shows the model their reminders when they talk about them, and only then", async () => {
+  const about = promptOf((await ask("when does my cheese reminder come?", [finalStep("On weekdays at 8.")], { tables: THERE })).model);
+  expect(about).toContain(ID); expect(about).toContain("Every weekday at 8:00 am"); expect(about).toContain("Call the gym"); expect(about).not.toContain("Somebody else");
+  expect(promptOf((await ask("what is for lunch?", [finalStep("Rice.")], { tables: THERE })).model)).not.toContain(ID);
+});
+it("changes one and deletes one, and says which", async () => {
+  const at9 = { kind: "set_reminder", entryId: ID, text: row.body, time: "09:00", weekdays: [1, 2, 3, 4, 5] };
+  const was = { id: ID, text: row.body, time: "08:00", date: null, days: [1, 2, 3, 4, 5], zone: "America/Denver" };
+  const changed = await ask("move my cheese reminder to 9 am", [finalStep("Ok.", { actions: [at9] })], { tables: THERE });
+  expect(changed).toMatchObject({ said: "Changed. I'll remind you every weekday at 9:00 am.", actions: [{ kind: "set_reminder", time: "09:00", was }] });
+  const gone = await ask("delete my cheese reminder", [finalStep("Done. I deleted your cheese reminder.", { actions: [{ kind: "delete_reminder", ids: [ID] }] })], { tables: THERE });
+  expect(gone).toMatchObject({ said: "I deleted your reminder: Every weekday at 8:00 am.", actions: [{ kind: "delete_reminder", reminders: [was] }] });
+});
+it("touches no reminder of another account", async () => {
+  const theirs = finalStep("Gone.", { actions: [{ kind: "delete_reminder", ids: [ID.replace("777", "779")] }] });
+  expect(await ask("delete my reminder", [theirs, theirs], { tables: THERE })).toMatchObject({ actions: [], said: "Gone. I could not find that reminder. Which one do you mean?" });
+});

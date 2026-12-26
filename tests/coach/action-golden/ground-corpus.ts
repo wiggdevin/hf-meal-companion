@@ -1,7 +1,7 @@
 /** Grounding inputs and deterministic fake catalog ports for the action-registry golden test. */
 import type { CoachActionInput, GroundActionPorts } from "@/lib/coach/actions";
 import type { FoodHit } from "@/lib/coach/executors";
-import { ENTRY, REF1, REF2, REF3, TODAY } from "@/tests/coach/action-golden/corpus";
+import { ENTRY, REF1, REF2, REF3, STRETCH, TODAY } from "@/tests/coach/action-golden/corpus";
 
 const hit = (over: Partial<FoodHit>): FoodHit => ({
   foodRefId: REF1, name: "Chicken breast, cooked", brand: null, kcalPer100g: 165, prefStatus: null,
@@ -25,6 +25,7 @@ export function groundPorts(over: Partial<GroundActionPorts> = {}): GroundAction
     searchFoods: async (_u, q, limit) => (CATALOG[q] ?? []).slice(0, limit),
     newActionId: () => `g${(next += 1)}`,
     knownEntries: async () => new Map([[ENTRY, "eggs at 09:00"]]),
+    knownReminders: new Map([[STRETCH.id, { ...STRETCH, nextAt: null, lastAt: null, lastResult: null }]]),
     sameNameRefIds: async () => [REF1, REF2, REF3], ...over,
   };
 }
@@ -63,4 +64,5 @@ export const GROUND_SAMPLES: CoachActionInput[] = [
   { kind: "add_to_shopping_list", names: ["eggs", "oat milk"] },
   { kind: "set_shopping_focus", on: true, days: 10 }, { kind: "set_shopping_focus", on: false },
   { kind: "set_reminder", text: "Stretch", time: "08:00", weekdays: [1, 3] },
+  { kind: "set_reminder", text: "Stretch", time: "09:00", weekdays: [1, 3], entryId: STRETCH.id }, { kind: "delete_reminder", ids: [STRETCH.id, STRETCH.id, "3f1b1a2c-0000-4000-8000-000000000778"] },
 ] as CoachActionInput[];

@@ -8,6 +8,16 @@ const ASKS = new RegExp([
 ].join("|"), "i");
 const ASKS_FOR_NONE = /\b(?:don['’]?t|do not|stop|no|without)(?: \w+)? (?:remind(?:ers?|ing)?|notif\w+|alarms?)\b/i;
 export const asksForReminder = (text: string): boolean => ASKS.test(text) && !ASKS_FOR_NONE.test(text);
+/** Talks about reminders in any way: then the model gets the list of them. */
+export const speaksOfReminders = (text: string): boolean => /\b(?:remind\w*|notif\w+|alarms?)\b/i.test(text) || ASKS.test(text);
+const LIST = new RegExp(`^(?:(?:hey|hi|ok|okay|please|and|so|coach|${ASSISTANT_NAME}|(?:can|could|would) you)[\\s,]+)*(?:`
+  + "(?:what|which)(?: other)? reminders? (?:do i have|have i (?:set|got)|are (?:set|on|waiting|there|active|coming(?: up)?))|what are my reminders|what(?:['’]s| is) on my reminders?(?: list)?|"
+  + "(?:show|list|read|give|see|tell)(?: me)?(?: all)?(?: of)? (?:my|the) reminders|do i have (?:any|a) reminders?|(?:all )?my reminders|reminders)"
+  + "(?: (?:set|waiting|now|right now|at the moment|coming up|please|list|again))*[\\s?.!]*$", "i");
+/** The whole message asks for the list, and nothing else. */
+export const asksForList = (text: string): boolean => LIST.test(text.trim());
+/** Wants one gone or another way. Without such words none is deleted. */
+export const asksToEnd = (text: string): boolean => /\b(?:delet\w*|remov\w*|cancel\w*|stop\w*|end|off|clear|drop|forget|never ?mind|undo|get rid|no more|no longer|skip|not? need|(?:don['’]?t|do not) (?:need|want|remind)|without|instead|rid of)\b/i.test(text);
 /** Anything that says when: "at 5", "tomorrow morning", "in an hour", "after lunch". */
 const WHEN = /\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|quarter|noon|midday|midnight|(?:to)?night|morning|afternoon|evening|hours?|hourly|minutes?|breakfast|lunch|dinner|supper|bed(?:time)?|wake|later|soon|before|after|same time)\b/i;
 export const saysWhen = (text: string): boolean => WHEN.test(text);
@@ -52,4 +62,5 @@ const sentences = (reply: string) => reply.replace(/\b([ap])\.m\b\.?/gi, "$1m").
 export const promisesReminder = (reply: string): boolean => sentences(reply)
   .some((said) => PROMISE.test(said) && !/\?\s*$/.test(said) && !/\b(?:if|once you|when(?:ever)? you|tell me|say|give me)\b/i.test(said));
 /** The rest of a reply, without what it says about reminders. */
-export const withoutReminderTalk = (reply: string): string => sentences(reply).filter((said) => !/\b(?:remind\w*|notif\w+|alarms?)\b/i.test(said)).join(" ").trim();
+export const withoutReminderTalk = (reply: string): string => sentences(reply)
+  .filter((said) => !/\b(?:remind\w*|notif\w+|alarms?)\b|^\W*(?:ok(?:ay)?|sure|done|got it|all set|(?:it|that|that one)(?:['’]s| is) (?:gone|deleted|set|done|changed))\W*$/i.test(said)).join(" ").trim();

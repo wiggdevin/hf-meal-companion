@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { classifyMedical } from "@/lib/coach/deflect";
-import { asksForReminder, isPlainReminder, promisesReminder, saysAgain, saysWhen, withoutReminderTalk, wordsNobodySaid } from "@/lib/coach/reminder-ask";
+import { asksForList, asksForReminder, asksToEnd, isPlainReminder, promisesReminder, saysAgain, saysWhen, withoutReminderTalk, wordsNobodySaid } from "@/lib/coach/reminder-ask";
 
 const all = (check: (text: string) => boolean, yes: readonly string[], no: readonly string[]) => {
   for (const text of yes) expect(check(text), text).toBe(true);
@@ -10,6 +10,11 @@ describe("what a person says about reminders", () => {
   it("knows when they ask for one", () => all(asksForReminder,
     ["remind me to stretch at 8", "Can you set a reminder for 5?", "don't let me forget the rice at 6", "Set an alarm for the oven", "tell me at 5 to take the chicken out", "make sure I don't forget my shake", "ping me tomorrow"],
     ["What's for dinner?", "remind me what I ate yesterday", "Remind me how much protein I need", "don't remind me again", "Stop the reminders", "I remember the recipe", "tell me about lunch"]));
+  it("knows when they ask for the list and nothing else, and when one has to go", () => {
+    all(asksForList, ["What reminders do I have?", "show me my reminders", "Can you list all my reminders please?", "Which reminders are set right now?", "do I have any reminders", "my reminders"],
+      ["What reminders do I have about milk?", "delete my reminders", "show my meals", "do I have any reminders for tomorrow and what's for lunch?", "remind me to stretch at 8"]);
+    all(asksToEnd, ["delete my stretch reminder", "stop reminding me to stretch", "I don't need that one any more", "cancel the second"], ["make that 9", "remind me to stretch at 8", "what reminders do I have?"]);
+  });
   it("knows when they named a time, and when it has to come again", () => {
     all(saysWhen, ["at 5", "tomorrow morning", "in an hour", "after lunch", "at noon", "at eight"], ["remind me to stretch", "remind me tomorrow", "set a reminder please"]);
     all(saysAgain, ["every day at 8", "on Mondays at 8", "each morning", "daily at 9", "weekdays at 7", "three times a week"], ["on Monday at 8", "today at 5", "tomorrow at 9", "in an hour"]);
@@ -40,5 +45,6 @@ describe("what the reply says about reminders", () => {
   it("keeps the rest of the reply", () => {
     expect(withoutReminderTalk("You have 40 g of protein left. I'll remind you at 5 p.m. to take the chicken out.")).toBe("You have 40 g of protein left.");
     expect(withoutReminderTalk("I'll remind you at 8 a.m. every day.")).toBe("");
+    expect(withoutReminderTalk("Done. That one is gone. Lunch is at 1.")).toBe("Lunch is at 1.");
   });
 });

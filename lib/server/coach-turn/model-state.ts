@@ -9,6 +9,7 @@ import type { ClassifiedAsk } from "@/lib/coach/refusal-guard";
 import type { RawSuggestion, TurnStep } from "@/lib/coach/turn";
 import type { CoachDraft } from "@/lib/coach/types";
 import type { UiBlock } from "@/lib/coach/ui-blocks";
+import type { Reminder } from "@/lib/reminders/types";
 import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
 import { COACH_MODEL_ID } from "@/lib/ai/models";
 import type { buildCoachContext } from "@/lib/server/coach-context";
@@ -23,6 +24,7 @@ export type ModelEnv = {
   context: Awaited<ReturnType<typeof buildCoachContext>> | null;
   blockContext: BlockHydrationContext; intent: ClassifiedAsk; lastCoachMessage?: string | null;
   /** What they wrote in this chat before, oldest first. */ earlier?: readonly string[];
+  /** Their reminders by id, when the talk is about reminders. */ reminders?: ReadonlyMap<string, Reminder>;
 };
 export type ToolFailure = { kind: "invalid_args"; args: ArgIssue[] } | { kind: "refused" } | { kind: "unknown_tool" }
   | { kind: "threw"; errorName: string; status?: number };
