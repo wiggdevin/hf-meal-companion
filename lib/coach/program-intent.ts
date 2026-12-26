@@ -1,7 +1,13 @@
 // In-memory intent detection, handoff event, and session state for the training-program builder card.
 import { onAccountGone } from "@/lib/device/account";
 
-export const PROGRAM_INTENT_RE = /\b(build|make|create).{0,20}(program|plan|routine|workout)/i;
+const KIND = "program(?:me)?|routine|split|plan";
+const TRAINING = "training|workout|strength|lifting|gym|fitness|exercise|running|cardio|mobility|muscle|hypertrophy";
+/** "a beginner routine", "a 3 day workout plan". What comes between, and the word itself, decide if it is about training. */
+const NEW_ONE = new RegExp(`\\b(?:build|make|create|design)\\s+(?:(?:me|us)\\s+)?(?:an?|another)\\s+((?:[\\w-]+\\s+){0,4}?)(${KIND}|workout)\\b(?!\\s+(?:meal|snack|shake|smoothie|drink|breakfast|lunch|dinner|recipe|bowl|food))`, "i");
+const NAMED = new RegExp(`\\b(?:build|make|create|design)\\s+(?:(?:me|us|my)\\s+)?(?:new\\s+)?(?:${TRAINING})\\s+(?:${KIND})\\b`, "i");
+const TRAINS = new RegExp(`\\b(?:${TRAINING})\\b`, "i");
+const NOT_TRAINING = /\b(?:meals?|foods?|diet|eating|nutrition|breakfast|lunch|dinner|supper|snacks?|recipes?|grocer(?:y|ies)|shopping|sleep|bedtime|morning|evening)\b/i;
 export const OPEN_PROGRAM_BUILDER_EVENT = "coach:open-program-builder";
 export type ProgramBuilderSource = { title?: string };
 /** `undo` is the committed program's own Undo, gone once it can do no more; `note` is what it answered, `partly` that a routine did not come back. */
@@ -20,7 +26,13 @@ const notify = () => { for (const listener of listeners) listener(); };
 const keyOf = (chat: BuilderChat | string | null | undefined) =>
   typeof chat === "object" && chat ? chat.id ?? chat : chat?.trim() ? chat : newChat;
 
-export const isProgramBuilderIntent = (text: string): boolean => PROGRAM_INTENT_RE.test(text);
+/** The person asks for a new training program. The builder covers the chat then, so a meal plan or "make my workout easier" is not enough. */
+export function isProgramBuilderIntent(text: string): boolean {
+  if (NAMED.test(text)) return true;
+  const [, between, what] = NEW_ONE.exec(text) ?? [];
+  if (!what || NOT_TRAINING.test(between)) return false;
+  return !/^(?:plan|split)$/i.test(what) || TRAINS.test(between);
+}
 export const extractSourceTitle = (text: string): string | null => /(?:^|\n)Source\s*·\s*([^\n]+)/.exec(text)?.[1]?.trim() || null;
 export function splitSourceLine(content: string): { body: string; sourceLine: string | null } {
   const match = /\n+(Source\s*·\s*[^\n]+)\s*$/.exec(content);

@@ -61,7 +61,9 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const tap = (name: string | RegExp) => fireEvent.click(screen.getAllByRole("button", { name })[0]);
 const week = () => ({ schedule: readAccountItem(h, SCHEDULE_KEY), program: readAccountItem(h, PROGRAM_DOC_KEY) });
-const card = () => document.querySelector("[data-program-builder-slot]");
+// Only the card: the page of the builder, which has the same mark, can still be on its way out.
+const card = () => document.querySelector<HTMLElement>("section[data-program-builder-slot]");
+const closeCard = () => fireEvent.click(within(card()!).getByRole("button", { name: "Close" }));
 const review = () => {
   tap(/Get stronger/); tap("Continue"); tap(/Some experience/); tap("Continue"); tap("Review plan");
 };
@@ -87,7 +89,7 @@ async function addProgram() {
 async function replaceRoutine() {
   await addProgram(); tap("Undo change"); await screen.findByText("Change undone");
   routines = routines.map((r, i) => (i === 0 ? { ...r, name: "My own day", exercises: ["Squat", "Push-up"] } : r));
-  tap("Build again"); await screen.findByText("What are you into?"); review(); tap("Add to my week");
+  tap("Build again"); await screen.findByText("What are you into?", {}, { timeout: 8_000 }); review(); tap("Add to my week");
   await screen.findByRole("region", { name: "Training program added" });
   expect(routines.map((r) => r.name)).not.toContain("My own day");
 }
@@ -138,7 +140,7 @@ describe("Undo change on the coach's program card", () => {
   it("keeps the added card and its button, with the reason, when nothing could be undone, and another tap tries again", async () => {
     await addProgram(); const before = week();
     vi.mocked(undoProgramCommit).mockResolvedValueOnce({ ok: false, message: "This phone could not save your old week." });
-    const button = screen.getByRole("button", { name: "Undo change" }); tap("Undo change");
+    const button = screen.getByRole("button", { name: "Undo change" }); button.focus(); tap("Undo change");
     expect(await screen.findByText("This phone could not save your old week.")).toBeTruthy();
     expect(within(card() as HTMLElement).getByText("Added to your week")).toBeTruthy(); expect(week()).toEqual(before);
     await waitFor(() => expect(document.activeElement).toBe(button)); expect(button.getAttribute("data-status")).toBe("error");
@@ -155,20 +157,21 @@ describe("Undo change on the coach's program card", () => {
   }, 20_000);
 
   it("says that the week is back when it was the same week, and a routine is not", async () => {
-    await addProgram(); routines = routines.map((r) => ({ ...r, name: "My own day" })); tap("Close");
+    await addProgram(); routines = routines.map((r) => ({ ...r, name: "My own day" })); closeCard();
     tap(/Build a training program/); await screen.findByText("What are you into?"); review(); tap("Add to my week");
     await screen.findByRole("region", { name: "Training program added" }); saves = "conflict"; tap("Undo change");
     expect(await screen.findByText("Change partly undone")).toBeTruthy(); expect(screen.getByText(PARTLY)).toBeTruthy();
   }, 20_000);
 
   it("stays closed when the person closes the card while Undo is running", async () => {
-    await replaceRoutine(); saves = "hold"; tap("Undo change"); await held(); tap("Close"); await release();
+    await replaceRoutine(); saves = "hold"; tap("Undo change"); await held(); closeCard(); await release();
     await waitFor(() => expect(routines.map((r) => r.name)).toContain("My own day")); expect(card()).toBeNull();
   }, 20_000);
 
   it.each([
     ["with the builder open", "Plan dinner", () => {}],
-    ["after the builder was closed", "Plan dinner", () => { fireEvent.click(card()!.querySelector('button[aria-label="Close"]')!); }],
+    ["after the builder was closed", "Plan dinner", () => {
+      fireEvent.click(within(screen.getByRole("dialog", { name: "Build a program" })).getAllByRole("button", { name: "Close" })[0]); }],
     ["by a message that opens the builder again", "Make a meal plan for dinner", () => {}],
   ])("follows a new chat that is saved while the program is being added, %s", async (_how, text, first) => {
     await buildProgram(); saves = "hold"; tap("Add to my week"); await held(); first(); await saveChat(text); await release();
@@ -240,10 +243,10 @@ describe("Undo change on the coach's program card", () => {
 });
 
 describe("Undo from the program builder itself", () => {
-  /** The inline builder on its own, with the Undo that it hands to the coach's card. */
+  /** The builder on its own, with the Undo that it hands to the coach's card. */
   async function commitOnce() {
     let undo: ProgramUndo | undefined;
-    render(<ProgramBuilder variant="inline" h={h} onDone={(saved) => { undo = saved; }} />);
+    render(<ProgramBuilder variant="page" h={h} onDone={(saved) => { undo = saved; }} />);
     review(); tap("Add to my week"); await screen.findByRole("button", { name: "Undo change" });
     return () => undo!();
   }

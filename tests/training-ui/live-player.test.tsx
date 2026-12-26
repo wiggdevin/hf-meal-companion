@@ -181,14 +181,14 @@ it("a program keeps the training days that were picked when the equipment is cha
 
 describe("ProgramBuilder 3-step survey and review-before-write", () => {
   it("claims no training history where it does not know it, as in Coach", () => {
-    const { rerender } = render(<ProgramBuilder variant="inline" h={bind()} />); expect(screen.queryByText(/^Using:/)).toBeNull();
+    const { rerender } = render(<ProgramBuilder variant="page" h={bind()} />); expect(screen.queryByText(/^Using:/)).toBeNull();
     for (const name of ["Continue", "Continue", "Review plan"]) tap(name);
     expect([screen.queryByText(/No sessions logged/), screen.queryByRole("list", { name: "What Dash read" })]).toEqual([null, null]);
-    rerender(<ProgramBuilder key="train" variant="inline" h={bind()} sessionsLast28Days={0} />); expect(screen.getByText("Using: No sessions logged in the last 4 weeks")).toBeTruthy();
+    rerender(<ProgramBuilder key="train" variant="page" h={bind()} sessionsLast28Days={0} />); expect(screen.getByText("Using: No sessions logged in the last 4 weeks")).toBeTruthy();
   });
   it("writes nothing until Add to my week, then commits and supports Undo change", async () => {
     const h = bind(); const { saved } = mockRoutines();
-    render(<ProgramBuilder variant="inline" h={h} sessionsLast28Days={3} />);
+    render(<ProgramBuilder variant="page" h={h} sessionsLast28Days={3} />);
     expect(screen.getByText("What are you into?")).toBeTruthy();
     expect(screen.getByText(/Using: 3 sessions in the last 4 weeks/)).toBeTruthy();
     tap(/Get stronger/); tap("Continue"); expect(screen.getByText("Where are you at?")).toBeTruthy();
@@ -202,7 +202,7 @@ describe("ProgramBuilder 3-step survey and review-before-write", () => {
     expect(readActiveProgram(h)).toBeNull();
   });
   it("keeps the days moved in the review when the answers are adjusted", () => {
-    render(<ProgramBuilder variant="inline" h={bind()} />);
+    render(<ProgramBuilder variant="page" h={bind()} />);
     const days = () => within(screen.getByRole("group", { name: "Move training days" })).getAllByRole("button", { pressed: true }).map((b) => b.getAttribute("aria-label"));
     for (const name of ["Continue", "Continue", "Review plan"]) tap(name);
     const usual = days(); tap(/^Wed/); const moved = days(); expect(moved).not.toEqual(usual);

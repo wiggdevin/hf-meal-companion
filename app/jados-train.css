@@ -166,7 +166,6 @@ html[data-ground="white"] .lift-row em { color: var(--color-charcoal) }
 .train-review-row {
   display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 14px; background: rgb(255 255 255 / 0.06)
 }
-.train-builder-inline { border-radius: 22px }
 
 .train-rest-ring-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px }
 

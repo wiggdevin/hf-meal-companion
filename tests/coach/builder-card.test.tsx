@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 // Which chat the program builder card belongs to, through the real conversation and builder.
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
 import CoachConversation from "@/components/coach/CoachConversation";
-import { clearBuilderSession } from "@/lib/coach/program-intent";
+import { clearBuilderSession, openProgramBuilder } from "@/lib/coach/program-intent";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 
 const USER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", CHAT = "11111111-1111-4111-8111-111111111111", SLOW = { timeout: 8_000 };
@@ -38,7 +38,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const card = () => document.querySelector("[data-program-builder-slot]");
 const tap = (name: string | RegExp) => fireEvent.click(screen.getAllByRole("button", { name })[0]);
 const close = async () => {
-  fireEvent.click(card()!.querySelector('button[aria-label="Close"]')!); await waitFor(() => expect(card()).toBeNull());
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Build a program" })).getAllByRole("button", { name: "Close" })[0]); await waitFor(() => expect(card()).toBeNull());
 };
 /** Opens the builder in a new chat, answers its first question, then sends the message that saves the chat. */
 async function builderInSavedChat() {
@@ -57,6 +57,12 @@ describe("the program builder card and its chat", () => {
     await close();
     await waitFor(() => expect((screen.getByRole("button", { name: "New thread" }) as HTMLButtonElement).disabled).toBe(false));
     tap("New thread"); await screen.findAllByRole("button", { name: /Find a dinner under/ }); expect(card()).toBeNull();
+  }, 20_000);
+
+  it("starts again when it is opened while the last one is still on its way out", async () => {
+    await builderInSavedChat(); act(() => { fireEvent.click(within(screen.getByRole("dialog", { name: "Build a program" })).getAllByRole("button", { name: "Close" })[0]); });
+    act(() => openProgramBuilder()); await screen.findByText("What are you into?", {}, SLOW);
+    await waitFor(() => expect(screen.queryByText("Where are you at?")).toBeNull());
   }, 20_000);
 
   it("stays closed when an answer arrives that was asked for while it was open", async () => {
