@@ -62,11 +62,14 @@ describe("the email provider", () => {
       expect([await send(call, { to }), call.mock.calls.length]).toEqual([{ status: "refused", code: "invalid_recipient" }, 0]);
     });
 
-  it("is off without settings and refuses half of them", () => {
-    expect(resendSender({})).toBeNull();
-    expect(() => resendSender({ RESEND_API_KEY: "re_x" })).toThrow(/MEMBERSHIP_EMAIL_FROM/);
-    expect(() => resendSender({ MEMBERSHIP_EMAIL_FROM: "a@example.test" })).toThrow(/RESEND_API_KEY/);
-    expect(resendSender({ RESEND_API_KEY: "re_x", MEMBERSHIP_EMAIL_FROM: "a@example.test" })).not.toBeNull();
+  it("is off without settings, and refuses a setup with a part missing or malformed", () => {
+    const whole = { RESEND_API_KEY: "re_x", MEMBERSHIP_EMAIL_FROM: "a@example.test", RESEND_WEBHOOK_SECRET: `whsec_${"A".repeat(32)}` };
+    expect([resendSender({}), resendSender(whole) === null]).toEqual([null, false]);
+    for (const name of Object.keys(whole) as (keyof typeof whole)[]) {
+      expect(() => resendSender({ ...whole, [name]: "" })).toThrow(`${name} is missing`);
+      expect(() => resendSender({ [name]: whole[name] })).toThrow(/is missing/);
+    }
+    expect(() => resendSender({ ...whole, RESEND_WEBHOOK_SECRET: "whsec_short" })).toThrow(/RESEND_WEBHOOK_SECRET is missing or malformed/);
   });
 });
 
