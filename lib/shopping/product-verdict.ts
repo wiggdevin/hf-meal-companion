@@ -25,6 +25,8 @@ export function against(said: readonly string[], contents: readonly string[], ru
   return item.ruleMark?.reason ?? null;
 }
 
+/** Mostly set with gelatin, and few shops say so. */
+const JELLIED = /\b(?:marsh)?mallows?\b|\bgumm(?:y|ies|i)\b|\bjell-?o\b|\bkrisp(?:y|ie|ies)\streats?\b|(?<!\b(?:dried|dry|crispy|crunchy)\s)\bfruit\ssnacks\b/i;
 /** The rules of a person in three parts: the foods that a shop often does not name, how they eat, and all the rest. */
 export type AskedRules = { all: ShoppingRuleContext; foods: readonly Open[]; diet: ShoppingRuleContext | null; rest: ShoppingRuleContext };
 const flagsOf = ({ evidence }: ShoppingRuleContext) => evidence.status === "ready" ? evidence.preferenceFlags : [];
@@ -42,10 +44,10 @@ export function askedOf(rules: ShoppingRuleContext): AskedRules {
 
 /** null: left out. */
 export function verdictOn(product: Said, { all, foods, diet, rest }: AskedRules): Verdict | null {
-  const { said, kinds, contents, open, warned } = product, hits = (rules: ShoppingRuleContext) => against(said, contents, rules, kinds) !== null;
-  if (!hits(all) && !foods.some(({ food }) => open.includes(food) || warned.includes(food))) return { check: null, promised: true };
+  const { said, kinds, contents, open, warned } = product, hits = (rules: ShoppingRuleContext) => against(said, contents, rules, kinds) !== null, jellied = !!diet && JELLIED.test(said.join(" "));
+  if (!jellied && !hits(all) && !foods.some(({ food }) => open.includes(food) || warned.includes(food))) return { check: null, promised: true };
   if (hits(rest)) return null;
-  const page = product.page(), check: string[] = []; let promised = true;
+  const page = product.page(), check: string[] = jellied && !page.plants && !page.jelly ? ["gelatin"] : []; let promised = !check.length;
   // "Beef Jerky" stays out for a vegan, whatever its page says. "Cheddar Style Block" with "vegan" on its page does not.
   if (diet && hits(diet) && !(page.plants && against([], [page.name, ...page.listed], diet) === null)) return null;
   if (diet && hits(MEATLESS)) { if (against([], page.told, MEATLESS) !== null) return null; check.push("meat", "fish"); }
@@ -58,5 +60,5 @@ export function verdictOn(product: Said, { all, foods, diet, rest }: AskedRules)
     check.push(called); promised &&= free;
   }
   if (diet && hits(diet) && !check.length) check.push("animal products");
-  return { check, promised };
+  return check.length || !jellied ? { check, promised } : { check: null, promised: true };
 }

@@ -92,7 +92,8 @@ const letter = (all: string, code: string): string => {
 };
 /** The plain words of a description. A paragraph, a line and a bullet end what was said, and so does a cell of a table: "No preservatives" says nothing of the noodles in the next bullet. */
 export const textOf = (description: string): string => {
-  const text = description.slice(0, 50_000), html = /<\/?[a-z][^<>]*>/i.test(text);
+  // The styles of a long page go first: its warning stands at the end.
+  const text = description.slice(0, 500_000).replace(/<!--[^<>]*>/g, " ").replace(/(<|&lt;)(\/?[a-z][a-z\d]*)\b[^<>&]*(?:&(?!lt;|gt;)[^<>&]*)*(>|&gt;)/gi, "$1$2$3").slice(0, 50_000), html = /<\/?[a-z][^<>]*>/i.test(text);
   return (html ? text : text.replace(/[^\S\n]+/g, " ").replace(/ ?\n[ \n]*(?:(?<=\n ?)\n ?|(?=[\p{Lu}\d•*✓✔–-]))/gu, " • "))
     .replace(/<\/?t[dh]\b[^<>]*>/gi, " | ").replace(/<\/?(?:p|li|ul|ol|br|hr|div|h[1-6]|tr|table|section|dd|dt|dl|blockquote)\b[^<>]*>/gi, " • ").replace(/<[!/]?[a-z-][^<>]*>/gi, " ")
     .replace(/&(#x?[\da-f]{1,6}|[a-z]+\d*);/gi, letter).replace(/[‘’ʼ´`]/g, "'").replace(/[™℠]/g, "").normalize("NFKD").replace(/\p{M}/gu, "").replace(/[<>]/g, " ").replace(/[\u2010-\u2012]/g, "-")
