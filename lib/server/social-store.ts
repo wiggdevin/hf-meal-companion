@@ -302,7 +302,7 @@ async function readUpload(file: Blob, isVideo: boolean): Promise<PostMedia> {
  */
 async function takeUpload(
   admin: SupabaseClient, path: string, isVideo: boolean, names: string[],
-): Promise<PostMedia & { path: string; sent: Blob }> {
+): Promise<{ bytes: Uint8Array; type: string; path: string; sent: Blob }> {
   await verifyMediaExistsInBucket(admin, path);
   const bucket = admin.storage.from(SOCIAL_MEDIA_BUCKET), slash = path.lastIndexOf("/"), dot = path.lastIndexOf(".");
   const ending = dot > slash ? path.slice(dot).toLowerCase() : "";
@@ -315,11 +315,11 @@ async function takeUpload(
   const sent = await bucket.download(upload).then(({ data }) => data as Blob | null, () => null);
   if (!sent) throw failed();
   const media = await readUpload(sent, isVideo);
-  const contentType = ending === ".mov" && media.type === "video/mp4" ? "video/quicktime" : media.type;
-  const stored = await bucket.upload(own, media.bytes, { contentType, cacheControl: String(SIGNED_URL_TTL_SEC), upsert: false });
+  const type = ending === ".mov" && media.type === "video/mp4" ? "video/quicktime" : media.type;
+  const stored = await bucket.upload(own, media.bytes, { contentType: type, cacheControl: String(SIGNED_URL_TTL_SEC), upsert: false });
   if (stored.error) throw failed();
   await removeQuarantinedMedia(admin, [upload]);
-  return { ...media, path: own, sent };
+  return { bytes: media.bytes, type, path: own, sent };
 }
 /** A published file's name shows in its signed address. Posting it again would move it away from the post that shows it. */
 async function refusePublishedMedia(
@@ -892,14 +892,15 @@ export async function createPublishedPost(
     // Always moderate stored media bytes; client preview frames cannot bypass moderation. A video's own frames come from the client.
     const take = async (path: string, video: boolean) => {
       const own = await takeUpload(admin, path, video, taken);
-      if (video) return own.path;
+      if (video) return own;
       addFrame({ mimeType: own.type, dataBase64: Buffer.from(own.bytes).toString("base64") });
       // The same picture sent again as a preview is not reviewed twice.
       seen.add(`${own.type}:${Buffer.from(await own.sent.arrayBuffer()).toString("base64")}`);
-      return own.path;
+      return own;
     };
-    if (mediaPath) mediaPath = await take(mediaPath, isVideo);
-    if (posterPath) posterPath = samePoster ? mediaPath : await take(posterPath, false);
+    const media = mediaPath ? await take(mediaPath, isVideo) : null;
+    if (media) mediaPath = media.path;
+    if (posterPath) posterPath = samePoster ? mediaPath : (await take(posterPath, false)).path;
     for (const raw of input.previewFramesBase64 ?? []) {
       addFrame(parseBase64Frame(raw, isVideo ? "image/jpeg" : input.mimeType));
     }
@@ -918,7 +919,7 @@ export async function createPublishedPost(
           moderateSocialMedia({ images: frames, caption: input.caption, isAdultUser: true, userId: ctx.userId })) : textMod;
     const { data, error } = await soc(admin, "posts").insert({
       id: postId, author_profile_id: authorId, kind: input.kind, caption: input.caption.trim(), media_path: mediaPath,
-      poster_path: posterPath, mime_type: input.mimeType ?? null,
+      poster_path: posterPath, mime_type: media?.type ?? input.mimeType ?? null,
       duration_sec: typeof input.durationSec === "number" ? Math.round(input.durationSec) : null, tribe: input.tribe,
       city: input.city ? input.city.trim().slice(0, 60) || null : null, tags: normalizeSocialTags(input.tags),
       recipe_payload: rp ?? null, meal_cost_cents: typeof input.mealCostCents === "number" ? Math.round(input.mealCostCents) : null,
