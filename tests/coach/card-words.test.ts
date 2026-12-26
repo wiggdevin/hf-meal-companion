@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import raw from "@/lib/food-db.json";
 import { withoutLeftOutCard } from "@/lib/coach/card-left-out";
-import { cardLines, namesAround, namesToo, readText, spoken, spokenNames } from "@/lib/coach/card-words";
+import { cardLines, namesAround, readText, spoken, spokenNames } from "@/lib/coach/card-words";
 import { isPlainWord } from "@/lib/coach/plain-words";
 import { lexiconMentions } from "@/lib/coach/reply-mentions";
 import { ALLERGEN_RULES } from "@/lib/policy/allergens";
@@ -106,8 +106,6 @@ describe("the foods of a card", () => {
   it("tries the longer names around a word", () => {
     const [line] = cardLines("a bowl of rice krispies tonight", [])!;
     expect(namesAround(line, line.open[0])).toEqual(["krispies tonight", "rice krispies", "bowl of rice krispies"].slice(0, 2).concat("rice krispies tonight"));
-    const too = (text: string) => cardLines(text, [])!.flatMap((l) => l.open.flatMap((at) => namesToo(l, at)));
-    expect([too("Caesar salad with chicken"), too("Granola fruit parfait"), too("Falafel")]).toEqual([["caesar salad", "caesar salad"], ["fruit parfait", "granola fruit parfait", "fruit parfait"], []]);
   });
 });
 

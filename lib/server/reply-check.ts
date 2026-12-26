@@ -3,7 +3,7 @@
  * and account hard rules (legacy lists + confirmed profile rules). Incomplete scans fail closed.
  */
 import { withoutListMarkConfirmations } from "@/lib/coach/list-mark-confirmation";
-import { cardLines, namesAround, namesToo, readText, spoken, spokenName, spokenNames, type CardLine, type CardTexts } from "@/lib/coach/card-words";
+import { cardLines, namesAround, readText, spoken, spokenName, spokenNames, type CardLine, type CardTexts } from "@/lib/coach/card-words";
 import { withoutLogConfirmations } from "@/lib/coach/log-confirmation";
 import { foodEvidenceFor } from "@/lib/coach/food-evidence";
 import { catalogFoodNames } from "@/lib/coach/food-names";
@@ -32,7 +32,7 @@ import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
 
 export const REPLY_CHECK_BUDGET_MS = LANES.judge.budgetMs ?? 3_000;
 /** A card with more names to look up than this cannot be checked in time, so it is not shown. */
-export const CARD_LOOKUPS = 40;
+export const CARD_LOOKUPS = 48;
 const SEARCH_LIMIT = 3, FACET_SET = new Set<string>(FACETS);
 const SLOT_WORDS = ["snack", "snacks", "breakfast", "brunch", "lunch", "dinner", "supper", "meal", "meals"];
 type FacetFood = { foodRefId: string; catalogFoodRevisionId: number | null };
@@ -187,12 +187,11 @@ async function cardMentions(
     return known;
   };
   const anyFood = async (phrases: string[]) => (await Promise.all(phrases.map(isFood))).some(Boolean);
-  const mustBeFood = async (names: string[], others: string[] = []) => {
-    if (!(await anyFood(names)) && (failing.length || !complete || !(await anyFood(others)))) failing.push({ name: names[0], reason: null });
-  };
+  const mustBeFood = async (...names: string[]) => { if (!(await anyFood(names))) failing.push({ name: names[0], reason: null }); };
   await Promise.all([...checked.map(isFood), ...lines.flatMap((line) => [
-    ...line.foods.map((food) => mustBeFood([food])), ...line.also.map(isFood),
-    ...line.open.map((at) => mustBeFood([line.tokens[at], ...namesToo(line, at)], namesAround(line, at))),
+    ...line.foods.map((food) => mustBeFood(food)), ...line.also.map(isFood),
+    // The longer names count also when the word alone is a food: a caesar salad is not every salad.
+    ...line.open.map((at) => mustBeFood(line.tokens[at], ...namesAround(line, at))),
   ])]);
   // A food that a search of this turn has found can stand in the text in a short form, or spelled in another way: "morning glory" for "Morning Glory, baked".
   for (const held of Object.entries(input.evidence)) {

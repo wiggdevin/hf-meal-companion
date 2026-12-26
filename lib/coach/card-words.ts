@@ -109,23 +109,9 @@ export function cardLines(text: string, checked: readonly string[]): CardLine[] 
   });
 }
 
-const joins = (w: string | undefined) => w === undefined || /^(?:a|an|the|and|or|with|of|for|to|in|on|your|my|some|is|are)$/.test(w);
-/**
- * The names around the word at `at` that count also when the word alone is a food, because a caesar salad is not every salad: with the word after
- * it, or before it at the end, a run of three words, and every name that it makes with everyday words.
- */
-export function namesToo(line: CardLine, at: number): string[] {
-  const { tokens, plain } = line, word = tokens[at];
-  let from = at, through = at + 1;
-  while (!joins(tokens[from - 1])) from--;
-  while (!joins(tokens[through])) through++;
-  const pair = through > at + 1 ? [word, tokens[at + 1]] : from < at ? [tokens[at - 1], word] : [];
-  return [pair, through - from === 3 ? tokens.slice(from, through) : []].filter((name) => name.length).map((name) => name.join(" "))
-    .concat(namesAround(line, at).filter((name) => name.split(" ").every((w) => w === word || plain.includes(w))));
-}
-
 /** The names of two and three words that the word at `at` can be a part of: "rice krispies" for "krispies". */
 export function namesAround({ tokens }: CardLine, at: number): string[] {
+  const joins = (w: string) => /^(?:a|an|the|and|or|with|of|for|to|in|on|your|my|some|is|are)$/.test(w);
   return [2, 3].flatMap((n) => Array.from({ length: n }, (_, back) => tokens.slice(Math.max(0, at - back), at - back + n))
     .filter((gram) => gram.length === n && !joins(gram[0]) && !joins(gram[n - 1])).map((gram) => gram.join(" ")));
 }
