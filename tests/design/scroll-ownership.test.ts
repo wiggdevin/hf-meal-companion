@@ -12,7 +12,6 @@ const OVERLAYS: Record<string, { count: number; why: string }> = {
   "components/TimeWheelSheet.tsx": { count: 1, why: "picker wheel inside modal pop-up" },
   "components/ui/GlassSelect.module.css": { count: 1, why: "select open list overlay" },
   "components/coach/Transcript.tsx": { count: 1, why: "coach transcript full-screen scroller" },
-  "components/shopping/ShopMode.tsx": { count: 1, why: "Shop mode full-screen dialog" },
   "components/cook/CookMode.tsx": { count: 1, why: "Cook mode full-screen dialog" },
   "components/Onboarding/ConversationalOnboarding.module.css": { count: 1, why: "onboarding v2 full-screen shell" },
 };

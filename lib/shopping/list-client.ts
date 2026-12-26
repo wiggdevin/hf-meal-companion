@@ -1,7 +1,6 @@
 import { accountFetch, accountHandle, accountJson, type AccountHandle } from "@/lib/device/account";
 import { ShoppingRequestFailed, ShoppingStaleRevision } from "@/lib/shopping-client";
 import { jsonInit } from "@/lib/shopping/client-http";
-import { money } from "@/lib/shopping/shared";
 import type { PriceMode, ShoppingPeriod } from "@/lib/shopping/types";
 
 const periodPath = (id: string) => `/api/shopping/periods/${encodeURIComponent(id)}`;
@@ -22,8 +21,6 @@ export const setShoppingPeriodCurrency = (id: string, currency: string, expected
   patchPeriodField(id, expectedRevision, requestId, { currency: currency.trim().toUpperCase() }, h);
 export const setShoppingPeriodPriceMode = (id: string, priceMode: PriceMode, expectedRevision: number, requestId: string, h?: AccountHandle) =>
   patchPeriodField(id, expectedRevision, requestId, { priceMode }, h);
-export const setShoppingPeriodBudget = (id: string, budgetAmount: number | null, expectedRevision: number, requestId: string, h?: AccountHandle) =>
-  patchPeriodField(id, expectedRevision, requestId, { budgetAmount: budgetAmount === null ? null : money(budgetAmount) }, h);
 export async function deleteShoppingPeriod(id: string, expectedRevision: number, requestId: string, h?: AccountHandle): Promise<void> {
   await send<{ deleted: true }>(periodPath(id), "DELETE", { expectedRevision, requestId }, h);
 }

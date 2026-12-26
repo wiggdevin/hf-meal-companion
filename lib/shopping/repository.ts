@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
 import { normalizeMealPeople, type MealPeople } from "./diners";
+import { namesOtherFood } from "./name-key";
 import { readAllPages, type PageOf } from "./period-read";
 import { isPriceMode } from "./pricing";
 import { unknownStore } from "./saved-store-check";
@@ -91,7 +92,7 @@ const byName = new Intl.Collator("en").compare;
 
 async function idempotentInsert<T>(
   client: SupabaseClient, table: string, userId: string, requestId: string,
-  row: Db, map: (r: Db) => T, fp?: string, onOtherUnique?: () => never,
+  row: Db, map: (r: Db) => T, fp?: string, onOtherUnique?: () => never, onError?: (e: { code?: string }) => void,
 ): Promise<{ value: T; created: boolean }> {
   const findPrior = async () => {
     const res = await client.from(table).select("*").eq("user_id", userId).eq("request_id", requestId).maybeSingle();
@@ -105,7 +106,7 @@ async function idempotentInsert<T>(
   const res = await client.from(table).insert(row).select("*").single();
   if (res.error) {
     if (res.error.code === "23505") { const w = await findPrior(); if (w) return w; if (onOtherUnique) onOtherUnique(); }
-    issue(res.error);
+    onError?.(res.error); issue(res.error);
   }
   return { value: map(res.data as Db), created: true };
 }
@@ -211,17 +212,27 @@ export async function createLineOnce(client: SupabaseClient, userId: string, per
   await getPeriod(client, userId, periodId);
   const fp = createFingerprint({ periodId, draft });
   const row: Db = { period_id: periodId, user_id: userId, origin: draft.origin, request_id: requestId, create_fingerprint: fp, ...pickCols(draft as unknown as Db, LINE_COLS) };
-  const { value, created } = await idempotentInsert(client, "shopping_lines", userId, requestId, row, line, fp);
+  const { value, created } = await idempotentInsert(client, "shopping_lines", userId, requestId, row, line, fp, undefined,
+    (e) => { if (e.code === "23503" && draft.storePlaceId) issue(unknownStore()); });
   return { line: value, created };
 }
 
+/** A manual line with another name is another food. An app version that does not say so would leave the first food's record on it,
+ * and the food rules and the recall reports would answer for the wrong food. */
+async function otherFood(client: SupabaseClient, userId: string, id: string, patch: LinePatch): Promise<Db> {
+  if (patch.name === undefined || patch.identity !== undefined) return {};
+  const held = await client.from("shopping_lines").select("name, origin").eq("id", id).eq("user_id", userId).maybeSingle();
+  if (held.error) issue(held.error);
+  return held.data?.origin === "manual" && namesOtherFood(held.data.name, patch.name)
+    ? { identity: null, purchase_conversion_status: patch.purchaseConversionStatus ?? "unknown" } : {};
+}
 export async function patchLine(client: SupabaseClient, userId: string, periodId: string,
   id: string, expectedRevision: number, requestId: string, patch: LinePatch, remove = false): Promise<ShoppingLine> {
   const live = await client.from("shopping_periods").select("id").eq("id", periodId).eq("user_id", userId).is("deleted_at", null).maybeSingle();
   if (live.error) issue(live.error);
   if (!live.data) absent();
   const now = new Date().toISOString();
-  const values: Db = { rev: expectedRevision + 1, last_request_id: requestId, updated_at: now, ...pickCols(patch, LINE_COLS), ...(remove ? { deleted_at: now } : {}) };
+  const values: Db = { rev: expectedRevision + 1, last_request_id: requestId, updated_at: now, ...pickCols(patch, LINE_COLS), ...await otherFood(client, userId, id, patch), ...(remove ? { deleted_at: now } : {}) };
   const { updated, current } = await casUpdate(client, "shopping_lines", { id, user_id: userId, period_id: periodId }, expectedRevision, values, "*",
     (e) => { if (e.code === "23503") issue(unknownStore()); });
   if (updated) return line(updated);

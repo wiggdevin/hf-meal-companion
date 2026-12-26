@@ -156,7 +156,6 @@ describe("safe areas, dock suppression, visual tokens (JB-013/JB-015), and narro
         new RegExp("@layer components\\s*\\{[\\s\\S]*?\\.pill-in\\[role=\"group\"\\]"
           + ":not\\(\\.grid\\):not\\(\\[class\\*=\"gestureChips\"\\]\\)\\s*\\{[^}]*flex-wrap:\\s*wrap;"),
       ]],
-      ["app/jados-surfaces.css", [/\.jados-trip>div\s*\{[^}]*padding-block:\s*max\(16px,\s*calc\(var\(--safe-top\) \+ 12px\)\)/]],
       ["app/jados-ios.css", [/html\[data-ios\]\s*body:has\(\.sign-in-stage \.splash\)::before\s*\{[^}]*display:\s*none/]],
     ];
     for (const [file, patterns] of cssRules) expectMatches(readRepo(file), patterns);
@@ -167,14 +166,13 @@ describe("safe areas, dock suppression, visual tokens (JB-013/JB-015), and narro
       ["components/coach/CoachHeader.tsx", ["page-safe-top"]], ["app/page.tsx", ["gap-4 px-4"]],
     ] as [string, string[]][]) expectContains(readRepo(file), tokens, file);
   });
-  it("suppresses .morphing-dock for .pass-sheet[open], .dash-dialog[open], and .jados-trip", () => {
+  it("suppresses .morphing-dock for .pass-sheet[open] and .dash-dialog[open]", () => {
     withAppStyles(() => {
       const wrap = (overlay: ReactNode) => withCaps(<>{overlay}<TabBar /></>);
       const { container, rerender } = render(wrap(<dialog className="pass-sheet" open />));
       const dock = container.querySelector<HTMLElement>("nav.morphing-dock")!;
       for (const overlay of [
         <dialog key="p" className="pass-sheet" open />, <dialog key="d" className="dash-dialog" open />,
-        <div key="t" className="jados-trip" />,
       ]) {
         rerender(wrap(overlay));
         expect([getComputedStyle(dock).visibility, getComputedStyle(dock).pointerEvents]).toEqual(["hidden", "none"]);

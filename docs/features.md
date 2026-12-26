@@ -277,7 +277,7 @@ MCP tools on top of what Phase 4 ships.
 | F-160 | Weekly review on local Sunday evening, with a badge | The weekly-review cron runs hourly and reviews an account only during its own local Sunday 18:00–18:59 (`user_settings.time_zone`, else `HEALTH_TZ`, else UTC), for that account's local week just ending. One review per account-week (job_runs lock plus the `coach_messages_one_weekly_review` index on `(user_id, review_week)`). Delivery sets `coach_threads.unread_at`; `GET /api/coach/threads` returns `unread: true` for that thread, and opening it (`GET /api/coach/threads/[id]` without `before`) clears the mark. | 7 | exists | AI-integration audit 2026-10-04 P2 #15 — server side exists; missing: the UI badge that renders `unread`; `app/api/jobs/weekly-review/route.ts`, `lib/server/jobs.ts`, migration `20261209090400_weekly_review_local` | A Denver account is reviewed only during its local Sunday 18:xx and a Tokyo account at its own; a re-run writes no second review; the thread lists as unread until opened. |
 | F-161 | Cook mode | Phase 20 2a R5 (D10). A full-screen Cook dialog from a recipe's details and from a Today slot holding an accepted recipe meal: the ingredients first, then one step per page. Today uses that selection's own snapshot, chosen by selection id, and the steps of the revision it accepted; the recipe view uses the day's snapshot only when exactly one selection of the revision is on the date, else one serving. A step that names a time gets a timer (the lower bound of a range); a step with none gets none. The screen stays on where the browser has a wake lock; when there is none, or it is refused or lost, a line says it may lock. | 20 | exists | `docs/specs/phase-20-meal-shopping-assist-2a.md` | `components/cook/CookMode.tsx`, `lib/recipes/step-timers.ts`, `lib/recipes/cook-amounts.ts`; tests `tests/recipes/cook-mode.test.tsx`, `tests/recipes/step-timers.test.ts`. |
 | F-162 | Ingredient swap | Phase 20 2a R6 (D11). An ingredient's More panel offers up to six admitted foods with the same main macro, at the same weight; macros recompute as estimates and nothing is saved, planned or priced. Candidates show only under the server's current rules token, a pick is kept only when the whole set re-checks, kosher and unknown evidence withhold, and Reset restores the recipe. | 20 | exists | `docs/specs/phase-20-meal-shopping-assist-2a.md` | `lib/server/recipe-swaps.ts`, `components/recipes-hub/IngredientSwap.tsx`; tests `tests/recipes/swap-route.test.ts`, `tests/recipes/swap-view.test.tsx`. |
-| F-163 | Batch prep | Phase 20 2a R8 (D12). On Plan, up to three sets of two or three eligible recipes that share a perishable, ordered by shared count then total time, with a prep order, the storage words and Add missing to list. No set gives "No batch found for your current recipes." The planner's batch rules are unchanged. | 20 | exists | `docs/specs/phase-20-meal-shopping-assist-2a.md` | `lib/shopping/batch-prep.ts`, `components/shopping/BatchPrep.tsx`; test `tests/shopping/batch-prep.test.ts`. |
+| F-163 | Batch prep | Removed 2026-12-25, when Shop became two sections. It was Phase 20 2a R8 (D12): sets of two or three recipes that share a perishable, on the old Plan tab. The planner's own batch rules are unchanged. | 20 | rejected | `docs/specs/phase-20-meal-shopping-assist-2a.md` | Shop shows no batch sets. |
 | F-164 | The week and the program on Train | Train opens on the week. Each of its days is one card with at most one button: start it, do it today where that counts for the day, or see what was done. Under the card stand the day's exercises with the weight that comes next, and each opens over the four weeks of the program. The whole program follows on the calendar, with what is new in each week. Without a program, one of five starts with a single tap on the training days the account already has, and can be undone. Everything else is behind two closed rows, More and Body and recovery. | JADOS 05 | exists | `components/training/week/*`, `lib/training/{week-plan,week-calendar}.ts` | From `/train` a person reaches any day of the program, past or to come, and starts today's session with one tap; a program starts without a question. |
 
 ## Deferred integrations and features
@@ -334,9 +334,9 @@ The date picker now lives on Today as a swipeable week strip. Week and Coach do 
 
 Calories and the three macro gauges share a compact card. Tap a meal card to edit portions, its note, and its time together. Hold and drag the card vertically to preview a time in 15-minute increments, then release to save for that date. Ordinary scrolling, eaten marks and swaps remain independent. Details and validation: [Today UI simplification](plans/2026-09-15-today-ui-simplification.md).
 
-## Foods: Favorites, Avoids and Shopping (recipe pilot merged 2026-09-27)
+## Foods: Favorites and Avoids (recipe pilot merged 2026-09-27)
 
-The Foods tab has Favorites, Avoids and Shopping for enabled pilot accounts. Its first tab
+The Foods page has two tabs, Favorites and Avoids; shopping lives on Shop. The first tab
 is called Eats when the pilot is off. That first tab is the Preferred shopping list and Often eaten, both grouped by aisle (`lib/foods/aisle.ts`); there is no "Your usual foods" list. Recipes (`/recipes` redirects to `/foods#recipes`) and the what-to-eat reference follow.
 Avoids: the allergen and category rules with their switches, the user's own "can't eat
 right now" list, and the user's conditions. The former FoodsReference and
@@ -347,9 +347,13 @@ led this tab was removed on 2026-09-18 with the pouches themselves (F-019). The 
 section and the catalog "avoided foods" search are dropped. Today's macro triangle puts protein
 alone on top. Details: [Foods tab: Eats / Avoids](plans/2026-09-16-foods-eats-avoids.md).
 
-**Saved stores (Phase 20 2a).** Stores a person picks in the shopping build are saved on the account (up to 12), so every device shows the same list and Shop mode can use them. The store step lists them above the nearby search with Remove; picking a search result saves it; the build still uses at most five. Earlier picks kept in the browser move to the account, then the browser copy is removed; the browser copy stays while a pick could not be saved (the 12 are full), and a store you removed is never brought back by another phone's old copy (the account keeps a quiet note of each removed store for that).
+**Shop (rebuilt 2026-12-25).** The page has two sections. The first, "This week's groceries", says how much is left and at which store, and has one main button: "Get my groceries" with nothing left to buy, else "Find a store near me" or "Go or get it delivered". The second is the list: food by store section, a box to add something else, what is in the cart with one clear, and Share. A tap ticks an item; its details hold the amount, the meals it is for, the section, a note and what is at home already. More in the header opens "Your lists" and "Your kitchen".
 
-**Walk order and shop by store (Phase 20 2a).** Each saved store keeps its own section order. In Shop mode, choosing a store lays the sections out in that order and holds it for the trip. After a trip that ticked three or more sections, the app offers that walk as the store's order next time ("Use the order from your last trip?"); it never applies it unasked. A "Section order" panel edits the order with up and down buttons. With a saved store, the list header shows "By aisle / By store": by store groups the lines under each store, in that store's order, with "No store" last. A line's details have a Store choice (saved stores or none); only a store you have saved is accepted.
+**Getting the groceries.** One sheet goes through three steps. It ticks the foods the person's next days need (or, with no plan, foods they like), for the people and days they choose. Food on the Avoid list and food a rule blocks never appears; food the app could not check shows its mark and is not ticked; nor is food on the list, or food that the kitchen has enough of. When the kitchen has less than the meals need, or nobody said how much, the sheet says that. Then it finds a store: the person's own store first, else the closest full grocery store, from the phone's location or a typed place. It has no prices to compare and never says cheapest. Last, "Your list is ready" gives directions and up to four delivery services. It checks the list against the food rules again before it copies it, leaves out what they block or could not check, and names what it left out. The app orders nothing and fills no cart. When the food rules change while the sheet is open, it reads the foods again before anything is saved. When some foods do not save, the sheet says how many, and "Try again" adds only those. A sheet that is closed while it saves closes when the save has ended.
+
+**Saved stores (Phase 20 2a).** The store a person shops at is saved on the account (up to 12), so every device shows the same stores. When the 12 are full, the store step offers to remove one. Earlier picks kept in the browser move to the account, then the browser copy is removed; the browser copy stays while a pick could not be saved (the 12 are full), and a store you removed is never brought back by another phone's old copy (the account keeps a quiet note of each removed store for that).
+
+**Removed on 2026-12-25.** The List, Plan, Pantry and Stores tabs, shop mode, the walk order of a store, shop by store, store comparison, prices in Shop, the share preview, retailer handoff, nearby lunch and cook from what you have left the app with the rebuild. Their saved data and server routes stay.
 
 The pilot source merged to `main` in PR #282, the integrated Foods and Shopping release merged in
 PR #284, and its six migrations are recorded in the production ledger. Production preflight found
@@ -379,10 +383,10 @@ epoch. Focused loopback two-client tests passed; the bounded production pilot is
 the approved QA account. Browsing or favoriting a recipe
 does not mark it eaten.
 
-Shopping previews a dated plan from eligible recipes, confirmed pantry amounts and an optional
-ingredient basket. The user can review unmet pins, empty slots and compromises before accepting.
-An accepted list keeps manual lines across a replan. Bought checks and notes stay on the same
-line and purchase window when the relevant need and Buy do not rise. A month shows separate weekly purchase windows; confirmed stock is allocated
+The server can preview a dated plan from eligible recipes, confirmed pantry amounts and an optional
+ingredient basket, with unmet pins, empty slots and compromises, and accept it; no screen asks for
+one since 2026-12-25. A list accepted before that keeps working. An accepted list keeps manual lines across a replan. Bought checks and notes stay on the same
+line and purchase window when the relevant need and Buy do not rise. A month is bought week by week: a row shows and ticks this week's part. Confirmed stock is allocated
 by date. Unknown package sizes or purchase conversions remain unknown Buy amounts, and missing
 prices cannot support a budget guarantee. Shopping edits require an online authenticated write;
 an unsaved edit stays visible for retry. A manual add keeps its request ID across a retry after
@@ -397,9 +401,10 @@ carry FDA's own scope text (lots and dates), the reason, the class, the report's
 and a link to the FDA record, under "An FDA enforcement report names this product. Check the lot
 and date on your package." A match is on the barcode only: a brand and name match, a food with two
 barcodes, a bundled food, a user food, a row whose food reference and revision disagree, a code
-that is not printed after a UPC/GTIN/EAN label, a manual list line (its name can be edited apart
-from its identity), a report older than 365 days and a report dated after today all show nothing. The tag
-shows in Shop mode too, and on the pantry with no list open. The app never says a product is
+that is not printed after a UPC/GTIN/EAN label, a list line without a food record (one the person
+typed or renamed), a report older than 365 days and a report dated after today all show nothing. A food
+that the guided sheet saved keeps its record, so it can show a report. The tag
+shows on the list and in "Your kitchen", with no list open too. The app never says a product is
 recalled, or that nothing is. A daily job (`/api/cron/food-recalls`) reads new and corrected
 reports from openFDA and writes them in one transaction; a failed, cut-off or short read changes
 nothing, and a failed read on the phone shows nothing.

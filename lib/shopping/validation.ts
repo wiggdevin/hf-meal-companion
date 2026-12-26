@@ -40,8 +40,9 @@ const lineFields = z.object({
   purchaseConversionStatus: z.enum(["known", "estimated", "unknown"]),
   sources: z.array(source).max(200), pinned: z.boolean(), checked: z.boolean(), note: z.string().max(500).nullable(),
 });
-export const lineDraft = lineFields.refine((r) => r.origin !== "manual" || r.category === "manual", "Manual lines need manual category");
-export const linePatch = lineFields.partial().extend({ storePlaceId: z.string().min(1).max(200).nullable() }).partial()
+const storePlaceId = z.string().min(1).max(200).nullable();
+export const lineDraft = lineFields.extend({ storePlaceId: storePlaceId.optional() }).refine((r) => r.origin !== "manual" || r.category === "manual", "Manual lines need manual category");
+export const linePatch = lineFields.partial().extend({ storePlaceId }).partial()
   .refine((r) => r.origin !== "manual" || r.category === undefined || r.category === "manual", "Manual lines need manual category");
 export const pantryDraft = z.object({ id: id.optional(), name: z.string().min(1).max(160), identity, confirmedGrams: z.number().nonnegative().nullable() });
 export const purchaseWindowPatch = z.object({ checked: z.boolean().optional(), note: z.string().max(500).nullable().optional() }).strict()

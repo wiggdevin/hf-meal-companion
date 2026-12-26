@@ -74,9 +74,9 @@ export default function SavedListsSheet({ periods, currentId, today, onClose, on
               <span className="flex min-w-0 flex-1 flex-col"><span className="truncate text-body font-medium text-charcoal">{name}</span>
                 <span className="truncate text-tiny text-muted">{compactRange(row.startDate, row.endDate)}</span></span>
               {open && <Check size={18} aria-label="Open now" className="shrink-0 text-charcoal" />}</button>
-            <Button variant="icon" aria-label={`Rename ${name}`} onClick={() => setRenaming({ id: row.id, title: row.title ?? "" })}>
+            <Button variant="quiet" shape="circle" aria-label={`Rename ${name}`} onClick={() => setRenaming({ id: row.id, title: row.title ?? "" })}>
               <Pencil size={16} aria-hidden="true" /></Button>
-            <Button variant="icon" aria-label={`Delete ${name}`} onClick={() => setConfirming(row)}>
+            <Button variant="quiet" shape="circle" aria-label={`Delete ${name}`} onClick={() => setConfirming(row)}>
               <Trash2 size={16} aria-hidden="true" /></Button></>}</li>;
       })}</ul>}
     </div>

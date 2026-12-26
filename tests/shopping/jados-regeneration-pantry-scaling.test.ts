@@ -1,14 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { identityKey } from "@/lib/shopping/aggregate";
-import { groupByStore, storeOfLine } from "@/lib/shopping/by-store";
-import { haveKeys } from "@/lib/shopping/cook-from-have";
 import { pantryActiveOn } from "@/lib/shopping/focus";
 import { preserveEditedLines } from "@/lib/shopping/preserve";
 import { lineCost, meterWords, pickQuote, STALE_AFTER_DAYS } from "@/lib/shopping/pricing";
 import { listAsText, parseListText } from "@/lib/shopping/quick-add";
 import { periodDraft } from "@/lib/shopping/validation";
 import { lineValue, pantryNearExpiry, pantrySavings } from "@/lib/shopping/value";
-import { suggestionToOffer } from "@/lib/shopping/walk-order";
 import {
   AS_OF, BASE_DRAFT, CEDAR, HARBOR, SYNTHETIC_ACCOUNT_ID, SYNTHETIC_OTHER_ACCOUNT_ID, VALLEY,
   aggSynthetic as agg, cand, controlledMultiStoreFixture, dinnerUse, idOf, ing, pantryItem,
@@ -56,8 +53,7 @@ describe("JADOS shopping: regeneration, pantry uncertainty & diner scaling", () 
     const day12 = pantryItem({ confirmedAt: "2026-11-30T12:00:00Z", confirmedGrams: 250 });
     const day15 = pantryItem({ confirmedAt: "2026-11-27T12:00:00Z", confirmedGrams: 250 });
     expect([pantryNearExpiry(day12, AS_OF, "UTC"), pantryActiveOn(day12, AS_OF, "UTC"),
-      pantryNearExpiry(day15, AS_OF, "UTC"), pantryActiveOn(day15, AS_OF, "UTC"),
-      haveKeys({ lines: [], pantry: [day15], today: AS_OF, zone: "UTC" }).size]).toEqual([true, true, false, false, 0]);
+      pantryNearExpiry(day15, AS_OF, "UTC"), pantryActiveOn(day15, AS_OF, "UTC")]).toEqual([true, true, false, false]);
 
     const stale = pantryItem({
       id: "p-stale-30d", userId: SYNTHETIC_ACCOUNT_ID, confirmedGrams: 300, confirmedAt: "2026-11-12T12:00:00Z",
@@ -274,19 +270,6 @@ describe("JADOS shopping: quotes & store persistence (JD-002, JD-003, JD-007, JD
     expect(agg([dinnerUse("2026-12-14", "b1"), dinnerUse("2026-12-17", "b2")], { existingLines: [assigned] })
       .lines.find((r) => r.name === "Chickpeas"))
       .toMatchObject({ id: assigned.id, storePlaceId: HARBOR.placeId, note: "dry bag" });
-
-    const gLines = [
-      manual({ id: "m1", name: "Apples", storePlaceId: HARBOR.placeId }),
-      manual({ id: "m2", name: "Oat milk", storePlaceId: CEDAR.placeId }),
-      manual({ id: "m3", name: "Removed store item", storePlaceId: "osm:node/deleted" }),
-    ];
-    expect(groupByStore(gLines, [HARBOR, CEDAR], () => "pantry").map((g) => g.label))
-      .toEqual(["Cedar Grocer", "Harbor Market", "No store"]);
-    expect([storeOfLine(gLines[0], [HARBOR, CEDAR])?.placeId, storeOfLine(gLines[2], [HARBOR, CEDAR])])
-      .toEqual([HARBOR.placeId, null]);
-    expect([suggestionToOffer(CEDAR, CEDAR.aisleOrder), CEDAR.aisleOrder]).toEqual([
-      { order: CEDAR.suggestedOrder, suggestedAt: CEDAR.suggestedAt }, ["frozen", "pantry", "produce"],
-    ]);
 
     const { lines, quotes } = controlledMultiStoreFixture();
     expect(priceAt(lines, quotes, { storeId: CEDAR.placeId, strictStore: true }))

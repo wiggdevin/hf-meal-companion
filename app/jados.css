@@ -86,7 +86,7 @@ html[data-ground="white"] #day-controls summary::after { color: var(--color-text
 #day-controls summary::after { content: "+"; color: var(--dash-hot); font-size: 24px }
 #day-controls[open] summary::after { content: "−" }
 #day-controls[open] summary { margin-bottom: 16px }
-html:has(:is(.pass-sheet,.dash-dialog,dialog)[open],.first-run,.jados-trip) .morphing-dock {
+html:has(:is(.pass-sheet,.dash-dialog,dialog)[open],.first-run) .morphing-dock {
   visibility: hidden; opacity: 0; pointer-events: none
 }
 

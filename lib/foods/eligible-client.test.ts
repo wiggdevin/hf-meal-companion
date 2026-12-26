@@ -6,6 +6,7 @@ import { loadStore, saveStore } from "@/lib/store";
 import { allOps, getRow, putRow } from "@/lib/sync/idb";
 import { resetTestAccount } from "@/tests/helpers/account";
 import { eligibleLocalFoodIds, eligibleLocalMarks, loadEligibleLocalFoodIds } from "./eligible-client";
+import { writeStoredPrefRefs } from "./pref-ref-store";
 import { canHideFood, hideFood, unhideFood } from "./hide-client";
 import { ruleMarkFromWire } from "./rule-mark-wire";
 import { makeFood } from "@/tests/helpers/coloc/lib/foods/_harness";
@@ -37,6 +38,14 @@ describe("eligible-client", () => {
     ["catalog-linked row without refs", makeFood("food-own", { catalogFoodId: 42 }), {},
       { ...none, eligibleFoodIds: ["food-own"], eligibleCatalogFoodIds: [42] }, []],
   ])("%s", (_l, f, refs, allowed, exp) => expect([...eligibleLocalFoodIds({ [f.id]: f }, refs, allowed)]).toEqual(exp));
+  it("says which record of a food its mark is about, also when the food has two", async () => {
+    const acct = bindAccount("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), foods = { pb: makeFood("pb"), oat: makeFood("oat"), safe: makeFood("safe") };
+    writeStoredPrefRefs(acct.userId, refsFor(Object.keys(foods), "pb"));
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...none, eligibleRefIds: ["u-pb", "u-safe"], preferenceFlags: [], meals: null,
+      excluded: [m("c-pb", "unknown", "cannot be checked for peanut."), m("u-oat", "blocked", "has gluten, which your rules exclude.")] })));
+    const set = await loadEligibleLocalFoodIds(acct, foods);
+    expect([[...set], Object.fromEntries(set.markedRefs)]).toEqual([["safe"], { pb: "c-pb", oat: "u-oat" }]);
+  });
   it("gives pending historical rule review an actionable message", async () => {
     const acct = bindAccount("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
     vi.stubGlobal("fetch", vi.fn(async () => Response.json(

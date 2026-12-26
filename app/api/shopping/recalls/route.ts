@@ -17,7 +17,8 @@ export const GET = (req: Request) => noStoreRoute(async () => {
     const { period, lines, readComplete } = await getPeriod(client, userId, parsed.data.periodId);
     if (!readComplete) throw new HttpError(503, "recalls_unavailable", "Recall reports could not be read.");
     periodId = period.id;
-    rows.push(...lines.filter((l) => l.origin !== "manual").map((l) => ({ kind: "line" as const, id: l.id, identity: l.identity })));
+    // A line counts by its food record. A food that the person typed or renamed has none, so no report is matched to it.
+    rows.push(...lines.map((l) => ({ kind: "line" as const, id: l.id, identity: l.identity })));
   }
   rows.push(...await readPantryRows(client, userId));
   return { periodId, alerts: await readRecallAlerts(client, rows) };

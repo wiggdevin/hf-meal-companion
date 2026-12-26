@@ -1,18 +1,7 @@
-// @vitest-environment jsdom
-import { createElement } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import SharePreviewSheet from "@/components/shopping/SharePreviewSheet";
-import type { Aisle } from "@/lib/foods/aisle";
-import {
-  buildExportPayload, exportAsCsv, exportAsJson, exportAsMarkdown, exportShoppingList,
-  parseCsvExport, parseJsonExport, parseMarkdownExport, parseShoppingExport,
-} from "@/lib/shopping/export-roundtrip";
+import { describe, expect, it } from "vitest";
 import { listAsText, parseListText, type ExportedListItem } from "@/lib/shopping/quick-add";
 import type { SavedStore } from "@/lib/shopping/saved-stores";
 import type { ShoppingLine } from "@/lib/shopping/types";
-
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const makeLine = (id: string, over: Partial<ShoppingLine>): ShoppingLine => ({
   id, periodId: "p-1", origin: "plan", name: "Item", identity: null, category: "core",
@@ -78,7 +67,7 @@ function expectedItemsFor(
   return ordered.flatMap((g) => split(g.lines, g.label || null));
 }
 
-describe("export round trips (listAsText, JSON, CSV, Markdown, SharePreviewSheet)", () => {
+describe("a shared list read back from its text", () => {
   it("round-trips 120 generated lists, 'In cart' store names, and parenthesized rule marks", () => {
     const rand = rng(20261213);
     const pick = <T,>(a: readonly T[]): T => a[Math.floor(rand() * a.length)];
@@ -134,55 +123,5 @@ describe("export round trips (listAsText, JSON, CSV, Markdown, SharePreviewSheet
       items: [{ name: "Cheese (cheddar)", checked: false, grams: 500, unit: "g", packs: 2, packageGrams: 250, store: null }],
     };
     expect([parseListText(withM), parseListText(withoutM)]).toEqual([exp, exp]);
-  });
-
-  it("round-trips lossless JSON/CSV/Markdown (incl. empty title/notes) and wires SharePreviewSheet", () => {
-    const STORES = [
-      { placeId: "store-harbor", name: "Harbor Market" },
-      { placeId: "store-cedar", name: "Cedar Grocer, East — [Main]" },
-    ];
-    const overrides = new Map<string, Aisle>([["chickpeas", "pantry"]]);
-    const lines = [
-      makeLine("l-1", {
-        name: 'Chickpeas, "organic" — canned', needGrams: 500, confirmedStockGrams: 0, buyGrams: 1000,
-        packageGrams: 500, storePlaceId: "store-harbor", note: 'Low sodium, aisle 4\nPrefer "Eden" brand -- no BPA',
-      }),
-      makeLine("l-2", {
-        name: "豆腐 (絹) — 300g", needGrams: 500, confirmedStockGrams: 0, buyGrams: 600,
-        packageGrams: 300, storePlaceId: "store-cedar", checked: true, note: "Check expiration date",
-      }),
-      makeLine("l-3", {
-        origin: "manual", category: "manual", name: "Dish soap", confirmedStockGrams: 0, note: "Unscented",
-      }),
-    ];
-    const exp = buildExportPayload("Week 50 — Dec 14–20", lines, { stores: STORES, overrides, includeNotes: true });
-    const csv = exportAsCsv(exp);
-    const md = exportAsMarkdown(exp);
-    for (const h of ["## Harbor Market", "## Cedar Grocer, East — [Main]", "### Pantry"]) expect(md).toContain(h);
-    expect([parseJsonExport(exportAsJson(exp)), parseCsvExport(csv), parseCsvExport(csv.replaceAll("\n", "\r\n")),
-      parseMarkdownExport(md), parseShoppingExport(md, "markdown")]).toEqual([exp, exp, exp, exp, exp]);
-    const noNotesP = buildExportPayload("", lines, { stores: STORES, includeNotes: false });
-    expect(noNotesP.items.every((i) => i.note === null)).toBe(true);
-    expect([parseJsonExport(exportAsJson(noNotesP)), parseCsvExport(exportAsCsv(noNotesP)),
-      parseMarkdownExport(exportAsMarkdown(noNotesP))]).toEqual([noNotesP, noNotesP, noNotesP]);
-
-    render(createElement(SharePreviewSheet, { title: "Week 50", lines, stores: STORES, overrides, onClose: vi.fn() }));
-    const dialog = screen.getByRole("dialog", { name: "Share list" });
-    const preview = within(dialog).getByLabelText("Shared list preview");
-    const click = (name: string) => fireEvent.click(within(dialog).getByRole("button", { name }));
-    expect(preview.textContent).toContain("Harbor Market");
-    expect(preview.textContent).not.toContain("Low sodium");
-    click("JSON");
-    const noNotes = parseJsonExport(preview.textContent ?? "");
-    expect([noNotes.title, noNotes.items.length, noNotes.items.every((i) => i.note === null)]).toEqual(["Week 50", 3, true]);
-    fireEvent.click(within(dialog).getByRole("checkbox", { name: /Include item notes/i }));
-    const withNotes = parseJsonExport(preview.textContent ?? "");
-    expect(withNotes.items.some((i) => i.note === "Unscented")).toBe(true);
-    click("CSV");
-    expect(parseCsvExport(preview.textContent ?? "")).toEqual(withNotes);
-    click("Markdown");
-    expect(parseMarkdownExport(preview.textContent ?? "")).toEqual(withNotes);
-    expect(exportShoppingList("Week 50", lines, "markdown", { stores: STORES, overrides, includeNotes: true }))
-      .toBe(preview.textContent);
   });
 });
