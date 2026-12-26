@@ -3,11 +3,13 @@
  * Only the provider's network is pretend. Then the same app with membership off and no membership tables.
  */
 import "../tenancy/local-only";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetPlanPrices } from "@/lib/server/billing/plan-price";
+import { CLOSING_MS } from "@/lib/server/billing/reconcile";
 import { hasPaidFeature, readMembership } from "@/lib/server/billing/entitlements";
 import { readDown, readMig } from "../migrations/_sql-read";
 import { HAS_DB, LOCAL_READY, adminClient, authReq, cronReq, resetRateLimits, runSql, setLocalPublicEnv, type LocalAccount }
@@ -15,7 +17,10 @@ import { HAS_DB, LOCAL_READY, adminClient, authReq, cronReq, resetRateLimits, ru
 import { createAccountPool } from "../tenancy/_admin-helpers";
 import { BUYER, DAY, fakeStripe, type FakeEvent } from "./fixtures/stripe";
 
-const app = vi.hoisted(() => ({ admin: null as unknown, provider: null as unknown, asked: [] as string[] }));
+const app = vi.hoisted(() => ({ admin: null as unknown, provider: null as unknown, asked: [] as string[],
+  request: new Headers(), later: [] as (() => Promise<void>)[] }));
+vi.mock("next/headers", () => ({ headers: async () => { app.asked.push("headers"); return app.request; } }));
+vi.mock("@/lib/server/after-response", () => ({ afterResponse: (task: () => Promise<void>) => { app.later.push(task); } }));
 vi.mock("@/lib/server/admin", () => ({ adminClient: () => { app.asked.push("database"); return app.admin; } }));
 vi.mock("@/lib/server/billing/stripe", async (original) => ({
   ...(await original<typeof import("@/lib/server/billing/stripe")>()),
@@ -24,21 +29,30 @@ vi.mock("@/lib/server/billing/stripe", async (original) => ({
 import { POST as deleteAccount } from "@/app/api/account/delete/route";
 import { POST as checkout } from "@/app/api/billing/checkout/route";
 import { GET as ownMembership } from "@/app/api/billing/membership/route";
+import { POST as portal } from "@/app/api/billing/portal/route";
 import { POST as webhook } from "@/app/api/billing/webhook/route";
 import { GET as exportData } from "@/app/api/export/route";
 import { POST as feedback } from "@/app/api/feedback/route";
 import { POST as job } from "@/app/api/jobs/billing-events/route";
+import { POST as reconcile } from "@/app/api/jobs/billing-reconcile/route";
+import { GET as commerce } from "@/app/api/ops/v1/commerce/route";
+import { POST as deliveryReport } from "@/app/api/ops/v1/events/delivery/route";
 import { GET as report } from "@/app/api/reports/advanced/route";
 import { GET as today } from "@/app/api/today/route";
+import PricingPage from "@/app/pricing/page";
 
 const FEATURE = "advanced_reports";
 const PRICE = "price_journey";
+const OPS_KEY = "c".repeat(40);
+const EMAIL_SECRET = Buffer.alloc(32, 7).toString("base64");
+const EMAIL = { RESEND_API_KEY: "re_journey", MEMBERSHIP_EMAIL_FROM: "App <app@example.test>", RESEND_WEBHOOK_SECRET: `whsec_${EMAIL_SECRET}` };
 const FROM = { "x-real-ip": "10.0.0.7" };
 const logged: unknown[][] = [];
 
 beforeEach(() => {
   resetRateLimits();
   app.asked.length = 0;
+  app.later.length = 0;
   logged.length = 0;
   for (const level of ["log", "info", "warn", "error"] as const) {
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => { logged.push(args); });
@@ -54,6 +68,26 @@ async function openReport(account: LocalAccount): Promise<string> {
 }
 const [OPEN, CLOSED] = ["200 version 1", "403 membership_required"];
 
+type Mail = { to: string[]; subject: string; text: string; tags: { name: string; value: string }[] };
+/** A pretend email provider: it keeps what it is given, and everything else goes to the real network. */
+function mailbox(real: typeof fetch) {
+  const mails: Mail[] = [];
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    if (String(input) !== "https://api.resend.com/emails") return real(input, init);
+    mails.push(JSON.parse(String(init?.body)) as Mail);
+    return Response.json({ id: `mail-${randomUUID()}` });
+  });
+  /** The provider's signed report about one of them. */
+  const say = (type: string, mail: Mail) => {
+    const body = JSON.stringify({ type, data: { to: mail.to, tags: mail.tags } });
+    const [id, at] = [`msg_${randomUUID()}`, String(Math.floor(Date.now() / 1000))];
+    const signature = createHmac("sha256", Buffer.from(EMAIL_SECRET, "base64")).update(`${id}.${at}.${body}`).digest("base64");
+    return deliveryReport(new Request("https://app.test/api/ops/v1/events/delivery",
+      { method: "POST", body, headers: { "svix-id": id, "svix-timestamp": at, "svix-signature": `v1,${signature}` } }));
+  };
+  return { mails, say };
+}
+
 describe.skipIf(!LOCAL_READY || !HAS_DB)("a membership", () => {
   const pool = createAccountPool("journey");
   const used: ReturnType<typeof fakeStripe>[] = [];
@@ -61,11 +95,11 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("a membership", () => {
   beforeAll(() => { setLocalPublicEnv(); admin = adminClient(); });
   beforeEach(() => {
     for (const [name, value] of Object.entries({ MEMBERSHIP_ENABLED: "1", VERCEL_ENV: "development",
-      STRIPE_PRICE_INDIVIDUAL: PRICE, CRON_SECRET: "journey-job" })) vi.stubEnv(name, value);
+      STRIPE_PRICE_INDIVIDUAL: PRICE, CRON_SECRET: "journey-job", OPS_KEY_COMMERCE: OPS_KEY })) vi.stubEnv(name, value);
   });
-  afterAll(async () => {
-    await pool.cleanup();
-    // The bookkeeping outlives the accounts, and the server's own role may not delete it.
+  afterAll(() => pool.cleanup());
+  // After each one, so that no money of an earlier person is in a month's totals. The server's own role may not delete it.
+  afterEach(() => {
     const events = used.flatMap((stripe) => stripe.events.map((e) => `'${e.id}'`));
     const customers = used.flatMap((stripe) => stripe.events.map((e) => `'${String(e.data.object.customer)}'`));
     if (events.length === 0) return;
@@ -73,7 +107,9 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("a membership", () => {
     runSql(`delete from public.billing_events where event_ref in (${events.join(",")});
       delete from public.billing_transactions where customer_id in ${mine};
       delete from public.billing_subscriptions where customer_id in ${mine};
-      delete from public.billing_customers where id in ${mine}`);
+      delete from public.billing_customers where id in ${mine};
+      delete from public.billing_reconciliation where provider = 'stripe' and mode = 'test'`);
+    used.length = 0;
   });
 
   /** A new account in front of a new provider. */
@@ -90,6 +126,16 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("a membership", () => {
         const res = await checkout(authReq(account, "/api/billing/checkout",
           { body: { tier: "individual", requestKey: randomUUID() }, headers: FROM }));
         return { status: res.status, ...await res.json() as { url: string } };
+      },
+      /** The address of the provider's billing page, as the settings card opens it. */
+      async billingPage(): Promise<{ status: number; url: string; error?: string }> {
+        const res = await portal(authReq(account, "/api/billing/portal", { method: "POST", headers: FROM }));
+        return { status: res.status, ...await res.json() as { url: string } };
+      },
+      async leave(): Promise<[number, unknown]> {
+        vi.stubEnv("ACCOUNT_DELETION_ENABLED", "1");
+        const res = await deleteAccount(authReq(account, "/api/account/delete", { body: { confirm: "DELETE" }, headers: FROM }));
+        return [res.status, await res.json()];
       },
       /** The provider delivers these events, and the job works through them. */
       async deliver(events: readonly FakeEvent[]): Promise<void> {
@@ -155,6 +201,61 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("a membership", () => {
     expect(await me.buy()).toMatchObject({ status: 409, error: "already_member" });
     expect(await hasPaidFeature(admin, other.id, FEATURE, new Date(me.stripe.now * 1000))).toBe(false);
   });
+
+  it("costs what the public pricing page says; that page reads no table, and counts the visit after its answer", async () => {
+    const me = await person();
+    forgetPlanPrices();
+    app.asked.length = 0;
+    app.request = new Headers(FROM);
+    const campaign = `campaign_${randomUUID().replaceAll("-", "")}`;
+    const visits = () => runSql(`select coalesce(sum(visits), 0) from public.campaign_visits where campaign_ref = '${campaign}'`);
+    const page = await PricingPage({ searchParams: Promise.resolve({ campaign }) });
+    expect([page.props, app.asked]).toEqual([{ available: true, price: "$10.00 per month", chosen: false,
+      back: `?plan=individual&campaign=${campaign}` }, ["headers", "provider"]]);
+    expect([app.later.length, visits()]).toEqual([1, "0"]);
+    try {
+      await app.later[0]();
+      expect([visits(), app.asked]).toEqual(["1", ["headers", "provider", "database"]]);
+    } finally { runSql(`delete from public.campaign_visits where campaign_ref = '${campaign}'`); }
+    await me.purchase();
+    expect(runSql(`select t.kind || ':' || t.gross_minor || ':' || t.currency from public.billing_transactions t
+      join public.billing_customers c on c.id = t.customer_id where c.account_id = '${me.account.id}'`)).toBe("charge:1000:USD");
+  });
+
+  it("ends with the account: nothing charges any more, and late events bring nothing back", async () => {
+    for (const [name, value] of Object.entries(EMAIL)) vi.stubEnv(name, value);
+    const me = await person();
+    const { mails } = mailbox(globalThis.fetch);
+    const sub = await me.purchase();
+    expect(me.stripe.running()).toEqual([sub]);
+    expect(await me.leave()).toEqual([200, { status: "deleted" }]);
+    expect(me.stripe.running()).toEqual([]);
+
+    // The books stay, without the person, and the access is gone.
+    const books = () => runSql(`select json_build_array(c.account_id, s.state, (select count(*) from public.billing_transactions t where t.customer_id = c.id),
+        (select count(*) from public.billing_entitlements e where e.source_ref = s.id),
+        (select count(*) from public.billing_checkouts o where o.user_id = '${me.account.id}'))
+      from public.billing_subscriptions s join public.billing_customers c on c.id = s.customer_id where s.subscription_ref = '${sub}'`);
+    expect(JSON.parse(books())).toEqual([null, "expired", 1, 0, 0]);
+    const before = books();
+    await me.deliver(me.stripe.events);
+    expect([me.waiting(), books(), me.stripe.running(), mails]).toEqual([0, before, [], []]);
+  });
+
+  it.each([["on", "1"], ["switched off since", ""]])(
+    "ends a purchase whose events never came when the account goes, with membership %s", async (_name, membership) => {
+      const me = await person();
+      me.stripe.pay((await me.buy()).url);
+      expect([await me.mayUse(), me.stripe.running().length]).toEqual([false, 1]);
+      vi.stubEnv("MEMBERSHIP_ENABLED", membership);
+      // While the provider cannot be asked, nothing is deleted.
+      me.stripe.down = true;
+      expect(await me.leave()).toEqual([502, expect.objectContaining({ error: "provider_unavailable" })]);
+      expect([me.stripe.running().length, runSql(`select count(*) from auth.users where id = '${me.account.id}'`)]).toEqual([1, "1"]);
+      me.stripe.down = false;
+      expect(await me.leave()).toEqual([200, { status: "deleted" }]);
+      expect([me.stripe.running(), runSql(`select count(*) from auth.users where id = '${me.account.id}'`)]).toEqual([[], "0"]);
+    });
 
   it("does not change when every event comes again, in the other order", async () => {
     const me = await person();
@@ -222,11 +323,14 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("a membership", () => {
     expect(await me.membership()).toMatchObject({ status: "active", features: [FEATURE] });
   });
 
-  it("is cancelled: access lasts as long as it is paid, ends without an event, and can be bought again", async () => {
+  it("is cancelled on the billing page: access lasts as long as it is paid, ends without an event, and can be bought again", async () => {
     const me = await person();
+    expect(await me.billingPage()).toMatchObject({ status: 409, error: "no_membership" });
     const sub = await me.purchase();
     me.stripe.pass(DAY);
-    me.stripe.cancelAtEnd(sub);
+    const page = await me.billingPage();
+    expect(page.status).toBe(200);
+    me.stripe.cancelOn(page.url);
     await me.news();
     expect(await me.membership()).toMatchObject({ status: "active", cancelAtPeriodEnd: true, features: [FEATURE] });
     expect(await openReport(me.account)).toBe(OPEN);
@@ -239,6 +343,8 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("a membership", () => {
     await me.news();
     expect(await openReport(me.account)).toBe(CLOSED);
     expect(await me.membership()).toMatchObject({ status: "expired", cancelAtPeriodEnd: false, features: [] });
+    // The receipts stay within reach.
+    expect(await me.billingPage()).toEqual({ status: 200, url: page.url });
 
     const again = await me.purchase();
     expect(again).not.toBe(sub);
@@ -260,6 +366,85 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("a membership", () => {
     const theirs = [...me.stripe.movements.values()].map((m) => [m.id, m.amount, m.fee, m.net]);
     expect(theirs).toHaveLength(2);
     expect(stored.toSorted()).toEqual(theirs.toSorted());
+  });
+
+  it("is found by the reconciliation when every event got lost, and the month adds up", async () => {
+    const me = await person();
+    // In the month before this one, because only a month that has ended can match.
+    const today = new Date();
+    const start = Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1);
+    me.stripe.now = start / 1000 + 10 * DAY;
+    // In its first hours a month still waits for late money.
+    const over = Date.now() >= Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1) + CLOSING_MS;
+    const done = [200, ["pending", over ? "matched" : "pending"]];
+    const sub = me.stripe.pay((await me.buy()).url);
+    me.stripe.pass(DAY);
+    const run = async () => {
+      const res = await reconcile(cronReq("/api/jobs/billing-reconcile", "journey-job"));
+      return [res.status, (await res.json() as { periods: { state: string }[] }).periods.map((p) => p.state)];
+    };
+    const totals = async () => {
+      const res = await commerce(new Request(`https://app.test/api/ops/v1/commerce?month=${new Date(start).toISOString().slice(0, 7)}`,
+        { headers: { authorization: `Bearer ${OPS_KEY}`, ...FROM } }));
+      return { status: res.status, ...await res.json() as object };
+    };
+    expect([await me.mayUse(), (await totals()).status]).toEqual([false, 503]);
+
+    expect(await run()).toEqual(done);
+    expect(await me.mayUse()).toBe(true);
+    const paid = { status: 200, mode: "test", reconciled: over, activeSubscriptions: 1, newSubscriptions: 1, cancellations: 0,
+      grossMinor: 1000, feeMinor: 50, refundMinor: 0, disputeMinor: 0, settledMinor: 0 };
+    expect(await totals()).toMatchObject(paid);
+
+    // The events arrive after all, and a second run follows: nothing is counted twice.
+    await me.news();
+    expect(await run()).toEqual(done);
+    expect(await totals()).toMatchObject(paid);
+
+    me.stripe.refund(sub);
+    me.stripe.finish(sub);
+    expect(await run()).toEqual(done);
+    expect(await totals()).toMatchObject({ ...paid, refundMinor: 1000, activeSubscriptions: 0, cancellations: 1 });
+    expect(JSON.stringify(await totals())).not.toMatch(/(sub|cus|txn|ch)_|@/);
+  });
+
+  it("tells the buyer once about each change, and stops after a complaint", async () => {
+    for (const [name, value] of Object.entries(EMAIL)) vi.stubEnv(name, value);
+    const me = await person();
+    const { email } = (await me.account.client.auth.getUser()).data.user!;
+    const { mails, say } = mailbox(globalThis.fetch);
+    const mine = () => mails.filter((m) => m.to.includes(email!));
+    // Bought a month ago, so that the renewal is now: emails go by the database's own clock.
+    me.stripe.pass(-30 * DAY);
+    const sub = await me.purchase();
+    expect(mine()).toEqual([]);
+
+    me.stripe.now = me.stripe.periodEnd(sub);
+    me.stripe.renew(sub, false);
+    await me.news();
+    me.stripe.retry(sub, false);
+    await me.news();
+    await me.deliver(me.stripe.events);
+    expect(mine().map((m) => m.subject)).toEqual([expect.stringMatching(/payment did not go through/)]);
+    expect((await say("email.delivered", mine()[0])).status).toBe(200);
+
+    me.stripe.retry(sub, true);
+    me.stripe.cancelOn((await me.billingPage()).url);
+    await me.news();
+    expect(mine()).toHaveLength(2);
+    expect(mine()[1].subject).toMatch(/will not renew/);
+    expect((await say("email.complained", mine()[1])).status).toBe(200);
+
+    me.stripe.finish(sub);
+    await me.news();
+    expect((await me.membership()).status).toBe("expired");
+    expect(mine()).toHaveLength(2);
+    expect(runSql(`select string_agg(template || ':' || state, ',' order by created_at) from public.email_deliveries
+      where user_id = '${me.account.id}'`)).toBe("payment_failed:delivered,cancel_scheduled:complained,membership_ended:suppressed");
+    const kept = runSql(`select json_build_array((select json_agg(d) from public.email_deliveries d where d.user_id = '${me.account.id}'),
+      (select json_agg(s) from public.email_suppressions s))`);
+    for (const place of [kept, JSON.stringify(logged)]) expect(place).not.toContain(email);
+    runSql(`delete from public.email_suppressions where address_hash = encode(sha256('${email}'::bytea), 'hex')`);
   });
 
   it("keeps the buyer's name and address out of the tables and the logs, and tells the provider nothing about the account", async () => {
@@ -313,7 +498,7 @@ const ROUTES = [
   "app/api/reports/advanced/route.ts",
   ...find("app/api/jobs", "route.ts").filter((f) => f.startsWith("app/api/jobs/billing-")),
 ];
-const PAGES = ["app/billing", "app/pricing"].flatMap((folder) => find(folder, "page.tsx"));
+const PAGES = ["app/billing", "app/pricing", "app/refunds", "app/reports"].flatMap((folder) => find(folder, "page.tsx"));
 const load = (file: string) => import(path.resolve(file)) as Promise<Record<string, unknown>>;
 
 describe("with membership off", () => {
@@ -323,7 +508,7 @@ describe("with membership off", () => {
     ["on, but in a preview", { MEMBERSHIP_ENABLED: "1", VERCEL_ENV: "preview" }],
   ];
   /** Everything else is ready, so that only the switch can be what closes the door. */
-  const READY = { STRIPE_PRICE_INDIVIDUAL: PRICE, CRON_SECRET: "journey-job", OPS_KEY_RELEASE: "r".repeat(40), OPS_KEY_COMMERCE: "c".repeat(40),
+  const READY = { ...EMAIL, STRIPE_PRICE_INDIVIDUAL: PRICE, CRON_SECRET: "journey-job", OPS_KEY_RELEASE: "r".repeat(40), OPS_KEY_COMMERCE: "c".repeat(40),
     OPS_KEY_FUNNEL: "f".repeat(40), OPS_KEY_CASES: "a".repeat(40), OPS_KEY_CASE_REPLY: "e".repeat(40) };
   const KEYS = [READY.CRON_SECRET, READY.OPS_KEY_RELEASE, READY.OPS_KEY_COMMERCE, READY.OPS_KEY_FUNNEL, READY.OPS_KEY_CASES, READY.OPS_KEY_CASE_REPLY];
   const network = vi.fn(async () => { throw new Error("asked the network"); });
@@ -339,8 +524,13 @@ describe("with membership off", () => {
 
   it("knows the routes and tables it has to check", () => {
     expect(ROUTES).toEqual(expect.arrayContaining(["app/api/billing/checkout/route.ts", "app/api/billing/webhook/route.ts",
-      "app/api/ops/v1/releases/current/route.ts", "app/api/jobs/billing-events/route.ts"]));
-    expect([...ADDED]).toEqual(expect.arrayContaining(["billing_customers", "billing_events", "billing_claim_events", "billing_apply_subscription"]));
+      "app/api/billing/portal/route.ts", "app/api/jobs/billing-events/route.ts", "app/api/jobs/billing-reconcile/route.ts",
+      "app/api/ops/v1/releases/current/route.ts", "app/api/ops/v1/commerce/route.ts", "app/api/ops/v1/funnel/route.ts",
+      "app/api/ops/v1/events/delivery/route.ts"]));
+    expect(PAGES).toEqual(expect.arrayContaining(["app/billing/return/page.tsx", "app/pricing/page.tsx", "app/refunds/page.tsx",
+      "app/reports/advanced/page.tsx"]));
+    expect([...ADDED]).toEqual(expect.arrayContaining(["billing_customers", "billing_events", "billing_claim_events",
+      "email_deliveries", "membership_claim_notice", "support_cases", "support_receive", "campaign_visits"]));
   });
 
   it.each(OFF)("every route answers 404 and asks nothing: %s", async (_name, settings) => {
@@ -368,7 +558,7 @@ describe("with membership off", () => {
       const shown = (async () => page({ params: Promise.resolve({}), searchParams: Promise.resolve({}) }))();
       await expect(shown, file).rejects.toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
     }
-    expect([app.asked, network.mock.calls]).toEqual([[], []]);
+    expect([app.asked, app.later, network.mock.calls]).toEqual([[], [], []]);
   });
 });
 
@@ -405,6 +595,7 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("with membership off and a database wit
     const res = await deleteAccount(authReq(me, "/api/account/delete", { body: { confirm: "DELETE" }, headers: FROM }));
     expect([res.status, await res.json()]).toEqual([200, { status: "deleted" }]);
     expect(runSql(`select count(*) from auth.users where id = '${me.id}'`)).toBe("0");
+    expect([...new Set(old.touched)].sort()).toEqual(["billing_checkouts", "billing_customers", "billing_subscriptions"]);
   });
 
   it("the database's own account deletion works once the tables are really gone", () => {

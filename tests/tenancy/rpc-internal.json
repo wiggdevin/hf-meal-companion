@@ -137,5 +137,23 @@
     "trigger": "support_case_changed",
     "definer": false,
     "reason": "Security invoker on purpose: it only raises revision and stamps updated_at on the row being updated."
+  },
+  "_partner_referral_keep()": {
+    "class": "private_trigger",
+    "table": "partner_referrals",
+    "trigger": "partner_referrals_keep",
+    "reason": "Moves a paying customer's referral from the deleted account to the billing customer."
+  },
+  "_household_grant_log()": {
+    "class": "private_trigger",
+    "table": "household_grants",
+    "trigger": "household_grants_log"
+  },
+  "_household_lock()": {
+    "class": "private_trigger",
+    "table": "household_members",
+    "trigger": "household_lock",
+    "definer": false,
+    "reason": "Security invoker on purpose: it only takes the advisory lock that orders every change of household rows."
   }
 }

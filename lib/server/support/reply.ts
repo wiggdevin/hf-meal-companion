@@ -26,7 +26,7 @@ export type ReplyRequest = z.infer<typeof replyRequestSchema>;
 
 /**
  * sending: not finished, or not known yet. The same request may be sent again. sent: the email provider took it.
- * suppressed, failed, unknown: nothing more is sent, and the case waits for a person.
+ * suppressed, failed: no email went out. unknown: one may have. After all three nothing more is sent, and a person takes over.
  */
 export type ReplyState = "sending" | "sent" | "suppressed" | "failed" | "unknown";
 export type ReplySummary = { replyRef: string; revision: number; templateRef: string; state: ReplyState };
@@ -56,11 +56,22 @@ async function addressOf(admin: SupabaseClient, userId: string): Promise<string 
   return data.user?.email_confirmed_at ? data.user.email || null : null;
 }
 
-async function deliver(admin: SupabaseClient, sender: EmailSender, claim: Claim, template: ReplyTemplate): Promise<Result> {
+/** Whether the case is still as the claim left it. Throws when it cannot tell, so that nothing is sent then either. */
+async function stillWaiting(admin: SupabaseClient, caseId: string, revision: number, category: string): Promise<boolean> {
+  const { data, error, count } = await admin.from("support_cases").select("id", { count: "exact" }).eq("id", caseId)
+    .eq("status", "waiting").eq("revision", revision).eq("category", category).eq("priority", "normal");
+  if (error) throw unavailable("case read", error.code);
+  if (!Array.isArray(data) || count !== data.length) throw unavailable("case read", "no_count");
+  return data.length > 0;
+}
+
+async function deliver(admin: SupabaseClient, sender: EmailSender, claim: Claim, template: ReplyTemplate, caseId: string, revision: number): Promise<Result> {
   const to = await addressOf(admin, claim.recipient);
   if (to === null) return { state: "failed", code: "no_address" };
-  // Read again on every attempt, as the last thing before the email goes out.
+  // Both are read again on every attempt, the case as the last thing before the email goes out: a person may have taken
+  // it over since the claim. A change during the send itself, a few seconds at most, can no longer stop the email.
   if (await isSuppressed(admin, to)) return { state: "suppressed" };
+  if (!await stillWaiting(admin, caseId, revision + 1, template.category)) return { state: "failed", code: "case_changed" };
   const outcome: SendOutcome = await sender.send(
     { deliveryId: claim.reply_id, to, subject: template.subject, text: template.text }, AbortSignal.timeout(SEND_TIMEOUT_MS));
   if (outcome.status === "accepted") return { state: "sent", ref: outcome.ref };
@@ -88,7 +99,7 @@ export async function replyToCase(admin: SupabaseClient, sender: EmailSender | n
 
   let result: Result;
   try {
-    result = await deliver(admin, sender, claim, template);
+    result = await deliver(admin, sender, claim, template, caseId, revision);
   } catch (e) {
     // Our own messages only: any other one could quote the address.
     console.error("support reply could not be checked", { error: e instanceof HttpError ? e.message : "unknown" });
@@ -114,4 +125,11 @@ export async function findReply(admin: SupabaseClient, caseId: string, operation
   if (!Array.isArray(data) || count !== data.length) throw unavailable("read", "no_count");
   const row = data[0] as { id: string; case_revision: number; template: string; state: ReplyState } | undefined;
   return row ? { replyRef: replyRef(row.id), revision: row.case_revision, templateRef: row.template, state: row.state } : null;
+}
+
+/** Hands the cases to a person whose reply was never confirmed and that nobody asked about again. Returns how many. */
+export async function endUnconfirmedReplies(admin: SupabaseClient): Promise<number> {
+  const { data, error } = await admin.rpc("support_end_replies").abortSignal(AbortSignal.timeout(5_000));
+  if (error || typeof data !== "number") throw unavailable("end", error?.code ?? "no_answer");
+  return data;
 }

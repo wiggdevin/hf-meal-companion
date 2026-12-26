@@ -9,12 +9,12 @@ const FILE = "20270201090600_support_replies.sql", T = "billing_overview.v1";
 const users: string[] = [];
 /** As the server's own role, so that a missing right fails here too. */
 const sql = (text: string) => runSql(`set role service_role; ${text}`).split("\n").slice(1).join("\n");
-function newCase(category = "billing", status = "open") {
+function newCase(category = "billing", status = "open", priority = "normal") {
   const user = randomUUID();
   users.push(user);
   runSql(`insert into auth.users (id, email) values ('${user}', '${user}@example.test')`);
   const id = runSql(`with f as (insert into public.feedback (user_id, message) values ('${user}', 'x') returning id)
-    insert into public.support_cases (feedback_id, category, status, priority) select id, '${category}', '${status}', 'normal' from f returning id`).split("\n")[0]!;
+    insert into public.support_cases (feedback_id, category, status, priority) select id, '${category}', '${status}', '${priority}' from f returning id`).split("\n")[0]!;
   return { id, user, key: `op:${id}` };
 }
 const claim = (id: string, key: string, over: { revision?: number; category?: string; template?: string } = {}) => {
@@ -49,6 +49,7 @@ describe.skipIf(!HAS_DB)("support replies on the migrated schema", () => {
       expect(claim(x.id, x.key, { category }).outcome).toBe("not_allowed");
     }
     expect(claim(newCase("billing", "escalated").id, "op:x").outcome).toBe("case_changed");
+    expect(claim(newCase("billing", "open", "urgent").id, "op:x").outcome).toBe("not_allowed");
     expect(claim(randomUUID(), "op:x").outcome).toBe("case_gone");
     expect([caseOf(c.id), caseOf(secret.id)]).toEqual(["open 1", "open 1"]);
   });
@@ -78,13 +79,32 @@ describe.skipIf(!HAS_DB)("support replies on the migrated schema", () => {
     expect([settle(reply, 1, "sent"), caseOf(c.id)]).toEqual(["unknown", "escalated 3"]);
   });
 
-  it.each([["status = 'escalated'", "escalated billing 3"], ["category = 'restricted'", "waiting restricted 3"],
+  it.each([["status = 'escalated'", "escalated billing 3"], ["category = 'restricted'", "waiting restricted 3"], ["priority = 'urgent'", "waiting billing 3"],
     ["category = 'technical', status = 'open'", "open technical 3"]])("does not repeat a send after somebody set %s, and leaves the case alone", (change, left) => {
     const c = newCase(), { reply } = claim(c.id, c.key), now = () => runSql(`select concat_ws(' ', status, category, revision) from public.support_cases where id = '${c.id}'`);
     expireLease(reply);
     runSql(`update public.support_cases set ${change} where id = '${c.id}'`);
     for (let i = 0; i < 2; i++) expect(claim(c.id, c.key)).toEqual({ outcome: "held", reply, state: "unknown", attempts: "1", recipient: "" });
     expect([now(), settle(reply, 1, "sent"), now()]).toEqual([left, "unknown", left]);
+  });
+
+  it.each(["failed", "suppressed"])("does not let a second try that is %s hide a first one that may have gone out", (state) => {
+    const c = newCase(), { reply } = claim(c.id, c.key);
+    expect(settle(reply, 1, "sending")).toBe("sending");
+    expect(claim(c.id, c.key)).toMatchObject({ outcome: "claimed", attempts: "2" });
+    expect([settle(reply, 2, state), caseOf(c.id)]).toEqual(["unknown", "escalated 3"]);
+  });
+
+  it("ends a reply that nobody asks about again after 23 hours, and only that one", () => {
+    const [old, moved, young, busy, done] = [newCase(), newCase(), newCase(), newCase(), newCase()].map((c) => ({ ...c, ...claim(c.id, c.key) }));
+    for (const c of [old!, moved!]) expireLease(c.reply, "23 hours");
+    expireLease(young!.reply, "22 hours");
+    runSql(`update public.support_replies set created_at = now() - interval '23 hours' where id = '${busy!.reply}'`);
+    settle(done!.reply, 1, "sent"); expireLease(done!.reply, "30 hours");
+    runSql(`update public.support_cases set status = 'resolved' where id = '${moved!.id}'`);
+    expect([Number(sql("select public.support_end_replies()")) >= 2, sql("select public.support_end_replies()")]).toEqual([true, "0"]);
+    const state = (c: { id: string; reply: string }) => `${runSql(`select state from public.support_replies where id = '${c.reply}'`)}, ${caseOf(c.id)}`;
+    expect([old, moved, young, busy, done].map((c) => state(c!))).toEqual(["unknown, escalated 3", "unknown, resolved 3", "sending, waiting 2", "sending, waiting 2", "sent, resolved 3"]);
   });
 
   it.each(["failed", "suppressed"])("leaves a case to a person when the reply is %s, unless somebody changed it first", (state) => {
@@ -103,7 +123,7 @@ describe.skipIf(!HAS_DB)("support replies on the migrated schema", () => {
   });
 
   it("is for the server's role alone", () => {
-    for (const fn of ["support_claim_reply(uuid, integer, text, text, text, integer)", "support_settle_reply(uuid, integer, text, text, text)"]) {
+    for (const fn of ["support_claim_reply(uuid, integer, text, text, text, integer)", "support_settle_reply(uuid, integer, text, text, text)", "support_end_replies()"]) {
       expect(runSql(`select string_agg(r, ',') from unnest(array['anon', 'authenticated', 'service_role']) r
         where has_function_privilege(r, 'public.${fn}', 'execute')`)).toBe("service_role");
     }

@@ -18,6 +18,7 @@ const { GET } = await import("@/app/api/ops/v1/releases/current/route");
 const VARIABLES: Record<OpsCapability, string> = {
   "commerce.read": "OPS_KEY_COMMERCE", "funnel.read": "OPS_KEY_FUNNEL", "cases.read": "OPS_KEY_CASES",
   "cases.reply": "OPS_KEY_CASE_REPLY", "release.read": "OPS_KEY_RELEASE",
+  "partners.read": "OPS_KEY_PARTNERS",
 };
 const CAPABILITIES = Object.keys(VARIABLES) as OpsCapability[];
 const keyOf = (c: OpsCapability) => `${c}-`.padEnd(40, "k");

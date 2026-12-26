@@ -20,6 +20,17 @@ vi.mock("@/lib/server/billing/stripe", async (orig) => ({
   ...(await orig<typeof import("@/lib/server/billing/stripe")>()), stripeProvider: () => ({ price: readPrice }),
 }));
 
+const arrivals = vi.hoisted(() => ({ headers: new Headers(), tasks: [] as (() => Promise<void>)[], record: vi.fn(), refer: vi.fn(), user: vi.fn() }));
+vi.mock("next/headers", () => ({ headers: async () => arrivals.headers }));
+vi.mock("@/lib/server/after-response", () => ({ afterResponse: (task: () => Promise<void>) => { arrivals.tasks.push(task); } }));
+vi.mock("@/lib/server/page-user", () => ({ pageUserId: arrivals.user }));
+vi.mock("@/lib/server/business/attribution", async (orig) => ({
+  ...(await orig<typeof import("@/lib/server/business/attribution")>()), recordArrival: arrivals.record,
+}));
+vi.mock("@/lib/server/business/referrals", async (orig) => ({
+  ...(await orig<typeof import("@/lib/server/business/referrals")>()), recordReferral: arrivals.refer,
+}));
+
 import PricingPage from "@/app/pricing/page";
 import Pricing from "@/components/billing/Pricing";
 import { isAuthExempt } from "@/components/AuthGate";
@@ -47,6 +58,7 @@ const page = async (query: Record<string, string> = {}) => render(await PricingP
 beforeEach(() => {
   forgetPlanPrices(); vi.spyOn(console, "error").mockImplementation(() => {});
   readPrice.mockReset().mockResolvedValue({ amountMinor: 123_456, currency: "USD", interval: "month", intervalCount: 1 });
+  arrivals.tasks.length = 0; arrivals.record.mockReset(); arrivals.refer.mockReset(); arrivals.user.mockReset().mockResolvedValue(null);
   unbindAccount();
   session(USER); fetchMock.mockReset().mockResolvedValue(answer(200, { url: PAY })); assign.mockReset();
   vi.stubGlobal("fetch", fetchMock);
@@ -104,7 +116,7 @@ describe("the pricing page", () => {
 
 describe("the purchase", () => {
   it("asks the server for a checkout in the name of the signed-in account and opens its address", async () => {
-    render(<Pricing available price={null} chosen />); await press();
+    render(<Pricing available price={null} back="?plan=individual" chosen />); await press();
     const call = sent(0);
     expect([call.url, call.method, call.headers.get("x-smc-account")]).toEqual(["/api/billing/checkout", "POST", USER]);
     expect(call.body).toEqual({ tier: "individual", requestKey: expect.stringMatching(/^[0-9a-f-]{36}$/) });
@@ -114,21 +126,21 @@ describe("the purchase", () => {
   });
 
   it("binds the account for the call only, and keeps one that the app has bound", async () => {
-    render(<Pricing available price={null} chosen />); await press();
+    render(<Pricing available price={null} back="?plan=individual" chosen />); await press();
     expect([sent(0).headers.get("x-smc-account"), currentAccountOrNull()]).toEqual([USER, null]);
     cleanup(); const app = bindAccount(USER);
-    render(<Pricing available price={null} chosen />); await press();
+    render(<Pricing available price={null} back="?plan=individual" chosen />); await press();
     expect([fetchMock.mock.calls.length, currentAccountOrNull()]).toEqual([2, app]);
   });
 
   it("does not buy for another account than the one that the app has open", async () => {
     bindAccount("22222222-2222-4222-8222-222222222222");
-    render(<Pricing available price={null} chosen />); await press();
+    render(<Pricing available price={null} back="?plan=individual" chosen />); await press();
     expect(fetchMock).not.toHaveBeenCalled(); expect(screen.getByRole("alert")).toBeTruthy();
   });
 
   it("sends a signed-out visitor through sign-in and back to the purchase, without a request", async () => {
-    session(null); render(<Pricing available price={null} chosen={false} />); await press();
+    session(null); render(<Pricing available price={null} back="?plan=individual" chosen={false} />); await press();
     const target = new URL(String(assign.mock.calls[0][0]), "https://app.test");
     expect([target.pathname, target.searchParams.get("next")]).toEqual(["/sign-in", RETURN]);
     expect(safePath(target.searchParams.get("next"))).toBe(RETURN);
@@ -137,13 +149,13 @@ describe("the purchase", () => {
 
   it("does the same when the server no longer accepts the sign-in", async () => {
     fetchMock.mockResolvedValue(answer(401, { error: "sign_in" }));
-    render(<Pricing available price={null} chosen />); await press();
+    render(<Pricing available price={null} back="?plan=individual" chosen />); await press();
     expect(assign.mock.calls).toEqual([[`/sign-in?next=${encodeURIComponent(RETURN)}`]]);
   });
 
   it("keeps a visitor with a lost connection on the page", async () => {
     session(null, new AuthRetryableFetchError("offline", 0));
-    render(<Pricing available price={null} chosen />); await press();
+    render(<Pricing available price={null} back="?plan=individual" chosen />); await press();
     expect(screen.getByRole("alert").textContent).toMatch(/could not be opened/);
     expect(assign).not.toHaveBeenCalled();
   });
@@ -153,7 +165,7 @@ describe("the purchase", () => {
     [429, "rate_limited", /Too many tries/], [502, "provider_unavailable", /could not be opened/], [500, "internal", /could not be opened/],
   ])("explains %i %s in plain words and lets the visitor try again", async (status, error, text) => {
     fetchMock.mockResolvedValue(answer(status, { error, message: "raw server text" }));
-    render(<Pricing available price={null} chosen />); await press();
+    render(<Pricing available price={null} back="?plan=individual" chosen />); await press();
     expect(screen.getByRole("alert").textContent).toMatch(text);
     expect(document.body.textContent).not.toContain("raw server text");
     expect([assign.mock.calls.length, buyButton().disabled]).toEqual([0, false]);
@@ -162,7 +174,7 @@ describe("the purchase", () => {
   it("repeats a request with the same key, and takes a new key once the server refuses it", async () => {
     fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"))
       .mockResolvedValueOnce(answer(400, { error: "invalid_request" })).mockResolvedValueOnce(answer(200, { url: PAY }));
-    render(<Pricing available price={null} chosen />);
+    render(<Pricing available price={null} back="?plan=individual" chosen />);
     await press(); await press(); await press();
     const keys = [0, 1, 2].map((n) => sent(n).body.requestKey);
     expect(keys[1]).toBe(keys[0]); expect(keys[2]).not.toBe(keys[0]);
@@ -171,15 +183,76 @@ describe("the purchase", () => {
 
   it.each(["javascript:alert(1)", "http://pay.example", undefined])("never opens the address %j", async (url) => {
     fetchMock.mockResolvedValue(answer(200, { url }));
-    render(<Pricing available price={null} chosen />); await press();
+    render(<Pricing available price={null} back="?plan=individual" chosen />); await press();
     expect(assign).not.toHaveBeenCalled(); expect(screen.getByRole("alert")).toBeTruthy();
   });
 
   it("frees the button when the browser brings the page back", async () => {
-    render(<Pricing available price={null} chosen />); await press();
+    render(<Pricing available price={null} back="?plan=individual" chosen />); await press();
     expect(buyButton().disabled).toBe(true);
     act(() => { window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })); });
     await waitFor(() => expect(buyButton().disabled).toBe(false));
+  });
+});
+
+describe("counting visits", () => {
+  const CAMPAIGN = `campaign_${"a1".repeat(16)}`;
+  const count = async () => { for (const task of arrivals.tasks) await task(); return arrivals.record.mock.calls.map(([a]) => a); };
+
+  it.each([null, USER])("counts one arrival after the answer, for the account %j", async (userId) => {
+    arrivals.user.mockResolvedValue(userId);
+    await page({ campaign: CAMPAIGN });
+    expect(arrivals.record).not.toHaveBeenCalled();
+    expect(await count()).toEqual([{ headers: expect.any(Headers), campaign: CAMPAIGN, userId }]);
+  });
+
+  it("counts nothing for a sign-in that cannot be read, or with membership off", async () => {
+    arrivals.user.mockResolvedValue(undefined); await page({ campaign: CAMPAIGN });
+    expect(await count()).toEqual([]);
+    arrivals.tasks.length = 0; vi.stubEnv("MEMBERSHIP_ENABLED", "");
+    await expect(page()).rejects.toThrow("NOT_FOUND"); expect(arrivals.tasks).toEqual([]);
+  });
+
+  it.each([[CAMPAIGN, `${RETURN}&campaign=${CAMPAIGN}`], ["marker free text", RETURN]])(
+    "keeps the campaign %j through sign-in only when it is well formed", async (campaign, next) => {
+      session(null); await page({ campaign }); await press();
+      expect(assign.mock.calls).toEqual([[`/sign-in?next=${encodeURIComponent(next)}`]]);
+      expect(safePath(next)).toBe(next);
+    });
+});
+
+describe("partner links", () => {
+  const terms = (validUntil: number) => vi.stubEnv("PARTNER_TERMS", JSON.stringify([
+    { partnerRef: "example-partner", agreementRef: "example-terms", rateBps: 1_000, holdDays: 30, validUntil }]));
+  const run = async () => { for (const task of arrivals.tasks) await task(); return arrivals.refer.mock.calls; };
+
+  it.each([null, USER])("hands the partner on after the answer, for the account %j", async (userId) => {
+    arrivals.user.mockResolvedValue(userId);
+    await page({ partner: "example-partner" });
+    expect(arrivals.refer).not.toHaveBeenCalled();
+    expect(await run()).toEqual([[{ partner: "example-partner", userId }]]);
+    expect(arrivals.record).toHaveBeenCalledTimes(1);
+  });
+
+  it("notes nothing for a sign-in that cannot be read", async () => {
+    arrivals.user.mockResolvedValue(undefined); await page({ partner: "example-partner" });
+    expect(await run()).toEqual([]);
+  });
+
+  it.each([
+    ["example-partner", 60_000, "&partner=example-partner"], ["example-partner", -60_000, ""],
+    ["another-partner", 60_000, ""], ["marker free text", 60_000, ""],
+  ])("keeps the partner %j with terms that end in %i ms through sign-in as %j", async (partner, left, kept) => {
+    terms(Date.now() + left); session(null); await page({ partner }); await press();
+    expect(assign.mock.calls).toEqual([[`/sign-in?next=${encodeURIComponent(RETURN + kept)}`]]);
+    expect(safePath(RETURN + kept)).toBe(RETURN + kept);
+  });
+
+  it("keeps the campaign and the partner together", async () => {
+    const campaign = `campaign_${"a1".repeat(16)}`;
+    terms(Date.now() + 60_000); session(null); await page({ campaign, partner: "example-partner" }); await press();
+    const next = `${RETURN}&campaign=${campaign}&partner=example-partner`;
+    expect(assign.mock.calls).toEqual([[`/sign-in?next=${encodeURIComponent(next)}`]]);
   });
 });
 
