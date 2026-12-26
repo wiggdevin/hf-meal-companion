@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { MemoryChange, MemoryStatus } from "@/lib/coach/memory-types";
 import { changeCoachMemory } from "@/lib/coach/memory-client";
 import type { MemoryAsk, MemoryNote, MessageMemory } from "@/lib/coach/memory-note";
@@ -24,9 +24,9 @@ const InSettings = () => <Link href="/settings#coach-memory" className="tap flex
 function useLine(line: string) {
   const [end, setEnd] = useState<End | null>(() => readEnd(currentAccountOrNull(), line));
   const [busy, setBusy] = useState(false), [problem, setProblem] = useState<string | null>(null);
-  // The button that had the focus is gone after its tap, so the focus moves to what became of the line.
+  // The button that had the focus is gone after its tap, so the focus moves in the same step to what became of the line.
   const said = useRef<HTMLParagraphElement>(null), tapped = useRef(false);
-  useEffect(() => { if (end && tapped.current) said.current?.focus(); }, [end]);
+  useLayoutEffect(() => { if (end && tapped.current) said.current?.focus(); }, [end]);
   const settle = (h: AccountHandle | null, next: End) => {
     tapped.current = true; setEnd(next); try { if (h) localStorage.setItem(keyOf(h, line), next); } catch { /* shown until the chat reloads */ }
   };
