@@ -72,7 +72,7 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("reconciling a month", () => {
     const owners = new Map<string, { customerRef: string; checkoutRef: string | null }>();
     const add = (kind: ProviderMovement["kind"], at: number, gross: number, over: Partial<ProviderMovement> = {}): ProviderMovement => {
       const [feeMinor, ref] = [over.feeMinor ?? 0, `txn_${name}_${String(n += 1).padStart(4, "0")}`];
-      const m: ProviderMovement = { ref, kind, status: "pending", customerRef: null, subscriptionRef: null, sourceRef: `src_${ref}`, grossMinor: gross,
+      const m: ProviderMovement = { ref, kind, status: "pending", customerRef: null, subscriptionRef: null, sourceRef: `src_${ref}`, chargeRef: null, grossMinor: gross,
         taxMinor: 0, currency: "USD", occurredAt: iso(at), availableAt: iso(at + 2 * DAY), payoutRef: null, live: false, ...over,
         feeMinor, netMinor: gross + feeMinor };
       list.push(m);
@@ -159,6 +159,19 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("reconciling a month", () => {
     expect(rows()).toEqual([[charge.ref, "t", "charge", "available", "1000", "-59", "941", "-"]]);
     await handleBillingEvent({ admin, provider: world.provider }, event);
     expect(rows()).toHaveLength(1);
+  });
+
+  it("stores which charge a refund belongs to, and adds it to a row that was stored without", async () => {
+    const world = account(), { customerRef, subscriptionRef } = buyer(world);
+    world.add("charge", JAN + DAY, 1000, { customerRef, subscriptionRef, sourceRef: "ch_back1", chargeRef: "ch_back1" });
+    world.add("refund", JAN + 2 * DAY, -400, { customerRef, subscriptionRef, sourceRef: "re_back1", chargeRef: "ch_back1" });
+    const refs = () => runSql(`select kind || ':' || coalesce(charge_ref, 'none') from public.billing_transactions where provider = '${name}' order by 1`);
+    await handleBillingEvent({ admin, provider: world.provider },
+      { provider: name, ref: "evt_2", type: "charge.refunded", objectRef: "re_back1", createdAt: iso(JAN), live: false });
+    expect(refs()).toBe("refund:ch_back1");
+    runSql(`update public.billing_transactions set charge_ref = null where provider = '${name}'`);
+    expect(await stateOf(world, FEB + DAY)).toBe("matched");
+    expect(refs()).toBe("charge:ch_back1\nrefund:ch_back1");
   });
 
   it("gives access for a first payment whose events were all missed", async () => {

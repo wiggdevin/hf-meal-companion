@@ -20,12 +20,13 @@ const customer = (user: string, mode = "live") => asServer(`insert into public.b
   values ('${user}', 'fake', '${canary}-${user}', '${mode}') returning id`).split("\n")[0];
 const refer = (user: string, partner = "north-studio", o: { rate?: number; until?: string; hold?: number } = {}) =>
   asServer(`select public.partner_note_referral('${user}', '${partner}', 'spring-paper', ${o.rate ?? 1000}, ${o.hold ?? 30}, ${o.until ?? "now() + interval '1 year'"})`);
-const pay = (customerId: string, o: { ref?: string; kind?: string; status?: string; gross?: number; source?: string; mode?: string; at?: string } = {}) =>
-  asServer(`insert into public.billing_transactions (provider, transaction_ref, customer_id, mode, kind, status, source_ref, currency,
+const ref = (text?: string) => (text ? `'${canary}-${text}'` : "null");
+const pay = (customerId: string, o: { ref?: string; kind?: string; status?: string; gross?: number; source?: string; charge?: string; mode?: string; at?: string } = {}) =>
+  asServer(`insert into public.billing_transactions (provider, transaction_ref, customer_id, mode, kind, status, source_ref, charge_ref, currency,
     gross_minor, tax_minor, net_minor, occurred_at) values ('fake', '${canary}-${o.ref ?? randomUUID()}', '${customerId}', '${o.mode ?? "live"}',
-    '${o.kind ?? "charge"}', '${o.status ?? "available"}', ${o.source ? `'${canary}-${o.source}'` : "null"}, 'USD', ${o.gross ?? 1100}, 100, 1000,
+    '${o.kind ?? "charge"}', '${o.status ?? "available"}', ${ref(o.source)}, ${ref(o.charge)}, 'USD', ${o.gross ?? 1100}, 100, 1000,
     ${o.at ?? "now() - interval '1 second'"}) on conflict (provider, transaction_ref) do nothing`);
-type Found = { partner_ref: string; rate_bps: number; hold_days: number; movements: { kind: string; source: number; gross_minor: number }[] };
+type Found = { partner_ref: string; rate_bps: number; hold_days: number; movements: { kind: string; payment: number | null; gross_minor: number }[] };
 const movements = (partner: string, mode = "live"): Found[] =>
   (JSON.parse(asServer(`select public.partner_movements('${mode}', now())`)) as Found[]).filter((r) => r.partner_ref === partner);
 const row = (user: string) => runSql(`select partner_ref || ':' || rate_bps from public.partner_referrals where user_id = '${user}'`);
@@ -67,14 +68,18 @@ describe.skipIf(!HAS_DB)("partner referrals", () => {
     refer(user, partner);
     expect(movements(partner)).toMatchObject([{ rate_bps: 1000, hold_days: 30, movements: [] }]);
     const id = customer(user);
-    pay(id, { ref: "one", source: "ch" }); pay(id, { ref: "one", source: "ch" });
-    pay(id, { kind: "refund", gross: -500, source: "re" }); pay(id, { kind: "refund", gross: 500, source: "re" });
+    pay(id, { ref: "one", source: "ch_1", charge: "ch_1" }); pay(id, { ref: "one", source: "ch_1", charge: "ch_1" });
+    pay(id, { kind: "refund", gross: -500, source: "re", charge: "ch_1" }); pay(id, { source: "ch_2" }); // As stored before charge_ref was.
+    pay(id, { kind: "dispute", gross: -400, source: "du", charge: "ch_2" }); pay(id, { kind: "refund", gross: -300, source: "re_old" });
     pay(id, { kind: "fee" }); pay(id, { status: "failed" }); pay(id, { mode: "test" }); pay(id, { at: "now() + interval '1 hour'" });
     const [found, ...more] = movements(partner);
     expect(more).toEqual([]);
-    expect(found!.movements.map((m) => `${m.kind}:${m.gross_minor}`).sort()).toEqual(["charge:1100", "refund:-500", "refund:500"]);
-    const sources = (kind: string) => new Set(found!.movements.filter((m) => m.kind === kind).map((m) => m.source));
-    expect([sources("charge").size, sources("refund").size, [...sources("charge")][0] === [...sources("refund")][0]]).toEqual([1, 1, false]);
+    const all = found!.movements;
+    expect(all.map((m) => `${m.kind}:${m.gross_minor}`).sort()).toEqual(["charge:1100", "charge:1100", "dispute:-400", "refund:-300", "refund:-500"]);
+    const payment = (gross: number) => all.find((m) => m.gross_minor === gross)!.payment;
+    const charges = all.filter((m) => m.kind === "charge").map((m) => m.payment);
+    expect([new Set(charges).size, charges.includes(payment(-500)), charges.includes(payment(-400)), payment(-500) === payment(-400), payment(-300)])
+      .toEqual([2, true, true, false, null]);
     expect(movements(partner, "test")).toMatchObject([{ movements: [] }]);
     const text = JSON.stringify(found);
     for (const secret of [user, id, canary]) expect(text).not.toContain(secret);

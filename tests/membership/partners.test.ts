@@ -77,10 +77,11 @@ describe("GET /api/ops/v1/partners", () => {
     GET(new Request("https://app.test/api/ops/v1/partners", { headers: key === null ? {} : { authorization: `Bearer ${key}` } }));
   type Extra = Record<string, unknown>;
   const charge = (at: string, over: Extra = {}) =>
-    ({ kind: "charge", status: "available", source: 1, currency: "USD", gross_minor: 1100, tax_minor: 100, at, ...over });
+    ({ kind: "charge", payment: 1, currency: "USD", gross_minor: 1100, tax_minor: 100, at, available_at: at, ...over });
   const OLD = "2040-01-05T00:00:00+00:00", FRESH = "2040-02-20T00:00:00+00:00";
   const people = (n: number, movements: unknown[], over: Extra = {}) => Array.from({ length: n }, () => ({
-    partner_ref: "north-studio", agreement_ref: "spring-paper", rate_bps: 1000, hold_days: 30, valid_until: "2041-01-01T00:00:00+00:00", movements, ...over }));
+    partner_ref: "north-studio", agreement_ref: "spring-paper", rate_bps: 1000, hold_days: 30, valid_until: "2041-01-01T00:00:00+00:00",
+    referred_at: "2040-01-01T00:00:00+00:00", movements, ...over }));
   const answer = (data: unknown) => { db.answer = async () => ({ data, error: null }); };
   const rows = async () => (await (await ask()).json()).rows;
 
@@ -103,7 +104,7 @@ describe("GET /api/ops/v1/partners", () => {
   });
 
   it("does not count a customer whose money went back", async () => {
-    const back = charge(OLD, { kind: "refund", source: 2, gross_minor: -1100, tax_minor: -100 });
+    const back = charge(OLD, { kind: "refund", gross_minor: -1100, tax_minor: -100 });
     answer([...people(10, [charge(OLD)]), ...people(5, [charge(OLD), back])]);
     expect(await rows()).toMatchObject([{ referrals: 15, customers: 10, clearedMinor: 1000 }]);
   });

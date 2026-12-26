@@ -62,12 +62,13 @@ export async function recordReferral(
   }
 }
 
+const at = z.iso.datetime({ offset: true });
 const Referrals = z.array(z.strictObject({
-  partner_ref: word, agreement_ref: word, rate_bps: termsOf.rateBps, hold_days: termsOf.holdDays, valid_until: z.iso.datetime({ offset: true }),
+  partner_ref: word, agreement_ref: word, rate_bps: termsOf.rateBps, hold_days: termsOf.holdDays, valid_until: at, referred_at: at,
   movements: z.array(z.strictObject({
-    kind: z.enum(["charge", "refund", "dispute"]), status: z.enum(["pending", "available"]), source: z.int(),
+    kind: z.enum(["charge", "refund", "dispute"]), payment: z.int().nullable(),
     // Every amount in the answer is in this currency, so another one refuses the whole answer.
-    currency: z.literal("USD"), gross_minor: z.int(), tax_minor: z.int(), at: z.iso.datetime({ offset: true }),
+    currency: z.literal("USD"), gross_minor: z.int(), tax_minor: z.int(), at, available_at: at.nullable(),
   })),
 }));
 
@@ -107,8 +108,10 @@ export async function readPartnerTotals(admin: SupabaseClient, now: Date, env: B
     const group = groups.get(name) ?? { partnerRef: r.partner_ref, agreementRef: r.agreement_ref, earned: [] };
     groups.set(name, group);
     group.earned.push(commissionOf({ rateBps: r.rate_bps, holdDays: r.hold_days, validUntil: Date.parse(r.valid_until) },
+      Date.parse(r.referred_at),
       r.movements.map((m) => ({
-        kind: m.kind, status: m.status, source: m.source, grossMinor: m.gross_minor, taxMinor: m.tax_minor, at: Date.parse(m.at),
+        kind: m.kind, payment: m.payment, grossMinor: m.gross_minor, taxMinor: m.tax_minor, at: Date.parse(m.at),
+        availableAt: m.available_at === null ? null : Date.parse(m.available_at),
       })), asOf));
   }
   const shown = (accounts: number, value: number) => (accounts >= SMALLEST_GROUP ? value : null);

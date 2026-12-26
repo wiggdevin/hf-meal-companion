@@ -17,63 +17,64 @@ export type ReferralTerms = {
 /** A stored money movement. Amounts are signed minor units: a refund or a dispute is negative, a won dispute positive. */
 export type ReferralMovement = {
   kind: "charge" | "refund" | "dispute";
-  status: "pending" | "available";
-  /** The same number for all movements of one payment, one refund or one dispute. */
-  source: number;
+  /** The same number for a payment and everything that was given back of it. Null when that is not known. */
+  payment: number | null;
   grossMinor: number;
   taxMinor: number;
   /** Epoch ms. */
   at: number;
+  /** Epoch ms: when the provider makes the money available. Null when it has not said. */
+  availableAt: number | null;
 };
 
 export type Commission = {
   /** A payment within the agreement still stands, at least in part. */
   converted: boolean;
-  /** Within the hold period, or not yet settled at the provider. */
+  /** Within the hold period, not yet available at the provider, or held back. */
   pendingMinor: number;
   /** Past the hold period. Still goes down when the payment is refunded later. */
   clearedMinor: number;
 };
 
-type Total = { gross: number; tax: number; at: number; settled: boolean };
+const sum = (all: readonly ReferralMovement[], field: "grossMinor" | "taxMinor") => all.reduce((total, m) => total + m[field], 0);
 
-/** One entry per payment, refund or dispute, so that one that was undone adds up to nothing. The oldest first. */
-function perSource(movements: readonly ReferralMovement[]): Total[] {
-  const totals = new Map<number, Total>();
-  for (const m of movements) {
-    const t = totals.get(m.source) ?? { gross: 0, tax: 0, at: m.at, settled: true };
-    totals.set(m.source, {
-      gross: t.gross + m.grossMinor, tax: t.tax + m.taxMinor, at: Math.min(t.at, m.at), settled: t.settled && m.status === "available",
-    });
-  }
-  return [...totals.values()].sort((a, b) => a.at - b.at);
+/** What is left of one payment without its tax. The provider names no tax for a dispute, so it takes the payment's own share. */
+function leftOf(charges: readonly ReferralMovement[], back: readonly ReferralMovement[]): number {
+  const gross = sum(charges, "grossMinor"), tax = sum(charges, "taxMinor");
+  if (gross <= 0) return 0;
+  const [disputes, refunds] = [back.filter((m) => m.kind === "dispute"), back.filter((m) => m.kind !== "dispute")];
+  const disputed = sum(disputes, "grossMinor");
+  const grossLeft = gross + sum(refunds, "grossMinor") + disputed;
+  const taxLeft = tax + sum(refunds, "taxMinor") + Math.round((disputed * tax) / gross);
+  return grossLeft > 0 ? Math.max(0, grossLeft - taxLeft) : 0;
 }
 
 /**
- * The commission of one referral as of `asOf` (epoch ms). Pass only movements from before that moment.
+ * The commission of one account that came at `referredAt`, as of `asOf` (epoch ms). Pass every movement of the
+ * account from before `asOf`. The share is rounded down for each payment.
  *
- * A stored refund does not say which payment it belongs to, only which customer. It is taken from the newest
- * payment before it that still has money left, then from the one before that. The share is taken from the payment
- * without its tax, and rounded down for each payment.
+ * Money that went back is taken from its own payment. When that one is not known, nothing of this account is
+ * cleared until it is: a guess could clear money that was given back.
  */
-export function commissionOf(terms: ReferralTerms, movements: readonly ReferralMovement[], asOf: number): Commission {
-  const payments = perSource(movements.filter((m) => m.kind === "charge")).filter((p) => p.gross > 0).map((p) => ({ ...p, left: p.gross }));
-  for (const back of perSource(movements.filter((m) => m.kind !== "charge"))) {
-    let open = Math.max(0, 0 - back.gross);
-    for (const payment of payments.filter((p) => p.at <= back.at).reverse()) {
-      const taken = Math.min(open, payment.left);
-      payment.left -= taken;
-      open -= taken;
-    }
-  }
+export function commissionOf(
+  terms: ReferralTerms, referredAt: number, movements: readonly ReferralMovement[], asOf: number,
+): Commission {
+  const isCharge = (m: ReferralMovement) => m.kind === "charge";
+  const paid = new Set(movements.filter(isCharge).map((m) => m.payment));
+  const held = movements.some((m) => m.payment === null || !paid.has(m.payment));
 
   const out: Commission = { converted: false, pendingMinor: 0, clearedMinor: 0 };
-  for (const { gross, tax, left, at, settled } of payments) {
-    if (left === 0 || at >= terms.validUntil) continue;
+  for (const payment of paid) {
+    const charges = movements.filter((m) => isCharge(m) && m.payment === payment);
+    const at = Math.min(...charges.map((m) => m.at));
+    if (at < referredAt || at >= terms.validUntil) continue;
+    const left = leftOf(charges, movements.filter((m) => !isCharge(m) && m.payment === payment));
+    if (left === 0) continue;
     out.converted = true;
-    // BigInt, because three amounts multiplied can pass the largest safe integer.
-    const share = Number(BigInt(left) * BigInt(gross - tax) * BigInt(terms.rateBps) / (BigInt(gross) * BigInt(10_000)));
-    if (settled && at + terms.holdDays * DAY_MS <= asOf) out.clearedMinor += share;
+    // BigInt, because the product can pass the largest safe integer.
+    const share = Number(BigInt(left) * BigInt(terms.rateBps) / BigInt(10_000));
+    const available = charges.every((m) => m.availableAt !== null && m.availableAt <= asOf);
+    if (!held && available && at + terms.holdDays * DAY_MS <= asOf) out.clearedMinor += share;
     else out.pendingMinor += share;
   }
   return out;

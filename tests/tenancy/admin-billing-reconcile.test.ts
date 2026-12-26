@@ -29,7 +29,7 @@ describe.skipIf(!LOCAL_READY)("billing reconciliation (canary)", () => {
     resetRateLimits();
     for (const [k, v] of [["MEMBERSHIP_ENABLED", "1"], ["VERCEL_ENV", "development"], ["CRON_SECRET", "tenancy-job"]]) vi.stubEnv(k, v);
     const movement: ProviderMovement = { ref: paid, kind: "charge", status: "available", customerRef: customer, subscriptionRef: null,
-      sourceRef: null, grossMinor: 7, feeMinor: 0, taxMinor: 0, netMinor: 7, currency: "USD", occurredAt: now, availableAt: now,
+      sourceRef: null, chargeRef: null, grossMinor: 7, feeMinor: 0, taxMinor: 0, netMinor: 7, currency: "USD", occurredAt: now, availableAt: now,
       payoutRef: null, live: false };
     routeAdmin.provider = { movements: async ({ from, to }: { from: string; to: string }) =>
       ({ movements: now >= from && now < to ? [movement] : [], nextCursor: null }) };

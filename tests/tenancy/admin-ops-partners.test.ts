@@ -22,8 +22,8 @@ function customers(partner: string, n: number, refunded = 0) {
     insert into public.partner_referrals (user_id, partner_ref, agreement_ref, rate_bps, hold_days, valid_until, referred_at)
       select id, '${partner}', 'canary-paper', 1000, 1, now() + interval '1 year', ${at} from p;
     insert into public.billing_customers (account_id, provider, customer_ref, mode) select id, 'fake', '${canary}-' || id, 'live' from p;
-    insert into public.billing_transactions (provider, transaction_ref, customer_id, mode, kind, status, currency, gross_minor, net_minor, occurred_at)
-      select 'fake', '${canary}-' || gen_random_uuid(), c.id, 'live', k.kind, 'available', 'USD', k.gross, k.gross, ${at}
+    insert into public.billing_transactions (provider, transaction_ref, customer_id, mode, kind, status, charge_ref, currency, gross_minor, net_minor, occurred_at, available_at)
+      select 'fake', '${canary}-' || gen_random_uuid(), c.id, 'live', k.kind, 'pending', 'ch-' || c.id, 'USD', k.gross, k.gross, ${at}, ${at}
       from public.billing_customers c join p on p.id = c.account_id
       join (values ('charge', 500), ('refund', -500)) k(kind, gross) on k.kind = 'charge' or p.g <= ${refunded};`);
 }

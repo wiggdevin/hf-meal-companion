@@ -1,5 +1,6 @@
 -- Reverse of 20270201090400_partner_referrals.sql. The code without this table in its backup list
--- (lib/server/backup-tables.ts) has to be live first, or the nightly backup fails. Refuses while referrals
+-- (lib/server/backup-tables.ts), and without charge_ref in what it writes to billing_transactions, has to be
+-- live first. charge_ref can be read from the provider again. Refuses while referrals
 -- are recorded, because they cannot be worked out again, unless `app.allow_down_data_loss = 'on'`.
 set local lock_timeout = '3s';
 set local statement_timeout = '30s';
@@ -21,3 +22,4 @@ drop function if exists public.partner_movements(text, timestamptz);
 drop function if exists public.partner_note_referral(uuid, text, text, integer, integer, timestamptz);
 drop table if exists public.partner_referrals;
 drop function if exists public._partner_referral_keep();
+alter table if exists public.billing_transactions drop column if exists charge_ref;

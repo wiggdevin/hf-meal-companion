@@ -190,7 +190,7 @@ describe("money movements", () => {
 
   it("gives a charge with its refund and dispute, signed, with customer, subscription and tax", async () => {
     const { movements, nextCursor } = await setup(common).provider.movements({ objectRef: "ch_1" });
-    const shared = { customerRef: "cus_1", subscriptionRef: "sub_1", currency: "USD", occurredAt: iso(T), availableAt: iso(T + 100),
+    const shared = { chargeRef: "ch_1", customerRef: "cus_1", subscriptionRef: "sub_1", currency: "USD", occurredAt: iso(T), availableAt: iso(T + 100),
       status: "available", payoutRef: null, live: false };
     expect(nextCursor).toBeNull();
     expect(movements).toEqual([
@@ -211,7 +211,7 @@ describe("money movements", () => {
     const first = await provider.movements(query);
     expect(first).toMatchObject({ nextCursor: "txn_4", movements: [{ kind: "payout", payoutRef: "po_1", customerRef: null }] });
     const second = await provider.movements(query, first.nextCursor!);
-    expect(second).toMatchObject({ nextCursor: null, movements: [{ ref: "txn_5", kind: "adjustment", sourceRef: null }] });
+    expect(second).toMatchObject({ nextCursor: null, movements: [{ ref: "txn_5", kind: "adjustment", sourceRef: null, chargeRef: null }] });
     expect([calls[0].query.get("created[gte]"), calls[0].query.get("created[lt]")]).toEqual([String(T), String(T + 10)]);
     expect(await codeOf(provider.movements({ from: "soon", to: "later" }))).toBe("invalid_period");
   });

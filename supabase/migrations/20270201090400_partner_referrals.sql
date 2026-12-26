@@ -10,16 +10,24 @@
 --     public.delete_account deletes the rows with a user_id before it deletes the account, while the
 --     billing customer still names the account; that is when the trigger below moves the link over.
 --   * partner_movements returns no account, customer or provider reference that can be looked up
---     elsewhere: the source of a movement leaves as a number inside its referral.
+--     elsewhere: the charge behind a movement leaves as a number inside its referral, null when not known.
 --   * Server only. RLS is forced with no policy, and no user role holds a grant on the table or a
 --     function here. service_role may only read the table (for the backup); it writes through the function.
 --
--- Live-safe: a new, empty table and new functions; no existing table is altered.
+--   * billing_transactions gets one empty column, charge_ref, because a refund or a dispute has to be taken
+--     from the payment it belongs to. The payment code and the reconciliation fill it. While it is
+--     missing, the commission of that customer is held back.
+--
+-- Live-safe: a new, empty table, new functions, and a nullable column without a default.
 -- Apply order: after 20270201090000_membership.sql and BEFORE the code that carries it, even with
 -- membership off: the nightly backup (lib/server/backup-tables.ts) reads this table.
 -- Down: supabase/migrations/down/20270201090400_partner_referrals.down.sql.
 set local lock_timeout = '3s';
 set local statement_timeout = '30s';
+
+alter table public.billing_transactions add column charge_ref text;
+comment on column public.billing_transactions.charge_ref is
+  'The provider''s charge behind a charge, refund or dispute. Null for every other kind, and while it is not known.';
 
 create table public.partner_referrals (
   id uuid primary key default gen_random_uuid(),
@@ -85,15 +93,16 @@ begin
   return (
     select coalesce(jsonb_agg(jsonb_build_object(
         'partner_ref', r.partner_ref, 'agreement_ref', r.agreement_ref, 'rate_bps', r.rate_bps, 'hold_days', r.hold_days,
-        'valid_until', r.valid_until, 'movements', coalesce(m.list, '[]'::jsonb))), '[]'::jsonb)
+        'valid_until', r.valid_until, 'referred_at', r.referred_at, 'movements', coalesce(m.list, '[]'::jsonb))), '[]'::jsonb)
       from public.partner_referrals r
       left join public.billing_customers c on (c.id = r.customer_id or c.account_id = r.user_id) and c.mode = p_mode
       left join lateral (
-        select jsonb_agg(jsonb_build_object('kind', t.kind, 'status', t.status, 'source', t.source, 'currency', t.currency,
-            'gross_minor', t.gross_minor, 'tax_minor', t.tax_minor, 'at', t.occurred_at)) as list
+        select jsonb_agg(jsonb_build_object('kind', t.kind, 'payment', t.payment, 'currency', t.currency,
+            'gross_minor', t.gross_minor, 'tax_minor', t.tax_minor, 'at', t.occurred_at, 'available_at', t.available_at)) as list
           from (
-            select b.*, dense_rank() over (order by b.provider, coalesce(b.source_ref, b.transaction_ref)) as source
+            select b.*, case when k.charge is not null then dense_rank() over (order by b.provider, k.charge) end as payment
               from public.billing_transactions b
+              cross join lateral (select coalesce(b.charge_ref, case when b.kind = 'charge' then b.source_ref end) as charge) k
              where b.customer_id = c.id and b.mode = p_mode and b.occurred_at < p_before
                and b.kind in ('charge', 'refund', 'dispute') and b.status <> 'failed'
           ) t

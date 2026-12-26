@@ -110,19 +110,19 @@ function eventObjectRef(object: EventObject): string {
 }
 
 function movementReader(stripe: Stripe, live: boolean) {
-  type Behind = { customerRef: string | null; subscriptionRef: string | null; taxRate: number };
+  type Behind = { chargeRef: string | null; customerRef: string | null; subscriptionRef: string | null; taxRate: number };
 
   async function behindCharge(charge: Stripe.Charge): Promise<Behind> {
-    const customerRef = idOf(charge.customer);
+    const [chargeRef, customerRef] = [charge.id, idOf(charge.customer)];
     const intent = idOf(charge.payment_intent);
     const payments = intent === null ? null : await stripe.invoicePayments.list({
       payment: { type: "payment_intent", payment_intent: intent }, expand: ["data.invoice"], limit: 1,
     });
     const invoice = payments?.data[0]?.invoice;
-    if (!invoice || typeof invoice === "string" || !("total" in invoice)) return { customerRef, subscriptionRef: null, taxRate: 0 };
+    if (!invoice || typeof invoice === "string" || !("total" in invoice)) return { chargeRef, customerRef, subscriptionRef: null, taxRate: 0 };
     const tax = (invoice.total_taxes ?? []).reduce((sum, t) => sum + t.amount, 0);
     return {
-      customerRef,
+      chargeRef, customerRef,
       subscriptionRef: idOf(invoice.parent?.subscription_details?.subscription),
       taxRate: invoice.total > 0 ? tax / invoice.total : 0,
     };
@@ -131,17 +131,17 @@ function movementReader(stripe: Stripe, live: boolean) {
   function behind(source: Stripe.BalanceTransactionSource | null): Promise<Behind> | Behind {
     if (source?.object === "charge") return behindCharge(source);
     const charge = source?.object === "refund" || source?.object === "dispute" ? source.charge : null;
-    if (charge === null) return { customerRef: null, subscriptionRef: null, taxRate: 0 };
+    if (charge === null) return { chargeRef: null, customerRef: null, subscriptionRef: null, taxRate: 0 };
     return typeof charge === "string" ? stripe.charges.retrieve(charge).then(behindCharge) : behindCharge(charge);
   }
 
   async function movement(tx: Stripe.BalanceTransaction, payoutRef: string | null): Promise<ProviderMovement> {
     const kind = KINDS[tx.reporting_category] ?? "adjustment";
-    const { customerRef, subscriptionRef, taxRate } = await behind(typeof tx.source === "string" ? null : tx.source);
+    const { chargeRef, customerRef, subscriptionRef, taxRate } = await behind(typeof tx.source === "string" ? null : tx.source);
     const sourceRef = idOf(tx.source);
     return {
       ref: tx.id, kind, status: tx.status === "available" ? "available" : "pending",
-      customerRef, subscriptionRef, sourceRef,
+      customerRef, subscriptionRef, sourceRef, chargeRef,
       grossMinor: tx.amount,
       feeMinor: 0 - tx.fee,
       // The share of this amount that is tax. A refund gives back the same share.
