@@ -19,6 +19,7 @@ import { portionBand, sidePartOf } from "@/lib/coach/portion-bands";
 import { orderAnchors } from "@/lib/coach/suggest-anchors";
 import { verdictsAt } from "@/lib/coach/suggest-candidates";
 import { refusedBy, splitWish, stem } from "@/lib/coach/wish-negation";
+import { ACTION_PROMPTS } from "@/lib/coach/actions/prompts";
 import { restoreSlot, skipSlot } from "@/lib/coach/actions/skip-slot";
 import { logWater } from "@/lib/coach/actions/log-water";
 import { wholeCups } from "@/lib/water";
@@ -151,7 +152,7 @@ describe("Eats safety, protein protection & wish negation", () => {
     const act = { kind: "skip_slot", date: "2026-10-03", slot: "meal-5", actionId: "a", flagged: [] } as const;
     expect([skipSlot.card.title(act as never), restoreSlot.card.title({ ...act, kind: "restore_slot" } as never)])
       .toEqual(["Skipped meal 5 on Sat, Oct 3", "Brought back meal 5 on Sat, Oct 3"]);
-    const ex = skipSlot.example!.lines({ today: "2026-10-03" } as never).join("\n");
+    const ex = ACTION_PROMPTS.skip_slot.example!.lines({ today: "2026-10-03" }).join("\n");
     expect(ex).toContain('"name": "quick_replies"'); expect(ex).toContain("Skip and rebalance");
   });
 });

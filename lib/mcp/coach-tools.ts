@@ -49,7 +49,9 @@ export function registerCoachTools(server: McpServerLike, ctx: { userId: string;
   }, async (args: never) => {
     const a = args as { threadId?: string; sinceIso?: string; limit?: number };
     let query = ctx.admin.from("coach_messages")
-      .select("id, thread_id, role, content, seq, deflected, created_at").eq("user_id", ctx.userId);
+      // A deleted chat keeps its rows. It is gone in the app, so it is gone here too.
+      .select("id, thread_id, role, content, seq, deflected, created_at, coach_threads!inner(id)")
+      .eq("user_id", ctx.userId).is("coach_threads.deleted_at", null);
     if (a.threadId) query = query.eq("thread_id", a.threadId);
     const fromSince = a.sinceIso !== undefined;
     const { data, error } = await query
@@ -58,7 +60,7 @@ export function registerCoachTools(server: McpServerLike, ctx: { userId: string;
       .order("seq", { ascending: fromSince })
       .limit(a.limit ?? 50);
     if (error) return json({ error: "could not read coach messages" });
-    const rows = (data ?? []).map((row) => {
+    const rows = (data ?? []).map(({ coach_threads: _thread, ...row }) => {
       const askedAbout = row.role === "user" ? sourceIn(row.content) : null;
       return askedAbout ? { ...row, content: wordsOf(row), askedAbout } : row;
     });

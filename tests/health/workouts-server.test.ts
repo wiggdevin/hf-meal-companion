@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { workoutCreateSchema } from "@/lib/health/workouts";
 import { createWorkout, updateWorkout } from "@/lib/server/workouts";
 import { ACCT_A as USER_ID } from "./_training_fixtures";
 
@@ -48,6 +49,8 @@ describe("workouts server", () => {
     const created2 = await createWorkout(db2.client, USER_ID, withoutReqId);
     expect([db.inserted[0], first, first.id, created2.id, "request_id" in db2.inserted[0]])
       .toEqual([expect.objectContaining({ user_id: USER_ID, request_id: "req-workout-1" }), replay, "w-1", "w-1", false]);
+    expect([db.inserted[0].distance_m, workoutCreateSchema.parse({ ...INPUT, distanceM: 5000 }).distanceM, workoutCreateSchema.safeParse({ ...INPUT, distanceM: -1 }).success]).toEqual([null, 5000, false]);
+    const run = mockFrom({ ...ROW, distance_m: 5000 } as never); expect((await createWorkout(run.client, USER_ID, { ...INPUT, distanceM: 5000 })).distanceM).toBe(5000); expect(run.inserted[0].distance_m).toBe(5000);
     const again = await createWorkout(mockFrom({ ...ROW, rev: 2, deleted_at: "2026-09-15T18:00:00Z" } as typeof ROW, 1).client, USER_ID, INPUT);
     expect([replay.removed, again]).toEqual([undefined, { ...replay, rev: 2, removed: true }]); // Saved, and removed since.
     const tooLong = mockFrom(ROW);

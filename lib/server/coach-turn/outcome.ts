@@ -1,4 +1,5 @@
 /** Shared outcome union, block slot filter, and provenance/rules stamping. */
+import type { MemoryOp } from "@/lib/coach/account-memory";
 import { uiBlockSchema, type UiBlock } from "@/lib/coach/ui-blocks";
 import type { CoachTurnResponse } from "@/lib/coach/types";
 import { BY_APP, byModel, type Provenance } from "@/lib/provenance";
@@ -10,7 +11,7 @@ export type TurnOutcome =
   | { kind: "deflected"; content: string; toolCalls: unknown; body: TurnBody }
   | { kind: "history_recall"; content: string; toolCalls: unknown; synthesisModel: string; body: TurnBody }
   | { kind: "fast_path"; content: string; toolCalls: unknown; telemetry: () => Promise<void>; messages: "plain" | "full"; body: TurnBody; provenance: Provenance }
-  | { kind: "model"; content: string; toolCalls: unknown; policyChecks: unknown[]; modelId: string; memory: string | null; body: TurnBody };
+  | { kind: "model"; content: string; toolCalls: unknown; policyChecks: unknown[]; modelId: string; memory: readonly MemoryOp[]; body: TurnBody };
 
 export function validatedBlocks(...candidates: (UiBlock | null)[]): UiBlock[] {
   const valid = candidates.flatMap((c) => { const p = uiBlockSchema.safeParse(c); return p.success ? [p.data] : []; });

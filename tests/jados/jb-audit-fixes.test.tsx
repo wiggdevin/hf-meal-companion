@@ -90,21 +90,21 @@ it("JB-014: exposes RecipeLabel nutrition, ESTIMATE, dashes, and serving text wh
   expect(est.getAttribute("aria-hidden")).not.toBe("true"); hasTokens(est, ["ESTIMATE", "— KCAL", "30 G PRO"]);
 });
 it("JB-016: removes prototype links, keeps companion off, groups appearance, and shares one OnboardingFlow", async () => {
-  const src = readFileSync(join(ROOT, "app/settings/page.tsx"), "utf8");
-  expect([src.includes("/jados/guide/"), src.includes("{COMPANION_UI_ENABLED && <CompanionSection />}")]).toEqual([false, true]);
+  const [src, agent] = ["app/settings/page.tsx", "app/settings/agent/page.tsx"].map((file) => readFileSync(join(ROOT, file), "utf8"));
+  expect([src.includes("/jados/guide/"), agent.includes("{COMPANION_UI_ENABLED && <CompanionSection />}")]).toEqual([false, true]);
   hoisted.settingsState.current = loadedSettings();
   const { default: SettingsPage } = await import("@/app/settings/page");
   const { container } = render(<SettingsPage />);
   expect([container.querySelector('a[href*="/jados/guide"]'), screen.queryByText("Try Ask Dash"),
     screen.queryByText("Your companion")]).toEqual([null, null, null]);
-  const bg = container.querySelector<HTMLElement>('section[aria-label="Background"]')!;
-  expect(within(bg).getByRole("button", { name: /Chat companion/i })).toBeTruthy();
-  for (const name of ["White", "Black"]) expect(within(bg).getByRole("radio", { name })).toBeTruthy();
+  // The look has one home, the agent's page, and Settings leads there.
+  expect(container.querySelector('a[href="/settings/agent"]')).toBeTruthy();
+  expect([screen.queryByRole("radiogroup", { name: "Background" }), container.querySelector("dialog")]).toEqual([null, null]);
   cleanup();
   hoisted.settingsState.current = { ...loadedSettings(), trainingResolved: null, restResolved: null, targetsStatus: "needs_profile" };
   render(<SettingsPage />);
-  const btns = screen.getAllByRole("button", { name: "Finish profile" }); expect(btns.length).toBeGreaterThanOrEqual(2);
-  fireEvent.click(btns[0]); fireEvent.click(btns[1]);
+  fireEvent.click(screen.getByRole("button", { name: /^Body & targets/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Finish your profile" })); fireEvent.click(screen.getByRole("button", { name: /^Your details/ }));
   expect([screen.getAllByRole("dialog", { name: "Mock onboarding flow" }).length, hoisted.onboardingMounts.count]).toEqual([1, 1]);
   fireEvent.click(screen.getByRole("button", { name: "Done mock onboarding" }));
   expect(screen.queryByRole("dialog", { name: "Mock onboarding flow" })).toBeNull();

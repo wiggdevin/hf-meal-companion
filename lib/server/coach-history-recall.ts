@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { historyAnswer, historyExcerpt, historySearchTerms, isPastThreadQuestion, type HistorySource } from "@/lib/coach/history-recall";
+import { asksWhatWasSaid, historyAnswer, historyExcerpt, historySearchTerms, type HistorySource } from "@/lib/coach/history-recall";
 import { wordsOf } from "@/lib/coach/source";
 import { ACCOUNT_DAY_LAST_RESORT_ZONE, readAccountZone, resolveAccountDay } from "@/lib/server/account-day";
 import { HttpError } from "@/lib/server/auth";
@@ -67,7 +67,7 @@ export async function recallSavedMessages(
   if (result.error) throw new HttpError(503, "history_unavailable", "Could not search saved messages. Try again.");
   let matches = ownWords((result.data ?? []) as SourceRow[], terms?.split(" OR ") ?? []);
   if (includeNeighbors) {
-    const statements = matches.filter((r) => !isPastThreadQuestion(r.content));
+    const statements = matches.filter((r) => !asksWhatWasSaid(r.content));
     if (statements.length) matches = statements;
   }
   matches = matches.slice(0, 4);

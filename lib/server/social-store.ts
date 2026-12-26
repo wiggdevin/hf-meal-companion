@@ -12,6 +12,7 @@ import type { PolicyPreferenceFlag } from "@/lib/policy/facet-rules";
 import { reasonFragment } from "@/lib/policy/reason-words";
 import { normalizePreferenceFlags } from "@/lib/profile/onboarding-state";
 import { errMsg } from "@/lib/server/log-shared";
+import { postMedia, UnreadableMedia, type PostMedia } from "@/lib/media/post-media";
 import { macroKcal } from "@/lib/scaling";
 import { isoDateIn } from "@/lib/server/account-day";
 import { afterResponse } from "@/lib/server/after-response";
@@ -39,6 +40,8 @@ export const SIGNED_URL_TTL_SEC = 300;
 export const MAX_RECIPE_INGREDIENT_GRAMS = 5000;
 const POLICY_VERSION = "jadas-1";
 const MAX_MODERATION_IMAGE_BYTES = 12 * 1024 * 1024;
+/** What the bucket itself accepts. */
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 const MAX_FEED_CANDIDATE_SCAN = 2000;
 const MARK_RETRY_MS = 2_000;
 const CLONE_NS = "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d";
@@ -130,7 +133,7 @@ export type FeedQuery = {
 export type CreatePostInput = {
   kind: PostKind; caption: string; mediaPath?: string | null; posterPath?: string | null; mimeType?: string | null;
   durationSec?: number | null; previewFramesBase64?: string[]; tribe: Tribe; city?: string | null;
-  tags?: string[]; recipePayload?: RecipePayload | null; mealCostCents?: number | null;
+  tags?: string[]; recipePayload?: RecipePayload | null; mealCostCents?: number | null; requestId?: string;
 };
 export type PublishedPostCreator = { handle: string; displayName: string };
 export type PostInteractionInput = | { action: "like" | "unlike" | "follow" | "unfollow" | "not_interested" | "block" }
@@ -282,17 +285,41 @@ async function verifyMediaExistsInBucket(admin: SupabaseClient, path: string): P
     throw new HttpError(400, "media_not_found", "Uploaded media was not found in storage.");
   }
 }
+/** The upload in the form that is stored (`postMedia`). One that cannot be brought into it is refused, never kept as it came. */
+async function readUpload(file: Blob, isVideo: boolean): Promise<PostMedia> {
+  const bytes = await readBlobBounded(file, isVideo ? MAX_VIDEO_BYTES : MAX_MODERATION_IMAGE_BYTES);
+  try { return postMedia(bytes, isVideo ? "video" : "image"); } catch (error) {
+    if (!(error instanceof UnreadableMedia)) throw error;
+    console.error("upload refused", { reason: error.message });
+    throw new HttpError(415, "unreadable_media", isVideo ? "That video could not be read. Choose an MP4, MOV or WebM video."
+      : "That photo could not be read. Choose a JPEG, PNG or WebP photo.");
+  }
+}
 /**
- * Moves an upload to a name only the server knows, before it is reviewed. The uploader's link stays valid for two hours and
- * belongs to the old name, so it can no longer reach the file that was reviewed and published.
+ * Moves an upload to a name only the server knows, then stores what it read from it under another one. The uploader's link stays
+ * valid for two hours and belongs to the first name, so it can no longer reach the file that is reviewed and published.
+ * `names` gets every name used here, for the cleanup after a refusal. `sent` is the file as it came.
  */
-async function takeUpload(admin: SupabaseClient, path: string): Promise<string> {
+async function takeUpload(
+  admin: SupabaseClient, path: string, isVideo: boolean, names: string[],
+): Promise<{ bytes: Uint8Array; type: string; path: string; sent: Blob }> {
   await verifyMediaExistsInBucket(admin, path);
-  const slash = path.lastIndexOf("/"), dot = path.lastIndexOf(".");
-  const taken = `${path.slice(0, path.indexOf("/"))}/${randomUUID()}${dot > slash ? path.slice(dot).toLowerCase() : ""}`;
-  const { error } = await admin.storage.from(SOCIAL_MEDIA_BUCKET).move(path, taken);
-  if (error) throw new HttpError(503, "storage_unavailable", "Could not take in the uploaded media.");
-  return taken;
+  const bucket = admin.storage.from(SOCIAL_MEDIA_BUCKET), slash = path.lastIndexOf("/"), dot = path.lastIndexOf(".");
+  const ending = dot > slash ? path.slice(dot).toLowerCase() : "";
+  const newName = () => `${path.slice(0, path.indexOf("/"))}/${randomUUID()}${ending}`;
+  const upload = newName(), own = newName();
+  const failed = () => new HttpError(503, "storage_unavailable", "Could not take in the uploaded media.");
+  names.push(upload, own);
+  if ((await bucket.move(path, upload)).error) throw failed();
+  // An answer that breaks off halfway is thrown, and not returned as an error.
+  const sent = await bucket.download(upload).then(({ data }) => data as Blob | null, () => null);
+  if (!sent) throw failed();
+  const media = await readUpload(sent, isVideo);
+  const type = ending === ".mov" && media.type === "video/mp4" ? "video/quicktime" : media.type;
+  const stored = await bucket.upload(own, media.bytes, { contentType: type, cacheControl: String(SIGNED_URL_TTL_SEC), upsert: false });
+  if (stored.error) throw failed();
+  await removeQuarantinedMedia(admin, [upload]);
+  return { bytes: media.bytes, type, path: own, sent };
 }
 /** A published file's name shows in its signed address. Posting it again would move it away from the post that shows it. */
 async function refusePublishedMedia(
@@ -306,9 +333,19 @@ async function refusePublishedMedia(
     throw new HttpError(400, "media_already_posted", "That photo or video is already in a post. Upload it again.");
   }
 }
+/** The files that came with a request whose post is there already. One that a post or the profile picture uses stays. */
+async function removeSpareUploads(admin: SupabaseClient, authorId: string, avatar: string | null | undefined, paths: readonly string[]): Promise<void> {
+  await removeQuarantinedMedia(admin, await Promise.all(paths.map((path) => refusePublishedMedia(admin, authorId, avatar, [path]).then(() => path, () => null))));
+}
 export async function removeQuarantinedMedia(admin: SupabaseClient, paths: readonly (string | null | undefined)[]): Promise<void> {
   const clean = uniq(paths);
-  if (clean.length) try { await admin.storage.from(SOCIAL_MEDIA_BUCKET).remove(clean); } catch { /* Best-effort cleanup. */ }
+  let failure: unknown = null;
+  for (let tries = 0; clean.length && tries < 2; tries += 1) {
+    try { ({ error: failure } = await admin.storage.from(SOCIAL_MEDIA_BUCKET).remove(clean)); } catch (error) { failure = error; }
+    if (!failure) return;
+  }
+  // No post shows these files, and the nightly media sweep takes them away.
+  if (failure) console.error("social media cleanup failed", { files: clean.length, error: errMsg(failure) });
 }
 function parseBase64Frame(raw: string, fallbackMime: string | null | undefined): ModerateMediaImage | null {
   const trimmed = raw.trim();
@@ -318,7 +355,7 @@ function parseBase64Frame(raw: string, fallbackMime: string | null | undefined):
   return { mimeType: fallbackMime?.startsWith("image/") ? fallbackMime : "image/jpeg", dataBase64: trimmed.replace(/\s+/g, "") };
 }
 async function readBlobBounded(blob: Blob, maxBytes: number): Promise<Uint8Array> {
-  const tooLarge = () => new HttpError(413, "file_too_large", "Uploaded image exceeds the moderation size limit.");
+  const tooLarge = () => new HttpError(413, "file_too_large", "The uploaded file is too large.");
   if (blob.size > maxBytes) throw tooLarge();
   if (typeof blob.stream !== "function") {
     const buf = new Uint8Array(await blob.arrayBuffer());
@@ -341,14 +378,6 @@ async function readBlobBounded(blob: Blob, maxBytes: number): Promise<Uint8Array
   let offset = 0;
   for (const c of chunks) { merged.set(c, offset); offset += c.byteLength; }
   return merged;
-}
-async function downloadImageAsModerationFrame(admin: SupabaseClient, path: string, mimeType: string): Promise<ModerateMediaImage | null> {
-  const { data, error } = await admin.storage.from(SOCIAL_MEDIA_BUCKET).download(path);
-  if (error || !data) return null;
-  const bytes = await readBlobBounded(data as Blob, MAX_MODERATION_IMAGE_BYTES);
-  if (!bytes.byteLength) return null;
-  const type = (data as Blob).type;
-  return { mimeType: type?.startsWith("image/") ? type : mimeType, dataBase64: Buffer.from(bytes).toString("base64") };
 }
 export async function recordModerationAudit(admin: SupabaseClient, entry: ModerationAuditInput): Promise<void> {
   const score = typeof entry.spectrumScore === "number" && Number.isFinite(entry.spectrumScore)
@@ -809,6 +838,10 @@ export async function loadProfileByHandle(admin: SupabaseClient, viewerProfileId
     { cache: optInCache, prehydratedProfiles: profilesMap, authorProfileId: row.public_profile_id });
   return { profile, posts };
 }
+const CREATE_NS = "6a0c1f52-7d8e-4c39-b1a4-2f9e5d7c8b10";
+/** A repeated request gets the same row id, so it finds the first row and adds no second one. */
+export const createId = async (kind: "club" | "challenge" | "post", profileId: string, requestId?: string): Promise<string> =>
+  requestId ? uuidV5(CREATE_NS, `${kind}:${profileId}:${requestId}`) : randomUUID();
 export async function createPublishedPost(
   admin: SupabaseClient, ctx: AdultSocialContext & { publicProfileId: string; profile: SocialProfilePublic }, input: CreatePostInput,
 ): Promise<SocialPostView> {
@@ -818,17 +851,37 @@ export async function createPublishedPost(
   if ((input.kind === "photo" || input.kind === "video") && !mediaPath) {
     throw new HttpError(400, "media_required", "Photo and video posts require uploaded media.");
   }
-  const postId = randomUUID();
+  const postId = await createId("post", authorId, input.requestId);
+  const viewOf = async (row: SocialPostDbRow): Promise<SocialPostView> => {
+    try {
+      const [hydrated] = await hydratePosts(admin, [row], authorId, { signMedia: true, cache: createOptInCache([ctx.userId]) });
+      if (hydrated) return hydrated;
+    } catch (error) {
+      console.error("published post could not be re-read; answering from the stored row", { error: errMsg(error) });
+    }
+    return (await attachSignedUrls(admin, [buildPostShell(row, ctx.profile, emptyCounts())], new Map([[row.id, row]])))[0];
+  };
+  const savedRow = async () => await mustData(soc(admin, "posts").select(POST_COLS).eq("id", postId).eq("author_profile_id", authorId).maybeSingle(),
+    "Could not check for an earlier request.") as SocialPostDbRow | null;
+  const answerWith = async (row: SocialPostDbRow): Promise<SocialPostView> => {
+    if (row.status === "removed") throw new HttpError(409, "post_removed", "That post was taken down. Publish again to post it anew.");
+    if (row.status === "rejected") throw new HttpError(409, "post_moderated", "That post was removed by moderation.");
+    return viewOf(row);
+  };
+  const saved = input.requestId ? await savedRow() : null;
+  if (saved) {
+    // Each press uploads the photo again, as it came from the phone. No post shows that one.
+    await removeSpareUploads(admin, authorId, ctx.profileRow?.avatar_path, uniq([mediaPath, posterPath]));
+    return answerWith(saved);
+  }
   let insertedRow: SocialPostDbRow;
   // Only files this request took in are cleaned up: until then the name can belong to a published post or another request.
   const taken: string[] = [];
-  const take = async (path: string) => { const own = await takeUpload(admin, path); taken.push(own); return own; };
   try {
     const isVideo = mediaPath !== null && storedVideo(mediaPath, input.kind, input.mimeType);
     const samePoster = posterPath !== null && posterPath === mediaPath;
+    if (samePoster && isVideo) throw new HttpError(400, "media_kind_mismatch", "The picture of a video has to be a photo.");
     await refusePublishedMedia(admin, authorId, ctx.profileRow?.avatar_path, uniq([mediaPath, posterPath]));
-    if (mediaPath) mediaPath = await take(mediaPath);
-    if (posterPath) posterPath = samePoster ? mediaPath : await take(posterPath);
     const frames: ModerateMediaImage[] = [];
     const seen = new Set<string>();
     const addFrame = (f: ModerateMediaImage | null) => {
@@ -836,16 +889,18 @@ export async function createPublishedPost(
       const key = `${f.mimeType}:${f.dataBase64}`;
       if (!seen.has(key)) { seen.add(key); frames.push(f); }
     };
-    const addStored = async (path: string, mime: string, label: string) => {
-      const f = await downloadImageAsModerationFrame(admin, path, mime);
-      if (!f) throw new HttpError(503, "storage_unavailable", `Could not download uploaded ${label} for safety review.`);
-      addFrame(f);
-    };
     // Always moderate stored media bytes; client preview frames cannot bypass moderation. A video's own frames come from the client.
-    if (mediaPath && !isVideo) {
-      await addStored(mediaPath, input.mimeType?.startsWith("image/") ? input.mimeType : "image/jpeg", "media");
-    }
-    if (posterPath) await addStored(posterPath, "image/jpeg", "poster");
+    const take = async (path: string, video: boolean) => {
+      const own = await takeUpload(admin, path, video, taken);
+      if (video) return own;
+      addFrame({ mimeType: own.type, dataBase64: Buffer.from(own.bytes).toString("base64") });
+      // The same picture sent again as a preview is not reviewed twice.
+      seen.add(`${own.type}:${Buffer.from(await own.sent.arrayBuffer()).toString("base64")}`);
+      return own;
+    };
+    const media = mediaPath ? await take(mediaPath, isVideo) : null;
+    if (media) mediaPath = media.path;
+    if (posterPath) posterPath = samePoster ? mediaPath : (await take(posterPath, false)).path;
     for (const raw of input.previewFramesBase64 ?? []) {
       addFrame(parseBase64Frame(raw, isVideo ? "image/jpeg" : input.mimeType));
     }
@@ -862,26 +917,29 @@ export async function createPublishedPost(
       kind: "post", userId: ctx.userId,});
     const mediaMod = frames.length ? await runAuditedModeration(admin, "media", postId, () =>
           moderateSocialMedia({ images: frames, caption: input.caption, isAdultUser: true, userId: ctx.userId })) : textMod;
-    insertedRow = (await mustSingleRow(soc(admin, "posts").insert({
+    const { data, error } = await soc(admin, "posts").insert({
       id: postId, author_profile_id: authorId, kind: input.kind, caption: input.caption.trim(), media_path: mediaPath,
-      poster_path: posterPath, mime_type: input.mimeType ?? null,
+      poster_path: posterPath, mime_type: media?.type ?? input.mimeType ?? null,
       duration_sec: typeof input.durationSec === "number" ? Math.round(input.durationSec) : null, tribe: input.tribe,
       city: input.city ? input.city.trim().slice(0, 60) || null : null, tags: normalizeSocialTags(input.tags),
       recipe_payload: rp ?? null, meal_cost_cents: typeof input.mealCostCents === "number" ? Math.round(input.mealCostCents) : null,
       status: "published", spectrum_score: Math.min(textMod.spectrumScore, mediaMod.spectrumScore),
-    }).select(POST_COLS).single(), "Could not publish post.")) as unknown as SocialPostDbRow;
+    }).select(POST_COLS).single();
+    if (error || !data) {
+      // The post can be there: another request with this id was first, or the database saved it and its answer was lost.
+      const row = await savedRow().catch((cause: unknown) => { taken.length = 0; throw cause; });
+      // Without a code from the database, the post can still arrive. The nightly sweep takes files that no post shows, but nothing brings back the photo of a post.
+      if (!row && !error?.code) taken.length = 0;
+      if (!row) throw fail503("Could not publish post.");
+      await removeQuarantinedMedia(admin, taken.splice(0).filter((path) => path !== row.media_path && path !== row.poster_path));
+      return await answerWith(row);
+    }
+    insertedRow = data as unknown as SocialPostDbRow;
   } catch (err) {
     await removeQuarantinedMedia(admin, taken);
     throw err;
   }
-  try {
-    const [hydrated] = await hydratePosts(admin, [insertedRow], authorId, { signMedia: true, cache: createOptInCache([ctx.userId]) });
-    if (hydrated) return hydrated;
-  } catch (error) {
-    console.error("published post could not be re-read; answering from the stored row", { error: errMsg(error) });
-  }
-  const shell = [buildPostShell(insertedRow, ctx.profile, emptyCounts())];
-  return (await attachSignedUrls(admin, shell, new Map([[insertedRow.id, insertedRow]])))[0];
+  return viewOf(insertedRow);
 }
 export async function withdrawOwnPost(
   admin: SupabaseClient, userId: string, postId: string,

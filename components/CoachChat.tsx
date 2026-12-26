@@ -6,6 +6,7 @@ import { DockIntentReceiver, DockScanReceiver } from "@/components/coach/attachm
 import CoachShell, { type CoachShellProps } from "@/components/coach/CoachShell";
 import ComposerChips, { extractReplyChips, type ComposerChip } from "@/components/coach/ComposerChips";
 import HistorySourceCards from "@/components/coach/HistorySourceCards";
+import MemoryLine from "@/components/coach/MemoryLine";
 import TasteChipsCard from "@/components/coach/TasteChipsCard";
 import type { CoachShellControls } from "@/components/coach/attachments/useAttachmentTurn";
 import { renderBlock } from "@/components/coach/blocks";
@@ -114,7 +115,7 @@ export function CoachMessageExtras({
   const isLatestAssistant = message.role === "assistant" && messages[messages.length - 1]?.id === message.id;
   const visibleBlocks = dockReplyChips && isLatestAssistant
     ? message.blocks?.filter((b) => b.kind !== "quick_replies" && b.kind !== "next_action_chip") : message.blocks;
-  if (!visibleBlocks?.length && !message.historySources?.length && !message.tasteChips) return null;
+  if (!visibleBlocks?.length && !message.historySources?.length && !message.tasteChips && !message.memory) return null;
   const attachment = captureBefore(message, messages);
   return (
     <div className="flex flex-col gap-3" data-coach-blocks="true">
@@ -139,6 +140,7 @@ export function CoachMessageExtras({
           {rerunErrors[block.id] && <Notice tone="error" title={rerunErrors[block.id]} />}
         </Fragment>
       ))}
+      {message.memory && <MemoryLine memory={message.memory} />}
     </div>
   );
 }

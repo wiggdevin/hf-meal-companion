@@ -22,6 +22,7 @@ const NOT_COOKIE: Record<string, string> = {
   "app/api/auth/google/route.ts": "sign-in (W052): starts Google OAuth; IP-limited",
   "app/api/auth/exchange/route.ts": "sign-in (W052): exchanges PKCE code; IP-limited",
   "app/api/billing/webhook/route.ts": "payment provider callback: signature over the raw body",
+  "app/api/calendar/callback/route.ts": "OAuth redirect: signed-in session bound to its oauth_states row",
   "app/api/client-errors/route.ts": "crash reports (W053): no session; IP-limited",
   "app/api/dev/sign-in/route.ts": "dev-only sign-in: refused outside local dev",
   "app/api/health/route.ts": "uptime probe: no session, no user data",
@@ -54,7 +55,7 @@ const cookieHandlers = handlers.filter((h) => !(h.file in NOT_COOKIE));
 const context = { params: Promise.resolve(new Proxy({}, { get: () => A })) };
 const FLAGS = { COACH_ENABLED: "1", HEALTH_INGEST_ENABLED: "1", FEATURE_SCAN: "1",
   TASTE_CHIPS_ENABLED: "1", RECIPE_PLANNING_USER_IDS: "*", CONDITION_PACKS_ENABLED: "1", ACCOUNT_DELETION_ENABLED: "1",
-  MEMBERSHIP_ENABLED: "1", HOUSEHOLD_PLAN_ENABLED: "1" };
+  MEMBERSHIP_ENABLED: "1", HOUSEHOLD_PLAN_ENABLED: "1", CHEF_PARTNERS_ENABLED: "1" };
 async function call(file: string, method: string, headers: Record<string, string>): Promise<Response> {
   const mod = await import(/* @vite-ignore */ path.join(ROOT, file)) as Record<string, unknown>;
   const url = `https://app.test/${file.replace(/^app\//, "").replace(/\/route\.ts$/, "")}?date=2026-10-11`;

@@ -178,6 +178,10 @@ export function createMockDb(
           storageFiles.delete(from); storageFiles.set(to, content);
           return { data: { message: "Successfully moved" }, error: null };
         },
+        upload: async (path: string, body: Uint8Array) => {
+          storageFiles.set(path, Buffer.from(body).toString("base64"));
+          return { data: { path }, error: null };
+        },
         remove: async (paths: string[]) => {
           for (const p of paths) { removedPaths.push(p); storageFiles.delete(p); }
           return { data: [], error: null };

@@ -6,12 +6,21 @@ const STOP = new Set((
   + "said say show talk tell that the their there these this those time to us was we were what when where which who why with you your"
 ).split(" "));
 
-export function isPastThreadQuestion(text: string): boolean {
+/** "What did I plan for dinner on Friday?" is about the meal plan, not about what was said. Only the meal plan can answer it. */
+const PLANNED = "^(?:what\\s+did\\s+(?:i|we)\\s+plan|(?:can\\s+you\\s+)?remind\\s+me\\s+what\\s+(?:i|we)\\s+planned)";
+const DAY = "(?:(?:on|for)\\s+)?(?:(?:this|next|last)\\s+)?(?:today|tonight|tomorrow|yesterday|(?:mon|tues|wednes|thurs|fri|satur|sun)day)";
+const ASKS_THE_MEAL_PLAN = new RegExp(`${PLANNED}(?:\\s+(?:for|to\\s+eat(?:\\s+for)?)\\s+(?:my\\s+)?(?:breakfast|brunch|lunch|dinner|supper|snacks?|meals?)(?:\\s+${DAY})?|\\s+to\\s+eat\\s+${DAY}|\\s+${DAY})\\s*\\?$`, "i");
+
+/** A question about what was said or planned before. */
+export function asksWhatWasSaid(text: string): boolean {
   const question = text.trim();
   if (!/^[^.!?]{1,200}\?$/.test(question)
     || /\b(?:log|change|update|set|add|remove|move|delete|save|mark|swap|edit|clear|reschedule)\b/i.test(question)) return false;
   return /^(?:what\s+(?:was|were)\s+(?:my|our)\s+.{1,80}\b(?:idea|thought|suggestion)s?\b|what\s+did\s+(?:i|we)\s+(?:say|mention|discuss|decide|plan)\b|(?:can\s+you\s+)?remind\s+me\s+what\s+(?:i|we)\s+(?:said|discussed|decided|planned)\b)/i.test(question);
 }
+
+/** Such a question that the saved chat answers. */
+export const isPastThreadQuestion = (text: string): boolean => asksWhatWasSaid(text) && !ASKS_THE_MEAL_PLAN.test(text.trim());
 
 export function historySearchTerms(question: string): string | null {
   const words = question.toLocaleLowerCase("en-US").match(/[\p{L}\p{N}]{3,}/gu) ?? [];

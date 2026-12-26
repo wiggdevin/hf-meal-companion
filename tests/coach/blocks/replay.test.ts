@@ -19,7 +19,7 @@ const { GET } = await import("@/app/api/coach/threads/[id]/route");
 const ID = "3f1b1a2c-0000-4000-8000-000000000001";
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "must be YYYY-MM-DD"), noArgs = z.object({}), dateArgs = z.object({ date });
 const PRE_B1_INPUTS = {
-  get_day: dateArgs, get_plan: dateArgs, get_entries: dateArgs, get_recipes: noArgs,
+  get_day: dateArgs, get_plan: dateArgs, get_entries: dateArgs, get_recipes: z.object({ query: z.string().min(1).max(80).optional() }),
   get_week_totals: z.object({ weekStart: date }), get_targets: noArgs, get_expenditure_status: noArgs,
   search_foods: z.object({ query: z.string().min(1).max(64), limit: z.number().int().min(1).max(10).optional() }),
   get_constraints: noArgs, get_recent_gut_log: z.object({ days: z.number().int().min(1).max(30).optional() }),
