@@ -13,6 +13,8 @@ vi.mock("@/lib/coach-client", async (o) => ({
   ...await o<typeof import("@/lib/coach-client")>(), fetchOlder: vi.fn(), getThread: vi.fn(),
   postTurn: mocks.postTurn, readCache: () => ({ messages: [], actions: [] }), writeCache: vi.fn(),
 }));
+// `fetch` never answers here, so the read of the day on the phone would hold every tap for its full second.
+vi.mock("@/lib/coach/shown-day-client", () => ({ readShownDay: async () => undefined }));
 vi.mock("@/lib/foods/world/rules-version-client", () => ({ readRulesState: async () => mocks.rulesVersion === null ? null
   : { token: { rulesVersion: mocks.rulesVersion, evidenceVersion: 9 }, world: "open", ruleBoundaryAt: null } }));
 vi.mock("@/lib/foods/prefs-client", async (o) => ({
