@@ -121,7 +121,7 @@ describe("GET|POST /api/jobs/billing-events", () => {
   const url = "https://app.test/api/jobs/billing-events";
   const hit = vi.fn(async () => ({ allowed: true, remaining: 1, resetAt: 0 }));
   beforeEach(() => {
-    resetRateLimits(); hit.mockClear(); adminCalls.mockClear(); setRateLimitStore({ hit });
+    resetRateLimits(); hit.mockClear(); adminCalls.mockReset(); setRateLimitStore({ hit });
     for (const [k, v] of [["MEMBERSHIP_ENABLED", "1"], ["VERCEL_ENV", "production"], ["CRON_SECRET", "cron-secret"]]) vi.stubEnv(k, v);
   });
 
@@ -142,9 +142,12 @@ describe("GET|POST /api/jobs/billing-events", () => {
 
   it("claims nothing while a provider setting is missing", async () => {
     vi.stubEnv("STRIPE_SECRET_KEY", "");
+    const rpc = vi.fn((..._args: unknown[]) => ({ abortSignal: async () => ({ data: 0, error: null }) }));
+    adminCalls.mockReturnValue({ rpc });
     for (const res of [await GET(cronReq(url, "GET", "cron-secret")), await POST(cronReq(url, "POST", "cron-secret"))]) {
       expect([res.status, res.headers.get("cache-control")]).toEqual([500, "no-store"]);
     }
-    expect(adminCalls).not.toHaveBeenCalled();
+    // Support replies need no provider, so each run still ends the ones that were never confirmed. Nothing else is read.
+    expect([rpc.mock.calls, adminCalls.mock.calls.length]).toEqual([[["support_end_replies"], ["support_end_replies"]], 2]);
   });
 });

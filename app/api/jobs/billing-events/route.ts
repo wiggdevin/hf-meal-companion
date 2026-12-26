@@ -53,7 +53,7 @@ async function emails(startedAt: number): Promise<{ emails?: NoticeReport | "fai
   }
 }
 
-/** Comes before the events, so that a failure there cannot hold it up. Never fails the job: the next run is a minute later. */
+/** Comes before the events, so that neither a failure there nor a missing provider setting can hold it up. Never fails the job: the next run is a minute later. */
 async function supportReplies(): Promise<void> {
   try {
     const ended = await endUnconfirmedReplies(adminClient());
@@ -69,9 +69,8 @@ async function run(req: Request): Promise<Response> {
     if (!membershipEnabled()) throw new HttpError(404, "not_found", "No such route.");
     assertCronSecret(cronSecretOk(req));
     await enforceRateLimit("jobs:billing-events", 120, 3600);
-    const events = worker();
     await supportReplies();
-    const report = await drainEvents({ ...events, deadline: startedAt + BUDGET_MS });
+    const report = await drainEvents({ ...worker(), deadline: startedAt + BUDGET_MS });
     // An event that still waits can say that somebody has paid. Without it, an email could say the opposite.
     return noStoreJson(report.incomplete ? report : { ...report, ...await emails(startedAt) });
   });

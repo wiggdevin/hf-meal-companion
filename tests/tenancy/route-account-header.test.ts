@@ -31,6 +31,7 @@ const NOT_COOKIE: Record<string, string> = {
   "app/api/ops/v1/funnel/route.ts": "operations API: OPS_KEY_FUNNEL bearer",
   "app/api/ops/v1/commerce/route.ts": "operations API: OPS_KEY_COMMERCE bearer",
   "app/api/ops/v1/cases/route.ts": "operations API: OPS_KEY_CASES bearer",
+  "app/api/ops/v1/cases/templates/route.ts": "operations API: OPS_KEY_CASES bearer",
   "app/api/ops/v1/cases/[ref]/reply/route.ts": "operations API: OPS_KEY_CASE_REPLY bearer, OPS_KEY_CASES to read",
   "app/api/ops/v1/events/delivery/route.ts": "email provider callback: signature over the raw body",
   "app/api/ops/v1/partners/route.ts": "operations API: OPS_KEY_PARTNERS bearer",
