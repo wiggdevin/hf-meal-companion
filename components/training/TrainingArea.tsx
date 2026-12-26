@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Notice from "@/components/ui/Notice";
 import { currentAccountOrNull, isAccountReady } from "@/lib/device/account";
 import { accountEpoch, subscribeSchedule } from "@/lib/training/schedule";
@@ -24,7 +24,8 @@ export default function TrainingArea() {
     loadParts().then((next) => { if (wanted) setParts(next); }, () => { if (wanted) setFailed(true); });
     window.addEventListener("online", retry); return () => { wanted = false; window.removeEventListener("online", retry); };
   }, [parts, attempt]);
-  const h = epoch === undefined ? null : currentAccountOrNull();
+  // One object for one sign-in: everything under it reads again when it changes.
+  const h = useMemo(() => (epoch === undefined ? null : currentAccountOrNull()), [epoch]);
   if (!h) return null;
   if (parts) return <parts.AccountTraining key={epoch} h={h} client={parts.client} />;
   return failed ? <Notice tone="attention" title="This screen isn't on your phone yet" action={{ label: "Try again", onClick: retry }}>

@@ -34,7 +34,8 @@ it("mints only chosen scopes, dismisses the one-time value, then revokes", async
   fireEvent.change(await screen.findByLabelText("Token name"), { target: { value: "Home" } });
   for (const el of [screen.getByLabelText(/Set water totals/), screen.getByText("Create token")]) fireEvent.click(el);
   expect(await screen.findByText("one-time-fixture")).toBeTruthy();
-  expect(document.activeElement).toBe(screen.getByText(/only time you can see this token/));
+  // The focus moves just after the token is drawn, so the test waits for it.
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByText(/only time you can see this token/)));
   expect(JSON.parse(fetcher.mock.calls[2][1].body)).toEqual({ label: "Home", scopes: token.scopes });
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   await waitFor(() => expect(screen.queryByText("one-time-fixture")).toBeNull());
