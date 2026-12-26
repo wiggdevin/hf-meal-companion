@@ -20,7 +20,9 @@ There are no nudges, streaks or offers to come back. This is the part of F-114 t
 3. **Never twice, and never late without saying so.** A reminder is moved on before it is sent. One that
    is more than an hour late is not sent; Settings says that it did not come.
 4. **Off is off.** The switch takes the phone's address away at once. So do sign-out on that phone,
-   another person who signs in there, and deleting the account.
+   another person who signs in there, and deleting the account. A browser can give out a new address by
+   itself; the app then gives it to the server the next time it opens, unless this phone was turned off
+   from another one.
 5. **At most 20 waiting reminders** an account, of at most 140 characters each. One that is done stays
    in the list for a week.
 

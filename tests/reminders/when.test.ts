@@ -11,4 +11,5 @@ it("says when a reminder comes in the words that a person uses", () => {
 });
 it("names the zone when they are somewhere else now", () => {
   expect(at({ date: "2026-12-30", zone: "America/New_York" })).toBe("Today at 5:00 pm, New York time");
+  expect(whenOf({ time: "17:00", date: "2026-12-30", days: null, zone: "Asia/Kolkata" }, { ...HERE, zone: "Asia/Calcutta" }), "one zone with two names").toBe("Today at 5:00 pm");
 });
