@@ -107,6 +107,11 @@ describe.skipIf(!HAS_PG)("reminders on Postgres", () => {
     expect(devices().filter((d) => d.startsWith(A)).map((d) => d.split("|")[1].slice(28))).toEqual(["10", "11", "12", "3", "4", "5", "6", "7", "8", "9"]);
     expect(pg.sql(`select public.notification_device_save('${A}', 'http://x.test/1', '${"B".repeat(87)}', '${"a".repeat(22)}', null)`, { role: "service_role" }).ok).toBe(false);
   });
+  it("keeps a phone whose address has ended for 90 days", () => {
+    device(A); device(A, "null", "https://web.push.apple.com/two"); device(A, "null", "https://web.push.apple.com/three");
+    for (const [name, ago] of [["one", "89 days"], ["two", "91 days"]]) pg.must(`update public.notification_devices set gone_at = now() - interval '${ago}' where endpoint like '%/${name}'`);
+    claim(); expect(devices().map((d) => d.split("|")[1].slice(27))).toEqual(["one", "three"]);
+  });
   it("lets an owner read their reminders, and nobody anything else", () => {
     set(1, { days: [1] }); set(2, { days: [1], user: B }); device(A);
     expect(pg.must("select id from public.reminders", A)).toBe(id(1));
