@@ -149,6 +149,8 @@ function ofAnotherKind(one: string | Option): boolean {
   if ((OF_AMOUNT.test(one.of) && allKnown(one.label, SIZES, AMOUNTS)) || (/\b(?:flavou?rs?|tastes?)\b/i.test(one.of) && /^\s*(?:original|classic|traditional|plain)\b/i.test(one.label) && !/\bnon\b|n't\b/i.test(one.label))) return false;
   return OTHER_KIND.test(flat(one.label));
 }
+/** The same for what the page promises. Not "Size: Classic Bar" and "Packaging: Standard". */
+export const ofTheUsual = (one: Option): boolean => !OF_AMOUNT.test(one.of) && !/\b(?:packag|cutt)ing\b/i.test(one.of) && ofAnotherKind(one);
 /** "Flavor 1: Vegan" with "Flavor 2: Vanilla" next to it speaks of half of it. */
 const unnumbered = (name: string) => name.toLowerCase().replace(/\s*\d+\s*$/, "").trim();
 const ofHalf = (one: Option, promises: readonly string[], options: readonly (string | Option)[]): boolean => options.some((other) => typeof other !== "string" && other !== one && !!other.of && unnumbered(other.of) === unnumbered(one.of) && !promises.every((words) => other.label.toLowerCase().includes(words.toLowerCase())));
