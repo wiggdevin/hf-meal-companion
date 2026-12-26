@@ -16,7 +16,7 @@ export default function RefundPolicy() {
     <Section title="How to ask">
       <OwnerText>[The support address, what to write, and how soon an answer comes.]</OwnerText></Section>
     <Section title="What happens to your membership">
-      <p className={BODY}>After a full refund, or while a payment is disputed with your bank, the paid features are off.</p>
+      <p className={BODY}>After a full refund, or while a payment is disputed in full with your bank, the paid features are off.</p>
       <p className={BODY}>If you cancel, the paid features stay on until the end of the time you have paid for.</p>
       <p className={BODY}>If a renewal payment fails, they stay on for seven days, so that you can update how you pay.</p>
       <p className={BODY}>The free part of the app, and everything you have logged, stays as it is.</p></Section>

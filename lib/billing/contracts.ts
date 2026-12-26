@@ -99,6 +99,8 @@ export type ProviderMovement = {
   subscriptionRef: string | null;
   /** The provider object behind the movement: the charge, refund, dispute or payout. */
   sourceRef: string | null;
+  /** The charge this money belongs to: itself for a charge, the one given back for a refund or dispute, else null. */
+  chargeRef: string | null;
   grossMinor: number;
   feeMinor: number;
   taxMinor: number;

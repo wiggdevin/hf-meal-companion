@@ -138,6 +138,7 @@ begin
     'social_metric_consents', 'social_accounts', 'billing_checkouts', 'billing_entitlements',
     'campaign_signups',
     'email_deliveries',
+    'partner_referrals',
     'household_members'
   ] loop
     if to_regclass('public.' || t) is not null then
