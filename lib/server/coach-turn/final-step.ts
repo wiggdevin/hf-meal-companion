@@ -26,7 +26,7 @@ import { scanReply, type ModelEnv, type ModelState } from "@/lib/server/coach-tu
 import { validatedBlocks } from "@/lib/server/coach-turn/outcome";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { judgeUnderRules, needsStamp } from "@/lib/server/rules-stamp";
-import { claimsPlanChange } from "@/lib/server/coach-turn/plan-claim";
+import { claimsPlanChange, hasWorkout, mayMeanThePlan } from "@/lib/server/coach-turn/plan-claim";
 import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-turn/skip-gate";
 
 export const RECIPE_WIDGET_NO_WRITE = "Nothing was logged or changed from here. Tap Log it on a recipe to log it.";
@@ -131,7 +131,8 @@ export async function settleFinalStep(
   if (recipeWidget && claimsAnyWrite) { state.actionClarifications = [...state.actionClarifications, RECIPE_WIDGET_NO_WRITE]; state.replyClaimDropped = true; }
   const verdict = !actions.length && !recipeWidget
     ? await beforeDeadline(() => (deps.verifyReply ?? verifyReply)({ reply, actions, toolResults: state.toolCalls }, { userId }), replyDeadlineAt) : null;
-  const claimFlagged = verdict !== null && ((verdict === LATE ? heuristic(reply, actions) : verdict.flagged) || claimsPlanChange(reply, req.text, req.trainingPlan));
+  const planClaimed = claimsPlanChange(reply, req.text, req.trainingPlan) && (!hasWorkout(reply, req.text) || (!state.claimCorrectionRequested && mayMeanThePlan(reply, req.text, req.trainingPlan)));
+  const claimFlagged = verdict !== null && ((verdict === LATE ? heuristic(reply, actions) : verdict.flagged) || planClaimed);
   if (state.claimCorrectionRequested) { state.claimWithoutAction = !state.actionClarifications.length && claimFlagged; return "done"; }
   if (!state.actionClarifications.length && claimFlagged) {
     if (round < TURN_LIMITS.maxToolCalls) {
