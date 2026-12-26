@@ -57,6 +57,12 @@ begin
     grant select, insert (feedback_id, category, status, priority), update (category, status, priority), delete
       on table public.support_cases to service_role;
   end if;
+  -- 20270201090100: the same for email.
+  if to_regclass('public.email_deliveries') is not null then
+    revoke all on table public.email_deliveries, public.email_suppressions from service_role;
+    grant select, insert, update on table public.email_deliveries, public.email_suppressions to service_role;
+    grant delete on table public.email_deliveries to service_role;
+  end if;
   if exists (select 1 from pg_namespace where nspname = 'social') then
     grant usage on schema social to service_role;
     grant select, insert, update, delete on all tables in schema social to service_role;
@@ -116,7 +122,8 @@ begin
     'training_import_link_requests', 'training_import_links', 'training_routines', 'workout_tracks',
     'health_workouts', 'training_sessions', 'manual_sleep_logs', 'dynamic_nutrition_preferences', 'agent_connectors',
     'social_metric_consents', 'social_accounts', 'billing_checkouts', 'billing_entitlements',
-    'campaign_signups'
+    'campaign_signups',
+    'email_deliveries'
   ] loop
     if to_regclass('public.' || t) is not null then
       execute format('delete from %I where user_id = $1', t) using p_user_id;
