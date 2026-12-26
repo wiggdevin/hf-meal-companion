@@ -18,6 +18,7 @@ vi.mock("@supabase/ssr", async (orig) => ({
 import PricingPage from "@/app/pricing/page";
 import Pricing from "@/components/billing/Pricing";
 import { isAuthExempt } from "@/components/AuthGate";
+import { bindAccount, currentAccountOrNull, unbindAccount } from "@/lib/device/account";
 import { safePath } from "@/lib/supabase/client";
 import middleware from "@/middleware";
 
@@ -38,6 +39,7 @@ const sent = (n: number) => {
 const page = async (query: Record<string, string> = {}) => render(await PricingPage({ searchParams: Promise.resolve(query) }));
 
 beforeEach(() => {
+  unbindAccount();
   session(USER); fetchMock.mockReset().mockResolvedValue(answer(200, { url: PAY })); assign.mockReset();
   vi.stubGlobal("fetch", fetchMock);
   vi.stubGlobal("location", { ...window.location, href: "https://app.test/pricing", assign });
@@ -85,6 +87,20 @@ describe("the purchase", () => {
     expect(JSON.stringify(fetchMock.mock.calls)).not.toContain(EMAIL);
     expect(assign.mock.calls).toEqual([[PAY]]);
     expect(buyButton().disabled).toBe(true);
+  });
+
+  it("binds the account for the call only, and keeps one that the app has bound", async () => {
+    render(<Pricing available chosen />); await press();
+    expect([sent(0).headers.get("x-smc-account"), currentAccountOrNull()]).toEqual([USER, null]);
+    cleanup(); const app = bindAccount(USER);
+    render(<Pricing available chosen />); await press();
+    expect([fetchMock.mock.calls.length, currentAccountOrNull()]).toEqual([2, app]);
+  });
+
+  it("does not buy for another account than the one that the app has open", async () => {
+    bindAccount("22222222-2222-4222-8222-222222222222");
+    render(<Pricing available chosen />); await press();
+    expect(fetchMock).not.toHaveBeenCalled(); expect(screen.getByRole("alert")).toBeTruthy();
   });
 
   it("sends a signed-out visitor through sign-in and back to the purchase, without a request", async () => {
