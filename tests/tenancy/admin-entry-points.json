@@ -573,5 +573,13 @@
   "lib/server/business/funnel.ts": {
     "test": "tests/tenancy/admin-ops-funnel.test.ts",
     "via": "@/app/api/ops/v1/funnel/route"
+  },
+  "app/api/jobs/billing-reconcile/route.ts": {
+    "test": "tests/tenancy/admin-billing-reconcile.test.ts",
+    "via": "@/app/api/jobs/billing-reconcile/route"
+  },
+  "lib/server/billing/ledger.ts": {
+    "test": "tests/tenancy/admin-billing-reconcile.test.ts",
+    "via": "@/app/api/jobs/billing-reconcile/route"
   }
 }
