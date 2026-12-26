@@ -115,6 +115,11 @@ export interface BillingProvider {
   retrieve(subscriptionRef: string): Promise<ProviderSubscription>;
   /** Ends the subscription now, with no later renewal. One that has already ended is returned as it is. */
   cancel(subscriptionRef: string, idempotencyKey: string): Promise<ProviderSubscription>;
+  /**
+   * The payment behind the subscription's newest invoice, as an `objectRef` for `movements`. Null while that
+   * invoice has no successful payment: not paid yet, failed, or nothing to pay.
+   */
+  currentPayment(subscriptionRef: string): Promise<string | null>;
   /** One page of movements. Pass `nextCursor` back with the same query until it is null. */
   movements(query: MovementQuery, cursor?: string): Promise<{
     movements: readonly ProviderMovement[];

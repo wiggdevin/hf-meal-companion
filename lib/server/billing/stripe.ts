@@ -253,6 +253,14 @@ export function createStripeProvider({ client: stripe, webhookSecret, origin, li
       if (after.endedAt === null) throw refused ?? new BillingProviderError("not_cancelled");
       return after;
     }),
+    currentPayment: (ref) => guarded(async () => {
+      const invoice = idOf((await stripe.subscriptions.retrieve(ref)).latest_invoice);
+      if (invoice === null) return null;
+      const paid = await stripe.invoicePayments.list({ invoice, status: "paid", expand: ["data.payment.payment_intent"], limit: 1 });
+      const payment = paid.data[0]?.payment;
+      const intent = payment?.payment_intent;
+      return idOf(typeof intent === "object" ? intent.latest_charge : payment?.charge);
+    }),
     movements: (query, cursor) => guarded(() => movements(query, cursor)),
     verifyEvent(raw, signature) {
       try {

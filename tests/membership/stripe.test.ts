@@ -150,6 +150,25 @@ describe("subscriptions", () => {
   });
 });
 
+describe("the current payment", () => {
+  const of = (payment: object | null, latest: string | null = "in_1") => setup({
+    "GET subscriptions/sub_1": { id: "sub_1", object: "subscription", latest_invoice: latest },
+    "GET invoice_payments": listOf(payment === null ? [] : [{ id: "inpay_1", object: "invoice_payment", payment }]),
+  });
+
+  it("is the charge that paid the newest invoice", async () => {
+    const { provider, calls } = of({ type: "payment_intent", payment_intent: { id: "pi_1", object: "payment_intent", latest_charge: "ch_1" } });
+    expect(await provider.currentPayment("sub_1")).toBe("ch_1");
+    expect([calls[1].query.get("invoice"), calls[1].query.get("status")]).toEqual(["in_1", "paid"]);
+    expect(await of({ type: "charge", charge: "ch_2" }).provider.currentPayment("sub_1")).toBe("ch_2");
+  });
+
+  it("is null while there is no invoice or no successful payment", async () => {
+    expect(await of(null).provider.currentPayment("sub_1")).toBeNull();
+    expect(await of(null, null).provider.currentPayment("sub_1")).toBeNull();
+  });
+});
+
 describe("money movements", () => {
   const charge = { id: "ch_1", object: "charge", customer: "cus_1", payment_intent: "pi_1", balance_transaction: "txn_1" };
   const refund = { id: "re_1", object: "refund", charge: "ch_1", balance_transaction: "txn_2", failure_balance_transaction: null };
