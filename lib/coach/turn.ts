@@ -4,7 +4,7 @@ import { coachActionSchema, type CoachActionInput } from "@/lib/coach/actions";
 import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import type { ComposedMeal } from "@/lib/coach/compose";
 import { COACH_REGISTRY } from "@/lib/coach/registry";
-import { memoryParseSchema } from "@/lib/coach/memory";
+import { learnParseSchema } from "@/lib/coach/learn";
 
 export { turnStepCandidate, turnStepProviderSchema, turnStepWireSchema, turnStepWireSchemaFor, type WireTurnStep } from "@/lib/coach/wire";
 export type ToolCall = { name: string; args: unknown };
@@ -40,7 +40,7 @@ export const turnStepSchema: z.ZodType<TurnStep> = z.discriminatedUnion("kind", 
     suggestions: z.array(z.object({
       name: z.string().min(1).max(120), foodRefId: z.uuid().nullable().optional(), grams: z.number().positive().max(2000).nullable().optional(),
     })).max(8).optional(),
-    actions: z.array(coachActionSchema).max(3).optional(), memory: memoryParseSchema.optional(),
+    actions: z.array(coachActionSchema).max(3).optional(), memory: learnParseSchema.optional(),
   }),
   z.object({ kind: z.literal("abort"), reason: z.string().min(1).max(200) }),
 ]);

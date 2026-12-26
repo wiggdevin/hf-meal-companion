@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { actionSpecFor, coachActionWireSchemaFor, flatCoachActionSchema, providerActionSchema } from "@/lib/coach/actions";
 import { turnStepSchema, type TurnStep } from "@/lib/coach/turn";
-import { memoryParseSchema, memoryWireSchema } from "@/lib/coach/memory";
+import { learnParseSchema, learnWireSchema } from "@/lib/coach/learn";
 
 const callShape = z.object({ name: z.string().max(64), args: z.unknown() });
 const suggestionShape = z.object({
@@ -19,7 +19,7 @@ const flatTurnStep = z.object({
   actions: z.array(flatCoachActionSchema).max(3).optional(),
   suggestions: z.array(suggestionShape).max(8).optional(),
   text: z.string().max(4000).optional(),
-  memory: memoryParseSchema.optional(),
+  memory: learnParseSchema.optional(),
   reason: z.string().optional(),
 });
 
@@ -29,7 +29,7 @@ export const turnStepProviderSchema = z.object({
   actions: z.array(providerActionSchema).max(3),
   suggestions: z.array(suggestionShape).max(8),
   text: z.string().max(4000),
-  memory: memoryWireSchema,
+  memory: learnWireSchema,
   reason: z.string().max(200),
 });
 

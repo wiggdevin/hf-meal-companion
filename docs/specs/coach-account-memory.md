@@ -35,12 +35,49 @@ that cut is met.
 2. **It never holds a number the app already owns**: calories, macros, body weight. Those live in the
    target revision and the profile.
 3. **It keeps only what the person said.** The model must quote the words it learned from, and the
-   server keeps the fact only when those words are in the message of this turn and the fact shares a
-   word with them. This check does not depend on the model.
+   server (`lib/coach/learn.ts`) finds the clause of this turn's message that holds them. It keeps the
+   fact only when that clause has every word and number of the fact, in the same sense (yes or no). The
+   clause must be about the person: not a wife's taste, a story, a question, a wish, something that is
+   over, or a plan for one day. For an answer of up to six words, the coach's last question counts too,
+   when it asks about the person's habits and offers nothing. None of this depends on the model, and
+   only a chat that shows the line under the reply learns (`showsMemory`).
+   A clause about a food is refused under every topic when it names a reaction or a food that they cut
+   ("I get hives from strawberries" as `health`). Of a goal, a wish is asked about ("I want to eat less sugar").
+   An allergy or a diet that the message tells of this person never passes in silence: the saved reply
+   says that it belongs in the food rules, unless the reply itself says where it goes, or everything the
+   message tells is held already: by the food rules, by a card or by an Avoid action of the same turn
+   (`lib/server/coach-turn/rules-held.ts`). A diet holds no allergy: "vegan" does not answer for "allergic
+   to eggs". Two readers find what the message tells: a list of the common ways to say it
+   (`lib/coach/rule-told.ts`), and the model, which points at the words with a line `rule||<quote>` in
+   `memory`. Such a line stores nothing.
+   "I can't have eggs or kiwi" beside a rule for eggs still gets it. A message with a photo, and an answer
+   that comes without the model, do not go through this check. An answer that
+   ran out of time, or that was asked for again, keeps nothing.
 4. **It is data, never an instruction.** One line of at most 140 characters, no links, no control
    or invisible characters, and no order to the coach ("ignore the food rules", "you must …").
-5. **Ask first** when the model marks the fact as health or people, or when a word list finds it in
-   the fact or the quote. Either one is enough.
+   A taste that a card or a list mark of the same turn keeps is not kept twice. Nothing is removed unless
+   the person asks to forget it or says "I no longer …", and every word they use for it is in that fact.
+   "Forget that" alone means the newest one. A new fact replaces an older one only when they say that
+   something changed ("now", "instead"), both start with the same word and both fix the same kind of thing
+   (a time, a day, a place, a food); else it comes next to it. A reply that
+   promises to remember something that was not kept says so in the saved message; its answer stays. The
+   text that streams in before that can still show the promise for a moment.
+5. **Ask first, unless it is plain.** A fact is kept without a question only when all of this holds:
+   - the clause is on the list of plain statements (`PLAIN` in `learn-words.ts`): a habit ("I train …", "I
+     eat …"), a taste, a home, a job, a budget, a goal, or how the coach should answer every time;
+   - every word after the verb is on a list too (`USUAL`): a time, a day, a number, how often, a usual
+     place, a kind of training. "I walk on crutches", "I live in my car" and "I have 2 meals left" hold a
+     word that is not on it. Only the food of a taste, or of what they eat every day, can be any word. What they
+     drink and how they sleep are always asked about;
+   - the fact leaves out no word of it except small ones ("really", "usually");
+   - every other sentence of the message is a plain statement too, a question, an order or a filler, and
+     none of them is about today, unless the fact says how often or is a taste, a home or a job;
+   - the coach's last question was not about today and offered nothing to choose from;
+   - it is not about health, belief or another person, by the model's topic or by a word list.
+
+   Everything else that rule 3 lets through is asked about. The list says what is plain, not what is
+   doubtful, so a sentence that nobody thought of leads to a question and not to a wrong fact. Passwords
+   and words of self-harm are never kept and never asked about.
 6. **What is shown is what is stored.** The database writes on the coach's message what became of
    each fact and in which words, in the same transaction. The line in the chat is built from that,
    not from the model.
@@ -70,8 +107,8 @@ guesses. A row exists only after **Keep** or **Not right**; the second holds the
 2. The word list and the route: read, add, edit, delete, delete all, off switch.
 3. The coach reads the memory; the privacy notice and `docs/ai-data-handling.md` say so.
 4. The Settings page.
-5. The coach learns: the quote check, the line in the chat, Undo, ask first, forget. The per-chat
-   `memory` of today ends here. The check of a meal log after the reply rewrites `tool_calls`
+5. The coach learns: the line in the chat with Undo and ask first, then the quote check and forget. The
+   per-chat `memory` ends here: it is no longer sent or written, and goes with its chat. The check of a meal log after the reply rewrites `tool_calls`
    (`startPersistedCoachSanity`), so the turn must hand it the saved ones, with `memory`.
 6. Patterns from the logs.
 

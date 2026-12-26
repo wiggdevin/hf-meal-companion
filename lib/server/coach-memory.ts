@@ -1,7 +1,7 @@
 /** The coach's memory of a person: the one place that reads and writes it (docs/specs/coach-account-memory.md). */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { checkFact, FACT_TOPICS, FACTS_MAX, MEMORY_STATUSES, type CoachFact, type CoachMemory, type FactBasis, type FactTopic, type MemoryChange, type MemoryStatus } from "@/lib/coach/account-memory";
+import { checkFact, FACT_TOPICS, FACTS_MAX, MEMORY_STATUSES, type CoachFact, type CoachMemory, type FactBasis, type FactTopic, type MemoryChange, type MemoryOp, type MemoryStatus } from "@/lib/coach/account-memory";
 import { HttpError } from "@/lib/server/auth";
 import { ok, lowerUuidSchema } from "@/lib/server/training-shared";
 
@@ -17,8 +17,6 @@ export const memoryChangeSchema: z.ZodType<MemoryChange> = z.discriminatedUnion(
   z.strictObject({ op: z.literal("clear") }),
   z.strictObject({ op: z.literal("learning"), on: z.boolean() }),
 ]);
-type FactWords = { topic: FactTopic; body: string; basis: FactBasis };
-export type MemoryOp = ({ op: "add"; id: string } & FactWords) | ({ op: "replace"; id: string; rev: number } & FactWords) | { op: "remove" | "undo"; id: string; rev: number };
 const answerSchema = z.array(z.object({ status: z.enum(MEMORY_STATUSES) }));
 
 type FactRow = { id: string; topic: FactTopic; body: string; basis: FactBasis; learned_at: string; rev: number };

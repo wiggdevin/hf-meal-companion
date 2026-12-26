@@ -16,6 +16,7 @@ import { changesPlan } from "@/lib/coach/training-plan";
 import { runDirectBlockTool } from "@/lib/coach/blocks";
 import { hydrateComparison } from "@/lib/coach/blocks/hydrate-comparison";
 import { INVALID_ARGS_PREFIX } from "@/lib/coach/dispatch";
+import { learnFrom, NOTHING_LEARNED, withoutMemoryClaims } from "@/lib/coach/learn";
 import { isGenericRefusal, needsRefusalCorrection, REFUSAL_CORRECTION } from "@/lib/coach/refusal-guard";
 import { loggedFoodIdentities, type LoggedIdentities } from "@/lib/coach/reply-check";
 import { plannedMealTitles } from "@/lib/coach/plan-report";
@@ -90,6 +91,9 @@ export async function settleFinalStep(
     && (state.toolCalls.every((c) => c.name === "suggest_options") || isGenericRefusal(finalStep.text))) {
     finalStep.text = state.suggestMessage;
   }
+  // Only an answer that is final keeps what it learned: a second try and one that comes too late keep nothing.
+  const learned = env.memory ? learnFrom(finalStep.memory, { message: turn.question, lastCoach: env.lastCoachMessage ?? null, facts: env.memory }, newId) : NOTHING_LEARNED;
+  state.learned = NOTHING_LEARNED;
   const groundStarted = Date.now(), pendingActions = askedFor(finalStep.actions ?? [], kit.blocks.today);
   let resolveGroundedLogged!: (value: LoggedIdentities) => void;
   const groundedLogged = new Promise<LoggedIdentities>((resolve) => { resolveGroundedLogged = resolve; });
@@ -167,12 +171,14 @@ export async function settleFinalStep(
   }
   if (skips.dropped && (claimsSkip(reply) || claimsAction(reply))) state.replyClaimDropped = true;
   if (recipeWidget && claimsAnyWrite) { state.actionClarifications = [...state.actionClarifications, RECIPE_WIDGET_NO_WRITE]; state.replyClaimDropped = true; }
-  const verdict = !actions.length && !recipeWidget
-    ? await beforeDeadline(() => (deps.verifyReply ?? verifyReply)({ reply, actions, toolResults: state.toolCalls }, { userId }), replyDeadlineAt) : null;
-  const noSuchCard = promisesCard(reply, env.lastCoachMessage ?? null) && !mayPropose(turn.question);
-  const planClaimed = claimsPlanChange(reply, turn.question, req.trainingPlan) && (!hasWorkout(reply, turn.question) || (!state.claimCorrectionRequested && mayMeanThePlan(reply, turn.question, req.trainingPlan)));
-  const claimFlagged = verdict !== null && ((verdict === LATE ? heuristic(reply, actions) : verdict.flagged) || noSuchCard || planClaimed);
-  if (state.claimCorrectionRequested) { state.claimWithoutAction = !state.actionClarifications.length && claimFlagged; return "done"; }
+  // "Removed." about a fact is no claim to have changed a meal.
+  const claimed = withoutMemoryClaims(reply, learned, turn.question);
+  const verdict = !actions.length && !recipeWidget && claimed.trim()
+    ? await beforeDeadline(() => (deps.verifyReply ?? verifyReply)({ reply: claimed, actions, toolResults: state.toolCalls }, { userId }), replyDeadlineAt) : null;
+  const noSuchCard = promisesCard(claimed, env.lastCoachMessage ?? null) && !mayPropose(turn.question);
+  const planClaimed = claimsPlanChange(claimed, turn.question, req.trainingPlan) && (!hasWorkout(claimed, turn.question) || (!state.claimCorrectionRequested && mayMeanThePlan(claimed, turn.question, req.trainingPlan)));
+  const claimFlagged = verdict !== null && ((verdict === LATE ? heuristic(claimed, actions) : verdict.flagged) || noSuchCard || planClaimed);
+  if (state.claimCorrectionRequested) { state.learned = learned; state.claimWithoutAction = !state.actionClarifications.length && claimFlagged; return "done"; }
   if (!state.actionClarifications.length && claimFlagged) {
     if (round < TURN_LIMITS.maxToolCalls) {
       state.claimCorrectionRequested = true;
@@ -187,5 +193,6 @@ export async function settleFinalStep(
     state.transcript.push("SYSTEM: Your reply refers to a chart or breakdown but no block came with it; reply again with the block, or without that reference.");
     return "retry";
   }
+  state.learned = learned;
   return "done";
 }

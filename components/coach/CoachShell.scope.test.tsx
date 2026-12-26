@@ -24,7 +24,7 @@ describe("CoachShell turn scope", () => {
     mocks.postTurn.mockReturnValue(new Promise(() => {})); mocks.postAttachmentTurn.mockReturnValue(new Promise(() => {}));
     mount(scope); send("Move lunch to 1 pm");
     await waitFor(() => expect(mocks.postTurn).toHaveBeenCalledTimes(1));
-    expect(mocks.postTurn.mock.calls[0][0]).toMatchObject({ text: "Move lunch to 1 pm", scope }); cleanup();
+    expect(mocks.postTurn.mock.calls[0][0]).toMatchObject({ text: "Move lunch to 1 pm", scope, showsMemory: true }); cleanup();
     mount(scope); fireEvent.click(screen.getByRole("button", { name: "Attach" }));
     await waitFor(() => expect(mocks.postAttachmentTurn).toHaveBeenCalledTimes(1));
     expect(mocks.postAttachmentTurn.mock.calls[0][0]).toMatchObject({ attachment: cap, scope }); cleanup();
