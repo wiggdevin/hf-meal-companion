@@ -1,11 +1,9 @@
-"use client";
-
 import Link from "next/link";
 import CardFrame from "@/components/ui/CardFrame";
 import PageTitle from "@/components/ui/PageTitle";
 import Tag from "@/components/ui/Tag";
 import { PROCESSORS } from "@/components/settings/ProcessorsSection";
-import { DELETED_ITEMS } from "@/components/settings/DeleteAccountCard";
+import { DELETED_ITEMS } from "@/components/settings/deleted-items";
 import { APP_NAME } from "@/lib/brand";
 import { Kit, Wordmark } from "@/components/jados/Kit";
 

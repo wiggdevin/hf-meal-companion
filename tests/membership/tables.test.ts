@@ -255,7 +255,7 @@ describe.skipIf(!HAS_DB)("the down migration", () => {
     const empty = `delete from public.billing_transactions; delete from public.billing_events;
       delete from public.billing_subscriptions; delete from public.billing_customers;`;
     refused("billing_reconciliation", `${empty} insert into public.billing_reconciliation
-      (period_start, period_end, currency, expected_minor) values ('${T1}', '${T2}', 'USD', 0);`);
+      (provider, mode, period_start, period_end, currency, expected_minor) values ('fake', 'test', '${T1}', '${T2}', 'USD', 0);`);
     refused("billing_entitlements", `${empty} delete from public.billing_reconciliation; insert into public.billing_entitlements
       (user_id, feature, source_ref, mode, source_kind, valid_from)
       values ('${users[0]}', 'advanced_reports', '${randomUUID()}', 'test', 'grant', '${T1}');`)

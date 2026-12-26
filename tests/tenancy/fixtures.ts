@@ -71,6 +71,8 @@ const DEFS: Record<string, Def> = {
     expires_at: TS }), { price_ref: "touched" }),
   billing_entitlements: key(() => ({ feature: "advanced_reports", source_ref: uid() }),
     { mode: "test", source_kind: "grant", valid_from: TS }, { valid_until: TS41 }),
+  campaign_signups: key(() => ({}), { campaign_ref: `campaign_${"a".repeat(32)}` }, { campaign_ref: `campaign_${"b".repeat(32)}` }),
+  email_deliveries: id(() => ({ template: "payment_failed", notice_key: uid(), state: "sent", lease_until: TS }), { error_code: "touched" }),
   capture_attempts: key(() => ({ purpose: "tenancy", input_hash: hex() }),
     () => ({ claim_id: uid(), state: "pending" }), { updated_at: nowIso() }),
   change_log: key(() => ({ seq: randSeq() }), { entity: "water_log", entity_key: "tenancy", rev: 1, op: "create" }, { rev: 2 }),
@@ -84,6 +86,8 @@ const DEFS: Record<string, Def> = {
   }, { kind: "log_water" }),
   coach_action_receipts: id(() => ({ action_id: uid(), kind: "log_meal", op_id: uid(), entity: "log_entries",
     entity_id: uid(), source_check: "none", applied: {} }), { source_check: "match" }),
+  support_cases: raw(async (t, o) => mk(t, { feedback_id: await par("feedback", o) },
+    { category: "billing", status: "open", priority: "normal" }, { priority: "urgent" })),
   taste_chip_receipts: id((o) => tasteRow(o), { added_dislikes: [] }),
   taste_dislike_removals: id(() => ({ action_id: uid(), key: "t:bitter", removed: true, settings_rev: 1 }), { key: "t:soft" }),
   taste_chip_holds: raw(async (t, o) => {

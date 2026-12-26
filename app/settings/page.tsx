@@ -17,6 +17,7 @@ import SignOutCard from "@/components/settings/SignOutCard";
 import HealthConnectionsSection from "@/components/settings/HealthConnectionsSection";
 import AiConnectorsSection from "@/components/settings/AiConnectorsSection";
 import MacroList from "@/components/settings/MacroList";
+import MembershipCard from "@/components/settings/MembershipCard";
 import ProteinLockCard from "@/components/settings/ProteinLockCard";
 import ScheduleSection from "@/components/settings/ScheduleSection";
 import PageTitle from "@/components/ui/PageTitle";
@@ -135,6 +136,7 @@ export default function SettingsPage() {
       <ScheduleSection shiftMinutes={settings.shiftMinutes} slotTimes={settings.slotTimes} timeZone={settings.timeZone}
         mealsPerDay={settings.mealsPerDay} activeTargetProfile={settings.activeTargetProfile} store={store}
         onMealsPerDayChange={setMealsPerDay} onShiftChange={setShiftMinutes} onSlotTimeChange={setSlotTime} />
+      <MembershipCard />
       <DataAccountSection><ExportCard /><SyncStatus /><FeedbackCard /><SignOutCard /><DeleteAccountCard /></DataAccountSection>
       <ProcessorsSection />
     </main>
