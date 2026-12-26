@@ -2,18 +2,21 @@
  * Reads what Dash wrote on a generated card, for the food check. A chat reply may skip a word that names no known food; a card may not:
  * each word is a plain one (`plain-words.ts`), or it belongs to a food that is looked up, or the card is not shown.
  */
-import { CUISINES, DISH_SHAPES, isPlainWord } from "@/lib/coach/plain-words";
+import { CUISINES, DISH_SHAPES, isFoodToo, isPlainWord } from "@/lib/coach/plain-words";
 import { lexiconSpans } from "@/lib/coach/reply-mentions";
 
 /** What one card says: the words that Dash wrote, and the names on a planned meal, which the plan has checked food by food. */
 export type CardTexts = { said: string[]; planned: string[] };
-/** A piece of text between two punctuation marks: the foods of the word list in it, and the places of words that nobody knows yet. */
-export type CardLine = { tokens: string[]; foods: string[]; open: number[] };
+/**
+ * A piece of text between two punctuation marks: the foods of the word list in it, the places of words that nobody knows yet, its everyday
+ * words, and those of them that are a food too ("sugar").
+ */
+export type CardLine = { tokens: string[]; foods: string[]; open: number[]; plain: string[]; also: string[] };
 
 /** Short names that a word search cannot find. */
 const SHORT_NAMES: Readonly<Record<string, string>> = {
   pb: "peanut butter", pbj: "peanut butter", pbjs: "peanut butter", oj: "orange juice",
-  blt: "bacon sandwich", blts: "bacon sandwich", evoo: "olive oil",
+  blt: "bacon sandwich", blts: "bacon sandwich", evoo: "olive oil", alcoholic: "alcohol", spirits: "alcohol",
 };
 const LIFTS = "squat|bench|deadlift|press|lift|clean|snatch|jerk|row|run|race|ride|swim|mile|marathon|\\d+ ?k|\\d+ ?rm|strength|training";
 const RECORD = "new|(?:beat|chase|chasing|hit|hitting|set|towards?) (?:a|another|my|the|your)";
@@ -22,7 +25,7 @@ const SOON = "again|in|last|next|soon|this|today|tomorrow|tonight|yesterday|yet"
 const NOT_A_FOOD: readonly [RegExp, string][] = [
   [new RegExp(`(?<!\\b(?:pre|post) )\\b(${LIFTS}) pbs?\\b`, "g"), "$1"],
   [new RegExp(`(?<=\\b(?:${RECORD}) )pbs?\\b(?! (?!(?:${SOON})\\b|(?:at|for|in|on) (?:my |the |your )?(?:${LIFTS})(?:e?s)?\\b))`, "g"), " "],
-  [/\bblood sugar\b/g, " "], [/\bvo2 ?max\b/g, " "],
+  [/\b(good|great|high|low|(?:boost|keep|lift|raise)(?:ed|ing|s)? (?:my|our|the|their|your)) spirits\b/g, "$1"], [/\bblood sugar\b/g, " "], [/\bvo2 ?max\b/g, " "],
   
   [/(?<!\b(?:a|add|an|another|drink|have|of|one|sip|some|the|with|your) )\b(?:boost|ensure) (?=(?:energy|enough|fib(?:er|re)|hydration|it|my|protein|recovery|sleep|steps|that|the|this|you|your)\b(?! (?:drink|shake)))/g, " "],
   [/\broast (?=(?:a|it|some|the|them|your) )/g, " "],
@@ -59,13 +62,16 @@ const UNITS = "k|x|g|kg|mg|lbs?|oz|ml|l|km|mi|m|cm|in|ft|am|pm|h|hrs?|mins?|s|se
 const NUMBER = new RegExp(`(?<![a-z\\d])x?\\d+(?:[.,:/x×]\\d+)*(?:${UNITS})?(?![a-z\\d])`, "g");
 const EMOJI = new Set("👍👎👏🙌🙏👋👉👇💪✅☑✔❌✖⭐🌟✨🎯🔥🏆🥇🎉🎊❤💚💙💛🧡💜🙂😀😃😄😁😊😉😎🤔😴💤🏃🚶🚴🏊🧘⚽🏀🎾🥾🛌🛒🗓📅📆⏰⏱⏳📈📉📊📋📝💡🔁🔄➡⬅⬆⬇☀🌙🌅🌧❄💧🩹😌🏋♀♂");
 
+const FREE_OF = /[a-z]+-free\b|\b(?:alcohol|caffeine|dairy|egg|fat|gluten|grain|lactose|meat|nut|peanut|soy|sugar|wheat) free\b(?![ -]range)/g;
+const fold = (value: string) => value.replace(/[\u2018\u2019\u02bc\u00b4`]/g, "'").replace(/[\u2010-\u2015\u2212]/g, "-")
+  .normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
 /** The text in plain letters, cut at its punctuation. `clear` is false when some of it cannot be read as words: "M&Ms", "V8", "🥜", "花生". */
 export function readText(text: string): { clauses: string[]; clear: boolean } {
-  let said = text.replace(/[\u2018\u2019\u02bc\u00b4`]/g, "'").replace(/[\u2010-\u2015\u2212]/g, "-")
-    .normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  let said = fold(text)
     .replace(/\bpb ?(?:&|\+|and|n|'n'?) ?js?\b/g, "peanut butter").replace(/&| '?n'? /g, " and ")
     .replace(/\bw\/o\b/g, "without").replace(/\bw\/ ?/g, "with ")
-    .replace(/[a-z]+-free\b|\b(?:alcohol|caffeine|dairy|egg|fat|gluten|grain|lactose|meat|nut|peanut|soy|sugar|wheat) free\b(?![ -]range)/g, " ")
+    .replace(FREE_OF, " ").replace(/\b(?:low|lower|no|reduced|zero)-(?:alcohol|salt|sugar)\b|\bnon[ -]?alcoholic\b/g, " ")
     .replace(/-/g, " ").replace(/\s+/g, " ").trim();
   for (const [phrase, instead] of NOT_A_FOOD) said = said.replace(phrase, instead);
   const disguised = DISGUISED.test(said.replace(/ +/g, " "));
@@ -94,10 +100,12 @@ export function cardLines(text: string, checked: readonly string[]): CardLine[] 
     const spans = lexiconSpans(tokens).filter((span) => !held.some(({ from, through }) => from <= span.from && through >= span.through));
     const rest = tokens.flatMap((_, i) => inside(i, held) || inside(i, spans) ? [] : [i]);
     const products = rest.filter((i) => isProduct(tokens, i));
-    const unknown = rest.filter((i) => !products.includes(i) && !CUISINES.has(tokens[i]) && !isPlainWord(tokens[i]));
+    const also = rest.filter((i) => !products.includes(i) && isFoodToo(tokens[i]));
+    const unknown = rest.filter((i) => !products.includes(i) && !also.includes(i) && !CUISINES.has(tokens[i]) && !isPlainWord(tokens[i]));
     const onADish = rest.length < tokens.length || products.length > 0 || unknown.length > 0 || tokens.some((w) => DISH_SHAPES.has(w));
     return { tokens, foods: [...spans.map((span) => span.name), ...products.map((i) => `${tokens[i - 1]} ${tokens[i]}`)],
-      open: rest.filter((i) => unknown.includes(i) || (onADish && CUISINES.has(tokens[i]))) };
+      open: rest.filter((i) => unknown.includes(i) || (onADish && CUISINES.has(tokens[i]))),
+      plain: rest.filter((i) => !unknown.includes(i)).map((i) => tokens[i]), also: also.map((i) => tokens[i]) };
   });
 }
 
@@ -106,4 +114,19 @@ export function namesAround({ tokens }: CardLine, at: number): string[] {
   const joins = (w: string) => /^(?:a|an|the|and|or|with|of|for|to|in|on|your|my|some|is|are)$/.test(w);
   return [2, 3].flatMap((n) => Array.from({ length: n }, (_, back) => tokens.slice(Math.max(0, at - back), at - back + n))
     .filter((gram) => gram.length === n && !joins(gram[0]) && !joins(gram[n - 1])).map((gram) => gram.join(" ")));
+}
+
+/** What a word like "salty" says about a food. */
+const TASTES: Readonly<Record<string, string>> = { alcoholic: "alcohol", salted: "salt", salty: "salt", sugared: "sugar", sugary: "sugar" };
+/** A name or a text as somebody says it, with its numbers, so that both sides read the same: "Grab & Go Mix", "5-Hour Energy", "7UP". */
+export const spoken = (value: string): string => fold(value).replace(/[&+]| '?n'? /g, " and ").replace(/'/g, "").replace(/(\d)(?=[a-z])|([a-z])(?=\d)/g, "$1$2 ")
+  .split(/[^a-z0-9]+/).filter(Boolean).map((word) => TASTES[word] ?? word).join(" ");
+/** A name by itself, also a short one: "BLT" is the bacon sandwich that a line reads it as. */
+export const spokenName = (name: string): string => SHORT_NAMES[spoken(name)] ?? spoken(name);
+
+/** Every name of two words and more that stands in a text, up to the length of the longest known one. */
+export function spokenNames(text: string, known: ReadonlySet<string>): string[] {
+  const tokens = spoken(text).split(" "), longest = Math.min(tokens.length, [...known].reduce((most, name) => Math.max(most, name.split(" ").length), 0));
+  return Array.from({ length: Math.max(0, longest - 1) }, (_, i) => i + 2)
+    .flatMap((n) => Array.from({ length: tokens.length - n + 1 }, (_, from) => tokens.slice(from, from + n).join(" ")));
 }

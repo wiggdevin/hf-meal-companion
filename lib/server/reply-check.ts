@@ -3,16 +3,17 @@
  * and account hard rules (legacy lists + confirmed profile rules). Incomplete scans fail closed.
  */
 import { withoutListMarkConfirmations } from "@/lib/coach/list-mark-confirmation";
-import { cardLines, namesAround, readText, type CardLine, type CardTexts } from "@/lib/coach/card-words";
+import { cardLines, namesAround, readText, spoken, spokenName, spokenNames, type CardLine, type CardTexts } from "@/lib/coach/card-words";
 import { withoutLogConfirmations } from "@/lib/coach/log-confirmation";
 import { foodEvidenceFor } from "@/lib/coach/food-evidence";
+import { catalogFoodNames } from "@/lib/coach/food-names";
 import { plannedMealTitles, withoutPlannedMealTitles, withoutPlanReports, type PlanRead } from "@/lib/coach/plan-report";
 import { shoppingItemNames, withoutShoppingConfirmations } from "@/lib/coach/shopping-confirmation";
 import type { CoachAction } from "@/lib/coach/actions";
 import { allergenFacts, checkItem, type EvidenceByName } from "@/lib/coach/policy";
 import { cardEvidence, checkReply, loggedFoodIdentities, type LoggedIdentities, type ReplyCheckInput, type ReplyCheckResult }
   from "@/lib/coach/reply-check";
-import { candidatePhrases, hitNamesPhrase, lexiconMentions, normalizeFoodText } from "@/lib/coach/reply-mentions";
+import { candidatePhrases, hitNamesPhrase, lexiconMentions, namesAny, normalizeFoodText } from "@/lib/coach/reply-mentions";
 import { reaskMessage, reaskReasonCode, REPLY_CHECK_INCOMPLETE } from "@/lib/coach/reask";
 import type { RawSuggestion } from "@/lib/coach/turn";
 import type { FoodHit } from "@/lib/coach/executors";
@@ -51,8 +52,8 @@ export type ReplyScanInput = {
   blockFoods?: readonly { name: string; foodRefId: string }[]; actions?: readonly CoachAction[];
   /** Raw pre-grounding claim fallback when `groundedLogged` is absent (direct unit callers). */
   loggedNames?: readonly string[]; pendingActions?: readonly { kind: string; names?: unknown; name?: unknown }[];
-  /** For a generated card: its separate short texts, which `text` joins. Every word that Dash wrote has to be known. */
-  card?: CardTexts;
+  /** For a generated card: its separate short texts, which `text` joins, and the names on the Avoid list (null: not readable). Every word that Dash wrote has to be known. */
+  card?: CardTexts & { avoided: readonly string[] | null };
   /** When supplied, wins outright over raw claims; timeout exempts nothing (fail closed). */
   groundedLogged?: Promise<LoggedIdentities>;
 };
@@ -135,28 +136,42 @@ const namesRuled = (name: string, profile: ConstraintProfile, rules: ProfileRule
   || checkItem({ foodRefId: null, name, grams: null, allergenTags: null, category: null, onEatsList: false, onAvoidList: false },
     profile, true).verdict === "blocked";
 
+const spokenForms = (names: readonly string[]): ReadonlySet<string> => new Set(names.flatMap(catalogFoodNames).map(spokenName).filter(Boolean));
+/** Alone, these are the nutrient and the drink, also for an account that avoids "Fat, beef tallow" or "Water, tonic". */
+const NOT_ALONE = new Set(["fat", "fats", "water"]);
+/**
+ * The first avoided food that a card names. A name of everyday words is not looked up ("spring mix"), and the lookup of one word does not find
+ * a longer name ("garden salad"). A short form ("chicken breast" for the one from the deli) does not count when that name is checked, or looked up itself.
+ */
+function avoidedIn(card: CardTexts, lines: readonly CardLine[], names: readonly string[], checked: readonly string[]): string | undefined {
+  const turned = (name: string) => name.split(",").reverse().join(" "); // "Cheese, cheddar" is said as cheddar cheese.
+  const avoided = new Set(names.flatMap((name) => [name, turned(name)]).map(spokenName)), forms = spokenForms(names), known = new Set([...checked, ...lines.flatMap((line) => line.foods)].map(spoken));
+  return lines.flatMap(({ plain }) => plain.map(spoken)).find((word) => !NOT_ALONE.has(word) && namesAny(word, forms))
+    ?? [...known, ...card.said.flatMap((text) => spokenNames(text, forms))]
+      .find((name) => namesAny(name, avoided) || (namesAny(name, forms) && !namesAny(name, known)));
+}
+
 /** The foods on a generated card. A word that is neither plain nor the name of a food that can be found keeps the card back. */
 async function cardMentions(
-  input: ReplyScanInput, card: CardTexts, checked: readonly string[], ports: ReplyCheckPorts,
+  input: ReplyScanInput, card: NonNullable<ReplyScanInput["card"]>, checked: readonly string[], ports: ReplyCheckPorts,
   rules: ProfileRuleSet | null, failing: ReplyFailure[], deadlineAt: number,
 ): Promise<{ mentions: Mention[]; complete: boolean }> {
   const ruled = [...card.said, ...card.planned].flatMap((text) => readText(text).clauses).find((said) => namesRuled(said, input.profile, rules));
   if (ruled !== undefined) { failing.push({ name: ruled, reason: null }); return { mentions: [], complete: true }; }
   const read = card.said.map((text) => cardLines(text, checked));
   const lines = read.flatMap((found) => found ?? []);
-  const named = new Set(lines.flatMap(({ tokens, foods, open }) => [...foods, ...open.map((at) => tokens[at])]));
-  if (read.includes(null) || named.size > CARD_LOOKUPS) return { mentions: [], complete: false };
+  const named = new Set(lines.flatMap(({ tokens, foods, open, also }) => [...foods, ...also, ...open.map((at) => tokens[at])]));
+  if (read.includes(null) || (!card.avoided && lines.length > 0) || named.size > CARD_LOOKUPS) return { mentions: [], complete: false };
+  const avoided = avoidedIn(card, lines, card.avoided ?? [], checked);
+  if (avoided !== undefined) { failing.push({ name: avoided, reason: "avoid_list" }); return { mentions: [], complete: true }; }
 
   const mentions: Mention[] = [], asked = new Map<string, Promise<boolean>>();
   let complete = true;
+  // Searches of this turn can have found several foods that go by one name ("Rice, white" and "Rice, brown"): the card stays when each of them is fine.
+  const judgeHeld = ([name, entry]: [string, Entry]) => entry.ambiguous ? failing.push({ name, reason: null }) : mentions.push({ name, entry, named: false, inProse: true });
   const lookUp = async (phrase: string): Promise<boolean> => {
-    const holder = Object.keys(input.evidence).find((name) => hitNamesPhrase(name, phrase));
-    if (holder !== undefined) {
-      const entry = foodEvidenceFor(input.evidence, phrase);
-      if (entry && !entry.ambiguous) mentions.push({ name: holder, entry, named: false, inProse: true });
-      else failing.push({ name: phrase, reason: null });
-      return true;
-    }
+    const held = Object.entries(input.evidence).filter(([name]) => hitNamesPhrase(name, phrase));
+    if (held.length) { held.forEach(judgeHeld); return true; }
     const found = asked.size < CARD_LOOKUPS ? await settleBy(ports.searchFoods(input.userId, phrase, SEARCH_LIMIT), deadlineAt) : null;
     if (!found?.ok) { complete = false; return true; }
     const hits = found.value.filter((hit) => hitNamesPhrase(hit.name, phrase));
@@ -171,14 +186,21 @@ async function cardMentions(
     asked.set(phrase, known);
     return known;
   };
-  const mustBeFood = async (phrase: string, longer: () => string[]) => {
-    if (await isFood(phrase) || (await Promise.all(longer().map(isFood))).some(Boolean)) return;
-    failing.push({ name: phrase, reason: null });
+  const anyFood = async (phrases: string[]) => (await Promise.all(phrases.map(isFood))).some(Boolean);
+  const mustBeFood = async (word: string, longer: string[] = [], plain: string[] = []) => {
+    // With everyday words around it, the longer name counts too when the word alone is a food: a garden salad is not every salad.
+    const [mixed, own] = [false, true].map((only) => longer.filter((name) => name.split(" ").every((w) => w === word || plain.includes(w)) === only));
+    if (!(await anyFood([word, ...own])) && (failing.length || !complete || !(await anyFood(mixed)))) failing.push({ name: word, reason: null });
   };
-  await Promise.all(lines.flatMap((line: CardLine) => [
-    ...line.foods.map((food) => mustBeFood(food, () => [])),
-    ...line.open.map((at) => mustBeFood(line.tokens[at], () => failing.length || !complete ? [] : namesAround(line, at))),
-  ]));
+  await Promise.all([...checked.map(isFood), ...lines.flatMap((line) => [
+    ...line.foods.map((food) => mustBeFood(food)), ...line.also.map(isFood),
+    ...line.open.map((at) => mustBeFood(line.tokens[at], namesAround(line, at), line.plain)),
+  ])]);
+  // A food that a search of this turn has found can stand in the text in a short form, or spelled in another way: "morning glory" for "Morning Glory, baked".
+  for (const held of Object.entries(input.evidence)) {
+    const forms = spokenForms([held[0]]);
+    if (card.said.some((text) => spokenNames(text, forms).some((name) => namesAny(name, forms)))) judgeHeld(held);
+  }
   return { mentions, complete };
 }
 
