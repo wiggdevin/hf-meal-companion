@@ -4,7 +4,7 @@ import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { startTrainingSession } from "@/lib/training/sessions-client";
 import { createTabId } from "@/lib/training/tab-lock";
-import { button, clock, confirm, gone, h, held, openTrain, opts, sees, setUp, tap, ZONE } from "./_harness";
+import { button, clock, confirm, gone, h, held, openRow, openTrain, opts, sees, setUp, tap, ZONE } from "./_harness";
 
 setUp({ ny: true, quiet: true });
 
@@ -24,7 +24,7 @@ describe("a start that finds a session in the way", () => {
     fireEvent.click(start); await finishRide(); await gone(IN_WAY);
   });
   it("says nothing about it under Strength program either", async () => {
-    await openTrain(); await tap("Strength program"); await tap("Preview plan"); await tap("Save to this device");
+    await openTrain(); await openRow("Programs"); await tap("Strength program"); await tap("Preview plan"); await tap("Save to this device");
     const start = (await screen.findAllByRole("button", { name: /^Start / })).find((b) => b.closest(".disclosure"))!;
     await startTrainingSession(h, { kind: "ride", origin: "web", tz: ZONE }, { ...opts(), tabId: createTabId() });
     fireEvent.click(start); await finishRide(); await gone(IN_WAY);

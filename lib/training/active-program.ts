@@ -2,15 +2,15 @@
 // neither is imported here, so Today can name the day's session without them.
 import { currentAccountOrNull, isAccountClosing, isCurrent, onAccountGone, onAccountReady, type AccountHandle } from "@/lib/device/account";
 import { readAccountItem } from "@/lib/device/account-storage";
-import { shiftCalendarDay } from "@/lib/today/calendar";
+import { shiftCalendarDay, weekdayIndex, WEEKDAYS } from "@/lib/today/calendar";
 import { MAX_ROUTINE_NAME } from "@/lib/training/limits";
 import type { ProgramDayDoc, ProgramDoc } from "@/lib/training/program-builder";
+import type { SessionKind } from "@/lib/training/schema";
 
 export const PROGRAM_DOC_KEY = "training-program";
 export const PROGRAM_CHANGED = "jados:training-program";
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 export function routineNameForDay(programName: string, dayName: string): string {
   const [head, tail] = [programName.trim(), dayName.trim()];
@@ -49,14 +49,13 @@ export function subscribeActiveProgram(refresh: () => void): () => void {
 }
 
 /** `saved` is the name its saved routine starts under; `exercises` is what the plan asks for, when it says. */
-export type PlannedWorkout = { name: string; kind: "lift" | "run"; minutes: number | null; saved?: string; exercises?: readonly string[] };
+export type PlannedWorkout = { name: string; kind: SessionKind; minutes: number | null; saved?: string; exercises?: readonly string[] };
 
 /** Its weeks are behind. It stays on Train until another replaces it, but it no longer speaks for the day: a week planned since then does. */
 export const programOver = (doc: ProgramDoc, date: string): boolean => date >= shiftCalendarDay(doc.schedule.start, doc.weeks * 7);
 const programDay = (doc: ProgramDoc, date: string): PlannedWorkout | null => {
   if (date < doc.schedule.start || programOver(doc, date)) return null;
-  const weekday = (new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7;
-  const day = doc.days.find((d) => d.weekday === weekday);
+  const weekday = weekdayIndex(date), day = doc.days.find((d) => d.weekday === weekday);
   return day ? { name: day.name, kind: day.kind, minutes: day.minutes, saved: routineNameForDay(doc.name, day.name), exercises: day.exercises } : null;
 };
 /** What the plan holds on that very date, never the next session standing in for it. */
@@ -68,7 +67,7 @@ export function workoutAfter(program: ProgramDoc | null, date: string): { name: 
   if (!program) return null;
   for (let n = 1; n <= 7; n++) {
     const next = shiftCalendarDay(date, n); const day = programDay(program, next);
-    if (day) return { name: day.name, date: next, when: n === 1 ? "tomorrow" : `${n === 7 ? "next" : "on"} ${WEEKDAYS[new Date(`${next}T12:00:00Z`).getUTCDay()]}` };
+    if (day) return { name: day.name, date: next, when: n === 1 ? "tomorrow" : `${n === 7 ? "next" : "on"} ${WEEKDAYS[weekdayIndex(next)]}` };
   }
   return null;
 }
@@ -77,11 +76,10 @@ export function activeProgramProgress(doc: ProgramDoc, todayIso: string): { week
   const [startMs, todayMs] = [Date.parse(`${doc.schedule.start}T12:00:00Z`), Date.parse(`${todayIso}T12:00:00Z`)];
   const diffDays = Number.isFinite(startMs) && Number.isFinite(todayMs) ? Math.max(0, Math.floor((todayMs - startMs) / 86_400_000)) : 0;
   const week = Math.min(doc.weeks, Math.floor(diffDays / 7) + 1);
-  const todayWeekday = Number.isFinite(todayMs) ? (new Date(todayMs).getUTCDay() + 6) % 7 : 0; // Mon=0..Sun=6
-  const exact = doc.days.findIndex((d) => d.weekday === todayWeekday);
-  const next = exact >= 0 ? exact : Math.max(0, doc.days.findIndex((d) => d.weekday > todayWeekday));
-  const dayIndex = next >= 0 && next < doc.days.length ? next : 0;
-  return { week, dayIndex, todayDay: doc.days[dayIndex] ?? doc.days[0] };
+  const todayWeekday = Number.isFinite(todayMs) ? weekdayIndex(todayIso) : 0;
+  // Today's day, else the next one. The days stand in the order they are done in, and that need not begin on a Monday.
+  const wait = (d: ProgramDayDoc) => (d.weekday - todayWeekday + 7) % 7, todayDay = doc.days.reduce((next, d) => (wait(d) < wait(next) ? d : next));
+  return { week, dayIndex: doc.days.indexOf(todayDay), todayDay };
 }
 /** The day the program holds on that very date, never another one standing in for it. */
 export const programDayOn = (doc: ProgramDoc, date: string): ProgramDayDoc | null =>

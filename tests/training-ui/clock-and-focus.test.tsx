@@ -7,11 +7,7 @@ import { summarizeWorkouts } from "@/lib/health/workouts";
 import { getSessionImportLink, linkSessionImport } from "@/lib/server/training-import-links";
 import { listWorkouts } from "@/lib/server/workouts";
 import { SCHEDULE_KEY } from "@/lib/training/schedule";
-import {
-  addSet, at, button, clock, DAY, db, discardHere, DIST, editSet, record, seedSession, EFFORT, elapsed, finishedLift, finishLift, h, held, inputVal,
-  lift, liquid, live, net, noBtn, noText, onOther, openTrain, OTHER_USER, recorded, reopen, restLeft, runForm, SAVED, sees,
-  setUp, signal, tap, type, until, USER_ID, wait, waitWorkouts,
-} from "./_harness";
+import { addSet, at, button, clock, DAY, db, discardHere, DIST, editSet, EFFORT, elapsed, finishedLift, finishLift, h, held, inputVal, lift, liquid, live, net, noBtn, noText, onOther, openRow, openTrain, OTHER_USER, record, recorded, reopen, restLeft, runForm, SAVED, seedSession, sees, setUp, signal, tap, tapSession, type, until, USER_ID, wait, waitWorkouts } from "./_harness";
 
 setUp({ ny: true });
 
@@ -52,15 +48,10 @@ describe("clock set back, DST and focus", () => {
     await tap("Cancel"); await waitFor(() => expect(document.activeElement?.textContent).toBe("Log run"));
     await tap("Log run"); await button("Save run"); type("Minutes", "30"); await tap("Save run");
     await waitFor(() => expect(document.activeElement?.textContent).toBe("That's in the bank"));
-    await tap("Done"); await waitFor(() => expect(document.activeElement?.textContent).toBe("Log run"));
+    await tap("Done"); await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Start this program/));
   });
 });
 
-it.each(["Programs", "History"])("Pick a program goes to the program library, with the %s tab open", async (tab) => {
-  await openTrain(); if (tab !== "Programs") { const other = await screen.findByRole("tab", { name: tab }); act(() => other.click()); }
-  await tap("Pick a program"); expect(document.activeElement).toBe(screen.getByRole("region", { name: "Program library" }));
-  expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Programs");
-});
 describe("saved training week", () => {
   const plan = (start: string) => writeAccountItem(h, SCHEDULE_KEY, JSON.stringify({ start, count: 3, name: "Upper body" }));
   it("starts a saved week day under its name, keeping plain Start lift unnamed", async () => {
@@ -70,7 +61,7 @@ describe("saved training week", () => {
     expect((await held()).find((e) => e.session.status === "active")?.session.details.title).toBeNull();
   });
   it.each([["between training days", "2027-03-02"], ["finished 4-week plan", "2027-01-25"], ["not begun", "2027-03-11"]])(
-    "%s offers no plan", async (_, start) => { plan(start); await openTrain(); await button("Start lift"); noBtn(/Upper body/); });
+    "%s offers no plan", async (_, start) => { plan(start); await openTrain(); await button("Start lift"); noBtn(/^(Start|Do) .*Upper body/); expect(screen.queryByRole("article", { name: "Today, Upper body" })).toBeNull(); });
 });
 
 describe("manual runs (including DST jump and double hour)", () => {
@@ -99,7 +90,7 @@ describe("manual runs (including DST jump and double hour)", () => {
     for (const btn of taps) await tap(btn); for (const [label, val] of fields) type(label, val);
     await tap("Save run"); await waitWorkouts(); expect(db.workouts(USER_ID)[0]).toMatchObject(expected);
     if (review) {
-      await tap(/Run.*Mar 10/); await waitFor(() => expect(recorded("Distance")).toBe(review[0]));
+      await waitFor(() => expect(recorded("Distance")).toBe(review[0]));
       if (review.length > 1) expect(["Active time", "Effort", "Active energy"].map(recorded)).toEqual(review.slice(1));
     }
     if ((taps as readonly string[]).includes("mi")) {
@@ -125,7 +116,7 @@ describe("manual runs (including DST jump and double hour)", () => {
   });
   it("keeps offline run, marks it, and sends later", async () => {
     await openTrain(); await signal("offline"); await tap("Log run"); type("Minutes", "30");
-    await tap("Save run"); await sees("Not sent yet"); expect(db.sessions(USER_ID)).toEqual([]);
+    await tap("Save run"); await tap("Done"); await openRow("History"); await sees("Not sent yet"); expect(db.sessions(USER_ID)).toEqual([]);
     await signal("online"); await waitWorkouts(); await waitFor(() => noText("Not sent yet"));
   });
 });
@@ -174,9 +165,9 @@ describe("finished lift review and watch-import linking", () => {
       await waitFor(() => expect(db.sessions(USER_ID)[0].sets).toMatchObject([{ load: 65 }]));
     }],
     ["lists after restart and explains offline open failure", async () => {
-      await sees(SAVED); await reopen("tablet"); await button(/Lift.*Mar 10/);
-      await signal("offline"); await tap(/Lift.*Mar 10/); await sees(/can't be opened without a connection/);
-      await signal("online"); await tap(/Lift.*Mar 10/); await sees("60 lb, 5 reps"); await tap("Close");
+      await sees(SAVED); await reopen("tablet"); await openRow("History"); await button(/Lift.*Mar 10/);
+      await signal("offline"); await tapSession(/Lift.*Mar 10/); await sees(/can't be opened without a connection/);
+      await signal("online"); await tapSession(/Lift.*Mar 10/); await sees("60 lb, 5 reps"); await tap("Close");
       await button("Start lift"); expect(net.requests.some((r) => /^GET \/api\/training\/sessions\/.+/.test(r))).toBe(true);
     }],
   ])("%s", async (_, run) => { await lift(); await addSet(); await finishLift(45, /1 set is done/); await run(); });
@@ -203,7 +194,7 @@ describe("finished lift review and watch-import linking", () => {
     await sees("Linked watch workout"); await button("Unlink"); const linked = await count();
     expect(summarizeWorkouts(linked)).toMatchObject({ sessions: 1, minutes: 50, kcal: 310 });
     expect(liquid(linked, DAY).exercise).toMatchObject({ sessions: 1, minutes: 50, addedKcal: 310 });
-    await reopen("tablet"); await tap(/Lift.*Mar 10/); await sees("Linked watch workout");
+    await reopen("tablet"); await tapSession(/Lift.*Mar 10/); await sees("Linked watch workout");
     await tap("Unlink"); await button("Link a watch workout"); expect(summarizeWorkouts(await count()).sessions).toBe(2);
     await tap("Link a watch workout"); await sees("Intervals · 50 min");
   });

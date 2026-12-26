@@ -47,13 +47,13 @@ function refuseStaleTap(shown: TrainingSession, now: TrainingSession, d: SetDraf
 }
 
 /** A lift in progress: the movement on screen, the next set under the thumb, the rest of the workout below. */
-export default function LiveLift({ store: base, session, onFinished, onDiscarded }: LiveProps) {
+export default function LiveLift({ store: base, session, planDate = null, onFinished, onDiscarded }: LiveProps & { /** The date of the program it counts for. */ planDate?: string | null }) {
   const { h } = base;
   const guide = (() => {
     const title = session.details.title?.trim();
     const prog = title ? readActiveProgram(h) : null;
     const day = prog?.days.find((d) => d.name === title || routineNameForDay(prog.name, d.name) === title);
-    return prog && day ? dayInWeek(prog, day, activeProgramProgress(prog, readPlanDate(h, session.id) ?? localDateOf(session.startedAt, session.tz)).week).guide : undefined;
+    return prog && day ? dayInWeek(prog, day, activeProgramProgress(prog, readPlanDate(h, session.id) ?? planDate ?? localDateOf(session.startedAt, session.tz)).week).guide : undefined;
   })();
   const range = repRange(guide);
   const [draft, setDraft] = useState<SetDraft>(() => {

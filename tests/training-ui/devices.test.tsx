@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** JADOS 05a: offline, multi-device, account switch, server refusals and unreadable copies. Synthetic data only. */
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { bindAccount, markAccountReady, unbindAccount } from "@/lib/device/account";
@@ -9,7 +9,7 @@ import type { RejectionCode } from "@/lib/training/session";
 import { TRAINING_SESSIONS_KEY } from "@/lib/training/sessions-client";
 import {
   addSet, at, begin, button, clock, confirm, db, discardHere, elapsed, figures, gone, h, held, lift, live, lose, net,
-  noBtn, noCodes, op, openBehind, openLiftWithSet, openTrain, OTHER_USER, patchMeta, pickUp, record, removeHere, reopen,
+  noBtn, noCodes, op, openBehind, openLiftWithSet, openMore, openRow, openTrain, OTHER_USER, patchMeta, pickUp, record, removeHere, reopen,
   routes, SAVED, sees, setUp, signal, spoil, startsAgain, sync, tabletBegin, takenWorkout, tap, USER_ID, wait,
   waitDiscarded,
 } from "./_harness";
@@ -31,7 +31,7 @@ describe("no signal and another device", () => {
     const send = await button("Send now"); net.signal = "online"; act(() => send.click()); await sees(SAVED);
   });
   it("shows start area and reason when account was never reached", async () => {
-    net.signal = "offline"; await openTrain(); await button("Start lift");
+    net.signal = "offline"; await openTrain(); await button("Start lift"); await openRow("History");
     await sees("Earlier sessions can't be shown without a connection.");
   });
   it("lost response does not create a second session", async () => {
@@ -86,7 +86,7 @@ describe("another account on this phone", () => {
   it("sign-out hides live session; next account sees and sends nothing of it", async () => {
     await lift("Secret squat"); await addSet(); act(() => unbindAccount());
     await waitFor(() => expect(document.body.textContent).toBe(""));
-    await switchOther(); await button("Start lift");
+    await switchOther(); await button("More"); openMore(); await button("Start lift");
     expect(document.body.textContent).not.toContain("Secret squat"); expect(await held()).toEqual([]);
     await tap("Start lift"); await screen.findByLabelText("Exercise");
     await waitFor(() => expect(db.sessions(OTHER_USER)).toHaveLength(1)); expect(db.sessions(USER_ID)).toHaveLength(1);
@@ -94,16 +94,16 @@ describe("another account on this phone", () => {
   });
   it("immediate account swap starts clean", async () => {
     await lift("Secret squat"); act(() => { unbindAccount(); markAccountReady(bindAccount(OTHER_USER)); });
-    await button("Start lift"); expect(document.body.textContent).not.toContain("Secret squat");
+    await button("More"); openMore(); await button("Start lift"); expect(document.body.textContent).not.toContain("Secret squat");
   });
   it("late response for previous account after switch shows and stores nothing", async () => {
     await tabletBegin("First account's lift"); await pickUp("phone"); net.inTransit = switchOther;
-    await openTrain(); await button("Start lift"); await sees("Finished sessions show here.");
+    await openTrain(); await waitFor(() => { openMore(); const row = screen.getByRole("button", { name: "History" }); if (row.getAttribute("aria-expanded") === "false") fireEvent.click(row); expect(screen.queryByText("Finished sessions show here.")).not.toBeNull(); });
     expect(document.body.textContent).not.toContain("First account's lift"); expect(await held()).toEqual([]);
   });
   it("in-flight tap during account switch writes nothing for next account", async () => {
     await lift(); const complete = await button("Complete set 1"); act(() => complete.click());
-    await switchOther(); await button("Start lift");
+    await switchOther(); await button("More");
     expect(await held()).toEqual([]); expect(db.sessions(OTHER_USER)).toEqual([]);
   });
 });

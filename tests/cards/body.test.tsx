@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup as html } from "react-dom/server";
 import BodyDashboard, { type BodyDashboardProps, type ProfileFailureProps } from "@/components/BodyDashboard";
 import BodyPage from "@/app/body/page";
+import TrainPage from "@/app/train/page";
 import type { BodyDashboardData } from "@/lib/health/body-page";
 import { PROFILE_READ_ERROR } from "@/lib/body-profile-client";
 import { EMPTY_BODY_PROFILE, PROFILE_UNAVAILABLE, profileState } from "@/lib/tdee";
@@ -26,12 +27,12 @@ const ESTIMATE: ExpenditureResponse = {
 const TREND_SERIES = [57.9, null, 57.8, 57.7, 57.6];
 type DashboardProps = Omit<Partial<BodyDashboardProps>, "profileFailed" | "onRetryProfile"> & Partial<ProfileFailureProps>;
 type DailyState = BodyDashboardData["daily"];
-const hook = vi.hoisted(() => ({ daily: null as unknown }));
+const hook = vi.hoisted(() => ({ daily: null as unknown, proposal: null as unknown }));
 vi.mock("@/lib/health/body-page", async (orig) => ({
   ...(await orig<typeof import("@/lib/health/body-page")>()),
   useBodyDashboard: (): BodyDashboardData => ({
     daily: hook.daily as DailyState, chart: [DAY], estimate: null, estimateStatus: "loading", retryEstimate: noop,
-    pendingProposal: null, profile: { profile: null, state: PROFILE_UNAVAILABLE, status: "ready", error: null, retry: noop },
+    pendingProposal: hook.proposal as BodyDashboardData["pendingProposal"], profile: { profile: null, state: PROFILE_UNAVAILABLE, status: "ready", error: null, retry: noop },
     reload: noop, onProposalDecided: noop,
   }),
 }));
@@ -52,6 +53,14 @@ describe("/body's shell states — skeleton, empty, loaded, offline and profile 
     has(dash({ estimate: null, estimateStatus: "loading" }), ["Loading your burn estimate"], [/Movement pattern|Keep syncing/]);
     has(dash({ estimate: null, estimateStatus: "error", onRetryEstimate: noop }), ["Couldn&#x27;t load your burn estimate", "Try again"], ["Movement pattern"]);
     has(dash({ estimate: null }), ["What you burn"], [/From logs \+ weight|Profile starting estimate/]);
+  });
+  it("shows a target proposal on both pages without any body data, and has the body data open only here", () => {
+    vi.stubEnv("NEXT_PUBLIC_ESTIMATOR_UI", "1"); hook.daily = null; hook.proposal = { asOf: "2026-09-20", stale: true, value: [{ id: "p1", weekStart: "2026-09-14", createdAt: "2026-09-20T12:00:00Z", status: "pending", basedOnEstimateId: "e1",
+      proposed: { kcalTrain: 2_200, kcalRest: 2_000, proteinG: 130, fatG: 70, carbG: 250, deltaKcalTrain: 50, deltaKcalRest: 50, raisedToFloor: false }, activityContext: null }] };
+    const open = (page: string) => /aria-expanded="(\w+)"[^>]*>(?:(?!<\/button>).)*Body and recovery/.exec(page)?.[1];
+    const [body, train] = [html(<BodyPage />), html(<TrainPage />)]; hook.proposal = null; vi.unstubAllEnvs();
+    for (const page of [body, train]) has(page, ["Your training days could go to"]);
+    expect([open(body), open(train)]).toEqual(["true", "false"]); has(html(<TrainPage />), [], ["Your training days could go to"]);
   });
   it("draws skeleton while loading, BodyEmptyState when off/empty, and dashboard when loaded", () => {
     has(page(null), ['<div class="shell" aria-hidden="true"><div class="surface h-80"></div></div>'], [/Nothing here yet|Sources/]);
