@@ -57,3 +57,27 @@ it("uses production commit and delete clients for a live log draft without handl
   expect(await screen.findByText("Logged")).toBeTruthy();
   click("Undo"); expect(await screen.findByText("Dismissed")).toBeTruthy();
 });
+
+it("ticks an answer on a card only when it is sent, and opens the builder only for a message that went out", async () => {
+  await resetTestAccount(); globalThis.indexedDB = new IDBFactory(); localStorage.clear();
+  const block = { kind: "ui", v: 1, id: "ui-1", root: { type: "card", children: [
+    { type: "question", ask: "What next?", pick: "one", options: ["Eggs", "Build a training program"] }] } };
+  let turns = 0;
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => String(input) !== "/api/coach" ? new Response(null, { status: 202 })
+    : jsonRes({ threadId: "4f1b1a2c-0000-4000-8000-000000000001", suggestions: [], actions: [], draft: null, deflected: false, toolsUsed: [],
+      model: { provider: "gemini", modelId: "test" }, timings: { model: 1, ground: 1 }, messages: [{ id: `assistant-${++turns}`,
+        role: "assistant", content: "Pick one", seq: turns * 2, createdAt: "2026-09-19T16:00:01.000Z", blocks: turns === 1 ? [block] : [] }] })));
+  const onOpenProgramBuilder = vi.fn();
+  render(<CapabilitiesProvider value={{ coach: true, scan: false, captureMethods: [] }}>
+    <CoachChat userId="user-1" threadId={null} onOpenDraft={vi.fn()} onThreadSaved={vi.fn()} onOpenProgramBuilder={onOpenProgramBuilder} />
+  </CapabilitiesProvider>);
+  act(() => window.dispatchEvent(new CustomEvent("coach:dock-submit", { detail: { text: "What next" } })));
+  const builder = await screen.findByRole("button", { name: "Build a training program" });
+  const online = vi.spyOn(window.navigator, "onLine", "get").mockReturnValue(false);
+  act(() => void window.dispatchEvent(new Event("offline")));
+  click("Build a training program");
+  expect([turns, builder.getAttribute("aria-pressed"), onOpenProgramBuilder.mock.calls.length]).toEqual([1, "false", 0]);
+  online.mockReturnValue(true); act(() => void window.dispatchEvent(new Event("online")));
+  click("Build a training program");
+  await waitFor(() => expect([turns, onOpenProgramBuilder.mock.calls.length]).toEqual([2, 1]));
+});

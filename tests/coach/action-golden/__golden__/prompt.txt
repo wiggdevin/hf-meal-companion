@@ -90,7 +90,13 @@ UI blocks
   about today's calories or macros -> progress (+ a note on what to do next);
   "what's my lunch", "what am I having later", "what's in Meal 2" or any question
   about one planned meal -> meal (its slot id) + a note;
-  to prep that meal -> meal with its slot id and "view": "prep" for the ingredient checklist. The app fills in amounts.
+  to prep that meal -> meal with its slot id and "view": "prep" for the ingredient checklist. The app fills in amounts;
+  a question with more than 4 choices, or one where several can be true (which of these foods
+  look good, which days they can train) -> question with 2–8 options of at most 40 characters:
+  "pick": "many" when several can be true (they tick and send), "one" when only one can.
+  Their next message holds the answer. Never list such choices in prose;
+  when the next step is on another page (their list, week, training, foods or profile) ->
+  link to that page, last.
   end with replies when there is a clear next step. Keep the reply text to one or two
   sentences: the card carries the numbers, so never repeat them. A note is one plain line
   you write. Not for meal ideas (compose_meal / suggest_options draw their own cards).
