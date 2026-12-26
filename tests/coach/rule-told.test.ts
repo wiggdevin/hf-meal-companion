@@ -178,6 +178,14 @@ describe("a food rule that somebody tells of themselves", () => {
     Kiwi doesn't always give me hives but sometimes it does
     Shrimp makes my throat close, is crab ok?
     Shrimp makes my throat close up
+    I get hives from low sugar yogurt
+    I get headaches from low sugar drinks
+    I react to low calorie sweeteners
+    I get cramps from low carb bread
+    I break out from low fat instant noodles
+    I feel sick after no bake cookies
+    I get cramps from no sugar added ice cream
+    I get sick from not fresh fish
     Shrimp makes my throat tight
     My throat feels tight after eating nuts
     Peanuts make my airways close
@@ -391,6 +399,10 @@ describe("food talk that tells no rule", () => {
     I get dizzy from not eating carbs
     I get dizzy after training without carbs
     I feel dizzy after sugar crashes
+    I get headaches from low sugar
+    I get dizzy from low carbs and training
+    I get headaches after no food all day
+    I get headaches from no sugar
     I faint when I squat after no food
     My schedule is tight, can I have eggs?
     Kiwi gives me hives, or does it?
