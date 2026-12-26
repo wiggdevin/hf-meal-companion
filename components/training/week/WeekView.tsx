@@ -1,5 +1,6 @@
 "use client";
 import { useLayoutEffect, useRef, type CSSProperties, type ReactNode, type Ref } from "react";
+import { Bike } from "lucide-react";
 import { Icon } from "@/components/jados/Kit";
 import Button from "@/components/ui/Button";
 import { MONTHS, shiftCalendarDay, weekdayIndex, WEEKDAYS } from "@/lib/today/calendar";
@@ -14,12 +15,10 @@ export const away = (date: string, today: string) => {
 };
 export const moveName = (exercise: string) => { const name = exercise.replace(/^(dumbbell|bodyweight|weighted) /i, ""); return name.charAt(0).toUpperCase() + name.slice(1); };
 const SAID = { done: "done", now: "to do", planned: "planned", missed: "missed", unknown: "planned", rest: "" } as const;
-const Bike = () => <svg className="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-  <circle cx="5.5" cy="16" r="3.5" /><circle cx="18.5" cy="16" r="3.5" /><path d="M5.5 16 9 8.5h6L18.5 16M9 8.5l3.5 7.5L15 8.5M8 6h2.5" /></svg>;
 /** What stands in the circle of a day: a tick, a cross, the letter of the workout or the picture of its kind. */
 function Mark({ day: { state, mark, kind } }: { day: DayCard }) {
   return <span className="week-mark">{state === "done" ? <Icon name="check" size={14} /> : state === "missed" ? <Icon name="x" size={12} /> : state === "rest" ? null
-    : mark && mark.length < 3 ? mark : kind === "ride" ? <Bike /> : <Icon name={kind === "run" ? "walk" : "dumbbell"} size={14} />}</span>;
+    : mark && mark.length < 3 ? mark : kind === "ride" ? <Bike className="ico" size={16} aria-hidden="true" /> : <Icon name={kind === "run" ? "walk" : "dumbbell"} size={14} />}</span>;
 }
 /** Seven days at a glance. Without `onSelect` it is only to be read. */
 export function WeekStrip({ days, today, selected, onSelect, small = false }: {
@@ -37,17 +36,15 @@ export function WeekStrip({ days, today, selected, onSelect, small = false }: {
     })}</ol>;
 }
 
-const Line = () => <svg className="week-card-line" viewBox="0 0 300 300" preserveAspectRatio="none" aria-hidden="true">
-  <path d="M-10 230C40 238 52 152 96 148s40 54 82 40 26-108 66-116 44-14 70-40" /></svg>;
-/** One day as a picture: what it asks for, or what was done. The one button of the day goes in as `children`. */
+/** One day as a card: what it asks for, or what was done. A run or a ride has no picture. The one button of the day goes in as `children`. */
 export function WorkoutCard({ day, today, next, away: hidden = false, children }: {
   day: DayCard; today: string; next?: string | null; /** Beside the frame, where nobody sees it. */ away?: boolean; children?: ReactNode;
 }) {
   const done = day.state === "done", resting = day.state === "rest";
   const line = done ? [day.sets ? `${day.sets} sets` : day.line, day.minutes === null ? null : `${day.minutes} min`].filter(Boolean).join(" in ") : day.line;
   return <article className="week-card" aria-label={`${day.date === today ? "Today" : dayName(day.date, today)}, ${day.title}`} aria-hidden={hidden} inert={hidden}>
-    <div className="week-card-art" aria-hidden="true">{day.kind === "run" || day.kind === "ride" ? <Line />
-      : <MovementArt exercise={resting ? "90/90 hip switch" : day.moves[0]?.exercise ?? "Goblet squat"} size="stage" decorative />}</div>
+    {day.kind !== "run" && day.kind !== "ride" && <div className="week-card-art" aria-hidden="true">
+      <MovementArt exercise={resting ? "90/90 hip switch" : day.moves[0]?.exercise ?? "Goblet squat"} size="stage" decorative /></div>}
     <div className="week-card-in">
       <p className="week-card-top"><b>{day.date === today ? "Today" : dayName(day.date, today)}</b><span>{away(day.date, today)}</span>
         <strong>{done ? <><Icon name="check" size={14} />Done</> : day.state === "missed" ? "Missed" : day.minutes !== null && `${day.minutes} min`}</strong></p>

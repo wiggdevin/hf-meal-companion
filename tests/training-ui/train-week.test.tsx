@@ -66,7 +66,7 @@ describe("the week", () => {
   });
   it("a run is logged under its name, so one made up later counts for its own day", async () => {
     writeAccountItem(h, "endurance-plan:run", JSON.stringify(makeEndurancePlan("2027-03-07", "run", null))); await openTrain();
-    fireEvent.click(await within(week()).findByRole("button", { name: "Tue, 9, Steady run, missed" })); await day("Tue 9, Steady run"); await tap("Do it today");
+    fireEvent.click(await within(week()).findByRole("button", { name: "Tue, 9, Steady run, missed" })); expect((await day("Tue 9, Steady run")).querySelector("svg, img, .art-mask")).toBeNull(); await tap("Do it today");
     await button("Save run"); type("Minutes", "30"); await tap("Save run"); await tap("Done"); await day("Today, Steady run");
     fireEvent.click(await within(week()).findByRole("button", { name: "Tue, 9, Steady run, done" })); expect((await day("Tue 9, Steady run")).textContent).toContain("Done on Wed 10");
   });
