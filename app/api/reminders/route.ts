@@ -1,6 +1,7 @@
 /** The reminders that the signed-in person asked for: GET reads them, POST sets or changes one, DELETE `?id=` removes one. */
 import { adminClient } from "@/lib/server/admin";
-import { deleteReminder, readReminders, REMINDER_REQUEST_BYTES, reminderSchema, remindersOn, setReminder } from "@/lib/server/reminders";
+import { deleteReminder, readReminders, REMINDER_REQUEST_BYTES, reminderSchema, setReminder } from "@/lib/server/reminders";
+import { remindersOn } from "@/lib/server/vapid";
 import { enforceRateLimit, HttpError, noStoreAll, parseUuid, readJson, requireUser } from "@/app/api/shopping/_route";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

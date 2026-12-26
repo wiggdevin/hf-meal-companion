@@ -8,7 +8,7 @@ export type ReminderTime = { time: string; date: string | null; days: number[] |
 export type ReminderResult = "sent" | "no_phone" | "failed" | "missed";
 export type Reminder = ReminderTime & { id: string; text: string; nextAt: string | null; lastAt: string | null; lastResult: ReminderResult | null };
 export type ReminderSetStatus = "set" | "past" | "full";
-/** `on`: the server has the keys to send. */
+/** `on`: the server has the key to send. */
 export type RemindersAnswer = { on: boolean; reminders: Reminder[] };
 
 const dayName = (day: number, weekday: "long" | "short") => new Date(Date.UTC(2024, 0, day)).toLocaleDateString("en-US", { weekday, timeZone: "UTC" }); // 2024-01-01 is a Monday.

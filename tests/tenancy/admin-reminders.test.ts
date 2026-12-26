@@ -8,7 +8,7 @@ import { DELETE, GET, POST } from "@/app/api/reminders/route";
 describe.skipIf(!LOCAL_READY)("the reminders of each account (canary)", () => {
   const id = crypto.randomUUID(), canary = `Canary ${id.slice(0, 8)}`, PATH = "/api/reminders", DAILY = { id, time: "08:00", date: null, days: [1, 2, 3, 4, 5, 6, 7], zone: "Europe/Berlin" };
   const c = localPair("reminders", routeAdmin, async ({ admin, b }) => { await mustInsert("reminders", { user_id: b.id, id, body: canary, at_time: "09:00", on_days: [1], time_zone: "UTC", next_at: "2199-01-01T00:00:00Z" }, admin); });
-  beforeAll(() => { vi.stubEnv("VAPID_PUBLIC_KEY", "pub"); vi.stubEnv("VAPID_PRIVATE_KEY", "priv"); }); afterAll(() => vi.unstubAllEnvs());
+  beforeAll(() => { vi.stubEnv("VAPID_PRIVATE_KEY", Buffer.alloc(32, 7).toString("base64")); }); afterAll(() => vi.unstubAllEnvs());
   it("A sets, changes and deletes one with an id that B has too, and B's stays as it was", async () => {
     const before = await rowsOf("reminders", c.b.id, "*", c.admin), post = async (body: unknown) => { resetRateLimits(); return (await POST(authReq(c.a, PATH, { method: "POST", body }))).json(); };
     const set = await post({ ...DAILY, text: "Stretch" }); expect(set).toMatchObject({ status: "set", reminders: [{ id, text: "Stretch", time: "08:00", days: DAILY.days, date: null }] }); expect(Date.parse(set.nextAt)).toBeGreaterThan(Date.now());

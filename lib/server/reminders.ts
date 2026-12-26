@@ -9,8 +9,6 @@ import { isCalendarDate } from "@/lib/server/validate";
 
 const UNAVAILABLE = "Reminders are not available yet.", LOCKED = "55P03", NO_SUCH_ZONE = "22023";
 export const REMINDER_REQUEST_BYTES = 4 * 1024;
-/** Both keys are there, so a message can be sent. */
-export const remindersOn = (env: Record<string, string | undefined> = process.env): boolean => Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY);
 
 /** One line. Characters that nobody sees go; the joiner stays, because it holds an emoji together. */
 const oneLine = (raw: string): string => raw.normalize("NFC").replace(/(?!\u200d)\p{Cf}/gu, "").replace(/[\p{Cc}\s]+/gu, " ").trim();

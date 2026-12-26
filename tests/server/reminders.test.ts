@@ -24,7 +24,7 @@ const post = (body: unknown, user = A) => call(POST, PATH, body, user);
 const answers = (status: string, next_at: string | null = null) => rpc.mockResolvedValue({ data: { status, next_at }, error: null });
 beforeEach(() => {
   setRateLimitStore(memoryRateLimitStore()); rpc.mockReset(); [adminUsed, readError] = [0, null]; answers("set", "2026-12-30T16:00:00+00:00");
-  vi.stubEnv("VAPID_PUBLIC_KEY", "pub"); vi.stubEnv("VAPID_PRIVATE_KEY", "priv");
+  vi.stubEnv("VAPID_PRIVATE_KEY", Buffer.alloc(32, 7).toString("base64"));
   tables = { reminders: [row(A, R1, "Stretch"), row(A, R2, "Call home", { on_days: null, on_date: "2026-12-24", next_at: null, last_at: "2026-12-24T07:00:00+00:00", last_result: "sent" }), row(B, R1, "Water the plants")] };
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); setRateLimitStore(null); resetRateLimits(); });
