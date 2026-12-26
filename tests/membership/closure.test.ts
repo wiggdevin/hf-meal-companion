@@ -3,13 +3,15 @@ import "../tenancy/local-only";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProviderSubscription } from "@/lib/billing/contracts";
+import type { ProviderMovement, ProviderSubscription } from "@/lib/billing/contracts";
 import { deleteAccount } from "@/lib/server/account-delete";
 import { HttpError } from "@/lib/server/auth";
 import { startCheckout } from "@/lib/server/billing/checkout";
 import { withBillingClosed } from "@/lib/server/billing/closure";
+import { reconcileBilling } from "@/lib/server/billing/reconcile";
 import { BillingProviderError, type CheckoutProvider } from "@/lib/server/billing/stripe";
 import { syncSubscription } from "@/lib/server/billing/sync";
+import { sendDueNotices } from "@/lib/server/delivery/notices";
 import { fakeCheckoutProvider } from "../helpers/checkout-fakes";
 import { HAS_BRANCH, HAS_DB, adminClient, runSql } from "../helpers/supabase";
 import { makeQueryBuilder } from "../server/_helpers";
@@ -385,6 +387,51 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("on the migrated schema", () => {
     const said = JSON.stringify(log.mock.calls);
     expect(said).toContain("23505");
     for (const secret of [user, second.ref, second.customerRef]) expect(said).not.toContain(secret);
+  });
+
+  it("leaves nothing of emails, support cases and campaigns, and sends no email that the membership ended", async () => {
+    const sub = await member();
+    const mine = `(select id from public.billing_subscriptions where subscription_ref = '${sub.ref}')`;
+    runSql(`insert into public.email_deliveries (user_id, template, notice_key, lease_until) values ('${user}', 'payment_failed', 'closure-${user}', now());
+      insert into public.campaign_signups (user_id, campaign_ref) values ('${user}', 'campaign_${"a".repeat(32)}');
+      select public.support_receive('${user}', 'closure', '/', null, 'billing', 'normal')`);
+    const caseId = runSql(`select c.id from public.support_cases c join public.feedback f on f.id = c.feedback_id where f.user_id = '${user}'`);
+    expect(caseId).not.toBe("");
+    const written: string[] = [];
+    const sender = { send: async (email: { deliveryId: string }) => { written.push(email.deliveryId); return { status: "accepted" as const, ref: randomUUID() }; } };
+    // The email job runs while the account is being removed.
+    await withBillingClosed(deps(), user, async () => {
+      expect(stored(sub.ref)).toBe(`expired:true:${user}`);
+      runSql(`update public.email_deliveries set state = 'sent' where user_id = '${user}'`);
+      await sendDueNotices({ admin, sender, deadline: Date.now() + 10_000 });
+      expect(runSql(`select count(*) from public.email_deliveries where user_id = '${user}'`)).toBe("1");
+    });
+    runSql(`update public.billing_checkouts set expires_at = now() where user_id = '${user}'`);
+    expect(await deleteAccount(admin, user)).toEqual({ status: "deleted" });
+    expect(runSql(`select (select count(*) from public.email_deliveries where user_id = '${user}')
+      + (select count(*) from public.campaign_signups where user_id = '${user}') + (select count(*) from public.feedback where user_id = '${user}')
+      + (select count(*) from public.support_cases where id = '${caseId}') + (select count(*) from public.billing_entitlements where source_ref in ${mine})`)).toBe("0");
+  });
+
+  it("a later reconciliation keeps the money of a deleted account and brings nothing else of it back", async () => {
+    const provider = `closure-${randomUUID()}`;
+    const sub = await pay();
+    expect(await syncSubscription({ admin, provider: fake.provider }, provider, sub.ref)).toBe("applied");
+    expect(await deleteAccount(admin, user)).toEqual({ status: "deleted" });
+    const charge: ProviderMovement = { ref: `txn_${randomUUID()}`, kind: "charge", status: "pending", customerRef: sub.customerRef,
+      subscriptionRef: sub.ref, sourceRef: `ch_${randomUUID()}`, grossMinor: 1000, feeMinor: 0, taxMinor: 0, netMinor: 1000, currency: "USD",
+      occurredAt: at(-1000), availableAt: null, payoutRef: null, live: false };
+    vi.spyOn(fake.provider, "movements").mockImplementation(async (query) => ({ nextCursor: null,
+      movements: "from" in query && query.from <= charge.occurredAt && charge.occurredAt < query.to ? [charge] : [] }));
+    try {
+      const report = await reconcileBilling({ admin, provider: fake.provider }, { provider, deadline: Date.now() + 20_000 });
+      expect([report.failed, report.periods.every((p) => p.state !== "mismatched")]).toEqual([0, true]);
+      expect(runSql(`select count(*) from public.billing_transactions where provider = '${provider}'`)).toBe("1");
+      expect([exists(), checkouts(), stored(sub.ref), fake.cancels.length]).toEqual([false, "", "expired:true:nobody", 1]);
+      expect(runSql(`select count(*) from public.billing_entitlements where user_id = '${user}'`)).toBe("0");
+    } finally {
+      runSql(`delete from public.billing_transactions where provider = '${provider}'; delete from public.billing_reconciliation where provider = '${provider}'`);
+    }
   });
 
   it("refuses to leave a live subscription behind that this server cannot end, and ignores a test one in production", async () => {

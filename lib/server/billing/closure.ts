@@ -57,13 +57,13 @@ async function openCheckout(admin: SupabaseClient, userId: string): Promise<Open
     .select("id, session_ref, expires_at", COUNTED).eq("user_id", userId).eq("state", "open"), "checkout read")[0];
 }
 
-type Running = { subscription_ref: string; provider: string; mode: string };
+type Running = { id: string; subscription_ref: string; provider: string; mode: string };
 async function runningSubscriptions(admin: SupabaseClient, userId: string): Promise<Running[]> {
   const [customer] = listed<{ id: string }>(
     await admin.from("billing_customers").select("id", COUNTED).eq("account_id", userId), "customer read");
   if (!customer) return [];
   return listed<Running>(await admin.from("billing_subscriptions")
-    .select("subscription_ref, provider, mode", COUNTED).eq("customer_id", customer.id).neq("state", "expired"), "subscription read");
+    .select("id, subscription_ref, provider, mode", COUNTED).eq("customer_id", customer.id).neq("state", "expired"), "subscription read");
 }
 
 /**
@@ -89,12 +89,18 @@ function isOtherCustomer(e: unknown): boolean {
   return ["23505", "other_account"].includes((e.cause as { code?: string } | undefined)?.code ?? "");
 }
 
-/** Ends one subscription at the provider now, then stores its final state for the bookkeeping. */
-async function endSubscription({ admin, provider, env }: ClosureDeps, name: string, ref: string): Promise<void> {
+/** Ends one subscription at the provider now, then stores its final state for the bookkeeping. `id`: its row, if it has one. */
+async function endSubscription({ admin, provider, env }: ClosureDeps, name: string, ref: string, id?: string): Promise<void> {
   await asked(async () => {
     // A new key each time: the provider answers a repeated key with its first answer, a failure included.
     const { endedAt } = await provider().cancel(ref, `closing-${randomUUID()}`);
     if (endedAt === null) throw unavailable({ code: "not_cancelled" });
+    if (id !== undefined) {
+      // Its access goes before its end is stored. Otherwise the email job, which runs every minute, could still
+      // write to the person that the membership has ended and that the account is still there.
+      const { error } = await admin.from("billing_entitlements").delete().eq("source_ref", id);
+      if (error) throw failed("access delete", error.code);
+    }
     try {
       await syncSubscription({ admin, provider: provider(), env }, name, ref);
     } catch (e) {
@@ -160,9 +166,9 @@ async function sealCheckouts(deps: ClosureDeps, userId: string, seal: string): P
 }
 
 async function endSubscriptions(deps: ClosureDeps, userId: string): Promise<void> {
-  for (const { subscription_ref: ref, provider: name, mode } of await runningSubscriptions(deps.admin, userId)) {
+  for (const { id, subscription_ref: ref, provider: name, mode } of await runningSubscriptions(deps.admin, userId)) {
     const live = mode === "live";
-    if (acceptsProviderMode(live, deps.env)) await endSubscription(deps, name, ref);
+    if (acceptsProviderMode(live, deps.env)) await endSubscription(deps, name, ref, id);
     // A test subscription charges nobody. A live one does, and this server cannot end it.
     else if (live) throw unavailable({ code: "subscription_mode" });
   }
