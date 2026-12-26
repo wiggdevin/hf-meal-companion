@@ -74,6 +74,10 @@ describe("this phone", () => {
     phone.taps = "denied"; render(<RemindersView />); await tap(await toggle(SHOW)); await screen.findByRole("alert"); expect(screen.queryByRole("switch")).toBeNull(); expect(screen.getAllByText(/^Notifications are blocked for JADOS\./).length).toBeGreaterThan(0);
     phone.permission = "granted"; await act(async () => { document.dispatchEvent(new Event("visibilitychange")); }); expect((await toggle(SHOW)).getAttribute("aria-checked")).toBe("false"); expect(screen.queryByRole("alert")).toBeNull();
   });
+  it("does not say that a blocked phone is on after the others were turned off from it", async () => {
+    giveAddress("https://service.test/1"); phone.permission = "denied"; here = { here: true, words: false, others: 1 }; render(<RemindersView />); await screen.findByText(/^Notifications are blocked/);
+    await tap(screen.getByRole("button", { name: "Turn off there" })); await waitFor(() => expect(screen.queryByText(/^Also on/)).toBeNull()); screen.getByText(/^Notifications are blocked/); expect(screen.queryByRole("switch")).toBeNull();
+  });
   it("keeps the answer to a tap when the page was looked at again while the browser asked", async () => {
     let say = () => {}; phone.subscribe.mockImplementation(() => new Promise((done) => { say = () => done(giveAddress("https://service.test/9")); })); render(<RemindersView />); await tap(await toggle(SHOW));
     await act(async () => { document.dispatchEvent(new Event("visibilitychange")); }); await act(async () => { say(); }); await waitFor(async () => expect((await toggle(SHOW)).getAttribute("aria-checked")).toBe("true"));

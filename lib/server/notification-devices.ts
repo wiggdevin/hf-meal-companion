@@ -29,11 +29,11 @@ export const deviceSchema = z.strictObject({
 export const lookSchema = z.strictObject({ endpoint: endpoint.nullable() });
 export const removeSchema = z.strictObject({ endpoint: endpoint.nullable(), /** This phone, or all the others. */ which: z.enum(["this", "others"]) });
 
-/** Is this browser one of the account, does it show their words, and how many others are there? */
+/** Is this browser one of the account, does it show their words, and how many others are there? One whose address has ended gets nothing, so it does not count. */
 export async function lookAtDevices(admin: SupabaseClient, userId: string, address: string | null): Promise<PhoneAnswer> {
-  const rows = (ok(await admin.from("notification_devices").select("endpoint, show_words").eq("user_id", userId).limit(50), "notification devices read", UNAVAILABLE) ?? []) as unknown as { endpoint: string; show_words: boolean }[];
-  const here = rows.find((row) => row.endpoint === address);
-  return { here: here !== undefined, words: here?.show_words ?? false, others: rows.length - (here ? 1 : 0) };
+  const rows = (ok(await admin.from("notification_devices").select("endpoint, show_words, gone_at").eq("user_id", userId).limit(50), "notification devices read", UNAVAILABLE) ?? []) as unknown as { endpoint: string; show_words: boolean; gone_at: string | null }[];
+  const here = rows.find((row) => row.endpoint === address), ended = Boolean(here?.gone_at);
+  return { here: here !== undefined && !ended, words: here?.show_words ?? false, others: rows.filter((row) => row !== here && !row.gone_at).length, ...(ended && { ended }) };
 }
 export async function saveDevice(admin: SupabaseClient, userId: string, d: z.output<typeof deviceSchema>): Promise<void> {
   ok(await admin.rpc("notification_device_save", { p_user_id: userId, p_endpoint: d.endpoint, p_p256dh: d.p256dh, p_auth: d.auth, p_show_words: d.words }), "notification device save", UNAVAILABLE, true);

@@ -11,8 +11,9 @@ export type Reminder = ReminderTime & { id: string; text: string; nextAt: string
 export type ReminderSetStatus = "set" | "past" | "full";
 /** `key`: the public half of the key of this server, or null while it cannot send. */
 export type RemindersAnswer = { key: string | null; reminders: Reminder[] };
-/** `here`: this browser gets the reminders of the account. `words`: it shows them on its lock screen. `others`: how many more get them. */
-export type PhoneAnswer = { here: boolean; words: boolean; others: number };
+/** `here`: this browser gets the reminders of the account. `words`: it shows them on its lock screen. `others`: how many more get them.
+ *  `ended`: it was one of them until the service of the browser ended its address, and nobody turned it off. */
+export type PhoneAnswer = { here: boolean; words: boolean; others: number; ended?: true };
 
 const dayName = (day: number, weekday: "long" | "short") => new Date(Date.UTC(2024, 0, day)).toLocaleDateString("en-US", { weekday, timeZone: "UTC" }); // 2024-01-01 is a Monday.
 const daysSaid = (days: readonly number[]): string => {
