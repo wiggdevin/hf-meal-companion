@@ -61,7 +61,7 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("reconciling a month", () => {
     runSql(`delete from public.billing_transactions where provider = '${name}';
       delete from public.billing_subscriptions where provider = '${name}';
       delete from public.billing_customers where provider = '${name}';
-      delete from public.billing_reconciliation where period_start >= '2040-01-01';
+      delete from public.billing_reconciliation where provider = '${name}';
       ${users.map((u) => `delete from auth.users where id = '${u}';`).join("")}`);
   });
 
@@ -130,7 +130,7 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("reconciling a month", () => {
   const rows = () => runSql(`select transaction_ref, customer_id is not null, kind, status, gross_minor, fee_minor, net_minor, coalesce(payout_ref, '-')
     from public.billing_transactions where provider = '${name}' order by 1`).split("\n").filter(Boolean).map((line) => line.split("|"));
   const result = (month = JAN) => runSql(`select state, expected_minor, observed_minor from public.billing_reconciliation
-    where period_start = '${iso(month)}' and currency = 'USD'`);
+    where provider = '${name}' and period_start = '${iso(month)}' and currency = 'USD'`);
 
   it("stores payments, refunds, disputes and fees that no event brought, and a repeat changes nothing", async () => {
     const world = account(), { customerRef, subscriptionRef } = buyer(world), mine = { customerRef, subscriptionRef };
@@ -232,12 +232,72 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("reconciling a month", () => {
   it("keeps the earlier result when the time is up or the provider fails, and goes on with the other month", async () => {
     const world = account();
     await run(world, FEB + DAY);
-    const before = runSql("select * from public.billing_reconciliation where period_start >= '2040-01-01' order by 1");
+    const before = runSql(`select * from public.billing_reconciliation where provider = '${name}' order by period_start`);
     expect(await run(world, FEB + DAY, FEB)).toEqual({ periods: [], failed: 0, incomplete: true });
-    expect(runSql("select * from public.billing_reconciliation where period_start >= '2040-01-01' order by 1")).toBe(before);
+    expect(runSql(`select * from public.billing_reconciliation where provider = '${name}' order by period_start`)).toBe(before);
     world.calls.movements.mockRejectedValueOnce(new Error("marker detail"));
     expect(await run(world, FEB + DAY)).toEqual({ periods: [{ periodStart: iso(JAN), state: "matched" }], failed: 1 });
     expect(JSON.stringify(errors.mock.calls)).not.toContain("marker");
+  });
+
+  it("compares live money apart from test money", async () => {
+    const world = account();
+    expect(await stateOf(world, FEB + DAY)).toBe("matched");
+    const modes = () => runSql(`select mode, state from public.billing_reconciliation where provider = '${name}' and period_start = '${iso(JAN)}' order by 1`);
+    expect(modes()).toBe("test|matched");
+    vi.stubEnv("VERCEL_ENV", "production");
+    world.add("fee", JAN + DAY, -5, { live: true });
+    expect(await stateOf(world, FEB)).toBe("pending");
+    expect(modes()).toBe("live|pending\ntest|matched");
+  });
+
+  it("does not take an empty 404 for saved payout contents, and reads them again later", async () => {
+    const world = account(), { customerRef, subscriptionRef } = buyer(world);
+    const charge = world.add("charge", JAN + DAY, 1000, { customerRef, subscriptionRef });
+    await run(world, FEB + DAY);
+    const { po, row } = world.payOut(JAN + 5 * DAY, [charge]);
+    // Loses only the write that names the payout on the payment.
+    const lossy = new Proxy(admin, { get: (target, key) => key !== "from" ? Reflect.get(target, key) : (table: string) => {
+      const real = target.from(table);
+      return new Proxy(real, { get: (t, k) => {
+        const value = Reflect.get(t, k);
+        if (k !== "upsert") return typeof value === "function" ? value.bind(t) : value;
+        return (rows: { transaction_ref?: string; payout_ref?: string }[], options: object) =>
+          rows.some((r) => r.transaction_ref === charge.ref && r.payout_ref)
+            ? Promise.resolve({ data: null, error: null, status: 404 }) : real.upsert(rows as never, options);
+      } });
+    } });
+    const report = await reconcileBilling({ admin: lossy, provider: world.provider }, { provider: name, deadline: Infinity, now: () => FEB + DAY });
+    expect(report.failed).toBe(1);
+    expect(rows().map((r) => r[0])).toEqual([charge.ref]);
+    expect(await stateOf(world, FEB + DAY)).toBe("matched");
+    expect(rows().map((r) => [r[0], r[7]])).toEqual([[charge.ref, po], [row.ref, po]]);
+  });
+
+  it("opens a matched month again when a movement came into it later", async () => {
+    const world = account(), { customerRef, subscriptionRef } = buyer(world), MAY = Date.parse("2041-05-10");
+    const months = async () => (await run(world, MAY)).periods.map((p) => p.periodStart.slice(0, 7));
+    await months();
+    expect(await months()).toEqual(["2041-05", "2041-04"]);
+    world.add("charge", JAN + DAY, 1000, { customerRef, subscriptionRef, sourceRef: "ch_late1" });
+    await handleBillingEvent({ admin, provider: world.provider },
+      { provider: name, ref: "evt_1", type: "charge.succeeded", objectRef: "ch_late1", createdAt: iso(JAN), live: false });
+    expect(await months()).toEqual(["2041-05", "2041-04", "2041-01"]);
+    expect(result()).toBe("matched|1000|1000");
+    expect(await months()).toEqual(["2041-05", "2041-04"]);
+  });
+
+  it("does not forget an open month from before the first customer", async () => {
+    const world = account(), { customerRef, subscriptionRef } = buyer(world, false), owner = world.owners.get(subscriptionRef)!;
+    world.add("charge", JAN + DAY, 1000, { customerRef, subscriptionRef });
+    // The provider cannot be asked about the subscription yet, so nobody is known.
+    world.owners.delete(subscriptionRef);
+    expect(await stateOf(world, FEB + DAY)).toBe("mismatched");
+    world.owners.set(subscriptionRef, owner);
+    runSql(`insert into public.billing_customers (account_id, provider, customer_ref, mode, created_at)
+      select user_id, '${name}', '${customerRef}', 'test', '${iso(FEB + 5 * DAY)}' from public.billing_checkouts where id = '${owner.checkoutRef}'`);
+    expect(await stateOf(world, MAR + DAY)).toBe("matched");
+    expect(result()).toBe("matched|1000|1000");
   });
 
   it("refuses movements of the other provider mode", async () => {

@@ -48,6 +48,11 @@ export async function movementsIn(admin: SupabaseClient, scope: LedgerScope, per
   }
 }
 
+/** A write that got no answer is no write: the client reports an empty 404 as a success with another status. */
+export function written({ error, status }: { error: { code?: string } | null; status: number }, step: string): void {
+  if (error || (status !== 200 && status !== 201)) throw ledgerFailure(step, error?.code ?? "not_written");
+}
+
 export function chunks<T>(items: readonly T[], size = REFS): T[][] {
   return Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
 }
@@ -79,8 +84,7 @@ export async function saveMovements(admin: SupabaseClient, scope: LedgerScope, o
   // Rows of one request share their columns, so those with and without a payout go separately.
   for (const same of [owned.filter((o) => o.movement.payoutRef === null), owned.filter((o) => o.movement.payoutRef !== null)]) {
     for (const some of chunks(same, PAGE)) {
-      const { error } = await admin.from("billing_transactions").upsert(some.map(row), { onConflict: "provider,transaction_ref" });
-      if (error) throw ledgerFailure("transaction write", error.code);
+      written(await admin.from("billing_transactions").upsert(some.map(row), { onConflict: "provider,transaction_ref" }), "transaction write");
     }
   }
 }
