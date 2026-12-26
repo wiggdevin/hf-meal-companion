@@ -117,7 +117,7 @@ export default ({ icon, photo, cut, vis, ib, cap, nav, recipes, slots, week, img
         html: `<div class="top">${ib(`cook:${id}/${k}`, "ChevronDown", "Back to the step", "data-back")}<span class="lab">Step ${k}</span></div><h1 class="t3">${Cap(t.split(/(?<=\.) /).find((x) => x.includes("minute")) ?? t)}</h1>
 <p class="big" data-clock="${m * 60}" data-while="!hold">${m}:00</p><i class="bar"><i style="--v:var(--t,100%)"></i></i>
 <div class="foot"><button class="go calm" data-toggle="hold"><span data-if="!hold">Pause</span><span data-if="hold">Carry on</span></button><a class="go" href="#cook:${id}/${k}" data-back data-set="hold=">Done early</a></div>`,
-        css: `h1{margin-top:12px!important;font-weight:500}.big{margin:auto 0 28px -6px!important;font:300 144px/.9 var(--text);letter-spacing:-.055em;font-variant-numeric:tabular-nums lining-nums}.bar{height:20px;border-radius:12px;margin-bottom:auto}.bar i{background:var(--yellow);border-radius:12px;transition:width 1s linear}.foot{display:grid;grid-template-columns:1fr 1fr;gap:8px}.foot>*+*{margin-top:0!important}`,
+        css: `h1{margin-top:12px!important;font-weight:500}.big{margin:auto 0 28px -6px!important;font:300 clamp(112px,37vw,144px)/.9 var(--text);letter-spacing:-.055em;font-variant-numeric:tabular-nums lining-nums}.bar{height:20px;border-radius:12px;margin-bottom:auto}.bar i{background:var(--yellow);border-radius:12px;transition:width 1s linear}.foot{display:grid;grid-template-columns:1fr 1fr;gap:8px}.foot>*+*{margin-top:0!important}`,
       };
     });
     S[`cook-done:${id}`] = {
