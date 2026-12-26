@@ -42,7 +42,7 @@ describe("tenant-neutral active source", () => {
       "components/coach/blocks/log_draft.tsx": SAVED, "components/LoggedExtras.tsx": LABEL,
       "components/SlotCard.tsx": "documents the compact variant a saved ritual slot renders as",
       "components/week/WeekGrid.tsx": DONE, "lib/catalog/category-map.ts": FOOD, "lib/units.ts": FOOD,
-      "lib/profile/local-avoid-command.ts": FOOD, "lib/coach/profile-synonyms.generated.ts": FOOD, "lib/coach/account-memory.ts": FOOD,
+      "lib/profile/local-avoid-command.ts": FOOD, "lib/coach/profile-synonyms.generated.ts": FOOD, "lib/coach/fact-rules.ts": FOOD,
       "lib/log/contract.ts": SAVED, "lib/log/reconcile.ts": SAVED, "lib/coach/apply-shared.ts": LABEL,
       "lib/coach/apply-entries.ts": SAVED, "lib/coach/actions/copy.ts": LABEL, "lib/coach/attachments.ts": SAVED,
       "lib/coach/intent.ts": "reads a request that names a saved historical slot",

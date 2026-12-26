@@ -53,6 +53,15 @@ describe("Settings › What your coach knows", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull()); expect(screen.getByText("Trains at 1 pm")).toBeTruthy();
     expect(sent().slice(1)).toEqual([{ op: "add", id, text: "Trains at 1 pm" }, { op: "edit", id, rev: 1, text: "Trains at 1 pm" }]);
   });
+  it("does not write over the words of another device when the first try was stored and changed there", async () => {
+    client.read.mockResolvedValue(read([])); render(<CoachMemorySection />); await screen.findByText(COACH_MEMORY_COPY.empty);
+    client.change.mockResolvedValueOnce({ state: "failed" });
+    fireEvent.click(button("Add a fact")); write("Trains at noon"); fireEvent.click(within(sheet()).getByRole("button", { name: "Save" }));
+    await within(sheet()).findByText(COACH_MEMORY_COPY.retry); const { id } = sent()[0] as { id: string };
+    client.change.mockResolvedValueOnce(done([fact(1, "Trains at 6 am", { id, rev: 2 })], "changed")); fireEvent.click(within(sheet()).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Another device changed this to “Trains at 6 am”. Open it to change it again.")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull(); expect(screen.getByText("Trains at 6 am")).toBeTruthy(); expect(sent()).toHaveLength(2);
+  });
   it.each(["food_rule", "number", "instruction"] as const)("says why the server does not keep it: %s", async (why) => {
     client.read.mockResolvedValue(read([])); client.change.mockResolvedValueOnce({ state: "refused", why }); render(<CoachMemorySection />);
     await screen.findByText(COACH_MEMORY_COPY.empty); fireEvent.click(button("Add a fact")); write("Allergic to peanuts"); fireEvent.click(within(sheet()).getByRole("button", { name: "Save" }));
