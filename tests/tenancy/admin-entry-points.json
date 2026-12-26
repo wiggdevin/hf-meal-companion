@@ -11,6 +11,10 @@
     "test": "tests/tenancy/admin-billing-checkout.test.ts",
     "via": "@/app/api/billing/checkout/route"
   },
+  "app/api/billing/portal/route.ts": {
+    "test": "tests/tenancy/admin-billing-portal.test.ts",
+    "via": "@/app/api/billing/portal/route"
+  },
   "app/api/billing/webhook/route.ts": {
     "test": "tests/tenancy/admin-billing-webhook.test.ts",
     "via": "@/app/api/billing/webhook/route"
@@ -252,6 +256,10 @@
   "lib/server/billing/checkout.ts": {
     "test": "tests/tenancy/admin-billing-checkout.test.ts",
     "via": "@/app/api/billing/checkout/route"
+  },
+  "lib/server/billing/portal.ts": {
+    "test": "tests/tenancy/admin-billing-portal.test.ts",
+    "via": "@/app/api/billing/portal/route"
   },
   "lib/server/coach-notes-store.ts": {
     "test": "tests/tenancy/admin-coach-notes.test.ts",
