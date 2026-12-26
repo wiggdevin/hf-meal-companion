@@ -5,11 +5,12 @@
  */
 import { z } from "zod";
 import { privateNoStoreJson, runPrivateNoStore } from "@/app/api/_api-route-a";
+import { householdPrice } from "@/lib/billing/config";
 import { adminClient } from "@/lib/server/admin";
 import { HttpError, requireUser } from "@/lib/server/auth";
 import { startCheckout } from "@/lib/server/billing/checkout";
 import { stripeProvider, type CheckoutProvider } from "@/lib/server/billing/stripe";
-import { assertHouseholdOn, assertMayBuy, householdPrice, inviteToSeat, ownHousehold } from "@/lib/server/household/entitlements";
+import { assertHouseholdOn, assertMayBuy, assertMayJoin, inviteToSeat, ownHousehold } from "@/lib/server/household/entitlements";
 import { acceptInvitation } from "@/lib/server/household/members";
 import { leaveHousehold, removeMember, withdrawInvitation } from "@/lib/server/household/revoke";
 import { readJson } from "@/lib/server/http";
@@ -71,7 +72,7 @@ export async function POST(req: Request): Promise<Response> {
         return privateNoStoreJson({ url });
       }
       case "invite": code = (await inviteToSeat(admin, userId, body.email)).secret; break;
-      case "accept": await acceptInvitation(admin, userId, body.code); break;
+      case "accept": await assertMayJoin(admin, userId); await acceptInvitation(admin, userId, body.code); break;
       case "leave": await leaveHousehold(admin, userId); break;
       case "remove": await removeMember(admin, userId, body.memberId); break;
       case "withdraw": await withdrawInvitation(admin, userId, body.invitationId); break;

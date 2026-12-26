@@ -1,7 +1,8 @@
 /** What a seat gives: the switches, every state of the payer's plan, one's own access, and a failed read. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { householdEnabled, householdPrice, priceForTier, tierForPrice } from "@/lib/billing/config";
 import { requirePaidFeature } from "@/lib/server/billing/access";
-import { hasSeatFeature, householdEnabled, householdPrice, maskedAddress, mayViewShared } from "@/lib/server/household/entitlements";
+import { hasSeatFeature, maskedAddress, mayViewShared } from "@/lib/server/household/entitlements";
 import { resetRateLimits } from "@/lib/server/ratelimit";
 import { expectHttpError, jsonReq, makeFakeSupabase, type DbResult, type DbRow } from "../server/_helpers";
 
@@ -52,6 +53,11 @@ describe("the household switch", () => {
   });
   it.each([undefined, "", "prod_home", "price_", "12.34", "price_one"])("sells nothing with the price %j", (price) => {
     expect(householdPrice({ ...ENV, STRIPE_PRICE_HOUSEHOLD: price })).toBeNull();
+  });
+  it("its price is recognised only while it is on, and the general checkout never sells it", () => {
+    expect([tierForPrice("price_home", ENV), tierForPrice("price_one", ENV), priceForTier("household", ENV)]).toEqual(["household", "individual", null]);
+    expect(tierForPrice("price_home", { ...ENV, HOUSEHOLD_PLAN_ENABLED: "" })).toBeNull();
+    expect(tierForPrice("price_one", { ...ENV, STRIPE_PRICE_HOUSEHOLD: "price_one" })).toBeNull();
   });
 
   it.each([["HOUSEHOLD_PLAN_ENABLED", ""], ["MEMBERSHIP_ENABLED", ""], ["VERCEL_ENV", "preview"]])(

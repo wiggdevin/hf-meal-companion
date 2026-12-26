@@ -5,6 +5,7 @@ export type BillingEnv = {
   MEMBERSHIP_ENABLED?: string;
   STRIPE_PRICE_INDIVIDUAL?: string;
   STRIPE_PRICE_HOUSEHOLD?: string;
+  HOUSEHOLD_PLAN_ENABLED?: string;
   VERCEL_ENV?: string;
   NODE_ENV?: string;
 };
@@ -50,6 +51,19 @@ export function priceForTier(tier: unknown, env: BillingEnv = process.env): stri
   return shared ? null : ref;
 }
 
+/** The households' own switch, on top of the membership switch. Off unless exactly "1": no sale, no seat, no query. */
+export const householdEnabled = (env: BillingEnv = process.env): boolean =>
+  env.HOUSEHOLD_PLAN_ENABLED === "1" && membershipEnabled(env);
+
+/**
+ * The price of the household plan, or null when it cannot be sold: switched off, no valid price, or the price of
+ * the other plan. Only the household route sells it: `priceForTier`, the pricing page and the general checkout do not.
+ */
+export function householdPrice(env: BillingEnv = process.env): string | null {
+  const ref = householdEnabled(env) ? configuredPrice("household", env) : null;
+  return ref === configuredPrice("individual", env) ? null : ref;
+}
+
 /**
  * The tier a provider price is sold as now, or null for every other value. Null does not mean "not paid":
  * a price that is no longer sold gives null too. A running subscription therefore keeps its stored tier
@@ -57,5 +71,6 @@ export function priceForTier(tier: unknown, env: BillingEnv = process.env): stri
  */
 export function tierForPrice(priceRef: unknown, env: BillingEnv = process.env): PaidTier | null {
   if (typeof priceRef !== "string" || priceRef === "") return null;
+  if (householdPrice(env) === priceRef) return "household";
   return PAID_TIERS.find((tier) => priceForTier(tier, env) === priceRef) ?? null;
 }

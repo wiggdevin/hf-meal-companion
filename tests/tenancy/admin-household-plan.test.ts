@@ -220,6 +220,58 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("a household plan (canary)", () => {
     expect([await opens(a), await opens(b), await opens(c)]).toEqual([true, false, false]);
   });
 
+  it("somebody with an own household plan, or its checkout open, takes no seat elsewhere", async () => {
+    const [{ payer: a }, { payer: b, sub, news, stripe }] = [await home(), await home()];
+    const c = await pool.create("c");
+    const joins = async (who: LocalAccount) => change(who, { action: "accept", code: await invite(a, who) });
+    // B has invited nobody yet, so B is in no household.
+    expect(await joins(b)).toMatchObject({ status: 409, error: "own_household_plan" });
+    expect(await view(b)).toMatchObject({ role: "payer", active: true });
+    stripe.refund(sub);
+    await news();
+    expect(await joins(b)).toMatchObject({ status: 409, error: "own_household_plan" });
+    stripe.finish(sub);
+    await news();
+    expect((await joins(b)).status).toBe(200);
+
+    expect((await buy(c)).status).toBe(200);
+    expect(await joins(c)).toMatchObject({ status: 409, error: "own_household_plan" });
+    runSql(`update public.billing_checkouts set state = 'expired' where user_id = '${c.id}'`);
+    expect((await joins(c)).status).toBe(200);
+  });
+
+  /** A payer with one seat, and a provider that changes the price of the plan and sends an event. */
+  async function switching() {
+    const at = await home("b");
+    const read = at.stripe.provider.retrieve.bind(at.stripe.provider);
+    const sells = async (priceRef: string) => {
+      at.stripe.provider.retrieve = async (ref) => ({ ...await read(ref), priceRef });
+      at.stripe.retry(at.sub, true);
+      await at.news();
+    };
+    return { ...at, sells };
+  }
+
+  it("a change from the single plan to this one at the provider opens the seats, and the way back closes them", async () => {
+    const { payer, seats: [b], sells } = await switching();
+    await sells("price_one");
+    expect([await opens(payer), await opens(b)]).toEqual([true, false]);
+    await sells(PRICE);
+    expect([await opens(payer), await opens(b)]).toEqual([true, true]);
+  });
+
+  it("a change to this plan while it is switched off counts from the first event after it is on", async () => {
+    const { payer, seats: [b], sells } = await switching();
+    await sells("price_one");
+    vi.stubEnv("HOUSEHOLD_PLAN_ENABLED", "");
+    await sells(PRICE);
+    vi.stubEnv("HOUSEHOLD_PLAN_ENABLED", "1");
+    // The price was not known, so the single plan stayed.
+    expect([await opens(payer), await opens(b)]).toEqual([true, false]);
+    await sells(PRICE);
+    expect([await opens(payer), await opens(b)]).toEqual([true, true]);
+  });
+
   it("deleting the payer's account ends every seat", async () => {
     const { payer, seats: [b] } = await home("b");
     expect((await deleteAccount(authReq(payer, "/api/account/delete", { body: { confirm: "DELETE" }, headers: FROM }))).status).toBe(200);
