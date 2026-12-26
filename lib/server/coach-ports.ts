@@ -17,6 +17,7 @@ import type { ExecutorPorts, FoodHit } from "@/lib/coach/executors";
 import { clampMealTarget } from "@/lib/coach/compose";
 import { recipeSearchFromWish } from "@/lib/coach/recipe-query";
 import type { ShownDay } from "@/lib/coach/shown-day";
+import type { TrainingPlan } from "@/lib/coach/training-plan";
 import type { SuggestInput } from "@/lib/coach/suggest";
 import { RECIPES_COMING_SOON } from "@/lib/recipe-pilot-copy";
 import { runLookup } from "@/lib/server/lookup-lane";
@@ -155,7 +156,7 @@ export async function skipPreview(admin: SupabaseClient, userId: string, date: s
   return previewSkip(merged, date, slot as SlotId);
 }
 
-type PortClock = { tz: string; date: string; now?: string; shown?: ShownDay };
+type PortClock = { tz: string; date: string; now?: string; shown?: ShownDay; training?: TrainingPlan };
 const pendingMealSlots = async (admin: SupabaseClient, userId: string, clock: { tz: string; date: string }) =>
   (await loadDayContext(admin, userId, clock.date, clock.tz)).slots
     .filter((r) => r.state === "pending" && isMealSlot(r.slot)).map((r) => ({ slot: r.slot, label: r.label }));
@@ -283,7 +284,7 @@ export function defaultPorts(
     },
     skipPreview: (userId, date, slot) => skipPreview(admin, userId, date, slot),
     bodyDays: async (userId, range) => (await import("@/lib/server/coach-body")).bodyDays(client, userId, range, realDay()),
-    training: async (userId, range) => (await import("@/lib/server/coach-training")).trainingDays(client, userId, range, clock.now ? new Date(clock.now) : new Date()),
+    training: async (userId, range) => (await import("@/lib/server/coach-training")).trainingDays(client, userId, range, clock.now ? new Date(clock.now) : new Date(), clock.training && { plan: clock.training, today: realDay().today }),
     shopping: async (userId) => (await import("@/lib/server/coach-shopping")).shoppingNow(client, userId, realDay()),
     newDraftId: newId,
   };

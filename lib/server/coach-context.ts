@@ -163,9 +163,11 @@ export async function recipeLookup(client: SupabaseClient, userId: string, query
 }
 
 export async function buildCoachContext(
-  admin: SupabaseClient, client: SupabaseClient, userId: string, { shown, ...clock }: { now: string; tz: string; date: string; shown?: ShownDay },
+  admin: SupabaseClient, client: SupabaseClient, userId: string, { shown, now, tz, date }: { now: string; tz: string; date: string; shown?: ShownDay },
   classified: CoachContextIntent | Promise<CoachContextIntent> = { intent: null, message: "" },
 ): Promise<CoachContext> {
+  // Only these three: what else the phone sent stays out of the context.
+  const clock = { now, tz, date };
   const [day, lists, recipes, profile, activity] = await Promise.all([
     buildDayContext(admin, userId, clock.date, clock.tz).then((read) => withShownDay(read, shown)), foodLists(client, userId), recipeSummaries(client, userId),
     Promise.resolve(classified).then(async (v) => {
