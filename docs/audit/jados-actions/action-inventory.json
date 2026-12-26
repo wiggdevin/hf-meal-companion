@@ -466,11 +466,11 @@
       "ownerModule": "lib/server/workouts.ts:68",
       "entryPoints": {
         "ui": "app/api/health/workouts/route.ts:38",
-        "dash": "none",
+        "dash": "lib/coach/actions/log-workout.ts:1 -> lib/coach/apply-workout.ts:14",
         "mcp": "lib/mcp/health-tools.ts:154 (log_workout)",
         "native": "apple/MealCompanion/Sources/MealAPI/MealAPIClient.swift:260 (POST /api/health/workouts)"
       },
-      "dashActionKinds": [],
+      "dashActionKinds": ["log_workout"],
       "dashInteractiveBlocks": [],
       "mcpTools": ["log_workout"],
       "accountScopeAndAuth": "requireUser (app/api/health/workouts/route.ts:40); MCP authenticateConnector + health:write (lib/mcp/health-tools.ts:19)",

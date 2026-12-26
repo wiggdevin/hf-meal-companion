@@ -56,7 +56,7 @@ export const workoutMinutes = (w: Pick<Workout, "start" | "end">): number =>
   Math.max(0, Math.round((Date.parse(w.end) - Date.parse(w.start)) / 60_000));
 
 /** Two records of one workout: they share half of the shorter one or more. */
-function sameSession(a: Pick<Workout, "start" | "end">, b: Pick<Workout, "start" | "end">): boolean {
+export function sameSession(a: Pick<Workout, "start" | "end">, b: Pick<Workout, "start" | "end">): boolean {
   const [aS, aE, bS, bE] = [a.start, a.end, b.start, b.end].map(Date.parse);
   const shared = Math.min(aE, bE) - Math.max(aS, bS);
   return shared > 0 && shared >= Math.min(aE - aS, bE - bS) / 2;

@@ -19,6 +19,9 @@
       "minimum": 0,
       "type": "number"
     },
+    "burned": {
+      "type": "number"
+    },
     "changes": {
       "items": {
         "maxLength": 260,
@@ -38,6 +41,12 @@
       "maximum": 31,
       "minimum": 0,
       "type": "integer"
+    },
+    "distance": {
+      "type": "string"
+    },
+    "effort": {
+      "type": "number"
     },
     "entryId": {
       "maxLength": 64,
@@ -145,7 +154,8 @@
         "set_shopping_focus",
         "log_gut",
         "move_workout",
-        "change_exercises"
+        "change_exercises",
+        "log_workout"
       ],
       "type": "string"
     },
@@ -233,6 +243,9 @@
         "hot-chocolate",
         "snack"
       ],
+      "type": "string"
+    },
+    "sport": {
       "type": "string"
     },
     "state": {

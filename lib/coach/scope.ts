@@ -9,8 +9,8 @@ const COMPONENT_KINDS: readonly ActionKind[] = [
   "add_slot_item", "remove_slot_item", "set_slot_item", "set_slot_meal", "move_slot", "skip_slot", "restore_slot", "log_meal",
 ];
 const PAGE_KINDS: Record<CoachPage, readonly ActionKind[]> = {
-  today: [...COMPONENT_KINDS, "delete_entry", "move_entry", "log_water", "log_weight", "shift_schedule", "move_workout", "change_exercises"],
-  body: ["log_weight", "log_water", "update_profile", "set_targets", "move_workout", "change_exercises"],
+  today: [...COMPONENT_KINDS, "delete_entry", "move_entry", "log_water", "log_weight", "shift_schedule", "move_workout", "change_exercises", "log_workout"],
+  body: ["log_weight", "log_water", "update_profile", "set_targets", "move_workout", "change_exercises", "log_workout"],
   foods: ["add_to_avoid", "remove_from_avoid", "add_to_eats", "remove_from_eats", "add_to_shopping_list", "save_recipe", "set_shopping_focus"],
   settings: ["update_profile", "set_targets", "shift_schedule"],
 };

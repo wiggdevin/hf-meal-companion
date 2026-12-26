@@ -688,6 +688,45 @@
       "clarifications": [
         "I did not change Upper Body. Leg press is not in that workout. It has Push-up, Superman pull."
       ]
+    },
+    {
+      "actions": [
+        {
+          "kind": "log_workout",
+          "modality": "endurance",
+          "title": "Run",
+          "start": "2026-09-18T15:30:00.000Z",
+          "end": "2026-09-18T16:00:00.000Z",
+          "tz": "America/New_York",
+          "distanceM": 4828.03,
+          "unit": "mi",
+          "effort": 6,
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": []
+    },
+    {
+      "actions": [
+        {
+          "kind": "log_workout",
+          "modality": "strength",
+          "title": "Leg day",
+          "start": "2026-09-18T11:00:00.000Z",
+          "end": "2026-09-18T11:45:00.000Z",
+          "tz": "America/New_York",
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": []
+    },
+    {
+      "actions": [],
+      "clarifications": [
+        "How long did Leg day take? Then I log it."
+      ]
     }
   ],
   "batch": {
@@ -1235,6 +1274,29 @@
         ],
         "actionId": "g30",
         "flagged": []
+      },
+      {
+        "kind": "log_workout",
+        "modality": "endurance",
+        "title": "Run",
+        "start": "2026-09-18T15:30:00.000Z",
+        "end": "2026-09-18T16:00:00.000Z",
+        "tz": "America/New_York",
+        "distanceM": 4828.03,
+        "unit": "mi",
+        "effort": 6,
+        "actionId": "g31",
+        "flagged": []
+      },
+      {
+        "kind": "log_workout",
+        "modality": "strength",
+        "title": "Leg day",
+        "start": "2026-09-18T11:00:00.000Z",
+        "end": "2026-09-18T11:45:00.000Z",
+        "tz": "America/New_York",
+        "actionId": "g32",
+        "flagged": []
       }
     ],
     "clarifications": [
@@ -1246,7 +1308,8 @@
       "I could not find that entry — which one do you mean?",
       "I could not find \"mystery\" — what should I log it as?",
       "Your plan has no workout on Tue, Sep 22, so no workout moved. Which one do you mean?",
-      "I did not change Upper Body. Leg press is not in that workout. It has Push-up, Superman pull."
+      "I did not change Upper Body. Leg press is not in that workout. It has Push-up, Superman pull.",
+      "How long did Leg day take? Then I log it."
     ]
   },
   "noEntries": {

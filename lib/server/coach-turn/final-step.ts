@@ -7,6 +7,7 @@ import { GUT_CARD_ABSENT, GUT_CARD_TAP } from "@/lib/coach/actions/log-gut";
 import { withoutShoppingMirrors } from "@/lib/coach/shopping-confirmation";
 import { actionSpecFor, claimsAction, groundAndExpandActions } from "@/lib/coach/actions";
 import { joinChanges } from "@/lib/coach/actions/change-exercises";
+import { chainWorkouts } from "@/lib/coach/actions/log-workout";
 import { joinMoves } from "@/lib/coach/actions/move-workout";
 import { changesPlan } from "@/lib/coach/training-plan";
 import { runDirectBlockTool } from "@/lib/coach/blocks";
@@ -29,7 +30,8 @@ import { claimsPlanChange } from "@/lib/server/coach-turn/plan-claim";
 import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-turn/skip-gate";
 
 export const RECIPE_WIDGET_NO_WRITE = "Nothing was logged or changed from here. Tap Log it on a recipe to log it.";
-const askedFor = <A extends { kind: string }>(actions: readonly A[]) => joinChanges(joinMoves(actions));
+const forTraining = (a: { kind: string }) => changesPlan(a) || a.kind === "log_workout";
+const askedFor = <A extends { kind: string }>(actions: readonly A[], today: string) => chainWorkouts(joinChanges(joinMoves(actions)), today);
 const isListMark = (kind: string) => (LIST_MARK_KINDS as readonly string[]).includes(kind);
 
 export async function settleFinalStep(
@@ -40,7 +42,7 @@ export async function settleFinalStep(
   const { profile, turnAbort, turnPorts } = kit, { context } = env;
   const recipeWidget = req.surface === "recipes";
   if (recipeWidget && finalStep.actions?.length) finalStep.actions = [];
-  let scopeDropped: string | null = null; const planChanges = askedFor(finalStep.actions ?? []).filter(changesPlan).length;
+  let scopeDropped: string | null = null; const trainingAsks = askedFor(finalStep.actions ?? [], kit.blocks.today).filter(forTraining).length;
   if (req.scope && finalStep.actions) {
     const kept = actionsInScope(finalStep.actions, req.scope);
     const dropped = finalStep.actions.filter((a) => !kept.includes(a));
@@ -56,7 +58,7 @@ export async function settleFinalStep(
     && (state.toolCalls.every((c) => c.name === "suggest_options") || isGenericRefusal(finalStep.text))) {
     finalStep.text = state.suggestMessage;
   }
-  const groundStarted = Date.now(), pendingActions = askedFor(finalStep.actions ?? []);
+  const groundStarted = Date.now(), pendingActions = askedFor(finalStep.actions ?? [], kit.blocks.today);
   let resolveGroundedLogged!: (value: LoggedIdentities) => void;
   const groundedLogged = new Promise<LoggedIdentities>((resolve) => { resolveGroundedLogged = resolve; });
   const loggedNames = pendingActions.flatMap((raw) => {
@@ -69,6 +71,8 @@ export async function settleFinalStep(
   const groundedFinal = await beforeDeadline(async () => {
     const grounded = await groundAndExpandActions(userId, pendingActions, profile, {
       searchFoods: turnPorts.searchFoods, newActionId: newId, training: { plan: req.trainingPlan, today: kit.blocks.today },
+      clock: { now: new Date(turn.clock.now), tz: turn.clock.tz },
+      workoutsOn: async (uid, date) => (await import("@/lib/server/workouts")).listWorkouts(client, uid, date, date),
       sameNameRefIds: async (uid, name) => (await import("@/lib/server/catalog-names")).sameNameRefIds(client, admin, uid, name),
       knownEntries: context === null && !state.seenEntries.size && !(req.recentEntries?.length ?? 0) ? undefined
         : async () => new Map([...(context?.day.entries ?? []).map((e) => [e.entryId, `${e.name} at ${e.at}`] as const),
@@ -109,8 +113,8 @@ export async function settleFinalStep(
   const reply = sanitiseReply(finalStep.text), actions = state.actions;
   const claimsAnyWrite = claimsSkip(reply) || claimsAction(reply) || claimsListMark(reply);
   if (scopeDropped && claimsAnyWrite) state.replyClaimDropped = true;
-  // "Upper Body is on Wednesday now" claims a change in words that no list of verbs holds. What stopped a change of the plan is always said.
-  if (actions.filter(changesPlan).length < planChanges) state.replyClaimDropped = true;
+  // "Upper Body is on Wednesday now" claims a change in words that no list of verbs holds. What stopped a change of the training is always said.
+  if (actions.filter(forTraining).length < trainingAsks) state.replyClaimDropped = true;
   const pendingList = pendingActions.filter((a) => isListMark(a.kind)), actualList = actions.filter((a) => isListMark(a.kind));
   const allListsGrounded = pendingList.length === actualList.length && pendingList.every((p) =>
     pendingList.filter((a) => a.kind === p.kind).length === actualList.filter((a) => a.kind === p.kind).length);

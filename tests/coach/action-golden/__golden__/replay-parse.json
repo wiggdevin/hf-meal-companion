@@ -558,6 +558,35 @@
   {
     "ok": true,
     "data": {
+      "actionId": "a35",
+      "flagged": [],
+      "kind": "log_workout",
+      "modality": "endurance",
+      "title": "Run",
+      "start": "2026-09-18T14:30:00.000Z",
+      "end": "2026-09-18T15:00:00.000Z",
+      "tz": "America/New_York",
+      "distanceM": 5000,
+      "unit": "km",
+      "effort": 6,
+      "burned": 310
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a36",
+      "flagged": [],
+      "kind": "log_workout",
+      "modality": "strength",
+      "start": "2026-09-17T22:00:00.000Z",
+      "end": "2026-09-17T22:45:00.000Z",
+      "tz": "America/New_York"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
       "actionId": "r1",
       "flagged": [],
       "kind": "log_meal",

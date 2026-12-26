@@ -60,6 +60,10 @@ const BINDINGS: Bindings = {
   log_gut: { apply: applyLogGut, undo: undoLogGut },
   move_workout: { apply: applyMoveWorkout, undo: undoMoveWorkout },
   change_exercises: { apply: applyChangeExercises, undo: undoChangeExercises },
+  log_workout: {
+    apply: (a, ctx) => online((m, acc) => m.applyLogWorkout(a, { ...ctx, account: acc }), ctx.account),
+    undo: (t) => online((m, acc) => m.undoLogWorkout(t, acc)),
+  },
 };
 
 export const applyBindingFor = (kind: string): ApplyBinding<SpecTypes> | undefined =>

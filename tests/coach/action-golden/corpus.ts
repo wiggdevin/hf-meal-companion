@@ -51,6 +51,8 @@ export const SAMPLE_ACTIONS: CoachAction[] = [
   act("a32", { kind: "move_workout", moves: [{ from: "2026-09-21", to: "2026-09-22", workout: "Upper Body" }, { from: "2026-09-23", to: "2026-09-24", workout: "Lower Body" }], everyWeek: true }),
   act("a33", { kind: "change_exercises", workout: "Upper Body", date: "2026-09-21", changes: [{ remove: "Push-up", add: "Pike push-up" }] }),
   act("a34", { kind: "change_exercises", workout: "Upper Body", changes: [{ add: "Forearm plank" }, { remove: "Superman pull" }] }),
+  act("a35", { kind: "log_workout", modality: "endurance", title: "Run", start: "2026-09-18T14:30:00.000Z", end: "2026-09-18T15:00:00.000Z", tz: "America/New_York", distanceM: 5000, unit: "km", effort: 6, burned: 310 }),
+  act("a36", { kind: "log_workout", modality: "strength", start: "2026-09-17T22:00:00.000Z", end: "2026-09-17T22:45:00.000Z", tz: "America/New_York" }),
 ];
 
 /** An action kind a newer server may send an older phone (design §8.5). */
@@ -108,6 +110,8 @@ export const WIRE_SAMPLES: Record<string, unknown>[] = [
   w("move_workout", { stringArgs: ["once"] }), w("move_workout", { stringArgs: ["once", "Monday to Tuesday"] }), w("move_workout", { from: "2026-09-21", stringArgs: ["once", "2026-09-22"] }),
   w("change_exercises", { name: "Upper Body", date: "2026-09-21", stringArgs: ["Push-up -> Pike push-up"] }), w("change_exercises", { name: "Upper Body", stringArgs: ["weekly", "+ Forearm plank", "- Superman pull"] }),
   w("change_exercises", { stringArgs: ["- Superman pull"] }), w("change_exercises", { name: "Upper Body" }), w("change_exercises", { name: "Upper Body", date: "Monday", stringArgs: ["+ Forearm plank"] }),
+  w("log_workout", { name: "Run", numericArgs: [30, 0, 0], stringArgs: ["", "cardio", "5 km"] }), w("log_workout", { name: "Leg day", date: "2026-09-17", numericArgs: [45, 7, 300], stringArgs: ["18:00", "strength", ""] }),
+  w("log_workout", { numericArgs: [30] }), w("log_workout", { name: "Run" }), w("log_workout", { name: "Run", numericArgs: [30, 12, 0] }), w("log_workout", { name: "Run", date: "yesterday", numericArgs: [30, 0, 0] }),
   { kind: "log_mood", mood: "fine" }, { kind: "log_water", ml: 250, numericArgs: [480] },
 ];
 
@@ -130,6 +134,7 @@ export const STRICT_SAMPLES: Record<string, unknown>[] = [
   { kind: "set_shopping_focus", on: true, days: 32 }, { kind: "set_shopping_focus", on: true },
   { kind: "move_workout", moves: [{ from: TODAY, to: "2026-09-22" }] }, { kind: "move_workout", moves: [] }, { kind: "move_workout", from: TODAY, to: "2026-09-22" },
   { kind: "change_exercises", workout: "Upper Body", changes: [{ remove: "Push-up", add: "Pike push-up" }] }, { kind: "change_exercises", changes: [{}] }, { kind: "change_exercises", workout: "Upper Body", changes: [] },
+  { kind: "log_workout", name: "Run", minutes: 30, distance: "5 km" }, { kind: "log_workout", minutes: 1441 }, { kind: "log_workout", minutes: 30, effort: 11 },
 ];
 
 export const REPLAY_SAMPLES: Record<string, unknown>[] = [
