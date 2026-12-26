@@ -1,6 +1,7 @@
 "use client";
 // Modules that most signed-in screens use. The bundler copies a module into each screen's chunks unless the
 // layout already has it, so these load once, with the layout (scripts/perf-budget.json holds the total).
+// A sheet that several screens open gets one loader here (HealthSources): a dynamic() in each screen ships it once per screen.
 import "@/components/ui/CardFrame";
 import "@/components/ui/PageTitle";
 import "@/components/ui/Field";

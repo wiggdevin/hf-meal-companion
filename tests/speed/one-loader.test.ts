@@ -7,7 +7,7 @@ const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: tru
   return entry.isDirectory() ? sources(path) : /\.tsx?$/.test(entry.name) ? [path] : [];
 });
 
-/** Each place that loads a sheet on its own gives the bundler one more copy of it (docs/code-map.md, shared-modules). */
+/** Each place that loads a sheet on its own gives the bundler one more copy of it (components/shared-modules.ts). */
 it("loads the health sheet from one place, which comes with the layout", () => {
   const loaders = ["app", "components"].flatMap(sources)
     .filter((path) => /import\(\s*["'][^"']*\/HealthSourcesSheet["']\s*\)/.test(readFileSync(path, "utf8")));
