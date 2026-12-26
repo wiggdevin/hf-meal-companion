@@ -71,12 +71,12 @@ function Reach({ chef, onClose, onReported }: { chef: Known; onClose: () => void
       <p className="m-0 whitespace-pre-line text-body text-charcoal">{listed.about}</p>
       <p className="m-0 text-caption text-graphite">{stylesOf(listed)}</p>
       <Notice tone="attention" title="Tell the chef about allergies yourself">We send the chef nothing about you. You agree and pay with the chef, not here. Ask if sales tax is in the price.</Notice>
-      {listed.service === "home" && <Notice tone="neutral" title="A cook in your home can count as your employee">Then you may owe payroll taxes and need insurance. Ask before you agree{
-        listed.state === "CA" && <>, or read <a href={CA_EMPLOYER} target="_blank" rel="noopener noreferrer" className="text-link underline underline-offset-2">California&apos;s guide for households</a></>}.</Notice>}
+      {listed.service === "home" && <Notice tone="neutral" title="A cook in your home can count as your employee">Then you may owe payroll taxes and need insurance. Settle this with the chef before you agree.{
+        listed.state === "CA" && <a href={CA_EMPLOYER} target="_blank" rel="noopener noreferrer" className="tap flex w-fit items-center text-link underline underline-offset-2">California&apos;s guide for households</a>}</Notice>}
       <div className="flex flex-col gap-1"><h3 className="m-0 text-body font-semibold text-charcoal">What we checked</h3>
         <ul className="m-0 flex list-none flex-col gap-1 p-0 text-caption text-graphite">{listed.checks.map((c) =>
           <li key={c.kind} className="flex justify-between gap-3"><span>{CHECK_LABELS[c.kind]}</span><span>{dayText(c.checkedOn)}</span></li>)}</ul>
-        <p className="m-0 text-caption text-muted">{`On these days it was in order, for the chef and nobody else.${listed.service === "delivery" ? " We did no background check." : ""} That is no promise about a meal.`}</p></div>
+        <p className="m-0 text-caption text-muted">{`On these days it was in order. That is no promise about a meal. We checked only the chef, nobody else.${listed.service === "delivery" ? " We did no background check." : ""}`}</p></div>
     </div>
   </Sheet>;
 }

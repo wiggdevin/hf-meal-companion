@@ -84,9 +84,9 @@ it("names no style that reads as a promise, and asks each kind of chef for its o
   expect(papersFor("delivery")).toEqual(["food_safety", "kitchen", "insurance"]);
   expect([checksFor("home").includes("background"), checksFor("delivery").includes("background")]).toEqual([true, false]);
 });
-it("keeps the text of each version of the terms: what a chef agreed to can always be read again", () => {
+it("gives every text of the terms its own version, so the stored one names the words a chef agreed to", () => {
   const hash = createHash("sha256").update(JSON.stringify([termsFor("home"), termsFor("delivery")])).digest("hex").slice(0, 12);
   // A changed line needs a new CHEF_TERMS and a new row here. Never edit a row that was live.
-  const written: Record<string, string> = { "2026-12": "398ced9d13aa", "2026-12-26": "ffd9185f81ad" };
+  const written: Record<string, string> = { "2026-12": "398ced9d13aa", "2026-12-26": "9ef9d43cbfc9" };
   expect(written[CHEF_TERMS]).toBe(hash);
 });

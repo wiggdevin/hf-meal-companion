@@ -53,12 +53,12 @@ describe("the chef list", () => {
     server(list([shown({ state: "CA" })])); await open();
     expect(document.body.textContent).toContain("A cook in your home can count as your employee");
     expect(document.body.textContent).toContain("Ask if sales tax is in the price.");
-    expect(document.body.textContent).toContain("in order, for the chef and nobody else. That is no promise");
+    expect(document.body.textContent).toContain("That is no promise about a meal. We checked only the chef, nobody else.");
     expect(screen.getByRole("link", { name: "California's guide for households" }).getAttribute("href")).toMatch(/^https:\/\/edd\.ca\.gov\//);
   });
   it("names no guide for a state whose guide was not read", async () => {
     server(list([shown({ state: "NV" })])); await open();
-    expect([screen.queryByRole("link", { name: /guide/ }), document.body.textContent?.includes("Ask before you agree.")]).toEqual([null, true]);
+    expect([screen.queryByRole("link", { name: /guide/ }), document.body.textContent?.includes("Settle this with the chef before you agree.")]).toEqual([null, true]);
   });
   it("says of a chef who delivers that no background was checked, and nothing about an employee", async () => {
     server(list([shown({ service: "delivery", state: "CA" })])); await open();

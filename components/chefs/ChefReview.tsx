@@ -17,9 +17,9 @@ import { CHEF_MOST, CHEF_PAGE, checksFor, REPORT_KINDS, type ChefCheck, type Che
 const HOW: Record<CheckKind, string> = {
   identity: "See a photo ID with this legal name and the same face. Don't keep a copy.",
   food_safety: "Look the number up with whoever gave it. ServSafe has a public search. It must be the manager kind.",
-  kitchen: "Call the health department, with a number from its own site. The permit must name this chef or their business, and be no home kitchen. Ask if they sell through shops or gyms, or in vacuum-sealed packs. The state has to approve those.",
+  kitchen: "Call the health department, with a number from its own site. The permit must name this chef or their business and this kitchen, cover cooked meals to go, and be no home kitchen. If they also sell through shops or gyms, ask for the state registration. If they pack in airless bags (vacuum, sous vide, cook-chill), ask for the state's written approval.",
   insurance: "Call the insurer, with a number from its own site. $1 million a claim or more, and food is covered.",
-  background: "Order it at the screening company, once the chef signed its forms. Read it there and keep no copy. Never look up court records yourself. Before you refuse, the company sends the chef the report, and the chef gets time to answer.",
+  background: "Order it at the screening company, once the chef signed its forms. Read it there and keep no copy. Never look up court records yourself. It counts for one year, then order a new one. Before you refuse, the company sends the chef the report and you wait at least 5 working days. After you refuse, it sends a letter with its name and address.",
   tasting: "Taste the food, and pay for it. For a chef who comes home, watch them cook once.",
 };
 type Asked = "changes" | "reopen" | "decline" | "hold" | "pick" | "paid";
@@ -74,8 +74,8 @@ function OneChef({ chef, send, onClose }: { chef: ReviewChef; send: (body: objec
           ["Price", listing.weekFrom && listing.weekTo && priceText({ weekFrom: listing.weekFrom, weekTo: listing.weekTo })], ["In their words", listing.about]]
           .map(([k, v]) => <div key={k} className="flex flex-col"><dt className="text-tiny text-muted">{k}</dt><dd className="m-0 break-words">{v || "Missing"}</dd></div>)}
       </dl>
-      <p className="m-0 text-caption text-muted">Read their words for promises about allergies and health, and for titles nobody proved. The app does not catch them all.</p>
-      {listing.service === "home" && <p className="m-0 text-caption text-charcoal">Ask in which counties they cook. Some want a paper from the chef, or have to say yes in writing first. The list is in the chef plan.</p>}
+      <p className="m-0 text-caption text-muted">Read their words for promises about allergies and health, for care of old or sick people, and for titles nobody proved. The app does not catch them all.</p>
+      {listing.service === "home" && <p className="m-0 text-caption text-charcoal">Ask in which counties they cook, and approve only if each one is on your list of counties that said yes. Some want a signed paper from the chef first. Tell the chef which ones are open.</p>}
       {kinds.map((kind) => {
         const of = chef.checks.filter((c) => c.kind === kind && (c.fits || c.state === "verified")), paper = kind === "food_safety" || kind === "kitchen" || kind === "insurance";
         const [good, waiting, refused] = (["verified", "given", "refused"] as const).map((state) => of.find((c) => c.state === state));
@@ -86,6 +86,7 @@ function OneChef({ chef, send, onClose }: { chef: ReviewChef; send: (body: objec
         const past = (c?: ChefCheck) => Boolean(c?.expiresOn && c.expiresOn < dayIn(0, 0)), over = past(sent) && (paper || sent?.state !== "refused");
         const [tone, label]: [TagTone, string] = !done && sent?.state === "refused" ? ["red", "Refused"] : over ? ["red", "Ran out"]
           : waiting && done ? ["yellow", "New one to check"] : done ? ["sage", "Checked"] : ["yellow", "To check"];
+        const again = !waits && kind === "background" && Boolean(good?.expiresOn && good.expiresOn < dayIn(0, 60)); // a new one is due
         const verify = () => { void act({ action: "verify", kind, ...(kind === "background" && { expiresOn: dayIn(1, 0) }) }); };
         return <CardFrame key={kind} as="section" size="sm" level="inset" title={CHECK_LABELS[kind]} titleAs="h3" aside={<Tag tone={tone} size="md">{label}</Tag>}>
           {sent?.reference && <p className="m-0 break-words text-caption text-charcoal">{paperText(sent)}</p>}
@@ -93,11 +94,11 @@ function OneChef({ chef, send, onClose }: { chef: ReviewChef; send: (body: objec
           {late && <p className="m-0 break-words text-caption text-charcoal">{`Refused, a newer one: ${paperText(late)}${past(late) ? ". It has run out." : ""}`}</p>}
           {before && <p className="m-0 break-words text-caption text-charcoal">{whyAgain(chef, before)}</p>}
           {over && <p className="m-0 text-caption text-charcoal">{paper ? "This paper has run out. The chef has to send a new one." : "This check has run out. Do it again."}</p>}
-          {waits && !(paper && over) && <p className="m-0 text-caption text-muted">{HOW[kind]}</p>}
+          {(again || (waits && !(paper && over))) && <p className="m-0 text-caption text-muted">{HOW[kind]}</p>}
           {!chef.mine && <div className="flex flex-wrap gap-2">
             {waits && button("It checks out", verify, paper && (over || (!before && of.every((c) => c.state === "verified"))))}
             {late && button("The newer one checks out", verify, past(late))}
-            {!waits && kind === "background" && good?.expiresOn && good.expiresOn < dayIn(0, 60) && button("Checked again", verify)}
+            {again && button("Checked again", verify)}
             {(done || (paper ? sent?.state === "given" || (before && sent === before) : sent?.state !== "refused")) &&
               button(waits ? "Refuse" : "Take it back", () => { void act({ action: "refuse", kind }); })}
           </div>}
