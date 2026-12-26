@@ -67,6 +67,11 @@ describe("on the server", () => {
     expect([undefined, "today", "body"].map((page) => actionsInScope([{ kind: "mark_eaten" as const }, { kind: "mark_not_eaten" as const }], (page && { kind: "page", page }) as never).length)).toEqual([2, 2, 0]);
     expect(buildSystemPrompt({ today: DAY, constraints: NO_RULES })).toMatch(/mark_eaten \{ date, slot, stringArgs \}[\s\S]*mark_not_eaten \{ date, slot, stringArgs \}[\s\S]*Marked Meal 2 as eaten/);
   });
+  it("marks from a meal card only the meal of that card", () => {
+    const card = { kind: "component" as const, slotId: "meal-1", date: DAY } as never, mark = (over: object) => ({ kind: "mark_eaten" as const, date: DAY, slot: "meal-1", ...over });
+    expect(actionsInScope([mark({}), mark({ more: ["meal-1"] })], card)).toHaveLength(2); expect(actionsInScope([mark({ more: ["meal-2"] }), mark({ more: ["meal-1", "meal-2"] }), mark({ slot: "meal-2" })], card)).toEqual([]);
+    expect(actionsInScope([mark({ more: ["meal-2"] })], { kind: "page", page: "today" } as never)).toHaveLength(1);
+  });
   it("counts words as a claim when they say that a meal was marked", () => {
     for (const said of ["Marked Meal 2 as eaten.", "I've marked your lunch as eaten.", "I marked the slot."]) expect(claimsAction(said), said).toBe(true);
     for (const said of ["Meal 2 is marked as eaten already.", "Your lunch has a mark.", "Marked improvement this week."]) expect(claimsAction(said), said).toBe(false);
@@ -94,6 +99,14 @@ describe("in a turn", () => {
     const whole = await turn(every, [{ ...mark(DAY), slot: "meal-1", more: slots.slice(1) }], "u-e7", four); expect(whole.actions).toMatchObject(slots.map((slot) => ({ kind: "mark_eaten", slot, was: { title: slot } }))); expect(whole.answer).toBe(every);
     const none = await turn(said, [mark(DAY)], "u-e8", { shownDay: { date: DAY, slots: [] } }); expect(none.actions).toEqual([]); expect(none.answer).toContain("I see no open meal for Meal 2"); expect(none.answer).not.toContain("Marked Meal 2");
     const recipe = await turn(said, [mark(DAY)], "u-e6", shownDay({ recipe: true })); expect(recipe.actions).toEqual([]); expect(recipe.answer).toContain("is a recipe that you planned"); expect(recipe.answer).not.toContain("Marked Meal 2");
+  });
+  it("leaves the other meals alone when they ask from the card of one meal", async () => {
+    const scope = { kind: "component", slotId: "meal-2", date: DAY }, both = "Marked Meal 2 and Meal 3 as eaten.";
+    for (const [i, kind] of ["mark_eaten", "mark_not_eaten"].entries()) for (const [j, [slot, other]] of [["meal-2", "meal-3"], ["meal-3", "meal-2"]].entries()) {
+      const out = await turn(both, [{ ...mark(DAY), kind, slot, more: [other] }], `u-s${i}${j}`, { scope }); expect(out.actions).toMatchObject([{ kind, slot: "meal-2" }]); expect(out.actions).toHaveLength(1);
+      expect(out.answer).not.toContain("Meal 3"); expect(out.answer).toContain("I did not change anything else: from this meal card I can only change this meal on this day. Ask in the main coach for the rest.");
+    }
+    const none = await turn("Marked Meal 3 as eaten.", [{ ...mark(DAY), slot: "meal-3" }], "u-s4", { scope }); expect(none.actions).toEqual([]); expect(none.answer).toContain("I did not change anything: from this meal card"); expect(none.answer).not.toContain("Marked Meal 3");
   });
   it("never says that it is marked when it is not", async () => {
     expect((await turn(said, [], "u-e2")).answer).not.toContain("Marked"); const late = await turn(said, [mark(NEXT)], "u-e3"); expect(late.actions).toEqual([]); expect(late.answer).toContain("has not come yet"); expect(late.answer).not.toContain("Marked Meal 2");
