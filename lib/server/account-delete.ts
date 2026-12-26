@@ -88,10 +88,12 @@ async function removeAccount(admin: SupabaseClient, userId: string): Promise<Acc
   if (error) throw new HttpError(502, "account_delete_failed", "Could not delete your account. Try again.", { cause: error });
   const status = (data as { status?: unknown } | null)?.status;
   if (status !== "deleted" && status !== "already_gone") throw new HttpError(502, "account_delete_failed", "Could not delete your account. Try again.");
-  const auth = await admin.auth.admin.deleteUser(userId);
+  // `delete_account` has removed the sign-in with everything else. This call only makes sure of it, so its failure must
+  // not tell somebody whose account is gone that it is still there. Only codes are logged: a message can hold the id.
+  const auth = await admin.auth.admin.deleteUser(userId).catch((error: unknown) => ({ error }));
   const authErr = auth.error as { status?: number; code?: string } | null;
   if (authErr && authErr.status !== 404 && authErr.code !== "user_not_found") {
-    throw new HttpError(502, "account_delete_failed", "Could not finish deleting your account. Try again.", { cause: authErr });
+    console.error("account delete: the sign-in could not be checked after the removal", { status: authErr.status, code: authErr.code });
   }
   return { status };
 }
