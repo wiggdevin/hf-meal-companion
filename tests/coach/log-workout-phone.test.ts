@@ -61,6 +61,10 @@ describe("on the phone", () => {
     const b = action(), kept = await run(b); vi.stubGlobal("fetch", vi.fn(async (url: string) => String(url).startsWith(PATH) ? Response.json({}, { status: 500 }) : Response.json({ undos: [], next: null }))); await expect(takeBack(b, kept)).rejects.toThrow("Undo did not save");
     online(); await takeBack(b, kept); expect(rows[1].removed).toBe(true);
   });
+  it("leaves a workout alone that was changed after a lost answer, before the second try", async () => {
+    lose = true; const a = action(); await run(a); lose = false; rows[0].rev = 2; const done = await run(a);
+    expect(done).toMatchObject({ status: "applied", token: { id: "w1", rev: 1 } }); await expect(takeBack(a, done)).rejects.toThrow("You changed this workout since"); expect(rows[0].removed).toBeUndefined();
+  });
   it("logs nothing for another account", async () => {
     const a = action(); unbindAccount(); bindAccount(B); expect(await run(a)).toEqual({ status: "failed", reason: OTHER_ACCOUNT_REASON }); expect(sent).toEqual([]);
   });

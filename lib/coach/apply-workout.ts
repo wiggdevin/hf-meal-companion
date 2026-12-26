@@ -20,7 +20,8 @@ export async function applyLogWorkout(action: LogAction, ctx: Pick<ApplyContext,
   if (!saved) return { status: "failed", reason: "The app could not be reached, so this may not be saved. Try again on this card: one card never saves twice." };
   if (saved.removed) return { status: "failed", reason: "This workout was saved and removed since, so it was not saved again." };
   tellPage();
-  return { status: "applied", token: { kind: "log_workout", id: saved.id, rev: saved.rev } };
+  // A second try finds the workout as it is now, and the person can have changed it since. The coach wrote the first one, so Undo is only for that.
+  return { status: "applied", token: { kind: "log_workout", id: saved.id, rev: 1 } };
 }
 
 export async function undoLogWorkout(token: LogToken, account: AccountHandle): Promise<UndoOutcome> {
