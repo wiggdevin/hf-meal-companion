@@ -64,6 +64,10 @@ const COACH_BLOCKS = [
       { type: "note", eyebrow: "Next", text: "Lunch covers most of the protein you still need." },
       { type: "button_group", actions: [{ id: "log", label: "Log lunch", variant: "primary" },
         { id: "swap", label: "Something lighter", variant: "outline" }] }] } }],
+  ["Question on a card (tick, then send) with the way to a page", {
+    kind: "ui", v: 1, id: "gallery-question", root: { type: "card", title: "Dinner tonight", children: [
+      { type: "question", ask: "Which of these look good?", pick: "many", options: ["Salmon", "Tofu", "Rice", "Green beans"] },
+      { type: "link", page: "shop" }] } }],
 ] as const;
 const NO_COACH = { isLatestAssistant: true, sendText: () => {}, logFood: () => {}, markEats: () => {},
   markAvoid: () => {}, commitLogDraft: () => {}, openFood: () => {} } as never;

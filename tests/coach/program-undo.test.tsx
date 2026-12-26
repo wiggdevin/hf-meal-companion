@@ -4,6 +4,7 @@ import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } f
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CapabilitiesProvider } from "@/components/CapabilitiesProvider";
 import CoachConversation from "@/components/coach/CoachConversation";
+import { deliverDockText } from "@/components/coach/use-dock-submit"; // As the message box does: words wait for a Dash that is not listening yet.
 import ProgramBuilder from "@/components/training/ProgramBuilder";
 import type { ProgramUndo } from "@/components/training/ui";
 import { clearBuilderSession } from "@/lib/coach/program-intent";
@@ -91,20 +92,15 @@ async function replaceRoutine() {
   await screen.findByRole("region", { name: "Training program added" });
   expect(routines.map((r) => r.name)).not.toContain("My own day");
 }
-/** What the message field does: the text stays in it until the chat takes it, and a chat that is still loading does not. */
-const send = (text: string) => waitFor(() => act(() => {
-  const detail = { text, accepted: true, received: false }; window.dispatchEvent(new CustomEvent("coach:dock-submit", { detail }));
-  expect(detail).toMatchObject({ accepted: true, received: true });
-}));
 /** Sends the first message, which saves the new chat. */
 async function saveChat(text = "Plan dinner") {
-  await send(text);
+  await act(async () => { deliverDockText(text); });
   await screen.findByText("An answer.");
 }
 /** The card is in the saved chat only: a new chat starts without one. */
 async function newChatIsEmpty() {
-  // The button can be on for a moment, and off again while the chat opens. A tap in between does nothing, so it taps again.
-  await waitFor(() => { if (card()?.getAttribute("data-thread-id") !== "new") tap("New thread"); expect(card()).toBeNull(); });
+  // The button is on for a moment before the saved chat starts to load, and off until it is there.
+  await waitFor(() => { tap("New thread"); expect(card()).toBeNull(); });
   await screen.findAllByRole("button", { name: "Plan dinner" }); expect(card()).toBeNull();
 }
 
@@ -183,7 +179,7 @@ describe("Undo change on the coach's program card", () => {
 
   it("follows a new chat whose first answer comes after the coach was closed", async () => {
     await buildProgram(); saves = "hold"; tap("Add to my week"); await held(); answers = "hold";
-    await send("Plan dinner");
+    act(() => { deliverDockText("Plan dinner"); });
     await waitFor(() => expect(letAnswer).not.toBeNull()); cleanup();
     await act(async () => { letAnswer!(); }); await release(); openCoach();
     expect(await screen.findByRole("region", { name: "Training program added" })).toBeTruthy();
@@ -193,7 +189,7 @@ describe("Undo change on the coach's program card", () => {
   /** Sends the first message of the new chat. Returns how to let the answer come. */
   async function sendFirst() {
     answers = "hold"; letAnswer = null;
-    await send("Plan dinner");
+    act(() => { deliverDockText("Plan dinner"); });
     await waitFor(() => expect(letAnswer).not.toBeNull()); const go = letAnswer!;
     return (how: "ok" | "fail") => act(async () => { answers = how; go(); await new Promise((done) => setTimeout(done, 0)); });
   }

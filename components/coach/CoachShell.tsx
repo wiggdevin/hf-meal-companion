@@ -250,7 +250,7 @@ export default function CoachShell({
   const controls = useAttachmentControls({
     account, blocked: turnBlocked, newTurnBlocked: unresolvedFirstTurn,
     scanBlocked: restoring || state.typing || !!restoreError, threadId: state.threadId, tz, scope, alive,
-    dispatch: followDispatch, onThreadSaved, sendText: (text) => void send(text),
+    dispatch: followDispatch, onThreadSaved, sendText: send,
     onBlockStatus: (blockId, status, entryIds) => followDispatch({ type: "block_status", blockId, status, entryIds }),
   });
   const { undo, shown: shownActions } = useCoachUndo({

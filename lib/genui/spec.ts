@@ -8,7 +8,8 @@ export type GenUiAction = { [K in GenUiActionName]: { name: K; params: GenUiActi
 export type GenUiSpec = Spec;
 
 type Element = Spec["elements"][string];
-type Extra = Pick<Element, "children" | "visible"> & { press?: GenUiAction };
+/** A press says fixed words, or the words that the part has put in the state at `from`. */
+type Extra = Pick<Element, "children" | "visible"> & { press?: GenUiAction | { name: "say"; from: string } };
 
 /** Builds a json-render spec part by part, with the props of each part checked by the compiler. */
 export function specBuilder() {
@@ -18,7 +19,7 @@ export function specBuilder() {
     add<K extends GenUiComponentName>(type: K, props: GenUiProps<K>, { press, ...extra }: Extra = {}): string {
       const key = `p${made++}`;
       elements[key] = { type, props: props as Record<string, unknown>, children: [], ...extra,
-        ...(press ? { on: { press: { action: press.name, params: press.params } } } : {}) };
+        ...(press ? { on: { press: { action: press.name, params: "from" in press ? { text: { $state: press.from } } : press.params } } } : {}) };
       return key;
     },
     build: (root: string, state: Record<string, unknown> = {}): GenUiSpec => ({ root, elements, state }),
