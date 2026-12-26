@@ -41,6 +41,16 @@ begin
   if to_regprocedure('public._ai_spend_reconcile(uuid)') is not null then
     revoke all on function public._ai_spend_reconcile(uuid) from service_role;
   end if;
+  -- 20270201090000: production lets service_role delete only the billing rows that go with an
+  -- account, and truncate none.
+  if to_regclass('public.billing_customers') is not null then
+    revoke all on table public.billing_customers, public.billing_events, public.billing_subscriptions,
+      public.billing_transactions, public.billing_reconciliation, public.billing_checkouts,
+      public.billing_entitlements from service_role;
+    grant select, insert, update on table public.billing_customers, public.billing_events,
+      public.billing_subscriptions, public.billing_transactions, public.billing_reconciliation to service_role;
+    grant select, insert, update, delete on table public.billing_checkouts, public.billing_entitlements to service_role;
+  end if;
   if exists (select 1 from pg_namespace where nspname = 'social') then
     grant usage on schema social to service_role;
     grant select, insert, update, delete on all tables in schema social to service_role;

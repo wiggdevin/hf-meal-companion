@@ -12,7 +12,8 @@
 --   * No email, name, health data or raw provider payload has a column here.
 --   * billing_claim_events leases unprocessed events; two runs at once never get the same event.
 --   * billing_apply_subscription writes one provider state and the access it gives in ONE
---     transaction. An older state never replaces a newer one, and a repeat changes nothing. It
+--     transaction. An older state never replaces a newer one, a repeat changes nothing, and a
+--     caller that read the provider before someone else wrote gets 'conflict' and reads again. It
 --     takes the same per-account lock as delete_account, so the two cannot deadlock, and access is
 --     never written for an account that is being deleted.
 --
@@ -81,6 +82,7 @@ create table public.billing_subscriptions (
   state text not null check (state in ('pending', 'active', 'grace', 'suspended', 'expired')),
   paid_through timestamptz,
   cancel_at_end boolean not null default false,
+  started_at timestamptz not null,
   payment_failed_at timestamptz,
   grace_until timestamptz,
   ended_at timestamptz,
@@ -88,7 +90,7 @@ create table public.billing_subscriptions (
   revision bigint not null default 1 check (revision > 0)
 );
 comment on table public.billing_subscriptions is
-  'The last known state of each subscription. Written through billing_apply_subscription.';
+  'The last known state of each subscription. Written through billing_apply_subscription. revision also rises when only the access changed; started_at never changes.';
 create index billing_subscriptions_customer on public.billing_subscriptions (customer_id);
 
 create table public.billing_entitlements (
@@ -96,6 +98,7 @@ create table public.billing_entitlements (
   feature text not null check (feature in
     ('advanced_reports', 'adaptive_coaching', 'price_optimization', 'shared_planning')),
   source_ref uuid not null,
+  mode text not null check (mode in ('test', 'live')),
   source_kind text not null check (source_kind in ('subscription', 'grant')),
   valid_from timestamptz not null,
   valid_until timestamptz,
@@ -103,10 +106,10 @@ create table public.billing_entitlements (
   revision bigint not null default 1 check (revision > 0),
   primary key (user_id, feature, source_ref),
   -- Access from a subscription always ends by itself, even if no later event arrives.
-  check (source_kind <> 'subscription' or valid_until is not null)
+  check (source_kind <> 'subscription' or (valid_until is not null and isfinite(valid_until)))
 );
 comment on table public.billing_entitlements is
-  'Paid features per account. In force = revoked_at is null and now is in [valid_from, valid_until). source_ref is the billing_subscriptions id when source_kind is subscription.';
+  'Paid features per account. Access counts only when mode is the mode of this server, revoked_at is null and now is in [valid_from, valid_until): a test purchase never gives access on a live server. source_ref is the billing_subscriptions id when source_kind is subscription.';
 
 create table public.billing_transactions (
   provider text not null,
@@ -160,7 +163,8 @@ end $$;
 grant delete on table public.billing_checkouts, public.billing_entitlements to service_role;
 
 -- Hands out up to p_limit unprocessed events and leases them for p_lease_seconds. An event comes
--- back once its lease or retry_at has passed. The caller sets processed_at and outcome, or retry_at.
+-- back once its lease or retry_at has passed. The caller sets processed_at and outcome, or retry_at,
+-- only `where attempts = <the number it was given> and processed_at is null`.
 create function public.billing_claim_events(p_limit integer, p_lease_seconds integer)
   returns setof public.billing_events
   language plpgsql security invoker set search_path = '' as $$
@@ -185,14 +189,17 @@ begin
     returning e.*;
 end $$;
 comment on function public.billing_claim_events(integer, integer) is
-  'Leases unprocessed billing events; concurrent callers never get the same one. Service role only.';
+  'Leases unprocessed billing events; concurrent callers never get the same one. The caller finishes or delays an event only where attempts = the number it was given and processed_at is null. Service role only.';
 
 -- Records one provider state of a subscription and makes its account's access match p_features.
--- Answers 'applied', 'unchanged' (the same state again) or 'stale' (older than what is stored).
+-- p_expected_revision is the stored revision the caller saw BEFORE it asked the provider, 0 when no
+-- row was there. Provider times are whole seconds, so time alone cannot order two reads.
+-- Answers 'applied', 'unchanged' (the same state again), 'stale' (older than what is stored) or
+-- 'conflict' (the stored revision is another one: read both again). The last two change nothing.
 create function public.billing_apply_subscription(
-  p_provider text, p_mode text, p_customer_ref text, p_subscription_ref text, p_price_ref text,
+  p_expected_revision bigint, p_provider text, p_mode text, p_customer_ref text, p_subscription_ref text, p_price_ref text,
   p_tier text, p_state text, p_paid_through timestamptz, p_cancel_at_end boolean,
-  p_payment_failed_at timestamptz, p_grace_until timestamptz, p_ended_at timestamptz,
+  p_started_at timestamptz, p_payment_failed_at timestamptz, p_grace_until timestamptz, p_ended_at timestamptz,
   p_provider_updated_at timestamptz, p_features text[], p_access_until timestamptz
 ) returns table (status text, subscription_id uuid, revision bigint)
   language plpgsql security invoker set search_path = '' as $$
@@ -202,11 +209,13 @@ declare
   v_old public.billing_subscriptions%rowtype;
   v_new public.billing_subscriptions%rowtype;
   v_features text[] := coalesce(p_features, '{}');
-  v_changed boolean := true;
+  v_changed boolean;
   v_rows integer;
 begin
-  if p_provider_updated_at is null
-     or (cardinality(v_features) > 0 and (p_access_until is null or p_state not in ('active', 'grace'))) then
+  if p_expected_revision is null or p_expected_revision < 0
+     or p_provider_updated_at is null or p_started_at is null
+     or (cardinality(v_features) > 0 and (p_access_until is null or not isfinite(p_access_until) or p_state is null
+         or p_state not in ('active', 'grace'))) then
     raise exception 'billing_subscription_invalid' using errcode = '22023';
   end if;
 
@@ -240,6 +249,11 @@ begin
   else
     v_new.id := gen_random_uuid();
     v_new.revision := 0;
+    v_new.started_at := p_started_at;
+  end if;
+  if v_new.revision <> p_expected_revision then
+    return query select 'conflict'::text, v_old.id, v_new.revision;
+    return;
   end if;
 
   v_new.customer_id := v_customer.id;
@@ -255,23 +269,9 @@ begin
   v_new.grace_until := p_grace_until;
   v_new.ended_at := p_ended_at;
   v_new.provider_updated_at := p_provider_updated_at;
-  if v_old.id is null then
-    v_new.revision := 1;
-    insert into public.billing_subscriptions select v_new.*;
-  elsif v_new is distinct from v_old then
-    v_new.revision := v_old.revision + 1;
-    update public.billing_subscriptions s
-       set price_ref = v_new.price_ref, tier = v_new.tier, state = v_new.state,
-           paid_through = v_new.paid_through, cancel_at_end = v_new.cancel_at_end,
-           payment_failed_at = v_new.payment_failed_at, grace_until = v_new.grace_until,
-           ended_at = v_new.ended_at, provider_updated_at = v_new.provider_updated_at,
-           revision = v_new.revision
-     where s.id = v_new.id;
-  else
-    v_changed := false;
-  end if;
+  v_changed := v_new is distinct from v_old;
 
-  -- A deleted account keeps its bookkeeping above and gets no access.
+  -- A deleted account keeps its bookkeeping below and gets no access.
   if v_customer.account_id is not null then
     update public.billing_entitlements e
        set revoked_at = p_provider_updated_at, revision = e.revision + 1
@@ -280,8 +280,8 @@ begin
     get diagnostics v_rows = row_count;
     v_changed := v_changed or v_rows > 0;
     insert into public.billing_entitlements as e
-      (user_id, feature, source_ref, source_kind, valid_from, valid_until)
-    select v_customer.account_id, f, v_new.id, 'subscription', p_provider_updated_at, p_access_until
+      (user_id, feature, source_ref, mode, source_kind, valid_from, valid_until)
+    select v_customer.account_id, f, v_new.id, v_customer.mode, 'subscription', p_provider_updated_at, p_access_until
       from (select distinct unnest(v_features) as f) wanted order by f
     on conflict (user_id, feature, source_ref) do update
       set valid_until = excluded.valid_until, revoked_at = null, revision = e.revision + 1
@@ -289,17 +289,36 @@ begin
     get diagnostics v_rows = row_count;
     v_changed := v_changed or v_rows > 0;
   end if;
+
+  if v_changed then
+    v_new.revision := v_new.revision + 1;
+  end if;
+  if v_old.id is null then
+    insert into public.billing_subscriptions select v_new.*;
+  elsif v_changed then
+    update public.billing_subscriptions s
+       set price_ref = v_new.price_ref, tier = v_new.tier, state = v_new.state,
+           paid_through = v_new.paid_through, cancel_at_end = v_new.cancel_at_end,
+           payment_failed_at = v_new.payment_failed_at, grace_until = v_new.grace_until,
+           ended_at = v_new.ended_at, provider_updated_at = v_new.provider_updated_at,
+           revision = v_new.revision
+     where s.id = v_new.id;
+  end if;
+
   return query select case when v_changed then 'applied' else 'unchanged' end, v_new.id, v_new.revision;
 end $$;
-comment on function public.billing_apply_subscription(text, text, text, text, text, text, text,
-  timestamptz, boolean, timestamptz, timestamptz, timestamptz, timestamptz, text[], timestamptz) is
+comment on function public.billing_apply_subscription(bigint, text, text, text, text, text, text,
+  text, timestamptz, boolean, timestamptz, timestamptz, timestamptz, timestamptz, timestamptz, text[],
+  timestamptz) is
   'Writes one provider subscription state and the access it gives, atomically and in order. Service role only.';
 
 revoke all on function public.billing_claim_events(integer, integer) from public, anon, authenticated;
 grant execute on function public.billing_claim_events(integer, integer) to service_role;
-revoke all on function public.billing_apply_subscription(text, text, text, text, text, text, text,
-  timestamptz, boolean, timestamptz, timestamptz, timestamptz, timestamptz, text[], timestamptz)
+revoke all on function public.billing_apply_subscription(bigint, text, text, text, text, text, text,
+  text, timestamptz, boolean, timestamptz, timestamptz, timestamptz, timestamptz, timestamptz, text[],
+  timestamptz)
   from public, anon, authenticated;
-grant execute on function public.billing_apply_subscription(text, text, text, text, text, text, text,
-  timestamptz, boolean, timestamptz, timestamptz, timestamptz, timestamptz, text[], timestamptz)
+grant execute on function public.billing_apply_subscription(bigint, text, text, text, text, text, text,
+  text, timestamptz, boolean, timestamptz, timestamptz, timestamptz, timestamptz, timestamptz, text[],
+  timestamptz)
   to service_role;

@@ -27,12 +27,16 @@ function member() {
   return { user, customerRef, subscriptionRef: ref() };
 }
 type Member = ReturnType<typeof member>;
-type State = { at?: string; state?: string; features?: string[]; until?: string | null; mode?: string };
+type State = { at?: string; state?: string; features?: string[]; until?: string | null; mode?: string;
+  /** The stored revision the caller saw before it asked the provider. Defaults to the one stored now. */
+  expected?: number; started?: string };
+const revisionOf = (m: Member) => Number(runSql(`select coalesce(max(revision), 0) from public.billing_subscriptions
+  where subscription_ref = '${m.subscriptionRef}'`));
 const applySql = (m: Member, s: State = {}) => {
   const features = s.features ?? ["advanced_reports"];
-  return `select status || ':' || revision from public.billing_apply_subscription('fake', '${s.mode ?? "test"}',
+  return `select status || ':' || revision from public.billing_apply_subscription(${s.expected ?? revisionOf(m)}, 'fake', '${s.mode ?? "test"}',
     '${m.customerRef}', '${m.subscriptionRef}', 'price_1', 'individual', '${s.state ?? "active"}', '${UNTIL}', false,
-    null, null, null, '${s.at ?? T1}', array[${features.map(lit).join(",")}]::text[],
+    '${s.started ?? T1}', null, null, null, '${s.at ?? T1}', array[${features.map(lit).join(",")}]::text[],
     ${lit(s.until === undefined ? UNTIL : s.until)})`;
 };
 const apply = (m: Member, s: State = {}) => asServer(applySql(m, s));
@@ -75,6 +79,15 @@ describe.skipIf(!HAS_DB)("membership tables", () => {
       .toEqual(["billing_apply_subscription:false:false:true", "billing_claim_events:false:false:true"]);
   });
 
+  it("let the server delete only what goes with an account, and truncate nothing", () => {
+    const rights = runSql(`select c.relname || ':' || string_agg(p.priv, ',' order by p.priv) from pg_class c
+      cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE')) p(priv)
+      where c.relnamespace = 'public'::regnamespace and c.relname in (${TABLES.map(lit).join(",")})
+      and has_table_privilege('service_role', c.oid, p.priv) group by c.relname order by c.relname`).split("\n");
+    const deletable = ["billing_checkouts", "billing_entitlements"];
+    expect(rights).toEqual(TABLES.map((t) => `${t}:${deletable.includes(t) ? "DELETE," : ""}INSERT,SELECT,UPDATE`));
+  });
+
   it("allow one open checkout per account, and another once it is closed", () => {
     const m = member();
     const open = () => asServer(`insert into public.billing_checkouts (user_id, tier, price_ref, request_key, expires_at)
@@ -88,8 +101,11 @@ describe.skipIf(!HAS_DB)("membership tables", () => {
 
   it("refuse access from a subscription that never ends", () => {
     const m = member();
-    expect(() => asServer(`insert into public.billing_entitlements (user_id, feature, source_ref, source_kind, valid_from)
-      values ('${m.user}', 'advanced_reports', '${randomUUID()}', 'subscription', '${T1}')`)).toThrow(/check constraint/);
+    for (const until of [null, "infinity"]) {
+      expect(() => asServer(`insert into public.billing_entitlements
+        (user_id, feature, source_ref, mode, source_kind, valid_from, valid_until) values
+        ('${m.user}', 'advanced_reports', '${randomUUID()}', 'test', 'subscription', '${T1}', ${lit(until)})`)).toThrow(/check constraint/);
+    }
   });
 });
 
@@ -148,12 +164,47 @@ describe.skipIf(!HAS_DB)("billing_apply_subscription", () => {
     expect(access(m)).toEqual(["adaptive_coaching:true:1", "advanced_reports:true:3"]);
   });
 
+  it("lets one of two callers with the same expected revision win, in either order", () => {
+    for (const [first, second] of [["active", "suspended"], ["suspended", "active"]]) {
+      const m = member();
+      const s = (state: string) => ({ at: T2, state, expected: 1, features: state === "active" ? ["advanced_reports"] : [] });
+      expect(apply(m, { state: "pending", features: [] })).toBe("applied:1");
+      expect([apply(m, s(first)), apply(m, s(second)), storedState(m)]).toEqual(["applied:2", "conflict:2", first]);
+      expect(access(m)).toEqual(first === "active" ? ["advanced_reports:true:1"] : []);
+    }
+  });
+
+  it("lets one of two callers racing to write the first state win", async () => {
+    const m = member();
+    const [a, b] = await Promise.all([
+      psql(`begin; set local role service_role; ${applySql(m, { expected: 0 })}; select pg_sleep(0.5); commit;`),
+      psql(`select pg_sleep(0.2); set role service_role; ${applySql(m, { expected: 0, state: "suspended", features: [] })}`),
+    ]);
+    expect([a, b, storedState(m)]).toEqual(["applied:1", "conflict:1", "active"]);
+  });
+
+  it("answers a repeat after a crash with conflict, then unchanged once the caller has read again", () => {
+    const m = member();
+    expect(apply(m, { expected: 0 })).toBe("applied:1");
+    expect([apply(m, { expected: 0 }), apply(m, { expected: 1 })]).toEqual(["conflict:1", "unchanged:1"]);
+    expect(apply({ ...m, subscriptionRef: ref() }, { expected: 3 })).toBe("conflict:0");
+  });
+
+  it("raises the revision when only access changed, and keeps the first start and the customer's mode", () => {
+    const m = member();
+    apply(m, { started: T1 });
+    expect(apply(m, { until: "2040-03-01T00:00:00Z", started: T3 })).toBe("applied:2");
+    expect(access(m)).toEqual(["advanced_reports:true:2"]);
+    expect(runSql(`select s.started_at = '${T1}'::timestamptz, e.mode from public.billing_subscriptions s
+      join public.billing_entitlements e on e.source_ref = s.id where s.subscription_ref = '${m.subscriptionRef}'`)).toBe("t|test");
+  });
+
   it("refuses the wrong mode, another customer's subscription, and access without an end or a paying state", () => {
     const [m, other] = [member(), member()];
     expect(() => apply(m, { mode: "live" })).toThrow(/billing_customer_unknown/);
     apply(m);
     expect(() => apply({ ...other, subscriptionRef: m.subscriptionRef })).toThrow(/billing_subscription_conflict/);
-    expect(() => apply(m, { at: T2, until: null })).toThrow(/billing_subscription_invalid/);
+    for (const until of [null, "infinity"]) expect(() => apply(m, { at: T2, until })).toThrow(/billing_subscription_invalid/);
     expect(() => apply(m, { at: T2, state: "suspended" })).toThrow(/billing_subscription_invalid/);
     expect([access(m), access(other)]).toEqual([["advanced_reports:true:1"], []]);
   });
@@ -198,7 +249,16 @@ describe.skipIf(!HAS_DB)("the down migration", () => {
   it("refuses while bookkeeping exists, then removes everything and lets the up run again", () => {
     const [up, down] = [strip(readMig(FILE)), strip(readDown(FILE))];
     member();
-    expect(() => runSql(`begin; ${down}; rollback;`)).toThrow(/holds bookkeeping rows/);
+    const refused = (table: string, insert = "") => expect(() => runSql(`begin; ${insert} ${down}; rollback;`))
+      .toThrow(new RegExp(`${table} holds rows that cannot be rebuilt`));
+    refused("billing_customers");
+    const empty = `delete from public.billing_transactions; delete from public.billing_events;
+      delete from public.billing_subscriptions; delete from public.billing_customers;`;
+    refused("billing_reconciliation", `${empty} insert into public.billing_reconciliation
+      (period_start, period_end, currency, expected_minor) values ('${T1}', '${T2}', 'USD', 0);`);
+    refused("billing_entitlements", `${empty} delete from public.billing_reconciliation; insert into public.billing_entitlements
+      (user_id, feature, source_ref, mode, source_kind, valid_from)
+      values ('${users[0]}', 'advanced_reports', '${randomUUID()}', 'test', 'grant', '${T1}');`)
     const left = `select 'left:' || count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'
       and relname like 'billing\\_%'`;
     const out = runSql(`begin; set local app.allow_down_data_loss = 'on'; ${down}; ${left}; ${up}; ${left}; rollback;`);

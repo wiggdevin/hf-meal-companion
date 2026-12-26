@@ -70,7 +70,7 @@ const DEFS: Record<string, Def> = {
   billing_checkouts: id(() => ({ tier: "individual", price_ref: "price_tenancy", request_key: uid(), state: "expired",
     expires_at: TS }), { price_ref: "touched" }),
   billing_entitlements: key(() => ({ feature: "advanced_reports", source_ref: uid() }),
-    { source_kind: "grant", valid_from: TS }, { valid_until: TS41 }),
+    { mode: "test", source_kind: "grant", valid_from: TS }, { valid_until: TS41 }),
   capture_attempts: key(() => ({ purpose: "tenancy", input_hash: hex() }),
     () => ({ claim_id: uid(), state: "pending" }), { updated_at: nowIso() }),
   change_log: key(() => ({ seq: randSeq() }), { entity: "water_log", entity_key: "tenancy", rev: 1, op: "create" }, { rev: 2 }),
