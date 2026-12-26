@@ -40,13 +40,13 @@ async function exchange(body: Record<string, string>, fetchFn: typeof fetch): Pr
     expires_at: new Date(Date.now() + (json.expires_in ?? 3600) * 1000).toISOString(), scope: json.scope ?? OURA_SCOPE,
   };
 }
-export async function completeOura(admin: SupabaseClient, args: { state: string; code: string }, deps: TokenDeps = {}): Promise<{ sourceId: string; userId: string }> {
-  const now = deps.now ?? new Date();
+/** `userId` is the signed-in account. The state must be its own, and one of this service. */
+export async function completeOura(admin: SupabaseClient, args: { state: string; code: string; userId: string }, deps: TokenDeps = {}): Promise<{ sourceId: string }> {
+  const now = deps.now ?? new Date(), { userId } = args;
   const data = must(await admin.from("oauth_states").update({ consumed_at: now.toISOString() })
-    .eq("state_hash", toBytea(hashToken(args.state))).is("consumed_at", null).gt("expires_at", now.toISOString())
+    .eq("state_hash", toBytea(hashToken(args.state))).eq("provider", "oura").eq("user_id", userId).is("consumed_at", null).gt("expires_at", now.toISOString())
     .select("user_id").maybeSingle(), "could not consume the oauth state");
   if (!data) throw new HttpError(400, "bad_state", "Unknown, used or expired state.");
-  const userId = (data as { user_id: string }).user_id;
   const tokens = await exchange({ grant_type: "authorization_code", code: args.code, redirect_uri: env("OURA_REDIRECT_URI") }, deps.fetchFn ?? fetch);
   // Reuse active-first (else newest revoked) source: no unique index backs (user_id, kind).
   const existing = must(await admin.from("health_sources").select("id").eq("user_id", userId).eq("kind", "oura")
@@ -57,7 +57,7 @@ export async function completeOura(admin: SupabaseClient, args: { state: string;
     ? await admin.from("health_sources").update(fields).eq("id", existing.id).eq("user_id", userId).select("id").single()
     : await admin.from("health_sources").insert({ user_id: userId, kind: "oura", ...fields }).select("id").single(),
   "could not store the Oura source") as { id: string };
-  return { sourceId: stored.id, userId };
+  return { sourceId: stored.id };
 }
 const storedOauth = async (admin: SupabaseClient, source: OuraSourceRow): Promise<string | null> =>
   (must(await admin.from("health_sources").select("oauth").eq("id", source.id).eq("user_id", source.user_id)
