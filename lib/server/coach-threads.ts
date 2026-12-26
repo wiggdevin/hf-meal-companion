@@ -14,6 +14,7 @@ import type { CoachSuggestion, CoachTurnResponse } from "@/lib/coach/types";
 import { messageProvenance, toMessageView } from "@/lib/coach/message-view";
 import { calendarEventsLine } from "@/lib/coach/blocks/calendar-events";
 import { postDraftLine } from "@/lib/coach/blocks/post-draft";
+import { productsLine } from "@/lib/coach/blocks/products";
 import { logDraftBlockV1Schema, type LogDraftBlockV1 } from "@/lib/coach/ui-blocks";
 import { parseRulesStamp, type RulesStamp } from "@/lib/foods/world/rules-stamp";
 import { BY_APP } from "@/lib/provenance";
@@ -174,7 +175,7 @@ export async function threadHistory(
   const refused = new Set(sorted.flatMap((r) => r.deflected === true ? [r.seq - 1, r.seq] : []));
   const messages = sorted.map((r) => {
     const asked = isRecord(r.tool_calls) ? askedLine(r.tool_calls.blocks) : null;
-    const card = isRecord(r.tool_calls) ? calendarEventsLine(r.tool_calls.blocks) ?? postDraftLine(r.tool_calls.blocks) : null;
+    const card = isRecord(r.tool_calls) ? calendarEventsLine(r.tool_calls.blocks) ?? postDraftLine(r.tool_calls.blocks) ?? productsLine(r.tool_calls.blocks) : null;
     return { role: r.role, content: r.content, actions: replayActions(r.tool_calls), ...(asked ? { asked } : {}), ...(card ? { card } : {}),
       ...(refused.has(r.seq) ? { refused: true as const } : {}) };
   });

@@ -15,12 +15,13 @@ import { localDateOf, rollUpDay } from "@/lib/health/daily";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
 import type { CoachContext } from "@/lib/server/coach-context";
 import { photoChoices } from "@/lib/coach/blocks/post-draft";
+import { searchesOf, type findProductsInput } from "@/lib/coach/blocks/products";
 import { readIntakeWindow, recentRecordedDates } from "@/lib/server/intake-window";
 import { mealPhotos } from "@/lib/server/meal-photos";
 import { TREND_MAX_DAYS } from "@/lib/coach/chart-grammar";
 import { RECIPE_IDEAS_INSTEAD } from "@/lib/recipe-pilot-copy";
 
-export type DirectBlockToolName = "show_chart" | "quick_replies" | "gut_checkin" | "show_card" | "show_photos" | "draft_post" | "calendar_card";
+export type DirectBlockToolName = "show_chart" | "quick_replies" | "gut_checkin" | "show_card" | "show_photos" | "draft_post" | "find_products" | "calendar_card";
 export type BlockHydrationContext = {
   admin: SupabaseClient; userId: string; date: string; tz: string; context: CoachContext | null;
   profile: ConstraintProfile; newId: () => string; weightUnit?: "lb" | "kg"; today?: string; signal?: AbortSignal; now?: string;
@@ -89,7 +90,7 @@ async function chartBlock(args: ChartArgs, ctx: BlockHydrationContext): Promise<
 }
 
 export const isDirectBlockTool = (name: string): name is DirectBlockToolName =>
-  name === "show_chart" || name === "quick_replies" || name === "gut_checkin" || name === "show_card" || name === "show_photos" || name === "draft_post" || name === "calendar_card";
+  name === "show_chart" || name === "quick_replies" || name === "gut_checkin" || name === "show_card" || name === "show_photos" || name === "draft_post" || name === "find_products" || name === "calendar_card";
 
 export async function runDirectBlockTool(name: DirectBlockToolName, args: unknown, ctx: BlockHydrationContext): Promise<HydratedTool> {
   if (name === "gut_checkin") {
@@ -116,6 +117,11 @@ export async function runDirectBlockTool(name: DirectBlockToolName, args: unknow
     return block ? { block, data: { ok: true, block: "post_draft", published: false, photos: photos.map(({ date, at, title }) => ({ date, at, title })),
       ...(day && !photos.length ? { no_photo: "No meal was logged with a photo on these days. On the card they can choose a photo from their phone." } : {}) } }
       : { block: null, data: { available: false, message: "That caption cannot go on a card." } };
+  }
+  if (name === "find_products") {
+    const block = validBlock({ kind: "products", v: 1, id: ctx.newId(), at: new Date().toISOString(), searches: searchesOf(args as z.infer<typeof findProductsInput>) });
+    return block?.kind === "products" ? { block, data: { ok: true, block: "products", searching: block.searches.map((s) => s.query), bought: false, prices: "Only the person sees them, on the card." } }
+      : { block: null, data: { available: false, message: "These words cannot be searched for." } };
   }
   if (name === "show_card") {
     const card = validBlock(hydrateShowCard(ctx.newId(), args as ShowCardArgs, ctx.context, ctx.today));

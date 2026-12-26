@@ -6,6 +6,7 @@ import { z } from "zod";
 import { APP_NAME } from "@/lib/brand";
 import { HttpError } from "@/lib/server/auth";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
+import { SHOP_IMAGES } from "@/lib/security-headers";
 import { loadShoppingRuleContext } from "@/lib/server/shopping-rule-marks";
 import { timeLimit } from "@/lib/server/time-limit";
 import { alongWith, besides, namesFood, ofAPart, ofTheUsual, promisedBy, without } from "@/lib/shopping/name-claims";
@@ -17,7 +18,7 @@ import { contentsOf, personal, refused, textOf, wanted } from "@/lib/shopping/pr
 import { minorUnits, type ProductAnswer, type ProductHit, type ProductQuery } from "@/lib/shopping/products";
 import { openIn } from "@/lib/shopping/unsaid-contents";
 
-export const SHOP_ORIGIN = "https://mcp.shop.com/", SHOP_IMAGES = "https://cdn.shopify.com";
+export const SHOP_ORIGIN = "https://mcp.shop.com/";
 export const SHOP_BUDGET_MS = 8_000;
 const MCP_VERSION = "2026-07-28", TOOL = "search_catalog", ASKED = 20, SHOWN = 6;
 /** To read what a shop writes: one product, and all of them. A name is never longer than this. */
