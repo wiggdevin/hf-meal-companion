@@ -4,7 +4,8 @@ import { renderDataBlock } from "@/lib/coach/envelope";
 import { estimateTokens } from "@/lib/coach/tokens";
 import type { Intent } from "@/lib/coach/intent";
 import type { ActivityContextV1 } from "@/lib/activity/summary";
-import { buildDayContext, clockIn, foodNamesFor, type DayContext } from "@/lib/server/day-context";
+import type { ShownDay } from "@/lib/coach/shown-day";
+import { buildDayContext, clockIn, foodNamesFor, unseenPlates, UNSEEN_PLATES, withShownDay, type DayContext } from "@/lib/server/day-context";
 import { latestEstimate } from "@/lib/server/expenditure";
 import { mergedDays } from "@/lib/server/health-daily";
 import { classifyWholeFood } from "@/lib/policy/whole-foods";
@@ -14,6 +15,7 @@ import { fetchAllRows } from "@/lib/server/paged-read";
 export const CONTEXT_TOKEN_CAP = 2_500;
 export const LIST_LIMIT = 40;
 export const RECIPE_LIMIT = 15;
+export const RECIPE_LOOKUP_LIMIT = 40, RECIPE_NAME_LIMIT = 400;
 export const FOOD_PREF_MAX_PAGES = 10;
 const FOOD_PREF_PAGE_SIZE = 200;
 const PROTEIN_CLASSES = new Set(["fish", "shellfish", "poultry", "red meat", "egg", "soy", "legume"]);
@@ -39,6 +41,7 @@ export type CoachActivity = {
 export type CoachContext = {
   now: string; tz: string; date: string; day: DayContext; lists: FoodLists;
   recipes: RecipeSummary[]; recipesMore: number; profile?: string | null; activity?: CoachActivity;
+  platesUnseen?: true;
 };
 export type CoachContextIntent = { intent: Intent | null; message: string };
 type ProfileRow = { weight_kg: number | string | null; activity_level: string | null; goal: string | null; diet_prefs: { flags?: unknown } | null };
@@ -122,15 +125,21 @@ export async function eatsForSuggestions(client: SupabaseClient, userId: string)
   return { all, anchors: [...proteinMarked, ...proteinReading, ...all.filter((n) => !already.has(n))] };
 }
 
-export async function recipeSummaries(client: SupabaseClient, userId: string): Promise<{ recipes: RecipeSummary[]; more: number }> {
+/** Each word of the query, as the person may type it, must be in the recipe's name. */
+const plainWords = (text: string) => text.normalize("NFKD").replace(/[\p{M}'’‘`´]/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const nameFits = (query: string) => { const words = plainWords(query); return (name: string) => { const own = plainWords(name).join(" "); return words.every((w) => own.includes(w)); }; };
+
+export async function recipeSummaries(client: SupabaseClient, userId: string, { query = "", limit = RECIPE_LIMIT }: { query?: string; limit?: number } = {},
+): Promise<{ recipes: RecipeSummary[]; more: number; otherNames: string[] }> {
   const { data, error } = await client.from("recipes")
     .select("id, name, servings, rev, recipe_revisions(rev, nutrients_per_serving, recipe_items(seq, grams, food_ref_id))")
     .eq("user_id", userId).is("deleted_at", null).order("name", { ascending: true });
   if (error) throw error;
+  const fits = nameFits(query);
   type RevRow = { rev: number; nutrients_per_serving: Record<string, number | null> | null;
     recipe_items: { seq: number; grams: number | string; food_ref_id: string }[] };
-  const rows = (data ?? []) as unknown as { id: string; name: string; servings: number | string; rev: number; recipe_revisions: RevRow[] }[];
-  const kept = rows.slice(0, RECIPE_LIMIT);
+  const rows = ((data ?? []) as unknown as { id: string; name: string; servings: number | string; rev: number; recipe_revisions: RevRow[] }[]).filter((row) => fits(row.name));
+  const kept = rows.slice(0, limit);
   const names = await foodNamesFor(client, [...new Set(kept.flatMap((r) => (r.recipe_revisions ?? []).flatMap((rev) => rev.recipe_items?.map((i) => i.food_ref_id) ?? [])))]);
   const recipes = kept.map((row) => {
     const exact = (row.recipe_revisions ?? []).find((rev) => rev.rev === row.rev);
@@ -142,15 +151,25 @@ export async function recipeSummaries(client: SupabaseClient, userId: string): P
       items: [...(current?.recipe_items ?? [])].sort((a, b) => a.seq - b.seq).map((i) => names.get(i.food_ref_id) ?? "(unknown food)"),
     } satisfies RecipeSummary;
   });
-  return { recipes, more: Math.max(0, rows.length - RECIPE_LIMIT) };
+  return { recipes, more: rows.length - kept.length, otherNames: rows.slice(limit, limit + RECIPE_NAME_LIMIT).map((row) => row.name) };
+}
+/** What `get_recipes` answers: the first recipes in full, and every other one by name, so none is out of reach. Words that fit no
+ *  name ("the BLT recipe", another spelling) give the names, so that the coach never says a saved recipe is not there. */
+export async function recipeLookup(client: SupabaseClient, userId: string, query?: string) {
+  let { recipes, more, otherNames } = await recipeSummaries(client, userId, { query, limit: RECIPE_LOOKUP_LIMIT });
+  const missed = !!query && !recipes.length;
+  if (missed) ({ recipes, more, otherNames } = await recipeSummaries(client, userId, { limit: 0 }));
+  return { recipes, ...(missed && more ? { note: "No saved name has all of those words. Look for it in other_recipe_names, then ask again with a word of that name." } : {}), ...(more ? { other_recipe_names: otherNames } : {}), ...(more > otherNames.length ? { names_left_out: more - otherNames.length } : {}) };
 }
 
 export async function buildCoachContext(
-  admin: SupabaseClient, client: SupabaseClient, userId: string, clock: { now: string; tz: string; date: string },
+  admin: SupabaseClient, client: SupabaseClient, userId: string, { shown, now, tz, date }: { now: string; tz: string; date: string; shown?: ShownDay },
   classified: CoachContextIntent | Promise<CoachContextIntent> = { intent: null, message: "" },
 ): Promise<CoachContext> {
+  // Only these three: what else the phone sent stays out of the context.
+  const clock = { now, tz, date };
   const [day, lists, recipes, profile, activity] = await Promise.all([
-    buildDayContext(admin, userId, clock.date, clock.tz), foodLists(client, userId), recipeSummaries(client, userId),
+    buildDayContext(admin, userId, clock.date, clock.tz).then((read) => withShownDay(read, shown)), foodLists(client, userId), recipeSummaries(client, userId),
     Promise.resolve(classified).then(async (v) => {
       if (!needsProfileContext(v)) return null;
       const { data, error } = await client.from("user_settings").select("weight_kg, activity_level, goal, diet_prefs").eq("user_id", userId).maybeSingle();
@@ -159,7 +178,7 @@ export async function buildCoachContext(
     }),
     process.env.COACH_ACTIVITY_CONTEXT_ENABLED === "true" ? activityContext(admin, userId, clock.date) : undefined,
   ]);
-  return { ...clock, day, lists, recipes: recipes.recipes, recipesMore: recipes.more, profile, ...(activity ? { activity } : {}) };
+  return { ...clock, day, ...(unseenPlates(day) ? { platesUnseen: true as const } : {}), lists, recipes: recipes.recipes, recipesMore: recipes.more, profile, ...(activity ? { activity } : {}) };
 }
 
 export function renderCoachContext(context: CoachContext): string {
@@ -171,7 +190,8 @@ export function renderCoachContext(context: CoachContext): string {
       eaten_so_far: `${ctx.day.consumedPartial ? "at least " : ""}${macroLine(ctx.day.consumed)}${ctx.day.nutritionUnchecked ? " (recipe nutrition could not be fully checked)" : ""}`,
       remaining: ctx.day.remaining, ...(ctx.day.consumedPartial ? { remaining_is_upper_bound: true } : {}),
       still_to_eat: ctx.day.targets ? ctx.day.stillToEat : "Targets are not set. Ask the user to finish the profile.",
-      slots: ctx.day.slots.map(({ totals: _t, prepAllowed: _p, ...slot }) => slot), entries: ctx.day.entries,
+      slots: ctx.day.slots.map(({ totals: _t, prepAllowed: _p, from_phone: _f, ...slot }) => slot), entries: ctx.day.entries,
+      ...(ctx.platesUnseen ? { slots_note: UNSEEN_PLATES } : {}),
       ...(ctx.day.entriesMore ? { entries_not_shown: more(ctx.day.entriesMore, "get_entries") } : {}),
       ...(ctx.activity ? { activity: {
         steps_today: ctx.activity.stepsToday, device_active_kcal_estimate_today: ctx.activity.deviceActiveKcalToday,

@@ -9,7 +9,7 @@ describe("HowItWorksCard", () => {
   it("renders closed then open after a tap on its trigger", () => {
     render(<HowItWorksCard />);
     expect(qRole("dialog")).toBeNull();
-    clickBtn("Show me how it works");
+    clickBtn("How JADOS works");
     expect(role("dialog", "Meet JADOS")).toBeTruthy();
   });
 });

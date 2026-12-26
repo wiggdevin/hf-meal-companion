@@ -8,7 +8,7 @@ import { STAMP } from "./fixtures/rules-stamp";
 import type { CoachAction, GroundedActionItem } from "@/lib/coach/actions";
 import { applyCoachAction } from "@/lib/coach/apply-client";
 import type { AccountHandle } from "@/lib/device/account";
-import { saveItemOverride, saveMealEdit, saveSlotNote } from "@/lib/plan-day-client";
+import { saveEatenSlot, saveItemOverride, saveMealEdit, saveSlotNote } from "@/lib/plan-day-client";
 import { loadStore, saveStore } from "@/lib/store";
 import { allOps, putRow } from "@/lib/sync/idb";
 import type { SlotId, SlotOverride, Store } from "@/lib/types";
@@ -71,6 +71,29 @@ describe("1. a series that stops half-way", () => {
     await newer;
     expect(res).toMatchObject({ status: "failed", reason: expect.stringContaining("These dates were not put back: 2026-10-12.") });
     expect(shown(DATE)).toEqual([`${EGG} 90`]);
+  });
+});
+
+describe("2. a series that waited for its tap", () => {
+  const LAST = "2026-10-14", late = (action: CoachAction, today: string) => phoneApply(action, STAMP, today);
+  it("leaves the days that are over and the meals that they had, says so, and Undo takes back the rest only", async () => {
+    own({ [RICE]: "allowed" }); for (const date of [DATE, NEXT, LAST]) await meal(date, line(RICE));
+    await saveEatenSlot(NEXT, SLOT, `${NEXT}T07:30:00.000Z`, `${NEXT}T07:30:00.000Z`);
+    const action = swap([DATE, NEXT, LAST]), done = await late(action, NEXT);
+    expect(done).toMatchObject({ status: "applied", notices: ["1 of 3 days changed. The others are over, or you had Meal 1 already."] });
+    expect([DATE, NEXT, LAST].map((d) => shown(d))).toEqual([[`${RICE} 50`], [`${RICE} 50`], [`${CHICKEN} 150`]]);
+    if (done.status === "applied" && done.token) await undo(action, done.token);
+    expect([DATE, NEXT, LAST].map((d) => shown(d))).toEqual([[`${RICE} 50`], [`${RICE} 50`], [`${RICE} 50`]]);
+  });
+  it("changes nothing when no day is left, and today is one of the days", async () => {
+    await meal(DATE, line(RICE)); const before = await ops();
+    expect(await late(swap([DATE, NEXT]), LAST)).toEqual({ status: "failed", reason: "These days are over, or you had Meal 1 already, so nothing changed. Ask for it again with new dates." });
+    expect([shown(DATE), await ops()]).toEqual([[`${RICE} 50`], before]);
+    const all = await late(swap([DATE, NEXT]), DATE); expect(all.status).toBe("applied"); expect(all).not.toHaveProperty("notices");
+  });
+  it("is not asked of one day: that one applies at once, as they said it", async () => {
+    await saveEatenSlot(DATE, SLOT, `${DATE}T07:30:00.000Z`, `${DATE}T07:30:00.000Z`);
+    expect((await late(swap([DATE]), NEXT)).status).toBe("applied"); expect(shown(DATE)).toEqual([`${CHICKEN} 150`]);
   });
 });
 

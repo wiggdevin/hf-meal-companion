@@ -54,7 +54,7 @@ There are no nudges, streaks or offers to come back. This is the part of F-114 t
 
 ## What the owner does once
 
-1. Apply the migration `20270201090000_reminders.sql`.
+1. Apply the migration `20270202090000_reminders.sql`.
 2. Put one key in Vercel: `VAPID_PRIVATE_KEY`, 32 random bytes in base64 (`openssl rand -base64 32`). The
    public key follows from it. Until it is there, the app offers no reminders and the coach says so.
    Keep it: with another key, each phone has to turn reminders on again.
