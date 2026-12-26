@@ -55,10 +55,11 @@ it("offers templates for an open case of a known subject only", () => {
   const all = Object.fromEntries(CASE_CATEGORIES.map((c) => [c, ["any"]])) as CaseTemplates;
   for (const category of CASE_CATEGORIES) {
     const known = category !== "restricted" && category !== "unknown";
-    expect(templatesFor({ category, status: "open" }, all)).toEqual(known ? ["any"] : []);
-    for (const status of ["waiting", "resolved", "escalated"] as const) expect(templatesFor({ category, status }, all)).toEqual([]);
+    expect(templatesFor({ category, status: "open", priority: "normal" }, all)).toEqual(known ? ["any"] : []);
+    expect(templatesFor({ category, status: "open", priority: "urgent" }, all)).toEqual([]);
+    for (const status of ["waiting", "resolved", "escalated"] as const) expect(templatesFor({ category, status, priority: "normal" }, all)).toEqual([]);
   }
-  expect(templatesFor({ category: "technical", status: "open" }, TEMPLATES)).toEqual([]);
+  expect(templatesFor({ category: "technical", status: "open", priority: "normal" }, TEMPLATES)).toEqual([]);
 });
 
 it("reads a reference back to its id, and nothing else", () => {

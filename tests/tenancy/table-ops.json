@@ -79,6 +79,7 @@
   "user_dietary_profiles": { "ops": ["select", "insert", "update", "delete"], "owner": "user_id", "seed": "user_dietary_profiles" },
   "user_food_prefs": { "ops": ["select", "insert", "update", "delete"], "owner": "user_id", "seed": "user_food_prefs" },
   "support_cases": { "ops": [], "owner": { "parent": "feedback", "fk": "feedback_id" }, "seed": "support_cases" },
+  "support_replies": { "ops": [], "owner": { "parent": "support_cases", "fk": "case_id" }, "seed": "support_replies" },
   "sync_op_receipts": { "ops": ["select"], "owner": "user_id", "seed": "sync_op_receipts" },
   "taste_chip_holds": { "ops": [], "owner": "user_id", "seed": "taste_chip_holds" },
   "taste_chip_receipts": { "ops": ["select"], "owner": "user_id", "seed": "taste_chip_receipts" },
