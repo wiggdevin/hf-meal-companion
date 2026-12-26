@@ -5,6 +5,7 @@ import { asksForReminder, asksToChange, declines, isPlainReminder, pointsAtSomet
 import { risksMedicine } from "@/lib/coach/reminder-medicine";
 import { claimsChange, promisesReminder, withoutPromises, withoutReminderTalk } from "@/lib/coach/reminder-reply";
 import { onlyTime, saysAgain, saysWhen } from "@/lib/coach/reminder-time";
+import { wishesOf, withoutTheTask } from "@/lib/coach/reminder-wishes";
 import { sourceIn } from "@/lib/coach/source";
 import type { TurnStep } from "@/lib/coach/turn";
 import { whenOf } from "@/lib/reminders/types";
@@ -88,9 +89,21 @@ export function reminderGuidance({ question, clock }: OpenTurn, earlier: readonl
   return [`FOR A REMINDER: it is ${time} on ${day}, ${today} for them now.`];
 }
 
-/** The app reminds them itself. Without a key it cannot, and "put a reminder in my calendar" is for their calendar: then calendar-claim.ts answers. */
-export const remindsHere = (said: string, cardShown: boolean, actions: readonly CoachActionInput[] = []): boolean =>
-  speaksOfHarm(said) || (remindersOn() && (actions.some(isSet) || !(cardShown || asksForEvent({ said, reminds: true }))));
+/** "Put a reminder in my calendar" is for their calendar. "Remind me to put the party in my calendar" is not. */
+const forCalendar = (wish: string): boolean => asksForEvent({ said: withoutTheTask(wish), reminds: true });
+const forReminders = (wish: string): boolean => !forCalendar(wish) && (asksForReminder(wish) || asksToChange(wish));
+/** The app reminds them itself. Without a key it cannot, and what is for their calendar is for calendar-claim.ts. One message can want both. */
+export function remindsHere(said: string, cardShown: boolean, actions: readonly CoachActionInput[] = []): boolean {
+  if (speaksOfHarm(said)) return true;
+  if (!remindersOn()) return false;
+  const wishes = wishesOf(said), calendar = wishes.some(forCalendar);
+  return wishes.some(forReminders) || (!calendar && (actions.some(isSet) || !cardShown));
+}
+/** What they want beside a reminder, so that the answer to it is checked by itself. The whole message when it is about one thing. */
+export function besideReminders(said: string): string {
+  const wishes = wishesOf(said), rest = wishes.filter((wish) => !forReminders(wish));
+  return rest.length < wishes.length && rest.length > 0 ? rest.join(". ") : said;
+}
 
 /** Runs on the last step of the model, before anything is checked or saved. Changes its actions and its words. */
 export async function settleReminders(turn: OpenTurn, env: ModelEnv, state: ModelState, step: Extract<TurnStep, { kind: "final" }>, mayRetry: boolean): Promise<"retry" | "go on"> {

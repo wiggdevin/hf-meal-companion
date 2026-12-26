@@ -9,7 +9,7 @@ export const CLOCK_WORD = "(?:one|two|three|four|five|six|seven|eight|nine|ten|e
 export const DAY = "(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?s?)";
 /** "In 20 minutes". */
 export const IN_A_WHILE = `in (?:about )?(?:\\d+|an?|half an?|a (?:couple of|few)|${CLOCK_WORD}|fifteen|twenty|thirty|forty-?five)[ -]?${UNIT}`;
-const HOUR = `(?:(?:half past|quarter (?:past|to)|\\d{1,2} (?:past|to)) )?(?:\\d{1,2}(?:[:.]\\d{2})?|${CLOCK_WORD}(?: (?:fifteen|thirty|forty-?five))?)`;
+const HOUR = `(?:(?:half past|quarter (?:past|to)|\\d{1,2} (?:past|to)) )?(?:(?:[01]?\\d|2[0-4])(?:[:.]\\d{2})?|${CLOCK_WORD}(?: (?:fifteen|thirty|forty-?five))?)`;
 const COUNTED = "(?:mg|mcg|ml|iu|g|kg|units?|grams?|pills?|tablets?|capsules?|doses?|times|reps|sets)";
 const MOMENT = [
   `\\b${HOUR} ?(?:[ap]m\\b|o'?clock\\b)`, `(?:\\b(?:at|by|around|about|until|till|before|after|from|it's)|@) ?${HOUR}(?: ?[ap]m)?\\b(?! ?${COUNTED}\\b)`, "\\b\\d{1,2}:\\d{2}\\b",
@@ -23,10 +23,12 @@ const TIMES = new RegExp([...MOMENT, `\\b(?:(?:every|each|on|next|this|in the|th
 export const withoutMoments = (text: string): string => tidy(text).replace(MOMENTS, " ");
 export const withoutTimes = (text: string): string => tidy(text).replace(TIMES, " ");
 
+/** Beside such words the clock is not when it has to come: "at noon to cancel my 5 pm appointment", "8 am is too early, make it 9". */
+const ELSEWHERE = /\b(?:noon|midday|midnight|instead of|[ap]m (?:is|was|seems|feels)(?: \w+){0,2} too|(?:it|that) \d{1,2}(?!\d|(?:[:.]\d{2})? ?[ap]m)|(?:my|our|their|the|this|that) \d{1,2}(?:[:.]\d{2})? ?[ap]m [a-z]+)\b/i;
 /** The one time that they named, as "17:00". Null when there is more than one, when it has no am or pm, or when it is counted from ("before 5 pm", "5 pm Berlin time"). */
 export function onlyTime(text: string): string | null {
   const said = tidy(text), clocks = [...said.matchAll(/\b(\d{1,2})(?:[:.](\d{2}))? ?([ap])m\b/gi)], hours = said.replace(DATES, " ").match(CLOCKS) ?? [];
-  if (clocks.length !== 1 || hours.length !== 1 || /\b(?:before|after|until|till|past|to \d|from|in \d+|time|[ecmp][sd]?t|utc|gmt|earlier|(?:minutes?|mins?|hours?|hrs?))\b/i.test(said)) return null;
+  if (clocks.length !== 1 || hours.length !== 1 || ELSEWHERE.test(said) || /\b(?:before|after|until|till|past|to \d|from|in \d+|time|[ecmp][sd]?t|utc|gmt|earlier|(?:minutes?|mins?|hours?|hrs?))\b/i.test(said)) return null;
   const [, hour, minute = "00", half] = clocks[0];
   return `${String((Number(hour) % 12) + (half.toLowerCase() === "p" ? 12 : 0)).padStart(2, "0")}:${minute}`;
 }

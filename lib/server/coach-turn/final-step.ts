@@ -29,11 +29,11 @@ import { asksTime, claimsFree, doubtsFree, LOOK_FIRST, READ_FIRST, withoutFree, 
 import type { TurnKit } from "@/lib/server/coach-turn/kit";
 import { scanReply, type ModelEnv, type ModelState } from "@/lib/server/coach-turn/model-state";
 import { validatedBlocks } from "@/lib/server/coach-turn/outcome";
-import { remindsHere, settleReminders } from "@/lib/server/coach-turn/reminder-gate";
+import { besideReminders, remindsHere, settleReminders } from "@/lib/server/coach-turn/reminder-gate";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { judgeUnderRules, needsStamp } from "@/lib/server/rules-stamp";
 import { remindersOn } from "@/lib/server/vapid";
-import { besideCalendar, CALENDAR_READY, calendarCorrection, calendarLine, doubtsCalendar } from "@/lib/server/coach-turn/calendar-claim";
+import { besideCalendar, CALENDAR_READY, calendarCorrection, calendarLine, doubtsCalendar, leftOut } from "@/lib/server/coach-turn/calendar-claim";
 import { claimsPlanChange, hasWorkout, mayMeanThePlan } from "@/lib/server/coach-turn/plan-claim";
 import { besidePost, CARD_CORRECTION, claimsPosted, NOT_POSTED, ON_THE_CARD, POST_CORRECTION, postReady } from "@/lib/server/coach-turn/post-claim";
 import { besideProducts, BUY_CORRECTION, claimsBought, doubtsBuy, namesPrice, NO_PRICE, NOT_BOUGHT, ON_SHOP_CARD, withoutBuying } from "@/lib/server/coach-turn/buy-claim";
@@ -73,7 +73,10 @@ export async function settleFinalStep(
   })) { state.refusalCorrectionRequested = true; state.transcript.push(REFUSAL_CORRECTION); return "retry"; }
   const post = state.blocks.find((b) => b.kind === "post_draft"), cardShown = state.blocks.some((b) => b.kind === "calendar_events");
   const vouched = remindsHere(turn.question, cardShown, finalStep.actions), reminds = vouched || remindersOn();
-  const talk = { said: turn.question, before: env.lastCoachMessage, card: env.calendarCard, acted: Boolean(finalStep.actions?.length || state.reminderRefused), reminds, vouched }, said = sanitiseReply(finalStep.text), line = calendarLine(said, talk);
+  // "Put dinner in my calendar and remind me at 5": the reminder says nothing about the dinner.
+  const beside = vouched ? besideReminders(turn.question) : turn.question, both = beside !== turn.question;
+  const talk = { said: beside, before: env.lastCoachMessage, card: env.calendarCard, acted: finalStep.actions?.some((a) => !both || a.kind !== "set_reminder") || (!both && state.reminderRefused !== null), reminds, vouched }, said = sanitiseReply(finalStep.text);
+  const line = calendarLine(said, talk) ?? (both && said === (state.reminderSaid ?? state.reminderRefused) ? leftOut(talk) : null);
   const free: FreeTalk = { ...env.calendar, today: turn.clock.date, said: turn.question, read: state.busyDays };
   const noLook = !state.busyDays.length && state.toolCalls.some((c) => c.name === "get_busy_times");
   if (round < TURN_LIMITS.maxToolCalls) {

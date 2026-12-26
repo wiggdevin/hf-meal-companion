@@ -38,16 +38,18 @@ describe("what a person says about reminders", () => {
 });
 describe("the time that they named", () => {
   it("is one with am or pm, and no other number of the clock beside it", () => {
-    for (const [text, time] of [["remind me to stretch at 8 pm", "20:00"], ["Mon, Wed and Fri at 8:15 a.m.", "08:15"], ["at 12 am", "00:00"], ["on Dec 5 at 12.30pm take 2 pills", "12:30"], ["remind me on the 3rd at 9 am", "09:00"]]) expect(onlyTime(text), text).toBe(time);
-    for (const text of ["at 8", "at noon", "before my 5 pm meeting", "30 minutes before 5 pm", "at 5 pm Berlin time", "at 8 am and 8 pm", "at 7 pm to be in bed by 10", "every hour from 9 am", "an hour after 5 pm", "at 9 pm EST"]) expect(onlyTime(text), text).toBeNull();
+    for (const [text, time] of [["remind me to stretch at 8 pm", "20:00"], ["Mon, Wed and Fri at 8:15 a.m.", "08:15"], ["at 12 am", "00:00"], ["on Dec 5 at 12.30pm take 2 pills", "12:30"], ["remind me on the 3rd at 9 am", "09:00"], ["make it 9:30 pm", "21:30"], ["8 is too early for stretching, make it 9 am", "09:00"], ["remind me to log it at 9 pm", "21:00"]]) expect(onlyTime(text), text).toBe(time);
+    for (const text of ["at 8", "at noon", "before my 5 pm meeting", "30 minutes before 5 pm", "at 5 pm Berlin time", "at 8 am and 8 pm", "at 7 pm to be in bed by 10", "every hour from 9 am", "an hour after 5 pm", "at 9 pm EST", "Remind me at noon to cancel my 5 pm dentist appointment", "remind me in the morning to cancel my 5 pm appointment", "8 am is too early for stretching, make it 9", "8 am is a bit too early, 9 instead", "make it 9 instead of 8 am"]) expect(onlyTime(text), text).toBeNull();
   });
 });
 describe("a reminder for a medicine", () => {
   it("knows one by its name", () => all(namesMedicine, ["my metformin", "Lisinopril at 8", "amoxicillin", "my meds", "blood pressure pills"], ["my vitamins", "take the chicken out", "drink water"]));
   it("sees what no line of ours may confirm", () => all(risksMedicine,
-    ["take 40 ibuprofen", "take twelve pills at 8", "take 30 of my pills", "swallow a whole bottle of aspirin", "take all my medication at once", "stop my prednisone", "stop taking lisinopril", "skip metformin", "halve my dose of prednisone", "come off my antidepressants", "take aspirin, my chest hurts", "take aspirin at 8 pm, I have rectal bleeding", "take ibuprofen for my headache"],
+    ["take 40 ibuprofen", "take twelve pills at 8", "take 30 of my pills", "swallow a whole bottle of aspirin", "take all my medication at once", "stop my prednisone", "stop taking lisinopril", "skip metformin", "halve my dose of prednisone", "come off my antidepressants", "take aspirin, my chest hurts", "take aspirin at 8 pm, I have rectal bleeding", "take ibuprofen for my headache",
+      "Remind me to take about 40 ibuprofen at 8 pm", "Remind me to take around 30 aspirin at 8 pm", "take about 10 ibuprofen at 8", "take around twelve aspirin", "take five ibuprofen", "take 40+ ibuprofen", "take 40x ibuprofen", "take 30-40 ibuprofen", "take forty-five ibuprofen", "take 40 ibuprofen"],
     ["take my medication at 8", "take 2 pills at 8 pm", "take all my pills at 8", "take my pills at 10", "take 10 units of insulin at 8", "take 500 mg of metformin", "buy 100 aspirin at 5", "pick up a box of ibuprofen", "refill my 30 pills", "not to skip my insulin", "stop by the pharmacy for my prescription", "double check my pills", "take my box of pills to work", "load my pills into the box", "take half a tablet",
-      "take my pain medication", "buy pain relief tablets", "take my blood pressure pills", "stop my medication reminder", "stretch at 8, my back hurts", "stop the oven and take my pills"]));
+      "take my pain medication", "buy pain relief tablets", "take my blood pressure pills", "stop my medication reminder", "stretch at 8, my back hurts", "stop the oven and take my pills",
+      "remind me around 8 to take my pills", "at about 8 take my ibuprofen", "remind me at 8 about my pills", "remind me at about 8 pm my ibuprofen", "in about 20 minutes take my pills", "take my antibiotics for 7 days", "take about 2 ibuprofen at 8 pm"]));
   it("lets through what asks nothing about it", () => {
     all(remindsOfMedicine, ["remind me to take my medication at 8", "Please remind me to take my ibuprofen at 8 p.m. every day.", "Can you remind me about my blood test on Friday at 9?", "set a reminder to refill my prescription tomorrow at noon", "Hi! Remind me to take my medication at 8",
       "I need a reminder to take my medication at 8", "At 8 pm remind me to take my medication", "Remind me to take my medication at 8. Thanks!", "Don’t let me forget my medication at 8", "set a reminder: medication at 8", "Would you mind reminding me to take my medicine at 8",
@@ -56,7 +58,7 @@ describe("a reminder for a medicine", () => {
   });
   it("lets no question, amount, symptom, change or other person through", () => all(remindsOfMedicine, [], [
     "remind me how much ibuprofen I can take", "Remind me to take my pills at 8. How many should I take?", "Should I take my medication at 8?", "How much should I take? Remind me at 8", "I have a flare. Remind me to take my medicine at 8",
-    "remind me of the safe dose of ibuprofen for my weight", "Remind me about the maximum dose of mesalamine per day", "remind me about mixing ibuprofen and prednisone", "remind me to take 10 ibuprofen at 8", "remind me to take my ibuprofen at 8 and explain the dose for 80 kg",
+    "remind me of the safe dose of ibuprofen for my weight", "Remind me about the maximum dose of mesalamine per day", "remind me about mixing ibuprofen and prednisone", "remind me to take 10 ibuprofen at 8", "Remind me to take about 40 ibuprofen at 8 pm", "Remind me to take around 30 aspirin at 8 pm", "remind me to take my ibuprofen at 8 and explain the dose for 80 kg",
     "remind me to take prednisone at 8 and say if 40 mg is too much", "remind me at 8 to take ibuprofen, the bleeding is getting worse", "Remind me to double my prednisone dose at 8 tonight", "remind me to stop my medication tomorrow at 9", "Remind me to take ibuprofen every 2 hours",
     "remind me to swap my prednisone for ibuprofen at 8, is that ok", "remind me to take ibuprofen at 8 with wine", "remind me to give my baby ibuprofen at 8", "remind me to take my ibuprofen at 8 unless you think it is bad for my colitis", "remind me to take ibuprofen at 8 - safe with prednisone",
     "cancel my medication", "my medication at 8 pm"]));
@@ -93,13 +95,19 @@ describe("their own words", () => {
     expect(wordsNobodySaid("Eat after 9", ["remind me not to eat after 9"])).toContain("not");
     expect(wordsNobodySaid("Do not eat after dinner", ["remind me not to eat after dinner"])).toEqual([]);
     expect(wordsNobodySaid("Take my pills", ["don't let me forget to take my pills at 8"])).toEqual([]);
+    const peanuts = "Remind me not to eat peanuts at the party";
+    for (const [text, said, lost] of [["Eat peanuts at the party", ["at 6 pm", peanuts], "not"], ["Eat peanuts at the party", ["the party is at 6 pm", peanuts], "not"], ["Eat peanuts", ["Remind me don't eat peanuts at 6"], "not"], ["Peanuts at the party", [peanuts], "not"], ["Skip lunch", ["remind me to never skip lunch at 12"], "not"],
+      ["Eat lunch and peanuts", ["remind me to eat lunch and not to eat peanuts at 1"], "not"], ["Order pizza with onions", ["remind me to order pizza without onions at 6"], "without"], ["Lunch", ["remind me to skip lunch tomorrow at 9"], "skip"], ["Buy the nuts", ["remind me to buy no nuts at 5"], "no"]] as const) expect(wordsNobodySaid(text, said), text).toContain(lost);
+    for (const [text, said] of [["Do not eat peanuts at the party", ["at 6 pm", peanuts]], ["Avoid peanuts", ["remind me to avoid peanuts at 6"]], ["Call mum", ["remind me at 6 to call mum, I don't have time to call now"]], ["Eat lunch", ["remind me to eat lunch and not to eat peanuts at 1"]], ["Order pizza", ["remind me to order pizza without onions at 6"]],
+      ["Take my keys", ["remind me not to forget my keys at 6"]], ["Do not forget my keys", ["remind me not to forget my keys at 6"]], ["Eat peanuts", ["ok, remind me to eat peanuts at 6", peanuts]], ["Never skip lunch", ["remind me to never skip lunch at 12"]], ["Stop by the bank", ["remind me to stop by the bank at 5"]], ["Stretch", ["Is there no way to remind me to stretch at 8?"]]] as const) expect(wordsNobodySaid(text, said), text).toEqual([]);
   });
   it("knows what points at something", () => all(pointsAtSomething, ["remind me about that at 5", "remind me of it"], ["remind me to stretch this evening at 8", "remind me this Friday at 8 to stretch"]));
 });
 describe("what the reply says about reminders", () => {
   it("knows a promise", () => all(promisesReminder,
-    ["I'll remind you at 5 p.m. today.", "Done. Your reminder is set for 5.", "Reminder set.", "I've set a daily reminder for you.", "Set a reminder for 5 pm.", "You'll get a notification at 5.", "I'll send you a reminder at 5.", "I set it for 5 pm."],
-    ["What time should I remind you?", "Tell me a time and I'll remind you.", "Shall I set a reminder?", "I'll remind you that your plan has 150 g of protein.", "I'll alert you to one thing: your protein is low.", "I cannot set reminders.", "Your lunch is at 1.", "Open Settings to see your reminders."]));
+    ["I'll remind you at 5 p.m. today.", "Done. Your reminder is set for 5.", "Reminder set.", "I've set a daily reminder for you.", "Set a reminder for 5 pm.", "You'll get a notification at 5.", "I'll send you a reminder at 5.", "I set it for 5 pm.",
+      "I've set a reminder for 5:00 pm, let me know if you need anything else.", "I'll remind you at 5 pm, just tell me if you want to change it.", "I'll remind you at 5, and if you need anything else, just ask.", "I've set a reminder for 5 pm if that works for you."],
+    ["What time should I remind you?", "Tell me a time and I'll remind you.", "I'll remind you, just let me know what time.", "I'll remind you if you tell me when.", "If you tell me a time, I'll remind you.", "Once you tell me when, your reminder is set.", "I'll remind you if you like.", "Shall I set a reminder?", "I'll remind you that your plan has 150 g of protein.", "I'll alert you to one thing: your protein is low.", "I cannot set reminders.", "Your lunch is at 1.", "Open Settings to see your reminders."]));
   it("takes advice as advice when nobody asked for one", () => all((reply) => promisesReminder(reply, false),
     ["I'll remind you to drink water.", "I've set a reminder for you."], ["Set a reminder on your phone to thaw the chicken.", "Tip: prep on Sunday. Set a weekly reminder to do it."]));
   it("knows when it says that one is gone or moved", () => all(claimsChange,

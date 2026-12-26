@@ -8,12 +8,19 @@ const PROMISE = anyOf(
   "\\bi(?:['’]ve| have)? (?:just )?(?:set|added|created|scheduled|saved)(?: up)? (?:an?|the|your|that)(?: \\w+)? (?:reminder|alarm)\\b");
 const DONE = anyOf("^\\W*(?:(?:ok(?:ay)?|sure|done|got it)\\W+)?(?:set|added|created|scheduled|saved)(?: up)? (?:an?|the|your|that)(?: \\w+)? (?:reminder|alarm)\\b",
   "\\bi(?:['’]ve| have)? set (?:it|that|one)\\b", "\\bi(?:['’]ll| will) make sure you (?:don['’]?t|do not) forget\\b");
+/** "…, let me know if you need anything else." takes nothing back of the promise before it. */
+const COURTESY = /(?:[\s,;:–—-]+(?:(?:and|but|so|or|just|please)\s+)*(?:let me know|tell me|say so|shout|ask(?: me)?|feel free|reach out|message me|write to me)\b[^.!?]*\bif\b|[,;:–—]\s*(?:(?:and|but|so|or|just)\s+)*if\b[^.!?]*\b(?:else|more|changes?|another|different(?:ly)?|instead|adjust|wrong)\b).*$/i;
+const ON_CONDITION = /\b(?:if|once|when(?:ever)? (?:you|i|it)|tell me|let me know|say|give me)\b/i;
+/** Set already, and not only "I'll". What comes after it takes nothing back. */
+const IS_SET = /\bi(?:['’]ve| have)? (?:just )?(?:set|added|created|scheduled|saved)\b|\b(?:reminder|alarm) (?:has been|was)\b/i;
 /**
  * Says that one is set or will come. "Tell me a time and I'll remind you" and "Shall I set a reminder?" promise nothing yet. "Set a reminder
  * on your phone" is advice, unless they `asked` for one.
  */
-export const promisesReminder = (reply: string, asked = true): boolean => sentences(reply)
-  .some((said) => (PROMISE.test(said) || (asked && DONE.test(said))) && !/\?\s*$/.test(said) && !/\b(?:if|once you|when(?:ever)? you|tell me|say|give me)\b/i.test(said));
+export const promisesReminder = (reply: string, asked = true): boolean => sentences(reply).some((whole) => {
+  const said = whole.replace(COURTESY, ""), at = said.search(IS_SET);
+  return (PROMISE.test(said) || (asked && DONE.test(said))) && !/\?\s*$/.test(whole) && !ON_CONDITION.test(at < 0 ? said : said.slice(0, at));
+});
 export const withoutPromises = (reply: string): string => sentences(reply).filter((said) => !promisesReminder(said)).join(" ").trim();
 /** Says that one is gone or has another time. */
 export const claimsChange = (reply: string): boolean => sentences(reply)

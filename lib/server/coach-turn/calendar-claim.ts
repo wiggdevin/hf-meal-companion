@@ -189,6 +189,8 @@ export function calendarLine(text: string, talk: CalendarTalk): string | null {
   if (!talk.reminds && (wrong.some((part) => says(part, I_REMIND)) || (wants(talk.said, REMIND_ME) && !wantsEvent(talk)))) return NO_REMINDER;
   return talk.card ? ON_CALENDAR_CARD : NOT_IN_CALENDAR;
 }
+/** The answer says nothing at all about the event that they asked for. */
+export const leftOut = (talk: CalendarTalk): string | null => (wantsChange(talk) ? CANNOT_CHANGE : wantsEvent(talk) ? NOT_IN_CALENDAR : null);
 /** With their calendar in the talk and nothing done, each word that can say "I did it" is worth one more try of the model, however the sentence is built, unless the answer says that it did not. */
 const CAN_CLAIM = /\b(?:done|added|saved|set|scheduled|booked|blocked|created|made|moved|changed|updated|remov\w+|deleted|cancell?ed|cleared|took|taken|gone|no longer|planned|sorted|arranged|handled|confirmed|reserved|slot|worked|no more|put (?:it|that|this|them|your|\d+)|locked|held|went ahead|in there|is in(?=\s(?:too|now|as well)\b|\W*$)|(?:in|on) your (?:schedule|agenda|diary)|remind\w*|I(?:['’]ll| will))\b/i;
 const HONEST = /\b(?:cannot|(?:could|have|did) not|unable|not (?:yet|in|able)|nothing (?:is|was)|tap|card)\b|\b(?:ca|could|have|did)n['’]?t\b/i;
