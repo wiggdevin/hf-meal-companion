@@ -14,17 +14,24 @@ const [READ_KEY, REPLY_KEY] = ["r".repeat(40), "w".repeat(40)];
 const BODY = { version: 1, revision: 3, templateRef: "billing_overview.v1", operationKey: "op:1" };
 const mail = vi.fn<typeof fetch>();
 const logged: unknown[][] = [];
+const looks: unknown[][] = [];
 
-type World = { claim?: object; claimError?: object; settle?: unknown; settleError?: object; user?: object | null; suppressed?: boolean | "broken"; rows?: object[] | null };
+type World = { claim?: object; claimError?: object; settle?: unknown; settleError?: object; user?: object | null; suppressed?: boolean | "broken"; moved?: boolean | "broken"; rows?: object[] | null };
 function world(w: World = {}) {
   const rpc: [string, Record<string, unknown>][] = [];
   const read = (table: string) => {
-    const answer = table === "email_suppressions"
+    const filters: unknown[] = [];
+    // The list of cases asks for no count; the last look before a send does.
+    const answer = table === "support_cases" && !w.rows
+      ? w.moved === "broken" ? { data: null, error: { code: "57014", message: ADDRESS }, count: null }
+        : { data: w.moved ? [] : [{ id: "x" }], error: null, count: w.moved ? 0 : 1 }
+      : table === "email_suppressions"
       ? w.suppressed === "broken" ? { data: null, error: { code: "57014", message: ADDRESS }, count: null }
         : { data: w.suppressed ? [{ address_hash: "x" }] : [], error: null, count: w.suppressed ? 1 : 0 }
       : { data: w.rows ?? null, error: null, count: w.rows?.length ?? null };
     const q: Record<string, unknown> = { then: (ok: (v: unknown) => void) => ok(answer) };
-    for (const name of ["select", "eq", "lte", "order", "limit", "or"]) q[name] = () => q;
+    for (const name of ["select", "eq", "lte", "order", "limit", "or"]) q[name] = (...args: unknown[]) => { if (name === "eq") filters.push(args); return q; };
+    if (table === "support_cases") looks.push(filters);
     return q;
   };
   db.client = {
@@ -47,7 +54,7 @@ const cases = (query = "", key = READ_KEY) => CASES(new Request(`https://app.tes
 const outcome = async (res: Response) => { const b = await res.json(); return [res.status, b.error ?? b.reply?.state]; };
 
 beforeEach(() => {
-  resetRateLimits(); logged.length = 0; db.client = null;
+  resetRateLimits(); logged.length = 0; looks.length = 0; db.client = null;
   mail.mockReset().mockImplementation(async () => new Response(JSON.stringify({ id: "msg_1" }), { status: 200 }));
   vi.stubGlobal("fetch", mail);
   for (const [k, v] of Object.entries({ MEMBERSHIP_ENABLED: "1", VERCEL_ENV: "production", OPS_KEY_CASES: READ_KEY, OPS_KEY_CASE_REPLY: REPLY_KEY,
@@ -147,10 +154,17 @@ describe("POST /api/ops/v1/cases/:ref/reply", () => {
     ["is on the suppression list", { suppressed: true }, "suppressed", null], ["is gone", { user: null }, "failed", "no_address"],
     ["has not confirmed the address", { user: { email: ADDRESS } }, "failed", "no_address"],
     ["cannot be checked against the list", { suppressed: "broken" }, "sending", "not_checked"],
+    ["was taken over by somebody after the claim", { moved: true }, "failed", "case_changed"],
+    ["may have been taken over, but the case cannot be read", { moved: "broken" }, "sending", "not_checked"],
   ] as const)("sends nothing when the person %s", async (_name, w, state, code) => {
     const rpc = world(w);
     expect([await outcome(await post()), mail.mock.calls.length]).toEqual([[200, state], 0]);
     expect(rpc[1]![1]).toMatchObject({ p_state: state, p_error_code: code });
+  });
+
+  it("looks at the case again before it sends: waiting, the next revision, the same category, not urgent", async () => {
+    world(); await post();
+    expect(looks).toEqual([[["id", "0f8fad5b-d9cb-469f-a165-70867728950e"], ["status", "waiting"], ["revision", 4], ["category", "billing"], ["priority", "normal"]]]);
   });
 
   it("keeps a lost answer open for a repeat and closes a refused one", async () => {

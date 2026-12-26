@@ -15,6 +15,7 @@ begin
   end if;
 end $guard$;
 
+drop function if exists public.support_end_replies();
 drop function if exists public.support_settle_reply(uuid, integer, text, text, text);
 drop function if exists public.support_claim_reply(uuid, integer, text, text, text, integer);
 drop table if exists public.support_replies;

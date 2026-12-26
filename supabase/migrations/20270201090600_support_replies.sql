@@ -36,6 +36,8 @@ create table public.support_replies (
 comment on table public.support_replies is
   'One row per reply to a support case, without address or text. "sending" may be tried again after lease_until; "unknown" was never confirmed and is not sent again.';
 
+create index support_replies_sending on public.support_replies (created_at) where state = 'sending';
+
 alter table public.support_replies enable row level security;
 alter table public.support_replies force row level security;
 revoke all on table public.support_replies from public, anon, authenticated, service_role;
@@ -48,7 +50,7 @@ grant select, insert, update, delete on table public.support_replies to service_
 --   key_reused    the key belongs to another case, revision or template
 --   case_gone     no such case
 --   case_changed  the case is not open at this revision any more
---   not_allowed   the template is not for this category of case
+--   not_allowed   the template is not for this category of case, or the case is urgent
 -- An unsettled reply can be claimed again after its lease, but only while nobody has changed the case
 -- and only for 23 hours: the provider recognises a repeated idempotency key for 24 hours. Otherwise it
 -- becomes "unknown", for a person.
@@ -86,7 +88,8 @@ begin
     -- The first try may have gone out, so a reply that may not be repeated is "unknown". A case that somebody has
     -- taken over or sorted differently in the meantime stays as they left it.
     if v_reply.created_at <= now() - interval '23 hours'
-       or (v_case.status, v_case.revision, v_case.category) is distinct from ('waiting', p_revision + 1, p_category) then
+       or (v_case.status, v_case.revision, v_case.category, v_case.priority)
+          is distinct from ('waiting', p_revision + 1, p_category, 'normal') then
       update public.support_replies r set state = 'unknown', updated_at = now() where r.id = v_reply.id;
       update public.support_cases c set status = 'escalated'
        where c.id = p_case_id and c.status = 'waiting' and c.revision = p_revision + 1;
@@ -99,7 +102,7 @@ begin
     return;
   end if;
 
-  if v_case.category in ('restricted', 'unknown') or v_case.category is distinct from p_category then
+  if v_case.category in ('restricted', 'unknown') or v_case.category is distinct from p_category or v_case.priority <> 'normal' then
     return query select 'not_allowed', null::uuid, null::text, null::integer, null::uuid;
     return;
   end if;
@@ -117,7 +120,9 @@ comment on function public.support_claim_reply(uuid, integer, text, text, text, 
 
 -- Records what became of one attempt, and moves the case on with it: "resolved" when the email was
 -- accepted, "escalated" to a person when it never will be. "sending" gives the claim back, so that
--- the same request may try again. An attempt that lost its claim changes nothing. Returns the state.
+-- the same request may try again. An attempt that lost its claim changes nothing. Any attempt after
+-- the first that ends without an email is "unknown", because an earlier one may have gone out; its
+-- error_code still says why it ended. Returns the state.
 create function public.support_settle_reply(
   p_reply_id uuid, p_attempts integer, p_state text, p_provider_ref text, p_error_code text
 ) returns text
@@ -130,7 +135,8 @@ begin
   -- The same order of locks as in support_claim_reply.
   perform 1 from public.support_cases c where c.id = v_reply.case_id for update;
   update public.support_replies r
-     set state = p_state, provider_ref = p_provider_ref, error_code = p_error_code, lease_until = now(), updated_at = now()
+     set state = case when p_attempts > 1 and p_state in ('failed', 'suppressed') then 'unknown' else p_state end,
+         provider_ref = p_provider_ref, error_code = p_error_code, lease_until = now(), updated_at = now()
    where r.id = p_reply_id and r.attempts = p_attempts and r.state = 'sending';
   if found and p_state <> 'sending' then
     update public.support_cases c set status = case when p_state = 'sent' then 'resolved' else 'escalated' end
@@ -141,6 +147,37 @@ end $$;
 comment on function public.support_settle_reply(uuid, integer, text, text, text) is
   'Records the result of one attempt to send a support reply and moves its case on. Service role only.';
 
+-- Ends the replies that nobody asked about again: 23 hours after the first try, and with no attempt
+-- under way, a reply is "unknown" and its case goes to a person. A case that somebody has changed
+-- stays as it is. Returns how many it ended. One that is locked right now waits for the next run.
+create function public.support_end_replies() returns integer
+  language plpgsql security invoker set search_path = '' as $$
+declare
+  v_reply record;
+  v_ended integer := 0;
+begin
+  for v_reply in
+    select r.id, r.case_id, r.case_revision from public.support_replies r
+     where r.state = 'sending' and r.lease_until <= now() and r.created_at <= now() - interval '23 hours'
+     order by r.created_at limit 200
+  loop
+    -- The same order of locks as in support_claim_reply.
+    perform 1 from public.support_cases c where c.id = v_reply.case_id for update skip locked;
+    continue when not found;
+    update public.support_replies r set state = 'unknown', updated_at = now()
+     where r.id = v_reply.id and r.state = 'sending' and r.lease_until <= now();
+    continue when not found;
+    update public.support_cases c set status = 'escalated'
+     where c.id = v_reply.case_id and c.status = 'waiting' and c.revision = v_reply.case_revision + 1;
+    v_ended := v_ended + 1;
+  end loop;
+  return v_ended;
+end $$;
+comment on function public.support_end_replies() is
+  'Hands support cases to a person when their reply was never confirmed. Service role only; run by the billing-events job.';
+
+revoke all on function public.support_end_replies() from public, anon, authenticated;
+grant execute on function public.support_end_replies() to service_role;
 revoke all on function public.support_claim_reply(uuid, integer, text, text, text, integer) from public, anon, authenticated;
 revoke all on function public.support_settle_reply(uuid, integer, text, text, text) from public, anon, authenticated;
 grant execute on function public.support_claim_reply(uuid, integer, text, text, text, integer) to service_role;
