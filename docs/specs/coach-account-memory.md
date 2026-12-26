@@ -81,7 +81,8 @@ Settings comes before learning, so that no fact is stored before a person can se
 
 The facts are sent to the coach's model with each question while the switch is on, under the same
 provider terms as the rest of the day context (`docs/ai-data-handling.md`). They are in the nightly
-backup, they go with the account, and a connected app cannot read them. A delete in Settings does not
+backup, they go with the account, and a turn that a connected app starts neither reads nor writes them.
+A reply in the app can repeat a fact, and a connection with `read` can list the person's chats. A delete in Settings does not
 change what a chat already shows: deleting the chat does.
 
 ## The lessons of phase 11
