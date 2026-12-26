@@ -204,7 +204,11 @@ async function syncCheckout({ admin, provider }: SyncDeps, sessionRef: string): 
  */
 async function syncMoney(deps: SyncDeps, event: SyncEvent, signal?: AbortSignal): Promise<SyncOutcome> {
   const movements = await allMovements(deps.provider, event.objectRef);
-  if (movements.length === 0) return "no_movement";
+  if (movements.length === 0) {
+    // The provider can report a payment up to an hour before its movement exists. A failed one never gets any.
+    if (event.type === "charge.succeeded") throw failed("movement read", "not_there_yet");
+    return "no_movement";
+  }
   if (movements.some((m) => m.live !== event.live)) return "other_mode";
   const subscriptions = [...new Set(movements.flatMap((m) => m.subscriptionRef ?? []))];
   const customers = new Map<string, string>();
@@ -247,8 +251,8 @@ async function syncMoney(deps: SyncDeps, event: SyncEvent, signal?: AbortSignal)
  * The handler of the billing job: one stored event in, a short outcome code out. Throws to be tried again.
  *
  * The provider has to send: `checkout.session.completed` and `.expired`, `customer.subscription.*`,
- * `invoice.paid` and `.payment_failed`, `charge.succeeded`, `charge.refunded`, `refund.updated` and
- * `charge.dispute.*`. Without `charge.succeeded` a refund or a dispute cannot be tied to a payment.
+ * `invoice.paid` and `.payment_failed`, `charge.succeeded`, `charge.updated`, `charge.refunded`,
+ * `refund.updated` and `charge.dispute.*`. Without `charge.succeeded` a refund or a dispute cannot be tied to a payment.
  */
 export async function handleBillingEvent(deps: SyncDeps, event: SyncEvent, signal?: AbortSignal): Promise<SyncOutcome> {
   if (!acceptsProviderMode(event.live, deps.env)) return "other_mode";

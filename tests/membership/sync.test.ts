@@ -75,8 +75,8 @@ function world(checkoutRef: string | null): State {
   };
   return w;
 }
-const event = (objectRef: string, over: { live?: boolean; at?: number } = {}) => ({
-  provider: "fake", ref: `evt_${randomUUID()}`, type: "any", objectRef, createdAt: iso(over.at ?? T0), live: over.live ?? false,
+const event = (objectRef: string, over: { live?: boolean; type?: string } = {}) => ({
+  provider: "fake", ref: `evt_${randomUUID()}`, type: over.type ?? "any", objectRef, createdAt: iso(T0), live: over.live ?? false,
 });
 
 beforeEach(() => {
@@ -142,7 +142,8 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("payment events and access", () => {
     worlds.push(w);
     return { user, checkout, w };
   }
-  const send = (w: State, objectRef = w.ref) => handleBillingEvent({ admin, provider: w.provider }, event(objectRef));
+  const send = (w: State, objectRef = w.ref, type?: string) =>
+    handleBillingEvent({ admin, provider: w.provider }, event(objectRef, { type }));
   const at = (user: string, ms: number) => readMembership(admin, user, new Date(ms));
   const allowed = (user: string, ms: number) => hasPaidFeature(admin, user, FEATURE, new Date(ms));
   const checkoutState = (id: string) => runSql(`select state from public.billing_checkouts where id = '${id}'`);
@@ -316,6 +317,21 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("payment events and access", () => {
     w.money.get(charge)![0].status = "pending"; // An older copy.
     await send(w, charge);
     expect(rows(w)).toBe(before);
+  });
+
+  it("tries a payment again until its movement exists, so that a later dispute still stops access", async () => {
+    const { user, w } = buyer();
+    await send(w);
+    const charge = `ch_${randomUUID()}`;
+    await expect(send(w, charge, "charge.succeeded")).rejects.toThrow("billing movement read failed");
+    expect(await send(w, charge, "charge.failed")).toBe("no_movement");
+    expect(JSON.parse(rows(w))[3]).toBeNull();
+
+    w.pay(charge, T0);
+    expect(await send(w, charge, "charge.succeeded")).toBe("unchanged");
+    expect(JSON.parse(rows(w))[3]).toHaveLength(1);
+    await send(w, w.moves("dispute", charge, `du_${randomUUID()}`, T0 + DAY, -1000), "charge.dispute.funds_withdrawn");
+    expect(await at(user, T0 + DAY)).toMatchObject({ status: "suspended", features: [] });
   });
 
   it("waits while the first payment is open, and lets the account try again", async () => {
