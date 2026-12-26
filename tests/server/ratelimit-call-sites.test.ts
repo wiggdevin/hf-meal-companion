@@ -19,7 +19,7 @@ const SINGLE_READ_GETS = [
   "app/api/proposals/route.ts GET", "app/api/sync/changes/route.ts GET", "app/api/warm/route.ts GET",
 ];
 const REVIEWED_STATIC_KEYS = [
-  'lib/server/places.ts "places:nominatim"', 'lib/server/places.ts "places:overpass"',
+  'lib/server/places.ts "places:nominatim"', 'lib/server/places.ts "places:overpass"', 'lib/server/product-search.ts "products:shops"',
   'app/api/cron/food-recalls/route.ts "cron:food-recalls"',
 ];
 const appLibFiles = ["app", "lib"].flatMap((dir) => (readdirSync(path.join(ROOT, dir), { recursive: true }) as string[])

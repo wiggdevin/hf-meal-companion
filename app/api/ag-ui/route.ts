@@ -11,6 +11,7 @@ import { adminClient } from "@/lib/server/admin";
 import { streamAgent } from "@/lib/server/ag-ui-stream";
 import { HttpError, requireUser } from "@/lib/server/auth";
 import { runTurn } from "@/lib/server/coach-turn";
+import type { StageDeps } from "@/lib/server/coach-turn/types";
 import { withTokenUser } from "@/lib/server/privileged";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { requestIp } from "@/lib/server/request-ip";
@@ -20,7 +21,14 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-async function answer(req: Request, startedAt: number, ctx: ToolContext, client: SupabaseClient) {
+/** A token reads sleep, workouts and body data only with `health:read`, and the shopping list and pantry only with `shopping:read`. For the daily figures this is stricter than the MCP server, where `read` alone gives them. */
+const refused = (what: string) => async () => { throw new HttpError(403, "forbidden", `This connection may not read ${what}.`); };
+const noHealth: StageDeps["ports"] = { bodyDays: refused("sleep and body data"), training: refused("training data") };
+const portsFor = (scopes: readonly string[]): StageDeps["ports"] => ({
+  ...(scopes.includes("health:read") ? {} : noHealth), ...(scopes.includes("shopping:read") ? {} : { shopping: refused("the shopping list") }),
+  busyTimes: refused("the calendar") }); // No permission of an app covers it.
+
+async function answer(req: Request, startedAt: number, ctx: ToolContext, client: SupabaseClient, ports?: StageDeps["ports"], connected = false) {
   const raw = await readCappedText(req);
   let parsedJson: unknown;
   try { parsedJson = JSON.parse(raw); } catch { throw new HttpError(400, "invalid_json"); }
@@ -46,7 +54,7 @@ async function answer(req: Request, startedAt: number, ctx: ToolContext, client:
       threadId: existing.data ? thread : null, messageId, text,
       now: new Date(startedAt).toISOString(), tz: snapshot.zone ?? "UTC",
     }, {
-      startedAt, signal,
+      startedAt, signal, ports, connected,
       newId: () => { if (!first) return crypto.randomUUID(); first = false; return thread; },
     }),
   });
@@ -59,10 +67,10 @@ export async function POST(req: Request): Promise<Response> {
     await enforceRateLimit(`coach:pre:ip:${requestIp(req)}`, 120, 60);
     rejectDeclaredOversize(req);
     if (req.headers.has("authorization")) {
-      return await withTokenUser(req, "read", async ({ userId, tokenId }, admin) => {
+      return await withTokenUser(req, "read", async ({ userId, tokenId, scopes }, admin) => {
         await enforceRateLimit(`mcp:${tokenId}`, 60, 60);
         const ctx = { admin, userId };
-        return answer(req, startedAt, ctx, tokenCoachReads(ctx));
+        return answer(req, startedAt, ctx, tokenCoachReads(ctx), portsFor(scopes), true);
       });
     }
     const { userId, client } = await requireUser(req);

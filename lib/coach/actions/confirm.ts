@@ -1,12 +1,57 @@
-// Actions that remove food-safety protection wait for explicit user Confirm/Dismiss.
+/** These wait for Confirm or Dismiss: what removes food-safety protection, what sets the targets, and meals on several days. */
 import type { CoachAction } from "@/lib/coach/actions";
+import { dayLabel, displayName, slotName } from "@/lib/coach/actions/copy";
+import { countMeals } from "@/lib/coach/actions/plan-meals";
+import { isSeries } from "@/lib/coach/actions/set-slot-meal";
+import type { Settings } from "@/lib/types";
 
+const setsTargets = (a: CoachAction): boolean =>
+  a.kind === "set_targets" || (a.kind === "update_profile" && (a.goal !== undefined || a.activityLevel !== undefined));
+const daysOf = (a: CoachAction): string[] => [...new Set(a.kind === "set_slot_meal" ? a.dates ?? [] : a.kind === "plan_meals" ? a.meals.map((m) => m.date) : [])].sort();
 export const needsConfirmation = (action: CoachAction): boolean =>
-  action.kind === "remove_from_avoid" || (action.kind === "add_to_eats" && action.verdict !== "allowed");
+  action.kind === "remove_from_avoid" || (action.kind === "add_to_eats" && action.verdict !== "allowed") || setsTargets(action) || action.kind === "plan_meals" || (action.kind === "set_slot_meal" && isSeries(action));
+const TAP_CONFIRM = /\b(?:tap|press|hit|click)\W+(?:(?:on|the)\W+)*confirm\b/i;
+/** The answer tells them to tap Confirm. With no action behind it there is no such card, unless the answer before this one had it. */
+export const promisesCard = (reply: string, before: string | null): boolean => TAP_CONFIRM.test(reply) && !TAP_CONFIRM.test(before ?? "");
+/** The words of an answer can say that it is done. The card says that it is not, and so does this. */
+export function waitingText(text: string, actions: readonly CoachAction[]): string {
+  const waiting = actions.filter(needsConfirmation).length;
+  if (!waiting || TAP_CONFIRM.test(text)) return text;
+  const said = text.trim().replace(/[\p{L}\p{N}]$/u, "$&.");
+  return `${said} ${waiting === actions.length ? "Nothing is saved until you tap Confirm." : waiting === 1 ? "One part waits: tap Confirm to save it." : `${waiting} parts wait: tap Confirm on each to save it.`}`.trim();
+}
 export const favorRefusedLine = (name: string): string =>
   `I didn't mark ${name} Favored — it goes against your food rules.`;
-export function proposalLines(action: CoachAction): string[] {
+
+const GOAL = { lose_fat: "fat loss", recomp: "recomposition", maintain: "maintenance", gain_muscle: "muscle gain" } as const;
+const ALSO: Partial<Record<string, string>> = { heightCm: "height", weightKg: "weight", birthYear: "birth year", sex: "sex", bodyFatPct: "body fat",
+  trainingWeekdays: "training days", weightUnit: "weight unit", heightUnit: "height unit" };
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/** What the card proposes, where the title of a saved change does not say it. */
+export function proposalTitle(a: CoachAction): string | null {
+  const n = daysOf(a).length, days = n === 1 ? "1 day" : `${n} days`;
+  if (a.kind === "set_slot_meal" && isSeries(a)) return `${displayName(slotName(a.slot))} on ${days}${a.title ? `: ${a.title}` : ""}`;
+  if (a.kind === "plan_meals") return `${countMeals(a.meals.length)} on ${days}`;
+  if (a.kind !== "update_profile" || !setsTargets(a)) return null;
+  return [a.goal && `Goal: ${GOAL[a.goal]}`, a.activityLevel && `Activity: ${a.activityLevel.replace("_", " ")}`].filter(Boolean).join(" · ");
+}
+function datesLine(a: CoachAction): string {
+  const days = daysOf(a), on = a.kind === "set_slot_meal" && a.weekdays?.length && a.weekdays.length < 7 ? `, only ${[...a.weekdays].sort().map((d) => WEEKDAYS[d]).join(", ")}` : "";
+  return days.length < 5 ? days.map(dayLabel).join(" · ") : `${dayLabel(days[0])} to ${dayLabel(days.at(-1)!)}${on}`;
+}
+const targetsNow = (s: Pick<Settings, "activeTargetProfile"> | undefined): string[] => {
+  const now = s?.activeTargetProfile, day = (name: string, m: { kcal: number; protein: number }) => `${name} day ${Math.round(m.kcal).toLocaleString("en-US")} kcal, ${Math.round(m.protein)} g protein`;
+  return now ? [`Now: ${day("training", now.training)}; ${day("rest", now.rest)}.`] : [];
+};
+export function proposalLines(action: CoachAction, settings?: Pick<Settings, "activeTargetProfile">): string[] {
   if (action.kind === "remove_from_avoid") return ["Your other food rules still apply."];
+  if (action.kind === "set_targets") return targetsNow(settings);
+  if (action.kind === "update_profile") {
+    const also = Object.keys(action).flatMap((k) => ALSO[k] ?? []);
+    return setsTargets(action) ? ["Your calorie and macro targets are worked out again from this.", ...targetsNow(settings), ...(also.length ? [`It also saves your ${also.join(", ")}.`] : [])] : [];
+  }
+  if (action.kind === "set_slot_meal") return isSeries(action) ? [datesLine(action), "It takes the place of what is planned there."] : [];
+  if (action.kind === "plan_meals") return ["This takes the place of what is planned there."];
   if (action.kind !== "add_to_eats") return [];
   return [action.verdict === "blocked"
     ? `${action.name} is on your Avoid list. Confirming takes it off.`

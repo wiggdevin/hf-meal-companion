@@ -53,7 +53,7 @@ const remR = (): SlotAction =>
 const setMeal = (items: GroundedActionItem[], dates = [DATE], title = "Jerky plate", extra: Record<string, unknown> = {}) =>
   applySetSlotMeal({ actionId: "a-meal", kind: "set_slot_meal", from: dates[0], dates, slot: "meal-2",
     title, items, flagged: [], ...extra } as unknown as Extract<CoachAction, { kind: "set_slot_meal" }>,
-  extra.rules ? { rules: extra.rules as typeof STAMP } : undefined);
+  { tz: "UTC", now: new Date(`${DATE}T08:00:00Z`), ...(extra.rules ? { rules: extra.rules as typeof STAMP } : {}) });
 const slotState = () => fake.slots.get(key(DATE, "meal-2")) as Slot;
 const resetSlot = (planned = [chicken, rice, oil]) => fake.slots.set(key(DATE, "meal-2"), { planned, override: null });
 const current = () => componentsForSlot(slotState().planned, slotState().override ?? undefined);
@@ -141,7 +141,7 @@ describe("apply-slot undo, identity, validation & account switch", () => {
     bindAccount(owner);
     fake.saveMealEdit.mockClear().mockImplementationOnce(async () => { bindAccount(B); }).mockResolvedValue(undefined);
     await expect(undoSlot({ kind: "set_slot_meal",
-      dates: dates.map((date) => ({ date, slot: "meal-1" as const, baseMealId: null, planned: [], previous: null })) }))
+      dates: dates.map((date) => ({ date, slot: "meal-1" as const, baseMealId: null, planned: [], previous: null })) }, { now: new Date(`${DATE}T08:00:00Z`) }))
       .rejects.toBeInstanceOf(AccountChanged);
     expect(fake.saveMealEdit).toHaveBeenCalledTimes(1);
   });

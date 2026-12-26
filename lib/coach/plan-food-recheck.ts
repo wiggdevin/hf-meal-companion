@@ -20,6 +20,7 @@ export const REFUSED = {
 
 export const foodsWritten = (action: CoachAction): WrittenFood[] | null =>
   action.kind === "set_slot_meal" ? action.items
+    : action.kind === "plan_meals" ? [...new Map(action.meals.flatMap((m) => m.items).map((i) => [`${i.foodRefId} ${i.name}`, i])).values()]
     : action.kind === "add_slot_item" ? [action.item]
       : action.kind === "set_slot_item" ? [action]
         : action.kind === "save_recipe" ? action.items.filter((i) => i.verdict === "allowed") : null;

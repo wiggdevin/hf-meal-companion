@@ -54,6 +54,18 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("admin-client entry points answer only f
     expect(renderCoachContext(await buildCoachContext(adminClient(), c.asA, c.a.id, clock, intent))).not.toContain(CANARY);
     expect(accountSnapshot(c.b.id)).toEqual(before);
   });
+  it("list_coach_messages: a chat that was deleted is not in it, and the others are", async () => {
+    const list = mcpTools(c.a.id).get("list_coach_messages")!, read = async () => (await list({} as never)).content[0].text;
+    const [kept, gone] = [crypto.randomUUID(), crypto.randomUUID()];
+    for (const id of [kept, gone]) {
+      await mustInsert("coach_threads", { id, user_id: c.a.id, title: "chat" });
+      await mustInsert("coach_messages", { thread_id: id, user_id: c.a.id, role: "user", seq: 1, content: `words-${id}` });
+    }
+    expect(await read()).toContain(`words-${gone}`);
+    await must(adminClient().from("coach_threads").update({ deleted_at: new Date().toISOString() }).eq("id", gone));
+    const after = await read();
+    expect(after).toContain(`words-${kept}`); expect(after).not.toContain(`words-${gone}`); expect(after).not.toContain("coach_threads");
+  });
   it("MCP tools: no canary of B's in any read tool bound to A", async () => {
     const before = accountSnapshot(c.b.id), forB = await readAllTools(c.b.id), forA = await readAllTools(c.a.id);
     for (const needle of [CANARY, String(STEPS)]) { expect(forB).toContain(needle); expect(forA).not.toContain(needle); }

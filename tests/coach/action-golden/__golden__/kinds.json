@@ -21,5 +21,13 @@
   "skip_slot",
   "restore_slot",
   "set_shopping_focus",
-  "log_gut"
+  "log_gut",
+  "move_workout",
+  "change_exercises",
+  "log_workout",
+  "correct_amount",
+  "mark_eaten",
+  "mark_not_eaten",
+  "set_meal_times",
+  "plan_meals"
 ]

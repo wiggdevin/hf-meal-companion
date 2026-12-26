@@ -7,7 +7,7 @@ import { getProfile, getRuleReviewStatus, type StoredProfile } from "@/lib/serve
 import { readPolicyProfile, readVerdictProfile } from "@/lib/server/policy-profile";
 import { latestEstimate } from "@/lib/server/expenditure";
 import { activeTargets } from "@/lib/server/targets";
-import { addIsoDays, resolveAccountDay } from "@/lib/server/account-day";
+import { addIsoDays, isoDateIn, resolveAccountDay } from "@/lib/server/account-day";
 import { isMealSlot } from "@/lib/meals";
 import { HttpError } from "@/lib/server/auth";
 import { mapCatalogFoodHit } from "@/lib/server/coach";
@@ -16,6 +16,8 @@ import { observedOwnFood, type FoodLookupObserver } from "@/lib/server/coach-tur
 import type { ExecutorPorts, FoodHit } from "@/lib/coach/executors";
 import { clampMealTarget } from "@/lib/coach/compose";
 import { recipeSearchFromWish } from "@/lib/coach/recipe-query";
+import type { ShownDay } from "@/lib/coach/shown-day";
+import type { TrainingPlan } from "@/lib/coach/training-plan";
 import type { SuggestInput } from "@/lib/coach/suggest";
 import { RECIPES_COMING_SOON } from "@/lib/recipe-pilot-copy";
 import { runLookup } from "@/lib/server/lookup-lane";
@@ -154,6 +156,7 @@ export async function skipPreview(admin: SupabaseClient, userId: string, date: s
   return previewSkip(merged, date, slot as SlotId);
 }
 
+type PortClock = { tz: string; date: string; now?: string; shown?: ShownDay; training?: TrainingPlan };
 const pendingMealSlots = async (admin: SupabaseClient, userId: string, clock: { tz: string; date: string }) =>
   (await loadDayContext(admin, userId, clock.date, clock.tz)).slots
     .filter((r) => r.state === "pending" && isMealSlot(r.slot)).map((r) => ({ slot: r.slot, label: r.label }));
@@ -182,10 +185,12 @@ async function recipeSuggestions(
 
 export function defaultPorts(
   client: SupabaseClient, admin: SupabaseClient, newId: () => string,
-  clock: { tz: string; date: string; now?: string }, opts: FoodLookupObserver & { profile?: StoredProfile } = {},
+  clock: PortClock, opts: FoodLookupObserver & { profile?: StoredProfile } = {},
 ): ExecutorPorts {
   const policyProfile = async (userId: string): Promise<StoredProfile> => opts.profile
     ?? (await readPolicyProfile(client, userId, clock.now ? new Date(clock.now) : new Date())).profile;
+  /** `clock.date` can be a day the person is looking at, so today comes from the clock itself. */
+  const realDay = () => ({ tz: clock.tz, today: isoDateIn(clock.tz, clock.now ? new Date(clock.now) : new Date()) });
   /** Reports each food behind the name, also to a caller that takes only the first: the reply check reads what was reported. */
   const ownFoods = async (userId: string, name: string, signal = opts.signal): Promise<FoodHit[]> => {
     const found = await searchExactUserFoods(admin, userId, name, policyProfile, signal);
@@ -259,12 +264,14 @@ export function defaultPorts(
         pendingSlots: () => pendingMealSlots(admin, userId, clock), slotClock: day.slotClock, timeOfDay: day.timeOfDay,
       });
     },
-    recipes: async (userId) => (await (await import("@/lib/server/coach-context")).recipeSummaries(client, userId)).recipes,
+    recipes: async (userId, query) => (await import("@/lib/server/coach-context")).recipeLookup(client, userId, query),
     dayPlan: async (userId, date) => {
-      const day = await loadDayContext(admin, userId, date, clock.tz);
+      const { unseenPlates, UNSEEN_PLATES, withShownDay } = await import("@/lib/server/day-context");
+      const day = withShownDay(await loadDayContext(admin, userId, date, clock.tz), clock.shown);
       return { date: day.date, dayType: day.dayType, targets: day.targets, stillToEat: day.remaining, slots: day.slots,
         ...(day.consumedPartial ? { remaining_is_upper_bound: true } : {}),
-        ...(day.nutritionUnchecked ? { nutrition_unchecked: true } : {}) };
+        ...(day.nutritionUnchecked ? { nutrition_unchecked: true } : {}),
+        ...(unseenPlates(day) ? { slots_note: UNSEEN_PLATES } : {}) };
     },
     dayEntries: async (userId, date) => {
       const day = await loadDayContext(admin, userId, date, clock.tz);
@@ -276,6 +283,10 @@ export function defaultPorts(
         { allergens: profile.avoid_allergens, conditions: profile.conditions }, { signal: opts.signal });
     },
     skipPreview: (userId, date, slot) => skipPreview(admin, userId, date, slot),
+    bodyDays: async (userId, range) => (await import("@/lib/server/coach-body")).bodyDays(client, userId, range, realDay()),
+    training: async (userId, range) => (await import("@/lib/server/coach-training")).trainingDays(client, userId, range, clock.now ? new Date(clock.now) : new Date(), clock.training && { plan: clock.training, today: realDay().today }),
+    shopping: async (userId) => (await import("@/lib/server/coach-shopping")).shoppingNow(client, userId, realDay()),
+    busyTimes: async (userId, days) => (await import("@/lib/server/calendar-busy")).readBusyTimes(admin, userId, days, clock.tz),
     newDraftId: newId,
   };
   return ports;

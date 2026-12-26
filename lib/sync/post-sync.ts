@@ -21,6 +21,7 @@ export async function catchUpAfterSync(h: AccountHandle, foods: Record<string, F
     backfillFoodPrefs(h, foods),
     drainWeighIns(h),
     import("@/lib/training/sessions-client").then((t) => t.drainTrainingSessions(h)),
+    import("@/lib/training/plan-sync").then((t) => t.syncTrainingPlan(h)),
     retryPendingReconciles(h),
     drainDeferredPicks(h),
     drainWorldOpenPending(h),

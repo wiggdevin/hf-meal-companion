@@ -52,7 +52,7 @@ There are no nudges, streaks or offers to come back. This is the part of F-114 t
 
 ## What the owner does once
 
-1. Apply the migration `20270201090000_reminders.sql`.
+1. Apply the migration `20270202090000_reminders.sql`.
 2. Put two keys in Vercel: `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`. `docs/operations/reminders.md`
    has the command that makes them. Until both are there, the app offers no reminders and the coach says so.
 

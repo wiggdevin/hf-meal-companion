@@ -52,8 +52,8 @@ describe("security headers, middleware CSP, and public /privacy", () => {
     expect(pagePolicy("abc", { dev: true })).toContain("'unsafe-eval'");
     const supa = directives(pagePolicy("n", { supabaseUrl: "https://abc.supabase.co/" }));
     expect(supa.get("connect-src")).toEqual(["'self'", "https://abc.supabase.co", "wss://abc.supabase.co"]);
-    expect(supa.get("img-src")).toEqual(["'self'", "blob:", "data:", "https://abc.supabase.co", "https://tile.openstreetmap.org"]);
-    expect(directives(pagePolicy("n")).get("img-src")).toEqual(["'self'", "blob:", "data:", "https://tile.openstreetmap.org"]);
+    expect(supa.get("img-src")).toEqual(["'self'", "blob:", "data:", "https://abc.supabase.co", "https://tile.openstreetmap.org", "https://cdn.shopify.com"]);
+    expect(directives(pagePolicy("n")).get("img-src")).toEqual(["'self'", "blob:", "data:", "https://tile.openstreetmap.org", "https://cdn.shopify.com"]);
     for (const vals of supa.values()) expect(vals).not.toContain("*");
     expect(directives(pagePolicy("n", { supabaseUrl: "not a url" })).get("connect-src")).toEqual(["'self'"]);
     const nonce = makeNonce(); expect(atob(nonce)).toHaveLength(16); expect(makeNonce()).not.toBe(nonce);
@@ -89,7 +89,7 @@ describe("security headers, middleware CSP, and public /privacy", () => {
 
   it("renders truthful /privacy copy, all processors, and gates deletion notice on ACCOUNT_DELETION_ENABLED", () => {
     const html = renderToStaticMarkup(<PrivacyPage />);
-    for (const s of ["Test version", "Send feedback", "Export", "can include health details you wrote",
+    for (const s of ["Test version", "Send feedback", "Download your data", "can include health details you wrote",
       "The check can miss some questions", ...PROCESSORS.map((p) => p.name.replace(/&/g, "&amp;"))]) expect(html).toContain(s);
     expect(html).not.toMatch(/GDPR|HIPAA|compliant|certified/i);
     expect(html).not.toMatch(/never attached/); expect(html).not.toContain("They are not sent to an AI model");
