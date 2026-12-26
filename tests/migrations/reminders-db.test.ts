@@ -1,5 +1,6 @@
 /** Reminders and the phones that get them (20270202090000) on a throwaway Postgres: the next moment, one sender at a time, one owner for each phone. */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { zoneName } from "@/lib/reminders/zone";
 import { HAS_PG, startTempPg, type TempPg } from "./_pg-harness";
 
 const UP = "20270202090000_reminders.sql", DOWN = "supabase/migrations/down/20270202090000_reminders.down.sql";
@@ -33,6 +34,10 @@ describe.skipIf(!HAS_PG)("reminders on Postgres", () => {
   afterAll(() => pg?.stop());
   beforeEach(() => pg.must("truncate public.reminders, public.notification_devices"));
 
+  it("knows every time zone that a browser can name, by its new name", () => {
+    const known = new Set(server("select name from pg_timezone_names").split("\n"));
+    expect(Intl.supportedValuesOf("timeZone").map(zoneName).filter((zone) => !known.has(zone))).toEqual([]);
+  });
   it("finds the next moment on the clock of the person, also when the clock changes", () => {
     expect(next("08:00", { date: "2027-02-03" }, "Europe/Berlin", "2027-02-01T00:00Z")).toBe("2027-02-03 07:00");
     expect(next("08:00", { date: "2027-02-03" }, "Europe/Berlin", "2027-02-03T07:00Z"), "that minute is over").toBe("");
