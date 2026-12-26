@@ -375,6 +375,15 @@ describe("saving the list", () => {
     expect([m.onStoreForLines.mock.calls, fx.saveStore.mock.calls.length, screen.getByText("1 thing to get at Alder Market")]).toEqual([[[[milk, beans], "n/2"], [[beans], "n/2"]], 2, expect.anything()]);
   });
 
+  it("moves nothing for the next person when the account changes while the store is saved or kept again", async () => {
+    const lines = [shopLine({ name: "Milk" })], first = held(), m = await mount({ start: "store", periodId: "list-7", lines });
+    fx.saveStore.mockImplementationOnce(async () => { await first.wait; }); await tap("Shop here"); bindAccount("u2"); await first.answer();
+    expect(m.onStoreForLines).not.toHaveBeenCalled(); cleanup();
+    const again = held(), n = await mount({ start: "store", periodId: "list-7", lines }); n.onStoreForLines.mockResolvedValue(lines);
+    fx.saveStore.mockResolvedValueOnce(undefined).mockImplementationOnce(async () => { await again.wait; }); await tap("Shop here"); bindAccount("u2"); await again.answer();
+    expect(n.onStoreForLines).toHaveBeenCalledOnce();
+  });
+
   it("moves nothing on a list the page has not read, and reads it again", async () => {
     const m = await mount({ start: "store", periodId: "list-7", loaded: false }); await tap("Shop here"); sheet("Your store");
     expect([said(), m.onSaved.mock.calls, m.onStoreForLines.mock.calls]).toEqual(["Your list did not load yet. Try again.", [["list-7"]], []]);

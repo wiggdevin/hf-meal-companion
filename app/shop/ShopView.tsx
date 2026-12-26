@@ -9,12 +9,13 @@ import ShoppingRoot, { type ShopSheet } from "@/components/ShoppingRoot";
 import EmptyState from "@/components/ui/EmptyState";
 import Notice from "@/components/ui/Notice";
 import PageTitle from "@/components/ui/PageTitle";
-import { onAccountReady } from "@/lib/device/account";
+import { onAccountReady, type AccountHandle } from "@/lib/device/account";
 import { useRecipeAccess } from "@/lib/recipe-access-client";
 
 const SHEETS: readonly (readonly [ShopSheet, string])[] = [["lists", "Your lists"], ["kitchen", "Your kitchen"]];
 /** `/shop#week` opens the guided shop and `/shop#kitchen` the kitchen, so any screen can link to them. */
 const HASHES: Readonly<Record<string, ShopSheet>> = { "#week": "week", "#kitchen": "kitchen" };
+const dropLink = () => { if (HASHES[window.location.hash]) window.history.replaceState(window.history.state, "", window.location.pathname); };
 const FOOD_LINKS = [["/foods#eats", "Favorites"], ["/foods#avoids", "Avoids"], ["/foods#recipes", "Recipes"]] as const;
 
 export default function ShopView() {
@@ -34,10 +35,15 @@ export default function ShopView() {
   }, []);
   // The address names a sheet only while it is open: a reload or a second link must work again.
   const show = (next: ShopSheet | null) => {
-    if (next === null && HASHES[window.location.hash]) window.history.replaceState(window.history.state, "", window.location.pathname);
+    if (next === null) dropLink();
     setSheet(next);
   };
-  useEffect(() => onAccountReady((account) => setAccountEpoch(account.epoch)), []);
+  const person = useRef<AccountHandle | null>(null);
+  useEffect(() => onAccountReady((account) => {
+    // Another person starts at their own page: nothing that the one before had open stays open.
+    if (person.current && person.current.epoch !== account.epoch) { dropLink(); setSheet(null); setMenuOpen(false); setVisited(false); }
+    person.current = account; setAccountEpoch(account.epoch);
+  }), []);
   useEffect(() => {
     if (!menuOpen) return;
     const onDoc = (e: MouseEvent) => { if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false); };

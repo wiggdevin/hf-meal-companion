@@ -21,12 +21,14 @@ import { foodRulesEpoch, noteFoodRulesChanged, recipeVerdictEpoch } from "@/lib/
 import { writeStoredPrefRefs } from "@/lib/foods/pref-ref-store";
 import type { Food } from "@/lib/foods";
 import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
+import { shoppingRuleMark } from "@/lib/shopping/rule-marks";
 import { weekFoods } from "@/lib/shopping/week/foods";
 import { dayParts, readWeek, WEEK_DAYS_MAX } from "@/lib/shopping/week/load";
 import type { FoodComponent, ResolvedDay, ResolvedSlot, RuleMark, SlotId, Store, StoredDay } from "@/lib/types";
 import { F, food } from "@/tests/helpers/meal-foods";
 import { TEST_USER } from "@/tests/helpers/account";
 import { makeReadyStore } from "@/tests/today/_fixtures";
+import { PB_REF, ruleCtx, ruleFacts } from "./_s3_routes";
 
 const [TODAY, TOMORROW] = ["2026-12-07", "2026-12-08"];
 const BLOCKED: RuleMark = { verdict: "blocked", reason: "It has peanut, which your rules exclude." };
@@ -166,6 +168,23 @@ describe("readWeek", () => {
     expect(week.liked.slice(0, 4).map((f) => f.mark?.verdict ?? null)).toEqual(["unknown", "unknown", null, null]);
     expect(Object.fromEntries(shown.foods.map((f) => [f.name, f.ticked]))).toEqual({ "Granola bar, soft, peanut butter": false, "Milk, whole": false,
       "Milk, oat": true, "Chicken breast": true, "Granola bar": true });
+  });
+  it("marks a starred product that only has the name of a checked food, and not the checked food's own star", async () => {
+    // An account that avoids peanut. Its "Granola" was checked. The granola it scanned and starred is another product, with peanut in it.
+    const granola = food("gr", "Granola", "carb", [3, 20, 6]), oats = food("oats", "Oatmeal", "carb", [5, 27, 3]), OWN = "11111111-1111-4111-8111-111111111111";
+    holdStore([granola, oats]);
+    writeStoredPrefRefs(TEST_USER, { gr: { userRefId: OWN, syncedAt: TODAY, status: "eats", note: null }, oats: { userRefId: "oats-own", catalogRefId: "oats-shop", syncedAt: TODAY, status: "eats", note: null } });
+    const starred = async (...stars: [string, string][]) => {
+      mocks.favorites.mockResolvedValue(stars.map(([name, foodRefId]) => ({ kind: "food", name, foodRefId })));
+      const { liked } = await readWeek(account, TODAY), shown = weekFoods({ parts: [], liked, avoid: [], pantry: [], listed: [], people: 1, metric: false });
+      return shown.foods.map((f) => [f.name, f.mark?.verdict ?? null, f.ticked, f.identity.foodRefId]);
+    };
+    const [scanned, ...rest] = await starred(["Granola", PB_REF]);
+    expect([scanned, rest]).toEqual([["Granola", "unknown", false, PB_REF], [["Oatmeal", null, true, "oats-own"]]]);
+    expect(await starred(["Granola", OWN], ["Oatmeal", "oats-shop"])).toEqual([["Granola", null, true, OWN], ["Oatmeal", null, true, "oats-shop"]]);
+    // The list line keeps the product's own record, and that is what the food rules read.
+    const line = { origin: "manual" as const, purchaseConversionStatus: "unknown" as const, name: "Granola", identity: { foodRefId: PB_REF, foodDbId: null, catalogFoodRevisionId: 7, purchaseState: "as_purchased" as const, variantKey: "as_purchased" } };
+    expect(shoppingRuleMark(line, ruleCtx({ avoid_allergens: ["peanut"] }, { byIdentity: { [`ref:${PB_REF}`]: ruleFacts({ foodName: "Granola", allergenTags: ["peanut"] }) } }))?.verdict).toBe("blocked");
   });
   it("still opens without stars, taste or pantry, but never for another account", async () => {
     mocks.favorites.mockRejectedValue(new Error("no store")); mocks.pantry.mockRejectedValue(new Error("503"));

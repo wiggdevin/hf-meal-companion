@@ -289,6 +289,7 @@ describe("where new foods go, and the store of the list", () => {
     const [oats, rice] = [mkPlanLine({ id: "o", name: "Oats" }), item("Rice")]; serve(WEEK, [oats, rice]); await open(); clickBtn("Find a store near me"); await opened();
     api.patchShoppingLine.mockImplementation(async (l: ShoppingLine) => { if (l.id === "rice") throw new Error("offline"); return { ...l, storePlaceId: "a", revision: 2 }; });
     let missed: readonly ShoppingLine[] = []; await act(async () => { missed = await flow().onStoreForLines([oats, rice], "a"); });
-    expect([api.patchShoppingLine.mock.calls, missed]).toEqual([[[oats, { storePlaceId: "a" }], [rice, { storePlaceId: "a" }]], [rice]]);
+    const person = expect.objectContaining({ userId: USER });
+    expect([api.patchShoppingLine.mock.calls, missed]).toEqual([[[oats, { storePlaceId: "a" }, person], [rice, { storePlaceId: "a" }, person]], [rice]]);
   });
 });

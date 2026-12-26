@@ -48,6 +48,12 @@ describe("shopping client requests and ruleMark wire validation", () => {
     expect([sentCall(s6, 0).body, sentCall(s6, 1).body])
       .toEqual([{ periodId: "period-1", expectedRevision: 4, draft, basket, today: localDate() }, { previewId: "proof", requestId: "request-1" }]);
   });
+  it("changes no line for another person than the one it was asked for", async () => {
+    const line = { id: "l1", periodId: "p1", revision: 4 } as ShoppingLine, s = stubJson(200, { line }), before = bindAccount(TEST_USER);
+    await patchShoppingLine(line, { storePlaceId: "a" }, before); expect(s).toHaveBeenCalledOnce();
+    unbindAccount(); bindAccount("22222222-2222-4222-8222-222222222222");
+    await expect(patchShoppingLine(line, { storePlaceId: "a" }, before)).rejects.toBeInstanceOf(AccountChanged); expect(s).toHaveBeenCalledOnce();
+  });
   it("sends the note and the store of a new item, and marks one that the app proposed", async () => {
     const sent = async (extra?: ManualLineExtra) => {
       const s = stubJson(200, { line: { id: "m1" } }); await addManualShoppingLine("p1", "Rice", "r1", undefined, extra); return sentCall(s).body.line;

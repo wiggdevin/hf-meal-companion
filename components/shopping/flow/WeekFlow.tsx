@@ -10,7 +10,7 @@ import { errMsg } from "@/components/shopping/shared";
 import Button from "@/components/ui/Button";
 import Notice from "@/components/ui/Notice";
 import { spring } from "@/lib/design/motion";
-import type { AccountHandle } from "@/lib/device/account";
+import { assertCurrent, type AccountHandle } from "@/lib/device/account";
 import type { Aisle } from "@/lib/foods/aisle";
 import { addDays } from "@/lib/recipes-hub/put-in-meal";
 import type { PlaceStore, ShoppingDraft } from "@/lib/shopping/contracts";
@@ -182,10 +182,11 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
     if (job.current && id && mounted.current) onSaved(id);
     // A list made new because the old one was deleted has no lines from before.
     const move = at && id === periodId ? [...open, ...later.filter((l) => !l.checked)].filter((l) => l.storePlaceId !== at.id) : [];
-    let missed = at && move.length ? await onStoreForLines(move, at.id) : [];
+    const moveTo = (rows: ShoppingLine[], placeId: string) => { assertCurrent(account); return onStoreForLines(rows, placeId); };
+    let missed = at && move.length ? await moveTo(move, at.id) : [];
     if (at && missed.length) {
       // The store may be gone from the account, removed on another device: keep it again, once.
-      await keep(at); missed = await onStoreForLines([...missed], at.id);
+      await keep(at); missed = await moveTo([...missed], at.id);
     }
     if (!mounted.current) return false;
     setChosen(at && { id: at.id, name: at.name, lat: at.lat, lon: at.lon });

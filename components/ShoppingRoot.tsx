@@ -360,8 +360,8 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
   async function recheckList(account: AccountHandle): Promise<boolean> {
     try { return await refresh(account) || await refresh(account); } catch { return false; }
   }
-  const setStoreForLines = (lines: ShoppingLine[], placeId: string) => runLineBatch(
-    lines, (line) => patchShoppingLine(line, { storePlaceId: placeId }),
+  const setStoreForLines = (account: AccountHandle, lines: ShoppingLine[], placeId: string) => runLineBatch(
+    lines, (line) => patchShoppingLine(line, { storePlaceId: placeId }, account),
     (ok, cur) => { const byId = new Map(ok.map((r) => [r.id, r])); return cur.map((r) => byId.get(r.id) ?? r); }, "Store saved");
   const actions: ShoppingViewActions = {
     patchLine: (line, patch) => runMutation(
@@ -472,7 +472,7 @@ export default function ShoppingRoot({ sheet = null, onSheet }: { sheet?: ShopSh
         start={open.start} periodId={target} draft={{ ...base, people: period?.people ?? periods[0]?.people ?? 1 }}
         lines={onScreen ? lines : []} later={onScreen ? snapshot.lines.filter((l) => !shown.has(l.id)) : []}
         loaded={target === null || (onScreen && unread !== target)} store={store} stores={extras.stores}
-        overrides={extras.overrides} onStoreForLines={setStoreForLines} onRecheck={() => recheckList(owner)}
+        overrides={extras.overrides} onStoreForLines={(moved, placeId) => setStoreForLines(owner, moved, placeId)} onRecheck={() => recheckList(owner)}
         onSaved={(id) => { expectList(id); setFlow({ start: open.start, savedTo: id }); void openList(owner, id); }} onClose={closeSheet} />}
       {!open && sheet === "kitchen" && <KitchenSheet pantry={pantry} today={today} recalls={recalls.pantry} focusId={kitchenItem} {...kitchen} onClose={closeSheet} />}
       {!open && sheet === "lists" && <SavedListsSheet periods={periods} currentId={period?.id ?? null}

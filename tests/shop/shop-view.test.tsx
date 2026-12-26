@@ -70,6 +70,15 @@ describe("Shop", () => {
     expect(screen.queryByTestId("shopping")).toBeNull();
   });
 
+  it("starts the next person at their own page: no open sheet, no open menu, and no list until their access is known", () => {
+    window.history.replaceState(null, "", "/shop#week"); const { rerender } = render(<ShopView />);
+    const ready = (epoch: number) => act(() => h.readies.forEach((fn) => fn({ userId: `u${epoch}`, epoch })));
+    ready(1); expect(openSheet()).toBe("week"); fireEvent.click(more()); ready(1); expect([openSheet(), more().getAttribute("aria-expanded")]).toEqual(["week", "true"]);
+    ready(2); expect([openSheet(), window.location.hash, more().getAttribute("aria-expanded")]).toEqual(["", "", "false"]);
+    setAccess({ loading: true }); rerender(<ShopView />); expect(screen.queryByTestId("shopping")).toBeTruthy();
+    ready(3); expect([screen.queryByTestId("shopping"), screen.getByRole("status").textContent]).toEqual([null, "Checking your shopping lists…"]);
+  });
+
   it("keeps the lists, the kitchen and the food links in one More menu, and a pick closes it", () => {
     render(<ShopView />);
     for (const [name, sheet] of [["Your lists", "lists"], ["Your kitchen", "kitchen"]]) {
