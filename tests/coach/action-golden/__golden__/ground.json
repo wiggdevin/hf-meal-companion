@@ -886,6 +886,56 @@
         }
       ],
       "clarifications": []
+    },
+    {
+      "actions": [
+        {
+          "kind": "set_reminder",
+          "text": "Stretch",
+          "time": "09:00",
+          "weekdays": [
+            1,
+            3
+          ],
+          "was": {
+            "id": "3f1b1a2c-0000-4000-8000-000000000777",
+            "text": "Stretch",
+            "time": "08:00",
+            "date": null,
+            "days": [
+              1,
+              3
+            ],
+            "zone": "UTC"
+          },
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": []
+    },
+    {
+      "actions": [
+        {
+          "kind": "delete_reminder",
+          "reminders": [
+            {
+              "id": "3f1b1a2c-0000-4000-8000-000000000777",
+              "text": "Stretch",
+              "time": "08:00",
+              "date": null,
+              "days": [
+                1,
+                3
+              ],
+              "zone": "UTC"
+            }
+          ],
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": []
     }
   ],
   "batch": {
@@ -1553,6 +1603,46 @@
           3
         ],
         "actionId": "g39",
+        "flagged": []
+      },
+      {
+        "kind": "set_reminder",
+        "text": "Stretch",
+        "time": "09:00",
+        "weekdays": [
+          1,
+          3
+        ],
+        "was": {
+          "id": "3f1b1a2c-0000-4000-8000-000000000777",
+          "text": "Stretch",
+          "time": "08:00",
+          "date": null,
+          "days": [
+            1,
+            3
+          ],
+          "zone": "UTC"
+        },
+        "actionId": "g40",
+        "flagged": []
+      },
+      {
+        "kind": "delete_reminder",
+        "reminders": [
+          {
+            "id": "3f1b1a2c-0000-4000-8000-000000000777",
+            "text": "Stretch",
+            "time": "08:00",
+            "date": null,
+            "days": [
+              1,
+              3
+            ],
+            "zone": "UTC"
+          }
+        ],
+        "actionId": "g41",
         "flagged": []
       }
     ],

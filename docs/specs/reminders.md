@@ -7,6 +7,8 @@ There are no nudges, streaks or offers to come back. This is the part of F-114 t
 ## What a person sees
 
 - **In a chat.** "Remind me to take the chicken out at 5 pm." The coach sets it and shows it on a card, with Undo.
+  "What reminders do I have?" gets the list, "make that 9" changes one, and "delete my stretch reminder"
+  takes it away, each with Undo.
 - **On the phone.** At that minute: *JADOS · Your reminder for 5:00 pm. Tap to read it.* A tap opens the reminder.
 - **Settings › Reminders** (`/settings/reminders`). A switch for this phone, a second switch that shows
   the words on the lock screen, **Turn off there** for the other phones, and the list with **Delete**.
@@ -44,6 +46,15 @@ There are no nudges, streaks or offers to come back. This is the part of F-114 t
   model: they asked for one, they named a time, the time is still to come, and they said every word and
   number of it. The time of the reminder is no amount, and a "not" is never added or lost. The model may
   put it right once. After that nothing is set, and the reply says so.
+- "What reminders do I have?" is answered from the table, without a model. When the talk is about
+  reminders, the model gets the list with its ids. It changes one with `set_reminder` and the id, and
+  takes some away with `delete_reminder`. The server lets that through only when the person asked for it,
+  and only for reminders of this account. When their words or their time name one, no other one changes.
+  A new time leaves the words and the days as they were. One day of a reminder that comes again cannot
+  change or be left out, and it cannot pause: "cancel tomorrow's", "until January" and "for a week"
+  change nothing, and the coach asks if they want it for all days, from now on.
+- A reply that says "done" with nothing done does not go out. The model may put it right once, then our
+  own line says how it is. The line about one that is deleted names it, unless it is for a medicine.
 - "Remind me to take my medication at 8" is set, when the message has nothing but such a request. The
   person then reads only when it comes, never a word of the model. An amount, a symptom, a question or
   another person in the message, and the answer is to ask a doctor, as before.

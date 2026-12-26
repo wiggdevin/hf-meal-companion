@@ -8,6 +8,7 @@ import type { Workout } from "@/lib/health/workouts";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
 import type { SlotId } from "@/lib/types";
 import type { GroundedActionItem } from "@/lib/coach/actions/fields";
+import type { Reminder } from "@/lib/reminders/types";
 import type { NamedWireKey } from "@/lib/coach/actions/wire-fields";
 
 export type SpecTypes = {
@@ -24,6 +25,7 @@ export type GroundActionPorts = {
   searchFoods: (userId: string, query: string, limit: number) => Promise<FoodHit[]>;
   newActionId: () => string;
   knownEntries?: (userId: string) => Promise<Map<string, string>>;
+  /** Their reminders by id, when the talk is about reminders. */ knownReminders?: ReadonlyMap<string, Reminder>;
   sameNameRefIds?: (userId: string, catalogName: string) => Promise<string[]>;
   /** The training plan of the phone, when it sent one, and the person's own date. */
   training?: { plan?: TrainingPlan; today: string };

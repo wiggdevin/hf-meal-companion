@@ -176,7 +176,7 @@ export async function modelReply(
 
   // What did not pass was the food talk. A reminder has their own words, so it stays and is still said.
   if (checked.replaced && !groundingLate && state.reminderSaid) {
-    actions = [...actions, ...state.actions.filter((a) => a.kind === "set_reminder")];
+    actions = [...actions, ...state.actions.filter((a) => a.kind === "set_reminder" || a.kind === "delete_reminder")];
     content = `${content} ${state.reminderSaid}`;
   }
   // Fail closed on the events that the model wrote on a card: the food rules read every word.

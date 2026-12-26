@@ -33,7 +33,7 @@ export const SHOPPING_LOOKUP_PROMPT = [
 const SHOPPING_KINDS: ReadonlySet<string> = new Set(["add_to_shopping_list", "set_shopping_focus"]);
 type Offered = { shoppingEnabled: boolean; remindersOn: boolean };
 const offered = (kind: string, on: Offered): boolean =>
-  SHOPPING_KINDS.has(kind) ? on.shoppingEnabled : kind !== "set_reminder" || on.remindersOn;
+  SHOPPING_KINDS.has(kind) ? on.shoppingEnabled : (kind !== "set_reminder" && kind !== "delete_reminder") || on.remindersOn;
 function actionPromptLines(ctx: Offered): readonly string[] {
   return byRank(ACTION_KINDS.flatMap((kind) => {
     const { prompt } = ACTION_PROMPTS[kind];

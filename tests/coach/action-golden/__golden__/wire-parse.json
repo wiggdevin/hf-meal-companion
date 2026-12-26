@@ -762,6 +762,33 @@
     "ok": false
   },
   {
+    "ok": true,
+    "data": {
+      "kind": "set_reminder",
+      "text": "Stretch",
+      "time": "08:00",
+      "weekdays": [
+        2
+      ],
+      "entryId": "3f1b1a2c-0000-4000-8000-000000000777"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "delete_reminder",
+      "ids": [
+        "3f1b1a2c-0000-4000-8000-000000000777"
+      ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
     "ok": false
   },
   {
