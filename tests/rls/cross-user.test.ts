@@ -10,10 +10,11 @@ const USER_TABLES = [
   "health_samples", "change_seq", "change_log", "duplicate_groups", "log_items", "duplicate_group_members",
   "weigh_ins",
 ] as const;
-/** Billing tables no signed-in user may touch, their own rows included. */
+/** Billing tables no signed-in user may touch, their own rows included, each with a column to write and filter on. */
 const SERVER_ONLY_TABLES = [
-  "billing_customers", "billing_checkouts", "billing_events", "billing_subscriptions", "billing_entitlements",
-  "billing_transactions", "billing_reconciliation",
+  ["billing_customers", "provider"], ["billing_checkouts", "price_ref"], ["billing_events", "event_type"],
+  ["billing_subscriptions", "price_ref"], ["billing_entitlements", "feature"], ["billing_transactions", "provider"],
+  ["billing_reconciliation", "currency"],
 ] as const;
 const must = <T>(res: { data: T; error: unknown }) => { expect(res.error).toBeNull(); return res.data; };
 const forbidden = (res: { data: unknown; error: { message?: string } | null }) =>
@@ -69,13 +70,13 @@ describe.skipIf(!HAS_BRANCH)("cross-user denial", () => {
     expect(must(await bClient.from(table).select("*"))).toEqual([]);
   });
 
-  it.each(SERVER_ONLY_TABLES)("nobody but the server reads or writes %s", async (table) => {
+  it.each(SERVER_ONLY_TABLES)("nobody but the server reads or writes %s", async (table, column) => {
     expect((await adminClient().from(table).select("*").limit(1)).error).toBeNull();
     for (const client of [bClient, anonClient()]) {
       for (const r of [
         await client.from(table).select("*").limit(1), await client.from(table).insert({}),
-        await client.from(table).update({ mode: "live" }).not("mode", "is", null),
-        await client.from(table).delete().not("mode", "is", null),
+        await client.from(table).update({ [column]: "touched" }).not(column, "is", null),
+        await client.from(table).delete().not(column, "is", null),
       ]) expect(r.error?.code).toBe("42501");
     }
   });
