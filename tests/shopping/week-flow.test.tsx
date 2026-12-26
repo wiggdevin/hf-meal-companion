@@ -94,7 +94,7 @@ describe("the foods step", () => {
   it("ticks the week's foods, but never one it could not check, one in the kitchen or one on the list", async () => {
     await mount({ lines: [shopLine({ name: "Egg" })] }); sheet("This week's foods");
     expect(ticks()).toEqual({ Broccoli: true, "Salmon fillet": false, "Chicken breast": true, Eggs: false, "Brown rice": false });
-    expect(["Salmon fillet", "Brown rice", "Eggs"].map(label)).toEqual(["Salmon fillet, About 6 oz · 1 meal, Check",
+    expect(["Salmon fillet", "Brown rice", "Eggs"].map(label)).toEqual(["Salmon fillet, About 6 oz · 1 meal, Check: It could not be checked.",
       "Brown rice, In your kitchen, check how much · About 1 cup · 1 meal", "Eggs, On your list · About 2 · 1 meal"]);
     expect(screen.queryByText(/Shrimp|Peanuts/)).toBeNull();
     expect(screen.getByText("2 foods left out because of your food rules.")).toBeTruthy();
@@ -105,6 +105,14 @@ describe("the foods step", () => {
     tick("Chicken breast"); tick("Salmon fillet"); await tap("Avocado");
     expect(screen.getByText("0 foods")).toBeTruthy();
     expect(button(NEXT).disabled).toBe(true);
+  });
+
+  it("says in words why a food is marked, also for one that is only offered", async () => {
+    const kefir = { name: "Kefir", why: "often" as const, role: null, mark: { verdict: "unknown" as const, reason: "Kefir cannot be checked for milk." } };
+    await mount({ read: async () => known({ liked: [...known().liked, kefir] }) });
+    expect([screen.getByText("It could not be checked."), screen.getByText("Kefir cannot be checked for milk.")].map((el) => el.closest("[role=checkbox]")?.getAttribute("aria-checked"))).toEqual(["false", "false"]);
+    expect([button("Avocado").getAttribute("aria-pressed"), screen.queryByRole("button", { name: /^Kefir/ })]).toEqual(["false", null]);
+    tick("Kefir"); expect(ticks().Kefir).toBe(true);
   });
 
   it("asks only for people and days: both change the amounts, and an untick stays", async () => {
@@ -159,7 +167,7 @@ describe("food rules that change while the sheet is open", () => {
     const read = vi.fn(async () => known()).mockImplementationOnce(async () => known()).mockImplementation(async () => eggs({ mark: UNSURE }));
     await mount({ read }); tick("Eggs"); tick("Eggs"); tick("Broccoli"); expect(ticks()).toMatchObject({ Eggs: true, Broccoli: false });
     await act(async () => { noteFoodRulesChanged(); }); await settle();
-    expect([read.mock.calls.length, ticks().Eggs, ticks().Broccoli, label("Eggs")]).toEqual([2, false, false, "Eggs, About 2 · 1 meal, Check"]);
+    expect([read.mock.calls.length, ticks().Eggs, ticks().Broccoli, label("Eggs")]).toEqual([2, false, false, "Eggs, About 2 · 1 meal, Check: It could not be checked."]);
   });
 
   it("looks when the person comes back to the app, and offers nothing until the new rules are read", async () => {
@@ -276,7 +284,7 @@ describe("saving the list", () => {
   it("saves the record of a food with it, so the server can check it, and says which foods it picked itself", async () => {
     const record = { foodRefId: "ref-1", foodDbId: null, catalogFoodRevisionId: null, purchaseState: "as_purchased" as const, variantKey: "as_purchased" };
     const m = await mount({ read: async () => known({ liked: [{ name: "Avocado", why: "starred", role: null, mark: UNSURE, identity: record }], parts: async () => [part("Eggs", 2, "whole", { identity: record })] }) });
-    await tap(/^Avocado/); await tap(NEXT); await tap("Make my list");
+    tick("Avocado"); await tap(NEXT); await tap("Make my list");
     expect(m.ports.add.mock.calls.map((c) => [c[1], c[4]?.suggested, c[4]?.identity])).toEqual([["Eggs", true, record], ["Avocado", false, record]]);
   });
 
@@ -399,6 +407,33 @@ describe("saving the list", () => {
     await tap("Make my list"); expect(sent(m.ports)).toEqual(week("n/2"));
   });
 
+  it("says that a list over several stores is moved to one, before it happens", async () => {
+    const at = (name: string, storePlaceId: string | null, checked = false) => shopLine({ name, storePlaceId, checked }), stores = [ALDER, BIRCH, WHOLE].map((s) => savedAt(s));
+    const start = (lines: WeekFlowProps["lines"], later: WeekFlowProps["later"] = []) => mount({ start: "store", periodId: "list-7", lines, later, stores });
+    await start([at("Milk", "n/2")], [at("Rice", "n/3")]); expect(screen.getByText("Your list is split between Alder Market and Birch Foods.")).toBeTruthy();
+    expect(screen.getByText("This moves all of it to Alder Market.")).toBeTruthy(); await tap("Pin Whole Foods Market"); expect(screen.getByText("This moves all of it to Whole Foods Market.")).toBeTruthy(); cleanup();
+    await start([at("Milk", "n/2"), at("Rice", "n/3"), at("Tea", "n/4")]); expect(screen.getByText("Your list is split between 3 stores.")).toBeTruthy(); cleanup();
+    await start([at("Milk", "n/2"), at("Rice", null), at("Tea", "n/3", true)]); expect(screen.queryByText(/is split between/)).toBeNull();
+  });
+
+  it("lets the person remove a store at any time, says so, and keeps the store again when it is picked", async () => {
+    const milk = shopLine({ name: "Milk", storePlaceId: "n/2" }), rice = shopLine({ name: "Rice", storePlaceId: "n/3" });
+    const m = await mount({ start: "store", periodId: "list-7", lines: [milk, rice], stores: [savedAt(ALDER), savedAt(BIRCH)] });
+    await tap(/^Your stores/); fx.removeStore.mockRejectedValueOnce(new Error("offline")); await tap("Remove Birch Foods"); expect(said()).toBe("offline");
+    button("Remove Birch Foods").focus(); await tap("Remove Birch Foods"); expect([screen.queryByRole("alert"), screen.getByText("Birch Foods is removed.")]).toEqual([null, expect.anything()]);
+    // The page takes the store off the foods, as the server did. The button that had the focus is gone.
+    const after = { lines: [milk, { ...rice, storePlaceId: null }], stores: [savedAt(ALDER)] }; await m.page(after);
+    expect([screen.queryByText(/is split between/), document.activeElement?.getAttribute("aria-label")]).toEqual([null, "Your store"]);
+    await tap("Pin Birch Foods"); expect(screen.queryByText("Birch Foods is removed.")).toBeNull(); await tap("Shop here"); sheet("Your list is ready");
+    expect([fx.removeStore.mock.calls.map((c) => c[1]), fx.saveStore.mock.calls.map((c) => c[1].placeId), m.onStoreForLines.mock.calls]).toEqual([["n/3", "n/3"], ["n/3"], [[after.lines, "n/3"]]]);
+  });
+
+  it("does not remove a store during a save, nor save during a removal", async () => {
+    const save = held(), gone = held(), m = await mount({ stores: [savedAt(ALDER)] }); await tap("Next: your store"); await tap(/^Your stores/);
+    fx.removeStore.mockImplementationOnce(async () => { await gone.wait; }); await tap("Remove Alder Market"); expect(button("Make my list").disabled).toBe(true); await gone.answer(); expect(button("Make my list").disabled).toBe(false);
+    m.ports.create.mockImplementationOnce(async () => { await save.wait; return { id: "list-1" } as Awaited<ReturnType<SavePorts["create"]>>; }); await tap("Make my list"); expect(button("Remove Alder Market").disabled).toBe(true);
+    await save.answer(); sheet("Your list is ready");
+  });
   it("moves the open lines of a list to the picked store, keeps a removed store again, and says when one still did not move", async () => {
     const lines = [shopLine({ name: "Milk" }), shopLine({ name: "Rice", storePlaceId: "n/2" }), shopLine({ name: "Tea", checked: true })];
     const read = vi.fn(async () => known()), m = await mount({ start: "store", periodId: "list-7", lines, read });

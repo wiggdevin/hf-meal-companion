@@ -32,7 +32,7 @@ export type WeekFlowProps = {
   /** The list the foods go on. Null starts a new list from `draft`. */
   periodId: string | null; draft: ShoppingDraft; lines: readonly ShoppingLine[];
   store: SavedStore | null; stores: readonly SavedStore[]; overrides?: ReadonlyMap<string, Aisle>;
-  /** Foods of this list that only a later week needs. They are not shown, but they go to the same store. */
+  /** Foods of this list that a later week still needs. They are not to buy now, but they go to the same store. */
   later?: readonly ShoppingLine[];
   /** False while the page has not read the list of `periodId`, or not since foods went on it: nothing is saved until it has. */
   loaded?: boolean;
@@ -52,6 +52,12 @@ const STEPS: readonly WeekStep[] = ["foods", "store", "ready"];
 const NONE: readonly ShoppingLine[] = [];
 /** What the person tapped. A tick is for the verdict it was given under: a food that is "Check" now is not ticked by a tap from before. */
 type Choice = { on: boolean; verdict: string | null };
+/** The stores the open foods are for, when they are for more than one: "Aldi and Costco". More than two, or two of one name, are only counted. */
+function splitOver(lines: readonly ShoppingLine[], stores: readonly SavedStore[]): string | null {
+  const ids = [...new Set(lines.flatMap((l) => (!l.checked && l.storePlaceId ? [l.storePlaceId] : [])))];
+  const [first, second] = ids.map((id) => stores.find((s) => s.placeId === id)?.name);
+  return ids.length < 2 ? null : ids.length === 2 && first && second && first !== second ? `${first} and ${second}` : `${ids.length} stores`;
+}
 const verdictOf = (food: Pick<WeekFood, "mark">) => food.mark?.verdict ?? null;
 type Chosen = { id: string; name: string; lat: number | null; lon: number | null };
 
@@ -69,6 +75,8 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
   const [saved, setSaved] = useState<WeekPick[] | null>(null), [left, setLeft] = useState<{ rows: readonly WeekPick[]; of: number } | null>(null);
   const tried = useRef<Attempt | null>(null);
   const job = useRef<SaveJob | null>(null), mounted = useRef(true), running = useRef(false), out = useRef(false);
+  /** The store that was just removed, for the screen reader, and how many removals are on their way. */
+  const [gone, setGone] = useState<string | null>(null), [removing, setRemoving] = useState(0);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const near = useMemo(() => (store ? [store, ...stores] : stores), [store, stores]);
   const search = useStoreSearch(account.userId, country, near, places);
@@ -121,7 +129,7 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
     body.current?.closest(".sheet-body")?.scrollTo?.({ top: 0 }); body.current?.focus({ preventScroll: true });
   }, [title]);
   // Inside the store step a tap can also take its own button away. Then nothing has the focus, and it comes back here.
-  const place = `${search.phase.kind}:${trip?.main.id ?? ""}`, was = useRef(place);
+  const place = `${search.phase.kind}:${trip?.main.id ?? ""}:${stores.length}`, was = useRef(place);
   useEffect(() => {
     if (was.current === place) return;
     was.current = place;
@@ -143,7 +151,7 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
 
   /** `mayLocate`: only a button that says "near me" may ask the phone where it is. */
   const go = (next: WeekStep, mayLocate = false) => {
-    setProblem(null); setStep(next);
+    setProblem(null); setGone(null); setStep(next);
     if (next === "store" && (search.phase.kind === "idle" || search.phase.kind === "off")) search.start(mayLocate);
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the sheet opens
@@ -155,14 +163,18 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
     const made = saved ? null : job.current?.periodId; if (made) onSaved(made);
     onClose();
   };
-  const forget = (placeId: string) => void removeStore(account, placeId).then(() => { if (mounted.current) setFull(false); },
-    (c) => { if (mounted.current) setProblem(errMsg(c, "That store wasn't removed. Try again.")); });
-
+  /** The page takes the store off the foods, as the server did. */
+  const forget = ({ placeId, name }: SavedStore) => {
+    setProblem(null); setGone(null); setRemoving((n) => n + 1);
+    void removeStore(account, placeId).then(() => { if (mounted.current) { setFull(false); setGone(name); } },
+      (c) => { if (mounted.current) setProblem(errMsg(c, "That store wasn't removed. Try again.")); })
+      .finally(() => { if (mounted.current) setRemoving((n) => n - 1); });
+  };
   const keep = async (at: PlaceStore) => { await saveStore(account, { placeId: at.id, name: at.name, lat: at.lat, lon: at.lon }); };
   /** One save at a time. `work` answers true when all of it was saved. */
   async function run(work: () => Promise<boolean>) {
     if (running.current) return;
-    running.current = true; setBusy(true); setProblem(null); setFull(false);
+    running.current = true; setBusy(true); setProblem(null); setFull(false); setGone(null);
     let done = false;
     try { done = await trackSave(account.userId, work()); } catch (cause) {
       if (mounted.current) {
@@ -256,7 +268,7 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
   /** The foods are being read again: until then there is nothing to put on a list. */
   const waiting = start === "foods" && !saved && !week;
   const storeFooter = <div className="flex flex-col gap-1">
-    {trip && <Button variant="primary" block disabled={waiting} status={busy ? "pending" : "idle"} onClick={() => finish(trip.main)}>
+    {trip && <Button variant="primary" block disabled={waiting || removing > 0} status={busy ? "pending" : "idle"} onClick={() => finish(trip.main)}>
       {start === "foods" && !saved ? "Make my list" : "Shop here"}</Button>}
     <div className="flex items-center justify-between gap-2">
       {start === "foods" && !saved ? <Button variant="quiet" disabled={busy} onClick={() => go("foods")}>Back</Button> : <span />}
@@ -288,9 +300,9 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
         {step === "foods" && <StepFoods week={week} failed={failed} picked={picked} counting={counting} onRetry={readAgain}
           onPick={(food) => setChoice((cur) => new Map(cur).set(food.key, { on: !picked.has(food.key), verdict: verdictOf(food) }))}
           people={people} peopleMax={MAX_DINERS} onPeople={setPeople} days={days} daysMax={WEEK_DAYS_MAX} onDays={setDays} />}
-        {step === "store" && <StepStore phase={search.phase} trip={trip} saved={stores} country={shopCountry} area={search.area} full={full}
+        {step === "store" && <StepStore phase={search.phase} trip={trip} saved={stores} country={shopCountry} area={search.area} full={full} split={splitOver([...lines, ...later], stores)}
           newFoods={start === "foods" && !saved} askCountry={!country} onRetry={() => search.start(false)}
-          onPick={(id) => { setWanted(id); setFull(false); setProblem(null); }} onForget={forget}
+          onPick={(id) => { setWanted(id); setFull(false); setProblem(null); setGone(null); }} onForget={forget} gone={gone} busy={busy}
           onLocate={search.locate} onFind={search.find} onAsk={search.ask} />}
         {step === "ready" && <StepReady count={names.length} country={shopCountry} store={chosen} check={check.state} text={clear.join("\n")} held={held}
           onCheck={checkAgain} onChangeStore={() => go("store", !chosen)} />}
