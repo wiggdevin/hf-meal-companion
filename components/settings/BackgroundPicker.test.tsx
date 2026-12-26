@@ -4,15 +4,15 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { bindAccount, unbindAccount } from "@/lib/device/account";
 import { readGround } from "@/lib/design/ground-pref";
 import { attr, pressKey } from "@/tests/helpers/coloc/components/_helpers-b";
-import BackgroundSection from "./BackgroundSection";
+import BackgroundPicker from "./BackgroundPicker";
 
-describe("Settings › Background", () => {
+describe("Your agent › Background", () => {
   let h: ReturnType<typeof bindAccount>;
   beforeEach(() => { localStorage.clear(); delete document.documentElement.dataset.ground; h = bindAccount("user-a"); });
   afterEach(() => { cleanup(); unbindAccount(); });
 
   it("White on Black paints and keeps the choice per account, maps mist to black, and moves with the arrow keys", () => {
-    render(<BackgroundSection />);
+    render(<BackgroundPicker />);
     const radios = screen.getAllByRole("radio");
     expect([radios.map((r) => r.textContent), attr(radios[1], "aria-checked"), radios.map((r) => r.tabIndex)])
       .toEqual([["White", "Black"], "true", [-1, 0]]);

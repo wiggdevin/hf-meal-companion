@@ -24,7 +24,7 @@ const MODULES = [
   ...g("tests/design","tokens.test.ts|no-text-shadow-in-surfaces.test.ts|overflow.test.tsx"),
   "components/LoggedExtras.test.tsx", "tests/design/visible-field-labels.test.tsx", "app/settings/page.tsx",
   ...g("components/settings","DataAccountSection.tsx|HealthConnectionsSection.tsx|ScheduleSection.tsx|Section.tsx"),
-  ...g("components/settings","TargetsSection.tsx|use-settings-controller.ts"),
+  ...g("components/settings","TargetsSection.tsx|use-settings-controller.ts|GoalPicker.tsx|SettingsRow.tsx"),
   ...g("tests/settings","authority-paths.test.ts|data-account.test.tsx|health-connections.test.tsx|input-wells.test.tsx"),
   ...g("tests/settings","tap-paths.test.tsx"), "lib/units/height.ts", "components/HeightField.tsx",
   "components/WeightField.tsx", ...g("tests","units/height.test.ts|units/height-field.test.tsx|body/unit-preferences.test.ts"),
