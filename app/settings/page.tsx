@@ -1,7 +1,7 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useState } from "react";
+import HealthSourcesSheet from "@/components/HealthSources";
 import ExportCard from "@/components/ExportCard";
 import OnboardingFlow from "@/components/Onboarding/OnboardingFlow";
 import { SyncCard, useSyncStatus } from "@/components/SyncStatus";
@@ -38,8 +38,6 @@ import { isProfileComplete } from "@/lib/profile/energy";
 import { isExistingAccount } from "@/lib/profile/onboarding-state";
 import { SYNCED_EVENT } from "@/lib/sync/client";
 
-// Three pages open this sheet. Loaded on demand it ships once, not once per page.
-const HealthSourcesSheet = dynamic(() => import("@/components/HealthSourcesSheet"), { ssr: false });
 const ROWS = ["goals", "schedule", "food", "coach-memory", "health", "account"] as const;
 
 export default function SettingsPage() {

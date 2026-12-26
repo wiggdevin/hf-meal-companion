@@ -1,6 +1,5 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useState } from "react";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import "@/app/jados-train.css";
@@ -8,6 +7,7 @@ import "@/app/jados-lift.css";
 import "@/app/jados-voice.css";
 import "@/app/jados-music.css";
 import "@/app/jados-day.css";
+import HealthSourcesSheet from "@/components/HealthSources";
 import Notice from "@/components/ui/Notice";
 import CardFrame from "@/components/ui/CardFrame";
 import Disclosure from "@/components/ui/Disclosure";
@@ -23,8 +23,6 @@ import { useToday } from "@/components/training/useToday";
 import { visibleProposal } from "@/lib/estimator-client";
 import { useBodyDashboard } from "@/lib/health/body-page";
 
-// Three pages open this sheet. Loaded on demand it ships once, not once per page.
-const HealthSourcesSheet = dynamic(() => import("@/components/HealthSourcesSheet"), { ssr: false });
 
 /** Training, and under it the body data, closed until it is asked for. `/body` opens with it open. */
 export default function TrainView({ bodyOpen = false }: { bodyOpen?: boolean }) {
