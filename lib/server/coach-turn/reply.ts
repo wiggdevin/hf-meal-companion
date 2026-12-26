@@ -12,7 +12,8 @@ import { planReadsForRequest, withoutPlanReports } from "@/lib/coach/plan-report
 import { shoppingItemNames, withoutShoppingMirrors } from "@/lib/coach/shopping-confirmation";
 import { hydrateNextActionChip } from "@/lib/coach/blocks/hydrate-next-action";
 import { hydrateQuickReplies } from "@/lib/coach/blocks/quick-replies";
-import { cardWords } from "@/lib/coach/blocks/show-card";
+import { withoutLeftOutCard } from "@/lib/coach/card-left-out";
+import { cardTexts } from "@/lib/coach/blocks/show-card";
 import { detectFoodPreference } from "@/lib/coach/food-preference-detect";
 import { detectProfileCandidates } from "@/lib/coach/profile-detect";
 import { claimsSkip } from "@/lib/server/coach-turn/skip-gate";
@@ -30,7 +31,7 @@ import { hasUnloggedMeal } from "@/lib/server/coach-unlogged-meal";
 import { errMsg, logItemsOf, normNameKey } from "@/lib/server/coach-helpers";
 import { INVALID_ARGS_PREFIX } from "@/lib/coach/dispatch";
 import { lookupTool } from "@/lib/coach/registry";
-import type { ReplyCheckResult } from "@/lib/coach/reply-check";
+import { checkReply, type ReplyCheckResult } from "@/lib/coach/reply-check";
 import { checkReplyLive } from "@/lib/server/reply-check";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
 import type { IntentRead } from "@/lib/server/coach-turn/intent";
@@ -109,6 +110,7 @@ export async function modelReply(
     const capNotice = listMarkCapNotice(step.kind === "final" ? step.actions : undefined);
     if (capNotice) text = `${text} ${capNotice}`;
   }
+  const notices = scanText === null ? null : text.startsWith(scanText) ? text.slice(scanText.length).trim() : "";
   if (!claimWithoutAction && !groundingLate) text = appendLookupSources(text, lookupSources);
 
   if (!blocks.length && !groundingLate && mayPropose(req.text)) {
@@ -152,16 +154,20 @@ export async function modelReply(
   // Fail closed on generative `show_card` text: drop if actions ran, writes claimed, or rule check fails.
   const shownCard = state.toolCalls.some((c) => c.name === "show_card") ? blocks.find((b) => b.kind === "ui") : undefined;
   if (shownCard?.kind === "ui") {
-    const words = cardWords(shownCard);
-    let keep = !actions.length && !claimsAction(words) && !claimsSkip(words) && !claimsListMark(words);
+    const card = cardTexts(shownCard), texts = [...card.said, ...card.planned], words = texts.join("\n");
+    const untrue = claimsAction(words) || claimsSkip(words) || claimsListMark(words);
+    let keep = !actions.length && !untrue;
     if (keep) {
       try {
-        const cardCheck = await checkReplyLive({ text: words, adviceText: words, named: [], draft: null, actions: [], evidence, profile },
-          scanReply(turn, kit, state, words, []).scan);
-        keep = !cardCheck.replaced && cardCheck.content === words;
+        const asReply = (said: string) => ({ text: said, adviceText: said, named: [], draft: null, actions: [], evidence, profile });
+        const passes = (said: string, check: ReplyCheckResult) => !check.replaced && check.content === said;
+        keep = texts.every((each) => passes(each, checkReply(asReply(each))))
+          && passes(words, await checkReplyLive(asReply(words), scanReply(turn, kit, state, words, [], [], undefined, undefined,
+            { ...card, avoided: env.context?.lists.allAvoided ?? null }).scan));
       } catch { keep = false; }
     }
     if (!keep) blocks = blocks.filter((b) => b !== shownCard);
+    if (!keep) content = text = withoutLeftOutCard(text, notices, actions.length ? "action" : untrue ? "untrue" : "unchecked");
   }
 
   let tasteChips: TasteChipsProposal | null = null;
