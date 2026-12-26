@@ -33,7 +33,7 @@ export function wordsProblem(written: string): string | null {
 }
 
 export function contactProblem({ kind, value }: ChefContact): string | null {
-  if (kind === "email") return /^[^\s@<>"?#%,;:\\]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(value) ? null : "This does not look like an email address.";
+  if (kind === "email") return /^[^\s@<>()[\]"?#%,;:\\]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i.test(value) ? null : "This does not look like an email address.";
   if (kind === "phone") {
     const digits = value.replace(/\D/g, "").length;
     return /^\+?[\d\s().-]+$/.test(value) && digits >= 10 && digits <= 15 ? null : "Write the phone number with its area code.";

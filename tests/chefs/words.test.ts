@@ -45,7 +45,7 @@ it("takes a contact people can use, and no address that hides something", () => 
   }
   expect(contactProblem({ kind: "web", value: "https://chef.example.com/book" })).toBeNull();
   expect([contactProblem({ kind: "email", value: "a@b.co" }), contactProblem({ kind: "email", value: "a b@c" })]).toEqual([null, expect.any(String)]);
-  for (const value of ["me?bcc=all%40b.co&x=@b.co", "a,b@c.co", "a@b.co?body=hi"]) expect(contactProblem({ kind: "email", value }), value).not.toBeNull();
+  for (const value of ["me?bcc=all%40b.co&x=@b.co", "a,b@c.co", "a@b.co?body=hi", "a@b..co", "a@.b.co", "a@b-.co", "(a)@b.co", "a@b"]) expect(contactProblem({ kind: "email", value }), value).not.toBeNull();
   expect(contactProblem({ kind: "email", value: "first.last+x@b-c.co.uk" })).toBeNull();
   expect([contactProblem({ kind: "phone", value: "+1 (512) 555-0100" }), contactProblem({ kind: "phone", value: "555" })]).toEqual([null, expect.any(String)]);
 });
