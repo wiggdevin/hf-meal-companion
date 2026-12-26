@@ -408,6 +408,18 @@
     "test": "tests/tenancy/admin-routes.test.ts",
     "via": "@/lib/server/health-tokens"
   },
+  "lib/server/household/grants.ts": {
+    "test": "tests/tenancy/admin-household.test.ts",
+    "via": "@/lib/server/household/grants"
+  },
+  "lib/server/household/members.ts": {
+    "test": "tests/tenancy/admin-household.test.ts",
+    "via": "@/lib/server/household/members"
+  },
+  "lib/server/household/revoke.ts": {
+    "test": "tests/tenancy/admin-household.test.ts",
+    "via": "@/lib/server/household/revoke"
+  },
   "lib/server/intake-window.ts": {
     "test": "tests/tenancy/admin-libs.test.ts",
     "via": "@/lib/coach/blocks"
