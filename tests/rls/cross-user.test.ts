@@ -14,7 +14,7 @@ const USER_TABLES = [
 const SERVER_ONLY_TABLES = [
   ["billing_customers", "provider"], ["billing_checkouts", "price_ref"], ["billing_events", "event_type"],
   ["billing_subscriptions", "price_ref"], ["billing_entitlements", "feature"], ["billing_transactions", "provider"],
-  ["billing_reconciliation", "currency"],
+  ["billing_reconciliation", "currency"], ["partner_referrals", "partner_ref"],
 ] as const;
 const must = <T>(res: { data: T; error: unknown }) => { expect(res.error).toBeNull(); return res.data; };
 const forbidden = (res: { data: unknown; error: { message?: string } | null }) =>
