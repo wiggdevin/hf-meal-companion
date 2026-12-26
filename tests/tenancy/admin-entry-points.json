@@ -7,6 +7,10 @@
     "test": "tests/tenancy/admin-connectors.test.ts",
     "via": "@/app/api/ag-ui/route"
   },
+  "app/api/billing/checkout/route.ts": {
+    "test": "tests/tenancy/admin-billing-checkout.test.ts",
+    "via": "@/app/api/billing/checkout/route"
+  },
   "app/api/coach/route.ts": {
     "test": "tests/tenancy/admin-routes.test.ts",
     "via": "@/app/api/coach/route"
@@ -232,6 +236,10 @@
   "lib/server/account-delete.ts": {
     "test": "tests/tenancy/admin-account-delete.test.ts",
     "via": "@/app/api/account/delete/route"
+  },
+  "lib/server/billing/checkout.ts": {
+    "test": "tests/tenancy/admin-billing-checkout.test.ts",
+    "via": "@/app/api/billing/checkout/route"
   },
   "lib/server/coach-notes-store.ts": {
     "test": "tests/tenancy/admin-coach-notes.test.ts",
