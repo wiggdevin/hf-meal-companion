@@ -110,7 +110,8 @@ export function fakeStripe(priceRef: string) {
     switch (`${method} ${kind}${ref ? "/:id" : ""}${action ? `/${action}` : ""}`) {
       case "GET prices/:id":
         if (ref !== priceRef) throw new Refused(404, "resource_missing");
-        return { id: ref, object: "price", active: true, livemode: false, type: "recurring" };
+        return { id: ref, object: "price", active: true, livemode: false, type: "recurring", unit_amount: AMOUNT, currency: "usd",
+          billing_scheme: "per_unit", transform_quantity: null, recurring: { interval: "month", interval_count: 1, usage_type: "licensed" } };
       case "POST sessions": {
         if (body.get("line_items[0][price]") !== priceRef) throw new Refused(400, "resource_missing");
         const session: Session = { id: id("cs_test"), object: "checkout.session", status: "open", url: "https://pay.test/",
@@ -242,6 +243,8 @@ export function fakeStripe(priceRef: string) {
     },
     /** The subscription ends now: the paid period is over, or the provider ended it. */
     finish: (ref: string) => end(get(subscriptions, ref)),
+    /** The subscriptions that can still charge somebody. */
+    running: () => [...subscriptions.values()].filter((s) => s.ended_at === null).map((s) => s.id),
     periodEnd: (ref: string): number => get(subscriptions, ref).items.data[0].current_period_end,
   });
 }
