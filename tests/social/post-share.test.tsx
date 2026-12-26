@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PostDraft from "@/components/social/PostDraft";
 import type { PostDraftBlockV1 } from "@/lib/coach/blocks/post-draft";
@@ -72,14 +72,14 @@ describe("a post for another app", () => {
   });
   it("opens the menu once for two taps while the photo loads", async () => {
     let go!: (url: string) => void; pictures(); media.thumbnail.mockImplementationOnce(() => new Promise((ok) => { go = ok; })); await show();
-    const button = screen.getByRole("button", { name: "Share" }); await act(async () => { fireEvent.click(button); fireEvent.click(button); }); await act(async () => { go("https://storage.test/a.jpg"); }); expect(share).toHaveBeenCalledTimes(1);
+    const button = screen.getByRole("button", { name: "Share" }); await act(async () => { fireEvent.click(button); fireEvent.click(button); }); await waitFor(() => expect(go).toBeTypeOf("function")); await act(async () => { go("https://storage.test/a.jpg"); }); expect(share).toHaveBeenCalledTimes(1);
   });
   it("holds the card still while the photo loads, so that what goes out is what they see", async () => {
     for (const [place, name, others] of [["other", "Share", 5], [undefined, "Share in another app", 6], [undefined, "Publish", 6]] as const) {
       let go!: (url: string) => void; pictures(); await show(block({ place, id: name })); media.thumbnail.mockImplementationOnce(() => new Promise((ok) => { go = ok; }));
       const tapped = screen.getByRole("button", { name }), held = () => [...screen.getAllByRole("button").filter((b) => b !== tapped), screen.getByLabelText("Caption")].map((el) => (el as HTMLButtonElement).disabled);
       expect(held()).toEqual(Array(others).fill(false)); await tap(name); expect(held(), name).toEqual(Array(others).fill(true));
-      await act(async () => { go("https://storage.test/a.jpg"); }); if (name === "Publish") await screen.findByText("Published in Community"); else expect(held()).toEqual(Array(others).fill(false)); cleanup();
+      await waitFor(() => expect(go).toBeTypeOf("function")); await act(async () => { go("https://storage.test/a.jpg"); }); if (name === "Publish") await screen.findByText("Published in Community"); else expect(held()).toEqual(Array(others).fill(false)); cleanup();
     }
   });
   it("asks for a second tap when the photo took too long, and stops there", async () => {
@@ -100,7 +100,7 @@ describe("a post for another app", () => {
   });
   it("gives nothing away when another person signed in", async () => {
     let go!: (url: string) => void; pictures(); media.thumbnail.mockImplementationOnce(() => new Promise((ok) => { go = ok; })); await show(); await tap("Share");
-    unbindAccount(); bindAccount(UI_USER_2); await act(async () => { go("https://storage.test/a.jpg"); }); expect(share).not.toHaveBeenCalled(); writeText.mockClear(); await tap("Share"); expect(share).not.toHaveBeenCalled(); expect(writeText).not.toHaveBeenCalled(); expect(media.thumbnail).toHaveBeenCalledTimes(1);
+    unbindAccount(); bindAccount(UI_USER_2); await waitFor(() => expect(go).toBeTypeOf("function")); await act(async () => { go("https://storage.test/a.jpg"); }); expect(share).not.toHaveBeenCalled(); writeText.mockClear(); await tap("Share"); expect(share).not.toHaveBeenCalled(); expect(writeText).not.toHaveBeenCalled(); expect(media.thumbnail).toHaveBeenCalledTimes(1);
   });
 });
 
