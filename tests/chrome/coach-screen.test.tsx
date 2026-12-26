@@ -16,7 +16,7 @@ beforeEach(() => { sessionStorage.clear(); Object.values(nav).forEach((fn) => fn
 afterEach(cleanup);
 it("shows CoachScreen unavailable state without mounting chat when coach is off", () => {
   render(<CapabilitiesProvider value={{ coach: false, scan: false, captureMethods: [] }}><CoachScreen /></CapabilitiesProvider>);
-  expect([Boolean(screen.getByRole("heading", { name: "JADOS" })), screen.queryByRole("button", { name: "Back" }),
+  expect([Boolean(screen.getByRole("heading", { name: "Dash" })), screen.queryByRole("button", { name: "New thread" }),
     screen.queryByText("Loading your conversation…")]).toEqual([true, null, null]);
   expect(screen.getByRole("status").textContent).toContain("JADOS is unavailable right now");
 });
