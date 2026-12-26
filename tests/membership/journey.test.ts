@@ -8,6 +8,7 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetPlanPrices } from "@/lib/server/billing/plan-price";
 import { CLOSING_MS } from "@/lib/server/billing/reconcile";
 import { hasPaidFeature, readMembership } from "@/lib/server/billing/entitlements";
 import { readDown, readMig } from "../migrations/_sql-read";
@@ -16,7 +17,10 @@ import { HAS_DB, LOCAL_READY, adminClient, authReq, cronReq, resetRateLimits, ru
 import { createAccountPool } from "../tenancy/_admin-helpers";
 import { BUYER, DAY, fakeStripe, type FakeEvent } from "./fixtures/stripe";
 
-const app = vi.hoisted(() => ({ admin: null as unknown, provider: null as unknown, asked: [] as string[] }));
+const app = vi.hoisted(() => ({ admin: null as unknown, provider: null as unknown, asked: [] as string[],
+  request: new Headers(), later: [] as (() => Promise<void>)[] }));
+vi.mock("next/headers", () => ({ headers: async () => { app.asked.push("headers"); return app.request; } }));
+vi.mock("@/lib/server/after-response", () => ({ afterResponse: (task: () => Promise<void>) => { app.later.push(task); } }));
 vi.mock("@/lib/server/admin", () => ({ adminClient: () => { app.asked.push("database"); return app.admin; } }));
 vi.mock("@/lib/server/billing/stripe", async (original) => ({
   ...(await original<typeof import("@/lib/server/billing/stripe")>()),
@@ -35,6 +39,7 @@ import { GET as commerce } from "@/app/api/ops/v1/commerce/route";
 import { POST as deliveryReport } from "@/app/api/ops/v1/events/delivery/route";
 import { GET as report } from "@/app/api/reports/advanced/route";
 import { GET as today } from "@/app/api/today/route";
+import PricingPage from "@/app/pricing/page";
 
 const FEATURE = "advanced_reports";
 const PRICE = "price_journey";
@@ -47,6 +52,7 @@ const logged: unknown[][] = [];
 beforeEach(() => {
   resetRateLimits();
   app.asked.length = 0;
+  app.later.length = 0;
   logged.length = 0;
   for (const level of ["log", "info", "warn", "error"] as const) {
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => { logged.push(args); });
@@ -126,6 +132,11 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("a membership", () => {
         const res = await portal(authReq(account, "/api/billing/portal", { method: "POST", headers: FROM }));
         return { status: res.status, ...await res.json() as { url: string } };
       },
+      async leave(): Promise<[number, unknown]> {
+        vi.stubEnv("ACCOUNT_DELETION_ENABLED", "1");
+        const res = await deleteAccount(authReq(account, "/api/account/delete", { body: { confirm: "DELETE" }, headers: FROM }));
+        return [res.status, await res.json()];
+      },
       /** The provider delivers these events, and the job works through them. */
       async deliver(events: readonly FakeEvent[]): Promise<void> {
         for (const event of events) {
@@ -190,6 +201,61 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("a membership", () => {
     expect(await me.buy()).toMatchObject({ status: 409, error: "already_member" });
     expect(await hasPaidFeature(admin, other.id, FEATURE, new Date(me.stripe.now * 1000))).toBe(false);
   });
+
+  it("costs what the public pricing page says; that page reads no table, and counts the visit after its answer", async () => {
+    const me = await person();
+    forgetPlanPrices();
+    app.asked.length = 0;
+    app.request = new Headers(FROM);
+    const campaign = `campaign_${randomUUID().replaceAll("-", "")}`;
+    const visits = () => runSql(`select coalesce(sum(visits), 0) from public.campaign_visits where campaign_ref = '${campaign}'`);
+    const page = await PricingPage({ searchParams: Promise.resolve({ campaign }) });
+    expect([page.props, app.asked]).toEqual([{ available: true, price: "$10.00 per month", chosen: false,
+      back: `?plan=individual&campaign=${campaign}` }, ["headers", "provider"]]);
+    expect([app.later.length, visits()]).toEqual([1, "0"]);
+    try {
+      await app.later[0]();
+      expect([visits(), app.asked]).toEqual(["1", ["headers", "provider", "database"]]);
+    } finally { runSql(`delete from public.campaign_visits where campaign_ref = '${campaign}'`); }
+    await me.purchase();
+    expect(runSql(`select t.kind || ':' || t.gross_minor || ':' || t.currency from public.billing_transactions t
+      join public.billing_customers c on c.id = t.customer_id where c.account_id = '${me.account.id}'`)).toBe("charge:1000:USD");
+  });
+
+  it("ends with the account: nothing charges any more, and late events bring nothing back", async () => {
+    for (const [name, value] of Object.entries(EMAIL)) vi.stubEnv(name, value);
+    const me = await person();
+    const { mails } = mailbox(globalThis.fetch);
+    const sub = await me.purchase();
+    expect(me.stripe.running()).toEqual([sub]);
+    expect(await me.leave()).toEqual([200, { status: "deleted" }]);
+    expect(me.stripe.running()).toEqual([]);
+
+    // The books stay, without the person, and the access is gone.
+    const books = () => runSql(`select json_build_array(c.account_id, s.state, (select count(*) from public.billing_transactions t where t.customer_id = c.id),
+        (select count(*) from public.billing_entitlements e where e.source_ref = s.id),
+        (select count(*) from public.billing_checkouts o where o.user_id = '${me.account.id}'))
+      from public.billing_subscriptions s join public.billing_customers c on c.id = s.customer_id where s.subscription_ref = '${sub}'`);
+    expect(JSON.parse(books())).toEqual([null, "expired", 1, 0, 0]);
+    const before = books();
+    await me.deliver(me.stripe.events);
+    expect([me.waiting(), books(), me.stripe.running(), mails]).toEqual([0, before, [], []]);
+  });
+
+  it.each([["on", "1"], ["switched off since", ""]])(
+    "ends a purchase whose events never came when the account goes, with membership %s", async (_name, membership) => {
+      const me = await person();
+      me.stripe.pay((await me.buy()).url);
+      expect([await me.mayUse(), me.stripe.running().length]).toEqual([false, 1]);
+      vi.stubEnv("MEMBERSHIP_ENABLED", membership);
+      // While the provider cannot be asked, nothing is deleted.
+      me.stripe.down = true;
+      expect(await me.leave()).toEqual([502, expect.objectContaining({ error: "provider_unavailable" })]);
+      expect([me.stripe.running().length, runSql(`select count(*) from auth.users where id = '${me.account.id}'`)]).toEqual([1, "1"]);
+      me.stripe.down = false;
+      expect(await me.leave()).toEqual([200, { status: "deleted" }]);
+      expect([me.stripe.running(), runSql(`select count(*) from auth.users where id = '${me.account.id}'`)]).toEqual([[], "0"]);
+    });
 
   it("does not change when every event comes again, in the other order", async () => {
     const me = await person();
@@ -461,7 +527,8 @@ describe("with membership off", () => {
       "app/api/billing/portal/route.ts", "app/api/jobs/billing-events/route.ts", "app/api/jobs/billing-reconcile/route.ts",
       "app/api/ops/v1/releases/current/route.ts", "app/api/ops/v1/commerce/route.ts", "app/api/ops/v1/funnel/route.ts",
       "app/api/ops/v1/events/delivery/route.ts"]));
-    expect(PAGES).toEqual(expect.arrayContaining(["app/billing/return/page.tsx", "app/pricing/page.tsx", "app/refunds/page.tsx"]));
+    expect(PAGES).toEqual(expect.arrayContaining(["app/billing/return/page.tsx", "app/pricing/page.tsx", "app/refunds/page.tsx",
+      "app/reports/advanced/page.tsx"]));
     expect([...ADDED]).toEqual(expect.arrayContaining(["billing_customers", "billing_events", "billing_claim_events",
       "email_deliveries", "membership_claim_notice", "support_cases", "support_receive", "campaign_visits"]));
   });
@@ -491,7 +558,7 @@ describe("with membership off", () => {
       const shown = (async () => page({ params: Promise.resolve({}), searchParams: Promise.resolve({}) }))();
       await expect(shown, file).rejects.toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
     }
-    expect([app.asked, network.mock.calls]).toEqual([[], []]);
+    expect([app.asked, app.later, network.mock.calls]).toEqual([[], [], []]);
   });
 });
 
@@ -528,7 +595,7 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("with membership off and a database wit
     const res = await deleteAccount(authReq(me, "/api/account/delete", { body: { confirm: "DELETE" }, headers: FROM }));
     expect([res.status, await res.json()]).toEqual([200, { status: "deleted" }]);
     expect(runSql(`select count(*) from auth.users where id = '${me.id}'`)).toBe("0");
-    expect(old.touched.filter((name) => !name.startsWith("billing_"))).toEqual([]);
+    expect([...new Set(old.touched)].sort()).toEqual(["billing_checkouts", "billing_customers", "billing_subscriptions"]);
   });
 
   it("the database's own account deletion works once the tables are really gone", () => {
