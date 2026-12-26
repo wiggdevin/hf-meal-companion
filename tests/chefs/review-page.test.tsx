@@ -106,6 +106,27 @@ describe("checking a chef", () => {
     await open();
     expect((screen.getByRole("button", { name: "Approve, once all is checked" }) as HTMLButtonElement).disabled).toBe(true);
   });
+  it.each([["verified", ["It checks out"]], ["given", ["It checks out", "Refuse"]]] as const)("says why a paper that ran out (%s) can't be checked off", async (state, buttons) => {
+    vi.useFakeTimers({ now: new Date("2026-12-25T12:00:00Z"), toFake: ["Date"] });
+    const paper = { ...good("insurance", { issuer: "Test insurer", reference: "INS-7", expiresOn: "2026-12-24" }), state };
+    server(list(review({ missing: ["insurance", "background"], checks: [paper, good("background", { expiresOn: "2026-12-24" })] })));
+    await open();
+    const card = part("Liability insurance"), check = part("Background check");
+    expect([card.queryByText("Ran out"), card.queryByText("This paper has run out. The chef has to send a new one.")].map(Boolean)).toEqual([true, true]);
+    expect(card.getAllByRole("button").map((b) => b.textContent)).toEqual(buttons);
+    expect((card.getByRole("button", { name: "It checks out" }) as HTMLButtonElement).disabled).toBe(true);
+    expect([check.queryByText("Ran out"), check.queryByText("This check has run out. Do it again.")].map(Boolean)).toEqual([true, true]);
+    expect((check.getByRole("button", { name: "It checks out" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+  it("does not call a refused background check run out, and accepts no newer paper that ran out itself", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-25T12:00:00Z"), toFake: ["Date"] });
+    const old = good("insurance", { issuer: "Test insurer", reference: "INS-7", expiresOn: "2027-06-30" });
+    server(list(review({ missing: ["background"], checks: [{ ...good("background", { expiresOn: "2026-12-24" }), state: "refused" }, old, { ...old, state: "refused", reference: "INS-8", expiresOn: "2026-12-24" }] })));
+    await open();
+    expect([part("Background check").queryByText("Refused"), part("Background check").queryByText(/run out/)].map(Boolean)).toEqual([true, false]);
+    expect(part("Liability insurance").getByText("Refused, a newer one: Test insurer \u00b7 INS-8 \u00b7 until Dec 24, 2026. It has run out.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "The newer one checks out" }) as HTMLButtonElement).disabled).toBe(true);
+  });
   it("still accepts a new paper that was refused while the old one holds", async () => {
     const old = good("insurance", { issuer: "Test insurer", reference: "INS-7", expiresOn: "2027-06-30" });
     const sent = server(list(ready({ status: "approved", live: true, checks: [old, { ...old, state: "refused", reference: "INS-8", expiresOn: "2028-06-30" }] })));
@@ -182,6 +203,8 @@ describe("checking a chef", () => {
     write(label, "The stew\nwe still talk about."); await tap("Put on top");
     const why = "Why? The chef reads this. You can leave it empty.";
     await tap("Pause"); write(why, "We are checking a report."); await tap("Take off the list");
+    await tap("Pause"); write(why, "Words for the chef."); await tap("Feature");
+    expect((screen.getByLabelText(label) as HTMLTextAreaElement).value, "never what was meant for the chef alone").toBe("");
     await tap("Pause"); await tap("Take off the list");
     expect(sent.map((s) => s.body)).toEqual([
       { id: CHEF_ID, rev: 4, action: "feature", as: "pick", why: "The stew we still talk about." },

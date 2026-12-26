@@ -5,7 +5,7 @@ import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import Field from "@/components/ui/Field";
 import Notice from "@/components/ui/Notice";
-import { draftOf, formOf, nextStep, paperField, stepDone, stepsFor, type ChefForm, type ChefStep } from "@/lib/chefs/form";
+import { draftOf, formOf, nextStep, paperField, stepDone, stepsFor, withStep, type ChefForm, type ChefStep } from "@/lib/chefs/form";
 import { COOKS_AT } from "@/lib/chefs/labels";
 import { CHEF_TERMS, termsFor } from "@/lib/chefs/terms";
 import { CHEF_STYLES, type ChefContact, type ChefService, type ChefStyle, type MyChef, type PaperKind } from "@/lib/chefs/types";
@@ -51,11 +51,13 @@ export default function ApplySteps({ chef, start, send, onLeave }: {
   const go = (next: ChefStep) => { setError(null); setStep(next); };
   const type = (key: string, value: string) => { setError(null); setForm((f) => ({ ...f, text: { ...f.text, [key]: value } })); };
   const save = async (next: ChefForm) => {
-    const draft = draftOf(next), paper = draft.papers.find((p) => p.kind === step);
+    const saved = withStep(formOf(chef), step, next), draft = draftOf(saved), paper = draft.papers.find((p) => p.kind === step);
     const wrong = draftProblem(draft, today()) ?? (paper ? paperProblem(paper, today()) : null);
     if (wrong) return setError(wrong);
     setBusy(true); const said = await send({ action: "save", rev, ...draft }); setBusy(false);
-    if (said) setError(said); else go(nextStep(next, step));
+    if (said) return setError(said);
+    setForm((f) => ({ ...f, service: saved.service })); // where a chef cooks counts once it is saved, not before
+    go(nextStep(saved, step, { ...next, service: saved.service }));
   };
   const submit = async (e: FormEvent) => {
     e.preventDefault(); if (busy) return;
@@ -74,16 +76,16 @@ export default function ApplySteps({ chef, start, send, onLeave }: {
   const pick = (style: ChefStyle) => setForm((f) => ({ ...f,
     styles: f.styles.includes(style) ? f.styles.filter((s) => s !== style) : [...f.styles, style].slice(-3) }));
 
-  return <CardFrame as="section" size="lg" aria-labelledby="chef-step"><form className="flex flex-col gap-4" onSubmit={(e) => { void submit(e); }}>
+  return <CardFrame as="section" size="lg" aria-labelledby="chef-step"><form noValidate className="flex flex-col gap-4" onSubmit={(e) => { void submit(e); }}>
     <div className="flex flex-col gap-1">
       <p className="m-0 text-caption text-muted">{step === "service" ? "Takes about five minutes" : `Step ${at + 1} of ${steps.length}`}</p>
       <h2 id="chef-step" ref={heading} tabIndex={-1} className="m-0 font-display text-title text-charcoal outline-none">{TITLES[step].title}</h2>
       {TITLES[step].hint && <p className="m-0 text-caption text-graphite">{TITLES[step].hint}</p>}
     </div>
     {step === "service" && (Object.keys(SERVICES) as ChefService[]).map((service) =>
-      <CardFrame key={service} level="inset" size="sm" title={SERVICES[service].title} titleAs="h3"
-        onClick={() => { if (busy) return; const next = { ...form, service }; setForm(next); void save(next); }}>
-        <p className="m-0 text-caption text-graphite">{SERVICES[service].hint}</p></CardFrame>)}
+      <CardFrame key={service} level="inset" size="sm" title={<span id={`chef-${service}`}>{SERVICES[service].title}</span>} titleAs="h3"
+        aria-labelledby={`chef-${service} chef-${service}-hint`} onClick={() => { if (!busy) void save({ ...form, service }); }}>
+        <p id={`chef-${service}-hint`} className="m-0 text-caption text-graphite">{SERVICES[service].hint}</p></CardFrame>)}
     {step === "basics" && <>
       {field("name", "Your name or business", { maxLength: 60, autoComplete: "organization" })}
       <div className="flex gap-3">
@@ -93,7 +95,7 @@ export default function ApplySteps({ chef, start, send, onLeave }: {
       </div>
       <div className="flex gap-3">
         {field("weekFrom", "A week, from ($)", { inputMode: "numeric", className: "flex-1", placeholder: "300", clean: digits })}
-        {field("weekTo", "to ($)", { inputMode: "numeric", className: "flex-1", placeholder: "500", clean: digits })}
+        {field("weekTo", "A week, to ($)", { inputMode: "numeric", className: "flex-1", placeholder: "500", clean: digits })}
       </div>
     </>}
     {step === "food" && <>

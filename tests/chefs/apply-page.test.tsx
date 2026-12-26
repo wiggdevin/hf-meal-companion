@@ -19,7 +19,7 @@ describe("the chef application page", () => {
     await tap(/At the customer's home/);
     expect(await screen.findByRole("heading", { name: "Your name and price" })).toBe(document.activeElement);
     write("City", "Austin"); write("State", "tx1"); write("Your name or business", "Test Kitchen");
-    write("A week, from ($)", "$300"); write("to ($)", "450");
+    write("A week, from ($)", "$300"); write("A week, to ($)", "450");
     await tap("Next");
     expect(sent.map((s) => [s.path, s.body.action, s.body.rev])).toEqual([["/api/chefs/me", "save", 0], ["/api/chefs/me", "save", 1]]);
     expect(sent[1].body.listing).toEqual({ service: "home", styles: undefined, name: "Test Kitchen", city: "Austin", state: "TX", weekFrom: 300, weekTo: 450 });
@@ -41,7 +41,7 @@ describe("the chef application page", () => {
     expect(sent.map((s) => [s.body.action, s.body.terms, s.body.rev])).toEqual([["send", CHEF_TERMS, 4]]);
     expect(await screen.findByRole("heading", { name: "We have your application" })).toBeTruthy();
   });
-  const basics = () => { write("City", "Austin"); write("State", "TX"); write("Your name or business", "Test Kitchen"); write("A week, from ($)", "300"); write("to ($)", "450"); };
+  const basics = () => { write("City", "Austin"); write("State", "TX"); write("Your name or business", "Test Kitchen"); write("A week, from ($)", "300"); write("A week, to ($)", "450"); };
   it("keeps the step open with the server's words when a save is refused", async () => {
     server(me(mine({ ...blank, listing: { service: "home" } })), { status: 400, body: { error: "chef_words", message: "Please pick a real city." } });
     await open("Your name and price"); basics();
@@ -94,6 +94,36 @@ describe("the chef application page", () => {
       cleanup(); server(me(mine({ missing, checks }))); await open("We have your application");
       expect(screen.getByText("ID").closest(".list-row")!.textContent).toBe(`ID${label}`);
     }
+  });
+  it("says that a paper ran out while it waited", async () => {
+    const given = { kind: "insurance" as const, state: "given" as const, issuer: "Test insurer", reference: "INS-7", person: null, fits: true };
+    for (const [expiresOn, missing, label] of [["2020-01-01", ["insurance"], "Ran out"], ["2999-01-01", ["insurance"], "Waiting for us"], ["2999-01-01", [], "New one waiting"]] as [string, MyChef["missing"], string][]) {
+      cleanup(); server(me(mine({ missing, checks: [{ ...given, expiresOn }] }))); await open("We have your application");
+      expect(screen.getByText("Liability insurance").closest(".list-row")!.textContent).toContain(label);
+    }
+  });
+  it("leaves the way of cooking as it was when the change is refused", async () => {
+    const about = "Catering for families, cooked fresh every Monday.", chef = mine({ status: "approved", live: true, listed: true });
+    const sent = server(me({ ...chef, listing: { ...chef.listing, service: "delivery", about } }));
+    await open("You are listed"); await tap(/Where you cook/);
+    await tap("At the customer's home You use their kitchen. They buy the groceries.");
+    expect([sent.length, screen.getByRole("alert").textContent]).toEqual([0, expect.stringContaining("catering")]);
+    await tap("Back"); await tap(/Kitchen permit/);
+    expect(screen.getByRole("heading", { name: "Kitchen permit" })).toBeTruthy();
+  });
+  it("lets a chef go back from words that were refused, and keeps them there", async () => {
+    const saved = mine({ ...blank, listing: { service: "home", name: "Test Kitchen", city: "Austin", state: "TX", weekFrom: 300, weekTo: 450 } });
+    const sent = server(me(saved), me({ ...saved, rev: 2 }));
+    await open("Your food"); write("In your own words", "Everything I cook is gluten-free and fresh."); await tap("Batch cooking"); await tap("Next");
+    expect(screen.getByRole("alert").textContent).toContain("Leave out promises");
+    await tap("Back"); write("City", "Dallas"); await tap("Next");
+    expect(await screen.findByRole("heading", { name: "Your food" })).toBeTruthy();
+    expect(sent.map((s) => s.body.listing)).toEqual([{ ...saved.listing, city: "Dallas" }]);
+    expect([(screen.getByLabelText("In your own words") as HTMLTextAreaElement).value, screen.queryByRole("alert")]).toEqual(["Everything I cook is gluten-free and fresh.", null]);
+  });
+  it("says in our words, not in a bubble of the browser, what is wrong", async () => {
+    server(me(mine({ status: "draft" }))); await open("Ready to send");
+    expect(document.querySelector("form")!.noValidate).toBe(true);
   });
   it("keeps saying what the reviewer asked for until the chef sends it", async () => {
     const note = "Please lower the price.";

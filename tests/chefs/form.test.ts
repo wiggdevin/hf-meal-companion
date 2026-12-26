@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { chefMeSchema } from "@/lib/chefs/schema";
 import { CHEF_TERMS } from "@/lib/chefs/terms";
-import { draftOf, formOf, nextStep, stepDone, stepsFor, type ChefForm } from "@/lib/chefs/form";
+import { draftOf, formOf, nextStep, stepDone, stepsFor, withStep, type ChefForm } from "@/lib/chefs/form";
 import { draftProblem } from "@/lib/chefs/words";
 
 const HOME: ChefForm = {
@@ -27,6 +27,17 @@ describe("the chef application", () => {
     expect([nextStep(without("city")), nextStep(without("insurance.expiresOn")), nextStep(HOME), nextStep(HOME, "food")])
       .toEqual(["basics", "insurance", "send", "send"]);
     expect([stepDone("food", { ...HOME, styles: [] }), stepDone("food", HOME), stepDone("send", HOME)]).toEqual([false, true, false]);
+  });
+  it("saves one step at a time, and comes back to a step with words that were not saved", () => {
+    const typed: ChefForm = { ...HOME, styles: ["family"], text: { ...HOME.text, name: "New name", about: "Words that were refused.", contactKind: "phone", contact: "512 555 0111" } };
+    const saved = withStep(HOME, "basics", typed);
+    expect(saved).toEqual({ ...HOME, text: { ...HOME.text, name: "New name" } });
+    expect([nextStep(saved, "basics", typed), nextStep(withStep(saved, "food", typed), "food", typed), nextStep(saved, "contact", typed)]).toEqual(["food", "contact", "send"]);
+    expect([withStep(HOME, "food", typed).styles, withStep(HOME, "contact", typed).text.contactKind, withStep(HOME, "service", { ...typed, service: "delivery" }).service])
+      .toEqual([["family"], "phone", "delivery"]);
+    // A chef who never touches the kind of contact means the first one, a website.
+    const web = { ...without("contact", "contactKind").text, contact: "https://chef.example.com" };
+    expect(draftOf(withStep(without("contact", "contactKind"), "contact", { ...HOME, text: web })).listing.contact).toEqual({ kind: "web", value: "https://chef.example.com" });
   });
   it("sends only what is filled in: a half paper and an empty price are left out, never sent as 0", () => {
     const { listing, papers } = draftOf(without("weekTo", "insurance.reference"));
