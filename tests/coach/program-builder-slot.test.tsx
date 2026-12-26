@@ -15,10 +15,17 @@ afterEach(() => { cleanup(); clearBuilderSession(); vi.restoreAllMocks(); });
 describe("program-intent helpers", () => {
   it("detects intent, parses Source lines, and isolates session by thread id", () => {
     for (const s of ["Build a training program for me", "Can you make a 3 day workout plan?", "Create a beginner routine", "Make me a strength program",
-      "build my workout plan", "Design a 4 day gym split", "Make me a workout"]) expect([s, isProgramBuilderIntent(s)]).toEqual([s, true]);
+      "build my workout plan", "Design a 4 day gym split", "Make me a workout",
+      "Build my program", "Create a cycling plan", "Build a plan for the gym", "Create a 12 week plan to get stronger", "Make a morning workout routine",
+      "Make a meal plan and a workout plan", "Create a shopping list plus a beginner routine", "Make me a plan to run my first 10k",
+      "Make a training program postpartum", "Create a strength plan post-injury", "Build a routine post-surgery", "Make a high protein workout plan", "Make a protein plan and a workout plan"]) expect([s, isProgramBuilderIntent(s)]).toEqual([s, true]);
     for (const s of ["Find a dinner under $8", "How much protein did I eat today?", "Make me a meal plan for tomorrow", "Create a shopping routine",
       "Does it make sense with my plan?", "What can I make after my workout?", "Make my workout easier", "Make a post workout meal",
-      "Make a plan for dinner", "Make tonight's dinner lighter"]) expect([s, isProgramBuilderIntent(s)]).toEqual([s, false]);
+      "Make a plan for dinner", "Make tonight's dinner lighter",
+      "Make my program easier", "Make a plan for after my workout", "Make a plan to eat more before the gym", "Make a morning routine", "Make a plan for tonight",
+      "Make a meal plan and a shopping list", "Create a post and a workout playlist", "Make a meal plan for a gym day", "Create a plan for race day",
+      "How do I make time for cooking and a workout routine?", "Does it make sense to combine running and a lifting program?", "Make a protein plan for training", "Make a hydration plan for my race",
+      "Create a supplement routine for the gym", "Make a plan to hit my macros around the gym", "Make a workout notebook"]) expect([s, isProgramBuilderIntent(s)]).toEqual([s, false]);
     expect(extractSourceTitle("Adapt this workout.\n\nSource · Hill day · week 4\n4×800m repeats")).toBe("Hill day · week 4");
     expect(splitSourceLine("Here is a swap.\n\nSource · @ari.moves · Salmon rice bowl"))
       .toEqual({ body: "Here is a swap.", sourceLine: "Source · @ari.moves · Salmon rice bowl" });
