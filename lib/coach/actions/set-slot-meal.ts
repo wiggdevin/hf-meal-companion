@@ -1,6 +1,6 @@
 // set_slot_meal: replaces a slot across one date, a <=31-day range, or selected weekdays.
 import { z } from "zod";
-import { calendarDateRange, shiftCalendarDate } from "@/lib/dates/range";
+import { calendarDateRange } from "@/lib/dates/range";
 import { deriveMealTitle } from "@/lib/coach/meal-title";
 import { SLOT_IDS } from "@/lib/coach/types";
 import { foodName, grams, groundedActionItemSchema, groundedBaseSchema, LOCAL_DATE, localDate, mealTitle, withDerivedTitle,
@@ -73,21 +73,5 @@ export const setSlotMeal: ActionSpec<{
       : { clarification: "That date range has none of the selected weekdays." };
   },
   history: (a) => ` ${a.slot} → ${a.items.map(itemLine).join(", ")}`,
-  prompt: { rank: 20, lines: [
-    "  set_slot_meal { from, through?, weekdays?, slot, title, items } — the WHOLE slot becomes",
-    "    these items on each selected date. `through` is inclusive and defaults to `from`; at most",
-    "    31 calendar days. weekdays uses 0=Sunday through 6=Saturday after expansion.",
-    "    The server fills `dates`; never write `dates`. Give grams when you do; otherwise use the catalog's",
-    "    household portion, or a usual serving when it has none. Never ask how much.",
-  ] },
-  example: { rank: 90, lines: (ctx) => [
-    '  User: "Change my 4th meal to tofu and rice"',
-    "  COUNT the slots in YOUR DAY and take the 4th. Never assume a slot id — read it off YOUR DAY.",
-    `  Final: { "kind": "final", "text": "Your 4th meal is tofu and rice now.", "actions": [{ "kind": "set_slot_meal", "from": "${ctx.today}", "slot": "<the 4th slot in YOUR DAY>", "title": "Tofu & rice", "items": [{ "name": "tofu", "grams": 150 }, { "name": "rice", "grams": 160 }] }] }`,
-    '  User: "Set eggs as my breakfast for the next month"',
-    `  Final action: { "kind": "set_slot_meal", "from": "${ctx.today}", "through": "${shiftCalendarDate(ctx.today, 30)}", "slot": "meal-1", "title": "Eggs", "items": [{ "name": "eggs", "grams": 200 }] }`,
-    '  User: "Set oatmeal with blueberries for breakfast every weekday for two weeks"',
-    `  Final action: { "kind": "set_slot_meal", "from": "${ctx.today}", "through": "${shiftCalendarDate(ctx.today, 13)}", "weekdays": [1, 2, 3, 4, 5], "slot": "meal-1", "title": "Oatmeal with blueberries", "items": [{ "name": "oatmeal" }, { "name": "blueberries" }] }`,
-  ] },
   card: { title: (a) => `Changed ${slotName(a.slot)}`, lines: (a) => a.items, macroItems: (a) => a.items },
 };

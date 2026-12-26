@@ -38,14 +38,6 @@ export const logMeal: ActionSpec<{
       : act((actionId) => ({ ...rawInput, title, actionId, flagged: flagged(grounded.items), items: grounded.items }));
   },
   history: (a) => ` ${a.slot}${a.at ? ` at ${a.at}` : ""} → ${a.items.map(itemLine).join(", ")}`,
-  prompt: { rank: 10, lines: [
-    "  log_meal { date, slot, title, items, stringArgs: [at, note] } — you ate it. `slot` is a",
-    "    plan slot, or \"snack\" outside the plan. `at` is HH:MM on YOUR clock. Put it first when",
-    "    you say a time; emit [\"\", note] when there is no time. Use [] only when both are absent.",
-    "    With no slot named, use the planned slot closest to the time you say you ate (or now, with",
-    "    no time given) — never \"snack\" by default. \"snack\" is only for food that is clearly a",
-    "    snack or falls outside every planned meal window.",
-  ] },
   card: {
     title: (a) => a.slot === "snack" ? `Logged a snack${a.at ? ` at ${a.at}` : ""}` : `Logged ${slotName(a.slot)}`,
     lines: (a) => a.items, macroItems: (a) => a.items,

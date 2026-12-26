@@ -3,7 +3,8 @@ import { z } from "zod";
 import { DELIMITER_CLOSE, DELIMITER_OPEN, renderDataBlock, renderToolResult, wrapUntrusted } from "@/lib/coach/envelope";
 import type { CoachTool } from "@/lib/coach/registry";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
-import { ACTION_SPECS } from "@/lib/coach/actions";
+import { ACTION_KINDS } from "@/lib/coach/actions";
+import { ACTION_PROMPTS } from "@/lib/coach/actions/prompts";
 import { ASSISTANT_NAME } from "@/lib/brand";
 export type PromptContext = {
   constraints: ConstraintProfile & { conditions: string[]; notes: string | null };
@@ -33,13 +34,16 @@ function offered(kind: string, shoppingEnabled: boolean): boolean {
   return shoppingEnabled || !SHOPPING_KINDS.has(kind);
 }
 function actionPromptLines(ctx: { shoppingEnabled: boolean }): readonly string[] {
-  return byRank(ACTION_SPECS.flatMap((spec) =>
-    (spec.prompt && offered(spec.kind, ctx.shoppingEnabled) ? [spec.prompt] : [])));
+  return byRank(ACTION_KINDS.flatMap((kind) => {
+    const { prompt } = ACTION_PROMPTS[kind];
+    return prompt && offered(kind, ctx.shoppingEnabled) ? [prompt] : [];
+  }));
 }
 function actionPromptExamples(ctx: { today: string; shoppingEnabled: boolean }): readonly string[] {
-  return byRank(ACTION_SPECS.flatMap((spec) =>
-    (spec.example && offered(spec.kind, ctx.shoppingEnabled)
-      ? [{ rank: spec.example.rank, lines: spec.example.lines(ctx) }] : [])));
+  return byRank(ACTION_KINDS.flatMap((kind) => {
+    const { example } = ACTION_PROMPTS[kind];
+    return example && offered(kind, ctx.shoppingEnabled) ? [{ rank: example.rank, lines: example.lines(ctx) }] : [];
+  }));
 }
 export function buildSystemPrompt(ctx: PromptContext): string {
   const c = ctx.constraints;

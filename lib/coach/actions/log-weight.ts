@@ -21,10 +21,6 @@ export const logWeight: ActionSpec<Types> = {
   replay: z.object({ ...groundedBaseSchema, kind: z.literal("log_weight"), date: z.string().regex(LOCAL_DATE).optional(), kg: z.number().min(20).max(400) }),
   ground: async (a) => passThrough(a),
   history: (a) => `${a.date ? ` ${a.date}` : ""} ${a.kg} kg`,
-  example: { rank: 40, lines: () => [
-    '  User: "I weigh 128 lb"',
-    '  Final: { "kind": "final", "text": "Logged 58.1 kg.", "actions": [{ "kind": "log_weight", "numericArgs": [58.1] }] }',
-  ] },
   intent: {
     extract: ({ numbers, raw, message }) => {
       const measured = measuredNumber(["kg", "lb"], numbers, raw);

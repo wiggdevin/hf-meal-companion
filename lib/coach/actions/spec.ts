@@ -37,8 +37,6 @@ export interface WireSpec {
   candidate?(candidate: Record<string, unknown>, cleaned: Record<string, unknown>): Record<string, unknown> | null;
 }
 
-export type PromptPart = { rank: number; lines: readonly string[] };
-export interface ExamplePart { rank: number; lines(ctx: { today: string }): readonly string[] }
 // Method syntax keeps parameters bivariant so concrete specs assign cleanly to ActionSpec<SpecTypes>.
 export interface CardPart<A> {
   title(action: A): string; pending?(action: A): string;
@@ -50,7 +48,7 @@ export interface ActionSpec<D extends SpecTypes> {
   wire: WireSpec; replay: z.ZodType; normalizeReplay?(value: Record<string, unknown>): unknown;
   ground(input: Loose<D>, kit: GroundKit): Promise<GroundOutcome<D["action"]>>;
   expand?(action: D["action"]): { action: D["action"] } | { clarification: string };
-  history(action: D["action"]): string; prompt?: PromptPart; example?: ExamplePart;
+  history(action: D["action"]): string;
   intent?: { extract(input: IntentArgInput): IntentArgOutput<NonNullable<D["intentArgs"]>> };
   fastPath?: { candidate(args: NonNullable<D["intentArgs"]>, today: string): unknown; reply(action: D["action"]): string };
   card: CardPart<D["action"]>;
