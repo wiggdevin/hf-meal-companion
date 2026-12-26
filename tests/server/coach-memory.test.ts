@@ -50,6 +50,25 @@ describe("the coach's memory in Settings", () => {
     expect((await memoryOf(post({ op: "edit", id: NEW, rev: 1, text: "Trains at 6 am" }))).status, "a fact it does not have").toBe("gone");
     expect(rpc).not.toHaveBeenCalled();
   });
+  it("keeps nothing new while the switch is off, and still deletes", async () => {
+    for (const change of [{ op: "keep", id: NEW, topic: "training", text: "Trains at noon" }, { op: "add", id: NEW, text: "Trains at noon" }])
+      expect(await expectJson(await post(change, B), 409)).toMatchObject({ error: "memory_off" });
+    expect(rpc).not.toHaveBeenCalled();
+    answer("kept"); expect((await memoryOf(post({ op: "remove", id: F1, rev: 1 }, B))).status).toBe("kept");
+  });
+  it("undoes and keeps a fact from a chat, as something the person said", async () => {
+    answer("undone"); expect((await memoryOf(post({ op: "undo", id: F1, rev: 1 }))).status).toBe("undone");
+    answer("kept"); await memoryOf(post({ op: "keep", id: NEW, topic: "health", text: "Has asthma" }));
+    await memoryOf(post({ op: "keep", id: NEW, topic: "people", text: "Cooks for two sons", replaces: { id: F1, rev: 1 } }));
+    expect(rpc.mock.calls.map(([, a]) => a)).toEqual([
+      { p_user_id: A, p_ops: [{ op: "undo", id: F1, rev: 1 }] },
+      { p_user_id: A, p_ops: [{ op: "add", id: NEW, topic: "health", body: "Has asthma", basis: "said" }] },
+      { p_user_id: A, p_ops: [{ op: "replace", id: F1, rev: 1, topic: "people", body: "Cooks for two sons", basis: "said" }] },
+    ]);
+    expect(await expectJson(await post({ op: "keep", id: NEW, topic: "food", text: "Allergic to peanuts" }), 422)).toMatchObject({ error: "fact_food_rule" });
+    expect((await post({ op: "keep", id: NEW, topic: "secrets", text: "Has asthma" })).status).toBe(400);
+    expect(rpc).toHaveBeenCalledTimes(3);
+  });
   it.each(["known", "full", "changed", "gone"])("answers %s with the memory as it is now", async (status) => {
     answer(status);
     expect(await memoryOf(post({ op: "add", id: NEW, text: "Lives in Leeds" }))).toMatchObject({ status, memory: { facts: [{ text: "Trains at noon" }] } });

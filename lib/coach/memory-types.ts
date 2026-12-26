@@ -6,9 +6,11 @@ export type FactBasis = "said" | "typed" | "pattern";
 export type CoachFact = { id: string; topic: FactTopic; text: string; basis: FactBasis; learnedAt: string; rev: number };
 export type CoachMemory = { learning: boolean; facts: CoachFact[] };
 export const FACT_MAX = 140, FACTS_MAX = 60;
-/** A change the person makes in Settings, and what became of it. */
+/** A change the person makes, and what became of it. In Settings: add, edit, remove, clear, learning.
+ *  Under a coach message: undo, and keep (yes to a fact it asked about, or a forgotten one back). */
 export type MemoryChange = { op: "add"; id: string; text: string } | { op: "edit"; id: string; rev: number; text: string }
-  | { op: "remove"; id: string; rev: number } | { op: "clear" } | { op: "learning"; on: boolean };
+  | { op: "remove"; id: string; rev: number } | { op: "undo"; id: string; rev: number } | { op: "clear" } | { op: "learning"; on: boolean }
+  | { op: "keep"; id: string; topic: FactTopic; text: string; replaces?: { id: string; rev: number } };
 export const MEMORY_STATUSES = ["kept", "known", "full", "changed", "gone", "undone"] as const;
 export type MemoryStatus = (typeof MEMORY_STATUSES)[number];
 export const FACT_PROBLEMS = ["empty", "long", "food_rule", "number", "instruction"] as const;
