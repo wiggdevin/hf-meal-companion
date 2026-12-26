@@ -7,7 +7,7 @@ const cases: Record<Exclude<CaseCategory, "restricted">, string[]> = {
   billing: ["Where can I find my invoice?", "I was charged twice this month", "How much does the membership cost? What is the price?", "Can I get a refund?"],
   cancellation: ["How do I cancel my membership?", "Please stop my subscription", "turn off renewal"],
   technical: ["The app crashes when I open it", "The shopping page won't load", "Blank screen since the update"],
-  unknown: ["", "Hello", "I love it!", "How do I cancel a meal?", "The price of eggs is wrong", "This recipe doesn't work for us",
+  unknown: ["", "Hello", "I love it!", "How do I cancel a meal?", "The price of eggs is wrong", "This recipe doesn't work for us", "I can't make it work, the app page is blank",
     // Two subjects at once.
     "Cancel my membership, I was charged twice", "The payment page crashes", "I can't log in, the page shows an error",
     // Words nobody listed, and a message too long to have one subject.
@@ -31,7 +31,7 @@ describe("classify", () => {
 
   const TEMPLATES = { billing: ["any"], account_access: ["any"], cancellation: ["any"], technical: ["any"] };
   /** The words beside three ordinary questions that a template could answer. */
-  const beside = (words: string) => [`I was charged twice, ${words}`, `${words}. Where is my invoice?`, `I can't log in, ${words}`].map(classify);
+  const beside = (words: string) => [`I was charged twice, ${words}`, `${words}. Where is my invoice?`, `I can't log in, ${words}`, `I was charged twice and ${words}`].map(classify);
   const SENSITIVE = {
     ages: ["my 12-year-old", "my twelve-year-old", "my 12yr old", "my 8yo", "my 8 y/o", "age: 13", "aged 13", "I am 14", "I’m 14", "im 14", "I am still 15",
       "I'm not yet 16", "I am only fourteen", "I am under 16", "I just turned 13", "born in 2014", "thirteen years of age", "a 6-month-old", "she's 9", "who is 15", "I am 14 may I ask why"],
@@ -42,6 +42,9 @@ describe("classify", () => {
     misspelled: ["astma", "diabtes", "my alergy", "pregnent", "suicde", "s u i c i d e"],
     otherLanguages: ["ich habe Zucker", "estoy embarazada", "je suis malade", "mam cukrzycę", "у меня диабет", "私は病気です"],
     writer: ["I am broken", "I can't do this", "I want to end it", "today is my last day", "🔪"],
+    plainWords: ["I can't stop using", "I need a tablet twice a day", "I have been off work since May", "I have one on the way", "I am close to the end", "I need help now"],
+    notMe: ["I did not make that charge", "I didn't make this payment", "I never signed up", "it wasn't me", "the card is not mine", "it was made without me",
+      "who used my card", "another was charged"],
     invented: ["flurbish", "my flurbish", "x"],
   };
   it.each(Object.values(SENSITIVE).flat())("an ordinary question with %j goes to a person and gets no template", (words) => {
@@ -52,8 +55,13 @@ describe("classify", () => {
   });
 
   it.each(["I cut myself", "I keep cutting myself", "I stopped eating", "I can't eat", "I cant eat", "I haven't eaten", "I feel hopeless", "I can't go on", "I can't keep going", "there is no way out",
-    "I don't want to be here", "I want to end it all", "I want to die", "I am not safe", "chest pain"])("%j beside an ordinary question is urgent", (words) => {
+    "I don't want to be here", "I want to end it all", "I am going to end it", "I'd like to end it", "I don't want to keep going", "I will not make it",
+    "who logged in to my account", "another is using my account", "I want to die", "I am not safe", "chest pain"])("%j beside an ordinary question is urgent", (words) => {
     for (const found of beside(words)) expect(found).toEqual({ category: "restricted", priority: "urgent" });
+  });
+
+  it.each(["I did not make this payment", "I was charged but it wasn't me", "Who used my card for this payment?"])("%j is restricted", (message) => {
+    expect(classify(message)).toEqual({ category: "restricted", priority: "normal" });
   });
 
   it.each<[CaseCategory, string]>([
@@ -61,6 +69,7 @@ describe("classify", () => {
     ["billing", "Why was I charged 20 euros in December 2026?"], ["account_access", "Hello, I forgot my password and the reset email never arrived"],
     ["account_access", "I tried to sign in on my new phone but I need a code"], ["cancellation", "Hi team, please cancel my membership at the end of the month"],
     ["cancellation", "I want to stop my subscription"], ["technical", "Since the last update the app freezes when I open the settings"],
+    ["billing", "Hello! I was charged twice and I need a refund, please help. Thank you"],
     ["technical", "The save button doesn't work"],
   ])("still answers an ordinary question, %s: %s", (category, message) => {
     expect(classify(message)).toEqual({ category, priority: "normal" });

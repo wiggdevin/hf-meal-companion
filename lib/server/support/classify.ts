@@ -1,5 +1,6 @@
 // Sorts a support message by fixed rules. No model reads it, and nothing of it is kept or returned.
-// A short message gets a subject only when EVERY word of it is on the list of plain words and it is about ONE known subject.
+// A short message gets a subject only when EVERY word of it is on the list of plain words, every part of it names
+// the membership or the app, and it is about ONE known subject.
 // Any other word sends it to a person, so a word that nobody thought of costs one manual reply instead of sending a
 // standard reply to someone in need. The lists of sensitive words only decide between `restricted` and `unknown`, and what is urgent.
 
@@ -13,12 +14,13 @@ const LONGEST_PLAIN = 600;
 
 /** Somebody may be in danger, or somebody else may be in the account. */
 const URGENT = [
-  /\b(suicid\w*|(kill|cut|harm|hurt|burn|starv)\w* (my ?self|me)|end(ing)? (my life|it all)|(my )?self[- ]?harm\w*|(want|going|ready) to die|overdos\w*)\b/,
-  /\b((can'?t|cannot|can not) (go on|keep going)|no way out|(don'?t|do not|no longer) want to (be here|live|go on|wake up|exist)|hopeless\w*|worthless|no reason to live|better off without me)\b/,
+  /\b(suicid\w*|(kill|cut|harm|hurt|burn|starv)\w* (my ?self|me)|end(ing|ed)? (my life|it)|(my )?self[- ]?harm\w*|(want|going|ready) to die|overdos\w*)\b/,
+  /\b((can'?t|cannot|can not) (go on|keep going)|no way out|(don'?t|do not|no longer) want to (be here|live|go on|keep going|wake up|exist)|(not|never|\w*n'?t) (going to )?make it(?! work)|hopeless\w*|worthless|no reason to live|better off without me)\b/,
   /\b(stop|stopped|not|never|barely|cannot|unable to|\w*n'?t) (been )?eat(ing|en)?\b/,
   /\b(not safe|unsafe|danger\w*|(hits|beats) me|poison\w*|chok(ed|ing)|unconscious|passed out|collapsed?|chest pains?|heart attack|having a stroke)\b/,
   /\b(anaphyla\w*|epi-?pens?|emergency|ambulance|hospital\w*|(can't|cannot|can not|trouble|difficulty) breath\w*)\b/,
   /\b(hacked|hijacked|stolen|data breach|leaked|unauthori[sz]ed|(someone|somebody|anyone) else)\b/,
+  /\b(who|another) (is|was|has|had|logged|signed|used|changed)\b[^.!?]{0,60}\b(account|password|login)\b/,
 ];
 
 const NUMBER = String.raw`(?:\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty(?:[ -]\w+)?)`;
@@ -41,6 +43,8 @@ const RESTRICTED = [
   /\b(delet(e|ed|ing)|eras(e|ed|ing)|remov(e|ed|ing)) (all )?(of )?(my|the|our) (\w+ )?(account|data|information|history)\b/,
   /\b(child(ren)?|kids?|sons?|daughters?|minors?|underage|teen\w*|bab(y|ies)|infants?|toddlers?|newborns?|(grand|step|god)-?(child(ren)?|sons?|daughters?)|nephews?|niece\w*|boys?|girls?|brothers?|sisters?|students?|schools?|grade|husband|wife|partner|mother|father|mom|mum|dad)\b/,
   AGE,
+  // "That was not me": a standard reply about a payment or a sign-in would be wrong.
+  /\b((did not|didn'?t|never) (\w+ )?(make|made|sign(ed)? up|used?)|(not|\w*n'?t) (by )?(me|mine)|without me|(who|another) (is|was|has|logged|signed|used|made)|who's)\b/,
   // Plain words that say something about the writer, not about the membership or the app.
   /\b((i am|i'm|im) (so |very |just |all )?(broken|blank|slow|frozen|down|crash\w*)|(can'?t|cannot|can not) do (it|this)|my last day(?! of)|want to (end|stop|quit)( it| this)?( all)?($|[.,!?;]))/,
   /@|https?:|\bwww\.|\bpasswords? (is|was)\b/,
@@ -64,7 +68,7 @@ const PLAIN_WORDS = new Set(`
   member membership subscription subscribed subscribe subscriber renew renews renewed renewal renewing trial free account
   cancel cancels cancelled canceled canceling cancelling cancellation unsubscribe stop stopped stops end ends ended quit turn turned turning
   log logged logging login sign signed signing signin password passwords locked verification code codes link links email emails reset forgot forgotten arrive arrives arrived receive received
-  app page pages screen screens button buttons sync syncs syncing synced website web site browser phone iphone android tablet computer notification notifications settings store shopping
+  app page pages screen screens button buttons sync syncs syncing synced website web site browser phone iphone android computer notification notifications settings store shopping
   crash crashes crashed crashing freeze freezes frozen froze freezing glitch glitches glitchy error errors blank buggy bug bugs broken slow
   load loads loading loaded open opens opening opened close closes closed work works working worked save saves saving saved respond responds responding tap click press version install installed
 `.split(/\s+/).filter(Boolean));
@@ -76,6 +80,12 @@ const PLAIN_NUMBERS = new RegExp([
   String.raw`\b${DAY}(?:st|nd|rd|th)?(?: of)? ${MONTH}(?:,? ${YEAR})?\b`, String.raw`\b${MONTH} (?:${YEAR}|${DAY}(?:st|nd|rd|th)?(?:,? ${YEAR})?)\b`,
   String.raw`\b(?:on|since|from|until) the ${DAY}(?:st|nd|rd|th)\b`, String.raw`\b${DAY}/${DAY}(?:/${YEAR})?\b`,
 ].join("|"), "g");
+/** What a part of the message has to name. No word is here that can also speak about a person: work, stop, end, broken, slow, using, open. */
+const TOPIC = /\b(invoices?|receipts?|bill(s|ed|ing)?|charg(e|es|ed|ing)|refund(s|ed)?|payments?|pay|paid|paying|pric(e|es|ing)|costs?|cards?|member(ship)?|subscri\w+|unsubscribe|renew\w*|trial|cancel\w*|(log|sign)(ged|ed|ging|ing)?[ -]?(in|on|out)|locked out|passwords?|codes?|links?|e-?mails?|verification|account|app|pages?|screens?|buttons?|settings|web ?site|browser|notifications?|sync\w*|errors?|glitch\w*|bugs?)\b/;
+const COURTESY = /^(hello|hi|hey|dear|team|please|thanks|thank|you|kind|regards|sorry|help|me|again|\s)*$/;
+/** Plain words can still say something serious, so every part of the message has to be about the membership or the app, or be a courtesy. */
+const staysOnTopic = (text: string): boolean =>
+  text.replace(PLAIN_NUMBERS, " ").split(/[.,!?;:()"/\u2013\u2014]| - |\b(?:and|but|or|so|because)\b/).every((part) => COURTESY.test(part) || TOPIC.test(part));
 const onlyPlainWords = (text: string): boolean =>
   text.replace(PLAIN_NUMBERS, " ").split(/[\s.,!?;:"()/\u2013\u2014-]+/).every((word) => word === "" || PLAIN_WORDS.has(word));
 
@@ -101,7 +111,7 @@ export function classify(message: string): Classification {
   if (URGENT.some((rule) => rule.test(text))) return { category: "restricted", priority: "urgent" };
   if (RESTRICTED.some((rule) => rule.test(text))) return { category: "restricted", priority: "normal" };
   const unknown = { category: "unknown", priority: "normal" } as const;
-  if (text.length > LONGEST_PLAIN || !onlyPlainWords(text)) return unknown;
+  if (text.length > LONGEST_PLAIN || !onlyPlainWords(text) || !staysOnTopic(text)) return unknown;
   const found = (Object.keys(SUBJECTS) as (keyof typeof SUBJECTS)[]).filter((subject) => SUBJECTS[subject](text));
   return found.length === 1 ? { category: found[0], priority: "normal" } : unknown;
 }
