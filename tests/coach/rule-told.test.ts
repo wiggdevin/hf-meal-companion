@@ -175,7 +175,23 @@ describe("a food rule that somebody tells of themselves", () => {
     Eggs never bother me but shrimp gives me hives
     Milk doesn't make me sick but it bloats me
     Soy didn't bother me before but now it gives me a rash
-    Kiwi doesn't always give me hives but sometimes it does`))("%s", (message) => { expect(foodRulesTold(message)).not.toEqual([]); });
+    Kiwi doesn't always give me hives but sometimes it does
+    Shrimp makes my throat close, is crab ok?
+    Shrimp makes my throat close up
+    Shrimp makes my throat tight
+    My throat feels tight after eating nuts
+    Peanuts make my airways close
+    Peanuts make it hard to breathe
+    Peanuts make me wheeze
+    Shrimp gives me trouble breathing
+    I stop breathing if I eat nuts
+    Shrimp makes me faint
+    I pass out when I eat shrimp
+    If I eat shrimp I pass out
+    I had shrimp and fainted
+    I go into shock from peanuts
+    Peanuts put me in anaphylactic shock
+    Strawberries give me welts`))("%s", (message) => { expect(foodRulesTold(message)).not.toEqual([]); });
   it("says from where to where it goes", () => {
     expect(foodRulesTold("Hi! I'm vegan and allergic to kiwi. What can I have?")).toEqual(["i am vegan and allergic to kiwi"]);
     expect(foodRulesTold("I can't have kiwi and I'm allergic to eggs")).toEqual(["i cant have kiwi and i am allergic to eggs"]);
@@ -367,6 +383,16 @@ describe("food talk that tells no rule", () => {
     Kiwi gives me hives, any truth to that?
     Kiwi gives me hives, how can that be?
     I should never have mixed milk with lemon
+    Squats make my chest tight
+    My throat is tight, can I have soup?
+    Can shrimp make my throat close?
+    I passed out on the couch after pizza
+    A faint taste of coconut
+    I get dizzy from not eating carbs
+    I get dizzy after training without carbs
+    I feel dizzy after sugar crashes
+    I faint when I squat after no food
+    My schedule is tight, can I have eggs?
     Kiwi gives me hives, or does it?
     Kiwi gives me hives, am I right?
     Kiwi gives me hives, is that possible?
