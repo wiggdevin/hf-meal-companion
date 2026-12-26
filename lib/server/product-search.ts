@@ -107,7 +107,7 @@ async function askShops(query: ProductQuery, country: string | null, fits: (pric
 /** Why the food rules leave these words out, or null. Only words can be judged: a shop sends no label. */
 function against(said: readonly string[], contents: readonly string[], rules: ShoppingRuleContext, judged = said): string | null {
   // Vegan cheese is no milk for the rules, and still a cheese for somebody who has cheese on Avoid.
-  const kinds = judged.map(inIt).filter(Boolean), avoided = avoidedIn([...said.map(named), ...kinds, ...contents].join(" | "), rules.avoid?.names ?? []);
+  const kinds = judged.map(inIt).filter(Boolean), avoided = avoidedIn([...said.map(named), ...kinds, ...contents], rules.avoid?.names ?? []);
   const [item] = withShoppingRuleMarks([{ name: kinds[0] ?? "", identity: null, sources: [...kinds, ...contents, ...avoided].map((ingredientName) => ({ ingredientName })) }], rules);
   return item.ruleMark?.reason ?? null;
 }
