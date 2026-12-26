@@ -16,6 +16,7 @@ import BodyDashboard, { type ProfileFailureProps } from "@/components/BodyDashbo
 import NativeAppleHealthCard from "@/components/body/NativeAppleHealthCard";
 import HeaderAvatar from "@/components/HeaderAvatar";
 import ProposalCard from "@/components/ProposalCard";
+import OtherPlan from "@/components/training/OtherPlan";
 import TrainingArea from "@/components/training/TrainingArea";
 import { useNights } from "@/components/training/useNights";
 import { useToday } from "@/components/training/useToday";
@@ -41,6 +42,7 @@ export default function TrainView({ bodyOpen = false }: { bodyOpen?: boolean }) 
     <MotionConfig reducedMotion="user">
       <main className="page-safe-top mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-8">
         <PageTitle title="Train" trailing={<HeaderAvatar />} />
+        <OtherPlan />
         <TrainingArea />
         {proposal && <ProposalCard proposal={proposal} offline={pendingProposal?.stale ?? false} asOf={pendingProposal?.stale ? pendingProposal.asOf : undefined} onDecided={onProposalDecided} />}
         <Disclosure title="Body and recovery" variant="row" divider defaultOpen={bodyOpen} bodyClassName="flex flex-col gap-4 pb-3 pt-1">

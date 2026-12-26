@@ -1,4 +1,4 @@
-// Per-account 4-week training schedule stored on this phone (shared by Calendar card and Train screen).
+// The four-week training schedule, one per account (Calendar card and Train screen). Plan-sync keeps the one on this phone and the one in the account the same.
 import { currentAccountOrNull, isAccountClosing, onAccountGone, onAccountReady } from "@/lib/device/account";
 import { readAccountItem } from "@/lib/device/account-storage";
 import { shiftCalendarDay } from "@/lib/today/calendar";
