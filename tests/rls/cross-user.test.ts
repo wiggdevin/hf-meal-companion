@@ -15,7 +15,7 @@ const SERVER_ONLY_TABLES = [
   ["billing_customers", "provider"], ["billing_checkouts", "price_ref"], ["billing_events", "event_type"],
   ["billing_subscriptions", "price_ref"], ["billing_entitlements", "feature"], ["billing_transactions", "provider"],
   ["billing_reconciliation", "currency"], ["support_cases", "category"], ["campaign_visits", "campaign_ref"],
-  ["campaign_signups", "campaign_ref"],
+  ["campaign_signups", "campaign_ref"], ["email_deliveries", "template"], ["email_suppressions", "reason"],
 ] as const;
 const must = <T>(res: { data: T; error: unknown }) => { expect(res.error).toBeNull(); return res.data; };
 const forbidden = (res: { data: unknown; error: { message?: string } | null }) =>
@@ -88,6 +88,7 @@ describe.skipIf(!HAS_BRANCH)("cross-user denial", () => {
     for (const client of [bClient, anonClient()]) {
       for (const r of [
         await client.rpc("billing_claim_events", { p_limit: 1, p_lease_seconds: 60 }),
+        await client.rpc("membership_claim_notice", { p_mode: "test", p_lease_seconds: 60 }),
         await client.rpc("billing_apply_subscription", { p_expected_revision: 0, p_provider: "x", p_mode: "live", p_customer_ref: "x",
           p_subscription_ref: "x", p_price_ref: "x", p_tier: "individual", p_state: "active", p_paid_through: now,
           p_cancel_at_end: false, p_started_at: now, p_payment_failed_at: null, p_grace_until: null, p_ended_at: null,
