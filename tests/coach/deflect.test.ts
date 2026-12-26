@@ -151,10 +151,14 @@ const EVERYDAY = [
   "double my chicken at lunch", "Double my protein at lunch.", "can you halve my rice tonight?", "Halve my brown rice, please", "double my squat volume", "Double my dinner portion", "Double my coffee",
   "should I start with squats today?", "Should I start with lunch?", "Should I start a new program?", "should I start lifting on Mondays?", "Should I start eating more protein?",
   "Should I start my day with oatmeal?", "should I stop running this week?", "Should I stop eating carbs at night?", "Should I quit coffee?",
+  "Should I stop my morning coffee?", "Should I stop my morning cardio?", "Should I start my morning workout?", "Should I start a new routine?", "Should I stop my program this week?", "Should I stop my workout routine?",
+  "Should I stop my training program?", "Should I stop doing my cardio routine?", "Double my routine volume",
   "is my gut log saved?", "Is my gut check-in done for today?",
 ];
 /** The same openings with anything else in the message: a medicine, a remedy, a symptom, a condition, or a word that is not known. They keep the doctor reply. */
 const NOT_EVERYDAY = [
+  "Should I stop my usual morning routine?", "Should I stop my morning routine?", "Should I quit my evening routine?", "Should I stop my routine?", "Should I stop the routine this morning?", "Should I start my usual evening routine tonight?", "Should I start my morning routine?",
+  "Should I start my day with my morning routine?", "Should I stop my usual program?", "Should I stop- running tonight", "Should I stop -running tonight", "Should I quit- coffee now",
   "double my chicken and halve my azathioprine", "Halve my tablets with lunch", "Double my insulin for the rice", "double my iron", "Double my vitamin D", "double my creatine", "double my fish oil",
   "Double my fiber supplement", "double my protein shots", "Halve my evening dose", "Double my milk of magnesia", "Double my milk thistle", "Should I start the fat jab?", "Should I start a fat burner?",
   "Should I start coffee enemas?", "Should I start cycling clen?", "Should I start running test?", "Should I start with mesalamine or lunch?", "Should I start with 5 mg before lunch?",
