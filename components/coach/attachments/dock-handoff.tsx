@@ -8,7 +8,9 @@ import { barcodeInPhoto, type PhotoBarcode } from "@/components/coach/attachment
 import ScanAttachmentSheet from "@/components/coach/attachments/ScanAttachmentSheet";
 import { COACH_DOCK_ATTACH_EVENT, takeDockIntent, type CaptureMethod, type DockIntent } from "@/components/coach/attachments/dock-intent";
 import { signAndUpload } from "@/lib/capture-client";
+import { keepPhotoCopy } from "@/lib/capture/photo-copy";
 import type { CoachAttachment } from "@/lib/coach/attachments";
+import { currentAccountOrNull } from "@/lib/device/account";
 import { resizeImage } from "@/lib/media/resize";
 export { clearDockIntent, COACH_DOCK_ATTACH_EVENT, deliverDockIntent, queueDockIntent, type CaptureMethod, type DockIntent } from "@/components/coach/attachments/dock-intent";
 const SENT: Record<CaptureMethod, string> = { photo: "Sent a photo", label: "Sent a nutrition label" };
@@ -37,13 +39,14 @@ export function DockIntentReceiver({ ready, onAttachment, scanEnabled = false, r
   const [status, setStatus] = useState<UploadState | null>(null);
   const [choice, setChoice] = useState<Extract<PhotoBarcode, { kind: "choose" }> | null>(null);
   async function upload(intent: DockIntent, captured: CaptureInstant) {
-    const { at, moment } = captured;
+    const { at, moment } = captured, account = currentAccountOrNull();
     setStatus({ busy: true, message: null });
     try {
       const up = await signAndUpload("image", await resizeImage(intent.file), fetch);
       if (up.kind === "failed") { setStatus({ busy: false, message: up.outcome.message, retry: { intent, captured } }); return; }
       onAttachment({ kind: "capture", v: 1, method: intent.kind, mediaPath: up.path, localDate: moment.localDate,
         slot: moment.slot, pickedAt: at.toISOString(), tz: moment.tz }, SENT[intent.kind]);
+      if (intent.kind === "photo" && account) void keepPhotoCopy(account, up.path, intent.file);
       setStatus(null);
     } catch { setStatus({ busy: false, message: "That photo would not open. Try again.", retry: { intent, captured } }); }
   }

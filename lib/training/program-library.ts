@@ -96,10 +96,4 @@ export const programTemplateById = (id: ProgramTemplateId): ProgramTemplate =>
   PROGRAM_LIBRARY.find((p) => p.id === id) ?? PROGRAM_LIBRARY[0];
 export const programTemplateForGoal = (goal: ProgramGoal): ProgramTemplate =>
   PROGRAM_LIBRARY.find((p) => p.goal === goal) ?? PROGRAM_LIBRARY[0];
-export function guideSummary(guide: DayGuide): string {
-  if (guide.mode === "lift") return `${guide.sets} × ${guide.reps} · rest ${guide.restSeconds} s`;
-  if (guide.holdOnly) return `${guide.rounds} × ${guide.workSeconds} s holds`;
-  return guide.workSeconds >= 600
-    ? `${Math.round(guide.workSeconds / 60)} min steady`
-    : `${guide.rounds} rounds · ${guide.workSeconds} s work / ${guide.restSeconds} s rest`;
-}
+export { guideSummary } from "@/lib/training/guide-text";

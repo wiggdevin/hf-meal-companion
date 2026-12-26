@@ -1,9 +1,9 @@
-/** Reminders and the phones that get them (20270201090000) on a throwaway Postgres: the next moment, one sender at a time, one owner for each phone. */
+/** Reminders and the phones that get them (20270202090000) on a throwaway Postgres: the next moment, one sender at a time, one owner for each phone. */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { zoneName } from "@/lib/reminders/zone";
 import { HAS_PG, startTempPg, type TempPg } from "./_pg-harness";
 
-const UP = "20270201090000_reminders.sql", DOWN = "supabase/migrations/down/20270201090000_reminders.down.sql";
+const UP = "20270202090000_reminders.sql", DOWN = "supabase/migrations/down/20270202090000_reminders.down.sql";
 const [A, B] = ["aaaaaaaa-0000-4000-8000-00000000000a", "bbbbbbbb-0000-4000-8000-00000000000b"];
 const id = (n: number) => `3f1b1a2c-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const PRELUDE = String.raw`

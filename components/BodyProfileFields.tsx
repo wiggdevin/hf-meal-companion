@@ -5,7 +5,7 @@ import { blurOnEnter, NUMBER_FIELDS, SAVE_ERROR, useBodyProfileFields, type Draf
 import HeightField from "@/components/HeightField";
 import GlassSelect from "@/components/ui/GlassSelect";
 import { publishBodyProfile } from "@/lib/body-profile-client";
-import { persistProfilePatch, type ProfilePatch } from "@/components/settings/use-settings-controller";
+import { persistProfilePatch, type ProfilePatch } from "@/components/settings/profile-write";
 import { loadStore } from "@/lib/store";
 import type { HeightUnit } from "@/lib/units/height";
 

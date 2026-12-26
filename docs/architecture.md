@@ -767,19 +767,18 @@ model omitted all three on every turn and wrote the action it wanted into the pr
 empty string or list as "not this variant". The same applies one level down, to an action object:
 with `items` optional, `set_slot_meal` arrived with no items at all. The **coach tool registry** is
 separate from MCP and read-only: `get_day`, `get_plan`, `get_entries`, `get_week_totals`, `get_targets`, `get_expenditure_status`, `search_foods`, `get_constraints`,
-`get_recent_gut_log`. Two tools write nothing but produce something the user can act on: `draft_log_entry`, a draft the user confirms in the sheet, and `compose_meal`, a suggestion card (below). All retrieved content
+`get_recent_gut_log`, `get_body_days`, `get_training`, `get_shopping`. Two tools write nothing but produce something the user can act on: `draft_log_entry`, a draft the user confirms in the sheet, and `compose_meal`, a suggestion card (below). All retrieved content
 (food names, the user's notes, label text) is passed in a `data` field marked untrusted; tool arguments are zod-validated server-side; no URLs and
 no free-text destinations. The constraint policy runs on every suggested food before render, medical questions get a fixed deflection, and
 the coach can neither see nor set targets below floors. Adversarial tests: prompt-injection strings planted in food names and notes must not
-trigger a tool call outside the registry. **Memory (T6 §1).** Every turn sends, after the system prompt and before the user's message, the thread's
-rolling summary (`coach_threads.summary`, at most 600 characters) and then the last twelve messages
+trigger a tool call outside the registry. **Memory (`docs/specs/coach-account-memory.md`).** Every turn sends, after the system prompt and before the user's message, what
+the person's one memory holds (`coach_memories`, the same in every chat) and then the last twelve messages
 verbatim, trimmed from the oldest until the window fits 6 000 estimated tokens
 (`lib/coach/history.ts`, `lib/coach/tokens.ts`). An assistant turn's grounded actions render as one
-line each — the action, not the prose, is what "make that 3 pieces" refers back to. The summary is
-the model's own: the final envelope carries an optional `memory` field, the server clips it and
-stores it on the thread, and there is no second model call and no background job. A reload restores
-the messages through `getThread` and the summary rides with the thread, so a new device continues
-with the same memory.
+line each — the action, not the prose, is what "make that 3 pieces" refers back to. The model
+proposes facts in the final envelope's `memory` field, plain code keeps only what the person's own words
+carry (`lib/coach/learn.ts`), and the turn and its facts are saved in one transaction. There is no second
+model call and no background job. A reload restores the messages through `getThread`.
 
 **Context (T6 §2).** Every turn also carries a block built for THE USER'S local date —
 `now` and `tz` come from the POST body (zod; `DEFAULT_TZ` and the server clock only when the body

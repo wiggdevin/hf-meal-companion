@@ -1,12 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { makeExecutors, type ExecutorPorts } from "@/lib/coach/executors";
 import { recipeSearchFromWish } from "@/lib/coach/recipe-query";
+import { lookupTool } from "@/lib/coach/registry";
 import { MEAL_WORDS } from "@/lib/meals/occasion-phrase";
 import { EMPTY_PROFILE } from "@/lib/policy/constraints";
 import { pilotRecipes } from "@/lib/recipe-catalog/pilot";
 import { dishSearchTerms } from "@/lib/recipe-catalog/query";
 import { findRecipeCandidates } from "@/lib/recipes/candidates";
 import { occasionFit, recipeOccasions, wishOccasion } from "@/lib/recipes/occasion";
-import { recipeSummaries } from "@/lib/server/coach-context";
+import { recipeLookup, recipeSummaries, RECIPE_LOOKUP_LIMIT, RECIPE_NAME_LIMIT } from "@/lib/server/coach-context";
 import { recipe } from "../recipes/fixture";
 import { db } from "./context-fixtures";
 
@@ -96,6 +98,38 @@ describe("meal words rank by occasion (Phase 17 O4)", () => {
     expect([both.candidates.map((r) => r.name), both.exactMatch]).toEqual([["Breakfast burrito", "Dinner burrito"], true]);
     const only = findRecipeCandidates([dbRow], s, { profile: EMPTY_PROFILE });
     expect([only.candidates.map((r) => r.name), only.exactMatch]).toEqual([["Dinner burrito"], false]);
+  });
+});
+
+describe("get_recipes", () => {
+  const saved = (names: string[]) => db({ recipes: names.map((name, i) => ({ id: `r${i}`, name, servings: 2, rev: 1,
+    recipe_revisions: [{ rev: 1, nutrients_per_serving: { energy_kcal: 100 + i }, recipe_items: [] }] })) });
+  const many = (n: number) => Array.from({ length: n }, (_, i) => `Bowl ${String(i + 1).padStart(3, "0")}`);
+  it("reaches every saved recipe: the first ones in full, the others by name, and any of them by a word", async () => {
+    const client = saved([...many(45), "Crème brûlée", "Zucchini lasagna"]);
+    const all = await recipeLookup(client, "u1");
+    expect(all.recipes).toHaveLength(RECIPE_LOOKUP_LIMIT);
+    expect(all.other_recipe_names).toEqual(["Bowl 041", "Bowl 042", "Bowl 043", "Bowl 044", "Bowl 045", "Crème brûlée", "Zucchini lasagna"]);
+    expect(await recipeLookup(client, "u1", "lasagna zucchini")).toMatchObject({ recipes: [{ name: "Zucchini lasagna", perServing: { kcal: 146 } }] });
+    expect((await recipeLookup(client, "u1", "creme brulee")).recipes.map((r) => r.name)).toEqual(["Crème brûlée"]);
+  });
+  it("gives the names when the words fit none, so a saved recipe is never called missing", async () => {
+    const client = saved(["BLT", "Mom’s chili", "Pancakes"]);
+    expect((await recipeLookup(client, "u1", "moms chili")).recipes.map((r) => r.name)).toEqual(["Mom’s chili"]);
+    expect((await recipeLookup(client, "u1", "mom's chili")).recipes.map((r) => r.name)).toEqual(["Mom’s chili"]);
+    expect(await recipeLookup(client, "u1", "the BLT recipe")).toEqual({
+      recipes: [], note: expect.stringContaining("other_recipe_names"), other_recipe_names: ["BLT", "Mom’s chili", "Pancakes"] });
+    expect(await recipeLookup(saved([]), "u1", "BLT")).toEqual({ recipes: [] });
+  });
+  it("says how many names it leaves out", async () => {
+    const all = await recipeLookup(saved(many(RECIPE_LOOKUP_LIMIT + RECIPE_NAME_LIMIT + 3)), "u1");
+    expect([all.other_recipe_names?.length, all.names_left_out]).toEqual([RECIPE_NAME_LIMIT, 3]);
+  });
+  it("passes the word from the model's call on to the read", async () => {
+    const recipes = vi.fn(async () => ({ recipes: [] }));
+    const { get_recipes } = makeExecutors({ recipes } as unknown as ExecutorPorts);
+    await get_recipes("u1", lookupTool("get_recipes")!.input.parse({ query: "lasagna" })); await get_recipes("u1", {});
+    expect(recipes.mock.calls).toEqual([["u1", "lasagna"], ["u1", undefined]]);
   });
 });
 

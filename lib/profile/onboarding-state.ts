@@ -1,5 +1,6 @@
 /** Onboarding draft state, reducer, account disposition, and completion builders. */
 import { accountKey, currentAccountOrNull } from "@/lib/device/account";
+import { agentToStore } from "@/lib/agent-prefs";
 import type { ConstraintsPut } from "@/lib/coach/types";
 import { kgToLb, LB_PER_KG, type WeightUnit } from "@/lib/health/units";
 import { applyDerivedProfile } from "@/lib/targets";
@@ -225,7 +226,7 @@ function candidateSettings(base: Settings, state: OnboardingState, onboardedAt: 
     flags: normalizePreferenceFlags(state.flags),
     ...(state.cookingEffort ? { lifestyle: { cookingEffort: state.cookingEffort } } : {}),
     ...(existingPrefs?.water ? { water: { ...existingPrefs.water } } : {}),
-    ...dietPrefsTaste(existingPrefs),
+    ...dietPrefsTaste(existingPrefs), ...agentToStore(existingPrefs),
   };
   return {
     ...base, sex: state.body.sex || null,

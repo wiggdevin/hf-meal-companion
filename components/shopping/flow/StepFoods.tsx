@@ -7,7 +7,7 @@ import { DisclosurePanel } from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
 import RuleMark from "@/components/ui/RuleMark";
 import { groupByAisle } from "@/lib/foods/aisle";
-import { RULE_MARK_LABEL } from "@/lib/rule-mark";
+import { RULE_MARK_LABEL, ruleMarkReason } from "@/lib/rule-mark";
 import type { WeekFood, WeekFoods } from "@/lib/shopping/week/foods";
 
 export type StepFoodsProps = {
@@ -40,13 +40,13 @@ function Stepper({ label, value, min, max, onChange }: { label: string; value: n
 function FoodRow({ food, on, onPick }: { food: WeekFood; on: boolean; onPick: () => void }) {
   const line = detail(food);
   return <li><button type="button" role="checkbox" aria-checked={on} onClick={onPick}
-    aria-label={[food.name, line, food.mark && RULE_MARK_LABEL[food.mark.verdict]].filter(Boolean).join(", ")}
+    aria-label={[food.name, line, food.mark && `${RULE_MARK_LABEL[food.mark.verdict]}: ${ruleMarkReason(food.mark)}`].filter(Boolean).join(", ")}
     className="tap flex min-h-14 w-full items-center gap-3 rounded-2xl py-1.5 text-left">
     <FoodDisc name={food.name} aisle={food.aisle} />
     <span className="flex min-w-0 flex-1 flex-col">
       <span className={`text-body font-medium ${on ? "text-charcoal" : "text-muted"}`}>{food.name}</span>
-      {(line || food.mark) && <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-tiny text-muted">
-        <RuleMark mark={food.mark} variant="tag" />{line}</span>}
+      {line && <span className="text-tiny text-muted">{line}</span>}
+      <RuleMark mark={food.mark} className="pt-0.5" />
     </span>
     <span aria-hidden="true" className="week-tick" data-on={on}>{on && <Check size={16} strokeWidth={2.6} />}</span>
   </button></li>;
@@ -55,6 +55,8 @@ function FoodRow({ food, on, onPick }: { food: WeekFood; on: boolean; onPick: ()
 /** Step 1: the week's foods, ticked already. The only questions are the two the app cannot know: how many people and days. */
 export default function StepFoods({ week, failed, onRetry, picked, onPick, counting = false, people, peopleMax, onPeople, days, daysMax, onDays }: StepFoodsProps) {
   const [asking, setAsking] = useState(false), panelId = `${useId().replace(/:/g, "")}-size`;
+  // A marked food is a row here too: a chip has no place for the reason, and a phone shows no tooltip.
+  const chips = week?.more.filter((f) => !f.mark) ?? [], marked = week?.more.filter((f) => f.mark) ?? [];
   const size = `For ${plural(people, "person", "people")}, ${plural(days, "day", "days")}`;
   return <div className="flex flex-col gap-4">
     <div className="flex flex-col">
@@ -84,14 +86,14 @@ export default function StepFoods({ week, failed, onRetry, picked, onPick, count
     </div>}
     {!failed && week && week.more.length > 0 && <section aria-label="You also like" className="flex flex-col gap-2" inert={counting}>
       <h3 className="m-0 text-overline uppercase text-muted">You also like</h3>
-      <div className="flex flex-wrap gap-2">{week.more.map((food) => {
+      {chips.length > 0 && <div className="flex flex-wrap gap-2">{chips.map((food) => {
         const on = picked.has(food.key);
         return <button key={food.key} type="button" aria-pressed={on} onClick={() => onPick(food)}
-          aria-label={[food.name, food.mark && RULE_MARK_LABEL[food.mark.verdict]].filter(Boolean).join(", ")}
           className={`tap flex min-h-11 items-center gap-1.5 rounded-full px-4 text-caption ${on ? "chip-on" : "chip-idle"}`}>
-          {on ? <Check size={14} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}{food.name}
-          <RuleMark mark={food.mark} variant="tag" /></button>;
-      })}</div>
+          {on ? <Check size={14} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}{food.name}</button>;
+      })}</div>}
+      {marked.length > 0 && <ul className="m-0 flex list-none flex-col p-0">
+        {marked.map((food) => <FoodRow key={food.key} food={food} on={picked.has(food.key)} onPick={() => onPick(food)} />)}</ul>}
     </section>}
     {!failed && week && week.leftOut > 0 && <p className="m-0 text-tiny text-muted">
       {plural(week.leftOut, "food", "foods")} left out because of your food rules.</p>}

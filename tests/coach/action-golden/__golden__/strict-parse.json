@@ -194,6 +194,134 @@
     }
   },
   {
+    "ok": true,
+    "data": {
+      "kind": "move_workout",
+      "moves": [
+        {
+          "from": "2026-09-18",
+          "to": "2026-09-22"
+        }
+      ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "change_exercises",
+      "workout": "Upper Body",
+      "changes": [
+        {
+          "remove": "Push-up",
+          "add": "Pike push-up"
+        }
+      ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "log_workout",
+      "name": "Run",
+      "minutes": 30,
+      "distance": "5 km"
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "correct_amount",
+      "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1",
+      "items": [
+        {
+          "name": "eggs",
+          "grams": 50
+        }
+      ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "mark_eaten",
+      "date": "2026-09-18",
+      "slot": "meal-2"
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "set_meal_times",
+      "times": [
+        {
+          "slot": "meal-2",
+          "time": "13:00"
+        }
+      ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "plan_meals",
+      "meals": [
+        {
+          "date": "2026-09-18",
+          "slot": "meal-4",
+          "title": "Eggs",
+          "items": [
+            {
+              "name": "eggs",
+              "grams": 50
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
     "ok": false
   },
   {
@@ -380,6 +508,165 @@
       "kind": "remove_from_eats",
       "name": "salmon"
     }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "log_workout",
+      "date": "2026-09-17",
+      "name": "Leg day"
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "correct_amount",
+      "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1",
+      "items": [
+        {
+          "name": "chicken",
+          "grams": 200
+        }
+      ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "correct_amount",
+      "entryId": "3f1b1a2c-0000-4000-8000-0000000000e1",
+      "items": []
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "mark_eaten",
+      "date": "2026-09-18",
+      "slot": "meal-2"
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "mark_not_eaten",
+      "date": "2026-09-18",
+      "slot": "meal-1"
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "log_meal",
+      "date": "2026-09-18",
+      "slot": "meal-3",
+      "title": "Eggs",
+      "items": [
+        {
+          "name": "eggs",
+          "grams": 50
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "kind": "log_meal",
+      "date": "2026-09-18",
+      "slot": "meal-3",
+      "title": "Eggs",
+      "items": [
+        {
+          "name": "eggs",
+          "grams": 50
+        }
+      ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
   },
   {
     "ok": false

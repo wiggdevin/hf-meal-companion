@@ -7,9 +7,33 @@
     "test": "tests/tenancy/admin-connectors.test.ts",
     "via": "@/app/api/ag-ui/route"
   },
+  "app/api/calendar/callback/route.ts": {
+    "test": "tests/tenancy/admin-calendar.test.ts",
+    "via": "@/app/api/calendar/callback/route"
+  },
+  "app/api/calendar/route.ts": {
+    "test": "tests/tenancy/admin-calendar.test.ts",
+    "via": "@/app/api/calendar/route"
+  },
+  "app/api/chefs/me/route.ts": {
+    "test": "tests/tenancy/admin-chefs.test.ts",
+    "via": "@/app/api/chefs/me/route"
+  },
+  "app/api/chefs/review/route.ts": {
+    "test": "tests/tenancy/admin-chefs.test.ts",
+    "via": "@/app/api/chefs/review/route"
+  },
+  "app/api/chefs/route.ts": {
+    "test": "tests/tenancy/admin-chefs.test.ts",
+    "via": "@/app/api/chefs/route"
+  },
   "app/api/coach/route.ts": {
     "test": "tests/tenancy/admin-routes.test.ts",
     "via": "@/app/api/coach/route"
+  },
+  "app/api/coach/memory/route.ts": {
+    "test": "tests/tenancy/admin-coach-memory.test.ts",
+    "via": "@/app/api/coach/memory/route"
   },
   "app/api/coach/transcribe/route.ts": {
     "test": "tests/tenancy/admin-media.test.ts",
@@ -237,6 +261,10 @@
     "test": "tests/tenancy/admin-account-delete.test.ts",
     "via": "@/app/api/account/delete/route"
   },
+  "lib/server/coach-memory.ts": {
+    "test": "tests/tenancy/admin-coach-memory.test.ts",
+    "via": "@/app/api/coach/memory/route"
+  },
   "lib/server/coach-notes-store.ts": {
     "test": "tests/tenancy/admin-coach-notes.test.ts",
     "via": "@/app/api/training/coach/route"
@@ -257,6 +285,10 @@
     "test": "tests/tenancy/admin-barcode.test.ts",
     "via": "@/app/api/foods/barcode/route"
   },
+  "lib/server/calendar-busy.ts": {
+    "test": "tests/tenancy/admin-calendar.test.ts",
+    "via": "@/lib/server/calendar-busy"
+  },
   "lib/server/capture.ts": {
     "test": "tests/tenancy/admin-media.test.ts",
     "via": "@/app/api/log/propose/route"
@@ -272,6 +304,10 @@
   "lib/server/catalog-writer.ts": {
     "test": "tests/tenancy/admin-barcode.test.ts",
     "via": "@/app/api/foods/barcode/route"
+  },
+  "lib/server/chef-partners.ts": {
+    "test": "tests/tenancy/admin-chefs.test.ts",
+    "via": "@/app/api/chefs/route"
   },
   "lib/server/client-timings.ts": {
     "test": "tests/tenancy/admin-telemetry.test.ts",
@@ -367,6 +403,10 @@
   },
   "lib/server/food-world.ts": {
     "test": "tests/tenancy/admin-food-world.test.ts"
+  },
+  "lib/server/google-calendar.ts": {
+    "test": "tests/tenancy/admin-calendar.test.ts",
+    "via": "@/app/api/calendar/route"
   },
   "lib/server/health-ingest.ts": {
     "test": "tests/tenancy/admin-routes.test.ts",

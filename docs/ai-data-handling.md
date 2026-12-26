@@ -169,10 +169,19 @@ clears it as plain likes, dislikes or a whole app command. With the gate on:
 - the adapter (`lib/ai/typesafe.ts`) refuses any payload a builder marked health-bearing before a
   request is made, with no `ai_calls` row. Tests: `tests/ai/jev-health-gate.test.ts`.
 
-Settings lists every third-party processor under "Who handles your data"
-(`components/settings/ProcessorsSection.tsx`); keep it in step with this file The public `/privacy` page
-(`components/privacy/PrivacyNotice.tsx`) restates this file in plain words and reads the same
-`PROCESSORS` list; change it in the same PR as any change here.
+## Shopify (product search)
+
+`lib/server/product-search.ts` sends three things to Shopify's product search, only when a person looks
+for a product: the words of the search, the most they want to pay, and the country of their settings. The
+search goes from our server with no id, so it does not tell Shopify who asks. Words that hold an address, a
+telephone number or a sentence about a person are not sent, and neither are words that are against the food
+rules. No answer is stored. A screen that shows the pictures of products loads them from Shopify's picture
+server, which then sees the IP address of the phone, as OpenStreetMap does for a map. A product opens at the
+shop itself; there the shop's own terms apply. No order and no payment passes through the app.
+
+The public `/privacy` page (`components/privacy/PrivacyNotice.tsx`), linked from Settings › Account, restates
+this file in plain words and lists every third-party processor (`PROCESSORS` in
+`components/settings/ProcessorsSection.tsx`); change both in the same PR as any change here.
 
 Retention was checked on 2026-09-19 against TypeSafe's [privacy policy](https://typesafe.ai/legal/privacy-policy),
 last updated 2025-11-19. The page says TypeSafe collects API prompts and other input, does not train
@@ -203,6 +212,21 @@ reply. A fast-path action that fails to apply and a successful Undo are recorded
 `action-failed` and `action-undone` steps in the existing `client_timings` stream; those rows likewise
 carry no action payload. Revisit the 0.95 mutating and 0.90 suggestion thresholds only after 100
 eligible production turns are available for review.
+
+## Google Calendar
+
+Only for a person who connects it (`lib/server/google-calendar.ts`, `app/api/calendar`). The one permission it
+asks for is `calendar.freebusy`: Google then answers when the person is busy, and never what, where or with
+whom. Nothing is written to a calendar. The tokens are sealed (AES-256-GCM, `HEALTH_TOKEN_KEY`) in
+`calendar_connections`, which only the server can read. The JSON backup leaves them out. The SQL dumps of the whole database
+(`docs/operations/backup-recovery.md`) hold them, sealed, like the Oura tokens. **Disconnect** removes them
+and takes the permission back at Google, and so does deleting the account. Google sends the person back to the
+app, and the connection counts only for the account that is signed in in that browser and started it. Until the
+`GOOGLE_CALENDAR_*` variables are set, the app offers no calendar. When the coach needs
+the busy times to plan (`get_busy_times`, `lib/server/calendar-busy.ts`), the server asks Google at that moment,
+for at most 14 days. The coach's model gets the dates and the times, "09:00-10:30". The app stores and logs
+neither, except for what the coach writes in its reply. A connected app that asks the coach gets no look at the
+calendar: no permission of a connection covers it.
 
 ## Nous Portal
 
@@ -246,6 +270,32 @@ REJECT. See `docs/decisions/2026-09-12-wave4-rulings.md` ruling 1 for the full r
   the only path. Never a Nous call, never an unpaid project. The repository default (`.env.example`)
   leaves both unset; **Vercel production has both set**, so the path is live there for every
   health-context turn that reaches `runTurn`.
+- Sleep, HRV, resting heart rate, readiness, steps, active calories, weight and water reach the coach's
+  model only as the answer to its `get_body_days` call (`lib/server/coach-body.ts`), at most 31 days a
+  call and two calls a turn, for the signed-in person. Every coach payload already needs the provider
+  attestation above. A connected app needs `health:read` for it. Sleep notes are never sent.
+  A reply can repeat these figures, and a connection with `read` can list the person's chats
+  (`list_coach_messages`), so it can read what a reply said.
+- Workouts (kind, title, time, distance, heart rate, effort), the sets of lifts and saved routines reach the
+  coach's model only as the answer to its `get_training` call (`lib/server/coach-training.ts`), at most 31
+  days a call and three calls a turn, under the same rules. Workout notes are never sent. The training plan is
+  saved on the phone, which sends it to our server with each question; the model gets it in that same answer only.
+- The shopping list for today, its budget and the pantry reach the coach's model only as the answer to its
+  `get_shopping` call (`lib/server/coach-shopping.ts`), once a turn, for the signed-in person. A connected app
+  needs `shopping:read` for it. Notes on a line, stores and prices are never sent.
+- Meal photos: when the person asks to see them, `show_photos` (`lib/server/meal-photos.ts`) gives the coach's
+  model the day, the time and the food names of at most 24 meals from at most 31 days. The pictures are not
+  sent to the model: the phone loads them from the person's own private storage.
+- Posts: when the person asks for one, the coach's model writes the caption (`draft_post`) and gets the
+  same day, time and food names. Only a tap on Publish sends the post, from the phone, through the checks that
+  every Community post goes through. A tap on Share gives the photo and the caption to the share menu of the phone;
+  the app they pick there gets them, and our server does not know which. A photo from their phone is drawn again as a JPEG first, without its location.
+  The caption the model wrote goes back to it with the earlier messages; what they changed on the card does not.
+- Products: when the person asks to buy something, the coach's model writes the words of the search
+  (`find_products`), at most four. The chat keeps those words. The products and the prices go from our server to
+  the phone only: the model never gets them, and they are not stored (see "Shopify" above).
+- A coach turn also carries how the person set up their agent (one of four styles, up to two of six focuses), as
+  fixed text of ours. Nothing that a person typed goes with it. An account that chose nothing sends nothing.
 - Weekly review sends only seven days of nutrition totals and the advisory expenditure estimate;
   it does not load the constraint profile, gut log, condition list, or notes. It still uses the
   paid Gemini key and remains behind `COACH_ENABLED` plus the scheduled-job secret. The provider
@@ -253,6 +303,15 @@ REJECT. See `docs/decisions/2026-09-12-wave4-rulings.md` ruling 1 for the full r
   so free model prose cannot name a food, supplement, symptom, condition, or medication.
 - Medical questions are classified and replaced with the fixed `MEDICAL_DEFLECTION` in
   `lib/server/coach.ts` before any model call. The model pin therefore cannot weaken that refusal.
+- What the coach remembers about a person (`coach_memories`, at most 60 lines of 140 characters, health
+  facts included) goes to the coach's model with each of that person's messages in the app
+  (`renderFacts`, `lib/server/coach-turn/model-context.ts`), behind the same provider attestation as
+  every coach payload. Not with the switch off, not in a turn that a connected app starts, and never
+  to Jev on its own. A reply can repeat a fact, and a connection with `read` can list the person's
+  chats (`list_coach_messages`), so it can read what a reply said. A fact is learned only from the
+  person's own words of that turn (`lib/coach/learn.ts`), and one about health or about other people is
+  stored only after they tap Remember. A habit seen in the logs (`lib/coach/patterns.ts`) is worked out
+  by plain code on the server and goes to no model until the person keeps it.
 
 ## Production rollback
 

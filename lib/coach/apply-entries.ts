@@ -3,9 +3,9 @@ import { accountHandle, assertCurrent, rethrowAccountChanged, type AccountHandle
 import { withAccount } from "@/lib/device/account-supabase";
 import type { CoachAction } from "@/lib/coach/actions";
 import { editDeferred, type DeferredEdits } from "@/lib/log/deferred-store";
-import { forgetLoggedEntry } from "@/lib/log/delete-entry";
 import { isCompleteEntryRow, serverFields } from "@/lib/log/entry-row";
 import { inEntryTurn } from "@/lib/log/entry-turn";
+import { standInAgain, stoodForMeal, unlogEntry } from "@/lib/log/plan-again";
 import { joinCommit } from "@/lib/log/live-commits";
 import { buildCommitRequest } from "@/lib/log-client";
 import { commitLogEntry } from "@/lib/log-commit-client";
@@ -80,8 +80,9 @@ export async function applyDeleteEntry(action: Extract<CoachAction, { kind: "del
   const h = ctx.account ?? accountHandle(), found = dateOf(action.entryId);
   if (!found) return { status: "failed", reason: "That entry is not on this phone." };
   const wire = await wireOfEntry(h, action.entryId, found.entry);
-  await forgetLoggedEntry(found.date, action.entryId, h);
-  return { status: "applied", token: { kind: "delete_entry", date: found.date, entry: { ...found.entry, tz: ctx.tz }, ...originals(found.entry, wire) } };
+  const stoodFor = wire.slot === "snack" ? undefined : stoodForMeal(getDay(found.date), wire.slot);
+  await unlogEntry(found.date, action.entryId, h);
+  return { status: "applied", token: { kind: "delete_entry", date: found.date, entry: { ...found.entry, tz: ctx.tz }, ...originals(found.entry, wire), ...(stoodFor ? { stoodFor } : {}) } };
 }
 export async function undoDeleteEntry(token: Extract<UndoToken, { kind: "delete_entry" }>): Promise<UndoOutcome> {
   const h = accountHandle(), entry = token.entry;
@@ -102,6 +103,8 @@ export async function undoDeleteEntry(token: Extract<UndoToken, { kind: "delete_
   if (result.status !== "ok" && result.status !== "queued") throw new Error("That entry did not come back.");
   assertCurrent(h);
   addExtra(token.date, { ...entry, id: entryId, at: token.eatenAt, items: (entry.items ?? []).map((item, i) => ({ ...item, id: itemIds[i] })) });
+  // The log is back already: a second try would log it twice.
+  if (token.stoodFor) await standInAgain(h, token.date, token.stoodFor).catch(rethrowAccountChanged);
   return commitNutritionUnchecked(result) ? { nutritionUnchecked: true } : undefined;
 }
 

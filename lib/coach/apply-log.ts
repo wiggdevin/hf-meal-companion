@@ -1,5 +1,5 @@
 "use client";
-import { accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/account";
+import { accountHandle, assertCurrent, rethrowAccountChanged, type AccountHandle } from "@/lib/device/account";
 import type { CoachAction } from "@/lib/coach/actions";
 import { deriveMealTitle, sanitizeMealTitle } from "@/lib/coach/meal-title";
 import { buildCommitRequest } from "@/lib/log-client";
@@ -9,6 +9,7 @@ import { resolveDay } from "@/lib/resolve";
 import { addExtra, loadStore, removeExtra } from "@/lib/store";
 import { isCompleteEntryRow } from "@/lib/log/entry-row";
 import { inEntryTurn } from "@/lib/log/entry-turn";
+import { mealAgain, standInAgain } from "@/lib/log/plan-again";
 import { allOps, getRow } from "@/lib/sync/idb";
 import { priorEntry, replayedEntry, replayId, showStoredEntry, type Row } from "@/lib/coach/replay";
 import { enqueue } from "@/lib/sync/outbox";
@@ -37,7 +38,7 @@ function eatenAtFor(action: LogAction, ctx: ApplyContext): Date | null {
   return dateInZone(now, ctx.tz) === action.date ? now : action.slot === "snack" ? instantAt(action.date, "12:00", ctx.tz) : null;
 }
 
-export async function applyLog(action: LogAction, ctx: ApplyContext): Promise<ApplyResult | AlreadyDone> {
+async function saveLog(action: LogAction, ctx: ApplyContext): Promise<ApplyResult | AlreadyDone> {
   const h = ctx.account ?? accountHandle(), title = action.title ? sanitizeMealTitle(action.title) : deriveMealTitle(action.items);
   if (!title) return { status: "failed", reason: "That meal needs a dish name." };
   const eatenAt = eatenAtFor(action, ctx);
@@ -67,6 +68,13 @@ export async function applyLog(action: LogAction, ctx: ApplyContext): Promise<Ap
     ...(commitNutritionUnchecked(result) ? { nutritionUnchecked: true as const } : {}),
   };
 }
+/** When the same answer deleted a wrong log of this meal, this one stands for the plan now, as that one did. */
+export async function applyLog(action: LogAction, ctx: ApplyContext): Promise<ApplyResult | AlreadyDone> {
+  const done = await saveLog(action, ctx), was = ctx.deleted?.find((d) => d.date === action.date && d.stoodFor?.slot === action.slot)?.stoodFor;
+  // The log is saved, so a slot that changed since only stays as it is.
+  if (done.status === "applied" && was) await standInAgain(ctx.account ?? accountHandle(), action.date, was).catch(rethrowAccountChanged);
+  return done;
+}
 const entryOps = async (h: AccountHandle, entryId: string) => (await allOps(h)).filter((op) => op.entity === "log_entries" && op.entity_id === entryId);
 export async function assertNoQueuedEdit(h: AccountHandle, entryId: string): Promise<void> {
   if ((await entryOps(h, entryId)).some((op) => op.kind === "update")) throw new Error(THEIRS);
@@ -77,11 +85,14 @@ async function madeRev(h: AccountHandle, entryId: string, known: number | null):
   if (known === null && !ops.some((op) => op.kind === "create") && !isCompleteEntryRow(row)) throw new Error("That meal is not ready to undo yet.");
   return made;
 }
-export async function undoLog(token: Extract<UndoToken, { kind: "log_meal" }>): Promise<void> {
+/** `first` runs once it is sure that the log can be taken back. */
+export async function undoLog(token: Extract<UndoToken, { kind: "log_meal" }>, first?: () => Promise<void>): Promise<void> {
   const h = accountHandle();
   await inEntryTurn(h, token.entryId, async () => {
     const baseRev = await madeRev(h, token.entryId, token.baseRev);
+    await first?.();
     await enqueue(h, { op_id: crypto.randomUUID(), entity: "log_entries", entity_id: token.entryId, kind: "delete", base_rev: baseRev, payload: {}, client_ts: new Date().toISOString(), exact_rev: true });
-    assertCurrent(h); removeExtra(token.date, token.entryId);
+    assertCurrent(h); const slot = loadStore().days?.[token.date]?.extras?.find((e) => e.id === token.entryId)?.slot;
+    removeExtra(token.date, token.entryId); await mealAgain(h, token.date, slot);
   });
 }

@@ -5,6 +5,7 @@ import { HttpError } from "@/lib/server/auth";
 import { isRecord } from "@/lib/server/coach-helpers";
 import { fetchAllRows } from "@/lib/server/paged-read";
 import { groundedCoachActionSchema, type CoachAction } from "@/lib/coach/actions";
+import type { MemoryOp } from "@/lib/coach/account-memory";
 import { MEMORY_MESSAGES, renderPendingDraft, type HistoryMessage } from "@/lib/coach/history";
 import { askedLine } from "@/lib/coach/blocks/show-card";
 import type { ComposedMeal } from "@/lib/coach/compose";
@@ -12,6 +13,9 @@ import type { Intent } from "@/lib/coach/intent";
 import { wordsOf } from "@/lib/coach/source";
 import type { CoachSuggestion, CoachTurnResponse } from "@/lib/coach/types";
 import { messageProvenance, toMessageView } from "@/lib/coach/message-view";
+import { calendarEventsLine } from "@/lib/coach/blocks/calendar-events";
+import { postDraftLine } from "@/lib/coach/blocks/post-draft";
+import { productsLine } from "@/lib/coach/blocks/products";
 import { logDraftBlockV1Schema, type LogDraftBlockV1 } from "@/lib/coach/ui-blocks";
 import { parseRulesStamp, type RulesStamp } from "@/lib/foods/world/rules-stamp";
 import { BY_APP } from "@/lib/provenance";
@@ -172,7 +176,8 @@ export async function threadHistory(
   const refused = new Set(sorted.flatMap((r) => r.deflected === true ? [r.seq - 1, r.seq] : []));
   const messages = sorted.map((r) => {
     const asked = isRecord(r.tool_calls) ? askedLine(r.tool_calls.blocks) : null;
-    return { role: r.role, content: r.content, actions: replayActions(r.tool_calls), ...(asked ? { asked } : {}),
+    const card = isRecord(r.tool_calls) ? calendarEventsLine(r.tool_calls.blocks) ?? postDraftLine(r.tool_calls.blocks) ?? productsLine(r.tool_calls.blocks) : null;
+    return { role: r.role, content: r.content, actions: replayActions(r.tool_calls), ...(asked ? { asked } : {}), ...(card ? { card } : {}),
       ...(refused.has(r.seq) ? { refused: true as const } : {}) };
   });
   return { summary: (thread.data as { summary?: string | null } | null)?.summary ?? null,
@@ -252,23 +257,27 @@ export async function searchChatThreads(client: SupabaseClient, userId: string, 
   }
   return results.slice(0, SEARCH_THREAD_LIMIT);
 }
-/** Saves one turn atomically via service-role `coach_save_turn` RPC with caller-verified `user_id`. */
+/** Saves one turn atomically via service-role `coach_save_turn` RPC with caller-verified `user_id`.
+ *  With `facts`, the same transaction stores them and writes on the last row's `tool_calls.memory` what became of each. */
 export async function persist(
   _client: SupabaseClient, threadId: string, rows: MessageRow[], newThreadTitle: string | null,
-  summary: string | null | undefined, kind: "chat" | "plan", admin: SupabaseClient,
+  summary: string | null | undefined, kind: "chat" | "plan", admin: SupabaseClient, facts: readonly MemoryOp[] = [],
 ): Promise<MessageRow[]> {
   const unanchored = rows.some((row, at) => row.role !== "user"
     && !rows.slice(0, at).some((u) => u.role === "user" && u.thread_id === row.thread_id && u.user_id === row.user_id));
   if (unanchored) throw new HttpError(500, "internal", "Could not save the turn.");
-  const { data, error } = await admin.rpc("coach_save_turn", {
+  const turn = {
     p_user_id: rows[0].user_id, p_thread_id: threadId, p_kind: kind,
     p_new_title: newThreadTitle === null ? null : newThreadTitle.slice(0, 80),
     p_rows: rows, p_summary: summary ?? null,
-  });
+  };
+  const { data, error } = facts.length ? await admin.rpc("coach_save_turn_memory", { ...turn, p_ops: facts }) : await admin.rpc("coach_save_turn", turn);
   if (error) throw saveError(error, newThreadTitle !== null);
-  const seqs = new Map(((data ?? []) as { id: string; seq: number }[]).map((s) => [s.id, s.seq]));
+  const { rows: saved, memory } = (facts.length ? data ?? {} : { rows: data }) as { rows?: unknown; memory?: unknown };
+  const seqs = new Map(((saved ?? []) as { id: string; seq: number }[]).map((s) => [s.id, s.seq]));
   if (rows.some((r) => typeof seqs.get(r.id) !== "number")) throw new HttpError(500, "internal", "Could not save the turn.");
-  return rows.map((r) => ({ ...r, seq: seqs.get(r.id) as number }));
+  return rows.map((r, i) => ({ ...r, seq: seqs.get(r.id) as number,
+    ...(Array.isArray(memory) && i === rows.length - 1 ? { tool_calls: { ...(r.tool_calls as object), memory } } : {}) }));
 }
 function saveError(error: { message?: string }, newThread: boolean): HttpError {
   const msg = error.message ?? "";
