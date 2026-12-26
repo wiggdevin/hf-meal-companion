@@ -2,12 +2,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { grantAccess, listGrants, mayView } from "@/lib/server/household/grants";
-import { acceptInvitation, inviteMember, readHousehold, startHousehold } from "@/lib/server/household/members";
+import { acceptInvitation, householdIdOf, inviteMember, readHousehold, startHousehold } from "@/lib/server/household/members";
 import { leaveHousehold, removeMember, revokeAccess, withdrawInvitation } from "@/lib/server/household/revoke";
 
 /** Fails the test on any use. */
 const untouched = new Proxy({}, { get: (_, name) => { throw new Error(`queried: ${String(name)}`); } }) as SupabaseClient;
 const CALLS: [string, (admin: SupabaseClient) => Promise<unknown>][] = [
+  ["householdIdOf", (d) => householdIdOf(d, "a")],
   ["startHousehold", (d) => startHousehold(d, "a")], ["readHousehold", (d) => readHousehold(d, "a")],
   ["inviteMember", (d) => inviteMember(d, "a", "b@example.test")], ["acceptInvitation", (d) => acceptInvitation(d, "b", "secret")],
   ["grantAccess", (d) => grantAccess(d, "a", "b", "meal_plan")], ["listGrants", (d) => listGrants(d, "a")],
@@ -40,12 +41,13 @@ describe("membership on", () => {
     expect(`${error!.message}${error!.stack}${JSON.stringify(error)}${JSON.stringify(error!.cause)}`).not.toContain("marker-7f3a");
   });
 
-  it("refuses a kind that cannot be shared, sharing with oneself and a malformed address before any query", async () => {
+  it("refuses a kind that cannot be shared, sharing with oneself, a malformed address and an empty secret before any query", async () => {
     for (const kind of ["health", "messages", "spending"]) {
       expect(await mayView(untouched, "b", "a", kind as "meal_plan")).toBe(false);
       await expect(grantAccess(untouched, "a", "b", kind as "meal_plan")).rejects.toMatchObject({ status: 400 });
     }
     await expect(grantAccess(untouched, "a", "a", "meal_plan")).rejects.toMatchObject({ status: 400 });
     await expect(inviteMember(untouched, "a", "nobody")).rejects.toMatchObject({ status: 400 });
+    await expect(acceptInvitation(untouched, "b", "")).rejects.toMatchObject({ code: "invite_unusable" });
   });
 });

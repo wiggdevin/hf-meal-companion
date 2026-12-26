@@ -42,6 +42,7 @@ const hashOf = (secret: string, email: string) => createHash("sha256").update(`$
 
 /** The household the account is in now, or null. */
 export async function householdIdOf(admin: SupabaseClient, userId: string): Promise<string | null> {
+  assertMembershipOn();
   const { data, error } = await admin.from("household_members").select("household_id").eq("user_id", userId).maybeSingle();
   if (error) throw householdFailed("read", error);
   return data?.household_id ?? null;
@@ -102,7 +103,10 @@ export async function acceptInvitation(
   admin: SupabaseClient, userId: string, secret: string, seats: number = HOUSEHOLD_SEATS,
 ): Promise<void> {
   assertMembershipOn();
+  if (!secret) throw unusable();
   const account = await admin.auth.admin.getUserById(userId);
+  // Deleted a moment ago, while its session still counts.
+  if (account.error?.code === "user_not_found" || account.error?.status === 404) throw unusable();
   if (account.error) throw householdFailed("account read", account.error);
   const { email, email_confirmed_at: confirmed } = account.data.user;
   if (!email || !confirmed) throw unusable();
