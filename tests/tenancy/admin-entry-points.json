@@ -155,6 +155,10 @@
     "test": "tests/tenancy/admin-onboarding-extract.test.ts",
     "via": "@/app/api/onboarding/extract/route"
   },
+  "app/api/ops/v1/commerce/route.ts": {
+    "test": "tests/tenancy/admin-ops-commerce.test.ts",
+    "via": "@/app/api/ops/v1/commerce/route"
+  },
   "app/api/ops/v1/releases/current/route.ts": {
     "test": "tests/tenancy/admin-ops-release.test.ts",
     "via": "@/app/api/ops/v1/releases/current/route"
