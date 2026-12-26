@@ -134,7 +134,8 @@ describe("two people on one phone", () => {
       let go!: () => void; const held = new Promise<void>((ok) => { go = ok; }), { sent, calls } = server(), answer = globalThis.fetch;
       vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) => { if (hold === "upload" && String(args[0]).includes("signed.local")) await held; return answer(...args); });
       if (hold === "photo") media.thumbnail.mockImplementationOnce(async () => { await held; return "https://storage.test/a.jpg"; });
-      await show(block({ id: hold })); await tap("Publish"); unbindAccount(); bindAccount(UI_USER_2); await act(async () => { go(); }); await screen.findByRole("alert");
+      media.thumbnail.mockClear(); await show(block({ id: hold })); await tap("Publish");
+      await waitFor(() => expect(hold === "photo" ? media.thumbnail.mock.calls : calls("upload-url", "POST")).not.toHaveLength(0)); unbindAccount(); bindAccount(UI_USER_2); await act(async () => { go(); }); await screen.findByRole("alert");
       expect(sent).toHaveLength(0); expect(calls("upload-url", "POST")).toHaveLength(hold === "photo" ? 0 : 1); cleanup(); unbindAccount(); bindAccount(UI_USER_1);
     }
     const { sent } = server(); await show(block({ id: "open", photos: [] })); unbindAccount(); bindAccount(UI_USER_2); await tap("Publish"); await screen.findByRole("alert"); expect(sent).toHaveLength(0);

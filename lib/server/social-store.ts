@@ -133,7 +133,7 @@ export type FeedQuery = {
 export type CreatePostInput = {
   kind: PostKind; caption: string; mediaPath?: string | null; posterPath?: string | null; mimeType?: string | null;
   durationSec?: number | null; previewFramesBase64?: string[]; tribe: Tribe; city?: string | null;
-  tags?: string[]; recipePayload?: RecipePayload | null; mealCostCents?: number | null;
+  tags?: string[]; recipePayload?: RecipePayload | null; mealCostCents?: number | null; requestId?: string;
 };
 export type PublishedPostCreator = { handle: string; displayName: string };
 export type PostInteractionInput = | { action: "like" | "unlike" | "follow" | "unfollow" | "not_interested" | "block" }
@@ -332,6 +332,10 @@ async function refusePublishedMedia(
   if (used.some((rows) => ((rows ?? []) as unknown[]).length)) {
     throw new HttpError(400, "media_already_posted", "That photo or video is already in a post. Upload it again.");
   }
+}
+/** The files that came with a request whose post is there already. One that a post or the profile picture uses stays. */
+async function removeSpareUploads(admin: SupabaseClient, authorId: string, avatar: string | null | undefined, paths: readonly string[]): Promise<void> {
+  await removeQuarantinedMedia(admin, await Promise.all(paths.map((path) => refusePublishedMedia(admin, authorId, avatar, [path]).then(() => path, () => null))));
 }
 export async function removeQuarantinedMedia(admin: SupabaseClient, paths: readonly (string | null | undefined)[]): Promise<void> {
   const clean = uniq(paths);
@@ -834,6 +838,10 @@ export async function loadProfileByHandle(admin: SupabaseClient, viewerProfileId
     { cache: optInCache, prehydratedProfiles: profilesMap, authorProfileId: row.public_profile_id });
   return { profile, posts };
 }
+const CREATE_NS = "6a0c1f52-7d8e-4c39-b1a4-2f9e5d7c8b10";
+/** A repeated request gets the same row id, so it finds the first row and adds no second one. */
+export const createId = async (kind: "club" | "challenge" | "post", profileId: string, requestId?: string): Promise<string> =>
+  requestId ? uuidV5(CREATE_NS, `${kind}:${profileId}:${requestId}`) : randomUUID();
 export async function createPublishedPost(
   admin: SupabaseClient, ctx: AdultSocialContext & { publicProfileId: string; profile: SocialProfilePublic }, input: CreatePostInput,
 ): Promise<SocialPostView> {
@@ -843,7 +851,29 @@ export async function createPublishedPost(
   if ((input.kind === "photo" || input.kind === "video") && !mediaPath) {
     throw new HttpError(400, "media_required", "Photo and video posts require uploaded media.");
   }
-  const postId = randomUUID();
+  const postId = await createId("post", authorId, input.requestId);
+  const viewOf = async (row: SocialPostDbRow): Promise<SocialPostView> => {
+    try {
+      const [hydrated] = await hydratePosts(admin, [row], authorId, { signMedia: true, cache: createOptInCache([ctx.userId]) });
+      if (hydrated) return hydrated;
+    } catch (error) {
+      console.error("published post could not be re-read; answering from the stored row", { error: errMsg(error) });
+    }
+    return (await attachSignedUrls(admin, [buildPostShell(row, ctx.profile, emptyCounts())], new Map([[row.id, row]])))[0];
+  };
+  const savedRow = async () => await mustData(soc(admin, "posts").select(POST_COLS).eq("id", postId).eq("author_profile_id", authorId).maybeSingle(),
+    "Could not check for an earlier request.") as SocialPostDbRow | null;
+  const answerWith = async (row: SocialPostDbRow): Promise<SocialPostView> => {
+    if (row.status === "removed") throw new HttpError(409, "post_removed", "That post was taken down. Publish again to post it anew.");
+    if (row.status === "rejected") throw new HttpError(409, "post_moderated", "That post was removed by moderation.");
+    return viewOf(row);
+  };
+  const saved = input.requestId ? await savedRow() : null;
+  if (saved) {
+    // Each press uploads the photo again, as it came from the phone. No post shows that one.
+    await removeSpareUploads(admin, authorId, ctx.profileRow?.avatar_path, uniq([mediaPath, posterPath]));
+    return answerWith(saved);
+  }
   let insertedRow: SocialPostDbRow;
   // Only files this request took in are cleaned up: until then the name can belong to a published post or another request.
   const taken: string[] = [];
@@ -886,26 +916,29 @@ export async function createPublishedPost(
       kind: "post", userId: ctx.userId,});
     const mediaMod = frames.length ? await runAuditedModeration(admin, "media", postId, () =>
           moderateSocialMedia({ images: frames, caption: input.caption, isAdultUser: true, userId: ctx.userId })) : textMod;
-    insertedRow = (await mustSingleRow(soc(admin, "posts").insert({
+    const { data, error } = await soc(admin, "posts").insert({
       id: postId, author_profile_id: authorId, kind: input.kind, caption: input.caption.trim(), media_path: mediaPath,
       poster_path: posterPath, mime_type: input.mimeType ?? null,
       duration_sec: typeof input.durationSec === "number" ? Math.round(input.durationSec) : null, tribe: input.tribe,
       city: input.city ? input.city.trim().slice(0, 60) || null : null, tags: normalizeSocialTags(input.tags),
       recipe_payload: rp ?? null, meal_cost_cents: typeof input.mealCostCents === "number" ? Math.round(input.mealCostCents) : null,
       status: "published", spectrum_score: Math.min(textMod.spectrumScore, mediaMod.spectrumScore),
-    }).select(POST_COLS).single(), "Could not publish post.")) as unknown as SocialPostDbRow;
+    }).select(POST_COLS).single();
+    if (error || !data) {
+      // The post can be there: another request with this id was first, or the database saved it and its answer was lost.
+      const row = await savedRow().catch((cause: unknown) => { taken.length = 0; throw cause; });
+      // Without a code from the database, the post can still arrive. The nightly sweep takes files that no post shows, but nothing brings back the photo of a post.
+      if (!row && !error?.code) taken.length = 0;
+      if (!row) throw fail503("Could not publish post.");
+      await removeQuarantinedMedia(admin, taken.splice(0).filter((path) => path !== row.media_path && path !== row.poster_path));
+      return await answerWith(row);
+    }
+    insertedRow = data as unknown as SocialPostDbRow;
   } catch (err) {
     await removeQuarantinedMedia(admin, taken);
     throw err;
   }
-  try {
-    const [hydrated] = await hydratePosts(admin, [insertedRow], authorId, { signMedia: true, cache: createOptInCache([ctx.userId]) });
-    if (hydrated) return hydrated;
-  } catch (error) {
-    console.error("published post could not be re-read; answering from the stored row", { error: errMsg(error) });
-  }
-  const shell = [buildPostShell(insertedRow, ctx.profile, emptyCounts())];
-  return (await attachSignedUrls(admin, shell, new Map([[insertedRow.id, insertedRow]])))[0];
+  return viewOf(insertedRow);
 }
 export async function withdrawOwnPost(
   admin: SupabaseClient, userId: string, postId: string,
