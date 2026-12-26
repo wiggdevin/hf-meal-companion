@@ -1,0 +1,90 @@
+# The coach's memory of a person
+
+Owner's decision, 2026-12-24: build it. Every person gets one memory that all chats use. It learns
+from what they say and from patterns in their logs, it shows what it keeps, and it asks before it
+keeps a fact about health or about another person. This replaces the design that was cut from
+phase 11 (`phase-11-conversations-memory.md` section 2); the last section says how each lesson of
+that cut is met.
+
+## What a person sees
+
+- **In a chat.** They say "I never eat breakfast on Fridays". The coach answers, and under the
+  answer stands one line: *Remembered: No breakfast on Fridays · Undo*.
+- **A fact about health or another person.** The line asks first: *Shall I remember this? "Has
+  asthma"* with **Remember** and **No**. Nothing is stored before the tap.
+- **A change.** "I train at noon now" replaces "Trains at 6 am". Undo brings the older fact back.
+- **"Forget that I train at noon"** removes it, with Undo. "What do you know about me?" lists it.
+- **Settings › What your coach knows.** Every fact with its date and where it came from. Edit,
+  delete, add one, delete all, and an off switch.
+- **Patterns.** "You usually skip breakfast on Fridays" stands apart as a guess, with **Keep** and
+  **Not right**. A pattern that was turned down is not offered again.
+
+## Rules
+
+1. **A memory never decides what is safe to eat.** Allergies, intolerances and diet rules are never
+   stored here: the coach sends the person to their food rules. This is a refusal, not a question: the
+   word list of `lib/coach/account-memory.ts` stands before every write (a turn, a tap on Remember,
+   Settings, Keep). Nothing in `lib/policy` or in the reply check reads the memory, so a fact cannot
+   loosen or replace a rule.
+2. **It never holds a number the app already owns**: calories, macros, body weight. Those live in the
+   target revision and the profile.
+3. **It keeps only what the person said.** The model must quote the words it learned from, and the
+   server keeps the fact only when those words are in the message of this turn and the fact shares a
+   word with them. This check does not depend on the model.
+4. **It is data, never an instruction.** One line of at most 140 characters, no links, no control
+   or invisible characters, and no order to the coach ("ignore the food rules", "you must …").
+5. **Ask first** when the model marks the fact as health or people, or when a word list finds it in
+   the fact or the quote. Either one is enough.
+6. **What is shown is what is stored.** The database writes on the coach's message what became of
+   each fact and in which words, in the same transaction. The line in the chat is built from that,
+   not from the model.
+7. **Off means off.** With the switch off, the coach neither reads nor writes facts. The facts stay
+   until the person deletes them.
+8. At most 60 facts, 3 new ones in a turn. When it is full, the coach says so; it drops nothing by
+   itself.
+
+## Storage (`supabase/migrations/20270128090000_coach_memories.sql`)
+
+`coach_memories(user_id, id, topic, body, basis, pattern_key, dismissed, previous, learned_at, rev)`:
+one row a fact. A replacement updates the row and keeps the older words in `previous`, for one Undo.
+Delete removes the row, with the older words; a confirmed pattern keeps its key and no words. To undo
+a removal, the same fact is added again. `coach_memory_settings(user_id, learning)` is the switch.
+
+The owner may read both. Every write goes through the server and `coach_memory_write`: one lock an
+account, idempotent by id, a stale `rev` changes nothing, the same words never twice.
+`coach_save_turn_memory` saves a turn and its facts together: a fact that fails costs no turn, and a
+turn that fails keeps no fact.
+
+Patterns are computed from the logs when they are read, by plain code, and are never stored as
+guesses. A row exists only after **Keep** or **Not right**; the second holds the key and no words.
+
+## Slices
+
+1. Storage (this file and the migration). **The migration must reach production before slice 2 merges.**
+2. The word list and the route: read, add, edit, delete, delete all, off switch.
+3. The coach reads the memory; the privacy notice and `docs/ai-data-handling.md` say so.
+4. The Settings page.
+5. The coach learns: the quote check, the line in the chat, Undo, ask first, forget. The per-chat
+   `memory` of today ends here. The check of a meal log after the reply rewrites `tool_calls`
+   (`startPersistedCoachSanity`), so the turn must hand it the saved ones, with `memory`.
+6. Patterns from the logs.
+
+Settings comes before learning, so that no fact is stored before a person can see and delete it.
+
+## Privacy
+
+The facts are sent to the coach's model with each question while the switch is on, under the same
+provider terms as the rest of the day context (`docs/ai-data-handling.md`). They are in the nightly
+backup, they go with the account, and a connected app cannot read them. A delete in Settings does not
+change what a chat already shows: deleting the chat does.
+
+## The lessons of phase 11
+
+| Lesson | How it is met |
+|---|---|
+| Replace, dedupe and cap are several writes that could half fail | One row a fact and one function under one lock |
+| A citation needs a trigger with rights that no user has | No citation: a fact has a date and a basis |
+| The Save card had no client to show it | The line is a chat block with its own component, in the same slice as the write |
+| A guarantee must not rest on the model | Rules 1, 3, 4 and 6 are code |
+| A judge that is down must refuse | The word list needs no service; it is local |
+| A stale goal can read as true | Each fact goes to the model with its date, and targets are never in it |

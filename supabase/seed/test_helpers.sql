@@ -89,6 +89,7 @@ begin
     'shopping_pantry', 'shopping_periods',
     'care_points_ledger', 'care_inventory', 'care_equipped', 'care_purchase_receipts',
     'care_accolades', 'care_messages',
+    'coach_memories', 'coach_memory_settings',
     'taste_chip_holds', 'taste_chip_receipts', 'taste_dislike_removals',
     'food_signal_events', 'onboarding_events', 'coach_intent_events', 'client_timings', 'feedback',
     'favorites_catalog_recipes', 'food_allergen_evidence', 'food_facets',
