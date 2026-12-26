@@ -1,5 +1,5 @@
 /** Final-step settlement: parallel reply scan, grounding, policy/skip/scope gates, and one-shot correction checks. */
-import { actionsInScope, scopeDropNotice } from "@/lib/coach/scope";
+import { actionsInScope, SCOPE_DROP_NOTICE } from "@/lib/coach/scope";
 import { claimsListMark, hasMismatchedListConfirmation, withoutListMarkConfirmations, withoutListMarkMirrors }
   from "@/lib/coach/list-mark-confirmation";
 import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
@@ -38,8 +38,7 @@ export async function settleFinalStep(
   let scopeDropped: string | null = null;
   if (req.scope && finalStep.actions) {
     const kept = actionsInScope(finalStep.actions, req.scope);
-    const dropped = finalStep.actions.filter((a) => !kept.includes(a));
-    if (dropped.length) scopeDropped = scopeDropNotice(req.scope, dropped.map((a) => a.kind));
+    if (kept.length < finalStep.actions.length) scopeDropped = SCOPE_DROP_NOTICE;
     finalStep.actions = kept;
   }
   if (round < TURN_LIMITS.maxToolCalls && needsRefusalCorrection({

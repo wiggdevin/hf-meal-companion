@@ -6,7 +6,7 @@ import { buildToolSpec } from "@/lib/coach/prompt";
 import { COACH_REGISTRY, lookupTool, REGISTRY, TOOL_NAMES } from "@/lib/coach/registry";
 import { actionsInScope, allowedKinds, scopeDate, scopeGuidance, scopeSlot } from "@/lib/coach/scope";
 import { coachConfirmRequest, type TasteChipsProposal } from "@/lib/coach/taste-chips-card";
-import { coachTurnRequestSchema, SLOT_IDS, threadKindFor, type CoachScope, type CoachTurnResponse } from "@/lib/coach/types";
+import { COACH_PAGES, coachTurnRequestSchema, SLOT_IDS, threadKindFor, type CoachScope, type CoachTurnResponse } from "@/lib/coach/types";
 import { tasteConfirmRequestSchema } from "@/lib/profile/taste-confirm";
 import { performUndo, toUndoView, type UndoRow } from "@/lib/server/coach-undo";
 import { hasUnloggedMeal } from "@/lib/server/coach-unlogged-meal";
@@ -115,12 +115,8 @@ describe("coach turn types and scope", () => {
     for (const over of badScopes) expectReq(over, false);
     expect([parses({ ...history, scope: today }), parses({ ...history, scope: { kind: "global" } })]).toEqual([true, true]);
     expect([allowedKinds(undefined), allowedKinds({ kind: "global" })]).toEqual([null, null]);
-    const pageFoods = allowedKinds({ kind: "page", page: "foods" });
-    expect([pageFoods?.has("add_to_avoid"), pageFoods?.has("log_meal"),
-      allowedKinds({ kind: "page", page: "body" })?.has("log_weight"),
-      allowedKinds({ kind: "page", page: "settings" })?.has("set_targets"),
-      allowedKinds(today)?.has("log_water"), allowedKinds(today)?.has("update_profile")])
-      .toEqual([true, false, true, true, true, false]);
+    for (const page of COACH_PAGES) expect(allowedKinds({ kind: "page", page }), page).toBeNull();
+    expect([allowedKinds(card)?.has("log_meal"), allowedKinds(card)?.has("log_water")]).toEqual([true, false]);
     const actions = [
       { kind: "set_slot_item", slot: "meal-2", date: "2026-10-04" },
       { kind: "set_slot_item", slot: "meal-3", date: "2026-10-04" },
@@ -130,7 +126,7 @@ describe("coach turn types and scope", () => {
     ] as const;
     expect(actionsInScope(actions, card).map((a) => `${a.kind}:${"slot" in a ? a.slot : ""}`))
       .toEqual(["set_slot_item:meal-2", "log_meal:meal-2"]);
-    expect(actionsInScope(actions, undefined)).toHaveLength(actions.length);
+    for (const scope of [undefined, today, { kind: "page", page: "foods" } as const]) expect(actionsInScope(actions, scope)).toHaveLength(actions.length);
     const req = { ...base, now: "2026-10-06T15:00:00Z", tz: "UTC", scope: card };
     expect(accountClock(req, 0)).toEqual({ now: "2026-10-06T15:00:00.000Z", tz: "UTC", date: "2026-10-04" });
     expect([accountClock({ ...req, scope: { kind: "global" } }, 0).date,
@@ -140,7 +136,7 @@ describe("coach turn types and scope", () => {
       .toEqual(["2026-10-06", null, "meal-2", "meal-2", null, "plan", "chat", "chat"]);
     expect([scopeGuidance(undefined), scopeGuidance({ kind: "global" })]).toEqual([[], []]);
     expect(scopeGuidance(card)[0]).toContain("meal-2 meal card for 2026-10-04");
-    expect(scopeGuidance({ kind: "page", page: "foods" })[0]).toContain("Foods");
+    for (const page of COACH_PAGES) expect(scopeGuidance({ kind: "page", page })[0]).toContain("Every action you have works from this page");
   });
 });
 
