@@ -5,6 +5,7 @@ import Sheet from "@/components/Sheet";
 import StepFoods from "@/components/shopping/flow/StepFoods";
 import StepReady from "@/components/shopping/flow/StepReady";
 import StepStore from "@/components/shopping/flow/StepStore";
+import { useAverageCost } from "@/components/shopping/flow/useAverageCost";
 import { useKrogerCart, type CartPort } from "@/components/shopping/flow/useKrogerCart";
 import { useStoreSearch } from "@/components/shopping/flow/useStoreSearch";
 import { errMsg } from "@/components/shopping/shared";
@@ -12,6 +13,7 @@ import Button from "@/components/ui/Button";
 import Notice from "@/components/ui/Notice";
 import { spring } from "@/lib/design/motion";
 import { assertCurrent, type AccountHandle } from "@/lib/device/account";
+import type { readAverage } from "@/lib/shopping/average/client";
 import type { Aisle } from "@/lib/foods/aisle";
 import { addDays } from "@/lib/recipes-hub/put-in-meal";
 import type { PlaceStore, ShoppingDraft } from "@/lib/shopping/contracts";
@@ -49,7 +51,7 @@ export type WeekFlowProps = {
   onClose: () => void;
   /** True when this app is connected to Kroger. */
   kroger?: boolean;
-  read?: typeof readWeek; places?: PlacesPort; ports?: SavePorts; cartPort?: CartPort;
+  read?: typeof readWeek; places?: PlacesPort; ports?: SavePorts; cartPort?: CartPort; average?: typeof readAverage;
 };
 /** One press of "Make my list". A second try sends exactly this again, so no food is saved twice or in two shapes. */
 type Attempt = { rows: WeekPick[]; at: PlaceStore | null; draft: ShoppingDraft };
@@ -69,7 +71,7 @@ type Chosen = { id: string; name: string; lat: number | null; lon: number | null
 
 /** One sheet for the whole shop. Its steps take each other's place: nothing ever opens on top of it. */
 export default function WeekFlow({ account, country, today, start, periodId, draft, lines, store, stores, overrides,
-  later = NONE, loaded = true, onStoreForLines, onRecheck, onSaved, onClose, kroger = false, read = readWeek, places, ports, cartPort }: WeekFlowProps) {
+  later = NONE, loaded = true, onStoreForLines, onRecheck, onSaved, onClose, kroger = false, read = readWeek, places, ports, cartPort, average }: WeekFlowProps) {
   const reduce = useReducedMotion(), body = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState<WeekStep>(start), [days, setDays] = useState(7), [people, setPeople] = useState(draft.people);
   const [known, setKnown] = useState<WeekKnown | null>(null), [plan, setPlan] = useState<{ days: number; parts: PlannedPart[] } | null>(null);
@@ -270,6 +272,9 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
   const spot = kroger && step === "ready" && periodId && names.length && chosen?.lat != null && chosen.lon !== null && krogerBanner(chosen.name)
     ? { periodId, lat: chosen.lat, lon: chosen.lon } : null;
   const cart = useKrogerCart(account, spot, amounts, cartPort), toCart = cart.picked.length;
+  // Averages are published for the United States only. A store with its own prices needs none.
+  const cost = useAverageCost(account, step === "ready" && periodId && names.length && shopCountry === "US" && cart.phase.kind === "none"
+    ? { periodId, at: chosen?.lat != null && chosen.lon !== null ? { lat: chosen.lat, lon: chosen.lon } : null } : null, amounts, average);
   const some = left !== null && left.rows.length < left.of;
   const foodsFooter = <div className="flex items-center justify-between gap-3">
     <span className="text-body font-semibold tabular-nums text-charcoal" aria-live="polite">{picks.length} {picks.length === 1 ? "food" : "foods"}</span>
@@ -320,7 +325,7 @@ export default function WeekFlow({ account, country, today, start, periodId, dra
           onPick={(id) => { setWanted(id); setFull(false); setProblem(null); setGone(null); }} onForget={forget} gone={gone} busy={busy}
           onLocate={search.locate} onFind={search.find} onAsk={search.ask} />}
         {step === "ready" && <StepReady count={names.length} country={shopCountry} store={chosen} check={check.state} text={clear.join("\n")} held={held}
-          onCheck={checkAgain} cart={cart} onChangeStore={() => go("store", !chosen)} />}
+          onCheck={checkAgain} cart={cart} cost={cost} onChangeStore={() => go("store", !chosen)} />}
       </motion.div>}
     </div>
   </Sheet>;

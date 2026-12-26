@@ -4,7 +4,7 @@ import { expectHttpError } from "./_helpers";
 vi.mock("server-only", () => ({}));
 const limiter = vi.hoisted(() => ({ enforce: vi.fn() }));
 vi.mock("@/lib/server/ratelimit", () => ({ enforceRateLimit: limiter.enforce }));
-const { geocodePlace, nearbyStores, placesUserAgent, geocodeUrl, PLACES_UNAVAILABLE_MESSAGE, PlacesCache,
+const { geocodePlace, nearbyStores, usStateAt, placesUserAgent, geocodeUrl, PLACES_UNAVAILABLE_MESSAGE, PlacesCache,
   storesFrom, storesQuery, BIG_BOX, FULL_STORES_FIRST, STORE_MAX, OVERPASS_OUT_MAX } = await import("@/lib/server/places");
 const [ENV, AREA, EARLY] = [{ VERCEL_PROJECT_PRODUCTION_URL: "meals.example.app" }, "Mission District San Francisco", () => 2_000_000];
 const HIT = [{ lat: "37.759865", lon: "-122.414798",
@@ -37,6 +37,22 @@ beforeEach(() => {
   });
 });
 afterEach(() => { vi.restoreAllMocks(); });
+describe("usStateAt", () => {
+  const at = (o: Parameters<typeof usStateAt>[2], lat = 39.7401, lon = -104.9851) => usStateAt(lat, lon, { env: ENV, now: EARLY, ...o });
+  const hit = (country_code?: string, iso?: string) => ({ address: { country_code, "ISO3166-2-lvl4": iso } });
+  it("asks for the state only, with a rounded point, and once for the same place", async () => {
+    const fetch = resFetch(hit("us", "US-CO")), cache = new PlacesCache();
+    expect([await at({ fetch, cache }), await at({ fetch, cache }, 39.7399)]).toEqual(["CO", "CO"]); expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = fetch.mock.calls[0] as [string, RequestInit], p = new URL(url);
+    expect([p.origin + p.pathname, p.searchParams.get("lat"), p.searchParams.get("lon"), p.searchParams.get("zoom"), (init.headers as Record<string, string>)["user-agent"]])
+      .toEqual(["https://nominatim.openstreetmap.org/reverse", "39.74", "-104.99", "5", placesUserAgent(ENV)]);
+    expect(limiter.enforce).toHaveBeenCalledWith("places:nominatim", 1, 2);
+  });
+  it.each([[hit("ca", "CA-ON"), "outside"], [hit("us"), null], [hit("us", "US-CO-1"), null], [hit(), null], [{ error: "Unable to geocode" }, null]])("%j is %s", async (body, state) => expect(await at({ fetch: resFetch(body) })).toBe(state));
+  it("refuses a point that is none, and says when the map does not answer", async () => {
+    const unused = vi.fn(); await expectHttpError(at({ fetch: unused }, 91), 400, "bad_request"); expect(unused).not.toHaveBeenCalled(); await expectUnavail(at({ fetch: resFetch({}, 500) }));
+  });
+});
 describe("User-Agent and geocodePlace", () => {
   it("normalizes app User-Agent, returns null when invalid, and refuses both calls with no UA", async () => {
     expect([placesUserAgent(ENV), placesUserAgent({ VERCEL_PROJECT_PRODUCTION_URL: "https://meals.example.app/" })])

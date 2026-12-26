@@ -490,3 +490,5 @@ export function mayBeThatSort(label: readonly string[], name: string): boolean {
   const other = (kind: ReadonlySet<string>) => sorts.some((w) => kind.has(w)) && label.some((w) => kind.has(w) && !sorts.includes(w));
   return sorts.every((w) => SORT.has(w) || COLOR.has(w)) && !OWN_NAME.test(said.join(" ")) && !other(COLOR) && !other(SORT) && !label.some((w) => FOOD.has(w) && !SORT.has(w) && !GROUP.has(w) && w !== head);
 }
+/** The label names a sort that the list does not: "Acorn Squash" for "Squash". On a shelf the person sees it. In a price it would stand for every sort. */
+export const namesOtherSort = (want: Wanted, label: string): boolean => wordsOf(label).some((w) => (SORT.has(w) || COLOR.has(w)) && !want.said.includes(w));
