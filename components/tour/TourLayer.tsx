@@ -1,12 +1,15 @@
 "use client";
 
-import { Component, type ReactNode } from "react";
+import { Component, lazy, Suspense, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, MotionConfig } from "motion/react";
-import AppTour, { type TourCloseReason } from "@/components/tour/AppTour";
+import type { TourCloseReason } from "@/components/tour/AppTour";
 import { useMascot } from "@/components/today/island/well-pet";
 import { useCompanionShown } from "@/lib/today/companion-visibility";
 import { COMPANION_UI_ENABLED } from "@/lib/today/companion-ui";
+
+/** Loaded when it opens: most visits never do. When it does not load, the boundary closes it. */
+const AppTour = lazy(() => import("@/components/tour/AppTour"));
 
 class TourBoundary extends Component<{ onError: () => void; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -25,7 +28,7 @@ export default function TourLayer({ opening, onClose }: {
   if (typeof document === "undefined") return null;
   return createPortal(<MotionConfig reducedMotion="user"><AnimatePresence>
     {opening && <TourBoundary key={opening.seq} onError={() => onClose("error")}>
-      <AppTour origin={opening.origin} returnFocusTo={opening.returnFocusTo} mascot={mascot} guide={guide} onClose={onClose} />
+      <Suspense fallback={null}><AppTour origin={opening.origin} returnFocusTo={opening.returnFocusTo} mascot={mascot} guide={guide} onClose={onClose} /></Suspense>
     </TourBoundary>}
   </AnimatePresence></MotionConfig>, document.body);
 }
