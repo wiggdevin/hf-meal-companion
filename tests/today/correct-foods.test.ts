@@ -69,6 +69,14 @@ it("brings the old amount back in its own words", async () => {
   expect(sent(1).items[0]).toMatchObject({ grams: 100, qty: 2, unit: "slice", portion_id: 5, was_edited: false }); expect(card()).toMatchObject({ grams: 300, macros: { kcal: 600 } });
   expect(card().items).toEqual(CARD.items!.map((i) => expect.objectContaining({ id: i.id, grams: i.grams, qty: i.qty, unit: i.unit, portionLabel: i.portionLabel, macros: i.macros })));
 });
+it("keeps the old words off an amount that came from another phone", async () => {
+  const words = { qty: 2, unit: "slice", portionId: 5, wasEdited: false, label: "2 × slice" }, other = () => row(6, portionItem(200, { qty: 200, unit: "g", portion_id: null, was_edited: true }));
+  server(5); await correctPortions(h, shown(150)); const asked = shown(100, undefined, words);
+  // The server refuses it, or this phone has the other amount already.
+  mocks.read.mockResolvedValue({ data: other(), error: null }); post.mockImplementation(async () => Response.json({ status: "conflict" }, { status: 409 }));
+  expect(await correctPortions(h, asked)).toEqual({ status: "changed_elsewhere", grams: 200 }); expect(card().items!.map((i) => [i.grams, i.portionLabel])).toEqual([[200, "200 g"], [200, "1 × cup"]]);
+  __resetStoreCache(); addExtra(DATE, { ...CARD, rev: 5 }); expect(await correctPortions(h, asked)).toEqual({ status: "not_sent", reason: "changed_here" }); expect(card().items![0]).toMatchObject({ grams: 200, portionLabel: "200 g" });
+});
 it("brings back an old amount with more decimals than one can type", async () => {
   await putRow(h, "log_entries", PORTION_ID, row(4, portionItem(28.35, { qty: 1, unit: "oz" }))); __resetStoreCache(); addExtra(DATE, { ...CARD, items: [{ ...BREAD, grams: 28.35, qty: 1, unit: "oz", portionLabel: "1 oz" }, CARD.items![1]] });
   server(5); expect(await correctPortions(h, shown(60))).toEqual({ status: "corrected", grams: 60 }); server(6); const words = { qty: 1, unit: "oz", portionId: null, wasEdited: false, label: "1 oz" };

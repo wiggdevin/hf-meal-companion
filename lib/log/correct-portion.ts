@@ -109,7 +109,8 @@ async function patchCard(h: AccountHandle, shown: ShownAmounts): Promise<void> {
   if (queued !== false) { delete patch.note; delete patch.at; }
   const items = (patch.items ?? []).map((item) => {
     const change = shown.changes.find((c) => c.item.id === item.id);
-    return change ? { ...item, portionLabel: change.words?.label ?? amountLabel(item), macros: snapshotMacros([item]) ?? item.macros } : item;
+    // The row can hold the amount of another phone, and then the words are not about it.
+    return change ? { ...item, portionLabel: change.words && same(item.grams, change.grams) ? change.words.label : amountLabel(item), macros: snapshotMacros([item]) ?? item.macros } : item;
   }), [only] = items;
   if (!only) return;
   if (items.length === 1) { updateExtra(found.date, shown.entryId, { ...patch, items, portionLabel: only.portionLabel, macros: only.macros, qty: only.qty, grams: only.grams ?? found.card.grams }); return; }
