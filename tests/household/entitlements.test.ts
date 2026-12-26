@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { householdEnabled, householdPrice, priceForTier, tierForPrice } from "@/lib/billing/config";
 import { requirePaidFeature } from "@/lib/server/billing/access";
-import { assertMayJoin, hasSeatFeature, maskedAddress, mayViewShared } from "@/lib/server/household/entitlements";
+import { assertMayJoin, hasSeatFeature, joinHousehold, maskedAddress, mayViewShared } from "@/lib/server/household/entitlements";
 import { resetRateLimits } from "@/lib/server/ratelimit";
 import { expectHttpError, jsonReq, makeFakeSupabase, type DbResult, type DbRow } from "../server/_helpers";
 
@@ -139,7 +139,7 @@ describe("a seat", () => {
 describe("taking a seat", () => {
   const join = (user: string, closeCheckout = async (): Promise<"expired" | "completed"> => "expired") =>
     assertMayJoin(admin(), user, () => ({ closeCheckout }) as never);
-  const checkout = (o: DbRow = {}): DbRow => ({ id: "k1", user_id: SEAT, tier: "household", state: "open", session_ref: "cs_1", expires_at: inDays(-1), ...o });
+  const checkout = (o: DbRow = {}): DbRow => ({ id: "k1", user_id: SEAT, tier: "household", state: "open", session_ref: "cs_1", created_at: inDays(-2), expires_at: inDays(-1), ...o });
 
   it("is refused while an own household plan or its payment is not over", async () => {
     await expect(join(SEAT)).resolves.toBeUndefined();
@@ -151,10 +151,45 @@ describe("taking a seat", () => {
     await expect(join(PAYER)).resolves.toBeUndefined();
     tables.billing_checkouts = [checkout()];
     await expect(join(SEAT)).resolves.toBeUndefined();
+    expect(tables.billing_checkouts[0].state).toBe("expired");
+    tables.billing_checkouts = [checkout()];
     await expectHttpError(join(SEAT, async () => "completed"), 409, "own_household_plan");
     await expectHttpError(join(SEAT, async () => { throw new Error("down"); }), 502, "provider_unavailable");
     tables.billing_checkouts = [checkout({ expires_at: inDays(1) })];
     await expectHttpError(join(SEAT), 409, "own_household_plan");
+  });
+
+  it("that is refused takes back only that seat, and says why also when that fails", async () => {
+    const started = checkout({ expires_at: inDays(1) });
+    const member = (household_id: string) => ({ household_id, user_id: OTHER, joined_at: inDays(0) });
+    /** `meanwhile` runs while the check after joining reads. */
+    const taking = async (meanwhile: () => void, broken = false) => {
+      tables.billing_checkouts = [];
+      let joined = false;
+      const db = makeFakeSupabase(tables, {
+        auth: { admin: { getUserById: async () => ({ data: { user: { email: "o@example.test", email_confirmed_at: inDays(-9) } }, error: null }) } },
+        rpc: (name: string) => {
+          expect(name).toBe("household_accept");
+          tables.household_members.push(member("h1"));
+          joined = true;
+          return { data: "joined", error: null };
+        },
+        onQuery: (q: { op: string; table: string }) => {
+          if (broken && q.op === "delete") return { data: null, error: { code: "57014" } };
+          if (joined && q.table === "billing_checkouts") { joined = false; tables.billing_checkouts = [{ ...started, user_id: OTHER }]; meanwhile(); }
+          return undefined;
+        },
+      } as unknown as Parameters<typeof makeFakeSupabase>[1]);
+      await expectHttpError(joinHousehold(db, OTHER, "code", () => ({}) as never), 409, "own_household_plan");
+      return tables.household_members.filter((m) => m.user_id === OTHER).map((m) => m.household_id);
+    };
+    expect(await taking(() => undefined)).toEqual([]);
+    const moved = () => { tables.household_members = [...tables.household_members.filter((m) => m.user_id !== OTHER), member("own")]; };
+    expect(await taking(moved)).toEqual(["own"]);
+    tables.household_members = tables.household_members.filter((m) => m.user_id !== OTHER);
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(await taking(() => undefined, true)).toEqual(["h1"]);
+    expect(warned).toHaveBeenCalledOnce();
   });
 
   // The client gives an empty 404 as no data and no error.

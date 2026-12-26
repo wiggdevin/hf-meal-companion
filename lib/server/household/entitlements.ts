@@ -4,11 +4,12 @@ import { featuresFor } from "@/lib/billing/catalog";
 import { acceptsProviderMode, householdEnabled, householdPrice, type BillingEnv } from "@/lib/billing/config";
 import type { Membership, PaidFeature } from "@/lib/billing/contracts";
 import { HttpError } from "@/lib/server/auth";
+import { RESUME_MS, startCheckout } from "@/lib/server/billing/checkout";
 import { readMembership } from "@/lib/server/billing/entitlements";
 import { planPrice } from "@/lib/server/billing/plan-price";
 import type { CheckoutProvider } from "@/lib/server/billing/stripe";
 import { mayView, type HouseholdResource } from "@/lib/server/household/grants";
-import { HOUSEHOLD_SEATS, householdFailed, householdIdOf, inviteMember, readHousehold, startHousehold, type Invitation }
+import { HOUSEHOLD_SEATS, acceptInvitation, householdFailed, householdIdOf, inviteMember, readHousehold, startHousehold, type Invitation }
   from "@/lib/server/household/members";
 
 /**
@@ -102,14 +103,6 @@ export async function ownHousehold(admin: SupabaseClient, userId: string, now: D
   };
 }
 
-/** Somebody with a seat in another household cannot start one, so the plan would be paid for nothing. */
-export async function assertMayBuy(admin: SupabaseClient, userId: string): Promise<void> {
-  const payer = await payerOf(admin, userId);
-  if (payer !== null && payer !== userId) {
-    throw new HttpError(409, "already_in_household", "You have a seat in a household. Leave it before you buy your own plan.");
-  }
-}
-
 type Listed<T> = { data: T[] | null; error: { code?: string } | null; count: number | null };
 /** Zero rows are believed only with the database's own count, because the client reports an empty 404 the same way. */
 function listed<T>({ data, error, count }: Listed<T>, step: string): T[] {
@@ -117,6 +110,16 @@ function listed<T>({ data, error, count }: Listed<T>, step: string): T[] {
   return data;
 }
 const COUNTED = { count: "exact" } as const;
+
+/** Somebody with a seat in another household cannot start one, so the plan would be paid for nothing. */
+async function assertMayBuy(admin: SupabaseClient, userId: string): Promise<void> {
+  const [seat] = listed(await admin.from("household_members").select("household_id", COUNTED).eq("user_id", userId), "seat read");
+  if (!seat) return;
+  const [household] = listed(await admin.from("households").select("organizer_id", COUNTED).eq("id", seat.household_id), "payer read");
+  if (household && household.organizer_id !== userId) {
+    throw new HttpError(409, "already_in_household", "You have a seat in a household. Leave it before you buy your own plan.");
+  }
+}
 
 /**
  * Whether the account has a household plan that has not ended. Asks the subscriptions themselves: `readMembership`
@@ -132,6 +135,24 @@ async function hasOwnPlan(admin: SupabaseClient, userId: string, env: BillingEnv
 
 const ownPlan = (message: string) => new HttpError(409, "own_household_plan", message);
 
+type OpenCheckout = { id: string; session_ref: string | null; created_at: string; expires_at: string };
+async function openCheckout(admin: SupabaseClient, userId: string): Promise<OpenCheckout | undefined> {
+  // The database allows one open checkout for each account.
+  return listed<OpenCheckout>(await admin.from("billing_checkouts").select("id, session_ref, created_at, expires_at", COUNTED)
+    .eq("user_id", userId).eq("tier", "household").eq("state", "open"), "checkout read")[0];
+}
+
+/** Makes sure nobody can still pay through a session, and keeps that answer. "completed": somebody already did. */
+async function closeSession(admin: SupabaseClient, provider: CheckoutProvider, id: string, sessionRef: string): Promise<"expired" | "completed"> {
+  const ended = await provider.closeCheckout(sessionRef);
+  if (ended === "expired") {
+    const { error } = await admin.from("billing_checkouts").update({ state: "expired" }).eq("id", id).eq("state", "open");
+    // The page is closed either way. The next request asks again.
+    if (error) console.warn("household: a closed checkout was not stored", { code: error.code });
+  }
+  return ended;
+}
+
 /**
  * Somebody who pays for a household plan, or is about to, cannot take a seat in another household: with a seat
  * elsewhere they could not give out their own. The checkout is read before the plan, because a payment stores the
@@ -140,26 +161,65 @@ const ownPlan = (message: string) => new HttpError(409, "own_household_plan", me
 export async function assertMayJoin(
   admin: SupabaseClient, userId: string, provider: () => CheckoutProvider, now: Date = new Date(),
 ): Promise<void> {
-  // The database allows one open checkout for each account.
-  const [checkout] = listed(await admin.from("billing_checkouts").select("session_ref, expires_at", COUNTED)
-    .eq("user_id", userId).eq("tier", "household").eq("state", "open"), "checkout read");
-  if (checkout && Date.parse(checkout.expires_at) > now.getTime()) {
-    throw ownPlan("You started to buy a household plan. That payment page has to close first, at most a day after you opened it.");
-  }
-  // Past its end and still open here: the news of a payment can be late, so the provider says how it ended.
-  // Without a stored session nobody ever got the address of a payment page.
+  const checkout = await openCheckout(admin, userId);
   if (checkout?.session_ref) {
+    if (Date.parse(checkout.expires_at) > now.getTime()) {
+      throw ownPlan("You started to buy a household plan. That payment page has to close first, at most a day after you opened it.");
+    }
+    // Past its end and still open here: the news of a payment can be late, so the provider says how it ended.
     let ended: "expired" | "completed";
     try {
-      ended = await provider().closeCheckout(checkout.session_ref);
+      ended = await closeSession(admin, provider(), checkout.id, checkout.session_ref);
     } catch (cause) {
       throw new HttpError(502, "provider_unavailable", "Joining is not possible right now. Try again.", { cause });
     }
     if (ended === "completed") throw ownPlan("You paid for a household plan of your own. It will show here soon.");
+  } else if (checkout && now.getTime() - Date.parse(checkout.created_at) <= RESUME_MS) {
+    // Nobody has the address of this payment page yet, and after this time nobody gets it any more.
+    throw ownPlan("You started to buy a household plan a moment ago. Try again in an hour.");
   }
   if (await hasOwnPlan(admin, userId)) {
     throw ownPlan("You have a household plan of your own. It has to end before you can join another household.");
   }
+}
+
+/**
+ * Takes a seat. Buying and joining each write first and then look for the other, so of the two at the same moment
+ * at least one is taken back. A check that fails takes the seat back too; the invitation is used up then.
+ */
+export async function joinHousehold(admin: SupabaseClient, userId: string, code: string, provider: () => CheckoutProvider): Promise<void> {
+  await assertMayJoin(admin, userId, provider);
+  await acceptInvitation(admin, userId, code);
+  const joined = await householdIdOf(admin, userId);
+  try {
+    await assertMayJoin(admin, userId, provider);
+  } catch (refused) {
+    // Only this seat. The check can take seconds, and meanwhile the account can have left and started its own household.
+    const { error } = joined === null ? { error: null } : await admin.from("household_members").delete().eq("user_id", userId).eq("household_id", joined);
+    // The account page shows a seat beside an own plan, so the person can still leave.
+    if (error) console.warn("household: a refused seat was not taken back", { code: error.code });
+    throw refused;
+  }
+}
+
+/** The address of the payment page for the plan. Nobody gets it who took a seat elsewhere in the meantime. */
+export async function buyPlan(admin: SupabaseClient, userId: string, requestKey: string, provider: () => CheckoutProvider): Promise<{ url: string }> {
+  const priceRef = householdPrice();
+  if (priceRef === null) throw new HttpError(404, "not_available", "The household plan is not available.");
+  await assertMayBuy(admin, userId);
+  const shop = provider();
+  const { url } = await startCheckout({ admin, provider: shop, now: () => new Date() }, { userId, tier: "household", priceRef, requestKey });
+  try {
+    await assertMayBuy(admin, userId);
+  } catch (refused) {
+    // After a failed read the page stays open: another tab of the same person may be paying on it, and a repeat gives it again.
+    if (!(refused instanceof HttpError && refused.code === "already_in_household")) throw refused;
+    // With a seat elsewhere nobody should pay. A page that stays open only holds back joining until it ends.
+    await openCheckout(admin, userId).then((row) => row?.session_ref ? closeSession(admin, shop, row.id, row.session_ref) : null)
+      .catch(() => console.warn("household: the payment page of a refused purchase was not closed"));
+    throw refused;
+  }
+  return { url };
 }
 
 /** Gives out one seat of a plan that runs now. The first invitation starts the household. */

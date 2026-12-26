@@ -5,13 +5,10 @@
  */
 import { z } from "zod";
 import { privateNoStoreJson, runPrivateNoStore } from "@/app/api/_api-route-a";
-import { householdPrice } from "@/lib/billing/config";
 import { adminClient } from "@/lib/server/admin";
 import { HttpError, requireUser } from "@/lib/server/auth";
-import { startCheckout } from "@/lib/server/billing/checkout";
 import { stripeProvider, type CheckoutProvider } from "@/lib/server/billing/stripe";
-import { assertHouseholdOn, assertMayBuy, assertMayJoin, inviteToSeat, ownHousehold } from "@/lib/server/household/entitlements";
-import { acceptInvitation } from "@/lib/server/household/members";
+import { assertHouseholdOn, buyPlan, inviteToSeat, joinHousehold, ownHousehold } from "@/lib/server/household/entitlements";
 import { leaveHousehold, removeMember, withdrawInvitation } from "@/lib/server/household/revoke";
 import { readJson } from "@/lib/server/http";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
@@ -63,16 +60,9 @@ export async function POST(req: Request): Promise<Response> {
     const admin = adminClient();
     let code: string | undefined;
     switch (body.action) {
-      case "buy": {
-        const priceRef = householdPrice();
-        if (priceRef === null) throw new HttpError(404, "not_available", "The household plan is not available.");
-        await assertMayBuy(admin, userId);
-        const { url } = await startCheckout({ admin, provider: configuredProvider(), now: () => new Date() },
-          { userId, tier: "household", priceRef, requestKey: body.requestKey });
-        return privateNoStoreJson({ url });
-      }
+      case "buy": return privateNoStoreJson(await buyPlan(admin, userId, body.requestKey, configuredProvider));
       case "invite": code = (await inviteToSeat(admin, userId, body.email)).secret; break;
-      case "accept": await assertMayJoin(admin, userId, configuredProvider); await acceptInvitation(admin, userId, body.code); break;
+      case "accept": await joinHousehold(admin, userId, body.code, configuredProvider); break;
       case "leave": await leaveHousehold(admin, userId); break;
       case "remove": await removeMember(admin, userId, body.memberId); break;
       case "withdraw": await withdrawInvitation(admin, userId, body.invitationId); break;

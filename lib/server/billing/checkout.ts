@@ -26,7 +26,7 @@ const COLUMNS = "id, tier, price_ref, request_key, session_ref, state, created_a
  * known may be taken up again for RESUME_MS only, so its session always ends before `expires_at`.
  */
 const LIFETIME_MS = 25 * 60 * 60_000;
-const RESUME_MS = 45 * 60_000;
+export const RESUME_MS = 45 * 60_000;
 const ATTEMPTS = 4;
 /** How often, and how long each time, a request waits for another one that is opening the same session. */
 const WAITS = 10;
