@@ -65,7 +65,7 @@ function nearly(a: string, b: string): boolean {
 const NO_TOPIC = new Set("not no can will shall should could would must might did does was were has had".split(" "));
 export const topicWords = (text: string): string[] => wordsIn(text).filter((word) => !SMALL.has(word) && !NO_TOPIC.has(word) && !/^\d/.test(word)).flatMap((word) => [root(word), ...(SHORT[word] ? [root(SHORT[word])] : [])]);
 export const sameWord = (a: string, b: string): boolean => a === b || nearly(a, b);
-const FORGETS = /\b(?:(?:don'?t|do not|never) (?:let me |you )?forget|so (?:that )?i (?:don'?t|do not|won'?t|can'?t|cannot) forget|i (?:don'?t|do not) forget|why don'?t you|(?:ca|could|would|wo)n'?t you)\b/gi;
+const FORGETS = /\b(?:(?:don'?t|do not|never) (?:let me |you )?forget|so (?:that )?i (?:don'?t|do not|won'?t|can'?t|cannot) forget|i (?:don'?t|do not) forget|why don'?t you|(?:ca|could|would|wo)n'?t you|i (?:can'?t|cannot|don'?t|do not) (?:remember|recall|know)|(?:i'?m|i am) not sure)\b/gi;
 /** "Not to eat peanuts" has to stay a "not". Of "not to forget the keys" only the first word is denied, because they want the keys. */
 const DENIES = new Set(["not", "no", "nothing", "none", "neither", "nor", "without", "less", "fewer", "avoid", "allergic", "skip", "stop", "quit"]), DENIED_ALONE = new Set(["forget", "miss", "skip", "stop", "quit"]);
 /** What a message wants, and what it leaves out with which word. "Stop" can leave something out, and "do not stop" is about the stop alone. */
