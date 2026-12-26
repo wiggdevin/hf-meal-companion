@@ -30,6 +30,12 @@ it("handles every event before the first email", async () => {
   expect([await run(), HOLD.order]).toEqual([[200, { ...DRAINED, emails: SENT }], ["events", "emails"]]);
 });
 
+it("sends nothing while events still wait, and does in the next run that handles them all", async () => {
+  HOLD.drain.mockResolvedValueOnce({ ...DRAINED, incomplete: true });
+  expect([await run(), HOLD.order]).toEqual([[200, { ...DRAINED, incomplete: true }], []]);
+  expect([await run(), HOLD.order]).toEqual([[200, { ...DRAINED, emails: SENT }], ["events", "emails"]]);
+});
+
 it("sends nothing while email is not set up", async () => {
   HOLD.sender.mockReturnValue(null);
   expect([await run(), HOLD.order]).toEqual([[200, DRAINED], ["events"]]);
