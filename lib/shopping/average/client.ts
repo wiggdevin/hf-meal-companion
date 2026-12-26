@@ -22,7 +22,7 @@ const texts = (v: unknown): v is string[] => Array.isArray(v) && v.every(text);
 const isAnswer = (v: unknown): v is AverageAnswer => {
   const r = (v ?? {}) as Record<string, unknown>;
   return finite(r.total) && finite(r.priced) && finite(r.foods) && texts(r.unpriced) && texts(r.single) && textOrNull(r.state)
-    && (r.month === null || (text(r.month) && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(r.month))) && year(r.produceYear) && year(r.levelYear) && text(r.readOn);
+    && (r.month === null || (text(r.month) && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(r.month))) && year(r.produceYear) && year(r.levelYear) && Date.parse(`${r.readOn}T12:00:00Z`) > 0;
 };
 /** A total for a small part of the list would read as the price of all of it. */
 export const worthShowing = (a: AverageAnswer): boolean => a.total > 0 && a.priced * 2 >= a.foods;

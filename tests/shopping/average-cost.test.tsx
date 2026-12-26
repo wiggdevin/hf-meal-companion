@@ -79,7 +79,7 @@ describe("the phone's side", () => {
   const read = (body: unknown, status = 200) => readAverage(bindAccount("u1"), { periodId: "list-7", at: null }, { fetchImpl: vi.fn(async () => Response.json(body, { status })) as unknown as typeof fetch });
   it("takes a whole answer, and nothing else", async () => {
     expect(await read(answer())).toEqual(answer()); expect(await read(answer({ month: null }))).toEqual(answer({ month: null }));
-    for (const bad of [{ ...answer(), total: "62" }, { ...answer(), month: "November" }, { ...answer(), month: "2026-13" }, { ...answer(), unpriced: [1] }, { ...answer(), single: undefined }, null, answer({ priced: 9 }), answer({ total: 0 })]) expect(await read(bad)).toBeNull();
+    for (const bad of [{ ...answer(), total: "62" }, { ...answer(), month: "November" }, { ...answer(), month: "2026-13" }, { ...answer(), readOn: "last week" }, { ...answer(), readOn: "2026-13-40" }, { ...answer(), readOn: null }, { ...answer(), unpriced: [1] }, { ...answer(), single: undefined }, null, answer({ priced: 9 }), answer({ total: 0 })]) expect(await read(bad)).toBeNull();
     expect(await read({ error: "average_us_only" }, 404)).toBeNull();
   });
 });

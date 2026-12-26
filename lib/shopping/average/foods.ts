@@ -26,7 +26,8 @@ export type AverageFood = {
 };
 const LB = 453.592, OZ = 28.3495, GALLON = 3785.41, CAN = 15 * OZ, BAG = 12 * OZ;
 /** Rough shares, good enough for "about". Meat loses a quarter in the pan. With bones and skin, half of what is bought ends on the plate. Bacon loses two thirds, most of it fat. Rice and pasta take up water. */
-const PAN = 4 / 3, BONES = 2, BACON = 3, DRY = 0.4;
+const PAN = 4 / 3, BACON = 3, DRY = 0.4;
+export const BONES = 2;
 const lb = (key: string, labels: string | readonly string[], pack: number | null = null, more: Partial<AverageFood> = {}): AverageFood =>
   ({ key, labels: typeof labels === "string" ? [labels] : labels, kind: "g", per: LB, pack, ...more });
 const meat = (key: string, labels: string | readonly string[], raw = PAN, pack: number | null = null) => lb(key, labels, pack, { raw });
