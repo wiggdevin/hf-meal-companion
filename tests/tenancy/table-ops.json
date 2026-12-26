@@ -5,6 +5,7 @@
   "ai_spend_reservations": { "ops": [], "owner": "user_id", "seed": "ai_spend_reservations" },
   "ai_spend_user_days": { "ops": [], "owner": "user_id", "seed": "ai_spend_user_days" },
   "api_tokens": { "ops": ["select"], "owner": "user_id", "seed": "api_tokens" },
+  "calendar_connections": { "ops": [], "owner": "user_id", "seed": "calendar_connections" },
   "capture_attempts": { "ops": [], "owner": "user_id", "seed": "capture_attempts" },
   "change_log": { "ops": ["select"], "owner": "user_id", "seed": "change_log" },
   "change_seq": { "ops": ["select"], "owner": "user_id", "seed": "change_seq" },

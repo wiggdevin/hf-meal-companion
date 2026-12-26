@@ -7,6 +7,14 @@
     "test": "tests/tenancy/admin-connectors.test.ts",
     "via": "@/app/api/ag-ui/route"
   },
+  "app/api/calendar/callback/route.ts": {
+    "test": "tests/tenancy/admin-calendar.test.ts",
+    "via": "@/app/api/calendar/callback/route"
+  },
+  "app/api/calendar/route.ts": {
+    "test": "tests/tenancy/admin-calendar.test.ts",
+    "via": "@/app/api/calendar/route"
+  },
   "app/api/coach/route.ts": {
     "test": "tests/tenancy/admin-routes.test.ts",
     "via": "@/app/api/coach/route"
@@ -363,6 +371,10 @@
   },
   "lib/server/food-world.ts": {
     "test": "tests/tenancy/admin-food-world.test.ts"
+  },
+  "lib/server/google-calendar.ts": {
+    "test": "tests/tenancy/admin-calendar.test.ts",
+    "via": "@/app/api/calendar/route"
   },
   "lib/server/health-ingest.ts": {
     "test": "tests/tenancy/admin-routes.test.ts",

@@ -204,6 +204,17 @@ reply. A fast-path action that fails to apply and a successful Undo are recorded
 carry no action payload. Revisit the 0.95 mutating and 0.90 suggestion thresholds only after 100
 eligible production turns are available for review.
 
+## Google Calendar
+
+Only for a person who connects it (`lib/server/google-calendar.ts`, `app/api/calendar`). The one permission it
+asks for is `calendar.freebusy`: Google then answers when the person is busy, and never what, where or with
+whom. Nothing is written to a calendar. The tokens are sealed (AES-256-GCM, `HEALTH_TOKEN_KEY`) in
+`calendar_connections`, which only the server can read. The JSON backup leaves them out. The SQL dumps of the whole database
+(`docs/operations/backup-recovery.md`) hold them, sealed, like the Oura tokens. **Disconnect** removes them
+and takes the permission back at Google, and so does deleting the account. Google sends the person back to the
+app, and the connection counts only for the account that is signed in in that browser and started it. Until the
+`GOOGLE_CALENDAR_*` variables are set, the app offers no calendar. No model gets anything of it yet.
+
 ## Nous Portal
 
 - Server-to-server call: passed in 1494 ms (2026-09-11). Nothing calls it: its adapter code, env
