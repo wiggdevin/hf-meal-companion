@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { ianaTimeZoneSchema } from "@/lib/health/contract";
 import { REMINDER_MAX, type Reminder, type ReminderResult, type ReminderSetStatus } from "@/lib/reminders/types";
+import { zoneName } from "@/lib/reminders/zone";
 import { HttpError } from "@/lib/server/auth";
 import { lowerUuidSchema, ok, toIso } from "@/lib/server/training-shared";
 import { isCalendarDate } from "@/lib/server/validate";
@@ -19,7 +20,8 @@ export const reminderSchema = z.strictObject({
   time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
   date: z.string().refine(isCalendarDate, "a date (YYYY-MM-DD)").nullable(),
   days: z.array(z.number().int().min(1).max(7)).min(1).max(7).transform((d) => [...new Set(d)].sort()).nullable(),
-  zone: ianaTimeZoneSchema,
+  // "+05:30" is a zone for this server, and the database reads it the other way round.
+  zone: ianaTimeZoneSchema.refine((zone) => /^[a-z]/i.test(zone), "the name of a time zone").transform(zoneName),
 }).refine((r) => (r.date === null) !== (r.days === null), "either a date or days of the week");
 export type ReminderInput = z.output<typeof reminderSchema>;
 
