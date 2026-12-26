@@ -83,18 +83,18 @@ describe("products from shops on the coach's card", () => {
     await show(block()); expect(screen.getByText("Nothing to show.")).toBeTruthy(); expect(screen.getByText(warned)).toBeTruthy(); expect(screen.queryByText(/No shop has this/)).toBeNull();
     cleanup(); await show(block([{ query: "ozempic" }])); expect(screen.getByText(/does not look for medicines/)).toBeTruthy();
   });
-  it("says to somebody with an allergy what the shops do not say, and how to look for one that does", async () => {
-    const some = (count: number, ...foods: string[]) => ({ unsaid: { count, foods } });
-    shops(ok(answer([], some(9, "gluten"))), ok(answer([], { ...some(3, "milk", "egg"), leftOut: 2 })), ok(answer([], some(1, "nuts"))), ok(answer([hit("Rice")], some(1, "gluten"))));
-    await show(block([{ query: "bread" }, { query: "pizza" }, { query: "nut free bar" }, { query: "rice" }]));
-    expect(inGroup("bread").getByText("No product here says in its name that it is free of gluten. Try “gluten free bread”.")).toBeTruthy(); expect(inGroup("pizza").getByText("No product here says in its name that it is free of milk or egg.")).toBeTruthy(); expect(inGroup("pizza").getByText("2 left out: against your food rules.")).toBeTruthy();
-    expect(inGroup("nut free bar").getByText("No product here says in its name that it is free of nuts.")).toBeTruthy(); expect(inGroup("rice").getByText("1 not shown: its name does not say “free of gluten”.")).toBeTruthy(); expect(screen.queryByText(/No shop has this|Nothing here fits/)).toBeNull();
-    cleanup(); vi.unstubAllGlobals(); shops(ok(answer([hit("Rice")], some(4, "gluten", "milk", "egg"))), ok(answer([], { unsaid: { count: 2 } } as never)), ok(answer([hit("Oats")])));
-    await show(block([{ query: "rice" }, { query: "salt" }, { query: "oats" }])); expect(inGroup("rice").getByText("4 not shown: their names do not say “free of gluten, milk, or egg”.")).toBeTruthy(); expect(inGroup("salt").getByText(/No shop has this now/)).toBeTruthy(); expect(inGroup("oats").queryByText(/not shown/)).toBeNull();
+  it("marks what the shop does not clear, with the foods to look for on its label", async () => {
+    shops(ok(answer([hit("Gluten Free Crackers"), hit("Corn Chips", 500, { check: ["gluten"] }), hit("Oat Bar", 300, { check: ["gluten", "milk", "egg"] })], { leftOut: 2 })), ok(answer([], { leftOut: 4 }))); await show(block([{ query: "snack" }, { query: "bread" }]));
+    const text = (name: RegExp) => screen.getByRole("link", { name }).textContent!;
+    expect(text(/Gluten Free Crackers/)).not.toMatch(/Not verified|label/); expect(text(/Corn Chips/)).toContain("Not verifiedCheck the label for gluten."); expect(text(/Oat Bar/)).toContain("Check the label for gluten, milk, or egg.");
+    expect(inGroup("snack").getByText("2 left out because of your food rules.")).toBeTruthy(); expect(inGroup("bread").getByText("Nothing here fits your food rules.")).toBeTruthy(); expect(inGroup("bread").queryByText(/left out/)).toBeNull();
+  });
+  it("does not show a product whose mark cannot be read", async () => {
+    for (const check of [[], [5], "gluten", null, {}]) { shops(() => Response.json(answer([hit("Corn Chips", 500, { check } as never)]))); await expect(askShops(accountHandle(), { query: "chips" }), JSON.stringify(check)).rejects.toThrow("Shops cannot be searched right now"); }
   });
   it("says what it left out, what the shops warn of, and that no country is set", async () => {
     shops(ok(answer([hit("Bar")], { leftOut: 2, country: null, warnings: ["Contains caffeine."] }))); await show(block());
-    expect(screen.getByText("2 left out: against your food rules.")).toBeTruthy(); expect(screen.getByText("Contains caffeine.")).toBeTruthy(); expect(screen.getByRole("link", { name: "Set your country" }).getAttribute("href")).toBe("/settings");
+    expect(screen.getByText("2 left out because of your food rules.")).toBeTruthy(); expect(screen.getByText("Contains caffeine.")).toBeTruthy(); expect(screen.getByRole("link", { name: "Set your country" }).getAttribute("href")).toBe("/settings");
   });
 });
 
