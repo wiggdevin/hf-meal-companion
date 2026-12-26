@@ -641,6 +641,11 @@ search, this is AI").
   inside. `InsetSheetHost` renders it inside the card itself (Today's meal-card flows, §Cards and
   Surfaces › Meal card): the mode row from the sheet's `inset` (a name and a glyph), never its
   `header`, and no chrome of its own.
+- **One pop-up at a time (owner, 2026-12-24, `lib/dom/one-modal.ts`):** a pop-up is never drawn over or
+  inside another one. When one opens from a pop-up (a date, a time, a confirm), the one below fades out
+  with its scrim, takes no taps, keys or focus, and comes back with its content and focus as they were.
+  `Sheet` does this itself; any other pop-up calls `useModalTurn(open)`. The home screen (`/`) is left
+  out for now.
 - **Input tiers (2026-10-04):** tier 1, lookup (`components/ui/SearchField.tsx`): paper, the
   magnifier, clear, no send. Tier 2, a component's AI ask box (`PlanComposer`): the same paper with
   the AI's thin olive → sage → wheat rim (`--grad-coach-composer-rim`), no spark logo, and

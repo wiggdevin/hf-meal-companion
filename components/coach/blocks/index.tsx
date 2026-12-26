@@ -35,7 +35,7 @@ export function renderBlock(block: UiBlock | unknown, ctx: CoachBlockContext): R
   if (b.kind === "quick_replies") return <Replies key={b.id} block={b} ctx={ctx} />;
   if (b.kind === "food_search") return <Search key={b.id} block={b} ctx={ctx} />;
   if (b.kind === "recipe_results") return <Recipes key={b.id} blockId={b.id} recipes={b.recipes} limitations={b.limitations} exactMatch={b.exactMatch} />;
-  if (b.kind === "ui") return <UiTree key={b.id} block={b} ctx={ctx} />;
+  if (b.kind === "ui") return <UiTree key={b.id} root={b.root} ctx={ctx} />;
   if (b.kind === "dietary_profile_proposal") return <Dietary key={b.id} block={b} />;
   if (b.kind === "next_action_chip") return ctx.isLatestAssistant ? <Replies key={b.id} ariaLabel="Next best action"
     block={{ v: 1, kind: "quick_replies", id: b.id, options: [b.label] }} ctx={{ ...ctx, sendText: () => ctx.sendText(NEXT_PROMPT[b.action]) }} /> : null;
