@@ -179,6 +179,8 @@ describe("a food rule that somebody tells of themselves", () => {
     Shrimp makes my throat close, is crab ok?
     Shrimp makes my throat close up
     I get hives from low sugar yogurt
+    I get hives from low sugar and low fat yogurt
+    I get cramps from no sugar or low carb ice cream
     I get headaches from low sugar drinks
     I react to low calorie sweeteners
     I get cramps from low carb bread
@@ -400,6 +402,8 @@ describe("food talk that tells no rule", () => {
     I get dizzy after training without carbs
     I feel dizzy after sugar crashes
     I get headaches from low sugar
+    I get dizzy from low sugar and low energy
+    I get headaches from low carbs and no sleep
     I get dizzy from low carbs and training
     I get headaches after no food all day
     I get headaches from no sugar
