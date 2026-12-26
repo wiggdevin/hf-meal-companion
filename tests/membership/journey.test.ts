@@ -391,18 +391,20 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("with membership off and a database wit
     expect([error?.code, old.touched]).toEqual(["PGRST205", ["billing_customers"]]);
   });
 
-  it("the day, feedback, export and account deletion work as before, and nothing looks for the new tables", async () => {
+  it("the day, feedback, export and account deletion work as before, without the new tables", async () => {
     const get = (route: (r: Request) => Promise<Response>, url: string) => route(authReq(me, url, { headers: FROM }));
     expect((await get(today, "/api/today")).status).toBe(200);
     expect((await feedback(authReq(me, "/api/feedback", { body: { message: "journey", screen: "/" }, headers: FROM }))).status).toBe(201);
     for (const kind of ["meals", "weight"]) expect((await get(exportData, `/api/export?kind=${kind}&format=csv`)).status).toBe(200);
     expect(await readMembership(app.admin as SupabaseClient, me.id)).toMatchObject({ tier: "free", status: "free", features: [] });
     expect(await hasPaidFeature(app.admin as SupabaseClient, me.id, FEATURE)).toBe(false);
+    expect(old.touched).toEqual([]);
 
+    // Deletion may look for a subscription that still runs, because membership can be switched off after a
+    // purchase. Without the tables it has to work all the same.
     const res = await deleteAccount(authReq(me, "/api/account/delete", { body: { confirm: "DELETE" }, headers: FROM }));
     expect([res.status, await res.json()]).toEqual([200, { status: "deleted" }]);
     expect(runSql(`select count(*) from auth.users where id = '${me.id}'`)).toBe("0");
-    expect(old.touched).toEqual([]);
   });
 
   it("the database's own account deletion works once the tables are really gone", () => {
