@@ -29,14 +29,15 @@ export function against(said: readonly string[], contents: readonly string[], ru
 export type AskedRules = { all: ShoppingRuleContext; foods: readonly Open[]; diet: ShoppingRuleContext | null; rest: ShoppingRuleContext };
 const flagsOf = ({ evidence }: ShoppingRuleContext) => evidence.status === "ready" ? evidence.preferenceFlags : [];
 const withFlags = (rules: ShoppingRuleContext, preferenceFlags: readonly PolicyPreferenceFlag[]): ShoppingRuleContext => ({ ...rules, evidence: { status: "ready", preferenceFlags, facts: new Map() } });
-const DIETS = ["vegan", "vegetarian"] as readonly PolicyPreferenceFlag[], NO_FOOD = ["no_eggs", "no_soy", "no_peanuts", "no_shellfish"] as readonly PolicyPreferenceFlag[];
+const DIETS = ["vegan", "vegetarian"] as readonly PolicyPreferenceFlag[], MEATLESS = withFlags(NOBODY, ["vegetarian"] as readonly PolicyPreferenceFlag[]);
+const FOOD_OF: Partial<Record<PolicyPreferenceFlag, OpenFood>> = { no_eggs: "egg", no_soy: "soy", no_peanuts: "peanut", no_shellfish: "shrimp" };
 export function askedOf(rules: ShoppingRuleContext): AskedRules {
   // Not for a food that they only put on Avoid. Of how a person eats, fish is not asked: nobody hides it in pasta, so there only an allergy asks.
   const eats: ShoppingRuleContext = { ...rules, avoid: NOBODY.avoid }, allergy = withFlags(eats, []), flags = flagsOf(rules), diets = flags.filter((one) => DIETS.includes(one));
   const foods = LEFT_OPEN.filter(({ food }) => against([food], [], food === "fish" || food === "shrimp" ? allergy : eats) !== null);
   const left = (rules.profile?.avoid_allergens ?? []).filter((one) => !foods.some(({ food }) => against([food], [], allergicTo(one)) !== null));
   return { all: rules, foods, diet: diets.length ? withFlags(NOBODY, diets) : null,
-    rest: withFlags({ ...rules, profile: rules.profile && { ...rules.profile, avoid_allergens: left } }, flags.filter((one) => !DIETS.includes(one) && !(NO_FOOD.includes(one) && foods.length))) };
+    rest: withFlags({ ...rules, profile: rules.profile && { ...rules.profile, avoid_allergens: left } }, flags.filter((one) => !DIETS.includes(one) && !foods.some(({ food }) => food === FOOD_OF[one]))) };
 }
 
 /** null: left out. */
@@ -47,13 +48,15 @@ export function verdictOn(product: Said, { all, foods, diet, rest }: AskedRules)
   const page = product.page(), check: string[] = []; let promised = true;
   // "Beef Jerky" stays out for a vegan, whatever its page says. "Cheddar Style Block" with "vegan" on its page does not.
   if (diet && hits(diet) && !(page.plants && against([], [page.name, ...page.listed], diet) === null)) return null;
+  if (diet && hits(MEATLESS)) { if (against([], page.told, MEATLESS) !== null) return null; check.push("meat", "fish"); }
   for (const { food, called } of foods) {
     const names = hits(ONLY[food]), free = page.free.includes(food);
     if (!names && !open.includes(food) && !warned.includes(food)) continue;
     // "Protein: Ahi" on a vegan bowl is fish, whatever its name and its page say.
     if (against([], [], ONLY[food], kinds.slice(1)) !== null) return null;
-    if (page.holds.includes(food) || page.warned.includes(food) || (!free && (names || page.usual.includes(food)))) return null;
+    if (page.holds.includes(food) || page.warned.includes(food) || (names && !page.surely.includes(food)) || (!free && page.usual.includes(food))) return null;
     check.push(called); promised &&= free;
   }
+  if (diet && hits(diet) && !check.length) check.push("animal products");
   return { check, promised };
 }

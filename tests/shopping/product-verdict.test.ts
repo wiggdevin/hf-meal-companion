@@ -71,6 +71,22 @@ describe("a product that its name does not clear", () => {
     expect(await verdict(eats("vegan"), "Cheddar Style Block", "<p>100% vegan. Ingredients: coconut oil, potato starch, salt.</p>")).toBe("milk,egg"); expect(await verdict(eats("vegan"), "Cheddar Block", "<p>Aged for a year.</p>")).toBe("out");
     expect(await verdict(eats("vegan"), "Snack Block", "<p>Vegan. Ingredients: coconut oil, gelatin, salt.</p>")).toBe("out");
   });
+  it("stays out when \"vegan\" is said of something else on its page", async () => {
+    for (const [title, text] of [["Harvest Bowl", "<p>Grilled chicken with rice, no added sugar. Vegetarian bowls ship separately.</p>"], ["Harvest Bowl", "<p>Our favorite beef bowl. Vegan friendly packaging.</p>"], ["Harvest Bowl", "<p>Tender beef over rice. You may also like: Vegan Chili.</p>"], ["Fruit Gummies", "<p>Made with gelatin. Our sour belts are vegan.</p>"], ["Snack Sampler", "<p>Three beef sticks and two vegan bars.</p>"], ["Collagen Peptides", "<p>Mix it into a vegan smoothie.</p>"], ["Harvest Bowl", "<p>Chicken, rice, beans. Vegetarian.</p>"]])
+      for (const diet of ["vegan", "vegetarian"]) expect(await verdict(eats(diet), title, text), `${diet} | ${title} | ${text}`).toBe("out");
+    // Its own claim counts, and the page still names an animal: then the label has the last word.
+    const copy = "<p>Vegan. Tastes like chicken.</p>"; expect(await verdict(eats("vegetarian"), "Harvest Bowl", copy)).toBe("meat,fish"); expect(await verdict(eats("vegan"), "Harvest Bowl", copy)).toBe("meat,fish,milk,egg");
+    expect(await verdict(eats("vegetarian"), "Harvest Bowl", "<p>Vegan. Rice, beans and salsa.</p>")).toBe("shown");
+  });
+  it("stays out when its name says the food and the promise is about something else", async () => {
+    await all("out", [["dairy", "Cheddar Crackers", "<p>Crunchy baked crackers. You may also like: Vegan Chocolate Cookies.</p>"], ["dairy", "Cheddar Crackers", "<p>Our vegan snacks are sold in a separate box.</p>"], ["dairy", "Mozzarella Sticks", "<p>Dip them in marinara or vegan ranch.</p>"], ["dairy", "Four Cheese Pizza", "<p>See all our pizzas: classic, gluten free, vegan.</p>"], ["dairy", "Cream Cheese Frosting", "<p>Spread it on vegan carrot cake.</p>"], ["dairy", "Cheese Gift Box", "<p>Brie and gouda. The crackers are vegan.</p>"], ["dairy", "Cheddar Popcorn", "<p>Popped in dairy free oil, dusted with cheddar.</p>"], ["gluten", "Flour Tortillas", "<p>Gluten free corn tortillas are in the next aisle.</p>"], ["gluten", "Lemon Cookies", "<p>Made with gluten free oats.</p>"]]);
+    await all("milk", [["dairy", "Cheddar Style Block", "<p>A vegan cheese that melts.</p>"], ["dairy", "Smoked Gouda", "<p>Dairy free, soy free and vegan.</p>"]]);
+  });
+  it("is judged by every rule of a person, also when one of them is an allergy", async () => {
+    const who = { ...allergic("gluten"), evidence: eats("no_shellfish").evidence } as ShoppingRuleContext;
+    for (const [title, text] of [["Garlic Shrimp"], ["Lobster Bisque"], ["Gluten Free Shrimp Fried Rice"], ["Rice Bowl", "<p>Rice with shrimp.</p>"]]) expect(await verdict(who, title, text), title).toBe("out");
+    expect(await verdict(who, "Seaweed Chips")).toBe("gluten");
+  });
   it("stands behind the ones that their name clears, and the ones that nobody calls free of it come last", async () => {
     mocks.rules.mockResolvedValue(allergic("gluten"));
     const pages: Page[] = [{ title: "Seaweed Chips", price: 100 }, { title: "Maple Crunch Clusters", text: DETAILS, price: 300 }, { title: "Lentil Puffs", text: "<p>Gluten free.</p>", price: 200 }, { title: "Gluten Free Crackers", price: 900 }, { title: "Rye Crisps", price: 50 }], found = async (sort?: "price") => (await search(pages, sort)).products.map((one) => [one.title, one.check]);
@@ -85,6 +101,6 @@ describe("a product that its name does not clear", () => {
 
 describe("a long page", () => {
   it("is read in a moment", () => {
-    for (const part of ["gluten free, ", "contains ", "made with milk and ", "not ", "no ", "ingredients: ", "free from milk, eggs, ", "may contain ", "a ", "Gluten-", "free of the "]) { const start = performance.now(); onPage("Snack Bar", ["Vanilla"], [part.repeat(Math.ceil(8_000 / part.length))]); expect(performance.now() - start, part).toBeLessThan(1_500); }
+    for (const part of ["gluten free, ", "vegan ", "a-b-", "contains ", "made with milk and ", "not ", "no ", "ingredients: ", "free from milk, eggs, ", "may contain ", "a ", "Gluten-", "free of the "]) { const start = performance.now(); onPage("Snack Bar", ["Vanilla"], [part.repeat(Math.ceil(8_000 / part.length))]); expect(performance.now() - start, part).toBeLessThan(1_500); }
   });
 });
