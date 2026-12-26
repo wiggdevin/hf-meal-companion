@@ -36,7 +36,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const card = () => document.querySelector("[data-program-builder-slot]");
-const tap = (name: string) => fireEvent.click(screen.getAllByRole("button", { name })[0]);
+const tap = (name: string | RegExp) => fireEvent.click(screen.getAllByRole("button", { name })[0]);
 const close = async () => {
   fireEvent.click(card()!.querySelector('button[aria-label="Close"]')!); await waitFor(() => expect(card()).toBeNull());
 };
@@ -45,10 +45,10 @@ async function builderInSavedChat() {
   render(<CapabilitiesProvider value={{ coach: true, scan: false, captureMethods: [] } as never}>
     <CoachConversation scope={{ kind: "global" }} onClose={() => {}} />
   </CapabilitiesProvider>);
-  await screen.findAllByRole("button", { name: "Build a program" });
-  tap("Build a program"); await screen.findByText("What are you into?", {}, SLOW);
+  await screen.findAllByRole("button", { name: /Build a training program/ });
+  tap(/Build a training program/); await screen.findByText("What are you into?", {}, SLOW);
   tap("Continue"); expect(screen.getByText("Where are you at?")).toBeTruthy();
-  tap("Plan dinner"); await waitFor(() => expect(card()?.getAttribute("data-thread-id")).toBe(CHAT));
+  tap(/Find a dinner under/); await waitFor(() => expect(card()?.getAttribute("data-thread-id")).toBe(CHAT));
 }
 
 describe("the program builder card and its chat", () => {
@@ -56,7 +56,7 @@ describe("the program builder card and its chat", () => {
     await builderInSavedChat(); expect(screen.getByText("Where are you at?")).toBeTruthy();
     await close();
     await waitFor(() => expect((screen.getByRole("button", { name: "New thread" }) as HTMLButtonElement).disabled).toBe(false));
-    tap("New thread"); await screen.findAllByRole("button", { name: "Plan dinner" }); expect(card()).toBeNull();
+    tap("New thread"); await screen.findAllByRole("button", { name: /Find a dinner under/ }); expect(card()).toBeNull();
   }, 20_000);
 
   it("stays closed when an answer arrives that was asked for while it was open", async () => {

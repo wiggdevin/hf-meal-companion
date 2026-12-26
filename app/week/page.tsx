@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import HeaderAvatar from "@/components/HeaderAvatar";
 import PageTitle from "@/components/ui/PageTitle";
 import CardFrame from "@/components/ui/CardFrame";
-import { ProteinChart } from "@/components/jados/Coach";
+import ProteinChart from "@/components/jados/ProteinChart";
 import { Kit } from "@/components/jados/Kit";
 import WeekGrid from "@/components/week/WeekGrid";
 import ShareButton from "@/components/ShareButton";
