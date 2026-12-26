@@ -34,7 +34,13 @@ export async function acceptEvent(
     mode: event.live ? "live" : "test", occurred_at: event.createdAt,
   }, { onConflict: "provider,event_ref", ignoreDuplicates: true }).select("event_ref");
   check(error, "accept");
-  return (data ?? []).length > 0 ? "stored" : "duplicate";
+  if ((data ?? []).length > 0) return "stored";
+  // No row back is not proof of a duplicate: the client also reports an empty 404 that way. Look for it.
+  const found = await admin.from("billing_events").select("event_ref")
+    .eq("provider", provider).eq("event_ref", event.ref);
+  check(found.error, "accept");
+  if ((found.data ?? []).length === 0) throw new HttpError(500, "internal", "billing event accept left no row");
+  return "duplicate";
 }
 
 /**

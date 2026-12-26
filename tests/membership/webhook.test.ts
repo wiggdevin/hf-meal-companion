@@ -16,19 +16,29 @@ const event = (over: Partial<ProviderEvent> = {}): ProviderEvent => ({
 
 const state = vi.hoisted(() => ({
   rows: new Map<string, Record<string, unknown>>(), dbDown: false, configured: true, adminCalls: 0, verified: [] as Uint8Array[],
+  /** What the client reports for a 404 with no body (null) or with a list as its body ([]). */
+  lost: undefined as null | [] | undefined, readDown: false,
 }));
-/** The table with its primary key, for the one statement the route sends. The real one is tested below. */
+/** The table with its primary key, for the two statements the route sends. The real one is tested below. */
 vi.mock("@/lib/server/admin", () => ({
   adminClient: () => {
     state.adminCalls += 1;
-    return { from: (table: string) => ({ upsert: (row: Record<string, unknown>, options: unknown) => ({ select: async () => {
-      expect([table, options]).toEqual(["billing_events", { onConflict: "provider,event_ref", ignoreDuplicates: true }]);
-      if (state.dbDown) return { data: null, error: { code: "08006", message: `row (${JSON.stringify(row)})` } };
-      const key = `${row.provider}:${row.event_ref}`;
-      if (state.rows.has(key)) return { data: [], error: null };
-      state.rows.set(key, row);
-      return { data: [{ event_ref: row.event_ref }], error: null };
-    } }) }) };
+    return { from: (table: string) => ({
+      upsert: (row: Record<string, unknown>, options: unknown) => ({ select: async () => {
+        expect([table, options]).toEqual(["billing_events", { onConflict: "provider,event_ref", ignoreDuplicates: true }]);
+        if (state.lost !== undefined) return { data: state.lost, error: null };
+        if (state.dbDown) return { data: null, error: { code: "08006", message: `row (${JSON.stringify(row)})` } };
+        const key = `${row.provider}:${row.event_ref}`;
+        if (state.rows.has(key)) return { data: [], error: null };
+        state.rows.set(key, row);
+        return { data: [{ event_ref: row.event_ref }], error: null };
+      } }),
+      select: () => ({ eq: (_p: string, provider: string) => ({ eq: async (_r: string, ref: string) => {
+        if (state.readDown) return { data: null, error: { code: "08006", message: ref } };
+        if (state.lost !== undefined) return { data: state.lost, error: null };
+        return { data: state.rows.has(`${provider}:${ref}`) ? [{ event_ref: ref }] : [], error: null };
+      } }) }),
+    }) };
   },
 }));
 /** Checks the signature as the real provider does, and fails with the payload on the error, as its SDK does. */
@@ -53,7 +63,7 @@ const bodyOf = (e: ProviderEvent) => JSON.stringify({ event: e, customer: { emai
 
 const logged: unknown[][] = [];
 beforeEach(() => {
-  Object.assign(state, { dbDown: false, configured: true, adminCalls: 0, verified: [] });
+  Object.assign(state, { dbDown: false, lost: undefined, readDown: false, configured: true, adminCalls: 0, verified: [] });
   state.rows.clear();
   logged.length = 0;
   for (const level of ["log", "info", "warn", "error"] as const) {
@@ -133,6 +143,24 @@ describe("POST /api/billing/webhook", () => {
     state.dbDown = false;
     expect((await send(bodyOf(e))).status).toBe(200);
     expect(state.rows.size).toBe(1);
+  });
+
+  it.each([["no body", null], ["a list as its body", [] as []]])(
+    "answers 500 when the database answer was lost as a 404 with %s, and stores the event when it is sent again", async (_name, lost) => {
+      const e = event();
+      state.lost = lost;
+      expect((await send(bodyOf(e))).status).toBe(500);
+      state.lost = undefined;
+      expect([(await send(bodyOf(e))).status, state.rows.size]).toEqual([200, 1]);
+    });
+
+  it("answers 500 when it cannot tell whether an event is a duplicate, and 200 once it can", async () => {
+    const e = event();
+    await send(bodyOf(e));
+    state.readDown = true;
+    expect((await send(bodyOf(e))).status).toBe(500);
+    state.readDown = false;
+    expect((await send(bodyOf(e))).status).toBe(200);
   });
 
   it("answers 500, not a refusal, when the provider is not set up", async () => {
