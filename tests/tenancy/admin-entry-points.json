@@ -633,5 +633,13 @@
   "lib/server/billing/portal.ts": {
     "test": "tests/tenancy/admin-billing-portal.test.ts",
     "via": "@/app/api/billing/portal/route"
+  },
+  "app/api/billing/household/route.ts": {
+    "test": "tests/tenancy/admin-household-plan.test.ts",
+    "via": "@/app/api/billing/household/route"
+  },
+  "lib/server/household/entitlements.ts": {
+    "test": "tests/tenancy/admin-household-plan.test.ts",
+    "via": "@/app/api/billing/household/route"
   }
 }
