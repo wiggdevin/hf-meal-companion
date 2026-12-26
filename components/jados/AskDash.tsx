@@ -1,66 +1,18 @@
 "use client";
 
-import dynamic from "next/dynamic";
-import Link from "next/link";
-import { useId, useRef, useState } from "react";
-import { useCapabilities } from "@/components/CapabilitiesProvider";
-import { queueCoachDockText } from "@/components/coach/use-dock-submit";
 import { openCoach } from "@/components/dock/open-coach";
-import Button from "@/components/ui/Button";
-import { Icon, PassSheet } from "./Kit";
-import { dismissSheet, restoreDialogFocus, tapFeedback } from "./phone-motion";
+import { attachSource } from "@/components/dock/unsent";
+import { askSource, type SourceFlow } from "@/lib/coach/source";
+import { Icon } from "./Kit";
+import { tapFeedback } from "./phone-motion";
 
-const ProgramBuilder = dynamic(() => import("@/components/training/ProgramBuilder"), { ssr: false });
-export const questions = {
-  swap: "What could I swap in this recipe? Compare portions and macro changes.",
-  plan: "Adapt this workout to my week. Show me a plan to review first.",
-  basket: "Make a shopping list from these ingredients. Let me review it before saving.",
-  research: "Compare these meals for after my run. Which fits my time and budget?",
-  today: "What could I have instead for dinner tonight? Show the impact on my day.",
-};
-const PROMPT_LABELS = ["Swap", "Workout", "Basket", "Compare", "Tonight"];
-
-/** Shows exact source text before queuing anything into Coach chat. */
+/** Opens Dash about what is on the page. Dash shows the exact `context`, and nothing is sent before a question is. */
 export default function AskDash({ title, context, flow, label = "Ask Dash" }: {
-  title: string; context: string; flow: keyof typeof questions; label?: string;
+  title: string; context: string; flow: SourceFlow; label?: string;
 }) {
-  const { coach } = useCapabilities();
-  const [intent, setIntent] = useState(flow), [question, setQuestion] = useState("");
-  const [attached, setAttached] = useState(false), [error, setError] = useState(""), [builderOpen, setBuilderOpen] = useState(false);
-  const dialog = useRef<HTMLDialogElement>(null), triggerRef = useRef<HTMLButtonElement>(null), handoffRef = useRef(false);
-  const titleId = useId();
-  const text = question.trim() + (attached ? `\n\nSource · ${title}\n${context}` : "");
-  return <>
-    <button ref={triggerRef} type="button" className="ask-trigger" aria-label={label} aria-haspopup="dialog" onClick={() => {
-      handoffRef.current = false; setError(""); setIntent(flow); setQuestion(questions[flow]); setAttached(true);
-      dialog.current?.showModal(); tapFeedback("select");
-    }}><Icon name="star" size={17} /><span>Ask</span></button>
-    <PassSheet dialogRef={dialog} title={label} titleId={titleId}
-      onClose={() => { const h = handoffRef.current; handoffRef.current = false; if (!h) restoreDialogFocus(dialog, triggerRef.current); }}>
-      {attached && <div className="attached-post">
-        <details><summary>{title}</summary><p>{context}</p></details>
-        <button type="button" aria-label="Remove source" onClick={() => setAttached(false)}><Icon name="x" size={16} /></button>
-      </div>}
-      <div className="dash-prompts" role="group" aria-label="Prompt templates">
-        {(Object.keys(questions) as (keyof typeof questions)[]).map((key, i) => <button key={key} type="button"
-          aria-pressed={intent === key} onClick={() => { setIntent(key); setQuestion(questions[key]); }}>
-          {PROMPT_LABELS[i]}</button>)}</div>
-      {intent === "plan" && <div className="flex flex-col gap-2">
-        <p className="m-0 text-overline uppercase text-muted">Plan a training week</p>
-        <Button variant="secondary" block onClick={() => {
-          setBuilderOpen(true); dismissSheet(dialog.current); tapFeedback("select");
-        }}>Build a program from this</Button>
-      </div>}
-      <textarea rows={3} maxLength={2000} value={question} onChange={(e) => setQuestion(e.target.value)} aria-label="Question for Dash" />
-      <p>Only your question{attached && " and the displayed source text"} will be added to your chat.</p>
-      {(!coach || text.length > 2000 || error) && <p role="alert" aria-live="assertive">
-        {!coach ? "Chat is unavailable." : text.length > 2000 ? "Shorten the question or remove the source." : error}</p>}
-      {coach && question.trim() && text.length <= 2000 && <Link className="primary" href="/coach" prefetch={false}
-        onNavigate={(e) => {
-          if (!queueCoachDockText(text)) { e.preventDefault(); setError("Finish the pending question first."); }
-          else { handoffRef.current = true; dialog.current?.close(); if (openCoach()) e.preventDefault(); }
-        }}>Send to Dash <Icon name="send" size={16} /></Link>}
-    </PassSheet>
-    {builderOpen && <ProgramBuilder variant="sheet" source={attached ? { title } : undefined} onClose={() => setBuilderOpen(false)} />}
-  </>;
+  return <button type="button" className="ask-trigger" aria-label={label} aria-haspopup="dialog" onClick={() => {
+    const source = askSource(title, context, flow);
+    tapFeedback("select");
+    if (!openCoach({ source })) attachSource(source); // On `/coach` this button is in Dash already.
+  }}><Icon name="star" size={17} /><span>Ask</span></button>;
 }

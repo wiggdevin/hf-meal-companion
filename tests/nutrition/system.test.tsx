@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import ShoppingPreview from "@/components/ShoppingPreview";
 import FoodSearchBlock from "@/components/coach/blocks/food_search";
 import LogDraftBlock from "@/components/coach/blocks/log_draft";
 import DietBadge from "@/components/nutrition/DietBadge";
@@ -13,8 +12,6 @@ import type { LogDraftBlockV1 } from "@/lib/coach/ui-blocks";
 import { commitLogEntry } from "@/lib/log-commit-client";
 import type { RecipeRow } from "@/lib/recipes-client";
 import { recipeDietFacts } from "@/lib/recipes-hub/diet";
-import type { AcceptedRecipeSelection } from "@/lib/shopping/preview-contract";
-import type { ShoppingPeriod } from "@/lib/shopping/types";
 import { blockContext } from "@/tests/coach/blocks-client/fixtures";
 import { barcodeResponse } from "@/tests/coach/editors/fixtures";
 import { resetTestAccount } from "@/tests/helpers/account";
@@ -143,19 +140,7 @@ describe("honest saves off Today", () => {
     expect(card("Legacy stew")).toContain("at least250 calories");
   });
 
-  it("shows protein shortfall only below zero and unchecked copy on food-search row once", async () => {
-    const period = { id: "p1", userId: "u1", startDate: "2026-10-05", endDate: "2026-10-11",
-      timezone: "America/Denver", planRevision: 1, revision: 1, lockMode: "none" } as unknown as ShoppingPeriod;
-    const ch = (proteinGapGrams: number | null | undefined, recipeName: string) =>
-      ({ localDate: "2026-10-06", slotId: "meal-2", recipeName, servingFraction: 1, proteinGapGrams }) as
-        unknown as AcceptedRecipeSelection;
-    render(<ShoppingPreview current={[]} preview={{ period, lines: [], issues: [], unmetPins: [], accept: vi.fn(),
-      choices: [ch(-12.4, "Short"), ch(0, "Even"), ch(6, "Over"), ch(null, "Kept"), ch(undefined, "Old")],
-    }} onAccepted={vi.fn()} onCancel={vi.fn()} />);
-    const item = (name: string) => screen.getByText(new RegExp(`: ${name} ·`)).textContent ?? "";
-    expect(item("Short")).toContain("· 12g short of protein");
-    for (const name of ["Even", "Over", "Kept", "Old"]) expect(item(name)).not.toContain("short of protein");
-    cleanup();
+  it("shows the unchecked copy on a food search row once, and clears it on a checked save", async () => {
     const search = { kind: "food_search" as const, v: 1 as const, id: "s", query: "stew", intent: "log" as const, truncated: false,
       results: [{ foodRefId: "11111111-1111-4111-8111-111111111111", revisionId: "71", name: "Stew",
         kcalPer100g: 130, status: "neutral" as const, blocked: false }] };

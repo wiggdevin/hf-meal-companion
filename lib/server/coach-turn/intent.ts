@@ -20,13 +20,13 @@ export function foodMentions(message: string): string[] | undefined {
 export type IntentRead = Awaited<ReturnType<typeof readIntent>>;
 
 export async function readIntent(turn: OpenTurn, started: Started) {
-  const { admin, userId, req, deps, clock, replyDeadlineAt } = turn;
-  const intentStarted = Date.now(), localAvoidCandidate = localAvoidCommand(req.text), mentionedFoods = foodMentions(req.text);
+  const { admin, userId, req, question, deps, clock, replyDeadlineAt } = turn;
+  const intentStarted = Date.now(), localAvoidCandidate = localAvoidCommand(question), mentionedFoods = foodMentions(question);
   const structuredPlan = req.planningSlot && req.surface === "plan" ? { kind: "meal" as const, count: 3, fitRemaining: true, slot: req.planningSlot } : null;
   const [historyRead, classifiedRead] = await Promise.all([
     beforeDeadline(() => started.history, replyDeadlineAt),
     structuredPlan || localAvoidCandidate ? Promise.resolve(null)
-      : beforeDeadline(() => (deps.classifyIntent ?? classifyIntent)(req.text, {
+      : beforeDeadline(() => (deps.classifyIntent ?? classifyIntent)(question, {
         now: clock.now, userId, ...(mentionedFoods ? { foodsMentioned: mentionedFoods } : {}) }).catch(() => null), replyDeadlineAt),
   ]);
   const history = historyRead === LATE ? { summary: null, messages: [] as ThreadHistory["messages"], pendingDraft: null } : historyRead;
@@ -44,7 +44,9 @@ export async function readIntent(turn: OpenTurn, started: Started) {
       : intentEvent(telemetryIntent, fastPathTaken, reason, intentMs);
     await recordCoachIntentEvent(admin, userId, payload).catch((e: unknown) => console.error("coach intent telemetry failed", { error: errMsg(e) }));
   });
-  let intentReason: IntentFallbackReason = structuredPlan ? "none" : intentResult === null ? "jev_down" : intentFallbackReason(intentResult, req.text);
+  let intentReason: IntentFallbackReason = structuredPlan ? "none" : intentResult === null ? "jev_down" : intentFallbackReason(intentResult, question);
+  // Only the model reads what a question is about, so the fast path does not answer it.
+  if (intentReason === "none" && !structuredPlan && question !== req.text) intentReason = "clarifying";
   if (!structuredPlan && clarifying && (localAvoidCandidate || intentReason === "none")) intentReason = "clarifying";
   return { history, intentResult, intentMs, structuredPlan, intentReason, recordIntent, ...(localAvoid ? { localAvoid } : {}) };
 }

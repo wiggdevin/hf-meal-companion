@@ -1,0 +1,63 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import PantryPhotoCapture from "@/components/PantryPhotoCapture";
+import Sheet from "@/components/Sheet";
+import ShoppingFocusToggle from "@/components/ShoppingFocusToggle";
+import PantryPanel from "@/components/shopping/PantryPanel";
+import { errMsg } from "@/components/shopping/shared";
+import Notice from "@/components/ui/Notice";
+import type { RecallReportAlert } from "@/lib/shopping/recall-alerts";
+import type { PantryItem } from "@/lib/shopping/types";
+import { pantryNeedsReconfirm } from "@/lib/shopping/value";
+
+export type KitchenSheetProps = {
+  pantry: readonly PantryItem[]; today: string; recalls?: ReadonlyMap<string, readonly RecallReportAlert[]>;
+  /** The item a list row asked about: it gets the focus. */
+  focusId?: string | null;
+  onRemove: (item: PantryItem) => Promise<void>; onUpdateGrams: (item: PantryItem, grams: number | null) => Promise<void>;
+  onReconfirm: (item: PantryItem) => Promise<void>; onPhoto: (items: PantryItem[]) => void; onClose: () => void;
+};
+
+/** What is at home already. The photo step takes the place of the list, so no sheet opens on this one. */
+export default function KitchenSheet({ pantry, today, recalls, focusId = null, onRemove, onUpdateGrams, onReconfirm, onPhoto, onClose }: KitchenSheetProps) {
+  const [snapping, setSnapping] = useState(false), [error, setError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<ReadonlySet<string>>(() => new Set()), [asking, setAsking] = useState<string | null>(null);
+  const due = pantry.filter((i) => pantryNeedsReconfirm(i, today)), first = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (focusId) { first.current?.scrollIntoView?.({ block: "center" }); first.current?.focus({ preventScroll: true }); } }, [focusId]);
+
+  async function remove(item: PantryItem) {
+    if (removing.has(item.id)) return;
+    setRemoving((cur) => new Set(cur).add(item.id)); setError(null);
+    try { await onRemove(item); } catch (c) { setError(errMsg(c, `${item.name} was not removed. Try again.`)); }
+    finally { setRemoving((cur) => { const next = new Set(cur); next.delete(item.id); return next; }); }
+  }
+  async function confirm(item: PantryItem) {
+    setAsking(item.id); setError(null);
+    try { await onReconfirm(item); } catch (c) { setError(errMsg(c, `${item.name} was not confirmed. Try again.`)); }
+    finally { setAsking(null); }
+  }
+  // The pressed button is gone after the swap: the focus goes to what took its place.
+  const body = useRef<HTMLDivElement>(null), was = useRef(snapping);
+  useEffect(() => { if (was.current !== snapping) { was.current = snapping; body.current?.focus({ preventScroll: true }); } }, [snapping]);
+  if (snapping) return <Sheet title="Snap your kitchen" subtitle="Review every item and amount before anything is saved." onClose={onClose}>
+    <div ref={body} role="group" aria-label="Snap your kitchen" tabIndex={-1} className="outline-none">
+      <PantryPhotoCapture initialOpen onConfirmed={onPhoto} onClose={() => setSnapping(false)} /></div></Sheet>;
+  return <Sheet title="Your kitchen" subtitle="What you have already stays off your list." onClose={onClose}>
+    <div ref={body} role="group" aria-label="Your kitchen" tabIndex={-1} className="flex flex-col gap-4 outline-none">
+      {error && <Notice tone="error" title={error} />}
+      {due.length > 0 && <section aria-label="Still have it?" className="flex flex-col gap-1">
+        <h3 className="m-0 text-body font-semibold">Still have it?</h3>
+        <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm">{due.map((i) => (
+          <li key={i.id} className="flex min-h-11 items-center justify-between gap-2">
+            <span>{i.name}{i.confirmedGrams === null ? "" : ` · ${i.confirmedGrams} g`}</span>
+            <button type="button" ref={i.id === focusId ? first : undefined} className="tap min-h-11 rounded-full px-4 text-sm font-medium"
+              data-pantry-reconfirm={i.id} disabled={asking !== null} aria-busy={asking === i.id || undefined}
+              aria-label={`Yes, I still have ${i.name}`} onClick={() => void confirm(i)}>Yes, still have it</button></li>
+        ))}</ul>
+      </section>}
+      <PantryPanel pantry={pantry} removing={removing} error={null} recalls={recalls} onRemove={(item) => void remove(item)}
+        onUpdateGrams={onUpdateGrams} onSnapPantry={() => setSnapping(true)} />
+      <ShoppingFocusToggle />
+    </div>
+  </Sheet>;
+}

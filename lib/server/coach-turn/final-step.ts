@@ -48,7 +48,7 @@ export async function settleFinalStep(
     answeredToolCalls: state.toolCalls.filter((c) => c.ok || !(c.error ?? "").startsWith(INVALID_ARGS_PREFIX)).length,
     ask: env.intent, alreadyCorrected: state.refusalCorrectionRequested,
   })) { state.refusalCorrectionRequested = true; state.transcript.push(REFUSAL_CORRECTION); return "retry"; }
-  const talk = { said: req.text, before: env.lastCoachMessage, card: env.calendarCard, acted: Boolean(finalStep.actions?.length) }, said = sanitiseReply(finalStep.text), line = calendarLine(said, talk);
+  const talk = { said: turn.question, before: env.lastCoachMessage, card: env.calendarCard, acted: Boolean(finalStep.actions?.length) }, said = sanitiseReply(finalStep.text), line = calendarLine(said, talk);
   if (state.blocks.some((b) => b.kind === "calendar_events")) finalStep.text = besideCalendar(said, talk, CALENDAR_READY);
   else {
     if (doubtsCalendar(said, talk) && round < TURN_LIMITS.maxToolCalls && !state.calendarCorrectionRequested) { state.calendarCorrectionRequested = true; state.transcript.push(CALENDAR_CORRECTION); return "retry"; }
@@ -96,7 +96,7 @@ export async function settleFinalStep(
   const gutCardShown = state.blocks.some((b) => b.kind === "gut_checkin");
   const { grounded, policy } = groundedFinal;
   state.rules = groundedFinal.rules;
-  const skips = gateSkips({ actions: policy.actions, userText: req.text, lastCoachMessage: env.lastCoachMessage ?? null,
+  const skips = gateSkips({ actions: policy.actions, userText: turn.question, lastCoachMessage: env.lastCoachMessage ?? null,
     previewedThisTurn: state.toolCalls.some((c) => c.name === "preview_skip") });
   state.actions = skips.actions;
   resolveGroundedLogged({ ...loggedFoodIdentities(policy.actions), notices: policy.logNotices,

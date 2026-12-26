@@ -60,7 +60,7 @@ export function scanReply(
   return {
     text, scan: startReplyScan({
       userId: turn.userId, text, named, evidence, profile: kit.profile, logNotices: state.logPolicyNotices,
-      planReads: state.planReads.length ? planReadsForRequest(state.planReads, turn.req.text, turn.clock.date) : [],
+      planReads: state.planReads.length ? planReadsForRequest(state.planReads, turn.question, turn.clock.date) : [],
       blockFoods: state.draft?.items.map(({ name, foodRefId }) => ({ name, foodRefId })) ?? [],
       actions: state.actions, loggedNames, groundedLogged: completedGrounding, pendingActions, card,
     }, kit.replyPorts, Math.min(turn.replyDeadlineAt, Date.now() + REPLY_CHECK_BUDGET_MS)),

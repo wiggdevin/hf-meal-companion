@@ -57,26 +57,26 @@ function fastOutcome(o: {
 }
 
 export async function runFastPath(turn: OpenTurn, kit: TurnKit, intent: IntentRead): Promise<TurnOutcome | FastPathMiss> {
-  const { client, admin, userId, req, newId, today } = turn;
+  const { client, admin, userId, req, question, newId, today } = turn;
   const { intentResult, intentMs, structuredPlan, recordIntent, localAvoid } = intent;
   let { intentReason } = intent, preGroundMs = 0;
 
   // Plan-sheet photos/links (`planSource`) and refills (`planSkipped`) require the model turn.
   if (!req.planSource && !req.planSkipped?.length
-    && (localAvoid || structuredPlan || (intentResult && intentReason === "none" && isFastPathEligible(intentResult, req.text)))) {
+    && (localAvoid || structuredPlan || (intentResult && intentReason === "none" && isFastPathEligible(intentResult, question)))) {
     if (intentResult?.intent === "show_chart" && intentResult.args.chart) return chartFastPath(turn, kit, intent, intentResult);
-    const mixed = /\b(?:log|logged|ate|eaten|had|track)\b/i.test(req.text) && /\b(?:find|search|show|suggest|ideas?|recommend|look for)\b/i.test(req.text);
+    const mixed = /\b(?:log|logged|ate|eaten|had|track)\b/i.test(question) && /\b(?:find|search|show|suggest|ideas?|recommend|look for)\b/i.test(question);
     const suggestionArgs = mixed ? null : structuredPlan ?? (intentResult?.intent === "suggest_options" ? intentResult.args : null);
     if (suggestionArgs) {
       const validated = validateToolCall("suggest_options", {
         kind: suggestionArgs.kind, count: suggestionArgs.count ?? 3, fitRemaining: suggestionArgs.fitRemaining,
-        ...(suggestionArgs.slot ? { slot: suggestionArgs.slot } : {}), ...(suggestionArgs.kind === "recipe" ? { wish: req.text.slice(0, 200) } : {}),
+        ...(suggestionArgs.slot ? { slot: suggestionArgs.slot } : {}), ...(suggestionArgs.kind === "recipe" ? { wish: question.slice(0, 200) } : {}),
       });
       if (validated.ok) return suggestionFastPath(turn, kit, intent, suggestionArgs, validated.args);
       intentReason = "grounding";
     }
     const candidate = req.surface === "recipes" ? null : localAvoid
-      ? { kind: "add_to_avoid" as const, name: localAvoid } : intentResult ? fastPathAction(intentResult, today, kit.blocks.today, req.text) : null;
+      ? { kind: "add_to_avoid" as const, name: localAvoid } : intentResult ? fastPathAction(intentResult, today, kit.blocks.today, question) : null;
     const input = candidate && actionsInScope([candidate], req.scope).length === 1 ? candidate : null;
     if (input && (intentResult || localAvoid)) {
       const actionIntent = localAvoid ? "add_to_avoid" : intentResult!.intent, started = Date.now();
@@ -106,13 +106,13 @@ export async function runFastPath(turn: OpenTurn, kit: TurnKit, intent: IntentRe
 }
 
 async function chartFastPath(turn: OpenTurn, kit: TurnKit, intent: IntentRead, intentResult: ClassifiedIntentResult<"show_chart">): Promise<TurnOutcome> {
-  const { client, admin, userId, req, deps, newId, clock, today } = turn, started = Date.now();
+  const { client, admin, userId, deps, newId, clock, today } = turn, started = Date.now();
   let block: UiBlock | null = null, content = "I could not load that chart right now. Try again in a minute.", ok = false;
   try {
     const chart = intentResult.args;
     const hydrated = await inTime(turn, kit, async () => {
       const context = chart.chart === "macros_today"
-        ? await buildCoachContext(admin, client, userId, clock, { intent: "question", message: req.text }) : null;
+        ? await buildCoachContext(admin, client, userId, clock, { intent: "question", message: turn.question }) : null;
       return runDirectBlockTool("show_chart", chart, { admin, userId, date: today, tz: clock.tz, context, profile: kit.profile, newId, ...kit.blocks, ...deps.blocks });
     });
     block = hydrated.block; ok = true;

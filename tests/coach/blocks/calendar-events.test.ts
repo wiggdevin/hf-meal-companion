@@ -3,6 +3,7 @@ import { runDirectBlockTool } from "@/lib/coach/blocks";
 import { calendarEventsLine, hydrateCalendarEvents } from "@/lib/coach/blocks/calendar-events";
 import { validateToolCall } from "@/lib/coach/dispatch";
 import { lookupTool } from "@/lib/coach/registry";
+import { askSource, withSource } from "@/lib/coach/source";
 import { uiBlockSchema } from "@/lib/coach/ui-blocks";
 import { REPLY_MAX_SENTENCES } from "@/lib/coach/turn";
 import { verifyReply } from "@/lib/coach/verify";
@@ -339,6 +340,10 @@ describe("a turn that asks for an event", () => {
     expect((await turn([final("What time do you want to run?")])).asked).toBe(1);
     for (const said of ["You ran 12 km yesterday, so take a rest day first."]) { const right = await turn([final(said), final(said)]); expect([right.asked, right.last.content], said).toEqual([2, said]); }
     const other = await turn([final("You have 40 g protein left.")], { text: "how much protein is left?" }); expect([other.asked, other.last.content]).toEqual([1, "You have 40 g protein left."]);
+  });
+  it("reads what they ask from the question, not from the post that it is about", async () => {
+    const text = withSource("Is this a good idea for me?", askSource("Sunday ride", "Put my run in my calendar tomorrow at 7.", "today")), said = "Yes, it is easy enough for you.";
+    const out = await turn([final(said)], { text }); expect([out.asked, out.last.content]).toEqual([1, said]);
   });
   it("keeps what the turn did besides", async () => {
     const { last } = await turn([step(events({})), final("I added milk to your list.", { actions: [{ kind: "add_to_shopping_list", names: ["milk"] }] })], { text: "add milk to my shopping list and put my run in my calendar tomorrow at 7" });

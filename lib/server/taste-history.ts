@@ -51,9 +51,9 @@ export async function readTasteHistory(
       start, today, (a, b) => owned("recipe_plan_selections", "local_date,slot_id,recipe_revision_id,serving_fraction,ingredient_snapshot")
         .gte("local_date", a).lte("local_date", b)),
     // Pad one UTC day each side to cover every timezone before filtering by local date below.
-    dateRows<{ name: string; identity: unknown; updated_at: string; rev: unknown; period_id: string }>(
+    dateRows<{ name: string; identity: unknown; updated_at: string; rev: unknown; period_id: string; purchase_conversion_status?: unknown }>(
       addIsoDays(start, -1), addIsoDays(today, 1), (a, b) =>
-        owned("shopping_lines", "name,identity,updated_at,rev,period_id").eq("origin", "manual").is("deleted_at", null)
+        owned("shopping_lines", "name,identity,updated_at,rev,period_id,purchase_conversion_status").eq("origin", "manual").is("deleted_at", null)
           .gte("updated_at", `${a}T00:00:00Z`).lte("updated_at", `${b}T23:59:59.999Z`)),
     fetchAllRows<{ food_ref_id: string }>((from, to) => client.from("user_food_prefs").select("food_ref_id")
       .eq("user_id", userId).eq("status", "eats").order("food_ref_id").range(from, to)),
@@ -150,6 +150,8 @@ export async function readTasteHistory(
   }
   const stored = await zone, lineZone = isIanaTimeZone(stored) ? stored : ACCOUNT_DAY_LAST_RESORT_ZONE;
   for (const line of shopping) {
+    // "estimated": the app proposed this food from the plan. Counting it as a choice would teach the app its own guess.
+    if (line.purchase_conversion_status === "estimated") continue;
     // Only unedited lines (rev 1) retain creation time in updated_at; edits must not revive old choices.
     const at = Date.parse(str(line.updated_at) ?? ""), date = Number.isFinite(at) ? isoDateIn(lineZone, new Date(at)) : null;
     if (num(line.rev) !== 1 || !date || date < start || date > today) continue;

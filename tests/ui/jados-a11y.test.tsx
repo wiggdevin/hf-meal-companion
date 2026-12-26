@@ -6,8 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Sheet, { AttachedSheetHost, InsetSheetHost } from "@/components/Sheet";
 import TabBar from "@/components/TabBar";
 import AskDash from "@/components/jados/AskDash";
-import CartProgress from "@/components/jados/CartProgress";
-import { ProteinChart } from "@/components/jados/Coach";
+import ProteinChart from "@/components/jados/ProteinChart";
 import CommunityTop from "@/components/jados/CommunityTop";
 import DayRings from "@/components/jados/DayRings";
 import Discover from "@/components/jados/Discover";
@@ -15,6 +14,7 @@ import FirstRun from "@/components/jados/FirstRun";
 import Nutrition, { MacroRing } from "@/components/jados/Nutrition";
 import Score from "@/components/jados/Score";
 import Widgets from "@/components/jados/Widgets";
+import WeekCard from "@/components/shopping/WeekCard";
 import CommunityWorkspace from "@/components/social/CommunityWorkspace";
 import LogNowButton from "@/components/today/LogNowButton";
 import ActionFeedbackToast from "@/components/ui/ActionFeedback";
@@ -116,21 +116,17 @@ describe("JADOS Apple A11y — modals, sheets, and focus restoration", () => {
     expect(screen.getByTestId("page-main").closest("[inert]")).toBeNull();
     expectFocus(btn(/Ask JADOS/i));
   });
-  it("restores focus on normal AskDash close but does NOT yank focus on async handoff", async () => {
+  it("opens Dash from an Ask button, and gives the focus back to it", async () => {
     renderCaps(<>
       <main><AskDash title="Salmon rice bowl" context="620 kcal" flow="today" label="Ask Dash about tonight" /></main><TabBar />
     </>);
     const trigger = btn("Ask Dash about tonight"); expectAttrs(trigger, { "aria-haspopup": "dialog" });
     trigger.focus(); fireEvent.click(trigger);
-    const dialog = document.querySelector<HTMLDialogElement>("dialog")!;
-    expect(dialog.open).toBe(true); expectAttrs(dialog, { "aria-modal": "true" });
-    expect(document.getElementById(dialog.getAttribute("aria-labelledby")!)?.textContent).toBe("Ask Dash about tonight");
-    expect(within(dialog).getByRole("group", { name: "Prompt templates" })).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    expect(dialog.open).toBe(false); await flushTick(); expectFocus(trigger);
-    fireEvent.click(trigger); fireEvent.click(within(dialog).getByRole("link", { name: /Send to Dash/i }));
     const dash = screen.getByRole("dialog", { name: /Chat with JADOS/i });
-    await flushTick(); expectFocus(dash); expect(document.activeElement).not.toBe(trigger);
+    await flushTick(); expectFocus(dash); expect(document.querySelector("dialog")).toBeNull();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /Chat with JADOS/i })).toBeNull());
+    expectFocus(trigger);
   });
   it("does NOT yank focus back to More when Today hands off to #day-controls on async close", async () => {
     renderToday({ health: HEALTH }, <details id="day-controls"><summary>Day settings</summary></details>);
@@ -220,18 +216,18 @@ describe("JADOS accessible names & reproduced control defects", () => {
     expect(assistant.querySelector(".dash-face")).not.toBeNull();
     expectClasses(btn(/Ask JADOS/i), "size-16");
   });
-  it("exposes accessible names & single h1 on AskDash, Widgets, CartProgress, DayRings, and FirstRun", () => {
+  it("exposes accessible names & single h1 on AskDash, Widgets, WeekCard, DayRings, and FirstRun", () => {
     renderCaps(<>
       <AskDash title="Salmon rice bowl" context="620 kcal" flow="today" />
       <Widgets row={null} sleep={null} minutes={30} protein={98} partial={false} next={{ name: "Dinner", time: "18:30" }}
         onWater={vi.fn()} onPlan={vi.fn()} onScore={vi.fn()} />
-      <CartProgress total={10} done={4} />
+      <WeekCard total={10} left={6} storeName={null} art={[]} onStart={vi.fn()} onStore={vi.fn()} onAddFoods={vi.fn()} />
       <DayRings type="progress" items={[{ nutrient: "protein", value: 98, target: 160 }]} />
       <FirstRun><p>Setup body</p></FirstRun>
     </>);
     hasOnlyH1("JADOS Setup"); hasHeading(2, "Make it yours.");
     for (const name of ["Ask Dash", "Lock Screen preview", "Protein 98 / 160 g 61%"]) hasRole("button", name);
-    hasRole("img", "4 of 10 items collected");
+    expectAttrs(screen.getByRole("progressbar", { name: "In your cart" }), { "aria-valuetext": "4 of 10 in your cart" });
     tap("Get started"); hasRole("button", "Back"); hasRole("button", "Set my goal");
   });
   it("JB-008: CommunityTop exposes one Direct messages header button and omits it when gated", () => {

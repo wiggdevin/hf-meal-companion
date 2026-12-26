@@ -148,14 +148,18 @@ export function choicesLeftOut(args: ShowCardArgs, shown: readonly UiNode[]): st
 
 /** The words on the card for the checks on the reply: what the model wrote, each choice a text of its own, and the names on a planned meal. */
 export function cardTexts(block: UiBlockV1): CardTexts {
-  const said: string[] = [], planned: string[] = [];
+  const texts: string[] = [], labels: string[] = [], planned: string[] = [];
   const walk = (node: UiNode) => {
-    if (node.type === "card") { if (node.title) said.push(node.title); (node.children as UiNode[]).forEach(walk); }
-    if (node.type === "note") said.push(...(node.eyebrow ? [node.eyebrow] : []), node.text);
+    if (node.type === "card") { if (node.title) texts.push(node.title); (node.children as UiNode[]).forEach(walk); }
+    if (node.type === "note") texts.push(...(node.eyebrow ? [node.eyebrow] : []), node.text);
     if (node.type === "meal") planned.push(node.name, ...(node.items ?? []));
-    if (node.type === "button_group") said.push(...node.actions.map((a) => a.label));
-    if (node.type === "question") said.push(node.ask, ...node.options);
+    if (node.type === "button_group") labels.push(...node.actions.map((a) => a.label));
+    if (node.type === "question") { texts.push(node.ask); labels.push(...node.options); }
   };
   walk(block.root);
-  return { said, planned };
+  // As a whole choice "Dairy free" means without dairy.
+  const choices = labels.map((label) => label.replace(/^(\s*[a-z]+) (free[\s.!]*)$/i, "$1-$2"));
+  // The choices are last on a card, below the question or the note that they answer.
+  const last = texts.slice(-1), joined = [...texts.slice(1).map((text, i) => `${texts[i]} ${text}`), ...last.flatMap((text) => choices.map((choice) => `${text} ${choice}`))];
+  return { said: [...texts, ...choices], choices, joined, planned };
 }

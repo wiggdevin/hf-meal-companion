@@ -28,6 +28,8 @@ export const resetEligibleCache = () => { closedCaches.clear(); };
 /** Verified eligible food set stamped with rule inputs, epoch, age ceiling, and rule boundary. */
 export class StampedEligibleSet extends Set<string> implements VerifiedEligibleSet {
   readonly endsAt: number; offlineCopy = false;
+  /** For a marked food, the account's record that the mark is about: a food can have two. */
+  markedRefs: ReadonlyMap<string, string> = new Map();
   private readonly evidence: MealEvidence | null | undefined;
   private readonly inputsAt: number;
   private readonly openInputs: OpenWorldInputs | undefined;
@@ -80,11 +82,11 @@ const validEligible = (body: unknown): body is EligibleFoods => {
 };
 export const needsConnection = (error: unknown) => error instanceof Error && error.message === SUGGESTIONS_NEED_CONNECTION;
 
-function pickExcludedMarks<T extends Pick<ExcludedFoodRef, "refId" | "verdict">>(
+function pickExcludedMarks<T extends Pick<ExcludedFoodRef, "refId" | "verdict">, V>(
   foods: Record<string, Food>, refs: FoodPrefRefCache, excluded: readonly T[] | undefined,
-  ids: ReadonlySet<string>, toMark: (entry: T) => RuleMark | null,
-): Map<string, RuleMark> {
-  const byRef = new Map((excluded ?? []).map((entry) => [entry.refId, entry])), out = new Map<string, RuleMark>();
+  ids: ReadonlySet<string>, toMark: (entry: T) => V | null,
+): Map<string, V> {
+  const byRef = new Map((excluded ?? []).map((entry) => [entry.refId, entry])), out = new Map<string, V>();
   for (const food of Object.values(foods)) {
     if (food.status !== "eats" || ids.has(food.id)) continue;
     const found = mappedRefs(food, refs).map((ref) => byRef.get(ref)).filter((e): e is T => e !== undefined);
@@ -118,11 +120,13 @@ function stamped(
   meals?: MealEvidence | null, verifiedAt?: number, accountId?: string, boundary?: number | null,
 ): StampedEligibleSet {
   const ids = eligibleLocalFoodIds(foods, refs, body);
-  return new StampedEligibleSet(
+  const set = new StampedEligibleSet(
     Array.isArray(body.preferenceFlags) ? ids : [], eligibleLocalMarks(foods, refs, body.excluded, ids),
     judgedKeyOf(body.preferenceFlags), startedAt, meals, verifiedAt, accountId,
     eligibleLocalSentences(foods, refs, body.excluded, ids), undefined, boundary,
   );
+  set.markedRefs = pickExcludedMarks(foods, refs, body.excluded, ids, (e) => e.refId);
+  return set;
 }
 function openStamped(
   foods: Record<string, Food>, refs: FoodPrefRefCache, snapshot: MealSnapshotV3,
@@ -130,11 +134,13 @@ function openStamped(
 ): StampedEligibleSet {
   const open = openWorldInputs(snapshot, foods, refs), ids = Object.keys(open.foods), body = snapshot.eligible;
   const local = new Set(ids.filter((id) => foods[id] !== undefined));
-  return new StampedEligibleSet(
+  const set = new StampedEligibleSet(
     ids, eligibleLocalMarks(foods, refs, body.excluded, local), judgedKeyOf(body.preferenceFlags),
     startedAt, open.evidence, Date.parse(snapshot.computedAt), accountId,
     eligibleLocalSentences(foods, refs, body.excluded, local), open, boundary, endsAt,
   );
+  set.markedRefs = pickExcludedMarks(foods, refs, body.excluded, local, (e) => e.refId);
+  return set;
 }
 
 async function offlineEligible(account: AccountHandle, foods: Record<string, Food>, startedAt: number): Promise<StampedEligibleSet> {
@@ -208,7 +214,9 @@ export async function loadEligibleLocalFoodIds(account: AccountHandle, foods: Re
   const second = await readEligibleOnce(account, foods);
   if (second.state !== "stale") return second.set;
   const s = second.set;
-  return new StampedEligibleSet(s, s.marks, s.rulesKey, s.epoch, null, s.verifiedAt, s.accountId, s.sentences, undefined, s.boundary, s.endsAt);
+  const set = new StampedEligibleSet(s, s.marks, s.rulesKey, s.epoch, null, s.verifiedAt, s.accountId, s.sentences, undefined, s.boundary, s.endsAt);
+  set.markedRefs = s.markedRefs;
+  return set;
 }
 async function readEligibleOnce(account: AccountHandle, foods: Record<string, Food>): Promise<EligibleRead> {
   const startedAt = foodRulesEpoch(), inputsAtStart = snapshotInputWrites(account.userId);

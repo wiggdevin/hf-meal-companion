@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   addLater, addSet, at, button, chooseExercise, clock, confirm, db, DIST, EFFORT, elapsed, FAILED, figures, gone, held, inputVal,
-  isDisabled, lift, live, net, noText, onOther, openBehind, openTrain, patchMeta, record, reopen, restLeft, runForm,
+  isDisabled, lift, live, net, noText, onOther, openBehind, openRow, openTrain, patchMeta, record, reopen, restLeft, runForm,
   SAVED, seedRun, seedSession, sees, sets, setUp, signal, spoil, STALE, sync, tap, type, USER_ID, wait,
 } from "./_harness";
 
@@ -221,7 +221,7 @@ describe("slow and failing storage", () => {
     ["leaves nothing of a logged run when write fails, and what was typed stays",
       async () => { await runForm(); type("Minutes", "30"); }, "finish", "Save run",
       async () => expect([await held(), inputVal("Minutes")]).toEqual([[], "30"]),
-      async () => { await sees("Not sent yet"); expect((await held()).map((e) => e.session.status)).toEqual(["finished"]); }],
+      async () => { await tap("Done"); await openRow("History"); await sees("Not sent yet"); expect((await held()).map((e) => e.session.status)).toEqual(["finished"]); }],
     ["is not announced as a recorded set when write fails",
       async () => { await lift(); await tap("Add for later"); await button("Complete Set 1 of Squat"); },
       "set_complete", "Complete Set 1 of Squat", () => noText(/^Set recorded/), () => sees(/^Set recorded/)],

@@ -348,6 +348,13 @@ describe("coach shell lifecycle", () => {
     expect(view.getAllByRole("alert")).toHaveLength(1); txt(/This reply may have saved/);
     expect(view.container.querySelector('[data-feedback-state="failed"]')).toBeNull(); expect(vibrate).not.toHaveBeenCalled();
   });
+  it("keeps the first screen without a connection, with its questions off until it is back", async () => {
+    const online = vi.spyOn(window.navigator, "onLine", "get").mockReturnValue(false); renderShell();
+    const tiles = () => [...document.querySelectorAll<HTMLButtonElement>(".gen-tile")].map((tile) => tile.disabled);
+    await waitFor(() => expect(tiles()).toEqual([true, true, true, false]));
+    online.mockReturnValue(true); act(() => { window.dispatchEvent(new Event("online")); });
+    await waitFor(() => expect(tiles()).toEqual([false, false, false, false]));
+  });
   it("keeps Try again through a signal drop, so an unconfirmed first message is never sent twice as new", async () => {
     mocks.postTurn.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValue(t([]));
     const online = vi.spyOn(window.navigator, "onLine", "get"); renderShell(); sendViaDock("Log my lunch"); await findBtn("Try again");

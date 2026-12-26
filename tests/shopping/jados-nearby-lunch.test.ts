@@ -1,15 +1,8 @@
-// @vitest-environment jsdom
-import { createElement } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import NearbyLunchPanel, { type NearbyLunchPorts } from "@/components/shopping/NearbyLunchPanel";
-import NearbyLunchResults from "@/components/shopping/NearbyLunchResults";
+import { describe, expect, it } from "vitest";
 import { EMPTY_PROFILE } from "@/lib/policy/constraints";
 import { evaluateNearbyLunch, type NearbyLunchCandidate } from "@/lib/shopping/nearby-lunch";
 import { UNAVAILABLE_CONTEXT } from "@/lib/shopping/rule-marks";
 import { emptyRuleCtx } from "./_s1_fixtures";
-
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const AS_OF = "2026-12-16T12:00:00Z";
 const BASE_RULES = emptyRuleCtx({
@@ -27,7 +20,7 @@ const evalLunch = (
   liveMenuFeedConnected = true, ruleContext = BASE_RULES,
 ) => evaluateNearbyLunch({ request, ruleContext, liveMenuFeedConnected, asOf: AS_OF });
 
-describe("Nearby lunch evaluation & NearbyLunchPanel (JADOS 04a / A4)", () => {
+describe("Nearby lunch evaluation (JADOS 04a / A4)", () => {
   it("handles denied location, strips demo prices offline, checks D4/claims/closed/stale, and fails closed", () => {
     const denied = evalLunch({ locationPermission: "denied", areaQuery: null, areaKind: "manual" }, false);
     expect(denied).toMatchObject({
@@ -53,9 +46,7 @@ describe("Nearby lunch evaluation & NearbyLunchPanel (JADOS 04a / A4)", () => {
     expect(capped.needsVerification[0].sourceAttribution).toContain("Demo venue sheet");
 
     const noBudget = evalLunch(baseReq, false);
-    expect([noBudget.eligible.length, noBudget.eligible[0].priceUsd]).toEqual([1, null]);
-    render(createElement(NearbyLunchResults, { result: noBudget }));
-    expect([screen.getByText("Price unavailable"), screen.getByText(/Live menu price is unavailable\./i)]).toBeTruthy();
+    expect([noBudget.eligible.length, noBudget.eligible[0].priceUsd, noBudget.eligible[0].priceStatus]).toEqual([1, null, "unavailable"]);
 
     const candidates = [
       lunch("unverified-gf", { venueName: "Corner Bistro", itemName: "Harvest grain bowl",
@@ -82,63 +73,5 @@ describe("Nearby lunch evaluation & NearbyLunchPanel (JADOS 04a / A4)", () => {
       candidates: [lunch("c-safe", { ingredients: ["chicken breast", "white rice"], distanceMeters: 200, priceUsd: 12 })],
     }, true, UNAVAILABLE_CONTEXT);
     expect([unreadable.eligible, unreadable.needsVerification[0].ruleMark?.verdict]).toEqual([[], "unknown"]);
-  });
-
-  it("saves one area when the first answer is lost, and a new one after that", async () => {
-    const rows = new Map<string, Awaited<ReturnType<NearbyLunchPorts["saveArea"]>>>(); let lost = true;
-    const ports: NearbyLunchPorts = {
-      listAreas: async () => [], deleteArea: async () => {}, searchLunch: async (req) => evalLunch(req, false),
-      saveArea: async (d) => {
-        const row = { id: d.id ?? `new-${rows.size}`, userId: "u1", kind: d.kind, label: d.label, query: d.query, lat: null, lng: null, createdAt: AS_OF, updatedAt: AS_OF };
-        rows.set(row.id, row); if (lost) { lost = false; throw new TypeError("Failed to fetch"); }
-        return row;
-      },
-    };
-    render(createElement(NearbyLunchPanel, { ports, initialLocationDenied: true }));
-    const save = async (query: string) => {
-      fireEvent.change(screen.getByLabelText("ZIP code or neighborhood"), { target: { value: query } });
-      fireEvent.click(screen.getByRole("button", { name: "Save travel area" }));
-    };
-    await save("80202"); await screen.findByRole("alert");
-    await save("80202"); await screen.findByRole("button", { name: "Travel (80202)" });
-    expect([...rows.values()].map((r) => r.query)).toEqual(["80202"]);
-    await save("80301"); await screen.findByRole("button", { name: "Travel (80301)" });
-    expect([...rows.values()].map((r) => r.query)).toEqual(["80202", "80301"]);
-    // Another area is not a retry: it must not replace the one whose answer was lost.
-    lost = true; await save("10001"); await screen.findByRole("alert");
-    await save("60601"); await screen.findByRole("button", { name: "Travel (60601)" });
-    await save("10001"); await screen.findByRole("button", { name: "Travel (10001)" });
-    expect([...rows.values()].map((r) => r.query)).toEqual(["80202", "80301", "10001", "60601"]);
-    // The next save of the same area is a new one.
-    await save("10001"); await waitFor(() => expect([...rows.values()].map((r) => r.query)).toEqual(["80202", "80301", "10001", "60601", "10001"]));
-  });
-
-  it("supports denied location manual fallback, independent home/travel area save & erase, and renders honest fallback", async () => {
-    const area = (id: string, kind: "home" | "travel", label: string, query: string) => ({
-      id, userId: "u1", kind, label, query, lat: null, lng: null, createdAt: AS_OF, updatedAt: AS_OF,
-    });
-    const ports: NearbyLunchPorts = {
-      listAreas: vi.fn(async () => [area("11111111-1111-4111-8111-111111111111", "home", "Home 94107", "94107")]),
-      saveArea: vi.fn(async (d) => area("22222222-2222-4222-8222-222222222222", d.kind, d.label, d.query)),
-      deleteArea: vi.fn(async () => {}), searchLunch: vi.fn(async (req) => evalLunch(req, false)),
-    };
-    render(createElement(NearbyLunchPanel, { ports, initialLocationDenied: true }));
-    expect(screen.getByText("Location access is off.")).toBeTruthy();
-    expect(await screen.findByRole("button", { name: "Home 94107" })).toBeTruthy();
-
-    fireEvent.change(screen.getByLabelText("ZIP code or neighborhood"), { target: { value: "80202" } });
-    fireEvent.change(screen.getByLabelText("Area label (optional, when saving)"), { target: { value: "Denver trip" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save travel area" }));
-    expect(await screen.findByRole("button", { name: "Denver trip" })).toBeTruthy();
-    expect(ports.saveArea).toHaveBeenCalledWith({ id: expect.any(String), kind: "travel", label: "Denver trip", query: "80202" });
-
-    fireEvent.click(screen.getByRole("button", { name: "Check nearby lunch" }));
-    expect(await screen.findByText(/will not invent restaurant prices/i)).toBeTruthy();
-    expect(screen.getByText(/No live restaurant menu feed connected/i)).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "Erase travel areas" }));
-    await waitFor(() => expect(ports.deleteArea).toHaveBeenCalledWith({ kind: "travel" }));
-    expect([screen.queryByRole("button", { name: "Denver trip" }), Boolean(screen.getByRole("button", { name: "Home 94107" }))])
-      .toEqual([null, true]);
   });
 });

@@ -53,10 +53,19 @@ export function setUpScreen(): void {
     globalThis.fetch = fetchOfDevice as typeof fetch; });
   afterEach(() => { cleanup(); globalThis.fetch = realFetch; expect(strays).toEqual([]); });
 }
-export async function openTrain(): Promise<void> {
+/** The screen with its "More" row open, where a lift, a ride or a run starts without a plan. It is there during a session too, only hidden. */
+export async function openTrain(more = true): Promise<void> {
   markAccountReady(h); render(createElement(TrainingArea));
   await screen.findByRole("region", { name: "Training sessions" });
+  if (more) openMore();
 }
+export function openMore(): void {
+  const row = screen.queryByRole("button", { name: "More", hidden: true }); if (row?.getAttribute("aria-expanded") === "false") fireEvent.click(row);
+}
+/** Opens one row of "More", such as History. */
+export const openRow = async (name: string) => { const row = await button(name); if (row.getAttribute("aria-expanded") !== "true") fireEvent.click(row); };
+/** A session from the list under History. */
+export const tapSession = async (name: string | RegExp) => { await openRow("History"); await tap(name); };
 export async function reopen(device: "phone" | "tablet" = "phone", userId?: string): Promise<void> {
   cleanup(); await pickUp(device, userId); await openTrain();
 }

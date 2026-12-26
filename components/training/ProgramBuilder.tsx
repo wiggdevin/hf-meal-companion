@@ -1,7 +1,6 @@
 "use client";
 import { useId, useMemo, useState } from "react";
 import CompanionFace from "@/components/dash/DashFace";
-import { Icon } from "@/components/jados/Kit";
 import { tapFeedback } from "@/components/jados/phone-motion";
 import Button from "@/components/ui/Button";
 import Notice from "@/components/ui/Notice";
@@ -17,7 +16,7 @@ import { readProgram, type Equipment } from "@/lib/training/strength-program";
 import { BtnRow, equipLabel, OptionPills, ProgramResult, SheetDialog, Stack, useProgramCommit, WeekdayStrip, type ProgramUndo } from "./ui";
 
 export interface ProgramBuilderProps {
-  variant: "sheet" | "inline"; source?: { title?: string }; onDone?: (undo: ProgramUndo) => void; onClose?: () => void;
+  variant: "sheet" | "page"; source?: { title?: string }; onDone?: (undo: ProgramUndo) => void; onClose?: () => void;
   h?: AccountHandle | null; /** Null where it is not known: then nothing is claimed about it. */ sessionsLast28Days?: number | null; healthConnected?: boolean;
   onStartDay?: (day: ProgramDayDoc, equipment: Equipment) => void;
 }
@@ -46,7 +45,7 @@ const headerFor = (phase: Phase, hasSource: boolean, committing: boolean) => com
   : phase === "review" ? { expression: "act" as const, title: "Review with Dash" }
   : phase === 1 && hasSource ? { expression: "look" as const, title: "Looking at this" }
   : { expression: "think" as const, title: "Reading your selection" };
-/** 3-step AI Program Builder (sheet on `/train`, inline in Coach/AskDash); zero writes before "Add to my week". */
+/** 3-step AI Program Builder (a sheet on `/train`, a page of Dash in the coach); zero writes before "Add to my week". */
 export default function ProgramBuilder({
   variant, source, onDone, onClose, h: handleProp, sessionsLast28Days = null, healthConnected = false, onStartDay,
 }: ProgramBuilderProps) {
@@ -69,7 +68,7 @@ export default function ProgramBuilder({
   const next = () => {
     tapFeedback("select");
     if (phase === 1) setPhase(2); else if (phase === 2) setPhase(3);
-    else if (phase === 3) { setDraftDoc(buildProgram(answers, { today: context.today })); setPhase("review"); }
+    else if (phase === 3) { setDraftDoc(buildProgram(answers, { today: context.today, held: context.activeProgram })); setPhase("review"); }
   };
   const back = () => setPhase(phase === 2 ? 1 : phase === 3 ? 2 : 3);
   const today = draftDoc && programDayOn(draftDoc, todayIso());
@@ -79,10 +78,7 @@ export default function ProgramBuilder({
         <div className="flex items-center gap-2.5">
           <CompanionFace state={meta.expression} size={32} />
           <div className="flex flex-col"><span className="train-mono-overline">DASH · PROGRAM BUILDER</span>
-            <h2 id={titleId} className="m-0 text-body-md font-semibold text-charcoal">{meta.title}</h2></div></div>
-        {onClose && variant === "inline" && <button type="button" aria-label="Close"
-          className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-full" onClick={onClose}>
-          <Icon name="x" size={18} /></button>}</div>
+            <h2 id={titleId} className="m-0 text-body-md font-semibold text-charcoal">{meta.title}</h2></div></div></div>
       {source?.title && <div className="flex items-center gap-2">
         <span className="glass-pill glass-pill-compact">{`Viewing · ${source.title}`}</span></div>}
       {undoNotice && <Notice tone="info" title={undoNotice} />}
@@ -116,8 +112,7 @@ export default function ProgramBuilder({
         onPrimary={source?.title || !today || !onStartDay ? onClose : () => { onStartDay(today, draftDoc.equipment); onClose?.(); }}
         onUndo={() => { void undo(() => setPhase("review")); }} />}</Stack>);
   return variant === "sheet" ? <SheetDialog title="Build a program" titleId={titleId} onClose={onClose} dataVariant="sheet">{body}</SheetDialog>
-    : <section aria-label="Build a training program" data-program-builder-variant="inline"
-      className="surface train-builder-inline flex flex-col gap-3 p-4">{body}</section>;
+    : <section aria-label="Build a training program" data-program-builder-variant="page">{body}</section>;
 }
 const TileStep = <T extends string>({ title, tiles, value, onPick, onBack, onNext }: {
   title: string; tiles: readonly { value: T; title: string; subtitle: string }[]; value: T;

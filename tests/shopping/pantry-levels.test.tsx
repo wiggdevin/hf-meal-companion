@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Track 2 Pantry level chips & partial amounts (Blueprint §3.4, §8) plus ShoppingIngredientPicker UI. */
+/** Pantry level chips & partial amounts (Blueprint §3.4, §8), and what a photo item may be used for. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { bindAccount, currentAccountOrNull, markAccountReady, unbindAccount } from "@/lib/device/account";
@@ -9,12 +9,10 @@ import { ShoppingStaleRevision } from "@/lib/shopping-client";
 import PantryLevelChips from "@/components/shopping/PantryLevelChips";
 import PantryPanel from "@/components/shopping/PantryPanel";
 import PantryPhotoCapture from "@/components/PantryPhotoCapture";
-import ShoppingIngredientPicker from "@/components/ShoppingIngredientPicker";
 import { pantryRow, previewDraft } from "./_s2_plan";
 import { identity } from "./fixture";
 const mocked = vi.hoisted(() => ({ upload: vi.fn(async () => "media/pantry-levels.jpg"),
   draft: vi.fn(async () => ["Greek yogurt"]), confirm: vi.fn() }));
-vi.mock("@/lib/favorites-client", () => ({ listFavorites: vi.fn().mockResolvedValue([]) }));
 vi.mock("@/lib/shopping/pantry-photo-client", () => ({
   uploadPantryPhoto: mocked.upload, draftPantryPhoto: mocked.draft, confirmPantryPhoto: mocked.confirm,
   PantryPhotoError: class PantryPhotoError extends Error {},
@@ -35,13 +33,6 @@ const pickHalf = (item: string) => {
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
   return btn;
 };
-const pickCooked = (query: string) => {
-  fireEvent.change(screen.getByLabelText("Search foods"), { target: { value: query } });
-  const select = screen.getByRole("combobox", { name: "Purchase state" });
-  expect(select.textContent).toContain("Raw");
-  fireEvent.click(select); fireEvent.click(screen.getByRole("option", { name: "Cooked" }));
-  expect(select.textContent).toContain("Cooked");
-};
 const tapQuarter = async (onUpdateGrams: () => Promise<void>) => {
   setFullGrams(bindAccount(USER_A), "pi-rice", 400);
   render(<PantryPanel pantry={[rice]} removing={new Set()} error={null} onUpdateGrams={onUpdateGrams} />);
@@ -52,7 +43,7 @@ const tapQuarter = async (onUpdateGrams: () => Promise<void>) => {
 
 beforeEach(() => { window.localStorage.clear(); unbindAccount(); markAccountReady(bindAccount(USER_A)); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); unbindAccount(); });
-describe("pantry levels and ShoppingIngredientPicker UI", () => {
+describe("pantry levels", () => {
   it("computes level grams idempotently, isolates per account, prompts pack size, saves photo/inline levels, and handles 409", async () => {
     const half = gramsForLevel(400, "half");
     const hA = bindAccount(USER_A); setFullGrams(hA, "item-1", 400);
@@ -126,36 +117,11 @@ describe("pantry levels and ShoppingIngredientPicker UI", () => {
     await act(async () => { fireEvent.click(level("Half")); });
     expect(onUpdateGrams).toHaveBeenLastCalledWith(stock, 500);
   });
-  it("keeps purchase state in basket identity and resets search/state on account switch", () => {
-    unbindAccount();
-    const change = vi.fn();
-    render(<ShoppingIngredientPicker lines={[]} pantry={[]} selected={[]} onChange={change} />);
-    pickCooked("Chicken breast, roasted");
-    fireEvent.click(screen.getAllByRole("checkbox")[0]);
-    expect(change).toHaveBeenCalledWith([expect.objectContaining({
-      foodDbId: "chicken-breast-roasted", purchaseState: "cooked", variantKey: "cooked" })]);
-    cleanup();
-    markAccountReady(bindAccount(USER_A));
-    render(<ShoppingIngredientPicker lines={[]} pantry={[]} selected={[]} onChange={vi.fn()} />);
-    pickCooked("chicken");
-    act(() => { unbindAccount(); markAccountReady(bindAccount(USER_B)); });
-    expect((screen.getByLabelText("Search foods") as HTMLInputElement).value).toBe("");
-    fireEvent.change(screen.getByLabelText("Search foods"), { target: { value: "chicken" } });
-    expect(screen.getByRole("combobox", { name: "Purchase state" }).textContent).toContain("Raw");
-  });
-  it("does not offer a photo item with no food id, because the preview refuses the whole basket with it", () => {
-    markAccountReady(bindAccount(USER_A));
-    const change = vi.fn();
+  it("keeps a photo item with no food id out of a plan's basket", () => {
     const photo = pantryRow("Greek yogurt", { confirmedGrams: 200, identity: { foodRefId: null, foodDbId: null,
       catalogFoodRevisionId: null, purchaseState: "as_purchased", variantKey: "greek yogurt" } });
-    const known = pantryRow("Chicken breast", { confirmedGrams: 500, identity: { foodRefId: null, foodDbId: "chicken-breast-raw",
-      catalogFoodRevisionId: null, purchaseState: "raw", variantKey: "raw" } });
-    render(<ShoppingIngredientPicker lines={[]} pantry={[photo, known]} selected={[]} onChange={change} />);
-    screen.getAllByRole("checkbox").forEach((box) => fireEvent.click(box));
-    const basket = change.mock.calls.flatMap(([next]) => next);
-    expect(basket).toEqual([known.identity]);
-    const draft = previewDraft();
-    expect(shoppingPreviewBody.safeParse({ draft, basket }).success).toBe(true);
-    expect(shoppingPreviewBody.safeParse({ draft, basket: [photo.identity] }).success).toBe(false);
+    const known = { ...photo.identity, foodDbId: "chicken-breast-raw", purchaseState: "raw", variantKey: "raw" };
+    expect([known, photo.identity].map((one) => shoppingPreviewBody.safeParse({ draft: previewDraft(), basket: [one] }).success))
+      .toEqual([true, false]);
   });
 });

@@ -2,7 +2,8 @@
 import { describe, expect, it } from "vitest";
 import raw from "@/lib/food-db.json";
 import { withoutLeftOutCard } from "@/lib/coach/card-left-out";
-import { cardLines, namesAround, readText, spoken, spokenNames } from "@/lib/coach/card-words";
+import { capitalNames, foodsOfChoice, headingNames, maybeFoods, productsIn } from "@/lib/coach/card-answers";
+import { cardLines, longerNames, namesAround, readText, spoken, spokenNames, withoutHow, wordKey, wordKeys } from "@/lib/coach/card-words";
 import { isPlainWord } from "@/lib/coach/plain-words";
 import { lexiconMentions } from "@/lib/coach/reply-mentions";
 import { ALLERGEN_RULES } from "@/lib/policy/allergens";
@@ -29,8 +30,8 @@ describe("the plain words of a card", () => {
     const said = "You're halfway through the day, so plan something lighter tonight and don't skip your warm-up. "
       + "Which of these mornings suits you? You've trained hard: rest, stretch and sleep early. Carbs help on squat days.";
     expect(read(said)).toEqual([[], []]);
-    for (const choice of ["More protein", "Something lighter", "A different meal", "Move it to 6:30 pm", "3 days a week", "Fat-free, please",
-      "New squat PB", "New PB!", "Chase a PB this week", "Boost your energy", "Boost protein at lunch", "Gluten free options", "Slow cooker", "Chin-ups",
+    for (const choice of ["More protein", "Something lighter", "A different meal", "Move it to 6:30 pm", "3 days a week", "Fat-free, please", "Gluten-free options",
+      "New squat PB", "New PB!", "Chase a PB this week", "Boost your energy", "Boost protein at lunch", "Slow cooker", "Chin-ups",
       "Fill half your plate with vegetables", "Something grilled tonight", "Grilled or baked?", "Roasted mixed vegetables", "Stretch your calves after the run",
       "Hit a PB on squats", "Rest 2 min, take 5", "Ensure protein at lunch", "5x5 at 80%", "Yes 👍", "Something Italian", "Less than 30 min"]) expect([choice, read(choice)]).toEqual([choice, [[], []]]);
   });
@@ -47,6 +48,7 @@ describe("the foods of a card", () => {
     ["Greek bowl", [], ["greek"]],
     ["Protein drink", ["protein drink"], []],
     ["Passion fruit", ["passion fruit"], []],
+    ["Have a frozen dessert or a vegetable spread", ["frozen dessert", "vegetable spread"], []],
     ["Crispy skin", ["crispy skin"], []],
     ["Chicken strips", ["chicken", "chicken strips"], []],
     ["Carrot sticks", ["carrot"], []],
@@ -65,7 +67,7 @@ describe("the foods of a card", () => {
 
   it("does not claim to read what it cannot", () => {
     for (const text of ["M&Ms", "M&M’s", "Special K", "A V8", "Lunch 🥜", "Tofu or 🧀?", "花生酱面", "Bœuf",
-      "Pot-stickers", "Low-country boil", "100 Grand", "Good & Plenty", "Slow-cooked shoulder", "Soft serve"]) expect([text, read(text)]).toEqual([text, null]);
+      "Pot-stickers", "Low-country boil", "100 Grand", "Good & Plenty", "Slow-cooked shoulder", "Soft serve", "Flat, white", "Soft / serve", "Protein: isolate", "🅜🅘🅛🅚", "⠍⠊⠇⠅"]) expect([text, read(text)]).toEqual([text, null]);
   });
 
   it("leaves out a name that is checked, and only as a whole", () => {
@@ -88,11 +90,12 @@ describe("the foods of a card", () => {
   it("keeps the everyday words of a line, and those that are a food too", () => {
     const [line] = cardLines("Coffee with sugar and a salty spring mix", [])!;
     expect([line.foods, line.open, line.also]).toEqual([["coffee"], [], ["sugar", "salty"]]);
-    expect(line.plain).toEqual(["with", "sugar", "and", "a", "salty", "spring", "mix"]);
     for (const text of ["Low blood sugar after a sugar-free day", "A low-salt lunch", "Something non-alcoholic", "Lift your spirits", "In good spirits"]) {
       expect([text, cardLines(text, [])!.flatMap((l) => l.also)]).toEqual([text, []]);
     }
     expect(readText("An alcoholic drink, or spirits").clauses).toEqual(["an alcohol drink", "or alcohol"]);
+    // Without its hyphen it can be the food, and what is free is something else.
+    expect([readText("Get peanut free today").clauses, readText("Get peanut-free snacks today").clauses]).toEqual([["get peanut free today"], ["get snacks today"]]);
   });
 
   it.each([
@@ -106,6 +109,85 @@ describe("the foods of a card", () => {
   it("tries the longer names around a word", () => {
     const [line] = cardLines("a bowl of rice krispies tonight", [])!;
     expect(namesAround(line, line.open[0])).toEqual(["krispies tonight", "rice krispies", "bowl of rice krispies"].slice(0, 2).concat("rice krispies tonight"));
+  });
+});
+
+describe("a choice for an account with food rules", () => {
+  /** The foods that have to be found before the choice is shown: none for an answer that is no food. */
+  const wanted = (choice: string, checked: string[] = []) => [...productsIn(choice).map((product) => [product]), ...cardLines(choice, checked)!.flatMap(foodsOfChoice)];
+
+  it("needs no food for a listed answer", () => {
+    for (const choice of ["Yes", "No, thanks", "Not now", "Maybe later", "Monday", "Tuesday and Thursday", "In the morning", "At 6:30 pm", "2 cups", "Half a plate", "One big bowl", "3 days a week", "Under 15 minutes",
+      "Breakfast", "A light lunch", "Move it to tomorrow", "Swap this meal", "Skip it", "More protein", "Less fat", "More vegetables", "Something lighter", "A different meal", "Something sweet", "Something Italian",
+      "Upper body", "Legs and core", "A short run", "30 min of yoga", "Rest day", "Strength training", "Grilled or baked?", "Raw", "More water", "Lose weight", "Build muscle", "Show my shopping list", "I don't know",
+      "I've already eaten", "Surprise me", "Gluten-free options", "Eat more protein", "Time to rest", "A good day to train", "Fat free", "Zone 2 ride", "Badly", "To failure", "Stay the same", "Yes, a bit", "Order groceries",
+      "Sounds good", "Sure, go ahead", "Just me", "Plant-based", "Pre-workout snack", "Leftovers", "Takeout", "Fast food", "Grab and go", "Air fryer", "Frozen", "Mexican food", "Greek or Thai", "Sparkling water", "5 lbs", "Bulk", "Deload week",
+      "Foam rolling", "Track my weight", "Adjust my macros", "Double protein", "Eat a good meal", "After 8 pm",
+      "Not yet", "Need a break", "Take five", "Time out", "More volume", "Just water", "Cheap eats", "Birthday dinner", "The whole week", "Kid-friendly"]) expect([choice, wanted(choice)]).toEqual([choice, []]);
+  });
+
+  it.each<[string, string[][]]>([
+    ["Salmon", [["salmon"]]], ["Some salmon with rice tonight", [["salmon", "some salmon"], ["rice"]]], ["Eggs on toast for breakfast", [["eggs"], ["toast"]]],
+    ["Chicken caesar wrap", [["chicken caesar wrap"]]], ["Halloumi stack", [["halloumi stack"]]], ["Protein oats", [["protein oats"]]], ["Breakfast bar", [["breakfast bar"]]], ["Greek plate", [["greek plate"]]],
+    // Products with an everyday name, and words of another language that look English.
+    ["Smart Food", [["smart food"]]], ["Good Culture", [["good culture"]]], ["Frozen dessert", [["frozen dessert"]]], ["Vegetable spread", [["vegetable spread"]]], ["Protein blend", [["protein blend"]]],
+    ["Pain", [["pain"]]], ["Pan", [["pan"]]], ["White", [["white"]]], ["Serve", [["serve"]]], ["Mix", [["mix"]]], ["Fruit snacks", [["fruit snacks"]]], ["Protein drink", [["protein drink"]]],
+    ["Protein water", [["protein water"]]], ["A fried breakfast", [["fried breakfast", "a fried breakfast"]]], ["Fiber One", [["fiber one"]]], ["After Eight", [["after eight"]]], ["Up & Go", [["up and go"]]], ["Eat More", [["eat more"]]], ["A scoop of protein", [["scoop", "a scoop"]]],
+    ["Protein bowl", [["protein bowl"]]], ["A vegan plate", [["vegan plate", "a vegan plate"]]], ["Now & Later", [["now and later"]]], ["A cold one", [["cold one"]]],
+    ["A 7 Up", [["7 up"]]], ["A glass of 2%", [["glass of 2"]]], ["After 8", [["after 8"]]], ["2%", [["2"]]], ["Whole", [["whole"]]], ["A glass of whole", [["whole"]]], ["Greek style", [["greek style"]]], ["After Eight or Fiber One", [["after eight"], ["fiber one"]]], ["Fiber: One", [["fiber one"]]],
+    ...["Healthy choice", "High noon", "Hour energy", "In and out", "Late july", "Night train", "Too good", "Better half", "Seven sundays", "Way better snacks", "Vegan slices", "Good day", "So good", "Two percent"].map((name): [string, string[][]] => [name, [[name.toLowerCase()]]]),
+    // A style of cooking is an answer by itself, and a part of a dish beside anything else.
+    ["Turkish breakfast", [["turkish breakfast"]]], ["Greek and granola", [["greek"], ["granola"]]], ["Thai with chicken", [["thai"], ["chicken"]]], ["Plant protein", [["plant protein"]]],
+    ["The laughing cow", [["laughing cow", "the laughing cow"]]], ["Two eggs", [["two eggs", "eggs"]]], ["Half a banana", [["half a banana", "banana"]]],
+  ])("needs every food of %s", (choice, foods) => { expect(wanted(choice)).toEqual(foods); });
+
+  it("needs nothing more for a name that a search has found, and only as a whole", () => {
+    expect(wanted("Some Good Culture with oats", ["Good Culture"])).toEqual([["oats"]]);
+    expect([wanted("Protein oats", ["Oats"]), wanted("Potato salad", ["Potato", "Salad"])]).toEqual([[["protein oats"]], [["potato salad"]]]);
+  });
+
+  it("takes capitals in the middle of a sentence for the name of a product", () => {
+    expect(capitalNames("Try a Good Culture cup, or Smart Food. Then rest on Monday.")).toEqual([["good culture"], ["smart food"]]);
+    expect(capitalNames("Have a Fiber One tonight, a Healthy Choice or a Two Good.")).toEqual([["fiber one"], ["healthy choice"], ["two good"]]);
+    expect(capitalNames("Good Culture tonight?")).toEqual([["good culture", "culture"]]);
+    // A short sentence is no heading, and a name can be in capitals or have a hyphen.
+    for (const [text, name] of [["Try a Good Culture cup.", "good culture"], ["Have you had Smart Food?", "smart food"], ["Try a SMART FOOD bag tonight.", "smart food"], ["Have a Good-Culture tonight", "good culture"],
+      ["Have an After Eight tonight after dinner.", "after eight"], ["Have Smart Food with Rice.", "smart food"], ["Good Culture from the Store", "good culture"], ["Get Good Culture at Costco.", "good culture"]]) expect([text, capitalNames(text).some((names) => names.includes(name))]).toEqual([text, true]);
+    expect([headingNames("Try Good Culture Tonight"), headingNames("Your Evening Snack Plan"), headingNames("try a good culture tonight")]).toEqual([["good culture", "culture tonight"], [], []]);
+    for (const text of ["Your day so far", "Lunch is next. Rest after that!", "Dinner Ideas", "Fuel Your Long Run", "I think I'm done on Sunday", "NEXT UP", "Mother's Day", "New Year's Eve", "Check in with Coach", "Pre-Workout Snack", "Do NOT skip the rest day", "Your Garmin says Zone 2, so Dash moved the Bulgarian squats"]) expect([text, capitalNames(text)]).toEqual([text, []]);
+  });
+});
+
+describe("a choice that can be a food after all", () => {
+  it.each<[string, string[], string[]]>([
+    ["Move lunch", [], ["move lunch"]], ["More protein", [], []], ["Boost protein", [], ["boost protein"]], ["Something Italian", [], []], ["Grab and go", [], []], ["Move my lunch to the end of the day", [], []],
+    ["Rice with bangers and mash", [], ["rice with bangers and mash", "bangers and mash"]], ["Some fish and chips", ["Fish", "Chips"], ["fish and chips"]], ["Quinoa", ["Quinoa"], []],
+    ["Two bubble and squeak and rice", [], ["two bubble and squeak and rice", "bubble and squeak", "squeak and rice"]],
+  ])("looks up %s", (choice, checked, names) => { expect(maybeFoods(choice, cardLines(choice, checked)!)).toEqual(names); });
+
+  it("reads a product over a question and its choice, and an hour as an hour", () => {
+    expect([productsIn("Eight", "Want an After"), productsIn("One", "Do you want Fiber?"), productsIn("Slices", "Which American"), productsIn("Yes", "A Fiber One?")]).toEqual([["after eight"], ["fiber one"], ["american slices"], []]);
+    expect([productsIn("After 8", "Which treat?"), productsIn("After 8", "When do you have dinner?"), productsIn("After Eight", "When do you want an"), productsIn("One egg", "How much protein?")]).toEqual([["after 8"], [], ["after eight"], []]);
+  });
+
+  it("tries the name of a checked food together with the food beside it", () => {
+    expect(cardLines("A chicken caesar salad tonight", ["Caesar salad"])!.flatMap(longerNames)).toEqual(["chicken caesar salad"]);
+    expect(cardLines("Your caesar salad tonight", ["Caesar salad"])!.flatMap(longerNames)).toEqual([]);
+  });
+});
+
+describe("a checked name on a card", () => {
+  it("counts only where the text says all of it", () => {
+    for (const [name, plain] of [["Gluten-Free Bread", "bread"], ["Low-sugar granola", "granola"], ["Non-alcoholic beer", "beer"], ["2% milk", "milk"]]) {
+      expect([name, read(name, [name]), read(plain, [name]), read(`${name} or ${plain}`, [name])![0].includes(plain)]).toEqual([name, [[], []], [[plain], []], true]);
+    }
+  });
+
+  it("has the same key in any order and with any ending, and also without the way it is cooked", () => {
+    for (const [name, said] of [["Candies, dark", "Dark candy"], ["Milk 2%", "2% milk"], ["Kidney", "Grilled kidneys"], ["Tomato", "Stuffed tomatoes"], ["Cookies", "Cookie"], ["Berry", "Berries"], ["Radish", "Radishes"], ["Quiche", "Quiches"], ["Bass", "Smoked basses"],
+      ["Skim milk", "Skimmed milk"], ["Mac & Cheese", "Macaroni and cheese"], ["2% milk", "2 percent milk"]]) expect([name, wordKeys(said).includes(wordKey(name))]).toEqual([name, true]);
+    for (const [name, said] of [["Rice", "Rice cakes"], ["Fried rice", "Rice"], ["Cod", "Code"], ["Wine", "Win"], ["Bass", "Base"]]) expect([name, wordKeys(said).includes(wordKey(name))]).toEqual([name, false]);
+    expect(["Shrimp, cooked", "Fried rice", "Rice, white, cooked"].map(withoutHow)).toEqual(["Shrimp", "Fried rice", "Rice, white"]);
   });
 });
 

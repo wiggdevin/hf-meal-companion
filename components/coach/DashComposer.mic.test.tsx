@@ -3,7 +3,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import TabBar from "@/components/TabBar";
-import { clearUnsent } from "@/components/dock/unsent";
+import { openCoach } from "@/components/dock/open-coach";
+import { attachedSource, clearUnsent } from "@/components/dock/unsent";
+import { askSource } from "@/lib/coach/source";
 import type { SpeechHandlers } from "@/lib/coach/speech-api";
 
 const mic = vi.hoisted(() => ({ path: "/", speech: true, on: false, heard: null as unknown, wrote: (_: string) => {}, aborted: false }));
@@ -59,5 +61,13 @@ describe("the microphone when Dash closes", () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 700)); });
     await act(async () => { mic.wrote("two eggs and rice"); }); await gone(); expect(mic.aborted).toBe(false);
     tap(/^Ask/); expect(box()!.value).toBe("two eggs and rice");
+  });
+
+  it("keeps what a recorded question is about until its words are there", async () => {
+    const bowl = askSource("Rice bowl", "Rice · 180 g", "basket"), about = () => attachedSource()?.title;
+    mic.speech = false; render(<TabBar />); act(() => { openCoach({ source: bowl }); }); tap("Record message"); await act(async () => {});
+    close(); await off(); await act(async () => { await new Promise((r) => setTimeout(r, 700)); }); expect(about()).toBe("Rice bowl");
+    await act(async () => { mic.wrote("is it enough"); }); await gone(); tap(/^Ask/); expect([box()!.value, about()]).toEqual(["is it enough", "Rice bowl"]);
+    fireEvent.change(box()!, { target: { value: "" } }); close(); await waitFor(() => expect(about()).toBeUndefined());
   });
 });

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildToolSpec } from "@/lib/coach/prompt";
 import { lookupTool } from "@/lib/coach/registry";
+import { askSource, withSource } from "@/lib/coach/source";
 import { COACH_TOOL_SCOPES, registerCoachTools } from "@/lib/mcp/coach-tools";
 import { HttpError } from "@/lib/server/auth";
 import { defaultPorts } from "@/lib/server/coach-ports";
@@ -8,7 +9,7 @@ import { hasScope } from "@/lib/server/tokens";
 import { fakeDb } from "./_w4c2_db";
 
 afterEach(() => vi.unstubAllEnvs());
-type Row = { id: number; seq: number; created_at: string };
+type Row = { id: number; seq: number; created_at: string; role?: string; content?: string };
 const recorder = () => {
   const tools = new Map<string, (args: never) => Promise<{ content: { text: string }[] }>>();
   return { tools, registerTool(name: string, _c: unknown, handler: never) { tools.set(name, handler as never); } };
@@ -52,6 +53,11 @@ describe("registerCoachTools & expenditure port", () => {
     const at = "2026-10-11T10:00:00.000Z";
     registerCoachTools(server as never, { userId: "u1", admin: messagesDb([{ id: 1, seq: 1, created_at: at }, { id: 2, seq: 2, created_at: at }]).admin as never });
     expect(JSON.parse((await server.tools.get("list_coach_messages")!({} as never)).content[0].text).map((r: Row) => r.id)).toEqual([1, 2]);
+
+    const content = withSource("Is this for me?", askSource("Post", "I keep kosher", "swap"));
+    registerCoachTools(server as never, { userId: "u1", admin: messagesDb([{ id: 1, seq: 1, created_at: at, role: "user", content }]).admin as never });
+    expect(JSON.parse((await server.tools.get("list_coach_messages")!({} as never)).content[0].text)[0])
+      .toMatchObject({ content: "Is this for me?", askedAbout: { title: "Post", text: "I keep kosher" } });
 
     const history = Array.from({ length: 300 }, (_, i) => ({ id: i + 1, seq: i + 1,
       created_at: new Date(Date.UTC(2026, 0, 1) + i * 3_600_000).toISOString() }));
