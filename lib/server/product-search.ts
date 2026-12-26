@@ -11,9 +11,10 @@ import { loadShoppingRuleContext } from "@/lib/server/shopping-rule-marks";
 import { timeLimit } from "@/lib/server/time-limit";
 import { alongWith, besides, namesFood, ofAPart, ofTheUsual, promisedBy, without } from "@/lib/shopping/name-claims";
 import { lookedFor, ofItsKind, ofItsKindIn, optionOfKind } from "@/lib/shopping/own-kind";
+import { marksOf } from "@/lib/shopping/other-rules";
 import { onPage } from "@/lib/shopping/page-label";
 import { against, askedOf, type Said, verdictOn } from "@/lib/shopping/product-verdict";
-import { contentsOf, personal, refused, wanted } from "@/lib/shopping/product-words";
+import { contentsOf, personal, refused, textOf, wanted } from "@/lib/shopping/product-words";
 import { minorUnits, type ProductAnswer, type ProductHit, type ProductQuery } from "@/lib/shopping/products";
 import { openIn } from "@/lib/shopping/unsaid-contents";
 
@@ -68,6 +69,7 @@ function offerOf(raw: unknown, fits: (price: ProductHit["price"]) => boolean, { 
       const more = (variant.data.title ?? "").split(" / ").map((one) => one.replace(data.title, " ").trim()).filter((one) => one && !options.includes(one)), all = [...kinds, ...more.map((label) => ({ of: "", label }))];
       const said = [data.title, ...(variant.data.title ? [variant.data.title] : []), ...options], about = [...new Set([wordsOf(data.description), wordsOf(description)])], promises = promisedBy(data.title, all), its = ofItsKind(data.title, promises);
       return {
+        promises, marks: marksOf(data.title, [...all.map(({ of, label }) => `${of}: ${label}`), ...about.map(textOf)]),
         said: [data.title, ...all.flatMap((one) => without(one) ? [] : [one.label, namesFood(one)])].map((name) => besides(name, promises)), kinds: [its.name, ...all.flatMap((one) => optionOfKind(one, its.own, promises, data.title))],
         contents: about.flatMap((text) => contentsOf(ofItsKindIn(text, its.own, promises, data.title))), ...openIn({ said: [...said, ...all.map((one) => alongWith(one, data.title)).filter(Boolean)], query, about, promises, options: [data.title, ...all.map(({ of, label }) => `${of ? `${of}: ` : ""}${label.replace(/[\s+(]*[$€£]\s?\d.*$/, "")}`)] }), page: () => { const words = (part: boolean) => all.filter((one) => !without(one) && ofAPart(one, data.title) === part).flatMap((one) => [one.label, namesFood(one)]).filter(Boolean); return onPage(data.title, words(false), about, all.map((one) => alongWith(one, data.title)).filter(Boolean), all.some(ofTheUsual), words(true)); },
       };
