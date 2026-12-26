@@ -41,7 +41,7 @@ export function fakeCheckoutProvider() {
       session.state = "expired";
       return "expired";
     },
-    portal: unused, retrieve: unused, cancel: unused, currentPayment: unused, movements: unused,
+    price: unused, portal: unused, retrieve: unused, cancel: unused, currentPayment: unused, movements: unused,
     verifyEvent: () => { throw new Error("not part of a checkout"); },
   };
   return { provider, sessions, closed, openSessions: () => sessions.filter((s) => s.state === "open") };

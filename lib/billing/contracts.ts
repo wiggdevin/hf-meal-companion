@@ -45,6 +45,17 @@ export type CaseSummaryV1 = {
   allowedTemplates: readonly string[];
 };
 
+/** What one price charges, as the provider has it. Holds only a price that can be sold as a membership. */
+export type ProviderPrice = {
+  /** Integer minor units. */
+  amountMinor: number;
+  /** Three capital letters. */
+  currency: string;
+  interval: "day" | "week" | "month" | "year";
+  /** 3 with "month" means every three months. */
+  intervalCount: number;
+};
+
 export type ProviderSubscription = {
   ref: string;
   customerRef: string;
@@ -113,6 +124,8 @@ export interface BillingProvider {
     customerRef?: string;
     idempotencyKey: string;
   }): Promise<{ sessionRef: string; url: string }>;
+  /** Throws for a price that is switched off, does not renew, has no fixed amount or is of the other mode. */
+  price(priceRef: string): Promise<ProviderPrice>;
   portal(customerRef: string): Promise<{ url: string }>;
   retrieve(subscriptionRef: string): Promise<ProviderSubscription>;
   /** Ends the subscription now, with no later renewal. One that has already ended is returned as it is. */
