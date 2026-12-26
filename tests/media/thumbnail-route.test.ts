@@ -12,9 +12,13 @@ const ENTRY = "22222222-2222-4222-8222-222222222222";
 const OWN = `media/${USER}/33333333-3333-4333-8333-333333333333.jpg`;
 const req = (entry: string) => new Request(`http://test/api/media/thumbnail?entry=${entry}`);
 
-function client(row: { data: unknown; error: unknown }, signed = { data: { signedUrl: "https://x/s?t=1" }, error: null }) {
+function client(row: { data: unknown; error: unknown }, signed = { data: { signedUrl: "https://x/s?t=1" }, error: null }, entryDeleted = false) {
   const filters: unknown[][] = [];
-  const q: Record<string, unknown> = { maybeSingle: async () => row };
+  // As the database does it: the row of a deleted entry is left out only when the read asks for that.
+  const asked = () => filters.some(([m, column, value]) => m === "is" && column === "log_entries.deleted_at" && value === null)
+    && filters.some(([m, columns]) => m === "select" && String(columns).includes("log_entries!inner("));
+  const gone = () => entryDeleted && asked();
+  const q: Record<string, unknown> = { maybeSingle: async () => (gone() ? { data: null, error: null } : row) };
   for (const m of ["select", "eq", "is", "order", "limit"]) q[m] = (...a: unknown[]) => { filters.push([m, ...a]); return q; };
   const sign = vi.fn(async () => signed);
   return { filters, sign, c: { from: () => q, storage: { from: () => ({ createSignedUrl: sign }) } } };
@@ -35,6 +39,13 @@ describe("GET /api/media/thumbnail", () => {
       expect(filters).toContainEqual(f);
     }
     expect(mocks.limit).toHaveBeenCalledWith(`media:thumbnail:user:${USER}`, 120, 60);
+  });
+
+  it("signs nothing for a photo whose log entry was deleted", async () => {
+    const { c, sign } = client({ data: { path: OWN }, error: null }, undefined, true);
+    mocks.auth.mockResolvedValue({ userId: USER, client: c });
+    expect(await (await GET(req(ENTRY))).json()).toEqual({ url: null });
+    expect(sign).not.toHaveBeenCalled();
   });
 
   it("answers null for missing row, foreign path, or storage sign error", async () => {
