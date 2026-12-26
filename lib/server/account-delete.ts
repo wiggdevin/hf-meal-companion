@@ -1,5 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { membershipEnabled } from "@/lib/billing/config";
 import { HttpError } from "@/lib/server/auth";
+import { withBillingClosed } from "@/lib/server/billing/closure";
+import { stripeProvider } from "@/lib/server/billing/stripe";
 import { MEDIA_BUCKET } from "@/lib/server/media";
 import { isMissingFunction, isMissingSchemaOrTable } from "@/lib/server/query-helpers";
 
@@ -78,7 +81,7 @@ export async function removeAccountMedia(admin: SupabaseClient, userId: string):
   for (const profileId of await readAccountSocialProfileIds(admin, userId)) removed += await removeBucketPrefix(admin, SOCIAL_MEDIA_BUCKET, profileId);
   return removed;
 }
-export async function deleteAccount(admin: SupabaseClient, userId: string): Promise<AccountDeleteResult> {
+async function removeAccount(admin: SupabaseClient, userId: string): Promise<AccountDeleteResult> {
   await removeAccountMedia(admin, userId);
   const { data, error } = await admin.rpc("delete_account", { p_user_id: userId });
   if (isMissingFunction(error)) throw new HttpError(503, "account_deletion_unavailable", "Account deletion is not available yet.", { cause: error });
@@ -91,4 +94,9 @@ export async function deleteAccount(admin: SupabaseClient, userId: string): Prom
     throw new HttpError(502, "account_delete_failed", "Could not finish deleting your account. Try again.", { cause: authErr });
   }
   return { status };
+}
+/** Nothing is removed until billing has ended. With membership off nothing about billing is read. */
+export async function deleteAccount(admin: SupabaseClient, userId: string): Promise<AccountDeleteResult> {
+  if (!membershipEnabled()) return removeAccount(admin, userId);
+  return withBillingClosed({ admin, provider: stripeProvider }, userId, () => removeAccount(admin, userId));
 }
