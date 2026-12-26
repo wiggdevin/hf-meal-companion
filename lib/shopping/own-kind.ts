@@ -17,13 +17,14 @@ const KINDS = ([
   { food: "almond", says: /\bnuts?\b/i, by: "nut[\\s-]free", kind: dishesWith("almond"), left: "bites" }, { food: "peanut", says: /\bpeanuts?\b|(?<!\btree\s)\bnuts?\b/i, by: "(?<!tree\\s)(?:pea)?nut[\\s-]free", kind: dishesWith("peanut"), left: "bites" },
   { food: "soy", says: /\bsoya?\b/i, by: "soya?[\\s-]free", kind: `soy\\ssauce|miso|tofu|${dishesWith("soy")}`, left: "bites" }, { food: "sesame", says: /\bsesame\b/i, by: "sesame[\\s-]free", kind: dishesWith("sesame"), left: "bites" },
 ]).map((one) => {
+  // At most five words of the kind in a row: "cake flour" is one word here and also two, and each repeat of it doubles the work.
   // "Beef burger" and "butter cream cheese" end with a word of the kind, or it is one word: in "vegan caesar salad egg" the egg is one more thing.
   const named = one.named ? `|${one.named}` : "", taste = `${TASTES}|${MADE_FROM}${/gluten/.test(one.by) ? "|protein|beef|chicken|turkey|pork|ham|bacon|pepperoni|sausages?|cheese|mozzarella|cheddar|butter|eggs?" : ""}`;
-  const last = one.named ? `(?:(?:${one.named})\\s){0,3}?(?:${one.kind})` : `(?:${one.kind})`, run = `(?:${last}(?:\\s${last})*${named})`;
+  const last = one.named ? `(?:(?:${one.named})\\s){0,3}?(?:${one.kind})` : `(?:${one.kind})`, run = `(?:${last}(?:\\s${last}){0,4}${named})`;
   return { ...one, its: only(one.kind), any: only(`${one.kind}${named}`),
     // § is a promise about this food, ¤ another one, or "high protein". Between it and the word stands only a taste, or what it is made of. Not "protein": in "Vegan Protein Milk Chocolate" the protein is vegan.
-    behind: new RegExp(`(§[\\s,]*(?:(?:${taste}|¤)[\\s,]+){0,5}?)(${run})(?![\\p{L}\\d])`, "giu"), before: new RegExp(`(?<![\\p{L}\\d])(?<!\\breal\\s)(${run})(?=(?:\\s(?:${FORMS}))*[\\s,(|¤-]*§)`, "giu"),
-    said: new RegExp(`((?<![\\p{L}\\d-])(?:${one.by})\\s(?:(?:${taste})(?:\\s|(?<=soft|chewy|crispy|crunchy|thin|light|sweet|spicy|smoky|creamy|fresh),\\s)){0,5}?)(${last}(?:\\s${last})*)(?![\\p{L}\\d])${one.named ? `|((?<![\\p{L}\\d-])(?:${one.by})\\s)(${one.named})(?![\\p{L}\\d])` : ""}`, "giu") };
+    behind: new RegExp(`(§[\\s,]*(?:(?:${taste}|¤)[\\s,]+){0,5}?)(${run})(?![\\p{L}\\d])`, "giu"), before: new RegExp(`(?<![\\p{L}\\d])(?<!\\breal\\s)(${run})(?=(?:\\s(?:${FORMS})){0,4}[\\s,(|¤-]*§)`, "giu"),
+    said: new RegExp(`((?<![\\p{L}\\d-])(?:${one.by})\\s(?:(?:${taste})(?:\\s|(?<=soft|chewy|crispy|crunchy|thin|light|sweet|spicy|smoky|creamy|fresh),\\s)){0,5}?)(${last}(?:\\s${last}){0,4})(?![\\p{L}\\d])${one.named ? `|((?<![\\p{L}\\d-])(?:${one.by})\\s)(${one.named})(?![\\p{L}\\d])` : ""}`, "giu") };
 });
 /** What stays of these words when only this is promised: a "gluten free brioche bun" has milk and egg in it. */
 function leftOf(words: string, kind: (typeof KINDS)[number], promised: string): string {

@@ -2,13 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EMPTY_PROFILE } from "@/lib/policy/constraints";
 import type { ShoppingRuleContext } from "@/lib/shopping/rule-marks";
 import { setRateLimitStore } from "@/lib/server/ratelimit";
+import { promisedBy } from "@/lib/shopping/name-claims";
+import { ofItsKind, ofItsKindIn } from "@/lib/shopping/own-kind";
+import { onPage } from "@/lib/shopping/page-label";
 import { contentsOf, textOf } from "@/lib/shopping/product-words";
+import { openIn } from "@/lib/shopping/unsaid-contents";
 
 /** Pages of made-up shops, written as shops write them: what a person with an allergy sees of them, and what is kept from them. */
 vi.mock("server-only", () => ({}));
 const mocks = vi.hoisted(() => ({ rules: vi.fn() }));
 vi.mock("@/lib/server/shopping-rule-marks", () => ({ loadShoppingRuleContext: mocks.rules }));
-const { findProducts } = await import("@/lib/server/product-search");
+const { findProducts } = await import("@/lib/server/product-search"), { timeLimit } = await import("@/lib/server/time-limit");
 
 const NO_RULES: ShoppingRuleContext = { profile: EMPTY_PROFILE, avoid: { refIds: new Set(), names: new Set(), foodDbIds: new Set() }, evidence: { status: "ready", preferenceFlags: [], facts: new Map() } };
 const allergic = (...avoid_allergens: string[]) => ({ ...NO_RULES, profile: { ...EMPTY_PROFILE, avoid_allergens } }) as ShoppingRuleContext;
@@ -124,5 +128,20 @@ describe("a food on their Avoid list", () => {
   });
   it("is not there when the shop leaves it out", async () => {
     for (const [name, title, text, options] of [["pickles", "Smash Burger", "", { Pickles: "No Pickles" }], ["cheese", "Smash Burger", "", { Cheese: "None" }], ["onion", "Smash Burger", "", { Onion: "Without Onions" }], ["onion", "Smash Burger", "", { Style: "No Onions" }], ["onion", "Smash Burger", "Made without onions.", {}], ["mushrooms", "Beef Chili", "Beef and beans. No mushrooms.", {}], ["cheese", "Oat Bar", "Oats, honey and cashews.", {}]] as const) expect(await shown(avoids(name), title, text, options), `${name}: ${title} ${text}`).toBe(true);
+  });
+  it("reads a long list in one way only, so that no shop can hold up the search", () => {
+    const longs: [string, string, string][] = [["Our facility handles ", "sesame seeds ", "daily."], ["We also process nuts, ", "milk, sesame seeds, ", "and more."], ["Free from: fish, ", "meat, ", "x"], ["Free of dairy, ", "added sugar, ", "x"], ["No gluten, ", "palm oil, ", "x"], ["Great with raisins ", "thyme ", "x"],
+      ["Gluten free ", "cake flour ", "cakey"], ["Vegan ", "crab sticks ", "crabby"], ["Dairy free ", "dark chocolate chip ", "x"], ["Tastes like jasmine, ", "two swiss, ", "x"], ["Perfect on ", "grilled cheese sandwiches, ", "x"], ["Vegan ", "milk cream cheesecakes ", "x"], ["With ", "mahi mahi broth ", "x"], ["Snickers ", "bread crumbs ", "x"]];
+    for (const [start, again, end] of longs) for (const times of [30, 200]) {
+      const text = start + again.repeat(times) + end, title = `Gluten Free, Vegan ${again.repeat(12)}`.trim(), at = performance.now(), promises = promisedBy(title, []);
+      ofItsKind(title, promises); contentsOf(ofItsKindIn(text, ["crackers"], "Gluten Free, Vegan", "Gluten Free Vegan Crackers")); openIn({ said: [title], query: "crackers", about: [text], promises }); onPage(title, [again.repeat(12)], [text]);
+      expect(performance.now() - at, `${start}${again}x ${times}`).toBeLessThan(1500);
+    }
+  });
+  it("stops reading a product that takes too long, and goes on with the next one", () => {
+    const inTime = timeLimit(50, 120), slow = () => /^(?:a+)+$/.test(`${"a".repeat(60)}!`), at = performance.now();
+    expect([inTime(() => "read"), inTime(slow), inTime(() => "next"), inTime(slow), inTime(slow), inTime(() => "none is left")]).toEqual(["read", null, "next", null, null, null]);
+    expect(performance.now() - at).toBeLessThan(1000);
+    expect(() => timeLimit(50, 50)(() => { throw new Error("its own"); })).toThrow("its own");
   });
 });

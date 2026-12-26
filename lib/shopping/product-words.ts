@@ -26,7 +26,8 @@ export const personal = (words: string): boolean => /\S@\S|\bat\s\S+\sdot\s|\bI(
 /** What a name can say that it is free of. A named food is never one of these: in "Smoked Salmon Free Dispatch" the salmon is in it and the dispatch is free. */
 export const GROUP = "(?:gluten|dairy|lactose|(?:(?:added|artificial|refined)\\s)?sugars?)", ONE = "(?:tree\\snut|nut|peanut|egg|soya?|wheat|milk|fish|shellfish|sesame|meat|pork|alcohol|corn|yeast|onion|garlic|gelatine?)";
 const MANY = "(?:tree\\snuts|nuts|peanuts|eggs|soya?(?:\\s?beans?)?(?:\\s(?:oil|lecithin))?|wheat|milk|fish|shellfish|sesame|meat|pork|alcohol|corn|barley|rye|cheese|butter|cream|whey|casein|tahini|honey|(?:(?:white|wheat|regular|refined|bleached|all[\\s-]purpose)\\s)?flour|spelt|yeast|onions?|garlic|gelatine?|salt|starch|caffeine|gmos?|preservatives|additives|fillers|animal\\sproducts|artificial\\s(?:colou?rs|colou?ring|flavou?rs|flavou?ring|sweeteners|ingredients))";
-const END = "(?=\\s*(?:[.,;:!?()|]|$)|\\sor\\s)", ANY = `(?:(?:added|any|all|the)\\s)?(?:${GROUP}|${MANY}|${ONE}${END})\\b`;
+/** Each word is read in one way only: a word that two parts of a list know doubles the work with every repeat of it. */
+const END = "(?=\\s*(?:[.,;:!?()|]|$)|\\sor\\s)", ANY = `(?:(?:added(?!\\ssugars?\\b)|any|all|the)\\s)?(?:${GROUP}|${MANY}|(?!${MANY}\\b)${ONE}${END})\\b`;
 /** "Free from gluten, soy and peanuts." When the list ends as one, all of it counts, and nothing else: in "free from gluten, peanut & caramel" only the gluten does. */
 export const LIST = `${ANY}(?:(?:,\\s${ANY})*,?\\s(?:and|or|&)\\s${ANY}${END})?`;
 /** After "free" these say that something costs nothing. */

@@ -8,6 +8,7 @@ import { HttpError } from "@/lib/server/auth";
 import { enforceRateLimit } from "@/lib/server/ratelimit";
 import { SHOP_IMAGES } from "@/lib/security-headers";
 import { loadShoppingRuleContext } from "@/lib/server/shopping-rule-marks";
+import { timeLimit } from "@/lib/server/time-limit";
 import { alongWith, besides, namesFood, ofAPart, ofTheUsual, promisedBy, without } from "@/lib/shopping/name-claims";
 import { lookedFor, ofItsKind, ofItsKindIn, optionOfKind } from "@/lib/shopping/own-kind";
 import { onPage } from "@/lib/shopping/page-label";
@@ -19,6 +20,8 @@ import { openIn } from "@/lib/shopping/unsaid-contents";
 export const SHOP_ORIGIN = "https://mcp.shop.com/";
 export const SHOP_BUDGET_MS = 8_000;
 const MCP_VERSION = "2026-07-28", TOOL = "search_catalog", ASKED = 20, SHOWN = 6;
+/** To read what a shop writes: one product, and all of them. A name is never longer than this. */
+const READ_ONE_MS = 1_000, READ_ALL_MS = 4_000, LONGEST_NAME = 300;
 const unavailable = (why: string) => {
   console.warn(`[product-search] ${why}`);
   return new HttpError(503, "products_unavailable", "Shops cannot be searched right now. Try again in a moment.");
@@ -45,29 +48,30 @@ function httpsUrl(raw: string): URL | null {
     return url.protocol === "https:" && !url.username && !url.password && /^(?:[a-z\d-]+\.)+[a-z][a-z\d-]+$/.test(url.hostname) && !/\.(?:local|localhost|internal|intranet|lan|home|corp)$/.test(url.hostname) ? url : null;
   } catch { return null; }
 }
-/** A product with what the shop says of it: the rules judge more than the title. */
-type Offer = { hit: Omit<ProductHit, "check">; words: Said };
+/** A product with what the shop says of it: the rules judge more than the title. That is read later, and only for the one variant that is shown. */
+type Offer = { hit: Omit<ProductHit, "check">; words: () => Said };
 const wordsOf = (d: z.infer<typeof Description>) => d?.plain || d?.markdown || d?.html || "";
 function offerOf(raw: unknown, fits: (price: ProductHit["price"]) => boolean, { query, sort }: ProductQuery): Offer | null {
   const product = Product.safeParse(raw); if (!product.success) return null;
   const { data } = product, title = plain(data.title, 140);
   // A placement is an advertisement. This search asks for none, so none is shown as if it were a result.
-  if (!title || data.placement) return null;
-  // Read once: the kinds of a product mostly say the same.
-  const texts = new Map<string, string[]>();
-  const read = (text: string) => { const known = texts.get(text); if (known) return known; const now = contentsOf(text); texts.set(text, now); return now; };
+  if (!title || data.placement || data.title.length > LONGEST_NAME) return null;
   const offers = data.variants.flatMap((one): Offer[] => {
     const variant = Variant.safeParse(one); if (!variant.success) return [];
     const { id, price, url, availability, placement, seller, media, options: kinds = [], description } = variant.data, options = kinds.map(({ label }) => label), page = httpsUrl(url);
     const name = plain(variant.data.title ?? "", 80), kind = !name || name === title || /^default title$/i.test(name) ? options.map((o) => plain(o, 40)).filter((l) => l && !/^default title$/i.test(l)).join(" / ") : name;
-    if (!page || availability?.available === false || placement || refused(`${data.title} ${kind}`)) return [];
+    if (!page || availability?.available === false || placement || [variant.data.title ?? "", ...kinds.flatMap(({ of, label }) => [of, label])].some((one) => one.length > LONGEST_NAME) || refused(`${data.title} ${kind}`)) return [];
     const image = [...media ?? [], ...data.media ?? []].find((m) => (m.type ?? "image") === "image" && httpsUrl(m.url)?.origin === SHOP_IMAGES), host = page.hostname.replace(/^www\./, "");
-    // The title of a variant is mostly its options in one line. What is more in it has no name, so nobody knows what it is about.
-    const more = (variant.data.title ?? "").split(" / ").map((one) => one.replace(data.title, " ").trim()).filter((one) => one && !options.includes(one)), all = [...kinds, ...more.map((label) => ({ of: "", label }))];
-    const said = [data.title, ...(variant.data.title ? [variant.data.title] : []), ...options], about = [...new Set([wordsOf(data.description), wordsOf(description)])], promises = promisedBy(data.title, all), its = ofItsKind(data.title, promises), shop = plain(seller?.name ?? "", 60);
-    return [{ hit: { id, title, kind: kind || null, shop: shop || host, host, url, price, image: image?.url ?? null }, words: {
-      said: [data.title, ...all.flatMap((one) => without(one) ? [] : [one.label, namesFood(one)])].map((name) => besides(name, promises)), kinds: [its.name, ...all.flatMap((one) => optionOfKind(one, its.own, promises, data.title))],
-      contents: about.flatMap((text) => read(ofItsKindIn(text, its.own, promises, data.title))), ...openIn({ said: [...said, ...all.map((one) => alongWith(one, data.title)).filter(Boolean)], query, about, promises, options: [data.title, ...all.map(({ of, label }) => `${of ? `${of}: ` : ""}${label.replace(/\s*[+(]*\s*[$€£]\s?\d.*$/, "")}`)] }), page: () => { const words = (part: boolean) => all.filter((one) => !without(one) && ofAPart(one, data.title) === part).flatMap((one) => [one.label, namesFood(one)]).filter(Boolean); return onPage(data.title, words(false), about, all.map((one) => alongWith(one, data.title)).filter(Boolean), all.some(ofTheUsual), words(true)); } } }];
+    const shop = plain(seller?.name ?? "", 60);
+    return [{ hit: { id, title, kind: kind || null, shop: shop || host, host, url, price, image: image?.url ?? null }, words: () => {
+      // The title of a variant is mostly its options in one line. What is more in it has no name, so nobody knows what it is about.
+      const more = (variant.data.title ?? "").split(" / ").map((one) => one.replace(data.title, " ").trim()).filter((one) => one && !options.includes(one)), all = [...kinds, ...more.map((label) => ({ of: "", label }))];
+      const said = [data.title, ...(variant.data.title ? [variant.data.title] : []), ...options], about = [...new Set([wordsOf(data.description), wordsOf(description)])], promises = promisedBy(data.title, all), its = ofItsKind(data.title, promises);
+      return {
+        said: [data.title, ...all.flatMap((one) => without(one) ? [] : [one.label, namesFood(one)])].map((name) => besides(name, promises)), kinds: [its.name, ...all.flatMap((one) => optionOfKind(one, its.own, promises, data.title))],
+        contents: about.flatMap((text) => contentsOf(ofItsKindIn(text, its.own, promises, data.title))), ...openIn({ said: [...said, ...all.map((one) => alongWith(one, data.title)).filter(Boolean)], query, about, promises, options: [data.title, ...all.map(({ of, label }) => `${of ? `${of}: ` : ""}${label.replace(/[\s+(]*[$€£]\s?\d.*$/, "")}`)] }), page: () => { const words = (part: boolean) => all.filter((one) => !without(one) && ofAPart(one, data.title) === part).flatMap((one) => [one.label, namesFood(one)]).filter(Boolean); return onPage(data.title, words(false), about, all.map((one) => alongWith(one, data.title)).filter(Boolean), all.some(ofTheUsual), words(true)); },
+      };
+    } }];
   });
   const first = offers.find((o) => fits(o.hit.price)) ?? offers[0] ?? null;
   return sort === "price" && first ? offers.filter((o) => o.hit.price.currency === first.hit.price.currency).reduce((low, o) => o.hit.price.amount < low.hit.price.amount ? o : low, first) : first;
@@ -120,7 +124,7 @@ export async function findProducts(client: SupabaseClient, userId: string, query
   const { offers, warnings } = await askShops(query, country, (price) => inTheirMoney({ price }) && price.amount <= mostOf(query), fetcher);
   const near = offers.filter(({ hit }) => inTheirMoney(hit) && hit.price.amount <= mostOf(query)), other = offers.filter(({ hit }) => !inTheirMoney(hit));
   if (max && other.length) warnings.push(`${other.length} not shown: the price is in ${[...new Set(other.map(({ hit }) => hit.price.currency))].join(" or ")}, so your limit in ${max.currency} says nothing about it.`);
-  const theirs = askedOf(rules), fitting = near.flatMap(({ hit, words }) => { const verdict = verdictOn(words, theirs); return verdict ? [{ hit, ...verdict }] : []; });
+  const theirs = askedOf(rules), inTime = timeLimit(READ_ONE_MS, READ_ALL_MS), fitting = near.flatMap(({ hit, words }) => { const verdict = inTime(() => verdictOn(words(), theirs)); return verdict ? [{ hit, ...verdict }] : []; });
   const oneCurrency = new Set(fitting.map(({ hit }) => hit.price.currency)).size < 2;
   if (query.sort === "price" && oneCurrency) fitting.sort((a, b) => a.hit.price.amount - b.hit.price.amount);
   if (query.sort === "price" && !oneCurrency) warnings.push("These prices are in more than one currency, so the cheapest is not always first.");
