@@ -19,10 +19,14 @@ export function weekArt(listed: readonly string[], foods: readonly Pick<Food, "n
 export type WeekCardProps = {
   total: number; left: number; storeName: string | null; art: readonly string[];
   onStart: () => void; onStore: () => void; onAddFoods: () => void;
+  /** The step that opens as soon as its list is read. Its button says so, and keeps the keyboard's place. */
+  opening?: "foods" | "store" | "ready" | null;
 };
+const OPENING = "Opening…";
 
 /** The first of the two sections: what is left, and one button that starts the shop. */
-export default function WeekCard({ total, left, storeName, art, onStart, onStore, onAddFoods }: WeekCardProps) {
+export default function WeekCard({ total, left, storeName, art, onStart, onStore, onAddFoods, opening = null }: WeekCardProps) {
+  const foods = opening === "foods", toStore = opening !== null && !foods;
   const shopping = left > 0, done = total - left, share = total ? Math.round((done / total) * 100) : 0;
   const pictures = useMemo(() => art.map((src, i) => (
     // eslint-disable-next-line @next/next/no-img-element -- small bundled pictures with no other size
@@ -33,12 +37,12 @@ export default function WeekCard({ total, left, storeName, art, onStart, onStore
       <h2>{left} left{storeName ? <span> at {storeName}</span> : null}</h2>
       <div className="week-bar" role="progressbar" aria-label="In your cart" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}
         aria-valuetext={`${done} of ${total} in your cart`}><span style={{ transform: `scaleX(${share / 100})` }} /></div>
-      <Button variant="primary" size="lg" block onClick={onStore}>{storeName ? "Go or get it delivered" : "Find a store near me"}</Button>
-      <button type="button" className="week-quiet tap" onClick={onAddFoods}>Add this week&apos;s foods</button>
+      <Button variant="primary" size="lg" block aria-busy={toStore || undefined} onClick={onStore}>{toStore ? OPENING : storeName ? "Go or get it delivered" : "Find a store near me"}</Button>
+      <button type="button" className="week-quiet tap" aria-busy={foods || undefined} onClick={onAddFoods}>{foods ? OPENING : "Add this week's foods"}</button>
     </> : <>
       <h2>{total ? "All picked up." : "Get this week's groceries"}</h2>
       <p>We pick foods from your meals and what you like, then find the store.</p>
-      <Button variant="primary" size="lg" block onClick={onStart}>Get my groceries</Button>
+      <Button variant="primary" size="lg" block aria-busy={foods || undefined} onClick={onStart}>{foods ? OPENING : "Get my groceries"}</Button>
     </>}
   </section>;
 }
