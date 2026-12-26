@@ -1,6 +1,7 @@
 /** What of a line on the list a store may be asked. */
 import { describe, expect, it } from "vitest";
 import { FOOD_DB } from "@/lib/food-db";
+import { ALLERGEN_RULES } from "@/lib/policy/allergen-rules";
 import { mayAsk } from "@/lib/shopping/kroger/ask";
 import { readLine } from "@/lib/shopping/kroger/line";
 import { searchTerms } from "@/lib/shopping/kroger/words";
@@ -29,6 +30,15 @@ describe("a line that only the person can read", () => {
   const read = (name: string) => readLine({ name, note: null }, false)?.name ?? null;
   it.each(["Granola (peanuts, gluten free)", "Granola, peanuts, gluten free", "Granola (gluten free, almonds)", "Crackers, gluten free, sesame", "Noodles (gluten free, egg)", "Bars, tree nuts, dairy free", "Rye bread (no seeds)", "Bagels without seeds", "Crackers, no seeds", "Jam, no seeds", "Granola (peanuts, GF)", "Granola (gluten free/peanuts)", "Granola (gluten free, raw almonds)", "Noodles (egg, GF)", "Granola, coconut, gluten free", "Milk (almond, nut free)"])(
     "%s", (name) => expect(read(name)).toBeNull());
+  it("every food of the app's own allergy rules, next to a claim", () => {
+    const foods = Object.values(ALLERGEN_RULES).flatMap(({ keywords }) => keywords), seen = (food: string) => [`Mix (${food}, gluten free)`, `Mix (gluten free, ${food})`, `Mix, ${food}, dairy free`, `Mix (${food}, GF)`].filter((line) => read(line) !== null);
+    expect(foods.length).toBeGreaterThan(150); expect(foods.flatMap(seen)).toEqual([]);
+    expect(["Crackers (soybeans, gluten free)", "Mix (macadamia, gluten free)", "Mix (macadamia nuts, gluten free)", "Mix (brazil nuts, dairy free)", "Noodles (lobster, gluten free)", "Crackers (peanut butter, gluten free)", "Bars (sesame seeds, dairy free)"].map(read)).toEqual(Array(7).fill(null));
+  });
+  it("still reads a claim next to the kind of the food", () => {
+    expect([read("Cheese (cheddar, lactose free)"), read("Fish, salmon, gluten free"), read("Mixed nuts (almonds, gluten free)"), read("Soup (chicken, gluten free)")])
+      .toEqual(["cheese (cheddar, lactose free)", "fish, salmon, gluten free", "mixed nuts (almonds, gluten free)", "soup (chicken, gluten free)"]);
+  });
   it("still reads one claim, and seedless fruit", () => {
     expect([read("Milk, lactose free"), read("Almond milk, gluten free"), read("Granola (gluten free, vanilla)"), read("Watermelon (no seeds)"), read("Grapes, no seeds"), read("Watermelon no seeds"), read("Dates, no pits"), read("Milk (oat, GF)"), read("Milk, almond, dairy free"), read("Tortillas, corn, gluten free")])
       .toEqual(["milk, lactose free", "almond milk, gluten free", "granola (gluten free, vanilla)", "watermelon (seedless)", "grapes, seedless", "watermelon seedless", "dates, pitted", "milk (oat, gluten free)", "milk, almond, dairy free", "tortillas, corn, gluten free"]);
