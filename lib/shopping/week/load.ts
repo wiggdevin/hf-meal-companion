@@ -112,7 +112,11 @@ async function readOnce(account: AccountHandle, today: string): Promise<{ week: 
   const hold = (name: string, marked: boolean, identity: IngredientIdentity | undefined) => {
     if (identity) records.set(weekKey(name), [...(records.get(weekKey(name)) ?? []), { name, marked, identity }]);
   };
-  for (const f of all) if (f.status !== "avoid") hold(f.name, view?.marks.has(f.id) ?? false, record(eligible.markedRefs.get(f.id) ?? refs[f.id]?.userRefId ?? null, null));
+  /** The record that the list keeps for a food of the account: the one its mark is about. For a food that nothing checked it is the shop's record,
+   * because that one can hold the ingredients. The person's own copy has only the name, so the list would show the food as fine. */
+  const refOf = (f: Food): string | null =>
+    eligible.markedRefs.get(f.id) ?? (view?.ids.has(f.id) ? null : refs[f.id]?.catalogRefId) ?? refs[f.id]?.userRefId ?? null;
+  for (const f of all) if (f.status !== "avoid") hold(f.name, view?.marks.has(f.id) ?? false, record(refOf(f), null));
   for (const f of admitted ?? []) hold(f.name, false, record(null, bundledIdOf(f.id)));
   const recordOf = (name: string) => {
     const rows = records.get(weekKey(name)) ?? [];
@@ -128,11 +132,9 @@ async function readOnce(account: AccountHandle, today: string): Promise<{ week: 
   const owner = new Map(all.flatMap((f) => [refs[f.id]?.userRefId, refs[f.id]?.catalogRefId].flatMap((ref) => (ref ? [[ref, f] as const] : []))));
   /** A star is for one product. That product can have the name of a checked food and still be another one, so only its own record counts. */
   const starred = ({ name: said, foodRefId: ref }: FavoriteRow): LikedFood[] => {
-    const own = ref ? owner.get(ref) : undefined, name = own?.name ?? said;
+    const own = ref ? owner.get(ref) : undefined, name = own?.name ?? said, isChecked = own !== undefined && view?.ids.has(own.id) === true;
     if (!name.trim() || name === UNNAMED_FAVORITE) return [];
-    // A food of the account can have two records. The one its mark is about goes on the list, or the mark would be gone there.
-    return [ref ? { ...like("starred")(name), mark: likedMark(name, own !== undefined && view?.ids.has(own.id) === true),
-      identity: record((own && eligible.markedRefs.get(own.id)) ?? ref, null) } : like("starred")(name)];
+    return [ref ? { ...like("starred")(name), mark: likedMark(name, isChecked), identity: record(own && !isChecked ? refOf(own) : ref, null) } : like("starred")(name)];
   };
   const newest = (a: Food, b: Food) => b.updatedAt.localeCompare(a.updatedAt) || a.name.localeCompare(b.name);
   const liked = [

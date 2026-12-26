@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "@/lib/server/auth";
 import { normalizeMealPeople, type MealPeople } from "./diners";
+import { namesOtherFood } from "./name-key";
 import { readAllPages, type PageOf } from "./period-read";
 import { isPriceMode } from "./pricing";
 import { unknownStore } from "./saved-store-check";
@@ -222,7 +223,8 @@ async function otherFood(client: SupabaseClient, userId: string, id: string, pat
   if (patch.name === undefined || patch.identity !== undefined) return {};
   const held = await client.from("shopping_lines").select("name, origin").eq("id", id).eq("user_id", userId).maybeSingle();
   if (held.error) issue(held.error);
-  return held.data?.origin === "manual" && held.data.name !== patch.name ? { identity: null } : {};
+  return held.data?.origin === "manual" && namesOtherFood(held.data.name, patch.name)
+    ? { identity: null, purchase_conversion_status: patch.purchaseConversionStatus ?? "unknown" } : {};
 }
 export async function patchLine(client: SupabaseClient, userId: string, periodId: string,
   id: string, expectedRevision: number, requestId: string, patch: LinePatch, remove = false): Promise<ShoppingLine> {

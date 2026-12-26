@@ -145,6 +145,9 @@ describe("readWeek", () => {
     // The star in My foods is on the own record, which nothing holds against. The list still gets the one that could not be checked.
     mocks.favorites.mockResolvedValue([{ kind: "food", name: "Peanut butter", foodRefId: "pb-own" }]);
     const [star] = (await readWeek(account, TODAY)).liked; expect([star.name, star.why, star.mark?.verdict, star.identity]).toEqual(["Peanut butter", "starred", "unknown", own("pb-shop")]);
+    // It is not a favorite any more, so nothing checks it. Its own copy has only a name; the shop's record can hold the ingredients.
+    const plain = { ...pb, status: "neutral" as const }; holdStore([F.chicken, plain], { [TODAY]: mine([comp("Peanut butter")]) }, [F.chicken]);
+    const loose = await readWeek(account, TODAY); expect([loose.liked[0].mark?.verdict, loose.liked[0].identity, (await loose.parts(1))[0].identity]).toEqual(["unknown", own("pb-shop"), own("pb-shop")]);
     expect((await week.parts(1)).slice(0, 2).map((p) => [p.name, p.identity])).toEqual([["Chicken breast, roasted", own("chicken")], ["Halibut", undefined]]);
   });
   it("stops standing on its verdicts when the rules, the Avoid list or a verdict changed, and when it is too old", async () => {

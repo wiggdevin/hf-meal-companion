@@ -69,8 +69,8 @@ describe("shopping client requests and ruleMark wire validation", () => {
     };
     expect(await patched({}, { name: "Peanut butter" })).toEqual({ name: "Peanut butter", identity: null, purchaseConversionStatus: "unknown" });
     expect(await patched({ identity: null, purchaseConversionStatus: "estimated" }, { name: "Protein bar" })).toEqual({ name: "Protein bar", identity: null, purchaseConversionStatus: "unknown" });
-    expect([await patched({}, { name: "Miso" }), await patched({}, { checked: true }), await patched({ identity: null }, { name: "Tea" }), await patched({ origin: "plan" }, { name: "Tea" })])
-      .toEqual([{ name: "Miso" }, { checked: true }, { name: "Tea" }, { name: "Tea" }]);
+    expect([await patched({}, { name: "Miso" }), await patched({}, { name: "MISO" }), await patched({}, { checked: true }), await patched({ identity: null }, { name: "Tea" }), await patched({ origin: "plan" }, { name: "Tea" })])
+      .toEqual([{ name: "Miso" }, { name: "MISO" }, { checked: true }, { name: "Tea" }, { name: "Tea" }]);
   });
   it("handles rule_review_required, stale 409, account switch races, auto-create once, and uncertain flags", async () => {
     stubJson(409, { error: "rule_review_required", message: "A dated food rule needs review." });

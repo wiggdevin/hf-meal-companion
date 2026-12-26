@@ -4,6 +4,7 @@ import { AccountChanged, accountFetch, accountHandle, accountJson, type AccountH
 import { defaultShoppingDraft, type ShoppingDraft, type ShoppingLinePatch, type ShoppingPreviewInput } from "@/lib/shopping/contracts";
 import { normalizeMealPeople } from "@/lib/shopping/diners";
 import { identityKey } from "@/lib/shopping/aggregate";
+import { namesOtherFood } from "@/lib/shopping/name-key";
 import type { ShoppingPreviewResult } from "@/lib/shopping/preview-contract";
 import { withRuleMark, withRuleMarks } from "@/lib/shopping/rule-mark-wire";
 import { refreshShoppingFocus } from "@/lib/shopping/focus-client";
@@ -95,7 +96,7 @@ export async function createShoppingPeriod(draft: ShoppingDraft, requestId = cry
 }
 export async function patchShoppingLine(line: ShoppingLine, change: ShoppingLinePatch, account?: AccountHandle): Promise<ShoppingLine> {
   // Another name is another food, and it is the person's own: the record of the first one would answer for it at the food rules.
-  const renamed = change.name !== undefined && change.name !== line.name && line.origin === "manual" && (line.identity !== null || line.purchaseConversionStatus === "estimated");
+  const renamed = change.name !== undefined && line.origin === "manual" && namesOtherFood(line.name, change.name) && (line.identity !== null || line.purchaseConversionStatus === "estimated");
   const patch = renamed ? { ...change, identity: null, purchaseConversionStatus: "unknown" } : change;
   return withRuleMark((await shoppingRequest<{ line: ShoppingLine }>(
     `${periodPath(line.periodId)}/lines/${encodeURIComponent(line.id)}`,

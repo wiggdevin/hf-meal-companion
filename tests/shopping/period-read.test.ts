@@ -181,11 +181,11 @@ describe("a renamed line", () => {
     return sent;
   };
   it("loses the first food's record, also when an older version of the app sends only the name", async () => {
-    expect(await patched({ name: "Oat milk" })).toMatchObject({ name: "Oat milk", identity: null });
+    expect(await patched({ name: "Oat milk" })).toMatchObject({ name: "Oat milk", identity: null, purchase_conversion_status: "unknown" });
     expect(await patched({ name: "Oat milk", identity: { ...record, foodRefId: "oat" } })).toMatchObject({ identity: { foodRefId: "oat" } });
   });
-  it("keeps the record when the name stays, when another part changes, and on a line of the plan", async () => {
-    for (const sent of [await patched({ name: "Greek yogurt", checked: true }), await patched({ note: "ripe" }), await patched({ name: "Yogurt" }, { origin: "plan" })])
+  it("keeps the record when the name stays or only its capitals and spaces change, when another part changes, and on a line of the plan", async () => {
+    for (const sent of [await patched({ name: "Greek yogurt", checked: true }), await patched({ name: "Greek  Yogurt " }), await patched({ note: "ripe" }), await patched({ name: "Yogurt" }, { origin: "plan" })])
       expect(sent).not.toHaveProperty("identity");
   });
 });
