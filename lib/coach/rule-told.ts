@@ -20,7 +20,7 @@ const ABOUT_THEM = "(?! (?:meds?|medic\\w*|pills?|tablets?|tests?|tested|season|
 const MAYBE = /\b(?:you (?:said|say|told me|think|thought) i|maybe|might|perhaps|wonder(?:ing)?|not sure|unsure|think i|used to|outgr[eo]wn?|(?:know|check|tell|see|sure|happens?|find out) (?:if|whether|what|which)|(?:no longer|not|never) (?:an? )?(?:all?erg\w*|intolerant|c(?:o)?eliac))\b/;
 const END = "(?=$| (?:and|or|but|so|because|cause|since|now|nowadays|these|for (?:health|religious|ethical|years|months|\\d|a |the |my )|by|due|as|too|also|again|at home|here|btw|please|diet|person|household|house|home|family|right now|at the moment|next|except|besides|(?:meat|food)(?=$| (?:and|or|only)\\b)|last|this|from|what|whats|how|can|any|which|where|if|with(?! my)|who)\\b)";
 /** Behind these no food is ruled out: "I can't eat the rice, it's gone", "I can't eat 200 g of rice", "I don't eat much meat". */
-const SOME = /^(?:(?:just|only) (?:one|two|three|half)(?! (?:foods|things|ingredients)\b)|the|that|this|these|those|it|them|my|your|his|another|more|so|too|as|enough|much|many|a|an|any ?more|out|late|before|after|until|when|\d+)\b/;
+const SOME = /^(?:(?:just|only) (?:one|two|three|half)(?! (?:foods?|things?|ingredients?|nuts?|fruits?|fish|meats?|vegetables?|dairy|kinds?|types?)\b)|the|that|this|these|those|it|them|my|your|his|another|more|so|too|as|enough|much|many|a|an|any ?more|out|late|before|after|until|when|\d+)\b/;
 const A_TIME = /\b(?:breakfast|lunch|dinner|supper|snacks?|mornings?|evenings?|nights?|before|after|late|early|between|until|every|enough|much|a lot|often|always|usually|sometimes|once|twice|at (?:work|the|my)|\w+days?(?<!today|yesterday))\b/;
 /** "I can never have peanuts". Not "I should never have eaten that pizza" or "I can never have eggs ready on time". */
 const NEVER = `(?:can|must|should) never ${LITTLE}(?:eat|have(?! (?:to|been|had|eaten|bought|made|cooked|ordered|tried|touched|started|given|gone|let|put|added|taken|done|left|got|drunk|used|asked|mentioned|skipped|mixed(?! nuts))\\b)|drink|touch|tolerate|digest|stomach|handle|do)(?!.* (?:right|ready|properly|perfectly|on time)$)`;
@@ -78,8 +78,10 @@ const OF_BODY = "(?:(?:whole|entire|left|right|upper|lower|poor|sensitive) )?(?:
 const SUPPOSES = /\b(?:if|when|whenever|whether|unless|suppose|supposing|say|imagine|assume|assuming|in case|for example|hypothetically|pretend)\b(?! (?:i|we) )/;
 const NOT_PLAIN = new RegExp(`\\b(?:no|not|never|none|nothing|neither|hardly|rarely|seldom|barely|stopped|(?:does|do|did|wo|would|is|are|was|has|have|had)nt|says?|said|saying|read|told|hear[ds]?|saw|think|thought|believe|claims?|apparently|supposedly|according|rumou?r|myth)\\b|\\b(?:my|our) (?!${OF_BODY}|\\w+ and (?:i|me)\\b)`), DISAGREES = /\b(?:doesnt|dont|does not) (?:agree|sit|go down|react) /g;
 const plainly = (words: string): boolean => !NOT_PLAIN.test(words.replace(DISAGREES, " ")) && !SUPPOSES.test(words);
+/** "Eggs never bother me but shrimp gives me hives": behind these the other half may tell one. */
+const TURNS = / (?:but|though|although|yet|unless|until|except|while|whereas|and|now|always|just|only)\b/;
 function harmful(part: string): string | undefined {
-  return HURTS.map((re) => re.exec(part)?.[1]).find((food) => food !== undefined && (isFood(food) || IT.test(food)) && !NOT_SO.test(food));
+  return HURTS.map((re) => re.exec(part)?.[1]).find((food) => food !== undefined && (isFood(food) || IT.test(food)) && (!NOT_SO.test(food) || TURNS.test(part)));
 }
 /** `asks`: a question tells nothing of what a food does. `about`: the food of the sentence, for "it makes me ill". From the first rule in this part to its end. */
 function told(part: string, asks: boolean, about: string): string | null {

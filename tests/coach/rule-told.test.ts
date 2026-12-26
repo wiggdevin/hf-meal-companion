@@ -170,7 +170,12 @@ describe("a food rule that somebody tells of themselves", () => {
     I don't have reactions except to kiwi
     Me and my cousin get hives from eggs
     I had peanuts and my neighbor drove me to the hospital
-    I avoid only two foods: milk and eggs`))("%s", (message) => { expect(foodRulesTold(message)).not.toEqual([]); });
+    I avoid only two foods: milk and eggs
+    I avoid only one nut: cashews
+    Eggs never bother me but shrimp gives me hives
+    Milk doesn't make me sick but it bloats me
+    Soy didn't bother me before but now it gives me a rash
+    Kiwi doesn't always give me hives but sometimes it does`))("%s", (message) => { expect(foodRulesTold(message)).not.toEqual([]); });
   it("says from where to where it goes", () => {
     expect(foodRulesTold("Hi! I'm vegan and allergic to kiwi. What can I have?")).toEqual(["i am vegan and allergic to kiwi"]);
     expect(foodRulesTold("I can't have kiwi and I'm allergic to eggs")).toEqual(["i cant have kiwi and i am allergic to eggs"]);
