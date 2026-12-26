@@ -114,7 +114,7 @@ export async function modelReply(
     scanText = null;
   }
   if (groundingLate) { text = OUT_OF_TIME_GROUNDING; draft = null; composed = []; blocks = []; scanText = null; }
-  if (!actions.length && hasWorkout(text, req.text) && claimsPlanChange(text, req.text, req.trainingPlan)) text = `${text} ${onlyInTheChat(req.trainingPlan)}`;
+  if (!actions.length && hasWorkout(text, turn.question) && claimsPlanChange(text, turn.question, turn.req.trainingPlan)) text = `${text} ${onlyInTheChat(turn.req.trainingPlan)}`;
   if (shoppingNotice) text = `${text} ${shoppingNotice}`;
   if (!claimWithoutAction && logPolicyNotices.length) text = [text, ...logPolicyNotices].join(" ");
   if (!claimWithoutAction && !groundingLate && !actionClarifications.length) {

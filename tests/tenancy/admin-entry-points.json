@@ -11,6 +11,10 @@
     "test": "tests/tenancy/admin-routes.test.ts",
     "via": "@/app/api/coach/route"
   },
+  "app/api/coach/memory/route.ts": {
+    "test": "tests/tenancy/admin-coach-memory.test.ts",
+    "via": "@/app/api/coach/memory/route"
+  },
   "app/api/coach/transcribe/route.ts": {
     "test": "tests/tenancy/admin-media.test.ts",
     "via": "@/app/api/coach/transcribe/route"
@@ -232,6 +236,10 @@
   "lib/server/account-delete.ts": {
     "test": "tests/tenancy/admin-account-delete.test.ts",
     "via": "@/app/api/account/delete/route"
+  },
+  "lib/server/coach-memory.ts": {
+    "test": "tests/tenancy/admin-coach-memory.test.ts",
+    "via": "@/app/api/coach/memory/route"
   },
   "lib/server/coach-notes-store.ts": {
     "test": "tests/tenancy/admin-coach-notes.test.ts",
