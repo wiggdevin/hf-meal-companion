@@ -68,7 +68,7 @@ const MORE_FOOD = /\b(?:foods?|vitamin k|potassium|sodium|iodine|purines?|oxalat
 const NO_FOOD = /^(?:coffee|espresso|tea|green tea|water|energy drink|protein shake)$/;
 /** "No fruit bowl", "Avoids food waste": the food is a part of a thing. */
 const THING = /\b(?:fast|junk|(?:ultra )?processed|expensive|cold|organic|new|enough|simple) foods?\b|\b[a-z]+ (?:watch|processor|scales?|cooker|maker|machine|bin|bowls?|budget|deliver(?:y|ies)|stores?|shops?|shopping|stands?|bars?(?= (?:nearby|near|at))|aisle|places?|trucks?|garden|waste|prices?|photos?|apps?|factory|kitchens?|clubs?|markets?)\b|\b(?:stopped|stop|quit|gave up) (?:buying|ordering|baking|growing) [a-z]+/g;
-const namesFood = (words: string, drinks = true): boolean => { const said = words.replace(THING, "thing");
+export const namesFood = (words: string, drinks = true): boolean => { const said = words.replace(THING, "thing");
   return MORE_FOOD.test(said) || NAMES_RULED.test(said) || (drinks && /\b(?:coffee|tea)\b/.test(said)) || lexiconMentions(said).some((food) => !NO_FOOD.test(food)); };
 
 /** What a harmless line says about a food, next to the tastes and the habits. A line with a food and none of them is refused: "Kiwi = bad", "Not corn". */

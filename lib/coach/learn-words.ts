@@ -83,6 +83,13 @@ export const MOMENT = new RegExp(`^${FILL}(?:(?:im|i am) (?:at|on|in) (?:the|my)
 export const STOCK = new RegExp(`^${FILL}(?:i have|ive|i got|i need)\\b(?!.*\\b(?:breakfast|lunch|dinner|supper|every|always|usually|often|\\w+days)\\b)`);
 export const NOW = /\b(?:im|i am|we are|were) (?:\w+ )?(?!evening|morning)\w+ing\b/;
 export const REMINDS = /\b(?:remember|note|know|keep in mind) (?:that )?(?=i|im|my)|\bremember\b/;
+/** The question that tells: "Can you remember that I'm allergic to kiwi?", not "Do you remember my allergies?". */
+export const ASKS_TO_KEEP = /\b(?:remember|note|know|keep in mind) (?:that )?(?:i|im|ive|we)\b|\b(?:can|could|will|would) you (?:please )?(?:remember|note|keep in mind)\b/;
+/** An allergy, or a diet that they took up: true whenever they say it. "I found out yesterday that I'm allergic to eggs", "I went vegan last month". */
+const DIET = "(?:vegan|vegetarian|pescatarian|kosher|halal|keto|paleo|plant based|(?:gluten|dairy|lactose|sugar|grain|nut) free|(?:low )?fodmap)";
+export const ALLERGY_OF_THEIRS = new RegExp(`all?erg(?!en)|intoleran|\\bc(?:o)?eliac|anaph|\\bepi ?pen|\\b(?:went|gone|became|become|turned|converted to) (?:\\w+ ){0,2}${DIET}\\b`);
+/** They say of themselves that a food makes them ill, or that they do not eat it. Not "vegan ideas please", "I had a vegan burger" or "I don't have milk". */
+export const RULE_OF_THEIRS = new RegExp(`\\b(?:im|i am|ive been|were|we are|(?:i|we) (?:eat|keep|follow|live)) (?:\\w+ ){0,3}(?:${DIET}|sensitive)\\b|\\b(?:i|me|my)\\b.*\\b(?:gives?|makes?|gets?|upsets?|react\\w*|hives|rash|swell\\w*|itch\\w*)\\b|\\b(?:gives?|makes?|upsets?|hurts?) (?:me|my)\\b|\\b(?:cant|cannot|not allowed to|must not|mustnt|shouldnt|should not) (?:ever )?(?:eat|have|drink)\\b|\\b(?:never|not|dont|cannot|no longer) (?:ever |really )?(?:eat|drink|touch)\\b|\\b(?:eat|drink) no\\b|\\bavoid(?:ing)?\\b|\\bcut(?:ting)? out\\b`);
 export const SAYS = /\b(?:says?|said|wrote|writes?|tells?|told|asks?|asked|motto|goes|from my)\b/;
 export const FILLER = new RegExp(`^${FILL}$`);
 /** Of a food, these are for the food rules too: "I quit sugar", "I only eat fish". */
