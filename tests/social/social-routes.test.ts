@@ -1,11 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { hydrateProfiles } from "@/lib/server/social-store";
 import { JADAS_QUALITY_GATE_MESSAGE } from "@/lib/social/types";
+import { syntheticJpeg } from "../helpers/synthetic-images";
+import { EXTRA, extraFragments, extraJpeg, extraMp4, extraPng, extraWebm, extraWebp } from "../helpers/synthetic-media";
 import { createMockDb, handleParam, idParam, req, seedAccount, seedDmPrefs, seedPost, type MockDb } from "./_harness";
 
 const USER_1 = "10000000-0000-4000-8000-000000000001";
 const USER_2 = "20000000-0000-4000-8000-000000000002";
 const BASE_URL = "http://localhost/api/social";
+const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+/** A small photo of its own for each number. */
+const photoFile = (n = 0) => { const bytes = syntheticJpeg(); bytes[bytes.length - 3] = n; return base64(bytes); };
 const DEFAULT_FACTS = [
   { refId: "ref-chicken", name: "Chicken, breast, raw", nutrition: { protein: 23, carbs: 0, fat: 1.2 }, kind: "catalog" as const, catalogFoodId: 101, catalogRevisionId: 501 },
   { refId: "ref-rice", name: "Rice, white, long-grain, cooked", nutrition: { protein: 2.7, carbs: 28, fat: 0.3 }, kind: "catalog" as const, catalogFoodId: 102, catalogRevisionId: 502 },
@@ -203,7 +208,7 @@ describe("JADOS social end-to-end route behavior", () => {
     const upJson = await (await uploadRoute.POST(req(`${BASE_URL}/media/upload-url`, "POST", { mimeType: "image/jpeg", byteLength: 2 * 1024 * 1024 }))).json();
     expect(upJson.path).toMatch(new RegExp(`^${profAId}/[0-9a-f-]+\\.jpg$`));
 
-    db.storageFiles.set(upJson.path, "ZmFrZS1qcGc=");
+    db.storageFiles.set(upJson.path, photoFile());
     const rejText = await postsRoute.POST(req(`${BASE_URL}/posts`, "POST", {
       kind: "photo", caption: "toxic_slur roast session", mediaPath: upJson.path,
       mimeType: "image/jpeg", previewFramesBase64: ["ZmFrZS1qcGc="], tribe: "sweet",
@@ -214,7 +219,7 @@ describe("JADOS social end-to-end route behavior", () => {
     expect(JSON.stringify(db.tables["social.moderation_audit"])).not.toContain("toxic_slur");
 
     const nudePath = `${profAId}/nude.jpg`;
-    db.storageFiles.set(nudePath, "ZmFrZS1qcGc=");
+    db.storageFiles.set(nudePath, photoFile());
     const rejMedia = await postsRoute.POST(req(`${BASE_URL}/posts`, "POST", {
       kind: "photo", caption: "nudity_blocked check", mediaPath: nudePath,
       mimeType: "image/jpeg", previewFramesBase64: ["ZmFrZS1qcGc="], tribe: "sweet",
@@ -224,7 +229,7 @@ describe("JADOS social end-to-end route behavior", () => {
     expect(db.storageFiles.size).toBe(0);
 
     const swimPath = `${profAId}/swimwear.jpg`;
-    db.storageFiles.set(swimPath, "ZmFrZS1qcGc=");
+    db.storageFiles.set(swimPath, photoFile());
     const okSwim = await postsRoute.POST(req(`${BASE_URL}/posts`, "POST", {
       kind: "photo", caption: "Beach swimwear recovery day — sweaty leg workout earned this meal!",
       mediaPath: swimPath, mimeType: "image/jpeg", previewFramesBase64: ["ZmFrZS1qcGc="], tribe: "sweet", city: "Austin", tags: ["workout", "swimwear"],
@@ -257,9 +262,9 @@ describe("JADOS social end-to-end route behavior", () => {
     await setupAdultUsers();
     const db = ctx.db!;
     const mine = String(db.tables["social.profiles"][0].public_profile_id);
-    const STORED = "c3RvcmVkLWZpbGU=", PREVIEW = "cHJldmlldy1mcmFtZQ==";
+    const STORED = photoFile(), PREVIEW = "cHJldmlldy1mcmFtZQ==";
     const send = async (kind: string, file: string, mimeType?: string) => {
-      const mediaPath = `${mine}/${kind}-${file}`; db.storageFiles.set(mediaPath, STORED); ctx.mediaModSpy!.mockClear();
+      const mediaPath = `${mine}/${kind}-${file}`; db.storageFiles.set(mediaPath, file.endsWith(".webm") ? base64(extraWebm()) : STORED); ctx.mediaModSpy!.mockClear();
       const res = await postsRoute.POST(req(`${BASE_URL}/posts`, "POST", {
         kind, caption: "Lunch", tribe: "sweet", mediaPath, previewFramesBase64: [PREVIEW], ...(mimeType ? { mimeType } : {}) }));
       return { status: res.status, reviewed: JSON.stringify(ctx.mediaModSpy!.mock.calls) };
@@ -286,21 +291,113 @@ describe("JADOS social end-to-end route behavior", () => {
     const mediaPath = `${mine}/up.jpg`, posterPath = `${mine}/poster.jpg`;
     const post = (over: Record<string, unknown> = {}) => postsRoute.POST(req(`${BASE_URL}/posts`, "POST", {
       kind: "photo", caption: "Lunch", tribe: "sweet", mediaPath, posterPath, mimeType: "image/jpeg", ...over }));
-    db.storageFiles.set(mediaPath, "cmV2aWV3ZWQ="); db.storageFiles.set(posterPath, "cG9zdGVy");
+    const [reviewed, poster, swapped] = [1, 2, 3].map(photoFile);
+    db.storageFiles.set(mediaPath, reviewed); db.storageFiles.set(posterPath, poster);
     expect((await post()).status).toBe(201);
     const [row] = db.tables["social.posts"] as Array<{ media_path: string; poster_path: string }>;
     for (const taken of [row.media_path, row.poster_path]) expect(taken).toMatch(new RegExp(`^${mine}/[0-9a-f-]{36}\\.jpg$`));
     expect(db.storageFiles.has(mediaPath)).toBe(false); expect(db.storageFiles.has(posterPath)).toBe(false);
     expect((await post()).status).toBe(400);
-    db.storageFiles.set(mediaPath, "c3dhcHBlZA=="); db.storageFiles.set(posterPath, "c3dhcHBlZA==");
+    db.storageFiles.set(mediaPath, swapped); db.storageFiles.set(posterPath, swapped);
     expect((await post({ kind: "video" })).status).toBe(400);
-    expect(db.storageFiles.get(row.media_path)).toBe("cmV2aWV3ZWQ="); expect(db.storageFiles.get(row.poster_path)).toBe("cG9zdGVy");
+    expect(db.storageFiles.get(row.media_path)).toBe(reviewed); expect(db.storageFiles.get(row.poster_path)).toBe(poster);
     // Neither published file can be posted again, moved away or cleaned up by a refused request.
     for (const over of [{ mediaPath: row.media_path }, { mediaPath: row.poster_path }, { posterPath: row.media_path }, { mediaPath: row.media_path, kind: "video" }]) {
       expect((await post(over)).status).toBe(400);
     }
-    expect(db.storageFiles.get(row.media_path)).toBe("cmV2aWV3ZWQ="); expect(db.storageFiles.get(row.poster_path)).toBe("cG9zdGVy");
+    expect(db.storageFiles.get(row.media_path)).toBe(reviewed); expect(db.storageFiles.get(row.poster_path)).toBe(poster);
     expect(db.tables["social.posts"]).toHaveLength(1);
+  });
+
+  it("stores the picture and sound of every accepted type, and reviews a photo as it is stored", async () => {
+    await setupAdultUsers();
+    const db = ctx.db!, mine = String(db.tables["social.profiles"][0].public_profile_id);
+    const files: Array<[string, string, Uint8Array, string?]> = [
+      ["jpg", "image/jpeg", extraJpeg(6)], ["png", "image/png", extraPng(6)], ["webp", "image/webp", extraWebp(6)],
+      ["mp4", "video/mp4", extraMp4()], ["mov", "video/quicktime", extraMp4({ brand: "qt  " })], ["webm", "video/webm", extraWebm()],
+      ["mp4", "video/mp4", extraFragments()], ["webm", "video/webm", extraWebm(true)],
+      // The name of a file can say another type than the file is.
+      ["jpg", "image/jpeg", extraWebp(), "image/webp"], ["mp4", "video/mp4", extraWebm(), "video/webm"],
+    ];
+    for (const [ending, mimeType, file, storedType = mimeType] of files) {
+      ctx.mediaModSpy!.mockClear();
+      const isVideo = mimeType.startsWith("video/"), mediaPath = `${mine}/up.${ending}`, posterPath = isVideo ? `${mine}/poster.jpg` : null;
+      db.storageFiles.set(mediaPath, base64(file)); if (posterPath) db.storageFiles.set(posterPath, base64(extraJpeg()));
+      // A phone can send the picture of a video twice: as a file, and to be reviewed.
+      const previewFramesBase64 = isVideo ? [base64(extraJpeg())] : [];
+      const res = await postsRoute.POST(req(`${BASE_URL}/posts`, "POST", {
+        kind: isVideo ? "video" : "photo", caption: "Lunch", tribe: "sweet", mediaPath, posterPath, mimeType, previewFramesBase64 }));
+      expect([mimeType, res.status]).toEqual([mimeType, 201]);
+      const row = db.tables["social.posts"].at(-1) as { media_path: string; poster_path: string | null };
+      const shown = [row.media_path, row.poster_path].filter((p): p is string => p !== null);
+      // Nothing else is left behind, and what is left has only the picture and sound.
+      expect([...db.storageFiles.keys()].sort()).toEqual([...shown].sort());
+      for (const path of shown) expect(Buffer.from(db.storageFiles.get(path)!, "base64").toString("latin1")).not.toContain(EXTRA);
+      expect(db.uploads.find((u) => u.path === row.media_path)?.contentType).toBe(storedType);
+      const { images } = ctx.mediaModSpy!.mock.calls[0][0] as { images: { dataBase64: string }[] };
+      expect(images.map((i) => i.dataBase64)).toEqual([db.storageFiles.get(row.poster_path ?? row.media_path)]);
+      db.storageFiles.clear();
+    }
+  });
+
+  it("refuses a photo, video or video picture it cannot read, and keeps nothing of it", async () => {
+    await setupAdultUsers();
+    const db = ctx.db!, mine = String(db.tables["social.profiles"][0].public_profile_id);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const cut = (file: Uint8Array) => base64(file.slice(0, 60)), video = base64(extraMp4());
+    const refused: Array<[string, string, string?]> = [
+      ["jpg", cut(extraJpeg())], ["png", cut(extraPng())], ["webp", cut(extraWebp())], ["mp4", cut(extraMp4())], ["mov", cut(extraMp4())],
+      ["webm", cut(extraWebm())], ["jpg", video], ["mp4", photoFile()], ["mp4", video, cut(extraJpeg())], ["mp4", video, video],
+    ];
+    for (const [ending, media, poster] of refused) {
+      const kind = /jpg|png|webp/.test(ending) ? "photo" : "video", mediaPath = `${mine}/up.${ending}`, posterPath = poster ? `${mine}/poster.jpg` : null;
+      db.storageFiles.set(mediaPath, media); if (posterPath) db.storageFiles.set(posterPath, poster!);
+      const mimeType = { jpg: "image/jpeg", png: "image/png", webp: "image/webp", mp4: "video/mp4", mov: "video/quicktime", webm: "video/webm" }[ending];
+      const res = await postsRoute.POST(req(`${BASE_URL}/posts`, "POST", {
+        kind, caption: "Lunch", tribe: "sweet", mediaPath, posterPath, mimeType, previewFramesBase64: [photoFile()] }));
+      expect([ending, res.status, (await res.json()).error]).toEqual([ending, 415, "unreadable_media"]);
+      expect(db.storageFiles.size).toBe(0);
+    }
+    expect(db.tables["social.posts"]).toHaveLength(0); expect(ctx.mediaModSpy).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  it("publishes nothing when storage fails halfway, and tries a cleanup twice", async () => {
+    await setupAdultUsers();
+    const db = ctx.db!, mediaPath = `${String(db.tables["social.profiles"][0].public_profile_id)}/up.jpg`;
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const post = () => {
+      db.storageFiles.clear(); db.storageFiles.set(mediaPath, photoFile());
+      return postsRoute.POST(req(`${BASE_URL}/posts`, "POST", { kind: "photo", caption: "Lunch", tribe: "sweet", mediaPath, mimeType: "image/jpeg" }));
+    };
+    for (const [step, left] of [["move", [mediaPath]], ["download", []], ["upload", []]] as const) {
+      db.failStorage.add(step);
+      expect([step, (await post()).status]).toEqual([step, 503]);
+      expect([...db.storageFiles.keys()]).toEqual(left);
+    }
+    expect(db.tables["social.posts"]).toHaveLength(0);
+    log.mockClear(); db.failStorage.add("remove");
+    expect((await post()).status).toBe(201);
+    expect([...db.storageFiles.keys()]).toEqual([db.tables["social.posts"][0].media_path]); expect(log).not.toHaveBeenCalled();
+    db.failRemoveBuckets.add("social-media");
+    expect((await post()).status).toBe(201);
+    expect(log).toHaveBeenCalledWith("social media cleanup failed", expect.objectContaining({ files: 1 }));
+    log.mockRestore();
+  });
+
+  it("takes a photo as its own picture once, and refuses a video as its own picture", async () => {
+    await setupAdultUsers();
+    const db = ctx.db!, mine = String(db.tables["social.profiles"][0].public_profile_id);
+    const post = (kind: string, path: string, mimeType: string) => postsRoute.POST(req(`${BASE_URL}/posts`, "POST", {
+      kind, caption: "Lunch", tribe: "sweet", mediaPath: path, posterPath: path, mimeType, previewFramesBase64: [photoFile()] }));
+    db.storageFiles.set(`${mine}/clip.mp4`, base64(extraMp4()));
+    expect((await post("video", `${mine}/clip.mp4`, "video/mp4")).status).toBe(400);
+    expect([...db.storageFiles.keys()]).toEqual([`${mine}/clip.mp4`]);
+    db.storageFiles.clear(); db.storageFiles.set(`${mine}/up.jpg`, photoFile());
+    expect((await post("photo", `${mine}/up.jpg`, "image/jpeg")).status).toBe(201);
+    const [row] = db.tables["social.posts"];
+    expect(row.poster_path).toBe(row.media_path); expect([...db.storageFiles.keys()]).toEqual([row.media_path]);
+    expect((ctx.mediaModSpy!.mock.calls[0][0] as { images: unknown[] }).images).toHaveLength(1);
   });
 
   it("refuses another spelling of a stored file, and the profile picture, before it moves anything", async () => {
@@ -550,7 +647,7 @@ describe("JADOS social end-to-end route behavior", () => {
     const db = ctx.db!;
     const profAId = String(db.tables["social.profiles"][0].public_profile_id);
     const keepMedia = `${profAId}/committed-post.jpg`;
-    db.storageFiles.set(keepMedia, "ZmFrZS1qcGc=");
+    db.storageFiles.set(keepMedia, photoFile());
     ctx.failNextSocialProfileSelect = true;
 
     const res = await postsRoute.POST(req(`${BASE_URL}/posts`, "POST", {
@@ -560,8 +657,8 @@ describe("JADOS social end-to-end route behavior", () => {
     expect(res.status).toBe(201);
     const kept = String(db.tables["social.posts"][0].media_path);
     expect(db.tables["social.posts"][0].status).toBe("published");
-    expect(db.removedPaths).toEqual([]);
-    expect(db.storageFiles.has(kept)).toBe(true);
+    expect(db.removedPaths).not.toContain(kept);
+    expect([...db.storageFiles.keys()]).toEqual([kept]);
 
     db.tables["public.social_metric_consents"].push({ user_id: USER_1, metric: "active_streak", enabled: true, consent_version: 1 });
     db.tables["social.profile_badges"].push({
