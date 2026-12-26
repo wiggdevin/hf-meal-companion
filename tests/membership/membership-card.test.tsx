@@ -41,11 +41,13 @@ describe("the membership card", () => {
   it.each<[string, Membership, string, { plans: boolean; billing: boolean }]>([
     ["free plan", FREE, "You have no paid membership.", { plans: true, billing: false }],
     ["open checkout", { ...FREE, status: "pending" }, "not finished, or your payment is still being confirmed", { plans: true, billing: false }],
-    ["paid", PAID, "Paid until 15 March 2040. It renews by itself.", { plans: false, billing: true }],
+    ["open checkout after an ended membership", { ...FREE, status: "pending", revision: 4 }, "Your checkout is not finished", { plans: true, billing: true }],
+    ["subscription waiting for its first payment", { ...PAID, status: "pending", effectiveUntil: null }, "still being confirmed", { plans: false, billing: true }],
+    ["paid", PAID, "Active until 15 March 2040. It renews by itself.", { plans: false, billing: true }],
     ["cancelled", { ...PAID, cancelAtPeriodEnd: true }, "Cancelled. You keep it until 15 March 2040, and it does not renew.", { plans: false, billing: true }],
     ["failed payment", { ...PAID, status: "grace" }, "Update your card by 15 March 2040 to keep your membership.", { plans: false, billing: true }],
     ["failed payment after a cancellation", { ...PAID, status: "grace", cancelAtPeriodEnd: true }, "It ends by 15 March 2040.", { plans: false, billing: true }],
-    ["paused", { ...PAID, status: "suspended", effectiveUntil: null }, "Your membership is paused", { plans: false, billing: true }],
+    ["paused", { ...PAID, status: "suspended", effectiveUntil: null }, "Your membership is paused and gives no access now.", { plans: false, billing: true }],
     ["ended", { ...PAID, status: "expired" }, "Your membership ended on 15 March 2040.", { plans: true, billing: true }],
   ])("%s: says so and offers the right next step", async (_, membership, text, { plans, billing }) => {
     serve(() => json(membership));
@@ -60,9 +62,36 @@ describe("the membership card", () => {
     serve(() => json({ error: "internal" }, 500));
     render(<MembershipCard />);
     const again = await screen.findByRole("button", { name: "Try again" });
+    serve(() => Promise.reject(new TypeError("offline")));
+    fireEvent.click(again);
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    expect(screen.getByRole("button", { name: "Try again" })).toBe(again);
     serve(() => json(PAID));
     fireEvent.click(again);
     await manage();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Individual membership" }));
+  });
+
+  it("leaves the focus alone when nobody pressed Try again", async () => {
+    serve(() => json(PAID));
+    render(<MembershipCard />);
+    await manage();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("gives up on a billing page that never answers and frees the button", async () => {
+    serve(() => json(PAID));
+    render(<MembershipCard />);
+    const button = await manage();
+    vi.useFakeTimers();
+    try {
+      fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+      fireEvent.click(button);
+      await act(async () => { await vi.advanceTimersByTimeAsync(17_000); });
+      expect(button.disabled).toBe(true);
+      await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+      expect([button.disabled, screen.getByRole("alert").textContent, assign.mock.calls]).toEqual([false, expect.stringContaining("Could not open billing"), []]);
+    } finally { vi.useRealTimers(); }
   });
 
   it("opens the billing page once, sends no customer, and is usable again after the way back", async () => {

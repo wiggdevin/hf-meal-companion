@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Button, { buttonClasses } from "@/components/ui/Button";
 import Notice from "@/components/ui/Notice";
 import type { Membership, Tier } from "@/lib/billing/contracts";
@@ -12,7 +12,7 @@ import { CAPTION, CARD_TITLE } from "./settings-styles";
 const PLAN_NAME: Record<Tier, string> = { free: "Free plan", individual: "Individual membership", household: "Household membership" };
 const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
-/** What the stored state means for the person. Never says "paid" for a checkout that is only open. */
+/** Says only what the state proves: "active" can be a trial, and "suspended" has several causes. */
 export function membershipLine({ status, effectiveUntil, cancelAtPeriodEnd }: Membership): string {
   const day = effectiveUntil === null ? null : DAY.format(new Date(effectiveUntil));
   switch (status) {
@@ -20,26 +20,27 @@ export function membershipLine({ status, effectiveUntil, cancelAtPeriodEnd }: Me
     case "pending": return "Your checkout is not finished, or your payment is still being confirmed.";
     case "active":
       if (cancelAtPeriodEnd) return day ? `Cancelled. You keep it until ${day}, and it does not renew.` : "Cancelled. It does not renew.";
-      return day ? `Paid until ${day}. It renews by itself.` : "Your membership is active.";
+      return day ? `Active until ${day}. It renews by itself.` : "Your membership is active.";
     case "grace":
       if (cancelAtPeriodEnd) return `Your last payment failed, and your membership is cancelled. It ends${day ? ` by ${day}` : " soon"}.`;
       return `Your last payment failed. Update your card${day ? ` by ${day}` : ""} to keep your membership.`;
-    case "suspended": return "Your membership is paused, because there is no valid payment for it. Check it under billing.";
+    case "suspended": return "Your membership is paused and gives no access now. Check it under billing.";
     case "expired": return day ? `Your membership ended on ${day}.` : "Your membership has ended.";
   }
 }
 
-/** Null: the server has no membership to show (switched off), or the phone is offline or signed out. */
+/** Null: the server has no membership to show (switched off), or the session ended. Throws when no answer came. */
 async function readOwn(): Promise<Membership | "failed" | null> {
   const account = accountHandle();
-  const res = await accountFetch(account, "/api/billing/membership", { cache: "no-store" });
+  const res = await accountFetch(account, "/api/billing/membership", { cache: "no-store" }, { budget: "prefs" });
   if (res.ok) return accountJson<Membership>(account, res);
   return res.status >= 500 || res.status === 429 ? "failed" : null;
 }
 
 async function openBilling(): Promise<void> {
   const account = accountHandle();
-  const res = await accountFetch(account, "/api/billing/portal", { method: "POST", cache: "no-store" });
+  // The server waits up to 17 seconds for the provider, so this has to be longer.
+  const res = await accountFetch(account, "/api/billing/portal", { method: "POST", cache: "no-store" }, { budget: "upload" });
   if (!res.ok) throw new Error("portal");
   window.location.assign((await accountJson<{ url: string }>(account, res)).url);
 }
@@ -47,18 +48,25 @@ async function openBilling(): Promise<void> {
 export default function MembershipCard() {
   const [membership, setMembership] = useState<Membership | "failed" | null>(null), [reads, setReads] = useState(0);
   const [opening, setOpening] = useState(false), [openFailed, setOpenFailed] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null), retried = useRef(false);
   useEffect(() => {
     let live = true;
-    void readOwn().catch(() => null).then((next) => { if (live) setMembership(next); });
+    // Without an answer the card stays as it was: hidden at first, and "Try again" does not vanish.
+    void readOwn().then((next) => { if (live) setMembership(next); }, () => {});
     const offGone = onAccountGone(() => { live = false; setMembership(null); });
     // Back from the billing page the browser can show this page as it was left: read again and free the button.
     const back = (e: PageTransitionEvent) => { if (e.persisted) { setOpening(false); setReads((n) => n + 1); } };
     window.addEventListener("pageshow", back);
     return () => { live = false; offGone(); window.removeEventListener("pageshow", back); };
   }, [reads]);
+  // "Try again" is gone once the read worked, so the focus moves to what came in its place.
+  useEffect(() => {
+    if (!retried.current || membership === null || membership === "failed") return;
+    retried.current = false; heading.current?.focus();
+  }, [membership]);
   if (membership === null) return null;
   if (membership === "failed") return <SettingsSection title="Membership"><Card>
-    <Notice tone="error" title="Could not load your membership." action={{ label: "Try again", onClick: () => setReads((n) => n + 1) }} />
+    <Notice tone="error" title="Could not load your membership." action={{ label: "Try again", onClick: () => { retried.current = true; setReads((n) => n + 1); } }} />
   </Card></SettingsSection>;
 
   const manage = async () => {
@@ -68,9 +76,10 @@ export default function MembershipCard() {
   };
   // Every stored subscription has a revision, also an ended one, whose receipts must stay within reach.
   const hasBilling = membership.revision > 0;
-  const canBuy = membership.status === "free" || membership.status === "pending" || membership.status === "expired";
+  // "pending" with a paid tier is a subscription that waits for its first payment: checkout would refuse a second one.
+  const canBuy = membership.status === "free" || membership.status === "expired" || (membership.status === "pending" && membership.tier === "free");
   return <SettingsSection title="Membership"><Card>
-    <div className="flex flex-col gap-1"><h3 className={`m-0 ${CARD_TITLE}`}>{PLAN_NAME[membership.tier]}</h3>
+    <div className="flex flex-col gap-1"><h3 ref={heading} tabIndex={-1} className={`m-0 outline-none ${CARD_TITLE}`}>{PLAN_NAME[membership.tier]}</h3>
       <p className={`m-0 ${CAPTION}`}>{membershipLine(membership)}</p></div>
     {canBuy && <Link href="/pricing" className={buttonClasses({ block: true })}>See plans</Link>}
     {hasBilling && <>
