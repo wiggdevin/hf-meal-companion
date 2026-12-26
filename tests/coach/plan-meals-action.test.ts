@@ -3,7 +3,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CoachActionCard from "@/components/CoachActionCard";
-import { coachActionWireSchemaFor, groundActions, type CoachAction } from "@/lib/coach/actions";
+import Transcript from "@/components/coach/Transcript";
+import { coachActionWireSchemaFor, groundActions, groundedCoachActionSchema, type CoachAction } from "@/lib/coach/actions";
 import { needsConfirmation, proposalLines, proposalTitle, waitingText } from "@/lib/coach/actions/confirm";
 import { joinMeals, planMeals } from "@/lib/coach/actions/plan-meals";
 import { initialChatState, nextChatState, SUPERSEDED_COPY } from "@/lib/coach/chat-state";
@@ -118,10 +119,23 @@ describe("one preview for all of them", () => {
     const failed = nextChatState(start(week([TUE, WED]), salmon("s1", TUE)), { type: "action_failed", actionId: "s1", reason: "Connect and try again." }), dismissed = nextChatState(start(week([TUE, WED]), week([TUE], undefined, "w2")), { type: "action_dismiss", actionId: "w2" });
     for (const state of [failed, dismissed, start(week([TUE]), salmon("s1", TUE))]) expect(state.actions[0]).toEqual({ ...state.actions[0], status: "proposed", action: week(datesOf(state.actions[0].action)) }); expect(datesOf(failed.actions[0].action)).toEqual([TUE, WED]); expect(failed.actions[0].reason).toBeUndefined();
   });
-  it("does the same for one that failed and can be tried again, and for one of the same answer", () => {
-    let state = start(week([TUE, WED]), salmon("s1", TUE)); for (const type of ["action_confirm", "action_failed"] as const) state = nextChatState(state, { type, actionId: "w1", reason: "Connect and try again." } as never);
-    const [e] = done(state, "s1").actions; expect([e.status, datesOf(e.action), e.reason]).toEqual(["failed", [WED], `Connect and try again. Meal 4 on Tue, Mar 9: ${LEFT}`]);
-    expect(nextChatState(done(state, "s1"), { type: "action_retry", actionId: "w1" }).actions[0]).toMatchObject({ status: "pending", confirmed: true, action: { meals: [{ date: WED }] } });
+  it("does not offer Retry on a failed card that was made shorter, and keeps its actionId", () => {
+    let state = start(week([TUE, WED, THU]), salmon("s1", TUE)); for (const type of ["action_confirm", "action_failed"] as const) state = nextChatState(state, { type, actionId: "w1", reason: "Connect and try again." } as never);
+    const afterOne = done(state, "s1"), [e] = afterOne.actions;
+    expect([e.action.actionId, e.status, e.noRetry, datesOf(e.action), e.reason]).toEqual(["w1", "failed", true, [WED, THU], `Connect and try again. Meal 4 on Tue, Mar 9: ${LEFT} Ask for the rest again.`]);
+    expect(nextChatState(afterOne, { type: "action_retry", actionId: "w1" }).actions[0]).toEqual(e);
+    const restored = nextChatState(initialChatState("t1"), { type: "restore", messages: afterOne.messages, actions: afterOne.actions });
+    expect(nextChatState(restored, { type: "action_retry", actionId: "w1" }).actions[0]).toEqual(e);
+    const [twice] = done(turn(afterOne, "m3", 6, salmon("s2", WED)), "s2").actions;
+    expect([datesOf(twice.action), twice.noRetry, twice.reason]).toEqual([[THU], true, `Connect and try again. Meal 4 on Tue, Mar 9: ${LEFT} Meal 4 on Wed, Mar 10: ${LEFT} Ask for the rest again.`]);
+    const html = (entry: object) => renderToStaticMarkup(createElement(CoachActionCard, { ...entry, canUndo: false, onRetry: () => {}, onUndo: () => {} } as never));
+    expect(html(e)).not.toContain("Retry"); expect(html(state.actions[0])).toContain("Retry");
+    const transcriptHtml = (s: typeof state) => renderToStaticMarkup(createElement(Transcript, { messages: s.messages, actions: s.actions, contentVersion: 0, onRetryAction: () => {} }));
+    expect(transcriptHtml(afterOne)).not.toContain("Retry"); expect(transcriptHtml(state)).toContain("Retry");
+    let series = start(salmon("w2", TUE, WED), salmon("s3", TUE)); for (const type of ["action_confirm", "action_failed"] as const) series = nextChatState(series, { type, actionId: "w2", reason: "Connect and try again." } as never);
+    const [shortSeries] = done(series, "s3").actions;
+    expect([shortSeries.action.actionId, shortSeries.noRetry, datesOf(shortSeries.action)]).toEqual(["w2", true, [WED]]);
+    expect(html(shortSeries)).not.toContain("Retry");
     const undoFailed = nextChatState(done(start(week([TUE, WED])), "w1"), { type: "action_applied", actionId: "w1", token: { kind: "plan_meals", dates: [] } }), kept = nextChatState(undoFailed, { type: "action_failed", actionId: "w1", reason: "Undo did not finish." });
     expect(datesOf(done(turn(kept, "m5", 9, salmon("s1", TUE)), "s1").actions[0].action), "its Undo needs all of it").toEqual([TUE, WED]);
     const both = nextChatState(initialChatState("t1"), { type: "turn", response: { threadId: "t1", suggestions: [], actions: [act("skip_slot", "s1", TUE), week([TUE, WED])], draft: null, deflected: false, toolsUsed: [], model: { provider: "gemini", modelId: "m" }, messages: [{ id: "m1", role: "assistant", content: "Ready.", seq: 2 }] } });
@@ -170,14 +184,50 @@ describe("what the answer says", () => {
   const turn = async (user: string, text: string, actions: object[], scope?: object) => {
     const generate = vi.fn().mockResolvedValue({ kind: "final", text, actions }), request = { threadId: null, messageId: crypto.randomUUID(), text: "plan different dinners for the next days", now: `${DAY}T18:00:00.000Z`, tz: "UTC", ...(scope ? { scope } : {}) };
     const out = await runFakeTurn(makeFakeDb({}).client, user, request as never, { generate: generate as never, verifyReply: async () => ({ flagged: false, p: 0 }),
-      ports: { ...emptyCoachPorts, ...ports(), dayTotals: async () => ({ local_date: DAY, nutrients: [] }) } as never, now: () => 0 }) as unknown as { actions: object[]; messages: { role: string; content: string }[] };
-    return { calls: generate.mock.calls.length, planned: out.actions.map(places), said: out.messages.findLast((m) => m.role === "assistant")!.content };
+      ports: { ...emptyCoachPorts, ...ports(), dayTotals: async () => ({ local_date: DAY, nutrients: [] }) } as never, now: () => 0 }) as unknown as { actions: CoachAction[]; messages: { role: string; content: string }[] };
+    return { calls: generate.mock.calls.length, actions: out.actions, planned: out.actions.map(places), said: out.messages.findLast((m) => m.role === "assistant")!.content };
   };
   const READY = "2 dinners are ready. Tap Confirm to save them.", meals = (...lines: string[]) => ({ kind: "plan_meals", stringArgs: lines }), chicken = (date: string) => `${date} meal-4 | Chicken | chicken 150`;
   it("hands the week over in one answer, also when the model wrote one action for each day", async () => {
-    expect(await turn("u-p1", READY, [meals(chicken(TUE), `${WED} meal-4 | Salmon | salmon 160`)])).toEqual({ calls: 1, planned: [[`${TUE} meal-4`, `${WED} meal-4`]], said: READY });
+    expect(await turn("u-p1", READY, [meals(chicken(TUE), `${WED} meal-4 | Salmon | salmon 160`)])).toMatchObject({ calls: 1, planned: [[`${TUE} meal-4`, `${WED} meal-4`]], said: READY });
     const day = (from: string) => ({ kind: "set_slot_meal", from, slot: "meal-4", title: "Chicken", items: [{ name: "chicken", grams: 150 }] });
-    expect(await turn("u-p2", READY, [day(TUE), day(WED), day(THU)])).toEqual({ calls: 1, planned: [[TUE, WED, THU].map((d) => `${d} meal-4`)], said: READY });
+    expect(await turn("u-p2", READY, [day(TUE), day(WED), day(THU)])).toMatchObject({ calls: 1, planned: [[TUE, WED, THU].map((d) => `${d} meal-4`)], said: READY });
+  });
+  const dayMeal = (from: string, over: object = {}) => ({ kind: "set_slot_meal", from, slot: "meal-4", title: "Chicken", items: [{ name: "chicken", grams: 150 }], ...over });
+  const expectsConfirm = (out: { actions: CoachAction[]; said: string }, count: number) => {
+    expect(out.actions).toHaveLength(count);
+    expect(out.actions.map(needsConfirmation)).toEqual(Array(count).fill(true));
+    expect(out.actions.map((a) => needsConfirmation(groundedCoachActionSchema.parse(a)))).toEqual(Array(count).fill(true));
+    expect(out.said).toContain("Nothing is saved until you tap Confirm.");
+  };
+  it("waits for Confirm on each day when weekdays stop joining", async () => {
+    const out = await turn("u-u1", "Planned both dinners.", [dayMeal(TUE), dayMeal(WED, { weekdays: [3] })]);
+    expectsConfirm(out, 2);
+    expect(out.actions.map(proposalTitle)).toEqual(["Meal 4 on 1 day: Chicken", "Meal 4 on 1 day: Chicken"]);
+    expect(out.actions.map((a) => proposalLines(a))).toEqual([["Tue, Mar 9", "It takes the place of what is planned there."], ["Wed, Mar 10", "It takes the place of what is planned there."]]);
+  });
+  it("waits for Confirm on each day when a date is more than 30 days ahead", async () => {
+    expectsConfirm(await turn("u-u2", "Planned both dinners.", [dayMeal(TUE), dayMeal("2027-04-08")]), 2);
+  });
+  it("waits for Confirm on each part when two parts are for the same meal across days", async () => {
+    expectsConfirm(await turn("u-u3", "Planned those dinners.", [dayMeal(TUE), dayMeal(WED), dayMeal(WED, { title: "Salmon" })]), 3);
+  });
+  it("waits for Confirm on each part when more than 21 meals stop joining", async () => {
+    const twentyOne = Array.from({ length: 21 }, (_, i) => chicken(`2027-03-${String(i + 9).padStart(2, "0")}`));
+    expectsConfirm(await turn("u-u4", "Planned all those dinners.", [meals(...twentyOne), dayMeal("2027-03-30")]), 2);
+    expectsConfirm(await turn("u-u5", "Planned all those dinners.", [meals(...twentyOne), dayMeal("2027-03-30"), dayMeal("2027-03-31")]), 3);
+  });
+  it("still needs no Confirm for a change of one day only", async () => {
+    for (const [i, list] of [
+      [dayMeal(TUE)],
+      [dayMeal(TUE), dayMeal(TUE, { slot: "meal-2" })],
+      [dayMeal(WED, { weekdays: [3] })],
+      [dayMeal("2027-04-08")],
+    ].entries()) {
+      const out = await turn(`u-one-${i}`, "Updated that day.", list);
+      expect(out.actions.map(needsConfirmation)).toEqual(Array(list.length).fill(false));
+      expect(out.said).toBe("Updated that day.");
+    }
   });
   it("says which meals are missing, and why, instead of the words that claim them all", async () => {
     for (const [i, text] of [READY, "Shall I plan the lunches too?"].entries()) {

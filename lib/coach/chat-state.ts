@@ -76,8 +76,8 @@ function mealsOf(a: CoachAction): Meal[] {
   return CHANGES.has(a.kind) ? [a as unknown as Meal] : [];
 }
 const mealKey = (m: Meal) => `${m.date} ${m.slot}`;
-const SAID = "left out here, because you changed it after this.";
-/** "Make Monday salmon" after a week that still waits or can be tried again: its tap would take the salmon away again. Only once the salmon is saved, or a failure would lose both. */
+const SAID = "left out here, because you changed it after this.", ASK_AGAIN = "Ask for the rest again.";
+/** "Make Monday salmon" after a week that still waits or failed: its tap would take the salmon away again. Only once the salmon is saved, or a failure would lose both. */
 function withoutMeals(entries: ChatAction[], done: ChatAction): ChatAction[] {
   const changed = new Set(mealsOf(done.action).map(mealKey)), at = entries.findIndex((e) => e.action.actionId === done.action.actionId);
   const kept = (m: Meal) => !changed.has(mealKey(m)), together = (e: ChatAction) => done.messageId !== null && e.messageId === done.messageId;
@@ -85,8 +85,10 @@ function withoutMeals(entries: ChatAction[], done: ChatAction): ChatAction[] {
     const a = e.action, own = mealsOf(a), gone = own.filter((m) => !kept(m)), open = e.status === "proposed" || (e.status === "failed" && !e.token);
     if (!(i < at || together(e)) || !open || !gone.length || !PLANS.has(a.kind)) return e;
     if (gone.length === own.length) return { ...e, status: "dismissed", reason: SUPERSEDED_COPY };
-    const reason = [e.reason, `${gone.map(placeOf).join("; ")}: ${SAID}`].filter(Boolean).join(" ");
-    return { ...e, reason, action: a.kind === "plan_meals" ? { ...a, meals: a.meals.filter(kept) } : { ...a, dates: own.filter(kept).map((m) => m.date) } as CoachAction };
+    const failed = e.status === "failed", base = e.reason?.replace(` ${ASK_AGAIN}`, "");
+    const reason = [base, `${gone.map(placeOf).join("; ")}: ${SAID}`, ...(failed ? [ASK_AGAIN] : [])].filter(Boolean).join(" ");
+    const action = (a.kind === "plan_meals" ? { ...a, meals: a.meals.filter(kept) } : { ...a, dates: own.filter(kept).map((m) => m.date) }) as CoachAction;
+    return { ...e, reason, action, ...(failed ? { noRetry: true as const } : {}) };
   });
 }
 /** A newer one that waits too takes the place of an older one, when it sets all of it. Else the person would lose the rest: "2,300 on training days", then "2,000 on rest days". */
@@ -167,7 +169,7 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
     });
     case "action_undo_started": return patchAction(state, event.actionId, (e) => (e.status === "applied" && e.token ? { ...e, status: "undoing", reason: undefined } : e));
     case "action_undo_waiting": return patchAction(state, event.actionId, (e) => (e.status === "undoing" ? { ...e, reason: UNDO_TIMEOUT_REASON } : e));
-    case "action_retry": return patchAction(state, event.actionId, (e) => (e.status === "failed" && !e.token ? { ...e, status: e.confirmed ? "pending" : arrivalStatus(e.action), reason: undefined } : e));
+    case "action_retry": return patchAction(state, event.actionId, (e) => (e.status === "failed" && !e.token && !e.noRetry ? { ...e, status: e.confirmed ? "pending" : arrivalStatus(e.action), reason: undefined } : e));
     case "action_confirm":
     case "action_dismiss": return patchAction(state, event.actionId, (e) => (e.status !== "proposed" ? e : event.type === "action_confirm" ? { ...e, status: "pending", confirmed: true } : { ...e, status: "dismissed" }));
     case "action_undone": return patchAction(state, event.actionId, (e) => { const { token: _t, reason: _r, ...rest } = e; return { ...rest, status: "undone", already: event.already, ...(event.note ? { reason: event.note } : {}) }; });

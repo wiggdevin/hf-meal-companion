@@ -48,9 +48,9 @@ const Transcript = forwardRef<TranscriptHandle, Props>(function Transcript({
   const card = (e: ChatAction) => (
     <CoachActionCard key={e.action.actionId} action={e.action} server={e.server} status={e.status}
       reason={e.reason} nutritionUnchecked={e.nutritionUnchecked} already={e.already} notices={e.notices}
-      canUndo={e.token !== undefined || e.serverUndoable === true}
+      canUndo={e.token !== undefined || e.serverUndoable === true} noRetry={e.noRetry}
       busy={isCoachActionApplying(e.action.actionId) || e.status === "undoing"}
-      onUndo={() => onUndo?.(e)} onRetry={() => onRetryAction?.(e.action.actionId)}
+      onUndo={() => onUndo?.(e)} onRetry={e.noRetry ? undefined : () => onRetryAction?.(e.action.actionId)}
       onConfirm={() => onAnswerAction?.(e.action.actionId, true)}
       onDismiss={() => onAnswerAction?.(e.action.actionId, false)} />
   );

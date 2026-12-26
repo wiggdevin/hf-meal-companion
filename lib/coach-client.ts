@@ -21,7 +21,7 @@ export const NO_CONNECTION_COPY = `No connection to ${ASSISTANT_NAME}.`;
 export type CachedMessage = Omit<CoachMessageView, "createdAt"> & { createdAt?: string };
 export type CachedAction = {
   action: CoachAction; status: "proposed" | "pending" | "applied" | "failed" | "undoing" | "undone" | "dismissed";
-  reason?: string; token?: UndoToken; messageId: string | null; fastPath?: boolean; confirmed?: true;
+  reason?: string; token?: UndoToken; messageId: string | null; fastPath?: boolean; confirmed?: true; noRetry?: true;
   source?: { messageId: string; cardIndex: number }; rules?: RulesStamp; serverUndoable?: boolean;
   server?: { card: CoachUndoCard; createdAt: string }; nutritionUnchecked?: true; notices?: string[]; already?: true;
 };

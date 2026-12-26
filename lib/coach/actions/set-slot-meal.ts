@@ -18,7 +18,7 @@ const input = z.object({
   items: z.array(z.object({ name: foodName, grams: grams.optional() })).min(1).max(8),
 });
 type Input = z.infer<typeof input>;
-type Action = GroundedBase & { kind: "set_slot_meal"; weekdays?: number[]; title?: string; slot: PlanSlot; items: GroundedActionItem[] }
+type Action = GroundedBase & { kind: "set_slot_meal"; weekdays?: number[]; title?: string; slot: PlanSlot; items: GroundedActionItem[]; confirm?: true }
   & ({ date: string; from?: string; through?: string; dates?: string[] } | { date?: string; from: string; through?: string; dates: string[] });
 
 const normalizeRange = (action: Record<string, unknown>) => {
@@ -32,8 +32,8 @@ const RANGE_REASONS = {
 } as const;
 
 /** A series waits for a tap, and it stays one when a newer change leaves one day of it. */
-export const isSeries = (a: { date?: string; from?: string; through?: string; dates?: string[] }): boolean =>
-  new Set(a.dates).size > 1 || (a.through ?? a.from) !== a.from;
+export const isSeries = (a: { date?: string; from?: string; through?: string; dates?: string[]; confirm?: boolean }): boolean =>
+  a.confirm === true || new Set(a.dates).size > 1 || (a.through ?? a.from) !== a.from;
 
 export const setSlotMeal: ActionSpec<{
   kind: "set_slot_meal"; input: Input;
@@ -52,6 +52,7 @@ export const setSlotMeal: ActionSpec<{
     weekdays: z.array(z.number().int().min(0).max(6)).max(7).optional(),
     dates: z.array(z.string().regex(LOCAL_DATE)).min(1).max(31), title: mealTitle,
     slot: z.enum(SLOT_IDS), items: z.array(groundedActionItemSchema).min(1).max(8),
+    confirm: z.literal(true).optional(),
   }),
   normalizeReplay: (value) => {
     const action = withDerivedTitle(normalizeRange(value));

@@ -7,9 +7,16 @@ import type { Settings } from "@/lib/types";
 
 const setsTargets = (a: CoachAction): boolean =>
   a.kind === "set_targets" || (a.kind === "update_profile" && (a.goal !== undefined || a.activityLevel !== undefined));
-const daysOf = (a: CoachAction): string[] => [...new Set(a.kind === "set_slot_meal" ? a.dates ?? [] : a.kind === "plan_meals" ? a.meals.map((m) => m.date) : [])].sort();
+const daysOf = (a: CoachAction): string[] => [...new Set(a.kind === "set_slot_meal"
+  ? a.dates ?? ([a.from ?? a.date].filter((d): d is string => typeof d === "string"))
+  : a.kind === "plan_meals" ? a.meals.map((m) => m.date) : [])].sort();
 export const needsConfirmation = (action: CoachAction): boolean =>
   action.kind === "remove_from_avoid" || (action.kind === "add_to_eats" && action.verdict !== "allowed") || setsTargets(action) || action.kind === "plan_meals" || (action.kind === "set_slot_meal" && isSeries(action));
+/** One-day meal changes across more than one day in the same answer still wait for Confirm when they could not be joined. */
+export function confirmSeveralDays(actions: readonly CoachAction[]): CoachAction[] {
+  if (new Set(actions.flatMap(daysOf)).size < 2) return [...actions];
+  return actions.map((a) => (a.kind === "set_slot_meal" && !isSeries(a) ? { ...a, confirm: true } : a));
+}
 const TAP_CONFIRM = /\b(?:tap|press|hit|click)\W+(?:(?:on|the)\W+)*confirm\b/i;
 /** The answer tells them to tap Confirm. With no action behind it there is no such card, unless the answer before this one had it. */
 export const promisesCard = (reply: string, before: string | null): boolean => TAP_CONFIRM.test(reply) && !TAP_CONFIRM.test(before ?? "");

@@ -1,4 +1,5 @@
 import { actionSpecFor, type CoachAction, type CoachActionInput } from "@/lib/coach/actions";
+import { confirmSeveralDays } from "@/lib/coach/actions/confirm";
 import type { GroundActionPorts, GroundKit, GroundOutcome } from "@/lib/coach/actions/spec";
 import type { ConstraintProfile } from "@/lib/policy/constraints";
 
@@ -22,7 +23,7 @@ export async function groundActions(
     clarifications.push(...result.value.clarifications);
     if (result.value.action) actions.push(result.value.action(ports.newActionId()));
   }
-  return { actions, clarifications };
+  return { actions: confirmSeveralDays(actions), clarifications };
 }
 
 export async function groundAndExpandActions(
@@ -36,5 +37,5 @@ export async function groundAndExpandActions(
     else if ("clarification" in expanded) clarifications.push(expanded.clarification);
     else actions.push(expanded.action as CoachAction);
   }
-  return { actions, clarifications };
+  return { actions: confirmSeveralDays(actions), clarifications };
 }
