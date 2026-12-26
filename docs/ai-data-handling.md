@@ -169,6 +169,16 @@ clears it as plain likes, dislikes or a whole app command. With the gate on:
 - the adapter (`lib/ai/typesafe.ts`) refuses any payload a builder marked health-bearing before a
   request is made, with no `ai_calls` row. Tests: `tests/ai/jev-health-gate.test.ts`.
 
+## Shopify (product search)
+
+`lib/server/product-search.ts` sends three things to Shopify's product search, only when a person looks
+for a product: the words of the search, the most they want to pay, and the country of their settings. The
+search goes from our server with no id, so it does not tell Shopify who asks. Words that hold an address, a
+telephone number or a sentence about a person are not sent, and neither are words that are against the food
+rules. No answer is stored. A screen that shows the pictures of products loads them from Shopify's picture
+server, which then sees the IP address of the phone, as OpenStreetMap does for a map. A product opens at the
+shop itself; there the shop's own terms apply. No order and no payment passes through the app.
+
 Settings lists every third-party processor under "Who handles your data"
 (`components/settings/ProcessorsSection.tsx`); keep it in step with this file The public `/privacy` page
 (`components/privacy/PrivacyNotice.tsx`) restates this file in plain words and reads the same
