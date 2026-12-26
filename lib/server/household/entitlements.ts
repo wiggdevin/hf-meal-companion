@@ -1,11 +1,12 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { featuresFor } from "@/lib/billing/catalog";
-import { householdEnabled, householdPrice, type BillingEnv } from "@/lib/billing/config";
+import { acceptsProviderMode, householdEnabled, householdPrice, type BillingEnv } from "@/lib/billing/config";
 import type { Membership, PaidFeature } from "@/lib/billing/contracts";
 import { HttpError } from "@/lib/server/auth";
 import { readMembership } from "@/lib/server/billing/entitlements";
 import { planPrice } from "@/lib/server/billing/plan-price";
+import type { CheckoutProvider } from "@/lib/server/billing/stripe";
 import { mayView, type HouseholdResource } from "@/lib/server/household/grants";
 import { HOUSEHOLD_SEATS, householdFailed, householdIdOf, inviteMember, readHousehold, startHousehold, type Invitation }
   from "@/lib/server/household/members";
@@ -66,8 +67,8 @@ export type HouseholdView =
   | { role: "none"; offer: boolean; price: string | null; otherPlan: boolean }
   | { role: "payer"; active: boolean; offer: boolean; price: string | null; seats: { used: number; total: number };
       members: { id: string; name: string | null; joinedAt: string }[]; invitations: { id: string; expiresAt: string }[] }
-  /** Somebody else pays. Who that is and who else has a seat is not said. */
-  | { role: "member"; active: boolean };
+  /** Somebody else pays. Who that is and who else has a seat is not said. `ownPlan`: the account pays for one of its own too. */
+  | { role: "member"; active: boolean; ownPlan: boolean };
 
 /** Enough of an address for the payer to know whom they invited. An address changed since then is not given away. */
 export const maskedAddress = (email: string): string => email.replace(/^(.)(?:.*(.))?@/, (_all, first: string, last = "") => `${first}…${last}@`);
@@ -83,7 +84,8 @@ export async function ownHousehold(admin: SupabaseClient, userId: string, now: D
   const household = await readHousehold(admin, userId, now);
   if (household && !household.isOrganizer) {
     const payer = household.members.find((m) => m.isOrganizer);
-    return { role: "member", active: payer !== undefined && (await seatFeatures(admin, payer.userId, now, process.env)).length > 0 };
+    const active = payer !== undefined && (await seatFeatures(admin, payer.userId, now, process.env)).length > 0;
+    return { role: "member", active, ownPlan: await hasOwnPlan(admin, userId) };
   }
   const membership = await readMembership(admin, userId, now);
   const active = runs(membership), priceRef = householdPrice();
@@ -108,20 +110,55 @@ export async function assertMayBuy(admin: SupabaseClient, userId: string): Promi
   }
 }
 
+type Listed<T> = { data: T[] | null; error: { code?: string } | null; count: number | null };
+/** Zero rows are believed only with the database's own count, because the client reports an empty 404 the same way. */
+function listed<T>({ data, error, count }: Listed<T>, step: string): T[] {
+  if (error || !Array.isArray(data) || count !== data.length) throw householdFailed(step, error);
+  return data;
+}
+const COUNTED = { count: "exact" } as const;
+
+/**
+ * Whether the account has a household plan that has not ended. Asks the subscriptions themselves: `readMembership`
+ * names only one of several, and calls a plan expired once its access ran out, though it may still be charged.
+ */
+async function hasOwnPlan(admin: SupabaseClient, userId: string, env: BillingEnv = process.env): Promise<boolean> {
+  const [customer] = listed(await admin.from("billing_customers").select("id", COUNTED).eq("account_id", userId), "customer read");
+  if (!customer) return false;
+  const plans = listed(await admin.from("billing_subscriptions").select("mode", COUNTED)
+    .eq("customer_id", customer.id).eq("tier", "household").neq("state", "expired"), "subscription read");
+  return plans.some((row) => acceptsProviderMode(row.mode === "live", env));
+}
+
+const ownPlan = (message: string) => new HttpError(409, "own_household_plan", message);
+
 /**
  * Somebody who pays for a household plan, or is about to, cannot take a seat in another household: with a seat
- * elsewhere they could not give out their own. A plan that is only paused counts, because it can still be charged.
+ * elsewhere they could not give out their own. The checkout is read before the plan, because a payment stores the
+ * plan first and closes the checkout second: the other way round, one that lands in between would be missed.
  */
-export async function assertMayJoin(admin: SupabaseClient, userId: string, now: Date = new Date()): Promise<void> {
-  const own = await readMembership(admin, userId, now);
-  if (own.tier === "household" && own.status !== "expired") {
-    throw new HttpError(409, "own_household_plan", "You have a household plan of your own. It has to end before you can join another household.");
+export async function assertMayJoin(
+  admin: SupabaseClient, userId: string, provider: () => CheckoutProvider, now: Date = new Date(),
+): Promise<void> {
+  // The database allows one open checkout for each account.
+  const [checkout] = listed(await admin.from("billing_checkouts").select("session_ref, expires_at", COUNTED)
+    .eq("user_id", userId).eq("tier", "household").eq("state", "open"), "checkout read");
+  if (checkout && Date.parse(checkout.expires_at) > now.getTime()) {
+    throw ownPlan("You started to buy a household plan. That payment page has to close first, at most a day after you opened it.");
   }
-  const { data, error } = await admin.from("billing_checkouts").select("id")
-    .eq("user_id", userId).eq("tier", "household").eq("state", "open").gt("expires_at", now.toISOString()).limit(1);
-  if (error) throw householdFailed("checkout read", error);
-  if (data.length > 0) {
-    throw new HttpError(409, "own_household_plan", "You started to buy a household plan. That payment page has to close first, at most a day after you opened it.");
+  // Past its end and still open here: the news of a payment can be late, so the provider says how it ended.
+  // Without a stored session nobody ever got the address of a payment page.
+  if (checkout?.session_ref) {
+    let ended: "expired" | "completed";
+    try {
+      ended = await provider().closeCheckout(checkout.session_ref);
+    } catch (cause) {
+      throw new HttpError(502, "provider_unavailable", "Joining is not possible right now. Try again.", { cause });
+    }
+    if (ended === "completed") throw ownPlan("You paid for a household plan of your own. It will show here soon.");
+  }
+  if (await hasOwnPlan(admin, userId)) {
+    throw ownPlan("You have a household plan of your own. It has to end before you can join another household.");
   }
 }
 

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { householdEnabled, householdPrice, priceForTier, tierForPrice } from "@/lib/billing/config";
 import { requirePaidFeature } from "@/lib/server/billing/access";
-import { hasSeatFeature, maskedAddress, mayViewShared } from "@/lib/server/household/entitlements";
+import { assertMayJoin, hasSeatFeature, maskedAddress, mayViewShared } from "@/lib/server/household/entitlements";
 import { resetRateLimits } from "@/lib/server/ratelimit";
 import { expectHttpError, jsonReq, makeFakeSupabase, type DbResult, type DbRow } from "../server/_helpers";
 
@@ -134,6 +134,36 @@ describe("a seat", () => {
       tables.billing_entitlements.push(access(SEAT, "own"));
       await expect(requirePaidFeature(SEAT, REPORTS)).resolves.toBeUndefined();
     });
+});
+
+describe("taking a seat", () => {
+  const join = (user: string, closeCheckout = async (): Promise<"expired" | "completed"> => "expired") =>
+    assertMayJoin(admin(), user, () => ({ closeCheckout }) as never);
+  const checkout = (o: DbRow = {}): DbRow => ({ id: "k1", user_id: SEAT, tier: "household", state: "open", session_ref: "cs_1", expires_at: inDays(-1), ...o });
+
+  it("is refused while an own household plan or its payment is not over", async () => {
+    await expect(join(SEAT)).resolves.toBeUndefined();
+    for (const state of ["pending", "active", "grace", "suspended"]) {
+      tables.billing_subscriptions[0].state = state;
+      await expectHttpError(join(PAYER), 409, "own_household_plan");
+    }
+    tables.billing_subscriptions[0].state = "expired";
+    await expect(join(PAYER)).resolves.toBeUndefined();
+    tables.billing_checkouts = [checkout()];
+    await expect(join(SEAT)).resolves.toBeUndefined();
+    await expectHttpError(join(SEAT, async () => "completed"), 409, "own_household_plan");
+    await expectHttpError(join(SEAT, async () => { throw new Error("down"); }), 502, "provider_unavailable");
+    tables.billing_checkouts = [checkout({ expires_at: inDays(1) })];
+    await expectHttpError(join(SEAT), 409, "own_household_plan");
+  });
+
+  // The client gives an empty 404 as no data and no error.
+  it.each(["billing_checkouts", "billing_customers", "billing_subscriptions"])("is not given on an empty answer about %s", async (table) => {
+    for (const data of [null, []]) {
+      fail = (t) => (t === table ? { data, error: null, count: null } : undefined);
+      await expect(join(PAYER)).rejects.toMatchObject({ status: 500, code: "internal" });
+    }
+  });
 });
 
 it.each([["anna@example.test", "a…a@example.test"], ["al@example.test", "a…l@example.test"], ["b@example.test", "b…@example.test"]])(

@@ -3,7 +3,7 @@ import type { PaidFeature, Tier } from "@/lib/billing/contracts";
 export type PaidTier = Exclude<Tier, "free">;
 
 type Plan = {
-  /** False: the plan cannot be sold or recognised, whatever the environment says. */
+  /** False: the pricing page and the general checkout never sell it. The household plan has its own route and switch. */
   offered: boolean;
   features: readonly PaidFeature[];
 };
