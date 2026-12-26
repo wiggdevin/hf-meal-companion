@@ -324,6 +324,23 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("a household plan (canary)", () => {
       runSql(`insert into public.household_members (household_id, user_id) select id, '${c.id}' from public.households where organizer_id = '${a.id}'`);
       return session;
     };
+    // D's payment page is open in another tab, and the second look at the seat fails: that page stays.
+    const d = await pool.create("d");
+    const keep = stripe.provider.checkout;
+    stripe.provider.checkout = open;
+    const { url } = await buy(d);
+    let looks = 0;
+    const failing = Object.create(admin) as SupabaseClient;
+    failing.from = ((table: string) => {
+      if (table === "household_members" && (looks += 1) === 2) throw new Error("down");
+      return admin.from(table);
+    }) as unknown as SupabaseClient["from"];
+    app.admin = failing;
+    expect((await buy(d)).status).toBe(500);
+    app.admin = admin;
+    expect(await buy(d)).toMatchObject({ status: 200, url });
+    stripe.provider.checkout = keep;
+
     const refused = await buy(c);
     expect(refused).toMatchObject({ status: 409, error: "already_in_household" });
     expect(refused.url).toBeUndefined();

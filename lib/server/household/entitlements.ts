@@ -11,7 +11,6 @@ import type { CheckoutProvider } from "@/lib/server/billing/stripe";
 import { mayView, type HouseholdResource } from "@/lib/server/household/grants";
 import { HOUSEHOLD_SEATS, acceptInvitation, householdFailed, householdIdOf, inviteMember, readHousehold, startHousehold, type Invitation }
   from "@/lib/server/household/members";
-import { leaveHousehold } from "@/lib/server/household/revoke";
 
 /**
  * What a seat in a paid household is worth. Nothing about it is stored: each request looks up the household the
@@ -191,10 +190,14 @@ export async function assertMayJoin(
 export async function joinHousehold(admin: SupabaseClient, userId: string, code: string, provider: () => CheckoutProvider): Promise<void> {
   await assertMayJoin(admin, userId, provider);
   await acceptInvitation(admin, userId, code);
+  const joined = await householdIdOf(admin, userId);
   try {
     await assertMayJoin(admin, userId, provider);
   } catch (refused) {
-    await leaveHousehold(admin, userId);
+    // Only this seat. The check can take seconds, and meanwhile the account can have left and started its own household.
+    const { error } = joined === null ? { error: null } : await admin.from("household_members").delete().eq("user_id", userId).eq("household_id", joined);
+    // The account page shows a seat beside an own plan, so the person can still leave.
+    if (error) console.warn("household: a refused seat was not taken back", { code: error.code });
     throw refused;
   }
 }
@@ -209,7 +212,9 @@ export async function buyPlan(admin: SupabaseClient, userId: string, requestKey:
   try {
     await assertMayBuy(admin, userId);
   } catch (refused) {
-    // Nobody has the address, so an open page costs nothing: it only holds back joining until it ends.
+    // After a failed read the page stays open: another tab of the same person may be paying on it, and a repeat gives it again.
+    if (!(refused instanceof HttpError && refused.code === "already_in_household")) throw refused;
+    // With a seat elsewhere nobody should pay. A page that stays open only holds back joining until it ends.
     await openCheckout(admin, userId).then((row) => row?.session_ref ? closeSession(admin, shop, row.id, row.session_ref) : null)
       .catch(() => console.warn("household: the payment page of a refused purchase was not closed"));
     throw refused;
