@@ -7,7 +7,7 @@ import Notice from "@/components/ui/Notice";
 import { useButtonStatus } from "@/components/ui/useButtonStatus";
 import { APP_NAME } from "@/lib/brand";
 import { AccountChanged, accountHandle, AccountNotBound, onAccountGone } from "@/lib/device/account";
-import { lookHere, phoneCannot, PhoneCannot, turnOffHere, turnOffOthers, turnOnHere, type Cannot } from "@/lib/reminders/phone";
+import type { Cannot } from "@/lib/reminders/phone";
 import type { PhoneAnswer } from "@/lib/reminders/types";
 import { CAPTION, CARD_TITLE, ROW_TITLE } from "./settings-styles";
 
@@ -20,7 +20,11 @@ const WHY: Record<Cannot, string> = {
   old_app: "The app has a new version. Close it, open it again, and turn reminders on.",
   no_answer: "The notification service of this browser did not answer. Try again.",
 };
-const said = (error: unknown): string => (error instanceof PhoneCannot ? WHY[error.why] : error instanceof Error ? error.message : "That did not work. Try again.");
+/** The chat uses this file too, so it is loaded on its own. The switches come after it, so that a tap asks the browser at once. */
+let phoneFile: typeof import("@/lib/reminders/phone") | null = null;
+const loaded = async () => (phoneFile ??= await import("@/lib/reminders/phone").catch(() => { throw new Error("Could not check this phone. Try again."); }));
+const file = () => { if (!phoneFile) throw new Error("Could not check this phone. Try again."); return phoneFile; };
+const said = (error: unknown): string => (phoneFile && error instanceof phoneFile.PhoneCannot ? WHY[error.why] : error instanceof Error ? error.message : "That did not work. Try again.");
 
 function Switch({ id, label, detail, on, disabled, status, onTap }: {
   id: string; label: string; detail: string; on: boolean; disabled?: boolean; status: ReturnType<typeof useButtonStatus>["status"]; onTap: () => void;
@@ -39,10 +43,10 @@ export default function ReminderPhone({ serverKey }: { serverKey: string }) {
   const look = useCallback(async () => {
     const run = ++asked.current;
     try {
-      const next = await lookHere(accountHandle(), serverKey);
+      const h = accountHandle(), { lookHere, phoneCannot } = await loaded(), next = await lookHere(h, serverKey);
       if (run === asked.current) { setCannot(phoneCannot()); setPhone(next); setProblem(null); }
     } catch (error) {
-      if (run === asked.current && !(error instanceof AccountChanged) && !(error instanceof AccountNotBound)) { setCannot(phoneCannot()); setProblem(said(error)); }
+      if (run === asked.current && !(error instanceof AccountChanged) && !(error instanceof AccountNotBound)) { setCannot(phoneFile?.phoneCannot() ?? null); setProblem(said(error)); }
     }
   }, [serverKey]);
   useEffect(() => {
@@ -58,7 +62,7 @@ export default function ReminderPhone({ serverKey }: { serverKey: string }) {
     const res = await control.run(op);
     asked.current += 1; // The question of the browser hides the page for a moment, and a look that began then is older than this.
     if (!res.ok && res.error instanceof AccountChanged) return;
-    setCannot(phoneCannot()); // Also after a change that worked: the other phones can be turned off from one that is blocked.
+    setCannot(file().phoneCannot()); // Also after a change that worked: the other phones can be turned off from one that is blocked.
     if (res.ok) setPhone(res.value); else setProblem(said(res.error));
   };
   const on = phone?.here ?? false, showsWords = phone?.words ?? false, more = phone?.others ?? 0;
@@ -69,14 +73,14 @@ export default function ReminderPhone({ serverKey }: { serverKey: string }) {
       : phone && <>
         <Switch id="reminders-here" label="Show my reminders" on={on} status={power.status} disabled={words.status === "pending"}
           detail={on ? "At their time, also when the app is closed." : "Off. They stay in this list."}
-          onTap={() => void change(power, () => (on ? turnOffHere(accountHandle()) : turnOnHere(accountHandle(), serverKey)))} />
+          onTap={() => void change(power, () => (on ? file().turnOffHere(accountHandle()) : file().turnOnHere(accountHandle(), serverKey)))} />
         {on && <Switch id="reminders-words" label="Show the words on the lock screen" on={showsWords} status={words.status} disabled={power.status === "pending"}
           detail={showsWords ? "Anyone who sees your phone can read them." : "The lock screen says only that there is a reminder."}
-          onTap={() => void change(words, () => turnOnHere(accountHandle(), serverKey, !showsWords))} />}
+          onTap={() => void change(words, () => file().turnOnHere(accountHandle(), serverKey, !showsWords))} />}
       </>}
     {more > 0 && <div className="flex items-center justify-between gap-3">
       <span className={CAPTION}>{`Also on for ${more} other ${more === 1 ? "phone or browser" : "phones or browsers"}.`}</span>
-      <Button variant="ghost" size="sm" className="shrink-0" status={others.status} errorLabel="Try again" onClick={() => void change(others, () => turnOffOthers(accountHandle()))}>Turn off there</Button></div>}
+      <Button variant="ghost" size="sm" className="shrink-0" status={others.status} errorLabel="Try again" onClick={() => void change(others, () => file().turnOffOthers(accountHandle()))}>Turn off there</Button></div>}
     {problem && <Notice tone="error" title={problem} {...(phone === null && { action: { label: "Try again", onClick: () => { setProblem(null); void look(); } } })} />}
   </div></AutoHeight></CardFrame>;
 }
