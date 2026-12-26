@@ -21,6 +21,7 @@ const NOT_COOKIE: Record<string, string> = {
   "app/api/auth/verify/route.ts": "sign-in (W052): creates session; IP-limited",
   "app/api/auth/google/route.ts": "sign-in (W052): starts Google OAuth; IP-limited",
   "app/api/auth/exchange/route.ts": "sign-in (W052): exchanges PKCE code; IP-limited",
+  "app/api/billing/webhook/route.ts": "payment provider callback: signature over the raw body",
   "app/api/client-errors/route.ts": "crash reports (W053): no session; IP-limited",
   "app/api/dev/sign-in/route.ts": "dev-only sign-in: refused outside local dev",
   "app/api/health/route.ts": "uptime probe: no session, no user data",

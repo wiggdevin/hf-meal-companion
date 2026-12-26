@@ -27,6 +27,9 @@ const EXEMPT: Record<string, Partial<Record<Property, string>>> = {
   "app/api/dev/sign-in/route.ts": { identity: DEV_ONLY, rateLimit: DEV_ONLY },
   "app/api/client-errors/route.ts": {
     identity: "Crash reports from a signed-out page too; allowlisted fields only, 4 KB cap, 30 per minute per IP." },
+  "app/api/billing/webhook/route.ts": {
+    identity: "Payment provider callback: the signature over the raw body is the credential; 404 while membership is off.",
+    rateLimit: "One signature check on a capped body before any database call; a limit would drop genuine payment events." },
   "app/api/health/oura/callback/route.ts": {
     identity: "Oura redirects here without a session; identity is the single-use oauth_states row bound to state; limited per IP." },
   "app/auth/callback/route.ts": {
