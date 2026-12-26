@@ -14,7 +14,7 @@ import { deleteRow, getRow, putRow } from "@/lib/sync/idb";
 import { hasQueuedOp, ownWriteQueued, reconcileFromEntity } from "@/lib/log-commit-settle";
 import { deriveMealTitle } from "@/lib/coach/meal-title";
 import { titledWithPlaceholder, UNNAMED_ITEM } from "@/lib/log/card-items";
-import { amountLabel } from "@/lib/log/mass";
+import { amountLabel, entryMass } from "@/lib/log/mass";
 import { snapshotMacros } from "@/lib/plan/entry-macros";
 import { loadPartialRecipeRefIds } from "@/lib/recipes-client";
 import { rowNutritionPartial } from "@/lib/log/partial-mark";
@@ -36,11 +36,18 @@ export const canPatchCard = (incoming: number | null, held: number | null, mirro
 
 export function entryPatchFromRow(entry: LoggedFood, row: Record<string, unknown>): Partial<LoggedFood> {
   const patch = reconcileFromEntity(entry, row);
-  const item = patch.items?.length === 1 ? patch.items[0] : null;
-  if (item && item.unit === "g" && item.grams != null && item.qty === item.grams && Array.isArray(row.items) && row.items[0]?.was_edited === true) {
-    const macros = snapshotMacros([item]);
-    if (macros) { const portionLabel = amountLabel(item); patch.items = [{ ...item, macros, portionLabel }]; Object.assign(patch, { grams: item.grams, qty: item.qty, macros, portionLabel }); }
-  }
+  const rows = Array.isArray(row.items) ? (row.items as Record<string, unknown>[]) : [], only = patch.items?.length === 1;
+  // An amount that was corrected is written in grams. The words and the macros of the card go along, also when Undo took it back since.
+  const corrected = (patch.items ?? []).flatMap((item) => {
+    const shown = entry.items?.find((i) => i.id === item.id), inGrams = item.unit === "g" && item.qty === item.grams;
+    const fixed = inGrams && rows.find((r) => r?.id === item.id)?.was_edited === true;
+    const takenBack = shown?.unit === "g" && shown.grams !== item.grams;
+    const macros = item.grams != null && (fixed || takenBack) ? snapshotMacros([item]) : null;
+    return macros ? [{ ...item, macros, portionLabel: amountLabel(item) }] : [];
+  });
+  if (corrected.length) patch.items = patch.items!.map((item) => corrected.find((c) => c.id === item.id) ?? item);
+  if (only && corrected.length) { const [{ grams, qty, macros, portionLabel }] = corrected; Object.assign(patch, { grams, qty, macros, portionLabel }); }
+  else if (corrected.some((c) => entry.items?.find((i) => i.id === c.id)?.grams !== c.grams)) Object.assign(patch, { grams: Math.round(entryMass(patch.items!).grams), macros: snapshotMacros(patch.items) ?? entry.macros });
   if (typeof row.eaten_at === "string" && !Number.isNaN(Date.parse(row.eaten_at))) patch.at = row.eaten_at;
   const title = typeof row.title === "string" ? row.title.trim() : "";
   if (title) patch.name = title;

@@ -44,6 +44,8 @@ import { resetTestAccount, TEST_USER } from "@/tests/helpers/account";
 const DATE = "2026-12-12", REF = "aaaaaaaa-0000-4000-8000-000000000001";
 const REF_2 = "aaaaaaaa-0000-4000-8000-000000000002", OTHER = "22222222-2222-4222-8222-222222222222";
 const DONE = { status: "applied", notices: ["This card was used before, and it was saved then. Nothing was changed now."] };
+const amount = (value: number, unit = "g") => ({ amount: value, unit, basis: "per_100g", source: "catalog", source_version: "1", revision_id: 7 });
+const SNAPSHOT = { energy_kcal: amount(150, "kcal"), protein: amount(30), carbohydrate: amount(7.5), fat_total: amount(3) };
 const item = (name: string, foodRefId: string): GroundedActionItem => ({ name, foodRefId, grams: 150,
   catalogFoodRevisionId: 7, kcalPer100g: 100, proteinPer100g: 20, carbsPer100g: 5, fatPer100g: 2, verdict: "allowed" });
 const logAct: CoachAction = { kind: "log_meal", actionId: "card-1", date: DATE, slot: "snack", at: "12:30",
@@ -68,7 +70,7 @@ const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (!held) server.entries.set(req.entry_id, { id: req.entry_id, eaten_at: req.eaten_at, tz: req.tz,
     local_date: req.local_date, slot: req.slot, title: req.title ?? null, method: req.method, note: req.note ?? null,
     rev: 1, deleted_at: null, items: req.items.map((l) => ({ ...l, entry_id: req.entry_id,
-      snapshot: { energy_kcal: 150, protein: 30, carbohydrate: 7.5, fat_total: 3 } })) });
+      snapshot: SNAPSHOT })) });
   const row = server.entries.get(req.entry_id)!;
   return Response.json({ status: "ok", entry_id: req.entry_id, rev: row.rev, items: row.items,
     totals: { local_date: DATE, nutrients: [], micro_coverage_pct: 0 }, ...(held ? { replayed: true } : {}) });
