@@ -12,8 +12,8 @@ import { featuresFor } from "@/lib/billing/catalog";
 import type { PaidFeature } from "@/lib/billing/contracts";
 import { APP_NAME } from "@/lib/brand";
 import { jsonInit } from "@/lib/client-http";
-import { ACCOUNT_HEADER } from "@/lib/device/account";
-import { fetchWithDeadline } from "@/lib/fetch-with-deadline";
+import { AccountChanged, accountFetch, accountJson, bindAccount, currentAccountOrNull, unbindAccount } from "@/lib/device/account";
+import { documentAccountId } from "@/lib/device/boot";
 import { browserClient } from "@/lib/supabase/client";
 
 const TIER = "individual";
@@ -35,20 +35,29 @@ const FAILURE_TEXT: Record<string, string> = {
 
 type Outcome = { kind: "pay"; url: string } | { kind: "sign-in" } | { kind: "failed"; code: string };
 
-/** The account comes from the live sign-in: this page is public, so the app has not bound one to it. */
+/** This page is public, so the app may have bound no account. Then the live sign-in is bound for this one call. */
+async function asAccount<T>(userId: string, work: (h: ReturnType<typeof bindAccount>) => Promise<T>): Promise<T> {
+  const bound = currentAccountOrNull();
+  if (bound !== null && bound.userId !== userId) throw new AccountChanged();
+  try { return await work(bound ?? bindAccount(userId)); }
+  // Not when the app has taken the account over in the meantime.
+  finally { if (bound === null && documentAccountId() === null) unbindAccount(); }
+}
+
 async function startCheckout(requestKey: string): Promise<Outcome> {
   try {
     const { data, error } = await browserClient().auth.getSession();
     const userId = sessionUserId(data.session);
     if (userId === null) return isAuthRetryableFetchError(error) ? { kind: "failed", code: "offline" } : { kind: "sign-in" };
     // The server can wait several seconds for another request that is opening the same checkout.
-    const res = await fetchWithDeadline("propose", "/api/billing/checkout", jsonInit("POST", { tier: TIER, requestKey }, {
-      cache: "no-store", credentials: "same-origin", headers: { [ACCOUNT_HEADER]: userId },
-    }));
-    if (res.status === 401) return { kind: "sign-in" };
-    const answer = (await res.json().catch(() => null)) as { url?: unknown; error?: unknown } | null;
-    if (res.ok && typeof answer?.url === "string" && answer.url.startsWith("https://")) return { kind: "pay", url: answer.url };
-    return { kind: "failed", code: typeof answer?.error === "string" ? answer.error : "failed" };
+    return await asAccount(userId, async (h): Promise<Outcome> => {
+      const res = await accountFetch(h, "/api/billing/checkout",
+        jsonInit("POST", { tier: TIER, requestKey }, { cache: "no-store", credentials: "same-origin" }), { budget: "propose" });
+      if (res.status === 401) return { kind: "sign-in" };
+      const answer = await accountJson<{ url?: unknown; error?: unknown } | null>(h, res);
+      if (res.ok && typeof answer?.url === "string" && answer.url.startsWith("https://")) return { kind: "pay", url: answer.url };
+      return { kind: "failed", code: typeof answer?.error === "string" ? answer.error : "failed" };
+    });
   } catch {
     return { kind: "failed", code: "offline" };
   }
