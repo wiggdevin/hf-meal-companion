@@ -3,7 +3,7 @@
  * what is on this list: a food, the shelf it lies on, and every other word its label may have. Any other label is for the person to read. Pure.
  */
 import { FOOD_DB } from "@/lib/food-db";
-import { wordsAvoided, avoidedOn, isBare, isFoodWord, isHow, isWideName, labelWords, stem, wordsOf, type Avoided, type Label } from "@/lib/shopping/kroger/words";
+import { wordsAvoided, avoidedOn, isBare, isFoodWord, isHow, isWideName, labelWords, mayBeThatSort, stem, wordsOf, type Avoided, type Label } from "@/lib/shopping/kroger/words";
 
 const set = (words: string): ReadonlySet<string> => new Set(words.trim().split(/\s+/).map(stem));
 const NUMBER = /^[\d./]+%?$/;
@@ -79,6 +79,11 @@ const WIDER: readonly (readonly [string, string])[] = [
 ];
 const OTHER_NAMES: ReadonlyMap<string, string> = WIDER.reduce((all, [foods, name]) => { for (const food of set(foods)) all.set(food, [all.get(food), name].filter(Boolean).join(", ")); return all; }, new Map<string, string>());
 
+const FRUIT = set("apple apricot avocado banana blackberry blueberry cantaloupe cherry clementine cranberry fig grape grapefruit honeydew kiwi lemon lime mandarin mango melon nectarine orange papaya peach pear pineapple plantain plum pomegranate raspberry strawberry tangerine watermelon");
+const VEGETABLES = new Set([...set(GARDEN), ...set("garlic onion shallot potato yam edamame")].filter((w) => w !== "bean" && !FRUIT.has(w)));
+/** "Fruit" and "vegetables" on the Avoid list are every one of them. A cherry tomato is a tomato, and dry beans are neither. */
+const kindOf = (words: readonly string[]): string[] => (words.some((w) => VEGETABLES.has(w)) || (words.includes("green") && words.includes("bean")) ? ["vegetable"] : words.some((w) => FRUIT.has(w)) ? ["fruit"] : []);
+
 /** The row of the list that this label is on, with its other names. Null when it is on none: a dish, a mix, a sauce, or a word that is not expected there. */
 export function rowOf(label: Label): { one: boolean; names: string } | null {
   // A second shelf counts too: fish that lies with the fish and in the freezer can have a crust.
@@ -107,6 +112,8 @@ const isKnown = (word: string) => isFoodWord(word) || isHow(word) || isWideName(
 export function mayHold(label: Label, avoided: readonly Avoided[], names: readonly string[]): boolean {
   const is = rowOf(label);
   if (!is || !names.length || (is.names && avoidedOn(is.names, avoided) !== null)) return true;
+  const words = labelWords(label), kinds = kindOf(words);
+  if (avoidedOn(kinds.join(), avoided) !== null || names.some((name) => mayBeThatSort([...words, ...kinds], name))) return true;
   if (!is.one) return !names.every((name) => isAlwaysNamed(name) || isWithout(label, name));
   // "Lectins": a name of which the app knows no word can be anything.
   return !names.every((name) => { const words = wordsAvoided(name.split(",")[0]); return is.names ? (words.length > 0 && words.every(isKnown)) || words.some((w) => ADDED.has(w)) : words.some(isKnown); });

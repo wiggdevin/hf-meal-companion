@@ -403,6 +403,7 @@ const PEPPERCORN = set("black white ground cracked peppercorn"), BLUE = "gorgonz
 export type Avoided = { all: readonly string[]; unless?: ReadonlySet<string> };
 /** What a person writes on the Avoid list, in the words that labels use. */
 const SAID: readonly (readonly [RegExp, string])[] = [
+  [/\bveg(?:gies)?\b/g, "vegetables"], [/\b(?:dark )?leafy (?:green )?(?:greens?|vegetables?)\b|^greens$/g, "leafygreen"], [/\bcitrus fruits?\b/g, "citrus"], [/\balliums? (?:vegetables?|family)\b/g, "allium"],
   [/\b(?:cows?|dairy|regular|normal|plain) milk\b/g, "milk"], [/\b(?:cold cuts?|charcuterie|(?:deli|lunch|luncheon|processed|cured|smoked) meats?)\b/g, "processedmeat"], [/\bred meats?\b/g, "redmeat"], [/\b(?:organ meats?|offal)\b/g, "organmeat"],
   [/\bgoat meat\b/g, "goatmeat"], [/\b(beef|pork|chicken|turkey|lamb|crab|duck|deer) meat\b/g, "$1"], [/\bwhole (?=eggs?\b)/g, ""], [/\bpigs?\b/g, "pork"], [/\b(?:chicken|hen|hens|egg) (?=eggs?\b|yolks?\b|whites?\b)/g, "egg "], [/\begg eggs?\b/g, "eggs"],
   [/^(?:raw|cooked|steamed|boiled|scrambled|hard boiled|fried|poached) (?=eggs?\b)|^(?:raw|cooked|steamed|boiled) /g, ""], [/\b(?:hot|spicy|chil[ei]) peppers?\b/g, "chile"], [/\b(?:spicy|hot) foods?\b|^spicy$/g, "spicyfood"],
@@ -411,6 +412,8 @@ const SAID: readonly (readonly [RegExp, string])[] = [
 ];
 const saidAs = (said: string) => SAID.reduce((t, [from, to]) => t.replace(from, to), letters(said).trim());
 /** A name on the Avoid list in single words, "Leafy greens" and "red meat" as one. */
+/** One name for many foods. */
+export const spelledOut = (names: readonly string[]): string[] => names.flatMap((name) => (/\banimal (?:products?|foods?|proteins?)\b/i.test(name) ? [name, "Meat", "Poultry", "Seafood", "Eggs", "Dairy", "Honey"] : [name]));
 export const wordsAvoided = (name: string): string[] => wordsOf(saidAs(name));
 /** The app knows what stands behind this name: nightshades, seed oils. */
 export const isWideName = (word: string): boolean => MEMBERS.has(word);
@@ -476,4 +479,14 @@ export function avoidedOn(label: string, avoided: readonly Avoided[]): "named" |
   // "Peanut butter" and "gluten free bread" on the Avoid list are looked for as they stand.
   const hits = avoided.filter(({ all }) => (all.length > 1 ? [asRead, written] : [words]).some((among) => all.every((food) => holds(among, food))));
   return !hits.length ? null : hits.some(({ unless }) => !unless || !asRead.some((w) => unless.has(w))) ? "named" : "maybe";
+}
+/** More than a sort of the last word: no other bean is a green bean. */
+const OWN_NAME = /^(?:sweet potato|(?:green|yellow) bean|(?:snow|snap|sugar snap) pea)$/;
+/** "Hass avocado" or "tropical fruit" on the Avoid list, and a label that does not say which avocado or fruit it is. "Yellow Onions" are no red onions, and "mashed potatoes" are a dish. */
+export function mayBeThatSort(label: readonly string[], name: string): boolean {
+  const said = wordsAvoided(name.split(",")[0]).filter((w) => !ANY.has(w)), head = said.at(-1) ?? "", sorts = said.slice(0, -1);
+  if (!sorts.length || avoidedOn(label.join(" "), avoidWords([head])) === null) return false;
+  if (GROUP.has(head)) return !sorts.some((w) => (FOOD.has(w) && !SORT.has(w)) || MADE.has(w) || COOKED.has(w) || DRIED.has(w));
+  const other = (kind: ReadonlySet<string>) => sorts.some((w) => kind.has(w)) && label.some((w) => kind.has(w) && !sorts.includes(w));
+  return sorts.every((w) => SORT.has(w) || COLOR.has(w)) && !OWN_NAME.test(said.join(" ")) && !other(COLOR) && !other(SORT) && !label.some((w) => FOOD.has(w) && !SORT.has(w) && !GROUP.has(w) && w !== head);
 }

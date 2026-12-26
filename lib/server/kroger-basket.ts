@@ -14,7 +14,7 @@ import { readLine } from "@/lib/shopping/kroger/line";
 import { weightsOf, type Weights } from "@/lib/shopping/kroger/measures";
 import { findProduct, packsFor, QUANTITY_MAX, type Found, type FoodVerdict, type Judge } from "@/lib/shopping/kroger/pick";
 import { shopAisle } from "@/lib/shopping/kroger/typed";
-import { avoidedOn, avoidWords, searchTerms } from "@/lib/shopping/kroger/words";
+import { avoidedOn, avoidWords, searchTerms, spelledOut } from "@/lib/shopping/kroger/words";
 import { askedOf } from "@/lib/shopping/product-verdict";
 import { hasActiveRules, isOfferedLine, shoppingRuleMark, type ShoppingRuleContext } from "@/lib/shopping/rule-marks";
 import { netGrams } from "@/lib/shopping/shared";
@@ -34,22 +34,27 @@ export function productJudge(context: ShoppingRuleContext): (food: string) => Ju
   if (!profile || !avoid || evidence.status !== "ready") return () => () => "blocked";
   if (!hasActiveRules(profile, avoid, evidence.preferenceFlags)) return () => () => "allowed";
   // "Fish, cod" is one fish. Its short name is "fish", which is every fish.
-  const said = avoid.said ?? [], short = new Set(said.map(baseFoodName)), names = [...said, ...[...avoid.names].filter((name) => !short.has(name))], avoided = avoidWords(names);
+  const said = avoid.said ?? [], short = new Set(said.map(baseFoodName)), names = spelledOut([...said, ...[...avoid.names].filter((name) => !short.has(name))]), avoided = avoidWords(names);
   const avoids = names.length + avoid.refIds.size + avoid.foodDbIds.size > 0;
   const verdict = (foodName: string, foodBrand: string | null, packaged: boolean, onAvoidList: boolean): FoodVerdict => evaluatePolicy(profile, {
     foodRefId: null, allergenTags: null, category: null, onEatsList: false, onAvoidList, rowRead: true, packaged,
     foodName, foodBrand, preferenceFlags: evidence.preferenceFlags, profileRules: profile.profileRules, facetAction: "exclude",
   }).verdict;
   // The names on the Avoid list are looked for with `avoidedOn`, which reads "almond milk" better.
-  const rules = askedOf({ ...context, avoid: { refIds: new Set(), names: new Set(), foodDbIds: new Set() } }), seen = new Map<string, FoodVerdict>(), known = { out: "doubtful", clear: "likely", open: "unverified" } as const;
-  const usually = (title: string) => seen.get(title) ?? seen.set(title, known[byItsName(title, rules)]).get(title)!;
+  const rules = askedOf({ ...context, avoid: { refIds: new Set(), names: new Set(), foodDbIds: new Set() } }), seen = new Map<string, ReturnType<typeof byItsName>>();
+  const byName = (title: string) => seen.get(title) ?? seen.set(title, byItsName(title, rules)).get(title)!;
+  /** Where flour has gluten, "Caputo 00 Flour" has it too, unless its name says that it does not. */
+  const usually = (title: string, food: string): FoodVerdict => {
+    const own = byName(title), held = own === "open" && byName(food) === "out" ? byName(`${title}, ${food}`) : null;
+    return own === "out" || held === "out" ? "doubtful" : own === "clear" || held !== null ? "likely" : "unverified";
+  };
   return (food) => {
     const name = searchTerms(food).at(-1);
     return (product, loose) => {
       const hits = [product.name, product.brand ?? ""].map((said) => avoidedOn(said, avoided)), named = hits.includes("named") ? "named" : hits.includes("maybe") ? "maybe" : null;
       const rule = verdict(product.name, product.brand, true, named === "named"), plain = rule === "unverified" && named === null && loose && name ? verdict(name, null, false, false) : rule;
       if (plain === "allowed") return named === "maybe" || (avoids && mayHold(product, avoided, names)) ? "unverified" : plain;
-      return plain === "unverified" ? usually(product.name) : plain;
+      return plain === "unverified" ? usually(product.name, food) : plain;
     };
   };
 }

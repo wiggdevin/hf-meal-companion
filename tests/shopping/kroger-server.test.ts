@@ -127,6 +127,12 @@ describe("the basket", () => {
     // A flour with a name the app does not know is still flour.
     m.snapshot = list([line("Flour")]); shelf = { flour: [product("0000000000085", "Kroger All Purpose Flour", 2, groceries), product("0000000000086", "Caputo 00 Flour", 6, groceries), product("0000000000087", "King Arthur Gluten Free Measure for Measure Flour", 9, groceries)] };
     expect((await seen())[0]).toEqual([["King Arthur Gluten Free Measure for Measure Flour", true]]);
+    // Also when no other flour is there, with a wish that no label has, and with a second allergy.
+    const [plain, ...others] = shelf.flour;
+    for (const allergens of [["gluten"], ["gluten", "milk"], ["gluten", "eggs"]]) for (const name of ["Flour", "Organic flour"]) for (const flours of [others, [plain, ...others]]) {
+      resetRateLimits(); m.context = context({ avoid_allergens: allergens }); m.snapshot = list([line(name)]); shelf = { flour: flours, "organic flour": flours };
+      expect((await seen())[0], `${allergens} ${name} ${flours.length}`).toEqual([["King Arthur Gluten Free Measure for Measure Flour", true]]);
+    }
     m.context = { ...context(), evidence: { status: "ready", preferenceFlags: ["low_fodmap"], facts: new Map() } }; m.snapshot = list([line("Chili")]);
     shelf = { chili: [product("0000000000088", "Kroger Chili No Beans", 2, groceries), product("0000000000089", "Stagg Classic Chili with Beans", 1.5, groceries), product("0000000000090", "Chunky Chili", 3, groceries)] };
     expect((await seen())[0]).toEqual([["Kroger Chili No Beans", true]]);

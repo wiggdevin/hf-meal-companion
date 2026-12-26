@@ -61,6 +61,16 @@ describe("a pack that can hold an avoided food", () => {
     expect([verdict("MSG", "Kroger White Bread", bakery), verdict("MSG", "Kroger Sliced Ham", meat), verdict("MSG", "Gala Apples", produce), verdict("Brussels sprouts", "Kroger White Bread", bakery)]).toEqual(["unverified", "unverified", "allowed", "allowed"]);
   });
   it("is for the person when the label can mean the avoided food, also from the produce shelf", () => expect(verdict("Pork", "Turkey Bacon", produce, true)).toBe("unverified"));
+  /** A name for many foods, or for one sort of a food, and a label that does not say which it is. */
+  it.each([
+    ["Fruit, Raw fruit, Tropical fruits", "Bananas"], ["Fruits, Citrus fruits", "Lemons"], ["Vegetables, Raw veggies, Green vegetables, Cruciferous veggies", "Broccoli Crowns"], ["Dark leafy greens, Greens, Leafy green vegetables", "Kale Bunch"], ["Allium vegetables, Allium family", "Yellow Onions"],
+    ["Hass avocado", "Avocados"], ["Red potatoes", "Potatoes"], ["Baby spinach", "Spinach"], ["Sweet corn", "Corn on the Cob"], ["Vegetables", "Cherry Tomatoes"],
+  ])("%s: %s is not cleared", (names, label) => { for (const name of names.split(", ")) for (const loose of [true, false]) expect(verdict(name, `Kroger ${label}`, produce, loose), name).not.toBe("allowed"); });
+  it.each(["Boneless Chicken Breasts", "80/20 Ground Beef", "Atlantic Salmon Fillet"])("animal products: %s is left out", (label) => expect(verdict("Animal products", `Kroger ${label}`, meat)).toBe("blocked"));
+  it.each([
+    ["Citrus fruits", "Bananas", produce], ["Fruit", "Broccoli Crowns", produce], ["Vegetables", "Bananas", produce], ["Red onions", "Yellow Onions", produce], ["Sweet potatoes", "Russet Potatoes", produce], ["Sweet potatoes", "Potatoes", produce], ["Peanut butter", "Salted Butter Sticks", dairy], ["Peanut butter", "Bananas", produce],
+    ["Green beans", "Dry Pinto Beans", dry], ["Coconut oil", "Extra Virgin Olive Oil", baking], ["Fried chicken", "Boneless Skinless Chicken Breasts", meat], ["Dried fruit", "Bananas", produce], ["Brown rice", "Long Grain White Rice", dry], ["Kidney beans", "Dry Black Beans", dry], ["Snow peas", "Green Peas", "Frozen"], ["Mashed potatoes", "Russet Potatoes", produce], ["Kung pao chicken", "Boneless Skinless Chicken Breasts", meat],
+  ])("%s: %s is another food and goes in the cart", (avoid, label, category) => expect(verdict(avoid, `Kroger ${label}`, category)).toBe("allowed"));
   it("knows no dish, no mix, and no label with a word that it does not expect there", () => {
     const row = (name: string, category = dry, brand: string | null = null) => rowOf({ name, brand, categories: [category] });
     expect(["Trail Mix", "Chicken Noodle Soup", "Rice Pilaf", "Fish Sticks", "Sliced Turkey (Honey)", "Dairy Free Cheese", "Broccoli in Cheese Sauce", "Banana Bread", "Garlic Butter", "Beef Stew", "Rice Glazed", ""].map((n) => row(n))).toEqual(Array(12).fill(null));

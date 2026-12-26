@@ -26,7 +26,7 @@ export function useKrogerCart(account: AccountHandle, at: BasketAsk | null, list
   const [visit, setVisit] = useState({ asked, key: 0 }), { key } = visit;
   if (visit.asked !== asked) {
     setVisit({ asked, key: key + 1 });
-    // What the person ticked after a look at the label was ticked for that cart. What they took out stays out.
+    // What the person ticked after a look at the label was ticked for that cart, and under the food rules of then. What they took out stays out.
     setChoice((cur) => new Map([...cur].filter(([, on]) => !on)));
   }
   const [trip, setTrip] = useState<{ key: number; at: "asking" | "left" } | null>(null), leaving = trip?.key === key, left = leaving && trip.at === "left";
@@ -39,10 +39,9 @@ export function useKrogerCart(account: AccountHandle, at: BasketAsk | null, list
     void port.read(account, { periodId, lat, lon }).then((got) => { if (live) { readAt.current = clock(); away.current = document.visibilityState === "hidden"; setAnswer({ key, got }); } });
     return () => { live = false; };
   }, [account, key, lat, lon, periodId, port]);
-  // Another food rule can change every product here, and what was ticked under the old rules is not ticked under the new ones.
   useEffect(() => {
     if (periodId === null) return;
-    const off = onFoodRulesChanged(() => { setChoice(new Map()); setRound((n) => n + 1); }), gone = () => { if (document.visibilityState === "hidden") away.current = true; };
+    const off = onFoodRulesChanged(() => setRound((n) => n + 1)), gone = () => { if (document.visibilityState === "hidden") away.current = true; };
     document.addEventListener("visibilitychange", gone);
     return () => { off(); document.removeEventListener("visibilitychange", gone); };
   }, [periodId]);

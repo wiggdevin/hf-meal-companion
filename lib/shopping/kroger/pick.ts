@@ -75,7 +75,7 @@ export function findProduct(food: string, need: Amount | null, aisle: Aisle, pro
     const judged = judge(product, far === 0 && isPlainProduce(want, product));
     if (judged === "blocked") { blocked = true; return []; }
     // Who asks for organic milk looks first at one that does not say so.
-    const said = wordsText(product.name), as = asked.every((wish) => said.includes(wish)) && wishesMet(want, product), verdict = as || judged === "doubtful" ? judged : "unverified" as const;
+    const said = wordsText(product.name), as = asked.every((wish) => said.includes(wish)) && wishesMet(want, product), verdict = as || judged !== "allowed" ? judged : "unverified" as const;
     const dry = need?.cooked ? isDryPulse(want, product) : false, grounds = brewed && packAmount(product.size)?.kind !== "ml", own = grounds ? null : need && dry ? { ...need, n: need.n * DRY_SHARE } : need;
     const packs = packsFor(product.size, own, w, shopShare(food, aisle) ?? 1);
     const pack = packAmount(product.size), heavy = aisle === "protein" && own?.kind === "g" && pack?.kind === "g" && pack.n > own.n * TOO_MUCH;

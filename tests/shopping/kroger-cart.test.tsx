@@ -96,6 +96,10 @@ describe("a cart that stood open", () => {
     m.read.mockResolvedValue(basket([{ ...KALE, check: true }, OATS])); await act(async () => { noteFoodRulesChanged(); }); await settle();
     expect([m.read.mock.calls.length, screen.queryByRole("button", { name: /^Add/ }), text().includes("2 foods to check")]).toEqual([2, null, true]);
   });
+  it("keeps out what the person took out when a food rule changes", async () => {
+    await mount(basket([KALE, EGGS])); await tap(/^See what we picked/); fireEvent.click(screen.getByRole("checkbox", { name: /^Kroger Eggs/ })); expect(button("Add 1 food to my cart")).toBeTruthy();
+    await act(async () => { noteFoodRulesChanged(); }); await settle(); expect(button("Add 1 food to my cart")).toBeTruthy();
+  });
   it("is sent after a pause only when it is still the same", async () => {
     const m = await mount(basket([KALE, EGGS, OATS])); await tap(/^See what we picked/); fireEvent.click(screen.getByRole("checkbox", { name: /^Kroger Oats/ })); await act(async () => { leaveApp(); }); await settle();
     m.read.mockResolvedValue(basket([KALE, { ...EGGS, upc: "0000000000099" }, OATS])); await tap("Add 3 foods to my cart");
