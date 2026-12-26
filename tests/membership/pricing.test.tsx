@@ -20,12 +20,15 @@ vi.mock("@/lib/server/billing/stripe", async (orig) => ({
   ...(await orig<typeof import("@/lib/server/billing/stripe")>()), stripeProvider: () => ({ price: readPrice }),
 }));
 
-const arrivals = vi.hoisted(() => ({ headers: new Headers(), tasks: [] as (() => Promise<void>)[], record: vi.fn(), user: vi.fn() }));
+const arrivals = vi.hoisted(() => ({ headers: new Headers(), tasks: [] as (() => Promise<void>)[], record: vi.fn(), refer: vi.fn(), user: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: async () => arrivals.headers }));
 vi.mock("@/lib/server/after-response", () => ({ afterResponse: (task: () => Promise<void>) => { arrivals.tasks.push(task); } }));
 vi.mock("@/lib/server/page-user", () => ({ pageUserId: arrivals.user }));
 vi.mock("@/lib/server/business/attribution", async (orig) => ({
   ...(await orig<typeof import("@/lib/server/business/attribution")>()), recordArrival: arrivals.record,
+}));
+vi.mock("@/lib/server/business/referrals", async (orig) => ({
+  ...(await orig<typeof import("@/lib/server/business/referrals")>()), recordReferral: arrivals.refer,
 }));
 
 import PricingPage from "@/app/pricing/page";
@@ -55,7 +58,7 @@ const page = async (query: Record<string, string> = {}) => render(await PricingP
 beforeEach(() => {
   forgetPlanPrices(); vi.spyOn(console, "error").mockImplementation(() => {});
   readPrice.mockReset().mockResolvedValue({ amountMinor: 123_456, currency: "USD", interval: "month", intervalCount: 1 });
-  arrivals.tasks.length = 0; arrivals.record.mockReset(); arrivals.user.mockReset().mockResolvedValue(null);
+  arrivals.tasks.length = 0; arrivals.record.mockReset(); arrivals.refer.mockReset(); arrivals.user.mockReset().mockResolvedValue(null);
   unbindAccount();
   session(USER); fetchMock.mockReset().mockResolvedValue(answer(200, { url: PAY })); assign.mockReset();
   vi.stubGlobal("fetch", fetchMock);
@@ -216,6 +219,41 @@ describe("counting visits", () => {
       expect(assign.mock.calls).toEqual([[`/sign-in?next=${encodeURIComponent(next)}`]]);
       expect(safePath(next)).toBe(next);
     });
+});
+
+describe("partner links", () => {
+  const terms = (validUntil: number) => vi.stubEnv("PARTNER_TERMS", JSON.stringify([
+    { partnerRef: "example-partner", agreementRef: "example-terms", rateBps: 1_000, holdDays: 30, validUntil }]));
+  const run = async () => { for (const task of arrivals.tasks) await task(); return arrivals.refer.mock.calls; };
+
+  it.each([null, USER])("hands the partner on after the answer, for the account %j", async (userId) => {
+    arrivals.user.mockResolvedValue(userId);
+    await page({ partner: "example-partner" });
+    expect(arrivals.refer).not.toHaveBeenCalled();
+    expect(await run()).toEqual([[{ partner: "example-partner", userId }]]);
+    expect(arrivals.record).toHaveBeenCalledTimes(1);
+  });
+
+  it("notes nothing for a sign-in that cannot be read", async () => {
+    arrivals.user.mockResolvedValue(undefined); await page({ partner: "example-partner" });
+    expect(await run()).toEqual([]);
+  });
+
+  it.each([
+    ["example-partner", 60_000, "&partner=example-partner"], ["example-partner", -60_000, ""],
+    ["another-partner", 60_000, ""], ["marker free text", 60_000, ""],
+  ])("keeps the partner %j with terms that end in %i ms through sign-in as %j", async (partner, left, kept) => {
+    terms(Date.now() + left); session(null); await page({ partner }); await press();
+    expect(assign.mock.calls).toEqual([[`/sign-in?next=${encodeURIComponent(RETURN + kept)}`]]);
+    expect(safePath(RETURN + kept)).toBe(RETURN + kept);
+  });
+
+  it("keeps the campaign and the partner together", async () => {
+    const campaign = `campaign_${"a1".repeat(16)}`;
+    terms(Date.now() + 60_000); session(null); await page({ campaign, partner: "example-partner" }); await press();
+    const next = `${RETURN}&campaign=${campaign}&partner=example-partner`;
+    expect(assign.mock.calls).toEqual([[`/sign-in?next=${encodeURIComponent(next)}`]]);
+  });
 });
 
 describe("public routes", () => {
