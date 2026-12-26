@@ -21,7 +21,7 @@ export async function POST(req: Request): Promise<Response> {
     } catch (cause) {
       throw new HttpError(503, "feedback_unavailable", "Feedback could not be saved. Try again.", { cause });
     }
-    console.info(FEEDBACK_LOG_PREFIX, JSON.stringify({ userId, length: body.message.length, screen: Boolean(body.screen) }));
+    console.info(FEEDBACK_LOG_PREFIX, JSON.stringify({ length: body.message.length }));
     return privateNoStoreJson({ status: "sent" }, 201);
   });
 }
