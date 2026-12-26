@@ -34,7 +34,7 @@ describe.skipIf(!LOCAL_READY)("billing job (canary)", () => {
       reads.push(ref);
       return { ref, customerRef: customer, priceRef: "price_tenancy", checkoutRef: checkout, status: "active", paidThrough: inDays(30),
         cancelAtPeriodEnd: false, startedAt: inDays(-1), endedAt: null, providerTime: inDays(-1), live: false };
-    } };
+    }, currentPayment: async () => null };
   });
   afterAll(() => {
     vi.unstubAllEnvs();

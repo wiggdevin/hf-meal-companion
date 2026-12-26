@@ -21,6 +21,8 @@ type State = {
   ref: string; customerRef: string; now: number; cancels: string[];
   sessions: Map<string, "open" | "completed" | "expired">; money: Map<string, ProviderMovement[]>;
   sub: Omit<ProviderSubscription, "providerTime">;
+  /** The payment of the newest invoice. Null while that one is not paid. */
+  current: string | null;
   /** Runs once, after the provider answered and before the caller has the answer. */
   afterRead: (() => Promise<unknown>) | null;
   pay(charge: string, at: number, amount?: number): string;
@@ -37,8 +39,9 @@ function world(checkoutRef: string | null): State {
     ref, customerRef, now: T0, cancels: [] as string[], sessions: new Map(), money: new Map(),
     sub: { ref, customerRef, checkoutRef, priceRef: PRICE, status: "active", paidThrough: iso(END1), cancelAtPeriodEnd: false,
       startedAt: iso(T0), endedAt: null, live: false },
-    afterRead: null,
+    afterRead: null, current: null,
     pay(charge, at, amount = 1000) {
+      w.current = charge;
       w.money.set(charge, [w.movement("charge", charge, at, amount)]);
       return charge;
     },
@@ -66,6 +69,7 @@ function world(checkoutRef: string | null): State {
         Object.assign(w.sub, { status: "canceled", endedAt: iso(w.now), paidThrough: iso(w.now) });
         return { ...w.sub, providerTime: iso(w.now) };
       },
+      currentPayment: async () => w.current,
       movements: async (query) => ({ movements: w.money.get((query as { objectRef: string }).objectRef) ?? [], nextCursor: null }),
       readCheckout: async (session) => {
         const state = w.sessions.get(session)!;
@@ -112,6 +116,39 @@ describe("without a database", () => {
     const admin = answers(() => ({ data: [], error: null, count: null }));
     await expect(handleBillingEvent({ admin, provider: w.provider }, event(w.ref))).rejects.toThrow("billing subscription read failed");
     expect(w.cancels).toEqual([]);
+  });
+
+  /** The database around one write: a customer of account "a", no stored subscription, and the answers given to the write. */
+  function answering(writes: object[], over: Record<string, object[]> = {}, moneyStatus = 201) {
+    const tables: Record<string, object[]> = { billing_customers: [{ id: "c", account_id: "a" }], billing_subscriptions: [], ...over };
+    const rpc = vi.fn(async () => writes.shift());
+    const admin = answers((table, op) => (op === "upsert" ? { data: null, error: null, status: moneyStatus }
+      : { data: tables[table] ?? [], error: null, count: (tables[table] ?? []).length }));
+    return { admin: Object.assign(admin, { rpc }) as unknown as SupabaseClient, rpc };
+  }
+  const applied = (status: string) => ({ data: [{ status }], error: null });
+  const moved = { data: null, error: { code: "40001", message: "moved" } };
+
+  it("does not finish an event as stale when the last tries were conflicts", async () => {
+    const w = world(null);
+    const { admin, rpc } = answering([applied("stale"), moved, moved, moved]);
+    await expect(handleBillingEvent({ admin, provider: w.provider }, event(w.ref))).rejects.toThrow("billing subscription write failed");
+    expect(rpc).toHaveBeenCalledTimes(4);
+  });
+
+  it("writes nothing when the checkout belongs to another account than the customer", async () => {
+    const w = world(randomUUID());
+    const { admin, rpc } = answering([], { billing_checkouts: [{ user_id: "b", tier: "individual", price_ref: PRICE }] });
+    await expect(handleBillingEvent({ admin, provider: w.provider }, event(w.ref))).rejects.toThrow("billing customer link failed");
+    expect([rpc.mock.calls, w.cancels]).toEqual([[], []]);
+  });
+
+  it("does not take an empty 404 for a written payment", async () => {
+    const w = world(null);
+    const charge = w.pay("ch_1", T0);
+    const { admin, rpc } = answering([applied("applied")], {}, 204);
+    await expect(handleBillingEvent({ admin, provider: w.provider }, event(charge))).rejects.toThrow("billing transaction write failed");
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("throws on a failed read, with the code and not the message, and never allows", async () => {
@@ -297,6 +334,25 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("payment events and access", () => {
     expect(await allowed(user, END1 + DAY)).toBe(true);
   });
 
+  it("a paid renewal gives access before its payment is recorded, although the last period was refunded", async () => {
+    const { user, w } = buyer();
+    const charge = w.pay(`ch_${randomUUID()}`, T0);
+    await send(w, charge);
+    await send(w, w.moves("refund", charge, `re_${randomUUID()}`, T0 + DAY, -1000));
+    expect(await allowed(user, T0 + DAY)).toBe(false);
+
+    w.now = END1; w.sub.paidThrough = iso(END2);
+    w.current = null; // The new invoice has no payment yet.
+    await send(w);
+    expect(await allowed(user, END1)).toBe(true);
+    w.current = `ch_${randomUUID()}`; // Paid, and its movement does not exist yet.
+    await send(w);
+    expect(await allowed(user, END1)).toBe(true);
+    w.moves("refund", w.pay(w.current, END1), `re_${randomUUID()}`, END1, -1000);
+    await send(w);
+    expect(await allowed(user, END1)).toBe(false);
+  });
+
   it("a dispute stops access while it is open, and a won one gives it back", async () => {
     const { user, w } = buyer();
     const charge = w.pay(`ch_${randomUUID()}`, T0);
@@ -343,18 +399,29 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("payment events and access", () => {
     expect(await send(w)).toBe("applied");
   });
 
-  it("ends a subscription whose account is gone, before or after its first event, and leaves no access", async () => {
-    for (const known of [false, true]) {
-      const { user, w } = buyer();
-      if (known) await send(w);
-      expect(runSql(`set role service_role; select public.delete_account('${user}') ->> 'status'`)).toContain("deleted");
-      expect(await send(w)).toBe("cancelled_no_account");
-      expect(w.cancels).toEqual([`no-account-${w.ref}`]);
-      const [subscriptions, access, customers] = JSON.parse(rows(w));
-      expect([subscriptions[0].state, access, customers[0].account_id]).toEqual(["expired", null, null]);
-      expect(await send(w)).toBe("unchanged");
-      expect(w.cancels).toHaveLength(1);
-    }
+  const deleteAccount = (user: string) =>
+    expect(runSql(`set role service_role; select public.delete_account('${user}') ->> 'status'`)).toContain("deleted");
+
+  it("ends a subscription whose known customer has no account any more, and leaves no access", async () => {
+    const { user, w } = buyer();
+    await send(w);
+    deleteAccount(user);
+    expect(await send(w)).toBe("cancelled_no_account");
+    expect(w.cancels).toEqual([`no-account-${w.ref}`]);
+    const [subscriptions, access, customers] = JSON.parse(rows(w));
+    expect([subscriptions[0].state, access, customers[0].account_id]).toEqual(["expired", null, null]);
+    expect(await send(w)).toBe("unchanged");
+    expect(w.cancels).toHaveLength(1);
+  });
+
+  it("ends nothing and writes nothing when neither the customer nor the checkout is here", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { user, w } = buyer();
+    deleteAccount(user);
+    expect([await send(w), await send(w, w.pay(`ch_${randomUUID()}`, T0))]).toEqual(["owner_unknown", "owner_unknown"]);
+    expect([w.cancels, JSON.parse(rows(w))]).toEqual([[], [null, null, null, null]]);
+    expect(errors).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(errors.mock.calls)).not.toMatch(/sub_|cus_|-/);
   });
 
   it("leaves alone what this server did not sell", async () => {

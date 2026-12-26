@@ -15,7 +15,7 @@ import { transition } from "@/lib/server/billing/transition";
 
 export type SyncDeps = {
   admin: SupabaseClient;
-  provider: Pick<CheckoutProvider, "retrieve" | "cancel" | "movements" | "readCheckout">;
+  provider: Pick<CheckoutProvider, "retrieve" | "cancel" | "currentPayment" | "movements" | "readCheckout">;
   env?: BillingEnv;
 };
 export type SyncEvent = ProviderEvent & { provider: string };
@@ -31,6 +31,8 @@ export type SyncOutcome =
   | "not_paid_yet"
   /** Nothing of this server: another product, or the other provider mode. */
   | "not_ours" | "other_mode"
+  /** Not written: it names one of our checkouts, but neither that nor its customer is here. A person has to look. */
+  | "owner_unknown"
   /** Its account is gone, so the subscription was ended at the provider. */
   | "cancelled_no_account"
   | "checkout_expired" | "checkout_closed" | "no_movement" | "recorded" | "ignored";
@@ -38,12 +40,9 @@ export type SyncOutcome =
 type CustomerRow = { id: string; account_id: string | null };
 type CheckoutRow = { user_id: string; tier: string; price_ref: string };
 type StoredRow = { revision: number; tier: string; price_ref: string; payment_failed_at: string | null };
-type MoneyRow = { kind: ProviderMovement["kind"]; source_ref: string | null; gross_minor: number; occurred_at: string };
 
 const ATTEMPTS = 4;
 const MAX_PAGES = 20;
-/** A first charge can carry a time just before the start of its subscription. */
-const START_SLACK_MS = 60 * 60_000;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /** Holds a code only: the database's message can quote the row. */
@@ -64,15 +63,12 @@ async function customerOf(admin: SupabaseClient, provider: string, customerRef: 
   return listed<CustomerRow>(found, "customer read")[0] ?? null;
 }
 
-/**
- * Names the account behind a provider customer. The first time, that is the account that opened the
- * checkout. No checkout row any more means that its account was deleted: the row goes with the account.
- */
+/** Ties a new provider customer to the account that opened the checkout. */
 async function linkCustomer(
-  admin: SupabaseClient, provider: string, current: ProviderSubscription, checkout: CheckoutRow | null,
+  admin: SupabaseClient, provider: string, current: ProviderSubscription, checkout: CheckoutRow,
 ): Promise<CustomerRow> {
   const { data, error } = await admin.from("billing_customers").insert({
-    account_id: checkout?.user_id ?? null, provider, customer_ref: current.customerRef, mode: current.live ? "live" : "test",
+    account_id: checkout.user_id, provider, customer_ref: current.customerRef, mode: current.live ? "live" : "test",
   }).select("id, account_id");
   const row = (data as CustomerRow[] | null)?.[0];
   if (row) return row;
@@ -82,20 +78,15 @@ async function linkCustomer(
   return other;
 }
 
-/** True while the newest payment for this subscription is refunded or disputed in full. Asks the provider only when money moved back. */
-async function moneyIsBack({ admin, provider }: SyncDeps, customerId: string, current: ProviderSubscription): Promise<boolean> {
-  const since = new Date(Date.parse(current.startedAt) - START_SLACK_MS).toISOString();
-  const found = await admin.from("billing_transactions").select("kind, source_ref, gross_minor, occurred_at")
-    .eq("customer_id", customerId).in("kind", ["charge", "refund", "dispute"]).gte("occurred_at", since)
-    .order("occurred_at", { ascending: false }).limit(100);
-  if (found.error || !found.data) throw failed("transaction read", found.error?.code);
-  const rows = found.data as MoneyRow[];
-  const paid = rows.find((row) => row.kind === "charge" && row.gross_minor > 0);
-  if (!paid?.source_ref) return false;
-  const paidAt = Date.parse(paid.occurred_at);
-  if (!rows.some((row) => row.gross_minor < 0 && Date.parse(row.occurred_at) >= paidAt)) return false;
-  const behind = (await allMovements(provider, paid.source_ref))
-    .filter((m) => m.subscriptionRef === current.ref && m.status !== "failed" && ["charge", "refund", "dispute"].includes(m.kind));
+/**
+ * True while the payment for the running period is refunded or disputed in full. Looks only at the payment of
+ * the newest invoice: one for an earlier period says nothing about this one. No payment there yet: false.
+ */
+async function moneyIsBack(provider: SyncDeps["provider"], subscriptionRef: string): Promise<boolean> {
+  const payment = await provider.currentPayment(subscriptionRef);
+  if (payment === null) return false;
+  const behind = (await allMovements(provider, payment))
+    .filter((m) => m.status !== "failed" && ["charge", "refund", "dispute"].includes(m.kind));
   return behind.length > 0 && behind.reduce((sum, m) => sum + m.grossMinor, 0) <= 0;
 }
 
@@ -138,8 +129,17 @@ export async function syncSubscription(
     // The person is still on the payment page. The account may not count as a member yet.
     if (!stored && checkout && current.status === "incomplete" && current.endedAt === null) return "not_paid_yet";
     signal?.throwIfAborted();
-    customer ??= await linkCustomer(admin, providerName, current, checkout);
+    if (!customer) {
+      // A deleted account, but just as well a restored or another database. Nothing here proves that it is ours to end.
+      if (!checkout) {
+        console.error("billing: a subscription has no known customer or checkout");
+        return "owner_unknown";
+      }
+      customer = await linkCustomer(admin, providerName, current, checkout);
+    }
+    if (checkout && customer.account_id !== null && customer.account_id !== checkout.user_id) throw failed("customer link", "other_account");
 
+    // The customer was ours, and its account was deleted since. That cannot be undone, so it may end.
     if (customer.account_id === null && current.endedAt === null) {
       signal?.throwIfAborted();
       current = await provider.cancel(subscriptionRef, `no-account-${subscriptionRef}`);
@@ -155,7 +155,7 @@ export async function syncSubscription(
 
     const failedAt = stored?.payment_failed_at ?? null;
     let next = transition(current, failedAt);
-    if (next.accessUntil !== null && await moneyIsBack(deps, customer.id, current)) next = transition(current, failedAt, true);
+    if (next.accessUntil !== null && await moneyIsBack(provider, subscriptionRef)) next = transition(current, failedAt, true);
 
     signal?.throwIfAborted();
     const { data, error } = await admin.rpc("billing_apply_subscription", {
@@ -166,7 +166,8 @@ export async function syncSubscription(
       p_ended_at: current.endedAt, p_provider_updated_at: current.providerTime,
       p_features: next.accessUntil === null ? [] : [...featuresFor(tier)], p_access_until: next.accessUntil,
     });
-    if (error?.code === "40001") continue; // The customer got its account just now.
+    // The customer got its account just now.
+    if (error?.code === "40001") { last = "conflict"; continue; }
     const status = (data as { status: string }[] | null)?.[0]?.status;
     if (error || !status) throw failed("subscription write", error?.code);
     if (status === "stale" || status === "conflict") { last = status; continue; }
@@ -220,10 +221,12 @@ async function syncMoney(deps: SyncDeps, event: SyncEvent, signal?: AbortSignal)
   };
 
   await findCustomers();
+  let unlinked: SyncOutcome = "not_ours";
   if (customers.size === 0 && subscriptions.length > 0) {
     // The first payment can be reported before its subscription, which is what names the customer.
     for (const ref of subscriptions) {
-      if (await syncSubscription(deps, event.provider, ref, signal) === "not_paid_yet") throw failed("movement read", "not_paid_yet");
+      unlinked = await syncSubscription(deps, event.provider, ref, signal);
+      if (unlinked === "not_paid_yet") throw failed("movement read", "not_paid_yet");
     }
     await findCustomers();
   }
@@ -236,11 +239,12 @@ async function syncMoney(deps: SyncDeps, event: SyncEvent, signal?: AbortSignal)
       occurred_at: m.occurredAt, available_at: m.availableAt, payout_ref: m.payoutRef,
     }];
   });
-  if (rows.length === 0) return "not_ours";
+  if (rows.length === 0) return unlinked;
   signal?.throwIfAborted();
-  const { error } = await deps.admin.from("billing_transactions")
+  const { error, status } = await deps.admin.from("billing_transactions")
     .upsert(rows, { onConflict: "provider,transaction_ref", ignoreDuplicates: true });
-  if (error) throw failed("transaction write", error.code);
+  // 201 also when every row was there. An empty 404 arrives here as a success with another status.
+  if (error || status !== 201) throw failed("transaction write", error?.code ?? "not_written");
 
   let outcome: SyncOutcome = "recorded";
   for (const ref of subscriptions) outcome = await syncSubscription(deps, event.provider, ref, signal);
@@ -252,7 +256,8 @@ async function syncMoney(deps: SyncDeps, event: SyncEvent, signal?: AbortSignal)
  *
  * The provider has to send: `checkout.session.completed` and `.expired`, `customer.subscription.*`,
  * `invoice.paid` and `.payment_failed`, `charge.succeeded`, `charge.updated`, `charge.refunded`,
- * `refund.updated` and `charge.dispute.*`. Without `charge.succeeded` a refund or a dispute cannot be tied to a payment.
+ * `refund.updated` and `charge.dispute.*`. Without the refund and dispute events, access ends
+ * only when another event about the subscription arrives.
  */
 export async function handleBillingEvent(deps: SyncDeps, event: SyncEvent, signal?: AbortSignal): Promise<SyncOutcome> {
   if (!acceptsProviderMode(event.live, deps.env)) return "other_mode";
