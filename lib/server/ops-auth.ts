@@ -12,6 +12,7 @@ const KEY_VARIABLE = {
   "cases.read": "OPS_KEY_CASES",
   "cases.reply": "OPS_KEY_CASE_REPLY",
   "release.read": "OPS_KEY_RELEASE",
+  "partners.read": "OPS_KEY_PARTNERS",
 } as const;
 export type OpsCapability = keyof typeof KEY_VARIABLE;
 export type OpsEnv = Readonly<Record<string, string | undefined>>;
