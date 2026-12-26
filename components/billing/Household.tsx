@@ -25,7 +25,7 @@ async function read(): Promise<HouseholdView | "failed" | null> {
   if (res.ok) return accountJson<HouseholdView>(account, res);
   return res.status >= 500 || res.status === 429 ? "failed" : null;
 }
-async function send(change: Change): Promise<Answer> {
+async function postChange(change: Change): Promise<Answer> {
   const account = accountHandle();
   // Buying waits for the payment provider, so this has the longer limit.
   const res = await accountFetch(account, PATH, { method: "POST", cache: "no-store", body: JSON.stringify(change),
@@ -59,7 +59,7 @@ export default function Household() {
 
   const change = async (next: Change) => {
     setBusy(next.action); setFailure(null); setCode(null);
-    const answer = await send(next).catch((): Answer => ({ error: "offline" }));
+    const answer = await postChange(next).catch((): Answer => ({ error: "offline" }));
     // The button stays busy, because the browser is leaving this page.
     if (answer.url) { window.location.assign(answer.url); return; }
     setBusy(null); ask(null);
