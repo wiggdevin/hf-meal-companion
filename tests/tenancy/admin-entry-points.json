@@ -87,6 +87,10 @@
     "test": "tests/tenancy/admin-backup.test.ts",
     "via": "@/app/api/jobs/backup/route"
   },
+  "app/api/jobs/billing-events/route.ts": {
+    "test": "tests/tenancy/admin-billing-events.test.ts",
+    "via": "@/app/api/jobs/billing-events/route"
+  },
   "app/api/jobs/estimate/route.ts": {
     "test": "tests/tenancy/admin-jobs.test.ts",
     "via": "@/app/api/jobs/estimate/route"
@@ -273,9 +277,17 @@
     "test": "tests/tenancy/admin-media.test.ts",
     "via": "@/app/api/log/propose/route"
   },
+  "lib/server/billing/entitlements.ts": {
+    "test": "tests/tenancy/admin-billing-events.test.ts",
+    "via": "@/lib/server/billing/entitlements"
+  },
   "lib/server/billing/event-store.ts": {
     "test": "tests/tenancy/admin-billing-webhook.test.ts",
     "via": "@/app/api/billing/webhook/route"
+  },
+  "lib/server/billing/sync.ts": {
+    "test": "tests/tenancy/admin-billing-events.test.ts",
+    "via": "@/app/api/jobs/billing-events/route"
   },
   "lib/server/capture-claim.ts": {
     "test": "tests/tenancy/admin-media.test.ts",

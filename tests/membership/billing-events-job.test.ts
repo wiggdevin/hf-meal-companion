@@ -140,9 +140,10 @@ describe("GET|POST /api/jobs/billing-events", () => {
     expect([hit.mock.calls, adminCalls.mock.calls]).toEqual([[], []]);
   });
 
-  it("claims and marks nothing while there is no handler", async () => {
+  it("claims nothing while a provider setting is missing", async () => {
+    vi.stubEnv("STRIPE_SECRET_KEY", "");
     for (const res of [await GET(cronReq(url, "GET", "cron-secret")), await POST(cronReq(url, "POST", "cron-secret"))]) {
-      expect([res.status, res.headers.get("cache-control"), await res.json()]).toEqual([200, "no-store", { skipped: "no_handler" }]);
+      expect([res.status, res.headers.get("cache-control")]).toEqual([500, "no-store"]);
     }
     expect(adminCalls).not.toHaveBeenCalled();
   });
