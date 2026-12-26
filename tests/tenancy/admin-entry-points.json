@@ -155,6 +155,10 @@
     "test": "tests/tenancy/admin-media.test.ts",
     "via": "@/app/api/plan/inspire/route"
   },
+  "app/api/reminders/route.ts": {
+    "test": "tests/tenancy/admin-reminders.test.ts",
+    "via": "@/app/api/reminders/route"
+  },
   "app/api/training/coach/route.ts": {
     "test": "tests/tenancy/admin-coach-notes.test.ts"
   },
@@ -459,6 +463,10 @@
   "lib/server/price-book.ts": {
     "test": "tests/tenancy/admin-price-book.test.ts",
     "via": "@/app/api/shopping/prices/route"
+  },
+  "lib/server/reminders.ts": {
+    "test": "tests/tenancy/admin-reminders.test.ts",
+    "via": "@/app/api/reminders/route"
   },
   "lib/server/stores.ts": {
     "test": "tests/tenancy/admin-stores.test.ts",
