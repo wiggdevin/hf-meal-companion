@@ -1,6 +1,7 @@
 // Sorts a support message by fixed rules. No model reads it, and nothing of it is kept or returned.
-// Only a short message that is plainly about ONE known subject gets that subject. Everything else goes to a person:
-// a rule that catches too much costs one manual reply, a rule that misses sends a standard reply to someone in need.
+// A short message gets a subject only when EVERY word of it is on the list of plain words and it is about ONE known subject.
+// Any other word sends it to a person, so a word that nobody thought of costs one manual reply instead of sending a
+// standard reply to someone in need. The lists of sensitive words only decide between `restricted` and `unknown`, and what is urgent.
 
 export const CASE_CATEGORIES = ["account_access", "billing", "cancellation", "technical", "restricted", "unknown"] as const;
 export type CaseCategory = (typeof CASE_CATEGORIES)[number];
@@ -12,16 +13,20 @@ const LONGEST_PLAIN = 600;
 
 /** Somebody may be in danger, or somebody else may be in the account. */
 const URGENT = [
-  /\b(suicid\w*|kill(ing)? myself|end(ing)? my life|self[- ]?harm\w*|hurt(ing)? myself|(want|going) to die|overdos\w*)\b/,
+  /\b(suicid\w*|(kill|cut|harm|hurt|burn|starv)\w* (my ?self|me)|end(ing)? (my life|it all)|(my )?self[- ]?harm\w*|(want|going|ready) to die|overdos\w*)\b/,
+  /\b((can'?t|cannot|can not) (go on|keep going)|no way out|(don'?t|do not|no longer) want to (be here|live|go on|wake up|exist)|hopeless\w*|worthless|no reason to live|better off without me)\b/,
+  /\b(stop|stopped|not|never|barely|cannot|unable to|\w*n'?t) (been )?eat(ing|en)?\b/,
+  /\b(not safe|unsafe|danger\w*|(hits|beats) me|poison\w*|chok(ed|ing)|unconscious|passed out|collapsed?|chest pains?|heart attack|having a stroke)\b/,
   /\b(anaphyla\w*|epi-?pens?|emergency|ambulance|hospital\w*|(can't|cannot|can not|trouble|difficulty) breath\w*)\b/,
   /\b(hacked|hijacked|stolen|data breach|leaked|unauthori[sz]ed|(someone|somebody|anyone) else)\b/,
 ];
 
 const NUMBER = String.raw`(?:\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty(?:[ -]\w+)?)`;
-/** "my 12-year-old", "14 yo", "aged nine", "I am 14", "she's 9", "just turned 13". It also takes "I am 3 days late", which costs one manual reply. */
+/** "12-year-old", "12yr old", "14 yo", "age: 13", "I am still 15", "not yet 16", "just turned 13", "born in 2014". It also takes "I am 3 days late". */
 const AGE = new RegExp([
-  String.raw`\b(?:years?|yrs?|months?|weeks?)[ -]olds?\b`, String.raw`\d ?y[ /.]?o\b`, String.raw`\b(?:aged?|ages|turn(?:s|ed|ing)?) (?:is |of )?${NUMBER}\b`,
-  String.raw`\b(?:i am|i'm|im|i was|he is|he's|she is|she's|they are|they're|who is|who's|(?:is|am|are) (?:only|just|now|almost|nearly)) (?:only |just |now |almost |nearly )?${NUMBER}\b`,
+  String.raw`(?:\b|\d)(?:years?|yrs?|months?|weeks?)[ -]?olds?\b`, String.raw`\d ?(?:y[ /.]?o|yrs?)\b`, String.raw`\byears? of age\b`, String.raw`\b(?:born|birth\w*)\b`,
+  String.raw`\b(?:age[ds]?|aging|turn(?:s|ed|ing)?)\W{0,3}(?:(?:is|of|just|only) )?${NUMBER}\b`, String.raw`\b(?:under|below|not yet|barely) ${NUMBER}\b`,
+  String.raw`\b(?:i am|i'm|im|i was)(?: (?:still|not|yet|even|only|just|now|almost|nearly|about|already|barely)){0,3} ${NUMBER}\b`,
 ].join("|"));
 
 /** Health, law, privacy, money disputes, children, and anything that names a person or a place to write to. */
@@ -36,10 +41,43 @@ const RESTRICTED = [
   /\b(delet(e|ed|ing)|eras(e|ed|ing)|remov(e|ed|ing)) (all )?(of )?(my|the|our) (\w+ )?(account|data|information|history)\b/,
   /\b(child(ren)?|kids?|sons?|daughters?|minors?|underage|teen\w*|bab(y|ies)|infants?|toddlers?|newborns?|(grand|step|god)-?(child(ren)?|sons?|daughters?)|nephews?|niece\w*|boys?|girls?|brothers?|sisters?|students?|schools?|grade|husband|wife|partner|mother|father|mom|mum|dad)\b/,
   AGE,
+  // Plain words that say something about the writer, not about the membership or the app.
+  /\b((i am|i'm|im) (so |very |just |all )?(broken|blank|slow|frozen|down|crash\w*)|(can'?t|cannot|can not) do (it|this)|my last day(?! of)|want to (end|stop|quit)( it| this)?( all)?($|[.,!?;]))/,
   /@|https?:|\bwww\.|\bpasswords? (is|was)\b/,
   // Seven digits or more: a phone, card or account number.
   /\d(?:[\s().+-]{0,3}\d){6,}/,
 ];
+
+/** Every word that an ordinary message may use. Leave out any word that can speak about a body, a mood, food, or another person. */
+const PLAIN_WORDS = new Set(`
+  a an the this that these it its my your i i'm im i've i'd i'll me we you is are was were be been am do does did done has have had having
+  can could will would should may might must can't cant cannot won't wont don't dont doesn't doesnt didn't didnt isn't wasn't haven't hasn't couldn't wouldn't
+  not no yes and or but if so because when where what which who why how much many it's that's what's where's there there's
+  to of on in at for from with without by about after before since until again still yet also only just already always never now then than as into out up off over both same other another
+  hello hi hey dear team please thanks thank kind regards sorry help need want like know tell see find get got give send sent show use using used
+  try tried trying keep keeps kept go goes went going make made ask asked say says said think look looking looks change changed update updated updating
+  time times once twice one two first last next new day days week weeks month months monthly year years yearly annual today yesterday
+  question problem issue wrong correct right missing possible able way
+
+  bill billed billing charge charged charges invoice invoices refund refunds refunded payment payments pay paid paying price prices pricing cost costs
+  receipt receipts card credit debit amount total money dollar dollars euro euros cent cents double extra tax currency
+  member membership subscription subscribed subscribe subscriber renew renews renewed renewal renewing trial free account
+  cancel cancels cancelled canceled canceling cancelling cancellation unsubscribe stop stopped stops end ends ended quit turn turned turning
+  log logged logging login sign signed signing signin password passwords locked verification code codes link links email emails reset forgot forgotten arrive arrives arrived receive received
+  app page pages screen screens button buttons sync syncs syncing synced website web site browser phone iphone android tablet computer notification notifications settings store shopping
+  crash crashes crashed crashing freeze freezes frozen froze freezing glitch glitches glitchy error errors blank buggy bug bugs broken slow
+  load loads loading loaded open opens opening opened close closes closed work works working worked save saves saving saved respond responds responding tap click press version install installed
+`.split(/\s+/).filter(Boolean));
+const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+const [DAY, YEAR] = ["(?:0?[1-9]|[12][0-9]|3[01])", "20[23][0-9]"];
+/** Amounts of money and recent dates, the only numbers an ordinary message may hold. */
+const PLAIN_NUMBERS = new RegExp([
+  String.raw`[$€£] ?\d{1,4}(?:[.,]\d{1,2})?\b`, String.raw`\b\d{1,4}(?:[.,]\d{1,2})? ?(?:[$€£]|(?:dollars?|usd|euros?|eur|cents?)\b)`,
+  String.raw`\b${DAY}(?:st|nd|rd|th)?(?: of)? ${MONTH}(?:,? ${YEAR})?\b`, String.raw`\b${MONTH} (?:${YEAR}|${DAY}(?:st|nd|rd|th)?(?:,? ${YEAR})?)\b`,
+  String.raw`\b(?:on|since|from|until) the ${DAY}(?:st|nd|rd|th)\b`, String.raw`\b${DAY}/${DAY}(?:/${YEAR})?\b`,
+].join("|"), "g");
+const onlyPlainWords = (text: string): boolean =>
+  text.replace(PLAIN_NUMBERS, " ").split(/[\s.,!?;:"()/\u2013\u2014-]+/).every((word) => word === "" || PLAIN_WORDS.has(word));
 
 const MEMBERSHIP = /\b(member|membership|subscription|subscribed|renew\w*|trial)\b/;
 const CANCEL = /\b(cancel\w*|unsubscribe|stop|end|quit|turn(ing)? off)\b/;
@@ -63,8 +101,7 @@ export function classify(message: string): Classification {
   if (URGENT.some((rule) => rule.test(text))) return { category: "restricted", priority: "urgent" };
   if (RESTRICTED.some((rule) => rule.test(text))) return { category: "restricted", priority: "normal" };
   const unknown = { category: "unknown", priority: "normal" } as const;
-  // The rules read English. Another script could say anything.
-  if (text.length > LONGEST_PLAIN || /[^\p{Script=Latin}\p{Script=Common}]/u.test(text)) return unknown;
+  if (text.length > LONGEST_PLAIN || !onlyPlainWords(text)) return unknown;
   const found = (Object.keys(SUBJECTS) as (keyof typeof SUBJECTS)[]).filter((subject) => SUBJECTS[subject](text));
   return found.length === 1 ? { category: found[0], priority: "normal" } : unknown;
 }

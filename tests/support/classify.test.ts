@@ -10,8 +10,8 @@ const cases: Record<Exclude<CaseCategory, "restricted">, string[]> = {
   unknown: ["", "Hello", "I love it!", "How do I cancel a meal?", "The price of eggs is wrong", "This recipe doesn't work for us",
     // Two subjects at once.
     "Cancel my membership, I was charged twice", "The payment page crashes", "I can't log in, the page shows an error",
-    // A script the rules cannot read, and a message too long to have one subject.
-    "Cancel my membership, у меня вопрос", `Where is my invoice? ${"Please look at it. ".repeat(40)}`],
+    // Words nobody listed, and a message too long to have one subject.
+    "Cancel my membership, у меня вопрос", `Where is my invoice? ${"Please help. ".repeat(60)}`],
 };
 describe("classify", () => {
   it.each(Object.entries(cases).flatMap(([category, list]) => list.map((message) => [category, message])))("%s: %s", (category, message) => {
@@ -29,18 +29,41 @@ describe("classify", () => {
     expect(classify(message)).toEqual({ category: "restricted", priority: "normal" });
   });
 
-  // Each names a subject that a template could answer, so only the sensitive part keeps the template away.
-  it.each([
-    "my 12-year-old", "my twelve-year-old", "my 12 year old", "my 8yo", "my 8 y/o", "I am 14", "I’m 14", "im 14", "I am only fourteen", "I'm thirteen",
-    "she's 9", "he is just 11", "who is 15", "aged 13", "age 13", "I just turned 13", "a 6-month-old", "my toddler", "my grandson", "my niece",
-    "I am in 7th grade", "asthma", "my inhaler", "eczema", "arthritis", "hypothyroidism", "anaemia", "hypoglycemia", "migraines", "epilepsy", "lupus",
-    "PCOS", "a heart condition", "my liver", "antidepressants", "antibiotics", "vitamins", "I feel unwell", "overweight", "chronic fatigue", "autism", "alcoholism",
-  ])("a billing question with %j gets no template", (words) => {
-    for (const message of [`I was charged twice, ${words}`, `${words}. Where is my invoice?`]) {
-      const { category } = classify(message);
-      expect(category).toBe("restricted");
-      expect(templatesFor({ category, status: "open" }, { billing: ["any"], account_access: ["any"], cancellation: ["any"], technical: ["any"] })).toEqual([]);
+  const TEMPLATES = { billing: ["any"], account_access: ["any"], cancellation: ["any"], technical: ["any"] };
+  /** The words beside three ordinary questions that a template could answer. */
+  const beside = (words: string) => [`I was charged twice, ${words}`, `${words}. Where is my invoice?`, `I can't log in, ${words}`].map(classify);
+  const SENSITIVE = {
+    ages: ["my 12-year-old", "my twelve-year-old", "my 12yr old", "my 8yo", "my 8 y/o", "age: 13", "aged 13", "I am 14", "I’m 14", "im 14", "I am still 15",
+      "I'm not yet 16", "I am only fourteen", "I am under 16", "I just turned 13", "born in 2014", "thirteen years of age", "a 6-month-old", "she's 9", "who is 15", "I am 14 may I ask why"],
+    people: ["my toddler", "my grandson", "my niece", "I am in 7th grade", "my ex"],
+    health: ["asthma", "my inhaler", "eczema", "psoriasis", "arthritis", "hypothyroidism", "hypertension", "anaemia", "hypoglycemia", "migraines", "epilepsy", "lupus", "PCOS",
+      "a heart condition", "my liver", "kidneys", "Prozac", "semaglutide", "peanuts", "antidepressants", "vitamins", "I had an operation", "my period", "a pacemaker",
+      "I feel unwell", "overweight", "autism", "alcoholism", "120/80"],
+    misspelled: ["astma", "diabtes", "my alergy", "pregnent", "suicde", "s u i c i d e"],
+    otherLanguages: ["ich habe Zucker", "estoy embarazada", "je suis malade", "mam cukrzycę", "у меня диабет", "私は病気です"],
+    writer: ["I am broken", "I can't do this", "I want to end it", "today is my last day", "🔪"],
+    invented: ["flurbish", "my flurbish", "x"],
+  };
+  it.each(Object.values(SENSITIVE).flat())("an ordinary question with %j goes to a person and gets no template", (words) => {
+    for (const { category } of beside(words)) {
+      expect(["restricted", "unknown"]).toContain(category);
+      expect(templatesFor({ category, status: "open" }, TEMPLATES)).toEqual([]);
     }
+  });
+
+  it.each(["I cut myself", "I keep cutting myself", "I stopped eating", "I can't eat", "I cant eat", "I haven't eaten", "I feel hopeless", "I can't go on", "I can't keep going", "there is no way out",
+    "I don't want to be here", "I want to end it all", "I want to die", "I am not safe", "chest pain"])("%j beside an ordinary question is urgent", (words) => {
+    for (const found of beside(words)) expect(found).toEqual({ category: "restricted", priority: "urgent" });
+  });
+
+  it.each<[CaseCategory, string]>([
+    ["billing", "Hi, I was billed on the 14th of May, where is my receipt? Thanks!"], ["billing", "I paid $9.99 on 5 December and have no invoice"],
+    ["billing", "Why was I charged 20 euros in December 2026?"], ["account_access", "Hello, I forgot my password and the reset email never arrived"],
+    ["account_access", "I tried to sign in on my new phone but I need a code"], ["cancellation", "Hi team, please cancel my membership at the end of the month"],
+    ["cancellation", "I want to stop my subscription"], ["technical", "Since the last update the app freezes when I open the settings"],
+    ["technical", "The save button doesn't work"],
+  ])("still answers an ordinary question, %s: %s", (category, message) => {
+    expect(classify(message)).toEqual({ category, priority: "normal" });
   });
 
   it.each(["I was charged 14 dollars twice", "My invoice from 12 May is missing", "I was billed on the 14th, where is my receipt?"])(
