@@ -900,7 +900,7 @@ ping that does not land costs the next tap the cold start it would have paid any
 | `/api/log/propose` | JWT | 8 KB (refs only) | 30/day soft, 100 hard | input hash | daily spend cap from `ai_calls` |
 | `/api/log/commit` | JWT | 64 KB | 60/min/user | `entry_id` | rejects stale revisions |
 | `/api/health/ingest` | per-source token (hash in `health_sources`), revocable | 2 MB | 30/hour/source | `payload_hash` + `dedupe_key` | privileged boundary (§2.2); Shortcuts cannot sign, so a 10-minute timestamp replay window applies |
-| `/api/health/oura/callback` | OAuth2 `state`, confidential client | — | — | — | tokens encrypted at rest (§5.2) |
+| `/api/health/oura/callback` | session + its OAuth2 `state`, confidential client | — | — | — | tokens encrypted at rest (§5.2) |
 | `/api/coach`, `/api/export` | JWT | 16 KB | 60/day and 10/hour per user | — | user-scoped reads |
 | `/api/mcp` | per-user token in `api_tokens` | 64 KB | 60/min/token | `op_id` | privileged boundary (§2.2); scopes enforced |
 | `/api/timings` | JWT | 8 KB | 60/min/user | — | `user_id` from the session, never the body; insert-only, answers 202 whatever the insert does (§4.7) |
