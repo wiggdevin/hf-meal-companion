@@ -44,7 +44,7 @@ const handlers = routeFiles.flatMap((file) => {
 const cookieHandlers = handlers.filter((h) => !(h.file in NOT_COOKIE));
 const context = { params: Promise.resolve(new Proxy({}, { get: () => A })) };
 const FLAGS = { COACH_ENABLED: "1", HEALTH_INGEST_ENABLED: "1", FEATURE_SCAN: "1",
-  TASTE_CHIPS_ENABLED: "1", RECIPE_PLANNING_USER_IDS: "*", CONDITION_PACKS_ENABLED: "1", ACCOUNT_DELETION_ENABLED: "1" };
+  TASTE_CHIPS_ENABLED: "1", RECIPE_PLANNING_USER_IDS: "*", CONDITION_PACKS_ENABLED: "1", ACCOUNT_DELETION_ENABLED: "1", CHEF_PARTNERS_ENABLED: "1" };
 async function call(file: string, method: string, headers: Record<string, string>): Promise<Response> {
   const mod = await import(/* @vite-ignore */ path.join(ROOT, file)) as Record<string, unknown>;
   const url = `https://app.test/${file.replace(/^app\//, "").replace(/\/route\.ts$/, "")}?date=2026-10-11`;
