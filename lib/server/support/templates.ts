@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import type { AnswerableCategory, CaseTemplates } from "@/lib/server/support/restricted";
 
 /**
@@ -32,18 +33,34 @@ export const REPLY_TEMPLATES: Readonly<Record<string, ReplyTemplate>> = {
     "If the problem is still there, please write to us again and tell us which page you were on, what you tapped and what you saw, and which phone or browser you use.") },
 };
 
-/** The template behind a reference, only when the owner has approved it. */
-export function approvedTemplate(ref: string, env: Readonly<Record<string, string | undefined>> = process.env): ReplyTemplate | null {
+type Env = Readonly<Record<string, string | undefined>>;
+/** What the person who approves a reply gets to see: the exact words, and the hash that a reply has to name. */
+export type TemplateText = ReplyTemplate & { ref: string; revision: number; hash: string };
+
+const nameOf = (ref: string): string => ref.slice(0, ref.lastIndexOf(".v"));
+const revisionOf = (ref: string): number => Number(ref.slice(ref.lastIndexOf(".v") + 2));
+/** Covers everything that the person who wrote to us will read. */
+export const templateHash = ({ category, subject, text }: ReplyTemplate): string =>
+  createHash("sha256").update(JSON.stringify([category, subject, text])).digest("hex");
+
+/** The templates that the owner has approved, with their texts. Of two approved revisions only the newest counts. */
+export function approvedTexts(env: Env = process.env, templates: Readonly<Record<string, ReplyTemplate>> = REPLY_TEMPLATES): TemplateText[] {
   const approved = (env.SUPPORT_REPLY_TEMPLATES ?? "").split(",").map((name) => name.trim());
-  return approved.includes(ref) && Object.hasOwn(REPLY_TEMPLATES, ref) ? REPLY_TEMPLATES[ref]! : null;
+  const refs = Object.keys(templates).filter((ref) => approved.includes(ref));
+  return refs.filter((ref) => !refs.some((other) => nameOf(other) === nameOf(ref) && revisionOf(other) > revisionOf(ref)))
+    .map((ref) => {
+      const { category, subject, text } = templates[ref]!;
+      return { ref, revision: revisionOf(ref), category, subject, text, hash: templateHash({ category, subject, text }) };
+    });
 }
 
+/** The text behind a reference, only while it is approved and the newest one. */
+export const approvedTemplate = (ref: string, env: Env = process.env): TemplateText | null =>
+  approvedTexts(env).find((template) => template.ref === ref) ?? null;
+
 /** The approved references for each category. Empty until the owner has approved one. */
-export function approvedTemplates(env: Readonly<Record<string, string | undefined>> = process.env): CaseTemplates {
+export function approvedTemplates(env: Env = process.env): CaseTemplates {
   const byCategory: Partial<Record<AnswerableCategory, string[]>> = {};
-  for (const ref of Object.keys(REPLY_TEMPLATES)) {
-    const template = approvedTemplate(ref, env);
-    if (template) (byCategory[template.category] ??= []).push(ref);
-  }
+  for (const { category, ref } of approvedTexts(env)) (byCategory[category] ??= []).push(ref);
   return byCategory;
 }

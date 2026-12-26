@@ -7,8 +7,8 @@ import { isSuppressed } from "@/lib/server/delivery/suppression";
 import { approvedTemplate, type ReplyTemplate } from "@/lib/server/support/templates";
 
 /**
- * Answers one support case with one approved template. The caller names the case, the revision that was approved and the
- * template, never a recipient or a word of the text, and learns neither. The database keeps one row for each reply
+ * Answers one support case with one approved template. The caller names the case, the revision that was approved, the
+ * template and the hash of its text, never a recipient or a word of the text, and learns neither. The database keeps one row for each reply
  * (`support_claim_reply`), so a repeated or overlapping request never starts a second email.
  */
 
@@ -18,6 +18,8 @@ export const replyRequestSchema = z.strictObject({
   version: z.literal(1),
   revision: z.int().min(1).max(1_000_000_000),
   templateRef: z.string().min(1).max(64),
+  /** The hash of the text that was approved, from the list of templates. */
+  templateHash: z.string().regex(/^[0-9a-f]{64}$/),
   operationKey: z.string().regex(OPERATION_KEY),
 });
 export type ReplyRequest = z.infer<typeof replyRequestSchema>;
@@ -70,6 +72,7 @@ export async function replyToCase(admin: SupabaseClient, sender: EmailSender | n
   const { revision, templateRef, operationKey } = request;
   const template = approvedTemplate(templateRef);
   if (!template) throw REFUSALS.not_allowed!();
+  if (template.hash !== request.templateHash) throw new HttpError(409, "template_changed", "The text of this template has changed since this reply was approved.");
   if (!sender) throw new HttpError(503, "email_off", "Email is not set up.");
 
   const { data, error } = await admin.rpc("support_claim_reply", {

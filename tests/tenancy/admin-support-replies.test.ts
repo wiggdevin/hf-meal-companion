@@ -12,6 +12,7 @@ vi.mock("@/lib/server/delivery/resend", () => ({ resendSender: () => ({
 import { GET as READ, POST as REPLY } from "@/app/api/ops/v1/cases/[ref]/reply/route";
 import { GET as CASES } from "@/app/api/ops/v1/cases/route";
 import { addressHash, suppress } from "@/lib/server/delivery/suppression";
+import { REPLY_TEMPLATES, templateHash } from "@/lib/server/support/templates";
 
 const [READ_KEY, REPLY_KEY] = ["r".repeat(48), "w".repeat(48)];
 describe.skipIf(!LOCAL_READY)("support replies (canary)", () => {
@@ -37,7 +38,8 @@ describe.skipIf(!LOCAL_READY)("support replies (canary)", () => {
     for (const secret of [c.a.id, c.b.id, mailOf(c.a.id), "canary words"]) expect(text).not.toContain(secret);
     return [res.status, JSON.parse(text)] as const;
   };
-  const request = (id: string, revision = 1) => ({ version: 1, revision, templateRef: "billing_overview.v1", operationKey: `op:${id}` });
+  const request = (id: string, revision = 1) => ({ version: 1, revision, templateRef: "billing_overview.v1",
+    templateHash: templateHash(REPLY_TEMPLATES["billing_overview.v1"]!), operationKey: `op:${id}` });
   /** The case as the operations API lists it. */
   const listed = async (id: string) => {
     for (let cursor = ""; ;) {
