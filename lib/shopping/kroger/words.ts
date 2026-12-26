@@ -11,9 +11,9 @@ export function stem(word: string): string {
 const set = (words: string) => new Set(words.split(/\s+/).filter(Boolean).map(stem));
 const table = (rows: Readonly<Record<string, string>>): ReadonlyMap<string, ReadonlySet<string>> => new Map(Object.entries(rows).map(([k, v]) => [stem(k), set(v)]));
 
-/** What a list or a label says the food is free of, always in the same words. */
+/** What a list or a label says the food is free of, always in the same words. "Non-dairy" is not one: such a creamer often holds casein, which is milk. */
 const CLAIMS: readonly (readonly [RegExp, string])[] = [
-  [/\bgf\b/g, "gluten free"], [/\bnon ?dairy\b/g, "dairy free"], [/\bnon ?fat\b/g, "nonfat"], [/\bnot from concentrate\b/g, " "],
+  [/\bgf\b/g, "gluten free"], [/\bnon ?fat\b/g, "nonfat"], [/\bnot from concentrate\b/g, " "],
   [/\b(?:no|without|zero) (?:added |extra )?(?:salt|sodium)(?: added)?\b|\b(?:salt|sodium) free\b/g, "unsalted"], [/\b(?:no|without|zero) (?:added |extra )?sugars?(?: added)?\b|\bunsweet\b/g, "unsweetened"],
   [/\b(?:(?:very|extra) )?(?:low|lower|less|reduced) (?:in )?(?:sodium|salt)\b|\bli(?:ght|te) sodium\b/g, "lowsodium"],
   [/\b(?:without|no) (gluten|dairy|lactose)\b/g, "$1 free"], [/\b(?:without|no) (wheat|soy|egg|nut|grain)s?\b(?! (?:butter|milk|flour|white|yolk|roll|bread|sauce))/g, "$1 free"],

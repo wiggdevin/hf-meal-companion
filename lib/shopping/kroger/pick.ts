@@ -10,8 +10,8 @@ export type KrogerProduct = {
   /** Dollars. `sale` is set only while a lower price runs. */
   regular: number; sale: number | null; inStock: boolean;
 };
-export type FoodVerdict = "allowed" | "unverified" | "doubtful" | "blocked";
-/** `doubtful`: unverified, and its name says it usually holds what the rules leave out. It is taken when the shelf has no other. `loose`: one plain fruit or vegetable from the produce shelf, so its name says all that is in it. */
+export type FoodVerdict = "allowed" | "likely" | "unverified" | "doubtful" | "blocked";
+/** `doubtful`: unverified, and it usually holds what the rules leave out. It is taken when the shelf has no other. `likely`: unverified, and its name says that it does not hold it. `loose`: one plain fruit or vegetable from the produce shelf, so its name says all that is in it. */
 export type Judge = (product: KrogerProduct, loose: boolean) => FoodVerdict;
 /** `guess`: the pack's size could not be compared with what the list needs, so the person looks at the amount. `need`: what the list needs of this product. */
 export type Found = { product: KrogerProduct; quantity: number; guess: boolean; need: Amount | null; verdict: "allowed" | "unverified" };
@@ -84,7 +84,10 @@ export function findProduct(food: string, need: Amount | null, aisle: Aisle, pro
     return [{ product, verdict, as, far, ...packs, fits: need ? packs.fits : !bottled, guess: packs.guess || dry === null || grounds || heavy, need: own, cost: packs.wanted * priceOf(product), pack, home: !shelf || product.categories.some((c) => shelf.test(c)) }];
   });
   const only = <T,>(list: readonly T[], keep: (row: T) => boolean) => { const kept = list.filter(keep); return kept.length ? kept : list; };
-  const home = only(only(only(only(rows, (r) => r.as), (r) => r.verdict !== "doubtful"), (r) => r.verdict === "allowed"), (r) => want.keeping !== null || r.home), near = Math.min(...home.map((r) => r.far));
+  const fitting = only(rows, (r) => r.as), cleared = fitting.filter((r) => r.verdict === "allowed");
+  // Where one flour has gluten, the next one has it too, unless it says that it does not.
+  const likely = fitting.some((r) => r.verdict === "doubtful") ? only(only(fitting, (r) => r.verdict !== "doubtful"), (r) => r.verdict === "likely") : fitting;
+  const home = only(cleared.length ? cleared : likely, (r) => want.keeping !== null || r.home), near = Math.min(...home.map((r) => r.far));
   let left = only(only(home.filter((r) => r.far === near), (r) => r.wanted <= QUANTITY_MAX), (r) => r.fits);
   if (!need) {
     // With no amount to go by, a single-serving pack is not the week's food.

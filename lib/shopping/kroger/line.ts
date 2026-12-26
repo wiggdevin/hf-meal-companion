@@ -3,7 +3,7 @@ import { FOOD_DB } from "@/lib/food-db";
 import { isHousehold } from "@/lib/foods/aisle";
 import type { Amount } from "@/lib/shopping/kroger/amounts";
 import { purposesOf, withoutPurpose } from "@/lib/shopping/kroger/ask";
-import { readTyped } from "@/lib/shopping/kroger/typed";
+import { readTyped, shopAisle } from "@/lib/shopping/kroger/typed";
 import { hasOwnWords, isShelfWord, unknownWords } from "@/lib/shopping/kroger/words";
 
 const letters = (text: string) => text.normalize("NFD").replace(/[̀-ͯ®™©'’]/g, "").toLowerCase().replace(/\bw\/o\b/g, "without").replace(/\bw\//g, "with ").replace(/&/g, " and ").replace(/\s+/g, " ").trim();
@@ -16,9 +16,11 @@ const CLAIM = "gluten|dairy|lactose|wheat|soy|egg|nut|grain", NONE = "(?:no|with
 /** What people say with "no", and a label says in one word. */
 const HARMLESS: readonly (readonly [RegExp, string])[] = [
   [new RegExp(`\\b${NONE} (?:added |extra )?salt(?: added)?\\b|\\bsalt[- ]free\\b`, "g"), "unsalted"], [new RegExp(`\\b${NONE} (?:added |extra )?sugars?(?: added)?\\b`, "g"), "unsweetened"],
-  [new RegExp(`\\b${NONE} skin\\b`, "g"), "skinless"], [new RegExp(`\\b${NONE} bones?\\b`, "g"), "boneless"], [new RegExp(`\\b${NONE} (?:seeds?|pits?)\\b`, "g"), "seedless"],
+  [new RegExp(`\\b${NONE} skin\\b`, "g"), "skinless"], [new RegExp(`\\b${NONE} bones?\\b`, "g"), "boneless"],
   [/\bplease\b|\bpls\b|\bthanks?(?: you)?\b|\bon sale\b/g, " "], [/(\d) ?percent\b/g, "$1%"], [/\bnon[- ]?dairy\b/g, "dairy free"], [/\b(?:non|no)[- ]?fat\b/g, "nonfat"], [new RegExp(`\\b${NONE} (${CLAIM})s?\\s*(\\)?)$`), "$1 free$2"],
 ];
+/** Only of fruit and vegetables: "Rye bread (no seeds)" can be about sesame. */
+const SEEDLESS = new RegExp(`\\b${NONE} (?:seeds?|pits?)\\b`, "g");
 /** Of these the label says it too, and the pick looks for it there. */
 const WISHES = /\bnon[- ]?gmo\b|\bnot from concentrate\b/g;
 /** With one of these words a line can mean the opposite of what it names: "Noodles (egg allergy)", "anything but almond". */
@@ -28,7 +30,7 @@ const FREE = /([a-z]+)[- ]free\b(?! range)/g, CLAIMS = new RegExp(`^(?:${CLAIM}|
 const GLUTEN = /(?<!wheat )\bgluten\b(?! ?-?free)/;
 /** A diet that someone has, said about the person and not about the food: "for my vegan friend". */
 const DIET = /\bfor\b.*\b(?:vegan|vegetarian|pescatarian|kosher|halal|keto|paleo|low[- ]carb|low[- ]sodium)\b/;
-const FOR_CLAIM = new RegExp(`\\b(?:${CLAIM})\\b(?! ?-?free)`), BARE = new RegExp(`^(?:${CLAIM}|peanut|milk|sesame|fish|shellfish|almond|cashew)s?$`);
+const FOR_CLAIM = new RegExp(`\\b(?:${CLAIM})\\b(?! ?-?free)`), BARE = new RegExp(`^(?:${CLAIM}|(?:tree |pea|wal|hazel)nut|milk|whey|casein|sesame(?: seed)?|fish|shellfish|shrimp|crab|almond|cashew|pecan|pistachio|coconut|corn|oat|rye|barley|mustard)s?$`);
 /** The app cannot tell what the line leaves out, so nothing is picked for it. */
 function isUnclear(text: string, offered: boolean): boolean {
   if (CAREFUL.test(text.replace(WISHES, " ")) || GLUTEN.test(text) || DIET.test(text) || purposesOf(text).some((why) => FOR_CLAIM.test(why))) return true;
@@ -42,8 +44,8 @@ function isUnclear(text: string, offered: boolean): boolean {
     // "Egg and gluten free", "nut/dairy free": free of both, and only one of them stands next to the word. "Milk, lactose free" is milk.
     if (!CLAIMS.test(of) || /(?<!free)(?: and| or|\/|\+)$/.test(before) || (before.endsWith(",") && /^[a-z]/.test(after) && BARE.test(before.slice(0, -1).split(/[(,;]/).at(-1)?.trim() ?? ""))) return true;
   }
-  // "Noodles (gluten free, egg)": with egg, or free of it?
-  return free && [...text.matchAll(/\(([^)]*)\)?/g)].some(([, note]) => note.split(/[,;]/).some((part) => FOR_CLAIM.test(part) && BARE.test(part.trim())));
+  // "Noodles (gluten free, egg)", "Granola, peanuts, gluten free": with it, or free of it?
+  return free && text.split(/[,;()]/).slice(1).some((part) => BARE.test(part.trim()));
 }
 /** The note the app writes: "About 2.5 lb cooked · 5 meals". Any other one is the person's. */
 const APP_NOTE = /^(?:about [\d.]+(?: ?[a-z]+)?(?: cooked)?(?: \+ [\d.]+(?: ?[a-z]+)?(?: cooked)?)*(?: · )?)?(?:\d+ meals?)?$/i;
@@ -68,7 +70,7 @@ export function readLine(line: { name: string; note: string | null }, offered: b
   // A food table says how the food was cooked: "without salt". On a person's own line it is a wish.
   const bundled = isBundled(line.name) && !more, read = bundled || (offered && !more) ? typed.replace(/,? with(?:out)? salt\b(?: added)?/gi, "") : typed;
   if (bundled) return { name: read, amount, sure: true, unread, own: false };
-  const whole = HARMLESS.reduce((t, [from, to]) => t.replace(from, to), letters(`${read}${more}`));
+  const written = letters(`${read}${more}`), whole = HARMLESS.reduce((t, [from, to]) => t.replace(from, to), shopAisle(read) === "produce" ? written.replace(SEEDLESS, "seedless") : written);
   if (isUnclear(whole, offered && !more)) return null;
   const text = withoutPurpose(whole).replace(/\s+/g, " ").trim();
   // "Nuts" on the list can be any of them.

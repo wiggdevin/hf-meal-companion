@@ -154,6 +154,12 @@ describe("what the person must look at", () => {
     m.read.mockResolvedValue(basket([KALE])); m.again({ lines: [shopLine({ name: "Kale" })] }); await settle(); await act(async () => { go(SIGN_IN); });
     expect([m.read.mock.calls.length, m.leave.mock.calls, button("Add 1 food to my cart").disabled]).toEqual([2, [], false]);
   });
+  it("forgets what was ticked for another list or store, and keeps out what was taken out", async () => {
+    const ticked = (food: string) => screen.getByRole("checkbox", { name: new RegExp(`^Kroger ${food}`) }).getAttribute("aria-checked"), m = await mount(basket([KALE, EGGS, OATS])); await tap(/^See what we picked/);
+    for (const food of ["Eggs", "Oats"]) fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(`^Kroger ${food}`) })); expect([ticked("Kale"), ticked("Eggs"), ticked("Oats")]).toEqual(["true", "false", "true"]);
+    m.again({ lines: [shopLine({ name: "Kale" }), shopLine({ name: "Eggs" }), shopLine({ name: "Oats", note: "2 lb" })] }); await settle();
+    if (button(/^See what we picked/).getAttribute("aria-expanded") === "false") await tap(/^See what we picked/); expect([ticked("Kale"), ticked("Eggs"), ticked("Oats")]).toEqual(["true", "false", "false"]);
+  });
   it("forgets a problem and a sign-in when the person goes back to the store step and comes again", async () => {
     let go: (url: string) => void = () => {}; const at = { lat: 39.74, lon: -104.98 }, near: PlaceStore = { id: "n/2", name: "King Soopers", ...at, distanceM: 0, full: true }, home = storeOf("King Soopers");
     const m = await mount(basket([KALE]), { stores: [home], places: { geocode: async () => ({ status: "ok", place: { ...at, label: "Denver" } }), stores: async () => ({ status: "ok", stores: [near] }), locate: async () => at } });

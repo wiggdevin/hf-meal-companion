@@ -18,7 +18,7 @@ import { avoidedOn, avoidWords, searchTerms } from "@/lib/shopping/kroger/words"
 import { askedOf } from "@/lib/shopping/product-verdict";
 import { hasActiveRules, isOfferedLine, shoppingRuleMark, type ShoppingRuleContext } from "@/lib/shopping/rule-marks";
 import { netGrams } from "@/lib/shopping/shared";
-import { leftOutByName } from "@/lib/shopping/title-verdict";
+import { byItsName } from "@/lib/shopping/title-verdict";
 import type { ShoppingLine } from "@/lib/shopping/types";
 
 const AT_ONCE = 6;
@@ -27,7 +27,7 @@ const AT_ONCE = 6;
  * The verdict on one product for one food. Kroger sends no ingredients, so for a person with food rules a packaged food is
  * unverified. Only one plain fruit or vegetable from the produce shelf can be cleared, by the rule for plain foods. What a label names is blocked.
  * For a person who only avoids foods, a plain food is allowed, and one that can hold an avoided food without saying it is unverified.
- * "Doubtful" is what usually holds a food that the rules leave out, though its name does not say so: spaghetti, without gluten. It comes last.
+ * Of the unverified ones, "doubtful" usually holds a food that the rules leave out, like spaghetti without gluten, and "likely" says that it does not.
  */
 export function productJudge(context: ShoppingRuleContext): (food: string) => Judge {
   const { profile, avoid, evidence } = context;
@@ -40,15 +40,16 @@ export function productJudge(context: ShoppingRuleContext): (food: string) => Ju
     foodRefId: null, allergenTags: null, category: null, onEatsList: false, onAvoidList, rowRead: true, packaged,
     foodName, foodBrand, preferenceFlags: evidence.preferenceFlags, profileRules: profile.profileRules, facetAction: "exclude",
   }).verdict;
-  const rules = askedOf(context), out = new Map<string, boolean>();
-  const usually = (title: string) => out.get(title) ?? out.set(title, leftOutByName(title, title, rules)).get(title)!;
+  // The names on the Avoid list are looked for with `avoidedOn`, which reads "almond milk" better.
+  const rules = askedOf({ ...context, avoid: { refIds: new Set(), names: new Set(), foodDbIds: new Set() } }), seen = new Map<string, FoodVerdict>(), known = { out: "doubtful", clear: "likely", open: "unverified" } as const;
+  const usually = (title: string) => seen.get(title) ?? seen.set(title, known[byItsName(title, rules)]).get(title)!;
   return (food) => {
     const name = searchTerms(food).at(-1);
     return (product, loose) => {
-      const named = avoidedOn(product.name, avoided), rule = verdict(product.name, product.brand, true, named === "named");
-      if (rule === "allowed") return named === "maybe" || (avoids && mayHold(product, avoided, names)) ? "unverified" : rule;
-      const plain = rule === "unverified" && named === null && loose && name ? verdict(name, null, false, false) : rule;
-      return plain === "unverified" && usually(product.name) ? "doubtful" : plain;
+      const hits = [product.name, product.brand ?? ""].map((said) => avoidedOn(said, avoided)), named = hits.includes("named") ? "named" : hits.includes("maybe") ? "maybe" : null;
+      const rule = verdict(product.name, product.brand, true, named === "named"), plain = rule === "unverified" && named === null && loose && name ? verdict(name, null, false, false) : rule;
+      if (plain === "allowed") return named === "maybe" || (avoids && mayHold(product, avoided, names)) ? "unverified" : plain;
+      return plain === "unverified" ? usually(product.name) : plain;
     };
   };
 }

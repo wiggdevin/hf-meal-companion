@@ -24,7 +24,11 @@ export function useKrogerCart(account: AccountHandle, at: BasketAsk | null, list
   const { periodId, lat, lon } = at ?? { periodId: null, lat: 0, lon: 0 }, asked = JSON.stringify([periodId, lat, lon, round, list]);
   // Every visit to the cart is a new one, also to the same store: what was read or sent for the last one is not for this one.
   const [visit, setVisit] = useState({ asked, key: 0 }), { key } = visit;
-  if (visit.asked !== asked) setVisit({ asked, key: key + 1 });
+  if (visit.asked !== asked) {
+    setVisit({ asked, key: key + 1 });
+    // What the person ticked after a look at the label was ticked for that cart. What they took out stays out.
+    setChoice((cur) => new Map([...cur].filter(([, on]) => !on)));
+  }
   const [trip, setTrip] = useState<{ key: number; at: "asking" | "left" } | null>(null), leaving = trip?.key === key, left = leaving && trip.at === "left";
   const [failed, setFailed] = useState<{ key: number; why: string } | null>(null), problem = failed?.key === key ? failed.why : null;
   const shown = useRef<number | null>(null), readAt = useRef(0), away = useRef(false);

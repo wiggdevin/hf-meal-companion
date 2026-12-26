@@ -16,6 +16,7 @@ import { GET as CALLBACK } from "@/app/api/shopping/kroger/callback/route";
 import { POST as START } from "@/app/api/shopping/kroger/start/route";
 import { forgetAppToken, krogerConfig } from "@/lib/server/kroger";
 import { openCart, rememberFor, sealCart } from "@/lib/server/kroger-state";
+import { productJudge } from "@/lib/server/kroger-basket";
 import { resetRateLimits } from "@/lib/server/ratelimit";
 
 /** Grams, from the app's food table. */
@@ -123,6 +124,27 @@ describe("the basket", () => {
       "soy sauce": [product("0000000000083", "Kikkoman Soy Sauce", 2, groceries)], "rice cakes": [product("0000000000084", "Quaker Lightly Salted Rice Cakes", 2, groceries)] };
     const seen = async () => { const [, body] = await ask(); return [body.items.map((i: { product: string; check: boolean }) => [i.product, i.check]), body.leftOut, body.missing]; };
     expect(await seen()).toEqual([[["Barilla Gluten Free Spaghetti Pasta", true], ["Kikkoman Soy Sauce", true], ["Quaker Lightly Salted Rice Cakes", true]], [], []]);
+    // A flour with a name the app does not know is still flour.
+    m.snapshot = list([line("Flour")]); shelf = { flour: [product("0000000000085", "Kroger All Purpose Flour", 2, groceries), product("0000000000086", "Caputo 00 Flour", 6, groceries), product("0000000000087", "King Arthur Gluten Free Measure for Measure Flour", 9, groceries)] };
+    expect((await seen())[0]).toEqual([["King Arthur Gluten Free Measure for Measure Flour", true]]);
+    m.context = { ...context(), evidence: { status: "ready", preferenceFlags: ["low_fodmap"], facts: new Map() } }; m.snapshot = list([line("Chili")]);
+    shelf = { chili: [product("0000000000088", "Kroger Chili No Beans", 2, groceries), product("0000000000089", "Stagg Classic Chili with Beans", 1.5, groceries), product("0000000000090", "Chunky Chili", 3, groceries)] };
+    expect((await seen())[0]).toEqual([["Kroger Chili No Beans", true]]);
+    const milk = context({ avoid_allergens: ["gluten"], conditions: [] }, { avoidNames: ["milk"] }); m.context = { ...milk, avoid: { ...milk.avoid!, said: ["Milk, whole"] } }; m.snapshot = list([line("Almond milk")]);
+    shelf = { "almond milk": [product("0000000000093", "Unsweetened Almond Milk", 2.5, { categories: ["Dairy"] }), product("0000000000094", "Original Almondmilk", 4, { categories: ["Dairy"] })] };
+    expect((await seen())[0]).toEqual([["Unsweetened Almond Milk", true]]);
+  });
+  it("does not take non-dairy for dairy free on a label: such a creamer can hold casein", async () => {
+    const at = { categories: ["Dairy"] }, creamer = async (name: string, ...labels: object[]) => { m.snapshot = list([line(name)]); shelf = { "dairy free creamer": labels }; const [, body] = await ask(); return [body.items.map((i: { product: string }) => i.product), body.notAsked]; };
+    const non = product("0000000000091", "Original Non-Dairy Creamer", 2, at), free = product("0000000000092", "Dairy Free Creamer", 5, at);
+    expect([await creamer("Dairy free creamer", non, free), await creamer("Non-dairy creamer", non, free), await creamer("Dairy free creamer", non)])
+      .toEqual([[["Dairy Free Creamer"], []], [["Dairy Free Creamer"], []], [[], ["Dairy free creamer"]]]);
+  });
+  it("checks plain fruit and vegetables against the Avoid list too when there is an allergy, and the brand of every product", () => {
+    const judged = (avoidNames: string[], over: object, loose: boolean, allergens = ["milk"]) => { const read = context({ avoid_allergens: allergens, conditions: [] }, { avoidNames });
+      return productJudge({ ...read, avoid: { ...read.avoid!, said: avoidNames } })("Kale")({ upc: "1", name: "Kale Bunch", brand: null, size: "1 lb", categories: ["Produce"], regular: 1, sale: null, inStock: true, ...over }, loose); };
+    expect([judged([], {}, true), judged(["Shrimp"], {}, true), judged(["Lectins"], {}, true), judged(["Leafy greens"], {}, true)]).toEqual(["allowed", "allowed", "unverified", expect.not.stringMatching("allowed")]);
+    expect([judged(["Fairlife"], { name: "Ultra Filtered Milk", brand: "Fairlife", categories: ["Dairy"] }, false, []), judged(["Mushrooms"], { name: "Gala Apples", brand: "Mushroom Farms" }, true)]).toEqual(["blocked", "blocked"]);
   });
   it("weighs dry beans dry when two lines end at one bag", async () => {
     m.snapshot = list([line("Lentils", { note: "About 2 lb cooked · 5 meals" }), line("Lentils, cooked", { note: "About 2 lb cooked · 5 meals" })]);
