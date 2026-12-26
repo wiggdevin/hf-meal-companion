@@ -222,6 +222,11 @@ describe("POST /api/ops/v1/cases/:ref/reply", () => {
     world({ settle: null });
     expect(await outcome(await post())).toEqual([200, "sent"]);
   });
+
+  it.each([[1, "failed"], [2, "unknown"]])("says after attempt %i without an email, with the account deleted, that the reply is %s", async (attempts, state) => {
+    world({ user: null, settle: null, claim: { attempts } });
+    expect([await outcome(await post()), mail.mock.calls.length]).toEqual([[200, state], 0]);
+  });
 });
 
 describe("GET /api/ops/v1/cases/:ref/reply", () => {

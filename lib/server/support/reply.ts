@@ -112,8 +112,11 @@ export async function replyToCase(admin: SupabaseClient, sender: EmailSender | n
   });
   // The email may be out. The same request finds the row again, and the provider knows the id.
   if (settled.error) throw unavailable("write", settled.error.code);
-  // Null: the account was deleted in the meantime, and the reply with it.
-  return summary((settled.data as ReplyState | null) ?? result.state);
+  if (settled.data) return summary(settled.data as ReplyState);
+  // The account was deleted in the meantime, and the reply with it. The rule of support_settle_reply holds here too: an
+  // earlier attempt may have sent the email.
+  const ended = result.state === "failed" || result.state === "suppressed";
+  return summary(ended && claim.attempts > 1 ? "unknown" : result.state);
 }
 
 /** What became of a reply, or null when there is none with this key for the case. Sends and changes nothing. */
