@@ -46,8 +46,8 @@ it("inserts via admin client with redacted log and defaults null optional fields
   expect(insert).toHaveBeenCalledWith({ user_id: USER, message: message.trim(), screen: "/foods", app_build: "abc123" });
   const [prefix, line] = info.mock.calls[0] as [string, string];
   expect([info.mock.calls.length, prefix, JSON.parse(line)])
-    .toEqual([1, FEEDBACK_LOG_PREFIX, { userId: USER, length: message.trim().length, screen: true }]);
-  expect(line).not.toContain("swap sheet");
+    .toEqual([1, FEEDBACK_LOG_PREFIX, { length: message.trim().length }]);
+  for (const secret of [USER, "userId", "/foods", "screen", "swap sheet"]) expect(line).not.toContain(secret);
   await post({ message: "hello", screen: null });
   expect(insert).toHaveBeenLastCalledWith({ user_id: USER, message: "hello", screen: null, app_build: null });
 });

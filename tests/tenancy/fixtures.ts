@@ -9,9 +9,9 @@ type Def = (table: string) => Builder;
 
 const [admin, uid, hex] = [() => adminClient(), randomUUID, (b = 32) => `\\x${randomBytes(b).toString("hex")}`];
 const [TS, TS12, TS41, nowIso] = ["2040-01-01T00:00:00Z", "2040-01-01T12:00:00Z", "2041-01-01T00:00:00Z", () => new Date().toISOString()];
-// Counted, not random: a repeated day breaks the one-row-per-account-and-day keys now and then.
-let dayCount = 0;
-const nextDate = () => new Date(Date.UTC(2050, 0, 1) + dayCount++ * 86_400_000).toISOString().slice(0, 10);
+// Test files share accounts, and many tables hold one row per account and day. Each file starts at a day of its own and counts up.
+let dateSeq = randomInt(0, 1_000_000);
+const nextDate = () => new Date(Date.UTC(2040, 0, 1) + (dateSeq += 1) * 86_400_000).toISOString().slice(0, 10);
 const randSeq = () => randomInt(1_000_000, 2_000_000_000);
 const mk = (table: string, match: Row, row: Row, touch: Row | ((a: string) => Row), clear?: Row): Fixture =>
   ({ table, row: { ...match, ...row }, match, ...(clear ? { clear } : {}), touch: typeof touch === "function" ? touch : () => touch });
