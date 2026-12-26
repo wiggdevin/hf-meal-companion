@@ -4,8 +4,8 @@
  *
  * The matcher keeps this away from /api/*, /auth/*, /_next/* and any path with
  * a file extension. /sign-in gets the page policy below but never the auth
- * check, or a signed-out visitor would loop on the redirect. /privacy is public
- * the same way: it is read before an account exists.
+ * check, or a signed-out visitor would loop on the redirect. /privacy, /pricing and
+ * /refunds are public the same way: they are read before an account exists.
  *
  * Every page response also carries the nonce CSP (W079, lib/security-headers.ts):
  * the nonce goes on the request's own policy header, where Next reads it and
@@ -25,10 +25,9 @@ function isSignIn(pathname: string): boolean {
   return pathname === "/sign-in" || pathname.startsWith("/sign-in/");
 }
 
-/** The public privacy page (readiness audit 2026-11-17, A2): read before an account exists. */
-function isPublicPage(pathname: string): boolean {
-  return pathname === "/privacy";
-}
+/** Pages read before an account exists: privacy (readiness audit 2026-11-17, A2), pricing and refunds. */
+const PUBLIC_PAGES: ReadonlySet<string> = new Set(["/privacy", "/pricing", "/refunds"]);
+const isPublicPage = (pathname: string): boolean => PUBLIC_PAGES.has(pathname);
 
 export default async function middleware(req: NextRequest): Promise<NextResponse> {
   const nonce = makeNonce();
