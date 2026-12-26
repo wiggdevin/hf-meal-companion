@@ -1,6 +1,7 @@
 // Self-serve account deletion route tests (`POST /api/account/delete`, `GET /api/account/delete/enabled`).
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { resetRateLimits, setRateLimitStore } from "@/lib/server/ratelimit";
+import { makeQueryBuilder } from "../server/_helpers";
 
 const mocked = vi.hoisted(() => ({ requireUser: vi.fn(), admin: null as unknown }));
 vi.mock("@/lib/server/auth", async (orig) => ({ ...(await orig<typeof import("@/lib/server/auth")>()), requireUser: mocked.requireUser }));
@@ -12,6 +13,8 @@ const [USER, nowS] = ["11111111-1111-4111-8111-111111111111", () => Math.floor(D
 function fakeAdmin(o: { objects?: string[]; listError?: unknown; rpc?: { data: unknown; error: unknown }; authError?: unknown } = {}) {
   const calls: string[] = []; let objects = [...(o.objects ?? [])];
   mocked.admin = {
+    // A database without the social and billing tables.
+    from: (table: string) => makeQueryBuilder(() => ({ data: null, error: { code: "PGRST205", message: "no such table" } }), table),
     storage: { from: (bucket: string) => ({
       list: async (p: string) => (calls.push(`list:${bucket}/${p}`),
         o.listError ? { data: null, error: o.listError } : { data: objects.map((name) => ({ name, id: `id-${name}` })), error: null }),
