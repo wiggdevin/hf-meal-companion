@@ -109,11 +109,6 @@ html[data-look] :is(.jados-health,.jados-liquid,.jados-exercise,.jados-sleep)>.s
 }
 :is(.jados-health,.jados-liquid,.jados-exercise,.jados-sleep) .jados-card-head .truncate { color: var(--jados-ink) }
 .jados-health .jados-card-head:after { content: ""; width: 44px; height: 38px; background: var(--jados-mark) center/contain no-repeat }
-html[data-look] [data-chat-overlay]>section {
-  background: var(--jados-panel); border-color: #ffffff20; color: white;
-  --color-charcoal: white; --color-graphite: #dedee4; --color-text-primary: white;
-  --color-muted: #dedee4; --color-text-secondary: #dedee4; --color-link: var(--dash-hot); }
-html[data-look] [data-chat-overlay] [data-coach-header] { color: white }
 .privacy-brand .jados .logo { color: var(--color-text-primary); font-size: 28px; line-height: 1 }
 html[data-ground="black"] .privacy-brand .jados .logo { color: var(--dash-hot) }
 

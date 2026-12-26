@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -38,11 +38,11 @@ import {
 vi.mock("next/navigation", async () => (await import("./_mocks")).mockNavigation());
 vi.mock("next/link", async () => ({ default: (await import("./_mocks")).MockLink }));
 vi.mock("@/lib/coach/speech-api", async () => (await import("./_mocks")).mockSpeechApi());
-vi.mock("@/components/coach/CoachConversation", () => ({
-  default: ({ renderHeader }: { renderHeader: (c: object) => ReactNode }) => (
-    <div data-testid="mock-conversation">{renderHeader({ thinking: false, count: 0, openConversations: () => {} })}</div>
-  ),
-}));
+vi.mock("@/components/coach/CoachConversation", async () => {
+  const { default: CoachHeader } = await import("@/components/coach/CoachHeader");
+  return { default: (props: Pick<Parameters<typeof CoachHeader>[0], "scope" | "onClose">) =>
+    <CoachHeader {...props} thinking={false} onNewThread={() => {}} /> };
+});
 const HEALTH = { ...BASE_HEALTH, row: {
   local_date: "2026-12-12", readiness_score: 84, sleep_minutes: 450, steps: 8200,
   active_kcal: 410, resting_heart_rate: 54, body_mass_kg: 72, hrv_sdnn: 58, sources: ["apple_healthkit"], provenance: {},
@@ -99,19 +99,18 @@ describe("JADOS Apple A11y — modals, sheets, and focus restoration", () => {
     expectFocus(panel); fireEvent.keyDown(panel, { key: "Escape" }); expectFocus(trigger);
     if (checkInert) { expect(panel.inert).toBe(true); expectAttrs(panel, { "aria-hidden": "true" }); }
   });
-  it("keeps sibling dock composer accessible when ChatOverlay opens and restores focus on close", async () => {
+  it("makes Dash the one dialog on the screen, names its controls, and restores focus on close", async () => {
     renderCaps(<><main data-testid="page-main">Page body</main><TabBar /></>);
-    const ask = btn(/Ask JADOS/i); ask.focus(); fireEvent.click(ask);
-    const attach = btn("Attach");
-    const tray = document.getElementById(attach.getAttribute("aria-controls")!)!;
-    expectAttrs(attach, { "aria-expanded": "false" }); expectAttrs(tray, { "aria-hidden": "true" });
-    fireEvent.click(attach);
-    expectAttrs(attach, { "aria-expanded": "true" }); expectAttrs(tray, { "aria-hidden": null });
-    tap("Open chat");
-    expectAttrs(screen.getByRole("dialog", { name: /Chat with JADOS/i }), { "aria-modal": null });
+    const ask = btn(/Ask JADOS/i); expectAttrs(ask, { "aria-haspopup": "dialog" }); ask.focus(); fireEvent.click(ask);
+    const dash = screen.getByRole("dialog", { name: /Chat with JADOS/i }); expectAttrs(dash, { "aria-modal": "true" }); expectFocus(dash);
     expect(screen.getByTestId("page-main").closest("[inert]")).not.toBeNull();
-    expect(screen.getByRole("navigation", { name: "Primary" }).closest("[inert]")).toBeNull();
-    expect(screen.getByRole("searchbox", { name: /Ask JADOS/i }).closest("[inert]")).toBeNull();
+    const attach = btn("Attach"), tray = document.getElementById(attach.getAttribute("aria-controls")!)!;
+    expectAttrs(attach, { "aria-expanded": "false" }); expect(tray.hasAttribute("inert")).toBe(true); expectClasses(attach, "size-11");
+    fireEvent.click(attach);
+    expectAttrs(attach, { "aria-expanded": "true" }); expect(tray.hasAttribute("inert")).toBe(false);
+    for (const name of ["Take a photo", "Upload a photo", "Weigh in"]) expectClasses(btn(name), "min-h-14");
+    for (const name of ["New thread", "Close chat"]) expectClasses(btn(name), "min-h-11", "min-w-11");
+    hasRole("search", /Ask JADOS/i); hasRole("searchbox", /Ask JADOS/i);
     fireEvent.keyDown(document.body, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: /Chat with JADOS/i })).toBeNull());
     expect(screen.getByTestId("page-main").closest("[inert]")).toBeNull();
@@ -130,9 +129,8 @@ describe("JADOS Apple A11y — modals, sheets, and focus restoration", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(dialog.open).toBe(false); await flushTick(); expectFocus(trigger);
     fireEvent.click(trigger); fireEvent.click(within(dialog).getByRole("link", { name: /Send to Dash/i }));
-    const composer = screen.getByRole("searchbox", { name: /Ask JADOS/i });
-    composer.focus(); await flushTick(); expectFocus(composer);
-    expect(document.activeElement).not.toBe(trigger);
+    const dash = screen.getByRole("dialog", { name: /Chat with JADOS/i });
+    await flushTick(); expectFocus(dash); expect(document.activeElement).not.toBe(trigger);
   });
   it("does NOT yank focus back to More when Today hands off to #day-controls on async close", async () => {
     renderToday({ health: HEALTH }, <details id="day-controls"><summary>Day settings</summary></details>);
@@ -212,7 +210,7 @@ describe("JADOS Apple A11y — live regions, icon controls, headings, and PageTi
 });
 
 describe("JADOS accessible names & reproduced control defects", () => {
-  it("exposes names, >= 44 px targets, and Dash face (JB-007) on TabBar & composer", () => {
+  it("exposes names, >= 44 px targets, and Dash face (JB-007) on TabBar", () => {
     const { container } = renderCaps(<TabBar />);
     hasRole("navigation", "Primary");
     const today = screen.getByRole("link", { name: "Today" });
@@ -220,12 +218,7 @@ describe("JADOS accessible names & reproduced control defects", () => {
     const assistant = container.querySelector("[data-dock-assistant]")!;
     expect(assistant.querySelector(".lucide-sparkles")).toBeNull();
     expect(assistant.querySelector(".dash-face")).not.toBeNull();
-    tap(/Ask JADOS/i);
-    for (const [role, name] of [["button", "Show all tabs"], ["search", /Ask JADOS/i], ["searchbox", /Ask JADOS/i]] as const) {
-      hasRole(role, name);
-    }
-    expectClasses(btn("Attach"), "size-11"); tap("Attach");
-    for (const name of ["Take a photo", "Upload a photo", "Weigh in", "Open chat"]) expectClasses(btn(name), "min-h-11");
+    expectClasses(btn(/Ask JADOS/i), "size-16");
   });
   it("exposes accessible names & single h1 on AskDash, Widgets, WeekCard, DayRings, and FirstRun", () => {
     renderCaps(<>

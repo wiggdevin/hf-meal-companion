@@ -100,7 +100,7 @@ export const BLOCK_REGISTRY: readonly CoachTool[] = Object.freeze([
     input: z.object({ date: z.string().regex(LOCAL_DATE).optional() }),
     description: "Show a gut check-in card (good, iffy or flare) for today, or for an earlier date the person names. Call it when they say how their gut or digestion is, or ask to log a check-in. The card logs nothing until they tap a state." },
   { name: "show_card", input: showCardArgsSchema, effect: "read", maxCallsPerTurn: 1,
-    description: "Show a card built from parts you pick, in your order: progress (today's calories and macros against target; nutrients picks which), meal (a planned meal by slot id, from YOUR DAY, optional view plate or prep for a checklist), note (one short line you write, with an optional eyebrow) and replies (1-3 short choices that send their text as the person's next message). Never supply numbers, foods or macros: the server fills them. The card writes nothing." },
+    description: "Show a card built from parts you pick, in your order: progress (today's calories and macros against target; nutrients picks which), meal (a planned meal by slot id, from YOUR DAY, optional view plate or prep for a checklist), note (one short line you write, with an optional eyebrow), question (ask plus 2-8 short options; pick many lets them tick several and send them together), link (the way to one page of the app: today, week, shop, train, foods or settings) and replies (1-3 short choices that send their text as the person's next message; left out next to a question). Never supply numbers, foods or macros: the server fills them. The card writes nothing." },
 ] as const satisfies readonly CoachTool[]);
 
 export const COACH_REGISTRY: readonly CoachTool[] = Object.freeze([

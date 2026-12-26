@@ -27,9 +27,10 @@ import { linkNav, mockNav } from "./_mocks";
 vi.mock("next/navigation", async () => (await import("./_mocks")).mockNavigation());
 vi.mock("next/link", async () => ({ default: (await import("./_mocks")).MockLink }));
 vi.mock("@/lib/coach/speech-api", async () => (await import("./_mocks")).mockSpeechApi());
-vi.mock("@/components/dock/ChatOverlay", async () => {
+vi.mock("@/components/dock/DashScreen", async () => {
   const { scopeLabel } = await import("@/components/dock/chat-scope");
-  return { default: ({ scope }: { scope: ChatScope }) => <div role="dialog" aria-label="Chat">{scopeLabel(scope)}</div> };
+  return { default: ({ scope }: { scope: ChatScope }) =>
+    <div role="dialog" aria-label="Chat">{scopeLabel(scope)}</div> };
 });
 const collectPages = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
   const full = join(dir, e.name);
@@ -128,7 +129,6 @@ describe("dock layout, route-matrix sync, and navigation defects", () => {
     act(() => { fireEvent.click(screen.getByRole("link", { name: /Send to Dash/ })); });
     expect(linkNav.askedInPage).toBe(true);
     expect(document.querySelector("dialog.pass-sheet")!.hasAttribute("open")).toBe(false);
-    expect(document.querySelector("nav.morphing-dock")!.hasAttribute("data-composing")).toBe(true);
     expect(screen.getByRole("dialog", { name: "Chat" }).textContent).toBe("Whole app");
     expect(mockNav.push).not.toHaveBeenCalled();
     unmount(); clearCoachDockText();
@@ -151,7 +151,6 @@ describe("safe areas, dock suppression, visual tokens (JB-013/JB-015), and narro
         /\.sign-in-stage\s*\{[^}]*padding-top:\s*max\(24px,\s*calc\(var\(--safe-top\) \+ 16px\)\)/,
         /body:has\(\.today-surface\)::before\s*\{[^}]*#070708/,
         /body:has\(\.community-top\)::before\s*\{[^}]*var\(--dash-paper\)/,
-        /body:has\(\.live-coach\)::before\s*\{[^}]*#000000/,
         /body:has\(\.first-run\)::before\s*\{[^}]*display:\s*none/,
         /html\[data-ground="white"\]\s*#day-controls summary\s*\{[^}]*background:\s*var\(--color-surface\)/,
         /\.pass-sheet \.sheet\s*\{[^}]*border-radius:\s*28px 28px 0 0/,
@@ -171,7 +170,7 @@ describe("safe areas, dock suppression, visual tokens (JB-013/JB-015), and narro
     for (const [file, tokens] of [
       ...["app/shop/page.tsx", "app/train/TrainView.tsx", "app/foods/page.tsx",
         "app/settings/page.tsx", "app/week/page.tsx", "components/privacy/PrivacyNotice.tsx"].map((f) => [f, std] as const),
-      ["app/coach/CoachScreen.tsx", ["page-safe-top"]], ["app/page.tsx", ["gap-4 px-4"]],
+      ["components/coach/CoachHeader.tsx", ["page-safe-top"]], ["app/page.tsx", ["gap-4 px-4"]],
     ] as [string, string[]][]) expectContains(readRepo(file), tokens, file);
   });
   it("suppresses .morphing-dock for .pass-sheet[open] and .dash-dialog[open]", () => {
