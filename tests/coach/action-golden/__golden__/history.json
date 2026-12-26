@@ -26,5 +26,7 @@
   "[action: remove_from_eats salmon]",
   "[action: add_to_shopping_list eggs, oat milk]",
   "[action: set_shopping_focus on for 10 days]",
-  "[action: set_shopping_focus off]"
+  "[action: set_shopping_focus off]",
+  "[action: set_reminder \"Take the chicken out\" 2026-09-18 17:00]",
+  "[action: set_reminder \"Stretch\" weekdays 1,2,3,4,5 08:00]"
 ]

@@ -1,5 +1,6 @@
 /** Jev intent pre-pass alongside thread history read, plus after-response intent telemetry. */
 import { classifyIntent, intentFallbackReason, type IntentFallbackReason, type IntentResult } from "@/lib/coach/intent";
+import { asksForReminder } from "@/lib/coach/reminder-ask";
 import { errMsg } from "@/lib/server/coach-helpers";
 import { intentEvent, recordCoachIntentEvent } from "@/lib/server/coach-intent-telemetry";
 import { afterResponse, beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
@@ -45,8 +46,8 @@ export async function readIntent(turn: OpenTurn, started: Started) {
     await recordCoachIntentEvent(admin, userId, payload).catch((e: unknown) => console.error("coach intent telemetry failed", { error: errMsg(e) }));
   });
   let intentReason: IntentFallbackReason = structuredPlan ? "none" : intentResult === null ? "jev_down" : intentFallbackReason(intentResult, question);
-  // Only the model reads what a question is about, so the fast path does not answer it.
-  if (intentReason === "none" && !structuredPlan && question !== req.text) intentReason = "clarifying";
+  // Only the model reads what a question is about, and only it sets a reminder ("remind me to log my lunch at 1"), so the fast path does not answer these.
+  if (intentReason === "none" && !structuredPlan && (question !== req.text || asksForReminder(question))) intentReason = "clarifying";
   if (!structuredPlan && clarifying && (localAvoidCandidate || intentReason === "none")) intentReason = "clarifying";
   return { history, intentResult, intentMs, structuredPlan, intentReason, recordIntent, ...(localAvoid ? { localAvoid } : {}) };
 }

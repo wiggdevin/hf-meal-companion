@@ -45,6 +45,8 @@ export const SAMPLE_ACTIONS: CoachAction[] = [
   act("a25", { kind: "remove_from_eats", ...food, name: "salmon" }, ["salmon"]),
   act("a26", { kind: "add_to_shopping_list", names: ["eggs", "oat milk"] }),
   act("a27", { kind: "set_shopping_focus", on: true, days: 10 }), act("a28", { kind: "set_shopping_focus", on: false }),
+  act("a29", { kind: "set_reminder", text: "Take the chicken out", time: "17:00", date: TODAY }),
+  act("a30", { kind: "set_reminder", text: "Stretch", time: "08:00", weekdays: [1, 2, 3, 4, 5] }),
 ];
 
 /** An action kind a newer server may send an older phone (design §8.5). */
@@ -97,6 +99,9 @@ export const WIRE_SAMPLES: Record<string, unknown>[] = [
   w("add_to_shopping_list", { stringArgs: ["eggs", "oat milk"] }), w("add_to_shopping_list", { stringArgs: [] }),
   w("set_shopping_focus", { stringArgs: ["on"], numericArgs: [10] }),
   w("set_shopping_focus", { stringArgs: ["off"] }), w("set_shopping_focus"),
+  w("set_reminder", { date: "2026-09-12", stringArgs: [" Take the  chicken out ", "17:00"] }), w("set_reminder", { stringArgs: ["Stretch", "8:00"] }),
+  w("set_reminder", { date: "2026-09-12", weekdays: [0], stringArgs: ["Stretch", "08:00"] }), w("set_reminder", { stringArgs: ["Stretch"] }),
+  w("set_reminder", { stringArgs: ["x".repeat(141), "08:00"] }), w("set_reminder", { stringArgs: ["Stretch", "5 pm"] }), w("set_reminder", { stringArgs: ["Stretch", "8"] }),
   { kind: "log_mood", mood: "fine" }, { kind: "log_water", ml: 250, numericArgs: [480] },
 ];
 
@@ -117,6 +122,7 @@ export const STRICT_SAMPLES: Record<string, unknown>[] = [
   { kind: "add_to_shopping_list", names: ["eggs", "oat milk"] }, { kind: "add_to_shopping_list", names: [] },
   { kind: "add_to_shopping_list", names: Array.from({ length: 21 }, (_, i) => `item${i}`) },
   { kind: "set_shopping_focus", on: true, days: 32 }, { kind: "set_shopping_focus", on: true },
+  { kind: "set_reminder", text: "Stretch", time: "08:00", weekdays: [7] }, { kind: "set_reminder", text: "Stretch", time: "08:00", date: TODAY },
 ];
 
 export const REPLAY_SAMPLES: Record<string, unknown>[] = [

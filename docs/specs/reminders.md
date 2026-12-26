@@ -35,6 +35,11 @@ There are no nudges, streaks or offers to come back. This is the part of F-114 t
   A busy service is asked a second time. When no answer comes, the phone may have the message already,
   so it is not sent again, and the list says that no phone took it. The service of a phone that is off
   holds the message until an hour after its time.
+- In a chat the model sends the action `set_reminder`. The server checks it with words only, no second
+  model: they asked for one, they named a time, the time is still to come, and they said every word and
+  number of it. The model may put it right once. After that nothing is set, and the reply says so.
+- "Remind me to take my medication at 8" is set like any other. "How much should I take?" still gets the
+  answer to ask a doctor.
 - On an iPhone, notifications of a website need iOS 16.4 and the app on the Home Screen. The app says
   so where the switch would be. The iPhone app has its own meal reminders (JA-008) and is not changed.
 

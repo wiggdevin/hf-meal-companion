@@ -135,7 +135,8 @@
         "skip_slot",
         "restore_slot",
         "set_shopping_focus",
-        "log_gut"
+        "log_gut",
+        "set_reminder"
       ],
       "type": "string"
     },
@@ -224,6 +225,9 @@
       },
       "maxItems": 8,
       "type": "array"
+    },
+    "text": {
+      "type": "string"
     },
     "through": {
       "type": "string"

@@ -9,6 +9,7 @@ export type PromptContext = {
   constraints: ConstraintProfile & { conditions: string[]; notes: string | null };
   today: string;
   shoppingEnabled?: boolean;
+  /** This server can send a reminder to a phone. */ remindersOn?: boolean;
 };
 export type ProviderToolSpec = {
   name: string; description: string; inputSchema: Record<string, unknown>;
@@ -20,21 +21,21 @@ type Ranked = { rank: number; lines: readonly string[] };
 const byRank = (parts: Ranked[]) =>
   [...parts].sort((a, b) => a.rank - b.rank).flatMap((part) => part.lines);
 const SHOPPING_KINDS: ReadonlySet<string> = new Set(["add_to_shopping_list", "set_shopping_focus"]);
-function offered(kind: string, shoppingEnabled: boolean): boolean {
-  return shoppingEnabled || !SHOPPING_KINDS.has(kind);
-}
-function actionPromptLines(ctx: { shoppingEnabled: boolean }): readonly string[] {
+type Offered = { shoppingEnabled: boolean; remindersOn: boolean };
+const offered = (kind: string, on: Offered): boolean =>
+  SHOPPING_KINDS.has(kind) ? on.shoppingEnabled : kind !== "set_reminder" || on.remindersOn;
+function actionPromptLines(ctx: Offered): readonly string[] {
   return byRank(ACTION_SPECS.flatMap((spec) =>
-    (spec.prompt && offered(spec.kind, ctx.shoppingEnabled) ? [spec.prompt] : [])));
+    (spec.prompt && offered(spec.kind, ctx) ? [spec.prompt] : [])));
 }
-function actionPromptExamples(ctx: { today: string; shoppingEnabled: boolean }): readonly string[] {
+function actionPromptExamples(ctx: Offered & { today: string }): readonly string[] {
   return byRank(ACTION_SPECS.flatMap((spec) =>
-    (spec.example && offered(spec.kind, ctx.shoppingEnabled)
+    (spec.example && offered(spec.kind, ctx)
       ? [{ rank: spec.example.rank, lines: spec.example.lines(ctx) }] : [])));
 }
 export function buildSystemPrompt(ctx: PromptContext): string {
   const c = ctx.constraints;
-  const shoppingEnabled = ctx.shoppingEnabled === true;
+  const on: Offered = { shoppingEnabled: ctx.shoppingEnabled === true, remindersOn: ctx.remindersOn === true };
   const activityRules = process.env.COACH_ACTIVITY_CONTEXT_ENABLED === "true" ? [
     "Activity and expenditure\n- When you ask about device active calories, burned calories, steps, or eating extra from them,\n  call active kcal a device estimate. If you give an active-calorie number, open with the\n  standalone sentence: \"Your device estimates <reported number> active calories.\"\n- Do not mention device energy on unrelated turns.\n- Say lower or higher only when the activity context has sufficient coverage. With\n  insufficient coverage, say that the usual range is still being built.\n- If smoothing is corroborated, say exactly: \"Your steps sped up an update that your logs and weight already supported.\"",
     "  Never claim that steps or device active kcal directly changed a target.\n- Missing steps or device active kcal stay missing. Never rewrite missing data as zero.\n- Never use or repeat `earned`, `eat back`, `extra calories`, or `you can eat X more` in the reply.\n  They must not appear in the reply, even in a denial.\n- For any question about eating from device energy or steps, use a separate sentence:\n  \"That reading does not change your target or create a food allowance.\"\n  Then point to the proposal. Use the words `one-tap weekly proposal` and `logs and weight`.\n- For target questions, point to the one-tap weekly proposal based on logs and weight.",
@@ -83,7 +84,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
     "  of\", \"half order\") is a quantity too, not a missing one: estimate it from the household\n  portion above — medium or regular IS that portion, small is about 0.75x it, large about\n  1.5x — and log it the same way, saying the assumed size and weight. If the user has\n  already said they do not know the exact grams, or only repeats a size word, log your best\n  estimate right away. Never ask a second time.\n- A shake, smoothie, salad, sandwich or any dish you would make is its INGREDIENTS: emit each\n  one with its own grams — protein powder 30 g, milk 250 g, peanut butter 16 g — never the dish\n  name as a single item; the catalogue would answer with a powder or a mix. The dish name is the",
     "  `title`.\n- Convert oz, eggs, cups and slices to grams using search_foods results and household portions.\n- Use today's date unless you give another date.\n- Meal slots: Meal 1 (meal-1), Meal 2 (meal-2), Meal 3 (meal-3),\n  Meal 4 (meal-4), Meal 5 (meal-5), Meal 6 (meal-6), as listed in YOUR DAY.\n  Resolve names such as breakfast or lunch, ordinals such as \"my 4th meal\", and\n  times such as \"the one at 1\" against YOUR DAY's actual slots and times.\n- Every log_meal and set_slot_meal needs `title`. The title is the dish name a person would say:\n  \"Sourdough toast, bacon & eggs\". It is never Breakfast, Lunch, Dinner, Snack, or a slot id.",
     "- When get_plan returns a slot with `title`, lead with that exact dish title. Items and amounts\n  may follow as details; never replace the stored title with an item-list paraphrase.\n- For more or less of an item, first read the slot with get_day or the available context, then\n  emit set_slot_item with absolute grams after the change. Never emit a relative amount.\n- THE ACTIONS, and when each one is right:",
-    ...actionPromptLines({ shoppingEnabled }),
+    ...actionPromptLines(on),
     "When you ask for multiple options, recipes, or a snack that fits what remains, call "
       + "`suggest_options` with `kind`, `count` (default 3), `slot` if named, `fitRemaining` when "
       + "requested, and `wish` for a named recipe dish or preference. Do not call `compose_meal` for "
@@ -99,7 +100,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
     "- Example — a bare yes to YOUR OWN numeric proposal logs it, asking nothing new:\n  You (previous turn): \"A medium salmon fillet is typically around 150 grams. Would you\n    like me to log 150g?\"\n  User: \"No, that works log it\"",
     `  Final: { "kind": "final", "text": "Logged 150 g salmon fillet.", "suggestions": [{ "name": "salmon fillet", "grams": 150 }], "actions": [{ "kind": "log_meal", "date": "${ctx.today}", "slot": "meal-1", "title": "Salmon fillet", "items": [{ "name": "salmon fillet", "grams": 150 }] }] }`,
     "- More examples, each ONE final with the action in `actions`:",
-    ...actionPromptExamples({ today: ctx.today, shoppingEnabled }),
+    ...actionPromptExamples({ today: ctx.today, ...on }),
     "",
     "TURN FORMAT — reply with one JSON object and nothing else:\n  { \"kind\": \"tool\", \"calls\": [{ \"name\": \"<tool>\", \"args\": { ... } }] }  to read data or to\n      show a block (show_card, show_chart, quick_replies, gut_checkin); a block needs this\n      step even when YOUR DAY holds the answer, while reads still follow rule 11,\n  { \"kind\": \"final\", \"text\": \"<reply>\", \"suggestions\": [{ \"name\": \"<food>\",\n      \"grams\": <number or null> }], \"actions\": [<up to 3 actions>],\n      \"memory\": [\"kind|value\", \"...\"] }  when you can answer,\n  { \"kind\": \"abort\", \"reason\": \"<short reason>\" }  when you cannot.\nEvery food you name in the reply must also appear in suggestions, so it can be checked",
     "against your constraints before you see it.",

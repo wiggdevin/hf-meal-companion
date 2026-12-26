@@ -20,6 +20,7 @@ import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
 import type { TurnKit } from "@/lib/server/coach-turn/kit";
 import { scanReply, type ModelEnv, type ModelState } from "@/lib/server/coach-turn/model-state";
 import { validatedBlocks } from "@/lib/server/coach-turn/outcome";
+import { settleReminders } from "@/lib/server/coach-turn/reminder-gate";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { judgeUnderRules, needsStamp } from "@/lib/server/rules-stamp";
 import { claimsSkip, gateSkips, SKIP_NOT_CONFIRMED } from "@/lib/server/coach-turn/skip-gate";
@@ -42,6 +43,7 @@ export async function settleFinalStep(
     if (dropped.length) scopeDropped = scopeDropNotice(req.scope, dropped.map((a) => a.kind));
     finalStep.actions = kept;
   }
+  if (!scopeDropped && await settleReminders(turn, env, state, finalStep, round < TURN_LIMITS.maxToolCalls) === "retry") return "retry";
   if (round < TURN_LIMITS.maxToolCalls && needsRefusalCorrection({
     text: finalStep.text, actionCount: (finalStep.actions ?? []).length,
     answeredToolCalls: state.toolCalls.filter((c) => c.ok || !(c.error ?? "").startsWith(INVALID_ARGS_PREFIX)).length,

@@ -62,4 +62,5 @@ export const GROUND_SAMPLES: CoachActionInput[] = [
   { kind: "set_targets", dayType: "both", kcal: 2100, proteinG: null },
   { kind: "add_to_shopping_list", names: ["eggs", "oat milk"] },
   { kind: "set_shopping_focus", on: true, days: 10 }, { kind: "set_shopping_focus", on: false },
+  { kind: "set_reminder", text: "Stretch", time: "08:00", weekdays: [1, 3] },
 ] as CoachActionInput[];

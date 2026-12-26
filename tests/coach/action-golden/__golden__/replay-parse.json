@@ -453,6 +453,34 @@
   {
     "ok": true,
     "data": {
+      "actionId": "a29",
+      "flagged": [],
+      "kind": "set_reminder",
+      "text": "Take the chicken out",
+      "time": "17:00",
+      "date": "2026-09-18"
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a30",
+      "flagged": [],
+      "kind": "set_reminder",
+      "text": "Stretch",
+      "time": "08:00",
+      "weekdays": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
       "actionId": "r1",
       "flagged": [],
       "kind": "log_meal",

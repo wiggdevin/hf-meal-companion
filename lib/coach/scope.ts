@@ -9,10 +9,10 @@ const COMPONENT_KINDS: readonly ActionKind[] = [
   "add_slot_item", "remove_slot_item", "set_slot_item", "set_slot_meal", "move_slot", "skip_slot", "restore_slot", "log_meal",
 ];
 const PAGE_KINDS: Record<CoachPage, readonly ActionKind[]> = {
-  today: [...COMPONENT_KINDS, "delete_entry", "move_entry", "log_water", "log_weight", "shift_schedule"],
-  body: ["log_weight", "log_water", "update_profile", "set_targets"],
-  foods: ["add_to_avoid", "remove_from_avoid", "add_to_eats", "remove_from_eats", "add_to_shopping_list", "save_recipe", "set_shopping_focus"],
-  settings: ["update_profile", "set_targets", "shift_schedule"],
+  today: [...COMPONENT_KINDS, "delete_entry", "move_entry", "log_water", "log_weight", "shift_schedule", "set_reminder"],
+  body: ["log_weight", "log_water", "update_profile", "set_targets", "set_reminder"],
+  foods: ["add_to_avoid", "remove_from_avoid", "add_to_eats", "remove_from_eats", "add_to_shopping_list", "save_recipe", "set_shopping_focus", "set_reminder"],
+  settings: ["update_profile", "set_targets", "shift_schedule", "set_reminder"],
 };
 
 export const allowedKinds = (scope: CoachScope | undefined): ReadonlySet<ActionKind> | null =>

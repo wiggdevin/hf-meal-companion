@@ -151,6 +151,12 @@ export async function modelReply(
     if (next && chips) { content = reaskMessage(held, next.foods); blocks = [...blocks, chips]; }
   }
 
+  // What did not pass was the food talk. A reminder has their own words, so it stays and is still said.
+  if (checked.replaced && !groundingLate && state.reminderSaid) {
+    actions = [...actions, ...state.actions.filter((a) => a.kind === "set_reminder")];
+    content = `${content} ${state.reminderSaid}`;
+  }
+
   // Fail closed on generative `show_card` text: drop if actions ran, writes claimed, or rule check fails.
   const shownCard = state.toolCalls.some((c) => c.name === "show_card") ? blocks.find((b) => b.kind === "ui") : undefined;
   if (shownCard?.kind === "ui") {
