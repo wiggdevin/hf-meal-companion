@@ -822,6 +822,22 @@
         }
       ],
       "clarifications": []
+    },
+    {
+      "actions": [
+        {
+          "kind": "set_meal_times",
+          "times": [
+            {
+              "slot": "meal-2",
+              "time": "13:00"
+            }
+          ],
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": []
     }
   ],
   "batch": {
@@ -1442,6 +1458,17 @@
         ],
         "instead": true,
         "actionId": "g36",
+        "flagged": []
+      },
+      {
+        "kind": "set_meal_times",
+        "times": [
+          {
+            "slot": "meal-2",
+            "time": "13:00"
+          }
+        ],
+        "actionId": "g37",
         "flagged": []
       }
     ],

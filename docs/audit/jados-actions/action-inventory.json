@@ -1938,6 +1938,31 @@
       "offlineBehaviour": "The mark syncs later; reading the food rules and the planned recipes needs a connection, and the card says so",
       "existingTest": "tests/coach/mark-eaten-action.test.ts, tests/coach/mark-eaten-phone.test.ts, lib/sync/plan-days.test.ts",
       "authorityClass": "direct request"
+    },
+    {
+      "id": "ACT-078",
+      "description": "Set the usual time of a meal, for every day",
+      "ownerModule": "lib/store.ts:83",
+      "entryPoints": {
+        "ui": "components/settings/ScheduleSection.tsx:73 -> lib/store.ts:83",
+        "dash": "lib/coach/actions/set-meal-times.ts:1 -> lib/coach/apply-meal-times.ts:26",
+        "mcp": "none",
+        "native": "none"
+      },
+      "dashActionKinds": ["set_meal_times"],
+      "dashInteractiveBlocks": [],
+      "mcpTools": [],
+      "accountScopeAndAuth": "Account-scoped device storage and the synced user_settings row (saveStoreFor; POST /api/sync/ops, requireUser)",
+      "requiredInputs": "one to six meals, each with HH:MM or the app's own time",
+      "preview": "none",
+      "confirmation": "none (lib/coach/actions/confirm.ts:4)",
+      "idempotencyKey": "yes (lib/coach/apply-client.ts receipt per actionId)",
+      "revisionOrStalenessCheck": "none (the last time wins, as in Settings)",
+      "undo": "yes (lib/coach/apply-meal-times.ts undoMealTimes; a time that changed since stays)",
+      "policyOrAllergyCheckAtExecution": "none",
+      "offlineBehaviour": "Saved on the phone at once; the user_settings op waits in the IDB outbox",
+      "existingTest": "tests/coach/meal-times-action.test.ts, tests/coach/meal-times-phone.test.ts, tests/sync/schedule-settings.test.ts",
+      "authorityClass": "direct request"
     }
   ],
   "readOnlyMcpTools": [

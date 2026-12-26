@@ -279,6 +279,24 @@
     "ok": false
   },
   {
+    "ok": true,
+    "data": {
+      "kind": "set_meal_times",
+      "times": [
+        {
+          "slot": "meal-2",
+          "time": "13:00"
+        }
+      ]
+    }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
     "ok": false
   },
   {
@@ -618,6 +636,18 @@
         }
       ]
     }
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
+  },
+  {
+    "ok": false
   },
   {
     "ok": false

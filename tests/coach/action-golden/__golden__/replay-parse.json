@@ -657,6 +657,24 @@
   {
     "ok": true,
     "data": {
+      "actionId": "a41",
+      "flagged": [],
+      "kind": "set_meal_times",
+      "times": [
+        {
+          "slot": "meal-2",
+          "time": "13:00"
+        },
+        {
+          "slot": "meal-4",
+          "time": null
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
       "actionId": "r1",
       "flagged": [],
       "kind": "log_meal",
