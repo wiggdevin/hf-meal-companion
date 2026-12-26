@@ -28,6 +28,8 @@ export type StripeProviderOptions = {
   live: boolean;
 };
 
+/** The code while an earlier call with the same idempotency key is still running. The call can be sent again. */
+export const KEY_IN_USE = "key_in_use";
 /** The `objectRef` of a verified event whose object has no id. Matches nothing at the provider. */
 export const NO_OBJECT = "none";
 const MOVEMENTS_PER_PAGE = 20;
@@ -50,6 +52,7 @@ const present = (ids: (string | null)[]): string[] => [...new Set(ids.filter((id
 function failure(e: unknown): BillingProviderError {
   if (e instanceof BillingProviderError) return e;
   if (!(e instanceof Stripe.errors.StripeError)) return new BillingProviderError("unexpected");
+  if (e.statusCode === 409) return new BillingProviderError(KEY_IN_USE);
   const detail = String(e.code ?? e.type ?? "").toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 60);
   return new BillingProviderError(["stripe", e.statusCode, detail].filter(Boolean).join("_"));
 }
