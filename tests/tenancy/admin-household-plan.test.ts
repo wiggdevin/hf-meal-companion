@@ -240,15 +240,33 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("a household plan (canary)", () => {
     expect((await joins(c)).status).toBe(200);
   });
 
-  it("a change from the single plan to this one at the provider opens the seats, and the way back closes them", async () => {
-    const { payer, seats: [b], stripe, sub, news } = await home("b");
-    const provider = stripe.provider.retrieve.bind(stripe.provider);
+  /** A payer with one seat, and a provider that changes the price of the plan and sends an event. */
+  async function switching() {
+    const at = await home("b");
+    const read = at.stripe.provider.retrieve.bind(at.stripe.provider);
     const sells = async (priceRef: string) => {
-      stripe.provider.retrieve = async (ref) => ({ ...await provider(ref), priceRef });
-      stripe.retry(sub, true);
-      await news();
+      at.stripe.provider.retrieve = async (ref) => ({ ...await read(ref), priceRef });
+      at.stripe.retry(at.sub, true);
+      await at.news();
     };
+    return { ...at, sells };
+  }
+
+  it("a change from the single plan to this one at the provider opens the seats, and the way back closes them", async () => {
+    const { payer, seats: [b], sells } = await switching();
     await sells("price_one");
+    expect([await opens(payer), await opens(b)]).toEqual([true, false]);
+    await sells(PRICE);
+    expect([await opens(payer), await opens(b)]).toEqual([true, true]);
+  });
+
+  it("a change to this plan while it is switched off counts from the first event after it is on", async () => {
+    const { payer, seats: [b], sells } = await switching();
+    await sells("price_one");
+    vi.stubEnv("HOUSEHOLD_PLAN_ENABLED", "");
+    await sells(PRICE);
+    vi.stubEnv("HOUSEHOLD_PLAN_ENABLED", "1");
+    // The price was not known, so the single plan stayed.
     expect([await opens(payer), await opens(b)]).toEqual([true, false]);
     await sells(PRICE);
     expect([await opens(payer), await opens(b)]).toEqual([true, true]);
