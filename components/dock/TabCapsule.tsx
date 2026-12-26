@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useLayoutEffect, useRef } from "react";
-import { AnimatePresence, animate, motion, useMotionTemplate, useMotionValue, useTransform, useVelocity } from "motion/react";
+import { animate, motion, useMotionTemplate, useMotionValue, useTransform, useVelocity } from "motion/react";
 import { Dumbbell, House, ShoppingBasket, Users, type LucideIcon } from "lucide-react";
-import { BUBBLE, COMPACT_TAB_GAP, FADE, INSTANT, LEAD_EDGE, MORPH, PAD, PRESS, TAB_GAP, TAB_MIN, TRAIL_EDGE, lensVar, sheen,
+import { COMPACT_TAB_GAP, FADE, LEAD_EDGE, PAD, PRESS, TAB_GAP, TAB_MIN, TRAIL_EDGE, lensVar, sheen,
   sheenOff } from "@/components/dock/dock-motion";
 import styles from "@/components/TabBar.module.css";
 
@@ -24,6 +24,7 @@ export function tabIndexFor(pathname: string): number {
   return TABS.findIndex((t) => t.href === (TAB_OF_PAGE[page] ?? page));
 }
 export function rememberTab(index: number) { if (index >= 0) lastTabIndex = index; }
+export const lastTabHref = () => TABS[lastTabIndex].href;
 
 type Slot = { x: number; w: number };
 export function tabSlots(width: number, rooms: readonly (number | undefined)[], gap: number = TAB_GAP): Slot[] {
@@ -70,9 +71,9 @@ function useLens(slots: Slot[] | null, active: number, reduce: boolean, rowWidth
   const scaleY = useTransform(useVelocity(left), [-2600, 0, 2600], [0.86, 1, 0.86]);
   return { left, right, width, scaleY, shown, scale: useTransform(shown, [0, 1], [0.7, 1]) };
 }
-/** Four-tab liquid-lens capsule; collapses to the active tab icon while the assistant is open. */
-export default function TabCapsule({ activeIndex, folded, width, compact, reduce, onUnfold }: {
-  activeIndex: number; folded: boolean; width: number; compact: boolean; reduce: boolean; onUnfold: () => void;
+/** Four-tab liquid-lens capsule. */
+export default function TabCapsule({ activeIndex, width, compact, reduce }: {
+  activeIndex: number; width: number; compact: boolean; reduce: boolean;
 }) {
   const measured = width > 0;
   const slots = measured ? tabSlots(width, TAB_ROOMS, compact ? COMPACT_TAB_GAP : TAB_GAP) : null;
@@ -82,7 +83,6 @@ export default function TabCapsule({ activeIndex, folded, width, compact, reduce
   const reveal = useMotionTemplate`inset(0px ${rightInset}px 0px ${lens.left}px round 26px)`;
   const activeSlot = slots && activeIndex >= 0 ? slots[activeIndex] : null;
   const still = activeSlot ? `inset(0px ${width - activeSlot.x - activeSlot.w}px 0px ${activeSlot.x}px round 26px)` : "inset(0px 100%)";
-  const FoldedIcon = TABS[activeIndex >= 0 ? activeIndex : lastTabIndex].icon;
   const pad = compact ? "px-0" : "px-1 max-[359px]:px-0";
   const tabClass = `flex h-[52px] min-w-11 flex-col items-center justify-center gap-0.5 rounded-full ${pad}`;
   const linkClass = `${styles.tab} ${tabClass} tap w-full min-w-0 `
@@ -101,29 +101,15 @@ export default function TabCapsule({ activeIndex, folded, width, compact, reduce
     </motion.div>;
   });
 
-  return <motion.div data-dock-capsule="true" className={`${styles.glass} relative h-16 shrink-0 overflow-hidden`}
-    style={{ ...lensVar(folded ? "round" : "pill"), flexBasis: BUBBLE, minWidth: 0 }}
-    initial={false} animate={{ flexGrow: folded ? 0 : 1 }} transition={reduce ? INSTANT : MORPH}
-    whileTap={reduce || folded ? undefined : { scale: 0.985 }} onPointerMove={sheen} onPointerLeave={sheenOff}>
-    <motion.div inert={folded} aria-hidden={folded || undefined}
-      className={`absolute inset-y-0 left-0 ${measured ? "" : "right-0 flex items-center gap-1 p-1.5 max-[359px]:gap-0"}`}
-      style={measured ? { width } : undefined} initial={false}
-      animate={folded ? { opacity: 0, scale: 0.9, filter: "blur(8px)" } : { opacity: 1, scale: 1, filter: "blur(0px)" }}
-      transition={reduce ? INSTANT : folded ? FADE : { ...FADE, delay: 0.08 }}>
+  return <motion.div data-dock-capsule="true" className={`${styles.glass} relative h-16 min-w-0 flex-1 overflow-hidden`}
+    style={lensVar("pill")} whileTap={reduce ? undefined : { scale: 0.985 }} onPointerMove={sheen} onPointerLeave={sheenOff}>
+    <div className={`absolute inset-y-0 left-0 ${measured ? "" : "right-0 flex items-center gap-1 p-1.5 max-[359px]:gap-0"}`}
+      style={measured ? { width } : undefined}>
       {measured && <motion.span aria-hidden="true" data-dock-lens="true" className={styles.lens}
         style={{ x: lens.left, width: lens.width, scaleY: lens.scaleY, opacity: lens.shown, scale: lens.scale, top: PAD }} />}
       {renderTabs("base")}
       {measured && <motion.div aria-hidden="true" className={styles.ink} style={{ clipPath: reduce ? still : reveal }}>
         {renderTabs("ink")}</motion.div>}
-    </motion.div>
-    <AnimatePresence initial={false}>
-      {folded && <motion.button key="unfold" type="button" onClick={onUnfold} aria-label="Show all tabs" title="Show all tabs"
-        className={`${styles.tab} tap absolute inset-0 flex items-center justify-center rounded-full`}
-        initial={reduce ? false : { opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }}
-        exit={reduce ? { opacity: 0, transition: INSTANT } : { opacity: 0, scale: 0.6, transition: { duration: 0.12 } }}
-        transition={reduce ? INSTANT : { ...PRESS, delay: 0.1 }} whileTap={reduce ? undefined : { scale: 0.86 }}>
-        <FoldedIcon size={22} strokeWidth={1.6} aria-hidden="true" />
-      </motion.button>}
-    </AnimatePresence>
+    </div>
   </motion.div>;
 }

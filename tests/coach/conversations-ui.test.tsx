@@ -68,7 +68,7 @@ it("blocks switching during refresh/busy turn, discards stale lists, and selects
   await waitFor(() => expect(attr("data-thread")).toBe("a"));
   open(); expect(btn(/^Chat b/).disabled).toBe(true);
   refresh.resolve([thread("a"), thread("b")]); await waitEnabled(/^Chat b/);
-  fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!); click("Simulate busy turn"); open();
+  click("Back"); click("Simulate busy turn"); open();
   hasText("Finishing this reply…"); expect(btn(/^Chat b/).disabled).toBe(true);
   click(/^Chat b/); expect(attr("data-thread")).toBe("a"); cleanup();
 

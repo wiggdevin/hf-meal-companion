@@ -77,18 +77,18 @@ describe("Coach empty state, ProteinChart, and CoachHeader", () => {
     expect(bars[0].style.getPropertyValue("--h")).toBe("48px"); expect(bars[1].style.getPropertyValue("--h")).toBe("64px");
     cleanup();
 
-    const [onNewThread, onRemoveSource, onBack] = [vi.fn(), vi.fn(), vi.fn()];
-    const { rerender } = render(<CoachHeader variant="page" scope={{ kind: "global" }} thinking={false} onBack={onBack} onNewThread={onNewThread} />);
+    const [onNewThread, onRemoveSource, onClose] = [vi.fn(), vi.fn(), vi.fn()];
+    const { rerender } = render(<CoachHeader scope={{ kind: "global" }} thinking={false} onClose={onClose} onNewThread={onNewThread} />);
     expect(screen.getByRole("heading", { name: "Dash" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Back" })); expect(onBack).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Close chat" })); expect(onClose).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button", { name: "New thread" })); expect(onNewThread).toHaveBeenCalledOnce();
-    rerender(<CoachHeader variant="page" scope={{ kind: "global" }} thinking={false} source="Salmon rice bowl" onRemoveSource={onRemoveSource} />);
+    rerender(<CoachHeader scope={{ kind: "global" }} thinking={false} onClose={onClose} source="Salmon rice bowl" onRemoveSource={onRemoveSource} />);
     expect(screen.getByRole("heading", { name: "Looking at this" })).toBeTruthy();
     expect(screen.getByText("Viewing · Salmon rice bowl")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Remove source" })); expect(onRemoveSource).toHaveBeenCalledOnce();
-    rerender(<CoachHeader variant="page" scope={{ kind: "global" }} thinking source="Salmon rice bowl" />);
+    rerender(<CoachHeader scope={{ kind: "global" }} thinking onClose={onClose} source="Salmon rice bowl" />);
     expect(screen.getByRole("heading", { name: "Thinking…" })).toBeTruthy();
-    rerender(<CoachHeader variant="page" scope={{ kind: "global" }} thinking={false} doneLabel="Done" />);
+    rerender(<CoachHeader scope={{ kind: "global" }} thinking={false} onClose={onClose} doneLabel="Done" />);
     expect(screen.getByRole("heading", { name: "Done" })).toBeTruthy();
   });
 });
