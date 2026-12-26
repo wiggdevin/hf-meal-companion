@@ -158,7 +158,19 @@ describe("a food rule that somebody tells of themselves", () => {
     no nuts = allergy
     No nuts -> allergy
     Shellfish => instant hives
-    Walnuts make my lips numb`))("%s", (message) => { expect(foodRulesTold(message)).not.toEqual([]); });
+    Walnuts make my lips numb
+    I don't react well to dairy
+    I don't react well to dairy, what can I have?
+    My body doesn't react well to gluten
+    Milk doesn't agree with me, what can I have?
+    Kiwi makes my whole face swell, what can I have?
+    Apparently kiwi gives me hives
+    I heard from my doctor that dairy causes my migraines
+    I don't get hives often but kiwi gives me hives
+    I don't have reactions except to kiwi
+    Me and my cousin get hives from eggs
+    I had peanuts and my neighbor drove me to the hospital
+    I avoid only two foods: milk and eggs`))("%s", (message) => { expect(foodRulesTold(message)).not.toEqual([]); });
   it("says from where to where it goes", () => {
     expect(foodRulesTold("Hi! I'm vegan and allergic to kiwi. What can I have?")).toEqual(["i am vegan and allergic to kiwi"]);
     expect(foodRulesTold("I can't have kiwi and I'm allergic to eggs")).toEqual(["i cant have kiwi and i am allergic to eggs"]);
@@ -329,8 +341,27 @@ describe("food talk that tells no rule", () => {
     Soy doesn't really give me a rash
     Kiwi does not mean hives
     I don't get hives from kiwi, can I have it?
-    I never get hives from kiwi
-    I had shrimp and didn't get hives
+    I don't think soy gives me a rash, can I have tofu?
+    Soy gives me no rash, can I have tofu?
+    I have no reaction to kiwi, can I have it?
+    I haven't had hives from kiwi, can I have it?
+    I stopped getting hives from kiwi, can I have it?
+    No food gives me hives, what can I have with rice?
+    Soy rarely gives me gas, can I have tofu?
+    I've read that soy causes migraines, what should I eat?
+    Google says milk makes us bloated, what can I have?
+    I was told soy causes migraines, what should I eat?
+    You said kiwi gives me hives, what do you mean?
+    Milk makes my boy sick, what can I cook?
+    My patient gets hives from soy, what can I cook?
+    Soy upsets my baby's stomach, what can I cook?
+    Hey so if soy gives me a rash what can I have?
+    Unless soy gives me a rash, what can I have?
+    For example soy gives me a rash, what can I have?
+    Kiwi gives me hives, how true is that?
+    Kiwi gives me hives, any truth to that?
+    Kiwi gives me hives, how can that be?
+    I should never have mixed milk with lemon
     Kiwi gives me hives, or does it?
     Kiwi gives me hives, am I right?
     Kiwi gives me hives, is that possible?

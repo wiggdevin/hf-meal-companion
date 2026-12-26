@@ -20,10 +20,10 @@ const ABOUT_THEM = "(?! (?:meds?|medic\\w*|pills?|tablets?|tests?|tested|season|
 const MAYBE = /\b(?:you (?:said|say|told me|think|thought) i|maybe|might|perhaps|wonder(?:ing)?|not sure|unsure|think i|used to|outgr[eo]wn?|(?:know|check|tell|see|sure|happens?|find out) (?:if|whether|what|which)|(?:no longer|not|never) (?:an? )?(?:all?erg\w*|intolerant|c(?:o)?eliac))\b/;
 const END = "(?=$| (?:and|or|but|so|because|cause|since|now|nowadays|these|for (?:health|religious|ethical|years|months|\\d|a |the |my )|by|due|as|too|also|again|at home|here|btw|please|diet|person|household|house|home|family|right now|at the moment|next|except|besides|(?:meat|food)(?=$| (?:and|or|only)\\b)|last|this|from|what|whats|how|can|any|which|where|if|with(?! my)|who)\\b)";
 /** Behind these no food is ruled out: "I can't eat the rice, it's gone", "I can't eat 200 g of rice", "I don't eat much meat". */
-const SOME = /^(?:(?:just|only) (?:one|two|three|half)|the|that|this|these|those|it|them|my|your|his|another|more|so|too|as|enough|much|many|a|an|any ?more|out|late|before|after|until|when|\d+)\b/;
+const SOME = /^(?:(?:just|only) (?:one|two|three|half)(?! (?:foods|things|ingredients)\b)|the|that|this|these|those|it|them|my|your|his|another|more|so|too|as|enough|much|many|a|an|any ?more|out|late|before|after|until|when|\d+)\b/;
 const A_TIME = /\b(?:breakfast|lunch|dinner|supper|snacks?|mornings?|evenings?|nights?|before|after|late|early|between|until|every|enough|much|a lot|often|always|usually|sometimes|once|twice|at (?:work|the|my)|\w+days?(?<!today|yesterday))\b/;
 /** "I can never have peanuts". Not "I should never have eaten that pizza" or "I can never have eggs ready on time". */
-const NEVER = `(?:can|must|should) never ${LITTLE}(?:eat|have(?! (?:to|been|had|eaten|bought|made|cooked|ordered|tried|touched|started|given|gone|let|put|added|taken|done|left|got|drunk|used)\\b)|drink|touch|tolerate|digest|stomach|handle|do)(?!.* (?:right|ready|properly|perfectly|on time)$)`;
+const NEVER = `(?:can|must|should) never ${LITTLE}(?:eat|have(?! (?:to|been|had|eaten|bought|made|cooked|ordered|tried|touched|started|given|gone|let|put|added|taken|done|left|got|drunk|used|asked|mentioned|skipped|mixed(?! nuts))\\b)|drink|touch|tolerate|digest|stomach|handle|do)(?!.* (?:right|ready|properly|perfectly|on time)$)`;
 const I = "\\b(?:i|we|and|but) ", CANT = `(?:${NEVER}|(?:cant|couldnt|must not|mustnt|shouldnt|should not|may not|(?:am|are) not (?:allowed|supposed|able) to|(?:am|are) forbidden to) ${LITTLE}(?:eat|have|drink|touch|tolerate|digest|stomach|handle|do|process|take)|(?:dont|never|no longer) ${LITTLE}(?:eat|touch|tolerate|digest|consume|do)|(?:am|are) (?:not|no longer) eating|(?:shouldnt|should not) be eating|(?:am|are) unable to (?:eat|have|digest|tolerate)|(?:have )?(?:stopped|quit|gave up|given up) (?:eating|having|drinking)|(?:am|are) not allowed)`;
 const AVOIDS = `(?:(?:(?:have|need|ought|try|want|am trying|told) to |must |should |always )?avoid|(?:am|are) avoiding|(?:am|are|went|have been) off|(?:have )?(?:quit|gave up|given up|cut out|stopped|dropped)|(?:am|are) cutting out|(?:have |am |are )?cut(?:ting)?(?= (?:dairy|gluten|lactose|meat|red meat|pork|milk|wheat|sugar)\\b)|(?:can )?eat (?:everything|anything) (?:but|except)|(?:am|are) not a(?! (?:fan|big|huge|great|massive))|eat no|(?:(?:have|need|ought|try|want|am trying) to |must |should )?(?:stay|steer|keep) (?:away|clear|off) ?(?:from|of)?|struggle with|have (?:an? )?(?:issues?|problems?|trouble)(?: with| digesting)|(?:am|are) (?:\\w+ )?sensitive to)`;
 const ANY = "(?:(?:any|all|of|most|real|regular|normal|cows?|raw|anything with) )*";
@@ -71,15 +71,15 @@ const HURTS = [
 const IF_EATEN = new RegExp(`^(?:(?:and|but|so) )?(?:if|when|whenever|every time|each time|(?:the )?last time|once|after) (?:i|we) (?:eat|have|drink|touch|ate|had) (.+?) (?:(?:i|ill|id|im|we|my|our|it) .*\\b)(?:${REACTS}|react|breathe|breath|break out|closes?|tightens|burns|dizzy|die|dead|choke|toilet|bathroom|er|hospital)\\b`), IT = /^(?:(?:because|cause|as|and|since|but) )*(?:it|they|that|those|these|which)$/;
 const isFood = (words: string): boolean => namesFood(words, false) || /\b(?:gluten|lactose|fodmaps?)\b/.test(words);
 const named = (food: string | undefined): boolean => { const words = (food ?? "").trim().split(" ").slice(0, 3).join(" "); return words !== "" && !SOME.test(words) && isFood(words); };
-/** "Soy doesn't make me sick", "I never get hives from kiwi", "soy gives my niece a rash", "I read that soy causes migraines": no harm to who writes. */
-const NOT_SO = /\b(?:not|never|no longer|hardly|nothing|(?:does|do|did|wo|would|ca|is)nt)$|^neither\b/, NO_HARM = new RegExp(`\\b(?:dont|doesnt|didnt|wont|never|no longer|hardly|not)(?: (?:really|usually|ever|even|actually|get|gets|got|give|make|feel|have|had|any|me|us|my|an?|the))* (?:${REACTS}|react(?:ed)?|break out|broke out|upset)\\b`);
-const HEARSAY = /\b(?:(?:i|we) (?:read|heard|saw|learned)|they say|people say|supposedly|apparently)\b/, WITH_ME = /\band (?:i|me)\b|\bfamily\b/;
+/** "Kiwi doesn't give me hives". */
+const NOT_SO = /\b(?:not|never|no longer|hardly|nothing|(?:does|do|did|wo|would|ca|is)nt)$|^neither\b/;
+/** Before a question only a plain word counts: "Soy gives me a rash, what can I have?". A denial, hearsay, a "what if", or somebody else can stand there in too many ways: "I read that soy causes migraines, what should I eat?". */
+const OF_BODY = "(?:(?:whole|entire|left|right|upper|lower|poor|sensitive) )?(?:stomach|tummy|belly|guts?|body|skin|throat|mouth|tongue|lips?|face|cheeks|head|eyes?|ears?|nose|chest|heart|arms?|hands?|fingers|legs?|feet|neck|back|joints|digestion|system|insides|ibs|intestines?|bowels?|sinuses|reflux|asthma|eczema|migraines?|allerg(?:y|ies))\\b";
+const SUPPOSES = /\b(?:if|when|whenever|whether|unless|suppose|supposing|say|imagine|assume|assuming|in case|for example|hypothetically|pretend)\b(?! (?:i|we) )/;
+const NOT_PLAIN = new RegExp(`\\b(?:no|not|never|none|nothing|neither|hardly|rarely|seldom|barely|stopped|(?:does|do|did|wo|would|is|are|was|has|have|had)nt|says?|said|saying|read|told|hear[ds]?|saw|think|thought|believe|claims?|apparently|supposedly|according|rumou?r|myth)\\b|\\b(?:my|our) (?!${OF_BODY}|\\w+ and (?:i|me)\\b)`), DISAGREES = /\b(?:doesnt|dont|does not) (?:agree|sit|go down|react) /g;
+const plainly = (words: string): boolean => !NOT_PLAIN.test(words.replace(DISAGREES, " ")) && !SUPPOSES.test(words);
 function harmful(part: string): string | undefined {
-  if (HEARSAY.test(part)) return undefined;
-  return HURTS.map((re) => re.exec(part)).find((found) => {
-    const food = found?.[1], rest = found && food ? found[0].replace(food, " ") : "";
-    return found && food && (isFood(food) || IT.test(food)) && !NOT_SO.test(food) && !NO_HARM.test(found[0]) && (!PEOPLE.test(rest) || WITH_ME.test(rest));
-  })?.[1];
+  return HURTS.map((re) => re.exec(part)?.[1]).find((food) => food !== undefined && (isFood(food) || IT.test(food)) && !NOT_SO.test(food));
 }
 /** `asks`: a question tells nothing of what a food does. `about`: the food of the sentence, for "it makes me ill". From the first rule in this part to its end. */
 function told(part: string, asks: boolean, about: string): string | null {
@@ -140,8 +140,8 @@ export function foodRulesTold(message: string): string[] {
   });
 }
 /** What somebody asks behind a rule: "what can I have?", "any ideas?", "is tofu ok?". Not "right?", "is that a myth?" or "or does it?": these ask if it is so. */
-const ASKS_NEXT = /^(?:(?:so|and|but|then|now|ok) )*(?:what(?! (?:if|then)\b)|whats|which|how(?! come\b)|where|any|(?:can|could|should|may) (?:i|we|you)|(?:are|is) there|do you have)\b/, IS_IT = /^(?:is|are) (?!(?:it|that|this|they)\b)/;
-const ASKS_THEN = /\s(?=(?:(?:so|and|but|then) )?(?:what|what['’]?s|how|which|where|(?:can|could|should) (?:i|we|you))\b)/i, SUPPOSES = /^(?:(?:and|but|so|ok) )*(?:if|when|whenever|whether|suppose|supposing|say|lets say|imagine|assume|assuming|in case|hypothetically|pretend)\b(?! (?:i|we) )/;
+const ASKS_NEXT = /^(?:(?:so|and|but|then|now|ok) )*(?:what(?! (?:if|then)\b)|whats|which|how(?! come\b)|where|any|(?:can|could|should|may) (?:i|we|you)|(?:are|is) there|do you have)\b/, IS_IT = /^(?:is|are) (?!(?:it|that|this|they)\b)/, IF_SO = /\b(?:true|truth|possible|normal|common|real|really|proof|(?:can|could|would) (?:that|this|it))\b/;
+const ASKS_THEN = /\s(?=(?:(?:so|and|but|then) )?(?:what|what['’]?s|how|which|where|(?:can|could|should) (?:i|we|you))\b)/i;
 /** "My son: kiwi = hives". */
 const A_PERSON = /^(?:for )?(?:my|our) (?:\w+ )?\w+$/;
 function inOne(sentence: string, all: string, goingOn: boolean): string[] {
@@ -151,11 +151,11 @@ function inOne(sentence: string, all: string, goingOn: boolean): string[] {
   // "Dairy bloats me so what can I have?" has no comma.
   const parts = (asks && !QUESTION.test(all) ? sentence.replace(ASKS_THEN, ", ") : sentence).split(/[,;:.!?()"“”]+|\s[–—-]+\s/).flatMap((part) => inFull(part).match(/\S.{0,300}(?=\s|$)/g) ?? []), found: string[] = [];
   // "Soy gives me a rash, what can I have for lunch?" tells first and asks then. "Kiwi gives me hives, right?" only asks, and so does "If kiwi gives me hives, what then?".
-  const first = parts.findIndex((one) => QUESTION.test(one)), next = first < 0 ? parts.length - 1 : first, asked = !asks ? parts.length : ASKS_NEXT.test(parts[next]) || (IS_IT.test(parts[next]) && isFood(parts[next])) ? next : 0;
-  const stated = asks ? parts.slice(0, asked).join(" ").slice(0, 600) : all, supposed = asks ? parts.findIndex((one) => SUPPOSES.test(one)) : -1;
+  const first = parts.findIndex((one) => QUESTION.test(one)), next = first < 0 ? parts.length - 1 : first, asked = !asks ? parts.length : !IF_SO.test(parts[next]) && (ASKS_NEXT.test(parts[next]) || (IS_IT.test(parts[next]) && isFood(parts[next]))) && plainly(parts.slice(0, next).join(" ")) ? next : 0;
+  const stated = asks ? parts.slice(0, asked).join(" ").slice(0, 600) : all;
   let open = goingOn, from = 0;
   parts.forEach((part, at) => {
-    const listed = OF_ME.test(parts[0]) && ENDS_FREE.test(part), rule = told(part, at >= asked || (supposed >= 0 && at >= supposed) || (at > 0 && A_PERSON.test(parts[at - 1]) && PEOPLE.test(parts[at - 1])), all) ?? (listed || (besideFood(part) && !QUESTION.test(part)) ? part : null);
+    const listed = OF_ME.test(parts[0]) && ENDS_FREE.test(part), rule = told(part, at >= asked || (at > 0 && / equals /.test(part) && A_PERSON.test(parts[at - 1]) && PEOPLE.test(parts[at - 1])), all) ?? (listed || (besideFood(part) && !QUESTION.test(part)) ? part : null);
     if (rule === null) { if (open && goesOn(part)) { found.push(ruleOnly(part)); from = at + 1; } return; }
     // "Nut, egg and dairy allergies": the first ones stand before it.
     const ahead = part.search(ILL);
