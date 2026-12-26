@@ -61,6 +61,7 @@ export async function changeCoachMemory(client: SupabaseClient, admin: SupabaseC
     return "kept";
   }
   if (change.op === "remove") return (await writeCoachMemory(admin, userId, [change]))[0];
+  // What a person types here is theirs to keep, also while learning is off: the coach reads none of it then.
   const typed = { body: words(change.text), basis: "typed" as const };
   if (change.op === "add") return (await writeCoachMemory(admin, userId, [{ op: "add", id: change.id, topic: "life", ...typed }]))[0];
   const held = ok(await client.from("coach_memories").select("topic").eq("user_id", userId).eq("id", change.id).maybeSingle(), "coach memory read", UNAVAILABLE) as { topic: FactTopic } | null;
