@@ -53,6 +53,7 @@
 .week-done-mark { width: 76px; height: 76px; margin-bottom: 6px; border-radius: 50% }
 .week-go, .week-services > a { color: var(--jados-ink); text-decoration: none; font: 600 16px var(--dash-text) }
 .week-go { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 0 18px; border-radius: 20px; background: var(--color-fog) }
+.week-cart { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border-radius: 20px; background: var(--color-fog) }
 .week-services { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
 .week-services[data-count="1"] { grid-template-columns: minmax(0, 1fr) }
 .week-services[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)) }
