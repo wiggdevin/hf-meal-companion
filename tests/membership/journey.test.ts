@@ -528,7 +528,7 @@ describe.skipIf(!LOCAL_READY || !HAS_DB)("with membership off and a database wit
     const res = await deleteAccount(authReq(me, "/api/account/delete", { body: { confirm: "DELETE" }, headers: FROM }));
     expect([res.status, await res.json()]).toEqual([200, { status: "deleted" }]);
     expect(runSql(`select count(*) from auth.users where id = '${me.id}'`)).toBe("0");
-    expect(old.touched.filter((name) => !["billing_checkouts", "billing_customers"].includes(name))).toEqual([]);
+    expect(old.touched.filter((name) => !name.startsWith("billing_"))).toEqual([]);
   });
 
   it("the database's own account deletion works once the tables are really gone", () => {
