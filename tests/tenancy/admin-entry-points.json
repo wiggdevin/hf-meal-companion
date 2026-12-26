@@ -289,6 +289,10 @@
     "test": "tests/tenancy/admin-media.test.ts",
     "via": "@/app/api/log/propose/route"
   },
+  "lib/server/billing/closure.ts": {
+    "test": "tests/tenancy/admin-account-delete.test.ts",
+    "via": "@/app/api/account/delete/route"
+  },
   "lib/server/billing/entitlements.ts": {
     "test": "tests/tenancy/admin-billing-events.test.ts",
     "via": "@/lib/server/billing/entitlements"
