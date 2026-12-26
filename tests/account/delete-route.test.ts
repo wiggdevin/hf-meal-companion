@@ -44,6 +44,9 @@ it("dark flag returns 404 before auth/db and probe reflects the switch uncached 
   expect([off.status, await off.json(), off.headers.get("Cache-Control")]).toEqual([200, { enabled: false }, "private, no-store"]);
   vi.stubEnv("ACCOUNT_DELETION_ENABLED", "1"); const on = await probe();
   expect([on.status, await on.json()]).toEqual([200, { enabled: true }]);
+  vi.stubEnv("MEMBERSHIP_ENABLED", "1"); vi.stubEnv("VERCEL_ENV", "production");
+  expect(await (await probe()).json()).toEqual({ enabled: true, membership: true });
+  vi.stubEnv("ACCOUNT_DELETION_ENABLED", ""); expect(await (await probe()).json()).toEqual({ enabled: false });
   mocked.requireUser.mockRejectedValue(new HttpError(401, "unauthorized", "Sign in."));
   expect((await probe()).status).toBe(401);
 });
