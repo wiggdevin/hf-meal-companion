@@ -349,6 +349,19 @@ describe.skipIf(!HAS_PG)("chef partners on Postgres", () => {
         expect(pg.sql(`select social.${f}`, o).err, f).toContain("permission denied");
     }
   });
+  it("gives nobody but the server a right on any table, and binds the owner to the row rules too", () => {
+    const names = ["chef_partners", "chef_partner_checks", "chef_partner_events", "chef_leads", "chef_reports"].map((t) => `'social.${t}'`).join();
+    expect(pg.must(`select count(*) from unnest(array[${names}]) t, unnest(array['anon', 'authenticated']) r,
+      unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) p where has_table_privilege(r, t, p)`)).toBe("0");
+    expect(pg.must(`select count(*) from pg_class where oid::regclass::text in (${names}) and relrowsecurity and relforcerowsecurity`)).toBe("5");
+    expect(pg.must(`select count(*) from pg_policies where schemaname = 'social'`)).toBe("0");
+  });
+  it("takes a person's questions and reports along when they delete the account, and keeps the pause", () => {
+    list(); contact(EATER); contact(OTHER); report(EATER); report(OTHER, "other");
+    pg.must(`delete from auth.users where id = '${EATER}'; insert into auth.users values ('${EATER}')`);
+    expect([run("select string_agg(user_id::text, ',') from social.chef_leads"), run("select string_agg(user_id::text, ',') from social.chef_reports")]).toEqual([OTHER, OTHER]);
+    expect([shown(), run("select held from social.chef_partners")], "a reviewer still decides").toEqual(["", "report"]);
+  });
   it("goes with the account, and goes away whole", () => {
     list(); contact(EATER); report(EATER);
     pg.must(`delete from auth.users where id = '${CHEF}'; insert into auth.users values ('${CHEF}')`);

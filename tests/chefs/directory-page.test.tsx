@@ -30,6 +30,25 @@ describe("the chef list", () => {
     expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).toEqual(["/api/chefs?take=50", "/api/chefs?take=100"]);
     expect(screen.queryByRole("button", { name: "Show more chefs" })).toBeNull();
   });
+  it("stops at the longest page and says so", async () => {
+    server(list([shown()], { more: true }));
+    render(<ChefDirectory />); await screen.findByRole("article");
+    for (let i = 0; i < 9; i += 1) await tap("Show more chefs");
+    expect(vi.mocked(fetch).mock.calls.at(-1)?.[0]).toBe("/api/chefs?take=500");
+    expect([screen.queryByRole("button", { name: "Show more chefs" }), screen.getByText("These are the first 500 chefs.").tagName]).toEqual([null, "P"]);
+  });
+  it("does not call a page the longest one while it loads, or when it never came", async () => {
+    server(list([shown()], { more: true }));
+    render(<ChefDirectory />); await screen.findByRole("article");
+    for (let i = 0; i < 8; i += 1) await tap("Show more chefs");
+    let answer = (_: Response) => {};
+    vi.mocked(fetch).mockImplementation(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    await tap("Show more chefs");
+    expect([screen.queryByText(/first 500/), screen.queryByRole("button", { name: /Show more chefs/ })].map(Boolean)).toEqual([false, true]);
+    await act(async () => { answer(Response.json({ error: "store_failed" }, { status: 502 })); });
+    expect([screen.queryByText(/first 500/), screen.queryByRole("button", { name: /Show more chefs/ })]).toEqual([null, null]);
+    expect(screen.getByRole("button", { name: /try again/i })).toBeTruthy();
+  });
   it("asks for one chef's contact only when a person wants it", async () => {
     const sent = server(list([shown()]), { body: { contact: { kind: "email", value: "kitchen@example.test" } } });
     await open();

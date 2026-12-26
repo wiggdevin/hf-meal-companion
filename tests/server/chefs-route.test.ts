@@ -58,6 +58,19 @@ describe("who gets in", () => {
     const [read, write] = all().slice(4);
     expect([(await read).status, (await write).status]).toEqual([404, 404]);
   });
+  it("says there is no such page however often a stranger asks, and counts nothing", async () => {
+    for (let i = 0; i < 130; i += 1) expect((await review.GET(get("/review"))).status).toBe(404);
+    vi.stubEnv("CHEF_PARTNERS_ENABLED", "");
+    for (let i = 0; i < 70; i += 1) for (const res of await Promise.all(all())) expect(res.status).toBe(404);
+    vi.stubEnv("CHEF_PARTNERS_ENABLED", "1"); // the first real question still has its whole minute
+    for (let i = 0; i < 60; i += 1) expect((await chefs.GET(get())).status).toBe(200);
+    expect((await chefs.GET(get())).status).toBe(429);
+  });
+  it("reads no body that is too large", async () => {
+    signedIn(REVIEWER); const pad = "x".repeat(17_000);
+    for (const [route, path] of [[chefs, ""], [me, "/me"], [review, "/review"]] as const) expect((await route.POST(post({ pad }, path))).status, path).toBe(413);
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
   it("lets a reviewer in, and passes the reviewer's own id to the database", async () => {
     signedIn(REVIEWER);
     expect(await expectJson(await review.POST(post({ action: "unfeature", id: CHEF_ID, rev: 4 }, "/review")), 200)).toEqual({ chefs: [], more: false });
@@ -84,7 +97,7 @@ describe("the list, the contact and a report", () => {
     expect(db.rpc.mock.calls).toEqual([["chef_partners_list", { p_user_id: USER, p_states: states, p_take: 50 }],
       ["chef_partner_contact", { p_user_id: USER, p_partner_id: CHEF_ID, p_states: states }]]);
   });
-  it.each([["", 50], ["?take=150", 150], ["?take=1", 50], ["?take=x", 50], ["?take=1e9", 50]])("reads a page of %j", async (query, take) => {
+  it.each([["", 50], ["?take=150", 150], ["?take=1", 50], ["?take=x", 50], ["?take=500", 500], ["?take=501", 50]])("reads a page of %j", async (query, take) => {
     signedIn(REVIEWER);
     await chefs.GET(get(query)); await review.GET(get(`/review${query}`));
     expect(db.rpc.mock.calls.map(([, args]) => args.p_take)).toEqual([take, take]);
@@ -94,6 +107,12 @@ describe("the list, the contact and a report", () => {
     for (let i = 0; i < 20; i += 1) expect((await chefs.POST(post({ action: "contact", id: CHEF_ID }))).status).toBe(200);
     expect((await chefs.POST(post({ action: "contact", id: CHEF_ID }))).status).toBe(429);
     expect(db.rpc).toHaveBeenCalledTimes(20);
+  });
+  it("takes 10 reports a day from one person and no more", async () => {
+    const report = () => chefs.POST(post({ action: "report", id: CHEF_ID, kind: "other", detail: "" }));
+    db.rpc.mockResolvedValue({ data: false, error: null });
+    for (let i = 0; i < 10; i += 1) expect((await report()).status).toBe(201);
+    expect([(await report()).status, db.rpc.mock.calls.length]).toEqual([429, 10]);
   });
   it("logs a report without the person or the words", async () => {
     db.rpc.mockResolvedValue({ data: true, error: null });
