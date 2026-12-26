@@ -61,8 +61,8 @@ const Items = ({ items }: { items: readonly string[] }) => (
 );
 const LINK = "tap inline-flex min-h-11 min-w-11 items-center justify-center px-2 text-caption font-medium text-link underline underline-offset-2";
 
-/** `available`: the server has a price for the plan. `chosen`: the visitor chose it before signing in. */
-export default function Pricing({ available, chosen }: { available: boolean; chosen: boolean }) {
+/** `available`: the server can sell the plan. `price`: what it costs, when that could be read. `chosen`: the visitor chose it before signing in. */
+export default function Pricing({ available, price, chosen }: { available: boolean; price: string | null; chosen: boolean }) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   /** One key for each purchase: a repeat after a lost answer must not open a second checkout. */
@@ -95,6 +95,7 @@ export default function Pricing({ available, chosen }: { available: boolean; cho
         <Items items={FREE_ITEMS} />
       </CardFrame>
       <CardFrame as="section" size="lg" title="Individual" meta="A membership for one person">
+        {available && price && <p className="m-0 font-display text-title text-charcoal">{price}</p>}
         <Items items={["Everything in Free", ...featuresFor(TIER).map((feature) => FEATURE_TEXT[feature])]} />
         {available ? <div className="flex flex-col gap-3">
           {chosen && <p className="m-0 text-body font-medium text-charcoal">You chose Individual. Continue when you are ready.</p>}
@@ -102,7 +103,7 @@ export default function Pricing({ available, chosen }: { available: boolean; cho
             {chosen ? "Continue to payment" : "Choose Individual"}
           </Button>
           <p className="m-0 text-caption font-normal text-muted">
-            The payment page shows the price and how often it renews before you pay.
+            {price ? "It renews until you cancel." : "The payment page shows the price and how often it renews before you pay."}
             {!chosen && " Without an account you create one first, then come back here."}
           </p>
           {failure && <p role="alert" className="m-0 text-caption text-alert">{failure}</p>}

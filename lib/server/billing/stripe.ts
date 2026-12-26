@@ -1,7 +1,7 @@
 import "server-only";
 import Stripe from "stripe";
 import { acceptsProviderMode, type BillingEnv } from "@/lib/billing/config";
-import type { BillingProvider, MovementQuery, ProviderMovement, ProviderSubscription } from "@/lib/billing/contracts";
+import type { BillingProvider, MovementQuery, ProviderMovement, ProviderPrice, ProviderSubscription } from "@/lib/billing/contracts";
 
 /** Holds a code only. The provider's own text can name a person, so it never reaches a message or a log. */
 export class BillingProviderError extends Error {
@@ -96,6 +96,15 @@ function subscription(sub: Stripe.Response<Stripe.Subscription>): ProviderSubscr
     providerTime: new Date(time).toISOString(),
     live: sub.livemode,
   };
+}
+
+const INTERVALS = ["day", "week", "month", "year"] as const;
+function membershipPrice(price: Stripe.Price, live: boolean): ProviderPrice {
+  const { recurring, unit_amount: amountMinor } = price;
+  const interval = INTERVALS.find((known) => known === recurring?.interval);
+  if (!interval || !price.active || price.livemode !== live || price.billing_scheme !== "per_unit" || price.transform_quantity
+    || recurring?.usage_type !== "licensed" || amountMinor === null) throw new BillingProviderError("unreadable_price");
+  return { amountMinor, currency: price.currency.toUpperCase(), interval, intervalCount: recurring.interval_count };
 }
 
 type EventObject = {
@@ -237,6 +246,7 @@ export function createStripeProvider({ client: stripe, webhookSecret, origin, li
         return state;
       }
     }),
+    price: (ref) => guarded(async () => membershipPrice(await stripe.prices.retrieve(ref), live)),
     portal: (customerRef) => guarded(async () => {
       const { url } = await stripe.billingPortal.sessions.create({ customer: customerRef, return_url: `${origin}/settings` });
       if (!url.startsWith("https://")) throw new BillingProviderError("unreadable_session");

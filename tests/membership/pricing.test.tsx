@@ -15,11 +15,17 @@ vi.mock("@supabase/ssr", async (orig) => ({
   ...(await orig<typeof import("@supabase/ssr")>()), createServerClient: () => ({ auth: { getClaims: claims } }),
 }));
 
+const readPrice = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/server/billing/stripe", async (orig) => ({
+  ...(await orig<typeof import("@/lib/server/billing/stripe")>()), stripeProvider: () => ({ price: readPrice }),
+}));
+
 import PricingPage from "@/app/pricing/page";
 import Pricing from "@/components/billing/Pricing";
 import { isAuthExempt } from "@/components/AuthGate";
 import { safePath } from "@/lib/supabase/client";
 import middleware from "@/middleware";
+import { forgetPlanPrices } from "@/lib/server/billing/plan-price";
 
 const USER = "11111111-1111-4111-8111-111111111111";
 const EMAIL = "marker-visitor@example.com";
@@ -38,6 +44,8 @@ const sent = (n: number) => {
 const page = async (query: Record<string, string> = {}) => render(await PricingPage({ searchParams: Promise.resolve(query) }));
 
 beforeEach(() => {
+  forgetPlanPrices(); vi.spyOn(console, "error").mockImplementation(() => {});
+  readPrice.mockReset().mockResolvedValue({ amountMinor: 123_456, currency: "USD", interval: "month", intervalCount: 1 });
   session(USER); fetchMock.mockReset().mockResolvedValue(answer(200, { url: PAY })); assign.mockReset();
   vi.stubGlobal("fetch", fetchMock);
   vi.stubGlobal("location", { ...window.location, href: "https://app.test/pricing", assign });
@@ -50,6 +58,7 @@ describe("the pricing page", () => {
   it.each([["", "production"], ["0", "production"], ["1", "preview"]])("is not found with the switch at %j in %s", async (on, env) => {
     vi.stubEnv("MEMBERSHIP_ENABLED", on); vi.stubEnv("VERCEL_ENV", env);
     await expect(page()).rejects.toThrow("NOT_FOUND");
+    expect(readPrice).not.toHaveBeenCalled();
   });
 
   it("compares the two plans and offers no household plan, even with a price set for it", async () => {
@@ -57,7 +66,7 @@ describe("the pricing page", () => {
     expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual(["Pricing", "Free", "Individual"]);
     expect(screen.getByRole("region", { name: "Individual" }).textContent).toContain("Advanced reports");
     expect(screen.getAllByRole("button")).toHaveLength(1);
-    expect(container.textContent).not.toMatch(/household|shared planning|\$|price_/i);
+    expect(container.textContent).not.toMatch(/household|shared planning|price_/i);
   });
 
   it.each(["", "not-a-price", "price_test2"])("says that the plan cannot be bought when its price is %j", async (price) => {
@@ -65,6 +74,21 @@ describe("the pricing page", () => {
     await page({ plan: "individual" });
     expect(screen.getByText("This plan cannot be bought yet.")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
+    expect(readPrice).not.toHaveBeenCalled();
+  });
+
+  it("shows what the price that is charged costs", async () => {
+    await page();
+    expect(readPrice.mock.calls).toEqual([["price_test1"]]);
+    const text = screen.getByRole("region", { name: "Individual" }).textContent;
+    expect(text).toContain("$1,234.56 per month"); expect(text).toContain("It renews until you cancel.");
+  });
+
+  it("points to the payment page when the price cannot be read, and still sells the plan", async () => {
+    readPrice.mockRejectedValue(new Error("marker-provider-text"));
+    const { container } = await page();
+    expect(container.textContent).toContain("The payment page shows the price and how often it renews before you pay.");
+    expect(container.textContent).not.toMatch(/\$|marker/); expect(buyButton().disabled).toBe(false);
   });
 
   it("goes on with the purchase only for the plan that is for sale", async () => {
@@ -78,7 +102,7 @@ describe("the pricing page", () => {
 
 describe("the purchase", () => {
   it("asks the server for a checkout in the name of the signed-in account and opens its address", async () => {
-    render(<Pricing available chosen />); await press();
+    render(<Pricing available price={null} chosen />); await press();
     const call = sent(0);
     expect([call.url, call.method, call.headers.get("x-smc-account")]).toEqual(["/api/billing/checkout", "POST", USER]);
     expect(call.body).toEqual({ tier: "individual", requestKey: expect.stringMatching(/^[0-9a-f-]{36}$/) });
@@ -88,7 +112,7 @@ describe("the purchase", () => {
   });
 
   it("sends a signed-out visitor through sign-in and back to the purchase, without a request", async () => {
-    session(null); render(<Pricing available chosen={false} />); await press();
+    session(null); render(<Pricing available price={null} chosen={false} />); await press();
     const target = new URL(String(assign.mock.calls[0][0]), "https://app.test");
     expect([target.pathname, target.searchParams.get("next")]).toEqual(["/sign-in", RETURN]);
     expect(safePath(target.searchParams.get("next"))).toBe(RETURN);
@@ -97,13 +121,13 @@ describe("the purchase", () => {
 
   it("does the same when the server no longer accepts the sign-in", async () => {
     fetchMock.mockResolvedValue(answer(401, { error: "sign_in" }));
-    render(<Pricing available chosen />); await press();
+    render(<Pricing available price={null} chosen />); await press();
     expect(assign.mock.calls).toEqual([[`/sign-in?next=${encodeURIComponent(RETURN)}`]]);
   });
 
   it("keeps a visitor with a lost connection on the page", async () => {
     session(null, new AuthRetryableFetchError("offline", 0));
-    render(<Pricing available chosen />); await press();
+    render(<Pricing available price={null} chosen />); await press();
     expect(screen.getByRole("alert").textContent).toMatch(/could not be opened/);
     expect(assign).not.toHaveBeenCalled();
   });
@@ -113,7 +137,7 @@ describe("the purchase", () => {
     [429, "rate_limited", /Too many tries/], [502, "provider_unavailable", /could not be opened/], [500, "internal", /could not be opened/],
   ])("explains %i %s in plain words and lets the visitor try again", async (status, error, text) => {
     fetchMock.mockResolvedValue(answer(status, { error, message: "raw server text" }));
-    render(<Pricing available chosen />); await press();
+    render(<Pricing available price={null} chosen />); await press();
     expect(screen.getByRole("alert").textContent).toMatch(text);
     expect(document.body.textContent).not.toContain("raw server text");
     expect([assign.mock.calls.length, buyButton().disabled]).toEqual([0, false]);
@@ -122,7 +146,7 @@ describe("the purchase", () => {
   it("repeats a request with the same key, and takes a new key once the server refuses it", async () => {
     fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"))
       .mockResolvedValueOnce(answer(400, { error: "invalid_request" })).mockResolvedValueOnce(answer(200, { url: PAY }));
-    render(<Pricing available chosen />);
+    render(<Pricing available price={null} chosen />);
     await press(); await press(); await press();
     const keys = [0, 1, 2].map((n) => sent(n).body.requestKey);
     expect(keys[1]).toBe(keys[0]); expect(keys[2]).not.toBe(keys[0]);
@@ -131,12 +155,12 @@ describe("the purchase", () => {
 
   it.each(["javascript:alert(1)", "http://pay.example", undefined])("never opens the address %j", async (url) => {
     fetchMock.mockResolvedValue(answer(200, { url }));
-    render(<Pricing available chosen />); await press();
+    render(<Pricing available price={null} chosen />); await press();
     expect(assign).not.toHaveBeenCalled(); expect(screen.getByRole("alert")).toBeTruthy();
   });
 
   it("frees the button when the browser brings the page back", async () => {
-    render(<Pricing available chosen />); await press();
+    render(<Pricing available price={null} chosen />); await press();
     expect(buyButton().disabled).toBe(true);
     act(() => { window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })); });
     await waitFor(() => expect(buyButton().disabled).toBe(false));
