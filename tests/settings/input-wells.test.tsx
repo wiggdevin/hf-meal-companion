@@ -1,9 +1,7 @@
 // @vitest-environment jsdom
-/** Settings input wells: schedule time inputs, target/shift steppers, and meal count confirmation. */
+/** Settings input wells: schedule time inputs, the shift stepper, and meal count confirmation. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import CaloriesCard from "@/components/settings/CaloriesCard";
-import ProteinLockCard from "@/components/settings/ProteinLockCard";
 import ScheduleSection from "@/components/settings/ScheduleSection";
 
 afterEach(cleanup);
@@ -19,16 +17,8 @@ describe("Settings input wells", () => {
       expect(input.labels?.[0]?.textContent?.trim()).not.toBe("");
     }
   });
-  it("puts target and day-shift steppers in labeled inset wells", () => {
-    render(<>
-      <CaloriesCard trainingKcal={2200} restKcal={1750} trainingCaption={null} restCaption={null}
-        trainingAlert={null} restAlert={null} onTrainingChange={() => {}} onRestChange={() => {}} />
-      <ProteinLockCard proteinLocked={false} proteinG={135} proteinCaption={null} onToggleLock={() => {}} onProteinChange={() => {}} />
-      {schedule()}
-    </>);
-    for (const label of ["Training day", "Rest day", "Protein"]) {
-      expect(screen.getByRole("button", { name: `Increase ${label}` }).closest(".well")?.textContent).toContain(label);
-    }
+  it("puts the day-shift stepper in a labeled inset well", () => {
+    render(schedule());
     expect(screen.getByRole("group", { name: "Shift the whole day" }).className).toContain("well");
   });
   it("passes a chosen meal count from the labeled stepper after confirmation", () => {

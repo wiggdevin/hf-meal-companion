@@ -5,9 +5,8 @@ import Notice from "@/components/ui/Notice";
 import { currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import { chooseFoodWorld, readFoodWorldView, type FoodWorldView } from "@/lib/foods/world-open-client";
 import { SYNCED_EVENT } from "@/lib/sync/client";
-import Card from "./Card";
 import SettingsSection from "./Section";
-import { CAPTION, CARD_TITLE } from "./settings-styles";
+import { CAPTION, ROW_TITLE } from "./settings-styles";
 
 export const FOOD_WORLD_COPY = {
   title: "Food ideas",
@@ -39,11 +38,11 @@ export default function FoodWorldSection() {
     else setMessage(res.reason === "condition_review" ? FOOD_WORLD_COPY.review
       : res.reason === "unavailable" ? FOOD_WORLD_COPY.unavailable : FOOD_WORLD_COPY.retry);
   };
-  return <SettingsSection title={FOOD_WORLD_COPY.title}><Card>
-    <div className="flex flex-col gap-1"><h3 className={`m-0 ${CARD_TITLE}`}>Open food list</h3>
-      <p className={`m-0 ${CAPTION}`}>{open ? FOOD_WORLD_COPY.on : FOOD_WORLD_COPY.off}</p></div>
-    <Button variant="secondary" role="switch" aria-label="Open food list" aria-checked={open} disabled={busy}
-      onClick={() => { void toggle(); }}>{open ? "Turn off open food list" : "Turn on open food list"}</Button>
+  return <SettingsSection title={FOOD_WORLD_COPY.title} titled={false}>
+    <div className="flex items-center justify-between gap-4"><h3 className={`m-0 ${ROW_TITLE}`}>Open food list</h3>
+      <Button variant="secondary" size="sm" role="switch" aria-label="Open food list" aria-checked={open} disabled={busy} className="shrink-0"
+        onClick={() => { void toggle(); }}>{open ? "On" : "Off"}</Button></div>
+    <p className={`-mt-2 mb-0 ${CAPTION}`}>{open ? FOOD_WORLD_COPY.on : FOOD_WORLD_COPY.off}</p>
     {message && <Notice tone="attention" title={message} />}
-  </Card></SettingsSection>;
+  </SettingsSection>;
 }

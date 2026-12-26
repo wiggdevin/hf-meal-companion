@@ -10,11 +10,12 @@ import { FACT_MAX, FACTS_MAX, type CoachFact, type CoachMemory, type FactBasis, 
 import { changeCoachMemory, readCoachMemory } from "@/lib/coach/memory-client";
 import { AccountChanged, currentAccountOrNull, isCurrent } from "@/lib/device/account";
 import Card from "./Card";
-import SettingsSection from "./Section";
 import { CAPTION, FIELD_LABEL } from "./settings-styles";
 
 export const COACH_MEMORY_COPY = {
   title: "What your coach knows",
+  row: "Facts it uses, and the switch to turn that off",
+  loading: "Loading…",
   on: "Your coach uses these facts in every chat. They never change your food rules.",
   off: "Memory is off. Your coach does not use these facts. They stay here until you delete them.",
   empty: "Nothing yet. Add what helps your coach help you, such as “Trains at noon on weekdays”.",
@@ -48,7 +49,7 @@ export default function CoachMemorySection() {
     void readCoachMemory(h).then((res) => {
       if (run !== latest.current || !isCurrent(h)) return;
       if (res.state === "read") { setMemory(res.memory); setPatterns(res.patterns); }
-      setUnread(res.state === "offline" ? COACH_MEMORY_COPY.offline : res.state === "failed" ? COACH_MEMORY_COPY.unread : null);
+      setUnread(res.state === "offline" ? COACH_MEMORY_COPY.offline : res.state !== "read" ? COACH_MEMORY_COPY.unread : null);
     }).catch((e: unknown) => { if (!(e instanceof AccountChanged)) throw e; });
   };
   useEffect(() => { load(); return () => { latest.current += 1; }; }, []);
@@ -81,11 +82,11 @@ export default function CoachMemorySection() {
     // Its buttons go with it, so the focus moves to a place that stays.
     (patterns.length > 1 ? guesses : top).current?.focus(); setPatterns((all) => all.filter((o) => o.key !== p.key)); }); };
 
-  if (!memory) return !unread ? null : <SettingsSection anchor="coach-memory" title={COACH_MEMORY_COPY.title}><Card>
+  if (!memory) return !unread ? <p className={`m-0 ${CAPTION}`} role="status">{COACH_MEMORY_COPY.loading}</p> : <Card>
     <p className={`m-0 ${CAPTION}`} role="status">{unread}</p>
-    <Button variant="secondary" size="sm" className="self-start" onClick={load}>Try again</Button></Card></SettingsSection>;
+    <Button variant="secondary" size="sm" className="self-start" onClick={load}>Try again</Button></Card>;
   const { learning, facts } = memory, shown = all ? facts : facts.slice(0, SHORT);
-  return <SettingsSection anchor="coach-memory" title={COACH_MEMORY_COPY.title}><Card>
+  return <><Card>
     <p ref={top} tabIndex={-1} className={`m-0 ${CAPTION}`}>{!learning ? COACH_MEMORY_COPY.off : facts.length ? COACH_MEMORY_COPY.on : COACH_MEMORY_COPY.empty}</p>
     {facts.length > 0 && <ul className="m-0 flex list-none flex-col p-0" aria-label="Facts">{shown.map((f) => <li key={f.id}>
       <ListRow title={f.text} meta={`${SOURCE[f.basis]} · ${dayOf(f.learnedAt)}`} trailing="Edit" onClick={() => { setMessage(null); setEditing(f); }} /></li>)}</ul>}
@@ -111,7 +112,7 @@ export default function CoachMemorySection() {
     {clearing && <ConfirmSheet title="Delete everything your coach knows?" confirmLabel="Delete all" destructive busy={busy} onCancel={() => setClearing(false)}
       onConfirm={() => { void change({ op: "clear" }).then((said) => { setClearing(false); if (said) setMessage(said); }); }}>
       {facts.length === 1 ? "The one fact is" : `All ${facts.length} facts are`} deleted for good. Your chats stay.</ConfirmSheet>}
-  </SettingsSection>;
+  </>;
 }
 
 function FactSheet({ fact, busy, change, onClose }: {

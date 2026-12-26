@@ -116,9 +116,9 @@ describe("Settings › What your coach knows", () => {
     await waitFor(() => expect(screen.queryByText("Works nights")).toBeNull());
     expect(sent()).toEqual([{ op: "learning", on: false }, { op: "clear" }]);
   });
-  it("shows nothing before the storage exists, and a retry when the read fails or the phone is offline", async () => {
+  it("says that it loads, and offers a retry when there is no storage, the read fails or the phone is offline", async () => {
     client.read.mockResolvedValueOnce({ state: "unavailable" });
-    const none = render(<CoachMemorySection />); await waitFor(() => expect(client.read).toHaveBeenCalledTimes(1)); expect(none.container.textContent).toBe(""); none.unmount();
+    const none = render(<CoachMemorySection />); expect(none.container.textContent).toBe(COACH_MEMORY_COPY.loading); await screen.findByText(COACH_MEMORY_COPY.unread); none.unmount();
     client.read.mockResolvedValueOnce({ state: "failed" }).mockResolvedValueOnce({ state: "offline" }).mockResolvedValueOnce(read([fact(1, "Trains at noon")]));
     render(<CoachMemorySection />); await screen.findByText(COACH_MEMORY_COPY.unread);
     fireEvent.click(button("Try again")); await screen.findByText(COACH_MEMORY_COPY.offline);
@@ -129,6 +129,6 @@ describe("Settings › What your coach knows", () => {
     client.read.mockReturnValueOnce(new Promise<MemoryRead>((r) => { answer = r; }));
     const { container } = render(<CoachMemorySection />); await waitFor(() => expect(client.read).toHaveBeenCalled());
     unbindAccount(); markAccountReady(bindAccount(OTHER)); answer(read([fact(1, "Trains at noon")]));
-    await new Promise((r) => setTimeout(r, 0)); expect(container.textContent).toBe("");
+    await new Promise((r) => setTimeout(r, 0)); expect(container.textContent).toBe(COACH_MEMORY_COPY.loading);
   });
 });

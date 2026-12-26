@@ -135,7 +135,7 @@ describe("JA-005: MealSwapSheet admitted meal and recipe alternatives", () => {
     mocked.recipeAccess.enabled = true;
     mocked.searchCatalogRecipes.mockResolvedValueOnce({ recipes: [], count: 0, limitations: ["Some recipes conflict with your Avoid list or food rules."], ruleFlags: [] });
     mount(); await ftxt(/Some recipes conflict with your Avoid list or food rules/i);
-    expect(screen.getByRole("link", { name: /Review food rules/i }).getAttribute("href")).toBe("/settings");
+    expect(screen.getByRole("link", { name: /Review food rules/i }).getAttribute("href")).toBe("/foods#avoids");
     cleanup();
     const onSelect = vi.fn().mockResolvedValue(undefined);
     mount({ slot: { ...meal3, eaten: true }, onSelect }); await ftxt(/already marked eaten/i);
