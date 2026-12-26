@@ -29,6 +29,8 @@ There are no nudges, streaks or offers to come back. This is the part of F-114 t
 - `reminders` holds a time of day and one date or the days of the week, in the time zone where it was
   set. The database works out the next moment, so a change of the clock in spring or autumn is right.
   Somebody who travels keeps the zone where they set it; the list shows it when it is another one.
+  When the database does not know a zone any more, that one reminder ends ("It did not come") and the
+  others go out.
 - `notification_devices` holds the address that the browser gives out after "Allow", with its two keys.
   Only the server reads it.
 - A job runs every minute (`/api/jobs/reminders`), takes what is due with `reminders_claim`, and sends it.
