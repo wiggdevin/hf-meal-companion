@@ -3,15 +3,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Button from "@/components/ui/Button";
 import CardFrame from "@/components/ui/CardFrame";
 import Disclosure from "@/components/ui/Disclosure";
-import { readActiveProgram, routineNameForDay } from "@/lib/training/active-program";
+import { activeProgramProgress, readActiveProgram, routineNameForDay } from "@/lib/training/active-program";
+import { localDateOf } from "@/lib/health/daily";
 import { loadStore } from "@/lib/store";
-import { keepSetDraft, readHowToOpen, readSetDraft, readTrainingPrefs, rememberHowToOpen, rememberTrainingPrefs,
+import { keepSetDraft, readHowToOpen, readPlanDate, readSetDraft, readTrainingPrefs, rememberHowToOpen, rememberTrainingPrefs,
   type IntervalTimerState, type SetDraft } from "@/lib/training/device-prefs";
 import { lengthText, sideText } from "@/lib/training/figures";
 import { movementGuideFor } from "@/lib/training/movement-guide";
 import { plannedSetsDone, repRange } from "@/lib/training/progression";
 import type { TrainingSession, TrainingSet } from "@/lib/training/schema";
 import { exerciseKey, liveSets, refuseChanged, refuseUnlessActive, SET_FIGURES, setNumber, TrainingRefused } from "@/lib/training/shared";
+import { dayInWeek } from "@/lib/training/week-plan";
 import CoachOnStage from "../coach/CoachOnStage";
 import IntervalTimer from "../IntervalTimer";
 import { afterSet, BUSY, checkDraft, draftOf, draftUnit, nextDraft, nextSetNumber, priorFigures, SetRow, setsByExercise } from "../sets";
@@ -50,7 +52,8 @@ export default function LiveLift({ store: base, session, onFinished, onDiscarded
   const guide = (() => {
     const title = session.details.title?.trim();
     const prog = title ? readActiveProgram(h) : null;
-    return prog?.days.find((d) => d.name === title || routineNameForDay(prog.name, d.name) === title)?.guide;
+    const day = prog?.days.find((d) => d.name === title || routineNameForDay(prog.name, d.name) === title);
+    return prog && day ? dayInWeek(prog, day, activeProgramProgress(prog, readPlanDate(h, session.id) ?? localDateOf(session.startedAt, session.tz)).week).guide : undefined;
   })();
   const range = repRange(guide);
   const [draft, setDraft] = useState<SetDraft>(() => {
