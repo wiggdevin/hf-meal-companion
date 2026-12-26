@@ -59,13 +59,15 @@ export default function CoachMemorySection() {
     try {
       let res = await changeCoachMemory(h, next);
       const now = res.state === "done" && res.status === "changed" && "id" in next ? res.memory.facts.find((f) => f.id === next.id) : undefined;
-      // The first try was stored and its answer was lost: the new words are an edit of it.
-      if (now && next.op === "add" && isCurrent(h)) res = await changeCoachMemory(h, { op: "edit", id: now.id, rev: now.rev, text: next.text });
+      const theirs = now && `Another device changed this to “${now.text}”.`;
+      // The first try was stored and its answer was lost: the new words are an edit of it, unless another device edited it since.
+      if (now?.rev === 1 && next.op === "add" && isCurrent(h)) res = await changeCoachMemory(h, { op: "edit", id: now.id, rev: now.rev, text: next.text });
       if (!isCurrent(h)) return null;
       if (res.state === "refused") return FACT_REFUSED[res.why];
       if (res.state !== "done") return res.state === "offline" ? COACH_MEMORY_COPY.offline : COACH_MEMORY_COPY.retry;
       if (run === latest.current) setMemory(res.memory);
-      if (now && res.status === "changed" && next.op !== "add") { setEditing(now); return `Another device changed this to “${now.text}”. Try again if you still want your change.`; }
+      if (now && res.status === "changed" && next.op !== "add") { setEditing(now); return `${theirs} Try again if you still want your change.`; }
+      if (theirs && res.status === "changed" && now.rev > 1) { setMessage(`${theirs} Open it to change it again.`); return null; }
       const said = ANSWER[res.status] ?? null;
       if (said && next.op === "add") return said; // The words stay in the open sheet.
       setMessage(said); return null;

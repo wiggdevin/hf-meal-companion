@@ -13,6 +13,7 @@ const answers = (body: unknown, status = 200) => fetchMock.mockResolvedValueOnce
 it("reads the memory, and tells a missing storage from a failure", async () => {
   answers({ memory: MEMORY }); expect(await readCoachMemory(accountHandle())).toEqual({ state: "read", memory: MEMORY });
   answers({ error: "unavailable" }, 503); expect(await readCoachMemory(accountHandle())).toEqual({ state: "unavailable" });
+  answers({ error: "busy" }, 503); expect(await readCoachMemory(accountHandle()), "a busy server can be asked again").toEqual({ state: "failed" });
   answers({ error: "internal" }, 500); expect(await readCoachMemory(accountHandle())).toEqual({ state: "failed" });
   for (const bad of [{}, { memory: { learning: true, facts: [{ ...FACT, text: "" }] } }, { memory: { ...MEMORY, learning: null } }, { memory: { learning: true, facts: [{ ...FACT, topic: "secret" }] } }]) {
     answers(bad); expect(await readCoachMemory(accountHandle()), JSON.stringify(bad)).toEqual({ state: "failed" });
