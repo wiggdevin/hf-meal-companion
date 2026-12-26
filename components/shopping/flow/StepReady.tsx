@@ -1,7 +1,9 @@
 "use client";
 import { useState } from "react";
 import { Check, ChevronRight, Navigation, Truck } from "lucide-react";
+import AverageCost from "@/components/shopping/flow/AverageCost";
 import KrogerCart from "@/components/shopping/flow/KrogerCart";
+import type { AverageCostState } from "@/components/shopping/flow/useAverageCost";
 import type { KrogerCartState } from "@/components/shopping/flow/useKrogerCart";
 import Disclosure from "@/components/ui/Disclosure";
 import Notice from "@/components/ui/Notice";
@@ -17,13 +19,15 @@ export type StepReadyProps = {
   held: readonly string[]; onChangeStore: () => void;
   /** The list as a cart at a Kroger store. Without one, the services that bring groceries stand open. */
   cart?: KrogerCartState;
+  /** About what the list costs, where the store's own prices are not known. */
+  cost?: AverageCostState;
 };
 const copy = async (text: string) => {
   try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
 };
 
 /** Step 3: the list is saved. Go there, or have it brought. Nothing is ordered here, and the copy never says so. */
-export default function StepReady({ count, country, store, check, onCheck, text, held, onChangeStore, cart }: StepReadyProps) {
+export default function StepReady({ count, country, store, check, onCheck, text, held, onChangeStore, cart, cost }: StepReadyProps) {
   const [copied, setCopied] = useState<{ name: string; ok: boolean } | null>(null);
   const carted = cart !== undefined && cart.phase.kind !== "none";
   // Its own site stays among the services when there is no cart to fill.
@@ -52,6 +56,7 @@ export default function StepReady({ count, country, store, check, onCheck, text,
         {store ? "Change store" : "Find a store near me"}</button>
     </div>
     {cart && store && <KrogerCart cart={cart} store={store.name} />}
+    {cost && !carted && <AverageCost cost={cost} />}
     {store && spot && <a href={directionsUrl(spot)} target="_blank" rel="noreferrer" className="week-go tap">
       <Navigation size={20} aria-hidden="true" /><span className="min-w-0 flex-1 truncate">Directions to {store.name}</span>
       <ChevronRight size={18} aria-hidden="true" /></a>}
