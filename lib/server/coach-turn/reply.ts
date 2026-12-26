@@ -209,7 +209,7 @@ export async function modelReply(
   const tasteCard = tasteChips !== null || blocks.some((b) => b.kind === "dietary_profile_proposal");
   const learned = tasteCard || actions.some((a) => (LIST_MARK_KINDS as readonly string[]).includes(a.kind)) ? withoutTastes(state.learned) : state.learned;
   const was = learned.ops.flatMap((o) => learned.was[o.id] ? [[o.id, learned.was[o.id]] as const] : []);
-  const told = foodRulesTold(req.text), asked = heldByCards(blocks), ruled = told.length === 0 ? ruleProposal : rulesHold(told, {
+  const byWords = foodRulesTold(req.text), told = [...byWords, ...learned.rules.filter((one) => !byWords.includes(one))], asked = heldByCards(blocks), ruled = told.length === 0 ? ruleProposal : rulesHold(told, {
     profiles: [...profileInstances.map((i) => i.profileId), ...asked.profiles],
     foods: [...profile?.avoid_allergens ?? [], ...asked.foods, ...actions.flatMap((a) => a.kind === "add_to_avoid" ? [a.name] : [])],
   });

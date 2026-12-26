@@ -1,6 +1,6 @@
 /** The allergies and diets that a message tells of the person who writes: every common way to say it, and none of the talk around food. */
 import { describe, expect, it } from "vitest";
-import { foodRulesTold } from "@/lib/coach/rule-told";
+import { foodRulesTold, ruleWords } from "@/lib/coach/rule-told";
 
 const lines = (text: string) => text.split("\n").map((one) => one.trim()).filter(Boolean);
 
@@ -78,16 +78,75 @@ describe("a food rule that somebody tells of themselves", () => {
     From today I'm vegan
     I have been vegan since May
     I only eat halal meat
-    I need to be gluten free`))("%s", (message) => { expect(foodRulesTold(message)).not.toEqual([]); });
+    I need to be gluten free
+    My allergies are peanuts and shellfish
+    My only allergy is shellfish
+    Allergy to nuts, what can I eat?
+    I got a nut allergy
+    No eggs, allergy
+    My test came back positive for egg allergy
+    As a celiac, what can I eat?
+    What should I eat as a celiac?
+    My diet is vegan
+    My food has to be halal
+    Only halal meat
+    Doing keto
+    I'm vegetarian except fish
+    I need nut free meals
+    I need to stay gluten free
+    I'm dairy and gluten free
+    I'm vegan/gluten free
+    I'm Muslim, so no pork
+    My family is vegan and so am I
+    Please don't give me nuts
+    I literally can't eat eggs
+    cant eat eggs
+    Can't have dairy
+    Don't eat pork
+    No pork
+    I stay away from dairy
+    avoiding dairy
+    I'm not eating dairy
+    I usually avoid dairy
+    I have issues with dairy
+    I don't handle dairy well
+    I'm cutting dairy
+    Leave out dairy from now on
+    Eggs are off limits for me
+    My allergist said no nuts
+    My doctor put me on a gluten free diet
+    My stomach can't handle dairy
+    My stomach hurts when I eat dairy
+    I feel awful after eating gluten
+    Dairy messes me up
+    Garlic triggers my reflux
+    I had shrimp and broke out in hives
+    I ate shrimp and my face swelled up
+    Last time I had shrimp I ended up in the ER
+    If I eat nuts I could die
+    I could die from peanuts`))("%s", (message) => { expect(foodRulesTold(message)).not.toEqual([]); });
   it("says from where to where it goes", () => {
     expect(foodRulesTold("Hi! I'm vegan and allergic to kiwi. What can I have?")).toEqual(["i am vegan and allergic to kiwi"]);
     expect(foodRulesTold("I can't have kiwi and I'm allergic to eggs")).toEqual(["i cant have kiwi and i am allergic to eggs"]);
     expect(foodRulesTold("I'm allergic to eggs, kiwi and mango, what can I have?")).toEqual(["i am allergic to eggs", "kiwi and mango"]);
     expect(foodRulesTold("I'm allergic to eggs, how much chicken should I have?")).toEqual(["i am allergic to eggs"]);
   });
+  it("loses no food of a list, and none of the next sentence", () => {
+    const foods: Record<string, string[]> = {
+      nut: ["I have a nut and dairy allergy", "I have nut, egg and dairy allergies", "Nut and dairy allergy", "I'm dairy, nut and gluten free", "I'm allergic to eggs, nuts what can I have", "I'm allergic to eggs, nuts so what can I eat", "My allergies:\neggs\nnuts", "I'm allergic to:\n- eggs\n- nuts", "Allergic to: eggs, nuts", "I can't eat: eggs, nuts", "I'm vegan (no nuts)", "Halal, no nuts", "I'm vegan & nut free", "I'm allergic to eggs, please no nuts either"],
+      shrimp: ["I'm allergic to eggs, nuts and shrimp what can I have", "I'm allergic to eggs. Also shrimp", "I'm allergic to eggs. And shrimp.", "I'm allergic to eggs. My other allergy is shrimp", "I'm allergic to eggs, my other allergy is shrimp", "I'm allergic to eggs, shrimp and I need a dinner idea", "I can't have eggs. Same goes for shrimp", "I can't have eggs. Shrimp neither", "I'm allergic to eggs, shrimp can you make me a plan"],
+      soy: ["Vegan. No soy.", "I'm vegan, no soy", "I'm vegan, also I have issues with soy", "I'm vegan, soy is a no go", "I'm vegan. I also can't do soy"],
+    };
+    for (const [food, messages] of Object.entries(foods)) for (const message of messages) expect(foodRulesTold(message).join(" "), message).toContain(food);
+  });
+  it("ends a rule where they talk on, and only when no rule can stand behind it", () => {
+    for (const talk of ["so what can I have for a snack", "is this ok", "can you suggest a snack", "and want more protein", "and I train at 6", "how do I hit my protein"]) expect(foodRulesTold(`I'm allergic to peanuts ${talk}`), talk).toEqual(["i am allergic to peanuts"]);
+    for (const more of ["and I also can't have lupin", "and I have to avoid annatto", "and my wife makes me eggs", "and I'm vegan", "and I get hives from sulfites"]) expect(foodRulesTold(`I'm allergic to peanuts ${more}`)[0], more).toContain(ruleWords(more).replace(/^and /, "").split(" ").at(-1));
+    expect(ruleWords("I’m allergic to peanuts, so what can I have?")).toBe("i am allergic to peanuts");
+  });
   it("reads a long message quickly", () => {
     const start = performance.now();
-    for (const words of ["i am ", "i am really ", "i have a and ", "i cant eat kiwi ", "when i eat my throat ", "remember my ", "vegan and "]) foodRulesTold(words.repeat(1_000));
+    for (const words of ["i am ", "i am really ", "i have a and ", "i cant eat kiwi ", "when i eat my throat ", "remember my ", "vegan and ", "no eggs, ", "and what ", "i had kiwi and ", "nut and ", "as a "]) foodRulesTold(words.repeat(1_000));
     expect(performance.now() - start).toBeLessThan(1_500);
   });
 });
@@ -156,5 +215,44 @@ describe("food talk that tells no rule", () => {
     I'm mostly vegan
     On Mondays I'm vegan
     I avoid rice before bed
-    I don't eat eggs for breakfast`))("%s", (message) => { expect(foodRulesTold(message)).toEqual([]); });
+    I don't eat eggs for breakfast
+    I cut the chicken into strips, now what?
+    I'm cutting carbs this month
+    I dropped the milk
+    I have no trouble with dairy
+    My stomach is fine with dairy
+    I had shrimp and rice for lunch
+    I ate eggs and then went to the gym
+    I'll have the burger with no onions
+    I'd die for a pizza right now
+    Everything has to be under 500 calories
+    Make it dairy free tonight
+    I want a vegan dinner tonight
+    I need a gluten free recipe for my sister
+    I'm eating at a vegan place
+    I don't cook fish well
+    I normally have oats for breakfast
+    My knees hurt from running
+    I feel rough after drinking
+    Last time I had eggs they were great
+    If I have rice for lunch I can have pasta for dinner
+    No rice left
+    no eggs at home
+    make me a burger, no cheese
+    Leave out the onions this time
+    My allergies are acting up, what's good with chicken?
+    Is peanut allergy common?
+    Do eggs cause allergies?
+    I read about nut allergies today
+    Did you save my nut allergy?
+    My coworker brought cake, she has a nut allergy
+    Give me dinner ideas for someone allergic to kiwi
+    I'm hosting someone allergic to nuts
+    You said I can't have rice
+    Eggs are out of stock
+    I'm not a fan of eggs
+    I'm doing chest today
+    My diet is boring, more fish please
+    Pizza destroys my macros
+    Dairy goes well with tea`))("%s", (message) => { expect(foodRulesTold(message)).toEqual([]); });
 });

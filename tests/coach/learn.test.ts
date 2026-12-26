@@ -222,11 +222,21 @@ describe("what the coach learns", () => {
     }
     const names = "Please add almonds to your food rules, so that every meal follows them."; expect(said("I'm allergic to almonds", names)).toBe(names);
     // A word about the food rules is not a word about where this one goes.
-    for (const near of ["Got it. Lunch fits your food rules.", "I checked your avoid list and I'll skip almonds."]) expect(said("I'm allergic to almonds", near), near).toBe(`${near}\n\n${BELONGS_IN_RULES}`);
+    for (const near of ["Got it. Lunch fits your food rules.", "I checked your avoid list and I'll skip almonds.", "I'll put together a dinner that fits your food rules.", "Add rice, it fits your food rules.", "Chicken goes well with your food rules.", "I will update dinner to match your food rules."]) expect(said("I'm allergic to almonds", near), near).toBe(`${near}\n\n${BELONGS_IN_RULES}`);
     for (const message of ["Swap the almonds because I'm allergic", "Give me a dinner idea, I'm allergic to almonds", "We're allergic to almonds", "I'm pregnant and allergic to almonds"]) expect(said(message, reply), message).toBe(`${reply}\n\n${BELONGS_IN_RULES}`);
     for (const message of ["I have no allergies", "I'm allergic to cats", "I can't eat that much", "I'm allergic to penicillin"]) expect(said(message, reply), message).toBe(reply);
     for (const message of ["Vegan dinner ideas please", "I want something vegan tonight", "Am I allergic to almonds?", "Do you remember my allergies?", "Can I have fish?", "Log my burger without cheese", "I had rice without butter", "My sister is allergic to nuts", "What is lactose intolerance?", "I don't eat after 8 pm", "I hate mushrooms"])
       expect(said(message, reply), message).toBe(reply);
+  });
+  it("hears a rule in words that no list has, where the model points at it", () => {
+    const message = "Soy alérgico a los cacahuetes. Entreno a las 7", line = "rule||Soy alérgico a los cacahuetes", reply = "Got it, no peanuts.", learned = learn(message, [line]);
+    expect(honest(reply, NOTHING_LEARNED, { message, acted: false }), "no list has these words").toBe(reply);
+    expect(learned).toMatchObject({ ops: [], asks: [], rules: ["soy alergico a los cacahuetes"] });
+    expect(honest(reply, learned, { message, acted: false })).toBe(`${reply}\n\n${BELONGS_IN_RULES}`); expect(honest(reply, learned, { message, acted: false, ruled: true })).toBe(reply);
+    expect(learn("I train at noon", ["rule||I'm allergic to nuts"]).rules, "nobody said that").toEqual([]);
+    // It takes no place of a fact, and beside it a taste is a part of the rule.
+    const four = [line, "goal|Wants to run 5 km|I want to run 5 km", "style|Likes short answers|I like short answers", "budget|Spends 80 dollars a week|I spend 80 dollars a week"];
+    expect(learn("Soy alérgico a los cacahuetes. I want to run 5 km. I like short answers. I spend 80 dollars a week", four)).toMatchObject({ rules: [expect.any(String)] });
   });
   it("still answers a promise about something else beside a rule that is held", () => {
     const beside = (message: string) => honest("I'll remember that.", NOTHING_LEARNED, { message, acted: false, ruled: true });
