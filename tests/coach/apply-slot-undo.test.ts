@@ -141,7 +141,7 @@ describe("apply-slot undo, identity, validation & account switch", () => {
     bindAccount(owner);
     fake.saveMealEdit.mockClear().mockImplementationOnce(async () => { bindAccount(B); }).mockResolvedValue(undefined);
     await expect(undoSlot({ kind: "set_slot_meal",
-      dates: dates.map((date) => ({ date, slot: "meal-1" as const, baseMealId: null, planned: [], previous: null })) }))
+      dates: dates.map((date) => ({ date, slot: "meal-1" as const, baseMealId: null, planned: [], previous: null })) }, { now: new Date(`${DATE}T08:00:00Z`) }))
       .rejects.toBeInstanceOf(AccountChanged);
     expect(fake.saveMealEdit).toHaveBeenCalledTimes(1);
   });

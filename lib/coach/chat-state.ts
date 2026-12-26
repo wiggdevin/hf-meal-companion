@@ -1,7 +1,8 @@
 "use client";
-import { UNDO_TIMEOUT_REASON, type UndoToken } from "@/lib/coach/apply-client";
+import { ACTION_TIMEOUT_REASON, MAYBE_DONE_REASON, UNDO_TIMEOUT_REASON, type UndoToken } from "@/lib/coach/apply-client";
 import type { CoachAction } from "@/lib/coach/actions";
 import { needsConfirmation } from "@/lib/coach/actions/confirm";
+import { placeOf } from "@/lib/coach/actions/plan-lines";
 import { LIST_MARK_KINDS } from "@/lib/coach/actions/food-lists";
 import { normalizeFoodName } from "@/lib/foods/normalize";
 import type { RulesStamp } from "@/lib/foods/world/rules-stamp";
@@ -50,7 +51,7 @@ export type ChatEvent =
   | { type: "action_applied"; actionId: string; token?: UndoToken; nutritionUnchecked?: true; notices?: string[] }
   | { type: "action_failed"; actionId: string; reason: string; askConfirm?: true }
   | { type: "action_undo_started" | "action_undo_waiting" | "action_retry" | "action_confirm" | "action_dismiss"; actionId: string }
-  | { type: "action_undone"; actionId: string; already?: true }
+  | { type: "action_undone"; actionId: string; already?: true; note?: string }
   | { type: "compose_action"; action: CoachAction; messageId: string | null; cardIndex?: number };
 
 export const initialChatState = (threadId: string | null): ChatState => ({
@@ -62,17 +63,44 @@ const LIST_KINDS: ReadonlySet<string> = new Set(LIST_MARK_KINDS);
 /** What an action marks or, when it waits for a tap, what it would set. */
 function targetsOf(a: CoachAction): string[] {
   if (LIST_KINDS.has(a.kind)) return [normalizeFoodName((a as { name: string }).name)];
-  if (!needsConfirmation(a)) return [];
-  if (a.kind === "set_slot_meal") return (a.dates ?? []).map((date) => `:${a.slot}:${date}`);
+  if (!needsConfirmation(a) || mealsOf(a).length) return [];
   const fields = Object.keys(a).filter((k) => !["kind", "actionId", "flagged"].includes(k) && (a as Record<string, unknown>)[k] !== undefined);
   return a.kind === "set_targets" ? (a.dayType === "both" ? ["training", "rest"] : [a.dayType]).flatMap((day) => fields.map((f) => `:${day}:${f}`)) : fields.map((f) => `:profile:${f}`);
 }
-/** A newer one takes the place of an older one that still waits, when it sets all of it. Else the person would lose the rest: "2,300 on training days", then "2,000 on rest days". */
+type Meal = { date: string; slot: string };
+const PLANS: ReadonlySet<string> = new Set(["plan_meals", "set_slot_meal"]), CHANGES: ReadonlySet<string> = new Set(["add_slot_item", "remove_slot_item", "set_slot_item", "skip_slot", "restore_slot"]);
+/** The meals that an action plans or changes, at once or after its tap. A mark, a log and a time change none of their foods. */
+function mealsOf(a: CoachAction): Meal[] {
+  if (a.kind === "plan_meals") return a.meals;
+  if (a.kind === "set_slot_meal") return (a.dates ?? [a.from ?? a.date]).flatMap((date) => (date ? [{ date, slot: a.slot }] : []));
+  return CHANGES.has(a.kind) ? [a as unknown as Meal] : [];
+}
+const mealKey = (m: Meal) => `${m.date} ${m.slot}`;
+const SAID = "left out here, because you changed it after this.", LOST_REASON = "That action may not have finished. Try again.";
+const MAYBE = "This may be saved already.", ASK_AGAIN = ", so ask for the others again.", LOOK_FIRST = ". Look on Today before you ask for the others again.";
+/** When nobody knows how its try ended, the other days can be there already. */
+const closedReason = (reason: string | undefined, places: string) => reason === LOST_REASON || reason === MAYBE_DONE_REASON
+  ? `${MAYBE} You changed ${places} after this${LOOK_FIRST}` : [reason, `You changed ${places} after this${ASK_AGAIN}`].filter(Boolean).join(" ");
+/** "Make Monday salmon" after a week that still waits: its tap would take the salmon away again. Only once the salmon is saved, or a failure would lose both.
+ *  A week that failed has no Retry from then on: a part of it can be saved, and the note of its try holds all of its meals. */
+function withoutMeals(entries: ChatAction[], done: ChatAction): ChatAction[] {
+  const changed = new Set(mealsOf(done.action).map(mealKey)), at = entries.findIndex((e) => e.action.actionId === done.action.actionId);
+  const kept = (m: Meal) => !changed.has(mealKey(m)), together = (e: ChatAction) => done.messageId !== null && e.messageId === done.messageId;
+  return !changed.size ? entries : entries.map((e, i): ChatAction => {
+    const a = e.action, own = mealsOf(a), gone = own.filter((m) => !kept(m)), open = e.status === "proposed" || (e.status === "failed" && !e.token && !e.closed);
+    if (!(i < at || together(e)) || !open || !gone.length || !PLANS.has(a.kind)) return e;
+    // "Chicken on all days, but salmon on Tuesday" is two cards that wait. The tap on the first one does not answer the second.
+    if (gone.length === own.length) return together(e) && needsConfirmation(done.action) && (i > at || mealsOf(done.action).length > own.length) ? e : { ...e, status: "dismissed", reason: SUPERSEDED_COPY };
+    const places = gone.map(placeOf).join("; ");
+    if (e.status === "failed") return { ...e, closed: true, reason: closedReason(e.reason, places) };
+    return { ...e, reason: [e.reason, `${places}: ${SAID}`].filter(Boolean).join(" "), action: a.kind === "plan_meals" ? { ...a, meals: a.meals.filter(kept) } : { ...a, dates: own.filter(kept).map((m) => m.date) } as CoachAction };
+  });
+}
+/** A newer one that waits too takes the place of an older one, when it sets all of it. Else the person would lose the rest: "2,300 on training days", then "2,000 on rest days". */
 const supersede = (entries: ChatAction[], incoming: readonly CoachAction[]): ChatAction[] => {
-  const now = new Set(incoming.flatMap(targetsOf));
-  const replaced = (a: CoachAction) => { const own = targetsOf(a); return own.length > 0 && own.every((k) => now.has(k)); };
-  return now.size === 0 ? entries : entries.map((e): ChatAction =>
-    e.status === "proposed" && replaced(e.action) ? { ...e, status: "dismissed", reason: SUPERSEDED_COPY } : e);
+  const keys = (a: CoachAction) => [...targetsOf(a), ...mealsOf(a).map(mealKey)], now = new Set(incoming.filter((a) => !mealsOf(a).length || needsConfirmation(a)).flatMap(keys));
+  const replaced = (a: CoachAction) => { const own = keys(a); return own.length > 0 && own.every((k) => now.has(k)); };
+  return entries.map((e): ChatAction => e.status === "proposed" && replaced(e.action) ? { ...e, status: "dismissed", reason: SUPERSEDED_COPY } : e);
 };
 const patchAction = (state: ChatState, actionId: string, fn: (e: ChatAction) => ChatAction): ChatState => {
   const entry = state.actions.find((e) => e.action.actionId === actionId);
@@ -131,21 +159,28 @@ export function nextChatState(state: ChatState, event: ChatEvent): ChatState {
     case "restore": return {
       ...state, messages: event.messages,
       actions: event.actions?.map((e): ChatAction =>
-        e.status === "pending" ? { ...e, status: "failed", reason: "That action may not have finished. Try again." }
+        e.status === "pending" ? { ...e, status: "failed", reason: LOST_REASON }
+          : e.closed && e.reason?.startsWith(ACTION_TIMEOUT_REASON) ? { ...e, reason: e.reason.replace(ACTION_TIMEOUT_REASON, MAYBE).replace(ASK_AGAIN, LOOK_FIRST) }
           : e.status === "undoing" ? { ...e, status: "failed", reason: "That undo may not have finished. Try again." } : e) ?? state.actions,
     };
-    case "action_applied": return patchAction(state, event.actionId, (e) => ({ ...e, status: "applied", token: event.token, reason: undefined, nutritionUnchecked: event.nutritionUnchecked, notices: event.notices }));
+    case "action_applied": {
+      const next = patchAction(state, event.actionId, (e) => ({ ...e, status: "applied", token: event.token, reason: undefined, closed: undefined, nutritionUnchecked: event.nutritionUnchecked, notices: event.notices }));
+      const done = next.actions.find((e) => e.action.actionId === event.actionId);
+      return done ? { ...next, actions: withoutMeals(next.actions, done) } : next;
+    }
     case "action_failed": return patchAction(state, event.actionId, (e) => {
+      if (e.status === "dismissed") return e; // A newer change took its place while it was saved, so there is nothing to try again.
+      if (e.closed) return { ...e, reason: e.reason?.replace(ACTION_TIMEOUT_REASON, event.reason) }; // A slow save that ends after the newer change.
       if (!event.askConfirm) return { ...e, status: "failed", reason: event.reason };
       const { confirmed: _c, ...rest } = e;
       return { ...rest, status: "proposed", reason: event.reason };
     });
     case "action_undo_started": return patchAction(state, event.actionId, (e) => (e.status === "applied" && e.token ? { ...e, status: "undoing", reason: undefined } : e));
     case "action_undo_waiting": return patchAction(state, event.actionId, (e) => (e.status === "undoing" ? { ...e, reason: UNDO_TIMEOUT_REASON } : e));
-    case "action_retry": return patchAction(state, event.actionId, (e) => (e.status === "failed" && !e.token ? { ...e, status: e.confirmed ? "pending" : arrivalStatus(e.action), reason: undefined } : e));
+    case "action_retry": return patchAction(state, event.actionId, (e) => (e.status === "failed" && !e.token && !e.closed ? { ...e, status: e.confirmed ? "pending" : arrivalStatus(e.action), reason: undefined } : e));
     case "action_confirm":
     case "action_dismiss": return patchAction(state, event.actionId, (e) => (e.status !== "proposed" ? e : event.type === "action_confirm" ? { ...e, status: "pending", confirmed: true } : { ...e, status: "dismissed" }));
-    case "action_undone": return patchAction(state, event.actionId, (e) => { const { token: _t, reason: _r, ...rest } = e; return { ...rest, status: "undone", already: event.already }; });
+    case "action_undone": return patchAction(state, event.actionId, (e) => { const { token: _t, reason: _r, ...rest } = e; return { ...rest, status: "undone", already: event.already, ...(event.note ? { reason: event.note } : {}) }; });
     case "compose_action": {
       if (state.actions.some((e) => e.action.actionId === event.action.actionId)) return state;
       const card = event.cardIndex === undefined ? undefined : state.composed[event.cardIndex];

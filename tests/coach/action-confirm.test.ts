@@ -100,7 +100,7 @@ describe("needsConfirmation, ledger & lifecycle", () => {
     const { applyBindingFor } = await vi.importActual<typeof import("@/lib/coach/actions/apply")>("@/lib/coach/actions/apply");
     for (const k of ["remove_slot_item", "set_slot_item", "set_slot_meal", "move_slot", "shift_schedule", "move_entry",
       "remove_from_eats", "log_weight", "restore_slot", "set_shopping_focus", "set_targets", "delete_entry", "update_profile", "move_workout", "change_exercises", "log_workout", "correct_amount",
-      "mark_eaten", "mark_not_eaten", "set_meal_times"]) {
+      "mark_eaten", "mark_not_eaten", "set_meal_times", "plan_meals"]) {
       expect(typeof applyBindingFor(k)?.undo, k).toBe("function");
     }
     expect(actionSpecFor("set_targets")!.card.title(GATED[3])).toBe("Both days kcal back to automatic · 50 g protein");
@@ -131,8 +131,8 @@ describe("applyCoachAction confirmation gate", () => {
     for (const kind of ACTION_KINDS) {
       mocks.apply.mockClear();
       const action = { ...food, kind, actionId: `plain-${kind}`, date: "2026-12-08", slot: "meal-1",
-        flagged: [], item: food, items: [food], names: ["oat milk"] } as unknown as CoachAction;
-      const asks = kind === "remove_from_avoid" || kind === "set_targets";
+        flagged: [], item: food, items: [food], names: ["oat milk"], meals: [{ date: "2026-12-08", slot: "meal-1", title: "Peanuts", items: [food] }] } as unknown as CoachAction;
+      const asks = kind === "remove_from_avoid" || kind === "set_targets" || kind === "plan_meals";
       expect(needsConfirmation(action)).toBe(asks);
       expect(await applyCoachAction(action, { ...opts, ...(asks ? { confirmed: true } : {}) })).toMatchObject({ status: "applied" });
       expect(mocks.apply).toHaveBeenCalledTimes(1);

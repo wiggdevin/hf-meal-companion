@@ -9,7 +9,7 @@ import { applyFoodListMark, undoFoodListMark } from "@/lib/coach/apply-prefs";
 import { applySetTargets, applyUpdateProfile, undoSettingsAction } from "@/lib/coach/apply-profile";
 import { applyShiftSchedule, undoShiftSchedule } from "@/lib/coach/apply-schedule";
 import { applyRestoreSlot, applySkipSlot, undoSkipSlot } from "@/lib/coach/apply-skip";
-import { applyMove, applySetSlotMeal, applySlot, undoMove, undoSlot } from "@/lib/coach/apply-slot";
+import { applyMove, applyPlanMeals, applySetSlotMeal, applySlot, undoMove, undoSlot } from "@/lib/coach/apply-slot";
 import { applyChangeExercises, applyMoveWorkout, undoChangeExercises, undoMoveWorkout } from "@/lib/coach/apply-training";
 import { accountHandle, assertCurrent, type AccountHandle } from "@/lib/device/account";
 import type { RegisteredTypes } from "@/lib/coach/actions";
@@ -53,7 +53,7 @@ const BINDINGS: Bindings = {
   move_slot: { apply: applyMove, undo: undoMove },
   add_to_avoid: foodList, remove_from_avoid: foodList,
   add_to_eats: foodList, remove_from_eats: foodList,
-  set_slot_meal: { apply: applySetSlotMeal, undo: undoSlot },
+  set_slot_meal: { apply: applySetSlotMeal, undo: undoSlot }, plan_meals: { apply: applyPlanMeals, undo: undoSlot },
   delete_entry: { apply: applyDeleteEntry, undo: undoDeleteEntry },
   move_entry: { apply: applyMoveEntry, undo: undoMoveEntry },
   save_recipe: {
