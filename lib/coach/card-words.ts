@@ -5,13 +5,17 @@
 import { CUISINES, DISH_SHAPES, isFoodToo, isPlainWord } from "@/lib/coach/plain-words";
 import { lexiconSpans } from "@/lib/coach/reply-mentions";
 
-/** What one card says: the words that Dash wrote, and the names on a planned meal, which the plan has checked food by food. */
-export type CardTexts = { said: string[]; planned: string[] };
 /**
- * A piece of text between two punctuation marks: the foods of the word list in it, the places of words that nobody knows yet, its everyday
- * words, and those of them that are a food too ("sugar").
+ * What one card says: the words that Dash wrote, those of them that are a choice, the texts that are read one after the other ("Want a flat",
+ * "white"), and the names on a planned meal, which the plan has checked food by food.
  */
-export type CardLine = { tokens: string[]; foods: string[]; open: number[]; plain: string[]; also: string[] };
+export type CardTexts = { said: string[]; choices: string[]; joined: string[]; planned: string[] };
+type Span = { from: number; through: number };
+/**
+ * A piece of text between two punctuation marks: the foods of the word list in it, the names in it that are checked already, the places of words
+ * that nobody knows yet, and the everyday words that are a food too ("sugar").
+ */
+export type CardLine = { tokens: string[]; foods: string[]; held: Span[]; open: number[]; also: string[] };
 
 /** Short names that a word search cannot find. */
 const SHORT_NAMES: Readonly<Record<string, string>> = {
@@ -52,17 +56,19 @@ const COOKED = /^(?:baked|boiled|chopped|crisp|crispy|diced|fried|grated|grilled
 const CUTS = /^(?:bell(?:y|ies)|cheeks?|ears?|feet|fingers?|hearts?|legs?|necks?|ribs?|rings?|rounds?|shoulders?|skins?|sticks?|strips?|tails?|tips?)$/;
 const SHAPES = /^(?:crisps?|curls?|fingers?|pockets?|pops?|puffs?|rings?|sticks?|straws?|strips?|tenders?)$/;
 const SHAPED = /^(?:beef|cheese|chicken|cod|corn|fish|halloumi|mozzarella|onion|pork|potato|prawn|shrimp|tofu|turkey|veggie)$/;
-/** A plain word that is a food with the word before it: "protein drink", "passion fruit", "fried shoulder". To drink is not one. */
+/** A plain word that is a food with the word before it: "protein drink", "frozen dessert", "passion fruit", "fried shoulder". To drink is not one. */
 const isProduct = (tokens: readonly string[], at: number) => {
   const word = tokens[at], before = tokens[at - 1] ?? "";
   return (/^drinks?$/.test(word) && /^(?:protein|energy|sports?|recovery|soft|fizzy|hot|iced|mixed)$/.test(before))
+    || (/^(?:blends?|desserts?|spreads?)$/.test(word) && /^(?:frozen|protein|vegetable|veggie)$/.test(before))
     || (/^fruits?$/.test(word) && /^(?:passion|star)$/.test(before)) || (SHAPES.test(word) && SHAPED.test(before)) || (COOKED.test(before) && CUTS.test(word));
 };
 const UNITS = "k|x|g|kg|mg|lbs?|oz|ml|l|km|mi|m|cm|in|ft|am|pm|h|hrs?|mins?|s|secs?|st|nd|rd|th|rm|kcal|cals?|bpm|w";
 const NUMBER = new RegExp(`(?<![a-z\\d])x?\\d+(?:[.,:/x×]\\d+)*(?:${UNITS})?(?![a-z\\d])`, "g");
 const EMOJI = new Set("👍👎👏🙌🙏👋👉👇💪✅☑✔❌✖⭐🌟✨🎯🔥🏆🥇🎉🎊❤💚💙💛🧡💜🙂😀😃😄😁😊😉😎🤔😴💤🏃🚶🚴🏊🧘⚽🏀🎾🥾🛌🛒🗓📅📆⏰⏱⏳📈📉📊📋📝💡🔁🔄➡⬅⬆⬇☀🌙🌅🌧❄💧🩹😌🏋♀♂");
 
-const FREE_OF = /[a-z]+-free\b|\b(?:alcohol|caffeine|dairy|egg|fat|gluten|grain|lactose|meat|nut|peanut|soy|sugar|wheat) free\b(?![ -]range)/g;
+/** With its hyphen only: "Get peanut free today" may offer the peanut. */
+const FREE_OF = /[a-z]+-free\b/g;
 const fold = (value: string) => value.replace(/[\u2018\u2019\u02bc\u00b4`]/g, "'").replace(/[\u2010-\u2015\u2212]/g, "-")
   .normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
@@ -74,7 +80,8 @@ export function readText(text: string): { clauses: string[]; clear: boolean } {
     .replace(FREE_OF, " ").replace(/\b(?:low|lower|no|reduced|zero)-(?:alcohol|salt|sugar)\b|\bnon[ -]?alcoholic\b/g, " ")
     .replace(/-/g, " ").replace(/\s+/g, " ").trim();
   for (const [phrase, instead] of NOT_A_FOOD) said = said.replace(phrase, instead);
-  const disguised = DISGUISED.test(said.replace(/ +/g, " "));
+  // Without its punctuation too: "Flat, white".
+  const disguised = DISGUISED.test((said.match(/[a-z0-9]+(?:'[a-z]+)*/g) ?? []).join(" "));
   said = said.replace(NUMBER, " ");
   const clear = !/[^\P{L}a-z]|\d/u.test(said) && !disguised && !/\bPayDay\b/.test(text)
     && (said.match(/\p{Extended_Pictographic}|\p{Regional_Indicator}/gu) ?? []).every((sign) => EMOJI.has(sign));
@@ -89,12 +96,12 @@ export function readText(text: string): { clauses: string[]; clear: boolean } {
 export function cardLines(text: string, checked: readonly string[]): CardLine[] | null {
   const { clauses, clear } = readText(text);
   if (!clear) return null;
-  const names = checked.map((name) => readText(name).clauses.join(" ").split(" ")).filter(([first]) => first);
+  const names = checked.map((name) => readText(name).clauses.join(" ").replace(/'/g, "").split(" ")).filter(([first]) => first);
   const lines = clauses.map((clause) => {
     const tokens = clause.split(" ");
-    return { tokens, held: names.flatMap((name) => tokens.flatMap((_, from) => name.every((w, i) => tokens[from + i] === w) ? [{ from, through: from + name.length }] : [])) };
+    return { tokens, held: names.flatMap((name) => tokens.flatMap((_, from) => name.every((w, i) => tokens[from + i]?.replace(/'/g, "") === w) ? [{ from, through: from + name.length }] : [])) };
   });
-  const inside = (at: number, spans: readonly { from: number; through: number }[]) => spans.some(({ from, through }) => at >= from && at < through);
+  const inside = (at: number, spans: readonly Span[]) => spans.some(({ from, through }) => at >= from && at < through);
   if (lines.some(({ tokens, held }) => tokens.some((w, at) => !inside(at, held) && w.replace(/'.*$/, "").length <= 2 && !isPlainWord(w)))) return null;
   return lines.map(({ tokens, held }) => {
     const spans = lexiconSpans(tokens).filter((span) => !held.some(({ from, through }) => from <= span.from && through >= span.through));
@@ -103,9 +110,9 @@ export function cardLines(text: string, checked: readonly string[]): CardLine[] 
     const also = rest.filter((i) => !products.includes(i) && isFoodToo(tokens[i]));
     const unknown = rest.filter((i) => !products.includes(i) && !also.includes(i) && !CUISINES.has(tokens[i]) && !isPlainWord(tokens[i]));
     const onADish = rest.length < tokens.length || products.length > 0 || unknown.length > 0 || tokens.some((w) => DISH_SHAPES.has(w));
-    return { tokens, foods: [...spans.map((span) => span.name), ...products.map((i) => `${tokens[i - 1]} ${tokens[i]}`)],
+    return { tokens, held, foods: [...spans.map((span) => span.name), ...products.map((i) => `${tokens[i - 1]} ${tokens[i]}`)],
       open: rest.filter((i) => unknown.includes(i) || (onADish && CUISINES.has(tokens[i]))),
-      plain: rest.filter((i) => !unknown.includes(i)).map((i) => tokens[i]), also: also.map((i) => tokens[i]) };
+      also: also.map((i) => tokens[i]) };
   });
 }
 
