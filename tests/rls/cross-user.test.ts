@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { HAS_BRANCH, adminClient, ensureUser, resetUser, userClient, type TestUser } from "../helpers/supabase";
+import { HAS_BRANCH, adminClient, anonClient, ensureUser, resetUser, userClient, type TestUser } from "../helpers/supabase";
 
 const USER_TABLES = [
   "user_foods", "user_food_prefs", "log_entries", "water_log", "plan_days", "user_settings", "gut_log",
@@ -9,6 +9,11 @@ const USER_TABLES = [
   "coach_threads", "coach_messages", "ai_calls", "api_tokens", "health_sources", "ingest_events",
   "health_samples", "change_seq", "change_log", "duplicate_groups", "log_items", "duplicate_group_members",
   "weigh_ins",
+] as const;
+/** Billing tables no signed-in user may touch, their own rows included. */
+const SERVER_ONLY_TABLES = [
+  "billing_customers", "billing_checkouts", "billing_events", "billing_subscriptions", "billing_entitlements",
+  "billing_transactions", "billing_reconciliation",
 ] as const;
 const must = <T>(res: { data: T; error: unknown }) => { expect(res.error).toBeNull(); return res.data; };
 const forbidden = (res: { data: unknown; error: { message?: string } | null }) =>
@@ -62,6 +67,34 @@ describe.skipIf(!HAS_BRANCH)("cross-user denial", () => {
 
   it.each(USER_TABLES)("user B reads zero rows from %s", async (table) => {
     expect(must(await bClient.from(table).select("*"))).toEqual([]);
+  });
+
+  it.each(SERVER_ONLY_TABLES)("nobody but the server reads or writes %s", async (table) => {
+    expect((await adminClient().from(table).select("*").limit(1)).error).toBeNull();
+    for (const client of [bClient, anonClient()]) {
+      for (const r of [
+        await client.from(table).select("*").limit(1), await client.from(table).insert({}),
+        await client.from(table).update({ mode: "live" }).not("mode", "is", null),
+        await client.from(table).delete().not("mode", "is", null),
+      ]) expect(r.error?.code).toBe("42501");
+    }
+  });
+
+  it("denies users the billing functions and access they grant themselves", async () => {
+    const b = (await bClient.auth.getUser()).data.user!.id;
+    const now = new Date().toISOString();
+    for (const client of [bClient, anonClient()]) {
+      for (const r of [
+        await client.rpc("billing_claim_events", { p_limit: 1, p_lease_seconds: 60 }),
+        await client.rpc("billing_apply_subscription", { p_provider: "x", p_mode: "live", p_customer_ref: "x",
+          p_subscription_ref: "x", p_price_ref: "x", p_tier: "individual", p_state: "active", p_paid_through: now,
+          p_cancel_at_end: false, p_payment_failed_at: null, p_grace_until: null, p_ended_at: null,
+          p_provider_updated_at: now, p_features: ["advanced_reports"], p_access_until: now }),
+        await client.from("billing_entitlements").insert({ user_id: b, feature: "advanced_reports",
+          source_ref: crypto.randomUUID(), source_kind: "grant", valid_from: now }),
+      ]) expect(r.error?.code).toBe("42501");
+    }
+    expect(must(await adminClient().from("billing_entitlements").select("user_id").eq("user_id", b))).toEqual([]);
   });
 
   it("denies user B RPCs, token lookup, body profile access, and child inserts/updates", async () => {
