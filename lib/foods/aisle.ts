@@ -23,8 +23,15 @@ export const FAMILY_SECTION: Readonly<Record<string, Aisle>> = {
   scallops: "protein", shrimp: "protein", crab: "protein", beef: "protein", pork: "protein", lamb: "protein", tofu: "produce", legumes: "pantry", dal: "pantry",
 };
 const ROLE_AISLE: Readonly<Record<string, Aisle>> = { protein: "other", carb: "grains", fat: "pantry" };
-const HOUSEHOLD = /\b(?:paper towels?|toilet paper|dish soap|detergent|foil|plastic wrap|trash bags?|sponges?|napkins?)\b/;
-const normalName = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
+const HOUSEHOLD = new RegExp(`\\b(?:${[
+  "paper (?:towels?|plates?|cups?)|toilet paper|(?:face |facial )?tissues?|napkins?|(?:tin |aluminum )?foil|plastic (?:wrap|cups?|forks?|bags?|cutlery)|cling film|parchment paper|wax paper|straws|toothpicks|coffee filters?",
+  "(?:trash|garbage|freezer|storage|sandwich|snack|zip ?lock) bags?|ziplocs?|dish(?:washer)? (?:soap|tabs?|pods?|detergent)|(?:hand |laundry |bar )?soap|laundry (?:pods?|sheets?)|dryer sheets?|fabric softener|detergent|bleach|(?:glass |oven |toilet |all[- ]purpose )?cleaner",
+  "sponges?(?! cakes?)|batter(?:y|ies)|light bulbs?|candles?|matches|kleenex|lysol|windex|febreze|air freshener|shampoo|conditioner|body wash|lotion|sunscreen|razors?|shaving cream|mouthwash|(?:dental )?floss(?!ing)|toothpaste|tooth ?brush(?:es)?|deodorant",
+  "tampons?|(?:sanitary |maxi )pads?|cotton (?:balls?|swabs?)|q-?tips?|band-?aids?|diapers?|(?:baby |disinfecting |wet )?wipes|tylenol|advil|ibuprofen|aspirin|(?:cat|dog|pet) (?:food|litter|treats?)|(?:cat|kitty) litter",
+].join("|")})\\b`);
+/** Paper towels, soap, cat food: on the list, and nothing to eat. */
+export const isHousehold = (name: string): boolean => HOUSEHOLD.test(normalName(name));
+const normalName = (name: string) => name.trim().toLowerCase().replace(/[’']/g, "").replace(/\s+/g, " ");
 /** "Bananas", "Sweet potatoes": the plain food behind a name, so a shopper's word finds the table's row. */
 const plainName = (name: string) => foldPlural(baseFoodName(name));
 let byName: Map<string, Aisle> | null = null, byPlain: Map<string, Aisle | null> | null = null;
@@ -46,7 +53,7 @@ export function aisleOf({ name, bundledId, role }: AisleInput, overrides?: Reado
   if (overrides && name.trim()) { const own = overrides.get(normalizedNameKey(name)); if (own) return own; }
   const curated = (bundledId && dbFood(bundledId) ? SECTION_TABLE[bundledId] : undefined) ?? sectionByName(name);
   if (curated) return curated;
-  if (HOUSEHOLD.test(normalName(name))) return "household";
+  if (isHousehold(name)) return "household";
   const family = name.trim() ? mealFamily(name) : null;
   return (family && FAMILY_SECTION[family.key]) || (role && ROLE_AISLE[role]) || "other";
 }
