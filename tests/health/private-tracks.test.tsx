@@ -307,10 +307,12 @@ describe("PrivateTracks UI", () => {
     it("goes on from an import that is refused, not saved, or closed while the list is read again", async () => {
       await openTracks(); upload("{}"); await screen.findByText("That file couldn't be previewed");
       await press("Dismiss"); expect(on()).toBe(await button("Import route JSON"));
-      await uploadPreview(exampleTrack()); expect(on()).toBe(screen.getByRole("heading", { name: "Preview route" }));
+      await uploadPreview(exampleTrack());
+      // The focus moves just after the preview is drawn, so the test waits for it.
+      await waitFor(() => expect(on()).toBe(screen.getByRole("heading", { name: "Preview route" })));
       const release = holdSettled(stub, (c) => c.method === "POST", { answer: () => jsonRes({}, 503) }); await press("Save");
       const save = await button("Save"); expect(save).toHaveProperty("disabled", true); dropFocus();
-      await release(); await screen.findByText("We couldn't confirm that this route was saved"); expect(on()).toBe(save);
+      await release(); await screen.findByText("We couldn't confirm that this route was saved"); await waitFor(() => expect(on()).toBe(save));
       await press("Cancel"); expect(on()).toBe(routes()); await button("Import route JSON"); expect(on()).toBe(routes());
       await press("Preview example route"); await press("Close preview"); expect(on()).toBe(await button("Import route JSON"));
     });
