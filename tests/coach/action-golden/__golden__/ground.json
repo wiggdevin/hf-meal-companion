@@ -640,6 +640,30 @@
         }
       ],
       "clarifications": []
+    },
+    {
+      "actions": [
+        {
+          "kind": "move_workout",
+          "moves": [
+            {
+              "from": "2026-09-21",
+              "to": "2026-09-22",
+              "workout": "Upper Body"
+            }
+          ],
+          "everyWeek": true,
+          "actionId": "g1",
+          "flagged": []
+        }
+      ],
+      "clarifications": []
+    },
+    {
+      "actions": [],
+      "clarifications": [
+        "Your plan has no workout on Tue, Sep 22, so no workout moved. Which one do you mean?"
+      ]
     }
   ],
   "batch": {
@@ -1161,6 +1185,19 @@
         "on": false,
         "actionId": "g28",
         "flagged": []
+      },
+      {
+        "kind": "move_workout",
+        "moves": [
+          {
+            "from": "2026-09-21",
+            "to": "2026-09-22",
+            "workout": "Upper Body"
+          }
+        ],
+        "everyWeek": true,
+        "actionId": "g29",
+        "flagged": []
       }
     ],
     "clarifications": [
@@ -1170,7 +1207,8 @@
       "I could not find \"mystery\" — what should I log it as?",
       "I could not find \"mystery\" — what should I log it as?",
       "I could not find that entry — which one do you mean?",
-      "I could not find \"mystery\" — what should I log it as?"
+      "I could not find \"mystery\" — what should I log it as?",
+      "Your plan has no workout on Tue, Sep 22, so no workout moved. Which one do you mean?"
     ]
   },
   "noEntries": {

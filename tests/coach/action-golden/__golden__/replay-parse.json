@@ -453,6 +453,78 @@
   {
     "ok": true,
     "data": {
+      "actionId": "a29",
+      "flagged": [],
+      "kind": "move_workout",
+      "moves": [
+        {
+          "from": "2026-09-21",
+          "to": "2026-09-22",
+          "workout": "Upper Body"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a30",
+      "flagged": [],
+      "kind": "move_workout",
+      "everyWeek": true,
+      "moves": [
+        {
+          "from": "2026-09-21",
+          "to": "2026-09-22",
+          "workout": "Upper Body"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a31",
+      "flagged": [],
+      "kind": "move_workout",
+      "moves": [
+        {
+          "from": "2026-09-21",
+          "to": "2026-09-22",
+          "workout": "Upper Body"
+        },
+        {
+          "from": "2026-09-23",
+          "to": "2026-09-24",
+          "workout": "Lower Body"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
+      "actionId": "a32",
+      "flagged": [],
+      "kind": "move_workout",
+      "everyWeek": true,
+      "moves": [
+        {
+          "from": "2026-09-21",
+          "to": "2026-09-22",
+          "workout": "Upper Body"
+        },
+        {
+          "from": "2026-09-23",
+          "to": "2026-09-24",
+          "workout": "Lower Body"
+        }
+      ]
+    }
+  },
+  {
+    "ok": true,
+    "data": {
       "actionId": "r1",
       "flagged": [],
       "kind": "log_meal",

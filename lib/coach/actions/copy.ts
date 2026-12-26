@@ -7,6 +7,7 @@ export function dayLabel(date: string): string {
   return Number.isNaN(parsed.getTime()) ? date
     : parsed.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 }
+export const weekdayName = (date: string): string => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
 export const displayName = (name: string): string => (name ? name[0].toLocaleUpperCase() + name.slice(1) : name);
 export const direction = (minutes: number): string => (minutes > 0 ? `${minutes} min later` : `${Math.abs(minutes)} min earlier`);
 export const itemLine = (item: { name: string; grams: number }): string => `${item.name} ${Math.round(item.grams)} g`;

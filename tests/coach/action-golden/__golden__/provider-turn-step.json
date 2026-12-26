@@ -57,7 +57,8 @@
               "skip_slot",
               "restore_slot",
               "set_shopping_focus",
-              "log_gut"
+              "log_gut",
+              "move_workout"
             ]
           },
           "date": {
@@ -156,7 +157,7 @@
               "type": "string",
               "description": "At most 2000 characters."
             },
-            "description": "Positional strings: log_meal [at, note], using an empty at placeholder for note-only logs; move_slot [time]; move_entry [at]; shift_schedule [scope]; update_profile [sex, activityLevel, goal, weightUnit, heightUnit] with empty placeholders; set_targets [dayType]; add/remove Eats [foodRefId] only when known; add_to_shopping_list [...names] — the shopping items to add, each in the user's own words; set_shopping_focus [on] with empty placeholders; log_gut [state]. Use [] otherwise. At most 8 items."
+            "description": "Positional strings: log_meal [at, note], using an empty at placeholder for note-only logs; move_slot [time]; move_entry [at]; shift_schedule [scope]; update_profile [sex, activityLevel, goal, weightUnit, heightUnit] with empty placeholders; set_targets [dayType]; add/remove Eats [foodRefId] only when known; add_to_shopping_list [...names] — the shopping items to add, each in the user's own words; set_shopping_focus [on] with empty placeholders; log_gut [state]; move_workout [repeat, ...moves] — once or weekly, then \"YYYY-MM-DD to YYYY-MM-DD\" for each workout. Use [] otherwise. At most 8 items."
           }
         },
         "required": [

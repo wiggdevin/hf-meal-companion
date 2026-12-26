@@ -30,7 +30,7 @@ export const scopeSlot = (scope: CoachScope | undefined): SlotId | null =>
   scope?.kind === "component" ? scope.slotId : null;
 
 const PAGE_LABEL: Record<CoachPage, string> = {
-  today: "Today (the day's meals, logging, water and weight)",
+  today: "Today (the day's meals, workout, logging, water and weight)",
   body: "Train (workouts, activity, weight and recovery)",
   foods: "Shop and foods (the shopping list, recipes, and the Favorites and Avoid lists)",
   settings: "Profile (profile, targets and schedule)",
