@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useId, useRef, useState } from "react";
 import { useCapabilities } from "@/components/CapabilitiesProvider";
 import { queueCoachDockText } from "@/components/coach/use-dock-submit";
-import { askInPage } from "@/components/dock/ask-in-page";
+import { openCoach } from "@/components/dock/open-coach";
 import Button from "@/components/ui/Button";
 import { Icon, PassSheet } from "./Kit";
 import { dismissSheet, restoreDialogFocus, tapFeedback } from "./phone-motion";
@@ -58,7 +58,7 @@ export default function AskDash({ title, context, flow, label = "Ask Dash" }: {
       {coach && question.trim() && text.length <= 2000 && <Link className="primary" href="/coach" prefetch={false}
         onNavigate={(e) => {
           if (!queueCoachDockText(text)) { e.preventDefault(); setError("Finish the pending question first."); }
-          else { handoffRef.current = true; dialog.current?.close(); if (askInPage()) e.preventDefault(); }
+          else { handoffRef.current = true; dialog.current?.close(); if (openCoach()) e.preventDefault(); }
         }}>Send to Dash <Icon name="send" size={16} /></Link>}
     </PassSheet>
     {builderOpen && <ProgramBuilder variant="sheet" source={attached ? { title } : undefined} onClose={() => setBuilderOpen(false)} />}

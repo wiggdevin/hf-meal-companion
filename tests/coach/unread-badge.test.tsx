@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Weekly review unread marks on dock bubble, Chat tile, /coach Conversations button, and review row. */
+/** Weekly review unread marks on the Dash button, the Conversations button, and review row. */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -74,13 +74,12 @@ describe("the dock's bubble", () => {
     const { default: TabBar } = await import("@/components/TabBar");
     await renderWithCap(<TabBar />, false, ["photo"]); act(() => markAccountReady(bindAccount(A)));
   };
-  it("carries a dot while a review is unread, mirrors on Chat tile, and drops both once opened", async () => {
+  it("carries a dot while a review is unread, says so in its name, and drops both once opened", async () => {
     mocks.list.mockResolvedValue([chat, review(true)]); await renderDock();
     const bubble = await findBtn("Ask JADOS, new weekly review");
     expect(bubble.querySelector("[data-unread-dot]")).not.toBeNull(); expect(mocks.list).toHaveBeenCalledTimes(1);
-    fireEvent.click(bubble); tap("Attach"); expect(btn("Open chat, new weekly review")).toBeTruthy();
     act(() => { const attempt = beginThreadOpen("review-1"); settleThreadOpen("review-1", true, attempt); });
-    expect(btn("Open chat")).toBeTruthy(); await waitFor(() => expect(dot()).toBeNull());
+    expect(btn("Ask JADOS")).toBeTruthy(); await waitFor(() => expect(dot()).toBeNull());
   });
   it.each([
     ["every thread is read", () => mocks.list.mockResolvedValue([chat, review(false)]), true],

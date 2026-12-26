@@ -1,21 +1,24 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
-import { AnimatePresence, useReducedMotion } from "motion/react";
+import { usePathname } from "next/navigation";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { BodyCapability } from "@/lib/health/capability";
-import AssistantField from "@/components/dock/AssistantField";
-import ChatOverlay from "@/components/dock/ChatOverlay";
-import { ASK_IN_PAGE_EVENT } from "@/components/dock/ask-in-page";
-import { onOverlayEntry, useChatHistory } from "@/components/dock/chat-history";
+import { clearDockIntent } from "@/components/coach/attachments/dock-intent";
+import { UNREAD_SUFFIX, useHasUnread, useUnreadTracking } from "@/components/coach/unread-threads";
+import { clearCoachDockText, deliverDockText } from "@/components/coach/use-dock-submit";
+import CompanionFace from "@/components/dash/DashFace";
+import { useChatHistory } from "@/components/dock/chat-history";
 import { useChatFocusReturn } from "@/components/dock/chat-focus";
-import { useDraftScope } from "@/components/dock/draft-scope";
 import { localIsoDate, scopeForLocation, type ChatScope } from "@/components/dock/chat-scope";
-import TabCapsule, { TABS, rememberTab, tabIndexFor } from "@/components/dock/TabCapsule";
-import { BUBBLE, COACH_HREF, COMPACT_SPLIT, DOCK_BOTTOM_OFFSET, SPLIT } from "@/components/dock/dock-motion";
+import DashScreen from "@/components/dock/DashScreen";
+import { BUBBLE, COACH_HREF, COMPACT_SPLIT, DOCK_BOTTOM_OFFSET, lensVar, PRESS, sheen, sheenOff, SPLIT } from "@/components/dock/dock-motion";
 import { LiquidLensFilters, useLensing } from "@/components/dock/liquid-lens";
-import { useUnreadTracking } from "@/components/coach/unread-threads";
+import { OPEN_COACH_EVENT, type OpenCoach } from "@/components/dock/open-coach";
+import { clearUnsent, keepUnsent, unsentWords } from "@/components/dock/unsent";
+import TabCapsule, { TABS, rememberTab, tabIndexFor } from "@/components/dock/TabCapsule";
+import UnreadDot from "@/components/ui/UnreadDot";
+import { ASSISTANT_NAME } from "@/lib/brand";
 import styles from "./TabBar.module.css";
 
 export { tabSlots } from "@/components/dock/TabCapsule";
@@ -28,40 +31,13 @@ export function isTypingField(node: EventTarget | null): boolean {
   return node.isContentEditable || node instanceof HTMLTextAreaElement || (node instanceof HTMLInputElement && !NON_TEXT_INPUTS.includes(node.type));
 }
 
-function useKeyboardLift(dock: React.RefObject<HTMLElement | null>, active: boolean) {
-  useEffect(() => {
-    const vp = window.visualViewport;
-    const el = dock.current;
-    if (!vp || !el) return;
-    const write = (v: string) => [el, document.documentElement].forEach((t) => t.style.setProperty("--dock-lift", v));
-    if (!active) { write("0px"); return; }
-    const apply = () => write(`${Math.max(0, Math.round(window.innerHeight - (vp.height + vp.offsetTop)))}px`);
-    apply();
-    vp.addEventListener("resize", apply);
-    vp.addEventListener("scroll", apply);
-    return () => { vp.removeEventListener("resize", apply); vp.removeEventListener("scroll", apply); write("0px"); };
-  }, [dock, active]);
-}
-
-function useDockHeight(dock: React.RefObject<HTMLElement | null>) {
-  useLayoutEffect(() => {
-    const el = dock.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const root = document.documentElement;
-    const write = () => root.style.setProperty("--dock-height", `${Math.round(el.getBoundingClientRect().height)}px`);
-    write();
-    const observer = new ResizeObserver(write);
-    observer.observe(el);
-    return () => { observer.disconnect(); root.style.removeProperty("--dock-height"); };
-  }, [dock]);
-}
-
+/** The dock makes room for the keyboard of a page. Dash covers the dock, and needs it back the moment it closes. */
 function useStepAsideWhileTyping(dock: React.RefObject<HTMLElement | null>) {
   useEffect(() => {
     let pressed = false;
     const sync = () => {
       const active = document.activeElement;
-      if (isTypingField(active) && !dock.current?.contains(active)) document.body.dataset.typing = "field";
+      if (isTypingField(active) && !dock.current?.contains(active) && !active?.closest("[data-dash-screen]")) document.body.dataset.typing = "field";
       else if (!pressed) delete document.body.dataset.typing;
     };
     const later = () => requestAnimationFrame(sync);
@@ -81,24 +57,31 @@ function useStepAsideWhileTyping(dock: React.RefObject<HTMLElement | null>) {
   }, [dock]);
 }
 
+/** The Dash button. Dash grows out of it and goes back into it. */
+function DashButton({ button, reduce, onOpen }: { button: RefObject<HTMLButtonElement | null>; reduce: boolean; onOpen: () => void }) {
+  const unread = useHasUnread(), name = unread ? `Ask ${ASSISTANT_NAME}, ${UNREAD_SUFFIX}` : `Ask ${ASSISTANT_NAME}`;
+  return <motion.button ref={button} type="button" data-dock-assistant="true" aria-label={name} title={name} aria-haspopup="dialog"
+    onClick={onOpen}
+    className={`${styles.glass} ${styles.ask} tap relative flex size-16 shrink-0 items-center justify-center overflow-hidden`}
+    style={lensVar("round")} whileTap={reduce ? undefined : { scale: 0.92 }} transition={PRESS} onPointerMove={sheen} onPointerLeave={sheenOff}>
+    <CompanionFace size={30} state="idle" />
+    <UnreadDot show={unread} className="absolute right-4 top-4" /></motion.button>;
+}
+
 export default function TabBar(_props: { bodyCapability?: BodyCapability } = {}) {
   const pathname = usePathname() ?? "/";
-  const router = useRouter();
   const reduce = useReducedMotion() ?? false;
   const onCoach = pathname === COACH_HREF || pathname.startsWith(`${COACH_HREF}/`);
   const activeIndex = tabIndexFor(pathname);
   useEffect(() => { rememberTab(activeIndex); }, [activeIndex]);
   useUnreadTracking();
 
-  const [search, setSearch] = useState({ path: pathname, open: onCoach });
-  const open = search.path === pathname ? search.open : onCoach;
-  const setOpen = useCallback((next: boolean) => setSearch({ path: pathname, open: next }), [pathname]);
-  const [chat, setChat] = useState<{ path: string; scope: ChatScope } | null>(null);
-  const chatOpen = !onCoach && chat !== null && chat.path === pathname;
+  const [dash, setDash] = useState<{ path: string; scope: ChatScope } | null>(null);
+  if (dash && dash.path !== pathname) setDash(null); // Coming back to the page must not open Dash again.
+  const open = !onCoach && dash !== null && dash.path === pathname;
   const [rowWidth, setRowWidth] = useState(0);
-  const [typing, setTyping] = useState(false);
-  const dock = useRef<HTMLElement>(null);
-  const row = useRef<HTMLDivElement>(null);
+  const dock = useRef<HTMLElement>(null), row = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
 
   useLayoutEffect(() => {
     const el = row.current;
@@ -109,60 +92,55 @@ export default function TabBar(_props: { bodyCapability?: BodyCapability } = {})
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [onCoach]);
 
   const lensing = useLensing();
-  useKeyboardLift(dock, (open || chatOpen) && typing);
   useStepAsideWhileTyping(dock);
-  useDockHeight(dock);
 
   const compact = rowWidth > 0 && tabBarLayout(rowWidth + 32, TABS.length).compact;
   const split = compact ? COMPACT_SPLIT : SPLIT;
   const capsuleWidth = rowWidth > 0 ? rowWidth - split - BUBBLE : 0;
-  const closeChatNow = useCallback(() => { setChat(null); setOpen(false); }, [setOpen]);
-  const dismissChat = useChatHistory(chatOpen, closeChatNow);
-  const openScope = chatOpen && chat ? chat.scope : null;
-  const { onDraft, scopeToOpen } = useDraftScope(useCallback(() => openScope ?? scopeForLocation(pathname, window.location.search, localIsoDate()), [openScope, pathname]));
-  const rememberOpener = useChatFocusReturn(chatOpen, pathname, dock);
-  const openChat = useCallback((own = false) => {
-    if (onCoach) return;
+  const closeNow = useCallback(() => setDash(null), []);
+  const dismiss = useChatHistory(open, closeNow);
+  const rememberOpener = useChatFocusReturn(open, pathname, button);
+  const show = useCallback((own: boolean, { prompt, send, page }: OpenCoach = {}) => {
     rememberOpener();
-    setChat({ path: pathname, scope: scopeToOpen(own) });
-  }, [onCoach, pathname, rememberOpener, scopeToOpen]);
+    const here = scopeForLocation(pathname, window.location.search, localIsoDate());
+    const about: ChatScope = page && !(here.kind === "page" && here.page === page) ? { kind: "page", page } : here;
+    if (prompt && !send) { clearUnsent(); keepUnsent(prompt, about); }
+    const { words, about: written } = unsentWords();
+    setDash({ path: pathname, scope: !own && words.trim() && written ? written : about });
+  }, [pathname, rememberOpener]);
 
   useEffect(() => {
     if (onCoach) return;
-    const ask = (e: Event) => { e.preventDefault(); openChat(true); };
-    window.addEventListener(ASK_IN_PAGE_EVENT, ask);
-    return () => window.removeEventListener(ASK_IN_PAGE_EVENT, ask);
-  }, [onCoach, openChat]);
-
-  const fieldOpen = open || chatOpen;
-  function openField() {
-    flushSync(() => setOpen(true));
-    dock.current?.querySelector<HTMLTextAreaElement>('textarea[role="searchbox"]')?.focus({ preventScroll: true });
-  }
-  function closeField() {
-    (document.activeElement as HTMLElement | null)?.blur?.();
-    if (chatOpen) dismissChat();
-    setOpen(false);
-  }
+    const ask = (e: Event) => {
+      e.preventDefault();
+      const what = (e as CustomEvent<OpenCoach | null>).detail ?? {};
+      if (what.prompt && what.send) deliverDockText(what.prompt);
+      show(true, what);
+    };
+    window.addEventListener(OPEN_COACH_EVENT, ask);
+    return () => window.removeEventListener(OPEN_COACH_EVENT, ask);
+  }, [onCoach, show]);
+  // What was handed over and never reached a chat must not turn up in a later one.
+  const live = open || onCoach, wasLive = useRef(live);
+  useEffect(() => {
+    if (wasLive.current && !live) { clearCoachDockText(); clearDockIntent(); }
+    wasLive.current = live;
+  }, [live]);
 
   return <>
     <AnimatePresence>
-      {chatOpen && chat && <ChatOverlay key="chat" scope={chat.scope} dock={dock} onClose={dismissChat} onLeaveForPage={closeChatNow}
-        onOpenFull={() => (onOverlayEntry() ? router.replace(COACH_HREF) : router.push(COACH_HREF))} />}
+      {open && dash && <DashScreen key="dash" scope={dash.scope} button={button} onClose={dismiss} onLeaveForPage={closeNow} />}
     </AnimatePresence>
-    <nav ref={dock} className={`morphing-dock matte ${styles.dock} fixed inset-x-4 z-40 mx-auto max-w-[26rem]`} aria-label="Primary"
-      data-composing={fieldOpen || undefined} data-lens={lensing ? "on" : undefined}
-      onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
-      style={{ bottom: `calc(var(--safe-bottom) + ${DOCK_BOTTOM_OFFSET}px)` }}>
+    {!onCoach && <nav ref={dock} className={`morphing-dock matte ${styles.dock} fixed inset-x-4 z-40 mx-auto max-w-[26rem]`} aria-label="Primary"
+      data-lens={lensing ? "on" : undefined} style={{ bottom: `calc(var(--safe-bottom) + ${DOCK_BOTTOM_OFFSET}px)` }}>
       {lensing && <LiquidLensFilters pillWidth={capsuleWidth} height={BUBBLE} />}
       <div ref={row} className="flex min-h-16 items-end justify-between" style={{ gap: split }}>
-        <TabCapsule activeIndex={activeIndex} folded={fieldOpen} width={capsuleWidth} compact={compact} reduce={reduce} onUnfold={closeField} />
-        <AssistantField open={fieldOpen} width={capsuleWidth} split={split} onCoach={onCoach} reduce={reduce} onOpen={openField}
-          onClose={() => setOpen(false)} dock={dock} chatOpen={chatOpen} onOpenChat={openChat} onCloseChat={dismissChat} onDraft={onDraft} />
+        <TabCapsule activeIndex={activeIndex} width={capsuleWidth} compact={compact} reduce={reduce} />
+        <DashButton button={button} reduce={reduce} onOpen={() => show(false)} />
       </div>
-    </nav>
+    </nav>}
   </>;
 }

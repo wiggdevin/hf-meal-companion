@@ -23,11 +23,12 @@ function enter(turn: Turn): () => void {
 }
 
 /** `covered`: another pop-up is on top, so show nothing. `nested`: opened from inside another one, so draw it in `document.body`.
- *  `within`: give it to `WithinModal` around the content. `onTop`: ask it when a key comes in. */
-export function useModalTurn(open: boolean): { covered: boolean; nested: boolean; within: readonly string[]; onTop: () => boolean } {
+ *  `within`: give it to `WithinModal` around the content. `onTop`: ask it when a key comes in.
+ *  `everywhere`: cover on the home screen too (the pages inside Dash). */
+export function useModalTurn(open: boolean, everywhere = false): { covered: boolean; nested: boolean; within: readonly string[]; onTop: () => boolean } {
   const id = useId(), outer = useContext(WithinModal);
   const within = useMemo(() => [...outer, id], [outer, id]);
-  useLayoutEffect(() => { if (open) return enter({ id, within: outer, stays: exempt() }); }, [open, id, outer]);
+  useLayoutEffect(() => { if (open) return enter({ id, within: outer, stays: !everywhere && exempt() }); }, [open, everywhere, id, outer]);
   const covered = useSyncExternalStore(watch, () => {
     const at = turns.findIndex((t) => t.id === id);
     return at >= 0 && at < turns.length - 1 && !turns[at].stays;

@@ -1,9 +1,10 @@
 "use client";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence } from "motion/react";
 import "@/app/jados-coach.css";
 import CoachChat from "@/components/CoachChat";
 import CoachFrame from "@/components/coach/CoachFrame";
+import CoachHeader from "@/components/coach/CoachHeader";
 import ConversationPicker from "@/components/coach/ConversationPicker";
 import ProgramBuilderSlot from "@/components/coach/ProgramBuilderSlot";
 import { lazySheet } from "@/components/ui/lazy-sheet";
@@ -24,17 +25,8 @@ import type { CoachDraft } from "@/lib/coach/types";
 export const CHAT_LIMIT = 8;
 export const REVIEW_KIND = "weekly_review";
 const CaptureSheet = lazySheet(() => import("@/components/CaptureSheet"), "Log meal");
-export type CoachHeaderContext = {
-  thinking: boolean; count: number; openConversations: () => void;
-  onNewThread?: () => void; canNewThread?: boolean;
-  sourceTitle?: string | null; clearSource?: () => void; doneLabel?: string | null;
-};
-const HeaderSlot = ({ render, ...ctx }: CoachHeaderContext & { render: (c: CoachHeaderContext) => ReactNode }) => <>{render(ctx)}</>;
-/** Shared chat container for /coach and the dock chat overlay. */
-export default function CoachConversation({ scope, variant, renderHeader }: {
-  scope: ChatScope; variant: "page" | "overlay"; renderHeader: (c: CoachHeaderContext) => ReactNode;
-}) {
-  const page = variant === "page", fill = page ? "viewport" : "parent";
+/** The conversation of Dash: which thread is open, the header over it, and the pages it opens. */
+export default function CoachConversation({ scope, onClose }: { scope: ChatScope; onClose: () => void }) {
   const [draft, setDraft] = useState<CoachDraft | null>(null);
   const [resume, setResume] = useState<Resume>({ userId: null, threadId: null, loading: true, error: null });
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
@@ -172,11 +164,11 @@ export default function CoachConversation({ scope, variant, renderHeader }: {
   };
   const historySourceTitle = threads.find((t) => t.id === sourceId)?.title ?? null;
   const header = <>
-    <HeaderSlot render={renderHeader} thinking={thinking} count={threads.length}
-      openConversations={() => openPicker("conversations")} onNewThread={() => choose(null)}
-      canNewThread={!busy && !listLoading && !!resume.userId && threads.length < CHAT_LIMIT}
-      sourceTitle={attachedSource ?? historySourceTitle}
-      clearSource={() => { setAttachedSource(null); setSourceId(null); }}
+    <CoachHeader scope={scope} thinking={thinking} onClose={onClose} count={threads.length}
+      onConversations={() => openPicker("conversations")} onNewThread={() => choose(null)}
+      newThreadDisabled={busy || listLoading || !resume.userId || threads.length >= CHAT_LIMIT}
+      source={attachedSource ?? historySourceTitle}
+      onRemoveSource={() => { setAttachedSource(null); setSourceId(null); }}
       doneLabel={builder.open && builder.done && !builder.undone ? "Added to your week" : null} />
     {reading && <div className="px-4 pb-2">
       <h2 ref={reviewHeading} tabIndex={-1} className="m-0 font-display text-title font-normal outline-none">
@@ -215,12 +207,12 @@ export default function CoachConversation({ scope, variant, renderHeader }: {
   return <>
     {!resume.loading && resume.userId ? <CoachChat key={`${resume.userId}:${viewEpoch}`}
       userId={resume.userId} threadId={resume.threadId} onOpenDraft={setDraft} onThreadSaved={rememberThread}
-      header={header} scope={scope} fill={fill} onThreadOpened={threadOpened} programSlot={programSlot}
-      onOpenProgramBuilder={() => openBuilder()} historySourceThreadId={page ? sourceId : null}
-      historySourceTitle={historySourceTitle} onOpenHistorySource={page ? () => openPicker("source") : undefined}
+      header={header} scope={scope} onThreadOpened={threadOpened} programSlot={programSlot}
+      onOpenProgramBuilder={() => openBuilder()} historySourceThreadId={sourceId}
+      historySourceTitle={historySourceTitle} onOpenHistorySource={() => openPicker("source")}
       onClearHistorySource={() => setSourceId(null)} onBusyChange={setBusy}
-      onOpenConversation={(id) => { if (threads.some((t) => t.id === id)) choose(id); else if (page) openPicker("conversations"); }} />
-      : <CoachFrame header={header} transcript={notice} composer={<div />} fill={fill} />}
+      onOpenConversation={(id) => { if (threads.some((t) => t.id === id)) choose(id); else openPicker("conversations"); }} />
+      : <CoachFrame header={header} transcript={notice} />}
     <AnimatePresence>
       {picker && resume.userId && <ConversationPicker key="picker" mode={picker} threads={threads} reviews={reviews}
         currentThreadId={resume.threadId} selectedSourceId={sourceId} busy={busy} loading={listLoading}

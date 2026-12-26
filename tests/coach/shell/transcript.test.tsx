@@ -2,9 +2,8 @@
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { createRef, useLayoutEffect, useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DOCK_BOTTOM_OFFSET, TRAY_OPEN } from "@/components/dock/dock-motion";
 import { CoachFrame } from "@/components/coach/CoachShell";
-import { KEYBOARD_CLEARANCE, RESTING_CLEARANCE } from "@/components/coach/CoachFrame";
+import DashFrame from "@/components/coach/DashFrame";
 import Transcript, { type TranscriptHandle } from "@/components/coach/Transcript";
 import { fetchOlder, getThread, type CachedMessage } from "@/lib/coach-client";
 import type { CoachAttachment } from "@/lib/coach/attachments";
@@ -68,7 +67,7 @@ describe("coach thread history", () => {
 describe("coach shell layout", () => {
   afterEach(() => Reflect.deleteProperty(window, "visualViewport"));
   const frame = (props = {}) => render(<CoachFrame transcript={<div />} composer={<div />} {...props} />);
-  it("keeps the same composer node, clears dock+tray, toggles fixed, and mounts header on demand", () => {
+  it("keeps the same composer node, fills what holds it, and mounts header on demand", () => {
     const composer = (busy: boolean) => <div data-testid="coach-composer" aria-busy={busy} />;
     const view = frame({ transcript: <p>Restoring</p>, composer: composer(true) });
     const orig = view.getByTestId("coach-composer");
@@ -77,27 +76,23 @@ describe("coach shell layout", () => {
       expect(view.getByTestId("coach-composer")).toBe(orig);
     }
     const shell = view.getByTestId("coach-shell");
-    expect(RESTING_CLEARANCE).toContain(`max(${TRAY_OPEN}px, var(--dock-height, 0px)) + ${DOCK_BOTTOM_OFFSET + 12}px`);
-    expect(shell.style.paddingBottom).toBe(RESTING_CLEARANCE); expect(shell.style.position).toBe("fixed");
-    expect(shell.style.flexDirection).toBe("column"); expect(view.container.innerHTML).not.toContain("column-reverse");
+    expect(shell.className).toBe("flex h-full flex-col overflow-hidden"); expect(view.container.innerHTML).not.toContain("column-reverse");
     expect(view.container.querySelector("header")).toBeNull();
-    view.rerender(<CoachFrame fill="parent" header={<span>Back</span>} transcript={<div />} composer={<div />} />);
-    expect(view.getByTestId("coach-shell").style.position).toBe("");
+    view.rerender(<CoachFrame header={<span>Back</span>} transcript={<div />} composer={<div />} />);
     expect(view.getByText("Back").closest("header")).not.toBeNull();
   });
-  it("updates the visual viewport height on resize", () => {
+  it("follows the visible part of the screen when the keyboard opens", () => {
     const listeners = new Map<string, EventListener>();
     const viewport = { height: 700, offsetTop: 4,
       addEventListener: vi.fn((n: string, l: EventListener) => listeners.set(n, l)),
       removeEventListener: vi.fn((n: string) => listeners.delete(n)) };
     Object.defineProperty(window, "visualViewport", { configurable: true, value: viewport });
     vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => { cb(0); return 1; });
-    const shell = frame().getByTestId("coach-shell");
+    const shell = render(<DashFrame>Chat</DashFrame>).getByTestId("dash-frame");
     expect(shell.style.getPropertyValue("--visual-viewport-height")).toBe("700px");
     expect(shell.style.getPropertyValue("--visual-viewport-offset-top")).toBe("4px");
     viewport.height = 612; act(() => listeners.get("resize")?.(new Event("resize")));
     expect(shell.style.getPropertyValue("--visual-viewport-height")).toBe("612px");
-    expect(shell.style.paddingBottom).toBe(KEYBOARD_CLEARANCE);
   });
 });
 describe("coach transcript bottom follow", () => {

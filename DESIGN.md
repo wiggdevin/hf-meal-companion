@@ -369,7 +369,7 @@ their finger needs to be placed").** One scroller per screen: the page.
   page scrolls; a long inline list caps at six rows with "Show all" (KIT.md §7).
 - A horizontal carousel owns the x axis only (`overflow-x: auto`, `overscroll-behavior-x: contain`,
   snap per card); a vertical gesture that starts on it scrolls the page.
-- Only an overlay that locks the page behind it (a modal pop-up, the chat overlay, a picker wheel)
+- Only an overlay that locks the page behind it (a modal pop-up, Dash, a picker wheel)
   scrolls inside, with `overscroll-behavior: contain`, because there is nothing behind it to hand to.
 - No other element sets `overscroll-behavior`. A nested vertical scroller inside page content is a bug.
 **No scrollbars** (2026-10-04, owner: "Remove the scroll side bar indicators, we don't like those"):
@@ -387,7 +387,7 @@ shadows, so they look like they're almost sucking in"):
 |---|---|---|
 | E0 inset | wells, trays, fields, a card inside a card | no drop; an ink hairline (`.elev-0` at 6 %; a nested card at 16 %, `--hairline-card`: `Surface nested`, `CardFrame` inside a card) |
 | E1 card | every card standing on the ground | `.shell` + `.surface`, `--shadow-card` (`Surface`, `CardFrame` on the ground) |
-| E2 floating | pop-up sheets, the chat overlay, menus, the dock, toasts | `--shadow-float` (`.elev-2`) |
+| E2 floating | pop-up sheets, menus, the dock, toasts | `--shadow-float` (`.elev-2`) |
 
 Rules: a card on the ground is never flat (E1, or it is not a card — then it is a row on another card);
 never a shadow inside a shadow (children of an E1 card are E0); elevation only rises with z (a panel
@@ -512,7 +512,7 @@ search, this is AI").
 |---|---|---|---|
 | 1 Lookup (`components/ui/SearchField`) | Foods search, the meal tray's food search, conversation search | paper, ink hairline 14 %, inner shadow, the magnifier, a clear × | filters as you type; never a send, never the AI |
 | 2 Component AI (`components/plan/PlanComposer`) | a meal card's ask box, the recipe hub's | the same paper with a thin olive→sage→wheat AI rim (no spark logo; the rim alone marks it as AI), "+" attach, the olive send | acts on that component only (§Motion, AI scope) |
-| 3 Master AI (`components/dock/AssistantField`) | the dock | charcoal with the AI rim, cream text, no spark logo | page-aware; opens the chat overlay |
+| 3 Master AI (`components/coach/DashComposer`) | the foot of Dash | charcoal, cream text, no spark logo | knows the page that Dash was opened on |
 
 - **Field (`input.well`, `.field`, or a `.well` wrapping its input — one look since 2026-10-04):** paper
   fill, 16 px radius, ink hairline at 14 %, faint inner shadow. Text ≥ 16 px on every typing field.
@@ -530,33 +530,33 @@ search, this is AI").
   item: at the foot of an assistant bubble, in a meal card's tag row, beside the heading of a capture
   review or a plan photo or document read, after a Plan or hub reply. No spark glyph; it sits in flow
   and arrives with its item.
-- **Dock (morphing):** two matte charcoal bodies, 64 px tall, grained, with the bevel. Inactive
-  destinations are cream line icons at 60 %; the active one sits in the olive lens with its label.
-  The bubble (a speech-bubble glyph at rest) opens into the ask field, input tier 3: charcoal, a thin
-  olive-to-wheat rim, 16 px cream text. No ask field carries the spark logo (owner, 2026-10-04). Behaviour (springs, lens travel, attach
-  tray, keyboard handling) is unchanged from Motion. 2026-10-04 (U18–U22):
-  - **Attach tray:** Camera, Upload, Weigh in, Chat; there is no Scan tile (owner: "If we have the
+- **Dock:** two matte charcoal bodies, 64 px tall: the four destinations, and the Dash button (the companion face, with a dot while
+  a review is unread). Inactive destinations are cream line icons at 60 %; the active one sits in the lens with its label. The dock
+  holds no text field (owner, 2026-12-24: "that little chat box, delete it fully").
+- **Dash (`components/dock/DashScreen.tsx`, `components/coach/{DashFrame,DashPane,DashComposer}.tsx`, 2026-12-24):** the Dash button
+  opens Dash on the whole screen, never in a card and never by a route change. The screen grows out of the button on smooth and goes
+  back into it; reduced motion fades. The page keeps its place under it, inert. Close, Escape and Back close it, and focus goes back
+  to what opened it. `/coach` is the same screen with no page under it; its Close goes to the last tab. Each turn carries the page's
+  scope (`components/dock/chat-scope.ts`: `{ kind: "page", page, date? }`, global on /coach). Any control opens Dash with
+  `openCoach({ prompt, send, page })` (`components/dock/open-coach.ts`); it returns false where there is no dock.
+  - **Nothing pops up over Dash.** A sheet opened inside it (Conversations, a scan, a review of a draft) is a full page of Dash with
+    a Back button, sliding in from the right (`PageSheetHost` in `components/Sheet.tsx`).
+  - **The box to ask in** sits at the foot: charcoal in both themes, 16 px cream text, "+" at the start, the voice button at the
+    end. Unsent words, and what they are about, stay for the next time Dash opens. Closing Dash stops the microphone. "+" turns
+    into a close mark and shows Camera, Upload and Weigh in above the box; there is no Scan tile (owner: "If we have the
     camera button, you should just have the camera button"). A photo is read once for a barcode
     (`lib/barcode/still.ts`, the live scanner's zxing worker on one frame, check digit as the guard);
     a known product goes in as a barcode, several products ask "Which one?", anything else goes to
     the AI as a plate, menu or label, where "This was a nutrition label" still re-reads it.
-  - **Chat overlay (`components/dock/ChatOverlay.tsx`):** on a dock page the ask, a photo and Chat open
-    the account's current chat over the page instead of routing to /coach: an ivory E2 card (32 px
-    corners, 16 px gutters) rising from the dock on smooth over a charcoal scrim at 45 % with a blur.
-    The page keeps its scroll and state, inert under the card (`overflow: hidden` on body, never
-    `position: fixed`); the dock stays the composer. Escape, the scrim, the close button and Back
-    close it; "Open full chat" replaces its history entry with /coach. Each turn carries the page's
-    scope (`components/dock/chat-scope.ts`: `{ kind: "page", page, date? }`, global on /coach).
-  - **Weigh-in (`components/coach/attachments/WeighInField.tsx`):** an ivory E2 card over the whole
-    dock row, `.matte-reset` so it is ink on paper, the number in the paper field in the account's
+  - **Weigh-in (`components/coach/attachments/WeighInField.tsx`):** a light card above the box, `.matte-reset` so it is ink on
+    paper, the number in the paper field in the account's
     unit. Log writes through the coach's weight path (no chat turn), confirms in the button
     ("Logged", tick, haptic), then the card swaps on the gentle spring with the blur into the
     follow-ups: Undo for 8 s (a draining hairline; the real undo), "Your trend" and "Suggestions",
-    which open the chat overlay with a short ask. Closing keeps a typed number.
-- **Chat header (`components/coach/CoachHeader.tsx`, U21):** the companion face (`CompanionFace`), the name (40 px on /coach, 20 px in the
-  overlay) and the scope under it, plain metadata (a sage dot and "On Today" / "Whole app", never a
-  pill, so it does not read as a control); while a turn runs only the mark and the dot quicken — no
-  words join the header, because the transcript's own thinking line is the one place that says it. /coach puts Conversations, a secondary button with the chat count, at its end.
+    which send a short ask. Closing the card keeps a typed number.
+- **Dash header (`components/coach/CoachHeader.tsx`):** the companion face, the name and the scope under it, plain metadata (a dot
+  and "On Today" / "Whole app", never a pill, so it does not read as a control), then Conversations, New thread and Close as
+  44 px round icons. While a turn runs only the face, the name and the dot change; the transcript's own line says what it does.
 - **Conversations (`components/coach/ConversationPicker.tsx`, U20):** "New chat" (primary) on top;
   at the 8-chat limit it reads "New chat · make room first" (secondary), never starts a chat, and moves
   focus to the list with a notice that says how to make room. A lookup field filters
@@ -649,8 +649,8 @@ search, this is AI").
 - **Input tiers (2026-10-04):** tier 1, lookup (`components/ui/SearchField.tsx`): paper, the
   magnifier, clear, no send. Tier 2, a component's AI ask box (`PlanComposer`): the same paper with
   the AI's thin olive → sage → wheat rim (`--grad-coach-composer-rim`), no spark logo, and
-  the olive Send circle. Tier 3, the dock's charcoal ask bar (`components/dock/AskShell.tsx`):
-  charcoal, the same rim, cream text.
+  the olive Send circle. Tier 3, the box at the foot of Dash (`components/coach/DashComposer.tsx`):
+  charcoal, cream text.
 - **PlanComposer (`components/plan/PlanComposer.tsx`, `components/plan/composer/*`):** the Plan
   panel's ask box (tier 2), drawn as one SVG piece so the rim runs round the tab too. "+" grows a
   tab 30 px out of the pill's own top edge, one continuous piece of the same material, holding the
@@ -813,12 +813,12 @@ long they look and how much they overshoot (`lib/design/motion.ts`, CSS twins `-
   breathe toward the centre inside an SVG goo filter, so they melt together and part; a slow shimmer
   crosses the label. After 6 s a second line reads "Still working — this one takes a moment" (compact:
   it takes the label's place). `inline` (24 px orbs, 14 px label) in sheets and panels, `compact`
-  (16 px, 12 px) in a chat bubble, status chip or the dock field. `role="status"`, polite. Reduced
+  (16 px, 12 px) in a chat bubble or status chip. `role="status"`, polite. Reduced
   motion: one calm pulsing sage dot and still words. Every AI wait uses it (meal ideas, reading a photo,
   file or recipe link, the coach's reply, applying an action); a save stays plain words. While the
   coach replies, it shows in the transcript's bubble (the one that
   announces it) and the chat header's mark, whose orbs speed up to Thinking's pace with no words
-  (U21, 2026-10-04: one indicator in words, never three). The dock field shows no thinking text.
+  (U21, 2026-10-04: one indicator in words, never three). The box to ask in shows no thinking text.
 - Gauge arcs draw over 1.2 s on first paint and the numeral counts up. Coach bubbles rise 8 px over
   350 ms. The overview's entities turn once every 120 s; a chosen entity flies to the top on a spring
   and its detail rises 16 px over 350 ms. The long-press time wave follows the finger in 15-minute
@@ -843,7 +843,7 @@ changed motion; a review cites the rule a motion follows.
    crosses with a 6 px blur (`SWAP`), never a cut.
 4. **Speed by size.** Micro (a press, a toggle, a tick): 90 ms in, snappy out. A control (a chip, a lens,
    a button's state): snappy, 0.30 s. A container (a card, a tray, a panel): gentle, 0.55 s, or smooth
-   when nothing should overshoot. A page-level layer (the chat overlay): smooth, with a 200 ms scrim.
+   when nothing should overshoot. A page-level layer (Dash over the page): smooth, out of the button that opened it.
    Nothing longer than 0.6 s except the Day card's choreography.
 5. **Interruptible.** Every motion is a spring that retargets mid-flight. A second tap reverses from
    where it is; nothing queues or waits for an animation to finish.
@@ -860,8 +860,8 @@ changed motion; a review cites the rule a motion follows.
 11. **Reduced motion.** Every spring is an instant arrival; a swap is a 150 ms fade at most; loops stop.
 
 **AI scope (2026-10-04).** Every AI input is bound to one scope and says so. *Component*: a card's ask
-box (tier 2) acts on that card only and answers inside it. *Page*: the dock's ask bar (tier 3) knows the
-screen it was opened on (Today's meals, Body, Foods, Settings), opens the chat overlay over a dimmed page
+box (tier 2) acts on that card only and answers inside it. *Page*: Dash (tier 3) knows the
+screen it was opened on (Today's meals, Body, Foods, Settings), opens over it on the whole screen
 — no route change, the page keeps its place — and every turn carries `scope: { kind: "page", page }`.
 *Global*: the full chat at /coach.
 

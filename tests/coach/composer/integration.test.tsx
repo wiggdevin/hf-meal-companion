@@ -35,7 +35,7 @@ it("consumes ?open=scan once when enabled, shows notice when off, and keeps head
   expect(await screen.findByText("Scanning isn't available yet")).toBeTruthy();
   noRole("dialog", "Scan"); expect(window.location.pathname + window.location.search).toBe("/coach"); cleanup();
   render(<CapabilitiesProvider value={{ coach: false, scan: false, captureMethods: [] }}><CoachScreen /></CapabilitiesProvider>);
-  expect(screen.getByRole("heading", { name: "JADOS" }).closest('[data-testid="coach-shell"]')).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Dash" }).closest('[data-testid="dash-frame"]')).toBeTruthy();
 });
 
 it("uses production commit and delete clients for a live log draft without handler injection", async () => {
