@@ -22,12 +22,17 @@ export type ClosureDeps = {
 const ATTEMPTS = 4;
 /** Marks a row in `billing_checkouts` that is no checkout. No provider reference starts like this. */
 const SEAL = "closing_";
+/** A seal belongs to one deletion for this long, which is more than the route may run. After that it was left behind. */
+const SEAL_MS = 2 * 60_000;
+const TABLES = ["billing_checkouts", "billing_customers", "billing_subscriptions"] as const;
 const COUNTED = { count: "exact" } as const;
 /** The name the webhook stores with each customer. */
 const PROVIDER = "stripe";
 
 const unavailable = (cause: unknown) => new HttpError(502, "provider_unavailable",
   "We could not confirm that your membership has ended, so your account was not deleted. Try again.", { cause });
+const alreadyRunning = () => new HttpError(409, "deletion_running",
+  "Your account is already being deleted. Try again in a few minutes.");
 /** Holds a code only: the database's message can quote the row. */
 const failed = (step: string, code = "unknown") => new HttpError(500, "internal", `billing closure ${step} failed`, { cause: { code } });
 
@@ -44,10 +49,12 @@ async function asked<T>(work: () => Promise<T>): Promise<T> {
   try { return await work(); } catch (e) { throw e instanceof HttpError ? e : unavailable(e); }
 }
 
-type OpenCheckout = { id: string; session_ref: string | null };
+const sealedUntil = () => new Date(Date.now() + SEAL_MS).toISOString();
+
+type OpenCheckout = { id: string; session_ref: string | null; expires_at: string };
 async function openCheckout(admin: SupabaseClient, userId: string): Promise<OpenCheckout | undefined> {
   return listed<OpenCheckout>(await admin.from("billing_checkouts")
-    .select("id, session_ref", COUNTED).eq("user_id", userId).eq("state", "open"), "checkout read")[0];
+    .select("id, session_ref, expires_at", COUNTED).eq("user_id", userId).eq("state", "open"), "checkout read")[0];
 }
 
 type Running = { subscription_ref: string; provider: string; mode: string };
@@ -60,17 +67,26 @@ async function runningSubscriptions(admin: SupabaseClient, userId: string): Prom
 }
 
 /**
- * Whether the account has anything that could still charge it. Asked while membership is switched off, when a
- * subscription from before goes on at the provider. False where the tables were never made; any other failed
- * read throws.
+ * Whether this database has the billing tables. Asked while membership is switched off, when an account can
+ * still have a subscription, or a checkout that is being opened. False only when all of them are reported
+ * missing; one alone can be a stale answer, and then nothing is known.
  */
-export async function mayStillCharge(admin: SupabaseClient, userId: string): Promise<boolean> {
-  try {
-    return await openCheckout(admin, userId) !== undefined || (await runningSubscriptions(admin, userId)).length > 0;
-  } catch (e) {
-    if (e instanceof HttpError && isMissingSchemaOrTable(e.cause as { code?: string })) return false;
-    throw e;
-  }
+export async function hasBillingTables(admin: SupabaseClient): Promise<boolean> {
+  const answers = await Promise.all(TABLES.map((table) => admin.from(table).select("id").limit(1)));
+  const missing = answers.filter(({ error }) => isMissingSchemaOrTable(error)).length;
+  if (missing === TABLES.length) return false;
+  const error = answers.find((answer) => answer.error)?.error;
+  if (error) throw failed("table check", error.code);
+  return true;
+}
+
+/**
+ * True when the subscription belongs to another provider customer than the one stored for the account. It can
+ * never be stored then, however often it is tried.
+ */
+function isOtherCustomer(e: unknown): boolean {
+  if (!(e instanceof HttpError) || e.message !== "billing customer link failed") return false;
+  return ["23505", "other_account"].includes((e.cause as { code?: string } | undefined)?.code ?? "");
 }
 
 /** Ends one subscription at the provider now, then stores its final state for the bookkeeping. */
@@ -79,7 +95,13 @@ async function endSubscription({ admin, provider, env }: ClosureDeps, name: stri
     // A new key each time: the provider answers a repeated key with its first answer, a failure included.
     const { endedAt } = await provider().cancel(ref, `closing-${randomUUID()}`);
     if (endedAt === null) throw unavailable({ code: "not_cancelled" });
-    await syncSubscription({ admin, provider: provider(), env }, name, ref);
+    try {
+      await syncSubscription({ admin, provider: provider(), env }, name, ref);
+    } catch (e) {
+      // It has ended, so nothing charges the account any more. Only its bookkeeping is missing here.
+      if (!isOtherCustomer(e)) throw e;
+      console.error("billing closure: an ended subscription has another customer and was not stored", (e as HttpError).cause);
+    }
   });
 }
 
@@ -98,8 +120,8 @@ async function endSession(deps: ClosureDeps, sessionRef: string): Promise<"faile
 
 /**
  * Closes the account's open checkout and puts a seal in its place. The database allows one open row per
- * account, so until the seal is gone no request can open another payment page. The removal takes the seal
- * and the account in one transaction, which leaves no moment in between.
+ * account, so until the seal is gone no request can open another payment page, also after its time has run
+ * out. The removal takes the seal and the account in one transaction, which leaves no moment in between.
  */
 async function sealCheckouts(deps: ClosureDeps, userId: string, seal: string): Promise<void> {
   const { admin } = deps;
@@ -109,8 +131,9 @@ async function sealCheckouts(deps: ClosureDeps, userId: string, seal: string): P
     const ref = open?.session_ref ?? null;
 
     if (open && ref?.startsWith(SEAL)) {
-      // Left by a removal that stopped half-way, or held by one that runs now. Whoever took it last lifts it.
-      const { data, error } = await rows().update({ session_ref: seal })
+      // Two deletions may not share a seal: the one that fails would lift it under the one that goes on.
+      if (Date.parse(open.expires_at) > Date.now()) throw alreadyRunning();
+      const { data, error } = await rows().update({ session_ref: seal, expires_at: sealedUntil() })
         .eq("id", open.id).eq("state", "open").eq("session_ref", ref).select("id");
       if (error) throw failed("seal", error.code);
       if (data.length === 1) return;
@@ -125,9 +148,8 @@ async function sealCheckouts(deps: ClosureDeps, userId: string, seal: string): P
       if (error) throw failed("checkout update", error.code);
     }
 
-    const now = new Date().toISOString();
     const { data, error } = await rows().insert({
-      user_id: userId, tier: "individual", price_ref: "none", request_key: seal, session_ref: seal, created_at: now, expires_at: now,
+      user_id: userId, tier: "individual", price_ref: "none", request_key: seal, session_ref: seal, expires_at: sealedUntil(),
     }).select("id");
     if (data?.length === 1) return;
     if (error?.code === "23503") return; // The account is gone already.
@@ -160,7 +182,7 @@ export async function withBillingClosed<T>(deps: ClosureDeps, userId: string, re
     // The account may still be there, and then it can buy again. After a removal this finds nothing.
     const lifted = await deps.admin.from("billing_checkouts").delete().eq("user_id", userId).eq("session_ref", seal)
       .then(({ error }) => !error, () => false);
-    if (!lifted) console.warn("billing closure: a seal was not lifted; the next deletion takes it over");
+    if (!lifted) console.warn("billing closure: a seal was not lifted; a later deletion takes it over");
     throw e;
   }
 }

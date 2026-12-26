@@ -231,6 +231,8 @@ export function createStripeProvider({ client: stripe, webhookSecret, origin, li
     }),
     readCheckout: (ref) => guarded(() => readCheckout(ref)),
     closeCheckout: (ref) => guarded(async () => {
+      // A live key cannot read a test session, and nobody can be charged through one.
+      if (live && ref.startsWith("cs_test_")) return "expired";
       try {
         await stripe.checkout.sessions.expire(ref);
         return "expired";

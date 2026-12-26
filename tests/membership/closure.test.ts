@@ -25,6 +25,7 @@ const DAY = 24 * 60 * 60_000;
 const at = (ms: number) => new Date(Math.floor((Date.now() + ms) / 1000) * 1000).toISOString();
 const offline = async () => { throw new BillingProviderError("stripe_timeout"); };
 const refusal = (work: Promise<unknown>) => work.then(() => "no error", (e: unknown) => (e instanceof HttpError ? [e.status, e.code] : e));
+const refusalOrStatus = (work: Promise<{ status: string }>) => work.then((a) => a.status, (e: HttpError) => e.code);
 const UNAVAILABLE = [502, "provider_unavailable"];
 
 /** The checkout fake, plus subscriptions that can be read and ended. */
@@ -83,30 +84,38 @@ describe("without a database", () => {
     return { admin: admin as unknown as SupabaseClient, rpc: admin.rpc, tables };
   };
 
+  const missing = { data: null, error: { code: "PGRST205", message: "no such table" }, count: null };
+  const TABLES = ["billing_checkouts", "billing_customers", "billing_subscriptions"];
+
   it.each([["the switch off", "MEMBERSHIP_ENABLED", ""], ["a preview", "VERCEL_ENV", "preview"]])(
-    "with %s an account that never bought is deleted without the provider", async (_, name, value) => {
+    "with %s and no billing tables, an account is deleted as before", async (_, name, value) => {
       vi.stubEnv(name, value);
       ctx.provider = null;
-      const { admin, rpc, tables } = answering((t) => ({ data: t.startsWith("billing_") ? [] : null, error: null, count: 0 }));
-      expect(await deleteAccount(admin, "u")).toEqual({ status: "deleted" });
-      expect(tables.filter((t) => t.startsWith("billing_"))).toEqual(["billing_checkouts", "billing_customers"]);
-      expect(rpc).toHaveBeenCalledTimes(1);
+      for (const code of ["PGRST205", "42P01"]) {
+        const { admin, rpc, tables } = answering(() => ({ ...missing, error: { code, message: "no such table" } }));
+        expect(await deleteAccount(admin, "u")).toEqual({ status: "deleted" });
+        expect(tables.filter((t) => t.startsWith("billing_")).sort()).toEqual(TABLES);
+        expect(rpc).toHaveBeenCalledTimes(1);
+      }
     });
 
-  it.each(["42P01", "PGRST205"])("with the switch off, missing tables (%s) do not stop a deletion", async (code) => {
+  it.each([
+    ...TABLES.map((table) => [`only ${table} missing`, (t: string) => (t === table ? missing : { data: [], error: null, count: 0 })] as const),
+    ...TABLES.map((table) => [`only ${table} there`, (t: string) => (t === table ? { data: [], error: null, count: 0 } : missing)] as const),
+    ["a read that fails", () => ({ data: null, error: { code: "57014", message: "timeout" }, count: null })] as const,
+    ["an answer without a count", () => ({ data: [], error: null, count: null })] as const,
+  ])("with the switch off, %s deletes nothing", async (_, answer) => {
     vi.stubEnv("MEMBERSHIP_ENABLED", "");
-    ctx.provider = null;
-    const { admin } = answering(() => ({ data: null, error: { code, message: "no such table" }, count: null }));
-    expect(await deleteAccount(admin, "u")).toEqual({ status: "deleted" });
+    const { admin, rpc } = answering(answer);
+    expect(await refusal(deleteAccount(admin, "u"))).toEqual([500, "internal"]);
+    expect(rpc).not.toHaveBeenCalled();
   });
 
-  it.each([["fails", { data: null, error: { code: "57014", message: "timeout" }, count: null }], ["has no count", { data: [], error: null, count: null }]])(
-    "with the switch off, a billing read that %s deletes nothing", async (_, answer) => {
-      vi.stubEnv("MEMBERSHIP_ENABLED", "");
-      const { admin, rpc } = answering(() => answer);
-      expect(await refusal(deleteAccount(admin, "u"))).toEqual([500, "internal"]);
-      expect(rpc).not.toHaveBeenCalled();
-    });
+  it("with the switch on, missing tables stop a deletion", async () => {
+    const { admin, rpc } = answering(() => missing);
+    expect(await refusal(deleteAccount(admin, "u"))).toEqual([500, "internal"]);
+    expect(rpc).not.toHaveBeenCalled();
+  });
 
   it("does not take an empty answer without a count for 'nothing to end'", async () => {
     const admin = { ...removal(), from: (t: string) => makeQueryBuilder(() => ({ data: [], error: null, count: null }) as never, t) };
@@ -137,7 +146,7 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("on the migrated schema", () => {
 
   const deps = () => ({ admin, provider: () => fake.provider });
   const exists = () => runSql(`select count(*) from auth.users where id = '${user}'`) === "1";
-  const checkouts = () => runSql(`select coalesce(string_agg(state || ':' || (session_ref like 'closing_%'), ',' order by created_at), '')
+  const checkouts = () => runSql(`select coalesce(string_agg(state || ':' || (coalesce(session_ref, '') like 'closing_%'), ',' order by state), '')
     from public.billing_checkouts where user_id = '${user}'`);
   const stored = (ref: string) => runSql(`select s.state || ':' || (s.ended_at is not null) || ':' || coalesce(c.account_id::text, 'nobody')
     from public.billing_subscriptions s join public.billing_customers c on c.id = s.customer_id where s.subscription_ref = '${ref}'`);
@@ -285,27 +294,97 @@ describe.skipIf(!HAS_BRANCH || !HAS_DB)("on the migrated schema", () => {
     expect(checkouts()).toBe("open:false");
   });
 
-  it("keeps the seal of a second deletion when the first one fails", async () => {
-    const gate = () => Promise.withResolvers<void>();
-    const [firstRuns, secondRuns, stopFirst, endSecond] = [gate(), gate(), gate(), gate()];
-    const first = withBillingClosed(deps(), user, async () => { firstRuns.resolve(); await stopFirst.promise; throw new HttpError(503, "down", "down"); });
-    await firstRuns.promise;
-    const second = withBillingClosed(deps(), user, async () => { secondRuns.resolve(); await endSecond.promise; return "done"; });
-    await secondRuns.promise;
-    stopFirst.resolve();
-    expect(await refusal(first)).toEqual([503, "down"]);
-    expect([checkouts(), await refusal(buy())]).toEqual(["open:true", UNAVAILABLE]);
-    endSecond.resolve();
-    expect(await second).toBe("done");
-    // The seal of a removal that never came back does not stop the next one.
+  const RUNNING = [409, "deletion_running"];
+  const gate = () => Promise.withResolvers<void>();
+  /** A deletion that waits in the middle of its removal, after the seal is set. */
+  async function waitingDeletion(end: () => Promise<unknown>) {
+    const [runs, go] = [gate(), gate()];
+    const done = withBillingClosed(deps(), user, async () => { runs.resolve(); await go.promise; return end(); });
+    await runs.promise;
+    return { done, go: go.resolve };
+  }
+  const fails = async () => { throw new HttpError(503, "storage_unavailable", "down"); };
+
+  it("refuses a second deletion while one runs, which leaves the seal where it is", async () => {
+    const first = await waitingDeletion(async () => "removed");
+    const remove = vi.fn(fails);
+    expect(await refusal(withBillingClosed(deps(), user, remove))).toEqual(RUNNING);
+    expect([remove.mock.calls, checkouts(), await refusal(buy())]).toEqual([[], "open:true", UNAVAILABLE]);
+    first.go();
+    expect(await first.done).toBe("removed");
+    expect([fake.sessions, checkouts()]).toEqual([[], "open:true"]);
+  });
+
+  it("lets the second deletion through once the first one has failed", async () => {
+    const first = await waitingDeletion(fails);
+    expect(await refusal(deleteAccount(admin, user))).toEqual(RUNNING);
+    first.go();
+    expect(await refusal(first.done)).toEqual([503, "storage_unavailable"]);
     expect(await deleteAccount(admin, user)).toEqual({ status: "deleted" });
   });
 
-  it("two deletions at once both finish and leave nothing that charges", async () => {
+  it("takes over a seal only after its time, renews it, and nobody can buy in between", async () => {
+    const left = await waitingDeletion(fails);
+    const until = () => Date.parse(runSql(`select expires_at from public.billing_checkouts where user_id = '${user}' and state = 'open'`)) - Date.now();
+    expect(until()).toBeGreaterThan(90_000);
+    runSql(`update public.billing_checkouts set expires_at = now() - interval '1 second' where user_id = '${user}'`);
+    expect(await refusal(buy())).toEqual(UNAVAILABLE);
+
+    const next = await waitingDeletion(async () => "removed");
+    expect(until()).toBeGreaterThan(90_000);
+    // The one that was left behind fails after all. The seal is not its own any more.
+    left.go();
+    expect(await refusal(left.done)).toEqual([503, "storage_unavailable"]);
+    expect([checkouts(), await refusal(buy())]).toEqual(["open:true", UNAVAILABLE]);
+    next.go();
+    expect(await next.done).toBe("removed");
+  });
+
+  it("two deletions at once leave nothing that charges", async () => {
     const sub = await member();
-    const answers = await Promise.all([deleteAccount(admin, user), deleteAccount(admin, user)]);
-    expect(answers.map((a) => a.status).sort()).toEqual(["already_gone", "deleted"]);
+    const answers = await Promise.all([refusalOrStatus(deleteAccount(admin, user)), refusalOrStatus(deleteAccount(admin, user))]);
+    expect(answers).toContain("deleted");
+    for (const answer of answers) expect(["deleted", "already_gone", "deletion_running"]).toContain(answer);
     expect([exists(), stored(sub.ref)]).toEqual([false, "expired:true:nobody"]);
+  });
+
+  it("with the switch off, gives out no address of a checkout that began before", async () => {
+    const { checkout } = fake.provider;
+    let answer: unknown;
+    vi.spyOn(fake.provider, "checkout").mockImplementationOnce(async (input) => {
+      const session = await checkout(input);
+      vi.stubEnv("MEMBERSHIP_ENABLED", "");
+      answer = await deleteAccount(admin, user);
+      return session;
+    });
+    expect(await refusal(buy())).toEqual(UNAVAILABLE);
+    expect([answer, fake.sessions.length, fake.openSessions()]).toEqual([{ status: "deleted" }, 1, []]);
+  });
+
+  it("with the switch off, seals an account that never bought, without the provider", async () => {
+    vi.stubEnv("MEMBERSHIP_ENABLED", "");
+    ctx.provider = null;
+    const rpc = admin.rpc.bind(admin);
+    let during = "";
+    vi.spyOn(admin, "rpc").mockImplementation(((fn: string, args: object) => { during = checkouts(); return rpc(fn, args); }) as never);
+    expect(await deleteAccount(admin, user)).toEqual({ status: "deleted" });
+    expect([during, exists()]).toEqual(["open:true", false]);
+  });
+
+  it("deletes an account that paid through a second customer once the provider has ended that subscription", async () => {
+    const first = await member();
+    fake.subs.set(first.ref, { ...first, status: "canceled", endedAt: at(0) });
+    await syncSubscription({ admin, provider: fake.provider }, "stripe", first.ref);
+    const second = await pay();
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const cancel = vi.spyOn(fake.provider, "cancel").mockImplementation(offline);
+    expect([await refusal(deleteAccount(admin, user)), exists()]).toEqual([UNAVAILABLE, true]);
+    cancel.mockRestore();
+    expect(await deleteAccount(admin, user)).toEqual({ status: "deleted" });
+    expect([exists(), fake.subs.get(second.ref)!.endedAt === null, stored(second.ref)]).toEqual([false, false, ""]);
+    const said = JSON.stringify(log.mock.calls);
+    expect(said).toContain("23505");
+    for (const secret of [user, second.ref, second.customerRef]) expect(said).not.toContain(secret);
   });
 
   it("refuses to leave a live subscription behind that this server cannot end, and ignores a test one in production", async () => {

@@ -3,7 +3,7 @@ import { HttpError } from "@/lib/server/auth";
 import { MEDIA_BUCKET } from "@/lib/server/media";
 import { isMissingFunction, isMissingSchemaOrTable } from "@/lib/server/query-helpers";
 import { membershipEnabled } from "@/lib/billing/config";
-import { mayStillCharge, withBillingClosed } from "@/lib/server/billing/closure";
+import { hasBillingTables, withBillingClosed } from "@/lib/server/billing/closure";
 import { stripeProvider } from "@/lib/server/billing/stripe";
 
 export const RECENT_SIGN_IN_SECONDS = 10 * 60;
@@ -95,8 +95,8 @@ async function removeAccount(admin: SupabaseClient, userId: string): Promise<Acc
   }
   return { status };
 }
-/** Nothing is removed until billing has ended. With membership off that matters only to an account that bought before. */
+/** Nothing is removed until billing has ended, also with membership off: an account can have bought before that. */
 export async function deleteAccount(admin: SupabaseClient, userId: string): Promise<AccountDeleteResult> {
-  if (!membershipEnabled() && !await mayStillCharge(admin, userId)) return removeAccount(admin, userId);
+  if (!membershipEnabled() && !await hasBillingTables(admin)) return removeAccount(admin, userId);
   return withBillingClosed({ admin, provider: stripeProvider }, userId, () => removeAccount(admin, userId));
 }

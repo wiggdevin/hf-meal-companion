@@ -11,7 +11,7 @@ type Call = { method: string; path: string; query: URLSearchParams; body: URLSea
 type Reply = object | ((call: Call) => object);
 const refusal = (status: number, code: string, message = "refused") => ({ status, error: { type: "invalid_request_error", code, message } });
 
-function setup(replies: Record<string, Reply>) {
+function setup(replies: Record<string, Reply>, live = false) {
   const calls: Call[] = [];
   const transport = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
@@ -26,7 +26,7 @@ function setup(replies: Record<string, Reply>) {
   });
   const client = new Stripe("sk_test_fixture", { maxNetworkRetries: 0, telemetry: false,
     httpClient: Stripe.createFetchHttpClient(transport as unknown as typeof fetch) });
-  const provider = createStripeProvider({ client, webhookSecret: SECRET, origin: "https://app.test", live: false });
+  const provider = createStripeProvider({ client, webhookSecret: SECRET, origin: "https://app.test", live });
   return { client, provider, calls };
 }
 const listOf = (data: object[], has_more = false) => ({ object: "list", data, has_more });
@@ -77,6 +77,14 @@ describe("checkout", () => {
     expect(await at("open", "https://pay.test/1").closeCheckout("cs_1")).toBe("expired");
     expect(await at("complete").closeCheckout("cs_1")).toBe("completed");
     expect(await at("expired").closeCheckout("cs_1")).toBe("expired");
+  });
+
+  it("takes a test session for closed on a live server, and nothing the other way round", async () => {
+    const live = setup({}, true);
+    expect(await live.provider.closeCheckout("cs_test_1")).toBe("expired");
+    expect(live.calls).toEqual([]);
+    const test = setup({ "POST checkout/sessions/cs_live_1/expire": refusal(404, "resource_missing"), "GET checkout/sessions/cs_live_1": refusal(404, "resource_missing") });
+    expect(await codeOf(test.provider.closeCheckout("cs_live_1"))).toBe("stripe_404_resource_missing");
   });
 
   it("never says closed for a session that is still open", async () => {
