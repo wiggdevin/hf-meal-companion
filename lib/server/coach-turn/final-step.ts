@@ -30,7 +30,7 @@ import { validatedBlocks } from "@/lib/server/coach-turn/outcome";
 import type { OpenTurn } from "@/lib/server/coach-turn/types";
 import { judgeUnderRules, needsStamp } from "@/lib/server/rules-stamp";
 import { besideCalendar, CALENDAR_CORRECTION, CALENDAR_READY, calendarLine, doubtsCalendar } from "@/lib/server/coach-turn/calendar-claim";
-import { claimsPlanChange } from "@/lib/server/coach-turn/plan-claim";
+import { claimsPlanChange, hasWorkout, mayMeanThePlan } from "@/lib/server/coach-turn/plan-claim";
 import { besidePost, CARD_CORRECTION, claimsPosted, NOT_POSTED, ON_THE_CARD, POST_CORRECTION, postReady } from "@/lib/server/coach-turn/post-claim";
 import { besideProducts, BUY_CORRECTION, claimsBought, doubtsBuy, namesPrice, NO_PRICE, NOT_BOUGHT, ON_SHOP_CARD, withoutBuying } from "@/lib/server/coach-turn/buy-claim";
 import { mayPropose } from "@/lib/server/coach-turn/reply";
@@ -168,7 +168,8 @@ export async function settleFinalStep(
   const verdict = !actions.length && !recipeWidget
     ? await beforeDeadline(() => (deps.verifyReply ?? verifyReply)({ reply, actions, toolResults: state.toolCalls }, { userId }), replyDeadlineAt) : null;
   const noSuchCard = promisesCard(reply, env.lastCoachMessage ?? null) && !mayPropose(turn.question);
-  const claimFlagged = verdict !== null && ((verdict === LATE ? heuristic(reply, actions) : verdict.flagged) || noSuchCard || claimsPlanChange(reply, turn.question, req.trainingPlan));
+  const planClaimed = claimsPlanChange(reply, turn.question, req.trainingPlan) && (!hasWorkout(reply, turn.question) || (!state.claimCorrectionRequested && mayMeanThePlan(reply, turn.question, req.trainingPlan)));
+  const claimFlagged = verdict !== null && ((verdict === LATE ? heuristic(reply, actions) : verdict.flagged) || noSuchCard || planClaimed);
   if (state.claimCorrectionRequested) { state.claimWithoutAction = !state.actionClarifications.length && claimFlagged; return "done"; }
   if (!state.actionClarifications.length && claimFlagged) {
     if (round < TURN_LIMITS.maxToolCalls) {

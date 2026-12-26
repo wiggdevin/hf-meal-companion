@@ -37,7 +37,7 @@ import { INVALID_ARGS_PREFIX } from "@/lib/coach/dispatch";
 import { changesPlan } from "@/lib/coach/training-plan";
 import { lookupTool } from "@/lib/coach/registry";
 import { checkReply, type ReplyCheckResult } from "@/lib/coach/reply-check";
-import { claimsPlanChange, PLAN_NOT_CHANGED } from "@/lib/server/coach-turn/plan-claim";
+import { claimsPlanChange, PLAN_NOT_CHANGED, claimsLog, hasWorkout, onlyInTheChat } from "@/lib/server/coach-turn/plan-claim";
 import { checkReplyLive } from "@/lib/server/reply-check";
 import { beforeDeadline, LATE } from "@/lib/server/coach-turn/deadline";
 import type { IntentRead } from "@/lib/server/coach-turn/intent";
@@ -79,7 +79,7 @@ export async function modelReply(
     recipeRefusals, logPolicyNotices, lookupSources, replyScan, replyClaimDropped } = state;
   const evidence = mergeFoodEvidence(state.evidence, kit.foodEvidence);
   let { draft, composed, blocks, actions } = state;
-  let text = claimWithoutAction ? step.kind === "final" && claimsPlanChange(sanitiseReply(step.text), turn.question, turn.req.trainingPlan) ? PLAN_NOT_CHANGED : "I have not logged that yet. Tell me the amounts once more and I will."
+  let text = claimWithoutAction ? step.kind === "final" && !claimsLog(step.text) && claimsPlanChange(sanitiseReply(step.text), turn.question, turn.req.trainingPlan) ? PLAN_NOT_CHANGED : "I have not logged that yet. Tell me the amounts once more and I will."
     : step.kind === "final" ? sanitiseReply(step.text) : abortMessage(step.kind === "abort" ? step.reason : "max_tool_calls");
   let scanText: string | null = !claimWithoutAction && step.kind === "final" ? text : null;
   const clarifying = !claimWithoutAction && actionClarifications.length > 0
@@ -114,6 +114,7 @@ export async function modelReply(
     scanText = null;
   }
   if (groundingLate) { text = OUT_OF_TIME_GROUNDING; draft = null; composed = []; blocks = []; scanText = null; }
+  if (!actions.length && hasWorkout(text, req.text) && claimsPlanChange(text, req.text, req.trainingPlan)) text = `${text} ${onlyInTheChat(req.trainingPlan)}`;
   if (shoppingNotice) text = `${text} ${shoppingNotice}`;
   if (!claimWithoutAction && logPolicyNotices.length) text = [text, ...logPolicyNotices].join(" ");
   if (!claimWithoutAction && !groundingLate && !actionClarifications.length) {
